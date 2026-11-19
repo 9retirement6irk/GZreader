@@ -7,6 +7,12 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "Sync page: big pictures in EPUBs made the Kindle's size, for quicker opens", text = "Books brought by the sync page (Kindle 2, DX, or any Kindle synced through a computer) have their big pictures (scanned pages, full-size covers, photos) made the Kindle's screen size before they're copied, grey for a grey screen and in colour for a colour Kindle, so the Kindle doesn't decode and scale them every time it lays the book out. Nothing else in the book changes, and Grimmory keeps the original. A new box on the sync page turns it off." },
+        },
+    },
+    {
         version = "2026.11.29",
         changes = {
             { short = "A game board on Home's shelf: seven games, a theme for each, achievements", text = "An optional game box stands on Home's bookshelf (the setup guide asks; later Settings → Home and tabs → Game board). It has a crossword, word search, word scramble, maze, Bingo, Mosaic (a tile-laying game against the computer) and Mancala. A word game asks which theme to play: Today's paper, the book you're reading or several of your books, the season, a category (28 words each), the dictionary (everyday or harder words, 4,000 each, from Open English WordNet), a bit of everything, or a theme the AI finds. A game you have going asks Continue or Start a new game; achievements and history are kept. On a colour Kindle the games are in colour." },
