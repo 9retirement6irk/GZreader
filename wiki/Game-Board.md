@@ -28,9 +28,9 @@ Tap it again (or press) to open it.
 
 The board is drawn as a game table, everything on it big enough to tap:
 
-- **The games**: six playing cards in two rows, each with a picture of its
+- **The games**: seven playing cards in two rows, each with a picture of its
   game: **Crossword**, **Word search**, **Scramble**, **Maze**, **Bingo**
-  and **Mosaic**. Under a card's name is how it stands: the theme it's on,
+  **Mosaic** and **Mancala**. Under a card's name is how it stands: the theme it's on,
   **started** once you've begun, **done** (and a ✓ stamp) when it's
   finished. There is no sudoku.
 - **Opening a game:**
@@ -42,7 +42,7 @@ The board is drawn as a game table, everything on it big enough to tap:
     Animals while the word search is on today's paper. They stay until you
     start a new game; a new day doesn't change them.
   - The **maze** has no theme: a new game is a new maze. **Bingo** and
-    **Mosaic** ask the same question when a game is going, and deal a new
+    **Mosaic** and **Mancala** ask the same question when a game is going, and deal a new
     game when the last one is over.
 - **Bingo**: the 75-ball game, played alone against the caller: **Call the
   next ball** (keyboard Kindles: N) shows a ball such as B 7 or O 61, and you
@@ -54,6 +54,8 @@ The board is drawn as a game table, everything on it big enough to tap:
   Everything happens on the Kindle; nothing is sent.
 - **Mosaic**: a tile-laying game for you and the computer. See
   [Mosaic](#mosaic) below.
+- **Mancala**: the two-row sowing game, for you and the computer. See
+  [Mancala](#mancala) below.
 - **The trophy cabinet**: a cup for every achievement, the ones you've won
   in black. Tap it for the list.
 - **The score card**: how many puzzles you've finished, your streak, and the
@@ -135,6 +137,7 @@ itself: whatever it marks is also a shape, a pattern or a word.
 - **Word search**: each found word tinted its own colour.
 - **Scramble**: a word put right on green.
 - **Maze**: you in red, where you've been in blue, the way out in green.
+- **Mancala**: stones in five colours on a wooden board.
 - **The board**: cups you've won in gold, a finished game's stamp in green.
 
 Colour follows KOReader's own setting: with **Color rendering** switched off
@@ -147,7 +150,7 @@ when, which puzzle, which theme, how long from your first
 move, and whether you took help (**Check**, or a hint). The last 200 are kept.
 
 Achievements unlock as you go and are shown for a moment when they do: your
-first puzzle, ten, fifty and a hundred; one of each kind of puzzle; a game of bingo, and one won within 30 calls; a game of Mosaic won, and one won with 70 points or more;
+first puzzle, ten, fifty and a hundred; one of each kind of puzzle; a game of bingo, and one won within 30 calls; a game of Mosaic won, and one won with 70 points or more; a game of Mancala won, and one won with 30 stones or more;
 a crossword, a word search and a scramble of the same day's paper; a crossword without **Check**; a puzzle within three
 minutes; puzzles from your books (one, then five different books); four
 seasons; five categories; an AI theme; three, seven and thirty days running;
@@ -216,3 +219,30 @@ many you've won and your best score.
 **Rules** shows all of this on the Kindle. **New game** starts another:
 whoever lost the last one begins. A game half played is still there after a
 restart. Everything happens on the Kindle; nothing is sent.
+
+## Mancala
+
+The two-row sowing game (the rules known as Kalah), for you and the
+computer. Your six pits are the bottom row and your store is at the right
+end; the computer's pits are the top row and its store is at the left. Every
+pit starts with four stones; the number beside each pit says how many it
+holds.
+
+- **Your turn**: tap one of your pits (with keys: Left and Right to choose,
+  Press to sow). All its stones are picked up and sown one by one into the
+  pits after it: right along your row, into your store, then left along the
+  computer's row and round again. Your stones skip the computer's store.
+- **Go again**: if your last stone lands in your store, you have another
+  turn.
+- **Capture**: if your last stone lands in one of your own pits that was
+  empty, and the pit facing it has stones, those stones and your last one
+  go to your store.
+- **The end**: when all six pits on one side are empty, the stones left on
+  the other side go to that side's store. More stones in your store wins.
+
+The computer plays as soon as you have, looking a few moves ahead; the lines
+under the board say what it sowed and captured. **Rules** shows the rules on
+the Kindle. **New game** starts another; whoever lost the last begins. A
+win goes in the board's history ("Mancala · 28 to 20"), and there are two
+achievements: **Sower** (win a game) and **Full store** (win with 30 stones
+or more).

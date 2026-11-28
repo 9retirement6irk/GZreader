@@ -431,18 +431,18 @@ local has_sudoku_award = false
 for _i, a in ipairs(B.ACHIEVEMENTS) do if a.id == "sudoku" or a.text:lower():find("sudoku", 1, true) then has_sudoku_award = true end end
 local hist_before = #plugin.store.games.history
 local none = B.solved(plugin, "sudoku", now + 30)
-check(kinds_text == "words cross maze" and not has_sudoku_award and #B.ACHIEVEMENTS == 25
+check(kinds_text == "words cross maze" and not has_sudoku_award and #B.ACHIEVEMENTS == 27
     and #none == 0 and #plugin.store.games.history == hist_before and Pz.state(plugin).recorded.sudoku,
-    "no sudoku on the board: three paper puzzles, 25 achievements (two of them bingo's, two mosaic's), a sudoku done in the paper stays the paper's")
+    "no sudoku on the board: three paper puzzles, 27 achievements (two each for bingo, mosaic and mancala), a sudoku done in the paper stays the paper's")
 local GS = require("gzreader_gameboardscreen")
 do
     -- how each game stands, and what its card says
     plugin.store.games.play = nil
-    plugin.store.games.bingo, plugin.store.games.mosaic = nil, nil
+    plugin.store.games.bingo, plugin.store.games.mosaic, plugin.store.games.mancala = nil, nil, nil
     local stand = {}
     for _i, k in ipairs(GS.GAMES) do stand[#stand + 1] = GS.standing(plugin, k) end
-    check(table.concat(GS.GAMES, " ") == "cross words scramble maze bingo mosaic" and table.concat(stand, " ") == "none none none none none none" and GS.inPlay(plugin) == 0,
-        "the board's six games; none begun")
+    check(table.concat(GS.GAMES, " ") == "cross words scramble maze bingo mosaic mancala" and table.concat(stand, " ") == "none none none none none none none" and GS.inPlay(plugin) == 0,
+        "the board's seven games; none begun")
     local sp = B.categorySet("space", now)
     B.start(plugin, "cross", sp)
     local how, theme = GS.standing(plugin, "cross")
@@ -475,7 +475,7 @@ do
         "a game played before: its theme again first, then today's paper, your books, the season, a category, the dictionary, the AI")
     Pz.edition = real_edition
     local lid = GS.lidLines(plugin)
-    check(lid[1] == "2 games going" and lid[2]:find("finished", 1, true) and lid[3]:find("/25", 1, true), "the box's lid: games going, puzzles finished, achievements")
+    check(lid[1] == "2 games going" and lid[2]:find("finished", 1, true) and lid[3]:find("/27", 1, true), "the box's lid: games going, puzzles finished, achievements")
 end
 
 print("== bingo")
@@ -803,6 +803,119 @@ do
     check(inside(MS.layout(1072, 1448, function(v) return v * 2 end, false), 1072, 1448) and inside(MS.layout(600, 800, function(v) return v end, true), 600, 800)
         and inside(MS.layout(758, 1024, function(v) return math.floor(v * 1.3) end, false), 758, 1024),
         "the table's layout on a Paperwhite, a Kindle 3 and a Kindle Touch-sized screen: trays, the middle, both boards, the lines and the buttons, nothing over anything or off the screen")
+    plugin.save, plugin.saveSoon = real_save, real_soon
+end
+
+print("== mancala")
+do
+    local Ma = require("gzreader_mancala")
+    local function total(g) local t = 0 for i = 1, 14 do t = t + g.pits[i] end return t end
+    local g = Ma.new()
+    check(#g.pits == 14 and g.pits[1] == 4 and g.pits[13] == 4 and g.pits[7] == 0 and g.pits[14] == 0 and total(g) == 48 and g.turn == 1 and #Ma.moves(g) == 6,
+        "a new game: six pits a side with four stones each, two empty stores, you to play")
+    local w = Ma.sow(g, 3)
+    check(w.count == 4 and w.again and g.pits[3] == 0 and g.pits[4] == 5 and g.pits[6] == 5 and g.pits[7] == 1 and g.turn == 1,
+        "pit 3 sown: one stone in each pit after it, the last in your store: you go again")
+    w = Ma.sow(g, 6)
+    check(not w.again and g.pits[7] == 2 and g.pits[8] == 5 and g.pits[11] == 5 and g.pits[12] == 4 and g.turn == 2, "pit 6 sown: into your store and on along the computer's row; its turn")
+    check(select(2, Ma.sow(g, 2)) == "not yours" and select(2, Ma.sow(g, 14)) == "not yours", "only the pits of the player to play can be sown")
+    -- round the board, past the other's store
+    local r = { pits = { 0, 0, 0, 0, 0, 10, 0, 1, 1, 1, 1, 1, 1, 32 }, turn = 1 }
+    Ma.sow(r, 6)
+    check(r.pits[14] == 32 and r.pits[1] == 1 and r.pits[2] == 1 and r.pits[13] == 2 and r.pits[8] == 2 and r.pits[3] == 0 and r.pits[11] == 0 and r.pits[7] == 4 and total(r) == 48,
+        "ten stones from pit 6: round the board, never into the computer's store (the last, in your empty pit 3, captures)")
+    -- a capture
+    local c = { pits = { 0, 0, 1, 0, 0, 3, 5, 2, 2, 6, 2, 2, 2, 23 }, turn = 1 }
+    w = Ma.sow(c, 3)
+    check(w.captured == 7 and c.pits[4] == 0 and c.pits[10] == 0 and c.pits[7] == 12 and c.turn == 2, "the last stone in an empty pit of yours, stones facing it: both to your store")
+    local n = { pits = { 0, 0, 1, 0, 0, 3, 5, 2, 2, 0, 8, 2, 2, 23 }, turn = 1 }
+    w = Ma.sow(n, 3)
+    check(not w.captured and n.pits[4] == 1 and n.pits[7] == 5, "… nothing facing it: no capture")
+    -- the end
+    local e = { pits = { 0, 0, 0, 0, 0, 1, 20, 3, 0, 2, 0, 0, 0, 22 }, turn = 1, moves = 30 }
+    w = Ma.sow(e, 6)
+    check(e.over and w.swept and w.swept.player == 2 and w.swept.count == 5 and e.pits[7] == 21 and e.pits[14] == 27 and e.winner == 2 and total(e) == 48
+        and #Ma.moves(e) == 0 and select(2, Ma.sow(e, 8)) == "over",
+        "your side empty: the game is over, the stones left on the other side go to its store; more stones wins")
+    -- the computer
+    local t = { pits = { 4, 4, 4, 4, 4, 4, 0, 4, 4, 4, 4, 4, 4, 0 }, turn = 2 }
+    local open_pit = Ma.choose(t)
+    check(open_pit >= 8 and open_pit <= 13 and Ma.choose({ pits = { 4, 4, 4, 4, 4, 4, 0, 0, 0, 0, 0, 0, 0, 24 }, turn = 2 }) == nil,
+        "the computer, to open: one of its own pits (" .. open_pit .. "); nothing to sow: no move")
+    local k = { pits = { 0, 0, 0, 0, 9, 0, 10, 0, 0, 0, 1, 0, 2, 26 }, turn = 2 }
+    check(Ma.choose(k) == 11, "… it takes a capture when there is one")
+    local ended, all_kept, its_wins = 0, true, 0
+    for game = 1, 12 do
+        local s = Ma.new(game % 2 + 1)
+        local guard, rr = 0, game * 7919
+        while not s.over and guard < 400 do
+            guard = guard + 1
+            local pit
+            if s.turn == 1 then
+                local ms = Ma.moves(s)
+                rr = (rr * 16807) % 2147483647
+                pit = ms[rr % #ms + 1]
+            else
+                pit = Ma.choose(s)
+            end
+            if not Ma.sow(s, pit) or total(s) ~= 48 then all_kept = false end
+        end
+        if s.over then ended = ended + 1 end
+        if s.winner == 2 then its_wins = its_wins + 1 end
+    end
+    check(ended == 12 and all_kept and its_wins >= 11, "twelve games against someone who sows anything: all end, no stone lost or made, the computer wins (" .. its_wins .. " of 12)")
+
+    -- the board's game
+    plugin.store.games.mancala = nil
+    local real_save, real_soon = plugin.save, plugin.saveSoon
+    local save_n = 0
+    plugin.save = function() save_n = save_n + 1 end
+    plugin.saveSoon = function() save_n = save_n + 1 end
+    local m, mg = Ma.state(plugin)
+    check(m.played == 1 and mg.turn == 1 and not Ma.begun(mg) and select(2, Ma.state(plugin)) == mg and save_n > 0, "the board's game: kept, the same when asked again, not begun")
+    local out = Ma.play(plugin, 1, now)
+    check(out and out.yours.pit == 1 and #out.theirs >= 1 and out.theirs[1].player == 2 and mg.turn == 1 and Ma.begun(mg), "pit 1 sown: the computer answers at once; your turn again; the game is begun")
+    check(select(2, Ma.play(plugin, 9, now)) == "not yours", "the computer's pits aren't yours to sow")
+    -- to the last stone of a game you win
+    mg.pits = { 0, 0, 0, 0, 0, 1, 30, 0, 0, 0, 0, 0, 2, 15 }
+    mg.turn, mg.over = 1, nil
+    local history_before = #plugin.store.games.history
+    local win = Ma.play(plugin, 6, now + 20)
+    local won_ids = {}
+    for _i, a2 in ipairs(win and win.unlocked or {}) do won_ids[a2.id] = true end
+    local entry = plugin.store.games.history[1]
+    check(win and mg.over and mg.winner == 1 and mg.pits[7] == 31 and mg.pits[14] == 17 and m.wins == 1 and m.best == 31 and won_ids.mancala and won_ids.mancala_big,
+        "the game won 31 to 17: counted, your best kept, Sower and Full store unlocked")
+    check(#plugin.store.games.history == history_before + 1 and entry.k == "mancala" and entry.s == "31 to 17" and B.kindName("mancala") == "Mancala",
+        "in the board's history: Mancala · 31 to 17")
+    local nm, ng, opening = Ma.deal(plugin)
+    check(nm.played == 2 and nm.wins == 1 and not ng.over and ng.turn == 1 and #opening >= 1 and not Ma.begun(ng), "New game: the loser of the last begins (the computer has sown); the wins kept")
+    ng.pits = { 0, 0, 0, 0, 0, 1, 5, 0, 0, 0, 0, 0, 2, 40 }
+    history_before = #plugin.store.games.history
+    local lost = Ma.play(plugin, 6, now + 40)
+    check(lost and ng.over and ng.winner == 2 and nm.wins == 1 and lost.unlocked == nil and #plugin.store.games.history == history_before, "a game lost: not in the history")
+    plugin.store.games.mancala.game = { pits = { 1, 2, 3 }, turn = 1 }
+    local fresh = select(2, Ma.state(plugin))
+    check(#fresh.pits == 14 and total(fresh) == 48 and plugin.store.games.mancala.wins == 1, "a kept game that can't be read: a new one, the wins kept")
+
+    -- words and layout
+    local MS = require("gzreader_mancalascreen")
+    check(MS.pitNumber(1) == 1 and MS.pitNumber(6) == 6 and MS.pitNumber(13) == 1 and MS.pitNumber(8) == 6, "pits are numbered 1 to 6 from the left, in both rows")
+    check(MS.moveText({ player = 2, pit = 10, count = 4, again = true }) == "The computer sowed 4 stones from its pit 4. It goes again."
+        and MS.moveText({ player = 2, pit = 13, count = 1, captured = 6 }) == "The computer sowed 1 stone from its pit 1. It captured 6."
+        and MS.moveText({ player = 1, pit = 6, count = 1, swept = { player = 2, count = 5 } }) == "You sowed 1 stone from pit 6. The 5 stones left on its side go to its store."
+        and MS.overText(mg) == "The game is over: you 31, the computer 17. You win!" and MS.rules():find("CAPTURE", 1, true),
+        "a move, a capture, the game's end in words; the rules")
+    local function inside(L, sw, hh)
+        local ok = L.fits and L.board.x >= 0 and L.board.x + L.board.w <= sw and L.store[2].x >= L.board.x and L.store[1].x + L.store[1].w <= L.board.x + L.board.w
+        ok = ok and L.pits[13].x >= L.store[2].x + L.store[2].w and L.pits[6].x + L.d <= L.store[1].x and L.pits[1].x == L.pits[13].x
+        ok = ok and L.pits[1].y >= L.pits[13].y + L.d and L.pits[1].count_y + L.count_h <= L.board.y + L.board.h
+        ok = ok and L.mine_label.y >= L.board.y + L.board.h and L.notes.y > L.mine_label.y and L.buttons.rules.y >= L.notes.y + L.notes.h
+        return ok and L.buttons.rules.y + L.buttons.rules.h <= hh and L.buttons.new.x + L.buttons.new.w <= sw
+    end
+    check(inside(MS.layout(1072, 1448, function(v) return v * 2 end, false), 1072, 1448) and inside(MS.layout(600, 800, function(v) return v end, true), 600, 800)
+        and inside(MS.layout(758, 1024, function(v) return math.floor(v * 1.3) end, false), 758, 1024),
+        "the board's layout on a Paperwhite, a Kindle 3 and a Kindle Touch-sized screen: stores, pits, the lines and the buttons, nothing over anything or off the screen")
     plugin.save, plugin.saveSoon = real_save, real_soon
 end
 

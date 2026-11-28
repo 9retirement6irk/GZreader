@@ -101,8 +101,8 @@ add({ fn = function(E)
     E.board = b
     local kinds = {}
     for _i, c in ipairs(b and b.cards or {}) do kinds[#kinds + 1] = c.kind end
-    check(E, b ~= nil and #b.items == 8 and table.concat(kinds, " ") == "cross words scramble maze bingo mosaic" and b.cab and b.score,
-        "opened: a game table: six game cards (crossword, word search, scramble, maze, bingo, mosaic), the trophy cabinet and the score card: " .. (b and #b.items or 0))
+    check(E, b ~= nil and #b.items == 9 and table.concat(kinds, " ") == "cross words scramble maze bingo mosaic mancala" and b.cab and b.score,
+        "opened: a game table: seven game cards (crossword, word search, scramble, maze, bingo, mosaic, mancala), the trophy cabinet and the score card: " .. (b and #b.items or 0))
     local note = b and cardOf(b, "words").note
     check(E, note ~= nil and note.text:find("choose a theme", 1, true) ~= nil, "a word game not played yet: its card says to choose a theme")
     local inside, apart = true, true

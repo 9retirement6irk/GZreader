@@ -7,7 +7,7 @@ gzreader_gameboard.lua).
   picked, it turns to show its lid (a grid, the name, how far you are);
   a second tap or Press opens it.
 - The board: a card for each game (crossword, word search, scramble, maze,
-  bingo, mosaic), Achievements and History. A card pressed: a game going
+  bingo, mosaic, mancala), Achievements and History. A card pressed: a game going
   asks Continue or Start a new game; a new word game asks for its theme
   (today's paper is one of them). Touch: tap. Keys: the 5-way moves, Press
   opens, Back closes, Menu: the quick panel.
@@ -66,16 +66,31 @@ function Screen_.standing(plugin, kind)
         for r = 1, 5 do if g.players[1].rows[r].count > 0 then begun = true end end
         return begun and "started" or "none"
     end
+    if kind == "mancala" then
+        local ok, g = pcall(function() return select(2, require("gzreader_mancala").state(plugin)) end)
+        if not ok then return "none" end
+        if g.over then return "done" end
+        return require("gzreader_mancala").begun(g) and "started" or "none"
+    end
     local how, set = B.progress(plugin, kind)
     return how, set and B.WORD_GAMES[kind] and tostring(set.title or "") or nil
 end
 
+--- The games with a table of their own (no puzzle set): their rules and their screen.
+Screen_.TABLES = {
+    bingo = { "gzreader_bingo", "gzreader_bingoscreen" },
+    mosaic = { "gzreader_mosaic", "gzreader_mosaicscreen" },
+    mancala = { "gzreader_mancala", "gzreader_mancalascreen" },
+}
+
 --- Every game on the board, in its order.
-Screen_.GAMES = { "cross", "words", "scramble", "maze", "bingo", "mosaic" }
+Screen_.GAMES = { "cross", "words", "scramble", "maze", "bingo", "mosaic", "mancala" }
+Screen_.COLUMNS = 4
 
 function Screen_.gameName(kind)
     if kind == "bingo" then return _("Bingo") end
     if kind == "mosaic" then return _("Mosaic") end
+    if kind == "mancala" then return _("Mancala") end
     return PzScreen().tabLabel(kind)
 end
 
@@ -449,11 +464,12 @@ local function pageClass()
         self.hint = keys_hint and { widget = keys_hint, y = bottom + S(4) } or nil
         -- how tall each part can be
         local gap = S(10)
-        local cw = math.floor((room - gap * 2) / 3)
+        local cols = Screen_.COLUMNS
+        local cw = math.floor((room - gap * (cols - 1)) / cols)
         local label_h = self:text("Ag", label_face):getSize().h + S(10)
         local fixed = label_h * 2 + gap * 4
         local avail = bottom - y - fixed
-        local ch = math.floor(math.min(cw * 1.05, avail * 0.33))
+        local ch = math.floor(math.min(cw * 1.3, avail * 0.33))
         self.labels, self.cards = {}, {}
         local function label(str, right)
             local l = self:text(str, label_face, room)
@@ -461,11 +477,11 @@ local function pageClass()
             self.labels[#self.labels + 1] = { widget = l, right = r, y = y }
             y = y + label_h
         end
-        -- the games: two rows of three, each card with what it's on and how far
+        -- the games: two rows of four (the eighth place is free), each card with what it's on and how far
         local going = Screen_.inPlay(plugin)
         label(_("GAMES"), going == 1 and _("1 going") or T(_("%1 going"), going))
         for i, kind in ipairs(Screen_.GAMES) do
-            local col, row = (i - 1) % 3, math.floor((i - 1) / 3)
+            local col, row = (i - 1) % cols, math.floor((i - 1) / cols)
             local how, theme = Screen_.standing(plugin, kind)
             local c = { kind = kind, how = how, done = how == "done", began = how == "started", row = row + 1,
                 x = margin + col * (cw + gap), y = y + row * (ch + gap), w = cw, h = ch, run = function() return self:play(kind) end }
@@ -617,6 +633,31 @@ local function pageClass()
                 tile(bb, cx, cy, c, ((col - row) % 5) + 1, not laid[i + 1])
             end
             bb:paintBorder(x, y, c * n + thin, c * n + thin, math.max(2, thin * 2), black)
+        elseif kind == "mancala" then
+            -- a little board: two rows of pits between two stores, a few stones
+            local GC = require("gzreader_gamecolour")
+            local bh = math.floor(d * 0.5)
+            local by = y + math.floor((d - bh) / 2)
+            bb:paintRoundedRect(x, by, d, bh, shade(0.14), math.floor(bh / 5))
+            GC.rounded(bb, x, by, d, bh, "#e6c79c", nil, math.floor(bh / 5))
+            bb:paintBorder(x, by, d, bh, math.max(2, thin * 2), black, math.floor(bh / 5))
+            local sw = math.floor(d * 0.13)
+            local pad = math.max(2, math.floor(d * 0.03))
+            for _i, sx in ipairs({ x + pad, x + d - pad - sw }) do
+                bb:paintRoundedRect(sx, by + pad, sw, bh - pad * 2, Blitbuffer.COLOR_WHITE, math.floor(sw / 3))
+                bb:paintBorder(sx, by + pad, sw, bh - pad * 2, thin, black, math.floor(sw / 3))
+            end
+            local pc = math.floor((d - sw * 2 - pad * 4) / 4)
+            local pr = math.floor(math.min(pc, (bh - pad * 3) / 2) / 2) - 1
+            for row = 0, 1 do
+                for col = 0, 3 do
+                    local cx = x + pad * 2 + sw + col * pc + math.floor(pc / 2)
+                    local cy = by + math.floor(bh * (row == 0 and 0.28 or 0.72))
+                    bb:paintCircle(cx, cy, pr, black)
+                    bb:paintCircle(cx, cy, pr - math.max(1, thin), Blitbuffer.COLOR_WHITE)
+                    if (row + col) % 3 ~= 1 then GC.circle(bb, cx, cy, math.max(1, math.floor(pr * 0.45)), GC.TILES[(row * 4 + col) % 5 + 1], black) end
+                end
+            end
         else -- the scramble: letter tiles, out of line
             local word = "PUZLE"
             local c = math.floor(d / 5.6)
@@ -794,12 +835,10 @@ local function pageClass()
     function Page:newGame(kind)
         local plugin = self.plugin
         local function again() if not self.closed then self:rebuild() end end
-        if kind == "bingo" then
-            require("gzreader_bingo").deal(plugin)
-            require("gzreader_bingoscreen").show(plugin, { on_close = again })
-        elseif kind == "mosaic" then
-            require("gzreader_mosaic").deal(plugin)
-            require("gzreader_mosaicscreen").show(plugin, { on_close = again })
+        local tbl = Screen_.TABLES[kind]
+        if tbl then
+            require(tbl[1]).deal(plugin)
+            require(tbl[2]).show(plugin, { on_close = again })
         elseif kind == "maze" then
             Board().start(plugin, kind, Board().mazeSet())
             again()
@@ -817,8 +856,8 @@ local function pageClass()
     function Page:continue(kind)
         local plugin = self.plugin
         local function again() if not self.closed then self:rebuild() end end
-        if kind == "bingo" then require("gzreader_bingoscreen").show(plugin, { on_close = again })
-        elseif kind == "mosaic" then require("gzreader_mosaicscreen").show(plugin, { on_close = again })
+        local tbl = Screen_.TABLES[kind]
+        if tbl then require(tbl[2]).show(plugin, { on_close = again })
         else self:open(kind) end
         return true
     end
@@ -833,7 +872,7 @@ local function pageClass()
             return true
         end
         if how == "chosen" then return self:continue(kind) end
-        if how == "none" and (kind == "bingo" or kind == "mosaic") then return self:continue(kind) end
+        if how == "none" and Screen_.TABLES[kind] then return self:continue(kind) end
         return self:newGame(kind)
     end
 
