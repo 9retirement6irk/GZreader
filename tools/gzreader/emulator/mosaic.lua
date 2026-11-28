@@ -115,18 +115,14 @@ add({ fn = function(E)
     local Mo = require("gzreader_mosaic")
     local h = E.table
     local g = game()
-    local guard, rounds_seen = 0, false
-    while not g.over and guard < 300 do
+    local guard = 0
+    while not g.over and g.round == 1 and guard < 300 do
         guard = guard + 1
         local m = Mo.choose(g)
         h:choose({ from = m.from, kind = m.kind })
         h:lay(m.row)
-        if g.round == 2 and not rounds_seen then
-            rounds_seen = true
-            E.round_line = table.concat(h.lines, " ")
-            break
-        end
     end
+    E.round_line = table.concat(h.lines, " ")
     check(E, g.round == 2 and E.round_line:find("Round 1: you +", 1, true) ~= nil, "the first round ended: its scoring is said (" .. E.round_line:sub(1, 90) .. ")")
 end, after = 4 })
 add({ shot = "mosaic-6-round-two" })
