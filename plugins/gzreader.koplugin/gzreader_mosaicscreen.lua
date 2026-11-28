@@ -7,9 +7,11 @@ there), the computer's board (small), your board (your five rows, your
 wall beside them, your floor under them), what just happened, and two
 buttons: Rules, New game.
 
-The five kinds of tile are told apart by their pattern, not by colour:
-black, ring, grey, cross and striped. A wall's empty place shows a small
-picture of the kind that goes there.
+The five kinds of tile are told apart by their pattern: black, ring, grey,
+cross and striped. On a colour screen each also has a colour of its own
+(gzreader_gamecolour.lua's TILES: green, purple, rose, brown, gold) and is
+named by it. A wall's empty place shows a small picture of the kind that
+goes there.
 
 - Touch: tap a tile on a tray or in the middle (every tile of its kind
   there is taken), then tap one of your rows, or your floor. Tap the tile
@@ -34,9 +36,11 @@ local T = require("ffi/util").template
 local Screen_ = { instance = nil }
 local function M() return require("gzreader_mosaic") end
 
---- A kind's name: "black", "ring", "grey", "cross", "striped".
+--- A kind's name: "black", "ring", "grey", "cross", "striped"; on a colour
+--- screen, where each has a colour, "green", "purple", "rose", "brown", "gold".
 function Screen_.kindName(kind)
     local names = { _("black"), _("ring"), _("grey"), _("cross"), _("striped") }
+    if require("gzreader_gamecolour").on() then names = { _("green"), _("purple"), _("rose"), _("brown"), _("gold") } end
     return names[kind] or "?"
 end
 
@@ -49,7 +53,9 @@ function Screen_.rules()
         _("A TILE SCORES 1 on its own. Beside others it scores the length of the line it makes across, and the length of the line it makes down (both, when it makes both)."),
         _("THE FLOOR costs 1, 1, 2, 2, 2, 3 and 3 points for its seven places. A score never goes under 0."),
         _("THE GAME ENDS after the round in which someone fills a whole row across their wall. Then every full row across is worth 2 more, every full column 7, and every kind of tile laid five times 10."),
-        _("The five kinds are black, ring, grey, cross and striped. A small picture on the wall shows where each goes."),
+        require("gzreader_gamecolour").on()
+            and _("The five kinds are green, purple (a ring), rose, brown (a cross) and gold (stripes). A small picture on the wall shows where each goes.")
+            or _("The five kinds are black, ring, grey, cross and striped. A small picture on the wall shows where each goes."),
     }, "\n\n")
 end
 
@@ -161,7 +167,6 @@ local function drawTile(bb, x, y, s, kind, ghost)
         x, y, s = x + 1, y + 1, s - 2
     end
     local line = math.max(1, math.floor(s / 14))
-    local ink = ghost and shade(0.45) or black
     if kind == 0 then
         local r = math.floor(s / 2)
         bb:paintCircle(x + r, y + r, r, black)
@@ -170,17 +175,27 @@ local function drawTile(bb, x, y, s, kind, ghost)
         bb:paintRect(x + r - math.floor(bar / 2), y + math.floor(s * 0.28), bar, math.floor(s * 0.46), black)
         return
     end
+    -- on a colour screen each kind also has a colour of its own (its pattern stays)
+    local GC = require("gzreader_gamecolour")
+    local hue = GC.ink(GC.TILES[kind])
+    local ink = hue or (ghost and shade(0.45) or black)
+    local function fill(fx, fy, fw, fh, grey)
+        if hue and bb.paintRectRGB32 then bb:paintRectRGB32(fx, fy, fw, fh, hue) else bb:paintRect(fx, fy, fw, fh, grey or ink) end
+    end
+    local function edge()
+        if hue and bb.paintBorderRGB32 then bb:paintBorderRGB32(x, y, s, s, line, hue) else bb:paintBorder(x, y, s, s, line, ink) end
+    end
     if kind == 1 then
-        bb:paintRect(x, y, s, s, ink)
+        fill(x, y, s, s)
         return
     end
     if kind == 3 then
-        bb:paintRect(x, y, s, s, ghost and shade(0.2) or shade(0.5))
-        bb:paintBorder(x, y, s, s, line, ink)
+        fill(x, y, s, s, ghost and shade(0.2) or shade(0.5))
+        if not hue then edge() end
         return
     end
     bb:paintRect(x, y, s, s, white)
-    bb:paintBorder(x, y, s, s, line, ink)
+    edge()
     if kind == 2 then
         local r = math.floor(s * 0.32)
         local cx, cy = x + math.floor(s / 2), y + math.floor(s / 2)
@@ -191,13 +206,13 @@ local function drawTile(bb, x, y, s, kind, ghost)
         local dot = math.max(2, math.floor(s / 8))
         local cx, cy = x + math.floor(s / 2), y + math.floor(s / 2)
         for k = -arm, arm do
-            bb:paintRect(cx + k - math.floor(dot / 2), cy + k - math.floor(dot / 2), dot, dot, ink)
-            bb:paintRect(cx + k - math.floor(dot / 2), cy - k - math.floor(dot / 2), dot, dot, ink)
+            fill(cx + k - math.floor(dot / 2), cy + k - math.floor(dot / 2), dot, dot)
+            fill(cx + k - math.floor(dot / 2), cy - k - math.floor(dot / 2), dot, dot)
         end
     else
         local bar = math.max(1, math.floor(s / 7))
         for k = 1, 3 do
-            bb:paintRect(x + line, y + math.floor(s * k / 4) - math.floor(bar / 2), s - line * 2, bar, ink)
+            fill(x + line, y + math.floor(s * k / 4) - math.floor(bar / 2), s - line * 2, bar)
         end
     end
 end

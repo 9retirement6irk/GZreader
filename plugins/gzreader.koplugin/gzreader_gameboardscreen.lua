@@ -597,7 +597,8 @@ local function pageClass()
             end
             local dots = { { 0, 0 }, { 1, 1 }, { 2, 2 }, { 3, 3 }, { 4, 4 }, { 3, 0 }, { 0, 3 }, { 4, 1 } }
             for _i, p in ipairs(dots) do
-                bb:paintCircle(gx + p[1] * c + math.floor(c / 2), gy + p[2] * c + math.floor(c / 2), math.max(2, math.floor(c * 0.34)), black)
+                local GC = require("gzreader_gamecolour")
+                GC.circle(bb, gx + p[1] * c + math.floor(c / 2), gy + p[2] * c + math.floor(c / 2), math.max(2, math.floor(c * 0.34)), GC.RED, black)
             end
             local r = math.floor(d * 0.12)
             bb:paintCircle(x + d - r, y + r + math.floor(d * 0.06), r, black)
@@ -634,11 +635,16 @@ local function pageClass()
 
     --- A trophy cup in a box `w` × `h`: dark when won, an outline when not.
     local function trophy(bb, x, y, w, h, won)
+        local GC = require("gzreader_gamecolour")
+        -- (a cup won is gold on a colour screen)
         local ink = won and Blitbuffer.COLOR_BLACK or shade(0.45)
         local cw = math.floor(w * 0.56)
         local cx = x + math.floor((w - cw) / 2)
         local bowl_h = math.floor(h * 0.46)
-        local function bar(yy, ww, hh) bb:paintRect(x + math.floor((w - ww) / 2), yy, ww, hh, ink) end
+        local function bar(yy, ww, hh)
+            if won then GC.rect(bb, x + math.floor((w - ww) / 2), yy, ww, hh, GC.GOLD, Blitbuffer.COLOR_BLACK)
+            else bb:paintRect(x + math.floor((w - ww) / 2), yy, ww, hh, ink) end
+        end
         if won then
             for k = 0, bowl_h - 1 do
                 local ww = math.floor(cw * (1 - 0.45 * (k / bowl_h) ^ 2))
@@ -649,15 +655,14 @@ local function pageClass()
         end
         -- handles
         local hw = math.max(2, math.floor(w * 0.14))
-        bb:paintBorder(cx - hw, y + math.floor(bowl_h * 0.12), hw + 1, math.floor(bowl_h * 0.5), math.max(1, math.floor(w / 28)), ink)
-        bb:paintBorder(cx + cw - 1, y + math.floor(bowl_h * 0.12), hw + 1, math.floor(bowl_h * 0.5), math.max(1, math.floor(w / 28)), ink)
+        GC.border(bb, cx - hw, y + math.floor(bowl_h * 0.12), hw + 1, math.floor(bowl_h * 0.5), math.max(1, math.floor(w / 28)), won and GC.GOLD or nil, ink)
+        GC.border(bb, cx + cw - 1, y + math.floor(bowl_h * 0.12), hw + 1, math.floor(bowl_h * 0.5), math.max(1, math.floor(w / 28)), won and GC.GOLD or nil, ink)
         -- stem and base
         bar(y + bowl_h, math.max(2, math.floor(w * 0.1)), math.floor(h * 0.24))
         bar(y + bowl_h + math.floor(h * 0.24), math.floor(w * 0.42), math.max(2, math.floor(h * 0.08)))
         bar(y + bowl_h + math.floor(h * 0.32), math.floor(w * 0.6), math.max(2, math.floor(h * 0.12)))
     end
 
-    --- A die showing five, `d` across.
     function Page:paintTo(bb, x, y)
         self.dimen.x, self.dimen.y = x, y
         local W, H = self.dimen.w, self.dimen.h
@@ -713,7 +718,8 @@ local function pageClass()
                 -- a stamp: a ringed tick over the card's corner
                 local sr = math.max(S(12), math.floor(c.w / 7))
                 local sx, sy = x + c.x + c.w - sr - S(4), y + c.y + sr + S(4)
-                bb:paintCircle(sx, sy, sr, black)
+                local GC = require("gzreader_gamecolour")
+                GC.circle(bb, sx, sy, sr, GC.GREEN, black)
                 bb:paintCircle(sx, sy, sr - math.max(2, S(2)), Blitbuffer.COLOR_WHITE)
                 local tick = self:glyph("\u{2713}", math.floor(sr * 1.2))
                 tick:paintTo(bb, sx - math.floor(tick:getSize().w / 2), sy - math.floor(tick:getSize().h / 2))

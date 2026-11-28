@@ -163,8 +163,10 @@ local function pageClass()
         local ball = L.ball
         local r = math.floor(ball.d / 2)
         local bx, by = x + ball.x + r, y + ball.y + r
+        -- (on a colour screen the ball has its column's colour: B blue, I red, N grey, G green, O orange)
+        local GC = require("gzreader_gamecolour")
         bb:paintCircle(bx + S(3), by + S(3), r, shade(0.5))
-        bb:paintCircle(bx, by, r, last and black or shade(0.2))
+        bb:paintCircle(bx, by, r, last and (GC.ink(GC.BALLS[math.floor((last - 1) / 15) + 1]) or black) or shade(0.2))
         bb:paintCircle(bx, by, math.floor(r * 0.72), white)
         bb:paintCircle(bx, by, math.floor(r * 0.72), black, math.max(1, S(1)))
         if last then
@@ -202,12 +204,13 @@ local function pageClass()
         for sq = 1, 25 do
             local sx, sy = self:squareAt(sq)
             sx, sy = x + sx, y + sy
-            bb:paintRect(sx, sy, c, c, won_line[sq] and shade(0.25) or white)
+            bb:paintRect(sx, sy, c, c, white)
+            if won_line[sq] then GC.rect(bb, sx, sy, c, c, GC.YELLOW, shade(0.25)) end
             bb:paintBorder(sx, sy, c + 1, c + 1, math.max(1, S(1)), black)
             local daubed = b.marks:sub(sq, sq) == "1"
             local n = b.card[sq]
             if daubed then
-                bb:paintCircle(sx + math.floor(c / 2), sy + math.floor(c / 2), math.floor(c * 0.4), black)
+                GC.circle(bb, sx + math.floor(c / 2), sy + math.floor(c / 2), math.floor(c * 0.4), GC.RED, black)
             end
             local label = n == 0 and self:text(_("FREE"), free_face, c - S(6), white)
                 or self:text(tostring(n), num_face, c - S(6), daubed and white or black)

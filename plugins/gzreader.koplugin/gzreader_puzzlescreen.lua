@@ -527,9 +527,10 @@ local function pageClass()
         local sz = g:getSize()
         g:paintTo(bb, x + math.floor((cell - sz.w) / 2), y + math.floor((cell - sz.h) / 2))
     end
-    local function tint(bb, x, y, w, h, hex)
+    --- A rectangle in colour on a colour screen, in `grey` (light grey when not given) elsewhere.
+    local function tint(bb, x, y, w, h, hex, grey)
         local ink = require("gzreader_dailyscreen").ink(hex)
-        if ink and bb.paintRectRGB32 then bb:paintRectRGB32(x, y, w, h, ink) else bb:paintRect(x, y, w, h, Blitbuffer.COLOR_LIGHT_GRAY) end
+        if ink and bb.paintRectRGB32 then bb:paintRectRGB32(x, y, w, h, ink) else bb:paintRect(x, y, w, h, grey or Blitbuffer.COLOR_LIGHT_GRAY) end
     end
 
     function Page:paintSudoku(bb, x, y)
@@ -545,7 +546,7 @@ local function pageClass()
             if self.wrong and self.wrong[i] then
                 -- (not right: a corner cut off)
                 local k = math.floor(b.cell / 4)
-                for d = 0, k do bb:paintRect(cx + b.cell - k + d, cy + 1, 1, d, Blitbuffer.COLOR_BLACK) end
+                for d = 0, k do tint(bb, cx + b.cell - k + d, cy + 1, 1, d, "#c92a2a", Blitbuffer.COLOR_BLACK) end
             end
         end
         for k = 0, 9 do
@@ -627,7 +628,8 @@ local function pageClass()
         for idx, c in pairs(cells) do
             local cx, cy = x + b.x + ((idx - 1) % cw.cols) * b.cell, y + b.y + math.floor((idx - 1) / cw.cols) * b.cell
             -- (the word you're in: on grey)
-            if not self.info.done and word and c[self.cdir] == word then bb:paintRect(cx, cy, b.cell, b.cell, Blitbuffer.COLOR_GRAY_E) end
+            -- (on a colour screen: on pale yellow)
+            if not self.info.done and word and c[self.cdir] == word then tint(bb, cx, cy, b.cell, b.cell, "#fff3bf", Blitbuffer.COLOR_GRAY_E) end
             bb:paintBorder(cx, cy, b.cell + 1, b.cell + 1, 1, Blitbuffer.COLOR_BLACK)
             if c.n then self:glyph(tostring(c.n), num, false):paintTo(bb, cx + S(2), cy + 1) end
             local ch = self.cfill:sub(idx, idx)
@@ -671,7 +673,8 @@ local function pageClass()
         for i = 1, b.n do
             local tx, ty = x + b.x + (i - 1) * b.cell, y + b.y
             local pad = math.max(2, math.floor(b.cell / 14))
-            if done then bb:paintRect(tx + pad, ty + pad, b.cell - pad * 2, b.cell - pad * 2, Blitbuffer.COLOR_GRAY_E) end
+            -- (a word put right: its tiles on green on a colour screen)
+            if done then tint(bb, tx + pad, ty + pad, b.cell - pad * 2, b.cell - pad * 2, "#b2f2bb", Blitbuffer.COLOR_GRAY_E) end
             bb:paintBorder(tx + pad, ty + pad, b.cell - pad * 2, b.cell - pad * 2, math.max(1, S(1)), Blitbuffer.COLOR_BLACK, S(6))
             centred(bb, self:glyph(e.cur:sub(i, i), size, true), tx, ty, b.cell)
             if self.tsel == i then bb:invertRect(tx + pad + 2, ty + pad + 2, b.cell - pad * 2 - 4, b.cell - pad * 2 - 4) end
@@ -683,7 +686,7 @@ local function pageClass()
         local l = self.slist
         for i, r in ipairs(l.rows) do
             local ry = y + l.y + (i - 1) * l.row_h
-            if i == self.sc.at then bb:paintRect(x + l.x, ry, l.w, l.row_h - S(4), Blitbuffer.COLOR_GRAY_E) end
+            if i == self.sc.at then tint(bb, x + l.x, ry, l.w, l.row_h - S(4), "#fff3bf", Blitbuffer.COLOR_GRAY_E) end
             r.widget:paintTo(bb, x + l.x + S(8), ry + S(5))
         end
         if self.hint then
@@ -706,7 +709,7 @@ local function pageClass()
         local dot = math.max(2, math.floor(b.cell / 8))
         for at in pairs(self.seen) do
             local cx, cy = self:cellXY(at)
-            bb:paintRect(x + cx + math.floor((b.cell - dot) / 2), y + cy + math.floor((b.cell - dot) / 2), dot, dot, Blitbuffer.COLOR_DARK_GRAY)
+            tint(bb, x + cx + math.floor((b.cell - dot) / 2), y + cy + math.floor((b.cell - dot) / 2), dot, dot, "#1c7ed6", Blitbuffer.COLOR_DARK_GRAY)
         end
         for at = 1, mz.cols * mz.rows do
             local cx, cy = self:cellXY(at)
@@ -719,7 +722,7 @@ local function pageClass()
         -- the way out: an arrow under the last square
         local gx, gy = self:cellXY(mz.cols * mz.rows)
         local a = math.floor(b.cell / 4)
-        for d = 0, a do hline(bb, x + gx + math.floor(b.cell / 2) - (a - d), y + gy + b.cell + S(2) + d, (a - d) * 2 + 1, 1) end
+        for d = 0, a do tint(bb, x + gx + math.floor(b.cell / 2) - (a - d), y + gy + b.cell + S(2) + d, (a - d) * 2 + 1, 1, "#2b8a3e", Blitbuffer.COLOR_BLACK) end
         -- you
         local px, py = self:cellXY(self.at)
         local r = math.floor(b.cell * 0.3)
