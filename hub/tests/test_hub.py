@@ -439,7 +439,7 @@ class Devices(HubCase):
         self.assertNotIn("Will&#x27;s Kindle", sam_page)
         admin_page = self.web.get("/")[1]
         self.assertIn("Sam&#x27;s Kindle", admin_page)
-        self.assertIn("owner: Sam", admin_page)
+        self.assertIn("<h2>Sam</h2>", admin_page)  # (a manager's list is grouped by person)
         # Sam can't touch Will's device; the admin can touch Sam's
         status, _t, _h = sam.post("/devices/%d/rename" % mine["device"]["id"], {"csrf": sam.csrf(), "name": "Mine now"})
         self.assertEqual(status, 404)
@@ -456,6 +456,112 @@ class Devices(HubCase):
         self.assertIn("enrol: device", text)
         for secret in (code, got["token"], self.web.cookie, "a long password"):
             self.assertNotIn(secret, text)
+
+
+class FamilyManager(HubCase):
+    """A manager looks after the household: people, and the devices attached to them."""
+
+    def setUp(self):
+        super().setUp()
+        self.make_admin()
+
+    def add_person(self, **form):
+        data = {"csrf": self.web.csrf()}
+        data.update(form)
+        return self.web.post("/people/add", data)
+
+    def test_people_added_renamed_promoted_removed(self):
+        status, text, _h = self.web.get("/people")
+        self.assertEqual(status, 200)
+        self.assertIn("manager · 0 devices · signs in with a password", text)
+        self.assertIn('href="/people">People', self.web.get("/")[1])
+        # a child with no sign-in, and an adult with a password
+        self.assertEqual(self.add_person(username="maya", display_name="Maya")[0], 303)
+        self.assertEqual(self.add_person(username="sam", display_name="Sam", password="another long password")[0], 303)
+        text = self.web.get("/people")[1]
+        self.assertIn("member · 0 devices · no sign-in", text)
+        self.assertIn("member · 0 devices · signs in with a password", text)
+        maya, sam = self.hub.db.user_by_name("maya"), self.hub.db.user_by_name("sam")
+        self.assertEqual((maya["pw_hash"], maya["is_admin"], maya["display_name"]), (None, 0, "Maya"))
+        # refusals
+        status, text, _h = self.add_person(username="Maya")
+        self.assertEqual(status, 400)
+        self.assertIn("already has that user name", text)
+        self.assertEqual(self.add_person(username="x")[0], 400)
+        self.assertEqual(self.add_person(username="kim", password="short")[0], 400)
+        self.assertEqual(self.hub.db.user_count(), 3)
+        # rename, promote, a new password (which signs them out)
+        sam_web = Client(self.port)
+        sam_web.post("/login", {"username": "sam", "password": "another long password"})
+        self.assertEqual(sam_web.get("/")[0], 200)
+        self.web.post("/people/%d/rename" % sam["id"], {"csrf": self.web.csrf(), "display_name": "Samuel"})
+        self.web.post("/people/%d/role" % sam["id"], {"csrf": self.web.csrf(), "manager": "1"})
+        self.web.post("/people/%d/password" % sam["id"], {"csrf": self.web.csrf(), "password": "a third long password"})
+        sam = self.hub.db.user(sam["id"])
+        self.assertEqual((sam["display_name"], sam["is_admin"]), ("Samuel", 1))
+        self.assertEqual(sam_web.get("/")[0], 303)
+        self.assertEqual(sam_web.post("/login", {"username": "sam", "password": "another long password"})[0], 401)
+        self.assertEqual(sam_web.post("/login", {"username": "sam", "password": "a third long password"})[0], 303)
+        self.assertEqual(self.web.post("/people/%d/password" % maya["id"], {"csrf": self.web.csrf(), "password": "short"})[0], 400)
+        # not to yourself: your role and your own removal need another manager
+        me = self.hub.db.user_by_name("will")
+        self.assertEqual(self.web.post("/people/%d/role" % me["id"], {"csrf": self.web.csrf(), "manager": "0"})[0], 400)
+        self.assertEqual(self.web.post("/people/%d/remove" % me["id"], {"csrf": self.web.csrf()})[0], 400)
+        self.assertEqual(self.hub.db.user(me["id"])["is_admin"], 1)
+        # a removed person's devices go with them, and stop checking in
+        _s, got = self.enrol(self.new_code_for(maya["id"]), name="Maya's Kindle")
+        self.assertEqual(self.hub.db.device(got["device"]["id"])["user_id"], maya["id"])
+        self.web.post("/people/%d/remove" % maya["id"], {"csrf": self.web.csrf()})
+        self.assertIsNone(self.hub.db.user(maya["id"]))
+        self.assertEqual(Client(self.port).api("/api/v1/checkin", {"battery": 1}, got["token"])[0], 401)
+
+    def new_code_for(self, person_id, client=None):
+        client = client or self.web
+        _s, text, _h = client.post("/devices/add", {"csrf": client.csrf(), "person": str(person_id)})
+        self.last_added = text
+        return re.search(r'class="code">([A-Z0-9-]+)<', text).group(1)
+
+    def test_devices_for_someone_and_moved(self):
+        self.add_person(username="maya", display_name="Maya")
+        maya = self.hub.db.user_by_name("maya")
+        me = self.hub.db.user_by_name("will")
+        code = self.new_code_for(maya["id"])
+        self.assertIn("joins as Maya's", self.last_added)
+        _s, got = self.enrol(code, name="Maya's Kindle")
+        dev_id = got["device"]["id"]
+        self.assertEqual((self.hub.db.device(dev_id)["user_id"], got["owner"]), (maya["id"], "Maya"))
+        text = self.web.get("/")[1]
+        self.assertIn("<h2>Maya</h2>", text)
+        self.assertIn('action="/devices/%d/move"' % dev_id, text)
+        self.assertIn("1 device ·", self.web.get("/people")[1])
+        # moved to another person; the device keeps checking in with the same token
+        self.web.post("/devices/%d/move" % dev_id, {"csrf": self.web.csrf(), "person": str(me["id"])})
+        self.assertEqual(self.hub.db.device(dev_id)["user_id"], me["id"])
+        self.assertEqual(Client(self.port).api("/api/v1/checkin", {"battery": 70}, got["token"])[0], 200)
+        self.web.post("/devices/%d/move" % dev_id, {"csrf": self.web.csrf(), "person": "999"})
+        self.assertEqual(self.hub.db.device(dev_id)["user_id"], me["id"])
+
+    def test_members_cannot_manage(self):
+        self.add_person(username="sam", display_name="Sam", password="another long password")
+        sam = self.hub.db.user_by_name("sam")
+        me = self.hub.db.user_by_name("will")
+        _s, mine = self.enrol(name="Will's Kindle")
+        sam_web = Client(self.port)
+        sam_web.post("/login", {"username": "sam", "password": "another long password"})
+        self.assertEqual(sam_web.get("/people")[0], 404)
+        self.assertNotIn("People", sam_web.get("/")[1])
+        self.assertEqual(sam_web.post("/people/add", {"csrf": sam_web.csrf(), "username": "eve"})[0], 404)
+        self.assertEqual(sam_web.post("/people/%d/role" % sam["id"], {"csrf": sam_web.csrf(), "manager": "1"})[0], 404)
+        self.assertEqual(sam_web.post("/people/%d/remove" % me["id"], {"csrf": sam_web.csrf()})[0], 404)
+        self.assertEqual((self.hub.db.user_count(), self.hub.db.user(sam["id"])["is_admin"]), (2, 0))
+        # a member's "for someone else" is ignored: the device is theirs
+        _s, text, _h = sam_web.post("/devices/add", {"csrf": sam_web.csrf(), "person": str(me["id"])})
+        code = re.search(r'class="code">([A-Z0-9-]+)<', text).group(1)
+        _s, got = self.enrol(code, name="Sam's Kindle")
+        self.assertEqual(self.hub.db.device(got["device"]["id"])["user_id"], sam["id"])
+        # and they can't take someone else's device
+        sam_web.post("/devices/%d/move" % mine["device"]["id"], {"csrf": sam_web.csrf(), "person": str(sam["id"])})
+        self.assertEqual(self.hub.db.device(mine["device"]["id"])["user_id"], me["id"])
 
 
 class BehindAProxy(HubCase):
@@ -592,6 +698,21 @@ class SingleSignOn(unittest.TestCase):
         self.provider.who = "will"
         self.through_provider(Client(self.port))
         self.assertEqual(self.hub.db.user_by_sub("sub-will")["is_admin"], 0)
+
+    def test_a_managed_person_claims_their_account(self):
+        self.start()
+        manager = self.hub.db.add_user("dad", pw_hash=auth.hash_password("a long password"), is_admin=True)
+        waiting = self.hub.db.add_user("will", "Will")  # (added by a manager: no sign-in yet)
+        device = self.hub.db.add_device(waiting, "gzh_token", "Will's Kindle", "Kindle 4", "1")
+        self.through_provider(self.web)
+        user = self.hub.db.user_by_sub("sub-will")
+        self.assertEqual((user["id"], user["username"], user["is_admin"]), (waiting, "will", 0))
+        self.assertEqual(self.hub.db.user_count(), 2)
+        page = self.web.get("/")[1]
+        self.assertIn("Will&#x27;s Kindle", page)  # (the devices the manager attached are theirs)
+        self.assertNotIn("People", page)
+        self.assertEqual(self.hub.db.device(device)["user_id"], waiting)
+        self.assertTrue(self.hub.db.user(manager)["is_admin"])
 
     def test_a_taken_user_name(self):
         self.start()

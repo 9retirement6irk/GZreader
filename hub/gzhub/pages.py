@@ -11,6 +11,14 @@ body { margin: 0; font: 16px/1.5 Georgia, 'Iowan Old Style', serif; color: var(-
 header { display: flex; align-items: baseline; gap: 16px; padding: 18px 24px; border-bottom: 1px solid var(--line); }
 header h1 { font-size: 20px; margin: 0; flex: 1; letter-spacing: .02em; }
 header form { margin: 0; }
+header a.nav { color: var(--accent); text-decoration: none; }
+select { font: inherit; padding: 7px 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--paper); color: var(--ink); }
+.person { display: grid; grid-template-columns: 1fr auto; gap: 4px 16px; }
+.person h3 { margin: 0; font-size: 18px; }
+.person .tools { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
+.person .tools form { display: flex; gap: 6px; margin: 0; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
+.row label { margin: 0 0 4px; }
 main { max-width: 860px; margin: 0 auto; padding: 24px; }
 h2 { font-size: 18px; margin: 28px 0 10px; }
 p.note, td.note, span.note { color: var(--soft); font-size: 14px; }
@@ -43,7 +51,9 @@ SERVICES = {
 def page(config, title, body, user=None, csrf=None):
     top = ""
     if user is not None:
-        top = ('<span class="note">%s</span><form method="post" action="%s/logout">%s<button class="plain">Sign out</button></form>'
+        if user["is_admin"]:
+            top += '<a class="nav" href="%s/">Devices</a><a class="nav" href="%s/people">People</a>' % (escape(config.prefix), escape(config.prefix))
+        top += ('<span class="note">%s</span><form method="post" action="%s/logout">%s<button class="plain">Sign out</button></form>'
                % (escape(user["display_name"] or user["username"]), escape(config.prefix), hidden(csrf)))
     return ("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
             "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
@@ -121,7 +131,16 @@ def accounts_html(raw):
     return "".join(pills) or '<span class="note">No accounts connected</span>'
 
 
-def device_card(config, dev, csrf, show_owner):
+def person_name(person):
+    return person["display_name"] or person["username"]
+
+
+def people_options(people, chosen=None):
+    return "".join('<option value="%d"%s>%s</option>' % (p["id"], " selected" if p["id"] == chosen else "", escape(person_name(p)))
+                   for p in people)
+
+
+def device_card(config, dev, csrf, show_owner, people=None):
     facts = [x for x in (dev["model"], ("GZreader " + dev["version"]) if dev["version"] else "") if x]
     if dev["battery"] is not None:
         facts.append("battery %d%%%s" % (dev["battery"], ", charging" if dev["charging"] else ""))
@@ -136,7 +155,7 @@ def device_card(config, dev, csrf, show_owner):
         '<div class="tools">'
         '<form method="post" action="%s/rename">%s<input type="text" name="name" value="%s" maxlength="60" aria-label="Device name" required><button class="plain">Rename</button></form>'
         '<form method="post" action="%s/auto-update">%s<input type="hidden" name="on" value="%s"><button class="plain">%s</button></form>'
-        '<form method="post" action="%s/remove">%s<button class="danger">Remove</button></form>'
+        '%s<form method="post" action="%s/remove">%s<button class="danger">Remove</button></form>'
         '</div><div class="facts">Install updates automatically: <strong>%s</strong>. Changes reach the device at its next check-in.</div></div>'
         % (dev["id"], escape(dev["name"]),
            time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(dev["last_seen"])) if dev["last_seen"] else "", escape(stamp(dev["last_seen"])),
@@ -144,31 +163,84 @@ def device_card(config, dev, csrf, show_owner):
            escape(" · ".join(facts)), accounts_html(dev["accounts"]),
            escape(base), hidden(csrf), escape(dev["name"]),
            escape(base), hidden(csrf), "0" if auto else "1", "Turn automatic updates off" if auto else "Turn automatic updates on",
+           ('<form method="post" action="%s/move">%s<select name="person" aria-label="Whose device">%s</select><button class="plain">Move</button></form>'
+            % (escape(base), hidden(csrf), people_options(people, dev["user_id"]))) if people and len(people) > 1 else "",
            escape(base), hidden(csrf), "on" if auto else "off"))
 
 
-def devices(config, user, csrf, rows, notice=None):
+def devices(config, user, csrf, rows, notice=None, people=None):
+    """`people`: for a manager, everyone (devices are shown under their person)."""
     parts = []
     if notice:
         parts.append('<p class="note">%s</p>' % escape(notice))
-    parts.append('<h2>Devices</h2>')
     if not rows:
-        parts.append('<p class="note">No device has joined yet.</p>')
-    for dev in rows:
-        parts.append(device_card(config, dev, csrf, bool(user["is_admin"])))
-    parts.append('<form method="post" action="%s/devices/add">%s<button>Add a device</button></form>' % (escape(config.prefix), hidden(csrf)))
+        parts.append('<h2>Devices</h2><p class="note">No device has joined yet.</p>')
+    elif people:
+        for person in people:
+            theirs = [dev for dev in rows if dev["user_id"] == person["id"]]
+            if theirs:
+                parts.append('<h2>%s</h2>' % escape(person_name(person)))
+                parts.extend(device_card(config, dev, csrf, False, people) for dev in theirs)
+    else:
+        parts.append('<h2>Devices</h2>')
+        parts.extend(device_card(config, dev, csrf, False) for dev in rows)
+    who = ""
+    if people and len(people) > 1:
+        who = '<label for="for">For</label><select id="for" name="person">%s</select>' % people_options(people, user["id"])
+    parts.append('<form method="post" action="%s/devices/add" class="row">%s<div>%s</div><button>Add a device</button></form>'
+                 % (escape(config.prefix), hidden(csrf), who))
     return page(config, "Devices", "".join(parts), user, csrf)
 
 
-def added(config, user, csrf, code, minutes):
+def people_page(config, user, csrf, rows, error=None):
+    parts = ["<h2>People</h2>",
+             '<p class="note">Everyone in the household. A manager sees and changes everything here; a member sees their own devices. '
+             'Someone with no way to sign in (a child, say) still has devices: you add and manage them.</p>']
+    if error:
+        parts.append('<p class="err">%s</p>' % escape(error))
+    for person in rows:
+        base = "%s/people/%d" % (config.prefix, person["id"])
+        ways = [w for w in ("single sign-on" if person["oidc_sub"] else "", "a password" if person["pw_hash"] else "") if w]
+        facts = ["manager" if person["is_admin"] else "member",
+                 "%d device%s" % (person["device_count"], "" if person["device_count"] == 1 else "s"),
+                 ("signs in with " + " and ".join(ways)) if ways else "no sign-in"]
+        tools = ['<form method="post" action="%s/rename">%s<input type="text" name="display_name" value="%s" maxlength="60" aria-label="Name" required>'
+                 '<button class="plain">Rename</button></form>' % (escape(base), hidden(csrf), escape(person_name(person)))]
+        if person["id"] != user["id"]:
+            tools.append('<form method="post" action="%s/role">%s<input type="hidden" name="manager" value="%s"><button class="plain">%s</button></form>'
+                         % (escape(base), hidden(csrf), "0" if person["is_admin"] else "1",
+                            "Make a member" if person["is_admin"] else "Make a manager"))
+        if config.password_login:
+            tools.append('<form method="post" action="%s/password">%s<input type="password" name="password" minlength="12" placeholder="New password" '
+                         'autocomplete="new-password" aria-label="New password" required><button class="plain">Set password</button></form>'
+                         % (escape(base), hidden(csrf)))
+        if person["id"] != user["id"]:
+            tools.append('<form method="post" action="%s/remove">%s<button class="danger">Remove</button></form>' % (escape(base), hidden(csrf)))
+        parts.append('<div class="card person" id="person-%d"><h3>%s</h3><div class="note">%s</div><div class="note" style="grid-column:1/-1">%s</div>'
+                     '<div class="tools">%s</div></div>'
+                     % (person["id"], escape(person_name(person)), escape(person["username"]), escape(" · ".join(facts)), "".join(tools)))
+    parts.append(
+        '<h2>Add a person</h2><form method="post" action="%s/people/add" class="card">%s'
+        '<label for="nu">User name</label><input id="nu" type="text" name="username" autocapitalize="none" autocomplete="off" required>'
+        '<label for="nd">Name</label><input id="nd" type="text" name="display_name" maxlength="60" autocomplete="off">'
+        '%s<p><button>Add</button></p>'
+        '<p class="note">With single sign-on, use the user name your identity provider gives them: their first sign-in then takes this account. '
+        'Removing a person removes their devices from the hub.</p></form>'
+        % (escape(config.prefix), hidden(csrf),
+           '<label for="np">Password (optional, 12 characters or more)</label><input id="np" type="password" name="password" autocomplete="new-password">'
+           if config.password_login else ""))
+    return page(config, "People", "".join(parts), user, csrf)
+
+
+def added(config, user, csrf, code, minutes, for_person=None):
     address = config.base_url or "this hub's address"
     body = (
         "<h2>Add a device</h2><div class=\"card\"><p>On the Kindle: Settings → Accounts and services → Device hub "
         "(or the setup page's Hub tab), then enter</p>"
         "<p>Hub address<br><code>%s</code></p><p>Code</p><div class=\"code\">%s</div>"
-        "<p class=\"note\">The code works once, for %d minutes. The device joins as yours.</p></div>"
+        "<p class=\"note\">The code works once, for %d minutes. The device joins as %s.</p></div>"
         '<p><a class="button plain" href="%s/">Back to devices</a></p>'
-        % (escape(address), escape(code), minutes, escape(config.prefix)))
+        % (escape(address), escape(code), minutes, (escape(for_person) + "'s") if for_person else "yours", escape(config.prefix)))
     return page(config, "Add a device", body, user, csrf)
 
 

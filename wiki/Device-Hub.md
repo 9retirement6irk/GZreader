@@ -78,13 +78,14 @@ then set:
 | `HUB_OIDC_ISSUER` | The provider's issuer address (`https://…`; the hub reads `/.well-known/openid-configuration` under it) |
 | `HUB_OIDC_CLIENT_ID`, `HUB_OIDC_CLIENT_SECRET` | The client's id and secret |
 | `HUB_OIDC_NAME` | The button's words: "Sign in with *name*" |
-| `HUB_OIDC_ADMIN_GROUP` | Optional: people whose `groups` include it are administrators, checked at every sign-in |
+| `HUB_OIDC_ADMIN_GROUP` | Optional: people whose `groups` include it are managers, checked at every sign-in |
 | `HUB_OIDC_SCOPES` | Optional; `openid profile email` unless set (add `groups` if your provider needs it for the group above) |
 | `HUB_PASSWORD_LOGIN` | `off` leaves only single sign-on, once it works |
 
-Each person who signs in gets their own account, and sees the devices they
-added. Administrators see every device. The first person ever to sign in
-is an administrator.
+Each person who signs in gets their own account (or takes the one a
+manager made for their user name: see People below), and sees their own
+devices. Managers see every device. The first person ever to sign in is a
+manager.
 
 ### Other settings
 
@@ -93,6 +94,27 @@ is an administrator.
 | `HUB_DATA` | Where the database is (`/data`) |
 | `HUB_PORT`, `HUB_HOST` | What it listens on (`8377`, every address) |
 | `HUB_SESSION_DAYS` | How long a sign-in to the portal lasts (30) |
+
+## People: the household
+
+The hub is made for one person looking after a household's devices. The
+portal's **People** page (managers only) lists everyone:
+
+- **Add a person** with a user name and a name. A password is optional:
+  someone with no way to sign in (a child, say) still has devices, which
+  you add and manage for them.
+- With single sign-on, give a person the user name your identity provider
+  uses for them: their first sign-in then takes that account, with the
+  devices you already attached to it.
+- **Make a manager / Make a member**, **Rename**, **Set password** (which
+  signs them out everywhere), and **Remove**, which also takes their
+  devices off the hub. You can't change your own role or remove yourself:
+  another manager has to.
+
+A **manager** sees every device, grouped by person, can add a device *for*
+anyone (the **For** list beside Add a device), and can **Move** a device to
+another person; it keeps checking in as before. A **member** sees and
+changes only their own devices.
 
 ## Adding a device
 
