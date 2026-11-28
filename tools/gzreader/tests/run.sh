@@ -151,6 +151,10 @@ sec "the bottom status bar hides on a tap after the setup guide"
 (cd "$T" && luajit footer_tap_test.lua "$REPO/plugins/zenos.koplugin") 2>&1 | grep -E "FAIL|passed"
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail
 
+sec "device hub (hub/: the portal, sign-in, devices)"
+python3 -I "$REPO/hub/tests/test_hub.py" 2>&1 | tail -3
+[ "${PIPESTATUS[0]}" -eq 0 ] || fail
+
 sec "ZenOS setup guide"
 (cd "$T" && luajit qs_test.lua "$REPO/plugins/zenos.koplugin" "$REPO/plugins/gzreader.koplugin") 2>&1 | tail -3
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail
