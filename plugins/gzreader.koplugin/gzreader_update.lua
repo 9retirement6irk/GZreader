@@ -62,6 +62,10 @@ local Update = {
     REPO = "9retirement6irk/GZreader",
     ASSET = "gzreader-update.zip",
     CHECK_EVERY = 24 * 3600,
+    AUTO_DELAY = 20,          -- an update found: this long before installing by itself (seconds)
+    AUTO_RETRY = 60,          -- not on Home or Downloads (or busy): look again this often
+    AUTO_AGAIN = 6 * 3600,    -- the same version isn't tried by itself twice within this
+    AUTO_BATTERY = 15,        -- not below this charge, unless charging (percent)
     state = { has_update = false },
     -- injectable for tests
     request = nil,      -- function(url, sink_or_nil) -> code, body_or_nil, headers
@@ -303,10 +307,23 @@ function Update.backgroundCheck(on_found)
     if os.time() - last < Update.CHECK_EVERY and os.time() >= last then
         local latest = G_reader_settings:readSetting("gzreader_update_latest")
         if latest and Update.isNewer({ version = latest, beta = Update.betaEnabled() }) then
-            Update.state = { has_update = true, latest = latest }
+            if not (type(Update.state) == "table" and Update.state.has_update and Update.state.latest == latest) then
+                Update.state = { has_update = true, latest = latest }
+            end
+            Update.autoInstallSoon() -- (found by an earlier check: where to get it is asked again when it's time)
         end
         return
     end
+    Update.fetchInBackground(function(info)
+        Update.autoInstallSoon()
+        if on_found then on_found(info) end
+    end)
+end
+
+--- Ask the feed in a subprocess; Update.state and the saved check follow.
+--- on_found(info) when what it found is worth installing.
+function Update.fetchInBackground(on_found)
+    if Update.fetching then return end
     local NetworkMgr = require("ui/network/manager")
     if not NetworkMgr:isConnected() then return end
     local pid, fd = ffiutil.runInSubProcess(function(_p, wfd)
@@ -316,12 +333,14 @@ function Update.backgroundCheck(on_found)
         ffiutil.writeToFD(wfd, code == 200 and ((ref or "") .. "\n" .. body) or "", true)
     end, true)
     if not pid then return end
+    Update.fetching = true
     local tries = 0
     local out = require("gzreader_async").reader(fd) -- (GitHub's release JSON can be over a pipe's 64 KB)
     local function poll()
         tries = tries + 1
         out:drain()
         if ffiutil.isSubProcessDone(pid) then
+            Update.fetching = nil
             local ref, body = (out:finish() or ""):match("^([^\n]*)\n(.*)$")
             local info = body and body ~= "" and Update.parseFeed(body, ref ~= "" and ref or nil)
             G_reader_settings:saveSetting("gzreader_update_last_check", os.time())
@@ -333,10 +352,95 @@ function Update.backgroundCheck(on_found)
             end
             return
         end
-        if tries > 60 then ffiutil.terminateSubProcess(pid); return end
+        if tries > 60 then Update.fetching = nil; ffiutil.terminateSubProcess(pid); return end
         UIManager:scheduleIn(1, poll)
     end
     UIManager:scheduleIn(1, poll)
+end
+
+---------------------------------------------------------------- installing by itself
+-- "Install updates automatically" (off unless turned on, here or from the
+-- device hub): an update a check found is downloaded and installed, and
+-- GZreader restarts, without asking, but only while Home or the Downloads tab
+-- is on screen with nothing over it. Never in a book or another tab, while
+-- something downloads or plays, or on a nearly empty battery. Until then it
+-- looks again every AUTO_RETRY seconds.
+
+function Update.autoInstallEnabled() return G_reader_settings:isTrue("gzreader_update_install") end
+
+function Update.setAutoInstall(on)
+    G_reader_settings:saveSetting("gzreader_update_install", on and true or false)
+    Log.info("update: install automatically", on and "on" or "off")
+    if on then Update.autoInstallSoon() end
+end
+
+--- Where GZreader is, if an update may install itself there: "home",
+--- "downloads", or nil (a book, another tab, a window or menu open).
+function Update.idlePlace()
+    local ok, place = pcall(function()
+        if require("apps/reader/readerui").instance then return nil end
+        local fm = require("apps/filemanager/filemanager").instance
+        if not fm then return nil end
+        local zen = fm.zenos or rawget(_G, "__ZEN_UI_PLUGIN")
+        local home = zen and require("common/shared_state").get(zen, "home")
+        if home and type(home.isActiveOnTop) == "function" and home.isActiveOnTop() then return "home" end
+        local gz = fm.gzreader
+        if gz and type(gz.downloadsTabShowing) == "function" and gz:downloadsTabShowing() then
+            local stack = UIManager._window_stack or {}
+            local top = stack[#stack] and stack[#stack].widget
+            if top == fm then return "downloads" end
+        end
+        return nil
+    end)
+    return ok and place or nil
+end
+
+--- Why an automatic install has to wait, or nil: "downloading", "awake"
+--- (something plays or works and keeps the device awake), "battery".
+function Update.autoBusy()
+    local okd, Download = pcall(require, "gzreader_download")
+    if okd and type(Download) == "table" and (Download.active or (type(Download.queue) == "table" and #Download.queue > 0)) then return "downloading" end
+    local oka, Awake = pcall(require, "gzreader_awake")
+    if oka and type(Awake) == "table" and type(Awake.holders) == "table" and next(Awake.holders) ~= nil then return "awake" end
+    local okp, low = pcall(function()
+        local powerd = require("device"):getPowerDevice()
+        return powerd:getCapacity() < Update.AUTO_BATTERY and not powerd:isCharging()
+    end)
+    if okp and low then return "battery" end
+    return nil
+end
+
+--- Install the update a check found, if it may be done now. Returns
+--- "started", "wait" (not now: look again), or nil (nothing to do).
+function Update.autoInstall()
+    if not Update.autoInstallEnabled() or Update.installing then return nil end
+    local st = Update.state
+    if not (type(st) == "table" and st.has_update and st.latest) then return nil end
+    local tried = G_reader_settings:readSetting("gzreader_update_install_tried")
+    if type(tried) == "table" and tried.version == st.latest and os.time() >= (tried.at or 0)
+        and os.time() - (tried.at or 0) < Update.AUTO_AGAIN then return nil end
+    local place = Update.idlePlace()
+    if not place or Update.autoBusy() then return "wait" end
+    if not require("ui/network/manager"):isConnected() then return "wait" end
+    if not st.info then
+        Update.fetchInBackground() -- (known from an earlier run: where to get it)
+        return "wait"
+    end
+    G_reader_settings:saveSetting("gzreader_update_install_tried", { version = st.latest, at = os.time() })
+    Log.info("update: installing", st.latest, "automatically, from", place)
+    Update.installing = true
+    Update.download(st.info)
+    return "started"
+end
+
+--- Try in `delay` seconds (AUTO_DELAY), and keep looking while it has to wait.
+function Update.autoInstallSoon(delay)
+    if not Update.autoInstallEnabled() or Update._auto_timer then return end
+    Update._auto_timer = function()
+        Update._auto_timer = nil
+        if Update.autoInstall() == "wait" then Update.autoInstallSoon(Update.AUTO_RETRY) end
+    end
+    UIManager:scheduleIn(delay or Update.AUTO_DELAY, Update._auto_timer)
 end
 
 ---------------------------------------------------------------- install
@@ -769,6 +873,7 @@ function Update.download(info)
     Awake.hold("update", { what = "update", still = function() return not finished end })
     local function ended()
         finished = true
+        Update.installing = nil
         Awake.release("update")
     end
     -- Can't be closed (unlike book downloads): the update installs and
@@ -883,6 +988,14 @@ function Update.menuItems()
             text = _("Check automatically once a day"),
             checked_func = function() return Update.autoCheckEnabled() end,
             callback = function() G_reader_settings:flipNilOrTrue("gzreader_update_auto") end,
+        },
+        {
+            id = "auto_install",
+            text = _("Install updates automatically"),
+            help_text = _("When a check finds an update, GZreader downloads and installs it and restarts by itself, without asking. Only while Home or the Downloads tab is on screen: never in a book, in another tab, or while something downloads or plays. Needs Check automatically once a day."),
+            enabled_func = function() return Update.autoCheckEnabled() end,
+            checked_func = function() return Update.autoInstallEnabled() end,
+            callback = function() Update.setAutoInstall(not Update.autoInstallEnabled()) end,
         },
         {
             text = _("Test builds"),

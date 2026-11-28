@@ -5682,6 +5682,142 @@ print("An update keeps the Kindle awake until GZreader restarts")
     UI.scheduled = kept.scheduled
 end)()
 
+print("Install updates automatically: only on Home or the Downloads tab, with nothing else going on")
+;(function()
+    local Update = require("gzreader_update")
+    local Awake = require("gzreader_awake")
+    local D = require("gzreader_download")
+    local NM = require("ui/network/manager")
+    local Dev = require("device")
+    local kept = { state = Update.state, download = Update.download, idle = Update.idlePlace, fetch = Update.fetchInBackground,
+        on = gsettings.gzreader_update_install, tried = gsettings.gzreader_update_install_tried, auto = gsettings.gzreader_update_auto,
+        latest = gsettings.gzreader_update_latest, last = gsettings.gzreader_update_last_check,
+        connected = NM.isConnected, power = Dev.getPowerDevice, active = D.active, queue = D.queue, holders = Awake.holders,
+        scheduled = UI.scheduled, timer = Update._auto_timer, installing = Update.installing }
+    local started, fetched, place, online, charge, charging = {}, 0, nil, true, 80, false
+    Update.download = function(info) started[#started + 1] = info.version end
+    Update.fetchInBackground = function() fetched = fetched + 1 end
+    Update.idlePlace = function() return place end
+    NM.isConnected = function() return online end
+    Dev.getPowerDevice = function() return { getCapacity = function() return charge end, isCharging = function() return charging end } end
+    D.active, D.queue, Awake.holders = nil, {}, {}
+    Update._auto_timer, Update.installing = nil, nil
+    UI.scheduled = {}
+    local UIM = require("ui/uimanager")
+    local function timers() local count, secs = 0, nil; for _f, sec in pairs(UI.scheduled) do count = count + 1; secs = sec end; return count, secs end
+    local function fire() local fn = next(UI.scheduled); if fn then UI.scheduled[fn] = nil; return fn() end end
+    local info = { version = "9.9.9", url = "https://example.com/u.zip", size = 10 }
+
+    gsettings.gzreader_update_install, gsettings.gzreader_update_install_tried, gsettings.gzreader_update_auto = nil, nil, nil
+    Update.state = { has_update = true, latest = "9.9.9", info = info }
+    place = "home"
+    check(not Update.autoInstallEnabled() and Update.autoInstall() == nil and #started == 0, "off unless turned on: a found update waits to be asked for")
+    Update.autoInstallSoon()
+    check(timers() == 0, "…and nothing is scheduled")
+    local item
+    for _i, it in ipairs(Update.menuItems()) do if it.id == "auto_install" then item = it end end
+    check(item and item.text == "Install updates automatically" and item.checked_func() == false and item.enabled_func() == true
+        and item.help_text:find("Home or the Downloads tab", 1, true), "Software update has the switch, off, and says where it installs")
+    item.callback()
+    local tn, secs = timers()
+    check(Update.autoInstallEnabled() and item.checked_func() == true and tn == 1 and secs == Update.AUTO_DELAY,
+        "turned on with an update already found: it's tried in " .. Update.AUTO_DELAY .. " s")
+    UI.scheduled = {}; Update._auto_timer = nil
+
+    place = nil
+    check(Update.autoInstall() == "wait" and #started == 0, "in a book or another tab: it waits")
+    place = "home"
+    D.active = { book_id = "1" }
+    check(Update.autoBusy() == "downloading" and Update.autoInstall() == "wait", "a book downloading: it waits")
+    D.active, D.queue = nil, { { book = { id = 2 } } }
+    check(Update.autoBusy() == "downloading", "…a download queued too")
+    D.queue = {}
+    Awake.holders = { music = {} }
+    check(Update.autoBusy() == "awake" and Update.autoInstall() == "wait", "something playing or working (it keeps the Kindle awake): it waits")
+    Awake.holders = {}
+    charge = 9
+    check(Update.autoBusy() == "battery" and Update.autoInstall() == "wait", "battery under " .. Update.AUTO_BATTERY .. "%: it waits")
+    charging = true
+    check(Update.autoBusy() == nil, "…unless it's charging")
+    charge, charging = 80, false
+    online = false
+    check(Update.autoInstall() == "wait" and #started == 0, "Wi-Fi off: it waits (and doesn't turn it on)")
+    online = true
+    Update.state = { has_update = true, latest = "9.9.9" }
+    check(Update.autoInstall() == "wait" and fetched == 1 and #started == 0, "found by an earlier run (no address kept): the feed is asked again first")
+    Update.state = { has_update = true, latest = "9.9.9", info = info }
+
+    -- the timer keeps looking, then installs
+    place = nil
+    Update.autoInstallSoon()
+    Update.autoInstallSoon()
+    tn, secs = timers()
+    check(tn == 1 and secs == Update.AUTO_DELAY, "one timer however often it's asked")
+    fire()
+    tn, secs = timers()
+    check(tn == 1 and secs == Update.AUTO_RETRY and #started == 0, "not on Home or Downloads: it looks again every " .. Update.AUTO_RETRY .. " s")
+    place = "downloads"
+    fire()
+    local tried = gsettings.gzreader_update_install_tried or {}
+    check(#started == 1 and started[1] == "9.9.9" and Update.installing == true and timers() == 0 and tried.version == "9.9.9",
+        "on the Downloads tab: the update is downloaded and installed without asking (Update.download), once")
+    check(Update.autoInstall() == nil and #started == 1, "while it installs: not started twice")
+    Update.installing = nil
+    check(Update.autoInstall() == nil and #started == 1, "it failed: the same version isn't tried by itself again for a while")
+    gsettings.gzreader_update_install_tried = { version = "9.9.9", at = os.time() - Update.AUTO_AGAIN - 5 }
+    check(Update.autoInstall() == "started" and #started == 2, "…after " .. (Update.AUTO_AGAIN / 3600) .. " hours it is")
+    Update.installing = nil
+    Update.state = { has_update = true, latest = "9.9.10", info = { version = "9.9.10", url = "https://example.com/u.zip" } }
+    check(Update.autoInstall() == "started" and started[3] == "9.9.10", "a newer version is tried at once")
+    Update.installing = nil
+    Update.state = { has_update = false, latest = "9.9.10" }
+    check(Update.autoInstall() == nil, "nothing newer: nothing to do")
+    local src = io.open(PLUGIN .. "/gzreader_update.lua"):read("*a")
+    check(src:match("local function ended%(%)%s+finished = true%s+Update%.installing = nil"), "a failed download or install clears the installing mark (source)")
+
+    -- the daily check hands a find to it, also one kept from an earlier run
+    gsettings.gzreader_update_install_tried = nil
+    gsettings.gzreader_update_auto = nil
+    gsettings.gzreader_update_last_check, gsettings.gzreader_update_latest = os.time(), "99.0.0"
+    Update.state = {}
+    UI.scheduled = {}; Update._auto_timer = nil
+    Update.backgroundCheck()
+    tn, secs = timers()
+    check(Update.state.has_update and tn == 1 and secs == Update.AUTO_DELAY, "the daily check, an update known from before: the automatic install is scheduled")
+    UI.scheduled = {}; Update._auto_timer = nil
+
+    -- where it may install: the real Update.idlePlace
+    Update.idlePlace = kept.idle
+    local pl = { reader = package.loaded["apps/reader/readerui"], fm = package.loaded["apps/filemanager/filemanager"],
+        ss = package.loaded["common/shared_state"], stack = UIM._window_stack, zen = rawget(_G, "__ZEN_UI_PLUGIN") }
+    local on_top, dl_tab = false, false
+    local fm = { zenos = {}, gzreader = { downloadsTabShowing = function() return dl_tab end } }
+    package.loaded["apps/reader/readerui"] = { instance = nil }
+    package.loaded["apps/filemanager/filemanager"] = { instance = fm }
+    package.loaded["common/shared_state"] = { get = function(_z, k) return k == "home" and { isActiveOnTop = function() return on_top end } or nil end }
+    UIM._window_stack = { { widget = fm } }
+    check(Update.idlePlace() == nil, "another tab or folder: not a place to install")
+    on_top = true
+    check(Update.idlePlace() == "home", "Home on top: home")
+    on_top, dl_tab = false, true
+    check(Update.idlePlace() == "downloads", "the Downloads tab, nothing over it: downloads")
+    UIM._window_stack = { { widget = fm }, { widget = {} } }
+    check(Update.idlePlace() == nil, "a menu or window over the Downloads tab: not now")
+    UIM._window_stack = { { widget = fm } }
+    package.loaded["apps/reader/readerui"] = { instance = {} }
+    on_top = true
+    check(Update.idlePlace() == nil, "a book open: never")
+    package.loaded["apps/reader/readerui"], package.loaded["apps/filemanager/filemanager"], package.loaded["common/shared_state"] = pl.reader, pl.fm, pl.ss
+    UIM._window_stack = pl.stack
+    rawset(_G, "__ZEN_UI_PLUGIN", pl.zen)
+
+    Update.state, Update.download, Update.fetchInBackground = kept.state, kept.download, kept.fetch
+    gsettings.gzreader_update_install, gsettings.gzreader_update_install_tried, gsettings.gzreader_update_auto = kept.on, kept.tried, kept.auto
+    gsettings.gzreader_update_latest, gsettings.gzreader_update_last_check = kept.latest, kept.last
+    NM.isConnected, Dev.getPowerDevice, D.active, D.queue, Awake.holders = kept.connected, kept.power, kept.active, kept.queue, kept.holders
+    UI.scheduled, Update._auto_timer, Update.installing = kept.scheduled, kept.timer, kept.installing
+end)()
+
 print("Book-open timing only while diagnostic logging is on")
 do
     local Log = require("gzreader_log")
@@ -9583,7 +9719,7 @@ print("ZenOS's updater: not loaded (GZreader's in its place, on first use)")
     -- the check 20 s after start: gzreader_update then
     local checks, found = 0, 0
     package.loaded["gzreader_update"] = { state = {}, backgroundCheck = function(cb) checks = checks + 1; package.loaded["gzreader_update"].state = { has_update = true, latest = "9.9.9" }; cb() end,
-        menuItems = function() return { "now", "auto", "changelog", "channel" } end, run = function() end }
+        menuItems = function() return { "now", "auto", "install", "changelog", "channel" } end, run = function() end }
     local timers = {}
     package.loaded["ui/uimanager"] = { scheduleIn = function(_u, s, fn) timers[#timers + 1] = { s = s, fn = fn } end, unschedule = function() end }
     U._on_update_found = function() found = found + 1 end
@@ -9593,7 +9729,7 @@ print("ZenOS's updater: not loaded (GZreader's in its place, on first use)")
     check(checks == 1 and found == 1 and U.has_update() and U.latest_version() == "9.9.9" and U.build_update_available_action({}) ~= nil,
         "…done by gzreader_update; an update found shows (the Settings icon, the header button)")
     check(U.build_update_now_item() == "now" and U.build_auto_check_item() == "auto" and U.build_changelog_item() == "changelog"
-        and U.build_channel_item() == "channel" and U.get_channel() == "stable", "the Updates section: GZreader's items")
+        and U.build_channel_item() == "channel" and U.build_auto_install_item() == "install" and U.get_channel() == "stable", "the Updates section: GZreader's items")
     local cfg = { updater = { update_available = true } }
     U.clear_update_state(cfg)
     package.loaded["gzreader_update"].state = {}

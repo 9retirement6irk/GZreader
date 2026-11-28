@@ -104,8 +104,9 @@ end
 local function item(n) local Update = gz(); return Update and Update.menuItems()[n] or nil end
 function M.build_update_now_item() return item(1) end
 function M.build_auto_check_item() return item(2) end
-function M.build_changelog_item() return item(3) end
-function M.build_channel_item() return item(4) end
+function M.build_auto_install_item() return item(3) end
+function M.build_changelog_item() return item(4) end
+function M.build_channel_item() return item(5) end
 function M.get_channel() return "stable" end
 
 return M

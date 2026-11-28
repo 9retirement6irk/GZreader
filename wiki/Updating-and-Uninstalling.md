@@ -6,6 +6,7 @@ GZreader checks for a new release once a day (while Wi‑Fi is on) and offers it
 - **Nooks:** over Wi‑Fi as on a Kindle; a new KOReader version needs the full package pushed again.
 - **Kobos:** over Wi‑Fi as on a Kindle (the update brings the Kobo's own start script); a new KOReader version needs the full package unzipped again.
 - **Test builds:** Settings → General → Software update → **Test builds** gets changes before they're released.
+- **Without asking:** Settings → General → Software update → **Install updates automatically** installs a found update by itself while Home or the Downloads tab is showing.
 
 More: [Updates and test builds](Updates-and-Test-Builds).
 

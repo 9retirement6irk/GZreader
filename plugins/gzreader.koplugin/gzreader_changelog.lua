@@ -7,6 +7,12 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "Software update: Install updates automatically (off unless you turn it on)", text = "Settings → General → Software update has a new switch, Install updates automatically. With it on, an update the daily check finds is downloaded and installed and GZreader restarts by itself, without asking, but only while Home or the Downloads tab is on screen with nothing open over it. It never starts in a book or in another tab, while a book downloads or something plays, with Wi-Fi off, or under 15% battery unless charging; until then it looks again every minute. If an update fails, the same version isn't tried by itself again for six hours (Check for updates still installs it by hand). It works for test builds too. Off unless you turn it on." },
+        },
+    },
+    {
         version = "2026.11.26",
         changes = {
             { short = "Quick panel: Home first, one Rotate tile, Reader tools, and your own order", text = "The quick panel's Controls start with Home, and on a Kindle that turns the screen by itself Rotate is one tile with Auto or Manual under it (while Manual, its bottom part turns the screen). In a book, one Reader tools tile opens what a swipe up from the bottom opens (font, layout with Fit pictures, search, bookmarks, highlights), with Story guide, Flashcards, Mark up and Notes after it and Quick note last. Settings → Quick panel can arrange the tiles and add tiles of your own." },
