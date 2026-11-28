@@ -5,12 +5,13 @@ setup guide). Its screen is gzreader_gameboardscreen.lua; the puzzles
 themselves are gzreader_puzzles.lua's, on gzreader_puzzlescreen.lua's page.
 
 On it:
-- today's paper puzzles: the paper's own (store.daily.puzzles), so what's
-  the paper itself has no Puzzles button since 2026-11-27: they're played here;
-- a themed set: a crossword, a word search, a word scramble and a maze,
-  their words from the book you're reading, from several of your books,
-  the season, a category (gzreader_gamewords.lua), or a theme the AI
-  finds in your books;
+- the games: a crossword, a word search, a word scramble, a maze, bingo
+  (gzreader_bingo.lua) and mosaic (gzreader_mosaic.lua);
+- each word game is played on a theme asked for when you start it: today's
+  paper, the book you're reading, several of your books, the season, a
+  category (gzreader_gamewords.lua), the dictionary, or a theme the AI
+  finds in your books. Each game keeps its own (Board.playing): the
+  crossword can be on Animals while the word search is on today's paper;
 - achievements, and the history of the puzzles finished.
 
 Words from a book are read when you close it (Board.harvest): from the
@@ -19,8 +20,8 @@ puzzle gives nothing away. Names that come up again and again (characters,
 places) first, then the book's longer words; a clue is a sentence of the
 book the word is in, left out. Kept for the last BOOKS_MAX books.
 
-Kept in store.games = { enabled, set (the themed set: gzreader_puzzles.lua's
-set table), books = { { key, title, authors, page, at, words = { { word,
+Kept in store.games = { enabled, play = { [kind] = a game's set
+(gzreader_puzzles.lua's set table) }, books = { { key, title, authors, page, at, words = { { word,
 clue } } } }, history = { { t, k (kind), s (set's title; nil: the paper), src,
 d (seconds from first move), h (help taken) } }, stats = { total, counts,
 days, paper, books, seasons, categories, ai, unaided, quick }, unlocked =
@@ -295,48 +296,80 @@ function Board.booksSet(plugin, now)
     return set
 end
 
---- The themed set on the board: the one chosen, or the season's. A season's
---- set not started yet follows the season.
-function Board.current(plugin, now)
-    local st = Board.store(plugin)
-    local set = st.set
-    local fresh = not (type(set) == "table" and set.fixed and type(set.entries) == "table")
-    if not fresh and type(set.src) == "table" and set.src.kind == "season" and set.src.auto and not set.began then
-        local theme = Words().season(tonumber(os.date("%m", now or os.time())))
-        if theme and theme.id ~= set.src.id then fresh = true end
+---------------------------------------------------------------- each game's own set
+
+--- The puzzle games on the board: each has a set of its own (its theme, its
+--- puzzle, how far you are), kept in store.games.play[kind].
+Board.GAMES = { "cross", "words", "scramble", "maze" }
+--- The ones made of words: these ask for a theme. The maze has none.
+Board.WORD_GAMES = { cross = true, words = true, scramble = true }
+
+--- Today's paper as a theme: the words of its headlines and stories, a
+--- sentence of the paper (the word left out) for a clue. nil: no paper has
+--- been fetched, or it has too few words.
+function Board.paperSet(now)
+    local P = Pz()
+    local edition = P.edition()
+    local day = P.source(edition)
+    if day == "list" then return nil end
+    local entries = {}
+    for _i, e in ipairs(P.newsWords(edition, 4, 9)) do
+        if #entries >= 30 then break end
+        entries[#entries + 1] = { word = e.word, clue = P.clueFrom(e.word, e.from) }
     end
-    if fresh then
-        set = Board.seasonSet(now)
-        set.src.auto = true
-        st.set = set
-        keep(plugin)
-    end
-    return set
+    if #entries < 4 then return nil end
+    return Board.makeSet({ kind = "paper", id = day }, _("Today's paper"), entries, now)
 end
 
---- Put a set on the board.
-function Board.choose(plugin, set)
+--- A maze of its own (no words, no theme).
+function Board.mazeSet(now)
+    return Board.makeSet({ kind = "maze" }, _("Maze"), {}, now)
+end
+
+--- The set a game is being played on (nil: none chosen yet).
+function Board.playing(plugin, kind)
+    local play = Board.store(plugin).play
+    local set = type(play) == "table" and play[kind] or nil
+    if type(set) == "table" and set.fixed and type(set.entries) == "table" then return set end
+end
+
+--- How far a game is: "none" (no theme chosen), "chosen" (not begun),
+--- "started", or "done"; and its set.
+function Board.progress(plugin, kind)
+    local set = Board.playing(plugin, kind)
+    if not set then return "none" end
+    local ok, done = pcall(function() return Pz().finished(Pz().forSet(plugin, set)) end)
+    if ok and type(done) == "table" and done[kind] then return "done", set end
+    if type(set.began) == "table" and set.began[kind] then return "started", set end
+    return "chosen", set
+end
+
+--- Start a game on a set (what it was on is gone).
+function Board.start(plugin, kind, set)
     if not set then return false end
-    Board.store(plugin).set = set
+    local st = Board.store(plugin)
+    st.play = type(st.play) == "table" and st.play or {}
+    st.play[kind] = set
     plugin:save()
-    require("gzreader_log").info("game board: a new set,", tostring(set.src and set.src.kind), #(set.entries or {}), "words")
+    require("gzreader_log").info("game board: a new game,", tostring(kind), tostring(set.src and set.src.kind), #(set.entries or {}), "words")
     return true
 end
 
---- The same theme again, its puzzles new.
-function Board.again(plugin, now)
-    local set = Board.current(plugin, now)
+--- A game's theme again, its puzzle new (nil: it has none, or its words are gone).
+function Board.againSet(plugin, kind, now)
+    local set = Board.playing(plugin, kind)
+    if not set then return nil end
     local src = set.src or {}
-    local new
-    if src.kind == "book" then new = Board.bookSet(plugin, src.id, now)
-    elseif src.kind == "books" then new = Board.booksSet(plugin, now)
-    elseif src.kind == "dictionary" then new = Board.dictionarySet(src.id, now) -- (other words, not these shuffled)
-    elseif src.kind == "mix" then new = Board.mixSet(now) end
-    if not new then
-        new = Board.makeSet(src, set.title, set.entries, now)
-        new.src.auto = src.auto
-    end
-    return Board.choose(plugin, new)
+    if src.kind == "book" then return Board.bookSet(plugin, src.id, now) end
+    if src.kind == "books" then return Board.booksSet(plugin, now) end
+    if src.kind == "dictionary" then return Board.dictionarySet(src.id, now) end -- (other words, not these shuffled)
+    if src.kind == "mix" then return Board.mixSet(now) end
+    if src.kind == "paper" then return Board.paperSet(now) end -- (today's, not the day's it was made on)
+    return Board.makeSet(src, set.title, set.entries, now)
+end
+
+function Board.again(plugin, kind, now)
+    return Board.start(plugin, kind, Board.againSet(plugin, kind, now))
 end
 
 ---------------------------------------------------------------- a theme from the AI
@@ -445,7 +478,7 @@ Board.ACHIEVEMENTS = {
     { id = "bingo_quick", title = _("Quick caller"), text = _("Win at bingo within 30 calls."), test = function(s) return (s.bingo_quick or 0) >= 1 end },
     { id = "mosaic", title = _("Tile layer"), text = _("Win a game of Mosaic."), test = function(s) return (s.counts.mosaic or 0) >= 1 end },
     { id = "mosaic_high", title = _("Master tiler"), text = _("Win at Mosaic with 70 points or more."), test = function(s) return (s.mosaic_high or 0) >= 1 end },
-    { id = "paper", title = _("The whole paper"), text = _("Finish the day's word search, crossword and maze on the board."), test = function(s) return (s.paper or 0) >= 1 end },
+    { id = "paper", title = _("The whole paper"), text = _("Finish a crossword, a word search and a scramble of the same day's paper."), test = function(s) return (s.paper or 0) >= 1 end },
     { id = "unaided", title = _("No help needed"), text = _("Fill in a crossword without Check."), test = function(s) return (s.unaided or 0) >= 1 end },
     { id = "quick", title = _("Quick thinker"), text = _("Finish a puzzle within three minutes of starting it."), test = function(s) return (s.quick or 0) >= 1 end },
     { id = "book", title = _("Bookworm"), text = _("Finish a puzzle made from one of your books."), test = function(s) return count(s.books) >= 1 end },
@@ -484,7 +517,16 @@ function Board.record(plugin, e, now)
     end
     local set = e.set
     local src = set and set.src or nil
-    if not set and e.done_n and e.of and e.done_n >= e.of then s.paper = (s.paper or 0) + 1 end
+    if src and src.kind == "paper" and Board.WORD_GAMES[e.kind] then
+        -- (the whole paper: a crossword, a word search and a scramble of the same day's paper)
+        local day = tostring(src.id)
+        if type(s.paper_day) ~= "table" or s.paper_day.day ~= day then s.paper_day = { day = day } end
+        s.paper_day[e.kind] = true
+        if s.paper_day.cross and s.paper_day.words and s.paper_day.scramble and not s.paper_day.counted then
+            s.paper_day.counted = true
+            s.paper = (s.paper or 0) + 1
+        end
+    end
     if src and src.kind == "book" and src.id then s.books[src.id] = true end
     if src and src.kind == "books" then
         for _i, k in ipairs(type(src.ids) == "table" and src.ids or {}) do s.books[k] = true end

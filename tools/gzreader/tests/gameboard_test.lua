@@ -225,19 +225,59 @@ check(bset and bset.title == "From Book 7" and bset.src.kind == "book" and bset.
 local mix = B.booksSet(plugin, now)
 check(mix and mix.src.kind == "books" and #mix.src.ids == 6 and #mix.entries >= 4, "your books' set: some words of each")
 
-print("== the set on the board")
+print("== each game on a set of its own")
 plugin.store.games.set = nil
-local march = B.current(plugin, now)
-check(march.src.kind == "season" and march.src.id == "spring" and march.src.auto, "none chosen: the season's")
-local may = os.time({ year = 2030, month = 6, day = 2, hour = 10 })
-check(B.current(plugin, may).src.id == "summer", "… a new season, and none of its puzzles begun: the new season's")
-local s_now = B.current(plugin, may)
-s_now.began = may
-check(B.current(plugin, os.time({ year = 2030, month = 9, day = 2 })) == s_now, "… begun: it stays")
-check(B.choose(plugin, B.categorySet("space", now)) and B.current(plugin, now).title == "Space", "a theme chosen stays on the board")
-local before = B.current(plugin, now).day
-B.again(plugin, now + 5)
-check(B.current(plugin, now).title == "Space" and B.current(plugin, now).day ~= before, "New puzzles: the same theme, a new seed")
+plugin.store.games.play = nil
+check(B.playing(plugin, "cross") == nil and B.progress(plugin, "cross") == "none" and B.againSet(plugin, "cross", now) == nil and not B.again(plugin, "cross", now),
+    "no theme chosen: the game has no set, and nothing to play again")
+check(B.start(plugin, "cross", B.categorySet("space", now)) and B.playing(plugin, "cross").title == "Space" and B.progress(plugin, "cross") == "chosen"
+    and B.playing(plugin, "words") == nil, "a game started on a theme: it keeps it; the other games have none of it")
+B.start(plugin, "words", B.categorySet("ocean", now))
+check(B.playing(plugin, "cross").title == "Space" and B.playing(plugin, "words").title == "The ocean", "two games, two themes")
+do
+    local sp = B.playing(plugin, "cross")
+    sp.began = { cross = now }
+    local how, its = B.progress(plugin, "cross")
+    check(how == "started" and its == sp and B.progress(plugin, "words") == "chosen", "a game begun: started (the others aren't)")
+    local before = sp.day
+    B.again(plugin, "cross", now + 5)
+    local np = B.playing(plugin, "cross")
+    check(np.title == "Space" and np.day ~= before and B.progress(plugin, "cross") == "chosen", "the same theme again: a new puzzle, not begun")
+    check(not B.start(plugin, "cross", nil) and B.playing(plugin, "cross") == np, "no set to start on: the game keeps the one it has")
+    local mz = B.mazeSet(now)
+    check(mz.src.kind == "maze" and #mz.entries == 0 and B.start(plugin, "maze", mz) and Pz.dayMaze(Pz.forSet(plugin, mz), 8, 10) ~= nil, "the maze: a set of its own, no words")
+end
+
+print("== today's paper as a theme")
+do
+    local real_edition = Pz.edition
+    Pz.edition = function() return nil end
+    check(B.paperSet(now) == nil, "no paper fetched: no such theme")
+    Pz.edition = function()
+        return { day = "2030-03-14", sections = { { items = {
+            { title = "Harbour bridge reopens after winter repairs", text = "The harbour bridge reopened on Monday. Engineers replaced the cables over the winter. Ferries carried commuters while the bridge was closed." },
+            { title = "Library garden wins a national prize", text = "Volunteers planted the library garden two summers ago. The judges praised its orchard and its meadow." },
+        } } } }
+    end
+    local ps = B.paperSet(now)
+    local words = {}
+    for _i, e in ipairs(ps and ps.entries or {}) do words[e.word] = e.clue or false end
+    check(ps and ps.title == "Today's paper" and ps.src.kind == "paper" and ps.src.id == "2030-03-14" and words.HARBOUR ~= nil and words.LIBRARY ~= nil
+        and type(words.BRIDGE) == "string" and not words.BRIDGE:upper():find("BRIDGE", 1, true),
+        "today's paper: a set of its headlines' and stories' words, a sentence of the paper (the word left out) for a clue")
+    B.start(plugin, "scramble", ps)
+    local psc = Pz.dayScramble(Pz.forSet(plugin, ps))
+    local from_paper = #psc.words > 0
+    for _i, e in ipairs(psc.words) do if words[e.w] == nil then from_paper = false end end
+    check(from_paper, "its scramble is made of the paper's words (" .. #psc.words .. ")")
+    B.start(plugin, "cross", ps)
+    Pz.edition = function() return { day = "2030-03-15", sections = { { items = {
+        { title = "Mountain railway opens its summit station", text = "The mountain railway opened its summit station. Walkers queued for the first carriage." } } } } } end
+    local nx = B.againSet(plugin, "cross", now + 86400)
+    check(nx and nx.src.id == "2030-03-15", "Today's paper again, the next day: that day's paper")
+    Pz.edition = real_edition
+    B.start(plugin, "cross", B.categorySet("space", now))
+end
 
 print("== the dictionary's words, and a bit of everything")
 do
@@ -283,9 +323,9 @@ do
     local clued = dcross and #dcross.words >= 4
     for _i, w in ipairs(dcross and dcross.words or {}) do if not (seen[w.word] and w.clue and w.clue ~= "") then clued = false end end
     check(#dws.words >= 6 and clued, "its word search and its crossword are made of them (" .. #dws.words .. " hidden, " .. (dcross and #dcross.words or 0) .. " across and down, every clue a definition)")
-    B.choose(plugin, d)
-    B.again(plugin, now + 300)
-    local again = B.current(plugin, now)
+    B.start(plugin, "cross", d)
+    B.again(plugin, "cross", now + 300)
+    local again = B.playing(plugin, "cross")
     shared = 0
     for _i, e in ipairs(again.entries) do if seen[e.word] then shared = shared + 1 end end
     check(again.src.kind == "dictionary" and again.src.id == "easy" and shared < 6, "New puzzles: other words from the same list (" .. shared .. " shared)")
@@ -293,7 +333,7 @@ do
     W.dir = "/nonexistent"
     local none, nwhy = B.dictionarySet("easy", now)
     W.dir = dir
-    check(none == nil and nwhy ~= nil and B.choose(plugin, none) == false, "the list missing: no set, and the board keeps the one it has")
+    check(none == nil and nwhy ~= nil and B.start(plugin, "cross", none) == false, "the list missing: no set, and the game keeps the one it has")
 
     local m = B.mixSet(now)
     local from = {}
@@ -306,10 +346,10 @@ do
     end
     check(m.src.kind == "mix" and strangers == 0 and n_cats == #W.categories() and #m.entries >= #W.categories() * 2,
         "a bit of everything: words from every category (" .. #m.entries .. " words, " .. n_cats .. " categories)")
-    B.choose(plugin, m)
-    B.again(plugin, now + 400)
-    check(B.current(plugin, now).src.kind == "mix" and B.current(plugin, now).day ~= m.day, "New puzzles: another mix")
-    B.choose(plugin, B.categorySet("space", now))
+    B.start(plugin, "cross", m)
+    B.again(plugin, "cross", now + 400)
+    check(B.playing(plugin, "cross").src.kind == "mix" and B.playing(plugin, "cross").day ~= m.day, "New puzzles: another mix")
+    B.start(plugin, "cross", B.categorySet("space", now))
 end
 
 print("== the AI's theme")
@@ -347,12 +387,18 @@ check(h.k == "cross" and h.s == "From Book 7" and h.src == "book" and h.d == 100
 local again = B.record(plugin, { kind = "cross", set = bset, began = t1 - 100, helped = true }, t1 + 10)
 check(#again == 0, "an achievement comes once")
 check(plugin.store.games.stats.unaided == 1, "help taken: not unaided")
--- the paper's puzzles on the board (no sudoku): all three on one day
-for i, k in ipairs({ "words", "maze" }) do B.record(plugin, { kind = k, done_n = i, of = 3 }, t1 + 60 * i) end
-local full = B.record(plugin, { kind = "cross", done_n = 3, of = 3 }, t1 + 600)
+-- the whole paper: a crossword, a word search and a scramble of the same day's paper
+local function paperOf(day) return { title = "Today's paper", src = { kind = "paper", id = day } } end
+B.record(plugin, { kind = "words", set = paperOf("2030-03-13") }, t1 + 30)
+B.record(plugin, { kind = "cross", set = paperOf("2030-03-14") }, t1 + 60)
+local not_yet = B.record(plugin, { kind = "scramble", set = paperOf("2030-03-14") }, t1 + 120)
+local nid = {}
+for _i, a in ipairs(not_yet) do nid[a.id] = true end
+local full = B.record(plugin, { kind = "words", set = paperOf("2030-03-14") }, t1 + 600)
 local fid = {}
 for _i, a in ipairs(full) do fid[a.id] = true end
-check(fid.paper and plugin.store.games.history[1].src == "paper" and plugin.store.games.history[1].s == nil, "the paper's three on the board done in a day: The whole paper")
+check(not nid.paper and fid.paper and plugin.store.games.stats.paper == 1 and plugin.store.games.history[1].src == "paper"
+    and plugin.store.games.history[1].s == "Today's paper", "a crossword, a scramble and a word search of one day's paper: The whole paper (another day's doesn't count toward it)")
 -- streaks
 local days = { ["2030-03-12"] = 1, ["2030-03-13"] = 2, ["2030-03-14"] = 1 }
 check(B.streak(days, "2030-03-14") == 3 and B.streak(days, "2030-03-15") == 3 and B.streak(days, "2030-03-16") == 0, "a streak: days running, to today or yesterday")
@@ -363,7 +409,7 @@ check(plugin.store.games.unlocked.streak7 and plugin.store.games.unlocked.streak
 check(unlocked >= 10 and B.achievementsText(plugin):find("unlocked", 1, true) and B.achievementsText(plugin):find("Still to do", 1, true),
     "the achievements listed: those unlocked, then the rest (" .. unlocked .. " of " .. #B.ACHIEVEMENTS .. ")")
 for i = 1, 210 do B.record(plugin, { kind = "words" }, t1 + i) end
-check(#plugin.store.games.history == B.HISTORY_MAX and plugin.store.games.stats.total == 221 and plugin.store.games.unlocked.hundred, "the history keeps the last 200; the count goes on")
+check(#plugin.store.games.history == B.HISTORY_MAX and plugin.store.games.stats.total == 222 and plugin.store.games.unlocked.hundred, "the history keeps the last 200; the count goes on")
 check(B.tookText(45) == "45 s" and B.tookText(300) == "5 min" and B.tookText(3900) == "1 h 5 min" and B.tookText(200000) == "2 days" and B.tookText(nil) == nil,
     "how long, in words")
 
@@ -389,9 +435,48 @@ check(kinds_text == "words cross maze" and not has_sudoku_award and #B.ACHIEVEME
     and #none == 0 and #plugin.store.games.history == hist_before and Pz.state(plugin).recorded.sudoku,
     "no sudoku on the board: three paper puzzles, 25 achievements (two of them bingo's, two mosaic's), a sudoku done in the paper stays the paper's")
 local GS = require("gzreader_gameboardscreen")
-local pdone, pn, pof = GS.paperDone(plugin)
-check(pof == 2 and pn <= 2 and type(pdone) == "table" and table.concat(GS.PAPER_KINDS, " ") == "words cross",
-    "under Today's paper: the two made of the paper's words, the word search and the crossword (" .. pn .. "/" .. pof .. "); the maze stands with the games")
+do
+    -- how each game stands, and what its card says
+    plugin.store.games.play = nil
+    plugin.store.games.bingo, plugin.store.games.mosaic = nil, nil
+    local stand = {}
+    for _i, k in ipairs(GS.GAMES) do stand[#stand + 1] = GS.standing(plugin, k) end
+    check(table.concat(GS.GAMES, " ") == "cross words scramble maze bingo mosaic" and table.concat(stand, " ") == "none none none none none none" and GS.inPlay(plugin) == 0,
+        "the board's six games; none begun")
+    local sp = B.categorySet("space", now)
+    B.start(plugin, "cross", sp)
+    local how, theme = GS.standing(plugin, "cross")
+    check(how == "chosen" and theme == "Space" and GS.cardNote(how, theme) == "Space", "a theme chosen: the card names it")
+    sp.began = { cross = now }
+    how, theme = GS.standing(plugin, "cross")
+    check(how == "started" and GS.cardNote(how, theme) == "Space · started" and GS.inPlay(plugin) == 1, "begun: Space · started; one game going")
+    local oc = B.categorySet("ocean", now)
+    oc.began = { words = now }
+    oc.words = { found = "1 2", of = 2 }
+    B.start(plugin, "words", oc)
+    how, theme = GS.standing(plugin, "words")
+    check(how == "done" and GS.cardNote(how, theme) == "The ocean · done" and GS.inPlay(plugin) == 1, "finished: The ocean · done (it isn't going any more)")
+    local mz = B.mazeSet(now)
+    mz.began = { maze = now }
+    B.start(plugin, "maze", mz)
+    local mhow, mtheme = GS.standing(plugin, "maze")
+    check(mhow == "started" and mtheme == nil and GS.cardNote(mhow, mtheme) == "Started", "the maze has no theme: Started")
+    -- the themes asked for
+    local real_edition = Pz.edition
+    Pz.edition = function() return nil end
+    local rows = GS.themeChoices(plugin, "scramble")
+    check(rows[1].enabled == false and rows[1].text:find("Today's paper", 1, true) == 1, "a word game never played: today's paper first (no paper fetched: it says so, and can't be chosen)")
+    rows = GS.themeChoices(plugin, "cross")
+    local texts = {}
+    for _i, r in ipairs(rows) do texts[#texts + 1] = r.text end
+    local all = table.concat(texts, "|")
+    check(rows[1].text == "Again: Space" and rows[1].set().title == "Space" and rows[2].text:find("Today's paper", 1, true) == 1
+        and all:find("A category…", 1, true) and all:find("The dictionary…", 1, true) and all:find("This season", 1, true),
+        "a game played before: its theme again first, then today's paper, your books, the season, a category, the dictionary, the AI")
+    Pz.edition = real_edition
+    local lid = GS.lidLines(plugin)
+    check(lid[1] == "2 games going" and lid[2]:find("finished", 1, true) and lid[3]:find("/25", 1, true), "the box's lid: games going, puzzles finished, achievements")
+end
 
 print("== bingo")
 do

@@ -1,8 +1,10 @@
-The **game board** is a box of puzzles that stands on Home's bookshelf
-beside the [daily paper](Daily-Paper). It has the paper's puzzles of the day,
-puzzles on a theme you choose (from your own books, the season, a category,
-or a theme the AI finds in your books), achievements, and a history of the
-puzzles you've finished. Everything is made on the Kindle; it needs no Wi‑Fi.
+The **game board** is a box of games that stands on Home's bookshelf
+beside the [daily paper](Daily-Paper): a crossword, a word search, a word
+scramble, a maze, bingo and Mosaic, with achievements and a history of what
+you've finished. The word games are played on a theme you choose each time
+you start one: today's paper, your own books, the season, a category, the
+dictionary, or a theme the AI finds in your books. Everything is made on the
+Kindle; only the AI's theme needs Wi‑Fi.
 
 It's off until you turn it on.
 
@@ -18,41 +20,40 @@ It's off until you turn it on.
 The box stands on its side at the start of the first shelf, after the daily
 paper when that's on: a dark game box with chequered ends and **GAME BOARD**
 along it. Pick it as you pick a book (tap it; with keys, move to it with the
-5-way) and it turns to show its lid: a crossword's corner, how many of
-today's paper puzzles and of the theme's you've done, and your achievements.
+5-way) and it turns to show its lid: a crossword's corner, how many games
+you have going, how many puzzles you've finished, and your achievements.
 Tap it again (or press) to open it.
 
 ## On the board
 
 The board is drawn as a game table, everything on it big enough to tap:
 
-- **Today's paper**: two playing cards, the [daily
-  paper's](Daily-Paper#puzzles) word search and crossword, each with a
-  picture of its puzzle. Only the puzzles made of the paper's words are
-  here: their words come from the day's stories (without a paper, from the
-  puzzles' own word list). This is where they are played (the paper itself
-  has no Puzzles button). There is no sudoku. A card says **Started** once
-  you've begun it, and gets a ✓ stamp when it's done.
-- **Games**: beside them in the same row, the games that don't take words
-  from the paper: the day's **maze** (a new one each day, from the date
-  alone), **Bingo** and **Mosaic**.
-- **Bingo**: its card opens the bingo hall. It's the
-  75-ball game, played alone against the caller: **Call the next ball**
-  (keyboard Kindles: N) shows a ball such as B 7 or O 61, and you daub the
-  square yourself by tapping it (5-way and Press on Kindles with keys). A
-  square can't be daubed before its number is called, and the middle one is
-  free. Five in a line, across, down or corner to corner, is **BINGO**: the
-  hall says how many calls it took and keeps your best (about 41 is
-  average). **New game** deals another card. A game half played is still
-  there after a restart. Everything happens on the Kindle; nothing is sent.
-- **Mosaic**: its card opens the mosaic table, a
-  tile-laying game for you and the computer. See [Mosaic](#mosaic) below.
-- **The theme's box lid**: the theme on the board and how many of its
-  puzzles are done. Tap it to choose another theme. The **die** beside it
-  gives **New puzzles** on the same theme.
-- **The theme's cards**: a crossword, a word search, a **word scramble** and
-  a maze. They stay until you choose another theme or roll the die; a new
-  day doesn't change them.
+- **The games**: six playing cards in two rows, each with a picture of its
+  game: **Crossword**, **Word search**, **Scramble**, **Maze**, **Bingo**
+  and **Mosaic**. Under a card's name is how it stands: the theme it's on,
+  **started** once you've begun, **done** (and a ✓ stamp) when it's
+  finished. There is no sudoku.
+- **Opening a game:**
+  - **A word game you haven't played, or have finished**, asks **which
+    theme** to play (see [Themes](#themes)), then opens.
+  - **A game you have going** asks: **Continue**, or **Start a new game**.
+    A new word game asks for its theme; the one you had going is dropped.
+  - Each game keeps its own theme and its own place: the crossword can be on
+    Animals while the word search is on today's paper. They stay until you
+    start a new game; a new day doesn't change them.
+  - The **maze** has no theme: a new game is a new maze. **Bingo** and
+    **Mosaic** ask the same question when a game is going, and deal a new
+    game when the last one is over.
+- **Bingo**: the 75-ball game, played alone against the caller: **Call the
+  next ball** (keyboard Kindles: N) shows a ball such as B 7 or O 61, and you
+  daub the square yourself by tapping it (5-way and Press on Kindles with
+  keys). A square can't be daubed before its number is called, and the
+  middle one is free. Five in a line, across, down or corner to corner, is
+  **BINGO**: the hall says how many calls it took and keeps your best (about
+  41 is average). A game half played is still there after a restart.
+  Everything happens on the Kindle; nothing is sent.
+- **Mosaic**: a tile-laying game for you and the computer. See
+  [Mosaic](#mosaic) below.
 - **The trophy cabinet**: a cup for every achievement, the ones you've won
   in black. Tap it for the list.
 - **The score card**: how many puzzles you've finished, your streak, and the
@@ -66,14 +67,16 @@ a keyboard, **Menu** is the quick panel.
 
 | Theme | Its words |
 |---|---|
+| **Again:** *the last theme* | The theme this game was last played on, with a new puzzle (other words, where the theme has more than a puzzle needs). Shown once the game has been played. |
+| **Today's paper** | The words of the day's headlines and stories; a crossword's clue is the sentence the word was read in, with the word left out. Needs a paper on the Kindle ([Daily paper → Puzzles](Daily-Paper#puzzles)). |
 | **From** *your book* | The book you closed last. Names that come up again and again (its people and places) first, then its own longer words. Each clue is a sentence of the book with the word left out. |
 | **From another book…** | One of the last six books you've read. |
 | **From your books** | Some words of each of the last six books. |
-| **This season** | The season's words: winter, spring, summer, autumn, Halloween (October), harvest and Thanksgiving (November), the winter holidays (December). Until you choose a theme, the board has the season's, and it follows the season until you start one of its puzzles. |
-| **A category…** | Animals, food and cooking, space, the ocean, weather, the garden, music, sports and games, travel, books and reading. Every category and season has 28 words; a puzzle uses some of them, and **New puzzles** shuffles which. |
+| **This season** | The season's words: winter, spring, summer, autumn, Halloween (October), harvest and Thanksgiving (November), the winter holidays (December). |
+| **A category…** | Animals, food and cooking, space, the ocean, weather, the garden, music, sports and games, travel, books and reading. Every category and season has 28 words; a puzzle uses some of them, and a new game shuffles which. |
 | **Another season…** | Any season's words, whatever the month. |
 | **A bit of everything** | A few words from every category. |
-| **The dictionary…** | Words from the dictionary, with their definitions as the crossword's clues: **Everyday words** or **Harder words** (4,000 of each to draw from). **New puzzles** gives other words each time. |
+| **The dictionary…** | Words from the dictionary, with their definitions as the crossword's clues: **Everyday words** or **Harder words** (4,000 of each to draw from). A new game draws other words. |
 | **Ask the AI for a theme your books share** | Your AI service looks at the titles and authors of the books you've read lately, names a theme they share, and sends fourteen words with clues. Needs an AI key ([Setup page and connections → AI](Setup-Page-and-Connections#ai)). |
 
 A book's words are read when you close it, from the pages you've read (the
@@ -83,6 +86,29 @@ other books with text (not PDFs).
 
 When a theme has too few words for a puzzle, the puzzles' own word list fills
 the gaps.
+
+## Playing
+
+| | Touch (finger or pen) | Keys |
+|---|---|---|
+| **Word search** | Draw along a word with a finger or the pen, from its first letter to its last (either way round), as you'd circle it on paper. Or tap its first letter, then its last. | The 5-way moves; **Press** on the first letter, then on the last. |
+| **Crossword** | Tap a square, then a letter under the grid. Tap the square you're on again to turn from across to down. ⌫ rubs out, **✓?** checks, **Start again** clears. Tap the clue to see all the clues. | The 5-way moves from square to square (sideways reads across, up and down reads down). On a keyboard the letter keys write, **Del** rubs out and **Press** turns from across to down. Without a keyboard (Kindle 4), **Press** writes the next letter (A to Z, then empty). |
+| **Maze** | Tap or swipe the way to go. **Start again** goes back to the start. | The 5-way goes that way; **N** starts again on a keyboard. |
+
+- **Word search**: eight words, across, down, diagonal, and some backwards.
+  Found words are crossed off the list and circled in the letters (on a
+  colour Kindle their squares are also tinted, each word its own colour).
+  The stroke doesn't have to be exact: it may wobble or run a little past
+  the last letter. Nothing is drawn while your finger moves; the ring
+  appears when you lift it.
+- **Crossword**: about nine words. The word you're in is on grey and its
+  clue is under the grid, with the number of letters. Nothing is marked
+  wrong until you ask (**✓?**) or every square is written; wrong letters
+  then get a cut corner. On a Kindle with keys all the clues are listed
+  under the grid, Across beside Down.
+- **Maze**: in at the top left, out at the bottom right. One move goes on
+  until a wall, a turning or a crossing. Dots show where you've been. Its
+  size follows the screen, so it differs between Kindles.
 
 ## The word scramble
 
@@ -98,12 +124,12 @@ before or after. On a keyboard, **H** is a hint and **N** starts again.
 ## Achievements and history
 
 Every puzzle you finish goes into the history:
-when, which puzzle, which theme (or the daily paper), how long from your first
+when, which puzzle, which theme, how long from your first
 move, and whether you took help (**Check**, or a hint). The last 200 are kept.
 
 Achievements unlock as you go and are shown for a moment when they do: your
 first puzzle, ten, fifty and a hundred; one of each kind of puzzle; a game of bingo, and one won within 30 calls; a game of Mosaic won, and one won with 70 points or more;
-the day's word search, crossword and maze all done on the board; a crossword without **Check**; a puzzle within three
+a crossword, a word search and a scramble of the same day's paper; a crossword without **Check**; a puzzle within three
 minutes; puzzles from your books (one, then five different books); four
 seasons; five categories; an AI theme; three, seven and thirty days running;
 a puzzle after midnight, and one before seven in the morning.

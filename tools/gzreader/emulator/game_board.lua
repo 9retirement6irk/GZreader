@@ -16,6 +16,16 @@ end
 local function UIM() return require("ui/uimanager") end
 local function plugin() return require("apps/filemanager/filemanager").instance.gzreader end
 local function top() local st = UIM()._window_stack; return st[#st] and st[#st].widget end
+local function button(dialog, text)
+    for _i, row in ipairs(dialog and dialog.buttons or {}) do
+        for _j, b in ipairs(row) do
+            if tostring(b.text):find(text, 1, true) then return b end
+        end
+    end
+end
+local function cardOf(board, kind)
+    for _i, c in ipairs(board.cards) do if c.kind == kind then return c end end
+end
 
 add({ fn = function(E)
     -- the setup guide's page about Home's shelf, before it's closed
@@ -89,8 +99,12 @@ add({ fn = function(E)
     local G = require("gzreader_gameboardscreen")
     local b = G.instance
     E.board = b
-    check(E, b ~= nil and #b.items == 13 and #b.cards == 9 and b.lid and b.die and b.cab and b.score,
-        "opened: a game table: 3 paper cards (no sudoku), Bingo and Mosaic, the theme's lid and die, 4 theme cards, the trophy cabinet and the score card: " .. (b and #b.items or 0))
+    local kinds = {}
+    for _i, c in ipairs(b and b.cards or {}) do kinds[#kinds + 1] = c.kind end
+    check(E, b ~= nil and #b.items == 8 and table.concat(kinds, " ") == "cross words scramble maze bingo mosaic" and b.cab and b.score,
+        "opened: a game table: six game cards (crossword, word search, scramble, maze, bingo, mosaic), the trophy cabinet and the score card: " .. (b and #b.items or 0))
+    local note = b and cardOf(b, "words").note
+    check(E, note ~= nil and note.text:find("choose a theme", 1, true) ~= nil, "a word game not played yet: its card says to choose a theme")
     local inside, apart = true, true
     for i, t in ipairs(b.items) do
         if t.x < b.frame or t.y < b.frame or t.x + t.w > b.dimen.w - b.frame or t.y + t.h > b.dimen.h - b.frame then inside = false end
@@ -103,49 +117,79 @@ add({ fn = function(E)
     local spare = b.dimen.h - b.frame - (b.score.y + b.score.h)
     check(E, spare < b.dimen.h * 0.08, "the board fills the screen (" .. spare .. " px spare at the bottom)")
     check(E, b.cards[1].h >= b.dimen.h * 0.12, "the cards are big (" .. b.cards[1].w .. " × " .. b.cards[1].h .. " px)")
-    -- the paper's word search, from the board
+    -- the word search: it asks for a theme
     if TOUCH then
-        local t = b.items[1]
+        local t = cardOf(b, "words")
         b:onGbTap(nil, { pos = { x = t.x + 5, y = t.y + 5 } })
     else
-        b.focus = 1
+        b.focus = 2
     end
 end, after = 4 })
 if not TOUCH then
     add({ key = "Press", after = 5 })
 end
-add({ shot = "games-4-paper-words" })
+add({ shot = "games-4-word-search-themes" })
+add({ fn = function(E)
+    local d = top()
+    local paper = button(d, "Today's paper")
+    check(E, d ~= E.board and tostring(d.title):find("Word search: choose a theme", 1, true) ~= nil and paper ~= nil and button(d, "A category") ~= nil
+        and button(d, "The dictionary") ~= nil and button(d, "Again:") == nil,
+        "the word search pressed: Choose a theme, today's paper first (" .. tostring(paper and paper.text) .. ")")
+    button(d, "A category").callback()
+end, after = 3 })
+add({ fn = function(E)
+    button(top(), "Animals").callback()
+end, after = 5 })
+add({ shot = "games-5-word-search" })
 add({ fn = function(E)
     local Scr = require("gzreader_puzzlescreen")
+    local B = require("gzreader_gameboard")
     local pg = Scr.instance
-    check(E, pg ~= nil and pg.kind == "words" and pg.set == nil and pg.pz == plugin(), "the paper's word search, the paper's own")
-    -- a word found here
+    local set = B.playing(plugin(), "words")
+    check(E, pg ~= nil and pg.kind == "words" and pg.set == set and set.title == "Animals" and #pg.kinds == 1 and B.playing(plugin(), "cross") == nil,
+        "Animals chosen: the word search opens on it, alone on its page; the crossword has no theme of it")
+    -- a word found, then away
     if pg then
         local w = pg.ws.words[1]
         pg:letter(w.x, w.y)
         pg:letter(w.x + w.dx * (#w.word - 1), w.y + w.dy * (#w.word - 1))
-        E.word = w.word
         UIM():close(pg)
     end
 end, after = 4 })
+add({ shot = "games-5b-board-started" })
 add({ fn = function(E)
-    local Pz = require("gzreader_puzzles")
-    local found = select(2, Pz.dayWords(plugin()))
-    check(E, found[1] == true, "… found on the board: found in the paper too (" .. tostring(E.word) .. ")")
-    local Paper = require("gzreader_dailyscreen")
-    Paper.puzzles(plugin(), "words")
-end, after = 5 })
-add({ shot = "games-5-in-paper" })
+    local b = E.board
+    local c = cardOf(b, "words")
+    check(E, c.how == "started" and c.note and c.note.text == "Animals · started", "back on the board: Word search, Animals · started")
+    c.run()
+end, after = 3 })
+add({ shot = "games-5c-continue" })
 add({ fn = function(E)
-    local Scr = require("gzreader_puzzlescreen")
-    local pg = Scr.instance
-    check(E, pg and pg.found[1] == true, "the paper's own puzzles page shows it found")
-    if pg then UIM():close(pg) end
+    local d = top()
+    check(E, d ~= E.board and button(d, "Continue") ~= nil and button(d, "Start a new game") ~= nil and tostring(d.title):find("Animals", 1, true) ~= nil,
+        "pressed again: a game is going: Continue, or Start a new game")
+    button(d, "Continue").callback()
 end, after = 4 })
+add({ fn = function(E)
+    local pg = require("gzreader_puzzlescreen").instance
+    check(E, pg and pg.kind == "words" and pg.found[1] == true, "Continue: the word found is still found")
+    if pg then UIM():close(pg) end
+    E.board:play("words")
+end, after = 3 })
+add({ fn = function(E)
+    button(top(), "Start a new game").callback()
+end, after = 3 })
+add({ shot = "games-5d-new-game-themes" })
+add({ fn = function(E)
+    local d = top()
+    local again = button(d, "Again:")
+    check(E, again ~= nil and again.text == "Again: Animals" and d.buttons[1][1] == again, "Start a new game: the theme picker, its last theme again first")
+    UIM():close(d)
+end, after = 3 })
 -- a theme: the scramble
 add({ fn = function(E)
     local B = require("gzreader_gameboard")
-    B.choose(plugin(), B.categorySet("animals"))
+    B.start(plugin(), "scramble", B.categorySet("animals"))
     E.board:rebuild()
     local t
     for _i, it in ipairs(E.board.cards) do if it.kind == "scramble" then t = it end end
@@ -156,7 +200,7 @@ add({ shot = "games-6-scramble" })
 add({ fn = function(E)
     local Scr = require("gzreader_puzzlescreen")
     local pg = Scr.instance
-    check(E, pg and pg.kind == "scramble" and pg.set ~= nil and #pg.kinds == 4 and pg.head.title.text == "GAME BOARD", "the themed set's page: the game board's, its four puzzles")
+    check(E, pg and pg.kind == "scramble" and pg.set ~= nil and #pg.kinds == 1 and pg.head.title.text == "GAME BOARD", "a theme chosen and nothing begun: straight in, the game board's page")
     local b = pg.board
     check(E, b.x >= 0 and b.x + b.w <= pg.dimen.w and pg.slist.y + #pg.slist.rows * pg.slist.row_h <= pg.status.y + 4, "the letters, the clue and the words fit above the status line")
     -- the first swap by a tap (or keys), then the rest straight
@@ -229,11 +273,15 @@ end, after = 4 })
 add({ shot = "games-11-achievements" })
 add({ fn = function(E)
     UIM():close(top())
-    -- Choose a theme
-    E.board.lid.run()
+    -- a finished game pressed: the theme picker, for a new one
+    E.finished_how = cardOf(E.board, "scramble").how
+    cardOf(E.board, "scramble").run()
 end, after = 4 })
 add({ shot = "games-12-themes" })
 add({ fn = function(E)
+    local d = top()
+    check(E, E.finished_how == "done" and d ~= E.board and tostring(d.title):find("Scramble: choose a theme", 1, true) ~= nil and button(d, "Again: Animals") ~= nil,
+        "a finished game pressed: Choose a theme, for a new game")
     UIM():close(top())
     UIM():close(E.board)
     -- a book read: its words
@@ -257,8 +305,8 @@ add({ fn = function(E)
         "a book closed: its words kept for the board (" .. (books[1] and #books[1].words or 0) .. ": "
         .. (books[1] and (function() local t = {} for i = 1, math.min(8, #books[1].words) do t[#t + 1] = books[1].words[i].word end return table.concat(t, " ") end)() or "") .. ")")
     if books[1] then
-        B.choose(plugin(), B.bookSet(plugin(), books[1].key))
-        require("gzreader_puzzlescreen").show(plugin(), "cross", { set = B.current(plugin()) })
+        B.start(plugin(), "cross", B.bookSet(plugin(), books[1].key))
+        require("gzreader_puzzlescreen").show(plugin(), "cross", { set = B.playing(plugin(), "cross"), kinds = { "cross" } })
     end
 end, after = 8 })
 add({ shot = "games-13-book-cross" })

@@ -209,61 +209,26 @@ everything:
 
 ## Puzzles
 
-Each day's paper comes with three puzzles you do on the Kindle: a
-**word search**, a **crossword** and a **maze**. They're on the
-[game board](Game-Board): the word search and crossword under **Today's
-paper**, the maze under **Games** beside them. Turn the game board on to
-play them (the paper itself has no Puzzles button).
+The paper has no puzzles page of its own. Its words are a **theme on the
+[game board](Game-Board)**: start a crossword, a word search or a word
+scramble there and choose **Today's paper**, and the game is made of the
+words of the day's headlines and stories.
 
-They are made on the Kindle, so they need no Wi‑Fi. The maze comes from the
-date alone. The word search and the crossword take their
-**words from the paper's stories** when there is a paper (see below), and
-words of their own when there isn't.
-What you've done is kept until the next day's paper (5 in the morning), when
-new ones take their place.
-
-The three are tabs across the top; tap one, or press a page-turn key.
-
-| | Touch (finger or pen) | Keys |
-|---|---|---|
-| **Word search** | Draw along a word with a finger or the pen, from its first letter to its last (either way round), as you'd circle it on paper. Or tap its first letter, then its last. | The 5-way moves; **Press** on the first letter, then on the last. |
-| **Crossword** | Tap a square, then a letter under the grid. Tap the square you're on again to turn from across to down. ⌫ rubs out, **✓?** checks, **Start again** clears. Tap the clue to see all the clues. | The 5-way moves from square to square (sideways reads across, up and down reads down). On a keyboard the letter keys write, **Del** rubs out and **Press** turns from across to down. Without a keyboard (Kindle 4), **Press** writes the next letter (A to Z, then empty). |
-| **Maze** | Tap or swipe the way to go. **Start again** goes back to the start. | The 5-way goes that way; **N** starts again on a keyboard. |
-
-- **Word search**: eight words, across, down, diagonal, and some backwards.
-  With a paper on the Kindle the words are taken from its stories, headline
-  words first: plain words of four to eight letters, without everyday words
-  (*through*, *people*, the days and months), without the news' grim ones,
-  and only one of a family (*votes*, not also *voted*). The line under the
-  letters says when the words are the paper's. The puzzle is made the first
-  time you open it and kept for the day, so fetching the paper again doesn't
-  change one you've started; one you haven't touched is made again from a
-  newer paper. Feeds in other languages give fewer words (letters with
-  accents are left out), and the puzzle's own list fills the gaps.
-  Found words are crossed off the list and circled in the letters (on a
-  colour Kindle their squares are also tinted, each word its own colour).
-  The stroke doesn't have to be exact: it may wobble or run a little past
-  the last letter. Nothing is drawn while your finger moves; the ring
-  appears when you lift it. A stroke that isn't one of the words changes
-  nothing and the page says so.
-- **Crossword**: about nine words. The word you're in is on grey and its
-  clue is under the grid, with the number of letters. With a paper on the
-  Kindle the words are from its stories and each clue is **the headline or
-  sentence the word was read in, with the word left out** (*Council votes to
-  keep the old _____ open through the winter*); the puzzle's own words, with
-  ordinary clues, fill it up when the paper's don't cross enough, and are
-  all of it when there's no paper. Nothing is marked wrong until you ask
-  (**✓?**) or every square is written; wrong letters then get a cut corner.
-  On a Kindle with keys all the clues are listed under the grid, Across
-  beside Down. Like the word search it is made when first opened and kept
-  for the day. A clue from the paper is only as good as its sentence: some
+- The words are plain ones of four to nine letters, headline words first,
+  without everyday words (*through*, *people*, the days and months), without
+  the news' grim ones, and only one of a family (*votes*, not also *voted*).
+- A crossword's clue is **the headline or sentence the word was read in,
+  with the word left out** (*Council votes to keep the old _____ open through
+  the winter*). A clue from the paper is only as good as its sentence: some
   will be easy and a few odd.
-- **Maze**: in at the top left, out at the bottom right. One move goes on
-  until a wall, a turning or a crossing. Dots show where you've been. Its
-  size follows the screen, so it differs between Kindles.
+- When the paper's words are too few, or don't cross enough, the puzzles'
+  own word list fills the gaps. Feeds in other languages give fewer words
+  (letters with accents are left out).
+- The theme can only be chosen once a paper has been fetched. A game made
+  from one day's paper stays as it is; a new game on **Today's paper** takes
+  the paper of the day you start it.
 
-On the game board they're the paper's own, so they follow the paper's words,
-and each one you finish goes into the board's history and achievements.
+How each game is played is on the [game board's page](Game-Board#playing).
 
 ## When it's fetched
 
