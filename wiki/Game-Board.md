@@ -26,15 +26,17 @@ Tap it again (or press) to open it.
 
 The board is drawn as a game table, everything on it big enough to tap:
 
-- **Today's paper**: three playing cards, one for each of the [daily
-  paper's](Daily-Paper#puzzles) word search, crossword and maze, each with a
-  picture of its puzzle. This is where the paper's puzzles are played (the
-  paper itself has no Puzzles button); their words come from the day's
-  stories. There is no sudoku. A card says
-  **Started** once you've begun it, and gets a ✓ stamp when it's done. They
-  come with each day's paper (without a paper, from the puzzles' own word
-  list).
-- **Bingo**: the fourth card of that row opens the bingo hall. It's the
+- **Today's paper**: two playing cards, the [daily
+  paper's](Daily-Paper#puzzles) word search and crossword, each with a
+  picture of its puzzle. Only the puzzles made of the paper's words are
+  here: their words come from the day's stories (without a paper, from the
+  puzzles' own word list). This is where they are played (the paper itself
+  has no Puzzles button). There is no sudoku. A card says **Started** once
+  you've begun it, and gets a ✓ stamp when it's done.
+- **Games**: beside them in the same row, the games that don't take words
+  from the paper: the day's **maze** (a new one each day, from the date
+  alone), **Bingo** and **Mosaic**.
+- **Bingo**: its card opens the bingo hall. It's the
   75-ball game, played alone against the caller: **Call the next ball**
   (keyboard Kindles: N) shows a ball such as B 7 or O 61, and you daub the
   square yourself by tapping it (5-way and Press on Kindles with keys). A
@@ -43,7 +45,7 @@ The board is drawn as a game table, everything on it big enough to tap:
   hall says how many calls it took and keeps your best (about 41 is
   average). **New game** deals another card. A game half played is still
   there after a restart. Everything happens on the Kindle; nothing is sent.
-- **Mosaic**: the fifth card of that row opens the mosaic table, a
+- **Mosaic**: its card opens the mosaic table, a
   tile-laying game for you and the computer. See [Mosaic](#mosaic) below.
 - **The theme's box lid**: the theme on the board and how many of its
   puzzles are done. Tap it to choose another theme. The **die** beside it
@@ -101,7 +103,7 @@ move, and whether you took help (**Check**, or a hint). The last 200 are kept.
 
 Achievements unlock as you go and are shown for a moment when they do: your
 first puzzle, ten, fifty and a hundred; one of each kind of puzzle; a game of bingo, and one won within 30 calls; a game of Mosaic won, and one won with 70 points or more;
-all three of a day's paper puzzles on the board; a crossword without **Check**; a puzzle within three
+the day's word search, crossword and maze all done on the board; a crossword without **Check**; a puzzle within three
 minutes; puzzles from your books (one, then five different books); four
 seasons; five categories; an AI theme; three, seven and thirty days running;
 a puzzle after midnight, and one before seven in the morning.

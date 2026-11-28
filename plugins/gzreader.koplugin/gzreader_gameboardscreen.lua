@@ -46,10 +46,14 @@ end
 
 ---------------------------------------------------------------- what the board says
 
---- The paper's puzzles on the board (Puzzles.BOARD_KINDS: no sudoku) done
+--- The puzzles under "Today's paper": the ones made of the paper's words.
+--- The day's maze is a game like bingo and mosaic, and stands with them.
+Screen_.PAPER_KINDS = { "words", "cross" }
+
+--- The paper's word puzzles on the board (Screen_.PAPER_KINDS) done
 --- today, and how many there are.
 function Screen_.paperDone(plugin)
-    local kinds = Pz().BOARD_KINDS
+    local kinds = Screen_.PAPER_KINDS
     local ok, out = pcall(Pz().finished, plugin)
     if not ok then return {}, 0, #kinds end
     local n = 0
@@ -403,13 +407,15 @@ local function pageClass()
         local avail = bottom - y - fixed
         local ch = math.floor(math.min(cw * 1.3, avail * 0.31))
         self.labels, self.cards = {}, {}
-        local function label(str, right)
-            local l = self:text(str, label_face, room)
-            local r = right and self:text(right, note_face, room - l:getSize().w - S(20)) or nil
-            self.labels[#self.labels + 1] = { widget = l, right = r, y = y }
-            y = y + label_h
+        --- A section's name over its cards; `at`: { x, w } when it heads a part of a row (the next call shares its line).
+        local function label(str, right, at)
+            local w = at and at.w or room
+            local l = self:text(str, label_face, w)
+            local r = right and self:text(right, note_face, w - l:getSize().w - S(12)) or nil
+            self.labels[#self.labels + 1] = { widget = l, right = r, y = y, x = at and at.x or margin, w = w }
+            if not (at and at.shared) then y = y + label_h end
         end
-        -- (the first row has five cards: the paper's three and the two table games)
+        -- (the first row has five cards: the paper's two word puzzles, then the games: the day's maze, bingo, mosaic)
         local cw5 = math.floor((room - gap * 4) / 5)
         local function cards(kinds, done, began, row, run, w)
             w = w or cw
@@ -427,9 +433,13 @@ local function pageClass()
         local pdone, pn, pof = Screen_.paperDone(plugin)
         local pstate = {}
         pcall(function() pstate = Pz().state(plugin) end)
-        label(_("TODAY'S PAPER · BINGO · MOSAIC"), T(_("%1 of %2 done"), pn, pof))
+        -- (one row, two sections: the paper's word puzzles, then the games)
+        local paper_n = #Screen_.PAPER_KINDS
+        local paper_w = paper_n * cw5 + (paper_n - 1) * gap
+        label(_("TODAY'S PAPER"), T(_("%1 of %2 done"), pn, pof), { x = margin, w = paper_w, shared = true })
+        label(_("GAMES"), nil, { x = margin + paper_w + gap, w = room - paper_w - gap })
         cards(Pz().BOARD_KINDS, pdone, type(pstate.began) == "table" and pstate.began or nil, 1, function(kind) return self:open(kind) end, cw5)
-        -- bingo: the fourth card of the row (gzreader_bingo.lua; its own page)
+        -- bingo: the fourth card of the row, the second of the games (gzreader_bingo.lua; its own page)
         do
             local okb, bingo = pcall(function() return require("gzreader_bingo").state(plugin) end)
             local c = { kind = "bingo", done = okb and bingo.won ~= nil, began = okb and (bingo.called or 0) > 0, row = 1,
@@ -711,9 +721,10 @@ local function pageClass()
         -- the parts' labels
         local margin = self.banner.x
         for _i, l in ipairs(self.labels) do
-            l.widget:paintTo(bb, x + margin, y + l.y)
-            if l.right then l.right:paintTo(bb, x + self.dimen.w - margin - l.right:getSize().w, y + l.y + l.widget:getSize().h - l.right:getSize().h) end
-            bb:paintRect(x + margin, y + l.y + l.widget:getSize().h + S(3), self.dimen.w - margin * 2, 1, shade(0.5))
+            local lx, lw = l.x or margin, l.w or (self.dimen.w - margin * 2)
+            l.widget:paintTo(bb, x + lx, y + l.y)
+            if l.right then l.right:paintTo(bb, x + lx + lw - l.right:getSize().w, y + l.y + l.widget:getSize().h - l.right:getSize().h) end
+            bb:paintRect(x + lx, y + l.y + l.widget:getSize().h + S(3), lw, 1, shade(0.5))
         end
         -- the cards
         for _i, c in ipairs(self.cards) do
@@ -807,7 +818,10 @@ local function pageClass()
     end
 
     function Page:open(kind, set)
-        PzScreen().show(self.plugin, kind, set and { set = set } or { kinds = Pz().BOARD_KINDS })
+        -- (the paper's word puzzles share a page; the day's maze, a game, has its own)
+        local kinds = Screen_.PAPER_KINDS
+        if kind == "maze" then kinds = { "maze" } end
+        PzScreen().show(self.plugin, kind, set and { set = set } or { kinds = kinds })
         return true
     end
 

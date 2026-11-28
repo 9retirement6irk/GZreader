@@ -390,7 +390,8 @@ check(kinds_text == "words cross maze" and not has_sudoku_award and #B.ACHIEVEME
     "no sudoku on the board: three paper puzzles, 25 achievements (two of them bingo's, two mosaic's), a sudoku done in the paper stays the paper's")
 local GS = require("gzreader_gameboardscreen")
 local pdone, pn, pof = GS.paperDone(plugin)
-check(pof == 3 and pn <= 3 and type(pdone) == "table", "the board counts the paper's three (" .. pn .. "/" .. pof .. ")")
+check(pof == 2 and pn <= 2 and type(pdone) == "table" and table.concat(GS.PAPER_KINDS, " ") == "words cross",
+    "under Today's paper: the two made of the paper's words, the word search and the crossword (" .. pn .. "/" .. pof .. "); the maze stands with the games")
 
 print("== bingo")
 do

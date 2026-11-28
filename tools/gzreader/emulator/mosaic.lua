@@ -1,5 +1,6 @@
 -- Mosaic on the game board (gzreader_mosaic.lua, gzreader_mosaicscreen.lua):
--- its card on the board (the fifth of the paper's row), the table (five
+-- its card on the board (the last of the games, after the maze and bingo;
+-- the paper's section has only its two word puzzles), the table (five
 -- trays, the middle, the computer's board and yours), tiles taken and laid
 -- (by touch: taps at their places; by keys: the 5-way), the computer's
 -- answer in words, a row refused, the rules, a game played to its end,
@@ -43,7 +44,19 @@ add({ fn = function(E)
         if c.kind == "bingo" then bingo = c end
     end
     check(E, card ~= nil and bingo ~= nil and #b.cards == 9 and card.y == bingo.y and card.x > bingo.x and card.w == bingo.w
-        and card.x + card.w <= b.dimen.w, "the board: a Mosaic card, the fifth of the paper's row, after Bingo")
+        and card.x + card.w <= b.dimen.w, "the board: a Mosaic card, the last of the top row, after Bingo")
+    local paper, games, maze, cross
+    for _i, l in ipairs(b.labels) do
+        if l.widget.text == "TODAY'S PAPER" then paper = l end
+        if l.widget.text == "GAMES" then games = l end
+    end
+    for _i, c in ipairs(b.cards) do
+        if c.kind == "maze" and c.row == 1 then maze = c end
+        if c.kind == "cross" and c.row == 1 then cross = c end
+    end
+    check(E, paper and games and paper.y == games.y and maze and cross and paper.x + paper.w <= cross.x + cross.w + 1 and games.x == maze.x
+        and games.x + games.w >= card.x + card.w - 1 and paper.right.text:find("of 2", 1, true) ~= nil,
+        "two sections in the row: Today's paper over the word search and crossword, Games over the maze, Bingo and Mosaic")
     if card then card.run() end
 end, after = 4 })
 add({ shot = "mosaic-2-table" })
