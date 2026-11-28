@@ -43,6 +43,8 @@ The board is drawn as a game table, everything on it big enough to tap:
   hall says how many calls it took and keeps your best (about 41 is
   average). **New game** deals another card. A game half played is still
   there after a restart. Everything happens on the Kindle; nothing is sent.
+- **Mosaic**: the fifth card of that row opens the mosaic table, a
+  tile-laying game for you and the computer. See [Mosaic](#mosaic) below.
 - **The theme's box lid**: the theme on the board and how many of its
   puzzles are done. Tap it to choose another theme. The **die** beside it
   gives **New puzzles** on the same theme.
@@ -98,7 +100,7 @@ when, which puzzle, which theme (or the daily paper), how long from your first
 move, and whether you took help (**Check**, or a hint). The last 200 are kept.
 
 Achievements unlock as you go and are shown for a moment when they do: your
-first puzzle, ten, fifty and a hundred; one of each kind of puzzle; a game of bingo, and one won within 30 calls;
+first puzzle, ten, fifty and a hundred; one of each kind of puzzle; a game of bingo, and one won within 30 calls; a game of Mosaic won, and one won with 70 points or more;
 all three of a day's paper puzzles on the board; a crossword without **Check**; a puzzle within three
 minutes; puzzles from your books (one, then five different books); four
 seasons; five categories; an AI theme; three, seven and thirty days running;
@@ -118,3 +120,50 @@ The GZreader log (**Settings → Privacy and diagnostics → Send diagnostic
 log**, see [Privacy and diagnostics](Privacy-and-Diagnostics)). Its lines starting **game board:** say when it opened, when a book's
 words were read (how many, from which pages, how long it took), when a theme
 was chosen and when a puzzle was finished.
+
+## Mosaic
+
+A game for you and the computer, played with a hundred tiles of five kinds
+(twenty of each). The kinds are told apart by their pattern, so they read the
+same on every screen: **black**, **ring**, **grey**, **cross** and
+**striped**.
+
+The table, from the top: the five **trays** (four tiles each at the start of
+a round), the **middle** of the table, the computer's board (small), and
+yours: your five **rows** on the left (row 1 holds one tile, row 5 five),
+your **wall** beside them, your **floor** under them.
+
+**Your turn.** Take every tile of one kind from one tray; the tray's other
+tiles slide to the middle. Or take every tile of one kind from the middle.
+The first to take from the middle in a round also takes the **1** marker: it
+goes on their floor, and they begin the next round. Then put the tiles on
+one of your rows. A row holds one kind at a time, and can't take a kind its
+wall already has in that row. Tiles that don't fit fall to your floor; you
+may also send them all there.
+
+- Touch: tap a tile (every tile of its kind there is chosen; a dot marks the
+  rows that can take them), then tap a row, or your floor. Tap the tile again
+  to put it back.
+- Keys: Left and Right go over the tiles you can take, Up and Down from the
+  trays to the middle to the buttons, Press takes. Then Up and Down go over
+  the rows that can take them, Press lays them, Back puts them back.
+
+The computer plays as soon as you have. The lines under your board say what
+it took, and what each round scored.
+
+**A round ends** when the trays and the middle are empty. Each full row lays
+one tile on the wall, at that kind's place in the row (the small pictures on
+the wall show which kind goes where), and is emptied; rows not yet full stay.
+A tile scores 1 on its own; beside others it scores the length of the line it
+makes across, and of the line it makes down. The floor costs 1, 1, 2, 2, 2, 3
+and 3 for its seven places, and a score never goes under 0.
+
+**The game ends** after the round in which someone fills a whole row across
+their wall, usually the fifth. Then every full row across is worth 2 more,
+every full column 7, and every kind laid five times 10. The higher score
+wins. A win goes in the board's history with its score; the table keeps how
+many you've won and your best score.
+
+**Rules** shows all of this on the Kindle. **New game** starts another:
+whoever lost the last one begins. A game half played is still there after a
+restart. Everything happens on the Kindle; nothing is sent.

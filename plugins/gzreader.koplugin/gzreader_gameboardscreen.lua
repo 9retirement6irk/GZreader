@@ -409,12 +409,15 @@ local function pageClass()
             self.labels[#self.labels + 1] = { widget = l, right = r, y = y }
             y = y + label_h
         end
-        local function cards(kinds, done, began, row, run)
+        -- (the first row has five cards: the paper's three and the two table games)
+        local cw5 = math.floor((room - gap * 4) / 5)
+        local function cards(kinds, done, began, row, run, w)
+            w = w or cw
             for i, kind in ipairs(kinds) do
                 local c = { kind = kind, done = done[kind], began = began and began[kind], row = row,
-                    x = margin + (i - 1) * (cw + gap), y = y, w = cw, h = ch, run = function() return run(kind) end }
-                c.name = self:text(PzScreen().tabLabel(kind), card_face, cw - S(12))
-                c.note = (not c.done and c.began) and self:text(_("Started"), note_face, cw - S(12)) or nil
+                    x = margin + (i - 1) * (w + gap), y = y, w = w, h = ch, run = function() return run(kind) end }
+                c.name = self:text(PzScreen().tabLabel(kind), card_face, w - S(12))
+                c.note = (not c.done and c.began) and self:text(_("Started"), note_face, w - S(12)) or nil
                 self.cards[#self.cards + 1] = c
                 self.items[#self.items + 1] = c
             end
@@ -424,21 +427,41 @@ local function pageClass()
         local pdone, pn, pof = Screen_.paperDone(plugin)
         local pstate = {}
         pcall(function() pstate = Pz().state(plugin) end)
-        label(_("TODAY'S PAPER · BINGO"), T(_("%1 of %2 done"), pn, pof))
-        cards(Pz().BOARD_KINDS, pdone, type(pstate.began) == "table" and pstate.began or nil, 1, function(kind) return self:open(kind) end)
+        label(_("TODAY'S PAPER · BINGO · MOSAIC"), T(_("%1 of %2 done"), pn, pof))
+        cards(Pz().BOARD_KINDS, pdone, type(pstate.began) == "table" and pstate.began or nil, 1, function(kind) return self:open(kind) end, cw5)
         -- bingo: the fourth card of the row (gzreader_bingo.lua; its own page)
         do
             local okb, bingo = pcall(function() return require("gzreader_bingo").state(plugin) end)
             local c = { kind = "bingo", done = okb and bingo.won ~= nil, began = okb and (bingo.called or 0) > 0, row = 1,
-                x = margin + #Pz().BOARD_KINDS * (cw + gap), y = y - ch - gap, w = cw, h = ch,
+                x = margin + #Pz().BOARD_KINDS * (cw5 + gap), y = y - ch - gap, w = cw5, h = ch,
                 run = function()
                     require("gzreader_bingoscreen").show(plugin, { on_close = function()
                         if not self.closed then self:rebuild() end
                     end })
                     return true
                 end }
-            c.name = self:text(_("Bingo"), card_face, cw - S(12))
-            c.note = (not c.done and c.began) and self:text(_("Started"), note_face, cw - S(12)) or nil
+            c.name = self:text(_("Bingo"), card_face, cw5 - S(12))
+            c.note = (not c.done and c.began) and self:text(_("Started"), note_face, cw5 - S(12)) or nil
+            self.cards[#self.cards + 1] = c
+            self.items[#self.items + 1] = c
+        end
+        -- mosaic: the fifth (gzreader_mosaic.lua; its own page)
+        do
+            local okm, mosaic, game = pcall(function() return require("gzreader_mosaic").state(plugin) end)
+            local begun = okm and (game.round > 1 or #game.players[1].floor > 0 or game.players[1].score > 0)
+            if okm and not begun then
+                for r = 1, 5 do if game.players[1].rows[r].count > 0 then begun = true end end
+            end
+            local c = { kind = "mosaic", done = okm and game.over and game.winner == 1 and mosaic.recorded == true, began = begun and not game.over, row = 1,
+                x = margin + (#Pz().BOARD_KINDS + 1) * (cw5 + gap), y = y - ch - gap, w = cw5, h = ch,
+                run = function()
+                    require("gzreader_mosaicscreen").show(plugin, { on_close = function()
+                        if not self.closed then self:rebuild() end
+                    end })
+                    return true
+                end }
+            c.name = self:text(_("Mosaic"), card_face, cw5 - S(12))
+            c.note = (not c.done and c.began) and self:text(_("Started"), note_face, cw5 - S(12)) or nil
             self.cards[#self.cards + 1] = c
             self.items[#self.items + 1] = c
         end
@@ -585,6 +608,20 @@ local function pageClass()
             local r = math.floor(d * 0.12)
             bb:paintCircle(x + d - r, y + r + math.floor(d * 0.06), r, black)
             bb:paintCircle(x + d - r, y + r + math.floor(d * 0.06), math.floor(r * 0.6), Blitbuffer.COLOR_WHITE)
+        elseif kind == "mosaic" then
+            -- a corner of a wall: three by three tiles, some laid, some still to come
+            local n = 3
+            local c = math.floor(d / n)
+            local tile = require("gzreader_mosaicscreen").drawTile
+            local laid = { [1] = true, [2] = true, [4] = true, [5] = true, [9] = true }
+            for i = 0, n * n - 1 do
+                local row, col = math.floor(i / n), i % n
+                local cx, cy = x + col * c, y + row * c
+                bb:paintRect(cx, cy, c, c, shade(0.08))
+                bb:paintBorder(cx, cy, c + thin, c + thin, thin, shade(0.5))
+                tile(bb, cx, cy, c, ((col - row) % 5) + 1, not laid[i + 1])
+            end
+            bb:paintBorder(x, y, c * n + thin, c * n + thin, math.max(2, thin * 2), black)
         else -- the scramble: letter tiles, out of line
             local word = "PUZLE"
             local c = math.floor(d / 5.6)

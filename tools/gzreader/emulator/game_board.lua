@@ -89,8 +89,8 @@ add({ fn = function(E)
     local G = require("gzreader_gameboardscreen")
     local b = G.instance
     E.board = b
-    check(E, b ~= nil and #b.items == 11 and #b.cards == 7 and b.lid and b.die and b.cab and b.score,
-        "opened: a game table: 3 paper cards (no sudoku), the theme's lid and die, 4 theme cards, the trophy cabinet and the score card: " .. (b and #b.items or 0))
+    check(E, b ~= nil and #b.items == 13 and #b.cards == 9 and b.lid and b.die and b.cab and b.score,
+        "opened: a game table: 3 paper cards (no sudoku), Bingo and Mosaic, the theme's lid and die, 4 theme cards, the trophy cabinet and the score card: " .. (b and #b.items or 0))
     local inside, apart = true, true
     for i, t in ipairs(b.items) do
         if t.x < b.frame or t.y < b.frame or t.x + t.w > b.dimen.w - b.frame or t.y + t.h > b.dimen.h - b.frame then inside = false end
@@ -105,14 +105,13 @@ add({ fn = function(E)
     check(E, b.cards[1].h >= b.dimen.h * 0.12, "the cards are big (" .. b.cards[1].w .. " × " .. b.cards[1].h .. " px)")
     -- the paper's word search, from the board
     if TOUCH then
-        local t = b.items[2]
+        local t = b.items[1]
         b:onGbTap(nil, { pos = { x = t.x + 5, y = t.y + 5 } })
     else
         b.focus = 1
     end
 end, after = 4 })
 if not TOUCH then
-    add({ key = "Right", after = 2 })
     add({ key = "Press", after = 5 })
 end
 add({ shot = "games-4-paper-words" })
