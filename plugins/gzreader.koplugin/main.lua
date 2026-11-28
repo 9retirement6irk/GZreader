@@ -2062,6 +2062,8 @@ function Grimmory:onNetworkConnected()
     UIManager:scheduleIn(6, function() pcall(require("gzreader_shelfsync").run, self) end)
     -- your shelves: changes made here sent, the shelves kept again (at most every 30 min)
     UIManager:scheduleIn(8, function() pcall(require("gzreader_shelves").sync, self) end)
+    -- the device hub, when joined: a check-in (at most every 30 min)
+    UIManager:scheduleIn(9, function() pcall(require("gzreader_hub").onNetworkConnected, self) end)
     -- the Immich album's pictures (sleep screen, wallpaper), when used (at most every 6 h)
     UIManager:scheduleIn(12, function() pcall(require("gzreader_immich").onNetworkConnected, self) end)
     -- the calendar, when it's the sleep screen (if its events are over an hour old)
@@ -2069,8 +2071,6 @@ function Grimmory:onNetworkConnected()
     -- BookOrbit: books in the folder that aren't tied to one of its books yet (it does nothing
     -- when every file is tied, or was asked about before and hasn't changed)
     UIManager:scheduleIn(10, function() pcall(self.matchLibraryFiles, self) end)
-    -- the device hub, when joined: a check-in (at most every 30 min)
-    UIManager:scheduleIn(16, function() pcall(require("gzreader_hub").onNetworkConnected, self) end)
 end
 
 ---------------------------------------------------------------- reader integration
