@@ -74,7 +74,7 @@ for _i, t in ipairs(W.THEMES) do
             or pair[2]:upper():find(pair[1], 1, true) or seen[pair[1]] then bad[#bad + 1] = t.id .. ":" .. pair[1] end
         seen[pair[1]] = true
     end
-    if #W.entries(t) < 12 then bad[#bad + 1] = t.id .. " has too few" end
+    if #W.entries(t) < 28 then bad[#bad + 1] = t.id .. " has too few" end
 end
 check(#bad == 0, "every theme's words are A–Z, 3–10 letters, each once, with a clue that doesn't give it away (" .. words_n .. " words): " .. table.concat(bad, ", "))
 local months_ok = true
@@ -85,9 +85,20 @@ check(#W.categories() >= 8 and not W.categories()[1].season, "eight categories o
 print("== a themed set, apart from the paper's puzzles")
 local now = os.time({ year = 2030, month = 3, day = 14, hour = 10 })
 local set = B.categorySet("ocean", now)
-check(set.fixed and set.title == "The ocean" and set.src.kind == "category" and #set.entries == 14 and set.kinds[3] == "scramble", "a category's set: its title, its fourteen words, a crossword, a word search, a scramble and a maze")
+check(set.fixed and set.title == "The ocean" and set.src.kind == "category" and #set.entries == 28 and set.kinds[3] == "scramble", "a category's set: its title, its twenty-eight words, a crossword, a word search, a scramble and a maze")
 local set2 = B.categorySet("ocean", now + 60)
 check(set2.day ~= set.day, "the same theme again: another seed (other puzzles)")
+do
+    -- (twenty-eight words, eight or so to a puzzle: New puzzles gives mostly other words)
+    local function hidden(st) local t = {} for _i, w in ipairs(Pz.dayWords(Pz.forSet(plugin, st)).words) do t[w.word] = true end return t end
+    local first, most_shared = hidden(set), 0
+    for k = 1, 5 do
+        local shared = 0
+        for w in pairs(hidden(B.categorySet("ocean", now + k * 60))) do if first[w] then shared = shared + 1 end end
+        if shared > most_shared then most_shared = shared end
+    end
+    check(most_shared < 8, "the theme again, five times: its word search never hides the same words (" .. most_shared .. " shared at most)")
+end
 local pz = Pz.forSet(plugin, set)
 check(Pz.state(pz) == set and Pz.owner(pz) == plugin and #Pz.kindsOf(pz) == 4 and #Pz.kindsOf(plugin) == 4 and Pz.kindsOf(plugin)[1] == "sudoku",
     "a set's stand-in keeps its state in the set; the plugin's kinds are the paper's")

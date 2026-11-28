@@ -66,7 +66,7 @@ a keyboard, **Menu** is the quick panel.
 | **From another book…** | One of the last six books you've read. |
 | **From your books** | Some words of each of the last six books. |
 | **This season** | The season's words: winter, spring, summer, autumn, Halloween (October), harvest and Thanksgiving (November), the winter holidays (December). Until you choose a theme, the board has the season's, and it follows the season until you start one of its puzzles. |
-| **A category…** | Animals, food and cooking, space, the ocean, weather, the garden, music, sports and games, travel, books and reading. |
+| **A category…** | Animals, food and cooking, space, the ocean, weather, the garden, music, sports and games, travel, books and reading. Every category and season has 28 words; a puzzle uses some of them, and **New puzzles** shuffles which. |
 | **Another season…** | Any season's words, whatever the month. |
 | **A bit of everything** | A few words from every category. |
 | **The dictionary…** | Words from the dictionary, with their definitions as the crossword's clues: **Everyday words** or **Harder words** (4,000 of each to draw from). **New puzzles** gives other words each time. |
