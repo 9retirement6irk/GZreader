@@ -68,6 +68,8 @@ a keyboard, **Menu** is the quick panel.
 | **This season** | The season's words: winter, spring, summer, autumn, Halloween (October), harvest and Thanksgiving (November), the winter holidays (December). Until you choose a theme, the board has the season's, and it follows the season until you start one of its puzzles. |
 | **A category…** | Animals, food and cooking, space, the ocean, weather, the garden, music, sports and games, travel, books and reading. |
 | **Another season…** | Any season's words, whatever the month. |
+| **A bit of everything** | A few words from every category. |
+| **The dictionary…** | Words from the dictionary, with their definitions as the crossword's clues: **Everyday words** or **Harder words** (4,000 of each to draw from). **New puzzles** gives other words each time. |
 | **Ask the AI for a theme your books share** | Your AI service looks at the titles and authors of the books you've read lately, names a theme they share, and sends fourteen words with clues. Needs an AI key ([Setup page and connections → AI](Setup-Page-and-Connections#ai)). |
 
 A book's words are read when you close it, from the pages you've read (the

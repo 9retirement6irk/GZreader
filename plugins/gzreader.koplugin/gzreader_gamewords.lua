@@ -203,4 +203,51 @@ function W.entries(theme)
     return out
 end
 
+---------------------------------------------------------------- the dictionary
+
+-- Two lists of English words, each with a definition for its clue, in
+-- data/games/ (built by tools/gzreader/build-game-dictionary.py from Open
+-- English WordNet; see data/games/NOTICE.md): "easy" everyday words, "hard"
+-- less common ones. A line is "WORD<tab>Clue". They are never loaded whole:
+-- a set's words are read from places in the file its seed chooses.
+W.LEVELS = { "easy", "hard" }
+
+local function pluginDir()
+    local src = debug.getinfo(1, "S").source or ""
+    return (src:gsub("^@", ""):match("^(.*)/[^/]*$")) or "."
+end
+
+function W.dictionaryPath(level)
+    if level ~= "easy" and level ~= "hard" then return nil end
+    return (W.dir or (pluginDir() .. "/data/games")) .. "/dictionary_" .. level .. "_en.txt"
+end
+
+--- `count` different words from a level's list, chosen by `pick` (pick(n)
+--- gives 1..n): { { word, clue } }. nil, why when the list can't be read.
+function W.dictionary(level, count, pick)
+    local path = W.dictionaryPath(level)
+    if not path then return nil, "no such list" end
+    local f = io.open(path, "rb")
+    if not f then return nil, "the word list is missing" end
+    local size = f:seek("end")
+    if not size or size < 16 then f:close(); return nil, "the word list is empty" end
+    local out, has, tries = {}, {}, 0
+    while #out < count and tries < count * 8 do
+        tries = tries + 1
+        -- (the line after the one a place falls in; the file's first when that was its last)
+        f:seek("set", pick(size) - 1)
+        f:read("*l")
+        local line = f:read("*l")
+        if not line then f:seek("set", 0); line = f:read("*l") end
+        local word, clue = (line or ""):match("^([A-Z]+)\t(.+)$")
+        if word and not has[word] then
+            has[word] = true
+            out[#out + 1] = { word = word, clue = clue }
+        end
+    end
+    f:close()
+    if #out < 4 then return nil, "the word list is too short" end
+    return out
+end
+
 return W
