@@ -1718,6 +1718,11 @@ function Grimmory:recipesSettingsItems()
     return require("gzreader_recipes").settingsItems(self)
 end
 
+--- Settings → Accounts and services → Device hub.
+function Grimmory:hubSettingsItems()
+    return require("gzreader_hub").settingsItems(self)
+end
+
 function Grimmory:onGzLauncherContinue() dispatch("open_previous_document") end
 function Grimmory:onGzLauncherSearch() dispatch("file_search") end
 function Grimmory:onGzLauncherHistory() dispatch("history") end
@@ -2064,6 +2069,8 @@ function Grimmory:onNetworkConnected()
     -- BookOrbit: books in the folder that aren't tied to one of its books yet (it does nothing
     -- when every file is tied, or was asked about before and hasn't changed)
     UIManager:scheduleIn(10, function() pcall(self.matchLibraryFiles, self) end)
+    -- the device hub, when joined: a check-in (at most every 30 min)
+    UIManager:scheduleIn(16, function() pcall(require("gzreader_hub").onNetworkConnected, self) end)
 end
 
 ---------------------------------------------------------------- reader integration

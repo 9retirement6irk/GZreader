@@ -6,7 +6,7 @@ by typing on the device.
 
 The services, in the order asked: Grimmory, BookOrbit (the book server: one
 of the two, never both), Plex, Memos, Home Assistant, Immich, Mealie,
-Calendar. One whose part this build or this device doesn't have isn't asked
+Calendar, and the device hub (a server of the owner's own: gzreader_hub.lua). One whose part this build or this device doesn't have isn't asked
 (Plex on a device that plays no audio; Mealie before its tab exists).
 
 A ticked service's tab is switched on, an unticked one's off: Notes (Memos),
@@ -65,6 +65,10 @@ Setup.SERVICES = {
     { id = "calendar", name = _("Calendar"), what = _("CalDAV calendars and tasks"), tab = "ct_calendar",
         connected = function(p) return type(p.store.caldav) == "table" and p.store.caldav.password ~= nil end,
         connect = function(p) require("gzreader_calendar").typeConnect(p) end },
+    { id = "hub", name = _("Device hub"), what = _("your own GZreader hub: this device on its list"),
+        available = function() local Net = mod("gzreader_net"); return mod("gzreader_hub") ~= nil and not (Net and Net.usb == true) end,
+        connected = function(p) return require("gzreader_hub").connected(p) end,
+        connect = function(p) require("gzreader_hub").typeConnect(p) end },
 }
 
 local function byId(id)

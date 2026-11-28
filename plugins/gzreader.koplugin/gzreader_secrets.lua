@@ -42,6 +42,7 @@ local Secrets = {
         { "homeassistant", "token" },
         { "mealie", "token" },
         { "immich", "key" },
+        { "hub", "token" },
         { "access", "key" }, { "access", "cf_id" }, { "access", "cf_secret" },
         { "handwriting", "claude", "key" }, { "handwriting", "openai", "key" },
     },

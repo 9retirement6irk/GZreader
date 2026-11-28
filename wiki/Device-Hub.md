@@ -97,9 +97,27 @@ is an administrator.
 ## Adding a device
 
 In the portal, **Add a device** shows a code (it works once, for 15
-minutes). On the GZreader, enter the hub's address and that code. The
-device then belongs to whoever made the code. **Remove** in the portal, or
-disconnecting on the device, takes it out again.
+minutes). On the GZreader, enter the hub's address and that code, in any of
+these places:
+
+- **Settings → Accounts and services → Device hub** → *Connect by typing*,
+  or *Connect with QR code* for the setup page's **Hub** tab on your phone;
+- the **setup guide** at first start: on *Set up with your phone*, the
+  setup page has the Hub tab; on *Set up on this device*, tick **Device
+  hub** and it's in the list that opens when the guide ends.
+
+The device then belongs to whoever made the code. **Remove** in the portal,
+or **Disconnect** on the device, takes it out again; a device removed in
+the portal notices at its next check-in and forgets the hub.
+
+On the device, Settings → Accounts and services → Device hub shows the hub,
+when the device last checked in, and its **Device name**, which you can
+change there (or on the setup page's Hub tab). *Check in now* doesn't wait
+for the next time. A device checks in when Wi‑Fi comes up, at most every 30
+minutes. Kindles without Wi‑Fi (the Kindle 2 and DX) can't join.
+
+The log says `hub: joined …`, `hub: checked in`, `hub: this device's name
+set by the hub`.
 
 Changes made in the portal (a name, the update switch) reach a device at
 its next check-in, so a sleeping Kindle gets them when it next wakes with

@@ -168,7 +168,7 @@ do
     end
     view.no_wifi = false
     local con = accounts()
-    check(con:find("|Photos|House|Recipes|Daily paper|$") ~= nil, "Accounts and services: House (Home Assistant), Recipes (Mealie), then the daily paper, last " .. con)
+    check(con:find("|Photos|House|Recipes|Daily paper|Device hub|$") ~= nil, "Accounts and services: House (Home Assistant), Recipes (Mealie), the daily paper, then the device hub, last " .. con)
     check(not con:find("Copy to or from another GZreader", 1, true) and not con:find("Sync through a computer", 1, true),
         "Accounts and services: no Copy or Sync through a computer (General → Transfer) " .. con)
     view.no_wifi = true
