@@ -1316,6 +1316,107 @@ function BookOrbit:cancelRequest(id)
     return false, requestError(code, err), code
 end
 
+---------------------------------------------------------------- friends' reading (shared reading insights)
+
+-- BookOrbit's "shared reading insights" (v3.9+, read from its source): each account chooses
+-- whether its reading is private, shared as a summary, or detailed
+-- (reading-insights-sharing/me). Seeing someone else's needs the "View user activity"
+-- permission (an admin gives it; the API key must have it too): the list of accounts
+-- (account-activity) names each one's level, and a look at one opens a "view session"
+-- (15 minutes) that BookOrbit records and shows to that person. The summary and the
+-- detail are read with that session. All on the API key. Nothing here is kept on the
+-- Kindle (gzreader_friends.lua keeps a session in memory only).
+
+local SHARING = { private = true, summary = true, detailed = true }
+
+local function insightsError(code, data, err)
+    if err then return err end
+    local ec = type(data) == "table" and s(data.errorCode) or nil
+    if ec == "READING_INSIGHTS_PRIVATE" then return "bookorbit_friend_private" end
+    if ec == "READING_INSIGHTS_SUMMARY_ONLY" then return "bookorbit_friend_summary_only" end
+    if ec == "READING_INSIGHTS_VIEW_SESSION_INVALID" or ec == "READING_INSIGHTS_VIEW_SESSION_REQUIRED" then return "bookorbit_friend_look_expired" end
+    if code == 403 then return "bookorbit_friends_no_permission" end
+    if code == 404 then return "bookorbit_friend_gone" end
+    return code and ("http_" .. tostring(code)) or "unreachable"
+end
+BookOrbit.insightsError = insightsError
+
+--- Your own account's id (to leave you out of your friends), read once with the key.
+function BookOrbit:myId()
+    if self._my_id then return self._my_id end
+    local code, data = self:keyCall("GET", "/api/v1/auth/me", { timeouts = { 8, 15 } })
+    if code == 200 and type(data) == "table" and tonumber(data.id) then self._my_id = tonumber(data.id) end
+    return self._my_id
+end
+
+--- The other accounts and what each shares: { { id, name, level ("summary" |
+--- "detailed" | "private") } } (active accounts only, you left out), or nil, err, code.
+function BookOrbit:readers()
+    local out, page, me = {}, 1, self:myId()
+    while page <= 10 do
+        local code, data, err = self:keyCall("GET", "/api/v1/account-activity?page=" .. page .. "&pageSize=100", { timeouts = { 10, 30 } })
+        if code ~= 200 or type(data) ~= "table" then return nil, insightsError(code, data, err), code end
+        local items = type(data.items) == "table" and data.items or {}
+        for _i, u in ipairs(items) do
+            local id = tonumber(type(u) == "table" and u.id)
+            local level = type(u) == "table" and s(u.readingInsightsSharingLevel) or nil
+            if id and id ~= me and u.active ~= false and SHARING[level or ""] then
+                out[#out + 1] = { id = id, name = s(u.name) or s(u.username) or ("#" .. id), level = level }
+            end
+        end
+        if #items == 0 or page * 100 >= (tonumber(data.total) or 0) then break end
+        page = page + 1
+    end
+    return out
+end
+
+--- Open a look at someone's reading (BookOrbit records it, and they can see it): { session,
+--- level, expires (seconds since 1970) }, or nil, err, code.
+function BookOrbit:openLook(id)
+    if not tonumber(id) then return nil, "http_400", 400 end
+    local code, data, err = self:keyCall("POST", "/api/v1/shared-reading-insights/" .. tostring(tonumber(id)) .. "/view-sessions",
+        { body = {}, timeouts = { 10, 30 } })
+    if (code ~= 200 and code ~= 201) or type(data) ~= "table" or not s(data.viewSessionId) then
+        return nil, insightsError(code, data, err), code
+    end
+    local y, mo, d, h, mi, sec = tostring(data.expiresAt or ""):match("^(%d+)%-(%d+)%-(%d+)T(%d+):(%d+):(%d+)")
+    local expires
+    if y then
+        -- (UTC: the difference between this Kindle's clock read as local and as UTC)
+        local t = os.time{ year = tonumber(y), month = tonumber(mo), day = tonumber(d), hour = tonumber(h), min = tonumber(mi), sec = tonumber(sec) }
+        local now = os.time()
+        expires = t + os.difftime(now, os.time(os.date("!*t", now)))
+    end
+    return { session = data.viewSessionId, level = s(data.sharingLevel) or "summary", expires = expires or (os.time() + 14 * 60) }
+end
+
+--- Someone's shared reading over the last `days` (7-3650) with an open look: the summary
+--- (`what` "summary") or the detail ("detailed"), as BookOrbit sends it; or nil, err, code.
+function BookOrbit:readerInsights(id, look, days, what)
+    if not tonumber(id) or type(look) ~= "table" then return nil, "http_400", 400 end
+    days = math.max(7, math.min(3650, math.floor(tonumber(days) or 30)))
+    local code, data, err = self:keyCall("GET", "/api/v1/shared-reading-insights/" .. tostring(tonumber(id)) .. "/"
+        .. (what == "detailed" and "detailed" or "summary") .. "?days=" .. days,
+        { headers = { ["x-reading-insights-view-session"] = look.session }, timeouts = { 10, 30 } })
+    if code ~= 200 or type(data) ~= "table" then return nil, insightsError(code, data, err), code end
+    return data
+end
+
+--- What you share: "private", "summary" or "detailed"; or nil, err, code.
+function BookOrbit:mySharing()
+    local code, data, err = self:keyCall("GET", "/api/v1/reading-insights-sharing/me", { timeouts = { 8, 15 } })
+    if code ~= 200 or type(data) ~= "table" or not SHARING[s(data.sharingLevel) or ""] then return nil, insightsError(code, data, err), code end
+    return data.sharingLevel
+end
+
+--- Change what you share. Returns the level BookOrbit now has, or nil, err, code.
+function BookOrbit:setMySharing(level)
+    if not SHARING[level or ""] then return nil, "http_400", 400 end
+    local code, data, err = self:keyCall("PATCH", "/api/v1/reading-insights-sharing/me", { body = { sharingLevel = level }, timeouts = { 10, 30 } })
+    if code ~= 200 or type(data) ~= "table" then return nil, insightsError(code, data, err), code end
+    return s(data.sharingLevel) or level
+end
+
 ---------------------------------------------------------------- not yet
 
 -- Grimmory-only (its single sign-on, its web list) or not sent to BookOrbit yet: each

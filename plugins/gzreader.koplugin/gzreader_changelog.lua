@@ -7,6 +7,12 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "Reading stats: a Friends tab with your friends' reading on BookOrbit", text = "Signed in to BookOrbit with an API key, the reading stats page (tap Home's reading stats widget) has two tabs: You and Friends. Friends lists the people on your BookOrbit who share their reading; open one for their reading time, days read, sessions and books over 7, 30 or 90 days or the year, a chart, and the formats, genres and apps they read with, and for those who share Detailed a page of their books. BookOrbit records each look and shows it to the person. You choose what you share (Private, Summary or Detailed) from the same tab. Your account and key need BookOrbit's View user activity permission; nothing about friends is kept on the Kindle." },
+        },
+    },
+    {
         version = "2026.11.26",
         changes = {
             { short = "Quick panel: Home first, one Rotate tile, Reader tools, and your own order", text = "The quick panel's Controls start with Home, and on a Kindle that turns the screen by itself Rotate is one tile with Auto or Manual under it (while Manual, its bottom part turns the screen). In a book, one Reader tools tile opens what a swipe up from the bottom opens (font, layout with Fit pictures, search, bookmarks, highlights), with Story guide, Flashcards, Mark up and Notes after it and Quick note last. Settings → Quick panel can arrange the tiles and add tiles of your own." },

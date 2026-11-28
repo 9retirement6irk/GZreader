@@ -180,6 +180,12 @@ With Grimmory: this week's books as bars, the month as a calendar of days read,
 and books finished by month. As much as fits the screen is shown. Tap or
 press a key to close.
 
+Signed in to BookOrbit with an API key, the page has two tabs at the top:
+**You** (the page above) and **Friends**, your friends' reading on the same
+BookOrbit ([BookOrbit → Friends' reading](BookOrbit#friends-reading)). Tap
+**Friends**, or press Right; on the Friends tab, tap **You** or press Left to
+come back.
+
 They're fetched from the server when Home shows them and they're over 15
 minutes old (only while Wi‑Fi is on), and again after this Kindle's reading
 sessions reach Grimmory; the last ones stay for when it's offline. Your

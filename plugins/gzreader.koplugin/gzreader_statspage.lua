@@ -13,7 +13,9 @@ The charts are GZreader's own drawings from the numbers (Page.sections decides
 what is shown; the painters below draw it): grey on grey screens, in colour on
 colour ones. Nothing here is taken from BookOrbit's or Grimmory's programs.
 
-A tap or any key closes it.
+A tap or any key closes it. Signed in to BookOrbit with its API key, the page has two tabs at
+the top: You (this page) and Friends (gzreader_friendsscreen.lua: friends who share their
+reading on BookOrbit); a tap on Friends, or Right, goes there.
 ]]
 
 local _ = require("gettext")
@@ -248,6 +250,8 @@ local function painter()
     return P
 end
 
+Page.painter = painter
+
 --- The page itself. `plugin`: GZreader's; `stats`: GS.all's (read fresh when nil).
 function Page.show(plugin, stats)
     local Blitbuffer = require("ffi/blitbuffer")
@@ -406,6 +410,18 @@ function Page.show(plugin, stats)
     local span = Screen:scaleBySize(10)
     local group = VerticalGroup:new{ align = "left", title, VerticalSpan:new{ width = span } }
     local room = sh - pad * 2 - title:getSize().h - span - footer:getSize().h - span
+    -- the tabs: You and Friends (signed in to BookOrbit with its API key)
+    local tabs_at
+    local friends = require("gzreader_friends").available(plugin)
+    if friends then
+        local tab_h = Screen:scaleBySize(40)
+        group[#group + 1] = Canvas:new{ w = W, h = tab_h, draw = function(bb, x, y, w, h)
+            local rects = require("gzreader_friendsscreen").drawTabs(bb, x, y, w, h, "you", Font:getFace("smallinfofont", 14))
+            tabs_at = { x = x + rects.friends.x, y = y, w = rects.friends.w, h = h }
+        end }
+        group[#group + 1] = VerticalSpan:new{ width = span }
+        room = room - tab_h - span
+    end
     local shown = 0
     for _i, sec in ipairs(Page.sections(stats)) do
         local parts = {}
@@ -448,9 +464,32 @@ function Page.show(plugin, stats)
         UIManager:close(page)
         return true
     end
-    page.onAnyKeyPressed, page.onTapClose, page.onClose = close, close, close
+    local function toFriends()
+        page.switching = true
+        UIManager:close(page)
+        require("gzreader_friendsscreen").show(plugin)
+        return true
+    end
+    page.onClose = close
+    --- Where the Friends tab is on the screen (nil: no tabs, or not drawn yet).
+    function page.friendsTab() return tabs_at end
+    function page:onAnyKeyPressed(_args, key)
+        if friends and key and (key.key == "Right") then return toFriends() end
+        return close()
+    end
+    function page:onTapClose(_args, ges)
+        local t = tabs_at
+        if friends and t and ges and ges.pos and ges.pos.x >= t.x and ges.pos.x < t.x + t.w and ges.pos.y >= t.y and ges.pos.y < t.y + t.h then
+            return toFriends()
+        end
+        return close()
+    end
     function page:onShow() UIManager:setDirty(self, function() return "full", self.dimen end) end
-    function page:onCloseWidget() UIManager:setDirty(nil, "full") end
+    function page:onCloseWidget()
+        UIManager:setDirty(nil, "full")
+        -- (looks at friends' reading live only while these pages are open)
+        if not self.switching then pcall(function() require("gzreader_friends").forget() end) end
+    end
     page[1] = FrameContainer:new{ background = Blitbuffer.COLOR_WHITE, bordersize = 0, padding = 0, width = sw, height = sh,
         CenterContainer:new{ dimen = Geom:new{ w = sw, h = sh }, group } }
     page.sections_shown = shown
