@@ -1,0 +1,628 @@
+#!/usr/bin/env python3
+"""GZreader's device hub, end to end: a real hub on a free port, a stand-in
+identity provider beside it, and plain HTTP requests as a browser and a
+Kindle would make them.
+
+    python3 hub/tests/test_hub.py
+"""
+import base64
+import hashlib
+import http.client
+import json
+import os
+import re
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlencode, urlparse
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+
+from gzhub import auth, pages  # noqa: E402
+from gzhub.config import Config  # noqa: E402
+from gzhub.db import Database, digest  # noqa: E402
+from gzhub.server import Hub, clean_accounts, clean_name  # noqa: E402
+
+
+# ---------------------------------------------------------------- a stand-in identity provider
+class Provider:
+    """OIDC as the hub uses it: discovery, authorize, token, userinfo."""
+
+    def __init__(self):
+        self.people = {"will": {"sub": "sub-will", "preferred_username": "will", "name": "Will", "email": "will@example.com", "groups": ["family"]}}
+        self.who = "will"
+        self.deny = False
+        self.break_nonce = False
+        self.codes, self.tokens, self.seen = {}, {}, []
+        provider = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *_a):
+                pass
+
+            def send(self, status, obj=None, location=None):
+                body = json.dumps(obj).encode() if obj is not None else b""
+                self.send_response(status)
+                if location:
+                    self.send_header("Location", location)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def do_GET(self):
+                u = urlparse(self.path)
+                q = {k: v[0] for k, v in parse_qs(u.query).items()}
+                if u.path == "/.well-known/openid-configuration":
+                    base = provider.issuer
+                    return self.send(200, {"issuer": base, "authorization_endpoint": base + "/authorize",
+                                           "token_endpoint": base + "/token", "userinfo_endpoint": base + "/userinfo"})
+                if u.path == "/authorize":
+                    provider.seen.append(q)
+                    if q.get("response_type") != "code" or q.get("client_id") != "hub" or q.get("code_challenge_method") != "S256":
+                        return self.send(400, {"error": "invalid_request"})
+                    if provider.deny:
+                        return self.send(302, location=q["redirect_uri"] + "?" + urlencode({"error": "access_denied", "error_description": "User cancelled", "state": q["state"]}))
+                    code = "code-%d" % (len(provider.codes) + 1)
+                    provider.codes[code] = dict(q, who=provider.who)
+                    return self.send(302, location=q["redirect_uri"] + "?" + urlencode({"code": code, "state": q["state"]}))
+                if u.path == "/userinfo":
+                    who = provider.tokens.get((self.headers.get("Authorization") or "")[7:])
+                    return self.send(200, provider.people[who]) if who else self.send(401, {"error": "invalid_token"})
+                return self.send(404, {})
+
+            def do_POST(self):
+                form = {k: v[0] for k, v in parse_qs(self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode()).items()}
+                grant = provider.codes.pop(form.get("code"), None)
+                proof = base64.urlsafe_b64encode(hashlib.sha256((form.get("code_verifier") or "").encode()).digest()).decode().rstrip("=")
+                if (self.path != "/token" or not grant or form.get("client_secret") != "hub-secret"
+                        or grant["redirect_uri"] != form.get("redirect_uri") or grant["code_challenge"] != proof):
+                    return self.send(400, {"error": "invalid_grant"})
+                person = provider.people[grant["who"]]
+                claims = {"iss": provider.issuer, "aud": "hub", "sub": person["sub"], "exp": int(time.time()) + 300,
+                          "nonce": "wrong" if provider.break_nonce else grant["nonce"]}
+                payload = base64.urlsafe_b64encode(json.dumps(claims).encode()).decode().rstrip("=")
+                access = "access-%d" % (len(provider.tokens) + 1)
+                provider.tokens[access] = grant["who"]
+                return self.send(200, {"access_token": access, "token_type": "Bearer", "id_token": "e30." + payload + ".sig"})
+
+        class Quiet(ThreadingHTTPServer):
+            def handle_error(self, _request, _address):
+                pass
+
+        self.server = Quiet(("127.0.0.1", 0), Handler)
+        self.server.daemon_threads = True
+        self.issuer = "http://127.0.0.1:%d" % self.server.server_address[1]
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def close(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+
+# ---------------------------------------------------------------- a browser, a Kindle
+class Client:
+    """Requests against the hub, keeping the session cookie like a browser."""
+
+    def __init__(self, port, prefix=""):
+        self.port, self.prefix, self.cookie = port, prefix, None
+
+    def request(self, method, path, body=None, headers=None, raw_path=False):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        headers = dict(headers or {})
+        if self.cookie:
+            headers["Cookie"] = "gzhub_session=" + self.cookie
+        if isinstance(body, dict) and headers.get("Content-Type") == "application/json":
+            body = json.dumps(body)
+        elif isinstance(body, dict):
+            body = urlencode(body)
+            headers["Content-Type"] = "application/x-www-form-urlencoded"
+        conn.request(method, path if raw_path else self.prefix + path, body=body, headers=headers)
+        resp = conn.getresponse()
+        text = resp.read().decode()
+        for value in resp.headers.get_all("Set-Cookie") or []:
+            found = re.match(r"gzhub_session=([^;]*)", value)
+            if found:
+                self.cookie = found.group(1) or None
+        conn.close()
+        return resp.status, text, resp.headers
+
+    def get(self, path, **kw):
+        return self.request("GET", path, **kw)
+
+    def post(self, path, form=None, **kw):
+        return self.request("POST", path, body=form or {}, **kw)
+
+    def api(self, path, data, token=None):
+        headers = {"Content-Type": "application/json"}
+        if token:
+            headers["Authorization"] = "Bearer " + token
+        status, text, _h = self.request("POST", path, body=data, headers=headers)
+        return status, (json.loads(text) if text.startswith("{") else text)
+
+    def csrf(self):
+        _s, text, _h = self.get("/")
+        found = re.search(r'name="csrf" value="([^"]+)"', text)
+        return found.group(1) if found else ""
+
+
+def start_hub(tmp, **env):
+    values = {"HUB_DATA": tmp, "HUB_HOST": "127.0.0.1", "HUB_PORT": "0"}
+    values.update(env)
+    hub = Hub(Config(values))
+    lines = []
+    hub.log = lines.append
+    server = hub.serve()
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return hub, server, lines
+
+
+class HubCase(unittest.TestCase):
+    env = {}
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.hub, self.server, self.log = start_hub(self.tmp.name, **self.env)
+        self.port = self.server.server_address[1]
+        self.web = Client(self.port, self.hub.config.prefix)
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.hub.db.close()
+        self.tmp.cleanup()
+
+    def make_admin(self, client=None, username="will", password="a long password"):
+        client = client or self.web
+        status, _t, headers = client.post("/setup", {"username": username, "password": password, "password2": password})
+        self.assertEqual(status, 303)
+        return headers
+
+    def new_code(self, client=None):
+        client = client or self.web
+        _s, text, _h = client.post("/devices/add", {"csrf": client.csrf()})
+        return re.search(r'class="code">([A-Z0-9-]+)<', text).group(1)
+
+    def enrol(self, code=None, **more):
+        data = {"code": code or self.new_code(), "model": "Kindle Keyboard", "version": "2026.11.26", "name": "Kitchen Kindle"}
+        data.update(more)
+        return Client(self.port, self.hub.config.prefix).api("/api/v1/enrol", data)
+
+
+# ---------------------------------------------------------------- the tests
+class Units(unittest.TestCase):
+    def test_passwords(self):
+        stored = auth.hash_password("correct horse battery")
+        self.assertTrue(stored.startswith("scrypt$"))
+        self.assertNotIn("correct horse", stored)
+        self.assertTrue(auth.check_password("correct horse battery", stored))
+        self.assertFalse(auth.check_password("correct horse batterx", stored))
+        self.assertFalse(auth.check_password("x", None))
+        self.assertFalse(auth.check_password("x", "plain$a$b"))
+        self.assertNotEqual(stored, auth.hash_password("correct horse battery"))
+
+    def test_codes(self):
+        code = auth.new_code()
+        self.assertRegex(code, r"^[A-HJKMNP-Z2-9]{4}-[A-HJKMNP-Z2-9]{4}$")
+        self.assertEqual(auth.clean_code(" " + code.lower().replace("-", " ") + " "), code)
+        self.assertEqual(auth.clean_code("abc"), "ABC")
+        self.assertNotEqual(auth.new_code(), auth.new_code())
+
+    def test_attempts(self):
+        tries = auth.Attempts(limit=2, wait=60)
+        self.assertFalse(tries.blocked("k"))
+        tries.failed("k")
+        tries.failed("k")
+        self.assertTrue(tries.blocked("k"))
+        self.assertFalse(tries.blocked("other"))
+        tries.passed("k")
+        self.assertFalse(tries.blocked("k"))
+
+    def test_ago(self):
+        now = 1_000_000
+        self.assertEqual(pages.ago(None, now), "never")
+        self.assertEqual(pages.ago(now - 30, now), "just now")
+        self.assertEqual(pages.ago(now - 60 * 5, now), "5 minutes ago")
+        self.assertEqual(pages.ago(now - 3600, now), "1 hour ago")
+        self.assertEqual(pages.ago(now - 86400 * 3, now), "3 days ago")
+        self.assertEqual(pages.ago(now + 500, now), "just now")  # (a clock ahead)
+
+    def test_cleaning(self):
+        self.assertEqual(clean_name("  Kitchen\nKindle\x00 "), "Kitchen Kindle")
+        self.assertEqual(len(clean_name("x" * 200)), 60)
+        got = clean_accounts([{"service": "photos", "host": "photos.example.com", "user": "Will", "key": "SECRET"},
+                              {"service": "nonsense", "user": "x"}, "junk", {"service": "notes"}])
+        self.assertEqual(got, [{"service": "photos", "user": "Will", "host": "photos.example.com"}, {"service": "notes"}])
+        self.assertNotIn("SECRET", json.dumps(got))
+        self.assertEqual(clean_accounts("no"), [])
+
+    def test_config(self):
+        cfg = Config({"HUB_BASE_URL": "https://example.com/hub/"})
+        self.assertEqual((cfg.prefix, cfg.secure, cfg.url("/oidc/callback")), ("/hub", True, "https://example.com/hub/oidc/callback"))
+        self.assertEqual(Config({}).problems(), [])
+        self.assertTrue(Config({"HUB_OIDC_ISSUER": "https://auth.example.com", "HUB_OIDC_CLIENT_ID": "hub"}).problems())
+        self.assertTrue(Config({"HUB_OIDC_ISSUER": "http://auth.example.com", "HUB_OIDC_CLIENT_ID": "hub", "HUB_BASE_URL": "https://hub.example.com"}).problems())
+        self.assertTrue(Config({"HUB_PASSWORD_LOGIN": "off"}).problems())
+        ok = Config({"HUB_OIDC_ISSUER": "https://auth.example.com/", "HUB_OIDC_CLIENT_ID": "hub", "HUB_BASE_URL": "https://hub.example.com", "HUB_PASSWORD_LOGIN": "off"})
+        self.assertEqual((ok.problems(), ok.oidc_issuer, ok.oidc), ([], "https://auth.example.com", True))
+
+
+class FirstRunAndPasswords(HubCase):
+    def test_setup_then_sign_in(self):
+        status, _t, headers = self.web.get("/")
+        self.assertEqual((status, headers["Location"]), (303, "/setup"))
+        status, text, _h = self.web.get("/setup")
+        self.assertIn("first one", text)
+        status, text, _h = self.web.post("/setup", {"username": "will", "password": "short", "password2": "short"})
+        self.assertEqual(status, 400)
+        self.assertIn("12 characters", text)
+        status, text, _h = self.web.post("/setup", {"username": "will", "password": "a long password", "password2": "another long one"})
+        self.assertIn("differ", text)
+        headers = self.make_admin()
+        cookie = headers["Set-Cookie"]
+        self.assertIn("HttpOnly", cookie)
+        self.assertIn("SameSite=Lax", cookie)
+        self.assertNotIn("Secure", cookie)  # (no https base address in this test)
+        status, text, _h = self.web.get("/")
+        self.assertEqual(status, 200)
+        self.assertIn("No device has joined yet", text)
+        # the account is there once; setup is closed
+        other = Client(self.port)
+        status, _t, headers = other.get("/setup")
+        self.assertEqual((status, headers["Location"]), (303, "/login"))
+        status, _t, _h = other.post("/setup", {"username": "eve", "password": "a long password", "password2": "a long password"})
+        self.assertEqual(self.hub.db.user_count(), 1)
+        # what's kept
+        row = self.hub.db.user_by_name("WILL")
+        self.assertTrue(row["is_admin"] and row["pw_hash"].startswith("scrypt$"))
+        session = self.hub.db.one("SELECT * FROM sessions")
+        self.assertEqual(session["token_hash"], digest(self.web.cookie))
+        self.assertNotEqual(session["token_hash"], self.web.cookie)
+
+    def test_sign_in_out_and_wrong_passwords(self):
+        self.make_admin()
+        status, _t, headers = self.web.post("/logout", {"csrf": self.web.csrf()})
+        self.assertEqual((status, headers["Location"]), (303, "/login"))
+        self.assertIsNone(self.web.cookie)
+        self.assertEqual(self.web.get("/")[0], 303)
+        status, text, _h = self.web.post("/login", {"username": "will", "password": "not it"})
+        self.assertEqual(status, 401)
+        self.assertIn("don't match", text.replace("&#x27;", "'"))
+        status, text, _h = self.web.post("/login", {"username": "nobody", "password": "a long password"})
+        self.assertEqual(status, 401)
+        status, _t, headers = self.web.post("/login", {"username": "Will", "password": "a long password"})
+        self.assertEqual((status, headers["Location"]), (303, "/"))
+        # five wrong tries: a minute's wait, even with the right password
+        other = Client(self.port)
+        for _ in range(5):
+            other.post("/login", {"username": "will", "password": "wrong"})
+        status, text, _h = other.post("/login", {"username": "will", "password": "a long password"})
+        self.assertEqual(status, 429)
+        self.assertIn("Too many tries", text)
+
+    def test_forms_need_their_token(self):
+        self.make_admin()
+        status, _t, _h = self.web.post("/devices/add", {"csrf": "made-up"})
+        self.assertEqual(status, 403)
+        status, _t, _h = self.web.post("/devices/add", {})
+        self.assertEqual(status, 403)
+        self.assertEqual(self.hub.db.one("SELECT COUNT(*) AS n FROM enrol_codes")["n"], 0)
+        stranger = Client(self.port)
+        self.assertEqual(stranger.post("/devices/add", {"csrf": "x"})[0], 403)
+
+    def test_headers_and_health(self):
+        status, text, headers = self.web.get("/healthz")
+        self.assertEqual((status, text), (200, "ok"))
+        status, _t, headers = self.web.get("/login")
+        self.assertEqual(headers["X-Frame-Options"], "DENY")
+        self.assertIn("default-src 'none'", headers["Content-Security-Policy"])
+        self.assertEqual(headers["Cache-Control"], "no-store")
+        self.assertEqual(self.web.get("/nothing-here")[0], 303)  # (signed out: to sign-in)
+
+
+class Devices(HubCase):
+    def setUp(self):
+        super().setUp()
+        self.make_admin()
+
+    def test_enrol_check_in_last_seen(self):
+        code = self.new_code()
+        self.assertRegex(code, r"^[A-Z0-9]{4}-[A-Z0-9]{4}$")
+        self.assertIsNone(self.hub.db.one("SELECT * FROM enrol_codes WHERE code_hash = ?", (code,)))  # (kept hashed)
+        status, got = self.enrol(code.lower().replace("-", ""))
+        self.assertEqual(status, 201)
+        token = got["token"]
+        self.assertTrue(token.startswith("gzh_") and len(token) > 40)
+        self.assertEqual(got["device"]["name"], "Kitchen Kindle")
+        self.assertEqual(got["owner"], "will")
+        row = self.hub.db.one("SELECT * FROM devices")
+        self.assertEqual(row["token_hash"], digest(token))
+        # the code worked once
+        status, got2 = self.enrol(code)
+        self.assertEqual((status, got2), (403, {"error": "bad_code"}))
+        # the portal lists it
+        _s, text, _h = self.web.get("/")
+        self.assertIn("Kitchen Kindle", text)
+        self.assertIn("Kindle Keyboard", text)
+        self.assertIn("GZreader 2026.11.26", text)
+        self.assertIn("Last seen", text)
+        self.assertIn("just now", text)
+        self.assertIn("No accounts connected", text)
+        # a check-in: what the device reports
+        kindle = Client(self.port)
+        self.hub.db.update_device(row["id"], last_seen=int(time.time()) - 7200)
+        self.assertIn("2 hours ago", self.web.get("/")[1])
+        status, got = kindle.api("/api/v1/checkin", {
+            "version": "2026.11.27", "model": "Kindle Keyboard", "battery": 64, "charging": True,
+            "accounts": [{"service": "books", "server": "BookOrbit", "user": "will", "host": "books.example.com", "token": "SECRET-TOKEN"},
+                         {"service": "photos", "host": "photos.example.com"}]}, token)
+        self.assertEqual(status, 200)
+        self.assertEqual(got["device"], {"id": row["id"], "name": "Kitchen Kindle", "auto_update": False})
+        self.assertAlmostEqual(got["time"], time.time(), delta=5)
+        _s, text, _h = self.web.get("/")
+        for want in ("just now", "GZreader 2026.11.27", "battery 64%, charging", "Books: BookOrbit · will · books.example.com", "Photos: photos.example.com"):
+            self.assertIn(want, text)
+        self.assertNotIn("SECRET-TOKEN", text)
+        self.assertNotIn("SECRET-TOKEN", self.hub.db.one("SELECT accounts FROM devices")["accounts"])
+
+    def test_name_and_auto_update_both_ways(self):
+        _s, got = self.enrol()
+        token, dev_id = got["token"], got["device"]["id"]
+        kindle = Client(self.port)
+        # from the portal to the device
+        self.web.post("/devices/%d/rename" % dev_id, {"csrf": self.web.csrf(), "name": "  Nook by the\nbed "})
+        self.web.post("/devices/%d/auto-update" % dev_id, {"csrf": self.web.csrf(), "on": "1"})
+        _s, got = kindle.api("/api/v1/checkin", {"name": "Kitchen Kindle", "auto_update": False}, token)
+        self.assertEqual(got["device"], {"id": dev_id, "name": "Nook by the bed", "auto_update": True})
+        text = self.web.get("/")[1]
+        self.assertIn("Nook by the bed", text)
+        self.assertIn("Install updates automatically: <strong>on</strong>", text)
+        self.assertIn("Turn automatic updates off", text)
+        # from the device to the portal: only what it says it changed
+        _s, got = kindle.api("/api/v1/checkin", {"name": "Will's Kindle", "auto_update": False, "changed": ["name"]}, token)
+        self.assertEqual(got["device"], {"id": dev_id, "name": "Will's Kindle", "auto_update": True})
+        _s, got = kindle.api("/api/v1/checkin", {"name": "ignored", "auto_update": False, "changed": ["auto_update"]}, token)
+        self.assertEqual(got["device"], {"id": dev_id, "name": "Will's Kindle", "auto_update": False})
+        self.assertIn("Will&#x27;s Kindle", self.web.get("/")[1])
+        # an empty name is not a name
+        self.web.post("/devices/%d/rename" % dev_id, {"csrf": self.web.csrf(), "name": "   "})
+        self.assertEqual(self.hub.db.device(dev_id)["name"], "Will's Kindle")
+        # a name can't bring markup into the page
+        kindle.api("/api/v1/checkin", {"name": "<script>alert(1)</script>", "changed": ["name"]}, token)
+        text = self.web.get("/")[1]
+        self.assertNotIn("<script>", text)
+        self.assertIn("&lt;script&gt;", text)
+
+    def test_remove_leave_and_strangers(self):
+        _s, got = self.enrol()
+        token, dev_id = got["token"], got["device"]["id"]
+        kindle = Client(self.port)
+        self.assertEqual(kindle.api("/api/v1/checkin", {}, "gzh_made-up-token")[0], 401)
+        self.assertEqual(kindle.api("/api/v1/checkin", {}, None)[0], 401)
+        self.assertEqual(kindle.api("/api/v1/checkin", {}, token)[0], 200)
+        self.web.post("/devices/%d/remove" % dev_id, {"csrf": self.web.csrf()})
+        self.assertEqual(kindle.api("/api/v1/checkin", {}, token), (401, {"error": "unknown_device"}))
+        self.assertIn("No device has joined yet", self.web.get("/")[1])
+        # a device leaves by itself (Disconnect on the Kindle)
+        _s, got = self.enrol()
+        self.assertEqual(kindle.api("/api/v1/leave", {}, got["token"])[0], 200)
+        self.assertEqual(self.hub.db.one("SELECT COUNT(*) AS n FROM devices")["n"], 0)
+        # bad requests
+        self.assertEqual(kindle.api("/api/v1/enrol", {"code": "AAAA-AAAA"})[0], 403)
+        status, _t, _h = kindle.request("POST", "/api/v1/enrol", body="not json", headers={"Content-Type": "application/json"})
+        self.assertEqual(status, 400)
+        status, _t, _h = kindle.request("POST", "/api/v1/enrol", body="x" * 70000, headers={"Content-Type": "application/json"})
+        self.assertEqual(status, 400)
+        status, text, _h = kindle.get("/api/v1/hub")
+        self.assertEqual((status, json.loads(text)["api"]), (200, 1))
+
+    def test_code_expires_and_guessing_stops(self):
+        code = self.new_code()
+        self.hub.db.run("UPDATE enrol_codes SET expires = ?", (int(time.time()) - 1,))
+        self.assertEqual(self.enrol(code)[0], 403)
+        for _ in range(9):
+            self.enrol("ZZZZ-ZZZZ")
+        self.assertEqual(self.enrol(self.new_code())[0], 429)
+
+    def test_each_person_sees_their_own(self):
+        _s, mine = self.enrol(name="Will's Kindle")
+        other_id = self.hub.db.add_user("sam", "Sam", pw_hash=auth.hash_password("another long password"))
+        sam = Client(self.port)
+        sam.post("/login", {"username": "sam", "password": "another long password"})
+        _s, theirs = self.enrol(self.new_code(sam), name="Sam's Kindle")
+        self.assertEqual(self.hub.db.device(theirs["device"]["id"])["user_id"], other_id)
+        sam_page = sam.get("/")[1]
+        self.assertIn("Sam&#x27;s Kindle", sam_page)
+        self.assertNotIn("Will&#x27;s Kindle", sam_page)
+        admin_page = self.web.get("/")[1]
+        self.assertIn("Sam&#x27;s Kindle", admin_page)
+        self.assertIn("owner: Sam", admin_page)
+        # Sam can't touch Will's device; the admin can touch Sam's
+        status, _t, _h = sam.post("/devices/%d/rename" % mine["device"]["id"], {"csrf": sam.csrf(), "name": "Mine now"})
+        self.assertEqual(status, 404)
+        self.assertEqual(self.hub.db.device(mine["device"]["id"])["name"], "Will's Kindle")
+        self.web.post("/devices/%d/rename" % theirs["device"]["id"], {"csrf": self.web.csrf(), "name": "Sam's Paperwhite"})
+        self.assertEqual(self.hub.db.device(theirs["device"]["id"])["name"], "Sam's Paperwhite")
+
+    def test_the_log_has_no_secrets(self):
+        code = self.new_code()
+        _s, got = self.enrol(code)
+        Client(self.port).api("/api/v1/checkin", {"battery": 50}, got["token"])
+        text = "\n".join(self.log)
+        self.assertIn("POST /api/v1/checkin 200", text)
+        self.assertIn("enrol: device", text)
+        for secret in (code, got["token"], self.web.cookie, "a long password"):
+            self.assertNotIn(secret, text)
+
+
+class BehindAProxy(HubCase):
+    env = {"HUB_BASE_URL": "https://example.com/hub"}
+
+    def test_prefix_kept_or_stripped(self):
+        self.assertEqual(self.hub.config.prefix, "/hub")
+        # the proxy passes the path as it came…
+        status, _t, headers = self.web.get("/")
+        self.assertEqual((status, headers["Location"]), (303, "/hub/setup"))
+        headers = self.make_admin()
+        self.assertIn("Secure", headers["Set-Cookie"])
+        self.assertIn("Path=/hub/", headers["Set-Cookie"])
+        text = self.web.get("/")[1]
+        self.assertIn('action="/hub/devices/add"', text)
+        self.assertIn('action="/hub/logout"', text)
+        # …or strips the prefix: the same pages answer
+        status, text, _h = self.web.request("GET", "/", raw_path=True)
+        self.assertEqual(status, 200)
+        self.assertIn('action="/hub/devices/add"', text)
+        self.assertEqual(self.web.request("GET", "/healthz", raw_path=True)[0], 200)
+        # the address a Kindle is told to use is the outside one
+        _s, text, _h = self.web.post("/devices/add", {"csrf": self.web.csrf()})
+        self.assertIn("https://example.com/hub", text)
+
+
+class SingleSignOn(unittest.TestCase):
+    def setUp(self):
+        self.provider = Provider()
+        self.tmp = tempfile.TemporaryDirectory()
+
+    def tearDown(self):
+        self.stop()
+        self.provider.close()
+        self.tmp.cleanup()
+
+    def start(self, **more):
+        env = {"HUB_BASE_URL": "http://127.0.0.1:0", "HUB_OIDC_ISSUER": self.provider.issuer, "HUB_OIDC_CLIENT_ID": "hub",
+               "HUB_OIDC_CLIENT_SECRET": "hub-secret", "HUB_OIDC_NAME": "Authentik", "HUB_OIDC_INSECURE": "1"}
+        env.update(more)
+        self.hub, self.server, self.log = start_hub(self.tmp.name, **env)
+        self.port = self.server.server_address[1]
+        # (the outside address is only known once the port is)
+        self.hub.config.base_url = "http://127.0.0.1:%d" % self.port
+        self.web = Client(self.port)
+
+    def stop(self):
+        if getattr(self, "server", None):
+            self.server.shutdown()
+            self.server.server_close()
+            self.hub.db.close()
+            self.server = None
+
+    def through_provider(self, client):
+        """The browser's trip: hub -> provider -> hub. Returns the hub's last answer."""
+        status, _t, headers = client.get("/login/oidc")
+        assert status == 303, status
+        target = urlparse(headers["Location"])
+        conn = http.client.HTTPConnection(target.hostname, target.port, timeout=10)
+        conn.request("GET", target.path + "?" + target.query)
+        resp = conn.getresponse()
+        resp.read()
+        back = urlparse(resp.headers["Location"])
+        conn.close()
+        return client.get(back.path + "?" + back.query)
+
+    def test_sign_in_with_the_provider(self):
+        self.start()
+        text = self.web.get("/setup")[1]
+        self.assertIn("Sign in with Authentik", text)
+        status, _t, headers = self.through_provider(self.web)
+        self.assertEqual((status, headers["Location"]), (303, "/"))
+        asked = self.provider.seen[-1]
+        self.assertEqual(asked["redirect_uri"], "http://127.0.0.1:%d/oidc/callback" % self.port)
+        self.assertEqual((asked["scope"], asked["code_challenge_method"]), ("openid profile email", "S256"))
+        self.assertTrue(asked["state"] and asked["nonce"] and asked["code_challenge"])
+        user = self.hub.db.user_by_sub("sub-will")
+        self.assertEqual((user["username"], user["display_name"], user["email"], user["is_admin"], user["pw_hash"]),
+                         ("will", "Will", "will@example.com", 1, None))  # (the first person in is the administrator)
+        self.assertIn("Will", self.web.get("/")[1])
+        # a second person is an ordinary user; coming back finds the same account
+        self.provider.people["sam"] = {"sub": "sub-sam", "preferred_username": "sam", "name": "Sam", "email": "sam@example.com"}
+        self.provider.who = "sam"
+        sam = Client(self.port)
+        self.through_provider(sam)
+        self.assertEqual(self.hub.db.user_by_sub("sub-sam")["is_admin"], 0)
+        self.through_provider(Client(self.port))
+        self.assertEqual(self.hub.db.user_count(), 2)
+        # nothing of the exchange is logged
+        text = "\n".join(self.log)
+        self.assertIn("GET /oidc/callback 303", text)
+        for secret in ("code-1", "access-1", "hub-secret", asked["state"]):
+            self.assertNotIn(secret, text)
+
+    def test_refusals(self):
+        self.start()
+        # cancelled at the provider
+        self.provider.deny = True
+        status, text, _h = self.through_provider(self.web)
+        self.assertEqual(status, 400)
+        self.assertIn("User cancelled", text)
+        self.provider.deny = False
+        # an answer nobody asked for, and one replayed
+        status, text, _h = self.web.get("/oidc/callback?code=code-9&state=made-up")
+        self.assertEqual(status, 400)
+        self.assertIn("wasn&#x27;t started here", text)
+        status, _t, headers = self.web.get("/login/oidc")
+        state = parse_qs(urlparse(headers["Location"]).query)["state"][0]
+        self.assertEqual(self.web.get("/oidc/callback?code=wrong-code&state=" + state)[0], 400)
+        self.assertEqual(self.web.get("/oidc/callback?code=wrong-code&state=" + state)[0], 400)
+        # an ID token for another sign-in
+        self.provider.break_nonce = True
+        status, text, _h = self.through_provider(self.web)
+        self.assertEqual(status, 400)
+        self.assertIn("belong to this sign-in", text)
+        self.assertEqual(self.hub.db.user_count(), 0)
+
+    def test_admin_group_and_password_login_off(self):
+        self.start(HUB_OIDC_ADMIN_GROUP="hub-admins", HUB_PASSWORD_LOGIN="off")
+        self.assertEqual(self.web.get("/")[2]["Location"], "/login")
+        text = self.web.get("/login")[1]
+        self.assertIn("Sign in with Authentik", text)
+        self.assertNotIn('type="password"', text)
+        self.assertEqual(self.web.post("/login", {"username": "will", "password": "a long password"})[0], 403)
+        self.assertEqual(self.web.get("/setup")[2]["Location"], "/login")
+        # the first person is the administrator even outside the group…
+        self.through_provider(self.web)
+        self.assertEqual(self.hub.db.user_by_sub("sub-will")["is_admin"], 1)
+        # …after that the group decides, at every sign-in
+        self.provider.people["sam"] = {"sub": "sub-sam", "preferred_username": "sam", "name": "Sam", "groups": ["hub-admins"]}
+        self.provider.who = "sam"
+        self.through_provider(Client(self.port))
+        self.assertEqual(self.hub.db.user_by_sub("sub-sam")["is_admin"], 1)
+        self.provider.who = "will"
+        self.through_provider(Client(self.port))
+        self.assertEqual(self.hub.db.user_by_sub("sub-will")["is_admin"], 0)
+
+    def test_a_taken_user_name(self):
+        self.start()
+        self.hub.db.add_user("will", pw_hash=auth.hash_password("a long password"), is_admin=True)
+        self.through_provider(self.web)
+        self.assertEqual(self.hub.db.user_by_sub("sub-will")["username"], "will-2")
+
+    def test_provider_down(self):
+        self.start()
+        self.provider.close()
+        self.provider = Provider()  # (another port: the hub's issuer now answers nothing)
+        status, text, _h = self.web.get("/login/oidc")
+        self.assertEqual(status, 502)
+        self.assertIn("Single sign-on isn&#x27;t working", text)
+
+
+class Storage(unittest.TestCase):
+    def test_database_survives_a_restart(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "sub", "hub.sqlite3")
+            db = Database(path)
+            uid = db.add_user("will", pw_hash="x", is_admin=True)
+            did = db.add_device(uid, "gzh_token", "Kindle", "Kindle 4", "1")
+            db.close()
+            db = Database(path)
+            self.assertEqual(db.device_by_token("gzh_token")["id"], did)
+            self.assertEqual(oct(os.stat(path).st_mode & 0o777), "0o600")
+            db.run("DELETE FROM users WHERE id = ?", (uid,))
+            self.assertIsNone(db.device(did))  # (a person's devices go with them)
+            db.close()
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=1)

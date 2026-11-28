@@ -1,0 +1,437 @@
+"""The hub's web server: the portal for people and the API for devices.
+
+Standard library only. Made to sit behind a reverse proxy that ends TLS
+(HUB_BASE_URL says what the outside address is; a path prefix in it is
+accepted whether or not the proxy strips it).
+
+What's logged: one line per request (method, path without its query,
+status). Never a body, a cookie, a token or a code.
+"""
+import json
+import re
+import secrets
+import sys
+import time
+from http.cookies import SimpleCookie
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlparse
+
+from . import auth, pages
+from .config import Config
+from .db import Database
+
+VERSION = "0.1.0"
+API = 1
+COOKIE = "gzhub_session"
+CODE_MINUTES = 15
+MAX_BODY = 64 * 1024
+NAME_LIMIT = 60
+SERVICES = set(pages.SERVICES)
+
+
+def clean_name(text):
+    """A device's name as kept: one line, no control characters, at most NAME_LIMIT."""
+    text = re.sub(r"[\x00-\x1f\x7f]+", " ", str(text or "")).strip()
+    return text[:NAME_LIMIT]
+
+
+def clean_accounts(value):
+    """What a device says is connected, kept to known shapes: never a secret."""
+    out = []
+    for item in value if isinstance(value, list) else []:
+        if not isinstance(item, dict) or item.get("service") not in SERVICES:
+            continue
+        entry = {"service": item["service"]}
+        for key in ("server", "user", "host"):
+            if isinstance(item.get(key), str) and item[key]:
+                entry[key] = clean_name(item[key])
+        out.append(entry)
+        if len(out) >= 20:
+            break
+    return out
+
+
+class Hub:
+    """Everything one running hub shares between requests."""
+
+    def __init__(self, config=None, db=None):
+        self.config = config or Config()
+        self.db = db or Database(self.config.db_path)
+        self.oidc = auth.Oidc(self.config) if self.config.oidc else None
+        self.logins = auth.Attempts(limit=5, wait=60)
+        self.codes = auth.Attempts(limit=10, wait=60)
+        self.log = lambda line: print(line, file=sys.stderr, flush=True)
+
+    def serve(self):
+        hub = self
+
+        class Handler(RequestHandler):
+            pass
+
+        class Server(ThreadingHTTPServer):
+            def handle_error(self, _request, _address):
+                kind = sys.exc_info()[0]
+                if kind and not issubclass(kind, (BrokenPipeError, ConnectionResetError, TimeoutError)):
+                    hub.log("error: a request ended with %s" % kind.__name__)
+
+        Handler.hub = hub
+        server = Server((self.config.host, self.config.port), Handler)
+        server.daemon_threads = True
+        return server
+
+
+class RequestHandler(BaseHTTPRequestHandler):
+    hub = None
+    server_version = "gzhub"
+    sys_version = ""
+    protocol_version = "HTTP/1.1"
+
+    # ------------------------------------------------------------ plumbing
+    def log_message(self, *_args):
+        pass
+
+    def finish_log(self, status):
+        self.hub.log("%s %s %d" % (self.command, self.route, status))
+
+    def reply(self, status, body=b"", ctype="text/html; charset=utf-8", headers=None):
+        if isinstance(body, str):
+            body = body.encode()
+        self.send_response(status)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Content-Security-Policy",
+                         "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+        for name, value in headers or []:
+            self.send_header(name, value)
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+        self.finish_log(status)
+
+    def json(self, status, obj):
+        self.reply(status, json.dumps(obj), "application/json")
+
+    def redirect(self, path, headers=None, outside=False):
+        target = path if outside else (self.hub.config.prefix + path)
+        self.reply(303, b"", headers=[("Location", target)] + list(headers or []))
+
+    def read_body(self):
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = 0
+        if length < 0 or length > MAX_BODY:
+            self.close_connection = True  # (not read: nothing more on this connection)
+            return None
+        return self.rfile.read(length) if length else b""
+
+    def form(self):
+        raw = self.read_body()
+        if raw is None:
+            return None
+        return {k: v[0] for k, v in parse_qs(raw.decode("utf-8", "replace"), keep_blank_values=True).items()}
+
+    def body_json(self):
+        raw = self.read_body()
+        if raw is None:
+            return None
+        try:
+            data = json.loads(raw.decode("utf-8") or "{}")
+        except (ValueError, UnicodeDecodeError):
+            return None
+        return data if isinstance(data, dict) else None
+
+    def cookie(self):
+        try:
+            jar = SimpleCookie(self.headers.get("Cookie") or "")
+        except Exception:  # (a cookie header this parser won't take: no session)
+            return None
+        return jar[COOKIE].value if COOKIE in jar else None
+
+    def session_cookie(self, token, age):
+        config = self.hub.config
+        parts = ["%s=%s" % (COOKIE, token), "Path=%s/" % config.prefix, "HttpOnly", "SameSite=Lax", "Max-Age=%d" % age]
+        if config.secure:
+            parts.append("Secure")
+        return ("Set-Cookie", "; ".join(parts))
+
+    def current(self):
+        """(user, session) for the cookie that came, or (None, None)."""
+        token = self.cookie()
+        session = self.hub.db.session(token) if token else None
+        user = self.hub.db.user(session["user_id"]) if session else None
+        return (user, session) if user else (None, None)
+
+    def sign_in(self, user_id):
+        token, csrf = auth.new_token(), secrets.token_urlsafe(24)
+        age = self.hub.config.session_days * 86400
+        self.hub.db.add_session(token, user_id, csrf, age)
+        self.redirect("/", [self.session_cookie(token, age)])
+
+    # ------------------------------------------------------------ routing
+    def do_GET(self):
+        self.handle_route()
+
+    def do_HEAD(self):
+        self.handle_route()
+
+    def do_POST(self):
+        self.handle_route()
+
+    def handle_route(self):
+        config = self.hub.config
+        parsed = urlparse(self.path)
+        path = parsed.path
+        if config.prefix and (path == config.prefix or path.startswith(config.prefix + "/")):
+            path = path[len(config.prefix):] or "/"
+        self.route = path
+        self.query = {k: v[0] for k, v in parse_qs(parsed.query).items()}
+        try:
+            self.dispatch(path)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        except Exception as err:  # (never a traceback to the outside)
+            self.hub.log("error %s %s: %s" % (self.command, path, type(err).__name__))
+            try:
+                self.reply(500, "Something went wrong.", "text/plain; charset=utf-8")
+            except Exception:
+                pass
+
+    def dispatch(self, path):
+        get = self.command in ("GET", "HEAD")
+        if path == "/healthz" and get:
+            return self.reply(200, "ok", "text/plain; charset=utf-8")
+        if path.startswith("/api/"):
+            return self.api(path)
+        if path == "/setup":
+            return self.first_run()
+        if path == "/login":
+            return self.login()
+        if path == "/login/oidc" and get:
+            return self.oidc_start()
+        if path == "/oidc/callback" and get:
+            return self.oidc_finish()
+        user, session = self.current()
+        if not user:
+            if get:
+                return self.redirect("/setup" if self.needs_setup() and self.hub.config.password_login else "/login")
+            return self.reply(403, pages.message(self.hub.config, "Signed out", "Sign in again."))
+        if path == "/" and get:
+            return self.devices(user, session)
+        if not get:
+            data = self.form()
+            if data is None or not secrets.compare_digest(data.get("csrf", ""), session["csrf"]):
+                return self.reply(403, pages.message(self.hub.config, "Not done", "The form was out of date. Go back and try again.", user, session["csrf"]))
+            if path == "/logout":
+                self.hub.db.end_session(self.cookie())
+                return self.redirect("/login", [self.session_cookie("", 0)])
+            if path == "/devices/add":
+                code = auth.new_code()
+                self.hub.db.add_code(code, user["id"], CODE_MINUTES * 60)
+                return self.reply(200, pages.added(self.hub.config, user, session["csrf"], code, CODE_MINUTES))
+            match = re.fullmatch(r"/devices/(\d+)/(rename|auto-update|remove)", path)
+            if match:
+                return self.device_action(user, session, int(match.group(1)), match.group(2), data)
+        return self.reply(404, pages.message(self.hub.config, "Not found", "There's nothing at this address.", user, session["csrf"]))
+
+    # ------------------------------------------------------------ people
+    def needs_setup(self):
+        return self.hub.db.user_count() == 0
+
+    def first_run(self):
+        config = self.hub.config
+        if not self.needs_setup() or not config.password_login:
+            return self.redirect("/login")
+        if self.command in ("GET", "HEAD"):
+            return self.reply(200, pages.setup(config))
+        data = self.form() or {}
+        username = clean_name(data.get("username"))[:40]
+        password = data.get("password") or ""
+        error = None
+        if not re.fullmatch(r"[A-Za-z0-9._@-]{2,40}", username):
+            error = "A user name is 2 to 40 letters, digits, dots, dashes or underscores."
+        elif len(password) < 12:
+            error = "The password needs 12 characters or more."
+        elif password != data.get("password2"):
+            error = "The two passwords differ."
+        if error:
+            return self.reply(400, pages.setup(config, error, username))
+        with self.hub.db.lock:
+            if not self.needs_setup():
+                return self.redirect("/login")
+            user_id = self.hub.db.add_user(username, pw_hash=auth.hash_password(password), is_admin=True)
+        self.hub.log("setup: the first account was made")
+        return self.sign_in(user_id)
+
+    def login(self):
+        config = self.hub.config
+        if self.command in ("GET", "HEAD"):
+            if self.current()[0]:
+                return self.redirect("/")
+            if self.needs_setup() and config.password_login:
+                return self.redirect("/setup")
+            return self.reply(200, pages.login(config))
+        if not config.password_login:
+            return self.reply(403, pages.login(config, "Password sign-in is turned off."))
+        data = self.form() or {}
+        username = clean_name(data.get("username"))[:80]
+        key = username.lower()
+        if self.hub.logins.blocked(key):
+            return self.reply(429, pages.login(config, "Too many tries. Wait a minute.", username))
+        user = self.hub.db.user_by_name(username)
+        if not user or not user["pw_hash"] or not auth.check_password(data.get("password") or "", user["pw_hash"]):
+            self.hub.logins.failed(key)
+            return self.reply(401, pages.login(config, "That user name and password don't match.", username))
+        self.hub.logins.passed(key)
+        return self.sign_in(user["id"])
+
+    def oidc_start(self):
+        if not self.hub.oidc:
+            return self.redirect("/login")
+        try:
+            return self.redirect(self.hub.oidc.start(), outside=True)
+        except auth.OidcError as err:
+            return self.reply(502, pages.login(self.hub.config, "Single sign-on isn't working: %s." % err))
+
+    def oidc_finish(self):
+        config = self.hub.config
+        if not self.hub.oidc:
+            return self.redirect("/login")
+        if self.query.get("error"):
+            return self.reply(400, pages.login(config, "The sign-in didn't complete: %s."
+                                               % clean_name(self.query.get("error_description") or self.query["error"])))
+        try:
+            who = self.hub.oidc.finish(self.query.get("state"), self.query.get("code"))
+        except auth.OidcError as err:
+            return self.reply(400, pages.login(config, "The sign-in didn't complete: %s." % err))
+        db = self.hub.db
+        with db.lock:
+            user = db.user_by_sub(who["sub"])
+            admin = bool(config.oidc_admin_group and config.oidc_admin_group in who["groups"])
+            if not user:
+                username = re.sub(r"[^A-Za-z0-9._@-]", "-", who["username"])[:40] or "user"
+                base, n = username, 1
+                while db.user_by_name(username):
+                    n += 1
+                    username = "%s-%d" % (base[:36], n)
+                user_id = db.add_user(username, who["name"], who["email"], oidc_sub=who["sub"],
+                                      is_admin=admin or db.user_count() == 0)
+            else:
+                user_id = user["id"]
+                db.run("UPDATE users SET display_name = ?, email = ?, is_admin = ? WHERE id = ?",
+                       (who["name"], who["email"],
+                        1 if (admin or (user["is_admin"] and not config.oidc_admin_group)) else 0, user_id))
+        return self.sign_in(user_id)
+
+    # ------------------------------------------------------------ devices (portal)
+    def devices(self, user, session):
+        rows = self.hub.db.devices(None if user["is_admin"] else user["id"])
+        return self.reply(200, pages.devices(self.hub.config, user, session["csrf"], rows))
+
+    def device_action(self, user, session, device_id, action, data):
+        db = self.hub.db
+        dev = db.device(device_id)
+        if not dev or not (user["is_admin"] or dev["user_id"] == user["id"]):
+            return self.reply(404, pages.message(self.hub.config, "Not found", "There's no such device.", user, session["csrf"]))
+        if action == "rename":
+            name = clean_name(data.get("name"))
+            if name:
+                db.update_device(device_id, name=name)
+        elif action == "auto-update":
+            db.update_device(device_id, auto_update=1 if data.get("on") == "1" else 0)
+        elif action == "remove":
+            db.remove_device(device_id)
+        return self.redirect("/")
+
+    # ------------------------------------------------------------ devices (API)
+    def api(self, path):
+        get = self.command in ("GET", "HEAD")
+        if path == "/api/v1/hub" and get:
+            return self.json(200, {"name": "GZreader hub", "version": VERSION, "api": API})
+        if get:
+            return self.json(404, {"error": "not_found"})
+        data = self.body_json()
+        if data is None:
+            return self.json(400, {"error": "bad_request"})
+        if path == "/api/v1/enrol":
+            return self.api_enrol(data)
+        bearer = self.headers.get("Authorization") or ""
+        dev = self.hub.db.device_by_token(bearer[7:]) if bearer.startswith("Bearer ") and len(bearer) > 7 else None
+        if not dev:
+            return self.json(401, {"error": "unknown_device"})
+        if path == "/api/v1/checkin":
+            return self.api_checkin(dev, data)
+        if path == "/api/v1/leave":
+            self.hub.db.remove_device(dev["id"])
+            return self.json(200, {})
+        return self.json(404, {"error": "not_found"})
+
+    def api_enrol(self, data):
+        if self.hub.codes.blocked("enrol"):
+            return self.json(429, {"error": "too_many_tries"})
+        code = auth.clean_code(data.get("code") if isinstance(data.get("code"), str) else "")
+        user_id = self.hub.db.take_code(code) if code else None
+        if not user_id:
+            self.hub.codes.failed("enrol")
+            return self.json(403, {"error": "bad_code"})
+        token = auth.new_token("gzh_")
+        model = clean_name(data.get("model"))
+        name = clean_name(data.get("name")) or model or "GZreader"
+        device_id = self.hub.db.add_device(user_id, token, name, model, clean_name(data.get("version"))[:40])
+        owner = self.hub.db.user(user_id)
+        self.hub.log("enrol: device %d joined" % device_id)
+        return self.json(201, {"token": token, "device": {"id": device_id, "name": name, "auto_update": False},
+                               "owner": owner["display_name"] or owner["username"]})
+
+    def api_checkin(self, dev, data):
+        """A device says how it is; the hub answers with what it should be.
+
+        `changed` lists what was changed on the device since its last
+        check-in ("name", "auto_update"): those the hub takes; for the rest
+        the hub's value stands and is sent back. No clocks are compared (a
+        Kindle's can be years off).
+        """
+        changed = data.get("changed") if isinstance(data.get("changed"), list) else []
+        fields = {"last_seen": int(time.time())}
+        if isinstance(data.get("version"), str):
+            fields["version"] = clean_name(data["version"])[:40]
+        if isinstance(data.get("model"), str):
+            fields["model"] = clean_name(data["model"])
+        battery = data.get("battery")
+        if isinstance(battery, (int, float)) and not isinstance(battery, bool) and 0 <= battery <= 100:
+            fields["battery"] = int(battery)
+            fields["charging"] = 1 if data.get("charging") is True else 0
+        if "accounts" in data:
+            fields["accounts"] = json.dumps(clean_accounts(data["accounts"]))
+        if "name" in changed and clean_name(data.get("name")):
+            fields["name"] = clean_name(data["name"])
+        if "auto_update" in changed and isinstance(data.get("auto_update"), bool):
+            fields["auto_update"] = 1 if data["auto_update"] else 0
+        self.hub.db.update_device(dev["id"], **fields)
+        dev = self.hub.db.device(dev["id"])
+        return self.json(200, {"device": {"id": dev["id"], "name": dev["name"], "auto_update": bool(dev["auto_update"])},
+                               "time": int(time.time())})
+
+
+def main():
+    config = Config()
+    for problem in config.problems():
+        print("gzhub: " + problem, file=sys.stderr)
+    if config.problems():
+        return 2
+    hub = Hub(config)
+    server = hub.serve()
+    print("gzhub %s listening on %s:%d%s" % (VERSION, config.host, config.port,
+                                              (", at " + config.base_url) if config.base_url else ""), file=sys.stderr, flush=True)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+        hub.db.close()
+    return 0

@@ -23,6 +23,7 @@
 - [Using GZreader](Using-GZreader)
 - [Settings](Settings)
 - [Setup page and connections](Setup-Page-and-Connections)
+- [Device hub](Device-Hub)
 - [Grimmory library](Grimmory-Library)
 - [Grimmory sync](Grimmory-Sync)
 - [BookOrbit](BookOrbit)

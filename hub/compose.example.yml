@@ -1,0 +1,19 @@
+# GZreader's device hub behind your reverse proxy.
+# Copy to compose.yml, set the address, then: docker compose up -d
+services:
+  gzreader-hub:
+    image: ghcr.io/9retirement6irk/gzreader-hub:latest
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8377:8377"   # only your reverse proxy reaches it
+    volumes:
+      - ./data:/data
+    environment:
+      HUB_BASE_URL: https://hub.example.com
+      # Sign in with your identity provider (optional):
+      # HUB_OIDC_ISSUER: https://auth.example.com/application/o/gzreader-hub
+      # HUB_OIDC_CLIENT_ID: gzreader-hub
+      # HUB_OIDC_CLIENT_SECRET: change-me
+      # HUB_OIDC_NAME: Authentik
+      # HUB_OIDC_ADMIN_GROUP: hub-admins
+      # HUB_PASSWORD_LOGIN: "off"   # once single sign-on works

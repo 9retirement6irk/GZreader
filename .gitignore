@@ -43,3 +43,6 @@ i18n
 .gitignore~
 tools/gzreader/cache/
 __pycache__/
+
+# the device hub (Python)
+hub/**/__pycache__/
