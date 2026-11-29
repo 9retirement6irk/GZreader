@@ -38,6 +38,8 @@ JSON over HTTPS, under the hub's address.
 
 `checkin` also takes `paper: {rev, state?}` and answers `paper: {rev, state?}`: a person's daily paper (`gzhub/paper.py`), `state` = `{enabled, defaults: {<feed id>: bool}, feeds: [{url, name?, topic?, on}]}`. The device's state is taken when `changed` lists `"paper"`, or when the hub has none for that person; otherwise the hub's state goes back whenever the device's `rev` isn't the hub's. Feed addresses are never logged.
 
+`POST /api/v1/vault/item` (a device's token) `{service, label, sealed, replace?}` → `{rev}`: a device that holds its person's key sends one of its own sign-ins, sealed like any item. `409 no_key` before it has been handed the key; `409 have` when the hub already keeps one for that service and `replace` isn't `true`.
+
 ## The vault
 
 The Credentials page (`gzhub/static/vault.js`) does all the encryption in the manager's browser; the hub stores what it's given.

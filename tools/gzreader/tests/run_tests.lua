@@ -20868,6 +20868,61 @@ print("The device hub: joining with a code, checking in, the name and the update
         Hub.fetchVault(plugin, nil, function(o) got = o end)
         check(got == true and (plugin.store.immich or {}).key == "immich-album-key", "…and with its own again, it signs in")
 
+        -- the other way: this device sends sign-ins it has to the hub, the ticked ones, sealed with its person's key
+        local keep_mealie = plugin.store.mealie
+        plugin.store.mealie = { server = "https://recipes.example.com", token = "MEALIE-OWN-TOKEN" }
+        local function atHubNow()
+            local vp = io.popen("curl -s -H 'Authorization: Bearer " .. hs.token .. "' " .. SERVER .. "/api/v1/vault"); local vt = vp:read("*a"); vp:close()
+            local by = {}
+            for _i, it in ipairs((json.decode(vt) or {}).items or {}) do by[it.service] = it end
+            return by
+        end
+        local can = {}
+        for _i, en in ipairs(Hub.sendable(plugin)) do can[en.service] = en end
+        check(can.mealie and can.mealie.at_hub == false and can.mealie.name == "Recipes" and can.mealie.site == "recipes.example.com"
+            and can.immich and can.immich.at_hub == true and not can.grimmory and Hub.ownSignIn(plugin, "grimmory") == nil,
+            "what this device could send: the services it's signed in to, with whether the hub has one already; never Books with Grimmory (no password is kept here)")
+        local srows, by_text = Hub.sendItems(plugin), {}
+        for _i, r in ipairs(srows) do by_text[r.text] = r end
+        local mrow, irow, go = by_text["Recipes · recipes.example.com"], by_text["Photos · 127.0.0.1:" .. IP], srows[#srows]
+        check(mrow and mrow.checked_func() == true and mrow.mandatory == nil and irow and irow.checked_func() == false and irow.mandatory == "replaces the hub's"
+            and go.text == "Send the ticked ones" and go.enabled_func() == true,
+            "Send sign-ins to the hub: a tick for each service; one the hub doesn't have starts ticked, one it has starts unticked and says it would replace the hub's")
+        mrow.callback()
+        local none_ticked = true
+        for _i, r in ipairs(srows) do if r.checked_func and r.checked_func() then none_ticked = false end end
+        check(mrow.checked_func() == false and (not none_ticked or go.enabled_func() == false), "…a tick comes off, and with none ticked there's nothing to send")
+        local sres
+        Hub.sendSignIns(plugin, { "mealie" }, nil, function(o, w, r) got, reason, sres = o, w, r end)
+        local kept_at = atHubNow()
+        local opened = kept_at.mealie and Vault.openItem(vault_key, me.id, kept_at.mealie)
+        check(got == true and sres.sent[1] == "Recipes" and #sres.kept == 0 and #sres.failed == 0 and opened and opened.token == "MEALIE-OWN-TOKEN"
+            and opened.server == "https://recipes.example.com" and hs.vault.done.mealie == kept_at.mealie.rev and hs.vault.has.mealie == true,
+            "sent: the hub keeps this device's Recipes sign-in, sealed under the person's key (" .. tostring(reason) .. ")")
+        local told_before = #told
+        checkIn()
+        check((#told == told_before or (#told[#told].connected == 0 and #told[#told].failed == 0)) and plugin.store.mealie.token == "MEALIE-OWN-TOKEN", "…and it isn't signed in with again here when it comes back at a check-in")
+        local photos_before = kept_at.immich.sealed
+        Hub.sendSignIns(plugin, { "immich" }, nil, function(o, _w, r) got, sres = o, r end)
+        check(got == true and sres.kept[1] == "Photos" and #sres.sent == 0 and atHubNow().immich.sealed == photos_before,
+            "a service the hub already has one for: left as it is there unless told to replace it")
+        Hub.sendSignIns(plugin, { "immich" }, { replace = { immich = true } }, function(o, _w, r) got, sres = o, r end)
+        kept_at = atHubNow()
+        opened = Vault.openItem(vault_key, me.id, kept_at.immich)
+        check(got == true and sres.sent[1] == "Photos" and kept_at.immich.sealed ~= photos_before and opened and opened.key == "immich-album-key"
+            and hs.vault.done.immich == kept_at.immich.rev, "…and replaced when told to")
+        Hub.sendSignIns(plugin, { "grimmory", "nothing" }, nil, function(o, w) got, reason = o, w end)
+        check(got == false and reason == "nothing" and Hub.sendText(false, "nothing") == "Nothing is ticked.", "nothing this device is signed in to: nothing is sent")
+        manager("/credentials/device-key", { device = dev2.id, pubkey = dev2.pubkey, epk = wrong.epk, wrapped = wrong.wrapped })
+        Hub.sendSignIns(plugin, { "mealie" }, nil, function(o, w) got, reason = o, w end)
+        check(got == false and reason == "locked" and Hub.sendText(false, "no_key"):find("hasn't handed this device its key", 1, true),
+            "without its person's key this device can't seal anything: nothing is sent")
+        manager("/credentials/device-key", { device = dev2.id, pubkey = dev2.pubkey, epk = box.epk, wrapped = box.wrapped })
+        check(Hub.sendText(true, nil, { sent = { "Recipes" }, kept = { "Photos" }, failed = {} })
+            == "Sent to your hub: Recipes. Your other devices pick them up at their next check-in.\nThe hub already has a sign-in for Photos: left as it is.",
+            "the message says what was sent and what was left")
+        plugin.store.mealie = keep_mealie
+
         -- Settings, and what's written down
         local rows2, key_row, take_row = Hub.settingsItems(plugin), nil, nil
         for _i, r in ipairs(rows2) do
@@ -20880,6 +20935,7 @@ print("The device hub: joining with a code, checking in, the name and the update
         local hf = io.open(WORK .. "/hub.log"); local hub_log = hf and hf:read("*a") or ""; if hf then hf:close() end
         check(dl:find("hub: signed in from the hub's sign-ins: immich", 1, true) and dl:find("hub: a sign-in from the hub didn't work: memos", 1, true)
             and not dl:find("immich-test-key", 1, true) and not dl:find("immich-album-key", 1, true) and not dl:find("MEMOS-HUB-TOKEN", 1, true)
+            and dl:find("hub: sent this device's sign-in to the hub: mealie", 1, true) and not dl:find("MEALIE-OWN-TOKEN", 1, true) and not hub_log:find("MEALIE-OWN-TOKEN", 1, true)
             and not dl:find(hs.priv, 1, true) and not dl:find(Spake.hex(vault_key), 1, true)
             and not hub_log:find("immich-", 1, true) and not hub_log:find("MEMOS-HUB-TOKEN", 1, true),
             "the device's log names the services; neither it nor the hub's log has a key, a token or the private key")

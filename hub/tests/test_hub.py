@@ -702,6 +702,35 @@ class Vault(HubCase):
         self.web.post("/people/%d/remove" % other, {"csrf": self.web.csrf()})
         self.assertIsNone(self.hub.db.device_key(dev_id))
 
+    def test_a_device_sends_a_sign_in(self):
+        self.start()
+        self.call("/credentials/person-key", {"person": self.me, "wrapped": SEALED})
+        token = self.enrol(pubkey=PUB)[1]["token"]
+        dev = self.hub.db.devices()[0]["id"]
+        send = lambda **body: Client(self.port).api("/api/v1/vault/item", body, token)  # noqa: E731
+        # not before it has been handed its person's key
+        self.assertEqual(send(service="immich", label="photos.example.com", sealed=SEALED), (409, {"error": "no_key"}))
+        self.call("/credentials/device-key", {"device": dev, "pubkey": PUB, "epk": PUB, "wrapped": SEALED})
+        self.assertEqual(send(service="immich", label="photos.example.com", sealed=SEALED), (200, {"rev": 1}))
+        item = self.hub.db.vault_items(self.me)[0]
+        self.assertEqual((item["service"], item["label"], item["sealed"]), ("immich", "photos.example.com", SEALED))
+        # one the hub has stays, unless the device says to replace it
+        other = "ab" * 40
+        self.assertEqual(send(service="immich", label="x", sealed=other), (409, {"error": "have"}))
+        self.assertEqual(self.hub.db.vault_items(self.me)[0]["sealed"], SEALED)
+        self.assertEqual(send(service="immich", label="x", sealed=other, replace=True), (200, {"rev": 2}))
+        self.assertEqual(self.hub.db.vault_items(self.me)[0]["sealed"], other)
+        # refusals
+        self.assertEqual(send(service="nothing", sealed=SEALED)[0], 400)
+        self.assertEqual(send(service="memos", sealed="not hex")[0], 400)
+        self.assertEqual(send(service="memos", sealed="ab" * 9000)[0], 400)
+        self.assertEqual(Client(self.port).api("/api/v1/vault/item", {"service": "memos", "sealed": SEALED}, "gzh_nobody")[0], 401)
+        # the person's other devices are told there's something newer; another person's device can't put it there
+        self.assertEqual(Client(self.port).api("/api/v1/checkin", {"battery": 5}, token)[1]["vault"], {"rev": 2, "key": True})
+        text = "\n".join(self.log)
+        self.assertIn("vault: a sign-in was sent by a device (immich)", text)
+        self.assertNotIn(SEALED, text)
+
     def test_the_log_names_services_only(self):
         self.start()
         self.call("/credentials/person-key", {"person": self.me, "wrapped": SEALED})

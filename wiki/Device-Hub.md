@@ -134,6 +134,24 @@ the hub or press *Check in now*. Settings → Accounts and services → Device
 hub has **Sign-ins from the hub** (on unless you turn it off: off keeps
 what the device has and takes nothing) and **This device's key**.
 
+**Sending a device's sign-ins to the hub.** A Kindle that was already
+signed in to things before it joined can put those sign-ins on the hub, so
+you don't type them again on the Credentials page: Settings → Accounts and
+services → Device hub → **Send sign-ins to the hub**. It lists the services
+this device is signed in to (Books with BookOrbit, Notes, Photos, Recipes,
+House, Calendar), each with a tick:
+
+- one the hub has nothing for starts ticked;
+- one the hub already has starts unticked and says *replaces the hub's*:
+  tick it only if this device's is the right one;
+- **Send the ticked ones** seals each on the device with your key and
+  sends it. Your other devices pick them up at their next check-in.
+
+The device must have been handed its key first (unlock the Credentials
+page once after it joins). The hub still can't read what's sent. Books with
+Grimmory can't be sent: a device keeps no Grimmory password, so type that
+one on the Credentials page.
+
 **The hub can't read them.** They're encrypted in your browser before
 they're saved:
 
