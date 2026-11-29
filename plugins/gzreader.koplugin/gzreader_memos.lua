@@ -247,7 +247,12 @@ function Memos:list(filter, page_token, page_size, order)
     if err then return nil, err end
     data = type(data) == "table" and data or {}
     local out = {}
-    for _i, m in ipairs(data.memos or {}) do out[#out + 1] = Memos.slim(m) end
+    for _i, m in ipairs(data.memos or {}) do
+        -- (newer Memos and the fork list comments with the notes, e.g. a flashcard quiz's saved
+        -- result: they're shown on their note in Memos, not as notes of their own)
+        local n = Memos.slim(m)
+        if not n.parent then out[#out + 1] = n end
+    end
     return { memos = out, next = data.nextPageToken ~= "" and data.nextPageToken or nil }
 end
 
@@ -430,6 +435,50 @@ function Memos:flashcardChoices(name)
     return nil, "http_" .. tostring(code)
 end
 
+--- A private comment `content` on note `parent` ("memos/…"): a memo with that parent in
+--- Memos 26.10+ and the fork (POST /api/memos { parent }), the comments address before
+--- (POST /api/v1/memos/…/comments). → the comment, or nil, err.
+function Memos:createComment(parent, content)
+    local body = { content = content, visibility = "PRIVATE" }
+    local tries = { { "/memos", { content = content, visibility = "PRIVATE", parent = parent } }, { "/" .. parent .. "/comments", body } }
+    if self.store.prefix ~= "/api" then tries[1], tries[2] = tries[2], tries[1] end
+    local err
+    for _i, t in ipairs(tries) do
+        local _, data, e = self:request("POST", t[1], t[2], nil, { here_only = true })
+        if not e and type(data) == "table" and (data.name or data.memo) then return Memos.slim(data.memo or data) end
+        err = e or "no_answer"
+        -- (only "this Memos hasn't got that address or field" is worth the other way)
+        if err ~= "http_404" and err ~= "http_400" and err ~= "http_405" and err ~= "http_501" then break end
+    end
+    return nil, err
+end
+
+--- Your comments on note `parent`, newest first ({ content, created }), or nil, err.
+function Memos:comments(parent)
+    local tries = { { "/memos", { filter = "parent == \"" .. parent .. "\"", pageSize = 100 } }, { "/" .. parent .. "/comments", { pageSize = 100 } } }
+    if self.store.prefix ~= "/api" then tries[1], tries[2] = tries[2], tries[1] end
+    local err
+    for _i, t in ipairs(tries) do
+        local _, data, e = self:request("GET", t[1], nil, t[2], { here_only = true })
+        if not e and type(data) == "table" then
+            local list = data.memos or data.comments or {}
+            local me = self.store.user_name
+            local out = {}
+            for _j, m in ipairs(list) do
+                -- (only yours, and only real comments of this note: a Memos that ignored the filter lists every note)
+                local mine = not me or not m.creator or m.creator == me
+                local here = t[1] ~= "/memos" or m.parent == parent
+                if type(m) == "table" and mine and here then out[#out + 1] = { content = m.content or "", created = m.createTime } end
+            end
+            table.sort(out, function(a, b) return tostring(a.created or "") > tostring(b.created or "") end)
+            return out
+        end
+        err = e
+        if err ~= "http_404" and err ~= "http_400" and err ~= "http_405" and err ~= "http_501" then break end
+    end
+    return nil, err
+end
+
 --- Only what the Notes tab uses (the cache stays small).
 function Memos.slim(m)
     local atts = {}
@@ -444,6 +493,9 @@ function Memos.slim(m)
         place = loc and (loc.placeholder ~= "" and loc.placeholder or nil) or nil, attachments = atts,
         space = (type(m.space) == "string" and m.space ~= "") and m.space or nil,
         archived = m.state == "ARCHIVED" or nil,
+        -- (a comment on another note: newer Memos lists comments among the notes)
+        parent = (type(m.parent) == "string" and m.parent ~= "") and m.parent or nil,
+        creator = type(m.creator) == "string" and m.creator or nil,
     }
 end
 
@@ -759,7 +811,8 @@ function Memos:flush(queue)
         elseif q.op == "update" then ok, err = self:update(q.name, q.content, q.visibility, q.space)
         elseif q.op == "pin" then ok, err = self:setPinned(q.name, q.pinned)
         elseif q.op == "archive" then ok, err = self:setArchived(q.name, q.archived)
-        elseif q.op == "delete" then ok, err = self:deleteMemo(q.name) end
+        elseif q.op == "delete" then ok, err = self:deleteMemo(q.name)
+        elseif q.op == "comment" then ok, err = self:createComment(q.parent, q.content) end
         if ok then done[#done + 1] = q.id
         else
             first_err = err

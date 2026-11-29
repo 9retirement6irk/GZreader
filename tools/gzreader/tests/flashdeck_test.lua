@@ -73,6 +73,11 @@ package.preload["gzreader_async"] = function()
     end }
 end
 
+local queued = {}
+package.preload["gzreader_notes"] = function()
+    local seq = 0
+    return { enqueue = function(_p, q) seq = seq + 1; q.id = "q" .. seq; queued[#queued + 1] = q; return q end, sendSoon = function() end }
+end
 local Deck = require("gzreader_flashdeck")
 local Memos = require("gzreader_memos")
 local Quiz = Deck.Quiz
@@ -255,6 +260,102 @@ for _k in pairs(files[Deck.choicesPath()].data.decks) do kept = kept + 1 end
 check(kept == Deck.KEEP_CHOICES and Deck.keptChoices("memos/x1", deck.cards) == nil and Deck.keptChoices("memos/x" .. (Deck.KEEP_CHOICES + 3), deck.cards),
     "answer choices kept for the last " .. Deck.KEEP_CHOICES .. " decks, the oldest dropped")
 
+---------------------------------------------------------------- card notes, results (the fork's PR #58)
+print("== a card's note: a callout, else what follows the first paragraph (the fork's own cases)")
+local function split(text) local ans, nt, k = Deck.splitAnswer(text); return { a = ans, n = nt, k = k } end
+local r1 = split("51\n\n> [!NOTE]\n> AH = 51, ESP = 50.")
+check(r1.a == "51" and r1.n == "AH = 51, ESP = 50." and r1.k == "note", "a NOTE callout is the note")
+local r2 = split("First\n\nsecond\n\n> [!tip] Remember\n> both")
+check(r2.a == "First\n\nsecond" and r2.n == "Remember\nboth" and r2.k == "tip", "any kind, in any case, its title the note's first line; the answer keeps its paragraphs")
+local r3 = split("> [!NOTE]\n> only a note")
+check(r3.a == "only a note" and r3.n == "" and r3.k == nil, "only a callout: that's the answer")
+local r4 = split("Ishmael.\n\nThe narrator.\n\nAnd more.")
+check(r4.a == "Ishmael." and r4.n == "The narrator.\n\nAnd more." and r4.k == nil, "no callout: what follows the first paragraph")
+local folded = "<details>\n<summary>x</summary>\n\n> [!NOTE]\n> inside\n\n</details>"
+local r5 = split(folded)
+check(r5.a == folded and r5.n == "", "a callout inside a section folded in the answer stays put")
+local fc = Deck.split("<details>\n<summary>AH?</summary>\n\n51\n\n> [!NOTE]\n> ESP = 50.\n\n</details>").cards
+check(#fc == 1 and fc[1].a == "51" and fc[1].note == "ESP = 50." and fc[1].kind == "note", "a deck's card: its answer and its note")
+local wc = Deck.withChoices(fc, { { question = "AH?", answer = "51", note = "ESP = 50.", wrong = { "50", "52", "49" } } })
+check(#wc[1].wrong == 3 and wc[1].note == "ESP = 50." and wc[1].kind == "note", "the fork's choices still find their card (its answer without the note), the note kept")
+print("== results saved as comments, as the fork writes and reads them")
+local md = Deck.resultMarkdown({ right = 46, total = 59, seconds = 460, missed = { { q = "Which <AH> number?", a = "51", picked = "50" } } })
+check(md:match("^[^\n]*") == "**Quiz \u{00B7} 46/59** (78%) \u{00B7} 7:40", "the first line: **Quiz · 46/59** (78%) · 7:40")
+check(md:find("- Which &lt;AH&gt; number?\n  ~~50~~ \u{2192} 51", 1, true) and md:find("<details>\n<summary>Missed 1</summary>", 1, true),
+    "the cards missed in a folded section: the question, your answer struck, the right one")
+local back = Deck.parseResult(md)
+check(back and back.right == 46 and back.total == 59 and back.seconds == 460 and #back.missed == 1 and back.missed[1] == "Which <AH> number?",
+    "…read back: the score, how long, the questions missed")
+check(Deck.parseResult("Great deck!") == nil, "an ordinary comment isn't a result")
+check(Deck.parseResult(Deck.resultMarkdown({ right = 3, total = 3, seconds = 61, missed = {} })).seconds == 61, "a perfect quiz: no missed section")
+local function res(ms) return { right = 0, total = 3, seconds = 1, missed = ms } end
+local often = Deck.oftenMissed({ res({ "a", "b" }), res({ "a" }), res({ "c" }) }, 2)
+check(#often == 1 and often[1] == "a", "the cards you keep missing: missed in two quizzes")
+check(Deck.formatTime(59) == "0:59" and Deck.formatTime(600) == "10:00", "a quiz's length as m:ss")
+local l1, l2 = Deck.history({ { right = 8, total = 10, at = os.time{ year = 2026, month = 11, day = 9, hour = 12 } }, { right = 9, total = 10 } })
+check(l1 == "Last quiz 8 of 10 \u{00B7} Nov 9" and l2 == "2 quizzes \u{00B7} best 90%", "the deck's line: the last quiz, how many, the best")
+check(Deck.isoTime("2026-11-29T21:41:40Z") == os.time{ year = 2026, month = 11, day = 29, hour = 21, min = 41, sec = 40 } + os.difftime(os.time(), os.time(os.date("!*t", os.time()))),
+    "Memos' times read as UTC")
+local merged = Deck.mergeResults({ { content = md, created = "2026-11-29T21:41:40Z" }, { content = "Nice deck", created = "x" } },
+    { { right = 1, total = 3, pending = "q7" }, { right = 2, total = 3, pending = "q8" } }, { q7 = true })
+check(#merged == 2 and merged[1].pending == "q7" and merged[2].right == 46 and merged[2].at,
+    "from Memos: your results (not other comments), with one saved here still waiting on top (one already sent isn't twice)")
+
+print("== the quiz's end: what was missed, how long")
+local qz = Quiz.new(Deck.withChoices(fc, { { question = "AH?", answer = "51", wrong = { "50", "52", "49" } } }), rng())
+local wrongi
+for i, o in ipairs(Quiz.turn(qz).options) do if o ~= "51" then wrongi = i end end
+Quiz.pick(qz, wrongi)
+check(#qz.missed == 1 and qz.missed[1].picked ~= "51" and qz.missed[1].note == "ESP = 50.", "a card missed: kept with your answer and its note")
+Quiz.next(qz, qz.started + 100)
+local rightj
+for i, o in ipairs(Quiz.turn(qz).options) do if o == "51" then rightj = i end end
+Quiz.pick(qz, rightj)
+Quiz.next(qz, qz.started + 130)
+check(Quiz.finished(qz) and qz.seconds == 130 and qz.right == 0 and #qz.missed == 1, "the end: how long it took; got right the second time isn't missed twice")
+local marks = {}
+local qm = Quiz.new(Deck.withChoices(d2.cards, nil), rng())
+qm.on_mark = function(_c, knew, is_first) marks[#marks + 1] = (knew and "y" or "n") .. (is_first and "1" or "2") end
+Quiz.reveal(qm); Quiz.mark(qm, false); Quiz.next(qm)
+check(marks[1] == "n1", "each card answered is told (the book's review boxes move with it)")
+local sub = Quiz.only(d2.cards, { "to live", "nope" })
+check(#sub == 1 and sub[1].q == "to live", "a quiz on just some cards")
+
+print("== saving a result on the deck")
+queued = {}
+for k in pairs(files[Deck.choicesPath()].data.results or {}) do files[Deck.choicesPath()].data.results[k] = nil end
+check(Deck.saveResult({ store = {} }, { name = "memos/deck1" }, { right = 2, total = 3, seconds = 70, missed = { { q = "to eat", a = "comer", picked = "beber" } } }, 5000),
+    "Save to the deck")
+check(#queued == 1 and queued[1].op == "comment" and queued[1].parent == "memos/deck1" and queued[1].content:find("**Quiz \u{00B7} 2/3** (67%) \u{00B7} 1:10", 1, true),
+    "…queued as a comment on the note (sent when Memos can be reached)")
+local kres = Deck.keptResults("memos/deck1")
+check(#kres == 1 and kres[1].right == 2 and kres[1].pending == queued[1].id and kres[1].missed[1] == "to eat", "…and on the deck at once")
+check(not Deck.saveResult({ store = {} }, { content = "x" }, { right = 1, total = 1, seconds = 1, missed = {} }), "a note not in Memos yet: not saved")
+
+print("== comments in Memos")
+store.prefix = "/api"
+http.answer = { code = 200, data = { name = "memos/c1", content = "x", parent = "memos/deck1" } }
+local made = client:createComment("memos/deck1", "**Quiz**")
+local cc = http.calls[#http.calls]
+check(made and cc.method == "POST" and cc.url == "https://notes.example.com/api/memos" and cc.opts.body.parent == "memos/deck1"
+    and cc.opts.body.visibility == "PRIVATE", "newer Memos and the fork: a private memo with the deck as its parent")
+store.prefix = "/api/v1"
+client:createComment("memos/deck1", "**Quiz**")
+check(http.calls[#http.calls].url == "https://notes.example.com/api/v1/memos/deck1/comments", "Memos before 26.10: its comments address")
+store.prefix, store.user_name = "/api", "users/1"
+http.answer = { code = 200, data = { memos = {
+    { content = "old", createTime = "2026-11-01T00:00:00Z", creator = "users/1", parent = "memos/deck1" },
+    { content = "new", createTime = "2026-11-20T00:00:00Z", creator = "users/1", parent = "memos/deck1" },
+    { content = "theirs", createTime = "2026-11-21T00:00:00Z", creator = "users/2", parent = "memos/deck1" },
+    { content = "a note", createTime = "2026-11-22T00:00:00Z", creator = "users/1" } } } }
+local list = client:comments("memos/deck1")
+check(http.calls[#http.calls].url:find("/api/memos?", 1, true) and http.calls[#http.calls].url:find("parent", 1, true), "the deck's comments: memos with it as their parent")
+check(#list == 2 and list[1].content == "new" and list[2].content == "old", "only yours and only its comments, newest first")
+http.answer = { code = 200, data = { memos = { { name = "memos/a", content = "note" }, { name = "memos/b", content = "**Quiz**", parent = "memos/a" } } } }
+local page = client:list(nil)
+check(#page.memos == 1 and page.memos[1].name == "memos/a", "the Notes board: comments (a saved result) aren't shown as notes")
+store.user_name = nil
+
 ---------------------------------------------------------------- the Notes tab and the code
 print("== where the Notes tab opens a deck, and what's logged")
 local function read(p) local f = assert(io.open(PLUGIN .. "/" .. p)); local text = f:read("*a"); f:close(); return text end
@@ -277,8 +378,8 @@ for _i, l in ipairs(logged) do
 end
 check(#leaks == 0, "the log has counts only: no cards, no token (" .. table.concat(leaks, " | ") .. ")")
 local msrc = read("gzreader_memos.lua")
-local fc = msrc:match("function Memos:flashcardChoices%(name%)(.-)\nend\n")
-check(fc and not fc:find("Log%."), "Memos:flashcardChoices logs nothing")
+local fcsrc = msrc:match("function Memos:flashcardChoices%(name%)(.-)\nend\n")
+check(fcsrc and not fcsrc:find("Log%."), "Memos:flashcardChoices logs nothing")
 
 os.execute("rm -rf '" .. settings_dir .. "'")
 print(string.format("flashcard decks: %d passed, %d failed", pass, fail))

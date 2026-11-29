@@ -8,7 +8,9 @@ Making cards (with an AI key set up):
   book's title and author; asked first, with how much will go.
 - **From selected text**: **Flashcards (AI)** in the selection menu (under
   More, in ZenOS's row). The selection is sent.
-The cards come back to check: **Save** keeps them, **Cancel** drops them.
+The cards come back to check on the deck screen (the Notes tab's,
+gzreader_flashdeck.lua): **Save** keeps them, **Cancel** drops them. Each has
+a short answer and a note, why it's right (the AI's "Why:" line).
 
 A deck is a Memos note, so it's in Memos' web app to read and edit:
 
@@ -20,15 +22,22 @@ A deck is a Memos note, so it's in Memos' web app to read and edit:
 
     A sailor's share of the voyage's profit.
 
+    > [!NOTE]
+    > Ishmael's is the 300th lay: a tiny share for a green hand.
+
     </details>
 
 (each card a folded section, its question the title: Memos' web app and the
-note on the Kindle show the question, and a tap opens its answer.
-Flashcards.parse reads them back, and `Q:` / `A:` lines too). The Kindle
+note on the Kindle show the question, and a tap opens its answer; the
+callout is the card's note, drawn under the answer by the Memos fork and by
+GZreader's deck screen. Flashcards.parse reads them back, and `Q:` / `A:` /
+`Why:` lines too). The Kindle
 keeps its own copy of the decks it made, so the quiz works with Wi-Fi off.
 
-The quiz (the same tile, **Quiz me**): a card at a time, large; tap **Show
-answer**, then **Again** or **Got it**. Cards move up a box each time you
+The quiz (the same tile, **Quiz me**), on the Notes tab's quiz screen: a card
+at a time, large; tap **Show answer** (the note shows under it), then
+**Again** or **Got it**; at the end the score, how long it took and the cards
+missed. **See this book's cards** shows them on the deck screen. Cards move up a box each time you
 get them (seen again after 1, 3, 7, then 14 days) and back to the first
 box when missed (seen again in the same quiz). Where each card is is kept
 on the Kindle (gzreader_flashcards.lua in GZreader's settings).
@@ -85,18 +94,28 @@ function Cards.parse(text)
             local body = {}
             i = i + 1
             while i <= #lines and not lines[i]:match("^[ \t]*</details>[ \t]*$") do
-                body[#body + 1] = (lines[i]:gsub("^%s+", ""):gsub("%s+$", ""))
+                body[#body + 1] = (lines[i]:gsub("%s+$", ""))
                 i = i + 1
             end
-            local a = table.concat(body, "\n"):gsub("^\n+", ""):gsub("\n+$", ""):gsub("\n\n+", "\n")
-            if sec.title:match("%S") and a:match("%S") then out[#out + 1] = { q = sec.title, a = a } end
+            -- (its answer and its note: a callout in it, else what follows the answer's first
+            -- paragraph, as the Memos fork reads a card: gzreader_flashdeck.lua Deck.splitAnswer)
+            local whole = table.concat(body, "\n")
+            if sec.title:match("%S") and whole:match("%S") then
+                local c = require("gzreader_flashdeck").card(sec.title, whole)
+                out[#out + 1] = { q = c.q, a = c.a, note = c.note, kind = c.kind }
+            end
             cur, in_answer = nil, false
             line = ""
         end
         i = i + 1
         local q = line:match("^%s*[Qq]%s*[:.]%s*(.-)%s*$")
         local a = line:match("^%s*[Aa]%s*[:.]%s*(.-)%s*$")
-        if q and q ~= "" then
+        local why = line:match("^%s*[Ww][Hh][Yy]%s*:%s*(.-)%s*$")
+        if why and cur and cur.a then
+            -- (the AI's "Why:" line: the card's note, why the answer is right)
+            if why ~= "" then cur.note = cur.note and (cur.note .. "\n" .. why) or why end
+            in_answer = false
+        elseif q and q ~= "" then
             cur = { q = q }
             in_answer = false
         elseif a and cur and not cur.a then
@@ -128,6 +147,12 @@ function Cards.noteText(deck)
         out[#out + 1] = ""
         out[#out + 1] = c.a
         out[#out + 1] = ""
+        -- (why it's right: a callout, which Memos and the fork draw under the answer)
+        if c.note and c.note:match("%S") then
+            out[#out + 1] = "> [!" .. string.upper(c.kind or "note") .. "]"
+            for l in (c.note .. "\n"):gmatch("([^\n]*)\n") do out[#out + 1] = (l ~= "" and ("> " .. l) or ">") end
+            out[#out + 1] = ""
+        end
         out[#out + 1] = "</details>"
         out[#out + 1] = ""
     end
@@ -147,7 +172,9 @@ end
 Cards.SYSTEM = "You make flashcards for someone reading a book on an e-reader, to help them remember it. "
     .. "Each card is a short question and a short answer, about the text you are given and nothing else. "
     .. "Ask about what matters: people, events, ideas, terms and why things happen, not trivia like page numbers. "
-    .. "Reply with only the cards, each as a line starting \"Q: \" and the next line starting \"A: \", with a blank line between cards. "
+    .. "Keep each answer short: a word, a name or a phrase, so it can be one of several choices. "
+    .. "Under it, explain in one short sentence why the answer is right, from the text. "
+    .. "Reply with only the cards, each as a line starting \"Q: \", the next line starting \"A: \" and the next starting \"Why: \", with a blank line between cards. "
     .. "No numbering, no Markdown, no other text."
 
 --- The question for the service: { system, text, max_tokens, what }. Pure.
@@ -255,7 +282,9 @@ function Cards.allCards(file)
     local out = {}
     for _i, d in ipairs(Cards.state().decks) do
         if not file or d.book == file then
-            for _j, c in ipairs(d.cards or {}) do out[#out + 1] = { q = c.q, a = c.a, key = Cards.cardKey(c), deck = d } end
+            for _j, c in ipairs(d.cards or {}) do
+                out[#out + 1] = { q = c.q, a = c.a, note = c.note, kind = c.kind, key = Cards.cardKey(c), deck = d }
+            end
         end
     end
     return out
@@ -318,26 +347,20 @@ function Cards.make(plugin, ui, text, part, count)
     end)
 end
 
---- The cards made, to check: Save or Cancel.
+--- The cards made, to check, on the same deck screen as a deck in the Notes tab
+--- (gzreader_flashdeck.lua): flip through them, then Save or Cancel.
 function Cards.preview(plugin, deck)
-    local UIManager = require("ui/uimanager")
-    local lines = {}
-    for i, c in ipairs(deck.cards) do lines[#lines + 1] = T("%1. %2\n%3", i, c.q, c.a) end
-    local viewer
-    viewer = require("ui/widget/textviewer"):new{
+    local Deck = require("gzreader_flashdeck")
+    local v
+    v = Deck.showCards(deck.cards, {
         title = T(_("%1 flashcards"), #deck.cards),
-        text = table.concat(lines, "\n\n") .. "\n\n" .. _("An AI wrote these. They can be wrong."),
-        buttons_table = { {
-            { text = _("Cancel"), callback = function() UIManager:close(viewer) end },
-            { text = _("Save"), callback = function()
-                UIManager:close(viewer)
-                Cards.save(plugin, deck)
-            end },
-        } },
-        add_default_buttons = false,
-    }
-    UIManager:show(viewer)
-    return viewer
+        hint = _("An AI wrote these. They can be wrong."),
+        actions = {
+            { text = _("Cancel"), fn = function() v:onClose() end },
+            { text = _("Save"), primary = true, fn = function() v:onClose(); Cards.save(plugin, deck) end },
+        },
+    })
+    return v
 end
 
 --- Keep a deck on the Kindle, and as a note in Memos when it's connected.
@@ -396,68 +419,41 @@ end
 
 ---------------------------------------------------------------- the quiz
 
---- Quiz `cards` one at a time (a list from dueCards).
-function Cards.quiz(cards)
+--- The review boxes' part of a quiz: each card answered moves up a box (Got it) or back
+--- to the first (Again); kept when the quiz ends or stops.
+function Cards.boxing()
+    local st = Cards.state()
+    return {
+        on_mark = function(c, knew) if c.key then Cards.answer(st.boxes, c.key, knew, os.time()) end end,
+        on_done = function(s)
+            Cards.saveState()
+            Log.info("flashcards: a quiz of", s.total, "cards,", s.right, "right first time")
+        end,
+    }
+end
+
+--- Quiz `cards` one at a time (a list from dueCards), on the same quiz screen as a deck in the
+--- Notes tab (gzreader_flashdeck.lua): Show answer, then Again or Got it; a card's note
+--- (why it's right) once answered; at the end the score and the cards missed.
+function Cards.quiz(cards, title)
     local UIManager = require("ui/uimanager")
     local InfoMessage = require("ui/widget/infomessage")
-    local Font = require("ui/font")
-    local st = Cards.state()
-    local queue = {}
-    for _i, c in ipairs(cards) do queue[#queue + 1] = c end
-    local total, right, seen = #queue, 0, 0
-    local face = Font:getFace("cfont", 26)
-    local function finish()
-        Cards.saveState()
-        Log.info("flashcards: a quiz of", total, "cards,", right, "right first time")
-        UIManager:show(InfoMessage:new{ text = T(_("Done: %1 of %2 right the first time."), right, total), timeout = 4 })
-    end
-    local missed = {}
-    local function nextCard()
-        local c = table.remove(queue, 1)
-        if not c then return finish() end
-        seen = seen + 1
-        local front
-        front = require("ui/widget/textviewer"):new{
-            title = T(_("Card %1 of %2"), math.min(seen, total), total),
-            text = c.q, text_face = face, justified = false,
-            buttons_table = { {
-                { text = _("Stop"), callback = function() UIManager:close(front); Cards.saveState() end },
-                { text = _("Show answer"), callback = function()
-                    UIManager:close(front)
-                    local back
-                    back = require("ui/widget/textviewer"):new{
-                        title = T(_("Card %1 of %2"), math.min(seen, total), total),
-                        text = c.q .. "\n\n\u{2014}\n\n" .. c.a, text_face = face, justified = false,
-                        buttons_table = { {
-                            { text = _("Again"), callback = function()
-                                UIManager:close(back)
-                                Cards.answer(st.boxes, c.key, false, os.time())
-                                missed[c.key] = true
-                                queue[#queue + 1] = c -- (seen again before the quiz ends)
-                                nextCard()
-                            end },
-                            { text = _("Got it"), callback = function()
-                                UIManager:close(back)
-                                if not missed[c.key] then right = right + 1 end
-                                Cards.answer(st.boxes, c.key, true, os.time())
-                                nextCard()
-                            end },
-                        } },
-                        add_default_buttons = false,
-                    }
-                    UIManager:show(back)
-                end },
-            } },
-            add_default_buttons = false,
-        }
-        UIManager:show(front)
-    end
-    if #queue == 0 then
+    if #cards == 0 then
         UIManager:show(InfoMessage:new{ text = _("No cards are due. Come back tomorrow, or make some from a chapter."), timeout = 4 })
         return false
     end
-    nextCard()
+    local b = Cards.boxing()
+    require("gzreader_flashdeck").quiz(cards, { deck_name = title or _("Flashcards"), on_mark = b.on_mark, on_done = b.on_done })
     return true
+end
+
+--- This book's cards on the deck screen: flip through them; Quiz me quizzes them all (and
+--- moves them in the boxes as the review quiz does).
+function Cards.browse(ui, cards)
+    local props = ui.doc_props or {}
+    local b = Cards.boxing()
+    return require("gzreader_flashdeck").showCards(cards, { title = props.display_title or props.title or _("Flashcards"),
+        on_mark = b.on_mark, on_done = b.on_done })
 end
 
 ---------------------------------------------------------------- where it's offered
@@ -482,11 +478,16 @@ function Cards.menu(plugin, ui)
             UIManager:close(dialog); Cards.fromChapter(plugin, ui)
         end } }
     end
+    local props = ui.doc_props or {}
+    local book_cards = Cards.allCards(file)
     rows[#rows + 1] = { { text = T(_("Quiz me on this book (%1 due)"), #here), align = "left", enabled = #here > 0, callback = function()
-        UIManager:close(dialog); Cards.quiz(here)
+        UIManager:close(dialog); Cards.quiz(here, props.display_title or props.title)
     end } }
     rows[#rows + 1] = { { text = T(_("Quiz me on all my cards (%1 due)"), #all), align = "left", enabled = #all > 0, callback = function()
-        UIManager:close(dialog); Cards.quiz(all)
+        UIManager:close(dialog); Cards.quiz(all, _("All my cards"))
+    end } }
+    rows[#rows + 1] = { { text = T(_("See this book's cards (%1)"), #book_cards), align = "left", enabled = #book_cards > 0, callback = function()
+        UIManager:close(dialog); Cards.browse(ui, book_cards)
     end } }
     dialog = require("ui/widget/buttondialog"):new{ title = _("Flashcards"), title_align = "center", buttons = rows }
     UIManager:show(dialog)

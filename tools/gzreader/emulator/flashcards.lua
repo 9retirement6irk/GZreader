@@ -1,6 +1,8 @@
 -- Flashcards (gzreader_flashcards.lua): a book (GZ_EMU_BOOK), this chapter's
 -- text as it would be sent, cards made (the AI service's answer stood in
--- for) and saved, then the quiz: a card, its answer, Got it.
+-- for), checked on the Notes tab's deck screen and saved (its Why: line a
+-- callout in the note), then the quiz on the same quiz screen: a card, its
+-- answer and note, Got it; then See this book's cards.
 --   GZ_EMU_MODEL=scribe GZ_EMU_BOOK=<epub> GZ_EMU_TREE=<tree>/koreader run.sh flashcards.lua <out>
 -- Checks go to <out>/flashcards-checks.txt.
 local s = { start = 16 }
@@ -35,7 +37,7 @@ add({ fn = function(E)
     for _i, t in ipairs(require("gzreader_panel").bookTiles(reader().gzreader, reader())) do if t.id == "flashcards" then tile = t end end
     check(tile ~= nil, "the quick panel has Flashcards")
     require("gzreader_ai").ask = function(_p, q, cb)
-        cb("Q: In which month does the poem begin?\nA: April.\n\nQ: Who says she is no Russian?\nA: Marie.")
+        cb("Q: In which month does the poem begin?\nA: April.\nWhy: Its first words are April is the cruellest month.\n\nQ: Who says she is no Russian?\nA: Marie.")
     end
     tile.run()
 end, after = 3 })
@@ -50,7 +52,23 @@ add({ fn = function(E)
 end, after = 3 })
 add({ shot = "cards-2-preview" })
 add({ fn = function(E)
-    check(press(top(), "Save"), "the cards to check, then Save")
+    local w = top()
+    check(w and w.gz_deck and w.actions and w.actions[2].text == "Save" and #w.deck.cards == 2 and w.deck.cards[1].note,
+        "the cards to check on the deck screen (the first with its note), then Save")
+    w:onFlip()
+end, after = 2 })
+add({ shot = "cards-2b-preview-answer" })
+add({ fn = function(E)
+    local w = top()
+    local Notes = require("gzreader_notes")
+    local made
+    Notes.addNote = function(_p, content) made = content end
+    require("gzreader_memos").isConnected = function() return true end
+    local p = reader().gzreader
+    p.store.memos = p.store.memos or { server = "http://127.0.0.1:18090", token = "memos-test-token" }
+    w.actions[2].fn()
+    E.say("note", tostring(made))
+    check(made and made:find("April.\n\n> [!NOTE]\n> Its first words", 1, true), "Save: the note in Memos has the Why as a callout under the answer")
 end, after = 4 })
 add({ fn = function(E)
     local Cards = require("gzreader_flashcards")
@@ -58,14 +76,25 @@ add({ fn = function(E)
     Cards.quiz(Cards.dueCards(Cards.allCards(nil), Cards.state().boxes, os.time()))
 end, after = 3 })
 add({ shot = "cards-3-question" })
-add({ fn = function(E) press(top(), "Show answer") end, after = 3 })
+add({ fn = function(E)
+    check(top() and top().state ~= nil, "Quiz me: the Notes tab's quiz screen")
+    top():onPress()
+end, after = 3 })
 add({ shot = "cards-4-answer" })
 add({ fn = function(E)
-    press(top(), "Got it")
+    check(top().state.revealed, "Show answer")
+    top():onGotIt()
     local Cards = require("gzreader_flashcards")
     local n = 0
     for _k, b in pairs(Cards.state().boxes) do if b.box == 1 then n = n + 1 end end
     check(n == 1, "Got it: the card up a box")
+    top():onClose()
+    Cards.browse(reader(), Cards.allCards(reader().document.file))
+end, after = 3 })
+add({ shot = "cards-5-browse" })
+add({ fn = function(E)
+    local w = top()
+    check(w and w.gz_deck and not w.memo and #w.deck.cards == 2, "See this book's cards: the deck screen")
     local f = io.open(E.out .. "/flashcards-checks.txt", "w")
     f:write(table.concat(lines, "\n") .. "\n"); f:close()
 end, after = 2 })
