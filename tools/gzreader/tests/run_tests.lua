@@ -21085,6 +21085,40 @@ print("The device hub: joining with a code, checking in, the name and the update
         check(not cal_log:find("CAL-KEY-1", 1, true) and not cal_log:find("family.ics", 1, true), "no calendar's address in the log")
         plugin.store.calendar_feeds, Cal.checkFeed = keep_cal.feeds, keep_cal.check
 
+        -- Music: a Plex account's token kept at the hub (Plex's own sign-in, done in the manager's browser): the device signs in with it
+        local PlexM = require("gzreader_plex")
+        local PXP2 = PORT + 36
+        os.execute("python3 -I " .. PLUGIN .. "/../../tools/gzreader/tests/mock_plex.py " .. PXP2 .. " > " .. WORK .. "/hub-plex.log 2>&1 & echo $! > " .. WORK .. "/hub-plex.pid")
+        for _try = 1, 50 do
+            local pp = io.popen("curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:" .. PXP2 .. "/ctl/log"); local cc = pp:read("*a"); pp:close()
+            if cc == "200" then break end
+            socket.sleep(0.2)
+        end
+        local keep_plex = { tv = PlexM.TV, store = plugin.store.plex }
+        PlexM.TV, plugin.store.plex = "http://127.0.0.1:" .. PXP2, nil
+        check(Hub.ownSignIn(plugin, "plex") == nil, "not signed in to Plex here: nothing of it to send")
+        manager("/credentials/item", { person = me.id, service = "plex", label = "will",
+            sealed = Vault.sealItem(vault_key, me.id, { v = 1, service = "plex", token = "plex-token", username = "will" }) })
+        local told_plex = #told
+        checkIn()
+        local pst = plugin.store.plex or {}
+        check(pst.token == "plex-token" and pst.username == "will" and type(pst.server) == "table" and pst.server.name == "Home Server"
+            and #told == told_plex + 1 and has_name(told[#told].connected, "Music (Plex)"),
+            "a Plex account kept at the hub: the device signs in with its token and finds the account's server, as when signing in here")
+        check(Hub.managed(plugin).music == true and plugin:plexSettingsItems()[1].text == "Managed by your hub",
+            "…and Music is managed by the hub: its page says so")
+        local own_plex = Hub.ownSignIn(plugin, "plex")
+        check(own_plex and own_plex.token == "plex-token" and own_plex.username == "will" and Hub.hasSignIn(plugin, own_plex) == true,
+            "a device signed in to Plex can send it to the hub like the others")
+        checkIn()
+        check(#told == told_plex + 1, "nothing changed at the hub: not signed in to Plex again")
+        local plex_log = hubLog()
+        check(not plex_log:find("plex-token", 1, true), "the Plex token isn't in the log")
+        manager("/credentials/item/remove", { person = me.id, service = "plex" })
+        os.execute("kill $(cat '" .. WORK .. "/hub-plex.pid') 2>/dev/null")
+        PlexM.TV, plugin.store.plex = keep_plex.tv, keep_plex.store
+        hs.vault.done.plex, hs.vault.has.plex = nil, nil
+
         -- managed by the hub: a service whose sign-in the hub looks after says so, and its sign-in rows are greyed
         local managed = Hub.managed(plugin)
         check(managed.photos == true and managed.ai == true and managed.recipes == nil and managed.calendar == nil,

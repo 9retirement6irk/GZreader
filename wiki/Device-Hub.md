@@ -171,6 +171,17 @@ that person's connections by category down the side, as the Kindle's own
 setup page has them: Books, Notes, Photos, Recipes, House, Calendar, AI and
 Daily paper. A dot marks a category the hub keeps something for.
 
+**Music (Plex).** Under **Music**, press **Sign in with Plex**: Plex's
+own sign-in page opens in a window of its own; sign in there (with
+whatever Plex offers: password, Google, Apple…) and the window closes by
+itself. The hub page gets a token for the account from Plex and seals it
+here like any sign-in: neither the password nor the token reaches the hub
+readable. Each of the person's devices signs in to Plex with it at its next
+check-in and finds the account's server, as when signing in on the
+Kindle. (Allow pop-ups for the hub's page if the window doesn't open.) A
+token can also be pasted, and a Kindle already signed in to Plex can send
+its own (*Send sign-ins to the hub*).
+
 **Books is one library.** A device reads from BookOrbit *or* Grimmory, so
 the hub keeps one or the other for a person: Books asks which kind, and
 once one is saved the other isn't offered until you remove it.

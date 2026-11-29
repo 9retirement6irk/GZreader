@@ -66,14 +66,14 @@ local Hub = {
     NAME_LIMIT = 60,
     VAULT_RETRY = 60, -- a book is open: look again this often (seconds)
     -- Sign-ins this device can send to the hub (Books with Grimmory isn't one: its password isn't kept here).
-    SENDABLE = { "bookorbit", "memos", "immich", "mealie", "homeassistant", "caldav", "calendar_links", "ai_claude", "ai_openai" },
+    SENDABLE = { "bookorbit", "memos", "immich", "mealie", "homeassistant", "caldav", "calendar_links", "ai_claude", "ai_openai", "plex" },
     -- A sign-in's service at the hub -> what it's called here.
     SERVICE_NAMES = { grimmory = _("Books"), bookorbit = _("Books"), memos = _("Notes"), immich = _("Photos"),
         mealie = _("Recipes"), homeassistant = _("House"), caldav = _("Calendar"),
-        ai_claude = _("AI (Claude)"), ai_openai = _("AI (online service)"), calendar_links = _("Calendar links") },
+        ai_claude = _("AI (Claude)"), ai_openai = _("AI (online service)"), calendar_links = _("Calendar links"), plex = _("Music (Plex)") },
     -- Which part of GZreader a sign-in kept at the hub looks after (for "Managed by your hub").
     AREAS = { grimmory = "books", bookorbit = "books", memos = "notes", immich = "photos", mealie = "recipes", homeassistant = "house",
-        caldav = "calendar", ai_claude = "ai", ai_openai = "ai" },
+        caldav = "calendar", ai_claude = "ai", ai_openai = "ai", plex = "music" },
 }
 
 local function store(plugin) return type(plugin.store.hub) == "table" and plugin.store.hub or {} end
@@ -511,6 +511,9 @@ local function sameAsNow(plugin, d)
     if d.service == "caldav" then
         return at(s.caldav, d.server, "password", d.password) and s.caldav.username == d.username
     end
+    if d.service == "plex" then
+        return type(s.plex) == "table" and type(d.token) == "string" and s.plex.token == d.token and type(s.plex.server) == "table"
+    end
     if d.service == "calendar_links" then
         -- every link the hub keeps is here under the hub's name, and none that came from the hub earlier is left over
         local wanted = Hub.hubLinks(d)
@@ -639,6 +642,14 @@ function Hub.signIn(plugin, d)
     if type(d) ~= "table" then return false, "not a sign-in" end
     if d.service == "ai_claude" or d.service == "ai_openai" then return Hub.takeAiKey(plugin, d) end
     if d.service == "calendar_links" then return Hub.takeCalendarLinks(plugin, d) end
+    if d.service == "plex" then
+        -- a Plex account's token (from Plex's own sign-in, on the hub's page): the server is found as when signing in here
+        if type(d.token) ~= "string" or d.token == "" then return false, "no token" end
+        if sameAsNow(plugin, d) then return true end
+        local ok_p, a_p, b_p = pcall(function() return require("gzreader_music").plex(plugin):connect(d.token) end)
+        if ok_p and a_p then plugin:save(); return true end
+        return false, ok_p and type(b_p) == "string" and b_p or "refused"
+    end
     if type(d.server) ~= "string" then return false, "not a sign-in" end
     if sameAsNow(plugin, d) then return true end
     local function text(v) return type(v) == "string" and v or "" end
@@ -774,6 +785,11 @@ function Hub.ownSignIn(plugin, service)
         if type(s.bookorbit) ~= "table" or not str(s.bookorbit.api_key) or not str(s.server) then return nil end
         return { v = 1, service = service, server = s.server, api_key = s.bookorbit.api_key }
     end
+    if service == "plex" then
+        local p = type(s.plex) == "table" and s.plex or {}
+        if not str(p.token) then return nil end
+        return { v = 1, service = service, token = p.token, username = str(p.username) }
+    end
     if service == "calendar_links" then
         local links = {}
         for _i, f in ipairs(require("gzreader_calendar").feeds(plugin)) do
@@ -808,6 +824,7 @@ function Hub.sendable(plugin)
         if own then
             local site = host(own.server)
             if service == "calendar_links" then site = T(_("%1 calendars"), #own.links) end
+            if service == "plex" then site = own.username end
             out[#out + 1] = { service = service, name = Hub.SERVICE_NAMES[service], site = site, at_hub = has[service] == true }
         end
     end
@@ -850,7 +867,8 @@ function Hub.sendSignIns(plugin, services, opts, on_done)
         for _i, own in ipairs(wanted) do
             local sealed = Vault().sealItem(vault_key, data.person, own)
             if sealed then
-                bodies[#bodies + 1] = { service = own.service, label = own.server and (host(own.server):gsub("/.*$", "")) or (own.links and (#own.links .. " calendars")) or "Claude", sealed = sealed, replace = replace[own.service] and true or nil }
+                bodies[#bodies + 1] = { service = own.service, label = own.server and (host(own.server):gsub("/.*$", "")) or (own.links and (#own.links .. " calendars"))
+                    or (own.service == "plex" and (own.username or "Plex")) or "Claude", sealed = sealed, replace = replace[own.service] and true or nil }
             end
         end
         Async.run({ hub = true }, function()
@@ -977,6 +995,7 @@ local SIGN_IN_ROWS = {
     [_("Disconnect")] = true, [_("Disconnect from Memos")] = true, [_("Sign in")] = true, [_("Sign out")] = true,
     [_("Sign in with QR code")] = true, [_("Sign in by typing")] = true,
     [_("Connect to Grimmory by typing")] = true, [_("Connect to BookOrbit by typing")] = true, [_("Single sign-on (SSO)")] = true,
+    [_("Plex: sign in with a code")] = true, [_("Plex: sign in with QR code")] = true, [_("Sign out of Plex")] = true,
 }
 
 --- A service's settings page (`items`) as shown while the hub looks after

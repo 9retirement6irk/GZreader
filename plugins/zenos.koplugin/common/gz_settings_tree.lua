@@ -162,7 +162,7 @@ function M.accountsItems(opts)
             return books
         end)(),
         audiobooks,
-        opts.audio and iconFile({ text = _("Music"), mandatory = "Plex", sub_item_table_func = page("plexSettingsItems") },
+        opts.audio and iconFile({ text = _("Music"), mandatory = "Plex", mandatory_func = managedOr("music", "Plex"), sub_item_table_func = page("plexSettingsItems") },
             "tab_music", opts.plugin_root) or nil,
         row(_("Notes"), "Memos", "notesSettingsItems", "edit", "notes"),
         row(_("Calendar"), "CalDAV", "calendarSettingsItems", "calendar", "calendar"),

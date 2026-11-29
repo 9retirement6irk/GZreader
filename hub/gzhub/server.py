@@ -38,7 +38,7 @@ COOKIE = "gzhub_session"
 CODE_MINUTES = 15
 MAX_BODY = 64 * 1024
 NAME_LIMIT = 60
-VAULT_SERVICES = ("grimmory", "bookorbit", "memos", "immich", "mealie", "homeassistant", "caldav", "ai_claude", "ai_openai", "calendar_links")
+VAULT_SERVICES = ("grimmory", "bookorbit", "memos", "immich", "mealie", "homeassistant", "caldav", "ai_claude", "ai_openai", "calendar_links", "plex")
 # Sign-ins a person has only one of at a time (a device reads from one library).
 ONE_OF = {"grimmory": ("bookorbit",), "bookorbit": ("grimmory",)}
 HEX = re.compile(r"[0-9a-f]+")
@@ -138,10 +138,10 @@ class RequestHandler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Referrer-Policy", "no-referrer")
-        # (only the Credentials page runs a script: the hub's own file, talking to the hub alone)
+        # (only the Credentials page runs a script: the hub's own file, talking to the hub and to plex.tv for Plex's sign-in)
         self.send_header("Content-Security-Policy",
                          "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
-                         + ("; script-src 'self'; connect-src 'self'" if scripted else ""))
+                         + ("; script-src 'self'; connect-src 'self' https://plex.tv" if scripted else ""))
         for name, value in headers or []:
             self.send_header(name, value)
         self.end_headers()
