@@ -18,6 +18,7 @@ What's logged: one line per request (method, path without its query,
 status). Never a body, a cookie, a token or a code.
 """
 import hashlib
+import hmac
 import json
 import os
 import re
@@ -87,6 +88,18 @@ def clean_accounts(value):
     return out
 
 
+def sign_request(key, method, path, nonce, body):
+    """GZH1: a device's request, signed with the SHA-256 of its token (the hub keeps only that)."""
+    text = "GZH1 request\n%s\n%s\n%s\n%s" % (method, path, nonce, hashlib.sha256(body).hexdigest())
+    return hmac.new(key, text.encode(), hashlib.sha256).hexdigest()
+
+
+def sign_reply(key, nonce, status, body):
+    """GZH1: the hub's answer to a signed request, so the device knows it came from the hub it joined."""
+    text = "GZH1 reply\n%s\n%d\n%s" % (nonce, status, hashlib.sha256(body).hexdigest())
+    return hmac.new(key, text.encode(), hashlib.sha256).hexdigest()
+
+
 class Hub:
     """Everything one running hub shares between requests."""
 
@@ -147,6 +160,10 @@ class RequestHandler(BaseHTTPRequestHandler):
                          + ("; script-src 'self'; connect-src 'self' https://plex.tv" if scripted else ""))
         for name, value in headers or []:
             self.send_header(name, value)
+        signed = getattr(self, "signed", None)
+        if signed:
+            # (the answer to a signed request, signed back: the device takes it only from the hub it joined)
+            self.send_header("X-GZ-Proof", sign_reply(signed[0], signed[1], status, body))
         self.end_headers()
         self.finish_log(status)  # (before the body: whoever got the answer finds it in the log)
         if self.command != "HEAD":
@@ -167,7 +184,8 @@ class RequestHandler(BaseHTTPRequestHandler):
         if length < 0 or length > MAX_BODY:
             self.close_connection = True  # (not read: nothing more on this connection)
             return None
-        return self.rfile.read(length) if length else b""
+        self.raw_body = self.rfile.read(length) if length else b""
+        return self.raw_body
 
     def form(self):
         raw = self.read_body()
@@ -230,6 +248,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             path = path[len(config.prefix):] or "/"
         self.route = path
         self.query = {k: v[0] for k, v in parse_qs(parsed.query).items()}
+        self.signed, self.raw_body = None, b""  # (a connection kept open carries several requests: nothing from the one before)
         try:
             self.dispatch(path)
         except (BrokenPipeError, ConnectionResetError):
@@ -694,6 +713,18 @@ class RequestHandler(BaseHTTPRequestHandler):
             rev = db.set_paper_feeds(person["id"], data["sealed"], count)
             self.hub.log("paper: a person's own feeds were changed at the hub")
             return self.json(200, {"rev": rev})
+        if path == "/credentials/person-rekey":
+            # a new key for a person: everything of theirs sealed again under it, and their devices' copies of the old dropped
+            items = data.get("items")
+            feeds = data.get("feeds")
+            if (not person or not is_hex(data.get("wrapped"), 60) or not isinstance(items, dict)
+                    or not all(service in VAULT_SERVICES and is_hex(sealed, 30, 8192) for service, sealed in items.items())
+                    or not (feeds is None or is_hex(feeds, 29, paper.SEALED_LIMIT))):
+                return self.json(400, {"error": "bad_request"})
+            if not db.rekey_person(person["id"], data["wrapped"], items, feeds):
+                return self.json(409, {"error": "changed"})
+            self.hub.log("vault: a person was given a new key; their devices are handed it again")
+            return self.json(200, {})
         if path == "/credentials/item/remove":
             if not person or data.get("service") not in VAULT_SERVICES:
                 return self.json(400, {"error": "bad_request"})
@@ -730,7 +761,7 @@ class RequestHandler(BaseHTTPRequestHandler):
         if path == "/api/v1/vault" and get:
             return self.api_vault()
         if get:
-            dev = self.bearer_device()
+            dev = self.bearer_device(path)
             if not dev:
                 return self.json(401, {"error": "unknown_device"})
             return self.api_games(dev, path, True, {})
@@ -739,7 +770,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             return self.json(400, {"error": "bad_request"})
         if path == "/api/v1/enrol":
             return self.api_enrol(data)
-        dev = self.bearer_device()
+        dev = self.bearer_device(path)
         if not dev:
             return self.json(401, {"error": "unknown_device"})
         if path == "/api/v1/checkin":
@@ -806,13 +837,28 @@ class RequestHandler(BaseHTTPRequestHandler):
             return self.json(200, {"seq": seq})
         return self.json(404, {"error": "not_found"})
 
-    def bearer_device(self):
-        bearer = self.headers.get("Authorization") or ""
-        return self.hub.db.device_by_token(bearer[7:]) if bearer.startswith("Bearer ") and len(bearer) > 7 else None
+    def bearer_device(self, path=None):
+        """The device a request comes from: signed (GZH1, every GZreader from this one on; the token itself isn't sent),
+        or with its token (GZreaders before it). None for neither, a wrong signature, or a nonce sent before."""
+        auth = self.headers.get("Authorization") or ""
+        if auth.startswith("GZH1 "):
+            parts = auth[5:].strip().split(".")
+            if len(parts) != 3 or not parts[0].isdigit() or not is_hex(parts[1], 16, 64) or not is_hex(parts[2], 32, 32):
+                return None
+            dev = self.hub.db.device(int(parts[0]))
+            if not dev:
+                return None
+            key = bytes.fromhex(dev["token_hash"])
+            want = sign_request(key, self.command, path or "", parts[1], getattr(self, "raw_body", b"") or b"")
+            if not secrets.compare_digest(want, parts[2]) or not self.hub.db.use_nonce(dev["id"], parts[1]):
+                return None
+            self.signed = (key, parts[1])
+            return dev
+        return self.hub.db.device_by_token(auth[7:]) if auth.startswith("Bearer ") and len(auth) > 7 else None
 
     def api_vault(self):
         """A device asks for its person's sign-ins: its sealed copy of their vault key, and what's sealed under that."""
-        dev = self.bearer_device()
+        dev = self.bearer_device("/api/v1/vault")
         if not dev:
             return self.json(401, {"error": "unknown_device"})
         key = self.hub.db.device_key(dev["id"])

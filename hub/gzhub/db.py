@@ -10,7 +10,7 @@ import sqlite3
 import threading
 import time
 
-SCHEMA = 6
+SCHEMA = 7
 
 TABLES = """
 CREATE TABLE IF NOT EXISTS users (
@@ -141,6 +141,13 @@ CREATE TABLE IF NOT EXISTS papers (
     user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
     state TEXT NOT NULL,
     rev INTEGER NOT NULL
+);
+-- Signed requests (server.py, GZH1): each request's nonce, so none can be sent twice.
+CREATE TABLE IF NOT EXISTS device_nonces (
+    device_id INTEGER NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+    nonce TEXT NOT NULL,
+    at INTEGER NOT NULL,
+    PRIMARY KEY (device_id, nonce)
 );
 """
 
@@ -370,6 +377,43 @@ class Database:
             if self.person_key(user_id):
                 return False
             self.run("INSERT INTO person_keys (user_id, wrapped) VALUES (?, ?)", (user_id, wrapped))
+            return True
+
+    def use_nonce(self, device_id, nonce, keep=7 * 86400):
+        """A signed request's nonce, once: False when this device has sent it before (a request sent again)."""
+        now = int(time.time())
+        with self.lock:
+            self.run("DELETE FROM device_nonces WHERE at < ?", (now - keep,))
+            try:
+                self.run("INSERT INTO device_nonces (device_id, nonce, at) VALUES (?, ?, ?)", (device_id, nonce, now))
+            except sqlite3.IntegrityError:
+                return False
+            return True
+
+    def rekey_person(self, user_id, wrapped, items, feeds):
+        """A person's new vault key (sealed under the passphrase's key), with everything of theirs sealed again under it.
+
+        `items`: {service: sealed} for exactly the services they have; `feeds`: the paper feeds sealed again, or None
+        when they have none. Every device of theirs loses the old key (it's handed the new one again). False, and nothing
+        changed, when what was sent doesn't match what's kept."""
+        with self.lock:
+            have = {row["service"]: row for row in self.vault_items(user_id)}
+            if set(have) != set(items) or not self.person_key(user_id) or (feeds is None) != (self.paper_feeds(user_id)[0] is None):
+                return False
+            self.run("BEGIN")
+            try:
+                self.run("UPDATE person_keys SET wrapped = ? WHERE user_id = ?", (wrapped, user_id))
+                for service, sealed in items.items():
+                    self.run("UPDATE vault SET rev = rev + 1 WHERE id = 1")
+                    rev = self.one("SELECT rev FROM vault WHERE id = 1")["rev"]
+                    self.run("UPDATE vault_items SET sealed = ?, rev = ? WHERE user_id = ? AND service = ?", (sealed, rev, user_id, service))
+                if feeds is not None:
+                    self.run("UPDATE paper_feeds SET sealed = ?, rev = rev + 1 WHERE user_id = ?", (feeds, user_id))
+                self.run("UPDATE device_keys SET epk = NULL, wrapped = NULL WHERE device_id IN (SELECT id FROM devices WHERE user_id = ?)", (user_id,))
+                self.run("COMMIT")
+            except Exception:
+                self.run("ROLLBACK")
+                raise
             return True
 
     def device_key(self, device_id):

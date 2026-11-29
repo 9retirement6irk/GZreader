@@ -114,8 +114,12 @@ def main():
 
         def notice(words):
             """Wait for the page's notice to say `words` (an older notice can still be showing)."""
-            page.wait_for_function("(w) => { const n = document.getElementById('vault-notice'); return !!n && n.textContent.includes(w); }",
-                                   arg=words, timeout=60000)
+            try:
+                page.wait_for_function("(w) => { const n = document.getElementById('vault-notice'); return !!n && n.textContent.includes(w); }",
+                                       arg=words, timeout=60000)
+            except Exception:
+                print("  (waited for %r; the notice says %r; the page's errors: %r)" % (words, page.inner_text("#vault-notice"), problems))
+                raise
             return page.inner_text("#vault-notice")
 
         # two devices: mine with a key pair made now, Maya's still without one
@@ -167,9 +171,25 @@ def main():
             padlock()
             page.click("#vault-refresh")
 
+        def give_key(device_id):
+            """Hand a waiting Kindle its key the way a manager does: Give it the key…, check the key name, It says …"""
+            padlock()
+            page.click('[data-give="%d"]' % device_id)
+            asked = page.inner_text('[data-checking="%d"]' % device_id)
+            page.click('[data-matches="%d"]' % device_id)
+            notice("was handed the key")
+            return asked
+
         text = page.inner_text("#vault")
-        check("1 device was handed its person's key." in text and page.inner_text("#vault-padlock").strip() == "Unlocked",
-              "started: the padlock shows Unlocked, and the device that had sent a public key is handed its person's key")
+        check("1 Kindle is waiting for its key" in text and page.inner_text("#vault-padlock").strip() == "Unlocked"
+              and not vault_of(mine["token"])["key"],
+              "started: the padlock shows Unlocked, and the Kindle that had sent a public key waits: no key is handed without asking")
+        padlock()
+        fp = page.inner_text('#vault-pop [data-kindle="%d"]' % mine["device"]["id"]).split("waiting · ")[-1].strip()
+        asked = give_key(mine["device"]["id"])
+        check(fp in asked and "This device's key" in asked and vault_of(mine["token"])["key"],
+              "Give it the key…: the padlock asks whether the Kindle shows that key name, and hands it only after It says …")
+        page.keyboard.press("Escape")
         go(me, "books")
         check(page.locator("[data-view]:visible").count() == 1 and page.url.endswith("/users/%d?s=books" % me)
               and [c.inner_text().strip() for c in page.locator('[data-view="%d"] nav.side a' % me).all()]
@@ -285,11 +305,17 @@ def main():
         private2, public2 = page.evaluate(NEW_KEY_JS)
         Client(port).api("/api/v1/checkin", {"pubkey": public2}, hers["token"])
         look_for_kindles()
-        handed = notice("1 device was handed its person's key.")
+        waiting = notice("1 Kindle is waiting for its key")
+        padlock()
+        page.click('[data-give="%d"]' % hers["device"]["id"])
+        page.locator('[data-checking="%d"]' % hers["device"]["id"]).get_by_text("No: don't", exact=True).click()
+        check(waiting and page.locator('[data-give="%d"]' % hers["device"]["id"]).count() == 1 and not vault_of(hers["token"])["key"],
+              "a Kindle whose key name isn't the one on its screen: No: don't hands nothing")
+        give_key(hers["device"]["id"])
         go(maya, "notes")
         padlock()
-        check(handed and page.locator('#vault-pop [data-kindle="%d"] .ok' % hers["device"]["id"]).count() == 1,
-              "Look for new devices: Maya's device, which has now sent a key, is handed hers")
+        check(page.locator('#vault-pop [data-kindle="%d"] .ok' % hers["device"]["id"]).count() == 1,
+              "Look for new Kindles, then the key name checked: Maya's device, which has now sent a key, is handed hers")
         form = page.locator('form[data-person="%d"][data-service="memos"]' % maya)
         form.locator('[name="server"]').fill("memos.example.com")
         form.locator('[name="token"]').fill("MAYAS-MEMOS-TOKEN")
@@ -311,7 +337,7 @@ def main():
             kpriv, kpub = subprocess.run(["luajit", side, plugin, "keypair"], capture_output=True, text=True, check=True).stdout.split()
             _s, kindle = Client(port).api("/api/v1/enrol", {"code": code_for(me), "name": "Real Kindle", "model": "Kindle 4", "version": "1", "pubkey": kpub})
             look_for_kindles()
-            notice("1 device was handed its person's key.")
+            give_key(kindle["device"]["id"])
             dump = os.path.join(tmp.name, "kindle-vault.json")
             with open(dump, "w") as handle:
                 json.dump(vault_of(kindle["token"]), handle)
@@ -413,6 +439,35 @@ def main():
             page.locator('[data-view="%d"] [data-item="mealie"]' % me).get_by_text("Remove", exact=True).click()
             notice("Removed from the hub")
             page.locator('[data-view="%d"] [data-item="mealie"]' % me).wait_for(state="detached")
+
+            # a new key for a person (a Kindle of theirs lost): everything sealed again, every Kindle handed it again
+            before = vault_of(kindle["token"])
+            go(me, "account")
+            page.click('[data-rekey-start="%d"]' % me)
+            page.click('[data-rekey-go="%d"]' % me)
+            notice("has a new key")
+            after = vault_of(kindle["token"])
+            check(after["key"] is None and vault_of(mine["token"])["key"] is None and vault_of(hers["token"])["key"],
+                  "a new key: every Kindle of that person loses its copy (another person's keeps theirs)")
+            go(me, "photos")
+            check("photos.example.com" in page.inner_text('[data-panel="%d:photos"]' % me), "…and the page still opens their sign-ins, under the new key")
+            give_key(kindle["device"]["id"])
+            fresh = vault_of(kindle["token"])
+            with open(dump, "w") as handle:
+                json.dump(fresh, handle)
+            out = subprocess.run(["luajit", side, plugin, "open", kpriv, kpub, dump], capture_output=True, text=True)
+            lines = [json.loads(line) for line in out.stdout.splitlines() if line.startswith("{")]
+            check(out.returncode == 0 and {"v": 1, "service": "immich", "server": "https://photos.example.com", "key": SECRET2} in lines
+                  and fresh["items"][0]["sealed"] != before["items"][0]["sealed"],
+                  "handed the new key, the Kindle opens everything again: sealed anew " + (out.stdout + out.stderr)[:160])
+            stale = dict(fresh, key=before["key"])  # (a copy of the old key, as a lost Kindle has it)
+            with open(dump, "w") as handle:
+                json.dump(stale, handle)
+            out = subprocess.run(["luajit", side, plugin, "open", kpriv, kpub, dump], capture_output=True, text=True)
+            check(not [line for line in out.stdout.splitlines() if line.startswith("{")], "…and the old key opens none of what's kept now")
+            os.remove(dump)
+            give_key(mine["device"]["id"])  # (and the other Kindle of theirs, checked the same way)
+            page.keyboard.press("Escape")
         else:
             print("  (no luajit or no gzreader_hubvault.lua here: the browser-to-Kindle check was skipped)")
 

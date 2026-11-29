@@ -253,7 +253,9 @@ local function rawRequest(method, full_url, opts)
     else
         socketutil:set_timeout(socketutil.LARGE_BLOCK_TIMEOUT, socketutil.LARGE_TOTAL_TIMEOUT)
     end
-    local pooled = Pool.on and not Pool.broken and not opts.sink
+    -- (opts.create: a connection of the caller's, e.g. one that checks the certificate (gzreader_tls.lua): used as it is,
+    -- never kept, never through the request helper, and no redirect followed)
+    local pooled = Pool.on and not Pool.broken and not opts.sink and not opts.create
     local scheme = full_url:match("^(%a+)://")
     scheme = scheme and scheme:lower()
     if pooled and (scheme == "https" or scheme == "http") then
@@ -278,6 +280,7 @@ local function rawRequest(method, full_url, opts)
             source = body and ltn12.source.string(body) or nil,
             sink = sink,
             redirect = false, -- (followed below, without the sign-in to other servers)
+            create = opts.create,
         }
         if helper_port and not direct then
             local h2 = {}
@@ -336,7 +339,7 @@ local function rawRequest(method, full_url, opts)
     socketutil:reset_timeout()
     pcall(function() require("gzreader_net").touch() end)
     local ms = math.floor((socket.gettime() - t0) * 1000)
-    if pcall_ok and follows and Api.REDIRECTS[code] and type(resp_headers) == "table" and resp_headers["location"]
+    if pcall_ok and follows and not opts.create and Api.REDIRECTS[code] and type(resp_headers) == "table" and resp_headers["location"]
             and (opts._hops or 0) < Api.MAX_REDIRECTS then
         local next_url = url.absolute(full_url, (tostring(resp_headers["location"]):gsub("%s", "")))
         local from, to = Api.originOf(full_url), Api.originOf(next_url)

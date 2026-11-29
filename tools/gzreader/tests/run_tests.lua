@@ -20652,6 +20652,59 @@ print("The device hub: joining with a code, checking in, the name and the update
     for _i, pth in ipairs(require("gzreader_secrets").PATHS) do if pth[1] == "hub" and pth[2] == "token" then found = true end end
     check(found, "the hub's token is kept with the other sign-ins, off the USB drive")
 
+    -- never in the clear: https (its certificate checked), or plain http only to this device itself
+    check(Hub.secureServer("https://hub.example.com") and Hub.secureServer("http://127.0.0.1:8377") and Hub.secureServer("http://localhost:1")
+        and not Hub.secureServer("http://10.0.0.5:8377") and not Hub.secureServer("http://hub.example.com") and not Hub.secureServer("http://127.0.0.1.example.com")
+        and not Hub.secureServer(nil) and not Hub.secureServer("hub.example.com"),
+        "the hub only over https: plain http only to 127.0.0.1 or localhost (nothing leaves the device)")
+    do
+        local Api, Tls = require("gzreader_api"), require("gzreader_tls")
+        local real_raw, real_create = Api.rawRequest, Tls.create
+        local calls, made_for = {}, {}
+        Api.rawRequest = function(method, url, opts) calls[#calls + 1] = { method = method, url = url, opts = opts }; return nil, nil, nil, "test" end
+        local code, why = Hub.request("POST", "http://10.0.0.5:8377", "/api/v1/checkin", { a = 1 }, { id = 4, token = "gzh_SECRET" })
+        check(code == nil and why == "not_https" and #calls == 0, "an http:// hub on the network: nothing is sent at all (not the request, not its signature)")
+        local ok_c, msg = Hub.connect(plugin, "http://10.0.0.5:8377", "ABCD-EFGH")
+        check(not ok_c and msg:find("https://", 1, true) and #calls == 0, "…and joining one is refused, before anything is sent: " .. tostring(msg))
+        -- https: the connection is the one that checks the certificate, for the hub's host; no checked connection, nothing sent
+        Tls.create = function(h) made_for[#made_for + 1] = h; return nil, "can't check certificates" end
+        code, why = Hub.request("GET", "https://hub.example.com:8443/hub", "/api/v1/vault", nil, { id = 4, token = "gzh_SECRET" })
+        check(code == nil and why == "certificate" and made_for[1] == "hub.example.com" and #calls == 0,
+            "https: no certificate check to be had, nothing sent (" .. tostring(made_for[1]) .. ")")
+        local checked = function() end
+        Tls.create = function(h) made_for[#made_for + 1] = h; return checked end
+        local nonce_seen, body_seen
+        Api.rawRequest = function(method, url, opts)
+            calls[#calls + 1] = { method = method, url = url, opts = opts }
+            body_seen = opts.raw_body
+            nonce_seen = (opts.headers.Authorization or ""):match("^GZH1 4%.(%x+)%.")
+            local reply = '{"ok":true}'
+            local Sp = require("gzreader_spake")
+            local proof = Sp.hex(Sp.hmac(Sp.sha256("gzh_SECRET"), "GZH1 reply\n" .. tostring(nonce_seen) .. "\n200\n" .. Sp.hex(Sp.sha256(reply))))
+            return 200, reply, { ["x-gz-proof"] = proof }, "200"
+        end
+        code, why = Hub.request("POST", "https://hub.example.com/hub", "/api/v1/checkin", { battery = 50 }, { id = 4, token = "gzh_SECRET" })
+        local sent = calls[#calls]
+        local auth = sent.opts.headers.Authorization
+        check(code == 200 and type(why) == "table" and why.ok == true and sent.opts.create == checked and sent.url == "https://hub.example.com/hub/api/v1/checkin"
+            and not auth:find("gzh_SECRET", 1, true) and not (sent.opts.raw_body or ""):find("gzh_SECRET", 1, true)
+            and auth == "GZH1 4." .. nonce_seen .. "." .. Hub.signRequest("gzh_SECRET", "POST", "/api/v1/checkin", nonce_seen, body_seen),
+            "a request to the hub: over the checked connection, signed (the token itself is never in it), and the signed answer taken")
+        -- an answer the hub didn't sign (or signed for another request): not taken
+        Api.rawRequest = function(method, url, opts)
+            calls[#calls + 1] = { method = method, url = url, opts = opts }
+            return 200, '{"vault":{"key":true}}', { ["x-gz-proof"] = string.rep("0", 64) }, "200"
+        end
+        code, why = Hub.request("POST", "https://hub.example.com", "/api/v1/checkin", { battery = 50 }, { id = 4, token = "gzh_SECRET" })
+        check(code == nil and why == "not_our_hub", "an answer not signed by the hub this device joined: not taken")
+        Api.rawRequest = function(method, url, opts) return 200, "{}", {}, "200" end
+        code, why = Hub.request("GET", "https://hub.example.com", "/api/v1/vault", nil, { id = 4, token = "gzh_SECRET" })
+        check(code == nil and why == "not_our_hub", "…nor one with no signature at all")
+        check(Hub.unsafeWhy("not_https"):find("https://", 1, true) and Hub.unsafeWhy("certificate") and Hub.unsafeWhy("not_our_hub") and Hub.unsafeWhy("unreachable") == nil,
+            "Check in now says why nothing was sent or taken")
+        Api.rawRequest, Tls.create = real_raw, real_create
+    end
+
     -- what the hub is told about accounts: names, never what signs in
     plugin.store.memos = { server = "https://memos.example.com", token = "MEMOS-SECRET-TOKEN", user = "Will" }
     plugin.store.immich = { server = "https://photos.example.com", key = "IMMICH-SECRET-KEY", user = "Will" }

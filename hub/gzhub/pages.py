@@ -57,6 +57,9 @@ main .iconbtn { color: var(--ink); background: var(--paper); border: 1px solid v
 .pop button.plain, .pop button { width: 100%; }
 .pop .iconbtn { width: 36px; height: 36px; color: #2e211b; border: 1px solid #c9a96e; background: transparent; }
 .pop .tools { margin: 6px 0 0; }
+.pop .check { padding: 8px 10px; border-radius: 6px; background: #fffaf0; }
+.pop .check .tools button { width: auto; }
+[data-rekey]:empty { display: none; }
 main { max-width: 1200px; margin: 0 auto; padding: 26px 28px 48px; }
 h1 { font-size: 30px; margin: 0; }
 h2 { font-size: 20px; margin: 0 0 8px; }
@@ -487,6 +490,9 @@ def account_panel(config, user, csrf, entry):
                  % (escape(config.prefix), hidden(csrf), escape(config.oidc_name), escape(config.oidc_name)))
     if user["is_admin"] and person["id"] != user["id"]:
         body += '<p class="note">Removing a person removes their Kindles from the hub.</p>'
+    if user["is_admin"]:
+        # (a new key for this person, when one of their Kindles may be in other hands: the vault's script, unlocked)
+        body += '<div class="card" data-rekey="%d"></div>' % person["id"]
     return body
 
 
