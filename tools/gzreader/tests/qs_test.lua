@@ -96,8 +96,8 @@ BROADCAST = nil; finale(pages).on_apply({}); check(BROADCAST == nil, "…once")
 connect.reset_selection = nil
 how.on_apply({ device = true })
 check(connect.title == "What do you want to set up?" and connect.choice_type == "checkbox" and connect.reset_selection == true
-    and idsOf(connect) == "grimmory,bookorbit,memos,house,immich,mealie,calendar" and connect.description:match("tick one"),
-    "on this device: tick boxes for Grimmory, BookOrbit, Memos, Home Assistant, Immich, Mealie, Calendar (Plex only where audio plays) " .. idsOf(connect))
+    and idsOf(connect) == "grimmory,bookorbit,memos,house,immich,mealie,calendar,hub" and connect.description:match("tick one"),
+    "on this device: tick boxes for Grimmory, BookOrbit, Memos, Home Assistant, Immich, Mealie, Calendar and the device hub (Plex only where audio plays) " .. idsOf(connect))
 check(connect.choices[1].text:match("^Grimmory: ") and connect.choices[4].text:match("^Home Assistant: "), "…each says what it gives")
 local sel = connect.on_toggle({ grimmory = true, memos = true }, "grimmory")
 check(sel.grimmory and sel.memos, "ticking Grimmory: ticked")

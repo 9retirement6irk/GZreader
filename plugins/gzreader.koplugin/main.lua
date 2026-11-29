@@ -1740,6 +1740,11 @@ function Grimmory:recipesSettingsItems()
     return require("gzreader_recipes").settingsItems(self)
 end
 
+--- Settings → Accounts and services → Device hub.
+function Grimmory:hubSettingsItems()
+    return require("gzreader_hub").settingsItems(self)
+end
+
 function Grimmory:onGzLauncherContinue() dispatch("open_previous_document") end
 function Grimmory:onGzLauncherSearch() dispatch("file_search") end
 function Grimmory:onGzLauncherHistory() dispatch("history") end
@@ -2079,6 +2084,8 @@ function Grimmory:onNetworkConnected()
     UIManager:scheduleIn(6, function() pcall(require("gzreader_shelfsync").run, self) end)
     -- your shelves: changes made here sent, the shelves kept again (at most every 30 min)
     UIManager:scheduleIn(8, function() pcall(require("gzreader_shelves").sync, self) end)
+    -- the device hub, when joined: a check-in (at most every 30 min)
+    UIManager:scheduleIn(9, function() pcall(require("gzreader_hub").onNetworkConnected, self) end)
     -- the Immich album's pictures (sleep screen, wallpaper), when used (at most every 6 h)
     UIManager:scheduleIn(12, function() pcall(require("gzreader_immich").onNetworkConnected, self) end)
     -- the calendar, when it's the sleep screen (if its events are over an hour old)

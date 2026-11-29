@@ -715,8 +715,8 @@ print("Setup on this device: the services to tick, and the list after the guide"
     local Setup = require("gzreader_setupdevice")
     local ids = {}
     for _i, s in ipairs(Setup.SERVICES) do ids[#ids + 1] = s.id end
-    check(table.concat(ids, ",") == "grimmory,bookorbit,plex,memos,house,immich,mealie,calendar",
-        "the services, in the order asked: Grimmory, BookOrbit, Plex, Memos, Home Assistant, Immich, Mealie, Calendar")
+    check(table.concat(ids, ",") == "grimmory,bookorbit,plex,memos,house,immich,mealie,calendar,hub",
+        "the services, in the order asked: Grimmory, BookOrbit, Plex, Memos, Home Assistant, Immich, Mealie, Calendar, the device hub")
     local sel = Setup.exclusive({ grimmory = true, bookorbit = true, plex = true }, "bookorbit")
     check(sel.bookorbit and sel.grimmory == nil and sel.plex, "one book server: ticking BookOrbit unticks Grimmory, nothing else")
     sel = Setup.exclusive({ grimmory = true, bookorbit = true }, "grimmory")
@@ -20546,6 +20546,166 @@ print("Memos: single sign-on from the setup page; the Kindle makes an access tok
     plugin.store.memos = saved_memos
     require("gzreader_notes").notes = saved_notes
     if saved_cache then local o = io.open(cache, "wb"); if o then o:write(saved_cache); o:close() end else os.remove(cache) end
+end)()
+
+print("The device hub: joining with a code, checking in, the name and the update switch both ways")
+;(function()
+    local Hub = require("gzreader_hub")
+    local Upd = require("gzreader_update")
+    local HP = PORT + 34
+    local SERVER = "http://127.0.0.1:" .. HP
+    local REPO = PLUGIN .. "/../.."
+    local jar = WORK .. "/hub-cookies.txt"
+    os.execute("rm -rf '" .. WORK .. "/hub-data' '" .. jar .. "'")
+    -- the real hub (hub/gzhub), on its own port, with its own data folder
+    os.execute("cd '" .. REPO .. "/hub' && HUB_DATA='" .. WORK .. "/hub-data' HUB_HOST=127.0.0.1 HUB_PORT=" .. HP
+        .. " PYTHONDONTWRITEBYTECODE=1 python3 -m gzhub > '" .. WORK .. "/hub.log' 2>&1 & echo $! > '" .. WORK .. "/hub.pid'")
+    for _try = 1, 50 do
+        local pp = io.popen("curl -s -o /dev/null -w '%{http_code}' " .. SERVER .. "/healthz"); local cc = pp:read("*a"); pp:close()
+        if cc == "200" then break end
+        socket.sleep(0.2)
+    end
+    -- the owner at the portal: curl with a cookie jar
+    local function portal(args)
+        local pp = io.popen("curl -s -b '" .. jar .. "' -c '" .. jar .. "' " .. args); local out = pp:read("*a"); pp:close()
+        return out
+    end
+    local function csrf() return (portal(SERVER .. "/"):match('name="csrf" value="([^"]+)"')) or "" end
+    local function newCode()
+        return portal("--data-urlencode 'csrf=" .. csrf() .. "' " .. SERVER .. "/devices/add"):match('class="code">([%u%d%-]+)<')
+    end
+    local function act(id, what, extra) portal("-o /dev/null --data-urlencode 'csrf=" .. csrf() .. "' " .. (extra or "") .. " " .. SERVER .. "/devices/" .. id .. "/" .. what) end
+    portal("-o /dev/null --data-urlencode 'username=will' --data-urlencode 'password=a long password' --data-urlencode 'password2=a long password' " .. SERVER .. "/setup")
+    local function hubLog() require("gzreader_log").flush(); local lf = io.open(WORK .. "/gzreader.log", "rb"); local t = lf and lf:read("*a") or ""; if lf then lf:close() end; return t end
+
+    local kept = { hub = plugin.store.hub, install = gsettings.gzreader_update_install, memos = plugin.store.memos, immich = plugin.store.immich,
+        timer = Upd._auto_timer, scheduled = UI.scheduled }
+    plugin.store.hub = nil
+    gsettings.gzreader_update_install = nil
+    UI.scheduled = {}
+
+    -- addresses and names
+    check(Hub.normalizeServer(" hub.example.com/ ") == "https://hub.example.com" and Hub.normalizeServer("http://10.0.0.5:8377") == "http://10.0.0.5:8377"
+        and Hub.normalizeServer("https://example.com/hub/") == "https://example.com/hub" and Hub.normalizeServer("https://example.com/hub/login") == "https://example.com/hub"
+        and Hub.normalizeServer("ftp://x") == nil and Hub.normalizeServer("") == nil and Hub.normalizeServer("a b@c") == nil,
+        "the hub's address: https unless typed, a path kept (a hub under /hub), a pasted page's address trimmed")
+    check(Hub.cleanName("  Kitchen\nKindle ") == "Kitchen Kindle" and Hub.cleanName("   ") == nil and #Hub.cleanName(string.rep("é", 60)) == 60
+        and Hub.cleanName("a" .. string.rep("é", 40)) == "a" .. string.rep("é", 29),
+        "a device name: one line, at most 60 bytes, never cut through a letter")
+    check(not Hub.connected(plugin) and Hub.name(plugin):match("·") ~= nil, "not joined: the device goes by its model and id")
+    local found = false
+    for _i, pth in ipairs(require("gzreader_secrets").PATHS) do if pth[1] == "hub" and pth[2] == "token" then found = true end end
+    check(found, "the hub's token is kept with the other sign-ins, off the USB drive")
+
+    -- what the hub is told about accounts: names, never what signs in
+    plugin.store.memos = { server = "https://memos.example.com", token = "MEMOS-SECRET-TOKEN", user = "Will" }
+    plugin.store.immich = { server = "https://photos.example.com", key = "IMMICH-SECRET-KEY", user = "Will" }
+    local report = Hub.report(plugin)
+    local as_text = json.encode(report)
+    local seen = {}
+    for _i, acc in ipairs(report.accounts) do seen[acc.service] = acc end
+    check(seen.notes and seen.notes.host == "memos.example.com" and seen.notes.user == "Will" and seen.photos and seen.photos.host == "photos.example.com"
+        and not as_text:find("SECRET", 1, true) and report.version == Update.currentVersion() and type(report.name) == "string" and report.auto_update == false,
+        "a check-in's report: name, version, the switch, each account's service, server and user; no key or token")
+
+    -- joining
+    local joined, err = Hub.connect(plugin, "", "ABCD-EFGH")
+    check(joined == nil and err == "Enter the hub's address.", "no address: asked for")
+    joined, err = Hub.connect(plugin, "http://127.0.0.1:1", "ABCD-EFGH")
+    check(joined == nil and err == "Couldn't reach a hub at that address.", "nothing there: said so")
+    joined, err = Hub.connect(plugin, "http://127.0.0.1:" .. PORT, "ABCD-EFGH")
+    check(joined == nil and tostring(err):find("doesn't look like a GZreader hub", 1, true), "another server there: not a hub (" .. tostring(err) .. ")")
+    joined, err = Hub.connect(plugin, SERVER, "ZZZZ-ZZZZ")
+    check(joined == nil and tostring(err):find("didn't take that code", 1, true) and not Hub.connected(plugin), "a wrong code: refused, nothing kept")
+    local pcode = newCode()
+    joined, err = Hub.connect(plugin, SERVER, " " .. pcode:lower() .. " ")
+    local hs = plugin.store.hub or {}
+    check(joined == true and hs.server == SERVER and tostring(hs.token):match("^gzh_") and hs.id and hs.owner == "will" and hs.name == report.name,
+        "the portal's code (typed in small letters): joined, with a token of this device's own " .. tostring(err))
+    local pg = portal(SERVER .. "/")
+    check(pg:find(report.name, 1, true) and pg:find("just now", 1, true), "the portal lists the device under its name, last seen just now")
+    joined = Hub.connect(plugin, SERVER, pcode)
+    check(joined == nil, "the code worked once")
+    plugin.store.hub = hs
+
+    -- checking in
+    local done, why
+    hs.at = os.time()
+    Hub.checkin(plugin, nil, function(o, w) done, why = o, w end)
+    check(done == false and why == "recent", "checked in a moment ago: not again for " .. (Hub.CHECK_EVERY / 60) .. " minutes")
+    Hub.checkin(plugin, { force = true }, function(o, w) done, why = o, w end)
+    pg = portal(SERVER .. "/")
+    check(done == true and pg:find("Notes: Memos · Will · memos.example.com", 1, true) and pg:find("Photos: Immich · Will · photos.example.com", 1, true)
+        and not pg:find("SECRET", 1, true), "a check-in: the portal shows which accounts are connected " .. tostring(why))
+
+    -- the hub renames it and turns the update switch on: applied at the next check-in
+    act(hs.id, "rename", "--data-urlencode 'name=Kitchen Kindle'")
+    act(hs.id, "auto-update", "--data-urlencode 'on=1'")
+    Hub.checkin(plugin, { force = true }, function(o) done = o end)
+    check(done == true and plugin.store.hub.name == "Kitchen Kindle" and Hub.name(plugin) == "Kitchen Kindle" and Upd.autoInstallEnabled() == true,
+        "renamed and switched on at the hub: the device takes the name and Install updates automatically")
+    -- changed on the device: the hub takes it
+    check(Hub.rename(plugin, "  Will's\nKindle ") and plugin.store.hub.name == "Will's Kindle" and plugin.store.hub.changed.name == true, "renamed on the device: marked to send")
+    Upd.setAutoInstall(false)
+    Hub.changed(plugin, "auto_update")
+    act(hs.id, "rename", "--data-urlencode 'name=Set at the hub meanwhile'")
+    Hub.checkin(plugin, { force = true }, function(o) done = o end)
+    pg = portal(SERVER .. "/")
+    check(done == true and plugin.store.hub.name == "Will's Kindle" and pg:find("Will&#x27;s Kindle", 1, true) and not pg:find("Set at the hub meanwhile", 1, true)
+        and Upd.autoInstallEnabled() == false and pg:find("Install updates automatically: <strong>off</strong>", 1, true)
+        and next(plugin.store.hub.changed) == nil, "changed on both sides: the device's own change wins, and the hub shows it")
+    check(not Hub.rename(plugin, "   ") and plugin.store.hub.name == "Will's Kindle", "an empty name isn't one")
+
+    -- the Settings page
+    local rows = Hub.settingsItems(plugin)
+    local name_row
+    for _i, r in ipairs(rows) do if r.text == "Device name" then name_row = r end end
+    check(rows[1].text_func() == "Connected: 127.0.0.1:" .. HP .. " · will" and rows[2].text_func():match("^Checked in") and name_row
+        and name_row.mandatory_func() == "Will's Kindle" and rows[#rows].text == "Disconnect",
+        "Settings → Accounts and services → Device hub: the hub, the last check-in, the device's name to change, Disconnect")
+    local lt = hubLog()
+    check(lt:find("hub: joined", 1, true) and lt:find("hub: checked in", 1, true) and not lt:find(hs.token, 1, true) and not lt:find(pcode, 1, true)
+        and not lt:find("SECRET", 1, true), "the log has the joining and the check-ins, but no token or code")
+
+    -- taken out at the hub: the device notices and forgets it
+    act(hs.id, "remove")
+    Hub.checkin(plugin, { force = true }, function(o, w) done, why = o, w end)
+    check(done == false and why == "removed" and plugin.store.hub == nil, "removed at the hub: the next check-in says so and the device disconnects")
+    rows = Hub.settingsItems(plugin)
+    check(rows[1].text == "Not connected to a hub" and rows[2].text == "Connect with QR code" and rows[3].text == "Connect by typing", "…and Settings offers to connect again")
+    Hub.checkin(plugin, { force = true }, function(o, w) done, why = o, w end)
+    check(done == false and why == "not_connected", "not joined: nothing is sent")
+
+    -- the setup page's Hub tab
+    local url = startPairing()
+    local c, html = phone("'" .. url .. "'")
+    local sect = html and html:match('<section id="devicehub".-</section>') or ""
+    check(c == 200 and html:find('data-tab="devicehub">Hub', 1, true) and sect:find('name="server"', 1, true) and sect:find('name="code"', 1, true)
+        and sect:find("never a password, key or token", 1, true), "the setup page has a Hub tab: the address, the code, and what the hub gets")
+    c, html = phone("-L --data-urlencode 'server=" .. SERVER .. "' --data-urlencode 'code=ZZZZ-ZZZZ' '" .. url .. "/devicehub'")
+    check(c == 200 and html:find("take that code", 1, true) and not Hub.connected(plugin), "the page, a wrong code: said so")
+    c, html = phone("-L --data-urlencode 'server=" .. SERVER .. "' --data-urlencode 'code=" .. newCode() .. "' '" .. url .. "/devicehub'")
+    check(c == 200 and html:find("Joined the hub as", 1, true) and Hub.connected(plugin), "the page, the portal's code: joined")
+    c, html = phone("-L --data-urlencode 'name=Bedside Kindle' '" .. url .. "/devicehub/name'")
+    pg = portal(SERVER .. "/")
+    check(c == 200 and html:find("Bedside Kindle", 1, true) and Hub.name(plugin) == "Bedside Kindle" and pg:find("Bedside Kindle", 1, true),
+        "the page renames the device, and the hub has the name at once")
+    c, html = phone("-L --data-urlencode 'x=1' '" .. url .. "/devicehub/disconnect'")
+    pg = portal(SERVER .. "/")
+    check(c == 200 and html:find("Disconnected from the hub", 1, true) and not Hub.connected(plugin) and pg:find("No device has joined yet", 1, true),
+        "the page disconnects: the hub's list is empty again")
+    screen.on_cancel()
+
+    -- the setup guide's "set up on this device" list offers it
+    local Setup = require("gzreader_setupdevice")
+    local in_list = false
+    for _i, ch in ipairs(Setup.choices(plugin)) do if ch.id == "hub" and ch.text:match("^Device hub: ") and ch.checked == false then in_list = true end end
+    check(in_list and not Setup.isConnected(plugin, "hub"), "the setup guide's list of services has the device hub, unticked until joined")
+
+    os.execute("kill $(cat '" .. WORK .. "/hub.pid') 2>/dev/null")
+    plugin.store.hub, plugin.store.memos, plugin.store.immich = kept.hub, kept.memos, kept.immich
+    gsettings.gzreader_update_install = kept.install
+    Upd._auto_timer, UI.scheduled = kept.timer, kept.scheduled
 end)()
 
 print("The mock BookOrbit server answers as the real one does, and the probe script (mock_bookorbit_test.py)")

@@ -995,7 +995,15 @@ function Update.menuItems()
             help_text = _("When a check finds an update, GZreader downloads and installs it and restarts by itself, without asking. Only while Home or the Downloads tab is on screen: never in a book, in another tab, or while something downloads or plays. Needs Check automatically once a day."),
             enabled_func = function() return Update.autoCheckEnabled() end,
             checked_func = function() return Update.autoInstallEnabled() end,
-            callback = function() Update.setAutoInstall(not Update.autoInstallEnabled()) end,
+            callback = function()
+                Update.setAutoInstall(not Update.autoInstallEnabled())
+                -- (changed here, by hand: the device hub, when joined, is told at the next check-in)
+                pcall(function()
+                    local fm = require("apps/filemanager/filemanager").instance
+                    local gz = fm and fm.gzreader
+                    if gz then require("gzreader_hub").changed(gz, "auto_update") end
+                end)
+            end,
         },
         {
             text = _("Test builds"),

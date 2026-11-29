@@ -160,7 +160,21 @@ function M.accountsItems(opts)
             "tab_recipes", opts.plugin_root) or nil,
         -- GZreader: the daily paper (its feeds, fetched once a day; read on Home: the owner, 2026-11-18)
         row(_("Daily paper"), _("Feeds"), "dailySettingsItems", "history"),
-    }, 9)
+        -- GZreader: the device hub (a server of the owner's own the household's GZreaders check in to)
+        -- (devices check in over Wi-Fi: not on a Kindle without it)
+        opts.wifi and (function()
+            local hub = row(_("Device hub"), nil, "hubSettingsItems", "sync")
+            hub.mandatory_func = function()
+                local g = opts.gzreader and opts.gzreader()
+                local ok, name = pcall(function()
+                    local Hub = require("gzreader_hub")
+                    return Hub.connected(g) and Hub.name(g) or nil
+                end)
+                return ok and name or _("Not connected")
+            end
+            return hub
+        end)() or nil,
+    }, 10)
 end
 
 --- Software update's value: the version waiting, if one is known.

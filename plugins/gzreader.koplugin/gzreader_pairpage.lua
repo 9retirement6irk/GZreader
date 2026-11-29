@@ -370,6 +370,36 @@ local function houseSection(st, base)
 end
 
 -- Mealie (the Recipes tab): an API token, or single sign-on.
+-- The device hub (gzreader_hub.lua; the wiki's Device hub page).
+local function deviceHubSection(st, base)
+    local h = st.devicehub
+    if not h then return "" end
+    local parts = { '<section id="devicehub" class="tab"><h2>Device hub</h2>',
+        '<p class="what">A GZreader hub is a small server of your own that the GZreaders of a household check in to: its page lists each device with its name, when it was last seen and what it\'s connected to.</p>' }
+    if h.connected then
+        parts[#parts + 1] = status(true, "Joined <b>" .. esc(h.host or "?") .. "</b> as <b>" .. esc(h.name or "?") .. "</b>"
+            .. (h.owner and (" · " .. esc(h.owner)) or ""))
+        if h.error then parts[#parts + 1] = '<p class="err">' .. esc(h.error) .. "</p>" end
+        parts[#parts + 1] = form(base .. "/devicehub/name",
+            input("h_name", "name", "Device name", h.name, 'required maxlength="60"')
+            .. '<button type="submit">Rename</button>', "Renaming…")
+        parts[#parts + 1] = form(base .. "/devicehub/disconnect",
+            '<button class="danger" type="submit"' .. confirmJs("Disconnect from the hub? This Kindle is taken off the hub's list. Its accounts and settings stay as they are.")
+            .. ">Disconnect</button>", "Disconnecting…")
+    else
+        parts[#parts + 1] = status(false, "Not connected")
+        if h.error then parts[#parts + 1] = '<p class="err">' .. esc(h.error) .. "</p>" end
+        parts[#parts + 1] = form(base .. "/devicehub",
+            input("h_server", "server", "Hub address", (h.form or {}).server, 'required placeholder="hub.example.com" ' .. URL_ATTRS)
+            .. input("h_code", "code", "Code", "", 'required placeholder="ABCD-EFGH" autocapitalize="characters" autocomplete="off"')
+            .. '<button type="submit">Join</button>'
+            .. '<details><summary>Where do I get a code?</summary><p class="note">Open your hub\'s page, sign in and press Add a device. The code works once, for 15 minutes. The hub gets this Kindle\'s name, model, GZreader version, battery and the names of its connected accounts; never a password, key or token.</p></details>',
+            "Joining…")
+    end
+    parts[#parts + 1] = "</section>"
+    return table.concat(parts)
+end
+
 local function recipesSection(st, base)
     local r = st.recipes
     if not r then return "" end
@@ -802,6 +832,7 @@ function PairPage.hub(st)
         { "calendar", "Calendar", (st.caldav or {}).connected or #((st.links or {}).list or {}) > 0 or (st.holidays or {}).enabled } }
     if st.house then tabs[#tabs + 1] = { "house", "House", st.house.connected } end
     if st.recipes then tabs[#tabs + 1] = { "recipes", "Recipes", st.recipes.connected } end
+    if st.devicehub then tabs[#tabs + 1] = { "devicehub", "Hub", st.devicehub.connected } end
     if st.paper then tabs[#tabs + 1] = { "paper", "Daily paper", st.paper.enabled } end
     if st.ai then tabs[#tabs + 1] = { "ai", "AI", st.ai.provider ~= nil } end
     if st.plex then tabs[#tabs + 1] = { "music", "Music", st.plex.connected } end
@@ -827,6 +858,7 @@ function PairPage.hub(st)
         '<p class="note">This page works while setup is open on the Kindle\'s screen; press Back (or Done) there when you\'re done.</p>',
         houseSection(st, base), -- (after the note: one tab at a time with JavaScript; below the rest without)
         recipesSection(st, base),
+        deviceHubSection(st, base),
         paperSection(st, base),
         aiSection(st, base),
         "</div></div>",

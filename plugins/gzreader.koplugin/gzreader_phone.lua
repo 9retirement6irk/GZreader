@@ -234,6 +234,14 @@ local function state(S, flash)
             sso = ml.sso == true, redirect_uri = redirect_uri, sso_relay = relay,
             form = sec == "recipes" and flash.form or { server = ml.server }, error = sec == "recipes" and flash.error or nil }
     end
+    -- the device hub (gzreader_hub.lua): not on the Kindles without Wi-Fi
+    if not require("gzreader_usbsync").noWifi() then
+        local Hub = require("gzreader_hub")
+        local hb = type(store.hub) == "table" and store.hub or {}
+        st.devicehub = { connected = Hub.connected(plugin), name = Hub.connected(plugin) and Hub.name(plugin) or nil,
+            host = host(hb.server), owner = hb.owner,
+            form = sec == "devicehub" and flash.form or { server = hb.server }, error = sec == "devicehub" and flash.error or nil }
+    end
     -- the daily paper (gzreader_daily.lua): not on the Kindles without Wi-Fi
     st.paper = require("gzreader_daily").pageState(plugin)
     if st.paper and sec == "paper" then st.paper.error = flash.error end
@@ -759,6 +767,33 @@ function Phone.open(plugin, opts)
         local name = plugin.store.mealie.name or "?"
         toast(T(_("Recipes: connected to Mealie as %1."), name))
         return back({ ok = true, text = T(_("Connected to Mealie as %1. Turn the Recipes tab on in Settings → Accounts and services → Recipes."), name), section = "recipes" })
+    end
+    -- the device hub: join with the portal's code, rename, leave
+    routes["/devicehub"] = function(form)
+        local Hub = require("gzreader_hub")
+        local ok, err = Hub.connect(plugin, form.server or "", form.code or "")
+        if not ok then
+            if failedLogin() then return 200, "text/html", PairPage.gone() end
+            return back({ section = "devicehub", error = err, form = { server = form.server } })
+        end
+        S.changes.devicehub = true
+        toast(T(_("Device hub: joined as “%1”."), Hub.name(plugin)))
+        return back({ ok = true, text = T(_("Joined the hub as “%1”."), Hub.name(plugin)), section = "devicehub" })
+    end
+    routes["/devicehub/name"] = function(form)
+        local Hub = require("gzreader_hub")
+        if not Hub.rename(plugin, form.name or "") then
+            return back({ section = "devicehub", error = _("Enter a name for this device.") })
+        end
+        S.changes.devicehub = true
+        Hub.checkin(plugin, { force = true })
+        return back({ ok = true, text = T(_("This device is now “%1”."), Hub.name(plugin)), section = "devicehub" })
+    end
+    routes["/devicehub/disconnect"] = function()
+        require("gzreader_hub").disconnect(plugin)
+        S.changes.devicehub = true
+        toast(_("Device hub: disconnected."))
+        return back({ ok = true, text = _("Disconnected from the hub."), section = "devicehub" })
     end
     routes["/recipes/disconnect"] = function()
         require("gzreader_mealie").disconnect(plugin)
@@ -1317,6 +1352,10 @@ function Phone.afterClose(S)
     if ch.house then
         local hs = plugin.store.homeassistant or {}
         lines[#lines + 1] = hs.token and T(_("House: connected to %1."), hs.name or _("Home Assistant")) or _("House: disconnected.")
+    end
+    if ch.devicehub then
+        local Hub = require("gzreader_hub")
+        lines[#lines + 1] = Hub.connected(plugin) and T(_("Device hub: joined as “%1”."), Hub.name(plugin)) or _("Device hub: disconnected.")
     end
     if ch.recipes then
         local ms = plugin.store.mealie or {}
