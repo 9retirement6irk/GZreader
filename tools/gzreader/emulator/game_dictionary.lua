@@ -1,7 +1,7 @@
 -- The game board's dictionary themes (gzreader_gamewords.lua's W.dictionary,
--- Board.dictionarySet, Board.mixSet): Choose a theme has "A bit of
--- everything" and "The dictionary…"; the dictionary's two lists; everyday
--- words chosen: on the board, its crossword's clues are definitions.
+-- Board.dictionarySet, Board.mixSet): the crossword's Choose a theme has
+-- "A bit of everything" and "The dictionary…"; the dictionary's two lists;
+-- everyday words chosen: the crossword opens, its clues definitions.
 --   GZ_EMU_MODEL=pw3|k3 GZ_EMU_TREE=<tree>/koreader ./run.sh game_dictionary.lua <out>
 -- Checks in <out>/game_dictionary-checks.txt.
 local s = { start = 14 }
@@ -32,12 +32,14 @@ add({ fn = function(E)
     require("gzreader_daily").fetch = function() return nil, "offline" end
     E.board = require("gzreader_gameboardscreen").show(p)
 end, after = 5 })
-add({ fn = function(E) E.board.lid.run() end, after = 4 })
+add({ fn = function(E)
+    for _i, c in ipairs(E.board.cards) do if c.kind == "cross" then c.run() end end
+end, after = 4 })
 add({ shot = "dictionary-1-themes" })
 add({ fn = function(E)
     local d = top()
     local row = button(d, "The dictionary")
-    check(E, row ~= nil and button(d, "A bit of everything") ~= nil, "Choose a theme: A bit of everything, The dictionary…")
+    check(E, row ~= nil and button(d, "A bit of everything") ~= nil, "the crossword pressed: Choose a theme has A bit of everything, The dictionary…")
     if row then row.callback() end
 end, after = 4 })
 add({ shot = "dictionary-2-levels" })
@@ -50,16 +52,16 @@ end, after = 5 })
 add({ shot = "dictionary-3-board" })
 add({ fn = function(E)
     local B = require("gzreader_gameboard")
-    local set = B.current(plugin())
-    check(E, set.src.kind == "dictionary" and set.src.id == "easy" and #set.entries == B.DICTIONARY_WORDS,
-        "everyday words chosen: the board's set (" .. tostring(set.title) .. ", " .. #set.entries .. " words)")
-    E.page = require("gzreader_puzzlescreen").show(plugin(), "cross", { set = set })
+    local set = B.playing(plugin(), "cross")
+    local pg = require("gzreader_puzzlescreen").instance
+    check(E, set and set.src.kind == "dictionary" and set.src.id == "easy" and #set.entries == B.DICTIONARY_WORDS and pg and pg.kind == "cross" and pg.set == set,
+        "everyday words chosen: the crossword opens on them (" .. tostring(set and set.title) .. ", " .. #(set and set.entries or {}) .. " words)")
 end, after = 5 })
 add({ shot = "dictionary-4-crossword" })
 add({ fn = function(E)
     local Pz = require("gzreader_puzzles")
     local B = require("gzreader_gameboard")
-    local set = B.current(plugin())
+    local set = B.playing(plugin(), "cross")
     local cw = Pz.dayCross(Pz.forSet(plugin(), set))
     local theirs = {}
     for _i, e in ipairs(set.entries) do theirs[e.word] = e.clue end

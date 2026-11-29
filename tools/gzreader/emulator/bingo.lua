@@ -30,9 +30,10 @@ add({ fn = function(E)
     local b = E.board
     local card
     for _i, c in ipairs(b and b.cards or {}) do if c.kind == "bingo" then card = c end end
-    local paper_last = b and b.cards[3]
-    check(E, card ~= nil and #b.cards == 9 and paper_last and card.y == paper_last.y and card.x > paper_last.x and card.w == paper_last.w,
-        "the board: a Bingo card, the fourth of the top row")
+    local maze
+    for _i, c in ipairs(b and b.cards or {}) do if c.kind == "maze" then maze = c end end
+    check(E, card ~= nil and #b.cards == 6 and maze and card.y == maze.y and card.x > maze.x and card.w == maze.w,
+        "the board: a Bingo card, in the second row after the maze")
     if card then card.run() end
 end, after = 4 })
 add({ shot = "bingo-2-hall" })

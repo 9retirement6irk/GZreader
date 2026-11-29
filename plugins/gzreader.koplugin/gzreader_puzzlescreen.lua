@@ -55,7 +55,7 @@ end
 --- The line under the board: what's left, or that it's done.
 function Screen_.statusText(kind, info)
     if info.done then
-        if info.set then return _("Solved. For new puzzles of this theme: New puzzles on the game board.") end
+        if info.set then return _("Solved. For a new game, open it again from the game board.") end
         return _("Solved. A new one comes with tomorrow's paper.")
     end
     if kind == "scramble" then
@@ -1191,6 +1191,9 @@ local function pageClass()
         if Screen_.instance == self then Screen_.instance = nil end
         -- (what's written is kept now, not at the next quiet moment)
         pcall(function() self.plugin:save() end)
+        -- (the game board under it says how the game stands now: started, done)
+        local Board = package.loaded["gzreader_gameboardscreen"]
+        if self.set and Board and Board.instance and not Board.instance.closed then pcall(function() Board.instance:rebuild() end) end
     end
 
     return Page
@@ -1207,14 +1210,15 @@ end
 
 --- Open the day's puzzles (at one of them: "sudoku", "words", "maze"), or
 --- with opts.set a game board's themed set (gzreader_gameboard.lua);
---- opts.kinds: only these of the paper's puzzles, as tabs (the game board's).
+--- opts.kinds: only these puzzles, as tabs (the game board gives one: each
+--- game has a set of its own).
 function Screen_.show(plugin, kind, opts)
     if Screen_.instance and not Screen_.instance.closed then return Screen_.instance end
     local set = opts and opts.set
     -- (a word puzzle not started is made again if the paper has been fetched since)
     if not set then pcall(function() P().freshen(plugin) end) end
     local pz = set and P().forSet(plugin, set) or plugin
-    local kinds = (not set and opts and type(opts.kinds) == "table" and opts.kinds) or P().kindsOf(pz)
+    local kinds = (opts and type(opts.kinds) == "table" and opts.kinds) or P().kindsOf(pz)
     local want = kind
     local offered = false
     for _i, k in ipairs(kinds) do if k == want then offered = true end end
