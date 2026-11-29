@@ -22,7 +22,17 @@ local function texts(w, out)
     for _i, k in ipairs(w) do texts(k, out) end
     return out
 end
-local function shown(w) return table.concat(texts(w and w[1]), "|") end
+local function shown(w)
+    -- (the quiz is painted as a sheet of paper: what's written on it, and its buttons)
+    if w and w.paper_items then
+        local t = {}
+        for _i, it in ipairs(w.paper_items) do if it.text then t[#t + 1] = it.text .. (it.mark and ("[" .. it.mark .. "]") or "") .. (it.strike and "[struck]" or "") end end
+        for _i, b in ipairs(w.paper_buttons or {}) do t[#t + 1] = "<" .. b.text .. ">" end
+        if w.paper_grade then t[#t + 1] = w.paper_grade.big .. " " .. w.paper_grade.small end
+        return table.concat(t, "|")
+    end
+    return table.concat(texts(w and w[1]), "|")
+end
 local DECK = table.concat({
     "#flashcards", "**Flashcards: Spanish verbs** \u{00B7} Lesson 3", "",
     "<details>", "<summary>to eat</summary>", "", "comer", "", "> [!TIP]", "> Regular -er verbs end in -er.", "", "</details>", "",
@@ -111,8 +121,9 @@ add({ shot = "6-quiz-wrong", after = 1 })
 add({ fn = function(E)
     local q = quiz()
     local t = shown(q)
-    check(t:find("Not quite.", 1, true) and t:find("Right answer", 1, true) and t:find("Your answer", 1, true),
-        "a wrong pick: the right answer marked, and yours")
+    E.say("quiz texts", t)
+    check(t:find("[x]", 1, true) and t:find("[circle]", 1, true) and t:find(keys and "Press: next card" or "<Next card>", 1, true),
+        "a wrong pick: the red pen's ✗ over yours, a circle round the right answer, Next card")
     local first = q.state.queue[q.state.at].card
     check(first.note == nil or t:find(first.note, 1, true), "…and the card's note once answered")
     check(#q.state.queue == 4, "the missed card will come round once more")
@@ -133,15 +144,17 @@ add({ fn = function(E)
     local q = quiz()
     local t = shown(q)
     E.say("end texts", t)
-    check(t:find("You got 2 of 3 right the first time.", 1, true) and t:find("67%", 1, true) and t:find("MISSED 1", 1, true),
-        "the end: 2 of 3 right the first time, the cards missed")
-    check(t:find("Your answer: ", 1, true) and q:canSave(), "…your answer and the right one; it can be saved")
+    check(t:find("2/3 67%", 1, true) and t:find("MISSED \u{00B7} 1", 1, true),
+        "the end: the grade circled (2 of 3, 67%), the cards missed")
+    check(t:find("[struck]", 1, true) and t:find(keys and "S: save to Memos" or "<Save to Memos>", 1, true)
+        and t:find(keys and "M: retake the missed" or "<Retake the 1 missed>", 1, true) and q:canSave(),
+        "…your answer struck through and the right one; Retake the 1 missed, Save to Memos")
     q:onSave()
 end, after = 8 })
 add({ shot = "7b-quiz-saved", after = 1 })
 add({ fn = function(E)
     local q = quiz()
-    check(shown(q):find("Saved to the deck", 1, true), "Save to the deck: saved")
+    check(shown(q):find(keys and "Saved to Memos" or "<Saved to Memos>", 1, true), "Save to Memos: saved")
     local p = plugin()
     local list = require("gzreader_memos"):new(p.store.memos):comments(note.name)
     E.say("comments", list and #list, list and list[1] and list[1].content)
@@ -181,14 +194,14 @@ end, after = 4 })
 add({ shot = "8-quiz-flip", after = 1 })
 add({ fn = function(E)
     local q = quiz()
-    check(q and not require("gzreader_flashdeck").Quiz.multipleChoice(q.state) and shown(q):find(keys and "Press: show answer" or "QUESTION", 1, true),
+    check(q and not require("gzreader_flashdeck").Quiz.multipleChoice(q.state) and shown(q):find(keys and "Press: show answer" or "<Show answer>", 1, true),
         "with a stock Memos: turned over by hand")
     q:onPress()
 end, after = 3 })
 add({ shot = "9-quiz-flip-answer", after = 1 })
 add({ fn = function(E)
     local q = quiz()
-    check(shown(q):find("ANSWER", 1, true), "Show answer: the answer under the question")
+    check(shown(q):find(keys and "Again" or "<Got it>", 1, true) and #shown(q) > 0, "Show answer: the answer under the question, Again / Got it")
     q:onGotIt()
     check(q.state.at == 2 and q.state.right == 1, "Got it: counted, the next card")
     local f = io.open(E.out .. "/flashcard-deck-checks.txt", "w")

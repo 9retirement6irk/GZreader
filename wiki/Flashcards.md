@@ -59,15 +59,15 @@ them all, and moves them in the boxes the same way).
 A card you get moves up a box and is shown again after 1, then 3, 7 and 14
 days. A missed one goes back to the first box and comes round again before the
 quiz ends. At the end it shows how many you got right the first time, how long
-it took and the cards you missed, with **Quiz the ones I missed**, **Quiz
-again** and **Save to the deck**. ✕ ends the quiz early; what you answered is
+it took and the cards you missed, with **Retake the N missed**, **Retake
+all** and **Save to Memos**. ✕ ends the quiz early; what you answered is
 kept.
 
-**Save to the deck** puts the result on each deck's note in Memos as a private
+**Save to Memos** puts the result on each deck's note in Memos as a private
 comment, as a quiz in the Notes tab does. One quiz can mix several decks, so
 each deck gets its own result (its cards, how many you got right the first
 time, the ones you missed, its share of the time), and the button says how
-many decks: *Save to the 2 decks*. The note is found by its cards' questions
+many decks: *Save to Memos (2 decks)*. The note is found by its cards' questions
 when the comments are sent, so it still works after you edit the deck in
 Memos, as long as the questions asked are still in it. Decks made while Memos
 wasn't connected have no note to save on. The deck in the Notes tab and the
@@ -98,12 +98,19 @@ work the same as the ones GZreader made.
   say where you are (past 12 cards: *Card 3 of 40*). The rest of the note
   (its first lines) is above the card. Keyboard Kindles: ◀ ▶ cards, Press
   turns over, **Q** quiz, **M** more.
+- **The quiz is an exam paper on a clipboard**: each card a numbered
+  question, its answers as bubbles to fill in (keyboard Kindles: Q, W, E, R).
+  A wrong pick gets the red pen's ✗ and the right answer a red circle; the
+  card's note is written in red under them. Turned over by hand, the answer
+  is written in red under the question, with **Again** and **Got it**. At
+  the end the grade is circled at the top, the cards you missed are corrected
+  down the page (your answer struck through, the right one in red), and the
+  buttons are **Retake the N missed**, **Retake all** and **Save to Memos**.
 - **Quiz me**: every card in a random order. A card you miss comes round once
   more. The end shows how many you got right the first time, how long it took,
   last time's score and each card you missed (your answer, the right one, its
-  note), with **Quiz the N I missed**, **Quiz again** and **Save to the
-  deck**.
-- **Save to the deck** adds the result as a private comment on the note, in
+  note), with **Retake the N missed**, **Retake all** and **Save to Memos**.
+- **Save to Memos** adds the result as a private comment on the note, in
   the fork's format (the score, then the cards missed in a folded section).
   Without Wi‑Fi it waits and goes with the next sync. Only a quiz on the whole
   deck is saved. Comments don't show as notes on the board.
@@ -121,7 +128,7 @@ work the same as the ones GZreader made.
     to choose from): **Show answer**, then **Again** or **Got it**.
   - Sent: only the note's name. The fork reads the cards from the note itself,
     and only from a note you can read (20 quizzes an hour each).
-  - Only Save to the deck writes to Memos, and this quiz doesn't move cards
+  - Only Save to Memos writes to Memos, and this quiz doesn't move cards
     between the boxes of the book quiz above.
 - **⋮ → Show as a note** opens the note itself, its cards as folded
   sections. Edit, Pin, Archive and Delete are in the top bar as on any note.

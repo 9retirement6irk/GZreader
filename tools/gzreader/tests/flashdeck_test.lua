@@ -394,6 +394,14 @@ check(px[10 * 100 + 5] == 0x00 and px[10 * 100 + 4] == 0xDD and px[10 * 100 + 6]
     "a rule across the white paper only: the ink stays, rows off the rule untouched")
 check(Deck.CARD.red_at < Deck.CARD.red_at + Deck.CARD.rule and Deck.CARD.red == "#e3a3a3", "the fork's red line under the top, rules under it")
 
+print("== the exam paper (option B)")
+check(Deck.comment({ right = 8, total = 12 }, { right = 6, total = 12 }) == "Better than last time!"
+    and Deck.comment({ right = 5, total = 12 }, { right = 6, total = 12 }) == "Keep at it!"
+    and Deck.comment({ right = 6, total = 12 }, { right = 6, total = 12 }) == "Same as last time."
+    and Deck.comment({ right = 6, total = 12 }, nil) == nil, "the teacher's word under the title: better, worse, the same, or none")
+check(qz.missed[1].num == 1, "a card missed keeps its number on the paper (for the corrections)")
+check(Deck.PAPER.row > 0 and Deck.PAPER.margin > 0, "the paper's ruled rows and red margin line")
+
 ---------------------------------------------------------------- the Notes tab and the code
 print("== where the Notes tab opens a deck, and what's logged")
 local function read(p) local f = assert(io.open(PLUGIN .. "/" .. p)); local text = f:read("*a"); f:close(); return text end

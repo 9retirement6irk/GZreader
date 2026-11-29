@@ -325,7 +325,7 @@ function Quiz.mark(s, knew, picked)
     if first and not knew then
         s.queue[#s.queue + 1] = t
         local c = t.card
-        s.missed[#s.missed + 1] = { q = c.q, a = c.a, note = c.note, kind = c.kind, picked = picked, card = c }
+        s.missed[#s.missed + 1] = { q = c.q, a = c.a, note = c.note, kind = c.kind, picked = picked, card = c, num = s.at }
     end
     if s.on_mark then s.on_mark(t.card, knew, first) end
 end
@@ -592,6 +592,15 @@ function Deck.choices(plugin, m, cards, done)
     return nil
 end
 
+--- How this score compares with the last one, in the teacher's words (nil: no last one).
+function Deck.comment(s, previous)
+    if not previous or (previous.total or 0) == 0 or s.total == 0 then return nil end
+    local now, before = s.right / s.total, previous.right / previous.total
+    if now > before + 1e-9 then return _("Better than last time!") end
+    if now < before - 1e-9 then return _("Keep at it!") end
+    return _("Same as last time.")
+end
+
 ---------------------------------------------------------------- the screens
 
 local function widgets()
@@ -633,6 +642,10 @@ Deck.CARD = { red_at = 52, rule = 30, red = "#e3a3a3", blue = "#e3ebf5", under =
 
 --- Rows `ys` (relative to the card) ruled across `bb` from x0 to x1, only over the paper still
 --- white (the words stay on top, as a card's ink would). `colour`: to paint with.
+-- The quiz's exam paper (QuizScreen:paper): a ruled row's height and the red margin line's
+-- place from the paper's left (scaled).
+Deck.PAPER = { row = 36, margin = 40 }
+
 local function ruleOver(bb, x0, x1, top, ys, thick, colour)
     for _i, ry in ipairs(ys) do
         for t = 0, thick - 1 do
@@ -1164,6 +1177,12 @@ local function quizScreen()
             Save = { { "S" } },
             Missed = { { "M" } },
         }
+        if W.Touch.on() then
+            self.ges_events = {
+                TapPaper = { W.GestureRange:new{ ges = "tap", range = function() return self.dimen end } },
+                SwipePaper = { W.GestureRange:new{ ges = "swipe", range = function() return self.dimen end } },
+            }
+        end
         self:start(self.cards)
     end
 
@@ -1171,7 +1190,7 @@ local function quizScreen()
         self.asked = cards
         self.state = Quiz.new(cards)
         self.state.on_mark = self.on_mark
-        self.focus, self.saved, self.reported = nil, false, false
+        self.focus, self.saved, self.reported, self.end_from = nil, false, false, 0
         self:build()
     end
 
@@ -1183,243 +1202,419 @@ local function quizScreen()
             tap = function(w, fn) return tappable(W, w, fn) end }
     end
 
-    function QuizScreen:progress(inner, frac, hex)
-        local Bar = W.WidgetContainer:extend{}
-        local h = W.S(10)
-        function Bar:getSize() return W.Geom:new{ w = inner, h = h } end
-        function Bar:paintTo(bb, x, y)
-            bb:paintRoundedRect(x, y, inner, h, W.Blitbuffer.COLOR_LIGHT_GRAY, math.floor(h / 2))
-            local fw = math.floor(inner * frac)
-            if fw > 0 then W.GC.rounded(bb, x, y, fw, h, hex or "#1c7ed6", W.Blitbuffer.COLOR_BLACK, math.floor(h / 2)) end
+    ---------------------------------------------------------------- the exam paper
+    -- The quiz is a sheet of ruled paper on a clipboard (the owner's choice, B on the canvas
+    -- "Flashcard quiz: skeuomorphic options"): the deck's name at the top, each card a
+    -- numbered question with its answers as bubbles to fill in, a red pen's ✗ over a wrong
+    -- pick and a circle round the right answer, the card's note written in red; at the end the
+    -- grade circled at the top and the corrections down the page. Every line of writing sits
+    -- on a ruled line (rows of Deck.PAPER.row). One painted widget: taps go by `self.zones`.
+
+    --- The paper's place on a screen sw x sh under a bar bar_h tall: its rows and margins.
+    function QuizScreen:geometry(sw, sh, bar_h)
+        local P = Deck.PAPER
+        local g = { R = W.S(P.row) }
+        g.board_x, g.board_y = W.S(14), bar_h + W.S(20)
+        g.board_w, g.board_h = sw - 2 * g.board_x, sh - g.board_y - W.S(14)
+        g.x, g.y = g.board_x + W.S(12), g.board_y + W.S(30)
+        g.w, g.h = g.board_w - 2 * W.S(12), g.board_h - W.S(30) - W.S(12)
+        g.margin = W.S(P.margin) -- (the red line, from the paper's left)
+        g.cx = g.x + g.margin + W.S(14) -- (where writing starts)
+        g.cw = g.x + g.w - W.S(16) - g.cx
+        g.bh = math.floor(g.R * 1.25) -- (a button)
+        return g
+    end
+
+    function QuizScreen:faces()
+        local function hand(size)
+            local ok, face = pcall(function() return require("gzreader_drawask").face({ fontFamily = "Caveat" }, size) end)
+            return ok and face or W.Font:getFace("cfont", size)
         end
-        return Bar:new{}
+        return { title = W.Font:getFace("NotoSans-Bold.ttf", 17), small = W.Font:getFace("cfont", 14),
+            label = W.Font:getFace("NotoSans-Bold.ttf", 13), q = W.Font:getFace("NotoSans-Bold.ttf", 23),
+            num = W.Font:getFace("NotoSans-Bold.ttf", 19), opt = W.Font:getFace("cfont", 20), optb = W.Font:getFace("NotoSans-Bold.ttf", 20),
+            line = W.Font:getFace("cfont", 16), lineb = W.Font:getFace("NotoSans-Bold.ttf", 16),
+            hand = hand(27), handsm = hand(23), grade = hand(44), btn = W.Font:getFace("NotoSans-Bold.ttf", 16) }
+    end
+
+    --- `text` in lines at most `width` wide (words kept whole where they fit), at most `max`
+    --- lines (the last cut with "…").
+    local function wrap(face, text, width, bold, max)
+        local RT = require("ui/rendertext")
+        local function wide(str) return RT:sizeUtf8Text(0, 100000, face, str, true, bold).x end
+        local lines, cur = {}, ""
+        for word in tostring(text):gsub("\n", " "):gmatch("%S+") do
+            local try = cur == "" and word or (cur .. " " .. word)
+            if wide(try) <= width or cur == "" then cur = try else lines[#lines + 1] = cur; cur = word end
+        end
+        if cur ~= "" then lines[#lines + 1] = cur end
+        if max and #lines > max then
+            local keep = {}
+            for k = 1, max do keep[k] = lines[k] end
+            keep[max] = keep[max] .. " " .. table.concat(lines, " ", max + 1)
+            lines = keep
+        end
+        for k, l in ipairs(lines) do
+            if wide(l) > width then
+                -- (one word, or the last line, too wide: cut it)
+                local t = l
+                while #t > 1 and wide(t .. "…") > width do t = t:gsub("[%z\1-\127\194-\244][\128-\191]*$", "") end
+                lines[k] = t .. "…"
+            end
+        end
+        return lines
+    end
+    Deck._wrap = wrap
+
+    --- The paper: clipboard, sheet, rules, red margin line, then `items` (each on its row's
+    --- line), the red pen's marks and `buttons` along the bottom. Records `self.zones`.
+    function QuizScreen:paper(g, items, buttons, grade)
+        local screen = self
+        local Paper = W.WidgetContainer:extend{}
+        local h = g.board_y + g.board_h + W.S(14) - (g.board_y - W.S(20))
+        local top0 = g.board_y - W.S(20)
+        function Paper:getSize() return W.Geom:new{ w = screen.dimen.w, h = h } end
+        function Paper:paintTo(bb, x, y)
+            local dy = y - top0
+            local BB, GC, S = W.Blitbuffer, W.GC, W.S
+            screen.zones = {}
+            -- the clipboard: board, the clip
+            GC.rounded(bb, x + g.board_x, dy + g.board_y, g.board_w, g.board_h, "#a89a86", BB.Color8(0xA8), S(10))
+            GC.border(bb, x + g.board_x, dy + g.board_y, g.board_w, g.board_h, S(2), nil, BB.COLOR_BLACK, S(10))
+            local cw, ch = S(150), S(40)
+            local clx, cly = x + math.floor((screen.dimen.w - cw) / 2), dy + g.board_y - S(16)
+            bb:paintRoundedRect(clx, cly, cw, ch, BB.Color8(0xC8), S(10))
+            bb:paintBorder(clx, cly, cw, ch, S(2), BB.COLOR_BLACK, S(10))
+            bb:paintRoundedRect(clx + S(30), cly + S(14), cw - S(60), S(10), BB.Color8(0x88), S(5))
+            -- the sheet: white, ruled every R, the red margin line
+            local px, py = x + g.x, dy + g.y
+            bb:paintRect(px, py, g.w, g.h, BB.COLOR_WHITE)
+            local K = Deck.CARD
+            local blue = GC.ink(K.blue) or BB.Color8(K.blue_grey)
+            local thin = math.max(1, S(1))
+            for ry = g.R - thin, g.h - S(4), g.R do
+                if GC.on() and bb.paintRectRGB32 then bb:paintRectRGB32(px, py + ry, g.w, thin, blue) else bb:paintRect(px, py + ry, g.w, thin, blue) end
+            end
+            GC.rect(bb, px + g.margin, py, math.max(1, S(2)), g.h, K.red, BB.Color8(K.red_grey))
+            bb:paintBorder(px, py, g.w, g.h, math.max(1, S(1)), BB.COLOR_BLACK)
+            -- what's written: each on its row's line (its baseline a little above the rule)
+            local lift = S(6)
+            local function lineY(row) return py + (row + 1) * g.R - thin end
+            local RED, PENCIL = "#c92a2a", BB.COLOR_BLACK
+            local function brush(x0, y0, x1, y1, t, hex)
+                local n = math.max(math.abs(x1 - x0), math.abs(y1 - y0), 1)
+                for k = 0, n do
+                    local bx, by = math.floor(x0 + (x1 - x0) * k / n + 0.5), math.floor(y0 + (y1 - y0) * k / n + 0.5)
+                    GC.rect(bb, bx - math.floor(t / 2), by - math.floor(t / 2), t, t, hex, PENCIL)
+                end
+            end
+            for _i, it in ipairs(items) do
+                local ly = lineY(it.row)
+                if it.kind == "zone" then
+                    screen.zones[#screen.zones + 1] = { x = px, y = py + it.row * g.R, w = g.w, h = (it.rows or 1) * g.R, fn = it.fn }
+                elseif it.kind == "focus" then
+                    bb:paintBorder(px + g.margin + S(4), py + it.row * g.R + S(2), g.w - g.margin - S(8), (it.rows or 1) * g.R - S(3), S(3), BB.COLOR_BLACK, S(6))
+                elseif it.kind == "bubble" then
+                    local r = math.floor(g.R * 0.3)
+                    local bx, by = px + it.x + r, ly - lift - r + S(2)
+                    if it.filled then
+                        bb:paintCircle(bx, by, r, BB.COLOR_DARK_GRAY)
+                        bb:paintCircle(bx, by, r, BB.COLOR_BLACK, S(2))
+                    else
+                        bb:paintCircle(bx, by, r, it.grey and BB.COLOR_GRAY or BB.COLOR_BLACK, S(2))
+                    end
+                else
+                    local tw = W.TextWidget:new{ text = it.text, face = it.face, bold = it.bold,
+                        fgcolor = it.red and (GC.ink(RED) or BB.COLOR_BLACK) or (it.grey and BB.COLOR_DARK_GRAY or BB.COLOR_BLACK) }
+                    local z = tw:getSize()
+                    local tx = it.right and (px + g.w - S(16) - z.w) or (it.margin and (px + g.margin - S(8) - z.w) or (px + it.x))
+                    local ty = ly - lift - tw:getBaseline()
+                    tw:paintTo(bb, tx, ty)
+                    if it.strike then bb:paintRect(tx, ty + math.floor(tw:getBaseline() * 0.62), z.w, math.max(1, S(2)), BB.COLOR_DARK_GRAY) end
+                    if it.mark == "x" then
+                        -- the red pen's ✗ over a wrong pick
+                        local t = math.max(2, S(3))
+                        brush(tx - S(6), ly - g.R + S(6), tx + z.w + S(6), ly - S(4), t, RED)
+                        brush(tx + z.w + S(4), ly - g.R + S(4), tx - S(4), ly - S(2), t, RED)
+                    elseif it.mark == "circle" then
+                        -- a loop of the red pen round the right answer (open, a little past where it began)
+                        local cx, cy = tx + z.w / 2, ly - lift - tw:getBaseline() * 0.35
+                        local rx, ry = z.w / 2 + S(14), g.R * 0.62
+                        local t = math.max(2, S(3))
+                        local prev
+                        for k = 0, 72 do
+                            local a = -1.9 + k / 72 * (2 * math.pi + 0.5)
+                            local grow = 1 + 0.06 * k / 72
+                            local p = { math.floor(cx + math.cos(a) * rx * grow), math.floor(cy + math.sin(a) * ry * grow) }
+                            if prev then brush(prev[1], prev[2], p[1], p[2], t, RED) end
+                            prev = p
+                        end
+                    end
+                    tw:free()
+                end
+            end
+            -- the grade, circled at the top right
+            if grade then
+                local big = W.TextWidget:new{ text = grade.big, face = grade.face, fgcolor = GC.ink(RED) or BB.COLOR_BLACK }
+                local sm = W.TextWidget:new{ text = grade.small, face = grade.small_face, fgcolor = GC.ink(RED) or BB.COLOR_BLACK }
+                local gw = math.max(big:getSize().w, sm:getSize().w) + S(40)
+                local gh = big:getSize().h + sm:getSize().h + S(16)
+                local gx, gy = px + g.w - S(16) - gw, py + math.floor(g.R * 0.6)
+                big:paintTo(bb, gx + math.floor((gw - big:getSize().w) / 2), gy + S(8))
+                sm:paintTo(bb, gx + math.floor((gw - sm:getSize().w) / 2), gy + S(8) + big:getSize().h - S(4))
+                local cx, cy, rx, ry = gx + gw / 2, gy + gh / 2, gw / 2, gh / 2
+                local prev
+                for k = 0, 90 do
+                    local a = -1.7 + k / 90 * (2 * math.pi + 0.4)
+                    local p = { math.floor(cx + math.cos(a) * rx * (1 + 0.05 * k / 90)), math.floor(cy + math.sin(a) * ry) }
+                    if prev then brush(prev[1], prev[2], p[1], p[2], math.max(2, S(3)), RED) end
+                    prev = p
+                end
+                big:free(); sm:free()
+            end
+            -- the buttons along the bottom of the sheet, right-aligned (two rows when they don't fit)
+            local by = py + g.h - S(14) - g.bh
+            local bxr = px + g.w - S(16)
+            for k = #buttons, 1, -1 do
+                local b = buttons[k]
+                local tw = W.TextWidget:new{ text = b.text, face = b.face, fgcolor = b.primary and BB.COLOR_WHITE or (b.enabled == false and BB.COLOR_DARK_GRAY or BB.COLOR_BLACK) }
+                local bw = tw:getSize().w + S(28)
+                if bxr - bw < px + g.margin + S(10) then bxr, by = px + g.w - S(16), by - g.bh - S(8) end
+                local bx = bxr - bw
+                if b.primary then bb:paintRoundedRect(bx, by, bw, g.bh, BB.COLOR_BLACK, S(5))
+                else
+                    bb:paintRoundedRect(bx, by, bw, g.bh, BB.COLOR_WHITE, S(5))
+                    bb:paintBorder(bx, by, bw, g.bh, S(2), b.enabled == false and BB.COLOR_GRAY or BB.COLOR_BLACK, S(5))
+                end
+                tw:paintTo(bb, bx + S(14), by + math.floor((g.bh - tw:getSize().h) / 2))
+                tw:free()
+                if b.enabled ~= false then screen.zones[#screen.zones + 1] = { x = bx, y = by, w = bw, h = g.bh, fn = b.fn, button = true } end
+                bxr = bx - S(10)
+            end
+        end
+        return Paper:new{}
+    end
+
+    --- The rows the paper can be written on above its buttons (`button_rows` rows of them).
+    local function rowsFor(g, button_rows)
+        return math.floor((g.h - W.S(14) - button_rows * (g.bh + W.S(8))) / g.R) - 1
     end
 
     function QuizScreen:build()
         local sw, sh = self.dimen.w, self.dimen.h
         local s = self.state
-        local inner = math.min(sw - 2 * W.S(28), W.S(680))
-        if Quiz.finished(s) then return self:buildEnd(sw, sh, inner) end
-        local g = W.VerticalGroup:new{ align = "center" }
-        local function add(w) g[#g + 1] = w end
-        self.picks = {}
-        add(self:bar(sw, T(_("Quiz \u{00B7} Card %1 of %2"), s.at, #s.queue)))
-        add(W.VerticalSpan:new{ width = W.S(14) })
-        add(self:progress(inner, #s.queue > 0 and math.min(1, (s.at - 1) / #s.queue) or 1))
-        add(W.VerticalSpan:new{ width = W.S(18) })
+        local NoteBar = require("gzreader_notebar")
+        local bar_h = NoteBar.height()
+        local g = self:geometry(sw, sh, bar_h)
+        local F = self:faces()
+        local done = Quiz.finished(s)
+        local bar = self:bar(sw, done and _("Quiz") or T(_("Quiz \u{00B7} Card %1 of %2"), s.at, #s.queue))
+        local items, buttons, grade = {}, {}, nil
+        local function add(it) items[#items + 1] = it end
+        local function text(row, x, str, face, o)
+            o = o or {}
+            add({ row = row, x = (g.cx - g.x) + (x or 0), text = str, face = face, bold = o.bold, red = o.red, grey = o.grey,
+                strike = o.strike, mark = o.mark, right = o.right, margin = o.margin })
+        end
+        if done then
+            self:paperEnd(g, F, add, text, buttons, function(gr) grade = gr end)
+        else
+            self:paperTurn(g, F, add, text, buttons)
+        end
+        for _i, b in ipairs(buttons) do b.face = b.face or F.btn end
+        self.paper_items, self.paper_buttons, self.paper_grade = items, buttons, grade -- (what's on the paper: tests and tours read it)
+        self[1] = W.FrameContainer:new{ width = sw, height = sh, padding = 0, bordersize = 0, background = W.Blitbuffer.Color8(0xF1),
+            W.VerticalGroup:new{ align = "left", bar, self:paper(g, items, buttons, grade) } }
+    end
+
+    --- A card: the deck's name, the question numbered in the margin, its answers as bubbles
+    --- (or, turned over by hand, its answer written in red under it), the note once answered.
+    function QuizScreen:paperTurn(g, F, add, text, buttons)
+        local s = self.state
         local t = Quiz.turn(s)
         local choose = #t.options > 0
         local answered = s.picked ~= nil or s.revealed
-        if self.note and s.at == 1 then
-            add(W.TextBoxWidget:new{ text = self.note, face = W.Font:getFace("cfont", 15), width = inner,
-                fgcolor = W.Blitbuffer.COLOR_DARK_GRAY })
-            add(W.VerticalSpan:new{ width = W.S(10) })
+        local keys = not W.Touch.on()
+        local max_row = rowsFor(g, keys and 0 or 1) - (keys and 1 or 0)
+        text(1, 0, wrap(F.title, T(_("%1 \u{00B7} Quiz"), self.deck_name or _("Flashcards")), g.cw - W.S(80), true, 1)[1], F.title, { bold = true })
+        text(1, 0, T("%1 / %2", s.at, #s.queue), F.small, { grey = true, right = true })
+        text(2, 0, self.note or (choose and _("Choose one answer for each card.") or _("Read it, then turn it over: did you know it?")), F.small, { grey = true })
+        local row = 4
+        text(row, 0, s.at .. ".", F.num, { bold = true, margin = true })
+        for k, l in ipairs(wrap(F.q, Deck.plain(t.card.q), g.cw, true, 3)) do text(row + k - 1, 0, l, F.q, { bold = true }) end
+        row = row + #wrap(F.q, Deck.plain(t.card.q), g.cw, true, 3) + 1
+        self.option_rows = {}
+        if choose then
+            local bub = math.floor(g.R * 0.6) + W.S(26) -- (room for the red pen's loop between bubble and words)
+            for i, option in ipairs(t.options) do
+                local right = option == t.card.a
+                local picked = s.picked == i
+                local key = keys and W.Touch.keys() and Deck.KEYS[i] or nil
+                local lines = wrap(right and s.picked and F.optb or F.opt, Deck.plain(option), g.cw - bub - (key and W.S(30) or 0), right and s.picked ~= nil, 2)
+                if not s.picked and self.focus == i then add({ kind = "focus", row = row, rows = #lines }) end
+                add({ kind = "bubble", row = row, x = (g.cx - g.x) + (key and W.S(30) or 0), filled = picked, grey = s.picked ~= nil and not picked and not right })
+                if key then text(row, 0, key, F.lineb, { bold = true, grey = true }) end
+                for k, l in ipairs(lines) do
+                    text(row + k - 1, bub + (key and W.S(30) or 0), l, (right and s.picked) and F.optb or F.opt, {
+                        bold = right and s.picked ~= nil, grey = s.picked ~= nil and not right and not picked,
+                        mark = k == 1 and s.picked and (picked and not right and "x" or (right and "circle")) or nil })
+                end
+                if not s.picked then add({ kind = "zone", row = row, rows = #lines, fn = function() self:onPickIndex(i) end }) end
+                self.option_rows[i] = row
+                row = row + #lines
+                if row > max_row - 2 then break end
+            end
+        elseif s.revealed then
+            for k, l in ipairs(wrap(F.hand, Deck.plain(t.card.a), g.cw, false, 3)) do text(row + k - 1, 0, l, F.hand, { red = true }) end
+            row = row + #wrap(F.hand, Deck.plain(t.card.a), g.cw, false, 3)
         end
-        -- the card: its question, and its answer once turned over (no answers to choose from)
-        local tw = inner - W.S(48)
-        local q = fitText(W, { text = Deck.plain(t.card.q), face = W.Font:getFace("NotoSans-Bold.ttf", #t.card.q > 140 and 21 or 25),
-            width = tw, alignment = "center" }, choose and W.S(150) or W.S(180))
-        local inside = W.VerticalGroup:new{ align = "center", caption(W, _("QUESTION"), tw), W.VerticalSpan:new{ width = W.S(26) },
-            W.CenterContainer:new{ dimen = W.Geom:new{ w = tw, h = q:getSize().h }, q } }
-        if not choose and s.revealed then
-            local a = fitText(W, { text = Deck.plain(t.card.a), face = W.Font:getFace("cfont", #t.card.a > 160 and 19 or 22),
-                width = tw, alignment = "center" }, W.S(220))
-            inside[#inside + 1] = W.VerticalSpan:new{ width = W.S(18) }
-            inside[#inside + 1] = caption(W, _("ANSWER"), tw)
-            inside[#inside + 1] = W.VerticalSpan:new{ width = W.S(10) }
-            inside[#inside + 1] = W.CenterContainer:new{ dimen = W.Geom:new{ w = tw, h = a:getSize().h }, a }
+        -- the card's note, in red, once answered
+        if answered and t.card.note and row < max_row then
+            row = row + 1
+            local note = (Deck.NOTE_NAMES[t.card.kind or "note"] or _("Note")) .. ": " .. Deck.plain(t.card.note)
+            for k, l in ipairs(wrap(F.handsm, note, g.cw, false, math.max(1, max_row - row + 1))) do text(row + k - 1, 0, l, F.handsm, { red = true }) end
         end
-        add(cardWidget(W, inner, inside:getSize().h + W.S(48), inside, { top = true }))
-        add(W.VerticalSpan:new{ width = W.S(18) })
-        if choose then self:buildChoices(g, t, inner) end
-        -- the card's note, once answered (so it never gives the right choice away)
-        if answered and t.card.note then
-            g[#g + 1] = noteWidget(W, t.card.note, t.card.kind, inner, W.S(240))
-            g[#g + 1] = W.VerticalSpan:new{ width = W.S(14) }
-        end
-        if choose then self:buildPicked(g, t, inner) else self:buildFlip(g, inner) end
-        if not W.Touch.on() then
+        if keys then
             local h = choose and (s.picked and _("Press: next card") or (W.Touch.keys()
                     and T(_("%1\u{2013}%2 or \u{25B2}\u{25BC} Press: choose"), Deck.KEYS[1], Deck.KEYS[#t.options]) or _("\u{25B2}\u{25BC} Press: choose")))
                 or (s.revealed and _("\u{25C0} Again     \u{25B6} Got it") or _("Press: show answer"))
-            g[#g + 1] = hintLine(W, h .. "     " .. _("Back: stop"), sw)
-        end
-        self[1] = W.FrameContainer:new{ width = sw, height = sh, padding = 0, bordersize = 0,
-            background = W.Blitbuffer.COLOR_WHITE, g }
-    end
-
-    --- The answers to choose from, each a box with its key (keyboard Kindles); once one is
-    --- picked, the right one marked (green on colour screens) and yours if it wasn't.
-    function QuizScreen:buildChoices(g, t, inner)
-        local s = self.state
-        for i, option in ipairs(t.options) do
-            local right = option == t.card.a
-            local state = s.picked and (right and "right" or (s.picked == i and "wrong")) or nil
-            local focused = not s.picked and self.focus == i
-            local key = W.Touch.letter(Deck.KEYS[i])
-            local text_w = inner - W.S(40) - (key and W.S(46) or 0)
-            local row = W.HorizontalGroup:new{ align = "center" }
-            if key then
-                row[#row + 1] = W.CenterContainer:new{ dimen = W.Geom:new{ w = W.S(24), h = W.S(30) }, -- (answers line up)
-                    W.TextWidget:new{ text = key, face = W.Font:getFace("NotoSans-Bold.ttf", 18) } }
-                row[#row + 1] = W.HorizontalSpan:new{ width = W.S(22) }
-            end
-            local col = W.VerticalGroup:new{ align = "left",
-                fitText(W, { text = Deck.plain(option), face = W.Font:getFace("cfont", 19), width = text_w }, W.S(84)) }
-            if state then
-                col[#col + 1] = W.TextWidget:new{ text = state == "right" and _("Right answer") or _("Your answer"),
-                    face = W.Font:getFace("smallinfofont", 14), bold = true, fgcolor = W.Blitbuffer.COLOR_DARK_GRAY }
-            end
-            row[#row + 1] = col
-            local box = W.FrameContainer:new{ padding = W.S(12), padding_left = W.S(16), bordersize = 0, row }
-            local Opt = W.WidgetContainer:extend{}
-            function Opt:getSize() local z = self[1]:getSize(); return W.Geom:new{ w = inner, h = z.h } end
-            function Opt:paintTo(bb, x, y)
-                local child = self[1]
-                local h = child:getSize().h
-                self.dimen = W.Geom:new{ x = x, y = y, w = inner, h = h }
-                local r = W.S(8)
-                bb:paintRoundedRect(x, y, inner, h, W.Blitbuffer.COLOR_WHITE, r)
-                child:paintTo(bb, x, y)
-                -- (the right one: a stripe down its left side; colour: green, and yours red if wrong)
-                if state == "right" then W.GC.rect(bb, x + W.S(3), y + W.S(6), W.S(6), h - W.S(12), "#2b8a3e", W.Blitbuffer.COLOR_BLACK)
-                elseif state == "wrong" then W.GC.rect(bb, x + W.S(3), y + W.S(6), W.S(6), h - W.S(12), "#c92a2a", nil) end
-                local thick = (state or focused) and W.Size.border.thick or W.Size.border.thin
-                local hex = state == "right" and "#2b8a3e" or state == "wrong" and "#c92a2a" or nil
-                W.GC.border(bb, x, y, inner, h, thick, hex, W.Blitbuffer.COLOR_BLACK, r)
-            end
-            self.picks[i] = true
-            g[#g + 1] = tappable(W, Opt:new{ box }, function() self:onPickIndex(i) end)
-            g[#g + 1] = W.VerticalSpan:new{ width = W.S(10) }
-        end
-        g[#g + 1] = W.VerticalSpan:new{ width = W.S(4) }
-    end
-
-    function QuizScreen:buildPicked(g, t, inner)
-        local s = self.state
-        if s.picked then
-            local right = t.options[s.picked] == t.card.a
-            local said = W.TextWidget:new{ text = right and _("Right!") or _("Not quite."), face = W.Font:getFace("NotoSans-Bold.ttf", 20),
-                fgcolor = W.GC.ink(right and "#2b8a3e" or "#c92a2a") or W.Blitbuffer.COLOR_BLACK }
-            if W.Touch.on() then
-                g[#g + 1] = W.HorizontalGroup:new{ align = "center", said, W.HorizontalSpan:new{ width = W.S(40) },
-                    button(W, _("Next card"), function() self:onPress() end, { width = W.S(200), primary = true, parent = self }) }
-            else
-                g[#g + 1] = said
-            end
-        elseif self.ai_note then
-            g[#g + 1] = W.TextWidget:new{ text = _("The wrong answers were written by your Memos' AI."), face = W.Font:getFace("cfont", 13),
-                fgcolor = W.Blitbuffer.COLOR_DARK_GRAY, max_width = inner }
-        end
-    end
-
-    function QuizScreen:buildFlip(g, inner)
-        local s = self.state
-        if not W.Touch.on() then return end
-        if not s.revealed then
-            g[#g + 1] = button(W, _("Show answer"), function() self:onPress() end, { width = math.min(inner, W.S(300)), primary = true, parent = self })
+            text(max_row + 1, 0, h .. "     " .. _("Back: stop"), F.small, { grey = true })
             return
         end
-        g[#g + 1] = buttonRow(W, { { text = _("Again"), fn = function() self:onAgain() end },
-            { text = _("Got it"), fn = function() self:onGotIt() end, primary = true } }, math.min(inner, W.S(520)), self)
+        if choose then
+            if s.picked then buttons[1] = { text = _("Next card"), primary = true, fn = function() self:onPress() end } end
+        elseif not s.revealed then
+            buttons[1] = { text = _("Show answer"), primary = true, fn = function() self:onPress() end }
+        else
+            buttons[1] = { text = _("Again"), fn = function() self:onAgain() end }
+            buttons[2] = { text = _("Got it"), primary = true, fn = function() self:onGotIt() end }
+        end
     end
 
-    --- May this quiz's result be saved on the deck? (A whole Memos deck; or a book's quiz whose
-    --- cards' decks are in Memos: `save_to`, gzreader_flashcards.lua. Not after Quiz the ones I missed.)
+    --- May this quiz's result be saved? (A whole Memos deck; or a book's quiz whose cards'
+    --- decks are in Memos: `save_to`, gzreader_flashcards.lua. Not after Retake the missed.)
     function QuizScreen:canSave()
         if self.asked ~= self.cards then return false end
         if self.save_to then return self.save_to.can(self.state) == true end
         return self.memo ~= nil and self.memo.name ~= nil and self.whole == true
     end
 
-    --- The save button's words: "Save to the deck", or "Save to the 2 decks" (a book's quiz).
+    --- The save button's words: "Save to Memos" ("Save to Memos (2 decks)": a book's quiz).
     function QuizScreen:saveLabel(done)
         if self.save_to and self.save_to.label then return self.save_to.label(self.state, done) end
-        return done and _("Saved to the deck") or _("Save to the deck")
+        return done and _("Saved to Memos") or _("Save to Memos")
     end
 
-    --- The end: how many right the first time, how long it took, last time's score, the cards
-    --- missed (your answer, the right one, its note), and Quiz the ones I missed / Quiz again /
-    --- Save to the deck.
-    function QuizScreen:buildEnd(sw, sh, inner)
+    --- The end: the grade circled, how long, last time, the cards missed with their
+    --- corrections (and notes) in red; Retake the missed / Retake all / Save to Memos.
+    function QuizScreen:paperEnd(g, F, add, text, buttons, setGrade)
         local s = self.state
         if not self.reported then
             self.reported = true
             Log.info("flashcards: a quiz of", s.total, "cards,", s.right, "right first time")
             if self.on_done then pcall(self.on_done, s) end
         end
-        local g = W.VerticalGroup:new{ align = "center" }
-        g[1] = self:bar(sw, _("Quiz"))
-        g[2] = W.VerticalSpan:new{ width = W.S(24) }
-        local share = s.total > 0 and s.right / s.total or 0
-        g[#g + 1] = W.TextBoxWidget:new{ text = T(_("You got %1 of %2 right the first time."), s.right, s.total),
-            face = W.Font:getFace("NotoSans-Bold.ttf", 24), width = inner, alignment = "center" }
-        g[#g + 1] = W.VerticalSpan:new{ width = W.S(12) }
-        g[#g + 1] = self:progress(inner, share, "#2b8a3e")
-        g[#g + 1] = W.VerticalSpan:new{ width = W.S(10) }
-        local facts = { string.format("%d%%", math.floor(share * 100 + 0.5)), Deck.formatTime(s.seconds) }
-        if self.previous and self.asked == self.cards then
-            facts[#facts + 1] = T(_("Last time %1 of %2"), self.previous.right, self.previous.total)
-        end
-        g[#g + 1] = W.TextWidget:new{ text = table.concat(facts, "   \u{00B7}   "), face = W.Font:getFace("cfont", 17),
-            fgcolor = W.Blitbuffer.COLOR_DARK_GRAY, max_width = inner }
-        g[#g + 1] = W.VerticalSpan:new{ width = W.S(18) }
-        -- what next
-        local list = {}
-        if #s.missed > 0 then
-            list[#list + 1] = { text = T(_("Quiz the %1 I missed"), #s.missed), fn = function() self:onMissed() end, primary = true }
-        end
-        list[#list + 1] = { text = _("Quiz again"), fn = function() self:again() end, primary = #s.missed == 0 }
-        if self:canSave() then
-            list[#list + 1] = { text = self:saveLabel(self.saved), fn = function() self:onSave() end,
-                enabled = not self.saved }
-        end
-        local foot
-        if W.Touch.on() then
-            foot = buttonRow(W, list, inner, self)
-        else
-            local keys = W.Touch.keys()
-            local parts = { keys and _("Press: quiz again") or _("Press: quiz again") }
-            if #s.missed > 0 and keys then parts[#parts + 1] = _("M: the ones I missed") end
-            if self:canSave() and not self.saved and keys then parts[#parts + 1] = _("S: save to the deck") end
-            if self.saved then parts[#parts + 1] = self:saveLabel(true) end
-            parts[#parts + 1] = _("Back: the deck")
-            foot = hintLine(W, table.concat(parts, "     "), sw)
-        end
-        -- the cards missed, scrolling when there are many
-        local used = 0
-        for _i, w in ipairs(g) do used = used + w:getSize().h end
-        local room = sh - used - foot:getSize().h - W.S(30)
-        if #s.missed > 0 and room > W.S(80) then
-            local lst = W.VerticalGroup:new{ align = "left" }
-            lst[1] = caption(W, T(_("MISSED %1"), #s.missed), inner)
-            for _i, c in ipairs(s.missed) do
-                lst[#lst + 1] = W.VerticalSpan:new{ width = W.S(10) }
-                lst[#lst + 1] = W.FrameContainer:new{ width = inner, height = W.S(1), padding = 0, bordersize = 0, background = W.Blitbuffer.COLOR_LIGHT_GRAY, W.VerticalSpan:new{ width = 0 } }
-                lst[#lst + 1] = W.VerticalSpan:new{ width = W.S(8) }
-                lst[#lst + 1] = W.TextBoxWidget:new{ text = Deck.plain(c.q), face = W.Font:getFace("NotoSans-Bold.ttf", 17), width = inner - W.S(12) }
-                if c.picked then
-                    lst[#lst + 1] = W.TextBoxWidget:new{ text = T(_("Your answer: %1"), Deck.plain(c.picked)), face = W.Font:getFace("cfont", 16),
-                        width = inner - W.S(12), fgcolor = W.GC.ink("#c92a2a") or W.Blitbuffer.COLOR_DARK_GRAY }
-                end
-                lst[#lst + 1] = W.TextBoxWidget:new{ text = (c.picked and _("Right: ") or "") .. Deck.plain(c.a), face = W.Font:getFace("cfont", 17),
-                    width = inner - W.S(12), fgcolor = W.GC.ink("#2b8a3e") or W.Blitbuffer.COLOR_BLACK }
-                if c.note then
-                    lst[#lst + 1] = W.TextBoxWidget:new{ text = Deck.plain(c.note), face = W.Font:getFace("cfont", 15),
-                        width = inner - W.S(12), fgcolor = W.Blitbuffer.COLOR_DARK_GRAY }
-                end
+        local keys = not W.Touch.on()
+        local whole = self.asked == self.cards
+        local pct = s.total > 0 and math.floor(s.right / s.total * 100 + 0.5) or 0
+        setGrade({ big = T("%1/%2", s.right, s.total), small = pct .. "%", face = F.grade, small_face = F.handsm })
+        -- (the grade takes the top right: the name stops short of it)
+        local gw = W.TextWidget:new{ text = T("%1/%2", s.right, s.total), face = F.grade }:getSize().w + W.S(60)
+        text(1, 0, wrap(F.title, T(_("%1 \u{00B7} Quiz"), self.deck_name or _("Flashcards")), g.cw - gw, true, 1)[1], F.title, { bold = true })
+        local facts = { s.total == 1 and _("1 card") or T(_("%1 cards"), s.total), Deck.formatTime(s.seconds) }
+        if self.previous and whole then facts[#facts + 1] = T(_("last time %1 of %2"), self.previous.right, self.previous.total) end
+        text(2, 0, table.concat(facts, " \u{00B7} "), F.small, { grey = true })
+        local said = whole and Deck.comment(s, self.previous)
+        if #s.missed == 0 then said = _("Every one right!") end
+        if said then text(3, 0, said, F.hand, { red = true }) end
+        -- the buttons
+        if not keys then
+            if #s.missed > 0 then buttons[#buttons + 1] = { text = T(_("Retake the %1 missed"), #s.missed), primary = true, fn = function() self:onMissed() end } end
+            buttons[#buttons + 1] = { text = _("Retake all"), primary = #s.missed == 0, fn = function() self:again() end }
+            if self:canSave() then
+                buttons[#buttons + 1] = { text = self:saveLabel(self.saved), enabled = not self.saved, fn = function() self:onSave() end }
             end
-            local h = math.min(room, lst:getSize().h)
-            self.scroller = W.ScrollableContainer:new{ dimen = W.Geom:new{ w = inner + W.S(12), h = h }, show_parent = self, lst }
-            pcall(function() require("gzreader_livescroll").on(self.scroller) end)
-            g[#g + 1] = self.scroller
-            g[#g + 1] = W.VerticalSpan:new{ width = W.S(16) }
-        else
-            self.scroller = nil
         end
-        g[#g + 1] = foot
-        self[1] = W.FrameContainer:new{ width = sw, height = sh, padding = 0, bordersize = 0,
-            background = W.Blitbuffer.COLOR_WHITE, g }
+        local button_rows = keys and 0 or 1
+        -- (two rows of buttons when they won't fit in one: measured as the paper does)
+        if not keys then
+            local need = 0
+            for _i, b in ipairs(buttons) do need = need + W.TextWidget:new{ text = b.text, face = F.btn }:getSize().w + W.S(38) end
+            if need > g.w - g.margin - W.S(26) then button_rows = 2 end
+        end
+        local max_row = rowsFor(g, button_rows) - (keys and 2 or 0)
+        if #s.missed == 0 then return self:endKeys(text, max_row, keys, F) end
+        text(5, 0, T(_("MISSED \u{00B7} %1"), #s.missed), F.label, { bold = true, grey = true })
+        -- the corrections: "3. to eat — beber (struck) comer (in red)", the note under it
+        local RT = require("ui/rendertext")
+        local function wide(face, str, bold) return RT:sizeUtf8Text(0, 100000, face, str, true, bold).x end
+        local lines = {}
+        for _i, c in ipairs(s.missed) do
+            lines[#lines + 1] = { c = c }
+            if c.note then lines[#lines + 1] = { note = c.note } end
+        end
+        local fits = max_row - 5
+        if #lines > fits then fits = fits - 1 end -- (a line saying there's more)
+        self.end_from = math.max(0, math.min(self.end_from or 0, #lines - fits))
+        local row = 6
+        for k = self.end_from + 1, math.min(#lines, self.end_from + fits) do
+            local l = lines[k]
+            if l.c then
+                local c = l.c
+                text(row, 0, (c.num or "\u{2022}") .. ".", F.lineb, { bold = true, margin = true })
+                local x = 0
+                local q = Deck.plain(c.q) .. " \u{2014} "
+                local qw = math.min(wide(F.line, q), math.floor(g.cw * 0.5))
+                local qs = wrap(F.line, q, qw + 1, false, 1)[1]
+                text(row, x, qs, F.line)
+                x = x + wide(F.line, qs) + W.S(4)
+                if c.picked then
+                    local p = wrap(F.line, Deck.plain(c.picked), math.floor((g.cw - x) * 0.45), false, 1)[1]
+                    text(row, x, p, F.line, { grey = true, strike = true })
+                    x = x + wide(F.line, p) + W.S(10)
+                end
+                text(row, x, wrap(F.hand, Deck.plain(c.a), g.cw - x, false, 1)[1], F.hand, { red = true })
+            else
+                text(row, W.S(22), wrap(F.handsm, Deck.plain(l.note), g.cw - W.S(22), false, 1)[1], F.handsm, { red = true })
+            end
+            row = row + 1
+        end
+        if #lines > fits then
+            text(keys and (max_row + 1) or max_row, 0, T(_("%1\u{2013}%2 of %3 lines \u{00B7} swipe or \u{25B2}\u{25BC} for more"), self.end_from + 1,
+                math.min(#lines, self.end_from + fits), #lines), F.small, { grey = true })
+        end
+        self.end_lines = #lines
+        return self:endKeys(text, max_row, keys, F)
+    end
+
+    function QuizScreen:endKeys(text, max_row, keys, F)
+        if not keys then return end
+        local s = self.state
+        local parts = { _("Press: retake all") }
+        if #s.missed > 0 and W.Touch.keys() then parts[#parts + 1] = _("M: retake the missed") end
+        if self:canSave() and not self.saved and W.Touch.keys() then parts[#parts + 1] = _("S: save to Memos") end
+        if self.saved then parts[#parts + 1] = self:saveLabel(true) end
+        parts[#parts + 1] = _("Back: the deck")
+        text(max_row + 2, 0, table.concat(parts, "   "), F.small, { grey = true })
+    end
+
+    --- A tap on the paper: an answer's row, or a button.
+    function QuizScreen:onTapPaper(_arg, ges)
+        local p = ges and ges.pos
+        if not p then return false end
+        for k = #(self.zones or {}), 1, -1 do
+            local z = self.zones[k]
+            if p.x >= z.x and p.x < z.x + z.w and p.y >= z.y and p.y < z.y + z.h then z.fn(); return true end
+        end
+        return false
+    end
+
+    --- A swipe up or down on the end's list: more of it.
+    function QuizScreen:onSwipePaper(_arg, ges)
+        if not Quiz.finished(self.state) or not ges then return false end
+        if ges.direction == "north" then return self:moveFocus(1) end
+        if ges.direction == "south" then return self:moveFocus(-1) end
+        return false
     end
 
     function QuizScreen:redraw(how)
@@ -1474,13 +1669,15 @@ local function quizScreen()
     function QuizScreen:moveFocus(dir)
         local s = self.state
         local t = Quiz.turn(s)
-        if not t or #t.options == 0 or s.picked then
-            if self.scroller and self.scroller._scrollBy then
-                self.scroller:_scrollBy(0, dir * math.floor(self.scroller.dimen.h * 0.8))
-                W.UIManager:setDirty(self, "ui")
+        if Quiz.finished(s) then
+            -- (the end: more of the corrections)
+            if (self.end_lines or 0) > 0 then
+                self.end_from = math.max(0, (self.end_from or 0) + dir * 4)
+                self:redraw("ui")
             end
             return true
         end
+        if not t or #t.options == 0 or s.picked then return true end
         self.focus = math.max(1, math.min(#t.options, (self.focus or (dir > 0 and 0 or #t.options + 1)) + dir))
         self:redraw("fast")
         return true
