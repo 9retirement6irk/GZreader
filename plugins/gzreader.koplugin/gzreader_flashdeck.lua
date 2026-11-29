@@ -28,8 +28,8 @@ the deck. The note's text is never changed.
   fork's own format (`Deck.resultMarkdown`; queued like any change, sent when
   Memos can be reached). Only a quiz on the whole deck is saved.
 - **Your scores**: the deck reads your results back from its comments (kept
-  on the Kindle too): the last quiz, how many and the best, your recent
-  scores as bars, and **Quiz the cards I keep missing** (missed in two of
+  on the Kindle too): the last quiz, how many and the best, a line of your
+  recent scores, and **Quiz the cards I keep missing** (missed in two of
   your last five).
 - The book's flashcards (gzreader_flashcards.lua) use the same screens: the
   cards just made (Save, Cancel), a book's cards, and the review quiz.
@@ -731,23 +731,44 @@ local function noteWidget(W, note, kind, width, max_h)
 end
 Deck._noteWidget = noteWidget
 
---- Your recent scores (oldest at the left) as small bars, as the fork's line of scores.
-local function scoreBars(W, results, h)
+--- The points of a line through your recent `results` (newest first: the last eight, oldest at
+--- the left), in a box `w` x `h`, as the fork's line of scores: { { x, y } } (y 0 at the top,
+--- a full score near it). Pure.
+function Deck.scorePoints(results, w, h, pad)
+    pad = pad or 2
     local recent = {}
     for k = math.min(8, #results), 1, -1 do recent[#recent + 1] = results[k] end
-    local bw, gap = W.S(9), W.S(4)
-    local w = #recent * bw + (#recent - 1) * gap
-    local Bars = W.WidgetContainer:extend{}
-    function Bars:getSize() return W.Geom:new{ w = w, h = h } end
-    function Bars:paintTo(bb, x, y)
-        bb:paintRect(x, y + h - 1, w, 1, W.Blitbuffer.COLOR_GRAY)
-        for i, r in ipairs(recent) do
-            local share = r.total > 0 and r.right / r.total or 0
-            local bh = math.max(W.S(2), math.floor((h - 2) * share))
-            W.GC.rect(bb, x + (i - 1) * (bw + gap), y + h - 1 - bh, bw, bh, "#2b8a3e", i == #recent and W.Blitbuffer.COLOR_BLACK or W.Blitbuffer.COLOR_DARK_GRAY)
-        end
+    local out = {}
+    local step = #recent > 1 and (w - 2 * pad) / (#recent - 1) or 0
+    for i, r in ipairs(recent) do
+        local share = (r.total or 0) > 0 and r.right / r.total or 0
+        out[i] = { math.floor(pad + (i - 1) * step + 0.5), math.floor(pad + (1 - share) * (h - 2 * pad) + 0.5) }
     end
-    return Bars:new{}
+    return out
+end
+
+--- Your recent scores as a line (the fork's, in its primary colour on a colour screen), a dot
+--- on the newest, a faint line at the bottom for 0%.
+local function scoreLine(W, results, h)
+    local w = W.S(120)
+    local lw = math.max(2, W.S(2))
+    local pts = Deck.scorePoints(results, w, h, lw + W.S(2))
+    local Chart = W.WidgetContainer:extend{}
+    function Chart:getSize() return W.Geom:new{ w = w, h = h } end
+    function Chart:paintTo(bb, x, y)
+        self.dimen = W.Geom:new{ x = x, y = y, w = w, h = h }
+        bb:paintRect(x, y + h - 1, w, 1, W.Blitbuffer.COLOR_LIGHT_GRAY)
+        local function dot(px, py) W.GC.rect(bb, x + px - math.floor(lw / 2), y + py - math.floor(lw / 2), lw, lw, "#1c7ed6", W.Blitbuffer.COLOR_BLACK) end
+        for i = 2, #pts do
+            -- (a segment, a square brush along it)
+            local x0, y0, x1, y1 = pts[i - 1][1], pts[i - 1][2], pts[i][1], pts[i][2]
+            local n = math.max(math.abs(x1 - x0), math.abs(y1 - y0), 1)
+            for k = 0, n do dot(math.floor(x0 + (x1 - x0) * k / n + 0.5), math.floor(y0 + (y1 - y0) * k / n + 0.5)) end
+        end
+        local last = pts[#pts]
+        if last then W.GC.circle(bb, x + last[1], y + last[2], lw + W.S(2), "#1c7ed6", W.Blitbuffer.COLOR_BLACK) end
+    end
+    return Chart:new{}
 end
 
 ---------------------------------------------------------------- the deck screen
@@ -850,7 +871,7 @@ local function deckScreen()
                 W.TextWidget:new{ text = line2, face = W.Font:getFace("cfont", 14), fgcolor = W.Blitbuffer.COLOR_DARK_GRAY, max_width = inner - W.S(140) } }
             local row = W.HorizontalGroup:new{ align = "center" }
             if #self.results > 1 then
-                row[#row + 1] = scoreBars(W, self.results, words:getSize().h)
+                row[#row + 1] = scoreLine(W, self.results, math.max(words:getSize().h, W.S(32)))
                 row[#row + 1] = W.HorizontalSpan:new{ width = W.S(14) }
             end
             row[#row + 1] = words
@@ -1005,7 +1026,7 @@ local function deckScreen()
             Deck.startQuiz(self.plugin, self.memo, self.deck.cards, { only = only, previous = self.results[1],
                 on_saved = function() view.results = Deck.keptResults(view.memo.name); if not view.closed then view:refresh() end end })
         else
-            Deck.quiz(only or self.deck.cards, { deck_name = self.bar_title, on_mark = self.on_mark, on_done = self.on_done })
+            Deck.quiz(only or self.deck.cards, { deck_name = self.bar_title, on_mark = self.on_mark, on_done = self.on_done, save_to = self.save_to })
         end
         return true
     end
@@ -1073,7 +1094,7 @@ end
 function Deck.showCards(cards, o)
     o = o or {}
     local v = deckScreen():new{ deck = { cards = cards, rest = "" }, title = o.title, hint = o.hint, actions = o.actions,
-        on_mark = o.on_mark, on_done = o.on_done, on_close = o.on_close, plugin = o.plugin }
+        on_mark = o.on_mark, on_done = o.on_done, on_close = o.on_close, plugin = o.plugin, save_to = o.save_to }
     widgets().UIManager:show(v, "full")
     return v
 end
@@ -1266,9 +1287,18 @@ local function quizScreen()
             { text = _("Got it"), fn = function() self:onGotIt() end, primary = true } }, math.min(inner, W.S(520)), self)
     end
 
-    --- May this quiz's result be saved on the deck? (A whole Memos deck, not saved yet.)
+    --- May this quiz's result be saved on the deck? (A whole Memos deck; or a book's quiz whose
+    --- cards' decks are in Memos: `save_to`, gzreader_flashcards.lua. Not after Quiz the ones I missed.)
     function QuizScreen:canSave()
-        return self.memo ~= nil and self.memo.name ~= nil and self.whole and self.asked == self.cards
+        if self.asked ~= self.cards then return false end
+        if self.save_to then return self.save_to.can(self.state) == true end
+        return self.memo ~= nil and self.memo.name ~= nil and self.whole == true
+    end
+
+    --- The save button's words: "Save to the deck", or "Save to the 2 decks" (a book's quiz).
+    function QuizScreen:saveLabel(done)
+        if self.save_to and self.save_to.label then return self.save_to.label(self.state, done) end
+        return done and _("Saved to the deck") or _("Save to the deck")
     end
 
     --- The end: how many right the first time, how long it took, last time's score, the cards
@@ -1304,7 +1334,7 @@ local function quizScreen()
         end
         list[#list + 1] = { text = _("Quiz again"), fn = function() self:again() end, primary = #s.missed == 0 }
         if self:canSave() then
-            list[#list + 1] = { text = self.saved and _("Saved to the deck") or _("Save to the deck"), fn = function() self:onSave() end,
+            list[#list + 1] = { text = self:saveLabel(self.saved), fn = function() self:onSave() end,
                 enabled = not self.saved }
         end
         local foot
@@ -1315,7 +1345,7 @@ local function quizScreen()
             local parts = { keys and _("Press: quiz again") or _("Press: quiz again") }
             if #s.missed > 0 and keys then parts[#parts + 1] = _("M: the ones I missed") end
             if self:canSave() and not self.saved and keys then parts[#parts + 1] = _("S: save to the deck") end
-            if self.saved then parts[#parts + 1] = _("Saved to the deck") end
+            if self.saved then parts[#parts + 1] = self:saveLabel(true) end
             parts[#parts + 1] = _("Back: the deck")
             foot = hintLine(W, table.concat(parts, "     "), sw)
         end
@@ -1379,7 +1409,10 @@ local function quizScreen()
     function QuizScreen:onSave()
         local s = self.state
         if not Quiz.finished(s) or self.saved or not self:canSave() then return true end
-        if Deck.saveResult(self.plugin, self.memo, { right = s.right, total = s.total, seconds = s.seconds, missed = s.missed }) then
+        local ok
+        if self.save_to then ok = self.save_to.save(s)
+        else ok = Deck.saveResult(self.plugin, self.memo, { right = s.right, total = s.total, seconds = s.seconds, missed = s.missed }) end
+        if ok then
             self.saved = true
             if self.on_saved then pcall(self.on_saved) end
             self:redraw("ui")
@@ -1465,14 +1498,15 @@ end
 
 --- A quiz on `cards` ({ q, a, note, kind[, wrong] }), turned over by hand unless they have
 --- wrong answers: the book's review quiz (gzreader_flashcards.lua). o: deck_name, on_mark,
---- on_done (as the quiz screen's).
+--- on_done (as the quiz screen's); save_to: { can(state), save(state), label(state, done) }
+--- for Save to the deck.
 function Deck.quiz(cards, o)
     o = o or {}
     local list = {}
     for i, c in ipairs(cards) do
         list[i] = { q = c.q, a = c.a, note = c.note, kind = c.kind, wrong = c.wrong or {}, key = c.key, deck = c.deck }
     end
-    local v = quizScreen():new{ cards = list, deck_name = o.deck_name, on_mark = o.on_mark, on_done = o.on_done }
+    local v = quizScreen():new{ cards = list, deck_name = o.deck_name, on_mark = o.on_mark, on_done = o.on_done, save_to = o.save_to }
     widgets().UIManager:show(v, "full")
     return v
 end

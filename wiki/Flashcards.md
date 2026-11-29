@@ -59,8 +59,19 @@ them all, and moves them in the boxes the same way).
 A card you get moves up a box and is shown again after 1, then 3, 7 and 14
 days. A missed one goes back to the first box and comes round again before the
 quiz ends. At the end it shows how many you got right the first time, how long
-it took and the cards you missed, with **Quiz the ones I missed** and **Quiz
-again**. ✕ ends the quiz early; what you answered is kept.
+it took and the cards you missed, with **Quiz the ones I missed**, **Quiz
+again** and **Save to the deck**. ✕ ends the quiz early; what you answered is
+kept.
+
+**Save to the deck** puts the result on each deck's note in Memos as a private
+comment, as a quiz in the Notes tab does. One quiz can mix several decks, so
+each deck gets its own result (its cards, how many you got right the first
+time, the ones you missed, its share of the time), and the button says how
+many decks: *Save to the 2 decks*. The note is found by its cards' questions
+when the comments are sent, so it still works after you edit the deck in
+Memos, as long as the questions asked are still in it. Decks made while Memos
+wasn't connected have no note to save on. The deck in the Notes tab and the
+fork then show these results with the others.
 
 The quiz works with Wi‑Fi off: the decks the Kindle made are kept on it, with
 where each card is (`gzreader_flashcards.lua` in GZreader's settings). The
@@ -93,8 +104,8 @@ work the same as the ones GZreader made.
   the fork's format (the score, then the cards missed in a folded section).
   Without Wi‑Fi it waits and goes with the next sync. Only a quiz on the whole
   deck is saved. Comments don't show as notes on the board.
-- **Your scores**: the deck shows your last quiz, how many and your best, your
-  recent scores as bars, and **Quiz the cards I keep missing** (missed in two
+- **Your scores**: the deck shows your last quiz, how many and your best, a
+  line of your recent scores (the last eight, oldest at the left), and **Quiz the cards I keep missing** (missed in two
   of your last five), read from your saved results.
   - **Multiple choice** when your Memos is the owner's fork with **Text
     generation** set up (Settings → AI there): its AI writes three wrong

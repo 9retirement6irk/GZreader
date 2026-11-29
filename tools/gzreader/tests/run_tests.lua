@@ -15766,7 +15766,7 @@ print("Flashcards: cards made by the AI service, kept in Memos, and a quiz")
     -- the quiz: the Notes tab's quiz screen; each card answered moves in the boxes, kept at the end
     shown = {}
     local qcards = { { q = "Q one", a = "A one", key = "k1", note = "Because." }, { q = "Q two", a = "A two", key = "k2" } }
-    check(Cards.quiz(qcards, "Moby-Dick") and on_quiz and on_quiz.cards == qcards and on_quiz.o.deck_name == "Moby-Dick", "the quiz: the deck's quiz screen")
+    check(Cards.quiz(qcards, "Moby-Dick", plugin) and on_quiz and on_quiz.cards == qcards and on_quiz.o.deck_name == "Moby-Dick", "the quiz: the deck's quiz screen")
     on_quiz.o.on_mark(qcards[1], false)
     check(Cards.state().boxes.k1.box == 1, "Again: the first box")
     on_quiz.o.on_mark(qcards[2], true)
@@ -15776,6 +15776,32 @@ print("Flashcards: cards made by the AI service, kept in Memos, and a quiz")
     on_quiz.o.on_done({ total = 2, right = 1 })
     Cards.saveState = was_save
     check(saved_n == 1, "…kept when the quiz ends (or stops)")
+    -- Save to the deck for a book's quiz: a result for each deck its cards came from
+    local dA, dB, dLocal = { title = "A", memos = true }, { title = "B" }, { title = "L", memos = false }
+    local cA1, cA2 = { q = "A one", a = "1", deck = dA }, { q = "A two", a = "2", deck = dA }
+    local cB1, cL1 = { q = "B one", a = "3", deck = dB }, { q = "L one", a = "4", deck = dLocal }
+    local tA1, tB1 = { id = 1, card = cA1 }, { id = 3, card = cB1 }
+    local qstate = { total = 4, seconds = 80, queue = { tA1, { id = 2, card = cA2 }, tB1, { id = 4, card = cL1 }, tA1, tB1 },
+        missed = { { q = "A one", a = "1", picked = "9", card = cA1 }, { q = "B one", a = "3", card = cB1 } } }
+    local per = Cards.resultsByDeck(qstate)
+    check(#per == 2 and per[1].deck == dA and per[1].total == 2 and per[1].right == 1 and per[1].seconds == 40 and #per[1].missed == 1
+        and per[2].deck == dB and per[2].total == 1 and per[2].right == 0 and per[1].questions[2] == "A two",
+        "a book quiz mixing decks: a result for each deck in Memos (a card asked again counted once; the time shared out)")
+    check(per[1].missed[1].picked == "9", "…with what you picked")
+    check(on_quiz.o.save_to and on_quiz.o.save_to.can and on_quiz.o.save_to.label, "the book's quiz offers Save to the deck")
+    local was_conn2, was_enq, was_soon = require("gzreader_memos").isConnected, Notes.enqueue, Notes.sendSoon
+    local q_ops = {}
+    Notes.enqueue = function(_p, op) q_ops[#q_ops + 1] = op; return op end
+    Notes.sendSoon = function() end
+    require("gzreader_memos").isConnected = function() return true end
+    local st_to = Cards.saveTo(plugin)
+    check(st_to.can(qstate) and st_to.label(qstate) == "Save to the 2 decks" and st_to.label(qstate, true) == "Saved to 2 decks", "…\"Save to the 2 decks\"")
+    check(st_to.save(qstate) and #q_ops == 2 and q_ops[1].op == "comment" and q_ops[1].questions[1] == "A one" and not q_ops[1].parent
+        and q_ops[1].content:find("**Quiz \u{00B7} 1/2** (50%) \u{00B7} 0:40", 1, true) and q_ops[1].content:find("~~9~~", 1, true),
+        "…a comment queued for each, in the fork's format, its note found by its questions when sent")
+    require("gzreader_memos").isConnected = function() return false end
+    check(not st_to.can(qstate), "Memos not connected: no Save")
+    require("gzreader_memos").isConnected, Notes.enqueue, Notes.sendSoon = was_conn2, was_enq, was_soon
     Deck.showCards, Deck.quiz = was_showCards, was_dquiz
     check(Cards.quiz({}) == false and shown[#shown].text:find("No cards are due", 1, true), "nothing due: said so")
     -- the selection menu

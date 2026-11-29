@@ -453,6 +453,29 @@ function Memos:createComment(parent, content)
     return nil, err
 end
 
+--- The #flashcards note whose cards include every one of `questions` (a deck GZreader made
+--- from a book, perhaps edited in Memos since): its name, or nil, "no_deck" / err.
+--- The newest such note when there are several.
+function Memos:findDeck(questions)
+    local Deck = require("gzreader_flashdeck")
+    local token, seen = nil, 0
+    repeat
+        local page, err = self:list('tag in ["flashcards"]', token, 100, "create_time desc")
+        if not page then return nil, err end
+        for _i, m in ipairs(page.memos) do
+            local have = {}
+            local function norm(q) return (tostring(q):gsub("%s+", " "):gsub("^ ", ""):gsub(" $", "")) end
+            for _j, c in ipairs(Deck.split(m.content).cards) do have[norm(c.q)] = true end
+            local all = #questions > 0
+            for _j, q in ipairs(questions) do if not have[norm(q)] then all = false break end end
+            if all and m.name then return m.name end
+        end
+        seen = seen + #page.memos
+        token = page.next
+    until not token or seen >= 1000
+    return nil, "no_deck"
+end
+
 --- Your comments on note `parent`, newest first ({ content, created }), or nil, err.
 function Memos:comments(parent)
     local tries = { { "/memos", { filter = "parent == \"" .. parent .. "\"", pageSize = 100 } }, { "/" .. parent .. "/comments", { pageSize = 100 } } }
@@ -812,7 +835,13 @@ function Memos:flush(queue)
         elseif q.op == "pin" then ok, err = self:setPinned(q.name, q.pinned)
         elseif q.op == "archive" then ok, err = self:setArchived(q.name, q.archived)
         elseif q.op == "delete" then ok, err = self:deleteMemo(q.name)
-        elseif q.op == "comment" then ok, err = self:createComment(q.parent, q.content) end
+        elseif q.op == "comment" then
+            -- (a book quiz's result: its deck's note found by the questions asked)
+            local parent = q.parent
+            if not parent and type(q.questions) == "table" then parent, err = self:findDeck(q.questions) end
+            if parent then ok, err = self:createComment(parent, q.content)
+            elseif err == "no_deck" then ok = true end -- (its deck isn't in Memos any more: nothing to save it on)
+        end
         if ok then done[#done + 1] = q.id
         else
             first_err = err

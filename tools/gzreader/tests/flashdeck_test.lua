@@ -356,6 +356,34 @@ local page = client:list(nil)
 check(#page.memos == 1 and page.memos[1].name == "memos/a", "the Notes board: comments (a saved result) aren't shown as notes")
 store.user_name = nil
 
+print("== the score line (the fork's line chart)")
+local pts = Deck.scorePoints({ { right = 10, total = 10 }, { right = 5, total = 10 }, { right = 0, total = 10 } }, 104, 34, 2)
+check(#pts == 3 and pts[1][1] == 2 and pts[3][1] == 102, "oldest at the left, newest at the right")
+check(pts[1][2] == 32 and pts[2][2] == 17 and pts[3][2] == 2, "0% at the bottom, 100% at the top")
+local many = {}
+for k = 1, 12 do many[k] = { right = k, total = 12 } end
+check(#Deck.scorePoints(many, 100, 30) == 8, "the last eight quizzes")
+check(#Deck.scorePoints({ { right = 1, total = 2 } }, 100, 30) == 1, "one quiz: a single point")
+
+print("== a book quiz's result: its deck found in Memos by its questions")
+store.prefix = "/api"
+local deck_note = table.concat({ "#flashcards", "**Flashcards: Moby-Dick**", "", "<details>", "<summary>Who tells   the story?</summary>", "",
+    "Ishmael.", "", "</details>", "", "Q: What is a lay?", "A: A share." }, "\n")
+http.answer = { code = 200, data = { memos = { { name = "memos/other", content = "#flashcards\nQ: x\nA: y", tags = { "flashcards" } },
+    { name = "memos/moby", content = deck_note, tags = { "flashcards" } } } } }
+local found = client:findDeck({ "Who tells the story?", "What is a lay?" })
+check(found == "memos/moby" and http.calls[#http.calls].url:find("flashcards", 1, true), "the #flashcards note with every question asked (spacing aside)")
+local nf, why_nf = client:findDeck({ "Who tells the story?", "A question since removed" })
+check(nf == nil and why_nf == "no_deck", "a question not in any deck: none")
+local posted = {}
+local was_cc = client.createComment
+client.createComment = function(_c, parent, content) posted[#posted + 1] = { parent = parent, content = content }; return { name = "memos/c" } end
+local res_flush = client:flush({ { id = "q1", op = "comment", questions = { "What is a lay?" }, content = "**Quiz \u{00B7} 1/1** (100%) \u{00B7} 0:05" },
+    { id = "q2", op = "comment", questions = { "gone" }, content = "x" } })
+check(#posted == 1 and posted[1].parent == "memos/moby" and #res_flush.done == 2,
+    "sent: the comment on the deck found; one whose deck is gone is dropped (nothing to save it on)")
+client.createComment = was_cc
+
 ---------------------------------------------------------------- the Notes tab and the code
 print("== where the Notes tab opens a deck, and what's logged")
 local function read(p) local f = assert(io.open(PLUGIN .. "/" .. p)); local text = f:read("*a"); f:close(); return text end

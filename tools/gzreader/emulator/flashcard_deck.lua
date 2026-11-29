@@ -157,12 +157,17 @@ add({ fn = function(E)
     local q = quiz()
     check(q.state.total == 1 and not q:canSave(), "Quiz the 1 I missed: that card alone (not saved: not the whole deck)")
     q:onClose()
+    -- a second quiz saved (a perfect one): the line of scores has two points
+    require("gzreader_flashdeck").saveResult(plugin(), E.memo, { right = 3, total = 3, seconds = 42, missed = {} })
+    local d = deck()
+    d.results = require("gzreader_flashdeck").keptResults(E.memo.name)
+    d:refresh()
 end, after = 3 })
 add({ shot = "7c-deck-scores", after = 1 })
 add({ fn = function(E)
     local t = shown(deck())
-    check(t:find("Last quiz 2 of 3", 1, true) and t:find("1 quiz \u{00B7} best 67%", 1, true),
-        "the deck: your last quiz and the best")
+    check(t:find("Last quiz 3 of 3", 1, true) and t:find("2 quizzes \u{00B7} best 100%", 1, true),
+        "the deck: your last quiz, how many and the best")
     -- a stock Memos: no answer choices (and none kept for an edited deck)
     local Memos = require("gzreader_memos")
     Memos.flashcardChoices = function() return false, "lacks" end

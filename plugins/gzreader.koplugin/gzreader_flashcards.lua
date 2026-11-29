@@ -375,6 +375,9 @@ function Cards.save(plugin, deck)
         local ok = pcall(function() require("gzreader_notes").addNote(plugin, Cards.noteText(deck), "PRIVATE") end)
         memos = ok
     end
+    -- (in Memos: a quiz on its cards can be saved on that note, gzreader_flashdeck's Save to the deck)
+    deck.memos = memos
+    Cards.saveState()
     Log.info("flashcards: a deck of", #deck.cards, "kept", memos and "(and sent to Memos)" or "(on the Kindle only)")
     UIManager:show(InfoMessage:new{ timeout = 3,
         text = memos and T(_("%1 cards saved, and as a note in Memos (tagged #flashcards)."), #deck.cards)
@@ -432,10 +435,73 @@ function Cards.boxing()
     }
 end
 
+--- A quiz's result for each deck its cards came from (a book's quiz can mix decks), as the
+--- Memos fork keeps one on a deck: { { deck, right, total, seconds, missed, questions } },
+--- for the decks in Memos only (made while Memos was connected; older ones, not known, are
+--- tried). `seconds` is shared out by cards. Pure, given the quiz's state.
+function Cards.resultsByDeck(state)
+    local by, order = {}, {}
+    for _i, t in ipairs(state.queue or {}) do
+        local c = t.card
+        local d = c.deck
+        if d and d.memos ~= false and not (by[d] and by[d].seen[t.id]) then
+            if not by[d] then
+                by[d] = { deck = d, total = 0, missed = {}, questions = {}, seen = {} }
+                order[#order + 1] = by[d]
+            end
+            local r = by[d]
+            r.seen[t.id] = true
+            r.total = r.total + 1
+            r.questions[#r.questions + 1] = c.q
+        end
+    end
+    for _i, m in ipairs(state.missed or {}) do
+        local r = m.card and m.card.deck and by[m.card.deck]
+        if r then r.missed[#r.missed + 1] = m end
+    end
+    local all = state.total or 0
+    for _i, r in ipairs(order) do
+        r.right = r.total - #r.missed
+        r.seconds = all > 0 and math.max(1, math.floor((state.seconds or 0) * r.total / all + 0.5)) or (state.seconds or 0)
+        r.seen = nil
+    end
+    return order
+end
+
+--- Save to the deck for a book's quiz: each deck's result as a comment on its note in Memos,
+--- queued. The note is found when the comments are sent, by its cards' questions
+--- (Memos:findDeck), as the Kindle doesn't keep a note's name: one edited so a question
+--- asked is gone, or deleted, gets none.
+function Cards.saveTo(plugin)
+    return {
+        can = function(state)
+            local store = plugin and plugin.store and plugin.store.memos
+            if type(store) ~= "table" or not require("gzreader_memos"):new(store):isConnected() then return false end
+            return #Cards.resultsByDeck(state) > 0
+        end,
+        label = function(state, done)
+            local n = #Cards.resultsByDeck(state)
+            if n > 1 then return done and T(_("Saved to %1 decks"), n) or T(_("Save to the %1 decks"), n) end
+            return done and _("Saved to the deck") or _("Save to the deck")
+        end,
+        save = function(state)
+            local Deck = require("gzreader_flashdeck")
+            local Notes = require("gzreader_notes")
+            local list = Cards.resultsByDeck(state)
+            for _i, r in ipairs(list) do
+                Notes.enqueue(plugin, { op = "comment", questions = r.questions, content = Deck.resultMarkdown(r) })
+            end
+            pcall(Notes.sendSoon, plugin)
+            Log.info("flashcards: a book quiz's results saved to", #list, "deck(s)")
+            return #list > 0
+        end,
+    }
+end
+
 --- Quiz `cards` one at a time (a list from dueCards), on the same quiz screen as a deck in the
 --- Notes tab (gzreader_flashdeck.lua): Show answer, then Again or Got it; a card's note
 --- (why it's right) once answered; at the end the score and the cards missed.
-function Cards.quiz(cards, title)
+function Cards.quiz(cards, title, plugin)
     local UIManager = require("ui/uimanager")
     local InfoMessage = require("ui/widget/infomessage")
     if #cards == 0 then
@@ -443,17 +509,18 @@ function Cards.quiz(cards, title)
         return false
     end
     local b = Cards.boxing()
-    require("gzreader_flashdeck").quiz(cards, { deck_name = title or _("Flashcards"), on_mark = b.on_mark, on_done = b.on_done })
+    require("gzreader_flashdeck").quiz(cards, { deck_name = title or _("Flashcards"), on_mark = b.on_mark, on_done = b.on_done,
+        save_to = plugin and Cards.saveTo(plugin) or nil })
     return true
 end
 
 --- This book's cards on the deck screen: flip through them; Quiz me quizzes them all (and
 --- moves them in the boxes as the review quiz does).
-function Cards.browse(ui, cards)
+function Cards.browse(ui, cards, plugin)
     local props = ui.doc_props or {}
     local b = Cards.boxing()
     return require("gzreader_flashdeck").showCards(cards, { title = props.display_title or props.title or _("Flashcards"),
-        on_mark = b.on_mark, on_done = b.on_done })
+        on_mark = b.on_mark, on_done = b.on_done, save_to = plugin and Cards.saveTo(plugin) or nil })
 end
 
 ---------------------------------------------------------------- where it's offered
@@ -481,13 +548,13 @@ function Cards.menu(plugin, ui)
     local props = ui.doc_props or {}
     local book_cards = Cards.allCards(file)
     rows[#rows + 1] = { { text = T(_("Quiz me on this book (%1 due)"), #here), align = "left", enabled = #here > 0, callback = function()
-        UIManager:close(dialog); Cards.quiz(here, props.display_title or props.title)
+        UIManager:close(dialog); Cards.quiz(here, props.display_title or props.title, plugin)
     end } }
     rows[#rows + 1] = { { text = T(_("Quiz me on all my cards (%1 due)"), #all), align = "left", enabled = #all > 0, callback = function()
-        UIManager:close(dialog); Cards.quiz(all, _("All my cards"))
+        UIManager:close(dialog); Cards.quiz(all, _("All my cards"), plugin)
     end } }
     rows[#rows + 1] = { { text = T(_("See this book's cards (%1)"), #book_cards), align = "left", enabled = #book_cards > 0, callback = function()
-        UIManager:close(dialog); Cards.browse(ui, book_cards)
+        UIManager:close(dialog); Cards.browse(ui, book_cards, plugin)
     end } }
     dialog = require("ui/widget/buttondialog"):new{ title = _("Flashcards"), title_align = "center", buttons = rows }
     UIManager:show(dialog)
