@@ -616,7 +616,7 @@ class RequestHandler(BaseHTTPRequestHandler):
     def api(self, path):
         get = self.command in ("GET", "HEAD")
         if path == "/api/v1/hub" and get:
-            return self.json(200, {"name": "GZreader hub", "version": VERSION, "api": API})
+            return self.json(200, {"name": "GZreader hub", "version": VERSION, "api": API, "build": self.hub.config.build or None})
         if path == "/api/v1/vault" and get:
             return self.api_vault()
         if get:
@@ -803,7 +803,7 @@ def main():
         return 2
     hub = Hub(config)
     server = hub.serve()
-    print("gzhub %s listening on %s:%d%s" % (VERSION, config.host, config.port,
+    print("gzhub %s%s listening on %s:%d%s" % (VERSION, (" (" + config.build + ")") if config.build else "", config.host, config.port,
                                               (", at " + config.base_url) if config.base_url else ""), file=sys.stderr, flush=True)
     try:
         server.serve_forever()

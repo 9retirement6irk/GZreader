@@ -1111,6 +1111,24 @@ class GameServer(HubCase):
         self.assertNotIn("Maya", [p["name"] for p in self.hub.games.people()])
 
 
+class TestBuild(HubCase):
+    """A test image says which build it is; a release's says nothing."""
+    env = {"HUB_BUILD": "beta-0123456789ab"}
+
+    def test_the_build_is_named(self):
+        self.make_admin()
+        self.assertIn('<p class="note" id="build" style="margin-top:32px">Test build beta-0123456789ab</p>', self.web.get("/")[1])
+        self.assertIn("Test build beta-0123456789ab", Client(self.port).get("/login")[1])
+        status, text, _h = Client(self.port).get("/api/v1/hub")
+        self.assertEqual(json.loads(text)["build"], "beta-0123456789ab")
+
+    def test_only_a_plain_name(self):
+        self.assertEqual(Config({"HUB_BUILD": "<script>"}).build, "")
+        self.assertEqual(Config({"HUB_BUILD": "x" * 60}).build, "")
+        self.assertEqual(Config({}).build, "")
+        self.assertNotIn('id="build"', pages.login(Config({})))
+
+
 class BehindAProxy(HubCase):
     env = {"HUB_BASE_URL": "https://example.com/hub"}
 

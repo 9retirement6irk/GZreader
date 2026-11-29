@@ -74,8 +74,9 @@ def page(config, title, body, user=None, csrf=None):
     return ("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
             "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
             "<meta name=\"robots\" content=\"noindex\"><title>%s · GZreader hub</title><style>%s</style></head>"
-            "<body><header><h1><a href=\"%s/\" style=\"color:inherit;text-decoration:none\">GZreader hub</a></h1>%s</header><main>%s</main></body></html>"
-            % (escape(title), STYLE, escape(config.prefix), top, body))
+            "<body><header><h1><a href=\"%s/\" style=\"color:inherit;text-decoration:none\">GZreader hub</a></h1>%s</header><main>%s%s</main></body></html>"
+            % (escape(title), STYLE, escape(config.prefix), top, body,
+               ('<p class="note" id="build" style="margin-top:32px">Test build %s</p>' % escape(config.build)) if getattr(config, "build", "") else ""))
 
 
 def hidden(csrf):
