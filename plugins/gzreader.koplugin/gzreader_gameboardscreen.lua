@@ -709,7 +709,8 @@ local function pageClass()
             local n = 5
             local c = math.floor(d / n)
             local GC = require("gzreader_gamecolour")
-            local tiles = { [6] = "W", [7] = "O", [8] = "R", [9] = "D", [2] = "S", [12] = "A", [17] = "Y" }
+            -- (WORD across, TOY down through its O)
+            local tiles = { [6] = "W", [7] = "O", [8] = "R", [9] = "D", [2] = "T", [12] = "Y" }
             local bonus = { [1] = "TW", [19] = "DL", [13] = "DW", [23] = "TL" }
             local spec = require("gzreader_wordtilesscreen").BONUS
             for i = 1, n * n do
