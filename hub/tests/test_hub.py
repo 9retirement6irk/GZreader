@@ -36,6 +36,7 @@ class Provider:
         self.who = "will"
         self.deny = False
         self.break_nonce = False
+        self.token_error, self.token_text = "invalid_grant", "Refused"
         self.codes, self.tokens, self.seen = {}, {}, []
         provider = self
 
@@ -80,7 +81,7 @@ class Provider:
                 proof = base64.urlsafe_b64encode(hashlib.sha256((form.get("code_verifier") or "").encode()).digest()).decode().rstrip("=")
                 if (self.path != "/token" or not grant or form.get("client_secret") != "hub-secret"
                         or grant["redirect_uri"] != form.get("redirect_uri") or grant["code_challenge"] != proof):
-                    return self.send(400, {"error": "invalid_grant"})
+                    return self.send(400, {"error": provider.token_error, "error_description": provider.token_text})
                 person = provider.people[grant["who"]]
                 claims = {"iss": provider.issuer, "aud": "hub", "sub": person["sub"], "exp": int(time.time()) + 300,
                           "nonce": "wrong" if provider.break_nonce else grant["nonce"]}
@@ -1284,6 +1285,26 @@ class SingleSignOn(unittest.TestCase):
         self.hub.db.add_user("will", pw_hash=auth.hash_password("a long password"), is_admin=True)
         self.through_provider(self.web)
         self.assertEqual(self.hub.db.user_by_sub("sub-will")["username"], "will-2")
+
+    def test_the_providers_reason_is_passed_on(self):
+        # a wrong client secret: the provider says so with a code, and the hub says what to check
+        self.start(HUB_OIDC_CLIENT_SECRET="not-the-secret")
+        self.provider.token_error = "invalid_client"
+        status, text, _h = self.through_provider(self.web)
+        self.assertEqual(status, 400)
+        self.assertIn("the provider&#x27;s token address answered 400 (invalid_client)", text)
+        self.assertIn("check HUB_OIDC_CLIENT_ID and HUB_OIDC_CLIENT_SECRET", text)
+        self.assertIn("oidc: a sign-in didn't complete: the provider's token address answered 400 (invalid_client)", "\n".join(self.log))
+        self.assertNotIn("not-the-secret", "\n".join(self.log))
+        # only a plain code is passed on, never the provider's free text
+        self.provider.token_error = "<b>Bad Things</b>"
+        self.provider.token_text = "secret details"
+        status, text, _h = self.through_provider(self.web)
+        self.assertIn("the provider&#x27;s token address answered 400.", text)
+        self.assertNotIn("Bad Things", text)
+        self.assertNotIn("secret details", text)
+        self.provider.token_error = "invalid_grant"
+        self.assertIn("ending /oidc/callback", self.through_provider(self.web)[1])
 
     def test_provider_down(self):
         self.start()

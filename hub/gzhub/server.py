@@ -365,6 +365,7 @@ class RequestHandler(BaseHTTPRequestHandler):
         try:
             who = self.hub.oidc.finish(self.query.get("state"), self.query.get("code"))
         except auth.OidcError as err:
+            self.hub.log("oidc: a sign-in didn't complete: %s" % err)
             return self.reply(400, pages.login(config, "The sign-in didn't complete: %s." % err))
         db = self.hub.db
         with db.lock:
