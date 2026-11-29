@@ -7,6 +7,8 @@
 --   panel     the quick panel in the book
 --   catalog   the Catalog's Books page
 --   notes     the Notes tab (Memos)
+--   paper     the daily paper (made here from sample feeds; no network)
+--   games     the game board
 --   settings  Settings
 --   drawing   (touch and pen models) a drawing with a house and the sun
 -- Needs the demo servers: demo/demo_grimmory.py on 18080, demo/demo_plex.py
@@ -61,9 +63,43 @@ add({ fn = function(E)
     pcall(function() return Plex:new(p.store.plex):connect("plex-token", "srv1") end)
     p.store.memos = { server = "http://127.0.0.1:18091", token = "memos-test-token", prefix = "/api/v1", user = "Reader" }
     if p.saveStore then p:saveStore() end
+    -- the daily paper and the game board on Home's shelf, the paper made here
+    -- from sample feeds (no network)
+    pcall(function()
+        require("gzreader_gameboard").applySetup(p, { gz_paper = true, gz_games = true })
+        local Daily = require("gzreader_daily")
+        Daily.fetch = function() return nil, "offline" end
+        local function item(title, text, hours)
+            return "<item><title>" .. title .. "</title><link>https://news.example.com/" .. title:gsub("%W", "-")
+                .. "</link><description><![CDATA[" .. text .. "]]></description><pubDate>"
+                .. os.date("!%a, %d %b %Y %H:%M:%S GMT", os.time() - hours * 3600) .. "</pubDate></item>"
+        end
+        local para = "<p>" .. string.rep("The committee met for three hours and agreed on most of it; the rest waits for spring, when the road over the pass is open again. ", 4) .. "</p>"
+        local FEEDS = {
+            world = { "Example World", "World", { "Seven ships seen off the northern lighthouse", "Council votes to keep the old bridge open through the winter", "Harvest festival moved indoors as rain sets in" } },
+            science = { "Example Science", "Science", { "A comet returns after four hundred years", "Why moss grows faster on old slate roofs", "Bees remember the way home by the sun" } },
+            books = { "Example Books", "Books", { "The novel that took forty years to finish", "A library on a boat calls at twelve islands", "Notes found in the margins of a borrowed atlas" } },
+            good = { "Example Good News", "Good news", { "A town plants a tree for every child born this year", "Volunteers repair a hundred bicycles in a weekend" } },
+        }
+        local bodies, feeds = {}, {}
+        for id, f in pairs(FEEDS) do
+            local parts = { "<rss><channel><title>" .. f[1] .. "</title>" }
+            for i, t in ipairs(f[3]) do parts[#parts + 1] = item(t, para, i * 2) end
+            bodies[id] = table.concat(parts) .. "</channel></rss>"
+            feeds[#feeds + 1] = { url = id, name = f[1], topic = f[2] }
+        end
+        table.sort(feeds, function(a, b) return a.url > b.url end)
+        local edition = Daily.build(feeds, os.time(), function(url) return bodies[url] end)
+        if edition then Daily.keep(edition); Daily.tried_at = os.time() end
+        E.say("paper:", edition and Daily.count(edition) or "none")
+    end)
     if LIB then
         for _i, id in ipairs({ 4, 1, 6, 2, 9, 3 }) do
             os.execute(string.format("cp '%s/%d.epub' '%s/' 2>/dev/null", LIB, id, home_dir()))
+        end
+        -- (read before, so Home's shelf has books: the oldest first, Persuasion opened last)
+        for k, id in ipairs({ 3, 9, 2, 6, 1 }) do
+            pcall(function() require("readhistory"):addItem(home_dir() .. "/" .. id .. ".epub", os.time() - 86400 * (6 - k)) end)
         end
         E.say("books copied to", home_dir())
     end
@@ -104,6 +140,13 @@ add({ fn = function(E)
     E.shot("notes")
     taken[#taken + 1] = "notes"
 end, after = 1 })
+add({ fn = function() closeAbove() end, after = 4 })
+-- the daily paper, then the game board
+add({ fn = function() require("gzreader_dailyscreen").show(plugin()) end, after = 10 })
+shot("paper", 2)
+add({ fn = function() closeAbove() end, after = 4 })
+add({ fn = function() require("gzreader_gameboardscreen").show(plugin()) end, after = 10 })
+shot("games", 2)
 add({ fn = function() closeAbove() end, after = 4 })
 -- Settings
 add({ fn = function() require("gzreader_homemenu").settings() end, after = 8 })

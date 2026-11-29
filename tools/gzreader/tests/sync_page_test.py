@@ -749,8 +749,19 @@ with sync_playwright() as pw:
     models = lp.evaluate("() => GZModels.models.map(m => ({ id: m.id, shots: m.shots }))")
     check(len(lp.locator("#model-picker button").all()) == len(models) >= 10
           and lp.locator('#model-picker button[aria-pressed="true"]').get_attribute("data-model") == "k3"
-          and lp.locator("#model-shots img").count() == 6,
-          "landing page: a button per model, the Kindle Keyboard shown first with its 6 screens")
+          and lp.locator("#model-shots img").count() == len(models[0]["shots"]) == 8
+          and models[0]["shots"][:3] == ["home", "paper", "games"],
+          "landing page: a button per model, the Kindle Keyboard shown first with its 8 screens (Home, the paper and the game board first)")
+    # the snapshots are a strip to scroll through: the arrows move it, greyed at either end
+    lp.locator("#devices").scroll_into_view_if_needed()
+    lp.wait_for_function("document.querySelector('#model-shots').scrollWidth > document.querySelector('#model-shots').clientWidth")
+    at_start = lp.evaluate("() => [document.getElementById('strip-prev').disabled, document.getElementById('strip-next').disabled]")
+    lp.click("#strip-next")
+    lp.wait_for_function("document.getElementById('model-shots').scrollLeft > 100")
+    check(at_start == [True, False] and lp.evaluate("() => !document.getElementById('strip-prev').disabled"),
+          "landing page: the snapshots scroll sideways; Next moves them on and Previous comes alive %r" % (at_start,))
+    groups = lp.evaluate("() => [...document.querySelectorAll('#model-picker .pgroup')].map(g => g.querySelectorAll('button').length)")
+    check(groups == [6, 2, 2], "landing page: the devices grouped by maker: 6 Kindles, 2 Kobos, 2 Nooks %r" % (groups,))
     on_disk = all(os.path.exists(os.path.join(REPO, "docs", "screenshots", "models", m["id"], s + ".png"))
                   for m in models for s in m["shots"])
     check(on_disk, "landing page: every model's screenshots are in docs/screenshots/models/")
@@ -764,7 +775,9 @@ with sync_playwright() as pw:
           "landing page: picking the Scribe shows its screens and facts (pen, Bluetooth, kindlehf), and the address says so")
     lp.click('#model-picker button[data-model="k4"]')
     facts = lp.locator("#model-facts").inner_text()
-    check("No: no touch screen" in facts and "No: no speaker" in facts and lp.locator("#model-shots img").count() == 6,
+    k4_shots = [m["shots"] for m in models if m["id"] == "k4"][0]
+    check("No: no touch screen" in facts and "No: no speaker" in facts and "drawing" not in k4_shots
+          and lp.locator("#model-shots img").count() == len(k4_shots),
           "landing page: the Kindle 4 says no drawing and no listening, and has no drawing screen")
     lp.goto("http://127.0.0.1:%d/GZreader/#device=libra" % WP)
     check(lp.locator('#model-picker button[aria-pressed="true"]').get_attribute("data-model") == "libra"
@@ -772,6 +785,10 @@ with sync_playwright() as pw:
           "landing page: #device=libra opens on the Kobo Libra 2, marked a test build")
     lp.set_viewport_size({"width": 390, "height": 800})
     narrow = lp.evaluate("() => document.documentElement.scrollWidth <= 390")
+    # (on a phone each maker's devices sit two to a row, all the same width)
+    cols = lp.evaluate("() => { const b = [...document.querySelectorAll('#model-picker .pgroup')[0].querySelectorAll('button')];"
+                       " return [new Set(b.map(x => Math.round(x.getBoundingClientRect().left))).size, new Set(b.map(x => Math.round(x.getBoundingClientRect().width))).size]; }")
+    check(cols == [2, 1], "landing page on a phone: the Kindles two to a row, all one width %r" % (cols,))
     check(narrow and not [u for u in lp_missing if "/screenshots/" in u],
           "landing page: fits a phone's width; no screenshot it asked for is missing %r" % (lp_missing,))
     lp.close()

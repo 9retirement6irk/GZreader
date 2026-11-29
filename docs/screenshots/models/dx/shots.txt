@@ -2,4 +2,6 @@ reading 824x1200
 panel 824x1200
 home 824x1200
 catalog 824x1200
+paper 824x1200
+games 824x1200
 settings 824x1200
