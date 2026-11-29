@@ -5436,6 +5436,48 @@ do
         Custom.setOrder("own", { tiles[2].id, tiles[1].id })
         check(Custom.tiles()[1].label == "Tools", "…in the order you put them")
         check(table.concat(Panel.ownKeys(14), "") == "NM" and Panel.ownKeys(3)[1] == "F", "…their letters: the keys the second group leaves")
+        -- GZreader's own pages as tiles
+        G_reader_settings:delSetting("gzreader_panel_own"); Custom.resetOrder()
+        local ids_offered = {}
+        for _i, c in ipairs(Custom.pageChoices()) do ids_offered[#ids_offered + 1] = c.page end
+        local offered = table.concat(ids_offered, ",")
+        check(offered:match("^catalog,notes,calendar,recipes,house,") and offered:find("paper", 1, true) and offered:find("stats", 1, true)
+            and (offered:find("games", 1, true) ~= nil) == (package.searchpath("gzreader_gameboardscreen", package.path) ~= nil),
+            "Add a GZreader page: the Catalog, Notes, Calendar, Recipes, House, the daily paper, the reading stats… (the game board once it's there): " .. offered)
+        local fm_mod, rd_mod = package.loaded["apps/filemanager/filemanager"], package.loaded["apps/reader/readerui"]
+        local shown_pages = {}
+        local fake = { onShowGzNotes = function() shown_pages[#shown_pages + 1] = "notes" end,
+            onShowGzDailyPaper = function() shown_pages[#shown_pages + 1] = "paper" end,
+            onShowGzHouse = function() shown_pages[#shown_pages + 1] = "house" end }
+        package.loaded["apps/filemanager/filemanager"] = { instance = { gzreader = fake } }
+        package.loaded["apps/reader/readerui"] = { instance = nil }
+        for _i, id in ipairs({ "notes", "paper", "house" }) do
+            for _j, c in ipairs(Custom.pageChoices()) do if c.page == id then check(Custom.add(c) == true, "…" .. c.label .. " added") end end
+        end
+        check(select(2, Custom.add({ kind = "page", page = "notes", label = "Notes" })) == "there", "…a page added once")
+        local pt = Custom.tiles()
+        local labels_now = {}
+        for _i, t in ipairs(pt) do labels_now[#labels_now + 1] = t.label; t.run() end
+        check(table.concat(labels_now, ",") == "Notes,Daily paper,House" and table.concat(shown_pages, ",") == "notes,paper,house"
+            and pt[1].icon:match("zenos%.koplugin/icons/notes%.svg$") and pt[3].icon:match("tab_house%.svg$"),
+            "…at Home each tile opens its page, with the tab's own icon")
+        package.loaded["apps/filemanager/filemanager"] = { instance = nil }
+        package.loaded["apps/reader/readerui"] = { instance = { document = {}, gzreader = fake } }
+        labels_now = {}
+        for _i, t in ipairs(Custom.tiles()) do labels_now[#labels_now + 1] = t.label end
+        check(table.concat(labels_now, ",") == "Daily paper", "…in a book only the pages that open there (the daily paper; not Notes or House)")
+        package.loaded["apps/filemanager/filemanager"], package.loaded["apps/reader/readerui"] = fm_mod, rd_mod
+        G_reader_settings:saveSetting("gzreader_panel_own", { { id = "own1", kind = "page", page = "nosuch", label = "Gone" }, { id = "own2", kind = "page", page = "notes", label = "Notes" } })
+        check(#Custom.own() == 1 and Custom.own()[1].page == "notes", "…a saved page this GZreader doesn't have is left out")
+        local own_rows2 = item.sub_item_table[6].sub_item_table_func()
+        local add_page
+        for _i, r in ipairs(own_rows2) do if r.text == "Add a GZreader page" then add_page = r end end
+        check(own_rows2[1].text_func() == "Take off: Notes (at Home)" and add_page and #add_page.sub_item_table_func() == #Custom.pageChoices(),
+            "Your tiles in Settings: a page's tile says where it opens; Add a GZreader page lists them")
+        G_reader_settings:delSetting("gzreader_panel_own")
+        Custom.add(Custom.pluginChoices()[1])
+        Custom.add(Custom.menuChoices("filemanager")[1])
+        Custom.add({ kind = "menu", menu = "typeset", scope = "reader", label = "Typeset" })
         for i = 1, Custom.MAX do Custom.add({ kind = "menu", menu = "m" .. i, label = "M" .. i }) end
         check(#Custom.own() == Custom.MAX and select(2, Custom.add({ kind = "menu", menu = "more", label = "More" })) == "full", "…at most ten")
         local own_rows = item.sub_item_table[6].sub_item_table_func()

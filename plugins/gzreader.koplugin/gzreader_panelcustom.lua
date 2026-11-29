@@ -7,8 +7,13 @@ Making the quick panel your own (Settings → Home and tabs → Quick panel):
   then) comes after the ones that are, in its usual place among those.
 - **Your tiles**: tiles of your own, in a third group on the panel, at Home
   and in a book ("gzreader_panel_own" = { { id, kind, label, … }, … }, at most
-  MAX). Two kinds, as ZenOS's launcher has them (its scanners are used:
-  modules/menu/app_launcher/plugin_scan.lua and native_menu.lua):
+  MAX). Three kinds: GZreader's own pages, and two as ZenOS's launcher has
+  them (its scanners are used: modules/menu/app_launcher/plugin_scan.lua and
+  native_menu.lua):
+    page    one of GZreader's pages ({ page }: Custom.PAGES): the Catalog,
+            Notes, Calendar, Recipes, House, the daily paper, the game
+            board… The tabs' pages open at Home only; the paper, the game
+            board and the reading stats in a book too
     plugin  a plugin's own screen or menu ({ key, method }): how a plugin
             copied into GZreader/app/plugins is opened, since the quick
             panel stands where KOReader's menu (with the plugins' entries) was
@@ -29,6 +34,82 @@ local Custom = {
 }
 
 local function settings() return rawget(_G, "G_reader_settings") end
+
+---------------------------------------------------------------- GZreader's pages
+
+local here = (debug.getinfo(1, "S").source or ""):match("^@(.*)/[^/]+$") or "plugins/gzreader.koplugin"
+--- One of ZenOS's icons (the tab bar's), as a file.
+local function zenIcon(name) return here .. "/../zenos.koplugin/icons/" .. name .. ".svg" end
+
+local function plugin()
+    local fm = package.loaded["apps/filemanager/filemanager"]
+    local inst = type(fm) == "table" and fm.instance
+    if inst and inst.gzreader then return inst.gzreader end
+    local rd = package.loaded["apps/reader/readerui"]
+    inst = type(rd) == "table" and rd.instance
+    return inst and inst.gzreader or nil
+end
+
+local function event(name)
+    return function()
+        local p = plugin()
+        if p and p["on" .. name] then return p["on" .. name](p) end
+    end
+end
+
+local function exists(module)
+    return package.loaded[module] ~= nil or package.searchpath(module, package.path) ~= nil
+end
+
+--- The pages a tile can open: { id, label, icon, book (opens in a book too), open(),
+--- offered() (false: not on this Kindle) }.
+Custom.PAGES = {
+    { id = "catalog", label = _("Catalog"), icon = "library", open = event("ShowGrimmoryLibrary") },
+    { id = "notes", label = _("Notes"), icon = "notes", open = event("ShowGzNotes") },
+    { id = "calendar", label = _("Calendar"), icon = "tab_calendar", open = event("ShowGzCalendar") },
+    { id = "recipes", label = _("Recipes"), icon = "tab_recipes", open = event("ShowGzRecipes") },
+    { id = "house", label = _("House"), icon = "tab_house", open = event("ShowGzHouse") },
+    { id = "music", label = _("Music"), icon = "tab_music", open = event("ShowGzMusic"),
+        offered = function() return require("gzreader_touch").player() end },
+    { id = "audiobooks", label = _("Audiobooks"), icon = "tab_audiobooks", open = event("ShowGzAudiobooks"),
+        offered = function() return require("gzreader_touch").player() end },
+    { id = "paper", label = _("Daily paper"), icon = "tab_news", book = true, open = event("ShowGzDailyPaper") },
+    -- (the game board: once it's in GZreader)
+    { id = "games", label = _("Games"), icon = "quick_puzzle", book = true,
+        offered = function() return exists("gzreader_gameboardscreen") end,
+        open = function()
+            local p = plugin()
+            if not p then return end
+            local ok, on = pcall(function() return require("gzreader_gameboard").enabled(p) end)
+            if ok and on == false then
+                -- (as the daily paper's tile says when the paper is off)
+                local UIManager = require("ui/uimanager")
+                UIManager:show(require("ui/widget/infomessage"):new{
+                    text = _("The game board is off. Turn it on in Settings → Home and tabs → Game board.") })
+                return
+            end
+            require("gzreader_gameboardscreen").show(p)
+        end },
+    { id = "stats", label = _("Reading stats"), icon = "tab_stats", book = true,
+        open = function()
+            local p = plugin()
+            if p then require("gzreader_statspage").show(p) end
+        end },
+}
+
+function Custom.page(id)
+    for _i, pg in ipairs(Custom.PAGES) do if pg.id == id then return pg end end
+end
+
+--- The pages that can be added on this Kindle: { kind = "page", page, label }.
+function Custom.pageChoices()
+    local out = {}
+    for _i, pg in ipairs(Custom.PAGES) do
+        local ok, yes = pcall(function() return pg.offered == nil or pg.offered() end)
+        if ok and yes then out[#out + 1] = { kind = "page", page = pg.id, label = pg.label } end
+    end
+    return out
+end
 
 ---------------------------------------------------------------- the order
 
@@ -77,14 +158,15 @@ local function scanners()
     return okp and type(PluginScan) == "table" and PluginScan or nil, okm and type(NativeMenu) == "table" and NativeMenu or nil
 end
 
---- The saved tiles: { { id, kind = "plugin" | "menu", label, key, method, menu, scope }, … }.
+--- The saved tiles: { { id, kind = "page" | "plugin" | "menu", label, page, key, method, menu, scope }, … }.
 function Custom.own()
     local s = settings()
     local list = s and s:readSetting(Custom.OWN_KEY)
     local out = {}
     for _i, e in ipairs(type(list) == "table" and list or {}) do
         if type(e) == "table" and type(e.id) == "string" and type(e.label) == "string"
-                and ((e.kind == "plugin" and type(e.key) == "string" and type(e.method) == "string")
+                and ((e.kind == "page" and type(e.page) == "string" and Custom.page(e.page) ~= nil)
+                    or (e.kind == "plugin" and type(e.key) == "string" and type(e.method) == "string")
                     or (e.kind == "menu" and type(e.menu) == "string")) then
             out[#out + 1] = e
         end
@@ -100,6 +182,7 @@ end
 
 local function same(a, b)
     if a.kind ~= b.kind then return false end
+    if a.kind == "page" then return a.page == b.page end
     if a.kind == "plugin" then return a.key == b.key and a.method == b.method end
     return a.menu == b.menu and (a.scope or "filemanager") == (b.scope or "filemanager")
 end
@@ -124,9 +207,24 @@ function Custom.remove(id)
     save(list)
 end
 
+--- In a book now?
+local function inBook()
+    local rd = package.loaded["apps/reader/readerui"]
+    local ui = type(rd) == "table" and rd.instance
+    return ui ~= nil and ui ~= false and ui.document ~= nil
+end
+
 --- What a tile opens now: a function, or nil when it can't here (its plugin
---- isn't loaded; a book's menu at Home).
+--- isn't loaded; a book's menu at Home; a tab's page in a book).
 function Custom.resolve(e)
+    if e.kind == "page" then
+        local pg = Custom.page(e.page)
+        if not pg then return nil end
+        local ok, yes = pcall(function() return pg.offered == nil or pg.offered() end)
+        if not (ok and yes) then return nil end
+        if inBook() and not pg.book then return nil end
+        return pg.open
+    end
     local PluginScan, NativeMenu = scanners()
     if e.kind == "plugin" then
         if not (PluginScan and PluginScan.exists(e.key, e.method)) then return nil end
@@ -143,7 +241,8 @@ function Custom.tiles()
     for _i, e in ipairs(Custom.own()) do
         local ok, launch = pcall(Custom.resolve, e)
         if ok and launch then
-            out[#out + 1] = { id = e.id, icon = e.kind == "plugin" and "manage" or "more", label = e.label, full = true,
+            local pg = e.kind == "page" and Custom.page(e.page)
+            out[#out + 1] = { id = e.id, icon = pg and zenIcon(pg.icon) or (e.kind == "plugin" and "manage" or "more"), label = e.label, full = true,
                 run = function()
                     local okr, err = pcall(launch)
                     if not okr then require("gzreader_log").warn("quick panel: your tile", e.kind, "failed:", tostring(err)) end
@@ -218,7 +317,7 @@ local function addRow(choice, label)
         text = label or choice.label,
         keep_menu_open = true,
         callback = function(touchmenu)
-            local ok, why = Custom.add({ kind = choice.kind, key = choice.key, method = choice.method, menu = choice.menu,
+            local ok, why = Custom.add({ kind = choice.kind, page = choice.page, key = choice.key, method = choice.method, menu = choice.menu,
                 scope = choice.scope, label = choice.label })
             if ok then
                 say(T(_("%1 is on the quick panel, under Your tiles."), choice.label))
@@ -239,7 +338,7 @@ function Custom.ownItem()
             local n = #Custom.own()
             return n == 0 and _("Your tiles") or T(_("Your tiles (%1)"), n)
         end,
-        help_text = _("Tiles of your own on the quick panel, in a group under the others: a plugin's screen (the way to open a plugin you added to GZreader) or one of KOReader's own menus. A tile shows where it can open: a book's menu only in a book."),
+        help_text = _("Tiles of your own on the quick panel, in a group under the others: one of GZreader's pages (the Catalog, Notes, Calendar, Recipes, House, the daily paper…), a plugin's screen (the way to open a plugin you added to GZreader) or one of KOReader's own menus. A tile shows where it can open: a tab's page at Home, a book's menu only in a book."),
         sub_item_table_func = function()
             local rows = {}
             for _i, e in ipairs(Custom.own()) do
@@ -247,7 +346,11 @@ function Custom.ownItem()
                 rows[#rows + 1] = {
                     text_func = function()
                         if gone then return T(_("Taken off: %1"), e.label) end
-                        return T(_("Take off: %1"), e.label) .. ((e.kind == "menu" and (e.scope or "filemanager") == "reader") and " " .. _("(in a book)") or "")
+                        local pg = e.kind == "page" and Custom.page(e.page)
+                        local where = ""
+                        if e.kind == "menu" and (e.scope or "filemanager") == "reader" then where = " " .. _("(in a book)")
+                        elseif pg and not pg.book then where = " " .. _("(at Home)") end
+                        return T(_("Take off: %1"), e.label) .. where
                     end,
                     enabled_func = function() return not gone end,
                     keep_menu_open = true,
@@ -259,6 +362,15 @@ function Custom.ownItem()
                 }
             end
             if #rows > 0 then rows[#rows].separator = true end
+            rows[#rows + 1] = {
+                text = _("Add a GZreader page"),
+                help_text = _("A tile that opens one of GZreader's pages straight from the quick panel. The tabs' pages (Catalog, Notes, Calendar, Recipes, House, Music, Audiobooks) open at Home; the daily paper, the game board and the reading stats open in a book too."),
+                sub_item_table_func = function()
+                    local out = {}
+                    for _i, c in ipairs(Custom.pageChoices()) do out[#out + 1] = addRow(c) end
+                    return out
+                end,
+            }
             rows[#rows + 1] = {
                 text = _("Add a plugin's screen"),
                 help_text = _("The plugins that have a screen or a menu to open, GZreader's own aside."),
