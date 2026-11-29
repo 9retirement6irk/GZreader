@@ -21475,7 +21475,7 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
     -- Maya sees it and joins
     local _c2, listed = HG.raw(SERVER, maya.store.hub.token, "GET", "/api/v1/games")
     local choices = Room.choices(listed.games, maya_id)
-    check(#choices == 1 and choices[1].join and choices[1].text == "Join will's room · 1 playing", "Maya's list: Join will's room · 1 playing")
+    check(#choices == 1 and choices[1].join and choices[1].text == "Join will's game · 1 playing", "Maya's list: Join will's game · 1 playing")
     local room_m
     Room.open(maya, choices[1].id, true, function(r) room_m = r end)
     check(room_m and room_m.seed == room_w.seed and table.concat(room_m.card, ",") ~= table.concat(room_w.card, ",")
@@ -21567,6 +21567,86 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
     check(table.concat(r3.calls, ",") == "7,12", "balls outside 1–75, or called twice, aren't taken")
     local c4 = HG.raw(SERVER, will.store.hub.token, "POST", "/api/v1/games/" .. room_w.id .. "/events", { kind = "draw", body = { items = { 1 } } })
     check(c4 == 400, "a device can't put a ball on a room's list itself: only the hub draws")
+    -- Mancala with someone on the hub, taking turns (the board itself: the emulator's mancala_hub.lua tour)
+    local MR, Ma = require("gzreader_mancalaroom"), require("gzreader_mancala")
+    local mw
+    MR.start(will, function(r) mw = r end)
+    local _cm, mg = HG.raw(SERVER, will.store.hub.token, "GET", "/api/v1/games/" .. (mw and mw.id or 0))
+    check(mw and MR.mine(mw) == 1 and mg.game.seats == 2 and mg.game.turn == me and mg.game.setup.rules == MR.RULES and will.store.games.mancala_room.id == mw.id,
+        "Mancala with someone: Will starts a game for two, in seat 1, his turn first; kept to come back to")
+    local function board(dev, room)
+        local t = { room = room, lines = {}, note = "" }
+        function t:fetch() MR.fetch(dev, room, function(d) if d then local l = MR.take(dev, room, d); if #l > 0 then self.lines = l end end end) end
+        function t:sow(vpit) MR.sow(dev, room, vpit, function(n) if n then self.note = n end; self:fetch() end) end
+        MR.reset(room)
+        t:fetch()
+        return t
+    end
+    local bw = board(will, mw)
+    bw:sow(3)
+    check(bw.note == "Wait for someone to join." and mw.g.moves == 0 and MR.labels(mw).top == "WAITING FOR SOMEONE TO JOIN", "no move before someone joins")
+    local _c5, listed2 = HG.raw(SERVER, maya.store.hub.token, "GET", "/api/v1/games")
+    local mc = MR.choices(listed2.games, maya_id)
+    check(#mc == 1 and mc[1].join and mc[1].text == "Join will's game · 1 playing", "Maya's list of Mancala games: Join will's game · 1 playing (the Bingo room isn't on it)")
+    local mm
+    MR.open(maya, mc[1].id, true, function(r) mm = r end)
+    local bm = board(maya, mm)
+    bw:fetch()
+    check(mm and MR.mine(mm) == 2 and bw.lines[#bw.lines] == "Maya joined. Your turn." and MR.labels(mw).bottom:find("your turn", 1, true)
+        and MR.labels(mm).top == "WILL · 0 in their store (left) · their turn", "Maya joins, in seat 2: Will's board says it's his turn, Maya's that it's his")
+    local _c6, full = HG.raw(SERVER, maya.store.hub.token, "GET", "/api/v1/games")
+    check(MR.choices(full.games, maya_id)[1].text == "Your game · with will" or MR.choices(full.games, maya_id)[1].text == "will's game · with will",
+        "…two players: the game is full, and on Maya's list as hers")
+    check(MR.turned(mm, 1) == 8 and MR.turned(mm, 8) == 1 and MR.turned(mm, 7) == 14 and MR.turned(mw, 3) == 3, "Maya's board is turned round: her pits (8-13 of the board's list) along her bottom")
+    bm:sow(1)
+    check(bm.note == "It's will's turn." and mm.g.moves == 0, "not Maya's turn: she can't sow")
+    bw:sow(3)
+    bm:fetch()
+    check(mw.g.pits[7] == 1 and mm.g.pits[7] == 1 and bw.lines[1] == "You sowed 4 stones from pit 3. You go again."
+        and bm.lines[1] == "will sowed 4 stones from pit 4. will goes again." and MR.view(mm).pits[14] == 1,
+        "Will sows pit 3: played on both devices (on Maya's board, turned round, it's pit 4 from her left); his last stone in his store, he goes again")
+    local c7, stale = HG.raw(SERVER, maya.store.hub.token, "POST", "/api/v1/games/" .. mm.id .. "/events", { kind = "move", after = mm.seq, body = { pit = 8 }, turn = me })
+    check(c7 == 409 and stale.error == "not_your_turn", "the hub won't take a move from Maya while it's Will's turn")
+    -- play to the end, each side choosing as the computer would
+    local guard = 0
+    while not MR.view(mw).over and guard < 200 do
+        guard = guard + 1
+        local b, r = bw, mw
+        if not MR.myTurn(mw) then b, r = bm, mm end
+        if not MR.myTurn(r) then break end
+        b:sow(MR.turned(r, Ma.choose(r.g, 2)))
+        bw:fetch(); bm:fetch()
+    end
+    local _c8, ended = HG.raw(SERVER, will.store.hub.token, "GET", "/api/v1/games/" .. mw.id)
+    local same = true
+    for i = 1, 14 do if mw.g.pits[i] ~= mm.g.pits[i] then same = false end end
+    local winner = mw.winner
+    check(MR.view(mw).over and MR.view(mm).over and same and mw.g.moves == mm.g.moves and ended.game.state == "over"
+        and ended.game.result.winner == winner and mm.winner == winner and ended.game.result.stores[1] == mw.g.pits[7],
+        "played to the end: the same board on both devices after " .. mw.g.moves .. " moves, and the hub's result the same")
+    local wdev = winner == me and will or (winner == maya_id and maya or nil)
+    local wh = wdev and wdev.store.games.history[1]
+    check((winner == 0 or (wh and wh.k == "mancala" and wh.s:find("against", 1, true))) and will.store.games.mancala_room == nil and maya.store.games.mancala_room == nil,
+        "the winner's history has it (" .. tostring(wh and wh.s) .. "); neither device keeps the game any more")
+    check(MR.overText(mw):find("The game is over: you " .. MR.view(mw).pits[7], 1, true) ~= nil, "…and each board says how it ended")
+    -- give up
+    local gw, gm
+    MR.start(will, function(r) gw = r end)
+    MR.open(maya, gw.id, true, function(r) gm = r end)
+    local bgw, bgm = board(will, gw), board(maya, gm)
+    local gave
+    MR.resign(maya, gm, function(n) gave = n end)
+    bgw:fetch(); bgm:fetch()
+    local _c9, g9 = HG.raw(SERVER, will.store.hub.token, "GET", "/api/v1/games/" .. gw.id)
+    check(gave == "" and gw.winner == me and gm.winner == me and g9.game.state == "over" and bgw.lines[1] == "Maya gave up. You win!"
+        and bgm.lines[1] == "You gave up. will wins." and will.store.games.history[1].s == "against Maya, who gave up",
+        "Maya gives up: Will wins, on both devices, at the hub and in his history")
+    -- a move this device's rules don't allow: the game stops here, saying so
+    local odd = MR.new({ id = 99, by = me, players = { me, maya_id }, setup = { rules = MR.RULES }, state = "playing" }, me)
+    local said = MR.apply(odd, { events = { { seq = 1, kind = "move", by = maya_id, body = { pit = 8 } } } })
+    check(odd.broken and said[1]:find("doesn't follow this GZreader's rules", 1, true) and not MR.myTurn(odd), "a move out of turn (another GZreader's rules): the game stops, and says why")
+    local r10, why10 = MR.new({ id = 9, players = { me }, setup = { rules = MR.RULES + 1 } }, me)
+    check(r10 == nil and why10 == "rules_newer", "a Mancala game from a newer GZreader: not joined")
     -- the log: rooms by number, never a name or a ball
     require("gzreader_log").flush()
     local lf = io.open(WORK .. "/gzreader.log", "rb"); local logged = lf and lf:read("*a") or ""; if lf then lf:close() end

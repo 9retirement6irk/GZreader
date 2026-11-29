@@ -3,6 +3,7 @@ The **device hub** is a small server you run yourself, for a household with seve
 - see every device: its name, when it was last seen, its model, version and battery;
 - keep each person's **sign-ins** (books, notes, photos, music, recipes, house, calendars, AI) in one place, so every device signs in by itself;
 - keep the **daily paper** and the **game board** the same on all of a person's devices;
+- play **Bingo** and **Mancala** with the other people in the household;
 - turn on automatic updates for each device.
 
 It's optional: GZreader works the same without one. Kindles without Wi‑Fi (the Kindle 2 and DX) can't join.
@@ -90,11 +91,15 @@ With nothing to set up, a person's devices share:
 
 Each device brings its changes when it checks in and takes the others'. If you played on two devices in between, nothing is lost.
 
+## Games with each other
+
+People on the same hub can play [Bingo and Mancala](Game-Board#playing-with-people-on-your-hub) together, each on their own device. The game's rules are on the devices; the hub keeps who's playing, the moves in order, and the luck (it shuffles and draws Bingo's balls, so no device knows them in advance). Finished games drop off the list after a while.
+
 ## What the hub keeps
 
 - Accounts (a password only as a hash) and the household.
 - Each device's name, model, version, battery, last check-in, and which services it's connected to (never a password or token).
 - Sign-ins and your own feeds, only locked: the hub can't open them.
-- Each person's game board and paper settings.
+- Each person's game board and paper settings, and the games people are playing together.
 
 Back up the `/data` folder.

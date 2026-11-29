@@ -48,6 +48,7 @@ end
 --- A room from the hub's game (GET /api/v1/games/<id>), for person `me`.
 --- Returns room, or nil and why ("rules_newer", "rules_older", "no_seed").
 function Room.new(game, me, marks)
+    if type(marks) == "table" then marks = marks.marks end -- (the kept room)
     local setup = type(game.setup) == "table" and game.setup or {}
     local rules = tonumber(setup.rules)
     if rules ~= Room.RULES then return nil, (rules or 0) > Room.RULES and "rules_newer" or "rules_older" end
@@ -254,88 +255,13 @@ function Room.daubAndClaim(plugin, room, sq, claimed)
     return note
 end
 
----------------------------------------------------------------- choosing a room
+---------------------------------------------------------------- choosing a room (gzreader_hubgames.lua)
 
---- Why a room can't be joined, said.
-function Room.whyText(why)
-    if why == "rules_newer" then return _("This room was made by a newer GZreader. Update GZreader to join it.") end
-    if why == "rules_older" then return _("This room was made by an older GZreader. Ask its maker to update, or start a room of your own.") end
-    if why == "full" then return _("This room is full.") end
-    if why == "not_found" then return _("This room has closed.") end
-    if why == "too_many" then return _("You have too many games going on the hub. Finish one first.") end
-    return _("Couldn't reach your hub. Check the Wi‑Fi and try again.")
-end
-
-local function say(text)
-    require("ui/uimanager"):show(require("ui/widget/infomessage"):new{ text = text, timeout = 4 })
-end
-
---- Open room `id` (joining it first if `join`): on_open(room) once it's ready.
-function Room.open(plugin, id, join, on_open)
-    local function load(me)
-        HG().request(plugin, "GET", "/api/v1/games/" .. id, nil, function(code, data)
-            if code ~= 200 or type(data.game) ~= "table" then return say(Room.whyText(code == 404 and "not_found" or nil)) end
-            local kept = Board().store(plugin).bingo_room
-            local room, why = Room.new(data.game, tonumber(data.me) or me, type(kept) == "table" and kept.id == id and kept.marks or nil)
-            if not room then return say(Room.whyText(why)) end
-            Room.keep(plugin, room)
-            require("gzreader_log").info("game board: bingo room", id, join and "joined" or "opened")
-            on_open(room)
-        end)
-    end
-    HG().people(plugin, function(_names, me)
-        if not join then return load(me) end
-        HG().request(plugin, "POST", "/api/v1/games/" .. id .. "/join", { join = true }, function(code, data)
-            if code ~= 200 then return say(Room.whyText(type(data) == "table" and data.error or nil)) end
-            load(me)
-        end)
-    end)
-end
-
---- Make a room of your own: on_open(room).
-function Room.start(plugin, on_open)
-    HG().request(plugin, "POST", "/api/v1/games", { kind = Room.KIND, open = true, setup = Room.setup() }, function(code, data)
-        if code ~= 200 or type(data.game) ~= "table" then return say(Room.whyText(type(data) == "table" and data.error or nil)) end
-        Room.open(plugin, tonumber(data.game.id), false, on_open)
-    end)
-end
-
---- The rooms to offer: { { id, text, join } }, newest first: yours going on, then open ones to join.
-function Room.choices(list, me)
-    local out = {}
-    for _i, g in ipairs(type(list) == "table" and list or {}) do
-        if type(g) == "table" and g.kind == Room.KIND and g.state ~= "over" then
-            local players = type(g.players) == "table" and g.players or {}
-            local mine = has(players, me)
-            local maker = tonumber(g.by) == me and _("Your room") or T(_("%1's room"), HG().name(g.by))
-            local who = #players == 1 and _("1 playing") or T(_("%1 playing"), #players)
-            out[#out + 1] = { id = tonumber(g.id), join = not mine, mine = mine,
-                text = (mine and maker or T(_("Join %1"), maker)) .. " · " .. who }
-        end
-    end
-    table.sort(out, function(a, b) if a.mine ~= b.mine then return a.mine end return a.id > b.id end)
-    return out
-end
-
---- Bingo with people on the hub: the rooms going, and Start a room. on_open(room).
-function Room.choose(plugin, on_open)
-    HG().people(plugin, function(_names, me)
-        HG().request(plugin, "GET", "/api/v1/games", nil, function(code, data)
-            if code ~= 200 then return say(Room.whyText(nil)) end
-            local ButtonDialog = require("ui/widget/buttondialog")
-            local dialog
-            local function row(text, fn)
-                return { { text = text, callback = function() require("ui/uimanager"):close(dialog); fn() end } }
-            end
-            local buttons = { row(_("Start a room"), function() Room.start(plugin, on_open) end) }
-            for _i, c in ipairs(Room.choices(data.games, tonumber(data.me) or me)) do
-                buttons[#buttons + 1] = row(c.text, function() Room.open(plugin, c.id, c.join, on_open) end)
-            end
-            buttons[#buttons + 1] = { { text = _("Cancel"), callback = function() require("ui/uimanager"):close(dialog) end } }
-            dialog = ButtonDialog:new{ title = _("Bingo with people on your hub"), title_align = "center", buttons = buttons }
-            require("ui/uimanager"):show(dialog)
-        end)
-    end)
-end
+function Room.kept(plugin) return Board().store(plugin).bingo_room end
+function Room.whyText(why) return HG().whyText(why) end
+function Room.open(plugin, id, join, on_open) return HG().open(plugin, Room, id, join, on_open) end
+function Room.start(plugin, on_open) return HG().start(plugin, Room, on_open) end
+function Room.choices(list, me) return HG().choices(list, me, Room.KIND) end
+function Room.choose(plugin, on_open) return HG().choose(plugin, Room, _("Bingo with people on your hub"), on_open) end
 
 return Room

@@ -54,7 +54,7 @@ add({ fn = function(E)
     local h = hall()
     E.room = h and h.room
     check(E, E.room ~= nil and #E.room.players == 1 and #E.room.calls == 0, "a room of Will's own: waiting for others to join")
-    local _c, list = maya("GET", "/api/v1/games")
+    local list = select(2, maya("GET", "/api/v1/games"))
     local game = type(list) == "table" and list.games and list.games[1]
     check(E, game and game.kind == "bingo" and game.open == true, "Maya's device sees Will's room on the hub")
     maya("POST", "/api/v1/games/" .. E.room.id .. "/join", { join = true })
@@ -89,7 +89,7 @@ end
 add({ wait = 6 })
 add({ shot = "bingo-hub-5-won" })
 add({ fn = function(E)
-    local _c, got = maya("GET", "/api/v1/games/" .. E.room.id)
+    local got = select(2, maya("GET", "/api/v1/games/" .. E.room.id))
     local g = type(got) == "table" and got.game or {}
     local me = E.room.me
     check(E, E.room.winner == me and g.state == "over" and type(g.result) == "table" and g.result.winner == me,

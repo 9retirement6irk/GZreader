@@ -137,7 +137,14 @@ class Games:
                 "players": self.players(game_id), "turn": row["turn"], "seq": row["seq"], "setup": json.loads(row["setup"]),
                 "result": json.loads(row["result"]) if row["result"] else None, "created": row["created_at"], "updated": row["updated_at"],
                 "hub_seed": secret["seed"] if secret else None,
-                "deck_left": len(json.loads(secret["deck"])) if secret and secret["deck"] else None}
+                "deck_left": len(json.loads(secret["deck"])) if secret and secret["deck"] else None,
+                "seats": self.seats(json.loads(row["setup"]))}
+
+    @staticmethod
+    def seats(setup):
+        """How many may play: `setup.seats` (2 to MAX_PLAYERS), or MAX_PLAYERS."""
+        n = setup.get("seats") if isinstance(setup, dict) else None
+        return n if isinstance(n, int) and not isinstance(n, bool) and 2 <= n <= MAX_PLAYERS else MAX_PLAYERS
 
     def create(self, user_id, kind, players, setup, turn=None, open_=False):
         """A new game. Returns (game, None) or (None, why)."""
@@ -150,7 +157,9 @@ class Games:
         for other in players if isinstance(players, list) else []:
             if isinstance(other, int) and not isinstance(other, bool) and other not in seats:
                 seats.append(other)
-        if len(seats) > MAX_PLAYERS or any(not self.db.user(seat) for seat in seats):
+        if isinstance(setup, dict) and "seats" in setup and self.seats(setup) != setup["seats"]:
+            return None, "bad_setup"
+        if len(seats) > self.seats(setup) or any(not self.db.user(seat) for seat in seats):
             return None, "bad_players"
         if turn is not None and turn not in seats:
             return None, "bad_turn"
@@ -245,7 +254,7 @@ class Games:
             if not game or not game["open"] or game["state"] == "over":
                 return None, "not_found"
             if user_id not in game["players"]:
-                if len(game["players"]) >= MAX_PLAYERS:
+                if len(game["players"]) >= game["seats"]:
                     return None, "full"
                 self.db.run("INSERT INTO game_players (game_id, user_id, seat) VALUES (?, ?, ?)", (game_id, user_id, len(game["players"])))
                 self.add_event(game_id, user_id, None, "join", {}, hub=True)

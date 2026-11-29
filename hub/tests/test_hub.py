@@ -1170,6 +1170,28 @@ class GameServer(HubCase):
         self.call("will", path + "/events", {"kind": "end", "body": {}, "over": {"winner": will}})
         self.assertEqual(self.call("will", path + "/draw", {}), (409, {"error": "over"}))
 
+    def test_a_room_for_two(self):
+        """setup.seats: a room that fills up (Mancala's two)."""
+        will, maya = self.ids["will"], self.ids["maya"]
+        room = self.call("will", "/api/v1/games", {"kind": "mancala", "open": True, "turn": will, "setup": {"rules": 1, "seats": 2}})[1]["game"]
+        self.assertEqual(room["seats"], 2)
+        path = "/api/v1/games/%d" % room["id"]
+        self.assertEqual(self.call("maya", path + "/join", {"join": True})[0], 200)
+        self.assertEqual(self.call("sam", path + "/join", {"join": True}), (409, {"error": "full"}))
+        self.assertEqual(self.call("maya", path + "/join", {"join": True})[0], 200)  # (already in: fine)
+        self.assertEqual([g["seats"] for g in self.call("sam", "/api/v1/games")[1]["games"] if g["id"] == room["id"]], [2])
+        for bad in (1, 13, "2", True):
+            self.assertEqual(self.call("will", "/api/v1/games", {"kind": "mancala", "setup": {"seats": bad}}), (400, {"error": "bad_setup"}), bad)
+        self.assertEqual(self.call("will", "/api/v1/games", {"kind": "mancala", "players": [maya, self.ids["sam"]], "setup": {"seats": 2}}),
+                         (400, {"error": "bad_players"}))
+        self.assertEqual(self.call("will", "/api/v1/games", {"kind": "bingo"})[1]["game"]["seats"], 12)
+        # moves in turn; the last one ends it
+        self.assertEqual(self.call("maya", path + "/events", {"kind": "move", "after": 1, "body": {"pit": 8}, "turn": will}), (409, {"error": "not_your_turn"}))
+        self.assertEqual(self.call("will", path + "/events", {"kind": "move", "after": 1, "body": {"pit": 3}, "turn": will})[0], 200)
+        self.assertEqual(self.call("will", path + "/events", {"kind": "move", "after": 2, "body": {"pit": 1}, "turn": maya})[0], 200)
+        self.assertEqual(self.call("maya", path + "/events", {"kind": "resign", "body": {"pit": 0}, "over": {"winner": will, "resigned": maya}})[0], 200)
+        self.assertEqual(self.call("will", path)[1]["game"]["result"], {"winner": will, "resigned": maya})
+
     def test_gone_with_the_person(self):
         will, maya = self.ids["will"], self.ids["maya"]
         game = self.call("will", "/api/v1/games", {"kind": "words", "players": [maya], "turn": maya})[1]["game"]

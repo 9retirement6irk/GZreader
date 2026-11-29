@@ -14,6 +14,9 @@ device sees ahead.
   waiting never holds up a book's sync. `on_news(data)` gets each answer
   ({ seq, turn, state, result, players, events }). `watcher:stop()`.
 - `HG.people(plugin, cb)`: { [id] = name } for everyone on the hub.
+- Rooms (a game's room module: KIND, setup(), new(game, me, kept),
+  kept(plugin), keep(plugin, room)): `HG.start`, `HG.open`, `HG.choices`,
+  `HG.choose` (the rooms going and Start a room), `HG.whyText`.
 
 Nothing of a game is logged but its number, kind and how many events came.
 ]]
@@ -89,6 +92,107 @@ function HG.namesOf(ids, except)
     if #list == 0 then return "" end
     if #list == 1 then return list[1] end
     return T(_("%1 and %2"), table.concat(list, ", ", 1, #list - 1), list[#list])
+end
+
+---------------------------------------------------------------- rooms
+
+--- Why a room can't be joined, said.
+function HG.whyText(why)
+    local _ = require("gettext")
+    if why == "rules_newer" then return _("This game was started by a newer GZreader. Update GZreader to join it.") end
+    if why == "rules_older" then return _("This game was started by an older GZreader. Ask who started it to update, or start one of your own.") end
+    if why == "full" then return _("This game is full.") end
+    if why == "not_found" then return _("This game has closed.") end
+    if why == "too_many" then return _("You have too many games going on the hub. Finish one first.") end
+    return _("Couldn't reach your hub. Check the Wi‑Fi and try again.")
+end
+
+local function say(text)
+    UIManager:show(require("ui/widget/infomessage"):new{ text = text, timeout = 4 })
+end
+
+--- Open the room `id` of game module `Room` (joining it first if `join`): on_open(room) once it's ready.
+function HG.open(plugin, Room, id, join, on_open)
+    local function load(me)
+        HG.request(plugin, "GET", "/api/v1/games/" .. id, nil, function(code, data)
+            if code ~= 200 or type(data.game) ~= "table" then return say(HG.whyText(code == 404 and "not_found" or nil)) end
+            local kept = Room.kept(plugin)
+            local room, why = Room.new(data.game, tonumber(data.me) or me, type(kept) == "table" and tonumber(kept.id) == id and kept or nil)
+            if not room then return say(HG.whyText(why)) end
+            Room.keep(plugin, room)
+            Log.info("game board:", Room.KIND, "room", id, join and "joined" or "opened")
+            on_open(room)
+        end)
+    end
+    HG.people(plugin, function(_names, me)
+        if not join then return load(me) end
+        HG.request(plugin, "POST", "/api/v1/games/" .. id .. "/join", { join = true }, function(code, data)
+            if code ~= 200 then return say(HG.whyText(type(data) == "table" and data.error or nil)) end
+            load(me)
+        end)
+    end)
+end
+
+--- Start a room of game module `Room` (anyone may join): on_open(room).
+function HG.start(plugin, Room, on_open)
+    HG.people(plugin, function(_names, me)
+        HG.request(plugin, "POST", "/api/v1/games", { kind = Room.KIND, open = true, setup = Room.setup(), turn = Room.TURNS and me or nil }, function(code, data)
+            if code ~= 200 or type(data.game) ~= "table" then return say(HG.whyText(type(data) == "table" and data.error or nil)) end
+            HG.open(plugin, Room, tonumber(data.game.id), false, on_open)
+        end)
+    end)
+end
+
+local function has(list, x)
+    for _i, v in ipairs(list) do if v == x then return true end end
+    return false
+end
+
+--- The rooms of `kind` to offer (from GET /api/v1/games): { { id, text, join, mine } },
+--- yours going on first, then the open ones with a seat, newest first.
+function HG.choices(list, me, kind)
+    local _ = require("gettext")
+    local T = require("ffi/util").template
+    local out = {}
+    for _i, g in ipairs(type(list) == "table" and list or {}) do
+        if type(g) == "table" and g.kind == kind and g.state ~= "over" then
+            local players = type(g.players) == "table" and g.players or {}
+            local mine = has(players, me)
+            local full = #players >= (tonumber(g.seats) or 12)
+            if mine or not full then
+                local maker = tonumber(g.by) == me and _("Your game") or T(_("%1's game"), HG.name(g.by))
+                local who
+                if mine and full then who = T(_("with %1"), HG.namesOf(players, me))
+                else who = #players == 1 and _("1 playing") or T(_("%1 playing"), #players) end
+                out[#out + 1] = { id = tonumber(g.id), join = not mine, mine = mine,
+                    text = (mine and maker or T(_("Join %1"), maker)) .. " · " .. who }
+            end
+        end
+    end
+    table.sort(out, function(a, b) if a.mine ~= b.mine then return a.mine end return a.id > b.id end)
+    return out
+end
+
+--- A game with people on the hub: the rooms going, and Start a game. on_open(room).
+function HG.choose(plugin, Room, title, on_open)
+    local _ = require("gettext")
+    HG.people(plugin, function(_names, me)
+        HG.request(plugin, "GET", "/api/v1/games", nil, function(code, data)
+            if code ~= 200 then return say(HG.whyText(nil)) end
+            local ButtonDialog = require("ui/widget/buttondialog")
+            local dialog
+            local function row(text, fn)
+                return { { text = text, callback = function() UIManager:close(dialog); fn() end } }
+            end
+            local buttons = { row(_("Start a game"), function() HG.start(plugin, Room, on_open) end) }
+            for _i, c in ipairs(HG.choices(data.games, tonumber(data.me) or me, Room.KIND)) do
+                buttons[#buttons + 1] = row(c.text, function() HG.open(plugin, Room, c.id, c.join, on_open) end)
+            end
+            buttons[#buttons + 1] = { { text = _("Cancel"), callback = function() UIManager:close(dialog) end } }
+            dialog = ButtonDialog:new{ title = title, title_align = "center", buttons = buttons }
+            UIManager:show(dialog)
+        end)
+    end)
 end
 
 ---------------------------------------------------------------- watching a game

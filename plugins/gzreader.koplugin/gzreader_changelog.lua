@@ -9,7 +9,8 @@ return {
     {
         version = "next",
         changes = {
-            { short = "Bingo with people on your hub: the hub calls the balls", text = "On a device joined to a Device hub, Bingo asks whether to play on your own or with people on your hub. Start a room, or join someone's: everyone gets their own card, anyone can call the next ball (the hub draws it, so nobody knows what's coming), and the first to complete a line wins. Every device checks a BINGO against the balls called. A room you leave is kept, and Bingo offers Back to your room." },
+            { short = "Bingo with people on your hub: the hub calls the balls", text = "On a device joined to a Device hub, Bingo asks whether to play on your own or with people on your hub. Start a game, or join someone's: everyone gets their own card, anyone can call the next ball (the hub draws it, so nobody knows what's coming), and the first to complete a line wins. Every device checks a BINGO against the balls called. A game you leave is kept, and Bingo offers Back to your game." },
+            { short = "Mancala against someone on your hub, taking turns", text = "On a device joined to a Device hub, Mancala asks whether to play the computer or someone on your hub. Start a game and whoever joins plays you, each on their own device with their own pits along the bottom. The other's moves show up while the board is open; Leave keeps the game for later, or gives up. Every device plays each move again by the same rules." },
         },
     },
     {
