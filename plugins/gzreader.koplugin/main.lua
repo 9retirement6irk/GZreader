@@ -1563,7 +1563,7 @@ end
 
 --- Settings → Accounts and services → Music, on the Kindles with audio.
 function Grimmory:plexSettingsItems()
-    return require("gzreader_musictab").settingsItems(self)
+    return require("gzreader_hub").markManaged(self, "music", require("gzreader_musictab").settingsItems(self))
 end
 
 --- Settings → General → Transfer or reset → Copy to or from another GZreader.

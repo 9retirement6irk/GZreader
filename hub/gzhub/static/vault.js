@@ -40,6 +40,8 @@
     ai_claude: { name: "AI (Claude)", label: "Claude", fields: [["key", "API key", true], ["model", "Model (empty: GZreader's own choice)", false, true]] },
     // (a list: calendars' secret addresses, each with a name. It has an editor of its own, linksEditor.)
     calendar_links: { name: "Calendar links", list: true, fields: [] },
+    // (Plex's own sign-in in a window of Plex's, plexForm; or a token pasted)
+    plex: { name: "Music (Plex)", fields: [["token", "Plex token", true]] },
     ai_openai: { name: "AI (OpenAI-compatible service)", fields: [["server", "Address (https://api.openai.com/v1, or your own)"], ["key", "API key", true], ["model", "Model"]] }
   };
 
@@ -259,6 +261,110 @@
     return form;
   }
 
+  // ---- Plex: its own sign-in (a "PIN", as Plex's web apps do), all in this browser ----
+  // The browser asks plex.tv for a PIN, opens Plex's sign-in page in a window of its own, and asks plex.tv
+  // every two seconds whether the PIN was signed in with; Plex then gives a token for the account. The
+  // token is sealed here like any sign-in: the hub never sees it, or the Plex password.
+  var PLEX = { tv: "https://plex.tv", app: "https://app.plex.tv/auth", product: "GZreader hub", wait: 2000, tries: 300 };
+
+  function plexClient() {
+    var id = null;
+    try { id = window.localStorage.getItem("gzhub-plex-client"); } catch (err) { id = null; }
+    if (!id) {
+      var bytes = new Uint8Array(12);
+      crypto.getRandomValues(bytes);
+      id = "gzhub-" + Array.prototype.map.call(bytes, function (b) { return ("0" + b.toString(16)).slice(-2); }).join("");
+      try { window.localStorage.setItem("gzhub-plex-client", id); } catch (err) { /* (a new one next time) */ }
+    }
+    return id;
+  }
+
+  // (Plex's X-Plex-… settings go in the address: the request then needs no CORS preflight)
+  function plexQuery(extra) {
+    var q = { "X-Plex-Product": PLEX.product, "X-Plex-Client-Identifier": plexClient(), "X-Plex-Platform": "Web", "X-Plex-Version": "1" };
+    Object.keys(extra || {}).forEach(function (k) { q[k] = extra[k]; });
+    return Object.keys(q).map(function (k) { return encodeURIComponent(k) + "=" + encodeURIComponent(q[k]); }).join("&");
+  }
+
+  // (a token goes in a header, never in an address)
+  function plexJson(method, path, extra, token) {
+    var headers = { Accept: "application/json" };
+    if (token) { headers["X-Plex-Token"] = token; }
+    return fetch(PLEX.tv + path + (path.indexOf("?") >= 0 ? "&" : "?") + plexQuery(extra), { method: method, headers: headers,
+                                                                                            credentials: "omit", referrerPolicy: "no-referrer" })
+      .then(function (r) { if (!r.ok) { throw new Error("Plex answered " + r.status); } return r.json(); });
+  }
+
+  function savePlex(person, token, username) {
+    var payload = { v: 1, service: "plex", token: token };
+    if (username) { payload.username = username; }
+    return aesKey(personKeys[person.id]).then(function (key) {
+      return seal(key, encoder.encode(JSON.stringify(payload)), "gzhub:item:" + person.id + ":plex");
+    }).then(function (sealed) {
+      return call("/credentials/item", { person: person.id, service: "plex", label: username || "Plex account", sealed: sealed });
+    }).then(refresh).then(function () {
+      notice = "Music (Plex) saved for " + person.name + (username ? " (signed in to Plex as " + username + ")" : "") +
+        ". Their devices sign in at their next check-in.";
+      render();
+    });
+  }
+
+  function plexForm(person) {
+    var said = el("p", { class: "note", role: "status" });
+    var go = el("button", { type: "button", "data-plex": "signin", text: "Sign in with Plex" });
+    var stop = false;
+    go.addEventListener("click", function () {
+      // (the window first, while this is still the click: browsers let only that open one)
+      var win = window.open("", "gzhub-plex", "width=620,height=720");
+      busy(go, "Waiting for Plex…");
+      said.textContent = "Sign in to Plex in the window that opened, then come back here.";
+      plexJson("POST", "/api/v2/pins?strong=true").then(function (pin) {
+        if (!pin || !pin.id || !pin.code) { throw new Error("Plex gave no sign-in code"); }
+        var address = PLEX.app + "#?" + ["clientID=" + encodeURIComponent(plexClient()), "code=" + encodeURIComponent(pin.code),
+          "context%5Bdevice%5D%5Bproduct%5D=" + encodeURIComponent(PLEX.product)].join("&");
+        if (win) { win.location = address; } else { said.textContent = "Your browser blocked the window: allow pop-ups for this page and try again."; throw new Error("no window"); }
+        var tries = 0;
+        return new Promise(function (resolve, reject) {
+          (function ask() {
+            if (stop) { return reject(new Error("stopped")); }
+            tries += 1;
+            plexJson("GET", "/api/v2/pins/" + encodeURIComponent(pin.id), { code: pin.code }).then(function (state) {
+              if (state && typeof state.authToken === "string" && state.authToken) { return resolve(state.authToken); }
+              if (tries >= PLEX.tries || (win && win.closed && tries > 2 && !(state && state.authToken))) {
+                return reject(new Error(win && win.closed ? "the Plex window was closed before signing in" : "Plex's sign-in took too long"));
+              }
+              setTimeout(ask, PLEX.wait);
+            }).catch(reject);
+          })();
+        });
+      }).then(function (token) {
+        try { if (win && !win.closed) { win.close(); } } catch (err) { /* (Plex's window) */ }
+        said.textContent = "Signed in. Saving…";
+        return plexJson("GET", "/api/v2/user", null, token).then(function (u) { return u && (u.username || u.title) || null; },
+                                                                              function () { return null; })
+          .then(function (username) { return savePlex(person, token, username); });
+      }).catch(function (err) {
+        try { if (win && !win.closed) { win.close(); } } catch (e) { /* (Plex's window) */ }
+        if (err.message === "stopped") { return; }
+        go.disabled = false; go.textContent = "Sign in with Plex";
+        said.textContent = "Not signed in: " + err.message + ".";
+      });
+    });
+    var token = el("input", { type: "password", name: "token", id: "plex-token-" + person.id, autocomplete: "off", spellcheck: "false" });
+    var paste = el("details", {}, [el("summary", { text: "Or paste a Plex token" }),
+      el("label", { for: "plex-token-" + person.id, text: "Plex token (X-Plex-Token)" }), token,
+      el("p", {}, [el("button", { type: "button", class: "plain", text: "Save the token", on: { click: function (event) {
+        var value = token.value.trim();
+        if (!/^[A-Za-z0-9_-]{8,200}$/.test(value)) { said.textContent = "That isn't a Plex token."; return; }
+        busy(event.target, "Saving…");
+        savePlex(person, value, null).catch(function (err) { said.textContent = "It wasn't saved: " + err.message + "."; });
+      } } })])]);
+    return el("div", { class: "card", "data-person": person.id, "data-service": "plex" }, [
+      el("h3", { text: "Music (Plex)" }), el("p", {}, [go, document.createTextNode(" "),
+        el("button", { type: "button", class: "plain", text: "Cancel", on: { click: function () { stop = true; render(); } } })]),
+      said, paste]);
+  }
+
   // ---- a person's own daily paper feeds: a list sealed under their key (label "gzhub:paper:<id>") ----
   var MAX_FEEDS = 24;
 
@@ -436,6 +542,8 @@
     { id: "house", name: "House", services: ["homeassistant"], what: "Home Assistant, for the House tab." },
     { id: "calendar", name: "Calendar", services: ["caldav", "calendar_links"],
       what: "For the Calendar tab: calendar links (a calendar's secret address, from Google, iCloud, Proton, Outlook…) and a CalDAV account. A device can send its links here too: Device hub → Send sign-ins to the hub." },
+    { id: "music", name: "Music", services: ["plex"],
+      what: "A Plex account, for the Music tab (and audiobooks from Plex). Sign in at Plex: the hub never sees the password, and the token Plex gives is sealed here like any sign-in." },
     { id: "ai", name: "AI", services: ["ai_claude", "ai_openai"], what: "The AI connection's keys: Claude, or a service that speaks OpenAI's API." },
     { id: "paper", name: "Daily paper", feeds: true, what: "This person's own news feeds. Whether the paper is on, and GZreader's own feeds, are on the Daily paper page." }
   ];
@@ -455,7 +563,9 @@
       el("strong", { text: SERVICES[item.service] ? SERVICES[item.service].name : item.service }),
       el("span", { class: "note", text: item.label }),
       el("button", { class: "plain", text: "Change", on: { click: function () {
-        openItem(person, item).then(function (known) { holder.replaceChild(itemForm(person, item.service, known || {}), line); });
+        openItem(person, item).then(function (known) {
+          holder.replaceChild(item.service === "plex" ? plexForm(person) : itemForm(person, item.service, known || {}), line);
+        });
       } } }),
       el("button", { class: "danger", text: "Remove", on: { click: function () {
         call("/credentials/item/remove", { person: person.id, service: item.service }).then(refresh).then(function () {
@@ -503,7 +613,9 @@
       panel.appendChild(el("p", { class: "note", text: "One library at a time: to use the other kind, remove this one first." }));
       return panel;
     }
-    if (free.length === 1) {
+    if (free.length === 1 && free[0] === "plex") {
+      panel.appendChild(plexForm(person));
+    } else if (free.length === 1) {
       panel.appendChild(itemForm(person, free[0], null));
     } else if (free.length > 1) {
       // (which kind: a choice first, then that kind's form)

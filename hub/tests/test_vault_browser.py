@@ -152,7 +152,7 @@ def main():
         check("1 device was handed its person's key." in text, "started: the device that had sent a public key is handed its person's key")
         check(page.locator("div.card[data-person]").count() == 1 and page.locator("[data-who]").count() == 2
               and [c.inner_text().strip() for c in page.locator('.card[data-person="%d"] [data-cat]' % me).all()]
-              == ["Books", "Notes", "Photos", "Recipes", "House", "Calendar", "AI", "Daily paper"],
+              == ["Books", "Notes", "Photos", "Recipes", "House", "Calendar", "Music", "AI", "Daily paper"],
               "one person at a time, their connections by category, as on the Kindle's own setup page")
         go(maya, "books")
         hers_text = page.inner_text("#vault")
@@ -445,6 +445,75 @@ def main():
             opened_list = json.loads(out.stdout) if out.stdout.startswith("[") else None
             check(opened_list == [{"url": feed, "on": False, "name": "Town Crier", "topic": "Local"}],
                   "GZreader's own code opens the list the browser sealed " + (out.stdout + out.stderr)[:160])
+
+        # Music: Plex's own sign-in, all in this browser (plex.tv and Plex's sign-in page are stood in for here)
+        plex_seen = []
+
+        def plex(route):
+            req = route.request
+            url = req.url
+            plex_seen.append((req.method, url.split("?")[0], req.headers.get("x-plex-token")))
+            cors = {"Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "*", "Access-Control-Allow-Methods": "GET, POST",
+                    "Content-Type": "application/json"}
+            if req.method == "OPTIONS":
+                return route.fulfill(status=204, headers=cors)
+            if url.startswith("https://app.plex.tv/"):
+                return route.fulfill(status=200, headers={"Content-Type": "text/html"}, body="<p>Plex sign-in (stood in for)</p>")
+            if req.method == "POST" and "/api/v2/pins" in url:
+                return route.fulfill(status=201, headers=cors, body=json.dumps({"id": 4242, "code": "pin-code-1"}))
+            if "/api/v2/pins/4242" in url:
+                done = sum(1 for m, u, _t in plex_seen if "/api/v2/pins/4242" in u) >= 2
+                return route.fulfill(status=200, headers=cors, body=json.dumps({"id": 4242, "code": "pin-code-1", "authToken": "PLEX-TOKEN-77" if done else None}))
+            if "/api/v2/user" in url:
+                if req.headers.get("x-plex-token") != "PLEX-TOKEN-77":
+                    return route.fulfill(status=401, headers=cors, body="{}")
+                return route.fulfill(status=200, headers=cors, body=json.dumps({"username": "willplex"}))
+            return route.fulfill(status=404, headers=cors, body="{}")
+
+        page.context.route("https://plex.tv/**", plex)
+        page.context.route("https://app.plex.tv/**", plex)
+        go(me, "music")
+        panel = page.locator('.card[data-person="%d"] [data-panel="music"]' % me)
+        check(panel.locator('[data-plex="signin"]').count() == 1 and "Or paste a Plex token" in panel.inner_text(),
+              "Music: Sign in with Plex, or paste a token")
+        with page.expect_popup() as popup_info:
+            panel.locator('[data-plex="signin"]').click()
+        popup = popup_info.value
+        said = notice("Music (Plex) saved for will")
+        pin_asks = [u for m, u, _t in plex_seen if "/api/v2/pins" in u]
+        check("signed in to Plex as willplex" in said and popup.is_closed() and len(pin_asks) >= 3
+              and all(t is None for m, u, t in plex_seen if "/pins" in u),
+              "Plex's sign-in opened in its own window; once Plex says yes the window closes and the account is saved, with its name")
+        got = page.evaluate(DEVICE_JS, [private, public, vault_of(mine["token"])])
+        raw = b""
+        for fname in os.listdir(tmp.name):
+            if fname.startswith("hub.sqlite3"):
+                with open(os.path.join(tmp.name, fname), "rb") as handle:
+                    raw += handle.read()
+        check(got.get("plex") == {"v": 1, "service": "plex", "token": "PLEX-TOKEN-77", "username": "willplex"}
+              and b"PLEX-TOKEN-77" not in raw and "PLEX-TOKEN-77" not in "\n".join(log)
+              and not [u for m, u, t in plex_seen if "PLEX-TOKEN-77" in u],
+              "the token is sealed in the browser: the device opens it; the hub's files and log, and every address asked, are without it")
+        line = page.locator('.card[data-person="%d"] [data-item="plex"]' % me)
+        check("willplex" in line.inner_text() and "dot on" in page.locator('.card[data-person="%d"] [data-cat="music"] .dot' % me).get_attribute("class"),
+              "listed under Music by the account's name")
+        line.get_by_text("Remove", exact=True).click()
+        line.wait_for(state="detached")
+        # pasted instead
+        panel = page.locator('.card[data-person="%d"] [data-panel="music"]' % me)
+        panel.get_by_text("Or paste a Plex token").click()
+        panel.locator('[name="token"]').fill("not a token!")
+        panel.get_by_text("Save the token", exact=True).click()
+        panel.get_by_text("That isn't a Plex token.").wait_for()
+        panel.locator('[name="token"]').fill("PastedToken_123456")
+        panel.get_by_text("Save the token", exact=True).click()
+        notice("Music (Plex) saved for will")
+        got = page.evaluate(DEVICE_JS, [private, public, vault_of(mine["token"])])
+        check(got.get("plex") == {"v": 1, "service": "plex", "token": "PastedToken_123456"}, "a pasted token: checked for shape, sealed and saved")
+        page.locator('.card[data-person="%d"] [data-item="plex"]' % me).get_by_text("Remove", exact=True).click()
+        page.locator('.card[data-person="%d"] [data-item="plex"]' % me).wait_for(state="detached")
+        page.context.unroute("https://plex.tv/**")
+        page.context.unroute("https://app.plex.tv/**")
 
         # removing
         go(me, "photos")

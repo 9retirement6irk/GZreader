@@ -57,6 +57,7 @@ local Phone = {
         ["/recipes"] = { "recipes", "recipes" }, ["/recipes/disconnect"] = { "recipes", "recipes" },
         ["/caldav"] = { "calendar", "calendar" }, ["/caldav/disconnect"] = { "calendar", "calendar" },
         ["/ai"] = { "ai", "ai" },
+        ["/plex/oauth"] = { "music", "music" }, ["/plex/disconnect"] = { "music", "music" },
     },
     TIMEOUT = 10 * 60,  -- seconds without a request
     MAX_FAILED = 10,    -- failed sign-ins (all services) before the page closes
