@@ -94,13 +94,38 @@ function Tabs.decorate(menu, label)
     if menu._gz_actions then pcall(require("gzreader_touch").actionRow, menu) end
 end
 
---- The Home key from a full-screen view of ours (the audiobook player,
---- Settings): close everything above the file manager and open the default
---- tab (Home), like the Home key does in the file manager. `widget` is closed
---- first (its own close handling runs). In a book (no file manager), the
+--- Close every window above the file manager (or the open book): a full-screen
+--- view of ours and whatever it opened over itself (the daily paper and a story
+--- read from it, the game board and a game, a dialog). Top first, so each one's
+--- own close handling runs while what's under it is still there. `widget` is
+--- closed even when it isn't on the screen's list (yet). Returns how many closed.
+function Tabs.closeAbove(widget)
+    local stack = UIManager._window_stack or {}
+    local fm_mod = package.loaded["apps/filemanager/filemanager"]
+    local reader_mod = package.loaded["apps/reader/readerui"]
+    local fm = type(fm_mod) == "table" and fm_mod.instance or nil
+    local reader = type(reader_mod) == "table" and reader_mod.instance or nil
+    local base = 0
+    for i, w in ipairs(stack) do
+        if w.widget ~= nil and (w.widget == fm or w.widget == reader) then base = i end
+    end
+    local close, seen = {}, {}
+    for i = #stack, base + 1, -1 do
+        local w = stack[i].widget
+        if w and not seen[w] then seen[w] = true; close[#close + 1] = w end
+    end
+    if widget and not seen[widget] and widget ~= fm and widget ~= reader then table.insert(close, 1, widget) end
+    for _i, w in ipairs(close) do UIManager:close(w) end
+    return #close
+end
+
+--- The Home key (or the quick panel's Home) from a full-screen view of ours
+--- (the daily paper, the game board, the audiobook player, Settings): close
+--- everything above the file manager and open the default tab (Home), like the
+--- Home key does in the file manager. In a book (no file manager), the
 --- reader's Home.
 function Tabs.goHome(widget)
-    if widget then UIManager:close(widget) end
+    Tabs.closeAbove(widget)
     -- at once (not on the next tick): closing and Home make one screen refresh
     local FileManager = require("apps/filemanager/filemanager")
     local fm = FileManager.instance

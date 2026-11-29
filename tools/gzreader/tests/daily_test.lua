@@ -2032,5 +2032,48 @@ end)()
 local cl = read(PLUGIN .. "/gzreader_changelog.lua")
 check(cl:find("Daily paper", 1, true) or cl:find("daily paper", 1, true), "the changelog tells about it")
 
+-- the Home key: everything above the file manager closed, top first, then Home
+;(function()
+    local UIM = package.loaded["ui/uimanager"]
+    local saved_close, saved_stack = UIM.close, UIM._window_stack
+    local fm = { name = "filemanager" }
+    local homes = 0
+    fm.onHome = function() homes = homes + 1 end
+    local saved_fm, saved_reader = package.loaded["apps/filemanager/filemanager"], package.loaded["apps/reader/readerui"]
+    package.loaded["apps/filemanager/filemanager"] = { instance = fm }
+    package.loaded["apps/reader/readerui"] = { instance = nil }
+    local closed = {}
+    UIM.close = function(_s, w)
+        closed[#closed + 1] = w.name
+        for i, entry in ipairs(UIM._window_stack) do if entry.widget == w then table.remove(UIM._window_stack, i) break end end
+    end
+    local home_view, paper, a_story = { name = "home" }, { name = "paper" }, { name = "story" }
+    UIM._window_stack = { { widget = { name = "under" } }, { widget = fm }, { widget = home_view }, { widget = paper }, { widget = a_story } }
+    package.loaded["gzreader_tabs"] = nil
+    local Tabs = require("gzreader_tabs")
+    Tabs.goHome(a_story)
+    check(table.concat(closed, ",") == "story,paper,home" and homes == 1 and #UIM._window_stack == 2,
+        "the Home key on a story read from the paper: the story, the paper and what's over the file manager closed (top first), then Home: " .. table.concat(closed, ","))
+    closed = {}
+    local reader = { name = "ReaderUI" }
+    local reader_homes = 0
+    reader.onHome = function() reader_homes = reader_homes + 1 end
+    package.loaded["apps/filemanager/filemanager"] = { instance = nil }
+    package.loaded["apps/reader/readerui"] = { instance = reader }
+    UIM._window_stack = { { widget = reader }, { widget = paper } }
+    Tabs.goHome(paper)
+    check(table.concat(closed, ",") == "paper" and reader_homes == 1 and UIM._window_stack[1].widget == reader,
+        "…in a book: the paper closed, the book left to its own Home")
+    closed = {}
+    UIM._window_stack = { { widget = reader } }
+    check(Tabs.closeAbove({ name = "not shown yet" }) == 1 and closed[1] == "not shown yet", "…a page not on the screen's list yet is closed too")
+    UIM.close, UIM._window_stack = saved_close, saved_stack
+    package.loaded["apps/filemanager/filemanager"], package.loaded["apps/reader/readerui"] = saved_fm, saved_reader
+    local ds = read(PLUGIN .. "/gzreader_dailyscreen.lua")
+    local pz = read(PLUGIN .. "/gzreader_puzzlescreen.lua")
+    check(ds:find('GzHome = { { "Home" } }', 1, true) and ds:find('GoHome = { { "Home" } }', 1, true) and pz:find('PzHome = { { "Home" } }', 1, true),
+        "the paper, a story from it and its puzzles each answer the Home key")
+end)()
+
 print(string.format("%d passed, %d failed", pass, fail))
 os.exit(fail == 0 and 0 or 1)
