@@ -106,6 +106,17 @@ manager made for their user name: see People below), and sees their own
 devices. Managers see every device. The first person ever to sign in is a
 manager.
 
+**Already have an account with a password?** A first single sign-on doesn't
+take over an account that has a password (anyone your provider lets in
+under that user name would get it): it makes a new one beside it. To have
+single sign-on open *your* account instead, sign in with the password, and
+on the **Devices** page, under *Your account*, press **Link …**: you sign
+in at your provider once, and from then on both ways open the same
+account. If a second account had already been made by an earlier single
+sign-on and nothing was done with it, linking removes it; if it has
+devices or sign-ins of its own, a manager removes it on the People page
+first.
+
 **If the sign-in doesn't complete**, the sign-in page gives the provider's
 own reason and the hub's log has the same line (`oidc: …`):
 

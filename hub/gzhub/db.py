@@ -245,6 +245,17 @@ class Database:
                      (user_id, sealed, count))
             return self.paper_feeds(user_id)[2]
 
+    def is_unused(self, user_id):
+        """Has nothing ever been done with this account? No manager's rights, password, device, key, sign-in, paper or game of its own."""
+        user = self.user(user_id)
+        if not user or user["is_admin"] or user["pw_hash"]:
+            return False
+        have = {row["name"] for row in self.all("SELECT name FROM sqlite_master WHERE type = 'table'")}
+        for table in ("devices", "person_keys", "vault_items", "papers", "paper_feeds", "states", "game_stats", "game_players"):
+            if table in have and self.one("SELECT 1 FROM %s WHERE user_id = ? LIMIT 1" % table, (user_id,)):
+                return False
+        return not self.one("SELECT 1 FROM messages WHERE from_user = ? OR to_user = ? LIMIT 1", (user_id, user_id))
+
     def end_sessions_of(self, user_id):
         self.run("DELETE FROM sessions WHERE user_id = ?", (user_id,))
 

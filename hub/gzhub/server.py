@@ -271,6 +271,14 @@ class RequestHandler(BaseHTTPRequestHandler):
             if path == "/logout":
                 self.hub.db.end_session(self.cookie())
                 return self.redirect("/login", [self.session_cookie("", 0)])
+            if path == "/account/link-oidc":
+                # add the provider's sign-in to the account that's signed in now
+                if not self.hub.oidc or user["oidc_sub"]:
+                    return self.redirect("/")
+                try:
+                    return self.redirect(self.hub.oidc.start(link=user["id"]), outside=True)
+                except auth.OidcError as err:
+                    return self.reply(502, pages.message(self.hub.config, "Not linked", "Single sign-on isn't working: %s." % err, user, session["csrf"]))
             if path == "/devices/add":
                 # (a manager can add a device for anyone)
                 owner = user
@@ -368,6 +376,8 @@ class RequestHandler(BaseHTTPRequestHandler):
             self.hub.log("oidc: a sign-in didn't complete: %s" % err)
             return self.reply(400, pages.login(config, "The sign-in didn't complete: %s." % err))
         db = self.hub.db
+        if who.get("link"):
+            return self.oidc_link(who)
         with db.lock:
             user = db.user_by_sub(who["sub"])
             admin = bool(config.oidc_admin_group and config.oidc_admin_group in who["groups"])
@@ -390,6 +400,27 @@ class RequestHandler(BaseHTTPRequestHandler):
                        (who["name"], who["email"],
                         1 if (admin or (user["is_admin"] and not config.oidc_admin_group)) else 0, user_id))
         return self.sign_in(user_id)
+
+    def oidc_link(self, who):
+        """The provider's answer to "Link single sign-on": the sign-in is added to the account that asked, which must still be the one signed in."""
+        config, db = self.hub.config, self.hub.db
+        user, session = self.current()
+        if not user or user["id"] != who["link"]:
+            return self.reply(403, pages.login(config, "Sign in to the account you want to link, then try again."))
+        with db.lock:
+            other = db.user_by_sub(who["sub"])
+            if other and other["id"] != user["id"]:
+                # the account an earlier single sign-on made by itself: taken out if nothing was ever done with it
+                if not db.is_unused(other["id"]):
+                    return self.reply(409, pages.message(
+                        config, "Not linked",
+                        "That single sign-on already belongs to the account \"%s\", which has devices or sign-ins of its own. "
+                        "A manager can remove that account on the People page; then link again." % other["username"], user, session["csrf"]))
+                db.remove_user(other["id"])
+                self.hub.log("people: an unused account made by single sign-on was removed for a link")
+            db.update_user(user["id"], oidc_sub=who["sub"])
+        self.hub.log("people: a person linked single sign-on to their account")
+        return self.reply(200, pages.message(config, "Linked", "Single sign-on now signs in to this account (%s)." % user["username"], user, session["csrf"]))
 
     # ------------------------------------------------------------ devices (portal)
     def devices(self, user, session):
