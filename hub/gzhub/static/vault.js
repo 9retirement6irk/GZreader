@@ -1,0 +1,319 @@
+/* GZreader hub: the Credentials page.
+
+   Everything secret happens here, in the manager's browser, with WebCrypto:
+
+   - the vault passphrase becomes a key (PBKDF2-HMAC-SHA-256);
+   - each person has a random 256-bit vault key, sealed under that key;
+   - a person's sign-ins are sealed under their vault key;
+   - their vault key is sealed for each of their devices' public keys
+     (ECDH P-256 with a one-time key, HKDF-SHA-256).
+
+   "Sealed" is AES-256-GCM, written as hex(nonce 12 | ciphertext | tag 16),
+   with a label as additional data so a blob can't be put in another's
+   place. The hub gets only sealed blobs. gzreader_hubvault.lua on the
+   device opens the same formats. No markup is ever built from data: the
+   page is made with createElement and textContent. */
+(function () {
+  "use strict";
+
+  var root = document.getElementById("vault");
+  if (!root) { return; }
+  var PREFIX = root.dataset.prefix || "";
+  var CSRF = root.dataset.csrf || "";
+  var ITERATIONS = 600000;
+  var PROOF = "gzhub-vault";
+  var subtle = window.crypto && window.crypto.subtle;
+  var encoder = new TextEncoder();
+  var decoder = new TextDecoder();
+
+  // What each service's sign-in is made of. `secret` fields are typed hidden
+  // and never shown again. The device connects with exactly these names.
+  var SERVICES = {
+    grimmory: { name: "Books (Grimmory)", fields: [["server", "Address"], ["username", "User name"], ["password", "Password", true]] },
+    bookorbit: { name: "Books (BookOrbit)", fields: [["server", "Address"], ["api_key", "API key", true]] },
+    memos: { name: "Notes (Memos)", fields: [["server", "Address"], ["token", "Access token", true]] },
+    immich: { name: "Photos (Immich)", fields: [["server", "Address"], ["key", "API key", true]] },
+    mealie: { name: "Recipes (Mealie)", fields: [["server", "Address"], ["token", "API token", true]] },
+    homeassistant: { name: "House (Home Assistant)", fields: [["server", "Address"], ["token", "Long-lived access token", true]] },
+    caldav: { name: "Calendar (CalDAV)", fields: [["server", "Address"], ["username", "User name"], ["password", "Password or app password", true]] }
+  };
+
+  var state = null;        // what the hub holds (GET /credentials/data)
+  var passKey = null;      // the passphrase's key (a CryptoKey that can't be exported)
+  var personKeys = {};     // person id -> their vault key (raw bytes), while this page is open
+  var notice = "";
+
+  // ---------------------------------------------------------------- bytes
+  function hex(bytes) {
+    var out = "";
+    var view = new Uint8Array(bytes);
+    for (var i = 0; i < view.length; i++) { out += (view[i] < 16 ? "0" : "") + view[i].toString(16); }
+    return out;
+  }
+  function unhex(text) {
+    var out = new Uint8Array(text.length / 2);
+    for (var i = 0; i < out.length; i++) { out[i] = parseInt(text.substr(i * 2, 2), 16); }
+    return out;
+  }
+  function random(n) { return window.crypto.getRandomValues(new Uint8Array(n)); }
+  function concat() {
+    var total = 0, i;
+    for (i = 0; i < arguments.length; i++) { total += arguments[i].length; }
+    var out = new Uint8Array(total), at = 0;
+    for (i = 0; i < arguments.length; i++) { out.set(arguments[i], at); at += arguments[i].length; }
+    return out;
+  }
+
+  // ---------------------------------------------------------------- sealing
+  function aesKey(raw) { return subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]); }
+
+  async function seal(key, plain, label) {
+    var nonce = random(12);
+    var sealed = await subtle.encrypt({ name: "AES-GCM", iv: nonce, additionalData: encoder.encode(label) }, key, plain);
+    return hex(nonce) + hex(sealed);
+  }
+
+  async function unseal(key, sealedHex, label) {
+    try {
+      var raw = unhex(sealedHex);
+      var plain = await subtle.decrypt({ name: "AES-GCM", iv: raw.slice(0, 12), additionalData: encoder.encode(label) }, key, raw.slice(12));
+      return new Uint8Array(plain);
+    } catch (err) {
+      return null;
+    }
+  }
+
+  async function keyFromPassphrase(passphrase, saltHex, iterations) {
+    var material = await subtle.importKey("raw", encoder.encode(passphrase), "PBKDF2", false, ["deriveKey"]);
+    return subtle.deriveKey({ name: "PBKDF2", hash: "SHA-256", salt: unhex(saltHex), iterations: iterations },
+      material, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+  }
+
+  // A person's vault key, sealed so only the device with this public key opens it.
+  async function sealForDevice(vaultKey, pubkeyHex, deviceId) {
+    var curve = { name: "ECDH", namedCurve: "P-256" };
+    var once = await subtle.generateKey(curve, true, ["deriveBits"]);
+    var epk = new Uint8Array(await subtle.exportKey("raw", once.publicKey));
+    var theirs = await subtle.importKey("raw", unhex(pubkeyHex), curve, false, []);
+    var shared = await subtle.deriveBits({ name: "ECDH", public: theirs }, once.privateKey, 256);
+    var material = await subtle.importKey("raw", shared, "HKDF", false, ["deriveKey"]);
+    var info = concat(encoder.encode("gzhub-vault-wrap-v1"), epk, unhex(pubkeyHex));
+    var key = await subtle.deriveKey({ name: "HKDF", hash: "SHA-256", salt: new Uint8Array(32), info: info },
+      material, { name: "AES-GCM", length: 256 }, false, ["encrypt"]);
+    return { epk: hex(epk), wrapped: await seal(key, vaultKey, "gzhub:device:" + deviceId) };
+  }
+
+  // ---------------------------------------------------------------- the hub
+  async function call(path, body) {
+    var options = { credentials: "same-origin", headers: { "X-CSRF-Token": CSRF } };
+    if (body) {
+      options.method = "POST";
+      options.headers["Content-Type"] = "application/json";
+      options.body = JSON.stringify(body);
+    }
+    var answer = await fetch(PREFIX + path, options);
+    var data = {};
+    try { data = await answer.json(); } catch (err) { data = {}; }
+    if (!answer.ok) { throw new Error(data.error || ("the hub answered " + answer.status)); }
+    return data;
+  }
+
+  async function refresh() { state = await call("/credentials/data"); }
+
+  // ---------------------------------------------------------------- unlocking
+  async function unlock(passphrase) {
+    if (state.vault) {
+      var key = await keyFromPassphrase(passphrase, state.vault.salt, state.vault.iterations);
+      var proof = await unseal(key, state.vault.proof, "gzhub:check");
+      if (!proof || decoder.decode(proof) !== PROOF) { return false; }
+      passKey = key;
+    } else {
+      var salt = hex(random(16));
+      passKey = await keyFromPassphrase(passphrase, salt, ITERATIONS);
+      await call("/credentials/start", { salt: salt, iterations: ITERATIONS, proof: await seal(passKey, encoder.encode(PROOF), "gzhub:check") });
+      await refresh();
+    }
+    await settle();
+    return true;
+  }
+
+  // Every person has a vault key, and every device of theirs that has sent a
+  // public key holds a sealed copy. Returns how many devices were handed one.
+  async function settle() {
+    var handed = 0;
+    for (var p = 0; p < state.people.length; p++) {
+      var person = state.people[p];
+      var label = "gzhub:person:" + person.id;
+      var raw = personKeys[person.id];
+      if (!raw && person.wrapped) { raw = await unseal(passKey, person.wrapped, label); }
+      if (!raw && !person.wrapped) {
+        raw = random(32);
+        await call("/credentials/person-key", { person: person.id, wrapped: await seal(passKey, raw, label) });
+      }
+      if (!raw) { continue; } // (sealed under another passphrase: left alone)
+      personKeys[person.id] = raw;
+      for (var d = 0; d < person.devices.length; d++) {
+        var device = person.devices[d];
+        if (device.pubkey && !device.has_key) {
+          var box = await sealForDevice(raw, device.pubkey, device.id);
+          await call("/credentials/device-key", { device: device.id, pubkey: device.pubkey, epk: box.epk, wrapped: box.wrapped });
+          handed++;
+        }
+      }
+    }
+    if (handed) {
+      notice = handed === 1 ? "1 device was handed its person's key." : handed + " devices were handed their person's key.";
+      await refresh();
+    }
+    return handed;
+  }
+
+  // ---------------------------------------------------------------- the page
+  function el(tag, attrs, children) {
+    var node = document.createElement(tag);
+    Object.keys(attrs || {}).forEach(function (name) {
+      if (name === "text") { node.textContent = attrs[name]; } else if (name === "on") {
+        Object.keys(attrs.on).forEach(function (event) { node.addEventListener(event, attrs.on[event]); });
+      } else { node.setAttribute(name, attrs[name]); }
+    });
+    (children || []).forEach(function (child) { if (child) { node.appendChild(child); } });
+    return node;
+  }
+  function show(nodes) {
+    while (root.firstChild) { root.removeChild(root.firstChild); }
+    nodes.forEach(function (node) { if (node) { root.appendChild(node); } });
+  }
+  function field(id, label, type, extra) {
+    var attrs = { id: id, type: type || "text", autocomplete: "off", autocapitalize: "none", spellcheck: "false" };
+    Object.keys(extra || {}).forEach(function (name) { attrs[name] = extra[name]; });
+    return [el("label", { for: id, text: label }), el("input", attrs)];
+  }
+  function busy(button, text) { button.disabled = true; button.textContent = text; }
+
+  function lockScreen(error) {
+    var fresh = !state.vault;
+    var form = el("form", { class: "card", id: "vault-unlock" }, [].concat(
+      fresh ? [el("p", { text: "Choose a vault passphrase. You type it here whenever you add or change sign-ins; it never leaves this browser." }),
+               el("p", { class: "note", text: "Keep it somewhere safe. If it's lost, nobody can open the saved sign-ins, the hub included: you would enter them again." })]
+            : [el("p", { text: "Type the vault passphrase to add or change sign-ins." })],
+      error ? [el("p", { class: "err", id: "vault-error", text: error })] : [],
+      field("vault-pass", fresh ? "Vault passphrase (12 characters or more)" : "Vault passphrase", "password", { required: "", autocomplete: "off" }),
+      fresh ? field("vault-pass2", "Passphrase again", "password", { required: "", autocomplete: "off" }) : [],
+      [el("p", {}, [el("button", { id: "vault-open", text: fresh ? "Start the vault" : "Unlock" })])]));
+    form.addEventListener("submit", function (event) {
+      event.preventDefault();
+      var pass = document.getElementById("vault-pass").value;
+      if (fresh && pass.length < 12) { return lockScreen("The passphrase needs 12 characters or more."); }
+      if (fresh && pass !== document.getElementById("vault-pass2").value) { return lockScreen("The two passphrases differ."); }
+      busy(document.getElementById("vault-open"), "Working…");
+      unlock(pass).then(function (ok) {
+        if (ok) { render(); } else { lockScreen("That isn't the vault's passphrase."); }
+      }).catch(function (err) { lockScreen("It didn't work: " + err.message + "."); });
+    });
+    show([form]);
+    document.getElementById("vault-pass").focus();
+  }
+
+  async function openItem(person, item) {
+    var key = await aesKey(personKeys[person.id]);
+    var plain = await unseal(key, item.sealed, "gzhub:item:" + person.id + ":" + item.service);
+    try { return plain ? JSON.parse(decoder.decode(plain)) : null; } catch (err) { return null; }
+  }
+
+  function host(address) { return String(address || "").replace(/^[a-z]+:\/\//i, "").replace(/\/.*$/, ""); }
+
+  function itemForm(person, serviceId, known) {
+    var service = SERVICES[serviceId];
+    var inputs = [];
+    service.fields.forEach(function (spec) {
+      var id = "f-" + person.id + "-" + serviceId + "-" + spec[0];
+      var extra = { name: spec[0], required: "" };
+      if (!spec[2] && known && known[spec[0]]) { extra.value = known[spec[0]]; }
+      if (spec[0] === "server") { extra.placeholder = "service.example.com"; extra.inputmode = "url"; }
+      inputs = inputs.concat(field(id, spec[1], spec[2] ? "password" : "text", extra));
+    });
+    var save = el("button", { text: known ? "Save the change" : "Save" });
+    var form = el("form", { class: "card", "data-person": person.id, "data-service": serviceId }, [].concat(
+      [el("h3", { text: service.name })], inputs, [el("p", {}, [save, document.createTextNode(" "),
+        el("button", { type: "button", class: "plain", text: "Cancel", on: { click: function () { render(); } } })])]));
+    form.addEventListener("submit", function (event) {
+      event.preventDefault();
+      var payload = { v: 1, service: serviceId };
+      service.fields.forEach(function (spec) { payload[spec[0]] = form.querySelector('[name="' + spec[0] + '"]').value.trim(); });
+      busy(save, "Saving…");
+      aesKey(personKeys[person.id]).then(function (key) {
+        return seal(key, encoder.encode(JSON.stringify(payload)), "gzhub:item:" + person.id + ":" + serviceId);
+      }).then(function (sealed) {
+        return call("/credentials/item", { person: person.id, service: serviceId, label: host(payload.server), sealed: sealed });
+      }).then(refresh).then(function () {
+        notice = service.name + " saved for " + person.name + ". Their devices pick it up at their next check-in.";
+        render();
+      }).catch(function (err) { notice = "It wasn't saved: " + err.message + "."; render(); });
+    });
+    return form;
+  }
+
+  function personCard(person) {
+    var open = !!personKeys[person.id];
+    var parts = [el("h3", { text: person.name })];
+    if (!open) {
+      parts.push(el("p", { class: "err", text: "This person's key was sealed with another passphrase, so their sign-ins can't be opened here." }));
+      return el("div", { class: "card", "data-person": person.id }, parts);
+    }
+    var devices = person.devices.map(function (device) {
+      var status = !device.pubkey ? "hasn't sent a key yet (it does at its next check-in)"
+        : device.has_key ? "has the key · " + device.fingerprint : "waiting · " + device.fingerprint;
+      return el("span", { class: "pill", text: device.name + ": " + status });
+    });
+    parts.push(el("div", { class: "note" }, devices.length ? devices : [document.createTextNode("No devices yet.")]));
+    var list = el("div", { class: "items" });
+    person.items.forEach(function (item) {
+      var line = el("div", { class: "tools", "data-item": item.service }, [
+        el("strong", { text: SERVICES[item.service] ? SERVICES[item.service].name : item.service }),
+        el("span", { class: "note", text: item.label }),
+        el("button", { class: "plain", text: "Change", on: { click: function () {
+          openItem(person, item).then(function (known) { list.replaceChild(itemForm(person, item.service, known || {}), line); });
+        } } }),
+        el("button", { class: "danger", text: "Remove", on: { click: function () {
+          call("/credentials/item/remove", { person: person.id, service: item.service }).then(refresh).then(function () {
+            notice = "Removed from the hub. Devices already connected stay connected.";
+            render();
+          });
+        } } })
+      ]);
+      list.appendChild(line);
+    });
+    parts.push(list);
+    var saved = {};
+    person.items.forEach(function (item) { saved[item.service] = true; });
+    var choices = state.services.filter(function (id) { return SERVICES[id] && !saved[id]; });
+    if (choices.length) {
+      var select = el("select", { "aria-label": "Service" }, choices.map(function (id) { return el("option", { value: id, text: SERVICES[id].name }); }));
+      var adder = el("div", { class: "tools" }, [select, el("button", { class: "plain", text: "Add a sign-in", on: { click: function () {
+        adder.parentNode.replaceChild(itemForm(person, select.value, null), adder);
+      } } })]);
+      parts.push(adder);
+    }
+    return el("div", { class: "card", "data-person": person.id }, parts);
+  }
+
+  function render() {
+    var nodes = [];
+    if (notice) { nodes.push(el("p", { class: "note", id: "vault-notice", text: notice })); notice = ""; }
+    nodes.push(el("p", {}, [
+      el("button", { class: "plain", id: "vault-refresh", text: "Look for new devices", on: { click: function () {
+        refresh().then(settle).then(function (handed) { if (!handed) { notice = "No device is waiting for a key."; } render(); });
+      } } }), document.createTextNode(" "),
+      el("button", { class: "plain", id: "vault-lock", text: "Lock", on: { click: function () { window.location.reload(); } } })]));
+    state.people.forEach(function (person) { nodes.push(personCard(person)); });
+    show(nodes);
+  }
+
+  if (!subtle) {
+    show([el("p", { class: "err", text: "This browser can't do the encryption (it needs HTTPS, or localhost)." })]);
+    return;
+  }
+  refresh().then(function () { lockScreen(); }).catch(function (err) {
+    show([el("p", { class: "err", text: "The hub didn't answer: " + err.message + "." })]);
+  });
+})();

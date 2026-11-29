@@ -19,6 +19,9 @@ select { font: inherit; padding: 7px 9px; border: 1px solid var(--line); border-
 .person .tools form { display: flex; gap: 6px; margin: 0; }
 .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
 .row label { margin: 0 0 4px; }
+#vault h3 { margin: 0 0 6px; font-size: 18px; }
+#vault .tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
+#vault .card .card { margin: 10px 0 0; }
 main { max-width: 860px; margin: 0 auto; padding: 24px; }
 h2 { font-size: 18px; margin: 28px 0 10px; }
 p.note, td.note, span.note { color: var(--soft); font-size: 14px; }
@@ -52,7 +55,8 @@ def page(config, title, body, user=None, csrf=None):
     top = ""
     if user is not None:
         if user["is_admin"]:
-            top += '<a class="nav" href="%s/">Devices</a><a class="nav" href="%s/people">People</a>' % (escape(config.prefix), escape(config.prefix))
+            top += ('<a class="nav" href="%s/">Devices</a><a class="nav" href="%s/people">People</a><a class="nav" href="%s/credentials">Credentials</a>'
+                    % (escape(config.prefix), escape(config.prefix), escape(config.prefix)))
         top += ('<span class="note">%s</span><form method="post" action="%s/logout">%s<button class="plain">Sign out</button></form>'
                % (escape(user["display_name"] or user["username"]), escape(config.prefix), hidden(csrf)))
     return ("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
@@ -242,6 +246,19 @@ def added(config, user, csrf, code, minutes, for_person=None):
         '<p><a class="button plain" href="%s/">Back to devices</a></p>'
         % (escape(address), escape(code), minutes, (escape(for_person) + "'s") if for_person else "yours", escape(config.prefix)))
     return page(config, "Add a device", body, user, csrf)
+
+
+def credentials(config, user, csrf):
+    """The Credentials page: an empty frame its script (static/vault.js) fills. Everything secret stays in the browser."""
+    body = (
+        '<h2>Credentials</h2>'
+        '<p class="note">The sign-ins of each person\'s services, kept here so every one of their devices picks them up, also when they change. '
+        'They\'re encrypted in this browser before they\'re saved: the hub stores them but can\'t read them. '
+        'Only your vault passphrase, or a device they were handed to, opens them.</p>'
+        '<div id="vault" data-prefix="%s" data-csrf="%s"><p class="note">This page needs JavaScript.</p></div>'
+        '<script src="%s/static/vault.js"></script>'
+        % (escape(config.prefix), escape(csrf or ""), escape(config.prefix)))
+    return page(config, "Credentials", body, user, csrf)
 
 
 def message(config, title, text, user=None, csrf=None):

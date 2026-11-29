@@ -116,6 +116,45 @@ anyone (the **For** list beside Add a device), and can **Move** a device to
 another person; it keeps checking in as before. A **member** sees and
 changes only their own devices.
 
+## Credentials: sign-ins kept for each person's devices
+
+The portal's **Credentials** page (managers only) keeps the sign-ins of a
+person's services at the hub: Books (Grimmory or BookOrbit), Notes (Memos),
+Photos (Immich), Recipes (Mealie), House (Home Assistant) and Calendar
+(CalDAV). Every device of that person picks them up, and picks up a change
+when you make one. *(The hub's side is here; devices pick them up from the
+GZreader version that says so in its changelog.)*
+
+**The hub can't read them.** They're encrypted in your browser before
+they're saved:
+
+- The first time, you choose a **vault passphrase**. You type it on the
+  Credentials page whenever you add or change sign-ins; it never leaves the
+  browser. **If it's lost, nobody can open what's saved, the hub
+  included:** you'd enter the sign-ins again.
+- Each person has their own key. It's handed to each of their devices
+  sealed for that device alone (the device makes a key pair when it joins
+  and sends only the public half). A device added later is handed the key
+  the next time you unlock the page (*Look for new devices* does it at
+  once); until then it has nothing to open.
+- Moving a device to another person takes the old person's key away from
+  the hub's copy for it; it gets the new person's at your next unlock.
+- **Remove** takes a sign-in off the hub. Devices already connected stay
+  connected.
+
+What the hub does hold: which services a person has a sign-in for, each
+one's host name (shown in the list), the devices' public keys, and the
+encrypted blobs.
+
+What this protects, and what it doesn't: someone who copies the hub's
+database, or reads its disk or backups, gets nothing they can open. Someone
+who takes over the *running* hub could serve you a changed page that
+captures the passphrase as you type it, or swap in a device key of their
+own before you unlock. Each device's key has a short name (like
+`16C0-6010`) on the Credentials page and in the device's hub settings: if
+the two match, the key is the device's own. The page needs HTTPS (or
+localhost): browsers only offer the encryption there.
+
 ## Adding a device
 
 In the portal, **Add a device** shows a code (it works once, for 15

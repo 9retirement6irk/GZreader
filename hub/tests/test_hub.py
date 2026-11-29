@@ -564,6 +564,155 @@ class FamilyManager(HubCase):
         self.assertEqual(self.hub.db.device(mine["device"]["id"])["user_id"], me["id"])
 
 
+PUB = "04" + "ab" * 64    # (shaped like a P-256 public key; the hub never does arithmetic with it)
+PUB2 = "04" + "cd" * 64
+SEALED = "5e" * 60         # (shaped like a sealed 32-byte key: nonce 12 + 32 + tag 16)
+
+
+class Vault(HubCase):
+    """What the hub does for the vault: keep sealed blobs and public keys, and hand them to the right browser or device."""
+
+    def setUp(self):
+        super().setUp()
+        self.make_admin()
+        self.me = self.hub.db.user_by_name("will")["id"]
+
+    def call(self, path, body=None, client=None, csrf=None):
+        client = client or self.web
+        headers = {"Content-Type": "application/json", "X-CSRF-Token": client.csrf() if csrf is None else csrf}
+        if body is None:
+            status, text, _h = client.get(path)
+        else:
+            status, text, _h = client.request("POST", path, body=body, headers=headers)
+        return status, (json.loads(text) if text.startswith("{") else text)
+
+    def start(self):
+        return self.call("/credentials/start", {"salt": "0a" * 16, "iterations": 600000, "proof": "5e" * 39})
+
+    def test_the_page_and_its_script(self):
+        status, text, headers = self.web.get("/credentials")
+        self.assertEqual(status, 200)
+        self.assertIn('<script src="/static/vault.js">', text)
+        self.assertIn("script-src 'self'", headers["Content-Security-Policy"])
+        self.assertIn("connect-src 'self'", headers["Content-Security-Policy"])
+        self.assertNotIn("unsafe-eval", headers["Content-Security-Policy"])
+        # no other page may run a script
+        self.assertNotIn("script-src", self.web.get("/")[2]["Content-Security-Policy"])
+        self.assertNotIn("script-src", self.web.get("/people")[2]["Content-Security-Policy"])
+        status, text, headers = self.web.get("/static/vault.js")
+        self.assertEqual((status, headers["Content-Type"]), (200, "text/javascript; charset=utf-8"))
+        self.assertIn("gzhub-vault-wrap-v1", text)
+        self.assertNotIn("innerHTML", text)
+        self.assertIn('href="/credentials">Credentials', self.web.get("/")[1])
+
+    def test_start_keys_items(self):
+        status, state = self.call("/credentials/data")
+        self.assertEqual((status, state["vault"]), (200, None))
+        self.assertEqual(state["services"], ["grimmory", "bookorbit", "memos", "immich", "mealie", "homeassistant", "caldav"])
+        self.assertEqual(self.call("/credentials/item", {"person": self.me, "service": "immich", "label": "x", "sealed": SEALED})[0], 409)  # (no vault yet)
+        self.assertEqual(self.start()[0], 200)
+        self.assertEqual(self.start(), (409, {"error": "already_started"}))
+        self.assertEqual(self.call("/credentials/data")[1]["vault"], {"salt": "0a" * 16, "iterations": 600000, "proof": "5e" * 39})
+        # a person's key: once
+        self.assertEqual(self.call("/credentials/item", {"person": self.me, "service": "immich", "label": "x", "sealed": SEALED})[0], 400)  # (no key yet)
+        self.assertEqual(self.call("/credentials/person-key", {"person": self.me, "wrapped": SEALED})[0], 200)
+        self.assertEqual(self.call("/credentials/person-key", {"person": self.me, "wrapped": "6f" * 60}), (409, {"error": "has_key"}))
+        # items: a number that only goes up, replaced in place, removed
+        _s, first = self.call("/credentials/item", {"person": self.me, "service": "immich", "label": "photos.example.com", "sealed": "aa" * 80})
+        _s, second = self.call("/credentials/item", {"person": self.me, "service": "memos", "label": "memos.example.com", "sealed": "bb" * 80})
+        _s, third = self.call("/credentials/item", {"person": self.me, "service": "immich", "label": "photos.example.com", "sealed": "cc" * 80})
+        self.assertEqual((first["rev"], second["rev"], third["rev"]), (1, 2, 3))
+        person = self.call("/credentials/data")[1]["people"][0]
+        self.assertEqual(person["wrapped"], SEALED)
+        self.assertEqual(person["items"], [{"service": "immich", "label": "photos.example.com", "sealed": "cc" * 80, "rev": 3},
+                                           {"service": "memos", "label": "memos.example.com", "sealed": "bb" * 80, "rev": 2}])
+        self.assertEqual(self.call("/credentials/item/remove", {"person": self.me, "service": "immich"})[0], 200)
+        _s, fourth = self.call("/credentials/item", {"person": self.me, "service": "immich", "label": "", "sealed": "dd" * 80})
+        self.assertEqual(fourth["rev"], 4)  # (not 3 again)
+
+    def test_refusals(self):
+        self.start()
+        self.call("/credentials/person-key", {"person": self.me, "wrapped": SEALED})
+        ok = {"person": self.me, "service": "immich", "label": "x", "sealed": "aa" * 80}
+        for change in ({"service": "nonsense"}, {"sealed": "not hex"}, {"sealed": "AA" * 80}, {"sealed": "aa" * 9000}, {"sealed": "aaa"},
+                       {"person": 999}, {"person": "1"}, {"person": True}):
+            self.assertEqual(self.call("/credentials/item", dict(ok, **change))[0], 400, change)
+        for bad in ({"salt": "zz" * 16, "iterations": 600000, "proof": "5e" * 39}, {"salt": "0a" * 16, "iterations": 10, "proof": "5e" * 39}):
+            self.assertEqual(self.call("/credentials/start", bad)[0] in (400, 409), True)
+        # the form token is needed, in its header
+        self.assertEqual(self.call("/credentials/item", ok, csrf="made-up")[0], 403)
+        self.assertEqual(self.call("/credentials/item", ok, csrf="")[0], 403)
+        # members have no Credentials page at all
+        self.hub.db.add_user("sam", "Sam", pw_hash=auth.hash_password("another long password"))
+        sam = Client(self.port)
+        sam.post("/login", {"username": "sam", "password": "another long password"})
+        self.assertEqual(sam.get("/credentials")[0], 404)
+        self.assertEqual(sam.get("/credentials/data")[0], 404)
+        self.assertEqual(sam.get("/static/vault.js")[0], 404)
+        self.assertEqual(self.call("/credentials/item", ok, client=sam)[0], 404)
+        self.assertNotIn("Credentials", sam.get("/")[1])
+        self.assertEqual(Client(self.port).get("/credentials/data")[0], 303)  # (signed out)
+
+    def test_devices_keys_and_what_a_device_gets(self):
+        self.start()
+        self.call("/credentials/person-key", {"person": self.me, "wrapped": SEALED})
+        self.call("/credentials/item", {"person": self.me, "service": "immich", "label": "photos.example.com", "sealed": "aa" * 80})
+        # a device joins with its public key
+        _s, got = self.enrol(pubkey=PUB)
+        token, dev_id = got["token"], got["device"]["id"]
+        kindle = Client(self.port)
+
+        def vault():
+            status, text, _h = kindle.request("GET", "/api/v1/vault", headers={"Authorization": "Bearer " + token})
+            return status, json.loads(text)
+
+        dev = self.call("/credentials/data")[1]["people"][0]["devices"][0]
+        self.assertEqual((dev["pubkey"], dev["has_key"]), (PUB, False))
+        self.assertRegex(dev["fingerprint"], r"^[0-9A-F]{4}-[0-9A-F]{4}$")
+        # before it's handed the key: nothing to open, so nothing is sent
+        self.assertEqual(vault(), (200, {"person": self.me, "device": dev_id, "key": None, "items": []}))
+        _s, seen = kindle.api("/api/v1/checkin", {"battery": 50}, token)
+        self.assertEqual(seen["vault"], {"rev": 1, "key": False})
+        # the browser hands it the key: sealed for exactly the public key it saw
+        self.assertEqual(self.call("/credentials/device-key", {"device": dev_id, "pubkey": PUB2, "epk": PUB2, "wrapped": SEALED}), (409, {"error": "key_changed"}))
+        self.assertEqual(self.call("/credentials/device-key", {"device": dev_id, "pubkey": PUB, "epk": "nope", "wrapped": SEALED})[0], 400)
+        self.assertEqual(self.call("/credentials/device-key", {"device": dev_id, "pubkey": PUB, "epk": PUB2, "wrapped": SEALED})[0], 200)
+        self.assertEqual(vault()[1], {"person": self.me, "device": dev_id, "key": {"epk": PUB2, "wrapped": SEALED},
+                                      "items": [{"service": "immich", "sealed": "aa" * 80, "rev": 1}]})
+        self.assertEqual(kindle.api("/api/v1/checkin", {}, token)[1]["vault"], {"rev": 1, "key": True})
+        # a changed sign-in shows in the next check-in
+        self.call("/credentials/item", {"person": self.me, "service": "immich", "label": "photos.example.com", "sealed": "bb" * 80})
+        self.assertEqual(kindle.api("/api/v1/checkin", {}, token)[1]["vault"]["rev"], 2)
+        # a new key pair on the device (reset, say): the old hand-over is dropped
+        kindle.api("/api/v1/checkin", {"pubkey": PUB2}, token)
+        self.assertEqual(vault()[1]["key"], None)
+        self.assertEqual(self.call("/credentials/data")[1]["people"][0]["devices"][0]["has_key"], False)
+        kindle.api("/api/v1/checkin", {"pubkey": "04" + "zz" * 64}, token)  # (not a key: ignored)
+        self.assertEqual(self.hub.db.device_key(dev_id)["pubkey"], PUB2)
+        # moved to another person: their sign-ins, once their key is handed over; never the old person's
+        self.call("/credentials/device-key", {"device": dev_id, "pubkey": PUB2, "epk": PUB, "wrapped": SEALED})
+        other = self.hub.db.add_user("maya", "Maya")
+        self.web.post("/devices/%d/move" % dev_id, {"csrf": self.web.csrf(), "person": str(other)})
+        self.assertEqual(vault()[1], {"person": other, "device": dev_id, "key": None, "items": []})
+        # strangers
+        status, _t, _h = kindle.request("GET", "/api/v1/vault", headers={"Authorization": "Bearer gzh_made-up"})
+        self.assertEqual(status, 401)
+        self.assertEqual(kindle.request("GET", "/api/v1/vault")[0], 401)
+        # removing a person takes their vault with them
+        self.web.post("/people/%d/remove" % other, {"csrf": self.web.csrf()})
+        self.assertIsNone(self.hub.db.device_key(dev_id))
+
+    def test_the_log_names_services_only(self):
+        self.start()
+        self.call("/credentials/person-key", {"person": self.me, "wrapped": SEALED})
+        self.call("/credentials/item", {"person": self.me, "service": "immich", "label": "photos.example.com", "sealed": "aa" * 80})
+        text = "\n".join(self.log)
+        self.assertIn("vault: started", text)
+        self.assertIn("vault: a sign-in was saved (immich)", text)
+        for hidden in ("aa" * 80, SEALED, "0a" * 16, "photos.example.com"):
+            self.assertNotIn(hidden, text)
+
+
 class BehindAProxy(HubCase):
     env = {"HUB_BASE_URL": "https://example.com/hub"}
 
