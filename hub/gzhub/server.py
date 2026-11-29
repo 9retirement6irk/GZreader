@@ -1,5 +1,15 @@
 """The hub's web server: the portal for people and the API for devices.
 
+The vault (the portal's Credentials page): the sign-ins of a person's
+services (an Immich key, a Memos token…), kept here so each of that
+person's devices can pick them up, and encrypted so that this server can't
+read them. A manager's browser derives a key from a vault passphrase
+(PBKDF2), seals each person's own vault key under it, seals the sign-ins
+under the person's key, and seals the person's key for each of their
+devices' public keys (ECDH P-256). All this server ever holds is the
+ciphertext, the devices' public keys and each sign-in's service name and
+label. The passphrase, the keys and the sign-ins never reach it.
+
 Standard library only. Made to sit behind a reverse proxy that ends TLS
 (HUB_BASE_URL says what the outside address is; a path prefix in it is
 accepted whether or not the proxy strips it).
@@ -7,7 +17,9 @@ accepted whether or not the proxy strips it).
 What's logged: one line per request (method, path without its query,
 status). Never a body, a cookie, a token or a code.
 """
+import hashlib
 import json
+import os
 import re
 import secrets
 import sys
@@ -26,6 +38,25 @@ COOKIE = "gzhub_session"
 CODE_MINUTES = 15
 MAX_BODY = 64 * 1024
 NAME_LIMIT = 60
+VAULT_SERVICES = ("grimmory", "bookorbit", "memos", "immich", "mealie", "homeassistant", "caldav")
+HEX = re.compile(r"[0-9a-f]+")
+
+
+def is_hex(value, least, most=None):
+    """Lower-case hex of `least` to `most` bytes (exactly `least` when no `most`)."""
+    most = least if most is None else most
+    return isinstance(value, str) and 2 * least <= len(value) <= 2 * most and len(value) % 2 == 0 and bool(HEX.fullmatch(value))
+
+
+def is_pubkey(value):
+    """A P-256 public key as a device sends it: 65 bytes, uncompressed, in hex."""
+    return is_hex(value, 65) and value.startswith("04")
+
+
+def fingerprint(pubkey):
+    """A public key's short name, the same on the device's screen: AB12-CD34."""
+    digest = hashlib.sha256(bytes.fromhex(pubkey)).hexdigest().upper()
+    return digest[:4] + "-" + digest[4:8]
 SERVICES = set(pages.SERVICES)
 
 
@@ -93,7 +124,7 @@ class RequestHandler(BaseHTTPRequestHandler):
     def finish_log(self, status):
         self.hub.log("%s %s %d" % (self.command, self.route, status))
 
-    def reply(self, status, body=b"", ctype="text/html; charset=utf-8", headers=None):
+    def reply(self, status, body=b"", ctype="text/html; charset=utf-8", headers=None, scripted=False):
         if isinstance(body, str):
             body = body.encode()
         self.send_response(status)
@@ -103,8 +134,10 @@ class RequestHandler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Referrer-Policy", "no-referrer")
+        # (only the Credentials page runs a script: the hub's own file, talking to the hub alone)
         self.send_header("Content-Security-Policy",
-                         "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+                         "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+                         + ("; script-src 'self'; connect-src 'self'" if scripted else ""))
         for name, value in headers or []:
             self.send_header(name, value)
         self.end_headers()
@@ -222,6 +255,8 @@ class RequestHandler(BaseHTTPRequestHandler):
             return self.reply(403, pages.message(self.hub.config, "Signed out", "Sign in again."))
         if path == "/" and get:
             return self.devices(user, session)
+        if path.startswith("/credentials") or path == "/static/vault.js":
+            return self.credentials(path, get, user, session)
         if not get:
             data = self.form()
             if data is None or not secrets.compare_digest(data.get("csrf", ""), session["csrf"]):
@@ -416,11 +451,89 @@ class RequestHandler(BaseHTTPRequestHandler):
             db.move_device(device_id, int(data["person"]))
         return self.redirect("/")
 
+    # ------------------------------------------------------------ the vault (managers, from the Credentials page's script)
+    def credentials(self, path, get, user, session):
+        config, db = self.hub.config, self.hub.db
+        if not user["is_admin"]:
+            return self.reply(404, pages.message(config, "Not found", "There's nothing at this address.", user, session["csrf"]))
+        if get:
+            if path == "/credentials":
+                return self.reply(200, pages.credentials(config, user, session["csrf"]), scripted=True)
+            if path == "/static/vault.js":
+                with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", "vault.js"), "rb") as handle:
+                    return self.reply(200, handle.read(), "text/javascript; charset=utf-8")
+            if path == "/credentials/data":
+                return self.json(200, self.vault_state())
+            return self.json(404, {"error": "not_found"})
+        data = self.body_json()
+        if data is None or not secrets.compare_digest(self.headers.get("X-CSRF-Token") or "", session["csrf"]):
+            return self.json(403, {"error": "out_of_date"})
+        if path == "/credentials/start":
+            if not (is_hex(data.get("salt"), 16) and isinstance(data.get("iterations"), int) and not isinstance(data.get("iterations"), bool)
+                    and 100000 <= data["iterations"] <= 10000000 and is_hex(data.get("proof"), 29, 200)):
+                return self.json(400, {"error": "bad_request"})
+            if not db.start_vault(data["salt"], data["iterations"], data["proof"]):
+                return self.json(409, {"error": "already_started"})
+            self.hub.log("vault: started")
+            return self.json(200, {})
+        if not db.vault():
+            return self.json(409, {"error": "not_started"})
+        person = db.user(data["person"]) if isinstance(data.get("person"), int) and not isinstance(data.get("person"), bool) else None
+        if path == "/credentials/person-key":
+            if not person or not is_hex(data.get("wrapped"), 60):
+                return self.json(400, {"error": "bad_request"})
+            if not db.set_person_key(person["id"], data["wrapped"]):
+                return self.json(409, {"error": "has_key"})
+            return self.json(200, {})
+        if path == "/credentials/device-key":
+            dev = db.device(data["device"]) if isinstance(data.get("device"), int) and not isinstance(data.get("device"), bool) else None
+            if not dev or not is_pubkey(data.get("pubkey")) or not is_pubkey(data.get("epk")) or not is_hex(data.get("wrapped"), 60):
+                return self.json(400, {"error": "bad_request"})
+            # (sealed for the public key the browser saw: refused if the device has sent another since)
+            if not db.hand_device_key(dev["id"], data["pubkey"], data["epk"], data["wrapped"]):
+                return self.json(409, {"error": "key_changed"})
+            return self.json(200, {})
+        if path == "/credentials/item":
+            label = clean_name(data.get("label"))
+            if not person or data.get("service") not in VAULT_SERVICES or not is_hex(data.get("sealed"), 30, 8192) or not db.person_key(person["id"]):
+                return self.json(400, {"error": "bad_request"})
+            rev = db.put_vault_item(person["id"], data["service"], label, data["sealed"])
+            self.hub.log("vault: a sign-in was saved (%s)" % data["service"])
+            return self.json(200, {"rev": rev})
+        if path == "/credentials/item/remove":
+            if not person or data.get("service") not in VAULT_SERVICES:
+                return self.json(400, {"error": "bad_request"})
+            db.remove_vault_item(person["id"], data["service"])
+            return self.json(200, {})
+        return self.json(404, {"error": "not_found"})
+
+    def vault_state(self):
+        """Everything the Credentials page works from. Nothing in it is readable without the passphrase."""
+        db = self.hub.db
+        vault = db.vault()
+        devices = db.devices()
+        people = []
+        for person in db.people():
+            theirs = []
+            for dev in devices:
+                if dev["user_id"] != person["id"]:
+                    continue
+                key = db.device_key(dev["id"])
+                theirs.append({"id": dev["id"], "name": dev["name"], "pubkey": key["pubkey"] if key else None,
+                               "fingerprint": fingerprint(key["pubkey"]) if key else None, "has_key": bool(key and key["wrapped"])})
+            people.append({"id": person["id"], "name": pages.person_name(person), "wrapped": db.person_key(person["id"]), "devices": theirs,
+                           "items": [{"service": item["service"], "label": item["label"], "sealed": item["sealed"], "rev": item["rev"]}
+                                     for item in db.vault_items(person["id"])]})
+        return {"vault": {"salt": vault["salt"], "iterations": vault["iterations"], "proof": vault["proof"]} if vault else None,
+                "people": people, "services": list(VAULT_SERVICES)}
+
     # ------------------------------------------------------------ devices (API)
     def api(self, path):
         get = self.command in ("GET", "HEAD")
         if path == "/api/v1/hub" and get:
             return self.json(200, {"name": "GZreader hub", "version": VERSION, "api": API})
+        if path == "/api/v1/vault" and get:
+            return self.api_vault()
         if get:
             return self.json(404, {"error": "not_found"})
         data = self.body_json()
@@ -428,8 +541,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             return self.json(400, {"error": "bad_request"})
         if path == "/api/v1/enrol":
             return self.api_enrol(data)
-        bearer = self.headers.get("Authorization") or ""
-        dev = self.hub.db.device_by_token(bearer[7:]) if bearer.startswith("Bearer ") and len(bearer) > 7 else None
+        dev = self.bearer_device()
         if not dev:
             return self.json(401, {"error": "unknown_device"})
         if path == "/api/v1/checkin":
@@ -438,6 +550,25 @@ class RequestHandler(BaseHTTPRequestHandler):
             self.hub.db.remove_device(dev["id"])
             return self.json(200, {})
         return self.json(404, {"error": "not_found"})
+
+    def bearer_device(self):
+        bearer = self.headers.get("Authorization") or ""
+        return self.hub.db.device_by_token(bearer[7:]) if bearer.startswith("Bearer ") and len(bearer) > 7 else None
+
+    def api_vault(self):
+        """A device asks for its person's sign-ins: its sealed copy of their vault key, and what's sealed under that."""
+        dev = self.bearer_device()
+        if not dev:
+            return self.json(401, {"error": "unknown_device"})
+        key = self.hub.db.device_key(dev["id"])
+        handed = {"epk": key["epk"], "wrapped": key["wrapped"]} if key and key["wrapped"] else None
+        return self.json(200, {"person": dev["user_id"], "device": dev["id"], "key": handed,
+                               "items": [{"service": item["service"], "sealed": item["sealed"], "rev": item["rev"]}
+                                         for item in self.hub.db.vault_items(dev["user_id"])] if handed else []})
+
+    def vault_summary(self, dev):
+        key = self.hub.db.device_key(dev["id"])
+        return {"rev": self.hub.db.vault_rev(dev["user_id"]), "key": bool(key and key["wrapped"])}
 
     def api_enrol(self, data):
         if self.hub.codes.blocked("enrol"):
@@ -451,6 +582,8 @@ class RequestHandler(BaseHTTPRequestHandler):
         model = clean_name(data.get("model"))
         name = clean_name(data.get("name")) or model or "GZreader"
         device_id = self.hub.db.add_device(user_id, token, name, model, clean_name(data.get("version"))[:40])
+        if is_pubkey(data.get("pubkey")):
+            self.hub.db.set_device_pubkey(device_id, data["pubkey"])
         owner = self.hub.db.user(user_id)
         self.hub.log("enrol: device %d joined" % device_id)
         return self.json(201, {"token": token, "device": {"id": device_id, "name": name, "auto_update": False},
@@ -481,9 +614,11 @@ class RequestHandler(BaseHTTPRequestHandler):
         if "auto_update" in changed and isinstance(data.get("auto_update"), bool):
             fields["auto_update"] = 1 if data["auto_update"] else 0
         self.hub.db.update_device(dev["id"], **fields)
+        if is_pubkey(data.get("pubkey")):
+            self.hub.db.set_device_pubkey(dev["id"], data["pubkey"])
         dev = self.hub.db.device(dev["id"])
         return self.json(200, {"device": {"id": dev["id"], "name": dev["name"], "auto_update": bool(dev["auto_update"])},
-                               "time": int(time.time())})
+                               "vault": self.vault_summary(dev), "time": int(time.time())})
 
 
 def main():
