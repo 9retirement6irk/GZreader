@@ -230,12 +230,25 @@ class RequestHandler(BaseHTTPRequestHandler):
                 self.hub.db.end_session(self.cookie())
                 return self.redirect("/login", [self.session_cookie("", 0)])
             if path == "/devices/add":
+                # (a manager can add a device for anyone)
+                owner = user
+                if user["is_admin"] and data.get("person", "").isdigit():
+                    owner = self.hub.db.user(int(data["person"])) or user
                 code = auth.new_code()
-                self.hub.db.add_code(code, user["id"], CODE_MINUTES * 60)
-                return self.reply(200, pages.added(self.hub.config, user, session["csrf"], code, CODE_MINUTES))
-            match = re.fullmatch(r"/devices/(\d+)/(rename|auto-update|remove)", path)
+                self.hub.db.add_code(code, owner["id"], CODE_MINUTES * 60)
+                return self.reply(200, pages.added(self.hub.config, user, session["csrf"], code, CODE_MINUTES,
+                                                   None if owner["id"] == user["id"] else pages.person_name(owner)))
+            match = re.fullmatch(r"/devices/(\d+)/(rename|auto-update|remove|move)", path)
             if match:
                 return self.device_action(user, session, int(match.group(1)), match.group(2), data)
+            if user["is_admin"]:
+                if path == "/people/add":
+                    return self.person_add(user, session, data)
+                match = re.fullmatch(r"/people/(\d+)/(rename|role|password|remove)", path)
+                if match:
+                    return self.person_action(user, session, int(match.group(1)), match.group(2), data)
+        if path == "/people" and get and user["is_admin"]:
+            return self.reply(200, pages.people_page(self.hub.config, user, session["csrf"], self.hub.db.people()))
         return self.reply(404, pages.message(self.hub.config, "Not found", "There's nothing at this address.", user, session["csrf"]))
 
     # ------------------------------------------------------------ people
@@ -312,6 +325,11 @@ class RequestHandler(BaseHTTPRequestHandler):
         with db.lock:
             user = db.user_by_sub(who["sub"])
             admin = bool(config.oidc_admin_group and config.oidc_admin_group in who["groups"])
+            waiting = None if user else db.user_by_name(re.sub(r"[^A-Za-z0-9._@-]", "-", who["username"])[:40] or "user")
+            if waiting and not waiting["oidc_sub"] and not waiting["pw_hash"]:
+                # a person a manager added, with no sign-in of their own yet: this is them
+                db.update_user(waiting["id"], oidc_sub=who["sub"])
+                user = db.user(waiting["id"])
             if not user:
                 username = re.sub(r"[^A-Za-z0-9._@-]", "-", who["username"])[:40] or "user"
                 base, n = username, 1
@@ -330,7 +348,56 @@ class RequestHandler(BaseHTTPRequestHandler):
     # ------------------------------------------------------------ devices (portal)
     def devices(self, user, session):
         rows = self.hub.db.devices(None if user["is_admin"] else user["id"])
-        return self.reply(200, pages.devices(self.hub.config, user, session["csrf"], rows))
+        people = self.hub.db.people() if user["is_admin"] else None
+        return self.reply(200, pages.devices(self.hub.config, user, session["csrf"], rows, people=people))
+
+    # ------------------------------------------------------------ people (managers)
+    def people_error(self, user, session, status, text):
+        return self.reply(status, pages.people_page(self.hub.config, user, session["csrf"], self.hub.db.people(), text))
+
+    def person_add(self, user, session, data):
+        db = self.hub.db
+        username = clean_name(data.get("username"))[:40]
+        password = data.get("password") or ""
+        if not re.fullmatch(r"[A-Za-z0-9._@-]{2,40}", username):
+            return self.people_error(user, session, 400, "A user name is 2 to 40 letters, digits, dots, dashes or underscores.")
+        if password and not self.hub.config.password_login:
+            password = ""
+        if password and len(password) < 12:
+            return self.people_error(user, session, 400, "The password needs 12 characters or more.")
+        with db.lock:
+            if db.user_by_name(username):
+                return self.people_error(user, session, 400, "Someone already has that user name.")
+            db.add_user(username, clean_name(data.get("display_name")), pw_hash=auth.hash_password(password) if password else None)
+        self.hub.log("people: a person was added")
+        return self.redirect("/people")
+
+    def person_action(self, user, session, person_id, action, data):
+        db = self.hub.db
+        person = db.user(person_id)
+        if not person:
+            return self.people_error(user, session, 404, "There's no such person.")
+        if action == "rename":
+            name = clean_name(data.get("display_name"))
+            if name:
+                db.update_user(person_id, display_name=name)
+        elif action == "password":
+            password = data.get("password") or ""
+            if not self.hub.config.password_login:
+                return self.people_error(user, session, 400, "Password sign-in is turned off.")
+            if len(password) < 12:
+                return self.people_error(user, session, 400, "The password needs 12 characters or more.")
+            db.update_user(person_id, pw_hash=auth.hash_password(password))
+            if person_id != user["id"]:
+                db.end_sessions_of(person_id)  # (signed in with the old one: out)
+        elif person_id == user["id"]:
+            return self.people_error(user, session, 400, "That can't be done to your own account: ask another manager.")
+        elif action == "role":
+            db.update_user(person_id, is_admin=1 if data.get("manager") == "1" else 0)
+        elif action == "remove":
+            db.remove_user(person_id)
+            self.hub.log("people: a person was removed, with their devices")
+        return self.redirect("/people")
 
     def device_action(self, user, session, device_id, action, data):
         db = self.hub.db
@@ -345,6 +412,8 @@ class RequestHandler(BaseHTTPRequestHandler):
             db.update_device(device_id, auto_update=1 if data.get("on") == "1" else 0)
         elif action == "remove":
             db.remove_device(device_id)
+        elif action == "move" and user["is_admin"] and data.get("person", "").isdigit() and db.user(int(data["person"])):
+            db.move_device(device_id, int(data["person"]))
         return self.redirect("/")
 
     # ------------------------------------------------------------ devices (API)

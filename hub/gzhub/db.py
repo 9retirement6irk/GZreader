@@ -109,6 +109,30 @@ class Database:
             (username, display_name, email, pw_hash, oidc_sub, 1 if is_admin else 0, int(time.time())))
         return cur.lastrowid
 
+    def people(self):
+        """Everyone, with how many devices each has, managers first."""
+        return self.all(
+            "SELECT users.*, (SELECT COUNT(*) FROM devices WHERE devices.user_id = users.id) AS device_count "
+            "FROM users ORDER BY is_admin DESC, username COLLATE NOCASE")
+
+    def manager_count(self):
+        return self.one("SELECT COUNT(*) AS n FROM users WHERE is_admin = 1")["n"]
+
+    def update_user(self, user_id, **fields):
+        allowed = {"display_name", "email", "pw_hash", "oidc_sub", "is_admin"}
+        names = [k for k in fields if k in allowed]
+        if not names:
+            return
+        self.run("UPDATE users SET %s WHERE id = ?" % ", ".join(k + " = ?" for k in names),
+                 [fields[k] for k in names] + [user_id])
+
+    def remove_user(self, user_id):
+        """The person, their sign-ins and their devices (which lose their tokens)."""
+        self.run("DELETE FROM users WHERE id = ?", (user_id,))
+
+    def end_sessions_of(self, user_id):
+        self.run("DELETE FROM sessions WHERE user_id = ?", (user_id,))
+
     # ------------------------------------------------------------ sessions
     def add_session(self, token, user_id, csrf, lifetime):
         self.run("DELETE FROM sessions WHERE expires < ?", (int(time.time()),))
@@ -164,6 +188,9 @@ class Database:
             return
         self.run("UPDATE devices SET %s WHERE id = ?" % ", ".join(k + " = ?" for k in names),
                  [fields[k] for k in names] + [device_id])
+
+    def move_device(self, device_id, user_id):
+        self.run("UPDATE devices SET user_id = ? WHERE id = ?", (user_id, device_id))
 
     def remove_device(self, device_id):
         self.run("DELETE FROM devices WHERE id = ?", (device_id,))
