@@ -5,7 +5,8 @@ stdin, and prints "needed" or "skip".
 
 "skip" only when every file is one the emulator can't be affected by: the
 web pages in docs/ (the landing page, the sync page: they never reach a
-device), Markdown, the device's changelog (a data table: luacheck and the
+device), the device hub's server in hub/ (it runs on a server, with its own
+workflow), Markdown, the device's changelog (a data table: luacheck and the
 plugin tests still read it), the tests (except make_epub.py, which makes
 the emulator's books), and the publishing side of CI: the workflows and
 scripts that make the beta branch, publish updates, releases and their
@@ -29,6 +30,7 @@ PUBLISHING = {
     ".github/workflows/gzreader-nook.yml",
     ".github/workflows/gzreader-upstream.yml",
     ".github/workflows/gzreader-wiki.yml",
+    ".github/workflows/gzreader-hub.yml",
     "tools/gzreader/publish-updates.sh",
     "tools/gzreader/publish-github-release.sh",
     "tools/gzreader/beta-combine.sh",
@@ -43,6 +45,7 @@ def skippable(path):
         return False
     return (path in PUBLISHING
             or path.startswith("docs/")
+            or path.startswith("hub/")
             or path.endswith(".md")
             or path == "plugins/gzreader.koplugin/gzreader_changelog.lua"
             or path.startswith("tools/gzreader/tests/"))

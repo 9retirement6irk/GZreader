@@ -1,0 +1,177 @@
+"""The portal's pages: plain HTML made here, no scripts, no outside files."""
+import json
+import time
+from html import escape
+
+STYLE = """
+:root { color-scheme: light dark; --ink: #1c1b19; --soft: #6b675f; --line: #d9d5cc; --paper: #f7f5f0; --card: #fff; --accent: #2f5d50; --bad: #a03b2a; }
+@media (prefers-color-scheme: dark) { :root { --ink: #ece9e2; --soft: #a39f96; --line: #3a3833; --paper: #1b1a18; --card: #262522; --accent: #8fc7b3; --bad: #e08a78; } }
+* { box-sizing: border-box; }
+body { margin: 0; font: 16px/1.5 Georgia, 'Iowan Old Style', serif; color: var(--ink); background: var(--paper); }
+header { display: flex; align-items: baseline; gap: 16px; padding: 18px 24px; border-bottom: 1px solid var(--line); }
+header h1 { font-size: 20px; margin: 0; flex: 1; letter-spacing: .02em; }
+header form { margin: 0; }
+main { max-width: 860px; margin: 0 auto; padding: 24px; }
+h2 { font-size: 18px; margin: 28px 0 10px; }
+p.note, td.note, span.note { color: var(--soft); font-size: 14px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; margin: 0 0 14px; }
+.device { display: grid; grid-template-columns: 1fr auto; gap: 4px 16px; }
+.device h3 { margin: 0; font-size: 18px; }
+.device .seen { text-align: right; white-space: nowrap; }
+.device .facts { grid-column: 1 / -1; color: var(--soft); font-size: 14px; }
+.device .tools { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
+.device .tools form { display: flex; gap: 6px; margin: 0; }
+.pill { display: inline-block; border: 1px solid var(--line); border-radius: 999px; padding: 1px 9px; margin: 2px 4px 2px 0; font-size: 13px; color: var(--ink); }
+input[type=text], input[type=password] { font: inherit; padding: 7px 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--paper); color: var(--ink); min-width: 0; }
+label { display: block; margin: 12px 0 4px; }
+button, a.button { font: inherit; padding: 7px 14px; border: 1px solid var(--accent); border-radius: 7px; background: var(--accent); color: var(--paper); cursor: pointer; text-decoration: none; display: inline-block; }
+button.plain, a.plain { background: transparent; color: var(--accent); }
+button.danger { background: transparent; border-color: var(--bad); color: var(--bad); }
+.err { color: var(--bad); }
+.code { font: 700 34px/1.2 ui-monospace, Menlo, monospace; letter-spacing: .12em; margin: 8px 0; }
+code { font-family: ui-monospace, Menlo, monospace; font-size: 14px; }
+.or { color: var(--soft); margin: 14px 0; }
+@media (max-width: 560px) { .device { grid-template-columns: 1fr; } .device .seen { text-align: left; } }
+"""
+
+SERVICES = {
+    "books": "Books", "audiobooks": "Audiobooks", "music": "Music", "notes": "Notes", "calendar": "Calendar",
+    "photos": "Photos", "house": "House", "recipes": "Recipes",
+}
+
+
+def page(config, title, body, user=None, csrf=None):
+    top = ""
+    if user is not None:
+        top = ('<span class="note">%s</span><form method="post" action="%s/logout">%s<button class="plain">Sign out</button></form>'
+               % (escape(user["display_name"] or user["username"]), escape(config.prefix), hidden(csrf)))
+    return ("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
+            "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
+            "<meta name=\"robots\" content=\"noindex\"><title>%s · GZreader hub</title><style>%s</style></head>"
+            "<body><header><h1><a href=\"%s/\" style=\"color:inherit;text-decoration:none\">GZreader hub</a></h1>%s</header><main>%s</main></body></html>"
+            % (escape(title), STYLE, escape(config.prefix), top, body))
+
+
+def hidden(csrf):
+    return '<input type="hidden" name="csrf" value="%s">' % escape(csrf or "")
+
+
+def ago(then, now=None):
+    """"3 minutes ago" for a time in seconds; "never" for none."""
+    if not then:
+        return "never"
+    gap = max(0, int((now or time.time()) - then))
+    if gap < 90:
+        return "just now"
+    for size, one, many in ((86400, "day", "days"), (3600, "hour", "hours"), (60, "minute", "minutes")):
+        if gap >= size:
+            count = gap // size
+            return "%d %s ago" % (count, one if count == 1 else many)
+    return "just now"
+
+
+def stamp(then):
+    return time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(then)) if then else ""
+
+
+def login(config, error=None, username=""):
+    parts = ["<h2>Sign in</h2>"]
+    if error:
+        parts.append('<p class="err">%s</p>' % escape(error))
+    if config.oidc:
+        parts.append('<p><a class="button" href="%s/login/oidc">Sign in with %s</a></p>' % (escape(config.prefix), escape(config.oidc_name)))
+    if config.oidc and config.password_login:
+        parts.append('<p class="or">or with the hub\'s own account</p>')
+    if config.password_login:
+        parts.append(
+            '<form method="post" action="%s/login" class="card">'
+            '<label for="u">User name</label><input id="u" type="text" name="username" value="%s" autocomplete="username" autocapitalize="none" required>'
+            '<label for="p">Password</label><input id="p" type="password" name="password" autocomplete="current-password" required>'
+            '<p><button>Sign in</button></p></form>' % (escape(config.prefix), escape(username)))
+    return page(config, "Sign in", "".join(parts))
+
+
+def setup(config, error=None, username=""):
+    body = ("<h2>Set up the hub</h2><p class=\"note\">Nobody has an account yet. Make the first one: it's the hub's administrator.</p>"
+            + ('<p class="err">%s</p>' % escape(error) if error else "")
+            + '<form method="post" action="%s/setup" class="card">'
+              '<label for="u">User name</label><input id="u" type="text" name="username" value="%s" autocomplete="username" autocapitalize="none" required>'
+              '<label for="p">Password (12 characters or more)</label><input id="p" type="password" name="password" autocomplete="new-password" minlength="12" required>'
+              '<label for="p2">Password again</label><input id="p2" type="password" name="password2" autocomplete="new-password" minlength="12" required>'
+              '<p><button>Create the account</button></p></form>' % (escape(config.prefix), escape(username)))
+    if config.oidc:
+        body += ('<p class="or">or</p><p><a class="button" href="%s/login/oidc">Sign in with %s</a> '
+                 '<span class="note">The first person to sign in becomes the administrator.</span></p>'
+                 % (escape(config.prefix), escape(config.oidc_name)))
+    return page(config, "Set up", body)
+
+
+def accounts_html(raw):
+    try:
+        accounts = json.loads(raw or "[]")
+    except ValueError:
+        accounts = []
+    pills = []
+    for acc in accounts if isinstance(accounts, list) else []:
+        if not isinstance(acc, dict):
+            continue
+        label = SERVICES.get(str(acc.get("service")), str(acc.get("service") or "?"))
+        detail = " · ".join(str(x) for x in (acc.get("server"), acc.get("user"), acc.get("host")) if x)
+        pills.append('<span class="pill">%s%s</span>' % (escape(label), (": " + escape(detail)) if detail else ""))
+    return "".join(pills) or '<span class="note">No accounts connected</span>'
+
+
+def device_card(config, dev, csrf, show_owner):
+    facts = [x for x in (dev["model"], ("GZreader " + dev["version"]) if dev["version"] else "") if x]
+    if dev["battery"] is not None:
+        facts.append("battery %d%%%s" % (dev["battery"], ", charging" if dev["charging"] else ""))
+    if show_owner:
+        facts.append("owner: " + (dev["owner_name"] or dev["owner"]))
+    base = "%s/devices/%d" % (config.prefix, dev["id"])
+    auto = bool(dev["auto_update"])
+    return (
+        '<div class="card device" id="device-%d"><h3>%s</h3>'
+        '<div class="seen">Last seen <time datetime="%s" title="%s">%s</time></div>'
+        '<div class="facts">%s</div><div class="facts">%s</div>'
+        '<div class="tools">'
+        '<form method="post" action="%s/rename">%s<input type="text" name="name" value="%s" maxlength="60" aria-label="Device name" required><button class="plain">Rename</button></form>'
+        '<form method="post" action="%s/auto-update">%s<input type="hidden" name="on" value="%s"><button class="plain">%s</button></form>'
+        '<form method="post" action="%s/remove">%s<button class="danger">Remove</button></form>'
+        '</div><div class="facts">Install updates automatically: <strong>%s</strong>. Changes reach the device at its next check-in.</div></div>'
+        % (dev["id"], escape(dev["name"]),
+           time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(dev["last_seen"])) if dev["last_seen"] else "", escape(stamp(dev["last_seen"])),
+           escape(ago(dev["last_seen"])),
+           escape(" · ".join(facts)), accounts_html(dev["accounts"]),
+           escape(base), hidden(csrf), escape(dev["name"]),
+           escape(base), hidden(csrf), "0" if auto else "1", "Turn automatic updates off" if auto else "Turn automatic updates on",
+           escape(base), hidden(csrf), "on" if auto else "off"))
+
+
+def devices(config, user, csrf, rows, notice=None):
+    parts = []
+    if notice:
+        parts.append('<p class="note">%s</p>' % escape(notice))
+    parts.append('<h2>Devices</h2>')
+    if not rows:
+        parts.append('<p class="note">No device has joined yet.</p>')
+    for dev in rows:
+        parts.append(device_card(config, dev, csrf, bool(user["is_admin"])))
+    parts.append('<form method="post" action="%s/devices/add">%s<button>Add a device</button></form>' % (escape(config.prefix), hidden(csrf)))
+    return page(config, "Devices", "".join(parts), user, csrf)
+
+
+def added(config, user, csrf, code, minutes):
+    address = config.base_url or "this hub's address"
+    body = (
+        "<h2>Add a device</h2><div class=\"card\"><p>On the Kindle: Settings → Accounts and services → Device hub "
+        "(or the setup page's Hub tab), then enter</p>"
+        "<p>Hub address<br><code>%s</code></p><p>Code</p><div class=\"code\">%s</div>"
+        "<p class=\"note\">The code works once, for %d minutes. The device joins as yours.</p></div>"
+        '<p><a class="button plain" href="%s/">Back to devices</a></p>'
+        % (escape(address), escape(code), minutes, escape(config.prefix)))
+    return page(config, "Add a device", body, user, csrf)
+
+
+def message(config, title, text, user=None, csrf=None):
+    body = "<h2>%s</h2><p>%s</p><p><a class=\"button plain\" href=\"%s/\">Back</a></p>" % (escape(title), escape(text), escape(config.prefix))
+    return page(config, title, body, user, csrf)

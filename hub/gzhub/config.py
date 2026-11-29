@@ -1,0 +1,57 @@
+"""The hub's settings, all from the environment (see hub/README.md)."""
+import os
+from urllib.parse import urlparse
+
+
+def flag(env, name, default=False):
+    value = env.get(name)
+    if value is None or value == "":
+        return default
+    return value.strip().lower() in ("1", "true", "yes", "on")
+
+
+class Config:
+    def __init__(self, env=None):
+        env = os.environ if env is None else env
+        self.data_dir = env.get("HUB_DATA", "/data")
+        self.host = env.get("HUB_HOST", "0.0.0.0")
+        self.port = int(env.get("HUB_PORT", "8377"))
+        # The address people and devices use, e.g. https://hub.example.com or
+        # https://example.com/hub behind a reverse proxy. Links, redirects,
+        # the OIDC redirect address and the cookie's Secure flag come from it.
+        self.base_url = (env.get("HUB_BASE_URL") or "").rstrip("/")
+        parsed = urlparse(self.base_url) if self.base_url else None
+        self.prefix = (parsed.path.rstrip("/") if parsed else "")
+        self.secure = bool(parsed and parsed.scheme == "https")
+        self.password_login = flag(env, "HUB_PASSWORD_LOGIN", True)
+        self.oidc_issuer = (env.get("HUB_OIDC_ISSUER") or "").rstrip("/")
+        self.oidc_client_id = env.get("HUB_OIDC_CLIENT_ID") or ""
+        self.oidc_client_secret = env.get("HUB_OIDC_CLIENT_SECRET") or ""
+        self.oidc_name = env.get("HUB_OIDC_NAME") or "single sign-on"
+        self.oidc_scopes = env.get("HUB_OIDC_SCOPES") or "openid profile email"
+        self.oidc_admin_group = env.get("HUB_OIDC_ADMIN_GROUP") or ""
+        # (only for tests and a provider on the same private network)
+        self.oidc_insecure = flag(env, "HUB_OIDC_INSECURE", False)
+        self.session_days = int(env.get("HUB_SESSION_DAYS", "30"))
+
+    @property
+    def oidc(self):
+        return bool(self.oidc_issuer and self.oidc_client_id)
+
+    @property
+    def db_path(self):
+        return os.path.join(self.data_dir, "hub.sqlite3")
+
+    def url(self, path):
+        """A full address for `path` ("/oidc/callback"), for the outside world."""
+        return (self.base_url or "") + path
+
+    def problems(self):
+        out = []
+        if self.oidc and not self.base_url:
+            out.append("HUB_OIDC_ISSUER is set but HUB_BASE_URL isn't: the sign-in can't come back without it")
+        if self.oidc and not self.oidc_insecure and not self.oidc_issuer.startswith("https://"):
+            out.append("HUB_OIDC_ISSUER must be https:// (the sign-in trusts the provider's certificate)")
+        if not self.oidc and not self.password_login:
+            out.append("HUB_PASSWORD_LOGIN is off and no OIDC provider is set: nobody could sign in")
+        return out

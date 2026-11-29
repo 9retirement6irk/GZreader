@@ -42,6 +42,7 @@
 - [Wi‑Fi: on, off, auto](Wi-Fi)
 - [Bluetooth](Bluetooth)
 - [Updates and test builds](Updates-and-Test-Builds)
+- [Device hub](Device-Hub)
 - [Privacy and diagnostics](Privacy-and-Diagnostics)
 - [Kobo](Kobo)
 - [Nook 1st Edition](Nook-1st-Edition)
