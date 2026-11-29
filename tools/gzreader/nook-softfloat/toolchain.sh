@@ -39,6 +39,18 @@ ct-ng oldconfig < /dev/null > /dev/null
 ct-ng upgradeconfig
 sed -i 's/^CT_LOG_PROGRESS_BAR=y/CT_LOG_PROGRESS_BAR=n/' .config
 grep -q '^CT_ARCH_FLOAT_SW=y' .config || { echo "not a soft-float configuration" >&2; exit 1; }
+# Tarballs crosstool-NG finds already here aren't downloaded.
+TARBALLS="$WORK/tarballs"
+mkdir -p "$TARBALLS"
+sed -i '/^CT_LOCAL_TARBALLS_DIR=/d' .config
+echo "CT_LOCAL_TARBALLS_DIR=\"$TARBALLS\"" >> .config
+# ncurses: crosstool-NG fetches it from invisible-mirror.net first. Since
+# 2026-11 that mirror's ncurses-6.4.tar.gz doesn't match crosstool-NG's
+# checksum, and crosstool-NG then stops instead of trying the GNU mirrors.
+# So fetch it from GNU, check it against crosstool-NG's own SHA-512, and put
+# it where crosstool-NG looks first.
+. "$HERE/seed-tarball.sh"
+CTNG_DIR="$WORK/CT-NG" seed ncurses ncurses-6.4.tar.gz ncurses || true
 # (koxtoolchain: keeps libstdc++ from needing utimensat@GLIBC_2.6)
 export glibcxx_cv_utimensat=no
 CT_PREFIX="$PREFIX" nice ct-ng build

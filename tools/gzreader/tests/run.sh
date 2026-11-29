@@ -327,6 +327,10 @@ sec "the Nook package, from the Kindle 2/3/DX package (GZreader/app or koreader/
 timeout 120 bash "$T/package_nook_test.sh" "$REPO" 2>&1 | grep -E "FAIL|passed"
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail
 
+sec "the Nook toolchain's tarballs (checked against crosstool-NG's checksums)"
+timeout 60 bash "$T/nook_seed_test.sh" "$REPO" 2>&1 | grep -E "FAIL|passed"
+[ "${PIPESTATUS[0]}" -eq 0 ] || fail
+
 sec "the wiki's links"
 timeout 60 python3 "$T/wiki_test.py" 2>&1 | grep -E "FAIL|passed"
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail
