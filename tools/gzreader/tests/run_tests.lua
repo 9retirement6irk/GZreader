@@ -20923,6 +20923,39 @@ print("The device hub: joining with a code, checking in, the name and the update
             "the message says what was sent and what was left")
         plugin.store.mealie = keep_mealie
 
+        -- the AI connection's keys are sign-ins the hub can keep too
+        local AI = require("gzreader_ai")
+        local ai = AI.settings(plugin)
+        local keep_ai = { ck = ai.claude.key, cm = ai.claude.model, ou = ai.openai.url, ok = ai.openai.key, om = ai.openai.model }
+        ai.claude.key, ai.claude.model, ai.openai.url, ai.openai.key, ai.openai.model = nil, nil, nil, nil, nil
+        check(Hub.ownSignIn(plugin, "ai_claude") == nil and Hub.ownSignIn(plugin, "ai_openai") == nil, "no AI key here: none to send")
+        manager("/credentials/item", { person = me.id, service = "ai_claude", label = "Claude",
+            sealed = Vault.sealItem(vault_key, me.id, { v = 1, service = "ai_claude", key = "CLAUDE-HUB-KEY", model = "" }) })
+        manager("/credentials/item", { person = me.id, service = "ai_openai", label = "example.com",
+            sealed = Vault.sealItem(vault_key, me.id, { v = 1, service = "ai_openai", server = "http://ai.example.com/v1", key = "OPENAI-HUB-KEY", model = "small" }) })
+        local told_ai = #told
+        checkIn()
+        local last = told[#told]
+        check(#told == told_ai + 1 and ai.claude.key == "CLAUDE-HUB-KEY" and ai.claude.model == nil and last.connected[1] == "AI (Claude)" and AI.ready(plugin, "claude"),
+            "a Claude key kept at the hub: the device takes it, and AI is set up as if the key had been typed")
+        check(ai.openai.key == nil and last.failed[1] == "AI (online service)",
+            "a key for a service at a plain http address out on the internet isn't taken: a key only goes to HTTPS or this network")
+        manager("/credentials/item", { person = me.id, service = "ai_openai", label = "ai.example.com",
+            sealed = Vault.sealItem(vault_key, me.id, { v = 1, service = "ai_openai", server = "ai.example.com/v1/", key = "OPENAI-HUB-KEY", model = " small " }) })
+        checkIn()
+        check(ai.openai.url == "https://ai.example.com/v1" and ai.openai.key == "OPENAI-HUB-KEY" and ai.openai.model == "small" and AI.ready(plugin, "openai"),
+            "…and with an address it may go to, it is: address, key and model")
+        local own_ai = Hub.ownSignIn(plugin, "ai_openai")
+        can = {}
+        for _i, en in ipairs(Hub.sendable(plugin)) do can[en.service] = en end
+        check(own_ai.server == "https://ai.example.com/v1" and own_ai.key == "OPENAI-HUB-KEY" and own_ai.model == "small" and Hub.ownSignIn(plugin, "ai_claude").key == "CLAUDE-HUB-KEY"
+            and can.ai_claude and can.ai_claude.at_hub == true and can.ai_openai.name == "AI (online service)", "AI keys this device has can be sent to the hub like the others")
+        ai.claude.key = "CLAUDE-OWN-KEY"
+        Hub.sendSignIns(plugin, { "ai_claude" }, { replace = { ai_claude = true } }, function(o, _w, r) got, sres = o, r end)
+        opened = Vault.openItem(vault_key, me.id, atHubNow().ai_claude)
+        check(got == true and sres.sent[1] == "AI (Claude)" and opened and opened.key == "CLAUDE-OWN-KEY", "…sent: the hub keeps this device's Claude key, sealed")
+        ai.claude.key, ai.claude.model, ai.openai.url, ai.openai.key, ai.openai.model = keep_ai.ck, keep_ai.cm, keep_ai.ou, keep_ai.ok, keep_ai.om
+
         -- Settings, and what's written down
         local rows2, key_row, take_row = Hub.settingsItems(plugin), nil, nil
         for _i, r in ipairs(rows2) do
@@ -20936,6 +20969,7 @@ print("The device hub: joining with a code, checking in, the name and the update
         check(dl:find("hub: signed in from the hub's sign-ins: immich", 1, true) and dl:find("hub: a sign-in from the hub didn't work: memos", 1, true)
             and not dl:find("immich-test-key", 1, true) and not dl:find("immich-album-key", 1, true) and not dl:find("MEMOS-HUB-TOKEN", 1, true)
             and dl:find("hub: sent this device's sign-in to the hub: mealie", 1, true) and not dl:find("MEALIE-OWN-TOKEN", 1, true) and not hub_log:find("MEALIE-OWN-TOKEN", 1, true)
+            and not dl:find("CLAUDE-HUB-KEY", 1, true) and not dl:find("OPENAI-HUB-KEY", 1, true) and not dl:find("CLAUDE-OWN-KEY", 1, true) and not hub_log:find("-HUB-KEY", 1, true)
             and not dl:find(hs.priv, 1, true) and not dl:find(Spake.hex(vault_key), 1, true)
             and not hub_log:find("immich-", 1, true) and not hub_log:find("MEMOS-HUB-TOKEN", 1, true),
             "the device's log names the services; neither it nor the hub's log has a key, a token or the private key")

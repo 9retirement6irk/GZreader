@@ -279,6 +279,25 @@ def main():
         else:
             print("  (no luajit or no gzreader_hubvault.lua here: the browser-to-Kindle check was skipped)")
 
+        # an AI key: no address, and the model may be left empty
+        card = page.locator('.card[data-person="%d"]' % me)
+        card.locator("select").select_option("ai_claude")
+        card.get_by_text("Add a sign-in").click()
+        form = page.locator('form[data-person="%d"][data-service="ai_claude"]' % me)
+        form.wait_for()
+        check(form.locator('[name="server"]').count() == 0 and form.locator('[name="model"]').get_attribute("required") is None
+              and form.locator('[name="key"]').get_attribute("required") is not None, "AI (Claude): a key, and a model that may be left empty; no address")
+        form.locator('[name="key"]').fill("CLAUDE-KEY-0001")
+        form.get_by_text("Save", exact=True).click()
+        line = page.locator('.card[data-person="%d"] [data-item="ai_claude"]' % me)
+        line.wait_for()
+        opened = page.evaluate(DEVICE_JS, [private, public, vault_of(mine["token"])])
+        check("Claude" in line.inner_text() and opened["ai_claude"] == {"v": 1, "service": "ai_claude", "key": "CLAUDE-KEY-0001", "model": ""},
+              "saved under the name Claude, and the device opens the key")
+        check("CLAUDE-KEY-0001" not in "\n".join(log), "…which the hub's log doesn't have")
+        line.get_by_text("Remove", exact=True).click()
+        line.wait_for(state="detached")
+
         # removing
         page.locator('.card[data-person="%d"]' % me).get_by_text("Remove", exact=True).click()
         page.locator('.card[data-person="%d"] [data-item="immich"]' % me).wait_for(state="detached")

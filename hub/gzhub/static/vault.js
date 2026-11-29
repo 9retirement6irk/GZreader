@@ -35,7 +35,10 @@
     immich: { name: "Photos (Immich)", fields: [["server", "Address"], ["key", "API key", true]] },
     mealie: { name: "Recipes (Mealie)", fields: [["server", "Address"], ["token", "API token", true]] },
     homeassistant: { name: "House (Home Assistant)", fields: [["server", "Address"], ["token", "Long-lived access token", true]] },
-    caldav: { name: "Calendar (CalDAV)", fields: [["server", "Address"], ["username", "User name"], ["password", "Password or app password", true]] }
+    caldav: { name: "Calendar (CalDAV)", fields: [["server", "Address"], ["username", "User name"], ["password", "Password or app password", true]] },
+    // (a field's fourth value: it may be left empty)
+    ai_claude: { name: "AI (Claude)", label: "Claude", fields: [["key", "API key", true], ["model", "Model (empty: GZreader's own choice)", false, true]] },
+    ai_openai: { name: "AI (OpenAI-compatible service)", fields: [["server", "Address (https://api.openai.com/v1, or your own)"], ["key", "API key", true], ["model", "Model"]] }
   };
 
   var state = null;        // what the hub holds (GET /credentials/data)
@@ -227,7 +230,8 @@
     var inputs = [];
     service.fields.forEach(function (spec) {
       var id = "f-" + person.id + "-" + serviceId + "-" + spec[0];
-      var extra = { name: spec[0], required: "" };
+      var extra = { name: spec[0] };
+      if (!spec[3]) { extra.required = ""; }
       if (!spec[2] && known && known[spec[0]]) { extra.value = known[spec[0]]; }
       if (spec[0] === "server") { extra.placeholder = "service.example.com"; extra.inputmode = "url"; }
       inputs = inputs.concat(field(id, spec[1], spec[2] ? "password" : "text", extra));
@@ -244,7 +248,7 @@
       aesKey(personKeys[person.id]).then(function (key) {
         return seal(key, encoder.encode(JSON.stringify(payload)), "gzhub:item:" + person.id + ":" + serviceId);
       }).then(function (sealed) {
-        return call("/credentials/item", { person: person.id, service: serviceId, label: host(payload.server), sealed: sealed });
+        return call("/credentials/item", { person: person.id, service: serviceId, label: service.label || host(payload.server), sealed: sealed });
       }).then(refresh).then(function () {
         notice = service.name + " saved for " + person.name + ". Their devices pick it up at their next check-in.";
         render();

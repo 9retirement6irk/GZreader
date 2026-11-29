@@ -38,7 +38,7 @@ COOKIE = "gzhub_session"
 CODE_MINUTES = 15
 MAX_BODY = 64 * 1024
 NAME_LIMIT = 60
-VAULT_SERVICES = ("grimmory", "bookorbit", "memos", "immich", "mealie", "homeassistant", "caldav")
+VAULT_SERVICES = ("grimmory", "bookorbit", "memos", "immich", "mealie", "homeassistant", "caldav", "ai_claude", "ai_openai")
 HEX = re.compile(r"[0-9a-f]+")
 
 

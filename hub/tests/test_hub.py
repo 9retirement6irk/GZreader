@@ -608,7 +608,7 @@ class Vault(HubCase):
     def test_start_keys_items(self):
         status, state = self.call("/credentials/data")
         self.assertEqual((status, state["vault"]), (200, None))
-        self.assertEqual(state["services"], ["grimmory", "bookorbit", "memos", "immich", "mealie", "homeassistant", "caldav"])
+        self.assertEqual(state["services"], ["grimmory", "bookorbit", "memos", "immich", "mealie", "homeassistant", "caldav", "ai_claude", "ai_openai"])
         self.assertEqual(self.call("/credentials/item", {"person": self.me, "service": "immich", "label": "x", "sealed": SEALED})[0], 409)  # (no vault yet)
         self.assertEqual(self.start()[0], 200)
         self.assertEqual(self.start(), (409, {"error": "already_started"}))
