@@ -160,6 +160,12 @@ the hub or press *Check in now*. Settings → Accounts and services → Device
 hub has **Sign-ins from the hub** (on unless you turn it off: off keeps
 what the device has and takes nothing) and **This device's key**.
 
+**Nothing arrives?** A device can take sign-ins only after you have
+unlocked the Credentials page once since it joined: that's what hands it
+its key (the page then lists it as *has the key*; *Look for new devices*
+does the same while the page is open). *Check in now* on the device says so
+when it's still waiting.
+
 **Sending a device's sign-ins to the hub.** A Kindle that was already
 signed in to things before it joined can put those sign-ins on the hub, so
 you don't type them again on the Credentials page: Settings → Accounts and
