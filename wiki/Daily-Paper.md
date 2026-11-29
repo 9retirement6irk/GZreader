@@ -82,6 +82,9 @@ A change applies to today's paper at once, on Home and in an open paper.
   Also in the daily paper's settings under **The paper's pages**. The paper's
   name keeps its own face.
 - **Close**: the cross in the corner, or Back.
+- **Home**: on a Kindle with a Home key or button (Kindle 3, Kindle 4, Kindle
+  Touch), it leaves the paper for Home, also from a story or the puzzles (Back
+  closes only what's on top). The quick panel's **Home** does the same.
 - **The quick panel**: swipe down from the top of the paper or of a story,
   as anywhere else. On a Kindle with a keyboard: **Menu**.
 
@@ -206,6 +209,7 @@ everything:
 | **Aa** | The type of the paper's pages |
 | **Menu** | The quick panel |
 | **Back** | Close the paper |
+| **Home** | Leave the paper (and a story or the puzzles opened from it) for Home |
 
 ## Puzzles
 
