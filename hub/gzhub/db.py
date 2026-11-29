@@ -10,7 +10,7 @@ import sqlite3
 import threading
 import time
 
-SCHEMA = 3
+SCHEMA = 4
 
 TABLES = """
 CREATE TABLE IF NOT EXISTS users (
@@ -75,6 +75,50 @@ CREATE TABLE IF NOT EXISTS vault_items (
     sealed TEXT NOT NULL,
     rev INTEGER NOT NULL,
     PRIMARY KEY (user_id, service)
+);
+-- the game server (gzhub/games.py)
+CREATE TABLE IF NOT EXISTS game_stats (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    game TEXT NOT NULL,
+    stats TEXT NOT NULL,
+    updated INTEGER NOT NULL,
+    PRIMARY KEY (user_id, game)
+);
+CREATE TABLE IF NOT EXISTS messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    from_user INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    to_user INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    text TEXT NOT NULL,
+    at INTEGER NOT NULL,
+    read_at INTEGER
+);
+CREATE TABLE IF NOT EXISTS games (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind TEXT NOT NULL,
+    state TEXT NOT NULL,
+    open INTEGER NOT NULL DEFAULT 0,
+    created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    seq INTEGER NOT NULL DEFAULT 0,
+    turn INTEGER,
+    setup TEXT NOT NULL,
+    result TEXT
+);
+CREATE TABLE IF NOT EXISTS game_players (
+    game_id INTEGER NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    seat INTEGER NOT NULL,
+    PRIMARY KEY (game_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS game_events (
+    game_id INTEGER NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+    seq INTEGER NOT NULL,
+    user_id INTEGER,
+    kind TEXT NOT NULL,
+    body TEXT NOT NULL,
+    at INTEGER NOT NULL,
+    PRIMARY KEY (game_id, seq)
 );
 -- a person's daily paper (gzhub/paper.py): JSON, and a number that goes up with each change
 CREATE TABLE IF NOT EXISTS papers (

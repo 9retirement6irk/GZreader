@@ -28,7 +28,7 @@ from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-from . import auth, pages, paper
+from . import auth, games, pages, paper
 from .config import Config
 from .db import Database
 
@@ -91,6 +91,7 @@ class Hub:
         self.oidc = auth.Oidc(self.config) if self.config.oidc else None
         self.logins = auth.Attempts(limit=5, wait=60)
         self.codes = auth.Attempts(limit=10, wait=60)
+        self.games = games.Games(self.db)
         self.log = lambda line: print(line, file=sys.stderr, flush=True)
 
     def serve(self):
@@ -259,6 +260,9 @@ class RequestHandler(BaseHTTPRequestHandler):
             return self.credentials(path, get, user, session)
         if path == "/paper" and get:
             return self.paper_page(user, session)
+        if path == "/games" and get:
+            g = self.hub.games
+            return self.reply(200, pages.games_page(self.hub.config, user, session["csrf"], g.people(), g.mine(user["id"])))
         if not get:
             data = self.form()
             if data is None or not secrets.compare_digest(data.get("csrf", ""), session["csrf"]):
@@ -619,7 +623,10 @@ class RequestHandler(BaseHTTPRequestHandler):
         if path == "/api/v1/vault" and get:
             return self.api_vault()
         if get:
-            return self.json(404, {"error": "not_found"})
+            dev = self.bearer_device()
+            if not dev:
+                return self.json(401, {"error": "unknown_device"})
+            return self.api_games(dev, path, True, {})
         data = self.body_json()
         if data is None:
             return self.json(400, {"error": "bad_request"})
@@ -635,6 +642,61 @@ class RequestHandler(BaseHTTPRequestHandler):
         if path == "/api/v1/leave":
             self.hub.db.remove_device(dev["id"])
             return self.json(200, {})
+        return self.api_games(dev, path, False, data)
+
+    def api_games(self, dev, path, get, data):
+        """The game server's part of the device API (gzhub/games.py). A device acts for its person."""
+        g, me = self.hub.games, dev["user_id"]
+
+        def number(value, default=0):
+            return value if isinstance(value, int) and not isinstance(value, bool) else (int(value) if isinstance(value, str) and value.isdigit() else default)
+
+        def refuse(why):
+            return self.json(404 if why == "not_found" else 409 if why in ("over", "not_your_turn", "stale", "full", "too_many") else 400, {"error": why})
+
+        if path == "/api/v1/people" and get:
+            return self.json(200, {"me": me, "people": g.people()})
+        if path == "/api/v1/messages":
+            if get:
+                return self.json(200, {"messages": g.messages(me, number(self.query.get("after")))})
+            sent = g.send(me, number(data.get("to"), -1), data.get("text"))
+            return self.json(200, {"id": sent}) if sent else self.json(400, {"error": "bad_request"})
+        if path == "/api/v1/messages/read" and not get:
+            g.read(me, number(data.get("upto")))
+            return self.json(200, {"unread": g.unread(me)})
+        if path == "/api/v1/games":
+            if get:
+                return self.json(200, {"me": me, "games": g.mine(me)})
+            game, why = g.create(me, data.get("kind"), data.get("players"), data.get("setup"), data.get("turn"), data.get("open") is True)
+            return self.json(200, {"game": game}) if game else refuse(why)
+        match = re.fullmatch(r"/api/v1/games/(\d+)(/events|/join)?", path)
+        if not match:
+            return self.json(404, {"error": "not_found"})
+        game_id, part = int(match.group(1)), match.group(2)
+        game = g.game(game_id)
+        if not g.may_see(game, me):
+            return self.json(404, {"error": "not_found"})
+        if part is None and get:
+            return self.json(200, {"me": me, "game": game})
+        if part == "/join" and not get:
+            game, why = g.join(game_id, me)
+            return self.json(200, {"game": game}) if game else refuse(why)
+        if part == "/events" and get:
+            after = number(self.query.get("after"))
+            wait = number(self.query.get("wait"))
+            if wait and game["state"] != "over":
+                g.wait(game_id, after, wait)
+                game = g.game(game_id)
+            return self.json(200, {"seq": game["seq"], "turn": game["turn"], "state": game["state"], "result": game["result"],
+                                   "players": game["players"], "events": g.events(game_id, after)})
+        if part == "/events" and not get:
+            seq, why = g.add_event(game_id, me, data.get("after"), data.get("kind"), data.get("body"),
+                                   turn=data.get("turn"), over=data.get("over"), set_turn="turn" in data)
+            if seq is None:
+                if why == "stale":
+                    return self.json(409, {"error": "stale", "seq": g.seq(game_id)})
+                return refuse(why)
+            return self.json(200, {"seq": seq})
         return self.json(404, {"error": "not_found"})
 
     def bearer_device(self):
@@ -724,6 +786,9 @@ class RequestHandler(BaseHTTPRequestHandler):
         dev = self.hub.db.device(dev["id"])
         answer = {"device": {"id": dev["id"], "name": dev["name"], "auto_update": bool(dev["auto_update"])},
                   "vault": self.vault_summary(dev), "time": int(time.time())}
+        if isinstance(data.get("game_stats"), dict):
+            self.hub.games.put_stats(dev["user_id"], data["game_stats"])
+        answer["games"] = self.hub.games.summary(dev["user_id"])
         papers = self.paper_checkin(dev, data, changed)
         if papers:
             answer["paper"] = papers
