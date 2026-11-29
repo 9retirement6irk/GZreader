@@ -588,7 +588,10 @@ function Hub.fetchVault(plugin, opts, on_done)
         if status == 401 then return finish(false, "removed") end
         if type(status) ~= "number" or status >= 300 then return finish(false, "unreachable") end
         st = plugin.store.hub
-        if type(data.key) ~= "table" then return finish(false, "no_key") end
+        if type(data.key) ~= "table" then
+            Log.info("hub: no sign-ins taken: the hub hasn't handed this device its key yet (its Credentials page does, when it's next unlocked)")
+            return finish(false, "no_key")
+        end
         local vault_key = st.priv and st.pub and Vault().openKey(st.priv, st.pub, data.key, data.device)
         if not vault_key then
             Log.warn("hub: the key the hub holds for this device isn't sealed for it")
@@ -810,6 +813,18 @@ function Hub.sendItems(plugin)
     return items
 end
 
+--- Why no sign-ins could be taken from the hub, in words, when there's
+--- something the reader can do about it; nil otherwise.
+function Hub.vaultWhy(why)
+    if why == "no_key" then
+        return _("Checked in. This device is still waiting for its key, so it can't take sign-ins from the hub yet.\n\nOn the hub, open Credentials and unlock it (or press Look for new devices), then check in here again.")
+    end
+    if why == "locked" then
+        return _("Checked in, but the key the hub holds for this device isn't sealed for it. On the hub's Credentials page, check that this device's key name matches the one in these settings.")
+    end
+    return nil
+end
+
 --- Tell the reader what came from the hub.
 function Hub.announce(result)
     local lines = {}
@@ -978,8 +993,10 @@ function Hub.settingsItems(plugin)
                     Hub.checkin(plugin, { force = true }, function(ok, why)
                         if ok then
                             info(_("Checked in."), 2)
-                            -- (asked for by hand: sign-ins that didn't work before are tried again)
-                            if not store(plugin).vault_off then Hub.fetchVault(plugin, { force = true }) end
+                            -- (asked for by hand: sign-ins that didn't work before are tried again, and a reason is given when none can be taken)
+                            if not store(plugin).vault_off then
+                                Hub.fetchVault(plugin, { force = true }, function(_ok, reason) local text = Hub.vaultWhy(reason); if text then info(text) end end)
+                            end
                         elseif why == "removed" then
                             info(_("This device was removed at the hub. Join again with a new code."))
                         else

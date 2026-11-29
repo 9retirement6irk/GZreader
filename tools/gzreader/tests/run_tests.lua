@@ -20786,6 +20786,10 @@ print("The device hub: joining with a code, checking in, the name and the update
         Hub.fetchVault(plugin, nil, function(o, w) got, reason = o, w end)
         check(saved.rev == 1 and got == false and reason == "no_key" and checkIn() == true and plugin.store.immich == nil,
             "a sign-in at the hub, but this device hasn't been handed its person's key: nothing to open, nothing changes")
+        check(Hub.vaultWhy("no_key"):find("still waiting for its key", 1, true) and Hub.vaultWhy("no_key"):find("open Credentials and unlock it", 1, true)
+            and Hub.vaultWhy("locked"):find("isn't sealed for it", 1, true) and Hub.vaultWhy("unreachable") == nil and Hub.vaultWhy(nil) == nil
+            and hubLog():find("hub: no sign-ins taken: the hub hasn't handed this device its key yet", 1, true),
+            "…and Check in now can say why, with what to do at the hub; the log has a line for it")
 
         -- handed the key: the next check-in signs in
         local fetched0 = fetches()
