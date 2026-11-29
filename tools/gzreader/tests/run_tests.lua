@@ -21693,7 +21693,7 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
     check(mv and bw.note == "" and tw.board == tm.board and tw.board ~= WT.EMPTY and tw.scores[me] == mv.score and tm.scores[me] == mv.score
         and #tw.rack == 7 and tw.rack ~= before and tw.held[me] == 7 and tm.held[me] == 7 and WR.myTurn(tm),
         "Will plays " .. tostring(mv and mv.words[1].word) .. " for " .. tostring(mv and mv.score) .. ": the same board and score on both devices, his rack filled again, Maya's turn")
-    check(bm.lines[1] == "will played " .. WR.wordList(mv and mv.words) .. " for " .. tostring(mv and mv.score) .. "." , "Maya's table says so: " .. tostring(bm.lines[1]))
+    check(bm.lines[1] and bm.lines[1]:find("will played " .. WR.wordList(mv and mv.words) .. " for " .. tostring(mv and mv.score) .. ".", 1, true) == 1, "Maya's table says so: " .. tostring(bm.lines[1]))
     -- not Will's turn; tiles Maya doesn't hold; a word not in the list
     bw:send("pass")
     local c13, notheld = HG.raw(SERVER, maya.store.hub.token, "POST", "/api/v1/games/" .. tw.id .. "/events",

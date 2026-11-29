@@ -730,12 +730,12 @@ local function pageClass()
             end
             bb:paintBorder(x, y, c * n + thin, c * n + thin, math.max(2, thin * 2), black)
         else -- the scramble: letter tiles, out of line
-            local word = "PUZLE"
-            local c = math.floor(d / 5.6)
+            local word = "PUZZLE"
+            local c = math.floor(d / 6.7)
             local r = math.max(2, math.floor(c / 6))
-            local ups = { 0.15, -0.1, 0.2, -0.15, 0.05 }
-            for k = 1, 5 do
-                local tx = x + math.floor((d - c * 5.3) / 2) + (k - 1) * math.floor(c * 1.08)
+            local ups = { 0.15, -0.1, 0.2, -0.15, 0.05, -0.05 }
+            for k = 1, #word do
+                local tx = x + math.floor((d - c * 6.4) / 2) + (k - 1) * math.floor(c * 1.08)
                 local ty = y + math.floor(d / 2 - c / 2 + ups[k] * c)
                 bb:paintRoundedRect(tx + 2, ty + 2, c, c, shade(0.55), r)
                 bb:paintRoundedRect(tx, ty, c, c, shade(0.08), r)
