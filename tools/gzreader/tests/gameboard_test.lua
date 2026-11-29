@@ -385,12 +385,13 @@ local has_sudoku_award = false
 for _i, a in ipairs(B.ACHIEVEMENTS) do if a.id == "sudoku" or a.text:lower():find("sudoku", 1, true) then has_sudoku_award = true end end
 local hist_before = #plugin.store.games.history
 local none = B.solved(plugin, "sudoku", now + 30)
-check(kinds_text == "words cross maze" and not has_sudoku_award and #B.ACHIEVEMENTS == 23
+check(kinds_text == "words cross maze" and not has_sudoku_award and #B.ACHIEVEMENTS == 25
     and #none == 0 and #plugin.store.games.history == hist_before and Pz.state(plugin).recorded.sudoku,
-    "no sudoku on the board: three paper puzzles, 23 achievements (two of them bingo's), a sudoku done in the paper stays the paper's")
+    "no sudoku on the board: three paper puzzles, 25 achievements (two of them bingo's, two mosaic's), a sudoku done in the paper stays the paper's")
 local GS = require("gzreader_gameboardscreen")
 local pdone, pn, pof = GS.paperDone(plugin)
-check(pof == 3 and pn <= 3 and type(pdone) == "table", "the board counts the paper's three (" .. pn .. "/" .. pof .. ")")
+check(pof == 2 and pn <= 2 and type(pdone) == "table" and table.concat(GS.PAPER_KINDS, " ") == "words cross",
+    "under Today's paper: the two made of the paper's words, the word search and the crossword (" .. pn .. "/" .. pof .. "); the maze stands with the games")
 
 print("== bingo")
 do
@@ -492,6 +493,231 @@ do
             and Lx.grid.y >= Lx.ball.y + Lx.ball.d and bt.call.y >= Lx.grid.y + Lx.cell * 5 and bt.call.x + bt.call.w <= bt.new.x
     end
     check(inside(L, 1072, 1448) and inside(L2, 600, 800), "the hall's layout on a Paperwhite and a Kindle 3: ball, card and buttons, nothing over anything or off the screen")
+    plugin.save, plugin.saveSoon = real_save, real_soon
+end
+
+print("== mosaic")
+do
+    local Mo = require("gzreader_mosaic")
+    local places_ok = true
+    for i = 1, 5 do
+        local in_row, in_col = {}, {}
+        for j = 1, 5 do
+            in_row[Mo.kindAt(i, j)] = true
+            in_col[Mo.kindAt(j, i)] = true
+            if Mo.kindAt(i, Mo.column(j, i)) ~= j then places_ok = false end
+        end
+        for k = 1, 5 do if not (in_row[k] and in_col[k]) then places_ok = false end end
+    end
+    check(places_ok, "a wall: every kind once in every row and every column, each at its own place")
+
+    local function tiles(g)
+        local t = { 0, 0, 0, 0, 0 }
+        for k = 1, 5 do t[k] = g.bag[k] + g.box[k] + g.middle[k] end
+        for _i, tr in ipairs(g.trays) do for _j, k in ipairs(tr) do t[k] = t[k] + 1 end end
+        for _i, pl in ipairs(g.players) do
+            for r = 1, 5 do if pl.rows[r].count > 0 then t[pl.rows[r].kind] = t[pl.rows[r].kind] + pl.rows[r].count end end
+            for _j, k in ipairs(pl.floor) do if k > 0 then t[k] = t[k] + 1 end end
+            for r = 1, 5 do for c = 1, 5 do if Mo.walled(pl, r, c) then t[Mo.kindAt(r, c)] = t[Mo.kindAt(r, c)] + 1 end end end
+        end
+        return table.concat(t, " ")
+    end
+    local function trays(g)
+        local t = {}
+        for _i, tr in ipairs(g.trays) do t[#t + 1] = table.concat(tr) end
+        return table.concat(t, " ")
+    end
+    local g = Mo.new("2026-11-28:1")
+    local four = #g.trays == 5
+    for _i, tr in ipairs(g.trays) do if #tr ~= 4 then four = false end end
+    check(four and g.bag[1] + g.bag[2] + g.bag[3] + g.bag[4] + g.bag[5] == 80 and g.marker and g.turn == 1 and g.round == 1 and tiles(g) == "20 20 20 20 20",
+        "a new game: five trays of four from a bag of a hundred (twenty of each kind), the marker in the middle, you to play")
+    check(trays(Mo.new("2026-11-28:1")) == trays(g) and trays(Mo.new("2026-11-28:2")) ~= trays(g), "the same game deals the same trays (after a restart); another game, others")
+
+    -- a tray taken: its kind to a row, the others to the middle
+    local kind = g.trays[1][1]
+    local n = Mo.count(g, 1, kind)
+    local others = 4 - n
+    local mv = Mo.take(g, 1, kind, 5)
+    local in_middle = g.middle[1] + g.middle[2] + g.middle[3] + g.middle[4] + g.middle[5]
+    check(mv and mv.count == n and mv.floor == 0 and #g.trays[1] == 0 and in_middle == others and g.players[1].rows[5].kind == kind
+        and g.players[1].rows[5].count == n and g.turn == 2 and g.marker,
+        "a tray taken: every tile of the kind to the row (" .. n .. "), the tray's others to the middle (" .. others .. "), the other's turn")
+    check(select(2, Mo.take(g, 1, kind, 5)) == "none there" and select(2, Mo.take(g, 0, 6, 1)) == "none there", "nothing can be taken from an empty tray, or of a kind that isn't there")
+
+    -- the rules of a row, on a board set by hand
+    local hand = Mo.new("rules")
+    local pl = hand.players[1]
+    pl.rows[2] = { kind = 3, count = 1 }
+    pl.rows[3] = { kind = 2, count = 3 }
+    pl.wall = string.rep("0", 25)
+    local at = (4 - 1) * 5 + Mo.column(1, 4)
+    pl.wall = pl.wall:sub(1, at - 1) .. "1" .. pl.wall:sub(at + 1)
+    check(Mo.fits(pl, 3, 2) and not Mo.fits(pl, 1, 2) and not Mo.fits(pl, 2, 3) and not Mo.fits(pl, 1, 4) and Mo.fits(pl, 2, 4) and Mo.fits(pl, 5, 0) and Mo.fits(pl, 4, 1),
+        "a row takes its own kind while it has room: not another kind, not when it's full, not a kind its wall has in that row; the floor takes anything")
+    hand.trays[1] = { 3, 3, 3, 5 }
+    hand.turn = 1
+    local over = Mo.take(hand, 1, 3, 2)
+    check(over.count == 3 and over.floor == 2 and pl.rows[2].count == 2 and #pl.floor == 2 and hand.middle[5] >= 1, "three tiles for a row with room for one: two fall to the floor")
+    hand.turn = 1
+    hand.middle = { 0, 0, 0, 2, 0 }
+    hand.marker = true
+    local mid = Mo.take(hand, 0, 4, 0)
+    check(mid.marker and not hand.marker and #pl.floor == 5 and pl.floor[3] == Mo.MARKER and Mo.floorCost(5) == 8 and Mo.floorCost(7) == 14 and Mo.floorCost(9) == 14,
+        "the first to take from the middle takes the marker onto their floor; a floor costs 1, 1, 2, 2, 2, 3, 3")
+    hand.turn = 1
+    hand.trays[2] = { 5, 5, 5, 5 }
+    local box_before = hand.box[5]
+    Mo.take(hand, 2, 5, 0)
+    check(#pl.floor == 7 and hand.box[5] == box_before + 2, "a floor holds seven: the rest go into the box")
+
+    -- what a tile scores
+    local w = { wall = string.rep("0", 25) }
+    local function lay(r, c) local i = (r - 1) * 5 + c; w.wall = w.wall:sub(1, i - 1) .. "1" .. w.wall:sub(i + 1) end
+    lay(3, 3)
+    local alone = Mo.points(w, 3, 3)
+    lay(3, 2); lay(3, 1)
+    local across = Mo.points(w, 3, 3)
+    lay(2, 3)
+    local both = Mo.points(w, 3, 3)
+    lay(5, 3)
+    check(alone == 1 and across == 3 and both == 5 and Mo.points(w, 5, 3) == 1 and Mo.points(w, 2, 3) == 2,
+        "a tile scores 1 alone, the line it joins across (3), across and down both (3 + 2)")
+
+    -- a round's end
+    local e = Mo.new("round")
+    e.trays = { {}, {}, {}, {}, { 2 } }
+    e.middle = { 0, 0, 0, 0, 0 }
+    e.marker = false
+    e.turn = 2
+    local you, it = e.players[1], e.players[2]
+    you.rows[1] = { kind = 1, count = 1 }
+    you.rows[3] = { kind = 4, count = 3 }
+    you.rows[4] = { kind = 2, count = 2 }
+    you.floor = { Mo.MARKER, 5 }
+    it.floor = { 3, 3, 3 }
+    it.rows[1] = { kind = 2, count = 0 }
+    local last = Mo.take(e, 5, 2, 1)
+    check(last and e.round == 2 and e.summary and e.summary[1].gained == 2 and e.summary[1].floor == 2 and you.score == 0
+        and Mo.walled(you, 1, Mo.column(1, 1)) and Mo.walled(you, 3, Mo.column(4, 3)) and you.rows[3].count == 0 and you.rows[4].count == 2 and #you.floor == 0,
+        "the round ends with the last tile: full rows lay a tile and are emptied, a row not full stays, the floor is paid (a score never under 0)")
+    check(e.summary[2].gained == 1 and e.summary[2].floor == 4 and it.score == 0 and e.turn == 1 and e.marker and #e.trays[1] == 4 and tiles(e) ~= nil,
+        "… whoever took the marker begins the next round; the trays are filled again")
+
+    -- the game's end
+    local f = Mo.new("end")
+    f.trays = { {}, {}, {}, {}, { 1 } }
+    f.middle = { 0, 0, 0, 0, 0 }
+    f.marker = false
+    f.turn = 1
+    local a = f.players[1]
+    a.wall = "01111" .. "10000" .. "10000" .. "10000" .. "10000"
+    a.score = 20
+    f.players[2].score = 31
+    local endm = Mo.take(f, 5, 1, 1)
+    local rows, cols, kinds = Mo.complete(a)
+    check(endm and f.over and rows == 1 and cols == 1 and kinds == 0 and f.summary.bonus[1] == 9 and a.score == 20 + 10 + 9 and f.winner == 1
+        and #Mo.moves(f) == 0 and select(2, Mo.take(f, 1, 1, 1)) == "over",
+        "a row across the wall filled: the game ends after that round; 2 for a row, 7 for a column, 10 for a kind; the higher score wins")
+
+    -- whole games: the computer against itself, and against someone who plays anything
+    local ended, all_kept, their_wins, rounds = 0, true, 0, 0
+    for game = 1, 30 do
+        local s = Mo.new("whole" .. game)
+        local guard, r = 0, game
+        while not s.over and guard < 1000 do
+            guard = guard + 1
+            local m
+            if s.turn == 1 and game > 15 then
+                local ms = Mo.moves(s)
+                r = (r * 16807) % 2147483647
+                m = ms[r % #ms + 1]
+            else
+                m = Mo.choose(s)
+            end
+            if not Mo.take(s, m.from, m.kind, m.row) then all_kept = false end
+            if tiles(s) ~= "20 20 20 20 20" then all_kept = false end
+        end
+        if s.over then ended = ended + 1; rounds = rounds + s.round end
+        if game > 15 and s.winner == 2 then their_wins = their_wins + 1 end
+    end
+    check(ended == 30 and all_kept, "thirty games played to the end: every move allowed, no tile lost or made (" .. string.format("%.1f", rounds / 30) .. " rounds a game)")
+    check(their_wins >= 14, "the computer beats someone who plays anything (" .. their_wins .. " of 15)")
+
+    -- the game kept, your move and the computer's, a win
+    plugin.store.games.mosaic = nil
+    local save_n = 0
+    local real_save, real_soon = plugin.save, plugin.saveSoon
+    plugin.save = function() save_n = save_n + 1 end
+    plugin.saveSoon = function() save_n = save_n + 1 end
+    local m, mg = Mo.state(plugin, now)
+    local m2, mg2 = Mo.state(plugin, now + 5)
+    check(m.played == 1 and mg.turn == 1 and mg.round == 1 and m2 == m and mg2 == mg and save_n > 0, "the board's game: kept, the same one when asked again; you begin the first")
+    local k1 = mg.trays[2][1]
+    local out = Mo.play(plugin, 2, k1, 3, now + 10)
+    check(out and out.yours.player == 1 and #out.events >= 1 and out.events[1].move and out.events[1].move.player == 2 and mg.turn == 1,
+        "your tiles laid: the computer plays at once, and it's your turn again")
+    check(select(2, Mo.play(plugin, 2, k1, 3, now + 11)) == "none there", "… a tray already taken can't be taken again")
+    -- to the last tile of a game you win
+    mg.trays = { {}, {}, {}, {}, { 1 } }
+    mg.middle = { 0, 0, 0, 0, 0 }
+    mg.marker = false
+    mg.players[1].wall = "01111" .. "10000" .. "10000" .. "10000" .. "10000"
+    mg.players[1].rows = { { kind = 0, count = 0 }, { kind = 0, count = 0 }, { kind = 0, count = 0 }, { kind = 0, count = 0 }, { kind = 0, count = 0 } }
+    mg.players[1].floor = {}
+    mg.players[1].score = 62
+    mg.players[2].score = 40
+    local history_before = #plugin.store.games.history
+    local win = Mo.play(plugin, 5, 1, 1, now + 20)
+    local won_ids = {}
+    for _i, a2 in ipairs(win and win.unlocked or {}) do won_ids[a2.id] = true end
+    local mine, its = mg.players[1].score, mg.players[2].score
+    local entry = plugin.store.games.history[1]
+    check(win and mg.over and mg.winner == 1 and m.wins == 1 and m.best == mine and won_ids.mosaic and won_ids.mosaic_high and win.scored,
+        "the game won (" .. mine .. " to " .. its .. "): counted, your best kept, Tile layer and Master tiler unlocked")
+    check(#plugin.store.games.history == history_before + 1 and entry.k == "mosaic" and entry.s == Mo.result(mine, its) and B.kindName("mosaic") == "Mosaic",
+        "in the board's history: Mosaic · " .. Mo.result(mine, its))
+    check(select(2, Mo.play(plugin, 1, 1, 1, now + 30)) == "over", "over: no more moves in this game")
+    local nm, ng, opening = Mo.deal(plugin, now + 40)
+    check(nm.played == 2 and nm.wins == 1 and not ng.over and ng.turn == 1 and #opening >= 1 and opening[1].player == 2 and ng.players[1].score == 0,
+        "New game: the loser of the last begins (the computer has played), the wins kept")
+    -- a game lost isn't in the history
+    ng.trays = { {}, {}, {}, {}, { 1 } }
+    ng.middle = { 0, 0, 0, 0, 0 }
+    ng.marker = false
+    ng.players[2].wall = "11111" .. string.rep("0", 20)
+    ng.players[2].score = 50
+    ng.players[1].rows[1] = { kind = 0, count = 0 }
+    history_before = #plugin.store.games.history
+    local lost = Mo.play(plugin, 5, 1, 0, now + 50)
+    check(lost and ng.over and ng.winner == 2 and nm.wins == 1 and lost.unlocked == nil and #plugin.store.games.history == history_before,
+        "a game lost: not in the history, no win counted")
+    plugin.store.games.mosaic.game = { players = {} }
+    local fresh = select(2, Mo.state(plugin, now + 60))
+    check(fresh.round == 1 and #fresh.trays == 5 and plugin.store.games.mosaic.wins == 1, "a kept game that can't be read: a new one, the wins kept")
+
+    -- the table's words and layout
+    local MS = require("gzreader_mosaicscreen")
+    check(MS.kindName(1) == "black" and MS.kindName(5) == "striped"
+        and MS.moveText({ from = 3, kind = 2, row = 4, count = 2, floor = 0 }) == "The computer took 2 ring tiles from tray 3 for its row 4."
+        and MS.moveText({ from = 0, kind = 1, row = 2, count = 3, floor = 1, marker = true }) == "The computer took 3 black tiles from the middle (and the 1 marker) for its row 2. 1 fell to its floor."
+        and MS.moveText({ from = 0, kind = 5, row = 0, count = 1, floor = 1 }) == "The computer took 1 striped tile from the middle, to its floor.",
+        "the computer's move in words")
+    check(MS.roundText({ round = 2, { gained = 7, floor = 2 }, { gained = 5, floor = 0 } }) == "Round 2: you +7, floor −2; the computer +5."
+        and MS.overText(mg):find("You win!", 1, true) and MS.overText(ng):find("The computer wins.", 1, true)
+        and #MS.describe(win, mg) == 2 and MS.rules():find("THE FLOOR", 1, true),
+        "a round's scoring and the game's end in words; the rules")
+    local function inside(L, sw, hh)
+        local ok = L.fits and L.trays[1].x >= 0 and L.trays[5].x + L.trays[5].w <= sw
+        ok = ok and L.middle.y >= L.trays[1].y + L.trays[1].h and L.theirs.label.y >= L.middle.y + L.middle.h
+        ok = ok and L.theirs.x >= 0 and L.theirs.floor.x + L.small * 7 <= sw and L.mine.label.y >= L.theirs.y + L.small * 5
+        ok = ok and L.mine.x >= 0 and L.mine.wall_x + L.cell * 5 <= sw and L.mine.floor.y >= L.mine.y + L.cell * 5
+        ok = ok and L.notes.y >= L.mine.floor.y + L.tile and L.buttons.rules.y >= L.notes.y + L.notes.h and L.buttons.new.x + L.buttons.new.w <= sw
+        return ok and L.buttons.rules.y + L.buttons.rules.h <= hh
+    end
+    check(inside(MS.layout(1072, 1448, function(v) return v * 2 end, false), 1072, 1448) and inside(MS.layout(600, 800, function(v) return v end, true), 600, 800)
+        and inside(MS.layout(758, 1024, function(v) return math.floor(v * 1.3) end, false), 758, 1024),
+        "the table's layout on a Paperwhite, a Kindle 3 and a Kindle Touch-sized screen: trays, the middle, both boards, the lines and the buttons, nothing over anything or off the screen")
     plugin.save, plugin.saveSoon = real_save, real_soon
 end
 

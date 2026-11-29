@@ -31,8 +31,8 @@ add({ fn = function(E)
     local card
     for _i, c in ipairs(b and b.cards or {}) do if c.kind == "bingo" then card = c end end
     local paper_last = b and b.cards[3]
-    check(E, card ~= nil and #b.cards == 8 and paper_last and card.y == paper_last.y and card.x > paper_last.x and card.w == paper_last.w,
-        "the board: a Bingo card, the fourth of the paper's row")
+    check(E, card ~= nil and #b.cards == 9 and paper_last and card.y == paper_last.y and card.x > paper_last.x and card.w == paper_last.w,
+        "the board: a Bingo card, the fourth of the top row")
     if card then card.run() end
 end, after = 4 })
 add({ shot = "bingo-2-hall" })

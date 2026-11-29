@@ -211,7 +211,8 @@ everything:
 
 Each day's paper comes with three puzzles you do on the Kindle: a
 **word search**, a **crossword** and a **maze**. They're on the
-[game board](Game-Board), under **Today's paper**: turn the game board on to
+[game board](Game-Board): the word search and crossword under **Today's
+paper**, the maze under **Games** beside them. Turn the game board on to
 play them (the paper itself has no Puzzles button).
 
 They are made on the Kindle, so they need no Wi‑Fi. The maze comes from the
