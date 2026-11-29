@@ -630,6 +630,8 @@ class RequestHandler(BaseHTTPRequestHandler):
             return self.json(401, {"error": "unknown_device"})
         if path == "/api/v1/checkin":
             return self.api_checkin(dev, data)
+        if path == "/api/v1/vault/item":
+            return self.api_vault_item(dev, data)
         if path == "/api/v1/leave":
             self.hub.db.remove_device(dev["id"])
             return self.json(200, {})
@@ -649,6 +651,25 @@ class RequestHandler(BaseHTTPRequestHandler):
         return self.json(200, {"person": dev["user_id"], "device": dev["id"], "key": handed,
                                "items": [{"service": item["service"], "sealed": item["sealed"], "rev": item["rev"]}
                                          for item in self.hub.db.vault_items(dev["user_id"])] if handed else []})
+
+    def api_vault_item(self, dev, data):
+        """A device that holds its person's key sends one of its own sign-ins, sealed under that key, to be kept for the person's other devices.
+
+        The hub can't tell what's in it. One the hub already has for that
+        service stays unless the device says `replace`."""
+        db = self.hub.db
+        key = db.device_key(dev["id"])
+        if not (key and key["wrapped"]):
+            return self.json(409, {"error": "no_key"})
+        service = data.get("service")
+        if service not in VAULT_SERVICES or not is_hex(data.get("sealed"), 30, 8192):
+            return self.json(400, {"error": "bad_request"})
+        with db.lock:
+            if data.get("replace") is not True and any(item["service"] == service for item in db.vault_items(dev["user_id"])):
+                return self.json(409, {"error": "have"})
+            rev = db.put_vault_item(dev["user_id"], service, clean_name(data.get("label")), data["sealed"])
+        self.hub.log("vault: a sign-in was sent by a device (%s)" % service)
+        return self.json(200, {"rev": rev})
 
     def vault_summary(self, dev):
         key = self.hub.db.device_key(dev["id"])

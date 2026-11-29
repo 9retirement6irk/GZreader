@@ -250,11 +250,38 @@ def main():
             out = subprocess.run(["luajit", side, plugin, "open", wrong[0], wrong[1], dump], capture_output=True, text=True)
             check(out.returncode != 0 and "NO KEY" in out.stdout, "…and another key pair opens nothing")
             os.remove(dump)
+
+            # the other way: the Kindle seals a sign-in of its own, sends it, and this page opens it
+            own = os.path.join(tmp.name, "kindle-own.json")
+            with open(dump, "w") as handle:
+                json.dump(vault_of(kindle["token"]), handle)
+            with open(own, "w") as handle:
+                json.dump({"v": 1, "service": "mealie", "server": "https://recipes.example.com", "token": SECRET}, handle)
+            out = subprocess.run(["luajit", side, plugin, "seal", kpriv, kpub, dump, "mealie", own], capture_output=True, text=True)
+            os.remove(dump)
+            os.remove(own)
+            status, sent = Client(port).api("/api/v1/vault/item", {"service": "mealie", "label": "recipes.example.com", "sealed": out.stdout.strip()}, kindle["token"])
+            check(out.returncode == 0 and status == 200 and sent.get("rev"), "the Kindle seals one of its own sign-ins and the hub takes it " + (out.stdout + out.stderr)[:120])
+            page.click("#vault-refresh")
+            line = page.locator('.card[data-person="%d"] [data-item="mealie"]' % me)
+            line.wait_for()
+            check("recipes.example.com" in line.inner_text(), "the Credentials page lists the sign-in the Kindle sent")
+            line.get_by_text("Change", exact=True).click()
+            form = page.locator('form[data-person="%d"][data-service="mealie"]' % me)
+            form.wait_for()
+            check(form.locator('[name="server"]').input_value() == "https://recipes.example.com",
+                  "…and opens it: what GZreader sealed on the Kindle, this browser reads")
+            check(SECRET not in "\n".join(log), "…and the hub's log has nothing of it")
+            page.click("#vault-refresh")
+            page.locator('.card[data-person="%d"] [data-item="mealie"]' % me).get_by_text("Remove", exact=True).click()
+            notice("Removed from the hub")
+            page.locator('.card[data-person="%d"] [data-item="mealie"]' % me).wait_for(state="detached")
         else:
             print("  (no luajit or no gzreader_hubvault.lua here: the browser-to-Kindle check was skipped)")
 
         # removing
         page.locator('.card[data-person="%d"]' % me).get_by_text("Remove", exact=True).click()
+        page.locator('.card[data-person="%d"] [data-item="immich"]' % me).wait_for(state="detached")
         check("stay connected" in notice("Removed from the hub") and vault_of(mine["token"])["items"] == [], "Remove takes the sign-in off the hub")
 
         check(problems == [], "no script errors or blocked requests " + "; ".join(problems)[:200])

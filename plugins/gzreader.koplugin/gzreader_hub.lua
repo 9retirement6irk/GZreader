@@ -39,7 +39,14 @@ store.hub = { server, token, id, name, owner, at (last check-in),
               changed = { name = true, auto_update = true },
               priv, pub (this device's key pair; priv is a secret),
               vault_off (don't take sign-ins from the hub),
-              vault = { rev, done = { [service] = rev }, failed = { [service] = rev } } }
+              vault = { rev, done = { [service] = rev }, failed = { [service] = rev },
+                        has = { [service] = true } (the hub keeps one: as last seen) } }
+
+Sending sign-ins to the hub (`Hub.sendSignIns`; Settings → Device hub →
+Send sign-ins to the hub): a device that has been handed its person's key
+seals its own sign-ins for the ticked services under that key and posts
+them (`POST /api/v1/vault/item`). The hub keeps them for the person's other
+devices and still can't read them.
 ]]
 
 local UIManager = require("ui/uimanager")
@@ -51,6 +58,8 @@ local Hub = {
     CHECK_EVERY = 30 * 60,
     NAME_LIMIT = 60,
     VAULT_RETRY = 60, -- a book is open: look again this often (seconds)
+    -- Sign-ins this device can send to the hub (Books with Grimmory isn't one: its password isn't kept here).
+    SENDABLE = { "bookorbit", "memos", "immich", "mealie", "homeassistant", "caldav" },
     -- A sign-in's service at the hub -> what it's called here.
     SERVICE_NAMES = { grimmory = _("Books"), bookorbit = _("Books"), memos = _("Notes"), immich = _("Photos"),
         mealie = _("Recipes"), homeassistant = _("House"), caldav = _("Calendar") },
@@ -105,6 +114,12 @@ end
 
 local function host(server) return type(server) == "string" and (server:gsub("^%a+://", "")) or nil end
 Hub.host = host
+
+local function info(text, timeout)
+    UIManager:show(require("ui/widget/infomessage"):new{ text = text, timeout = timeout })
+end
+
+local function Net() return require("gzreader_net") end
 
 --- Which accounts are connected, for the portal: { service, server, user,
 --- host } each, and nothing that signs in anywhere.
@@ -275,18 +290,18 @@ function Hub.connect(plugin, server_input, code)
     if code == "" then return nil, _("Enter the code from the hub (Add a device).") end
     local Api = require("gzreader_api")
     local Lan = require("gzreader_lan")
-    local info, err = Api.fetchJson(server .. "/api/v1/hub")
-    if not info and err == "unreachable" and Lan.plainRetry(server_input) then
+    local about, err = Api.fetchJson(server .. "/api/v1/hub")
+    if not about and err == "unreachable" and Lan.plainRetry(server_input) then
         -- (no https:// typed and no HTTPS there: a hub on the home network)
         local plain = server:gsub("^https://", "http://")
         local i2, e2 = Api.fetchJson(plain .. "/api/v1/hub")
-        if i2 or e2 ~= "unreachable" then server, info, err = plain, i2, e2 end
+        if i2 or e2 ~= "unreachable" then server, about, err = plain, i2, e2 end
     end
-    if not info then
+    if not about then
         if err == "unreachable" then return nil, _("Couldn't reach a hub at that address.") end
         return nil, T(_("That doesn't look like a GZreader hub (%1)."), tostring(err))
     end
-    if type(info) ~= "table" or type(info.api) ~= "number" then return nil, _("That doesn't look like a GZreader hub.") end
+    if type(about) ~= "table" or type(about.api) ~= "number" then return nil, _("That doesn't look like a GZreader hub.") end
     local report = Hub.report(plugin)
     -- (a key pair of this device's own: the hub gets the public half, to seal the person's sign-ins for)
     local okk, priv, pub = pcall(function() return Vault().keypair() end)
@@ -490,10 +505,184 @@ function Hub.fetchVault(plugin, opts, on_done)
             end
         end
         st.vault.rev = newest
+        -- (which services the hub keeps a sign-in for: for "Send sign-ins to the hub")
+        st.vault.has = {}
+        for _i, item in ipairs(type(data.items) == "table" and data.items or {}) do
+            if type(item.service) == "string" then st.vault.has[item.service] = true end
+        end
         plugin:save()
         Hub.announce(result)
         finish(true, nil, result)
     end, "hub sign-ins")
+end
+
+--- This device's own sign-in for `service`, shaped as the hub's vault keeps
+--- one ({ v, service, server, … }), or nil when it isn't signed in or
+--- doesn't keep what's needed (Books with Grimmory: the password isn't kept).
+function Hub.ownSignIn(plugin, service)
+    local s = plugin.store
+    local function str(v) return type(v) == "string" and v ~= "" and v or nil end
+    local function of(t, field)
+        if type(t) ~= "table" or not str(t.server) or not str(t[field]) then return nil end
+        return { v = 1, service = service, server = t.server, [field] = t[field] }
+    end
+    if service == "immich" then return of(s.immich, "key") end
+    if service == "memos" then return of(s.memos, "token") end
+    if service == "mealie" then return of(s.mealie, "token") end
+    if service == "homeassistant" then return of(s.homeassistant, "token") end
+    if service == "caldav" then
+        local c = s.caldav
+        if type(c) ~= "table" or not str(c.server) or not str(c.username) or not str(c.password) then return nil end
+        return { v = 1, service = service, server = c.server, username = c.username, password = c.password }
+    end
+    if service == "bookorbit" then
+        if type(s.bookorbit) ~= "table" or not str(s.bookorbit.api_key) or not str(s.server) then return nil end
+        return { v = 1, service = service, server = s.server, api_key = s.bookorbit.api_key }
+    end
+    return nil
+end
+
+--- The sign-ins this device could send to the hub: { { service, name, site,
+--- at_hub (the hub had one when this device last looked) } }.
+function Hub.sendable(plugin)
+    local st = store(plugin)
+    local has = type(st.vault) == "table" and type(st.vault.has) == "table" and st.vault.has or {}
+    local out = {}
+    for _i, service in ipairs(Hub.SENDABLE) do
+        local own = Hub.ownSignIn(plugin, service)
+        if own then out[#out + 1] = { service = service, name = Hub.SERVICE_NAMES[service], site = host(own.server), at_hub = has[service] == true } end
+    end
+    return out
+end
+
+--- Send this device's own sign-ins for `services` ({ "immich", … }) to the
+--- hub, sealed under this person's key, for their other devices to pick
+--- up. A service the hub already has one for is left as it is there unless
+--- opts.replace[service]. on_done(ok, why, result) with result = { sent,
+--- kept (the hub's own was left), failed } (names); why as Hub.fetchVault's,
+--- or "nothing" (none of them is signed in here).
+function Hub.sendSignIns(plugin, services, opts, on_done)
+    opts = opts or {}
+    local function finish(ok, why, result) if on_done then on_done(ok, why, result) end end
+    if not Hub.connected(plugin) then return finish(false, "not_connected") end
+    if require("gzreader_net").usb then return finish(false, "usb") end
+    local wanted = {}
+    for _i, service in ipairs(services or {}) do
+        local own = Hub.ownSignIn(plugin, service)
+        if own then wanted[#wanted + 1] = own end
+    end
+    if #wanted == 0 then return finish(false, "nothing") end
+    if Hub.vault_busy then return finish(false, "busy") end
+    Hub.vault_busy = true
+    local st = plugin.store.hub
+    local server, token = st.server, st.token
+    local Async = require("gzreader_async")
+    Async.run({ hub = true }, function() return get(server, "/api/v1/vault", token) end, function(status, data)
+        local function stop(why) Hub.vault_busy = false; return finish(false, why) end
+        if not Hub.connected(plugin) or plugin.store.hub.token ~= token then return stop("not_connected") end
+        if status == 401 then return stop("removed") end
+        if type(status) ~= "number" or status >= 300 then return stop("unreachable") end
+        st = plugin.store.hub
+        if type(data.key) ~= "table" then return stop("no_key") end
+        local vault_key = st.priv and st.pub and Vault().openKey(st.priv, st.pub, data.key, data.device)
+        if not vault_key then return stop("locked") end
+        local replace = type(opts.replace) == "table" and opts.replace or {}
+        local bodies = {}
+        for _i, own in ipairs(wanted) do
+            local sealed = Vault().sealItem(vault_key, data.person, own)
+            if sealed then
+                bodies[#bodies + 1] = { service = own.service, label = host(own.server), sealed = sealed, replace = replace[own.service] and true or nil }
+            end
+        end
+        Async.run({ hub = true }, function()
+            local out = {}
+            for _i, body in ipairs(bodies) do
+                local code, answer = post(server, "/api/v1/vault/item", body, token)
+                out[#out + 1] = { service = body.service, code = tonumber(code) or 0, rev = type(answer) == "table" and tonumber(answer.rev) or nil,
+                    have = type(answer) == "table" and answer.error == "have" or nil }
+            end
+            return 200, out
+        end, function(_status, out)
+            Hub.vault_busy = false
+            if not Hub.connected(plugin) or plugin.store.hub.token ~= token then return finish(false, "not_connected") end
+            st = plugin.store.hub
+            st.vault = type(st.vault) == "table" and st.vault or {}
+            st.vault.done = type(st.vault.done) == "table" and st.vault.done or {}
+            st.vault.has = type(st.vault.has) == "table" and st.vault.has or {}
+            local result = { sent = {}, kept = {}, failed = {} }
+            for _i, r in ipairs(type(out) == "table" and out or {}) do
+                local name = Hub.SERVICE_NAMES[r.service] or tostring(r.service)
+                if r.code == 200 and r.rev then
+                    -- (it's this device's own: not to be signed in with again when it comes back)
+                    st.vault.done[r.service], st.vault.has[r.service] = r.rev, true
+                    result.sent[#result.sent + 1] = name
+                    Log.info("hub: sent this device's sign-in to the hub:", r.service)
+                elseif r.have then
+                    st.vault.has[r.service] = true
+                    result.kept[#result.kept + 1] = name
+                else
+                    result.failed[#result.failed + 1] = name
+                    Log.warn("hub: a sign-in couldn't be sent to the hub:", r.service, "http", tostring(r.code))
+                end
+            end
+            plugin:save()
+            finish(true, nil, result)
+        end, "hub send sign-ins")
+    end, "hub sign-ins")
+end
+
+--- What to say after Hub.sendSignIns.
+function Hub.sendText(ok, why, result)
+    if not ok then
+        if why == "no_key" then return _("The hub hasn't handed this device its key yet. Open the hub's Credentials page, unlock it, and try again.") end
+        if why == "locked" then return _("The key the hub holds for this device isn't sealed for it. On the hub's Credentials page, check that this device's key name matches.") end
+        if why == "removed" then return _("This device was removed at the hub. Join again with a new code.") end
+        if why == "nothing" then return _("Nothing is ticked.") end
+        if why == "busy" then return _("The hub's sign-ins are being fetched. Try again in a moment.") end
+        return _("Couldn't reach the hub.")
+    end
+    local lines = {}
+    if #result.sent > 0 then lines[#lines + 1] = T(_("Sent to your hub: %1. Your other devices pick them up at their next check-in."), table.concat(result.sent, ", ")) end
+    if #result.kept > 0 then lines[#lines + 1] = T(_("The hub already has a sign-in for %1: left as it is."), table.concat(result.kept, ", ")) end
+    if #result.failed > 0 then lines[#lines + 1] = T(_("Couldn't send: %1."), table.concat(result.failed, ", ")) end
+    return table.concat(lines, "\n")
+end
+
+--- Settings → Device hub → Send sign-ins to the hub: a tick for each
+--- service this device is signed in to, and Send.
+function Hub.sendItems(plugin)
+    local list = Hub.sendable(plugin)
+    if #list == 0 then
+        return { { text = _("This device has no sign-ins the hub can keep"), enabled = false } }
+    end
+    local ticks = {}
+    for _i, e in ipairs(list) do ticks[e.service] = not e.at_hub end
+    Hub.send_ticks = ticks
+    local items = {}
+    for _i, e in ipairs(list) do
+        items[#items + 1] = {
+            text = e.name .. (e.site and (" · " .. e.site) or ""),
+            mandatory = e.at_hub and _("replaces the hub's") or nil,
+            checked_func = function() return ticks[e.service] == true end,
+            callback = function() ticks[e.service] = not ticks[e.service] end,
+        }
+    end
+    items[#items].separator = true
+    items[#items + 1] = {
+        text = _("Send the ticked ones"),
+        enabled_func = function() for _s, on in pairs(ticks) do if on then return true end end return false end,
+        keep_menu_open = true,
+        callback = function()
+            local chosen, replace = {}, {}
+            for _i, e in ipairs(list) do
+                if ticks[e.service] then chosen[#chosen + 1] = e.service; replace[e.service] = e.at_hub or nil end
+            end
+            Net().run(function()
+                Hub.sendSignIns(plugin, chosen, { replace = replace }, function(ok, why, result) info(Hub.sendText(ok, why, result)) end)
+            end, { reason = "the hub" })
+        end,
+    }
+    return items
 end
 
 --- Tell the reader what came from the hub.
@@ -548,12 +737,6 @@ end
 function Hub.onNetworkConnected(plugin) Hub.checkin(plugin) end
 
 ---------------------------------------------------------------- on the device
-
-local function info(text, timeout)
-    UIManager:show(require("ui/widget/infomessage"):new{ text = text, timeout = timeout })
-end
-
-local function Net() return require("gzreader_net") end
 
 function Hub.aboutText()
     return _("A GZreader hub is a small server of your own that the GZreaders of a household check in to. Its page lists each device with its name, when it was last seen, its battery and which accounts it's connected to, and can turn Install updates automatically on or off for it.\n\nTo join: open the hub's page, press Add a device, and enter the hub's address and the code shown there, here or on the setup page.\n\nThe hub gets this device's name, model, GZreader version, battery and the names of its connected accounts. It never gets a password, key or token it can read: sign-ins a manager keeps there for your devices are encrypted before they reach it.")
@@ -702,6 +885,11 @@ function Hub.settingsItems(plugin)
             callback = function()
                 info(T(_("This device's key: %1\n\nThe hub's Credentials page shows the same name beside this device. If they match, sign-ins kept at the hub are sealed for this device and no other."), Hub.keyName(plugin) or _("none")))
             end,
+        },
+        {
+            text = _("Send sign-ins to the hub"),
+            help_text = _("Sends sign-ins this device already has (Books with BookOrbit, Notes, Photos, Recipes, House, Calendar) to the hub, so your other devices pick them up. You tick which. They're sealed on this device with your key before they leave it: the hub keeps them but can't read them. Books with Grimmory can't be sent: this device doesn't keep that password."),
+            sub_item_table_func = function() return Hub.sendItems(plugin) end,
         },
         { text = _("About the hub"), keep_menu_open = true, callback = function() info(Hub.aboutText()) end, separator = true },
         {
