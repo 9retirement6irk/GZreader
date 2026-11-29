@@ -21252,8 +21252,36 @@ print("The device hub: joining with a code, checking in, the name and the update
         local feeds_now = plugin.store.calendar_feeds
         check(got == true and #feeds_now == 2 and feeds_now[2].url == LINK and feeds_now[2].name == "Family" and #asked == 1 and has_name(told[#told].connected, "Calendar links")
             and Hub.hasSignIn(plugin, opened) == true, "the links this device lacks are added, the ones it has are left, none is taken away")
-        plugin.store.calendar_feeds, Cal.checkFeed = keep_cal.feeds, keep_cal.check
+        -- the list is changed at the hub (its Credentials page shows each link, to rename, change or remove): the device follows
+        local OWN = "https://cal.example.com/only-here.ics"
+        table.insert(plugin.store.calendar_feeds, { url = OWN, own_name = "Only here", enabled = true })
+        local function hubList(links)
+            manager("/credentials/item", { person = me.id, service = "calendar_links", label = #links .. " calendars",
+                sealed = Vault.sealItem(vault_key, me.id, { v = 1, service = "calendar_links", links = links }) })
+        end
+        local function urls()
+            local out = {}
+            for _i, feed in ipairs(plugin.store.calendar_feeds) do out[feed.url] = feed end
+            return out
+        end
+        asked = {}
+        hubList({ { url = LINK, name = "Home" }, { url = "webcal://cal.example.com/new.ics", name = "School" } })
+        checkIn()
+        local now_cal = urls()
+        check(now_cal[LINK] and now_cal[LINK].name == "Home" and now_cal["https://cal.example.com/work.ics"] == nil
+            and now_cal["https://cal.example.com/new.ics"] and now_cal["https://cal.example.com/new.ics"].name == "School" and #asked == 1
+            and now_cal[OWN] and #plugin.store.calendar_feeds == 3,
+            "renamed, one removed and one added at the hub: the device's links follow at its check-in; a link that was only ever this device's own stays")
+        check(Hub.hasSignIn(plugin, { service = "calendar_links", links = { { url = LINK, name = "Home" }, { url = "https://cal.example.com/new.ics", name = "School" } } }) == true
+            and Hub.hasSignIn(plugin, { service = "calendar_links", links = { { url = LINK, name = "Other name" } } }) == false, "…and then it has the hub's list")
         manager("/credentials/item/remove", { person = me.id, service = "calendar_links" })
+        checkIn()
+        now_cal = urls()
+        check(now_cal[LINK] == nil and now_cal["https://cal.example.com/new.ics"] == nil and now_cal[OWN] and #plugin.store.calendar_feeds == 1
+            and next(hs.vault.links) == nil, "the last link removed at the hub: the ones that came from it go from the device, its own one stays")
+        local cal_log = hubLog()
+        check(not cal_log:find("CAL-KEY-1", 1, true) and not cal_log:find("family.ics", 1, true), "no calendar's address in the log")
+        plugin.store.calendar_feeds, Cal.checkFeed = keep_cal.feeds, keep_cal.check
 
         -- managed by the hub: a service whose sign-in the hub looks after says so, and its sign-in rows are greyed
         local managed = Hub.managed(plugin)

@@ -49,7 +49,8 @@ store.hub = { server, token, id, name, owner, at (last check-in),
               priv, pub (this device's key pair; priv is a secret),
               vault_off (don't take sign-ins from the hub),
               vault = { rev, done = { [service] = rev }, failed = { [service] = rev },
-                        has = { [service] = true } (the hub keeps one: as last seen) } }
+                        has = { [service] = true } (the hub keeps one: as last seen),
+                        links = { [address] = true } (calendar links here that are on the hub's list) } }
 
 Sending sign-ins to the hub (`Hub.sendSignIns`; Settings → Device hub →
 Send sign-ins to the hub): a device that has been handed its person's key
@@ -523,13 +524,20 @@ local function sameAsNow(plugin, d)
         return at(s.caldav, d.server, "password", d.password) and s.caldav.username == d.username
     end
     if d.service == "calendar_links" then
-        -- (every link the hub keeps is among this device's)
+        -- every link the hub keeps is here under the hub's name, and none that came from the hub earlier is left over
+        local wanted = Hub.hubLinks(d)
+        local st = store(plugin)
+        local from_hub = type(st.vault) == "table" and type(st.vault.links) == "table" and st.vault.links or {}
         local have = {}
-        for _i, f in ipairs(require("gzreader_calendar").feeds(plugin)) do if type(f.url) == "string" then have[f.url] = true end end
-        local CalDAV = require("gzreader_caldav")
-        for _i, l in ipairs(type(d.links) == "table" and d.links or {}) do
-            local url = type(l) == "table" and CalDAV.normalizeFeed(l.url) or nil
-            if url and not have[url] then return false end
+        for _i, f in ipairs(require("gzreader_calendar").feeds(plugin)) do
+            if type(f.url) == "string" then
+                have[f.url] = f
+                if from_hub[f.url] and not wanted[f.url] then return false end
+            end
+        end
+        for url, name in pairs(wanted) do
+            if not have[url] then return false end
+            if name ~= "" and have[url].name ~= name then return false end
         end
         return true
     end
@@ -542,23 +550,65 @@ local function sameAsNow(plugin, d)
     return false
 end
 
---- Calendar links (a calendar's secret address) another of this person's
---- devices sent to the hub: the ones this device doesn't have are added, as
---- if they had been pasted on the setup page. None is taken away here.
-function Hub.takeCalendarLinks(plugin, d)
-    if sameAsNow(plugin, d) then return true end
-    local entries = {}
-    for _i, l in ipairs(type(d.links) == "table" and d.links or {}) do
-        if type(l) == "table" and type(l.url) == "string" and #entries < 40 then
-            entries[#entries + 1] = { url = l.url, name = type(l.name) == "string" and l.name ~= "" and l.name or nil }
+--- The links in a "calendar_links" sign-in: { [address] = name or "" }.
+function Hub.hubLinks(d)
+    local CalDAV = require("gzreader_caldav")
+    local out, n = {}, 0
+    for _i, l in ipairs(type(d) == "table" and type(d.links) == "table" and d.links or {}) do
+        local url = type(l) == "table" and CalDAV.normalizeFeed(l.url) or nil
+        if url and out[url] == nil and n < 40 then
+            out[url] = type(l.name) == "string" and l.name or ""
+            n = n + 1
         end
     end
-    if #entries == 0 then return true end
-    local failed = 0
-    for _i, r in ipairs(require("gzreader_calendar").addFeeds(plugin, entries)) do
-        if not r.ok then failed = failed + 1 end
+    return out
+end
+
+--- Calendar links (a calendar's secret address) as the hub keeps them for
+--- this person: this device's are brought level with the list. A link the
+--- device lacks is added (as if pasted on the setup page); one that came
+--- from the hub before and is no longer on its list is removed; a name
+--- changed at the hub is taken. A link that was only ever this device's
+--- own (never sent to the hub) is left alone. No address is logged.
+function Hub.takeCalendarLinks(plugin, d)
+    if sameAsNow(plugin, d) then return true end
+    local Calendar = require("gzreader_calendar")
+    local wanted = Hub.hubLinks(d)
+    local st = plugin.store.hub
+    st.vault = type(st.vault) == "table" and st.vault or {}
+    local from_hub = type(st.vault.links) == "table" and st.vault.links or {}
+    local feeds = Calendar.feeds(plugin)
+    local have = {}
+    for i = #feeds, 1, -1 do
+        local f = feeds[i]
+        if type(f.url) == "string" then
+            if from_hub[f.url] and not wanted[f.url] then
+                Calendar.removeFeed(plugin, i)
+            else
+                have[f.url] = f
+                if wanted[f.url] and wanted[f.url] ~= "" and f.name ~= wanted[f.url] then f.name = wanted[f.url] end
+            end
+        end
     end
-    if failed > 0 then return false, failed .. " of " .. #entries .. " links didn't work" end
+    local entries = {}
+    for url, name in pairs(wanted) do
+        if not have[url] then entries[#entries + 1] = { url = url, name = name ~= "" and name or nil } end
+    end
+    table.sort(entries, function(a, b) return a.url < b.url end)
+    local failed = 0
+    if #entries > 0 then
+        for _i, r in ipairs(Calendar.addFeeds(plugin, entries)) do
+            if not r.ok then failed = failed + 1 end
+        end
+    end
+    -- (which of this device's links are the hub's: the ones on its list that are here now)
+    local now = {}
+    for _i, f in ipairs(Calendar.feeds(plugin)) do
+        if type(f.url) == "string" and wanted[f.url] then now[f.url] = true end
+    end
+    st.vault.links = now
+    plugin:save()
+    if failed > 0 then return false, failed .. " of " .. #entries .. " new links didn't work" end
     return true
 end
 
@@ -698,6 +748,15 @@ function Hub.fetchVault(plugin, opts, on_done)
         for _i, item in ipairs(type(data.items) == "table" and data.items or {}) do
             if type(item.service) == "string" then st.vault.has[item.service] = true end
         end
+        -- the hub's list of calendar links is gone (the last one was removed there): the ones that came from it go from here too
+        if not st.vault.has.calendar_links and type(st.vault.links) == "table" and next(st.vault.links) then
+            local ok_links = pcall(Hub.takeCalendarLinks, plugin, { service = "calendar_links", links = {} })
+            if ok_links then
+                done.calendar_links, failed.calendar_links = nil, nil
+                result.connected[#result.connected + 1] = Hub.SERVICE_NAMES.calendar_links
+                Log.info("hub: the calendar links kept at the hub were removed there: removed here too")
+            end
+        end
         plugin:save()
         Hub.announce(result)
         finish(true, nil, result)
@@ -827,6 +886,13 @@ function Hub.sendSignIns(plugin, services, opts, on_done)
                 if r.code == 200 and r.rev then
                     -- (it's this device's own: not to be signed in with again when it comes back)
                     st.vault.done[r.service], st.vault.has[r.service] = r.rev, true
+                    if r.service == "calendar_links" then
+                        -- (every link this device has is now on the hub's list: one taken off there later goes from here too)
+                        st.vault.links = {}
+                        for _j, f in ipairs(require("gzreader_calendar").feeds(plugin)) do
+                            if type(f.url) == "string" then st.vault.links[f.url] = true end
+                        end
+                    end
                     result.sent[#result.sent + 1] = name
                     Log.info("hub: sent this device's sign-in to the hub:", r.service)
                 elseif r.have then

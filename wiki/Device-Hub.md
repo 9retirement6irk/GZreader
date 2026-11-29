@@ -207,12 +207,18 @@ Change a managed sign-in at the hub. To take a device out of it, turn off
 Some sign-in dialogs opened from inside a tab aren't greyed yet; a sign-in
 changed there is put back by the next *Check in now*.
 
-**Calendar links.** A calendar's secret address (an ICS link) can't be
-typed at the hub, but a device that has some can send them: *Send
-sign-ins to the hub* lists **Calendar links** with how many there are.
-Your other devices add the ones they lack at their next check-in; none is
-taken away. On the Credentials page they're listed under Calendar, to
-remove.
+**Calendar links.** A calendar's secret address (an ICS link from Google,
+iCloud, Proton, Outlook…) is under **Calendar** on the Credentials page:
+each link with its name and address, to rename, change, remove, or add
+more; then **Save links**. A device that already has some can send them
+(*Send sign-ins to the hub* lists **Calendar links**).
+
+Each of the person's devices follows the list at its next check-in: it
+adds the links it lacks, takes a new name, and removes a link that came
+from the hub and was taken off the list there. A link a device only ever
+had itself (never sent to the hub) stays on it. Like a sign-in, the list
+is sealed before it reaches the hub: you see it in your browser with the
+vault open; the hub itself can't read it.
 
 **Nothing arrives?** A device can take sign-ins only after you have
 unlocked the Credentials page once since it joined: that's what hands it

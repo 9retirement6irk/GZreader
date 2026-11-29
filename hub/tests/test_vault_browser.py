@@ -322,15 +322,53 @@ def main():
             status, sent = Client(port).api("/api/v1/vault/item", {"service": "calendar_links", "label": "1 calendars", "sealed": out.stdout.strip()}, kindle["token"])
             page.click("#vault-refresh")
             go(me, "calendar")
-            panel = page.locator('.card[data-person="%d"] [data-panel="calendar"]' % me)
-            line = panel.locator('[data-item="calendar_links"]')
-            line.wait_for()
-            check(status == 200 and "1 calendars" in line.inner_text() and line.get_by_text("Change", exact=True).count() == 0
-                  and line.get_by_text("Remove", exact=True).count() == 1 and panel.locator('form[data-service="caldav"]').count() == 1
-                  and panel.locator('form[data-service="calendar_links"]').count() == 0 and "CAL-KEY-9" not in page.content(),
-                  "calendar links a Kindle sent are listed under Calendar, to remove; there's no form for them and no address on the page")
-            line.get_by_text("Remove", exact=True).click()
-            line.wait_for(state="detached")
+            editor = page.locator('.card[data-person="%d"] [data-links="%d"]' % (me, me))
+            editor.wait_for()
+            rows = editor.locator("[data-link]")
+            check(status == 200 and rows.count() == 1 and rows.nth(0).locator('[name="name"]').input_value() == "Family"
+                  and rows.nth(0).locator('[name="url"]').input_value() == "https://cal.example.com/a.ics?key=CAL-KEY-9"
+                  and page.locator('.card[data-person="%d"] form[data-service="caldav"]' % me).count() == 1,
+                  "calendar links a Kindle sent are shown under Calendar once the vault is open: each one's name and address, to change")
+            # rename it, change its address, add two more (one given twice), then remove one again
+            rows.nth(0).locator('[name="name"]').fill("Home")
+            rows.nth(0).locator('[name="url"]').fill("webcal://cal.example.com/b.ics?key=CAL-KEY-10")
+            for name, address in (("School", "cal.example.com/school.ics"), ("Twice", "https://cal.example.com/school.ics"), ("Gone", "https://cal.example.com/gone.ics")):
+                editor.get_by_text("Add a link", exact=True).click()
+                last = editor.locator("[data-link]").last
+                last.locator('[name="name"]').fill(name)
+                last.locator('[name="url"]').fill(address)
+            editor.locator("[data-link]").last.get_by_text("Remove", exact=True).click()
+            editor.get_by_text("Save links", exact=True).click()
+            said = notice("Calendar links saved for will")
+            with open(dump, "w") as handle:
+                json.dump(vault_of(kindle["token"]), handle)
+            out = subprocess.run(["luajit", side, plugin, "open", kpriv, kpub, dump], capture_output=True, text=True)
+            os.remove(dump)
+            opened_links = [json.loads(line) for line in out.stdout.splitlines() if '"calendar_links"' in line]
+            check("(2)" in said and opened_links == [{"v": 1, "service": "calendar_links", "links": [
+                {"url": "https://cal.example.com/b.ics?key=CAL-KEY-10", "name": "Home"}, {"url": "https://cal.example.com/school.ics", "name": "School"}]}],
+                  "renamed, its address changed, one added, one given twice and one removed: saved as the new list, which the Kindle's own code opens")
+            raw = b""
+            for fname in os.listdir(tmp.name):
+                if fname.startswith("hub.sqlite3"):
+                    with open(os.path.join(tmp.name, fname), "rb") as handle:
+                        raw += handle.read()
+            check(b"CAL-KEY-10" not in raw and b"cal.example.com" not in raw and "CAL-KEY" not in "\n".join(log) and b"2 calendars" in raw,
+                  "the hub's own files and log have no link in them: only that there are 2")
+            # an address that isn't one: nothing is saved
+            editor = page.locator('.card[data-person="%d"] [data-links="%d"]' % (me, me))
+            editor.wait_for()
+            editor.get_by_text("Add a link", exact=True).click()
+            editor.locator("[data-link]").last.locator('[name="url"]').fill("not a link")
+            editor.get_by_text("Save links", exact=True).click()
+            editor.locator(".err").get_by_text("Nothing was saved").wait_for()
+            check(len([i for i in vault_of(kindle["token"])["items"] if i["service"] == "calendar_links"]) == 1, "an address that isn't a link: said so, nothing saved")
+            # every one removed: the list is gone from the hub
+            for _n in range(editor.locator("[data-link]").count()):
+                editor.locator("[data-link]").first.get_by_text("Remove", exact=True).click()
+            editor.get_by_text("Save links", exact=True).click()
+            notice("Calendar links saved for will (0)")
+            check(not [i for i in vault_of(kindle["token"])["items"] if i["service"] == "calendar_links"], "all removed and saved: the hub keeps no list")
             go(me, "recipes")
 
             page.click("#vault-refresh")
