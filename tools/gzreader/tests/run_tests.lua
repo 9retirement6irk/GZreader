@@ -4348,7 +4348,11 @@ do -- other requests first: the download waits while they run
     Download.release()
     check(not Download.held and job.paused_at == nil and state(job.pid) ~= "T", "the update downloaded: it carries on")
     Download.YIELD_MAX = was_max
-    -- gzreader_async: a request batch makes it wait, and it goes on after
+    -- gzreader_async: a request batch makes it wait, and it goes on after.
+    -- (The book's download is held meanwhile: the stand-ins below don't pause it, and
+    -- on a slow runner it would finish here and leave the queue's checks below
+    -- with another book downloading.)
+    Download.hold("the test's background requests")
     local A = require("gzreader_async")
     local was_y, was_u, calls = Download.yield, Download.unyield, {}
     Download.yield = function() calls[#calls + 1] = "wait" end
@@ -4357,15 +4361,21 @@ do -- other requests first: the download waits while they run
     A.sync = false
     A.run(nil, function() return "details" end, function(r) res = r end, "getBookDetail")
     runLoop(function() return res ~= nil and #calls >= 2 end, 10)
-    A.run(nil, function() return 1 end, function() end, "pre-size covers", { nice = true })
-    runLoop(function() return not A.busy end, 10)
+    local nice_done = false
+    A.run(nil, function() return 1 end, function() nice_done = true end, "pre-size covers", { nice = true })
+    -- (its "go on" comes a tick after the batch ends: wait for it, not only for A.busy)
+    runLoop(function() return nice_done and not A.busy and #calls >= 3 end, 10)
+    runLoop(function() return false end, 0.2) -- (and nothing more comes)
     A.sync = saved_sync
     Download.yield, Download.unyield = was_y, was_u
-    check(res == "details" and calls[1] == "wait" and calls[2] == "go on" and #calls == 3,
+    Download.release()
+    check(res == "details" and calls[1] == "wait" and calls[2] == "go on" and calls[3] == "go on" and #calls == 3,
         "a background request: the download waits, then goes on; long work (opts.nice) doesn't make it wait (" .. table.concat(calls, ", ") .. ")")
 end
 do
     local Tasks = require("gzreader_tasks")
+    -- (held while the queue is looked at, so "First" is still the one downloading)
+    Download.hold("the test looks at the queue")
     plugin:downloadAndOpen({ id = 29, title = "Third", primaryFileName = "third.epub", primaryFileType = "EPUB", fileSizeKb = 2048 }, nil)
     local list = Tasks.list()
     check(#list == 3 and list[1].kind == "book" and list[1].title == "First" and list[2].kind == "queued" and list[3].title == "Third",
@@ -4375,6 +4385,7 @@ do
     check(Download.unqueue(29) and #Download.queue == 1, "take a book out of the queue")
     local hm = require("gzreader_homemenu").items(plugin)
     check(hm[1].text_func():match("^Downloads %(2%)"), "GZreader menu starts with Downloads (2) while downloading")
+    Download.release()
     Tasks.show()
     -- the screen kept current: only the lines that changed, on the page shown
     local function rect(x, y, w, h)
