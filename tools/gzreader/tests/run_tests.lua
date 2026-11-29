@@ -21393,6 +21393,9 @@ print("The device hub: joining with a code, checking in, the name and the update
     c, html = phone("-L --data-urlencode 'server=https://notes.example.com' --data-urlencode 'token=TYPED-TOKEN' '" .. url .. "/memos'")
     check(c == 200 and html:find("Managed by your hub: change this sign-in at the hub", 1, true) and plugin.store.memos == memos_before,
         "…and a form sent anyway is refused: the sign-in stays the hub's")
+    c, html = phone("'" .. url .. "/hand.ttf'")
+    check(c == 200 and html:sub(1, 4) == "\0\1\0\0" and #html > 50000 and html == io.open(PLUGIN .. "/fonts/PatrickHand-Regular.ttf", "rb"):read("*a"),
+        "the setup page's handwriting is the Patrick Hand GZreader carries, served by the Kindle itself")
     plugin.store.hub.vault_off = true
     c, html = phone("'" .. url .. "'")
     check(c == 200 and not html:find("Managed by your hub. This sign-in", 1, true), "Sign-ins from the hub off: the page is as it was")

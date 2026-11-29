@@ -9,6 +9,7 @@ return {
     {
         version = "next",
         changes = {
+            { short = "Setup page: the reading nook look", text = "The setup page you open on a phone looks like the GZreader website now: the Kindle on a lamp-lit band, the connections as notes pinned on a cork board (a red seal for a sign-in from the hub, a handwritten ✓ for one set on this Kindle, + for one not set), and each connection on a page of a notepad. The handwriting is the Patrick Hand that GZreader already carries for sticky notes, sent by the Kindle itself. It follows the phone's dark mode." },
             { short = "Setup page: icon tiles, marked from the hub, this Kindle or not set", text = "The setup page you open on a phone (Connect with QR code) has a tile with an icon for each connection instead of a row of names. On a Kindle that has joined a device hub, each tile is marked: from the hub, set on this Kindle (✓), or not set (+), with a key under them; the hub's name is at the top. On a computer the tiles run down the side. Device hub messages now point to the hub's padlock and your page there (Users) instead of its old Credentials page." },
         },
     },

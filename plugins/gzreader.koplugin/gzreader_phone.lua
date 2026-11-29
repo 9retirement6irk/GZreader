@@ -1241,6 +1241,14 @@ function Phone.open(plugin, opts)
             end
             if sub == "/plex/done" and method == "GET" then return plexDone() end
             if sub == "/log" and method == "GET" then return logFile() end
+            if sub == "/hand.ttf" and method == "GET" then
+                -- the page's handwriting: the Patrick Hand GZreader already carries for sticky notes
+                local here = ((debug.getinfo(1, "S").source or ""):match("^@(.*)/[^/]+$") or "plugins/gzreader.koplugin"):gsub("^%./", "")
+                local fh = io.open(here .. "/fonts/PatrickHand-Regular.ttf", "rb")
+                if not fh then return 404, "text/plain", "Not found" end
+                local data = fh:read("*a"); fh:close()
+                return 200, "font/ttf", data, { ["Cache-Control"] = "max-age=86400" }
+            end
             local route = routes[sub]
             if not route then return 404, "text/plain", "Not found" end
             if method ~= "POST" then return 405, "text/plain", "Method not allowed" end

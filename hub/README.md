@@ -22,6 +22,8 @@ Images: `ghcr.io/<owner>/gzreader-hub:latest` from main and a release's name wit
 Standard library only (Python 3.9 or newer): there is nothing to install.
 
     HUB_DATA=/tmp/hub-data HUB_PORT=8377 python3 -m gzhub   # from this folder
+
+`HUB_NAME` (optional) is the household's name for the hub, shown at the top of every page. The pages' fonts, Lora and Patrick Hand (SIL Open Font License, `gzhub/static/fonts/`), are served by the hub itself at `/static/fonts/` (also before signing in; the pages' policy allows fonts only from the hub).
     python3 tests/test_hub.py
 
 ## The device API (version 1)
