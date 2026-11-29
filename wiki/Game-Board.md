@@ -121,6 +121,25 @@ With keys: **Left** and **Right** choose a letter, **Press** picks it and
 **Press** again on another swaps them, **Up** and **Down** go to the word
 before or after. On a keyboard, **H** is a hint and **N** starts again.
 
+## On a colour Kindle
+
+The games are drawn in colour on a screen that shows it (the Colorsoft
+Kindles), and in greys everywhere else. Colour never carries a meaning by
+itself: whatever it marks is also a shape, a pattern or a word.
+
+- **Mosaic**: the five tiles' colours (above).
+- **Bingo**: red counters, the winning line on yellow, and the caller's ball
+  in its column's colour (B blue, I red, N grey, G green, O orange).
+- **Crossword**: the word you're in on pale yellow; a wrong letter's corner
+  in red.
+- **Word search**: each found word tinted its own colour.
+- **Scramble**: a word put right on green.
+- **Maze**: you in red, where you've been in blue, the way out in green.
+- **The board**: cups you've won in gold, a finished game's stamp in green.
+
+Colour follows KOReader's own setting: with **Color rendering** switched off
+the games are grey there too.
+
 ## Achievements and history
 
 Every puzzle you finish goes into the history:
@@ -152,9 +171,11 @@ was chosen and when a puzzle was finished.
 ## Mosaic
 
 A game for you and the computer, played with a hundred tiles of five kinds
-(twenty of each). The kinds are told apart by their pattern, so they read the
-same on every screen: **black**, **ring**, **grey**, **cross** and
-**striped**.
+(twenty of each). The kinds are told apart by their pattern, so they read on
+every screen: **black**, **ring**, **grey**, **cross** and **striped**. On a
+colour Kindle each kind also has a colour of its own and is named by it:
+**green**, **purple** (the ring), **rose**, **brown** (the cross) and
+**gold** (the stripes).
 
 The table, from the top: the five **trays** (four tiles each at the start of
 a round), the **middle** of the table, the computer's board (small), and

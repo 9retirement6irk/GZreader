@@ -31,7 +31,7 @@ package.preload["ffi/util"] = function()
         return (s:gsub("%%(%d)", function(n) return tostring(args[tonumber(n)]) end))
     end }
 end
-package.preload["ffi/blitbuffer"] = function() return {} end
+package.preload["ffi/blitbuffer"] = function() return { ColorRGB32 = function(r, g, b, a) return { r = r, g = g, b = b, a = a } end } end
 package.preload["device"] = function() return { screen = {} } end
 package.preload["ui/font"] = function() return {} end
 package.preload["ui/geometry"] = function() return {} end
@@ -804,6 +804,40 @@ do
         and inside(MS.layout(758, 1024, function(v) return math.floor(v * 1.3) end, false), 758, 1024),
         "the table's layout on a Paperwhite, a Kindle 3 and a Kindle Touch-sized screen: trays, the middle, both boards, the lines and the buttons, nothing over anything or off the screen")
     plugin.save, plugin.saveSoon = real_save, real_soon
+end
+
+print("== colour")
+do
+    local GC = require("gzreader_gamecolour")
+    local Colour = require("gzreader_colour")
+    local MS = require("gzreader_mosaicscreen")
+    local was = Colour.enabled
+    Colour.enabled = function() return false end
+    local drawn = {}
+    local bb = {
+        paintRect = function(_s, _x, _y, _w, _h, c) drawn[#drawn + 1] = { "grey", c } end,
+        paintRectRGB32 = function(_s, _x, _y, _w, _h, c) drawn[#drawn + 1] = { "colour", c } end,
+    }
+    GC.rect(bb, 0, 0, 4, 4, GC.RED, "a grey")
+    GC.rect(bb, 0, 0, 4, 4, GC.RED, nil)
+    check(not GC.on() and GC.ink(GC.RED) == nil and #drawn == 1 and drawn[1][1] == "grey" and drawn[1][2] == "a grey" and MS.kindName(1) == "black" and MS.kindName(5) == "striped",
+        "a grey screen: no colour is made, a call draws the grey it's given (or nothing), Mosaic's tiles are named by their pattern")
+    Colour.enabled = function() return true end
+    drawn = {}
+    GC.rect(bb, 0, 0, 4, 4, GC.RED, "a grey")
+    local red = GC.ink("#c92a2a")
+    check(GC.on() and red ~= nil and red.r == 0xc9 and red.g == 0x2a and red.b == 0x2a and GC.ink("red") == nil and #drawn == 1 and drawn[1][1] == "colour",
+        "a colour screen: #rrggbb is a colour, and a call draws it")
+    local seen, distinct = {}, true
+    for _i, hex in ipairs(GC.TILES) do
+        if seen[hex] or not GC.ink(hex) then distinct = false end
+        seen[hex] = true
+    end
+    check(#GC.TILES == 5 and distinct and #GC.BALLS == 5 and MS.kindName(1) == "green" and MS.kindName(2) == "purple" and MS.kindName(5) == "gold"
+        and MS.moveText({ from = 3, kind = 3, row = 4, count = 2, floor = 0 }) == "The computer took 2 rose tiles from tray 3 for its row 4."
+        and MS.rules():find("green, purple", 1, true),
+        "… Mosaic's five tiles each have a colour, and are named by it (in what the computer took, and in the rules)")
+    Colour.enabled = was
 end
 
 print("== the setup guide's page")
