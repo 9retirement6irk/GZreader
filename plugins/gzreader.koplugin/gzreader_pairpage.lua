@@ -820,6 +820,22 @@ end
 
 --- The setup page: every connection and sending books. `st` (see gzreader_phone.lua):
 --- base, flash = { ok, text }, grimmory, memos, caldav, links, immich, books, sleep.
+-- Sections whose sign-in the device hub looks after (st.managed, from gzreader_phone.lua): the forms that
+-- would sign in or disconnect are greyed out and can't be sent, under a line saying who manages them.
+local function managedScript(st, base)
+    if type(st.managed) ~= "table" or #st.managed == 0 then return "" end
+    local routes = {}
+    for _i, m in ipairs(st.managed) do routes[#routes + 1] = '["' .. esc(m.section) .. '","' .. esc(base .. m.route) .. '"]' end
+    return '<style>form.managed{opacity:.45}form.managed *{pointer-events:none}p.managed{border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:14px}</style>'
+        .. '<script>(function(){var M=[' .. table.concat(routes, ",") .. '],seen={};M.forEach(function(m){var s=document.getElementById(m[0]);if(!s)return;'
+        .. 'if(!seen[m[0]]){seen[m[0]]=1;var p=document.createElement("p");p.className="managed";'
+        .. 'p.textContent="Managed by your hub. This sign-in is set at the hub for all of your devices: change it there (Credentials).";'
+        .. 'var h=s.querySelector("h2");if(h&&h.nextSibling)s.insertBefore(p,h.nextSibling);else s.appendChild(p)}'
+        .. '[].forEach.call(s.querySelectorAll("form"),function(f){if(f.getAttribute("action")!==m[1])return;f.className+=" managed";'
+        .. 'f.addEventListener("submit",function(e){e.preventDefault()});'
+        .. '[].forEach.call(f.querySelectorAll("input,select,textarea,button"),function(c){c.disabled=true})})})})();</script>'
+end
+
 function PairPage.hub(st)
     local base = st.base
     local flash = ""
@@ -868,6 +884,7 @@ function PairPage.hub(st)
         'var on=document.querySelector("nav a.on");if(on&&on.scrollIntoView)try{on.scrollIntoView({inline:"center",block:"nearest"})}catch(e){}}',
         '[].forEach.call(document.querySelectorAll("nav a"),function(a){a.onclick=function(e){e.preventDefault();var id=a.getAttribute("data-tab");show(id);history.replaceState(null,"","#"+id);window.scrollTo(0,0)}});',
         'show(location.hash.slice(1));window.onhashchange=function(){show(location.hash.slice(1))}})();</script>',
+        managedScript(st, base),
     }), "hub")
 end
 

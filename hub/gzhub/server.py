@@ -38,7 +38,7 @@ COOKIE = "gzhub_session"
 CODE_MINUTES = 15
 MAX_BODY = 64 * 1024
 NAME_LIMIT = 60
-VAULT_SERVICES = ("grimmory", "bookorbit", "memos", "immich", "mealie", "homeassistant", "caldav", "ai_claude", "ai_openai")
+VAULT_SERVICES = ("grimmory", "bookorbit", "memos", "immich", "mealie", "homeassistant", "caldav", "ai_claude", "ai_openai", "calendar_links")
 # Sign-ins a person has only one of at a time (a device reads from one library).
 ONE_OF = {"grimmory": ("bookorbit",), "bookorbit": ("grimmory",)}
 HEX = re.compile(r"[0-9a-f]+")

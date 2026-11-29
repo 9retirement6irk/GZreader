@@ -710,7 +710,8 @@ function Grimmory:menuItems()
         },
     }
     for i = 1, table.maxn(more) do if more[i] then table.insert(items, more[i]) end end
-    return items
+    -- (the hub looks after the sign-in: said at the top; the account's own page greys what would change it)
+    return require("gzreader_hub").markManaged(self, "books", items)
 end
 
 --- Settings → Accounts and services → Books → the account row: connecting
@@ -780,7 +781,7 @@ function Grimmory:accountItems()
     }
     local items = {}
     for i = 1, table.maxn(more) do if more[i] then items[#items + 1] = more[i] end end
-    return items
+    return require("gzreader_hub").markManaged(self, "books", items)
 end
 
 -- A list without the items left out (nil): t has n places.
@@ -967,7 +968,7 @@ end
 
 --- Settings → Accounts and services → AI (gzreader_ai.lua).
 function Grimmory:aiSettingsItems()
-    return require("gzreader_ai").settingsItems(self)
+    return require("gzreader_hub").markManaged(self, "ai", require("gzreader_ai").settingsItems(self))
 end
 
 ---------------------------------------------------------------- errors
@@ -1710,12 +1711,12 @@ end
 
 --- Settings → Accounts and services → House (the House tab).
 function Grimmory:houseSettingsItems()
-    return require("gzreader_house").settingsItems(self)
+    return require("gzreader_hub").markManaged(self, "house", require("gzreader_house").settingsItems(self))
 end
 
 --- Settings → Accounts and services → Recipes (the Recipes tab).
 function Grimmory:recipesSettingsItems()
-    return require("gzreader_recipes").settingsItems(self)
+    return require("gzreader_hub").markManaged(self, "recipes", require("gzreader_recipes").settingsItems(self))
 end
 
 --- Settings → Accounts and services → Device hub.
@@ -2455,17 +2456,17 @@ end
 
 --- Settings → Accounts and services → Calendar.
 function Grimmory:calendarSettingsItems()
-    return require("gzreader_calendar").settingsItems(self)
+    return require("gzreader_hub").markManaged(self, "calendar", require("gzreader_calendar").settingsItems(self))
 end
 
 --- Settings → Accounts and services → Photos: the album for the sleep screen and the wallpaper.
 function Grimmory:immichSettingsItems()
-    return require("gzreader_immichsettings").items(self)
+    return require("gzreader_hub").markManaged(self, "photos", require("gzreader_immichsettings").items(self))
 end
 
 --- Settings → Notes (ZenOS settings): connection, storage, synced tags, limits.
 function Grimmory:notesSettingsItems()
-    return require("gzreader_notesettings").items(self)
+    return require("gzreader_hub").markManaged(self, "notes", require("gzreader_notesettings").items(self))
 end
 
 --- The Notes tab (ZenOS's tab bar): Memos notes as sticky notes.

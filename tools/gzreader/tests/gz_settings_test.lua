@@ -216,6 +216,13 @@ if okb then
     check(books.mandatory_func() == "BookOrbit", "Books: BookOrbit when this Kindle is signed in to BookOrbit")
     gz.serverName = nil
     check(books.mandatory_func() == "Grimmory", "…Grimmory when GZreader can't say")
+    -- a service whose sign-in the device hub looks after says so instead
+    local was_hub = package.loaded["gzreader_hub"]
+    package.loaded["gzreader_hub"] = { managed = function() return { books = true, notes = true } end }
+    check(books.mandatory_func() == "Managed by hub" and find(accounts.sub_item_table, "Notes").mandatory_func() == "Managed by hub"
+            and find(accounts.sub_item_table, "Calendar").mandatory_func() == "CalDAV" and im.mandatory_func() == "Immich",
+        "a service the device hub manages says Managed by hub on the right; the others their service")
+    package.loaded["gzreader_hub"] = was_hub
     -- KOReader settings: KOReader's whole menu, nothing left out
     local ko = advanced.sub_item_table[1]
     local asked

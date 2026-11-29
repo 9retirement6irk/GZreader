@@ -311,6 +311,28 @@ def main():
             check(form.locator('[name="server"]').input_value() == "https://recipes.example.com",
                   "…and opens it: what GZreader sealed on the Kindle, this browser reads")
             check(SECRET not in "\n".join(log), "…and the hub's log has nothing of it")
+            # calendar links come from a device: listed under Calendar, removed here, never typed or shown
+            with open(dump, "w") as handle:
+                json.dump(vault_of(kindle["token"]), handle)
+            with open(own, "w") as handle:
+                json.dump({"v": 1, "service": "calendar_links", "links": [{"url": "https://cal.example.com/a.ics?key=CAL-KEY-9", "name": "Family"}]}, handle)
+            out = subprocess.run(["luajit", side, plugin, "seal", kpriv, kpub, dump, "calendar_links", own], capture_output=True, text=True)
+            os.remove(dump)
+            os.remove(own)
+            status, sent = Client(port).api("/api/v1/vault/item", {"service": "calendar_links", "label": "1 calendars", "sealed": out.stdout.strip()}, kindle["token"])
+            page.click("#vault-refresh")
+            go(me, "calendar")
+            panel = page.locator('.card[data-person="%d"] [data-panel="calendar"]' % me)
+            line = panel.locator('[data-item="calendar_links"]')
+            line.wait_for()
+            check(status == 200 and "1 calendars" in line.inner_text() and line.get_by_text("Change", exact=True).count() == 0
+                  and line.get_by_text("Remove", exact=True).count() == 1 and panel.locator('form[data-service="caldav"]').count() == 1
+                  and panel.locator('form[data-service="calendar_links"]').count() == 0 and "CAL-KEY-9" not in page.content(),
+                  "calendar links a Kindle sent are listed under Calendar, to remove; there's no form for them and no address on the page")
+            line.get_by_text("Remove", exact=True).click()
+            line.wait_for(state="detached")
+            go(me, "recipes")
+
             page.click("#vault-refresh")
             page.locator('.card[data-person="%d"] [data-item="mealie"]' % me).get_by_text("Remove", exact=True).click()
             notice("Removed from the hub")
