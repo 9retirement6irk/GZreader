@@ -228,6 +228,79 @@ local before = B.current(plugin, now).day
 B.again(plugin, now + 5)
 check(B.current(plugin, now).title == "Space" and B.current(plugin, now).day ~= before, "New puzzles: the same theme, a new seed")
 
+print("== the dictionary's words, and a bit of everything")
+do
+    local lists_ok, why = true, ""
+    for _i, level in ipairs(W.LEVELS) do
+        local n, last = 0, ""
+        for line in io.lines(W.dictionaryPath(level)) do
+            n = n + 1
+            local word, clue = line:match("^([A-Z]+)\t(.+)$")
+            if not word or #word < 4 or #word > 9 or #clue > 72 or word <= last or clue:upper():find(word, 1, true) then
+                lists_ok = false; why = level .. " line " .. n .. ": " .. line
+                break
+            end
+            last = word
+        end
+        if n < 3000 then lists_ok = false; why = level .. " has " .. n end
+    end
+    check(lists_ok, "both lists: 3,000 words or more, A–Z of 4–9 letters, in order, each once, a clue that doesn't give it away " .. why)
+    check(W.dictionaryPath("other") == nil and W.dictionary("other", 5, function() return 1 end) == nil, "only the two lists are read")
+    local d = B.dictionarySet("easy", now)
+    local seen, dup = {}, false
+    for _i, e in ipairs(d.entries) do
+        if seen[e.word] or not e.clue then dup = true end
+        seen[e.word] = true
+    end
+    check(d.fixed and d.src.kind == "dictionary" and d.src.id == "easy" and #d.entries == B.DICTIONARY_WORDS and not dup and d.title:find("everyday", 1, true),
+        "everyday words: " .. B.DICTIONARY_WORDS .. " of them, each once, each with its definition")
+    local same = B.dictionarySet("easy", now)
+    local other = B.dictionarySet("easy", now + 60)
+    local same_words, shared = true, 0
+    for i, e in ipairs(same.entries) do if e.word ~= d.entries[i].word then same_words = false end end
+    for _i, e in ipairs(other.entries) do if seen[e.word] then shared = shared + 1 end end
+    check(same_words and shared < 6, "the same moment gives the same words; a minute later, others (" .. shared .. " shared)")
+    local h = B.dictionarySet("hard", now)
+    local in_easy = 0
+    for _i, e in ipairs(h.entries) do
+        for line in io.lines(W.dictionaryPath("easy")) do if line:match("^([A-Z]+)") == e.word then in_easy = in_easy + 1 end end
+    end
+    check(h.src.id == "hard" and h.title:find("harder", 1, true) and in_easy == 0, "harder words come from the other list")
+    local dpz = Pz.forSet(plugin, d)
+    local dws = Pz.dayWords(dpz)
+    local dcross = Pz.dayCross(dpz)
+    local clued = dcross and #dcross.words >= 4
+    for _i, w in ipairs(dcross and dcross.words or {}) do if not (seen[w.word] and w.clue and w.clue ~= "") then clued = false end end
+    check(#dws.words >= 6 and clued, "its word search and its crossword are made of them (" .. #dws.words .. " hidden, " .. (dcross and #dcross.words or 0) .. " across and down, every clue a definition)")
+    B.choose(plugin, d)
+    B.again(plugin, now + 300)
+    local again = B.current(plugin, now)
+    shared = 0
+    for _i, e in ipairs(again.entries) do if seen[e.word] then shared = shared + 1 end end
+    check(again.src.kind == "dictionary" and again.src.id == "easy" and shared < 6, "New puzzles: other words from the same list (" .. shared .. " shared)")
+    local dir = W.dir
+    W.dir = "/nonexistent"
+    local none, nwhy = B.dictionarySet("easy", now)
+    W.dir = dir
+    check(none == nil and nwhy ~= nil and B.choose(plugin, none) == false, "the list missing: no set, and the board keeps the one it has")
+
+    local m = B.mixSet(now)
+    local from = {}
+    for _i, t in ipairs(W.categories()) do
+        for _j, pair in ipairs(t.words) do from[pair[1]] = t.id end
+    end
+    local cats, n_cats, strangers = {}, 0, 0
+    for _i, e in ipairs(m.entries) do
+        if not from[e.word] then strangers = strangers + 1 elseif not cats[from[e.word]] then cats[from[e.word]] = true; n_cats = n_cats + 1 end
+    end
+    check(m.src.kind == "mix" and strangers == 0 and n_cats == #W.categories() and #m.entries >= #W.categories() * 2,
+        "a bit of everything: words from every category (" .. #m.entries .. " words, " .. n_cats .. " categories)")
+    B.choose(plugin, m)
+    B.again(plugin, now + 400)
+    check(B.current(plugin, now).src.kind == "mix" and B.current(plugin, now).day ~= m.day, "New puzzles: another mix")
+    B.choose(plugin, B.categorySet("space", now))
+end
+
 print("== the AI's theme")
 local q = B.aiQuestion(B.aiBooks(plugin))
 check(q.text:find("Book 7", 1, true) and q.text:find("The Wind in the Willows", 1, true) and q.what == "game board theme" and q.system:find("JSON", 1, true),

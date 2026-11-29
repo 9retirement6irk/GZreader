@@ -26,6 +26,7 @@ return {
             { short = "Starts without checking for the pre-1.35 folder layout", text = "The one-time move of GZreader into its own folder (1.35) is no longer run or checked at every start: every device has made it. A version before 1.35 has to be updated to 1.35 first, or installed fresh." },
             { short = "Bingo on the game board", text = "The game board has a Bingo card beside the paper's puzzles: the 75-ball game against the caller. Call a ball, daub your squares yourself, five in a line is BINGO; the hall keeps how many calls your best game took. Two achievements go with it. Played on the Kindle alone: nothing is sent." },
             { short = "Tidied up: the old Home and Reading menus' leftover code is gone", text = "Code nothing used any more was removed: the old Home and Reading menus (the quick panel replaced them) and a few unused helpers. Nothing looks or works differently." },
+            { short = "Game board: puzzles from the dictionary, and a bit of everything", text = "Choose a theme on the game board has two more: The dictionary (everyday words or harder words, 4,000 of each, their definitions the crossword's clues; New puzzles gives other words each time) and A bit of everything (a few words from every category). The words and definitions are Open English WordNet's." },
         },
     },
     {

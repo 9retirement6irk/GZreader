@@ -218,6 +218,8 @@ function Screen_.themeChoices(plugin)
     end }
     out[#out + 1] = { text = _("A category…"), enabled = true, menu = "categories" }
     out[#out + 1] = { text = _("Another season…"), enabled = true, menu = "seasons" }
+    out[#out + 1] = { text = _("A bit of everything"), enabled = true, set = function() return B.mixSet() end }
+    out[#out + 1] = { text = _("The dictionary…"), enabled = true, menu = "dictionary" }
     local okai, ready = pcall(function() return require("gzreader_ai").ready(plugin) end)
     out[#out + 1] = {
         text = okai and ready and _("Ask the AI for a theme your books share") or _("Ask the AI for a theme (set up AI first: Settings → Accounts and services)"),
@@ -235,6 +237,8 @@ function Screen_.chooseTheme(plugin, after)
         if dialog then UIManager:close(dialog) end
         if set and B.choose(plugin, set) then
             if after then after() end
+        elseif not set then
+            UIManager:show(require("ui/widget/infomessage"):new{ text = _("That theme has no words just now. The board keeps the one it has."), timeout = 4 })
         end
     end
     local function list(title, items)
@@ -256,6 +260,12 @@ function Screen_.chooseTheme(plugin, after)
             end
         end
         list(season and _("A season") or _("A category"), items)
+    end
+    local function dictionary()
+        list(_("Words from the dictionary"), {
+            { text = _("Everyday words"), callback = function() put(B.dictionarySet("easy")) end },
+            { text = _("Harder words"), callback = function() put(B.dictionarySet("hard")) end },
+        })
     end
     local function books()
         local items = {}
@@ -287,6 +297,7 @@ function Screen_.chooseTheme(plugin, after)
             if c.menu == "categories" then return themes(false) end
             if c.menu == "seasons" then return themes(true) end
             if c.menu == "books" then return books() end
+            if c.menu == "dictionary" then return dictionary() end
             if c.menu == "ai" then return ai() end
             put(c.set())
         end }

@@ -209,7 +209,8 @@ end
 ---------------------------------------------------------------- themed sets
 
 --- A new set of puzzles: `src` = { kind = "book" | "books" | "season" |
---- "category" | "ai", id (a theme's or book's) }, its title, its words.
+--- "category" | "mix" | "dictionary" | "ai", id (a theme's or book's, or the
+--- dictionary's level) }, its title, its words.
 --- The words are shuffled by the set's seed (so "New puzzles" gives others).
 function Board.makeSet(src, title, entries, now)
     now = now or os.time()
@@ -234,6 +235,37 @@ function Board.categorySet(id, now)
     local theme = Words().byId(id)
     if not theme then return nil end
     return Board.makeSet({ kind = theme.season and "season" or "category", id = theme.id }, theme.title, Words().entries(theme), now)
+end
+
+Board.DICTIONARY_WORDS = 24
+Board.MIX_EACH = 3 -- (words from each category in "A bit of everything")
+
+--- A set from the dictionary: `level` = "easy" (everyday words) or "hard",
+--- words chosen anew each time, their definitions the clues. nil, why when
+--- the word list can't be read.
+function Board.dictionarySet(level, now)
+    now = now or os.time()
+    if level ~= "hard" then level = "easy" end
+    local R = Pz().rng("dictionary:" .. level .. ":" .. tostring(now))
+    local entries, why = Words().dictionary(level, Board.DICTIONARY_WORDS, R.pick)
+    if not entries then
+        require("gzreader_log").warn("game board: no dictionary set:", tostring(why))
+        return nil, why
+    end
+    return Board.makeSet({ kind = "dictionary", id = level },
+        level == "hard" and _("The dictionary: harder words") or _("The dictionary: everyday words"), entries, now)
+end
+
+--- A set with a few words from every category.
+function Board.mixSet(now)
+    now = now or os.time()
+    local R = Pz().rng("mix:" .. tostring(now))
+    local entries = {}
+    for _i, theme in ipairs(Words().categories()) do
+        local list = R.shuffle(Words().entries(theme))
+        for k = 1, math.min(Board.MIX_EACH, #list) do entries[#entries + 1] = list[k] end
+    end
+    return Board.makeSet({ kind = "mix" }, _("A bit of everything"), entries, now)
 end
 
 --- A set from one kept book's words (nil: none kept, or too few).
@@ -297,7 +329,9 @@ function Board.again(plugin, now)
     local src = set.src or {}
     local new
     if src.kind == "book" then new = Board.bookSet(plugin, src.id, now)
-    elseif src.kind == "books" then new = Board.booksSet(plugin, now) end
+    elseif src.kind == "books" then new = Board.booksSet(plugin, now)
+    elseif src.kind == "dictionary" then new = Board.dictionarySet(src.id, now) -- (other words, not these shuffled)
+    elseif src.kind == "mix" then new = Board.mixSet(now) end
     if not new then
         new = Board.makeSet(src, set.title, set.entries, now)
         new.src.auto = src.auto
