@@ -33,6 +33,7 @@ function M.build(ctx)
         updater.build_changelog_item(),
         updater.build_channel_item(),
         updater.build_auto_check_item(),
+        updater.build_auto_install_item(),
     }
     local koreader_update_item = build_koreader_update_item()
     if koreader_update_item then

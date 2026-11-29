@@ -30,6 +30,18 @@ v<version>" and a short point for each change (for a test build, what it
 brings; for a release after a skipped one, both). Press Get Started (or the
 5-way centre) to go on; the full text of each change stays in the changelog.
 
+**Installing by itself.** Settings → General → Software update → **Install
+updates automatically** (off unless you turn it on) installs an update the
+daily check finds without asking, and restarts GZreader. It only starts
+while **Home or the Downloads tab** is on screen with nothing open over it:
+never in a book or another tab, while a book downloads or something plays,
+with Wi‑Fi off, or under 15% battery unless the device is charging. Until
+then it looks again every minute. If an update fails, the same version
+isn't tried by itself again for six hours; *Check for updates* still
+installs it by hand. It follows *Test builds* when that's on, and needs
+*Check automatically once a day*. The log says `update: installing …
+automatically, from home` (or `downloads`).
+
 **Test builds.** Settings → General → Software update → **Test builds** gets what's
 waiting to be tried instead of releases, over Wi‑Fi like a release (the
 version then reads like `2026.11.21-beta.d6819bd`). They come from the
