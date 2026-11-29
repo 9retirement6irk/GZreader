@@ -373,6 +373,28 @@ function Screen_.askContinue(kind, theme, on_continue, on_new)
     return dialog
 end
 
+--- Bingo on a device joined to a hub: on your own (on_alone()), or with
+--- people on the hub (a room: on_room(room)); the room you're in first.
+function Screen_.askBingo(plugin, on_alone, on_room)
+    local ButtonDialog = require("ui/widget/buttondialog")
+    local Room = require("gzreader_bingoroom")
+    local dialog
+    local function row(text, fn)
+        return { { text = text, callback = function() UIManager:close(dialog); fn() end } }
+    end
+    local buttons = {}
+    local kept = Board().store(plugin).bingo_room
+    if type(kept) == "table" and tonumber(kept.id) then
+        buttons[#buttons + 1] = row(_("Back to your room"), function() Room.open(plugin, tonumber(kept.id), false, on_room) end)
+    end
+    buttons[#buttons + 1] = row(_("Play with people on your hub"), function() Room.choose(plugin, on_room) end)
+    buttons[#buttons + 1] = row(_("Play on my own"), on_alone)
+    buttons[#buttons + 1] = row(_("Cancel"), function() end)
+    dialog = ButtonDialog:new{ title = _("Bingo"), title_align = "center", buttons = buttons }
+    UIManager:show(dialog)
+    return dialog
+end
+
 ---------------------------------------------------------------- the board
 
 local Page
@@ -867,6 +889,17 @@ local function pageClass()
     --- A theme chosen and nothing begun: straight in. None, or finished: a
     --- new game (a word game asks for its theme).
     function Page:play(kind)
+        -- (Bingo on a device that's joined to a hub: on your own, or with people on the hub?)
+        if kind == "bingo" and not self.bingo_alone and require("gzreader_hubgames").available(self.plugin) then
+            self.asking = Screen_.askBingo(self.plugin, function()
+                self.bingo_alone = true
+                self:play(kind)
+                self.bingo_alone = nil
+            end, function(room)
+                require("gzreader_bingoscreen").show(self.plugin, { room = room, on_close = function() if not self.closed then self:rebuild() end end })
+            end)
+            return true
+        end
         local how, theme = Screen_.standing(self.plugin, kind)
         if how == "started" then
             self.asking = Screen_.askContinue(kind, theme, function() self:continue(kind) end, function() self:newGame(kind) end)

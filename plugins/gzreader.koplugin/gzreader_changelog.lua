@@ -7,6 +7,12 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "Bingo with people on your hub: the hub calls the balls", text = "On a device joined to a Device hub, Bingo asks whether to play on your own or with people on your hub. Start a room, or join someone's: everyone gets their own card, anyone can call the next ball (the hub draws it, so nobody knows what's coming), and the first to complete a line wins. Every device checks a BINGO against the balls called. A room you leave is kept, and Bingo offers Back to your room." },
+        },
+    },
+    {
         version = "2026.11.29",
         changes = {
             { short = "A game board on Home's shelf: seven games, a theme for each, achievements", text = "An optional game box stands on Home's bookshelf (the setup guide asks; later Settings → Home and tabs → Game board). It has a crossword, word search, word scramble, maze, Bingo, Mosaic (a tile-laying game against the computer) and Mancala. A word game asks which theme to play: Today's paper, the book you're reading or several of your books, the season, a category (28 words each), the dictionary (everyday or harder words, 4,000 each, from Open English WordNet), a bit of everything, or a theme the AI finds. A game you have going asks Continue or Start a new game; achievements and history are kept. On a colour Kindle the games are in colour." },

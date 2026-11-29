@@ -21415,6 +21415,168 @@ print("The device hub: joining with a code, checking in, the name and the update
     Upd._auto_timer, UI.scheduled = kept.timer, kept.scheduled
 end)()
 
+print("Bingo with people on the hub: the hub calls, every device checks every claim (gzreader_bingoroom.lua)")
+;(function()
+    local Hub = require("gzreader_hub")
+    local HG = require("gzreader_hubgames")
+    local Room = require("gzreader_bingoroom")
+    local Bingo = require("gzreader_bingo")
+    local Async = require("gzreader_async")
+    local HP = PORT + 37
+    local SERVER = "http://127.0.0.1:" .. HP
+    local REPO = PLUGIN .. "/../.."
+    local jar = WORK .. "/hubgame-cookies.txt"
+    os.execute("rm -rf '" .. WORK .. "/hubgame-data' '" .. jar .. "'")
+    os.execute("cd '" .. REPO .. "/hub' && HUB_DATA='" .. WORK .. "/hubgame-data' HUB_HOST=127.0.0.1 HUB_PORT=" .. HP
+        .. " PYTHONDONTWRITEBYTECODE=1 python3 -m gzhub > '" .. WORK .. "/hubgame.log' 2>&1 & echo $! > '" .. WORK .. "/hubgame.pid'")
+    for _try = 1, 50 do
+        local pp = io.popen("curl -s -o /dev/null -w '%{http_code}' " .. SERVER .. "/healthz"); local cc = pp:read("*a"); pp:close()
+        if cc == "200" then break end
+        socket.sleep(0.2)
+    end
+    local function portal(args)
+        local pp = io.popen("curl -s -b '" .. jar .. "' -c '" .. jar .. "' " .. args); local out = pp:read("*a"); pp:close()
+        return out
+    end
+    local function csrf() return (portal(SERVER .. "/"):match('name="csrf" value="([^"]+)"')) or "" end
+    portal("-o /dev/null --data-urlencode 'username=will' --data-urlencode 'password=a long password' --data-urlencode 'password2=a long password' " .. SERVER .. "/setup")
+    portal("-o /dev/null --data-urlencode 'csrf=" .. csrf() .. "' --data-urlencode 'username=maya' --data-urlencode 'display_name=Maya' " .. SERVER .. "/people/add")
+    local saved_hub, saved_sync = plugin.store.hub, Async.sync
+    Async.sync = true
+    -- (the hub is stopped whatever happens below)
+    local ok_all, err_all = pcall(function()
+    -- two devices: Will's and Maya's (each a plugin of its own, joined with a code made for its person)
+    local function device(person)
+        local code = portal("--data-urlencode 'csrf=" .. csrf() .. "' " .. (person and ("--data-urlencode 'person=" .. person .. "' ") or "") .. SERVER .. "/devices/add"):match('class="code">([%u%d%-]+)<')
+        plugin.store.hub = nil
+        Hub.connect(plugin, SERVER, code)
+        local d = { store = { hub = plugin.store.hub, games = { stats = {}, history = {} } } }
+        function d.save() end
+        function d.saveSoon() end
+        return d
+    end
+    local will = device(nil)
+    local names, me = nil, nil
+    HG.people(will, function(n, m) names, me = n, m end)
+    local maya_id
+    for id, name in pairs(names or {}) do if name == "Maya" then maya_id = id end end
+    local maya = device(maya_id)
+    check(HG.available(will) and HG.available(maya) and me and maya_id and names[me] == "will", "two devices on one hub, Will's and Maya's; the hub names its people")
+
+    -- Will starts a room; the hub's seed and deck
+    local room_w
+    Room.start(will, function(r) room_w = r end)
+    check(room_w and room_w.me == me and type(room_w.seed) == "number" and #room_w.calls == 0 and #room_w.players == 1
+        and table.concat(room_w.card, ",") == table.concat(Room.card(room_w.seed, me), ","),
+        "Start a room: the hub's seed, and Will's card made from it and his number on the hub")
+    local _c, game = HG.raw(SERVER, will.store.hub.token, "GET", "/api/v1/games/" .. room_w.id)
+    check(game.game.setup.rules == Room.RULES and game.game.setup.deck.size == 75 and game.game.deck_left == 75 and game.game.open == true,
+        "…an open room on the hub, with its rules' number and a deck of the 75 balls kept at the hub")
+    -- Maya sees it and joins
+    local _c2, listed = HG.raw(SERVER, maya.store.hub.token, "GET", "/api/v1/games")
+    local choices = Room.choices(listed.games, maya_id)
+    check(#choices == 1 and choices[1].join and choices[1].text == "Join will's room · 1 playing", "Maya's list: Join will's room · 1 playing")
+    local room_m
+    Room.open(maya, choices[1].id, true, function(r) room_m = r end)
+    check(room_m and room_m.seed == room_w.seed and table.concat(room_m.card, ",") ~= table.concat(room_w.card, ",")
+        and maya.store.games.bingo_room.id == room_w.id, "Maya joins: the same seed, a card of her own, the room kept to come back to")
+
+    -- each device's hall, as gzreader_bingoscreen.lua drives the room (the screen itself: the emulator's bingo_hub.lua tour)
+    local function hall(dev, room)
+        local h = { room = room, note = "" }
+        function h:fetch() Room.fetch(dev, room, function(data) if data then self.note = Room.take(dev, room, data) or self.note end end) end
+        function h:call() Room.callNext(dev, room, function(note) if note then self.note = note end; self:fetch() end) end
+        function h:daub(sq) self.note = Room.daubAndClaim(dev, room, sq, function() self:fetch() end) end
+        function h:onCloseWidget() end
+        room.seq, room.calls = 0, {}
+        h:fetch()
+        return h
+    end
+    local page_w, page_m = hall(will, room_w), hall(maya, room_m)
+    check(#room_w.players == 2 and room_w.seq >= 1 and page_w.note == "Maya joined.", "the halls open, from the room's first event: Will's sees Maya join")
+    check(Room.lines(room_w).banner == "with Maya" and Room.lines(room_m).banner == "with will", "…the banner says who else plays")
+    -- a ball: anyone may call; the hub draws it and both devices get it
+    page_m:call()
+    page_w:fetch()
+    check(#room_m.calls == 1 and #room_w.calls == 1 and room_w.calls[1] == room_m.calls[1], "Maya calls: the hub draws a ball, both halls show the same one")
+    -- a claim that isn't a line: shown as such, the game goes on
+    HG.request(maya, "POST", "/api/v1/games/" .. room_m.id .. "/events", { kind = "claim", body = { line = 1 } })
+    page_w:fetch(); page_m:fetch()
+    check(not room_w.winner and not room_m.winner and page_w.note == "Maya called BINGO, but it wasn't a line. Play on." and page_m.note == "That wasn't a line yet.",
+        "a claim that isn't a line: every device says so, nobody wins")
+    -- Will plays on: calls, daubs what's called on his card, until a line
+    local Board = require("gzreader_gameboard")
+    local won, guard, bad_daub = false, 0, nil
+    while not won and guard < 75 do
+        guard = guard + 1
+        page_w:call()
+        page_m:fetch()
+        for sq = 1, 25 do
+            if room_w.marks:sub(sq, sq) == "0" and Room.isCalled(room_w, room_w.card[sq]) then
+                page_w:daub(sq)
+                if room_w.winner then won = true; break end
+            end
+        end
+        if not bad_daub then
+            for sq = 1, 25 do
+                if not Room.isCalled(room_w, room_w.card[sq]) then
+                    local before = room_w.marks
+                    page_w:daub(sq)
+                    bad_daub = before == room_w.marks and page_w.note == Bingo.name(room_w.card[sq]) .. " hasn't been called."
+                    break
+                end
+            end
+        end
+    end
+    check(bad_daub == true, "a square whose ball hasn't been called can't be daubed")
+    check(#room_w.calls == #room_m.calls and table.concat(room_w.calls, ",") == table.concat(room_m.calls, ","), "every call the same on both devices, in the hub's order")
+    page_m:fetch()
+    local _c3, over = HG.raw(SERVER, maya.store.hub.token, "GET", "/api/v1/games/" .. room_w.id)
+    check(won and room_w.winner == me and room_m.winner == me and over.game.state == "over" and over.game.result.winner == me
+        and over.game.result.calls == room_w.won_at,
+        "Will's line: his claim checked on both devices, the room ended with him the winner, in " .. tostring(room_w.won_at) .. " calls")
+    check(Room.lines(room_w).count == "BINGO! You won in " .. Bingo.calls(room_w.won_at) .. "."
+        and Room.lines(room_m).count == "will won, in " .. Bingo.calls(room_w.won_at) .. ".", "…each hall says who won")
+    local h = will.store.games.history[1]
+    check(h and h.k == "bingo" and h.s == Bingo.calls(room_w.won_at) .. ", against 1 other" and will.store.games.stats.bingo_hub_wins == 1
+        and not maya.store.games.stats.bingo_hub_wins and will.store.games.bingo_room == nil,
+        "in Will's history: Bingo · " .. Bingo.calls(room_w.won_at) .. ", against 1 other; the room no longer kept")
+    -- after the end: no more calls or daubs; opening it again doesn't count the win twice
+    local calls_then = #room_w.calls
+    page_w:call()
+    check(#room_w.calls == calls_then and Room.daub(room_w, 1) == "over", "over: no more calls or daubs")
+    local again
+    Room.open(will, room_w.id, false, function(r) again = r end)
+    hall(will, again)
+    check(again and again.winner == me and #will.store.games.history == 1 and will.store.games.stats.bingo_hub_wins == 1,
+        "the room opened again: its events replayed, the win counted once")
+    -- watching: a held request at the hub, answered with the news; stopped, it asks no more
+    local seen = {}
+    local w = HG.watch(maya, room_w.id, 0, function(data) seen[#seen + 1] = data end)
+    w:tick(0)
+    check(#seen == 1 and #seen[1].events >= 3 and seen[1].state == "over" and w.stopped, "a watcher gets the room's news; the room over, it stops")
+
+    -- a room from another GZreader's rules, and balls that aren't the hub's
+    local newer = { id = 9, hub_seed = 5, players = { me }, setup = { rules = Room.RULES + 1 } }
+    local r1, why1 = Room.new(newer, me)
+    local r2, why2 = Room.new({ id = 9, hub_seed = 5, players = { me }, setup = {} }, me)
+    check(r1 == nil and why1 == "rules_newer" and r2 == nil and why2 == "rules_older" and Room.whyText(why1):find("Update GZreader", 1, true),
+        "a room made by a GZreader with other rules: not joined, and it says which to update")
+    local r3 = Room.new({ id = 9, hub_seed = 5, players = { me }, setup = { rules = Room.RULES } }, me)
+    Room.apply(r3, { events = { { seq = 1, kind = "draw", body = { items = { 7, 7, 99, 0, "x" } } }, { seq = 2, kind = "draw", body = { items = { 12 } } } } })
+    check(table.concat(r3.calls, ",") == "7,12", "balls outside 1–75, or called twice, aren't taken")
+    local c4 = HG.raw(SERVER, will.store.hub.token, "POST", "/api/v1/games/" .. room_w.id .. "/events", { kind = "draw", body = { items = { 1 } } })
+    check(c4 == 400, "a device can't put a ball on a room's list itself: only the hub draws")
+    -- the log: rooms by number, never a name or a ball
+    require("gzreader_log").flush()
+    local lf = io.open(WORK .. "/gzreader.log", "rb"); local logged = lf and lf:read("*a") or ""; if lf then lf:close() end
+    check(logged:find("bingo room " .. room_w.id, 1, true) and not logged:find("Maya", 1, true), "the log names the room by its number, and no one")
+    end)
+    check(ok_all, "the hub games section ran to its end " .. tostring(err_all))
+    os.execute("kill $(cat '" .. WORK .. "/hubgame.pid') 2>/dev/null")
+    plugin.store.hub, Async.sync = saved_hub, saved_sync
+end)()
+
 print("The mock BookOrbit server answers as the real one does, and the probe script (mock_bookorbit_test.py)")
 ;(function()
     local pp = io.popen("python3 -I " .. PLUGIN .. "/../../tools/gzreader/tests/mock_bookorbit_test.py " .. (PORT + 60) .. " 2>&1")

@@ -10,7 +10,7 @@ import sqlite3
 import threading
 import time
 
-SCHEMA = 6
+SCHEMA = 7
 
 TABLES = """
 CREATE TABLE IF NOT EXISTS users (
@@ -126,6 +126,12 @@ CREATE TABLE IF NOT EXISTS game_players (
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     seat INTEGER NOT NULL,
     PRIMARY KEY (game_id, user_id)
+);
+-- what only the hub knows of a game: its seed (handed out) and the deck it draws from (never handed out)
+CREATE TABLE IF NOT EXISTS game_secrets (
+    game_id INTEGER PRIMARY KEY REFERENCES games(id) ON DELETE CASCADE,
+    seed INTEGER NOT NULL,
+    deck TEXT
 );
 CREATE TABLE IF NOT EXISTS game_events (
     game_id INTEGER NOT NULL REFERENCES games(id) ON DELETE CASCADE,
