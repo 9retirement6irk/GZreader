@@ -10,6 +10,7 @@ dependencies. HUB_OIDC_ISSUER therefore has to be https://.
 """
 import base64
 import hashlib
+import re
 import hmac
 import json
 import secrets
@@ -91,13 +92,37 @@ def b64url(data):
     return base64.urlsafe_b64encode(data).decode().rstrip("=")
 
 
-def _json(url, data=None, headers=None, timeout=15):
+# What the provider's own error codes (RFC 6749 5.2) usually mean for whoever set the hub up.
+HINTS = {
+    "invalid_client": "it doesn't accept the hub's client ID and secret: check HUB_OIDC_CLIENT_ID and HUB_OIDC_CLIENT_SECRET against the provider's",
+    "invalid_grant": "it refused the sign-in's code: the redirect address registered at the provider has to be exactly this hub's, ending /oidc/callback",
+    "unauthorized_client": "this client isn't allowed the authorization code sign-in at the provider",
+    "invalid_scope": "it doesn't allow the scopes asked for (HUB_OIDC_SCOPES)",
+}
+
+
+def _json(url, data=None, headers=None, timeout=15, step="provider"):
+    """JSON from one of the provider's addresses. `step` names it in an error ("token address", …)."""
     req = urllib.request.Request(url, data=data, headers=headers or {})
     try:
         with urllib.request.urlopen(req, timeout=timeout, context=ssl.create_default_context()) as resp:
             return json.loads(resp.read(1024 * 1024).decode() or "{}")
     except urllib.error.HTTPError as err:
-        raise OidcError("the provider answered %d" % err.code) from None
+        # The provider's error code says which setting is wrong. Only the code is passed on (a short
+        # word from a fixed list in the standard): never its description, which is free text.
+        code = ""
+        try:
+            answer = json.loads(err.read(64 * 1024).decode() or "{}")
+            code = answer.get("error") if isinstance(answer, dict) and isinstance(answer.get("error"), str) else ""
+        except (ValueError, OSError):
+            pass
+        code = code if re.fullmatch(r"[a-z_]{1,40}", code or "") else ""
+        text = "the provider's %s answered %d" % (step, err.code) if step != "provider" else "the provider answered %d" % err.code
+        if code:
+            text += " (%s)" % code
+            if code in HINTS:
+                text += ": " + HINTS[code]
+        raise OidcError(text) from None
     except (urllib.error.URLError, OSError, ValueError):
         raise OidcError("the provider couldn't be reached") from None
 
@@ -152,12 +177,12 @@ class Oidc:
         if self.config.oidc_client_secret:
             form["client_secret"] = self.config.oidc_client_secret
         tokens = _json(meta["token_endpoint"], urllib.parse.urlencode(form).encode(),
-                       {"Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json"})
+                       {"Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json"}, step="token address")
         claims = self.claims(tokens.get("id_token"), attempt["nonce"])
         access = tokens.get("access_token")
         if not isinstance(access, str) or not access:
             raise OidcError("the provider sent no access token")
-        info = _json(meta["userinfo_endpoint"], headers={"Authorization": "Bearer " + access, "Accept": "application/json"})
+        info = _json(meta["userinfo_endpoint"], headers={"Authorization": "Bearer " + access, "Accept": "application/json"}, step="user-info address")
         if info.get("sub") != claims["sub"]:
             raise OidcError("the provider's answers are about different people")
         merged = dict(claims)

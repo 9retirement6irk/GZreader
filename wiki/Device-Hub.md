@@ -106,6 +106,17 @@ manager made for their user name: see People below), and sees their own
 devices. Managers see every device. The first person ever to sign in is a
 manager.
 
+**If the sign-in doesn't complete**, the sign-in page gives the provider's
+own reason and the hub's log has the same line (`oidc: …`):
+
+- *invalid_client*: the client ID or secret isn't the provider's. Copy both
+  again; in an `.env` file leave the secret unquoted.
+- *invalid_grant*: the redirect address registered at the provider has to
+  be exactly `<HUB_BASE_URL>/oidc/callback`.
+- *the provider names another issuer*: `HUB_OIDC_ISSUER` must be the
+  issuer the provider's own configuration names (with Authentik:
+  `https://<authentik>/application/o/<application's slug>/`).
+
 ### Other settings
 
 | Setting | What |
