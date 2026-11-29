@@ -120,9 +120,16 @@ changes only their own devices.
 
 The portal's **Credentials** page (managers only) keeps the sign-ins of a
 person's services at the hub: Books (Grimmory or BookOrbit), Notes (Memos),
-Photos (Immich), Recipes (Mealie), House (Home Assistant) and Calendar
-(CalDAV). Every device of that person picks them up, and picks up a change
-when you make one.
+Photos (Immich), Recipes (Mealie), House (Home Assistant), Calendar
+(CalDAV), and the AI connection's keys (Claude, or an OpenAI-compatible
+service with its address and model). Every device of that person picks them
+up, and picks up a change when you make one.
+
+An AI key is kept on the device as if it had been typed in Settings →
+Accounts and services → AI; nothing is asked of the service, so a key that
+doesn't work shows when it's first used. A key for an OpenAI-compatible
+service is only taken when its address is HTTPS or a computer on the home
+network, the same rule as on the device.
 
 On the device: at a check-in the hub says when there's something newer; the
 device fetches it, opens it with its own key and signs in to each service
@@ -139,7 +146,7 @@ signed in to things before it joined can put those sign-ins on the hub, so
 you don't type them again on the Credentials page: Settings → Accounts and
 services → Device hub → **Send sign-ins to the hub**. It lists the services
 this device is signed in to (Books with BookOrbit, Notes, Photos, Recipes,
-House, Calendar), each with a tick:
+House, Calendar, AI keys), each with a tick:
 
 - one the hub has nothing for starts ticked;
 - one the hub already has starts unticked and says *replaces the hub's*:

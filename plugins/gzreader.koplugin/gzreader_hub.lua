@@ -59,10 +59,11 @@ local Hub = {
     NAME_LIMIT = 60,
     VAULT_RETRY = 60, -- a book is open: look again this often (seconds)
     -- Sign-ins this device can send to the hub (Books with Grimmory isn't one: its password isn't kept here).
-    SENDABLE = { "bookorbit", "memos", "immich", "mealie", "homeassistant", "caldav" },
+    SENDABLE = { "bookorbit", "memos", "immich", "mealie", "homeassistant", "caldav", "ai_claude", "ai_openai" },
     -- A sign-in's service at the hub -> what it's called here.
     SERVICE_NAMES = { grimmory = _("Books"), bookorbit = _("Books"), memos = _("Notes"), immich = _("Photos"),
-        mealie = _("Recipes"), homeassistant = _("House"), caldav = _("Calendar") },
+        mealie = _("Recipes"), homeassistant = _("House"), caldav = _("Calendar"),
+        ai_claude = _("AI (Claude)"), ai_openai = _("AI (online service)") },
 }
 
 local function store(plugin) return type(plugin.store.hub) == "table" and plugin.store.hub or {} end
@@ -417,14 +418,46 @@ local function sameAsNow(plugin, d)
     if d.service == "memos" then return at(s.memos, d.server, "token", d.token) end
     if d.service == "mealie" then return at(s.mealie, d.server, "token", d.token) end
     if d.service == "homeassistant" then return at(s.homeassistant, d.server, "token", d.token) end
+    if d.service == "ai_claude" or d.service == "ai_openai" then
+        local ai = require("gzreader_ai").settings(plugin)
+        local function same(a, b) return (a or "") == (type(b) == "string" and b or "") end
+        if d.service == "ai_claude" then return type(d.key) == "string" and ai.claude.key == d.key and (same(ai.claude.model, d.model) or (d.model or "") == "") end
+        return type(d.key) == "string" and ai.openai.key == d.key and same(ai.openai.url, d.server) and same(ai.openai.model, d.model)
+    end
     return false
+end
+
+--- An AI service's key from the hub (Settings → Accounts and services → AI):
+--- kept as if it had been typed there. Nothing is asked of the service: a
+--- key that doesn't work shows when it's first used, as a typed one does.
+function Hub.takeAiKey(plugin, d)
+    if type(d.key) ~= "string" or d.key == "" then return false, "no key" end
+    if sameAsNow(plugin, d) then return true end
+    local AI = require("gzreader_ai")
+    local ai = AI.settings(plugin)
+    local model = type(d.model) == "string" and d.model:gsub("^%s+", ""):gsub("%s+$", "") or ""
+    if d.service == "ai_claude" then
+        ai.claude.key = d.key
+        if model ~= "" then ai.claude.model = model end
+    else
+        local url = type(d.server) == "string" and d.server:gsub("^%s+", ""):gsub("%s+$", ""):gsub("/+$", "") or ""
+        if not url:match("^https?://") then url = "https://" .. url end
+        -- (a key is only ever sent to HTTPS, or to a computer on this network)
+        if not AI.safeUrl(url) then return false, "the address isn't one a key may be sent to" end
+        if model == "" then return false, "no model" end
+        ai.openai.url, ai.openai.key, ai.openai.model = url, d.key, model
+    end
+    plugin:save()
+    return true
 end
 
 --- Sign in to one service with what the hub kept (`d` = { service, server, … },
 --- opened by gzreader_hubvault.lua), as if it had been typed on the setup
 --- page. Returns true, or false and why.
 function Hub.signIn(plugin, d)
-    if type(d) ~= "table" or type(d.server) ~= "string" then return false, "not a sign-in" end
+    if type(d) ~= "table" then return false, "not a sign-in" end
+    if d.service == "ai_claude" or d.service == "ai_openai" then return Hub.takeAiKey(plugin, d) end
+    if type(d.server) ~= "string" then return false, "not a sign-in" end
     if sameAsNow(plugin, d) then return true end
     local function text(v) return type(v) == "string" and v or "" end
     local ok, a, b = pcall(function()
@@ -539,6 +572,16 @@ function Hub.ownSignIn(plugin, service)
         if type(s.bookorbit) ~= "table" or not str(s.bookorbit.api_key) or not str(s.server) then return nil end
         return { v = 1, service = service, server = s.server, api_key = s.bookorbit.api_key }
     end
+    if service == "ai_claude" or service == "ai_openai" then
+        local AI = require("gzreader_ai")
+        local ai = AI.settings(plugin)
+        if service == "ai_claude" then
+            if not str(ai.claude.key) then return nil end
+            return { v = 1, service = service, key = ai.claude.key, model = str(ai.claude.model) }
+        end
+        if not str(ai.openai.key) or not str(ai.openai.model) then return nil end
+        return { v = 1, service = service, server = str(ai.openai.url) or AI.OPENAI_URL, key = ai.openai.key, model = ai.openai.model }
+    end
     return nil
 end
 
@@ -591,7 +634,7 @@ function Hub.sendSignIns(plugin, services, opts, on_done)
         for _i, own in ipairs(wanted) do
             local sealed = Vault().sealItem(vault_key, data.person, own)
             if sealed then
-                bodies[#bodies + 1] = { service = own.service, label = host(own.server), sealed = sealed, replace = replace[own.service] and true or nil }
+                bodies[#bodies + 1] = { service = own.service, label = own.server and (host(own.server):gsub("/.*$", "")) or "Claude", sealed = sealed, replace = replace[own.service] and true or nil }
             end
         end
         Async.run({ hub = true }, function()
@@ -867,7 +910,7 @@ function Hub.settingsItems(plugin)
         },
         {
             text = _("Sign-ins from the hub"),
-            help_text = _("The hub's Credentials page can keep the sign-ins of your services (Books, Notes, Photos, Recipes, House, Calendar), so each of your devices picks them up, also when one changes. They're encrypted before they reach the hub; this device opens them with a key of its own and signs in as if you had typed them. Off: this device keeps the sign-ins it has and takes none from the hub."),
+            help_text = _("The hub's Credentials page can keep the sign-ins of your services (Books, Notes, Photos, Recipes, House, Calendar, AI), so each of your devices picks them up, also when one changes. They're encrypted before they reach the hub; this device opens them with a key of its own and signs in as if you had typed them. Off: this device keeps the sign-ins it has and takes none from the hub."),
             checked_func = function() return not store(plugin).vault_off end,
             callback = function()
                 local st = plugin.store.hub
@@ -888,7 +931,7 @@ function Hub.settingsItems(plugin)
         },
         {
             text = _("Send sign-ins to the hub"),
-            help_text = _("Sends sign-ins this device already has (Books with BookOrbit, Notes, Photos, Recipes, House, Calendar) to the hub, so your other devices pick them up. You tick which. They're sealed on this device with your key before they leave it: the hub keeps them but can't read them. Books with Grimmory can't be sent: this device doesn't keep that password."),
+            help_text = _("Sends sign-ins this device already has (Books with BookOrbit, Notes, Photos, Recipes, House, Calendar, AI) to the hub, so your other devices pick them up. You tick which. They're sealed on this device with your key before they leave it: the hub keeps them but can't read them. Books with Grimmory can't be sent: this device doesn't keep that password."),
             sub_item_table_func = function() return Hub.sendItems(plugin) end,
         },
         { text = _("About the hub"), keep_menu_open = true, callback = function() info(Hub.aboutText()) end, separator = true },
