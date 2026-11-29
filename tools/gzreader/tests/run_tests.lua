@@ -20797,6 +20797,123 @@ print("The device hub: joining with a code, checking in, the name and the update
         Daily.feedsChanged()
     end)()
 
+    -- the game board and the daily paper's settings: the same on all of a person's devices, through the hub
+    ;(function()
+        local Sync = require("gzreader_hubsync")
+        local Daily = require("gzreader_daily")
+        local Upd2 = require("gzreader_update")
+        local Net = require("gzreader_net")
+        local keep = { games = plugin.store.games, daily = plugin.store.daily, idle = Upd2.idlePlace, usb = Net.usb }
+        Net.usb = nil
+        Upd2.idlePlace = function() return "home" end
+        local function checkIn() local r; Hub.checkin(plugin, { force = true }, function(o) r = o end); return r end
+        -- (this person's other device, played here: a check-in of its own with the same person's token)
+        local function otherDevice(docs)
+            local theirs_body = { battery = 50, state = {} }
+            for k, item in pairs(docs) do theirs_body.state[k] = { rev = item.rev, value = item.value and { v = 1, data = Sync.pack(item.value) } or nil } end
+            local of = io.open(WORK .. "/hub-other.json", "w"); of:write(json.encode(theirs_body)); of:close()
+            local op = io.popen("curl -s -H 'Authorization: Bearer " .. hs.token .. "' -H 'Content-Type: application/json' --data-binary @'" .. WORK
+                .. "/hub-other.json' " .. SERVER .. "/api/v1/checkin")
+            local ot = op:read("*a"); op:close()
+            return (json.decode(ot) or {}).state or {}
+        end
+        local function atHub(key)
+            local a = otherDevice({ [key] = { rev = 0 } })[key] or {}
+            return a.value and Sync.unpack(a.value.data) or nil, a.rev
+        end
+
+        -- the travelling shape keeps Lua tables exactly, and the same contents give the same text
+        local odd = { "a", nil, "c", x = { [10] = true, [2.5] = "half", name = "n" }, flag = false, n = 3, f = function() end }
+        local back = Sync.unpack((json.decode(json.encode(Sync.pack(odd)))))
+        check(back[1] == "a" and back[2] == nil and back[3] == "c" and back.x[10] == true and back.x["10"] == nil and back.x[2.5] == "half" and back.x.name == "n"
+            and back.flag == false and back.n == 3 and back.f == nil, "a document keeps its tables exactly on the way: number keys with gaps stay numbers")
+        local one, two = {}, {}
+        for _i, k in ipairs({ "b", "a", "c" }) do one[k] = k end
+        for _i, k in ipairs({ "c", "b", "a" }) do two[k] = k end
+        check(Sync.digest(one) == Sync.digest(two) and Sync.digest(one) ~= Sync.digest({ a = "a", b = "b", c = "x" }) and Sync.unpack({ 1, 2 }) == nil
+            and Sync.unpack({ ["#"] = { { {}, 1 }, "x", { "ok", 1 } } }).ok == 1, "the same contents give the same digest; what isn't the shape isn't taken")
+
+        -- two boards put together
+        local m = Sync.mergeGames(
+            { enabled = true, play = { maze = { title = "mine" } }, history = { { t = 30, k = "maze" }, { t = 10, k = "words" } },
+              stats = { total = 5, counts = { maze = 3 }, days = { ["2026-11-28"] = 2 } }, unlocked = { first = 100 }, mancala = { game = "mine" } },
+            { play = { maze = { title = "theirs" }, cross = { title = "theirs" } }, history = { { t = 20, k = "cross" }, { t = 10, k = "words" } },
+              stats = { total = 4, counts = { maze = 1, cross = 2 }, days = { ["2026-11-27"] = 1 } }, unlocked = { first = 90, second = 50 }, bingo = { seed = 7 } }, 2)
+        check(#m.history == 2 and m.history[1].t == 30 and m.history[2].t == 20 and m.stats.total == 5 and m.stats.counts.maze == 3 and m.stats.counts.cross == 2
+            and m.stats.days["2026-11-27"] == 1 and m.stats.days["2026-11-28"] == 2 and m.unlocked.first == 90 and m.unlocked.second == 50
+            and m.play.maze.title == "mine" and m.play.cross.title == "theirs" and m.mancala.game == "mine" and m.bingo.seed == 7 and m.enabled == true,
+            "two devices' boards put together: every finished puzzle once, newest first and no more than the board keeps; the higher totals; every achievement; of a game going on on both, this device's")
+
+        -- this device's board and paper settings go to the hub
+        checkIn()
+        local g0 = type(hs.sync) == "table" and type(hs.sync.games) == "table" and hs.sync.games.rev or 0
+        local ps0 = type(hs.sync) == "table" and type(hs.sync.paper_settings) == "table" and hs.sync.paper_settings.rev or 0
+        plugin.store.games = { enabled = true, play = { maze = { fixed = true, title = "Season", entries = {}, began = { maze = true }, maze = { at = 5, cols = 9, rows = 9, cells = { [3] = 1, [7] = 2 } } } },
+            history = { { t = 100, k = "maze", src = "season" } }, stats = { total = 1, counts = { maze = 1 } }, unlocked = { first = 100 }, books = { { key = "k", words = {} } } }
+        plugin.store.daily = { enabled = true, off = {}, on = {}, feeds = {}, pictures = false, front = { lead = "big" }, weather = { unit = "F", place = { name = "Springfield" } } }
+        local rep = Hub.report(plugin)
+        check(rep.state.games.rev == g0 and rep.state.games.value.v == 1 and rep.state.paper_settings.value and rep.game_stats.maze.played == 1
+            and not json.encode(rep.state.games):find('"books"', 1, true), "a check-in carries the game board and the paper's settings (not the words read from this device's books)")
+        checkIn()
+        local theirs, r1 = atHub("games")
+        check(hs.sync.games.rev == g0 + 1 and hs.sync.paper_settings.rev == ps0 + 1 and r1 == g0 + 1 and theirs.play.maze.maze.cells[7] == 2 and theirs.play.maze.maze.cells[4] == nil
+            and theirs.history[1].t == 100 and theirs.books == nil and atHub("paper_settings").weather.place.name == "Springfield",
+            "the hub keeps them, and gives them back as they were")
+        check(Hub.report(plugin).state.games.value == nil and portal(SERVER .. "/games"):find("<td>will</td><td>maze</td>", 1, true),
+            "…nothing is sent again until it changes, and the hub's Games page has this person's totals")
+
+        -- the other device played on: this one, with nothing changed here, picks the game up where it was left
+        local moved = Sync.copy(theirs)
+        moved.play.maze.maze.at = 40
+        moved.history = { { t = 200, k = "words", src = "paper" }, { t = 100, k = "maze", src = "season" } }
+        moved.stats = { total = 2, counts = { maze = 1, words = 1 } }
+        otherDevice({ games = { rev = g0 + 1, value = moved }, paper_settings = { rev = ps0 + 1, value = { pictures = true, full = false, weather = { unit = "C" } } } })
+        Upd2.idlePlace = function() return nil end
+        checkIn()
+        check(plugin.store.games.play.maze.maze.at == 5 and hs.sync.games.rev == g0 + 1 and Daily.store(plugin).full == false,
+            "a game open on screen: the board isn't changed under it (the paper's settings are taken all the same)")
+        Upd2.idlePlace = function() return "home" end
+        checkIn()
+        local g = plugin.store.games
+        local ds = Daily.store(plugin)
+        check(g.play.maze.maze.at == 40 and #g.history == 2 and g.history[1].k == "words" and g.stats.total == 2 and hs.sync.games.rev == g0 + 2 and #g.books == 1
+            and g.play.maze.maze.cells[7] == 2, "back on Home: the game is where the other device left it, with its history and totals; this device's own book words stay")
+        check(ds.pictures == true and ds.full == false and ds.front == nil and ds.weather.unit == "C" and ds.weather.place == nil and ds.enabled == true,
+            "the paper's settings are the other device's (whether the paper is on isn't one of them)")
+        check(Hub.report(plugin).state.games.value == nil and Hub.report(plugin).state.paper_settings.value == nil, "…which doesn't count as a change made here")
+
+        -- both played: neither's finished puzzle is lost
+        table.insert(g.history, 1, { t = 300, k = "maze", src = "season" })
+        g.stats.total, g.stats.counts.maze, g.play.maze.maze.at = 3, 2, 81
+        local theirs2 = Sync.copy(moved)
+        table.insert(theirs2.history, 1, { t = 250, k = "cross", src = "paper" })
+        theirs2.stats = { total = 3, counts = { maze = 1, words = 1, cross = 1 } }
+        theirs2.play.cross = { fixed = true, title = "Paper", entries = {} }
+        theirs2.unlocked.second = 250
+        otherDevice({ games = { rev = g0 + 2, value = theirs2 } })
+        checkIn()
+        g = plugin.store.games
+        check(#g.history == 4 and g.history[1].t == 300 and g.history[2].t == 250 and g.stats.counts.maze == 2 and g.stats.counts.cross == 1 and g.unlocked.second == 250
+            and g.play.maze.maze.at == 81 and g.play.cross.title == "Paper" and hs.sync.games.rev == g0 + 3 and hs.sync.games.seen == "merged",
+            "both devices played since: this one gets the hub's back, and puts the two together (both puzzles in the history, its own game kept, the other's new game added)")
+        checkIn()
+        local at_hub, r4 = atHub("games")
+        check(r4 == g0 + 4 and #at_hub.history == 4 and at_hub.play.maze.maze.at == 81 and at_hub.play.cross.title == "Paper" and hs.sync.games.rev == g0 + 4
+            and Hub.report(plugin).state.games.value == nil, "…and the next check-in gives the hub the result")
+
+        -- changed here: the device's settings go to the hub
+        Daily.store(plugin).pictures = false
+        checkIn()
+        check(atHub("paper_settings").pictures == false and hs.sync.paper_settings.rev == ps0 + 3, "a setting of the paper changed here: the hub takes it")
+
+        local dl = hubLog()
+        check(dl:find("hub: the game board taken from the hub", 1, true) and dl:find("hub: the game board put together with the hub's", 1, true)
+            and dl:find("hub: the daily paper's settings taken from the hub", 1, true) and not dl:find("Springfield", 1, true),
+            "the log says what was taken and put together, and has nothing from inside")
+        plugin.store.games, plugin.store.daily, Upd2.idlePlace, Net.usb = keep.games, keep.daily, keep.idle, keep.usb
+        Daily.feedsChanged()
+    end)()
+
     -- sign-ins kept at the hub, which it can't read: this device opens them with its own key and signs in
     ;(function()
         local Vault = require("gzreader_hubvault")

@@ -10,7 +10,7 @@ import sqlite3
 import threading
 import time
 
-SCHEMA = 5
+SCHEMA = 6
 
 TABLES = """
 CREATE TABLE IF NOT EXISTS users (
@@ -82,6 +82,15 @@ CREATE TABLE IF NOT EXISTS paper_feeds (
     sealed TEXT NOT NULL,
     count INTEGER NOT NULL DEFAULT 0,
     rev INTEGER NOT NULL
+);
+-- what a person's devices keep the same between them (the game board, the daily paper's settings, …):
+-- one JSON document a key, and a number that goes up with each change
+CREATE TABLE IF NOT EXISTS states (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    key TEXT NOT NULL,
+    value TEXT NOT NULL,
+    rev INTEGER NOT NULL,
+    PRIMARY KEY (user_id, key)
 );
 -- the game server (gzhub/games.py)
 CREATE TABLE IF NOT EXISTS game_stats (
@@ -230,6 +239,25 @@ class Database:
                 return rev
             self.run("INSERT INTO papers (user_id, state, rev) VALUES (?, ?, 1) "
                      "ON CONFLICT(user_id) DO UPDATE SET state = excluded.state, rev = papers.rev + 1", (user_id, state_json))
+            return rev + 1
+
+    # ------------------------------------------------------------ shared state
+    def state(self, user_id, key):
+        """(value as JSON text, rev), or (None, 0)."""
+        row = self.one("SELECT value, rev FROM states WHERE user_id = ? AND key = ?", (user_id, key))
+        return (row["value"], row["rev"]) if row else (None, 0)
+
+    def state_keys(self, user_id):
+        return [row["key"] for row in self.all("SELECT key FROM states WHERE user_id = ? ORDER BY key", (user_id,))]
+
+    def set_state(self, user_id, key, value_json):
+        """Keep the document; returns its new rev (the same one if nothing changed)."""
+        with self.lock:
+            old, rev = self.state(user_id, key)
+            if old == value_json:
+                return rev
+            self.run("INSERT INTO states (user_id, key, value, rev) VALUES (?, ?, ?, 1) "
+                     "ON CONFLICT(user_id, key) DO UPDATE SET value = excluded.value, rev = states.rev + 1", (user_id, key, value_json))
             return rev + 1
 
     def paper_feeds(self, user_id):

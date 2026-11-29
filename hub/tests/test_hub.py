@@ -1112,6 +1112,68 @@ class GameServer(HubCase):
         self.assertNotIn("Maya", [p["name"] for p in self.hub.games.people()])
 
 
+class SharedState(HubCase):
+    """What a person's devices keep the same between them: documents the hub passes on without looking inside."""
+
+    def setUp(self):
+        super().setUp()
+        self.make_admin()
+        self.me = self.hub.db.user_by_name("will")["id"]
+        self.one = self.enrol()[1]["token"]
+        self.two = self.enrol()[1]["token"]
+
+    def sync(self, token, **docs):
+        return Client(self.port).api("/api/v1/checkin", {"state": docs}, token)[1].get("state")
+
+    def test_taken_passed_on_and_never_overwritten_unseen(self):
+        self.assertNotIn("state", Client(self.port).api("/api/v1/checkin", {"battery": 5}, self.one)[1])  # (a GZreader from before this)
+        board = {"history": [{"t": 1, "k": "maze"}], "stats": {"total": 1}}
+        # the first device brings its own; the second, which never had the hub's, gets the hub's back to put together with its own
+        self.assertEqual(self.sync(self.one, games={"rev": 0, "value": board}), {"games": {"rev": 1}})
+        mine = {"history": [{"t": 2, "k": "words"}], "stats": {"total": 1}}
+        self.assertEqual(self.sync(self.two, games={"rev": 0, "value": mine}), {"games": {"rev": 1, "value": board, "conflict": True}})
+        self.assertEqual(json.loads(self.hub.db.state(self.me, "games")[0]), board)
+        # … and sends what it made of the two, on top of the rev it saw
+        both = {"history": [{"t": 1, "k": "maze"}, {"t": 2, "k": "words"}], "stats": {"total": 2}}
+        self.assertEqual(self.sync(self.two, games={"rev": 1, "value": both}), {"games": {"rev": 2}})
+        # the first device, with nothing changed, gets the newer one; then both are level
+        self.assertEqual(self.sync(self.one, games={"rev": 1}), {"games": {"rev": 2, "value": both}})
+        self.assertEqual(self.sync(self.one, games={"rev": 2}), {"games": {"rev": 2}})
+        # both change it: the first to check in is taken, the other gets a conflict and nothing is lost
+        a = dict(both, stats={"total": 3})
+        b = dict(both, stats={"total": 4})
+        self.assertEqual(self.sync(self.one, games={"rev": 2, "value": a}), {"games": {"rev": 3}})
+        self.assertEqual(self.sync(self.two, games={"rev": 2, "value": b}), {"games": {"rev": 3, "value": a, "conflict": True}})
+        self.assertEqual(json.loads(self.hub.db.state(self.me, "games")[0]), a)
+        # the same again isn't a change; documents are apart from each other
+        self.assertEqual(self.sync(self.one, games={"rev": 3, "value": a}), {"games": {"rev": 3}})
+        self.assertEqual(self.sync(self.one, games={"rev": 3}, paper_settings={"rev": 0, "value": {"pictures": False}}),
+                         {"games": {"rev": 3}, "paper_settings": {"rev": 1}})
+        self.assertEqual(self.sync(self.two, paper_settings={"rev": 0}), {"paper_settings": {"rev": 1, "value": {"pictures": False}}})
+
+    def test_kept_to_shape_and_to_the_person(self):
+        self.assertEqual(self.sync(self.one, **{"Bad Key": {"rev": 0, "value": {}}}), {})
+        self.assertEqual(self.sync(self.one, games="x"), {})
+        self.assertEqual(self.sync(self.one, games={"rev": 0, "value": [1, 2]}), {"games": {"rev": 0}})  # (not a document)
+        self.assertEqual(self.sync(self.one, games={"rev": 0, "value": {"big": "x" * 400000}}), {"games": {"rev": 0, "refused": True}})
+        self.assertEqual(self.hub.db.state(self.me, "games"), (None, 0))
+        many = {"k%d" % n: {"rev": 0, "value": {"n": n}} for n in range(30)}
+        got = self.sync(self.one, **many)
+        self.assertEqual(len(self.hub.db.state_keys(self.me)), 24)
+        self.assertEqual(sum(1 for v in got.values() if v.get("refused")), 0)  # (past 24 they aren't answered at all)
+        self.assertEqual(self.sync(self.one, another={"rev": 0, "value": {"n": 1}}), {"another": {"rev": 0, "refused": True}})
+        # another person's device sees none of it
+        self.web.post("/people/add", {"csrf": self.web.csrf(), "username": "maya", "display_name": "Maya"})
+        maya = self.hub.db.user_by_name("maya")["id"]
+        _s, text, _h = self.web.post("/devices/add", {"csrf": self.web.csrf(), "person": str(maya)})
+        hers = self.enrol(re.search(r'class="code">([A-Z0-9-]+)<', text).group(1))[1]["token"]
+        self.assertEqual(self.sync(hers, k1={"rev": 0}), {"k1": {"rev": 0}})
+        # and it goes with the person
+        self.hub.db.remove_user(self.me)
+        self.assertEqual(self.hub.db.state_keys(self.me), [])
+        self.assertNotIn('"n"', "\n".join(self.log))
+
+
 class TestBuild(HubCase):
     """A test image says which build it is; a release's says nothing."""
     env = {"HUB_BUILD": "beta-0123456789ab"}
