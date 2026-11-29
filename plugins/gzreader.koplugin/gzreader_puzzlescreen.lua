@@ -251,6 +251,7 @@ local function pageClass()
             local g = Device.input.group
             self.key_events = {
                 PzClose = { { g.Back } },
+                PzHome = { { "Home" } },
                 PzNextTab = { { g.PgFwd } },
                 PzPrevTab = { { g.PgBack } },
                 PzUp = { { "Up" }, event = "PzMove", args = "n" },
@@ -965,6 +966,8 @@ local function pageClass()
     ---------------------------------------------------------------- keys
 
     function Page:onPzClose() UIManager:close(self, "full"); return true end
+    -- (the Home key: out of the puzzles, and the paper under them, to Home)
+    function Page:onPzHome() return require("gzreader_tabs").goHome(self) end
     function Page:onPzNextTab() return self:step(1) end
     function Page:onPzPrevTab() return self:step(-1) end
     function Page:onPzNumber(n)

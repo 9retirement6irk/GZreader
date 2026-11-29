@@ -825,6 +825,7 @@ local function pageClass()
             local g = Device.input.group
             self.key_events = {
                 GzClose = { { g.Back } },
+                GzHome = { { "Home" } },
                 GzNextPage = { { g.PgFwd } },
                 GzPrevPage = { { g.PgBack } },
                 GzUp = { { "Up" }, event = "GzGo", args = "n" },
@@ -1290,6 +1291,8 @@ local function pageClass()
     function PaperPage:onGzNextPage() return self:turn(1) end
     function PaperPage:onGzPrevPage() return self:turn(-1) end
     function PaperPage:onGzClose() UIManager:close(self); return true end
+    -- (the Home key: out of the paper, and anything opened from it, to Home)
+    function PaperPage:onGzHome() return require("gzreader_tabs").goHome(self) end
     function PaperPage:onGzPress() self:open(self.focus or 0); return true end
     function PaperPage:onGzAct(what) return self:act(what) end
     --- A story's letter (a Kindle with a keyboard): open it.
@@ -1703,6 +1706,7 @@ function Paper.article(plugin, item)
                 local g = Device.input.group
                 self.key_events = {
                     Close = { { g.Back } },
+                    GoHome = { { "Home" } },
                     PageDown = { { g.PgFwd }, { "Down" } },
                     PageUp = { { g.PgBack }, { "Up" } },
                     ShowQR = { { "Press" } },
@@ -1826,6 +1830,7 @@ function Paper.article(plugin, item)
             return Paper.openPanel(self.plugin)
         end
         function ArticleView:onClose() UIManager:close(self, "full"); return true end
+        function ArticleView:onGoHome() return require("gzreader_tabs").goHome(self) end
     end
     local v = ArticleView:new{ item = item, plugin = plugin }
     Paper.story = v
