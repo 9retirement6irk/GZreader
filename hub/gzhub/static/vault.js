@@ -38,8 +38,8 @@
     caldav: { name: "Calendar (CalDAV)", fields: [["server", "Address"], ["username", "User name"], ["password", "Password or app password", true]] },
     // (a field's fourth value: it may be left empty)
     ai_claude: { name: "AI (Claude)", label: "Claude", fields: [["key", "API key", true], ["model", "Model (empty: GZreader's own choice)", false, true]] },
-    // (a list a device sends: calendars' secret addresses. Listed and removed here, not typed.)
-    calendar_links: { name: "Calendar links", fromDevice: true, fields: [] },
+    // (a list: calendars' secret addresses, each with a name. It has an editor of its own, linksEditor.)
+    calendar_links: { name: "Calendar links", list: true, fields: [] },
     ai_openai: { name: "AI (OpenAI-compatible service)", fields: [["server", "Address (https://api.openai.com/v1, or your own)"], ["key", "API key", true], ["model", "Model"]] }
   };
 
@@ -312,6 +312,83 @@
     return call("/credentials/paper", { person: person.id, sealed: sealed, count: clean.length });
   }
 
+  // ---- a person's calendar links: the sign-in "calendar_links", { v, service, links: [{ url, name }] } ----
+  var MAX_LINKS = 40;
+
+  function linkAddress(text) {
+    text = String(text || "").trim();
+    if (!text || text.length > 2000) { return null; }
+    text = text.replace(/^webcals?:\/\//i, "https://");
+    if (!/^https?:\/\//i.test(text)) { text = "https://" + text; }
+    if (!/^https?:\/\/[^\/\s]+/i.test(text) || /\s/.test(text)) { return null; }
+    return text;
+  }
+
+  // One row a link: its name and its address, both to change, and Remove. Nothing is saved until Save.
+  function linksEditor(person, links, kept) {
+    var box = el("div", { class: "card", "data-links": person.id }, []);
+    var rows = el("div", {}, []);
+    var error = el("p", { class: "err", role: "alert" });
+    function row(link) {
+      var name = el("input", { type: "text", name: "name", placeholder: "Name (as the Calendar tab shows it)", "aria-label": "Name", autocomplete: "off" });
+      var url = el("input", { type: "text", name: "url", placeholder: "https://… (or webcal://…)", "aria-label": "Address", autocomplete: "off",
+                              autocapitalize: "none", spellcheck: "false" });
+      name.value = link.name || "";
+      url.value = link.url || "";
+      var line = el("div", { class: "link", "data-link": "" }, [name, url,
+        el("button", { type: "button", class: "danger", text: "Remove", on: { click: function () { rows.removeChild(line); } } })]);
+      return line;
+    }
+    links.forEach(function (link) { rows.appendChild(row(link)); });
+    var save = el("button", { type: "button", text: "Save links", on: { click: function () {
+      var out = [], seen = {}, bad = 0;
+      [].forEach.call(rows.querySelectorAll("[data-link]"), function (line) {
+        var typed = line.querySelector('[name="url"]').value;
+        if (!typed.trim()) { return; }
+        var address = linkAddress(typed);
+        if (!address) { bad += 1; return; }
+        if (seen[address]) { return; }
+        seen[address] = true;
+        var entry = { url: address };
+        var label = line.querySelector('[name="name"]').value.trim().slice(0, 80);
+        if (label) { entry.name = label; }
+        out.push(entry);
+      });
+      error.textContent = "";
+      if (bad) { error.textContent = bad + " address" + (bad === 1 ? " isn't" : "es aren't") + " a link (it starts https:// or webcal://). Nothing was saved."; return; }
+      if (out.length > MAX_LINKS) { error.textContent = "At most " + MAX_LINKS + " links."; return; }
+      busy(save, "Saving…");
+      var done;
+      if (!out.length) {
+        done = kept ? call("/credentials/item/remove", { person: person.id, service: "calendar_links" }) : Promise.resolve();
+      } else {
+        done = aesKey(personKeys[person.id]).then(function (key) {
+          return seal(key, encoder.encode(JSON.stringify({ v: 1, service: "calendar_links", links: out })), "gzhub:item:" + person.id + ":calendar_links");
+        }).then(function (sealed) {
+          return call("/credentials/item", { person: person.id, service: "calendar_links",
+                                             label: out.length + " calendar" + (out.length === 1 ? "" : "s"), sealed: sealed });
+        });
+      }
+      done.then(refresh).then(function () {
+        notice = "Calendar links saved for " + person.name + " (" + out.length + "). Their devices take the change at their next check-in.";
+        render();
+      }).catch(function (err) { error.textContent = "The links weren't saved: " + err.message + "."; save.disabled = false; save.textContent = "Save links"; });
+    } } });
+    box.appendChild(el("h3", { text: "Calendar links" }));
+    box.appendChild(el("p", { class: "note", text: links.length ? links.length + " kept. Change a name or an address, remove one, or add more; then Save links."
+      : "None kept. Add a calendar's secret address here, or send them from a device." }));
+    box.appendChild(rows);
+    box.appendChild(el("p", {}, [
+      el("button", { type: "button", class: "plain", text: "Add a link", on: { click: function () {
+        var line = row({});
+        rows.appendChild(line);
+        line.querySelector('[name="name"]').focus();
+      } } }), document.createTextNode(" "), save]));
+    box.appendChild(error);
+    box.appendChild(el("p", { class: "note", text: "A link is a key to the calendar, so the list is sealed like a sign-in: you see it here once the vault is open, the hub itself can't read it." }));
+    return box;
+  }
+
   function feedsEditor(person, list, box) {
     function redraw() { box.parentNode.replaceChild(feedsEditor(person, list, box), box); }
     var rows = list.map(function (feed, index) {
@@ -358,7 +435,7 @@
     { id: "recipes", name: "Recipes", services: ["mealie"], what: "Mealie, for the Recipes tab." },
     { id: "house", name: "House", services: ["homeassistant"], what: "Home Assistant, for the House tab." },
     { id: "calendar", name: "Calendar", services: ["caldav", "calendar_links"],
-      what: "A CalDAV account, for the Calendar tab. Calendar links (a calendar's secret address) come from a device: Device hub → Send sign-ins to the hub." },
+      what: "For the Calendar tab: calendar links (a calendar's secret address, from Google, iCloud, Proton, Outlook…) and a CalDAV account. A device can send its links here too: Device hub → Send sign-ins to the hub." },
     { id: "ai", name: "AI", services: ["ai_claude", "ai_openai"], what: "The AI connection's keys: Claude, or a service that speaks OpenAI's API." },
     { id: "paper", name: "Daily paper", feeds: true, what: "This person's own news feeds. Whether the paper is on, and GZreader's own feeds, are on the Daily paper page." }
   ];
@@ -377,7 +454,7 @@
     var line = el("div", { class: "tools", "data-item": item.service }, [
       el("strong", { text: SERVICES[item.service] ? SERVICES[item.service].name : item.service }),
       el("span", { class: "note", text: item.label }),
-      (SERVICES[item.service] && SERVICES[item.service].fromDevice) ? null : el("button", { class: "plain", text: "Change", on: { click: function () {
+      el("button", { class: "plain", text: "Change", on: { click: function () {
         openItem(person, item).then(function (known) { holder.replaceChild(itemForm(person, item.service, known || {}), line); });
       } } }),
       el("button", { class: "danger", text: "Remove", on: { click: function () {
@@ -405,8 +482,22 @@
     }
     var have = category.services.filter(function (service) { return !!itemOf(person, service); });
     var free = category.services.filter(function (service) {
-      return !itemOf(person, service) && SERVICES[service] && !SERVICES[service].fromDevice && state.services.indexOf(service) >= 0;
+      return !itemOf(person, service) && SERVICES[service] && !SERVICES[service].list && state.services.indexOf(service) >= 0;
     });
+    have = have.filter(function (service) { return !SERVICES[service].list; });
+    if (category.services.indexOf("calendar_links") >= 0 && state.services.indexOf("calendar_links") >= 0) {
+      // the links: opened here in the browser, each to rename, change or remove
+      var slot = el("p", { class: "note", text: "Opening…" });
+      panel.appendChild(slot);
+      var kept = itemOf(person, "calendar_links");
+      (kept ? openItem(person, kept) : Promise.resolve({ links: [] })).then(function (payload) {
+        if (!slot.parentNode) { return; }
+        if (!payload) { slot.textContent = "The calendar links were sealed with another key and can't be opened here."; return; }
+        var links = Array.isArray(payload.links) ? payload.links.filter(function (l) { return l && typeof l.url === "string"; })
+          .map(function (l) { return { url: l.url, name: typeof l.name === "string" ? l.name : "" }; }) : [];
+        panel.replaceChild(linksEditor(person, links, !!kept), slot);
+      });
+    }
     have.forEach(function (service) { panel.appendChild(itemLine(person, itemOf(person, service), panel)); });
     if (category.one && have.length) {
       panel.appendChild(el("p", { class: "note", text: "One library at a time: to use the other kind, remove this one first." }));

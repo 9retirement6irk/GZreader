@@ -33,6 +33,9 @@ select { font: inherit; padding: 7px 9px; border: 1px solid var(--line); border-
 #vault .cat.on .dot.on { background: var(--paper); }
 #vault .panel { min-width: 0; }
 #vault .panel form.card, #vault .panel .card { margin: 10px 0 0; }
+#vault .link { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; margin: 0 0 12px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+#vault .link input { max-width: none; }
+@media (min-width: 760px) { #vault .link { grid-template-columns: minmax(120px, 1fr) minmax(0, 2.4fr) auto; align-items: center; border-bottom: 0; padding-bottom: 0; margin-bottom: 8px; } }
 #vault .panel input[type=text], #vault .panel input[type=password] { width: 100%; max-width: 520px; display: block; }
 @media (min-width: 760px) { #vault .layout { grid-template-columns: 180px minmax(0, 1fr); gap: 24px; } #vault nav.cats { flex-direction: column; } }
 #vault .tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
