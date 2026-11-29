@@ -249,18 +249,20 @@ def people_page(config, user, csrf, rows, error=None):
 
 
 def paper_page(config, user, csrf, rows, notice=None, error=None):
-    """The Daily paper page: for each person (`rows` = [(person, state, rev)]), the paper's switch and its feeds.
+    """The Daily paper page: for each person (`rows` = [(person, state, rev, how many feeds of their own)]), the paper's switch and GZreader's own feeds.
 
-    One of their own feeds shows by its name and site, never its address (some carry a key)."""
+    Their own feeds aren't here: the hub keeps those sealed (the Credentials page and their devices open them)."""
     parts = ["<h2>Daily paper</h2>",
-             '<p class="note">The news feeds each person\'s daily paper is made from. Their devices take a change at their next check-in, '
-             'and a change made on one of their devices comes here and goes on to the others. '
-             'A feed you add shows by its name and site: its address is kept, but not shown again.</p>']
+             '<p class="note">Whether each person\'s daily paper is on, and which of GZreader\'s own feeds it\'s made from. '
+             'Their devices take a change at their next check-in, and a change made on one of their devices comes here and goes on to the others.</p>'
+             '<p class="note">A person\'s own feeds are kept sealed, because a feed\'s address can carry a key: the hub stores them but can\'t read them. '
+             '%s</p>' % ('Add or change them on the <a href="%s/credentials">Credentials</a> page, or on one of their devices.' % escape(config.prefix)
+                         if user["is_admin"] else "Add or change them on one of your devices, or ask a manager.")]
     if notice:
         parts.append('<p class="ok">%s</p>' % escape(notice))
     if error:
         parts.append('<p class="err">%s</p>' % escape(error))
-    for person, state, rev in rows:
+    for person, state, rev, own in rows:
         base = "%s/paper/%d" % (config.prefix, person["id"])
         boxes, topic_now = [], None
         for feed_id, topic, name, site, off in paper.DEFAULT_FEEDS:
@@ -269,32 +271,15 @@ def paper_page(config, user, csrf, rows, notice=None, error=None):
                 topic_now = topic
             boxes.append('<label class="tick"><input type="checkbox" name="d_%s" value="1"%s> %s <span class="note">%s</span></label>'
                          % (feed_id, " checked" if paper.default_on(state, feed_id, off) else "", escape(name), escape(site)))
-        own = []
-        for n, feed in enumerate(state["feeds"], 1):
-            own.append('<label class="tick"><input type="checkbox" name="f_%d" value="1"%s> %s <span class="note">%s · %s</span></label>'
-                       % (n, " checked" if feed["on"] else "", escape(feed.get("name") or paper.site(feed["url"])),
-                          escape(paper.site(feed["url"])), escape(feed.get("topic") or paper.OWN_TOPIC)))
-        if own:
-            boxes.append('<div class="note topic">Their own feeds</div>' + "".join(own))
-        removes = "".join(
-            '<form method="post" action="%s/remove">%s<input type="hidden" name="n" value="%d"><input type="hidden" name="count" value="%d">'
-            '<button class="danger">Remove %s</button></form>'
-            % (escape(base), hidden(csrf), n, len(state["feeds"]), escape(feed.get("name") or paper.site(feed["url"])))
-            for n, feed in enumerate(state["feeds"], 1))
         parts.append(
-            '<div class="card paper" id="paper-%d"><h3>%s</h3><p class="note">%s</p>'
-            '<form method="post" action="%s/save">%s<input type="hidden" name="count" value="%d">'
+            '<div class="card paper" id="paper-%d"><h3>%s</h3><p class="note">%s %s</p>'
+            '<form method="post" action="%s/save">%s'
             '<label class="tick"><input type="checkbox" name="enabled" value="1"%s> <b>Daily paper on</b></label>%s'
-            '<p><button>Save</button></p></form>'
-            '<form method="post" action="%s/add">%s<label for="pf-%d">Add feeds</label>'
-            '<textarea id="pf-%d" name="feeds" rows="3" placeholder="https://example.com/feed.xml" autocapitalize="none" spellcheck="false"></textarea>'
-            '<p class="note">One a line: an address, <code>Name | address</code> or <code>Section | Name | address</code>. At most %d.</p>'
-            '<p><button class="plain">Add</button></p></form>%s</div>'
+            '<p><button>Save</button></p></form></div>'
             % (person["id"], escape(person_name(person)),
                "Not kept here yet: their first device to check in brings its own, or save this to set it." if not rev else "Kept here, and on their devices.",
-               escape(base), hidden(csrf), len(state["feeds"]), " checked" if state["enabled"] else "", "".join(boxes),
-               escape(base), hidden(csrf), person["id"], person["id"], paper.MAX_FEEDS,
-               ('<div class="tools">%s</div>' % removes) if removes else ""))
+               "%d of their own feed%s, sealed." % (own, "" if own == 1 else "s") if own else "None of their own feeds here.",
+               escape(base), hidden(csrf), " checked" if state["enabled"] else "", "".join(boxes)))
     return page(config, "Daily paper", "".join(parts), user, csrf)
 
 

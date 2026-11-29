@@ -20641,7 +20641,7 @@ print("The device hub: joining with a code, checking in, the name and the update
     check(lt:find("hub: joined", 1, true) and lt:find("hub: checked in", 1, true) and not lt:find(hs.token, 1, true) and not lt:find(pcode, 1, true)
         and not lt:find("SECRET", 1, true), "the log has the joining and the check-ins, but no token or code")
 
-    -- the daily paper's feeds: the same on the hub and on every device of a person
+    -- the daily paper: the same on the hub and on every device of a person; a person's own feeds never leave readable
     ;(function()
         local Daily = require("gzreader_daily")
         local Net = require("gzreader_net")
@@ -20650,67 +20650,68 @@ print("The device hub: joining with a code, checking in, the name and the update
         local FEED = "https://news.example.com/feed.xml?key=FEED-KEY-1"
         local function checkIn() local r; Hub.checkin(plugin, { force = true }, function(o) r = o end); return r end
         local function paperPage() return portal(SERVER .. "/paper") end
-        local function atHub(what, extra)
+        local function atHub(extra)
             local uid = paperPage():match('id="paper%-(%d+)"')
-            return portal("--data-urlencode 'csrf=" .. csrf() .. "' " .. (extra or "") .. " " .. SERVER .. "/paper/" .. tostring(uid) .. "/" .. what)
+            return portal("--data-urlencode 'csrf=" .. csrf() .. "' " .. (extra or "") .. " " .. SERVER .. "/paper/" .. tostring(uid) .. "/save")
         end
         local function has(list, v) for _i, x in ipairs(list or {}) do if x == v then return true end end return false end
 
         -- (the check-ins above already brought this Kindle's paper, as it was, to a hub that had none)
         local pp = paperPage()
-        check(hs.paper_rev == 1 and hs.paper_seen and pp:find("Kept here, and on their devices.", 1, true) and Hub.report(plugin).paper.state == nil,
+        local r0 = hs.paper_rev
+        check(r0 == 1 and hs.paper_seen and pp:find("Kept here, and on their devices.", 1, true) and Hub.report(plugin).paper.state == nil,
             "a Kindle set up before it joined: its daily paper went to the hub, which had none; nothing more is sent until it changes")
 
-        -- changed on the device: the hub takes it
+        -- changed on the device: the hub takes the plain part; the feeds of its own stay here (this device holds no key yet)
         plugin.store.daily = { enabled = true, off = { ars = true }, on = {}, feeds = { { url = FEED, name = "Town Crier" } } }
         local rep = Hub.report(plugin)
-        check(has(rep.changed, "paper") and rep.paper.rev == 1 and rep.paper.state.enabled == true and rep.paper.state.defaults.ars == false
-            and rep.paper.state.defaults["bbc-world"] == true and rep.paper.state.defaults.hn == false and rep.paper.state.feeds[1].url == FEED
-            and rep.paper.state.feeds[1].on == true, "the paper changed here: the next check-in carries it, marked as changed")
+        local wire = json.encode(rep)
+        check(has(rep.changed, "paper") and not has(rep.changed, "paper_feeds") and rep.paper.rev == 1 and rep.paper.state.enabled == true
+            and rep.paper.state.defaults.ars == false and rep.paper.state.defaults["bbc-world"] == true and rep.paper.state.defaults.hn == false
+            and rep.paper.state.feeds == nil and rep.paper.feeds == nil and rep.paper.key == false,
+            "the paper changed here: the next check-in carries on/off and the ticks, marked as changed")
+        check(not wire:find("FEED-KEY-1", 1, true) and not wire:find("news.example.com", 1, true) and not wire:find("Town Crier", 1, true),
+            "…and nothing of the person's own feeds: not an address, a site or a name (this device hasn't been handed their key)")
         checkIn()
         pp = paperPage()
-        check(hs.paper_rev == 2 and pp:find('name="enabled" value="1" checked', 1, true) and pp:find('name="d_ars" value="1">', 1, true)
-            and pp:find('name="d_bbc-world" value="1" checked', 1, true) and pp:find("Town Crier", 1, true) and pp:find("news.example.com", 1, true)
-            and not pp:find("FEED-KEY-1", 1, true) and not pp:find("news.example.com/feed", 1, true),
-            "the hub's Daily paper page shows it: on, the ticks, the feed by its name and site, never its address")
+        check(hs.paper_rev == 2 and hs.feeds_rev == nil and pp:find('name="enabled" value="1" checked', 1, true) and pp:find('name="d_ars" value="1">', 1, true)
+            and pp:find('name="d_bbc-world" value="1" checked', 1, true) and pp:find("None of their own feeds here.", 1, true)
+            and not pp:find("Town Crier", 1, true) and not pp:find("news.example.com", 1, true),
+            "the hub's Daily paper page shows it: on, and the ticks; of the person's own feeds it has nothing")
         check(not has(Hub.report(plugin).changed, "paper") and Hub.report(plugin).paper.state == nil, "…and it isn't sent again")
 
-        -- changed at the hub: the device takes it
-        atHub("save", "--data-urlencode 'count=1' --data-urlencode 'd_hn=1'")
-        atHub("add", "--data-urlencode 'feeds=World | Gazette | example.org/rss'")
+        -- changed at the hub: the device takes it, and keeps its own feeds
+        atHub("--data-urlencode 'd_hn=1'")
         checkIn()
         local ds = Daily.store(plugin)
-        check(hs.paper_rev == 4 and Daily.enabled(plugin) == false and ds.feeds[1].url == FEED and ds.feeds[1].enabled == false
-            and ds.feeds[2].url == "https://example.org/rss" and ds.feeds[2].name == "Gazette" and ds.feeds[2].topic == "World" and ds.feeds[2].enabled == nil
-            and Daily.defaultOn(plugin, Daily.DEFAULT_FEEDS[1]) == false and ds.on.hn == true,
-            "switched off, unticked and a feed added at the hub: the device's paper is the hub's after a check-in")
+        check(hs.paper_rev == 3 and Daily.enabled(plugin) == false and Daily.defaultOn(plugin, Daily.DEFAULT_FEEDS[1]) == false and ds.on.hn == true
+            and #ds.feeds == 1 and ds.feeds[1].url == FEED, "switched off and ticks changed at the hub: the device's paper is the hub's after a check-in, its own feeds untouched")
         check(not has(Hub.report(plugin).changed, "paper"), "…which doesn't count as a change made here")
 
         -- both sides: the device's own change wins, as with its name
-        Daily.addFeed(plugin, "https://example.net/a", "Mine")
-        atHub("save", "--data-urlencode 'enabled=1' --data-urlencode 'count=2'")
+        Daily.setDefaultOn(plugin, Daily.DEFAULT_FEEDS[1], true)
+        atHub("--data-urlencode 'enabled=1'")
         checkIn()
         pp = paperPage()
-        check(hs.paper_rev == 6 and #Daily.store(plugin).feeds == 3 and Daily.enabled(plugin) == false and pp:find("Mine", 1, true)
+        check(hs.paper_rev == 5 and Daily.enabled(plugin) == false and pp:find('name="d_bbc-world" value="1" checked', 1, true)
             and not pp:find('name="enabled" value="1" checked', 1, true), "changed on both sides: the device's paper stands, and the hub shows it")
 
         -- changed here while a check-in is on its way: the hub's isn't put over it
-        atHub("remove", "--data-urlencode 'n=3' --data-urlencode 'count=3'")
         local sent2 = Hub.report(plugin)
-        Daily.addFeed(plugin, "https://example.net/b", "Later")
-        Hub.apply(plugin, { device = {}, paper = { rev = 7, state = { enabled = true, defaults = {}, feeds = {} } } }, sent2)
-        check(hs.paper_rev == 6 and #Daily.store(plugin).feeds == 4 and has(Hub.report(plugin).changed, "paper"),
+        Daily.setDefaultOn(plugin, Daily.DEFAULT_FEEDS[2], true)
+        Hub.apply(plugin, { device = {}, paper = { rev = 6, state = { enabled = true, defaults = {} } } }, sent2)
+        check(hs.paper_rev == 5 and Daily.enabled(plugin) == false and has(Hub.report(plugin).changed, "paper"),
             "the paper changed here while a check-in was on its way: the hub's isn't put over it, and the change goes with the next one")
         checkIn()
-        check(paperPage():find("Later", 1, true) and hs.paper_rev == 8, "…and does")
+        check(paperPage():find('name="d_' .. Daily.DEFAULT_FEEDS[2].id .. '" value="1" checked', 1, true) and hs.paper_rev == 6, "…and does")
 
-        -- what the hub sends is kept to what a paper can be
-        Hub.paper_sent = Hub.paperDigest(Hub.paperState(plugin))
+        -- what the hub sends is kept to what a paper can be; readable feeds, if a hub ever sent any, aren't taken
+        Hub.report(plugin)
         Hub.apply(plugin, { device = {}, paper = { rev = 9, state = { enabled = "yes", defaults = { ars = "x", nasa = false },
-            feeds = { { url = "javascript:alert(1)" }, { url = "example.com/ok", name = "" }, { url = "example.com/ok" }, "x" } } } }, {})
+            feeds = { { url = "https://example.com/not-sealed" } } } } }, {})
         ds = Daily.store(plugin)
-        check(hs.paper_rev == 9 and #ds.feeds == 1 and ds.feeds[1].url == "https://example.com/ok" and ds.feeds[1].name == nil and Daily.enabled(plugin) == false
-            and ds.off.nasa == true, "a paper from the hub: only addresses that are ones, each once, and only yes-or-no ticks")
+        check(hs.paper_rev == 9 and #ds.feeds == 1 and ds.feeds[1].url == FEED and Daily.enabled(plugin) == false and ds.off.nasa == true,
+            "a paper from the hub: only yes-or-no ticks are taken, and no feed that didn't come sealed")
 
         -- a Kindle without Wi-Fi has no daily paper to share
         Net.usb = true
@@ -20719,9 +20720,9 @@ print("The device hub: joining with a code, checking in, the name and the update
 
         local dl = hubLog()
         local hf = io.open(WORK .. "/hub.log"); local hub_log = hf and hf:read("*a") or ""; if hf then hf:close() end
-        check(dl:find("hub: the daily paper's feeds set by the hub", 1, true) and not dl:find("FEED-KEY-1", 1, true) and not dl:find("news.example.com", 1, true)
-            and not dl:find("example.org/rss", 1, true) and not hub_log:find("FEED-KEY-1", 1, true) and not hub_log:find("example.org", 1, true),
-            "the log says the hub set the feeds; neither log has a feed's address")
+        check(dl:find("hub: the daily paper set by the hub", 1, true) and not dl:find("FEED-KEY-1", 1, true) and not dl:find("news.example.com", 1, true)
+            and not hub_log:find("FEED-KEY-1", 1, true) and not hub_log:find("news.example.com", 1, true),
+            "the log says the hub set the paper; neither log has a feed's address")
         plugin.store.daily, Net.usb = keep_daily, keep_usb
         Daily.feedsChanged()
     end)()
@@ -20839,6 +20840,87 @@ print("The device hub: joining with a code, checking in, the name and the update
         manager("/credentials/device-key", { device = dev2.id, pubkey = dev2.pubkey, epk = box.epk, wrapped = box.wrapped })
         Hub.fetchVault(plugin, nil, function(o) got = o end)
         check(got == true and (plugin.store.immich or {}).key == "immich-album-key", "…and with its own again, it signs in")
+
+        -- the person's own daily paper feeds: with their key this device seals them for the hub, and opens the hub's
+        ;(function()
+            local Daily = require("gzreader_daily")
+            local Net = require("gzreader_net")
+            local keep_daily, keep_usb = plugin.store.daily, Net.usb
+            Net.usb = nil
+            local FEED = "https://news.example.com/feed.xml?key=FEED-KEY-2"
+            local function has(list, v) for _i, x in ipairs(list or {}) do if x == v then return true end end return false end
+            local function keptAtHub()
+                local blob = hubSays().people[1].paper_feeds
+                return blob, blob and Vault.openFeeds(vault_key, me.id, blob) or nil
+            end
+            checkIn()
+            local mine_key, mine_person = Hub.vaultKey(plugin)
+            check(type(hs.box) == "table" and hs.box.wrapped == box.wrapped and mine_key == vault_key and mine_person == me.id,
+                "a check-in's answer carries this device's sealed copy of its person's key; opened with its private key, it's the person's key")
+            local f0 = hs.feeds_rev
+            check(f0 == 1 and hs.feeds_seen, "the first check-in with the key brought this device's own feeds to the hub, which had none")
+            plugin.store.daily = { enabled = true, off = {}, on = {}, feeds = { { url = FEED, name = "Town Crier" } } }
+            local rep = Hub.report(plugin)
+            local wire = json.encode(rep)
+            check(type(rep.paper.feeds) == "string" and rep.paper.feeds:match("^%x+$") and rep.paper.count == 1 and rep.paper.key == true
+                and has(rep.changed, "paper_feeds") and not wire:find("FEED-KEY-2", 1, true) and not wire:find("news.example.com", 1, true)
+                and not wire:find("Town Crier", 1, true), "its own feeds go in the check-in sealed: no address, site or name can be read in what's sent")
+            checkIn()
+            local blob, list = keptAtHub()
+            check(hs.feeds_rev == f0 + 1 and blob and not blob:find("FEED", 1, true) and list and #list == 1 and list[1].url == FEED and list[1].name == "Town Crier"
+                and list[1].on == true and portal(SERVER .. "/paper"):find("1 of their own feed, sealed.", 1, true),
+                "the hub keeps this device's list, sealed; opened with the person's key it's the list, and the hub's page only knows how many")
+            check(Hub.report(plugin).paper.feeds == nil, "…and it isn't sent again")
+
+            -- changed at the hub (the Credentials page, played here): the device opens and takes it
+            manager("/credentials/paper", { person = me.id, count = 2, sealed = Vault.sealFeeds(vault_key, me.id,
+                { { url = FEED, name = "Town Crier", on = false }, { url = "example.org/rss", name = "Gazette", topic = "World", on = true },
+                  { url = "javascript:alert(1)" }, { url = FEED } }) })
+            checkIn()
+            local ds = Daily.store(plugin)
+            check(hs.feeds_rev == f0 + 2 and #ds.feeds == 2 and ds.feeds[1].url == FEED and ds.feeds[1].enabled == false and ds.feeds[2].url == "https://example.org/rss"
+                and ds.feeds[2].name == "Gazette" and ds.feeds[2].topic == "World" and ds.feeds[2].enabled == nil,
+                "feeds changed at the hub: the device opens the sealed list and takes it (only addresses that are ones, each once)")
+            check(not has(Hub.report(plugin).changed, "paper_feeds"), "…which doesn't count as a change made here")
+
+            -- changed on the device: sealed again and taken by the hub
+            Daily.addFeed(plugin, "https://example.net/a", "Mine")
+            check(has(Hub.report(plugin).changed, "paper_feeds"), "a feed added here: marked as changed")
+            checkIn()
+            list = select(2, keptAtHub())
+            check(hs.feeds_rev == f0 + 3 and list and #list == 3 and list[3].url == "https://example.net/a" and list[3].name == "Mine" and list[1].on == false,
+                "…and the hub keeps the new sealed list")
+
+            -- a list this device can't open (sealed with another key): left alone
+            manager("/credentials/paper", { person = me.id, count = 1, sealed = Vault.sealFeeds(Spake.random(32), me.id, { { url = "https://example.com/x" } }) })
+            checkIn()
+            check(hs.feeds_rev == f0 + 3 and #Daily.store(plugin).feeds == 3, "a list sealed with another key can't be opened: this device's feeds stay as they are")
+            manager("/credentials/paper", { person = me.id, count = 3, sealed = Vault.sealFeeds(vault_key, me.id, list) })
+            checkIn()
+
+            -- changed here while a check-in is on its way: the hub's isn't put over it
+            local sent3 = Hub.report(plugin)
+            Daily.addFeed(plugin, "https://example.net/b", "Later")
+            Hub.apply(plugin, { device = {}, paper = { rev = hs.paper_rev, feeds_rev = 99, feeds = Vault.sealFeeds(vault_key, me.id, {}) } }, sent3)
+            check(hs.feeds_rev ~= 99 and #Daily.store(plugin).feeds == 4, "feeds changed here while a check-in was on its way: the hub's list isn't put over them")
+
+            -- the key taken back (the device moved to someone else): nothing of its feeds is sent
+            local keep_box = hs.box
+            Hub.apply(plugin, { device = {}, vault = { rev = hs.vault.rev, key = false } }, {})
+            rep = Hub.report(plugin)
+            check(hs.box == nil and Hub.vaultKey(plugin) == nil and rep.paper.feeds == nil and rep.paper.key == false and not has(rep.changed, "paper_feeds"),
+                "without its person's key, a device sends nothing of its own feeds, changed or not")
+            hs.box = keep_box
+
+            local dl2 = hubLog()
+            local hf2 = io.open(WORK .. "/hub.log"); local hub_log2 = hf2 and hf2:read("*a") or ""; if hf2 then hf2:close() end
+            check(dl2:find("hub: the daily paper's own feeds set by the hub", 1, true) and dl2:find("own feeds from the hub couldn't be opened", 1, true)
+                and not dl2:find("FEED-KEY-2", 1, true) and not dl2:find("example.org/rss", 1, true) and not dl2:find("news.example.com", 1, true)
+                and not hub_log2:find("FEED-KEY-2", 1, true) and not hub_log2:find("example.org", 1, true) and not hub_log2:find("news.example.com", 1, true),
+                "the log says the hub set the feeds and that one list couldn't be opened; neither log has a feed's address")
+            plugin.store.daily, Net.usb = keep_daily, keep_usb
+            Daily.feedsChanged()
+        end)()
 
         -- the other way: this device sends sign-ins it has to the hub, the ticked ones, sealed with its person's key
         local keep_mealie = plugin.store.mealie

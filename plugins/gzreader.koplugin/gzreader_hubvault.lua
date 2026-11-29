@@ -166,6 +166,23 @@ function Vault.openItem(vault_key, person_id, item)
     return data
 end
 
+--- A person's own daily paper feeds ({ { url, name, topic, on } }), sealed
+--- under their vault key as the hub keeps them, and opened again (nil when
+--- it can't be, or isn't a list).
+function Vault.sealFeeds(vault_key, person_id, feeds)
+    local Json = require("gzreader_json")
+    return S.seal(vault_key, Json.encode(Json.list(feeds)), "gzhub:paper:" .. tostring(person_id))
+end
+
+function Vault.openFeeds(vault_key, person_id, sealed)
+    if type(sealed) ~= "string" then return nil end
+    local plain = S.open(vault_key, sealed, "gzhub:paper:" .. tostring(person_id))
+    if not plain then return nil end
+    local ok, list = pcall(require("gzreader_json").decode, plain)
+    if not ok or type(list) ~= "table" then return nil end
+    return list
+end
+
 -- The other side (what the Credentials page does), for tests and for a
 -- device handing a key on later.
 

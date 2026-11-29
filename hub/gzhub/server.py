@@ -92,6 +92,7 @@ class Hub:
         self.logins = auth.Attempts(limit=5, wait=60)
         self.codes = auth.Attempts(limit=10, wait=60)
         self.games = games.Games(self.db)
+        paper.scrub(self.db)
         self.log = lambda line: print(line, file=sys.stderr, flush=True)
 
     def serve(self):
@@ -282,7 +283,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             match = re.fullmatch(r"/devices/(\d+)/(rename|auto-update|remove|move)", path)
             if match:
                 return self.device_action(user, session, int(match.group(1)), match.group(2), data)
-            match = re.fullmatch(r"/paper/(\d+)/(save|add|remove)", path)
+            match = re.fullmatch(r"/paper/(\d+)/(save)", path)
             if match:
                 return self.paper_action(user, session, int(match.group(1)), match.group(2), data)
             if user["is_admin"]:
@@ -456,71 +457,58 @@ class RequestHandler(BaseHTTPRequestHandler):
     def paper_page(self, user, session, status=200, notice=None, error=None):
         db = self.hub.db
         people = db.people() if user["is_admin"] else [db.user(user["id"])]
-        rows = [(person, ) + self.paper_of(person["id"]) for person in people]
+        rows = [(person, ) + self.paper_of(person["id"]) + (db.paper_feeds(person["id"])[1], ) for person in people]
         return self.reply(status, pages.paper_page(self.hub.config, user, session["csrf"], rows, notice, error))
 
     def paper_action(self, user, session, person_id, action, data):
         db = self.hub.db
         person = db.user(person_id)
-        if not person or not (user["is_admin"] or person_id == user["id"]):
+        if not person or not (user["is_admin"] or person_id == user["id"]) or action != "save":
             return self.paper_page(user, session, 404, error="There's no such person.")
-        notice = None
         with db.lock:
             state, _rev = self.paper_of(person_id)
-            if action == "save":
-                state["enabled"] = data.get("enabled") == "1"
-                for feed_id, _topic, _name, _site, _off in paper.DEFAULT_FEEDS:
-                    state["defaults"][feed_id] = data.get("d_" + feed_id) == "1"
-                # (a page that's out of date doesn't untick the wrong ones)
-                if data.get("count", "").isdigit() and int(data["count"]) == len(state["feeds"]):
-                    for n, feed in enumerate(state["feeds"], 1):
-                        feed["on"] = data.get("f_%d" % n) == "1"
-                notice = "Saved. %s's devices take it at their next check-in." % pages.person_name(person)
-            elif action == "add":
-                entries, bad = paper.parse_lines(data.get("feeds"))
-                have = {feed["url"] for feed in state["feeds"]}
-                added = 0
-                for entry in entries:
-                    if entry["url"] in have or len(state["feeds"]) >= paper.MAX_FEEDS:
-                        bad += 1
-                        continue
-                    have.add(entry["url"])
-                    state["feeds"].append(entry)
-                    added += 1
-                notice = "%d feed%s added%s." % (added, "" if added == 1 else "s",
-                                                 (", %d line%s not (not an address, there already, or past the %d a paper takes)"
-                                                  % (bad, "" if bad == 1 else "s", paper.MAX_FEEDS)) if bad else "")
-            elif action == "remove":
-                n = int(data["n"]) if data.get("n", "").isdigit() else 0
-                if not (data.get("count", "").isdigit() and int(data["count"]) == len(state["feeds"]) and 1 <= n <= len(state["feeds"])):
-                    return self.paper_page(user, session, 400, error="The page was out of date. Try again.")
-                del state["feeds"][n - 1]
-                notice = "Removed."
+            state["enabled"] = data.get("enabled") == "1"
+            for feed_id, _topic, _name, _site, _off in paper.DEFAULT_FEEDS:
+                state["defaults"][feed_id] = data.get("d_" + feed_id) == "1"
             db.set_paper(person_id, json.dumps(paper.clean(state), sort_keys=True))
         self.hub.log("paper: a person's daily paper was changed at the hub")
-        return self.paper_page(user, session, notice=notice)
+        return self.paper_page(user, session, notice="Saved. %s's devices take it at their next check-in." % pages.person_name(person))
 
     def paper_checkin(self, dev, data, changed):
         """The daily paper's part of a check-in: what the answer carries, or None.
 
-        A device sends `paper: { rev, state? }`. Its state is taken when it
-        says it changed there ("paper" in `changed`), or when the hub has
-        none for this person yet (a Kindle that was set up before it
-        joined). Otherwise, if the hub's is another rev than the device
-        has, the hub's goes back.
+        A device sends `paper: { rev, feeds_rev, key, state?, feeds?, count? }`.
+        The plain part (`state`) is taken when the device says it changed
+        there ("paper" in `changed`) or the hub has none for this person;
+        otherwise the hub's goes back when the device's `rev` is another.
+        The person's own feeds (`feeds`: sealed under their vault key, which
+        the hub can't open) go the same way under "paper_feeds" and
+        `feeds_rev`, and only to and from a device that holds the key.
         """
         sent = data.get("paper")
         if not isinstance(sent, dict):
             return None  # (a GZreader from before this)
         db = self.hub.db
         with db.lock:
-            text, rev = db.paper(dev["user_id"])
+            answer = {}
+            _text, rev = db.paper(dev["user_id"])
             state = paper.clean(sent.get("state")) if "state" in sent else None
             if state is not None and ("paper" in changed or rev == 0):
-                return {"rev": db.set_paper(dev["user_id"], json.dumps(state, sort_keys=True))}
-            if rev and sent.get("rev") != rev:
-                return {"rev": rev, "state": self.paper_of(dev["user_id"])[0]}
-            return {"rev": rev}
+                rev = db.set_paper(dev["user_id"], json.dumps(state, sort_keys=True))
+            elif rev and sent.get("rev") != rev:
+                answer["state"] = self.paper_of(dev["user_id"])[0]
+            answer["rev"] = rev
+            holder = db.device_key(dev["id"])
+            has_key = bool(holder and holder["wrapped"])
+            sealed, _count, feeds_rev = db.paper_feeds(dev["user_id"])
+            theirs = sent.get("feeds")
+            count = sent.get("count") if isinstance(sent.get("count"), int) and not isinstance(sent.get("count"), bool) else 0
+            if has_key and is_hex(theirs, 29, paper.SEALED_LIMIT) and ("paper_feeds" in changed or feeds_rev == 0):
+                feeds_rev = db.set_paper_feeds(dev["user_id"], theirs, max(0, min(count, paper.MAX_FEEDS)))
+            elif has_key and sent.get("key") is True and feeds_rev and sent.get("feeds_rev") != feeds_rev:
+                answer["feeds"] = sealed
+            answer["feeds_rev"] = feeds_rev
+            return answer
 
     def device_action(self, user, session, device_id, action, data):
         db = self.hub.db
@@ -588,6 +576,14 @@ class RequestHandler(BaseHTTPRequestHandler):
             rev = db.put_vault_item(person["id"], data["service"], label, data["sealed"])
             self.hub.log("vault: a sign-in was saved (%s)" % data["service"])
             return self.json(200, {"rev": rev})
+        if path == "/credentials/paper":
+            # a person's own daily paper feeds, sealed in the browser under their vault key
+            count = data.get("count") if isinstance(data.get("count"), int) and not isinstance(data.get("count"), bool) else -1
+            if not person or not is_hex(data.get("sealed"), 29, paper.SEALED_LIMIT) or not 0 <= count <= paper.MAX_FEEDS or not db.person_key(person["id"]):
+                return self.json(400, {"error": "bad_request"})
+            rev = db.set_paper_feeds(person["id"], data["sealed"], count)
+            self.hub.log("paper: a person's own feeds were changed at the hub")
+            return self.json(200, {"rev": rev})
         if path == "/credentials/item/remove":
             if not person or data.get("service") not in VAULT_SERVICES:
                 return self.json(400, {"error": "bad_request"})
@@ -610,6 +606,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                 theirs.append({"id": dev["id"], "name": dev["name"], "pubkey": key["pubkey"] if key else None,
                                "fingerprint": fingerprint(key["pubkey"]) if key else None, "has_key": bool(key and key["wrapped"])})
             people.append({"id": person["id"], "name": pages.person_name(person), "wrapped": db.person_key(person["id"]), "devices": theirs,
+                           "paper_feeds": db.paper_feeds(person["id"])[0],
                            "items": [{"service": item["service"], "label": item["label"], "sealed": item["sealed"], "rev": item["rev"]}
                                      for item in db.vault_items(person["id"])]})
         return {"vault": {"salt": vault["salt"], "iterations": vault["iterations"], "proof": vault["proof"]} if vault else None,
@@ -735,7 +732,10 @@ class RequestHandler(BaseHTTPRequestHandler):
 
     def vault_summary(self, dev):
         key = self.hub.db.device_key(dev["id"])
-        return {"rev": self.hub.db.vault_rev(dev["user_id"]), "key": bool(key and key["wrapped"])}
+        handed = bool(key and key["wrapped"])
+        # (`box`: the device's own sealed copy of its person's key, so it can seal and open their daily paper feeds)
+        return {"rev": self.hub.db.vault_rev(dev["user_id"]), "key": handed, "person": dev["user_id"],
+                "box": {"epk": key["epk"], "wrapped": key["wrapped"]} if handed else None}
 
     def api_enrol(self, data):
         if self.hub.codes.blocked("enrol"):

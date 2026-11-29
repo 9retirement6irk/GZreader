@@ -203,7 +203,8 @@ def main():
         opened = page.evaluate(DEVICE_JS, [private, public, got])
         check(got["items"][0]["rev"] == 2 and opened["immich"]["key"] == SECRET2, "changed: a higher number, and the device opens the new key")
         _s, seen = Client(port).api("/api/v1/checkin", {"battery": 50}, mine["token"])
-        check(seen["vault"] == {"rev": 2, "key": True}, "the device's next check-in says there's something newer")
+        check(seen["vault"]["rev"] == 2 and seen["vault"]["key"] is True and seen["vault"]["box"]["wrapped"] == got["key"]["wrapped"],
+              "the device's next check-in says there's something newer, and carries its sealed copy of the key")
 
         # a device that joins (or sends its key) later
         private2, public2 = page.evaluate(NEW_KEY_JS)
@@ -298,8 +299,59 @@ def main():
         line.get_by_text("Remove", exact=True).click()
         line.wait_for(state="detached")
 
+        # a person's own daily paper feeds: typed here, sealed here, and all the hub gets is the sealed list
+        card = page.locator('.card[data-person="%d"]' % me)
+        closed = card.locator('[data-feeds-closed="%d"]' % me)
+        check("none kept here" in closed.inner_text(), "Daily paper feeds: none kept for me yet")
+        closed.get_by_text("Open", exact=True).click()
+        editor = page.locator('[data-feeds="%d"]' % me)
+        editor.wait_for()
+        feed = "https://news.example.com/feed.xml?key=FEED-KEY-7"
+        editor.locator("textarea").fill("Local | Town Crier | %s\nexample.org/rss\nnot one\n%s" % (feed, feed))
+        editor.get_by_text("Save feeds").click()
+        said = notice("Feeds saved for will")
+        check("(2 added)" in said and "2 lines not added" in said, "two feeds saved; the line that isn't an address and the one given twice are counted")
+        blob = hub.db.paper_feeds(me)
+        check(blob[1] == 2 and blob[2] == 1 and re.fullmatch(r"[0-9a-f]+", blob[0]) and "FEED-KEY-7" not in blob[0], "the hub holds a sealed list, and that there are 2")
+        raw = b""
+        for name in os.listdir(tmp.name):
+            if name.startswith("hub.sqlite3"):
+                with open(os.path.join(tmp.name, name), "rb") as handle:
+                    raw += handle.read()
+        check(len(raw) > 1000 and b"FEED-KEY-7" not in raw and b"news.example.com" not in raw and b"Town Crier" not in raw
+              and "FEED-KEY-7" not in "\n".join(log) and "news.example.com" not in "\n".join(log),
+              "nothing of a feed can be read in the hub's database files or its log: not the address, the site or the name")
+        closed = page.locator('.card[data-person="%d"] [data-feeds-closed="%d"]' % (me, me))
+        check("kept sealed" in closed.inner_text() and "Town Crier" not in page.inner_text("#vault"), "the page shows them only when opened")
+        closed.get_by_text("Open", exact=True).click()
+        editor = page.locator('[data-feeds="%d"]' % me)
+        editor.wait_for()
+        text = editor.inner_text()
+        check("Town Crier" in text and "news.example.com · Local" in text and "example.org · Your feeds" in text and "FEED-KEY-7" not in text,
+              "opened: each feed by its name, site and section; the address isn't shown again")
+        editor.locator('[data-feed="0"] input[type="checkbox"]').uncheck()
+        editor.locator('[data-feed="1"]').get_by_text("Remove", exact=True).click()
+        editor = page.locator('[data-feeds="%d"]' % me)
+        editor.get_by_text("Save feeds").click()
+        page.locator('[data-feeds="%d"]' % me).wait_for(state="detached")
+        check(hub.db.paper_feeds(me)[1:] == (1, 2), "unticked and removed: saved as a new sealed list")
+        if shutil.which("luajit") and os.path.exists(os.path.join(plugin, "gzreader_hubvault.lua")):
+            # GZreader's own code, with the Kindle's key pair from above, opens the list this browser sealed
+            dump = os.path.join(tmp.name, "kindle-vault.json")
+            sealed_file = os.path.join(tmp.name, "kindle-feeds.hex")
+            with open(dump, "w") as handle:
+                json.dump(vault_of(kindle["token"]), handle)
+            with open(sealed_file, "w") as handle:
+                handle.write(hub.db.paper_feeds(me)[0])
+            out = subprocess.run(["luajit", side, plugin, "feeds", kpriv, kpub, dump, sealed_file], capture_output=True, text=True)
+            os.remove(dump)
+            os.remove(sealed_file)
+            opened_list = json.loads(out.stdout) if out.stdout.startswith("[") else None
+            check(opened_list == [{"url": feed, "on": False, "name": "Town Crier", "topic": "Local"}],
+                  "GZreader's own code opens the list the browser sealed " + (out.stdout + out.stderr)[:160])
+
         # removing
-        page.locator('.card[data-person="%d"]' % me).get_by_text("Remove", exact=True).click()
+        page.locator('.card[data-person="%d"] [data-item="immich"]' % me).get_by_text("Remove", exact=True).click()
         page.locator('.card[data-person="%d"] [data-item="immich"]' % me).wait_for(state="detached")
         check("stay connected" in notice("Removed from the hub") and vault_of(mine["token"])["items"] == [], "Remove takes the sign-in off the hub")
 
