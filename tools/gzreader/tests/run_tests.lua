@@ -21010,6 +21010,7 @@ print("The device hub: joining with a code, checking in, the name and the update
         plugin.store.mealie = keep_mealie
 
         -- the AI connection's keys are sign-ins the hub can keep too
+        local function has_name(list, v) for _i, x in ipairs(list or {}) do if x == v then return true end end return false end
         local AI = require("gzreader_ai")
         local ai = AI.settings(plugin)
         local keep_ai = { ck = ai.claude.key, cm = ai.claude.model, ou = ai.openai.url, ok = ai.openai.key, om = ai.openai.model }
@@ -21026,6 +21027,19 @@ print("The device hub: joining with a code, checking in, the name and the update
             "a Claude key kept at the hub: the device takes it, and AI is set up as if the key had been typed")
         check(ai.openai.key == nil and last.failed[1] == "AI (online service)",
             "a key for a service at a plain http address out on the internet isn't taken: a key only goes to HTTPS or this network")
+        -- removed here afterwards: a check-in by itself leaves it so; Check in now brings it back
+        manager("/credentials/item/remove", { person = me.id, service = "mealie" }) -- (its address isn't a server here)
+        ai.claude.key = nil
+        checkIn()
+        check(ai.claude.key == nil, "the key removed on the device: a check-in the device makes by itself doesn't put it back")
+        local told_back = #told
+        Hub.fetchVault(plugin, { force = true }, function(o) got = o end)
+        check(got == true and ai.claude.key == "CLAUDE-HUB-KEY" and has_name(told[#told].connected, "AI (Claude)") and #told == told_back + 1
+            and not has_name(told[#told].connected, "Photos"),
+            "…Check in now does: what the hub keeps and the device no longer has is taken again, and nothing else is signed in to again")
+        check(Hub.hasSignIn(plugin, { service = "grimmory", server = "https://books.example.com", username = "u", password = "p" }) == nil
+            and Hub.hasSignIn(plugin, { service = "ai_claude", key = "CLAUDE-HUB-KEY" }) == true and Hub.hasSignIn(plugin, { service = "ai_claude", key = "another" }) == false,
+            "(Books with Grimmory can't be compared: no password is kept here)")
         manager("/credentials/item", { person = me.id, service = "ai_openai", label = "ai.example.com",
             sealed = Vault.sealItem(vault_key, me.id, { v = 1, service = "ai_openai", server = "ai.example.com/v1/", key = "OPENAI-HUB-KEY", model = " small " }) })
         checkIn()

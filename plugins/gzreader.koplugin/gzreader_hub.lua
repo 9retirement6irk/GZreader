@@ -500,6 +500,13 @@ local function sameAsNow(plugin, d)
     if d.service == "memos" then return at(s.memos, d.server, "token", d.token) end
     if d.service == "mealie" then return at(s.mealie, d.server, "token", d.token) end
     if d.service == "homeassistant" then return at(s.homeassistant, d.server, "token", d.token) end
+    if d.service == "bookorbit" then
+        return type(s.bookorbit) == "table" and type(d.api_key) == "string" and s.bookorbit.api_key == d.api_key
+            and type(s.server) == "string" and type(d.server) == "string" and host(s.server):gsub("/+$", "") == host(d.server):gsub("/+$", "")
+    end
+    if d.service == "caldav" then
+        return at(s.caldav, d.server, "password", d.password) and s.caldav.username == d.username
+    end
     if d.service == "ai_claude" or d.service == "ai_openai" then
         local ai = require("gzreader_ai").settings(plugin)
         local function same(a, b) return (a or "") == (type(b) == "string" and b or "") end
@@ -531,6 +538,14 @@ function Hub.takeAiKey(plugin, d)
     end
     plugin:save()
     return true
+end
+
+--- Is this device signed in with exactly the sign-in `d` from the hub? nil
+--- for a service where that can't be told (Books with Grimmory: no
+--- password is kept here to compare).
+function Hub.hasSignIn(plugin, d)
+    if type(d) ~= "table" or d.service == "grimmory" then return nil end
+    return sameAsNow(plugin, d)
 end
 
 --- Sign in to one service with what the hub kept (`d` = { service, server, … },
@@ -605,9 +620,17 @@ function Hub.fetchVault(plugin, opts, on_done)
         for _i, item in ipairs(type(data.items) == "table" and data.items or {}) do
             local rev = tonumber(item.rev) or 0
             if rev > newest then newest = rev end
-            if done[item.service] ~= rev and (opts.force or failed[item.service] ~= rev) then
+            local take = done[item.service] ~= rev and (opts.force or failed[item.service] ~= rev)
+            local opened
+            if not take and opts.force and done[item.service] == rev then
+                -- asked for by hand: one taken before that's no longer what this device has (disconnected or
+                -- changed here since) is taken again. Not by itself: a service disconnected here stays so.
+                opened = Vault().openItem(vault_key, data.person, item)
+                take = opened ~= nil and Hub.hasSignIn(plugin, opened) == false
+            end
+            if take then
                 local name = Hub.SERVICE_NAMES[item.service] or tostring(item.service)
-                local opened = Vault().openItem(vault_key, data.person, item)
+                opened = opened or Vault().openItem(vault_key, data.person, item)
                 local ok, why = false, "couldn't be opened"
                 if opened then ok, why = Hub.signIn(plugin, opened) end
                 if ok then
