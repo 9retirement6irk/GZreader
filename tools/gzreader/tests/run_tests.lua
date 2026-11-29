@@ -20641,6 +20641,144 @@ print("The device hub: joining with a code, checking in, the name and the update
     check(lt:find("hub: joined", 1, true) and lt:find("hub: checked in", 1, true) and not lt:find(hs.token, 1, true) and not lt:find(pcode, 1, true)
         and not lt:find("SECRET", 1, true), "the log has the joining and the check-ins, but no token or code")
 
+    -- sign-ins kept at the hub, which it can't read: this device opens them with its own key and signs in
+    ;(function()
+        local Vault = require("gzreader_hubvault")
+        local Spake = require("gzreader_spake")
+        local Immich = require("gzreader_immich")
+        local SleepMode = require("gzsleepmode")
+        local IP = PORT + 35
+        local IMMICH = "http://127.0.0.1:" .. IP
+        os.execute("python3 -I " .. PLUGIN .. "/../../tools/gzreader/emulator/demo/mock_immich.py " .. IP
+            .. " > " .. WORK .. "/hub-immich.log 2>&1 & echo $! > " .. WORK .. "/hub-immich.pid")
+        for _try = 1, 50 do
+            local pp = io.popen("curl -s -o /dev/null -w '%{http_code}' " .. IMMICH .. "/__state"); local cc = pp:read("*a"); pp:close()
+            if cc == "200" then break end
+            socket.sleep(0.2)
+        end
+        SleepMode.IMMICH_DIR = WORK .. "/hub-immich-pics"
+        local keep = { immich = plugin.store.immich, memos = plugin.store.memos, announce = Hub.announce, reader = package.loaded["apps/reader/readerui"],
+            sched = UI.scheduled, timer = Hub.vault_timer }
+        plugin.store.immich, plugin.store.memos = nil, nil
+        local told = {}
+        Hub.announce = function(r) told[#told + 1] = r end
+        -- the manager's browser, played here: JSON to the Credentials page's routes
+        local function manager(route, payload)
+            local hb = io.open(WORK .. "/hub-body.json", "w"); hb:write(json.encode(payload)); hb:close()
+            local out = portal("-H 'Content-Type: application/json' -H 'X-CSRF-Token: " .. csrf() .. "' --data-binary @'" .. WORK .. "/hub-body.json' " .. SERVER .. route)
+            return json.decode(out) or {}
+        end
+        local function hubSays() return json.decode(portal(SERVER .. "/credentials/data")) or {} end
+        local function fetches()
+            local lf = io.open(WORK .. "/hub.log"); local t = lf and lf:read("*a") or ""; if lf then lf:close() end
+            local count = 0
+            for _m in t:gmatch("GET /api/v1/vault 200") do count = count + 1 end
+            return count
+        end
+        local function checkIn() local r; Hub.checkin(plugin, { force = true }, function(o) r = o end); return r end
+
+        -- the key pair
+        local rep2 = Hub.report(plugin)
+        local has_priv = false
+        for _i, pth in ipairs(require("gzreader_secrets").PATHS) do if pth[1] == "hub" and pth[2] == "priv" then has_priv = true end end
+        check(Vault.available() and #tostring(hs.priv) == 64 and #tostring(hs.pub) == 130 and rep2.pubkey == hs.pub and Vault.publicOf(hs.priv) == hs.pub and has_priv,
+            "joining made a key pair: the public half goes with each check-in, the private half is kept with the sign-ins")
+        check(not json.encode(rep2):find(hs.priv, 1, true), "…and never sent")
+        checkIn()
+        local me = hubSays().people[1]
+        local dev2 = me.devices[1]
+        check(dev2.pubkey == hs.pub and dev2.fingerprint == Hub.keyName(plugin) and Hub.keyName(plugin):match("^%x%x%x%x%-%x%x%x%x$"),
+            "the hub has this device's public key, under the same short name the device shows (" .. tostring(Hub.keyName(plugin)) .. ")")
+
+        -- a vault, a sign-in for this person, but no key handed to this device yet
+        local vault_key = Spake.random(32)
+        manager("/credentials/start", { salt = string.rep("0a", 16), iterations = 600000, proof = string.rep("5e", 39) })
+        manager("/credentials/person-key", { person = me.id, wrapped = Spake.seal(Spake.random(32), vault_key, "gzhub:person:" .. me.id) })
+        local saved = manager("/credentials/item", { person = me.id, service = "immich", label = "photos",
+            sealed = Vault.sealItem(vault_key, me.id, { v = 1, service = "immich", server = IMMICH, key = "immich-test-key" }) })
+        local got, reason
+        Hub.fetchVault(plugin, nil, function(o, w) got, reason = o, w end)
+        check(saved.rev == 1 and got == false and reason == "no_key" and checkIn() == true and plugin.store.immich == nil,
+            "a sign-in at the hub, but this device hasn't been handed its person's key: nothing to open, nothing changes")
+
+        -- handed the key: the next check-in signs in
+        local fetched0 = fetches()
+        local box = Vault.sealKey(vault_key, dev2.pubkey, dev2.id)
+        manager("/credentials/device-key", { device = dev2.id, pubkey = dev2.pubkey, epk = box.epk, wrapped = box.wrapped })
+        checkIn()
+        local im = plugin.store.immich or {}
+        check(im.server == IMMICH and im.key == "immich-test-key" and im.user == "Will" and #(im.albums or {}) == 3,
+            "handed the key: the next check-in fetches the sign-in, opens it and connects Photos as if it had been typed")
+        check(hs.vault.rev == 1 and hs.vault.done.immich == 1 and #told == 1 and told[1].connected[1] == "Photos" and #told[1].failed == 0 and fetches() == fetched0 + 1,
+            "…the reader is told, and the device remembers which sign-in it has")
+        checkIn()
+        check(fetches() == fetched0 + 1 and #told == 1, "nothing newer at the hub: nothing is fetched again")
+
+        -- changed at the hub: picked up
+        manager("/credentials/item", { person = me.id, service = "immich", label = "photos",
+            sealed = Vault.sealItem(vault_key, me.id, { v = 1, service = "immich", server = IMMICH, key = "immich-album-key" }) })
+        checkIn()
+        check((plugin.store.immich or {}).key == "immich-album-key" and hs.vault.done.immich == 2 and #told == 2, "the sign-in changed at the hub: the device picks the new one up")
+
+        -- one that doesn't work: said once, not tried again by itself, tried again when asked
+        manager("/credentials/item", { person = me.id, service = "memos", label = "memos",
+            sealed = Vault.sealItem(vault_key, me.id, { v = 1, service = "memos", server = "http://127.0.0.1:1", token = "MEMOS-HUB-TOKEN" }) })
+        checkIn()
+        check(#told == 3 and told[3].failed[1] == "Notes" and #told[3].connected == 0 and hs.vault.failed.memos == 3 and plugin.store.memos == nil
+            and (plugin.store.immich or {}).key == "immich-album-key", "a sign-in that doesn't work: said so, and the others are left alone")
+        checkIn()
+        Hub.fetchVault(plugin, nil, function(o) got = o end)
+        check(#told == 3 or (#told == 4 and #told[4].failed == 0 and #told[4].connected == 0), "…it isn't tried again by itself")
+        Hub.fetchVault(plugin, { force = true }, function(o, _w, r) got, reason = o, r end)
+        check(got == true and reason and reason.failed[1] == "Notes", "…but it is when asked for (Check in now)")
+
+        -- never while a book is open; not when switched off; not with a key sealed for another device
+        hs.vault.rev = 0; hs.vault.done.immich = nil
+        plugin.store.immich = nil
+        package.loaded["apps/reader/readerui"] = { instance = {} }
+        UI.scheduled = {}; Hub.vault_timer = nil
+        Hub.fetchVault(plugin, nil, function(o, w) got, reason = o, w end)
+        local timers = 0
+        for _f, sec in pairs(UI.scheduled) do if sec == Hub.VAULT_RETRY then timers = timers + 1 end end
+        check(got == false and reason == "reading" and plugin.store.immich == nil and timers == 1, "a book is open: not now, and it looks again in a minute")
+        package.loaded["apps/reader/readerui"] = { instance = nil }
+        UI.scheduled = {}; Hub.vault_timer = nil
+        hs.vault_off = true
+        Hub.fetchVault(plugin, nil, function(o, w) got, reason = o, w end)
+        check(got == false and reason == "off" and checkIn() == true and plugin.store.immich == nil, "Sign-ins from the hub switched off: none are taken")
+        hs.vault_off = nil
+        local wrong = Vault.sealKey(vault_key, dev2.pubkey, dev2.id + 100)
+        manager("/credentials/device-key", { device = dev2.id, pubkey = dev2.pubkey, epk = wrong.epk, wrapped = wrong.wrapped })
+        Hub.fetchVault(plugin, nil, function(o, w) got, reason = o, w end)
+        check(got == false and reason == "locked" and plugin.store.immich == nil, "a key sealed for another device: it can't be opened, nothing changes")
+        manager("/credentials/device-key", { device = dev2.id, pubkey = dev2.pubkey, epk = box.epk, wrapped = box.wrapped })
+        Hub.fetchVault(plugin, nil, function(o) got = o end)
+        check(got == true and (plugin.store.immich or {}).key == "immich-album-key", "…and with its own again, it signs in")
+
+        -- Settings, and what's written down
+        local rows2, key_row, take_row = Hub.settingsItems(plugin), nil, nil
+        for _i, r in ipairs(rows2) do
+            if r.text == "This device's key" then key_row = r end
+            if r.text == "Sign-ins from the hub" then take_row = r end
+        end
+        check(key_row and key_row.mandatory_func() == Hub.keyName(plugin) and take_row and take_row.checked_func() == true,
+            "Settings → Device hub shows this device's key name and a switch for taking sign-ins from the hub")
+        local dl = hubLog()
+        local hf = io.open(WORK .. "/hub.log"); local hub_log = hf and hf:read("*a") or ""; if hf then hf:close() end
+        check(dl:find("hub: signed in from the hub's sign-ins: immich", 1, true) and dl:find("hub: a sign-in from the hub didn't work: memos", 1, true)
+            and not dl:find("immich-test-key", 1, true) and not dl:find("immich-album-key", 1, true) and not dl:find("MEMOS-HUB-TOKEN", 1, true)
+            and not dl:find(hs.priv, 1, true) and not dl:find(Spake.hex(vault_key), 1, true)
+            and not hub_log:find("immich-", 1, true) and not hub_log:find("MEMOS-HUB-TOKEN", 1, true),
+            "the device's log names the services; neither it nor the hub's log has a key, a token or the private key")
+
+        os.execute("kill $(cat '" .. WORK .. "/hub-immich.pid') 2>/dev/null")
+        os.execute("rm -rf '" .. SleepMode.IMMICH_DIR .. "'")
+        SleepMode.IMMICH_DIR = nil
+        pcall(Immich.disconnect, plugin)
+        plugin.store.immich, plugin.store.memos, Hub.announce = keep.immich, keep.memos, keep.announce
+        package.loaded["apps/reader/readerui"], UI.scheduled, Hub.vault_timer = keep.reader, keep.sched, keep.timer
+    end)()
+
     -- taken out at the hub: the device notices and forgets it
     act(hs.id, "remove")
     Hub.checkin(plugin, { force = true }, function(o, w) done, why = o, w end)

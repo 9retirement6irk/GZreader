@@ -122,8 +122,17 @@ The portal's **Credentials** page (managers only) keeps the sign-ins of a
 person's services at the hub: Books (Grimmory or BookOrbit), Notes (Memos),
 Photos (Immich), Recipes (Mealie), House (Home Assistant) and Calendar
 (CalDAV). Every device of that person picks them up, and picks up a change
-when you make one. *(The hub's side is here; devices pick them up from the
-GZreader version that says so in its changelog.)*
+when you make one.
+
+On the device: at a check-in the hub says when there's something newer; the
+device fetches it, opens it with its own key and signs in to each service
+as if you had typed the sign-in on the setup page. A message says what was
+connected ("From your hub: signed in to Photos."). It never does this while
+a book is open (it waits and looks again every minute), and a sign-in that
+doesn't work is reported once and not tried again until you change it at
+the hub or press *Check in now*. Settings → Accounts and services → Device
+hub has **Sign-ins from the hub** (on unless you turn it off: off keeps
+what the device has and takes nothing) and **This device's key**.
 
 **The hub can't read them.** They're encrypted in your browser before
 they're saved:
