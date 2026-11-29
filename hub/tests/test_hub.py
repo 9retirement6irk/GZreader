@@ -734,6 +734,26 @@ class Vault(HubCase):
         self.assertIn("vault: a sign-in was sent by a device (immich)", text)
         self.assertNotIn(SEALED, text)
 
+    def test_one_library_at_a_time(self):
+        self.start()
+        self.call("/credentials/person-key", {"person": self.me, "wrapped": SEALED})
+        kinds = lambda: sorted(item["service"] for item in self.hub.db.vault_items(self.me))  # noqa: E731
+        self.call("/credentials/item", {"person": self.me, "service": "bookorbit", "label": "books.example.com", "sealed": SEALED})
+        self.call("/credentials/item", {"person": self.me, "service": "memos", "label": "notes.example.com", "sealed": SEALED})
+        self.assertEqual(kinds(), ["bookorbit", "memos"])
+        # saving the other kind of Books takes the first away, and nothing else
+        self.assertEqual(self.call("/credentials/item", {"person": self.me, "service": "grimmory", "label": "books.example.com", "sealed": SEALED})[0], 200)
+        self.assertEqual(kinds(), ["grimmory", "memos"])
+        # a device: the other kind counts as "the hub has one"; told to replace, it takes its place
+        token = self.enrol(pubkey=PUB)[1]["token"]
+        dev = self.hub.db.devices()[0]["id"]
+        self.call("/credentials/device-key", {"device": dev, "pubkey": PUB, "epk": PUB, "wrapped": SEALED})
+        send = lambda **body: Client(self.port).api("/api/v1/vault/item", body, token)  # noqa: E731
+        self.assertEqual(send(service="bookorbit", label="b", sealed=SEALED), (409, {"error": "have"}))
+        self.assertEqual(kinds(), ["grimmory", "memos"])
+        self.assertEqual(send(service="bookorbit", label="b", sealed=SEALED, replace=True)[0], 200)
+        self.assertEqual(kinds(), ["bookorbit", "memos"])
+
     def test_the_log_names_services_only(self):
         self.start()
         self.call("/credentials/person-key", {"person": self.me, "wrapped": SEALED})

@@ -39,6 +39,8 @@ CODE_MINUTES = 15
 MAX_BODY = 64 * 1024
 NAME_LIMIT = 60
 VAULT_SERVICES = ("grimmory", "bookorbit", "memos", "immich", "mealie", "homeassistant", "caldav", "ai_claude", "ai_openai")
+# Sign-ins a person has only one of at a time (a device reads from one library).
+ONE_OF = {"grimmory": ("bookorbit",), "bookorbit": ("grimmory",)}
 HEX = re.compile(r"[0-9a-f]+")
 
 
@@ -607,7 +609,11 @@ class RequestHandler(BaseHTTPRequestHandler):
             label = clean_name(data.get("label"))
             if not person or data.get("service") not in VAULT_SERVICES or not is_hex(data.get("sealed"), 30, 8192) or not db.person_key(person["id"]):
                 return self.json(400, {"error": "bad_request"})
-            rev = db.put_vault_item(person["id"], data["service"], label, data["sealed"])
+            with db.lock:
+                # (one library at a time: saving one kind of Books takes the other away)
+                for other in ONE_OF.get(data["service"], ()):
+                    db.remove_vault_item(person["id"], other)
+                rev = db.put_vault_item(person["id"], data["service"], label, data["sealed"])
             self.hub.log("vault: a sign-in was saved (%s)" % data["service"])
             return self.json(200, {"rev": rev})
         if path == "/credentials/paper":
@@ -758,8 +764,12 @@ class RequestHandler(BaseHTTPRequestHandler):
         if service not in VAULT_SERVICES or not is_hex(data.get("sealed"), 30, 8192):
             return self.json(400, {"error": "bad_request"})
         with db.lock:
-            if data.get("replace") is not True and any(item["service"] == service for item in db.vault_items(dev["user_id"])):
+            # (the other kind of Books counts as having one: a person has one library)
+            taken = {service} | set(ONE_OF.get(service, ()))
+            if data.get("replace") is not True and any(item["service"] in taken for item in db.vault_items(dev["user_id"])):
                 return self.json(409, {"error": "have"})
+            for other in ONE_OF.get(service, ()):
+                db.remove_vault_item(dev["user_id"], other)
             rev = db.put_vault_item(dev["user_id"], service, clean_name(data.get("label")), data["sealed"])
         self.hub.log("vault: a sign-in was sent by a device (%s)" % service)
         return self.json(200, {"rev": rev})

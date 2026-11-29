@@ -22,6 +22,19 @@ select { font: inherit; padding: 7px 9px; border: 1px solid var(--line); border-
 .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
 .row label { margin: 0 0 4px; }
 #vault h3 { margin: 0 0 6px; font-size: 18px; }
+#vault .people { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; }
+#vault .who, #vault .cat { background: transparent; color: var(--ink); border: 1px solid var(--line); border-radius: 10px; padding: 7px 14px; }
+#vault .who.on, #vault .cat.on { background: var(--accent); border-color: var(--accent); color: var(--paper); }
+#vault .layout { display: grid; grid-template-columns: 1fr; gap: 14px; margin-top: 14px; }
+#vault nav.cats { display: flex; flex-wrap: wrap; gap: 6px; }
+#vault .cat { display: flex; align-items: center; justify-content: space-between; gap: 10px; text-align: left; }
+#vault .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--line); flex: none; }
+#vault .dot.on { background: var(--accent); }
+#vault .cat.on .dot.on { background: var(--paper); }
+#vault .panel { min-width: 0; }
+#vault .panel form.card, #vault .panel .card { margin: 10px 0 0; }
+#vault .panel input[type=text], #vault .panel input[type=password] { width: 100%; max-width: 520px; display: block; }
+@media (min-width: 760px) { #vault .layout { grid-template-columns: 180px minmax(0, 1fr); gap: 24px; } #vault nav.cats { flex-direction: column; } }
 #vault .tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
 #vault .card .card { margin: 10px 0 0; }
 main { max-width: 860px; margin: 0 auto; padding: 24px; }
