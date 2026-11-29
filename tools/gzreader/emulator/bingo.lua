@@ -32,8 +32,8 @@ add({ fn = function(E)
     for _i, c in ipairs(b and b.cards or {}) do if c.kind == "bingo" then card = c end end
     local maze
     for _i, c in ipairs(b and b.cards or {}) do if c.kind == "maze" then maze = c end end
-    check(E, card ~= nil and #b.cards == 6 and maze and card.y == maze.y and card.x > maze.x and card.w == maze.w,
-        "the board: a Bingo card, in the second row after the maze")
+    check(E, card ~= nil and #b.cards == 7 and maze and card.y > maze.y and card.w == maze.w,
+        "the board: a Bingo card, the first of the second row")
     if card then card.run() end
 end, after = 4 })
 add({ shot = "bingo-2-hall" })

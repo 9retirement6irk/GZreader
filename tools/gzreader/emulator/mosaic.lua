@@ -42,8 +42,8 @@ add({ fn = function(E)
         if c.kind == "mosaic" then card = c end
         if c.kind == "bingo" then bingo = c end
     end
-    check(E, card ~= nil and bingo ~= nil and #b.cards == 6 and card.y == bingo.y and card.x > bingo.x and card.w == bingo.w
-        and card.x + card.w <= b.dimen.w, "the board: a Mosaic card, the last of the games, after Bingo")
+    check(E, card ~= nil and bingo ~= nil and #b.cards == 7 and card.y == bingo.y and card.x > bingo.x and card.w == bingo.w
+        and card.x + card.w <= b.dimen.w, "the board: a Mosaic card, after Bingo")
     if card then card.run() end
 end, after = 4 })
 add({ shot = "mosaic-2-table" })

@@ -6,7 +6,8 @@ themselves are gzreader_puzzles.lua's, on gzreader_puzzlescreen.lua's page.
 
 On it:
 - the games: a crossword, a word search, a word scramble, a maze, bingo
-  (gzreader_bingo.lua) and mosaic (gzreader_mosaic.lua);
+  (gzreader_bingo.lua), mosaic (gzreader_mosaic.lua) and mancala
+  (gzreader_mancala.lua);
 - each word game is played on a theme asked for when you start it: today's
   paper, the book you're reading, several of your books, the season, a
   category (gzreader_gamewords.lua), the dictionary, or a theme the AI
@@ -478,6 +479,8 @@ Board.ACHIEVEMENTS = {
     { id = "bingo_quick", title = _("Quick caller"), text = _("Win at bingo within 30 calls."), test = function(s) return (s.bingo_quick or 0) >= 1 end },
     { id = "mosaic", title = _("Tile layer"), text = _("Win a game of Mosaic."), test = function(s) return (s.counts.mosaic or 0) >= 1 end },
     { id = "mosaic_high", title = _("Master tiler"), text = _("Win at Mosaic with 70 points or more."), test = function(s) return (s.mosaic_high or 0) >= 1 end },
+    { id = "mancala", title = _("Sower"), text = _("Win a game of Mancala."), test = function(s) return (s.counts.mancala or 0) >= 1 end },
+    { id = "mancala_big", title = _("Full store"), text = _("Win at Mancala with 30 stones or more in your store."), test = function(s) return (s.mancala_big or 0) >= 1 end },
     { id = "paper", title = _("The whole paper"), text = _("Finish a crossword, a word search and a scramble of the same day's paper."), test = function(s) return (s.paper or 0) >= 1 end },
     { id = "unaided", title = _("No help needed"), text = _("Fill in a crossword without Check."), test = function(s) return (s.unaided or 0) >= 1 end },
     { id = "quick", title = _("Quick thinker"), text = _("Finish a puzzle within three minutes of starting it."), test = function(s) return (s.quick or 0) >= 1 end },
@@ -595,6 +598,7 @@ function Board.kindName(kind)
     if kind == "scramble" then return _("Word scramble") end
     if kind == "bingo" then return _("Bingo") end
     if kind == "mosaic" then return _("Mosaic") end
+    if kind == "mancala" then return _("Mancala") end
     return require("gzreader_puzzlescreen").tabLabel(kind)
 end
 
