@@ -100,7 +100,11 @@ function Panel.ownKeys(used)
 end
 
 local root = (debug.getinfo(1, "S").source or ""):match("^@(.*)/[^/]+$") or "plugins/gzreader.koplugin"
-local function iconFile(name) return root .. "/icons/panel/" .. name .. ".svg" end
+-- (a name: the panel's own icons; a path to an .svg: as it is, e.g. a tab's icon for a page tile)
+local function iconFile(name)
+    if type(name) == "string" and name:match("%.svg$") then return name end
+    return root .. "/icons/panel/" .. tostring(name) .. ".svg"
+end
 
 local function dispatch(action)
     local ok, Dispatcher = pcall(require, "dispatcher")
