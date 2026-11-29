@@ -1,0 +1,978 @@
+-- The game board (gzreader_gameboard.lua): themed sets of puzzles kept apart
+-- from the paper's (gzreader_puzzles.lua with Puzzles.forSet), the word
+-- scramble, words read from a book, the AI's theme, the history and the
+-- achievements, and the setup guide's page. No widgets: the screens are
+-- driven in the emulator (tools/gzreader/emulator/game_board.lua).
+--   luajit gameboard_test.lua <plugin dir> <tests lib>
+local PLUGIN, LIB = arg[1], arg[2]
+package.path = PLUGIN .. "/?.lua;" .. LIB .. "/?.lua;" .. package.path
+
+local pass, fail = 0, 0
+local function check(cond, msg)
+    if cond then pass = pass + 1; print("  ok   " .. msg) else fail = fail + 1; print("  FAIL " .. msg) end
+end
+
+---------------------------------------------------------------- stand-ins
+local dkjson = require("dkjson")
+local logged = {}
+package.preload["gettext"] = function() return function(t) return t end end
+package.preload["gzreader_log"] = function()
+    local function line(...)
+        local parts = {}
+        for i = 1, select("#", ...) do parts[#parts + 1] = tostring((select(i, ...))) end
+        logged[#logged + 1] = table.concat(parts, " ")
+    end
+    return { info = line, warn = line, err = line }
+end
+package.preload["gzreader_json"] = function() return { decode = function(s) return (dkjson.decode(s)) end, encode = dkjson.encode } end
+package.preload["ffi/util"] = function()
+    return { template = function(s, ...)
+        local args = { ... }
+        return (s:gsub("%%(%d)", function(n) return tostring(args[tonumber(n)]) end))
+    end }
+end
+package.preload["ffi/blitbuffer"] = function() return { ColorRGB32 = function(r, g, b, a) return { r = r, g = g, b = b, a = a } end } end
+package.preload["device"] = function() return { screen = {} } end
+package.preload["ui/font"] = function() return {} end
+package.preload["ui/geometry"] = function() return {} end
+package.preload["ui/uimanager"] = function() return {} end
+local today = "2030-03-14"
+local daily = { enabled = false }
+package.preload["gzreader_daily"] = function()
+    return {
+        day = function() return today end,
+        store = function(p) p.store.daily = p.store.daily or {}; return p.store.daily end,
+        enabled = function(p) return p.store.daily and p.store.daily.enabled == true end,
+        load = function() return nil end,
+    }
+end
+local ai = { ready = false, asked = nil, answer = nil }
+package.preload["gzreader_ai"] = function()
+    return {
+        ready = function() return ai.ready end,
+        ask = function(_p, q, done) ai.asked = q; done(ai.answer, ai.answer and nil or "no answer") end,
+    }
+end
+package.preload["readhistory"] = function() return { hist = { { file = "/mnt/us/books/The_Wind_in_the_Willows.epub" } } } end
+
+local saves, soon = 0, 0
+local plugin = { store = { daily = daily } }
+function plugin.save() saves = saves + 1 end
+function plugin.saveSoon() soon = soon + 1 end
+
+local Pz = require("gzreader_puzzles")
+local B = require("gzreader_gameboard")
+local W = require("gzreader_gamewords")
+
+print("== the themes' words")
+local bad, words_n = {}, 0
+for _i, t in ipairs(W.THEMES) do
+    local seen = {}
+    for _j, pair in ipairs(t.words) do
+        words_n = words_n + 1
+        if not pair[1]:match("^%u+$") or #pair[1] < 3 or #pair[1] > 10 or type(pair[2]) ~= "string" or pair[2] == ""
+            or pair[2]:upper():find(pair[1], 1, true) or seen[pair[1]] then bad[#bad + 1] = t.id .. ":" .. pair[1] end
+        seen[pair[1]] = true
+    end
+    if #W.entries(t) < 28 then bad[#bad + 1] = t.id .. " has too few" end
+end
+check(#bad == 0, "every theme's words are A–Z, 3–10 letters, each once, with a clue that doesn't give it away (" .. words_n .. " words): " .. table.concat(bad, ", "))
+local months_ok = true
+for m = 1, 12 do if not (W.season(m) and W.season(m).season) then months_ok = false end end
+check(months_ok and W.season(11).id == "harvest" and W.season(12).id == "holidays" and W.season(7).id == "summer", "every month has its season's theme (November: harvest, December: the winter holidays)")
+check(#W.categories() >= 8 and not W.categories()[1].season, "eight categories or more, apart from the seasons")
+
+print("== a themed set, apart from the paper's puzzles")
+local now = os.time({ year = 2030, month = 3, day = 14, hour = 10 })
+local set = B.categorySet("ocean", now)
+check(set.fixed and set.title == "The ocean" and set.src.kind == "category" and #set.entries == 28 and set.kinds[3] == "scramble", "a category's set: its title, its twenty-eight words, a crossword, a word search, a scramble and a maze")
+local set2 = B.categorySet("ocean", now + 60)
+check(set2.day ~= set.day, "the same theme again: another seed (other puzzles)")
+do
+    -- (twenty-eight words, eight or so to a puzzle: New puzzles gives mostly other words)
+    local function hidden(st) local t = {} for _i, w in ipairs(Pz.dayWords(Pz.forSet(plugin, st)).words) do t[w.word] = true end return t end
+    local first, most_shared = hidden(set), 0
+    for k = 1, 5 do
+        local shared = 0
+        for w in pairs(hidden(B.categorySet("ocean", now + k * 60))) do if first[w] then shared = shared + 1 end end
+        if shared > most_shared then most_shared = shared end
+    end
+    check(most_shared < 8, "the theme again, five times: its word search never hides the same words (" .. most_shared .. " shared at most)")
+end
+local pz = Pz.forSet(plugin, set)
+check(Pz.state(pz) == set and Pz.owner(pz) == plugin and #Pz.kindsOf(pz) == 4 and #Pz.kindsOf(plugin) == 4 and Pz.kindsOf(plugin)[1] == "sudoku",
+    "a set's stand-in keeps its state in the set; the plugin's kinds are the paper's")
+local ws, found = Pz.dayWords(pz)
+local theirs = {}
+for _i, e in ipairs(set.entries) do theirs[e.word] = true end
+local all_theirs = #ws.words >= 6
+for _i, w in ipairs(ws.words) do if not theirs[w.word] then all_theirs = false end end
+check(all_theirs and ws.src == "set" and next(found) == nil, "its word search hides its own words, none of the list's (" .. #ws.words .. ")")
+check(daily.puzzles == nil, "… and the paper's puzzles aren't touched")
+local cw = Pz.dayCross(pz)
+local cross_theirs = #cw.words >= 3
+for _i, w in ipairs(cw.words) do if not theirs[w.word] then cross_theirs = false end end
+check(cross_theirs and cw.src == "set", "its crossword: its own words and clues (" .. #cw.words .. " words)")
+check(Pz.freshen(pz) == false, "a set's word puzzles aren't remade when the paper changes")
+-- the paper's puzzles on the board are the paper's own
+local paper_ws = Pz.dayWords(plugin)
+check(daily.puzzles and daily.puzzles.day == today and paper_ws.src == "list", "the paper's puzzles from the board: the paper's own, kept where the paper keeps them")
+Pz.wordFound(plugin, 1)
+local n_done = select(2, Pz.finished(plugin))
+check(n_done == 0 and select(2, Pz.dayWords(plugin))[1] == true, "a word found on the board's paper puzzles is found in the paper")
+today = "2030-03-15"
+check(Pz.state(pz).words ~= nil, "a new day: a set keeps its puzzles")
+check(Pz.state(plugin).words == nil, "… the paper's start again")
+
+print("== the word scramble")
+check(Pz.jumble("OCEAN", "x") ~= "OCEAN" and Pz.jumble("OCEAN", "x") == Pz.jumble("OCEAN", "x"), "a word's letters jumbled, never as it is, the same each time for a seed")
+local sc = Pz.dayScramble(pz)
+check(#sc.words == 6 and sc.at == 1 and not Pz.scrambleDone(sc), "six words to unscramble, from the set's")
+local jumbled = true
+for _i, e in ipairs(sc.words) do
+    if e.cur == e.w or #e.cur ~= #e.w then jumbled = false end
+    local a, b = {}, {}
+    for i = 1, #e.w do a[#a + 1] = e.w:sub(i, i); b[#b + 1] = e.cur:sub(i, i) end
+    table.sort(a); table.sort(b)
+    if table.concat(a) ~= table.concat(b) then jumbled = false end
+end
+check(jumbled, "each is its own letters in another order")
+-- solve the first by swaps
+local function solve(n)
+    local e = sc.words[n]
+    for i = 1, #e.w do
+        if e.cur:sub(i, i) ~= e.w:sub(i, i) then
+            local j = e.cur:find(e.w:sub(i, i), i + 1, true)
+            local spelled = select(2, Pz.scrambleSwap(pz, i, j))
+            if spelled then return true end
+        end
+    end
+end
+check(Pz.scrambleSwap(pz, 1, 1) == false, "a letter swapped with itself: nothing")
+check(solve(1) and sc.words[1].cur == sc.words[1].w and sc.at == 2, "letters swapped until the word is spelled: on to the next word")
+check(Pz.scrambleSwap(pz, 1, 2) and Pz.scrambleGo(pz, 1) and Pz.scrambleSwap(pz, 1, 2) == false, "a word put right stays right")
+Pz.scrambleGo(pz, 2)
+local hinted = Pz.scrambleHint(pz)
+check(hinted and sc.words[2].cur:sub(1, 1) == sc.words[2].w:sub(1, 1) and set.helped.scramble == true, "a hint puts the word's first wrong letter right, and counts as help")
+for n = 2, 6 do Pz.scrambleGo(pz, n); solve(n) end
+check(Pz.scrambleDone(Pz.dayScramble(pz)) and select(1, Pz.finished(pz)).scramble == true, "every word spelled: the scramble is done")
+Pz.scrambleClear(pz)
+check(not Pz.scrambleDone(Pz.dayScramble(pz)) and Pz.dayScramble(pz).at == 1, "Start again: jumbled again, at the first word")
+local few = B.makeSet({ kind = "ai" }, "Few", { { word = "OWLS", clue = "Birds" } }, now)
+check(#Pz.dayScramble(Pz.forSet(plugin, few)).words == 6, "a set with too few words: the list's fill the scramble")
+
+print("== words from a book")
+local text = [[
+Mole had been working very hard all the morning. Ratty watched the river from the bank.
+"Hello, Mole," said Ratty, and the river glittered. Badger lived in the Wild Wood, far from the river, and Ratty visited Badger.
+Mole and Ratty rowed along the river until dusk. Toad shouted from the bank about his motorcar.
+Ratty laughed; Toad was always buying a new motorcar. Badger frowned at Toad and his motorcar.
+The meadow was golden and the hedgerows full of blossom. Mole loved the meadow by the river bank.
+Toad sang in the meadow. Badger and Mole walked the meadow at night, and the hedgerows rustled.
+They had a picnic by the hedgerows. The picnic basket was heavy. Ratty packed the picnic himself.
+Killed it, said nobody, and the dead leaves blew. They were killed by nothing at all.
+]]
+local bw = B.bookWords(text, 10)
+local got = {}
+for i, e in ipairs(bw) do got[e.word] = i end
+check(got.RATTY and got.TOAD and got.BADGER and got.MOLE, "names that come up again and again are kept (" .. #bw .. " words)")
+check(got.RATTY < (got.MEADOW or 99) and got.TOAD < (got.MEADOW or 99), "names first, then the book's other words")
+check(got.MOTORCAR and got.PICNIC and got.HEDGEROWS and got.MEADOW, "longer words seen three times or more are kept too")
+check(not got.RIVER or got.RIVER > 4, "a short everyday word isn't among the first")
+check(not got.KILLED and not got.DEAD and not got.HELLO and not got.WORKING, "no grim words, none seen only once or twice")
+local clue
+for _i, e in ipairs(bw) do if e.word == "MOTORCAR" then clue = e.clue end end
+check(clue and clue:find("_____", 1, true) and not clue:upper():find("MOTORCAR", 1, true), "a word's clue is a sentence of the book with it left out: " .. tostring(clue))
+
+-- read as a book closes
+local pages_text = text
+local doc_asked
+local doc = {
+    file = "/mnt/us/books/willows.epub",
+    page = 40,
+    getCurrentPage = function(self) return self.page end,
+    getPageCount = function() return 300 end,
+    getPageXPointer = function(_s, p) return "p" .. p end,
+    getTextFromXPointers = function(_s, a, b) doc_asked = { a, b }; return pages_text end,
+}
+local ui = { rolling = true, document = doc, doc_props = { display_title = "The Wind in the Willows", authors = "Kenneth Grahame" } }
+plugin.store.games = nil
+check(B.harvest(plugin, ui, now) == 0 and plugin.store.games == nil, "the game board off: nothing is read from the book")
+B.setEnabled(plugin, true)
+check(B.enabled(plugin), "the board on")
+local n_words = B.harvest(plugin, ui, now)
+local kept = plugin.store.games.books[1]
+check(n_words >= 6 and kept.title == "The Wind in the Willows" and kept.authors == "Kenneth Grahame" and kept.page == 40,
+    "a book closed: its words kept, with its title and where you were (" .. n_words .. ")")
+check(doc_asked[1] == "p1" and doc_asked[2] == "p41", "only the pages read are looked at, from the start up to the page you're on")
+doc.page = 500
+local far = { rolling = true, document = doc, doc_props = ui.doc_props }
+doc.page = 45
+check(B.harvest(plugin, far, now) == 0, "read again only after fifteen more pages")
+doc.page = 200
+B.harvest(plugin, far, now)
+check(doc_asked[1] == "p80" and #plugin.store.games.books == 1, "a long way in: the last 120 pages; the same book kept once")
+check(B.harvest(plugin, { rolling = false, document = doc }, now) == 0, "a PDF: nothing read")
+for i = 1, 7 do
+    B.harvest(plugin, { rolling = true, document = setmetatable({ file = "/b" .. i .. ".epub" }, { __index = doc }), doc_props = { title = "Book " .. i } }, now + i)
+end
+check(#plugin.store.games.books == B.BOOKS_MAX and plugin.store.games.books[1].title == "Book 7", "the last six books are kept, the newest first")
+
+local bset = B.bookSet(plugin, "/mnt/us/books/willows.epub", now)
+check(bset == nil, "a book no longer kept: no set")
+bset = B.bookSet(plugin, nil, now)
+check(bset and bset.title == "From Book 7" and bset.src.kind == "book" and bset.entries[1].clue ~= nil, "the latest book's set: its words, the ones with clues first")
+local mix = B.booksSet(plugin, now)
+check(mix and mix.src.kind == "books" and #mix.src.ids == 6 and #mix.entries >= 4, "your books' set: some words of each")
+
+print("== each game on a set of its own")
+plugin.store.games.set = nil
+plugin.store.games.play = nil
+check(B.playing(plugin, "cross") == nil and B.progress(plugin, "cross") == "none" and B.againSet(plugin, "cross", now) == nil and not B.again(plugin, "cross", now),
+    "no theme chosen: the game has no set, and nothing to play again")
+check(B.start(plugin, "cross", B.categorySet("space", now)) and B.playing(plugin, "cross").title == "Space" and B.progress(plugin, "cross") == "chosen"
+    and B.playing(plugin, "words") == nil, "a game started on a theme: it keeps it; the other games have none of it")
+B.start(plugin, "words", B.categorySet("ocean", now))
+check(B.playing(plugin, "cross").title == "Space" and B.playing(plugin, "words").title == "The ocean", "two games, two themes")
+do
+    local sp = B.playing(plugin, "cross")
+    sp.began = { cross = now }
+    local how, its = B.progress(plugin, "cross")
+    check(how == "started" and its == sp and B.progress(plugin, "words") == "chosen", "a game begun: started (the others aren't)")
+    local before = sp.day
+    B.again(plugin, "cross", now + 5)
+    local np = B.playing(plugin, "cross")
+    check(np.title == "Space" and np.day ~= before and B.progress(plugin, "cross") == "chosen", "the same theme again: a new puzzle, not begun")
+    check(not B.start(plugin, "cross", nil) and B.playing(plugin, "cross") == np, "no set to start on: the game keeps the one it has")
+    local mz = B.mazeSet(now)
+    check(mz.src.kind == "maze" and #mz.entries == 0 and B.start(plugin, "maze", mz) and Pz.dayMaze(Pz.forSet(plugin, mz), 8, 10) ~= nil, "the maze: a set of its own, no words")
+end
+
+print("== today's paper as a theme")
+do
+    local real_edition = Pz.edition
+    Pz.edition = function() return nil end
+    check(B.paperSet(now) == nil, "no paper fetched: no such theme")
+    Pz.edition = function()
+        return { day = "2030-03-14", sections = { { items = {
+            { title = "Harbour bridge reopens after winter repairs", text = "The harbour bridge reopened on Monday. Engineers replaced the cables over the winter. Ferries carried commuters while the bridge was closed." },
+            { title = "Library garden wins a national prize", text = "Volunteers planted the library garden two summers ago. The judges praised its orchard and its meadow." },
+        } } } }
+    end
+    local ps = B.paperSet(now)
+    local words = {}
+    for _i, e in ipairs(ps and ps.entries or {}) do words[e.word] = e.clue or false end
+    check(ps and ps.title == "Today's paper" and ps.src.kind == "paper" and ps.src.id == "2030-03-14" and words.HARBOUR ~= nil and words.LIBRARY ~= nil
+        and type(words.BRIDGE) == "string" and not words.BRIDGE:upper():find("BRIDGE", 1, true),
+        "today's paper: a set of its headlines' and stories' words, a sentence of the paper (the word left out) for a clue")
+    B.start(plugin, "scramble", ps)
+    local psc = Pz.dayScramble(Pz.forSet(plugin, ps))
+    local from_paper = #psc.words > 0
+    for _i, e in ipairs(psc.words) do if words[e.w] == nil then from_paper = false end end
+    check(from_paper, "its scramble is made of the paper's words (" .. #psc.words .. ")")
+    B.start(plugin, "cross", ps)
+    Pz.edition = function() return { day = "2030-03-15", sections = { { items = {
+        { title = "Mountain railway opens its summit station", text = "The mountain railway opened its summit station. Walkers queued for the first carriage." } } } } } end
+    local nx = B.againSet(plugin, "cross", now + 86400)
+    check(nx and nx.src.id == "2030-03-15", "Today's paper again, the next day: that day's paper")
+    Pz.edition = real_edition
+    B.start(plugin, "cross", B.categorySet("space", now))
+end
+
+print("== the dictionary's words, and a bit of everything")
+do
+    local lists_ok, why = true, ""
+    for _i, level in ipairs(W.LEVELS) do
+        local n, last = 0, ""
+        for line in io.lines(W.dictionaryPath(level)) do
+            n = n + 1
+            local word, clue = line:match("^([A-Z]+)\t(.+)$")
+            if not word or #word < 4 or #word > 9 or #clue > 72 or word <= last or clue:upper():find(word, 1, true) then
+                lists_ok = false; why = level .. " line " .. n .. ": " .. line
+                break
+            end
+            last = word
+        end
+        if n < 3000 then lists_ok = false; why = level .. " has " .. n end
+    end
+    check(lists_ok, "both lists: 3,000 words or more, A–Z of 4–9 letters, in order, each once, a clue that doesn't give it away " .. why)
+    check(W.dictionaryPath("other") == nil and W.dictionary("other", 5, function() return 1 end) == nil, "only the two lists are read")
+    local d = B.dictionarySet("easy", now)
+    local seen, dup = {}, false
+    for _i, e in ipairs(d.entries) do
+        if seen[e.word] or not e.clue then dup = true end
+        seen[e.word] = true
+    end
+    check(d.fixed and d.src.kind == "dictionary" and d.src.id == "easy" and #d.entries == B.DICTIONARY_WORDS and not dup and d.title:find("everyday", 1, true),
+        "everyday words: " .. B.DICTIONARY_WORDS .. " of them, each once, each with its definition")
+    local same = B.dictionarySet("easy", now)
+    local other = B.dictionarySet("easy", now + 60)
+    local same_words, shared = true, 0
+    for i, e in ipairs(same.entries) do if e.word ~= d.entries[i].word then same_words = false end end
+    for _i, e in ipairs(other.entries) do if seen[e.word] then shared = shared + 1 end end
+    check(same_words and shared < 6, "the same moment gives the same words; a minute later, others (" .. shared .. " shared)")
+    local h = B.dictionarySet("hard", now)
+    local in_easy = 0
+    for _i, e in ipairs(h.entries) do
+        for line in io.lines(W.dictionaryPath("easy")) do if line:match("^([A-Z]+)") == e.word then in_easy = in_easy + 1 end end
+    end
+    check(h.src.id == "hard" and h.title:find("harder", 1, true) and in_easy == 0, "harder words come from the other list")
+    local dpz = Pz.forSet(plugin, d)
+    local dws = Pz.dayWords(dpz)
+    local dcross = Pz.dayCross(dpz)
+    local clued = dcross and #dcross.words >= 4
+    for _i, w in ipairs(dcross and dcross.words or {}) do if not (seen[w.word] and w.clue and w.clue ~= "") then clued = false end end
+    check(#dws.words >= 6 and clued, "its word search and its crossword are made of them (" .. #dws.words .. " hidden, " .. (dcross and #dcross.words or 0) .. " across and down, every clue a definition)")
+    B.start(plugin, "cross", d)
+    B.again(plugin, "cross", now + 300)
+    local again = B.playing(plugin, "cross")
+    shared = 0
+    for _i, e in ipairs(again.entries) do if seen[e.word] then shared = shared + 1 end end
+    check(again.src.kind == "dictionary" and again.src.id == "easy" and shared < 6, "New puzzles: other words from the same list (" .. shared .. " shared)")
+    local dir = W.dir
+    W.dir = "/nonexistent"
+    local none, nwhy = B.dictionarySet("easy", now)
+    W.dir = dir
+    check(none == nil and nwhy ~= nil and B.start(plugin, "cross", none) == false, "the list missing: no set, and the game keeps the one it has")
+
+    local m = B.mixSet(now)
+    local from = {}
+    for _i, t in ipairs(W.categories()) do
+        for _j, pair in ipairs(t.words) do from[pair[1]] = t.id end
+    end
+    local cats, n_cats, strangers = {}, 0, 0
+    for _i, e in ipairs(m.entries) do
+        if not from[e.word] then strangers = strangers + 1 elseif not cats[from[e.word]] then cats[from[e.word]] = true; n_cats = n_cats + 1 end
+    end
+    check(m.src.kind == "mix" and strangers == 0 and n_cats == #W.categories() and #m.entries >= #W.categories() * 2,
+        "a bit of everything: words from every category (" .. #m.entries .. " words, " .. n_cats .. " categories)")
+    B.start(plugin, "cross", m)
+    B.again(plugin, "cross", now + 400)
+    check(B.playing(plugin, "cross").src.kind == "mix" and B.playing(plugin, "cross").day ~= m.day, "New puzzles: another mix")
+    B.start(plugin, "cross", B.categorySet("space", now))
+end
+
+print("== the AI's theme")
+local q = B.aiQuestion(B.aiBooks(plugin))
+check(q.text:find("Book 7", 1, true) and q.text:find("The Wind in the Willows", 1, true) and q.what == "game board theme" and q.system:find("JSON", 1, true),
+    "the question names your books (the kept ones, then the history's), and asks for JSON")
+check(not q.text:find("mnt", 1, true) and not q.text:find("epub", 1, true), "… by their names, not their files")
+local title, entries = B.parseAI('Here you go: {"theme": "Rivers and boats", "words": [{"word": "Canoe", "clue": "A light boat"}, {"word": "paddle", "clue": "Push the water with it"},'
+    .. '{"word": "Ferry", "clue": "It carries you across"}, {"word": "WEIR", "clue": "A low dam"}, {"word": "BOATHOUSE", "clue": "Where the boats are kept"},'
+    .. '{"word": "bank", "clue": "The bank of the river"}, {"word": "sail boat", "clue": "Blown along"}, {"word": "Ébène", "clue": "x"}, {"word": "OAR", "clue": "Row with it"}]}')
+local by = {}
+for _i, e in ipairs(entries or {}) do by[e.word] = e end
+check(title == "Rivers and boats" and by.CANOE and by.PADDLE and by.SAILBOAT and by.OAR and not by["ÉBÈNE"], "the answer read: the theme, its words in capitals, A–Z only")
+check(by.BANK and by.BANK.clue == nil, "a clue that gives its word away is dropped")
+check(B.parseAI("Sorry, I can't.") == nil and B.parseAI('{"theme": "x", "words": [{"word": "ONE", "clue": "1"}]}') == nil, "no JSON, or too few words: no theme")
+local asked_set, why
+B.askAI(plugin, function(s, w) asked_set, why = s, w end, now)
+check(asked_set == nil and why == "no AI key" and ai.asked == nil, "no AI set up: nothing asked")
+why = nil
+ai.ready = true
+ai.answer = '{"theme": "Old England", "words": [{"word":"MANOR","clue":"A grand country house"},{"word":"SQUIRE","clue":"A country gentleman"},{"word":"HEDGE","clue":"A wall of bushes"},'
+    .. '{"word":"COTTAGE","clue":"A small country house"},{"word":"VILLAGE","clue":"Smaller than a town"},{"word":"MEADOW","clue":"A field of grass"}]}'
+B.askAI(plugin, function(s, w) asked_set, why = s, w end, now)
+check(asked_set and why == nil and asked_set.title == "Old England" and asked_set.src.kind == "ai" and #asked_set.entries == 6, "asked: a set of the AI's theme")
+
+print("== history and achievements")
+plugin.store.games.history, plugin.store.games.stats, plugin.store.games.unlocked = {}, {}, {}
+local t1 = os.time({ year = 2030, month = 3, day = 14, hour = 3 })
+local new = B.record(plugin, { kind = "cross", set = bset, began = t1 - 100, helped = false }, t1)
+local ids = {}
+for _i, a in ipairs(new) do ids[a.id] = true end
+check(ids.first and ids.cross and ids.book and ids.unaided and ids.quick and ids.night, "a crossword from your book, alone, in under three minutes, at 3 a.m.: those achievements")
+local h = plugin.store.games.history[1]
+check(h.k == "cross" and h.s == "From Book 7" and h.src == "book" and h.d == 100 and not h.h, "… and in the history: what, which set, how long")
+local again = B.record(plugin, { kind = "cross", set = bset, began = t1 - 100, helped = true }, t1 + 10)
+check(#again == 0, "an achievement comes once")
+check(plugin.store.games.stats.unaided == 1, "help taken: not unaided")
+-- the whole paper: a crossword, a word search and a scramble of the same day's paper
+local function paperOf(day) return { title = "Today's paper", src = { kind = "paper", id = day } } end
+B.record(plugin, { kind = "words", set = paperOf("2030-03-13") }, t1 + 30)
+B.record(plugin, { kind = "cross", set = paperOf("2030-03-14") }, t1 + 60)
+local not_yet = B.record(plugin, { kind = "scramble", set = paperOf("2030-03-14") }, t1 + 120)
+local nid = {}
+for _i, a in ipairs(not_yet) do nid[a.id] = true end
+local full = B.record(plugin, { kind = "words", set = paperOf("2030-03-14") }, t1 + 600)
+local fid = {}
+for _i, a in ipairs(full) do fid[a.id] = true end
+check(not nid.paper and fid.paper and plugin.store.games.stats.paper == 1 and plugin.store.games.history[1].src == "paper"
+    and plugin.store.games.history[1].s == "Today's paper", "a crossword, a scramble and a word search of one day's paper: The whole paper (another day's doesn't count toward it)")
+-- streaks
+local days = { ["2030-03-12"] = 1, ["2030-03-13"] = 2, ["2030-03-14"] = 1 }
+check(B.streak(days, "2030-03-14") == 3 and B.streak(days, "2030-03-15") == 3 and B.streak(days, "2030-03-16") == 0, "a streak: days running, to today or yesterday")
+check(B.streak({ ["2030-02-28"] = 1, ["2030-03-01"] = 1 }, "2030-03-01") == 2, "… across the month's end")
+for d = 15, 20 do B.record(plugin, { kind = "maze", set = set }, os.time({ year = 2030, month = 3, day = d, hour = 12 })) end
+local unlocked = select(2, B.achievements(plugin))
+check(plugin.store.games.unlocked.streak7 and plugin.store.games.unlocked.streak3 and not plugin.store.games.unlocked.streak30, "seven days running: three and seven days running, not thirty")
+check(unlocked >= 10 and B.achievementsText(plugin):find("unlocked", 1, true) and B.achievementsText(plugin):find("Still to do", 1, true),
+    "the achievements listed: those unlocked, then the rest (" .. unlocked .. " of " .. #B.ACHIEVEMENTS .. ")")
+for i = 1, 210 do B.record(plugin, { kind = "words" }, t1 + i) end
+check(#plugin.store.games.history == B.HISTORY_MAX and plugin.store.games.stats.total == 222 and plugin.store.games.unlocked.hundred, "the history keeps the last 200; the count goes on")
+check(B.tookText(45) == "45 s" and B.tookText(300) == "5 min" and B.tookText(3900) == "1 h 5 min" and B.tookText(200000) == "2 days" and B.tookText(nil) == nil,
+    "how long, in words")
+
+-- a puzzle finished on the puzzles' page: noted once
+plugin.store.games.history = {}
+local s3 = B.categorySet("music", now)
+local pz3 = Pz.forSet(plugin, s3)
+Pz.began(pz3, "maze")
+local first_new = B.solved(pz3, "maze", now + 5)
+check(#plugin.store.games.history == 1 and plugin.store.games.history[1].s == "Music" and plugin.store.games.history[1].d ~= nil and type(first_new) == "table",
+    "a set's puzzle finished on its page: in the history, with its theme")
+B.solved(pz3, "maze", now + 9)
+check(#plugin.store.games.history == 1, "… once, however often the page says it's done")
+B.solved(plugin, "words", now + 20)
+check(plugin.store.games.history[1].src == "paper" and Pz.state(plugin).recorded.words, "the paper's puzzle finished from the board or the paper: in the history as the paper's")
+-- no sudoku on the board: not among its paper cards, not an achievement, and one finished in the paper isn't the board's
+local kinds_text = table.concat(Pz.BOARD_KINDS, " ")
+local has_sudoku_award = false
+for _i, a in ipairs(B.ACHIEVEMENTS) do if a.id == "sudoku" or a.text:lower():find("sudoku", 1, true) then has_sudoku_award = true end end
+local hist_before = #plugin.store.games.history
+local none = B.solved(plugin, "sudoku", now + 30)
+check(kinds_text == "words cross maze" and not has_sudoku_award and #B.ACHIEVEMENTS == 27
+    and #none == 0 and #plugin.store.games.history == hist_before and Pz.state(plugin).recorded.sudoku,
+    "no sudoku on the board: three paper puzzles, 27 achievements (two each for bingo, mosaic and mancala), a sudoku done in the paper stays the paper's")
+local GS = require("gzreader_gameboardscreen")
+do
+    -- how each game stands, and what its card says
+    plugin.store.games.play = nil
+    plugin.store.games.bingo, plugin.store.games.mosaic, plugin.store.games.mancala = nil, nil, nil
+    local stand = {}
+    for _i, k in ipairs(GS.GAMES) do stand[#stand + 1] = GS.standing(plugin, k) end
+    check(table.concat(GS.GAMES, " ") == "cross words scramble maze bingo mosaic mancala" and table.concat(stand, " ") == "none none none none none none none" and GS.inPlay(plugin) == 0,
+        "the board's seven games; none begun")
+    local sp = B.categorySet("space", now)
+    B.start(plugin, "cross", sp)
+    local how, theme = GS.standing(plugin, "cross")
+    check(how == "chosen" and theme == "Space" and GS.cardNote(how, theme) == "Space", "a theme chosen: the card names it")
+    sp.began = { cross = now }
+    how, theme = GS.standing(plugin, "cross")
+    check(how == "started" and GS.cardNote(how, theme) == "Space · started" and GS.inPlay(plugin) == 1, "begun: Space · started; one game going")
+    local oc = B.categorySet("ocean", now)
+    oc.began = { words = now }
+    oc.words = { found = "1 2", of = 2 }
+    B.start(plugin, "words", oc)
+    how, theme = GS.standing(plugin, "words")
+    check(how == "done" and GS.cardNote(how, theme) == "The ocean · done" and GS.inPlay(plugin) == 1, "finished: The ocean · done (it isn't going any more)")
+    local mz = B.mazeSet(now)
+    mz.began = { maze = now }
+    B.start(plugin, "maze", mz)
+    local mhow, mtheme = GS.standing(plugin, "maze")
+    check(mhow == "started" and mtheme == nil and GS.cardNote(mhow, mtheme) == "Started", "the maze has no theme: Started")
+    -- the themes asked for
+    local real_edition = Pz.edition
+    Pz.edition = function() return nil end
+    local rows = GS.themeChoices(plugin, "scramble")
+    check(rows[1].enabled == false and rows[1].text:find("Today's paper", 1, true) == 1, "a word game never played: today's paper first (no paper fetched: it says so, and can't be chosen)")
+    rows = GS.themeChoices(plugin, "cross")
+    local texts = {}
+    for _i, r in ipairs(rows) do texts[#texts + 1] = r.text end
+    local all = table.concat(texts, "|")
+    check(rows[1].text == "Again: Space" and rows[1].set().title == "Space" and rows[2].text:find("Today's paper", 1, true) == 1
+        and all:find("A category…", 1, true) and all:find("The dictionary…", 1, true) and all:find("This season", 1, true),
+        "a game played before: its theme again first, then today's paper, your books, the season, a category, the dictionary, the AI")
+    Pz.edition = real_edition
+    local lid = GS.lidLines(plugin)
+    check(lid[1] == "2 games going" and lid[2]:find("finished", 1, true) and lid[3]:find("/27", 1, true), "the box's lid: games going, puzzles finished, achievements")
+end
+
+print("== bingo")
+do
+    local Bingo = require("gzreader_bingo")
+    local card = Bingo.card("2026-11-28:1")
+    local cols_ok, seen = true, {}
+    for sq = 1, 25 do
+        local n, col = card[sq], (sq - 1) % 5
+        if sq == 13 then
+            if n ~= 0 then cols_ok = false end
+        else
+            if n < col * 15 + 1 or n > col * 15 + 15 or seen[n] then cols_ok = false end
+            seen[n] = true
+        end
+    end
+    check(#card == 25 and cols_ok, "a card: five numbers of each column's fifteen (B 1-15 … O 61-75), none twice, the middle free")
+    local same, other = Bingo.card("2026-11-28:1"), Bingo.card("2026-11-28:2")
+    check(table.concat(same, ",") == table.concat(card, ",") and table.concat(other, ",") ~= table.concat(card, ","),
+        "the same game is the same card (after a restart); another game, another card")
+    local order, all = Bingo.order("2026-11-28:1"), {}
+    for _i, n in ipairs(order) do all[n] = true end
+    local every = #order == 75
+    for n = 1, 75 do if not all[n] then every = false end end
+    check(every and table.concat(order, ",") ~= table.concat(Bingo.order("2026-11-28:2"), ","), "the caller: all 75 balls, each once, in the game's own order")
+    check(Bingo.name(7) == "B 7" and Bingo.name(61) == "O 61" and Bingo.name(45) == "N 45" and Bingo.name(0) == "", "a ball as it's called: B 7, N 45, O 61")
+    check(#Bingo.LINES == 12 and Bingo.line("1111100000000000000000000") ~= nil and Bingo.line("1000001000001000001000001") ~= nil
+        and Bingo.line("0000100010001000100010000") ~= nil and Bingo.line("0100001000010000100001000") ~= nil
+        and Bingo.line("1111000000001000000000000") == nil, "bingo: a row, a column or a diagonal of five (twelve lines); four isn't")
+
+    -- a game
+    plugin.store.games.bingo = nil
+    local save_n = 0
+    local real_save, real_soon = plugin.save, plugin.saveSoon
+    plugin.save = function() save_n = save_n + 1 end
+    plugin.saveSoon = function() save_n = save_n + 1 end
+    local b = Bingo.state(plugin, now)
+    check(b.played == 1 and b.called == 0 and b.marks:sub(13, 13) == "1" and select(2, b.marks:gsub("1", "")) == 1 and b.won == nil,
+        "a won_new game: nothing called, only the free square daubed")
+    local first_sq = 1
+    check(Bingo.daub(plugin, first_sq, now) == "not called" and b.marks:sub(first_sq, first_sq) == "0",
+        "a square can't be daubed before its number is called")
+    local n1 = Bingo.call(plugin, now)
+    check(n1 == Bingo.order(b.seed)[1] and b.called == 1 and b.began == now and #Bingo.calledBalls(b) == 1, "Call: the caller's first ball")
+    -- call until the middle row's four numbers are out (the row with the free square), daubing them
+    local row = { 11, 12, 14, 15 }
+    local need = {}
+    for _i, sq in ipairs(row) do need[b.card[sq]] = sq end
+    local left, guard, last_sq = 4, 0, nil
+    local waited_ok = true
+    while left > 0 and guard < 80 do
+        guard = guard + 1
+        local n = n1
+        n1 = nil
+        n = n or Bingo.call(plugin, now + guard)
+        if need[n] then
+            if left > 1 then
+                local w = Bingo.waiting(b)
+                local hit = false
+                for _i, sq in ipairs(w) do if sq == need[n] then hit = true end end
+                if not hit then waited_ok = false end
+                check(Bingo.daub(plugin, need[n], now + guard) == "daubed" or false, "…a called square daubed (" .. Bingo.name(n) .. ")")
+                check(Bingo.daub(plugin, need[n], now + guard) == "already", "…once")
+            end
+            left = left - 1
+            if left == 0 then last_sq = need[n] end
+        end
+    end
+    local calls = b.called
+    local history_before = #plugin.store.games.history
+    local what, won_new = Bingo.daub(plugin, last_sq, now + 200)
+    check(waited_ok, "the squares called and not yet daubed are known (for a test; the page doesn't show them)")
+    local won_ids = {}
+    for _i, a in ipairs(type(won_new) == "table" and won_new or {}) do won_ids[a.id] = true end
+    check(what == "bingo" and b.won == calls and b.best == calls and b.wins == 1 and won_ids.bingo == true,
+        "five in a line: BINGO, in the calls it took (" .. calls .. "); the Bingo! achievement")
+    local entry = plugin.store.games.history[1]
+    check(#plugin.store.games.history == history_before + 1 and entry.k == "bingo" and entry.s == Bingo.calls(calls) and entry.d == nil
+        and B.kindName("bingo") == "Bingo" and plugin.store.games.stats.counts.bingo == 1,
+        "in the board's history: Bingo · " .. Bingo.calls(calls))
+    check((won_ids.bingo_quick == true) == (calls <= Bingo.QUICK), "Quick caller only for a win within 30 calls")
+    check(Bingo.call(plugin, now + 300) == nil and Bingo.daub(plugin, 1, now + 300) == "over", "won: no more calls or daubs in this game")
+    local nb = Bingo.deal(plugin, now + 400)
+    check(nb.played == 2 and nb.called == 0 and nb.won == nil and nb.best == calls and nb.wins == 1
+        and table.concat(nb.card, ",") ~= table.concat(card, ",") and save_n > 0,
+        "New game: another card, the best and the wins kept, saved")
+    -- the hall's lines
+    local BS = require("gzreader_bingoscreen")
+    local l0 = BS.lines(nb)
+    check(l0.count == "Call the first ball to begin." and l0.earlier == "", "the hall before the first ball")
+    for _i = 1, 7 do Bingo.call(plugin, now + 500) end
+    local l7 = BS.lines(nb, "x")
+    local _, dots = l7.earlier:gsub(" · ", "")
+    check(l7.count == "Ball 7 of 75" and dots == 4 and l7.note == "x", "after seven: Ball 7 of 75, the five before it")
+    local L = BS.layout(1072, 1448, function(v) return v * 2 end)
+    local L2 = BS.layout(600, 800, function(v) return v end)
+    local function inside(Lx, w, hh)
+        local bt = Lx.buttons
+        return Lx.fits and Lx.grid.x >= 0 and Lx.grid.x + Lx.cell * 5 <= w and bt.call.y + bt.call.h <= hh and bt.new.x + bt.new.w <= w
+            and Lx.grid.y >= Lx.ball.y + Lx.ball.d and bt.call.y >= Lx.grid.y + Lx.cell * 5 and bt.call.x + bt.call.w <= bt.new.x
+    end
+    check(inside(L, 1072, 1448) and inside(L2, 600, 800), "the hall's layout on a Paperwhite and a Kindle 3: ball, card and buttons, nothing over anything or off the screen")
+    plugin.save, plugin.saveSoon = real_save, real_soon
+end
+
+print("== mosaic")
+do
+    local Mo = require("gzreader_mosaic")
+    local places_ok = true
+    for i = 1, 5 do
+        local in_row, in_col = {}, {}
+        for j = 1, 5 do
+            in_row[Mo.kindAt(i, j)] = true
+            in_col[Mo.kindAt(j, i)] = true
+            if Mo.kindAt(i, Mo.column(j, i)) ~= j then places_ok = false end
+        end
+        for k = 1, 5 do if not (in_row[k] and in_col[k]) then places_ok = false end end
+    end
+    check(places_ok, "a wall: every kind once in every row and every column, each at its own place")
+
+    local function tiles(g)
+        local t = { 0, 0, 0, 0, 0 }
+        for k = 1, 5 do t[k] = g.bag[k] + g.box[k] + g.middle[k] end
+        for _i, tr in ipairs(g.trays) do for _j, k in ipairs(tr) do t[k] = t[k] + 1 end end
+        for _i, pl in ipairs(g.players) do
+            for r = 1, 5 do if pl.rows[r].count > 0 then t[pl.rows[r].kind] = t[pl.rows[r].kind] + pl.rows[r].count end end
+            for _j, k in ipairs(pl.floor) do if k > 0 then t[k] = t[k] + 1 end end
+            for r = 1, 5 do for c = 1, 5 do if Mo.walled(pl, r, c) then t[Mo.kindAt(r, c)] = t[Mo.kindAt(r, c)] + 1 end end end
+        end
+        return table.concat(t, " ")
+    end
+    local function trays(g)
+        local t = {}
+        for _i, tr in ipairs(g.trays) do t[#t + 1] = table.concat(tr) end
+        return table.concat(t, " ")
+    end
+    local g = Mo.new("2026-11-28:1")
+    local four = #g.trays == 5
+    for _i, tr in ipairs(g.trays) do if #tr ~= 4 then four = false end end
+    check(four and g.bag[1] + g.bag[2] + g.bag[3] + g.bag[4] + g.bag[5] == 80 and g.marker and g.turn == 1 and g.round == 1 and tiles(g) == "20 20 20 20 20",
+        "a new game: five trays of four from a bag of a hundred (twenty of each kind), the marker in the middle, you to play")
+    check(trays(Mo.new("2026-11-28:1")) == trays(g) and trays(Mo.new("2026-11-28:2")) ~= trays(g), "the same game deals the same trays (after a restart); another game, others")
+
+    -- a tray taken: its kind to a row, the others to the middle
+    local kind = g.trays[1][1]
+    local n = Mo.count(g, 1, kind)
+    local others = 4 - n
+    local mv = Mo.take(g, 1, kind, 5)
+    local in_middle = g.middle[1] + g.middle[2] + g.middle[3] + g.middle[4] + g.middle[5]
+    check(mv and mv.count == n and mv.floor == 0 and #g.trays[1] == 0 and in_middle == others and g.players[1].rows[5].kind == kind
+        and g.players[1].rows[5].count == n and g.turn == 2 and g.marker,
+        "a tray taken: every tile of the kind to the row (" .. n .. "), the tray's others to the middle (" .. others .. "), the other's turn")
+    check(select(2, Mo.take(g, 1, kind, 5)) == "none there" and select(2, Mo.take(g, 0, 6, 1)) == "none there", "nothing can be taken from an empty tray, or of a kind that isn't there")
+
+    -- the rules of a row, on a board set by hand
+    local hand = Mo.new("rules")
+    local pl = hand.players[1]
+    pl.rows[2] = { kind = 3, count = 1 }
+    pl.rows[3] = { kind = 2, count = 3 }
+    pl.wall = string.rep("0", 25)
+    local at = (4 - 1) * 5 + Mo.column(1, 4)
+    pl.wall = pl.wall:sub(1, at - 1) .. "1" .. pl.wall:sub(at + 1)
+    check(Mo.fits(pl, 3, 2) and not Mo.fits(pl, 1, 2) and not Mo.fits(pl, 2, 3) and not Mo.fits(pl, 1, 4) and Mo.fits(pl, 2, 4) and Mo.fits(pl, 5, 0) and Mo.fits(pl, 4, 1),
+        "a row takes its own kind while it has room: not another kind, not when it's full, not a kind its wall has in that row; the floor takes anything")
+    hand.trays[1] = { 3, 3, 3, 5 }
+    hand.turn = 1
+    local over = Mo.take(hand, 1, 3, 2)
+    check(over.count == 3 and over.floor == 2 and pl.rows[2].count == 2 and #pl.floor == 2 and hand.middle[5] >= 1, "three tiles for a row with room for one: two fall to the floor")
+    hand.turn = 1
+    hand.middle = { 0, 0, 0, 2, 0 }
+    hand.marker = true
+    local mid = Mo.take(hand, 0, 4, 0)
+    check(mid.marker and not hand.marker and #pl.floor == 5 and pl.floor[3] == Mo.MARKER and Mo.floorCost(5) == 8 and Mo.floorCost(7) == 14 and Mo.floorCost(9) == 14,
+        "the first to take from the middle takes the marker onto their floor; a floor costs 1, 1, 2, 2, 2, 3, 3")
+    hand.turn = 1
+    hand.trays[2] = { 5, 5, 5, 5 }
+    local box_before = hand.box[5]
+    Mo.take(hand, 2, 5, 0)
+    check(#pl.floor == 7 and hand.box[5] == box_before + 2, "a floor holds seven: the rest go into the box")
+
+    -- what a tile scores
+    local w = { wall = string.rep("0", 25) }
+    local function lay(r, c) local i = (r - 1) * 5 + c; w.wall = w.wall:sub(1, i - 1) .. "1" .. w.wall:sub(i + 1) end
+    lay(3, 3)
+    local alone = Mo.points(w, 3, 3)
+    lay(3, 2); lay(3, 1)
+    local across = Mo.points(w, 3, 3)
+    lay(2, 3)
+    local both = Mo.points(w, 3, 3)
+    lay(5, 3)
+    check(alone == 1 and across == 3 and both == 5 and Mo.points(w, 5, 3) == 1 and Mo.points(w, 2, 3) == 2,
+        "a tile scores 1 alone, the line it joins across (3), across and down both (3 + 2)")
+
+    -- a round's end
+    local e = Mo.new("round")
+    e.trays = { {}, {}, {}, {}, { 2 } }
+    e.middle = { 0, 0, 0, 0, 0 }
+    e.marker = false
+    e.turn = 2
+    local you, it = e.players[1], e.players[2]
+    you.rows[1] = { kind = 1, count = 1 }
+    you.rows[3] = { kind = 4, count = 3 }
+    you.rows[4] = { kind = 2, count = 2 }
+    you.floor = { Mo.MARKER, 5 }
+    it.floor = { 3, 3, 3 }
+    it.rows[1] = { kind = 2, count = 0 }
+    local last = Mo.take(e, 5, 2, 1)
+    check(last and e.round == 2 and e.summary and e.summary[1].gained == 2 and e.summary[1].floor == 2 and you.score == 0
+        and Mo.walled(you, 1, Mo.column(1, 1)) and Mo.walled(you, 3, Mo.column(4, 3)) and you.rows[3].count == 0 and you.rows[4].count == 2 and #you.floor == 0,
+        "the round ends with the last tile: full rows lay a tile and are emptied, a row not full stays, the floor is paid (a score never under 0)")
+    check(e.summary[2].gained == 1 and e.summary[2].floor == 4 and it.score == 0 and e.turn == 1 and e.marker and #e.trays[1] == 4 and tiles(e) ~= nil,
+        "… whoever took the marker begins the next round; the trays are filled again")
+
+    -- the game's end
+    local f = Mo.new("end")
+    f.trays = { {}, {}, {}, {}, { 1 } }
+    f.middle = { 0, 0, 0, 0, 0 }
+    f.marker = false
+    f.turn = 1
+    local a = f.players[1]
+    a.wall = "01111" .. "10000" .. "10000" .. "10000" .. "10000"
+    a.score = 20
+    f.players[2].score = 31
+    local endm = Mo.take(f, 5, 1, 1)
+    local rows, cols, kinds = Mo.complete(a)
+    check(endm and f.over and rows == 1 and cols == 1 and kinds == 0 and f.summary.bonus[1] == 9 and a.score == 20 + 10 + 9 and f.winner == 1
+        and #Mo.moves(f) == 0 and select(2, Mo.take(f, 1, 1, 1)) == "over",
+        "a row across the wall filled: the game ends after that round; 2 for a row, 7 for a column, 10 for a kind; the higher score wins")
+
+    -- whole games: the computer against itself, and against someone who plays anything
+    local ended, all_kept, their_wins, rounds = 0, true, 0, 0
+    for game = 1, 30 do
+        local s = Mo.new("whole" .. game)
+        local guard, r = 0, game
+        while not s.over and guard < 1000 do
+            guard = guard + 1
+            local m
+            if s.turn == 1 and game > 15 then
+                local ms = Mo.moves(s)
+                r = (r * 16807) % 2147483647
+                m = ms[r % #ms + 1]
+            else
+                m = Mo.choose(s)
+            end
+            if not Mo.take(s, m.from, m.kind, m.row) then all_kept = false end
+            if tiles(s) ~= "20 20 20 20 20" then all_kept = false end
+        end
+        if s.over then ended = ended + 1; rounds = rounds + s.round end
+        if game > 15 and s.winner == 2 then their_wins = their_wins + 1 end
+    end
+    check(ended == 30 and all_kept, "thirty games played to the end: every move allowed, no tile lost or made (" .. string.format("%.1f", rounds / 30) .. " rounds a game)")
+    check(their_wins >= 14, "the computer beats someone who plays anything (" .. their_wins .. " of 15)")
+
+    -- the game kept, your move and the computer's, a win
+    plugin.store.games.mosaic = nil
+    local save_n = 0
+    local real_save, real_soon = plugin.save, plugin.saveSoon
+    plugin.save = function() save_n = save_n + 1 end
+    plugin.saveSoon = function() save_n = save_n + 1 end
+    local m, mg = Mo.state(plugin, now)
+    local m2, mg2 = Mo.state(plugin, now + 5)
+    check(m.played == 1 and mg.turn == 1 and mg.round == 1 and m2 == m and mg2 == mg and save_n > 0, "the board's game: kept, the same one when asked again; you begin the first")
+    local k1 = mg.trays[2][1]
+    local out = Mo.play(plugin, 2, k1, 3, now + 10)
+    check(out and out.yours.player == 1 and #out.events >= 1 and out.events[1].move and out.events[1].move.player == 2 and mg.turn == 1,
+        "your tiles laid: the computer plays at once, and it's your turn again")
+    check(select(2, Mo.play(plugin, 2, k1, 3, now + 11)) == "none there", "… a tray already taken can't be taken again")
+    -- to the last tile of a game you win
+    mg.trays = { {}, {}, {}, {}, { 1 } }
+    mg.middle = { 0, 0, 0, 0, 0 }
+    mg.marker = false
+    mg.players[1].wall = "01111" .. "10000" .. "10000" .. "10000" .. "10000"
+    mg.players[1].rows = { { kind = 0, count = 0 }, { kind = 0, count = 0 }, { kind = 0, count = 0 }, { kind = 0, count = 0 }, { kind = 0, count = 0 } }
+    mg.players[1].floor = {}
+    mg.players[1].score = 62
+    mg.players[2].score = 40
+    local history_before = #plugin.store.games.history
+    local win = Mo.play(plugin, 5, 1, 1, now + 20)
+    local won_ids = {}
+    for _i, a2 in ipairs(win and win.unlocked or {}) do won_ids[a2.id] = true end
+    local mine, its = mg.players[1].score, mg.players[2].score
+    local entry = plugin.store.games.history[1]
+    check(win and mg.over and mg.winner == 1 and m.wins == 1 and m.best == mine and won_ids.mosaic and won_ids.mosaic_high and win.scored,
+        "the game won (" .. mine .. " to " .. its .. "): counted, your best kept, Tile layer and Master tiler unlocked")
+    check(#plugin.store.games.history == history_before + 1 and entry.k == "mosaic" and entry.s == Mo.result(mine, its) and B.kindName("mosaic") == "Mosaic",
+        "in the board's history: Mosaic · " .. Mo.result(mine, its))
+    check(select(2, Mo.play(plugin, 1, 1, 1, now + 30)) == "over", "over: no more moves in this game")
+    local nm, ng, opening = Mo.deal(plugin, now + 40)
+    check(nm.played == 2 and nm.wins == 1 and not ng.over and ng.turn == 1 and #opening >= 1 and opening[1].player == 2 and ng.players[1].score == 0,
+        "New game: the loser of the last begins (the computer has played), the wins kept")
+    -- a game lost isn't in the history
+    ng.trays = { {}, {}, {}, {}, { 1 } }
+    ng.middle = { 0, 0, 0, 0, 0 }
+    ng.marker = false
+    ng.players[2].wall = "11111" .. string.rep("0", 20)
+    ng.players[2].score = 50
+    ng.players[1].rows[1] = { kind = 0, count = 0 }
+    history_before = #plugin.store.games.history
+    local lost = Mo.play(plugin, 5, 1, 0, now + 50)
+    check(lost and ng.over and ng.winner == 2 and nm.wins == 1 and lost.unlocked == nil and #plugin.store.games.history == history_before,
+        "a game lost: not in the history, no win counted")
+    plugin.store.games.mosaic.game = { players = {} }
+    local fresh = select(2, Mo.state(plugin, now + 60))
+    check(fresh.round == 1 and #fresh.trays == 5 and plugin.store.games.mosaic.wins == 1, "a kept game that can't be read: a new one, the wins kept")
+
+    -- the table's words and layout
+    local MS = require("gzreader_mosaicscreen")
+    check(MS.kindName(1) == "black" and MS.kindName(5) == "striped"
+        and MS.moveText({ from = 3, kind = 2, row = 4, count = 2, floor = 0 }) == "The computer took 2 ring tiles from tray 3 for its row 4."
+        and MS.moveText({ from = 0, kind = 1, row = 2, count = 3, floor = 1, marker = true }) == "The computer took 3 black tiles from the middle (and the 1 marker) for its row 2. 1 fell to its floor."
+        and MS.moveText({ from = 0, kind = 5, row = 0, count = 1, floor = 1 }) == "The computer took 1 striped tile from the middle, to its floor.",
+        "the computer's move in words")
+    check(MS.roundText({ round = 2, { gained = 7, floor = 2 }, { gained = 5, floor = 0 } }) == "Round 2: you +7, floor −2; the computer +5."
+        and MS.overText(mg):find("You win!", 1, true) and MS.overText(ng):find("The computer wins.", 1, true)
+        and #MS.describe(win, mg) == 2 and MS.rules():find("THE FLOOR", 1, true),
+        "a round's scoring and the game's end in words; the rules")
+    local function inside(L, sw, hh)
+        local ok = L.fits and L.trays[1].x >= 0 and L.trays[5].x + L.trays[5].w <= sw
+        ok = ok and L.middle.y >= L.trays[1].y + L.trays[1].h and L.theirs.label.y >= L.middle.y + L.middle.h
+        ok = ok and L.theirs.x >= 0 and L.theirs.floor.x + L.small * 7 <= sw and L.mine.label.y >= L.theirs.y + L.small * 5
+        ok = ok and L.mine.x >= 0 and L.mine.wall_x + L.cell * 5 <= sw and L.mine.floor.y >= L.mine.y + L.cell * 5
+        ok = ok and L.notes.y >= L.mine.floor.y + L.tile and L.buttons.rules.y >= L.notes.y + L.notes.h and L.buttons.new.x + L.buttons.new.w <= sw
+        return ok and L.buttons.rules.y + L.buttons.rules.h <= hh
+    end
+    check(inside(MS.layout(1072, 1448, function(v) return v * 2 end, false), 1072, 1448) and inside(MS.layout(600, 800, function(v) return v end, true), 600, 800)
+        and inside(MS.layout(758, 1024, function(v) return math.floor(v * 1.3) end, false), 758, 1024),
+        "the table's layout on a Paperwhite, a Kindle 3 and a Kindle Touch-sized screen: trays, the middle, both boards, the lines and the buttons, nothing over anything or off the screen")
+    plugin.save, plugin.saveSoon = real_save, real_soon
+end
+
+print("== mancala")
+do
+    local Ma = require("gzreader_mancala")
+    local function total(g) local t = 0 for i = 1, 14 do t = t + g.pits[i] end return t end
+    local g = Ma.new()
+    check(#g.pits == 14 and g.pits[1] == 4 and g.pits[13] == 4 and g.pits[7] == 0 and g.pits[14] == 0 and total(g) == 48 and g.turn == 1 and #Ma.moves(g) == 6,
+        "a new game: six pits a side with four stones each, two empty stores, you to play")
+    local w = Ma.sow(g, 3)
+    check(w.count == 4 and w.again and g.pits[3] == 0 and g.pits[4] == 5 and g.pits[6] == 5 and g.pits[7] == 1 and g.turn == 1,
+        "pit 3 sown: one stone in each pit after it, the last in your store: you go again")
+    w = Ma.sow(g, 6)
+    check(not w.again and g.pits[7] == 2 and g.pits[8] == 5 and g.pits[11] == 5 and g.pits[12] == 4 and g.turn == 2, "pit 6 sown: into your store and on along the computer's row; its turn")
+    check(select(2, Ma.sow(g, 2)) == "not yours" and select(2, Ma.sow(g, 14)) == "not yours", "only the pits of the player to play can be sown")
+    -- round the board, past the other's store
+    local r = { pits = { 0, 0, 0, 0, 0, 10, 0, 1, 1, 1, 1, 1, 1, 32 }, turn = 1 }
+    Ma.sow(r, 6)
+    check(r.pits[14] == 32 and r.pits[1] == 1 and r.pits[2] == 1 and r.pits[13] == 2 and r.pits[8] == 2 and r.pits[3] == 0 and r.pits[11] == 0 and r.pits[7] == 4 and total(r) == 48,
+        "ten stones from pit 6: round the board, never into the computer's store (the last, in your empty pit 3, captures)")
+    -- a capture
+    local c = { pits = { 0, 0, 1, 0, 0, 3, 5, 2, 2, 6, 2, 2, 2, 23 }, turn = 1 }
+    w = Ma.sow(c, 3)
+    check(w.captured == 7 and c.pits[4] == 0 and c.pits[10] == 0 and c.pits[7] == 12 and c.turn == 2, "the last stone in an empty pit of yours, stones facing it: both to your store")
+    local n = { pits = { 0, 0, 1, 0, 0, 3, 5, 2, 2, 0, 8, 2, 2, 23 }, turn = 1 }
+    w = Ma.sow(n, 3)
+    check(not w.captured and n.pits[4] == 1 and n.pits[7] == 5, "… nothing facing it: no capture")
+    -- the end
+    local e = { pits = { 0, 0, 0, 0, 0, 1, 20, 3, 0, 2, 0, 0, 0, 22 }, turn = 1, moves = 30 }
+    w = Ma.sow(e, 6)
+    check(e.over and w.swept and w.swept.player == 2 and w.swept.count == 5 and e.pits[7] == 21 and e.pits[14] == 27 and e.winner == 2 and total(e) == 48
+        and #Ma.moves(e) == 0 and select(2, Ma.sow(e, 8)) == "over",
+        "your side empty: the game is over, the stones left on the other side go to its store; more stones wins")
+    -- the computer
+    local t = { pits = { 4, 4, 4, 4, 4, 4, 0, 4, 4, 4, 4, 4, 4, 0 }, turn = 2 }
+    local open_pit = Ma.choose(t)
+    check(open_pit >= 8 and open_pit <= 13 and Ma.choose({ pits = { 4, 4, 4, 4, 4, 4, 0, 0, 0, 0, 0, 0, 0, 24 }, turn = 2 }) == nil,
+        "the computer, to open: one of its own pits (" .. open_pit .. "); nothing to sow: no move")
+    local k = { pits = { 0, 0, 0, 0, 9, 0, 10, 0, 0, 0, 1, 0, 2, 26 }, turn = 2 }
+    check(Ma.choose(k) == 11, "… it takes a capture when there is one")
+    local ended, all_kept, its_wins = 0, true, 0
+    for game = 1, 12 do
+        local s = Ma.new(game % 2 + 1)
+        local guard, rr = 0, game * 7919
+        while not s.over and guard < 400 do
+            guard = guard + 1
+            local pit
+            if s.turn == 1 then
+                local ms = Ma.moves(s)
+                rr = (rr * 16807) % 2147483647
+                pit = ms[rr % #ms + 1]
+            else
+                pit = Ma.choose(s)
+            end
+            if not Ma.sow(s, pit) or total(s) ~= 48 then all_kept = false end
+        end
+        if s.over then ended = ended + 1 end
+        if s.winner == 2 then its_wins = its_wins + 1 end
+    end
+    check(ended == 12 and all_kept and its_wins >= 11, "twelve games against someone who sows anything: all end, no stone lost or made, the computer wins (" .. its_wins .. " of 12)")
+
+    -- the board's game
+    plugin.store.games.mancala = nil
+    local real_save, real_soon = plugin.save, plugin.saveSoon
+    local save_n = 0
+    plugin.save = function() save_n = save_n + 1 end
+    plugin.saveSoon = function() save_n = save_n + 1 end
+    local m, mg = Ma.state(plugin)
+    check(m.played == 1 and mg.turn == 1 and not Ma.begun(mg) and select(2, Ma.state(plugin)) == mg and save_n > 0, "the board's game: kept, the same when asked again, not begun")
+    local out = Ma.play(plugin, 1, now)
+    check(out and out.yours.pit == 1 and #out.theirs >= 1 and out.theirs[1].player == 2 and mg.turn == 1 and Ma.begun(mg), "pit 1 sown: the computer answers at once; your turn again; the game is begun")
+    check(select(2, Ma.play(plugin, 9, now)) == "not yours", "the computer's pits aren't yours to sow")
+    -- to the last stone of a game you win
+    mg.pits = { 0, 0, 0, 0, 0, 1, 30, 0, 0, 0, 0, 0, 2, 15 }
+    mg.turn, mg.over = 1, nil
+    local history_before = #plugin.store.games.history
+    local win = Ma.play(plugin, 6, now + 20)
+    local won_ids = {}
+    for _i, a2 in ipairs(win and win.unlocked or {}) do won_ids[a2.id] = true end
+    local entry = plugin.store.games.history[1]
+    check(win and mg.over and mg.winner == 1 and mg.pits[7] == 31 and mg.pits[14] == 17 and m.wins == 1 and m.best == 31 and won_ids.mancala and won_ids.mancala_big,
+        "the game won 31 to 17: counted, your best kept, Sower and Full store unlocked")
+    check(#plugin.store.games.history == history_before + 1 and entry.k == "mancala" and entry.s == "31 to 17" and B.kindName("mancala") == "Mancala",
+        "in the board's history: Mancala · 31 to 17")
+    local nm, ng, opening = Ma.deal(plugin)
+    check(nm.played == 2 and nm.wins == 1 and not ng.over and ng.turn == 1 and #opening >= 1 and not Ma.begun(ng), "New game: the loser of the last begins (the computer has sown); the wins kept")
+    ng.pits = { 0, 0, 0, 0, 0, 1, 5, 0, 0, 0, 0, 0, 2, 40 }
+    history_before = #plugin.store.games.history
+    local lost = Ma.play(plugin, 6, now + 40)
+    check(lost and ng.over and ng.winner == 2 and nm.wins == 1 and lost.unlocked == nil and #plugin.store.games.history == history_before, "a game lost: not in the history")
+    plugin.store.games.mancala.game = { pits = { 1, 2, 3 }, turn = 1 }
+    local fresh = select(2, Ma.state(plugin))
+    check(#fresh.pits == 14 and total(fresh) == 48 and plugin.store.games.mancala.wins == 1, "a kept game that can't be read: a new one, the wins kept")
+
+    -- words and layout
+    local MS = require("gzreader_mancalascreen")
+    check(MS.pitNumber(1) == 1 and MS.pitNumber(6) == 6 and MS.pitNumber(13) == 1 and MS.pitNumber(8) == 6, "pits are numbered 1 to 6 from the left, in both rows")
+    check(MS.moveText({ player = 2, pit = 10, count = 4, again = true }) == "The computer sowed 4 stones from its pit 4. It goes again."
+        and MS.moveText({ player = 2, pit = 13, count = 1, captured = 6 }) == "The computer sowed 1 stone from its pit 1. It captured 6."
+        and MS.moveText({ player = 1, pit = 6, count = 1, swept = { player = 2, count = 5 } }) == "You sowed 1 stone from pit 6. The 5 stones left on its side go to its store."
+        and MS.overText(mg) == "The game is over: you 31, the computer 17. You win!" and MS.rules():find("CAPTURE", 1, true),
+        "a move, a capture, the game's end in words; the rules")
+    local function inside(L, sw, hh)
+        local ok = L.fits and L.board.x >= 0 and L.board.x + L.board.w <= sw and L.store[2].x >= L.board.x and L.store[1].x + L.store[1].w <= L.board.x + L.board.w
+        ok = ok and L.pits[13].x >= L.store[2].x + L.store[2].w and L.pits[6].x + L.d <= L.store[1].x and L.pits[1].x == L.pits[13].x
+        ok = ok and L.pits[1].y >= L.pits[13].y + L.d and L.pits[1].count_y + L.count_h <= L.board.y + L.board.h
+        ok = ok and L.mine_label.y >= L.board.y + L.board.h and L.notes.y > L.mine_label.y and L.buttons.rules.y >= L.notes.y + L.notes.h
+        return ok and L.buttons.rules.y + L.buttons.rules.h <= hh and L.buttons.new.x + L.buttons.new.w <= sw
+    end
+    check(inside(MS.layout(1072, 1448, function(v) return v * 2 end, false), 1072, 1448) and inside(MS.layout(600, 800, function(v) return v end, true), 600, 800)
+        and inside(MS.layout(758, 1024, function(v) return math.floor(v * 1.3) end, false), 758, 1024),
+        "the board's layout on a Paperwhite, a Kindle 3 and a Kindle Touch-sized screen: stores, pits, the lines and the buttons, nothing over anything or off the screen")
+    plugin.save, plugin.saveSoon = real_save, real_soon
+end
+
+print("== colour")
+do
+    local GC = require("gzreader_gamecolour")
+    local Colour = require("gzreader_colour")
+    local MS = require("gzreader_mosaicscreen")
+    local was = Colour.enabled
+    Colour.enabled = function() return false end
+    local drawn = {}
+    local bb = {
+        paintRect = function(_s, _x, _y, _w, _h, c) drawn[#drawn + 1] = { "grey", c } end,
+        paintRectRGB32 = function(_s, _x, _y, _w, _h, c) drawn[#drawn + 1] = { "colour", c } end,
+    }
+    GC.rect(bb, 0, 0, 4, 4, GC.RED, "a grey")
+    GC.rect(bb, 0, 0, 4, 4, GC.RED, nil)
+    check(not GC.on() and GC.ink(GC.RED) == nil and #drawn == 1 and drawn[1][1] == "grey" and drawn[1][2] == "a grey" and MS.kindName(1) == "black" and MS.kindName(5) == "striped",
+        "a grey screen: no colour is made, a call draws the grey it's given (or nothing), Mosaic's tiles are named by their pattern")
+    Colour.enabled = function() return true end
+    drawn = {}
+    GC.rect(bb, 0, 0, 4, 4, GC.RED, "a grey")
+    local red = GC.ink("#c92a2a")
+    check(GC.on() and red ~= nil and red.r == 0xc9 and red.g == 0x2a and red.b == 0x2a and GC.ink("red") == nil and #drawn == 1 and drawn[1][1] == "colour",
+        "a colour screen: #rrggbb is a colour, and a call draws it")
+    local seen, distinct = {}, true
+    for _i, hex in ipairs(GC.TILES) do
+        if seen[hex] or not GC.ink(hex) then distinct = false end
+        seen[hex] = true
+    end
+    check(#GC.TILES == 5 and distinct and #GC.BALLS == 5 and MS.kindName(1) == "green" and MS.kindName(2) == "purple" and MS.kindName(5) == "gold"
+        and MS.moveText({ from = 3, kind = 3, row = 4, count = 2, floor = 0 }) == "The computer took 2 rose tiles from tray 3 for its row 4."
+        and MS.rules():find("green, purple", 1, true),
+        "… Mosaic's five tiles each have a colour, and are named by it (in what the computer took, and in the rules)")
+    Colour.enabled = was
+end
+
+print("== the setup guide's page")
+plugin.store.games.enabled = nil
+daily.enabled = nil
+local choices = B.setupChoices(plugin)
+check(#choices == 2 and choices[1].id == "gz_paper" and choices[2].id == "gz_games" and not choices[1].checked and not choices[2].checked,
+    "two choices, the daily paper and the game board, ticked as they are (both off)")
+B.applySetup(plugin, { gz_paper = true, gz_games = true })
+check(daily.enabled == true and B.enabled(plugin), "both ticked: both on")
+check(B.setupChoices(plugin)[1].checked and B.setupChoices(plugin)[2].checked, "the guide again: ticked")
+B.applySetup(plugin, { gz_paper = true })
+check(daily.enabled == true and not B.enabled(plugin), "the board unticked: off; the paper stays")
+B.applySetup(plugin, {})
+check(not daily.enabled and not B.enabled(plugin), "neither: both off")
+
+print("== what it may not do")
+local function src(name) local f = assert(io.open(PLUGIN .. "/" .. name)); local t = f:read("*a"); f:close(); return t end
+local bsrc, wsrc = src("gzreader_gameboard.lua"), src("gzreader_gamewords.lua")
+check(not bsrc:find("math.random", 1, true) and not wsrc:find("math.random", 1, true), "no Kindle's own random numbers: the same seed, the same puzzles")
+check(not bsrc:find("socket", 1, true) and select(2, bsrc:gsub("AI%.ask%(", "")) == 1, "nothing sent anywhere but the one question to the AI, when asked for")
+check(not bsrc:find("Log%.[a-z]+%([^)]*title") and not bsrc:find('info%([^)]*%.word'), "the log names no book and no word")
+
+print(string.format("game board: %d passed, %d failed", pass, fail))
+os.exit(fail == 0 and 0 or 1)
