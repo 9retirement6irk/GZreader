@@ -6,68 +6,110 @@ from html import escape
 from . import paper
 
 STYLE = """
-:root { color-scheme: light dark; --ink: #1c1b19; --soft: #6b675f; --line: #d9d5cc; --paper: #f7f5f0; --card: #fff; --accent: #2f5d50; --bad: #a03b2a; }
-@media (prefers-color-scheme: dark) { :root { --ink: #ece9e2; --soft: #a39f96; --line: #3a3833; --paper: #1b1a18; --card: #262522; --accent: #8fc7b3; --bad: #e08a78; } }
+:root { color-scheme: light dark; --ink: #16202a; --soft: #5b6672; --line: #e1e6eb; --edge: #cfd8e0; --bg: #f4f6f8; --card: #fff;
+  --accent: #2f6fdb; --chip: #eaf1ff; --good: #1f8a5b; --good-bg: #e7f6ee; --wait: #d08a1e; --wait-bg: #fdf3e2; --bad: #b3261e; --off: #8a95a1; }
+@media (prefers-color-scheme: dark) { :root { --ink: #e8eaed; --soft: #9aa3ad; --line: #2a2f35; --edge: #3a4048; --bg: #111316; --card: #1a1d21;
+  --accent: #8fb4ff; --chip: #1f2a3a; --good: #7fd1b9; --good-bg: #1f3a32; --wait: #f2b46d; --wait-bg: #3a2f1f; --bad: #e08a78; --off: #6b737c; } }
 * { box-sizing: border-box; }
-body { margin: 0; font: 16px/1.5 Georgia, 'Iowan Old Style', serif; color: var(--ink); background: var(--paper); }
-header { display: flex; align-items: baseline; gap: 16px; padding: 18px 24px; border-bottom: 1px solid var(--line); }
-header h1 { font-size: 20px; margin: 0; flex: 1; letter-spacing: .02em; }
-header form { margin: 0; }
-header a.nav { color: var(--accent); text-decoration: none; }
-select { font: inherit; padding: 7px 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--paper); color: var(--ink); }
-.person { display: grid; grid-template-columns: 1fr auto; gap: 4px 16px; }
-.person h3 { margin: 0; font-size: 18px; }
-.person .tools { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
-.person .tools form { display: flex; gap: 6px; margin: 0; }
-.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
-.row label { margin: 0 0 4px; }
-#vault h3 { margin: 0 0 6px; font-size: 18px; }
-#vault .people { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; }
-#vault .who, #vault .cat { background: transparent; color: var(--ink); border: 1px solid var(--line); border-radius: 10px; padding: 7px 14px; }
-#vault .who.on, #vault .cat.on { background: var(--accent); border-color: var(--accent); color: var(--paper); }
-#vault .layout { display: grid; grid-template-columns: 1fr; gap: 14px; margin-top: 14px; }
-#vault nav.cats { display: flex; flex-wrap: wrap; gap: 6px; }
-#vault .cat { display: flex; align-items: center; justify-content: space-between; gap: 10px; text-align: left; }
-#vault .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--line); flex: none; }
-#vault .dot.on { background: var(--accent); }
-#vault .cat.on .dot.on { background: var(--paper); }
-#vault .panel { min-width: 0; }
-#vault .panel form.card, #vault .panel .card { margin: 10px 0 0; }
-#vault .link { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; margin: 0 0 12px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
-#vault .link input { max-width: none; }
-@media (min-width: 760px) { #vault .link { grid-template-columns: minmax(120px, 1fr) minmax(0, 2.4fr) auto; align-items: center; border-bottom: 0; padding-bottom: 0; margin-bottom: 8px; } }
-#vault .panel input[type=text], #vault .panel input[type=password] { width: 100%; max-width: 520px; display: block; }
-@media (min-width: 760px) { #vault .layout { grid-template-columns: 180px minmax(0, 1fr); gap: 24px; } #vault nav.cats { flex-direction: column; } }
-#vault .tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
-#vault .card .card { margin: 10px 0 0; }
-main { max-width: 860px; margin: 0 auto; padding: 24px; }
-h2 { font-size: 18px; margin: 28px 0 10px; }
-p.note, td.note, span.note { color: var(--soft); font-size: 14px; }
-.card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; margin: 0 0 14px; }
-.device { display: grid; grid-template-columns: 1fr auto; gap: 4px 16px; }
-.device h3 { margin: 0; font-size: 18px; }
-.device .seen { text-align: right; white-space: nowrap; }
-.device .facts { grid-column: 1 / -1; color: var(--soft); font-size: 14px; }
-.device .tools { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
-.device .tools form { display: flex; gap: 6px; margin: 0; }
-.pill { display: inline-block; border: 1px solid var(--line); border-radius: 999px; padding: 1px 9px; margin: 2px 4px 2px 0; font-size: 13px; color: var(--ink); }
-input[type=text], input[type=password] { font: inherit; padding: 7px 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--paper); color: var(--ink); min-width: 0; }
-label { display: block; margin: 12px 0 4px; }
-button, a.button { font: inherit; padding: 7px 14px; border: 1px solid var(--accent); border-radius: 7px; background: var(--accent); color: var(--paper); cursor: pointer; text-decoration: none; display: inline-block; }
-button.plain, a.plain { background: transparent; color: var(--accent); }
-button.danger { background: transparent; border-color: var(--bad); color: var(--bad); }
+[hidden] { display: none !important; }
+body { margin: 0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--ink); background: var(--bg); }
+svg { flex: none; }
+a { color: var(--accent); }
+header.top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 24px; background: var(--card); border-bottom: 1px solid var(--line); position: relative; }
+header.top .brand { display: flex; align-items: center; gap: 10px; flex: 1 1 160px; color: var(--ink); text-decoration: none; font-weight: 650; font-size: 17px; }
+.logo { width: 36px; height: 36px; border-radius: 10px; background: var(--ink); color: var(--card); display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 14px; }
+header.top a.tab { display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 14px; border-radius: 12px; color: var(--ink); text-decoration: none; font-weight: 600; }
+header.top a.tab.on { background: var(--ink); color: var(--card); }
+header.top .bar { width: 1px; height: 28px; background: var(--line); margin: 0 4px; }
+header.top form { margin: 0; }
+.iconbtn { width: 44px; height: 44px; padding: 0; border: 0; border-radius: 12px; background: transparent; color: var(--soft); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+.lockbtn { display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 14px; border-radius: 12px; font: inherit; font-weight: 600; cursor: pointer;
+  border: 2px solid var(--ink); background: var(--card); color: var(--ink); }
+.lockbtn.open { border: 1px solid var(--good); background: var(--good-bg); color: var(--good); }
+.pop { position: absolute; top: 64px; right: 24px; z-index: 5; width: min(360px, calc(100vw - 32px)); padding: 18px; border-radius: 18px; background: var(--card);
+  border: 1px solid var(--line); box-shadow: 0 18px 50px rgba(0,0,0,.18); display: flex; flex-direction: column; gap: 12px; }
+.pop h2 { margin: 0; font-size: 17px; display: flex; align-items: center; gap: 10px; }
+.pop .kindle { display: flex; align-items: center; gap: 10px; }
+.pop .kindle span.n { flex: 1; font-weight: 600; }
+.pop input[type=password] { width: 100%; display: block; }
+.pop label { margin-top: 0; }
+main { max-width: 1180px; margin: 0 auto; padding: 24px 24px 40px; }
+h1 { font-size: 24px; margin: 0; }
+h2 { font-size: 18px; margin: 0 0 8px; }
+h3 { font-size: 16px; margin: 0 0 6px; }
+p.note, span.note, div.note, td.note { color: var(--soft); font-size: 13px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 18px 20px; margin: 0 0 14px; }
+input[type=text], input[type=password], select, textarea { font: inherit; padding: 10px 12px; border: 1px solid var(--edge); border-radius: 12px; background: var(--card); color: var(--ink); min-width: 0; }
+textarea { width: 100%; }
+label { display: block; margin: 12px 0 6px; font-weight: 600; font-size: 13px; }
+button, a.button { font: inherit; font-weight: 600; min-height: 44px; padding: 0 18px; border: 1px solid var(--ink); border-radius: 12px; background: var(--ink); color: var(--card);
+  cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+button.plain, a.plain { background: transparent; color: var(--ink); border-color: var(--line); }
+button.danger { background: transparent; border-color: var(--line); color: var(--bad); }
+button.dashed { background: transparent; color: var(--accent); border: 1px dashed var(--edge); width: 100%; }
+button:disabled { opacity: .55; cursor: default; }
 .err { color: var(--bad); }
-.ok { color: var(--accent); }
-label.tick { display: block; margin: 4px 0; }
-.topic { margin: 12px 0 2px; }
-.paper h3 { margin: 0; font-size: 18px; }
-.paper .tools { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
-.paper .tools form { margin: 0; }
-textarea { font: inherit; width: 100%; box-sizing: border-box; padding: 7px 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--paper); color: var(--ink); }
+.ok { color: var(--good); }
+.flash { border-radius: 14px; padding: 12px 16px; margin: 0 0 16px; background: var(--card); border: 1px solid var(--line); }
 .code { font: 700 34px/1.2 ui-monospace, Menlo, monospace; letter-spacing: .12em; margin: 8px 0; }
 code { font-family: ui-monospace, Menlo, monospace; font-size: 14px; }
 .or { color: var(--soft); margin: 14px 0; }
-@media (max-width: 560px) { .device { grid-template-columns: 1fr; } .device .seen { text-align: left; } }
+.pill { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px; margin: 2px 4px 2px 0; font-size: 13px; background: var(--card); }
+.dot { width: 10px; height: 10px; border-radius: 50%; background: var(--edge); flex: none; display: inline-block; }
+.dot.good { background: var(--good); } .dot.wait { background: var(--wait); }
+.avatar { width: 44px; height: 44px; border-radius: 50%; flex: none; display: inline-flex; align-items: center; justify-content: center; font-weight: 700; font-size: 17px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 16px; align-items: start; }
+.usercard { background: var(--card); border: 1px solid var(--line); border-radius: 20px; padding: 18px; display: flex; flex-direction: column; gap: 14px; }
+.usercard.wide { grid-column: 1 / -1; flex-direction: row; flex-wrap: wrap; gap: 24px; }
+.usercard .who { display: flex; align-items: center; gap: 12px; color: var(--ink); text-decoration: none; }
+.usercard .who b { font-size: 17px; display: block; }
+.usercard .side { flex: 1 1 240px; display: flex; flex-direction: column; gap: 10px; }
+.devrow { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px; background: var(--bg); color: var(--ink); text-decoration: none; }
+.devrow b { flex: 1; font-weight: 600; } .devrow small { color: var(--soft); }
+.tiles { flex: 2 1 380px; display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 10px; align-content: start; }
+.tile { position: relative; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 16px 6px 12px; border-radius: 16px; border: 1px solid var(--line);
+  background: var(--bg); color: var(--off); font-weight: 600; font-size: 13px; text-decoration: none; }
+.tile.on { background: var(--card); border-color: var(--edge); color: var(--ink); }
+.tile .mark { position: absolute; top: 8px; right: 8px; width: 18px; height: 18px; border-radius: 50%; background: var(--off); color: #fff; font-size: 12px;
+  display: flex; align-items: center; justify-content: center; line-height: 1; }
+.tile.on .mark { background: var(--good); }
+.tile .mark::after { content: "+"; } .tile.on .mark::after { content: "\\2713"; }
+.dots { display: inline-flex; gap: 4px; } .dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--edge); } .dots i.on { background: var(--good); }
+.userhead { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 0 0 18px; }
+.userhead h1 { flex: 1; }
+.split { display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-start; }
+nav.side { flex: 1 1 220px; max-width: 280px; padding: 8px; border-radius: 18px; background: var(--card); border: 1px solid var(--line); display: flex; flex-direction: column; gap: 2px; }
+nav.side a { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 0 12px; border-radius: 12px; color: var(--ink); text-decoration: none; font-weight: 600; }
+nav.side a span.l { flex: 1; }
+nav.side a.on { background: var(--chip); color: var(--accent); }
+.panel { flex: 3 1 440px; min-width: 0; padding: 22px; border-radius: 20px; background: var(--card); border: 1px solid var(--line); }
+.panel > .ph { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 0 0 16px; }
+.panel > .ph .chip { width: 48px; height: 48px; border-radius: 14px; background: var(--chip); color: var(--accent); display: flex; align-items: center; justify-content: center; }
+.panel > .ph h2 { margin: 0; flex: 1; }
+.panel input[type=text], .panel input[type=password] { width: 100%; max-width: 560px; display: block; }
+.panel .card { border-radius: 14px; background: var(--bg); }
+.tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 10px 0; }
+.tools form { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; align-items: center; }
+.tools input[type=text], .tools input[type=password] { width: auto; display: inline-block; }
+.device h3 { display: flex; align-items: center; gap: 10px; margin: 0; }
+.device .facts { color: var(--soft); font-size: 13px; margin-top: 4px; }
+.locked { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 16px; border-radius: 14px; background: var(--bg); color: var(--soft); }
+label.tick { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; margin: 0; font-weight: 600; font-size: 14px; min-height: 46px; padding: 8px 12px; border-radius: 12px; border: 1px solid var(--line); }
+label.tick input { width: 20px; height: 20px; margin: 0; flex: none; accent-color: var(--good); }
+label.tick small { color: var(--soft); font-weight: 400; }
+label.switch { display: inline-flex; align-items: center; gap: 10px; margin: 0; font-size: 15px; }
+label.switch input { width: 22px; height: 22px; margin: 0; accent-color: var(--good); }
+.ticks { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; }
+.topic { grid-column: 1 / -1; margin: 10px 0 0; color: var(--soft); font-size: 13px; font-weight: 600; }
+#vault .link { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; margin: 0 0 12px; }
+@media (min-width: 760px) { #vault .link { grid-template-columns: minmax(120px, 1fr) minmax(0, 2.4fr) auto; align-items: center; margin-bottom: 8px; } }
+.games { display: flex; flex-wrap: wrap; gap: 14px; }
+.game { flex: 1 1 240px; display: flex; flex-direction: column; gap: 12px; }
+.game .state { align-self: flex-start; padding: 3px 10px; border-radius: 999px; background: var(--bg); font-size: 12px; font-weight: 700; }
+table { border-collapse: collapse; width: 100%; } td { padding: 8px 6px; border-top: 1px solid var(--line); }
+@media (max-width: 560px) { header.top { padding: 10px 12px; gap: 4px; } header.top .brand { flex: 1 1 auto; } header.top .brand span.t, header.top span.who { display: none; }
+  header.top { flex-wrap: nowrap; } header.top a.tab { padding: 0 10px; } header.top a.tab span.l { display: none; } header.top .bar { display: none; } .lockbtn { padding: 0 10px; } .pop { right: 8px; } main { padding: 16px 12px 32px; } nav.side { max-width: none; flex-direction: row; overflow-x: auto; }
+  nav.side a { flex: none; } nav.side a span.l { display: none; } .panel { padding: 16px; } }
 """
 
 SERVICES = {
@@ -75,22 +117,72 @@ SERVICES = {
     "photos": "Photos", "house": "House", "recipes": "Recipes",
 }
 
+# Icons: one stroked path each (24x24), drawn inline (the pages load nothing else).
+ICONS = {
+    "users": "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75",
+    "games": "M6 12h4M8 10v4M15 13h.01M18 11h.01M17.3 5H6.7a4 4 0 0 0-4 3.6L2 15a3 3 0 0 0 5.2 2.1L9 15h6l1.8 2.1A3 3 0 0 0 22 15l-.7-6.4A4 4 0 0 0 17.3 5z",
+    "out": "M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9",
+    "locked": "M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4",
+    "unlocked": "M5 11h14v10H5zM8 11V7a4 4 0 0 1 7.5-2",
+    "kindle": "M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM11 18h2",
+    "plus": "M12 5v14M5 12h14", "back": "M15 18l-6-6 6-6", "chev": "M9 18l6-6-6-6", "check": "M20 6L9 17l-5-5",
+    "refresh": "M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5",
+    "account": "M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8",
+    "books": "M4 19.5A2.5 2.5 0 0 1 6.5 17H20V2H6.5A2.5 2.5 0 0 0 4 4.5v15zM4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5",
+    "notes": "M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z",
+    "photos": "M3 5h18v14H3zM8.5 10a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM21 15l-5-5L5 19",
+    "recipes": "M3 2v7a2 2 0 0 0 2 2h4a2 2 0 0 0 2-2V2M7 2v20M21 15V2a5 5 0 0 0-5 5v6a2 2 0 0 0 2 2h3zm0 0v7",
+    "house": "M3 10l9-7 9 7v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM9 22V12h6v10",
+    "calendar": "M3 4h18v18H3zM16 2v4M8 2v4M3 10h18",
+    "music": "M9 18V5l12-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z",
+    "ai": "M12 3l1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2z",
+    "paper": "M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-4 0v-9h4M18 14h-8M15 18h-5M10 6h8v4h-8z",
+    "trophy": "M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0zM17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3",
+}
 
-def page(config, title, body, user=None, csrf=None):
+# A person's page: what's down its side. Sign-ins (`services`, the vault's) only for managers.
+CATEGORIES = [
+    ("books", "Books", ("bookorbit", "grimmory"), "BookOrbit or Grimmory: one library at a time."),
+    ("notes", "Notes", ("memos",), "Memos, for the Notes tab."),
+    ("photos", "Photos", ("immich",), "Immich, for sleep-screen pictures."),
+    ("recipes", "Recipes", ("mealie",), "Mealie, for the Recipes tab."),
+    ("house", "House", ("homeassistant",), "Home Assistant, for the House tab."),
+    ("calendar", "Calendar", ("caldav", "calendar_links"), "Calendar links and a CalDAV account."),
+    ("music", "Music", ("plex",), "Plex, for the Music tab."),
+    ("ai", "AI", ("ai_claude", "ai_openai"), "Claude, or a service that speaks OpenAI's API."),
+]
+TONES = [("#cfe0ff", "#1d4fa8"), ("#ffe1bf", "#8a4b00"), ("#d9f2e4", "#145c3c"), ("#f7d6e6", "#8a1f52"), ("#e6defd", "#4b2fa3"),
+         ("#e2f3c9", "#3d6510"), ("#fbeec2", "#6e5200"), ("#d4eef7", "#0d5a73")]
+
+
+def icon(name, size=20, width=1.8):
+    return ('<svg width="%d" height="%d" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="%s" stroke-linecap="round" '
+            'stroke-linejoin="round" aria-hidden="true"><path d="%s"></path></svg>' % (size, size, width, ICONS[name]))
+
+
+def avatar(person, size=44):
+    back, ink = TONES[person["id"] % len(TONES)]
+    name = person_name(person)
+    return ('<span class="avatar" style="width:%dpx;height:%dpx;font-size:%dpx;background:%s;color:%s">%s</span>'
+            % (size, size, max(12, size * 2 // 5), back, ink, escape(name[:1].upper() or "?")))
+
+
+def page(config, title, body, user=None, csrf=None, tab=None, lock=False):
+    """`tab`: "users" or "games", the one that's on. `lock`: the padlock's place (the vault's script fills it)."""
     top = ""
     if user is not None:
-        if not user["is_admin"]:
-            top += '<a class="nav" href="%s/">Devices</a>' % escape(config.prefix)
-        if user["is_admin"]:
-            top += ('<a class="nav" href="%s/">Devices</a><a class="nav" href="%s/people">People</a><a class="nav" href="%s/credentials">Credentials</a>'
-                    % (escape(config.prefix), escape(config.prefix), escape(config.prefix)))
-        top += '<a class="nav" href="%s/paper">Daily paper</a><a class="nav" href="%s/games">Games</a>' % (escape(config.prefix), escape(config.prefix))
-        top += ('<span class="note">%s</span><form method="post" action="%s/logout">%s<button class="plain">Sign out</button></form>'
-               % (escape(user["display_name"] or user["username"]), escape(config.prefix), hidden(csrf)))
+        for key, label, path in (("users", "Users", "/"), ("games", "Games", "/games")):
+            top += '<a class="tab%s" href="%s%s" title="%s">%s<span class="l">%s</span></a>' % (" on" if tab == key else "", escape(config.prefix), path, label, icon(key), label)
+        top += '<span class="bar"></span>'
+        if lock:
+            top += '<span id="lock"></span>'
+        top += ('<span class="note who" title="Signed in">%s</span><form method="post" action="%s/logout">%s'
+                '<button class="iconbtn" aria-label="Sign out" title="Sign out">%s</button></form>'
+                % (escape(user["display_name"] or user["username"]), escape(config.prefix), hidden(csrf), icon("out")))
     return ("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
             "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
             "<meta name=\"robots\" content=\"noindex\"><title>%s · GZreader hub</title><style>%s</style></head>"
-            "<body><header><h1><a href=\"%s/\" style=\"color:inherit;text-decoration:none\">GZreader hub</a></h1>%s</header><main>%s%s</main></body></html>"
+            "<body><header class=\"top\"><a class=\"brand\" href=\"%s/\"><span class=\"logo\">GZ</span><span class=\"t\">GZreader hub</span></a>%s</header><main>%s%s</main></body></html>"
             % (escape(title), STYLE, escape(config.prefix), top, body,
                ('<p class="note" id="build" style="margin-top:32px">Test build %s</p>' % escape(config.build)) if getattr(config, "build", "") else ""))
 
@@ -173,27 +265,25 @@ def people_options(people, chosen=None):
                    for p in people)
 
 
-def device_card(config, dev, csrf, show_owner, people=None):
+def device_card(config, dev, csrf, people=None):
     facts = [x for x in (dev["model"], ("GZreader " + dev["version"]) if dev["version"] else "") if x]
     if dev["battery"] is not None:
         facts.append("battery %d%%%s" % (dev["battery"], ", charging" if dev["charging"] else ""))
-    if show_owner:
-        facts.append("owner: " + (dev["owner_name"] or dev["owner"]))
     base = "%s/devices/%d" % (config.prefix, dev["id"])
     auto = bool(dev["auto_update"])
+    key = dev.get("key")
     return (
-        '<div class="card device" id="device-%d"><h3>%s</h3>'
-        '<div class="seen">Last seen <time datetime="%s" title="%s">%s</time></div>'
-        '<div class="facts">%s</div><div class="facts">%s</div>'
+        '<div class="card device" id="device-%d"><h3>%s%s%s</h3>'
+        '<div class="facts">Last seen <time datetime="%s" title="%s">%s</time>%s</div><div class="facts">%s</div>'
         '<div class="tools">'
         '<form method="post" action="%s/rename">%s<input type="text" name="name" value="%s" maxlength="60" aria-label="Device name" required><button class="plain">Rename</button></form>'
         '<form method="post" action="%s/auto-update">%s<input type="hidden" name="on" value="%s"><button class="plain">%s</button></form>'
         '%s<form method="post" action="%s/remove">%s<button class="danger">Remove</button></form>'
-        '</div><div class="facts">Install updates automatically: <strong>%s</strong>. Changes reach the device at its next check-in.</div></div>'
-        % (dev["id"], escape(dev["name"]),
+        '</div><div class="facts">Automatic updates: <strong>%s</strong></div></div>'
+        % (dev["id"], icon("kindle"), escape(dev["name"]),
+           (' <span class="dot %s" title="%s" data-key-device="%d"></span>' % (KEY_DOTS[key][0], escape(KEY_DOTS[key][1]), dev["id"])) if key in KEY_DOTS else "",
            time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(dev["last_seen"])) if dev["last_seen"] else "", escape(stamp(dev["last_seen"])),
-           escape(ago(dev["last_seen"])),
-           escape(" · ".join(facts)), accounts_html(dev["accounts"]),
+           escape(ago(dev["last_seen"])), (" · " + escape(" · ".join(facts))) if facts else "", accounts_html(dev["accounts"]),
            escape(base), hidden(csrf), escape(dev["name"]),
            escape(base), hidden(csrf), "0" if auto else "1", "Turn automatic updates off" if auto else "Turn automatic updates on",
            ('<form method="post" action="%s/move">%s<select name="person" aria-label="Whose device">%s</select><button class="plain">Move</button></form>'
@@ -201,50 +291,121 @@ def device_card(config, dev, csrf, show_owner, people=None):
            escape(base), hidden(csrf), "on" if auto else "off"))
 
 
-def devices(config, user, csrf, rows, notice=None, people=None):
-    """`people`: for a manager, everyone (devices are shown under their person)."""
-    parts = []
-    if notice:
-        parts.append('<p class="note">%s</p>' % escape(notice))
-    if not rows:
-        parts.append('<h2>Devices</h2><p class="note">No device has joined yet.</p>')
-    elif people:
-        for person in people:
-            theirs = [dev for dev in rows if dev["user_id"] == person["id"]]
-            if theirs:
-                parts.append('<h2>%s</h2>' % escape(person_name(person)))
-                parts.extend(device_card(config, dev, csrf, False, people) for dev in theirs)
-    else:
-        parts.append('<h2>Devices</h2>')
-        parts.extend(device_card(config, dev, csrf, False) for dev in rows)
-    who = ""
-    if people and len(people) > 1:
-        who = '<label for="for">For</label><select id="for" name="person">%s</select>' % people_options(people, user["id"])
-    parts.append('<form method="post" action="%s/devices/add" class="row">%s<div>%s</div><button>Add a device</button></form>'
-                 % (escape(config.prefix), hidden(csrf), who))
-    if getattr(config, "oidc", False) and not user["oidc_sub"]:
-        # (signed in with the hub's own password: the provider's sign-in can be added to this same account)
-        parts.append('<h2>Your account</h2><form method="post" action="%s/account/link-oidc" class="card" id="link-oidc">%s'
-                     '<p>You sign in to this account (%s) with its password. To sign in to it with %s as well, link the two: '
-                     'you\'ll be sent to %s to sign in there once.</p><p><button class="plain">Link %s</button></p></form>'
-                     % (escape(config.prefix), hidden(csrf), escape(user["username"]), escape(config.oidc_name), escape(config.oidc_name), escape(config.oidc_name)))
-    return page(config, "Devices", "".join(parts), user, csrf)
+# A device's key (the vault's): (class of its dot, what the dot says)
+KEY_DOTS = {"good": ("good", "Has the key"), "wait": ("wait", "Waiting for the key: unlock the padlock to hand it over"),
+            "none": ("", "Hasn't sent a key yet (it does at its next check-in)")}
 
 
-def people_page(config, user, csrf, rows, error=None):
-    parts = ["<h2>People</h2>",
-             '<p class="note">Everyone in the household. A manager sees and changes everything here; a member sees their own devices. '
-             'Someone with no way to sign in (a child, say) still has devices: you add and manage them.</p>']
-    if error:
-        parts.append('<p class="err">%s</p>' % escape(error))
-    for person in rows:
-        base = "%s/people/%d" % (config.prefix, person["id"])
-        ways = [w for w in ("single sign-on" if person["oidc_sub"] else "", "a password" if person["pw_hash"] else "") if w]
-        facts = ["manager" if person["is_admin"] else "member",
-                 "%d device%s" % (person["device_count"], "" if person["device_count"] == 1 else "s"),
-                 ("signs in with " + " and ".join(ways)) if ways else "no sign-in"]
-        tools = ['<form method="post" action="%s/rename">%s<input type="text" name="display_name" value="%s" maxlength="60" aria-label="Name" required>'
-                 '<button class="plain">Rename</button></form>' % (escape(base), hidden(csrf), escape(person_name(person)))]
+def go(config, person_id=None, section=None):
+    """A link within the Users page: (href, data-go)."""
+    if person_id is None:
+        return "%s/" % escape(config.prefix), "grid"
+    return ("%s/users/%d%s" % (escape(config.prefix), person_id, ("?s=" + section) if section else ""),
+            "%d:%s" % (person_id, section) if section else str(person_id))
+
+
+def link(config, person_id, section, inner, cls="", extra=""):
+    href, target = go(config, person_id, section)
+    return '<a href="%s" data-go="%s"%s%s>%s</a>' % (href, target, (' class="%s"' % cls) if cls else "", extra, inner)
+
+
+def sections_of(manager):
+    out = [("kindles", "Kindles", "kindle")]
+    if manager:
+        out += [(cat, name, cat) for cat, name, _services, _what in CATEGORIES]
+    return out + [("paper", "Daily paper", "paper"), ("account", "Account", "account")]
+
+
+def kept_html(manager, entry):
+    """A person's dots: one each sign-in category kept at the hub, and the paper."""
+    marks = [cat in entry["kept"] for cat, _n, _s, _w in CATEGORIES] if manager else []
+    marks.append(bool(entry["paper"][0]["enabled"]))
+    return '<span class="dots" aria-label="%d kept">%s</span>' % (sum(marks), "".join('<i class="on"></i>' if on else "<i></i>" for on in marks))
+
+
+def device_rows(config, entry):
+    person = entry["person"]
+    rows = []
+    for dev in entry["devices"]:
+        dot = KEY_DOTS.get(dev.get("key"), ("", ""))
+        rows.append(link(config, person["id"], "kindles", '%s<b>%s</b><small>%s</small><span class="dot %s" title="%s" data-key-device="%d"></span>'
+                         % (icon("kindle"), escape(dev["name"]), escape(ago(dev["last_seen"])), dot[0], escape(dot[1]), dev["id"]), "devrow"))
+    return "".join(rows)
+
+
+def add_kindle(config, csrf, person):
+    return ('<form method="post" action="%s/devices/add">%s<input type="hidden" name="person" value="%d">'
+            '<button class="dashed">%sAdd a Kindle</button></form>' % (escape(config.prefix), hidden(csrf), person["id"], icon("plus", 18, 2)))
+
+
+def tile(config, person, cat, name, on, label="", what=None):
+    return link(config, person["id"], cat, '%s%s<span class="mark"></span>' % (icon(cat, 28, 1.7), escape(name)),
+                "tile on" if on else "tile",
+                ' data-tile="%d:%s" aria-label="%s: %s"%s' % (person["id"], cat, escape(name), what or ("kept at the hub" if on else "not set"),
+                                                             (' title="%s"' % escape(label)) if label else ""))
+
+
+def user_card(config, user, csrf, entry, wide):
+    person, manager = entry["person"], user["is_admin"]
+    count = len(entry["devices"])
+    who = link(config, person["id"], None, '%s<span><b>%s</b><span class="note">%s</span></span>'
+               % (avatar(person, 52 if wide else 44), escape(person_name(person)), "Manager" if person["is_admin"] else "Member"), "who")
+    if not wide:
+        return ('<div class="usercard" id="user-%d">%s<span class="devrow" style="background:none;padding:0">%s<span class="note" style="flex:1">%s</span>%s</span></div>'
+                % (person["id"], who, icon("kindle", 16), "%d Kindle%s" % (count, "" if count == 1 else "s") if count else "No Kindle yet",
+                   kept_html(manager, entry)))
+    tiles = []
+    if manager:
+        for cat, name, _services, _what in CATEGORIES:
+            tiles.append(tile(config, person, cat, name, cat in entry["kept"], entry["kept"].get(cat, "")))
+    tiles.append(tile(config, person, "paper", "Paper", bool(entry["paper"][0]["enabled"]), what="on" if entry["paper"][0]["enabled"] else "off"))
+    return ('<div class="usercard wide" id="user-%d"><div class="side">%s%s%s</div><div class="tiles">%s</div></div>'
+            % (person["id"], who, device_rows(config, entry), add_kindle(config, csrf, person), "".join(tiles)))
+
+
+def panel(person_id, section, title, ic, body, shown, extra=""):
+    return ('<section class="panel" data-panel="%d:%s"%s><div class="ph"><span class="chip">%s</span><h2>%s</h2>%s</div>%s</section>'
+            % (person_id, section, "" if shown else " hidden", icon(ic, 26, 1.7), escape(title), extra, body))
+
+
+def paper_form(config, csrf, entry, manager):
+    person = entry["person"]
+    state, rev, own = entry["paper"]
+    boxes, topic_now = [], None
+    for feed_id, topic, name, site, off in paper.DEFAULT_FEEDS:
+        if topic != topic_now:
+            boxes.append('<div class="topic">%s</div>' % escape(topic))
+            topic_now = topic
+        boxes.append('<label class="tick"><input type="checkbox" name="d_%s" value="1"%s> %s <small>%s</small></label>'
+                     % (feed_id, " checked" if paper.default_on(state, feed_id, off) else "", escape(name), escape(site)))
+    count = ("%d of their own feed%s, sealed." % (own, "" if own == 1 else "s")) if own else "None of their own feeds here."
+    own_part = ('<p class="note">%s</p><div data-vault="paper" data-person="%d">%s</div>' % (count, person["id"], locked_html("their own feeds")) if manager
+                else '<p class="note">%s Add or change them on your Kindle.</p>'
+                % ("%d of your own feed%s, kept sealed." % (own, "" if own == 1 else "s") if own else "None of your own feeds here."))
+    return ('<form method="post" action="%s/paper/%d/save" id="paper-%d">%s'
+            '<p><label class="switch"><input type="checkbox" name="enabled" value="1"%s> <b>Daily paper on</b></label></p>'
+            '<div class="ticks">%s</div><p><button>%sSave</button></p></form>'
+            '<h3 style="margin-top:22px">%sOwn feeds%s</h3>%s'
+            % (escape(config.prefix), person["id"], person["id"], hidden(csrf), " checked" if state["enabled"] else "", "".join(boxes), icon("check", 18, 2.2),
+               "", "" if rev else ' <span class="note">(not kept here yet: their first Kindle to check in brings its own)</span>', own_part))
+
+
+def locked_html(what):
+    return ('<div class="locked">%s<span>Unlock the padlock at the top to see or change %s.</span>'
+            '<button type="button" class="plain" data-unlock hidden>%sUnlock</button>'
+            '<noscript>This needs JavaScript.</noscript></div>' % (icon("locked", 22), escape(what), icon("unlocked", 18)))
+
+
+def account_panel(config, user, csrf, entry):
+    person = entry["person"]
+    base = "%s/people/%d" % (config.prefix, person["id"])
+    ways = [w for w in ("single sign-on" if person["oidc_sub"] else "", "a password" if person["pw_hash"] else "") if w]
+    facts = [person["username"], "manager" if person["is_admin"] else "member",
+             ("signs in with " + " and ".join(ways)) if ways else "no sign-in"]
+    tools = []
+    if user["is_admin"]:
+        tools.append('<form method="post" action="%s/rename">%s<input type="text" name="display_name" value="%s" maxlength="60" aria-label="Name" required>'
+                     '<button class="plain">Rename</button></form>' % (escape(base), hidden(csrf), escape(person_name(person))))
         if person["id"] != user["id"]:
             tools.append('<form method="post" action="%s/role">%s<input type="hidden" name="manager" value="%s"><button class="plain">%s</button></form>'
                          % (escape(base), hidden(csrf), "0" if person["is_admin"] else "1",
@@ -255,85 +416,108 @@ def people_page(config, user, csrf, rows, error=None):
                          % (escape(base), hidden(csrf)))
         if person["id"] != user["id"]:
             tools.append('<form method="post" action="%s/remove">%s<button class="danger">Remove</button></form>' % (escape(base), hidden(csrf)))
-        parts.append('<div class="card person" id="person-%d"><h3>%s</h3><div class="note">%s</div><div class="note" style="grid-column:1/-1">%s</div>'
-                     '<div class="tools">%s</div></div>'
-                     % (person["id"], escape(person_name(person)), escape(person["username"]), escape(" · ".join(facts)), "".join(tools)))
-    parts.append(
-        '<h2>Add a person</h2><form method="post" action="%s/people/add" class="card">%s'
-        '<label for="nu">User name</label><input id="nu" type="text" name="username" autocapitalize="none" autocomplete="off" required>'
-        '<label for="nd">Name</label><input id="nd" type="text" name="display_name" maxlength="60" autocomplete="off">'
-        '%s<p><button>Add</button></p>'
-        '<p class="note">With single sign-on, use the user name your identity provider gives them: their first sign-in then takes this account. '
-        'Removing a person removes their devices from the hub.</p></form>'
-        % (escape(config.prefix), hidden(csrf),
-           '<label for="np">Password (optional, 12 characters or more)</label><input id="np" type="password" name="password" autocomplete="new-password">'
-           if config.password_login else ""))
-    return page(config, "People", "".join(parts), user, csrf)
+    body = '<div id="person-%d"><p class="note">%s</p><div class="tools">%s</div></div>' % (person["id"], escape(" · ".join(facts)), "".join(tools))
+    if person["id"] == user["id"] and getattr(config, "oidc", False) and not user["oidc_sub"]:
+        # (signed in with the hub's own password: the provider's sign-in can be added to this same account)
+        body += ('<form method="post" action="%s/account/link-oidc" class="card" id="link-oidc">%s'
+                 '<p>Sign in to this account with %s as well.</p><p><button class="plain">Link %s</button></p></form>'
+                 % (escape(config.prefix), hidden(csrf), escape(config.oidc_name), escape(config.oidc_name)))
+    if user["is_admin"] and person["id"] != user["id"]:
+        body += '<p class="note">Removing a person removes their Kindles from the hub.</p>'
+    return body
 
 
-def paper_page(config, user, csrf, rows, notice=None, error=None):
-    """The Daily paper page: for each person (`rows` = [(person, state, rev, how many feeds of their own)]), the paper's switch and GZreader's own feeds.
+def user_view(config, user, csrf, entry, people, shown, section):
+    person, manager = entry["person"], user["is_admin"]
+    pid = person["id"]
+    section = section if section in [s[0] for s in sections_of(manager)] else "kindles"
+    nav = []
+    for key, name, ic in sections_of(manager):
+        dot = ""
+        if key in entry["kept"] or (key == "paper" and entry["paper"][0]["enabled"]):
+            dot = '<span class="dot good" data-dot="%d:%s"></span>' % (pid, key)
+        elif manager and key not in ("kindles", "account"):
+            dot = '<span class="dot" data-dot="%d:%s"></span>' % (pid, key)
+        nav.append(link(config, pid, key, '%s<span class="l">%s</span>%s' % (icon(ic, 22, 1.7), escape(name), dot), "on" if key == section else ""))
+    pills = "".join('<span class="pill">%s%s<span class="dot %s" data-key-device="%d"></span></span>'
+                    % (icon("kindle", 16), escape(dev["name"]), KEY_DOTS.get(dev.get("key"), ("",))[0], dev["id"]) for dev in entry["devices"])
+    panels = []
+    kindles = "".join(device_card(config, dev, csrf, people if manager else None) for dev in entry["devices"]) or '<p class="note">No Kindle yet.</p>'
+    panels.append(panel(pid, "kindles", "Kindles", "kindle", kindles + add_kindle(config, csrf, person), section == "kindles"))
+    if manager:
+        for cat, name, _services, what in CATEGORIES:
+            panels.append(panel(pid, cat, name, cat, '<p class="note">%s</p><div data-vault="%s" data-person="%d">%s</div>'
+                                % (escape(what), cat, pid, locked_html(name)), section == cat))
+    panels.append(panel(pid, "paper", "Daily paper", "paper", paper_form(config, csrf, entry, manager), section == "paper"))
+    panels.append(panel(pid, "account", "Account", "account", account_panel(config, user, csrf, entry), section == "account"))
+    return ('<section data-view="%d"%s><div class="userhead">%s%s<h1>%s</h1>%s</div><div class="split"><nav class="side" aria-label="%s">%s</nav>%s</div></section>'
+            % (pid, "" if shown else " hidden",
+               link(config, None, None, icon("back", 20, 2), "iconbtn", ' aria-label="Back to users"') if manager else "",
+               avatar(person, 48), escape(person_name(person)), pills, escape(person_name(person)), "".join(nav), "".join(panels)))
 
-    Their own feeds aren't here: the hub keeps those sealed (the Credentials page and their devices open them)."""
-    parts = ["<h2>Daily paper</h2>",
-             '<p class="note">Whether each person\'s daily paper is on, and which of GZreader\'s own feeds it\'s made from. '
-             'Their devices take a change at their next check-in, and a change made on one of their devices comes here and goes on to the others.</p>'
-             '<p class="note">A person\'s own feeds are kept sealed, because a feed\'s address can carry a key: the hub stores them but can\'t read them. '
-             '%s</p>' % ('Add or change them on the <a href="%s/credentials">Credentials</a> page, or on one of their devices.' % escape(config.prefix)
-                         if user["is_admin"] else "Add or change them on one of your devices, or ask a manager.")]
+
+def users_page(config, user, csrf, entries, view=None, section=None, notice=None, error=None):
+    """Users: everyone's card (a member: their own), and each person's page (Kindles, sign-ins, daily paper, account).
+
+    `entries`: [{ person, devices (each with "key": good/wait/none), kept: {category: label}, paper: (state, rev, own feeds) }].
+    Every page is in this one document, one shown at a time: the vault's script moves between them without
+    leaving (the vault stays open), and without the script each is its own address (/users/<id>?s=…)."""
+    manager = user["is_admin"]
+    people = [entry["person"] for entry in entries]
+    if not manager:
+        view = user["id"]
+    parts = []
     if notice:
-        parts.append('<p class="ok">%s</p>' % escape(notice))
+        parts.append('<p class="flash ok" role="status">%s</p>' % escape(notice))
     if error:
-        parts.append('<p class="err">%s</p>' % escape(error))
-    for person, state, rev, own in rows:
-        base = "%s/paper/%d" % (config.prefix, person["id"])
-        boxes, topic_now = [], None
-        for feed_id, topic, name, site, off in paper.DEFAULT_FEEDS:
-            if topic != topic_now:
-                boxes.append('<div class="note topic">%s</div>' % escape(topic))
-                topic_now = topic
-            boxes.append('<label class="tick"><input type="checkbox" name="d_%s" value="1"%s> %s <span class="note">%s</span></label>'
-                         % (feed_id, " checked" if paper.default_on(state, feed_id, off) else "", escape(name), escape(site)))
-        parts.append(
-            '<div class="card paper" id="paper-%d"><h3>%s</h3><p class="note">%s %s</p>'
-            '<form method="post" action="%s/save">%s'
-            '<label class="tick"><input type="checkbox" name="enabled" value="1"%s> <b>Daily paper on</b></label>%s'
-            '<p><button>Save</button></p></form></div>'
-            % (person["id"], escape(person_name(person)),
-               "Not kept here yet: their first device to check in brings its own, or save this to set it." if not rev else "Kept here, and on their devices.",
-               "%d of their own feed%s, sealed." % (own, "" if own == 1 else "s") if own else "None of their own feeds here.",
-               escape(base), hidden(csrf), " checked" if state["enabled"] else "", "".join(boxes)))
-    return page(config, "Daily paper", "".join(parts), user, csrf)
+        parts.append('<p class="flash err" role="alert">%s</p>' % escape(error))
+    parts.append('<p class="flash" id="vault-notice" role="status" hidden></p>')
+    if manager:
+        cards = [user_card(config, user, csrf, entry, entry["person"]["id"] == user["id"]) for entry in entries]
+        cards.append(
+            '<form method="post" action="%s/people/add" class="usercard" id="add-person">%s<h3 style="display:flex;align-items:center;gap:8px">%sAdd a user</h3>'
+            '<input type="text" name="username" placeholder="User name" aria-label="User name" autocapitalize="none" autocomplete="off" required>'
+            '<input type="text" name="display_name" placeholder="Name" aria-label="Name" maxlength="60" autocomplete="off">%s'
+            '<button>%sAdd</button><p class="note" style="margin:0">With single sign-on, use the user name the provider gives them.</p></form>'
+            % (escape(config.prefix), hidden(csrf), icon("plus", 18, 2),
+               '<input type="password" name="password" placeholder="Password (optional)" aria-label="Password (optional, 12 characters or more)" autocomplete="new-password">'
+               if config.password_login else "", icon("plus", 18, 2)))
+        parts.append('<section data-view="grid"%s><div class="grid">%s</div></section>' % (" hidden" if view else "", "".join(cards)))
+    for entry in entries:
+        parts.append(user_view(config, user, csrf, entry, people, entry["person"]["id"] == view, section if entry["person"]["id"] == view else None))
+    body = '<div id="vault" data-prefix="%s" data-csrf="%s">%s</div>' % (escape(config.prefix), escape(csrf or ""), "".join(parts))
+    if manager:
+        body += '<script src="%s/static/vault.js"></script>' % escape(config.prefix)
+    title = "Users" if view is None else person_name(next((p for p in people if p["id"] == view), user))
+    return page(config, title, body, user, csrf, "users", lock=manager)
 
 
 def games_page(config, user, csrf, people, games):
-    """The Games page: everyone's game totals as their devices sent them, and the games you're in. Nothing is changed here."""
+    """The Games page: the games you're in, and everyone's totals as their devices sent them. Nothing is changed here."""
     names = {person["id"]: person["name"] for person in people}
-    parts = ["<h2>Games</h2>",
-             '<p class="note">Games are played on the Kindles; the hub passes the moves along and keeps the totals each device sends. '
-             'This page only shows them.</p>']
+    cards = []
+    for game in games:
+        who = ", ".join(escape(names.get(player, "someone")) for player in game["players"] if player != user["id"]) or "you"
+        if game["state"] == "over":
+            status = "Over"
+        elif game["turn"] is not None:
+            status = "Your turn" if game["turn"] == user["id"] else "%s to move" % escape(names.get(game["turn"], "someone"))
+        else:
+            status = "Open room" if game["open"] else "Going on"
+        cards.append('<div class="card game"><span class="state">%s</span><div><b style="text-transform:capitalize">%s</b><div class="note">with %s · %d move%s · %s</div></div></div>'
+                     % (status, escape(game["kind"].replace("_", " ")), who, game["seq"], "" if game["seq"] == 1 else "s", escape(ago(game["updated"]))))
     rows = []
     for person in people:
         for game, fields in sorted(person["stats"].items()):
             facts = " · ".join("%s %s" % (escape(name.replace("_", " ")), escape(str(value))) for name, value in sorted(fields.items()))
             rows.append("<tr><td>%s</td><td>%s</td><td class=\"note\">%s</td></tr>" % (escape(person["name"]), escape(game.replace("_", " ")), facts))
-    parts.append('<div class="card"><h3 style="margin:0 0 6px;font-size:18px">Totals</h3>%s</div>'
-                 % (('<table style="border-collapse:collapse;width:100%%">%s</table>' % "".join(rows)) if rows
-                    else '<p class="note">No device has sent any yet.</p>'))
-    lines = []
-    for game in games:
-        who = ", ".join(escape(names.get(player, "someone")) for player in game["players"])
-        if game["state"] == "over":
-            status = "over"
-        elif game["turn"] is not None:
-            status = "%s to move" % escape(names.get(game["turn"], "someone"))
-        else:
-            status = "open room" if game["open"] else "going on"
-        lines.append('<div class="tools"><strong>%s</strong><span class="note">%s · %s · %d move%s · %s</span></div>'
-                     % (escape(game["kind"].replace("_", " ")), who, status, game["seq"], "" if game["seq"] == 1 else "s", escape(ago(game["updated"]))))
-    parts.append('<div class="card"><h3 style="margin:0 0 6px;font-size:18px">Your games</h3>%s</div>'
-                 % ("".join(lines) if lines else '<p class="note">None yet. Start one from a Kindle.</p>'))
-    return page(config, "Games", "".join(parts), user, csrf)
+    body = ('<div class="userhead"><h1>Games</h1></div>'
+            '<div class="games">%s</div>'
+            '<div class="card" style="margin-top:16px"><h2 style="display:flex;align-items:center;gap:8px">%sTotals</h2>%s</div>'
+            '<p class="note">Games are played on the Kindles; the hub passes the moves along and keeps the totals they send.</p>'
+            % ("".join(cards) or '<div class="card game"><p class="note" style="margin:0">No games yet. Start one from a Kindle.</p></div>',
+               icon("trophy", 20), ('<table>%s</table>' % "".join(rows)) if rows else '<p class="note">No device has sent any yet.</p>'))
+    return page(config, "Games", body, user, csrf, "games")
 
 
 def link_oidc(config, user, csrf, address):
@@ -352,22 +536,9 @@ def added(config, user, csrf, code, minutes, for_person=None):
         "(or the setup page's Hub tab), then enter</p>"
         "<p>Hub address<br><code>%s</code></p><p>Code</p><div class=\"code\">%s</div>"
         "<p class=\"note\">The code works once, for %d minutes. The device joins as %s.</p></div>"
-        '<p><a class="button plain" href="%s/">Back to devices</a></p>'
+        '<p><a class="button plain" href="%s/">Back</a></p>'
         % (escape(address), escape(code), minutes, (escape(for_person) + "'s") if for_person else "yours", escape(config.prefix)))
     return page(config, "Add a device", body, user, csrf)
-
-
-def credentials(config, user, csrf):
-    """The Credentials page: an empty frame its script (static/vault.js) fills. Everything secret stays in the browser."""
-    body = (
-        '<h2>Credentials</h2>'
-        '<p class="note">The sign-ins of each person\'s services, kept here so every one of their devices picks them up, also when they change. '
-        'They\'re encrypted in this browser before they\'re saved: the hub stores them but can\'t read them. '
-        'Only your vault passphrase, or a device they were handed to, opens them.</p>'
-        '<div id="vault" data-prefix="%s" data-csrf="%s"><p class="note">This page needs JavaScript.</p></div>'
-        '<script src="%s/static/vault.js"></script>'
-        % (escape(config.prefix), escape(csrf or ""), escape(config.prefix)))
-    return page(config, "Credentials", body, user, csrf)
 
 
 def message(config, title, text, user=None, csrf=None):

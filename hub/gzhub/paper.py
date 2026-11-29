@@ -6,7 +6,7 @@ own feeds are ticked. And their own feeds, whose addresses can carry a key:
 those the hub keeps only sealed under the person's vault key (see "The
 vault" in README.md; label "gzhub:paper:<person id>"), a JSON list of
 { "url", "name"?, "topic"?, "on" } that the hub can't read. They're edited
-on the Credentials page (which has the passphrase) or on the person's
+on a manager's Users page (whose padlock has the passphrase) or on the person's
 devices (which hold their key). Devices send and take both parts at
 check-in.
 """

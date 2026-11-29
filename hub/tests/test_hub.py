@@ -270,7 +270,7 @@ class FirstRunAndPasswords(HubCase):
         self.assertNotIn("Secure", cookie)  # (no https base address in this test)
         status, text, _h = self.web.get("/")
         self.assertEqual(status, 200)
-        self.assertIn("No device has joined yet", text)
+        self.assertIn("No Kindle yet", text)
         # the account is there once; setup is closed
         other = Client(self.port)
         status, _t, headers = other.get("/setup")
@@ -381,7 +381,7 @@ class Devices(HubCase):
         self.assertEqual(got["device"], {"id": dev_id, "name": "Nook by the bed", "auto_update": True})
         text = self.web.get("/")[1]
         self.assertIn("Nook by the bed", text)
-        self.assertIn("Install updates automatically: <strong>on</strong>", text)
+        self.assertIn("Automatic updates: <strong>on</strong>", text)
         self.assertIn("Turn automatic updates off", text)
         # from the device to the portal: only what it says it changed
         _s, got = kindle.api("/api/v1/checkin", {"name": "Will's Kindle", "auto_update": False, "changed": ["name"]}, token)
@@ -407,7 +407,7 @@ class Devices(HubCase):
         self.assertEqual(kindle.api("/api/v1/checkin", {}, token)[0], 200)
         self.web.post("/devices/%d/remove" % dev_id, {"csrf": self.web.csrf()})
         self.assertEqual(kindle.api("/api/v1/checkin", {}, token), (401, {"error": "unknown_device"}))
-        self.assertIn("No device has joined yet", self.web.get("/")[1])
+        self.assertNotIn('id="device-%d"' % dev_id, self.web.get("/")[1])
         # a device leaves by itself (Disconnect on the Kindle)
         _s, got = self.enrol()
         self.assertEqual(kindle.api("/api/v1/leave", {}, got["token"])[0], 200)
@@ -441,7 +441,9 @@ class Devices(HubCase):
         self.assertNotIn("Will&#x27;s Kindle", sam_page)
         admin_page = self.web.get("/")[1]
         self.assertIn("Sam&#x27;s Kindle", admin_page)
-        self.assertIn("<h2>Sam</h2>", admin_page)  # (a manager's list is grouped by person)
+        self.assertIn('<section data-view="%d" hidden>' % other_id, admin_page)  # (a manager's page has everyone's, one at a time)
+        self.assertIn("<h1>Sam</h1>", self.web.get("/users/%d?s=kindles" % other_id)[1])
+        self.assertEqual(sam.get("/users/%d" % self.hub.db.user_by_name("will")["id"])[0], 404)  # (a member: only their own)
         # Sam can't touch Will's device; the admin can touch Sam's
         status, _t, _h = sam.post("/devices/%d/rename" % mine["device"]["id"], {"csrf": sam.csrf(), "name": "Mine now"})
         self.assertEqual(status, 404)
@@ -473,16 +475,20 @@ class FamilyManager(HubCase):
         return self.web.post("/people/add", data)
 
     def test_people_added_renamed_promoted_removed(self):
-        status, text, _h = self.web.get("/people")
+        status, text, _h = self.web.get("/")
         self.assertEqual(status, 200)
-        self.assertIn("manager · 0 devices · signs in with a password", text)
-        self.assertIn('href="/people">People', self.web.get("/")[1])
+        self.assertIn("will · manager · signs in with a password", text)
+        self.assertIn('href="/">', text)
+        self.assertIn('<span class="l">Users</span></a>', text)
+        self.assertEqual(self.web.get("/people")[:1] + (self.web.get("/people")[2]["Location"], ), (303, "/"))  # (the old page: to Users)
         # a child with no sign-in, and an adult with a password
-        self.assertEqual(self.add_person(username="maya", display_name="Maya")[0], 303)
+        status, _t, headers = self.add_person(username="maya", display_name="Maya")
+        self.assertEqual(status, 303)
+        self.assertEqual(headers["Location"], "/users/%d?s=kindles" % self.hub.db.user_by_name("maya")["id"])
         self.assertEqual(self.add_person(username="sam", display_name="Sam", password="another long password")[0], 303)
-        text = self.web.get("/people")[1]
-        self.assertIn("member · 0 devices · no sign-in", text)
-        self.assertIn("member · 0 devices · signs in with a password", text)
+        text = self.web.get("/")[1]
+        self.assertIn("maya · member · no sign-in", text)
+        self.assertIn("sam · member · signs in with a password", text)
         maya, sam = self.hub.db.user_by_name("maya"), self.hub.db.user_by_name("sam")
         self.assertEqual((maya["pw_hash"], maya["is_admin"], maya["display_name"]), (None, 0, "Maya"))
         # refusals
@@ -533,11 +539,12 @@ class FamilyManager(HubCase):
         dev_id = got["device"]["id"]
         self.assertEqual((self.hub.db.device(dev_id)["user_id"], got["owner"]), (maya["id"], "Maya"))
         text = self.web.get("/")[1]
-        self.assertIn("<h2>Maya</h2>", text)
+        self.assertIn("<h1>Maya</h1>", text)
         self.assertIn('action="/devices/%d/move"' % dev_id, text)
-        self.assertIn("1 device ·", self.web.get("/people")[1])
+        self.assertIn("1 Kindle<", text)
         # moved to another person; the device keeps checking in with the same token
-        self.web.post("/devices/%d/move" % dev_id, {"csrf": self.web.csrf(), "person": str(me["id"])})
+        status, _t, headers = self.web.post("/devices/%d/move" % dev_id, {"csrf": self.web.csrf(), "person": str(me["id"])})
+        self.assertEqual((status, headers["Location"]), (303, "/users/%d?s=kindles" % me["id"]))
         self.assertEqual(self.hub.db.device(dev_id)["user_id"], me["id"])
         self.assertEqual(Client(self.port).api("/api/v1/checkin", {"battery": 70}, got["token"])[0], 200)
         self.web.post("/devices/%d/move" % dev_id, {"csrf": self.web.csrf(), "person": "999"})
@@ -550,8 +557,13 @@ class FamilyManager(HubCase):
         _s, mine = self.enrol(name="Will's Kindle")
         sam_web = Client(self.port)
         sam_web.post("/login", {"username": "sam", "password": "another long password"})
-        self.assertEqual(sam_web.get("/people")[0], 404)
-        self.assertNotIn("People", sam_web.get("/")[1])
+        status, _t, headers = sam_web.get("/people")
+        self.assertEqual((status, headers["Location"]), (303, "/users/%d?s=kindles" % sam["id"]))
+        page = sam_web.get("/")[1]
+        self.assertNotIn('data-view="grid"', page)  # (no one else's card)
+        self.assertNotIn("/people/add", page)
+        self.assertNotIn("vault.js", page)
+        self.assertNotIn('id="lock"', page)
         self.assertEqual(sam_web.post("/people/add", {"csrf": sam_web.csrf(), "username": "eve"})[0], 404)
         self.assertEqual(sam_web.post("/people/%d/role" % sam["id"], {"csrf": sam_web.csrf(), "manager": "1"})[0], 404)
         self.assertEqual(sam_web.post("/people/%d/remove" % me["id"], {"csrf": sam_web.csrf()})[0], 404)
@@ -592,20 +604,57 @@ class Vault(HubCase):
         return self.call("/credentials/start", {"salt": "0a" * 16, "iterations": 600000, "proof": "5e" * 39})
 
     def test_the_page_and_its_script(self):
-        status, text, headers = self.web.get("/credentials")
+        # the vault's script is on a manager's Users page (the padlock, and a place for each sign-in)
+        status, text, headers = self.web.get("/")
         self.assertEqual(status, 200)
         self.assertIn('<script src="/static/vault.js">', text)
+        self.assertIn('<span id="lock"></span>', text)
+        self.assertIn('data-vault="notes" data-person="%d"' % self.me, text)
         self.assertIn("script-src 'self'", headers["Content-Security-Policy"])
         self.assertIn("connect-src 'self'", headers["Content-Security-Policy"])
         self.assertNotIn("unsafe-eval", headers["Content-Security-Policy"])
+        self.assertIn("script-src 'self'", self.web.get("/users/%d?s=notes" % self.me)[2]["Content-Security-Policy"])
+        self.assertEqual(self.web.get("/credentials")[2]["Location"], "/")  # (the old page: to Users)
         # no other page may run a script
-        self.assertNotIn("script-src", self.web.get("/")[2]["Content-Security-Policy"])
-        self.assertNotIn("script-src", self.web.get("/people")[2]["Content-Security-Policy"])
+        self.assertNotIn("script-src", self.web.get("/games")[2]["Content-Security-Policy"])
         status, text, headers = self.web.get("/static/vault.js")
         self.assertEqual((status, headers["Content-Type"]), (200, "text/javascript; charset=utf-8"))
         self.assertIn("gzhub-vault-wrap-v1", text)
         self.assertNotIn("innerHTML", text)
-        self.assertIn('href="/credentials">Credentials', self.web.get("/")[1])
+
+    def test_the_users_page_marks_what_is_kept(self):
+        # what's kept at the hub shows on the page as it's drawn: a tile on the grid, a dot down the person's side
+        self.start()
+        self.call("/credentials/person-key", {"person": self.me, "wrapped": SEALED})
+        self.call("/credentials/item", {"person": self.me, "service": "memos", "label": "notes.example.com", "sealed": "dd" * 80})
+        self.call("/credentials/item", {"person": self.me, "service": "calendar_links", "label": "2 calendars", "sealed": "dd" * 80})
+        text = self.web.get("/")[1]
+        self.assertIn('class="tile on" data-tile="%d:notes" aria-label="Notes: kept at the hub" title="notes.example.com"' % self.me, text)
+        self.assertIn('class="tile on" data-tile="%d:calendar"' % self.me, text)
+        self.assertIn('class="tile" data-tile="%d:photos" aria-label="Photos: not set"' % self.me, text)
+        self.assertIn('class="tile" data-tile="%d:paper" aria-label="Paper: off"' % self.me, text)
+        self.assertIn('<span class="dot good" data-dot="%d:notes">' % self.me, text)
+        self.assertNotIn("dd" * 80, text)  # (never the sealed blob itself)
+        # one page shown at a time, chosen by the address; an unknown part is their Kindles
+        text = self.web.get("/users/%d?s=notes" % self.me)[1]
+        self.assertIn('<section data-view="grid" hidden>', text)
+        self.assertIn('<section data-view="%d">' % self.me, text)
+        self.assertIn('data-panel="%d:notes"><div class="ph">' % self.me, text)
+        self.assertIn('data-panel="%d:kindles" hidden>' % self.me, text)
+        self.assertIn('href="/users/%d?s=notes" data-go="%d:notes" class="on"' % (self.me, self.me), text)
+        self.assertIn('data-panel="%d:kindles"><div class="ph">' % self.me, self.web.get("/users/%d?s=nonsense" % self.me)[1])
+        self.assertEqual(self.web.get("/users/999")[0], 404)
+        # the paper's tile is whether it's on
+        self.web.post("/paper/%d/save" % self.me, {"csrf": self.web.csrf(), "enabled": "1"})
+        self.assertIn('class="tile on" data-tile="%d:paper" aria-label="Paper: on"' % self.me, self.web.get("/")[1])
+        # a member's page: their own, without the vault's parts
+        self.hub.db.add_user("sam", "Sam", pw_hash=auth.hash_password("another long password"))
+        sam = Client(self.port)
+        sam.post("/login", {"username": "sam", "password": "another long password"})
+        text = sam.get("/")[1]
+        for absent in ("data-vault=", 'data-go="%d:notes"' % self.me, "data-tile=", 'id="lock"'):
+            self.assertNotIn(absent, text)
+        self.assertIn('data-panel="%d:paper"' % self.hub.db.user_by_name("sam")["id"], text)
 
     def test_start_keys_items(self):
         status, state = self.call("/credentials/data")
@@ -648,11 +697,12 @@ class Vault(HubCase):
         self.hub.db.add_user("sam", "Sam", pw_hash=auth.hash_password("another long password"))
         sam = Client(self.port)
         sam.post("/login", {"username": "sam", "password": "another long password"})
-        self.assertEqual(sam.get("/credentials")[0], 404)
+        self.assertEqual(sam.get("/credentials")[0], 303)  # (to their own page)
         self.assertEqual(sam.get("/credentials/data")[0], 404)
         self.assertEqual(sam.get("/static/vault.js")[0], 404)
         self.assertEqual(self.call("/credentials/item", ok, client=sam)[0], 404)
-        self.assertNotIn("Credentials", sam.get("/")[1])
+        self.assertNotIn("data-vault=", sam.get("/")[1])
+        self.assertNotIn("script-src", sam.get("/")[2]["Content-Security-Policy"])
         self.assertEqual(Client(self.port).get("/credentials/data")[0], 303)  # (signed out)
 
     def test_devices_keys_and_what_a_device_gets(self):
@@ -820,26 +870,27 @@ class DailyPaper(HubCase):
         self.assertEqual(cleaned, {"enabled": False, "defaults": {"ars": False}})  # (no feeds: never readable here)
 
     def test_the_page(self):
-        status, text, headers = self.web.get("/paper")
+        status, _t, headers = self.web.get("/paper")
+        self.assertEqual((status, headers["Location"]), (303, "/"))  # (the old page: the paper is on each user's page now)
+        status, text, headers = self.web.get("/users/%d?s=paper" % self.me)
         self.assertEqual(status, 200)
-        self.assertIn('href="/paper">Daily paper', self.web.get("/")[1])
-        self.assertNotIn("script-src", headers["Content-Security-Policy"])
-        self.assertIn("Not kept here yet", text)
+        self.assertIn('data-panel="%d:paper"><div class="ph">' % self.me, text)  # (the one shown)
+        self.assertIn("not kept here yet", text)
         self.assertIn('name="d_bbc-world" value="1" checked', text)
         self.assertIn('name="d_hn" value="1">', text)  # (there to tick on)
         self.assertNotIn('name="enabled" value="1" checked', text)
         self.assertNotIn("<textarea", text)  # (their own feeds aren't typed into this page)
-        self.assertIn('on the <a href="/credentials">Credentials</a> page', text)
+        self.assertIn('data-vault="paper" data-person="%d"' % self.me, text)  # (their own feeds: the vault's, in the browser)
         base = "/paper/%d" % self.me
         ticks = {"d_" + f[0]: "1" for f in paper.DEFAULT_FEEDS if not f[4]}
         del ticks["d_ars"]
         status, text, _h = self.form(base + "/save", enabled="1", d_hn="1", **ticks)
         self.assertEqual(status, 200)
-        self.assertIn("Saved. will&#x27;s devices take it at their next check-in.", text)
+        self.assertIn("Saved. will&#x27;s Kindles take it at their next check-in.", text)
         self.assertIn('name="enabled" value="1" checked', text)
         self.assertIn('name="d_ars" value="1">', text)
         self.assertIn('name="d_hn" value="1" checked', text)
-        self.assertIn("Kept here, and on their devices.", text)
+        self.assertNotIn("not kept here yet", text)
         self.assertIn("None of their own feeds here.", text)
         before = self.hub.db.paper(self.me)[1]
         self.form(base + "/save", enabled="1", d_hn="1", **ticks)  # (the same again isn't a change)
@@ -862,7 +913,7 @@ class DailyPaper(HubCase):
             self.assertEqual(self.call("/credentials/paper", bad)[0], 400, bad)
         _s, state, _h = self.web.get("/credentials/data")
         self.assertEqual(json.loads(state)["people"][0]["paper_feeds"], self.FEEDS)
-        self.assertIn("2 of their own feeds, sealed.", self.web.get("/paper")[1])
+        self.assertIn("2 of their own feeds, sealed.", self.web.get("/users/%d?s=paper" % self.me)[1])
         # a member can't reach it
         self.form("/people/add", username="maya", display_name="Maya", password="another long password")
         member = Client(self.port)
@@ -870,7 +921,7 @@ class DailyPaper(HubCase):
         status, _t, _h = member.request("POST", "/credentials/paper", body={"person": self.me, "sealed": self.FEEDS2, "count": 1},
                                         headers={"Content-Type": "application/json", "X-CSRF-Token": member.csrf()})
         self.assertEqual(status, 404)
-        self.assertIn("ask a manager", member.get("/paper")[1])
+        self.assertIn("Add or change them on your Kindle.", member.get("/")[1])
         # devices: only one that holds the key gets the sealed list, or may put one there
         token = self.enrol()[1]["token"]
         got = self.checkin(token, paper={"rev": 0, "feeds_rev": 0, "key": False})["paper"]
@@ -941,7 +992,7 @@ class DailyPaper(HubCase):
     def test_each_person_their_own(self):
         self.form("/people/add", username="maya", display_name="Maya", password="another long password")
         maya = self.hub.db.user_by_name("maya")["id"]
-        self.assertIn('id="paper-%d"' % maya, self.web.get("/paper")[1])
+        self.assertIn('id="paper-%d"' % maya, self.web.get("/")[1])
         self.form("/paper/%d/save" % maya, enabled="1")
         _s, text, _h = self.web.post("/devices/add", {"csrf": self.web.csrf(), "person": str(maya)})
         hers = self.enrol(re.search(r'class="code">([A-Z0-9-]+)<', text).group(1))[1]["token"]
@@ -950,7 +1001,7 @@ class DailyPaper(HubCase):
         self.assertEqual(self.checkin(mine, paper={"rev": 0})["paper"], {"rev": 0, "feeds_rev": 0})
         member = Client(self.port)
         member.post("/login", {"username": "maya", "password": "another long password"})
-        text = member.get("/paper")[1]
+        text = member.get("/")[1]
         self.assertIn('id="paper-%d"' % maya, text)
         self.assertNotIn('id="paper-%d"' % self.me, text)
         self.assertEqual(self.form("/paper/%d/save" % self.me, client=member, enabled="1")[0], 404)
@@ -994,7 +1045,8 @@ class GameServer(HubCase):
         self.assertEqual(by_name["Sam"], {"id": self.ids["sam"], "name": "Sam", "stats": {}})
         self.assertEqual(Client(self.port).request("GET", "/api/v1/people")[0], 401)
         text = self.web.get("/games")[1]
-        self.assertIn('href="/games">Games', self.web.get("/")[1])
+        self.assertIn('<a class="tab" href="/games" title="Games">', self.web.get("/")[1])
+        self.assertIn('<a class="tab on" href="/games" title="Games">', text)
         self.assertIn("<td>will</td><td>mancala</td>", text)
         self.assertIn("played 7", text)
 
@@ -1406,7 +1458,7 @@ class SingleSignOn(unittest.TestCase):
         # from now on the provider signs in to the first account, still a manager, password still good
         fresh = Client(self.port)
         self.through_provider(fresh)
-        self.assertIn('href="/people">People', fresh.get("/")[1])
+        self.assertIn('action="/people/add"', fresh.get("/")[1])
         self.assertEqual(len(self.hub.db.people()), 1)
         again = Client(self.port)
         self.assertEqual(again.post("/login", {"username": "will", "password": "a long password"})[0], 303)

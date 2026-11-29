@@ -136,40 +136,62 @@ own reason and the hub's log has the same line (`oidc: …`):
 | `HUB_PORT`, `HUB_HOST` | What it listens on (`8377`, every address) |
 | `HUB_SESSION_DAYS` | How long a sign-in to the portal lasts (30) |
 
+## The hub's page
+
+Two tabs at the top: **Users** and **Games**, then the **padlock** (managers)
+and Sign out.
+
+**Users** shows a card for each person. Yours is the big one: your Kindles
+(a dot each: green, it has its key; orange, waiting for it; grey, it hasn't
+sent one yet), **Add a Kindle**, and a tile for each of your services, with
+✓ when the hub keeps a sign-in for it and + when it doesn't. The others'
+cards show their Kindles and a row of dots for what's kept. Tap a card, or a
+tile, for that person's page: **Kindles**, the services (Books, Notes,
+Photos, Recipes, House, Calendar, Music, AI), **Daily paper** and **Account**
+down the side, one at a time. A member sees only their own page, without
+the services.
+
+The **padlock** locks and unlocks the sign-ins (the vault, below). Tap it:
+locked, it asks for the passphrase; unlocked, it has **Lock**. Either way it
+lists every Kindle and whether it has its key, and, unlocked, **Look for new
+Kindles** (the refresh button) hands a key to any that are waiting. Moving
+between people and their services keeps it unlocked; a page that reloads
+(after Save on a Kindle, the paper or an account) locks it again.
+
 ## People: the household
 
-The hub is made for one person looking after a household's devices. The
-portal's **People** page (managers only) lists everyone:
+The hub is made for one person looking after a household's devices.
+Managers see everyone on **Users**:
 
-- **Add a person** with a user name and a name. A password is optional:
+- **Add a user** (the last card) with a user name and a name. A password is optional:
   someone with no way to sign in (a child, say) still has devices, which
   you add and manage for them.
 - With single sign-on, give a person the user name your identity provider
   uses for them: their first sign-in then takes that account, with the
   devices you already attached to it.
-- **Make a manager / Make a member**, **Rename**, **Set password** (which
-  signs them out everywhere), and **Remove**, which also takes their
-  devices off the hub. You can't change your own role or remove yourself:
-  another manager has to.
+- On a person's **Account**: **Make a manager / Make a member**, **Rename**,
+  **Set password** (which signs them out everywhere), and **Remove**, which
+  also takes their devices off the hub. You can't change your own role or
+  remove yourself: another manager has to.
 
-A **manager** sees every device, grouped by person, can add a device *for*
-anyone (the **For** list beside Add a device), and can **Move** a device to
-another person; it keeps checking in as before. A **member** sees and
-changes only their own devices.
+A **manager** sees every device on its person's page (**Kindles**), can add
+a Kindle *for* anyone (**Add a Kindle** on their card or page), and can
+**Move** a device to another person; it keeps checking in as before. A
+**member** sees and changes only their own devices.
 
 ## Credentials: sign-ins kept for each person's devices
 
-The portal's **Credentials** page (managers only) keeps the sign-ins of a
-person's services at the hub: Books (Grimmory or BookOrbit), Notes (Memos),
+A manager keeps the sign-ins of a person's services at the hub, on that
+person's page (unlock the padlock first): Books (Grimmory or BookOrbit), Notes (Memos),
 Photos (Immich), Recipes (Mealie), House (Home Assistant), Calendar
 (CalDAV), and the AI connection's keys (Claude, or an OpenAI-compatible
 service with its address and model). Every device of that person picks them
 up, and picks up a change when you make one.
 
-The page shows one person at a time (their names are along the top), and
-that person's connections by category down the side, as the Kindle's own
-setup page has them: Books, Notes, Photos, Recipes, House, Calendar, AI and
-Daily paper. A dot marks a category the hub keeps something for.
+Their page has the services down the side, as the Kindle's own setup page
+has them: Books, Notes, Photos, Recipes, House, Calendar, Music and AI. A
+green dot (and a ✓ on the person's card) marks one the hub keeps a sign-in
+for.
 
 **Music (Plex).** Under **Music**, press **Sign in with Plex**: Plex's
 own sign-in page opens in a window of its own; sign in there (with
@@ -219,7 +241,7 @@ Some sign-in dialogs opened from inside a tab aren't greyed yet; a sign-in
 changed there is put back by the next *Check in now*.
 
 **Calendar links.** A calendar's secret address (an ICS link from Google,
-iCloud, Proton, Outlook…) is under **Calendar** on the Credentials page:
+iCloud, Proton, Outlook…) is under **Calendar** on the person's page:
 each link with its name and address, to rename, change, remove, or add
 more; then **Save links**. A device that already has some can send them
 (*Send sign-ins to the hub* lists **Calendar links**).
@@ -232,14 +254,14 @@ is sealed before it reaches the hub: you see it in your browser with the
 vault open; the hub itself can't read it.
 
 **Nothing arrives?** A device can take sign-ins only after you have
-unlocked the Credentials page once since it joined: that's what hands it
+unlocked the padlock once since it joined: that's what hands it
 its key (the page then lists it as *has the key*; *Look for new devices*
 does the same while the page is open). *Check in now* on the device says so
 when it's still waiting.
 
 **Sending a device's sign-ins to the hub.** A Kindle that was already
 signed in to things before it joined can put those sign-ins on the hub, so
-you don't type them again on the Credentials page: Settings → Accounts and
+you don't type them again on the person's page: Settings → Accounts and
 services → Device hub → **Send sign-ins to the hub**. It lists the services
 this device is signed in to (Books with BookOrbit, Notes, Photos, Recipes,
 House, Calendar, calendar links, AI keys), each with a tick:
@@ -250,23 +272,23 @@ House, Calendar, calendar links, AI keys), each with a tick:
 - **Send the ticked ones** seals each on the device with your key and
   sends it. Your other devices pick them up at their next check-in.
 
-The device must have been handed its key first (unlock the Credentials
-page once after it joins). The hub still can't read what's sent. Books with
+The device must have been handed its key first (unlock the padlock once
+after it joins). The hub still can't read what's sent. Books with
 Grimmory can't be sent: a device keeps no Grimmory password, so type that
-one on the Credentials page.
+one on the person's page.
 
 **The hub can't read them.** They're encrypted in your browser before
 they're saved:
 
-- The first time, you choose a **vault passphrase**. You type it on the
-  Credentials page whenever you add or change sign-ins; it never leaves the
+- The first time, you choose a **vault passphrase**. You type it in the
+  padlock whenever you add or change sign-ins; it never leaves the
   browser. **If it's lost, nobody can open what's saved, the hub
   included:** you'd enter the sign-ins again.
 - Each person has their own key. It's handed to each of their devices
   sealed for that device alone (the device makes a key pair when it joins
   and sends only the public half). A device added later is handed the key
-  the next time you unlock the page (*Look for new devices* does it at
-  once); until then it has nothing to open.
+  the next time you unlock the padlock (*Look for new Kindles* in it does
+  it at once); until then it has nothing to open.
 - Moving a device to another person takes the old person's key away from
   the hub's copy for it; it gets the new person's at your next unlock.
 - **Remove** takes a sign-in off the hub. Devices already connected stay
@@ -281,14 +303,14 @@ database, or reads its disk or backups, gets nothing they can open. Someone
 who takes over the *running* hub could serve you a changed page that
 captures the passphrase as you type it, or swap in a device key of their
 own before you unlock. Each device's key has a short name (like
-`16C0-6010`) on the Credentials page and in the device's hub settings: if
+`16C0-6010`) on the person's page and in the device's hub settings: if
 the two match, the key is the device's own. The page needs HTTPS (or
 localhost): browsers only offer the encryption there.
 
 ## Daily paper: the same paper on all of a person's devices
 
-The hub's **Daily paper** page has, for each person (a member sees their
-own): whether the [daily paper](Daily-Paper) is on, and which of GZreader's
+Each person's page has **Daily paper** (a member has their own):
+whether the [daily paper](Daily-Paper) is on, and which of GZreader's
 own feeds are ticked.
 
 **A person's own feeds are kept sealed.** A feed's address can carry a key,
@@ -297,14 +319,13 @@ encrypted with that person's key before it reaches the hub, and the hub
 stores it but can't read it. Not the addresses, not the sites, not the
 names; it only knows how many there are. So:
 
-- a manager adds, unticks and removes them on the **Credentials** page
-  (the one with the vault passphrase), under each person: *Daily paper:
-  their own feeds* → **Open**. Paste feeds one a line: an address,
+- a manager adds, unticks and removes them under **Own feeds** on the
+  person's **Daily paper** (with the padlock unlocked). Paste feeds one a line: an address,
   `Name | address` or `Section | Name | address` (24 at most);
 - on a device they're changed as always (Settings, the setup page, a
   `feeds.txt`);
 - a device shares its own feeds with the hub only once it has been handed
-  its person's key (unlock the Credentials page once after it joins). Until
+  its person's key (unlock the padlock once after it joins). Until
   then its own feeds stay on it, and only on/off and the ticks are shared.
 
 How changes travel:
@@ -379,7 +400,7 @@ illegal one. Everyone on a hub can see everyone's name and game totals.
 
 ## Adding a device
 
-In the portal, **Add a device** shows a code (it works once, for 15
+In the portal, **Add a Kindle** (on a person's card, or their Kindles) shows a code (it works once, for 15
 minutes). On the GZreader, enter the hub's address and that code, in any of
 these places:
 

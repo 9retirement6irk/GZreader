@@ -1,6 +1,6 @@
 """The hub's web server: the portal for people and the API for devices.
 
-The vault (the portal's Credentials page): the sign-ins of a person's
+The vault (the padlock on a manager's Users page): the sign-ins of a person's
 services (an Immich key, a Memos token…), kept here so each of that
 person's devices can pick them up, and encrypted so that this server can't
 read them. A manager's browser derives a key from a vault passphrase
@@ -141,16 +141,16 @@ class RequestHandler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Referrer-Policy", "no-referrer")
-        # (only the Credentials page runs a script: the hub's own file, talking to the hub and to plex.tv for Plex's sign-in)
+        # (only a manager's Users page runs a script: the hub's own file, talking to the hub and to plex.tv for Plex's sign-in)
         self.send_header("Content-Security-Policy",
                          "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
                          + ("; script-src 'self'; connect-src 'self' https://plex.tv" if scripted else ""))
         for name, value in headers or []:
             self.send_header(name, value)
         self.end_headers()
+        self.finish_log(status)  # (before the body: whoever got the answer finds it in the log)
         if self.command != "HEAD":
             self.wfile.write(body)
-        self.finish_log(status)
 
     def json(self, status, obj):
         self.reply(status, json.dumps(obj), "application/json")
@@ -261,11 +261,15 @@ class RequestHandler(BaseHTTPRequestHandler):
                 return self.redirect("/setup" if self.needs_setup() and self.hub.config.password_login else "/login")
             return self.reply(403, pages.message(self.hub.config, "Signed out", "Sign in again."))
         if path == "/" and get:
-            return self.devices(user, session)
+            return self.users(user, session)
+        match = re.fullmatch(r"/users/(\d+)", path)
+        if match and get:
+            return self.users(user, session, int(match.group(1)), self.query.get("s"))
+        # (the pages there were before Users: to where they are now)
+        if path in ("/people", "/paper", "/credentials") and get:
+            return self.redirect("/" if user["is_admin"] else "/users/%d?s=%s" % (user["id"], "paper" if path == "/paper" else "kindles"))
         if path.startswith("/credentials") or path == "/static/vault.js":
             return self.credentials(path, get, user, session)
-        if path == "/paper" and get:
-            return self.paper_page(user, session)
         if path == "/games" and get:
             g = self.hub.games
             return self.reply(200, pages.games_page(self.hub.config, user, session["csrf"], g.people(), g.mine(user["id"])))
@@ -307,8 +311,6 @@ class RequestHandler(BaseHTTPRequestHandler):
                 match = re.fullmatch(r"/people/(\d+)/(rename|role|password|remove)", path)
                 if match:
                     return self.person_action(user, session, int(match.group(1)), match.group(2), data)
-        if path == "/people" and get and user["is_admin"]:
-            return self.reply(200, pages.people_page(self.hub.config, user, session["csrf"], self.hub.db.people()))
         return self.reply(404, pages.message(self.hub.config, "Not found", "There's nothing at this address.", user, session["csrf"]))
 
     # ------------------------------------------------------------ people
@@ -430,14 +432,34 @@ class RequestHandler(BaseHTTPRequestHandler):
         return self.reply(200, pages.message(config, "Linked", "Single sign-on now signs in to this account (%s)." % user["username"], user, session["csrf"]))
 
     # ------------------------------------------------------------ devices (portal)
-    def devices(self, user, session):
-        rows = self.hub.db.devices(None if user["is_admin"] else user["id"])
-        people = self.hub.db.people() if user["is_admin"] else None
-        return self.reply(200, pages.devices(self.hub.config, user, session["csrf"], rows, people=people))
+    def users(self, user, session, view=None, section=None, status=200, notice=None, error=None):
+        """The Users page (a manager: everyone; a member: themselves), at a person's page when `view` is given."""
+        db = self.hub.db
+        people = db.people() if user["is_admin"] else [db.user(user["id"])]
+        if view is not None and not any(person["id"] == view for person in people):
+            return self.reply(404, pages.message(self.hub.config, "Not found", "There's no such person.", user, session["csrf"]))
+        devices = db.devices(None if user["is_admin"] else user["id"])
+        cats = {service: cat for cat, _name, services, _what in pages.CATEGORIES for service in services}
+        entries = []
+        for person in people:
+            theirs = []
+            for dev in devices:
+                if dev["user_id"] == person["id"]:
+                    key = db.device_key(dev["id"])
+                    theirs.append(dict(dev, key="good" if key and key["wrapped"] else "wait" if key else "none"))
+            kept = {}
+            if user["is_admin"]:
+                for item in db.vault_items(person["id"]):
+                    if item["service"] in cats:
+                        kept.setdefault(cats[item["service"]], item["label"])
+            entries.append({"person": person, "devices": theirs, "kept": kept,
+                            "paper": self.paper_of(person["id"]) + (db.paper_feeds(person["id"])[1], )})
+        page = pages.users_page(self.hub.config, user, session["csrf"], entries, view, section, notice, error)
+        return self.reply(status, page, scripted=bool(user["is_admin"]))
 
     # ------------------------------------------------------------ people (managers)
-    def people_error(self, user, session, status, text):
-        return self.reply(status, pages.people_page(self.hub.config, user, session["csrf"], self.hub.db.people(), text))
+    def people_error(self, user, session, status, text, person_id=None):
+        return self.users(user, session, person_id, "account" if person_id else None, status, error=text)
 
     def person_add(self, user, session, data):
         db = self.hub.db
@@ -454,13 +476,15 @@ class RequestHandler(BaseHTTPRequestHandler):
                 return self.people_error(user, session, 400, "Someone already has that user name.")
             db.add_user(username, clean_name(data.get("display_name")), pw_hash=auth.hash_password(password) if password else None)
         self.hub.log("people: a person was added")
-        return self.redirect("/people")
+        return self.redirect("/users/%d?s=kindles" % db.user_by_name(username)["id"])
 
     def person_action(self, user, session, person_id, action, data):
         db = self.hub.db
         person = db.user(person_id)
         if not person:
             return self.people_error(user, session, 404, "There's no such person.")
+        def refuse(text):
+            return self.people_error(user, session, 400, text, person_id)
         if action == "rename":
             name = clean_name(data.get("display_name"))
             if name:
@@ -468,20 +492,21 @@ class RequestHandler(BaseHTTPRequestHandler):
         elif action == "password":
             password = data.get("password") or ""
             if not self.hub.config.password_login:
-                return self.people_error(user, session, 400, "Password sign-in is turned off.")
+                return refuse("Password sign-in is turned off.")
             if len(password) < 12:
-                return self.people_error(user, session, 400, "The password needs 12 characters or more.")
+                return refuse("The password needs 12 characters or more.")
             db.update_user(person_id, pw_hash=auth.hash_password(password))
             if person_id != user["id"]:
                 db.end_sessions_of(person_id)  # (signed in with the old one: out)
         elif person_id == user["id"]:
-            return self.people_error(user, session, 400, "That can't be done to your own account: ask another manager.")
+            return refuse("That can't be done to your own account: ask another manager.")
         elif action == "role":
             db.update_user(person_id, is_admin=1 if data.get("manager") == "1" else 0)
         elif action == "remove":
             db.remove_user(person_id)
             self.hub.log("people: a person was removed, with their devices")
-        return self.redirect("/people")
+            return self.redirect("/")
+        return self.redirect("/users/%d?s=account" % person_id)
 
     # ------------------------------------------------------------ daily paper
     def paper_of(self, person_id):
@@ -493,17 +518,11 @@ class RequestHandler(BaseHTTPRequestHandler):
             state = None
         return state or paper.empty(), rev
 
-    def paper_page(self, user, session, status=200, notice=None, error=None):
-        db = self.hub.db
-        people = db.people() if user["is_admin"] else [db.user(user["id"])]
-        rows = [(person, ) + self.paper_of(person["id"]) + (db.paper_feeds(person["id"])[1], ) for person in people]
-        return self.reply(status, pages.paper_page(self.hub.config, user, session["csrf"], rows, notice, error))
-
     def paper_action(self, user, session, person_id, action, data):
         db = self.hub.db
         person = db.user(person_id)
         if not person or not (user["is_admin"] or person_id == user["id"]) or action != "save":
-            return self.paper_page(user, session, 404, error="There's no such person.")
+            return self.reply(404, pages.message(self.hub.config, "Not found", "There's no such person.", user, session["csrf"]))
         with db.lock:
             state, _rev = self.paper_of(person_id)
             state["enabled"] = data.get("enabled") == "1"
@@ -511,7 +530,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                 state["defaults"][feed_id] = data.get("d_" + feed_id) == "1"
             db.set_paper(person_id, json.dumps(paper.clean(state), sort_keys=True))
         self.hub.log("paper: a person's daily paper was changed at the hub")
-        return self.paper_page(user, session, notice="Saved. %s's devices take it at their next check-in." % pages.person_name(person))
+        return self.users(user, session, person_id, "paper", notice="Saved. %s's Kindles take it at their next check-in." % pages.person_name(person))
 
     def state_checkin(self, dev, data):
         """What a person's devices keep the same between them: the answer's `state`, or None.
@@ -605,16 +624,15 @@ class RequestHandler(BaseHTTPRequestHandler):
             db.remove_device(device_id)
         elif action == "move" and user["is_admin"] and data.get("person", "").isdigit() and db.user(int(data["person"])):
             db.move_device(device_id, int(data["person"]))
-        return self.redirect("/")
+            return self.redirect("/users/%d?s=kindles" % int(data["person"]))
+        return self.redirect("/users/%d?s=kindles" % dev["user_id"])
 
-    # ------------------------------------------------------------ the vault (managers, from the Credentials page's script)
+    # ------------------------------------------------------------ the vault (managers, from the Users page's script)
     def credentials(self, path, get, user, session):
         config, db = self.hub.config, self.hub.db
         if not user["is_admin"]:
             return self.reply(404, pages.message(config, "Not found", "There's nothing at this address.", user, session["csrf"]))
         if get:
-            if path == "/credentials":
-                return self.reply(200, pages.credentials(config, user, session["csrf"]), scripted=True)
             if path == "/static/vault.js":
                 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", "vault.js"), "rb") as handle:
                     return self.reply(200, handle.read(), "text/javascript; charset=utf-8")
@@ -676,7 +694,7 @@ class RequestHandler(BaseHTTPRequestHandler):
         return self.json(404, {"error": "not_found"})
 
     def vault_state(self):
-        """Everything the Credentials page works from. Nothing in it is readable without the passphrase."""
+        """Everything the vault's script works from. Nothing in it is readable without the passphrase."""
         db = self.hub.db
         vault = db.vault()
         devices = db.devices()

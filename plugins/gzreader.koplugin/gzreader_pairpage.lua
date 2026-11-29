@@ -9,19 +9,19 @@ local function esc(s)
 end
 
 local STYLE = [[
-:root{--bg:#f6f4ef;--card:#fff;--ink:#1d1b18;--muted:#6b665d;--line:#d9d4c9;--accent:#1d1b18;--bad:#9b2c1f;--good:#2f6b3a}
-@media (prefers-color-scheme:dark){:root{--bg:#141311;--card:#1e1c19;--ink:#efebe3;--muted:#a59f93;--line:#38342e;--accent:#efebe3;--bad:#e2786a;--good:#86c393}}
+:root{--bg:#f4f6f8;--card:#fff;--ink:#16202a;--muted:#5b6672;--line:#e1e6eb;--accent:#16202a;--bad:#b3261e;--good:#1f8a5b;--chip:#eaf1ff;--blue:#2f6fdb;--off:#8a95a1}
+@media (prefers-color-scheme:dark){:root{--bg:#111316;--card:#1a1d21;--ink:#e8eaed;--muted:#9aa3ad;--line:#2a2f35;--accent:#e8eaed;--bad:#e08a78;--good:#7fd1b9;--chip:#1f2a3a;--blue:#8fb4ff;--off:#6b737c}}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;padding:24px 16px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;padding:24px 16px}
 main{max-width:420px;margin:0 auto}
 h1{font-size:22px;margin:0 0 4px;letter-spacing:-.01em}
 p.sub{margin:0 0 20px;color:var(--muted);font-size:14px}
-form,.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px}
+form,.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px}
 label{display:block;font-size:13px;font-weight:600;margin:0 0 6px}
-input{width:100%;font:inherit;padding:11px 12px;border:1px solid var(--line);border-radius:10px;background:transparent;color:inherit;margin:0 0 14px}
+input{width:100%;font:inherit;padding:11px 12px;border:1px solid var(--line);border-radius:12px;background:transparent;color:inherit;margin:0 0 14px}
 input:focus{outline:2px solid var(--accent);outline-offset:1px}
 input.pin{font-size:28px;letter-spacing:.25em;text-align:center;font-variant-numeric:tabular-nums}
-button{width:100%;font:inherit;font-weight:600;padding:12px;border:0;border-radius:10px;background:var(--accent);color:var(--bg);cursor:pointer}
+button{width:100%;font:inherit;font-weight:600;padding:12px;border:0;border-radius:12px;background:var(--accent);color:var(--card);cursor:pointer}
 button:disabled{opacity:.6}
 button.alt{background:transparent;color:var(--ink);border:1px solid var(--line);margin-top:10px}
 .or{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:12px;margin:16px 0 6px}
@@ -81,12 +81,20 @@ local HUB_STYLE = [[
 body.hub main{max-width:1040px}
 a{color:inherit;text-underline-offset:2px}
 a.button{display:block;text-align:center;font-weight:600;padding:12px;border-radius:10px;background:var(--accent);color:var(--bg);text-decoration:none}
-nav{display:flex;gap:4px;margin:0 -16px 16px;padding:8px 16px;overflow-x:auto;position:sticky;top:0;background:var(--bg);z-index:2;scrollbar-width:none}
-nav::-webkit-scrollbar{display:none}
-nav a{flex:none;font-size:14px;color:var(--ink);text-decoration:none;border:1px solid var(--line);border-radius:999px;padding:6px 13px;background:var(--card);white-space:nowrap}
-nav a.on{background:var(--accent);color:var(--bg);border-color:var(--accent)}
-nav a .d{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--good);margin-left:6px;vertical-align:middle}
-section{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;margin:0 0 16px;scroll-margin-top:60px}
+header.kindle{display:flex;align-items:center;gap:12px;margin:0 0 18px}
+header.kindle .chip{width:48px;height:48px;border-radius:14px;background:var(--ink);color:var(--card);display:flex;align-items:center;justify-content:center;flex:none}
+header.kindle h1{margin:0}header.kindle p.sub{margin:2px 0 0;display:flex;align-items:center;gap:6px}
+nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:0 0 10px}
+nav a{position:relative;display:flex;flex-direction:column;align-items:center;gap:6px;padding:14px 4px 10px;border:1px solid var(--line);border-radius:16px;background:var(--card);color:var(--ink);text-decoration:none;font-size:12px;font-weight:600;text-align:center;line-height:1.2}
+nav a.off{background:var(--bg);color:var(--muted)}
+nav a.on{border:2px solid var(--blue);background:var(--chip);color:var(--blue)}
+nav a svg{width:26px;height:26px;flex:none}
+nav a .b{position:absolute;top:6px;right:6px;width:19px;height:19px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:#fff}
+nav a .b svg{width:12px;height:12px}
+.b.hub{background:var(--ink);color:var(--card)}.b.on{background:var(--good)}.b.off{background:var(--off)}
+.legend{display:flex;flex-wrap:wrap;justify-content:center;gap:6px 16px;color:var(--muted);font-size:12px;font-weight:600;margin:0 0 16px}
+.legend span{display:inline-flex;align-items:center;gap:6px}.legend i{width:12px;height:12px;border-radius:50%;display:inline-block}
+section{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px;margin:0 0 16px;scroll-margin-top:60px}
 .js section.tab{display:none}.js section.tab.on{display:block}
 details.box{border-top:1px solid var(--line);margin-top:14px;padding-top:12px}
 details.box>summary{font-size:15px;font-weight:600;color:var(--ink)}
@@ -118,15 +126,20 @@ select.sel{width:100%;font:inherit;padding:10px;border:1px solid var(--line);bor
 @media (min-width:760px){
 body{padding:40px 28px}
 h1{font-size:26px}
-.layout{display:grid;grid-template-columns:190px minmax(0,1fr);gap:28px;align-items:start}
-nav{flex-direction:column;gap:6px;margin:0;padding:0;overflow:visible;top:24px}
-nav a{border-radius:10px;padding:9px 14px;font-size:15px}
+.layout{display:grid;grid-template-columns:230px minmax(0,1fr);gap:24px;align-items:start}
+nav{display:flex;flex-direction:column;gap:2px;margin:0;padding:8px;border:1px solid var(--line);border-radius:18px;background:var(--card);position:sticky;top:24px}
+nav a{flex-direction:row;justify-content:flex-start;gap:12px;padding:10px 12px;font-size:15px;border:0;border-radius:12px;background:none;text-align:left}
+nav a.off{background:none}
+nav a.on{border:0;background:var(--chip)}
+nav a svg{width:22px;height:22px}
+nav a .b{position:static;margin-left:auto}
+.legend{justify-content:flex-start;margin:12px 0 0 8px}
 section{padding:24px 28px;scroll-margin-top:24px}
 section h2{font-size:20px}
 section>form,section>.what,section>.status,section>.err,section>details,section>p,section>a.button{max-width:600px}
 .drop{padding:28px}
 }
-@media (min-width:1100px){.layout{grid-template-columns:220px minmax(0,1fr)}}
+@media (min-width:1100px){.layout{grid-template-columns:250px minmax(0,1fr)}}
 ]]
 
 local function form(action, inner, busy)
@@ -393,7 +406,7 @@ local function deviceHubSection(st, base)
             input("h_server", "server", "Hub address", (h.form or {}).server, 'required placeholder="hub.example.com" ' .. URL_ATTRS)
             .. input("h_code", "code", "Code", "", 'required placeholder="ABCD-EFGH" autocapitalize="characters" autocomplete="off"')
             .. '<button type="submit">Join</button>'
-            .. '<details><summary>Where do I get a code?</summary><p class="note">Open your hub\'s page, sign in and press Add a device. The code works once, for 15 minutes. The hub gets this Kindle\'s name, model, GZreader version, battery and the names of its connected accounts; never a password, key or token.</p></details>',
+            .. '<details><summary>Where do I get a code?</summary><p class="note">Open your hub\'s page, sign in, and press Add a Kindle under your name (Users). The code works once, for 15 minutes. The hub gets this Kindle\'s name, model, GZreader version, battery and the names of its connected accounts; never a password, key or token.</p></details>',
             "Joining…")
     end
     parts[#parts + 1] = "</section>"
@@ -826,14 +839,38 @@ local function managedScript(st, base)
     if type(st.managed) ~= "table" or #st.managed == 0 then return "" end
     local routes = {}
     for _i, m in ipairs(st.managed) do routes[#routes + 1] = '["' .. esc(m.section) .. '","' .. esc(base .. m.route) .. '"]' end
-    return '<style>form.managed{opacity:.45}form.managed *{pointer-events:none}p.managed{border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:14px}</style>'
+    return '<style>form.managed{opacity:.45}form.managed *{pointer-events:none}p.managed{border-radius:12px;padding:10px 12px;font-size:14px;background:var(--ink);color:var(--card)}</style>'
         .. '<script>(function(){var M=[' .. table.concat(routes, ",") .. '],seen={};M.forEach(function(m){var s=document.getElementById(m[0]);if(!s)return;'
         .. 'if(!seen[m[0]]){seen[m[0]]=1;var p=document.createElement("p");p.className="managed";'
-        .. 'p.textContent="Managed by your hub. This sign-in is set at the hub for all of your devices: change it there (Credentials).";'
+        .. 'p.textContent="Managed by your hub. This sign-in is set at the hub for all of your devices: change it there (Users, then your name).";'
         .. 'var h=s.querySelector("h2");if(h&&h.nextSibling)s.insertBefore(p,h.nextSibling);else s.appendChild(p)}'
         .. '[].forEach.call(s.querySelectorAll("form"),function(f){if(f.getAttribute("action")!==m[1])return;f.className+=" managed";'
         .. 'f.addEventListener("submit",function(e){e.preventDefault()});'
         .. '[].forEach.call(f.querySelectorAll("input,select,textarea,button"),function(c){c.disabled=true})})})})();</script>'
+end
+
+-- The tabs' icons: one stroked path each (24x24), drawn inline (the page loads nothing else).
+local ICONS = {
+    grimmory = "M4 19.5A2.5 2.5 0 0 1 6.5 17H20V2H6.5A2.5 2.5 0 0 0 4 4.5v15zM4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5",
+    notes = "M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z",
+    calendar = "M3 4h18v18H3zM16 2v4M8 2v4M3 10h18",
+    house = "M3 10l9-7 9 7v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM9 22V12h6v10",
+    recipes = "M3 2v7a2 2 0 0 0 2 2h4a2 2 0 0 0 2-2V2M7 2v20M21 15V2a5 5 0 0 0-5 5v6a2 2 0 0 0 2 2h3zm0 0v7",
+    devicehub = "M12 2l9 5v10l-9 5-9-5V7zM12 12l9-5M12 12v10M12 12L3 7",
+    paper = "M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-4 0v-9h4M18 14h-8M15 18h-5M10 6h8v4h-8z",
+    ai = "M12 3l1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2z",
+    music = "M9 18V5l12-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z",
+    immich = "M3 5h18v14H3zM8.5 10a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM21 15l-5-5L5 19",
+    books = "M12 3v12M7 8l5-5 5 5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4",
+    sleep = "M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z",
+    access = "M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z",
+    diagnostics = "M22 12h-4l-3 9L9 3l-3 9H2",
+    kindle = "M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM11 18h2",
+}
+
+local function icon(name, size)
+    return '<svg width="' .. (size or 24) .. '" height="' .. (size or 24) .. '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" '
+        .. 'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' .. ICONS[name] .. '"></path></svg>'
 end
 
 function PairPage.hub(st)
@@ -843,31 +880,47 @@ function PairPage.hub(st)
         flash = '<div class="flash ' .. (st.flash.ok and "ok" or "bad") .. '">' .. (st.flash.ok and "✓ " or "")
             .. esc(st.flash.text) .. "</div>"
     end
-    -- one tab at a time (all of them, one under the other, without JavaScript)
-    local tabs = { { "grimmory", "Books", (st.grimmory or {}).connected }, { "notes", "Notes", (st.memos or {}).connected },
-        { "calendar", "Calendar", (st.caldav or {}).connected or #((st.links or {}).list or {}) > 0 or (st.holidays or {}).enabled } }
-    if st.house then tabs[#tabs + 1] = { "house", "House", st.house.connected } end
-    if st.recipes then tabs[#tabs + 1] = { "recipes", "Recipes", st.recipes.connected } end
-    if st.devicehub then tabs[#tabs + 1] = { "devicehub", "Hub", st.devicehub.connected } end
-    if st.paper then tabs[#tabs + 1] = { "paper", "Daily paper", st.paper.enabled } end
+    -- one tab at a time (all of them, one under the other, without JavaScript). A tab's mark: set at the hub,
+    -- set on this Kindle, or not set (false; a tab with no such thing has none: `plain`).
+    local tabs = { { "grimmory", "Books", (st.grimmory or {}).connected or false }, { "notes", "Notes", (st.memos or {}).connected or false },
+        { "calendar", "Calendar", ((st.caldav or {}).connected or #((st.links or {}).list or {}) > 0 or (st.holidays or {}).enabled) or false } }
+    if st.house then tabs[#tabs + 1] = { "house", "House", st.house.connected or false } end
+    if st.recipes then tabs[#tabs + 1] = { "recipes", "Recipes", st.recipes.connected or false } end
+    if st.devicehub then tabs[#tabs + 1] = { "devicehub", "Hub", st.devicehub.connected or false } end
+    if st.paper then tabs[#tabs + 1] = { "paper", "Daily paper", st.paper.enabled or false } end
     if st.ai then tabs[#tabs + 1] = { "ai", "AI", st.ai.provider ~= nil } end
-    if st.plex then tabs[#tabs + 1] = { "music", "Music", st.plex.connected } end
-    tabs[#tabs + 1] = { "immich", "Immich", (st.immich or {}).connected }
+    if st.plex then tabs[#tabs + 1] = { "music", "Music", st.plex.connected or false } end
+    tabs[#tabs + 1] = { "immich", "Photos", (st.immich or {}).connected or false }
     tabs[#tabs + 1] = { "books", "Send books" }
     tabs[#tabs + 1] = { "sleep", "Sleep screen" }
-    tabs[#tabs + 1] = { "access", "Access", (st.access or {}).enabled }
+    tabs[#tabs + 1] = { "access", "Access", (st.access or {}).enabled or false }
     if st.diagnostics then tabs[#tabs + 1] = { "diagnostics", "Diagnostics" } end
+    local from_hub = {}
+    for _i, m in ipairs(type(st.managed) == "table" and st.managed or {}) do from_hub[m.section] = true end
+    local hub_on = st.devicehub and st.devicehub.connected
     local nav = {}
     for _i, t in ipairs(tabs) do
-        nav[#nav + 1] = '<a href="#' .. t[1] .. '" data-tab="' .. t[1] .. '">' .. t[2] .. (t[3] and '<span class="d"></span>' or "") .. "</a>"
+        local mark, cls = "", ""
+        if from_hub[t[1]] then
+            mark = '<span class="b hub" title="From the hub">' .. icon("devicehub", 12) .. "</span>"
+        elseif t[3] == true then
+            mark = '<span class="b on" title="Set on this Kindle">✓</span>'
+        elseif t[3] == false then
+            mark, cls = '<span class="b off" title="Not set">+</span>', ' class="off"'
+        end
+        nav[#nav + 1] = '<a href="#' .. t[1] .. '" data-tab="' .. t[1] .. '"' .. cls .. ">" .. icon(t[1]) .. '<span class="l">' .. t[2] .. "</span>" .. mark .. "</a>"
     end
+    local legend = hub_on and ('<p class="legend"><span><i style="background:var(--ink)"></i>From the hub</span>'
+        .. '<span><i style="background:var(--good)"></i>This Kindle</span><span><i style="background:var(--off)"></i>Not set</span></p>') or ""
     local alias = '{"caldav":"calendar","links":"calendar","handwriting":"notes"}'
     return shell("Kindle setup", table.concat({
         "<style>", HUB_STYLE, "</style>",
         "<script>document.documentElement.className='js'</script>",
-        "<h1>Set up your Kindle</h1>",
-        '<p class="sub">Everything here goes straight to your Kindle over your Wi‑Fi.</p>',
-        '<div class="layout"><nav>', table.concat(nav), "</nav><div>",
+        '<header class="kindle"><span class="chip">', icon("kindle", 26), "</span><div><h1>Set up your Kindle</h1>",
+        hub_on and ('<p class="sub">' .. icon("devicehub", 14) .. esc(st.devicehub.name or "") .. " · " .. esc(st.devicehub.host or "") .. "</p>")
+            or '<p class="sub">Everything here goes straight to your Kindle over your Wi‑Fi.</p>',
+        "</div></header>",
+        '<div class="layout"><div><nav>', table.concat(nav), "</nav>", legend, "</div><div>",
         flash,
         grimmorySection(st, base), memosSection(st, base), calendarSection(st, base), musicSection(st, base),
         immichSection(st, base), booksSection(st, base), sleepSection(st, base), accessSection(st, base), diagnosticsSection(st, base),
@@ -880,7 +933,7 @@ function PairPage.hub(st)
         "</div></div>",
         '<script>(function(){var A=', alias, ';function show(id){id=A[id]||id;var s=document.getElementById(id);if(!s||!/\\btab\\b/.test(s.className))id="', ({ handwriting = "notes", caldav = "calendar", links = "calendar" })[st.start or ""] or st.start or "grimmory", '";',
         '[].forEach.call(document.querySelectorAll("section.tab"),function(e){e.className=e.id==id?"tab on":"tab"});',
-        '[].forEach.call(document.querySelectorAll("nav a"),function(a){a.className=a.getAttribute("data-tab")==id?"on":""});',
+        '[].forEach.call(document.querySelectorAll("nav a"),function(a){a.className=(a.className.replace(/\\bon\\b/g,"").trim()+(a.getAttribute("data-tab")==id?" on":"")).trim()});',
         'var on=document.querySelector("nav a.on");if(on&&on.scrollIntoView)try{on.scrollIntoView({inline:"center",block:"nearest"})}catch(e){}}',
         '[].forEach.call(document.querySelectorAll("nav a"),function(a){a.onclick=function(e){e.preventDefault();var id=a.getAttribute("data-tab");show(id);history.replaceState(null,"","#"+id);window.scrollTo(0,0)}});',
         'show(location.hash.slice(1));window.onhashchange=function(){show(location.hash.slice(1))}})();</script>',
