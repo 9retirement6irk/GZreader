@@ -36,6 +36,8 @@ JSON over HTTPS, under the hub's address.
 
 `enrol` and `checkin` also take `pubkey` (the device's P-256 public key, 65 bytes uncompressed, in hex), and `checkin` answers with `vault: {rev, key}` (the newest sign-in's number, and whether the device has been handed its key).
 
+`checkin` also takes `paper: {rev, state?}` and answers `paper: {rev, state?}`: a person's daily paper (`gzhub/paper.py`), `state` = `{enabled, defaults: {<feed id>: bool}, feeds: [{url, name?, topic?, on}]}`. The device's state is taken when `changed` lists `"paper"`, or when the hub has none for that person; otherwise the hub's state goes back whenever the device's `rev` isn't the hub's. Feed addresses are never logged.
+
 ## The vault
 
 The Credentials page (`gzhub/static/vault.js`) does all the encryption in the manager's browser; the hub stores what it's given.

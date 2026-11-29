@@ -10,7 +10,7 @@ import sqlite3
 import threading
 import time
 
-SCHEMA = 2
+SCHEMA = 3
 
 TABLES = """
 CREATE TABLE IF NOT EXISTS users (
@@ -75,6 +75,12 @@ CREATE TABLE IF NOT EXISTS vault_items (
     sealed TEXT NOT NULL,
     rev INTEGER NOT NULL,
     PRIMARY KEY (user_id, service)
+);
+-- a person's daily paper (gzhub/paper.py): JSON, and a number that goes up with each change
+CREATE TABLE IF NOT EXISTS papers (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    state TEXT NOT NULL,
+    rev INTEGER NOT NULL
 );
 """
 
@@ -157,6 +163,22 @@ class Database:
     def remove_user(self, user_id):
         """The person, their sign-ins and their devices (which lose their tokens)."""
         self.run("DELETE FROM users WHERE id = ?", (user_id,))
+
+    # ------------------------------------------------------------ daily paper
+    def paper(self, user_id):
+        """(state as JSON text, rev), or (None, 0) for a person whose paper the hub hasn't been given."""
+        row = self.one("SELECT state, rev FROM papers WHERE user_id = ?", (user_id,))
+        return (row["state"], row["rev"]) if row else (None, 0)
+
+    def set_paper(self, user_id, state_json):
+        """Keep `state_json` as the person's paper; returns its new rev (the same one if nothing changed)."""
+        with self.lock:
+            old, rev = self.paper(user_id)
+            if old == state_json:
+                return rev
+            self.run("INSERT INTO papers (user_id, state, rev) VALUES (?, ?, 1) "
+                     "ON CONFLICT(user_id) DO UPDATE SET state = excluded.state, rev = papers.rev + 1", (user_id, state_json))
+            return rev + 1
 
     def end_sessions_of(self, user_id):
         self.run("DELETE FROM sessions WHERE user_id = ?", (user_id,))

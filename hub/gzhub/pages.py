@@ -3,6 +3,8 @@ import json
 import time
 from html import escape
 
+from . import paper
+
 STYLE = """
 :root { color-scheme: light dark; --ink: #1c1b19; --soft: #6b675f; --line: #d9d5cc; --paper: #f7f5f0; --card: #fff; --accent: #2f5d50; --bad: #a03b2a; }
 @media (prefers-color-scheme: dark) { :root { --ink: #ece9e2; --soft: #a39f96; --line: #3a3833; --paper: #1b1a18; --card: #262522; --accent: #8fc7b3; --bad: #e08a78; } }
@@ -39,6 +41,13 @@ button, a.button { font: inherit; padding: 7px 14px; border: 1px solid var(--acc
 button.plain, a.plain { background: transparent; color: var(--accent); }
 button.danger { background: transparent; border-color: var(--bad); color: var(--bad); }
 .err { color: var(--bad); }
+.ok { color: var(--accent); }
+label.tick { display: block; margin: 4px 0; }
+.topic { margin: 12px 0 2px; }
+.paper h3 { margin: 0; font-size: 18px; }
+.paper .tools { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.paper .tools form { margin: 0; }
+textarea { font: inherit; width: 100%; box-sizing: border-box; padding: 7px 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--paper); color: var(--ink); }
 .code { font: 700 34px/1.2 ui-monospace, Menlo, monospace; letter-spacing: .12em; margin: 8px 0; }
 code { font-family: ui-monospace, Menlo, monospace; font-size: 14px; }
 .or { color: var(--soft); margin: 14px 0; }
@@ -54,9 +63,12 @@ SERVICES = {
 def page(config, title, body, user=None, csrf=None):
     top = ""
     if user is not None:
+        if not user["is_admin"]:
+            top += '<a class="nav" href="%s/">Devices</a>' % escape(config.prefix)
         if user["is_admin"]:
             top += ('<a class="nav" href="%s/">Devices</a><a class="nav" href="%s/people">People</a><a class="nav" href="%s/credentials">Credentials</a>'
                     % (escape(config.prefix), escape(config.prefix), escape(config.prefix)))
+        top += '<a class="nav" href="%s/paper">Daily paper</a>' % escape(config.prefix)
         top += ('<span class="note">%s</span><form method="post" action="%s/logout">%s<button class="plain">Sign out</button></form>'
                % (escape(user["display_name"] or user["username"]), escape(config.prefix), hidden(csrf)))
     return ("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
@@ -234,6 +246,56 @@ def people_page(config, user, csrf, rows, error=None):
            '<label for="np">Password (optional, 12 characters or more)</label><input id="np" type="password" name="password" autocomplete="new-password">'
            if config.password_login else ""))
     return page(config, "People", "".join(parts), user, csrf)
+
+
+def paper_page(config, user, csrf, rows, notice=None, error=None):
+    """The Daily paper page: for each person (`rows` = [(person, state, rev)]), the paper's switch and its feeds.
+
+    One of their own feeds shows by its name and site, never its address (some carry a key)."""
+    parts = ["<h2>Daily paper</h2>",
+             '<p class="note">The news feeds each person\'s daily paper is made from. Their devices take a change at their next check-in, '
+             'and a change made on one of their devices comes here and goes on to the others. '
+             'A feed you add shows by its name and site: its address is kept, but not shown again.</p>']
+    if notice:
+        parts.append('<p class="ok">%s</p>' % escape(notice))
+    if error:
+        parts.append('<p class="err">%s</p>' % escape(error))
+    for person, state, rev in rows:
+        base = "%s/paper/%d" % (config.prefix, person["id"])
+        boxes, topic_now = [], None
+        for feed_id, topic, name, site, off in paper.DEFAULT_FEEDS:
+            if topic != topic_now:
+                boxes.append('<div class="note topic">%s</div>' % escape(topic))
+                topic_now = topic
+            boxes.append('<label class="tick"><input type="checkbox" name="d_%s" value="1"%s> %s <span class="note">%s</span></label>'
+                         % (feed_id, " checked" if paper.default_on(state, feed_id, off) else "", escape(name), escape(site)))
+        own = []
+        for n, feed in enumerate(state["feeds"], 1):
+            own.append('<label class="tick"><input type="checkbox" name="f_%d" value="1"%s> %s <span class="note">%s · %s</span></label>'
+                       % (n, " checked" if feed["on"] else "", escape(feed.get("name") or paper.site(feed["url"])),
+                          escape(paper.site(feed["url"])), escape(feed.get("topic") or paper.OWN_TOPIC)))
+        if own:
+            boxes.append('<div class="note topic">Their own feeds</div>' + "".join(own))
+        removes = "".join(
+            '<form method="post" action="%s/remove">%s<input type="hidden" name="n" value="%d"><input type="hidden" name="count" value="%d">'
+            '<button class="danger">Remove %s</button></form>'
+            % (escape(base), hidden(csrf), n, len(state["feeds"]), escape(feed.get("name") or paper.site(feed["url"])))
+            for n, feed in enumerate(state["feeds"], 1))
+        parts.append(
+            '<div class="card paper" id="paper-%d"><h3>%s</h3><p class="note">%s</p>'
+            '<form method="post" action="%s/save">%s<input type="hidden" name="count" value="%d">'
+            '<label class="tick"><input type="checkbox" name="enabled" value="1"%s> <b>Daily paper on</b></label>%s'
+            '<p><button>Save</button></p></form>'
+            '<form method="post" action="%s/add">%s<label for="pf-%d">Add feeds</label>'
+            '<textarea id="pf-%d" name="feeds" rows="3" placeholder="https://example.com/feed.xml" autocapitalize="none" spellcheck="false"></textarea>'
+            '<p class="note">One a line: an address, <code>Name | address</code> or <code>Section | Name | address</code>. At most %d.</p>'
+            '<p><button class="plain">Add</button></p></form>%s</div>'
+            % (person["id"], escape(person_name(person)),
+               "Not kept here yet: their first device to check in brings its own, or save this to set it." if not rev else "Kept here, and on their devices.",
+               escape(base), hidden(csrf), len(state["feeds"]), " checked" if state["enabled"] else "", "".join(boxes),
+               escape(base), hidden(csrf), person["id"], person["id"], paper.MAX_FEEDS,
+               ('<div class="tools">%s</div>' % removes) if removes else ""))
+    return page(config, "Daily paper", "".join(parts), user, csrf)
 
 
 def added(config, user, csrf, code, minutes, for_person=None):

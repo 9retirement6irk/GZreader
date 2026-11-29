@@ -21,7 +21,7 @@ from urllib.parse import parse_qs, urlencode, urlparse
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 
-from gzhub import auth, pages  # noqa: E402
+from gzhub import auth, pages, paper  # noqa: E402
 from gzhub.config import Config  # noqa: E402
 from gzhub.db import Database, digest  # noqa: E402
 from gzhub.server import Hub, clean_accounts, clean_name  # noqa: E402
@@ -711,6 +711,165 @@ class Vault(HubCase):
         self.assertIn("vault: a sign-in was saved (immich)", text)
         for hidden in ("aa" * 80, SEALED, "0a" * 16, "photos.example.com"):
             self.assertNotIn(hidden, text)
+
+
+class DailyPaper(HubCase):
+    """Each person's daily paper feeds: set at the hub or on a device, the same on all of that person's devices."""
+
+    FEED = "https://news.example.com/feed.xml?key=FEED-KEY-1"
+
+    def setUp(self):
+        super().setUp()
+        self.make_admin()
+        self.me = self.hub.db.user_by_name("will")["id"]
+
+    def checkin(self, token, **body):
+        return Client(self.port).api("/api/v1/checkin", body, token)[1]
+
+    def form(self, path, client=None, **fields):
+        client = client or self.web
+        fields["csrf"] = client.csrf()
+        return client.post(path, fields)
+
+    def test_the_built_in_feeds_are_gzreaders(self):
+        here = os.path.dirname(os.path.abspath(__file__))
+        with open(os.path.join(here, "..", "..", "plugins", "gzreader.koplugin", "gzreader_daily.lua"), encoding="utf-8") as handle:
+            lua = handle.read()
+        block = lua[lua.index("Daily.DEFAULT_FEEDS = {"):]
+        block = block[:block.index("\n}\n")]
+        theirs = []
+        for line in block.splitlines():
+            match = re.search(r'id = "([^"]+)", topic = "([^"]+)", name = "([^"]+)", url = "([^"]+)"(, off = true)?', line)
+            if match:
+                theirs.append((match.group(1), match.group(2), match.group(3), paper.site(match.group(4)), bool(match.group(5))))
+        self.assertGreater(len(theirs), 10)
+        self.assertEqual(theirs, paper.DEFAULT_FEEDS)
+        self.assertEqual(paper.MAX_FEEDS, int(re.search(r"MAX_FEEDS = (\d+)", lua).group(1)))
+
+    def test_addresses(self):
+        self.assertEqual(paper.normalize_url(" example.com/feed "), "https://example.com/feed")
+        self.assertEqual(paper.normalize_url("feed://example.com/a"), "https://example.com/a")
+        self.assertEqual(paper.normalize_url("feed:https://example.com/a"), "https://example.com/a")
+        for bad in ("", "nothing", "ftp://example.com/a", "https://exa mple.com/a", "javascript:alert(1)", "https://example.com/" + "a" * 600, None, 7):
+            self.assertIsNone(paper.normalize_url(bad), bad)
+        self.assertEqual(paper.site("https://www.example.com:8443/x"), "example.com")
+        self.assertEqual(paper.site("https://feeds.example.com/x"), "example.com")
+        entries, bad = paper.parse_lines("# mine\nexample.com/a\nNews | https://example.com/b\nWorld | Paper | example.com/c\nnot an address\n")
+        self.assertEqual((entries, bad), ([{"url": "https://example.com/a", "on": True}, {"url": "https://example.com/b", "on": True, "name": "News"},
+                                           {"url": "https://example.com/c", "on": True, "name": "Paper", "topic": "World"}], 1))
+        self.assertIsNone(paper.clean("x"))
+        cleaned = paper.clean({"enabled": 1, "defaults": {"ars": False, "BAD ID": True, "hn": "yes"},
+                               "feeds": [{"url": "example.com/a", "name": "A\nB", "on": False}, {"url": "example.com/a"}, {"url": "x"}, "y"] + [{"url": "example.com/%d" % n} for n in range(40)]})
+        self.assertEqual((cleaned["enabled"], cleaned["defaults"]), (False, {"ars": False}))
+        self.assertEqual(cleaned["feeds"][0], {"url": "https://example.com/a", "on": False, "name": "A B"})
+        self.assertEqual(len(cleaned["feeds"]), paper.MAX_FEEDS)
+
+    def test_the_page(self):
+        status, text, headers = self.web.get("/paper")
+        self.assertEqual(status, 200)
+        self.assertIn('href="/paper">Daily paper', self.web.get("/")[1])
+        self.assertNotIn("script-src", headers["Content-Security-Policy"])
+        self.assertIn("Not kept here yet", text)
+        self.assertIn('name="d_bbc-world" value="1" checked', text)
+        self.assertIn('name="d_hn" value="1">', text)  # (there to tick on)
+        self.assertNotIn('name="enabled" value="1" checked', text)
+        # switched on, one of GZreader's own unticked, one ticked on
+        base = "/paper/%d" % self.me
+        ticks = {"d_" + f[0]: "1" for f in paper.DEFAULT_FEEDS if not f[4]}
+        del ticks["d_ars"]
+        status, text, _h = self.form(base + "/save", enabled="1", count="0", d_hn="1", **ticks)
+        self.assertEqual(status, 200)
+        self.assertIn("Saved. will&#x27;s devices take it at their next check-in.", text)
+        self.assertIn('name="enabled" value="1" checked', text)
+        self.assertIn('name="d_ars" value="1">', text)
+        self.assertIn('name="d_hn" value="1" checked', text)
+        self.assertIn("Kept here, and on their devices.", text)
+        # their own feeds: shown by name and site, never the address
+        status, text, _h = self.form(base + "/add", feeds="Local | Town Crier | %s\nexample.org/rss\nnot one\n%s" % (self.FEED, self.FEED))
+        self.assertIn("2 feeds added, 2 lines not", text)
+        self.assertIn("Town Crier", text)
+        self.assertIn("news.example.com · Local", text)
+        self.assertIn("example.org · Your feeds", text)
+        self.assertNotIn("FEED-KEY-1", text)
+        self.assertNotIn("news.example.com/feed", text)
+        state, rev = self.hub.db.paper(self.me)
+        self.assertEqual((rev, json.loads(state)["feeds"][0]["url"]), (2, self.FEED))
+        # unticked; a page that's out of date changes no ticks and removes nothing
+        self.form(base + "/save", enabled="1", count="2", f_2="1")
+        self.assertEqual([f["on"] for f in json.loads(self.hub.db.paper(self.me)[0])["feeds"]], [False, True])
+        self.form(base + "/save", enabled="1", count="1", f_1="1")
+        self.assertEqual([f["on"] for f in json.loads(self.hub.db.paper(self.me)[0])["feeds"]], [False, True])
+        self.assertEqual(self.form(base + "/remove", n="1", count="5")[0], 400)
+        self.assertEqual(self.form(base + "/remove", n="1", count="2")[0], 200)
+        self.assertEqual([f["url"] for f in json.loads(self.hub.db.paper(self.me)[0])["feeds"]], ["https://example.org/rss"])
+        # saving the same again isn't a change
+        before = self.hub.db.paper(self.me)[1]
+        self.form(base + "/save", enabled="1", count="1", f_1="1")
+        self.form(base + "/save", enabled="1", count="1", f_1="1")
+        self.assertEqual(self.hub.db.paper(self.me)[1], before)
+        # at most 24
+        self.form(base + "/add", feeds="\n".join("example.com/%d" % n for n in range(40)))
+        self.assertEqual(len(json.loads(self.hub.db.paper(self.me)[0])["feeds"]), paper.MAX_FEEDS)
+        self.assertEqual(self.web.post(base + "/save", {"enabled": "1"})[0], 403)  # (no form token)
+        self.assertEqual(self.form("/paper/999/save", enabled="1")[0], 404)
+
+    def test_devices_take_it_and_bring_it(self):
+        token = self.enrol()[1]["token"]
+        other = self.enrol()[1]["token"]
+        old = self.checkin(token, battery=50)
+        self.assertNotIn("paper", old)  # (a GZreader from before this)
+        self.assertEqual(self.checkin(token, paper={"rev": 0})["paper"], {"rev": 0})
+        # a Kindle that was set up before it joined: the hub has none, so it brings its own
+        mine = {"enabled": True, "defaults": {"ars": False}, "feeds": [{"url": self.FEED, "name": "Town Crier", "on": True}]}
+        self.assertEqual(self.checkin(token, paper={"rev": 0, "state": mine})["paper"], {"rev": 1})
+        self.assertEqual(self.checkin(token, paper={"rev": 1})["paper"], {"rev": 1})
+        # the person's other device, also set up before: the hub's stands, its own isn't taken
+        theirs = {"enabled": False, "defaults": {}, "feeds": [{"url": "https://example.org/other", "on": True}]}
+        got = self.checkin(other, paper={"rev": 0, "state": theirs})["paper"]
+        self.assertEqual(got, {"rev": 1, "state": mine})
+        # changed on a device: the hub takes it, the other device gets it
+        mine["feeds"].append({"url": "https://example.org/rss", "on": False})
+        self.assertEqual(self.checkin(other, paper={"rev": 1, "state": mine}, changed=["paper"])["paper"], {"rev": 2})
+        self.assertEqual(self.checkin(token, paper={"rev": 1})["paper"], {"rev": 2, "state": mine})
+        # … not without saying so, and not something that isn't a paper
+        self.assertEqual(self.checkin(token, paper={"rev": 2, "state": theirs})["paper"], {"rev": 2})
+        self.assertEqual(self.checkin(token, paper={"rev": 2, "state": "x"}, changed=["paper"])["paper"], {"rev": 2})
+        # changed at the hub: both get it
+        self.form("/paper/%d/save" % self.me, count="2", f_1="1", f_2="1")
+        got = self.checkin(token, paper={"rev": 2})["paper"]
+        self.assertEqual((got["rev"], got["state"]["enabled"], [f["on"] for f in got["state"]["feeds"]]), (3, False, [True, True]))
+        self.assertEqual(got["state"]["defaults"]["ars"], False)
+        self.assertEqual(self.checkin(other, paper={"rev": 2})["paper"]["rev"], 3)
+        # nothing of it in the log
+        text = "\n".join(self.log)
+        self.assertIn("paper: a person's daily paper was changed at the hub", text)
+        for secret in ("FEED-KEY-1", "news.example.com", "example.org", "Town Crier"):
+            self.assertNotIn(secret, text)
+
+    def test_each_person_their_own(self):
+        self.form("/people/add", username="maya", display_name="Maya", password="another long password")
+        maya = self.hub.db.user_by_name("maya")["id"]
+        text = self.web.get("/paper")[1]
+        self.assertIn('id="paper-%d"' % maya, text)
+        self.form("/paper/%d/add" % maya, feeds=self.FEED)
+        _s, text, _h = self.web.post("/devices/add", {"csrf": self.web.csrf(), "person": str(maya)})
+        hers = self.enrol(re.search(r'class="code">([A-Z0-9-]+)<', text).group(1))[1]["token"]
+        mine = self.enrol()[1]["token"]
+        self.assertEqual(self.checkin(hers, paper={"rev": 0})["paper"]["state"]["feeds"][0]["url"], self.FEED)
+        self.assertEqual(self.checkin(mine, paper={"rev": 0})["paper"], {"rev": 0})
+        # a member sees and changes only their own
+        member = Client(self.port)
+        member.post("/login", {"username": "maya", "password": "another long password"})
+        text = member.get("/paper")[1]
+        self.assertIn('id="paper-%d"' % maya, text)
+        self.assertNotIn('id="paper-%d"' % self.me, text)
+        self.assertIn('href="/paper">Daily paper', text)
+        self.assertEqual(self.form("/paper/%d/save" % self.me, client=member, enabled="1")[0], 404)
+        self.assertEqual(self.hub.db.paper(self.me), (None, 0))
+        self.assertEqual(self.form("/paper/%d/save" % maya, client=member, enabled="1", count="1", f_1="1")[0], 200)
+        # removed with the person
+        self.form("/people/%d/remove" % maya)
+        self.assertEqual(self.hub.db.paper(maya), (None, 0))
 
 
 class BehindAProxy(HubCase):

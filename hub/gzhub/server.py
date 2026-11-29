@@ -28,7 +28,7 @@ from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-from . import auth, pages
+from . import auth, pages, paper
 from .config import Config
 from .db import Database
 
@@ -257,6 +257,8 @@ class RequestHandler(BaseHTTPRequestHandler):
             return self.devices(user, session)
         if path.startswith("/credentials") or path == "/static/vault.js":
             return self.credentials(path, get, user, session)
+        if path == "/paper" and get:
+            return self.paper_page(user, session)
         if not get:
             data = self.form()
             if data is None or not secrets.compare_digest(data.get("csrf", ""), session["csrf"]):
@@ -276,6 +278,9 @@ class RequestHandler(BaseHTTPRequestHandler):
             match = re.fullmatch(r"/devices/(\d+)/(rename|auto-update|remove|move)", path)
             if match:
                 return self.device_action(user, session, int(match.group(1)), match.group(2), data)
+            match = re.fullmatch(r"/paper/(\d+)/(save|add|remove)", path)
+            if match:
+                return self.paper_action(user, session, int(match.group(1)), match.group(2), data)
             if user["is_admin"]:
                 if path == "/people/add":
                     return self.person_add(user, session, data)
@@ -433,6 +438,85 @@ class RequestHandler(BaseHTTPRequestHandler):
             db.remove_user(person_id)
             self.hub.log("people: a person was removed, with their devices")
         return self.redirect("/people")
+
+    # ------------------------------------------------------------ daily paper
+    def paper_of(self, person_id):
+        """A person's paper as the hub has it (nothing kept yet: off, GZreader's own feeds as they come), and its rev."""
+        text, rev = self.hub.db.paper(person_id)
+        try:
+            state = paper.clean(json.loads(text)) if text else None
+        except ValueError:
+            state = None
+        return state or paper.empty(), rev
+
+    def paper_page(self, user, session, status=200, notice=None, error=None):
+        db = self.hub.db
+        people = db.people() if user["is_admin"] else [db.user(user["id"])]
+        rows = [(person, ) + self.paper_of(person["id"]) for person in people]
+        return self.reply(status, pages.paper_page(self.hub.config, user, session["csrf"], rows, notice, error))
+
+    def paper_action(self, user, session, person_id, action, data):
+        db = self.hub.db
+        person = db.user(person_id)
+        if not person or not (user["is_admin"] or person_id == user["id"]):
+            return self.paper_page(user, session, 404, error="There's no such person.")
+        notice = None
+        with db.lock:
+            state, _rev = self.paper_of(person_id)
+            if action == "save":
+                state["enabled"] = data.get("enabled") == "1"
+                for feed_id, _topic, _name, _site, _off in paper.DEFAULT_FEEDS:
+                    state["defaults"][feed_id] = data.get("d_" + feed_id) == "1"
+                # (a page that's out of date doesn't untick the wrong ones)
+                if data.get("count", "").isdigit() and int(data["count"]) == len(state["feeds"]):
+                    for n, feed in enumerate(state["feeds"], 1):
+                        feed["on"] = data.get("f_%d" % n) == "1"
+                notice = "Saved. %s's devices take it at their next check-in." % pages.person_name(person)
+            elif action == "add":
+                entries, bad = paper.parse_lines(data.get("feeds"))
+                have = {feed["url"] for feed in state["feeds"]}
+                added = 0
+                for entry in entries:
+                    if entry["url"] in have or len(state["feeds"]) >= paper.MAX_FEEDS:
+                        bad += 1
+                        continue
+                    have.add(entry["url"])
+                    state["feeds"].append(entry)
+                    added += 1
+                notice = "%d feed%s added%s." % (added, "" if added == 1 else "s",
+                                                 (", %d line%s not (not an address, there already, or past the %d a paper takes)"
+                                                  % (bad, "" if bad == 1 else "s", paper.MAX_FEEDS)) if bad else "")
+            elif action == "remove":
+                n = int(data["n"]) if data.get("n", "").isdigit() else 0
+                if not (data.get("count", "").isdigit() and int(data["count"]) == len(state["feeds"]) and 1 <= n <= len(state["feeds"])):
+                    return self.paper_page(user, session, 400, error="The page was out of date. Try again.")
+                del state["feeds"][n - 1]
+                notice = "Removed."
+            db.set_paper(person_id, json.dumps(paper.clean(state), sort_keys=True))
+        self.hub.log("paper: a person's daily paper was changed at the hub")
+        return self.paper_page(user, session, notice=notice)
+
+    def paper_checkin(self, dev, data, changed):
+        """The daily paper's part of a check-in: what the answer carries, or None.
+
+        A device sends `paper: { rev, state? }`. Its state is taken when it
+        says it changed there ("paper" in `changed`), or when the hub has
+        none for this person yet (a Kindle that was set up before it
+        joined). Otherwise, if the hub's is another rev than the device
+        has, the hub's goes back.
+        """
+        sent = data.get("paper")
+        if not isinstance(sent, dict):
+            return None  # (a GZreader from before this)
+        db = self.hub.db
+        with db.lock:
+            text, rev = db.paper(dev["user_id"])
+            state = paper.clean(sent.get("state")) if "state" in sent else None
+            if state is not None and ("paper" in changed or rev == 0):
+                return {"rev": db.set_paper(dev["user_id"], json.dumps(state, sort_keys=True))}
+            if rev and sent.get("rev") != rev:
+                return {"rev": rev, "state": self.paper_of(dev["user_id"])[0]}
+            return {"rev": rev}
 
     def device_action(self, user, session, device_id, action, data):
         db = self.hub.db
@@ -593,7 +677,7 @@ class RequestHandler(BaseHTTPRequestHandler):
         """A device says how it is; the hub answers with what it should be.
 
         `changed` lists what was changed on the device since its last
-        check-in ("name", "auto_update"): those the hub takes; for the rest
+        check-in ("name", "auto_update", "paper"): those the hub takes; for the rest
         the hub's value stands and is sent back. No clocks are compared (a
         Kindle's can be years off).
         """
@@ -617,8 +701,12 @@ class RequestHandler(BaseHTTPRequestHandler):
         if is_pubkey(data.get("pubkey")):
             self.hub.db.set_device_pubkey(dev["id"], data["pubkey"])
         dev = self.hub.db.device(dev["id"])
-        return self.json(200, {"device": {"id": dev["id"], "name": dev["name"], "auto_update": bool(dev["auto_update"])},
-                               "vault": self.vault_summary(dev), "time": int(time.time())})
+        answer = {"device": {"id": dev["id"], "name": dev["name"], "auto_update": bool(dev["auto_update"])},
+                  "vault": self.vault_summary(dev), "time": int(time.time())}
+        papers = self.paper_checkin(dev, data, changed)
+        if papers:
+            answer["paper"] = papers
+        return self.json(200, answer)
 
 
 def main():

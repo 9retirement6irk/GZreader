@@ -164,6 +164,31 @@ own before you unlock. Each device's key has a short name (like
 the two match, the key is the device's own. The page needs HTTPS (or
 localhost): browsers only offer the encryption there.
 
+## Daily paper: the same feeds on all of a person's devices
+
+The hub's **Daily paper** page has, for each person (a member sees their
+own): whether the [daily paper](Daily-Paper) is on, which of GZreader's own
+feeds are ticked, and their own feeds. Add feeds by pasting them, one a
+line: an address, `Name | address` or `Section | Name | address` (24 at
+most).
+
+- A change at the hub reaches each of that person's devices at its next
+  check-in, and today's paper is made again from the new feeds.
+- A change on a device (Settings, the setup page, a `feeds.txt`) goes to
+  the hub at its next check-in and from there to their other devices. If
+  both changed, the device's change wins.
+- A Kindle that already had a paper when it joined brings it to the hub,
+  if the hub has none for that person yet. If the hub already has one, the
+  hub's replaces the device's.
+- Only these are shared. Pictures, whole stories, the weather box, the AI
+  edition and where the paper shows stay each device's own.
+
+A feed's address can carry a key, so the page shows one of your own feeds
+by its name and site and never shows the address again. The hub does keep
+the addresses, readable, in its database (it has to hand them to the
+devices), and never writes them to its log. Kindles without Wi-Fi have no
+part in this.
+
 ## Adding a device
 
 In the portal, **Add a device** shows a code (it works once, for 15
@@ -200,6 +225,8 @@ if both changed, the device's own change wins.
   provider), and for a password account a salted scrypt hash.
 - Devices: name, model, GZreader version, battery, last check-in, the list
   of connected accounts as above, the update switch.
+- Each person's daily paper: on or off, the ticks, and the addresses of
+  their own feeds (readable: see above).
 - Sign-in cookies, device tokens and enrolment codes only as SHA-256
   hashes, so the database alone can't be used to pose as anyone.
 - Its log has one line per request (method, path, status). No addresses of

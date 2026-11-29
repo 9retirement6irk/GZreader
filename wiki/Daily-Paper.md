@@ -337,6 +337,11 @@ and remove them. **Save**, then press Back on the Kindle.
 
 After a change, the paper is made again the next time Home is shown.
 
+**From a device hub**: if this Kindle has joined a [device hub](Device-Hub),
+the hub's **Daily paper** page sets the same feeds on all of your devices,
+and a change you make here reaches the others through it. Your own feeds'
+addresses are then kept at your hub too.
+
 ## Privacy
 
 Fetching a feed is a plain request to that feed's site, as opening the site
