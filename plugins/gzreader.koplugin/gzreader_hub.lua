@@ -25,7 +25,17 @@ opens them with its private key and signs in to each service exactly as
 if they had been typed (`Hub.signIn`). Never while a book is open. What's
 opened is used at once and kept nowhere but in each service's own sign-in.
 
+The daily paper (the hub's Daily paper page): whether it's on, which of
+GZreader's own feeds are ticked and the person's own feeds are the same on
+all of a person's devices. Each check-in carries `paper = { rev, state? }`:
+the state goes along when it was changed here since the last check-in (the
+hub takes it) or when this device has never had the hub's (the hub takes it
+only if it has none). The hub answers `paper = { rev, state? }`, with its
+state when this device should take it. Feed addresses go to the hub and
+nowhere else, and are never logged.
+
 store.hub = { server, token, id, name, owner, at (last check-in),
+              paper_rev (the hub's paper this device has), paper_seen (what the paper here looked like then: a digest),
               changed = { name = true, auto_update = true },
               priv, pub (this device's key pair; priv is a secret),
               vault_off (don't take sign-ins from the hub),
@@ -47,6 +57,7 @@ local Hub = {
 }
 
 local function store(plugin) return type(plugin.store.hub) == "table" and plugin.store.hub or {} end
+local paperReport -- (below, with the daily paper)
 
 function Hub.connected(plugin)
     local st = store(plugin)
@@ -164,9 +175,12 @@ function Hub.report(plugin)
     for _i, key in ipairs({ "name", "auto_update" }) do
         if type(st.changed) == "table" and st.changed[key] then changed[#changed + 1] = key end
     end
+    local paper, paper_changed = paperReport(plugin, st)
+    if paper_changed then changed[#changed + 1] = "paper" end
     local cap, charging = battery()
     local ok, model = pcall(function() return require("gzreader_copy").modelName() end)
     return {
+        paper = paper,
         name = Hub.name(plugin), model = ok and model or nil, version = require("gzreader_update").currentVersion(),
         battery = cap, charging = charging, auto_update = autoUpdate(), pubkey = Hub.publicKey(plugin),
         accounts = Json.list(Hub.accounts(plugin)), changed = Json.list(changed),
@@ -179,6 +193,77 @@ local function post(server, path, body, token)
         headers = token and { ["Authorization"] = "Bearer " .. token } or nil, expected = { [401] = true, [403] = true } })
     if type(code) ~= "number" then return nil, "unreachable" end
     return code, type(data) == "table" and data or {}
+end
+
+---------------------------------------------------------------- the daily paper
+
+--- The daily paper's settings the hub keeps, as they are here now; nil on a
+--- device with no daily paper (no Wi-Fi).
+function Hub.paperState(plugin)
+    local Daily = require("gzreader_daily")
+    if Daily.noWifi() then return nil end
+    local Json = require("gzreader_json")
+    local st = Daily.store(plugin)
+    local defaults, feeds = {}, {}
+    for _i, f in ipairs(Daily.DEFAULT_FEEDS) do defaults[f.id] = Daily.defaultOn(plugin, f) end
+    for _i, f in ipairs(st.feeds) do
+        if type(f.url) == "string" then feeds[#feeds + 1] = { url = f.url, name = f.name, topic = f.topic, on = f.enabled ~= false } end
+    end
+    return { enabled = st.enabled == true, defaults = defaults, feeds = Json.list(feeds) }
+end
+
+--- A short stand-in for a paper's state, to tell whether it changed (the
+--- addresses themselves aren't kept a second time).
+function Hub.paperDigest(state)
+    if type(state) ~= "table" then return nil end
+    local parts, ids = { state.enabled and "on" or "off" }, {}
+    for id in pairs(state.defaults or {}) do ids[#ids + 1] = id end
+    table.sort(ids)
+    for _i, id in ipairs(ids) do parts[#parts + 1] = id .. "=" .. tostring(state.defaults[id]) end
+    for _i, f in ipairs(state.feeds or {}) do
+        parts[#parts + 1] = table.concat({ f.url or "", f.name or "", f.topic or "", tostring(f.on ~= false) }, "\1")
+    end
+    local text = table.concat(parts, "\2")
+    local ok, sum = pcall(function() local S = require("gzreader_spake"); return S.hex(S.sha256(text)) end)
+    if ok and type(sum) == "string" then return sum:sub(1, 32) end
+    local h = 5381 -- (no crypto library here: a plain sum does)
+    for i = 1, #text do h = (h * 33 + text:byte(i)) % 4294967296 end
+    return #text .. ":" .. h
+end
+
+-- (what a check-in says about the paper, and whether it counts as changed here)
+function paperReport(plugin, st)
+    local state = Hub.paperState(plugin)
+    if not state then Hub.paper_sent = nil; return nil, false end
+    local sum = Hub.paperDigest(state)
+    Hub.paper_sent = sum
+    local changed = st.paper_rev ~= nil and sum ~= st.paper_seen
+    if changed or st.paper_rev == nil then return { rev = st.paper_rev or 0, state = state }, changed end
+    return { rev = st.paper_rev }, false
+end
+
+--- Make the daily paper here what the hub keeps (`state`).
+function Hub.applyPaper(plugin, state)
+    local Daily = require("gzreader_daily")
+    local st = Daily.store(plugin)
+    st.enabled = state.enabled == true or nil
+    for _i, f in ipairs(Daily.DEFAULT_FEEDS) do
+        local on = type(state.defaults) == "table" and state.defaults[f.id]
+        if type(on) == "boolean" then Daily.setDefaultOn(plugin, f, on) end
+    end
+    local feeds, have = {}, {}
+    for _i, f in ipairs(type(state.feeds) == "table" and state.feeds or {}) do
+        local url = type(f) == "table" and Daily.normalizeUrl(f.url) or nil
+        if url and not have[url] and #feeds < Daily.MAX_FEEDS then
+            have[url] = true
+            local entry = { url = url, name = type(f.name) == "string" and f.name ~= "" and f.name or nil,
+                topic = type(f.topic) == "string" and f.topic ~= "" and f.topic or nil }
+            if f.on == false then entry.enabled = false end
+            feeds[#feeds + 1] = entry
+        end
+    end
+    st.feeds = feeds
+    Daily.feedsChanged()
 end
 
 --- Join the hub at `server_input` with the portal's one-time `code`.
@@ -276,6 +361,18 @@ function Hub.apply(plugin, answer, sent)
         now_changed.auto_update = nil
     end
     st.changed = now_changed
+    -- the daily paper: the hub took this device's, or sends its own
+    local p = type(answer) == "table" and type(answer.paper) == "table" and answer.paper or nil
+    if p and tonumber(p.rev) and tonumber(p.rev) > 0 and Hub.paper_sent then
+        if type(p.state) ~= "table" then
+            st.paper_rev, st.paper_seen = tonumber(p.rev), Hub.paper_sent
+        elseif Hub.paperDigest(Hub.paperState(plugin)) == Hub.paper_sent then
+            -- (changed here while the check-in was on its way: left, and sent with the next one)
+            Hub.applyPaper(plugin, p.state)
+            st.paper_rev, st.paper_seen = tonumber(p.rev), Hub.paperDigest(Hub.paperState(plugin))
+            if st.paper_seen ~= Hub.paper_sent then Log.info("hub: the daily paper's feeds set by the hub") end
+        end
+    end
     plugin:saveSoon()
     -- sign-ins kept at the hub for this person: something newer than what this device has?
     local v = type(answer) == "table" and type(answer.vault) == "table" and answer.vault or nil
