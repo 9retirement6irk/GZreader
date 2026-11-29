@@ -14,6 +14,14 @@ shared and puts it in order:
   player asks the hub to draw (`draw`): the hub takes the next items off
   the deck and puts them on the game's list as a `draw` event. Bingo's
   caller is this.
+- hands (`setup.hands: true`), for a game where each player holds what they
+  drew and the others mustn't see it (Word Tiles' racks): a draw can be
+  private (`private: true`: the others see only how many), the hub keeps
+  every player's hand, and an event can spend items from it (`spend`; the
+  hub refuses what isn't held), put them back in the deck (`back`) and draw
+  again (`draw: n`) in one go. A spend is shown to everyone unless it's
+  `secret`. When the game is over the hub shows every hand (`hands`), so
+  the devices can count what was left.
 
 A device acts for its person. For a game with turns the hub lets only the
 person whose turn it is move, and only on top of the newest event (two
@@ -43,6 +51,7 @@ KEEP_OVER = 14 * 86400    # a finished game is listed this long
 MAX_DECK = 500            # items in a game's deck
 DRAW_WHO = ("any", "creator", "turn")  # who may ask the hub to draw (setup.draw; "any" unless set)
 RESERVED = ("draw", "join")  # event kinds only the hub puts on a list
+MAX_REFILL = 20  # items an event may draw for its player (`draw: n`)
 STAT_GAMES = 60
 STAT_FIELDS = 16
 
@@ -138,7 +147,26 @@ class Games:
                 "result": json.loads(row["result"]) if row["result"] else None, "created": row["created_at"], "updated": row["updated_at"],
                 "hub_seed": secret["seed"] if secret else None,
                 "deck_left": len(json.loads(secret["deck"])) if secret and secret["deck"] else None,
-                "seats": self.seats(json.loads(row["setup"]))}
+                "seats": self.seats(json.loads(row["setup"])),
+                "hands": self.hands(game_id) if row["state"] == "over" else None}
+
+    def hands(self, game_id):
+        """Every player's hand ({id: [items]}): handed out only once the game is over."""
+        rows = self.db.all("SELECT user_id, items FROM game_hands WHERE game_id = ?", (game_id,))
+        return {str(row["user_id"]): json.loads(row["items"]) for row in rows} or None
+
+    def hand(self, game_id, user_id):
+        row = self.db.one("SELECT items FROM game_hands WHERE game_id = ? AND user_id = ?", (game_id, user_id))
+        return json.loads(row["items"]) if row else []
+
+    def set_hand(self, game_id, user_id, items):
+        self.db.run("INSERT INTO game_hands (game_id, user_id, items) VALUES (?, ?, ?) "
+                    "ON CONFLICT (game_id, user_id) DO UPDATE SET items = excluded.items", (game_id, user_id, json.dumps(items)))
+
+    @staticmethod
+    def good_items(items):
+        return isinstance(items, list) and 1 <= len(items) <= MAX_DECK and all(
+            (isinstance(i, int) and not isinstance(i, bool)) or (isinstance(i, str) and 0 < len(i) <= 24) for i in items)
 
     @staticmethod
     def seats(setup):
@@ -202,9 +230,9 @@ class Games:
         secrets.SystemRandom().shuffle(deck)
         return deck, None
 
-    def draw(self, game_id, user_id, count=1, after=None):
-        """Take `count` items off a game's deck, as a `draw` event on its list.
-        Returns ((seq, items, left), None) or (None, why[, seq])."""
+    def draw(self, game_id, user_id, count=1, after=None, private=False):
+        """Take `count` items off a game's deck, as a `draw` event on its list
+        (private: the others see only how many). Returns ((seq, items, left), None) or (None, why[, seq])."""
         if not (isinstance(count, int) and not isinstance(count, bool) and 1 <= count <= MAX_DECK):
             return None, "bad_request"
         with self.db.lock:
@@ -224,12 +252,23 @@ class Games:
                 return None, "no_deck"
             if not deck:
                 return None, "empty"
-            items, rest = deck[:count], deck[count:]
-            self.db.run("UPDATE game_secrets SET deck = ? WHERE game_id = ?", (json.dumps(rest), game_id))
+            return self.take(game, user_id, deck, count, private)
+
+    def take(self, game, user_id, deck, count, private):
+        """(with the lock held) Draw from `deck` for a player; into their hand in a game with hands."""
+        game_id = game["id"]
+        items, rest = deck[:count], deck[count:]
+        self.db.run("UPDATE game_secrets SET deck = ? WHERE game_id = ?", (json.dumps(rest), game_id))
+        if game["setup"].get("hands") is True:
+            self.set_hand(game_id, user_id, self.hand(game_id, user_id) + items)
+        if private:
+            seq, why = self.add_event(game_id, user_id, None, "draw", {"count": len(items), "left": len(rest)}, hub=True,
+                                      private={"items": items})
+        else:
             seq, why = self.add_event(game_id, user_id, None, "draw", {"items": items, "left": len(rest)}, hub=True)
-            if seq is None:
-                return None, why
-            return (seq, items, len(rest)), None
+        if seq is None:
+            return None, why
+        return (seq, items, len(rest)), None
 
     def may_see(self, game, user_id):
         return bool(game) and (user_id in game["players"] or game["open"])
@@ -260,11 +299,19 @@ class Games:
                 self.add_event(game_id, user_id, None, "join", {}, hub=True)
             return self.game(game_id), None
 
-    def add_event(self, game_id, user_id, after, kind, body, turn=None, over=None, set_turn=False, hub=False):
+    def add_event(self, game_id, user_id, after, kind, body, turn=None, over=None, set_turn=False, hub=False,
+                  private=None, spend=None, secret=False, back=False, refill=0, drawn=None):
         """Put an event on a game's list. Returns (seq, None) or (None, why[, seq]).
-        A device can't put the hub's own kinds (RESERVED) on a list: a ball "drawn" by a player isn't the hub's."""
+        A device can't put the hub's own kinds (RESERVED) on a list: a ball "drawn" by a player isn't the hub's.
+        In a game with hands: `spend` (items out of the player's hand; shown to everyone unless `secret`),
+        `back` (those go back into the deck, shuffled), `refill` (then draw that many, privately; the items
+        go into `drawn`, a list, and the draw is the event after this one)."""
         if not (isinstance(kind, str) and NAME.fullmatch(kind)) or (kind in RESERVED and not hub):
             return None, "bad_kind"
+        if spend is not None and not self.good_items(spend):
+            return None, "bad_request"
+        if not (isinstance(refill, int) and not isinstance(refill, bool) and 0 <= refill <= MAX_REFILL) or (back and spend is None):
+            return None, "bad_request"
         body_text = packed(body if body is not None else {}, BODY_LIMIT)
         result_text = packed(over, BODY_LIMIT) if over is not None else None
         if body_text is None or (over is not None and result_text is None):
@@ -282,6 +329,15 @@ class Games:
                     return None, "not_your_turn"
                 if after != game["seq"]:
                     return None, "stale"
+            hands = game["setup"].get("hands") is True
+            if (spend is not None or refill) and not hands:
+                return None, "no_hands"
+            if spend is not None:
+                held = self.hand(game_id, user_id)
+                for item in spend:
+                    if item not in held:
+                        return None, "not_in_hand"
+                    held.remove(item)
             new_turn = game["turn"]
             if set_turn and kind == "move":
                 if turn is not None and turn not in game["players"]:
@@ -289,16 +345,46 @@ class Games:
                 new_turn = turn
             seq, now = game["seq"] + 1, int(time.time())
             self.db.run("INSERT INTO game_events (game_id, seq, user_id, kind, body, at) VALUES (?, ?, ?, ?, ?, ?)", (game_id, seq, user_id, kind, body_text, now))
+            if spend is not None:
+                self.set_hand(game_id, user_id, held)
+                if secret:
+                    private = dict(private or {}, spent=spend)
+                if back:
+                    secret_row = self.db.one("SELECT deck FROM game_secrets WHERE game_id = ?", (game_id,))
+                    deck = (json.loads(secret_row["deck"]) if secret_row and secret_row["deck"] else []) + list(spend)
+                    secrets.SystemRandom().shuffle(deck)
+                    self.db.run("UPDATE game_secrets SET deck = ? WHERE game_id = ?", (json.dumps(deck), game_id))
+            if (spend is not None and not secret) or private:
+                self.db.run("INSERT INTO game_event_extra (game_id, seq, spent, private) VALUES (?, ?, ?, ?)",
+                            (game_id, seq, json.dumps(spend) if spend is not None and not secret else None,
+                             json.dumps(private) if private else None))
             self.db.run("UPDATE games SET seq = ?, turn = ?, updated_at = ?, state = ?, result = ? WHERE id = ?",
                         (seq, None if over is not None else new_turn, now, "over" if over is not None else "playing", result_text, game_id))
+            if refill and over is None:
+                secret_row = self.db.one("SELECT deck FROM game_secrets WHERE game_id = ?", (game_id,))
+                deck = json.loads(secret_row["deck"]) if secret_row and secret_row["deck"] else []
+                if deck:
+                    got, _why = self.take(self.game(game_id), user_id, deck, refill, True)
+                    if got and drawn is not None:
+                        drawn.extend(got[1])
         with self.news:
             self.generation += 1
             self.news.notify_all()
         return seq, None
 
-    def events(self, game_id, after=0):
-        rows = self.db.all("SELECT * FROM game_events WHERE game_id = ? AND seq > ? ORDER BY seq LIMIT 500", (game_id, after))
-        return [{"seq": row["seq"], "by": row["user_id"], "kind": row["kind"], "body": json.loads(row["body"]), "at": row["at"]} for row in rows]
+    def events(self, game_id, after=0, viewer=None):
+        """The list after `after`. Items spent show to everyone; what's private shows only to its player (`mine`)."""
+        rows = self.db.all("SELECT e.*, x.spent, x.private FROM game_events e LEFT JOIN game_event_extra x ON x.game_id = e.game_id AND x.seq = e.seq "
+                           "WHERE e.game_id = ? AND e.seq > ? ORDER BY e.seq LIMIT 500", (game_id, after))
+        out = []
+        for row in rows:
+            event = {"seq": row["seq"], "by": row["user_id"], "kind": row["kind"], "body": json.loads(row["body"]), "at": row["at"]}
+            if row["spent"]:
+                event["spent"] = json.loads(row["spent"])
+            if row["private"] and viewer is not None and viewer == row["user_id"]:
+                event["mine"] = json.loads(row["private"])
+            out.append(event)
+        return out
 
     def seq(self, game_id):
         row = self.db.one("SELECT seq FROM games WHERE id = ?", (game_id,))

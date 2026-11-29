@@ -1,0 +1,801 @@
+--[[--
+The Word Tiles table: the game board's Word Tiles (gzreader_wordtiles.lua),
+drawn. Against the computer, or with people on the hub (opts.room:
+gzreader_wordtilesroom.lua).
+
+From the top: the banner, the scores (whose turn it is underlined, and the
+tiles left in the bag), the board of 15 × 15 with its bonus squares, what
+just happened, your rack of seven, and the buttons: Play (with what it
+would score), Clear (Shuffle when nothing's laid), Swap, Pass and More
+(Rules, New game; Leave in a game on the hub).
+
+- Touch: tap a tile on your rack, then a square: it's laid there (a blank
+  tile asks which letter). Tap a tile you've laid to take it back. Tap two
+  rack tiles one after the other to change their places. Swap: tap the
+  tiles to swap, then Swap.
+- Keys: the 5-way goes over the board, the rack (Down from the bottom row)
+  and the buttons; Press picks a rack tile, lays it on a square or takes
+  it back, or presses a button. Back closes.
+
+The tiles laid this turn have a heavy border; the last turn's tiles a
+corner mark. On a colour screen the bonus squares and the tiles are in
+colour (gzreader_gamecolour.lua); otherwise they're greys, and every bonus
+square says what it is.
+]]
+
+local Blitbuffer = require("ffi/blitbuffer")
+local Device = require("device")
+local Font = require("ui/font")
+local Geom = require("ui/geometry")
+local UIManager = require("ui/uimanager")
+local _ = require("gettext")
+local T = require("ffi/util").template
+
+local Screen_ = { instance = nil }
+local function WT() return require("gzreader_wordtiles") end
+local function Room() return require("gzreader_wordtilesroom") end
+local function HG() return require("gzreader_hubgames") end
+
+function Screen_.rules()
+    local W = WT()
+    return table.concat({
+        _("Word Tiles is a crossword game with letter tiles, against the computer or people on your hub. Each player has a rack of seven tiles; the bag holds 100 (two of them blank tiles that can be any letter but score nothing)."),
+        _("YOUR TURN. Lay tiles from your rack in one row or one column, joined to the tiles already on the board, so that every line of two or more tiles they make is a word. The first word covers the star in the middle."),
+        T(_("SCORING. Each word made scores its letters' points. A 2L or 3L square counts its letter twice or three times; a 2W or 3W square counts the whole word twice or three times. A bonus square counts only on the turn a tile is laid on it. Laying all seven tiles in one turn scores %1 more."), W.ALL),
+        T(_("INSTEAD, you may swap some of your tiles for new ones (while the bag has %1 or more), or pass. Either scores nothing."), W.RACK),
+        _("THE END. When the bag is empty and someone lays their last tile, the game is over: the points on everyone else's racks are taken off their scores and added to theirs. When every player has scored nothing twice running, the game is over too, and each loses what they hold. The highest score wins."),
+        _("Words are checked against a list of about 170,000 English words (ENABLE). The computer plays only everyday words."),
+    }, "\n\n")
+end
+
+--- Why a turn can't be played, said.
+function Screen_.whyText(why, word)
+    if why == "none" then return _("Lay some tiles first.") end
+    if why == "taken" then return _("That square has a tile.") end
+    if why == "line" then return _("Lay your tiles in one row or one column.") end
+    if why == "gap" then return _("Leave no gaps between your tiles.") end
+    if why == "start" then return _("The first word goes over the star in the middle.") end
+    if why == "short" then return _("A word needs two letters or more.") end
+    if why == "alone" then return _("Join your tiles to the ones on the board.") end
+    if why == "word" then return T(_("%1 isn't in the word list."), word or "?") end
+    if why == "nolist" then return _("The word list is missing. Install GZreader again.") end
+    if why == "bag" then return T(_("You can swap only while the bag has %1 tiles or more."), WT().RACK) end
+    if why == "over" then return _("The game is over. New game starts another.") end
+    if why == "not your turn" then return _("It's not your turn.") end
+    return _("That can't be played.")
+end
+
+--- A turn on your own in words (gzreader_wordtiles.lua's turn result).
+function Screen_.turnText(what)
+    local Wt = WT()
+    local mine = what.player == Wt.YOU
+    if what.kind == "play" then
+        local list = Room().wordList(what.words)
+        local line = mine and T(_("You played %1 for %2."), list, what.score) or T(_("The computer played %1 for %2."), list, what.score)
+        if what.all then line = line .. " " .. T(_("All seven tiles: %1 more!"), Wt.ALL) end
+        return line
+    elseif what.kind == "swap" then
+        return mine and T(_("You swapped %1 tiles."), what.n) or T(_("The computer swapped %1 tiles."), what.n)
+    end
+    return mine and _("You passed.") or _("The computer passed.")
+end
+
+function Screen_.overText(g)
+    local line = T(_("The game is over: you %1, the computer %2."), g.scores[1], g.scores[2]) .. " "
+    if g.winner == 1 then return line .. _("You win!") end
+    if g.winner == 2 then return line .. _("The computer wins.") end
+    return line .. _("A draw.")
+end
+
+--- Where everything goes on a screen w × h.
+function Screen_.layout(w, h, px, keys)
+    local margin, gap = px(10), px(6)
+    local banner_h = px(40)
+    local score_h = px(24)
+    local note_h = px(40)
+    local button_h = px(42)
+    local hint_h = keys and px(18) or 0
+    local rack_tile = math.min(px(58), math.floor((w - margin * 2) / 7.6))
+    local rack_h = rack_tile + gap * 2
+    local free = h - banner_h - score_h - note_h - rack_h - button_h - hint_h - margin * 2 - gap * 4
+    local size = math.min(w - margin * 2, free)
+    local cell = math.floor(size / 15)
+    local bw = cell * 15
+    local L = { margin = margin, gap = gap, banner_h = banner_h, cell = cell }
+    local y = banner_h + gap
+    L.score = { x = margin, y = y, w = w - margin * 2, h = score_h }
+    y = y + score_h + gap
+    L.board = { x = math.floor((w - bw) / 2), y = y, w = bw, h = bw }
+    y = y + bw + gap
+    L.note = { x = margin, y = y, w = w - margin * 2, h = note_h }
+    y = y + note_h
+    local rw = rack_tile * 7 + gap * 6
+    L.rack = {}
+    for k = 1, 7 do
+        L.rack[k] = { x = math.floor((w - rw) / 2) + (k - 1) * (rack_tile + gap), y = y + gap, w = rack_tile, h = rack_tile }
+    end
+    y = y + rack_h + gap
+    L.buttons_y, L.button_h = y, button_h
+    L.hint_y = y + button_h + px(4)
+    L.fits = cell >= px(16)
+    return L
+end
+
+--- (the buttons along the bottom, laid out for `ids`)
+local function buttonRects(L, w, ids)
+    local n = #ids
+    local bw = math.floor((w - L.margin * 2 - L.gap * (n - 1)) / n)
+    local out = {}
+    for k, id in ipairs(ids) do out[k] = { id = id, x = L.margin + (k - 1) * (bw + L.gap), y = L.buttons_y, w = bw, h = L.button_h } end
+    return out
+end
+
+local function shade(v) return Blitbuffer.gray(v) end
+local black, white = Blitbuffer.COLOR_BLACK, Blitbuffer.COLOR_WHITE
+
+-- (the bonus squares: their colours, greys and labels)
+local BONUS = {
+    TW = { hex = "#e8590c", grey = 0.55, label = "3W" },
+    DW = { hex = "#f783ac", grey = 0.3, label = "2W" },
+    TL = { hex = "#1c7ed6", grey = 0.45, label = "3L" },
+    DL = { hex = "#a5d8ff", grey = 0.18, label = "2L" },
+}
+Screen_.BONUS = BONUS
+
+--- A tile at x, y, s × s: its letter and points (a blank laid: the letter alone, in outline).
+function Screen_.drawTile(bb, x, y, s, letter, opts, texts)
+    opts = opts or {}
+    local GC = require("gzreader_gamecolour")
+    local r = math.max(2, math.floor(s / 8))
+    bb:paintRoundedRect(x, y, s, s, opts.dim and shade(0.25) or shade(0.08), r)
+    GC.rounded(bb, x, y, s, s, opts.dim and "#d9c9a3" or "#f6e3b4", nil, r)
+    bb:paintBorder(x, y, s, s, opts.heavy and math.max(3, math.floor(s / 10)) or math.max(1, math.floor(s / 24)), black, r)
+    if letter and letter ~= "" then
+        local blank = letter == "?" or letter:match("%l")
+        local shown = letter == "?" and "" or letter:upper()
+        if shown ~= "" then
+            local face = Font:getFace("smallinfofontbold", math.max(6, math.floor(s * 0.5 * 160 / Device.screen:getDPI() + 0.5)))
+            local t = texts(shown, face, blank and shade(0.45) or nil)
+            local tw, th = t:getSize().w, t:getSize().h
+            t:paintTo(bb, x + math.floor((s - tw) / 2) - (blank and 0 or math.floor(s * 0.05)), y + math.floor((s - th) / 2))
+        end
+        local v = WT().value(letter)
+        if v > 0 and s >= Device.screen:scaleBySize(22) then
+            local face = Font:getFace("smallinfofont", math.max(5, math.floor(s * 0.22 * 160 / Device.screen:getDPI() + 0.5)))
+            local t = texts(tostring(v), face)
+            t:paintTo(bb, x + s - t:getSize().w - math.max(2, math.floor(s / 12)), y + s - t:getSize().h - math.max(1, math.floor(s / 16)))
+        end
+    end
+    if opts.mark then
+        -- (the last turn's tiles: a corner turned down)
+        local m = math.max(4, math.floor(s / 4))
+        local inset = math.max(2, math.floor(s / 12))
+        for k = 0, m - 1 do bb:paintRect(x + s - inset - m + k, y + inset + k, m - k, 1, black) end
+    end
+end
+
+local Page
+
+local function pageClass()
+    if Page then return Page end
+    local GestureRange = require("ui/gesturerange")
+    local InputContainer = require("ui/widget/container/inputcontainer")
+    local TextWidget = require("ui/widget/textwidget")
+    local TextBoxWidget = require("ui/widget/textboxwidget")
+    local Screen = Device.screen
+    local S = function(n) return Screen:scaleBySize(n) end
+
+    Page = InputContainer:extend{ covers_fullscreen = true, name = "wordtiles" }
+
+    function Page:init()
+        self.dimen = Geom:new{ x = 0, y = 0, w = Screen:getWidth(), h = Screen:getHeight() }
+        self.touch = Device:isTouchDevice()
+        self.keys = Device:hasKeys() and not self.touch
+        if Device:hasKeys() then
+            local g = Device.input.group
+            self.key_events = {
+                WtClose = { { g.Back } },
+                WtHome = { { "Home" } },
+                WtUp = { { "Up" }, event = "WtMove", args = "n" },
+                WtDown = { { "Down" }, event = "WtMove", args = "s" },
+                WtLeft = { { "Left" }, event = "WtMove", args = "w" },
+                WtRight = { { "Right" }, event = "WtMove", args = "e" },
+                WtPress = { { "Press" } },
+            }
+        end
+        if self.touch then
+            self.ges_events = { WtTap = { GestureRange:new{ ges = "tap", range = function() return self.dimen end } } }
+        end
+        self.widgets = {}
+        self.L = Screen_.layout(self.dimen.w, self.dimen.h, S, self.keys)
+        self.placed, self.blankAs, self.tray = {}, {}, {}
+        self.focus = { zone = "board", r = 8, c = 8, k = 1, b = 1 }
+        self.lines = {}
+        self:sync()
+        local v = self:view()
+        if not self.room then
+            local g = select(2, WT().state(self.plugin))
+            if g.over then self.lines = { Screen_.overText(g) }
+            elseif not WT().begun(g) then
+                self.lines = { g.turn == WT().COMPUTER and _("The computer begins.") or (self.touch and _("Tap a tile on your rack, then a square on the board. The first word goes over the star.")
+                    or _("Pick a tile from your rack with Press, then lay it on a square. The first word goes over the star.")) }
+            elseif g.last and g.last.player == WT().COMPUTER then
+                self.lines = { Screen_.turnText(g.last) }
+            end
+        elseif v then
+            self.lines = { _("Fetching the game from your hub…") }
+        end
+    end
+
+    function Page:freeWidgets()
+        for _i, w in ipairs(self.widgets) do if w.free then w:free() end end
+        self.widgets = {}
+    end
+
+    function Page:text(str, f, colour, max_w)
+        local w = TextWidget:new{ text = str, face = f, fgcolor = colour, max_width = max_w }
+        self.widgets[#self.widgets + 1] = w
+        return w
+    end
+
+    --- The game as drawn: { board, rack, scores = { { name, score, turn } }, myTurn, left, over, banner, last }.
+    function Page:view()
+        if self.room then
+            local R = Room()
+            local r = self.room
+            return { board = r.board, rack = r.rack, scores = R.scores(r), myTurn = R.myTurn(r), left = r.left, over = r.over or r.state == "over",
+                banner = R.banner(r), last = r.last and r.last.tiles, canSwap = r.left >= WT().RACK }
+        end
+        local m, g = WT().state(self.plugin)
+        return { board = g.board, rack = g.racks[1],
+            scores = { { name = _("You"), score = g.scores[1], turn = not g.over and g.turn == 1 }, { name = _("Computer"), score = g.scores[2], turn = not g.over and g.turn == 2 } },
+            myTurn = not g.over and g.turn == WT().YOU and not self.thinking, left = #g.bag, over = g.over,
+            banner = T(_("Game %1 · won %2"), m.played or 1, m.wins or 0), last = g.last and g.last.tiles, canSwap = #g.bag >= WT().RACK }
+    end
+
+    --- The rack as laid out here (your order kept; new tiles at the end). Clears what's laid when the rack changed.
+    function Page:sync()
+        local rack = self:view().rack or ""
+        local key = rack
+        if key == self.rack_seen then return end
+        self.rack_seen = key
+        local left = {}
+        for i = 1, #rack do left[#left + 1] = rack:sub(i, i) end
+        local tray = {}
+        for _i, l in ipairs(self.tray) do
+            for k, have in ipairs(left) do if have == l then tray[#tray + 1] = l; table.remove(left, k); break end end
+        end
+        for _i, l in ipairs(left) do tray[#tray + 1] = l end
+        self.tray = tray
+        self.placed, self.blankAs, self.sel, self.swapping = {}, {}, nil, nil
+    end
+
+    --- The tiles laid this turn: { { i, l, blank } }.
+    function Page:laid()
+        local out = {}
+        for i, k in pairs(self.placed) do
+            local l = self.tray[k]
+            if l == "?" then out[#out + 1] = { i = i, l = self.blankAs[k] or "A", blank = true }
+            else out[#out + 1] = { i = i, l = l } end
+        end
+        table.sort(out, function(a, b) return a.i < b.i end)
+        return out
+    end
+
+    function Page:usedTray()
+        local used = {}
+        for _i, k in pairs(self.placed) do used[k] = true end
+        return used
+    end
+
+    --- What Play would score now (nil: not a turn yet).
+    function Page:preview()
+        local laid = self:laid()
+        if #laid == 0 then return nil end
+        local got = WT().check(self:view().board, laid)
+        return got and got.score or nil
+    end
+
+    function Page:buttonIds()
+        if self.swapping then return { "swapgo", "cancel" } end
+        return { "play", "clear", "swap", "pass", "more" }
+    end
+
+    function Page:buttonLabel(id)
+        if id == "play" then
+            local p = self:preview()
+            return p and T(_("Play · %1"), p) or _("Play")
+        end
+        if id == "clear" then return next(self.placed) and _("Clear") or _("Shuffle") end
+        if id == "swap" then return _("Swap") end
+        if id == "pass" then return _("Pass") end
+        if id == "more" then return _("More") end
+        if id == "swapgo" then
+            local n = 0
+            for _k in pairs(self.swapping or {}) do n = n + 1 end
+            return n > 0 and T(_("Swap %1"), n) or _("Choose tiles")
+        end
+        if id == "cancel" then return _("Cancel") end
+        return id
+    end
+
+    function Page:paintTo(bb, x, y)
+        self.dimen.x, self.dimen.y = x, y
+        self:freeWidgets()
+        self:sync()
+        local GC = require("gzreader_gamecolour")
+        local v = self:view()
+        local L = self.L
+        local W, H = self.dimen.w, self.dimen.h
+        local texts = function(str, face, colour) return self:text(str, face, colour) end
+        bb:paintRect(x, y, W, H, white)
+        -- the banner and the X
+        bb:paintRect(x, y, W, L.banner_h, black)
+        local title = self:text(_("WORD TILES"), Font:getFace("smallinfofontbold", 16), white)
+        title:paintTo(bb, x + L.margin, y + math.floor((L.banner_h - title:getSize().h) / 2))
+        local sub = self:text(v.banner or "", Font:getFace("smallinfofont", 10), white, W - S(80) - title:getSize().w - L.margin * 2)
+        sub:paintTo(bb, x + L.margin + title:getSize().w + S(14), y + math.floor((L.banner_h - sub:getSize().h) / 2))
+        if self.touch then
+            local d = S(30)
+            self.close = { x = W - L.margin - d, y = math.floor((L.banner_h - d) / 2), d = d }
+            local cx, cy, r = x + self.close.x + math.floor(d / 2), y + self.close.y + math.floor(d / 2), math.floor(d / 2)
+            bb:paintCircle(cx, cy, r, white)
+            local arm = math.floor(r * 0.45)
+            for k = -arm, arm do
+                bb:paintRect(cx + k - 1, cy + k - 1, 3, 3, black)
+                bb:paintRect(cx + k - 1, cy - k - 1, 3, 3, black)
+            end
+        end
+        -- the scores: whose turn underlined; the bag
+        local sx = x + L.score.x
+        local face = Font:getFace("smallinfofontbold", 11)
+        for _i, s in ipairs(v.scores or {}) do
+            local t = self:text(s.out and T(_("%1 %2 (gave up)"), s.name, s.score) or T(_("%1 %2"), s.name, s.score), face)
+            t:paintTo(bb, sx, y + L.score.y)
+            if s.turn then bb:paintRect(sx, y + L.score.y + t:getSize().h, t:getSize().w, math.max(2, S(2)), black) end
+            sx = sx + t:getSize().w + S(16)
+        end
+        local bag = self:text(v.left == 1 and _("1 tile in the bag") or T(_("%1 in the bag"), v.left), Font:getFace("smallinfofont", 10))
+        bag:paintTo(bb, x + W - L.margin - bag:getSize().w, y + L.score.y)
+        -- the board
+        local B = L.board
+        local cell = L.cell
+        local board = v.board
+        local last = {}
+        for _i, t in ipairs(v.last or {}) do last[t.i] = true end
+        local label_face = Font:getFace("smallinfofont", math.max(5, math.floor(cell * 0.3 * 160 / Screen:getDPI() + 0.5)))
+        local focus = self.keys and self.focus or nil
+        bb:paintRect(x + B.x - 2, y + B.y - 2, B.w + 4, B.h + 4, black)
+        for i = 1, 225 do
+            local r, c = WT().rc(i)
+            local cx, cy = x + B.x + (c - 1) * cell, y + B.y + (r - 1) * cell
+            local ch = board:sub(i, i)
+            local k = self.placed[i]
+            if ch ~= "." then
+                Screen_.drawTile(bb, cx, cy, cell, ch, { mark = last[i] }, texts)
+            elseif k then
+                local l = self.tray[k]
+                Screen_.drawTile(bb, cx, cy, cell, l == "?" and (self.blankAs[k] or "?"):lower() or l, { heavy = true }, texts)
+            else
+                local bon = WT().BONUS[i]
+                local spec = bon and BONUS[bon]
+                bb:paintRect(cx, cy, cell, cell, spec and shade(spec.grey) or white)
+                if spec then GC.rect(bb, cx, cy, cell, cell, spec.hex, nil) end
+                bb:paintBorder(cx, cy, cell + 1, cell + 1, 1, shade(0.6))
+                if spec and cell >= S(14) then
+                    local t = self:text(spec.label, label_face, spec.grey >= 0.45 and white or black)
+                    t:paintTo(bb, cx + math.floor((cell - t:getSize().w) / 2), cy + math.floor((cell - t:getSize().h) / 2))
+                elseif i == WT().CENTRE then
+                    -- (the star: a diamond)
+                    local m = math.floor(cell / 2)
+                    for d = 0, math.floor(cell * 0.3) do bb:paintRect(cx + m - d, cy + m - math.floor(cell * 0.3) + d, d * 2 + 1, 1, black) end
+                    for d = 0, math.floor(cell * 0.3) do bb:paintRect(cx + m - d, cy + m + math.floor(cell * 0.3) - d, d * 2 + 1, 1, black) end
+                end
+            end
+            if focus and focus.zone == "board" and focus.r == r and focus.c == c then
+                bb:paintBorder(cx - 1, cy - 1, cell + 2, cell + 2, math.max(3, S(3)), black)
+            end
+        end
+        -- what just happened
+        local note = table.concat(self.lines or {}, " ")
+        if self.note and self.note ~= "" then note = self.note .. (note ~= "" and " " or "") .. note end
+        if note ~= "" then
+            local box = TextBoxWidget:new{ text = note, face = Font:getFace("smallinfofont", 10), width = L.note.w, height = L.note.h,
+                height_adjust = true, height_overflow_show_ellipsis = true }
+            self.widgets[#self.widgets + 1] = box
+            box:paintTo(bb, x + L.note.x, y + L.note.y + S(2))
+        end
+        -- the rack
+        local used = self:usedTray()
+        for k = 1, 7 do
+            local t = L.rack[k]
+            local l = self.tray[k]
+            if l and not used[k] then
+                local picked = self.sel == k or (self.swapping and self.swapping[k])
+                Screen_.drawTile(bb, x + t.x, y + t.y - (picked and S(6) or 0), t.w, l, { heavy = picked }, texts)
+            else
+                bb:paintBorder(x + t.x, y + t.y, t.w, t.h, 1, shade(0.4), math.max(2, math.floor(t.w / 8)))
+            end
+            if focus and focus.zone == "rack" and focus.k == k then
+                bb:paintBorder(x + t.x - S(4), y + t.y - S(4) - (self.sel == k and S(6) or 0), t.w + S(8), t.h + S(8), math.max(2, S(2)), black)
+            end
+        end
+        -- the buttons
+        self.buttons = buttonRects(L, W, self:buttonIds())
+        for k, b in ipairs(self.buttons) do
+            local off = (b.id == "play" and not (v.myTurn and self:preview())) or ((b.id == "swap" or b.id == "pass") and not v.myTurn)
+            bb:paintRoundedRect(x + b.x + S(2), y + b.y + S(2), b.w, b.h, shade(0.5), S(8))
+            bb:paintRoundedRect(x + b.x, y + b.y, b.w, b.h, off and shade(0.45) or black, S(8))
+            if focus and focus.zone == "button" and focus.b == k then
+                bb:paintBorder(x + b.x + S(4), y + b.y + S(4), b.w - S(8), b.h - S(8), math.max(2, S(2)), white, S(6))
+            end
+            local l = self:text(self:buttonLabel(b.id), Font:getFace("smallinfofontbold", 12), white, b.w - S(8))
+            l:paintTo(bb, x + b.x + math.floor((b.w - l:getSize().w) / 2), y + b.y + math.floor((b.h - l:getSize().h) / 2))
+        end
+        if self.keys then
+            local hint = self:text(_("5-way: move · Press: pick a tile, lay it, or press a button · Back: close"), Font:getFace("smallinfofont", 9), nil, W - L.margin * 2)
+            hint:paintTo(bb, x + L.margin, y + L.hint_y)
+        end
+    end
+
+    function Page:redraw(flash)
+        UIManager:setDirty(self, flash and "flashui" or "ui")
+        return true
+    end
+
+    ---------------------------------------------------------------- laying tiles
+
+    --- A blank tile laid: which letter? then(letter).
+    function Page:askLetter(then_)
+        local ButtonDialog = require("ui/widget/buttondialog")
+        local dialog
+        local rows, row = {}, {}
+        for b = 65, 90 do
+            local l = string.char(b)
+            row[#row + 1] = { text = l, callback = function() UIManager:close(dialog); then_(l) end }
+            if #row == 7 then rows[#rows + 1] = row; row = {} end
+        end
+        if #row > 0 then rows[#rows + 1] = row end
+        rows[#rows + 1] = { { text = _("Cancel"), callback = function() UIManager:close(dialog) end } }
+        dialog = ButtonDialog:new{ title = _("Which letter is the blank tile?"), title_align = "center", buttons = rows }
+        UIManager:show(dialog)
+    end
+
+    --- A rack tile pressed.
+    function Page:rackTile(k)
+        if not self.tray[k] or self:usedTray()[k] then
+            self.sel = nil
+            return self:redraw()
+        end
+        if self.swapping then
+            self.swapping[k] = not self.swapping[k] or nil
+            return self:redraw()
+        end
+        if self.sel == k then self.sel = nil
+        elseif self.sel then
+            -- (two tiles one after the other: they change places)
+            self.tray[self.sel], self.tray[k] = self.tray[k], self.tray[self.sel]
+            self.sel = nil
+        else
+            self.sel = k
+        end
+        self.note = ""
+        return self:redraw()
+    end
+
+    --- A board square pressed: lay the picked tile, or take one back.
+    function Page:square(i)
+        local v = self:view()
+        if self.placed[i] then
+            local k = self.placed[i]
+            self.placed[i], self.blankAs[k] = nil, nil
+            self.note = ""
+            return self:redraw()
+        end
+        if v.board:sub(i, i) ~= "." then return true end
+        if not self.sel then
+            self.note = self.touch and _("Tap a tile on your rack first.") or _("Pick a tile from your rack first.")
+            return self:redraw()
+        end
+        local k = self.sel
+        self.sel = nil
+        local function lay(letter)
+            self.placed[i] = k
+            if letter then self.blankAs[k] = letter end
+            self.note = ""
+            self:redraw()
+        end
+        if self.tray[k] == "?" then self:askLetter(lay) else lay() end
+        return true
+    end
+
+    function Page:clear()
+        if next(self.placed) then
+            self.placed, self.blankAs, self.sel = {}, {}, nil
+        else
+            -- (shuffle)
+            for n = #self.tray, 2, -1 do
+                local j = math.random(n)
+                self.tray[n], self.tray[j] = self.tray[j], self.tray[n]
+            end
+            self.sel = nil
+        end
+        self.note = ""
+        return self:redraw()
+    end
+
+    ---------------------------------------------------------------- turns
+
+    --- The game's news from the hub (in a room).
+    function Page:news(data)
+        if not self.room or self.closed then return end
+        local lines, loud = Room().take(self.plugin, self.room, data)
+        if #lines > 0 then
+            self.note = ""
+            local from = math.max(1, #lines - 2)
+            self.lines = {}
+            for k = from, #lines do self.lines[#self.lines + 1] = lines[k] end
+        elseif self.lines[1] == _("Fetching the game from your hub…") then
+            self.lines = {}
+        end
+        -- (your first seven, once you're in)
+        if not self.room.drew[self.room.me] and not self.room.over then
+            Room().drawFirst(self.plugin, self.room, function() if not self.closed then self:fetch() end end)
+        end
+        self:sync()
+        UIManager:setDirty(self, loud and "flashui" or "ui")
+    end
+
+    function Page:fetch()
+        if not self.room then return end
+        Room().fetch(self.plugin, self.room, function(data) if data then self:news(data) end end)
+    end
+
+    --- The computer's turn, after yours (shown first: "thinking").
+    function Page:computer()
+        local g = select(2, WT().state(self.plugin))
+        if g.over or g.turn ~= WT().COMPUTER then return end
+        self.thinking = true
+        self.note = _("The computer is thinking…")
+        self:redraw()
+        UIManager:scheduleIn(0.3, function()
+            if self.closed then return end
+            local did, unlocked = WT().answer(self.plugin)
+            self.thinking = false
+            self.note = ""
+            for _i, what in ipairs(did) do self.lines[#self.lines + 1] = Screen_.turnText(what) end
+            if g.over then self.lines[#self.lines + 1] = Screen_.overText(g) end
+            self:sync()
+            self:redraw(g.over)
+            if type(unlocked) == "table" and #unlocked > 0 then pcall(function() require("gzreader_puzzlescreen").unlocked(unlocked) end) end
+        end)
+    end
+
+    --- Play, swap or pass.
+    function Page:turn(kind, arg)
+        local v = self:view()
+        if not v.myTurn then
+            self.note = v.over and Screen_.whyText("over") or _("It's not your turn.")
+            if self.room and not v.over and not Room().full(self.room) then self.note = _("Wait for everyone to join.") end
+            return self:redraw()
+        end
+        if self.room then
+            self.note = _("Sending…")
+            self:redraw()
+            Room().send(self.plugin, self.room, kind, arg, function(note, why, word)
+                if self.closed then return end
+                if why then self.note = Screen_.whyText(why, word)
+                elseif note then self.note = note end
+                if note == "" then self.placed, self.blankAs, self.swapping = {}, {}, nil end
+                self:fetch()
+                self:redraw()
+            end)
+            return true
+        end
+        local out, why, word = WT().play(self.plugin, kind, arg)
+        if not out then
+            self.note = Screen_.whyText(why, word)
+            return self:redraw()
+        end
+        self.note = ""
+        self.lines = { Screen_.turnText(out.yours) }
+        local g = select(2, WT().state(self.plugin))
+        if g.over then self.lines[#self.lines + 1] = Screen_.overText(g) end
+        self.swapping = nil
+        self:sync()
+        self:redraw(g.over)
+        if type(out.unlocked) == "table" and #out.unlocked > 0 then pcall(function() require("gzreader_puzzlescreen").unlocked(out.unlocked) end) end
+        self:computer()
+        return true
+    end
+
+    function Page:play() return self:turn("play", self:laid()) end
+
+    function Page:swapGo()
+        local letters = {}
+        for k in pairs(self.swapping or {}) do letters[#letters + 1] = self.tray[k] end
+        if #letters == 0 then
+            self.note = self.touch and _("Tap the tiles to swap.") or _("Press the tiles to swap.")
+            return self:redraw()
+        end
+        return self:turn("swap", letters)
+    end
+
+    function Page:startSwap()
+        local v = self:view()
+        if not v.myTurn then return self:turn("swap", {}) end
+        if not v.canSwap then
+            self.note = Screen_.whyText("bag")
+            return self:redraw()
+        end
+        self.placed, self.blankAs, self.sel = {}, {}, nil
+        self.swapping = {}
+        self.note = self.touch and _("Tap the tiles to swap, then Swap.") or _("Press the tiles to swap, then Swap.")
+        self.focus = { zone = "rack", k = 1, r = self.focus.r, c = self.focus.c, b = 1 }
+        return self:redraw()
+    end
+
+    function Page:more()
+        local ButtonDialog = require("ui/widget/buttondialog")
+        local dialog
+        local function row(text, fn) return { { text = text, callback = function() UIManager:close(dialog); fn() end } } end
+        local rows = { row(_("Rules"), function() self:rules() end) }
+        if self.room then
+            if not self:view().over and Room().full(self.room) then
+                rows[#rows + 1] = row(_("Leave, and keep the game for later"), function() self:onWtClose() end)
+                rows[#rows + 1] = row(_("Give up"), function()
+                    Room().resign(self.plugin, self.room, function(note)
+                        if self.closed then return end
+                        if note and note ~= "" then self.note = note; return self:redraw() end
+                        self:fetch()
+                    end)
+                end)
+            else
+                rows[#rows + 1] = row(_("Leave"), function() self:onWtClose() end)
+            end
+        else
+            rows[#rows + 1] = row(_("New game"), function() self:newGame() end)
+        end
+        rows[#rows + 1] = { { text = _("Cancel"), callback = function() UIManager:close(dialog) end } }
+        dialog = ButtonDialog:new{ title = _("Word Tiles"), title_align = "center", buttons = rows }
+        UIManager:show(dialog)
+        return true
+    end
+
+    function Page:newGame()
+        WT().deal(self.plugin)
+        self.tray, self.rack_seen = {}, nil
+        self:sync()
+        self.note = ""
+        local g = select(2, WT().state(self.plugin))
+        self.lines = { g.turn == WT().COMPUTER and _("A new game. The computer begins.") or _("A new game. You begin.") }
+        self:redraw(true)
+        self:computer()
+        return true
+    end
+
+    function Page:rules()
+        UIManager:show(require("ui/widget/textviewer"):new{ title = _("Word Tiles: the rules"), text = Screen_.rules(), justified = false })
+        return true
+    end
+
+    function Page:button(id)
+        if id == "play" then return self:play() end
+        if id == "clear" then return self:clear() end
+        if id == "swap" then return self:startSwap() end
+        if id == "pass" then return self:turn("pass") end
+        if id == "more" then return self:more() end
+        if id == "swapgo" then return self:swapGo() end
+        if id == "cancel" then self.swapping = nil; self.note = ""; return self:redraw() end
+        return true
+    end
+
+    ---------------------------------------------------------------- input
+
+    --- What's at a point: "close", { square }, { rack }, { button } or nil.
+    function Page:at_(px, py)
+        local L = self.L
+        local c = self.close
+        if c and px >= c.x - S(8) and px < c.x + c.d + S(8) and py >= c.y - S(8) and py < c.y + c.d + S(8) then return "close" end
+        local B = L.board
+        if px >= B.x and px < B.x + B.w and py >= B.y and py < B.y + B.h then
+            return { square = WT().at(math.floor((py - B.y) / L.cell) + 1, math.floor((px - B.x) / L.cell) + 1) }
+        end
+        for k, t in ipairs(L.rack) do
+            if px >= t.x - L.gap and px < t.x + t.w + L.gap and py >= t.y - S(8) and py < t.y + t.h + S(8) then return { rack = k } end
+        end
+        for _i, b in ipairs(self.buttons or buttonRects(L, self.dimen.w, self:buttonIds())) do
+            if px >= b.x and px < b.x + b.w and py >= b.y and py < b.y + b.h then return { button = b.id } end
+        end
+    end
+
+    function Page:run(it)
+        if not it then return true end
+        if it.square then return self:square(it.square) end
+        if it.rack then return self:rackTile(it.rack) end
+        if it.button then return self:button(it.button) end
+        return true
+    end
+
+    function Page:onWtTap(_arg, ges)
+        local what = self:at_(ges.pos.x - self.dimen.x, ges.pos.y - self.dimen.y)
+        if what == "close" then return self:onWtClose() end
+        return self:run(what)
+    end
+
+    function Page:onWtMove(side)
+        local f = self.focus
+        local nb = #self:buttonIds()
+        if f.zone == "board" then
+            if side == "n" then f.r = math.max(1, f.r - 1)
+            elseif side == "w" then f.c = math.max(1, f.c - 1)
+            elseif side == "e" then f.c = math.min(15, f.c + 1)
+            elseif f.r < 15 then f.r = f.r + 1
+            else f.zone = "rack" end
+        elseif f.zone == "rack" then
+            if side == "w" then f.k = math.max(1, f.k - 1)
+            elseif side == "e" then f.k = math.min(7, f.k + 1)
+            elseif side == "n" then f.zone = "board"
+            else f.zone = "button"; f.b = math.min(f.b, nb) end
+        else
+            if side == "w" then f.b = math.max(1, f.b - 1)
+            elseif side == "e" then f.b = math.min(nb, f.b + 1)
+            elseif side == "n" then f.zone = "rack" end
+        end
+        return self:redraw()
+    end
+
+    function Page:onWtPress()
+        local f = self.focus
+        if f.zone == "board" then return self:square(WT().at(f.r, f.c)) end
+        if f.zone == "rack" then
+            local was = self.sel
+            self:rackTile(f.k)
+            -- (a tile picked: up to the board, to lay it)
+            if not was and self.sel and not self.swapping then f.zone = "board" end
+            return true
+        end
+        local b = self:buttonIds()[f.b]
+        return b and self:button(b) or true
+    end
+
+    function Page:onWtHome() return require("gzreader_tabs").goHome(self) end
+
+    function Page:onWtClose()
+        UIManager:close(self, "full")
+        return true
+    end
+
+    function Page:onCloseWidget()
+        self.closed = true
+        if self.watcher then self.watcher:stop() end
+        self:freeWidgets()
+        if Screen_.instance == self then Screen_.instance = nil end
+        pcall(function() self.plugin:save() end)
+        if self.on_close then pcall(self.on_close) end
+    end
+
+    return Page
+end
+
+--- Open the table. opts.on_close: called when it closes; opts.room: a game on the hub.
+function Screen_.show(plugin, opts)
+    if Screen_.instance and not Screen_.instance.closed then return Screen_.instance end
+    local room = opts and opts.room
+    if room then Room().reset(room) end -- (the game played again from its first event)
+    local self = pageClass():new{ plugin = plugin, on_close = opts and opts.on_close, room = room }
+    Screen_.instance = self
+    UIManager:show(self)
+    if room then
+        self.watcher = HG().watch(plugin, room.id, 0, function(data) self:news(data) end)
+        if require("gzreader_async").sync then self.watcher:tick(0)
+        else self:fetch() end -- (at once: a new game has no news for the watcher, and your seven aren't drawn until there is)
+    else
+        -- (the computer's turn, if it's its)
+        self:computer()
+    end
+    require("gzreader_log").info("game board: word tiles opened", room and ("(game " .. room.id .. ")") or "")
+    return self
+end
+
+return Screen_

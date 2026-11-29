@@ -44,8 +44,8 @@ add({ fn = function(E)
     local card, bingo, cross = cardOf(b, "mancala"), cardOf(b, "bingo"), cardOf(b, "cross")
     local inside = true
     for _i, c in ipairs(b.cards) do if c.x < 0 or c.x + c.w > b.dimen.w then inside = false end end
-    check(E, card ~= nil and #b.cards == 7 and card.y == bingo.y and card.x > bingo.x and bingo.y > cross.y and card.w == cross.w and inside,
-        "the board: seven game cards in two rows, Mancala the last")
+    check(E, card ~= nil and card.y == bingo.y and card.x > bingo.x and bingo.y > cross.y and card.w == cross.w and inside and #b.cards == 8,
+        "the board: eight game cards in two rows, Mancala the seventh")
     card.run()
 end, after = 4 })
 add({ shot = "mancala-2-table" })

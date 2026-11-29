@@ -1192,6 +1192,59 @@ class GameServer(HubCase):
         self.assertEqual(self.call("maya", path + "/events", {"kind": "resign", "body": {"pit": 0}, "over": {"winner": will, "resigned": maya}})[0], 200)
         self.assertEqual(self.call("will", path)[1]["game"]["result"], {"winner": will, "resigned": maya})
 
+    def test_hands(self):
+        """A game with hands: private draws, spends checked against the hand, swaps back into the deck, the hands shown at the end."""
+        will, maya = self.ids["will"], self.ids["maya"]
+        tiles = ["A", "B", "C", "D", "E", "F", "G", "H", "?", "?"]
+        game = self.call("will", "/api/v1/games", {"kind": "wordtiles", "open": True, "turn": will,
+                                                    "setup": {"rules": 1, "seats": 2, "hands": True, "deck": {"items": tiles}}})[1]["game"]
+        path = "/api/v1/games/%d" % game["id"]
+        self.call("maya", path + "/join", {"join": True})
+        status, mine = self.call("will", path + "/draw", {"count": 3, "private": True})
+        self.assertEqual((status, len(mine["items"]), mine["left"]), (200, 3, 7))
+        maya_draw = self.call("maya", path + "/draw", {"count": 3, "private": True})[1]
+        # the others see how many, not what; the player sees their own
+        seen_by_maya = [e for e in self.call("maya", path + "/events")[1]["events"] if e["kind"] == "draw"]
+        self.assertEqual([(e["by"], e["body"], "mine" in e) for e in seen_by_maya],
+                         [(will, {"count": 3, "left": 7}, False), (maya, {"count": 3, "left": 4}, True)])
+        self.assertEqual(seen_by_maya[1]["mine"], {"items": maya_draw["items"]})
+        self.assertNotIn(json.dumps(mine["items"]), json.dumps(self.call("maya", path + "/events")[1]))
+        self.assertIsNone(self.call("maya", path)[1]["game"]["hands"])
+        # spending what isn't held: refused, nothing changes
+        absent = [t for t in tiles if t not in mine["items"]][0]
+        seq = self.call("will", path)[1]["game"]["seq"]
+        self.assertEqual(self.call("will", path + "/events", {"kind": "move", "after": seq, "body": {"type": "play"}, "turn": maya,
+                                                              "spend": mine["items"] + [absent] * 3}), (409, {"error": "not_in_hand"}))
+        # a play: spent for all to see, and two more drawn for Will alone, in one go
+        status, played = self.call("will", path + "/events", {"kind": "move", "after": seq, "body": {"type": "play"}, "turn": maya,
+                                                              "spend": mine["items"][:2], "draw": 2})
+        self.assertEqual((status, played["seq"], len(played["items"])), (200, seq + 1, 2))
+        events = self.call("maya", path + "/events?after=%d" % seq)[1]["events"]
+        self.assertEqual([(e["kind"], e.get("spent"), e["body"]) for e in events],
+                         [("move", mine["items"][:2], {"type": "play"}), ("draw", None, {"count": 2, "left": 2})])
+        # a swap: secret (only Maya sees which), back into the deck, as many drawn again
+        seq = self.call("maya", path)[1]["game"]["seq"]
+        status, swapped = self.call("maya", path + "/events", {"kind": "move", "after": seq, "body": {"type": "swap", "n": 2}, "turn": will,
+                                                               "spend": maya_draw["items"][:2], "secret": True, "back": True, "draw": 2})
+        self.assertEqual((status, len(swapped["items"])), (200, 2))
+        will_sees = self.call("will", path + "/events?after=%d" % seq)[1]["events"]
+        maya_sees = self.call("maya", path + "/events?after=%d" % seq)[1]["events"]
+        self.assertEqual(("spent" in will_sees[0], "mine" in will_sees[0], maya_sees[0]["mine"]), (False, False, {"spent": maya_draw["items"][:2]}))
+        self.assertEqual(self.call("will", path)[1]["game"]["deck_left"], 2)
+        # spends and draws only in a game with hands; at most MAX_REFILL; back needs a spend
+        plain = self.call("will", "/api/v1/games", {"kind": "mancala", "players": [maya], "turn": will})[1]["game"]
+        self.assertEqual(self.call("will", "/api/v1/games/%d/events" % plain["id"], {"kind": "move", "after": 0, "body": {}, "spend": ["A"]}),
+                         (400, {"error": "no_hands"}))
+        for bad in ({"draw": 21}, {"draw": -1}, {"back": True}, {"spend": []}, {"spend": [[1]]}):
+            self.assertEqual(self.call("will", path + "/events", dict({"kind": "chat", "body": {"t": 1}}, **bad))[0], 400, bad)
+        # over: every hand shown
+        self.call("will", path + "/events", {"kind": "resign", "body": {"by": will}, "over": {"winner": maya}})
+        hands = self.call("maya", path)[1]["game"]["hands"]
+        self.assertEqual(sorted(hands), sorted([str(will), str(maya)]))
+        self.assertEqual(sorted(hands[str(will)]), sorted(mine["items"][2:] + played["items"]))
+        self.assertEqual(sorted(hands[str(maya)]), sorted(maya_draw["items"][2:] + swapped["items"]))
+        self.assertEqual(self.call("maya", path + "/events?after=999")[1]["hands"], hands)
+
     def test_gone_with_the_person(self):
         will, maya = self.ids["will"], self.ids["maya"]
         game = self.call("will", "/api/v1/games", {"kind": "words", "players": [maya], "turn": maya})[1]["game"]

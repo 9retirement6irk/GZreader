@@ -72,6 +72,12 @@ function Screen_.standing(plugin, kind)
         if g.over then return "done" end
         return require("gzreader_mancala").begun(g) and "started" or "none"
     end
+    if kind == "wordtiles" then
+        local ok, g = pcall(function() return select(2, require("gzreader_wordtiles").state(plugin)) end)
+        if not ok then return "none" end
+        if g.over then return "done" end
+        return require("gzreader_wordtiles").begun(g) and "started" or "none"
+    end
     local how, set = B.progress(plugin, kind)
     return how, set and B.WORD_GAMES[kind] and tostring(set.title or "") or nil
 end
@@ -81,16 +87,18 @@ Screen_.TABLES = {
     bingo = { "gzreader_bingo", "gzreader_bingoscreen" },
     mosaic = { "gzreader_mosaic", "gzreader_mosaicscreen" },
     mancala = { "gzreader_mancala", "gzreader_mancalascreen" },
+    wordtiles = { "gzreader_wordtiles", "gzreader_wordtilesscreen" },
 }
 
 --- Every game on the board, in its order.
-Screen_.GAMES = { "cross", "words", "scramble", "maze", "bingo", "mosaic", "mancala" }
+Screen_.GAMES = { "cross", "words", "scramble", "maze", "bingo", "mosaic", "mancala", "wordtiles" }
 Screen_.COLUMNS = 4
 
 function Screen_.gameName(kind)
     if kind == "bingo" then return _("Bingo") end
     if kind == "mosaic" then return _("Mosaic") end
     if kind == "mancala" then return _("Mancala") end
+    if kind == "wordtiles" then return _("Word Tiles") end
     return PzScreen().tabLabel(kind)
 end
 
@@ -379,6 +387,8 @@ Screen_.HUB_GAMES = {
         people = _("Play with people on your hub"), alone = _("Play on my own") },
     mancala = { room = "gzreader_mancalaroom", screen = "gzreader_mancalascreen", title = _("Mancala"),
         people = _("Play someone on your hub"), alone = _("Play the computer") },
+    wordtiles = { room = "gzreader_wordtilesroom", screen = "gzreader_wordtilesscreen", title = _("Word Tiles"),
+        people = _("Play people on your hub"), alone = _("Play the computer") },
 }
 
 --- A game that can be played with people, on a device joined to a hub: on
@@ -694,6 +704,31 @@ local function pageClass()
                     if (row + col) % 3 ~= 1 then GC.circle(bb, cx, cy, math.max(1, math.floor(pr * 0.45)), GC.TILES[(row * 4 + col) % 5 + 1], black) end
                 end
             end
+        elseif kind == "wordtiles" then
+            -- a corner of the board: a word across and one down, on bonus squares
+            local n = 5
+            local c = math.floor(d / n)
+            local GC = require("gzreader_gamecolour")
+            local tiles = { [6] = "W", [7] = "O", [8] = "R", [9] = "D", [2] = "S", [12] = "A", [17] = "Y" }
+            local bonus = { [1] = "TW", [19] = "DL", [13] = "DW", [23] = "TL" }
+            local spec = require("gzreader_wordtilesscreen").BONUS
+            for i = 1, n * n do
+                local row, col = math.floor((i - 1) / n), (i - 1) % n
+                local cx, cy = x + col * c, y + row * c
+                if tiles[i] then
+                    require("gzreader_wordtilesscreen").drawTile(bb, cx, cy, c, tiles[i], nil, function(str, f, colour)
+                        local t = require("ui/widget/textwidget"):new{ text = str, face = f, fgcolor = colour }
+                        self.widgets[#self.widgets + 1] = t
+                        return t
+                    end)
+                else
+                    local b = bonus[i] and spec[bonus[i]]
+                    bb:paintRect(cx, cy, c, c, b and shade(b.grey) or Blitbuffer.COLOR_WHITE)
+                    if b then GC.rect(bb, cx, cy, c, c, b.hex, nil) end
+                    bb:paintBorder(cx, cy, c + thin, c + thin, thin, shade(0.5))
+                end
+            end
+            bb:paintBorder(x, y, c * n + thin, c * n + thin, math.max(2, thin * 2), black)
         else -- the scramble: letter tiles, out of line
             local word = "PUZLE"
             local c = math.floor(d / 5.6)

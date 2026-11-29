@@ -10,7 +10,7 @@ import sqlite3
 import threading
 import time
 
-SCHEMA = 7
+SCHEMA = 8
 
 TABLES = """
 CREATE TABLE IF NOT EXISTS users (
@@ -140,6 +140,21 @@ CREATE TABLE IF NOT EXISTS game_events (
     kind TEXT NOT NULL,
     body TEXT NOT NULL,
     at INTEGER NOT NULL,
+    PRIMARY KEY (game_id, seq)
+);
+-- a game with hands (setup.hands): what each player holds, drawn from the deck (never handed out until the game is over)
+CREATE TABLE IF NOT EXISTS game_hands (
+    game_id INTEGER NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    items TEXT NOT NULL,
+    PRIMARY KEY (game_id, user_id)
+);
+-- what goes with an event: the items it spent from a hand (for everyone), and what only its player sees (a private draw's items, a secret spend)
+CREATE TABLE IF NOT EXISTS game_event_extra (
+    game_id INTEGER NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+    seq INTEGER NOT NULL,
+    spent TEXT,
+    private TEXT,
     PRIMARY KEY (game_id, seq)
 );
 -- a person's daily paper (gzhub/paper.py): JSON, and a number that goes up with each change

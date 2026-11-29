@@ -13,7 +13,7 @@ local function check(E, ok, msg)
     checks[#checks + 1] = (ok and "ok   " or "FAIL ") .. msg
     E.say(checks[#checks])
 end
-local GAMES = { "gzreader_gameboardscreen", "gzreader_puzzlescreen", "gzreader_bingoscreen", "gzreader_mosaicscreen", "gzreader_mancalascreen" }
+local GAMES = { "gzreader_gameboardscreen", "gzreader_puzzlescreen", "gzreader_bingoscreen", "gzreader_mosaicscreen", "gzreader_mancalascreen", "gzreader_wordtilesscreen" }
 --- Which of the board's pages are still windows.
 local function up()
     local out = {}
@@ -53,7 +53,7 @@ add({ fn = function(E)
 end, after = 6 })
 add({ fn = function(E) check(E, #up() == 2, "a crossword opened from the board (" .. table.concat(up(), ", ") .. ")") end, after = 1 })
 add({ key = "Home", after = 6 })
-for _i, g in ipairs({ { "bingo", "Bingo" }, { "mosaic", "Mosaic" }, { "mancala", "Mancala" } }) do
+for _i, g in ipairs({ { "bingo", "Bingo" }, { "mosaic", "Mosaic" }, { "mancala", "Mancala" }, { "wordtiles", "Word Tiles" } }) do
     add({ fn = function(E)
         check(E, #up() == 0 and atHome(), "Home key on the last game: the game and the board closed, Home")
         E.board = board()
@@ -71,7 +71,7 @@ for _i, g in ipairs({ { "bingo", "Bingo" }, { "mosaic", "Mosaic" }, { "mancala",
 end
 add({ shot = "games-home-3-home" })
 add({ fn = function(E)
-    check(E, #up() == 0 and atHome(), "Home key on Mancala: the game and the board closed, Home")
+    check(E, #up() == 0 and atHome(), "Home key on Word Tiles: the game and the board closed, Home")
     local f = io.open(E.out .. "/games_home_key-checks.txt", "w")
     f:write(table.concat(checks, "\n") .. "\n")
     f:close()

@@ -63,7 +63,7 @@ and the Nook Simple Touch: which ones have been tried is in
 - ✨ **AI while reading** *(your own AI key)*: explain a passage, a dictionary that reads the sentence, a story guide of who's who so far, and flashcards with a quiz.
 - 📝 **Notes:** your Memos notes as sticky notes, a rich text editor, checklists and a journal. **Drawing** with a finger or the Scribe's pen, handwriting to text, and an AI pen pal that writes back.
 - 📰 **Daily paper:** the news from feeds you choose, as a newspaper on Home each morning, with an optional AI edition.
-- 🎲 **Game board:** crossword, word search, scramble, maze, Bingo, Mosaic and Mancala, on themes from your books, the season or today's paper, with achievements.
+- 🎲 **Game board:** crossword, word search, scramble, maze, Bingo, Mosaic, Mancala and Word Tiles (a crossword tile game), on themes from your books, the season or today's paper, with achievements. Play people on your hub, too.
 - 📅 **Calendars:** calendar links and CalDAV, in agenda, day, week and month, and on the sleep screen.
 - 🏠 **House:** your Home Assistant rooms, lights, locks and speakers. 🍳 **Recipes:** your Mealie recipe box.
 - 🎵 **Music and audiobooks** *(Kindles with audio or Bluetooth)*: Plex music in a CD player, audiobooks in a walkman with your place kept, and **read aloud** in the Kindle's own voice.
@@ -125,7 +125,7 @@ Send debug reports automatically ([what's sent](https://github.com/9retirement6i
 
 Built on **[KOReader](https://github.com/koreader/koreader)** (AGPL-3.0) and
 **[ZenOS](https://github.com/xZenLabs/zen-os)**, connecting to
-**[Grimmory](https://grimmory.org)** and **[BookOrbit](https://github.com/bookorbit/bookorbit)**. Dictionary: [Open English WordNet](https://en-word.net)
+**[Grimmory](https://grimmory.org)** and **[BookOrbit](https://github.com/bookorbit/bookorbit)**. Dictionary: [Open English WordNet](https://en-word.net); Word Tiles' words: ENABLE (public domain)
 (CC BY 4.0). All emojis designed by [OpenMoji](https://openmoji.org/) – the
 open-source emoji and icon project. License: [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
 GZreader is free software under the
