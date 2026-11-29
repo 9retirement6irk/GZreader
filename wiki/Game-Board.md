@@ -1,5 +1,7 @@
 The **game board** is a box of games on Home's bookshelf: a crossword, a word search, a word scramble, a maze, Bingo, Mosaic, Mancala and Word Tiles, with achievements and a history. Everything is made on the device; only the AI's theme needs Wi‑Fi. It's off until you turn it on.
 
+<img src="https://raw.githubusercontent.com/9retirement6irk/GZreader/main/docs/screenshots/models/pw3/games.png" alt="The game board on a Paperwhite" width="300">
+
 ## Turning it on
 
 - In the setup guide, the **On Home's shelf** page.
@@ -78,6 +80,8 @@ The board needs Wi‑Fi while it's open. Both devices need a GZreader with the s
 ## Word Tiles
 
 A crossword game with letter tiles, against the computer or people on your hub. Each player has a rack of seven tiles; the bag holds 100, two of them blank tiles that can be any letter.
+
+<img src="https://raw.githubusercontent.com/9retirement6irk/GZreader/main/docs/screenshots/pw-word-tiles.png" alt="Word Tiles on a Paperwhite: the board, the scores and your rack" width="300">
 
 1. **On your turn**, tap a tile on your rack, then a square on the board. Lay tiles in one row or one column, joined to the tiles already there (the first word goes over the star in the middle). **Play** shows what it would score.
 2. **Every line of two or more tiles you make must be a word.** Words are checked against a list of about 170,000 English words.
