@@ -303,6 +303,18 @@ function Win:refresh(asked)
                 if not self:hasPage(self.page) then self.page = self.pages[1] or self.page end
                 if asked or JSON.encode({ got.t, got.lists }) ~= before then self:redraw() end
                 self:pictures()
+            elseif err == "no_cards" then
+                -- (the Fragrance Cards were taken off this Home Assistant: Scents goes)
+                Log().info("scents: this Home Assistant has no Fragrance Cards")
+                self.got = nil
+                Scents().clearCache()
+                local house = self.house
+                if house and not house.closed then
+                    house.scents = nil
+                    UIManager:nextTick(function() pcall(house.redraw, house) end)
+                end
+                UIManager:close(self)
+                UIManager:show(require("ui/widget/infomessage"):new{ text = _("Scents needs the Fragrance Cards dashboard cards in Home Assistant."), timeout = 4 })
             else
                 self.err = err
                 Log().warn("scents: couldn't update:", tostring(err))

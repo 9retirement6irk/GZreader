@@ -8,8 +8,11 @@ the rooms).
 In the House tab's hallway it's a plate beside the rooms' (in the other
 views, a **Scents** row after the rooms), saying what you're wearing today
 or today's pick, and how many home scents are running low. Tap it to open
-Scents. It shows only when Home Assistant has something for it, and
-**Settings → Accounts and services → House → Scents** turns it off.
+Scents. It shows only with a Home Assistant that has the **Fragrance
+Cards** installed (from the Marketplace, or `fragrance-cards.js` copied into
+its `www` folder) and something for it in its lists, and **Settings →
+Accounts and services → House → Scents** turns it off. Take the cards off
+Home Assistant and the plate goes, with what the Kindle kept of it.
 
 ## What Home Assistant needs
 

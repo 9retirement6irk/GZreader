@@ -2212,6 +2212,23 @@ print("Scents in the House tab: the perfumes you wear and the home's fragrance (
     local still = false
     for _i, r in ipairs(tab.menu.item_table) do if r.gz_scents then still = true end end
     check(not still, "House tab: Settings can turn Scents off")
+    -- only with the Fragrance Cards installed in Home Assistant
+    plugin.store.homeassistant.scents = nil
+    check(Sc.hasCards(client) == true, "Scents: the Fragrance Cards are found where the Marketplace puts them")
+    hctl("POST", "/__cards?on=0")
+    local g2, e2 = Sc.fetch(client)
+    check(g2 == nil and e2 == "no_cards" and Sc.hasCards(client) == false, "Scents: a Home Assistant without the Fragrance Cards has no Scents")
+    tab.scents_at = nil
+    tab:refreshScents()
+    still = false
+    for _i, r in ipairs(tab.menu.item_table) do if r.gz_scents then still = true end end
+    check(not still and tab.scents == nil and Sc.loadCache() == nil, "House tab: no Scents plate there, and nothing of it kept on the Kindle")
+    hctl("POST", "/__cards?on=1")
+    tab.scents_at = nil
+    tab:refreshScents()
+    still = false
+    for _i, r in ipairs(tab.menu.item_table) do if r.gz_scents then still = true end end
+    check(still, "House tab: the Fragrance Cards installed again: Scents is back")
     tab.menu:onCloseWidget()
 
     os.execute("kill $(cat " .. WORK .. "/ha-scents.pid) 2>/dev/null")

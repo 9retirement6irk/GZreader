@@ -22,6 +22,9 @@ Mirrors the parts of Home Assistant's REST API GZreader uses:
   POST  /api/services/todo/get_items?return_response
                                    the to-do lists below (TODO), by entity
   POST  /api/services/todo/update_item, add_item: change them
+  HEAD  /local/community/homeassistant_cards/fragrance-cards.js
+                                   200 while the Fragrance Cards are "installed"
+                                   (POST /__cards?on=0 takes them off), 404 else
   script.turn_on of the fragrance scripts, select/input_select
   select_option, input_button press, switch/light on/off for the Scents'
   entities (SC): recorded in the log, changing SC
@@ -85,7 +88,7 @@ def initial():
     ]
 
 
-STATE = {"states": initial(), "log": [], "offline": False}
+STATE = {"states": initial(), "log": [], "offline": False, "cards": True}
 
 C = {"light", "switch", "fan", "input_boolean", "climate", "lock", "cover", "script", "media_player"}
 MA_ENTRY = "ma-entry-1"
@@ -428,8 +431,11 @@ class H(BaseHTTPRequestHandler):
             if u.path == "/__state":
                 return self.send(200, {"states": STATE["states"], "log": STATE["log"], "scents": SCENTS})
             if u.path == "/__reset":
-                STATE.update({"states": initial(), "log": [], "offline": False})
+                STATE.update({"states": initial(), "log": [], "offline": False, "cards": True})
                 SCENTS.update(scents_initial())
+                return self.send(200, {"ok": True})
+            if u.path == "/__cards":
+                STATE["cards"] = q.get("on", ["1"])[0] == "1"
                 return self.send(200, {"ok": True})
             if u.path == "/__offline":
                 STATE["offline"] = q.get("on", ["0"])[0] == "1"
@@ -445,6 +451,13 @@ class H(BaseHTTPRequestHandler):
             STATE["log"].append(method + " " + self.path)
             if self.headers.get("Authorization") != "Bearer " + TOKEN:
                 return self.send(401, "401: Unauthorized", "text/plain")
+            if method == "HEAD":
+                ok = STATE["cards"] and u.path == "/local/community/homeassistant_cards/fragrance-cards.js"
+                self.send_response(200 if ok else 404)
+                self.send_header("Content-Type", "text/javascript" if ok else "text/plain")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
             if method == "GET" and u.path.startswith("/local/"):
                 data = tiny_png()
                 self.send_response(200)
@@ -516,6 +529,9 @@ class H(BaseHTTPRequestHandler):
 
     def do_POST(self):
         self.handle_all("POST")
+
+    def do_HEAD(self):
+        self.handle_all("HEAD")
 
 
 if __name__ == "__main__":

@@ -591,9 +591,35 @@ end
 
 ---------------------------------------------------------------- the client
 
---- Fetch everything: (template answer, { [list] = items }), or nil, err.
+--- Where Home Assistant serves the Fragrance Cards
+--- (github.com/9retirement6irk/homeassistant_cards) when they're installed:
+--- the Marketplace's (HACS) folder, its older one, and a copy put in
+--- config/www by hand. Scents shows only where one of them is there.
+Scents.CARD_PATHS = {
+    "/hacsfiles/homeassistant_cards/fragrance-cards.js",
+    "/local/community/homeassistant_cards/fragrance-cards.js",
+    "/local/fragrance-cards.js",
+}
+
+--- Whether this Home Assistant has the Fragrance Cards: true, false, or
+--- nil, err when it couldn't be reached.
+function Scents.hasCards(client)
+    for _i, path in ipairs(Scents.CARD_PATHS) do
+        local res = { client:request("HEAD", path, nil, { timeouts = { 8, 15 } }) }
+        local code, err = res[1], res[3]
+        if code == 200 then return true end
+        if err == "unreachable" then return nil, err end
+    end
+    return false
+end
+
+--- Fetch everything: (template answer, { [list] = items }), or nil, err
+--- ("no_cards": the Fragrance Cards aren't installed there).
 --- (Run in the background: gzreader_async.lua.)
 function Scents.fetch(client)
+    local cards, cerr = Scents.hasCards(client)
+    if cards == nil then return nil, cerr end
+    if not cards then return nil, "no_cards" end
     local raw, err = select(2, client:request("POST", "/api/template", { template = Scents.TEMPLATE }, { timeouts = { 8, 30 } }))
     if err then return nil, err end
     local t = raw

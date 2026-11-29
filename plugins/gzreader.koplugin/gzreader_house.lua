@@ -116,6 +116,12 @@ function House:refreshScents()
             self:redraw(true)
         else
             Log.info("house: no scents (", tostring(err), ")")
+            -- (this Home Assistant hasn't the Fragrance Cards: no Scents plate, nothing kept)
+            if err == "no_cards" then
+                self.scents = nil
+                require("gzreader_scents").clearCache()
+                self:redraw(true)
+            end
         end
     end, "house", { nice = true })
 end
@@ -1014,7 +1020,7 @@ function House.settingsItems(plugin)
         }
         items[#items + 1] = {
             text = _("Scents"), icon_file = icons .. "/scent.svg",
-            help_text = _("A Scents plate in the House tab: the perfumes you wear (what to wear today and tonight, your shelf) and the home's fragrance (each room's Pura, Scentsy warmer and candle, and your stock of pods, bars and candles), from Home Assistant's to-do lists and suggestions. It shows when Home Assistant has them."),
+            help_text = _("A Scents plate in the House tab: the perfumes you wear (what to wear today and tonight, your shelf) and the home's fragrance (each room's Pura, Scentsy warmer and candle, and your stock of pods, bars and candles), from Home Assistant's to-do lists and suggestions. It shows only with a Home Assistant that has the Fragrance Cards dashboard cards installed."),
             checked_func = function() return House.scentsOn(plugin) end,
             callback = function()
                 st = store(plugin); st.scents = not House.scentsOn(plugin)
