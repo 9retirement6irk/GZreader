@@ -32,6 +32,19 @@ JSON over HTTPS, under the hub's address.
 | `POST /api/v1/enrol` | a new device | `{code, name, model, version}` → `201 {token, device: {id, name, auto_update}, owner}`. `403 bad_code`, `429 too_many_tries` |
 | `POST /api/v1/checkin` | `Authorization: Bearer <token>` | `{version, model, battery, charging, accounts: [{service, server, user, host}], name, auto_update, changed: ["name", "auto_update"]}` → `{device: {id, name, auto_update}, time}`. The hub takes `name` / `auto_update` only when listed in `changed`; otherwise its own value stands and is sent back. `401 unknown_device` once removed |
 | `POST /api/v1/leave` | `Authorization: Bearer <token>` | The device removes itself |
+| `GET /api/v1/vault` | `Authorization: Bearer <token>` | `{person, device, key: {epk, wrapped} or null, items: [{service, sealed, rev}]}`: the device's sealed copy of its person's vault key, and their sealed sign-ins (none until the key was handed over) |
+
+`enrol` and `checkin` also take `pubkey` (the device's P-256 public key, 65 bytes uncompressed, in hex), and `checkin` answers with `vault: {rev, key}` (the newest sign-in's number, and whether the device has been handed its key).
+
+## The vault
+
+The Credentials page (`gzhub/static/vault.js`) does all the encryption in the manager's browser; the hub stores what it's given.
+
+- **Sealed** = AES-256-GCM as `hex(nonce 12 | ciphertext | tag 16)`, with a label as additional data.
+- **Passphrase key** = PBKDF2-HMAC-SHA-256 (600,000 rounds, a 16-byte salt kept at the hub). The hub also keeps `proof` = sealed `"gzhub-vault"`, label `gzhub:check`, so a wrong passphrase is noticed.
+- **A person's vault key** = 32 random bytes, sealed under the passphrase key, label `gzhub:person:<person id>`.
+- **A sign-in** = JSON `{v: 1, service, server, …}` sealed under the person's vault key, label `gzhub:item:<person id>:<service>`. Fields by service are in `SERVICES` in `vault.js`.
+- **For a device** = the person's vault key sealed under HKDF-SHA-256(ECDH P-256 between a one-time key and the device's public key; salt 32 zero bytes; info `"gzhub-vault-wrap-v1" | one-time public key | device public key`), label `gzhub:device:<device id>`. The hub keeps the one-time public key (`epk`) beside it.
 
 The image is built and published by `.github/workflows/gzreader-hub.yml`
 as `ghcr.io/9retirement6irk/gzreader-hub` (`latest` from main; a release's

@@ -10,7 +10,7 @@ import sqlite3
 import threading
 import time
 
-SCHEMA = 1
+SCHEMA = 2
 
 TABLES = """
 CREATE TABLE IF NOT EXISTS users (
@@ -47,6 +47,34 @@ CREATE TABLE IF NOT EXISTS devices (
     auto_update INTEGER NOT NULL DEFAULT 0,
     enrolled INTEGER NOT NULL,
     last_seen INTEGER
+);
+-- The vault (see server.py): everything here is either public (a device's
+-- public key, a service's name) or ciphertext only a browser holding the
+-- vault passphrase, or a device holding its private key, can open.
+CREATE TABLE IF NOT EXISTS vault (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    salt TEXT NOT NULL,
+    iterations INTEGER NOT NULL,
+    proof TEXT NOT NULL,
+    rev INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS person_keys (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    wrapped TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS device_keys (
+    device_id INTEGER PRIMARY KEY REFERENCES devices(id) ON DELETE CASCADE,
+    pubkey TEXT NOT NULL,
+    epk TEXT,
+    wrapped TEXT
+);
+CREATE TABLE IF NOT EXISTS vault_items (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    service TEXT NOT NULL,
+    label TEXT NOT NULL DEFAULT '',
+    sealed TEXT NOT NULL,
+    rev INTEGER NOT NULL,
+    PRIMARY KEY (user_id, service)
 );
 """
 
@@ -109,6 +137,30 @@ class Database:
             (username, display_name, email, pw_hash, oidc_sub, 1 if is_admin else 0, int(time.time())))
         return cur.lastrowid
 
+    def people(self):
+        """Everyone, with how many devices each has, managers first."""
+        return self.all(
+            "SELECT users.*, (SELECT COUNT(*) FROM devices WHERE devices.user_id = users.id) AS device_count "
+            "FROM users ORDER BY is_admin DESC, username COLLATE NOCASE")
+
+    def manager_count(self):
+        return self.one("SELECT COUNT(*) AS n FROM users WHERE is_admin = 1")["n"]
+
+    def update_user(self, user_id, **fields):
+        allowed = {"display_name", "email", "pw_hash", "oidc_sub", "is_admin"}
+        names = [k for k in fields if k in allowed]
+        if not names:
+            return
+        self.run("UPDATE users SET %s WHERE id = ?" % ", ".join(k + " = ?" for k in names),
+                 [fields[k] for k in names] + [user_id])
+
+    def remove_user(self, user_id):
+        """The person, their sign-ins and their devices (which lose their tokens)."""
+        self.run("DELETE FROM users WHERE id = ?", (user_id,))
+
+    def end_sessions_of(self, user_id):
+        self.run("DELETE FROM sessions WHERE user_id = ?", (user_id,))
+
     # ------------------------------------------------------------ sessions
     def add_session(self, token, user_id, csrf, lifetime):
         self.run("DELETE FROM sessions WHERE expires < ?", (int(time.time()),))
@@ -164,6 +216,69 @@ class Database:
             return
         self.run("UPDATE devices SET %s WHERE id = ?" % ", ".join(k + " = ?" for k in names),
                  [fields[k] for k in names] + [device_id])
+
+    def move_device(self, device_id, user_id):
+        with self.lock:
+            self.run("UPDATE devices SET user_id = ? WHERE id = ?", (user_id, device_id))
+            # (it held the other person's vault key: it gets its new person's)
+            self.run("UPDATE device_keys SET epk = NULL, wrapped = NULL WHERE device_id = ?", (device_id,))
+
+    # ------------------------------------------------------------ the vault
+    def vault(self):
+        return self.one("SELECT * FROM vault WHERE id = 1")
+
+    def start_vault(self, salt, iterations, proof):
+        with self.lock:
+            if self.vault():
+                return False
+            self.run("INSERT INTO vault (id, salt, iterations, proof) VALUES (1, ?, ?, ?)", (salt, iterations, proof))
+            return True
+
+    def person_key(self, user_id):
+        row = self.one("SELECT wrapped FROM person_keys WHERE user_id = ?", (user_id,))
+        return row["wrapped"] if row else None
+
+    def set_person_key(self, user_id, wrapped):
+        """A person's vault key, sealed under the passphrase's key. Made once."""
+        with self.lock:
+            if self.person_key(user_id):
+                return False
+            self.run("INSERT INTO person_keys (user_id, wrapped) VALUES (?, ?)", (user_id, wrapped))
+            return True
+
+    def device_key(self, device_id):
+        return self.one("SELECT * FROM device_keys WHERE device_id = ?", (device_id,))
+
+    def set_device_pubkey(self, device_id, pubkey):
+        """What a device says its public key is. A new one drops the key handed to the old."""
+        with self.lock:
+            row = self.device_key(device_id)
+            if row and row["pubkey"] == pubkey:
+                return
+            self.run("INSERT OR REPLACE INTO device_keys (device_id, pubkey, epk, wrapped) VALUES (?, ?, NULL, NULL)", (device_id, pubkey))
+
+    def hand_device_key(self, device_id, pubkey, epk, wrapped):
+        """The person's vault key, sealed for this device's public key (by a browser)."""
+        cur = self.run("UPDATE device_keys SET epk = ?, wrapped = ? WHERE device_id = ? AND pubkey = ?", (epk, wrapped, device_id, pubkey))
+        return cur.rowcount == 1
+
+    def vault_items(self, user_id):
+        return self.all("SELECT service, label, sealed, rev FROM vault_items WHERE user_id = ? ORDER BY service", (user_id,))
+
+    def vault_rev(self, user_id):
+        return self.one("SELECT COALESCE(MAX(rev), 0) AS r FROM vault_items WHERE user_id = ?", (user_id,))["r"]
+
+    def put_vault_item(self, user_id, service, label, sealed):
+        with self.lock:
+            # (a counter of its own: a number is never used twice, also after a removal)
+            self.run("UPDATE vault SET rev = rev + 1 WHERE id = 1")
+            rev = self.one("SELECT rev FROM vault WHERE id = 1")["rev"]
+            self.run("INSERT OR REPLACE INTO vault_items (user_id, service, label, sealed, rev) VALUES (?, ?, ?, ?, ?)",
+                     (user_id, service, label, sealed, rev))
+            return rev
+
+    def remove_vault_item(self, user_id, service):
+        self.run("DELETE FROM vault_items WHERE user_id = ? AND service = ?", (user_id, service))
 
     def remove_device(self, device_id):
         self.run("DELETE FROM devices WHERE id = ?", (device_id,))

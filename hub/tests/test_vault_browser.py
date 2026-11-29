@@ -1,0 +1,245 @@
+#!/usr/bin/env python3
+"""The hub's Credentials page in a real browser (Chromium, through Playwright).
+
+The page's script does all the encryption, so this is the only place it
+can be tested: a manager starts the vault, saves a sign-in, and a device's
+side of the exchange (done here with the browser's own WebCrypto, from the
+device's private key) opens exactly what was typed. Then: nothing readable
+is in the hub's database, a wrong passphrase opens nothing, and a device
+that joins later is handed its key.
+
+    python3 hub/tests/test_vault_browser.py      (needs: pip install playwright; playwright install chromium)
+"""
+import json
+import os
+import re
+import sys
+import tempfile
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+
+try:
+    from playwright.sync_api import sync_playwright
+except ImportError:
+    print("vault browser test: skipped (Playwright isn't installed)")
+    sys.exit(0)
+
+from test_hub import Client, start_hub  # noqa: E402
+
+PASSPHRASE = "correct horse battery staple"
+SECRET = "IMMICH-SECRET-KEY-0123456789"
+SECRET2 = "IMMICH-SECOND-KEY-9876543210"
+
+passed = failed = 0
+
+
+def check(ok, what):
+    global passed, failed
+    if ok:
+        passed += 1
+    else:
+        failed += 1
+        print("  FAIL " + what)
+
+
+# The device's side, written again here with WebCrypto (the real one is
+# gzreader_hubvault.lua): open the vault key with the private key, then an item.
+DEVICE_JS = """
+async ([privateJwk, pubHex, vault]) => {
+  const unhex = (t) => Uint8Array.from(t.match(/../g).map((b) => parseInt(b, 16)));
+  const enc = new TextEncoder();
+  const open = async (key, sealed, label) => {
+    const raw = unhex(sealed);
+    return new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: raw.slice(0, 12), additionalData: enc.encode(label) }, key, raw.slice(12)));
+  };
+  const curve = { name: "ECDH", namedCurve: "P-256" };
+  const mine = await crypto.subtle.importKey("jwk", privateJwk, curve, false, ["deriveBits"]);
+  const epk = unhex(vault.key.epk);
+  const theirs = await crypto.subtle.importKey("raw", epk, curve, false, []);
+  const shared = await crypto.subtle.deriveBits({ name: "ECDH", public: theirs }, mine, 256);
+  const material = await crypto.subtle.importKey("raw", shared, "HKDF", false, ["deriveKey"]);
+  const label = enc.encode("gzhub-vault-wrap-v1");
+  const pub = unhex(pubHex);
+  const info = new Uint8Array(label.length + epk.length + pub.length);
+  info.set(label); info.set(epk, label.length); info.set(pub, label.length + epk.length);
+  const wrapKey = await crypto.subtle.deriveKey({ name: "HKDF", hash: "SHA-256", salt: new Uint8Array(32), info },
+    material, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
+  const vaultKey = await crypto.subtle.importKey("raw", await open(wrapKey, vault.key.wrapped, "gzhub:device:" + vault.device), "AES-GCM", false, ["decrypt"]);
+  const out = {};
+  for (const item of vault.items) {
+    out[item.service] = JSON.parse(new TextDecoder().decode(await open(vaultKey, item.sealed, "gzhub:item:" + vault.person + ":" + item.service)));
+  }
+  return out;
+}
+"""
+
+NEW_KEY_JS = """
+async () => {
+  const pair = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
+  const raw = new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey));
+  return [await crypto.subtle.exportKey("jwk", pair.privateKey), Array.from(raw).map((b) => b.toString(16).padStart(2, "0")).join("")];
+}
+"""
+
+
+def main():
+    tmp = tempfile.TemporaryDirectory()
+    hub, server, log = start_hub(tmp.name)
+    port = server.server_address[1]
+    base = "http://127.0.0.1:%d" % port
+    web = Client(port)
+    web.post("/setup", {"username": "will", "password": "a long password", "password2": "a long password"})
+    web.post("/people/add", {"csrf": web.csrf(), "username": "maya", "display_name": "Maya"})
+    me, maya = hub.db.user_by_name("will")["id"], hub.db.user_by_name("maya")["id"]
+
+    def code_for(person):
+        _s, text, _h = web.post("/devices/add", {"csrf": web.csrf(), "person": str(person)})
+        return re.search(r'class="code">([A-Z0-9-]+)<', text).group(1)
+
+    def vault_of(token):
+        _s, text, _h = Client(port).request("GET", "/api/v1/vault", headers={"Authorization": "Bearer " + token})
+        return json.loads(text)
+
+    with sync_playwright() as play:
+        browser = play.chromium.launch()
+        context = browser.new_context()
+        context.add_cookies([{"name": "gzhub_session", "value": web.cookie, "url": base}])
+        page = context.new_page()
+        problems = []
+        page.on("console", lambda msg: problems.append(msg.text) if msg.type == "error" else None)
+        page.on("pageerror", lambda err: problems.append(str(err)))
+
+        def notice(words):
+            """Wait for the page's notice to say `words` (an older notice can still be showing)."""
+            page.wait_for_function("(w) => { const n = document.getElementById('vault-notice'); return !!n && n.textContent.includes(w); }",
+                                   arg=words, timeout=60000)
+            return page.inner_text("#vault-notice")
+
+        # two devices: mine with a key pair made now, Maya's still without one
+        page.goto(base + "/login")
+        private, public = page.evaluate(NEW_KEY_JS)
+        _s, mine = Client(port).api("/api/v1/enrol", {"code": code_for(me), "name": "Kitchen Kindle", "model": "Kindle Keyboard", "version": "1", "pubkey": public})
+        _s, hers = Client(port).api("/api/v1/enrol", {"code": code_for(maya), "name": "Maya's Kindle", "model": "Kindle 4", "version": "1"})
+
+        # starting the vault
+        page.goto(base + "/credentials")
+        page.wait_for_selector("#vault-unlock")
+        check("Choose a vault passphrase" in page.inner_text("#vault"), "no vault yet: the page asks for a new passphrase, twice")
+        page.fill("#vault-pass", "too short")
+        page.fill("#vault-pass2", "too short")
+        page.click("#vault-open")
+        check("12 characters" in page.inner_text("#vault-error"), "a short passphrase is refused")
+        page.fill("#vault-pass", PASSPHRASE)
+        page.fill("#vault-pass2", PASSPHRASE + "x")
+        page.click("#vault-open")
+        check("differ" in page.inner_text("#vault-error"), "two different passphrases are refused")
+        check(hub.db.vault() is None, "…and nothing was started")
+        page.fill("#vault-pass", PASSPHRASE)
+        page.fill("#vault-pass2", PASSPHRASE)
+        page.click("#vault-open")
+        page.wait_for_selector("#vault-lock", timeout=60000)
+        text = page.inner_text("#vault")
+        check("1 device was handed its person's key." in text, "started: the device that had sent a public key is handed its person's key")
+        check("Kitchen Kindle: has the key" in text and "Maya's Kindle: hasn't sent a key yet" in text, "each device's state is shown, with the key's short name")
+        check(hub.db.vault()["iterations"] == 600000 and hub.db.person_key(me) and hub.db.person_key(maya), "the hub holds the vault's settings and each person's sealed key")
+
+        # a sign-in saved for me
+        card = page.locator('.card[data-person="%d"]' % me)
+        card.locator("select").select_option("immich")
+        card.get_by_text("Add a sign-in").click()
+        form = page.locator('form[data-person="%d"][data-service="immich"]' % me)
+        form.locator('[name="server"]').fill("https://photos.example.com")
+        form.locator('[name="key"]').fill(SECRET)
+        check(form.locator('[name="key"]').get_attribute("type") == "password", "the secret is typed hidden")
+        form.get_by_text("Save", exact=True).click()
+        check("pick it up at their next check-in" in notice("Photos (Immich) saved for will"), "saved, and the page says the devices pick it up")
+        check("photos.example.com" in page.inner_text('.card[data-person="%d"]' % me), "the list shows the service and its address")
+
+        # the device's side opens exactly what was typed
+        got = vault_of(mine["token"])
+        check(got["key"] is not None and len(got["items"]) == 1 and got["items"][0]["rev"] == 1, "the device gets its sealed key and one sealed sign-in")
+        opened = page.evaluate(DEVICE_JS, [private, public, got])
+        check(opened == {"immich": {"v": 1, "service": "immich", "server": "https://photos.example.com", "key": SECRET}},
+              "opened with the device's private key: the address and the key as typed " + json.dumps(opened)[:80])
+        check(vault_of(hers["token"]) == {"person": maya, "device": hers["device"]["id"], "key": None, "items": []},
+              "Maya's device gets nothing of mine (and has no key yet)")
+
+        # nothing readable at the hub
+        hub.db.run("PRAGMA wal_checkpoint(FULL)")
+        stored = b""
+        for name in os.listdir(tmp.name):
+            with open(os.path.join(tmp.name, name), "rb") as handle:
+                stored += handle.read()
+        check(SECRET.encode() not in stored and PASSPHRASE.encode() not in stored and b"https://photos.example.com" not in stored,
+              "the hub's database has neither the key, the passphrase nor the full address")
+        check(SECRET not in "\n".join(log) and PASSPHRASE not in "\n".join(log), "…and neither has its log")
+
+        # locked again; a wrong passphrase opens nothing
+        page.click("#vault-lock")
+        page.wait_for_selector("#vault-unlock")
+        check("Type the vault passphrase" in page.inner_text("#vault") and SECRET not in page.content(), "Lock: the page asks for the passphrase again")
+        page.fill("#vault-pass", "not the passphrase at all")
+        page.click("#vault-open")
+        page.wait_for_selector("#vault-error", timeout=60000)
+        check("isn't the vault's passphrase" in page.inner_text("#vault-error"), "a wrong passphrase is refused")
+        page.fill("#vault-pass", PASSPHRASE)
+        page.click("#vault-open")
+        page.wait_for_selector("#vault-lock", timeout=60000)
+
+        # changing it: the address is shown again, the secret never
+        card = page.locator('.card[data-person="%d"]' % me)
+        card.get_by_text("Change", exact=True).click()
+        form = page.locator('form[data-person="%d"][data-service="immich"]' % me)
+        form.wait_for()
+        check(form.locator('[name="server"]').input_value() == "https://photos.example.com" and form.locator('[name="key"]').input_value() == "",
+              "Change: the address is filled in, the key has to be typed again")
+        form.locator('[name="key"]').fill(SECRET2)
+        form.get_by_text("Save the change").click()
+        notice("Photos (Immich) saved for will")
+        got = vault_of(mine["token"])
+        opened = page.evaluate(DEVICE_JS, [private, public, got])
+        check(got["items"][0]["rev"] == 2 and opened["immich"]["key"] == SECRET2, "changed: a higher number, and the device opens the new key")
+        _s, seen = Client(port).api("/api/v1/checkin", {"battery": 50}, mine["token"])
+        check(seen["vault"] == {"rev": 2, "key": True}, "the device's next check-in says there's something newer")
+
+        # a device that joins (or sends its key) later
+        private2, public2 = page.evaluate(NEW_KEY_JS)
+        Client(port).api("/api/v1/checkin", {"pubkey": public2}, hers["token"])
+        page.click("#vault-refresh")
+        check(notice("1 device was handed its person's key.") and "Maya's Kindle: has the key" in page.inner_text("#vault"),
+              "Look for new devices: Maya's device, which has now sent a key, is handed hers")
+        card = page.locator('.card[data-person="%d"]' % maya)
+        card.locator("select").select_option("memos")
+        card.get_by_text("Add a sign-in").click()
+        form = page.locator('form[data-person="%d"][data-service="memos"]' % maya)
+        form.locator('[name="server"]').fill("memos.example.com")
+        form.locator('[name="token"]').fill("MAYAS-MEMOS-TOKEN")
+        form.get_by_text("Save", exact=True).click()
+        notice("Notes (Memos) saved for Maya")
+        opened = page.evaluate(DEVICE_JS, [private2, public2, vault_of(hers["token"])])
+        check(opened == {"memos": {"v": 1, "service": "memos", "server": "memos.example.com", "token": "MAYAS-MEMOS-TOKEN"}}, "Maya's device opens Maya's sign-in")
+        crossed = None
+        try:
+            crossed = page.evaluate(DEVICE_JS, [private, public, vault_of(hers["token"])])
+        except Exception:
+            pass
+        check(crossed is None, "my device's private key can't open Maya's")
+
+        # removing
+        page.locator('.card[data-person="%d"]' % me).get_by_text("Remove", exact=True).click()
+        check("stay connected" in notice("Removed from the hub") and vault_of(mine["token"])["items"] == [], "Remove takes the sign-in off the hub")
+
+        check(problems == [], "no script errors or blocked requests " + "; ".join(problems)[:200])
+        browser.close()
+
+    server.shutdown()
+    server.server_close()
+    hub.db.close()
+    tmp.cleanup()
+    print("%d passed, %d failed" % (passed, failed))
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
