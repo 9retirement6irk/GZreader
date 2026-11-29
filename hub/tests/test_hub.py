@@ -7,6 +7,7 @@ Kindle would make them.
 """
 import base64
 import hashlib
+import html
 import http.client
 import json
 import os
@@ -1347,6 +1348,86 @@ class SingleSignOn(unittest.TestCase):
         self.hub.db.add_user("will", pw_hash=auth.hash_password("a long password"), is_admin=True)
         self.through_provider(self.web)
         self.assertEqual(self.hub.db.user_by_sub("sub-will")["username"], "will-2")
+
+    def link(self, client):
+        """Press "Link" and make the trip to the provider and back. Returns the hub's last answer."""
+        status, text, headers = client.post("/account/link-oidc", {"csrf": client.csrf()})
+        # (a page with a link, never a redirect: a form may only lead to the hub itself)
+        assert status == 200 and "Location" not in headers and "form-action 'self'" in headers["Content-Security-Policy"], status
+        target = urlparse(html.unescape(re.search(r'id="link-go" href="([^"]+)"', text).group(1)))
+        conn = http.client.HTTPConnection(target.hostname, target.port, timeout=10)
+        conn.request("GET", target.path + "?" + target.query)
+        resp = conn.getresponse()
+        resp.read()
+        back = urlparse(resp.headers["Location"])
+        conn.close()
+        return client.get(back.path + "?" + back.query)
+
+    def test_linking_single_sign_on_to_a_password_account(self):
+        self.start()
+        # the hub's own account first, as the owner did; then a single sign-on, which makes a second account
+        self.web.post("/setup", {"username": "will", "password": "a long password", "password2": "a long password"})
+        self.web.post("/login", {"username": "will", "password": "a long password"})
+        me = self.hub.db.user_by_name("will")["id"]
+        other = Client(self.port)
+        self.through_provider(other)
+        second = self.hub.db.user_by_name("will-2")
+        self.assertEqual((second["oidc_sub"], second["is_admin"]), ("sub-will", 0))
+        # the password account offers to link, and linking takes the unused second account out
+        text = self.web.get("/")[1]
+        self.assertIn('id="link-oidc"', text)
+        self.assertIn("Link Authentik", text)
+        status, text, _h = self.link(self.web)
+        self.assertEqual(status, 200)
+        self.assertIn("Single sign-on now signs in to this account (will).", text)
+        self.assertEqual(self.hub.db.user(me)["oidc_sub"], "sub-will")
+        self.assertIsNone(self.hub.db.user_by_name("will-2"))
+        self.assertNotIn('id="link-oidc"', self.web.get("/")[1])
+        # from now on the provider signs in to the first account, still a manager, password still good
+        fresh = Client(self.port)
+        self.through_provider(fresh)
+        self.assertIn('href="/people">People', fresh.get("/")[1])
+        self.assertEqual(len(self.hub.db.people()), 1)
+        again = Client(self.port)
+        self.assertEqual(again.post("/login", {"username": "will", "password": "a long password"})[0], 303)
+        text = "\n".join(self.log)
+        self.assertIn("people: a person linked single sign-on to their account", text)
+        self.assertIn("people: an unused account made by single sign-on was removed for a link", text)
+
+    def test_linking_refusals(self):
+        self.start()
+        self.web.post("/setup", {"username": "will", "password": "a long password", "password2": "a long password"})
+        self.web.post("/login", {"username": "will", "password": "a long password"})
+        me = self.hub.db.user_by_name("will")["id"]
+        # the second account has a device: it isn't taken out, and nothing is linked
+        other = Client(self.port)
+        self.through_provider(other)
+        second = self.hub.db.user_by_name("will-2")["id"]
+        _s, text, _h = other.post("/devices/add", {"csrf": other.csrf()})
+        Client(self.port).api("/api/v1/enrol", {"code": re.search(r'class="code">([A-Z0-9-]+)<', text).group(1), "name": "Theirs", "model": "K", "version": "1"})
+        status, text, _h = self.link(self.web)
+        self.assertEqual(status, 409)
+        self.assertIn("already belongs to the account &quot;will-2&quot;", text)
+        self.assertIsNone(self.hub.db.user(me)["oidc_sub"])
+        self.assertIsNotNone(self.hub.db.user(second))
+        # the link has to come back to the account that asked: signed out meanwhile, nothing happens
+        status, text, _h = self.web.post("/account/link-oidc", {"csrf": self.web.csrf()})
+        target = urlparse(html.unescape(re.search(r'id="link-go" href="([^"]+)"', text).group(1)))
+        conn = http.client.HTTPConnection(target.hostname, target.port, timeout=10)
+        conn.request("GET", target.path + "?" + target.query)
+        resp = conn.getresponse()
+        resp.read()
+        back = urlparse(resp.headers["Location"])
+        conn.close()
+        stranger = Client(self.port)
+        status, text, _h = stranger.get(back.path + "?" + back.query)
+        self.assertEqual(status, 403)
+        self.assertIsNone(stranger.cookie)
+        self.assertIsNone(self.hub.db.user(me)["oidc_sub"])
+        # no form token, no link; an account that has single sign-on isn't offered it
+        self.assertEqual(self.web.post("/account/link-oidc", {})[0], 403)
+        self.assertNotIn('id="link-oidc"', other.get("/")[1])
+        self.assertEqual(other.post("/account/link-oidc", {"csrf": other.csrf()})[2]["Location"], "/")
 
     def test_the_providers_reason_is_passed_on(self):
         # a wrong client secret: the provider says so with a code, and the hub says what to check

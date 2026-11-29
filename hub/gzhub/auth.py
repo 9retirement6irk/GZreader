@@ -146,8 +146,9 @@ class Oidc:
             self.meta = meta
         return self.meta
 
-    def start(self):
-        """The provider's sign-in address for a new attempt."""
+    def start(self, link=None):
+        """The provider's sign-in address for a new attempt. `link`: the id of the signed-in person
+        who is adding this sign-in to their own account (the answer is then theirs, not a new session)."""
         meta = self.discover()
         now = time.time()
         for key in [k for k, v in self.pending.items() if now - v["at"] > 600]:
@@ -155,7 +156,7 @@ class Oidc:
         if len(self.pending) > 1000:
             self.pending.clear()
         state, nonce, verifier = secrets.token_urlsafe(24), secrets.token_urlsafe(24), secrets.token_urlsafe(48)
-        self.pending[state] = {"nonce": nonce, "verifier": verifier, "at": now}
+        self.pending[state] = {"nonce": nonce, "verifier": verifier, "at": now, "link": link}
         query = urllib.parse.urlencode({
             "response_type": "code", "client_id": self.config.oidc_client_id,
             "redirect_uri": self.config.url("/oidc/callback"), "scope": self.config.oidc_scopes,
@@ -194,6 +195,7 @@ class Oidc:
             "name": str(merged.get("name") or "")[:120],
             "email": str(merged.get("email") or "")[:200],
             "groups": [str(g) for g in groups] if isinstance(groups, list) else [],
+            "link": attempt.get("link"),
         }
 
     def claims(self, id_token, nonce):

@@ -27,7 +27,7 @@ except ImportError:
     print("vault browser test: skipped (Playwright isn't installed)")
     sys.exit(0)
 
-from test_hub import Client, start_hub  # noqa: E402
+from test_hub import Client, Provider, start_hub  # noqa: E402
 
 PASSPHRASE = "correct horse battery staple"
 SECRET = "IMMICH-SECRET-KEY-0123456789"
@@ -356,6 +356,42 @@ def main():
         check("stay connected" in notice("Removed from the hub") and vault_of(mine["token"])["items"] == [], "Remove takes the sign-in off the hub")
 
         check(problems == [], "no script errors or blocked requests " + "; ".join(problems)[:200])
+        # Linking single sign-on, in a real browser: the pages' Content-Security-Policy only lets a form go
+        # to the hub itself, so the trip to the provider can't be a form's redirect (it was once: nothing happened).
+        provider = Provider()
+        tmp2 = tempfile.TemporaryDirectory()
+        hub2, server2, _log2 = start_hub(tmp2.name, HUB_BASE_URL="http://127.0.0.1:0", HUB_OIDC_ISSUER=provider.issuer, HUB_OIDC_CLIENT_ID="hub",
+                                         HUB_OIDC_CLIENT_SECRET="hub-secret", HUB_OIDC_NAME="Authentik", HUB_OIDC_INSECURE="1")
+        port2 = server2.server_address[1]
+        hub2.config.base_url = "http://127.0.0.1:%d" % port2
+        blocked = []
+        context2 = browser.new_context()
+        page2 = context2.new_page()
+        page2.on("console", lambda msg: blocked.append(msg.text) if "Content Security Policy" in msg.text or "form-action" in msg.text else None)
+        page2.goto("http://127.0.0.1:%d/setup" % port2)
+        page2.fill('[name="username"]', "will")
+        page2.fill('[name="password"]', "a long password")
+        page2.fill('[name="password2"]', "a long password")
+        page2.click("button")
+        if page2.locator('[name="password"]').count():
+            page2.fill('[name="username"]', "will")
+            page2.fill('[name="password"]', "a long password")
+            page2.click("form:not([action$=\"/logout\"]) button")
+        page2.locator("#link-oidc button").click()
+        page2.locator("#link-go").wait_for()
+        check("Authentik" in page2.inner_text("main") and page2.url.endswith("/account/link-oidc"), "Link: the hub answers with a page of its own, with the way on to the provider")
+        page2.locator("#link-go").click()
+        page2.wait_for_url("**/oidc/callback**")
+        check("Single sign-on now signs in to this account (will)." in page2.inner_text("main") and not blocked,
+              "…and the link goes through in a browser: to the provider and back, nothing refused by the pages' policy " + " | ".join(blocked)[:200])
+        check(hub2.db.user_by_name("will")["oidc_sub"] == "sub-will", "the account has the provider's sign-in")
+        context2.close()
+        server2.shutdown()
+        server2.server_close()
+        hub2.db.close()
+        provider.close()
+        tmp2.cleanup()
+
         browser.close()
 
     server.shutdown()

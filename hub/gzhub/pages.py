@@ -206,6 +206,12 @@ def devices(config, user, csrf, rows, notice=None, people=None):
         who = '<label for="for">For</label><select id="for" name="person">%s</select>' % people_options(people, user["id"])
     parts.append('<form method="post" action="%s/devices/add" class="row">%s<div>%s</div><button>Add a device</button></form>'
                  % (escape(config.prefix), hidden(csrf), who))
+    if getattr(config, "oidc", False) and not user["oidc_sub"]:
+        # (signed in with the hub's own password: the provider's sign-in can be added to this same account)
+        parts.append('<h2>Your account</h2><form method="post" action="%s/account/link-oidc" class="card" id="link-oidc">%s'
+                     '<p>You sign in to this account (%s) with its password. To sign in to it with %s as well, link the two: '
+                     'you\'ll be sent to %s to sign in there once.</p><p><button class="plain">Link %s</button></p></form>'
+                     % (escape(config.prefix), hidden(csrf), escape(user["username"]), escape(config.oidc_name), escape(config.oidc_name), escape(config.oidc_name)))
     return page(config, "Devices", "".join(parts), user, csrf)
 
 
@@ -312,6 +318,15 @@ def games_page(config, user, csrf, people, games):
     parts.append('<div class="card"><h3 style="margin:0 0 6px;font-size:18px">Your games</h3>%s</div>'
                  % ("".join(lines) if lines else '<p class="note">None yet. Start one from a Kindle.</p>'))
     return page(config, "Games", "".join(parts), user, csrf)
+
+
+def link_oidc(config, user, csrf, address):
+    """The step between pressing Link and the provider: a link to follow (see the server's note on why not a redirect)."""
+    body = ('<h2>Link %s</h2><div class="card"><p>Sign in at %s once, and it will open this account (%s) from then on.</p>'
+            '<p><a class="button" id="link-go" href="%s" rel="noreferrer">Continue to %s</a> '
+            '<a class="button plain" href="%s/">Cancel</a></p></div>'
+            % (escape(config.oidc_name), escape(config.oidc_name), escape(user["username"]), escape(address), escape(config.oidc_name), escape(config.prefix)))
+    return page(config, "Link single sign-on", body, user, csrf)
 
 
 def added(config, user, csrf, code, minutes, for_person=None):
