@@ -36,7 +36,10 @@ VERSION = "0.1.0"
 API = 1
 COOKIE = "gzhub_session"
 CODE_MINUTES = 15
-MAX_BODY = 64 * 1024
+MAX_BODY = 1024 * 1024   # (a check-in can carry a person's game board)
+STATE_KEY = re.compile(r"[a-z0-9_.-]{1,40}")
+STATE_LIMIT = 384 * 1024  # bytes of one shared document, as JSON
+STATE_KEYS = 24           # documents a person
 NAME_LIMIT = 60
 VAULT_SERVICES = ("grimmory", "bookorbit", "memos", "immich", "mealie", "homeassistant", "caldav", "ai_claude", "ai_openai")
 HEX = re.compile(r"[0-9a-f]+")
@@ -475,6 +478,47 @@ class RequestHandler(BaseHTTPRequestHandler):
         self.hub.log("paper: a person's daily paper was changed at the hub")
         return self.paper_page(user, session, notice="Saved. %s's devices take it at their next check-in." % pages.person_name(person))
 
+    def state_checkin(self, dev, data):
+        """What a person's devices keep the same between them: the answer's `state`, or None.
+
+        A device sends `state: { <key>: { rev, value? } }`: for each
+        document the hub's rev it last had, and the document itself when it
+        changed there (or it never had the hub's). The hub takes a document
+        only on top of the rev the device names (or when it has none): two
+        devices that both changed it can't overwrite each other unseen. The
+        second one gets the hub's back, marked `conflict`, puts the two
+        together and sends the result at its next check-in. The hub never
+        looks inside a document.
+        """
+        sent = data.get("state")
+        if not isinstance(sent, dict):
+            return None
+        db, me, answer = self.hub.db, dev["user_id"], {}
+        with db.lock:
+            have = set(db.state_keys(me))
+            for key, entry in sent.items():
+                if not (isinstance(key, str) and STATE_KEY.fullmatch(key) and isinstance(entry, dict)) or len(answer) >= STATE_KEYS:
+                    continue
+                text, rev = db.state(me, key)
+                theirs = entry.get("rev") if isinstance(entry.get("rev"), int) and not isinstance(entry.get("rev"), bool) else 0
+                value = entry.get("value")
+                packed = None
+                if isinstance(value, dict):
+                    packed = json.dumps(value, separators=(",", ":"), sort_keys=True)
+                    if len(packed.encode()) > STATE_LIMIT or (key not in have and len(have) >= STATE_KEYS):
+                        answer[key] = {"rev": rev, "refused": True}
+                        continue
+                if packed is not None and (rev == 0 or theirs == rev):
+                    answer[key] = {"rev": db.set_state(me, key, packed)}
+                    have.add(key)
+                elif packed is not None:
+                    answer[key] = {"rev": rev, "value": json.loads(text), "conflict": True}
+                elif rev and theirs != rev:
+                    answer[key] = {"rev": rev, "value": json.loads(text)}
+                else:
+                    answer[key] = {"rev": rev}
+        return answer
+
     def paper_checkin(self, dev, data, changed):
         """The daily paper's part of a check-in: what the answer carries, or None.
 
@@ -790,6 +834,9 @@ class RequestHandler(BaseHTTPRequestHandler):
         if isinstance(data.get("game_stats"), dict):
             self.hub.games.put_stats(dev["user_id"], data["game_stats"])
         answer["games"] = self.hub.games.summary(dev["user_id"])
+        shared = self.state_checkin(dev, data)
+        if shared is not None:
+            answer["state"] = shared
         papers = self.paper_checkin(dev, data, changed)
         if papers:
             answer["paper"] = papers

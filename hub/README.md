@@ -47,6 +47,18 @@ JSON over HTTPS, under the hub's address.
 
 `POST /api/v1/vault/item` (a device's token) `{service, label, sealed, replace?}` → `{rev}`: a device that holds its person's key sends one of its own sign-ins, sealed like any item. `409 no_key` before it has been handed the key; `409 have` when the hub already keeps one for that service and `replace` isn't `true`.
 
+## Shared state: what a person's devices keep the same
+
+`checkin` takes `state: {<key>: {rev, value?}}` and answers `state: {<key>: {rev, value?, conflict?, refused?}}`. Each key is one JSON document of a person's (today `games`: the game board, and `paper_settings`: the daily paper's settings; see `gzreader_hubsync.lua`). The hub never looks inside one.
+
+- A device sends `value` when the document changed there, with the `rev` of the hub's it changed it on top of (0: it never had the hub's).
+- The hub takes it only when that `rev` is its own (or it has none), and answers the new `rev`.
+- Otherwise the hub's comes back with `conflict: true`: the device puts the two together and sends the result on top of that `rev` at its next check-in. So two devices that both changed a document can't overwrite each other unseen.
+- With no `value`, the hub's document comes back whenever the device's `rev` isn't the hub's.
+- `refused`: a document over 384 KB, or more than 24 keys for a person.
+
+Documents are kept readable in the database and never logged. `checkin` also takes `game_stats` (below).
+
 ## The game server
 
 `gzhub/games.py`. The rules of every game live on the devices; the hub orders events and passes them along. All of these take a device's token, and a device acts for its person.

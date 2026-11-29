@@ -25,6 +25,9 @@ opens them with its private key and signs in to each service exactly as
 if they had been typed (`Hub.signIn`). Never while a book is open. What's
 opened is used at once and kept nowhere but in each service's own sign-in.
 
+The game board and the daily paper's settings are the same on all of a
+person's devices too (`state` in the check-in: gzreader_hubsync.lua).
+
 The daily paper (the hub's Daily paper page): whether it's on, which of
 GZreader's own feeds are ticked and the person's own feeds are the same on
 all of a person's devices. Each check-in carries `paper = { rev, state? }`:
@@ -201,8 +204,11 @@ function Hub.report(plugin)
     for _i, key in ipairs(paper_changed) do changed[#changed + 1] = key end
     local cap, charging = battery()
     local ok, model = pcall(function() return require("gzreader_copy").modelName() end)
+    local Sync = require("gzreader_hubsync")
     return {
         paper = paper,
+        -- (the game board and the daily paper's settings, the same on all of this person's devices: gzreader_hubsync.lua)
+        state = Sync.report(plugin, st), game_stats = Sync.gameStats(plugin),
         name = Hub.name(plugin), model = ok and model or nil, version = require("gzreader_update").currentVersion(),
         battery = cap, charging = charging, auto_update = autoUpdate(), pubkey = Hub.publicKey(plugin),
         accounts = Json.list(Hub.accounts(plugin)), changed = Json.list(changed),
@@ -263,6 +269,8 @@ local function digest(text)
     for i = 1, #text do h = (h * 33 + text:byte(i)) % 4294967296 end
     return #text .. ":" .. h
 end
+
+Hub.digest = digest
 
 function Hub.paperDigest(state)
     if type(state) ~= "table" then return nil end
@@ -434,6 +442,10 @@ function Hub.apply(plugin, answer, sent)
     end
     st.changed = now_changed
     -- the daily paper: the hub took this device's, or sends its own
+    if type(answer) == "table" and type(answer.state) == "table" then
+        local taken = require("gzreader_hubsync").apply(plugin, st, answer.state)
+        if #taken > 0 then plugin:saveSoon() end
+    end
     -- (this device's sealed copy of its person's key: kept, to seal and open their own feeds)
     local vb = type(answer) == "table" and type(answer.vault) == "table" and answer.vault or nil
     if vb then

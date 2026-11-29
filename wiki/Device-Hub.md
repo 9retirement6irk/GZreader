@@ -261,6 +261,41 @@ How changes travel:
 
 Kindles without Wi-Fi have no part in this.
 
+## The game board and the daily paper, the same on all your devices
+
+A person's devices keep these the same through the hub, with nothing to
+set up:
+
+- **The game board**: the games you have going (pick a crossword up on
+  another Kindle where you left it), the history of finished puzzles, the
+  totals and the achievements. The hub's **Games** page shows each person's
+  totals.
+- **The daily paper's settings**: pictures, whole stories, today's
+  calendar, the AI edition and its order, the front page and the type, the
+  story order, and the weather box (on or off, degrees, town). Together
+  with on/off and the feeds (above), the paper is set up the same
+  everywhere.
+
+How it goes:
+
+- Each device brings its changes at its check-in (when Wi-Fi comes up, at
+  most every 30 minutes, or *Check in now*) and takes the others' then. So
+  "the same" means *after both have checked in*, not at once.
+- If you played on two devices before either checked in, nothing is lost:
+  the second device puts the two together. Every finished puzzle is in the
+  history once, achievements are joined, and of a game that was going on
+  on both, the second device's own stays.
+- The board is never changed under a game that's open: it's taken when the
+  device is on Home.
+- A Kindle new to the hub picks up the games going on there and adds its
+  own history; for the paper's settings it takes the hub's.
+
+Not shared: the day's paper itself (each device fetches and lays out its
+own edition, so the stories can differ a little), the paper's own
+puzzles of the day, and the words a device read from its books for themed
+puzzles. The hub keeps these documents readable in its database (they hold
+no sign-in; the weather box's town is in the paper's settings).
+
 ## Games: the hub as a game server
 
 The hub can pass games between the household's Kindles. *(The hub's side
@@ -322,6 +357,8 @@ if both changed, the device's own change wins.
   only as a sealed list it can't read, and how many there are.
 - Games: each person's game totals, messages between people, and the moves
   of their games (readable; never in the log).
+- Each person's game board and daily paper settings, as their devices
+  keep them (readable; never in the log).
 - Sign-in cookies, device tokens and enrolment codes only as SHA-256
   hashes, so the database alone can't be used to pose as anyone.
 - Its log has one line per request (method, path, status). No addresses of
