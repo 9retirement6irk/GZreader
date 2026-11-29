@@ -63,7 +63,10 @@ The board is drawn as a game table, everything on it big enough to tap:
 
 Touch: tap anything; the round ✕ token closes the board. Keys: the 5-way moves
 a frame from card to card, **Press** opens what's framed, **Back** closes; on
-a keyboard, **Menu** is the quick panel.
+a keyboard, **Menu** is the quick panel. On a Kindle with a Home key or
+button (Kindle 3, Kindle 4, Kindle Touch), **Home** leaves the board for Home,
+also from a game opened from it (the game and the board both close); Back
+closes only the game.
 
 ## Themes
 

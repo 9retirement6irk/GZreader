@@ -98,6 +98,7 @@ local function pageClass()
             local g = Device.input.group
             self.key_events = {
                 BgClose = { { g.Back } },
+                BgHome = { { "Home" } },
                 BgUp = { { "Up" }, event = "BgMove", args = "n" },
                 BgDown = { { "Down" }, event = "BgMove", args = "s" },
                 BgLeft = { { "Left" }, event = "BgMove", args = "w" },
@@ -326,6 +327,9 @@ local function pageClass()
 
     function Page:onBgPress() return self:run(self.focus) end
     function Page:onBgCall() return self:call() end
+
+    -- (the Home key: out of the game and the board under it, to Home)
+    function Page:onBgHome() return require("gzreader_tabs").goHome(self) end
 
     function Page:onBgClose()
         UIManager:close(self, "full")
