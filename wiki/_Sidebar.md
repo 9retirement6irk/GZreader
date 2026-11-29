@@ -1,8 +1,8 @@
 **[GZreader](Home)**
 
-- [What's in GZreader](Whats-in-GZreader)
-- [Device compatibility](Device-Compatibility)
 - [Feature overview](Feature-Overview)
+- [Device compatibility](Device-Compatibility)
+- [What's in GZreader](Whats-in-GZreader)
 - [Changes from KOReader and ZenOS](Changes-from-KOReader-and-ZenOS)
 
 **Installing**
@@ -18,31 +18,40 @@
 - [Nook Simple Touch](Install-Nook-Simple-Touch) · `nook`
 - [Updating and uninstalling](Updating-and-Uninstalling)
 
-**Using it**
+**Getting started**
 
 - [Using GZreader](Using-GZreader)
-- [Settings](Settings)
 - [Setup page and connections](Setup-Page-and-Connections)
-- [Your book server: Grimmory or BookOrbit](BookOrbit#grimmory-or-bookorbit)
+- [Settings](Settings)
+- [Home and bookshelves](Home-and-Bookshelves)
+
+**Books**
+
+- [Grimmory or BookOrbit?](BookOrbit#grimmory-or-bookorbit)
 - [Library and Catalog](Grimmory-Library)
 - [Grimmory sync](Grimmory-Sync)
 - [BookOrbit](BookOrbit)
-- [Home and bookshelves](Home-and-Bookshelves)
 - [Picture books](Picture-Books)
-- [Notes](Notes)
 - [Flashcards](Flashcards)
+- [Audiobooks and read aloud](Audiobooks-and-Read-Aloud)
+
+**More than books**
+
+- [Notes](Notes)
 - [Calendar](Calendar)
 - [Music](Music)
 - [House (Home Assistant)](House)
 - [Recipes (Mealie)](Recipes)
 - [Daily paper](Daily-Paper)
 - [Game board](Game-Board)
-- [Audiobooks and read aloud](Audiobooks-and-Read-Aloud)
-- [Sync with a computer](Sync-with-a-Computer)
+
+**Your devices**
+
+- [Device hub](Device-Hub)
 - [Wi‑Fi: on, off, auto](Wi-Fi)
 - [Bluetooth](Bluetooth)
+- [Sync with a computer](Sync-with-a-Computer)
 - [Updates and test builds](Updates-and-Test-Builds)
-- [Device hub](Device-Hub)
 - [Privacy and diagnostics](Privacy-and-Diagnostics)
 - [Kobo](Kobo)
 - [Nook 1st Edition](Nook-1st-Edition)

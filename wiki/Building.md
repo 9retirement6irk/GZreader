@@ -20,14 +20,7 @@ The branch changes only Lua and shell scripts, so the script overlays it onto
 the official release built from the same tag rather than rebuilding the
 native toolchain.
 
-It then precompiles every Lua file under `frontend/`, `plugins/` and
-`common/` to LuaJIT bytecode with the release's own `luajit` (run through
-`qemu-arm-static`; needs `qemu-user-static`, `libc6-armel-cross` and
-`libgcc-s1-armel-cross`, or `libc6-armhf-cross` for the `kindlehf`
-and `kobo` packages; `GZ_LUAJIT` can name another package's `luajit` of the same
-version instead: the bytecode is the same), keeping the `.lua` names and debug info (line
-numbers, upvalue names, source paths), so loading skips parsing. Without
-qemu it warns and ships source. `GZ_BYTECODE=0` turns it off.
+It then precompiles the Lua code to LuaJIT bytecode with the release's own `luajit` (through `qemu-arm-static`), so loading is quicker. Without qemu it warns and ships source; `GZ_BYTECODE=0` turns it off.
 
 ## Publishing a release
 

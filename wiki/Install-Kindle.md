@@ -1,34 +1,26 @@
-**Package:** `gzreader-kindle-<version>.zip` — for the **Kindle 4** (5-way, no keyboard) and the **Kindle Touch**, and the Paperwhite 1 (untested). Built on KOReader's `kindle` package.
+**Package:** `gzreader-kindle-<version>.zip`, for the **Kindle 4** and the **Kindle Touch** (and the Paperwhite 1, untested).
 
 ## 1. Jailbreak and install KUAL
 
-- **Kindle 4:** [Jailbreaking and rooting → Kindle 4](Jailbreaking-and-Rooting#kindle-4)
-- **Kindle Touch:** [Jailbreaking and rooting → Kindle Touch](Jailbreaking-and-Rooting#kindle-touch)
-- **Paperwhite 1:** the method kindlemodding.org's [Jailbreak Wizard](https://kindlemodding.org/jailbreak-wizard.html) names for its firmware.
+See [Kindle 4](Jailbreaking-and-Rooting#kindle-4) or [Kindle Touch](Jailbreaking-and-Rooting#kindle-touch). For a Paperwhite 1, use the [Jailbreak Wizard](https://kindlemodding.org/jailbreak-wizard.html).
 
-Turn on airplane mode first.
+## 2. Copy GZreader to the Kindle
 
-## 2. Download
+1. Download the package from the [latest release](https://github.com/9retirement6irk/GZreader/releases/latest) and unzip it.
+2. Plug the Kindle into your computer.
+3. Copy the folders inside (`GZreader`, `extensions`, `documents`) to the **top of the Kindle's drive**, merging with what's there. Your books, and KOReader if you have it, stay as they are.
+4. Eject the Kindle and unplug it.
 
-From the [latest release](https://github.com/9retirement6irk/GZreader/releases/latest), take `gzreader-kindle-<version>.zip`.
+## 3. Start GZreader
 
-## 3. Copy it to the Kindle
+- Open the **KUAL** book, then **GZreader → Start GZreader**.
+- On a Kindle Touch you can also tap the **GZreader** item on the home screen.
 
-1. Connect the Kindle to the computer with USB; it shows up as a drive.
-2. Unzip the package on the computer. Inside are the folders `GZreader` (with `app` in it: GZreader itself), `extensions` and `documents` (with one file, `GZreader.sh`: the GZreader item on a touch Kindle's home screen).
-3. Copy those folders to the **top of the Kindle's drive**, merging with any folders of the same name already there (your books in `documents` and KUAL's own `extensions` folder stay; GZreader adds `GZreader/app`, `extensions/gzreader` and `documents/GZreader.sh`). **A KOReader already there stays as it is**: GZreader has its own folder and its own KUAL entry, so you can keep both. → [Where GZreader keeps things](Installing#where-gzreader-keeps-things)
-4. **Eject** the Kindle safely and unplug it.
+The setup guide runs on the first start ([what it asks](Installing#the-first-start)).
 
-## 4. Start GZreader
+## Good to know
 
-- Open the **KUAL** book, then **GZreader → Start GZreader**. *Start GZreader (no framework)* stops the Kindle's own software while GZreader runs (more free memory; the Kindle restarts its home screen when you exit).
-- **Kindle Touch:** if its jailbreak runs scriptlets, the **GZreader** item with GZreader's logo on the home screen starts it too. If it isn't there, start from KUAL once: GZreader puts it back.
+- **Kindle 4:** use the 5-way, Menu (the quick panel), Back and the page keys. It has no sound. → [Using GZreader](Using-GZreader#kindle-4)
+- **Kindle Touch:** touch, with a speaker, so audiobooks, music and read aloud work. → [Using GZreader](Using-GZreader#touch-kindles)
 
-The setup guide runs on the first start ([After installing](Installing#after-installing)).
-
-## Notes for these Kindles
-
-- **Kindle 4:** the 5-way, its centre button, Menu (the quick panel), Back and the page keys. Flash on every page turn is on by default. No audio. → [Using GZreader → Kindle 4](Using-GZreader#kindle-4-5-way)
-- **Kindle Touch:** touch, like the Paperwhite; it has a speaker and headphone jack, so audiobooks, music and read aloud (*Listen* in the quick panel) work. → [Using GZreader → Touch Kindles](Using-GZreader#touch-kindles-kindle-touch-paperwhite-3-scribe)
-
-Updating and uninstalling: [Updating and uninstalling](Updating-and-Uninstalling).
+[Updating and uninstalling](Updating-and-Uninstalling)
