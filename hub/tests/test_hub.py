@@ -7,6 +7,7 @@ Kindle would make them.
 """
 import base64
 import hashlib
+import html
 import http.client
 import json
 import os
@@ -1288,9 +1289,10 @@ class SingleSignOn(unittest.TestCase):
 
     def link(self, client):
         """Press "Link" and make the trip to the provider and back. Returns the hub's last answer."""
-        status, _t, headers = client.post("/account/link-oidc", {"csrf": client.csrf()})
-        assert status == 303, status
-        target = urlparse(headers["Location"])
+        status, text, headers = client.post("/account/link-oidc", {"csrf": client.csrf()})
+        # (a page with a link, never a redirect: a form may only lead to the hub itself)
+        assert status == 200 and "Location" not in headers and "form-action 'self'" in headers["Content-Security-Policy"], status
+        target = urlparse(html.unescape(re.search(r'id="link-go" href="([^"]+)"', text).group(1)))
         conn = http.client.HTTPConnection(target.hostname, target.port, timeout=10)
         conn.request("GET", target.path + "?" + target.query)
         resp = conn.getresponse()
@@ -1347,8 +1349,8 @@ class SingleSignOn(unittest.TestCase):
         self.assertIsNone(self.hub.db.user(me)["oidc_sub"])
         self.assertIsNotNone(self.hub.db.user(second))
         # the link has to come back to the account that asked: signed out meanwhile, nothing happens
-        status, _t, headers = self.web.post("/account/link-oidc", {"csrf": self.web.csrf()})
-        target = urlparse(headers["Location"])
+        status, text, _h = self.web.post("/account/link-oidc", {"csrf": self.web.csrf()})
+        target = urlparse(html.unescape(re.search(r'id="link-go" href="([^"]+)"', text).group(1)))
         conn = http.client.HTTPConnection(target.hostname, target.port, timeout=10)
         conn.request("GET", target.path + "?" + target.query)
         resp = conn.getresponse()

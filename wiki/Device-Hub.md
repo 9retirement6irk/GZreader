@@ -110,8 +110,8 @@ manager.
 take over an account that has a password (anyone your provider lets in
 under that user name would get it): it makes a new one beside it. To have
 single sign-on open *your* account instead, sign in with the password, and
-on the **Devices** page, under *Your account*, press **Link …**: you sign
-in at your provider once, and from then on both ways open the same
+on the **Devices** page, under *Your account*, press **Link …**, then
+**Continue to …**: you sign in at your provider once, and from then on both ways open the same
 account. If a second account had already been made by an earlier single
 sign-on and nothing was done with it, linking removes it; if it has
 devices or sign-ins of its own, a manager removes it on the People page

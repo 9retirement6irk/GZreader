@@ -276,7 +276,9 @@ class RequestHandler(BaseHTTPRequestHandler):
                 if not self.hub.oidc or user["oidc_sub"]:
                     return self.redirect("/")
                 try:
-                    return self.redirect(self.hub.oidc.start(link=user["id"]), outside=True)
+                    # Not a redirect: the pages' Content-Security-Policy lets a form go only to the hub
+                    # itself, and browsers hold a form's redirects to that too. A page with a link instead.
+                    return self.reply(200, pages.link_oidc(self.hub.config, user, session["csrf"], self.hub.oidc.start(link=user["id"])))
                 except auth.OidcError as err:
                     return self.reply(502, pages.message(self.hub.config, "Not linked", "Single sign-on isn't working: %s." % err, user, session["csrf"]))
             if path == "/devices/add":
