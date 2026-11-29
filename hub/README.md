@@ -40,6 +40,25 @@ JSON over HTTPS, under the hub's address.
 
 `POST /api/v1/vault/item` (a device's token) `{service, label, sealed, replace?}` → `{rev}`: a device that holds its person's key sends one of its own sign-ins, sealed like any item. `409 no_key` before it has been handed the key; `409 have` when the hub already keeps one for that service and `replace` isn't `true`.
 
+## The game server
+
+`gzhub/games.py`. The rules of every game live on the devices; the hub orders events and passes them along. All of these take a device's token, and a device acts for its person.
+
+| | |
+|---|---|
+| `GET /api/v1/people` | `{me, people: [{id, name, stats: {<game>: {<field>: number or short text}}}]}`. Totals come from `checkin`'s `game_stats: {<game>: {…}}` |
+| `GET /api/v1/messages?after=<id>` | `{messages: [{id, from, to, text, at, read}]}`: those to or from this person |
+| `POST /api/v1/messages` | `{to, text}` (500 characters at most) → `{id}` |
+| `POST /api/v1/messages/read` | `{upto}` → `{unread}` |
+| `GET /api/v1/games` | `{me, games: […]}`: the games this person is in, and open rooms they may join |
+| `POST /api/v1/games` | `{kind, players: [ids], setup: {…}, turn?, open?}` → `{game}`. `setup` is the game's own (a seed, a board): the hub doesn't read it |
+| `GET /api/v1/games/<id>` | `{me, game: {id, kind, state, open, by, players, turn, seq, setup, result, created, updated}}` |
+| `POST /api/v1/games/<id>/join` | an open room only → `{game}` |
+| `GET /api/v1/games/<id>/events?after=<seq>&wait=<seconds>` | `{seq, turn, state, result, players, events: [{seq, by, kind, body, at}]}`. With `wait` (25 at most) the hub holds the request until there's an event past `after` |
+| `POST /api/v1/games/<id>/events` | `{kind, body, after?, turn?, over?}` → `{seq}`. `kind: "move"` needs `after` = the newest `seq` (`409 stale` with the newest otherwise) and, when the game has a `turn`, must come from that person (`409 not_your_turn`); `turn` says who's next. `over: {…}` ends the game with that result. Other kinds (`chat`, `call`, `claim`, …) are just put on the list |
+
+`checkin` answers `games: {unread, your_turn}`. Message texts and events are kept readable in the database and never logged. What a move means is the devices' business: the hub can't tell a legal move from an illegal one.
+
 ## The vault
 
 The Credentials page (`gzhub/static/vault.js`) does all the encryption in the manager's browser; the hub stores what it's given.

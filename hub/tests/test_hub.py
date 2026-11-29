@@ -21,7 +21,7 @@ from urllib.parse import parse_qs, urlencode, urlparse
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 
-from gzhub import auth, pages, paper  # noqa: E402
+from gzhub import auth, games, pages, paper  # noqa: E402
 from gzhub.config import Config  # noqa: E402
 from gzhub.db import Database, digest  # noqa: E402
 from gzhub.server import Hub, clean_accounts, clean_name  # noqa: E402
@@ -899,6 +899,179 @@ class DailyPaper(HubCase):
         # removed with the person
         self.form("/people/%d/remove" % maya)
         self.assertEqual(self.hub.db.paper(maya), (None, 0))
+
+
+class GameServer(HubCase):
+    """The hub as a game server: totals, messages, and games as numbered lists of events. The rules are the devices'."""
+
+    def setUp(self):
+        super().setUp()
+        self.make_admin()
+        self.web.post("/people/add", {"csrf": self.web.csrf(), "username": "maya", "display_name": "Maya", "password": "another long password"})
+        self.web.post("/people/add", {"csrf": self.web.csrf(), "username": "sam", "display_name": "Sam"})
+        self.ids = {name: self.hub.db.user_by_name(name)["id"] for name in ("will", "maya", "sam")}
+        self.tokens = {name: self.device_of(name) for name in ("will", "maya", "sam")}
+
+    def device_of(self, name):
+        _s, text, _h = self.web.post("/devices/add", {"csrf": self.web.csrf(), "person": str(self.ids[name])})
+        return self.enrol(re.search(r'class="code">([A-Z0-9-]+)<', text).group(1))[1]["token"]
+
+    def call(self, who, path, data=None):
+        headers = {"Authorization": "Bearer " + self.tokens[who], "Content-Type": "application/json"}
+        client = Client(self.port)
+        status, text, _h = client.request("GET" if data is None else "POST", path, body=data, headers=headers)
+        return status, (json.loads(text) if text.startswith("{") else text)
+
+    def test_totals_at_check_in(self):
+        got = self.call("will", "/api/v1/checkin", {"game_stats": {"mancala": {"played": 7, "wins": 4, "best": "12-3", "bad field!": 1, "flag": True},
+                                                                   "Bad Game": {"played": 1}, "bingo": "x"}})[1]
+        self.assertEqual(got["games"], {"unread": 0, "your_turn": 0})
+        self.call("maya", "/api/v1/checkin", {"game_stats": {"mancala": {"played": 2, "wins": 1}}})
+        status, got = self.call("sam", "/api/v1/people")
+        self.assertEqual((status, got["me"]), (200, self.ids["sam"]))
+        by_name = {person["name"]: person for person in got["people"]}
+        self.assertEqual(by_name["will"]["stats"], {"mancala": {"played": 7, "wins": 4, "best": "12-3"}})
+        self.assertEqual(by_name["Maya"]["stats"], {"mancala": {"played": 2, "wins": 1}})
+        self.assertEqual(by_name["Sam"], {"id": self.ids["sam"], "name": "Sam", "stats": {}})
+        self.assertEqual(Client(self.port).request("GET", "/api/v1/people")[0], 401)
+        text = self.web.get("/games")[1]
+        self.assertIn('href="/games">Games', self.web.get("/")[1])
+        self.assertIn("<td>will</td><td>mancala</td>", text)
+        self.assertIn("played 7", text)
+
+    def test_messages(self):
+        will, maya, sam = self.ids["will"], self.ids["maya"], self.ids["sam"]
+        status, first = self.call("will", "/api/v1/messages", {"to": maya, "text": "  Did you finish\x07 the crossword?  "})
+        self.assertEqual(status, 200)
+        self.call("maya", "/api/v1/messages", {"to": will, "text": "Yes!"})
+        for bad in ({"to": will, "text": "to myself"}, {"to": 999, "text": "nobody"}, {"to": maya, "text": "   "}, {"text": "no one"}):
+            self.assertEqual(self.call("will", "/api/v1/messages", bad)[0], 400)
+        long = self.call("will", "/api/v1/messages", {"to": maya, "text": "x" * 2000})[1]["id"]
+        got = self.call("maya", "/api/v1/messages")[1]["messages"]
+        self.assertEqual([(m["from"], m["to"], m["text"][:30], m["read"]) for m in got],
+                         [(will, maya, "Did you finish the crossword?", False), (maya, will, "Yes!", False), (will, maya, "x" * 30, False)])
+        self.assertEqual(len(got[2]["text"]), 500)
+        self.assertEqual(self.call("sam", "/api/v1/messages")[1], {"messages": []})  # (not Sam's to see)
+        self.assertEqual(self.call("maya", "/api/v1/checkin", {"battery": 9})[1]["games"]["unread"], 2)
+        self.assertEqual(self.call("maya", "/api/v1/messages/read", {"upto": first["id"]})[1], {"unread": 1})
+        self.assertEqual(self.call("sam", "/api/v1/messages/read", {"upto": long})[1], {"unread": 0})  # (someone else's aren't marked)
+        self.assertEqual(self.call("maya", "/api/v1/messages?after=%d" % first["id"])[1]["messages"][0]["text"], "Yes!")
+        self.assertEqual(self.call("maya", "/api/v1/checkin", {})[1]["games"]["unread"], 1)
+        self.assertNotIn("crossword", "\n".join(self.log))
+
+    def test_a_game_with_turns(self):
+        will, maya, sam = self.ids["will"], self.ids["maya"], self.ids["sam"]
+        status, got = self.call("will", "/api/v1/games", {"kind": "words", "players": [maya], "setup": {"seed": 42, "board": "classic"}, "turn": will})
+        self.assertEqual(status, 200)
+        game = got["game"]
+        self.assertEqual((game["kind"], game["players"], game["turn"], game["seq"], game["state"], game["setup"]),
+                         ("words", [will, maya], will, 0, "playing", {"board": "classic", "seed": 42}))
+        path = "/api/v1/games/%d" % game["id"]
+        # not Maya's turn; then Will's move, which says who's next
+        self.assertEqual(self.call("maya", path + "/events", {"after": 0, "kind": "move", "body": {"word": "HELLO"}, "turn": will}), (409, {"error": "not_your_turn"}))
+        self.assertEqual(self.call("will", path + "/events", {"after": 0, "kind": "move", "body": {"word": "HELLO", "at": "h8"}, "turn": maya}), (200, {"seq": 1}))
+        # a second device of Will's, still on move 0, can't move again; nor can Will on a list he hasn't seen the end of
+        self.assertEqual(self.call("will", path + "/events", {"after": 0, "kind": "move", "body": {}, "turn": maya}), (409, {"error": "not_your_turn"}))
+        self.assertEqual(self.call("maya", path + "/events", {"after": 0, "kind": "move", "body": {}, "turn": will}), (409, {"error": "stale", "seq": 1}))
+        self.assertEqual(self.call("maya", path + "/checkin-nothing", {})[0], 404)
+        self.assertEqual(self.call("maya", "/api/v1/checkin", {})[1]["games"]["your_turn"], 1)
+        self.assertEqual(self.call("will", "/api/v1/checkin", {})[1]["games"]["your_turn"], 0)
+        # chat doesn't take a turn; the turn can only pass to a player
+        self.assertEqual(self.call("will", path + "/events", {"kind": "chat", "body": {"text": "your go"}}), (200, {"seq": 2}))
+        self.assertEqual(self.call("maya", path + "/events", {"after": 2, "kind": "move", "body": {}, "turn": sam}), (400, {"error": "bad_turn"}))
+        self.assertEqual(self.call("maya", path + "/events", {"after": 2, "kind": "move", "body": {"word": "LOW"}, "turn": will}), (200, {"seq": 3}))
+        got = self.call("will", path + "/events?after=1")[1]
+        self.assertEqual((got["seq"], got["turn"], got["state"], [(e["seq"], e["by"], e["kind"], e["body"]) for e in got["events"]]),
+                         (3, will, "playing", [(2, will, "chat", {"text": "your go"}), (3, maya, "move", {"word": "LOW"})]))
+        # a stranger sees none of it
+        for attempt in (self.call("sam", path), self.call("sam", path + "/events"), self.call("sam", path + "/events", {"kind": "chat", "body": {}}),
+                        self.call("sam", path + "/join", {"join": True}), self.call("sam", "/api/v1/games/999")):
+            self.assertEqual(attempt, (404, {"error": "not_found"}))
+        self.assertEqual(self.call("sam", "/api/v1/games")[1]["games"], [])
+        listed = self.call("maya", "/api/v1/games")[1]["games"]
+        self.assertEqual((len(listed), listed[0]["id"], "setup" in listed[0]), (1, game["id"], False))
+        # the last move ends it
+        self.assertEqual(self.call("will", path + "/events", {"after": 3, "kind": "move", "body": {"word": "END"}, "over": {"winner": will, "scores": [120, 98]}}), (200, {"seq": 4}))
+        got = self.call("maya", path)[1]["game"]
+        self.assertEqual((got["state"], got["turn"], got["result"]), ("over", None, {"scores": [120, 98], "winner": will}))
+        self.assertEqual(self.call("maya", path + "/events", {"kind": "chat", "body": {}}), (409, {"error": "over"}))
+        self.assertEqual(self.call("will", "/api/v1/checkin", {})[1]["games"]["your_turn"], 0)
+        self.assertIn("words", self.web.get("/games")[1])
+        text = "\n".join(self.log)
+        for secret in ("HELLO", "your go"):
+            self.assertNotIn(secret, text)
+
+    def test_refusals(self):
+        will, maya = self.ids["will"], self.ids["maya"]
+        for bad in ({"kind": "Bad Kind"}, {"kind": "words", "players": [999]}, {"kind": "words", "setup": "x"}, {"kind": "words", "setup": {"big": "x" * 9000}},
+                    {"kind": "words", "players": [maya], "turn": 999}, {}):
+            self.assertEqual(self.call("will", "/api/v1/games", bad)[0], 400, bad)
+        game = self.call("will", "/api/v1/games", {"kind": "words", "players": [maya, maya, will, True]})[1]["game"]
+        self.assertEqual((game["players"], game["turn"]), ([will, maya], None))
+        path = "/api/v1/games/%d/events" % game["id"]
+        self.assertEqual(self.call("will", path, {"kind": "Bad", "body": {}})[0], 400)
+        self.assertEqual(self.call("will", path, {"kind": "move", "after": 0, "body": {"big": "x" * 5000}})[0], 400)
+        self.assertEqual(self.call("will", path, {"kind": "move", "after": 0, "body": [1]})[0], 400)
+        # (no turns set: either may move, still only on top of the newest)
+        self.assertEqual(self.call("maya", path, {"kind": "move", "after": 0})[1], {"seq": 1})
+        self.assertEqual(self.call("will", path, {"kind": "move", "after": 0})[0], 409)
+        old = games.MAX_OPEN_GAMES
+        games.MAX_OPEN_GAMES = 2
+        try:
+            self.assertEqual(self.call("will", "/api/v1/games", {"kind": "words"})[0], 200)
+            self.assertEqual(self.call("will", "/api/v1/games", {"kind": "words"}), (409, {"error": "too_many"}))
+        finally:
+            games.MAX_OPEN_GAMES = old
+
+    def test_a_live_room_and_held_requests(self):
+        will, maya, sam = self.ids["will"], self.ids["maya"], self.ids["sam"]
+        room = self.call("will", "/api/v1/games", {"kind": "bingo", "open": True, "setup": {"seed": 7}})[1]["game"]
+        path = "/api/v1/games/%d" % room["id"]
+        # anyone on the hub sees an open room and may join; a room that isn't open can't be joined
+        self.assertEqual([g["id"] for g in self.call("maya", "/api/v1/games")[1]["games"]], [room["id"]])
+        self.assertEqual(self.call("maya", path + "/join", {"join": True})[1]["game"]["players"], [will, maya])
+        self.assertEqual(self.call("maya", path + "/join", {"join": True})[1]["game"]["seq"], 1)  # (again: nothing more)
+        self.assertEqual(self.call("sam", path + "/events", {"kind": "claim", "body": {}})[0], 404)  # (looking isn't playing)
+        # nothing new: a held request comes back empty when its time is up
+        started = time.monotonic()
+        got = self.call("maya", path + "/events?after=1&wait=1")[1]
+        self.assertEqual((got["events"], got["seq"]), ([], 1))
+        self.assertGreaterEqual(time.monotonic() - started, 0.9)
+        # held, then answered the moment the caller draws a ball
+        answers = []
+        waiter = threading.Thread(target=lambda: answers.append((time.monotonic(), self.call("maya", path + "/events?after=1&wait=8")[1])))
+        started = time.monotonic()
+        waiter.start()
+        time.sleep(0.5)
+        self.assertEqual(answers, [])
+        self.assertEqual(self.call("will", path + "/events", {"kind": "call", "body": {"ball": 42}})[1], {"seq": 2})
+        waiter.join(5)
+        self.assertEqual(len(answers), 1)
+        self.assertLess(answers[0][0] - started, 3)
+        self.assertEqual([(e["kind"], e["by"], e["body"]) for e in answers[0][1]["events"]], [("call", will, {"ball": 42})])
+        # something already there: no waiting
+        started = time.monotonic()
+        self.assertEqual(len(self.call("maya", path + "/events?after=0&wait=8")[1]["events"]), 2)
+        self.assertLess(time.monotonic() - started, 1)
+        # both may speak at once (no turns), and the caller ends it; a finished room isn't held on
+        self.assertEqual(self.call("maya", path + "/events", {"kind": "claim", "body": {"line": 3}})[1], {"seq": 3})
+        self.assertEqual(self.call("will", path + "/events", {"kind": "end", "body": {}, "over": {"winner": maya}})[1], {"seq": 4})
+        started = time.monotonic()
+        self.assertEqual(self.call("maya", path + "/events?after=4&wait=8")[1]["state"], "over")
+        self.assertLess(time.monotonic() - started, 1)
+        self.assertEqual(self.call("sam", "/api/v1/games")[1]["games"], [])  # (over: no longer offered to join)
+        self.assertEqual(self.hub.games.waiting, 0)
+
+    def test_gone_with_the_person(self):
+        will, maya = self.ids["will"], self.ids["maya"]
+        game = self.call("will", "/api/v1/games", {"kind": "words", "players": [maya], "turn": maya})[1]["game"]
+        self.call("maya", "/api/v1/messages", {"to": will, "text": "hello"})
+        self.call("maya", "/api/v1/checkin", {"game_stats": {"words": {"played": 1}}})
+        self.web.post("/people/%d/remove" % maya, {"csrf": self.web.csrf()})
+        self.assertEqual(self.call("will", "/api/v1/games/%d" % game["id"])[1]["game"]["players"], [will])
+        self.assertEqual(self.call("will", "/api/v1/messages")[1]["messages"], [])
+        self.assertEqual(sorted(p["name"] for p in self.call("will", "/api/v1/people")[1]["people"]), ["Sam", "will"])
+        self.assertNotIn("Maya", [p["name"] for p in self.hub.games.people()])
 
 
 class BehindAProxy(HubCase):

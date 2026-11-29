@@ -68,7 +68,7 @@ def page(config, title, body, user=None, csrf=None):
         if user["is_admin"]:
             top += ('<a class="nav" href="%s/">Devices</a><a class="nav" href="%s/people">People</a><a class="nav" href="%s/credentials">Credentials</a>'
                     % (escape(config.prefix), escape(config.prefix), escape(config.prefix)))
-        top += '<a class="nav" href="%s/paper">Daily paper</a>' % escape(config.prefix)
+        top += '<a class="nav" href="%s/paper">Daily paper</a><a class="nav" href="%s/games">Games</a>' % (escape(config.prefix), escape(config.prefix))
         top += ('<span class="note">%s</span><form method="post" action="%s/logout">%s<button class="plain">Sign out</button></form>'
                % (escape(user["display_name"] or user["username"]), escape(config.prefix), hidden(csrf)))
     return ("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
@@ -296,6 +296,36 @@ def paper_page(config, user, csrf, rows, notice=None, error=None):
                escape(base), hidden(csrf), person["id"], person["id"], paper.MAX_FEEDS,
                ('<div class="tools">%s</div>' % removes) if removes else ""))
     return page(config, "Daily paper", "".join(parts), user, csrf)
+
+
+def games_page(config, user, csrf, people, games):
+    """The Games page: everyone's game totals as their devices sent them, and the games you're in. Nothing is changed here."""
+    names = {person["id"]: person["name"] for person in people}
+    parts = ["<h2>Games</h2>",
+             '<p class="note">Games are played on the Kindles; the hub passes the moves along and keeps the totals each device sends. '
+             'This page only shows them.</p>']
+    rows = []
+    for person in people:
+        for game, fields in sorted(person["stats"].items()):
+            facts = " · ".join("%s %s" % (escape(name.replace("_", " ")), escape(str(value))) for name, value in sorted(fields.items()))
+            rows.append("<tr><td>%s</td><td>%s</td><td class=\"note\">%s</td></tr>" % (escape(person["name"]), escape(game.replace("_", " ")), facts))
+    parts.append('<div class="card"><h3 style="margin:0 0 6px;font-size:18px">Totals</h3>%s</div>'
+                 % (('<table style="border-collapse:collapse;width:100%%">%s</table>' % "".join(rows)) if rows
+                    else '<p class="note">No device has sent any yet.</p>'))
+    lines = []
+    for game in games:
+        who = ", ".join(escape(names.get(player, "someone")) for player in game["players"])
+        if game["state"] == "over":
+            status = "over"
+        elif game["turn"] is not None:
+            status = "%s to move" % escape(names.get(game["turn"], "someone"))
+        else:
+            status = "open room" if game["open"] else "going on"
+        lines.append('<div class="tools"><strong>%s</strong><span class="note">%s · %s · %d move%s · %s</span></div>'
+                     % (escape(game["kind"].replace("_", " ")), who, status, game["seq"], "" if game["seq"] == 1 else "s", escape(ago(game["updated"]))))
+    parts.append('<div class="card"><h3 style="margin:0 0 6px;font-size:18px">Your games</h3>%s</div>'
+                 % ("".join(lines) if lines else '<p class="note">None yet. Start one from a Kindle.</p>'))
+    return page(config, "Games", "".join(parts), user, csrf)
 
 
 def added(config, user, csrf, code, minutes, for_person=None):

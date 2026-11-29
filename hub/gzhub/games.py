@@ -1,0 +1,253 @@
+"""The hub as a game server for the household's GZreaders.
+
+The rules of every game live on the devices. The hub keeps what has to be
+shared and puts it in order:
+
+- each person's game totals (played, wins, bests), sent by their devices;
+- short messages between people on the hub;
+- games: who plays, a numbered list of events (moves, calls, claims, chat),
+  whose turn it is, and when it's over.
+
+A device acts for its person. For a game with turns the hub lets only the
+person whose turn it is move, and only on top of the newest event (two
+devices of one person can't both move); what a move *means* it doesn't
+look at. A device waiting in a live game asks for events "after number N"
+and may ask the hub to hold the request until there is one (`wait`).
+
+Message texts and game events are kept readable in the database (the hub
+has to hand them out) and never logged.
+"""
+import json
+import re
+import threading
+import time
+
+NAME = re.compile(r"[a-z0-9_-]{1,24}")
+TEXT_LIMIT = 500          # a message
+BODY_LIMIT = 4096         # an event's body, as JSON
+SETUP_LIMIT = 8192        # a game's setup, as JSON
+MAX_PLAYERS = 12
+MAX_EVENTS = 5000         # in one game
+MAX_OPEN_GAMES = 40       # a person's games that aren't over
+MAX_WAIT = 25             # seconds a request is held
+MAX_WAITERS = 64          # held requests at once (each is a thread)
+KEEP_OVER = 14 * 86400    # a finished game is listed this long
+STAT_GAMES = 60
+STAT_FIELDS = 16
+
+
+def packed(value, limit):
+    """`value` as compact JSON if it's an object within `limit` bytes, else None."""
+    if not isinstance(value, dict):
+        return None
+    try:
+        text = json.dumps(value, separators=(",", ":"), sort_keys=True)
+    except (TypeError, ValueError):
+        return None
+    return text if len(text.encode()) <= limit else None
+
+
+def clean_text(text, limit=TEXT_LIMIT):
+    text = re.sub(r"[\x00-\x08\x0b-\x1f\x7f]+", "", str(text or "")).strip()
+    return text[:limit]
+
+
+def clean_stats(value):
+    """{ game: { field: number or short text } } kept to known shapes."""
+    out = {}
+    for game, fields in (value.items() if isinstance(value, dict) else []):
+        if not (isinstance(game, str) and NAME.fullmatch(game) and isinstance(fields, dict)) or len(out) >= STAT_GAMES:
+            continue
+        kept = {}
+        for name, number in fields.items():
+            if not (isinstance(name, str) and NAME.fullmatch(name)) or len(kept) >= STAT_FIELDS or isinstance(number, bool):
+                continue
+            if isinstance(number, (int, float)) and abs(number) < 1e12:
+                kept[name] = number
+            elif isinstance(number, str) and len(number) <= 40:
+                kept[name] = clean_text(number, 40)
+        if kept:
+            out[game] = kept
+    return out
+
+
+class Games:
+    def __init__(self, db):
+        self.db = db
+        self.news = threading.Condition()
+        self.generation = 0   # (goes up with every event: a waiter that missed the call sees it moved)
+        self.waiting = 0
+
+    # ------------------------------------------------------------ people and their totals
+    def put_stats(self, user_id, stats):
+        now = int(time.time())
+        for game, fields in clean_stats(stats).items():
+            self.db.run("INSERT INTO game_stats (user_id, game, stats, updated) VALUES (?, ?, ?, ?) "
+                        "ON CONFLICT(user_id, game) DO UPDATE SET stats = excluded.stats, updated = excluded.updated",
+                        (user_id, game, json.dumps(fields, sort_keys=True), now))
+
+    def people(self):
+        """Everyone on the hub by name, with their game totals."""
+        stats = {}
+        for row in self.db.all("SELECT user_id, game, stats FROM game_stats"):
+            stats.setdefault(row["user_id"], {})[row["game"]] = json.loads(row["stats"])
+        return [{"id": row["id"], "name": row["display_name"] or row["username"], "stats": stats.get(row["id"], {})}
+                for row in self.db.all("SELECT id, username, display_name FROM users ORDER BY username COLLATE NOCASE")]
+
+    # ------------------------------------------------------------ messages
+    def send(self, from_id, to_id, text):
+        text = clean_text(text)
+        if not text or from_id == to_id or not self.db.user(to_id):
+            return None
+        cur = self.db.run("INSERT INTO messages (from_user, to_user, text, at) VALUES (?, ?, ?, ?)", (from_id, to_id, text, int(time.time())))
+        return cur.lastrowid
+
+    def messages(self, user_id, after=0):
+        rows = self.db.all("SELECT * FROM messages WHERE id > ? AND (to_user = ? OR from_user = ?) ORDER BY id LIMIT 200", (after, user_id, user_id))
+        return [{"id": row["id"], "from": row["from_user"], "to": row["to_user"], "text": row["text"], "at": row["at"],
+                 "read": row["read_at"] is not None} for row in rows]
+
+    def read(self, user_id, upto):
+        self.db.run("UPDATE messages SET read_at = ? WHERE to_user = ? AND id <= ? AND read_at IS NULL", (int(time.time()), user_id, upto))
+
+    def unread(self, user_id):
+        return self.db.one("SELECT COUNT(*) AS n FROM messages WHERE to_user = ? AND read_at IS NULL", (user_id,))["n"]
+
+    # ------------------------------------------------------------ games
+    def players(self, game_id):
+        return [row["user_id"] for row in self.db.all("SELECT user_id FROM game_players WHERE game_id = ? ORDER BY seat", (game_id,))]
+
+    def game(self, game_id):
+        row = self.db.one("SELECT * FROM games WHERE id = ?", (game_id,))
+        if not row:
+            return None
+        return {"id": row["id"], "kind": row["kind"], "state": row["state"], "open": bool(row["open"]), "by": row["created_by"],
+                "players": self.players(game_id), "turn": row["turn"], "seq": row["seq"], "setup": json.loads(row["setup"]),
+                "result": json.loads(row["result"]) if row["result"] else None, "created": row["created_at"], "updated": row["updated_at"]}
+
+    def create(self, user_id, kind, players, setup, turn=None, open_=False):
+        """A new game. Returns (game, None) or (None, why)."""
+        if not (isinstance(kind, str) and NAME.fullmatch(kind)):
+            return None, "bad_kind"
+        setup_text = packed(setup if setup is not None else {}, SETUP_LIMIT)
+        if setup_text is None:
+            return None, "bad_setup"
+        seats = [user_id]
+        for other in players if isinstance(players, list) else []:
+            if isinstance(other, int) and not isinstance(other, bool) and other not in seats:
+                seats.append(other)
+        if len(seats) > MAX_PLAYERS or any(not self.db.user(seat) for seat in seats):
+            return None, "bad_players"
+        if turn is not None and turn not in seats:
+            return None, "bad_turn"
+        with self.db.lock:
+            mine = self.db.one("SELECT COUNT(*) AS n FROM games JOIN game_players ON game_id = id WHERE user_id = ? AND state != 'over'", (user_id,))["n"]
+            if mine >= MAX_OPEN_GAMES:
+                return None, "too_many"
+            now = int(time.time())
+            cur = self.db.run("INSERT INTO games (kind, state, open, created_by, created_at, updated_at, seq, turn, setup) VALUES (?, 'playing', ?, ?, ?, ?, 0, ?, ?)",
+                              (kind, 1 if open_ else 0, user_id, now, now, turn, setup_text))
+            for seat, player in enumerate(seats):
+                self.db.run("INSERT INTO game_players (game_id, user_id, seat) VALUES (?, ?, ?)", (cur.lastrowid, player, seat))
+            return self.game(cur.lastrowid), None
+
+    def may_see(self, game, user_id):
+        return bool(game) and (user_id in game["players"] or game["open"])
+
+    def mine(self, user_id):
+        """The games a person is in, and the open rooms anyone may join: those going on, and those that ended lately."""
+        since = int(time.time()) - KEEP_OVER
+        rows = self.db.all(
+            "SELECT DISTINCT id FROM games LEFT JOIN game_players ON game_id = id AND user_id = ? "
+            "WHERE (user_id IS NOT NULL OR (open = 1 AND state != 'over')) AND (state != 'over' OR updated_at >= ?) ORDER BY updated_at DESC LIMIT 100",
+            (user_id, since))
+        out = []
+        for row in rows:
+            game = self.game(row["id"])
+            del game["setup"]
+            out.append(game)
+        return out
+
+    def join(self, game_id, user_id):
+        with self.db.lock:
+            game = self.game(game_id)
+            if not game or not game["open"] or game["state"] == "over":
+                return None, "not_found"
+            if user_id not in game["players"]:
+                if len(game["players"]) >= MAX_PLAYERS:
+                    return None, "full"
+                self.db.run("INSERT INTO game_players (game_id, user_id, seat) VALUES (?, ?, ?)", (game_id, user_id, len(game["players"])))
+                self.add_event(game_id, user_id, None, "join", {})
+            return self.game(game_id), None
+
+    def add_event(self, game_id, user_id, after, kind, body, turn=None, over=None, set_turn=False):
+        """Put an event on a game's list. Returns (seq, None) or (None, why[, seq])."""
+        if not (isinstance(kind, str) and NAME.fullmatch(kind)):
+            return None, "bad_kind"
+        body_text = packed(body if body is not None else {}, BODY_LIMIT)
+        result_text = packed(over, BODY_LIMIT) if over is not None else None
+        if body_text is None or (over is not None and result_text is None):
+            return None, "bad_body"
+        with self.db.lock:
+            game = self.game(game_id)
+            if not game or user_id not in game["players"]:
+                return None, "not_found"
+            if game["state"] == "over":
+                return None, "over"
+            if game["seq"] >= MAX_EVENTS:
+                return None, "full"
+            if kind == "move":
+                if game["turn"] is not None and game["turn"] != user_id:
+                    return None, "not_your_turn"
+                if after != game["seq"]:
+                    return None, "stale"
+            new_turn = game["turn"]
+            if set_turn and kind == "move":
+                if turn is not None and turn not in game["players"]:
+                    return None, "bad_turn"
+                new_turn = turn
+            seq, now = game["seq"] + 1, int(time.time())
+            self.db.run("INSERT INTO game_events (game_id, seq, user_id, kind, body, at) VALUES (?, ?, ?, ?, ?, ?)", (game_id, seq, user_id, kind, body_text, now))
+            self.db.run("UPDATE games SET seq = ?, turn = ?, updated_at = ?, state = ?, result = ? WHERE id = ?",
+                        (seq, None if over is not None else new_turn, now, "over" if over is not None else "playing", result_text, game_id))
+        with self.news:
+            self.generation += 1
+            self.news.notify_all()
+        return seq, None
+
+    def events(self, game_id, after=0):
+        rows = self.db.all("SELECT * FROM game_events WHERE game_id = ? AND seq > ? ORDER BY seq LIMIT 500", (game_id, after))
+        return [{"seq": row["seq"], "by": row["user_id"], "kind": row["kind"], "body": json.loads(row["body"]), "at": row["at"]} for row in rows]
+
+    def seq(self, game_id):
+        row = self.db.one("SELECT seq FROM games WHERE id = ?", (game_id,))
+        return row["seq"] if row else 0
+
+    def wait(self, game_id, after, seconds):
+        """Hold on until the game has an event past `after`, or `seconds` have gone."""
+        deadline = time.monotonic() + max(0, min(seconds, MAX_WAIT))
+        with self.news:
+            if self.waiting >= MAX_WAITERS:
+                return
+            self.waiting += 1
+        try:
+            while True:
+                with self.news:
+                    seen = self.generation
+                # (the database is never asked while `news` is held: add_event takes them the other way round)
+                if self.seq(game_id) > after:
+                    break
+                left = deadline - time.monotonic()
+                if left <= 0:
+                    break
+                with self.news:
+                    if self.generation == seen:
+                        self.news.wait(left)
+        finally:
+            with self.news:
+                self.waiting -= 1
+
+    def summary(self, user_id):
+        """What a check-in tells a device: unread messages, and games waiting for this person's move."""
+        turn = self.db.one("SELECT COUNT(*) AS n FROM games WHERE turn = ? AND state = 'playing'", (user_id,))["n"]
+        return {"unread": self.unread(user_id), "your_turn": turn}

@@ -214,6 +214,27 @@ the addresses, readable, in its database (it has to hand them to the
 devices), and never writes them to its log. Kindles without Wi-Fi have no
 part in this.
 
+## Games: the hub as a game server
+
+The hub can pass games between the household's Kindles. *(The hub's side
+is here; the games on the Kindle that use it come with the GZreader
+versions that say so in their changelog.)*
+
+- **Totals**: each device sends its game totals at check-in, and the hub's
+  **Games** page shows everyone's.
+- **Messages**: short messages between people on the hub.
+- **Games with turns** (a word game, say): the hub keeps the list of moves
+  and whose turn it is. Nobody needs to be awake at the same time.
+- **Live rooms** (bingo): everyone in the room sees each call within a
+  moment. While a game screen is open the Kindle keeps a request to the hub
+  open, and the hub answers it the instant something happens (or after 25
+  seconds, when the Kindle asks again). A reverse proxy's usual settings
+  allow this.
+
+The rules stay on the Kindles: the hub puts moves in order and lets only
+the person whose turn it is move, but can't tell a legal move from an
+illegal one. Everyone on a hub can see everyone's name and game totals.
+
 ## Adding a device
 
 In the portal, **Add a device** shows a code (it works once, for 15
@@ -252,6 +273,8 @@ if both changed, the device's own change wins.
   of connected accounts as above, the update switch.
 - Each person's daily paper: on or off, the ticks, and the addresses of
   their own feeds (readable: see above).
+- Games: each person's game totals, messages between people, and the moves
+  of their games (readable; never in the log).
 - Sign-in cookies, device tokens and enrolment codes only as SHA-256
   hashes, so the database alone can't be used to pose as anyone.
 - Its log has one line per request (method, path, status). No addresses of
