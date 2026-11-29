@@ -90,6 +90,9 @@ work the same as the ones GZreader made.
   drawn as the callout is in a note (its kind's colour on a colour Kindle),
   and in the quiz only once you've answered, so it never gives the right
   choice away.
+- **Index cards**: every card (in the deck, the quiz and a book's cards) is
+  drawn as the Memos fork's index card: a red line under its top, faint blue
+  rules down it (greys on a grey Kindle), the cards under it a shade darker.
 - **The deck**: one card at a time. Tap the card to turn it over; ‹ › (or a
   swipe, or the page keys) go to the card before or after. The dots under it
   say where you are (past 12 cards: *Card 3 of 40*). The rest of the note

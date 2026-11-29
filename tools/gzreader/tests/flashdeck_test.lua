@@ -384,6 +384,16 @@ check(#posted == 1 and posted[1].parent == "memos/moby" and #res_flush.done == 2
     "sent: the comment on the deck found; one whose deck is gone is dropped (nothing to save it on)")
 client.createComment = was_cc
 
+print("== the index card (the fork's): rules over the paper, never over the words")
+local px = {}
+local function C(v) return { v = v, getColor8 = function(c) return { a = c.v } end } end
+local fakebb = { getPixel = function(_b, x, y) return C(px[y * 100 + x] or 0xFF) end, setPixel = function(_b, x, y, c) px[y * 100 + x] = c end }
+px[10 * 100 + 5] = 0x00 -- (a letter's pixel on the line)
+Deck._ruleOver(fakebb, 0, 9, 0, { 10 }, 1, 0xDD)
+check(px[10 * 100 + 5] == 0x00 and px[10 * 100 + 4] == 0xDD and px[10 * 100 + 6] == 0xDD and px[11 * 100 + 4] == nil,
+    "a rule across the white paper only: the ink stays, rows off the rule untouched")
+check(Deck.CARD.red_at < Deck.CARD.red_at + Deck.CARD.rule and Deck.CARD.red == "#e3a3a3", "the fork's red line under the top, rules under it")
+
 ---------------------------------------------------------------- the Notes tab and the code
 print("== where the Notes tab opens a deck, and what's logged")
 local function read(p) local f = assert(io.open(PLUGIN .. "/" .. p)); local text = f:read("*a"); f:close(); return text end
