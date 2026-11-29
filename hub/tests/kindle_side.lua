@@ -1,0 +1,25 @@
+-- The Kindle's side of the vault, for test_vault_browser.py: GZreader's own
+-- gzreader_hubvault.lua, run with luajit.
+--   luajit kindle_side.lua <plugin dir> keypair            -> "<private hex> <public hex>"
+--   luajit kindle_side.lua <plugin dir> open <private> <public> <file with GET /api/v1/vault's JSON>
+--                                                           -> one line per sign-in: the opened JSON text
+local dir, what = arg[1], arg[2]
+package.path = dir .. "/?.lua;" .. package.path
+-- (the plugin's JSON module wants KOReader around it: the sealed text is handed back as it is)
+package.loaded["gzreader_json"] = { decode = function(text) return { service = text:match('"service":"([%w_]+)"'), text = text } end }
+local Vault = require("gzreader_hubvault")
+if what == "keypair" then
+    local priv, pub = Vault.keypair()
+    print(priv .. " " .. pub)
+elseif what == "open" then
+    local priv, pub = arg[3], arg[4]
+    local f = assert(io.open(arg[5])); local text = f:read("*a"); f:close()
+    local device, person = text:match('"device": ?(%d+)'), text:match('"person": ?(%d+)')
+    local epk, wrapped = text:match('"epk": ?"(%x+)"'), text:match('"wrapped": ?"(%x+)"')
+    local key = Vault.openKey(priv, pub, { epk = epk, wrapped = wrapped }, device)
+    if not key then print("NO KEY"); os.exit(1) end
+    for item in text:gmatch('{"service".-}') do
+        local opened = Vault.openItem(key, person, { service = item:match('"service": ?"([%w_]+)"'), sealed = item:match('"sealed": ?"(%x+)"') })
+        print(opened and opened.text or "NOT OPENED")
+    end
+end

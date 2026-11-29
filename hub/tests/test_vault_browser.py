@@ -13,6 +13,8 @@ that joins later is handed its key.
 import json
 import os
 import re
+import shutil
+import subprocess
 import sys
 import tempfile
 
@@ -225,6 +227,31 @@ def main():
         except Exception:
             pass
         check(crossed is None, "my device's private key can't open Maya's")
+
+        # the real thing: GZreader's own code on the Kindle's side (gzreader_hubvault.lua, with luajit) opens what this browser sealed
+        plugin = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "plugins", "gzreader.koplugin")
+        side = os.path.join(os.path.dirname(os.path.abspath(__file__)), "kindle_side.lua")
+        if shutil.which("luajit") and os.path.exists(os.path.join(plugin, "gzreader_hubvault.lua")):
+            kpriv, kpub = subprocess.run(["luajit", side, plugin, "keypair"], capture_output=True, text=True, check=True).stdout.split()
+            _s, kindle = Client(port).api("/api/v1/enrol", {"code": code_for(me), "name": "Real Kindle", "model": "Kindle 4", "version": "1", "pubkey": kpub})
+            page.click("#vault-refresh")
+            notice("1 device was handed its person's key.")
+            dump = os.path.join(tmp.name, "kindle-vault.json")
+            with open(dump, "w") as handle:
+                json.dump(vault_of(kindle["token"]), handle)
+            out = subprocess.run(["luajit", side, plugin, "open", kpriv, kpub, dump], capture_output=True, text=True)
+            lines = [json.loads(line) for line in out.stdout.splitlines() if line.startswith("{")]
+            check(out.returncode == 0 and lines == [{"v": 1, "service": "immich", "server": "https://photos.example.com", "key": SECRET2}],
+                  "GZreader's own code opens what the browser sealed, with a key pair it made itself " + (out.stdout + out.stderr)[:200])
+            os.remove(dump)
+            wrong = subprocess.run(["luajit", side, plugin, "keypair"], capture_output=True, text=True, check=True).stdout.split()
+            with open(dump, "w") as handle:
+                json.dump(vault_of(kindle["token"]), handle)
+            out = subprocess.run(["luajit", side, plugin, "open", wrong[0], wrong[1], dump], capture_output=True, text=True)
+            check(out.returncode != 0 and "NO KEY" in out.stdout, "…and another key pair opens nothing")
+            os.remove(dump)
+        else:
+            print("  (no luajit or no gzreader_hubvault.lua here: the browser-to-Kindle check was skipped)")
 
         # removing
         page.locator('.card[data-person="%d"]' % me).get_by_text("Remove", exact=True).click()

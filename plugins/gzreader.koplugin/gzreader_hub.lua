@@ -16,8 +16,20 @@ name and the switch as they should be. Whatever was changed here since the
 last check-in (`store.hub.changed`) the hub takes; for the rest the hub's
 value is applied here. No clocks are compared: a Kindle's can be years off.
 
+Sign-ins from the hub (the hub's Credentials page; gzreader_hubvault.lua):
+the device makes a key pair at joining and sends the public key. A manager
+keeps a person's sign-ins at the hub, sealed so that the hub can't read
+them; a check-in's answer says when there's something newer
+(`vault = { rev, key }`), and the device then fetches the sealed sign-ins,
+opens them with its private key and signs in to each service exactly as
+if they had been typed (`Hub.signIn`). Never while a book is open. What's
+opened is used at once and kept nowhere but in each service's own sign-in.
+
 store.hub = { server, token, id, name, owner, at (last check-in),
-              changed = { name = true, auto_update = true } }
+              changed = { name = true, auto_update = true },
+              priv, pub (this device's key pair; priv is a secret),
+              vault_off (don't take sign-ins from the hub),
+              vault = { rev, done = { [service] = rev }, failed = { [service] = rev } } }
 ]]
 
 local UIManager = require("ui/uimanager")
@@ -28,6 +40,10 @@ local T = require("ffi/util").template
 local Hub = {
     CHECK_EVERY = 30 * 60,
     NAME_LIMIT = 60,
+    VAULT_RETRY = 60, -- a book is open: look again this often (seconds)
+    -- A sign-in's service at the hub -> what it's called here.
+    SERVICE_NAMES = { grimmory = _("Books"), bookorbit = _("Books"), memos = _("Notes"), immich = _("Photos"),
+        mealie = _("Recipes"), homeassistant = _("House"), caldav = _("Calendar") },
 }
 
 local function store(plugin) return type(plugin.store.hub) == "table" and plugin.store.hub or {} end
@@ -118,6 +134,28 @@ end
 
 local function autoUpdate() return require("gzreader_update").autoInstallEnabled() end
 
+local function Vault() return require("gzreader_hubvault") end
+
+--- This device's public key (hex), making the key pair the first time; nil
+--- when not joined or the device can't do the arithmetic.
+function Hub.publicKey(plugin)
+    if not Hub.connected(plugin) then return nil end
+    local st = plugin.store.hub
+    if type(st.priv) == "string" and type(st.pub) == "string" then return st.pub end
+    local ok, priv, pub = pcall(function() return Vault().keypair() end)
+    if not ok or not priv then return nil end
+    st.priv, st.pub = priv, pub
+    plugin:saveSoon()
+    Log.info("hub: this device made its key pair")
+    return pub
+end
+
+--- The key's short name, as the hub's Credentials page shows it.
+function Hub.keyName(plugin)
+    local pub = store(plugin).pub
+    return pub and Vault().fingerprint(pub) or nil
+end
+
 --- What a check-in sends.
 function Hub.report(plugin)
     local st = store(plugin)
@@ -130,7 +168,7 @@ function Hub.report(plugin)
     local ok, model = pcall(function() return require("gzreader_copy").modelName() end)
     return {
         name = Hub.name(plugin), model = ok and model or nil, version = require("gzreader_update").currentVersion(),
-        battery = cap, charging = charging, auto_update = autoUpdate(),
+        battery = cap, charging = charging, auto_update = autoUpdate(), pubkey = Hub.publicKey(plugin),
         accounts = Json.list(Hub.accounts(plugin)), changed = Json.list(changed),
     }
 end
@@ -165,7 +203,10 @@ function Hub.connect(plugin, server_input, code)
     end
     if type(info) ~= "table" or type(info.api) ~= "number" then return nil, _("That doesn't look like a GZreader hub.") end
     local report = Hub.report(plugin)
-    local status, data = post(server, "/api/v1/enrol", { code = code, name = report.name, model = report.model, version = report.version })
+    -- (a key pair of this device's own: the hub gets the public half, to seal the person's sign-ins for)
+    local okk, priv, pub = pcall(function() return Vault().keypair() end)
+    if not okk then priv, pub = nil, nil end
+    local status, data = post(server, "/api/v1/enrol", { code = code, name = report.name, model = report.model, version = report.version, pubkey = pub })
     if not status then return nil, _("Couldn't reach a hub at that address.") end
     if status == 403 then return nil, _("The hub didn't take that code. Codes work once, for 15 minutes: make a new one with Add a device.") end
     if status == 429 then return nil, _("Too many tries. Wait a minute, then try a new code.") end
@@ -174,7 +215,7 @@ function Hub.connect(plugin, server_input, code)
         return nil, T(_("The hub didn't let this device join (%1)."), tostring(data.error or status))
     end
     plugin.store.hub = { server = server, token = data.token, id = dev.id, name = Hub.cleanName(dev.name) or report.name,
-        owner = type(data.owner) == "string" and data.owner or nil, at = os.time(), changed = {} }
+        owner = type(data.owner) == "string" and data.owner or nil, at = os.time(), changed = {}, priv = priv, pub = pub }
     plugin:save()
     Log.info("hub: joined", host(server), "as device", tostring(dev.id))
     return true
@@ -236,6 +277,136 @@ function Hub.apply(plugin, answer, sent)
     end
     st.changed = now_changed
     plugin:saveSoon()
+    -- sign-ins kept at the hub for this person: something newer than what this device has?
+    local v = type(answer) == "table" and type(answer.vault) == "table" and answer.vault or nil
+    if v and v.key == true and not st.vault_off and tonumber(v.rev) and tonumber(v.rev) ~= (type(st.vault) == "table" and st.vault.rev or nil) then
+        Hub.fetchVault(plugin)
+    end
+end
+
+---------------------------------------------------------------- sign-ins from the hub
+
+local function get(server, path, token)
+    local Api = require("gzreader_api")
+    local code, data = Api.rawRequest("GET", server .. path, { timeouts = { 10, 20 },
+        headers = { ["Authorization"] = "Bearer " .. token }, expected = { [401] = true } })
+    if type(code) ~= "number" then return nil, "unreachable" end
+    return code, type(data) == "table" and data or {}
+end
+
+-- (already signed in with exactly this: nothing to do)
+local function sameAsNow(plugin, d)
+    local s = plugin.store
+    local function at(t, server, field, value)
+        return type(t) == "table" and type(server) == "string" and type(value) == "string"
+            and host(t.server) == host(server):gsub("/+$", "") and t[field] == value
+    end
+    if d.service == "immich" then return at(s.immich, d.server, "key", d.key) end
+    if d.service == "memos" then return at(s.memos, d.server, "token", d.token) end
+    if d.service == "mealie" then return at(s.mealie, d.server, "token", d.token) end
+    if d.service == "homeassistant" then return at(s.homeassistant, d.server, "token", d.token) end
+    return false
+end
+
+--- Sign in to one service with what the hub kept (`d` = { service, server, … },
+--- opened by gzreader_hubvault.lua), as if it had been typed on the setup
+--- page. Returns true, or false and why.
+function Hub.signIn(plugin, d)
+    if type(d) ~= "table" or type(d.server) ~= "string" then return false, "not a sign-in" end
+    if sameAsNow(plugin, d) then return true end
+    local function text(v) return type(v) == "string" and v or "" end
+    local ok, a, b = pcall(function()
+        if d.service == "immich" then return require("gzreader_immich").connect(plugin, d.server, text(d.key)) end
+        if d.service == "memos" then return require("gzreader_notes").connect(plugin, d.server, text(d.token)) end
+        if d.service == "mealie" then return require("gzreader_mealie").connect(plugin, d.server, text(d.token)) end
+        if d.service == "homeassistant" then return require("gzreader_homeassistant").connect(plugin, d.server, text(d.token)) end
+        if d.service == "caldav" then return require("gzreader_calendar").connect(plugin, d.server, text(d.username), text(d.password)) end
+        if d.service == "grimmory" then return plugin:connect(d.server, text(d.username), text(d.password), "grimmory") end
+        if d.service == "bookorbit" then return plugin:connectWithApiKey(d.server, text(d.api_key)) end
+        return false, "unknown service"
+    end)
+    if not ok then return false, "error" end
+    if a then return true end
+    return false, type(b) == "string" and b or "refused"
+end
+
+--- Fetch this person's sign-ins from the hub, open them and sign in with the
+--- ones this device hasn't taken yet. opts.force: also ones that failed
+--- before, and also while a book is open. on_done(ok, why, result) with
+--- result = { connected = { names }, failed = { names } }; why: "not_connected",
+--- "off", "usb", "busy", "unreachable", "removed", "no_key" (the hub hasn't
+--- handed this device its person's key yet), "locked" (sealed for another
+--- key), "reading" (a book is open: later).
+function Hub.fetchVault(plugin, opts, on_done)
+    opts = opts or {}
+    local function finish(ok, why, result) if on_done then on_done(ok, why, result) end end
+    if not Hub.connected(plugin) then return finish(false, "not_connected") end
+    local st = plugin.store.hub
+    if st.vault_off then return finish(false, "off") end
+    if require("gzreader_net").usb then return finish(false, "usb") end
+    if not opts.force and require("apps/reader/readerui").instance then
+        -- never in the middle of reading: signing in holds the screen for a few seconds
+        if not Hub.vault_timer then
+            Hub.vault_timer = function() Hub.vault_timer = nil; Hub.fetchVault(plugin) end
+            UIManager:scheduleIn(Hub.VAULT_RETRY, Hub.vault_timer)
+        end
+        return finish(false, "reading")
+    end
+    if Hub.vault_busy then return finish(false, "busy") end
+    Hub.vault_busy = true
+    local server, token = st.server, st.token
+    require("gzreader_async").run({ hub = true }, function() return get(server, "/api/v1/vault", token) end, function(status, data)
+        Hub.vault_busy = false
+        if not Hub.connected(plugin) or plugin.store.hub.token ~= token then return finish(false, "not_connected") end
+        if status == 401 then return finish(false, "removed") end
+        if type(status) ~= "number" or status >= 300 then return finish(false, "unreachable") end
+        st = plugin.store.hub
+        if type(data.key) ~= "table" then return finish(false, "no_key") end
+        local vault_key = st.priv and st.pub and Vault().openKey(st.priv, st.pub, data.key, data.device)
+        if not vault_key then
+            Log.warn("hub: the key the hub holds for this device isn't sealed for it")
+            return finish(false, "locked")
+        end
+        st.vault = type(st.vault) == "table" and st.vault or {}
+        local done = type(st.vault.done) == "table" and st.vault.done or {}
+        local failed = type(st.vault.failed) == "table" and st.vault.failed or {}
+        st.vault.done, st.vault.failed = done, failed
+        local result, newest = { connected = {}, failed = {} }, 0
+        for _i, item in ipairs(type(data.items) == "table" and data.items or {}) do
+            local rev = tonumber(item.rev) or 0
+            if rev > newest then newest = rev end
+            if done[item.service] ~= rev and (opts.force or failed[item.service] ~= rev) then
+                local name = Hub.SERVICE_NAMES[item.service] or tostring(item.service)
+                local opened = Vault().openItem(vault_key, data.person, item)
+                local ok, why = false, "couldn't be opened"
+                if opened then ok, why = Hub.signIn(plugin, opened) end
+                if ok then
+                    done[item.service], failed[item.service] = rev, nil
+                    result.connected[#result.connected + 1] = name
+                    Log.info("hub: signed in from the hub's sign-ins:", item.service)
+                else
+                    -- (not tried again by itself until the hub has a newer one)
+                    failed[item.service] = rev
+                    result.failed[#result.failed + 1] = name
+                    Log.warn("hub: a sign-in from the hub didn't work:", item.service, tostring(why))
+                end
+            end
+        end
+        st.vault.rev = newest
+        plugin:save()
+        Hub.announce(result)
+        finish(true, nil, result)
+    end, "hub sign-ins")
+end
+
+--- Tell the reader what came from the hub.
+function Hub.announce(result)
+    local lines = {}
+    if #result.connected > 0 then lines[#lines + 1] = T(_("From your hub: signed in to %1."), table.concat(result.connected, ", ")) end
+    if #result.failed > 0 then lines[#lines + 1] = T(_("From your hub: the sign-in for %1 didn't work. Check it on the hub's Credentials page."), table.concat(result.failed, ", ")) end
+    if #lines > 0 then
+        UIManager:show(require("ui/widget/infomessage"):new{ text = table.concat(lines, "\n"), timeout = #result.failed > 0 and 8 or 4 })
+    end
 end
 
 --- Check in now, in the background. opts.force: whatever the last time.
@@ -288,7 +459,7 @@ end
 local function Net() return require("gzreader_net") end
 
 function Hub.aboutText()
-    return _("A GZreader hub is a small server of your own that the GZreaders of a household check in to. Its page lists each device with its name, when it was last seen, its battery and which accounts it's connected to, and can turn Install updates automatically on or off for it.\n\nTo join: open the hub's page, press Add a device, and enter the hub's address and the code shown there, here or on the setup page.\n\nThe hub gets this device's name, model, GZreader version, battery and the names of its connected accounts. It never gets a password, key or token.")
+    return _("A GZreader hub is a small server of your own that the GZreaders of a household check in to. Its page lists each device with its name, when it was last seen, its battery and which accounts it's connected to, and can turn Install updates automatically on or off for it.\n\nTo join: open the hub's page, press Add a device, and enter the hub's address and the code shown there, here or on the setup page.\n\nThe hub gets this device's name, model, GZreader version, battery and the names of its connected accounts. It never gets a password, key or token it can read: sign-ins a manager keeps there for your devices are encrypted before they reach it.")
 end
 
 --- Connect with QR code: the setup page, at its Hub tab.
@@ -402,6 +573,8 @@ function Hub.settingsItems(plugin)
                     Hub.checkin(plugin, { force = true }, function(ok, why)
                         if ok then
                             info(_("Checked in."), 2)
+                            -- (asked for by hand: sign-ins that didn't work before are tried again)
+                            if not store(plugin).vault_off then Hub.fetchVault(plugin, { force = true }) end
                         elseif why == "removed" then
                             info(_("This device was removed at the hub. Join again with a new code."))
                         else
@@ -410,6 +583,27 @@ function Hub.settingsItems(plugin)
                         redraw(tm)
                     end)
                 end, { reason = "the hub" })
+            end,
+        },
+        {
+            text = _("Sign-ins from the hub"),
+            help_text = _("The hub's Credentials page can keep the sign-ins of your services (Books, Notes, Photos, Recipes, House, Calendar), so each of your devices picks them up, also when one changes. They're encrypted before they reach the hub; this device opens them with a key of its own and signs in as if you had typed them. Off: this device keeps the sign-ins it has and takes none from the hub."),
+            checked_func = function() return not store(plugin).vault_off end,
+            callback = function()
+                local st = plugin.store.hub
+                st.vault_off = not st.vault_off and true or nil
+                plugin:saveSoon()
+                Log.info("hub: sign-ins from the hub", st.vault_off and "off" or "on")
+                if not st.vault_off then Net().run(function() Hub.fetchVault(plugin, { force = true }) end, { reason = "the hub", quiet = true }) end
+            end,
+        },
+        {
+            text = _("This device's key"),
+            mandatory_func = function() return Hub.keyName(plugin) or _("none") end,
+            help_text = _("The short name of this device's key. The hub's Credentials page shows the same name beside this device: if they match, sign-ins are sealed for this device and no other."),
+            keep_menu_open = true,
+            callback = function()
+                info(T(_("This device's key: %1\n\nThe hub's Credentials page shows the same name beside this device. If they match, sign-ins kept at the hub are sealed for this device and no other."), Hub.keyName(plugin) or _("none")))
             end,
         },
         { text = _("About the hub"), keep_menu_open = true, callback = function() info(Hub.aboutText()) end, separator = true },
