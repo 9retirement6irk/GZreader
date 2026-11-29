@@ -7,6 +7,12 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "Notes: #flashcards notes open as a deck to flip through, with a quiz", text = "A note in Memos tagged #flashcards opens in the Notes tab as a deck of cards, as the Memos fork shows one: a card at a time, tapped to turn over, ‹ › or a swipe to the next. Quiz me asks every card in a random order, a missed card once more, and says how many you got right the first time. With the Memos fork's text generation set up, the quiz is multiple choice (its AI writes the wrong answers; kept on the Kindle for the next quiz); otherwise Show answer, then Again or Got it. More → Show as a note opens the note itself." },
+        },
+    },
+    {
         version = "2026.11.29",
         changes = {
             { short = "A game board on Home's shelf: seven games, a theme for each, achievements", text = "An optional game box stands on Home's bookshelf (the setup guide asks; later Settings → Home and tabs → Game board). It has a crossword, word search, word scramble, maze, Bingo, Mosaic (a tile-laying game against the computer) and Mancala. A word game asks which theme to play: Today's paper, the book you're reading or several of your books, the season, a category (28 words each), the dictionary (everyday or harder words, 4,000 each, from Open English WordNet), a bit of everything, or a theme the AI finds. A game you have going asks Continue or Start a new game; achievements and history are kept. On a colour Kindle the games are in colour." },

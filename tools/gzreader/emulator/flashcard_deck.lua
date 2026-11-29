@@ -1,0 +1,159 @@
+-- A flashcard deck in the Notes tab (gzreader_flashdeck.lua): a #flashcards
+-- note opens as a deck (the first card, turned over, the next one), More →
+-- Show as a note, then Quiz me with the Memos fork's answer choices (a wrong
+-- pick, the right one, the missed card again, the end), and with a stock
+-- Memos (turned over by hand: Show answer, Again / Got it).
+--   python3 -I demo/mock_memos.py 18090 --flashcards &
+--   GZ_EMU_MODEL=pw3 GZ_EMU_TREE=<tree>/koreader run.sh flashcard_deck.lua <out>
+-- (k3: the same with keys.) Checks go to <out>/flashcard-deck-checks.txt.
+local s = { start = 14 }
+local function add(t) s[#s + 1] = t end
+local lines = {}
+local function check(ok, what) lines[#lines + 1] = (ok and "ok   " or "FAIL ") .. what end
+local function UIM() return require("ui/uimanager") end
+local function plugin() local fm = require("apps/filemanager/filemanager").instance; return fm and fm.gzreader end
+local function find(test) local st = UIM()._window_stack; for k = #st, 1, -1 do if test(st[k].widget) then return st[k].widget end end end
+local function deck() return find(function(w) return w.gz_deck end) end
+local function quiz() return find(function(w) return w.state and w.cards end) end
+local function texts(w, out)
+    out = out or {}
+    if type(w) ~= "table" then return out end
+    if type(w.text) == "string" and (w.face or w.charlist) then out[#out + 1] = w.text end
+    for _i, k in ipairs(w) do texts(k, out) end
+    return out
+end
+local function shown(w) return table.concat(texts(w and w[1]), "|") end
+local DECK = table.concat({
+    "#flashcards", "**Flashcards: Spanish verbs** \u{00B7} Lesson 3", "",
+    "<details>", "<summary>to eat</summary>", "", "comer", "", "</details>", "",
+    "<details>", "<summary>to drink</summary>", "", "beber", "", "</details>", "",
+    "Q: to live", "A: vivir",
+}, "\n")
+local note
+local keys = os.getenv("GZ_EMU_MODEL") == "k3"
+
+add({ fn = function(E)
+    for _i, w in ipairs(UIM()._window_stack) do
+        if w.widget.name == "setup guide" or w.widget.name == "QR code screen" then UIM():close(w.widget) end
+    end
+    local p = plugin()
+    p.store.memos = { server = "http://127.0.0.1:18090", token = "memos-test-token", prefix = "/api/v1", user = "Will" }
+    note = require("gzreader_memos"):new(p.store.memos):create(DECK, "PRIVATE")
+    check(note ~= nil, "a #flashcards note in Memos")
+    require("gzreader_flashdeck").choicesPath = function() return "/tmp/gz-emu-flashcard-choices.lua" end
+    os.remove("/tmp/gz-emu-flashcard-choices.lua")
+    require("gzreader_notes").show(p)
+end, after = 6 })
+add({ fn = function(E)
+    local Notes = require("gzreader_notes")
+    local m
+    for _i, n in ipairs(Notes.notes or {}) do if n.name == note.name then m = n end end
+    check(m ~= nil, "the note is on the board")
+    E.memo = m
+    Notes.showNote(plugin(), m)
+end, after = 4 })
+add({ shot = "1-deck-question", after = 1 })
+add({ fn = function(E)
+    local v = deck()
+    local t = shown(v)
+    E.say("deck texts", t)
+    check(v ~= nil and t:find("QUESTION", 1, true) and t:find("to eat", 1, true) and not t:find("comer", 1, true),
+        "a tap on the note opens it as a deck: the first card's question")
+    check(t:find("3 cards", 1, true) and t:find("Spanish verbs", 1, true), "the top bar names the deck and says 3 cards")
+    check(t:find("\u{25CF} \u{25CB} \u{25CB}", 1, true), "three dots, the first filled")
+    if keys then E.key("Press") else v:onFlip() end
+end, after = 3 })
+add({ shot = "2-deck-answer", after = 1 })
+add({ fn = function(E)
+    local t = shown(deck())
+    check(t:find("ANSWER", 1, true) and t:find("comer", 1, true), "turned over: its answer")
+    if keys then E.key("Right") else deck():onSwipe(nil, { direction = "west" }) end
+end, after = 3 })
+add({ fn = function(E)
+    local t = shown(deck())
+    check(t:find("to drink", 1, true) and t:find("QUESTION", 1, true) and t:find("\u{25CB} \u{25CF} \u{25CB}", 1, true),
+        "the next card, question side up")
+    deck():onPrev(); deck():onPrev()
+end, after = 3 })
+add({ fn = function(E)
+    check(shown(deck()):find("to live", 1, true), "back past the first: the last card (Q: / A: lines are cards too)")
+    deck():onOptions()
+end, after = 3 })
+add({ shot = "3-deck-more", after = 1 })
+add({ fn = function(E)
+    local top = UIM()._window_stack[#UIM()._window_stack].widget
+    local found
+    for _i, row in ipairs(top.buttons or {}) do for _k, b in ipairs(row) do if b.text == "Show as a note" then found = b end end end
+    check(found ~= nil, "More has Show as a note")
+    if found then found.callback() end
+end, after = 4 })
+add({ shot = "4-as-note", after = 1 })
+add({ fn = function(E)
+    local v = find(function(w) return w.memo and w.picks and w.scroller end)
+    check(v ~= nil and not v.gz_deck, "Show as a note: the note itself, its cards folded")
+    if v then v:onClose() end
+    deck():onQuiz()
+end, after = 6 })
+add({ shot = "5-quiz-choices", after = 1 })
+add({ fn = function(E)
+    local q = quiz()
+    check(q ~= nil and require("gzreader_flashdeck").Quiz.multipleChoice(q.state), "Quiz me: answers to choose from, written by the fork")
+    local t = q.state.queue[1]
+    E.first = t
+    local wrong
+    for i, o in ipairs(t.options) do if o ~= t.card.a then wrong = i break end end
+    E.say("options", table.concat(t.options, " / "))
+    check(#t.options == 4, "the right answer with three wrong ones")
+    if keys then E.key(require("gzreader_flashdeck").KEYS[wrong]) else q:onPickIndex(wrong) end
+end, after = 3 })
+add({ shot = "6-quiz-wrong", after = 1 })
+add({ fn = function(E)
+    local q = quiz()
+    local t = shown(q)
+    check(t:find("Not quite.", 1, true) and t:find("Right answer", 1, true) and t:find("Your answer", 1, true),
+        "a wrong pick: the right answer marked, and yours")
+    check(#q.state.queue == 4, "the missed card will come round once more")
+    if keys then E.key("Press") else q:onPress() end
+end, after = 3 })
+add({ fn = function(E)
+    local q = quiz()
+    for _k = 1, 3 do
+        local t = q.state.queue[q.state.at]
+        local right
+        for i, o in ipairs(t.options) do if o == t.card.a then right = i end end
+        q:onPickIndex(right)
+        q:onPress()
+    end
+end, after = 3 })
+add({ shot = "7-quiz-end", after = 1 })
+add({ fn = function(E)
+    local t = shown(quiz())
+    check(t:find("You got 2 of 3 right the first time.", 1, true), "the end: 2 of 3 right the first time")
+    quiz():onClose()
+    -- a stock Memos: no answer choices (and none kept for an edited deck)
+    local Memos = require("gzreader_memos")
+    Memos.flashcardChoices = function() return false, "lacks" end
+    E.memo.content = E.memo.content .. "\n\nQ: to run\nA: correr"
+    deck():refresh()
+end, after = 3 })
+add({ fn = function(E)
+    check(shown(deck()):find("4 cards", 1, true), "an edited deck shows its new card")
+    deck():onQuiz()
+end, after = 4 })
+add({ shot = "8-quiz-flip", after = 1 })
+add({ fn = function(E)
+    local q = quiz()
+    check(q and not require("gzreader_flashdeck").Quiz.multipleChoice(q.state) and shown(q):find(keys and "Press: show answer" or "QUESTION", 1, true),
+        "with a stock Memos: turned over by hand")
+    q:onPress()
+end, after = 3 })
+add({ shot = "9-quiz-flip-answer", after = 1 })
+add({ fn = function(E)
+    local q = quiz()
+    check(shown(q):find("ANSWER", 1, true), "Show answer: the answer under the question")
+    q:onGotIt()
+    check(q.state.at == 2 and q.state.right == 1, "Got it: counted, the next card")
+    local f = io.open(E.out .. "/flashcard-deck-checks.txt", "w")
+    f:write(table.concat(lines, "\n") .. "\n"); f:close()
+end, after = 2 })
+return s
