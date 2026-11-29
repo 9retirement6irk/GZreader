@@ -20364,8 +20364,9 @@ print("Immich: single sign-on from the setup page; the Kindle makes an API key o
     go = go and unesc(go) or ""
     check(c == 302 and back and unesc(back) == origin .. "/oauth2-callback" and go:find(SERVER .. "/idp/authorize?", 1, true)
         and unesc(go):find("redirect_uri=" .. RELAY .. "&", 1, true) and go:find("code_challenge_method=S256", 1, true)
-        and go:find("response_type=code", 1, true) and go:match("[?&]state=%x+") and go:match("[?&]code_challenge=[%w_-]+"),
-        "hand-off page: #back is the Kindle, #go the provider's sign-in as the page needs it (a code with PKCE, coming back to the page)")
+        and go:find("response_type=code", 1, true) and go:match("[?&]state=%x+") and go:match("[?&]code_challenge=[%w_%%-]+"),
+        "hand-off page: #back is the Kindle, #go the provider's sign-in as the page needs it (a code with PKCE, coming back to the page) "
+            .. tostring(c) .. " back " .. tostring(back and unesc(back)) .. " (the Kindle: " .. origin .. ") go " .. (go:gsub("code_challenge=[^&]+", "code_challenge=…"):gsub("state=[^&]+", "state=…")))
     phone("-D '" .. hdr .. "' '" .. go .. "'")
     local ret = location() or ""
     c, html = phone("-L '" .. unesc(back or "") .. ret:sub(#RELAY + 1) .. "'")
@@ -20502,8 +20503,9 @@ print("Memos: single sign-on from the setup page; the Kindle makes an access tok
     go = go and unesc(go) or ""
     check(c == 302 and back and unesc(back) == origin .. "/oauth2-callback" and go:find(SERVER .. "/idp/authorize?", 1, true)
         and unesc(go):find("redirect_uri=" .. RELAY .. "&", 1, true) and go:find("code_challenge_method=S256", 1, true)
-        and go:find("response_type=code", 1, true) and go:find("client_id=memos", 1, true) and go:match("[?&]state=%x+") and go:match("[?&]code_challenge=[%w_-]+"),
-        "hand-off page: #back is the Kindle, #go the provider's sign-in as the page needs it (a code with PKCE, coming back to the page)")
+        and go:find("response_type=code", 1, true) and go:find("client_id=memos", 1, true) and go:match("[?&]state=%x+") and go:match("[?&]code_challenge=[%w_%%-]+"),
+        "hand-off page: #back is the Kindle, #go the provider's sign-in as the page needs it (a code with PKCE, coming back to the page) "
+            .. tostring(c) .. " back " .. tostring(back and unesc(back)) .. " (the Kindle: " .. origin .. ") go " .. (go:gsub("code_challenge=[^&]+", "code_challenge=…"):gsub("state=[^&]+", "state=…")))
     phone("-D '" .. hdr .. "' '" .. go .. "'")
     local ret = location() or ""
     c, html = phone("-L '" .. unesc(back or "") .. ret:sub(#RELAY + 1) .. "'")
