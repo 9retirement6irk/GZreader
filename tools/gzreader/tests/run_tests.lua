@@ -21986,6 +21986,91 @@ print("BookOrbit as the book server: sign in, browse, covers, download")
     check(gsec:find("<details>", 1, true) and not gsec:find('<option value="bookorbit" selected>', 1, true), "the setup page opened the usual way: as before")
     screen.on_cancel()
 
+    -- friends' reading: BookOrbit's shared reading insights (gzreader_friends.lua)
+    ;(function()
+        local Friends = require("gzreader_friends")
+        local FKEY = "bok_" .. string.rep("a1B2c3D4e5", 4) .. "f6G7h8I9j"
+        plugin:connect(BO, "will-kindle", "hunter22", "bookorbit")
+        plugin.api:setApiKey("")
+        check(not Friends.available(plugin), "Friends tab: none without a BookOrbit API key")
+        plugin:setBookOrbitApiKey(FKEY)
+        check(Friends.available(plugin), "Friends tab: signed in to BookOrbit with an API key")
+        bctl("/_mock/set", '{"activity_permission": true, "my_sharing": "private", "session_ttl": 900}')
+        local list = plugin.api:readers()
+        local names, levels = {}, {}
+        for i, r in ipairs(list or {}) do names[i] = r.name; levels[r.name] = r.level end
+        table.sort(names)
+        check(list and table.concat(names, ",") == "Alex,Mira,Sam,jo" and levels.Mira == "detailed" and levels.Sam == "summary" and levels.Alex == "private",
+            "the accounts: you and the switched-off ones left out, each with what it shares, a missing name as the user name (" .. table.concat(names, ",") .. ")")
+        local st = bctl("/_mock/state")
+        check(#st.looks == 0, "reading the list is no look at anyone")
+        -- Mira: detailed, 30 days
+        Friends.forget()
+        local sum, det = Friends.fetch(plugin, 2, 30, true)
+        st = bctl("/_mock/state")
+        check(sum and det and sum.sharingLevel == "detailed" and sum.periodDays == 30 and #st.looks == 1 and st.looks[1][1] == 2,
+            "a friend opened: one look, recorded by BookOrbit; the summary and the detail")
+        local sum7 = Friends.fetch(plugin, 2, 7, true)
+        st = bctl("/_mock/state")
+        check(sum7 and sum7.periodDays == 7 and #st.looks == 1, "another period for the same friend: the same look, not a new one")
+        -- the look ran out: a new one, once
+        bctl("/_mock/set", '{"view_sessions": {}}')
+        local again = Friends.fetch(plugin, 2, 30, false)
+        st = bctl("/_mock/state")
+        check(again and #st.looks == 2, "the look ran out on BookOrbit: opened again, and the numbers came")
+        -- what the page shows from it
+        local today = os.time()
+        local v = Friends.view(sum, 30, today)
+        check(#v.bars == 30 and v.bars[30].today and v.bars[30].label == "Today" and v.active == sum.activeDays and v.detailed
+            and v.time:find(" h ", 1, true) and v.formats[1].name == "EPUB" and v.formats[2].name == "Audiobook" and v.genres[1].name == "Fantasy"
+            and v.sources[1].name == "Kindle (GZreader)" and v.formats[1].pct + v.formats[2].pct + v.formats[3].pct >= 99,
+            "a friend's page: a bar a day for 30 days, today last; shares by name (M4B as Audiobook, KOReader as this Kindle)")
+        local bars = 0
+        for _i, b in ipairs(v.bars) do if b.value > 0 then bars = bars + 1 end end
+        check(bars == sum.activeDays, "…one bar with reading for each day BookOrbit counted (" .. bars .. ")")
+        local w90 = Friends.view(Friends.fetch(plugin, 2, 90, false), 90, today)
+        local y365 = Friends.view(Friends.fetch(plugin, 2, 365, false), 365, today)
+        local wsum, dsum = 0, 0
+        for _i, b in ipairs(w90.bars) do wsum = wsum + b.value end
+        for _i, b in ipairs(Friends.fetch(plugin, 2, 90, false).trend) do dsum = dsum + b.readingSeconds end
+        check(#w90.bars == 13 and w90.bars_title == "Every week" and wsum == dsum and #y365.bars == 12 and y365.bars_title == "Every month",
+            "90 days: a bar a week, every day counted once; a year: a bar a month")
+        local books = Friends.books(det, today)
+        check(books[1].title == "Recently read" and books[1].rows[1].text == "The Glass Orchard" and books[1].rows[1].note:find("Reading · last read today", 1, true)
+            and books[1].rows[4].text == "A book without a title" and books[2].title == "Most read" and books[3].title == "Authors",
+            "the books page: recently read (a book without a title named so), most read, authors, …")
+        -- Sam: summary only
+        local ssum, sdet = Friends.fetch(plugin, 3, 30, true)
+        check(ssum and ssum.sharingLevel == "summary" and sdet == nil and not Friends.view(ssum, 30).detailed, "a friend who shares a summary: no books page")
+        local _ps, pwhy = plugin.api:readerInsights(3, Friends.looks[3], 30, "detailed")
+        check(pwhy == "bookorbit_friend_summary_only", "…BookOrbit refuses the detail")
+        -- private, gone, no permission, a read-only key
+        local nl, nwhy = Friends.fetch(plugin, 4, 30, false)
+        check(nl == nil and nwhy == "bookorbit_friend_private" and plugin:describeError(nwhy):find("private", 1, true), "someone who keeps their reading private: refused, said so")
+        check(select(2, Friends.fetch(plugin, 99, 30, false)) == "bookorbit_friend_gone", "an account that's gone: said so")
+        bctl("/_mock/set", '{"activity_permission": false}')
+        local np, nperr = plugin.api:readers()
+        check(np == nil and nperr == "bookorbit_friends_no_permission" and plugin:describeError(nperr):find("View user activity", 1, true),
+            "without “View user activity”: no list, and what's needed said")
+        bctl("/_mock/set", '{"activity_permission": true, "api_key_write": false}')
+        Friends.forget()
+        check(select(2, Friends.fetch(plugin, 2, 30, false)) == "bookorbit_api_key_read_only", "a read-only key can't open a look (BookOrbit's look is a POST)")
+        bctl("/_mock/set", '{"api_key_write": true}')
+        -- what you share
+        check(plugin.api:mySharing() == "private", "what you share: read from BookOrbit")
+        check(plugin.api:setMySharing("detailed") == "detailed" and bctl("/_mock/state").my_sharing == "detailed" and plugin.api:mySharing() == "detailed",
+            "…changed from the Kindle")
+        check(plugin.api:setMySharing("everyone") == nil, "…only to private, summary or detailed")
+        -- nothing about friends kept on the Kindle
+        local dumped = require("dump")(plugin.store)
+        check(not dumped:find("Mira", 1, true) and not dumped:find("Glass Orchard", 1, true) and not dumped:find("viewSession", 1, true),
+            "nothing about friends is saved on the Kindle")
+        Friends.forget()
+        check(next(Friends.looks) == nil, "closing the page forgets the looks")
+        Friends.forget()
+        plugin.api:setApiKey("")
+    end)()
+
     -- disconnecting from BookOrbit
     plugin:connect(BO, "will-kindle", "hunter22", "bookorbit")
     plugin.api:logout()

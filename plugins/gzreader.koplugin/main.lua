@@ -1010,6 +1010,11 @@ local ERRORS = {
     bookorbit_key_no_signin = T(_("BookOrbit accepted the API key but didn't hand over the %1 sync sign-in. Sign in with the %1 sync user name and password instead (BookOrbit: Settings → Devices → %1)."), "KOReader"),
     bookorbit_delivery_original = T(_("BookOrbit is set to send this sign-in's read-aloud EPUBs with their narration. This Kindle has no sound to play it, and the files are much bigger. In BookOrbit: Settings → Devices → %1 → Read-aloud EPUB delivery → Automatic."), "KOReader"),
     bookorbit_requests_refused = _("BookOrbit didn't allow that. The API key needs “Request books” ticked when you make it, and your BookOrbit account has to be allowed to request books."),
+    bookorbit_friends_no_permission = _("BookOrbit didn't let this account see other people's reading. It needs “View user activity”: an admin gives it to your account in BookOrbit (Settings → Users), and your API key must have it ticked too (make a new key if it doesn't)."),
+    bookorbit_friend_private = _("They keep their reading private now."),
+    bookorbit_friend_summary_only = _("They share a summary only now."),
+    bookorbit_friend_look_expired = _("That look at their reading ran out. Open it again."),
+    bookorbit_friend_gone = _("BookOrbit no longer has that account."),
     unsupported = _("That isn't available with BookOrbit yet."),
     no_https = require("gzreader_lan").noHttpsText(),
 }

@@ -91,6 +91,40 @@ AUDIOBOOK_2 = {
 AUDIOBOOKS = {201: AUDIOBOOK, 102: AUDIOBOOK_2}
 
 
+# The server's accounts, for shared reading insights (account 1 is the one signed in).
+# Each reads on some days back from today (0 = today): {days back: (seconds, sessions)};
+# summaries and details are made from these as the real server does (activeDays = the
+# days with reading in the period, trend = those days, oldest first).
+def readers():
+    def days(pattern):
+        out = {}
+        for back in range(0, 400):
+            k = pattern[back % len(pattern)]
+            if k:
+                out[back] = (k * 60, 1 + k // 30)
+        return out
+    return [
+        {"id": 1, "username": "will", "name": "Will", "active": True, "level": "private", "days": {}},
+        {"id": 2, "username": "mira", "name": "Mira", "active": True, "level": "detailed",
+         "days": days([35, 52, 0, 0, 18, 64, 0, 41, 0, 0, 77, 30, 0, 26]), "started": 3, "completed": 2,
+         "formats": [["EPUB", 72], ["M4B", 20], ["PDF", 8]], "genres": [["fantasy", 48], ["mystery_thriller", 31], ["poetry", 21]],
+         "sources": [["koreader", 61, 25], ["web", 25, 10], ["android", 14, 6]],
+         "recent": [[301, "The Glass Orchard", 22200, 0, "reading"], [302, "Salt and Signal", 13500, 1, "reading"],
+                    [303, "A Field Guide to Small Hours", 7500, 9, "read"], [304, None, 600, 22, None]],
+         "top": [[301, "The Glass Orchard", 22200, 0, "reading"], [302, "Salt and Signal", 13500, 1, "reading"]],
+         "authors": [["Ada Merrow", 22200], ["T. K. Lindqvist", 13500]], "series": [["The Orchard Books", 22200]],
+         "topgenres": [["Fantasy", 24900], ["Mystery", 15900]], "narrators": [["Rosa Penhallow", 10200]]},
+        {"id": 3, "username": "sam", "name": "Sam", "active": True, "level": "summary",
+         "days": days([0, 0, 45, 0, 20]), "started": 4, "completed": 3,
+         "formats": [["EPUB", 88], ["CBZ", 12]], "genres": [["science_fiction", 64], ["history_biography", 24], ["comics_graphic_novels", 12]],
+         "sources": [["kobo", 70, 30], ["web", 30, 12]]},
+        {"id": 4, "username": "alex", "name": "Alex", "active": True, "level": "private", "days": {0: (3600, 1)}},
+        {"id": 5, "username": "old", "name": "Old account", "active": False, "level": "summary", "days": {}},
+        {"id": 6, "username": "jo", "name": "", "active": True, "level": "detailed", "days": {}, "started": 0, "completed": 0,
+         "formats": [], "genres": [], "sources": [], "recent": [], "top": [], "authors": [], "series": [], "topgenres": [], "narrators": []},
+    ]
+
+
 def fresh():
     return {
         "capabilities": list(CAPABILITIES),
@@ -123,6 +157,12 @@ def fresh():
         "mark_devices": {},       # "<deviceId>:<bookId>" -> {serverId (as text): that device's key for it}
         "page_stats": {},         # hash -> [[page, startTime, durationSeconds, totalPages]] (one per page and start)
         "ratings": {},            # book id -> stars (0-5)
+        "activity_permission": True,  # the account's (and the key's) "View user activity" permission (False: 403)
+        "my_sharing": "private",  # this account's reading insights sharing: private, summary, detailed
+        "readers": readers(),     # the server's accounts and what each shares (readers() above)
+        "view_sessions": {},      # id -> {subject, level, expires}
+        "looks": [],              # [subject id, level] of every view session opened, oldest first
+        "session_ttl": 900,       # seconds a view session lasts (15 minutes, as the real server)
         "next_id": 1,
     }
 
@@ -593,6 +633,9 @@ class Handler(BaseHTTPRequestHandler):
     def do_DELETE(self):
         self.route("DELETE")
 
+    def do_PATCH(self):
+        self.route("PATCH")
+
     def route(self, method):
         global STATE
         url = urlparse(self.path)
@@ -822,6 +865,14 @@ class Handler(BaseHTTPRequestHandler):
             if not STATE["request_permission"]:
                 return self.error(403, "Forbidden resource")
             return self.book_requests(method, p[len("book-requests"):].lstrip("/"), q)
+        # shared reading insights: your own sharing setting; the accounts and what each
+        # chose to share (both need the "View user activity" permission)
+        if p.startswith("reading-insights-sharing/") or p == "account-activity" or p.startswith("account-activity/") \
+                or p.startswith("shared-reading-insights/"):
+            if not self.api_key(write=method not in ("GET", "HEAD")):
+                return
+            STATE["seen"].append([method, p])
+            return self.insights(method, p, q)
         if p.startswith("audiobooks/"):
             if not self.api_key(write=method != "GET"):
                 return
@@ -1119,6 +1170,103 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, b["data"], "application/epub+zip" if b["format"] == "epub" else "application/pdf",
                              {"Content-Disposition": 'attachment; filename="%s.%s"' % (b["title"], b["format"])})
         return self.error(404, "Not Found")
+
+    # Main API: shared reading insights ---------------------------------------
+    def insights(self, method, p, q):
+        import datetime, uuid
+        today = datetime.date.today()
+        if p == "reading-insights-sharing/me":
+            if method == "GET":
+                lvl = STATE["my_sharing"]
+                return self.send(200, {"sharingLevel": lvl, "consentedAt": None if lvl == "private" else "2026-11-20T09:00:00.000Z"})
+            if method == "PATCH":
+                d = self.body()
+                if not isinstance(d, dict) or set(d) != {"sharingLevel"} or d["sharingLevel"] not in ("private", "summary", "detailed"):
+                    return self.error(400, "sharingLevel must be one of the following values: private, summary, detailed")
+                STATE["my_sharing"] = d["sharingLevel"]
+                return self.send(200, {"sharingLevel": d["sharingLevel"],
+                                       "consentedAt": None if d["sharingLevel"] == "private" else "2026-11-28T09:00:00.000Z"})
+            return self.error(404, "Not Found")
+        if p.startswith("reading-insights-sharing/"):
+            return self.error(404, "Not Found")
+        if not STATE["activity_permission"]:
+            return self.error(403, "Forbidden resource")
+        if p == "account-activity" and method == "GET":
+            try:
+                page, size = int(q.get("page", 1)), int(q.get("pageSize", 50))
+            except ValueError:
+                return self.error(400, "page must be an integer number")
+            if page < 1 or size < 1 or size > 100:
+                return self.error(400, "pageSize must not be greater than 100")
+            items = [{"id": r["id"], "username": r["username"], "name": r["name"], "active": r["active"], "isSuperuser": r["id"] == 1,
+                      "provisioningMethod": "local", "createdAt": "2026-01-01T00:00:00.000Z", "lastLoginAt": None,
+                      "lastAuthenticatedAt": None, "state": "recent" if r["active"] else "disabled",
+                      "readingInsightsSharingLevel": r["level"]} for r in STATE["readers"]]
+            return self.send(200, {"items": items[(page - 1) * size: page * size], "total": len(items), "page": page, "pageSize": size})
+        m = re.match(r"^shared-reading-insights/(\d+)/(view-sessions|summary|detailed)$", p)
+        if not m:
+            return self.error(404, "Not Found")
+        uid, what = int(m.group(1)), m.group(2)
+        r = next((x for x in STATE["readers"] if x["id"] == uid), None)
+        if what == "view-sessions":
+            if method != "POST":
+                return self.error(404, "Not Found")
+            if not r:
+                return self.error(404, "User not found")
+            if r["level"] == "private":
+                return self.error(403, "This user is not sharing reading insights", "READING_INSIGHTS_PRIVATE")
+            sid = str(uuid.uuid4())
+            expires = time.time() + STATE["session_ttl"]
+            STATE["view_sessions"][sid] = {"subject": uid, "level": r["level"], "expires": expires}
+            STATE["looks"].append([uid, r["level"]])
+            return self.send(201, {"viewSessionId": sid, "sharingLevel": r["level"],
+                                   "expiresAt": time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(expires))})
+        if method != "GET":
+            return self.error(404, "Not Found")
+        try:
+            days = int(q.get("days", 90))
+        except ValueError:
+            return self.error(400, "days must be an integer number")
+        if days < 7 or days > 3650:
+            return self.error(400, "days must not be less than 7")
+        sid = self.headers.get("x-reading-insights-view-session")
+        if not sid:
+            return self.error(400, "Reading insights view session is required", "READING_INSIGHTS_VIEW_SESSION_REQUIRED")
+        vs = STATE["view_sessions"].get(sid)
+        if not vs or vs["subject"] != uid or vs["expires"] <= time.time():
+            return self.error(403, "Reading insights view session is invalid or expired", "READING_INSIGHTS_VIEW_SESSION_INVALID")
+        if not r or r["level"] == "private":
+            return self.error(403, "This user is not sharing reading insights", "READING_INSIGHTS_PRIVATE")
+        level = "detailed" if vs["level"] == "detailed" and r["level"] == "detailed" else "summary"
+        within = sorted(b for b in r["days"] if b < days)
+        if what == "summary":
+            trend = [{"day": (today - datetime.timedelta(days=b)).isoformat(), "readingSeconds": r["days"][b][0], "sessionsCount": r["days"][b][1]}
+                     for b in reversed(within)]
+            total = sum(t["readingSeconds"] for t in trend)
+
+            def share(rows):
+                return [{"name": n, "readingSeconds": total * pc // 100} for n, pc in rows]
+            return self.send(200, {
+                "sharingLevel": level, "periodDays": days, "activeDays": len(trend), "readingSeconds": total,
+                "sessionsCount": sum(t["sessionsCount"] for t in trend),
+                "booksStarted": r.get("started", 0) if days >= 30 else min(1, r.get("started", 0)),
+                "booksCompleted": r.get("completed", 0) if days >= 30 else 0,
+                "formatDistribution": share(r.get("formats", [])), "genreDistribution": share(r.get("genres", [])),
+                "sourceCoverage": [{"source": n, "readingSeconds": total * pc // 100, "sessionsCount": c} for n, pc, c in r.get("sources", [])],
+                "trend": trend})
+        if level != "detailed":
+            return self.error(403, "This user shares summary insights only", "READING_INSIGHTS_SUMMARY_ONLY")
+
+        def books(rows):
+            return [{"bookId": b, "title": t, "readingSeconds": secs, "status": st,
+                     "lastReadAt": (today - datetime.timedelta(days=back)).isoformat() + "T20:00:00.000Z"} for b, t, secs, back, st in rows]
+
+        def ranked(rows):
+            return [{"name": n, "readingSeconds": v} for n, v in rows]
+        return self.send(200, {"sharingLevel": "detailed", "periodDays": days, "recentBooks": books(r.get("recent", [])),
+                               "topBooks": books(r.get("top", [])), "topAuthors": ranked(r.get("authors", [])),
+                               "topGenres": ranked(r.get("topgenres", [])), "topSeries": ranked(r.get("series", [])),
+                               "topNarrators": ranked(r.get("narrators", []))})
 
     # Main API: audiobooks ------------------------------------------------------
     def book_requests(self, method, p, q):

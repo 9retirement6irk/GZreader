@@ -37,6 +37,7 @@ Grimmory's side is in [Library and Catalog](Grimmory-Library) and [Grimmory sync
 | A magazine library: the Catalog's Magazines page, drawn as a magazine stand, and kept off the Books page ([Magazines](Grimmory-Library#magazines)) | yes |
 | Requesting a book or audiobook BookOrbit doesn't have, and seeing what became of it (needs an API key, below) | yes |
 | Home's reading stats widget and the reading stats page, from BookOrbit's numbers ([Home and bookshelves](Home-and-Bookshelves#reading-stats-on-home)) | yes |
+| Friends' reading: the reading stats page's Friends tab, and choosing what you share (needs an API key, [below](#friends-reading)) | yes |
 | Home's recently read from every device, also what isn't on this Kindle ([Home and bookshelves](Home-and-Bookshelves#recently-read-on-every-device)) | yes (audiobooks: with an API key) |
 | Kindles without Wi-Fi (the sync page) | not yet; the server side can be set up now, see [below](#kindles-without-wi-fi-letting-the-sync-page-in) |
 
@@ -116,6 +117,7 @@ One key covers everything GZreader uses a key for. In BookOrbit: **Settings → 
 | Administrator access | **off** | GZreader never needs it |
 | Extra permissions → Devices & Access → **KOReader sync** | tick it to [sign in with just the key](#signing-in-with-just-an-api-key) | lets the key read (or make) your KOReader sync sign-in |
 | Extra permissions → Book Requests → **Request books** | tick it to [request books](#book-requests) from the Kindle | |
+| Extra permissions → **View user activity** | tick it to see [friends' reading](#friends-reading) | your account needs it too: an admin gives it |
 | Every other extra permission | leave unticked | GZreader doesn't use them. Audiobook files download without **Download books**; **Auto-approve requests**, **Download books directly** and **Manage book requests** change what your requests may do in BookOrbit, not what the Kindle can ask |
 
 Which feature needs what:
@@ -128,6 +130,7 @@ Which feature needs what:
 | Adding books to collections and taking them off | Read and write | none |
 | Requesting books, My book requests | Read and write | Request books |
 | Signing in with just the key | Read only when you already have a sync sign-in; Read and write to have one made | KOReader sync |
+| Friends' reading, choosing what you share | Read and write | View user activity (to see friends; choosing what you share needs none) |
 
 A key never gets more than your own account has: if your account can't request books, ticking the box doesn't change that. This is from BookOrbit 3.9's source; if a later BookOrbit refuses something, the Kindle's message says which.
 
@@ -258,6 +261,46 @@ In the other views the page is a list of what you asked for with its state (wait
 - A read-only key lists and downloads, but your place isn't saved.
 - To remove the key from the Kindle, save the box empty. Signing out removes it too.
 - Audiobooks from Plex are separate and still work alongside.
+
+## Friends' reading
+
+BookOrbit (3.9 and later) lets each person choose whether their reading is
+**Private**, shared as a **Summary**, or **Detailed**. GZreader shows the
+reading of the people on your BookOrbit who share it, on the **Friends** tab
+of the reading stats page (tap Home's reading stats widget, then **Friends**).
+
+- **The list** names the people who share, and whether they share a summary
+  or detailed reading. How many keep theirs private is one line under it.
+  Reading the list isn't a look at anyone.
+- **A friend's page**: their reading time, days read, sessions, and books
+  finished and begun, for the last 7, 30 or 90 days or the year (tap a period;
+  with keys, Left and Right). A chart: a bar a day (7 and 30 days), a week
+  (90 days) or a month (the year). The formats, genres and apps they read
+  with. For someone who shares **Detailed**, **Books ›** turns to a second
+  page: what they read lately and most, and their top authors, series,
+  genres and narrators.
+- **Opening a friend's page is a look that BookOrbit records, and the person
+  can see who looked.** GZreader opens one look per friend while the page is
+  open (changing the period or turning to the books page uses the same one;
+  BookOrbit's look lasts 15 minutes), and never looks in the background.
+- **What you share**: the row at the foot of the list. Choose Private,
+  Summary or Detailed; it's the same setting as on BookOrbit's website and
+  changes it there.
+- Nothing about your friends is saved on the Kindle: their numbers are
+  fetched when you open them and forgotten when the page closes.
+
+What it needs:
+
+- In BookOrbit, your account must be allowed to see others' activity: an
+  admin gives it the **View user activity** permission (Settings → Users).
+- Your [API key](#the-api-key-what-to-tick) must have **Read and write**
+  access and **View user activity** ticked. A key made before you had the
+  permission doesn't have it: make a new one.
+- Your friends choose Summary or Detailed for themselves, on BookOrbit's
+  website or on their Kindle.
+
+Without the permission the Friends tab says what's missing. Without an API
+key there is no Friends tab.
 
 ## Kindles without Wi-Fi: letting the sync page in
 
