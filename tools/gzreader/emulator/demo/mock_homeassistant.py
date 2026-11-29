@@ -200,7 +200,8 @@ def render_scents():
             pura = {"i": p, "s": sc[p], "o": ["off", "slot_1", "slot_2"], "in": sc.get("select.%s_diffuser_intensity" % k),
                     "io": ["off", "gentle", "medium", "strong"],
                     "b": [{"n": sc.get("sensor.%s_diffuser_slot_%d_fragrance" % (k, n), "unknown"),
-                           "r": sc.get("sensor.%s_diffuser_slot_%d_fragrance_remaining" % (k, n), "unknown")} for n in (1, 2)]}
+                           "r": sc.get("sensor.%s_diffuser_slot_%d_fragrance_remaining" % (k, n), "unknown"),
+                           "p": "/local/pura/%s-%d.png?v=2" % (k, n), "c": ["#646B51", "#3D3E4D"][n - 1]} for n in (1, 2)]}
         warm = [st("switch.%s_scentsy" % k)] if ("switch.%s_scentsy" % k) in sc else []
         rooms.append({"k": k, "n": k.replace("_", " ").title(), "s": sc["input_text.scent_suggestion_" + k],
                       "lc": "2026-11-29T11:30:03+00:00", "sc": sc.get("input_text.scent_scores_" + k, "unknown"),

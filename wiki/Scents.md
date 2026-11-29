@@ -37,8 +37,8 @@ Scents. It shows only when Home Assistant has something for it, and
   (`light.…candle_warmer…`). `input_text.scent_suggestion_whole_home` is the
   line across the top, `input_button.refresh_scent_suggestions` New picks.
 - **Scripts** it uses when Home Assistant has them:
-  `script.fragrance_feedback` (Wearing it, More like it, Less),
-  `script.scent_feedback` (a room's +1 / −1) and
+  `script.fragrance_feedback` (Wearing it, 👍, 👎),
+  `script.scent_feedback` (a room's 👍 / 👎) and
   `script.scent_apply_suggestion` (Start it). Without them, Wearing it
   writes `Last used` itself and Start it does the pick's own steps; the
   votes need the scripts.
@@ -49,8 +49,8 @@ Along the top, on label tape (only the ones there's something for):
 
 - **Wear**: today's and tonight's bottles on a tray under a mirror, and a
   card for each: name, brand, what it's a dupe of, its main accords, how
-  long it lasts, why it was picked, its stars, **Wearing it**, **+1** /
-  **−1**. Tonight's pick shows only when it was picked today. **Also good**
+  long it lasts, why it was picked, its stars, **Wearing it**, **👍** /
+  **👎**. Tonight's pick shows only when it was picked today. **Also good**
   lists the runner-ups (two taps wears one). **New pick** asks Home
   Assistant for another (two taps).
 - **Shelf**: your bottles in a glass cabinet, with Parfumo's picture once
@@ -59,16 +59,18 @@ Along the top, on label tape (only the ones there's something for):
   **Finished** (bottles checked off the list). **Search** looks through
   names, brands, dupes, notes and accords. A bottle opens its card: notes,
   your own seasons and rule, Parfumo's score, longevity and sillage, the
-  season votes and occasions, **Wearing it**, **More like it**, **Less**
+  season votes and occasions, **Wearing it**, **👍 More like it**, **👎 Less**
   and **Finished it** (two taps), or **Back on the shelf**.
-- **Home**: each room on label tape, its Pura's two pods with how much is
-  left (a tap starts a pod, or stops the running one), its Scentsy warmer
+- **Home**: each room on label tape, its Pura's two pods with Pura's own
+  picture of each and how much is left (in the pod's colour on a colour
+  Kindle; a tap starts a pod, or stops the running one), its Scentsy warmer
   (a tap switches the warmers) and candle lamp, and today's pick on a note
-  with **Start it** and **+1** / **−1**.
+  with **Start it** and **👍** / **👎**.
 - **Stock**: the Pura pods, Scentsy bars and candles as a chest of drawers;
   a **Running low** slip pinned on top (less than ¾ of a pod or bar left);
   the drawer's families as tabs; each scent with **−** count **+**. A tap on
-  a name opens its card: notes, how it feels, the open pod's level, its
+  a name opens its card (a Pura pod with Pura's picture once a diffuser
+  has held it): notes, how it feels, the open pod's level, its
   stars and **Used one up** (two taps: the count goes down, the open pod
   starts at 100%, and the last one is checked off the list). **+ Add** adds
   a scent to the drawer that's open.
@@ -88,7 +90,8 @@ the drawn bottles and accord tabs are in the accord's colour.
 
 Scents asks Home Assistant with the House tab's token, for one small answer
 rendered by Home Assistant's templates and the scent lists. The pictures
-come from Home Assistant's own address (`/local/…`), or from the address on
-the item's `Image:` line. The last answer and the pictures are kept on the
+come from Home Assistant's own address (`/local/…`) or the address on the
+item's `Image:` line (Parfumo's), and a Pura pod's from the address its
+diffuser's sensor gives (Pura's shop). The last answer and the pictures are kept on the
 Kindle (`cache/gzreader-scents.json`, `cache/gzreader-scents/`) and nothing
 of them is written to the log.

@@ -323,11 +323,20 @@ function Win:pictures(round)
     if self.closed or self.picturing or round > 8 then return end
     local lfs = require("libs/libkoreader-lfs")
     local Sc = Scents()
-    local want = {}
-    for _i, b in ipairs(self.m.bottles) do
-        local path = b.image and Sc.picturePath(b.image)
-        if path and not b.done and lfs.attributes(path, "mode") ~= "file" and not (self.no_picture or {})[b.image] then want[#want + 1] = b.image end
+    local want, seen = {}, {}
+    local function need(image)
+        local path = image and Sc.picturePath(image)
+        if path and not seen[image] and lfs.attributes(path, "mode") ~= "file" and not (self.no_picture or {})[image] then
+            seen[image] = true
+            want[#want + 1] = image
+        end
     end
+    -- (the pods in the diffusers first: they're on the Home page)
+    for _i, room in ipairs(self.m.rooms) do
+        for _j, sl in ipairs(room.pura and room.pura.slots or {}) do need(sl.picture) end
+    end
+    for _i, b in ipairs(self.m.bottles) do if not b.done then need(b.image) end end
+    for _i, st in ipairs(self.m.stock.pura or {}) do need(st.picture) end
     if #want == 0 then return end
     local client = self:client()
     self.picturing = true
@@ -560,32 +569,42 @@ function Win:art(bb, key, svg, x, y, w, h)
     if img then bb:alphablitFrom(img, x, y, 0, 0, img:getWidth(), img:getHeight()) end
 end
 
+--- A picture (an address: Parfumo's, Pura's) in a w x h box, centred,
+--- its foot on the box's bottom (`middle`: centred up and down too), when
+--- it's on the Kindle: true; else false (nothing drawn).
+function Win:picture(bb, image, x, y, w, h, middle)
+    local path = image and Scents().picturePath(image)
+    if not path or w <= 0 or h <= 0 or require("libs/libkoreader-lfs").attributes(path, "mode") ~= "file" then return false end
+    local key = path .. "@" .. w .. "x" .. h
+    if self.pics[key] == nil then
+        local ok, img = pcall(function()
+            local RenderImage = require("ui/renderimage")
+            local raw = RenderImage:renderImageFile(path, false)
+            if not raw then return false end
+            local iw, ih = raw:getWidth(), raw:getHeight()
+            local k = math.min(w / iw, h / ih)
+            return RenderImage:scaleBlitBuffer(raw, math.max(1, math.floor(iw * k)), math.max(1, math.floor(ih * k)), true)
+        end)
+        self.pics[key] = ok and img or false
+    end
+    local img = self.pics[key]
+    if not img then return false end
+    local iw, ih = img:getWidth(), img:getHeight()
+    local px, py = x + math.floor((w - iw) / 2), middle and (y + math.floor((h - ih) / 2)) or (y + h - ih)
+    -- (a picture with see-through parts, as Pura's pods: over what's behind it)
+    local t = img.getType and img:getType()
+    if (t == Blitbuffer.TYPE_BBRGB32 or t == Blitbuffer.TYPE_BB8A) and bb.alphablitFrom then
+        bb:alphablitFrom(img, px, py, 0, 0, iw, ih)
+    else
+        bb:blitFrom(img, px, py, 0, 0, iw, ih)
+    end
+    return true
+end
+
 --- A bottle in a w x h box (its foot on the box's bottom): Parfumo's
 --- picture when it's on the Kindle, else a drawn one.
 function Win:bottle(bb, b, x, y, w, h)
-    local Sc = Scents()
-    local path = b and b.image and Sc.picturePath(b.image)
-    local lfs = require("libs/libkoreader-lfs")
-    if path and lfs.attributes(path, "mode") == "file" then
-        local key = path .. "@" .. w .. "x" .. h
-        if self.pics[key] == nil then
-            local ok, img = pcall(function()
-                local RenderImage = require("ui/renderimage")
-                local raw = RenderImage:renderImageFile(path, false)
-                if not raw then return false end
-                local iw, ih = raw:getWidth(), raw:getHeight()
-                local k = math.min(w / iw, h / ih)
-                return RenderImage:scaleBlitBuffer(raw, math.max(1, math.floor(iw * k)), math.max(1, math.floor(ih * k)), true)
-            end)
-            self.pics[key] = ok and img or false
-        end
-        local img = self.pics[key]
-        if img then
-            local iw, ih = img:getWidth(), img:getHeight()
-            bb:blitFrom(img, x + math.floor((w - iw) / 2), y + h - ih, 0, 0, iw, ih)
-            return
-        end
-    end
+    if b and b.image and self:picture(bb, b.image, x, y, w, h) then return end
     local hex = select(2, self:accord(b and b.family))
     local shape = (Shop().draw.hash(b and b.name or "") % 4) + 1
     local bh = h
@@ -822,9 +841,9 @@ function Win:paintPickCard(bb, p, x, y, w, h, today)
             bx = bx + r.w + S(8)
         end
         if self.m.scripts.fragrance_feedback then
-            local up = self:button(bb, "+1", bx, by, bh, { w = S(48) })
+            local up = self:button(bb, "👍", bx, by, bh, { w = S(52), size = 20 })
             self:zone(up, function() return self:act("up", { b = b }, T(_("Noted: more like %1"), b.name)) end)
-            local down = self:button(bb, "−1", up.x + up.w + S(8), by, bh, { w = S(48) })
+            local down = self:button(bb, "👎", up.x + up.w + S(8), by, bh, { w = S(52), size = 20 })
             self:zone(down, function() return self:act("down", { b = b }, T(_("Noted: less like %1"), b.name)) end)
         end
         -- the card's name opens the bottle
@@ -1066,9 +1085,9 @@ function Win:paintBottleCard(bb, body)
             bx = bx + r.w + S(10)
         end
         if self.m.scripts.fragrance_feedback then
-            local up = self:button(bb, _("More like it"), bx, by, bh)
+            local up = self:button(bb, "👍 " .. _("More like it"), bx, by, bh)
             self:zone(up, function() return self:act("up", { b = b }, T(_("Noted: more like %1"), b.name)) end)
-            local dn = self:button(bb, _("Less"), up.x + up.w + S(10), by, bh)
+            local dn = self:button(bb, "👎 " .. _("Less"), up.x + up.w + S(10), by, bh)
             self:zone(dn, function() return self:act("down", { b = b }, T(_("Noted: less like %1"), b.name)) end)
         end
         local key = "finish:" .. b.uid
@@ -1130,23 +1149,35 @@ function Win:paintRoom(bb, room, x, y, w, h)
         for k, sl in ipairs(p.slots) do
             local px = fx + S(12) + (k - 1) * (pod_w + S(12))
             local py = fy + S(10)
-            bb:paintRect(px, py, pod_w, pod_h, Blitbuffer.COLOR_WHITE)
             local left = sl.left or 0
-            fill(bb, self.colour, left <= 20 and View.PAL.low or View.PAL.level, px, py + pod_h - math.floor(pod_h * left / 100), pod_w, math.floor(pod_h * left / 100))
+            local low = left <= 20
+            -- the pod's own colour (Pura's) for its level, on a colour screen
+            local col = low and View.PAL.low or View.PAL.level
+            if self.colour and sl.color and not low then
+                col = { 0.55, { tonumber(sl.color:sub(2, 3), 16), tonumber(sl.color:sub(4, 5), 16), tonumber(sl.color:sub(6, 7), 16) } }
+            end
+            bb:paintRect(px, py, pod_w, pod_h, Blitbuffer.COLOR_WHITE)
+            local bar_h = math.max(S(8), math.floor(pod_h * 0.12))
+            if sl.picture and self:picture(bb, sl.picture, px + S(4), py + S(4), pod_w - S(8), pod_h - bar_h - S(10), true) then
+                -- Pura's picture of the pod, its level in a bar under it
+                local by = py + pod_h - bar_h - S(4)
+                self:bar(bb, px + S(6), by, pod_w - S(12), bar_h, left, low)
+                if self.colour and sl.color and not low then fill(bb, true, col, px + S(6) + 1, by + 1, math.max(0, math.floor((pod_w - S(12)) * left / 100) - 2), bar_h - 2) end
+            else
+                fill(bb, self.colour, col, px, py + pod_h - math.floor(pod_h * left / 100), pod_w, math.floor(pod_h * left / 100))
+            end
             bb:paintBorder(px, py, pod_w, pod_h, sl.on and math.max(3, S(4)) or bw, Blitbuffer.COLOR_BLACK, S(8))
             text(bb, (sl.left and (math.floor(sl.left + 0.5) .. "%") or "") .. (sl.on and (" · " .. _("on")) or ""), face(11), px + math.floor(pod_w / 2), py + pod_h + S(6), { center = true, bold = sl.on })
+            para(bb, sl.name or "—", face(12), px, fy + math.floor(fh * 0.56) + S(4), pod_w, 2)
             self:zone({ x = px, y = py, w = pod_w, h = pod_h + S(24) }, function()
                 return self:act("pod", { room = room, slot = k }, sl.on and T(_("%1: Pura off"), room.name) or T(_("%1: %2"), room.name, sl.name or ""))
             end)
         end
-        local names = {}
-        for _k, sl in ipairs(p.slots) do names[#names + 1] = sl.name or "—" end
         local ny = fy + math.floor(fh * 0.56) + S(4)
-        para(bb, table.concat(names, " · "), face(12), fx, ny, pura_w, 2)
         if p.intensity and p.intensity ~= "off" then
-            text(bb, T(_("Pura · %1"), p.intensity), face(11), fx, ny + S(36), { bold = true, color = D.gray(0.8) })
+            text(bb, T(_("Pura · %1"), p.intensity), face(11), fx, ny + S(38), { bold = true, color = D.gray(0.8) })
         else
-            text(bb, _("PURA"), face(11), fx, ny + S(36), { bold = true, color = D.gray(0.8) })
+            text(bb, _("PURA"), face(11), fx, ny + S(38), { bold = true, color = D.gray(0.8) })
         end
         fx = fx + pura_w + S(12)
     end
@@ -1194,9 +1225,9 @@ function Win:paintRoom(bb, room, x, y, w, h)
         local sr = self:button(bb, _("Start it"), nx + S(10), by, bh, { on = true, size = 13 })
         self:zone(sr, function() return self:act("start", { room = room }, T(_("%1: %2"), room.name, p.name)) end)
         if self.m.scripts.scent_feedback and self.m.lists[p.kind] then
-            local up = self:button(bb, "+1", sr.x + sr.w + S(8), by, bh, { w = S(44), size = 13 })
+            local up = self:button(bb, "👍", sr.x + sr.w + S(8), by, bh, { w = S(48), size = 20 })
             self:zone(up, function() return self:act("vote", { room = room, v = "up" }, T(_("Noted: more %1"), p.name)) end)
-            local dn = self:button(bb, "−1", up.x + up.w + S(8), by, bh, { w = S(44), size = 13 })
+            local dn = self:button(bb, "👎", up.x + up.w + S(8), by, bh, { w = S(48), size = 20 })
             self:zone(dn, function() return self:act("vote", { room = room, v = "down" }, T(_("Noted: less %1"), p.name)) end)
         end
     end
@@ -1321,15 +1352,18 @@ function Win:paintStockRow(bb, s, x, y, w, h)
     text(bb, tostring(s.count), face(20), cnt.x + math.floor(cnt.w / 2), cnt.y + math.floor(cnt.h / 2), { center = true, middle = true, bold = true })
     self:zone(minus, function() return self:act("count", { s = s, n = s.count - 1 }) end)
     self:zone(plus, function() return self:act("count", { s = s, n = s.count + 1 }) end)
-    local tw = minus.x - S(12) - (x + S(12))
-    text(bb, s.name, face(16), x + S(12), y + S(8), { bold = true, max_width = tw })
+    local lx = x + S(12)
+    -- Pura's picture of the pod, when a diffuser has shown it
+    if s.picture and self:picture(bb, s.picture, x + S(6), y + S(4), h - S(8), h - S(8), true) then lx = x + h + S(6) end
+    local tw = minus.x - S(12) - lx
+    text(bb, s.name, face(16), lx, y + S(8), { bold = true, max_width = tw })
     local meta = { s.family }
     if s.stars > 0 then meta[#meta + 1] = T(_("%1/5"), s.stars) end
     local why = Scents().lowWhy(s)
     if s.has_level and s.level < 100 and s.count > 0 then meta[#meta + 1] = T(_("open %1%"), math.floor(s.level + 0.5)) end
     if s.count <= 0 and #s.others > 0 then meta[#meta + 1] = table.concat(s.others, ", ") end
-    text(bb, table.concat(meta, " · "), face(12), x + S(12), y + S(32), { max_width = tw, color = why and nil or D.gray(0.8), bold = why ~= nil })
-    if s.has_level then self:bar(bb, x + S(12), y + h - S(14), math.min(S(140), tw), S(6), s.count > 0 and s.level or 0, why ~= nil) end
+    text(bb, table.concat(meta, " · "), face(12), lx, y + S(32), { max_width = tw, color = why and nil or D.gray(0.8), bold = why ~= nil })
+    if s.has_level then self:bar(bb, lx, y + h - S(14), math.min(S(140), tw), S(6), s.count > 0 and s.level or 0, why ~= nil) end
     self:zone({ x = x, y = y, w = minus.x - x - S(4), h = h }, function() self.open = { kind = "stock", uid = s.uid, list = s.kind }; self.focus = nil; self:redraw(); return true end)
 end
 
@@ -1374,6 +1408,11 @@ function Win:paintStockCard(bb, body)
     y = math.max(y, cnt.y + cnt.h) + S(16)
     bb:paintRect(px, y, pw, math.max(1, S(1)), D.gray(0.5))
     y = y + S(12)
+    -- Pura's picture of the pod, on the right
+    if s.picture then
+        local side = S(150)
+        if self:picture(bb, s.picture, px + pw - side, y, side, side, true) then pw = pw - side - S(14) end
+    end
     if s.notes then y = y + para(bb, s.notes, D.hand(23), px, y, pw, 4) + S(8) end
     if s.feels then y = y + para(bb, T(_("Feels: %1"), s.feels), D.hand(23), px, y, pw, 2) + S(8) end
     if s.season then y = y + para(bb, T(_("Season: %1"), s.season), face(13), px, y, pw, 1, D.gray(0.85)) + S(10) end

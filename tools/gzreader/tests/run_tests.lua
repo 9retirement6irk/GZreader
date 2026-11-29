@@ -2096,6 +2096,13 @@ print("Scents in the House tab: the perfumes you wear and the home's fragrance (
         and main.pura.slots[1].left == 40 and not main.pura.slots[1].on and main.bar == nil and main.lamp == "light.candle_warmer_lamp"
         and main.candle == "input_select.kitchen_candle" and bed.bar.name == "Desert Night" and bed.warmers[1].id == "switch.bedroom_scentsy",
         "Scents: each room: its pick, its Pura's pods and levels, its Scentsy bar and warmer, its candle lamp")
+    local apple1
+    for _i, st in ipairs(m.stock.pura) do if st.name == "Apple Cider" then apple1 = st end end
+    check(main.pura.slots[1].picture == "/local/pura/main_room-1.png?v=2" and main.pura.slots[1].color == "#646B51"
+        and apple1.picture == main.pura.slots[1].picture and apple1.color == "#646B51",
+        "Scents: Pura's picture and colour of each pod, and on the pod in the stock")
+    check(Sc.picturePath("https://cdn.example.com/a/image_13.png?v=1") ~= Sc.picturePath("https://cdn.example.com/b/image_13.png?v=1")
+        and Sc.picturePath("https://cdn.example.com/a/image_13.png?v=1"):match("/image_13%-%x+%.png$"), "Scents: two shops' image_13.png are two pictures on the Kindle")
     check(#m.stock.pura == 3 and #m.stock.scentsy == 1 and #m.stock.candle == 1 and m.stock.pura[1].family <= m.stock.pura[2].family,
         "Scents: the home stock by list, by family")
     local lines = Sc.plateLines(m, "2026-11-20")

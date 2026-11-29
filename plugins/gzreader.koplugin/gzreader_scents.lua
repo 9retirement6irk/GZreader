@@ -74,7 +74,7 @@ Scents.TEMPLATE = [==[
 "sc":{{ states('input_text.scent_scores_' ~ k) | to_json }},
 "pura":{%- if states[p] -%}{"i":{{ p | to_json }},"s":{{ states(p) | to_json }},"o":{{ state_attr(p, 'options') | to_json }},
 "in":{{ states('select.' ~ k ~ '_diffuser_intensity') | to_json }},"io":{{ state_attr('select.' ~ k ~ '_diffuser_intensity', 'options') | to_json }},
-"b":[{%- for n in [1, 2] -%}{%- if not loop.first %},{% endif -%}{"n":{{ states('sensor.' ~ k ~ '_diffuser_slot_' ~ n ~ '_fragrance') | to_json }},"r":{{ states('sensor.' ~ k ~ '_diffuser_slot_' ~ n ~ '_fragrance_remaining') | to_json }}}{%- endfor -%}]}{%- else -%}null{%- endif -%},
+"b":[{%- for n in [1, 2] -%}{%- if not loop.first %},{% endif -%}{"n":{{ states('sensor.' ~ k ~ '_diffuser_slot_' ~ n ~ '_fragrance') | to_json }},"r":{{ states('sensor.' ~ k ~ '_diffuser_slot_' ~ n ~ '_fragrance_remaining') | to_json }},"p":{{ state_attr('sensor.' ~ k ~ '_diffuser_slot_' ~ n ~ '_fragrance', 'entity_picture') | to_json }},"c":{{ state_attr('sensor.' ~ k ~ '_diffuser_slot_' ~ n ~ '_fragrance', 'color') | to_json }}}{%- endfor -%}]}{%- else -%}null{%- endif -%},
 "bar":{{ st('input_select.' ~ k ~ '_scentsy_bar') }},
 "warm":[{%- for w in warm -%}{%- if not loop.first %},{% endif %}{{ st(w) }}{%- endfor -%}],
 "candle":{{ (inarea | select('match', 'input_select\\..*candle') | list + [none])[0] | to_json }},
@@ -375,7 +375,7 @@ end
 --- lists' items ({ [list id] = { items } }). Pure.
 function Scents.model(t, lists)
     t = type(t) == "table" and t or {}
-    local m = { lists = Scents.classify(t.lists), rooms = {}, bottles = {}, stock = {},
+    local m = { lists = Scents.classify(t.lists), rooms = {}, bottles = {}, stock = {}, pod_pictures = {},
         scripts = {}, wear_refresh = str(t.wear_refresh), home_refresh = str(t.home_refresh) }
     for _i, s in ipairs(type(t.scripts) == "table" and t.scripts or {}) do m.scripts[s] = true end
     local function st(o) return type(o) == "table" and o or nil end
@@ -396,7 +396,9 @@ function Scents.model(t, lists)
             for _j, o in ipairs(type(p.io) == "table" and p.io or {}) do if o ~= "off" then room.pura.intensities[#room.pura.intensities + 1] = o end end
             for j, b in ipairs(type(p.b) == "table" and p.b or {}) do
                 local name = not unset(b.n) and b.n ~= "none" and b.n or nil
-                room.pura.slots[j] = { n = j, name = name, left = Scents.lead(b.r), on = p.s == ("slot_" .. j) }
+                local hex = type(b.c) == "string" and b.c:match("^#%x%x%x%x%x%x$") or nil
+                room.pura.slots[j] = { n = j, name = name, left = Scents.lead(b.r), on = p.s == ("slot_" .. j), picture = str(b.p), color = hex }
+                if name and str(b.p) then m.pod_pictures[name:lower()] = { picture = b.p, color = hex } end
             end
         end
         if st(r.bar) and not unset(r.bar.s) and r.bar.s:lower() ~= "none" then room.bar = { id = r.bar.i, name = r.bar.s } end
@@ -429,6 +431,11 @@ function Scents.model(t, lists)
             end)
             m.stock[kind] = items
         end
+    end
+    -- (a Pura pod's picture and colour: Pura's own, from a diffuser that holds it)
+    for _i, s in ipairs(m.stock.pura or {}) do
+        local pp = m.pod_pictures[s.name:lower()]
+        if pp then s.picture, s.color = pp.picture, pp.color end
     end
     return m
 end
@@ -650,13 +657,17 @@ end
 
 function Scents.clearCache() os.remove(Scents.cachePath()) end
 
---- A bottle's picture on the Kindle (downloaded once): its file, or nil.
+--- A picture on the Kindle (downloaded once): its file, or nil. The file
+--- is named after the address (its last part, and a hash of all of it: two
+--- shops' "image_13.png" are two pictures).
 function Scents.picturePath(image)
     if not str(image) then return nil end
-    local name = tostring(image):match("([^/?#]+)%.[%a]+[^/]*$") or tostring(image)
-    name = name:gsub("[^%w%-_]", "_"):sub(1, 80)
-    local ext = tostring(image):lower():match("%.(png)[^/]*$") and "png" or "jpg"
-    return require("datastorage"):getDataDir() .. "/cache/gzreader-scents/" .. name .. "." .. ext
+    image = tostring(image)
+    local h = 5381
+    for i = 1, #image do h = (h * 33 + image:byte(i)) % 2147483647 end
+    local name = (image:match("([^/?#]+)%.%a+[^/]*$") or "picture"):gsub("[^%w%-_]", "_"):sub(1, 60)
+    local ext = image:lower():match("%.(png)[^/]*$") and "png" or "jpg"
+    return require("datastorage"):getDataDir() .. "/cache/gzreader-scents/" .. name .. "-" .. string.format("%x", h) .. "." .. ext
 end
 
 --- The picture's address: on Home Assistant ("/local/…") or the web.
