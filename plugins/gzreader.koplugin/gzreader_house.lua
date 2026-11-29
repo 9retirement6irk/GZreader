@@ -49,6 +49,7 @@ local House = {
     GATHER = 0.7, -- seconds: presses of a level this close together are sent as one (the last)
     HOLD = 4,     -- seconds a level that was set stays as asked before Home Assistant is believed again
     STUCK = 45,   -- seconds after which an answer that never came stops holding its device up
+    SCENTS_EVERY = 600, -- seconds between asking for the Scents (gzreader_scents.lua) while the tab is open
 }
 House.__index = House
 
@@ -75,6 +76,49 @@ function House.client(plugin) return HA():new(store(plugin)) end
 
 --- "Ask before unlocking or opening" (on unless turned off).
 function House.asks(plugin) return store(plugin).ask ~= false end
+
+--- Scents in the House tab (on unless turned off).
+function House.scentsOn(plugin) return store(plugin).scents ~= false end
+
+--- The Scents row: what Scents shows at a glance, or nil (nothing there,
+--- or turned off).
+function House:scentsRow()
+    if not House.scentsOn(self.plugin) or not self.scents then return nil end
+    local Scents = require("gzreader_scents")
+    -- (worked out again only when the Scents changed: the list is made every REFRESH seconds)
+    if self.scents_lines_for ~= self.scents then
+        local m = Scents.model(self.scents.t, self.scents.lists)
+        self.scents_lines = Scents.any(m) and Scents.plateLines(m) or false
+        self.scents_lines_for = self.scents
+    end
+    local lines = self.scents_lines
+    if not lines then return nil end
+    return { text = _("Scents"), mandatory = lines[1], gz_icon = (HA().ROOM_ICON:gsub("room%.svg$", "scent.svg")), gz_scents = { lines = lines }, keep_menu_open = true,
+        callback = function() require("gzreader_scentview").show(self) end }
+end
+
+--- Ask for the Scents now and then (on opening the tab, then every
+--- SCENTS_EVERY seconds); the list drawn again if its row changed.
+function House:refreshScents()
+    if self.scents_fetching or self.closed or not House.scentsOn(self.plugin) then return end
+    -- (the Scents come from a template too: a token that can't render them has none)
+    if store(self.plugin).no_template then return end
+    if self.scents_at and os.time() - self.scents_at < House.SCENTS_EVERY then return end
+    local client = House.client(self.plugin)
+    self.scents_fetching = true
+    Async().run(nil, function() return require("gzreader_scents").fetch(client) end, function(got, err)
+        self.scents_fetching = false
+        self.scents_at = os.time()
+        if self.closed then return end
+        if got then
+            self.scents = got
+            require("gzreader_scents").saveCache(got)
+            self:redraw(true)
+        else
+            Log.info("house: no scents (", tostring(err), ")")
+        end
+    end, "house", { nice = true })
+end
 
 --- No Wi-Fi to reach Home Assistant with: a Kindle 2 or DX, or syncing
 --- through a computer chosen in Settings.
@@ -176,6 +220,11 @@ function House:rootItems()
                 for _j, row in ipairs(rows) do items[#items + 1] = row end
             end
         end
+    end
+    local scents = self:scentsRow()
+    if scents then
+        items[#items + 1] = scents
+        shown_any = true
     end
     if not shown_any then
         items[#items + 1] = { text = _("Nothing to show: every room is hidden, or Home Assistant has no lights, switches or the like."),
@@ -297,6 +346,7 @@ function House:refresh(asked)
             end
             -- (by itself, every REFRESH seconds: drawn only if something changed)
             self:redraw(not asked)
+            if house then self:refreshScents() end
         end, "house")
     end, { reason = "Home Assistant", quiet = not asked })
 end
@@ -770,6 +820,7 @@ function House.show(plugin)
     pcall(function() require("gzreader_tabs").closeOthers(House.TAB_ID) end)
     local self = House.new(plugin)
     self.house = House.client(plugin):isConnected() and HA().loadCache() or nil
+    self.scents = self.house and House.scentsOn(plugin) and require("gzreader_scents").loadCache() or nil
     self.menu = Menu:new{
         title = _("House"), item_table = self:rootItems(), covers_fullscreen = true, is_borderless = true,
         is_popout = false, title_bar_fm_style = true, _gz_navbar_tab_id = House.TAB_ID,
@@ -960,6 +1011,21 @@ function House.settingsItems(plugin)
             help_text = _("Locks, garage doors, gates and doors ask before they're unlocked or opened from the House tab."),
             checked_func = function() return House.asks(plugin) end,
             callback = function() st = store(plugin); st.ask = not House.asks(plugin); plugin:save() end,
+        }
+        items[#items + 1] = {
+            text = _("Scents"), icon_file = icons .. "/scent.svg",
+            help_text = _("A Scents plate in the House tab: the perfumes you wear (what to wear today and tonight, your shelf) and the home's fragrance (each room's Pura, Scentsy warmer and candle, and your stock of pods, bars and candles), from Home Assistant's to-do lists and suggestions. It shows when Home Assistant has them."),
+            checked_func = function() return House.scentsOn(plugin) end,
+            callback = function()
+                st = store(plugin); st.scents = not House.scentsOn(plugin)
+                if st.scents then st.scents = nil end
+                plugin:save()
+                if House.instance and not House.instance.closed then
+                    House.instance.scents_at = nil
+                    if House.scentsOn(plugin) then House.instance:refreshScents() end
+                    House.instance:redraw()
+                end
+            end,
         }
         items[#items + 1] = {
             text = _("Disconnect"),

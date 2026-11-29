@@ -7,6 +7,12 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "House tab: Scents, what to wear today and your home's fragrance, from Home Assistant", text = "The House tab has a Scents plate (a row in the list views) when Home Assistant has perfume or home-scent to-do lists and suggestions (as the Fragrance Cards dashboard cards use). It opens four pages: Wear (today's and tonight's picks on a tray, Wearing it, +1/−1, stars, New pick), Shelf (your bottles in a cabinet with Parfumo's pictures, by accord, Finished, Search, and each bottle's card), Home (each room's Pura pods, Scentsy warmer and candle lamp to switch, and today's pick with Start it) and Stock (pods, bars and candles with − count +, Running low, Used one up, Add). Settings → Accounts and services → House → Scents turns it off." },
+        },
+    },
+    {
         version = "2026.11.29",
         changes = {
             { short = "A game board on Home's shelf: seven games, a theme for each, achievements", text = "An optional game box stands on Home's bookshelf (the setup guide asks; later Settings → Home and tabs → Game board). It has a crossword, word search, word scramble, maze, Bingo, Mosaic (a tile-laying game against the computer) and Mancala. A word game asks which theme to play: Today's paper, the book you're reading or several of your books, the season, a category (28 words each), the dictionary (everyday or harder words, 4,000 each, from Open English WordNet), a bit of everything, or a theme the AI finds. A game you have going asks Continue or Start a new game; achievements and history are kept. On a colour Kindle the games are in colour." },
