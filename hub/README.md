@@ -45,6 +45,8 @@ JSON over HTTPS, under the hub's address.
 - `checkin`'s `vault` answer carries `person` and `box: {epk, wrapped}`, the device's own sealed copy of the person's key, so it can seal and open the list.
 - A database from before this, with readable feeds in it, is scrubbed at start (`paper.scrub`); the devices bring them back sealed.
 
+A person has one library: saving a `grimmory` sign-in removes their `bookorbit` one and the other way round (`ONE_OF` in `server.py`), from the page and from a device alike; for a device the other kind counts as `have`.
+
 `POST /api/v1/vault/item` (a device's token) `{service, label, sealed, replace?}` → `{rev}`: a device that holds its person's key sends one of its own sign-ins, sealed like any item. `409 no_key` before it has been handed the key; `409 have` when the hub already keeps one for that service and `replace` isn't `true`.
 
 ## Shared state: what a person's devices keep the same

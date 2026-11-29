@@ -141,15 +141,51 @@ def main():
         page.fill("#vault-pass2", PASSPHRASE)
         page.click("#vault-open")
         page.wait_for_selector("#vault-lock", timeout=60000)
+        def go(person, category):
+            """Open a person's card (one is shown at a time) at one of its categories."""
+            tab = page.locator('[data-who="%d"]' % person)
+            if tab.count():
+                tab.click()
+            page.locator('.card[data-person="%d"] [data-cat="%s"]' % (person, category)).click()
+
         text = page.inner_text("#vault")
         check("1 device was handed its person's key." in text, "started: the device that had sent a public key is handed its person's key")
-        check("Kitchen Kindle: has the key" in text and "Maya's Kindle: hasn't sent a key yet" in text, "each device's state is shown, with the key's short name")
+        check(page.locator("div.card[data-person]").count() == 1 and page.locator("[data-who]").count() == 2
+              and [c.inner_text().strip() for c in page.locator('.card[data-person="%d"] [data-cat]' % me).all()]
+              == ["Books", "Notes", "Photos", "Recipes", "House", "Calendar", "AI", "Daily paper"],
+              "one person at a time, their connections by category, as on the Kindle's own setup page")
+        go(maya, "books")
+        hers_text = page.inner_text("#vault")
+        go(me, "books")
+        check("Kitchen Kindle: has the key" in page.inner_text("#vault") and "Maya's Kindle: hasn't sent a key yet" in hers_text,
+              "each device's state is shown, with the key's short name")
+
+        # Books: BookOrbit or Grimmory, one or the other
+        panel = page.locator('.card[data-person="%d"] [data-panel="books"]' % me)
+        kinds = [o.get_attribute("value") for o in panel.locator('[data-kind="books"] option').all()]
+        check(kinds == ["bookorbit", "grimmory"] and panel.locator('form[data-service="bookorbit"]').count() == 1 and panel.locator('form[data-service="grimmory"]').count() == 0,
+              "Books asks which kind of library, and shows that kind's form")
+        panel.locator('[data-kind="books"]').select_option("grimmory")
+        check(panel.locator('form[data-service="grimmory"] [name="username"]').count() == 1 and panel.locator('form[data-service="bookorbit"]').count() == 0,
+              "the other kind: its own form in its place")
+        form = panel.locator('form[data-service="grimmory"]')
+        form.locator('[name="server"]').fill("https://books.example.com")
+        form.locator('[name="username"]').fill("will")
+        form.locator('[name="password"]').fill("GRIMMORY-PASSWORD-1")
+        form.get_by_text("Save", exact=True).click()
+        notice("Books (Grimmory) saved for will")
+        panel = page.locator('.card[data-person="%d"] [data-panel="books"]' % me)
+        check(panel.locator('[data-item="grimmory"]').count() == 1 and panel.locator("form").count() == 0 and panel.locator("select").count() == 0
+              and "One library at a time" in panel.inner_text()
+              and "dot on" in page.locator('.card[data-person="%d"] [data-cat="books"] .dot' % me).get_attribute("class")
+              and "dot on" not in page.locator('.card[data-person="%d"] [data-cat="notes"] .dot' % me).get_attribute("class"),
+              "saved: the library is listed, the other kind isn't offered beside it, and Books is marked as kept")
+        panel.locator('[data-item="grimmory"]').get_by_text("Remove", exact=True).click()
+        panel.locator('[data-item="grimmory"]').wait_for(state="detached")
         check(hub.db.vault()["iterations"] == 600000 and hub.db.person_key(me) and hub.db.person_key(maya), "the hub holds the vault's settings and each person's sealed key")
 
         # a sign-in saved for me
-        card = page.locator('.card[data-person="%d"]' % me)
-        card.locator("select").select_option("immich")
-        card.get_by_text("Add a sign-in").click()
+        go(me, "photos")
         form = page.locator('form[data-person="%d"][data-service="immich"]' % me)
         form.locator('[name="server"]').fill("https://photos.example.com")
         form.locator('[name="key"]').fill(SECRET)
@@ -160,7 +196,8 @@ def main():
 
         # the device's side opens exactly what was typed
         got = vault_of(mine["token"])
-        check(got["key"] is not None and len(got["items"]) == 1 and got["items"][0]["rev"] == 1, "the device gets its sealed key and one sealed sign-in")
+        check(got["key"] is not None and len(got["items"]) == 1 and got["items"][0]["rev"] >= 1, "the device gets its sealed key and one sealed sign-in")
+        first_rev = got["items"][0]["rev"]
         opened = page.evaluate(DEVICE_JS, [private, public, got])
         check(opened == {"immich": {"v": 1, "service": "immich", "server": "https://photos.example.com", "key": SECRET}},
               "opened with the device's private key: the address and the key as typed " + json.dumps(opened)[:80])
@@ -190,6 +227,7 @@ def main():
         page.wait_for_selector("#vault-lock", timeout=60000)
 
         # changing it: the address is shown again, the secret never
+        go(me, "photos")
         card = page.locator('.card[data-person="%d"]' % me)
         card.get_by_text("Change", exact=True).click()
         form = page.locator('form[data-person="%d"][data-service="immich"]' % me)
@@ -201,20 +239,19 @@ def main():
         notice("Photos (Immich) saved for will")
         got = vault_of(mine["token"])
         opened = page.evaluate(DEVICE_JS, [private, public, got])
-        check(got["items"][0]["rev"] == 2 and opened["immich"]["key"] == SECRET2, "changed: a higher number, and the device opens the new key")
+        check(got["items"][0]["rev"] == first_rev + 1 and opened["immich"]["key"] == SECRET2, "changed: a higher number, and the device opens the new key")
         _s, seen = Client(port).api("/api/v1/checkin", {"battery": 50}, mine["token"])
-        check(seen["vault"]["rev"] == 2 and seen["vault"]["key"] is True and seen["vault"]["box"]["wrapped"] == got["key"]["wrapped"],
+        check(seen["vault"]["rev"] == first_rev + 1 and seen["vault"]["key"] is True and seen["vault"]["box"]["wrapped"] == got["key"]["wrapped"],
               "the device's next check-in says there's something newer, and carries its sealed copy of the key")
 
         # a device that joins (or sends its key) later
         private2, public2 = page.evaluate(NEW_KEY_JS)
         Client(port).api("/api/v1/checkin", {"pubkey": public2}, hers["token"])
         page.click("#vault-refresh")
-        check(notice("1 device was handed its person's key.") and "Maya's Kindle: has the key" in page.inner_text("#vault"),
+        handed = notice("1 device was handed its person's key.")
+        go(maya, "notes")
+        check(handed and "Maya's Kindle: has the key" in page.inner_text("#vault"),
               "Look for new devices: Maya's device, which has now sent a key, is handed hers")
-        card = page.locator('.card[data-person="%d"]' % maya)
-        card.locator("select").select_option("memos")
-        card.get_by_text("Add a sign-in").click()
         form = page.locator('form[data-person="%d"][data-service="memos"]' % maya)
         form.locator('[name="server"]').fill("memos.example.com")
         form.locator('[name="token"]').fill("MAYAS-MEMOS-TOKEN")
@@ -264,6 +301,7 @@ def main():
             status, sent = Client(port).api("/api/v1/vault/item", {"service": "mealie", "label": "recipes.example.com", "sealed": out.stdout.strip()}, kindle["token"])
             check(out.returncode == 0 and status == 200 and sent.get("rev"), "the Kindle seals one of its own sign-ins and the hub takes it " + (out.stdout + out.stderr)[:120])
             page.click("#vault-refresh")
+            go(me, "recipes")
             line = page.locator('.card[data-person="%d"] [data-item="mealie"]' % me)
             line.wait_for()
             check("recipes.example.com" in line.inner_text(), "the Credentials page lists the sign-in the Kindle sent")
@@ -281,9 +319,7 @@ def main():
             print("  (no luajit or no gzreader_hubvault.lua here: the browser-to-Kindle check was skipped)")
 
         # an AI key: no address, and the model may be left empty
-        card = page.locator('.card[data-person="%d"]' % me)
-        card.locator("select").select_option("ai_claude")
-        card.get_by_text("Add a sign-in").click()
+        go(me, "ai")
         form = page.locator('form[data-person="%d"][data-service="ai_claude"]' % me)
         form.wait_for()
         check(form.locator('[name="server"]').count() == 0 and form.locator('[name="model"]').get_attribute("required") is None
@@ -300,12 +336,10 @@ def main():
         line.wait_for(state="detached")
 
         # a person's own daily paper feeds: typed here, sealed here, and all the hub gets is the sealed list
-        card = page.locator('.card[data-person="%d"]' % me)
-        closed = card.locator('[data-feeds-closed="%d"]' % me)
-        check("none kept here" in closed.inner_text(), "Daily paper feeds: none kept for me yet")
-        closed.get_by_text("Open", exact=True).click()
+        go(me, "paper")
         editor = page.locator('[data-feeds="%d"]' % me)
         editor.wait_for()
+        check("None yet." in editor.inner_text(), "Daily paper feeds: none kept for me yet")
         feed = "https://news.example.com/feed.xml?key=FEED-KEY-7"
         editor.locator("textarea").fill("Local | Town Crier | %s\nexample.org/rss\nnot one\n%s" % (feed, feed))
         editor.get_by_text("Save feeds").click()
@@ -321,9 +355,11 @@ def main():
         check(len(raw) > 1000 and b"FEED-KEY-7" not in raw and b"news.example.com" not in raw and b"Town Crier" not in raw
               and "FEED-KEY-7" not in "\n".join(log) and "news.example.com" not in "\n".join(log),
               "nothing of a feed can be read in the hub's database files or its log: not the address, the site or the name")
-        closed = page.locator('.card[data-person="%d"] [data-feeds-closed="%d"]' % (me, me))
-        check("kept sealed" in closed.inner_text() and "Town Crier" not in page.inner_text("#vault"), "the page shows them only when opened")
-        closed.get_by_text("Open", exact=True).click()
+        go(me, "books")
+        check("Town Crier" not in page.inner_text("#vault")
+              and "dot on" in page.locator('.card[data-person="%d"] [data-cat="paper"] .dot' % me).get_attribute("class"),
+              "the page shows them only in their own section, which is marked as kept")
+        go(me, "paper")
         editor = page.locator('[data-feeds="%d"]' % me)
         editor.wait_for()
         text = editor.inner_text()
@@ -333,7 +369,7 @@ def main():
         editor.locator('[data-feed="1"]').get_by_text("Remove", exact=True).click()
         editor = page.locator('[data-feeds="%d"]' % me)
         editor.get_by_text("Save feeds").click()
-        page.locator('[data-feeds="%d"]' % me).wait_for(state="detached")
+        notice("Feeds saved for will")
         check(hub.db.paper_feeds(me)[1:] == (1, 2), "unticked and removed: saved as a new sealed list")
         if shutil.which("luajit") and os.path.exists(os.path.join(plugin, "gzreader_hubvault.lua")):
             # GZreader's own code, with the Kindle's key pair from above, opens the list this browser sealed
@@ -351,6 +387,7 @@ def main():
                   "GZreader's own code opens the list the browser sealed " + (out.stdout + out.stderr)[:160])
 
         # removing
+        go(me, "photos")
         page.locator('.card[data-person="%d"] [data-item="immich"]' % me).get_by_text("Remove", exact=True).click()
         page.locator('.card[data-person="%d"] [data-item="immich"]' % me).wait_for(state="detached")
         check("stay connected" in notice("Removed from the hub") and vault_of(mine["token"])["items"] == [], "Remove takes the sign-in off the hub")

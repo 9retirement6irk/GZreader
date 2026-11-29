@@ -166,6 +166,15 @@ Photos (Immich), Recipes (Mealie), House (Home Assistant), Calendar
 service with its address and model). Every device of that person picks them
 up, and picks up a change when you make one.
 
+The page shows one person at a time (their names are along the top), and
+that person's connections by category down the side, as the Kindle's own
+setup page has them: Books, Notes, Photos, Recipes, House, Calendar, AI and
+Daily paper. A dot marks a category the hub keeps something for.
+
+**Books is one library.** A device reads from BookOrbit *or* Grimmory, so
+the hub keeps one or the other for a person: Books asks which kind, and
+once one is saved the other isn't offered until you remove it.
+
 An AI key is kept on the device as if it had been typed in Settings →
 Accounts and services → AI; nothing is asked of the service, so a key that
 doesn't work shows when it's first used. A key for an OpenAI-compatible

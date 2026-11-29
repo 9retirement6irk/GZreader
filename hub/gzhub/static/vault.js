@@ -346,17 +346,85 @@
     return box;
   }
 
-  function feedsBlock(person) {
-    var block = el("div", { class: "tools", "data-feeds-closed": person.id }, [
-      el("strong", { text: "Daily paper: their own feeds" }),
-      el("span", { class: "note", text: person.paper_feeds ? "kept sealed" : "none kept here" }),
-      el("button", { class: "plain", text: "Open", on: { click: function () {
-        openFeeds(person).then(function (list) {
-          if (!list) { notice = "Those feeds were sealed with another key and can't be opened here."; render(); return; }
-          block.parentNode.replaceChild(feedsEditor(person, list, block), block);
+  // ---- the page: a person at a time, their connections by category (as the Kindle's own setup page has them) ----
+  // A category's services: one sign-in each. `one`: only one of them at a time (a Kindle has one library).
+  var CATEGORIES = [
+    { id: "books", name: "Books", services: ["bookorbit", "grimmory"], one: true,
+      what: "The library this person's devices read from: BookOrbit or Grimmory, one or the other." },
+    { id: "notes", name: "Notes", services: ["memos"], what: "Memos, for the Notes tab." },
+    { id: "photos", name: "Photos", services: ["immich"], what: "Immich, for sleep-screen pictures." },
+    { id: "recipes", name: "Recipes", services: ["mealie"], what: "Mealie, for the Recipes tab." },
+    { id: "house", name: "House", services: ["homeassistant"], what: "Home Assistant, for the House tab." },
+    { id: "calendar", name: "Calendar", services: ["caldav"], what: "A CalDAV account, for the Calendar tab." },
+    { id: "ai", name: "AI", services: ["ai_claude", "ai_openai"], what: "The AI connection's keys: Claude, or a service that speaks OpenAI's API." },
+    { id: "paper", name: "Daily paper", feeds: true, what: "This person's own news feeds. Whether the paper is on, and GZreader's own feeds, are on the Daily paper page." }
+  ];
+  var shown = { person: null, category: {} };   // which person's card is open, and which category in each
+
+  function itemOf(person, service) {
+    for (var n = 0; n < person.items.length; n += 1) { if (person.items[n].service === service) { return person.items[n]; } }
+    return null;
+  }
+  function categorySet(person, category) {
+    if (category.feeds) { return !!person.paper_feeds; }
+    return category.services.some(function (service) { return !!itemOf(person, service); });
+  }
+
+  function itemLine(person, item, holder) {
+    var line = el("div", { class: "tools", "data-item": item.service }, [
+      el("strong", { text: SERVICES[item.service] ? SERVICES[item.service].name : item.service }),
+      el("span", { class: "note", text: item.label }),
+      el("button", { class: "plain", text: "Change", on: { click: function () {
+        openItem(person, item).then(function (known) { holder.replaceChild(itemForm(person, item.service, known || {}), line); });
+      } } }),
+      el("button", { class: "danger", text: "Remove", on: { click: function () {
+        call("/credentials/item/remove", { person: person.id, service: item.service }).then(refresh).then(function () {
+          notice = "Removed from the hub. Devices already connected stay connected.";
+          render();
         });
-      } } })]);
-    return block;
+      } } })
+    ]);
+    return line;
+  }
+
+  function categoryPanel(person, category) {
+    var panel = el("section", { class: "panel", "data-panel": category.id }, [
+      el("h3", { text: category.name }), el("p", { class: "note", text: category.what })]);
+    if (category.feeds) {
+      var waiting = el("p", { class: "note", text: "Opening…" });
+      panel.appendChild(waiting);
+      openFeeds(person).then(function (list) {
+        if (!waiting.parentNode) { return; }
+        if (!list) { waiting.textContent = "Those feeds were sealed with another key and can't be opened here."; return; }
+        panel.replaceChild(feedsEditor(person, list, waiting), waiting);
+      });
+      return panel;
+    }
+    var have = category.services.filter(function (service) { return !!itemOf(person, service); });
+    var free = category.services.filter(function (service) { return !itemOf(person, service) && SERVICES[service] && state.services.indexOf(service) >= 0; });
+    have.forEach(function (service) { panel.appendChild(itemLine(person, itemOf(person, service), panel)); });
+    if (category.one && have.length) {
+      panel.appendChild(el("p", { class: "note", text: "One library at a time: to use the other kind, remove this one first." }));
+      return panel;
+    }
+    if (free.length === 1) {
+      panel.appendChild(itemForm(person, free[0], null));
+    } else if (free.length > 1) {
+      // (which kind: a choice first, then that kind's form)
+      var holder = el("div", {}, []);
+      var select = el("select", { "aria-label": "Kind", "data-kind": category.id },
+        free.map(function (id) { return el("option", { value: id, text: SERVICES[id].name }); }));
+      var draw = function () {
+        while (holder.firstChild) { holder.removeChild(holder.firstChild); }
+        holder.appendChild(itemForm(person, select.value, null));
+      };
+      select.addEventListener("change", draw);
+      panel.appendChild(el("div", { class: "tools" }, [el("label", { text: "Kind", for: "kind-" + person.id + "-" + category.id }), select]));
+      select.id = "kind-" + person.id + "-" + category.id;
+      panel.appendChild(holder);
+      draw();
+    }
+    return panel;
   }
 
   function personCard(person) {
@@ -372,35 +440,16 @@
       return el("span", { class: "pill", text: device.name + ": " + status });
     });
     parts.push(el("div", { class: "note" }, devices.length ? devices : [document.createTextNode("No devices yet.")]));
-    var list = el("div", { class: "items" });
-    person.items.forEach(function (item) {
-      var line = el("div", { class: "tools", "data-item": item.service }, [
-        el("strong", { text: SERVICES[item.service] ? SERVICES[item.service].name : item.service }),
-        el("span", { class: "note", text: item.label }),
-        el("button", { class: "plain", text: "Change", on: { click: function () {
-          openItem(person, item).then(function (known) { list.replaceChild(itemForm(person, item.service, known || {}), line); });
-        } } }),
-        el("button", { class: "danger", text: "Remove", on: { click: function () {
-          call("/credentials/item/remove", { person: person.id, service: item.service }).then(refresh).then(function () {
-            notice = "Removed from the hub. Devices already connected stay connected.";
-            render();
-          });
-        } } })
-      ]);
-      list.appendChild(line);
-    });
-    parts.push(list);
-    var saved = {};
-    person.items.forEach(function (item) { saved[item.service] = true; });
-    var choices = state.services.filter(function (id) { return SERVICES[id] && !saved[id]; });
-    if (choices.length) {
-      var select = el("select", { "aria-label": "Service" }, choices.map(function (id) { return el("option", { value: id, text: SERVICES[id].name }); }));
-      var adder = el("div", { class: "tools" }, [select, el("button", { class: "plain", text: "Add a sign-in", on: { click: function () {
-        adder.parentNode.replaceChild(itemForm(person, select.value, null), adder);
-      } } })]);
-      parts.push(adder);
-    }
-    parts.push(feedsBlock(person));
+    var current = shown.category[person.id] || CATEGORIES[0].id;
+    var chosen = CATEGORIES[0];
+    var nav = el("nav", { class: "cats", "aria-label": "Connections" }, CATEGORIES.map(function (category) {
+      if (category.id === current) { chosen = category; }
+      return el("button", { type: "button", class: category.id === current ? "cat on" : "cat", "data-cat": category.id,
+                            on: { click: function () { shown.category[person.id] = category.id; render(); } } },
+        [document.createTextNode(category.name), el("span", { class: categorySet(person, category) ? "dot on" : "dot",
+                                                               title: categorySet(person, category) ? "Kept at the hub" : "Nothing kept" })]);
+    }));
+    parts.push(el("div", { class: "layout" }, [nav, categoryPanel(person, chosen)]));
     return el("div", { class: "card", "data-person": person.id }, parts);
   }
 
@@ -412,7 +461,17 @@
         refresh().then(settle).then(function (handed) { if (!handed) { notice = "No device is waiting for a key."; } render(); });
       } } }), document.createTextNode(" "),
       el("button", { class: "plain", id: "vault-lock", text: "Lock", on: { click: function () { window.location.reload(); } } })]));
-    state.people.forEach(function (person) { nodes.push(personCard(person)); });
+    var here = null;
+    state.people.forEach(function (person) { if (person.id === shown.person) { here = person; } });
+    if (!here && state.people.length) { here = state.people[0]; shown.person = here.id; }
+    if (state.people.length > 1) {
+      // one person at a time
+      nodes.push(el("div", { class: "people", role: "tablist", "aria-label": "People" }, state.people.map(function (person) {
+        return el("button", { type: "button", class: person.id === shown.person ? "who on" : "who", "data-who": person.id, role: "tab",
+                              on: { click: function () { shown.person = person.id; render(); } } }, [document.createTextNode(person.name)]);
+      })));
+    }
+    if (here) { nodes.push(personCard(here)); }
     show(nodes);
   }
 
