@@ -970,6 +970,15 @@ check(not daily.enabled and not B.enabled(plugin), "neither: both off")
 print("== what it may not do")
 local function src(name) local f = assert(io.open(PLUGIN .. "/" .. name)); local t = f:read("*a"); f:close(); return t end
 local bsrc, wsrc = src("gzreader_gameboard.lua"), src("gzreader_gamewords.lua")
+do
+    local all = true
+    for _i, page in ipairs({ { "gzreader_gameboardscreen.lua", "GbHome" }, { "gzreader_puzzlescreen.lua", "PzHome" }, { "gzreader_bingoscreen.lua", "BgHome" },
+            { "gzreader_mosaicscreen.lua", "MoHome" }, { "gzreader_mancalascreen.lua", "MaHome" } }) do
+        local t = src(page[1])
+        if not (t:find(page[2] .. ' = { { "Home" } }', 1, true) and t:find("on" .. page[2] .. '() return require("gzreader_tabs").goHome(self)', 1, true)) then all = false end
+    end
+    check(all, "the board and each game answer the Home key: out of them all, to Home")
+end
 check(not bsrc:find("math.random", 1, true) and not wsrc:find("math.random", 1, true), "no Kindle's own random numbers: the same seed, the same puzzles")
 check(not bsrc:find("socket", 1, true) and select(2, bsrc:gsub("AI%.ask%(", "")) == 1, "nothing sent anywhere but the one question to the AI, when asked for")
 check(not bsrc:find("Log%.[a-z]+%([^)]*title") and not bsrc:find('info%([^)]*%.word'), "the log names no book and no word")

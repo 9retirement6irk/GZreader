@@ -174,6 +174,7 @@ local function pageClass()
             local g = Device.input.group
             self.key_events = {
                 MaClose = { { g.Back } },
+                MaHome = { { "Home" } },
                 MaUp = { { "Up" }, event = "MaMove", args = "n" },
                 MaDown = { { "Down" }, event = "MaMove", args = "s" },
                 MaLeft = { { "Left" }, event = "MaMove", args = "w" },
@@ -406,6 +407,9 @@ local function pageClass()
     end
 
     function Page:onMaPress() return self:run(self:focused()) end
+
+    -- (the Home key: out of the game and the board under it, to Home)
+    function Page:onMaHome() return require("gzreader_tabs").goHome(self) end
 
     function Page:onMaClose()
         UIManager:close(self, "full")

@@ -396,6 +396,7 @@ local function pageClass()
             local g = Device.input.group
             self.key_events = {
                 GbClose = { { g.Back } },
+                GbHome = { { "Home" } },
                 GbUp = { { "Up" }, event = "GbMove", args = "n" },
                 GbDown = { { "Down" }, event = "GbMove", args = "s" },
                 GbLeft = { { "Left" }, event = "GbMove", args = "w" },
@@ -933,6 +934,9 @@ local function pageClass()
     end
 
     function Page:onGbPanel() return require("gzreader_dailyscreen").openPanel(self.plugin, "Menu") end
+
+    -- (the Home key: out of the board, and a game opened from it, to Home)
+    function Page:onGbHome() return require("gzreader_tabs").goHome(self) end
 
     function Page:onGbClose()
         UIManager:close(self, "full")

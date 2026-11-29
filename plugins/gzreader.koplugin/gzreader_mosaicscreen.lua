@@ -240,6 +240,7 @@ local function pageClass()
             local g = Device.input.group
             self.key_events = {
                 MoClose = { { g.Back } },
+                MoHome = { { "Home" } },
                 MoUp = { { "Up" }, event = "MoMove", args = "n" },
                 MoDown = { { "Down" }, event = "MoMove", args = "s" },
                 MoLeft = { { "Left" }, event = "MoMove", args = "w" },
@@ -600,6 +601,9 @@ local function pageClass()
     end
 
     function Page:onMoPress() return self:run(self:focused()) end
+
+    -- (the Home key: out of the game and the board under it, to Home)
+    function Page:onMoHome() return require("gzreader_tabs").goHome(self) end
 
     function Page:onMoClose()
         if self.sel and self.keys then return self:choose(self.sel) end
