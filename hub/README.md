@@ -36,7 +36,12 @@ JSON over HTTPS, under the hub's address.
 
 `enrol` and `checkin` also take `pubkey` (the device's P-256 public key, 65 bytes uncompressed, in hex), and `checkin` answers with `vault: {rev, key}` (the newest sign-in's number, and whether the device has been handed its key).
 
-`checkin` also takes `paper: {rev, state?}` and answers `paper: {rev, state?}`: a person's daily paper (`gzhub/paper.py`), `state` = `{enabled, defaults: {<feed id>: bool}, feeds: [{url, name?, topic?, on}]}`. The device's state is taken when `changed` lists `"paper"`, or when the hub has none for that person; otherwise the hub's state goes back whenever the device's `rev` isn't the hub's. Feed addresses are never logged.
+`checkin` also takes `paper: {rev, feeds_rev, key, state?, feeds?, count?}` and answers `paper: {rev, feeds_rev, state?, feeds?}`: a person's daily paper (`gzhub/paper.py`).
+
+- `state` = `{enabled, defaults: {<feed id>: bool}}`, the plain part. The device's is taken when `changed` lists `"paper"`, or when the hub has none for that person; otherwise the hub's goes back whenever the device's `rev` isn't the hub's.
+- `feeds` = the person's own feeds, **sealed** (see "The vault"): the JSON list `[{url, name?, topic?, on}]` under the person's vault key, label `gzhub:paper:<person id>`. The hub can't read it and keeps only it and `count`. It goes the same way under `"paper_feeds"` and `feeds_rev`, and only to and from a device that has been handed the key (`key: true`). The Credentials page writes it with `POST /credentials/paper {person, sealed, count}`.
+- `checkin`'s `vault` answer carries `person` and `box: {epk, wrapped}`, the device's own sealed copy of the person's key, so it can seal and open the list.
+- A database from before this, with readable feeds in it, is scrubbed at start (`paper.scrub`); the devices bring them back sealed.
 
 `POST /api/v1/vault/item` (a device's token) `{service, label, sealed, replace?}` → `{rev}`: a device that holds its person's key sends one of its own sign-ins, sealed like any item. `409 no_key` before it has been handed the key; `409 have` when the hub already keeps one for that service and `replace` isn't `true`.
 

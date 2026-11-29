@@ -10,7 +10,7 @@ import sqlite3
 import threading
 import time
 
-SCHEMA = 4
+SCHEMA = 5
 
 TABLES = """
 CREATE TABLE IF NOT EXISTS users (
@@ -75,6 +75,13 @@ CREATE TABLE IF NOT EXISTS vault_items (
     sealed TEXT NOT NULL,
     rev INTEGER NOT NULL,
     PRIMARY KEY (user_id, service)
+);
+-- a person's own daily paper feeds: sealed under their vault key (gzhub/paper.py), with how many there are
+CREATE TABLE IF NOT EXISTS paper_feeds (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    sealed TEXT NOT NULL,
+    count INTEGER NOT NULL DEFAULT 0,
+    rev INTEGER NOT NULL
 );
 -- the game server (gzhub/games.py)
 CREATE TABLE IF NOT EXISTS game_stats (
@@ -144,6 +151,7 @@ class Database:
         self.conn.row_factory = sqlite3.Row
         self.conn.execute("PRAGMA foreign_keys = ON")
         self.conn.execute("PRAGMA journal_mode = WAL")
+        self.conn.execute("PRAGMA secure_delete = ON")  # (what's removed is overwritten, not left in the file)
         with self.lock:
             self.conn.executescript(TABLES)
             self.conn.execute("PRAGMA user_version = %d" % SCHEMA)
@@ -223,6 +231,19 @@ class Database:
             self.run("INSERT INTO papers (user_id, state, rev) VALUES (?, ?, 1) "
                      "ON CONFLICT(user_id) DO UPDATE SET state = excluded.state, rev = papers.rev + 1", (user_id, state_json))
             return rev + 1
+
+    def paper_feeds(self, user_id):
+        """A person's own feeds as kept: (sealed, count, rev), or (None, 0, 0)."""
+        row = self.one("SELECT sealed, count, rev FROM paper_feeds WHERE user_id = ?", (user_id,))
+        return (row["sealed"], row["count"], row["rev"]) if row else (None, 0, 0)
+
+    def set_paper_feeds(self, user_id, sealed, count):
+        """Keep the sealed list; returns its new rev."""
+        with self.lock:
+            self.run("INSERT INTO paper_feeds (user_id, sealed, count, rev) VALUES (?, ?, ?, 1) "
+                     "ON CONFLICT(user_id) DO UPDATE SET sealed = excluded.sealed, count = excluded.count, rev = paper_feeds.rev + 1",
+                     (user_id, sealed, count))
+            return self.paper_feeds(user_id)[2]
 
     def end_sessions_of(self, user_id):
         self.run("DELETE FROM sessions WHERE user_id = ?", (user_id,))

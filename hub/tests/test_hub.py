@@ -672,14 +672,14 @@ class Vault(HubCase):
         # before it's handed the key: nothing to open, so nothing is sent
         self.assertEqual(vault(), (200, {"person": self.me, "device": dev_id, "key": None, "items": []}))
         _s, seen = kindle.api("/api/v1/checkin", {"battery": 50}, token)
-        self.assertEqual(seen["vault"], {"rev": 1, "key": False})
+        self.assertEqual(seen["vault"], {"rev": 1, "key": False, "person": self.me, "box": None})
         # the browser hands it the key: sealed for exactly the public key it saw
         self.assertEqual(self.call("/credentials/device-key", {"device": dev_id, "pubkey": PUB2, "epk": PUB2, "wrapped": SEALED}), (409, {"error": "key_changed"}))
         self.assertEqual(self.call("/credentials/device-key", {"device": dev_id, "pubkey": PUB, "epk": "nope", "wrapped": SEALED})[0], 400)
         self.assertEqual(self.call("/credentials/device-key", {"device": dev_id, "pubkey": PUB, "epk": PUB2, "wrapped": SEALED})[0], 200)
         self.assertEqual(vault()[1], {"person": self.me, "device": dev_id, "key": {"epk": PUB2, "wrapped": SEALED},
                                       "items": [{"service": "immich", "sealed": "aa" * 80, "rev": 1}]})
-        self.assertEqual(kindle.api("/api/v1/checkin", {}, token)[1]["vault"], {"rev": 1, "key": True})
+        self.assertEqual(kindle.api("/api/v1/checkin", {}, token)[1]["vault"]["key"], True)
         # a changed sign-in shows in the next check-in
         self.call("/credentials/item", {"person": self.me, "service": "immich", "label": "photos.example.com", "sealed": "bb" * 80})
         self.assertEqual(kindle.api("/api/v1/checkin", {}, token)[1]["vault"]["rev"], 2)
@@ -726,7 +726,8 @@ class Vault(HubCase):
         self.assertEqual(send(service="memos", sealed="ab" * 9000)[0], 400)
         self.assertEqual(Client(self.port).api("/api/v1/vault/item", {"service": "memos", "sealed": SEALED}, "gzh_nobody")[0], 401)
         # the person's other devices are told there's something newer; another person's device can't put it there
-        self.assertEqual(Client(self.port).api("/api/v1/checkin", {"battery": 5}, token)[1]["vault"], {"rev": 2, "key": True})
+        self.assertEqual(Client(self.port).api("/api/v1/checkin", {"battery": 5}, token)[1]["vault"],
+                         {"rev": 2, "key": True, "person": self.me, "box": {"epk": PUB, "wrapped": SEALED}})
         text = "\n".join(self.log)
         self.assertIn("vault: a sign-in was sent by a device (immich)", text)
         self.assertNotIn(SEALED, text)
@@ -743,9 +744,10 @@ class Vault(HubCase):
 
 
 class DailyPaper(HubCase):
-    """Each person's daily paper feeds: set at the hub or on a device, the same on all of that person's devices."""
+    """Each person's daily paper: set at the hub or on a device, the same on all of that person's devices. Their own feeds only ever sealed."""
 
-    FEED = "https://news.example.com/feed.xml?key=FEED-KEY-1"
+    FEEDS = "f0" * 80   # (shaped like a sealed list of feeds: the hub can't tell what's in it)
+    FEEDS2 = "f1" * 90
 
     def setUp(self):
         super().setUp()
@@ -760,6 +762,20 @@ class DailyPaper(HubCase):
         fields["csrf"] = client.csrf()
         return client.post(path, fields)
 
+    def call(self, path, body):
+        headers = {"Content-Type": "application/json", "X-CSRF-Token": self.web.csrf()}
+        status, text, _h = self.web.request("POST", path, body=body, headers=headers)
+        return status, (json.loads(text) if text.startswith("{") else text)
+
+    def with_key(self, token):
+        """A device that has been handed its person's key (as the Credentials page does)."""
+        dev = self.hub.db.device_by_token(token)["id"]
+        if not self.hub.db.vault():
+            self.call("/credentials/start", {"salt": "0a" * 16, "iterations": 600000, "proof": "5e" * 39})
+            self.call("/credentials/person-key", {"person": self.me, "wrapped": SEALED})
+        Client(self.port).api("/api/v1/checkin", {"pubkey": PUB}, token)
+        self.assertEqual(self.call("/credentials/device-key", {"device": dev, "pubkey": PUB, "epk": PUB, "wrapped": SEALED})[0], 200)
+
     def test_the_built_in_feeds_are_gzreaders(self):
         here = os.path.dirname(os.path.abspath(__file__))
         with open(os.path.join(here, "..", "..", "plugins", "gzreader.koplugin", "gzreader_daily.lua"), encoding="utf-8") as handle:
@@ -768,30 +784,18 @@ class DailyPaper(HubCase):
         block = block[:block.index("\n}\n")]
         theirs = []
         for line in block.splitlines():
-            match = re.search(r'id = "([^"]+)", topic = "([^"]+)", name = "([^"]+)", url = "([^"]+)"(, off = true)?', line)
+            match = re.search(r'id = "([^"]+)", topic = "([^"]+)", name = "([^"]+)", url = "https?://([^/"]+)[^"]*"(, off = true)?', line)
             if match:
-                theirs.append((match.group(1), match.group(2), match.group(3), paper.site(match.group(4)), bool(match.group(5))))
+                site = re.sub(r"^feeds?\.", "", re.sub(r"^www\.", "", match.group(4)))
+                theirs.append((match.group(1), match.group(2), match.group(3), site, bool(match.group(5))))
         self.assertGreater(len(theirs), 10)
         self.assertEqual(theirs, paper.DEFAULT_FEEDS)
         self.assertEqual(paper.MAX_FEEDS, int(re.search(r"MAX_FEEDS = (\d+)", lua).group(1)))
 
-    def test_addresses(self):
-        self.assertEqual(paper.normalize_url(" example.com/feed "), "https://example.com/feed")
-        self.assertEqual(paper.normalize_url("feed://example.com/a"), "https://example.com/a")
-        self.assertEqual(paper.normalize_url("feed:https://example.com/a"), "https://example.com/a")
-        for bad in ("", "nothing", "ftp://example.com/a", "https://exa mple.com/a", "javascript:alert(1)", "https://example.com/" + "a" * 600, None, 7):
-            self.assertIsNone(paper.normalize_url(bad), bad)
-        self.assertEqual(paper.site("https://www.example.com:8443/x"), "example.com")
-        self.assertEqual(paper.site("https://feeds.example.com/x"), "example.com")
-        entries, bad = paper.parse_lines("# mine\nexample.com/a\nNews | https://example.com/b\nWorld | Paper | example.com/c\nnot an address\n")
-        self.assertEqual((entries, bad), ([{"url": "https://example.com/a", "on": True}, {"url": "https://example.com/b", "on": True, "name": "News"},
-                                           {"url": "https://example.com/c", "on": True, "name": "Paper", "topic": "World"}], 1))
+    def test_the_plain_part_is_kept_to_shape(self):
         self.assertIsNone(paper.clean("x"))
-        cleaned = paper.clean({"enabled": 1, "defaults": {"ars": False, "BAD ID": True, "hn": "yes"},
-                               "feeds": [{"url": "example.com/a", "name": "A\nB", "on": False}, {"url": "example.com/a"}, {"url": "x"}, "y"] + [{"url": "example.com/%d" % n} for n in range(40)]})
-        self.assertEqual((cleaned["enabled"], cleaned["defaults"]), (False, {"ars": False}))
-        self.assertEqual(cleaned["feeds"][0], {"url": "https://example.com/a", "on": False, "name": "A B"})
-        self.assertEqual(len(cleaned["feeds"]), paper.MAX_FEEDS)
+        cleaned = paper.clean({"enabled": 1, "defaults": {"ars": False, "BAD ID": True, "hn": "yes"}, "feeds": [{"url": "https://example.com/a?key=K"}]})
+        self.assertEqual(cleaned, {"enabled": False, "defaults": {"ars": False}})  # (no feeds: never readable here)
 
     def test_the_page(self):
         status, text, headers = self.web.get("/paper")
@@ -802,101 +806,134 @@ class DailyPaper(HubCase):
         self.assertIn('name="d_bbc-world" value="1" checked', text)
         self.assertIn('name="d_hn" value="1">', text)  # (there to tick on)
         self.assertNotIn('name="enabled" value="1" checked', text)
-        # switched on, one of GZreader's own unticked, one ticked on
+        self.assertNotIn("<textarea", text)  # (their own feeds aren't typed into this page)
+        self.assertIn('on the <a href="/credentials">Credentials</a> page', text)
         base = "/paper/%d" % self.me
         ticks = {"d_" + f[0]: "1" for f in paper.DEFAULT_FEEDS if not f[4]}
         del ticks["d_ars"]
-        status, text, _h = self.form(base + "/save", enabled="1", count="0", d_hn="1", **ticks)
+        status, text, _h = self.form(base + "/save", enabled="1", d_hn="1", **ticks)
         self.assertEqual(status, 200)
         self.assertIn("Saved. will&#x27;s devices take it at their next check-in.", text)
         self.assertIn('name="enabled" value="1" checked', text)
         self.assertIn('name="d_ars" value="1">', text)
         self.assertIn('name="d_hn" value="1" checked', text)
         self.assertIn("Kept here, and on their devices.", text)
-        # their own feeds: shown by name and site, never the address
-        status, text, _h = self.form(base + "/add", feeds="Local | Town Crier | %s\nexample.org/rss\nnot one\n%s" % (self.FEED, self.FEED))
-        self.assertIn("2 feeds added, 2 lines not", text)
-        self.assertIn("Town Crier", text)
-        self.assertIn("news.example.com · Local", text)
-        self.assertIn("example.org · Your feeds", text)
-        self.assertNotIn("FEED-KEY-1", text)
-        self.assertNotIn("news.example.com/feed", text)
-        state, rev = self.hub.db.paper(self.me)
-        self.assertEqual((rev, json.loads(state)["feeds"][0]["url"]), (2, self.FEED))
-        # unticked; a page that's out of date changes no ticks and removes nothing
-        self.form(base + "/save", enabled="1", count="2", f_2="1")
-        self.assertEqual([f["on"] for f in json.loads(self.hub.db.paper(self.me)[0])["feeds"]], [False, True])
-        self.form(base + "/save", enabled="1", count="1", f_1="1")
-        self.assertEqual([f["on"] for f in json.loads(self.hub.db.paper(self.me)[0])["feeds"]], [False, True])
-        self.assertEqual(self.form(base + "/remove", n="1", count="5")[0], 400)
-        self.assertEqual(self.form(base + "/remove", n="1", count="2")[0], 200)
-        self.assertEqual([f["url"] for f in json.loads(self.hub.db.paper(self.me)[0])["feeds"]], ["https://example.org/rss"])
-        # saving the same again isn't a change
+        self.assertIn("None of their own feeds here.", text)
         before = self.hub.db.paper(self.me)[1]
-        self.form(base + "/save", enabled="1", count="1", f_1="1")
-        self.form(base + "/save", enabled="1", count="1", f_1="1")
+        self.form(base + "/save", enabled="1", d_hn="1", **ticks)  # (the same again isn't a change)
         self.assertEqual(self.hub.db.paper(self.me)[1], before)
-        # at most 24
-        self.form(base + "/add", feeds="\n".join("example.com/%d" % n for n in range(40)))
-        self.assertEqual(len(json.loads(self.hub.db.paper(self.me)[0])["feeds"]), paper.MAX_FEEDS)
         self.assertEqual(self.web.post(base + "/save", {"enabled": "1"})[0], 403)  # (no form token)
         self.assertEqual(self.form("/paper/999/save", enabled="1")[0], 404)
+        for gone in ("/add", "/remove"):
+            self.assertEqual(self.form(base + gone, feeds="https://example.com/a", n="1", count="1")[0], 404)
 
-    def test_devices_take_it_and_bring_it(self):
+    def test_their_own_feeds_are_only_ever_sealed(self):
+        # from the Credentials page: a sealed blob and how many, nothing else
+        self.assertEqual(self.call("/credentials/paper", {"person": self.me, "sealed": self.FEEDS, "count": 2})[0], 409)  # (no vault yet)
+        self.call("/credentials/start", {"salt": "0a" * 16, "iterations": 600000, "proof": "5e" * 39})
+        self.assertEqual(self.call("/credentials/paper", {"person": self.me, "sealed": self.FEEDS, "count": 2})[0], 400)  # (no key for this person yet)
+        self.call("/credentials/person-key", {"person": self.me, "wrapped": SEALED})
+        self.assertEqual(self.call("/credentials/paper", {"person": self.me, "sealed": self.FEEDS, "count": 2}), (200, {"rev": 1}))
+        for bad in ({"person": self.me, "sealed": "not hex", "count": 1}, {"person": self.me, "sealed": self.FEEDS, "count": 99},
+                    {"person": self.me, "sealed": "ab" * 30000, "count": 1}, {"person": 999, "sealed": self.FEEDS, "count": 1},
+                    {"person": self.me, "sealed": self.FEEDS}):
+            self.assertEqual(self.call("/credentials/paper", bad)[0], 400, bad)
+        _s, state, _h = self.web.get("/credentials/data")
+        self.assertEqual(json.loads(state)["people"][0]["paper_feeds"], self.FEEDS)
+        self.assertIn("2 of their own feeds, sealed.", self.web.get("/paper")[1])
+        # a member can't reach it
+        self.form("/people/add", username="maya", display_name="Maya", password="another long password")
+        member = Client(self.port)
+        member.post("/login", {"username": "maya", "password": "another long password"})
+        status, _t, _h = member.request("POST", "/credentials/paper", body={"person": self.me, "sealed": self.FEEDS2, "count": 1},
+                                        headers={"Content-Type": "application/json", "X-CSRF-Token": member.csrf()})
+        self.assertEqual(status, 404)
+        self.assertIn("ask a manager", member.get("/paper")[1])
+        # devices: only one that holds the key gets the sealed list, or may put one there
+        token = self.enrol()[1]["token"]
+        got = self.checkin(token, paper={"rev": 0, "feeds_rev": 0, "key": False})["paper"]
+        self.assertEqual(got, {"rev": 0, "feeds_rev": 1})
+        self.assertEqual(self.checkin(token, paper={"rev": 0, "feeds_rev": 0, "key": True, "feeds": self.FEEDS2, "count": 1}, changed=["paper_feeds"])["paper"],
+                         {"rev": 0, "feeds_rev": 1})
+        self.assertEqual(self.hub.db.paper_feeds(self.me), (self.FEEDS, 2, 1))
+        self.with_key(token)
+        vault = self.checkin(token)["vault"]
+        self.assertEqual((vault["key"], vault["person"], vault["box"]), (True, self.me, {"epk": PUB, "wrapped": SEALED}))
+        self.assertEqual(self.checkin(token, paper={"rev": 0, "feeds_rev": 0, "key": True})["paper"], {"rev": 0, "feeds_rev": 1, "feeds": self.FEEDS})
+        self.assertEqual(self.checkin(token, paper={"rev": 0, "feeds_rev": 1, "key": True})["paper"], {"rev": 0, "feeds_rev": 1})
+        # never set up with the hub's (feeds_rev 0) but bringing its own: the hub's stand
+        self.assertEqual(self.checkin(token, paper={"rev": 0, "feeds_rev": 0, "key": True, "feeds": self.FEEDS2, "count": 1})["paper"]["feeds"], self.FEEDS)
+        # changed on the device: taken, and the person's other device gets it
+        self.assertEqual(self.checkin(token, paper={"rev": 0, "feeds_rev": 1, "key": True, "feeds": self.FEEDS2, "count": 1}, changed=["paper_feeds"])["paper"],
+                         {"rev": 0, "feeds_rev": 2})
+        self.assertEqual(self.hub.db.paper_feeds(self.me), (self.FEEDS2, 1, 2))
+        other = self.enrol()[1]["token"]
+        self.with_key(other)
+        self.assertEqual(self.checkin(other, paper={"rev": 0, "feeds_rev": 0, "key": True})["paper"]["feeds"], self.FEEDS2)
+        self.assertEqual(self.checkin(token, paper={"rev": 0, "feeds_rev": 2, "key": True, "feeds": "zz", "count": 1}, changed=["paper_feeds"])["paper"]["feeds_rev"], 2)
+        # nothing of it in the log, and nothing readable in the database
+        text = "\n".join(self.log)
+        self.assertIn("paper: a person's own feeds were changed at the hub", text)
+        self.assertNotIn(self.FEEDS, text)
+        self.assertNotIn(self.FEEDS2, text)
+
+    def test_a_hub_with_no_feeds_takes_a_devices(self):
+        token = self.enrol()[1]["token"]
+        self.with_key(token)
+        self.assertEqual(self.checkin(token, paper={"rev": 0, "feeds_rev": 0, "key": True, "feeds": self.FEEDS, "count": 3})["paper"], {"rev": 0, "feeds_rev": 1})
+        self.assertEqual(self.hub.db.paper_feeds(self.me), (self.FEEDS, 3, 1))
+
+    def test_the_plain_part_both_ways(self):
         token = self.enrol()[1]["token"]
         other = self.enrol()[1]["token"]
-        old = self.checkin(token, battery=50)
-        self.assertNotIn("paper", old)  # (a GZreader from before this)
-        self.assertEqual(self.checkin(token, paper={"rev": 0})["paper"], {"rev": 0})
+        self.assertNotIn("paper", self.checkin(token, battery=50))  # (a GZreader from before this)
+        self.assertEqual(self.checkin(token, paper={"rev": 0})["paper"], {"rev": 0, "feeds_rev": 0})
         # a Kindle that was set up before it joined: the hub has none, so it brings its own
-        mine = {"enabled": True, "defaults": {"ars": False}, "feeds": [{"url": self.FEED, "name": "Town Crier", "on": True}]}
-        self.assertEqual(self.checkin(token, paper={"rev": 0, "state": mine})["paper"], {"rev": 1})
-        self.assertEqual(self.checkin(token, paper={"rev": 1})["paper"], {"rev": 1})
-        # the person's other device, also set up before: the hub's stands, its own isn't taken
-        theirs = {"enabled": False, "defaults": {}, "feeds": [{"url": "https://example.org/other", "on": True}]}
-        got = self.checkin(other, paper={"rev": 0, "state": theirs})["paper"]
-        self.assertEqual(got, {"rev": 1, "state": mine})
+        mine = {"enabled": True, "defaults": {"ars": False}}
+        self.assertEqual(self.checkin(token, paper={"rev": 0, "state": dict(mine, feeds=[{"url": "https://news.example.com/a?key=FEED-KEY-1"}])})["paper"]["rev"], 1)
+        self.assertNotIn("FEED-KEY-1", self.hub.db.paper(self.me)[0])  # (readable feeds a device might send are dropped)
+        # the person's other device, also set up before: the hub's stands
+        self.assertEqual(self.checkin(other, paper={"rev": 0, "state": {"enabled": False, "defaults": {}}})["paper"], {"rev": 1, "state": mine, "feeds_rev": 0})
         # changed on a device: the hub takes it, the other device gets it
-        mine["feeds"].append({"url": "https://example.org/rss", "on": False})
-        self.assertEqual(self.checkin(other, paper={"rev": 1, "state": mine}, changed=["paper"])["paper"], {"rev": 2})
-        self.assertEqual(self.checkin(token, paper={"rev": 1})["paper"], {"rev": 2, "state": mine})
-        # … not without saying so, and not something that isn't a paper
-        self.assertEqual(self.checkin(token, paper={"rev": 2, "state": theirs})["paper"], {"rev": 2})
-        self.assertEqual(self.checkin(token, paper={"rev": 2, "state": "x"}, changed=["paper"])["paper"], {"rev": 2})
+        mine["defaults"]["hn"] = True
+        self.assertEqual(self.checkin(other, paper={"rev": 1, "state": mine}, changed=["paper"])["paper"]["rev"], 2)
+        self.assertEqual(self.checkin(token, paper={"rev": 1})["paper"], {"rev": 2, "state": mine, "feeds_rev": 0})
+        self.assertEqual(self.checkin(token, paper={"rev": 2, "state": {"enabled": False}})["paper"]["rev"], 2)  # (not without saying so)
+        self.assertEqual(self.checkin(token, paper={"rev": 2, "state": "x"}, changed=["paper"])["paper"]["rev"], 2)
         # changed at the hub: both get it
-        self.form("/paper/%d/save" % self.me, count="2", f_1="1", f_2="1")
+        self.form("/paper/%d/save" % self.me, d_nasa="1")
         got = self.checkin(token, paper={"rev": 2})["paper"]
-        self.assertEqual((got["rev"], got["state"]["enabled"], [f["on"] for f in got["state"]["feeds"]]), (3, False, [True, True]))
-        self.assertEqual(got["state"]["defaults"]["ars"], False)
+        self.assertEqual((got["rev"], got["state"]["enabled"], got["state"]["defaults"]["nasa"], got["state"]["defaults"]["ars"]), (3, False, True, False))
         self.assertEqual(self.checkin(other, paper={"rev": 2})["paper"]["rev"], 3)
-        # nothing of it in the log
-        text = "\n".join(self.log)
-        self.assertIn("paper: a person's daily paper was changed at the hub", text)
-        for secret in ("FEED-KEY-1", "news.example.com", "example.org", "Town Crier"):
-            self.assertNotIn(secret, text)
+
+    def test_readable_feeds_from_an_earlier_hub_are_scrubbed(self):
+        old = json.dumps({"enabled": True, "defaults": {"ars": False}, "feeds": [{"url": "https://news.example.com/a?key=FEED-KEY-1", "on": True}]})
+        self.hub.db.run("INSERT INTO papers (user_id, state, rev) VALUES (?, ?, 4)", (self.me, old))
+        paper.scrub(self.hub.db)
+        state, rev = self.hub.db.paper(self.me)
+        self.assertEqual((json.loads(state), rev), ({"enabled": True, "defaults": {"ars": False}}, 5))
+        self.hub.db.conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        with open(self.hub.config.db_path, "rb") as handle:
+            self.assertNotIn(b"FEED-KEY-1", handle.read())
 
     def test_each_person_their_own(self):
         self.form("/people/add", username="maya", display_name="Maya", password="another long password")
         maya = self.hub.db.user_by_name("maya")["id"]
-        text = self.web.get("/paper")[1]
-        self.assertIn('id="paper-%d"' % maya, text)
-        self.form("/paper/%d/add" % maya, feeds=self.FEED)
+        self.assertIn('id="paper-%d"' % maya, self.web.get("/paper")[1])
+        self.form("/paper/%d/save" % maya, enabled="1")
         _s, text, _h = self.web.post("/devices/add", {"csrf": self.web.csrf(), "person": str(maya)})
         hers = self.enrol(re.search(r'class="code">([A-Z0-9-]+)<', text).group(1))[1]["token"]
         mine = self.enrol()[1]["token"]
-        self.assertEqual(self.checkin(hers, paper={"rev": 0})["paper"]["state"]["feeds"][0]["url"], self.FEED)
-        self.assertEqual(self.checkin(mine, paper={"rev": 0})["paper"], {"rev": 0})
-        # a member sees and changes only their own
+        self.assertEqual(self.checkin(hers, paper={"rev": 0})["paper"]["state"]["enabled"], True)
+        self.assertEqual(self.checkin(mine, paper={"rev": 0})["paper"], {"rev": 0, "feeds_rev": 0})
         member = Client(self.port)
         member.post("/login", {"username": "maya", "password": "another long password"})
         text = member.get("/paper")[1]
         self.assertIn('id="paper-%d"' % maya, text)
         self.assertNotIn('id="paper-%d"' % self.me, text)
-        self.assertIn('href="/paper">Daily paper', text)
         self.assertEqual(self.form("/paper/%d/save" % self.me, client=member, enabled="1")[0], 404)
         self.assertEqual(self.hub.db.paper(self.me), (None, 0))
-        self.assertEqual(self.form("/paper/%d/save" % maya, client=member, enabled="1", count="1", f_1="1")[0], 200)
-        # removed with the person
+        self.assertEqual(self.form("/paper/%d/save" % maya, client=member)[0], 200)
         self.form("/people/%d/remove" % maya)
         self.assertEqual(self.hub.db.paper(maya), (None, 0))
 

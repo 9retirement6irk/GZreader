@@ -189,30 +189,41 @@ own before you unlock. Each device's key has a short name (like
 the two match, the key is the device's own. The page needs HTTPS (or
 localhost): browsers only offer the encryption there.
 
-## Daily paper: the same feeds on all of a person's devices
+## Daily paper: the same paper on all of a person's devices
 
 The hub's **Daily paper** page has, for each person (a member sees their
-own): whether the [daily paper](Daily-Paper) is on, which of GZreader's own
-feeds are ticked, and their own feeds. Add feeds by pasting them, one a
-line: an address, `Name | address` or `Section | Name | address` (24 at
-most).
+own): whether the [daily paper](Daily-Paper) is on, and which of GZreader's
+own feeds are ticked.
+
+**A person's own feeds are kept sealed.** A feed's address can carry a key,
+so the hub treats the list of a person's own feeds like a sign-in: it's
+encrypted with that person's key before it reaches the hub, and the hub
+stores it but can't read it. Not the addresses, not the sites, not the
+names; it only knows how many there are. So:
+
+- a manager adds, unticks and removes them on the **Credentials** page
+  (the one with the vault passphrase), under each person: *Daily paper:
+  their own feeds* → **Open**. Paste feeds one a line: an address,
+  `Name | address` or `Section | Name | address` (24 at most);
+- on a device they're changed as always (Settings, the setup page, a
+  `feeds.txt`);
+- a device shares its own feeds with the hub only once it has been handed
+  its person's key (unlock the Credentials page once after it joins). Until
+  then its own feeds stay on it, and only on/off and the ticks are shared.
+
+How changes travel:
 
 - A change at the hub reaches each of that person's devices at its next
-  check-in, and today's paper is made again from the new feeds.
-- A change on a device (Settings, the setup page, a `feeds.txt`) goes to
-  the hub at its next check-in and from there to their other devices. If
-  both changed, the device's change wins.
+  check-in, and today's paper is made again.
+- A change on a device goes to the hub at its next check-in and from there
+  to their other devices. If both changed, the device's change wins.
 - A Kindle that already had a paper when it joined brings it to the hub,
   if the hub has none for that person yet. If the hub already has one, the
   hub's replaces the device's.
 - Only these are shared. Pictures, whole stories, the weather box, the AI
   edition and where the paper shows stay each device's own.
 
-A feed's address can carry a key, so the page shows one of your own feeds
-by its name and site and never shows the address again. The hub does keep
-the addresses, readable, in its database (it has to hand them to the
-devices), and never writes them to its log. Kindles without Wi-Fi have no
-part in this.
+Kindles without Wi-Fi have no part in this.
 
 ## Games: the hub as a game server
 
@@ -271,8 +282,8 @@ if both changed, the device's own change wins.
   provider), and for a password account a salted scrypt hash.
 - Devices: name, model, GZreader version, battery, last check-in, the list
   of connected accounts as above, the update switch.
-- Each person's daily paper: on or off, the ticks, and the addresses of
-  their own feeds (readable: see above).
+- Each person's daily paper: on or off and the ticks. Their own feeds
+  only as a sealed list it can't read, and how many there are.
 - Games: each person's game totals, messages between people, and the moves
   of their games (readable; never in the log).
 - Sign-in cookies, device tokens and enrolment codes only as SHA-256

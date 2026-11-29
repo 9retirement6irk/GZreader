@@ -25,6 +25,16 @@ elseif what == "open" then
         local opened = Vault.openItem(key, person, { service = item:match('"service": ?"([%w_]+)"'), sealed = item:match('"sealed": ?"(%x+)"') })
         print(opened and opened.text or "NOT OPENED")
     end
+elseif what == "feeds" then
+    -- <private> <public> <vault file> <file with the sealed list> -> the list's JSON text, opened with the person's key
+    local priv, pub = arg[3], arg[4]
+    local f = assert(io.open(arg[5])); local text = f:read("*a"); f:close()
+    local device, person = text:match('"device": ?(%d+)'), text:match('"person": ?(%d+)')
+    local key = Vault.openKey(priv, pub, { epk = text:match('"epk": ?"(%x+)"'), wrapped = text:match('"wrapped": ?"(%x+)"') }, device)
+    if not key then print("NO KEY"); os.exit(1) end
+    local s = assert(io.open(arg[6])); local sealed = s:read("*a"):gsub("%s+", ""); s:close()
+    local plain = require("gzreader_spake").open(key, sealed, "gzhub:paper:" .. person)
+    print(plain or "NOT OPENED")
 elseif what == "seal" then
     local priv, pub = arg[3], arg[4]
     local f = assert(io.open(arg[5])); local text = f:read("*a"); f:close()

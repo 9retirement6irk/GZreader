@@ -257,6 +257,108 @@
     return form;
   }
 
+  // ---- a person's own daily paper feeds: a list sealed under their key (label "gzhub:paper:<id>") ----
+  var MAX_FEEDS = 24;
+
+  function feedAddress(text) {
+    text = String(text || "").trim();
+    if (!text || text.length > 500) { return null; }
+    if (/^feed:https?:\/\//i.test(text)) { text = text.slice(5); }
+    text = text.replace(/^feed:\/\//i, "https://");
+    if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(text)) { text = "https://" + text; }
+    if (!/^https?:\/\/[^\/\s?#]+\.[^\/\s?#]+/i.test(text) || /\s/.test(text)) { return null; }
+    return text;
+  }
+  function feedSite(url) { return host(url).replace(/:.*$/, "").replace(/^www\./, "").replace(/^feeds?\./, ""); }
+
+  // Pasted lines: an address, "Name | address" or "Section | Name | address"; "#" starts a comment.
+  function parseFeeds(text) {
+    var entries = [], bad = 0;
+    String(text || "").split(/\r?\n/).forEach(function (line) {
+      line = line.trim();
+      if (!line || line.charAt(0) === "#") { return; }
+      var parts = line.split("|").map(function (part) { return part.trim(); });
+      var url = feedAddress(parts[parts.length - 1]);
+      if (!url) { bad += 1; return; }
+      var entry = { url: url, on: true };
+      if (parts.length >= 2 && parts[parts.length - 2]) { entry.name = parts[parts.length - 2].slice(0, 80); }
+      if (parts.length >= 3 && parts[parts.length - 3]) { entry.topic = parts[parts.length - 3].slice(0, 40); }
+      entries.push(entry);
+    });
+    return { entries: entries, bad: bad };
+  }
+
+  async function openFeeds(person) {
+    if (!person.paper_feeds) { return []; }
+    var key = await aesKey(personKeys[person.id]);
+    var plain = await unseal(key, person.paper_feeds, "gzhub:paper:" + person.id);
+    try {
+      var list = plain ? JSON.parse(decoder.decode(plain)) : null;
+      return Array.isArray(list) ? list.filter(function (feed) { return feed && typeof feed.url === "string"; }) : null;
+    } catch (err) { return null; }
+  }
+
+  async function saveFeeds(person, list) {
+    var key = await aesKey(personKeys[person.id]);
+    var clean = list.map(function (feed) {
+      var entry = { url: feed.url, on: feed.on !== false };
+      if (feed.name) { entry.name = feed.name; }
+      if (feed.topic) { entry.topic = feed.topic; }
+      return entry;
+    });
+    var sealed = await seal(key, encoder.encode(JSON.stringify(clean)), "gzhub:paper:" + person.id);
+    return call("/credentials/paper", { person: person.id, sealed: sealed, count: clean.length });
+  }
+
+  function feedsEditor(person, list, box) {
+    function redraw() { box.parentNode.replaceChild(feedsEditor(person, list, box), box); }
+    var rows = list.map(function (feed, index) {
+      var tick = el("input", { type: "checkbox", "aria-label": "In the paper" });
+      tick.checked = feed.on !== false;
+      tick.addEventListener("change", function () { feed.on = tick.checked; });
+      return el("div", { class: "tools", "data-feed": String(index) }, [tick,
+        el("strong", { text: feed.name || feedSite(feed.url) }),
+        el("span", { class: "note", text: feedSite(feed.url) + " · " + (feed.topic || "Your feeds") }),
+        el("button", { type: "button", class: "danger", text: "Remove", on: { click: function () { list.splice(index, 1); redraw(); } } })]);
+    });
+    var area = el("textarea", { rows: "3", name: "feeds", placeholder: "https://example.com/feed.xml", autocapitalize: "none", spellcheck: "false",
+                                "aria-label": "Feeds to add" });
+    var save = el("button", { type: "button", text: "Save feeds", on: { click: function () {
+      var parsed = parseFeeds(area.value), added = 0, left = parsed.bad;
+      parsed.entries.forEach(function (entry) {
+        if (list.length >= MAX_FEEDS || list.some(function (feed) { return feed.url === entry.url; })) { left += 1; return; }
+        list.push(entry);
+        added += 1;
+      });
+      busy(save, "Saving…");
+      saveFeeds(person, list).then(refresh).then(function () {
+        notice = "Feeds saved for " + person.name + (added ? " (" + added + " added)" : "") +
+          (left ? "; " + left + " line" + (left === 1 ? "" : "s") + " not added (not an address, there already, or past " + MAX_FEEDS + ")" : "") +
+          ". Their devices take them at their next check-in.";
+        render();
+      }).catch(function (err) { notice = "The feeds weren't saved: " + err.message + "."; render(); });
+    } } });
+    box = el("div", { class: "card", "data-feeds": person.id }, [].concat(
+      [el("h3", { text: "Daily paper: their own feeds" })],
+      rows.length ? rows : [el("p", { class: "note", text: "None yet." })],
+      [el("p", { class: "note", text: "Add feeds, one a line: an address, Name | address, or Section | Name | address. At most " + MAX_FEEDS + ". " +
+        "An address is sealed with everything else here and isn't shown again." }), area, el("p", {}, [save])]));
+    return box;
+  }
+
+  function feedsBlock(person) {
+    var block = el("div", { class: "tools", "data-feeds-closed": person.id }, [
+      el("strong", { text: "Daily paper: their own feeds" }),
+      el("span", { class: "note", text: person.paper_feeds ? "kept sealed" : "none kept here" }),
+      el("button", { class: "plain", text: "Open", on: { click: function () {
+        openFeeds(person).then(function (list) {
+          if (!list) { notice = "Those feeds were sealed with another key and can't be opened here."; render(); return; }
+          block.parentNode.replaceChild(feedsEditor(person, list, block), block);
+        });
+      } } })]);
+    return block;
+  }
+
   function personCard(person) {
     var open = !!personKeys[person.id];
     var parts = [el("h3", { text: person.name })];
@@ -298,6 +400,7 @@
       } } })]);
       parts.push(adder);
     }
+    parts.push(feedsBlock(person));
     return el("div", { class: "card", "data-person": person.id }, parts);
   }
 
