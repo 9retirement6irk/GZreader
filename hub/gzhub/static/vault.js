@@ -38,6 +38,8 @@
     caldav: { name: "Calendar (CalDAV)", fields: [["server", "Address"], ["username", "User name"], ["password", "Password or app password", true]] },
     // (a field's fourth value: it may be left empty)
     ai_claude: { name: "AI (Claude)", label: "Claude", fields: [["key", "API key", true], ["model", "Model (empty: GZreader's own choice)", false, true]] },
+    // (a list a device sends: calendars' secret addresses. Listed and removed here, not typed.)
+    calendar_links: { name: "Calendar links", fromDevice: true, fields: [] },
     ai_openai: { name: "AI (OpenAI-compatible service)", fields: [["server", "Address (https://api.openai.com/v1, or your own)"], ["key", "API key", true], ["model", "Model"]] }
   };
 
@@ -355,7 +357,8 @@
     { id: "photos", name: "Photos", services: ["immich"], what: "Immich, for sleep-screen pictures." },
     { id: "recipes", name: "Recipes", services: ["mealie"], what: "Mealie, for the Recipes tab." },
     { id: "house", name: "House", services: ["homeassistant"], what: "Home Assistant, for the House tab." },
-    { id: "calendar", name: "Calendar", services: ["caldav"], what: "A CalDAV account, for the Calendar tab." },
+    { id: "calendar", name: "Calendar", services: ["caldav", "calendar_links"],
+      what: "A CalDAV account, for the Calendar tab. Calendar links (a calendar's secret address) come from a device: Device hub → Send sign-ins to the hub." },
     { id: "ai", name: "AI", services: ["ai_claude", "ai_openai"], what: "The AI connection's keys: Claude, or a service that speaks OpenAI's API." },
     { id: "paper", name: "Daily paper", feeds: true, what: "This person's own news feeds. Whether the paper is on, and GZreader's own feeds, are on the Daily paper page." }
   ];
@@ -374,7 +377,7 @@
     var line = el("div", { class: "tools", "data-item": item.service }, [
       el("strong", { text: SERVICES[item.service] ? SERVICES[item.service].name : item.service }),
       el("span", { class: "note", text: item.label }),
-      el("button", { class: "plain", text: "Change", on: { click: function () {
+      (SERVICES[item.service] && SERVICES[item.service].fromDevice) ? null : el("button", { class: "plain", text: "Change", on: { click: function () {
         openItem(person, item).then(function (known) { holder.replaceChild(itemForm(person, item.service, known || {}), line); });
       } } }),
       el("button", { class: "danger", text: "Remove", on: { click: function () {
@@ -401,7 +404,9 @@
       return panel;
     }
     var have = category.services.filter(function (service) { return !!itemOf(person, service); });
-    var free = category.services.filter(function (service) { return !itemOf(person, service) && SERVICES[service] && state.services.indexOf(service) >= 0; });
+    var free = category.services.filter(function (service) {
+      return !itemOf(person, service) && SERVICES[service] && !SERVICES[service].fromDevice && state.services.indexOf(service) >= 0;
+    });
     have.forEach(function (service) { panel.appendChild(itemLine(person, itemOf(person, service), panel)); });
     if (category.one && have.length) {
       panel.appendChild(el("p", { class: "note", text: "One library at a time: to use the other kind, remove this one first." }));

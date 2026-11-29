@@ -21226,6 +21226,53 @@ print("The device hub: joining with a code, checking in, the name and the update
         check(got == true and sres.sent[1] == "AI (Claude)" and opened and opened.key == "CLAUDE-OWN-KEY", "…sent: the hub keeps this device's Claude key, sealed")
         ai.claude.key, ai.claude.model, ai.openai.url, ai.openai.key, ai.openai.model = keep_ai.ck, keep_ai.cm, keep_ai.ou, keep_ai.ok, keep_ai.om
 
+        -- calendar links (a calendar's secret address): sent from a device, taken by the person's others
+        local Cal = require("gzreader_calendar")
+        local keep_cal = { feeds = plugin.store.calendar_feeds, check = Cal.checkFeed }
+        local LINK = "https://cal.example.com/family.ics?key=CAL-KEY-1"
+        plugin.store.calendar_feeds = { { url = LINK, name = "Family", enabled = true }, { url = "https://cal.example.com/work.ics", own_name = "Work", enabled = true } }
+        local own_cal = Hub.ownSignIn(plugin, "calendar_links")
+        can = {}
+        for _i, en in ipairs(Hub.sendable(plugin)) do can[en.service] = en end
+        check(own_cal and #own_cal.links == 2 and own_cal.links[1].url == LINK and own_cal.links[1].name == "Family" and own_cal.links[2].name == "Work"
+            and can.calendar_links and can.calendar_links.name == "Calendar links" and can.calendar_links.site == "2 calendars" and can.calendar_links.at_hub == false,
+            "this device's calendar links can be sent to the hub: listed with how many, never an address")
+        Hub.sendSignIns(plugin, { "calendar_links" }, nil, function(o, _w, r) got, sres = o, r end)
+        local kept_cal = atHubNow().calendar_links
+        opened = kept_cal and Vault.openItem(vault_key, me.id, kept_cal)
+        check(got == true and sres.sent[1] == "Calendar links" and opened and #opened.links == 2 and opened.links[1].url == LINK
+            and not json.encode(kept_cal):find("CAL-KEY-1", 1, true) and not json.encode(kept_cal):find("cal.example.com", 1, true),
+            "sent: the hub keeps the links sealed, and can read none of them")
+        -- another of this person's devices (this one, its links gone): Check in now adds the ones it lacks
+        local asked = {}
+        Cal.checkFeed = function(url) asked[#asked + 1] = url; return url, { name = "From the hub", count = 3 } end
+        plugin.store.calendar_feeds = { { url = "https://cal.example.com/work.ics", own_name = "Work", enabled = true } }
+        check(Hub.hasSignIn(plugin, opened) == false, "a device that lacks one of the hub's links doesn't have the sign-in")
+        Hub.fetchVault(plugin, { force = true }, function(o) got = o end)
+        local feeds_now = plugin.store.calendar_feeds
+        check(got == true and #feeds_now == 2 and feeds_now[2].url == LINK and feeds_now[2].name == "Family" and #asked == 1 and has_name(told[#told].connected, "Calendar links")
+            and Hub.hasSignIn(plugin, opened) == true, "the links this device lacks are added, the ones it has are left, none is taken away")
+        plugin.store.calendar_feeds, Cal.checkFeed = keep_cal.feeds, keep_cal.check
+        manager("/credentials/item/remove", { person = me.id, service = "calendar_links" })
+
+        -- managed by the hub: a service whose sign-in the hub looks after says so, and its sign-in rows are greyed
+        local managed = Hub.managed(plugin)
+        check(managed.photos == true and managed.ai == true and managed.recipes == nil and managed.calendar == nil,
+            "the parts of GZreader whose sign-in came from the hub (and is still kept there) are managed by it; the others aren't")
+        local page_rows = Hub.markManaged(plugin, "photos", { { text = "Connect by typing", enabled_func = function() return true end }, { text = "Album" },
+            { text = "More", sub_item_table = { { text = "Disconnect" }, { text = "Pictures kept" } } } })
+        check(#page_rows == 4 and page_rows[1].text == "Managed by your hub" and page_rows[1].enabled == false and page_rows[1].help_text:find("set at the hub", 1, true)
+            and page_rows[2].enabled == false and page_rows[2].enabled_func == nil and page_rows[3].enabled == nil
+            and page_rows[4].sub_item_table[1].enabled == false and page_rows[4].sub_item_table[2].enabled == nil,
+            "its settings page says Managed by your hub at the top, greys the rows that sign in or disconnect, and leaves the rest working")
+        local untouched = { { text = "Disconnect" } }
+        check(Hub.markManaged(plugin, "recipes", untouched) == untouched and #untouched == 1 and untouched[1].enabled == nil
+            and plugin:immichSettingsItems()[1].text == "Managed by your hub" and plugin:recipesSettingsItems()[1].text ~= "Managed by your hub",
+            "a service the hub doesn't manage is as it was; Settings → Photos shows it, Recipes doesn't")
+        hs.vault_off = true
+        check(next(Hub.managed(plugin)) == nil and plugin:immichSettingsItems()[1].text ~= "Managed by your hub", "Sign-ins from the hub off: nothing is managed")
+        hs.vault_off = nil
+
         -- Settings, and what's written down
         local rows2, key_row, take_row = Hub.settingsItems(plugin), nil, nil
         for _i, r in ipairs(rows2) do
@@ -21275,6 +21322,19 @@ print("The device hub: joining with a code, checking in, the name and the update
     pg = portal(SERVER .. "/")
     check(c == 200 and html:find("Bedside Kindle", 1, true) and Hub.name(plugin) == "Bedside Kindle" and pg:find("Bedside Kindle", 1, true),
         "the page renames the device, and the hub has the name at once")
+    -- a sign-in the hub looks after can't be changed from the setup page, and the page says why
+    plugin.store.hub.vault = { rev = 1, done = { memos = 1 }, has = { memos = true } }
+    c, html = phone("'" .. url .. "'")
+    check(c == 200 and html:find('["notes","' .. url:match("^https?://[^/]+(.*)$") .. '/memos"]', 1, true) and html:find("Managed by your hub. This sign-in is set at the hub", 1, true)
+        and not html:find('["immich",', 1, true), "the setup page greys the forms of a service the hub manages, with a line saying so, and no others")
+    local memos_before = plugin.store.memos
+    c, html = phone("-L --data-urlencode 'server=https://notes.example.com' --data-urlencode 'token=TYPED-TOKEN' '" .. url .. "/memos'")
+    check(c == 200 and html:find("Managed by your hub: change this sign-in at the hub", 1, true) and plugin.store.memos == memos_before,
+        "…and a form sent anyway is refused: the sign-in stays the hub's")
+    plugin.store.hub.vault_off = true
+    c, html = phone("'" .. url .. "'")
+    check(c == 200 and not html:find("Managed by your hub. This sign-in", 1, true), "Sign-ins from the hub off: the page is as it was")
+    plugin.store.hub.vault_off, plugin.store.hub.vault = nil, nil
     c, html = phone("-L --data-urlencode 'x=1' '" .. url .. "/devicehub/disconnect'")
     pg = portal(SERVER .. "/")
     check(c == 200 and html:find("Disconnected from the hub", 1, true) and not Hub.connected(plugin) and pg:find("No device has joined yet", 1, true),

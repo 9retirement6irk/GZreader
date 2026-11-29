@@ -68,11 +68,14 @@ local Hub = {
     NAME_LIMIT = 60,
     VAULT_RETRY = 60, -- a book is open: look again this often (seconds)
     -- Sign-ins this device can send to the hub (Books with Grimmory isn't one: its password isn't kept here).
-    SENDABLE = { "bookorbit", "memos", "immich", "mealie", "homeassistant", "caldav", "ai_claude", "ai_openai" },
+    SENDABLE = { "bookorbit", "memos", "immich", "mealie", "homeassistant", "caldav", "calendar_links", "ai_claude", "ai_openai" },
     -- A sign-in's service at the hub -> what it's called here.
     SERVICE_NAMES = { grimmory = _("Books"), bookorbit = _("Books"), memos = _("Notes"), immich = _("Photos"),
         mealie = _("Recipes"), homeassistant = _("House"), caldav = _("Calendar"),
-        ai_claude = _("AI (Claude)"), ai_openai = _("AI (online service)") },
+        ai_claude = _("AI (Claude)"), ai_openai = _("AI (online service)"), calendar_links = _("Calendar links") },
+    -- Which part of GZreader a sign-in kept at the hub looks after (for "Managed by your hub").
+    AREAS = { grimmory = "books", bookorbit = "books", memos = "notes", immich = "photos", mealie = "recipes", homeassistant = "house",
+        caldav = "calendar", ai_claude = "ai", ai_openai = "ai" },
 }
 
 local function store(plugin) return type(plugin.store.hub) == "table" and plugin.store.hub or {} end
@@ -519,6 +522,17 @@ local function sameAsNow(plugin, d)
     if d.service == "caldav" then
         return at(s.caldav, d.server, "password", d.password) and s.caldav.username == d.username
     end
+    if d.service == "calendar_links" then
+        -- (every link the hub keeps is among this device's)
+        local have = {}
+        for _i, f in ipairs(require("gzreader_calendar").feeds(plugin)) do if type(f.url) == "string" then have[f.url] = true end end
+        local CalDAV = require("gzreader_caldav")
+        for _i, l in ipairs(type(d.links) == "table" and d.links or {}) do
+            local url = type(l) == "table" and CalDAV.normalizeFeed(l.url) or nil
+            if url and not have[url] then return false end
+        end
+        return true
+    end
     if d.service == "ai_claude" or d.service == "ai_openai" then
         local ai = require("gzreader_ai").settings(plugin)
         local function same(a, b) return (a or "") == (type(b) == "string" and b or "") end
@@ -526,6 +540,26 @@ local function sameAsNow(plugin, d)
         return type(d.key) == "string" and ai.openai.key == d.key and same(ai.openai.url, d.server) and same(ai.openai.model, d.model)
     end
     return false
+end
+
+--- Calendar links (a calendar's secret address) another of this person's
+--- devices sent to the hub: the ones this device doesn't have are added, as
+--- if they had been pasted on the setup page. None is taken away here.
+function Hub.takeCalendarLinks(plugin, d)
+    if sameAsNow(plugin, d) then return true end
+    local entries = {}
+    for _i, l in ipairs(type(d.links) == "table" and d.links or {}) do
+        if type(l) == "table" and type(l.url) == "string" and #entries < 40 then
+            entries[#entries + 1] = { url = l.url, name = type(l.name) == "string" and l.name ~= "" and l.name or nil }
+        end
+    end
+    if #entries == 0 then return true end
+    local failed = 0
+    for _i, r in ipairs(require("gzreader_calendar").addFeeds(plugin, entries)) do
+        if not r.ok then failed = failed + 1 end
+    end
+    if failed > 0 then return false, failed .. " of " .. #entries .. " links didn't work" end
+    return true
 end
 
 --- An AI service's key from the hub (Settings → Accounts and services → AI):
@@ -566,6 +600,7 @@ end
 function Hub.signIn(plugin, d)
     if type(d) ~= "table" then return false, "not a sign-in" end
     if d.service == "ai_claude" or d.service == "ai_openai" then return Hub.takeAiKey(plugin, d) end
+    if d.service == "calendar_links" then return Hub.takeCalendarLinks(plugin, d) end
     if type(d.server) ~= "string" then return false, "not a sign-in" end
     if sameAsNow(plugin, d) then return true end
     local function text(v) return type(v) == "string" and v or "" end
@@ -692,6 +727,16 @@ function Hub.ownSignIn(plugin, service)
         if type(s.bookorbit) ~= "table" or not str(s.bookorbit.api_key) or not str(s.server) then return nil end
         return { v = 1, service = service, server = s.server, api_key = s.bookorbit.api_key }
     end
+    if service == "calendar_links" then
+        local links = {}
+        for _i, f in ipairs(require("gzreader_calendar").feeds(plugin)) do
+            if type(f.url) == "string" and f.url:match("^https?://") then
+                links[#links + 1] = { url = f.url, name = str(f.name) or str(f.own_name) }
+            end
+        end
+        if #links == 0 then return nil end
+        return { v = 1, service = service, links = require("gzreader_json").list(links) }
+    end
     if service == "ai_claude" or service == "ai_openai" then
         local AI = require("gzreader_ai")
         local ai = AI.settings(plugin)
@@ -713,7 +758,11 @@ function Hub.sendable(plugin)
     local out = {}
     for _i, service in ipairs(Hub.SENDABLE) do
         local own = Hub.ownSignIn(plugin, service)
-        if own then out[#out + 1] = { service = service, name = Hub.SERVICE_NAMES[service], site = host(own.server), at_hub = has[service] == true } end
+        if own then
+            local site = host(own.server)
+            if service == "calendar_links" then site = T(_("%1 calendars"), #own.links) end
+            out[#out + 1] = { service = service, name = Hub.SERVICE_NAMES[service], site = site, at_hub = has[service] == true }
+        end
     end
     return out
 end
@@ -754,7 +803,7 @@ function Hub.sendSignIns(plugin, services, opts, on_done)
         for _i, own in ipairs(wanted) do
             local sealed = Vault().sealItem(vault_key, data.person, own)
             if sealed then
-                bodies[#bodies + 1] = { service = own.service, label = own.server and (host(own.server):gsub("/.*$", "")) or "Claude", sealed = sealed, replace = replace[own.service] and true or nil }
+                bodies[#bodies + 1] = { service = own.service, label = own.server and (host(own.server):gsub("/.*$", "")) or (own.links and (#own.links .. " calendars")) or "Claude", sealed = sealed, replace = replace[own.service] and true or nil }
             end
         end
         Async.run({ hub = true }, function()
@@ -845,6 +894,56 @@ function Hub.sendItems(plugin)
             end, { reason = "the hub" })
         end,
     }
+    return items
+end
+
+--- The parts of GZreader whose sign-in the hub looks after on this device:
+--- { books = true, notes = true, … } (Hub.AREAS). A part is managed once
+--- this device has the hub's sign-in for it (taken, or sent from here) and
+--- the hub still keeps one; never with Sign-ins from the hub switched off.
+function Hub.managed(plugin)
+    local out = {}
+    if not Hub.connected(plugin) then return out end
+    local st = plugin.store.hub
+    local v = type(st.vault) == "table" and st.vault or nil
+    if st.vault_off or not v or type(v.done) ~= "table" or type(v.has) ~= "table" then return out end
+    for service in pairs(v.done) do
+        if v.has[service] and Hub.AREAS[service] then out[Hub.AREAS[service]] = true end
+    end
+    return out
+end
+
+function Hub.managedText()
+    return _("Managed by your hub: this sign-in is set at the hub, for all of your devices. To change it, change it there (Credentials), or turn off Sign-ins from the hub in Settings → Accounts and services → Device hub.")
+end
+
+-- (rows that sign in, connect or disconnect, by their words: greyed when the hub looks after the sign-in)
+local SIGN_IN_ROWS = {
+    [_("Connect with QR code")] = true, [_("Connect by typing")] = true, [_("Connect again")] = true, [_("Connect")] = true,
+    [_("Disconnect")] = true, [_("Disconnect from Memos")] = true, [_("Sign in")] = true, [_("Sign out")] = true,
+    [_("Sign in with QR code")] = true, [_("Sign in by typing")] = true,
+    [_("Connect to Grimmory by typing")] = true, [_("Connect to BookOrbit by typing")] = true, [_("Single sign-on (SSO)")] = true,
+}
+
+--- A service's settings page (`items`) as shown while the hub looks after
+--- its sign-in: a first line saying so, and the rows that would sign in or
+--- disconnect greyed out. Everything else on the page works as before.
+function Hub.markManaged(plugin, area, items)
+    local ok, managed = pcall(Hub.managed, plugin)
+    if not ok or not managed[area] or type(items) ~= "table" then return items end
+    local function grey(list, depth)
+        for _i, item in ipairs(list) do
+            if type(item) == "table" then
+                if type(item.text) == "string" and SIGN_IN_ROWS[item.text] then
+                    item.enabled, item.enabled_func, item.gz_managed = false, nil, true
+                end
+                if type(item.sub_item_table) == "table" and depth < 3 then grey(item.sub_item_table, depth + 1) end
+            end
+        end
+    end
+    grey(items, 0)
+    table.insert(items, 1, { text = _("Managed by your hub"), enabled = false, gz_managed = true, separator = true,
+        help_text = Hub.managedText() })
     return items
 end
 

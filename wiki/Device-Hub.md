@@ -191,6 +191,29 @@ the hub or press *Check in now*. Settings → Accounts and services → Device
 hub has **Sign-ins from the hub** (on unless you turn it off: off keeps
 what the device has and takes nothing) and **This device's key**.
 
+**Managed by your hub.** Once a device has the hub's sign-in for a service,
+that service is managed by the hub on that device:
+
+- Settings → Accounts and services shows *Managed by hub* beside it, and
+  its page starts with *Managed by your hub*; the rows that would sign in,
+  connect or disconnect are greyed out. Everything else on the page (the
+  album, which calendars show, and so on) works as before.
+- The Kindle's setup page (the one you open from a phone or computer)
+  greys the same service's sign-in forms, with a line saying why, and
+  refuses one sent anyway.
+
+Change a managed sign-in at the hub. To take a device out of it, turn off
+*Sign-ins from the hub* on that device, or remove the sign-in at the hub.
+Some sign-in dialogs opened from inside a tab aren't greyed yet; a sign-in
+changed there is put back by the next *Check in now*.
+
+**Calendar links.** A calendar's secret address (an ICS link) can't be
+typed at the hub, but a device that has some can send them: *Send
+sign-ins to the hub* lists **Calendar links** with how many there are.
+Your other devices add the ones they lack at their next check-in; none is
+taken away. On the Credentials page they're listed under Calendar, to
+remove.
+
 **Nothing arrives?** A device can take sign-ins only after you have
 unlocked the Credentials page once since it joined: that's what hands it
 its key (the page then lists it as *has the key*; *Look for new devices*
@@ -202,7 +225,7 @@ signed in to things before it joined can put those sign-ins on the hub, so
 you don't type them again on the Credentials page: Settings → Accounts and
 services → Device hub → **Send sign-ins to the hub**. It lists the services
 this device is signed in to (Books with BookOrbit, Notes, Photos, Recipes,
-House, Calendar, AI keys), each with a tick:
+House, Calendar, calendar links, AI keys), each with a tick:
 
 - one the hub has nothing for starts ticked;
 - one the hub already has starts unticked and says *replaces the hub's*:

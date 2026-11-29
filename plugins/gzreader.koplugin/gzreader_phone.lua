@@ -47,6 +47,17 @@ local _ = require("gettext")
 local T = require("ffi/util").template
 
 local Phone = {
+    -- The setup page's forms that sign in to or disconnect a service, each with the part of GZreader the
+    -- device hub can look after (gzreader_hub.lua's Hub.AREAS) and the page's section it's in.
+    MANAGED_ROUTES = {
+        ["/grimmory"] = { "books", "grimmory" }, ["/grimmory/apikey"] = { "books", "grimmory" }, ["/grimmory/disconnect"] = { "books", "grimmory" },
+        ["/memos"] = { "notes", "notes" }, ["/memos/disconnect"] = { "notes", "notes" },
+        ["/immich"] = { "photos", "immich" }, ["/immich/disconnect"] = { "photos", "immich" },
+        ["/house"] = { "house", "house" }, ["/house/disconnect"] = { "house", "house" },
+        ["/recipes"] = { "recipes", "recipes" }, ["/recipes/disconnect"] = { "recipes", "recipes" },
+        ["/caldav"] = { "calendar", "calendar" }, ["/caldav/disconnect"] = { "calendar", "calendar" },
+        ["/ai"] = { "ai", "ai" },
+    },
     TIMEOUT = 10 * 60,  -- seconds without a request
     MAX_FAILED = 10,    -- failed sign-ins (all services) before the page closes
     PIN_TRIES = 5,      -- wrong PINs before the PIN stops working
@@ -238,6 +249,13 @@ local function state(S, flash)
     if not require("gzreader_usbsync").noWifi() then
         local Hub = require("gzreader_hub")
         local hb = type(store.hub) == "table" and store.hub or {}
+        -- (sections whose sign-in the hub looks after: their forms are greyed, with a line saying so)
+        local managed, sections = Hub.managed(plugin), {}
+        for route, to in pairs(Phone.MANAGED_ROUTES) do
+            if managed[to[1]] then sections[#sections + 1] = { section = to[2], route = route } end
+        end
+        table.sort(sections, function(a, b) return a.route < b.route end)
+        st.managed = sections
         st.devicehub = { connected = Hub.connected(plugin), name = Hub.connected(plugin) and Hub.name(plugin) or nil,
             host = host(hb.server), owner = hb.owner,
             form = sec == "devicehub" and flash.form or { server = hb.server }, error = sec == "devicehub" and flash.error or nil }
@@ -1154,6 +1172,21 @@ function Phone.open(plugin, opts)
         Calendar().cached_at = nil
         S.changes.calendar = true
         return back({ ok = true, text = T(_("Saved “%1”."), Calendar().feedName(f)), section = "calendar" })
+    end
+
+    -- A sign-in the device hub looks after isn't changed from this page: the hub would put it back, and the
+    -- other devices wouldn't get the change. (The page greys those forms; this is for a form sent anyway.)
+    for route, to in pairs(Phone.MANAGED_ROUTES) do
+        local inner = routes[route]
+        if inner then
+            routes[route] = function(form)
+                local ok, managed = pcall(function() return require("gzreader_hub").managed(plugin) end)
+                if ok and managed[to[1]] then
+                    return back({ ok = false, section = to[2], text = _("Managed by your hub: change this sign-in at the hub (Credentials).") })
+                end
+                return inner(form)
+            end
+        end
     end
 
     -- the typed-in address: the PIN on the Kindle's screen, then the page

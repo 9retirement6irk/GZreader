@@ -103,8 +103,21 @@ end
 function M.accountsItems(opts)
     local _ = gettext()
     local page = function(method) return M.gzPage(opts.gzreader, method) end
-    local function row(text, service, method, glyph)
-        return icon({ text = text, mandatory = service, sub_item_table_func = page(method) }, glyph)
+    -- GZreader: a service whose sign-in the device hub looks after says so in place of its usual value
+    -- (gzreader_hub.lua's Hub.managed: the hub's Credentials page sets it for all of a person's devices)
+    local function managedOr(area, usual)
+        return function()
+            local g = opts.gzreader and opts.gzreader()
+            local ok, managed = pcall(function() return require("gzreader_hub").managed(g) end)
+            if ok and type(managed) == "table" and rawget(managed, area) == true then return _("Managed by hub") end
+            if type(usual) == "function" then return usual() end
+            return usual
+        end
+    end
+    local function row(text, service, method, glyph, area)
+        local item = { text = text, mandatory = service, sub_item_table_func = page(method) }
+        if area then item.mandatory_func = managedOr(area, service) end
+        return icon(item, glyph)
     end
     -- GZreader: the book server signed in to (Grimmory or BookOrbit), asked each time
     local function bookServer()
@@ -145,19 +158,19 @@ function M.accountsItems(opts)
     return compact({
         (function()
             local books = row(_("Books"), nil, "menuItems", "sync")
-            books.mandatory_func = bookServer
+            books.mandatory_func = managedOr("books", bookServer)
             return books
         end)(),
         audiobooks,
         opts.audio and iconFile({ text = _("Music"), mandatory = "Plex", sub_item_table_func = page("plexSettingsItems") },
             "tab_music", opts.plugin_root) or nil,
-        row(_("Notes"), "Memos", "notesSettingsItems", "edit"),
-        row(_("Calendar"), "CalDAV", "calendarSettingsItems", "calendar"),
-        row(_("Photos"), "Immich", "immichSettingsItems", "wallpaper"),
-        opts.wifi and iconFile({ text = _("House"), mandatory = "Home Assistant", sub_item_table_func = page("houseSettingsItems") },
-            "tab_house", opts.plugin_root) or nil,
-        opts.wifi and iconFile({ text = _("Recipes"), mandatory = "Mealie", sub_item_table_func = page("recipesSettingsItems") },
-            "tab_recipes", opts.plugin_root) or nil,
+        row(_("Notes"), "Memos", "notesSettingsItems", "edit", "notes"),
+        row(_("Calendar"), "CalDAV", "calendarSettingsItems", "calendar", "calendar"),
+        row(_("Photos"), "Immich", "immichSettingsItems", "wallpaper", "photos"),
+        opts.wifi and iconFile({ text = _("House"), mandatory = "Home Assistant", mandatory_func = managedOr("house", "Home Assistant"),
+            sub_item_table_func = page("houseSettingsItems") }, "tab_house", opts.plugin_root) or nil,
+        opts.wifi and iconFile({ text = _("Recipes"), mandatory = "Mealie", mandatory_func = managedOr("recipes", "Mealie"),
+            sub_item_table_func = page("recipesSettingsItems") }, "tab_recipes", opts.plugin_root) or nil,
         -- GZreader: the daily paper (its feeds, fetched once a day; read on Home: the owner, 2026-11-18)
         row(_("Daily paper"), _("Feeds"), "dailySettingsItems", "history"),
         -- GZreader: the device hub (a server of the owner's own the household's GZreaders check in to)
