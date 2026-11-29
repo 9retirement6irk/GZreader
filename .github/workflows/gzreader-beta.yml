@@ -6,6 +6,11 @@
 # Updates → Test builds is on (gzreader_update.lua). Version:
 # <GZREADER_VERSION>-beta.<commit> (the Nook package built from the same
 # push, gzreader-nook.yml, has the same one).
+#
+# The device hub (hub/) gets a test build the same way: its Docker image is
+# published as ghcr.io/<owner>/gzreader-hub:beta, built again only when
+# something under hub/ differs from the last one. A hub running the :beta
+# image takes it at its next pull and redeploy.
 name: GZreader test builds (beta)
 
 on:
@@ -15,6 +20,7 @@ on:
 
 permissions:
   contents: write
+  packages: write
 
 concurrency:
   group: gzreader-beta
@@ -47,3 +53,53 @@ jobs:
       - name: To the updates branch (gzreader-beta-update.zip, latest-beta.json)
         # (the job's concurrency: one publish to "updates" at a time, the release's too)
         run: tools/gzreader/publish-updates.sh beta out/gzreader-update.zip "$VERSION" "$GITHUB_SHA"
+
+  hub:
+    # The hub's test image. (Here and not in gzreader-hub.yml: beta is pushed with
+    # the workflow's own token, which starts no workflow by itself, and this one
+    # is started on beta by tools/gzreader/beta-combine.sh.)
+    if: github.ref == 'refs/heads/beta'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Is there a hub here, and is this one built already?
+        id: what
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ ! -f hub/Dockerfile ]; then echo "build=no" >> "$GITHUB_OUTPUT"; echo "no hub/ on beta"; exit 0; fi
+          image="ghcr.io/$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')/gzreader-hub"
+          # (named after what's in hub/: the same contents are the same build, whatever else beta holds)
+          build="beta-$(git rev-parse HEAD:hub | cut -c1-12)"
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+          echo "name=$build" >> "$GITHUB_OUTPUT"
+          echo "${{ github.token }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          if docker buildx imagetools inspect "$image:$build" >/dev/null 2>&1; then
+            echo "build=no" >> "$GITHUB_OUTPUT"; echo "$image:$build is published already: nothing under hub/ changed"
+          else
+            echo "build=yes" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Tests
+        if: steps.what.outputs.build == 'yes'
+        run: python3 -I hub/tests/test_hub.py
+      - uses: docker/setup-qemu-action@v3
+        if: steps.what.outputs.build == 'yes'
+      - uses: docker/setup-buildx-action@v3
+        if: steps.what.outputs.build == 'yes'
+      - name: Build and publish :beta
+        if: steps.what.outputs.build == 'yes'
+        uses: docker/build-push-action@v6
+        with:
+          context: hub
+          platforms: linux/amd64,linux/arm64
+          push: true
+          build-args: |
+            HUB_BUILD=${{ steps.what.outputs.name }}
+          tags: |
+            ${{ steps.what.outputs.image }}:beta
+            ${{ steps.what.outputs.image }}:${{ steps.what.outputs.name }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.description=GZreader's device hub (test build)
+            org.opencontainers.image.licenses=AGPL-3.0

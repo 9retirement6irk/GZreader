@@ -3,6 +3,9 @@
 services:
   gzreader-hub:
     image: ghcr.io/9retirement6irk/gzreader-hub:latest
+    # Test builds (changes waiting to be merged): use the tag "beta" and fetch it at every redeploy:
+    # image: ghcr.io/9retirement6irk/gzreader-hub:beta
+    # pull_policy: always
     restart: unless-stopped
     ports:
       - "127.0.0.1:8377:8377"   # only your reverse proxy reaches it

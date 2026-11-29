@@ -6,7 +6,9 @@ COPY gzhub /app/gzhub
 WORKDIR /app
 USER gzhub
 
-ENV HUB_DATA=/data HUB_PORT=8377 PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
+# (which build this is, for a test image: shown at start and at the foot of the portal's pages)
+ARG HUB_BUILD=
+ENV HUB_DATA=/data HUB_PORT=8377 PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 HUB_BUILD=$HUB_BUILD
 VOLUME /data
 EXPOSE 8377
 HEALTHCHECK --interval=1m --timeout=5s CMD wget -q -O /dev/null http://127.0.0.1:8377/healthz || exit 1

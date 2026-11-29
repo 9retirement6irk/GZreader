@@ -33,6 +33,9 @@ class Config:
         # (only for tests and a provider on the same private network)
         self.oidc_insecure = flag(env, "HUB_OIDC_INSECURE", False)
         self.session_days = int(env.get("HUB_SESSION_DAYS", "30"))
+        # (set by a test image's build: "beta-<what's in hub/>"; empty for a release's)
+        build = env.get("HUB_BUILD") or ""
+        self.build = build if len(build) <= 40 and all(ch.isalnum() or ch in "-._" for ch in build) else ""
 
     @property
     def oidc(self):

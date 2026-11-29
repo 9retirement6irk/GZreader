@@ -7,6 +7,8 @@ identity provider (OIDC). Made to sit behind a reverse proxy.
 
 How to run and set it up: [the wiki's Device hub page](../wiki/Device-Hub.md).
 
+Images: `ghcr.io/<owner>/gzreader-hub:latest` from main and a release's name with each release (`.github/workflows/gzreader-hub.yml`); `:beta` from the `beta` branch, together with GZreader's own test builds (`.github/workflows/gzreader-beta.yml`, job `hub`). A test image is built only when something under `hub/` changed, is also tagged `beta-<first 12 of hub/'s tree>`, and carries that name in `HUB_BUILD` (shown at start, at the foot of the portal's pages and in `GET /api/v1/hub`).
+
 ## Layout
 
 - `gzhub/server.py`: the web server (portal and device API), `python3 -m gzhub`.

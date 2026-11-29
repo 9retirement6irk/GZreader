@@ -37,6 +37,25 @@ server); its data is one SQLite file in `/data`.
 single sign-on lines.) Open the address: the first visit asks you to make
 the administrator's account.
 
+### Test builds of the hub
+
+Like GZreader itself, the hub has test builds: changes that are waiting to
+be merged, built together. Use the image tag `beta` instead of `latest`:
+
+    image: ghcr.io/9retirement6irk/gzreader-hub:beta
+    pull_policy: always
+
+`pull_policy: always` makes every redeploy fetch the newest test image
+(`docker compose pull && docker compose up -d` does the same by hand). A new
+one is published whenever a change to the hub joins the test builds; the
+foot of every page of the portal says which build is running (*Test build
+beta-…*). Test builds can change the database in ways a release doesn't
+undo, so back up `/data` before moving a hub you rely on to `beta`, and
+don't expect to go back to `latest` with the same data until the changes
+are released. The GZreader on your devices should be on test builds too
+([Updates and test builds](Updates-and-Test-Builds)): the two are built
+from the same changes.
+
 ### Behind a reverse proxy
 
 The hub speaks plain HTTP and expects a reverse proxy in front for HTTPS.
