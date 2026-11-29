@@ -4385,8 +4385,8 @@ do
     check(Download.unqueue(29) and #Download.queue == 1, "take a book out of the queue")
     local hm = require("gzreader_homemenu").items(plugin)
     check(hm[1].text_func():match("^Downloads %(2%)"), "GZreader menu starts with Downloads (2) while downloading")
-    Download.release()
     Tasks.show()
+    Download.release()
     -- the screen kept current: only the lines that changed, on the page shown
     local function rect(x, y, w, h)
         local r = { x = x, y = y, w = w, h = h }
