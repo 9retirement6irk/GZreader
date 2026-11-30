@@ -409,10 +409,63 @@ function Screen_.askHub(plugin, kind, on_alone, on_room)
     end
     buttons[#buttons + 1] = row(spec.people, function() Room.choose(plugin, on_room) end)
     buttons[#buttons + 1] = row(spec.alone, on_alone)
+    -- (two devices of one person: hand one to a friend, who plays on the hub as a guest of their own)
+    local HG = require("gzreader_hubgames")
+    local guest = HG.guest(plugin)
+    if guest then
+        local owner = type(plugin.store.hub) == "table" and plugin.store.hub.owner or nil
+        buttons[#buttons + 1] = row(owner and T(_("Play as %1 again"), owner) or _("Stop playing as a guest"), function()
+            HG.setGuest(plugin, nil)
+            Screen_.askHub(plugin, kind, on_alone, on_room)
+        end)
+    else
+        buttons[#buttons + 1] = row(_("Hand this Kindle to a friend…"), function() Screen_.askGuest(plugin, kind, on_alone, on_room) end)
+    end
     buttons[#buttons + 1] = row(_("Cancel"), function() end)
-    dialog = ButtonDialog:new{ title = spec.title, title_align = "center", buttons = buttons }
+    local title = guest and T(_("%1 · %2 plays as a guest"), spec.title, guest) or spec.title
+    dialog = ButtonDialog:new{ title = title, title_align = "center", buttons = buttons }
     UIManager:show(dialog)
     return dialog
+end
+
+--- Hand this device to a friend: their name, then the same choice as theirs (games on the hub as a guest).
+function Screen_.askGuest(plugin, kind, on_alone, on_room)
+    local InputDialog = require("ui/widget/inputdialog")
+    local HG = require("gzreader_hubgames")
+    local input
+    input = InputDialog:new{
+        title = _("Hand this Kindle to a friend"),
+        description = _("Your friend plays games on your hub as a guest, under their own name: so you can play them from your other device. Their wins don't go in your history. Play as yourself again from any game's menu."),
+        input = "",
+        input_hint = _("Your friend's name"),
+        buttons = { {
+            { text = _("Cancel"), id = "close", callback = function() UIManager:close(input) end },
+            { text = _("Hand it over"), is_enter_default = true, callback = function()
+                local name = HG.cleanGuest(input:getInputText())
+                if not name then return end
+                UIManager:close(input)
+                HG.setGuest(plugin, name)
+                Screen_.askHub(plugin, kind, on_alone, on_room)
+            end },
+        } },
+    }
+    UIManager:show(input)
+    input:onShowKeyboard()
+    return input
+end
+
+--- New game in a game played on your own: on a device joined to a hub the same question as from the board (on
+--- your own, or with people on the hub). `page`: the open game, closed when a game on the hub is chosen (its
+--- screen opens instead, closing back to what the game's would have); `alone()`: a new game on your own.
+function Screen_.newGameAsk(plugin, kind, page, alone)
+    local spec = Screen_.HUB_GAMES[kind]
+    if not (spec and require("gzreader_hubgames").available(plugin)) then return alone() end
+    return Screen_.askHub(plugin, kind, alone, function(room)
+        local on_close = page.on_close
+        page.on_close = nil
+        UIManager:close(page, "full")
+        require(spec.screen).show(plugin, { room = room, on_close = on_close })
+    end)
 end
 
 --- (Bingo's, as it was first called)

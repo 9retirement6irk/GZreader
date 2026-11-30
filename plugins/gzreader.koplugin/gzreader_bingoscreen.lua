@@ -326,8 +326,13 @@ local function pageClass()
         return true
     end
 
-    function Page:newGame()
+    function Page:newGame(asked)
         if self.room then return self:onBgClose() end -- (Leave: the room stays, to come back to)
+        if not asked then
+            -- (on a device joined to a hub: on your own again, or with people on the hub?)
+            require("gzreader_gameboardscreen").newGameAsk(self.plugin, "bingo", self, function() self:newGame(true) end)
+            return true
+        end
         B().deal(self.plugin)
         self.note = ""
         self.focus = 26

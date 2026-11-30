@@ -21991,6 +21991,87 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
     check((winner == 0 or (wh and wh.k == "mancala" and wh.s:find("against", 1, true))) and will.store.games.mancala_room == nil and maya.store.games.mancala_room == nil,
         "the winner's history has it (" .. tostring(wh and wh.s) .. "); neither device keeps the game any more")
     check(MR.overText(mw):find("The game is over: you " .. MR.view(mw).pits[7], 1, true) ~= nil, "…and each board says how it ended")
+    -- a guest: Will's second device handed to a friend, who plays Will from it as a player of their own
+    local will2 = device(nil)
+    check(HG.guest(will2) == nil and HG.cleanGuest("  Zoë\n ") == "Zoë" and HG.cleanGuest("   ") == nil
+        and #HG.cleanGuest(string.rep("é", 40)) <= HG.GUEST_NAME and HG.cleanGuest(string.rep("é", 40)):sub(-2) == "é",
+        "a guest's name: one line, kept short, never cut through a letter")
+    HG.setGuest(will2, "Zoë")
+    local gnames, gme
+    HG.people(will2, function(n, m) gnames, gme = n, m end)
+    check(HG.guest(will2) == "Zoë" and gme and gme ~= me and gnames[gme] == "Zoë (will's guest)",
+        "handed to Zoë: the hub has her as a guest of Will's, a player of her own (" .. tostring(gnames and gme and gnames[gme]) .. ")")
+    local gw2, gz
+    MR.start(will, function(r) gw2 = r end)
+    local _cz, zl = HG.raw(SERVER, will2.store.hub.token, "GET", "/api/v1/games", nil, nil, "Zoë")
+    local zc = MR.choices(zl.games, gme)
+    check(#zc >= 1 and zc[1].join and zc[1].text == "Join will's game · 1 playing", "Zoë's list: Join will's game (from Will's other device)")
+    MR.open(will2, zc[1].id, true, function(r) gz = r end)
+    local bgw2, bgz = board(will, gw2), board(will2, gz)
+    bgw2:sow(3)
+    bgz:fetch()
+    check(gz and gz.me == gme and MR.mine(gz) == 2 and gz.g.moves >= 1 and bgz.lines[1]:find("will sowed", 1, true)
+        and will2.store.hub.guest_rooms and will2.store.hub.guest_rooms.mancala_room and will2.store.hub.guest_rooms.mancala_room.id == gz.id
+        and will2.store.games.mancala_room == nil,
+        "Will and Zoë play each other from two of Will's devices; her game is kept on this device, not on Will's shared board")
+    guard = 0
+    while not MR.view(gw2).over and guard < 200 do
+        guard = guard + 1
+        local b, r = bgw2, gw2
+        if not MR.myTurn(gw2) then b, r = bgz, gz end
+        if not MR.myTurn(r) then break end
+        b:sow(MR.turned(r, Ma.choose(r.g, 2)))
+        bgw2:fetch(); bgz:fetch()
+    end
+    check(MR.view(gz).over and will2.store.games.stats.mancala_hub_wins == nil and #will2.store.games.history == 0,
+        "played to the end; a guest's win isn't put in Will's history or totals")
+    -- the game's menu: who's playing, and the way back
+    local okg, GS = pcall(require, "gzreader_gameboardscreen")
+    check(okg, "the game board's screen loads here: " .. tostring(not okg and GS or ""))
+    if okg then
+        local saved_id, saved_bd = package.loaded["ui/widget/inputdialog"], package.loaded["ui/widget/buttondialog"]
+        local menu
+        package.loaded["ui/widget/buttondialog"] = { new = function(_s, o) menu = o; return o end }
+        local function rows() local t = {}; for _i, r in ipairs(menu.buttons) do t[#t + 1] = r[1].text end; return t end
+        GS.askHub(will2, "mancala", function() end, function() end)
+        local as_guest = table.concat(rows(), "|")
+        local asked
+        package.loaded["ui/widget/inputdialog"] = { new = function(_s, o)
+            asked = o
+            o.getInputText = function() return "  Sam " end
+            o.onShowKeyboard = function() end
+            return o
+        end }
+        HG.setGuest(will2, nil)
+        GS.askHub(will2, "mancala", function() end, function() end)
+        local as_will = table.concat(rows(), "|")
+        for _i, r in ipairs(menu.buttons) do if r[1].text == "Hand this Kindle to a friend…" then r[1].callback() end end
+        if asked then asked.buttons[1][2].callback() end
+        check(as_guest:find("Play as will again", 1, true) and not as_guest:find("Hand this Kindle", 1, true)
+            and as_will:find("Hand this Kindle to a friend…", 1, true) and asked and asked.title == "Hand this Kindle to a friend"
+            and HG.guest(will2) == "Sam" and menu.title == "Mancala · Sam plays as a guest",
+            "the menu: Hand this Kindle to a friend… asks the friend's name; then it says who plays, and Play as will again (" .. as_guest .. ")")
+        -- New game inside a game played on your own asks again: on your own, or with people on the hub
+        HG.setGuest(will2, nil)
+        menu = nil
+        local alone_n, closed = 0, nil
+        local page = { on_close = function() closed = true end }
+        GS.newGameAsk(will2, "wordtiles", page, function() alone_n = alone_n + 1 end)
+        local asked_rows = menu and table.concat(rows(), "|") or ""
+        for _i, r in ipairs(menu and menu.buttons or {}) do if r[1].text == "Play the computer" then r[1].callback() end end
+        local offline = { store = { games = { stats = {}, history = {} } } }
+        local before_n = alone_n
+        GS.newGameAsk(offline, "wordtiles", page, function() alone_n = alone_n + 1 end)
+        check(asked_rows:find("Play people on your hub", 1, true) and asked_rows:find("Play the computer", 1, true) and before_n == 1 and alone_n == 2 and not closed,
+            "New game in a game on your own: joined to a hub, it asks again (on your own, or people on your hub); not joined, straight to a new game (" .. asked_rows .. ")")
+        package.loaded["ui/widget/inputdialog"], package.loaded["ui/widget/buttondialog"] = saved_id, saved_bd
+    end
+    HG.setGuest(will2, nil)
+    local _cb, back = HG.raw(SERVER, will2.store.hub.token, "GET", "/api/v1/people")
+    check(HG.guest(will2) == nil and will2.store.hub.guest_rooms == nil and back.me == me, "Play as will again: the device is Will's again")
+    local _cn, ul = HG.raw(SERVER, will2.store.hub.token, "GET", "/api/v1/people", nil, nil, "Ünder " .. string.rep("x", 2))
+    check(ul.people and (function() for _i, p in ipairs(ul.people) do if p.id == ul.me then return p.name == "Ünder xx (will's guest)" end end end)(),
+        "a guest's name with letters beyond ASCII comes through as it was typed")
     -- give up
     local gw, gm
     MR.start(will, function(r) gw = r end)

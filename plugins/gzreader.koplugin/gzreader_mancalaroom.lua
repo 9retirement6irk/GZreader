@@ -197,16 +197,17 @@ end
 
 --- Keep the game, for coming back to it (not once it's over).
 function Room.keep(plugin, room)
-    local games = Board().store(plugin)
+    local games = HG().roomStore(plugin) -- (a guest's: this device's own)
     local over = room and (room.state == "over" or room.winner ~= nil or room.resigned ~= nil)
     games.mancala_room = room and not over and { id = room.id } or nil
     if plugin.saveSoon then plugin:saveSoon() else plugin:save() end
 end
 
-function Room.kept(plugin) return Board().store(plugin).mancala_room end
+function Room.kept(plugin) return HG().roomStore(plugin).mancala_room end
 
 --- Your win, in the board's history (once a game).
 function Room.record(plugin, room)
+    if HG().guest(plugin) then return {} end -- (a guest's win isn't the person's)
     local games = Board().store(plugin)
     if games.mancala_won_room == room.id then return {} end
     games.mancala_won_room = room.id
