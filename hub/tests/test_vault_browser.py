@@ -108,6 +108,9 @@ def main():
         context = browser.new_context()
         context.add_cookies([{"name": "gzhub_session", "value": web.cookie, "url": base}])
         page = context.new_page()
+        # (the vault seals and opens keys in the browser, 600,000 PBKDF2 rounds each: a slow CI runner
+        # can take longer than Playwright's usual 30 s for a step that waits on one)
+        page.set_default_timeout(120000)
         problems = []
         page.on("console", lambda msg: problems.append(msg.text) if msg.type == "error" else None)
         page.on("pageerror", lambda err: problems.append(str(err)))
