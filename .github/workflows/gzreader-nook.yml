@@ -40,7 +40,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: /opt/x-tools
-          key: nook-softfloat-tc-${{ hashFiles('tools/gzreader/nook-softfloat/crosstool.config', 'tools/gzreader/nook-softfloat/toolchain.sh') }}
+          key: nook-softfloat-tc-${{ hashFiles('tools/gzreader/nook-softfloat/crosstool.config', 'tools/gzreader/nook-softfloat/toolchain.sh', 'tools/gzreader/nook-softfloat/seed-tarball.sh') }}
       - name: crosstool-NG's tools
         if: steps.cache.outputs.cache-hit != 'true'
         run: |
@@ -72,12 +72,12 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ko-out
-          key: nook-softfloat-koreader-${{ env.KOREADER_TAG }}-${{ hashFiles('tools/gzreader/nook-softfloat/crosstool.config', 'tools/gzreader/nook-softfloat/toolchain.sh', 'tools/gzreader/nook-softfloat/build-koreader.sh') }}
+          key: nook-softfloat-koreader-${{ env.KOREADER_TAG }}-${{ hashFiles('tools/gzreader/nook-softfloat/crosstool.config', 'tools/gzreader/nook-softfloat/toolchain.sh', 'tools/gzreader/nook-softfloat/seed-tarball.sh', 'tools/gzreader/nook-softfloat/build-koreader.sh') }}
       - uses: actions/cache/restore@v6
         if: steps.zip.outputs.cache-hit != 'true'
         with:
           path: /opt/x-tools
-          key: nook-softfloat-tc-${{ hashFiles('tools/gzreader/nook-softfloat/crosstool.config', 'tools/gzreader/nook-softfloat/toolchain.sh') }}
+          key: nook-softfloat-tc-${{ hashFiles('tools/gzreader/nook-softfloat/crosstool.config', 'tools/gzreader/nook-softfloat/toolchain.sh', 'tools/gzreader/nook-softfloat/seed-tarball.sh') }}
           fail-on-cache-miss: true
       - name: KOReader's Kindle 2/3/DX package, without VFP
         if: steps.zip.outputs.cache-hit != 'true'
