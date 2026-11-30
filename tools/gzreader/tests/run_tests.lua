@@ -13477,71 +13477,108 @@ print("Notes (Memos v0.31)")
         Notes.edit, Notes.canDraw = real_edit, real_can
         check(before_info and before_info.memo == nil and before_info.draw == true and drew == nil,
             "Draw: a new note that opens on a page (not when drawings can't go to Memos)")
-        -- Mark up a PDF: a PDF attachment asks Open or Mark up pages; its pages open after the note's drawings
+        -- Write on a PDF (the Memos fork's "Write on it"): every page in the drawing screen, the
+        -- writing saved under the PDF's name and page, right after the PDF in the note
         do
             local UIMk = require("ui/uimanager")
-            local kept_show, kept_close, kept_with, kept_edit2, kept_can2, kept_open = UIMk.show, UIMk.close, Notes.withAttachment,
-                Notes.edit, Notes.canDraw, Notes.openAttachment
-            local kept_pm, kept_id = package.loaded["gzreader_pdfmarkup"], package.loaded["ui/widget/inputdialog"]
+            local kept_show, kept_close, kept_with, kept_can2, kept_open = UIMk.show, UIMk.close, Notes.withAttachment,
+                Notes.canDraw, Notes.openAttachment
+            local kept_save, kept_enq, kept_soon = Notes.saveDrawings, Notes.enqueue, Notes.sendSoon
+            local kept_pm, kept_ds, kept_pl = package.loaded["gzreader_pdfmarkup"], package.loaded["gzreader_drawscreen"], package.loaded["gzreader_places"]
+            local kept_ip = package.loaded["gzreader_immichpick"]
             local kept_bd = package.loaded["ui/widget/buttondialog"]
             package.loaded["ui/widget/buttondialog"] = { new = function(_s, o) return o end }
-            local shown, opens, edited = {}, {}, nil
+            package.loaded["gzreader_places"] = { notes = function() return "/tmp/gz-pdfwrite-test" end }
+            package.loaded["gzreader_immichpick"] = { sources = function() return {} end }
+            local shown, opens, fetched, ds_opts = {}, {}, {}, nil
             UIMk.show = function(_s, w) shown[#shown + 1] = w end
             UIMk.close = function() end
-            Notes.withAttachment = function(_p, _a, fn) return fn("/x/report.pdf") end
-            Notes.edit = function(_p, memo, o) edited = { memo = memo, pages = o and o.markup_pages } end
+            Notes.withAttachment = function(_p, a, fn) fetched[#fetched + 1] = a.filename; return fn("/x/" .. a.filename) end
             Notes.openAttachment = function(_p, a) opens[#opens + 1] = a.filename end
+            package.loaded["gzreader_drawscreen"] = { show = function(o) ds_opts = o; return o end }
             local PM = dofile(PLUGIN .. "/gzreader_pdfmarkup.lua")
-            local count, pmade = 5, nil
-            PM.open = function() return { count = count, close = function() end } end
-            PM.pages = function(_path, wanted) pmade = wanted; local out = {}
-                for i, pn in ipairs(wanted) do out[i] = { new = true, scene = {}, pdf_page = pn } end; return out end
+            local real_written, real_order, real_isWriting, real_pageOf = PM.written, PM.order, PM.isWriting, PM.pageOf
+            local closed = 0
+            PM.open = function() return { count = 5, close = function() closed = closed + 1 end, render = function() end } end
             package.loaded["gzreader_pdfmarkup"] = PM
-            local typed = "2-3"
-            package.loaded["ui/widget/inputdialog"] = { new = function(_s, o)
-                o.getInputText = function() return typed end
-                o.onShowKeyboard = function() end
-                return o
-            end }
-            local memo = { name = "memos/77", content = "Read this", attachments = {} }
-            local pdfAtt = { name = "attachments/p", filename = "report.pdf", type = "application/pdf" }
+            local pdfAtt = { name = "attachments/p", filename = "plan.pdf", type = "application/pdf" }
+            local w3 = { name = "attachments/w3", filename = "plan.pdf.p3.canvas.png", type = "image/png" }
+            local own = { name = "attachments/d", filename = "drawing-20261129-101010.canvas.png", type = "image/png" }
             local picAtt = { name = "attachments/i", filename = "photo.jpg", type = "image/jpeg" }
+            local memo = { name = "memos/77", content = "Read this", attachments = { own, pdfAtt, picAtt, w3 } }
             Notes.canDraw = function() return true end
             check(Notes.canMarkUp(plugin, memo, pdfAtt) and not Notes.canMarkUp(plugin, memo, picAtt)
                 and not Notes.canMarkUp(plugin, { content = "not sent yet" }, pdfAtt)
                 and not Notes.canMarkUp(plugin, memo, { filename = "x.pdf", link = "https://example.com/x.pdf" }),
-                "mark up: a PDF of a note in Memos (not a picture, a note not sent yet, or a link)")
+                "write on it: a PDF of a note in Memos (not a picture, a note not sent yet, or a link)")
+            local ownd = Notes.ownDrawings(memo)
+            check(#Notes.drawings(memo) == 2 and #ownd == 1 and ownd[1] == own,
+                "the note's own drawings leave out the writing on its PDF (that opens on the PDF)")
+            local wp, wn = Notes.writingOf(memo, w3)
+            check(wp == pdfAtt and wn == 3 and Notes.writingOf(memo, own) == nil, "…a drawing's PDF and page, from its name")
             Notes.tapAttachment(plugin, memo, picAtt)
             local pdlg = Notes.tapAttachment(plugin, memo, pdfAtt)
-            check(opens[1] == "photo.jpg" and pdlg and pdlg.title == "report.pdf" and pdlg.buttons[1][1].text == "Open"
-                and pdlg.buttons[2][1].text == "Mark up pages", "…a tap on a PDF asks Open or Mark up pages; a picture just opens")
+            check(opens[1] == "photo.jpg" and pdlg and pdlg.title == "plan.pdf" and pdlg.buttons[1][1].text == "Open"
+                and pdlg.buttons[2][1].text == "Write on it", "a tap on a PDF asks Open or Write on it (as the fork); a picture just opens")
             pdlg.buttons[1][1].callback()
-            check(opens[2] == "report.pdf", "…Open opens it in the reader as before")
+            check(opens[2] == "plan.pdf", "…Open opens it in the reader as before")
+            fetched = {}
             pdlg.buttons[2][1].callback()
-            local ask = shown[#shown]
-            check(ask and ask.title == "Pages to mark up (1–5)" and ask.input == "1", "Mark up pages: which pages (page 1 offered)")
-            ask.buttons[1][2].callback()
-            check(pmade and table.concat(pmade, ",") == "2,3" and edited and edited.memo == memo and #edited.pages == 2
-                and edited.pages[1].pdf_page == 2, "…pages 2-3 made, then the note's editor opens on them")
-            pmade, edited, typed = nil, nil, "4-20"
-            ask.buttons[1][2].callback()
-            check(pmade == nil and edited == nil, "…pages the PDF hasn't: asked again")
-            count = 1
-            Notes.markUpPdf(plugin, memo, pdfAtt)
-            check(pmade and #pmade == 1 and pmade[1] == 1 and edited, "a PDF of one page: no question, straight to it")
+            check(fetched[1] == "plan.pdf" and fetched[2] == "plan.pdf.p3.canvas.png" and ds_opts and #ds_opts.pages == 5
+                and ds_opts.start == 1 and ds_opts.sheet and ds_opts.sheet.pdf == pdfAtt and ds_opts.title == "plan.pdf",
+                "Write on it: the PDF and its writing on the Kindle first, then every page in the drawing screen, from page 1")
+            check(ds_opts.pages[3].att == w3 and ds_opts.pages[1].load and ds_opts.pages[1].save_as == "plan.pdf.p1.canvas.png",
+                "…page 3's writing brought back; the other pages made when shown, saved under the PDF's name and page")
+            ds_opts.sheet.close()
+            check(closed == 1, "…the PDF closed when the drawing screen closes")
+            -- a tap on writing in the note: the PDF, on that page
+            ds_opts = nil
+            Notes.tapAttachment(plugin, memo, w3)
+            check(ds_opts and ds_opts.start == 3 and ds_opts.sheet.pdf == pdfAtt, "a tap on the writing in the note: the PDF opens on its page")
+            -- Done: pages 1 and 3 written on (3 over its earlier writing), sent and put after the PDF
+            local sent, queued = nil, {}
+            Notes.saveDrawings = function(_p, m, list)
+                sent = list
+                for _i, d in ipairs(list) do
+                    if not d.att and d.path then m.attachments[#m.attachments + 1] = { name = "local/" .. d.filename, filename = d.filename } end
+                end
+            end
+            Notes.enqueue = function(_p, q) queued[#queued + 1] = q; return q end
+            Notes.sendSoon = function() end
+            ds_opts.on_done({
+                { path = "/d/1.png", filename = "plan.pdf.p1.canvas.png", changed = true },
+                { att = w3, path = "/d/3.png", filename = "plan.pdf.p3.canvas.png", changed = true },
+                { att = own, filename = own.filename },
+            })
+            check(sent and #sent == 2 and sent[1].att == nil and sent[1].filename == "plan.pdf.p1.canvas.png"
+                and sent[2].att == w3 and sent[2].path == "/d/3.png",
+                "Done: page 1's writing added, page 3's sent over its earlier writing; pages left as they were not sent")
+            local q = queued[#queued]
+            local names = {}
+            for i, a in ipairs(memo.attachments) do names[i] = a.name end
+            check(q and q.op == "pdforder" and q.name == "memos/77" and q.pdf == "attachments/p"
+                and table.concat(q.files, ",") == "plan.pdf.p1.canvas.png,plan.pdf.p3.canvas.png"
+                and table.concat(names, ",") == "attachments/d,attachments/p,local/plan.pdf.p1.canvas.png,attachments/w3,attachments/i",
+                "…then the writing right after the PDF, in page order (Memos, and the note here at once)")
+            queued, sent = {}, nil
+            ds_opts.on_done({ { att = w3, filename = w3.filename } })
+            check(sent == nil and #queued == 0, "Done with nothing written: nothing sent")
             Notes.canDraw = function() return false end
             opens = {}
             Notes.tapAttachment(plugin, memo, pdfAtt)
-            check(opens[1] == "report.pdf", "where drawings can't be made (no touch, no Memos over Wi-Fi): a PDF just opens")
-            UIMk.show, UIMk.close, Notes.withAttachment, Notes.edit, Notes.canDraw, Notes.openAttachment =
-                kept_show, kept_close, kept_with, kept_edit2, kept_can2, kept_open
-            package.loaded["gzreader_pdfmarkup"], package.loaded["ui/widget/inputdialog"] = kept_pm, kept_id
+            check(opens[1] == "plan.pdf", "where drawings can't be made (no touch, no Memos over Wi-Fi): a PDF just opens")
+            check(real_written and real_order and real_isWriting and real_pageOf, "(the naming is gzreader_pdfmarkup's own: pdfmarkup_test.lua)")
+            UIMk.show, UIMk.close, Notes.withAttachment, Notes.canDraw, Notes.openAttachment =
+                kept_show, kept_close, kept_with, kept_can2, kept_open
+            Notes.saveDrawings, Notes.enqueue, Notes.sendSoon = kept_save, kept_enq, kept_soon
+            package.loaded["gzreader_pdfmarkup"], package.loaded["gzreader_drawscreen"], package.loaded["gzreader_places"] = kept_pm, kept_ds, kept_pl
+            package.loaded["gzreader_immichpick"] = kept_ip
             package.loaded["ui/widget/buttondialog"] = kept_bd
             local nsrc4 = io.open(PLUGIN .. "/gzreader_notes.lua"):read("*a")
-            check(nsrc4:find("extra_pages = opts and opts.markup_pages or nil,", 1, true) ~= nil
-                and nsrc4:find("or (opts and opts.markup_pages ~= nil)) and Notes.canDraw(plugin),", 1, true) ~= nil
-                and nsrc4:find("Notes.tapAttachment(self.plugin, self.memo, pick.att)", 1, true) ~= nil,
-                "…the editor gets the pages and opens the drawing screen on them; a note's page asks on a tap")
+            check(nsrc4:find("drawing_atts = memo and Notes.ownDrawings(memo) or nil,", 1, true) ~= nil
+                and nsrc4:find("Notes.tapAttachment(self.plugin, self.memo, pick.att)", 1, true) ~= nil
+                and nsrc4:find("local att = Notes.ownDrawings(memo)[1]", 1, true) ~= nil,
+                "…Edit opens the note's own drawings, not the writing on its PDFs; a note's page asks on a tap")
         end
         prefs.fullscreen = true
         acts = Notes.actions(plugin)
@@ -14030,7 +14067,7 @@ print("Notes (Memos v0.31)")
         check(Notes.canDraw(plugin) == false, "draw: not when Memos goes through the computer (the sync page doesn't send drawings)")
         NetD.usb = was_usb
         local nsrc = io.open(PLUGIN .. "/gzreader_notes.lua"):read("*a")
-        check(nsrc:find("can_draw = Notes.canDraw(plugin)", 1, true) and nsrc:find("drawing_atts = memo and Notes.drawings(memo) or nil", 1, true),
+        check(nsrc:find("can_draw = Notes.canDraw(plugin)", 1, true) and nsrc:find("drawing_atts = memo and Notes.ownDrawings(memo) or nil", 1, true),
             "draw: offered for new notes, and for notes in Memos (their drawings, or a first one)")
 
         -- queued: shown on the board with its drawing before it's sent
@@ -14048,7 +14085,7 @@ print("Notes (Memos v0.31)")
 
         -- the sync page doesn't get it
         local usrc = io.open(PLUGIN .. "/gzreader_usbsync.lua"):read("*a")
-        check(usrc:find("if not (q.drawing or q.drawings) and q.op ~= \"order\" then", 1, true) ~= nil, "the computer's outbox leaves notes with drawings out")
+        check(usrc:find("if not (q.drawing or q.drawings) and q.op ~= \"order\" and q.op ~= \"pdforder\" then", 1, true) ~= nil, "the computer's outbox leaves notes with drawings out")
 
         -- sent: the note (no text), then the drawing on it, byte for byte
         check(sync(), "sent")
@@ -14165,7 +14202,7 @@ print("Notes (Memos v0.31)")
         check(#after.attachments == 1 and after.attachments[1].filename == d4.filename, "…and on the note in Memos")
         local esrc2 = io.open(PLUGIN .. "/gzreader_noteeditor.lua"):read("*a")
         local nsrc3 = io.open(PLUGIN .. "/gzreader_notes.lua"):read("*a")
-        check(nsrc3:find("open_drawing = ((memo ~= nil and Notes.drawings(memo)[1] ~= nil) or (memo == nil and opts and opts.draw)", 1, true)
+        check(nsrc3:find("open_drawing = ((memo ~= nil and Notes.ownDrawings(memo)[1] ~= nil) or (memo == nil and opts and opts.draw))", 1, true)
             and esrc2:find("e.drawing_first = opts.open_drawing and e:canDraw() or nil", 1, true)
             and esrc2:find("if e.drawing_first then e:openDrawing() end", 1, true)
             and esrc2:find("if not self.drawing_first and not offered then self:keyboardSoon() end", 1, true),
@@ -14179,6 +14216,24 @@ print("Notes (Memos v0.31)")
         check(table.concat(Memos.drawingOrder(atts, { "p1", "p2", "p3" }), ",") == "a1,a2,a3,pic"
             and Memos.drawingOrder({ atts[4], atts[2], atts[1], atts[3] }, { "p1", "p2", "p3" }) == nil,
             "the pages' order: the drawings in page order, then the rest; nothing to do when they're in it")
+        -- the writing on a PDF (Write on it): right after the PDF in page order, as the Memos fork keeps it
+        ;(function()
+            local patched, asked = nil, nil
+            local fake = setmetatable({ store = {},
+                get = function(_s, n) asked = n; return { name = n, attachments = { { name = "w3", filename = "a.pdf.p3.canvas.png" },
+                    { name = "pdf", filename = "a.pdf" }, { name = "pic", filename = "x.jpg" }, { name = "w1", filename = "a.pdf.p1.canvas.png" } } } end,
+                request = function(_s, method, path, body) patched = { method = method, path = path, body = body }; return 200, {} end,
+            }, { __index = Memos })
+            local ok = fake:placeWriting("memos/5", "pdf", { "a.pdf.p1.canvas.png", "a.pdf.p3.canvas.png" })
+            local order = {}
+            for i, a in ipairs(patched and patched.body.attachments or {}) do order[i] = a.name end
+            check(ok and asked == "memos/5" and patched.method == "PATCH" and patched.path == "/memos/5/attachments"
+                and table.concat(order, ",") == "pdf,w1,w3,pic", "Write on it: the writing put right after its PDF in Memos, in page order")
+            local res = fake:flush({ { id = "q1", op = "pdforder", name = "memos/5", pdf = "pdf", files = { "a.pdf.p1.canvas.png" } } })
+            check(res.done[1] == "q1", "…sent from the notes queue (op pdforder)")
+            local usrc = io.open(PLUGIN .. "/gzreader_usbsync.lua"):read("*a")
+            check(usrc:find('q.op ~= "order" and q.op ~= "pdforder" then', 1, true) ~= nil, "…and waits for Wi-Fi (the sync page doesn't send drawings)")
+        end)()
         -- Paper: small tiles, six to a row (four on a narrow screen), in a grid that scrolls (not
         -- pages; checked on the Kindle Touch, Paperwhite and Scribe by emulator/paper_list.lua)
         local psrc = io.open(PLUGIN .. "/gzreader_drawpages.lua"):read("*a")

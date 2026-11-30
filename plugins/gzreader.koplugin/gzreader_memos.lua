@@ -798,6 +798,24 @@ function Memos:orderDrawings(name, filenames)
     return true
 end
 
+--- Puts the writing on note `name`'s PDF `pdf` (an attachment name) right
+--- after it, in page order (`files`: the drawings' file names), as the Memos
+--- fork keeps a PDF's writing (gzreader_pdfmarkup.order). An older Memos
+--- without SetMemoAttachments: left as it is.
+function Memos:placeWriting(name, pdf, files)
+    if type(files) ~= "table" or #files < 1 then return true end
+    local memo, err = self:get(name)
+    if not memo then return nil, err end
+    local order = require("gzreader_pdfmarkup").order(memo.attachments, pdf, files)
+    if not order then return true end
+    local list = {}
+    for i, n in ipairs(order) do list[i] = { name = n } end
+    local _, _, perr = self:request("PATCH", "/" .. name .. "/attachments", { name = name, attachments = list })
+    if perr == "http_404" or perr == "http_405" or perr == "http_501" then return true end
+    if perr then return nil, perr end
+    return true
+end
+
 --- A new note with drawings: the note first, then the drawings uploaded
 --- onto it. Returns the note, or nil, err and (the note made but not every
 --- upload) the note's name and how many drawings went.
@@ -832,6 +850,8 @@ function Memos:flush(queue)
             if ok and q.order and not self:orderDrawings(q.name, q.order) then reorder[q.id] = q.name end
         elseif q.op == "order" then -- a note's drawings in the order of their pages
             ok, err = self:orderDrawings(q.name, q.order)
+        elseif q.op == "pdforder" then -- the writing on a PDF, right after it in page order
+            ok, err = self:placeWriting(q.name, q.pdf, q.files)
         elseif q.op == "redraw" then -- a drawing on a note edited: its new file over the old
             ok, err = self:replaceAttachment(q.attachment, q.drawing and q.drawing.path, q.drawing and q.drawing.filename, q.name)
             if err == "missing_file" then ok = true end

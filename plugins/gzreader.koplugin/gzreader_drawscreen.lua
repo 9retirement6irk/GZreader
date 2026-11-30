@@ -326,9 +326,16 @@ end
 function DrawScreen:sketchOf(p)
     if p.sketch then return p.sketch end
     if p.scene then
-        -- (a page made ready elsewhere: a PDF's page to mark up)
+        -- (a page made ready elsewhere: a book's page to mark up)
         p.sketch = self:newSketch(p.scene)
         p.scene = nil
+        return p.sketch
+    end
+    if p.load and not (p.path or p.att) then
+        -- (a PDF's page, made when it's first shown: gzreader_pdfmarkup.sheet)
+        local scene, err = p.load()
+        if not scene then return nil, err end
+        p.sketch = self:newSketch(scene)
         return p.sketch
     end
     if p.new then
@@ -344,9 +351,46 @@ function DrawScreen:sketchOf(p)
     return p.sketch
 end
 
+-- Writing on a PDF (`self.sheet`: every page of it, gzreader_pdfmarkup.sheet):
+-- a page you leave after writing on it is written down (saved as its drawing,
+-- to be sent at Done) and let go, and of the pages only looked at, the last
+-- SHEET_HELD are kept; the rest are made again from the PDF (or read from
+-- their file) when they're shown again. A planner has hundreds of pages.
+DrawScreen.SHEET_HELD = 3
+
+--- Page `p` let go: its sketch and pictures freed, read or made again when shown.
+function DrawScreen:release(p)
+    for _k, bb in pairs(p.pictures or {}) do if bb then bb:free() end end
+    p.pictures, p.sketch, p.seen = nil, nil, nil
+end
+
+--- Leaving page `p` of a PDF's sheet (the one shown): written down when it
+--- was written on (and isn't empty), and let go; then only SHEET_HELD looked-at pages kept.
+function DrawScreen:leaveSheetPage(p)
+    if p.modified and p.sketch and not p.sketch:isEmpty() then
+        local res, err = self:save()
+        if res then
+            p.path, p.filename, p.changed, p.modified = res.path, res.filename, true, nil
+            self:release(p)
+        else
+            Log.warn("drawing: a PDF page not written down on the way:", tostring(err))
+        end
+    end
+    self.seen_n = (self.seen_n or 0) + 1
+    p.seen = self.seen_n
+    local held = {}
+    for _i, q in ipairs(self.pages) do
+        if q.sketch and not q.modified and q ~= p then held[#held + 1] = q end
+    end
+    if p.sketch and not p.modified then held[#held + 1] = p end
+    table.sort(held, function(a, b) return (a.seen or 0) > (b.seen or 0) end)
+    for k = DrawScreen.SHEET_HELD + 1, #held do self:release(held[k]) end
+end
+
 --- Shows page `i` (`first`: while opening; nothing asked of the screen).
 function DrawScreen:showPage(i, first)
     local p = self.pages[i]
+    if self.sheet and self.page and self.page ~= p and not self._closed and not self._saving then self:leaveSheetPage(self.page) end
     local sk, err = self:sketchOf(p)
     if not sk then
         Log.warn("drawing: page", i, "not opened:", tostring(err))
@@ -3291,6 +3335,8 @@ end
 --- after page `after` (the page shown).
 function DrawScreen:newPage(after)
     after = after or self.index
+    -- (writing on a PDF: its pages stay together; a page of your own goes after them)
+    if self.sheet then after = #self.pages end
     table.insert(self.pages, after + 1, { new = true, paper = DrawScreen.lastPaper(), modified = true })
     self.changed = true
     if after + 1 < #self.pages then self.reordered = true end
@@ -3494,6 +3540,8 @@ function DrawScreen:onCloseWidget()
     end
     if self._view_base then self._view_base.bb:free(); self._view_base = nil end
     if self._zoom_paper then self._zoom_paper.canvas:free(); self._zoom_paper.ink:free(); self._zoom_paper = nil end
+    -- (writing on a PDF: the PDF, open while its pages were made, closed)
+    if self.sheet and self.sheet.close then pcall(self.sheet.close); self.sheet.close = nil end
     for _i, p in ipairs(self.pages or {}) do
         for _k, bb in pairs(p.pictures or {}) do if bb then bb:free() end end
         p.pictures = nil
@@ -3635,6 +3683,8 @@ function DrawScreen:save()
             path, filename = DrawScreen.newPath()
         end
     end
+    -- (a PDF's page: named for the PDF and the page, as the Memos fork names its writing)
+    if p.save_as then filename = p.save_as end
     local tmp = path .. ".pixels.png"
     local mem = DrawScreen.pixels(self.ink_bb, crop, self.color_bb, self.tint_bb)
     local Png = require("ffi/png")
@@ -3653,6 +3703,7 @@ end
 --- of its own unless it had one; emptied: removed, when it's in Memos).
 function DrawScreen:done()
     local results = {}
+    self._saving = true -- (pages shown here only to be saved: not written down on the way too)
     -- "Saving…" at once when pages are to be made into pictures (a second or more on a big screen)
     local box
     for _i, p in ipairs(self.pages) do
@@ -3674,6 +3725,7 @@ function DrawScreen:done()
                 local res, err = self:save()
                 if not res then
                     Log.warn("drawing: couldn't save page", i, tostring(err))
+                    self._saving = nil
                     closeBox()
                     UIManager:show(require("ui/widget/infomessage"):new{ text = _("Couldn't save the drawing."), timeout = 3 })
                     return
@@ -3747,7 +3799,8 @@ function DrawScreen.show(opts)
     for _i, p in ipairs(opts.pages or {}) do
         if not p.removed then
             pages[#pages + 1] = { att = p.att, path = p.path, filename = p.filename, changed = p.changed,
-                new = p.scene and true or nil, scene = p.scene, modified = p.scene and true or nil }
+                new = p.scene and true or nil, scene = p.scene, modified = p.scene and true or nil,
+                load = p.load, pdf_page = p.pdf_page, save_as = p.save_as }
         end
     end
     -- (pages taken off earlier stay off: given back as they were)
@@ -3762,7 +3815,8 @@ function DrawScreen.show(opts)
         journal = opts.journal, -- { under }: a journal entry's drawing, in `pane` under its prompt (the entry: `under`)
         note_actions = opts.note_actions, -- { archive(screen), delete(screen) }: a note that's already there
         note_icons = opts.note_icons, -- fn(screen) → the note's icons' actions (gzreader_notebar.noteIcons)
-        no_paper = opts.no_paper, -- (a book's page marked up: the page is the paper, no Paper icon)
+        no_paper = opts.no_paper or (opts.sheet and true) or nil, -- (a book's page marked up, a PDF: the page is the paper, no Paper icon)
+        sheet = opts.sheet, -- { pdf, close }: writing on a PDF, every page of it (gzreader_pdfmarkup.sheet)
         on_done = on_done and function(res)
             for _i, p in ipairs(gone) do res[#res + 1] = p end
             -- (a journal entry's: what comes next, "entry", "typing" or "save")
