@@ -11,7 +11,7 @@ on the kitchen counter, seen from the front.
   its top edge with the name in handwriting and how long it takes. A page
   holds as many cards as the box is deep, so the pages are this view's own;
 - on the box's front, a brass label holder for Search (it shows the words
-  searched for) and its tags: the order, New card (a new recipe), and More
+  searched for) and its tags: the order, New recipe, and More
   cards while Mealie has more.
 
 On a colour screen the box is wood, the cards cream and the dividers' tabs
@@ -425,7 +425,7 @@ function View.fill(L, n, items, kinds, tab, shortcuts, width_of)
         local a = kinds[idx] == "card" and acts(row)
         out[#out + 1] = { kind = kinds[idx], x = slot.x, y = slot.y, w = slot.w, h = slot.h, entry = row, i = idx, acts = a, letter = a and letter() or nil }
     end
-    -- the front: Search, then the order, New card and More cards side by side
+    -- the front: Search, then the order, New recipe and More cards side by side
     e, i = rowOf("search")
     if e then
         out[#out + 1] = { kind = "search", x = L.search.x, y = L.search.y, w = L.search.w, h = L.search.h, entry = e, i = i, acts = acts(e), letter = acts(e) and letter() or nil }
@@ -434,7 +434,7 @@ function View.fill(L, n, items, kinds, tab, shortcuts, width_of)
     local oe, oi = rowOf("order")
     if oe then tags[#tags + 1] = { kind = "order", entry = oe, i = oi, label = tostring(oe.mandatory or oe.text or "") } end
     local ne, ni = rowOf("new")
-    if ne then tags[#tags + 1] = { kind = "new", entry = ne, i = ni, label = "+ " .. _("New card") } end
+    if ne then tags[#tags + 1] = { kind = "new", entry = ne, i = ni, label = "+ " .. _("New recipe") } end
     local me, mi = rowOf("more")
     if me then
         local label = _("More cards")

@@ -1,6 +1,6 @@
 -- A drawn recipe (the Recipes tab's New recipe → Draw it), with
--- demo/mock_mealie.py on 127.0.0.1:18096: the drawing screen on the recipe
--- card, a few lines written with the pen, Done; Mealie's AI can't read it the
+-- demo/mock_mealie.py on 127.0.0.1:18096: the drawing screen on the Notes
+-- tab's Recipe template, a few lines written with the pen, Done; Mealie's AI can't read it the
 -- first time (kept, Try again offered), then it can: the recipe made and the
 -- drawing attached to it.
 --   python3 -I demo/mock_mealie.py 18096 &
@@ -63,7 +63,9 @@ end, after = 8 })
 add({ fn = function(E)
     local d = screen()
     local P = require("gzreader_notepaper")
-    check(E, d ~= nil and d.sketch and d.sketch:paper() == "recipe", "Draw it: the drawing screen, on the recipe card (" .. tostring(d and d.sketch and d.sketch:paper()) .. ")")
+    local bg = d and d.sketch and d.sketch.base and P.background(d.sketch.base)
+    check(E, d ~= nil and bg ~= nil and bg.locked == true and d.sketch:paper() == "other",
+        "Draw it: the drawing screen, on the Notes tab's Recipe template (its page the locked background, " .. tostring(d and d.sketch and d.sketch:paper()) .. ")")
     -- where the card's parts are on the screen: the page is fitted to the canvas
     local pr = d and d.sketch:pageRect() or { x = 0, y = 0, w = W, h = H }
     local c = d and d.canvas or { x = 0, y = 0 }

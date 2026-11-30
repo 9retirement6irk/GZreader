@@ -398,25 +398,47 @@ local function detailOf(data)
     if type(d) == "table" then return str(d.message) end
 end
 
---- A recipe made by Mealie's AI from pictures of it (the pages drawn on
---- the Kindle): `paths`, PNG files. Returns the slug, or nil, err
---- ("ai_failed" with Mealie's own words as a third value: its AI couldn't
---- make a recipe of it, or it isn't set up). Nothing drawn goes to the log.
-function Mealie:createFromDrawing(paths)
-    local parts = {}
-    for i, path in ipairs(paths or {}) do
-        local data = readFile(path)
-        if not data then return nil, "no_drawing" end
-        parts[#parts + 1] = { name = "images", filename = "recipe-" .. i .. ".png", type = "image/png", data = data }
+--- A recipe made by Mealie's AI ("Import with AI": `POST /api/recipes/create/ai`)
+--- from `src`: `content` (text), `images` and `documents` (files: a path,
+--- or { path, filename, type }; documents are PDFs and the like, which
+--- Mealie reads the text of). Any mix of the three. Returns the slug, or
+--- nil, err ("ai_failed" with Mealie's own words as a third value: its AI
+--- couldn't make a recipe of it, or it isn't set up; "ai_old": a Mealie
+--- from before Import with AI, which can only be sent pictures; "no_file":
+--- a file wasn't found). Nothing sent goes to the log.
+function Mealie:createWithAi(src)
+    src = src or {}
+    local parts, images = {}, 0
+    local content = str(src.content)
+    if content then parts[#parts + 1] = { name = "content", value = content } end
+    local function file(field, f, i, default_name, default_type)
+        if type(f) == "string" then f = { path = f } end
+        local data = type(f) == "table" and f.path and readFile(f.path)
+        if not data then return false end
+        parts[#parts + 1] = { name = field, filename = f.filename or default_name:format(i), type = f.type or default_type, data = data }
+        return true
     end
-    if #parts == 0 then return nil, "no_drawing" end
-    local function send(path)
-        local body, ctype = Mealie.multipart(parts)
+    for i, f in ipairs(src.images or {}) do
+        if not file("images", f, i, "recipe-%d.png", "image/png") then return nil, "no_file" end
+        images = images + 1
+    end
+    local docs = 0
+    for i, f in ipairs(src.documents or {}) do
+        if not file("documents", f, i, "recipe-%d.pdf", "application/pdf") then return nil, "no_file" end
+        docs = docs + 1
+    end
+    if #parts == 0 then return nil, "nothing_to_read" end
+    local function send(path, list)
+        local body, ctype = Mealie.multipart(list)
         return self:request("POST", path, nil, { raw_body = body, content_type = ctype, timeouts = { 15, 300 }, expected = { [400] = true } })
     end
-    local code, data, err = send("/api/recipes/create/ai")
-    -- (a Mealie from before "Import with AI": its older import from pictures)
-    if code == 404 or code == 405 then code, data, err = send("/api/recipes/create/image") end
+    local code, data, err = send("/api/recipes/create/ai", parts)
+    if code == 404 or code == 405 then
+        -- (a Mealie from before "Import with AI": its older import from
+        -- pictures, which takes nothing else)
+        if images == 0 or content or docs > 0 then return nil, "ai_old" end
+        code, data, err = send("/api/recipes/create/image", parts)
+    end
     if err == "unauthorized" then return nil, "cant_add" end
     if code == 400 or code == 422 or code == 404 or code == 405 then return nil, "ai_failed", detailOf(data) end
     if err then return nil, err end
@@ -425,21 +447,39 @@ function Mealie:createFromDrawing(paths)
     return slug
 end
 
---- Attach drawing `path` (a PNG) to recipe `slug` as one of its files
---- (Mealie's assets: "Drawing", "Drawing 2"…). Returns true, or nil, err.
-function Mealie:attachDrawing(slug, path, name)
+--- A recipe made by Mealie's AI from pictures of it (the pages drawn on
+--- the Kindle): `paths`, PNG files. As createWithAi ("no_drawing" when a
+--- page isn't on the Kindle).
+function Mealie:createFromDrawing(paths)
+    if not paths or #paths == 0 then return nil, "no_drawing" end
+    local slug, err, said = self:createWithAi({ images = paths })
+    if err == "no_file" then err = "no_drawing" end
+    return slug, err, said
+end
+
+--- Attach the file at `path` to recipe `slug` as one of its files (Mealie's
+--- assets), named `name`, with extension `ext` (png, pdf…: one Mealie
+--- takes) and Mealie's icon `icon`. Returns true, or nil, err.
+function Mealie:attachFile(slug, path, name, ext, icon, mime)
     local data = readFile(path)
-    if not data then return nil, "no_drawing" end
+    if not data then return nil, "no_file" end
     local body, ctype = Mealie.multipart({
-        { name = "name", value = name or _("Drawing") },
-        { name = "icon", value = "mdi-file-image" },
-        { name = "extension", value = "png" },
-        { name = "file", filename = "drawing.png", type = "image/png", data = data },
+        { name = "name", value = name },
+        { name = "icon", value = icon or "mdi-file" },
+        { name = "extension", value = ext },
+        { name = "file", filename = "file." .. ext, type = mime or "application/octet-stream", data = data },
     })
     local err = select(3, self:request("POST", "/api/recipes/" .. escape(slug) .. "/assets", nil,
         { raw_body = body, content_type = ctype, timeouts = { 15, 120 } }))
     if err then return nil, err end
     return true
+end
+
+--- Attach drawing `path` (a PNG) to recipe `slug` ("Drawing", "Drawing 2"…).
+function Mealie:attachDrawing(slug, path, name)
+    local ok, err = self:attachFile(slug, path, name or _("Drawing"), "png", "mdi-file-image", "image/png")
+    if err == "no_file" then err = "no_drawing" end
+    return ok, err
 end
 
 --- Text as a line of the page: Mealie's Markdown marks and HTML tags
@@ -682,6 +722,10 @@ local WHY = {
     ai_off = _("Mealie's AI import isn't set up. Someone who looks after Mealie can add an AI provider in its settings; then Import with AI and drawn recipes work."),
     ai_failed = _("Mealie's AI couldn't read a recipe from the drawing."),
     no_drawing = _("The drawing wasn't found on the Kindle."),
+    no_file = _("A file of the note couldn't be fetched from Memos."),
+    nothing_to_read = _("The note has nothing Mealie's AI can read: no text, drawing, picture or PDF."),
+    ai_old = _("This Mealie is too old to import notes with AI (it can only be sent pictures). Updating Mealie adds Import with AI."),
+    ai_failed_note = _("Mealie's AI couldn't read a recipe from the note."),
 }
 function Mealie.why(err)
     local busy = tostring(err):match("^http_(5%d%d)$")

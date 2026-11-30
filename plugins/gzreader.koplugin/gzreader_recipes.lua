@@ -329,8 +329,9 @@ end
 
 ---------------------------------------------------------------- a new recipe
 
---- New recipe: write it here, draw it (a touch screen), or have Mealie read
---- it from a web page. A drawn recipe not sent yet comes first.
+--- New recipe: write it here, draw it (a touch screen), import it from a
+--- note in Memos (Mealie's AI reads it), or have Mealie read it from a web
+--- page. A drawn recipe not sent yet comes first.
 function Recipes:newRecipe()
     local ButtonDialog = require("ui/widget/buttondialog")
     local d
@@ -341,7 +342,10 @@ function Recipes:newRecipe()
     end
     buttons[#buttons + 1] = { { text = _("Write it here"), callback = function() UIManager:close(d); self:writeRecipe() end } }
     if Recipes.canDraw() then
-        buttons[#buttons + 1] = { { text = _("Draw it (Mealie's AI reads it)"), callback = function() UIManager:close(d); self:drawRecipe() end } }
+        buttons[#buttons + 1] = { { text = _("Draw it"), callback = function() UIManager:close(d); self:drawRecipe() end } }
+    end
+    if Recipes.canImport(self.plugin) then
+        buttons[#buttons + 1] = { { text = _("Import it"), callback = function() UIManager:close(d); self:importNote() end } }
     end
     buttons[#buttons + 1] = { { text = _("From a web address"), callback = function() UIManager:close(d); self:importRecipe() end } }
     buttons[#buttons + 1] = { { text = _("Cancel"), callback = function() UIManager:close(d) end } }
@@ -410,16 +414,45 @@ function Recipes.keepDrawn(pages)
     return kept
 end
 
---- Draw it: the recipe card paper (gzreader_notepaper's "recipe") in the
+--- The Notes tab's Recipe template (gzreader_plannerpages' "recipe", in
+--- the Paper window's Planners → Health and self-care), as a page of the
+--- drawing screen: the template made as a PDF, its page drawn as the
+--- background, as writing on a PDF in Notes does (gzreader_pdfmarkup).
+--- Returns the page, or nil, why.
+function Recipes.recipePage()
+    local Planner = require("gzreader_planner")
+    local PdfMarkup = require("gzreader_pdfmarkup")
+    local doc, why = Planner.make("recipe")
+    if not doc then return nil, why end
+    local lfs = require("libs/libkoreader-lfs")
+    local dir = M().cacheDir()
+    lfs.mkdir(dir)
+    local pdf = dir .. "/recipe-template.pdf"
+    local ok, err = doc:write(pdf)
+    if not ok then return nil, err end
+    local h, oerr = PdfMarkup.open(pdf)
+    if not h then os.remove(pdf); return nil, oerr end
+    local scene, perr = PdfMarkup.page(h, 1, dir)
+    h.close()
+    os.remove(pdf)
+    if not scene then return nil, perr end
+    return { scene = scene }
+end
+
+--- Draw it: the Notes tab's Recipe template (Recipes.recipePage) in the
 --- drawing screen; Done sends it. First a look at whether Mealie's AI is
 --- set up (when it says it isn't, nothing's drawn for nothing). `pages`:
 --- a drawn recipe to change (its pages).
 function Recipes:drawRecipe(pages)
-    local client = Recipes.client(self.plugin)
     local function draw()
         local list = pages
         if not list or #list == 0 then
-            list = { { scene = require("gzreader_notepaper").scene("recipe") } }
+            local page, why = Recipes.recipePage()
+            if not page then
+                Log.warn("recipes: the Recipe template couldn't be made:", tostring(why))
+                return info(_("Couldn't make the recipe page."), 4)
+            end
+            list = { page }
         end
         return require("gzreader_drawscreen").show{
             plugin = self.plugin,
@@ -436,14 +469,21 @@ function Recipes:drawRecipe(pages)
         }
     end
     if pages then return draw() end
+    self:withAi(draw, "no drawing")
+end
+
+--- `fn` once Mealie says its AI is set up (or doesn't say: tried all the
+--- same); when it says it isn't, that's shown instead (`what`: for the log).
+function Recipes:withAi(fn, what)
+    local client = Recipes.client(self.plugin)
     Net().run(function()
         Async().run(nil, function() return client:aiEnabled() end, function(on, err)
             if on == false then
-                Log.info("recipes: Mealie's AI isn't set up: no drawing")
+                Log.info("recipes: Mealie's AI isn't set up:", what)
                 return info(M().why("ai_off"), 8)
             end
             if err then Log.info("recipes: couldn't ask whether Mealie's AI is set up:", tostring(err)) end
-            draw()
+            fn()
         end, "recipes ai")
     end, { reason = "Mealie" })
 end
@@ -491,6 +531,208 @@ function Recipes:sendDrawing(pages)
             Recipes.keepDrawn(nil)
             self:created(slug, a < #paths and _("Mealie made the recipe, but the drawing couldn't be attached to it.") or nil)
         end, "recipe drawn", { timeout = 330 })
+    end, { reason = "Mealie" })
+end
+
+---------------------------------------------------------------- a note imported
+-- (the owner, 2026-11-30: "add an import it option where you can select a
+-- memo from notes to import using mealie ai, it should be able to import
+-- text, drawings, or a marked up pdf")
+--
+-- A note from the Notes tab (Memos), as Mealie's Import with AI takes it:
+-- its text as `content`, its drawings and pictures as `images` (a marked-up
+-- PDF's pages are drawings: the page with the ink on it), its PDFs (and
+-- other documents Mealie reads) as `documents`. The new recipe gets the
+-- note's drawings and PDFs as its files, as Draw it does.
+
+Recipes.NOTE_IMAGES = 10 -- pictures sent at most (drawings first)
+Recipes.NOTE_DOCUMENTS = 3
+Recipes.IMAGE_TYPES = { ["image/png"] = true, ["image/jpeg"] = true, ["image/jpg"] = true, ["image/webp"] = true, ["image/gif"] = true }
+Recipes.DOCUMENT_TYPES = { pdf = "application/pdf", docx = "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    odt = "application/vnd.oasis.opendocument.text", md = "text/markdown", txt = "text/plain", rtf = "application/rtf",
+    html = "text/html", htm = "text/html" }
+
+--- Import it needs Memos signed in (the Notes tab's notes).
+function Recipes.canImport(plugin)
+    local s = plugin and plugin.store and plugin.store.memos
+    return type(s) == "table" and s.server ~= nil and s.token ~= nil
+end
+
+local function isDrawing(a) return require("gzreader_drawing").isDrawingName(a.filename) end
+
+--- A note's text as the AI is sent it: its pictures' lines left out (the
+--- pictures go as pictures), trimmed; nil when there's none.
+function Recipes.noteText(content)
+    local out = {}
+    for line in (tostring(content or "") .. "\n"):gmatch("(.-)\n") do
+        local bare = line:gsub("!%[[^%]]*%]%([^%)]*%)", "")
+        if bare:match("%S") or not line:match("%S") then out[#out + 1] = bare end
+    end
+    local text = table.concat(out, "\n"):gsub("^%s+", ""):gsub("%s+$", "")
+    return text ~= "" and text or nil
+end
+
+--- What of note `m` goes to Mealie: { content, images, documents } (the
+--- attachments, drawings before pictures; links left out), or nil when
+--- there's nothing to read.
+function Recipes.noteSources(m)
+    local drawings, photos, docs = {}, {}, {}
+    for _i, a in ipairs(type(m) == "table" and m.attachments or {}) do
+        local t = tostring(a.type or ""):lower()
+        local ext = tostring(a.filename or ""):lower():match("%.(%w+)$")
+        if a.name and not a.link then -- (a link: nothing on Memos to fetch)
+            if Recipes.IMAGE_TYPES[t] or (t == "" and (ext == "png" or ext == "jpg" or ext == "jpeg")) then
+                if isDrawing(a) then drawings[#drawings + 1] = a else photos[#photos + 1] = a end
+            elseif ext and Recipes.DOCUMENT_TYPES[ext] and #docs < Recipes.NOTE_DOCUMENTS then
+                docs[#docs + 1] = a
+            end
+        end
+    end
+    local images = {}
+    for _i, list in ipairs({ drawings, photos }) do
+        for _j, a in ipairs(list) do if #images < Recipes.NOTE_IMAGES then images[#images + 1] = a end end
+    end
+    local src = { content = Recipes.noteText(m and m.content), images = images, documents = docs }
+    if not src.content and #images == 0 and #docs == 0 then return nil end
+    return src
+end
+
+--- A note's row in the list: its first line (else its first file's name),
+--- and what it holds ("Text · 2 drawings · PDF").
+function Recipes.noteRow(m)
+    local src = Recipes.noteSources(m)
+    if not src then return nil end
+    local first = require("gzreader_sticky").preview(m.content or ""):match("[^\n]+")
+    local title = first and first:gsub("^%s+", "") or nil
+    if not title or title == "" then
+        local a = src.images[1] or src.documents[1]
+        title = a and tostring(a.filename) or _("Note")
+    end
+    if #title > 80 then title = title:sub(1, 77):gsub("[\128-\191]*$", ""):gsub("[\192-\255]$", "") .. "…" end
+    local drawn, pics = 0, 0
+    for _i, a in ipairs(src.images) do if isDrawing(a) then drawn = drawn + 1 else pics = pics + 1 end end
+    local has = {}
+    if src.content then has[#has + 1] = _("Text") end
+    if drawn > 0 then has[#has + 1] = drawn == 1 and _("Drawing") or T(_("%1 drawings"), drawn) end
+    if pics > 0 then has[#has + 1] = pics == 1 and _("Picture") or T(_("%1 pictures"), pics) end
+    for _i, a in ipairs(src.documents) do has[#has + 1] = (tostring(a.filename):match("%.(%w+)$") or _("File")):upper() end
+    return { text = title, mandatory = table.concat(has, " · "), gz_memo = m }
+end
+
+--- The notes kept on the Kindle (the Notes tab's copy), newest first, as rows;
+--- archived ones and notes with nothing to read left out.
+function Recipes.noteRows()
+    local cache = require("gzreader_memos").loadCache()
+    local notes = {}
+    for _i, m in ipairs(cache and cache.notes or {}) do
+        if type(m) == "table" and not m.archived then notes[#notes + 1] = m end
+    end
+    table.sort(notes, function(a, b) return tostring(a.updated or a.created or "") > tostring(b.updated or b.created or "") end)
+    local rows = {}
+    for _i, m in ipairs(notes) do rows[#rows + 1] = Recipes.noteRow(m) end
+    return rows
+end
+
+--- Import it: once Mealie says its AI is set up, the notes to choose from.
+function Recipes:importNote()
+    self:withAi(function() self:chooseNote() end, "no import")
+end
+
+function Recipes:chooseNote()
+    local rows = Recipes.noteRows()
+    if #rows == 0 then
+        return info(_("No notes on this Kindle yet. Open the Notes tab once to fetch them from Memos."), 5)
+    end
+    local menu
+    menu = Menu:new{
+        title = _("Import a note"), subtitle = _("Mealie's AI makes a recipe of it"),
+        item_table = rows, covers_fullscreen = true, is_borderless = true, is_popout = false,
+        onMenuSelect = function(_m, item)
+            UIManager:close(menu)
+            self:sendNote(item.gz_memo)
+        end,
+        close_callback = function() UIManager:close(menu) end,
+    }
+    UIManager:show(menu)
+    self.note_menu = menu
+    return menu
+end
+
+--- Send note `m` to Mealie's AI: the note as Memos has it now (else as kept),
+--- its files fetched (or the copies the Notes tab keeps), then the recipe
+--- made and its drawings and PDFs attached to it.
+function Recipes:sendNote(m)
+    local client = Recipes.client(self.plugin)
+    local memos_store = self.plugin.store.memos
+    Net().run(function()
+        local msg = InfoMessage:new{ text = _("Mealie's AI is reading the note…\nThis can take a minute."), timeout = 0 }
+        UIManager:show(msg)
+        Async().run(nil, function()
+            local Memos = require("gzreader_memos")
+            local memos = Memos:new(memos_store)
+            local fresh = memos:get(m.name)
+            local note = fresh and Memos.slim(fresh) or m
+            local src = Recipes.noteSources(note)
+            if not src then return nil, "nothing_to_read" end
+            local lfs = require("libs/libkoreader-lfs")
+            local function local_copy(a)
+                local path = Memos.filePath(a)
+                if lfs.attributes(path, "mode") ~= "file" and not memos:download(a, path) then return nil end
+                return path
+            end
+            local images, documents = {}, {}
+            for _i, a in ipairs(src.images) do
+                local path = local_copy(a)
+                if not path then return nil, "no_file" end
+                images[#images + 1] = { path = path, filename = a.filename, type = a.type ~= "" and a.type or nil, drawing = isDrawing(a) }
+            end
+            for _i, a in ipairs(src.documents) do
+                local path = local_copy(a)
+                if not path then return nil, "no_file" end
+                local ext = tostring(a.filename):lower():match("%.(%w+)$")
+                documents[#documents + 1] = { path = path, filename = a.filename, type = Recipes.DOCUMENT_TYPES[ext], ext = ext }
+            end
+            local slug, err, said = client:createWithAi({ content = src.content, images = images, documents = documents })
+            if not slug then return nil, err, said end
+            -- its drawings and PDFs go with the recipe
+            local wanted, attached, drawings = 0, 0, 0
+            for _i, f in ipairs(images) do if f.drawing then drawings = drawings + 1 end end
+            local n = 0
+            for _i, f in ipairs(images) do
+                if f.drawing then
+                    n = n + 1
+                    wanted = wanted + 1
+                    if client:attachDrawing(slug, f.path, drawings > 1 and T(_("Drawing %1"), n) or _("Drawing")) then attached = attached + 1 end
+                end
+            end
+            for _i, f in ipairs(documents) do
+                if f.ext == "pdf" then
+                    wanted = wanted + 1
+                    local name = tostring(f.filename):gsub("%.[^.]+$", "")
+                    if client:attachFile(slug, f.path, name ~= "" and name or "PDF", "pdf", "mdi-file-pdf-box", "application/pdf") then attached = attached + 1 end
+                end
+            end
+            return slug, { attached = attached, wanted = wanted, text = src.content ~= nil, images = #images, documents = #documents }
+        end, function(slug, r, said)
+            UIManager:close(msg)
+            if not slug then
+                Log.warn("recipes: a note couldn't be imported:", tostring(r))
+                local why = M().why(r == "ai_failed" and "ai_failed_note" or r)
+                if r == "ai_failed" and said then why = why .. "\n\n" .. T(_("Mealie said: %1"), said) end
+                local ButtonDialog = require("ui/widget/buttondialog")
+                local d
+                d = ButtonDialog:new{ title = why, title_align = "center", buttons = {
+                    { { text = _("Try again"), callback = function() UIManager:close(d); self:sendNote(m) end } },
+                    { { text = _("Choose another note"), callback = function() UIManager:close(d); self:chooseNote() end } },
+                    { { text = _("Cancel"), callback = function() UIManager:close(d) end } },
+                } }
+                UIManager:show(d)
+                return
+            end
+            Log.info("recipes: a recipe imported from a note:", r.text and "text," or "no text,", r.images, "pictures,", r.documents,
+                "documents;", r.attached, "of", r.wanted, "files attached")
+            self:created(slug, r.attached < r.wanted and _("Mealie made the recipe, but the note's drawings or PDF couldn't be attached to it.") or nil)
+        end, "recipe from note", { timeout = 600 })
     end, { reason = "Mealie" })
 end
 

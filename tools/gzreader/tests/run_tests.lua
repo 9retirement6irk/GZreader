@@ -3529,12 +3529,22 @@ print("Recipes tab: a new recipe (written on the Kindle, or from a web address)"
         for _i, r in ipairs(captured.buttons.buttons) do w0[#w0 + 1] = r[1].text end
         check(not table.concat(w0, "|"):find("Draw it", 1, true), "Draw it: not on a Kindle without a touch screen")
         Dev.isTouchDevice = function() return true end
+        local kept_memos = plugin.store.memos
+        plugin.store.memos = nil
         captured.buttons = nil
         tab:newRecipe()
         local w1 = {}
         for _i, r in ipairs(captured.buttons.buttons) do w1[#w1 + 1] = r[1].text end
-        check(table.concat(w1, "|") == "Write it here|Draw it (Mealie's AI reads it)|From a web address|Cancel",
-            "New recipe on a touch screen: Draw it too (" .. table.concat(w1, "|") .. ")")
+        check(table.concat(w1, "|") == "Write it here|Draw it|From a web address|Cancel",
+            "New recipe on a touch screen: Draw it too; no Import it without Memos (" .. table.concat(w1, "|") .. ")")
+        plugin.store.memos = { server = "https://memos.example.com", token = "t" }
+        captured.buttons = nil
+        tab:newRecipe()
+        w1 = {}
+        for _i, r in ipairs(captured.buttons.buttons) do w1[#w1 + 1] = r[1].text end
+        check(table.concat(w1, "|") == "Write it here|Draw it|Import it|From a web address|Cancel",
+            "New recipe with Memos signed in: Import it (a note) after Draw it (" .. table.concat(w1, "|") .. ")")
+        plugin.store.memos = kept_memos
         local kept_ds = package.loaded["gzreader_drawscreen"]
         local shown
         package.loaded["gzreader_drawscreen"] = { show = function(o) shown = o; return o end }
@@ -3550,14 +3560,33 @@ print("Recipes tab: a new recipe (written on the Kindle, or from a web address)"
         tab:drawRecipe()
         check(shown == nil and tostring(captured.info):find("AI import isn't set up", 1, true),
             "Draw it: Mealie's AI not set up: it says so, and nothing's drawn for nothing")
-        -- set up: the recipe card to draw on
+        -- set up: the Notes tab's Recipe template to draw on (its PDF's page as the background)
         mctl("POST", "/__ai?mode=on")
+        local PdfMarkup = require("gzreader_pdfmarkup")
+        local kept_open, kept_page = PdfMarkup.open, PdfMarkup.page
+        local made = {}
+        PdfMarkup.open = function(path)
+            local f = io.open(path, "rb"); made.head = f and f:read(5); if f then f:close() end
+            made.path = path
+            return { count = 1, close = function() made.closed = true end }
+        end
+        PdfMarkup.page = function(_doc, n, dir) made.n, made.dir = n, dir; return { elements = {}, files = {}, gz_test = "recipe-page" } end
         tab:drawRecipe()
-        local Paper = require("gzreader_notepaper")
         local sc = shown and shown.pages and shown.pages[1] and shown.pages[1].scene
-        check(sc and Paper.idOf(sc, Paper.background(sc)) == "recipe" and Paper.get("recipe").label == "Recipe card"
-            and lfs.attributes(Paper.path(Paper.get("recipe")), "mode") == "file",
-            "Draw it: the drawing screen on the recipe card paper")
+        local PlannerB = require("gzreader_planner")
+        PlannerB.loadPages()
+        check(sc and sc.gz_test == "recipe-page" and made.head == "%PDF-" and made.n == 1 and made.closed
+            and not lfs.attributes(made.path, "mode") and PlannerB.BOOKS["recipe"] and PlannerB.BOOKS["recipe"].label == "Recipe",
+            "Draw it: the drawing screen on the Notes tab's Recipe template (its PDF made, page 1 the background)")
+        PdfMarkup.open = function() return nil, "open" end
+        shown, captured.info = nil, nil
+        tab:drawRecipe()
+        check(shown == nil and tostring(captured.info):find("Couldn't make the recipe page", 1, true),
+            "Draw it: the template couldn't be made: it says so")
+        PdfMarkup.open, PdfMarkup.page = kept_open, kept_page
+        PdfMarkup.page = function() return { elements = {}, files = {}, gz_test = "recipe-page" } end
+        PdfMarkup.open = function() return { count = 1, close = function() end } end
+        tab:drawRecipe()
         -- two pages drawn: made by the AI from both, each attached
         viewer = nil
         local p1, p2 = png("drawn-1.png"), png("drawn-2.png")
@@ -3611,7 +3640,125 @@ print("Recipes tab: a new recipe (written on the Kindle, or from a web address)"
         mctl("POST", "/__ai?mode=on")
         Dev.isTouchDevice = kept_touch
         package.loaded["gzreader_drawscreen"] = kept_ds
+        PdfMarkup.open, PdfMarkup.page = kept_open, kept_page
     end
+
+    -- Import it: a note from Memos (text, drawings, a marked-up PDF), read by Mealie's AI
+    -- (the owner, 2026-11-30)
+    ;(function()
+        -- (modules first loaded here go again after: gzreader_sticky keeps the
+        -- Blitbuffer it found, a stand-in at this point of the run)
+        local loaded_before = {}
+        for k in pairs(package.loaded) do loaded_before[k] = true end
+        local MemosC = require("gzreader_memos")
+        local NP = PORT + 37
+        os.execute("python3 -I " .. PLUGIN .. "/../../tools/gzreader/emulator/demo/mock_memos.py " .. NP .. " > " .. WORK .. "/memos-recipe.log 2>&1 & echo $! > " .. WORK .. "/memos-recipe.pid")
+        runLoop(function()
+            local pp = io.popen("curl -s 'http://127.0.0.1:" .. NP .. "/__state'"); local o = pp:read("*a"); pp:close()
+            return o:match("notes") ~= nil or o:match("memos") ~= nil
+        end, 10)
+        local kept_memos = plugin.store.memos
+        plugin.store.memos = { server = "http://127.0.0.1:" .. NP, token = "memos-test-token" }
+        local mc = MemosC:new(plugin.store.memos)
+        local function file(name, bytes)
+            local path = WORK .. "/" .. name
+            local f = io.open(path, "wb"); f:write(bytes); f:close()
+            return path
+        end
+        local drawing = mc:uploadAttachment(file("n1.png", "\137PNG\r\n\26\na marked-up page"), "drawing-20261130-010203.canvas.png", nil, "image/png")
+        local pdfa = mc:uploadAttachment(file("n1.pdf", "%PDF-1.4\nGran's scones"), "Gran's scones.pdf", nil, "application/pdf")
+        local photo = mc:uploadAttachment(file("n1.jpg", "\255\216\255photo"), "tray.jpg", nil, "image/jpeg")
+        local n1 = mc:create("# Gran's scones\nThe card she wrote, with my notes.\n![tray](/file/attachments/x/tray.jpg)\n#baking", nil, nil,
+            { drawing.name, pdfa.name, photo.name })
+        local n2 = mc:create("Shopping: milk, eggs")
+        local n3 = mc:create("an old one")
+        check(n1 and n1.name and #n1.attachments == 3 and n2 and n3, "Import it: three notes in Memos (one with a drawing, a PDF and a photo)")
+        -- the Notes tab's kept copy: n3 archived, an empty note
+        local cache_path = MemosC.cachePath()
+        local cf = io.open(cache_path, "rb"); local cache_before = cf and cf:read("*a"); if cf then cf:close() end
+        n1.updated, n2.updated, n3.updated = "2026-11-30T01:00:00Z", "2026-11-29T01:00:00Z", "2026-11-30T02:00:00Z"
+        n3.archived = true
+        MemosC.saveCache({ notes = { n2, n1, n3, { name = "memos/empty", content = "  ", attachments = {}, updated = "2026-11-30T03:00:00Z" } } })
+        -- the note_rows
+        local note_rows = Recipes.noteRows()
+        check(#note_rows == 2 and note_rows[1].gz_memo.name == n1.name and note_rows[1].text == "Gran's scones"
+            and note_rows[1].mandatory == "Text · Drawing · Picture · PDF" and note_rows[2].mandatory == "Text",
+            "Import it: the kept notes newest first, archived and empty ones left out; what each holds (" .. tostring(note_rows[1] and note_rows[1].mandatory) .. ")")
+        local src = Recipes.noteSources(n1)
+        check(src.content == "# Gran's scones\nThe card she wrote, with my notes.\n#baking" and #src.images == 2
+            and src.images[1].filename:match("canvas%.png$") and src.images[2].filename == "tray.jpg" and #src.documents == 1,
+            "Import it: the text without its picture lines; drawings assets_before photos; the PDF as a document")
+        check(Recipes.noteSources({ content = "", attachments = { { name = "attachments/l", filename = "x.png", type = "image/png", link = "https://example.com/x.png" } } }) == nil,
+            "Import it: a note with only a link to a picture: nothing to read")
+        -- Mealie's AI not set up: no list
+        local MenuMod = require("ui/widget/menu")
+        local saved_new = MenuMod.new
+        local shown_menu
+        MenuMod.new = function(_s, o) shown_menu = o; return o end
+        mctl("POST", "/__ai?mode=off")
+        captured.info = nil
+        tab:importNote()
+        check(shown_menu == nil and tostring(captured.info):find("AI import isn't set up", 1, true),
+            "Import it: Mealie's AI not set up: it says so, no list")
+        mctl("POST", "/__ai?mode=on")
+        tab:importNote()
+        check(shown_menu and shown_menu.title == "Import a note" and #shown_menu.item_table == 2, "Import it: the list of notes")
+        -- n1 chosen: the note as Memos has it, its files fetched, all three kinds ai_sent
+        local assets_before = #json.decode(mctl("GET", "/__state")).assets
+        viewer, captured.info = nil, nil
+        shown_menu.onMenuSelect(shown_menu, shown_menu.item_table[1])
+        local mst = json.decode(mctl("GET", "/__state"))
+        local ai_sent = mst.drawn[#mst.drawn]
+        check(ai_sent and ai_sent.path == "/api/recipes/create/ai" and ai_sent.content and ai_sent.content:find("The card she wrote", 1, true)
+            and not ai_sent.content:find("![tray]", 1, true) and #ai_sent.images == 2 and ai_sent.images[1].png
+            and ai_sent.images[1].filename == "drawing-20261130-010203.canvas.png" and ai_sent.images[2].type == "image/jpeg"
+            and #ai_sent.documents == 1 and ai_sent.documents[1].pdf and ai_sent.documents[1].filename == "Gran's scones.pdf",
+            "Import it: Mealie's Import with AI gets the note's text, its drawing and photo as pictures, its PDF as a document")
+        local new_assets = {}
+        for i = assets_before + 1, #mst.assets do new_assets[#new_assets + 1] = mst.assets[i] end
+        check(#new_assets == 2 and new_assets[1].name == "Drawing" and new_assets[1].png and new_assets[2].name == "Gran's scones"
+            and new_assets[2].extension == "pdf" and new_assets[2].pdf and new_assets[2].icon == "mdi-file-pdf-box",
+            "Import it: the drawing and the PDF attached to the new recipe (not the photo)")
+        check(viewer and viewer.title == "Drawn pancakes" and not tostring(captured.info):find("couldn't be attached", 1, true),
+            "Import it: the new recipe opens (" .. tostring(viewer and viewer.title) .. ", " .. tostring(captured.info) .. ")")
+        -- text only
+        shown_menu.onMenuSelect(shown_menu, shown_menu.item_table[2])
+        mst = json.decode(mctl("GET", "/__state"))
+        ai_sent = mst.drawn[#mst.drawn]
+        check(ai_sent.content == "Shopping: milk, eggs" and #ai_sent.images == 0 and #ai_sent.documents == 0, "Import it: a note of text alone: its text")
+        -- the AI can't read it: Mealie's words, Try again / Choose another note / Cancel
+        mctl("POST", "/__ai?mode=fail")
+        captured.buttons = nil
+        shown_menu.onMenuSelect(shown_menu, shown_menu.item_table[2])
+        local title = captured.buttons and captured.buttons.title or ""
+        local opts = {}
+        for _i, r in ipairs(captured.buttons and captured.buttons.buttons or {}) do opts[#opts + 1] = r[1].text end
+        check(title:find("couldn't read a recipe from the note", 1, true) and title:find("Mealie said:", 1, true)
+            and table.concat(opts, "|") == "Try again|Choose another note|Cancel",
+            "Import it: the AI couldn't read it: Mealie's words; Try again, Choose another note, Cancel")
+        -- a Mealie from assets_before Import with AI can't take text or PDFs
+        mctl("POST", "/__ai?mode=old")
+        captured.buttons = nil
+        shown_menu.onMenuSelect(shown_menu, shown_menu.item_table[1])
+        title = captured.buttons and captured.buttons.title or ""
+        check(title:find("too old to import notes", 1, true), "Import it: a Mealie from assets_before Import with AI: it says so")
+        mctl("POST", "/__ai?mode=on")
+        -- no notes kept yet
+        MemosC.saveCache({ notes = {} })
+        shown_menu, captured.info = nil, nil
+        tab:chooseNote()
+        check(shown_menu == nil and tostring(captured.info):find("Open the Notes tab", 1, true), "Import it: no notes on the Kindle: it says where to fetch them")
+        MenuMod.new = saved_new
+        -- the log: what kinds were ai_sent, never the note
+        local lg = io.open(WORK .. "/gzreader.log", "rb"); local lt = lg and lg:read("*a") or ""; if lg then lg:close() end
+        check(lt:find("recipes: a recipe imported from a note: text, 2 pictures, 1 documents; 2 of 2 files attached", 1, true)
+            and not (lt:match("recipes: [^\n]*Gran") or lt:match("recipes: [^\n]*Shopping")),
+            "Import it: the log says what kinds were sent, never the note's words or names (" .. tostring(lt:match("recipes: a recipe imported[^\n]*")) .. ")")
+        if cache_before then local wf = io.open(cache_path, "wb"); wf:write(cache_before); wf:close() else os.remove(cache_path) end
+        plugin.store.memos = kept_memos
+        os.execute("kill $(cat " .. WORK .. "/memos-recipe.pid) 2>/dev/null")
+        for k in pairs(package.loaded) do if not loaded_before[k] then package.loaded[k] = nil end end
+    end)()
 
     -- the log: that a recipe was made, not what or from where
     local lg = io.open(WORK .. "/gzreader.log", "rb"); local ltxt = lg and lg:read("*a") or ""; if lg then lg:close() end
@@ -3638,10 +3785,10 @@ print("Recipes tab: a new recipe (written on the Kindle, or from a web address)"
     Scr.scaleBySize = was_scale
     local tags = {}
     for _i, pl in ipairs(places) do if pl.kind == "order" or pl.kind == "new" or pl.kind == "more" then tags[#tags + 1] = pl end end
-    check(kinds[5] == "new" and #tags == 3 and tags[1].kind == "order" and tags[2].kind == "new" and tags[2].label == "+ New card" and tags[3].kind == "more"
+    check(kinds[5] == "new" and #tags == 3 and tags[1].kind == "order" and tags[2].kind == "new" and tags[2].label == "+ New recipe" and tags[3].kind == "more"
         and tags[2].entry == rows()[5] and tags[1].x + tags[1].w <= tags[2].x and tags[2].x + tags[2].w <= tags[3].x
         and tags[1].x >= L.front.x and tags[3].x + tags[3].w <= L.front.x + L.front.w and tags[1].y == tags[3].y,
-        "the recipe box: New card is a tag on the box's front, between the order and More cards, all three inside the front")
+        "the recipe box: New recipe is a tag on the box's front, between the order and More cards, all three inside the front")
 
     tab.menu:onCloseWidget()
     os.execute("kill $(cat " .. WORK .. "/mealie-new.pid) 2>/dev/null")
