@@ -15039,6 +15039,23 @@ print("Notes (Memos v0.31)")
             and nsrc2:find("if Notes.isGalleryPhoto(a) then gallery[#gallery + 1] = a else listed[#listed + 1] = a end", 1, true)
             and nsrc2:find("for _i, a in ipairs(Notes.attachmentsBelow(m)) do -- (the ones in the text are shown there)", 1, true),
             "drawings: on the board's cards and the note's page, not repeated under Attachments; nor the pictures in the text")
+        -- a note with only a PDF (a planner): its first page is its picture on the board, made here
+        local pdf_only = { name = "memos/pl1", content = "# Daily planner\n\n#planner",
+            attachments = { { name = "attachments/plpdf", filename = "Daily planner.pdf", type = "application/pdf" } } }
+        local pv = Notes.pictureAttachments(pdf_only)[1]
+        check(pv and pv.preview_of == pdf_only.attachments[1] and Notes.isDrawing(pv) and Notes.pictureAttachments(pdf_only)[1] == pv,
+            "a planner (only a PDF): its first page is its picture on the board, as a drawing's is")
+        local with_pic = { name = "memos/pl2", content = "x", attachments = { pdf_only.attachments[1],
+            { name = "attachments/w1", filename = "Daily planner.pdf.p1.canvas.png", type = "image/png" } } }
+        check(Notes.pictureAttachments(with_pic)[1].name == "attachments/w1"
+            and Notes.pictureAttachments({ content = "x", attachments = { { name = "attachments/l", filename = "a.pdf", link = "https://example.com/a.pdf" } } })[1] == nil,
+            "…a page written on is shown instead; a linked PDF has none")
+        local made_from
+        local was_make = Notes.makePreview
+        Notes.makePreview = function(_p, att) made_from = att end
+        Notes.fetchFile(plugin, pv)
+        Notes.makePreview = was_make
+        check(made_from == pv, "…made on the Kindle from the PDF, never downloaded")
         -- a note's attachments under its text: not the ones its text shows (as Memos' web app)
         local inl = { content = "Christmas List:\n\n- iFish\n\n![fish](/file/attachments/u1/fish.jpg)\n\n- speaker\n\n![s|200](/file/attachments/u3/s.png)",
             attachments = { { name = "attachments/u1", type = "image/jpeg", filename = "fish.jpg" }, { name = "attachments/u2", type = "image/png", filename = "other.png" },
