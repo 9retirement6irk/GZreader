@@ -5307,10 +5307,10 @@ do
         check(pnsrc:find("pcall(Custom.seed, plugin)", 1, true) ~= nil and pnsrc:find('if group == "book" then list = Panel.inBookOrder(list) end', 1, true) ~= nil,
             "the panel puts them in as it opens")
         local function ids(list) local o = {} for _i, t in ipairs(list) do o[#o + 1] = t.id end return table.concat(o, " ") end
-        local mixed = { { id = "sync" }, { id = "controls" }, { id = "readaloud" }, { id = "storyguide" }, { id = "splitnotes" },
-            { id = "markup" }, { id = "split" }, { id = "newtile" }, { id = "flashcards" } }
-        check(ids(Panel.inBookOrder(mixed)) == "sync controls readaloud storyguide flashcards markup split splitnotes newtile",
-            "a book's tiles: Flashcards next to Story guide, New note then Notes, a new tile at the end (" .. ids(Panel.inBookOrder(mixed)) .. ")")
+        local mixed = { { id = "sync" }, { id = "controls" }, { id = "readaloud" }, { id = "storyguide" },
+            { id = "markup" }, { id = "newtile" }, { id = "flashcards" } }
+        check(ids(Panel.inBookOrder(mixed)) == "sync controls readaloud storyguide flashcards markup newtile",
+            "a book's tiles: Flashcards next to Story guide, a new tile at the end (" .. ids(Panel.inBookOrder(mixed)) .. ")")
         package.loaded["gzreader_notes"] = saved_notes
         hplug.store.memos = saved_memos
         G_reader_settings:saveSetting("gzreader_panel_own", kept_own); G_reader_settings:saveSetting("gzreader_panel_seeded", kept_seeded)
@@ -5545,7 +5545,7 @@ do
         local own_rows2 = item.sub_item_table[6].sub_item_table_func()
         local add_page
         for _i, r in ipairs(own_rows2) do if r.text == "Add a GZreader page" then add_page = r end end
-        check(own_rows2[1].text_func() == "Take off: Notes (at Home)" and add_page and #add_page.sub_item_table_func() == #Custom.pageChoices(),
+        check(own_rows2[1].text_func() == "Take off: Notes (at Home; while reading, beside the book on big screens)" and add_page and #add_page.sub_item_table_func() == #Custom.pageChoices(),
             "Your tiles in Settings: a page's tile says where it opens; Add a GZreader page lists them")
         G_reader_settings:delSetting("gzreader_panel_own")
         Custom.add(Custom.pluginChoices()[1])
@@ -5556,6 +5556,15 @@ do
         local own_rows = item.sub_item_table[6].sub_item_table_func()
         check(own_rows[1].text_func() == "Take off: Chess" and own_rows[#own_rows].text == "Add one of KOReader's menus (in a book)",
             "Your tiles in Settings: the ones there to take off, then what can be added")
+        local arrange_row
+        for _i, r in ipairs(own_rows) do if r.text == "Arrange your tiles" then arrange_row = r end end
+        local Sort2 = package.loaded["ui/widget/sortwidget"]
+        local sorted_shown
+        package.loaded["ui/widget/sortwidget"] = { new = function(_s, o) sorted_shown = o; return o end }
+        if arrange_row then arrange_row.callback() end
+        package.loaded["ui/widget/sortwidget"] = Sort2
+        check(arrange_row ~= nil and sorted_shown and #sorted_shown.item_table == Custom.MAX and sorted_shown.title == "Arrange: Your tiles",
+            "…and Arrange your tiles: KOReader's arrange window, your tiles in their order")
         own_rows[1].callback()
         check(Custom.own()[1].label ~= "Chess" and own_rows[1].enabled_func() == false, "…a tap takes one off")
         G_reader_settings:delSetting("gzreader_panel_own"); Custom.resetOrder()
@@ -13061,8 +13070,8 @@ print("Notes (Memos v0.31)")
         rawset(BD, "new", nil)
         local nsrc = io.open(PLUGIN .. "/gzreader_notes.lua"):read("*a")
         local show_src = nsrc:match("function Notes%.show%(plugin%)(.-)\nend\n")
-        check(show_src and show_src:find("name = Notes.fullscreen(plugin) and Notes.FULLSCREEN_NAME or nil", 1, true)
-            and show_src:find("_gz_navbar_tab_id = not Notes.fullscreen(plugin) and Notes.TAB_ID or nil", 1, true)
+        check(show_src and show_src:find("name = (in_pane or Notes.fullscreen(plugin)) and Notes.FULLSCREEN_NAME or nil", 1, true)
+            and show_src:find("_gz_navbar_tab_id = not (in_pane or Notes.fullscreen(plugin)) and Notes.TAB_ID or nil", 1, true)
             and show_src:find("menu._gz_navbar_tab_id = Notes.TAB_ID", 1, true)
             and show_src:find("Touch.actionRow(menu, Notes.actions(plugin), Notes.homeRows(plugin))", 1, true)
             and show_src:find("menu.onGzMenu = function() Notes.showMenu(plugin); return true end", 1, true)
@@ -14067,30 +14076,41 @@ print("Notes (Memos v0.31)")
                 "split view: the book's page turns (and its every-few-pages flash) refresh only its part; closed, as before")
             local psrc = io.open(PLUGIN .. "/gzreader_panel.lua"):read("*a")
             local ssrc = io.open(PLUGIN .. "/gzreader_splitview.lua"):read("*a")
-            check(psrc:find('{ id = "split", label = _("New note"),', 1, true) ~= nil and ssrc:find('label = _("New note"), run = function() Split.open(plugin) end', 1, true) ~= nil
-                and psrc:find('{ id = "splitnotes", label = _("Notes"),', 1, true) ~= nil and ssrc:find('label = _("Notes"), run = function() Split.notes(plugin) end', 1, true) ~= nil,
-                "split view: two tiles, New note (a new note beside the book) and Notes (your notes beside it)")
-            -- Notes beside the book: what's listed; a drawing note opened from it comes back to it
-            local SN = require("gzreader_splitnotes")
-            local listed = SN.entries({
-                { content = "# Trip\nPack the tent", attachments = {} },
-                { content = "Shopping\n- [ ] milk", attachments = {} },
-                { content = "Old one", state = "ARCHIVED", attachments = {} },
-                { content = "# Sketch of the bay\n#bay", attachments = { { name = "attachments/1", filename = "sketch.canvas.png", type = "image/png" } } },
-            })
-            local titles = {}
-            for _i, e in ipairs(listed) do titles[#titles + 1] = e.title .. (e.drawing and "*" or "") end
-            check(table.concat(titles, "|") == "Trip|Shopping|Sketch of the bay*" and listed[1].preview == "Pack the tent",
-                "Notes beside the book: the notes not archived, each by its heading or first line; a drawing note by its name, to open on its pages (" .. table.concat(titles, "|") .. ")")
-            local back_called, kept_tick = 0, UIMsp.nextTick
+            check(not psrc:find('id = "split"', 1, true) and not psrc:find('id = "splitnotes"', 1, true) and not ssrc:find("function Split.tile", 1, true),
+                "split view: no New note tile in a book any more; Notes (one of your tiles) opens the Notes tab beside the book")
+            -- the Notes tab beside the book: its screens laid out in the notes' part, drawings opened there,
+            -- the book's touches passed on (gzreader_notespane.lua)
+            local NP = require("gzreader_notespane")
+            local kept_tick = UIMsp.nextTick
             UIMsp.nextTick = function(_s, fn) fn() end
-            Split.active = { reader = fake_ui, book = { x = 0, y = 0, w = 1860, h = 1240 }, pane = { x = 0, y = 1240, w = 1860, h = 1240 },
-                back = function() back_called = back_called + 1 end }
+            Split.active = { reader = fake_ui, book = { x = 0, y = 0, w = 1860, h = 1240 }, pane = { x = 0, y = 1240, w = 1860, h = 1240 }, notes = true }
+            NP.rect = Split.active.pane
+            local pw, ph = NP.size()
+            check(pw == 1860 and ph == 1240 and NP.inside(10, 1300) and not NP.inside(10, 600), "the Notes tab beside the book: laid out in the notes' part")
+            local taken = Split.take()
+            check(taken and taken.pane == Split.active.pane, "…a drawing opened from it opens in that part too")
             Split.closed()
-            check(back_called == 1 and Split.active ~= nil and Split.active.back == nil,
-                "a drawing opened from the list, closed: the list again, the book still beside it")
-            Split.active = nil
+            check(Split.active ~= nil and NP.rect ~= nil, "…a drawing closed: the Notes tab is still beside the book")
+            local passed, own_got = {}, {}
+            local w = { handleEvent = function(_w, ev) own_got[#own_got + 1] = ev end }
+            local rd_kept = package.loaded["apps/reader/readerui"]
+            package.loaded["apps/reader/readerui"] = { instance = { handleEvent = function(_u, ev) passed[#passed + 1] = ev; return true end } }
+            NP.passOn(w)
+            w:handleEvent({ handler = "onGesture", args = { { ges = "swipe", pos = { x = 900, y = 300 } } } })
+            w:handleEvent({ handler = "onGesture", args = { { ges = "tap", pos = { x = 900, y = 1800 } } } })
+            check(#passed == 1 and #own_got == 1, "…a touch on the book's part goes to the book, one in the notes' part to the notes")
+            package.loaded["apps/reader/readerui"] = rd_kept
+            local real_set = Split.setReader
+            Split.setReader = function() end
+            Split.endNotes()
+            Split.setReader = real_set
+            check(Split.active == nil and NP.rect == nil and not NP.active(), "the board closed: the book has the whole screen again, the notes' screens full size")
             UIMsp.nextTick = kept_tick
+            local nsrc = io.open(PLUGIN .. "/gzreader_notes.lua"):read("*a")
+            local esrc = io.open(PLUGIN .. "/gzreader_noteeditor.lua"):read("*a")
+            check(nsrc:find("Pane.show(menu)", 1, true) and nsrc:find('require("gzreader_notespane").show(v, "full")', 1, true)
+                and esrc:find('require("gzreader_notespane").show(e, "full")', 1, true) and esrc:find('if not self.floating then sw, sh = require("gzreader_notespane").size() end', 1, true),
+                "…the board, a note's page and the editor all go in the pane")
             local b, n = Split.rects(1860, 2480)
             local lb, ln = Split.rects(2480, 1860)
             check(b.x == 0 and b.y == 0 and b.w == 1860 and b.h == 1240 and n.x == 0 and n.y == 1240 and n.w == 1860 and n.h == 1240

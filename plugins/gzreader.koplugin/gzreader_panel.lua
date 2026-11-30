@@ -7,16 +7,15 @@ the top of the screen. Square tiles, in two groups:
   Home       Manage “book” (the one highlighted), Continue, Connect,
              Search, History, View, Sort, Music, Audiobook
   This book  Sync with Grimmory, Reader tools, Bookmark, Read aloud, Story
-             guide, Flashcards, Mark up, New note and Notes (beside the
-             book, on big screens), Music, Audiobook
+             guide, Flashcards, Mark up, Music, Audiobook
   Your tiles Notes and Quick note to begin with; House, Calendar and Recipes
              when those are connected (gzreader_panelcustom.lua: Custom.seed)
 
 Quick note (one of your tiles) is always there, at Home and in a book: a new
 note in a window over whatever is on screen (without Memos: the way to
 connect it); Save sends it in the background and you're back in the book (or
-Home, or Settings). New note and Notes, beside the book on big screens, are
-in This book: only while reading.
+Home, or Settings). Notes (one of your tiles) opens the Notes tab at Home, and
+beside the book while reading on a big screen (gzreader_splitview.lua).
 
 Music and Audiobook are there only while one plays (or is paused): they
 open its player. Browsing and downloading music and audiobooks is the
@@ -252,10 +251,6 @@ function Panel.catalog()
             { id = "readaloud", label = _("Read aloud"), available = Touch.tts },
             { id = "storyguide", label = _("Story guide"), note = _("people, places, terms and what's happened, made from the book's text by your AI service; with an AI key") },
             { id = "markup", label = _("Mark up"), note = _("draw on the page, kept in Memos with the book and chapter; touch Kindles, while Memos is connected") },
-            { id = "split", label = _("New note"), note = _("only while reading: a new note beside the book, on big screens, while Memos is connected"),
-                available = function() return require("gzreader_splitview").available() end },
-            { id = "splitnotes", label = _("Notes"), note = _("only while reading: your notes beside the book, to read or open, on big screens, while Memos is connected"),
-                available = function() return require("gzreader_splitview").available() end },
             { id = "music", label = _("Music"), note = _("while it plays"), available = Touch.player },
             { id = "audiobook", label = _("Audiobook"), note = _("while one plays"), available = Touch.player },
             { id = "flashcards", label = _("Flashcards"), note = _("make cards with your AI service, and quiz yourself") },
@@ -591,9 +586,6 @@ function Panel.bookTiles(plugin, ui)
     -- (the page as a drawing's background, the markup kept in Memos: gzreader_bookmarkup.lua)
     local okm, BookMarkup = pcall(require, "gzreader_bookmarkup")
     if okm then list[#list + 1] = BookMarkup.tile(plugin, ui) end
-    -- (a big screen: the book in one half, a page for notes in the other)
-    list[#list + 1] = require("gzreader_splitview").tile(plugin)
-    list[#list + 1] = require("gzreader_splitview").notesTile(plugin)
     list[#list + 1] = musicTile(plugin)
     list[#list + 1] = audiobookTile(plugin)
     -- (cards made from what you read, and a quiz: gzreader_flashcards.lua)
@@ -1160,7 +1152,7 @@ Panel._Widget = PanelWidget -- (for the tests)
 --- own tools, then what's made from it (Story guide, Flashcards), notes, and
 --- what plays. A tile not listed goes at the end. (Quick note is one of your tiles.)
 Panel.BOOK_ORDER = { "sync", "controls", "contents", "bookmark", "bookmarks", "gotopage", "font", "layout",
-    "fitpictures", "readaloud", "storyguide", "storysofar", "flashcards", "markup", "split", "splitnotes", "music", "audiobook" }
+    "fitpictures", "readaloud", "storyguide", "storysofar", "flashcards", "markup", "music", "audiobook" }
 
 --- `list` in Panel.BOOK_ORDER (a copy; tiles with the same place keep theirs). Pure.
 function Panel.inBookOrder(list)

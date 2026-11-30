@@ -71,7 +71,16 @@ end
 --- offered() (false: not on this Kindle) }.
 Custom.PAGES = {
     { id = "catalog", label = _("Catalog"), icon = "library", open = event("ShowGrimmoryLibrary") },
-    { id = "notes", label = _("Notes"), icon = "notes", open = event("ShowGzNotes") },
+    -- (at Home the Notes tab; while reading on a big screen, the Notes tab beside the book: gzreader_splitview.lua)
+    { id = "notes", label = _("Notes"), icon = "notes",
+        book = function() return require("gzreader_splitview").available() end,
+        open = function()
+            local p = plugin()
+            local rd = package.loaded["apps/reader/readerui"]
+            local ui = type(rd) == "table" and rd.instance
+            if p and ui and ui.document then return require("gzreader_splitview").notes(p) end
+            if p and p.onShowGzNotes then return p:onShowGzNotes() end
+        end },
     -- (a new note over whatever is on screen; always there, at Home and in a book: without Memos, it offers to connect it)
     { id = "quicknote", label = _("Quick note"), panel_icon = "quicknote", book = true, always = true,
         open = function()
@@ -234,7 +243,10 @@ function Custom.resolve(e)
         if not pg then return nil end
         local ok, yes = pcall(function() return pg.offered == nil or pg.offered() end)
         if not (ok and yes) then return nil end
-        if inBook() and not pg.book then return nil end
+        if inBook() then
+            local okb, opens = pcall(function() if type(pg.book) == "function" then return pg.book() end return pg.book end)
+            if not (okb and opens) then return nil end
+        end
         return pg.open
     end
     local PluginScan, NativeMenu = scanners()
@@ -406,6 +418,7 @@ function Custom.ownItem()
                         local where = ""
                         if e.kind == "menu" and (e.scope or "filemanager") == "reader" then where = " " .. _("(in a book)")
                         elseif pg and not pg.book then where = " " .. _("(at Home)")
+                        elseif pg and type(pg.book) == "function" then where = " " .. _("(at Home; while reading, beside the book on big screens)")
                         elseif pg and pg.always then where = " " .. _("(always: at Home and while reading)") end
                         return T(_("Take off: %1"), e.label) .. where
                     end,
@@ -418,10 +431,19 @@ function Custom.ownItem()
                     end,
                 }
             end
+            if #rows > 1 then
+                -- (sort them: the order they're in on the quick panel)
+                rows[#rows + 1] = {
+                    text = _("Arrange your tiles"),
+                    help_text = _("Put your tiles in the order you like on the quick panel."),
+                    keep_menu_open = true,
+                    callback = function() Custom.arrangeOwn() end,
+                }
+            end
             if #rows > 0 then rows[#rows].separator = true end
             rows[#rows + 1] = {
                 text = _("Add a GZreader page"),
-                help_text = _("A tile that opens one of GZreader's pages straight from the quick panel. The tabs' pages (Catalog, Notes, Calendar, Recipes, House, Music, Audiobooks) open at Home; Quick note is always there, at Home and while reading; the daily paper, the game board and the reading stats open in a book too. (New note and Notes beside the book are in This book: only while reading.)"),
+                help_text = _("A tile that opens one of GZreader's pages straight from the quick panel. The tabs' pages (Catalog, Calendar, Recipes, House, Music, Audiobooks) open at Home; Notes opens at Home, and while reading on a big screen (the Scribe) beside the book, with the book on half the screen; Quick note is always there, at Home and while reading; the daily paper, the game board and the reading stats open in a book too."),
                 sub_item_table_func = function()
                     local out = {}
                     for _i, c in ipairs(Custom.pageChoices()) do
@@ -470,6 +492,14 @@ end
 
 --- "Arrange tiles": a row a group (`groups`: { { id, title, tiles = { { id, label } } } },
 --- the tiles this Kindle has, in their order now), Your tiles, and the usual order back.
+--- Your tiles in the order you choose (KOReader's arrange window).
+function Custom.arrangeOwn()
+    local tiles = {}
+    for _i, e in ipairs(Custom.own()) do tiles[#tiles + 1] = { id = e.id, label = e.label } end
+    return Custom.arrange(T(_("Arrange: %1"), _("Your tiles")), Custom.ordered(Custom.GROUP, tiles),
+        function(ids) Custom.setOrder(Custom.GROUP, ids) end)
+end
+
 function Custom.arrangeItem(groups)
     local rows = {}
     for _i, g in ipairs(groups) do
@@ -486,12 +516,7 @@ function Custom.arrangeItem(groups)
         text = _("Your tiles"),
         enabled_func = function() return #Custom.own() > 1 end,
         keep_menu_open = true,
-        callback = function()
-            local tiles = {}
-            for _i, e in ipairs(Custom.own()) do tiles[#tiles + 1] = { id = e.id, label = e.label } end
-            Custom.arrange(T(_("Arrange: %1"), _("Your tiles")), Custom.ordered(Custom.GROUP, tiles),
-                function(ids) Custom.setOrder(Custom.GROUP, ids) end)
-        end,
+        callback = function() Custom.arrangeOwn() end,
         separator = true,
     }
     rows[#rows + 1] = {

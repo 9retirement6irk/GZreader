@@ -2324,18 +2324,23 @@ function Notes.show(plugin)
     end
     if not Notes.client(plugin):isConnected() then return Notes.showConnect(plugin) end
     if not Notes.notes then Notes.loadCache(plugin) end
+    -- beside a book (gzreader_notespane.lua): the board in the notes' part, no tab bar
+    local Pane = require("gzreader_notespane")
+    local in_pane = Pane.active()
+    local pw, ph = Pane.size()
     local menu = Notes.Board:new{
+        width = in_pane and pw or nil, height = in_pane and ph or nil,
         title = Notes.title(),
         -- (touch: buttons in their place, Notes.actions)
         subtitle = Touch.text(Notes.KEY_HINT, Notes.KEY_HINT,
             _("Menu: new note, journal, search, filter, layout  \u{00B7}  Press opens a note")),
         item_table = boardItems(plugin),
-        covers_fullscreen = true, is_borderless = true, is_popout = false, title_bar_fm_style = true,
+        covers_fullscreen = not in_pane, is_borderless = true, is_popout = false, title_bar_fm_style = true,
         -- Layout → Full screen: a name, so ZenOS doesn't make room for the tab
         -- bar, and the tab's id only once it's made (ZenOS adds the bar a moment
         -- later to a view that says which tab it is)
-        name = Notes.fullscreen(plugin) and Notes.FULLSCREEN_NAME or nil,
-        _gz_navbar_tab_id = not Notes.fullscreen(plugin) and Notes.TAB_ID or nil,
+        name = (in_pane or Notes.fullscreen(plugin)) and Notes.FULLSCREEN_NAME or nil,
+        _gz_navbar_tab_id = not (in_pane or Notes.fullscreen(plugin)) and Notes.TAB_ID or nil,
         plugin = plugin,
         -- touch Kindles: the board is drawn once its buttons are in (they
         -- make the title taller: a first draw before them was thrown away)
@@ -2373,6 +2378,8 @@ function Notes.show(plugin)
     menu.onCloseWidget = function(m, ...)
         m._gz_closed = true
         if Notes.board == m then Notes.board = nil end
+        -- (beside a book: the book has the whole screen again)
+        if m._gz_in_pane then UIManager:nextTick(function() require("gzreader_splitview").endNotes() end) end
         if not Notes.keepImages() then Notes.dropImages(true) end
         if orig_close then return orig_close(m, ...) end
     end
@@ -2382,7 +2389,8 @@ function Notes.show(plugin)
     menu._gz_home_sig = Notes.homeSignature(plugin)
     Touch.actionRow(menu, Notes.actions(plugin), Notes.homeRows(plugin))
     if not menu._gz_drawn then menu:updateItems(1) end
-    UIManager:show(menu)
+    menu._gz_in_pane = in_pane or nil
+    Pane.show(menu)
     Notes.syncOnOpen(plugin)
     return menu
 end
@@ -2403,7 +2411,7 @@ local NoteView = InputContainer:extend{ covers_fullscreen = true, memo = nil, pl
 Notes._NoteView = NoteView -- (tests)
 
 function NoteView:init()
-    local sw, sh = Screen:getWidth(), Screen:getHeight()
+    local sw, sh = require("gzreader_notespane").size()
     self.dimen = Geom:new{ x = 0, y = 0, w = sw, h = sh }
     self.key_events = {
         Close = { { Device.input and Device.input.group and Device.input.group.Back or "Back" } },
@@ -2775,7 +2783,8 @@ end
 
 --- The screen turned (auto-rotate, gzreader_rotation.lua): the note laid out again at the new size.
 require("gzreader_rotation").follow(NoteView, function(v)
-    v.dimen = Geom:new{ x = 0, y = 0, w = Screen:getWidth(), h = Screen:getHeight() }
+    local vw, vh = require("gzreader_notespane").size()
+    v.dimen = Geom:new{ x = 0, y = 0, w = vw, h = vh }
     v:build()
 end)
 
@@ -2883,7 +2892,7 @@ function Notes.showNote(plugin, memo)
         return Notes.edit(plugin, memo, { drawing_note = true })
     end
     local v = NoteView:new{ memo = memo, plugin = plugin }
-    UIManager:show(v, "full")
+    require("gzreader_notespane").show(v, "full")
     return v
 end
 
@@ -2952,7 +2961,7 @@ end
 --- A picture's width here for its size in Memos (Sticky.pictureWidth).
 Notes.pictureWidth = Sticky.pictureWidth
 --- A picture shown at its own width: no taller than this (a screenful, less the top bar).
-function Notes.ownPictureMaxH() return math.floor(Screen:getHeight() * 0.85) end
+function Notes.ownPictureMaxH() return math.floor(select(2, require("gzreader_notespane").size()) * 0.85) end
 
 --- A picture in a note (src from its Markdown): an ImageWidget, or nil while
 --- it's being fetched (on_ready() runs when it's here). `width`: the size
