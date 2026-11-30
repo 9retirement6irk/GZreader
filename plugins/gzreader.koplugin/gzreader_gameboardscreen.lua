@@ -419,8 +419,6 @@ function Screen_.generate(plugin, kind, wish, after)
     end, nil, wish)
 end
 
---- A game with one going: go on with it, or start a new one?
-function Screen_.askContinue(kind, theme, on_continue, on_new)
 -- (the games that can be played with people on a hub: their room module and screen)
 Screen_.HUB_GAMES = {
     bingo = { room = "gzreader_bingoroom", screen = "gzreader_bingoscreen", title = _("Bingo") },
