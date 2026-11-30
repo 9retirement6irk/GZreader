@@ -179,7 +179,7 @@ python3 -I "$REPO/hub/tests/test_hub.py" 2>&1 | tail -3
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail
 
 sec "device hub: the vault (padlock, Users page) in a browser (the vault's encryption)"
-python3 -I "$REPO/hub/tests/test_vault_browser.py" 2>&1 | grep -E "FAIL|passed|skipped|Error|test_vault_browser.py\", line" | tail -20
+python3 -I "$REPO/hub/tests/test_vault_browser.py" 2>&1 | grep -E "FAIL|passed|skipped|Error|test_vault_browser.py\", line|^  AI key not saved|^  notice:|^  form errors|^  padlock open" | tail -20
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail
 
 sec "ZenOS setup guide"

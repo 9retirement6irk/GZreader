@@ -483,7 +483,15 @@ def main():
         form.locator('[name="key"]').fill("CLAUDE-KEY-0001")
         form.get_by_text("Save", exact=True).click()
         line = page.locator('[data-view="%d"] [data-item="ai_claude"]' % me)
-        line.wait_for()
+        try:
+            line.wait_for()
+        except Exception:
+            # (CI only so far: what the page showed instead; test values only, no real keys)
+            print("  AI key not saved. Errors: %r" % problems[-5:])
+            print("  notice: %r" % page.evaluate("() => (document.getElementById('vault-notice') || {}).textContent"))
+            print("  form errors: %r" % form.locator(".err").all_inner_texts() if form.count() else "  (the form is gone)")
+            print("  padlock open: %r, pop: %r" % (page.locator("#vault-padlock.open").count(), page.locator("#vault-pop").count()))
+            raise
         opened = page.evaluate(DEVICE_JS, [private, public, vault_of(mine["token"])])
         check("Claude" in line.inner_text() and opened["ai_claude"] == {"v": 1, "service": "ai_claude", "key": "CLAUDE-KEY-0001", "model": ""},
               "saved under the name Claude, and the device opens the key")
