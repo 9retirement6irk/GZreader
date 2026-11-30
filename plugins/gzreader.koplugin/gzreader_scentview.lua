@@ -55,7 +55,11 @@ local function Net() return require("gzreader_net") end
 local function Log() return require("gzreader_log") end
 
 local View = {
-    PAGES = { "wear", "shelf", "home", "stock" },
+    -- the home's fragrance first, then what you wear
+    PAGES = { "home", "stock", "wear", "shelf" },
+    ROOM_MIN = 280,   -- a room's card: no shorter than this (S units: as many as fit a page)
+    ROOM_MAX = 420,   -- and no taller
+    ALSO_MIN = 170,   -- the runner-ups' shelf on Wear: at least this tall
     ARM = 4,          -- seconds a two-tap button waits for its second tap
     AFTER = 2.5,      -- seconds after a change before Home Assistant is asked again
     PICTURES = 6,     -- pictures fetched at a time
@@ -209,6 +213,27 @@ function View.bottleSvg(shape, hex, level)
         f('<rect x="%d" y="%d" width="3" height="%d" rx="1.5" fill="#ffffff" opacity="0.7"/>', b[1] + 4, b[2] + 6, b[4] - 14),
         '</svg>',
     })
+end
+
+--- Words to show: Home Assistant's 🆕 marks taken out (they're in the
+--- picks' text for the scripts), spaces tidied.
+function View.plain(str)
+    return (tostring(str or ""):gsub("\240\159\134\149", ""):gsub("%s%s+", " "))
+end
+
+--- What's on in a room, in words: the running pod, the warming bar.
+function View.roomOn(room)
+    local out = {}
+    for _i, sl in ipairs(room.pura and room.pura.slots or {}) do if sl.on and sl.name then out[#out + 1] = sl.name end end
+    for _i, w in ipairs(room.warmers or {}) do
+        if w.on then out[#out + 1] = room.bar and room.bar.name or _("Scentsy"); break end
+    end
+    return out
+end
+
+--- A drawn Pura pod (SVG): a vial with a cap.
+function View.podSvg()
+    return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 100" width="40" height="100"><rect x="12" y="2" width="16" height="14" rx="2" fill="#3a3a3a" stroke="#111" stroke-width="2"/><rect x="6" y="16" width="28" height="80" rx="8" fill="#fff" stroke="#111" stroke-width="2.5"/><rect x="10" y="40" width="20" height="52" rx="5" fill="#bdbdbd"/></svg>'
 end
 
 --- A star (SVG), filled or not.
@@ -525,7 +550,7 @@ View.wrap = wrap
 
 --- Text wrapped in `w`, at most `lines` lines (the last one cut with …),
 --- drawn without a background: its height.
-local function para(bb, str, f, x, y, w, lines, color)
+local function para(bb, str, f, x, y, w, lines, color, bold)
     if not str or str == "" then return 0 end
     local TextWidget = require("ui/widget/textwidget")
     local all = wrap(str, f, w)
@@ -534,7 +559,7 @@ local function para(bb, str, f, x, y, w, lines, color)
     for i = 1, n do
         local t = all[i]
         if i == n and n < #all then t = table.concat(all, " ", i) end
-        local tw = TextWidget:new{ text = t, face = f, fgcolor = color, max_width = w }
+        local tw = TextWidget:new{ text = t, face = f, fgcolor = color, max_width = w, bold = bold }
         tw:paintTo(bb, x, y + h)
         h = h + tw:getSize().h
         tw:free()
@@ -730,63 +755,77 @@ function Win:paintWear(bb, body, corner)
         self:zone(r, function() return self:twice("new_wear", function() return self:act("new_wear", {}, _("Picking something to wear…")) end) end)
     end
     local picks = View.picks(m, today)
-    local mx = S(16)
+    local mx = S(12)
     local x0, w = body.x + mx, body.w - 2 * mx
+    local bottom = body.y + body.h - S(8)
     -- the mirror and the tray, the bottles standing on it
-    local mh = clamp(math.floor(body.h * 0.30), S(150), S(330))
-    local my = body.y + S(4)
-    local mirror = string.format('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 300" width="640" height="300" preserveAspectRatio="none"><path d="M60 300 V130 A260 120 0 0 1 580 130 V300" fill="#f2f2f2" stroke="#111" stroke-width="4"/><path d="M78 300 V136 A242 106 0 0 1 562 136 V300" fill="none" stroke="#999" stroke-width="2"/><path d="M140 84 L210 56 M150 106 L250 64" stroke="#d6d6d6" stroke-width="7" stroke-linecap="round"/></svg>')
-    self:art(bb, "mirror", function() return mirror end, x0 + S(20), my, w - S(40), mh - S(20))
-    local tray_y = my + mh - S(22)
-    fill(bb, self.colour, View.PAL.tray, x0, tray_y, w, S(18), S(4))
-    bb:paintBorder(x0, tray_y, w, S(18), math.max(2, S(2)), Blitbuffer.COLOR_BLACK, S(4))
+    local mh = clamp(math.floor(body.h * 0.30), S(160), S(340))
+    local my = body.y + S(2)
+    local mirror = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 300" width="640" height="300" preserveAspectRatio="none"><path d="M60 300 V130 A260 120 0 0 1 580 130 V300" fill="#f2f2f2" stroke="#111" stroke-width="4"/><path d="M78 300 V136 A242 106 0 0 1 562 136 V300" fill="none" stroke="#999" stroke-width="2"/><path d="M140 84 L210 56 M150 106 L250 64" stroke="#d6d6d6" stroke-width="7" stroke-linecap="round"/></svg>'
+    self:art(bb, "mirror", function() return mirror end, x0 + S(30), my, w - S(60), mh - S(16))
+    local tray_y = my + mh - S(20)
     local slots = #picks
     for i, p in ipairs(picks) do
         local cx = x0 + math.floor(w * (2 * i - 1) / (2 * math.max(1, slots)))
-        local bh = mh - S(70)
-        self:bottle(bb, p.bottle, cx - math.floor(bh * 0.45), tray_y - bh + S(4), math.floor(bh * 0.9), bh)
-        -- the tag round its neck
+        local bh = mh - S(50)
+        local bw = math.floor(bh * 0.8)
+        self:bottle(bb, p.bottle, cx - math.floor(bw / 2), tray_y - bh + S(2), bw, bh)
+        -- the tag beside it
         local label = p.key == "day" and _("Today") or _("Tonight")
-        local tf = D.hand(22)
-        local tw = require("ui/widget/textwidget"):new{ text = label, face = tf, bold = true }
+        local tw = require("ui/widget/textwidget"):new{ text = label, face = D.hand(24), bold = true }
         local tsz = tw:getSize()
-        local tgx, tgy = cx - math.floor(bh * 0.45) - tsz.w + S(6), my + S(36)
+        local tgx, tgy = cx - math.floor(bw / 2) - tsz.w - S(10), tray_y - math.floor(bh * 0.7)
+        if tgx < x0 then tgx = cx + math.floor(bw / 2) + S(10) end
         bb:paintRect(tgx - S(8), tgy - S(2), tsz.w + S(16), tsz.h + S(4), Blitbuffer.COLOR_WHITE)
         bb:paintBorder(tgx - S(8), tgy - S(2), tsz.w + S(16), tsz.h + S(4), math.max(1, S(1)), Blitbuffer.COLOR_BLACK)
         tw:paintTo(bb, tgx, tgy)
         tw:free()
     end
-    -- the cards
-    local cy = tray_y + S(32)
-    local foot_y = body.y + body.h - S(64)
-    local side = w >= S(520) and slots > 1
-    local gap = S(14)
-    local cw = side and math.floor((w - gap) / 2) or w
-    local ch = side and (foot_y - cy) or math.floor((foot_y - cy - gap * (slots - 1)) / math.max(1, slots))
+    fill(bb, self.colour, View.PAL.tray, x0, tray_y, w, S(16), S(4))
+    bb:paintBorder(x0, tray_y, w, S(16), math.max(2, S(2)), Blitbuffer.COLOR_BLACK, S(4))
+    -- the cards: side by side when there are two, as tall as they need
+    local cy = tray_y + S(26)
+    local gap = S(12)
+    local cw = slots > 1 and math.floor((w - gap) / 2) or w
+    local ch = slots > 1 and S(310) or S(270)
+    local also = View.alsoGood(m, picks, 8)
+    -- (the runner-ups' shelf gets what's left, at least View.ALSO_MIN; the cards give way)
+    local room_left = bottom - cy - ch
+    if #also > 0 and room_left < S(View.ALSO_MIN) then ch = math.max(S(250), bottom - cy - S(View.ALSO_MIN)) end
+    if #also == 0 then ch = math.min(bottom - cy, S(420)) end
     for i, p in ipairs(picks) do
-        local cx = side and (x0 + (i - 1) * (cw + gap)) or x0
-        local cyy = side and cy or (cy + (i - 1) * (ch + gap))
-        self:paintPickCard(bb, p, cx, cyy, cw, ch, today)
+        self:paintPickCard(bb, p, x0 + (i - 1) * (cw + gap), cy, cw, ch, today)
     end
     if slots == 0 then
         para(bb, _("No pick yet. Tap New pick."), face(16), x0, cy, w)
+        ch = S(40)
     end
-    -- also good
-    local also = View.alsoGood(m, picks, 4)
+    -- also good: the runner-ups standing on a shelf, their pictures, names and scores
     if #also > 0 then
-        local ax = x0
-        local ay = foot_y + S(12)
-        local s = text(bb, _("Also good"), face(13), ax, ay + S(20), { middle = true, color = D.gray(0.8) })
-        ax = ax + s.w + S(10)
-        for _i, o in ipairs(also) do
-            local label = o.bottle.name .. (o.score and (" " .. o.score) or "")
-            local room = x0 + w - ax
-            if room < S(90) then break end
-            local key = "wear:" .. o.bottle.uid
-            local armed = self.armed == key
-            local r = self:button(bb, armed and _("Tap again: wear it") or label, ax, ay, S(40), { size = 13, dashed = not armed, on = armed, max_w = math.min(room - S(24), S(260)) })
-            self:zone(r, function() return self:twice(key, function() return self:act("wear", { b = o.bottle }, T(_("Wearing %1 today"), o.bottle.name)) end) end)
-            ax = ax + r.w + S(8)
+        local sy = cy + ch + S(14)
+        local sh = bottom - sy
+        if sh >= S(110) then
+            text(bb, _("Also good"), face(13), x0, sy, { bold = true })
+            local ty = sy + S(22)
+            local th = sh - S(22)
+            local tile = clamp(math.floor(w / math.min(#also, 5)), S(100), S(140))
+            local n = math.min(#also, math.floor(w / tile))
+            tile = math.floor(w / math.max(1, n))
+            local img_h = th - S(48)
+            for i = 1, n do
+                local o = also[i]
+                local tx = x0 + (i - 1) * tile
+                local key = "wear:" .. o.bottle.uid
+                local armed = self.armed == key
+                self:bottle(bb, o.bottle, tx + S(10), ty, tile - S(20), img_h)
+                local label = armed and _("Tap again: wear it") or (o.bottle.name .. (o.score and (" · " .. o.score) or ""))
+                para(bb, label, face(12), tx + S(4), ty + img_h + S(10), tile - S(8), 2, nil, armed)
+                self:zone({ x = tx, y = ty, w = tile, h = th }, function()
+                    return self:twice(key, function() return self:act("wear", { b = o.bottle }, T(_("Wearing %1 today"), o.bottle.name)) end)
+                end)
+            end
+            fill(bb, self.colour, View.PAL.tray, x0, ty + img_h + S(2), w, S(6))
+            bb:paintRect(x0, ty + img_h + S(8), w, math.max(1, S(1)), Blitbuffer.COLOR_BLACK)
         end
     end
 end
@@ -806,7 +845,7 @@ function Win:paintPickCard(bb, p, x, y, w, h, today)
         text(bb, tostring(p.pick.score), face(13), x + w - S(14) - r, cy + r, { center = true, middle = true, bold = true })
         pw = pw - 2 * r - S(8)
     end
-    cy = cy + para(bb, p.pick.name, face(19), px, cy, pw, 2)
+    cy = cy + para(bb, View.plain(p.pick.name), face(19), px, cy, pw, 2)
     local sub = {}
     if b and b.brand and not p.pick.name:lower():find(b.brand:lower(), 1, true) then sub[#sub + 1] = b.brand end
     if b and b.stars > 0 then sub[#sub + 1] = T(_("%1/5"), b.stars) end
@@ -841,7 +880,7 @@ function Win:paintPickCard(bb, p, x, y, w, h, today)
         self:stars(bb, b.stars, px, stars_y, stars_side, function(k) return self:act("rate", { b = b, n = k }, T(_("Rated %1 of 5"), k)) end)
     end
     local lines = math.max(1, math.floor((stars_y - S(6) - cy) / S(22)))
-    if p.pick.reason ~= "" then para(bb, p.pick.reason, face(14), px, cy, w - S(28), lines) end
+    if p.pick.reason ~= "" then para(bb, View.plain(p.pick.reason), face(14), px, cy + S(4), w - S(28), lines) end
     if b then
         local bx = px
         if b.last == today then
@@ -1125,121 +1164,146 @@ function Win:paintHome(bb, body, corner)
         local r = self:button(bb, armed and _("Tap again") or _("New picks"), corner.x, corner.y, corner.h, { right = true, on = armed })
         self:zone(r, function() return self:twice("new_home", function() return self:act("new_home", {}, _("Picking today's scents…")) end) end)
     end
-    local mx = S(16)
+    local mx = S(12)
     local x0, w = body.x + mx, body.w - 2 * mx
     local y = body.y + S(2)
-    if m.whole then
-        y = y + para(bb, m.whole, D.hand(22), x0, y, w, 2) + S(8)
+    -- the whole home's line, on the first page
+    if m.whole and (self.at.home or 1) == 1 then
+        y = y + para(bb, View.plain(m.whole), D.hand(21), x0 + S(4), y, w - S(8), 2) + S(6)
     end
-    local block = S(232)
-    local per = math.max(1, math.floor((body.y + body.h - self:footRoom() - y) / block))
-    local shown, pages, at = View.slice(m.rooms, per, self.at.home)
+    -- the rooms as cards: as many rows as fit at View.ROOM_MIN, each as tall as the page allows
+    local bottom = body.y + body.h - self:footRoom()
+    local gap = S(12)
+    local cols = w >= S(760) and 2 or 1
+    local rows = math.max(1, math.floor((bottom - y + gap) / (S(View.ROOM_MIN) + gap)))
+    local shown, pages, at = View.slice(m.rooms, cols * rows, self.at.home)
     self.at.home = at
-    for _i, room in ipairs(shown) do
-        self:paintRoom(bb, room, x0, y, w, block - S(14))
-        y = y + block
+    -- (with rooms enough for fewer rows, those rows get the room)
+    local used = math.max(1, math.ceil(#shown / cols))
+    local ch = math.min(math.floor((bottom - y - gap * (used - 1)) / used), S(View.ROOM_MAX))
+    local cw = math.floor((w - gap * (cols - 1)) / cols)
+    for i, room in ipairs(shown) do
+        local r, c = math.floor((i - 1) / cols), (i - 1) % cols
+        self:paintRoom(bb, room, x0 + c * (cw + gap), y + r * (ch + gap), cw, ch)
     end
     self:paintFoot(bb, body, pages, at)
 end
 
+--- One room's card: its name and what's on, its Pura's pods, Scentsy
+--- warmer and candle lamp along a shelf, today's pick on a note under them.
 function Win:paintRoom(bb, room, x, y, w, h)
     local D = Shop().draw
-    self:tape(bb, room.name, x, y, S(30), true)
-    local fy = y + S(40)
-    local fh = h - S(40)
-    local fx = x
-    -- the Pura: two pods with their levels
-    local pura_w = math.floor(w * 0.40)
-    if room.pura then
-        local p = room.pura
-        local bw = math.max(2, S(2))
-        bb:paintRect(fx, fy, pura_w, math.floor(fh * 0.56), Blitbuffer.COLOR_WHITE)
-        bb:paintBorder(fx, fy, pura_w, math.floor(fh * 0.56), bw, Blitbuffer.COLOR_BLACK, S(12))
-        local n = math.max(1, #p.slots)
-        local pod_w = math.floor((pura_w - S(12) * (n + 1)) / n)
-        local pod_h = math.floor(fh * 0.56) - S(44)
-        for k, sl in ipairs(p.slots) do
-            local px = fx + S(12) + (k - 1) * (pod_w + S(12))
-            local py = fy + S(10)
+    local bw = math.max(2, S(2))
+    bb:paintRect(x + S(4), y + S(4), w, h, D.gray(0.25))
+    bb:paintRect(x, y, w, h, Blitbuffer.COLOR_WHITE)
+    bb:paintBorder(x, y, w, h, bw, Blitbuffer.COLOR_BLACK, S(6))
+    local pad = S(10)
+    local ix, iw = x + pad, w - 2 * pad
+    -- the name, and what's on in the room
+    local tape = self:tape(bb, room.name, ix, y + pad, S(30), true)
+    local on = View.roomOn(room)
+    if #on > 0 then
+        text(bb, T(_("On: %1"), table.concat(on, ", ")), face(13), tape.x + tape.w + S(12), y + pad + S(15),
+            { middle = true, bold = true, max_width = ix + iw - (tape.x + tape.w + S(12)) })
+    end
+    local top = y + pad + S(30) + S(8)
+    local p = room.pick
+    local note_h = p and clamp(math.floor(h * 0.36), S(96), S(160)) or 0
+    local dev_h = y + h - pad - top - (p and (note_h + S(8)) or 0)
+    local label_h = S(40)                      -- a fitting's name and state under it
+    local fit_h = dev_h - label_h              -- the fittings themselves
+    -- what's in the room, side by side: the pods, the warmer, the lamp
+    local items = {}
+    if room.pura then for k, sl in ipairs(room.pura.slots) do items[#items + 1] = { kind = "pod", k = k, sl = sl, w = 1 } end end
+    if #room.warmers > 0 or room.bar then items[#items + 1] = { kind = "warmer", w = 1.1 } end
+    if room.lamp then items[#items + 1] = { kind = "lamp", w = 0.9 } end
+    local units = 0
+    for _i, it in ipairs(items) do units = units + it.w end
+    local igap = S(10)
+    -- (each fitting as big as the height allows, spread evenly across the card)
+    local unit = units > 0 and math.min(math.floor((iw - igap * (#items - 1)) / units), math.floor(fit_h * 0.75), S(150)) or 0
+    local slot = #items > 0 and math.floor(iw / #items) or iw
+    -- (the shelf they stand on)
+    if #items > 0 then
+        fill(bb, self.colour, View.PAL.tray, ix, top + fit_h - S(2), iw, S(6))
+        bb:paintRect(ix, top + fit_h + S(4), iw, math.max(1, S(1)), Blitbuffer.COLOR_BLACK)
+    end
+    for i, it in ipairs(items) do
+        local iw2 = math.min(math.floor(unit * it.w), slot - igap)
+        local fx = ix + (i - 1) * slot + math.floor((slot - iw2) / 2)
+        if it.kind == "pod" then
+            local sl = it.sl
+            local px, py, pw, ph = fx, top, iw2, fit_h - S(6)
             local left = sl.left or 0
             local low = left <= 20
-            -- the pod's own colour (Pura's) for its level, on a colour screen
             local col = low and View.PAL.low or View.PAL.level
             if self.colour and sl.color and not low then
                 col = { 0.55, { tonumber(sl.color:sub(2, 3), 16), tonumber(sl.color:sub(4, 5), 16), tonumber(sl.color:sub(6, 7), 16) } }
             end
-            bb:paintRect(px, py, pod_w, pod_h, Blitbuffer.COLOR_WHITE)
-            local bar_h = math.max(S(8), math.floor(pod_h * 0.12))
-            if sl.picture and self:picture(bb, sl.picture, px + S(4), py + S(4), pod_w - S(8), pod_h - bar_h - S(10), true) then
-                -- Pura's picture of the pod, its level in a bar under it
-                local by = py + pod_h - bar_h - S(4)
-                self:bar(bb, px + S(6), by, pod_w - S(12), bar_h, left, low)
-                if self.colour and sl.color and not low then fill(bb, true, col, px + S(6) + 1, by + 1, math.max(0, math.floor((pod_w - S(12)) * left / 100) - 2), bar_h - 2) end
-            else
-                fill(bb, self.colour, col, px, py + pod_h - math.floor(pod_h * left / 100), pod_w, math.floor(pod_h * left / 100))
+            bb:paintRect(px, py, pw, ph, Blitbuffer.COLOR_WHITE)
+            local bar_h = math.max(S(8), math.floor(ph * 0.08))
+            local by = py + ph - bar_h - S(6)
+            if not (sl.picture and self:picture(bb, sl.picture, px + S(4), py + S(4), pw - S(8), by - py - S(8), true)) then
+                -- (no picture yet: a drawn pod)
+                self:art(bb, "pod", function() return View.podSvg() end, px + math.floor(pw * 0.2), py + S(6), math.floor(pw * 0.6), by - py - S(12))
             end
-            bb:paintBorder(px, py, pod_w, pod_h, sl.on and math.max(3, S(4)) or bw, Blitbuffer.COLOR_BLACK, S(8))
-            text(bb, (sl.left and (math.floor(sl.left + 0.5) .. "%") or "") .. (sl.on and (" · " .. _("on")) or ""), face(11), px + math.floor(pod_w / 2), py + pod_h + S(6), { center = true, bold = sl.on })
-            para(bb, sl.name or "—", face(12), px, fy + math.floor(fh * 0.56) + S(4), pod_w, 2)
-            self:zone({ x = px, y = py, w = pod_w, h = pod_h + S(24) }, function()
-                return self:act("pod", { room = room, slot = k }, sl.on and T(_("%1: Pura off"), room.name) or T(_("%1: %2"), room.name, sl.name or ""))
+            self:bar(bb, px + S(6), by, pw - S(12), bar_h, left, low)
+            if self.colour and sl.color and not low then fill(bb, true, col, px + S(6) + 1, by + 1, math.max(0, math.floor((pw - S(12)) * left / 100) - 2), bar_h - 2) end
+            bb:paintBorder(px, py, pw, ph, sl.on and math.max(4, S(4)) or bw, Blitbuffer.COLOR_BLACK, S(10))
+            local cap = (sl.left and (math.floor(sl.left + 0.5) .. "%") or "—") .. (sl.on and (" · " .. _("on")) or "")
+            text(bb, cap, face(12), px + math.floor(pw / 2), top + fit_h + S(8), { center = true, bold = sl.on, max_width = pw + S(8) })
+            text(bb, sl.name or _("empty"), face(11), px + math.floor(pw / 2), top + fit_h + S(24), { center = true, max_width = slot - S(4), color = D.gray(0.85) })
+            self:zone({ x = px, y = py, w = pw, h = fit_h + label_h }, function()
+                return self:act("pod", { room = room, slot = it.k }, sl.on and T(_("%1: Pura off"), room.name) or T(_("%1: %2"), room.name, sl.name or ""))
             end)
+        elseif it.kind == "warmer" then
+            local won = false
+            for _k, wm in ipairs(room.warmers) do won = won or wm.on end
+            local svg = string.format('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 110 104" width="110" height="104"><path d="M30 50 Q55 26 80 50" fill="none" stroke="#111" stroke-width="2.5"/><ellipse cx="55" cy="50" rx="30" ry="7" fill="#9a9a9a" stroke="#111" stroke-width="2"/><path d="M24 54 L32 96 H78 L86 54" fill="#ffffff" stroke="#111" stroke-width="2.5"/><circle cx="55" cy="76" r="9" fill="%s" stroke="#111" stroke-width="2"/>%s</svg>',
+                won and "#111" or "#fff", won and '<path d="M48 30 c-3-6 3-9 0-15 M62 30 c-3-6 3-9 0-15" fill="none" stroke="#555" stroke-width="2.5"/>' or "")
+            local ah = math.min(fit_h - S(6), math.floor(iw2 * 104 / 110))
+            self:art(bb, "warmer-" .. (won and "on" or "off"), function() return svg end, fx, top + fit_h - S(4) - ah, iw2, ah)
+            text(bb, won and _("warming") or _("off"), face(12), fx + math.floor(iw2 / 2), top + fit_h + S(8), { center = true, bold = won })
+            text(bb, room.bar and room.bar.name or _("Scentsy"), face(11), fx + math.floor(iw2 / 2), top + fit_h + S(24), { center = true, max_width = slot - S(4), color = D.gray(0.85) })
+            if #room.warmers > 0 then
+                self:zone({ x = fx, y = top, w = iw2, h = fit_h + label_h }, function()
+                    return self:act("warm", { room = room }, won and T(_("%1: warmers off"), room.name) or T(_("%1: warmers on"), room.name))
+                end)
+            end
+        elseif it.kind == "lamp" then
+            local svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 84 110" width="84" height="110"><path d="M42 6 V30" stroke="#111" stroke-width="2.5"/><path d="M14 30 H70 L60 50 H24 Z" fill="#fff" stroke="#111" stroke-width="2.5"/><rect x="22" y="58" width="40" height="40" rx="6" fill="#d9d9d9" stroke="#111" stroke-width="2.5"/><rect x="26" y="70" width="32" height="14" fill="#fff" stroke="#111"/><rect x="12" y="98" width="60" height="8" fill="#6b6b6b" stroke="#111" stroke-width="2"/></svg>'
+            local ah = math.min(fit_h - S(6), math.floor(iw2 * 110 / 84))
+            self:art(bb, "lamp", function() return svg end, fx, top + fit_h - S(4) - ah, iw2, ah)
+            text(bb, _("Candle"), face(12), fx + math.floor(iw2 / 2), top + fit_h + S(8), { center = true })
+            self:zone({ x = fx, y = top, w = iw2, h = fit_h + label_h }, function() return self:act("lamp", { room = room }, T(_("%1: candle lamp"), room.name)) end)
         end
-        local ny = fy + math.floor(fh * 0.56) + S(4)
-        if p.intensity and p.intensity ~= "off" then
-            text(bb, T(_("Pura · %1"), p.intensity), face(11), fx, ny + S(38), { bold = true, color = D.gray(0.8) })
-        else
-            text(bb, _("PURA"), face(11), fx, ny + S(38), { bold = true, color = D.gray(0.8) })
-        end
-        fx = fx + pura_w + S(12)
     end
-    -- the Scentsy warmer and the candle lamp
-    local small_w = math.floor(w * 0.18)
-    if #room.warmers > 0 or room.bar then
-        local on = false
-        for _k, wm in ipairs(room.warmers) do on = on or wm.on end
-        local wh = math.floor(fh * 0.56)
-        local svg = string.format('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 110 104" width="110" height="104"><path d="M30 50 Q55 26 80 50" fill="none" stroke="#111" stroke-width="2.5"/><ellipse cx="55" cy="50" rx="30" ry="7" fill="#9a9a9a" stroke="#111" stroke-width="2"/><path d="M24 54 L32 96 H78 L86 54" fill="#ffffff" stroke="#111" stroke-width="2.5"/><circle cx="55" cy="76" r="9" fill="%s" stroke="#111" stroke-width="2"/>%s</svg>',
-            on and "#111" or "#fff", on and '<path d="M48 30 c-3-6 3-9 0-15 M62 30 c-3-6 3-9 0-15" fill="none" stroke="#555" stroke-width="2.5"/>' or "")
-        self:art(bb, "warmer-" .. (on and "on" or "off"), function() return svg end, fx, fy, small_w, wh)
-        local label = room.bar and room.bar.name or _("Scentsy")
-        para(bb, label, face(12), fx, fy + wh + S(4), small_w, 2)
-        text(bb, on and _("warming") or _("off"), face(11), fx, fy + wh + S(36), { bold = true, color = D.gray(0.8) })
-        if #room.warmers > 0 then
-            self:zone({ x = fx, y = fy, w = small_w, h = wh + S(50) }, function()
-                return self:act("warm", { room = room }, on and T(_("%1: warmers off"), room.name) or T(_("%1: warmers on"), room.name))
-            end)
-        end
-        fx = fx + small_w + S(10)
-    end
-    if room.lamp then
-        local wh = math.floor(fh * 0.56)
-        local svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 84 110" width="84" height="110"><path d="M42 6 V30" stroke="#111" stroke-width="2.5"/><path d="M14 30 H70 L60 50 H24 Z" fill="#fff" stroke="#111" stroke-width="2.5"/><rect x="22" y="58" width="40" height="40" rx="6" fill="#d9d9d9" stroke="#111" stroke-width="2.5"/><rect x="26" y="70" width="32" height="14" fill="#fff" stroke="#111"/><rect x="12" y="98" width="60" height="8" fill="#6b6b6b" stroke="#111" stroke-width="2"/></svg>'
-        self:art(bb, "lamp", function() return svg end, fx, fy, small_w, wh)
-        text(bb, _("Candle"), face(12), fx, fy + wh + S(4), { max_width = small_w })
-        self:zone({ x = fx, y = fy, w = small_w, h = wh + S(30) }, function() return self:act("lamp", { room = room }, T(_("%1: candle lamp"), room.name)) end)
-        fx = fx + small_w + S(10)
-    end
-    -- today's pick, on a note
-    local p = room.pick
-    local nx = fx
-    local nw = x + w - nx
-    if p and nw > S(120) then
-        bb:paintRect(nx + S(3), fy + S(3), nw, fh, D.gray(0.3))
-        fill(bb, self.colour, View.PAL.paper, nx, fy, nw, fh)
-        bb:paintBorder(nx, fy, nw, fh, math.max(1, S(1)), Blitbuffer.COLOR_BLACK)
-        local ty = fy + S(8)
+    if #items == 0 then text(bb, _("Nothing in Home Assistant for this room yet"), face(13), ix, top + S(10), { color = D.gray(0.8) }) end
+    -- today's pick, on a note across the card
+    if p then
+        local ny = y + h - pad - note_h
+        fill(bb, self.colour, View.PAL.slip, ix, ny, iw, note_h)
+        bb:paintBorder(ix, ny, iw, note_h, math.max(1, S(1)), Blitbuffer.COLOR_BLACK)
+        local bh = S(44)
+        local can_vote = self.m.scripts.scent_feedback and self.m.lists[p.kind]
+        local btn_w = S(100) + (can_vote and 2 * (S(50) + S(8)) or 0)
         local head = T(_("Today: %1"), p.name) .. (p.score and (" · " .. p.score) or "")
-        ty = ty + para(bb, head, D.hand(22), nx + S(10), ty, nw - S(20), 2)
-        local bh = S(42)
-        local by = fy + fh - bh - S(8)
-        para(bb, p.reason, face(12), nx + S(10), ty + S(2), nw - S(20), math.max(1, math.floor((by - ty - S(6)) / S(18))))
-        local sr = self:button(bb, _("Start it"), nx + S(10), by, bh, { on = true, size = 13 })
+        local hy = ny + S(6)
+        hy = hy + para(bb, head, D.hand(23), ix + S(10), hy, iw - S(20), 1)
+        local by = ny + note_h - bh - S(8)
+        -- (the reason across the note above the buttons; beside them when there's no room above)
+        local above = math.floor((by - S(4) - hy) / S(20))
+        if above >= 2 then
+            para(bb, View.plain(p.reason), face(13), ix + S(10), hy + S(2), iw - S(20), above)
+        else
+            para(bb, View.plain(p.reason), face(13), ix + S(10), hy + S(2), iw - S(30) - btn_w, math.max(1, math.floor((ny + note_h - S(6) - hy) / S(20))))
+        end
+        local sr = self:button(bb, _("Start it"), ix + iw - S(10) - btn_w, by, bh, { on = true, size = 14, w = S(100) })
         self:zone(sr, function() return self:act("start", { room = room }, T(_("%1: %2"), room.name, p.name)) end)
-        if self.m.scripts.scent_feedback and self.m.lists[p.kind] then
-            local up = self:button(bb, "👍", sr.x + sr.w + S(8), by, bh, { w = S(48), size = 20 })
+        if can_vote then
+            local up = self:button(bb, "👍", sr.x + sr.w + S(8), by, bh, { w = S(50), size = 20 })
             self:zone(up, function() return self:act("vote", { room = room, v = "up" }, T(_("Noted: more %1"), p.name)) end)
-            local dn = self:button(bb, "👎", up.x + up.w + S(8), by, bh, { w = S(48), size = 20 })
+            local dn = self:button(bb, "👎", up.x + up.w + S(8), by, bh, { w = S(50), size = 20 })
             self:zone(dn, function() return self:act("vote", { room = room, v = "down" }, T(_("Noted: less %1"), p.name)) end)
         end
     end

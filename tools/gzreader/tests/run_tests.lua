@@ -2091,7 +2091,7 @@ print("Scents in the House tab: the perfumes you wear and the home's fragrance (
     check(m.day.name == "Cedar Smoke" and m.day.score == 93 and m.evening.name == "Vanilla Oak" and #m.scores == 3 and m.whole:match("^Rainy woods")
         and m.wear_refresh == "input_button.refresh_wear_suggestion" and m.scripts.fragrance_feedback and m.scripts.scent_apply_suggestion,
         "Scents: today's and tonight's picks, the runner-ups, the whole home's line, the buttons and scripts Home Assistant has")
-    local main, bed = m.rooms[1], m.rooms[2]
+    local main, bed = m.rooms[1], m.rooms[3]
     check(main.name == "Main Room" and main.pick.kind == "pura" and main.pick.slot == 1 and main.pura.slots[1].name == "Apple Cider"
         and main.pura.slots[1].left == 40 and not main.pura.slots[1].on and main.bar == nil and main.lamp == "light.candle_warmer_lamp"
         and main.candle == "input_select.kitchen_candle" and bed.bar.name == "Desert Night" and bed.warmers[1].id == "switch.bedroom_scentsy",
@@ -2106,7 +2106,16 @@ print("Scents in the House tab: the perfumes you wear and the home's fragrance (
     check(#m.stock.pura == 3 and #m.stock.scentsy == 1 and #m.stock.candle == 1 and m.stock.pura[1].family <= m.stock.pura[2].family,
         "Scents: the home stock by list, by family")
     local lines = Sc.plateLines(m, "2026-11-20")
-    check(lines[1] == "Wearing Cedar Smoke" and lines[2] == "2 running low" and Sc.any(m), "Scents: the plate says what's worn today and how many are running low")
+    check(#m.rooms == 4 and m.rooms[2].name == "Office" and lines[1] == "On: Sea Salt, Desert Night" and lines[2] == "2 running low"
+        and lines[3] == "Wearing Cedar Smoke" and Sc.any(m),
+        "Scents: the plate says the home first (what's diffusing and warming now), what's running low, then what's worn")
+    m.rooms[2].pura.slots[2].on = false
+    m.rooms[4].warmers[1].on = false
+    check(Sc.plateLines(m, "2026-11-20")[1] == "Main Room: Apple Cider", "Scents: the plate: with nothing on, the first room's pick")
+    m.rooms[4].warmers[1].on = true
+    check(table.concat(SV.roomOn(m.rooms[4]), ",") == "Desert Night" and SV.plain("Main: 🆕Balsam  Fir") == "Main: Balsam Fir",
+        "Scents: a room's card says what's on; Home Assistant's 🆕 marks aren't shown")
+    m.rooms[2].pura.slots[2].on = true
 
     -- what a tap sends
     local function sendAndKeep(what, a)
@@ -2178,7 +2187,7 @@ print("Scents in the House tab: the perfumes you wear and the home's fragrance (
     -- the window's pages (what's on them)
     hctl("POST", "/__reset")
     got = Sc.fetch(client); m = Sc.model(got.t, got.lists)
-    check(table.concat(SV.pagesFor(m), ",") == "wear,shelf,home,stock" and #SV.pagesFor(Sc.model({}, {})) == 0, "Scents: the pages there's something for")
+    check(table.concat(SV.pagesFor(m), ",") == "home,stock,wear,shelf" and #SV.pagesFor(Sc.model({}, {})) == 0, "Scents: the pages there's something for, the home's fragrance first")
     local picks = SV.picks(m, "2026-11-29")
     check(#picks >= 1 and picks[1].key == "day" and picks[1].bottle and picks[1].bottle.name == "Cedar Smoke", "Scents: Wear: today's pick and its bottle")
     m.evening.at = "2020-01-01T10:00:00+00:00"

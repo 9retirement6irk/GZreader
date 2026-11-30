@@ -1,7 +1,7 @@
 -- Scents in the House tab (gzreader_scents.lua, gzreader_scentview.lua), with
 -- demo/mock_homeassistant.py on 127.0.0.1:18095: the hallway's Scents plate,
--- then the Scents window's pages (Wear, Shelf, a bottle's card, Home, Stock, a
--- scent's card), and a tap that sends something (+ on a pod).
+-- then the Scents window's pages (Home and its second page, Wear, Shelf, a
+-- bottle's card, Stock, a scent's card), and a tap that sends something (+ on a pod).
 --   python3 -I demo/mock_homeassistant.py 18095 &      (a fresh one each run: it keeps its state)
 --   GZ_EMU_MODEL=pw3 GZ_EMU_TREE=<tree>/koreader ./run.sh scents_tour.lua <out>
 local s = { start = 12 }
@@ -34,7 +34,11 @@ add({ fn = function(E)
     E.say("scents row:", row and tostring(row.mandatory) or "NONE")
     require("gzreader_scentview").show(t)
 end, after = 12 })
-add({ shot = "scents-2-wear" })
+add({ shot = "scents-2-home" })
+add({ fn = function(E) zones(E, "home:"); Win():turn(1) end, after = 6 })
+add({ shot = "scents-2b-home-page-2" })
+add({ fn = function(E) Win():go("wear") end, after = 8 })
+add({ shot = "scents-2c-wear" })
 add({ fn = function(E) zones(E, "wear:"); Win():go("shelf") end, after = 10 })
 add({ shot = "scents-3-shelf" })
 add({ fn = function(E)
@@ -44,9 +48,7 @@ add({ fn = function(E)
     w:redraw()
 end, after = 6 })
 add({ shot = "scents-4-bottle" })
-add({ fn = function(E) zones(E, "bottle:"); Win():go("home") end, after = 6 })
-add({ shot = "scents-5-home" })
-add({ fn = function(E) zones(E, "home:"); Win():go("stock") end, after = 6 })
+add({ fn = function(E) zones(E, "bottle:"); Win():go("stock") end, after = 6 })
 add({ shot = "scents-6-stock" })
 add({ fn = function(E)
     zones(E, "stock:")

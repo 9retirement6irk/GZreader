@@ -166,6 +166,16 @@ def scents_initial():
         "input_select.bedroom_scentsy_bar": "Desert Night",
         "switch.bedroom_scentsy": "off",
         "input_select.kitchen_candle": "Balsam",
+        "input_text.scent_suggestion_office": "Pura: slot 2 🆕Sea Salt, medium (77) — a clean, bright office for a grey morning",
+        "select.office_diffuser_fragrance": "slot_2",
+        "select.office_diffuser_intensity": "medium",
+        "sensor.office_diffuser_slot_1_fragrance": "Apple Cider",
+        "sensor.office_diffuser_slot_1_fragrance_remaining": "12.0",
+        "sensor.office_diffuser_slot_2_fragrance": "Sea Salt",
+        "sensor.office_diffuser_slot_2_fragrance_remaining": "64.0",
+        "input_text.scent_suggestion_bathroom": "Scentsy: Desert Night (70) — already warming",
+        "input_select.bathroom_scentsy_bar": "Desert Night",
+        "switch.bathroom_scentsy": "on",
         "light.candle_warmer_lamp": "off",
     }
     return {"todo": todo, "sc": sc}
@@ -196,7 +206,9 @@ def render_scents():
     def st(eid):
         return {"i": eid, "s": sc[eid], "lc": "2026-11-29T13:40:02.879801+00:00", "n": eid} if eid in sc else None
     rooms = []
-    for k in ("main_room", "bedroom"):
+    for k in ("main_room", "office", "bedroom", "bathroom"):
+        if ("input_text.scent_suggestion_" + k) not in sc:
+            continue
         p = "select.%s_diffuser_fragrance" % k
         pura = None
         if p in sc:

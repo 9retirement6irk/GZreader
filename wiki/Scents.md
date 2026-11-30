@@ -6,8 +6,9 @@ dashboard cards. It needs an **administrator's** token (the one that brings
 the rooms).
 
 In the House tab's hallway it's a plate beside the rooms' (in the other
-views, a **Scents** row after the rooms), saying what you're wearing today
-or today's pick, and how many home scents are running low. Tap it to open
+views, a **Scents** row after the rooms), saying the home first: what's
+diffusing or warming now (or the first room's pick), how many home scents
+are running low, then what you're wearing today (or today's pick). Tap it to open
 Scents. It shows only with a Home Assistant that has the **Fragrance
 Cards** installed (from the Marketplace, or `fragrance-cards.js` copied into
 its `www` folder) and something for it in its lists, and **Settings →
@@ -48,13 +49,31 @@ Home Assistant and the plate goes, with what the Kindle kept of it.
 
 ## The pages
 
-Along the top, on label tape (only the ones there's something for):
+Along the top, on label tape (only the ones there's something for), the
+home's fragrance first:
 
+- **Home** (Scents opens here): the whole home's line, then a card for each
+  room, as many to a page as fit (two across on a big screen): its name and
+  what's on in it, its Pura's two pods with Pura's own picture of each and
+  how much is left (in the pod's colour on a colour Kindle; a tap starts a
+  pod, or stops the running one), its Scentsy warmer (a tap switches the
+  warmers) and candle lamp standing on a shelf, and today's pick on a note
+  across the card with **Start it** and **👍** / **👎**. **New picks** asks
+  Home Assistant for new ones (two taps).
+- **Stock**: the Pura pods, Scentsy bars and candles as a chest of drawers;
+  a **Running low** slip pinned on top (less than ¾ of a pod or bar left);
+  the drawer's families as tabs; each scent with **−** count **+**. A tap on
+  a name opens its card (a Pura pod with Pura's picture once a diffuser
+  has held it): notes, how it feels, the open pod's level, its stars and
+  **Used one up** (two taps: the count goes down, the open pod starts at
+  100%, and the last one is checked off the list). **+ Add** adds a scent to
+  the drawer that's open.
 - **Wear**: today's and tonight's bottles on a tray under a mirror, and a
   card for each: name, brand, what it's a dupe of, its main accords, how
   long it lasts, why it was picked, its stars, **Wearing it**, **👍** /
-  **👎**. Tonight's pick shows only when it was picked today. **Also good**
-  lists the runner-ups (two taps wears one). **New pick** asks Home
+  **👎**. Tonight's pick shows only when it was picked today. Under the
+  cards, **Also good**: the runner-ups standing on a shelf with their
+  pictures and scores (two taps wears one). **New pick** asks Home
   Assistant for another (two taps).
 - **Shelf**: your bottles in a glass cabinet, with Parfumo's picture once
   it's on the Kindle (it's fetched from Home Assistant the first time) and a
@@ -64,19 +83,6 @@ Along the top, on label tape (only the ones there's something for):
   your own seasons and rule, Parfumo's score, longevity and sillage, the
   season votes and occasions, **Wearing it**, **👍 More like it**, **👎 Less**
   and **Finished it** (two taps), or **Back on the shelf**.
-- **Home**: each room on label tape, its Pura's two pods with Pura's own
-  picture of each and how much is left (in the pod's colour on a colour
-  Kindle; a tap starts a pod, or stops the running one), its Scentsy warmer
-  (a tap switches the warmers) and candle lamp, and today's pick on a note
-  with **Start it** and **👍** / **👎**.
-- **Stock**: the Pura pods, Scentsy bars and candles as a chest of drawers;
-  a **Running low** slip pinned on top (less than ¾ of a pod or bar left);
-  the drawer's families as tabs; each scent with **−** count **+**. A tap on
-  a name opens its card (a Pura pod with Pura's picture once a diffuser
-  has held it): notes, how it feels, the open pod's level, its
-  stars and **Used one up** (two taps: the count goes down, the open pod
-  starts at 100%, and the last one is checked off the list). **+ Add** adds
-  a scent to the drawer that's open.
 
 A change shows at once and goes to Home Assistant; Scents asks again a
 couple of seconds later (scripts take a moment). The top right says when it

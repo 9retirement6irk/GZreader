@@ -9,7 +9,7 @@ return {
     {
         version = "next",
         changes = {
-            { short = "House tab: Scents, what to wear today and your home's fragrance, from Home Assistant", text = "The House tab has a Scents plate (a row in the list views) when your Home Assistant has the Fragrance Cards dashboard cards installed and their perfume or home-scent to-do lists and suggestions. It opens four pages: Wear (today's and tonight's picks on a tray, Wearing it, 👍/👎, stars, New pick), Shelf (your bottles in a cabinet with Parfumo's pictures, by accord, Finished, Search, and each bottle's card), Home (each room's Pura pods with Pura's pictures, Scentsy warmer and candle lamp to switch, and today's pick with Start it) and Stock (pods, bars and candles with − count +, Running low, Used one up, Add). Settings → Accounts and services → House → Scents turns it off." },
+            { short = "House tab: Scents, what to wear today and your home's fragrance, from Home Assistant", text = "The House tab has a Scents plate (a row in the list views) when your Home Assistant has the Fragrance Cards dashboard cards installed and their perfume or home-scent to-do lists and suggestions. It opens on the home's fragrance: Home (a card per room: its Pura pods with Pura's pictures, Scentsy warmer and candle lamp to switch, and today's pick with Start it and 👍/👎), Stock (pods, bars and candles with − count +, Running low, Used one up, Add), then Wear (today's and tonight's picks on a tray, Wearing it, 👍/👎, stars, the runner-ups with their pictures, New pick) and Shelf (your bottles in a cabinet with Parfumo's pictures, by accord, Finished, Search, and each bottle's card). Settings → Accounts and services → House → Scents turns it off." },
         },
     },
     {

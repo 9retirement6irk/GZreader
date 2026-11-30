@@ -398,7 +398,7 @@ function Scents.model(t, lists)
                 local name = not unset(b.n) and b.n ~= "none" and b.n or nil
                 local hex = type(b.c) == "string" and b.c:match("^#%x%x%x%x%x%x$") or nil
                 room.pura.slots[j] = { n = j, name = name, left = Scents.lead(b.r), on = p.s == ("slot_" .. j), picture = str(b.p), color = hex }
-                if name and str(b.p) then m.pod_pictures[name:lower()] = { picture = b.p, color = hex } end
+                if name and str(b.p) and not m.pod_pictures[name:lower()] then m.pod_pictures[name:lower()] = { picture = b.p, color = hex } end
             end
         end
         if st(r.bar) and not unset(r.bar.s) and r.bar.s:lower() ~= "none" then room.bar = { id = r.bar.i, name = r.bar.s } end
@@ -447,25 +447,34 @@ function Scents.any(m)
         or next(m.stock or {}) ~= nil
 end
 
---- The Scents plate's lines (and the list's row): what's worn today, or
---- today's pick, then how many home scents are running low.
+--- The Scents plate's lines (and the list's row), the home first: what's
+--- diffusing or warming now (else the first room's pick), how many home
+--- scents are running low, then what's worn today (or today's pick).
 function Scents.plateLines(m, today)
     today = today or Scents.today()
     local lines = {}
-    local worn
-    for _i, b in ipairs(m.bottles or {}) do if not b.done and b.last == today then worn = b end end
-    if worn then lines[#lines + 1] = T(_("Wearing %1"), worn.name)
-    elseif m.day then lines[#lines + 1] = T(_("Today: %1"), m.day.name) end
+    local on = {}
+    for _i, room in ipairs(m.rooms or {}) do
+        for _j, sl in ipairs(room.pura and room.pura.slots or {}) do if sl.on and sl.name then on[#on + 1] = sl.name end end
+        for _j, w in ipairs(room.warmers or {}) do
+            if w.on then on[#on + 1] = room.bar and room.bar.name or _("Scentsy"); break end
+        end
+    end
+    if #on > 0 then lines[#lines + 1] = T(_("On: %1"), table.concat(on, ", "))
+    else
+        for _i, room in ipairs(m.rooms or {}) do
+            if room.pick then lines[#lines + 1] = T(_("%1: %2"), room.name, room.pick.name); break end
+        end
+    end
     local low = 0
     for _k, items in pairs(m.stock or {}) do
         for _i, s in ipairs(items) do if Scents.lowWhy(s) then low = low + 1 end end
     end
-    if low > 0 then lines[#lines + 1] = T(_("%1 running low"), low)
-    elseif #(m.bottles or {}) > 0 then
-        local n = 0
-        for _i, b in ipairs(m.bottles) do if not b.done then n = n + 1 end end
-        lines[#lines + 1] = T(_("%1 bottles"), n)
-    end
+    if low > 0 then lines[#lines + 1] = T(_("%1 running low"), low) end
+    local worn
+    for _i, b in ipairs(m.bottles or {}) do if not b.done and b.last == today then worn = b end end
+    if worn then lines[#lines + 1] = T(_("Wearing %1"), worn.name)
+    elseif m.day then lines[#lines + 1] = T(_("Wear: %1"), m.day.name) end
     return lines
 end
 
