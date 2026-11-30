@@ -197,6 +197,41 @@ add({ fn = function(E)
     check(E, again ~= nil and again.text == "Again: Animals" and d.buttons[1][1] == again, "Theme: Animals…: the theme picker, its last theme again first")
     UIM():close(d)
 end, after = 3 })
+-- a theme: a flashcard deck (its answers the words, its questions the clues)
+add({ fn = function(E)
+    require("gzreader_flashcards").addDeck({ title = "Planets", part = "Chapter 2", book = "/mnt/us/documents/example.epub", cards = {
+        { q = "The red planet", a = "Mars" }, { q = "The largest planet", a = "Jupiter" }, { q = "It has the famous rings", a = "Saturn" },
+        { q = "The planet closest to the sun", a = "Mercury" }, { q = "Our planet", a = "Earth" }, { q = "Tipped on its side", a = "Uranus" },
+        { q = "Not a word answer", a = "About 4.6 billion years" } } })
+    E.board:play("cross")
+end, after = 3 })
+add({ fn = function(E)
+    local t = button(top(), "Theme")
+    if t then t.callback() end
+end, after = 3 })
+add({ fn = function(E)
+    local fc = button(top(), "A flashcard deck")
+    check(E, fc ~= nil and fc.enabled ~= false, "the crossword's themes: A flashcard deck…")
+    if fc then fc.callback() end
+end, after = 3 })
+add({ shot = "games-5e-flashcard-decks" })
+add({ fn = function(E)
+    local deck = button(top(), "Planets")
+    check(E, deck ~= nil and deck.text == "Planets \u{00B7} Chapter 2 (6 words)", "the decks, each with how many of its answers are words (" .. tostring(deck and deck.text) .. ")")
+    if deck then deck.callback() end
+end, after = 5 })
+add({ shot = "games-5f-flashcard-crossword" })
+add({ fn = function(E)
+    local B = require("gzreader_gameboard")
+    local set = B.playing(plugin(), "cross")
+    local clues = {}
+    for _i, e in ipairs(set and set.entries or {}) do clues[e.word] = e.clue end
+    check(E, set and set.title == "Flashcards: Planets \u{00B7} Chapter 2" and clues.MARS == "The red planet" and clues.JUPITER == "The largest planet",
+        "a crossword on the deck: its answers the words, its questions the clues")
+    local pg = require("gzreader_puzzlescreen").instance
+    check(E, pg ~= nil and pg.kind == "cross", "…open")
+    if pg then UIM():close(pg) end
+end, after = 3 })
 -- a theme: the scramble
 add({ fn = function(E)
     local B = require("gzreader_gameboard")

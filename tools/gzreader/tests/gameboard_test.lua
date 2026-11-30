@@ -1169,5 +1169,59 @@ check(not bsrc:find("math.random", 1, true) and not wsrc:find("math.random", 1, 
 check(not bsrc:find("socket", 1, true) and select(2, bsrc:gsub("AI%.ask%(", "")) == 1, "nothing sent anywhere but the one question to the AI, when asked for")
 check(not bsrc:find("Log%.[a-z]+%([^)]*title") and not bsrc:find('info%([^)]*%.word'), "the log names no book and no word")
 
+---------------------------------------------------------------- a flashcard deck as a theme
+do
+    check(B.deckWord("Ishmael") == "ISHMAEL", "an answer of one word: the word")
+    local w, l = B.deckWord("root CA")
+    check(w == "ROOTCA" and l == "4,2", "a short phrase: run together, its parts' lengths for the clue")
+    check(B.deckWord("café") == "CAFE" and B.deckWord("Moby-Dick") == "MOBYDICK" and B.deckWord("Ahab.") == "AHAB", "accents plain, hyphens joined, a full stop dropped")
+    check(B.deckWord("AES-256") == nil and B.deckWord("Private key of the root CA") == nil and B.deckWord("ox") == nil
+        and B.deckWord("Extraordinarily") == nil and B.deckWord("2, 3") == nil, "not a word: digits, more than three parts, too short or too long")
+    local e = B.deckEntries({ { q = "Which  whale?", a = "Moby Dick" }, { q = "Primes", a = "2, 3", answers = { "2", "3" } },
+        { q = "Who tells it?", a = "Ishmael" }, { q = "Again", a = "ishmael" }, { q = "", a = "Ahab" } })
+    check(#e == 2 and e[1].word == "MOBYDICK" and e[1].clue == "Which whale? (4,4)" and e[2].word == "ISHMAEL" and e[2].clue == "Who tells it?",
+        "a deck's words: the answers, the questions their clues; several right answers, repeats and empty questions left out")
+    local note = "#flashcards #wgu\n**Flashcards: Crypto** \u{00B7} Part 1\n\nQ: Cipher of Caesar's time\nA: shift\n\nQ: Not secret key\nA: public\n\n"
+        .. "Q: Signs a certificate\nA: CA\n\nQ: Hash family\nA: SHA\n\nQ: Long answer\nA: Private key of the root CA"
+    local opts = { notes = { { name = "memos/1", content = note, tags = { "flashcards", "wgu" } }, { name = "memos/2", content = "Just a note" },
+        { name = "memos/3", content = "#flashcards\nQ: a\nA: bb", archived = true }, { name = "memos/4", content = "#flashcards result", parent = "memos/1" } },
+        book_decks = { { title = "Moby-Dick", part = "Loomings", made = 5, cards = { { q = "Narrator", a = "Ishmael" }, { q = "Captain", a = "Ahab" } } } } }
+    local decks = B.flashcardDecks(opts)
+    check(#decks == 2 and decks[1].id == "memo:memos/1" and decks[1].title == "Crypto" and #decks[1].entries == 3
+        and decks[2].id == "book:Moby-Dick|Loomings|5" and decks[2].title == "Moby-Dick \u{00B7} Loomings" and #decks[2].entries == 2,
+        "your decks: Memos' #flashcards notes (not archived ones, not comments), then the books' decks, each with its usable words")
+    check(B.flashcardSet("book:Moby-Dick|Loomings|5", now, opts) == nil, "fewer than " .. B.DECK_MIN .. " usable answers: no set")
+    opts.notes[1].content = note .. "\n\nQ: Block cipher\nA: AES"
+    local fs = B.flashcardSet("memo:memos/1", now, opts)
+    check(fs and fs.title == "Flashcards: Crypto" and fs.src.kind == "flashcards" and fs.src.id == "memo:memos/1" and #fs.entries == 4,
+        "a deck's set: its words, titled by the deck")
+    local clues = {}
+    for _i, x in ipairs(fs.entries) do clues[x.word] = x.clue end
+    check(clues.SHIFT == "Cipher of Caesar's time" and clues.AES == "Block cipher", "…the questions are the clues")
+    check(B.start(plugin, "cross", fs) and B.playing(plugin, "cross").title == "Flashcards: Crypto", "a crossword on the deck")
+    -- a deck's set keeps to its own words: no words of the list's (with their clues) among yours
+    local P = require("gzreader_puzzles")
+    local deckw = {}
+    for _i, x in ipairs(fs.entries) do deckw[x.word] = true end
+    local cw = P.dayCross(P.forSet(plugin, B.playing(plugin, "cross")))
+    local others = 0
+    for _i, w in ipairs(cw and cw.words or {}) do if not deckw[w.word] then others = others + 1 end end
+    check(fs.own and cw and #cw.words >= 2 and others == 0, "the crossword: only the deck's words (" .. tostring(cw and #cw.words) .. " placed)")
+    local ws = P.dayWords(P.forSet(plugin, B.makeSet(fs.src, fs.title, fs.entries, now + 5)))
+    others = 0
+    for _i, w in ipairs(ws and ws.words or {}) do if not deckw[w.word] then others = others + 1 end end
+    check(ws and #ws.words >= 2 and others == 0, "the word search: only the deck's words (" .. tostring(ws and #ws.words) .. ")")
+    -- again: the deck read again (cards added since are in), or these words when it's gone
+    local was = B.flashcardDecks
+    B.flashcardDecks = function() return was(opts) end
+    opts.notes[1].content = opts.notes[1].content .. "\n\nQ: Stream of bits\nA: bitstream"
+    local ag = B.againSet(plugin, "cross", now + 60)
+    check(ag and #ag.entries == 5, "the deck again: read again, with its new card")
+    opts.notes = {}
+    ag = B.againSet(plugin, "cross", now + 120)
+    check(ag and #ag.entries == 4 and ag.title == "Flashcards: Crypto", "…a deck gone: the words it had")
+    B.flashcardDecks = was
+end
+
 print(string.format("game board: %d passed, %d failed", pass, fail))
 os.exit(fail == 0 and 0 or 1)

@@ -795,7 +795,11 @@ function Puzzles.dayWords(plugin, day)
         -- (a game board's set: its own words, the list's only when they're too few)
         local first = {}
         for _i, e in ipairs(setEntries(p, Puzzles.WORDS_SIZE - 2)) do first[#first + 1] = e.word end
-        ws = Puzzles.wordSearch(tostring(p.day), nil, nil, first, true)
+        -- (a flashcard deck's set, `own`: as many as it has, none of the list's)
+        local long = 0
+        for _i, w in ipairs(first) do if #w >= 4 then long = long + 1 end end
+        local count = (p.own and long >= 2) and math.min(Puzzles.WORDS_COUNT, long) or nil
+        ws = Puzzles.wordSearch(tostring(p.day), nil, count, first, true)
         ws.src = "set"
         p.words = { grid = ws.grid, placed = packWords(ws), src = "set", of = #ws.words }
         keep(plugin)
@@ -881,7 +885,8 @@ function Puzzles.dayCross(plugin, day)
         for _i, e in ipairs(setEntries(p, Puzzles.CROSS_SIZE)) do
             if e.clue then entries[#entries + 1] = e; has[e.word] = true end
         end
-        if #entries < 8 then
+        -- (a flashcard deck's set, `own`: its words only, however few, never others' clues among yours)
+        if #entries < 8 and not (p.own and #entries >= 2) then
             local own = {}
             for _i, w in ipairs(Puzzles.WORD_LIST) do
                 if Puzzles.CLUES[w] and not has[w] then own[#own + 1] = { word = w, clue = Puzzles.CLUES[w] } end
@@ -1079,8 +1084,8 @@ function Puzzles.dayScramble(plugin)
     end
     if not ok then
         local entries = setEntries(p, 9)
-        if #entries < Puzzles.SCRAMBLE_WORDS then
-            -- (too few of its own: the list's, with their clues)
+        if #entries < Puzzles.SCRAMBLE_WORDS and not (p.own and #entries >= 2) then
+            -- (too few of its own: the list's, with their clues; a flashcard deck's set keeps to its own)
             local has = {}
             for _i, e in ipairs(entries) do has[e.word] = true end
             local own = {}
