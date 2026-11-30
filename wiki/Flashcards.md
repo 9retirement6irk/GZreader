@@ -4,7 +4,9 @@ Question-and-answer cards your AI service makes from what you're reading, kept i
 
 You need an AI key ([how](Setup-Page-and-Connections#ai)).
 
-- **From a chapter**: in a book, quick panel → **Flashcards** → **Make cards from this chapter**. Ten cards are made.
+- **From a book**: in a book, quick panel → **Flashcards** → **Make new flashcards…**. Choose **This chapter** or **The whole book** (the start of each chapter is sent), and how many: 5 to 50, or **Other…** for up to 100. More than 25 are asked for 25 at a time.
+- **A quiz from a book**: **Flashcards** → **Make a new quiz…**, with the same choices. Each question comes with three wrong answers to choose from, kept in the note as a task list (`- [x]` right, `- [ ] wrong`). Check them, then **Save**, or **Save and start** to take the quiz right away.
+- Without an AI key, these two say where to add one.
 - **From selected text**: select text, then **Flashcards (AI)** in the selection menu (under **More**). Five cards are made.
 
 Check the cards (they open as a deck, below), then **Save**. Each has a short answer and a note saying why it's right. They're kept on the device and, with Memos connected, as a private note tagged `#flashcards`. In Memos each card is a folded section with the note as a callout (`> [!NOTE]`) under the answer. Cards come from an AI and can be wrong.
