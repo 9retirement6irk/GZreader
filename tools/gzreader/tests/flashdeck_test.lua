@@ -510,6 +510,45 @@ do
     check(Blocks.menuMarkdown("flashcard", m1) == m1 and Blocks.menuMarkdown("flashcard") == nil, "a card's Markdown put in as made")
 end
 
+---------------------------------------------------------------- the quiz's setup (the fork's PR #61)
+do
+    local cards = {}
+    for i = 1, 30 do cards[i] = { q = "q" .. i, a = "a" .. i } end
+    local results = { { right = 8, total = 10, missed = { "q2", "q5", "q2" } }, { right = 28, total = 30, missed = { "q5", "q9" } },
+        { right = 29, total = 30, missed = { "q9" } } }
+    check(table.concat(Deck.lastMissed(results), ",") == "q2,q5", "missed last time: the newest result's, once each")
+    local pools = Deck.quizPools(cards, results)
+    check(#pools.all == 30 and #pools.last == 2 and #pools.often == 2 and pools.often[1].q == "q5" and pools.often[2].q == "q9",
+        "the setup's three: all 30, missed last time 2, missed more than once 2 (q5, q9)")
+    check(#Deck.quizPools(cards, {}).last == 0, "no saved quiz: nothing missed yet")
+    check(table.concat(Deck.quizCounts(30), ",") == "10,20,0" and table.concat(Deck.quizCounts(60), ",") == "10,20,50,0"
+        and table.concat(Deck.quizCounts(5), ",") == "0", "how many: 10, 20, 50 below the pool's size, then all")
+    local d = Deck.quizDefault(pools)
+    check(d.source == "all" and d.count == 20, "first: all cards, 20 of a pool over 20")
+    check(Deck.quizDefault(pools, { source = "last", count = 0 }).source == "last", "the last choice kept for the next quiz")
+    check(Deck.quizDefault(Deck.quizPools(cards, {}), { source = "last", count = 0 }).source == "all", "…unless that pool is empty now")
+    local n = 0
+    local picked = Deck.pickCards(cards, 10, function() n = n + 1; return ((n * 7) % 13) / 13 end)
+    local seen, ordered = {}, true
+    for i, c in ipairs(picked) do
+        seen[c.q] = true
+        if i > 1 and tonumber(c.q:sub(2)) < tonumber(picked[i - 1].q:sub(2)) then ordered = false end
+    end
+    local distinct = 0
+    for _k in pairs(seen) do distinct = distinct + 1 end
+    check(#picked == 10 and distinct == 10 and ordered, "10 picked at random, each once, in the deck's order")
+    check(#Deck.pickCards(cards, 0) == 30 and #Deck.pickCards(cards, 50) == 30, "all: every card")
+    -- scores compared only between quizzes on the whole deck
+    local _, l2 = Deck.history(results, 30)
+    check(l2 == "2 quizzes \u{00B7} best 97%", "best and how many: the whole deck's quizzes (" .. tostring(l2) .. ")")
+    local l1 = Deck.history(results, 30)
+    check(l1:find("Last quiz 8 of 10", 1, true), "…but the last quiz is the last, some cards or all")
+    check(#Deck.wholeResults(results, 30) == 2 and #Deck.wholeResults(results) == 3, "the whole deck's results")
+    -- only the chosen cards are asked about
+    local src = io.open(PLUGIN .. "/gzreader_memos.lua"):read("*a")
+    check(src:find("questions = questions", 1, true), "the fork asked about the chosen cards only (questions)")
+end
+
 ---------------------------------------------------------------- the Notes tab and the code
 print("== where the Notes tab opens a deck, and what's logged")
 local function read(p) local f = assert(io.open(PLUGIN .. "/" .. p)); local text = f:read("*a"); f:close(); return text end
@@ -537,7 +576,7 @@ for _i, l in ipairs(logged) do
 end
 check(#leaks == 0, "the log has counts only: no cards, no token (" .. table.concat(leaks, " | ") .. ")")
 local msrc = read("gzreader_memos.lua")
-local fcsrc = msrc:match("function Memos:flashcardChoices%(name%)(.-)\nend\n")
+local fcsrc = msrc:match("function Memos:flashcardChoices%(name, questions%)(.-)\nend\n")
 check(fcsrc and not fcsrc:find("Log%."), "Memos:flashcardChoices logs nothing")
 
 os.execute("rm -rf '" .. settings_dir .. "'")

@@ -20,17 +20,19 @@ the deck. The note's text is never changed.
   fork reads it (`Deck.splitAnswer`): why the answer is right. Drawn under the
   answer on the back of the card as a callout is in a note, and in the quiz
   only once you've answered.
-- **Quiz me**: every card, in a random order. A card you miss comes round
+- **Quiz me**: first which cards (all, missed last time, missed more than
+  once) and how many (10, 20, 50 or all, picked at random), as the fork's
+  setup (`Deck.quizSetup`); then those cards in a random order. A card you miss comes round
   once more. The end shows how many you got right the first time, how long
   it took, last time's score and each card you missed (your answer, the
   right one, its note), with **Quiz the N I missed**, **Quiz again** and
   **Save to the deck**: the result as a private comment on the note, in the
   fork's own format (`Deck.resultMarkdown`; queued like any change, sent when
-  Memos can be reached). Only a quiz on the whole deck is saved.
+  Memos can be reached). A quiz on some of the cards is saved too, but
+  only quizzes on the whole deck are compared (last time, best, the line).
 - **Your scores**: the deck reads your results back from its comments (kept
   on the Kindle too): the last quiz, how many and the best, a line of your
-  recent scores, and **Quiz the cards I keep missing** (missed in two of
-  your last five).
+  recent scores; the setup offers the cards you missed in them.
 - The book's flashcards (gzreader_flashcards.lua) use the same screens: the
   cards just made (Save, Cancel), a book's cards, and the review quiz.
   - **Multiple choice** when the Memos fork's text generation is set up
@@ -659,10 +661,80 @@ function Deck.oftenMissed(results, times)
     return out
 end
 
---- The deck's history line: "Last quiz 46 of 59 · Nov 29" and "5 quizzes · best 92%". Pure.
-function Deck.history(results)
+--- The results on the whole deck (`size` cards): what the line of scores and the best count,
+--- as the fork (a quiz on some of the cards is the last quiz, but isn't compared). All of
+--- them when `size` isn't given. Pure.
+function Deck.wholeResults(results, size)
+    if not size then return results end
+    local out = {}
+    for _i, r in ipairs(results) do if r.total == size then out[#out + 1] = r end end
+    return out
+end
+
+--- The questions missed in your newest result (the fork's lastMissed). Pure.
+function Deck.lastMissed(results)
+    local out, seen = {}, {}
+    for _i, q in ipairs((results[1] or {}).missed or {}) do
+        if not seen[q] then seen[q] = true; out[#out + 1] = q end
+    end
+    return out
+end
+
+--- What the quiz's setup offers (the fork's PR #61): { all, last, often }, each the deck's
+--- cards: every one, the ones missed in your last saved quiz, the ones missed in two of
+--- your last five. Pure.
+function Deck.quizPools(cards, results)
+    results = results or {}
+    local five = {}
+    for k = 1, math.min(5, #results) do five[k] = results[k] end
+    return { all = cards, last = Quiz.only(cards, Deck.lastMissed(results)), often = Quiz.only(cards, Deck.oftenMissed(five, 2)) }
+end
+
+Deck.QUIZ_COUNTS = { 10, 20, 50 }
+
+--- The counts offered for a pool of `n` cards: 10, 20 and 50 when fewer than `n`, then 0 (all). Pure.
+function Deck.quizCounts(n)
+    local out = {}
+    for _i, c in ipairs(Deck.QUIZ_COUNTS) do if c < n then out[#out + 1] = c end end
+    out[#out + 1] = 0
+    return out
+end
+
+--- The setup's first choice: the cards last chosen when there are some, else all; 20 of a
+--- pool of more than 20, else all of them. Pure.
+function Deck.quizDefault(pools, last)
+    local source = last and last.source and #(pools[last.source] or {}) > 0 and last.source or "all"
+    local count = last and last.count
+    if count == nil then count = #pools[source] > 20 and 20 or 0 end
+    return { source = source, count = count }
+end
+
+--- `count` cards of `pool` (0 or more than it has: all), picked at random (`random`, as
+--- math.random), in the deck's order. Pure.
+function Deck.pickCards(pool, count, random)
+    if count == 0 or count >= #pool then return pool end
+    random = random or math.random
+    local idx = {}
+    for i = 1, #pool do idx[i] = i end
+    for i = #idx, 2, -1 do
+        local j = math.floor(random() * i) + 1
+        if j > i then j = i end
+        idx[i], idx[j] = idx[j], idx[i]
+    end
+    local chosen = {}
+    for k = 1, count do chosen[idx[k]] = true end
+    local out = {}
+    for i, c in ipairs(pool) do if chosen[i] then out[#out + 1] = c end end
+    return out
+end
+
+--- The deck's history line: "Last quiz 46 of 59 · Nov 29" and "5 quizzes · best 92%" (`size`:
+--- the deck's cards; only quizzes on all of them are counted for the best). Pure.
+function Deck.history(results, size)
     if #results == 0 then return nil end
     local last, best = results[1], 0
+    local whole = Deck.wholeResults(results, size)
+    if #whole > 0 then results = whole end
     for _i, r in ipairs(results) do if r.total > 0 then best = math.max(best, r.right / r.total) end end
     local when = last.at and os.date("%b %d", last.at):gsub(" 0", " ") or nil
     local first = when and T(_("Last quiz %1 of %2 \u{00B7} %3"), last.right, last.total, when) or T(_("Last quiz %1 of %2"), last.right, last.total)
@@ -805,11 +877,14 @@ end
 --- Get the fork's answer choices for note `m` (cards `cards`) and call done(cards with
 --- wrong answers, why). Kept ones at once; none (done(plain cards)) for a note not sent
 --- yet, a Memos without them, or with Wi-Fi switched off; else asked in the background.
-function Deck.choices(plugin, m, cards, done)
+--- `deck`: the deck's every card, when `cards` are some of them (only theirs are asked for;
+--- ones kept for the whole deck serve).
+function Deck.choices(plugin, m, cards, done, deck)
     local plain = Deck.withChoices(cards, nil)
     -- (every card multiple choice of its own: nothing to ask)
     if Deck.allOwnChoices(cards) then return done(plain, nil, "own") end
-    local kept = Deck.keptChoices(m.name, cards)
+    local some = deck ~= nil and #cards < #deck
+    local kept = Deck.keptChoices(m.name, deck or cards)
     if kept then return done((Deck.withChoices(cards, kept)), nil, "kept") end
     local store = plugin and plugin.store and plugin.store.memos
     local Memos = require("gzreader_memos")
@@ -818,10 +893,16 @@ function Deck.choices(plugin, m, cards, done)
     local Net = require("gzreader_net")
     if Net.usb or (not Net.connected() and Net.mode() == "off") then return done(plain, nil) end
     Net.run(function()
-        require("gzreader_async").run(client, function(c) return c:flashcardChoices(m.name) end, function(made, why)
+        local questions
+        if some then
+            questions = {}
+            for _i, c in ipairs(cards) do if not c.choices then questions[#questions + 1] = c.q end end
+        end
+        require("gzreader_async").run(client, function(c) return c:flashcardChoices(m.name, questions) end, function(made, why)
             if type(made) == "table" then
                 local with, any = Deck.withChoices(cards, made)
-                if any then Deck.keepChoices(m.name, cards, made) end
+                -- (kept for the whole deck only: some cards' would stand in for the others')
+                if any and not some then Deck.keepChoices(m.name, cards, made) end
                 Log.info("flashcards: answer choices from Memos for", #made, "cards")
                 return done(with, not any and "failed" or nil)
             end
@@ -1135,23 +1216,12 @@ local function deckScreen()
         end
     end
 
-    --- The cards you missed in two of your last five quizzes (still in the deck).
-    function DeckScreen:trouble()
-        local last = {}
-        for k = 1, math.min(5, #self.results) do last[k] = self.results[k] end
-        return Quiz.only(self.deck.cards, Deck.oftenMissed(last, 2))
-    end
-
     --- What the buttons under the deck do: Quiz me (and the cards you keep missing), or the
     --- actions given.
     function DeckScreen:actionList()
         if self.actions then return self.actions end
-        local list = { { text = _("Quiz me"), fn = function() self:onQuiz() end, primary = true } }
-        local trouble = self:trouble()
-        if #trouble > 0 then
-            list[#list + 1] = { text = T(_("Quiz the cards I keep missing (%1)"), #trouble), fn = function() self:onQuiz(trouble) end }
-        end
-        return list
+        -- (the cards you missed are chosen in the quiz's setup, as the fork's)
+        return { { text = _("Quiz me"), fn = function() self:onQuiz() end, primary = true } }
     end
 
     function DeckScreen:build()
@@ -1187,15 +1257,16 @@ local function deckScreen()
             W.HorizontalSpan:new{ width = W.S(24) },
             arrow("chevron.right", function() self:onNext() end),
         }
-        local line1, line2 = Deck.history(self.results)
+        local line1, line2 = Deck.history(self.results, #self.deck.cards)
+        local whole = Deck.wholeResults(self.results, #self.deck.cards)
         if line1 then
             bottom[#bottom + 1] = W.VerticalSpan:new{ width = W.S(10) }
             local words = W.VerticalGroup:new{ align = "left",
                 W.TextWidget:new{ text = line1, face = W.Font:getFace("NotoSans-Bold.ttf", 15), max_width = inner - W.S(140) },
                 W.TextWidget:new{ text = line2, face = W.Font:getFace("cfont", 14), fgcolor = W.Blitbuffer.COLOR_DARK_GRAY, max_width = inner - W.S(140) } }
             local row = W.HorizontalGroup:new{ align = "center" }
-            if #self.results > 1 then
-                row[#row + 1] = scoreLine(W, self.results, math.max(words:getSize().h, W.S(32)))
+            if #whole > 1 then
+                row[#row + 1] = scoreLine(W, whole, math.max(words:getSize().h, W.S(32)))
                 row[#row + 1] = W.HorizontalSpan:new{ width = W.S(14) }
             end
             row[#row + 1] = words
@@ -1347,8 +1418,15 @@ local function deckScreen()
         end
         local view = self
         if self.memo then
-            Deck.startQuiz(self.plugin, self.memo, self.deck.cards, { only = only, previous = self.results[1],
-                on_saved = function() view.results = Deck.keptResults(view.memo.name); if not view.closed then view:refresh() end end })
+            local function go(chosen)
+                local size = #view.deck.cards
+                local whole = Deck.wholeResults(view.results, size)
+                Deck.startQuiz(view.plugin, view.memo, view.deck.cards, { only = chosen,
+                    previous = (not chosen or #chosen == size) and whole[1] or nil,
+                    on_saved = function() view.results = Deck.keptResults(view.memo.name); if not view.closed then view:refresh() end end })
+            end
+            if only then return go(only) end
+            Deck.quizSetup(self.deck.cards, self.results, go)
         else
             Deck.quiz(only or self.deck.cards, { deck_name = self.bar_title, on_mark = self.on_mark, on_done = self.on_done, save_to = self.save_to })
         end
@@ -1642,6 +1720,58 @@ function Deck.makeForMenu(item, text, done)
         return Deck.ask(_("Deck's name"), "", function(t) card(t) end, { on_cancel = function() done(nil) end })
     end
     return card()
+end
+
+--- The quiz's first step (the fork's PR #61): which cards (all, missed last time, missed more
+--- than once) and how many (10, 20, 50 or all, picked at random), then Start quiz (N):
+--- on_start(the cards chosen). `last`: what was chosen before (kept for the next quiz).
+function Deck.quizSetup(cards, results, on_start, last)
+    local UIManager = widgets().UIManager
+    local Notes = require("gzreader_notes")
+    local pools = Deck.quizPools(cards, results)
+    local pick = Deck.quizDefault(pools, last or Deck.last_setup)
+    local dialog
+    local function again() UIManager:close(dialog); Deck.quizSetup(cards, results, on_start, pick) end
+    local function mark(on) return on and "\u{25C9}  " or "\u{25CB}  " end
+    local rows = {}
+    local sources = {
+        { id = "all", label = T(_("All cards (%1)"), #pools.all) },
+        { id = "last", label = T(_("Missed last time (%1)"), #pools.last) },
+        { id = "often", label = T(_("Missed more than once (%1)"), #pools.often) },
+    }
+    for _i, src in ipairs(sources) do
+        local n = #pools[src.id]
+        rows[#rows + 1] = { { text = mark(pick.source == src.id) .. src.label, align = "left", enabled = n > 0, callback = function()
+            if pick.source == src.id then return end
+            pick = { source = src.id, count = #pools[src.id] > 20 and 20 or 0 }
+            again()
+        end } }
+    end
+    local pool = pools[pick.source]
+    local counts = Deck.quizCounts(#pool)
+    if #counts > 1 then
+        local row = {}
+        for _i, c in ipairs(counts) do
+            local on = (pick.count == c) or (c == 0 and (pick.count == 0 or pick.count >= #pool))
+            row[#row + 1] = { text = (on and "\u{25C9} " or "") .. (c == 0 and T(_("All %1"), #pool) or tostring(c)), callback = function()
+                if pick.count == c then return end
+                pick.count = c
+                again()
+            end }
+        end
+        rows[#rows + 1] = row
+    end
+    local size = (pick.count > 0 and pick.count < #pool) and pick.count or #pool
+    rows[#rows + 1] = { { text = T(_("Start quiz (%1)"), size), callback = function()
+        UIManager:close(dialog)
+        Deck.last_setup = { source = pick.source, count = pick.count }
+        Log.info("flashcards: a quiz of", size, "of", #cards, "cards (" .. pick.source .. ")")
+        on_start(Deck.pickCards(pool, pick.count))
+    end } }
+    local title = _("Quiz me")
+    if #(results or {}) == 0 then title = title .. "\n" .. _("Save a quiz to the deck to quiz on the cards you missed.") end
+    dialog = Notes.keyedDialog(title, rows)
+    return dialog
 end
 
 --- Open note `m` (a deck, `d` from Deck.of) as a deck of cards.
@@ -2025,12 +2155,13 @@ local function quizScreen()
         end
     end
 
-    --- May this quiz's result be saved? (A whole Memos deck; or a book's quiz whose cards'
-    --- decks are in Memos: `save_to`, gzreader_flashcards.lua. Not after Retake the missed.)
+    --- May this quiz's result be saved? (A Memos deck's, any of its cards; or a book's quiz whose
+    --- cards' decks are in Memos: `save_to`, gzreader_flashcards.lua. Not after Retake the missed.)
     function QuizScreen:canSave()
         if self.asked ~= self.cards then return false end
         if self.save_to then return self.save_to.can(self.state) == true end
-        return self.memo ~= nil and self.memo.name ~= nil and self.whole == true
+        -- (a quiz on some of the cards too, as the fork's: "Missed last time" follows what's still wrong)
+        return self.memo ~= nil and self.memo.name ~= nil
     end
 
     --- The save button's words: "Save to Memos" ("Save to Memos (2 decks)": a book's quiz).
@@ -2306,23 +2437,21 @@ function Deck.startQuiz(plugin, m, cards, o)
     local NoteBar = require("gzreader_notebar")
     local name = NoteBar.nameOf(Deck.split(m.content).rest) or _("Flashcards")
     local started, waiting = false, nil
+    -- (only the cards chosen are asked about; a late answer for the whole deck is kept all the same)
+    local deck = cards
+    if o.only and #o.only > 0 and #o.only < #cards then cards = o.only end
     local function start(with, why)
         if started then return end
         started = true
         if waiting then W.UIManager:close(waiting); waiting = nil end
         local any = false
         for _i, c in ipairs(with) do if #c.wrong > 0 and not c.own then any = true end end
-        local asked = o.only and Quiz.only(with, (function()
-            local qs = {}
-            for _i, c in ipairs(o.only) do qs[#qs + 1] = c.q end
-            return qs
-        end)()) or with
-        if #asked == 0 then asked = with end
+        local asked = #with > 0 and with or Deck.withChoices(cards, nil)
         local v = quizScreen():new{ cards = asked, deck_name = name, note = Deck.whyPlain(why), ai_note = any,
-            memo = m, plugin = plugin, whole = asked == with, previous = o.previous, on_saved = o.on_saved }
+            memo = m, plugin = plugin, whole = #asked == #deck, previous = o.previous, on_saved = o.on_saved }
         W.UIManager:show(v, "full")
     end
-    Deck.choices(plugin, m, cards, start) -- (a late answer is kept for next time all the same)
+    Deck.choices(plugin, m, cards, start, deck)
     if started then return end
     local ButtonDialog = require("ui/widget/buttondialog")
     waiting = ButtonDialog:new{

@@ -399,13 +399,15 @@ end
 --- "busy": its 20 quizzes an hour used up; "not_found"); or nil, err.
 Memos.CHOICES_WAIT = 150 -- seconds the fork's AI may take to write a deck's wrong answers
 
-function Memos:flashcardChoices(name)
+--- `questions`: only the deck's cards with these questions (a quiz on some of them; the
+--- fork's PR #61; an older fork writes them for the whole deck).
+function Memos:flashcardChoices(name, questions)
     if not (self.store.server and self.store.token) then return nil, "not_connected" end
     if self:lacks("flashcards") then return false, "lacks" end
     local Api = require("gzreader_api")
     local code, data, _, neterr = Api.rawRequest("POST", self.store.server .. "/api/flashcards/choices", {
         headers = { ["Authorization"] = "Bearer " .. self.store.token },
-        body = { memo = name },
+        body = (questions and #questions > 0) and { memo = name, questions = questions } or { memo = name },
         -- (nothing comes back until the fork's AI has written them all: 59 cards took more
         -- than 10 s on the owner's Memos, so the wait for the first byte is as long as the whole)
         timeouts = { Memos.CHOICES_WAIT, Memos.CHOICES_WAIT + 10 },

@@ -15,6 +15,13 @@ local function plugin() local fm = require("apps/filemanager/filemanager").insta
 local function find(test) local st = UIM()._window_stack; for k = #st, 1, -1 do if test(st[k].widget) then return st[k].widget end end end
 local function deck() return find(function(w) return w.gz_deck end) end
 local function quiz() return find(function(w) return w.state and w.cards end) end
+-- the quiz's setup (which cards, how many) and its Start quiz (N)
+local function setup() return find(function(w) return w.title and tostring(w.title):find("^Quiz me") and w.buttons end) end
+local function startSetup()
+    local d = setup()
+    if d then local row = d.buttons[#d.buttons]; row[1].callback() end
+    return d ~= nil
+end
 local function texts(w, out)
     out = out or {}
     if type(w) ~= "table" then return out end
@@ -115,6 +122,13 @@ add({ fn = function(E)
     check(v ~= nil and not v.gz_deck, "Show as a note: the note itself, its cards folded")
     if v then v:onClose() end
     deck():onQuiz()
+end, after = 4 })
+add({ shot = "4b-quiz-setup", after = 1 })
+add({ fn = function(E)
+    local t = shown(setup() or {})
+    check(t:find("All cards (3)", 1, true) and t:find("Missed last time (0)", 1, true) and t:find("Start quiz (3)", 1, true),
+        "Quiz me: the setup, which cards and how many (no saved quiz yet: all 3)")
+    check(startSetup(), "Start quiz")
 end, after = 6 })
 add({ shot = "5-quiz-choices", after = 1 })
 add({ fn = function(E)
@@ -201,6 +215,11 @@ end, after = 3 })
 add({ fn = function(E)
     check(shown(deck()):find("4 cards", 1, true), "an edited deck shows its new card")
     deck():onQuiz()
+end, after = 3 })
+add({ fn = function(E)
+    local t = shown(setup() or {})
+    check(t:find("All cards (4)", 1, true) and t:find("Missed last time (0)", 1, true), "the setup again: the deck's 4 cards (the last quiz missed none)")
+    startSetup()
 end, after = 4 })
 add({ shot = "8-quiz-flip", after = 1 })
 add({ fn = function(E)

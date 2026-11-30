@@ -28,7 +28,7 @@ Comments: a memo created with "parent" (newer Memos and the fork) is a comment, 
 filter has `parent == null`; `parent == "memos/…"` lists a note's comments. Before 26.10:
   POST/GET /api/v1/memos/<id>/comments.
 --flashcards: the fork's flashcard quiz with text generation set up (without it: 404, as a stock Memos):
-  POST  /api/flashcards/choices  {memo} -> {cards: [{question, answer, wrong: [3]}]}: the note's cards (Q:/A: lines or
+  POST  /api/flashcards/choices  {memo, questions?} -> {cards: [{question, answer, wrong: [3]}]}: the note's cards (Q:/A: lines or
                                  folded sections), each with the deck's other answers as its wrong ones (and "None of
                                  these" to make three); another user's or a missing note: 404 "memo not found".
                                  /__state's "flashcard_choices": the notes asked about.
@@ -669,7 +669,9 @@ class H(BaseHTTPRequestHandler):
                 return self.send(404, raw=b"404 page not found", ctype="text/plain")
             if not self.authed():
                 return
-            name = (self.body() or {}).get("memo", "")
+            req = self.body() or {}
+            name = req.get("memo", "")
+            wanted = set(q for q in (req.get("questions") or []) if isinstance(q, str))
             memo = next((m for m in STATE["memos"] if m["name"] == name), None)
             STATE.setdefault("flashcard_choices", []).append(name)
             if memo is None:
@@ -677,10 +679,13 @@ class H(BaseHTTPRequestHandler):
             cards = flashcards_of(memo["content"])
             out = []
             cards = [(q,) + split_answer(a) for (q, a) in cards]
+            if wanted:  # (the fork's PR #61: only the quiz's cards; the others' answers still serve as wrong ones)
+                STATE.setdefault("flashcard_questions", []).append(sorted(wanted))
             for k, (q, a, note) in enumerate(cards):
                 others = [b for (_q, b, _n) in cards if b != a][:3]
                 others += ["None of these", "All of these", "Neither"][:3 - len(others)]
-                out.append({"question": q, "answer": a, "note": note, "wrong": others})
+                if not wanted or q in wanted:
+                    out.append({"question": q, "answer": a, "note": note, "wrong": others})
             return self.send(200, {"cards": out})
         p = self.api(u.path)
         if p is None:
