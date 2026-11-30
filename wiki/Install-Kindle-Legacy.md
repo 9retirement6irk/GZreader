@@ -1,34 +1,28 @@
-**Package:** `gzreader-kindle-legacy-<version>.zip` — for the **Kindle 2**, **Kindle Keyboard (3)**, **Kindle DX** and **DX Graphite**. Built on KOReader's `kindle-legacy` package.
+**Package:** `gzreader-kindle-legacy-<version>.zip`, for the **Kindle 2**, **Kindle Keyboard (3)**, **DX** and **DX Graphite**.
 
 ## 1. Jailbreak and install KUAL
 
-You need a jailbroken Kindle with KUAL: [Jailbreaking and rooting → Kindle 2, 3, DX](Jailbreaking-and-Rooting#kindle-2-kindle-keyboard-3-dx-dx-graphite). Turn on airplane mode first (the Kindle 2 and DX have no Wi‑Fi to turn off).
+See [Jailbreaking and rooting](Jailbreaking-and-Rooting#kindle-2-kindle-keyboard-3-dx-dx-graphite).
 
-## 2. Download
+## 2. Copy GZreader to the Kindle
 
-From the [latest release](https://github.com/9retirement6irk/GZreader/releases/latest), take `gzreader-kindle-legacy-<version>.zip`.
+1. Download the package from the [latest release](https://github.com/9retirement6irk/GZreader/releases/latest) and unzip it.
+2. Plug the Kindle into your computer.
+3. Copy the folders inside (`GZreader`, `extensions`, `launchpad`) to the **top of the Kindle's drive**, merging with what's there. Your books, and KOReader if you have it, stay as they are.
+4. Eject the Kindle and unplug it.
 
-## 3. Copy it to the Kindle
+## 3. Start GZreader
 
-1. Connect the Kindle to the computer with USB; it shows up as a drive.
-2. Unzip the package on the computer. Inside are the folders `GZreader` (with `app` in it: GZreader itself), `extensions` and `launchpad`.
-3. Copy those folders to the **top of the Kindle's drive**, merging with any folders of the same name already there (your books in `documents` and KUAL's own `extensions` folder stay; GZreader adds `GZreader/app`, `extensions/gzreader` and `launchpad/gzreader.ini`). **A KOReader already there stays as it is**: you can keep both. → [Where GZreader keeps things](Installing#where-gzreader-keeps-things)
-4. **Eject** the Kindle safely and unplug it.
+- Open the **KUAL** book, then **GZreader → Start GZreader**.
+- Or press **Shift, G, G**.
 
-## 4. Start GZreader
+The setup guide runs on the first start ([what it asks](Installing#the-first-start)).
 
-- Open the **KUAL** book, then **GZreader → Start GZreader**. *Start GZreader (no framework)* stops the Kindle's own software while GZreader runs: more free memory, and the Kindle restarts its home screen when you exit.
-- Or press **Shift, G, G** (the last book), **Shift, G, L** (the library) or **Shift, G, N** (without the Kindle's framework): the launchpad shortcuts.
+## Good to know
 
-The setup guide runs on the first start ([After installing](Installing#after-installing)).
+- **The Kindle 2 and DX have no Wi‑Fi.** They sync through your computer instead: [Sync with a computer](Sync-with-a-Computer).
+- **Every entry has a letter key** next to it. Menu opens the quick panel. → [Using GZreader](Using-GZreader#keyboard-kindles)
+- **Set your time zone** in Settings → General → Time and date.
+- **Audio works**: audiobooks, music and read aloud (Shift + Sym).
 
-## Notes for these Kindles
-
-- **Kindle 2 and DX have no Wi‑Fi:** GZreader notices and syncs through a web page on a computer instead, with the Kindle plugged in. → [Sync with a computer](Sync-with-a-Computer)
-- **Keys:** a letter for everything, shown next to each entry; Menu opens the quick panel. → [Using GZreader](Using-GZreader#keyboard-kindle-2-3-dx)
-- **Clock:** these Kindles keep UTC; set Settings → General → Time and date → Time zone.
-- **Flash on every page turn** is on by default against ghosting (Settings → Display and light → Screen → E-ink settings).
-- **Audio:** audiobooks, Plex music and read aloud in the Kindle's own voice (Shift + Sym).
-- **DX:** the bigger screen gets two shelves on Home and bigger books in Downloads.
-
-Updating and uninstalling: [Updating and uninstalling](Updating-and-Uninstalling).
+[Updating and uninstalling](Updating-and-Uninstalling)
