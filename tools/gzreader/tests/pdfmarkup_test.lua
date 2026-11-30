@@ -434,5 +434,71 @@ print("== the drawing screen follows a PDF's links")
         "the drawing screen's taps follow links on a PDF's pages; ⋮ lists them (where a finger draws, a tap would be ink)")
 end)()
 
+print("== a PDF in a note: a page at a time with ‹ › (gzreader_pdfview.lua, as the fork's PdfAttachment)")
+;(function()
+    table.pack = table.pack or function(...) return { n = select("#", ...), ... } end -- (ffi/util's template: as KOReader's LuaJIT has it)
+    local PdfView = require("gzreader_pdfview")
+    local pdf = { name = "attachments/p", filename = "Daily planner.pdf", type = "application/pdf" }
+    local list = PdfView.pdfs({ { name = "attachments/a", filename = "a.png", type = "image/png" }, pdf,
+        { name = "attachments/l", filename = "web.pdf", type = "application/pdf", link = "https://example.com/web.pdf" },
+        { name = "attachments/w", filename = "Daily planner.pdf.p2.canvas.png", type = "image/png" } })
+    check(#list == 1 and list[1] == pdf, "the note's PDFs are shown as pages (not pictures, not a linked PDF)")
+    check(PdfView.turn(1, -1, 32) == 1 and PdfView.turn(1, 1, 32) == 2 and PdfView.turn(32, 1, 32) == 32
+        and PdfView.turn(40, 0, 32) == 32 and PdfView.turn(nil, 0, 5) == 1, "‹ › turn a page, never before the first or past the last")
+    check(PdfView.caption(3, 32) == "Page 3 of 32", "under it: Page 3 of 32")
+    local link = { box = { left = 0.1, top = 0.1, width = 0.2, height = 0.05 }, target = { kind = "page", page = 7 } }
+    check(PdfView.tapAt({ link }, 0.15, 0.12).link == link and PdfView.tapAt({ link }, 0.15, 0.5).write == true
+        and PdfView.tapAt({ link }, 0.31, 0.12, 0.02, 0.02).link == link,
+        "a tap on a link follows it (a finger's width round it); anywhere else writes on the page")
+
+    -- a viewer: the PDF opened once, the page on show drawn once, let go when the note closes
+    local opens, draws, closed, freed, grey_asked = 0, 0, 0, 0, nil
+    local real_open = PdfMarkup.open
+    PdfMarkup.open = function(path, opts)
+        opens = opens + 1
+        grey_asked = opts and opts.grey
+        if path == "locked.pdf" then return nil, "password" end
+        return { count = 3,
+            draw = function(n, w, h) draws = draws + 1; return { n = n, w = w, h = h, free = function() freed = freed + 1 end } end,
+            links = function(n) return n == 1 and { link } or {} end,
+            close = function() closed = closed + 1 end }
+    end
+    local v = PdfView.new{ grey = true }
+    local d = v:doc("plan.pdf")
+    check(d and d.count == 3 and v:doc("plan.pdf") == d and opens == 1 and grey_asked == true,
+        "the PDF is opened once while the note is open (in greys on a grey Kindle)")
+    check(v:doc("locked.pdf") == nil and select(2, v:doc("locked.pdf")) == "password" and opens == 2,
+        "a PDF that can't be opened says why, and isn't tried again (the file row shows it)")
+    check(v:page("k", 3) == 1, "it starts on page 1")
+    local b1 = v:picture("k", "p:1:100x140", function() return d.draw(1, 100, 140) end)
+    local b1b = v:picture("k", "p:1:100x140", function() return d.draw(1, 100, 140) end)
+    check(b1 == b1b and draws == 1, "the page on show is drawn once, not at every redraw of the note")
+    check(v:turn("k", 1, 3) == true and v:page("k", 3) == 2 and v:turn("k", 5, 3) == true and v:page("k", 3) == 3
+        and v:turn("k", 1, 3) == false, "› turns to the next page; at the last it does nothing")
+    local b3 = v:picture("k", "p:3:100x140", function() return d.draw(3, 100, 140) end)
+    check(b3.n == 3 and draws == 2 and freed == 1, "the new page drawn, the one before let go")
+    check(v:goTo("k", 1, 3) == true and v:page("k", 3) == 1, "a link to page 1 turns to it")
+    check(#v:links("plan.pdf", 1) == 1 and #v:links("plan.pdf", 2) == 0, "each page's own links")
+    v:free()
+    check(closed == 1 and freed == 2, "the note closed: its PDF closed and its page let go")
+    PdfMarkup.open = real_open
+
+    -- the note's page (gzreader_notes.lua)
+    local f = io.open(arg[1] .. "/gzreader_notes.lua", "rb")
+    local src = f:read("*a")
+    f:close()
+    local has = function(s) return src:find(s, 1, true) ~= nil end
+    check(has('for _i, a in ipairs(require("gzreader_pdfview").pdfs(Notes.attachmentsBelow(m))) do')
+        and has("if on_pdf and on_view[on_pdf] then shown[a] = true else sheets[#sheets + 1] = a end"),
+        "a note shows each PDF as a page at a time, and the pages written on are on it, not in a list of pictures")
+    check(has("if wpath then return Sticky.picture(wpath, pw, ph, Notes.DRAWING_GROW) end")
+        and has("return doc.draw(n, pw, ph)"), "a page with writing shows the writing's picture (the page with the writing on it)")
+    check(has("self.pdfview = self.pdfview or PdfView.new{ grey = not require(\"gzreader_colour\").enabled() }"),
+        "in colour on a colour Kindle, in greys on a grey one")
+    check(has("Notes.writeOnPdf(self.plugin, self.memo, pick.pdf, pick.page, function()")
+        and has("if self.pdfview then self.pdfview:free(); self.pdfview = nil end"),
+        "a tap on the page writes on that page (the note shown again after); closing the note lets the PDF go")
+end)()
+
 print(string.format("pdf writing: %d passed, %d failed", pass, fail))
 os.exit(fail == 0 and 0 or 1)

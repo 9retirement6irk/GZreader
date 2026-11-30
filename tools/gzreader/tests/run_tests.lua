@@ -13561,7 +13561,7 @@ print("Notes (Memos v0.31)")
                 and esrc:find("and Notes.canDraw(plugin),", 1, true),
                 "…Edit on a note with drawings opens its text there (the drawing screen only where drawing is possible)")
             check(Notes.pageCaption(2, 3) == "Page 2 of 3" and Notes.pageCaption(1, 2, "Q") == "Page 1 of 2  \u{00B7}  Q opens it"
-                and nsrc:find("local sheets = Notes.drawings(m)", 1, true) and nsrc:find("Notes.pageCaption(i, #sheets, key)", 1, true)
+                and nsrc:find("for _i, a in ipairs(Notes.drawings(m)) do", 1, true) and nsrc:find("Notes.pageCaption(i, #sheets, key)", 1, true)
                 and nsrc:find("self.picks[#self.picks + 1] = { att = a }", 1, true),
                 "…a note's page shows every sheet, each named (Page 2 of 3) and opened full screen by a tap, Press or its letter")
         end
@@ -15567,7 +15567,7 @@ print("Notes (Memos v0.31)")
         check(#told == 2 and told[1] == "board" and Notes.fetching[Memos.filePath(fetched)] == nil,
             "a picture already coming: the board and the page are told when it's here (one download)")
         local nsrc2 = io.open(PLUGIN .. "/gzreader_notes.lua"):read("*a")
-        check(nsrc2:find("if Notes.isDrawing(drawing) then", 1, true) and nsrc2:find("local sheets = Notes.drawings(m)\n    for i, a in ipairs(sheets) do", 1, true)
+        check(nsrc2:find("if Notes.isDrawing(drawing) then", 1, true) and nsrc2:find("for _i, a in ipairs(Notes.drawings(m)) do", 1, true) and nsrc2:find("    for i, a in ipairs(sheets) do\n        shown[a] = true", 1, true)
             and nsrc2:find("if Notes.isGalleryPhoto(a) then gallery[#gallery + 1] = a else listed[#listed + 1] = a end", 1, true)
             and nsrc2:find("for _i, a in ipairs(Notes.attachmentsBelow(m)) do -- (the ones in the text are shown there)", 1, true),
             "drawings: on the board's cards and the note's page, not repeated under Attachments; nor the pictures in the text")
