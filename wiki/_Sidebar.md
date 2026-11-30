@@ -41,6 +41,7 @@
 - [Calendar](Calendar)
 - [Music](Music)
 - [House (Home Assistant)](House)
+- [Scents (in the House tab)](Scents)
 - [Recipes (Mealie)](Recipes)
 - [Daily paper](Daily-Paper)
 - [Game board](Game-Board)

@@ -1490,7 +1490,7 @@ print("House tab (Home Assistant): connecting, rooms, switching, Settings, the p
     check(tab and tab.menu._gz_navbar_tab_id == "ct_house" and tab.house and not tab.house.by_kind,
         "House tab: opened (its tab id), the list fetched with the rooms")
     check(texts() == "Refresh|Living room|Ceiling light|Floor lamp|Thermostat|Temperature|Speaker|TV|Kitchen|Under-cabinet lights|Kettle"
-        .. "|Outside|Porch light|Front door|Garage door|Back door|Other|Coffee maker|Scenes|Goodnight|Leaving|Movie",
+        .. "|Outside|Porch light|Front door|Garage door|Back door|Other|Coffee maker|Scenes|Goodnight|Leaving|Movie|Scents",
         "House tab: rooms in Home Assistant's order, room names off the devices' names, no empty room, no power sensor or automation (" .. texts() .. ")")
     check(row("Ceiling light").mandatory == "On · 80%" and row("Floor lamp").mandatory == "Off" and row("Thermostat").mandatory == "20.5° → 21°"
         and row("Temperature").mandatory == "20.5°" and row("Front door").mandatory == "Locked" and row("Garage door").mandatory == "Closed"
@@ -1850,7 +1850,7 @@ print("House tab (Home Assistant): connecting, rooms, switching, Settings, the p
     local items = House.settingsItems(plugin)
     local labels = {}
     for _i, it in ipairs(items) do labels[#labels + 1] = it.text or it.text_func() end
-    check(table.concat(labels, "|") == "Connected: Home · 127.0.0.1:" .. HP .. "|House tab|Rooms and devices|Ask before unlocking or opening|Disconnect",
+    check(table.concat(labels, "|") == "Connected: Home · 127.0.0.1:" .. HP .. "|House tab|Rooms and devices|Ask before unlocking or opening|Scents|Disconnect",
         "Settings: Home Assistant's rows (" .. table.concat(labels, "|") .. ")")
     local ritems = House.roomItems(plugin)
     local sub = ritems[2].sub_item_table_func()
@@ -1993,6 +1993,258 @@ print("House tab (Home Assistant): connecting, rooms, switching, Settings, the p
     os.execute("kill $(cat " .. WORK .. "/ha.pid) $(cat " .. WORK .. "/ha2.pid) 2>/dev/null")
     plugin.store.homeassistant = nil
     HA.clearCache()
+    AsyncMod.sync, NetM.usb, plugin.save = T0.sync, T0.usb, T0.save
+end)()
+
+print("Scents in the House tab: the perfumes you wear and the home's fragrance (lists, picks, rooms, what a tap sends)")
+;(function()
+    local Sc = require("gzreader_scents")
+    local HA = require("gzreader_homeassistant")
+    local House = require("gzreader_house")
+    local NetM = require("gzreader_net")
+    -- the window, with stand-in widgets of its own (the shared InputContainer stand-in would mix its methods with others')
+    local saved_w = {}
+    local widget_mods = { "ui/widget/container/inputcontainer", "ui/gesturerange", "ui/font", "ffi/blitbuffer" }
+    for _i, wm in ipairs(widget_mods) do
+        saved_w[wm] = package.loaded[wm]
+        package.loaded[wm] = setmetatable({ extend = function(_s, o) return o or {} end }, { __index = function() return function() end end })
+    end
+    package.loaded["gzreader_scentview"] = nil
+    local SV = require("gzreader_scentview")
+    for _i, wm in ipairs(widget_mods) do package.loaded[wm] = saved_w[wm] end
+
+    -- the lines of a description
+    local f = Sc.parseDesc("Brand: Thymes\nPods: 2 (1 open)\nPod level: 85%\nNotes: Top: apple; Base: musk\nStars: 4.5/5\nnot a line")
+    check(f.Brand == "Thymes" and f.Notes == "Top: apple; Base: musk" and Sc.lead(f.Pods) == 2 and Sc.lead("6.5/10") == 6.5
+        and Sc.lead("?/10") == nil and Sc.stars(f.Stars) == 0 and Sc.stars("4/5") == 4 and Sc.stars("unrated") == 0,
+        "Scents: Key: value lines; the first number (2 (1 open) is 2, not 21); stars only as n/5")
+    check(Sc.setFields("Brand: X\nPods: 2\nMy note: keep me\n", { Pods = "3", Stars = "5/5", ["My note"] = false })
+        == "Brand: X\nPods: 3\nStars: 5/5", "Scents: a change rewrites only its lines (a new one at the end, false takes one out)")
+    check(Sc.setFields("Pods: 1\n\nFree text: here\n", { Pods = "0" }) == "Pods: 0\n\nFree text: here", "Scents: the other lines are kept as they were")
+    local v = Sc.votes("Spring 30%, Winter 42%, Fall 27%")
+    check(#v == 3 and v[1][1] == "Winter" and v[1][2] == 42 and v[3][1] == "Fall", "Scents: votes, largest first")
+
+    -- the picks
+    local w = Sc.parseWear("Mahogany - Teakwood (93) — sweet - and warm 🌲")
+    check(w.name == "Mahogany - Teakwood" and w.score == 93 and w.reason == "sweet - and warm 🌲" and Sc.parseWear("unknown") == nil,
+        "Scents: what to wear: the name (a hyphen in it kept), the score, the reason")
+    local p1 = Sc.parsePick("Pura: slot 2 🆕Tanzania: Heart on Fire, medium (88) — wait")
+    local p2 = Sc.parsePick("Candle: 🆕Balsam Fir (91) — crisp")
+    local p3 = Sc.parsePick("Pura: swap in Sea Salt (70) — x")
+    check(p1.kind == "pura" and p1.slot == 2 and p1.name == "Tanzania: Heart on Fire" and p1.intensity == "medium" and p1.score == 88 and p1.new
+        and p2.kind == "candle" and p2.name == "Balsam Fir" and p2.score == 91 and p2.new and p3.kind == "pura" and p3.slot == nil and p3.name == "Sea Salt",
+        "Scents: a room's pick: Pura (slot, intensity), candle, a swap; 🆕 noted and taken out")
+    local sc = Sc.scores("Cereal Milk 93 · Backrooms 79 · Ambery Oak 74")
+    check(#sc == 3 and sc[2].name == "Backrooms" and sc[2].score == 79, "Scents: the runner-ups' scores")
+    check(Sc.wornAgo("2026-11-20", "2026-11-29") == "worn 9 days ago" and Sc.wornAgo(nil) == "never worn" and Sc.wornAgo("2026-11-29", "2026-11-29") == "worn today"
+        and Sc.daysSince("2026-10-01", "2026-11-29") == 59, "Scents: worn how long ago")
+    local here = os.date("*t", os.time({ year = 2026, month = 11, day = 29, hour = 12 }))
+    check(Sc.localDay("2026-11-29T12:00:00.5+00:00") ~= nil and Sc.localDay("nonsense") == nil and here.day == 29, "Scents: Home Assistant's times as the local day")
+
+    -- the lists
+    local cl = Sc.classify({ { i = "todo.groceries", n = "Groceries" }, { i = "todo.fragrances", n = "Fragrances" }, { i = "todo.pura_pods", n = "Pura Pods" },
+        { i = "todo.scentsy_bars" }, { i = "todo.candles" } })
+    check(cl.perfume == "todo.fragrances" and cl.pura == "todo.pura_pods" and cl.scentsy == "todo.scentsy_bars" and cl.candle == "todo.candles",
+        "Scents: which list is which, by its name")
+    local last = Sc.stockItem({ uid = "u", summary = "Champagne", description = "Category: Fruity\nPods: 0\nPod level: 100%\nCar refills: 1" }, "pura")
+    local open = Sc.stockItem({ uid = "u2", summary = "Chandelier", description = "Pods: 1\nPod level: 44%" }, "pura")
+    local plenty = Sc.stockItem({ uid = "u3", summary = "Sea Salt", description = "Pods: 2 (1 open)\nPod level: 100%" }, "pura")
+    check(last.count == 0 and last.others[1] == "1 car refill" and Sc.lowWhy(last) == "only 1 car refill"
+        and Sc.lowWhy(open) == "last pod, 44%" and math.abs(Sc.remaining(open) - 0.44) < 0.001 and Sc.lowWhy(plenty) == nil and plenty.count == 2,
+        "Scents: home stock: how many, the open pod's level, what's running low and why")
+
+    -- with Home Assistant (the test one)
+    local T0 = { sync = AsyncMod.sync, usb = NetM.usb, save = plugin.save, hs = plugin.store.homeassistant }
+    AsyncMod.sync = true
+    NetM.usb = nil
+    plugin.save = function() end
+    local HP = PORT + 37
+    local mock = PLUGIN .. "/../../tools/gzreader/emulator/demo/mock_homeassistant.py"
+    os.execute("python3 -I " .. mock .. " " .. HP .. " > " .. WORK .. "/ha-scents.log 2>&1 & echo $! > " .. WORK .. "/ha-scents.pid")
+    local function hctl(method, path)
+        local pp = io.popen("curl -s -X " .. method .. " 'http://127.0.0.1:" .. HP .. path .. "'"); local o = pp:read("*a"); pp:close(); return o
+    end
+    runLoop(function() return hctl("GET", "/__state"):match("states") ~= nil end, 10)
+    local function mockState() return json.decode(hctl("GET", "/__state")) or {} end
+    local function mockItem(list, uid)
+        for _i, it in ipairs(((mockState().scents or {}).todo or {})[list] or {}) do if it.uid == uid then return it end end
+    end
+    local function sent()
+        local out = {}
+        for _i, l in ipairs(mockState().log or {}) do
+            local js = l:match("^SCENTS (.*)$")
+            if js then out[#out + 1] = json.decode(js) end
+        end
+        return out
+    end
+    plugin.store.homeassistant = { server = "http://127.0.0.1:" .. HP, token = "ha-test-token", name = "Home" }
+    local client = House.client(plugin)
+    local got, err = Sc.fetch(client)
+    check(got and not err and got.t.v == 1 and #got.lists["todo.fragrances"] == 4 and got.lists["todo.groceries"] == nil,
+        "Scents: one template and one todo.get_items bring the picks, rooms and the scent lists (not the groceries)")
+    local m = Sc.model(got.t, got.lists)
+    local cedar = Sc.find(m.bottles, "cedar smoke")
+    check(#m.bottles == 4 and cedar and cedar.brand == "Example House" and cedar.dupe == "A Famous Fireplace" and cedar.stars == 4
+        and cedar.accords[1] == "Woody" and cedar.family == "Woody" and cedar.score == 7.5 and cedar.longevity == 7.8 and cedar.seasons[1][1] == "Winter"
+        and cedar.last == "2026-11-20" and Sc.find(m.bottles, "Sea Glass").score == nil and Sc.find(m.bottles, "Old Rose").done,
+        "Scents: the bottles, with their Parfumo lines (a ?/10 score is none), a finished one kept apart")
+    check(m.day.name == "Cedar Smoke" and m.day.score == 93 and m.evening.name == "Vanilla Oak" and #m.scores == 3 and m.whole:match("^Rainy woods")
+        and m.wear_refresh == "input_button.refresh_wear_suggestion" and m.scripts.fragrance_feedback and m.scripts.scent_apply_suggestion,
+        "Scents: today's and tonight's picks, the runner-ups, the whole home's line, the buttons and scripts Home Assistant has")
+    local main, bed = m.rooms[1], m.rooms[3]
+    check(main.name == "Main Room" and main.pick.kind == "pura" and main.pick.slot == 1 and main.pura.slots[1].name == "Apple Cider"
+        and main.pura.slots[1].left == 40 and not main.pura.slots[1].on and main.bar == nil and main.lamp == "light.candle_warmer_lamp"
+        and main.candle == "input_select.kitchen_candle" and bed.bar.name == "Desert Night" and bed.warmers[1].id == "switch.bedroom_scentsy",
+        "Scents: each room: its pick, its Pura's pods and levels, its Scentsy bar and warmer, its candle lamp")
+    local apple1
+    for _i, st in ipairs(m.stock.pura) do if st.name == "Apple Cider" then apple1 = st end end
+    check(main.pura.slots[1].picture == "/local/pura/main_room-1.png?v=2" and main.pura.slots[1].color == "#646B51"
+        and apple1.picture == main.pura.slots[1].picture and apple1.color == "#646B51",
+        "Scents: Pura's picture and colour of each pod, and on the pod in the stock")
+    check(Sc.picturePath("https://cdn.example.com/a/image_13.png?v=1") ~= Sc.picturePath("https://cdn.example.com/b/image_13.png?v=1")
+        and Sc.picturePath("https://cdn.example.com/a/image_13.png?v=1"):match("/image_13%-%x+%.png$"), "Scents: two shops' image_13.png are two pictures on the Kindle")
+    check(#m.stock.pura == 3 and #m.stock.scentsy == 1 and #m.stock.candle == 1 and m.stock.pura[1].family <= m.stock.pura[2].family,
+        "Scents: the home stock by list, by family")
+    local lines = Sc.plateLines(m, "2026-11-20")
+    check(#m.rooms == 4 and m.rooms[2].name == "Office" and lines[1] == "On: Sea Salt, Desert Night" and lines[2] == "2 running low"
+        and lines[3] == "Wearing Cedar Smoke" and Sc.any(m),
+        "Scents: the plate says the home first (what's diffusing and warming now), what's running low, then what's worn")
+    m.rooms[2].pura.slots[2].on = false
+    m.rooms[4].warmers[1].on = false
+    check(Sc.plateLines(m, "2026-11-20")[1] == "Main Room: Apple Cider", "Scents: the plate: with nothing on, the first room's pick")
+    m.rooms[4].warmers[1].on = true
+    check(table.concat(SV.roomOn(m.rooms[4]), ",") == "Desert Night" and SV.plain("Main: 🆕Balsam  Fir") == "Main: Balsam Fir",
+        "Scents: a room's card says what's on; Home Assistant's 🆕 marks aren't shown")
+    m.rooms[2].pura.slots[2].on = true
+
+    -- what a tap sends
+    local function sendAndKeep(what, a)
+        local calls = Sc.calls(m, what, a)
+        Sc.applyLocal(got.lists, calls)
+        local ok = Sc.run(client, calls)
+        m = Sc.model(got.t, got.lists)
+        return ok, calls
+    end
+    local apple = m.stock.pura[1].name == "Apple Cider" and m.stock.pura[1] or nil
+    for _i, s in ipairs(m.stock.pura) do if s.name == "Apple Cider" then apple = s end end
+    local ok = sendAndKeep("count", { s = apple, n = apple.count + 1 })
+    local it = mockItem("todo.pura_pods", "q1")
+    check(ok and it.description:match("\nPods: 2\n") and it.description:match("Notes: Top: apple; Base: musk") and it.description:match("^Brand: Example Pods"),
+        "Scents: + writes the count line only, the rest of the description as it was")
+    for _i, s in ipairs(m.stock.pura) do if s.name == "Apple Cider" then apple = s end end
+    sendAndKeep("count", { s = apple, n = apple.count + 1 })
+    check(mockItem("todo.pura_pods", "q1").description:match("\nPods: 3\n"), "Scents: a second tap counts on from the first (shown at once, before Home Assistant answers)")
+    local fir
+    for _i, s in ipairs(m.stock.pura) do if s.name == "Holiday Fir" then fir = s end end
+    local one = Sc.stockItem({ uid = "q9", summary = "Last One", description = "Pods: 1\nPod level: 30%" }, "pura")
+    local c1 = Sc.calls(m, "used", { s = one, today = "2026-11-29" })
+    check(c1[1][3].status == "completed" and c1[1][3].description == "Pods: 0\nPod level: 100%\nLast used: 2026-11-29"
+        and Sc.calls(m, "used", { s = fir })[1][3].status == nil,
+        "Scents: Used one up: the last one (no refills) is checked off the list; with a car refill left it stays")
+    ok = sendAndKeep("rate", { b = cedar, n = 5 })
+    check(ok and mockItem("todo.fragrances", "p1").description:match("\nStars: 5/5\n"), "Scents: rating a bottle writes its Stars line")
+    ok = sendAndKeep("wear", { b = Sc.find(m.bottles, "Vanilla Oak") })
+    local log = sent()
+    local lastc = log[#log]
+    check(ok and lastc.d == "script" and lastc.data.entity_id == "script.fragrance_feedback" and lastc.data.variables.vote == "wear"
+        and lastc.data.variables.scent == "Vanilla Oak", "Scents: Wearing it runs Home Assistant's fragrance_feedback script (vote wear)")
+    local noscripts = { lists = m.lists, scripts = {} }
+    local c2 = Sc.calls(noscripts, "wear", { b = cedar, today = "2026-11-29" })
+    check(c2[1][1] == "todo" and c2[1][3].description:match("\nLast used: 2026%-11%-29\n") and #Sc.calls(noscripts, "vote", { room = main, v = "up" }) == 0,
+        "Scents: without the script, Wearing it writes Last used itself; votes need the script")
+    ok = sendAndKeep("pod", { room = main, slot = 1 })
+    check(ok and mockState().scents.sc["select.main_room_diffuser_fragrance"] == "slot_1", "Scents: a tap on a pod starts it")
+    got = Sc.fetch(client); m = Sc.model(got.t, got.lists); main = m.rooms[1]
+    check(Sc.calls(m, "pod", { room = main, slot = 1 })[1][3].option == "off", "Scents: a tap on the running pod stops the Pura")
+    ok = sendAndKeep("start", { room = main })
+    lastc = sent()[#sent()]
+    check(ok and lastc.data.entity_id == "script.scent_apply_suggestion" and lastc.data.variables.room == "main_room",
+        "Scents: Start it runs Home Assistant's scent_apply_suggestion for the room")
+    local c3 = Sc.calls(noscripts, "start", { room = bed })
+    check(c3[1][2] == "select_option" and c3[1][3].option == "Desert Night" and c3[2][3].entity_id[1] == "switch.bedroom_scentsy",
+        "Scents: without the script, a Scentsy pick picks the bar and turns the warmers on")
+    ok = sendAndKeep("warm", { room = bed })
+    check(ok and mockState().scents.sc["switch.bedroom_scentsy"] == "on", "Scents: a tap on the warmer switches it")
+    ok = sendAndKeep("vote", { room = bed, v = "down" })
+    lastc = sent()[#sent()]
+    check(ok and lastc.data.entity_id == "script.scent_feedback" and lastc.data.variables.target_list == "todo.scentsy_bars"
+        and lastc.data.variables.vote == "down" and lastc.data.variables.room == "Bedroom", "Scents: a room's vote goes to scent_feedback with its list and room")
+    ok = sendAndKeep("add", { kind = "candle", name = "Pumpkin", brand = "", family = "Spice", count = 2 })
+    local added
+    for _i, x in ipairs(mockState().scents.todo["todo.candles"]) do if x.summary == "Pumpkin" then added = x end end
+    check(ok and added and added.description == "Category: Spice\nCandles: 2\nStars: unrated\nLast used: unknown", "Scents: adding a candle")
+    ok = sendAndKeep("finish", { b = Sc.find(m.bottles, "Sea Glass Mist") })
+    check(ok and mockItem("todo.fragrances", "p2").status == "completed" and Sc.find(m.bottles, "Sea Glass Mist").done, "Scents: Finished it checks the bottle off")
+    check(#Sc.calls(m, "new_wear") == 1 and Sc.calls(m, "new_wear")[1][3].entity_id == "input_button.refresh_wear_suggestion", "Scents: New pick presses the refresh button")
+
+    -- the pictures: fetched once from Home Assistant's /local
+    local pic = Sc.picturePath(cedar.image)
+    os.remove(pic)
+    check(Sc.pictureUrl(client.store.server, cedar.image) == "http://127.0.0.1:" .. HP .. "/local/parfumo/cedar-smoke.jpg"
+        and Sc.pictureUrl(client.store.server, "data:x") == nil and Sc.fetchPictures(client, { cedar.image }, 4) == 1
+        and Sc.fetchPictures(client, { cedar.image }, 4) == 0, "Scents: a bottle's picture comes from Home Assistant once")
+
+    -- the window's pages (what's on them)
+    hctl("POST", "/__reset")
+    got = Sc.fetch(client); m = Sc.model(got.t, got.lists)
+    check(table.concat(SV.pagesFor(m), ",") == "home,stock,wear,shelf" and #SV.pagesFor(Sc.model({}, {})) == 0, "Scents: the pages there's something for, the home's fragrance first")
+    local picks = SV.picks(m, "2026-11-29")
+    check(#picks >= 1 and picks[1].key == "day" and picks[1].bottle and picks[1].bottle.name == "Cedar Smoke", "Scents: Wear: today's pick and its bottle")
+    m.evening.at = "2020-01-01T10:00:00+00:00"
+    check(#SV.picks(m, "2026-11-29") == 1, "Scents: Wear: tonight's pick only when it was picked today")
+    local also = SV.alsoGood(m, picks, 4)
+    check(#also >= 1 and also[1].bottle.name ~= "Cedar Smoke", "Scents: Wear: the runner-ups that aren't today's pick")
+    check(#SV.shelfBottles(m, false) == 3 and #SV.shelfBottles(m, true) == 1 and #SV.shelfBottles(m, false, "Woody") == 1
+        and #SV.shelfBottles(m, false, nil, "fireplace") == 1, "Scents: Shelf: on the shelf, finished, by main accord, searched (a dupe's name too)")
+    local fams = SV.families(m.stock.pura)
+    check(#fams == 3 and fams[1].n == 1, "Scents: Stock: its families")
+    check(#SV.low(m) == 2 and SV.low(m)[1].s.count == 0, "Scents: Stock: what's running low, least first")
+    local pg, pages, at = SV.slice({ 1, 2, 3, 4, 5 }, 2, 9)
+    check(#pg == 1 and pages == 3 and at == 3, "Scents: pages of a list")
+    check(SV.bottleSvg(2, "#a07040", 0.5):match('fill="#a07040"') and SV.starSvg(true):match("#1a1a1a"), "Scents: the drawn bottle and stars")
+
+    -- the House tab: a Scents row, a plate in the hallway
+    local tab = House.show(plugin)
+    runLoop(function() return tab.scents ~= nil end, 10)
+    local srow
+    for _i, r in ipairs(tab.menu.item_table) do if r.gz_scents then srow = r end end
+    check(srow and srow.text == "Scents" and srow.mandatory and type(srow.callback) == "function" and srow.gz_icon:match("scent%.svg$")
+        and Sc.loadCache() ~= nil, "House tab: a Scents row after the rooms, saying what's worn or picked (kept for next time)")
+    local View = require("gzreader_houseview")
+    local scene = View.scene(tab.menu.item_table, tab.house, nil, { open = function() end, home = function() end, all = function() end })
+    local plate
+    for _i, r in ipairs(scene) do if r.gz_scents then plate = r end end
+    local kinds = View.kinds({ srow }, tab.house)
+    check(plate and kinds[1] == "roomplate", "House tab: in the hallway Scents is a plate beside the rooms'")
+    plugin.store.homeassistant.scents = false
+    tab:redraw()
+    local still = false
+    for _i, r in ipairs(tab.menu.item_table) do if r.gz_scents then still = true end end
+    check(not still, "House tab: Settings can turn Scents off")
+    -- only with the Fragrance Cards installed in Home Assistant
+    plugin.store.homeassistant.scents = nil
+    check(Sc.hasCards(client) == true, "Scents: the Fragrance Cards are found where the Marketplace puts them")
+    hctl("POST", "/__cards?on=0")
+    local g2, e2 = Sc.fetch(client)
+    check(g2 == nil and e2 == "no_cards" and Sc.hasCards(client) == false, "Scents: a Home Assistant without the Fragrance Cards has no Scents")
+    tab.scents_at = nil
+    tab:refreshScents()
+    still = false
+    for _i, r in ipairs(tab.menu.item_table) do if r.gz_scents then still = true end end
+    check(not still and tab.scents == nil and Sc.loadCache() == nil, "House tab: no Scents plate there, and nothing of it kept on the Kindle")
+    hctl("POST", "/__cards?on=1")
+    tab.scents_at = nil
+    tab:refreshScents()
+    still = false
+    for _i, r in ipairs(tab.menu.item_table) do if r.gz_scents then still = true end end
+    check(still, "House tab: the Fragrance Cards installed again: Scents is back")
+    tab.menu:onCloseWidget()
+
+    os.execute("kill $(cat " .. WORK .. "/ha-scents.pid) 2>/dev/null")
+    Sc.clearCache()
+    HA.clearCache()
+    os.remove(pic)
+    plugin.store.homeassistant = T0.hs
     AsyncMod.sync, NetM.usb, plugin.save = T0.sync, T0.usb, T0.save
 end)()
 

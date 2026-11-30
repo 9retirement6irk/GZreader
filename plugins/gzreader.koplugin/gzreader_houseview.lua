@@ -81,7 +81,7 @@ function View.kinds(items, house)
         if type(it) == "table" then
             if it.gz_house_refresh then k = "refresh"
             elseif it.gz_wall_back then k = "back"
-            elseif it.gz_wall_plate then k = "roomplate"
+            elseif it.gz_wall_plate or it.gz_scents then k = "roomplate"
             elseif it.gz_wall_all then k = "fitting"
             elseif it.gz_house_room or it.gz_wall_head then k = "room"
             elseif it.gz_house_id then
@@ -118,6 +118,7 @@ function View.groups(items)
                 cur = { id = it.gz_house_room, header = it, rows = {} }
                 out.groups[#out.groups + 1] = cur
             elseif it.gz_house_id and cur then cur.rows[#cur.rows + 1] = it
+            elseif it.gz_scents then out.scents = it
             else out.notes[#out.notes + 1] = it end
         end
     end
@@ -227,6 +228,8 @@ function View.scene(items, house, room, act)
                     callback = function() act.open(g.id) end })
             end
         end
+        -- Scents: a plate beside the rooms' (it opens gzreader_scentview.lua)
+        if G.scents then add(G.scents) end
         if scenes then
             add(scenes.header)
             for _i, r in ipairs(scenes.rows) do add(r) end
@@ -783,6 +786,7 @@ end
 --- A room's plate in the hallway: a lever (up when a light is on there),
 --- its name, and the room at a glance.
 function Page:paintRoomPlate(bb, x, y, pl)
+    if pl.entry.gz_scents then return self:paintScentPlate(bb, x, y, pl) end
     local D = Shop().draw
     local px, py = x + pl.x, y + pl.y
     local r, bw = S(8), math.max(2, S(2))
@@ -805,6 +809,40 @@ function Page:paintRoomPlate(bb, x, y, pl)
     ty = ty + name:getSize().h
     name:free()
     for _i, words in ipairs(View.plateLines(sum)) do
+        local t = TextWidget:new{ text = words, face = Font:getFace("cfont", 12), max_width = room, fgcolor = D.gray(0.85) }
+        if ty + t:getSize().h <= py + pl.h - S(4) then t:paintTo(bb, tx, ty) end
+        ty = ty + t:getSize().h
+        t:free()
+    end
+    if pl.letter then D.badge(bb, self.menu, pl.letter, px - S(4), py - S(4), S(20)) end
+    pl.hot.dimen = Geom:new{ x = px, y = py, w = pl.w, h = pl.h }
+    if pl.hot.focused then D.focusRing(bb, pl.hot.dimen) end
+end
+
+--- Scents' plate: a drawn bottle instead of the lever, and what's worn
+--- today and how many scents are running low.
+function Page:paintScentPlate(bb, x, y, pl)
+    local D = Shop().draw
+    local px, py = x + pl.x, y + pl.y
+    local r, bw = S(8), math.max(2, S(2))
+    bb:paintRoundedRect(px + S(5), py + S(5), pl.w, pl.h, D.gray(0.3), r)
+    bb:paintRoundedRect(px, py, pl.w, pl.h, D.gray(0.06), r)
+    bb:paintBorder(px, py, pl.w, pl.h, bw, Blitbuffer.COLOR_BLACK, r)
+    local lh = pl.h - S(20)
+    local lw = math.floor(lh * 0.6)
+    local SV = require("gzreader_scentview")
+    local img = art({ key = "scent-plate-bottle", svg = function() return SV.bottleSvg(3, "#8a8a8a", 0.7) end }, lw, lh)
+    local lx = px + S(10)
+    if img then bb:alphablitFrom(img, lx, py + S(10), 0, 0, img:getWidth(), img:getHeight()) end
+    local tx = lx + lw + S(10)
+    local room = px + pl.w - S(8) - tx
+    local TextWidget = require("ui/widget/textwidget")
+    local name = TextWidget:new{ text = tostring(pl.entry.text or ""):upper(), face = Font:getFace("cfont", 13), bold = true, max_width = room }
+    local ty = py + S(8)
+    name:paintTo(bb, tx, ty)
+    ty = ty + name:getSize().h
+    name:free()
+    for _i, words in ipairs(pl.entry.gz_scents.lines or {}) do
         local t = TextWidget:new{ text = words, face = Font:getFace("cfont", 12), max_width = room, fgcolor = D.gray(0.85) }
         if ty + t:getSize().h <= py + pl.h - S(4) then t:paintTo(bb, tx, ty) end
         ty = ty + t:getSize().h
