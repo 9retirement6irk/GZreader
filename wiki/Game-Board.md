@@ -73,13 +73,17 @@ The two-row sowing game (Kalah), against the computer. Your pits are the bottom 
 On a device joined to a [Device hub](Device-Hub), the menu of **Bingo**, **Mancala** and **Word Tiles** also has:
 
 - **Your online games**: every game of that kind you have on the hub, as **Invites to you**, **Your turn**, **Their turn** and **Finished lately**. Tap one to open its table. You can have several going at once, with the same person or different people.
-- **New game with friends…**: tick who to ask (Word Tiles: up to 3; Mancala: 1; Bingo: up to 7), then **Invite**. The game is made with them asked; it starts once they say yes. Until then it's under Their turn, where you can also **Cancel the invite**.
+- **New game with friends…**: tick who to ask (Word Tiles: up to 3; Mancala: 1; Bingo: up to 7), then **Invite**. In Word Tiles, **A turn within** sets how long each turn may take: a day, 3 days (the first choice), a week, or no limit. The game is made with them asked; it starts once they say yes. Until then it's under Their turn, where you can also **Cancel the invite**.
+- Each game is a card: its board in miniature (Word Tiles), who's playing, whose turn it is, the scores and how long ago. Finished games say whether you won.
+- **A turn that takes too long**: in a Word Tiles game with a turn limit, once someone's turn has taken longer, any other player can choose **More → Skip their turn**. It counts as a pass for them.
 - **Open game (anyone on your hub can join)**: start a game, or pick someone's from the list to join it. Your own games going on are listed first.
 
 **Friends** is the card under the score card on the game board (on a device joined to a hub). It says how many games are waiting on you and how many invites you have. Tap it to see:
 
 - **Invites**: the ones to you (tap: **Play** joins the game; **Not now** says no) and the ones you sent (tap to take them back);
-- **Friends**: everyone on your hub (guests are marked), with the games waiting on you with them, the games waiting on them, and how many games you've played together. Tap someone to invite them to Word Tiles, Mancala or Bingo, or to see your games.
+- **Friends**: everyone on your hub (guests are marked with a dashed circle), with the games waiting on you with them, the games waiting on them, how many games you've played together and your wins against them ("You 3 – 2"). Tap someone, or **Invite**, to invite them to Word Tiles, Mancala or Bingo.
+
+The trophy cabinet has a **With friends** shelf: **First invite** (send or accept one), **Five on the go** (five online games at once), **Rivals** (ten games with one friend) and **Full table** (win a four-player Word Tiles game).
 
 The rest:
 

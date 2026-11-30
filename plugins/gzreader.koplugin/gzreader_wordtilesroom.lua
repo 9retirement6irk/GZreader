@@ -27,6 +27,13 @@ more than seven. Anything else stops the game here with a note
 (room.broken). The score is always worked out here, never taken from the
 event.
 
+A turn limit (`setup.pace`, days: the hub's): a turn that's taken longer
+may be skipped by another player (a hub `skip` event: a pass by the late
+one). After each of your turns, and once the game is counted, the device
+tells the hub what the game looks like (its glance: scores, which squares
+are filled, and at the end the final scores and the winner), for the lists
+of games and the wins against each friend (gzreader_gamefriends.lua).
+
 Kept: store.games.wordtiles_room = { id } (the game you're in).
 ]]
 
@@ -44,9 +51,9 @@ local function WT() return require("gzreader_wordtiles") end
 local function HG() return require("gzreader_hubgames") end
 local function Board() return require("gzreader_gameboard") end
 
-function Room.setup(seats)
+function Room.setup(seats, pace)
     seats = tonumber(seats) or 2
-    return { rules = Room.RULES, seats = seats, hands = true, draw = "any", deck = { items = WT().fullBag() } }
+    return { rules = Room.RULES, seats = seats, hands = true, draw = "any", deck = { items = WT().fullBag() }, pace = tonumber(pace) }
 end
 
 function Room.new(game, me)
@@ -54,7 +61,7 @@ function Room.new(game, me)
     local rules = tonumber(setup.rules)
     if rules ~= Room.RULES then return nil, (rules or 0) > Room.RULES and "rules_newer" or "rules_older" end
     local room = { id = tonumber(game.id), me = me, by = tonumber(game.by), players = {}, seats = tonumber(setup.seats) or tonumber(game.seats) or 2,
-        state = game.state }
+        state = game.state, pace = tonumber(game.pace) }
     for _i, p in ipairs(type(game.players) == "table" and game.players or {}) do room.players[#room.players + 1] = tonumber(p) end
     Room.reset(room)
     return room
@@ -269,6 +276,17 @@ function Room.apply(room, data)
                 end
             elseif e.kind == "resign" and p and not room.over then
                 resign(p)
+            elseif e.kind == "skip" and not room.over and tonumber(body.who) == room.turn then
+                -- (a late turn skipped by someone else, at the hub: a pass by the late one)
+                local late = room.turn
+                lines[#lines + 1] = late == room.me and _("Your turn took too long: it was skipped.")
+                    or T(_("%1's turn took too long: it was skipped."), HG().name(late))
+                room.scoreless = room.scoreless + 1
+                if room.scoreless >= 2 * #Room.active(room) then
+                    room.over, room.ended, room.ended_by = true, "stuck", late
+                else
+                    room.turn = Room.after(room, late)
+                end
             end
         end
     end
@@ -322,6 +340,8 @@ function Room.record(plugin, room)
     if games.wordtiles_won_room == room.id then return {} end
     games.wordtiles_won_room = room.id
     games.stats.wordtiles_hub_wins = (games.stats.wordtiles_hub_wins or 0) + 1
+    -- (a full table: four players; Full table, a friend trophy)
+    if #room.players >= 4 then games.stats.wordtiles_full_wins = (games.stats.wordtiles_full_wins or 0) + 1 end
     local others = HG().namesOf(room.players, room.me)
     local title = room.ended == "resign" and T(_("against %1, who gave up"), others)
         or T(_("%1, against %2"), room.final[room.me] or 0, others)
@@ -362,7 +382,44 @@ function Room.take(plugin, room, data)
         Room.fetch(plugin, room, function(more) room.asking = false; if more then count(room, more.hands) end end)
     end
     Room.keep(plugin, room)
+    pcall(Room.tell, plugin, room)
     return lines, room.final ~= nil and not was
+end
+
+--- What the game looks like now, for the hub's lists (its glance): { scores = { ["id"] = n },
+--- board = 225 characters, "1" where a tile is, turn, and once counted final, winner }.
+function Room.glance(room)
+    local scores, board = {}, {}
+    for _i, p in ipairs(room.players) do scores[tostring(p)] = (room.final and room.final[p]) or room.scores[p] or 0 end
+    for i = 1, #(room.board or "") do
+        local ch = room.board:sub(i, i)
+        board[#board + 1] = (ch == "." or ch == " " or ch == "") and "0" or "1"
+    end
+    local g = { scores = scores, board = table.concat(board) }
+    if room.final then g.final = true; g.winner = room.winner end
+    return g
+end
+
+--- After news: tell the hub the game's glance when this device just played, or the game's just been counted.
+function Room.tell(plugin, room)
+    if room.broken then return end
+    local due = (room.final and not room.told_final) or (room.last and room.last.player == room.me and room.told ~= room.seq)
+    if not due then return end
+    room.told = room.seq
+    if room.final then room.told_final = true end
+    HG().request(plugin, "POST", "/api/v1/games/" .. room.id .. "/glance", { glance = Room.glance(room) }, function() end)
+end
+
+--- Skip the late turn (the hub says whether it is late). done(note): "" when it went.
+function Room.skip(plugin, room, done)
+    HG().request(plugin, "POST", "/api/v1/games/" .. room.id .. "/skip", { skip = true }, function(code, data)
+        if code == 200 then return done("") end
+        local why = type(data) == "table" and data.error
+        if why == "not_late" then
+            return done(room.pace and T(_("That turn isn't late yet: a turn may take %1 days here."), room.pace) or _("This game has no turn limit."))
+        end
+        done(HG().whyText(why))
+    end)
 end
 
 --- Send a turn: kind "play" (tiles), "swap" (letters) or "pass". done(note):

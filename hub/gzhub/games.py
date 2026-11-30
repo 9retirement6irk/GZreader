@@ -33,7 +33,15 @@ shared and puts it in order:
   maker can take an invite back (`uninvite`). Each is a hub event on the
   game's list (`join`, `decline`, `uninvite`), so the players see it.
 - friends: `people` says, for the person asking, how many games each other
-  person has finished with them (`together`) and whose guest a guest is.
+  person has finished with them (`together`), how many of those the one
+  asking won and lost against them (`wins`, `losses`: from the game's
+  result's `winner`, or its glance's), and whose guest a guest is.
+- glance: a player's device says what the game looks like now (`glance`:
+  scores, a small board, the winner once it's over; 2 KB at most), for the
+  lists of games; the hub keeps the latest, doesn't read it (but `winner`).
+- a turn limit: `setup.pace` (days, 1 to 14): a game whose turn hasn't
+  moved for that long is `late`, and any other player may skip the late
+  one's turn (`skip`: a hub event `skip` {who}, the turn to the next seat).
 
 A device acts for its person. For a game with turns the hub lets only the
 person whose turn it is move, and only on top of the newest event (two
@@ -62,8 +70,10 @@ MAX_WAITERS = 64          # held requests at once (each is a thread)
 KEEP_OVER = 14 * 86400    # a finished game is listed this long
 MAX_DECK = 500            # items in a game's deck
 DRAW_WHO = ("any", "creator", "turn")  # who may ask the hub to draw (setup.draw; "any" unless set)
-RESERVED = ("draw", "join", "decline", "uninvite")  # event kinds only the hub puts on a list
+RESERVED = ("draw", "join", "decline", "uninvite", "skip")  # event kinds only the hub puts on a list
 EVERY = (3, 120)  # seconds between the hub's own draws (setup.every), at least and at most
+GLANCE_LIMIT = 2048  # a game's glance, bytes of JSON
+PACE_DAYS = (1, 14)  # setup.pace: days a turn may take, at least and at most
 MAX_REFILL = 20  # items an event may draw for its player (`draw: n`)
 STAT_GAMES = 60
 STAT_FIELDS = 16
@@ -125,18 +135,25 @@ class Games:
         stats = {}
         for row in self.db.all("SELECT user_id, game, stats FROM game_stats"):
             stats.setdefault(row["user_id"], {})[row["game"]] = json.loads(row["stats"])
-        together = {}
+        together, wins, losses = {}, {}, {}
         if me is not None:
-            for row in self.db.all("SELECT other.user_id AS who, COUNT(*) AS n FROM game_players mine "
+            for row in self.db.all("SELECT other.user_id AS who, games.id AS gid FROM game_players mine "
                                    "JOIN game_players other ON other.game_id = mine.game_id AND other.user_id != mine.user_id "
-                                   "JOIN games ON games.id = mine.game_id WHERE mine.user_id = ? AND games.state = 'over' GROUP BY other.user_id", (me,)):
-                together[row["who"]] = row["n"]
+                                   "JOIN games ON games.id = mine.game_id WHERE mine.user_id = ? AND games.state = 'over'", (me,)):
+                who = row["who"]
+                together[who] = together.get(who, 0) + 1
+                won = self.winner_of(self.game(row["gid"]))
+                if won == me:
+                    wins[who] = wins.get(who, 0) + 1
+                elif won == who:
+                    losses[who] = losses.get(who, 0) + 1
         hosts = {row["user_id"]: row["host"] for row in self.db.all("SELECT user_id, host FROM guests")}
         out = []
         for row in self.db.all("SELECT id, username, display_name FROM users ORDER BY username COLLATE NOCASE"):
             person = {"id": row["id"], "name": row["display_name"] or row["username"], "stats": stats.get(row["id"], {})}
             if me is not None:
                 person["together"] = together.get(row["id"], 0)
+                person["wins"], person["losses"] = wins.get(row["id"], 0), losses.get(row["id"], 0)
             if row["id"] in hosts:
                 person["guest_of"] = hosts[row["id"]]
             out.append(person)
@@ -177,7 +194,67 @@ class Games:
                 "deck_left": len(json.loads(secret["deck"])) if secret and secret["deck"] else None,
                 "seats": self.seats(json.loads(row["setup"])),
                 "invited": self.invited(game_id),
+                "glance": self.glance_of(game_id),
+                "pace": self.pace(json.loads(row["setup"])),
+                "late": self.is_late(row),
                 "hands": self.hands(game_id) if row["state"] == "over" else None}
+
+    @staticmethod
+    def pace(setup):
+        """The days a turn may take (setup.pace), or None."""
+        days = setup.get("pace") if isinstance(setup, dict) else None
+        if isinstance(days, int) and not isinstance(days, bool) and PACE_DAYS[0] <= days <= PACE_DAYS[1]:
+            return days
+        return None
+
+    def is_late(self, row, now=None):
+        """Has the turn of a game with a turn limit not moved for longer than it?"""
+        days = self.pace(json.loads(row["setup"]))
+        if not days or row["state"] != "playing" or row["turn"] is None:
+            return False
+        return (now or time.time()) - row["updated_at"] > days * 86400
+
+    def glance_of(self, game_id):
+        row = self.db.one("SELECT body FROM game_glance WHERE game_id = ?", (game_id,))
+        return json.loads(row["body"]) if row else None
+
+    def set_glance(self, game_id, user_id, body):
+        """A player's device says what the game looks like now; the latest is kept."""
+        text = packed(body, GLANCE_LIMIT) if isinstance(body, dict) else None
+        if text is None:
+            return None, "bad_body"
+        with self.db.lock:
+            game = self.game(game_id)
+            if not game or user_id not in game["players"]:
+                return None, "not_found"
+            self.db.run("INSERT INTO game_glance (game_id, body, by_user, at) VALUES (?, ?, ?, ?) "
+                        "ON CONFLICT(game_id) DO UPDATE SET body = excluded.body, by_user = excluded.by_user, at = excluded.at",
+                        (game_id, text, user_id, int(time.time())))
+            return True, None
+
+    def skip(self, game_id, user_id):
+        """A late turn skipped by another player: the turn goes to the next seat after the late one's."""
+        with self.db.lock:
+            game = self.game(game_id)
+            if not game or user_id not in game["players"]:
+                return None, "not_found"
+            if not game["late"]:
+                return None, "not_late"
+            if game["turn"] == user_id:
+                return None, "your_turn"
+            seats = game["players"]
+            late = game["turn"]
+            nxt = seats[(seats.index(late) + 1) % len(seats)] if late in seats else seats[0]
+            self.add_event(game_id, user_id, None, "skip", {"who": late}, turn=nxt, set_turn=True, hub=True)
+            return self.game(game_id), None
+
+    @staticmethod
+    def winner_of(game):
+        """Who won a finished game: its result's `winner`, or its glance's; None when not said (0: nobody)."""
+        for part in (game.get("result"), game.get("glance")):
+            if isinstance(part, dict) and isinstance(part.get("winner"), int) and not isinstance(part.get("winner"), bool):
+                return part["winner"]
+        return None
 
     def invited(self, game_id):
         """The people asked to a game who haven't joined it or said no, in the order asked."""
@@ -447,7 +524,7 @@ class Games:
                         return None, "not_in_hand"
                     held.remove(item)
             new_turn = game["turn"]
-            if set_turn and kind == "move":
+            if set_turn and (kind == "move" or (hub and kind == "skip")):
                 if turn is not None and turn not in game["players"]:
                     return None, "bad_turn"
                 new_turn = turn

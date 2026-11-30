@@ -175,6 +175,13 @@ CREATE TABLE IF NOT EXISTS game_invites (
     at INTEGER NOT NULL,
     PRIMARY KEY (game_id, user_id)
 );
+-- what a game looks like now, as its players' devices last said (gzhub/games.py's glance): scores, a small board, the winner
+CREATE TABLE IF NOT EXISTS game_glance (
+    game_id INTEGER PRIMARY KEY REFERENCES games(id) ON DELETE CASCADE,
+    body TEXT NOT NULL,
+    by_user INTEGER NOT NULL,
+    at INTEGER NOT NULL
+);
 -- a person's daily paper (gzhub/paper.py): JSON, and a number that goes up with each change
 CREATE TABLE IF NOT EXISTS papers (
     user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,

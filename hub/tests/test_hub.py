@@ -991,7 +991,7 @@ class GameServer(HubCase):
         by_name = {person["name"]: person for person in got["people"]}
         self.assertEqual(by_name["will"]["stats"], {"mancala": {"played": 7, "wins": 4, "best": "12-3"}})
         self.assertEqual(by_name["Maya"]["stats"], {"mancala": {"played": 2, "wins": 1}})
-        self.assertEqual(by_name["Sam"], {"id": self.ids["sam"], "name": "Sam", "stats": {}, "together": 0})
+        self.assertEqual(by_name["Sam"], {"id": self.ids["sam"], "name": "Sam", "stats": {}, "together": 0, "wins": 0, "losses": 0})
         self.assertEqual(Client(self.port).request("GET", "/api/v1/people")[0], 401)
         text = self.web.get("/games")[1]
         self.assertIn('href="/games">Games', self.web.get("/")[1])
@@ -1012,7 +1012,7 @@ class GameServer(HubCase):
         zoe = got["me"]
         self.assertEqual(status, 200)
         self.assertNotIn(zoe, self.ids.values())
-        self.assertIn({"id": zoe, "name": "Zoë (will's guest)", "stats": {}, "together": 0, "guest_of": will}, got["people"])
+        self.assertIn({"id": zoe, "name": "Zoë (will's guest)", "stats": {}, "together": 0, "wins": 0, "losses": 0, "guest_of": will}, got["people"])
         self.assertEqual(self.guest("will", "zoë", "/api/v1/people")[1]["me"], zoe)  # (the same name: the same guest)
         game = self.call("will", "/api/v1/games", {"kind": "mancala", "players": [], "setup": {"seed": 1}, "turn": will, "open": True})[1]["game"]
         path = "/api/v1/games/%d" % game["id"]
@@ -1311,6 +1311,40 @@ class GameServer(HubCase):
         self.call("will", path + "/events", {"kind": "resign", "body": {}, "over": {"winner": maya}})
         people = {p["id"]: p for p in self.call("maya", "/api/v1/people")[1]["people"]}
         self.assertEqual((people[will]["together"], people[sam]["together"], people[maya]["together"]), (1, 0, 0))
+
+    def test_glance_wins_and_pace(self):
+        """A game's glance (the latest a player's device said), wins against each friend, a turn limit and skipping a late turn."""
+        will, maya, sam = self.ids["will"], self.ids["maya"], self.ids["sam"]
+        game = self.call("will", "/api/v1/games", {"kind": "wordtiles", "players": [will, maya, sam], "turn": will, "setup": {"seats": 3, "pace": 3}})[1]["game"]
+        path = "/api/v1/games/%d" % game["id"]
+        self.assertEqual((game["pace"], game["late"], game["glance"]), (3, False, None))
+        # glance: a player's, the latest kept, 2 KB at most; not someone else's
+        self.assertEqual(self.call("maya", path + "/glance", {"glance": {"scores": {str(will): 10}, "board": "0" * 225}}), (200, {"ok": True}))
+        self.assertEqual(self.call("will", path)[1]["game"]["glance"], {"scores": {str(will): 10}, "board": "0" * 225})
+        self.assertEqual(self.call("will", path + "/glance", {"glance": {"board": "x" * 3000}}), (400, {"error": "bad_body"}))
+        self.assertEqual(self.call("will", path + "/glance", {"glance": "x"}), (400, {"error": "bad_body"}))
+        # not late yet: no skipping
+        self.assertEqual(self.call("maya", path + "/skip", {}), (409, {"error": "not_late"}))
+        # four days on: Will's turn is late; he can't skip himself; Maya skips it: Maya's turn (the next seat)
+        self.hub.db.run("UPDATE games SET updated_at = updated_at - 4 * 86400 WHERE id = ?", (game["id"],))
+        self.assertTrue(self.call("sam", path)[1]["game"]["late"])
+        self.assertEqual(self.call("will", path + "/skip", {}), (409, {"error": "your_turn"}))
+        status, data = self.call("sam", path + "/skip", {})
+        self.assertEqual((status, data["game"]["turn"], data["game"]["late"]), (200, maya, False))
+        events = self.call("will", path + "/events")[1]["events"]
+        self.assertEqual((events[-1]["kind"], events[-1]["body"], events[-1]["by"]), ("skip", {"who": will}, sam))
+        self.assertEqual(self.call("will", path + "/events", {"kind": "skip", "body": {}}), (400, {"error": "bad_kind"}))
+        # a pace out of range: no limit
+        g2 = self.call("will", "/api/v1/games", {"kind": "wordtiles", "players": [will, maya], "setup": {"pace": 99}})[1]["game"]
+        self.assertEqual(g2["pace"], None)
+        # wins: the result's winner, else the glance's
+        self.call("will", path + "/glance", {"glance": {"winner": maya, "final": {str(maya): 300, str(will): 200}}})
+        self.call("will", path + "/events", {"kind": "resign", "body": {}, "over": {"reason": "out"}})
+        g3 = self.call("will", "/api/v1/games", {"kind": "mancala", "players": [will, maya], "setup": {}})[1]["game"]
+        self.call("will", "/api/v1/games/%d/events" % g3["id"], {"kind": "resign", "body": {}, "over": {"winner": will}})
+        people = {p["id"]: p for p in self.call("will", "/api/v1/people")[1]["people"]}
+        self.assertEqual((people[maya]["together"], people[maya]["wins"], people[maya]["losses"]), (2, 1, 1))
+        self.assertEqual((people[sam]["together"], people[sam]["wins"], people[sam]["losses"]), (1, 0, 0))
 
     def test_hands(self):
         """A game with hands: private draws, spends checked against the hand, swaps back into the deck, the hands shown at the end."""

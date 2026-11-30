@@ -21833,6 +21833,33 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
     local wh2 = wdev2 and wdev2.store.games.history[1]
     check(endg.game.state == "over" and endg.game.result.reason == "stuck" and type(endg.game.hands) == "table" and will.store.games.wordtiles_room == nil
         and (tw.winner == 0 or (wh2 and wh2.k == "wordtiles")), "over at the hub; the winner's history has it (" .. tostring(wh2 and wh2.s) .. ")")
+    -- the game's glance at the hub: told by the devices after their turns and once counted (scores, the board, the winner)
+    local _cg, glanced = HG.raw(SERVER, will.store.hub.token, "GET", "/api/v1/games/" .. tw.id)
+    local gl = glanced.game and glanced.game.glance
+    local filled = gl and type(gl.board) == "string" and select(2, gl.board:gsub("1", "")) or 0
+    check(gl and gl.final == true and gl.winner == tw.winner and tonumber(gl.scores[tostring(me)]) == tw.final[me] and #gl.board == 225 and filled == #(mv and mv.tiles or {}),
+        "the game's glance at the hub: the final scores, the winner, and the " .. filled .. " squares with a tile")
+    local _cp, ppl = HG.raw(SERVER, will.store.hub.token, "GET", "/api/v1/people")
+    local vs_maya
+    for _i, q in ipairs(ppl.people or {}) do if q.id == maya_id then vs_maya = q end end
+    local want_w = tw.winner == me and 1 or 0
+    local want_l = tw.winner == maya_id and 1 or 0
+    check(vs_maya and vs_maya.together >= 1 and vs_maya.wins >= want_w and vs_maya.losses >= want_l, "…and Will's record against Maya counts it")
+    -- a turn limit: the game knows it; a turn that isn't late can't be skipped; a skip at the hub is the late one's pass
+    local tp
+    require("gzreader_gamefriends").invite(will, "wordtiles", { maya_id }, function(r) tp = r end, 3)
+    local skip_note
+    if tp then WR.skip(will, tp, function(n) skip_note = n end) end
+    check(tp ~= nil and tp.pace == 3 and (skip_note or ""):find("That turn isn't late yet: a turn may take 3 days here", 1, true) ~= nil,
+        "a game with a turn within 3 days: a turn that isn't late isn't skipped (" .. tostring(skip_note) .. ")")
+    local sr = WR.new({ id = 77, players = { me, maya_id }, setup = WR.setup(2, 3), pace = 3, state = "playing" }, me)
+    WR.apply(sr, { events = {
+        { seq = 1, kind = "join", by = maya_id, body = {} },
+        { seq = 2, kind = "skip", by = maya_id, body = { who = me } },
+    } })
+    check(sr.turn == maya_id and sr.scoreless == 1 and sr.pace == 3, "a skipped turn: a pass by the late one, the turn to the next")
+    local lines_skip = WR.apply(sr, { events = { { seq = 3, kind = "skip", by = me, body = { who = me } } } })
+    check(sr.turn == maya_id and #lines_skip == 0, "a skip of someone whose turn it isn't: nothing")
     -- a turn this device's rules don't allow: the game stops here, saying so
     local odd2 = WR.new({ id = 98, by = me, players = { me, maya_id }, setup = { rules = WR.RULES, seats = 2 }, state = "playing" }, me)
     local said2 = WR.apply(odd2, { events = { { seq = 1, kind = "draw", by = me, body = { count = 7, left = 93 } }, { seq = 2, kind = "draw", by = maya_id, body = { count = 7, left = 86 } },

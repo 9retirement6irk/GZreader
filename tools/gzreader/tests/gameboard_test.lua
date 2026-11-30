@@ -449,9 +449,9 @@ local has_sudoku_award = false
 for _i, a in ipairs(B.ACHIEVEMENTS) do if a.id == "sudoku" or a.text:lower():find("sudoku", 1, true) then has_sudoku_award = true end end
 local hist_before = #plugin.store.games.history
 local none = B.solved(plugin, "sudoku", now + 30)
-check(kinds_text == "words cross maze" and not has_sudoku_award and #B.ACHIEVEMENTS == 29
+check(kinds_text == "words cross maze" and not has_sudoku_award and #B.ACHIEVEMENTS == 33
     and #none == 0 and #plugin.store.games.history == hist_before and Pz.state(plugin).recorded.sudoku,
-    "no sudoku on the board: three paper puzzles, 29 achievements (two each for bingo, mosaic, mancala and word tiles), a sudoku done in the paper stays the paper's")
+    "no sudoku on the board: three paper puzzles, 33 achievements (two each for bingo, mosaic, mancala and word tiles; four with friends), a sudoku done in the paper stays the paper's")
 local GS = require("gzreader_gameboardscreen")
 do
     -- how each game stands, and what its card says
@@ -521,7 +521,7 @@ do
     package.loaded["ui/widget/inputdialog"], package.loaded["ui/widget/infomessage"] = nil, nil
     Pz.edition = real_edition
     local lid = GS.lidLines(plugin)
-    check(lid[1] == "2 games going" and lid[2]:find("finished", 1, true) and lid[3]:find("/29", 1, true), "the box's lid: games going, puzzles finished, achievements")
+    check(lid[1] == "2 games going" and lid[2]:find("finished", 1, true) and lid[3]:find("/33", 1, true), "the box's lid: games going, puzzles finished, achievements")
     -- a game's card pressed: one menu (Continue, Your online games, Theme…, New game with friends…, Open game, New game vs computer, Cancel)
     local UIM = package.loaded["ui/uimanager"]
     local saved = { show = UIM.show, close = UIM.close, bd = package.loaded["ui/widget/buttondialog"], hg = package.loaded["gzreader_hubgames"],
@@ -831,6 +831,38 @@ do
     check(GF.ago(now3 - 10, now3) == "just now" and GF.ago(now3 - 600, now3) == "10 min ago" and GF.ago(now3 - 3 * 86400, now3) == "3 days ago", "how long ago")
     check(GF.counts({ store = {} }).waiting == 0 and GF.counts({ store = { hub = { games = { your_turn = 2, invites = 1 } } } }).invites == 1, "the board card's numbers, from the last check-in")
     check(GF.MAX.wordtiles == 3 and GF.MAX.mancala == 1, "Word Tiles with up to 3 friends, Mancala 1")
+    -- glance, scores, the mini board, how it came out, wins against them, the turn limit
+    local cells = string.rep("0", 112) .. "1" .. string.rep("0", 112)
+    local gg = GF.sort({ { id = 8, kind = "wordtiles", by = 1, players = { 1, 2 }, invited = {}, turn = 2, updated = now3, state = "playing", pace = 3, late = true,
+        glance = { scores = { ["1"] = 40, ["2"] = 52 }, board = cells } } }, 1).theirs[1]
+    local mb = GF.board(gg)
+    check(gg.pace == 3 and gg.late and GF.scoresText(gg, 1) == "You 40 · Maya 52" and mb and mb[113] and not mb[1] and #mb == 225,
+        "a game's glance: the scores in seat order, the mini board's filled squares, its turn limit and that it's late")
+    check(GF.board({ glance = { board = "11" } }) == nil and GF.scoresText({ players = { 1 } }, 1) == nil, "…none, or a board of the wrong size: nothing shown")
+    check(GF.outcome({ result = { winner = 1 } }, 1) == "won" and GF.outcome({ result = {}, glance = { winner = 2 } }, 1) == "lost"
+        and GF.outcome({ result = { winner = 0 } }, 1) == "draw" and GF.outcome({}, 1) == nil, "how a game came out: the result's winner, else the glance's")
+    check(GF.recordText({ wins = 3, losses = 2 }) == "You 3 – 2" and GF.recordText({ wins = 0, losses = 0 }) == nil, "wins against a friend: " .. tostring(GF.recordText({ wins = 3, losses = 2 })))
+    check(GF.paceText(1) == "a day" and GF.paceText(3) == "3 days" and GF.paceText(7) == "a week" and GF.paceText(nil) == "no limit" and GF.PACE_DEFAULT == 3
+        and GF.PACE_KINDS.wordtiles and not GF.PACE_KINDS.mancala, "a turn within: a day, 3 days, a week, no limit; Word Tiles only")
+    local mo = GF.most(s1, rows)
+    check(mo.online_most == 2 and mo.together_most == 3, "for the friends' trophies: games going with others (2), the most with one friend (3)")
+    -- the friends' trophies
+    local saved_games = plugin.store.games
+    plugin.store.games = { enabled = true }
+    local won1 = B.note(plugin, { invites_sent = 1 })
+    local won2 = B.note(plugin, nil, { online_most = 5, together_most = 4 })
+    local won3 = B.note(plugin, nil, { together_most = 2 })
+    local idsw = {}
+    for _i, a in ipairs(won1) do idsw[#idsw + 1] = a.id end
+    for _i, a in ipairs(won2) do idsw[#idsw + 1] = a.id end
+    local st4 = B.store(plugin)
+    local rh, rn = B.trophyProgress(B.ACHIEVEMENTS[#B.ACHIEVEMENTS - 1], st4.stats)
+    check(table.concat(idsw, ",") == "invite,five_going" and #won3 == 0 and st4.stats.together_most == 4 and rh == 4 and rn == 10,
+        "the friends' trophies: First invite, Five on the go; Rivals 4 of 10 (the most kept: " .. table.concat(idsw, ",") .. ")")
+    local fshelf
+    for _i, sh in ipairs(B.cabinet(plugin, "all")) do if sh.id == "friends" then fshelf = sh end end
+    check(fshelf and fshelf.of == 4 and fshelf.won == 2 and fshelf.title == "With friends", "…on their own shelf, With friends")
+    plugin.store.games = saved_games
     package.loaded["gzreader_hubgames"] = saved_hg
     package.loaded["gzreader_gamefriends"] = nil
 end
