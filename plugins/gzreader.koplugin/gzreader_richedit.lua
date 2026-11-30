@@ -518,7 +518,10 @@ function RichEdit:slash()
     local ok = self.cur.b == b and b.kind == "paragraph" and b.chars[1] == "/" and self.cur.i == #b.chars + 1 and not self.anchor
     local query = ok and table.concat(b.chars, "", 2):lower() or ""
     if not ok or query:find("%s") then self.slash_at = nil; return nil end
-    local block_labels, callout_labels = Blocks.labels()
+    -- (the note editor's names for them: its block menu's)
+    local okl, NoteEditor = pcall(require, "gzreader_noteeditor")
+    local block_labels = okl and type(NoteEditor) == "table" and NoteEditor.BLOCK_LABELS or {}
+    local callout_labels = okl and type(NoteEditor) == "table" and NoteEditor.CALLOUT_LABELS or {}
     local items = {}
     if at.callout then
         for _i, c in ipairs(Blocks.CALLOUTS) do
