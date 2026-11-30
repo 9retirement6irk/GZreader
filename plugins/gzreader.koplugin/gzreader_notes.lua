@@ -2600,9 +2600,23 @@ function NoteView:build()
         end }))
         add(VerticalSpan:new{ width = S(6) })
     end
+    -- its PDFs, a page at a time with ‹ › under them (the writing on a page
+    -- shown on it), as the Memos fork shows them; then its drawings
+    local shown, on_view = {}, {}
+    for _i, a in ipairs(require("gzreader_pdfview").pdfs(Notes.attachmentsBelow(m))) do
+        local w = self:pdfWidget(a, inner, math.floor((sh - require("gzreader_notebar").height()) * require("gzreader_pdfview").HEIGHT))
+        if w then
+            shown[a], on_view[a] = true, true
+            add(VerticalSpan:new{ width = S(10) })
+            add(w)
+        end
+    end
     -- the note's drawings, after its text, as wide as the page (a tap opens one)
-    local shown = {}
-    local sheets = Notes.drawings(m)
+    local sheets = {}
+    for _i, a in ipairs(Notes.drawings(m)) do
+        local on_pdf = Notes.writingOf(m, a)
+        if on_pdf and on_view[on_pdf] then shown[a] = true else sheets[#sheets + 1] = a end
+    end
     for i, a in ipairs(sheets) do
         shown[a] = true
         local pic = Notes.drawingWidget(self.plugin, a, inner, math.floor(sh * 0.55), function()
@@ -2791,6 +2805,135 @@ function NoteView:topBar(sw, h, space)
 end
 
 --- A checklist item or attachment row that a tap picks (as its letter key does).
+--- PDF `pdf` of the note as a page at a time (gzreader_pdfview.lua): the
+--- page on show (with its writing), `width` wide and `max_h` tall at most,
+--- and under it its name, "Page 3 of 32" and ‹ ›. nil when it isn't on the
+--- Kindle yet (fetched, then shown) or can't be opened: the attachments'
+--- row shows it then.
+function NoteView:pdfWidget(pdf, width, max_h)
+    local PdfView = require("gzreader_pdfview")
+    local path = Memos.filePath(pdf)
+    local function again() if not self.closed then self:refresh() end end
+    if lfs.attributes(path, "mode") ~= "file" then
+        Notes.fetchFile(self.plugin, pdf, again)
+        return nil
+    end
+    self.pdfview = self.pdfview or PdfView.new{ grey = not require("gzreader_colour").enabled() }
+    local view = self.pdfview
+    local doc, why = view:doc(path)
+    if not doc then
+        Log.warn("notes: a PDF not shown in the note:", tostring(why))
+        return nil
+    end
+    local key = pdf.name or path
+    local count = doc.count
+    local n = view:page(key, count)
+    local frame_w = Size.border.thin
+    local pw, ph = width - 2 * frame_w, max_h - 2 * frame_w
+    -- the page: its writing when there's some (that picture is the page with the writing on it), else the PDF's page
+    local writing = require("gzreader_pdfmarkup").written(pdf, self.memo.attachments)[n]
+    local wpath = writing and Memos.filePath(writing)
+    if writing and lfs.attributes(wpath, "mode") ~= "file" then
+        Notes.fetchFile(self.plugin, writing, again)
+        wpath = nil
+    end
+    local bb = view:picture(key, (wpath and ("w:" .. wpath) or ("p:" .. n)) .. ":" .. pw .. "x" .. ph, function()
+        if wpath then return Sticky.picture(wpath, pw, ph, Notes.DRAWING_GROW) end
+        return doc.draw(n, pw, ph)
+    end)
+    if not bb then return nil end
+    local function pick(p)
+        self.picks[#self.picks + 1] = p
+        return #self.picks
+    end
+    local function keyIcon(idx, size)
+        local letter = idx <= #KEYS and Touch.letter(KEYS[idx])
+        return letter and Menu.getItemShortCutIcon(nil, Geom:new{ w = S(size), h = S(size) }, letter, "square") or nil
+    end
+    -- the page (a tap: its link, or write on it)
+    local page_idx = pick({ pdf = pdf, page = n })
+    local img = ImageWidget:new{ image = bb, image_disposable = false }
+    local framed = FrameContainer:new{ padding = 0, margin = 0, color = Blitbuffer.COLOR_DARK_GRAY,
+        bordersize = self.focus == page_idx and Size.border.thick or frame_w, img }
+    local page_w
+    if Touch.on() then
+        local nv = self
+        local box = InputContainer:new{ dimen = Geom:new{ w = framed:getSize().w, h = framed:getSize().h }, framed }
+        box.ges_events = { TapPdfPage = { GestureRange:new{ ges = "tap", range = function() return box.dimen end } } }
+        function box:onTapPdfPage(_arg, ges)
+            local d = self.dimen
+            local iw, ih = bb:getWidth(), bb:getHeight()
+            local fx = ((ges and ges.pos and ges.pos.x or d.x) - d.x - frame_w) / iw
+            local fy = ((ges and ges.pos and ges.pos.y or d.y) - d.y - frame_w) / ih
+            local links = view:links(path, n, Notes.client(nv.plugin).store.server)
+            local what = PdfView.tapAt(links, fx, fy, S(12) / iw, S(12) / ih)
+            if what.link then return nv:followPdfLink(pdf, what.link.target, count) end
+            return nv:pickIndex(page_idx)
+        end
+        page_w = box
+    else
+        local icon = keyIcon(page_idx, 26)
+        page_w = icon and HorizontalGroup:new{ align = "top", icon, HorizontalSpan:new{ width = S(8) }, framed } or framed
+    end
+    -- under it: the PDF's name, the page and ‹ ›
+    local face = Font:getFace("cfont", 15)
+    local controls = HorizontalGroup:new{ align = "center" }
+    local controls_w = 0
+    local function put(w)
+        controls[#controls + 1] = w
+        controls_w = controls_w + w:getSize().w
+    end
+    local function ctl(text, step)
+        local idx = pick({ pdf = pdf, step = step, count = count })
+        local enabled = PdfView.turn(n, step, count) ~= n
+        if Touch.on() then
+            local Button = require("ui/widget/button")
+            return put(Button:new{ text = text, width = S(64), bordersize = Size.border.button, radius = S(8), padding = S(2),
+                enabled = enabled, text_font_size = 22, show_parent = self,
+                callback = function() self:pickIndex(idx) end })
+        end
+        local icon = keyIcon(idx, 22)
+        local tw = TextWidget:new{ text = text, face = Font:getFace("cfont", 22),
+            fgcolor = enabled and Blitbuffer.COLOR_BLACK or Blitbuffer.COLOR_DARK_GRAY }
+        return put(FrameContainer:new{ padding = S(3), margin = 0, radius = S(6),
+            bordersize = self.focus == idx and Size.border.thick or 0,
+            icon and HorizontalGroup:new{ align = "center", icon, HorizontalSpan:new{ width = S(4) }, tw } or tw })
+    end
+    put(TextWidget:new{ text = PdfView.caption(n, count), face = face, fgcolor = Blitbuffer.COLOR_DARK_GRAY })
+    if count > 1 then
+        put(HorizontalSpan:new{ width = S(10) })
+        ctl("\u{2039}", -1)
+        put(HorizontalSpan:new{ width = S(8) })
+        ctl("\u{203A}", 1)
+    end
+    -- (as wide as the page, a narrow one too, so ‹ › sit under its right edge)
+    local row_w = math.max(math.min(width, page_w:getSize().w), controls_w + S(120))
+    local row = HorizontalGroup:new{ align = "center",
+        TextWidget:new{ text = Sticky.ICONS.pdf .. "  ", face = Sticky.iconFace(16) },
+        TextWidget:new{ text = pdf.filename or _("PDF"), face = face, max_width = math.max(S(60), row_w - controls_w - S(40)) },
+    }
+    row[#row + 1] = HorizontalSpan:new{ width = math.max(S(8), row_w - row:getSize().w - controls_w) }
+    row[#row + 1] = controls
+    row:resetLayout() -- (measured before the last two were added)
+    return VerticalGroup:new{ align = "left", page_w, VerticalSpan:new{ width = S(6) }, row }
+end
+
+--- A link on a PDF's page in the note, tapped: another page of it turns to
+--- that page; a note of your Memos opens; a web or mail address shows as a
+--- QR code (Notes.followPdfLink).
+function NoteView:followPdfLink(pdf, target, count)
+    if target.kind == "page" then
+        if self.pdfview and self.pdfview:goTo(pdf.name or Memos.filePath(pdf), target.page, count) then self:refresh() end
+        return true
+    end
+    if target.kind == "memo" then
+        Notes.openLinkedNote(self.plugin, target.uid)
+        return true
+    end
+    Notes.followPdfLink(self.plugin, target)
+    return true
+end
+
 function NoteView:tappable(idx, widget)
     if not Touch.on() then return widget end
     local view = self
@@ -2837,6 +2980,21 @@ function NoteView:pickIndex(idx)
         self.focus = idx
         Notes.saveContent(self.plugin, self.memo)
         self:refresh()
+    elseif pick.pdf and pick.step then
+        -- ‹ › under a PDF: its page turns
+        if self.pdfview and self.pdfview:turn(pick.pdf.name or Memos.filePath(pick.pdf), pick.step, pick.count) then
+            if not Touch.on() then self.focus = idx end
+            self:refresh()
+        end
+    elseif pick.pdf then
+        -- the PDF's page: write on it there (or open the PDF where the Kindle can't draw)
+        if Notes.canMarkUp(self.plugin, self.memo, pick.pdf) then
+            Notes.writeOnPdf(self.plugin, self.memo, pick.pdf, pick.page, function()
+                if not self.closed then self:refresh() end
+            end)
+        else
+            Notes.openAttachment(self.plugin, pick.pdf)
+        end
     elseif pick.att then
         Notes.tapAttachment(self.plugin, self.memo, pick.att)
     elseif pick.tag then
@@ -2900,6 +3058,7 @@ end
 
 function NoteView:onClose()
     self.closed = true
+    if self.pdfview then self.pdfview:free(); self.pdfview = nil end
     UIManager:close(self, "full")
     Notes.reloadBoard(true)
     return true
@@ -3091,8 +3250,8 @@ end
 --- every page of the PDF (each made when it's first shown), the writing
 --- already on it brought back (downloaded first when it isn't on the Kindle).
 --- Done saves the pages written on straight to the note (Notes.saveWriting).
---- `page`: the page shown first (1).
-function Notes.writeOnPdf(plugin, memo, att, page)
+--- `page`: the page shown first (1); `after()`: run once the drawing screen closes.
+function Notes.writeOnPdf(plugin, memo, att, page, after)
     local PdfMarkup = require("gzreader_pdfmarkup")
     local written = {}
     for _n, a in pairs(PdfMarkup.written(att, memo.attachments)) do written[#written + 1] = a end
@@ -3120,8 +3279,11 @@ function Notes.writeOnPdf(plugin, memo, att, page)
                 sheet = { pdf = att, close = close,
                     open_link = function(target, screen) return Notes.followPdfLink(plugin, target, screen) end },
                 immich = Touch.on() and #require("gzreader_immichpick").sources(plugin) > 0 and plugin or nil,
-                on_done = function(res) Notes.saveWriting(plugin, memo, att, res) end,
-                on_cancel = function() end,
+                on_done = function(res)
+                    Notes.saveWriting(plugin, memo, att, res)
+                    if after then after() end
+                end,
+                on_cancel = function() if after then after() end end,
             }
         end)
     end)

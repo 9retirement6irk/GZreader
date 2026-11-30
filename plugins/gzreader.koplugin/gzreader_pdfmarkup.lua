@@ -188,6 +188,12 @@ function PdfMarkup.fit(w, h, max_side)
     return zoom, math.max(1, math.floor(w * zoom + 0.5)), math.max(1, math.floor(h * zoom + 0.5))
 end
 
+--- The zoom that fits a `w` × `h` page into `max_w` × `max_h`.
+function PdfMarkup.fitInto(w, h, max_w, max_h)
+    w, h = math.max(1, tonumber(w) or 1), math.max(1, tonumber(h) or 1)
+    return math.min(math.max(1, max_w) / w, math.max(1, max_h) / h)
+end
+
 --- A PNG's width, height and size in bytes (nil when it isn't one).
 function PdfMarkup.pngInfo(path)
     return require("gzreader_notepaper").pngSize(path)
@@ -260,9 +266,10 @@ function PdfMarkup.writePage(bb, png_path, bgr)
     return false
 end
 
---- Opens the PDF at `path`: { count, render(n, png_path, max_side) → w, h, colour | nil, err; close() },
---- or nil and why ("open", "password", "empty").
-function PdfMarkup.open(path)
+--- Opens the PDF at `path`: { count, render(n, png_path, max_side) → w, h, colour | nil, err;
+--- draw(n, max_w, max_h) → a picture of the page as big as fits | nil, err; links(n, server); close() },
+--- or nil and why ("open", "password", "empty"). `opts.grey`: drawn in greys (a grey Kindle's view).
+function PdfMarkup.open(path, opts)
     local ok, mupdf = pcall(require, "ffi/mupdf")
     if not ok or not mupdf then return nil, "open" end
     local okd, doc = pcall(mupdf.openDocument, path)
@@ -272,7 +279,9 @@ function PdfMarkup.open(path)
     local okc, count = pcall(function() return doc:getPages() end)
     if not okc or not count or count < 1 then pcall(doc.close, doc); return nil, "empty" end
     -- (in colour: MuPDF draws grey unless asked; see writePage)
-    pcall(function() if doc.setColorRendering then doc:setColorRendering(true) else doc.color = true end end)
+    if not (opts and opts.grey) then
+        pcall(function() if doc.setColorRendering then doc:setColorRendering(true) else doc.color = true end end)
+    end
     local DrawContext = require("ffi/drawcontext")
     local h = { count = count }
     function h.render(n, png_path, max_side)
@@ -290,6 +299,22 @@ function PdfMarkup.open(path)
         end)
         if not okr then return nil, tostring(w) end
         return w, ht, colour
+    end
+    --- page `n` drawn as big as fits `max_w` × `max_h` (a Blitbuffer, the caller frees it)
+    function h.draw(n, max_w, max_h)
+        local okd2, bb = pcall(function()
+            local page = doc:openPage(n)
+            local pw, ph = page:getSize(DrawContext.new())
+            local zoom = PdfMarkup.fitInto(pw, ph, max_w, max_h)
+            local dc = DrawContext.new()
+            dc:setZoom(zoom)
+            local w, ht = math.max(1, math.floor(pw * zoom)), math.max(1, math.floor(ph * zoom))
+            local drawn = page:draw_new(dc, w, ht, 0, 0)
+            page:close()
+            return drawn
+        end)
+        if not okd2 then return nil, tostring(bb) end
+        return bb
     end
     --- page `n`'s links (PdfMarkup.links; `server`: your Memos, for links to its notes); {} when it has none.
     function h.links(n, server)
