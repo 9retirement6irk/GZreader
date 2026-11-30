@@ -24,6 +24,16 @@ local function class()
 end
 local function stub(name, v) package.preload[name] = function() return v end end
 stub("gettext", function(t) return t end)
+-- (the note editor's names for Memos' blocks, as its block menu has them: the "/" list narrows on them)
+package.preload["gzreader_noteeditor"] = function()
+    local f = assert(io.open(PLUGIN .. "/gzreader_noteeditor.lua"))
+    local src = f:read("*a")
+    f:close()
+    local block = src:match("(NoteEditor%.BLOCK_LABELS = %b{}\nNoteEditor%.CALLOUT_LABELS = %b{})")
+    local env = { _ = function(t) return t end, NoteEditor = {} }
+    assert(load(block, "labels", "t", env))()
+    return env.NoteEditor
+end
 stub("ffi/blitbuffer", { COLOR_BLACK = 0, COLOR_WHITE = 1, COLOR_LIGHT_GRAY = 2, COLOR_DARK_GRAY = 3 })
 stub("device", { screen = { scaleBySize = function(_s, n) return n end, getHeight = function() return 1000 end,
     getWidth = function() return 600 end } })
@@ -407,13 +417,26 @@ do
     ticks = {}
     check(#asked == 1 and text(r) == "Plan/", "a / after words is just a /")
     r:delChar()
-    -- "/" on an empty line: the menu, as in Memos
+    -- "/" on an empty line: the blocks in a list under the line, the keyboard still up (no dialog)
     r:addChars("\n")
     r:addChars("/")
     for _i, fn in ipairs(ticks) do fn() end
     ticks = {}
-    check(#asked == 2 and asked[2].slash == true, "/ on an empty line: the block menu")
-    r:addBlock("quote", nil, true)
+    local st = r:slash()
+    check(#asked == 1 and st and #st.items == RE.SLASH_ROWS and st.items[1].id == "h1" and st.items[RE.SLASH_ROWS].id == "more" and r:slashRect(st) ~= nil,
+        "/ on an empty line: the blocks in a list under the line, in the note, the last row More blocks…; no dialog over the keyboard")
+    -- a tap on one: the / goes, the block comes in
+    local rect = r:slashRect(st)
+    local quote_k
+    for k, it in ipairs(st.items) do if it.id == "quote" then quote_k = k end end
+    local shown = quote_k and quote_k <= rect.n
+    if not shown then
+        -- (further down the list than it shows: narrowed to it by typing)
+        r:addChars("quo")
+        st, rect, quote_k = r:slash(), r:slashRect(), 1
+    end
+    r:onTapEdit(nil, ges(rect.x + 10, rect.y + rect.pad + (quote_k - 1) * rect.row_h + 5))
+    check(r.slash_at == nil and r:slash() == nil, "a block tapped in the list: it closes")
     r:addChars("Less is more")
     check(text(r) == "Plan\n\n> Less is more" and kinds(r) == "paragraph,raw",
         "Quote chosen: the / taken out, a quote typed into (" .. show(text(r)) .. ")")
@@ -424,12 +447,68 @@ do
     r:addBlock("callout", "NOTE")
     r:addChars("Read later")
     check(text(r) == "#### Plan\n\n> [!NOTE]\n> Read later\n\n> Less is more", "Callout after it: > [!NOTE] (" .. show(text(r)) .. ")")
-    -- closed without choosing: the / stays
+    -- More blocks…: the whole menu, the / kept
+    local rm = editor("", true)
+    local more_asked = {}
+    rm.editor.blockMenu = function(_e, o) more_asked[#more_asked + 1] = o or {} end
+    rm:addChars("/")
+    rm:slashPick(rm:slash().items[RE.SLASH_ROWS])
+    check(#more_asked == 1 and more_asked[1].slash == true and text(rm) == "/" and rm:slash() == nil, "More blocks…: the whole block menu, the / kept until one's chosen")
+    -- keep typing: the list narrows, Enter takes its first; no match, or a space, closes it and leaves what was typed
     local r2 = editor("", true)
-    r2.editor.blockMenu = function() end
+    r2.editor.blockMenu = function() asked[#asked + 1] = { r2 = true } end
     r2:addChars("/")
+    r2:addChars("h")
+    r2:addChars("e")
+    r2:addChars("a")
+    local narrowed = r2:slash()
+    local ids = {}
+    for _i, it in ipairs(narrowed and narrowed.items or {}) do ids[#ids + 1] = it.id end
+    check(table.concat(ids, " ") == "h1 h2 h3 h4", "/hea: the list narrowed to the headings (" .. table.concat(ids, " ") .. ")")
+    r2:addChars("\n")
+    check(block(r2, 1).kind == "heading" and block(r2, 1).level == 1 and #block(r2, 1).chars == 0 and r2:slash() == nil,
+        "Enter: its first, Heading 1, and the /hea gone")
+    local r3 = editor("", true)
+    r3:addChars("/")
+    r3:addChars("x")
+    r3:addChars("y")
+    r3:addChars("z")
+    check(r3:slash() == nil and text(r3) == "/xyz", "/xyz matches no block: the list closes and the words stay as typed")
+    local r4 = editor("", true)
+    r4:addChars("/")
+    r4:addChars(" ")
+    r4:addChars("and")
+    check(r4:slash() == nil and text(r4) == "/ and", "a space after the /: closed, typing goes on")
+    local r5 = editor("", true)
+    r5:addChars("/")
+    r5:delChar()
+    r5:addChars("x")
+    check(r5:slash() == nil and text(r5) == "x", "the / deleted: closed")
+    local r6 = editor("Above", true)
+    r6:addChars("\n")
+    r6:addChars("/")
+    r6.cur = at(r6, 1, 2)
+    check(r6:slash() == nil and text(r6) == "Above\n\n/", "the cursor moved away: closed, the / stays (as in Memos)")
+    -- a callout: its kind next, in the same list
+    local r7 = editor("", true)
+    r7:addChars("/")
+    r7:addChars("call")
+    r7:addChars("\n")
+    local kinds7 = r7:slash()
+    check(kinds7 and kinds7.callout and #kinds7.items == #require("gzreader_blocks").CALLOUTS and text(r7) == "/", "Callout: its kinds in the list")
+    r7:addChars("ti")
+    r7:addChars("\n")
+    r7:addChars("Bring water")
+    check(text(r7) == "> [!TIP]\n> Bring water", "…Tip: > [!TIP] (" .. show(text(r7)) .. ")")
+    -- a keyboard Kindle (no taps): the menu, as before
+    local r8 = editor("", true)
+    r8.editor.touch = false
+    local before = #asked
+    r8.editor.blockMenu = function(_e, o) asked[#asked + 1] = o or {} end
+    r8:addChars("/")
+    for _i, fn in ipairs(ticks) do fn() end
     ticks = {}
-    check(text(r2) == "/", "the menu closed without a choice: the / stays, as in Memos")
+    check(#asked == before + 1 and asked[#asked].slash == true and r8:slash() == nil, "a keyboard Kindle: the block menu (its letters choose), as before")
 end
 
 -- ------------------------------------------------------------ a long note scrolls
@@ -609,16 +688,16 @@ do
     end
     local before = width(row)
     local new, saved = HashKey.row(row, comma)
-    check(new and #new == 6 and new[3] == comma and new[4] == row[3] and new[5] == row[4] and new[6] == row[7],
-        "the letters' bottom row: ⌥ 🌐 , . space ⮠ (KOReader's own comma key; ← → go up to the bar)")
+    check(new and #new == 6 and new[3] == row[4] and new[4] == comma and new[5] == row[3] and new[6] == row[7],
+        "the letters' bottom row: ⌥ 🌐 space , . ⮠ (the comma and full stop right of the space bar; KOReader's own comma key; ← → go up to the bar)")
     check(new and width(new) == before, "…the space bar a key wider: the row as wide as before")
     HashKey.restore(row, saved)
     check(row[4].width == 3.0 and #row == 7, "…and KOReader's own row is left as it was")
     check(HashKey.row({ row[1], row[4], row[2] }) == nil, "a short row (a one-line box) isn't changed")
     local plain = HashKey.row(row)
-    check(plain and plain[3][1] == "," and plain[3].label == ",", "without KOReader's comma key to hand: a plain comma")
+    check(plain and plain[4][1] == "," and plain[4].label == ",", "without KOReader's comma key to hand: a plain comma")
     HashKey.restore(row, 3.0)
-    -- the bar on top: # ← ↑ ↓ →, shorter than a key, the keyboard taller by it
+    -- the bar on top: / # ← ↑ ↓ →, shorter than a key, the keyboard taller by it
     local function grp() local g = {}; function g:resetLayout() self.reset = true end; return g end
     package.loaded["ui/widget/horizontalgroup"] = { new = function(_s, o) local g = grp(); for k, v in pairs(o or {}) do g[k] = v end; return g end }
     package.loaded["ui/widget/horizontalspan"] = { new = function(_s, o) return { span = o.width } end }
@@ -633,8 +712,20 @@ do
     local ok = HashKey.addBar(kb, VK)
     local labels = {}
     for i, k in ipairs(made) do labels[i] = k.label end
-    check(ok and table.concat(labels, " ") == "# ← ↑ ↓ →" and made[1].key == "#" and made[2].keyboard == kb,
-        "a bar on top of the keyboard: # ← ↑ ↓ → (KOReader's keys: the arrows move the cursor, # types)")
+    check(ok and table.concat(labels, " ") == "/ # ← ↑ ↓ →" and made[1].key == "/" and made[2].key == "#" and made[2].keyboard == kb,
+        "a bar on top of the keyboard: / # ← ↑ ↓ → (KOReader's keys: the arrows move the cursor, / and # type)")
+    -- with emoji (a touch Kindle): ☺ last, after →
+    local made2 = {}
+    local VK2 = { new = function(_s, o) made2[#made2 + 1] = o; return o end }
+    local rows2 = grp()
+    local center2 = { dimen = { w = 590, h = 380 }, rows2 }
+    local kb2 = { KEYS = { 1, 2, 3, 4, 5 }, height = 400, key_padding = 2, padding = 3, layout = {}, gz_emoji_in_bar = true,
+        { { center2, getSize = function(f) return { w = 600, h = f[1].dimen.h + 10 } end } } }
+    HashKey.addBar(kb2, VK2)
+    local labels2 = {}
+    for i, k in ipairs(made2) do labels2[i] = k.label end
+    check(table.concat(labels2, " ") == "/ # ← ↑ ↓ → ☺" and type(made2[7].callback) == "function" and made2[7].hold_callback == nil,
+        "with emoji: ☺ at the bar's end, after → (a tap: the emoji keys)")
     local key_h = math.floor((400 - 6 * 2 - 6) / 5)
     check(made[1].height == HashKey.barHeight(key_h, 30) and made[1].height < key_h and made[1].height >= 30,
         "…slim: about half a key high (" .. tostring(made[1].height) .. " of " .. key_h .. ")")

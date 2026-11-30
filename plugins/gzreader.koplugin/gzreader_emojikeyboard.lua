@@ -1,6 +1,7 @@
 --[[--
 Emoji on the on-screen keyboard. A ☺ key sits beside ⌥ on the bottom row
-(the two share ⌥'s old width, so the space bar keeps its size). A tap on ☺ turns the
+(the two share ⌥'s old width, so the space bar keeps its size); writing a
+note, it's at the end of the bar on top instead, after → (gzreader_hashkey.lua). A tap on ☺ turns the
 keyboard itself into emoji, as Shift turns it to capitals:
 
   😀 😃 😄 😁 😆 😅 🤣 😂 🙂 🙃      three rows of emoji (a page of a kind)
@@ -278,6 +279,12 @@ function Emoji.press(kb, gz)
     end
 end
 
+--- ☺ on the note bar: the emoji keys, or (showing them) the letters again.
+function Emoji.toggle(kb)
+    if kb.gz_emoji_on then return Emoji.press(kb, { abc = true }) end
+    return Emoji.open(kb)
+end
+
 --- The emoji keyboard shown on `kb` (from the ☺ key).
 function Emoji.open(kb)
     kb.gz_emoji_on = true
@@ -295,6 +302,9 @@ end
 function Emoji.addKeys(kb, add, ...)
     local keys, layer = kb.KEYS, kb.keyboard_layer
     local emoji, with
+    -- (writing a note: ☺ is on the bar on top, on every page: HashKey.addBar)
+    local okH, HashKey = pcall(require, "gzreader_hashkey")
+    kb.gz_emoji_in_bar = (okH and HashKey.wants(kb.inputbox)) or nil
     if kb.gz_emoji_on and type(keys) == "table" and type(keys[1]) == "table" then
         local state = Emoji.state(kb)
         state.per = (#keys - 2) * #keys[1]
@@ -302,8 +312,10 @@ function Emoji.addKeys(kb, add, ...)
         kb.KEYS = emoji
     elseif (tonumber(layer) or 1) <= 2 then
         -- the letters only: the symbols' pages are ZenOS's own
-        with = Emoji.withKey(keys, kb.symbolmode_keys)
-        if with then kb.KEYS = with end
+        if not kb.gz_emoji_in_bar then
+            with = Emoji.withKey(keys, kb.symbolmode_keys)
+            if with then kb.KEYS = with end
+        end
     end
     local res = { pcall(add, kb, ...) }
     kb.KEYS = keys

@@ -21,7 +21,8 @@ On keyboard Kindles each note has a letter; Menu has the options on a Kindle 4.
 On touch Kindles the editor formats as you type, like Memos' web editor. A bar above the text has headings, bold, italic, lists, checklists and tags. Tap who can see the note (Private, Signed-in users, Public) in the title.
 
 - **Photos**: add pictures from Immich or Memos with **+ Photos**.
-- **Emoji**: the keyboard's **☺** key.
+- **Blocks**: type **/** on an empty line for a list of blocks under it (headings, lists, a to-do list, a quote, a callout, a table and more). Tap one, or keep typing: **/hea** narrows it to the headings, and Enter takes the first. Anything else just goes on typing.
+- **The keyboard** has a bar on top: **/**, **#** (for tags), the arrows and **☺** (emoji). The comma and full stop are right of the space bar.
 - **Quick note**: the quick panel's **Quick note** tile writes one from anywhere, even in a book.
 - **Drafts** are kept as you write. **Back** saves; **✕** asks first.
 
