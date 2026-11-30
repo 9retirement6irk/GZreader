@@ -27,397 +27,458 @@
   "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
 }
 </script>
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400;0,600;0,700;1,400&family=Patrick+Hand&display=swap" rel="stylesheet">
 <style>
   :root {
-    --paper: #f5f2ea; --card: #fffdf8; --ink: #1d1b17; --muted: #5d584e; --line: #dcd5c6; --accent: #1d1b17;
-    --shadow: 0 1px 2px rgba(0,0,0,.06), 0 6px 18px rgba(0,0,0,.06);
+    --page: #fbf4e6; --ink: #3a2a20; --muted: #6a5546; --card: #ffffff; --line: #e6d6bd;
+    --night: #3b2a22; --night-ink: #fbf0dc; --night-muted: #ecdcc2; --glow: #f2c98e;
+    --clay: #b4573a; --clay-ink: #8f3f22; --sage: #6f8c70; --honey: #c49a3c;
+    --cork: #c79a63; --frame: #8a5f3a;
+    --hand: "Patrick Hand", "Comic Sans MS", cursive;
+    --serif: Lora, Georgia, "Times New Roman", serif;
   }
   @media (prefers-color-scheme: dark) {
-    :root { --paper: #171614; --card: #201f1c; --ink: #ecebe6; --muted: #aaa598; --line: #37342e; --accent: #ecebe6;
-      --shadow: 0 1px 2px rgba(0,0,0,.4); }
-    .logo { filter: invert(1); }
+    :root { --page: #241a15; --ink: #f3e7d3; --muted: #cdb9a0; --card: #33251e; --line: #4a3a2f;
+      --night: #17100c; --clay-ink: #f0a07c; --cork: #8f6b44; --frame: #5c3e25; }
+    .logo-chip { background: #f3e7d3; }
   }
   * { box-sizing: border-box; }
-  body { margin: 0; background: var(--paper); color: var(--ink);
-    font: 17px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif; }
-  a { color: inherit; }
-  .wrap { max-width: 980px; margin: 0 auto; padding: 0 16px; }
-  header { text-align: center; padding: 56px 0 28px; }
-  .logo { width: 96px; height: auto; }
-  h1 { font: 700 44px/1.1 Georgia, "Times New Roman", serif; margin: 14px 0 6px; letter-spacing: -.5px; }
-  .tag { font-size: 20px; color: var(--muted); margin: 0 auto; max-width: 640px; }
-  .tag.sub { font-size: 16px; margin-top: 10px; }
-  .servers { padding-left: 20px; }
-  .servers li { margin: 6px 0; }
-  .cta { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; margin: 26px 0 0; }
-  .btn { display: inline-block; padding: 12px 20px; border-radius: 10px; text-decoration: none; font-weight: 600;
-    border: 1.5px solid var(--ink); }
-  .btn.primary { background: var(--ink); color: var(--paper); }
-  .shots { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin: 40px 0 8px; }
-  .shots figure { margin: 0; text-align: center; }
-  .shots img { width: 100%; height: auto; border: 1px solid var(--line); border-radius: 8px; background: #fff;
-    box-shadow: var(--shadow); }
-  .shots figcaption { font-size: 14px; color: var(--muted); margin-top: 6px; }
-  .catalog { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
-  .page { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px 16px; }
-  .page img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 6px; background: #fff; margin: 0 0 12px; }
-  .page h3 { margin: 0 0 4px; font-size: 18px; }
-  .page p { margin: 0; color: var(--muted); font-size: 15px; }
-  .page .dl { margin-top: 8px; color: var(--ink); }
-  .catalog-note { margin-bottom: 28px; }
-  h2 { font: 700 28px/1.2 Georgia, "Times New Roman", serif; margin: 48px 0 14px; }
-  .features { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; }
-  .feature { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; }
-  .feature h3 { margin: 0 0 4px; font-size: 18px; }
-  .feature p { margin: 0; color: var(--muted); font-size: 16px; }
-  table { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--line); border-radius: 12px;
-    overflow: hidden; font-size: 16px; }
-  th, td { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--line); vertical-align: top; }
-  tr:last-child td { border-bottom: 0; }
-  th { font-size: 14px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
-  code { font: 15px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--line); padding: 1px 5px; border-radius: 4px; white-space: nowrap; }
-  td code { white-space: normal; overflow-wrap: anywhere; }
-  ol { padding-left: 22px; } ol li { margin: 6px 0; }
-  .pill { display: inline-block; margin-top: 18px; padding: 7px 14px; border-radius: 999px; background: var(--card);
-    border: 1px solid var(--line); font-size: 15px; text-decoration: none; color: var(--muted); }
-  .pill:hover { color: var(--ink); border-color: var(--ink); }
-  .usb { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: 28px; align-items: center;
-    margin: 56px 0 8px; padding: 30px 32px; background: var(--card); border: 1px solid var(--line); border-radius: 16px;
-    box-shadow: var(--shadow); scroll-margin-top: 16px; }
-  .usb h2 { margin: 2px 0 10px; font-size: 32px; }
-  .eyebrow { margin: 0; font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
-  .lede { margin: 0 0 16px; font-size: 18px; color: var(--muted); }
-  .ways { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin: 0 0 14px; }
-  .ways h3 { margin: 0 0 4px; font-size: 16px; }
-  .ways ul { margin: 0; padding-left: 18px; font-size: 15px; color: var(--muted); }
-  .ways li { margin: 3px 0; }
-  .steps { counter-reset: s; list-style: none; padding: 0; margin: 14px 0 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
-  .steps li { counter-increment: s; margin: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; font-size: 15px; }
-  .steps li::before { content: counter(s); display: inline-grid; place-items: center; width: 22px; height: 22px; margin-right: 6px;
-    border-radius: 50%; background: var(--ink); color: var(--paper); font-size: 13px; font-weight: 700; }
-  .cta.left { justify-content: flex-start; margin-top: 18px; }
-  .fine { margin: 12px 0 0; font-size: 14px; color: var(--muted); }
-  .usb-art { width: 100%; height: auto; color: var(--ink); }
-  @media (max-width: 720px) {
-    .usb { grid-template-columns: 1fr; padding: 22px 18px; }
-    .usb-art { max-width: 260px; margin: 0 auto; order: -1; }
-    .usb h2 { font-size: 26px; }
-    .ways, .steps { grid-template-columns: 1fr; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; background: var(--page); color: var(--ink); font: 18px/1.6 var(--serif); }
+  a { color: var(--clay-ink); }
+  a:hover { text-decoration-thickness: 2px; }
+  img { max-width: 100%; }
+  .wrap { max-width: 1160px; margin: 0 auto; padding: 0 20px; }
+  h1, h2, h3 { line-height: 1.15; }
+  h2 { font-size: clamp(30px, 4vw, 40px); margin: 0 0 8px; text-align: center; }
+  .hand { font-family: var(--hand); font-size: 24px; color: var(--clay-ink); text-align: center; margin: 0; }
+  .lede { text-align: center; color: var(--muted); max-width: 38em; margin: 0 auto 30px; }
+  section { padding: 72px 0 28px; }
+  .btn { display: inline-flex; align-items: center; min-height: 50px; padding: 0 26px; border-radius: 999px;
+    font-weight: 600; text-decoration: none; font-size: 18px; }
+  .btn.solid { background: var(--glow); color: #3b2a22; }
+  .btn.clay { background: var(--clay); color: #fff; }
+  .btn.ring { color: var(--night-ink); box-shadow: inset 0 0 0 2px var(--glow); }
+  .btn:focus-visible, button:focus-visible, .strip:focus-visible { outline: 3px solid var(--honey); outline-offset: 3px; }
+
+  /* the lamp-lit hero */
+  .lamp { background: radial-gradient(ellipse 55% 70% at 80% 15%, rgba(255,214,150,.5), rgba(255,214,150,0) 70%), var(--night);
+    color: var(--night-ink); overflow: hidden; }
+  .lamp a { color: var(--night-ink); }
+  .top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 22px 0 0; }
+  .brand { display: flex; align-items: center; gap: 12px; text-decoration: none; font-weight: 700; font-size: 24px; }
+  .logo-chip { background: var(--night-ink); border-radius: 50%; padding: 5px; width: 42px; height: 42px; }
+  .top nav { display: flex; flex-wrap: wrap; gap: 2px; font-size: 17px; }
+  .top nav a { padding: 10px 12px; }
+  .hero { display: flex; flex-wrap: wrap; gap: 30px; align-items: flex-end; padding-top: 40px; }
+  .hero-text { flex: 1 1 420px; min-width: 0; padding-bottom: 64px; }
+  .hero-text .hand { text-align: left; color: var(--glow); font-size: 26px; }
+  .hero h1 { margin: 6px 0 0; font-size: clamp(38px, 6vw, 58px); }
+  .hero p.sub { margin: 20px 0 0; font-size: 20px; color: var(--night-muted); max-width: 32em; }
+  .hero .cta { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 28px; }
+  .still { flex: 0 1 500px; min-width: 280px; position: relative; height: 460px; margin: 0 auto; }
+  .still .desk { position: absolute; left: 20px; right: 10px; bottom: 0; height: 28px; background: #6a4632; border-radius: 3px 3px 0 0; }
+  .still .book { position: absolute; border-radius: 3px; box-shadow: inset 0 -4px 0 rgba(0,0,0,.15); }
+  .still figure { position: absolute; left: 58px; bottom: 120px; margin: 0; width: 210px; background: #ebe6da; padding: 15px 13px 32px;
+    border-radius: 12px; transform: rotate(-5deg); box-shadow: 0 16px 28px rgba(0,0,0,.45); }
+  .still figure img { display: block; width: 100%; height: auto; border: 1px solid #a49e90; }
+  .still svg { position: absolute; right: 24px; bottom: 28px; }
+  .knit { height: 24px; background-color: var(--clay);
+    background-image: repeating-linear-gradient(45deg, rgba(255,255,255,.09) 0 4px, transparent 4px 8px),
+      repeating-linear-gradient(-45deg, rgba(0,0,0,.09) 0 4px, transparent 4px 8px); }
+
+  /* snapshots: a device picker and a strip of polaroids */
+  .picker { margin: 0 auto 28px; display: flex; flex-wrap: wrap; justify-content: center; gap: 14px 30px; max-width: 1060px; }
+  .pgroup { display: flex; align-items: center; gap: 10px; }
+  .plabel { font: 22px/1.1 var(--hand); color: var(--clay-ink); white-space: nowrap; }
+  .plabel small { display: block; font-size: 15px; color: var(--muted); }
+  .pgroup ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+  .picker button { min-height: 44px; padding: 0 16px; border-radius: 999px; border: 2px solid var(--line); background: var(--card);
+    color: var(--ink); font: 600 16px var(--serif); cursor: pointer; white-space: nowrap; }
+  .picker button[aria-pressed="true"] { background: var(--clay); border-color: var(--clay); color: #fff; }
+  .strip-box { position: relative; }
+  .strip { display: flex; gap: 34px; overflow-x: auto; scroll-snap-type: x mandatory; padding: 34px 40px 40px;
+    scrollbar-width: thin; scrollbar-color: var(--clay) transparent; }
+  .strip figure { position: relative; flex: 0 0 auto; scroll-snap-align: center; margin: 0; background: #fff; padding: 12px 12px 48px;
+    box-shadow: 0 14px 22px -12px rgba(60,30,0,.5); }
+  .strip figure:nth-child(3n+1) { transform: rotate(-2deg); }
+  .strip figure:nth-child(3n+2) { transform: rotate(1.5deg); margin-top: 16px; }
+  .strip figure:nth-child(3n) { transform: rotate(-1deg); }
+  .strip figure::before { content: ""; position: absolute; top: -12px; left: 50%; width: 90px; height: 24px; margin-left: -45px;
+    background: rgba(214,190,140,.75); transform: rotate(-3deg); box-shadow: 0 1px 2px rgba(0,0,0,.15); }
+  .strip img { display: block; height: min(420px, 62vh); width: auto; background: #fff; }
+  .strip figcaption { position: absolute; left: 0; right: 0; bottom: 10px; text-align: center; font: 21px var(--hand); color: #3a2a20; }
+  .nudge { position: absolute; top: 50%; margin-top: -24px; width: 48px; height: 48px; border-radius: 50%; border: 0; cursor: pointer;
+    background: var(--night); color: var(--night-ink); box-shadow: 0 6px 14px rgba(0,0,0,.3); display: flex; align-items: center; justify-content: center; z-index: 1; }
+  .nudge.prev { left: -6px; } .nudge.next { right: -6px; }
+  .nudge[disabled] { opacity: .3; cursor: default; }
+  .facts { max-width: 760px; margin: 6px auto 0; background: var(--card); border-radius: 14px; padding: 22px 26px;
+    box-shadow: 0 10px 22px -16px rgba(60,30,0,.5); border: 1px solid var(--line); }
+  .facts h3 { margin: 0; font-size: 24px; }
+  .facts .sub { margin: 2px 0 12px; color: var(--muted); font-size: 16px; }
+  .facts dl { margin: 0; display: grid; grid-template-columns: minmax(0, 8em) minmax(0, 1fr); font-size: 16px; }
+  .facts dt, .facts dd { padding: 7px 0; border-top: 1px dashed var(--line); }
+  .facts dt { font-weight: 600; }
+  .facts dd { margin: 0; }
+  .facts dd.no { color: var(--muted); }
+  .facts .more { margin: 12px 0 0; font-size: 16px; }
+
+  /* the cork board */
+  .cork { background-color: var(--cork); border: 14px solid var(--frame); border-radius: 10px; padding: 34px 28px 38px;
+    background-image: radial-gradient(rgba(90,55,20,.28) 1px, transparent 1.6px), radial-gradient(rgba(255,235,200,.2) 1px, transparent 1.4px);
+    background-size: 7px 7px, 11px 11px; background-position: 0 0, 3px 5px; box-shadow: inset 0 0 18px rgba(60,30,0,.35); }
+  .notes { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 26px; }
+  .notes li { position: relative; padding: 26px 20px 20px; color: #3a2a20; box-shadow: 0 10px 14px -8px rgba(0,0,0,.4); }
+  .notes li::before { content: ""; position: absolute; top: 8px; left: 50%; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%;
+    background: var(--pin, #c0392b); box-shadow: inset -2px -2px 0 rgba(0,0,0,.25); }
+  .notes li:nth-child(4n+1) { background: #fff8d8; transform: rotate(-1.4deg); }
+  .notes li:nth-child(4n+2) { background: #e3f0e1; transform: rotate(1.1deg); --pin: #2e6da4; }
+  .notes li:nth-child(4n+3) { background: #fde3d4; transform: rotate(-.8deg); --pin: #2a7a4a; }
+  .notes li:nth-child(4n) { background: #e6e9f5; transform: rotate(1.4deg); --pin: #c47f1a; }
+  .notes h3 { margin: 0 0 6px; font-size: 20px; }
+  .notes p { margin: 0; font: 19px/1.35 var(--hand); }
+  .board-foot { text-align: center; margin: 22px 0 0; }
+
+  /* the servers, as a notepad list */
+  .pad { max-width: 760px; margin: 0 auto; background: var(--card); border-radius: 6px; padding: 22px 30px 26px 58px; position: relative; background-position: 0 22px;
+    box-shadow: 0 14px 26px -18px rgba(60,30,0,.55); border: 1px solid var(--line);
+    background-image: repeating-linear-gradient(180deg, transparent 0 37px, rgba(120,150,190,.25) 37px 38px); }
+  .pad::before { content: ""; position: absolute; left: 40px; top: 0; bottom: 0; width: 2px; background: rgba(200,80,70,.45); }
+  .pad dl { margin: 0; display: grid; grid-template-columns: minmax(0, 12em) minmax(0, 1fr); font-size: 17px; line-height: 38px; }
+  .pad dt { font-weight: 600; }
+  .pad dd { margin: 0; color: var(--muted); }
+  .pad p { margin: 10px 0 0; font: 20px var(--hand); color: var(--clay-ink); }
+
+  /* USB sync */
+  .usb { background: var(--card); border-radius: 18px; padding: 34px; border: 1px solid var(--line); box-shadow: 0 14px 28px -20px rgba(60,30,0,.5); }
+  .usb h2, .usb .hand, .usb .lede { text-align: left; margin-left: 0; }
+  .ways { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 18px; margin: 18px 0; }
+  .ways div { background: var(--page); border-radius: 12px; padding: 16px 20px; }
+  .ways h3 { margin: 0 0 6px; font-size: 19px; }
+  .ways ul { margin: 0; padding-left: 20px; font-size: 16px; }
+  .steps3 { margin: 0 0 18px; padding-left: 22px; }
+  .fine { font-size: 15px; color: var(--muted); }
+
+  /* install */
+  .kettle { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 20px; }
+  .kettle li { background: var(--card); border-radius: 18px; padding: 22px; border: 1px solid var(--line); box-shadow: 0 10px 22px -16px rgba(60,30,0,.5); }
+  .kettle .n { display: inline-flex; width: 44px; height: 44px; border-radius: 50%; align-items: center; justify-content: center;
+    font-weight: 700; font-size: 20px; color: #fff; background: var(--clay); }
+  .kettle li:nth-child(2) .n { background: var(--sage); }
+  .kettle li:nth-child(3) .n { background: var(--honey); color: #3a2a20; }
+  .kettle li:nth-child(4) .n { background: var(--night); color: var(--night-ink); }
+  .kettle h3 { margin: 12px 0 4px; font-size: 20px; }
+  .kettle p { margin: 0; font-size: 16px; color: var(--muted); }
+  .recipe { max-width: 820px; margin: 34px auto 0; background: var(--card); border-radius: 6px; padding: 24px 28px;
+    border: 1px solid var(--line); box-shadow: 0 14px 26px -18px rgba(60,30,0,.55); }
+  .recipe h3 { margin: 0 0 8px; font: 26px var(--hand); color: var(--clay-ink); }
+  .table-box { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 16px; }
+  th, td { text-align: left; padding: 9px 8px; border-top: 1px dashed var(--line); vertical-align: top; }
+  th { font-weight: 600; }
+  code { font-size: 15px; }
+  td code { white-space: nowrap; }
+  .center { text-align: center; }
+  footer { margin-top: 70px; padding: 34px 0 44px; font-size: 15px; color: var(--night-muted); }
+  footer .wrap { display: flex; flex-wrap: wrap; gap: 18px; justify-content: space-between; }
+  footer p { margin: 0; flex: 1 1 420px; }
+  footer nav { display: flex; flex-wrap: wrap; gap: 18px; }
+  footer a { color: var(--glow); }
+  @media (max-width: 640px) {
+    body { font-size: 17px; }
+    .picker { display: grid; gap: 16px; max-width: 420px; }
+    .pgroup { display: grid; grid-template-columns: 4.6em minmax(0, 1fr); align-items: start; gap: 10px; }
+    .plabel { padding-top: 10px; }
+    .pgroup ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .picker button { width: 100%; padding: 0 10px; font-size: 15px; }
+    section { padding-top: 54px; }
+    .still { height: 380px; min-width: 0; flex-basis: 100%; }
+    .still figure { width: 170px; left: 24px; }
+    .still svg { right: 0; width: 120px; }
+    .strip { padding: 30px 18px 34px; gap: 22px; }
+    .strip img { height: min(360px, 56vh); }
+    .nudge { display: none; }
+    .cork { border-width: 10px; padding: 24px 16px 28px; }
+    .pad { padding-left: 46px; }
+    .pad::before { left: 30px; }
+    .pad dl { grid-template-columns: 1fr; line-height: 1.5; }
+    .pad dt { margin-top: 8px; }
+    .usb { padding: 24px 20px; }
   }
-  /* the model picker: each device's own screens and what it can do */
-  .models { margin: 40px 0 8px; padding: 24px 24px 26px; background: var(--card); border: 1px solid var(--line);
-    border-radius: 16px; box-shadow: var(--shadow); scroll-margin-top: 16px; }
-  .models h2 { margin: 2px 0 6px; }
-  .models .lede { margin-bottom: 14px; }
-  .picker { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 18px; padding: 0; list-style: none; }
-  .picker button { font: inherit; font-size: 15px; padding: 7px 13px; border-radius: 999px; cursor: pointer;
-    background: transparent; color: var(--ink); border: 1.5px solid var(--line); }
-  .picker button:hover { border-color: var(--ink); }
-  .picker button[aria-pressed="true"] { background: var(--ink); color: var(--paper); border-color: var(--ink); }
-  .picker button:focus-visible { outline: 3px solid var(--muted); outline-offset: 2px; }
-  .picker .test { font-size: 12px; opacity: .75; }
-  .model-body { display: grid; grid-template-columns: minmax(0, 2.2fr) minmax(0, 1fr); gap: 22px; align-items: start; }
-  .model-shots { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin: 0; }
-  .model-shots figure { margin: 0; text-align: center; }
-  .model-shots img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 6px;
-    background: #fff; box-shadow: var(--shadow); }
-  .model-shots figcaption { font-size: 14px; color: var(--muted); margin-top: 6px; }
-  .model-facts h3 { margin: 0 0 2px; font-size: 20px; }
-  .model-facts .sub { margin: 0 0 12px; color: var(--muted); font-size: 15px; }
-  .model-facts dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; font-size: 15px; }
-  .model-facts dt { font-weight: 600; }
-  .model-facts dd { margin: 0; color: var(--muted); }
-  .model-facts .no { opacity: .7; }
-  .model-facts .more { margin: 14px 0 0; font-size: 15px; }
-  @media (max-width: 720px) {
-    .models { padding: 18px 14px 20px; }
-    .model-body { grid-template-columns: 1fr; }
-    .model-facts { order: -1; }
-    .model-shots { grid-template-columns: repeat(2, 1fr); }
-  }
-  footer { margin: 56px 0 40px; padding-top: 18px; border-top: 1px solid var(--line); color: var(--muted); font-size: 15px; }
-  @media (max-width: 720px) {
-    h1 { font-size: 34px; }
-    .tag { font-size: 18px; }
-    .shots { grid-template-columns: repeat(2, 1fr); }
-    .catalog { grid-template-columns: 1fr; }
-    .page img { max-width: 320px; margin: 0 auto 12px; }
-    .features { grid-template-columns: 1fr; }
-    table { font-size: 15px; }
-  }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
 </style>
 </head>
 <body>
-<div class="wrap">
-  <header>
-    <img class="logo" src="gzreader-logo.svg" alt="GZreader logo" width="96" height="96">
-    <h1>GZreader</h1>
-    <p class="tag">Your <strong>self-hosted library</strong> on a <strong>Kindle</strong>.</p>
-    <p class="tag sub">Books from Grimmory or BookOrbit, notes from Memos, music from Plex, photos from Immich, your calendars and
-      Home Assistant: the servers you run yourself, on Kindles from the Kindle 2 to the Scribe, on Kobos and on the first Nooks.</p>
-    <div class="cta">
-      <a class="btn primary" href="https://github.com/9retirement6irk/GZreader/releases/latest">Download the latest release</a>
-      <a class="btn" href="https://github.com/9retirement6irk/GZreader">Source on GitHub</a>
-      <a class="btn" href="https://github.com/9retirement6irk/GZreader/wiki">Wiki</a>
-    </div>
-    <a class="pill" href="#sync">New: no Wi‑Fi? The Kindle 2 and DX sync through your computer →</a>
-  </header>
 
-  <section class="shots" aria-label="Screenshots">
-    <figure><img src="screenshots/home.png" alt="GZreader's Home screen on a Kindle 3: the book being read and the shelf" width="600" height="800" loading="lazy"><figcaption>Home</figcaption></figure>
-    <figure><img src="screenshots/downloads-shelf.png" alt="Downloaded books standing on shelves, with the audiobook walkman and the CD player" width="600" height="800" loading="lazy"><figcaption>Downloads on shelves</figcaption></figure>
-    <figure><img src="screenshots/cd-player.png" alt="An album from Plex playing in the CD player" width="600" height="800" loading="lazy"><figcaption>Music from Plex</figcaption></figure>
-    <figure><img src="screenshots/notes-board.png" alt="Memos notes as sticky notes" width="600" height="800" loading="lazy"><figcaption>Notes from Memos</figcaption></figure>
-  </section>
-
-  <section class="models" id="devices" aria-labelledby="devices-title">
-    <p class="eyebrow">Kindle · Kobo · Nook</p>
-    <h2 id="devices-title">See it on your device</h2>
-    <p class="lede">Pick a model to see GZreader on its own screen, at its own size, and what it can do there.
-      Taken in GZreader's emulator, which runs each device's real KOReader programs, with a demo library.</p>
-    <ul class="picker" id="model-picker" aria-label="Device"></ul>
-    <div class="model-body">
-      <div class="model-shots" id="model-shots" aria-live="polite">
-        <noscript>
-          <figure><img src="screenshots/models/k3/home.png" alt="Home on a Kindle Keyboard" loading="lazy"><figcaption>Home (Kindle Keyboard)</figcaption></figure>
-          <figure><img src="screenshots/models/k3/catalog.png" alt="The Catalog on a Kindle Keyboard" loading="lazy"><figcaption>The Catalog</figcaption></figure>
-          <figure><img src="screenshots/models/k3/notes.png" alt="Notes on a Kindle Keyboard" loading="lazy"><figcaption>Notes</figcaption></figure>
-        </noscript>
-      </div>
-      <div class="model-facts" id="model-facts"></div>
-    </div>
-  </section>
-
-  <h2>What it is</h2>
-  <p>GZreader is <a href="https://github.com/koreader/koreader">KOReader</a> trimmed down to reading, with the
-    <a href="https://github.com/xZenLabs/zen-os">ZenOS</a> interface and built-in connections to the servers a self-hoster already runs. It runs on e-readers from the Kindle 2 and Nook 1 to the Scribe:
-    jailbroken Kindles, from the Kindle 2 and Kindle Keyboard to the Paperwhite and the Kindle Scribe with its pen,
-    and, as test builds, Kobos (no jailbreak: NickelMenu or KFMon starts it) and rooted Nooks: the Nook 1st Edition and the Nook Simple Touch.</p>
-
-  <h2 id="servers">Your servers, on an e-reader</h2>
-  <p>It began as a reader for a Grimmory library (the name is Grimmory + ZenOS + KOReader); it now works just as well with BookOrbit, and has grown past books.
-    Each connection is optional: without any of them it's still a reader you can send books to from your browser.</p>
-  <ul class="servers">
-    <li><strong><a href="https://grimmory.org">Grimmory</a></strong> (formerly BookLore) or <strong><a href="https://github.com/bookorbit/bookorbit">BookOrbit</a></strong>, your book server: browse and download your books and audiobooks; your place, bookmarks, highlights, notes and ratings stay in sync. With BookOrbit you can also request books it doesn't have yet.</li>
-    <li><strong><a href="https://usememos.com">Memos</a></strong>: sticky notes, a rich text editor, drawings and a journal.</li>
-    <li><strong>Plex</strong>: music, and audiobooks from a Plex library.</li>
-    <li><strong><a href="https://immich.app">Immich</a></strong>: your photos as the sleep screen and wallpaper, and in notes.</li>
-    <li><strong>CalDAV and calendar links</strong> (Nextcloud, Radicale, any .ics link): your calendars.</li>
-    <li><strong><a href="https://www.home-assistant.io">Home Assistant</a></strong>: lights, switches and the weather on the House tab.</li>
-    <li><strong><a href="https://mealie.io">Mealie</a></strong>: your recipes, as a recipe box on the Recipes tab.</li>
-    <li><strong>A <a href="https://github.com/9retirement6irk/GZreader/wiki/Device-Hub">GZreader hub</a></strong> of your own: every device in the house gets its sign-ins, daily paper and games from it, locked so the hub can't read them.</li>
-  </ul>
-  <p>Your books, notes and photos stay between the e-reader and your own servers. Diagnostic reports go to the developer only when you choose to send them.</p>
-
-  <h2 id="catalog">One Catalog: books, audiobooks and music</h2>
-  <p>The Catalog tab has three pages: swipe between them, or use the page-turn keys. Each is laid out like a shop,
-    and anything you pick downloads in the background while you keep browsing or reading.</p>
-  <div class="catalog">
-    <div class="page">
-      <img src="screenshots/catalog-books.png" alt="The Books page: Continue reading and Recently added on display ledges, then a bookcase of lists" width="600" height="800" loading="lazy">
-      <h3>Books</h3>
-      <p>Your Grimmory or BookOrbit library: Continue reading, Recently added, All books, libraries, shelves, authors, series and search.</p>
-      <p class="dl"><strong>Download</strong> or <strong>Download &amp; open</strong>. Your place, bookmarks, highlights and ratings stay in sync.</p>
-    </div>
-    <div class="page">
-      <img src="screenshots/catalog-audiobooks.png" alt="The Audiobooks page: Continue listening and Recently added, then All audiobooks, Authors, Shelves, Series" width="600" height="800" loading="lazy">
-      <h3>Audiobooks</h3>
-      <p>Grimmory's or BookOrbit's audiobooks (or a Plex audiobook library): Continue listening, Recently added, authors, shelves and series.</p>
-      <p class="dl"><strong>Download &amp; listen</strong> opens a cassette walkman. Your place is kept, and synced with your book server.</p>
-    </div>
-    <div class="page">
-      <img src="screenshots/catalog-music.png" alt="The Music page: Plex albums as CD cases on Recently played and Recently added, then Playlists, Albums, Artists" width="600" height="800" loading="lazy">
-      <h3>Music</h3>
-      <p>Your Plex music: Recently played, Recently added, playlists, albums and artists, as CD cases.</p>
-      <p class="dl"><strong>Download for offline</strong>, or <strong>Play</strong> and it starts as soon as the first track is in, in a portable CD player.</p>
-    </div>
-  </div>
-  <p class="fine catalog-note">Audiobooks and Music are on Kindles with a speaker or headphone jack (Kindle 2, 3, DX, Touch) or with Bluetooth (Scribe, Paperwhite 5 and newer…); the others have the Books page.</p>
-
-  <div class="features">
-    <div class="feature"><h3>Reading, synced with your book server</h3><p>KOReader's reader for EPUB, PDF, MOBI, CBZ and more. Your place, bookmarks, highlights, notes and ratings go both ways with Grimmory or BookOrbit, and your books stand on shelves on the Kindle.</p></div>
-    <div class="feature"><h3>Set up and send books from your browser</h3><p>Scan a QR code or type the Kindle's address and a PIN. One page connects everything, single sign-on included, and sends books from your phone or computer straight to the Kindle.</p></div>
-    <div class="feature"><h3>Notes</h3><p>Your Memos notes as sticky notes, written in a rich text editor like Memos' own: headings, bold, lists and checklists, formatted as you type.</p></div>
-    <div class="feature"><h3>Calendars</h3><p>CalDAV accounts and calendar links (Proton, Google, Outlook…) as an agenda, day, week or month.</p></div>
-    <div class="feature"><h3>Audiobooks and music</h3><p>A cassette walkman for audiobooks, with chapters and a sleep timer, and a CD player for Plex albums and playlists, played while you read. On Kindles with a speaker or headphone jack, or through Bluetooth headphones on the Scribe and newer Kindles.</p></div>
-    <div class="feature"><h3>Drawing notes</h3><p>Full drawing on touch and pen Kindles: a finger, or the Scribe's pen with pressure and an eraser button. Pens, pencil, highlighter, zoom, pages and notepaper. Drawings go to Memos as Memos' own, and ones made in Memos open on the Kindle.</p></div>
-    <div class="feature"><h3>Ornaments</h3><p>Plants, a clock, a model ship, a pumpkin in season, or your own pictures stand where the shelves have room, on an oak, walnut or plain plank. Pick them on tiles with a preview of your shelf.</p></div>
-    <div class="feature"><h3>House</h3><p>Your Home Assistant rooms on a tab: lights (and their dimmers), switches, thermostats, locks, garage doors and scenes, straight over your Wi‑Fi.</p></div>
-    <div class="feature"><h3>Read aloud</h3><p>On the Kindle 2, 3, DX and Touch, and through Bluetooth on the Scribe and newer Kindles: books read in the Kindle's own voice, the sentence highlighted and pages turning by themselves.</p></div>
-    <div class="feature"><h3>Daily paper</h3><p>The news from feeds you choose, as a small newspaper on Home's shelf each morning, readable all day offline. With your own AI key, an edition of short summaries.</p></div>
-    <div class="feature"><h3>Game board</h3><p>Crossword, word search, scramble, maze, Bingo, Mosaic and Mancala, on themes from your own books, the season, the dictionary or today's paper, with achievements. In colour on a Colorsoft.</p></div>
-    <div class="feature"><h3>AI while reading</h3><p>With your own AI key: select text to have it explained, a dictionary that reads the sentence, a story guide of who's who so far, and flashcards with a quiz. Only what you ask about is sent.</p></div>
-    <div class="feature"><h3>Friends' reading stats</h3><p>Reading stats from your book server across all your devices, and with BookOrbit, the reading of friends who share theirs.</p></div>
-    <div class="feature"><h3>Recipes</h3><p>Your Mealie recipes as a recipe box: search, categories, and ingredients you can cross off while you cook. Add a recipe from the e-reader.</p></div>
-    <div class="feature"><h3>Device hub</h3><p>Run a small server of your own: every GZreader in the house signs in from it, and keeps the daily paper and games the same.</p></div>
-    <div class="feature"><h3>Made for e-ink</h3><p>Wi‑Fi only when needed, few screen flashes on older Kindles, a built-in English dictionary and updates from GitHub.</p></div>
-  </div>
-
-  <section class="usb" id="sync" aria-labelledby="sync-title">
-    <div class="usb-text">
-      <p class="eyebrow">Kindle 2 · Kindle DX · no Wi‑Fi needed</p>
-      <h2 id="sync-title">Make your Wi‑Fi‑less Kindle feel connected</h2>
-      <p class="lede">The Kindle 2 and DX never had Wi‑Fi. GZreader keeps them in step anyway: plug the Kindle into
-        your computer, open the sync page in Chrome or Edge and press Sync. Everything travels both ways.</p>
-      <div class="ways">
-        <div>
-          <h3>Kindle → your servers</h3>
-          <ul>
-            <li>Where you are in every book</li>
-            <li>Bookmarks, highlights and notes</li>
-            <li>Reading time and ratings, for Grimmory's stats (with BookOrbit, not yet)</li>
-            <li>Notes you wrote or ticked, to Memos</li>
-          </ul>
-        </div>
-        <div>
-          <h3>Your servers → Kindle</h3>
-          <ul>
-            <li>Books and audiobooks you chose, on the Kindle or on the page</li>
-            <li>Albums and playlists from Plex</li>
-            <li>Your Memos notes and calendars</li>
-            <li>The daily paper, made from your feeds</li>
-            <li>A copy of your library, with covers, to browse offline</li>
-            <li>GZreader updates</li>
-          </ul>
+<div class="lamp" id="top">
+  <div class="wrap">
+    <header class="top">
+      <a class="brand" href="#top"><img class="logo-chip" src="gzreader-logo.svg" alt="" width="42" height="42">GZreader</a>
+      <nav aria-label="Main">
+        <a href="#devices">Snapshots</a>
+        <a href="#inside">What's inside</a>
+        <a href="#sync">No Wi‑Fi?</a>
+        <a href="#install">Install</a>
+        <a href="https://github.com/9retirement6irk/GZreader/wiki">Guide</a>
+      </nav>
+    </header>
+    <div class="hero">
+      <div class="hero-text">
+        <p class="hand">Curl up with your own library</p>
+        <h1>Your books, notes and music, on an old Kindle.</h1>
+        <p class="sub">GZreader is a cosy reader for the servers you already run: your books and audiobooks, notes, music,
+          photos, calendars, recipes and home. On Kindles from the Kindle 2 to the Scribe, and on Kobos and the first Nooks.
+          Every connection is optional, and it's free.</p>
+        <div class="cta">
+          <a class="btn solid" href="https://github.com/9retirement6irk/GZreader/releases/latest">Download GZreader</a>
+          <a class="btn ring" href="https://github.com/9retirement6irk/GZreader/wiki/Installing">How to install</a>
         </div>
       </div>
-      <ol class="steps">
-        <li><strong>Exit GZreader</strong> and plug the Kindle in.</li>
-        <li><strong>Open the sync page</strong>, choose the Kindle's drive, enter its PIN.</li>
-        <li><strong>Press Sync</strong>, eject, start GZreader.</li>
-      </ol>
-      <div class="cta left">
-        <a class="btn primary" href="sync/">Open the sync page</a>
-        <a class="btn" href="https://github.com/9retirement6irk/GZreader/wiki/Sync-with-a-Computer">How it works</a>
+      <div class="still" aria-hidden="true">
+        <div class="desk"></div>
+        <div class="book" style="left: 30px; bottom: 28px; width: 250px; height: 34px; background: #7d9a7e"></div>
+        <div class="book" style="left: 40px; bottom: 62px; width: 226px; height: 28px; background: #c46a3f"></div>
+        <div class="book" style="left: 34px; bottom: 90px; width: 240px; height: 30px; background: #e3c48c"></div>
+        <figure><img src="screenshots/models/k3/home.png" alt="" width="600" height="800"></figure>
+        <svg width="150" height="190" viewBox="0 0 150 190" fill="none">
+          <path d="M52 70c-6-14 8-20 2-34M76 64c-6-14 8-20 2-34M100 70c-6-14 8-20 2-34" stroke="#f2e2c6" stroke-width="3" stroke-linecap="round" opacity=".7"/>
+          <path d="M30 88h100v62c0 18-14 30-30 30H60c-16 0-30-12-30-30z" fill="#fbf0dc"/>
+          <path d="M130 104h6c10 0 14 8 14 16s-4 16-14 16h-8" stroke="#fbf0dc" stroke-width="8" stroke-linecap="round"/>
+          <path d="M30 112h100" stroke="#c46a3f" stroke-width="10"/>
+        </svg>
       </div>
-      <p class="fine">Runs in your browser: it talks only to your own servers and writes to the Kindle. Sign-ins are kept
-        on the Kindle, encrypted with its PIN, so any computer can sync it. Any Kindle can sync this way too.
-        <a href="sync/?test">Try it with a pretend Kindle</a>.</p>
     </div>
-    <svg class="usb-art" viewBox="0 0 320 300" role="img" aria-label="An e-reader with a keyboard joined by a USB cable to a laptop, arrows going both ways">
-      <g fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">
-        <!-- the e-reader -->
-        <rect x="18" y="30" width="112" height="196" rx="10"/>
-        <rect x="32" y="46" width="84" height="104" rx="2"/>
-        <path d="M44 66h60M44 80h60M44 94h60M44 108h44" stroke-width="2"/>
-        <g stroke-width="1.6">
-          <path d="M32 166h84M32 180h84M32 194h84"/>
-          <path d="M44 162v36M58 162v36M72 162v36M86 162v36M100 162v36"/>
-        </g>
-        <rect x="56" y="206" width="36" height="10" rx="2" stroke-width="2"/>
-        <!-- the cable -->
-        <path d="M74 226v34c0 12 10 20 22 20h96c14 0 22-8 22-20v-60" stroke-width="3"/>
-        <rect x="68" y="224" width="12" height="10" rx="1.5" fill="currentColor"/>
-        <rect x="208" y="190" width="12" height="12" rx="1.5" fill="currentColor"/>
-        <!-- the laptop -->
-        <rect x="172" y="70" width="128" height="88" rx="6"/>
-        <rect x="184" y="82" width="104" height="64" rx="2" stroke-width="2"/>
-        <path d="M158 170h156l-12 16H170z"/>
-        <path d="M200 102h52M200 114h70M200 126h40" stroke-width="2"/>
-        <!-- both ways -->
-        <path d="M140 92h22m-8-7 8 7-8 7" stroke-width="2.5"/>
-        <path d="M162 120h-22m8-7-8 7 8 7" stroke-width="2.5"/>
-      </g>
-    </svg>
-  </section>
-
-  <h2>Which package</h2>
-  <table>
-    <thead><tr><th>Device</th><th>Package</th></tr></thead>
-    <tbody>
-      <tr><td>Kindle 2, Kindle Keyboard (3), DX</td><td><a href="https://github.com/9retirement6irk/GZreader/wiki/Install-Kindle-Legacy"><code>gzreader-kindle-legacy</code></a></td></tr>
-      <tr><td>Kindle 4, Kindle Touch</td><td><a href="https://github.com/9retirement6irk/GZreader/wiki/Install-Kindle"><code>gzreader-kindle</code></a></td></tr>
-      <tr><td>Firmware 5.16.3 or newer: Paperwhite 3 and later, Kindle Scribe, Kindle 2019–2024, Oasis, Colorsoft</td><td><a href="https://github.com/9retirement6irk/GZreader/wiki/Install-Kindle-HF"><code>gzreader-kindlehf</code></a></td></tr>
-      <tr><td>Paperwhite 2 and newer on firmware 5.16.2 or older</td><td><a href="https://github.com/9retirement6irk/GZreader/wiki/Install-Kindle-PW2"><code>gzreader-kindlepw2</code></a></td></tr>
-      <tr><td>Kobos (Touch to Clara Colour, Libra Colour, Sage, Elipsa) — test build</td><td><a href="https://github.com/9retirement6irk/GZreader/wiki/Install-Kobo"><code>gzreader-kobo</code></a></td></tr>
-      <tr><td>Nook 1st Edition (2009, with the colour touchscreen) — test build</td><td><a href="https://github.com/9retirement6irk/GZreader/wiki/Install-Nook-1st-Edition"><code>gzreader-nook-1st-edition</code></a></td></tr>
-      <tr><td>Nook Simple Touch, with or without GlowLight — test build</td><td><a href="https://github.com/9retirement6irk/GZreader/wiki/Install-Nook-Simple-Touch"><code>gzreader-nook</code></a></td></tr>
-    </tbody>
-  </table>
-  <p class="fine">Each package is for those devices only; the name links to its install steps.
-    Which have been tested: <a href="https://github.com/9retirement6irk/GZreader/wiki/Device-Compatibility">device compatibility</a>.</p>
-
-  <h2>Install</h2>
-  <ol>
-    <li>Jailbreak the Kindle (and install KUAL on the Kindle 2, 3, DX, 4 and Touch), or root the Nook:
-      <a href="https://github.com/9retirement6irk/GZreader/wiki/Jailbreaking-and-Rooting">jailbreaking and rooting</a>.
-      A Kobo needs neither, only <a href="https://pgaskin.net/NickelMenu/">NickelMenu</a> or KFMon.</li>
-    <li>Download your package from the <a href="https://github.com/9retirement6irk/GZreader/releases/latest">latest release</a>.</li>
-    <li>Kindles: unzip it and copy its folders to the top of the Kindle's USB drive, then eject.
-      Kobos: unzip it onto the Kobo's drive, with <a href="https://github.com/9retirement6irk/GZreader/wiki/Install-Kobo">NickelMenu or KFMon</a> installed.
-      Nooks: unzip it and copy it to the Nook with adb (<a href="https://github.com/9retirement6irk/GZreader/wiki/Install-Nook-1st-Edition">1st Edition</a>,
-      <a href="https://github.com/9retirement6irk/GZreader/wiki/Install-Nook-Simple-Touch">Simple Touch</a>).</li>
-    <li>Start GZreader from KUAL, from the GZreader item on a touch Kindle's home screen, from NickelMenu or KFMon on a Kobo, or from its icon on the Nook 1st Edition. The setup guide shows a QR code
-      (on a Kindle 2 or DX, how to <a href="#sync">sync with your computer</a> instead).</li>
-  </ol>
-
-  <footer>
-    GZreader is free software, built on KOReader (AGPL-3.0) and ZenOS.
-    Grimmory, BookOrbit, Kindle and other names belong to their owners; GZreader isn't affiliated with Amazon or the Grimmory or BookOrbit projects.
-    · <a href="https://github.com/9retirement6irk/GZreader">github.com/9retirement6irk/GZreader</a>
-  </footer>
+  </div>
 </div>
+<div class="knit" aria-hidden="true"></div>
+
+<main>
+  <section id="devices" aria-labelledby="devices-title">
+    <div class="wrap">
+      <p class="hand">Pick your device</p>
+      <h2 id="devices-title">A few snapshots</h2>
+      <p class="lede">Choose a Kindle, Kobo or Nook to see GZreader on its own screen, then scroll through.
+        Taken in GZreader's emulator, which runs each device's real KOReader programs, with a demo library.</p>
+      <div class="picker" id="model-picker" role="group" aria-label="Device"></div>
+      <div class="strip-box">
+        <button class="nudge prev" type="button" id="strip-prev" aria-label="Previous snapshots">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+        </button>
+        <div class="strip" id="model-shots" tabindex="0" role="region" aria-label="Snapshots" aria-live="polite">
+          <noscript>
+            <figure><img src="screenshots/models/k3/home.png" alt="Home on a Kindle Keyboard" width="600" height="800" loading="lazy"><figcaption>Home</figcaption></figure>
+            <figure><img src="screenshots/models/k3/paper.png" alt="The daily paper on a Kindle Keyboard" width="600" height="800" loading="lazy"><figcaption>The daily paper</figcaption></figure>
+            <figure><img src="screenshots/models/k3/games.png" alt="The game board on a Kindle Keyboard" width="600" height="800" loading="lazy"><figcaption>The game board</figcaption></figure>
+            <figure><img src="screenshots/models/k3/catalog.png" alt="The Catalog on a Kindle Keyboard" width="600" height="800" loading="lazy"><figcaption>The Catalog</figcaption></figure>
+          </noscript>
+        </div>
+        <button class="nudge next" type="button" id="strip-next" aria-label="More snapshots">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+        </button>
+      </div>
+      <div class="facts" id="model-facts"></div>
+    </div>
+  </section>
+
+  <section id="inside" aria-labelledby="inside-title">
+    <div class="wrap">
+      <p class="hand">Pinned up by the window</p>
+      <h2 id="inside-title">What's inside</h2>
+      <p class="lede">Everything is optional: turn on what you use, and the rest stays out of the way.</p>
+      <div class="cork">
+        <ul class="notes">
+          <li><h3>Your books, in sync</h3><p>Grimmory or BookOrbit. Your place, highlights and notes follow you to every device.</p></li>
+          <li><h3>The daily paper</h3><p>News from feeds you choose, folded on Home's shelf every morning. Readable offline.</p></li>
+          <li><h3>The game board</h3><p>Crossword, word search, scramble, maze, Bingo, Mosaic and Mancala, on words from your own books.</p></li>
+          <li><h3>Audiobooks &amp; music</h3><p>A cassette walkman, a CD player for Plex, and books read aloud in the Kindle's voice.</p></li>
+          <li><h3>Notes &amp; drawing</h3><p>Your Memos notes, a journal, and drawing with a finger or the Scribe's pen.</p></li>
+          <li><h3>House &amp; recipes</h3><p>Switch the lamp off from Home Assistant. Read the soup recipe from Mealie.</p></li>
+          <li><h3>AI while reading</h3><p>“Who was that again?” Explain a passage, a story guide, flashcards. Your own key.</p></li>
+          <li><h3>A hub for the house</h3><p>Run one small server and every reader at home signs itself in, games and paper too.</p></li>
+        </ul>
+      </div>
+      <p class="board-foot"><a href="https://github.com/9retirement6irk/GZreader/wiki/Feature-Overview">Everything it does →</a></p>
+    </div>
+  </section>
+
+  <section id="servers" aria-labelledby="servers-title">
+    <div class="wrap">
+      <p class="hand">Works with what you already run</p>
+      <h2 id="servers-title">Your servers, on an e-reader</h2>
+      <p class="lede">Connect them from your phone by scanning one QR code. With none at all, it's still a lovely reader you can send books to.</p>
+      <div class="pad">
+        <dl>
+          <dt><a href="https://grimmory.org">Grimmory</a> or <a href="https://github.com/bookorbit/bookorbit">BookOrbit</a></dt><dd>books, audiobooks, your place and highlights</dd>
+          <dt><a href="https://usememos.com">Memos</a></dt><dd>notes, drawings and a journal</dd>
+          <dt>Plex</dt><dd>music and audiobooks</dd>
+          <dt><a href="https://immich.app">Immich</a></dt><dd>your photos on the sleep screen</dd>
+          <dt>Calendars</dt><dd>calendar links and CalDAV</dd>
+          <dt><a href="https://www.home-assistant.io">Home Assistant</a></dt><dd>lights, locks and the weather</dd>
+          <dt><a href="https://mealie.io">Mealie</a></dt><dd>a recipe box for the kitchen</dd>
+          <dt><a href="https://github.com/9retirement6irk/GZreader/wiki/Device-Hub">A GZreader hub</a></dt><dd>sign-ins, paper and games for every device</dd>
+        </dl>
+        <p>Your books, notes and photos stay between your e-reader and your own servers.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="sync" aria-labelledby="sync-title">
+    <div class="wrap">
+      <div class="usb">
+        <p class="hand">Kindle 2 · Kindle DX · no Wi‑Fi needed</p>
+        <h2 id="sync-title">No Wi‑Fi? Sync over USB</h2>
+        <p class="lede">The Kindle 2 and DX never had Wi‑Fi. Plug the Kindle into your computer, open the sync page in Chrome or Edge,
+          and press Sync. Everything travels both ways.</p>
+        <div class="ways">
+          <div>
+            <h3>Kindle → your servers</h3>
+            <ul>
+              <li>Where you are in every book</li>
+              <li>Bookmarks, highlights and notes</li>
+              <li>Reading time and ratings, for Grimmory's stats</li>
+              <li>Notes you wrote or ticked, to Memos</li>
+            </ul>
+          </div>
+          <div>
+            <h3>Your servers → Kindle</h3>
+            <ul>
+              <li>Books and audiobooks you chose</li>
+              <li>Albums and playlists from Plex</li>
+              <li>Your Memos notes and calendars</li>
+              <li>The daily paper, made from your feeds</li>
+              <li>A copy of your library, with covers, to browse offline</li>
+              <li>GZreader updates</li>
+            </ul>
+          </div>
+        </div>
+        <ol class="steps3">
+          <li><strong>Connect to computer</strong> from the Kindle's quick panel, and plug it in.</li>
+          <li><strong>Open the sync page</strong>, choose the Kindle's drive, enter its PIN.</li>
+          <li><strong>Press Sync</strong>, then eject.</li>
+        </ol>
+        <p><a class="btn clay" href="sync/">Open the sync page</a></p>
+        <p class="fine">It runs in your browser and talks only to your own servers. Sign-ins are kept on the Kindle, locked with its PIN,
+          so any computer can sync it. <a href="sync/?test">Try it with a pretend Kindle</a> · <a href="https://github.com/9retirement6irk/GZreader/wiki/Sync-with-a-Computer">How it works</a></p>
+      </div>
+    </div>
+  </section>
+
+  <section id="install" aria-labelledby="install-title">
+    <div class="wrap">
+      <p class="hand">Settle in</p>
+      <h2 id="install-title">Four steps, then put the kettle on</h2>
+      <p class="lede"><a href="https://github.com/9retirement6irk/GZreader/wiki/Device-Compatibility">Will it run on my device?</a></p>
+      <ol class="kettle">
+        <li><span class="n" aria-hidden="true">1</span><h3>Jailbreak it</h3>
+          <p>The Kindle, or root a Nook (<a href="https://github.com/9retirement6irk/GZreader/wiki/Jailbreaking-and-Rooting">how</a>). A Kobo needs only <a href="https://pgaskin.net/NickelMenu/">NickelMenu</a>.</p></li>
+        <li><span class="n" aria-hidden="true">2</span><h3>Download</h3>
+          <p>The package for your device (below), from the <a href="https://github.com/9retirement6irk/GZreader/releases/latest">latest release</a>.</p></li>
+        <li><span class="n" aria-hidden="true">3</span><h3>Copy it over</h3>
+          <p>Unzip it onto the device's drive and eject. Nooks: copy it with adb.</p></li>
+        <li><span class="n" aria-hidden="true">4</span><h3>Scan and settle in</h3>
+          <p>Start GZreader and scan its QR code with your phone to connect everything.</p></li>
+      </ol>
+      <div class="recipe">
+        <h3>Which package?</h3>
+        <div class="table-box">
+          <table>
+            <thead><tr><th scope="col">Device</th><th scope="col">Package</th></tr></thead>
+            <tbody>
+              <tr><td>Kindle 2, Kindle Keyboard (3), DX</td><td><a href="https://github.com/9retirement6irk/GZreader/wiki/Install-Kindle-Legacy"><code>gzreader-kindle-legacy</code></a></td></tr>
+              <tr><td>Kindle 4, Kindle Touch</td><td><a href="https://github.com/9retirement6irk/GZreader/wiki/Install-Kindle"><code>gzreader-kindle</code></a></td></tr>
+              <tr><td>Firmware 5.16.3 or newer: Paperwhite 3 and later, Scribe, Kindle 2019–2024, Oasis, Colorsoft</td><td><a href="https://github.com/9retirement6irk/GZreader/wiki/Install-Kindle-HF"><code>gzreader-kindlehf</code></a></td></tr>
+              <tr><td>Paperwhite 2 and newer on firmware 5.16.2 or older</td><td><a href="https://github.com/9retirement6irk/GZreader/wiki/Install-Kindle-PW2"><code>gzreader-kindlepw2</code></a></td></tr>
+              <tr><td>Kobos (test build)</td><td><a href="https://github.com/9retirement6irk/GZreader/wiki/Install-Kobo"><code>gzreader-kobo</code></a></td></tr>
+              <tr><td>Nook 1st Edition (test build)</td><td><a href="https://github.com/9retirement6irk/GZreader/wiki/Install-Nook-1st-Edition"><code>gzreader-nook-1st-edition</code></a></td></tr>
+              <tr><td>Nook Simple Touch (test build)</td><td><a href="https://github.com/9retirement6irk/GZreader/wiki/Install-Nook-Simple-Touch"><code>gzreader-nook</code></a></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <p class="center" style="margin-top: 34px"><a class="btn clay" href="https://github.com/9retirement6irk/GZreader/releases/latest">Download GZreader</a></p>
+    </div>
+  </section>
+</main>
+
+<footer class="lamp">
+  <div class="wrap">
+    <p>GZreader is free software (AGPL-3.0), built on <a href="https://github.com/koreader/koreader">KOReader</a> and
+      <a href="https://github.com/xZenLabs/zen-os">ZenOS</a>. All emojis designed by <a href="https://openmoji.org/">OpenMoji</a> – the
+      open-source emoji and icon project. License: CC BY-SA 4.0. Grimmory, BookOrbit, Kindle and other names belong to their owners;
+      GZreader isn't affiliated with Amazon or the Grimmory or BookOrbit projects.</p>
+    <nav aria-label="Footer">
+      <a href="https://github.com/9retirement6irk/GZreader">GitHub</a>
+      <a href="https://github.com/9retirement6irk/GZreader/wiki">Guide</a>
+      <a href="https://github.com/9retirement6irk/GZreader/blob/main/plugins/gzreader.koplugin/gzreader_changelog.lua">What's new</a>
+      <a href="sync/">Sync page</a>
+    </nav>
+  </div>
+</footer>
 <script>
-// The model picker (#devices): each model's screenshots (screenshots/models/<id>/,
-// made by tools/gzreader/emulator/model_shots.sh) and what it can do (from the
-// wiki's Device-Compatibility page). #device=<id> in the address picks one.
+// The device picker (#devices): each model's screenshots (screenshots/models/<id>/,
+// made by tools/gzreader/emulator/model_shots.sh) in a strip you scroll through,
+// and what it can do (from the wiki's Device-Compatibility page).
+// #device=<id> in the address picks one.
 (function () {
   var WIKI = "https://github.com/9retirement6irk/GZreader/wiki/";
-  var CAPTIONS = { home: "Home", reading: "Reading", panel: "The quick panel in a book", catalog: "The Catalog: Books",
-    notes: "Notes from Memos", settings: "Settings", drawing: "Drawing" };
+  var CAPTIONS = { home: "Home", reading: "Reading", panel: "The quick panel", catalog: "The Catalog",
+    notes: "Notes from Memos", paper: "The daily paper", games: "The game board", settings: "Settings", drawing: "Drawing" };
   var MODELS = [
     { id: "k3", name: "Kindle Keyboard", year: "2010", also: "the Kindle 2 is the same, without Wi‑Fi", w: 600, h: 800,
-      shots: ["home", "reading", "panel", "catalog", "notes", "settings"],
+      shots: ["home", "paper", "games", "catalog", "reading", "panel", "notes", "settings"],
       use: "Keyboard and 5-way: every item has a letter key", screen: "600 × 800, 16 greys", wifi: "Yes",
       audio: "Audiobooks and music, on the speaker or headphones", aloud: "Yes, in the Kindle's voice (Shift + Sym)",
       draw: null, pkg: "kindle-legacy", page: "Install-Kindle-Legacy", tested: "On a real Kindle and in the emulator" },
     { id: "dx", name: "Kindle DX", year: "2009", also: "and the DX Graphite", w: 824, h: 1200,
-      shots: ["home", "reading", "panel", "catalog", "settings"],
+      shots: ["home", "paper", "games", "catalog", "reading", "panel", "settings"],
       captions: { catalog: "No Wi‑Fi: the Catalog, notes and calendars come with a sync" },
       use: "Keyboard and 5-way: every item has a letter key", screen: "824 × 1200, 16 greys",
       wifi: "None: it syncs through your computer over USB", wifiLink: "#sync",
       audio: "Audiobooks and music, on the speaker or headphones", aloud: "Yes, in the Kindle's voice (Shift + Sym)",
       draw: null, pkg: "kindle-legacy", page: "Install-Kindle-Legacy", tested: "On a real DX and in the emulator" },
     { id: "k4", name: "Kindle 4", year: "2011", w: 600, h: 800,
-      shots: ["home", "reading", "panel", "catalog", "notes", "settings"],
+      shots: ["home", "paper", "games", "catalog", "reading", "panel", "notes", "settings"],
       use: "The 5-way and Menu", screen: "600 × 800, 16 greys", wifi: "Yes",
       audio: null, aloud: null, draw: null, pkg: "kindle", page: "Install-Kindle", tested: "On a real Kindle and in the emulator" },
     { id: "kt", name: "Kindle Touch", year: "2011", w: 600, h: 800,
-      shots: ["home", "reading", "panel", "catalog", "notes", "settings", "drawing"],
+      shots: ["home", "paper", "games", "catalog", "reading", "panel", "notes", "drawing", "settings"],
       use: "Touch: tap, swipe, swipe down for the quick panel", screen: "600 × 800", wifi: "Yes",
       audio: "Audiobooks and music, on the speaker or headphones", aloud: "Yes, in the Kindle's voice (Listen in the quick panel)",
       draw: "With a finger", pkg: "kindle", page: "Install-Kindle", tested: "On a real Kindle and in the emulator" },
     { id: "pw3", name: "Paperwhite 3", year: "2015", also: "and other touch Kindles", w: 1072, h: 1448,
-      shots: ["home", "reading", "panel", "catalog", "notes", "settings", "drawing"],
+      shots: ["home", "paper", "games", "catalog", "reading", "panel", "notes", "drawing", "settings"],
       use: "Touch", screen: "1072 × 1448, 300 dpi", wifi: "Yes", audio: null, aloud: null,
       draw: "With a finger", pkg: "kindlepw2 or kindlehf (by firmware)", page: "Install-Kindle-HF", tested: "On a real Kindle and in the emulator" },
     { id: "scribe", name: "Kindle Scribe", year: "2022", also: "the Colorsoft Kindles add colour where it means something", w: 1860, h: 2480,
-      shots: ["home", "reading", "panel", "catalog", "notes", "settings", "drawing"],
+      shots: ["home", "paper", "games", "catalog", "reading", "panel", "notes", "drawing", "settings"],
       use: "Touch and the pen: pressure, the side button erases, your hand can rest on the screen", screen: "1860 × 2480, 300 dpi", wifi: "Yes",
       audio: "Audiobooks and music, through Bluetooth headphones or a speaker", aloud: "Yes, Amazon's voice through Bluetooth",
       draw: "With the pen", pkg: "kindlehf", page: "Install-Kindle-HF", tested: "On a real Scribe and in the emulator" },
     { id: "libra", name: "Kobo Libra 2", year: "2021", test: true, also: "and other Kobos", w: 1264, h: 1680,
-      shots: ["home", "reading", "panel", "catalog", "notes", "settings", "drawing"],
+      shots: ["home", "paper", "games", "catalog", "reading", "panel", "notes", "drawing", "settings"],
       use: "Touch and page keys", screen: "1264 × 1680, 300 dpi, light and warmth", wifi: "Yes",
       audio: null, audioWhy: "No: Kobos have no speaker", aloud: null,
       draw: "With a finger", pkg: "kobo", page: "Install-Kobo", tested: "In the emulator only" },
     { id: "condor", name: "Kobo Elipsa 2E", year: "2023", test: true, also: "and the Sage, Elipsa and Libra Colour with a pen", w: 1404, h: 1872,
-      shots: ["home", "reading", "panel", "catalog", "notes", "settings", "drawing"],
+      shots: ["home", "paper", "games", "catalog", "reading", "panel", "notes", "drawing", "settings"],
       use: "Touch and the Kobo Stylus: pressure, your hand can rest on the screen", screen: "1404 × 1872, 300 dpi", wifi: "Yes",
       audio: null, audioWhy: "No: Kobos have no speaker", aloud: null,
       draw: "With the pen", pkg: "kobo", page: "Install-Kobo", tested: "In the emulator only" },
     { id: "nook", name: "Nook 1st Edition", year: "2009", test: true, w: 600, h: 800,
-      shots: ["home", "reading", "panel", "catalog", "notes", "settings"],
+      shots: ["home", "paper", "games", "catalog", "reading", "panel", "notes", "settings"],
       use: "The colour touchscreen's buttons and keyboard", screen: "600 × 800 e-ink, and a 480 × 144 colour touchscreen", wifi: "Yes",
       audio: null, audioWhy: "Not yet", aloud: null, draw: null,
       pkg: "nook-1st-edition", page: "Install-Nook-1st-Edition", tested: "On a real Nook and in the emulator" },
     { id: "nst", name: "Nook Simple Touch", year: "2011", test: true, also: "with or without GlowLight", w: 600, h: 800,
-      shots: ["home", "reading", "panel", "catalog", "notes", "settings", "drawing"],
+      shots: ["home", "paper", "games", "catalog", "reading", "panel", "notes", "drawing", "settings"],
       use: "Touch", screen: "600 × 800", wifi: "Yes", audio: null, aloud: null,
       draw: "With a finger", pkg: "nook", page: "Install-Nook-Simple-Touch", tested: "In the emulator only" }
   ];
   var picker = document.getElementById("model-picker"), shots = document.getElementById("model-shots"),
-    facts = document.getElementById("model-facts");
+    facts = document.getElementById("model-facts"), prev = document.getElementById("strip-prev"), next = document.getElementById("strip-next");
   if (!picker || !shots || !facts) return;
   function el(tag, attrs, kids) {
     var e = document.createElement(tag);
@@ -431,6 +492,21 @@
     if (value && link) dd.appendChild(el("a", { href: link, text: value })); else dd.textContent = value || "—";
     dl.appendChild(el("dt", { text: term })); dl.appendChild(dd);
   }
+  // the arrows: a strip's width at a time, greyed at either end
+  function arrows() {
+    if (!prev || !next) return;
+    prev.disabled = shots.scrollLeft <= 4;
+    next.disabled = shots.scrollLeft + shots.clientWidth >= shots.scrollWidth - 4;
+  }
+  function nudge(dir) { shots.scrollBy({ left: dir * Math.max(240, shots.clientWidth * 0.8), behavior: "smooth" }); }
+  if (prev) prev.addEventListener("click", function () { nudge(-1); });
+  if (next) next.addEventListener("click", function () { nudge(1); });
+  shots.addEventListener("scroll", arrows, { passive: true });
+  window.addEventListener("resize", arrows);
+  shots.addEventListener("keydown", function (e) {
+    if (e.key === "ArrowRight") { nudge(1); e.preventDefault(); }
+    if (e.key === "ArrowLeft") { nudge(-1); e.preventDefault(); }
+  });
   function show(id, push) {
     var m = byId(id) || MODELS[0];
     Array.prototype.forEach.call(picker.querySelectorAll("button"), function (b) {
@@ -439,11 +515,13 @@
     shots.textContent = "";
     m.shots.forEach(function (s) {
       var cap = (m.captions && m.captions[s]) || CAPTIONS[s] + (s === "drawing" && m.draw ? " (" + m.draw.toLowerCase() + ")" : "");
-      shots.appendChild(el("figure", {}, [
-        el("img", { src: "screenshots/models/" + m.id + "/" + s + ".png", alt: CAPTIONS[s] + " on a " + m.name,
-          width: String(m.w), height: String(m.h), loading: "lazy" }),
-        el("figcaption", { text: cap })]));
+      var img = el("img", { src: "screenshots/models/" + m.id + "/" + s + ".png", alt: CAPTIONS[s] + " on a " + m.name,
+        width: String(m.w), height: String(m.h), loading: "lazy" });
+      img.addEventListener("load", arrows);
+      shots.appendChild(el("figure", {}, [img, el("figcaption", { text: cap })]));
     });
+    shots.scrollLeft = 0;
+    arrows();
     facts.textContent = "";
     facts.appendChild(el("h3", { text: m.name + (m.test ? " (test build)" : "") }));
     facts.appendChild(el("p", { "class": "sub", text: m.year + (m.also ? " · " + m.also : "") }));
@@ -460,17 +538,28 @@
     facts.appendChild(el("p", { "class": "more" }, [el("a", { href: WIKI + "Device-Compatibility", text: "Every device compared →" })]));
     if (push && window.history && history.replaceState) history.replaceState(null, "", "#device=" + m.id);
   }
-  MODELS.forEach(function (m) {
-    var b = el("button", { type: "button", "data-model": m.id, "aria-pressed": "false" }, [m.name]);
-    if (m.test) { b.appendChild(document.createTextNode(" ")); b.appendChild(el("span", { "class": "test", text: "test" })); }
-    b.addEventListener("click", function () { show(m.id, true); });
-    picker.appendChild(el("li", {}, [b]));
+  // grouped by maker, with short names (the card under the snapshots gives the full one)
+  var GROUPS = [
+    { name: "Kindle", ids: { k3: "Keyboard", dx: "DX", k4: "Kindle 4", kt: "Touch", pw3: "Paperwhite 3", scribe: "Scribe" } },
+    { name: "Kobo", test: true, ids: { libra: "Libra 2", condor: "Elipsa 2E" } },
+    { name: "Nook", test: true, ids: { nook: "1st Edition", nst: "Simple Touch" } }
+  ];
+  GROUPS.forEach(function (g) {
+    var list = el("ul", { "aria-label": g.name + (g.test ? " (test builds)" : "") });
+    MODELS.forEach(function (m) {
+      if (!g.ids[m.id]) return;
+      var b = el("button", { type: "button", "data-model": m.id, "aria-pressed": "false", "aria-label": m.name }, [g.ids[m.id]]);
+      b.addEventListener("click", function () { show(m.id, true); });
+      list.appendChild(el("li", {}, [b]));
+    });
+    var label = el("span", { "class": "plabel", "aria-hidden": "true" }, [g.name]);
+    if (g.test) label.appendChild(el("small", { text: "test build" }));
+    picker.appendChild(el("div", { "class": "pgroup" }, [label, list]));
   });
   function wanted() { return (location.hash.match(/^#device=([\w-]+)$/) || [])[1]; }
   var want = wanted();
   show(want || "k3", false);
   if (want) document.getElementById("devices").scrollIntoView();
-  // (a link to another model on this page: only the address's #device= changes)
   window.addEventListener("hashchange", function () { var w = wanted(); if (w) show(w, false); });
   window.GZModels = { show: show, models: MODELS };
 })();
