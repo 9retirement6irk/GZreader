@@ -4,8 +4,8 @@ Question-and-answer cards your AI service makes from what you're reading, kept i
 
 You need an AI key ([how](Setup-Page-and-Connections#ai)).
 
-- **From a chapter**: in a book, quick panel → **Flashcards** → **Make new flashcards…**, then how many (5, 10, 15 or 20).
-- **A quiz from a chapter**: **Flashcards** → **Make a new quiz…**, then how many. Each question comes with three wrong answers to choose from, kept in the note as a task list (`- [x]` right, `- [ ] wrong`). Check them, then **Save**, or **Save and start** to take the quiz right away.
+- **From a book**: in a book, quick panel → **Flashcards** → **Make new flashcards…**. Choose **This chapter** or **The whole book** (the start of each chapter is sent), and how many: 5 to 50, or **Other…** for up to 100. More than 25 are asked for 25 at a time.
+- **A quiz from a book**: **Flashcards** → **Make a new quiz…**, with the same choices. Each question comes with three wrong answers to choose from, kept in the note as a task list (`- [x]` right, `- [ ] wrong`). Check them, then **Save**, or **Save and start** to take the quiz right away.
 - Without an AI key, these two say where to add one.
 - **From selected text**: select text, then **Flashcards (AI)** in the selection menu (under **More**). Five cards are made.
 

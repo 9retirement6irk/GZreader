@@ -15703,6 +15703,22 @@ print("Flashcards: cards made by the AI service, kept in Memos, and a quiz")
     check(ch and ch.part == "Loomings" and ch.cut == true and #ch.text <= Cards.MAX_TEXT and ch.text:find("Call me Ishmael.\n\nSome", 1, true) and ch.pages == 5,
         "this chapter's text: from its first page to the next chapter, spaces tidied, cut to " .. Cards.MAX_TEXT .. " bytes")
     check(Cards.chapter({ paging = {}, document = {} }) == nil, "a PDF: no chapter text")
+    -- the whole book: the start of each chapter (the contents' top level), MAX_BOOK shared out
+    local bui = { rolling = true, document = { getPageCount = function() return 100 end, getPageXPointer = function(_d, p) return "/page/" .. p end,
+        getTextFromXPointers = function(_d, a, _b) return (a .. " words. "):rep(3000) end },
+        toc = { fillToc = function() end, toc = { { depth = 1, xpointer = "/ch1", title = "One" }, { depth = 2, xpointer = "/ch1.1" },
+            { depth = 1, xpointer = "/ch2", title = "Two" }, { depth = 1, xpointer = "/ch3", title = "Three" } } } }
+    local book = Cards.book(bui)
+    check(book and book.whole and book.chapters == 3 and book.cut and #book.text <= Cards.MAX_BOOK + 100
+        and book.text:find("[One]\n/ch1 words.", 1, true) and book.text:find("[Three]\n/ch3 words.", 1, true) and not book.text:find("/ch1.1 words", 1, true),
+        "the whole book: the start of each of its 3 chapters, " .. Cards.MAX_BOOK .. " bytes shared out")
+    bui.toc.toc = {}
+    local parts = Cards.book(bui)
+    check(parts and parts.chapters == 10 and parts.text:find("/page/1 words", 1, true) and parts.text:find("/page/91 words", 1, true), "…no contents: ten even parts of its pages")
+    check(Cards.book({ paging = {}, document = {} }) == nil, "…a PDF: none")
+    local wq = Cards.question("Moby-Dick", nil, nil, "text", 30, false, { "Who?", "Where?" }, true)
+    check(wq.text:find("from across the whole book", 1, true) and wq.text:find("spread across the whole book", 1, true)
+        and wq.text:find("already written; ask about other things:\n- Who?\n- Where?", 1, true), "the question: the whole book, and the ones already written left out")
     -- kept on the Kindle (a state file of its own)
     Cards._state, Cards._settings = nil, nil
     local was_path = Cards.statePath
@@ -15753,9 +15769,11 @@ print("Flashcards: cards made by the AI service, kept in Memos, and a quiz")
     AI.ask = function(_p, question, cb) asked, answer = question, cb end
     shown[1].buttons[1][1].callback()
     local picker = shown[#shown]
-    check(picker.kind == "buttondialog" and picker.title == "How many flashcards?" and #picker.buttons[1] == 4 and picker.buttons[1][2].text == "10",
-        "Make new flashcards: how many first (5, 10, 15, 20)")
-    picker.buttons[1][2].callback()
+    check(picker.kind == "buttondialog" and picker.title == "Make new flashcards" and picker.buttons[1][1].text:find("This chapter (Loomings)", 1, true)
+        and picker.buttons[2][1].text:find("The whole book", 1, true) and picker.buttons[3][2].text == "\u{25C9} 10" and picker.buttons[4][3].text == "50"
+        and picker.buttons[4][4].text == "Other…" and picker.buttons[5][2].text == "Make 10 flashcards",
+        "Make new flashcards: this chapter or the whole book, and how many (5 to 50, or Other…)")
+    picker.buttons[5][2].callback()
     local confirm = shown[#shown]
     check(confirm.kind == "confirmbox" and confirm.text:find("Make 10 flashcards from “Loomings”?", 1, true) and confirm.text:find("Sent to Claude: about", 1, true)
         and confirm.text:find("(its start: the chapter is longer)", 1, true) and asked == nil, "Make cards: asked first, saying what goes and to whom")
@@ -15780,6 +15798,7 @@ print("Flashcards: cards made by the AI service, kept in Memos, and a quiz")
         "Save, Memos connected: also a private note in Memos, tagged #flashcards")
     Notes.addNote = was_add
     require("gzreader_memos").isConnected = was_conn
+    Cards.make(plugin, ui, "Some text.", "Loomings", 10, false)
     answer(nil, "it took too long")
     check(shown[#shown].text == "Claude didn't answer: it took too long", "no answer: said why")
     -- making a quiz: how many, asked first, then the questions to check; Save and start
@@ -15787,8 +15806,11 @@ print("Flashcards: cards made by the AI service, kept in Memos, and a quiz")
     tile.run()
     shown[1].buttons[2][1].callback()
     local qpick = shown[#shown]
-    check(qpick.title == "How many quiz questions?", "Make a new quiz: how many first")
-    qpick.buttons[1][3].callback()
+    check(qpick.title == "Make a new quiz", "Make a new quiz: where from and how many first")
+    qpick.buttons[3][3].callback()
+    qpick = shown[#shown]
+    check(qpick.buttons[3][3].text == "\u{25C9} 15" and qpick.buttons[5][2].text == "Make 15 questions", "…15 chosen")
+    qpick.buttons[5][2].callback()
     local qconfirm = shown[#shown]
     check(qconfirm.kind == "confirmbox" and qconfirm.text:find("Make a quiz of 15 questions from “Loomings”?", 1, true) and qconfirm.ok_text == "Make the quiz",
         "…then asked, saying what goes")
@@ -15803,6 +15825,19 @@ print("Flashcards: cards made by the AI service, kept in Memos, and a quiz")
     qprev.o.actions[3].fn()
     check(on_quiz and #on_quiz.cards == 1 and on_quiz.cards[1].wrong and #on_quiz.cards[1].wrong == 3 and on_quiz.cards[1].q == "Who tells the story?",
         "Save and start: the quiz on them, multiple choice with their own wrong answers")
+    -- more than a batch: asked 25 at a time, the questions so far left out of the next
+    local asks = {}
+    AI.ask = function(_p, question, cb) asks[#asks + 1] = { q = question, cb = cb } end
+    Cards.make(plugin, ui, "Some text.", "Loomings", 30, false)
+    check(#asks == 1 and asks[1].q.text:find("Write 25 flashcards", 1, true), "30 flashcards: 25 asked first")
+    local first = {}
+    for k = 1, 25 do first[#first + 1] = "Q: Question " .. k .. "?\nA: Answer " .. k end
+    asks[1].cb(table.concat(first, "\n\n"))
+    check(#asks == 2 and asks[2].q.text:find("Write 5 flashcards", 1, true) and asks[2].q.text:find("- Question 25?", 1, true),
+        "…then the other 5, told the 25 already written")
+    asks[2].cb("Q: Question 3?\nA: again\n\nQ: Question 26?\nA: Answer 26")
+    check(#asks == 2 and #on_deck.cards == 26 and on_deck.cards[26].q == "Question 26?", "…a question asked twice kept once; done when all were asked for")
+    AI.ask = function(_p, question, cb) asked, answer = question, cb end
     require("gzreader_memos").isConnected = was_conn
     -- the quiz: the Notes tab's quiz screen; each card answered moves in the boxes, kept at the end
     shown = {}
