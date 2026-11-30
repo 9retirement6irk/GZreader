@@ -998,6 +998,51 @@ class GameServer(HubCase):
         self.assertIn("<td>will</td><td>mancala</td>", text)
         self.assertIn("played 7", text)
 
+    def guest(self, who, name, path, data=None):
+        """A request from `who`'s device, played by their guest `name`."""
+        from urllib.parse import quote
+        headers = {"Authorization": "Bearer " + self.tokens[who], "Content-Type": "application/json", "X-GZ-Guest": quote(name)}
+        status, text, _h = Client(self.port).request("GET" if data is None else "POST", path, body=data, headers=headers)
+        return status, (json.loads(text) if text.startswith("{") else text)
+
+    def test_a_guest_on_a_second_device(self):
+        # two of Will's devices: one handed to a friend, who plays Will as a player of their own
+        will = self.ids["will"]
+        status, got = self.guest("will", "Zoë", "/api/v1/people")
+        zoe = got["me"]
+        self.assertEqual(status, 200)
+        self.assertNotIn(zoe, self.ids.values())
+        self.assertIn({"id": zoe, "name": "Zoë (will's guest)", "stats": {}}, got["people"])
+        self.assertEqual(self.guest("will", "zoë", "/api/v1/people")[1]["me"], zoe)  # (the same name: the same guest)
+        game = self.call("will", "/api/v1/games", {"kind": "mancala", "players": [], "setup": {"seed": 1}, "turn": will, "open": True})[1]["game"]
+        path = "/api/v1/games/%d" % game["id"]
+        self.assertEqual(self.guest("will", "Zoë", path + "/join", {"join": True})[0], 200)
+        seen = self.call("will", path)[1]["game"]
+        self.assertEqual(sorted(seen["players"]), sorted([will, zoe]))
+        at = seen["seq"]
+        self.assertEqual(self.call("will", path + "/events", {"after": at, "kind": "move", "body": {"pit": 3}, "turn": zoe}), (200, {"seq": at + 1}))
+        self.assertEqual(self.call("will", path + "/events", {"after": at + 1, "kind": "move", "body": {"pit": 4}, "turn": will})[0], 409)  # (Zoë's turn, not Will's)
+        self.assertEqual(self.guest("will", "Zoë", path + "/events", {"after": at + 1, "kind": "move", "body": {"pit": 4}, "turn": will}), (200, {"seq": at + 2}))
+        # a guest isn't one of the household: not on Users, can't sign in; and goes with their host
+        self.assertNotIn("Zoë", self.web.get("/")[1])
+        self.assertTrue(self.hub.db.is_guest(zoe) and not self.hub.db.user(zoe)["pw_hash"] and not self.hub.db.user(zoe)["oidc_sub"])
+        self.assertNotIn(zoe, [row["id"] for row in self.hub.db.people()])
+        # names: one line, kept short; none at all is refused; and a person has at most GUESTS_EACH guests
+        self.assertEqual(self.guest("will", "   ", "/api/v1/people")[0], 400)
+        for n in range(self.hub.db.GUESTS_EACH - 1):
+            self.assertEqual(self.guest("will", "Friend %d" % n, "/api/v1/people")[0], 200)
+        self.assertEqual(self.guest("will", "One too many", "/api/v1/people"), (409, {"error": "too_many_guests"}))
+        self.assertEqual(self.guest("maya", "One too many", "/api/v1/people")[0], 200)  # (Maya's guests are hers)
+        # a guest not played as for a month is forgotten
+        self.hub.db.run("UPDATE guests SET last_used = 0 WHERE name = 'Friend 0'")
+        self.guest("will", "Zoë", "/api/v1/people")
+        self.assertIsNone(self.hub.db.one("SELECT 1 FROM guests WHERE name = 'Friend 0'"))
+        # removing Will removes his guests too (they don't become people of the household)
+        before = self.hub.db.one("SELECT COUNT(*) AS n FROM users")["n"]
+        maya_guests = self.hub.db.one("SELECT COUNT(*) AS n FROM guests WHERE host = ?", (self.ids["maya"],))["n"]
+        self.hub.db.remove_user(self.ids["maya"])
+        self.assertEqual(self.hub.db.one("SELECT COUNT(*) AS n FROM users")["n"], before - 1 - maya_guests)
+
     def test_messages(self):
         will, maya, sam = self.ids["will"], self.ids["maya"], self.ids["sam"]
         status, first = self.call("will", "/api/v1/messages", {"to": maya, "text": "  Did you finish\x07 the crossword?  "})

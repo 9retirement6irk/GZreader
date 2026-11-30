@@ -662,7 +662,12 @@ local function pageClass()
         return true
     end
 
-    function Page:newGame()
+    function Page:newGame(asked)
+        if not asked then
+            -- (on a device joined to a hub: on your own again, or with people on the hub?)
+            require("gzreader_gameboardscreen").newGameAsk(self.plugin, "wordtiles", self, function() self:newGame(true) end)
+            return true
+        end
         WT().deal(self.plugin)
         self.tray, self.rack_seen = {}, nil
         self:sync()

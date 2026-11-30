@@ -308,15 +308,16 @@ function Room.banner(room)
 end
 
 function Room.keep(plugin, room)
-    local games = Board().store(plugin)
+    local games = HG().roomStore(plugin) -- (a guest's: this device's own)
     games.wordtiles_room = room and not room.over and room.state ~= "over" and { id = room.id } or nil
     if plugin.saveSoon then plugin:saveSoon() else plugin:save() end
 end
 
-function Room.kept(plugin) return Board().store(plugin).wordtiles_room end
+function Room.kept(plugin) return HG().roomStore(plugin).wordtiles_room end
 
 --- Your win, in the board's history (once a game).
 function Room.record(plugin, room)
+    if HG().guest(plugin) then return {} end -- (a guest's win isn't the person's)
     local games = Board().store(plugin)
     if games.wordtiles_won_room == room.id then return {} end
     games.wordtiles_won_room = room.id

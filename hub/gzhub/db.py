@@ -6,11 +6,12 @@ hashes of the random values handed out.
 """
 import hashlib
 import os
+import secrets
 import sqlite3
 import threading
 import time
 
-SCHEMA = 8
+SCHEMA = 9
 
 TABLES = """
 CREATE TABLE IF NOT EXISTS users (
@@ -163,6 +164,15 @@ CREATE TABLE IF NOT EXISTS papers (
     state TEXT NOT NULL,
     rev INTEGER NOT NULL
 );
+-- Guests: a friend handed one of a person's devices plays games on the hub as a player of their own (server.py,
+-- X-GZ-Guest). A guest is a users row that can't sign in (no password, no single sign-on) and isn't one of the
+-- household: not on Users, no devices, sign-ins or paper.
+CREATE TABLE IF NOT EXISTS guests (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    host INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    last_used INTEGER NOT NULL
+);
 """
 
 
@@ -226,10 +236,36 @@ class Database:
         return cur.lastrowid
 
     def people(self):
-        """Everyone, with how many devices each has, managers first."""
+        """Everyone in the household (not guests), with how many devices each has, managers first."""
         return self.all(
             "SELECT users.*, (SELECT COUNT(*) FROM devices WHERE devices.user_id = users.id) AS device_count "
-            "FROM users ORDER BY is_admin DESC, username COLLATE NOCASE")
+            "FROM users WHERE users.id NOT IN (SELECT user_id FROM guests) ORDER BY is_admin DESC, username COLLATE NOCASE")
+
+    GUESTS_EACH = 8          # guests one person's devices may have at once
+    GUEST_DAYS = 30          # a guest not played as for this long is forgotten (with their games)
+
+    def guest_for(self, host, name):
+        """The player a guest of `host` called `name` is (made the first time): their user id, or None when `host`
+        has GUESTS_EACH guests already. The same name is the same guest, whatever the letter case."""
+        now = int(time.time())
+        with self.lock:
+            for old in self.all("SELECT user_id FROM guests WHERE last_used < ?", (now - self.GUEST_DAYS * 86400,)):
+                self.run("DELETE FROM users WHERE id = ?", (old["user_id"],))
+            row = self.one("SELECT user_id FROM guests WHERE host = ? AND name = ? COLLATE NOCASE", (host, name))
+            if row:
+                self.run("UPDATE guests SET last_used = ? WHERE user_id = ?", (now, row["user_id"]))
+                return row["user_id"]
+            if self.one("SELECT COUNT(*) AS n FROM guests WHERE host = ?", (host,))["n"] >= self.GUESTS_EACH:
+                return None
+            host_row = self.user(host)
+            hosted_by = (host_row["display_name"] or host_row["username"]) if host_row else "?"
+            cur = self.run("INSERT INTO users (username, display_name, created) VALUES (?, ?, ?)",
+                           ("~guest~%d~%s" % (host, secrets.token_hex(4)), "%s (%s's guest)" % (name, hosted_by), now))
+            self.run("INSERT INTO guests (user_id, host, name, last_used) VALUES (?, ?, ?, ?)", (cur.lastrowid, host, name, now))
+            return cur.lastrowid
+
+    def is_guest(self, user_id):
+        return self.one("SELECT 1 FROM guests WHERE user_id = ?", (user_id,)) is not None
 
     def manager_count(self):
         return self.one("SELECT COUNT(*) AS n FROM users WHERE is_admin = 1")["n"]
@@ -243,8 +279,10 @@ class Database:
                  [fields[k] for k in names] + [user_id])
 
     def remove_user(self, user_id):
-        """The person, their sign-ins and their devices (which lose their tokens)."""
-        self.run("DELETE FROM users WHERE id = ?", (user_id,))
+        """The person, their sign-ins and their devices (which lose their tokens), and their guests."""
+        with self.lock:
+            self.run("DELETE FROM users WHERE id IN (SELECT user_id FROM guests WHERE host = ?)", (user_id,))
+            self.run("DELETE FROM users WHERE id = ?", (user_id,))
 
     # ------------------------------------------------------------ daily paper
     def paper(self, user_id):

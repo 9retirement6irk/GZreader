@@ -72,6 +72,8 @@ On a device joined to a [Device hub](Device-Hub), **Bingo**, **Mancala** and **W
 - **Word Tiles**: start a game for 2, 3 or 4. It begins once everyone has joined, in the order they joined. Each person's tiles stay on their own device.
 - **Leave** closes the board and keeps the game: **Back to your game** opens it again. In Mancala and Word Tiles you can also **give up**.
 - A win goes in your history and achievements like any other.
+- **New game** in a game you're playing on your own asks again too: on your own, or with people on your hub.
+- **Two of your own devices?** On one, press **Hand this Kindle to a friend…** in the game's menu and type your friend's name. Your friend then plays on your hub as a guest under that name, so you can play each other from your two devices. Their wins don't go in your history. **Play as <you> again** in the same menu gives the device back. A guest's name is remembered for 30 days; up to 8 guests each.
 
 The board needs Wi‑Fi while it's open. Both devices need a GZreader with the same game rules; if one is older, it says which to update.
 

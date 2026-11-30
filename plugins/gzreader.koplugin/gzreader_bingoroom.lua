@@ -173,13 +173,14 @@ end
 
 --- Keep the room and your daubs, for coming back to it.
 function Room.keep(plugin, room)
-    local games = Board().store(plugin)
+    local games = HG().roomStore(plugin) -- (a guest's: this device's own)
     games.bingo_room = room and room.state ~= "over" and not room.winner and { id = room.id, marks = room.marks } or nil
     if plugin.saveSoon then plugin:saveSoon() else plugin:save() end
 end
 
 --- Your win, in the board's history (and its totals).
 function Room.record(plugin, room)
+    if HG().guest(plugin) then return {} end -- (a guest's win isn't the person's)
     local games = Board().store(plugin)
     -- (once a room: opening it again replays its events)
     if games.bingo_won_room == room.id then return {} end
@@ -257,7 +258,7 @@ end
 
 ---------------------------------------------------------------- choosing a room (gzreader_hubgames.lua)
 
-function Room.kept(plugin) return Board().store(plugin).bingo_room end
+function Room.kept(plugin) return HG().roomStore(plugin).bingo_room end
 function Room.whyText(why) return HG().whyText(why) end
 function Room.open(plugin, id, join, on_open) return HG().open(plugin, Room, id, join, on_open) end
 function Room.start(plugin, on_open) return HG().start(plugin, Room, on_open) end

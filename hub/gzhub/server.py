@@ -26,7 +26,7 @@ import sys
 import time
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 from . import auth, games, pages, paper
 from .config import Config
@@ -726,8 +726,17 @@ class RequestHandler(BaseHTTPRequestHandler):
         return self.api_games(dev, path, False, data)
 
     def api_games(self, dev, path, get, data):
-        """The game server's part of the device API (gzhub/games.py). A device acts for its person."""
+        """The game server's part of the device API (gzhub/games.py). A device acts for its person, or for a guest
+        of theirs when it says so (X-GZ-Guest: the guest's name): a friend handed the device plays as themselves."""
         g, me = self.hub.games, dev["user_id"]
+        if "X-GZ-Guest" in self.headers:
+            # (percent-encoded UTF-8: a header carries only plain characters)
+            name = clean_name(unquote(self.headers.get("X-GZ-Guest") or "", errors="replace"))[:30]
+            if not name:
+                return self.json(400, {"error": "bad_request"})
+            me = self.hub.db.guest_for(dev["user_id"], name)
+            if me is None:
+                return self.json(409, {"error": "too_many_guests"})
 
         def number(value, default=0):
             return value if isinstance(value, int) and not isinstance(value, bool) else (int(value) if isinstance(value, str) and value.isdigit() else default)

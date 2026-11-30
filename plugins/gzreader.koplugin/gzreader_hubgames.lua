@@ -18,7 +18,16 @@ device sees ahead.
   kept(plugin), keep(plugin, room)): `HG.start`, `HG.open`, `HG.choices`,
   `HG.choose` (the rooms going and Start a room), `HG.whyText`.
 
-Nothing of a game is logged but its number, kind and how many events came.
+- Guests: `HG.guest(plugin)` is the name of the friend this device was handed
+  to (Hand this Kindle to a friend…), or nil. While it's set, every game
+  request says so (X-GZ-Guest) and the hub lets the friend play as a player
+  of their own, so two devices signed in as one person can play each other.
+  A guest's game kept for later is this device's own (`HG.roomStore`), not
+  the person's board that their devices share, and a guest's win isn't put
+  in the person's history.
+
+Nothing of a game is logged but its number, kind and how many events came
+(not a guest's name).
 ]]
 
 local UIManager = require("ui/uimanager")
@@ -40,12 +49,55 @@ function HG.available(plugin)
     return not require("gzreader_net").usb
 end
 
+--- The friend this device is handed to, playing as a guest; nil: its person plays.
+function HG.guest(plugin)
+    local st = type(plugin.store.hub) == "table" and plugin.store.hub or nil
+    local name = st and st.guest
+    return type(name) == "string" and name ~= "" and name or nil
+end
+
+--- A guest's name as kept: one line, at most GUEST_NAME characters' worth of bytes, never cut through a letter.
+HG.GUEST_NAME = 30
+function HG.cleanGuest(name)
+    if type(name) ~= "string" then return nil end
+    name = name:gsub("%c+", " "):gsub("^%s+", ""):gsub("%s+$", "")
+    if #name > HG.GUEST_NAME then
+        name = name:sub(1, HG.GUEST_NAME)
+        while #name > 0 and name:byte(#name) >= 0x80 and name:byte(#name) < 0xC0 do name = name:sub(1, -2) end
+        if #name > 0 and name:byte(#name) >= 0xC0 then name = name:sub(1, -2) end
+        name = name:gsub("%s+$", "")
+    end
+    return name ~= "" and name or nil
+end
+
+--- Hand this device to a friend called `name` (nil: back to its person). A new friend starts with no game kept.
+function HG.setGuest(plugin, name)
+    local st = plugin.store.hub
+    if type(st) ~= "table" then return end
+    name = HG.cleanGuest(name)
+    if name ~= st.guest then st.guest_rooms = nil end
+    st.guest = name
+    Log.info("hub games:", name and "a guest plays on this device" or "this device's person plays again")
+    if plugin.saveSoon then plugin:saveSoon() else plugin:save() end
+end
+
+--- Where a room's "kept for later" goes: the person's board (shared by their devices), or, for a guest, this device's.
+function HG.roomStore(plugin)
+    if HG.guest(plugin) then
+        local st = plugin.store.hub
+        st.guest_rooms = type(st.guest_rooms) == "table" and st.guest_rooms or {}
+        return st.guest_rooms
+    end
+    return require("gzreader_gameboard").store(plugin)
+end
+
 --- (the request itself; in a background process, or inline in tests)
-function HG.raw(server, token, method, path, body, timeout)
+function HG.raw(server, token, method, path, body, timeout, guest)
     local Api = require("gzreader_api")
+    local headers = { ["Authorization"] = "Bearer " .. token }
+    if guest then headers["X-GZ-Guest"] = require("socket.url").escape(guest) end
     local code, data = Api.rawRequest(method, server .. path, { body = body, timeouts = { 10, timeout or 20 },
-        headers = { ["Authorization"] = "Bearer " .. token },
-        expected = { [400] = true, [401] = true, [404] = true, [409] = true } })
+        headers = headers, expected = { [400] = true, [401] = true, [404] = true, [409] = true } })
     if type(code) ~= "number" then return nil, "unreachable" end
     return code, type(data) == "table" and data or {}
 end
@@ -55,9 +107,9 @@ function HG.request(plugin, method, path, body, cb)
     cb = cb or function() end
     local st = plugin.store.hub
     if not Hub().connected(plugin) then return cb(nil, "not_connected") end
-    local server, token = st.server, st.token
+    local server, token, guest = st.server, st.token, HG.guest(plugin)
     require("gzreader_net").run(function()
-        Async().run({ hub = true }, function() return HG.raw(server, token, method, path, body) end, function(code, data)
+        Async().run({ hub = true }, function() return HG.raw(server, token, method, path, body, nil, guest) end, function(code, data)
             if code == 401 then Log.info("hub games: the hub doesn't know this device any more") end
             cb(code, data)
         end, "hub game")
@@ -104,6 +156,7 @@ function HG.whyText(why)
     if why == "full" then return _("This game is full.") end
     if why == "not_found" then return _("This game has closed.") end
     if why == "too_many" then return _("You have too many games going on the hub. Finish one first.") end
+    if why == "too_many_guests" then return _("Your hub already has the most guests of yours it keeps. A guest not played as for a month is forgotten; or use a name you've used before.") end
     return _("Couldn't reach your hub. Check the Wi‑Fi and try again.")
 end
 
@@ -240,13 +293,13 @@ function Watcher:tick(wait)
         if not Async().sync then self.retry = UIManager:scheduleIn(delay, function() self.retry = nil; self:tick() end) end
     end
     self.asking = true
-    if Async().sync then return got(HG.raw(server, token, "GET", path, nil, wait + 15)) end
+    if Async().sync then return got(HG.raw(server, token, "GET", path, nil, wait + 15, self.guest)) end
     -- (a process of its own: the request queue would wait behind a held request for up to WAIT seconds)
     local ffiutil = require("ffi/util")
     local JSON = require("gzreader_json")
     local pid, fd = ffiutil.runInSubProcess(function(_pid, wfd)
         Async().lowerPriority(Async().NICE)
-        local ok, code, data = pcall(HG.raw, server, token, "GET", path, nil, wait + 15)
+        local ok, code, data = pcall(HG.raw, server, token, "GET", path, nil, wait + 15, self.guest)
         local text = JSON.encode({ code = ok and code or nil, data = ok and data or nil })
         ffiutil.writeToFD(wfd, text or "{}", true)
     end, true)
@@ -289,7 +342,8 @@ end
 --- Watch game `id` from event `after` on: on_news(data) with each answer.
 function HG.watch(plugin, id, after, on_news)
     local st = plugin.store.hub
-    local w = setmetatable({ id = id, after = after or 0, on_news = on_news, server = st and st.server, token = st and st.token }, Watcher)
+    local w = setmetatable({ id = id, after = after or 0, on_news = on_news, server = st and st.server, token = st and st.token,
+        guest = HG.guest(plugin) }, Watcher)
     if not Hub().connected(plugin) then w.stopped = true; return w end
     -- (Wi-Fi on Auto stays on while a game with people is open)
     require("gzreader_net").hold("hub game " .. id)
