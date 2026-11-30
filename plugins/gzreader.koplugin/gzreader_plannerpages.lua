@@ -15,7 +15,8 @@ A single page is a paper like the others (any page of a drawing can be on
 it; Memos keeps it as that page's background, as ordinary drawings do): drawn
 on the Kindle the first time it's used, a dated one for this month or year.
 Only the bullet journal, several pages linked together, is made as a PDF in
-a note of its own, as the planner books are. They sit in the Paper window: the planning and
+a note of its own, as the planner books are. They sit in the Paper window (Health has its own tab, its pages grouped
+as Track, Fitness, Food and Wellbeing, the trackers among them): the planning and
 notes pages in Paper (Templates), Health and self-care in Planners, Money in
 its own tab, and the playful day, week, month and tracker pages (doodles:
 suns, moons, washi tape, flowers, books) in Planners' Day, Week, Month and
@@ -222,6 +223,8 @@ local function years(now) return { { label = tostring(now.year), arg = now.year 
 local function monthTitle(arg) return T("%1 %2", Planner.MONTHS[arg.month], arg.year) end
 
 local PLAN, NOTES, MONEY, HEALTH = _("Planning"), _("Notes and paper"), _("Money"), _("Health and self-care")
+-- (the Health tab's groups: as Notepaper.TABS orders them)
+local TRACK_H, FITNESS, FOOD, WELLBEING = _("Track"), _("Fitness"), _("Food"), _("Wellbeing")
 
 -- ---- Planning
 
@@ -727,7 +730,7 @@ end }
 
 -- ---- Health and self-care (in Planners)
 
-page{ id = "30-day", label = _("30-day challenge"), tab = "plan", group = HEALTH, colour = C.coral, draw = function(doc, _a, c)
+page{ id = "30-day", label = _("30-day challenge"), tab = "health", group = FITNESS, colour = C.coral, draw = function(doc, _a, c)
     local p = doc:page()
     head(doc, p, HEALTH, _("30-day challenge"), c, true)
     local y = fields(doc, p, c, TOP + 4, { _("The challenge"), _("Start"), _("End") })
@@ -745,7 +748,7 @@ page{ id = "30-day", label = _("30-day challenge"), tab = "plan", group = HEALTH
     stack(doc, p, c, { { { _("At the end"), "lines", dash = 3 } } }, top + 5 * ch + 4)
 end }
 
-page{ id = "body-measurements", label = _("Body measurements"), tab = "plan", group = HEALTH, colour = C.teal, draw = function(doc, _a, c)
+page{ id = "body-measurements", label = _("Body measurements"), tab = "health", group = TRACK_H, colour = C.teal, draw = function(doc, _a, c)
     local p = doc:page()
     head(doc, p, HEALTH, _("Body measurements"), c, true)
     local y = table_(doc, p, c, { { _("Date"), 1 }, { _("Week"), 0.6 }, { _("Weight"), 0.9 }, { _("Waist"), 0.8 }, { _("Hips"), 0.8 },
@@ -753,7 +756,7 @@ page{ id = "body-measurements", label = _("Body measurements"), tab = "plan", gr
     stack(doc, p, c, { { { _("Goals"), "lines", fill = true }, { _("Notes"), "lines" } } }, y + GAP)
 end }
 
-page{ id = "cardio-log", label = _("Cardio log"), tab = "plan", group = HEALTH, colour = C.blue, draw = function(doc, _a, c)
+page{ id = "cardio-log", label = _("Cardio log"), tab = "health", group = FITNESS, colour = C.blue, draw = function(doc, _a, c)
     local p = doc:page()
     head(doc, p, HEALTH, _("Cardio log"), c, true)
     local y = table_(doc, p, c, { { _("Date"), 0.8 }, { _("Run, ride, swim…"), 1.6 }, { _("Time"), 0.8 }, { _("Distance"), 0.9 },
@@ -761,7 +764,7 @@ page{ id = "cardio-log", label = _("Cardio log"), tab = "plan", group = HEALTH, 
     fields(doc, p, c, y + 14, { _("This week: time"), _("Distance"), _("Sessions") })
 end }
 
-page{ id = "daily-wellness", label = _("Daily wellness"), tab = "plan", group = HEALTH, colour = C.green, draw = function(doc, _a, c)
+page{ id = "daily-wellness", label = _("Daily wellness"), tab = "health", group = WELLBEING, colour = C.green, draw = function(doc, _a, c)
     local p = doc:page()
     head(doc, p, HEALTH, _("Daily wellness"), c)
     local y = fields(doc, p, c, TOP + 4, { _("Bedtime"), _("Woke up"), _("Hours"), _("Slept well? 1–5") })
@@ -775,7 +778,7 @@ page{ id = "daily-wellness", label = _("Daily wellness"), tab = "plan", group = 
     }, y)
 end }
 
-page{ id = "fitness-goals", label = _("Fitness goals"), tab = "plan", group = HEALTH, colour = C.coral, draw = function(doc, _a, c)
+page{ id = "fitness-goals", label = _("Fitness goals"), tab = "health", group = FITNESS, colour = C.coral, draw = function(doc, _a, c)
     local p = doc:page()
     head(doc, p, HEALTH, _("Fitness goals"), c)
     local y = fields(doc, p, c, TOP + 4, { _("Start"), _("Target date"), _("Check in every") })
@@ -787,7 +790,7 @@ page{ id = "fitness-goals", label = _("Fitness goals"), tab = "plan", group = HE
     }, y + 4)
 end }
 
-page{ id = "food-diary", label = _("Food diary"), tab = "plan", group = HEALTH, colour = C.amber, draw = function(doc, _a, c)
+page{ id = "food-diary", label = _("Food diary"), tab = "health", group = FOOD, colour = C.amber, draw = function(doc, _a, c)
     local p = doc:page()
     head(doc, p, HEALTH, _("Food diary"), c)
     local meals = { _("Breakfast"), _("Snack"), _("Lunch"), _("Snack"), _("Dinner"), _("Evening") }
@@ -798,7 +801,7 @@ page{ id = "food-diary", label = _("Food diary"), tab = "plan", group = HEALTH, 
     stack(doc, p, c, { { { _("Notes"), "lines", dash = 3 } } }, y + 32)
 end }
 
-page{ id = "grocery-list", label = _("Grocery list"), tab = "plan", group = HEALTH, colour = C.green, draw = function(doc, _a, c)
+page{ id = "grocery-list", label = _("Grocery list"), tab = "health", group = FOOD, colour = C.green, draw = function(doc, _a, c)
     local p = doc:page()
     head(doc, p, HEALTH, _("Grocery list"), c)
     stack(doc, p, c, {
@@ -809,7 +812,7 @@ page{ id = "grocery-list", label = _("Grocery list"), tab = "plan", group = HEAL
     })
 end }
 
-page{ id = "meal-plan", label = _("Meal plan"), tab = "plan", group = HEALTH, colour = C.amber, draw = function(doc, _a, c)
+page{ id = "meal-plan", label = _("Meal plan"), tab = "health", group = FOOD, colour = C.amber, draw = function(doc, _a, c)
     local p = doc:page()
     head(doc, p, HEALTH, _("Meal plan"), c)
     local days = {}
@@ -819,7 +822,7 @@ page{ id = "meal-plan", label = _("Meal plan"), tab = "plan", group = HEALTH, co
     stack(doc, p, c, { { { _("To buy"), "checks" }, { _("Prep ahead"), "checks", dash = 3 } } }, y + GAP)
 end }
 
-page{ id = "mood-tracker", label = _("Mood tracker"), tab = "plan", group = HEALTH, colour = C.purple, choices = months,
+page{ id = "mood-tracker", label = _("Mood tracker"), tab = "health", group = TRACK_H, colour = C.purple, choices = months,
     draw = function(doc, a, c)
         local p = doc:page()
         head(doc, p, HEALTH, T(_("Mood, %1"), Planner.MONTHS[a.month]), c, true)
@@ -839,7 +842,7 @@ page{ id = "mood-tracker", label = _("Mood tracker"), tab = "plan", group = HEAL
         end
     end }
 
-page{ id = "recipe", label = _("Recipe"), tab = "plan", group = HEALTH, colour = C.coral, draw = function(doc, _a, c)
+page{ id = "recipe", label = _("Recipe"), tab = "health", group = FOOD, colour = C.coral, draw = function(doc, _a, c)
     local p = doc:page()
     head(doc, p, HEALTH, _("Recipe"), c, true)
     local y = fields(doc, p, c, TOP + 4, { _("Name"), _("Serves"), _("Prep"), _("Cook") })
@@ -851,7 +854,7 @@ page{ id = "recipe", label = _("Recipe"), tab = "plan", group = HEALTH, colour =
     stack(doc, p, c, { { { _("Notes, changes"), "lines" }, { _("Rating"), "scale", o = { rows = { _("How good") } } } } }, H - M - 82)
 end }
 
-page{ id = "self-care-menu", label = _("Self-care menu"), tab = "plan", group = HEALTH, colour = C.pink, draw = function(doc, _a, c)
+page{ id = "self-care-menu", label = _("Self-care menu"), tab = "health", group = WELLBEING, colour = C.pink, draw = function(doc, _a, c)
     local p = doc:page()
     head(doc, p, HEALTH, _("Self-care menu"), c, true)
     local courses = { { _("Five minutes"), C.teal }, { _("Half an hour"), C.blue }, { _("An afternoon"), C.purple },
@@ -864,7 +867,7 @@ page{ id = "self-care-menu", label = _("Self-care menu"), tab = "plan", group = 
     end
 end }
 
-page{ id = "sleep-tracker", label = _("Sleep tracker"), tab = "plan", group = HEALTH, colour = C.blue, choices = months,
+page{ id = "sleep-tracker", label = _("Sleep tracker"), tab = "health", group = TRACK_H, colour = C.blue, choices = months,
     draw = function(doc, a, c)
         local p = doc:page()
         head(doc, p, HEALTH, T(_("Sleep, %1"), Planner.MONTHS[a.month]), c, true)
@@ -886,7 +889,7 @@ page{ id = "sleep-tracker", label = _("Sleep tracker"), tab = "plan", group = HE
         end
     end }
 
-page{ id = "workout-plan", label = _("Weekly workout plan"), tab = "plan", group = HEALTH, colour = C.coral, draw = function(doc, _a, c)
+page{ id = "workout-plan", label = _("Weekly workout plan"), tab = "health", group = FITNESS, colour = C.coral, draw = function(doc, _a, c)
     local p = doc:page()
     head(doc, p, HEALTH, _("Weekly workout plan"), c)
     local days = {}
@@ -896,7 +899,7 @@ page{ id = "workout-plan", label = _("Weekly workout plan"), tab = "plan", group
     stack(doc, p, c, { { { _("This week's goal"), "lines", fill = true }, { _("Notes"), "lines", dash = 3 } } }, y + GAP)
 end }
 
-page{ id = "weight-tracker", label = _("Weight tracker"), tab = "plan", group = HEALTH, colour = C.teal, draw = function(doc, _a, c)
+page{ id = "weight-tracker", label = _("Weight tracker"), tab = "health", group = TRACK_H, colour = C.teal, draw = function(doc, _a, c)
     local p = doc:page()
     head(doc, p, HEALTH, _("Weight tracker"), c, true)
     local y = fields(doc, p, c, TOP + 4, { _("Start"), _("Goal"), _("By") })
@@ -912,7 +915,7 @@ page{ id = "weight-tracker", label = _("Weight tracker"), tab = "plan", group = 
     table_(doc, p, c, { { _("Week"), 0.6 }, { _("Date"), 1 }, { _("Weight"), 1 }, { _("Change"), 1 }, { _("Notes"), 3 } }, y + ch + 18, H - M, 21, { shade = true })
 end }
 
-page{ id = "workout-log", label = _("Workout log"), tab = "plan", group = HEALTH, colour = C.purple, draw = function(doc, _a, c)
+page{ id = "workout-log", label = _("Workout log"), tab = "health", group = FITNESS, colour = C.purple, draw = function(doc, _a, c)
     local p = doc:page()
     head(doc, p, HEALTH, _("Workout log"), c)
     local y = fields(doc, p, c, TOP + 4, { _("Workout"), _("Time"), _("Felt 1–5") })
@@ -921,7 +924,7 @@ page{ id = "workout-log", label = _("Workout log"), tab = "plan", group = HEALTH
     stack(doc, p, c, { { { _("Warm-up, cool-down"), "lines" }, { _("Next time"), "lines", dash = 3 } } }, y + GAP)
 end }
 
-page{ id = "year-in-pixels", label = _("Year in pixels"), tab = "plan", group = HEALTH, colour = C.purple, choices = years,
+page{ id = "year-in-pixels", label = _("Year in pixels"), tab = "health", group = TRACK_H, colour = C.purple, choices = years,
     draw = function(doc, y, c)
         local p = doc:page()
         head(doc, p, HEALTH, T(_("%1 in pixels"), y), c, true)
@@ -1408,7 +1411,7 @@ page{ id = "garden-month", label = _("Garden month"), tab = "plan", group = MONT
 
 -- ------------------------------------------------------------ whimsy: trackers
 
-page{ id = "habit-garden", label = _("Habit garden"), tab = "plan", group = TRACK, colour = C.green, choices = months,
+page{ id = "habit-garden", label = _("Habit garden"), tab = "health", group = TRACK, colour = C.green, choices = months,
     title = function(a) return T(_("Habit garden, %1"), monthTitle(a)) end, draw = function(doc, a, c)
         local p = doc:page()
         playHead(doc, p, Planner.MONTHS[a.month] .. " " .. a.year, _("Habit garden"), c,
@@ -1434,7 +1437,7 @@ page{ id = "habit-garden", label = _("Habit garden"), tab = "plan", group = TRAC
         end
     end }
 
-page{ id = "reading-shelf", label = _("Reading shelf"), tab = "plan", group = TRACK, colour = C.purple, choices = years,
+page{ id = "reading-shelf", label = _("Reading shelf"), tab = "health", group = TRACK, colour = C.purple, choices = years,
     title = function(y) return T(_("Reading shelf %1"), y) end, draw = function(doc, y, c)
         local p = doc:page()
         playHead(doc, p, tostring(y), _("Reading shelf"), c, function(x, yy) D.spine(doc, p, x - 6, yy - 16, 9, 20, C.teal) end,
@@ -1463,7 +1466,7 @@ page{ id = "reading-shelf", label = _("Reading shelf"), tab = "plan", group = TR
         fields(doc, p, c, yy, { _("Books read"), _("Pages"), _("Favourite") })
     end }
 
-page{ id = "water-glasses", label = _("Water glasses"), tab = "plan", group = TRACK, colour = C.blue, choices = months,
+page{ id = "water-glasses", label = _("Water glasses"), tab = "health", group = TRACK, colour = C.blue, choices = months,
     title = function(a) return T(_("Water, %1"), monthTitle(a)) end, draw = function(doc, a, c)
         local p = doc:page()
         playHead(doc, p, Planner.MONTHS[a.month] .. " " .. a.year, _("Drink up"), c, function(x, y) D.drop(doc, p, x, y - 4, 6, c, true) end,
@@ -1481,7 +1484,7 @@ page{ id = "water-glasses", label = _("Water glasses"), tab = "plan", group = TR
         end
     end }
 
-page{ id = "mood-garden", label = _("Mood garden"), tab = "plan", group = TRACK, colour = C.pink, choices = months,
+page{ id = "mood-garden", label = _("Mood garden"), tab = "health", group = TRACK, colour = C.pink, choices = months,
     title = function(a) return T(_("Mood garden, %1"), monthTitle(a)) end, draw = function(doc, a, c)
         local p = doc:page()
         playHead(doc, p, Planner.MONTHS[a.month] .. " " .. a.year, _("Mood garden"), c, function(x, y) D.face(doc, p, x, y - 6, 8, 5, c) end,

@@ -693,7 +693,7 @@ function Planner.paperFile(b, now)
     return png
 end
 
---- The books put in the Paper window's Planners tab, under Planner books (once;
+--- The books put in the Paper window's Planners tab, under Books (once;
 --- only for a new drawing: each makes a note of its own). Notepaper.tabs calls it.
 function Planner.register()
     if Planner.registered then return end
@@ -717,7 +717,7 @@ function Planner.register()
             end
             Notepaper.addMade(b.tab, b.group, item)
         else
-            Notepaper.addToTab(b.template and b.tab or "plan", b.template and b.group or _("Planner books"),
+            Notepaper.addToTab(b.template and b.tab or "plan", b.template and b.group or _("Books"),
                 { id = "planner:" .. b.id, label = b.label, create_only = true, paint = paint })
         end
     end

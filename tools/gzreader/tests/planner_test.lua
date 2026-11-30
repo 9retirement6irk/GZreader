@@ -156,8 +156,8 @@ print("== in the Paper window: Planner books, for a new drawing only")
     Planner.registered = nil
     Planner.register()
     Planner.register()
-    check(#added + made == #Planner.BOOKS and added[1].tab == "plan" and added[1].group == "Planner books" and added[1].item.id == "planner:year"
-        and added[1].item.create_only and type(added[1].item.paint) == "function", "each book once, in Planners → Planner books, only for a new drawing, with its own little picture")
+    check(#added + made == #Planner.BOOKS and added[1].tab == "plan" and added[1].group == "Books" and added[1].item.id == "planner:year"
+        and added[1].item.create_only and type(added[1].item.paint) == "function", "each book once, in Planners → Books, only for a new drawing, with its own little picture")
     local npsrc = io.open(PLUGIN .. "/gzreader_notepaper.lua"):read("*a")
     check(npsrc:find("if opts.create or not it.create_only then items[#items + 1] = it end", 1, true) ~= nil
         and npsrc:find("if ok and type(Planner) == \"table\" and Planner.register then Planner.register() end", 1, true) ~= nil,
@@ -179,6 +179,7 @@ print("== making one: which, the PDF, a note in Memos with it, Write on it")
     package.loaded["gzreader_colour"] = { enabled = function() return false end } -- (a grey Kindle)
     package.loaded["gzreader_places"] = { notes = function() return WORK end }
     package.loaded["datastorage"] = { getSettingsDir = function() return WORK end }
+    os.execute("rm -rf '" .. WORK .. "/gzreader-notepaper-made'") -- (a run before this one's pictures)
     package.loaded["libs/libkoreader-lfs"] = { mkdir = function() end }
     package.loaded["gzreader_net"] = { run = function(fn) fn() end }
     local made, uploaded, opened
@@ -281,12 +282,21 @@ print("== single pages (gzreader_plannerpages.lua): the Tidy Stack kinds GZreade
     local tabs = Notepaper.tabs({ create = true })
     local where = {}
     for _i, t in ipairs(tabs) do for _j, g in ipairs(t.groups) do for _k, it in ipairs(g.items) do where[it.id] = t.id .. "/" .. g.label end end end
-    check(where["tpl:priority-matrix"] == "paper/Templates" and where["tpl:sleep-tracker"] == "plan/Health and self-care"
-        and where["tpl:net-worth"] == "money/Money" and where["tpl:mind-map"] == "paper/Templates" and where["planner:year"] == "plan/Planner books",
-        "the Paper window: planning and notes pages in Paper's Templates, Health in Planners, a Money tab")
+    check(where["tpl:priority-matrix"] == "paper/Templates" and where["tpl:sleep-tracker"] == "health/Track"
+        and where["tpl:net-worth"] == "money/Money" and where["tpl:mind-map"] == "paper/Templates" and where["planner:year"] == "plan/Books",
+        "the Paper window: planning and notes pages in Paper's Templates, a Health tab, a Money tab")
     check(where["tpl:sunny-day"] == "plan/Day" and where["tpl:washi-week"] == "plan/Week" and where["tpl:moon-month"] == "plan/Month"
-        and where["tpl:habit-garden"] == "plan/Track",
-        "the playful pages beside the papers in Planners: Day, Week, Month and Track")
+        and where["tpl:habit-garden"] == "health/Track" and where["habit"] == "health/Track",
+        "the playful pages beside the papers in Planners (Day, Week, Month); the trackers in Health's Track")
+    check(where["tpl:30-day"] == "health/Fitness" and where["tpl:meal-plan"] == "health/Food" and where["tpl:self-care-menu"] == "health/Wellbeing"
+        and where["tpl:year-in-pixels"] == "health/Track",
+        "Health's pages in groups: Track, Fitness, Food, Wellbeing")
+    local order = {}
+    for _i, t in ipairs(tabs) do order[#order + 1] = t.id end
+    local hg = {}
+    for _i, t in ipairs(tabs) do if t.id == "health" then for _j, g in ipairs(t.groups) do hg[#hg + 1] = g.label end end end
+    check(table.concat(order, ",") == "paper,plan,health,money" and table.concat(hg, ",") == "Track,Fitness,Food,Wellbeing",
+        "the tabs: Paper, Planners, Health, Money; Health's groups in that order")
     -- the moon's phases (the moon month): full and new moons on their days
     check(Pages.moonPhase(2026, 12, 24) > 0.45 and Pages.moonPhase(2026, 12, 24) < 0.55
         and (Pages.moonPhase(2026, 12, 9) < 0.05 or Pages.moonPhase(2026, 12, 9) > 0.95),

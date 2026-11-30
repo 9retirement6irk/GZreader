@@ -73,7 +73,13 @@ Notepaper.TABS = {
         { label = _("Day"), ids = { "daily" } },
         { label = _("Week"), ids = { "weekly", "weekly-2" } },
         { label = _("Month"), ids = { "monthly" } },
+    } },
+    -- (trackers and the health pages, in groups: gzreader_plannerpages.lua fills them)
+    { id = "health", label = _("Health"), tint = { 0xFC, 0xE8, 0xEF }, edge = { 0xD6, 0x3E, 0x7A }, groups = {
         { label = _("Track"), ids = { "habit" } },
+        { label = _("Fitness") },
+        { label = _("Food") },
+        { label = _("Wellbeing") },
     } },
     -- (single pages for money, made as a note: gzreader_plannerpages.lua adds them for a new drawing)
     { id = "money", label = _("Money"), tint = { 0xE2, 0xF4, 0xF1 }, edge = { 0x14, 0x94, 0x8C }, groups = {} },
