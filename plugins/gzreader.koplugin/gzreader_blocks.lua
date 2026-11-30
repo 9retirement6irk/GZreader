@@ -1142,6 +1142,19 @@ Blocks.MENU = {
 --- A callout's kinds, as GitHub and Memos write them (`> [!NOTE]`).
 Blocks.CALLOUTS = { "NOTE", "TIP", "IMPORTANT", "WARNING", "CAUTION" }
 
+--- The menu's entries and the callouts' kinds as the note editor names them
+--- (its block menu and the rich page's "/" list).
+function Blocks.labels()
+    local _ = require("gettext")
+    return {
+        h1 = "H1   " .. _("Heading 1"), h2 = "H2   " .. _("Heading 2"), h3 = "H3   " .. _("Heading 3"),
+        h4 = "H4   " .. _("Heading 4"), bullet = "\u{2022}    " .. _("Bullet list"), ordered = "1.   " .. _("Numbered list"),
+        task = "\u{2610}    " .. _("To-do list"), quote = "\u{275D}    " .. _("Quote"), callout = "\u{24D8}    " .. _("Callout"),
+        details = "\u{25B8}    " .. _("Collapsible section"), code = "{ }  " .. _("Code block"), table = "\u{25A6}    " .. _("Table"),
+        divider = "\u{2014}   " .. _("Divider"),
+    }, { NOTE = _("Note"), TIP = _("Tip"), IMPORTANT = _("Important"), WARNING = _("Warning"), CAUTION = _("Caution") }
+end
+
 --- The menu's entry `id`, or nil.
 function Blocks.menuItem(id)
     for _i, m in ipairs(Blocks.MENU) do if m.id == id then return m end end
