@@ -2,7 +2,8 @@
 """The notepaper GZreader's drawing screen offers, as the Kindle Scribe's
 notebook templates: ruled (medium, wide, narrow; each also with a margin),
 vertical ruled (and with a margin), the planners (daily, weekly, monthly), a
-habit tracker, a storyboard and music staves.
+habit tracker, a storyboard and music staves; and a recipe card (not in
+the chooser: the Recipes tab's Draw it).
 
 Writes, into plugins/gzreader.koplugin/notepaper/:
   <id>.png        the page, 1113 x 1440 (Memos' stored size for a letter
@@ -367,7 +368,64 @@ def meeting():
     return im
 
 
+PEACH = (248, 218, 190)        # a recipe card's band
+
+
+def recipe():
+    """A recipe card, to draw a recipe on and send to Mealie (the Recipes
+    tab's New recipe → Draw it; Mealie's AI import reads it): a peach band
+    for its name, boxes for how many it serves and its times, then
+    Ingredients in two columns, numbered Steps, and Notes. The labels are
+    plain words so the AI knows what's what."""
+    im, d = page()
+    f = font(24)
+    small = font(20)
+    y = 80
+    d.rectangle([LEFT, y, RIGHT, y + 110], fill=PEACH)
+    d.text((LEFT + 12, y + 8), "Recipe", font=small, fill=TEXT)
+    y += 110 + 14
+    third = (RIGHT - LEFT) // 3
+    for i, label in enumerate(("Serves", "Prep time", "Cook time")):
+        x0 = LEFT + i * third + (0 if i == 0 else 7)
+        x1 = LEFT + (i + 1) * third - (0 if i == 2 else 7)
+        d.rectangle([x0, y, x1, y + 70], outline=LINE, width=2)
+        d.text((x0 + 10, y + 6), label, font=small, fill=TEXT)
+    y += 70 + 18
+
+    def band(y, label, fill):
+        d.rectangle([LEFT, y, RIGHT, y + 46], fill=fill)
+        d.text((LEFT + 12, y + 9), label, font=f, fill=TEXT)
+        return y + 46
+
+    y = band(y, "Ingredients", GREEN)
+    mid = (LEFT + RIGHT) // 2
+    top = y
+    for _i in range(10):
+        y += 37
+        for x0, x1 in ((LEFT, mid - 14), (mid + 14, RIGHT)):
+            d.ellipse([x0 + 8, y - 20, x0 + 16, y - 12], fill=DOT)
+            hline(d, y, x0 + 26, x1)
+    vline(d, mid, top + 8, y, SOFT)
+    y += 22
+    y = band(y, "Steps", PURPLE)
+    n = 1
+    while y + 74 <= 1210:
+        y += 37
+        d.text((LEFT + 6, y - 32), "%d." % n, font=f, fill=TEXT)
+        hline(d, y, LEFT + 44, RIGHT)
+        y += 37
+        dashed(d, y, LEFT + 44, RIGHT, LINE)
+        n += 1
+    y += 22
+    y = band(y, "Notes", TEAL)
+    while y + 37 <= BOTTOM:
+        y += 37
+        hline(d, y)
+    return im
+
+
 PAPERS = [
+    ("recipe", recipe),
     ("legal", legal),
     ("ruled-medium-top", lambda: ruled_part(True)),
     ("ruled-medium-bottom", lambda: ruled_part(False)),
@@ -405,7 +463,7 @@ TILE_AT = {
     "dots-top": (40, H // 2 - 250), "dots-bottom": (40, H // 2 - 110),
     "two-column": ((LEFT + RIGHT) // 2 - CROP // 2, 80), "legal": (40, 0), "meeting": (40, 900),
 }
-FILLS = (YELLOW, YELLOW_BAND, TEAL, GREEN, PURPLE)
+FILLS = (YELLOW, YELLOW_BAND, TEAL, GREEN, PURPLE, PEACH)
 
 
 def near(c, fills, by=14):

@@ -13,6 +13,12 @@ Mealie's source, mealie/routes):
                                            recipeInstructions, recipeCategory
   POST   /api/recipes/create/url           {url}: 201 with a slug (400 when the
                                            address has "nothing" in it)
+  GET    /api/groups/self                  aiProviderSettings.aiEnabled
+  POST   /api/recipes/create/ai            multipart: images (PNG files): 201 with
+                                           a slug (Mealie's AI read them); 400
+                                           with detail.message when it can't
+  POST   /api/recipes/create/image         the same, a Mealie from before /create/ai
+  POST   /api/recipes/<slug>/assets        multipart: name, icon, extension, file
   POST   /api/users/api-tokens             {name}: 201 with the new token
   DELETE /api/users/api-tokens/<id>
 Single sign-on for apps (not with --old; enableOidc false with --no-oidc):
@@ -33,7 +39,11 @@ Test helpers: GET /__state (the request log, the tokens made, sign-ons
 started, imports asked for, recipes patched), GET /__recipe?slug=<slug>,
 POST /__reset, POST /__offline?on=1, POST /__rename?slug=<slug>&name=<name>,
 POST /__set?readonly=1 (no adding recipes) or ?no_patch=1 (a new recipe's
-contents are refused).
+contents are refused) or ?no_assets=1 (attaching files refused);
+POST /__ai?mode=on|off|none|fail|old (Mealie's AI: set up, not set up, a
+Mealie that doesn't say, set up but it can't read the drawing, a Mealie
+without /create/ai). /__state also has "drawn" (what the AI was sent) and
+"assets" (files attached).
 """
 import base64, hashlib, json, re, sys, threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -111,7 +121,7 @@ def initial():
 
 
 STATE = {"recipes": initial(), "log": [], "offline": False, "tokens": {}, "sessions": {}, "pending": {}, "next_id": 1, "sso": [],
-         "imports": [], "patches": []}
+         "imports": [], "patches": [], "no_assets": False, "ai": "on", "drawn": [], "assets": []}
 
 
 def new_recipe(name, **more):
@@ -171,6 +181,27 @@ class H(BaseHTTPRequestHandler):
         except ValueError:
             return {}
 
+    def form(self):
+        """A multipart/form-data body: [{name, filename, type, data}]."""
+        ctype = self.headers.get("Content-Type", "")
+        m = re.search(r"boundary=([^;]+)", ctype)
+        n = int(self.headers.get("Content-Length") or 0)
+        raw = self.rfile.read(n) if n else b""
+        if not ctype.startswith("multipart/form-data") or not m:
+            return []
+        out = []
+        for chunk in raw.split(b"--" + m.group(1).encode())[1:]:
+            if chunk.startswith(b"--"):
+                break
+            head, _sep, data = chunk.partition(b"\r\n\r\n")
+            head = head.decode("utf-8", "replace")
+            name = re.search(r'name="([^"]*)"', head)
+            fn = re.search(r'filename="([^"]*)"', head)
+            ty = re.search(r"Content-Type: *(\S+)", head)
+            out.append({"name": name.group(1) if name else "", "filename": fn.group(1) if fn else None,
+                        "type": ty.group(1) if ty else None, "data": data[:-2] if data.endswith(b"\r\n") else data})
+        return out
+
     def handle_all(self, method):
         u = urlparse(self.path)
         q = parse_qs(u.query)
@@ -179,19 +210,24 @@ class H(BaseHTTPRequestHandler):
             if u.path == "/__state":
                 return self.send(200, {"log": STATE["log"], "sso": STATE["sso"], "sessions": len(STATE["sessions"]),
                                        "imports": STATE["imports"], "patches": STATE["patches"],
+                                       "drawn": STATE["drawn"], "assets": STATE["assets"],
                                        "tokens": [{"id": k, "name": v["name"]} for k, v in sorted(STATE["tokens"].items())],
                                        "recipes": len(STATE["recipes"])})
             if u.path == "/__reset":
                 STATE.update({"recipes": initial(), "log": [], "offline": False, "tokens": {}, "sessions": {}, "pending": {},
-                              "next_id": 1, "sso": [], "imports": [], "patches": [], "readonly": False, "no_patch": False})
+                              "next_id": 1, "sso": [], "imports": [], "patches": [], "readonly": False, "no_patch": False,
+                              "no_assets": False, "ai": "on", "drawn": [], "assets": []})
                 return self.send(200, {})
             if u.path == "/__offline":
                 STATE["offline"] = q.get("on", ["1"])[0] == "1"
                 return self.send(200, {})
             if u.path == "/__set":
-                for k in ("readonly", "no_patch"):
+                for k in ("readonly", "no_patch", "no_assets"):
                     if k in q:
                         STATE[k] = q[k][0] == "1"
+                return self.send(200, {})
+            if u.path == "/__ai":
+                STATE["ai"] = q.get("mode", ["on"])[0]
                 return self.send(200, {})
             if u.path == "/__recipe":
                 for r in STATE["recipes"]:
@@ -262,6 +298,49 @@ class H(BaseHTTPRequestHandler):
                     return self.send(404, {"detail": "no such token"})
                 gone = STATE["tokens"].pop(i)
                 return self.send(200, {"tokenDelete": gone["name"]})
+            if u.path == "/api/groups/self" and method == "GET":
+                g = {"id": "g0000000-0000-4000-8000-000000000001", "name": "Home", "slug": "home", "preferences": {}}
+                if STATE["ai"] != "none":
+                    on = STATE["ai"] != "off"
+                    g["aiProviderSettings"] = {"defaultProviderId": "p1" if on else None, "audioProviderId": None, "imageProviderId": None,
+                                               "enrichNonAiImports": False, "providers": [], "aiEnabled": on,
+                                               "audioProviderEnabled": False, "imageProviderEnabled": False, "enrichNonAiImportsEnabled": False}
+                return self.send(200, g)
+            if u.path in ("/api/recipes/create/ai", "/api/recipes/create/image") and method == "POST":
+                if u.path.endswith("/ai") and STATE["ai"] == "old":
+                    return self.send(404, {"detail": "Not Found"})
+                if STATE.get("readonly"):
+                    return self.send(403, {"detail": "You do not have permission to create recipes."})
+                parts = self.form()
+                images = [p for p in parts if p["name"] == "images" and p.get("filename")]
+                STATE["drawn"].append({"path": u.path, "images": [{"filename": p["filename"], "type": p["type"], "png": p["data"][:8] == b"\x89PNG\r\n\x1a\n",
+                                                                     "bytes": len(p["data"])} for p in images]})
+                if not images:
+                    return self.send(422, {"detail": "images"})
+                if STATE["ai"] == "off":
+                    return self.send(400, {"detail": {"message": "AI is not enabled for this group", "error": True}})
+                if STATE["ai"] == "fail":
+                    return self.send(400, {"detail": {"message": "Unable to parse recipe from images", "error": True}})
+                r = new_recipe("Drawn pancakes", description="Read from a drawing.", recipeServings=2,
+                               recipeIngredient=[{"quantity": 1, "unit": None, "food": food("egg", "eggs"), "note": "", "display": "1 egg"}],
+                               recipeInstructions=[{"title": "", "text": "Whisk and fry."}])
+                return self.send(201, r["slug"])
+            if u.path.startswith("/api/recipes/") and u.path.endswith("/assets") and method == "POST":
+                slug = unquote(u.path[len("/api/recipes/"):-len("/assets")])
+                if STATE.get("no_assets"):
+                    return self.send(500, {"detail": "boom"})
+                f = {p["name"]: p for p in self.form()}
+                if not all(k in f for k in ("name", "icon", "extension", "file")):
+                    return self.send(422, {"detail": "fields"})
+                for r in STATE["recipes"]:
+                    if r["slug"] == slug:
+                        a = {"name": f["name"]["data"].decode(), "icon": f["icon"]["data"].decode(),
+                             "fileName": re.sub(r"[^a-z0-9]+", "-", f["name"]["data"].decode().lower()).strip("-") + "." + f["extension"]["data"].decode()}
+                        r.setdefault("assets", []).append(a)
+                        STATE["assets"].append(dict(a, slug=slug, extension=f["extension"]["data"].decode(),
+                                                    png=f["file"]["data"][:8] == b"\x89PNG\r\n\x1a\n", bytes=len(f["file"]["data"])))
+                        return self.send(200, a)
+                return self.send(404, {"detail": "no such recipe"})
             if u.path == "/api/organizers/categories" and method == "GET":
                 return self.send(200, {"page": 1, "per_page": -1, "total": len(CATEGORIES), "total_pages": 1,
                                        "items": CATEGORIES, "next": None, "previous": None})

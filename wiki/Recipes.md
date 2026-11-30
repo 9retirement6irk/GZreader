@@ -36,6 +36,7 @@ A recipe opens as an index card: what it makes and how long it takes, the **ingr
 **+ New card** on the box (or **New recipe** in the list):
 
 - **Write it here**: its name, ingredients and steps, one a line. A line ending in a colon starts a section.
+- **Draw it** (touch screens): write the recipe on a recipe card (name, serves, times, ingredients, steps, notes) and tap **Done**. Mealie's **Import with AI** reads it and makes the recipe; the card becomes its picture, and each page is attached to it as **Drawing**. It needs Mealie's AI set up (GZreader tells you if it isn't). If Mealie can't read it or can't be reached, the drawing is kept: **Try again**, **Change the drawing**, or **Later** (New recipe then offers to send it). Check what the AI read in Mealie.
 - **From a web address**: Mealie reads the recipe from that page.
 
 Change or delete recipes in Mealie.

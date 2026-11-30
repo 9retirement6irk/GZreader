@@ -329,17 +329,169 @@ end
 
 ---------------------------------------------------------------- a new recipe
 
---- New recipe: write it here, or have Mealie read it from a web page.
+--- New recipe: write it here, draw it (a touch screen), or have Mealie read
+--- it from a web page. A drawn recipe not sent yet comes first.
 function Recipes:newRecipe()
     local ButtonDialog = require("ui/widget/buttondialog")
     local d
-    d = ButtonDialog:new{ title = _("New recipe"), title_align = "center", buttons = {
-        { { text = _("Write it here"), callback = function() UIManager:close(d); self:writeRecipe() end } },
-        { { text = _("From a web address"), callback = function() UIManager:close(d); self:importRecipe() end } },
-        { { text = _("Cancel"), callback = function() UIManager:close(d) end } },
-    } }
+    local buttons = {}
+    local waiting = Recipes.drawnPages()
+    if #waiting > 0 then
+        buttons[#buttons + 1] = { { text = _("Send the drawn recipe to Mealie"), callback = function() UIManager:close(d); self:sendDrawing(waiting) end } }
+    end
+    buttons[#buttons + 1] = { { text = _("Write it here"), callback = function() UIManager:close(d); self:writeRecipe() end } }
+    if Recipes.canDraw() then
+        buttons[#buttons + 1] = { { text = _("Draw it (Mealie's AI reads it)"), callback = function() UIManager:close(d); self:drawRecipe() end } }
+    end
+    buttons[#buttons + 1] = { { text = _("From a web address"), callback = function() UIManager:close(d); self:importRecipe() end } }
+    buttons[#buttons + 1] = { { text = _("Cancel"), callback = function() UIManager:close(d) end } }
+    d = ButtonDialog:new{ title = _("New recipe"), title_align = "center", buttons = buttons }
     UIManager:show(d)
     return d
+end
+
+---------------------------------------------------------------- a drawn recipe
+-- (the owner, 2026-11-30: "an option to create recipes in mealie with
+-- drawing… a recipe paper template… uploaded to mealie and use the import
+-- with ai feature. And attach the drawing to the recipe")
+
+--- Drawing needs a touch screen.
+function Recipes.canDraw()
+    local Device = require("device")
+    return Device.isTouchDevice and Device:isTouchDevice() or false
+end
+
+--- Where a drawn recipe waits until Mealie has it.
+function Recipes.drawnDir() return M().cacheDir() .. "/drawn" end
+
+Recipes.DRAWN_KEY = "gzreader_recipe_drawn"
+
+--- The pages of a drawn recipe not sent yet: { { path, filename } } (the files that are there).
+function Recipes.drawnPages()
+    local out = {}
+    local lfs = require("libs/libkoreader-lfs")
+    for _i, path in ipairs(G_reader_settings:readSetting(Recipes.DRAWN_KEY) or {}) do
+        if type(path) == "string" and lfs.attributes(path, "mode") == "file" then
+            out[#out + 1] = { path = path, filename = path:match("[^/]+$") }
+        end
+    end
+    return out
+end
+
+--- Keep `pages` as the drawn recipe waiting (moved into drawnDir); nil: none waiting
+--- (its files deleted). Returns the pages as kept.
+function Recipes.keepDrawn(pages)
+    local lfs = require("libs/libkoreader-lfs")
+    local dir = Recipes.drawnDir()
+    local kept, paths = {}, {}
+    if pages then
+        lfs.mkdir(M().cacheDir())
+        lfs.mkdir(dir)
+        for i, p in ipairs(pages) do
+            local path = p.path
+            if path and path:sub(1, #dir + 1) ~= dir .. "/" then
+                local to = dir .. "/" .. os.time() .. "-" .. i .. ".png"
+                if os.rename(path, to) then path = to end
+            end
+            if path then
+                kept[#kept + 1] = { path = path, filename = path:match("[^/]+$") }
+                paths[#paths + 1] = path
+            end
+        end
+    end
+    -- (files from before that aren't part of it any more: gone)
+    local now = {}
+    for _i, path in ipairs(paths) do now[path] = true end
+    for _i, path in ipairs(G_reader_settings:readSetting(Recipes.DRAWN_KEY) or {}) do
+        if not now[path] then os.remove(path) end
+    end
+    if #paths > 0 then G_reader_settings:saveSetting(Recipes.DRAWN_KEY, paths)
+    else G_reader_settings:delSetting(Recipes.DRAWN_KEY) end
+    return kept
+end
+
+--- Draw it: the recipe card paper (gzreader_notepaper's "recipe") in the
+--- drawing screen; Done sends it. First a look at whether Mealie's AI is
+--- set up (when it says it isn't, nothing's drawn for nothing). `pages`:
+--- a drawn recipe to change (its pages).
+function Recipes:drawRecipe(pages)
+    local client = Recipes.client(self.plugin)
+    local function draw()
+        local list = pages
+        if not list or #list == 0 then
+            list = { { scene = require("gzreader_notepaper").scene("recipe") } }
+        end
+        return require("gzreader_drawscreen").show{
+            plugin = self.plugin,
+            pages = list,
+            title = _("New recipe"),
+            on_done = function(res)
+                local drawn = {}
+                for _i, p in ipairs(res) do
+                    if p.path and not p.removed then drawn[#drawn + 1] = { path = p.path, filename = p.filename } end
+                end
+                if #drawn == 0 then return Recipes.keepDrawn(nil) end
+                self:sendDrawing(Recipes.keepDrawn(drawn))
+            end,
+        }
+    end
+    if pages then return draw() end
+    Net().run(function()
+        Async().run(nil, function() return client:aiEnabled() end, function(on, err)
+            if on == false then
+                Log.info("recipes: Mealie's AI isn't set up: no drawing")
+                return info(M().why("ai_off"), 8)
+            end
+            if err then Log.info("recipes: couldn't ask whether Mealie's AI is set up:", tostring(err)) end
+            draw()
+        end, "recipes ai")
+    end, { reason = "Mealie" })
+end
+
+--- Send a drawn recipe (its pages) to Mealie: its AI makes the recipe of
+--- them, then each page is attached to it. Not sent: kept, to try again,
+--- change, or send later from New recipe.
+function Recipes:sendDrawing(pages)
+    local client = Recipes.client(self.plugin)
+    local paths = {}
+    for _i, p in ipairs(pages) do paths[#paths + 1] = p.path end
+    Net().run(function()
+        local msg = InfoMessage:new{ text = _("Mealie's AI is reading the recipe…\nThis can take a minute."), timeout = 0 }
+        UIManager:show(msg)
+        Async().run(nil, function()
+            local slug, err, said = client:createFromDrawing(paths)
+            if not slug then return nil, err, said end
+            local attached = 0
+            for i, path in ipairs(paths) do
+                local name = #paths > 1 and T(_("Drawing %1"), i) or _("Drawing")
+                if client:attachDrawing(slug, path, name) then attached = attached + 1 end
+            end
+            return slug, attached
+        end, function(slug, a, said)
+            UIManager:close(msg)
+            if not slug then
+                Log.warn("recipes: a drawn recipe couldn't be added:", tostring(a))
+                local why = M().why(a)
+                if a == "ai_failed" and said then why = why .. "\n\n" .. T(_("Mealie said: %1"), said) end
+                local ButtonDialog = require("ui/widget/buttondialog")
+                local d
+                d = ButtonDialog:new{ title = why .. "\n\n" .. _("The drawing is kept."), title_align = "center", buttons = {
+                    { { text = _("Try again"), callback = function() UIManager:close(d); self:sendDrawing(pages) end } },
+                    { { text = _("Change the drawing"), callback = function() UIManager:close(d); self:drawRecipe(pages) end } },
+                    { { text = _("Later (New recipe sends it)"), callback = function() UIManager:close(d) end } },
+                    { { text = _("Throw it away"), callback = function()
+                        UIManager:close(d)
+                        confirm(_("Throw away the drawn recipe?"), _("Throw away"), function() Recipes.keepDrawn(nil) end)
+                    end } },
+                } }
+                UIManager:show(d)
+                return
+            end
+            Log.info("recipes: a drawn recipe added,", a, "of", #paths, "pages attached")
+            Recipes.keepDrawn(nil)
+            self:created(slug, a < #paths and _("Mealie made the recipe, but the drawing couldn't be attached to it.") or nil)
+        end, "recipe drawn", { timeout = 330 })
+    end, { reason = "Mealie" })
 end
 
 --- The three things to type, in order: { key, title, hint, lines }.
