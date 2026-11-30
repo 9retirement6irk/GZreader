@@ -11,7 +11,8 @@ Your notes show as sticky notes, pinned ones first.
 - **Tap a note** to open it. Tick checklist items with a tap.
 - **Note**, **Draw** and **Journal** at the top make a new one.
 - **Sort**, **Filter** (by tag, date, pinned, drawings), **Layout** and **Search** are beside them. Your tags show as a row under them.
-- **Layouts**: sticky notes, a list, or side by side, compact or whole.
+- **Layouts**: sticky notes, a list, or side by side, compact or whole. The quick panel's **View** and **Sort** open Layout and Sort notes by too.
+- **Scrolling**: drag or flick up and down. Like a daily paper story, the notes move in a few big steps rather than many small ones, a flick moves a screenful, and the screen flashes once where they stop to clear any ghosting. An opened note scrolls the same way.
 - **Offline**: your notes are kept on the device. Changes go to Memos when Wi‑Fi comes on.
 
 On keyboard Kindles each note has a letter; Menu has the options on a Kindle 4.
@@ -23,7 +24,8 @@ On touch Kindles the editor formats as you type, like Memos' web editor. A bar a
 - **Photos**: add pictures from Immich or Memos with **+ Photos**.
 - **Blocks**: type **/** on an empty line for a list of blocks under it (headings, lists, a to-do list, a quote, a callout, a table and more). Tap one, or keep typing: **/hea** narrows it to the headings, and Enter takes the first. Anything else just goes on typing.
 - **The keyboard** has a bar on top: **/**, **#** (for tags), the arrows and **☺** (emoji). The comma and full stop are right of the space bar.
-- **Quick note**: the quick panel's **Quick note** tile writes one from anywhere, even in a book.
+- **Quick note**: the quick panel's **Quick note** tile (one of Your tiles) writes one from anywhere, even in a book.
+- **Beside the book** (big screens, like the Scribe): while reading, the quick panel's **Notes** opens the Notes tab next to the book, which keeps half the screen. Open, edit, write or draw notes there as on Home; the book's pages still turn. Close the Notes tab and the book has the whole screen again.
 - **Drafts** are kept as you write. **Back** saves; **✕** asks first.
 
 ## Drawing
@@ -46,6 +48,8 @@ In a book, the quick panel's **Mark up** lets you draw on the page you're readin
 ## Journal
 
 **Journal** makes an entry like the journaling mode of the [Memos fork](https://github.com/9retirement6irk/memos): how you feel (a face and seven steps from very unpleasant to very pleasant), the words for the feeling, what's behind it, and what you did. An entry shows it all as a state of mind panel after the text.
+
+Each new entry offers one of the fork's 20 prompts, such as "What was the best part of your day?" or "What would you tell your future self?". **Another prompt** shows the next one.
 
 ## A pen pal: the AI writes back
 

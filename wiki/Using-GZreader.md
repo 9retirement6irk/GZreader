@@ -2,11 +2,12 @@ How to get around GZreader. The quick panel is the same on every device. After t
 
 ## The quick panel
 
-Press **Menu**, or on a touch screen tap the top or swipe down from the top. The panel has three groups of tiles:
+Press **Menu**, or on a touch screen tap the top or swipe down from the top. The panel has these groups of tiles:
 
 - **Controls**: Home, Wi‑Fi, Bluetooth, night mode, rotate, auto light, sleep, updates, settings, and exit.
-- **Home**: the highlighted book, Continue, Send books, search, history, view and sort, and a quick note.
-- **This book** (while reading): sync, Reader tools (font, layout, search, bookmarks), bookmark, read aloud, story guide, flashcards, mark up and a quick note.
+- **Home**: the highlighted book, Continue, Send books, search, history, view and sort.
+- **This book** (while reading): sync, Reader tools (font, layout, search, bookmarks), bookmark, read aloud, story guide, flashcards and mark up.
+- **Your tiles**: **Notes** and **Quick note** to start with. **House**, **Calendar** and **Recipes** are added by themselves the first time Home Assistant, a calendar or Mealie is connected. Every one of Your tiles works at Home and while reading. While reading, a tab's page (House, Calendar, Recipes, Catalog…) opens full screen over the book, and closing it takes you back to your page. Notes opens beside the book on a big screen (the Scribe), with the book on half the screen.
 
 Music and Audiobook tiles appear while something plays, and Downloads while something downloads. Touch Kindles also get light, warmth and volume sliders.
 
@@ -18,7 +19,7 @@ Music and Audiobook tiles appear while something plays, and Downloads while some
 
 - tick and untick tiles, or **Show every tile**;
 - **Arrange tiles** in your own order;
-- add **Your tiles**: one of **GZreader's pages** (Catalog, Notes, Calendar, Recipes, House, Music, Audiobooks, the daily paper, the game board or reading stats), a plugin's screen, or one of KOReader's menus.
+- add, take off or arrange **Your tiles**: one of **GZreader's pages** (Catalog, Notes, Quick note, Calendar, Recipes, House, Music, Audiobooks, the daily paper, the game board or reading stats), a plugin's screen, or one of KOReader's menus. A tile you take off stays off. **Arrange your tiles** puts them in your order.
 
 On touch Kindles you can also choose whether a tap at the top, a swipe down, or both open the panel.
 

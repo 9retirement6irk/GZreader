@@ -28,6 +28,28 @@ function Tabs.zen()
     return (FileManager.instance and FileManager.instance.zenos) or rawget(_G, "__ZEN_UI_PLUGIN")
 end
 
+---------------------------------------------------------------- over a book
+
+--- The name a tab's view has while it's opened over a book (a tile of the quick
+--- panel's while reading): ZenOS makes no room for the tab bar for a view with
+--- a name, and adds none to a view without a tab id when it's made.
+Tabs.OVER_NAME = "gz_tab_over_book"
+
+--- Is a book open (the tab's view goes over it, full screen, without the tab bar)?
+function Tabs.overBook()
+    local rd = package.loaded["apps/reader/readerui"]
+    local ui = type(rd) == "table" and rd.instance
+    return type(ui) == "table" and ui.document ~= nil
+end
+
+--- A tab view's `name` and `_gz_navbar_tab_id` as it's made: none and the
+--- tab's id at Home; over a book, Tabs.OVER_NAME and none (set the id on the
+--- view once it's made: GZreader's tabs close each other by it).
+function Tabs.frame(id)
+    if Tabs.overBook() then return Tabs.OVER_NAME, nil end
+    return nil, id
+end
+
 ---------------------------------------------------------------- on or off
 
 Tabs.MAX_SHOWN = 7 -- (ZenOS's tab bar)

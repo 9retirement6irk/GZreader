@@ -537,11 +537,15 @@ function Recipes.show(plugin)
     local connected = Recipes.client(plugin):isConnected()
     self.list = connected and M().loadList() or nil
     self.cats = self.list and self.list.cats or nil
+    local over_name, nav_id = require("gzreader_tabs").frame(Recipes.TAB_ID)
     self.menu = Menu:new{
         title = _("Recipes"), item_table = self:rootItems(), covers_fullscreen = true, is_borderless = true,
-        is_popout = false, title_bar_fm_style = true, _gz_navbar_tab_id = Recipes.TAB_ID,
+        is_popout = false, title_bar_fm_style = true,
+        -- (over a book: full screen, no tab bar: gzreader_tabs.lua's Tabs.frame)
+        name = over_name, _gz_navbar_tab_id = nav_id,
         onMenuSelect = function(_m, item) if item.callback then item.callback() end return true end,
     }
+    self.menu._gz_navbar_tab_id = Recipes.TAB_ID
     self.menu.key_events = self.menu.key_events or {}
     self.menu.key_events.LeftButtonTap = nil
     pcall(require("gzreader_tabs").decorate, self.menu, _("Recipes"))

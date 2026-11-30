@@ -92,6 +92,8 @@ function Browser:show(opts)
     pcall(function() require("gzreader_tabs").closeOthers(tab_id) end)
     Browser.current = self
     local Catalog = require("gzreader_catalog")
+    -- (over a book: full screen, no tab bar: gzreader_tabs.lua's Tabs.frame)
+    local over_name, nav_id = require("gzreader_tabs").frame(tab_id)
     local section = opts and opts.section
     self.section = (section and Catalog.step(self:sections(), section, 0)) or "books"
     -- (the Audiobooks tab: that page alone, nothing to turn to)
@@ -106,8 +108,9 @@ function Browser:show(opts)
         is_popout = false,
         title_bar_fm_style = true,
         -- ZenOS: show its tab bar with the Catalog (or Audiobooks) tab underlined
-        _gz_navbar_tab_id = tab_id,
+        name = over_name, _gz_navbar_tab_id = nav_id,
     }
+    self.menu._gz_navbar_tab_id = tab_id
     -- ZenOS's status bar (clock, battery, Wi-Fi) in the title, like other tabs
     pcall(self.decorate, self, Catalog.title(self.section))
     -- the pages: the strip under the title, turning at a page's ends

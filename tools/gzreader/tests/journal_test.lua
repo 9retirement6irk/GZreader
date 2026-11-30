@@ -62,8 +62,10 @@ end
 check(table.concat(Journal.feelingsNear(nil), ",") == table.concat(REF.near_none, ","), "no step: all of them, the nearest to neutral first")
 local n = 0
 for _ in pairs(Journal.FEELINGS) do n = n + 1 end
-check(n == 38 and #Journal.IMPACTS == 18 and #Journal.VALENCES == 7 and #Journal.PROMPTS == 8 and Journal.SUGGESTED_FEELINGS == 10,
-    "38 feeling words, 18 causes, 7 steps, 8 prompts; 10 words offered")
+check(n == 38 and #Journal.IMPACTS == 18 and #Journal.VALENCES == 7 and #Journal.PROMPTS == 20 and Journal.SUGGESTED_FEELINGS == 10,
+    "38 feeling words, 18 causes, 7 steps, 20 prompts; 10 words offered")
+check(table.concat(Journal.PROMPTS, "\n") == table.concat(REF.prompts, "\n"),
+    "the prompts: the fork's twenty (journal.prompt.p1 to p20), word for word and in its order")
 check(Journal.valenceScore("very-unpleasant") == -1 and Journal.valenceScore("neutral") == 0 and Journal.valenceScore("very-pleasant") == 1,
     "the steps run from -1 to 1")
 

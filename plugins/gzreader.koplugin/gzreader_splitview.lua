@@ -18,6 +18,12 @@ How:
   KOReader's every-few-pages flash is a flash of the book's part only (the
   owner, 2026-11-17).
 
+The quick panel's Notes tile (one of Your tiles) while reading opens the
+Notes tab in the notes' part (`Split.notes`; gzreader_notespane.lua lays
+the board, a note's page and the editor out there): browse, open, edit and
+write notes beside the book, and every drawing opens in that part too.
+Closing the board gives the book the whole screen (`Split.endNotes`).
+
 `Split.rects(w, h, share)` is the layout, on its own (tested).
 ]]
 
@@ -133,15 +139,13 @@ function Split.bookTitle(ui)
     return title or ""
 end
 
---- Opens the notes beside the open book: a new drawing (named for the
---- book; Done saves it as a note). Returns false, why when it can't.
-function Split.open(plugin)
+--- The book laid out in its part, the notes' part kept for them: ui, pane;
+--- or nil, why (no book, one open already, a small screen, the book's layout).
+local function begin()
     local ui = reader()
-    if not ui then return false, "no book" end
-    if Split.active then return false, "open" end
-    if not Split.available() then return false, "screen" end
-    local Notes = require("gzreader_notes")
-    if not Notes.client(plugin):isConnected() then return Notes.showConnect(plugin) end
+    if not ui then return nil, "no book" end
+    if Split.active then return nil, "open" end
+    if not Split.available() then return nil, "screen" end
     local book, pane = Split.rects(Screen:getWidth(), Screen:getHeight())
     Split.hookRefresh()
     Split.active = { reader = ui, book = book, pane = pane }
@@ -149,32 +153,61 @@ function Split.open(plugin)
     if not ok then
         Split.active = nil
         Log.warn("split view: the book couldn't be laid out beside the notes:", tostring(err))
-        return false, "layout"
+        return nil, "layout"
     end
-    Split.pending = { pane = pane, title = Split.bookTitle(ui) }
-    Log.info("split view: the book in", book.w .. "x" .. book.h, "the notes in", pane.w .. "x" .. pane.h, "at", pane.x .. "," .. pane.y)
-    local opened, why = pcall(Notes.edit, plugin, nil, { draw = true })
-    -- (the drawing screen takes `pending` as it opens; still there: it didn't open)
-    if not opened or Split.pending then
-        Log.warn("split view: the notes didn't open:", tostring(why))
-        Split.pending = nil
-        Split.closed()
+    return ui, pane
+end
+
+--- The Notes tab beside the open book (the quick panel's Notes tile while
+--- reading): the board, a note's page and the editor laid out in the notes'
+--- part (gzreader_notespane.lua), a drawing in it too. Returns false, why when it can't.
+function Split.notes(plugin)
+    local Notes = require("gzreader_notes")
+    if not Notes.client(plugin):isConnected() then return Notes.showConnect(plugin) end
+    local ui, pane = begin()
+    if not ui then return false, pane end
+    local book = Split.active.book
+    Split.active.notes = true
+    require("gzreader_notespane").rect = pane
+    Log.info("split view: the book in", book.w .. "x" .. book.h, "the Notes tab in", pane.w .. "x" .. pane.h, "at", pane.x .. "," .. pane.y)
+    -- (a board still up from Home: laid out again, in the pane)
+    if Notes.board and not Notes.board._gz_closed then UIManager:close(Notes.board) end
+    local ok, board = pcall(Notes.show, plugin)
+    if not ok or type(board) ~= "table" then
+        Log.warn("split view: the Notes tab didn't open:", tostring(board))
+        Split.endNotes()
         return false, "notes"
     end
     return true
 end
 
+--- The Notes tab beside the book closed (its board): the book has the screen again.
+function Split.endNotes()
+    local a = Split.active
+    require("gzreader_notespane").rect = nil
+    if a then a.notes = nil end
+    Split.closed()
+end
+
 --- For the drawing screen as it opens: the pane to open in and the note's
---- name, once (nil when no split view is being opened).
+--- name, once (nil when no split view is being opened). With the Notes tab
+--- beside the book, every drawing opens in its part.
 function Split.take()
     local p = Split.pending
     Split.pending = nil
+    local a = Split.active
+    if not p and a and a.notes then p = { pane = a.pane, title = Split.bookTitle(a.reader) } end
     return p
 end
 
---- The drawing screen beside the book closed: the book has the screen again.
+--- The drawing screen beside the book closed: the book has the screen again
+--- (with the Notes tab beside it: the Notes tab is still there, so it stays).
 function Split.closed()
     local a = Split.active
+    if a and a.notes then
+        UIManager:setDirty("all", "ui")
+        return
+    end
     Split.active = nil
     if not a then return end
     local ui = reader()
@@ -184,15 +217,6 @@ function Split.closed()
     end
     UIManager:setDirty("all", "full")
     Log.info("split view: closed")
-end
-
---- The quick panel's tile (a book open, a big touch screen, Memos connected).
-function Split.tile(plugin)
-    if not Split.available() or Split.active then return nil end
-    local store = plugin and plugin.store and plugin.store.memos
-    if not (type(store) == "table" and require("gzreader_memos"):new(store):isConnected()) then return nil end
-    -- (just "Notes": "Notes beside the book" was cut off on the tile)
-    return { id = "split", icon = "quicknote", label = _("Notes"), run = function() Split.open(plugin) end }
 end
 
 return Split

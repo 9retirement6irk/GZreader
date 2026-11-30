@@ -1215,15 +1215,18 @@ function Calendar.show(plugin)
     if not Calendar.cursor then
         Calendar.cursor = Calendar.layout == "month" and addMonths(dayStart(), 0) or dayStart()
     end
+    local over_name, nav_id = require("gzreader_tabs").frame(Calendar.TAB_ID)
     local menu = Calendar.Board:new{
         title = _("Calendar"),
         subtitle = Touch.text(_("N today  \u{00B7}  M more  \u{00B7}  \u{25C0} \u{25B6} page keys"), _("N today  \u{00B7}  M more  \u{00B7}  \u{25C0} \u{25B6} page keys"),
             _("Menu: today, layouts, refresh  \u{00B7}  \u{25C0} \u{25B6} page keys")),
         item_table = { { text = "" } },
         covers_fullscreen = true, is_borderless = true, is_popout = false, title_bar_fm_style = true,
-        _gz_navbar_tab_id = Calendar.TAB_ID,
+        -- (over a book: full screen, no tab bar: gzreader_tabs.lua's Tabs.frame)
+        name = over_name, _gz_navbar_tab_id = nav_id,
         plugin = plugin,
     }
+    menu._gz_navbar_tab_id = Calendar.TAB_ID
     menu.key_events.LeftButtonTap = nil
     if Touch.dpad() then
         -- Kindle 4: no letter keys; Menu opens the options (today, layouts…)
@@ -1556,12 +1559,14 @@ end
 
 function Calendar.showConnect(plugin)
     local items = Calendar.connectItems(plugin)
+    local over_name, nav_id = require("gzreader_tabs").frame(Calendar.TAB_ID)
     local menu
     menu = Menu:new{
         title = _("Calendar: add calendars"), item_table = items, covers_fullscreen = true, is_borderless = true,
-        is_popout = false, title_bar_fm_style = true, _gz_navbar_tab_id = Calendar.TAB_ID,
+        is_popout = false, title_bar_fm_style = true, name = over_name, _gz_navbar_tab_id = nav_id,
         onMenuSelect = function(_m, item) if item.callback then item.callback() end return true end,
     }
+    menu._gz_navbar_tab_id = Calendar.TAB_ID
     menu.key_events.LeftButtonTap = nil
     pcall(require("gzreader_tabs").decorate, menu, _("Calendar"))
     require("gzreader_rows").apply(menu)

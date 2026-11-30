@@ -335,7 +335,9 @@ end
 function Editor:init()
     -- (the note's draft, kept while writing: gzreader_saving.lua)
     self.draft_key = Saving.keyOf(self.memo)
+    -- (beside a book, gzreader_notespane.lua: the page is the notes' part of the screen)
     local sw, sh = Screen:getWidth(), Screen:getHeight()
+    if not self.floating then sw, sh = require("gzreader_notespane").size() end
     self.dimen = Geom:new{ x = 0, y = 0, w = sw, h = sh }
     self.visibility = (self.memo and self.memo.visibility) or "PRIVATE"
     self.original = self.memo and self.memo.content or ""
@@ -2003,7 +2005,7 @@ function NoteEditor.show(opts)
         e.popup_only, e.covers_fullscreen, e.drawing_note = true, false, true
         e.draw_title, e.draw_tags = require("gzreader_newdrawing").parse(opts.memo.content)
     end
-    UIManager:show(e, "full")
+    require("gzreader_notespane").show(e, "full")
     if e.drawing_first then e:openDrawing() end
     return e
 end

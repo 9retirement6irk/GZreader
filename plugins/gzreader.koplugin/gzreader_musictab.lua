@@ -116,11 +116,15 @@ end
 --- The Music tab as a list (KOReader's menu).
 function Tab.showList(plugin)
     local self = Tab.new(plugin)
+    local over_name, nav_id = require("gzreader_tabs").frame(Tab.TAB_ID)
     self.menu = Menu:new{
         title = _("Music"), item_table = self:rootItems(), covers_fullscreen = true, is_borderless = true,
-        is_popout = false, title_bar_fm_style = true, _gz_navbar_tab_id = Tab.TAB_ID,
+        is_popout = false, title_bar_fm_style = true,
+        -- (over a book: full screen, no tab bar: gzreader_tabs.lua's Tabs.frame)
+        name = over_name, _gz_navbar_tab_id = nav_id,
         onMenuSelect = function(_m, item) if item.callback then item.callback() end return true end,
     }
+    self.menu._gz_navbar_tab_id = Tab.TAB_ID
     self.menu.key_events.LeftButtonTap = nil
     pcall(self.decorate, self, _("Music"))
     require("gzreader_rows").apply(self.menu)

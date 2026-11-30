@@ -345,5 +345,27 @@
  "mind": [
   "#mood/pleasant",
   "#mood/now"
+ ],
+ "prompts": [
+  "What's one small thing you want to remember about today?",
+  "What made you smile?",
+  "What did you learn?",
+  "What are you grateful for right now?",
+  "What took most of your energy?",
+  "Who did you spend time with?",
+  "What would you do differently?",
+  "What are you looking forward to?",
+  "What was the best part of your day?",
+  "What was hard today, and how did you handle it?",
+  "What did you do just for yourself?",
+  "What surprised you today?",
+  "What would make tomorrow a good day?",
+  "What are you proud of?",
+  "What did you notice today that you'd usually miss?",
+  "What's been on your mind lately?",
+  "Who made a difference to you today?",
+  "What kindness did you give or receive today?",
+  "What do you want to let go of?",
+  "What would you tell your future self?"
  ]
 }

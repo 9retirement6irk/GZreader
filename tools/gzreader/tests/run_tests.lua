@@ -5490,36 +5490,112 @@ do
         require("gzreader_musictab").nowPlaying = saved_np
         require("gzreader_touch").audio = saved_audio
     end
-    -- Quick note: at Home and in a book while Memos is connected; it opens a new note over what's on screen
+    -- View and Sort on the Notes tab: its Layout and "Sort notes by"; elsewhere at Home, Home's
     do
+        local HM = require("gzreader_homemenu")
+        local kept_disp, kept_sort, kept_notes = HM.showDisplay, HM.showSort, package.loaded["gzreader_notes"]
+        local UIMv = require("ui/uimanager")
+        local got = {}
+        HM.showDisplay = function() got[#got + 1] = "home view" end
+        HM.showSort = function() got[#got + 1] = "home sort" end
+        local board = { name = "notes board" }
+        package.loaded["gzreader_notes"] = { board = board,
+            showView = function(p) if p == hplug then got[#got + 1] = "notes view" end end,
+            showSort = function(p) if p == hplug then got[#got + 1] = "notes sort" end end }
+        local kept_view, kept_sort = Panel.isShown("home", "view"), Panel.isShown("home", "sort")
+        Panel.setShown("home", "view", true); Panel.setShown("home", "sort", true)
+        local function tileById(id) for _i, t in ipairs(Panel.homeTiles(hplug, nil)) do if t.id == id then return t end end end
+        tileById("view").run(); tileById("sort").run()
+        local kept_stack = UIMv._window_stack
+        UIMv._window_stack = { { widget = board } }
+        tileById("view").run(); tileById("sort").run()
+        board._gz_closed = true
+        tileById("sort").run()
+        UIMv._window_stack = kept_stack
+        check(table.concat(got, ",") == "home view,home sort,notes view,notes sort,home sort",
+            "View and Sort: on the Notes tab its Layout and Sort notes by; at Home otherwise, Home's (" .. table.concat(got, ",") .. ")")
+        HM.showDisplay, HM.showSort, package.loaded["gzreader_notes"] = kept_disp, kept_sort, kept_notes
+        Panel.setShown("home", "view", kept_view); Panel.setShown("home", "sort", kept_sort)
+    end
+    -- Quick note and Notes: among Your tiles (no longer in Home's and a book's groups), there from the
+    -- start; House, Calendar and Recipes put there when they're connected; each once (gzreader_panelcustom.lua)
+    do
+        local Custom = require("gzreader_panelcustom")
         local saved_memos, saved_notes = hplug.store.memos, package.loaded["gzreader_notes"]
-        hplug.store.memos = nil
-        local hq0, bq0 = labels(Panel.homeTiles(hplug, nil)), labels(Panel.bookTiles(hplug, fakeui))
-        check(not hq0:match("Quick note") and not bq0:match("Quick note"), "Memos not connected: no Quick note tile")
+        local kept_own, kept_seeded, kept_hidden = G_reader_settings:readSetting("gzreader_panel_own"),
+            G_reader_settings:readSetting("gzreader_panel_seeded"), G_reader_settings:readSetting("gzreader_panel_hidden")
+        G_reader_settings:delSetting("gzreader_panel_own"); G_reader_settings:delSetting("gzreader_panel_seeded")
         hplug.store.memos = { server = "https://memos.example.com", token = "t" }
-        local hq1, bq1 = labels(Panel.homeTiles(hplug, nil)), labels(Panel.bookTiles(hplug, fakeui))
-        check(hq1:match("|View|Quick note|") and bq1:match("|Quick note|$"),
-            "Memos connected: Quick note at Home (after View/Sort) and in a book (last) " .. hq1 .. " " .. bq1)
-        -- a book's tiles in their order: Story guide then Flashcards, Quick note last (a new tile just before it)
-        local function ids(list) local o = {} for _i, t in ipairs(list) do o[#o + 1] = t.id end return table.concat(o, " ") end
-        local mixed = { { id = "sync" }, { id = "controls" }, { id = "readaloud" }, { id = "storyguide" }, { id = "note" },
-            { id = "markup" }, { id = "split" }, { id = "newtile" }, { id = "flashcards" } }
-        check(ids(Panel.inBookOrder(mixed)) == "sync controls readaloud storyguide flashcards markup split newtile note",
-            "a book's tiles: Flashcards next to Story guide, Quick note last (" .. ids(Panel.inBookOrder(mixed)) .. ")")
-        local pnsrc = io.open(PLUGIN .. "/gzreader_panel.lua"):read("*a")
-        check(pnsrc:find('if group == "book" then list = Panel.inBookOrder(list) end', 1, true) ~= nil, "…as the quick panel shows them")
+        check(not labels(Panel.homeTiles(hplug, nil)):match("Quick note") and not labels(Panel.bookTiles(hplug, fakeui)):match("Quick note"),
+            "Quick note isn't in Home's or a book's group any more")
+        local function pages() local o = {} for _i, e in ipairs(Custom.own()) do o[#o + 1] = e.page end return table.concat(o, ",") end
+        -- (nothing connected but Memos)
+        local real_seeds = Custom.SEEDS
+        local conn = { house = false, calendar = false, recipes = false }
+        Custom.SEEDS = {}
+        for _i, sd in ipairs(real_seeds) do
+            Custom.SEEDS[#Custom.SEEDS + 1] = { page = sd.page, always = sd.always, connected = sd.connected and function() return conn[sd.page] end }
+        end
+        local added = Custom.seed(hplug)
+        check(pages() == "notes,quicknote" and table.concat(added, ",") == "notes,quicknote", "Your tiles to begin with: Notes and Quick note (" .. pages() .. ")")
+        check(#Custom.seed(hplug) == 0 and pages() == "notes,quicknote", "…once: the panel opened again adds nothing")
+        conn.house, conn.recipes = true, true
+        Custom.seed(hplug)
+        check(pages() == "notes,quicknote,house,recipes", "Home Assistant and Mealie connected: House and Recipes put among your tiles (" .. pages() .. ")")
+        conn.calendar = true
+        Custom.seed(hplug)
+        check(pages() == "notes,quicknote,house,recipes,calendar", "a calendar connected: Calendar too")
+        for _i, e in ipairs(Custom.own()) do if e.page == "house" or e.page == "quicknote" then Custom.remove(e.id) end end
+        Custom.seed(hplug)
+        check(pages() == "notes,recipes,calendar", "taken off in Settings: they stay off (" .. pages() .. ")")
+        -- Quick note hidden at Home and in a book before it moved: it stays off
+        G_reader_settings:delSetting("gzreader_panel_own"); G_reader_settings:delSetting("gzreader_panel_seeded")
+        G_reader_settings:saveSetting("gzreader_panel_hidden", { ["home:note"] = true, ["book:note"] = true })
+        conn.house, conn.recipes, conn.calendar = false, false, false
+        Custom.seed(hplug)
+        check(pages() == "notes", "Quick note hidden on the panel before: not put among your tiles")
+        G_reader_settings:delSetting("gzreader_panel_hidden")
+        Custom.SEEDS = real_seeds
+        -- the real checks: what each service's connection is
+        local sd_by = {}
+        for _i, sd in ipairs(Custom.SEEDS) do sd_by[sd.page] = sd end
+        check(sd_by.notes.always and sd_by.quicknote.always and sd_by.house.connected and sd_by.calendar.connected and sd_by.recipes.connected,
+            "…House by Home Assistant's connection, Calendar by a calendar account or link, Recipes by Mealie's")
+        -- the Quick note tile: always, at Home and in a book (without Memos, Quick note offers to connect it); it opens a quick note
+        G_reader_settings:delSetting("gzreader_panel_own")
+        Custom.add({ kind = "page", page = "quicknote", label = "Quick note" })
         local quick = {}
         package.loaded["gzreader_notes"] = { quickNote = function(p) quick[#quick + 1] = p end }
-        for _i, t in ipairs(Panel.bookTiles(hplug, fakeui)) do if t.id == "note" then t.run() end end
-        check(#quick == 1 and quick[1] == hplug, "…the tile opens a quick note")
-        hplug.store.memos = { usb = true }
-        check(labels(Panel.bookTiles(hplug, fakeui)):match("|Quick note|"), "…also on a Kindle syncing notes through a computer")
-        Panel.setShown("book", "note", false)
-        check(not labels(Panel.bookTiles(hplug, fakeui)):match("Quick note") and labels(Panel.homeTiles(hplug, nil)):match("|Quick note|"),
-            "…and can be hidden in a book on its own")
-        Panel.setShown("book", "note", true)
+        local fm_mod, rd_mod = package.loaded["apps/filemanager/filemanager"], package.loaded["apps/reader/readerui"]
+        package.loaded["apps/filemanager/filemanager"] = { instance = { gzreader = hplug } }
+        package.loaded["apps/reader/readerui"] = { instance = nil }
+        local t1 = Custom.tiles()
+        check(#t1 == 1 and t1[1].label == "Quick note" and t1[1].icon == "quicknote", "Quick note among your tiles at Home, with its own icon")
+        t1[1].run()
+        check(#quick == 1 and quick[1] == hplug, "…it opens a quick note")
+        package.loaded["apps/filemanager/filemanager"] = { instance = nil }
+        package.loaded["apps/reader/readerui"] = { instance = { document = {}, gzreader = hplug } }
+        check(#Custom.tiles() == 1, "…and in a book")
+        hplug.store.memos = nil
+        check(#Custom.tiles() == 1, "…always, Memos connected or not (it offers to connect Memos)")
+        local qsrc = io.open(PLUGIN .. "/gzreader_notes.lua"):read("*a")
+        check(qsrc:find("function Notes.quickNote(plugin)\n    if not Notes.client(plugin):isConnected() then return Notes.showConnect(plugin) end", 1, true) ~= nil,
+            "…a quick note without Memos: the way to connect it")
+        package.loaded["apps/filemanager/filemanager"], package.loaded["apps/reader/readerui"] = fm_mod, rd_mod
+        local pnsrc = io.open(PLUGIN .. "/gzreader_panel.lua"):read("*a")
+        check(pnsrc:find("pcall(Custom.seed, plugin)", 1, true) ~= nil and pnsrc:find('if group == "book" then list = Panel.inBookOrder(list) end', 1, true) ~= nil,
+            "the panel puts them in as it opens")
+        local function ids(list) local o = {} for _i, t in ipairs(list) do o[#o + 1] = t.id end return table.concat(o, " ") end
+        local mixed = { { id = "sync" }, { id = "controls" }, { id = "readaloud" }, { id = "storyguide" },
+            { id = "markup" }, { id = "newtile" }, { id = "flashcards" } }
+        check(ids(Panel.inBookOrder(mixed)) == "sync controls readaloud storyguide flashcards markup newtile",
+            "a book's tiles: Flashcards next to Story guide, a new tile at the end (" .. ids(Panel.inBookOrder(mixed)) .. ")")
         package.loaded["gzreader_notes"] = saved_notes
         hplug.store.memos = saved_memos
+        G_reader_settings:saveSetting("gzreader_panel_own", kept_own); G_reader_settings:saveSetting("gzreader_panel_seeded", kept_seeded)
+        if kept_own == nil then G_reader_settings:delSetting("gzreader_panel_own") end
+        if kept_seeded == nil then G_reader_settings:delSetting("gzreader_panel_seeded") end
+        if kept_hidden == nil then G_reader_settings:delSetting("gzreader_panel_hidden") else G_reader_settings:saveSetting("gzreader_panel_hidden", kept_hidden) end
     end
 ;(function() -- add-ons: ZenPM, and GZreader's own parts kept its own (gzreader_addons.lua)
         print("Add-ons: ZenPM, and GZreader's ZenOS guarded")
@@ -5717,14 +5793,17 @@ do
         local ids_offered = {}
         for _i, c in ipairs(Custom.pageChoices()) do ids_offered[#ids_offered + 1] = c.page end
         local offered = table.concat(ids_offered, ",")
-        check(offered:match("^catalog,notes,calendar,recipes,house,") and offered:find("paper", 1, true) and offered:find("stats", 1, true)
+        check(offered:match("^catalog,notes,quicknote,calendar,recipes,house,") and offered:find("paper", 1, true) and offered:find("stats", 1, true)
             and (offered:find("games", 1, true) ~= nil) == (package.searchpath("gzreader_gameboardscreen", package.path) ~= nil),
-            "Add a GZreader page: the Catalog, Notes, Calendar, Recipes, House, the daily paper, the reading stats… (the game board once it's there): " .. offered)
+            "Add a GZreader page: the Catalog, Notes, Quick note, Calendar, Recipes, House, the daily paper, the reading stats… (the game board once it's there): " .. offered)
         local fm_mod, rd_mod = package.loaded["apps/filemanager/filemanager"], package.loaded["apps/reader/readerui"]
         local shown_pages = {}
-        local fake = { onShowGzNotes = function() shown_pages[#shown_pages + 1] = "notes" end,
-            onShowGzDailyPaper = function() shown_pages[#shown_pages + 1] = "paper" end,
-            onShowGzHouse = function() shown_pages[#shown_pages + 1] = "house" end }
+        local fake = { onShowGzDailyPaper = function() shown_pages[#shown_pages + 1] = "paper" end }
+        -- (the tabs' pages by their modules' show: at Home the tab, in a book over it)
+        -- (stand-ins: the real modules need more than this part of the tests has)
+        local kept_notes_mod, kept_house_mod = package.loaded["gzreader_notes"], package.loaded["gzreader_house"]
+        package.loaded["gzreader_notes"] = { show = function(p) if p == fake then shown_pages[#shown_pages + 1] = "notes" end end }
+        package.loaded["gzreader_house"] = { show = function(p) if p == fake then shown_pages[#shown_pages + 1] = "house" end end }
         package.loaded["apps/filemanager/filemanager"] = { instance = { gzreader = fake } }
         package.loaded["apps/reader/readerui"] = { instance = nil }
         for _i, id in ipairs({ "notes", "paper", "house" }) do
@@ -5739,16 +5818,30 @@ do
             "…at Home each tile opens its page, with the tab's own icon")
         package.loaded["apps/filemanager/filemanager"] = { instance = nil }
         package.loaded["apps/reader/readerui"] = { instance = { document = {}, gzreader = fake } }
-        labels_now = {}
-        for _i, t in ipairs(Custom.tiles()) do labels_now[#labels_now + 1] = t.label end
-        check(table.concat(labels_now, ",") == "Daily paper", "…in a book only the pages that open there (the daily paper; not Notes or House)")
+        labels_now, shown_pages = {}, {}
+        for _i, t in ipairs(Custom.tiles()) do labels_now[#labels_now + 1] = t.label; t.run() end
+        check(table.concat(labels_now, ",") == "Notes,Daily paper,House" and table.concat(shown_pages, ",") == "notes,paper,house",
+            "…in a book every one opens too: House and Notes (not beside it on a small screen) over the book (" .. table.concat(labels_now, ",") .. ")")
+        for _i, pg in ipairs(Custom.PAGES) do check(pg.book == true, "…" .. pg.label .. " opens while reading") end
+        local TabsM = require("gzreader_tabs")
+        local over_name, over_id = TabsM.frame("ct_house")
+        check(TabsM.overBook() and over_name == TabsM.OVER_NAME and over_id == nil,
+            "…a tab's page over a book: a name (ZenOS makes no room for the tab bar) and no tab id as it's made (no tab bar)")
+        package.loaded["gzreader_notes"], package.loaded["gzreader_house"] = kept_notes_mod, kept_house_mod
         package.loaded["apps/filemanager/filemanager"], package.loaded["apps/reader/readerui"] = fm_mod, rd_mod
+        local home_name, home_id = TabsM.frame("ct_house")
+        check(home_name == nil and home_id == "ct_house", "…at Home: the tab as ever, with the tab bar")
+        for _i, m in ipairs({ "gzreader_house", "gzreader_recipes", "gzreader_musictab", "gzreader_calendar", "gzreader_browser" }) do
+            local msrc = io.open(PLUGIN .. "/" .. m .. ".lua"):read("*a")
+            check(msrc:find('require("gzreader_tabs").frame(', 1, true) ~= nil and not msrc:find("_gz_navbar_tab_id = [%w%.]+TAB_ID,") and not msrc:find("_gz_navbar_tab_id = tab_id,", 1, true),
+                "…" .. m .. ": made by Tabs.frame, so over a book it has no tab bar")
+        end
         G_reader_settings:saveSetting("gzreader_panel_own", { { id = "own1", kind = "page", page = "nosuch", label = "Gone" }, { id = "own2", kind = "page", page = "notes", label = "Notes" } })
         check(#Custom.own() == 1 and Custom.own()[1].page == "notes", "…a saved page this GZreader doesn't have is left out")
         local own_rows2 = item.sub_item_table[6].sub_item_table_func()
         local add_page
         for _i, r in ipairs(own_rows2) do if r.text == "Add a GZreader page" then add_page = r end end
-        check(own_rows2[1].text_func() == "Take off: Notes (at Home)" and add_page and #add_page.sub_item_table_func() == #Custom.pageChoices(),
+        check(own_rows2[1].text_func() == "Take off: Notes (while reading: beside the book on big screens)" and add_page and #add_page.sub_item_table_func() == #Custom.pageChoices(),
             "Your tiles in Settings: a page's tile says where it opens; Add a GZreader page lists them")
         G_reader_settings:delSetting("gzreader_panel_own")
         Custom.add(Custom.pluginChoices()[1])
@@ -5759,6 +5852,15 @@ do
         local own_rows = item.sub_item_table[6].sub_item_table_func()
         check(own_rows[1].text_func() == "Take off: Chess" and own_rows[#own_rows].text == "Add one of KOReader's menus (in a book)",
             "Your tiles in Settings: the ones there to take off, then what can be added")
+        local arrange_row
+        for _i, r in ipairs(own_rows) do if r.text == "Arrange your tiles" then arrange_row = r end end
+        local Sort2 = package.loaded["ui/widget/sortwidget"]
+        local sorted_shown
+        package.loaded["ui/widget/sortwidget"] = { new = function(_s, o) sorted_shown = o; return o end }
+        if arrange_row then arrange_row.callback() end
+        package.loaded["ui/widget/sortwidget"] = Sort2
+        check(arrange_row ~= nil and sorted_shown and #sorted_shown.item_table == Custom.MAX and sorted_shown.title == "Arrange: Your tiles",
+            "…and Arrange your tiles: KOReader's arrange window, your tiles in their order")
         own_rows[1].callback()
         check(Custom.own()[1].label ~= "Chess" and own_rows[1].enabled_func() == false, "…a tap takes one off")
         G_reader_settings:delSetting("gzreader_panel_own"); Custom.resetOrder()
@@ -13264,8 +13366,9 @@ print("Notes (Memos v0.31)")
         rawset(BD, "new", nil)
         local nsrc = io.open(PLUGIN .. "/gzreader_notes.lua"):read("*a")
         local show_src = nsrc:match("function Notes%.show%(plugin%)(.-)\nend\n")
-        check(show_src and show_src:find("name = Notes.fullscreen(plugin) and Notes.FULLSCREEN_NAME or nil", 1, true)
-            and show_src:find("_gz_navbar_tab_id = not Notes.fullscreen(plugin) and Notes.TAB_ID or nil", 1, true)
+        check(show_src and show_src:find('local bare = in_pane or Notes.fullscreen(plugin) or require("gzreader_tabs").overBook()', 1, true)
+            and show_src:find("name = bare and Notes.FULLSCREEN_NAME or nil", 1, true)
+            and show_src:find("_gz_navbar_tab_id = not bare and Notes.TAB_ID or nil", 1, true)
             and show_src:find("menu._gz_navbar_tab_id = Notes.TAB_ID", 1, true)
             and show_src:find("Touch.actionRow(menu, Notes.actions(plugin), Notes.homeRows(plugin))", 1, true)
             and show_src:find("menu.onGzMenu = function() Notes.showMenu(plugin); return true end", 1, true)
@@ -13273,7 +13376,7 @@ print("Notes (Memos v0.31)")
             and io.open(PLUGIN .. "/../zenos.koplugin/modules/filebrowser/patches/navbar.lua"):read("*a")
                 :find('if type(m.onGzOptions) == "function" then return m:onGzOptions() end', 1, true)
             and not show_src:find("showOptions", 1, true),
-            "the board: in full screen a name and its tab's id only once made (ZenOS adds no tab bar then); its buttons; Menu on a Kindle 4: the board's menu (also when the tab bar takes the key first: onGzOptions)")
+            "the board: in full screen (and over a book) a name and its tab's id only once made (ZenOS adds no tab bar then); its buttons; Menu on a Kindle 4: the board's menu (also when the tab bar takes the key first: onGzOptions)")
         -- the buttons (touch), one row: Note, Draw, Journal with their pictures, then icons for Sort, Filter, Layout, Search (no Full screen icon)
         local acts = Notes.actions(plugin)
         local bnames = {}
@@ -13601,23 +13704,25 @@ print("Notes (Memos v0.31)")
             end
             b:onGzPanRelease()
             UIMs.setDirty = real_dirty_s
-            check(settled[#settled] == "partial" and LiveScroll.SETTLE_REFRESH == "partial",
-                "scrolling: once the finger lifts after steps, the notes shown again with the page-turn refresh (no flash, no ghosts left; was \"ui\": lines stood twice) ("
+            check(settled[#settled] == "flashpartial" and settled[#settled] == LiveScroll.COARSE_SETTLE,
+                "scrolling: once the finger lifts after steps, the notes shown again with a flash, as a daily paper story (no ghosts left) ("
                     .. table.concat(settled, ",") .. ")")
             local nsrcr = io.open(PLUGIN .. "/gzreader_notes.lua"):read("*a")
             check(nsrcr:find('self._gz_region = self:notesRegion() -- (refreshed: the notes\' window only)', 1, true) ~= nil
                 and nsrcr:find('return "ui", only or (old_dimen and old_dimen:combine(m.dimen) or m.dimen)', 1, true) ~= nil
-                and nsrcr:find('settle(self.show_parent or self, self:notesRegion() or self.dimen)', 1, true) ~= nil,
+                and nsrcr:find('settle(self.show_parent or self, self:notesRegion() or self.dimen, LiveScroll.COARSE_SETTLE)', 1, true) ~= nil,
                 "scrolling: the steps and the clean refresh at the end cover only the notes' window, not the buttons above or the tab bar (emulator/live_scroll.lua checks it on the screen)")
-            check(live1 == 1540 and live2 == 1540 and live3 == 1335 and before_release == 1050 and b._gz_y == 1040,
-                "scrolling: a drag moves the notes with the finger, a step at a time (" .. live1 .. ", " .. live2 .. ", " .. live3 .. ", "
+            local rule = Notes.dragRule(1000)
+            check(live1 == 880 and live2 == 880 and live3 == 880 and before_release == 390 and b._gz_y == 380
+                and rule.MIN_STEP == 300 and rule.INTERVAL == LiveScroll.COARSE_INTERVAL,
+                "scrolling: a drag moves the notes as a daily paper story does: a step only every third of the screen, 0.6 s apart (" .. live1 .. ", " .. live2 .. ", " .. live3 .. ", "
                     .. before_release .. "), settling where it lifts (" .. b._gz_y .. ")")
             -- a drag that ends as a swipe counts once, from where the notes were when it began
             clock = 200
             b:onPan(nil, { direction = "north", distance = 100, relative = { x = 0, y = -100 } })
             local followed = b._gz_y
             b:onSwipe(nil, { direction = "north", distance = 160 })
-            check(followed == 1140 and b._gz_y == 1200 and b._gz_pan == nil, "…a swipe after following: " .. followed .. " then " .. b._gz_y .. " (not counted twice)")
+            check(followed == 380 and b._gz_y == 1230 and b._gz_pan == nil, "…a flick after a short drag: a screenful from where the drag began: " .. followed .. " then " .. b._gz_y .. " (not counted twice)")
             b:onSwipe(nil, { direction = "south", distance = 160 })
             do -- a drag's steps slide a strip of notes drawn once (not every note built and drawn again each step)
                 local st1 = {}
@@ -13741,6 +13846,9 @@ print("Notes (Memos v0.31)")
             local dsrc = io.open(PLUGIN .. "/gzreader_dailyscreen.lua"):read("*a")
             check(dsrc:find('require("gzreader_livescroll").on(self.scroller, { free = true, coarse = true })', 1, true) ~= nil,
                 "…the daily paper's stories scroll that way")
+            local nsrc_note = io.open(PLUGIN .. "/gzreader_notes.lua"):read("*a")
+            check(nsrc_note:find('require("gzreader_livescroll").on(self.scroller, { free = true, coarse = true })', 1, true) ~= nil,
+                "…and an opened note too (the owner, 2026-11-29: fewer screen updates)")
             LiveScroll.now = real_now
             local y4 = b._gz_y
             b:onSwipe(nil, { direction = "west", distance = 300 })
@@ -13749,8 +13857,8 @@ print("Notes (Memos v0.31)")
             b:scrollBy(-5000)
             b:scrollBy(-10)
             local drawn_scrolls = drawn
-            check(y1 == 410 and y2 == 2030 and y3 == 1840 and y4 == 1040 and y5 == 1740 and b._gz_y == 0 and drawn_scrolls == 13,
-                "scrolling: a swipe moves the notes exactly as far as the finger went, never past the end; a swipe sideways moves a screenful less a row; redrawn only when it moved ("
+            check(y1 == 850 and y2 == 2030 and y3 == 1180 and y4 == 380 and y5 == 1080 and b._gz_y == 0 and drawn_scrolls == 12,
+                "scrolling: a flick up or down moves a screenful (as a daily paper story), whatever its length, never past the end; a swipe sideways a screenful less a row; redrawn only when it moved ("
                 .. table.concat({ y1, y2, y3, y4, y5, drawn }, ",") .. ")")
             -- a swipe that starts above the notes (the top of the screen) isn't the notes': the quick panel opens
             b._gz_y = 600
@@ -13759,7 +13867,7 @@ print("Notes (Memos v0.31)")
             local top_pan = b:onPan(nil, { direction = "south", distance = 500, pos = { x = 300, y = 30 } })
             local y_top = b._gz_y
             local in_swipe = b:onSwipe(nil, { direction = "south", distance = 500, pos = { x = 300, y = 700 } })
-            check(top_swipe == false and top_pan == false and b._gz_pan == nil and y_top == 600 and in_swipe == true and b._gz_y == 100,
+            check(top_swipe == false and top_pan == false and b._gz_pan == nil and y_top == 600 and in_swipe == true and b._gz_y == 0,
                 "scrolling: a swipe down from the top of the screen is left for the quick panel (the notes don't move); one on the notes scrolls")
             b._gz_scroll.port = nil
             b._gz_y = 0
@@ -14270,8 +14378,41 @@ print("Notes (Memos v0.31)")
                 "split view: the book's page turns (and its every-few-pages flash) refresh only its part; closed, as before")
             local psrc = io.open(PLUGIN .. "/gzreader_panel.lua"):read("*a")
             local ssrc = io.open(PLUGIN .. "/gzreader_splitview.lua"):read("*a")
-            check(psrc:find('{ id = "split", label = _("Notes"),', 1, true) ~= nil and ssrc:find('label = _("Notes"), run = function() Split.open(plugin) end', 1, true) ~= nil,
-                "split view: its tile is just \"Notes\" (\"Notes beside the book\" was cut off)")
+            check(not psrc:find('id = "split"', 1, true) and not psrc:find('id = "splitnotes"', 1, true) and not ssrc:find("function Split.tile", 1, true),
+                "split view: no New note tile in a book any more; Notes (one of your tiles) opens the Notes tab beside the book")
+            -- the Notes tab beside the book: its screens laid out in the notes' part, drawings opened there,
+            -- the book's touches passed on (gzreader_notespane.lua)
+            local NP = require("gzreader_notespane")
+            local kept_tick = UIMsp.nextTick
+            UIMsp.nextTick = function(_s, fn) fn() end
+            Split.active = { reader = fake_ui, book = { x = 0, y = 0, w = 1860, h = 1240 }, pane = { x = 0, y = 1240, w = 1860, h = 1240 }, notes = true }
+            NP.rect = Split.active.pane
+            local pw, ph = NP.size()
+            check(pw == 1860 and ph == 1240 and NP.inside(10, 1300) and not NP.inside(10, 600), "the Notes tab beside the book: laid out in the notes' part")
+            local taken = Split.take()
+            check(taken and taken.pane == Split.active.pane, "…a drawing opened from it opens in that part too")
+            Split.closed()
+            check(Split.active ~= nil and NP.rect ~= nil, "…a drawing closed: the Notes tab is still beside the book")
+            local passed, own_got = {}, {}
+            local w = { handleEvent = function(_w, ev) own_got[#own_got + 1] = ev end }
+            local rd_kept = package.loaded["apps/reader/readerui"]
+            package.loaded["apps/reader/readerui"] = { instance = { handleEvent = function(_u, ev) passed[#passed + 1] = ev; return true end } }
+            NP.passOn(w)
+            w:handleEvent({ handler = "onGesture", args = { { ges = "swipe", pos = { x = 900, y = 300 } } } })
+            w:handleEvent({ handler = "onGesture", args = { { ges = "tap", pos = { x = 900, y = 1800 } } } })
+            check(#passed == 1 and #own_got == 1, "…a touch on the book's part goes to the book, one in the notes' part to the notes")
+            package.loaded["apps/reader/readerui"] = rd_kept
+            local real_set = Split.setReader
+            Split.setReader = function() end
+            Split.endNotes()
+            Split.setReader = real_set
+            check(Split.active == nil and NP.rect == nil and not NP.active(), "the board closed: the book has the whole screen again, the notes' screens full size")
+            UIMsp.nextTick = kept_tick
+            local nsrc = io.open(PLUGIN .. "/gzreader_notes.lua"):read("*a")
+            local esrc = io.open(PLUGIN .. "/gzreader_noteeditor.lua"):read("*a")
+            check(nsrc:find("Pane.show(menu)", 1, true) and nsrc:find('require("gzreader_notespane").show(v, "full")', 1, true)
+                and esrc:find('require("gzreader_notespane").show(e, "full")', 1, true) and esrc:find('if not self.floating then sw, sh = require("gzreader_notespane").size() end', 1, true),
+                "…the board, a note's page and the editor all go in the pane")
             local b, n = Split.rects(1860, 2480)
             local lb, ln = Split.rects(2480, 1860)
             check(b.x == 0 and b.y == 0 and b.w == 1860 and b.h == 1240 and n.x == 0 and n.y == 1240 and n.w == 1860 and n.h == 1240

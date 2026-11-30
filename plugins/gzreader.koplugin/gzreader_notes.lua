@@ -2042,8 +2042,11 @@ function Notes.Board:onNotes(ges)
     return not (top and y) or y >= top
 end
 
---- Scrolling: a swipe up or down moves the notes as far as the finger went;
---- a swipe sideways, most of a screenful (a row stays in view).
+--- Scrolling: as a daily paper story (gzreader_livescroll.lua's coarse
+--- scrolling, the owner, 2026-11-29: fewer screen updates): a flick up or
+--- down moves a screenful, as a page turn; a swipe sideways, most of a
+--- screenful (a row stays in view); and the notes are shown once more with a
+--- flash where they stop, which clears what the steps left.
 function Notes.Board:onSwipe(arg, ges)
     local sc = self._gz_scroll
     if sc and ges and not self:onNotes(ges) then return false end -- (the quick panel's, the tab bar's)
@@ -2060,9 +2063,13 @@ function Notes.Board:onSwipe(arg, ges)
             return true
         end
         local rough = pan and pan.rough
-        local function settle() if rough then require("gzreader_livescroll").settle(self.show_parent or self, self:notesRegion() or self.dimen) end end
+        local LiveScroll = require("gzreader_livescroll")
+        local function settle() if rough then LiveScroll.settle(self.show_parent or self, self:notesRegion() or self.dimen, LiveScroll.COARSE_SETTLE) end end
         if d == "north" or d == "south" then
-            if not self:scrollBy((d == "north" and 1 or -1) * (tonumber(ges.distance) or 0)) and self._gz_moved then self:redrawNotes() end
+            local page = math.floor(sc.view_h * LiveScroll.FLICK_PAGE)
+            local moved
+            LiveScroll.quiet(function() moved = self:scrollBy((d == "north" and 1 or -1) * page) end)
+            if moved then rough = true elseif self._gz_moved then self:redrawNotes() end
             self._gz_moved = nil
             settle()
             return true
@@ -2091,6 +2098,15 @@ end
 Notes.STRIP = { MARGIN = 0.5, INTERVAL = 0.09, MIN_STEP = 6 }
 
 local function LiveScrollRefresh() return require("gzreader_livescroll").STEP_REFRESH end
+
+--- The rule a drag's steps follow: as a daily paper story's (gzreader_livescroll's
+--- coarse one): a step only after a good part of the notes' height
+--- (COARSE_STEP), and COARSE_INTERVAL apart. `view_h`: the notes' height.
+function Notes.dragRule(view_h)
+    local LiveScroll = require("gzreader_livescroll")
+    return { INTERVAL = LiveScroll.COARSE_INTERVAL,
+        MIN_STEP = math.max(LiveScroll.MIN_STEP, math.floor((view_h or 0) * LiveScroll.COARSE_STEP)) }
+end
 
 --- LiveScroll.step with the strip's own (quicker) rule, or LiveScroll's.
 function Notes.stripStep(state, rel, now, rule)
@@ -2191,8 +2207,8 @@ function Notes.Board:onPan(arg, ges)
         end
         pan.rel = rel
         local LiveScroll = require("gzreader_livescroll")
-        -- (from the strip: shorter, quicker steps)
-        local rule = pan.strip ~= false and Notes.STRIP or nil
+        -- (fewer steps, as a daily paper story: Notes.dragRule)
+        local rule = Notes.dragRule(self._gz_scroll.view_h)
         if Notes.stripStep(pan.live, rel, LiveScroll.now(), rule) ~= 0 then
             if pan.strip == false or not self:showFromStrip(pan, pan.y0 - rel) then
                 pan.strip = false -- (no strip this drag: each step drawn as before)
@@ -2210,9 +2226,10 @@ function Notes.Board:onGzPanRelease()
     self._gz_pan = nil
     self:dropStrip(pan)
     if not (pan and self._gz_scroll) then return false end
-    self:scrollTo(pan.y0 - (pan.rel or 0))
-    -- (after steps shown roughly: once more, cleanly; they left ghosts the ordinary refresh kept)
-    if pan.rough then require("gzreader_livescroll").settle(self.show_parent or self, self:notesRegion() or self.dimen) end
+    local LiveScroll = require("gzreader_livescroll")
+    LiveScroll.quiet(function() if self:scrollTo(pan.y0 - (pan.rel or 0)) then pan.rough = true end end)
+    -- (after steps shown roughly: once more, cleanly, with a flash: they left ghosts the ordinary refresh kept)
+    if pan.rough then LiveScroll.settle(self.show_parent or self, self:notesRegion() or self.dimen, LiveScroll.COARSE_SETTLE) end
     return true
 end
 
@@ -2379,18 +2396,26 @@ function Notes.show(plugin)
     end
     if not Notes.client(plugin):isConnected() then return Notes.showConnect(plugin) end
     if not Notes.notes then Notes.loadCache(plugin) end
+    -- beside a book (gzreader_notespane.lua): the board in the notes' part, no tab bar
+    local Pane = require("gzreader_notespane")
+    local in_pane = Pane.active()
+    local pw, ph = Pane.size()
+    -- no tab bar: beside a book, Layout → Full screen, or over a book (the Notes
+    -- tile while reading on a smaller screen: gzreader_tabs.lua's Tabs.overBook)
+    local bare = in_pane or Notes.fullscreen(plugin) or require("gzreader_tabs").overBook()
     local menu = Notes.Board:new{
+        width = in_pane and pw or nil, height = in_pane and ph or nil,
         title = Notes.title(),
         -- (touch: buttons in their place, Notes.actions)
         subtitle = Touch.text(Notes.KEY_HINT, Notes.KEY_HINT,
             _("Menu: new note, journal, search, filter, layout  \u{00B7}  Press opens a note")),
         item_table = boardItems(plugin),
-        covers_fullscreen = true, is_borderless = true, is_popout = false, title_bar_fm_style = true,
+        covers_fullscreen = not in_pane, is_borderless = true, is_popout = false, title_bar_fm_style = true,
         -- Layout → Full screen: a name, so ZenOS doesn't make room for the tab
         -- bar, and the tab's id only once it's made (ZenOS adds the bar a moment
         -- later to a view that says which tab it is)
-        name = Notes.fullscreen(plugin) and Notes.FULLSCREEN_NAME or nil,
-        _gz_navbar_tab_id = not Notes.fullscreen(plugin) and Notes.TAB_ID or nil,
+        name = bare and Notes.FULLSCREEN_NAME or nil,
+        _gz_navbar_tab_id = not bare and Notes.TAB_ID or nil,
         plugin = plugin,
         -- touch Kindles: the board is drawn once its buttons are in (they
         -- make the title taller: a first draw before them was thrown away)
@@ -2428,6 +2453,8 @@ function Notes.show(plugin)
     menu.onCloseWidget = function(m, ...)
         m._gz_closed = true
         if Notes.board == m then Notes.board = nil end
+        -- (beside a book: the book has the whole screen again)
+        if m._gz_in_pane then UIManager:nextTick(function() require("gzreader_splitview").endNotes() end) end
         if not Notes.keepImages() then Notes.dropImages(true) end
         if orig_close then return orig_close(m, ...) end
     end
@@ -2437,7 +2464,8 @@ function Notes.show(plugin)
     menu._gz_home_sig = Notes.homeSignature(plugin)
     Touch.actionRow(menu, Notes.actions(plugin), Notes.homeRows(plugin))
     if not menu._gz_drawn then menu:updateItems(1) end
-    UIManager:show(menu)
+    menu._gz_in_pane = in_pane or nil
+    Pane.show(menu)
     Notes.syncOnOpen(plugin)
     return menu
 end
@@ -2458,7 +2486,7 @@ local NoteView = InputContainer:extend{ covers_fullscreen = true, memo = nil, pl
 Notes._NoteView = NoteView -- (tests)
 
 function NoteView:init()
-    local sw, sh = Screen:getWidth(), Screen:getHeight()
+    local sw, sh = require("gzreader_notespane").size()
     self.dimen = Geom:new{ x = 0, y = 0, w = sw, h = sh }
     self.key_events = {
         Close = { { Device.input and Device.input.group and Device.input.group.Back or "Back" } },
@@ -2752,7 +2780,8 @@ function NoteView:build()
         self.scroller:initState()
         self.scroller._scroll_offset_y = math.min(kept_y, self.scroller._max_scroll_offset_y or 0)
     end
-    require("gzreader_livescroll").on(self.scroller) -- (the note moves with the finger)
+    -- (the note moves with the finger, as a daily paper story: fewer steps, a flick a screenful)
+    require("gzreader_livescroll").on(self.scroller, { free = true, coarse = true })
     self[1] = FrameContainer:new{
         width = sw, height = sh, padding = 0, bordersize = 0, background = Blitbuffer.COLOR_WHITE,
         VerticalGroup:new{
@@ -2830,7 +2859,8 @@ end
 
 --- The screen turned (auto-rotate, gzreader_rotation.lua): the note laid out again at the new size.
 require("gzreader_rotation").follow(NoteView, function(v)
-    v.dimen = Geom:new{ x = 0, y = 0, w = Screen:getWidth(), h = Screen:getHeight() }
+    local vw, vh = require("gzreader_notespane").size()
+    v.dimen = Geom:new{ x = 0, y = 0, w = vw, h = vh }
     v:build()
 end)
 
@@ -2946,7 +2976,7 @@ function Notes.showNote(plugin, memo, opts)
         if d then return Deck.show(plugin, memo, d) end
     end
     local v = NoteView:new{ memo = memo, plugin = plugin }
-    UIManager:show(v, "full")
+    require("gzreader_notespane").show(v, "full")
     return v
 end
 
@@ -3015,7 +3045,7 @@ end
 --- A picture's width here for its size in Memos (Sticky.pictureWidth).
 Notes.pictureWidth = Sticky.pictureWidth
 --- A picture shown at its own width: no taller than this (a screenful, less the top bar).
-function Notes.ownPictureMaxH() return math.floor(Screen:getHeight() * 0.85) end
+function Notes.ownPictureMaxH() return math.floor(select(2, require("gzreader_notespane").size()) * 0.85) end
 
 --- A picture in a note (src from its Markdown): an ImageWidget, or nil while
 --- it's being fetched (on_ready() runs when it's here). `width`: the size
@@ -3788,9 +3818,13 @@ function Notes.showConnect(plugin, again)
     local menu
     menu = Menu:new{
         title = _("Notes: connect to Memos"), item_table = items, covers_fullscreen = true, is_borderless = true,
-        is_popout = false, title_bar_fm_style = true, _gz_navbar_tab_id = (not again) and Notes.TAB_ID or nil,
+        is_popout = false, title_bar_fm_style = true,
+        -- (over a book: full screen, no tab bar: gzreader_tabs.lua's Tabs.frame)
+        name = require("gzreader_tabs").overBook() and require("gzreader_tabs").OVER_NAME or nil,
+        _gz_navbar_tab_id = (not again and not require("gzreader_tabs").overBook()) and Notes.TAB_ID or nil,
         onMenuSelect = function(_m, item) if item.callback then item.callback() end return true end,
     }
+    if not again then menu._gz_navbar_tab_id = Notes.TAB_ID end
     menu.key_events.LeftButtonTap = nil
     if not again then pcall(Notes.decorate, menu, _("Notes")) end
     require("gzreader_rows").apply(menu)
