@@ -76,15 +76,7 @@ NoteEditor.TOOLS = {
 }
 
 --- Memos' "/" menu (gzreader_blocks.lua's MENU), as the editor names it.
-NoteEditor.BLOCK_LABELS = {
-    h1 = "H1   " .. _("Heading 1"), h2 = "H2   " .. _("Heading 2"), h3 = "H3   " .. _("Heading 3"),
-    h4 = "H4   " .. _("Heading 4"), bullet = "\u{2022}    " .. _("Bullet list"), ordered = "1.   " .. _("Numbered list"),
-    task = "\u{2610}    " .. _("To-do list"), quote = "\u{275D}    " .. _("Quote"), callout = "\u{24D8}    " .. _("Callout"),
-    details = "\u{25B8}    " .. _("Collapsible section"), code = "{ }  " .. _("Code block"), table = "\u{25A6}    " .. _("Table"),
-    divider = "\u{2014}   " .. _("Divider"),
-}
-NoteEditor.CALLOUT_LABELS = { NOTE = _("Note"), TIP = _("Tip"), IMPORTANT = _("Important"), WARNING = _("Warning"),
-    CAUTION = _("Caution") }
+NoteEditor.BLOCK_LABELS, NoteEditor.CALLOUT_LABELS = require("gzreader_blocks").labels()
 
 -- Touch Kindles edit the note formatted (Memos' web editor); false: Markdown, as on keyboard Kindles.
 NoteEditor.RICH = true

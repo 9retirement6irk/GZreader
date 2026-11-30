@@ -129,5 +129,19 @@ check(not vk.gz_emoji_on and seen.keys[3][2].label == E.KEY, "ABC: the letters a
 vk.keyboard_layer = 4; vk:addKeys()
 check(seen.keys == orig_keys, "the symbols' pages: the keyboard's own keys (ZenOS's)")
 
+print("== writing a note: ☺ on the bar on top (gzreader_hashkey.lua)")
+local note = setmetatable({ KEYS = layout(), inputbox = { gz_hash_key = true, addChars = kb.inputbox.addChars }, addChar = kb.addChar, delChar = kb.delChar,
+    addKeys = nil, _refresh = function() end }, VK)
+note:addKeys()
+local has = false
+for _i, k in ipairs(seen.keys[3]) do if k.label == E.KEY then has = true end end
+check(not has and note.gz_emoji_in_bar == true and #seen.keys[3] == 7, "a note's keyboard: no ☺ on the bottom row (⌥ its full width); it goes on the bar")
+E.toggle(note)
+check(note.gz_emoji_on and note.gz_emoji_in_bar == true and seen.keys[#seen.keys][1].label == "ABC", "☺ on the bar: the emoji keys (☺ stays on the bar)")
+E.toggle(note)
+check(not note.gz_emoji_on and note.gz_emoji_in_bar == true, "☺ again: the letters")
+vk.keyboard_layer = 2; vk.gz_emoji_on = false; vk:addKeys()
+check(not vk.gz_emoji_in_bar and seen.keys[3][2].label == E.KEY, "another box (not a note): ☺ beside ⌥, as before")
+
 print(string.format("emoji keyboard: %d passed, %d failed", pass, fail))
 os.exit(fail == 0 and 0 or 1)

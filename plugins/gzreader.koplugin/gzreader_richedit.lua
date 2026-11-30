@@ -13,8 +13,14 @@ editor shows it, typed into directly (no Markdown to see).
   ends the list); ⌫ at a line's start joins it to the line before.
 - Swipe up or down: scroll a long note.
 - Code, quotes, tables show as their Markdown in grey and edit as text.
-- + on the bar (or "/" typed on an empty line, as in Memos): Memos' block
-  menu (the note editor's blockMenu); RichEdit:addBlock puts it in.
+- + on the bar: Memos' block menu (the note editor's blockMenu);
+  RichEdit:addBlock puts it in.
+- "/" typed on an empty line, as in Memos: the blocks in a small list under
+  the line, in the note itself (RichEdit:slash), with the keyboard still up.
+  Tap one, or keep typing: what's typed after the "/" narrows the list
+  ("/hea": the headings) and Enter takes its first; anything else (a
+  space, no match, the "/" deleted, the cursor moved away) closes it and
+  leaves what was typed.
 - A picture on a line of its own shows as the picture (when the editor
   gives `pictures`, and it's on the Kindle), at the size and place Memos'
   web editor gave it (`![alt|center|320](…)`, Sticky.altSize). A tap picks
@@ -438,6 +444,11 @@ end
 -- ------------------------------------------------------------ the keyboard's input box
 
 function RichEdit:addChars(chars)
+    -- (Enter with the "/" list narrowed by what's typed: its first block)
+    if chars == "\n" and self.slash_at then
+        local st = self:slash()
+        if st and (st.query ~= "" or st.callout) then return self:slashPick(st.items[1]) end
+    end
     if type(chars) == "table" then chars = table.concat(chars) end
     if chars == "" then return end
     if self:onPicture() then
@@ -481,11 +492,133 @@ function RichEdit:addChars(chars)
         end
     end
     self:update(structure and "structure" or true)
-    -- "/" on an empty line: Memos' block menu (the "/" goes when one is chosen)
+    -- "/" on an empty line: Memos' blocks, in a list under the line (the "/" goes when one is chosen)
     local cb = self.cur.b
-    if chars == "/" and cb.kind == "paragraph" and #cb.chars == 1 and cb.chars[1] == "/"
-            and self.editor and self.editor.blockMenu then
-        UIManager:nextTick(function() self.editor:blockMenu{ slash = true } end)
+    if chars == "/" and cb.kind == "paragraph" and #cb.chars == 1 and cb.chars[1] == "/" then
+        if self.editor and self.editor.touch == false and self.editor.blockMenu then
+            -- (a keyboard Kindle: nothing to tap; the menu's letters choose)
+            UIManager:nextTick(function() self.editor:blockMenu{ slash = true } end)
+        else
+            self.slash_at = { b = cb }
+            self:update()
+        end
+    end
+end
+
+-- ------------------------------------------------------------ the "/" list
+
+RichEdit.SLASH_ROWS = 6 -- (blocks shown at once; typing narrows them)
+
+--- The "/" list as it stands: { query, items = { { id, label, callout } }, callout }
+--- or nil (closed). It closes itself when the line isn't "/…" with the cursor at its end.
+function RichEdit:slash()
+    local at = self.slash_at
+    if not at then return nil end
+    local b = at.b
+    local ok = self.cur.b == b and b.kind == "paragraph" and b.chars[1] == "/" and self.cur.i == #b.chars + 1 and not self.anchor
+    local query = ok and table.concat(b.chars, "", 2):lower() or ""
+    if not ok or query:find("%s") then self.slash_at = nil; return nil end
+    local block_labels, callout_labels = Blocks.labels()
+    local items = {}
+    if at.callout then
+        for _i, c in ipairs(Blocks.CALLOUTS) do
+            local label = callout_labels[c] or c
+            if query == "" or label:lower():find(query, 1, true) then items[#items + 1] = { id = "callout", callout = c, label = label } end
+        end
+    else
+        for _i, m in ipairs(Blocks.MENU) do
+            local label = block_labels[m.id] or m.id
+            if query == "" or label:lower():find(query, 1, true) or m.id:find(query, 1, true) then items[#items + 1] = { id = m.id, label = label } end
+        end
+    end
+    if #items == 0 then self.slash_at = nil; return nil end
+    -- (more than fit: the last row opens the whole menu)
+    if #items > RichEdit.SLASH_ROWS and self.editor and self.editor.blockMenu then
+        local _ = require("gettext")
+        local shown = {}
+        for k = 1, RichEdit.SLASH_ROWS - 1 do shown[k] = items[k] end
+        shown[RichEdit.SLASH_ROWS] = { id = "more", label = "\u{2026}    " .. _("More blocks…") }
+        items = shown
+    end
+    return { query = query, items = items, callout = at.callout }
+end
+
+--- Take item `it` of the "/" list: the "/" and what was typed after it go, the block comes in.
+function RichEdit:slashPick(it)
+    local b = self.slash_at and self.slash_at.b
+    if not (b and it) then return end
+    if it.id == "more" then
+        -- (the whole menu, as + opens it: the / kept until something's chosen)
+        self.slash_at = nil
+        for i = #b.chars, 2, -1 do table.remove(b.chars, i); table.remove(b.marks, i) end
+        b.dirty = true
+        self.cur = { b = b, i = 2 }
+        self:update()
+        return self.editor:blockMenu{ slash = true }
+    end
+    if it.id == "callout" and not it.callout then
+        -- (a callout: its kind next, in the same list)
+        self.slash_at.callout = true
+        for i = #b.chars, 2, -1 do table.remove(b.chars, i); table.remove(b.marks, i) end
+        b.dirty = true
+        self.cur = { b = b, i = 2 }
+        self:update()
+        return
+    end
+    self.slash_at = nil
+    for i = #b.chars, 2, -1 do table.remove(b.chars, i); table.remove(b.marks, i) end
+    b.dirty = true
+    self.cur = { b = b, i = 2 }
+    if self.editor and self.editor.addBlock then self.editor:addBlock(it.id, it.callout, true)
+    else self:addBlock(it.id, it.callout, true) end
+end
+
+--- Where the list goes (relative to the widget): under the cursor's line, above it when there's no room.
+function RichEdit:slashRect(st)
+    st = st or self:slash()
+    if not st then return nil end
+    local li, x1 = RichEdit.lineOf(self.lines, self.cur)
+    local l = li and self.lines[li]
+    if not l then return nil end
+    local n = math.min(#st.items, RichEdit.SLASH_ROWS)
+    local row_h, pad = S(40), S(4)
+    local w = math.min(self.width, S(300))
+    local h = n * row_h + pad * 2
+    local y = l.y + l.h - self.top + S(4)
+    if y + h > self.height then y = l.y - self.top - h - S(4) end
+    if y < 0 then y = math.max(0, self.height - h) end
+    local x = math.max(0, math.min(self.width - w, math.floor((x1 or 0) - S(8))))
+    return { x = x, y = y, w = w, h = h, row_h = row_h, pad = pad, n = n }
+end
+
+--- The list's item at (x, y), if it's open and the point is on it.
+function RichEdit:slashItemAt(x, y)
+    local st = self:slash()
+    local r = st and self:slashRect(st)
+    if not r or x < r.x or x >= r.x + r.w or y < r.y or y >= r.y + r.h then return nil end
+    local k = math.floor((y - r.y - r.pad) / r.row_h) + 1
+    return st.items[math.max(1, math.min(r.n, k))]
+end
+
+function RichEdit:paintSlash(bb, x, y)
+    local st = self:slash()
+    local r = st and self:slashRect(st)
+    if not r then return end
+    local bx, by = x + r.x, y + r.y
+    local border = math.max(2, S(2))
+    bb:paintRect(bx + S(3), by + S(3), r.w, r.h, Blitbuffer.COLOR_DARK_GRAY)
+    bb:paintRoundedRect(bx, by, r.w, r.h, Blitbuffer.COLOR_WHITE, S(8))
+    bb:paintBorder(bx, by, r.w, r.h, border, Blitbuffer.COLOR_BLACK, S(8))
+    local face = RichEdit.face(17)
+    local lh, base = lineMetrics(face)
+    for k = 1, r.n do
+        local it = st.items[k]
+        local ry = by + r.pad + (k - 1) * r.row_h
+        -- (the first: what Enter takes, once something's typed after the "/")
+        local first = k == 1 and st.query ~= ""
+        if first then bb:paintRect(bx + border + 2, ry + 1, r.w - 2 * border - 4, r.row_h - 2, Blitbuffer.COLOR_LIGHT_GRAY) end
+        if k > 1 then bb:paintRect(bx + S(10), ry, r.w - S(20), 1, Blitbuffer.COLOR_LIGHT_GRAY) end
+        RenderText:renderUtf8Text(bb, bx + S(12), ry + math.floor((r.row_h - lh) / 2) + base, face, it.label, true, false, Blitbuffer.COLOR_BLACK)
     end
 end
 
@@ -1333,6 +1466,12 @@ end
 
 function RichEdit:onTapEdit(_arg, ges)
     local x, y = rel(self, ges)
+    -- the "/" list: a block taken (a tap elsewhere goes on as a tap, and the list closes when the cursor moves)
+    local item = self:slashItemAt(x, y)
+    if item then
+        self:slashPick(item)
+        return true
+    end
     -- the formatting bar: its button, on the selection (the bar stays for another)
     local tool = self:barToolAt(x, y)
     if tool then
@@ -1639,6 +1778,7 @@ function RichEdit:paintTo(bb, x, y)
     if top > 0 then bb:paintRect(x, y, self.width, 1, Blitbuffer.COLOR_DARK_GRAY) end
     if top + h < self.total_h then bb:paintRect(x, y + h - 1, self.width, 1, Blitbuffer.COLOR_DARK_GRAY) end
     self:paintBar(bb, x, y)
+    self:paintSlash(bb, x, y)
 end
 
 --- A <details> section's row: its chevron (› folded, ⌄ open) and its title,

@@ -7,6 +7,12 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "Notes: the blocks list under the line after /, and a / key", text = "Writing a note on a touch Kindle, / on an empty line now lists Memos' blocks right under the line, with the keyboard still up: tap one, or keep typing (/hea narrows it to the headings, and Enter takes the first); anything else just goes on as typed. More blocks… at the end has the rest. The bar on top of the keyboard has a / key before #, and ☺ (the emoji) at its end; the comma and full stop are now right of the space bar." },
+        },
+    },
+    {
         version = "2026.11.29",
         changes = {
             { short = "A game board on Home's shelf: seven games, a theme for each, achievements", text = "An optional game box stands on Home's bookshelf (the setup guide asks; later Settings → Home and tabs → Game board). It has a crossword, word search, word scramble, maze, Bingo, Mosaic (a tile-laying game against the computer) and Mancala. A word game asks which theme to play: Today's paper, the book you're reading or several of your books, the season, a category (28 words each), the dictionary (everyday or harder words, 4,000 each, from Open English WordNet), a bit of everything, or a theme the AI finds. A game you have going asks Continue or Start a new game; achievements and history are kept. On a colour Kindle the games are in colour." },
