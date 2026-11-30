@@ -52,7 +52,7 @@ package.preload["gzreader_api"] = function()
     return { rawRequest = function(method, url, opts)
         http.calls[#http.calls + 1] = { method = method, url = url, opts = opts }
         local a = http.answer or {}
-        return a.code, a.data
+        return a.code, a.data, nil, a.err
     end }
 end
 local net = { connected = true, mode = "auto", usb = false, ran = 0 }
@@ -206,9 +206,16 @@ check(no == false and why == "busy", "429: its quizzes for the hour used up")
 http.answer = { code = 404, data = { message = "memo not found" } }
 no, why = client:flashcardChoices("memos/abc")
 check(no == false and why == "not_found" and not client:lacks("flashcards"), "the fork's memo not found: not a Memos without flashcards")
-http.answer = { code = nil }
+http.answer = { code = nil, err = "connection refused" }
 no, why = client:flashcardChoices("memos/abc")
 check(no == nil and why == "unreachable", "no answer: unreachable")
+http.answer = { code = nil, err = "timeout" }
+no, why = client:flashcardChoices("memos/abc")
+check(no == nil and why == "timeout", "no answer in time: timeout (not \"unreachable\")")
+local copts = http.calls[#http.calls].opts
+check(copts.timeouts[1] >= 120 and copts.timeouts[2] > copts.timeouts[1] and copts.direct == true,
+    "the fork sends nothing until its AI is done (59 cards took over 10 s): the wait for the first byte is as long as the whole, and not through the request helper")
+check(Deck.whyPlain("timeout"):find("too long", 1, true), "…the quiz says Memos took too long")
 http.answer = { code = 404, data = { message = "Not Found" } }
 no, why = client:flashcardChoices("memos/abc")
 check(no == false and why == "lacks" and client:lacks("flashcards"), "stock Memos (no such route): remembered as lacking it")

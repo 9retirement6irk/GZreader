@@ -221,6 +221,9 @@ end
 --- text (gzip unpacked) instead of decoded JSON. opts.expected: error codes
 --- that are an answer, not a problem ({ [403] = true }): logged as info, not
 --- as a warning (warnings go into debug reports).
+--- opts.timeouts: { block, total } seconds (block: the longest wait for any byte, so a
+--- reply that only comes when the server is done needs block as long as that). opts.direct:
+--- never through the request helper (gzreader_reqhelper.lua).
 local function rawRequest(method, full_url, opts)
     opts = opts or {}
     local shown_url = opts.log_url or full_url
@@ -266,7 +269,9 @@ local function rawRequest(method, full_url, opts)
     -- (an upload goes straight to the server: through the helper nothing comes
     -- back until the helper has sent all of it on, and the wait for that first
     -- byte ran out while the upload was still going)
-    if pooled and not (body and #body > Api.HELPER_BODY_MAX) then
+    -- (opts.direct: a reply that comes only after a long wait, e.g. an AI's, goes straight to
+    -- the server too: the helper's own request would give up after its 10 s)
+    if pooled and not opts.direct and not (body and #body > Api.HELPER_BODY_MAX) then
         local okh, Helper = pcall(require, "gzreader_reqhelper")
         if okh then helper_port, helper_token = Helper.endpoint() end
     end
