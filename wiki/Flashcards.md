@@ -16,7 +16,7 @@ Quick panel → **Flashcards** → **Quiz me on this book** or **Quiz me on all 
 1. Read the question and tap **Show answer** (its note shows too).
 2. Tap **Got it** or **Again**.
 
-At the end: your score, how long it took and the cards you missed, with **Quiz the N I missed**, **Quiz again** and **Save to the deck** (one result on each deck's note in Memos; "Save to the 2 decks" when the quiz mixed two). The note is found by its questions, so edits in Memos are fine.
+At the end: your grade, how long it took and the cards you missed, with **Retake the N missed**, **Retake all** and **Save to Memos** (one result on each deck's note in Memos; "Save to Memos (2 decks)" when the quiz mixed two). The note is found by its questions, so edits in Memos are fine.
 
 Cards you know come back after 1, 3, 7 and 14 days; ones you miss come back sooner. The quiz works without Wi‑Fi.
 
@@ -29,6 +29,7 @@ Any Memos note tagged `#flashcards` opens in **Notes** as a deck, including ones
 - Tap the card to turn it over. ‹ ›, a swipe or the page buttons go to the next or previous card.
 - ⋮ → **Show as a note** shows the note itself.
 - **Quiz me** asks every card in a random order; one you miss comes back once more. If your Memos has the fork's text generation set up, you pick from four answers (its AI writes the wrong ones, kept on the device for next time). Otherwise tap **Show answer**, then **Got it** or **Again**.
-- At the end: your score, how long it took, last time's score and the cards you missed (your answer, the right one, its note), with **Quiz the N I missed**, **Quiz again** and **Save to the deck**: a private comment on the note, as the fork saves one (sent with the next sync). Only a quiz on the whole deck is saved.
+- The quiz is an exam paper on a clipboard: each card a numbered question with its answers as bubbles (keyboard: Q, W, E, R). A wrong pick gets a red ✗, the right answer a red circle, and the note is written in red underneath.
+- At the end the grade is circled at the top, with how long it took and last time's score, and the cards you missed are corrected down the page (your answer struck through, the right one in red). Then **Retake the N missed**, **Retake all** or **Save to Memos**: a private comment on the note, as the fork saves one (sent with the next sync). Only a quiz on the whole deck is saved.
 - Under the deck: your last quiz, your best, a line of your recent scores, and **Quiz the cards I keep missing** (missed in two of your last five).
 - Only the note's name is sent to Memos for the answer choices; this quiz doesn't change the review days above. Saved results don't show as notes.

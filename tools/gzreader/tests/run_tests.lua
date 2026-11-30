@@ -16047,7 +16047,7 @@ print("Flashcards: cards made by the AI service, kept in Memos, and a quiz")
     Notes.sendSoon = function() end
     require("gzreader_memos").isConnected = function() return true end
     local st_to = Cards.saveTo(plugin)
-    check(st_to.can(qstate) and st_to.label(qstate) == "Save to the 2 decks" and st_to.label(qstate, true) == "Saved to 2 decks", "…\"Save to the 2 decks\"")
+    check(st_to.can(qstate) and st_to.label(qstate) == "Save to Memos (2 decks)" and st_to.label(qstate, true) == "Saved to Memos (2 decks)", "…\"Save to Memos (2 decks)\"")
     check(st_to.save(qstate) and #q_ops == 2 and q_ops[1].op == "comment" and q_ops[1].questions[1] == "A one" and not q_ops[1].parent
         and q_ops[1].content:find("**Quiz \u{00B7} 1/2** (50%) \u{00B7} 0:40", 1, true) and q_ops[1].content:find("~~9~~", 1, true),
         "…a comment queued for each, in the fork's format, its note found by its questions when sent")

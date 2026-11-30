@@ -481,8 +481,8 @@ function Cards.saveTo(plugin)
         end,
         label = function(state, done)
             local n = #Cards.resultsByDeck(state)
-            if n > 1 then return done and T(_("Saved to %1 decks"), n) or T(_("Save to the %1 decks"), n) end
-            return done and _("Saved to the deck") or _("Save to the deck")
+            if n > 1 then return done and T(_("Saved to Memos (%1 decks)"), n) or T(_("Save to Memos (%1 decks)"), n) end
+            return done and _("Saved to Memos") or _("Save to Memos")
         end,
         save = function(state)
             local Deck = require("gzreader_flashdeck")
