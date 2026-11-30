@@ -170,7 +170,7 @@ sec "device hub (hub/: the portal, sign-in, devices)"
 python3 -I "$REPO/hub/tests/test_hub.py" 2>&1 | tail -3
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail
 
-sec "device hub: the Credentials page in a browser (the vault's encryption)"
+sec "device hub: the vault (padlock, Users page) in a browser (the vault's encryption)"
 python3 -I "$REPO/hub/tests/test_vault_browser.py" 2>&1 | grep -E "FAIL|passed|skipped|Error" | tail -20
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail
 

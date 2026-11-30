@@ -2021,7 +2021,7 @@ print("Setup page: the AI tab (the service and its keys), and handwriting to tex
         return phone(table.concat(args, " ") .. " '" .. P .. path .. "'")
     end
     local c, b = phone("'" .. P .. "'")
-    check(c == 200 and b:find('<section id="ai" class="tab"><h2>AI</h2>', 1, true) and b:find('data-tab="ai">AI', 1, true) and b:find('"ai";', 1, true)
+    check(c == 200 and b:find('<section id="ai" class="tab"><h2>AI</h2>', 1, true) and b:find('data-tab="ai"', 1, true) and b:find('<span class="l">AI</span>', 1, true) and b:find('"ai";', 1, true)
         and b:find("Not set up", 1, true) and b:find('name="claude_key" type="password"', 1, true), "setup page: AI has a tab of its own, opening there; not set up")
     check(b:find('<h2 id="handwriting"', 1, true) and b:find("read <b>on the Kindle</b>", 1, true) and b:find('value="ai" disabled', 1, true)
         and b:find('first give a key in the <a href="#ai">AI tab</a>', 1, true) and select(2, b:gsub('name="claude_key"', "")) == 1,
@@ -20707,7 +20707,7 @@ print("The device hub: joining with a code, checking in, the name and the update
     Hub.checkin(plugin, { force = true }, function(o) done = o end)
     pg = portal(SERVER .. "/")
     check(done == true and plugin.store.hub.name == "Will's Kindle" and pg:find("Will&#x27;s Kindle", 1, true) and not pg:find("Set at the hub meanwhile", 1, true)
-        and Upd.autoInstallEnabled() == false and pg:find("Install updates automatically: <strong>off</strong>", 1, true)
+        and Upd.autoInstallEnabled() == false and pg:find("Automatic updates: <strong>off</strong>", 1, true)
         and next(plugin.store.hub.changed) == nil, "changed on both sides: the device's own change wins, and the hub shows it")
     check(not Hub.rename(plugin, "   ") and plugin.store.hub.name == "Will's Kindle", "an empty name isn't one")
 
@@ -20730,7 +20730,7 @@ print("The device hub: joining with a code, checking in, the name and the update
         Net.usb = nil
         local FEED = "https://news.example.com/feed.xml?key=FEED-KEY-1"
         local function checkIn() local r; Hub.checkin(plugin, { force = true }, function(o) r = o end); return r end
-        local function paperPage() return portal(SERVER .. "/paper") end
+        local function paperPage() return portal(SERVER .. "/") end  -- (the paper: on each person's page, under Users)
         local function atHub(extra)
             local uid = paperPage():match('id="paper%-(%d+)"')
             return portal("--data-urlencode 'csrf=" .. csrf() .. "' " .. (extra or "") .. " " .. SERVER .. "/paper/" .. tostring(uid) .. "/save")
@@ -20740,7 +20740,7 @@ print("The device hub: joining with a code, checking in, the name and the update
         -- (the check-ins above already brought this Kindle's paper, as it was, to a hub that had none)
         local pp = paperPage()
         local r0 = hs.paper_rev
-        check(r0 == 1 and hs.paper_seen and pp:find("Kept here, and on their devices.", 1, true) and Hub.report(plugin).paper.state == nil,
+        check(r0 == 1 and hs.paper_seen and not pp:find("not kept here yet", 1, true) and Hub.report(plugin).paper.state == nil,
             "a Kindle set up before it joined: its daily paper went to the hub, which had none; nothing more is sent until it changes")
 
         -- changed on the device: the hub takes the plain part; the feeds of its own stay here (this device holds no key yet)
@@ -20946,7 +20946,7 @@ print("The device hub: joining with a code, checking in, the name and the update
         plugin.store.immich, plugin.store.memos = nil, nil
         local told = {}
         Hub.announce = function(r) told[#told + 1] = r end
-        -- the manager's browser, played here: JSON to the Credentials page's routes
+        -- the manager's browser, played here: JSON to the vault's routes (its script on the Users page)
         local function manager(route, payload)
             local hb = io.open(WORK .. "/hub-body.json", "w"); hb:write(json.encode(payload)); hb:close()
             local out = portal("-H 'Content-Type: application/json' -H 'X-CSRF-Token: " .. csrf() .. "' --data-binary @'" .. WORK .. "/hub-body.json' " .. SERVER .. route)
@@ -20984,7 +20984,7 @@ print("The device hub: joining with a code, checking in, the name and the update
         Hub.fetchVault(plugin, nil, function(o, w) got, reason = o, w end)
         check(saved.rev == 1 and got == false and reason == "no_key" and checkIn() == true and plugin.store.immich == nil,
             "a sign-in at the hub, but this device hasn't been handed its person's key: nothing to open, nothing changes")
-        check(Hub.vaultWhy("no_key"):find("still waiting for its key", 1, true) and Hub.vaultWhy("no_key"):find("open Credentials and unlock it", 1, true)
+        check(Hub.vaultWhy("no_key"):find("still waiting for its key", 1, true) and Hub.vaultWhy("no_key"):find("unlock the padlock at the top", 1, true)
             and Hub.vaultWhy("locked"):find("isn't sealed for it", 1, true) and Hub.vaultWhy("unreachable") == nil and Hub.vaultWhy(nil) == nil
             and hubLog():find("hub: no sign-ins taken: the hub hasn't handed this device its key yet", 1, true),
             "…and Check in now can say why, with what to do at the hub; the log has a line for it")
@@ -21070,11 +21070,11 @@ print("The device hub: joining with a code, checking in, the name and the update
             checkIn()
             local blob, list = keptAtHub()
             check(hs.feeds_rev == f0 + 1 and blob and not blob:find("FEED", 1, true) and list and #list == 1 and list[1].url == FEED and list[1].name == "Town Crier"
-                and list[1].on == true and portal(SERVER .. "/paper"):find("1 of their own feed, sealed.", 1, true),
+                and list[1].on == true and portal(SERVER .. "/"):find("1 of their own feed, sealed.", 1, true),
                 "the hub keeps this device's list, sealed; opened with the person's key it's the list, and the hub's page only knows how many")
             check(Hub.report(plugin).paper.feeds == nil, "…and it isn't sent again")
 
-            -- changed at the hub (the Credentials page, played here): the device opens and takes it
+            -- changed at the hub (the vault's script, played here): the device opens and takes it
             manager("/credentials/paper", { person = me.id, count = 2, sealed = Vault.sealFeeds(vault_key, me.id,
                 { { url = FEED, name = "Town Crier", on = false }, { url = "example.org/rss", name = "Gazette", topic = "World", on = true },
                   { url = "javascript:alert(1)" }, { url = FEED } }) })
@@ -21252,7 +21252,7 @@ print("The device hub: joining with a code, checking in, the name and the update
         local feeds_now = plugin.store.calendar_feeds
         check(got == true and #feeds_now == 2 and feeds_now[2].url == LINK and feeds_now[2].name == "Family" and #asked == 1 and has_name(told[#told].connected, "Calendar links")
             and Hub.hasSignIn(plugin, opened) == true, "the links this device lacks are added, the ones it has are left, none is taken away")
-        -- the list is changed at the hub (its Credentials page shows each link, to rename, change or remove): the device follows
+        -- the list is changed at the hub (a person's Calendar there shows each link, to rename, change or remove): the device follows
         local OWN = "https://cal.example.com/only-here.ics"
         table.insert(plugin.store.calendar_feeds, { url = OWN, own_name = "Only here", enabled = true })
         local function hubList(links)
@@ -21374,7 +21374,7 @@ print("The device hub: joining with a code, checking in, the name and the update
     local url = startPairing()
     local c, html = phone("'" .. url .. "'")
     local sect = html and html:match('<section id="devicehub".-</section>') or ""
-    check(c == 200 and html:find('data-tab="devicehub">Hub', 1, true) and sect:find('name="server"', 1, true) and sect:find('name="code"', 1, true)
+    check(c == 200 and html:find('data-tab="devicehub"', 1, true) and html:find('<span class="l">Hub</span>', 1, true) and sect:find('name="server"', 1, true) and sect:find('name="code"', 1, true)
         and sect:find("never a password, key or token", 1, true), "the setup page has a Hub tab: the address, the code, and what the hub gets")
     c, html = phone("-L --data-urlencode 'server=" .. SERVER .. "' --data-urlencode 'code=ZZZZ-ZZZZ' '" .. url .. "/devicehub'")
     check(c == 200 and html:find("take that code", 1, true) and not Hub.connected(plugin), "the page, a wrong code: said so")
@@ -21399,7 +21399,7 @@ print("The device hub: joining with a code, checking in, the name and the update
     plugin.store.hub.vault_off, plugin.store.hub.vault = nil, nil
     c, html = phone("-L --data-urlencode 'x=1' '" .. url .. "/devicehub/disconnect'")
     pg = portal(SERVER .. "/")
-    check(c == 200 and html:find("Disconnected from the hub", 1, true) and not Hub.connected(plugin) and pg:find("No device has joined yet", 1, true),
+    check(c == 200 and html:find("Disconnected from the hub", 1, true) and not Hub.connected(plugin) and not pg:find('class="card device"', 1, true),
         "the page disconnects: the hub's list is empty again")
     screen.on_cancel()
 

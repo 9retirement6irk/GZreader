@@ -63,17 +63,26 @@ Already have an account with a password? Sign in with the password, then on the 
 
 If sign-in fails, the page gives the provider's reason. Usually the client secret is wrong, or the redirect address isn't exactly `<HUB_BASE_URL>/oidc/callback`.
 
+## The hub's page
+
+Two tabs at the top, **Users** and **Games**, then the **padlock** (managers) and Sign out.
+
+- **Users** has a card for each person. Yours shows your Kindles (green dot: has its key; orange: waiting; grey: hasn't sent one) and a tile for each service: ✓ kept at the hub, + not set.
+- Tap a card or a tile for that person's page: **Kindles**, the services, **Daily paper** and **Account** down the side.
+- The **padlock** locks and unlocks the sign-ins. Tap it for the passphrase (or **Lock**), every Kindle and whether it has its key, and **Look for new Kindles**. It stays unlocked while you move around; saving a form locks it again.
+
 ## People: the household
 
-On the **People** page a manager adds the household:
+On **Users** a manager adds the household (the last card):
 
-- **Add a person** with a user name. A password is optional: a child can have devices without signing in.
+- **Add a user** with a user name. A password is optional: a child can have devices without signing in.
 - With single sign-on, use the user name your provider has for them.
-- **Managers** see and manage every device. **Members** see their own.
+- A person's **Account** has rename, manager or member, password and remove.
+- **Managers** see and manage every device. **Members** see their own page.
 
 ## Adding a device
 
-1. In the hub, press **Add a device**. It shows a code (good for 15 minutes).
+1. In the hub, press **Add a Kindle** on the person's card. It shows a code (good for 15 minutes).
 2. On the device: **Settings → Accounts and services → Device hub** → **Connect by typing** (or **Connect with QR code** to use your phone). The setup guide offers it too.
 3. Enter the hub's address and the code.
 
@@ -81,12 +90,12 @@ The device checks in when Wi‑Fi comes on, at most every 30 minutes. **Check in
 
 ## Credentials: sign-ins kept for each person's devices
 
-The **Credentials** page keeps a person's sign-ins: Books (Grimmory or BookOrbit), Notes, Photos, Music (Plex), Recipes, House, Calendar (an account and calendar links) and AI keys. Each of their devices signs in by itself at its next check-in.
+A person's page keeps their sign-ins (unlock the padlock first): Books (Grimmory or BookOrbit), Notes, Photos, Music (Plex), Recipes, House, Calendar (an account and calendar links) and AI keys. Each of their devices signs in by itself at its next check-in.
 
 **The hub can't read them.** They're locked in your browser with a **vault passphrase** you choose the first time. If you lose it, nobody can open them, not even the hub: you'd enter the sign-ins again.
 
 - **Plex**: press **Sign in with Plex** and sign in in the window that opens.
-- **A new device** gets its key the next time you unlock the Credentials page (or press **Look for new devices**). Until then it has nothing to open; **Check in now** on the device tells you.
+- **A new device** gets its key the next time you unlock the padlock (or press **Look for new Kindles** in it). Until then it has nothing to open; **Check in now** on the device tells you.
 - **Already signed in on a device?** Settings → Accounts and services → Device hub → **Send sign-ins to the hub** sends them to the hub, locked. (Grimmory passwords can't be sent: type that one on the hub.)
 - A service the hub signed in says **Managed by hub** on the device. Change it at the hub, or turn off **Sign-ins from the hub** on the device.
 
@@ -97,7 +106,7 @@ The page needs HTTPS. Each device's key has a short name (like `16C0-6010`) show
 With nothing to set up, a person's devices share:
 
 - **the game board**: games in progress (pick up a crossword on another device), the history and achievements;
-- **the daily paper**: on or off, the feeds and the paper's settings. The hub's **Daily paper** page changes them for each person. Your own feeds are locked like a sign-in.
+- **the daily paper**: on or off, the feeds and the paper's settings. **Daily paper** on each person's page changes them. Your own feeds are locked like a sign-in.
 
 Each device brings its changes when it checks in and takes the others'. If you played on two devices in between, nothing is lost.
 

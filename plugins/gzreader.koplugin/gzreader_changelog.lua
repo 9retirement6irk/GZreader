@@ -7,6 +7,12 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "Setup page: icon tiles, marked from the hub, this Kindle or not set", text = "The setup page you open on a phone (Connect with QR code) has a tile with an icon for each connection instead of a row of names. On a Kindle that has joined a device hub, each tile is marked: from the hub, set on this Kindle (✓), or not set (+), with a key under them; the hub's name is at the top. On a computer the tiles run down the side. Device hub messages now point to the hub's padlock and your page there (Users) instead of its old Credentials page." },
+        },
+    },
+    {
         version = "2026.11.29",
         changes = {
             { short = "A game board on Home's shelf: seven games, a theme for each, achievements", text = "An optional game box stands on Home's bookshelf (the setup guide asks; later Settings → Home and tabs → Game board). It has a crossword, word search, word scramble, maze, Bingo, Mosaic (a tile-laying game against the computer) and Mancala. A word game asks which theme to play: Today's paper, the book you're reading or several of your books, the season, a category (28 words each), the dictionary (everyday or harder words, 4,000 each, from Open English WordNet), a bit of everything, or a theme the AI finds. A game you have going asks Continue or Start a new game; achievements and history are kept. On a colour Kindle the games are in colour." },

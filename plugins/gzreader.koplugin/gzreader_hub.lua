@@ -712,7 +712,7 @@ function Hub.fetchVault(plugin, opts, on_done)
         if type(status) ~= "number" or status >= 300 then return finish(false, "unreachable") end
         st = plugin.store.hub
         if type(data.key) ~= "table" then
-            Log.info("hub: no sign-ins taken: the hub hasn't handed this device its key yet (its Credentials page does, when it's next unlocked)")
+            Log.info("hub: no sign-ins taken: the hub hasn't handed this device its key yet (its page does, when its padlock is next unlocked)")
             return finish(false, "no_key")
         end
         local vault_key = st.priv and st.pub and Vault().openKey(st.priv, st.pub, data.key, data.device)
@@ -930,8 +930,8 @@ end
 --- What to say after Hub.sendSignIns.
 function Hub.sendText(ok, why, result)
     if not ok then
-        if why == "no_key" then return _("The hub hasn't handed this device its key yet. Open the hub's Credentials page, unlock it, and try again.") end
-        if why == "locked" then return _("The key the hub holds for this device isn't sealed for it. On the hub's Credentials page, check that this device's key name matches.") end
+        if why == "no_key" then return _("The hub hasn't handed this device its key yet. On the hub's page, unlock the padlock at the top, and try again.") end
+        if why == "locked" then return _("The key the hub holds for this device isn't sealed for it. On the hub's page, open the padlock and check that this device's key name matches.") end
         if why == "removed" then return _("This device was removed at the hub. Join again with a new code.") end
         if why == "nothing" then return _("Nothing is ticked.") end
         if why == "busy" then return _("The hub's sign-ins are being fetched. Try again in a moment.") end
@@ -998,7 +998,7 @@ function Hub.managed(plugin)
 end
 
 function Hub.managedText()
-    return _("Managed by your hub: this sign-in is set at the hub, for all of your devices. To change it, change it there (Credentials), or turn off Sign-ins from the hub in Settings → Accounts and services → Device hub.")
+    return _("Managed by your hub: this sign-in is set at the hub, for all of your devices. To change it, change it there (Users, then your name), or turn off Sign-ins from the hub in Settings → Accounts and services → Device hub.")
 end
 
 -- (rows that sign in, connect or disconnect, by their words: greyed when the hub looks after the sign-in)
@@ -1036,10 +1036,10 @@ end
 --- something the reader can do about it; nil otherwise.
 function Hub.vaultWhy(why)
     if why == "no_key" then
-        return _("Checked in. This device is still waiting for its key, so it can't take sign-ins from the hub yet.\n\nOn the hub, open Credentials and unlock it (or press Look for new devices), then check in here again.")
+        return _("Checked in. This device is still waiting for its key, so it can't take sign-ins from the hub yet.\n\nOn the hub's page, unlock the padlock at the top (already unlocked: open it and press Look for new Kindles), then check in here again.")
     end
     if why == "locked" then
-        return _("Checked in, but the key the hub holds for this device isn't sealed for it. On the hub's Credentials page, check that this device's key name matches the one in these settings.")
+        return _("Checked in, but the key the hub holds for this device isn't sealed for it. On the hub's page, open the padlock and check that this device's key name matches the one in these settings.")
     end
     return nil
 end
@@ -1048,7 +1048,7 @@ end
 function Hub.announce(result)
     local lines = {}
     if #result.connected > 0 then lines[#lines + 1] = T(_("From your hub: signed in to %1."), table.concat(result.connected, ", ")) end
-    if #result.failed > 0 then lines[#lines + 1] = T(_("From your hub: the sign-in for %1 didn't work. Check it on the hub's Credentials page."), table.concat(result.failed, ", ")) end
+    if #result.failed > 0 then lines[#lines + 1] = T(_("From your hub: the sign-in for %1 didn't work. Check it on the hub's page (Users, then your name)."), table.concat(result.failed, ", ")) end
     if #lines > 0 then
         UIManager:show(require("ui/widget/infomessage"):new{ text = table.concat(lines, "\n"), timeout = #result.failed > 0 and 8 or 4 })
     end

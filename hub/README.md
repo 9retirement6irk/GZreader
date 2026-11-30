@@ -41,7 +41,7 @@ JSON over HTTPS, under the hub's address.
 `checkin` also takes `paper: {rev, feeds_rev, key, state?, feeds?, count?}` and answers `paper: {rev, feeds_rev, state?, feeds?}`: a person's daily paper (`gzhub/paper.py`).
 
 - `state` = `{enabled, defaults: {<feed id>: bool}}`, the plain part. The device's is taken when `changed` lists `"paper"`, or when the hub has none for that person; otherwise the hub's goes back whenever the device's `rev` isn't the hub's.
-- `feeds` = the person's own feeds, **sealed** (see "The vault"): the JSON list `[{url, name?, topic?, on}]` under the person's vault key, label `gzhub:paper:<person id>`. The hub can't read it and keeps only it and `count`. It goes the same way under `"paper_feeds"` and `feeds_rev`, and only to and from a device that has been handed the key (`key: true`). The Credentials page writes it with `POST /credentials/paper {person, sealed, count}`.
+- `feeds` = the person's own feeds, **sealed** (see "The vault"): the JSON list `[{url, name?, topic?, on}]` under the person's vault key, label `gzhub:paper:<person id>`. The hub can't read it and keeps only it and `count`. It goes the same way under `"paper_feeds"` and `feeds_rev`, and only to and from a device that has been handed the key (`key: true`). The vault's script writes it with `POST /credentials/paper {person, sealed, count}`.
 - `checkin`'s `vault` answer carries `person` and `box: {epk, wrapped}`, the device's own sealed copy of the person's key, so it can seal and open the list.
 - A database from before this, with readable feeds in it, is scrubbed at start (`paper.scrub`); the devices bring them back sealed.
 
@@ -82,7 +82,7 @@ Documents are kept readable in the database and never logged. `checkin` also tak
 
 ## The vault
 
-The Credentials page (`gzhub/static/vault.js`) does all the encryption in the manager's browser; the hub stores what it's given.
+The vault's script on a manager's Users page (`gzhub/static/vault.js`) does all the encryption in the manager's browser; the hub stores what it's given.
 
 - **Sealed** = AES-256-GCM as `hex(nonce 12 | ciphertext | tag 16)`, with a label as additional data.
 - **Passphrase key** = PBKDF2-HMAC-SHA-256 (600,000 rounds, a 16-byte salt kept at the hub). The hub also keeps `proof` = sealed `"gzhub-vault"`, label `gzhub:check`, so a wrong passphrase is noticed.

@@ -1,4 +1,4 @@
-/* GZreader hub: the Credentials page.
+/* GZreader hub: the vault, on a manager's Users page (the padlock, and each person's sign-ins).
 
    Everything secret happens here, in the manager's browser, with WebCrypto:
 
@@ -186,10 +186,6 @@
     (children || []).forEach(function (child) { if (child) { node.appendChild(child); } });
     return node;
   }
-  function show(nodes) {
-    while (root.firstChild) { root.removeChild(root.firstChild); }
-    nodes.forEach(function (node) { if (node) { root.appendChild(node); } });
-  }
   function field(id, label, type, extra) {
     var attrs = { id: id, type: type || "text", autocomplete: "off", autocapitalize: "none", spellcheck: "false" };
     Object.keys(extra || {}).forEach(function (name) { attrs[name] = extra[name]; });
@@ -197,29 +193,92 @@
   }
   function busy(button, text) { button.disabled = true; button.textContent = text; }
 
-  function lockScreen(error) {
-    var fresh = !state.vault;
-    var form = el("form", { class: "card", id: "vault-unlock" }, [].concat(
-      fresh ? [el("p", { text: "Choose a vault passphrase. You type it here whenever you add or change sign-ins; it never leaves this browser." }),
-               el("p", { class: "note", text: "Keep it somewhere safe. If it's lost, nobody can open the saved sign-ins, the hub included: you would enter them again." })]
-            : [el("p", { text: "Type the vault passphrase to add or change sign-ins." })],
-      error ? [el("p", { class: "err", id: "vault-error", text: error })] : [],
-      field("vault-pass", fresh ? "Vault passphrase (12 characters or more)" : "Vault passphrase", "password", { required: "", autocomplete: "off" }),
-      fresh ? field("vault-pass2", "Passphrase again", "password", { required: "", autocomplete: "off" }) : [],
-      [el("p", {}, [el("button", { id: "vault-open", text: fresh ? "Start the vault" : "Unlock" })])]));
-    form.addEventListener("submit", function (event) {
-      event.preventDefault();
-      var pass = document.getElementById("vault-pass").value;
-      if (fresh && pass.length < 12) { return lockScreen("The passphrase needs 12 characters or more."); }
-      if (fresh && pass !== document.getElementById("vault-pass2").value) { return lockScreen("The two passphrases differ."); }
-      busy(document.getElementById("vault-open"), "Working…");
-      unlock(pass).then(function (ok) {
-        if (ok) { render(); } else { lockScreen("That isn't the vault's passphrase."); }
-      }).catch(function (err) { lockScreen("It didn't work: " + err.message + "."); });
-    });
-    show([form]);
-    document.getElementById("vault-pass").focus();
+  // ---------------------------------------------------------------- the padlock
+  // At the top of the page: Locked or Unlocked. It opens a small panel: the passphrase (or Lock), and the
+  // Kindles with their person's key. Unlocked, the keys are in this page only; Lock forgets them.
+  var lockSlot = document.getElementById("lock");
+  var pop = { open: false, error: "" };
+
+  function svg(path) {
+    var ns = "http://www.w3.org/2000/svg";
+    var node = document.createElementNS(ns, "svg");
+    [["width", "20"], ["height", "20"], ["viewBox", "0 0 24 24"], ["fill", "none"], ["stroke", "currentColor"], ["stroke-width", "1.8"],
+     ["stroke-linecap", "round"], ["stroke-linejoin", "round"], ["aria-hidden", "true"]].forEach(function (a) { node.setAttribute(a[0], a[1]); });
+    var line = document.createElementNS(ns, "path");
+    line.setAttribute("d", path);
+    node.appendChild(line);
+    return node;
   }
+  var LOCKED = "M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4", UNLOCKED = "M5 11h14v10H5zM8 11V7a4 4 0 0 1 7.5-2";
+
+  function openPop(error) { pop.open = true; pop.error = error || ""; drawLock(); var f = document.getElementById("vault-pass"); if (f) { f.focus(); } }
+  function closePop() { if (pop.open) { pop.open = false; pop.error = ""; drawLock(); } }
+
+  function lock() { passKey = null; personKeys = {}; notice = "Locked."; render(); }
+
+  function kindleLines() {
+    var lines = [];
+    state.people.forEach(function (person) {
+      person.devices.forEach(function (device) {
+        var what = !device.pubkey ? el("span", { class: "note", text: "no key yet" })
+          : device.has_key ? el("span", { class: "ok", text: "✓ " + device.fingerprint })
+          : el("span", { class: "note", text: "waiting · " + device.fingerprint });
+        lines.push(el("div", { class: "kindle", "data-kindle": device.id }, [svg("M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM11 18h2"),
+          el("span", { class: "n", text: person.name + " · " + device.name }), what]));
+      });
+    });
+    return lines.length ? lines : [el("p", { class: "note", text: "No Kindles yet." })];
+  }
+
+  function popPanel() {
+    var fresh = !state.vault;
+    var parts = [el("h2", {}, [svg(passKey ? UNLOCKED : LOCKED), document.createTextNode(passKey ? "Vault open" : fresh ? "Start the vault" : "Vault locked")])];
+    if (pop.error) { parts.push(el("p", { class: "err", id: "vault-error", role: "alert", text: pop.error })); }
+    if (passKey) {
+      parts.push(el("button", { type: "button", class: "plain", id: "vault-lock", on: { click: lock } }, [svg(LOCKED), document.createTextNode("Lock")]));
+    } else {
+      var form = el("form", { id: "vault-unlock" }, [].concat(
+        fresh ? [el("p", { class: "note", text: "Choose a passphrase. It never leaves this browser; if it's lost, the sign-ins are entered again." })] : [],
+        field("vault-pass", fresh ? "Passphrase (12 characters or more)" : "Passphrase", "password", { required: "", autocomplete: "off" }),
+        fresh ? field("vault-pass2", "Again", "password", { required: "", autocomplete: "off" }) : [],
+        [el("p", {}, [el("button", { id: "vault-open" }, [svg(UNLOCKED), document.createTextNode(fresh ? "Start" : "Unlock")])])]));
+      form.addEventListener("submit", function (event) {
+        event.preventDefault();
+        var pass = document.getElementById("vault-pass").value;
+        if (fresh && pass.length < 12) { return openPop("The passphrase needs 12 characters or more."); }
+        if (fresh && pass !== document.getElementById("vault-pass2").value) { return openPop("The two passphrases differ."); }
+        busy(document.getElementById("vault-open"), "Working…");
+        unlock(pass).then(function (ok) {
+          if (ok) { pop.open = false; render(); } else { openPop("That isn't the passphrase."); }
+        }).catch(function (err) { openPop("It didn't work: " + err.message + "."); });
+      });
+      parts.push(form);
+    }
+    parts.push(el("div", { class: "tools", style: "justify-content:space-between;margin:4px 0 0" }, [el("b", { text: "Kindles with the key" }),
+      passKey ? el("button", { type: "button", class: "iconbtn", id: "vault-refresh", "aria-label": "Look for new Kindles", title: "Look for new Kindles",
+        on: { click: function () {
+          refresh().then(settle).then(function (handed) { if (!handed) { notice = "No Kindle is waiting for a key."; } render(); });
+        } } }, [svg("M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5")]) : null]));
+    parts.push(el("div", {}, kindleLines()));
+    return el("div", { class: "pop", role: "dialog", "aria-label": "Vault", id: "vault-pop" }, parts);
+  }
+
+  function drawLock() {
+    if (!lockSlot) { return; }
+    while (lockSlot.firstChild) { lockSlot.removeChild(lockSlot.firstChild); }
+    var open = !!passKey;
+    lockSlot.appendChild(el("button", { type: "button", class: open ? "lockbtn open" : "lockbtn", id: "vault-padlock", "aria-expanded": pop.open ? "true" : "false",
+                                       "aria-label": open ? "Vault unlocked" : "Vault locked",
+                                       on: { click: function () { if (pop.open) { closePop(); } else { openPop(); } } } },
+      [svg(open ? UNLOCKED : LOCKED), document.createTextNode(open ? "Unlocked" : "Locked")]));
+    if (pop.open) { lockSlot.appendChild(popPanel()); }
+  }
+  document.addEventListener("keydown", function (event) { if (event.key === "Escape") { closePop(); } });
+  document.addEventListener("click", function (event) {
+    // (a click outside the panel closes it; a click on something the panel has just redrawn away isn't outside)
+    if (pop.open && lockSlot && document.contains(event.target) && !lockSlot.contains(event.target)
+        && !(event.target.closest && event.target.closest("[data-unlock]"))) { closePop(); }
+  });
 
   async function openItem(person, item) {
     var key = await aesKey(personKeys[person.id]);
@@ -531,7 +590,7 @@
     return box;
   }
 
-  // ---- the page: a person at a time, their connections by category (as the Kindle's own setup page has them) ----
+  // ---- a person's sign-ins by category (as the Kindle's own setup page has them), each filling its place on their page ----
   // A category's services: one sign-in each. `one`: only one of them at a time (a Kindle has one library).
   var CATEGORIES = [
     { id: "books", name: "Books", services: ["bookorbit", "grimmory"], one: true,
@@ -545,9 +604,8 @@
     { id: "music", name: "Music", services: ["plex"],
       what: "A Plex account, for the Music tab (and audiobooks from Plex). Sign in at Plex: the hub never sees the password, and the token Plex gives is sealed here like any sign-in." },
     { id: "ai", name: "AI", services: ["ai_claude", "ai_openai"], what: "The AI connection's keys: Claude, or a service that speaks OpenAI's API." },
-    { id: "paper", name: "Daily paper", feeds: true, what: "This person's own news feeds. Whether the paper is on, and GZreader's own feeds, are on the Daily paper page." }
+    { id: "paper", name: "Daily paper", feeds: true, what: "This person's own news feeds." }
   ];
-  var shown = { person: null, category: {} };   // which person's card is open, and which category in each
 
   function itemOf(person, service) {
     for (var n = 0; n < person.items.length; n += 1) { if (person.items[n].service === service) { return person.items[n]; } }
@@ -578,8 +636,7 @@
   }
 
   function categoryPanel(person, category) {
-    var panel = el("section", { class: "panel", "data-panel": category.id }, [
-      el("h3", { text: category.name }), el("p", { class: "note", text: category.what })]);
+    var panel = el("div", { "data-vault-panel": category.id }, []);
     if (category.feeds) {
       var waiting = el("p", { class: "note", text: "Opening…" });
       panel.appendChild(waiting);
@@ -635,59 +692,112 @@
     return panel;
   }
 
-  function personCard(person) {
-    var open = !!personKeys[person.id];
-    var parts = [el("h3", { text: person.name })];
-    if (!open) {
-      parts.push(el("p", { class: "err", text: "This person's key was sealed with another passphrase, so their sign-ins can't be opened here." }));
-      return el("div", { class: "card", "data-person": person.id }, parts);
+  // ---------------------------------------------------------------- the page
+  function byId(id) {
+    for (var n = 0; n < state.people.length; n += 1) { if (state.people[n].id === id) { return state.people[n]; } }
+    return null;
+  }
+  function categoryById(id) {
+    for (var n = 0; n < CATEGORIES.length; n += 1) { if (CATEGORIES[n].id === id) { return CATEGORIES[n]; } }
+    return null;
+  }
+
+  function lockedNote(category) {
+    return el("div", { class: "locked" }, [svg(LOCKED), el("span", { text: "Unlock the padlock at the top to see or change " + category.name + "." }),
+      el("button", { type: "button", class: "plain", "data-unlock": "", on: { click: function () { openPop(); } } },
+        [svg(UNLOCKED), document.createTextNode("Unlock")])]);
+  }
+
+  // Each place on the page for a person's sign-ins (data-vault="<category>" data-person="<id>").
+  function fill(mount) {
+    var person = byId(Number(mount.getAttribute("data-person")));
+    var category = categoryById(mount.getAttribute("data-vault"));
+    while (mount.firstChild) { mount.removeChild(mount.firstChild); }
+    if (!person || !category) { return; }
+    if (!passKey) { mount.appendChild(lockedNote(category)); return; }
+    if (!personKeys[person.id]) {
+      mount.appendChild(el("p", { class: "err", text: "This person's key was sealed with another passphrase, so their sign-ins can't be opened here." }));
+      return;
     }
-    var devices = person.devices.map(function (device) {
-      var status = !device.pubkey ? "hasn't sent a key yet (it does at its next check-in)"
-        : device.has_key ? "has the key · " + device.fingerprint : "waiting · " + device.fingerprint;
-      return el("span", { class: "pill", text: device.name + ": " + status });
+    mount.appendChild(categoryPanel(person, category));
+  }
+
+  // The marks the page was drawn with, kept up with what the hub holds now.
+  function marks() {
+    state.people.forEach(function (person) {
+      CATEGORIES.forEach(function (category) {
+        if (category.feeds) { return; } // (the paper's tile and dot are whether it's on: the page's own)
+        var on = categorySet(person, category);
+        [].forEach.call(document.querySelectorAll('[data-tile="' + person.id + ":" + category.id + '"]'), function (tile) {
+          tile.className = on ? "tile on" : "tile";
+          tile.setAttribute("aria-label", category.name + ": " + (on ? "kept at the hub" : "not set"));
+        });
+        [].forEach.call(document.querySelectorAll('[data-dot="' + person.id + ":" + category.id + '"]'), function (dot) {
+          dot.className = on ? "dot good" : "dot";
+        });
+      });
+      person.devices.forEach(function (device) {
+        var kind = device.has_key ? "good" : device.pubkey ? "wait" : "";
+        [].forEach.call(document.querySelectorAll('[data-key-device="' + device.id + '"]'), function (dot) { dot.className = "dot " + kind; });
+      });
     });
-    parts.push(el("div", { class: "note" }, devices.length ? devices : [document.createTextNode("No devices yet.")]));
-    var current = shown.category[person.id] || CATEGORIES[0].id;
-    var chosen = CATEGORIES[0];
-    var nav = el("nav", { class: "cats", "aria-label": "Connections" }, CATEGORIES.map(function (category) {
-      if (category.id === current) { chosen = category; }
-      return el("button", { type: "button", class: category.id === current ? "cat on" : "cat", "data-cat": category.id,
-                            on: { click: function () { shown.category[person.id] = category.id; render(); } } },
-        [document.createTextNode(category.name), el("span", { class: categorySet(person, category) ? "dot on" : "dot",
-                                                               title: categorySet(person, category) ? "Kept at the hub" : "Nothing kept" })]);
-    }));
-    parts.push(el("div", { class: "layout" }, [nav, categoryPanel(person, chosen)]));
-    return el("div", { class: "card", "data-person": person.id }, parts);
   }
 
   function render() {
-    var nodes = [];
-    if (notice) { nodes.push(el("p", { class: "note", id: "vault-notice", text: notice })); notice = ""; }
-    nodes.push(el("p", {}, [
-      el("button", { class: "plain", id: "vault-refresh", text: "Look for new devices", on: { click: function () {
-        refresh().then(settle).then(function (handed) { if (!handed) { notice = "No device is waiting for a key."; } render(); });
-      } } }), document.createTextNode(" "),
-      el("button", { class: "plain", id: "vault-lock", text: "Lock", on: { click: function () { window.location.reload(); } } })]));
-    var here = null;
-    state.people.forEach(function (person) { if (person.id === shown.person) { here = person; } });
-    if (!here && state.people.length) { here = state.people[0]; shown.person = here.id; }
-    if (state.people.length > 1) {
-      // one person at a time
-      nodes.push(el("div", { class: "people", role: "tablist", "aria-label": "People" }, state.people.map(function (person) {
-        return el("button", { type: "button", class: person.id === shown.person ? "who on" : "who", "data-who": person.id, role: "tab",
-                              on: { click: function () { shown.person = person.id; render(); } } }, [document.createTextNode(person.name)]);
-      })));
-    }
-    if (here) { nodes.push(personCard(here)); }
-    show(nodes);
+    var box = document.getElementById("vault-notice");
+    if (box) { box.textContent = notice; box.hidden = !notice; }
+    notice = "";
+    drawLock();
+    [].forEach.call(root.querySelectorAll("[data-vault]"), fill);
+    marks();
   }
 
+  // ---------------------------------------------------------------- moving about the page
+  // Everyone's page is in this one document: links within it (data-go) show another part of it, so the
+  // vault stays open. Without this script each link is an address of its own.
+  function showPart(target) {
+    var parts = String(target || "grid").split(":");
+    var view = parts[0], section = parts[1] || "kindles";
+    var found = false;
+    [].forEach.call(root.querySelectorAll("[data-view]"), function (node) {
+      var on = node.getAttribute("data-view") === view;
+      node.hidden = !on;
+      found = found || on;
+    });
+    if (!found) { return false; }
+    if (view !== "grid") {
+      if (!root.querySelector('[data-panel="' + view + ":" + section + '"]')) { section = "kindles"; }
+      [].forEach.call(root.querySelectorAll('[data-panel^="' + view + ':"]'), function (node) {
+        node.hidden = node.getAttribute("data-panel") !== view + ":" + section;
+      });
+      [].forEach.call(root.querySelectorAll('[data-view="' + view + '"] nav.side a[data-go]'), function (a) {
+        a.className = a.getAttribute("data-go") === view + ":" + section ? "on" : "";
+      });
+    }
+    return true;
+  }
+  function fromAddress() {
+    var match = /\/users\/(\d+)$/.exec(window.location.pathname);
+    if (!match) { return "grid"; }
+    var section = /[?&]s=([a-z]+)/.exec(window.location.search);
+    return match[1] + (section ? ":" + section[1] : "");
+  }
+  root.addEventListener("click", function (event) {
+    var a = event.target.closest && event.target.closest("a[data-go]");
+    if (!a || event.ctrlKey || event.metaKey || event.shiftKey || event.button) { return; }
+    if (showPart(a.getAttribute("data-go"))) {
+      event.preventDefault();
+      try { window.history.pushState(null, "", a.getAttribute("href")); } catch (err) { /* (the address stays) */ }
+      window.scrollTo(0, 0);
+    }
+  });
+  window.addEventListener("popstate", function () { showPart(fromAddress()); });
+
   if (!subtle) {
-    show([el("p", { class: "err", text: "This browser can't do the encryption (it needs HTTPS, or localhost)." })]);
+    if (lockSlot) { lockSlot.appendChild(el("span", { class: "err", text: "This browser can't do the encryption (it needs HTTPS, or localhost)." })); }
     return;
   }
-  refresh().then(function () { lockScreen(); }).catch(function (err) {
-    show([el("p", { class: "err", text: "The hub didn't answer: " + err.message + "." })]);
+  refresh().then(render).catch(function (err) {
+    if (lockSlot) { lockSlot.appendChild(el("span", { class: "err", text: "The hub didn't answer: " + err.message + "." })); }
   });
 })();
