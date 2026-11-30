@@ -1439,7 +1439,58 @@ function Notes.pictureAttachments(m)
     for _i, a in ipairs(m.attachments or {}) do
         if not seen[a] and tostring(a.type):match("^image/") then seen[a] = true; out[#out + 1] = a end
     end
+    -- (no pictures, but a PDF, such as a planner: its first page, as a drawing shows)
+    if #out == 0 then out[1] = Notes.pdfPreview(m) end
     return out
+end
+
+--- A note's PDF's first page as the board shows it, for a note with no
+--- pictures (a planner): a stand-in attachment, a drawing's picture named for
+--- the PDF, made on the Kindle from the PDF when first asked for
+--- (Notes.fetchFile → Notes.makePreview); nil when the note has no PDF.
+function Notes.pdfPreview(m)
+    local PdfMarkup = require("gzreader_pdfmarkup")
+    for _i, a in ipairs(m and m.attachments or {}) do
+        if PdfMarkup.isPdf(a) and not a.link and a.name then
+            m._gz_preview = (m._gz_preview and m._gz_preview.preview_of == a) and m._gz_preview
+                or { name = a.name .. "-preview", filename = tostring(a.filename or "file") .. ".preview.canvas.png",
+                    type = "image/png", preview_of = a }
+            return m._gz_preview
+        end
+    end
+    return nil
+end
+
+Notes.PREVIEW_SIDE = 900 -- a PDF's first page on the board: this long at most
+
+--- Makes the board's picture of PDF preview `pv` (Notes.pdfPreview) from its
+--- PDF's first page (the PDF downloaded first when it isn't here), then on_done().
+function Notes.makePreview(plugin, pv, on_done)
+    local path = Memos.filePath(pv)
+    local waiting = Notes.fetching[path]
+    if waiting then
+        if on_done then waiting[#waiting + 1] = on_done end
+        return
+    end
+    local pdf = pv.preview_of
+    if lfs.attributes(Memos.filePath(pdf), "mode") ~= "file" then
+        return Notes.fetchFile(plugin, pdf, function() Notes.makePreview(plugin, pv, on_done) end)
+    end
+    waiting = { on_done }
+    Notes.fetching[path] = waiting
+    UIManager:nextTick(function()
+        local PdfMarkup = require("gzreader_pdfmarkup")
+        local doc = PdfMarkup.open(Memos.filePath(pdf))
+        local ok = doc and doc.render(1, path, Notes.PREVIEW_SIDE)
+        if doc then doc.close() end
+        Notes.fetching[path] = nil
+        if not ok then
+            os.remove(path)
+            Log.warn("notes: a PDF's first page not drawn for the board")
+            return
+        end
+        for _i, fn in ipairs(waiting) do if fn then fn() end end
+    end)
 end
 
 local function redrawBoard()
@@ -1656,6 +1707,7 @@ end
 --- on_done(). Asked again while it's coming (the board asking for a picture
 --- the sync's prefetch is already fetching): on_done waits for that download.
 function Notes.fetchFile(plugin, att, on_done)
+    if att.preview_of then return Notes.makePreview(plugin, att, on_done) end -- (made here, not downloaded)
     local path = Memos.filePath(att)
     local waiting = Notes.fetching[path]
     if waiting then
