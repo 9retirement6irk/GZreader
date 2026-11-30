@@ -8,7 +8,7 @@ Your books stand on shelves, spines out, on Home and in the Downloads tab. Tap a
 
 - **Audiobooks** stand on the shelf as a cassette walkman, and **music** as a CD player. Inside, each audiobook is a cassette and each album a CD.
 - **Magazines** lie on their side among the books, a little taller.
-- **Sort** and **View** are in the quick panel. Besides the bookshelf you can choose lists or tiles.
+- **Sort** and **View** are in the quick panel. Besides the bookshelf you can choose lists or tiles. On the Notes tab they open the notes' own **Sort notes by** and **Layout**.
 
 ### Bookshelf theme
 

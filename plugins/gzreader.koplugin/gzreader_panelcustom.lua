@@ -67,19 +67,32 @@ local function exists(module)
     return package.loaded[module] ~= nil or package.searchpath(module, package.path) ~= nil
 end
 
---- The pages a tile can open: { id, label, icon, book (opens in a book too), open(),
---- offered() (false: not on this Kindle) }.
+--- A tab's page (House, Recipes…) by its module's `show(plugin)`: at Home as
+--- the tab; while reading, full screen over the book, without the tab bar
+--- (gzreader_tabs.lua's Tabs.frame); closing it goes back to the book.
+local function tab(module, fn)
+    return function()
+        local p = plugin()
+        if p then return require(module)[fn or "show"](p) end
+    end
+end
+
+--- The pages a tile can open: { id, label, icon, book (opens in a book too:
+--- all of them, the tabs' pages over the book), open(), offered() (false: not
+--- on this Kindle) }.
 Custom.PAGES = {
-    { id = "catalog", label = _("Catalog"), icon = "library", open = event("ShowGrimmoryLibrary") },
-    -- (at Home the Notes tab; while reading on a big screen, the Notes tab beside the book: gzreader_splitview.lua)
-    { id = "notes", label = _("Notes"), icon = "notes",
-        book = function() return require("gzreader_splitview").available() end,
+    { id = "catalog", label = _("Catalog"), icon = "library", book = true, open = event("ShowGrimmoryLibrary") },
+    -- (at Home the Notes tab; while reading on a big screen, the Notes tab beside
+    -- the book: gzreader_splitview.lua; on a smaller one, over the book)
+    { id = "notes", label = _("Notes"), icon = "notes", book = true, beside = true,
         open = function()
             local p = plugin()
+            if not p then return end
             local rd = package.loaded["apps/reader/readerui"]
             local ui = type(rd) == "table" and rd.instance
-            if p and ui and ui.document then return require("gzreader_splitview").notes(p) end
-            if p and p.onShowGzNotes then return p:onShowGzNotes() end
+            local Split = require("gzreader_splitview")
+            if ui and ui.document and Split.available() then return Split.notes(p) end
+            return require("gzreader_notes").show(p)
         end },
     -- (a new note over whatever is on screen; always there, at Home and in a book: without Memos, it offers to connect it)
     { id = "quicknote", label = _("Quick note"), panel_icon = "quicknote", book = true, always = true,
@@ -87,12 +100,12 @@ Custom.PAGES = {
             local p = plugin()
             if p then require("gzreader_notes").quickNote(p) end
         end },
-    { id = "calendar", label = _("Calendar"), icon = "tab_calendar", open = event("ShowGzCalendar") },
-    { id = "recipes", label = _("Recipes"), icon = "tab_recipes", open = event("ShowGzRecipes") },
-    { id = "house", label = _("House"), icon = "tab_house", open = event("ShowGzHouse") },
-    { id = "music", label = _("Music"), icon = "tab_music", open = event("ShowGzMusic"),
+    { id = "calendar", label = _("Calendar"), icon = "tab_calendar", book = true, open = tab("gzreader_calendar") },
+    { id = "recipes", label = _("Recipes"), icon = "tab_recipes", book = true, open = tab("gzreader_recipes") },
+    { id = "house", label = _("House"), icon = "tab_house", book = true, open = tab("gzreader_house") },
+    { id = "music", label = _("Music"), icon = "tab_music", book = true, open = tab("gzreader_musictab"),
         offered = function() return require("gzreader_touch").player() end },
-    { id = "audiobooks", label = _("Audiobooks"), icon = "tab_audiobooks", open = event("ShowGzAudiobooks"),
+    { id = "audiobooks", label = _("Audiobooks"), icon = "tab_audiobooks", book = true, open = event("ShowGzAudiobooks"),
         offered = function() return require("gzreader_touch").player() end },
     { id = "paper", label = _("Daily paper"), icon = "tab_news", book = true, open = event("ShowGzDailyPaper") },
     -- (the game board: once it's in GZreader)
@@ -418,8 +431,7 @@ function Custom.ownItem()
                         local where = ""
                         if e.kind == "menu" and (e.scope or "filemanager") == "reader" then where = " " .. _("(in a book)")
                         elseif pg and not pg.book then where = " " .. _("(at Home)")
-                        elseif pg and type(pg.book) == "function" then where = " " .. _("(at Home; while reading, beside the book on big screens)")
-                        elseif pg and pg.always then where = " " .. _("(always: at Home and while reading)") end
+                        elseif pg and pg.beside then where = " " .. _("(while reading: beside the book on big screens)") end
                         return T(_("Take off: %1"), e.label) .. where
                     end,
                     enabled_func = function() return not gone end,
@@ -443,12 +455,11 @@ function Custom.ownItem()
             if #rows > 0 then rows[#rows].separator = true end
             rows[#rows + 1] = {
                 text = _("Add a GZreader page"),
-                help_text = _("A tile that opens one of GZreader's pages straight from the quick panel. The tabs' pages (Catalog, Calendar, Recipes, House, Music, Audiobooks) open at Home; Notes opens at Home, and while reading on a big screen (the Scribe) beside the book, with the book on half the screen; Quick note is always there, at Home and while reading; the daily paper, the game board and the reading stats open in a book too."),
+                help_text = _("A tile that opens one of GZreader's pages straight from the quick panel. Every one opens at Home and while reading. While reading, the tabs' pages (Catalog, Calendar, Recipes, House, Music, Audiobooks) open full screen over the book, and closing them goes back to it; Notes opens beside the book on a big screen (the Scribe), with the book on half the screen."),
                 sub_item_table_func = function()
                     local out = {}
                     for _i, c in ipairs(Custom.pageChoices()) do
-                        local pg = Custom.page(c.page)
-                        out[#out + 1] = addRow(c, pg and pg.always and T(_("%1 (always: at Home and while reading)"), c.label) or nil)
+                        out[#out + 1] = addRow(c, nil)
                     end
                     return out
                 end,

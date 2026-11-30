@@ -5238,6 +5238,33 @@ do
         require("gzreader_musictab").nowPlaying = saved_np
         require("gzreader_touch").audio = saved_audio
     end
+    -- View and Sort on the Notes tab: its Layout and "Sort notes by"; elsewhere at Home, Home's
+    do
+        local HM = require("gzreader_homemenu")
+        local kept_disp, kept_sort, kept_notes = HM.showDisplay, HM.showSort, package.loaded["gzreader_notes"]
+        local UIMv = require("ui/uimanager")
+        local got = {}
+        HM.showDisplay = function() got[#got + 1] = "home view" end
+        HM.showSort = function() got[#got + 1] = "home sort" end
+        local board = { name = "notes board" }
+        package.loaded["gzreader_notes"] = { board = board,
+            showView = function(p) if p == hplug then got[#got + 1] = "notes view" end end,
+            showSort = function(p) if p == hplug then got[#got + 1] = "notes sort" end end }
+        local kept_view, kept_sort = Panel.isShown("home", "view"), Panel.isShown("home", "sort")
+        Panel.setShown("home", "view", true); Panel.setShown("home", "sort", true)
+        local function tileById(id) for _i, t in ipairs(Panel.homeTiles(hplug, nil)) do if t.id == id then return t end end end
+        tileById("view").run(); tileById("sort").run()
+        local kept_stack = UIMv._window_stack
+        UIMv._window_stack = { { widget = board } }
+        tileById("view").run(); tileById("sort").run()
+        board._gz_closed = true
+        tileById("sort").run()
+        UIMv._window_stack = kept_stack
+        check(table.concat(got, ",") == "home view,home sort,notes view,notes sort,home sort",
+            "View and Sort: on the Notes tab its Layout and Sort notes by; at Home otherwise, Home's (" .. table.concat(got, ",") .. ")")
+        HM.showDisplay, HM.showSort, package.loaded["gzreader_notes"] = kept_disp, kept_sort, kept_notes
+        Panel.setShown("home", "view", kept_view); Panel.setShown("home", "sort", kept_sort)
+    end
     -- Quick note and Notes: among Your tiles (no longer in Home's and a book's groups), there from the
     -- start; House, Calendar and Recipes put there when they're connected; each once (gzreader_panelcustom.lua)
     do
@@ -5519,9 +5546,12 @@ do
             "Add a GZreader page: the Catalog, Notes, Quick note, Calendar, Recipes, House, the daily paper, the reading stats… (the game board once it's there): " .. offered)
         local fm_mod, rd_mod = package.loaded["apps/filemanager/filemanager"], package.loaded["apps/reader/readerui"]
         local shown_pages = {}
-        local fake = { onShowGzNotes = function() shown_pages[#shown_pages + 1] = "notes" end,
-            onShowGzDailyPaper = function() shown_pages[#shown_pages + 1] = "paper" end,
-            onShowGzHouse = function() shown_pages[#shown_pages + 1] = "house" end }
+        local fake = { onShowGzDailyPaper = function() shown_pages[#shown_pages + 1] = "paper" end }
+        -- (the tabs' pages by their modules' show: at Home the tab, in a book over it)
+        -- (stand-ins: the real modules need more than this part of the tests has)
+        local kept_notes_mod, kept_house_mod = package.loaded["gzreader_notes"], package.loaded["gzreader_house"]
+        package.loaded["gzreader_notes"] = { show = function(p) if p == fake then shown_pages[#shown_pages + 1] = "notes" end end }
+        package.loaded["gzreader_house"] = { show = function(p) if p == fake then shown_pages[#shown_pages + 1] = "house" end end }
         package.loaded["apps/filemanager/filemanager"] = { instance = { gzreader = fake } }
         package.loaded["apps/reader/readerui"] = { instance = nil }
         for _i, id in ipairs({ "notes", "paper", "house" }) do
@@ -5536,16 +5566,30 @@ do
             "…at Home each tile opens its page, with the tab's own icon")
         package.loaded["apps/filemanager/filemanager"] = { instance = nil }
         package.loaded["apps/reader/readerui"] = { instance = { document = {}, gzreader = fake } }
-        labels_now = {}
-        for _i, t in ipairs(Custom.tiles()) do labels_now[#labels_now + 1] = t.label end
-        check(table.concat(labels_now, ",") == "Daily paper", "…in a book only the pages that open there (the daily paper; not Notes or House)")
+        labels_now, shown_pages = {}, {}
+        for _i, t in ipairs(Custom.tiles()) do labels_now[#labels_now + 1] = t.label; t.run() end
+        check(table.concat(labels_now, ",") == "Notes,Daily paper,House" and table.concat(shown_pages, ",") == "notes,paper,house",
+            "…in a book every one opens too: House and Notes (not beside it on a small screen) over the book (" .. table.concat(labels_now, ",") .. ")")
+        for _i, pg in ipairs(Custom.PAGES) do check(pg.book == true, "…" .. pg.label .. " opens while reading") end
+        local TabsM = require("gzreader_tabs")
+        local over_name, over_id = TabsM.frame("ct_house")
+        check(TabsM.overBook() and over_name == TabsM.OVER_NAME and over_id == nil,
+            "…a tab's page over a book: a name (ZenOS makes no room for the tab bar) and no tab id as it's made (no tab bar)")
+        package.loaded["gzreader_notes"], package.loaded["gzreader_house"] = kept_notes_mod, kept_house_mod
         package.loaded["apps/filemanager/filemanager"], package.loaded["apps/reader/readerui"] = fm_mod, rd_mod
+        local home_name, home_id = TabsM.frame("ct_house")
+        check(home_name == nil and home_id == "ct_house", "…at Home: the tab as ever, with the tab bar")
+        for _i, m in ipairs({ "gzreader_house", "gzreader_recipes", "gzreader_musictab", "gzreader_calendar", "gzreader_browser" }) do
+            local msrc = io.open(PLUGIN .. "/" .. m .. ".lua"):read("*a")
+            check(msrc:find('require("gzreader_tabs").frame(', 1, true) ~= nil and not msrc:find("_gz_navbar_tab_id = [%w%.]+TAB_ID,") and not msrc:find("_gz_navbar_tab_id = tab_id,", 1, true),
+                "…" .. m .. ": made by Tabs.frame, so over a book it has no tab bar")
+        end
         G_reader_settings:saveSetting("gzreader_panel_own", { { id = "own1", kind = "page", page = "nosuch", label = "Gone" }, { id = "own2", kind = "page", page = "notes", label = "Notes" } })
         check(#Custom.own() == 1 and Custom.own()[1].page == "notes", "…a saved page this GZreader doesn't have is left out")
         local own_rows2 = item.sub_item_table[6].sub_item_table_func()
         local add_page
         for _i, r in ipairs(own_rows2) do if r.text == "Add a GZreader page" then add_page = r end end
-        check(own_rows2[1].text_func() == "Take off: Notes (at Home; while reading, beside the book on big screens)" and add_page and #add_page.sub_item_table_func() == #Custom.pageChoices(),
+        check(own_rows2[1].text_func() == "Take off: Notes (while reading: beside the book on big screens)" and add_page and #add_page.sub_item_table_func() == #Custom.pageChoices(),
             "Your tiles in Settings: a page's tile says where it opens; Add a GZreader page lists them")
         G_reader_settings:delSetting("gzreader_panel_own")
         Custom.add(Custom.pluginChoices()[1])
@@ -13070,8 +13114,9 @@ print("Notes (Memos v0.31)")
         rawset(BD, "new", nil)
         local nsrc = io.open(PLUGIN .. "/gzreader_notes.lua"):read("*a")
         local show_src = nsrc:match("function Notes%.show%(plugin%)(.-)\nend\n")
-        check(show_src and show_src:find("name = (in_pane or Notes.fullscreen(plugin)) and Notes.FULLSCREEN_NAME or nil", 1, true)
-            and show_src:find("_gz_navbar_tab_id = not (in_pane or Notes.fullscreen(plugin)) and Notes.TAB_ID or nil", 1, true)
+        check(show_src and show_src:find('local bare = in_pane or Notes.fullscreen(plugin) or require("gzreader_tabs").overBook()', 1, true)
+            and show_src:find("name = bare and Notes.FULLSCREEN_NAME or nil", 1, true)
+            and show_src:find("_gz_navbar_tab_id = not bare and Notes.TAB_ID or nil", 1, true)
             and show_src:find("menu._gz_navbar_tab_id = Notes.TAB_ID", 1, true)
             and show_src:find("Touch.actionRow(menu, Notes.actions(plugin), Notes.homeRows(plugin))", 1, true)
             and show_src:find("menu.onGzMenu = function() Notes.showMenu(plugin); return true end", 1, true)
@@ -13079,7 +13124,7 @@ print("Notes (Memos v0.31)")
             and io.open(PLUGIN .. "/../zenos.koplugin/modules/filebrowser/patches/navbar.lua"):read("*a")
                 :find('if type(m.onGzOptions) == "function" then return m:onGzOptions() end', 1, true)
             and not show_src:find("showOptions", 1, true),
-            "the board: in full screen a name and its tab's id only once made (ZenOS adds no tab bar then); its buttons; Menu on a Kindle 4: the board's menu (also when the tab bar takes the key first: onGzOptions)")
+            "the board: in full screen (and over a book) a name and its tab's id only once made (ZenOS adds no tab bar then); its buttons; Menu on a Kindle 4: the board's menu (also when the tab bar takes the key first: onGzOptions)")
         -- the buttons (touch), one row: Note, Draw, Journal with their pictures, then icons for Sort, Filter, Layout, Search (no Full screen icon)
         local acts = Notes.actions(plugin)
         local bnames = {}
@@ -13407,23 +13452,25 @@ print("Notes (Memos v0.31)")
             end
             b:onGzPanRelease()
             UIMs.setDirty = real_dirty_s
-            check(settled[#settled] == "partial" and LiveScroll.SETTLE_REFRESH == "partial",
-                "scrolling: once the finger lifts after steps, the notes shown again with the page-turn refresh (no flash, no ghosts left; was \"ui\": lines stood twice) ("
+            check(settled[#settled] == "flashpartial" and settled[#settled] == LiveScroll.COARSE_SETTLE,
+                "scrolling: once the finger lifts after steps, the notes shown again with a flash, as a daily paper story (no ghosts left) ("
                     .. table.concat(settled, ",") .. ")")
             local nsrcr = io.open(PLUGIN .. "/gzreader_notes.lua"):read("*a")
             check(nsrcr:find('self._gz_region = self:notesRegion() -- (refreshed: the notes\' window only)', 1, true) ~= nil
                 and nsrcr:find('return "ui", only or (old_dimen and old_dimen:combine(m.dimen) or m.dimen)', 1, true) ~= nil
-                and nsrcr:find('settle(self.show_parent or self, self:notesRegion() or self.dimen)', 1, true) ~= nil,
+                and nsrcr:find('settle(self.show_parent or self, self:notesRegion() or self.dimen, LiveScroll.COARSE_SETTLE)', 1, true) ~= nil,
                 "scrolling: the steps and the clean refresh at the end cover only the notes' window, not the buttons above or the tab bar (emulator/live_scroll.lua checks it on the screen)")
-            check(live1 == 1540 and live2 == 1540 and live3 == 1335 and before_release == 1050 and b._gz_y == 1040,
-                "scrolling: a drag moves the notes with the finger, a step at a time (" .. live1 .. ", " .. live2 .. ", " .. live3 .. ", "
+            local rule = Notes.dragRule(1000)
+            check(live1 == 880 and live2 == 880 and live3 == 880 and before_release == 390 and b._gz_y == 380
+                and rule.MIN_STEP == 300 and rule.INTERVAL == LiveScroll.COARSE_INTERVAL,
+                "scrolling: a drag moves the notes as a daily paper story does: a step only every third of the screen, 0.6 s apart (" .. live1 .. ", " .. live2 .. ", " .. live3 .. ", "
                     .. before_release .. "), settling where it lifts (" .. b._gz_y .. ")")
             -- a drag that ends as a swipe counts once, from where the notes were when it began
             clock = 200
             b:onPan(nil, { direction = "north", distance = 100, relative = { x = 0, y = -100 } })
             local followed = b._gz_y
             b:onSwipe(nil, { direction = "north", distance = 160 })
-            check(followed == 1140 and b._gz_y == 1200 and b._gz_pan == nil, "…a swipe after following: " .. followed .. " then " .. b._gz_y .. " (not counted twice)")
+            check(followed == 380 and b._gz_y == 1230 and b._gz_pan == nil, "…a flick after a short drag: a screenful from where the drag began: " .. followed .. " then " .. b._gz_y .. " (not counted twice)")
             b:onSwipe(nil, { direction = "south", distance = 160 })
             do -- a drag's steps slide a strip of notes drawn once (not every note built and drawn again each step)
                 local st1 = {}
@@ -13547,6 +13594,9 @@ print("Notes (Memos v0.31)")
             local dsrc = io.open(PLUGIN .. "/gzreader_dailyscreen.lua"):read("*a")
             check(dsrc:find('require("gzreader_livescroll").on(self.scroller, { free = true, coarse = true })', 1, true) ~= nil,
                 "…the daily paper's stories scroll that way")
+            local nsrc_note = io.open(PLUGIN .. "/gzreader_notes.lua"):read("*a")
+            check(nsrc_note:find('require("gzreader_livescroll").on(self.scroller, { free = true, coarse = true })', 1, true) ~= nil,
+                "…and an opened note too (the owner, 2026-11-29: fewer screen updates)")
             LiveScroll.now = real_now
             local y4 = b._gz_y
             b:onSwipe(nil, { direction = "west", distance = 300 })
@@ -13555,8 +13605,8 @@ print("Notes (Memos v0.31)")
             b:scrollBy(-5000)
             b:scrollBy(-10)
             local drawn_scrolls = drawn
-            check(y1 == 410 and y2 == 2030 and y3 == 1840 and y4 == 1040 and y5 == 1740 and b._gz_y == 0 and drawn_scrolls == 13,
-                "scrolling: a swipe moves the notes exactly as far as the finger went, never past the end; a swipe sideways moves a screenful less a row; redrawn only when it moved ("
+            check(y1 == 850 and y2 == 2030 and y3 == 1180 and y4 == 380 and y5 == 1080 and b._gz_y == 0 and drawn_scrolls == 12,
+                "scrolling: a flick up or down moves a screenful (as a daily paper story), whatever its length, never past the end; a swipe sideways a screenful less a row; redrawn only when it moved ("
                 .. table.concat({ y1, y2, y3, y4, y5, drawn }, ",") .. ")")
             -- a swipe that starts above the notes (the top of the screen) isn't the notes': the quick panel opens
             b._gz_y = 600
@@ -13565,7 +13615,7 @@ print("Notes (Memos v0.31)")
             local top_pan = b:onPan(nil, { direction = "south", distance = 500, pos = { x = 300, y = 30 } })
             local y_top = b._gz_y
             local in_swipe = b:onSwipe(nil, { direction = "south", distance = 500, pos = { x = 300, y = 700 } })
-            check(top_swipe == false and top_pan == false and b._gz_pan == nil and y_top == 600 and in_swipe == true and b._gz_y == 100,
+            check(top_swipe == false and top_pan == false and b._gz_pan == nil and y_top == 600 and in_swipe == true and b._gz_y == 0,
                 "scrolling: a swipe down from the top of the screen is left for the quick panel (the notes don't move); one on the notes scrolls")
             b._gz_scroll.port = nil
             b._gz_y = 0

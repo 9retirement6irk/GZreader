@@ -51,7 +51,9 @@ Journal.IMPACTS = {
 
 Journal.SUGGESTED_FEELINGS = 10
 
---- The fork's prompts (journal.prompt.p1 to p8).
+--- The fork's prompts (journal.prompt.p1 to p20; p9 to p20 from its "Add twelve
+--- journal prompts", 2026-11-29). They're in its web app's translations, not
+--- anything its server hands out, so they're copied here.
 Journal.PROMPTS = {
     _("What's one small thing you want to remember about today?"),
     _("What made you smile?"),
@@ -61,6 +63,18 @@ Journal.PROMPTS = {
     _("Who did you spend time with?"),
     _("What would you do differently?"),
     _("What are you looking forward to?"),
+    _("What was the best part of your day?"),
+    _("What was hard today, and how did you handle it?"),
+    _("What did you do just for yourself?"),
+    _("What surprised you today?"),
+    _("What would make tomorrow a good day?"),
+    _("What are you proud of?"),
+    _("What did you notice today that you'd usually miss?"),
+    _("What's been on your mind lately?"),
+    _("Who made a difference to you today?"),
+    _("What kindness did you give or receive today?"),
+    _("What do you want to let go of?"),
+    _("What would you tell your future self?"),
 }
 
 Journal.DEFAULT_ACTIVITIES = { "work", "exercise", "family", "reading", "music", "friends", "travel", "gaming", "drawing" }

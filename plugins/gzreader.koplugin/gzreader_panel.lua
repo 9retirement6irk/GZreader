@@ -530,6 +530,17 @@ local function audiobookTile(plugin)
 end
 Panel.audiobookTile = audiobookTile
 
+--- gzreader_notes when the Notes tab (its board) is open on the screen, else nil.
+function Panel.notesOpen()
+    local Notes = package.loaded["gzreader_notes"]
+    local board = type(Notes) == "table" and Notes.board
+    if not board or board._gz_closed then return nil end
+    for _i, w in ipairs(UIManager._window_stack or {}) do
+        if w.widget == board then return Notes end
+    end
+    return nil
+end
+
 --- Home's tiles (the file manager).
 function Panel.homeTiles(plugin, book)
     local HomeMenu = require("gzreader_homemenu")
@@ -546,8 +557,17 @@ function Panel.homeTiles(plugin, book)
     end
     list[#list + 1] = { id = "search", icon = "search", label = _("Search"), run = function() dispatch("file_search") end }
     list[#list + 1] = { id = "history", icon = "history", label = _("History"), full = true, run = function() dispatch("history") end }
-    list[#list + 1] = { id = "view", icon = "view", label = _("View"), run = function() HomeMenu.showDisplay() end }
-    list[#list + 1] = { id = "sort", icon = "sort", label = _("Sort"), run = function() HomeMenu.showSort() end }
+    -- (on the Notes tab: its own Layout and "Sort notes by")
+    list[#list + 1] = { id = "view", icon = "view", label = _("View"), run = function()
+        local Notes = Panel.notesOpen()
+        if Notes then return Notes.showView(plugin) end
+        HomeMenu.showDisplay()
+    end }
+    list[#list + 1] = { id = "sort", icon = "sort", label = _("Sort"), run = function()
+        local Notes = Panel.notesOpen()
+        if Notes then return Notes.showSort(plugin) end
+        HomeMenu.showSort()
+    end }
     list[#list + 1] = musicTile(plugin)
     list[#list + 1] = audiobookTile(plugin)
     local Tasks = require("gzreader_tasks")

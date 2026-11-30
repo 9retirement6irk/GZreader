@@ -11,7 +11,8 @@ Your notes show as sticky notes, pinned ones first.
 - **Tap a note** to open it. Tick checklist items with a tap.
 - **Note**, **Draw** and **Journal** at the top make a new one.
 - **Sort**, **Filter** (by tag, date, pinned, drawings), **Layout** and **Search** are beside them. Your tags show as a row under them.
-- **Layouts**: sticky notes, a list, or side by side, compact or whole.
+- **Layouts**: sticky notes, a list, or side by side, compact or whole. The quick panel's **View** and **Sort** open Layout and Sort notes by too.
+- **Scrolling**: drag or flick up and down. Like a daily paper story, the notes move in a few big steps rather than many small ones, a flick moves a screenful, and the screen flashes once where they stop to clear any ghosting. An opened note scrolls the same way.
 - **Offline**: your notes are kept on the device. Changes go to Memos when Wi‑Fi comes on.
 
 On keyboard Kindles each note has a letter; Menu has the options on a Kindle 4.
@@ -47,6 +48,8 @@ In a book, the quick panel's **Mark up** lets you draw on the page you're readin
 ## Journal
 
 **Journal** makes an entry like the journaling mode of the [Memos fork](https://github.com/9retirement6irk/memos): how you feel (a face and seven steps from very unpleasant to very pleasant), the words for the feeling, what's behind it, and what you did. An entry shows it all as a state of mind panel after the text.
+
+Each new entry offers one of the fork's 20 prompts, such as "What was the best part of your day?" or "What would you tell your future self?". **Another prompt** shows the next one.
 
 ## A pen pal: the AI writes back
 
