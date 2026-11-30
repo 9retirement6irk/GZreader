@@ -627,24 +627,61 @@ local function widgets()
     return W
 end
 
---- A card, as an index card: a box (`w` x `h`), the cards under it drawn as a stack when
---- `stack`, an index card's red line under its top on colour screens when `ruled`.
+-- The Memos fork's index card (its Aero theme's flashcards): white paper, a red line under
+-- the top, faint blue rules down it, the cards under it a shade darker. Grey screens: the
+-- same in greys. Its sizes (the fork's rem at 16 px, scaled).
+Deck.CARD = { red_at = 52, rule = 30, red = "#e3a3a3", blue = "#e3ebf5", under = "#dde9f6",
+    red_grey = 0x99, blue_grey = 0xDD, under_grey = 0xE8 }
+
+--- Rows `ys` (relative to the card) ruled across `bb` from x0 to x1, only over the paper still
+--- white (the words stay on top, as a card's ink would). `colour`: to paint with.
+local function ruleOver(bb, x0, x1, top, ys, thick, colour)
+    for _i, ry in ipairs(ys) do
+        for t = 0, thick - 1 do
+            local yy = top + ry + t
+            for xx = x0, x1 do
+                local c = bb:getPixel(xx, yy)
+                if c and c:getColor8().a >= 0xFE then bb:setPixel(xx, yy, colour) end
+            end
+        end
+    end
+end
+Deck._ruleOver = ruleOver
+
+--- A card, as an index card (Deck.CARD): a box (`w` x `h`), the cards under it drawn as a
+--- stack when `stack`, its contents centred (`top`: from the top).
 local function cardWidget(W, w, h, inside, o)
     o = o or {}
     local Card = W.WidgetContainer:extend{}
     function Card:getSize() return W.Geom:new{ w = w, h = h } end
     function Card:paintTo(bb, x, y)
         self.dimen = W.Geom:new{ x = x, y = y, w = w, h = h }
+        local K = Deck.CARD
         local off, r = W.S(7), W.S(10)
         local cw, ch = w - (o.stack and off or 0), h - (o.stack and off or 0)
+        local colour = W.GC.on()
         if o.stack then
-            bb:paintRoundedRect(x + off, y + off, cw, ch, W.Blitbuffer.COLOR_WHITE, r)
+            -- (the card under it, lower and to the right, a shade darker)
+            W.GC.rounded(bb, x + off, y + off, cw, ch, K.under, W.Blitbuffer.Color8(K.under_grey), r)
             W.GC.border(bb, x + off, y + off, cw, ch, W.Size.border.thin, nil, W.Blitbuffer.COLOR_DARK_GRAY, r)
+        else
+            -- (a soft shadow under a lone card)
+            bb:paintRoundedRect(x + W.S(2), y + W.S(3), cw, ch, W.Blitbuffer.Color8(0xD0), r)
         end
         bb:paintRoundedRect(x, y, cw, ch, W.Blitbuffer.COLOR_WHITE, r)
-        if o.ruled and W.GC.on() then W.GC.rect(bb, x + W.S(14), y + W.S(44), cw - W.S(28), W.S(2), "#e03131", nil) end
         local z = self[1]:getSize()
         self[1]:paintTo(bb, x + math.floor((cw - z.w) / 2), y + (o.top and W.S(20) or math.floor((ch - z.h) / 2)))
+        -- the rules over the paper: blue every K.rule under the red line, then the red line
+        if not o.plain then
+            local inset = math.max(W.S(4), math.floor(r / 2))
+            local x0, x1 = x + inset, x + cw - inset - 1
+            local red_at, step = W.S(K.red_at), W.S(K.rule)
+            local ys = {}
+            for ry = red_at + step, ch - W.S(8), step do ys[#ys + 1] = ry end
+            local thin = math.max(1, W.S(1))
+            ruleOver(bb, x0, x1, y, ys, thin, colour and W.GC.ink(K.blue) or W.Blitbuffer.Color8(K.blue_grey))
+            ruleOver(bb, x0, x1, y, { red_at }, math.max(1, W.S(2)), colour and W.GC.ink(K.red) or W.Blitbuffer.Color8(K.red_grey))
+        end
         W.GC.border(bb, x, y, cw, ch, o.border or W.Size.border.default, o.hex, W.Blitbuffer.COLOR_BLACK, r)
     end
     return Card:new{ inside }
@@ -917,7 +954,7 @@ local function deckScreen()
         inside[#inside + 1] = W.VerticalSpan:new{ width = W.S(16) }
         inside[#inside + 1] = W.TextWidget:new{ text = turn, face = W.Font:getFace("cfont", 14), fgcolor = W.Blitbuffer.COLOR_DARK_GRAY }
         self.card_widget = tappable(W, cardWidget(W, card_w + (#cards > 1 and W.S(7) or 0), card_h, inside,
-            { stack = #cards > 1, ruled = not self.flipped }), function() self:onFlip() end)
+            { stack = #cards > 1, top = true }), function() self:onFlip() end)
         local g = W.VerticalGroup:new{ align = "center" }
         for _i, w in ipairs(top) do g[#g + 1] = w end
         g[#g + 1] = self.card_widget
@@ -1184,7 +1221,7 @@ local function quizScreen()
         local tw = inner - W.S(48)
         local q = fitText(W, { text = Deck.plain(t.card.q), face = W.Font:getFace("NotoSans-Bold.ttf", #t.card.q > 140 and 21 or 25),
             width = tw, alignment = "center" }, choose and W.S(150) or W.S(180))
-        local inside = W.VerticalGroup:new{ align = "center", caption(W, _("QUESTION"), tw), W.VerticalSpan:new{ width = W.S(12) },
+        local inside = W.VerticalGroup:new{ align = "center", caption(W, _("QUESTION"), tw), W.VerticalSpan:new{ width = W.S(26) },
             W.CenterContainer:new{ dimen = W.Geom:new{ w = tw, h = q:getSize().h }, q } }
         if not choose and s.revealed then
             local a = fitText(W, { text = Deck.plain(t.card.a), face = W.Font:getFace("cfont", #t.card.a > 160 and 19 or 22),
@@ -1194,7 +1231,7 @@ local function quizScreen()
             inside[#inside + 1] = W.VerticalSpan:new{ width = W.S(10) }
             inside[#inside + 1] = W.CenterContainer:new{ dimen = W.Geom:new{ w = tw, h = a:getSize().h }, a }
         end
-        add(cardWidget(W, inner, inside:getSize().h + W.S(48), inside, {}))
+        add(cardWidget(W, inner, inside:getSize().h + W.S(48), inside, { top = true }))
         add(W.VerticalSpan:new{ width = W.S(18) })
         if choose then self:buildChoices(g, t, inner) end
         -- the card's note, once answered (so it never gives the right choice away)

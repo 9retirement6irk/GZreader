@@ -24,6 +24,7 @@ Cards you know come back after 1, 3, 7 and 14 days; ones you miss come back soon
 
 Any Memos note tagged `#flashcards` opens in **Notes** as a deck, including ones you made or imported in Memos (cards as folded sections, or `Q:` and `A:` lines).
 
+- Every card looks like the fork's index card: a red line under the top and faint ruled lines (greys on a grey screen).
 - **A card's note** (why the answer is right): a callout in its answer (`> [!NOTE]`, TIP, IMPORTANT, WARNING or CAUTION), or else what follows the answer's first paragraph. It shows under the answer, and in the quiz only after you answer.
 - Tap the card to turn it over. ‹ ›, a swipe or the page buttons go to the next or previous card.
 - ⋮ → **Show as a note** shows the note itself.
