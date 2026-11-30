@@ -644,6 +644,16 @@ local function pageClass()
         local rows = { row(_("Rules"), function() self:rules() end) }
         if self.room then
             if not self:view().over and Room().full(self.room) then
+                -- (a game with a turn limit: another player's late turn may be skipped)
+                if self.room.pace and self.room.turn and self.room.turn ~= self.room.me then
+                    rows[#rows + 1] = row(T(_("Skip %1's turn (a turn within %2 days)"), require("gzreader_hubgames").name(self.room.turn), self.room.pace), function()
+                        Room().skip(self.plugin, self.room, function(note)
+                            if self.closed then return end
+                            if note ~= "" then self.note = note; return self:redraw() end
+                            self:fetch()
+                        end)
+                    end)
+                end
                 rows[#rows + 1] = row(_("Leave, and keep the game for later"), function() self:onWtClose() end)
                 rows[#rows + 1] = row(_("Give up"), function()
                     Room().resign(self.plugin, self.room, function(note)

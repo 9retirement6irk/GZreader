@@ -649,6 +649,15 @@ Board.ACHIEVEMENTS = {
     { id = "streak30", group = "habits", need = 30, have = "streak", title = _("A month running"), text = _("Finish a puzzle thirty days in a row."), test = function(s, today) return Board.streak(s.days, today) >= 30 end },
     { id = "night", group = "habits", title = _("Night owl"), text = _("Finish a puzzle between midnight and 5 in the morning."), test = function(s) return (s.night or 0) >= 1 end },
     { id = "early", group = "habits", title = _("Early bird"), text = _("Finish a puzzle between 5 and 7 in the morning."), test = function(s) return (s.early or 0) >= 1 end },
+    -- with friends on the device hub (gzreader_gamefriends.lua keeps these counts)
+    { id = "invite", group = "friends", title = _("First invite"), text = _("Send a friend a game invite, or play one sent to you."),
+        test = function(s) return (s.invites_sent or 0) + (s.invites_played or 0) >= 1 end },
+    { id = "five_going", group = "friends", need = 5, have = "online_most", title = _("Five on the go"), text = _("Have five online games going at once."),
+        test = function(s) return (s.online_most or 0) >= 5 end },
+    { id = "rivals", group = "friends", need = 10, have = "together_most", title = _("Rivals"), text = _("Finish ten games with one friend."),
+        test = function(s) return (s.together_most or 0) >= 10 end },
+    { id = "full_table", group = "friends", title = _("Full table"), text = _("Win a game of Word Tiles with four players."),
+        test = function(s) return (s.wordtiles_full_wins or 0) >= 1 end },
 }
 
 --- The trophy cabinet's shelves (gzreader_trophyscreen.lua), in order: each
@@ -659,6 +668,7 @@ Board.GROUPS = {
     { id = "boards", title = _("Board games") },
     { id = "reading", title = _("From your reading") },
     { id = "habits", title = _("When you play") },
+    { id = "friends", title = _("With friends") },
 }
 
 --- How far an achievement with a count to reach (`need`) is: have, need; nil for the others.
@@ -668,6 +678,7 @@ function Board.trophyProgress(a, s, today)
     local have
     if a.have == "total" then have = s.total or 0
     elseif a.have == "streak" then have = Board.streak(s.days, today or dayOf(os.time()))
+    elseif type(s[a.have]) == "number" then have = s[a.have]
     else have = count(s[a.have]) end
     return math.min(have, a.need), a.need
 end
@@ -776,6 +787,32 @@ function Board.monthDays(plugin, now)
     return out, (first + 5) % 7 + 1, len
 end
 
+--- The achievements just won (their tests now true), marked won at `now`: a list.
+function Board.unlock(plugin, now, today)
+    now = now or os.time()
+    local st = Board.store(plugin)
+    local new = {}
+    for _i, a in ipairs(Board.ACHIEVEMENTS) do
+        if not st.unlocked[a.id] then
+            local ok, yes = pcall(a.test, st.stats, today or dayOf(now))
+            if ok and yes then st.unlocked[a.id] = now; new[#new + 1] = a end
+        end
+    end
+    return new
+end
+
+--- Counts kept from outside a finished game (the friends' trophies: gzreader_gamefriends.lua):
+--- `add` { field = n } adds, `most` { field = n } keeps the highest. Returns the achievements just won.
+function Board.note(plugin, add, most)
+    local st = Board.store(plugin)
+    local s = st.stats
+    for k, n in pairs(add or {}) do s[k] = (tonumber(s[k]) or 0) + n end
+    for k, n in pairs(most or {}) do if n > (tonumber(s[k]) or 0) then s[k] = n end end
+    local new = Board.unlock(plugin)
+    if plugin.saveSoon then plugin:saveSoon() else plugin:save() end
+    return new
+end
+
 --- A puzzle finished: into the history and the counts. `e` = { kind, set
 --- (the themed set; nil: the paper's), began, helped, done_n (puzzles of
 --- its set or paper now done), of }. Returns the achievements it unlocked
@@ -825,13 +862,7 @@ function Board.record(plugin, e, now)
     table.insert(st.history, 1, { t = now, k = e.kind, s = set and set.title or nil, src = src and src.kind or "paper", d = took, h = e.helped or nil })
     while #st.history > Board.HISTORY_MAX do table.remove(st.history) end
     if set then set.began = set.began or e.began or now end
-    local new = {}
-    for _i, a in ipairs(Board.ACHIEVEMENTS) do
-        if not st.unlocked[a.id] then
-            local ok, yes = pcall(a.test, s, today)
-            if ok and yes then st.unlocked[a.id] = now; new[#new + 1] = a end
-        end
-    end
+    local new = Board.unlock(plugin, now, today)
     plugin:save()
     require("gzreader_log").info("game board: finished", e.kind, set and ("(" .. tostring(src and src.kind) .. ")") or "(the paper)",
         #new > 0 and (#new .. " achievement(s)") or "")

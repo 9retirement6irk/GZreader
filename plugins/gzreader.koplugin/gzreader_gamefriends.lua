@@ -5,6 +5,8 @@ to be able to have multiple games going with one or multiple people, and
 you could send game invites"; the mockup: the Design canvas "Game board:
 trophies, scores and friends").
 
+Drawn as cards by gzreader_gamefriendsscreen.lua.
+
 - Friends (`Friends.show`): the people on your hub (and guests, said so):
   first the invites to you (Play / Not now) and the ones you sent (Cancel
   invite); then each person with the games waiting on you with them, how
@@ -35,7 +37,19 @@ local function Screen() return require("gzreader_gameboardscreen") end
 local Friends = {
     --- the friends a game may be started with (its seats less you)
     MAX = { wordtiles = 3, mancala = 1, bingo = 7 },
+    --- a turn limit (days; the hub's setup.pace), for the games taken in turns that can skip one (Word Tiles)
+    PACES = { 1, 3, 7, false },
+    PACE_KINDS = { wordtiles = true },
+    PACE_DEFAULT = 3,
 }
+
+--- "a day", "3 days", "a week", "no limit".
+function Friends.paceText(days)
+    if not days then return _("no limit") end
+    if days == 1 then return _("a day") end
+    if days == 7 then return _("a week") end
+    return T(_("%1 days"), days)
+end
 
 local function has(list, x)
     for _i, v in ipairs(type(list) == "table" and list or {}) do if tonumber(v) == x then return true end end
@@ -64,7 +78,9 @@ function Friends.sort(games, me, kind)
             local mine = has(g.players, me)
             local asked = has(g.invited, me)
             local item = { id = tonumber(g.id), kind = g.kind, by = tonumber(g.by), players = g.players or {}, invited = g.invited or {},
-                turn = tonumber(g.turn), updated = tonumber(g.updated) or 0, state = g.state }
+                turn = tonumber(g.turn), updated = tonumber(g.updated) or 0, state = g.state,
+                glance = type(g.glance) == "table" and g.glance or nil, pace = tonumber(g.pace), late = g.late == true,
+                result = type(g.result) == "table" and g.result or nil }
             if g.state == "over" then
                 if mine then out.done[#out.done + 1] = item end
             elseif asked and not mine then
@@ -90,6 +106,7 @@ function Friends.people(people, me, sorted)
         local id = type(p) == "table" and tonumber(p.id)
         if id and id ~= me then
             local row = { id = id, name = tostring(p.name or "?"), guest = p.guest_of ~= nil, together = tonumber(p.together) or 0,
+                wins = tonumber(p.wins) or 0, losses = tonumber(p.losses) or 0,
                 yours = 0, theirs = 0, asked_you = 0 }
             for _j, g in ipairs(sorted.yours) do if has(g.players, id) then row.yours = row.yours + 1 end end
             for _j, g in ipairs(sorted.theirs) do if has(g.players, id) or has(g.invited, id) then row.theirs = row.theirs + 1 end end
@@ -117,6 +134,42 @@ function Friends.personLine(row)
     return table.concat(parts, " · ")
 end
 
+--- Wins against them: "You 3 – 2", or nil before any game with a winner.
+function Friends.recordText(row)
+    if (row.wins or 0) + (row.losses or 0) == 0 then return nil end
+    return T(_("You %1 – %2"), row.wins, row.losses)
+end
+
+--- A game's scores, from its glance: "You 212 · Mara 187" (players in seat order), or nil.
+function Friends.scoresText(g, me)
+    local sc = g.glance and type(g.glance.scores) == "table" and g.glance.scores
+    if not sc then return nil end
+    local parts = {}
+    for _i, p in ipairs(g.players) do
+        local n = tonumber(sc[tostring(p)])
+        if n then parts[#parts + 1] = (p == me and _("You") or HG().name(p)) .. " " .. n end
+    end
+    return #parts > 0 and table.concat(parts, " · ") or nil
+end
+
+--- A game's mini board: 225 booleans (the squares with a tile), from its glance, or nil.
+function Friends.board(g)
+    local b = g.glance and g.glance.board
+    if type(b) ~= "string" or #b ~= 225 then return nil end
+    local out = {}
+    for i = 1, 225 do out[i] = b:sub(i, i) == "1" end
+    return out
+end
+
+--- How a finished game came out for `me`: "won", "lost", "draw" or nil.
+function Friends.outcome(g, me)
+    local w = g.result and tonumber(g.result.winner)
+    if w == nil and g.glance then w = tonumber(g.glance.winner) end
+    if w == nil then return nil end
+    if w == 0 then return "draw" end
+    return w == me and "won" or "lost"
+end
+
 --- A game's line in Your games: "Word Tiles with Mara and Tobin · your turn · 2 h ago".
 function Friends.gameLine(g, me, now)
     local Sc = Screen()
@@ -139,6 +192,23 @@ function Friends.gameLine(g, me, now)
     return table.concat(parts, " · ")
 end
 
+--- Count toward the friends' trophies (not as a guest): Board.note, and say what's won.
+function Friends.note(plugin, add, most)
+    if HG().guest and HG().guest(plugin) then return end
+    local ok, new = pcall(function() return require("gzreader_gameboard").note(plugin, add, most) end)
+    if ok and type(new) == "table" and #new > 0 then pcall(function() require("gzreader_puzzlescreen").unlocked(new) end) end
+end
+
+--- The numbers the friends' trophies keep from a fetch: the games going with others, the most games with one friend.
+function Friends.most(sorted, rows)
+    local going, together = 0, 0
+    for _i, list in ipairs({ sorted.yours, sorted.theirs }) do
+        for _j, g in ipairs(list) do if #g.players >= 2 then going = going + 1 end end
+    end
+    for _i, p in ipairs(rows) do if p.together > together then together = p.together end end
+    return { online_most = going, together_most = together }
+end
+
 local function say(text) UIManager:show(require("ui/widget/infomessage"):new{ text = text, timeout = 4 }) end
 
 --- Fetch the games and the people: cb(sorted, people_rows, me) (nil when the hub can't be reached).
@@ -152,8 +222,10 @@ function Friends.fetch(plugin, kind, cb)
                 local rows = Friends.people(pcode == 200 and pdata.people or {}, me, Friends.sort(data.games, me))
                 Log.info("friends:", #rows, "people,", #sorted.invites, "invite(s),", #sorted.yours, "game(s) your turn")
                 -- (the board's Friends card says how many, till the next check-in)
+                local all = Friends.sort(data.games, me)
                 local st = plugin.store.hub
-                if type(st) == "table" then st.games = { your_turn = #Friends.sort(data.games, me).yours, invites = #Friends.sort(data.games, me).invites } end
+                if type(st) == "table" then st.games = { your_turn = #all.yours, invites = #all.invites } end
+                Friends.note(plugin, nil, Friends.most(all, rows))
                 cb(sorted, rows, me)
             end)
         end)
@@ -179,10 +251,14 @@ function Friends.answer(plugin, g, after)
             .. (#g.players + #g.invited > 2 and ("\n" .. T(_("with %1"), HG().namesOf(g.players, g.by))) or ""),
         title_align = "center",
         buttons = {
-            { { text = _("Play"), callback = function() UIManager:close(d); Friends.open(plugin, g, true, after) end } },
+            { { text = _("Play"), callback = function()
+                UIManager:close(d)
+                Friends.note(plugin, { invites_played = 1 })
+                Friends.open(plugin, g, true, after)
+            end } },
             { { text = _("Not now (say no)"), callback = function()
                 UIManager:close(d)
-                HG().request(plugin, "POST", "/api/v1/games/" .. g.id .. "/decline", {}, function(code)
+                HG().request(plugin, "POST", "/api/v1/games/" .. g.id .. "/decline", { no = true }, function(code)
                     if code ~= 200 then return say(HG().whyText(nil)) end
                     Log.info("friends: an invite declined")
                     if after then after() end
@@ -206,17 +282,19 @@ function Friends.cancelInvites(plugin, g, after)
     end
 end
 
---- Make game `kind` with `ids` asked to it: on_open(room) once it's made (your table, waiting for them).
-function Friends.invite(plugin, kind, ids, on_open)
+--- Make game `kind` with `ids` asked to it (`pace`: days a turn may take, Word Tiles):
+--- on_open(room) once it's made (your table, waiting for them).
+function Friends.invite(plugin, kind, ids, on_open, pace)
     local spec = Screen().HUB_GAMES[kind]
     local Room = require(spec.room)
     HG().people(plugin, function(_names, me)
-        local body = { kind = kind, invite = ids, setup = Room.setup(#ids + 1), turn = Room.TURNS and me or nil }
+        local body = { kind = kind, invite = ids, setup = Room.setup(#ids + 1, Friends.PACE_KINDS[kind] and pace or nil), turn = Room.TURNS and me or nil }
         HG().request(plugin, "POST", "/api/v1/games", body, function(code, data)
             if code ~= 200 or type(data.game) ~= "table" then
                 return say(code == 400 and _("That's more people than this game takes.") or HG().whyText(type(data) == "table" and data.error or nil))
             end
             Log.info("friends: a game made,", #ids, "asked")
+            Friends.note(plugin, { invites_sent = 1 })
             HG().open(plugin, Room, tonumber(data.game.id), false, on_open)
         end)
     end)
@@ -228,6 +306,7 @@ function Friends.newGame(plugin, kind, chosen, on_open)
     local ButtonDialog = require("ui/widget/buttondialog")
     chosen = chosen or {}
     local max = Friends.MAX[kind] or 1
+    local pace = Friends.PACE_KINDS[kind] and Friends.PACE_DEFAULT or nil
     HG().request(plugin, "GET", "/api/v1/people", nil, function(code, data)
         if code ~= 200 then return say(HG().whyText(nil)) end
         local me = tonumber(data.me)
@@ -251,11 +330,20 @@ function Friends.newGame(plugin, kind, chosen, on_open)
             end
             local names = {}
             for _i, p in ipairs(list) do if chosen[p.id] then names[#names + 1] = p.id end end
+            if Friends.PACE_KINDS[kind] then
+                -- (a turn within: a day, 3 days, a week, or no limit; a tap for the next)
+                rows[#rows + 1] = { { text = T(_("A turn within: %1"), Friends.paceText(pace)), callback = function()
+                    local k = 1
+                    for i, v in ipairs(Friends.PACES) do if v == (pace or false) then k = i end end
+                    pace = Friends.PACES[k % #Friends.PACES + 1] or nil
+                    show()
+                end } }
+            end
             rows[#rows + 1] = {
                 { text = _("Cancel"), callback = function() UIManager:close(d) end },
                 { text = n > 0 and T(_("Invite %1"), HG().namesOf(names)) or _("Choose who to invite"), enabled = n > 0, callback = function()
                     UIManager:close(d)
-                    Friends.invite(plugin, kind, names, on_open)
+                    Friends.invite(plugin, kind, names, on_open, pace)
                 end },
             }
             d = ButtonDialog:new{ title = T(_("New %1 game with friends\nUp to %2 · %3 chosen"), Screen().gameName(kind), max, n), title_align = "center", buttons = rows }
@@ -266,115 +354,14 @@ function Friends.newGame(plugin, kind, chosen, on_open)
     end)
 end
 
---- A list on its own screen (KOReader's Menu): `rows` { text, mandatory, callback, bold, dim }.
-local function listScreen(title, rows, on_close)
-    local Menu = require("ui/widget/menu")
-    local items = {}
-    for _i, r in ipairs(rows) do
-        items[#items + 1] = { text = r.text, mandatory = r.mandatory, bold = r.bold, dim = r.dim, callback = r.callback, keep_menu_open = true }
-    end
-    local menu
-    menu = Menu:new{
-        name = "gz_friends", title = title, item_table = items, covers_fullscreen = true, is_borderless = true, is_popout = false,
-        items_max_lines = 2, items_per_page = 8,
-        title_bar_fm_style = true,
-        onMenuSelect = function(_m, item) if item.callback then item.callback() end return true end,
-        close_callback = function() UIManager:close(menu); if on_close then on_close() end end,
-    }
-    UIManager:show(menu)
-    return menu
-end
-
---- Your games on the hub (of `kind`, or all): Your turn, Their turn, Invites, Finished; New game with friends.
+--- Your games on the hub (of `kind`, or all), as cards: gzreader_gamefriendsscreen.lua.
 function Friends.showGames(plugin, kind, on_close)
-    local menu
-    local function reload() if menu then UIManager:close(menu); menu = nil end; Friends.showGames(plugin, kind, on_close) end
-    local function back() if menu then UIManager:close(menu); menu = nil end; reload() end
-    Friends.fetch(plugin, kind, function(sorted, _rows, me)
-        if not sorted then return say(HG().whyText(nil)) end
-        local rows = {}
-        local function section(title, list, fn)
-            if #list == 0 then return end
-            rows[#rows + 1] = { text = title, bold = true, dim = true }
-            for _i, g in ipairs(list) do rows[#rows + 1] = { text = "   " .. Friends.gameLine(g, me), callback = function() fn(g) end } end
-        end
-        if kind then
-            rows[#rows + 1] = { text = _("New game with friends…"), bold = true, callback = function()
-                Friends.newGame(plugin, kind, nil, function(room)
-                    local spec = Screen().HUB_GAMES[kind]
-                    require(spec.screen).show(plugin, { room = room, on_close = back })
-                end)
-            end }
-        end
-        section(_("Invites to you"), sorted.invites, function(g) Friends.answer(plugin, g, back) end)
-        section(T(_("Your turn (%1)"), #sorted.yours), sorted.yours, function(g) Friends.open(plugin, g, false, back) end)
-        section(T(_("Their turn (%1)"), #sorted.theirs), sorted.theirs, function(g)
-            if g.by == me and #g.invited > 0 then
-                local ButtonDialog = require("ui/widget/buttondialog")
-                local d
-                d = ButtonDialog:new{ title = Friends.gameLine(g, me), title_align = "center", buttons = {
-                    { { text = _("Open the game"), callback = function() UIManager:close(d); Friends.open(plugin, g, false, back) end } },
-                    { { text = _("Cancel the invite"), callback = function() UIManager:close(d); Friends.cancelInvites(plugin, g, back) end } },
-                    { { text = _("Cancel"), callback = function() UIManager:close(d) end } },
-                } }
-                return UIManager:show(d)
-            end
-            Friends.open(plugin, g, false, back)
-        end)
-        section(_("Finished lately"), sorted.done, function(g) Friends.open(plugin, g, false, back) end)
-        if #sorted.invites + #sorted.yours + #sorted.theirs + #sorted.done == 0 then
-            rows[#rows + 1] = { text = _("No games on your hub yet."), dim = true }
-        end
-        menu = listScreen(kind and T(_("%1: your games"), Screen().gameName(kind)) or _("Your games on the hub"), rows, on_close)
-        Friends.menu = menu
-    end)
+    return require("gzreader_gamefriendsscreen").show(plugin, "games", kind, on_close)
 end
 
---- Friends: invites first, then everyone on your hub.
+--- Friends (invites first, then everyone on your hub), as cards.
 function Friends.show(plugin, on_close)
-    local menu
-    local function back() if menu then UIManager:close(menu); menu = nil end; Friends.show(plugin, on_close) end
-    Friends.fetch(plugin, nil, function(sorted, people, me)
-        if not sorted then return say(HG().whyText(nil)) end
-        local rows = {}
-        if #sorted.invites + #sorted.sent > 0 then
-            rows[#rows + 1] = { text = _("Invites"), bold = true, dim = true }
-            for _i, g in ipairs(sorted.invites) do
-                rows[#rows + 1] = { text = "   " .. T(_("%1 invites you to %2"), HG().name(g.by), Screen().gameName(g.kind)), mandatory = Friends.ago(g.updated),
-                    callback = function() Friends.answer(plugin, g, back) end }
-            end
-            for _i, g in ipairs(sorted.sent) do
-                rows[#rows + 1] = { text = "   " .. T(_("You invited %1 to %2"), HG().namesOf(g.invited), Screen().gameName(g.kind)), mandatory = _("Cancel invite"),
-                    callback = function() Friends.cancelInvites(plugin, g, back) end }
-            end
-        end
-        rows[#rows + 1] = { text = _("Friends"), bold = true, dim = true }
-        for _i, p in ipairs(people) do
-            rows[#rows + 1] = { text = "   " .. p.name .. (p.guest and (" · " .. _("a guest")) or "") .. "\n      " .. Friends.personLine(p),
-                mandatory = _("Invite"), callback = function()
-                    local ButtonDialog = require("ui/widget/buttondialog")
-                    local d
-                    local buttons = {}
-                    for _k, kind in ipairs({ "wordtiles", "mancala", "bingo" }) do
-                        buttons[#buttons + 1] = { { text = T(_("Invite to %1"), Screen().gameName(kind)), callback = function()
-                            UIManager:close(d)
-                            Friends.newGame(plugin, kind, { [p.id] = true }, function(room)
-                                require(Screen().HUB_GAMES[kind].screen).show(plugin, { room = room, on_close = back })
-                            end)
-                        end } }
-                    end
-                    if p.yours + p.theirs > 0 then
-                        buttons[#buttons + 1] = { { text = _("Your games on the hub"), callback = function() UIManager:close(d); Friends.showGames(plugin, nil, back) end } }
-                    end
-                    buttons[#buttons + 1] = { { text = _("Cancel"), callback = function() UIManager:close(d) end } }
-                    d = ButtonDialog:new{ title = p.name .. "\n" .. Friends.personLine(p), title_align = "center", buttons = buttons }
-                    UIManager:show(d)
-                end }
-        end
-        if #people == 0 then rows[#rows + 1] = { text = "   " .. _("Nobody else is on your hub yet."), dim = true } end
-        menu = listScreen(_("Friends"), rows, on_close)
-        Friends.menu = menu
-    end)
+    return require("gzreader_gamefriendsscreen").show(plugin, "friends", nil, on_close)
 end
 
 --- What the board's Friends card says: { waiting, invites } from the last check-in or fetch.
