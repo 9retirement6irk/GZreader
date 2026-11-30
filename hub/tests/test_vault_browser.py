@@ -177,6 +177,8 @@ def main():
         def give_key(device_id):
             """Hand a waiting Kindle its key the way a manager does: Give it the key…, check the key name, It says …"""
             padlock()
+            # (a notice from the hand-over before can still be showing: wait for this one's own)
+            page.evaluate("() => { const n = document.getElementById('vault-notice'); if (n) n.textContent = ''; }")
             page.click('[data-give="%d"]' % device_id)
             asked = page.inner_text('[data-checking="%d"]' % device_id)
             page.click('[data-matches="%d"]' % device_id)
