@@ -594,6 +594,10 @@ do
     local src = read(PLUGIN .. "/gzreader_dailyscreen.lua")
     check(src:find("fgcolor = Paper.ink(Paper.topicColor(story.topic))", 1, true) and src:find("color = Paper.ink(Paper.MAST_COLOR)", 1, true)
         and select(2, src:gsub("paintRectRGB32", "")) >= 4, "the section headings and the nameplate's rule (page and Home) use them")
+    local bstart = src:find("function PaperPage:build()", 1, true)
+    local bar = src:sub(bstart, src:find("if first then", bstart, true))
+    check(bar:find("local btn = S(40)", 1, true) and bar:find("face = serifBold(26)", 1, true) and not bar:find("first and", 1, true),
+        "the top bar (Fetch, Aa, the name, its rules) is the front page's size on every page")
 end
 check(Paper.excerpt("One.\n\nTwo\nthree.", 100) == "One. Two three." and #Paper.excerpt(string.rep("word ", 300), 420) <= 423
     and Paper.excerpt(nil) == "", "how a story begins on the page: one paragraph, cut at a word")

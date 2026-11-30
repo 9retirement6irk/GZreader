@@ -953,9 +953,9 @@ local function pageClass()
             if gap then y = y + widget:getSize().h + gap end
         end
         -- the top left: fetch again (a refresh icon) and Aa (the front page's type)
-        local btn = first and S(40) or S(30)
+        local btn = S(40) -- (the same on every page)
         local top_room = btn * 2 + S(8)
-        local name = TextWidget:new{ text = _("The Daily Paper"), face = serifBold(first and 26 or 13), max_width = inner_w - (top_room + S(10)) * 2 }
+        local name = TextWidget:new{ text = _("The Daily Paper"), face = serifBold(26), max_width = inner_w - (top_room + S(10)) * 2 }
         local name_y = y
         head(name, margin + math.floor((inner_w - name:getSize().w) / 2), S(2))
         do
@@ -967,7 +967,7 @@ local function pageClass()
             local fh = io.open(arrow, "r")
             if fh then fh:close() end
             local icon = IconWidget:new{ file = fh and arrow or nil, icon = (not fh) and "cre.render.reload" or nil, width = btn - S(14), height = btn - S(14) }
-            local aa = TextWidget:new{ text = "Aa", face = Font:getFace("smallinfofontbold", first and 12 or 9) }
+            local aa = TextWidget:new{ text = "Aa", face = Font:getFace("smallinfofontbold", 12) }
             self.widgets[#self.widgets + 1] = icon
             self.widgets[#self.widgets + 1] = aa
             self.top = {
@@ -975,8 +975,8 @@ local function pageClass()
                 type = { widget = aa, x = margin + btn + S(8), y = by, w = btn, h = btn },
             }
         end
-        self.rules = { { y = y, h = S(first and 3 or 2), color = Paper.ink(Paper.MAST_COLOR) }, { y = y + S(first and 5 or 4), h = 1 } }
-        y = y + S(first and 8 or 6)
+        self.rules = { { y = y, h = S(3), color = Paper.ink(Paper.MAST_COLOR) }, { y = y + S(5), h = 1 } }
+        y = y + S(8)
         if first then
             local line = TextWidget:new{ text = Paper.dateText(edition and edition.at or nil) .. os.date(", %Y", edition and edition.at or nil),
                 face = serifItalic(9), max_width = math.floor(inner_w * 0.6) }
