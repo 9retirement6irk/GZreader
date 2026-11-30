@@ -268,6 +268,8 @@ function Deck.emptyCard(question)
         options = question and { { text = "", right = true }, { text = "", right = false }, { text = "", right = false } } or nil }
 end
 
+Deck._lines = lineList
+
 local function escape(t) return (tostring(t):gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;")) end
 local function flat(t) return trim((tostring(t or ""):gsub("%s+", " "))) end
 
@@ -1446,49 +1448,19 @@ local function deckScreen()
         if not self.closed then self:refresh() end
     end
 
-    function DeckScreen:editCard(i)
-        local ec = Deck.editable(self.memo.content, i)
-        if not ec then return end
-        Deck.editCard(ec, {
-            on_save = function(card) self:saveContent(Deck.replaceCard(self.memo.content, i, Deck.cardMarkdown(card)), i) end,
-            on_delete = #self.deck.cards > 1 and function()
-                self:saveContent(Deck.replaceCard(self.memo.content, i, nil), math.max(1, i - 1))
-            end or nil,
-        })
-    end
-
-    --- A new card (a multiple-choice question when `question`) after the one shown.
-    function DeckScreen:addCard(question)
-        Deck.editCard(Deck.emptyCard(question), {
-            title = question and _("New multiple-choice question") or _("New flashcard"),
-            on_save = function(card)
-                self:saveContent(Deck.insertCard(self.memo.content, self.index, Deck.cardMarkdown(card)), self.index + 1)
-            end,
-        })
-    end
-
-    function DeckScreen:editHeader()
-        local h = Deck.header(self.memo.content) or { title = Deck.name(self.deck) or "", subtitle = "" }
-        Deck.ask(_("Deck's name"), h.title, function(title)
-            Deck.ask(_("Part or topic (optional)"), h.subtitle, function(sub)
-                self:saveContent(Deck.setHeader(self.memo.content, title, sub))
-            end)
-        end)
-    end
-
     local NV = function() return require("gzreader_notes")._NoteView end
-    --- Edit: the deck as cards (this card, a new one, its name), or as text in the note editor.
-    function DeckScreen:onEdit()
+    --- Edit: the deck edited in line, as in the fork's editor (gzreader_deckedit.lua), from
+    --- card `first` (the heading: 0; default the card shown); Text there: the note editor.
+    function DeckScreen:onEdit(first)
         if not self.memo then return true end
         if self.memo.archived then return NV().onEdit(self) end
-        local dialog
-        local function run(fn) return function() W.UIManager:close(dialog); fn() end end
-        dialog = require("gzreader_notes").keyedDialog(_("Edit the deck"), {
-            { { text = _("Edit this card"), align = "left", callback = run(function() self:editCard(self.index) end) } },
-            { { text = _("Add a flashcard"), align = "left", callback = run(function() self:addCard(false) end) } },
-            { { text = _("Add a multiple-choice question"), align = "left", callback = run(function() self:addCard(true) end) } },
-            { { text = _("Deck's name and part"), align = "left", callback = run(function() self:editHeader() end) } },
-            { { text = _("Edit as text"), align = "left", callback = run(function() NV().onEdit(self) end) } },
+        require("gzreader_deckedit").show(self.memo, {
+            first = first or self.index,
+            on_save = function(content) self:saveContent(content) end,
+            on_text = function(content)
+                if content then self:saveContent(content) end
+                NV().onEdit(self)
+            end,
         })
         return true
     end
@@ -1504,11 +1476,9 @@ local function deckScreen()
         local rows = {}
         for _i, a in ipairs(self:actionList()) do rows[#rows + 1] = { { text = a.text, align = "left", callback = run(a.fn) } } end
         if m and not m.archived then
-            -- editing as cards (the fork's editor's): this card, a new card or question, the deck's name
-            rows[#rows + 1] = { { text = _("Edit this card"), align = "left", callback = run(function() self:editCard(self.index) end) } }
-            rows[#rows + 1] = { { text = _("Add a flashcard"), align = "left", callback = run(function() self:addCard(false) end) } }
-            rows[#rows + 1] = { { text = _("Add a multiple-choice question"), align = "left", callback = run(function() self:addCard(true) end) } }
-            rows[#rows + 1] = { { text = _("Deck's name and part"), align = "left", callback = run(function() self:editHeader() end) } }
+            -- editing in line (the fork's editor's): from this card, or from the deck's heading
+            rows[#rows + 1] = { { text = _("Edit this card"), align = "left", callback = run(function() self:onEdit(self.index) end) } }
+            rows[#rows + 1] = { { text = _("Deck's name and tags"), align = "left", callback = run(function() self:onEdit(0) end) } }
         end
         if m then
             rows[#rows + 1] = { { text = _("Show as a note"), align = "left", callback = run(function()

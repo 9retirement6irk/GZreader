@@ -236,28 +236,72 @@ add({ fn = function(E)
     check(q.state.at == 2 and q.state.right == 1, "Got it: counted, the next card")
     UIM():close(q)
 end, after = 2 })
--- editing as cards (the fork's PR #60)
+-- editing in line (the fork's PR #60): the deck editor
+local function editor() return find(function(w) return w.gz_deck_editor end) end
+local function edTexts(ed)
+    local t = texts(ed and ed.body and ed.body[1])
+    for _i, x in ipairs(texts(ed and ed.bar)) do t[#t + 1] = x end
+    return table.concat(t, "|")
+end
+local function zoneOf(ed, key, nth)
+    local n = 0
+    for _i, z in ipairs(ed.zones) do
+        if z.key_id == key then n = n + 1; if n == (nth or 1) then return z end end
+    end
+end
 add({ fn = function(E)
-    deck():editCard(1)
+    deck():onEdit(1)
 end, after = 3 })
-add({ shot = "10-card-editor", after = 1 })
+add({ shot = "10-deck-editor", after = 1 })
 add({ fn = function(E)
-    local d = find(function(w) return w.title and w.buttons and tostring(w.title):find("Flashcard", 1, true) end)
-    local t = d and shown(d) or ""
-    check(d ~= nil and t:find("Question: to eat", 1, true) and t:find("Answer: comer", 1, true) and t:find("Note: Regular", 1, true),
-        "Edit this card: its question, answer and note to change")
-    check(t:find("Make it a multiple-choice question", 1, true) and t:find("Delete this card", 1, true), "…made a question, or deleted")
-    if d then UIM():close(d) end
-    local Deck = require("gzreader_flashdeck")
-    local v = deck()
-    v:saveContent(Deck.insertCard(v.memo.content, v.index, Deck.cardMarkdown({ question = "Which are -er verbs?",
-        options = { { text = "comer", right = true }, { text = "beber", right = true }, { text = "vivir", right = false } },
-        note = "", kind = "note" })), v.index + 1)
+    local ed = editor()
+    local t = edTexts(ed)
+    E.say("editor", t)
+    check(ed ~= nil and t:find("Edit deck", 1, true) and t:find("to eat", 1, true) and t:find("comer", 1, true) and t:find("Regular", 1, true)
+        and t:find("Flashcard", 1, true) and t:find("Multiple choice", 1, true) and t:find("+ Add question", 1, true),
+        "Edit: the deck in line, each card as the fork's card editor")
+    local z = zoneOf(ed, "question:")
+    ed:run(z.fn)
+end, after = 3 })
+add({ shot = "10b-typing", after = 1 })
+add({ fn = function(E)
+    local ed = editor()
+    check(ed.input ~= nil and ed.input:getText() == "to eat" and ed.active.key == "question", "a field tapped: typed into where it is")
+    ed.input:setText("to eat (a meal)")
+    ed:commit(true)
+    check(ed.active and ed.active.key == "answer", "Enter: on to the answer")
+    ed:commit()
+    ed:addCard(1, true)
 end, after = 3 })
 add({ fn = function(E)
+    local ed = editor()
+    check(ed.active and ed.active.pos == 2 and ed.active.key == "question", "+ Add question: a new question after the card, its question to type")
+    for _i, w in ipairs({ "Which are -er verbs?", "comer", "beber", "vivir" }) do
+        if ed.input then ed.input:setText(w); ed:commit(true) end
+    end
+    local tick = zoneOf(ed, "tick:2")
+    if tick then ed:run(tick.fn) end
+end, after = 3 })
+add({ shot = "10c-question", after = 1 })
+add({ fn = function(E)
+    local ed = editor()
+    local e = ed.doc.entries[2]
+    check(e.ec.options[2].right and e.ec.options[2].text == "beber" and e.ec.options[3].text == "vivir", "its answers typed, the second ticked right too")
+    ed:onPagePrev()
+end, after = 3 })
+add({ shot = "10d-heading", after = 1 })
+add({ fn = function(E)
+    local ed = editor()
+    local t = edTexts(ed)
+    check(ed.first == 0 and t:find("Spanish verbs", 1, true) and t:find("Lesson 3", 1, true) and t:find("#flashcards", 1, true),
+        "\u{2039}: the deck's heading, its name, part and tags to edit")
+    ed:onUpdate()
+end, after = 4 })
+add({ fn = function(E)
     local v = deck()
-    check(shown(v):find("5 cards", 1, true) and shown(v):find("Which are -er verbs?", 1, true), "Add a multiple-choice question: in the deck, after the card shown")
-    check(E.memo.content:find("- [x] beber", 1, true) and E.memo.content:find("- [ ] vivir", 1, true), "…saved to the note as a task list")
+    check(shown(v):find("5 cards", 1, true) and not editor(), "Update: the editor closed, the deck has its new question")
+    check(E.memo.content:find("- [x] beber", 1, true) and E.memo.content:find("- [ ] vivir", 1, true)
+        and E.memo.content:find("<summary>to eat (a meal)</summary>", 1, true), "…saved to the note: the question changed, the new one as a task list")
     local Deck = require("gzreader_flashdeck")
     local c
     for _i, x in ipairs(Deck.split(E.memo.content).cards) do if x.q == "Which are -er verbs?" then c = x end end
