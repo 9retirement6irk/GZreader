@@ -7,8 +7,9 @@ of small pictures:
   act on the chosen page: Add after, Duplicate, Move earlier / later,
   Delete.
 - Paper: every paper (Blank, the ones that come with GZreader, your own
-  PNGs in settings/gzreader-notepaper) as small square tiles, six to a row (as
-  the Kindle Scribe's templates); tap one to put the page on it.
+  PNGs in settings/gzreader-notepaper) in tabs and groups, each a small
+  sticky note, six to a row (as the Kindle Scribe's templates); tap one to
+  put the page on it.
 ]]
 
 local Blitbuffer = require("ffi/blitbuffer")
@@ -250,25 +251,30 @@ end
 -- ------------------------------------------------------------------ paper
 
 --- The paper chooser, as the Kindle Scribe's "Choose a template" (the
---- owner, 2026-11-16, with photos of it): a grid of small rounded square
---- tiles, six to a row (four on a narrow screen), each a corner of the
---- paper drawn large enough to tell it by, its name under it; the chosen
---- one has a thick border. More rows than fit: the grid scrolls (a finger).
---- It's a window over what's behind it (the Notes tab for a new drawing, the
---- drawing for a page's paper): a tap chooses, the dark button takes it
---- (Create for a new drawing, `create`; Done for a page's paper), Cancel or
---- a tap outside leaves. Without `window` it's the whole screen and a tap
---- picks at once.
+--- owner, 2026-11-16, with photos of it), dressed as the Notes tab (the
+--- owner, 2026-11-29: "skeuomorphic like the memos tab, the same style
+--- buttons"): a sheet in a window over what's behind it, with its shadow and
+--- a strip of tape, index tabs along its top (Paper, Planners, your own:
+--- Notepaper.tabs), the tab's groups as the Notes tab's chips (All, Lines,
+--- Grids and dots…), and each paper a small sticky note (a corner of the
+--- paper, tilted and taped as the Notes tab's notes, its name in
+--- handwriting); the chosen one has a thick frame. More than fit: the list
+--- scrolls (a finger). A tap chooses, the bold button takes it (Create for
+--- a new drawing, `create`; Done for a page's paper), Cancel or a tap
+--- outside leaves. On a colour screen each tab has its colour. Without
+--- `window` it's the whole screen and a tap picks at once.
 local PaperList = InputContainer:extend{
     name = "gz_paperlist",
     covers_fullscreen = true, -- (a new drawing's: a window over the Notes tab, see init)
     kind = "papers",
     title = "", papers = nil, current = nil, on_pick = nil, create = nil, window = nil,
+    tab = nil, group = nil, -- (the tab shown, by id; the group chip: nil = All)
 }
 
 --- A line of a paper's name (names run to three: "Medium ruled with margin").
-Pages.PAPER_FONT = 13
+Pages.PAPER_FONT = 15
 Pages.PAPER_LINE = S(20)
+Pages.TAB_H = 46 -- the index tabs' height (the one shown; the others a little lower)
 
 --- The grid's sizes for a screen `width` wide: columns, a tile's side, a
 --- cell's width and height, the gap between cells.
@@ -288,6 +294,64 @@ function Pages.popupRect(sw, sh)
     return Geom:new{ x = math.floor((sw - w) / 2), y = math.floor((sh - h) / 2), w = w, h = h }
 end
 
+-- (the sticky notes made for the window, kept while it's open: a tap draws the window again)
+local tiles = {}
+function Pages.freeTiles()
+    for _k, bb in pairs(tiles) do bb:free() end
+    tiles = {}
+end
+
+--- Paper (or planner) `item` as a small sticky note `side` px square: its
+--- tile under a shadow, framed (thick when `chosen`), taped and tilted as the
+--- Notes tab's note at place `i` (Sticky.look). In colour on a colour screen.
+function Pages.stickyTile(item, side, i, chosen, colour)
+    local key = table.concat({ tostring(item.id), side, (i - 1) % 6, chosen and 1 or 0, colour and 1 or 0 }, ":")
+    if tiles[key] then return tiles[key] end
+    local Sticky = require("gzreader_sticky")
+    local look = Sticky.look(i)
+    local m = S(10)
+    local canvas = Blitbuffer.new(side + 2 * m, side + 2 * m, colour and Blitbuffer.TYPE_BBRGB32 or Blitbuffer.TYPE_BB8)
+    canvas:fill(Blitbuffer.COLOR_WHITE)
+    canvas:paintRect(m + S(4), m + S(5), side, side, Blitbuffer.gray(0.30)) -- shadow
+    canvas:paintRect(m, m, side, side, Blitbuffer.COLOR_WHITE)
+    local b = chosen and S(4) or math.max(1, S(1))
+    local inner = side - 2 * b - S(6)
+    local small = item.tile or Notepaper.tile(item)
+    local path = small or Notepaper.path(item)
+    if path then
+        local pw = small and inner or math.floor(inner / 1.3) -- (your own paper: the whole page, small)
+        local okp, pic = pcall(ImageWidget.new, ImageWidget, { file = path, width = pw, height = inner, scale_factor = 0 })
+        if okp and pic then
+            pcall(pic.paintTo, pic, canvas, m + math.floor((side - pw) / 2), m + math.floor((side - inner) / 2))
+            pcall(pic.free, pic)
+        end
+    end
+    canvas:paintBorder(m, m, side, side, b, Blitbuffer.COLOR_BLACK)
+    if look.tape and not chosen then
+        local tw, th = math.floor(side * 0.42), S(11)
+        canvas:paintRect(m + math.floor((side - tw) / 2) + math.floor(S(look.tape_shift or 0) / 3), m - math.floor(th / 2), tw, th, Blitbuffer.gray(0.22))
+    end
+    local img = Sticky.rotate(canvas, Sticky.tilt(look.angle or 0, side, side))
+    canvas:free()
+    tiles[key] = img
+    return img
+end
+
+--- The tab paper `id` is in (by its id; the first tab when it's in none).
+function Pages.tabOf(tabs, id)
+    for _i, t in ipairs(tabs) do
+        for _j, g in ipairs(t.groups) do
+            for _k, it in ipairs(g.items) do if it.id == id then return t.id, g.label end end
+        end
+    end
+    return tabs[1] and tabs[1].id
+end
+
+function PaperList:colourOn()
+    local ok, Colour = pcall(require, "gzreader_colour")
+    return ok and Colour.enabled and Colour.enabled() or false
+end
+
 function PaperList:init()
     local full_w, full_h = Screen:getWidth(), Screen:getHeight()
     local sw, sh = full_w, full_h
@@ -295,140 +359,265 @@ function PaperList:init()
     if self.create then self.window = true end
     local win = self.window and Pages.popupRect(full_w, full_h) or nil
     self.win = win
-    local border = win and Size.border.thick or 0
+    local Sticky = require("gzreader_sticky")
+    local Touch = require("gzreader_touch")
+    self.colour = self:colourOn()
+    self.tabs = self.tabs or Notepaper.tabs()
+    self.tab = self.tab or Pages.tabOf(self.tabs, self.current)
+    local tab
+    for _i, t in ipairs(self.tabs) do if t.id == self.tab then tab = t end end
+    tab = tab or self.tabs[1]
+    self.tab = tab.id
+    local tab_h = S(Pages.TAB_H)
+    self.tab_h = tab_h
+    local border = math.max(1, S(1.5))
     if win then
         self.covers_fullscreen = false
-        sw, sh = win.w - 2 * border, win.h - 2 * border
+        sw, sh = win.w - 2 * border, win.h - tab_h - 2 * border
         self.dimen = Geom:new{ x = win.x, y = win.y, w = win.w, h = win.h }
-        -- (a tap outside the window: Cancel)
+        -- (a tap outside the window: Cancel; on a tab: that tab)
         self.ges_events = { TapOutside = { GestureRange:new{ ges = "tap",
             range = Geom:new{ x = 0, y = 0, w = full_w, h = full_h } } } }
     else
-        self.dimen = Geom:new{ x = 0, y = 0, w = sw, h = sh }
+        sh = sh - tab_h - 2 * border
+        sw = sw - 2 * border
+        self.dimen = Geom:new{ x = 0, y = 0, w = full_w, h = full_h }
+        self.ges_events = { TapOutside = { GestureRange:new{ ges = "tap", range = Geom:new{ x = 0, y = 0, w = full_w, h = full_h } } } }
     end
-    -- (a window: no Back, Cancel is under the grid and a tap outside closes it)
+    -- the sheet's top: its name in handwriting, the paper in use; Back on the whole screen
     local back = win and HorizontalSpan:new{ width = S(6) } or Button:new{ text = "\u{2190} " .. _("Back"),
         callback = function() self:back() end, show_parent = self,
         bordersize = Size.border.thin, radius = Size.radius.button, margin = 0, padding = Size.padding.small, text_font_size = 17 }
+    local now = Notepaper.get(self.current)
     local head = VerticalGroup:new{ align = "left", VerticalSpan:new{ width = S(6) },
-        HorizontalGroup:new{ align = "center", HorizontalSpan:new{ width = S(8) }, back, HorizontalSpan:new{ width = S(12) },
-            TextWidget:new{ text = self.title, face = Font:getFace("cfont", 19), bold = true, max_width = sw - back:getSize().w - S(40) } },
-        VerticalSpan:new{ width = S(10) },
-        HorizontalGroup:new{ HorizontalSpan:new{ width = S(14) },
-            TextWidget:new{ text = _("Choose a template"), face = Font:getFace("cfont", 16), bold = true, max_width = sw - S(28) } },
-        VerticalSpan:new{ width = S(8) } }
-    -- a window: Cancel and Create (a new drawing) or Done (a page's paper) under the grid
+        HorizontalGroup:new{ align = "center", HorizontalSpan:new{ width = S(8) }, back, HorizontalSpan:new{ width = S(8) },
+            TextWidget:new{ text = self.title, face = Sticky.hand(26), max_width = sw - back:getSize().w - S(40) } },
+        HorizontalGroup:new{ HorizontalSpan:new{ width = S(16) },
+            TextWidget:new{ text = now and T(_("Choose a template · now %1"), now.label) or _("Choose a template"),
+                face = Font:getFace("cfont", 14), fgcolor = Blitbuffer.COLOR_DARK_GRAY, max_width = sw - S(32) } },
+        VerticalSpan:new{ width = S(6) } }
+    -- the tab's groups: the Notes tab's chips (All, then each group; the one shown thick and bold)
+    local actions = { { _("All"), function() self:setGroup(nil) end, chosen = self.group == nil } }
+    local tint = self.colour and tab.tint and Blitbuffer.ColorRGB32(tab.tint[1], tab.tint[2], tab.tint[3], 0xFF) or nil
+    for _i, g in ipairs(tab.groups) do
+        actions[#actions + 1] = { g.label, function() self:setGroup(g.label) end, chosen = self.group == g.label, background = tint }
+    end
+    local chips = #tab.groups > 1 and Touch.chips(sw - S(24), actions, self) or nil
+    -- the bottom: what's chosen, Cancel, and Create (a new drawing) or Done (a page's paper)
     local foot
     if self.window then
-        local bw = math.min(S(150), math.floor((sw - S(60)) / 2))
-        local function btn(text, dark, fn)
-            return Button:new{ text = text, callback = fn, show_parent = self, width = bw, bordersize = Size.border.thick,
-                radius = S(4), margin = 0, padding = S(10), text_font_size = 18, preselect = dark or nil }
+        local function btn(text, bold, fn)
+            return Button:new{ text = text, callback = fn, show_parent = self, bordersize = bold and Size.border.thick or Size.border.thin,
+                radius = Size.radius.button, margin = 0, padding = bold and Size.padding.large or Size.padding.small,
+                text_font_size = bold and 20 or 17, text_font_bold = bold or false, preselect = bold or nil }
         end
-        foot = VerticalGroup:new{ align = "left", VerticalSpan:new{ width = S(8) },
-            HorizontalGroup:new{ align = "center",
-                HorizontalSpan:new{ width = sw - 2 * bw - S(12) - S(16) - 4 * Size.border.thick },
-                btn(_("Cancel"), false, function() self:back() end), HorizontalSpan:new{ width = S(12) },
-                btn(self.create and _("Create") or _("Done"), true, function() self:pick(self:chosenIndex()) end) },
+        local cancel = btn(_("Cancel"), false, function() self:back() end)
+        local ok = btn(self.create and _("Create") or _("Done"), true, function() self:pick(self:chosenIndex()) end)
+        local chosen = self.papers[self:chosenIndex()]
+        local name_w = math.max(S(40), sw - cancel:getSize().w - ok:getSize().w - S(48))
+        foot = VerticalGroup:new{ align = "left", VerticalSpan:new{ width = S(6) },
+            HorizontalGroup:new{ align = "center", HorizontalSpan:new{ width = S(16) },
+                TextWidget:new{ text = chosen and chosen.label or "", face = Sticky.hand(22), max_width = name_w },
+                HorizontalSpan:new{ width = name_w - math.min(name_w, TextWidget:new{ text = chosen and chosen.label or "", face = Sticky.hand(22) }:getSize().w) },
+                cancel, HorizontalSpan:new{ width = S(10) }, ok },
             VerticalSpan:new{ width = S(10) } }
     end
-    local cols, tile, cell_w, cell_h, gap = Pages.paperCell(sw)
-    local grid = VerticalGroup:new{ align = "left" }
-    local line
-    local face = Font:getFace("cfont", Pages.PAPER_FONT)
+    -- the papers: each group's name in handwriting, then its papers as sticky notes
+    local sizes = { Pages.paperCell(sw) }
+    local cols, cell_w, cell_h, gap = sizes[1], sizes[3], sizes[4], sizes[5]
+    local side = math.floor((cell_w - 2 * S(10)) / 1.08)
+    local face = Sticky.hand(Pages.PAPER_FONT + 3)
+    local list = VerticalGroup:new{ align = "left" }
     self.rows = {}
-    for i, paper in ipairs(self.papers) do
-        local chosen = paper.id == self.current
-        local b = chosen and S(4) or Size.border.thin
-        local inner = tile - 2 * b - S(10)
-        local small = Notepaper.tile(paper)
-        local path = small or Notepaper.path(paper)
-        local pic
-        if small then
-            pic = ImageWidget:new{ file = small, width = inner, height = inner, scale_factor = 0 }
-        elseif path then -- (your own paper: the whole page, small)
-            pic = ImageWidget:new{ file = path, width = math.floor(inner / 1.3), height = inner, scale_factor = 0 }
-        else
-            pic = HorizontalSpan:new{ width = 1 }
-        end
-        local cell = InputContainer:new{ dimen = Geom:new{ w = cell_w, h = cell_h }, show_parent = self,
-            VerticalGroup:new{ align = "center",
-                FrameContainer:new{ width = tile, height = tile, padding = 0, margin = 0, bordersize = b, radius = S(12),
-                    color = chosen and Blitbuffer.COLOR_BLACK or Blitbuffer.COLOR_DARK_GRAY, background = Blitbuffer.COLOR_WHITE,
-                    CenterContainer:new{ dimen = Geom:new{ w = tile - 2 * b, h = tile - 2 * b }, pic } },
-                VerticalSpan:new{ width = S(4) },
-                TextBoxWidget:new{ text = paper.label, face = face, bold = chosen, width = cell_w, alignment = "center",
-                    height = cell_h - tile - S(4), height_adjust = true, height_overflow_show_ellipsis = true } } }
-        cell.ges_events = { TapPaper = { GestureRange:new{ ges = "tap", range = function() return cell.dimen end } } }
-        local me = self
-        function cell:onTapPaper() me:tapped(i); return true end
-        self.rows[i] = cell
-        if (i - 1) % cols == 0 then
-            line = HorizontalGroup:new{ align = "top", HorizontalSpan:new{ width = gap } }
-            grid[#grid + 1] = line
-            grid[#grid + 1] = VerticalSpan:new{ width = gap }
-        end
-        line[#line + 1] = cell
-        line[#line + 1] = HorizontalSpan:new{ width = gap }
-    end
-    local view_h = sh - head:getSize().h - (foot and foot:getSize().h or 0) - S(8)
-    self.scroller = ScrollableContainer:new{ dimen = Geom:new{ w = sw - S(12), h = view_h }, show_parent = self,
-        swipe_full_view = false, grid }
-    self.cropping_widget = self.scroller
-    self[1] = FrameContainer:new{ width = sw + 2 * border, height = sh + 2 * border, padding = 0, margin = 0,
-        bordersize = border, radius = win and S(14) or nil, background = Blitbuffer.COLOR_WHITE,
-        VerticalGroup:new{ align = "left", head, HorizontalGroup:new{ HorizontalSpan:new{ width = S(6) }, self.scroller }, foot } }
-    -- (the chosen paper in view; after a tap: where the grid was. The
-    -- scroller measures itself when first painted: before that it can't be moved.)
-    self.scroller:initState()
-    local row_h = cell_h + gap
-    local total = math.ceil(#self.papers / cols) * row_h
-    if self.keep_offset then
-        if self.scroller._is_scrollable then self.scroller:setScrolledOffset(self.keep_offset) end
-        self.keep_offset = nil
-    elseif self.scroller._is_scrollable then
-        for i, paper in ipairs(self.papers) do
-            local r = math.floor((i - 1) / cols)
-            if paper.id == self.current and (r + 1) * row_h > view_h and total > view_h then
-                self.scroller:scrollToRatio(0, math.min(1, (r * row_h + view_h / 2) / total))
+    local index = {}
+    for i, paper in ipairs(self.papers) do index[paper.id] = i end
+    local n = 0
+    local chosen_at
+    for _i, g in ipairs(tab.groups) do
+        if self.group == nil or self.group == g.label then
+            list[#list + 1] = VerticalSpan:new{ width = S(4) }
+            list[#list + 1] = HorizontalGroup:new{ HorizontalSpan:new{ width = gap },
+                TextWidget:new{ text = g.label, face = Sticky.hand(21), max_width = sw - S(40) } }
+            list[#list + 1] = HorizontalGroup:new{ HorizontalSpan:new{ width = gap }, FrameContainer:new{ padding = 0, margin = 0,
+                bordersize = 0, background = Blitbuffer.COLOR_GRAY, HorizontalSpan:new{ width = cols * cell_w + (cols - 1) * gap } } }
+            list[#list + 1] = VerticalSpan:new{ width = S(6) }
+            local line
+            for k, paper in ipairs(g.items) do
+                n = n + 1
+                local at = index[paper.id] or paper -- (not a paper of the list: a planner book, its item)
+                local chosen = paper.id == self.current
+                local img = Pages.stickyTile(paper, side, n, chosen, self.colour)
+                local cell = InputContainer:new{ dimen = Geom:new{ w = cell_w, h = cell_h }, show_parent = self,
+                    VerticalGroup:new{ align = "center",
+                        CenterContainer:new{ dimen = Geom:new{ w = cell_w, h = img:getHeight() },
+                            ImageWidget:new{ image = img, image_disposable = false, width = img:getWidth(), height = img:getHeight() } },
+                        TextBoxWidget:new{ text = paper.label, face = face, width = cell_w, alignment = "center",
+                            height = math.max(Pages.PAPER_LINE, cell_h - img:getHeight()), height_adjust = true,
+                            height_overflow_show_ellipsis = true, bold = chosen } } }
+                cell.ges_events = { TapPaper = { GestureRange:new{ ges = "tap", range = function() return cell.dimen end } } }
+                local me = self
+                function cell:onTapPaper() me:tapped(at); return true end
+                if type(at) == "number" then self.rows[at] = cell end
+                if (k - 1) % cols == 0 then
+                    line = HorizontalGroup:new{ align = "top", HorizontalSpan:new{ width = gap } }
+                    list[#list + 1] = line
+                    list[#list + 1] = VerticalSpan:new{ width = gap }
+                end
+                if chosen then chosen_at = #list - 1 end -- (its row: brought into view below)
+                line[#line + 1] = cell
+                line[#line + 1] = HorizontalSpan:new{ width = gap }
             end
         end
     end
+    local body = VerticalGroup:new{ align = "left", head }
+    if chips then
+        body[#body + 1] = HorizontalGroup:new{ HorizontalSpan:new{ width = S(12) }, chips }
+        body[#body + 1] = VerticalSpan:new{ width = S(8) }
+    end
+    local view_h = sh - body:getSize().h - (foot and foot:getSize().h or 0) - S(8)
+    self.scroller = ScrollableContainer:new{ dimen = Geom:new{ w = sw - S(12), h = math.max(S(60), view_h) }, show_parent = self,
+        swipe_full_view = false, list }
+    self.cropping_widget = self.scroller
+    body[#body + 1] = HorizontalGroup:new{ HorizontalSpan:new{ width = S(6) }, self.scroller }
+    if foot then body[#body + 1] = foot end
+    body:resetLayout() -- (measured above, before the list and the buttons were in)
+    -- the sheet (the tabs, its shadow and its tape are painted round it: paintTo)
+    self.sheet_w, self.sheet_h, self.border = sw + 2 * border, sh + 2 * border, border
+    self[1] = FrameContainer:new{ width = sw + 2 * border, height = sh + 2 * border, padding = 0, margin = 0,
+        bordersize = border, background = Blitbuffer.COLOR_WHITE, body }
+    -- (the chosen paper in view; after a tap: where the list was. The
+    -- scroller measures itself when first painted: before that it can't be moved.)
+    self.scroller:initState()
+    if self.keep_offset then
+        if self.scroller._is_scrollable then self.scroller:setScrolledOffset(self.keep_offset) end
+        self.keep_offset = nil
+    elseif chosen_at and self.scroller._is_scrollable then
+        -- the paper in use, in view (its row's middle where it can be)
+        local y, total = 0, list:getSize().h
+        for k = 1, chosen_at - 1 do y = y + list[k]:getSize().h end
+        if y + cell_h > self.scroller.dimen.h then
+            self.scroller:scrollToRatio(0, math.min(1, (y + cell_h / 2) / total))
+        end
+    end
 end
 
---- The window: a tap outside it is Cancel (inside, the tiles and buttons have it).
-function PaperList:onTapOutside(_arg, ges)
-    if not self.window or not ges or not ges.pos then return false end
-    if ges.pos:intersectWith(self.dimen) then return false end
-    self:back()
-    return true
+--- The group chip `label` (nil: All) shown.
+function PaperList:setGroup(label)
+    if self.group == label then return end
+    self.group = label
+    self:rebuild(true)
 end
 
-function PaperList:paintTo(bb, x, y)
-    -- (a window: painted where it is, the Notes tab around it as it was)
-    local win = self.win
-    InputContainer.paintTo(self, bb, x + (win and win.x or 0), y + (win and win.y or 0))
+--- Tab `id` shown, from All.
+function PaperList:setTab(id)
+    if self.tab == id then return end
+    self.tab, self.group = id, nil
+    self:rebuild(true)
 end
 
-function PaperList:chosenIndex()
-    for i, paper in ipairs(self.papers) do if paper.id == self.current then return i end end
-    return 1
-end
-
---- A tap on paper `i`: in a window it's chosen (Create or Done takes it); on the whole screen it's picked at once.
-function PaperList:tapped(i)
-    if not self.window then return self:pick(i) end
-    if self.papers[i].id == self.current then return end
-    self.current = self.papers[i].id
-    self.keep_offset = self.scroller and self.scroller._is_scrollable and self.scroller:getScrolledOffset() or nil
+--- Built again (`top`: the list from its top; else where it was).
+function PaperList:rebuild(top)
+    self.keep_offset = (not top) and self.scroller and self.scroller._is_scrollable and self.scroller:getScrolledOffset() or nil
     self:free()
     self:init()
     UIManager:setDirty(self, "ui")
 end
 
+function PaperList:free()
+    InputContainer.free(self)
+end
+
+function PaperList:onCloseWidget()
+    Pages.freeTiles()
+end
+
+--- The index tabs along the sheet's top, painted at (x, y) (the window's corner).
+function PaperList:paintTabs(bb, x, y, sheet_top)
+    local tabs = self.tabs or {}
+    if #tabs == 0 then return end
+    local Sticky = require("gzreader_sticky")
+    local pad, gap = S(14), S(4)
+    local w = self.sheet_w - 2 * pad
+    local tw = math.floor((w - gap * (#tabs - 1)) / #tabs)
+    local r = S(10)
+    self.tab_hits = {}
+    for i, t in ipairs(tabs) do
+        local on = t.id == self.tab
+        local th = on and self.tab_h or (self.tab_h - S(8))
+        local tx, ty = x + pad + (i - 1) * (tw + gap), sheet_top - th
+        local edge = self.colour and t.edge and Blitbuffer.ColorRGB32(t.edge[1], t.edge[2], t.edge[3], 0xFF) or nil
+        local fill = (self.colour and t.tint and Blitbuffer.ColorRGB32(t.tint[1], t.tint[2], t.tint[3], 0xFF))
+            or (on and Blitbuffer.COLOR_WHITE or Blitbuffer.gray(0.08))
+        if self.colour and bb.paintRoundedRectRGB32 then bb:paintRoundedRectRGB32(tx, ty, tw, th + r, fill, r)
+        else bb:paintRoundedRect(tx, ty, tw, th + r, on and Blitbuffer.COLOR_WHITE or Blitbuffer.gray(0.08), r) end
+        if edge and bb.paintRectRGB32 then bb:paintRectRGB32(tx + r, ty + self.border, tw - 2 * r, on and S(5) or S(3), edge) end
+        bb:paintBorder(tx, ty, tw, th + r, on and math.max(2, S(2)) or self.border, Blitbuffer.COLOR_BLACK, r)
+        local label = TextWidget:new{ text = t.label, face = Sticky.hand(on and 21 or 19), bold = on, max_width = tw - S(8),
+            fgcolor = on and Blitbuffer.COLOR_BLACK or Blitbuffer.COLOR_DARK_GRAY }
+        local lw, lh = label:getSize().w, label:getSize().h
+        label:paintTo(bb, tx + math.floor((tw - lw) / 2), ty + math.floor((th - lh) / 2) + S(2))
+        label:free()
+        self.tab_hits[i] = { x = tx, y = ty, w = tw, h = th, id = t.id }
+    end
+end
+
+function PaperList:paintTo(bb, x, y)
+    -- (a window: painted where it is, the Notes tab around it as it was)
+    local win = self.win
+    local wx, wy = x + (win and win.x or 0), y + (win and win.y or 0)
+    local sheet_top = wy + self.tab_h
+    -- the tabs first (the sheet covers their bottoms), then the sheet's shadow and the sheet
+    self:paintTabs(bb, wx, wy, sheet_top + S(10))
+    if win then bb:paintRect(wx + S(6), sheet_top + S(7), self.sheet_w, self.sheet_h, Blitbuffer.gray(0.30)) end
+    self[1]:paintTo(bb, wx, sheet_top)
+    self.dimen = Geom:new{ x = wx, y = wy, w = self.sheet_w, h = self.tab_h + self.sheet_h }
+    -- the tab shown joins the sheet (its line across is gone)
+    for _i, h in ipairs(self.tab_hits or {}) do
+        if h.id == self.tab then bb:paintRect(h.x + S(2), sheet_top, h.w - S(4), self.border, Blitbuffer.COLOR_WHITE) end
+    end
+    -- a strip of tape across the sheet's bottom edge (its top has the tabs), as the Quick note's
+    if win then
+        local tw, th = S(70), S(18)
+        bb:paintRect(wx + math.floor((self.sheet_w - tw) / 2), sheet_top + self.sheet_h - math.floor(th / 2), tw, th, Blitbuffer.gray(0.22))
+    end
+end
+
+--- The window: a tap outside it is Cancel (inside, the tiles and buttons have it).
+function PaperList:onTapOutside(_arg, ges)
+    if not ges or not ges.pos then return false end
+    for _i, h in ipairs(self.tab_hits or {}) do
+        if ges.pos.x >= h.x and ges.pos.x < h.x + h.w and ges.pos.y >= h.y and ges.pos.y < h.y + h.h then
+            self:setTab(h.id)
+            return true
+        end
+    end
+    if not self.window then return false end
+    if ges.pos:intersectWith(self.dimen) then return false end
+    self:back()
+    return true
+end
+
+function PaperList:chosenIndex()
+    for i, paper in ipairs(self.papers) do if paper.id == self.current then return i end end
+    if self.chosen_item then return self.chosen_item end
+    return 1
+end
+
+--- A tap on paper `i`: in a window it's chosen (Create or Done takes it); on the whole screen it's picked at once.
+--- (`i`: a paper's place in `papers`, or an item that isn't a paper, such as a planner book.)
+function PaperList:tapped(i)
+    local item = type(i) == "table" and i or self.papers[i]
+    if not self.window then return self:pick(i) end
+    if item.id == self.current then return end
+    self.current = item.id
+    self.chosen_item = type(i) == "table" and i or nil
+    self:rebuild()
+end
+
 function PaperList:pick(i)
+    local item = type(i) == "table" and i or self.chosen_item or self.papers[i]
     UIManager:close(self, "ui")
-    if self.on_pick then self.on_pick(self.papers[i].id) end
+    if self.on_pick then self.on_pick(item.id, item) end
 end
 
 function PaperList:back()

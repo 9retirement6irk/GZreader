@@ -56,6 +56,68 @@ Notepaper.LIST = {
     { id = "music", label = _("Music"), file = "music.png" },
 }
 
+--- The paper window's tabs (gzreader_drawpages PaperList), each in groups
+--- (a chip each, after All), by what the page is for: every paper of LIST is
+--- in one of them. `own`: your own papers' tab, only when you have some.
+--- Other modules add items to a tab with Notepaper.addToTab (the planner
+--- books, gzreader_planner.lua). Colours: a colour screen's tint and edge.
+Notepaper.TABS = {
+    { id = "paper", label = _("Paper"), groups = {
+        { label = _("Lines"), ids = { "blank", "ruled-narrow", "ruled-medium", "ruled-wide", "ruled-narrow-margin",
+            "ruled-medium-margin", "ruled-wide-margin", "college", "legal", "ruled-medium-top", "ruled-medium-bottom",
+            "vertical", "vertical-margin" } },
+        { label = _("Grids and dots"), ids = { "graph", "graph-large", "dots", "dots-top", "dots-bottom" } },
+        { label = _("Layouts"), ids = { "checklist", "checklist-small", "two-column", "cornell", "meeting", "storyboard", "music" } },
+    } },
+    { id = "plan", label = _("Planners"), tint = { 0xE6, 0xEE, 0xFB }, edge = { 0x2E, 0x6B, 0xD6 }, groups = {
+        { label = _("Day"), ids = { "daily" } },
+        { label = _("Week"), ids = { "weekly", "weekly-2" } },
+        { label = _("Month"), ids = { "monthly" } },
+        { label = _("Track"), ids = { "habit" } },
+    } },
+    { id = "own", label = _("Yours"), own = true, tint = { 0xFD, 0xF0, 0xD9 }, edge = { 0xE8, 0x9A, 0x1C } },
+}
+
+--- `item` ({ id, label, tile (a picture's path), … }) added to group `group` of tab `tab_id`
+--- (the group made when it isn't there); for things that aren't papers, such as planner books.
+function Notepaper.addToTab(tab_id, group, item)
+    for _i, t in ipairs(Notepaper.TABS) do
+        if t.id == tab_id then
+            t.groups = t.groups or {}
+            for _j, g in ipairs(t.groups) do
+                if g.label == group then g.items = g.items or {}; g.items[#g.items + 1] = item; return end
+            end
+            t.groups[#t.groups + 1] = { label = group, items = { item } }
+            return
+        end
+    end
+end
+
+--- The tabs as the window shows them: { id, label, tint, edge, groups = { { label, items } } },
+--- items being papers (Notepaper.get) and added items; your own tab only when you have papers.
+function Notepaper.tabs()
+    local out = {}
+    for _i, t in ipairs(Notepaper.TABS) do
+        local groups = {}
+        if t.own then
+            local own = Notepaper.own()
+            if #own > 0 then groups[1] = { label = _("Your papers"), items = own } end
+        else
+            for _j, g in ipairs(t.groups or {}) do
+                local items = {}
+                for _k, id in ipairs(g.ids or {}) do
+                    local p = Notepaper.get(id)
+                    if p then items[#items + 1] = p end
+                end
+                for _k, it in ipairs(g.items or {}) do items[#items + 1] = it end
+                if #items > 0 then groups[#groups + 1] = { label = g.label, items = items } end
+            end
+        end
+        if #groups > 0 then out[#out + 1] = { id = t.id, label = t.label, tint = t.tint, edge = t.edge, groups = groups } end
+    end
+    return out
+end
+
 --- The papers GZreader offered before these: no longer in the chooser, but
 --- a page drawn on one is still known as it (and stays on it).
 Notepaper.EARLIER = {

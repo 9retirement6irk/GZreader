@@ -7,6 +7,12 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "Drawing: the Paper window has tabs and groups, and looks like the Notes tab", text = "The paper window (a new drawing's, and the drawing screen's Paper) is now a sheet like the Notes tab's sticky notes: a shadow and a strip of tape, the title in handwriting, and index tabs along its top: Paper (Lines, Grids and dots, Layouts), Planners (Day, Week, Month, Track) and Yours when you have papers of your own. Each tab's groups are chips like the Notes tab's (All, then each group), and each paper is a small sticky note, tilted and taped like the notes on the Notes tab, with its name in handwriting. It opens on the tab of the paper in use, with that paper in view. On a colour Kindle each tab has its own colour, and the papers show in colour." },
+        },
+    },
+    {
         version = "2026.11.29",
         changes = {
             { short = "A game board on Home's shelf: seven games, a theme for each, achievements", text = "An optional game box stands on Home's bookshelf (the setup guide asks; later Settings → Home and tabs → Game board). It has a crossword, word search, word scramble, maze, Bingo, Mosaic (a tile-laying game against the computer) and Mancala. A word game asks which theme to play: Today's paper, the book you're reading or several of your books, the season, a category (28 words each), the dictionary (everyday or harder words, 4,000 each, from Open English WordNet), a bit of everything, or a theme the AI finds. A game you have going asks Continue or Start a new game; achievements and history are kept. On a colour Kindle the games are in colour." },
