@@ -7,6 +7,13 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "Quick panel: Notes and Quick note among Your tiles; House, Calendar and Recipes when connected", text = "The quick panel's Notes and Quick note tiles are now among Your tiles, there from the start; take them off or add them again in Settings → Home and tabs → Quick panel → Your tiles. Quick note is always there, at Home and while reading. House, Calendar and Recipes are put among Your tiles by themselves the first time Home Assistant, a calendar or Mealie is connected (once: one you take off stays off)." },
+            { short = "Reading on a big screen: New note and Notes beside the book", text = "On the Scribe and other big screens, the book's quick panel has New note (it was Notes: a new note beside the book) and a new Notes tile: your notes listed beside the book. A drawing opens on its pages there, and Done comes back to the list; a note with words opens to read, with Edit for its editor. The book's pages still turn. Both show only while reading." },
+        },
+    },
+    {
         version = "2026.11.29",
         changes = {
             { short = "A game board on Home's shelf: seven games, a theme for each, achievements", text = "An optional game box stands on Home's bookshelf (the setup guide asks; later Settings → Home and tabs → Game board). It has a crossword, word search, word scramble, maze, Bingo, Mosaic (a tile-laying game against the computer) and Mancala. A word game asks which theme to play: Today's paper, the book you're reading or several of your books, the season, a category (28 words each), the dictionary (everyday or harder words, 4,000 each, from Open English WordNet), a bit of everything, or a theme the AI finds. A game you have going asks Continue or Start a new game; achievements and history are kept. On a colour Kindle the games are in colour." },

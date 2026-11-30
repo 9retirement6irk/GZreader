@@ -11,14 +11,19 @@ Making the quick panel your own (Settings → Home and tabs → Quick panel):
   them (its scanners are used: modules/menu/app_launcher/plugin_scan.lua and
   native_menu.lua):
     page    one of GZreader's pages ({ page }: Custom.PAGES): the Catalog,
-            Notes, Calendar, Recipes, House, the daily paper, the game
-            board… The tabs' pages open at Home only; the paper, the game
-            board and the reading stats in a book too
+            Notes, Quick note, Calendar, Recipes, House, the daily paper,
+            the game board… The tabs' pages open at Home only; Quick note,
+            the paper, the game board and the reading stats in a book too
     plugin  a plugin's own screen or menu ({ key, method }): how a plugin
             copied into GZreader/app/plugins is opened, since the quick
             panel stands where KOReader's menu (with the plugins' entries) was
     menu    one of KOReader's own submenus ({ menu, scope }: "filemanager"
             at Home, "reader" in a book). A tile shows where its menu is.
+
+Some are there without asking (Custom.seed, as the panel opens): Notes and
+Quick note from the start, and House, Calendar and Recipes the first time
+Home Assistant, a calendar or Mealie is connected. Each only once
+("gzreader_panel_seeded"): one taken off stays off.
 ]]
 
 local _ = require("gettext")
@@ -29,6 +34,7 @@ local Custom = {
     OWN_KEY = "gzreader_panel_own",
     MAX = 10,
     GROUP = "own",
+    SEEDED_KEY = "gzreader_panel_seeded",
     -- (GZreader's own plugins: their screens are the tabs and Settings)
     NOT_OFFERED = { gzreader = true, zenos = true, zen_ui = true },
 }
@@ -66,6 +72,12 @@ end
 Custom.PAGES = {
     { id = "catalog", label = _("Catalog"), icon = "library", open = event("ShowGrimmoryLibrary") },
     { id = "notes", label = _("Notes"), icon = "notes", open = event("ShowGzNotes") },
+    -- (a new note over whatever is on screen; always there, at Home and in a book: without Memos, it offers to connect it)
+    { id = "quicknote", label = _("Quick note"), panel_icon = "quicknote", book = true, always = true,
+        open = function()
+            local p = plugin()
+            if p then require("gzreader_notes").quickNote(p) end
+        end },
     { id = "calendar", label = _("Calendar"), icon = "tab_calendar", open = event("ShowGzCalendar") },
     { id = "recipes", label = _("Recipes"), icon = "tab_recipes", open = event("ShowGzRecipes") },
     { id = "house", label = _("House"), icon = "tab_house", open = event("ShowGzHouse") },
@@ -242,7 +254,8 @@ function Custom.tiles()
         local ok, launch = pcall(Custom.resolve, e)
         if ok and launch then
             local pg = e.kind == "page" and Custom.page(e.page)
-            out[#out + 1] = { id = e.id, icon = pg and zenIcon(pg.icon) or (e.kind == "plugin" and "manage" or "more"), label = e.label, full = true,
+            local icon = pg and (pg.panel_icon or zenIcon(pg.icon)) or (e.kind == "plugin" and "manage" or "more")
+            out[#out + 1] = { id = e.id, icon = icon, label = e.label, full = true,
                 run = function()
                     local okr, err = pcall(launch)
                     if not okr then require("gzreader_log").warn("quick panel: your tile", e.kind, "failed:", tostring(err)) end
@@ -250,6 +263,49 @@ function Custom.tiles()
         end
     end
     return Custom.ordered(Custom.GROUP, out)
+end
+
+---------------------------------------------------------------- tiles there without asking
+
+--- The pages put among your tiles by themselves, in order: `always` from the
+--- start, the others once `connected(plugin)` (their service is).
+Custom.SEEDS = {
+    { page = "notes", always = true },
+    { page = "quicknote", always = true },
+    { page = "house", connected = function(p) return require("gzreader_house").client(p):isConnected() end },
+    { page = "calendar", connected = function(p) return require("gzreader_calendar").hasNetSources(p) end },
+    { page = "recipes", connected = function(p) return require("gzreader_recipes").client(p):isConnected() end },
+}
+
+--- Puts in the tiles due (Custom.SEEDS), each once: a page put in, or that
+--- was taken off, isn't put in again. Quick note hidden at Home and in a book
+--- on the panel before it moved here stays off. Returns the pages added.
+function Custom.seed(p)
+    local s = settings()
+    if not s then return {} end
+    local seeded = s:readSetting(Custom.SEEDED_KEY)
+    seeded = type(seeded) == "table" and seeded or {}
+    local added, changed = {}, false
+    for _i, sd in ipairs(Custom.SEEDS) do
+        if not seeded[sd.page] then
+            local due = sd.always
+            if not due and p and sd.connected then
+                local ok, yes = pcall(sd.connected, p)
+                due = ok and yes == true
+            end
+            if due then
+                seeded[sd.page], changed = true, true
+                local hidden = s:readSetting("gzreader_panel_hidden")
+                local was_off = sd.page == "quicknote" and type(hidden) == "table" and hidden["home:note"] and hidden["book:note"]
+                local pg = Custom.page(sd.page)
+                if pg and not was_off and Custom.add({ kind = "page", page = pg.id, label = pg.label }) then
+                    added[#added + 1] = pg.id
+                end
+            end
+        end
+    end
+    if changed then s:saveSetting(Custom.SEEDED_KEY, seeded) end
+    return added
 end
 
 --- What can be added: plugins' screens ({ kind = "plugin", key, method, label }).
@@ -349,7 +405,8 @@ function Custom.ownItem()
                         local pg = e.kind == "page" and Custom.page(e.page)
                         local where = ""
                         if e.kind == "menu" and (e.scope or "filemanager") == "reader" then where = " " .. _("(in a book)")
-                        elseif pg and not pg.book then where = " " .. _("(at Home)") end
+                        elseif pg and not pg.book then where = " " .. _("(at Home)")
+                        elseif pg and pg.always then where = " " .. _("(always: at Home and while reading)") end
                         return T(_("Take off: %1"), e.label) .. where
                     end,
                     enabled_func = function() return not gone end,
@@ -364,10 +421,13 @@ function Custom.ownItem()
             if #rows > 0 then rows[#rows].separator = true end
             rows[#rows + 1] = {
                 text = _("Add a GZreader page"),
-                help_text = _("A tile that opens one of GZreader's pages straight from the quick panel. The tabs' pages (Catalog, Notes, Calendar, Recipes, House, Music, Audiobooks) open at Home; the daily paper, the game board and the reading stats open in a book too."),
+                help_text = _("A tile that opens one of GZreader's pages straight from the quick panel. The tabs' pages (Catalog, Notes, Calendar, Recipes, House, Music, Audiobooks) open at Home; Quick note is always there, at Home and while reading; the daily paper, the game board and the reading stats open in a book too. (New note and Notes beside the book are in This book: only while reading.)"),
                 sub_item_table_func = function()
                     local out = {}
-                    for _i, c in ipairs(Custom.pageChoices()) do out[#out + 1] = addRow(c) end
+                    for _i, c in ipairs(Custom.pageChoices()) do
+                        local pg = Custom.page(c.page)
+                        out[#out + 1] = addRow(c, pg and pg.always and T(_("%1 (always: at Home and while reading)"), c.label) or nil)
+                    end
                     return out
                 end,
             }

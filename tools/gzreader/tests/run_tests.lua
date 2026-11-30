@@ -5238,36 +5238,85 @@ do
         require("gzreader_musictab").nowPlaying = saved_np
         require("gzreader_touch").audio = saved_audio
     end
-    -- Quick note: at Home and in a book while Memos is connected; it opens a new note over what's on screen
+    -- Quick note and Notes: among Your tiles (no longer in Home's and a book's groups), there from the
+    -- start; House, Calendar and Recipes put there when they're connected; each once (gzreader_panelcustom.lua)
     do
+        local Custom = require("gzreader_panelcustom")
         local saved_memos, saved_notes = hplug.store.memos, package.loaded["gzreader_notes"]
-        hplug.store.memos = nil
-        local hq0, bq0 = labels(Panel.homeTiles(hplug, nil)), labels(Panel.bookTiles(hplug, fakeui))
-        check(not hq0:match("Quick note") and not bq0:match("Quick note"), "Memos not connected: no Quick note tile")
+        local kept_own, kept_seeded, kept_hidden = G_reader_settings:readSetting("gzreader_panel_own"),
+            G_reader_settings:readSetting("gzreader_panel_seeded"), G_reader_settings:readSetting("gzreader_panel_hidden")
+        G_reader_settings:delSetting("gzreader_panel_own"); G_reader_settings:delSetting("gzreader_panel_seeded")
         hplug.store.memos = { server = "https://memos.example.com", token = "t" }
-        local hq1, bq1 = labels(Panel.homeTiles(hplug, nil)), labels(Panel.bookTiles(hplug, fakeui))
-        check(hq1:match("|View|Quick note|") and bq1:match("|Quick note|$"),
-            "Memos connected: Quick note at Home (after View/Sort) and in a book (last) " .. hq1 .. " " .. bq1)
-        -- a book's tiles in their order: Story guide then Flashcards, Quick note last (a new tile just before it)
-        local function ids(list) local o = {} for _i, t in ipairs(list) do o[#o + 1] = t.id end return table.concat(o, " ") end
-        local mixed = { { id = "sync" }, { id = "controls" }, { id = "readaloud" }, { id = "storyguide" }, { id = "note" },
-            { id = "markup" }, { id = "split" }, { id = "newtile" }, { id = "flashcards" } }
-        check(ids(Panel.inBookOrder(mixed)) == "sync controls readaloud storyguide flashcards markup split newtile note",
-            "a book's tiles: Flashcards next to Story guide, Quick note last (" .. ids(Panel.inBookOrder(mixed)) .. ")")
-        local pnsrc = io.open(PLUGIN .. "/gzreader_panel.lua"):read("*a")
-        check(pnsrc:find('if group == "book" then list = Panel.inBookOrder(list) end', 1, true) ~= nil, "…as the quick panel shows them")
+        check(not labels(Panel.homeTiles(hplug, nil)):match("Quick note") and not labels(Panel.bookTiles(hplug, fakeui)):match("Quick note"),
+            "Quick note isn't in Home's or a book's group any more")
+        local function pages() local o = {} for _i, e in ipairs(Custom.own()) do o[#o + 1] = e.page end return table.concat(o, ",") end
+        -- (nothing connected but Memos)
+        local real_seeds = Custom.SEEDS
+        local conn = { house = false, calendar = false, recipes = false }
+        Custom.SEEDS = {}
+        for _i, sd in ipairs(real_seeds) do
+            Custom.SEEDS[#Custom.SEEDS + 1] = { page = sd.page, always = sd.always, connected = sd.connected and function() return conn[sd.page] end }
+        end
+        local added = Custom.seed(hplug)
+        check(pages() == "notes,quicknote" and table.concat(added, ",") == "notes,quicknote", "Your tiles to begin with: Notes and Quick note (" .. pages() .. ")")
+        check(#Custom.seed(hplug) == 0 and pages() == "notes,quicknote", "…once: the panel opened again adds nothing")
+        conn.house, conn.recipes = true, true
+        Custom.seed(hplug)
+        check(pages() == "notes,quicknote,house,recipes", "Home Assistant and Mealie connected: House and Recipes put among your tiles (" .. pages() .. ")")
+        conn.calendar = true
+        Custom.seed(hplug)
+        check(pages() == "notes,quicknote,house,recipes,calendar", "a calendar connected: Calendar too")
+        for _i, e in ipairs(Custom.own()) do if e.page == "house" or e.page == "quicknote" then Custom.remove(e.id) end end
+        Custom.seed(hplug)
+        check(pages() == "notes,recipes,calendar", "taken off in Settings: they stay off (" .. pages() .. ")")
+        -- Quick note hidden at Home and in a book before it moved: it stays off
+        G_reader_settings:delSetting("gzreader_panel_own"); G_reader_settings:delSetting("gzreader_panel_seeded")
+        G_reader_settings:saveSetting("gzreader_panel_hidden", { ["home:note"] = true, ["book:note"] = true })
+        conn.house, conn.recipes, conn.calendar = false, false, false
+        Custom.seed(hplug)
+        check(pages() == "notes", "Quick note hidden on the panel before: not put among your tiles")
+        G_reader_settings:delSetting("gzreader_panel_hidden")
+        Custom.SEEDS = real_seeds
+        -- the real checks: what each service's connection is
+        local sd_by = {}
+        for _i, sd in ipairs(Custom.SEEDS) do sd_by[sd.page] = sd end
+        check(sd_by.notes.always and sd_by.quicknote.always and sd_by.house.connected and sd_by.calendar.connected and sd_by.recipes.connected,
+            "…House by Home Assistant's connection, Calendar by a calendar account or link, Recipes by Mealie's")
+        -- the Quick note tile: always, at Home and in a book (without Memos, Quick note offers to connect it); it opens a quick note
+        G_reader_settings:delSetting("gzreader_panel_own")
+        Custom.add({ kind = "page", page = "quicknote", label = "Quick note" })
         local quick = {}
         package.loaded["gzreader_notes"] = { quickNote = function(p) quick[#quick + 1] = p end }
-        for _i, t in ipairs(Panel.bookTiles(hplug, fakeui)) do if t.id == "note" then t.run() end end
-        check(#quick == 1 and quick[1] == hplug, "…the tile opens a quick note")
-        hplug.store.memos = { usb = true }
-        check(labels(Panel.bookTiles(hplug, fakeui)):match("|Quick note|"), "…also on a Kindle syncing notes through a computer")
-        Panel.setShown("book", "note", false)
-        check(not labels(Panel.bookTiles(hplug, fakeui)):match("Quick note") and labels(Panel.homeTiles(hplug, nil)):match("|Quick note|"),
-            "…and can be hidden in a book on its own")
-        Panel.setShown("book", "note", true)
+        local fm_mod, rd_mod = package.loaded["apps/filemanager/filemanager"], package.loaded["apps/reader/readerui"]
+        package.loaded["apps/filemanager/filemanager"] = { instance = { gzreader = hplug } }
+        package.loaded["apps/reader/readerui"] = { instance = nil }
+        local t1 = Custom.tiles()
+        check(#t1 == 1 and t1[1].label == "Quick note" and t1[1].icon == "quicknote", "Quick note among your tiles at Home, with its own icon")
+        t1[1].run()
+        check(#quick == 1 and quick[1] == hplug, "…it opens a quick note")
+        package.loaded["apps/filemanager/filemanager"] = { instance = nil }
+        package.loaded["apps/reader/readerui"] = { instance = { document = {}, gzreader = hplug } }
+        check(#Custom.tiles() == 1, "…and in a book")
+        hplug.store.memos = nil
+        check(#Custom.tiles() == 1, "…always, Memos connected or not (it offers to connect Memos)")
+        local qsrc = io.open(PLUGIN .. "/gzreader_notes.lua"):read("*a")
+        check(qsrc:find("function Notes.quickNote(plugin)\n    if not Notes.client(plugin):isConnected() then return Notes.showConnect(plugin) end", 1, true) ~= nil,
+            "…a quick note without Memos: the way to connect it")
+        package.loaded["apps/filemanager/filemanager"], package.loaded["apps/reader/readerui"] = fm_mod, rd_mod
+        local pnsrc = io.open(PLUGIN .. "/gzreader_panel.lua"):read("*a")
+        check(pnsrc:find("pcall(Custom.seed, plugin)", 1, true) ~= nil and pnsrc:find('if group == "book" then list = Panel.inBookOrder(list) end', 1, true) ~= nil,
+            "the panel puts them in as it opens")
+        local function ids(list) local o = {} for _i, t in ipairs(list) do o[#o + 1] = t.id end return table.concat(o, " ") end
+        local mixed = { { id = "sync" }, { id = "controls" }, { id = "readaloud" }, { id = "storyguide" }, { id = "splitnotes" },
+            { id = "markup" }, { id = "split" }, { id = "newtile" }, { id = "flashcards" } }
+        check(ids(Panel.inBookOrder(mixed)) == "sync controls readaloud storyguide flashcards markup split splitnotes newtile",
+            "a book's tiles: Flashcards next to Story guide, New note then Notes, a new tile at the end (" .. ids(Panel.inBookOrder(mixed)) .. ")")
         package.loaded["gzreader_notes"] = saved_notes
         hplug.store.memos = saved_memos
+        G_reader_settings:saveSetting("gzreader_panel_own", kept_own); G_reader_settings:saveSetting("gzreader_panel_seeded", kept_seeded)
+        if kept_own == nil then G_reader_settings:delSetting("gzreader_panel_own") end
+        if kept_seeded == nil then G_reader_settings:delSetting("gzreader_panel_seeded") end
+        if kept_hidden == nil then G_reader_settings:delSetting("gzreader_panel_hidden") else G_reader_settings:saveSetting("gzreader_panel_hidden", kept_hidden) end
     end
 ;(function() -- add-ons: ZenPM, and GZreader's own parts kept its own (gzreader_addons.lua)
         print("Add-ons: ZenPM, and GZreader's ZenOS guarded")
@@ -5465,9 +5514,9 @@ do
         local ids_offered = {}
         for _i, c in ipairs(Custom.pageChoices()) do ids_offered[#ids_offered + 1] = c.page end
         local offered = table.concat(ids_offered, ",")
-        check(offered:match("^catalog,notes,calendar,recipes,house,") and offered:find("paper", 1, true) and offered:find("stats", 1, true)
+        check(offered:match("^catalog,notes,quicknote,calendar,recipes,house,") and offered:find("paper", 1, true) and offered:find("stats", 1, true)
             and (offered:find("games", 1, true) ~= nil) == (package.searchpath("gzreader_gameboardscreen", package.path) ~= nil),
-            "Add a GZreader page: the Catalog, Notes, Calendar, Recipes, House, the daily paper, the reading stats… (the game board once it's there): " .. offered)
+            "Add a GZreader page: the Catalog, Notes, Quick note, Calendar, Recipes, House, the daily paper, the reading stats… (the game board once it's there): " .. offered)
         local fm_mod, rd_mod = package.loaded["apps/filemanager/filemanager"], package.loaded["apps/reader/readerui"]
         local shown_pages = {}
         local fake = { onShowGzNotes = function() shown_pages[#shown_pages + 1] = "notes" end,
@@ -14018,8 +14067,30 @@ print("Notes (Memos v0.31)")
                 "split view: the book's page turns (and its every-few-pages flash) refresh only its part; closed, as before")
             local psrc = io.open(PLUGIN .. "/gzreader_panel.lua"):read("*a")
             local ssrc = io.open(PLUGIN .. "/gzreader_splitview.lua"):read("*a")
-            check(psrc:find('{ id = "split", label = _("Notes"),', 1, true) ~= nil and ssrc:find('label = _("Notes"), run = function() Split.open(plugin) end', 1, true) ~= nil,
-                "split view: its tile is just \"Notes\" (\"Notes beside the book\" was cut off)")
+            check(psrc:find('{ id = "split", label = _("New note"),', 1, true) ~= nil and ssrc:find('label = _("New note"), run = function() Split.open(plugin) end', 1, true) ~= nil
+                and psrc:find('{ id = "splitnotes", label = _("Notes"),', 1, true) ~= nil and ssrc:find('label = _("Notes"), run = function() Split.notes(plugin) end', 1, true) ~= nil,
+                "split view: two tiles, New note (a new note beside the book) and Notes (your notes beside it)")
+            -- Notes beside the book: what's listed; a drawing note opened from it comes back to it
+            local SN = require("gzreader_splitnotes")
+            local listed = SN.entries({
+                { content = "# Trip\nPack the tent", attachments = {} },
+                { content = "Shopping\n- [ ] milk", attachments = {} },
+                { content = "Old one", state = "ARCHIVED", attachments = {} },
+                { content = "# Sketch of the bay\n#bay", attachments = { { name = "attachments/1", filename = "sketch.canvas.png", type = "image/png" } } },
+            })
+            local titles = {}
+            for _i, e in ipairs(listed) do titles[#titles + 1] = e.title .. (e.drawing and "*" or "") end
+            check(table.concat(titles, "|") == "Trip|Shopping|Sketch of the bay*" and listed[1].preview == "Pack the tent",
+                "Notes beside the book: the notes not archived, each by its heading or first line; a drawing note by its name, to open on its pages (" .. table.concat(titles, "|") .. ")")
+            local back_called, kept_tick = 0, UIMsp.nextTick
+            UIMsp.nextTick = function(_s, fn) fn() end
+            Split.active = { reader = fake_ui, book = { x = 0, y = 0, w = 1860, h = 1240 }, pane = { x = 0, y = 1240, w = 1860, h = 1240 },
+                back = function() back_called = back_called + 1 end }
+            Split.closed()
+            check(back_called == 1 and Split.active ~= nil and Split.active.back == nil,
+                "a drawing opened from the list, closed: the list again, the book still beside it")
+            Split.active = nil
+            UIMsp.nextTick = kept_tick
             local b, n = Split.rects(1860, 2480)
             local lb, ln = Split.rects(2480, 1860)
             check(b.x == 0 and b.y == 0 and b.w == 1860 and b.h == 1240 and n.x == 0 and n.y == 1240 and n.w == 1860 and n.h == 1240

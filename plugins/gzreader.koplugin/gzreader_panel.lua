@@ -5,13 +5,18 @@ the top of the screen. Square tiles, in two groups:
   Controls   Wi-Fi (on, off, auto), Night mode, Rotate, Auto-rotate, Restart, Sleep, Home, Updates,
              Settings, Diagnostics (with diagnostic logging on), Exit
   Home       Manage “book” (the one highlighted), Continue, Connect,
-             Search, History, View, Sort, Quick note, Music, Audiobook
+             Search, History, View, Sort, Music, Audiobook
   This book  Sync with Grimmory, Reader tools, Bookmark, Read aloud, Story
-             guide, Flashcards, Mark up, Notes, Music, Audiobook, Quick note
+             guide, Flashcards, Mark up, New note and Notes (beside the
+             book, on big screens), Music, Audiobook
+  Your tiles Notes and Quick note to begin with; House, Calendar and Recipes
+             when those are connected (gzreader_panelcustom.lua: Custom.seed)
 
-Quick note is there while Memos is connected (the Notes tab): a new note in
-the full-page editor over whatever is on screen; Save sends it in the
-background and you're back in the book (or Home, or Settings).
+Quick note (one of your tiles) is always there, at Home and in a book: a new
+note in a window over whatever is on screen (without Memos: the way to
+connect it); Save sends it in the background and you're back in the book (or
+Home, or Settings). New note and Notes, beside the book on big screens, are
+in This book: only while reading.
 
 Music and Audiobook are there only while one plays (or is paused): they
 open its player. Browsing and downloading music and audiobooks is the
@@ -236,7 +241,6 @@ function Panel.catalog()
             { id = "history", label = _("History") },
             { id = "view", label = _("View") },
             { id = "sort", label = _("Sort") },
-            { id = "note", label = _("Quick note"), note = _("while Memos is connected") },
             { id = "music", label = _("Music"), note = _("while it plays"), available = Touch.player },
             { id = "audiobook", label = _("Audiobook"), note = _("while one plays"), available = Touch.player },
             { id = "tasks", label = _("Background tasks"), note = _("while one is running") },
@@ -247,9 +251,10 @@ function Panel.catalog()
             { id = "bookmark", label = _("Bookmark") },
             { id = "readaloud", label = _("Read aloud"), available = Touch.tts },
             { id = "storyguide", label = _("Story guide"), note = _("people, places, terms and what's happened, made from the book's text by your AI service; with an AI key") },
-            { id = "note", label = _("Quick note"), note = _("while Memos is connected") },
             { id = "markup", label = _("Mark up"), note = _("draw on the page, kept in Memos with the book and chapter; touch Kindles, while Memos is connected") },
-            { id = "split", label = _("Notes"), note = _("beside the book, on big screens, while Memos is connected"),
+            { id = "split", label = _("New note"), note = _("only while reading: a new note beside the book, on big screens, while Memos is connected"),
+                available = function() return require("gzreader_splitview").available() end },
+            { id = "splitnotes", label = _("Notes"), note = _("only while reading: your notes beside the book, to read or open, on big screens, while Memos is connected"),
                 available = function() return require("gzreader_splitview").available() end },
             { id = "music", label = _("Music"), note = _("while it plays"), available = Touch.player },
             { id = "audiobook", label = _("Audiobook"), note = _("while one plays"), available = Touch.player },
@@ -530,15 +535,6 @@ local function audiobookTile(plugin)
 end
 Panel.audiobookTile = audiobookTile
 
---- The Quick note tile, while Memos is connected: a new note over whatever
---- is on screen (gzreader_notes is only loaded when it's used).
-local function quickNoteTile(plugin)
-    local store = plugin and plugin.store and plugin.store.memos
-    if not (type(store) == "table" and require("gzreader_memos"):new(store):isConnected()) then return nil end
-    return { id = "note", icon = "quicknote", label = _("Quick note"), run = function() require("gzreader_notes").quickNote(plugin) end }
-end
-Panel.quickNoteTile = quickNoteTile
-
 --- Home's tiles (the file manager).
 function Panel.homeTiles(plugin, book)
     local HomeMenu = require("gzreader_homemenu")
@@ -557,7 +553,6 @@ function Panel.homeTiles(plugin, book)
     list[#list + 1] = { id = "history", icon = "history", label = _("History"), full = true, run = function() dispatch("history") end }
     list[#list + 1] = { id = "view", icon = "view", label = _("View"), run = function() HomeMenu.showDisplay() end }
     list[#list + 1] = { id = "sort", icon = "sort", label = _("Sort"), run = function() HomeMenu.showSort() end }
-    list[#list + 1] = quickNoteTile(plugin)
     list[#list + 1] = musicTile(plugin)
     list[#list + 1] = audiobookTile(plugin)
     local Tasks = require("gzreader_tasks")
@@ -593,12 +588,12 @@ function Panel.bookTiles(plugin, ui)
     -- (people, places, terms and what's happened so far, from the book's text: gzreader_storyguide.lua)
     local oks, Story = pcall(require, "gzreader_storyguide")
     if oks then list[#list + 1] = Story.tile(plugin, ui) end
-    list[#list + 1] = quickNoteTile(plugin)
     -- (the page as a drawing's background, the markup kept in Memos: gzreader_bookmarkup.lua)
     local okm, BookMarkup = pcall(require, "gzreader_bookmarkup")
     if okm then list[#list + 1] = BookMarkup.tile(plugin, ui) end
     -- (a big screen: the book in one half, a page for notes in the other)
     list[#list + 1] = require("gzreader_splitview").tile(plugin)
+    list[#list + 1] = require("gzreader_splitview").notesTile(plugin)
     list[#list + 1] = musicTile(plugin)
     list[#list + 1] = audiobookTile(plugin)
     -- (cards made from what you read, and a quiz: gzreader_flashcards.lua)
@@ -1149,8 +1144,11 @@ function Panel.show(plugin)
         local okh, book = pcall(HomeMenu.highlighted)
         section, title, id = Panel.homeTiles(plugin, okh and book or nil), _("Home"), "home"
     end
+    -- (Notes and Quick note to begin with, and a connected service's page: among your tiles, once)
+    local Custom = require("gzreader_panelcustom")
+    pcall(Custom.seed, plugin)
     local w = PanelWidget:new{ controls = Panel.controls(plugin), section = section, section_title = title, section_id = id,
-        own = require("gzreader_panelcustom").tiles() }
+        own = Custom.tiles() }
     Panel.open = w
     UIManager:show(w)
     return true
@@ -1159,16 +1157,16 @@ end
 Panel._Widget = PanelWidget -- (for the tests)
 
 --- The order of a book's tiles, by id (the owner, 2026-11-26): the book's
---- own tools, then what's made from it (Story guide, Flashcards), notes, what
---- plays, and Quick note last. A tile not listed goes just before Quick note.
+--- own tools, then what's made from it (Story guide, Flashcards), notes, and
+--- what plays. A tile not listed goes at the end. (Quick note is one of your tiles.)
 Panel.BOOK_ORDER = { "sync", "controls", "contents", "bookmark", "bookmarks", "gotopage", "font", "layout",
-    "fitpictures", "readaloud", "storyguide", "storysofar", "flashcards", "markup", "split", "music", "audiobook", "note" }
+    "fitpictures", "readaloud", "storyguide", "storysofar", "flashcards", "markup", "split", "splitnotes", "music", "audiobook" }
 
 --- `list` in Panel.BOOK_ORDER (a copy; tiles with the same place keep theirs). Pure.
 function Panel.inBookOrder(list)
     local rank = {}
     for i, id in ipairs(Panel.BOOK_ORDER) do rank[id] = i end
-    local unknown = (rank.note or #Panel.BOOK_ORDER + 1) - 0.5
+    local unknown = #Panel.BOOK_ORDER + 1 -- (a tile not listed: after them)
     local keyed = {}
     for i, t in ipairs(list) do keyed[i] = { t = t, r = rank[t.id] or unknown, i = i } end
     table.sort(keyed, function(a, b) if a.r ~= b.r then return a.r < b.r end return a.i < b.i end)

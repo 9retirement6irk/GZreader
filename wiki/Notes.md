@@ -22,7 +22,8 @@ On touch Kindles the editor formats as you type, like Memos' web editor. A bar a
 
 - **Photos**: add pictures from Immich or Memos with **+ Photos**.
 - **Emoji**: the keyboard's **☺** key.
-- **Quick note**: the quick panel's **Quick note** tile writes one from anywhere, even in a book.
+- **Quick note**: the quick panel's **Quick note** tile (one of Your tiles) writes one from anywhere, even in a book.
+- **Beside the book** (big screens, like the Scribe): while reading, the quick panel's **New note** opens a page to write or draw on next to the book, and **Notes** lists your notes there. A drawing opens on its pages; a note with words opens to read, with **Edit**. The book's pages still turn.
 - **Drafts** are kept as you write. **Back** saves; **✕** asks first.
 
 ## Drawing
