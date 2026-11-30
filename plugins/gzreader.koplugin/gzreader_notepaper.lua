@@ -121,6 +121,24 @@ function Notepaper.addToTab(tab_id, group, item)
     end
 end
 
+--- The papers chosen last, newest first (at most Notepaper.RECENT): the
+--- Paper tab's Recent group. Kept in `gzreader_paper_recent`.
+Notepaper.RECENT = 6
+function Notepaper.recent()
+    local ids = G_reader_settings and G_reader_settings:readSetting("gzreader_paper_recent")
+    return type(ids) == "table" and ids or {}
+end
+
+--- Paper `id` was chosen: first in Recent (once; the oldest drops off).
+function Notepaper.used(id)
+    if type(id) ~= "string" or not G_reader_settings then return end
+    local out = { id }
+    for _i, old in ipairs(Notepaper.recent()) do
+        if old ~= id and #out < Notepaper.RECENT then out[#out + 1] = old end
+    end
+    G_reader_settings:saveSetting("gzreader_paper_recent", out)
+end
+
 --- The tabs as the window shows them: { id, label, tint, edge, groups = { { label, items } } },
 --- items being papers (Notepaper.get) and added items; your own tab only when you have papers.
 --- opts.create: a new drawing's window (items marked create_only, the planner books, too).
@@ -147,6 +165,15 @@ function Notepaper.tabs(opts)
                 end
                 if #items > 0 then groups[#groups + 1] = { label = g.label, items = items } end
             end
+        end
+        if t.id == "paper" then
+            -- first: the papers chosen last (each still in its own group too)
+            local items = {}
+            for _k, id in ipairs(Notepaper.recent()) do
+                local p = Notepaper.get(id)
+                if p and (opts.create or not p.create_only) then items[#items + 1] = p end
+            end
+            if #items > 0 then table.insert(groups, 1, { label = _("Recent"), items = items, recent = true }) end
         end
         if #groups > 0 then out[#out + 1] = { id = t.id, label = t.label, tint = t.tint, edge = t.edge, groups = groups } end
     end

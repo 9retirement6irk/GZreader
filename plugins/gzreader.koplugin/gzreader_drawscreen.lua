@@ -96,6 +96,7 @@ function DrawScreen.lastPaper()
 end
 function DrawScreen.setLastPaper(id)
     if G_reader_settings then G_reader_settings:saveSetting("gzreader_drawing_paper", id) end
+    require("gzreader_notepaper").used(id) -- (the Paper window's Recent)
 end
 
 DrawScreen.ICON_DIR = (debug.getinfo(1, "S").source:match("^@(.*)/[^/]*$") or ".") .. "/icons/draw/"

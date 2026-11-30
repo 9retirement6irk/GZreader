@@ -339,6 +339,27 @@ print("== single pages (gzreader_plannerpages.lua): the Tidy Stack kinds GZreade
         "chosen as a page's paper: drawn once as a picture (a month's for this month), then kept")
     check(Notepaper.get("tpl:no-such-page") == nil and Notepaper.get("planner:year") == nil, "only the single pages are papers")
     PM.open = real_open
+    -- Recent: the last six papers chosen, first in the Paper tab (each still in its own group)
+    local kept_settings = G_reader_settings
+    local saved = {}
+    G_reader_settings = { readSetting = function(_s, k) return saved[k] end, saveSetting = function(_s, k, v) saved[k] = v end }
+    for _i, id in ipairs({ "graph", "tpl:net-worth", "dots", "graph", "tpl:sunny-day", "cornell", "blank", "tpl:moon-month" }) do Notepaper.used(id) end
+    check(table.concat(Notepaper.recent(), ",") == "tpl:moon-month,blank,cornell,tpl:sunny-day,graph,dots",
+        "Recent: the papers chosen last, newest first, each once, six at most")
+    local rt = Notepaper.tabs({})
+    check(rt[1].id == "paper" and rt[1].groups[1].label == "Recent" and #rt[1].groups[1].items == 6
+        and rt[1].groups[1].items[1].id == "tpl:moon-month" and rt[1].groups[2].label == "Lines",
+        "…first in the Paper tab, before Lines; each still in its own group too")
+    saved.gzreader_paper_recent = { "planner:year", "no-such-paper", "dots" }
+    local rt2 = Notepaper.tabs({})
+    check(rt2[1].groups[1].label == "Recent" and #rt2[1].groups[1].items == 1 and rt2[1].groups[1].items[1].id == "dots",
+        "…only papers that still exist (no planner books)")
+    saved.gzreader_paper_recent = nil
+    check(Notepaper.tabs({})[1].groups[1].label == "Lines", "…and no Recent before a paper has been chosen")
+    G_reader_settings = kept_settings
+    local dsrc = io.open(PLUGIN .. "/gzreader_drawscreen.lua"):read("*a")
+    check(dsrc:find('require("gzreader_notepaper").used(id) -- (the Paper window\'s Recent)', 1, true) ~= nil,
+        "…recorded wherever the paper a page starts on is (a new drawing's, a page's)")
     local psrc = io.open(PLUGIN .. "/gzreader_planner.lua"):read("*a")
     check(psrc:find("local pic = Planner.tile(b, pw, h, colour)", 1, true) ~= nil
         and psrc:find('local png = dir .. "/" .. key .. ".png"', 1, true) ~= nil,
