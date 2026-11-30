@@ -80,6 +80,17 @@ Notepaper.TABS = {
     { id = "own", label = _("Yours"), own = true, tint = { 0xFD, 0xF0, 0xD9 }, edge = { 0xE8, 0x9A, 0x1C } },
 }
 
+--- Papers made on the Kindle (the single planner pages: gzreader_planner,
+--- gzreader_plannerpages): id ("tpl:<page>") → { id, label, make() → the
+--- PNG's path (drawn the first time), paint (its tile), w, h }.
+Notepaper.made = {}
+
+--- A made paper `item` put in group `group` of tab `tab_id`, and known by its id.
+function Notepaper.addMade(tab_id, group, item)
+    Notepaper.made[item.id] = item
+    Notepaper.addToTab(tab_id, group, item)
+end
+
 --- `item` ({ id, label, tile (a picture's path), … }) added to group `group` of tab `tab_id`
 --- (the group made when it isn't there); for things that aren't papers, such as planner books.
 function Notepaper.addToTab(tab_id, group, item)
@@ -100,11 +111,9 @@ end
 --- opts.create: a new drawing's window (items marked create_only, the planner books, too).
 function Notepaper.tabs(opts)
     opts = opts or {}
-    if opts.create then
-        -- (the planner books, in Planners: gzreader_planner)
-        local ok, Planner = pcall(require, "gzreader_planner")
-        if ok and type(Planner) == "table" and Planner.register then Planner.register() end
-    end
+    -- (the planners: the single pages as papers for any page; the books, only for a new drawing: gzreader_planner)
+    local ok, Planner = pcall(require, "gzreader_planner")
+    if ok and type(Planner) == "table" and Planner.register then Planner.register() end
     local out = {}
     for _i, t in ipairs(Notepaper.TABS) do
         local groups = {}
@@ -194,11 +203,17 @@ function Notepaper.get(id)
     if type(id) == "string" and id:sub(1, 4) == "own:" then
         for _i, p in ipairs(Notepaper.own()) do if p.id == id then return p end end
     end
+    if type(id) == "string" and id:sub(1, 4) == "tpl:" then
+        -- (a planner page: known once the planners are registered)
+        if not Notepaper.made[id] then pcall(function() require("gzreader_planner").register() end) end
+        return Notepaper.made[id]
+    end
 end
 
 --- Paper `p`'s picture file (nil for blank).
 function Notepaper.path(p)
     if not p then return nil end
+    if p.make then return p.make() end -- (a planner page: drawn the first time it's used)
     return p.path or (p.file and (Notepaper.DIR .. "/" .. p.file)) or nil
 end
 
@@ -277,6 +292,9 @@ function Notepaper.idOf(scene, el)
     end
     for _i, p in ipairs(Notepaper.own()) do
         if Notepaper.dataURL(p.id) == url then return p.id end
+    end
+    for id, p in pairs(Notepaper.made) do
+        if p.made_path and Notepaper.dataURL(id) == url then return id end
     end
 end
 

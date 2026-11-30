@@ -661,6 +661,38 @@ function Planner.tile(b, w, h, colour)
     return ok and pic or nil
 end
 
+--- Where single planner pages are made as papers (kept: a page's paper is its picture).
+function Planner.paperDir()
+    local dir = require("datastorage"):getSettingsDir() .. "/gzreader-notepaper-made"
+    require("libs/libkoreader-lfs").mkdir(dir)
+    return dir
+end
+
+--- Single page `b` as a paper: its PNG (made from its PDF the first time; a
+--- dated one for this month or year, made again when that changes), or nil.
+function Planner.paperFile(b, now)
+    local arg = b.choices and b.choices(now or os.date("*t"))[1].arg or nil
+    local key = type(arg) == "table" and ((arg.year or "") .. "-" .. (arg.month or ("q" .. tostring(arg.quarter)))) or tostring(arg or "")
+    local dir = Planner.paperDir()
+    local png = dir .. "/" .. b.id .. (key ~= "" and ("-" .. key) or "") .. ".png"
+    local lfs = require("libs/libkoreader-lfs")
+    if lfs.attributes(png, "mode") == "file" then return png end
+    local doc = Planner.make(b.id, arg)
+    local pdf = dir .. "/" .. b.id .. ".part.pdf"
+    if not (doc and doc:write(pdf)) then return nil end
+    local h = require("gzreader_pdfmarkup").open(pdf)
+    local ok = h and h.render(1, png, require("gzreader_notepaper").H)
+    if h then h.close() end
+    os.remove(pdf)
+    if not ok then
+        os.remove(png)
+        require("gzreader_log").warn("planner: a page not made as paper:", b.id)
+        return nil
+    end
+    require("gzreader_log").info("planner: page made as paper:", b.id)
+    return png
+end
+
 --- The books put in the Paper window's Planners tab, under Planner books (once;
 --- only for a new drawing: each makes a note of its own). Notepaper.tabs calls it.
 function Planner.register()
@@ -670,9 +702,24 @@ function Planner.register()
     -- (the single pages too, each in its own tab and group: gzreader_plannerpages.lua)
     Planner.loadPages()
     for _i, b in ipairs(Planner.BOOKS) do
-        Notepaper.addToTab(b.template and b.tab or "plan", b.template and b.group or _("Planner books"),
-            { id = "planner:" .. b.id, label = b.label, create_only = true,
-            paint = function(bb, x, y, w, h, colour) return Planner.paintTile(b, bb, x, y, w, h, colour) end })
+        local paint = function(bb, x, y, w, h, colour) return Planner.paintTile(b, bb, x, y, w, h, colour) end
+        if b.template and not b.many then
+            -- a single page: a paper like the others, for any page of a drawing (Memos keeps it as the
+            -- page's background); only a planner of several pages needs a PDF, for its links
+            local item = { id = "tpl:" .. b.id, label = b.label, paint = paint }
+            item.make = function()
+                local path = Planner.paperFile(b)
+                if path then
+                    item.made_path = path
+                    item.w, item.h = Notepaper.pngSize(path)
+                end
+                return path
+            end
+            Notepaper.addMade(b.tab, b.group, item)
+        else
+            Notepaper.addToTab(b.template and b.tab or "plan", b.template and b.group or _("Planner books"),
+                { id = "planner:" .. b.id, label = b.label, create_only = true, paint = paint })
+        end
     end
 end
 
