@@ -102,7 +102,7 @@ function Cards.parse(text)
             local whole = table.concat(body, "\n")
             if sec.title:match("%S") and whole:match("%S") then
                 local c = require("gzreader_flashdeck").card(sec.title, whole)
-                out[#out + 1] = { q = c.q, a = c.a, note = c.note, kind = c.kind }
+                out[#out + 1] = { q = c.q, a = c.a, note = c.note, kind = c.kind, choices = c.choices, answers = c.answers }
             end
             cur, in_answer = nil, false
             line = ""
@@ -111,7 +111,17 @@ function Cards.parse(text)
         local q = line:match("^%s*[Qq]%s*[:.]%s*(.-)%s*$")
         local a = line:match("^%s*[Aa]%s*[:.]%s*(.-)%s*$")
         local why = line:match("^%s*[Ww][Hh][Yy]%s*:%s*(.-)%s*$")
-        if why and cur and cur.a then
+        local wrong = line:match("^%s*[Ww][Rr][Oo][Nn][Gg]%s*:%s*(.-)%s*$")
+        if wrong and cur and cur.a then
+            -- (a quiz question's wrong answers, "Wrong: x | y | z": a multiple-choice question)
+            cur.choices = cur.choices or {}
+            for w in (wrong .. "|"):gmatch("([^|]*)|") do
+                w = w:gsub("^%s+", ""):gsub("%s+$", "")
+                if w ~= "" and w ~= cur.a then cur.choices[#cur.choices + 1] = w end
+            end
+            if #cur.choices == 0 then cur.choices = nil end
+            in_answer = false
+        elseif why and cur and cur.a then
             -- (the AI's "Why:" line: the card's note, why the answer is right)
             if why ~= "" then cur.note = cur.note and (cur.note .. "\n" .. why) or why end
             in_answer = false
@@ -145,7 +155,13 @@ function Cards.noteText(deck)
     for _i, c in ipairs(deck.cards) do
         out[#out + 1] = Blocks.sectionMarkdown((tostring(c.q):gsub("\n", " ")))
         out[#out + 1] = ""
-        out[#out + 1] = c.a
+        if c.choices and #c.choices > 0 then
+            -- (a multiple-choice question: a task list, the right answers ticked, as the fork writes one)
+            for _j, r in ipairs(c.answers or { c.a }) do out[#out + 1] = "- [x] " .. (tostring(r):gsub("\n", " ")) end
+            for _j, w in ipairs(c.choices) do out[#out + 1] = "- [ ] " .. (tostring(w):gsub("\n", " ")) end
+        else
+            out[#out + 1] = c.a
+        end
         out[#out + 1] = ""
         -- (why it's right: a callout, which Memos and the fork draw under the answer)
         if c.note and c.note:match("%S") then
@@ -177,14 +193,27 @@ Cards.SYSTEM = "You make flashcards for someone reading a book on an e-reader, t
     .. "Reply with only the cards, each as a line starting \"Q: \", the next line starting \"A: \" and the next starting \"Why: \", with a blank line between cards. "
     .. "No numbering, no Markdown, no other text."
 
---- The question for the service: { system, text, max_tokens, what }. Pure.
-function Cards.question(title, authors, part, text, count)
+Cards.QUIZ_SYSTEM = "You write multiple-choice quiz questions for someone reading a book on an e-reader, to check they remember it. "
+    .. "Each question is about the text you are given and nothing else: people, events, ideas, terms and why things happen, not trivia like page numbers. "
+    .. "Give the right answer and three wrong ones that sound likely but are clearly wrong to someone who read it, all short (a word, a name or a phrase) and alike in length and style. "
+    .. "Under them, explain in one short sentence why the answer is right, from the text. "
+    .. "Reply with only the questions, each as a line starting \"Q: \", the next line starting \"A: \" (the right answer), "
+    .. "the next starting \"Wrong: \" (the three wrong answers separated by \" | \") and the next starting \"Why: \", with a blank line between questions. "
+    .. "No numbering, no Markdown, no other text."
+
+--- The question for the service: { system, text, max_tokens, what } (`quiz`: multiple-choice
+--- questions, each with three wrong answers). Pure.
+function Cards.question(title, authors, part, text, count, quiz)
     local book = T("\"%1\"", tostring(title or ""))
     if type(authors) == "string" and authors:match("%S") then book = book .. " by " .. (authors:gsub("\n", ", ")) end
     local q = "The book: " .. book .. (part and part ~= "" and ("\nThe part: " .. part) or "") .. "\n\n"
         .. "The text:\n" .. text .. "\n\n"
-        .. "Write " .. tostring(count or Cards.COUNT) .. " flashcards about this text, in the language of the text."
-    return { system = Cards.SYSTEM, text = q, max_tokens = Cards.MAX_TOKENS, what = "flashcards", timeout = 90 }
+        .. "Write " .. tostring(count or Cards.COUNT) .. (quiz and " multiple-choice questions" or " flashcards")
+        .. " about this text, in the language of the text."
+    -- (more cards, longer answers: room for them, up to 20 questions with their wrong answers)
+    local per = quiz and 110 or 90
+    local tokens = math.max(Cards.MAX_TOKENS, (count or Cards.COUNT) * per + 200)
+    return { system = quiz and Cards.QUIZ_SYSTEM or Cards.SYSTEM, text = q, max_tokens = tokens, what = quiz and "quiz" or "flashcards", timeout = 120 }
 end
 
 --- The chapter you're in, as text: { text, part (its title), cut (true when
@@ -283,7 +312,9 @@ function Cards.allCards(file)
     for _i, d in ipairs(Cards.state().decks) do
         if not file or d.book == file then
             for _j, c in ipairs(d.cards or {}) do
-                out[#out + 1] = { q = c.q, a = c.a, note = c.note, kind = c.kind, key = Cards.cardKey(c), deck = d }
+                -- (a quiz question's own wrong answers: asked as multiple choice)
+                out[#out + 1] = { q = c.q, a = c.a, note = c.note, kind = c.kind, key = Cards.cardKey(c), deck = d,
+                    wrong = c.choices, answers = c.answers }
             end
         end
     end
@@ -324,16 +355,16 @@ end
 
 --- Ask for cards from `text`; show them to check; Save keeps them on the
 --- Kindle and as a note in Memos.
-function Cards.make(plugin, ui, text, part, count)
+function Cards.make(plugin, ui, text, part, count, quiz)
     local UIManager = require("ui/uimanager")
     local InfoMessage = require("ui/widget/infomessage")
     local AI = require("gzreader_ai")
     local props = ui.doc_props or {}
     local title = props.display_title or props.title
     local name = AI.name(AI.provider(plugin))
-    local waiting = InfoMessage:new{ text = T(_("Asking %1 for flashcards…"), name) }
+    local waiting = InfoMessage:new{ text = quiz and T(_("Asking %1 for quiz questions…"), name) or T(_("Asking %1 for flashcards…"), name) }
     UIManager:show(waiting)
-    AI.ask(plugin, Cards.question(title, props.authors, part, text, count), function(answer, why)
+    AI.ask(plugin, Cards.question(title, props.authors, part, text, count, quiz), function(answer, why)
         UIManager:close(waiting)
         local cards = answer and Cards.parse(answer) or {}
         if #cards == 0 then
@@ -341,8 +372,14 @@ function Cards.make(plugin, ui, text, part, count)
                 or T(_("%1 didn't answer: %2"), name, tostring(why or _("no answer"))) })
             return
         end
-        Log.info("flashcards:", #cards, "cards made")
-        local deck = { title = title, part = part, book = ui.document and ui.document.file, cards = cards }
+        -- (a quiz: only the questions that came with wrong answers)
+        if quiz then
+            local mc = {}
+            for _i, c in ipairs(cards) do if c.choices then mc[#mc + 1] = c end end
+            if #mc > 0 then cards = mc end
+        end
+        Log.info("flashcards:", #cards, quiz and "quiz questions made" or "cards made")
+        local deck = { title = title, part = part, book = ui.document and ui.document.file, cards = cards, quiz = quiz or nil }
         Cards.preview(plugin, deck)
     end)
 end
@@ -352,13 +389,25 @@ end
 function Cards.preview(plugin, deck)
     local Deck = require("gzreader_flashdeck")
     local v
+    local actions = {
+        { text = _("Cancel"), fn = function() v:onClose() end },
+        { text = _("Save"), primary = not deck.quiz, fn = function() v:onClose(); Cards.save(plugin, deck) end },
+    }
+    if deck.quiz then
+        -- (a quiz just made: saved, then taken)
+        actions[#actions + 1] = { text = _("Save and start"), primary = true, fn = function()
+            v:onClose()
+            Cards.save(plugin, deck)
+            local cards = {}
+            for _i, c in ipairs(Cards.allCards(deck.book)) do if c.deck == deck then cards[#cards + 1] = c end end
+            Cards.quiz(cards, deck.title, plugin)
+        end }
+    end
     v = Deck.showCards(deck.cards, {
-        title = T(_("%1 flashcards"), #deck.cards),
+        title = deck.quiz and (#deck.cards == 1 and _("1 quiz question") or T(_("%1 quiz questions"), #deck.cards))
+            or T(_("%1 flashcards"), #deck.cards),
         hint = _("An AI wrote these. They can be wrong."),
-        actions = {
-            { text = _("Cancel"), fn = function() v:onClose() end },
-            { text = _("Save"), primary = true, fn = function() v:onClose(); Cards.save(plugin, deck) end },
-        },
+        actions = actions,
     })
     return v
 end
@@ -385,8 +434,10 @@ function Cards.save(plugin, deck)
     return memos and "memos" or "kindle"
 end
 
---- Cards from the chapter you're in: asked first, with how much goes.
-function Cards.fromChapter(plugin, ui)
+--- Cards (`quiz`: multiple-choice questions) from the chapter you're in, `count` of them:
+--- asked first, with how much goes.
+function Cards.fromChapter(plugin, ui, count, quiz)
+    count = count or Cards.COUNT
     local UIManager = require("ui/uimanager")
     local InfoMessage = require("ui/widget/infomessage")
     local ch = Cards.chapter(ui)
@@ -397,11 +448,12 @@ function Cards.fromChapter(plugin, ui)
     local AI = require("gzreader_ai")
     local words = select(2, ch.text:gsub("%S+", ""))
     UIManager:show(require("ui/widget/confirmbox"):new{
-        text = T(_("Make %1 flashcards from %2?\n\nSent to %3: about %4 words of it%5, and the book's title and author."),
-            Cards.COUNT, ch.part and ("“" .. ch.part .. "”") or _("this chapter"), AI.name(AI.provider(plugin)), words,
+        text = T(quiz and _("Make a quiz of %1 questions from %2?\n\nSent to %3: about %4 words of it%5, and the book's title and author.")
+                or _("Make %1 flashcards from %2?\n\nSent to %3: about %4 words of it%5, and the book's title and author."),
+            count, ch.part and ("“" .. ch.part .. "”") or _("this chapter"), AI.name(AI.provider(plugin)), words,
             ch.cut and _(" (its start: the chapter is longer)") or ""),
-        ok_text = _("Make cards"),
-        ok_callback = function() Cards.make(plugin, ui, ch.text, ch.part, Cards.COUNT) end,
+        ok_text = quiz and _("Make the quiz") or _("Make cards"),
+        ok_callback = function() Cards.make(plugin, ui, ch.text, ch.part, count, quiz) end,
     })
     return true
 end
@@ -530,7 +582,46 @@ function Cards.available(plugin)
     return ok and AI.ready(plugin) == true
 end
 
---- The quick panel's Flashcards in a book: make cards, quiz this book's, quiz all.
+Cards.MAKE_COUNTS = { 5, 10, 15, 20 }
+
+--- How many to make (flashcards, or a quiz's questions): a row of 5, 10, 15 and 20, then
+--- done(count). `title`: what's asked.
+function Cards.pickCount(title, done)
+    local UIManager = require("ui/uimanager")
+    local dialog
+    local row = {}
+    for _i, n in ipairs(Cards.MAKE_COUNTS) do
+        row[#row + 1] = { text = tostring(n), callback = function() UIManager:close(dialog); done(n) end }
+    end
+    dialog = require("ui/widget/buttondialog"):new{ title = title, title_align = "center", buttons = {
+        row,
+        { { text = _("Cancel"), callback = function() UIManager:close(dialog) end } },
+    } }
+    -- (keyboard Kindles: a letter for each)
+    local keys = rawget(_G, "__ZEN_DIALOG_SHORTCUTS")
+    if keys then pcall(keys, dialog) end
+    UIManager:show(dialog)
+    return dialog
+end
+
+--- Without an AI key: where to add one.
+function Cards.needKey()
+    local UIManager = require("ui/uimanager")
+    UIManager:show(require("ui/widget/infomessage"):new{ timeout = 6,
+        text = _("Making flashcards and quizzes needs an AI service. Add your key in Settings → Accounts and services → AI (Claude, or an OpenAI-style service). Only the chapter's text and the book's title and author are sent.") })
+end
+
+--- Make (`quiz`: a quiz of multiple-choice questions) from the chapter you're in: how many,
+--- then asked to confirm; without an AI key, where to add one.
+function Cards.makeFrom(plugin, ui, quiz)
+    if not Cards.available(plugin) then return Cards.needKey() end
+    Cards.pickCount(quiz and _("How many quiz questions?") or _("How many flashcards?"), function(n)
+        Cards.fromChapter(plugin, ui, n, quiz)
+    end)
+end
+
+--- The quick panel's Flashcards in a book: make flashcards, make a quiz (each with how
+--- many), quiz this book's, quiz all, see this book's.
 function Cards.menu(plugin, ui)
     local UIManager = require("ui/uimanager")
     local now = os.time()
@@ -540,11 +631,13 @@ function Cards.menu(plugin, ui)
     local all = Cards.dueCards(Cards.allCards(nil), st.boxes, now)
     local dialog
     local rows = {}
-    if Cards.available(plugin) then
-        rows[#rows + 1] = { { text = _("Make cards from this chapter"), align = "left", callback = function()
-            UIManager:close(dialog); Cards.fromChapter(plugin, ui)
-        end } }
-    end
+    -- (offered without an AI key too: tapped, they say where to add one)
+    rows[#rows + 1] = { { text = _("Make new flashcards…"), align = "left", callback = function()
+        UIManager:close(dialog); Cards.makeFrom(plugin, ui, false)
+    end } }
+    rows[#rows + 1] = { { text = _("Make a new quiz…"), align = "left", callback = function()
+        UIManager:close(dialog); Cards.makeFrom(plugin, ui, true)
+    end } }
     local props = ui.doc_props or {}
     local book_cards = Cards.allCards(file)
     rows[#rows + 1] = { { text = T(_("Quiz me on this book (%1 due)"), #here), align = "left", enabled = #here > 0, callback = function()

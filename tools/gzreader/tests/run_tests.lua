@@ -15660,8 +15660,20 @@ print("Flashcards: cards made by the AI service, kept in Memos, and a quiz")
     -- the question
     local q = Cards.question("Moby-Dick", "Herman Melville", "Chapter 16", "Call me Ishmael.", 10)
     check(q.text:find('The book: "Moby-Dick" by Herman Melville\nThe part: Chapter 16\n\nThe text:\nCall me Ishmael.\n\nWrite 10 flashcards', 1, true)
-        and q.system:find('"Q: "', 1, true) and q.what == "flashcards" and q.timeout == 90, "the question: the book, the part, its text, how many")
+        and q.system:find('"Q: "', 1, true) and q.what == "flashcards" and q.timeout == 120, "the question: the book, the part, its text, how many")
     check(q.system:find('"Why: "', 1, true) and q.system:find("why the answer is right", 1, true), "…and a Why: line for each card, why its answer is right")
+    -- a quiz: multiple-choice questions, three wrong answers each
+    local qq = Cards.question("Moby-Dick", "Herman Melville", "Chapter 16", "Call me Ishmael.", 20, true)
+    check(qq.text:find("Write 20 multiple-choice questions", 1, true) and qq.system:find('"Wrong: "', 1, true) and qq.what == "quiz"
+        and qq.max_tokens >= 20 * 100, "a quiz: multiple-choice questions, a Wrong: line, room for 20")
+    local made = Cards.parse("Q: Who tells the story?\nA: Ishmael\nWrong: Ahab | Queequeg | Starbuck\nWhy: He says so in the first line.\n\nQ: No wrong ones?\nA: Yes")
+    check(#made == 2 and made[1].a == "Ishmael" and made[1].choices and #made[1].choices == 3 and made[1].choices[3] == "Starbuck"
+        and made[1].note == "He says so in the first line." and made[2].choices == nil, "a quiz's answer read: its wrong answers and its note")
+    local qtext = Cards.noteText({ title = "Moby-Dick", cards = { made[1] } })
+    check(qtext:find("- [x] Ishmael\n- [ ] Ahab\n- [ ] Queequeg\n- [ ] Starbuck", 1, true) and qtext:find("> [!NOTE]\n> He says so", 1, true),
+        "…kept as the fork's task list, the note a callout")
+    local back = Cards.parse(qtext)[1]
+    check(back.a == "Ishmael" and #back.choices == 3 and Cards.cardKey(back) == Cards.cardKey(made[1]), "…read back the same (its place in the boxes too)")
     -- the boxes
     local boxes, now = {}, 1000000
     check(Cards.due(boxes, "k", now), "a card never seen is due")
@@ -15717,26 +15729,33 @@ print("Flashcards: cards made by the AI service, kept in Memos, and a quiz")
     UIM.close = function(_s, w) w.closed = true end
     local function rowText(d) local t = {}; for _i, r in ipairs(d.buttons) do t[#t + 1] = r[1].text end; return table.concat(t, "|") end
     tile.run()
-    check(shown[1].kind == "buttondialog" and rowText(shown[1]) == "Quiz me on this book (2 due)|Quiz me on all my cards (3 due)|See this book's cards (2)",
-        "no AI key: the menu has the quizzes and this book's cards")
+    check(shown[1].kind == "buttondialog" and rowText(shown[1]) == "Make new flashcards…|Make a new quiz…|Quiz me on this book (2 due)|Quiz me on all my cards (3 due)|See this book's cards (2)",
+        "no AI key: the menu has making cards and a quiz, the quizzes and this book's cards")
+    shown[1].buttons[2][1].callback()
+    check(shown[#shown].kind == "infomessage" and shown[#shown].text:find("Settings → Accounts and services → AI", 1, true),
+        "…making one without a key says where to add one")
     AI.settings(plugin).claude.key = "sk-example"
     shown = {}
     tile.run()
-    check(rowText(shown[1]) == "Make cards from this chapter|Quiz me on this book (2 due)|Quiz me on all my cards (3 due)|See this book's cards (2)",
-        "an AI key: Make cards from this chapter first")
+    check(rowText(shown[1]) == "Make new flashcards…|Make a new quiz…|Quiz me on this book (2 due)|Quiz me on all my cards (3 due)|See this book's cards (2)",
+        "an AI key: the same menu")
     -- the book's cards, the cards just made and the quiz: the Notes tab's deck and quiz screens (gzreader_flashdeck.lua)
     local Deck = require("gzreader_flashdeck")
     local was_showCards, was_dquiz = Deck.showCards, Deck.quiz
     local on_deck, on_quiz
     Deck.showCards = function(c, o) on_deck = { cards = c, o = o, onClose = function(v) v.closed = true end }; return on_deck end
     Deck.quiz = function(c, o) on_quiz = { cards = c, o = o } end
-    shown[1].buttons[4][1].callback()
+    shown[1].buttons[5][1].callback()
     check(on_deck and #on_deck.cards == 2 and on_deck.o.title == "Moby-Dick" and on_deck.o.on_mark and not on_deck.o.actions,
         "See this book's cards: the deck screen, its Quiz me moving cards in the boxes")
     -- making cards from the chapter: asked first with how much goes, then the cards to check, then saved
     local asked, answer
     AI.ask = function(_p, question, cb) asked, answer = question, cb end
     shown[1].buttons[1][1].callback()
+    local picker = shown[#shown]
+    check(picker.kind == "buttondialog" and picker.title == "How many flashcards?" and #picker.buttons[1] == 4 and picker.buttons[1][2].text == "10",
+        "Make new flashcards: how many first (5, 10, 15, 20)")
+    picker.buttons[1][2].callback()
     local confirm = shown[#shown]
     check(confirm.kind == "confirmbox" and confirm.text:find("Make 10 flashcards from “Loomings”?", 1, true) and confirm.text:find("Sent to Claude: about", 1, true)
         and confirm.text:find("(its start: the chapter is longer)", 1, true) and asked == nil, "Make cards: asked first, saying what goes and to whom")
@@ -15763,6 +15782,28 @@ print("Flashcards: cards made by the AI service, kept in Memos, and a quiz")
     require("gzreader_memos").isConnected = was_conn
     answer(nil, "it took too long")
     check(shown[#shown].text == "Claude didn't answer: it took too long", "no answer: said why")
+    -- making a quiz: how many, asked first, then the questions to check; Save and start
+    shown = {}
+    tile.run()
+    shown[1].buttons[2][1].callback()
+    local qpick = shown[#shown]
+    check(qpick.title == "How many quiz questions?", "Make a new quiz: how many first")
+    qpick.buttons[1][3].callback()
+    local qconfirm = shown[#shown]
+    check(qconfirm.kind == "confirmbox" and qconfirm.text:find("Make a quiz of 15 questions from “Loomings”?", 1, true) and qconfirm.ok_text == "Make the quiz",
+        "…then asked, saying what goes")
+    qconfirm.ok_callback()
+    check(asked.what == "quiz" and asked.text:find("Write 15 multiple-choice questions", 1, true), "…15 multiple-choice questions asked for")
+    require("gzreader_memos").isConnected = function() return false end
+    answer("Q: Who tells the story?\nA: Ishmael\nWrong: Ahab | Queequeg | Starbuck\nWhy: The first line.\n\nQ: Bad one\nA: no choices")
+    local qprev = on_deck
+    check(qprev.o.title == "1 quiz question", "only the questions with wrong answers kept")
+    check(qprev.o.actions[3] and qprev.o.actions[3].text == "Save and start", "…Cancel, Save, or Save and start")
+    on_quiz = nil
+    qprev.o.actions[3].fn()
+    check(on_quiz and #on_quiz.cards == 1 and on_quiz.cards[1].wrong and #on_quiz.cards[1].wrong == 3 and on_quiz.cards[1].q == "Who tells the story?",
+        "Save and start: the quiz on them, multiple choice with their own wrong answers")
+    require("gzreader_memos").isConnected = was_conn
     -- the quiz: the Notes tab's quiz screen; each card answered moves in the boxes, kept at the end
     shown = {}
     local qcards = { { q = "Q one", a = "A one", key = "k1", note = "Because." }, { q = "Q two", a = "A two", key = "k2" } }
