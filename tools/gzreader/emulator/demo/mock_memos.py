@@ -24,6 +24,9 @@ A new note's `attachments: [{name}]`: attachments sent before without a note bec
   GET   /api/immich/albums       [{id, name, photoCount, thumbnailPhotoId}]
   GET   /api/immich/photos       ?album=&next= -> {photos: [{id, fileName, mimeType, takenAt, width, height}], next ("p:2")}
   GET   /api/immich/photos/<id>/thumbnail | /preview  (a small JPEG)
+Comments: a memo created with "parent" (newer Memos and the fork) is a comment, listed with the notes unless the
+filter has `parent == null`; `parent == "memos/…"` lists a note's comments. Before 26.10:
+  POST/GET /api/v1/memos/<id>/comments.
 --flashcards: the fork's flashcard quiz with text generation set up (without it: 404, as a stock Memos):
   POST  /api/flashcards/choices  {memo} -> {cards: [{question, answer, wrong: [3]}]}: the note's cards (Q:/A: lines or
                                  folded sections), each with the deck's other answers as its wrong ones (and "None of
@@ -237,6 +240,28 @@ def add(content, visibility="PRIVATE", pinned=False, ago=timedelta(0), place=Non
 FLASHCARDS = "--flashcards" in sys.argv
 
 
+def split_answer(text):
+    """A card's answer and its note, as the fork's splitFlashcardAnswer (callouts at the top level, simply)."""
+    lines, kept, notes, i = text.split("\n"), [], [], 0
+    while i < len(lines):
+        m = re.match(r"^\s*>\s*\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\][+-]?\s*(.*)$", lines[i], re.I)
+        if m:
+            body = [m.group(2).strip()] if m.group(2).strip() else []
+            while i + 1 < len(lines) and re.match(r"^\s*>", lines[i + 1]):
+                body.append(re.sub(r"^\s*>\s?", "", lines[i + 1]))
+                i += 1
+            if "\n".join(body).strip():
+                notes.append("\n".join(body).strip())
+        else:
+            kept.append(lines[i])
+        i += 1
+    if notes:
+        answer = re.sub(r"\n{3,}", "\n\n", "\n".join(kept)).strip()
+        return (answer, "\n\n".join(notes)) if answer else ("\n\n".join(notes), "")
+    parts = text.strip().split("\n\n", 1)
+    return parts[0].strip(), (parts[1].strip() if len(parts) > 1 else "")
+
+
 def flashcards_of(content):
     """The cards of a #flashcards note, as the fork reads them (server/api/flashcards.go), simply."""
     lines, cards, i = (content or "").replace("\r\n", "\n").split("\n"), [], 0
@@ -350,6 +375,14 @@ def matcher(f):
             continue
         if part == "space == null" and SPACES:
             tests.append(lambda m: not m.get("space"))
+            continue
+        mm = re.fullmatch(r'parent == "((?:[^"\\]|\\.)*)"', part)
+        if mm:  # (a note's comments: newer Memos and the fork)
+            par = json.loads('"%s"' % mm.group(1))
+            tests.append(lambda m, par=par: m.get("parent") == par)
+            continue
+        if part == "parent == null":
+            tests.append(lambda m: not m.get("parent"))
             continue
         if part == "has_task_list":
             tests.append(lambda m: m["property"]["hasTaskList"])
@@ -584,6 +617,9 @@ class H(BaseHTTPRequestHandler):
         if one:
             m = next((x for x in STATE["memos"] if x["name"] == one.group(1)), None)
             return self.send(200, m) if m else self.send(404, {"code": 5, "message": "memo not found"})
+        mc = re.fullmatch(r"/memos/([^/]+)/comments", p)
+        if mc:  # (Memos before 26.10)
+            return self.send(200, {"memos": [m for m in STATE["memos"] if m.get("parent") == "memos/" + mc.group(1)]})
         if p == "/memos":
             ok = matcher(q.get("filter"))
             if ok is None:
@@ -640,10 +676,11 @@ class H(BaseHTTPRequestHandler):
                 return self.send(404, {"message": "memo not found"})
             cards = flashcards_of(memo["content"])
             out = []
-            for k, (q, a) in enumerate(cards):
-                others = [b for (_q, b) in cards if b != a][:3]
+            cards = [(q,) + split_answer(a) for (q, a) in cards]
+            for k, (q, a, note) in enumerate(cards):
+                others = [b for (_q, b, _n) in cards if b != a][:3]
                 others += ["None of these", "All of these", "Neither"][:3 - len(others)]
-                out.append({"question": q, "answer": a, "wrong": others})
+                out.append({"question": q, "answer": a, "note": note, "wrong": others})
             return self.send(200, {"cards": out})
         p = self.api(u.path)
         if p is None:
@@ -678,13 +715,27 @@ class H(BaseHTTPRequestHandler):
                     for a in linked:
                         STATE["loose"][a["name"]] = a
                     return self.send(400, {"code": 9, "message": "managed image attachment %s must be bound to the memo" % uid})
+            parent = b.get("parent") or None
+            if parent and not any(x["name"] == parent for x in STATE["memos"]):
+                return self.send(404, {"code": 5, "message": "parent memo not found"})
             m = add(b.get("content") or "", visibility=vis, space=space)
+            if parent:  # (a comment: newer Memos and the fork list it with the notes, its parent set)
+                m["parent"] = parent
             loc = b.get("location")
             if isinstance(loc, dict):  # (a journal entry's place: Memos keeps it as the note's location)
                 m["location"] = {"placeholder": str(loc.get("placeholder", "")), "latitude": loc.get("latitude"), "longitude": loc.get("longitude")}
             for a in linked:
                 a["memo"] = m["name"]
                 m["attachments"].insert(0, a)
+            return self.send(200, m)
+        mc = re.fullmatch(r"/memos/([^/]+)/comments", p)
+        if mc:  # (Memos before 26.10: a note's comments address)
+            parent = "memos/" + mc.group(1)
+            if not any(x["name"] == parent for x in STATE["memos"]):
+                return self.send(404, {"code": 5, "message": "memo not found"})
+            b = self.body()
+            m = add(b.get("content") or "", visibility=b.get("visibility") or "PRIVATE")
+            m["parent"] = parent
             return self.send(200, m)
         if p == "/attachments:upload":
             b = self.body()

@@ -25,7 +25,7 @@ end
 local function shown(w) return table.concat(texts(w and w[1]), "|") end
 local DECK = table.concat({
     "#flashcards", "**Flashcards: Spanish verbs** \u{00B7} Lesson 3", "",
-    "<details>", "<summary>to eat</summary>", "", "comer", "", "</details>", "",
+    "<details>", "<summary>to eat</summary>", "", "comer", "", "> [!TIP]", "> Regular -er verbs end in -er.", "", "</details>", "",
     "<details>", "<summary>to drink</summary>", "", "beber", "", "</details>", "",
     "Q: to live", "A: vivir",
 }, "\n")
@@ -66,7 +66,8 @@ end, after = 3 })
 add({ shot = "2-deck-answer", after = 1 })
 add({ fn = function(E)
     local t = shown(deck())
-    check(t:find("ANSWER", 1, true) and t:find("comer", 1, true), "turned over: its answer")
+    check(t:find("ANSWER", 1, true) and t:find("comer", 1, true) and t:find("Tip", 1, true) and t:find("Regular -er verbs", 1, true)
+        and not t:find("[!TIP]", 1, true), "turned over: its answer, and its note as a Tip (not \"> [!TIP]\")")
     if keys then E.key("Right") else deck():onSwipe(nil, { direction = "west" }) end
 end, after = 3 })
 add({ fn = function(E)
@@ -112,6 +113,8 @@ add({ fn = function(E)
     local t = shown(q)
     check(t:find("Not quite.", 1, true) and t:find("Right answer", 1, true) and t:find("Your answer", 1, true),
         "a wrong pick: the right answer marked, and yours")
+    local first = q.state.queue[q.state.at].card
+    check(first.note == nil or t:find(first.note, 1, true), "…and the card's note once answered")
     check(#q.state.queue == 4, "the missed card will come round once more")
     if keys then E.key("Press") else q:onPress() end
 end, after = 3 })
@@ -127,9 +130,44 @@ add({ fn = function(E)
 end, after = 3 })
 add({ shot = "7-quiz-end", after = 1 })
 add({ fn = function(E)
-    local t = shown(quiz())
-    check(t:find("You got 2 of 3 right the first time.", 1, true), "the end: 2 of 3 right the first time")
-    quiz():onClose()
+    local q = quiz()
+    local t = shown(q)
+    E.say("end texts", t)
+    check(t:find("You got 2 of 3 right the first time.", 1, true) and t:find("67%", 1, true) and t:find("MISSED 1", 1, true),
+        "the end: 2 of 3 right the first time, the cards missed")
+    check(t:find("Your answer: ", 1, true) and q:canSave(), "…your answer and the right one; it can be saved")
+    q:onSave()
+end, after = 8 })
+add({ shot = "7b-quiz-saved", after = 1 })
+add({ fn = function(E)
+    local q = quiz()
+    check(shown(q):find("Saved to the deck", 1, true), "Save to the deck: saved")
+    local p = plugin()
+    local list = require("gzreader_memos"):new(p.store.memos):comments(note.name)
+    E.say("comments", list and #list, list and list[1] and list[1].content)
+    check(list and #list == 1 and list[1].content:find("**Quiz \u{00B7} 2/3** (67%)", 1, true) and list[1].content:find("<summary>Missed 1</summary>", 1, true),
+        "…as a comment on the note in Memos, in the fork's format")
+    local Notes = require("gzreader_notes")
+    local on_board = false
+    for _i, n in ipairs(Notes.notes or {}) do if n.parent then on_board = true end end
+    check(not on_board, "the comment isn't a note on the board")
+    q:onMissed()
+end, after = 3 })
+add({ fn = function(E)
+    local q = quiz()
+    check(q.state.total == 1 and not q:canSave(), "Quiz the 1 I missed: that card alone (not saved: not the whole deck)")
+    q:onClose()
+    -- a second quiz saved (a perfect one): the line of scores has two points
+    require("gzreader_flashdeck").saveResult(plugin(), E.memo, { right = 3, total = 3, seconds = 42, missed = {} })
+    local d = deck()
+    d.results = require("gzreader_flashdeck").keptResults(E.memo.name)
+    d:refresh()
+end, after = 3 })
+add({ shot = "7c-deck-scores", after = 1 })
+add({ fn = function(E)
+    local t = shown(deck())
+    check(t:find("Last quiz 3 of 3", 1, true) and t:find("2 quizzes \u{00B7} best 100%", 1, true),
+        "the deck: your last quiz, how many and the best")
     -- a stock Memos: no answer choices (and none kept for an edited deck)
     local Memos = require("gzreader_memos")
     Memos.flashcardChoices = function() return false, "lacks" end

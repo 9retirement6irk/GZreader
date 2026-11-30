@@ -7,14 +7,16 @@ You need an AI key ([how](Setup-Page-and-Connections#ai)).
 - **From a chapter**: in a book, quick panel → **Flashcards** → **Make cards from this chapter**. Ten cards are made.
 - **From selected text**: select text, then **Flashcards (AI)** in the selection menu (under **More**). Five cards are made.
 
-Check the cards, then **Save**. They're kept on the device and, with Memos connected, as a private note tagged `#flashcards`. In Memos each card is a folded section: tap the question to see the answer. Cards come from an AI and can be wrong.
+Check the cards (they open as a deck, below), then **Save**. Each has a short answer and a note saying why it's right. They're kept on the device and, with Memos connected, as a private note tagged `#flashcards`. In Memos each card is a folded section with the note as a callout (`> [!NOTE]`) under the answer. Cards come from an AI and can be wrong.
 
 ## The quiz
 
-Quick panel → **Flashcards** → **Quiz me on this book** or **Quiz me on all my cards**:
+Quick panel → **Flashcards** → **Quiz me on this book** or **Quiz me on all my cards** (or **See this book's cards** to flip through them). The quiz looks the same as in Notes:
 
-1. Read the question and tap **Show answer**.
+1. Read the question and tap **Show answer** (its note shows too).
 2. Tap **Got it** or **Again**.
+
+At the end: your score, how long it took and the cards you missed, with **Quiz the N I missed**, **Quiz again** and **Save to the deck** (one result on each deck's note in Memos; "Save to the 2 decks" when the quiz mixed two). The note is found by its questions, so edits in Memos are fine.
 
 Cards you know come back after 1, 3, 7 and 14 days; ones you miss come back sooner. The quiz works without Wi‑Fi.
 
@@ -22,7 +24,10 @@ Cards you know come back after 1, 3, 7 and 14 days; ones you miss come back soon
 
 Any Memos note tagged `#flashcards` opens in **Notes** as a deck, including ones you made or imported in Memos (cards as folded sections, or `Q:` and `A:` lines).
 
+- **A card's note** (why the answer is right): a callout in its answer (`> [!NOTE]`, TIP, IMPORTANT, WARNING or CAUTION), or else what follows the answer's first paragraph. It shows under the answer, and in the quiz only after you answer.
 - Tap the card to turn it over. ‹ ›, a swipe or the page buttons go to the next or previous card.
 - ⋮ → **Show as a note** shows the note itself.
 - **Quiz me** asks every card in a random order; one you miss comes back once more. If your Memos has the fork's text generation set up, you pick from four answers (its AI writes the wrong ones, kept on the device for next time). Otherwise tap **Show answer**, then **Got it** or **Again**.
-- Only the note's name is sent to Memos; this quiz doesn't change the review days above.
+- At the end: your score, how long it took, last time's score and the cards you missed (your answer, the right one, its note), with **Quiz the N I missed**, **Quiz again** and **Save to the deck**: a private comment on the note, as the fork saves one (sent with the next sync). Only a quiz on the whole deck is saved.
+- Under the deck: your last quiz, your best, a line of your recent scores, and **Quiz the cards I keep missing** (missed in two of your last five).
+- Only the note's name is sent to Memos for the answer choices; this quiz doesn't change the review days above. Saved results don't show as notes.

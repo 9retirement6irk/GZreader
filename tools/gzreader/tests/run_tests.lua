@@ -15890,6 +15890,22 @@ print("Flashcards: cards made by the AI service, kept in Memos, and a quiz")
         .. "<details open>\n<summary>Empty?</summary>\n\n</details>\nQ: Why salt?\nA: Against precomputed hashes.")
     check(#mixed == 2 and mixed[1].q == "Fish & chips?" and mixed[1].a == "Food.\nHot." and mixed[2].q == "Why salt?",
         "…and a deck edited in Memos: sections (the summary on the same line, an empty one left out) and Q:/A: lines together")
+    -- why it's right: the AI's "Why:" line, kept as a callout in Memos and read back as the card's note
+    local why = Cards.parse("Q: Who owns the Pequod?\nA: Peleg and Bildad\nWhy: Quaker captains, now its owners.\n\nQ: Plain?\nA: Yes.")
+    check(#why == 2 and why[1].a == "Peleg and Bildad" and why[1].note == "Quaker captains, now its owners." and why[2].note == nil,
+        "a card's Why: line is its note, not part of its answer")
+    local wnote = Cards.noteText({ title = "Moby-Dick", cards = why })
+    check(wnote:find("<summary>Who owns the Pequod?</summary>\n\nPeleg and Bildad\n\n> [!NOTE]\n> Quaker captains, now its owners.\n\n</details>", 1, true)
+        and not wnote:find("<summary>Plain?</summary>\n\nYes.\n\n>", 1, true),
+        "…written in Memos as a callout under the answer (the fork draws it as the card's note)")
+    local wback = Cards.parse(wnote)
+    check(wback[1].a == "Peleg and Bildad" and wback[1].note == "Quaker captains, now its owners." and wback[1].kind == "note" and wback[2].a == "Yes.",
+        "…and read back as the note, not shown as \"> [!NOTE]\" in the answer")
+    local tipped = Cards.parse("#flashcards\n<details>\n<summary>Q?</summary>\n\nThe answer.\n\n> [!TIP] Remember\n> the rhyme\n\n</details>\n"
+        .. "<details>\n<summary>Two?</summary>\n\nFirst paragraph.\n\nWhat follows it.\n\n</details>")
+    check(tipped[1].a == "The answer." and tipped[1].note == "Remember\nthe rhyme" and tipped[1].kind == "tip"
+        and tipped[2].a == "First paragraph." and tipped[2].note == "What follows it." and tipped[2].kind == nil,
+        "…a deck edited in Memos: any callout kind (its title too), or what follows the first paragraph, as the fork reads it")
     local amp = Cards.noteText({ title = "T", cards = { { q = "A < B & C?", a = "Yes" } } })
     check(amp:find("<summary>A &lt; B &amp; C?</summary>", 1, true) and Cards.parse(amp)[1].q == "A < B & C?",
         "…a question with < or & in it kept as written")
@@ -15897,6 +15913,7 @@ print("Flashcards: cards made by the AI service, kept in Memos, and a quiz")
     local q = Cards.question("Moby-Dick", "Herman Melville", "Chapter 16", "Call me Ishmael.", 10)
     check(q.text:find('The book: "Moby-Dick" by Herman Melville\nThe part: Chapter 16\n\nThe text:\nCall me Ishmael.\n\nWrite 10 flashcards', 1, true)
         and q.system:find('"Q: "', 1, true) and q.what == "flashcards" and q.timeout == 90, "the question: the book, the part, its text, how many")
+    check(q.system:find('"Why: "', 1, true) and q.system:find("why the answer is right", 1, true), "…and a Why: line for each card, why its answer is right")
     -- the boxes
     local boxes, now = {}, 1000000
     check(Cards.due(boxes, "k", now), "a card never seen is due")
@@ -15952,11 +15969,22 @@ print("Flashcards: cards made by the AI service, kept in Memos, and a quiz")
     UIM.close = function(_s, w) w.closed = true end
     local function rowText(d) local t = {}; for _i, r in ipairs(d.buttons) do t[#t + 1] = r[1].text end; return table.concat(t, "|") end
     tile.run()
-    check(shown[1].kind == "buttondialog" and rowText(shown[1]) == "Quiz me on this book (2 due)|Quiz me on all my cards (3 due)", "no AI key: the menu has the quizzes only")
+    check(shown[1].kind == "buttondialog" and rowText(shown[1]) == "Quiz me on this book (2 due)|Quiz me on all my cards (3 due)|See this book's cards (2)",
+        "no AI key: the menu has the quizzes and this book's cards")
     AI.settings(plugin).claude.key = "sk-example"
     shown = {}
     tile.run()
-    check(rowText(shown[1]) == "Make cards from this chapter|Quiz me on this book (2 due)|Quiz me on all my cards (3 due)", "an AI key: Make cards from this chapter first")
+    check(rowText(shown[1]) == "Make cards from this chapter|Quiz me on this book (2 due)|Quiz me on all my cards (3 due)|See this book's cards (2)",
+        "an AI key: Make cards from this chapter first")
+    -- the book's cards, the cards just made and the quiz: the Notes tab's deck and quiz screens (gzreader_flashdeck.lua)
+    local Deck = require("gzreader_flashdeck")
+    local was_showCards, was_dquiz = Deck.showCards, Deck.quiz
+    local on_deck, on_quiz
+    Deck.showCards = function(c, o) on_deck = { cards = c, o = o, onClose = function(v) v.closed = true end }; return on_deck end
+    Deck.quiz = function(c, o) on_quiz = { cards = c, o = o } end
+    shown[1].buttons[4][1].callback()
+    check(on_deck and #on_deck.cards == 2 and on_deck.o.title == "Moby-Dick" and on_deck.o.on_mark and not on_deck.o.actions,
+        "See this book's cards: the deck screen, its Quiz me moving cards in the boxes")
     -- making cards from the chapter: asked first with how much goes, then the cards to check, then saved
     local asked, answer
     AI.ask = function(_p, question, cb) asked, answer = question, cb end
@@ -15967,12 +15995,13 @@ print("Flashcards: cards made by the AI service, kept in Memos, and a quiz")
     confirm.ok_callback()
     check(asked and asked.text:find("The part: Loomings", 1, true) and asked.text:find("Call me Ishmael.", 1, true), "…then the chapter is sent")
     answer("Q: Who tells the story?\nA: Ishmael.\n\nQ: Where does he go?\nA: To sea.")
-    local preview = shown[#shown]
-    check(preview.kind == "textviewer" and preview.title == "2 flashcards" and preview.text:find("1. Who tells the story?\nIshmael.", 1, true)
-        and preview.text:find("An AI wrote these", 1, true), "the cards to check before they're kept")
+    local preview = on_deck
+    check(preview.o.title == "2 flashcards" and preview.cards[1].q == "Who tells the story?" and preview.o.hint:find("An AI wrote these", 1, true)
+        and preview.o.actions[1].text == "Cancel" and preview.o.actions[2].text == "Save", "the cards to check before they're kept, on the deck screen: Cancel or Save")
     local was_conn = require("gzreader_memos").isConnected
     require("gzreader_memos").isConnected = function() return false end
-    preview.buttons_table[1][2].callback()
+    preview.o.actions[2].fn()
+    check(preview.closed, "…Save closes it")
     check(#Cards.allCards(nil) == 5 and shown[#shown].text:find("2 cards saved on this Kindle", 1, true), "Save, Memos not connected: kept on the Kindle, said so")
     require("gzreader_memos").isConnected = function() return true end
     local Notes = require("gzreader_notes")
@@ -15986,21 +16015,46 @@ print("Flashcards: cards made by the AI service, kept in Memos, and a quiz")
     require("gzreader_memos").isConnected = was_conn
     answer(nil, "it took too long")
     check(shown[#shown].text == "Claude didn't answer: it took too long", "no answer: said why")
-    -- the quiz: a card, its answer, Again puts it back, Got it moves on
+    -- the quiz: the Notes tab's quiz screen; each card answered moves in the boxes, kept at the end
     shown = {}
-    local qcards = { { q = "Q one", a = "A one", key = "k1" }, { q = "Q two", a = "A two", key = "k2" } }
-    Cards.quiz(qcards)
-    local front = shown[#shown]
-    check(front.title == "Card 1 of 2" and front.text == "Q one" and front.buttons_table[1][2].text == "Show answer", "the quiz: the first question, large")
-    front.buttons_table[1][2].callback()
-    local back = shown[#shown]
-    check(back.text == "Q one\n\n\u{2014}\n\nA one" and back.buttons_table[1][1].text == "Again" and back.buttons_table[1][2].text == "Got it", "…its answer, then Again or Got it")
-    back.buttons_table[1][1].callback()
-    check(Cards.state().boxes.k1.box == 1 and shown[#shown].text == "Q two", "Again: the first box, and on to the next card")
-    shown[#shown].buttons_table[1][2].callback(); shown[#shown].buttons_table[1][2].callback()
-    check(Cards.state().boxes.k2.box == 1 and shown[#shown].text == "Q one", "Got it: up a box; the card missed comes back before the end")
-    shown[#shown].buttons_table[1][2].callback(); shown[#shown].buttons_table[1][2].callback()
-    check(shown[#shown].text == "Done: 1 of 2 right the first time.", "the end: how many were right the first time")
+    local qcards = { { q = "Q one", a = "A one", key = "k1", note = "Because." }, { q = "Q two", a = "A two", key = "k2" } }
+    check(Cards.quiz(qcards, "Moby-Dick", plugin) and on_quiz and on_quiz.cards == qcards and on_quiz.o.deck_name == "Moby-Dick", "the quiz: the deck's quiz screen")
+    on_quiz.o.on_mark(qcards[1], false)
+    check(Cards.state().boxes.k1.box == 1, "Again: the first box")
+    on_quiz.o.on_mark(qcards[2], true)
+    check(Cards.state().boxes.k2.box == 1, "Got it: up a box")
+    local was_save, saved_n = Cards.saveState, 0
+    Cards.saveState = function() saved_n = saved_n + 1 end
+    on_quiz.o.on_done({ total = 2, right = 1 })
+    Cards.saveState = was_save
+    check(saved_n == 1, "…kept when the quiz ends (or stops)")
+    -- Save to the deck for a book's quiz: a result for each deck its cards came from
+    local dA, dB, dLocal = { title = "A", memos = true }, { title = "B" }, { title = "L", memos = false }
+    local cA1, cA2 = { q = "A one", a = "1", deck = dA }, { q = "A two", a = "2", deck = dA }
+    local cB1, cL1 = { q = "B one", a = "3", deck = dB }, { q = "L one", a = "4", deck = dLocal }
+    local tA1, tB1 = { id = 1, card = cA1 }, { id = 3, card = cB1 }
+    local qstate = { total = 4, seconds = 80, queue = { tA1, { id = 2, card = cA2 }, tB1, { id = 4, card = cL1 }, tA1, tB1 },
+        missed = { { q = "A one", a = "1", picked = "9", card = cA1 }, { q = "B one", a = "3", card = cB1 } } }
+    local per = Cards.resultsByDeck(qstate)
+    check(#per == 2 and per[1].deck == dA and per[1].total == 2 and per[1].right == 1 and per[1].seconds == 40 and #per[1].missed == 1
+        and per[2].deck == dB and per[2].total == 1 and per[2].right == 0 and per[1].questions[2] == "A two",
+        "a book quiz mixing decks: a result for each deck in Memos (a card asked again counted once; the time shared out)")
+    check(per[1].missed[1].picked == "9", "…with what you picked")
+    check(on_quiz.o.save_to and on_quiz.o.save_to.can and on_quiz.o.save_to.label, "the book's quiz offers Save to the deck")
+    local was_conn2, was_enq, was_soon = require("gzreader_memos").isConnected, Notes.enqueue, Notes.sendSoon
+    local q_ops = {}
+    Notes.enqueue = function(_p, op) q_ops[#q_ops + 1] = op; return op end
+    Notes.sendSoon = function() end
+    require("gzreader_memos").isConnected = function() return true end
+    local st_to = Cards.saveTo(plugin)
+    check(st_to.can(qstate) and st_to.label(qstate) == "Save to the 2 decks" and st_to.label(qstate, true) == "Saved to 2 decks", "…\"Save to the 2 decks\"")
+    check(st_to.save(qstate) and #q_ops == 2 and q_ops[1].op == "comment" and q_ops[1].questions[1] == "A one" and not q_ops[1].parent
+        and q_ops[1].content:find("**Quiz \u{00B7} 1/2** (50%) \u{00B7} 0:40", 1, true) and q_ops[1].content:find("~~9~~", 1, true),
+        "…a comment queued for each, in the fork's format, its note found by its questions when sent")
+    require("gzreader_memos").isConnected = function() return false end
+    check(not st_to.can(qstate), "Memos not connected: no Save")
+    require("gzreader_memos").isConnected, Notes.enqueue, Notes.sendSoon = was_conn2, was_enq, was_soon
+    Deck.showCards, Deck.quiz = was_showCards, was_dquiz
     check(Cards.quiz({}) == false and shown[#shown].text:find("No cards are due", 1, true), "nothing due: said so")
     -- the selection menu
     local added_btn = {}
