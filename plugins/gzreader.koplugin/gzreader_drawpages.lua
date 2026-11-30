@@ -209,6 +209,13 @@ function Pages.showPages(ds)
             grid:refresh()
         end,
         actions = function()
+            -- (writing on a PDF: its pages stay as the PDF has them; a page added is a drawing of its own, at the end)
+            if ds.sheet then
+                return { { { text = _("Open"), callback = open },
+                    { text = "+ " .. _("Add a page at the end"), callback = function()
+                        ds:newPage(#ds.pages); sel = #ds.pages; redraw()
+                    end } } }
+            end
             return {
                 { { text = _("Open"), callback = open },
                   { text = "+ " .. _("Add after"), callback = function()

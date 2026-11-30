@@ -635,6 +635,30 @@ function Notes.drawingWidget(plugin, att, max_w, max_h, on_ready)
 end
 
 --- Over each sheet of a note with several: "Page 2 of 3" (keyboard Kindles: and the key that opens it).
+--- Note `m`'s own drawings: its drawings without the writing on its PDFs
+--- (gzreader_pdfmarkup: those open on their PDF, as the Memos fork shows them).
+function Notes.ownDrawings(m)
+    local PdfMarkup = require("gzreader_pdfmarkup")
+    local out = {}
+    for _i, a in ipairs(Notes.drawings(m)) do
+        if not PdfMarkup.isWriting(a, m.attachments) then out[#out + 1] = a end
+    end
+    return out
+end
+
+--- The PDF of note `m` that drawing `a` is writing on, and its page; nil when it isn't.
+function Notes.writingOf(m, a)
+    local PdfMarkup = require("gzreader_pdfmarkup")
+    if type(a) ~= "table" or a.link then return nil end
+    for _i, pdf in ipairs(m and m.attachments or {}) do
+        if pdf ~= a and PdfMarkup.isPdf(pdf) and not pdf.link then
+            local n = PdfMarkup.pageOf(pdf.filename, a.filename)
+            if n then return pdf, n end
+        end
+    end
+    return nil
+end
+
 function Notes.pageCaption(i, n, key)
     local text = T(_("Page %1 of %2"), i, n)
     return key and (text .. "  \u{00B7}  " .. T(_("%1 opens it"), key)) or text
@@ -645,7 +669,7 @@ end
 --- the note's first drawing gone, or a first drawing added), and shown here
 --- at once.
 function Notes.saveDrawing(plugin, memo, drawing)
-    local att = Notes.drawings(memo)[1]
+    local att = Notes.ownDrawings(memo)[1]
     if drawing.removed then
         if not att then return end
         Notes.enqueue(plugin, { op = "undraw", name = memo.name, attachment = att.name })
@@ -2585,7 +2609,15 @@ function NoteView:build()
             if not self.closed then self:build(); UIManager:setDirty(self, "ui") end
         end)
         add(VerticalSpan:new{ width = S(8) })
-        if #sheets > 1 then
+        local on_pdf, pdf_page = Notes.writingOf(m, a)
+        if on_pdf then
+            -- writing on one of the note's PDFs: which PDF and page (a tap opens the PDF there)
+            local key = pic and Touch.letter(KEYS[#self.picks + 1])
+            local text = T(_("%1, page %2"), on_pdf.filename or _("PDF"), pdf_page)
+            add(TextWidget:new{ text = key and (text .. "  \u{00B7}  " .. T(_("%1 opens it"), key)) or text,
+                face = Font:getFace("cfont", 14), fgcolor = Blitbuffer.COLOR_DARK_GRAY })
+            add(VerticalSpan:new{ width = S(4) })
+        elseif #sheets > 1 then
             -- several sheets: which page each is (every Kindle shows them all; only touch Kindles draw)
             local key = pic and Touch.letter(KEYS[#self.picks + 1])
             add(TextWidget:new{ text = Notes.pageCaption(i, #sheets, key), face = Font:getFace("cfont", 14),
@@ -2877,7 +2909,7 @@ function Notes.showNote(plugin, memo)
     Notes._mood_prefix = Notes.journalSettings(plugin).moodTagPrefix
     -- A note that is only a drawing (its name and tags, no words of its own) opens on
     -- its drawing, as a new one does: Done saves and comes back here (the owner, 2026-11-16).
-    if memo and Notes.canDraw(plugin) and Notes.drawings(memo)[1] ~= nil
+    if memo and Notes.canDraw(plugin) and Notes.ownDrawings(memo)[1] ~= nil
         and require("gzreader_newdrawing").parse(memo.content) ~= nil then
         Log.info("notes: a drawing note opened on its drawing")
         return Notes.edit(plugin, memo, { drawing_note = true })
@@ -3026,24 +3058,27 @@ function Notes.openAttachment(plugin, att)
     end)
 end
 
---- Mark up a PDF: on touch Kindles that draw (Memos over Wi‑Fi), a note
+--- Write on a PDF: on touch Kindles that draw (Memos over Wi‑Fi), a note
 --- that's in Memos.
 function Notes.canMarkUp(plugin, memo, att)
     return memo ~= nil and memo.name ~= nil and not att.link and require("gzreader_pdfmarkup").isPdf(att)
         and Notes.canDraw(plugin)
 end
 
---- A tap on an attachment: a PDF asks Open or Mark up (where it can be
---- marked up); anything else opens.
+--- A tap on an attachment: a PDF asks Open or Write on it (where it can be
+--- written on); writing on one of the note's PDFs opens that PDF on its page;
+--- anything else opens.
 function Notes.tapAttachment(plugin, memo, att)
+    local pdf, page = Notes.writingOf(memo, att)
+    if pdf and Notes.canMarkUp(plugin, memo, pdf) then return Notes.writeOnPdf(plugin, memo, pdf, page) end
     if not Notes.canMarkUp(plugin, memo, att) then return Notes.openAttachment(plugin, att) end
     local dialog
     dialog = require("ui/widget/buttondialog"):new{ title = att.filename or _("PDF"), buttons = {
         { { text = _("Open"), align = "left", callback = function()
             UIManager:close(dialog); Notes.openAttachment(plugin, att)
         end } },
-        { { text = _("Mark up pages"), align = "left", callback = function()
-            UIManager:close(dialog); Notes.markUpPdf(plugin, memo, att)
+        { { text = _("Write on it"), align = "left", callback = function()
+            UIManager:close(dialog); Notes.writeOnPdf(plugin, memo, att)
         end } },
     } }
     local add = rawget(_G, "__ZEN_DIALOG_SHORTCUTS")
@@ -3052,62 +3087,77 @@ function Notes.tapAttachment(plugin, memo, att)
     return dialog
 end
 
---- Mark up pages: which pages (a PDF of one page: that one), then the
---- drawing screen on them, in the note's editor (Done goes back to the
---- note's text; Save sends the drawings with the note).
-function Notes.markUpPdf(plugin, memo, att)
+--- Write on a PDF, as the Memos fork's "Write on it": the drawing screen with
+--- every page of the PDF (each made when it's first shown), the writing
+--- already on it brought back (downloaded first when it isn't on the Kindle).
+--- Done saves the pages written on straight to the note (Notes.saveWriting).
+--- `page`: the page shown first (1).
+function Notes.writeOnPdf(plugin, memo, att, page)
     local PdfMarkup = require("gzreader_pdfmarkup")
+    local written = {}
+    for _n, a in pairs(PdfMarkup.written(att, memo.attachments)) do written[#written + 1] = a end
+    -- (the writing's pictures, one after the other: each is a drawing file kept on the Kindle)
+    local function fetch(i, done)
+        if i > #written then return done() end
+        return Notes.withAttachment(plugin, written[i], function() return fetch(i + 1, done) end)
+    end
     return Notes.withAttachment(plugin, att, function(path)
-        local doc, err = PdfMarkup.open(path)
-        if not doc then
-            Log.warn("notes: PDF not opened for markup:", tostring(err))
-            return info(PdfMarkup.message(err), 4)
-        end
-        local count = doc.count
-        doc.close()
-        local function go(list)
-            local busy = InfoMessage:new{ text = T(_("Preparing %1 page(s)…"), #list), timeout = 0 }
-            UIManager:show(busy)
-            UIManager:forceRePaint()
+        return fetch(1, function()
             -- (where drawings wait to be sent: the pictures made on the way, removed after)
             local dir = require("gzreader_places").notes("drawings", require("datastorage"):getSettingsDir() .. "/gzreader-drawings")
             lfs.mkdir(dir)
-            local pages, why, detail = PdfMarkup.pages(path, list, dir)
-            UIManager:close(busy)
+            local pages, close, count = PdfMarkup.sheet(path, att, memo.attachments, dir)
             if not pages then
-                Log.warn("notes: PDF pages not made:", tostring(why), tostring(detail))
-                return info(PdfMarkup.message(why), 4)
+                Log.warn("notes: PDF not opened for writing:", tostring(close))
+                return info(PdfMarkup.message(close), 4)
             end
-            Log.info("notes: marking up", #pages, "PDF page(s) of", count)
-            return Notes.edit(plugin, memo, { markup_pages = pages })
-        end
-        if count == 1 then return go({ 1 }) end
-        local InputDialog = require("ui/widget/inputdialog")
-        local dialog
-        local function pick()
-            local list, why = PdfMarkup.parsePages(dialog:getInputText(), count)
-            if not list then
-                return info(why == "many" and T(_("At most %1 pages at a time."), PdfMarkup.MAX_PAGES)
-                    or why == "empty" and _("Type the pages to mark up.")
-                    or T(_("This PDF has pages 1 to %1."), count), 3)
-            end
-            UIManager:close(dialog)
-            go(list)
-        end
-        dialog = InputDialog:new{
-            title = T(_("Pages to mark up (1–%1)"), count),
-            description = T(_("For example 2, or 1-3, 7. At most %1."), PdfMarkup.MAX_PAGES),
-            input = PdfMarkup.suggest(count),
-            buttons = { {
-                { text = _("Cancel"), id = "close", callback = function() UIManager:close(dialog) end },
-                { text = _("Mark up"), is_enter_default = true, callback = pick },
-            } },
-        }
-        UIManager:show(dialog)
-        dialog:onShowKeyboard()
-        Notes.markup_dialog = dialog
-        return dialog
+            Log.info("notes: writing on a PDF of", count, "page(s),", #written, "with writing already")
+            return require("gzreader_drawscreen").show{
+                plugin = plugin,
+                pages = pages,
+                start = math.max(1, math.min(tonumber(page) or 1, count)),
+                title = att.filename,
+                sheet = { pdf = att, close = close },
+                immich = Touch.on() and #require("gzreader_immichpick").sources(plugin) > 0 and plugin or nil,
+                on_done = function(res) Notes.saveWriting(plugin, memo, att, res) end,
+                on_cancel = function() end,
+            }
+        end)
     end)
+end
+
+--- Done on a PDF's pages (`res`: the drawing screen's pages): each page
+--- written on sent as its drawing (over its earlier writing; a page rubbed
+--- out: taken off), then put right after the PDF in page order, as the
+--- Memos fork keeps them. A page of your own added there is a drawing of the note.
+function Notes.saveWriting(plugin, memo, pdf, res)
+    local PdfMarkup = require("gzreader_pdfmarkup")
+    local list = {}
+    for _i, d in ipairs(res or {}) do
+        if d.removed and d.att then list[#list + 1] = { att = d.att, removed = true }
+        elseif d.changed and d.path then list[#list + 1] = { att = d.att, path = d.path, filename = d.filename } end
+    end
+    if #list == 0 then return end
+    Notes.saveDrawings(plugin, memo, list)
+    -- the writing in page order, right after the PDF (in Memos, and here at once)
+    local pages = {}
+    for n, a in pairs(PdfMarkup.written(pdf, memo.attachments)) do pages[#pages + 1] = { n = n, file = a.filename } end
+    table.sort(pages, function(x, y) return x.n < y.n end)
+    local files = {}
+    for i, p in ipairs(pages) do files[i] = p.file end
+    if #files > 0 then
+        Notes.enqueue(plugin, { op = "pdforder", name = memo.name, pdf = pdf.name, files = files })
+        local names = PdfMarkup.order(memo.attachments, pdf.name, files)
+        if names then
+            local by = {}
+            for _i, a in ipairs(memo.attachments) do by[a.name] = a end
+            local sorted = {}
+            for i, n in ipairs(names) do sorted[i] = by[n] end
+            memo.attachments = sorted
+        end
+        Notes.sendSoon(plugin)
+    end
+    Log.info("notes: writing on a PDF saved,", #list, "page(s) changed,", #files, "with writing")
 end
 
 ---------------------------------------------------------------- saving
@@ -3222,11 +3272,11 @@ function Notes.edit(plugin, memo, opts)
         -- (a new note too: a photo put in its text from Immich is on the Kindle already)
         pictures = function(on_ready) return Notes.editorPictures(plugin, memo or { attachments = {} }, on_ready) end,
         -- an edit of a note with drawings: Edit opens them (Done goes back to the text);
-        -- Draw (a new note): a page to draw on at once; Mark up (a PDF): its pages after the note's drawings
-        drawing_atts = memo and Notes.drawings(memo) or nil,
-        extra_pages = opts and opts.markup_pages or nil,
-        open_drawing = ((memo ~= nil and Notes.drawings(memo)[1] ~= nil) or (memo == nil and opts and opts.draw)
-            or (opts and opts.markup_pages ~= nil)) and Notes.canDraw(plugin),
+        -- Draw (a new note): a page to draw on at once. (Writing on its PDFs isn't among
+        -- them: it opens on its PDF, Notes.writeOnPdf.)
+        drawing_atts = memo and Notes.ownDrawings(memo) or nil,
+        open_drawing = ((memo ~= nil and Notes.ownDrawings(memo)[1] ~= nil) or (memo == nil and opts and opts.draw))
+            and Notes.canDraw(plugin),
         -- Draw (a new note): after Done, the New drawing window (title, tags, Save)
         new_drawing = memo == nil and opts and opts.draw or nil,
         -- a book's page marked up: its name (the book and chapter); Done saves it with the top bar's tags

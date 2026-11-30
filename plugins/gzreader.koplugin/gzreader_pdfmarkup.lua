@@ -1,20 +1,21 @@
 --[[--
-Mark up a PDF (the Notes tab): a note's PDF attachment, a few of its pages
-drawn on. Each page you pick becomes a page of the drawing screen with the
-PDF's page as its background, the way a notepaper is one (a locked picture
-under everything, as Memos keeps a background); what you draw goes over it.
-Done goes back to the note's text, and Save sends the pages you drew on as
-drawings of the same note, so Memos shows them, and opens them in its
-drawing editor, with the PDF's page under your ink. The PDF itself isn't
-changed.
+Write on a PDF (the Notes tab): a note's PDF attachment, as the Memos fork
+does it (its "Write on it"). Every page of the PDF is a page of the drawing
+screen with the PDF's page under the pen, the way a notepaper is (a locked
+picture under everything, as Memos keeps a background); a page is made when
+you first turn to it. What you write goes over it, and Done saves each page
+written on as a drawing of the same note, named for the PDF and the page
+(`plan.pdf.p4.canvas.png`), over that page's earlier writing, right after
+the PDF in the note. Opening the PDF again brings that writing back. The
+PDF itself isn't changed; Memos shows each page with the writing over it
+(stock Memos: the written pages as pictures).
 
 - Pages are rendered with MuPDF (`ffi/mupdf`) at Memos' picture size (at
   most 1440 px on the longest side) as PNGs, then kept in the drawing: in
   colour when the page has any (the Kindle's screen shows it grey, Memos in
   its colours), grey when it hasn't (a smaller picture).
-- At most `MAX_PAGES` at a time: each page is a picture in memory while the
-  drawing screen is open.
-- A page left blank isn't kept (as an empty drawing page isn't).
+- A page left blank isn't kept (as an empty drawing page isn't); a page
+  whose writing is all rubbed out is taken off the note.
 ]]
 
 local Drawing = require("gzreader_drawing")
@@ -22,7 +23,6 @@ local _ = require("gettext")
 
 local PdfMarkup = {}
 
-PdfMarkup.MAX_PAGES = 10
 PdfMarkup.MAX_SIDE = 1440 -- Memos keeps pictures at most this long
 PdfMarkup.MAX_BYTES = 1536 * 1024 -- a page's picture: rendered smaller when bigger
 PdfMarkup.MAX_BYTES_COLOR = 3072 * 1024 -- (in colour: three times the data, so more room before it's made smaller)
@@ -35,40 +35,72 @@ function PdfMarkup.isPdf(att)
     return tostring(att.filename or ""):lower():match("%.pdf$") ~= nil
 end
 
---- The pages asked for: "3", "1-4", "2, 5-7" (spaces and "–" allowed) in a
---- PDF of `count` pages; each once, in the order typed. Returns the list, or
---- nil and why: "empty", "range" (a page that isn't in the PDF, or not a
---- page number), "many" (more than `max`).
-function PdfMarkup.parsePages(text, count, max)
-    max = max or PdfMarkup.MAX_PAGES
-    text = tostring(text or ""):gsub("\u{2013}", "-"):gsub("\u{2014}", "-")
-    local out, seen = {}, {}
-    for part in text:gmatch("[^,;]+") do
-        part = part:gsub("^%s+", ""):gsub("%s+$", "")
-        if part ~= "" then
-            local a, b = part:match("^(%d+)%s*%-%s*(%d+)$")
-            if not a then a = part:match("^(%d+)$"); b = a end
-            a, b = tonumber(a), tonumber(b)
-            if not a or a < 1 or b < 1 or a > count or b > count then return nil, "range" end
-            local step = a <= b and 1 or -1
-            for n = a, b, step do
-                if not seen[n] then
-                    seen[n] = true
-                    out[#out + 1] = n
-                    if #out > max then return nil, "many" end
-                end
-            end
+--- The name of the drawing of `page` of the PDF `pdf_filename` (the fork's
+--- `markupFilename`): the PDF's name, then the page.
+function PdfMarkup.filename(pdf_filename, page)
+    return tostring(pdf_filename) .. ".p" .. tostring(page) .. ".canvas.png"
+end
+
+--- The page (from 1) a drawing named `filename` writes on, when it's the
+--- PDF `pdf_filename`'s; nil otherwise (the fork's `markupPage`).
+function PdfMarkup.pageOf(pdf_filename, filename)
+    if type(pdf_filename) ~= "string" or type(filename) ~= "string" then return nil end
+    local stem, n = filename:match("^(.*)%.[pP](%d+)%.[cC][aA][nN][vV][aA][sS]%.[pP][nN][gG]$")
+    if not stem or stem ~= pdf_filename or #n > 5 or n:sub(1, 1) == "0" then return nil end
+    return tonumber(n)
+end
+
+--- The drawings written on `pdf` among `atts` (a note's attachments), by
+--- page: { [page] = att } (the first of a page's, as the fork takes it).
+function PdfMarkup.written(pdf, atts)
+    local out = {}
+    for _i, a in ipairs(atts or {}) do
+        if type(a) == "table" and not a.link and a.name ~= pdf.name then
+            local n = PdfMarkup.pageOf(pdf.filename, a.filename)
+            if n and not out[n] then out[n] = a end
         end
     end
-    if #out == 0 then return nil, "empty" end
     return out
 end
 
---- What the page box offers first: every page when there are few, else the first.
-function PdfMarkup.suggest(count)
-    if count <= 1 then return "1" end
-    if count <= 3 then return "1-" .. count end
-    return "1"
+--- Whether `att` is writing on one of the PDFs among `atts` (the same note's).
+function PdfMarkup.isWriting(att, atts)
+    if type(att) ~= "table" or att.link then return false end
+    for _i, a in ipairs(atts or {}) do
+        if a ~= att and a.name ~= att.name and PdfMarkup.isPdf(a) and not a.link
+            and PdfMarkup.pageOf(a.filename, att.filename) then return true end
+    end
+    return false
+end
+
+--- A note's attachment names (`atts`, as Memos lists them) with the drawings
+--- named in `files` (a PDF's writing, in page order) moved to right after the
+--- PDF named `pdf_name`, in that order; any other order kept (the fork's
+--- `placeMarkups`). Names, or nil when they're in that order already.
+function PdfMarkup.order(atts, pdf_name, files)
+    local moving, by_file = {}, {}
+    for _i, a in ipairs(atts or {}) do
+        for _j, f in ipairs(files or {}) do
+            if a.filename == f and not by_file[f] and a.name ~= pdf_name then by_file[f] = a.name; moving[a.name] = true end
+        end
+    end
+    local rest = {}
+    for _i, a in ipairs(atts or {}) do if not moving[a.name] then rest[#rest + 1] = a.name end end
+    local ordered = {}
+    for _i, f in ipairs(files or {}) do if by_file[f] then ordered[#ordered + 1] = by_file[f] end end
+    local out, put = {}, false
+    for _i, n in ipairs(rest) do
+        out[#out + 1] = n
+        if n == pdf_name then
+            for _j, m in ipairs(ordered) do out[#out + 1] = m end
+            put = true
+        end
+    end
+    if not put then for _j, m in ipairs(ordered) do out[#out + 1] = m end end
+    local same = #out == #(atts or {})
+    for k, a in ipairs(atts or {}) do if out[k] ~= a.name then same = false end end
+    if same then return nil end
+    return out
 end
 
 --- The zoom that fits a `w` × `h` page (points) into `max_side` on its
@@ -187,36 +219,58 @@ function PdfMarkup.open(path)
     return h
 end
 
---- Pages `list` of the PDF at `path` as drawing screen pages: { new,
---- modified, scene, label }. `dir`: where the pictures are made (removed
---- after). Returns the pages, or nil and why.
-function PdfMarkup.pages(path, list, dir)
+--- Page `n` of the open PDF `doc` (PdfMarkup.open) as a drawing scene with
+--- the page as its background. `dir`: where its picture is made (removed
+--- after). Returns the scene and the picture's size in bytes and whether
+--- it's in colour, or nil and why.
+function PdfMarkup.page(doc, n, dir)
+    local png = dir .. "/pdf-page-" .. n .. ".png"
+    local side, w, h, why, size, colour = PdfMarkup.MAX_SIDE, nil, nil, nil, nil, nil
+    -- (a busy page, a scan: smaller until it's a size Memos and the Kindle handle well)
+    for _try = 1, 3 do
+        w, h, colour = doc.render(n, png, side)
+        if not w then why = h; break end
+        size = select(3, PdfMarkup.pngInfo(png)) or 0
+        if size <= (colour and PdfMarkup.MAX_BYTES_COLOR or PdfMarkup.MAX_BYTES) then break end
+        side = math.floor(side * 0.7)
+    end
+    if not w then
+        os.remove(png)
+        return nil, "render", why
+    end
+    local scene = PdfMarkup.scene(png, w, h)
+    os.remove(png)
+    if not scene then return nil, "render" end
+    return scene, size, colour == true
+end
+
+--- The drawing screen's pages for writing on the PDF at `path` (an
+--- attachment `pdf` of a note whose attachments are `atts`): one per page of
+--- the PDF, in order. A page with writing already is that drawing (`att`);
+--- any other is made from the PDF when it's first shown (`load`). Each
+--- carries `pdf_page` and `save_as` (the name its drawing is saved under).
+--- `dir`: where the pictures are made. Returns the pages and a close() for
+--- the PDF, or nil and why.
+function PdfMarkup.sheet(path, pdf, atts, dir)
     local doc, err = PdfMarkup.open(path)
     if not doc then return nil, err end
-    local out = {}
-    for _i, n in ipairs(list) do
-        local png = dir .. "/pdf-page-" .. n .. ".png"
-        local side, w, h, why, size, colour = PdfMarkup.MAX_SIDE, nil, nil, nil, nil, nil
-        -- (a busy page, a scan: smaller until it's a size Memos and the Kindle handle well)
-        for _try = 1, 3 do
-            w, h, colour = doc.render(n, png, side)
-            if not w then why = h; break end
-            size = select(3, PdfMarkup.pngInfo(png)) or 0
-            if size <= (colour and PdfMarkup.MAX_BYTES_COLOR or PdfMarkup.MAX_BYTES) then break end
-            side = math.floor(side * 0.7)
+    local written = PdfMarkup.written(pdf, atts)
+    local pages = {}
+    for n = 1, doc.count do
+        local att = written[n]
+        local p = { pdf_page = n, save_as = PdfMarkup.filename(pdf.filename, n) }
+        if att then
+            p.att, p.filename = att, att.filename
+        else
+            p.load = function()
+                local scene, why, detail = PdfMarkup.page(doc, n, dir)
+                if not scene then return nil, tostring(why) .. (detail and (" " .. tostring(detail)) or "") end
+                return scene
+            end
         end
-        if not w then
-            doc.close()
-            os.remove(png)
-            return nil, "render", why
-        end
-        local scene = PdfMarkup.scene(png, w, h)
-        os.remove(png)
-        if not scene then doc.close(); return nil, "render" end
-        out[#out + 1] = { new = true, modified = true, scene = scene, pdf_page = n, size = size, colour = colour == true }
+        pages[n] = p
     end
-    doc.close()
-    return out
+    return pages, doc.close, doc.count
 end
 
 --- What to tell the user when the pages couldn't be made.

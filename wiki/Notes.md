@@ -130,16 +130,23 @@ API to `/api` are found too.
   from the archive** and **Delete…**; **All notes** goes back. Changes wait
   for Wi‑Fi like any other, and the sync page sends them for the Kindle 2
   and DX.
-- **Mark up a PDF** (touch Kindles, Memos over Wi‑Fi): tap a PDF attached
-  to a note and choose **Mark up pages** (**Open** reads it as before). Type
-  the pages (`2`, `1-3, 7`; at most 10 at a time; a PDF of one page skips
-  this). They open in the drawing screen after the note's own drawings, each
-  PDF page under your ink like a notepaper; draw, rub out and turn pages as
-  usual. **Done** goes back to the note and **Save** adds the pages you drew
-  on to it as drawings, which Memos shows and opens in its drawing editor with
-  the PDF's page underneath. Pages left blank aren't kept, and the PDF itself
-  isn't changed. A colour PDF stays in colour: the Kindle shows it in greys
-  as you draw (in colour on a colour Kindle), Memos in its colours. Each page is a picture of at most 1440 pixels on its longer
+- **Write on a PDF** (touch Kindles, Memos over Wi‑Fi), as the Memos fork's
+  **Write on it**: tap a PDF attached to a note and choose **Write on it**
+  (**Open** reads it as before). Every page of the PDF opens in the drawing
+  screen, each page under your ink like a notepaper and made when you first
+  turn to it, so a planner of hundreds of pages opens at once; write, rub out
+  and turn pages as usual. **Done** saves each page you wrote on straight to
+  the note as a drawing named for the PDF and the page
+  (`plan.pdf.p4.canvas.png`), over that page's earlier writing, right after
+  the PDF. Opening the PDF again (on the Kindle, or **Write on it** in Memos)
+  brings the writing back; in the note, a written page shows as a picture
+  named for its PDF and page, and a tap opens the PDF there. Pages you only
+  looked at aren't saved, a page whose writing you rub out is taken off the
+  note, and the PDF itself isn't changed. **+** adds a page of your own after
+  the PDF's pages (an ordinary drawing). The note's **Edit** doesn't show
+  this writing among its own drawings. A colour PDF stays in colour: the
+  Kindle shows it in greys as you draw (in colour on a colour Kindle), Memos
+  in its colours. Each page is a picture of at most 1440 pixels on its longer
   side (smaller for a busy scan), so very small print is best zoomed in Memos.
 - **Mark up a book's page** (touch Kindles, Memos over Wi‑Fi): in a book,
   the quick panel's **Mark up** takes the page as it is on the screen

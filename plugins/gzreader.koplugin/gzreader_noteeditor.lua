@@ -1674,15 +1674,7 @@ function Editor:openDrawing(page)
         end
         self.pages = pages
     end
-    -- (a PDF's pages to mark up: after the note's own drawings, shown first; once)
-    local list, extra = self.pages, self.extra_pages
-    self.extra_pages = nil
-    if extra and #extra > 0 then
-        list = {}
-        for _i, p in ipairs(self.pages) do list[#list + 1] = p end
-        page = page or (#list + 1)
-        for _i, p in ipairs(extra) do list[#list + 1] = p end
-    end
+    local list = self.pages
     if self.floating then
         self.drawing_rect = NoteEditor.stickyRect(Screen:getWidth(), Screen:getHeight(), S)
         -- (the whole screen painted once: the text's window gone, the drawing's shadow and tape there)
@@ -1729,8 +1721,6 @@ function Editor:openDrawing(page)
             -- (a drawing note left without keeping anything: the Notes tab again, the note as it was)
             if self.drawing_note then self:dropDrawing(); return UIManager:close(self, "full") end
             if self.popup_only then return self:newDrawingDone() end
-            -- (Mark up left at once: the note as it was, not its editor)
-            if extra and not self:changed() then return UIManager:close(self, "full") end
             back()
         end,
     }
@@ -1975,8 +1965,7 @@ end
 --- ({ { name, title } }: your Memos spaces, or nil), space (a new note's:
 --- the one the board shows), space_title(name),
 --- can_draw (drawings: touch Kindles), drawing_atts (the note's drawings
---- in Memos), extra_pages (new pages ready to draw on, after them: a PDF's
---- pages to mark up), open_drawing (open them, or a new page, at once),
+--- in Memos), open_drawing (open them, or a new page, at once),
 --- immich (the plugin, when a way to Immich is set up: the Photos chip),
 --- on_save(text, visibility, vis_changed, space, space_changed, drawings, photos):
 --- photos = { { path, filename, type } } picked from Immich (to go with the note), or nil;
@@ -1987,7 +1976,7 @@ function NoteEditor.show(opts)
     local e = Editor:new{ memo = opts.memo, tags = opts.tags, on_save = opts.on_save, plugin = opts.plugin,
         spaces = opts.spaces, space = opts.space, space_title = opts.space_title, can_draw = opts.can_draw,
         immich = opts.immich, photo_atts = opts.photo_atts, -- (the Photos chip; the note's photos)
-        drawing_atts = atts, extra_pages = opts.extra_pages, pictures = opts.pictures }
+        drawing_atts = atts, pictures = opts.pictures }
     -- (markup_title: a book's page marked up, gzreader_bookmarkup.lua)
     -- (Draw, Edit on drawings: the drawing screen goes up with the editor, so
     -- only it is drawn; the text page shows when Done or Cancel goes back to it)

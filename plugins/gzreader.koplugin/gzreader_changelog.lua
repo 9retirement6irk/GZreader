@@ -7,6 +7,12 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "Notes: write on a whole PDF, as the Memos fork does, and your writing comes back", text = "On touch Kindles, tapping a PDF attached to a note now asks Open or Write on it (Mark up pages is gone). Write on it opens every page of the PDF in the drawing screen, each page under your ink like a notepaper and made when you first turn to it, so a planner of hundreds of pages opens at once. Done saves each page you wrote on straight to the note as a drawing named for the PDF and the page (plan.pdf.p4.canvas.png), over that page's earlier writing, right after the PDF, as the Memos fork's Write on it does; opening the PDF again on the Kindle or in Memos brings the writing back. Pages you only looked at aren't saved, a page whose writing you rubbed out is taken off the note, and the PDF itself isn't changed. A page you add with + is a drawing of your own after the PDF's pages. The note's Edit no longer shows that writing among its own drawings, and tapping a written page in the note opens the PDF on that page." },
+        },
+    },
+    {
         version = "2026.11.29",
         changes = {
             { short = "A game board on Home's shelf: seven games, a theme for each, achievements", text = "An optional game box stands on Home's bookshelf (the setup guide asks; later Settings → Home and tabs → Game board). It has a crossword, word search, word scramble, maze, Bingo, Mosaic (a tile-laying game against the computer) and Mancala. A word game asks which theme to play: Today's paper, the book you're reading or several of your books, the season, a category (28 words each), the dictionary (everyday or harder words, 4,000 each, from Open English WordNet), a bit of everything, or a theme the AI finds. A game you have going asks Continue or Start a new game; achievements and history are kept. On a colour Kindle the games are in colour." },
