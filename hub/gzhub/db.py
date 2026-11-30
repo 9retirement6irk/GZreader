@@ -24,6 +24,15 @@ CREATE TABLE IF NOT EXISTS users (
     is_admin INTEGER NOT NULL DEFAULT 0,
     created INTEGER NOT NULL
 );
+-- Guests: a friend handed one of a person's devices plays games on the hub as a player of their own (server.py,
+-- X-GZ-Guest). A guest is a users row that can't sign in (no password, no single sign-on) and isn't one of the
+-- household: not on Users, no devices, sign-ins or paper.
+CREATE TABLE IF NOT EXISTS guests (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    host INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    last_used INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS sessions (
     token_hash TEXT PRIMARY KEY,
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -163,15 +172,6 @@ CREATE TABLE IF NOT EXISTS papers (
     user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
     state TEXT NOT NULL,
     rev INTEGER NOT NULL
-);
--- Guests: a friend handed one of a person's devices plays games on the hub as a player of their own (server.py,
--- X-GZ-Guest). A guest is a users row that can't sign in (no password, no single sign-on) and isn't one of the
--- household: not on Users, no devices, sign-ins or paper.
-CREATE TABLE IF NOT EXISTS guests (
-    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
-    host INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    name TEXT NOT NULL,
-    last_used INTEGER NOT NULL
 );
 """
 
