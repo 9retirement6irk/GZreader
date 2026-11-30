@@ -205,8 +205,15 @@ add({ fn = function(E)
         if b.x < 0 or b.x + b.w > page.dimen.w or b.y + math.min(b.h, b.clip or b.h) > page.foot.y then inside = false end
     end
     check(E, inside, "every story is inside the page, above the foot")
+    E.front_bar = { btn = page.top.fetch.h, name = page.header[1].widget:getSize().h, rule = page.rules[1].h }
     page:turn(1)
 end, after = 8 })
+add({ fn = function(E)
+    local page = require("gzreader_dailyscreen").instance
+    local f = E.front_bar
+    check(E, page.page == 2 and f and page.top.fetch.h == f.btn and page.header[1].widget:getSize().h == f.name and page.rules[1].h == f.rule,
+        "page 2's top bar is the front page's size (buttons " .. tostring(page.top.fetch.h) .. ", name " .. tostring(page.header[1].widget:getSize().h) .. ")")
+end, after = 3 })
 -- a Kindle with a keyboard: the Aa key opens the pages' type box, Menu the quick panel (real key presses)
 if os.getenv("GZ_EMU_MODEL") == "k3" or not os.getenv("GZ_EMU_MODEL") then
     add({ key = "AA", after = 4 })

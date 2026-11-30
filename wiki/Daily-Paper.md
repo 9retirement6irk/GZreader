@@ -34,7 +34,8 @@ Tap the newspaper's front page on the shelf (so: a tap to turn it, a tap to
 open it; with keys, move to it with the 5-way and press). It opens laid out as a newspaper: the nameplate and the date, the
 lead story across the page, and the other stories in columns (two, or three
 on a DX or a Scribe), each with its section, its headline, where it's from
-and how it begins.
+and how it begins. Every page has the same top bar as the front page: the
+name, the refresh button and **Aa** at the same size.
 
 The stories are mixed through the paper, not in blocks by section: each
 shows its section over the headline, the same section never twice in a row
