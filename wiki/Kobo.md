@@ -1,31 +1,29 @@
-GZreader on a Kobo (*test build*: tried in GZreader's emulator as a Clara HD and a Libra 2, not yet on a real Kobo). Installing: [Kobo](Install-Kobo).
+GZreader on a Kobo (*test build*: it has only run in GZreader's emulator so far). Installing: [Install on a Kobo](Install-Kobo).
 
 ## What's the same
 
-A Kobo is used as a touch Kindle: tap or swipe to turn pages, swipe down from the top for the quick panel, the tabs along the bottom. Grimmory (library, downloads, reading position, bookmarks, highlights and notes), Notes with drawing, the Calendar, the daily paper, Home Assistant, Immich pictures for the sleep screen and the setup page on your phone all work as on a Kindle. GZreader's messages say "Kobo".
+A Kobo works like a touch Kindle: tap or swipe to turn pages, swipe down from the top for the quick panel, tabs along the bottom. Your book server, Notes, Calendar, House, Recipes, the daily paper, the game board and the hub all work.
 
-- **Page keys** (Libra, Sage, Elipsa, Forma): turn pages, as KOReader sets them.
-- **Light:** the quick panel's slider, and a warmth slider on Kobos with a warm light (Clara HD and newer, Forma, Libra, Sage).
-- **Wi‑Fi:** KOReader's own Wi‑Fi for Kobos, with GZreader's On / Off / Auto: [Wi‑Fi](Wi-Fi).
-- **Clock:** the Kobo's own. If it's plainly wrong (a Kobo whose battery ran down), GZreader sets it from the internet once Wi‑Fi connects.
-- **Updates:** Settings → General → Software update, as on a Kindle. An update brings the Kobo's own start script (`GZreader/app/koreader.sh`), never a Kindle's.
+- **Page keys** (Libra, Sage, Elipsa, Forma) turn pages.
+- **Light and warmth** sliders are in the quick panel.
+- **Wi‑Fi** On, Off or Auto: [Wi‑Fi](Wi-Fi).
+- **Updates** over Wi‑Fi, as on a Kindle.
 
 ## What's different
 
-- **Sync with a computer → Connect to computer:** GZreader steps aside and KOReader's USB mode shares the drive. When you eject the Kobo, GZreader comes back and takes in what the [sync page](Sync-with-a-Computer) brought. (Turned off in KOReader's USB settings: exit GZreader first.)
-- **Sign-ins** (passwords, tokens, calendar links) are kept on the Kobo's own disk, `/usr/local/gzreader`, not on the USB drive a computer can read. A Kobo firmware update can clear that folder: GZreader then asks you to connect again.
-- **No sound:** no audiobooks, music or read aloud. Kobos have no speaker or headphone jack, and the ones with Bluetooth play audiobooks only in Kobo's own software, which GZreader can't use.
-- **A pen** (Kobo Stylus or Stylus 2: Elipsa, Sage, Elipsa 2E, Libra Colour) draws in Notes as on the Kindle Scribe: with its **pressure**, while a **hand can rest on the screen** (a finger draws nothing); its **other end** and its **buttons** rub out or highlight, as KOReader reads them. The drawing screen's pen / finger button lets a finger draw instead. Tried in the emulator as an Elipsa 2E, not yet on a real Kobo. On the first Elipsa (2021), whose screen holds everything up while it updates, the ink may trail behind the pen.
-- **Exit to Kobo** (quick panel) goes back to the Kobo's Home. With KFMon set to restart the Kobo on exit, it restarts instead.
+- **No sound**: no audiobooks, music or read aloud.
+- **A pen** (Elipsa, Sage, Elipsa 2E, Libra Colour) draws in Notes with its pressure, and your hand can rest on the screen.
+- **Exit to Kobo** (quick panel) goes back to the Kobo's own Home.
+- **Sign-ins** are kept on the Kobo's own disk. A Kobo update can clear them; GZreader then asks you to connect again.
+- **Connect to computer** shares the Kobo's drive with KOReader's USB mode, for the [sync page](Sync-with-a-Computer).
 
 ## Files on the Kobo's drive
 
-| | |
+| Folder | What's in it |
 | --- | --- |
-| `GZreader/app/` | GZreader (settings in `GZreader/app/settings`, logs `GZreader/app/gzreader.log` and `crash.log`) |
+| `GZreader/app/` | GZreader, its settings and logs |
+| `GZreader/books`, `music`, `audiobooks`, `notes` | your things |
 | `.adds/nm/gzreader` | NickelMenu's GZreader item |
 | `.adds/kfmon/config/gzreader.ini`, `gzreader.png` | KFMon's GZreader book |
-| `GZreader/books`, `music`, `audiobooks`, `notes` | your books, what you downloaded, your notes |
-| `.adds/koreader/` | KOReader, if you have it: GZreader leaves it alone |
 
-Uninstalling: [Updating and uninstalling](Updating-and-Uninstalling#uninstalling).
+KOReader (`.adds/koreader`), if you have it, is left alone. Uninstalling: [Updating and uninstalling](Updating-and-Uninstalling#uninstalling).
