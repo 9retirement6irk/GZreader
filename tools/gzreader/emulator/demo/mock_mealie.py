@@ -14,7 +14,8 @@ Mealie's source, mealie/routes):
   POST   /api/recipes/create/url           {url}: 201 with a slug (400 when the
                                            address has "nothing" in it)
   GET    /api/groups/self                  aiProviderSettings.aiEnabled
-  POST   /api/recipes/create/ai            multipart: images (PNG files): 201 with
+  POST   /api/recipes/create/ai            multipart: content (text), images (PNG
+                                           files), documents (PDFs), any mix: 201 with
                                            a slug (Mealie's AI read them); 400
                                            with detail.message when it can't
   POST   /api/recipes/create/image         the same, a Mealie from before /create/ai
@@ -42,7 +43,8 @@ POST /__set?readonly=1 (no adding recipes) or ?no_patch=1 (a new recipe's
 contents are refused) or ?no_assets=1 (attaching files refused);
 POST /__ai?mode=on|off|none|fail|old (Mealie's AI: set up, not set up, a
 Mealie that doesn't say, set up but it can't read the drawing, a Mealie
-without /create/ai). /__state also has "drawn" (what the AI was sent) and
+without /create/ai). /__state also has "drawn" (what the AI was sent: path,
+content, images, documents) and
 "assets" (files attached).
 """
 import base64, hashlib, json, re, sys, threading
@@ -313,10 +315,17 @@ class H(BaseHTTPRequestHandler):
                     return self.send(403, {"detail": "You do not have permission to create recipes."})
                 parts = self.form()
                 images = [p for p in parts if p["name"] == "images" and p.get("filename")]
-                STATE["drawn"].append({"path": u.path, "images": [{"filename": p["filename"], "type": p["type"], "png": p["data"][:8] == b"\x89PNG\r\n\x1a\n",
-                                                                     "bytes": len(p["data"])} for p in images]})
-                if not images:
+                documents = [p for p in parts if p["name"] == "documents" and p.get("filename")]
+                content = next((p["data"].decode() for p in parts if p["name"] == "content" and not p.get("filename")), None)
+                STATE["drawn"].append({"path": u.path, "content": content,
+                                       "images": [{"filename": p["filename"], "type": p["type"], "png": p["data"][:8] == b"\x89PNG\r\n\x1a\n",
+                                                   "bytes": len(p["data"])} for p in images],
+                                       "documents": [{"filename": p["filename"], "type": p["type"], "pdf": p["data"][:5] == b"%PDF-",
+                                                      "bytes": len(p["data"])} for p in documents]})
+                if u.path.endswith("/image") and not images:
                     return self.send(422, {"detail": "images"})
+                if not images and not documents and not content:
+                    return self.send(400, {"detail": {"message": "No content, images, URL, or documents were provided", "error": True}})
                 if STATE["ai"] == "off":
                     return self.send(400, {"detail": {"message": "AI is not enabled for this group", "error": True}})
                 if STATE["ai"] == "fail":
@@ -338,7 +347,8 @@ class H(BaseHTTPRequestHandler):
                              "fileName": re.sub(r"[^a-z0-9]+", "-", f["name"]["data"].decode().lower()).strip("-") + "." + f["extension"]["data"].decode()}
                         r.setdefault("assets", []).append(a)
                         STATE["assets"].append(dict(a, slug=slug, extension=f["extension"]["data"].decode(),
-                                                    png=f["file"]["data"][:8] == b"\x89PNG\r\n\x1a\n", bytes=len(f["file"]["data"])))
+                                                    png=f["file"]["data"][:8] == b"\x89PNG\r\n\x1a\n", pdf=f["file"]["data"][:5] == b"%PDF-",
+                                                    bytes=len(f["file"]["data"])))
                         return self.send(200, a)
                 return self.send(404, {"detail": "no such recipe"})
             if u.path == "/api/organizers/categories" and method == "GET":

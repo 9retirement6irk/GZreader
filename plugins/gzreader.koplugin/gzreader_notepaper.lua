@@ -155,12 +155,6 @@ Notepaper.EARLIER = {
     { id = "ruled-narrow-margin-plain", label = _("Narrow ruled with margin (no holes)"), file = "ruled-narrow-margin-plain.png" },
 }
 
---- Papers for one use, not in the chooser: the recipe card (the Recipes
---- tab's New recipe → Draw it, gzreader_recipes.lua; Mealie's AI reads it).
-Notepaper.MORE = {
-    { id = "recipe", label = _("Recipe card"), file = "recipe.png" },
-}
-
 Notepaper.MAX_SIDE, Notepaper.MAX_BYTES = 1440, 600 * 1024
 
 --- Where your own papers go (nil when there's no settings folder: tests).
@@ -212,7 +206,6 @@ end
 function Notepaper.get(id)
     for _i, p in ipairs(Notepaper.LIST) do if p.id == id then return p end end
     for _i, p in ipairs(Notepaper.EARLIER) do if p.id == id then return p end end
-    for _i, p in ipairs(Notepaper.MORE) do if p.id == id then return p end end
     if type(id) == "string" and id:sub(1, 4) == "own:" then
         for _i, p in ipairs(Notepaper.own()) do if p.id == id then return p end end
     end
@@ -301,9 +294,6 @@ function Notepaper.idOf(scene, el)
         if p.file and Notepaper.dataURL(p.id) == url then return p.id end
     end
     for _i, p in ipairs(Notepaper.EARLIER) do
-        if Notepaper.dataURL(p.id) == url then return p.id end
-    end
-    for _i, p in ipairs(Notepaper.MORE) do
         if Notepaper.dataURL(p.id) == url then return p.id end
     end
     for _i, p in ipairs(Notepaper.own()) do

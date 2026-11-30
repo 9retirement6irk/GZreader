@@ -33,10 +33,11 @@ A recipe opens as an index card: what it makes and how long it takes, the **ingr
 
 ## Adding a recipe
 
-**+ New card** on the box (or **New recipe** in the list):
+**+ New recipe** on the box (or **New recipe** in the list):
 
 - **Write it here**: its name, ingredients and steps, one a line. A line ending in a colon starts a section.
-- **Draw it** (touch screens): write the recipe on a recipe card (name, serves, times, ingredients, steps, notes) and tap **Done**. Mealie's **Import with AI** reads it and makes the recipe; the card becomes its picture, and each page is attached to it as **Drawing**. It needs Mealie's AI set up (GZreader tells you if it isn't). If Mealie can't read it or can't be reached, the drawing is kept: **Try again**, **Change the drawing**, or **Later** (New recipe then offers to send it). Check what the AI read in Mealie.
+- **Draw it** (touch screens): write the recipe on the Notes tab's **Recipe** template (name, serves, prep and cook times, ingredients, method, notes) and tap **Done**. Mealie's **Import with AI** reads it and makes the recipe; the page becomes its picture, and each page is attached to it as **Drawing**. It needs Mealie's AI set up (GZreader tells you if it isn't). If Mealie can't read it or can't be reached, the drawing is kept: **Try again**, **Change the drawing**, or **Later** (New recipe then offers to send it). Check what the AI read in Mealie.
+- **Import it** (with Notes signed in to Memos): choose a note from the Notes tab. Mealie's **Import with AI** reads its text, its drawings and pictures, and its PDFs, so a recipe you wrote, drew or marked up on a PDF all work (a marked-up PDF's pages go with your ink on them). The note's drawings and PDFs are attached to the new recipe. It needs Mealie's AI set up, and a Mealie recent enough to have Import with AI. The list is the notes kept on the device: open the Notes tab first to fetch new ones.
 - **From a web address**: Mealie reads the recipe from that page.
 
 Change or delete recipes in Mealie.
