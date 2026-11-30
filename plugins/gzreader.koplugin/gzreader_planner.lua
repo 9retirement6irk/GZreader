@@ -267,7 +267,7 @@ book{ id = "year", label = _("Year planner"), group = "year", colour = C.blue,
     end }
 
 -- Daily planner: a month on a page, then a page a day
-book{ id = "daily", label = _("Daily planner"), group = "day", colour = C.blue,
+book{ id = "daily", label = _("Daily planner book"), group = "day", colour = C.blue,
     choices = function(now) return Planner.monthChoices(now) end,
     title = function(a) return T(_("Daily planner %1 %2"), Planner.MONTHS[a.month], a.year) end,
     build = function(doc, a)
