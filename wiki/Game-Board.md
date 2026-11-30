@@ -37,7 +37,7 @@ Tap things, or use the 5-way and Press. **Back** closes a game; on Kindles with 
 | **A bit of everything** | a few words from every category |
 | **The dictionary** | everyday or harder words, with their definitions as clues |
 | **A flashcard deck** | one of your [flashcard](Flashcards) decks: the answers are the words, the questions the clues. Decks from your books and `#flashcards` notes from Memos. Only answers that are one word, or a short phrase of up to 10 letters (its parts' lengths shown, as "(4,2)"), are used; a deck needs at least 4. The game uses only the deck's words. |
-| **Ask the AI** | a theme your recent books share (needs an [AI key](Setup-Page-and-Connections#ai)) |
+| **Generate a theme with AI** | type the theme you'd like (say *ocean animals* or *1920s Paris*) and the AI makes words and clues for it; leave the box empty for a theme your recent books share (needs an [AI key](Setup-Page-and-Connections#ai)) |
 
 ## Playing
 
@@ -112,4 +112,4 @@ With a [Device hub](Device-Hub), your games, history and achievements are the sa
 
 ## Privacy
 
-Everything stays on the device. Only **Ask the AI** sends something: the titles and authors of your recent books.
+Everything stays on the device. Only **Generate a theme with AI** sends something to your AI service: what you typed in its box, or, when you leave it empty, the titles and authors of your recent books.

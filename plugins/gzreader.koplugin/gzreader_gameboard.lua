@@ -527,15 +527,35 @@ function Board.aiBooks(plugin)
     return out
 end
 
---- The question: { system, text, max_tokens, what }. Pure.
-function Board.aiQuestion(books)
-    local lines = {}
-    for _i, b in ipairs(books) do
-        lines[#lines + 1] = "- " .. b.title .. (b.authors and b.authors ~= "" and (" by " .. b.authors) or "")
+--- The longest wish sent (characters).
+Board.WISH_MAX = 200
+
+--- What was typed for the AI, tidied: one line, WISH_MAX characters at most; nil when nothing.
+function Board.wish(text)
+    if type(text) ~= "string" then return nil end
+    text = trim(text:gsub("[%c]+", " "):gsub("%s+", " "))
+    if text == "" then return nil end
+    return text:sub(1, Board.WISH_MAX)
+end
+
+--- The question: { system, text, max_tokens, what }. Pure. `wish`: the
+--- theme asked for (Generate a theme's box); without one, a theme `books`
+--- share.
+function Board.aiQuestion(books, wish)
+    wish = Board.wish(wish)
+    local text
+    if wish then
+        text = "Make a word puzzle theme from this request: \"" .. wish .. "\"\n\n"
+            .. "If it asks for something unsuitable for a family word game, choose a gentle theme close to it instead. "
+    else
+        local lines = {}
+        for _i, b in ipairs(books) do
+            lines[#lines + 1] = "- " .. b.title .. (b.authors and b.authors ~= "" and (" by " .. b.authors) or "")
+        end
+        text = "Books I have been reading:\n" .. table.concat(lines, "\n") .. "\n\n"
+            .. "Find one theme these books share (a subject, a setting, a time, a mood or a kind of story). "
     end
-    local text = "Books I have been reading:\n" .. table.concat(lines, "\n") .. "\n\n"
-        .. "Find one theme these books share (a subject, a setting, a time, a mood or a kind of story). "
-        .. "Name it in two to four words. Give 14 English words that fit the theme: each a single word of 4 to 9 letters, "
+    text = text .. "Name it in two to four words. Give 14 English words that fit the theme: each a single word of 4 to 9 letters, "
         .. "A to Z only, no names of real people, and a short crossword clue for each (under 60 characters) that doesn't use the word. "
         .. "Reply only with JSON: {\"theme\": \"…\", \"words\": [{\"word\": \"…\", \"clue\": \"…\"}]}"
     return { system = Board.AI_SYSTEM, text = text, max_tokens = 1200, what = "game board theme", timeout = 60 }
@@ -561,17 +581,19 @@ function Board.parseAI(answer)
     end
     if #entries < 6 then return nil end
     local title = type(data.theme) == "string" and trim(data.theme):sub(1, 60) or ""
-    if title == "" then title = _("A theme from your books") end
+    if title == "" then title = _("The AI's theme") end
     return title, entries
 end
 
---- Ask the AI for a theme; done(set) or done(nil, why).
-function Board.askAI(plugin, done, now)
+--- Ask the AI for a theme: `wish`'s (what was typed), or without one a theme
+--- your books share; done(set) or done(nil, why).
+function Board.askAI(plugin, done, now, wish)
     local AI = require("gzreader_ai")
     if not AI.ready(plugin) then return done(nil, "no AI key") end
-    local books = Board.aiBooks(plugin)
-    if #books == 0 then return done(nil, "no books") end
-    AI.ask(plugin, Board.aiQuestion(books), function(answer, why)
+    wish = Board.wish(wish)
+    local books = wish and {} or Board.aiBooks(plugin)
+    if not wish and #books == 0 then return done(nil, "no books") end
+    AI.ask(plugin, Board.aiQuestion(books, wish), function(answer, why)
         local title, entries = Board.parseAI(answer)
         if not title then return done(nil, answer and "no theme in the answer" or why) end
         done(Board.makeSet({ kind = "ai" }, title, entries, now))
