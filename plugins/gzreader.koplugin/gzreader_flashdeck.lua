@@ -2104,7 +2104,7 @@ local function quizScreen()
             for k, l in ipairs(wrap(F.handsm, note, g.cw, false, math.max(1, max_row - row + 1))) do text(row + k - 1, 0, l, F.handsm, { red = true }) end
         end
         if keys then
-            local h = choose and (s.picked and _("Press: next card")
+            local h = choose and (s.picked and _("Press: next")
                     or (several and (W.Touch.keys() and T(_("%1\u{2013}%2 or \u{25B2}\u{25BC} Press: tick     \u{25B6} check"), Deck.KEYS[1], Deck.KEYS[#t.options])
                         or _("\u{25B2}\u{25BC} Press: tick     \u{25B6} check"))
                     or (W.Touch.keys() and T(_("%1\u{2013}%2 or \u{25B2}\u{25BC} Press: choose"), Deck.KEYS[1], Deck.KEYS[#t.options]) or _("\u{25B2}\u{25BC} Press: choose"))))
@@ -2113,7 +2113,7 @@ local function quizScreen()
             return
         end
         if choose then
-            if s.picked then buttons[1] = { text = _("Next card"), primary = true, fn = function() self:onPress() end }
+            if s.picked then buttons[1] = { text = _("Next"), primary = true, fn = function() self:onPress() end }
             elseif several then
                 buttons[1] = { text = _("Check"), primary = true, enabled = next(s.ticked or {}) ~= nil, fn = function() self:onCheck() end }
             end
@@ -2125,10 +2125,10 @@ local function quizScreen()
         end
     end
 
-    --- May this quiz's result be saved? (A Memos deck's, any of its cards; or a book's quiz whose
-    --- cards' decks are in Memos: `save_to`, gzreader_flashcards.lua. Not after Retake the missed.)
+    --- May this quiz's result be saved? (A Memos deck's, any of its cards, a retake of the
+    --- missed ones too, as the fork's; or a book's quiz whose cards' decks are in Memos:
+    --- `save_to`, gzreader_flashcards.lua.)
     function QuizScreen:canSave()
-        if self.asked ~= self.cards then return false end
         if self.save_to then return self.save_to.can(self.state) == true end
         -- (a quiz on some of the cards too, as the fork's: "Missed last time" follows what's still wrong)
         return self.memo ~= nil and self.memo.name ~= nil

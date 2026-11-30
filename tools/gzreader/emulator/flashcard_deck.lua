@@ -147,8 +147,8 @@ add({ fn = function(E)
     local q = quiz()
     local t = shown(q)
     E.say("quiz texts", t)
-    check(t:find("[x]", 1, true) and t:find("[circle]", 1, true) and t:find(keys and "Press: next card" or "<Next card>", 1, true),
-        "a wrong pick: the red pen's ✗ over yours, a circle round the right answer, Next card")
+    check(t:find("[x]", 1, true) and t:find("[circle]", 1, true) and t:find(keys and "Press: next" or "<Next>", 1, true) and not t:find("Next card", 1, true),
+        "a wrong pick: the red pen's ✗ over yours, a circle round the right answer, Next")
     local first = q.state.queue[q.state.at].card
     check(first.note == nil or t:find(first.note, 1, true), "…and the card's note once answered")
     check(#q.state.queue == 4, "the missed card will come round once more")
@@ -193,7 +193,7 @@ add({ fn = function(E)
 end, after = 3 })
 add({ fn = function(E)
     local q = quiz()
-    check(q.state.total == 1 and not q:canSave(), "Quiz the 1 I missed: that card alone (not saved: not the whole deck)")
+    check(q.state.total == 1 and q:canSave(), "Quiz the 1 I missed: that card alone, and it can be saved too, as the fork's")
     q:onClose()
     -- a second quiz saved (a perfect one): the line of scores has two points
     require("gzreader_flashdeck").saveResult(plugin(), E.memo, { right = 3, total = 3, seconds = 42, missed = {} })
