@@ -24,6 +24,11 @@ A new note's `attachments: [{name}]`: attachments sent before without a note bec
   GET   /api/immich/albums       [{id, name, photoCount, thumbnailPhotoId}]
   GET   /api/immich/photos       ?album=&next= -> {photos: [{id, fileName, mimeType, takenAt, width, height}], next ("p:2")}
   GET   /api/immich/photos/<id>/thumbnail | /preview  (a small JPEG)
+--flashcards: the fork's flashcard quiz with text generation set up (without it: 404, as a stock Memos):
+  POST  /api/flashcards/choices  {memo} -> {cards: [{question, answer, wrong: [3]}]}: the note's cards (Q:/A: lines or
+                                 folded sections), each with the deck's other answers as its wrong ones (and "None of
+                                 these" to make three); another user's or a missing note: 404 "memo not found".
+                                 /__state's "flashcard_choices": the notes asked about.
 --stickers: the fork's Kid Pix stickers as gzipped SVG pictures (public files, no sign-in; without it: 404, as a stock Memos):
   GET   /kidpix/sticker-svg/index.json       two small categories (STICKER_INDEX)
   GET   /kidpix/sticker-svg/<slug>/<n>.svgz  a coloured disc on a clear ground, gzipped
@@ -49,7 +54,7 @@ in them). Without it the server is older: no /spaces, and a note with a
 Test helpers: GET /__state (all notes), POST /__reset, POST /__offline?on=1.
 """
 import os
-import base64, hashlib, json, re, secrets, sys, time, threading, zlib, struct
+import base64, hashlib, html, json, re, secrets, sys, time, threading, zlib, struct
 from datetime import datetime, timezone, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs, urlencode
@@ -229,6 +234,39 @@ def add(content, visibility="PRIVATE", pinned=False, ago=timedelta(0), place=Non
     return m
 
 
+FLASHCARDS = "--flashcards" in sys.argv
+
+
+def flashcards_of(content):
+    """The cards of a #flashcards note, as the fork reads them (server/api/flashcards.go), simply."""
+    lines, cards, i = (content or "").replace("\r\n", "\n").split("\n"), [], 0
+    while i < len(lines):
+        m = re.match(r"^\s*<summary>(.*?)</summary>\s*$", lines[i + 1]) if (
+            re.match(r"^\s*<details(\s[^>]*)?>\s*$", lines[i]) and i + 1 < len(lines)) else None
+        if m:
+            j = i + 2
+            while j < len(lines) and not re.match(r"^\s*</details>\s*$", lines[j]):
+                j += 1
+            answer = "\n".join(lines[i + 2:j]).strip()
+            if m.group(1).strip() and answer:
+                cards.append((html.unescape(m.group(1)).strip(), answer))
+            i = j + 1
+            continue
+        q = re.match(r"^\s*Q:\s*(.*)$", lines[i])
+        a = re.match(r"^\s*A:\s*(.*)$", lines[i + 1]) if q and i + 1 < len(lines) else None
+        if a:
+            parts, j = [a.group(1)], i + 2
+            while j < len(lines) and lines[j].strip() and not re.match(r"^\s*Q:", lines[j]):
+                parts.append(lines[j])
+                j += 1
+            if q.group(1).strip() and "\n".join(parts).strip():
+                cards.append((q.group(1).strip(), "\n".join(parts).strip()))
+            i = j
+            continue
+        i += 1
+    return cards
+
+
 def attachment(uid, filename, typ, data):
     STATE["files"][uid] = data
     return {"name": "attachments/" + uid, "createTime": iso(datetime.now(timezone.utc)), "filename": filename,
@@ -394,7 +432,7 @@ class H(BaseHTTPRequestHandler):
         self.note(u)
         if u.path == "/__state":
             return self.send(200, {"memos": STATE["memos"], "log": STATE["log"], "immich_fetched": STATE.get("immich_fetched", []), "stickers_fetched": STATE.get("stickers_fetched", []), "meteo": STATE.get("meteo", []),
-                                   "loose": sorted(STATE["loose"].keys()),
+                                   "loose": sorted(STATE["loose"].keys()), "flashcard_choices": STATE.get("flashcard_choices", []),
                                    "sso": {"made": SSO_STATE["made"], "open": SSO_STATE["open"], "ended": SSO_STATE["ended"]}})
         if u.path == "/idp/authorize" and SSO:
             # the identity provider: Memos' client, a registered redirect address, a PKCE challenge
@@ -590,6 +628,23 @@ class H(BaseHTTPRequestHandler):
         if STATE["offline"]:
             self.close_connection = True
             return
+        if u.path == "/api/flashcards/choices":
+            if not FLASHCARDS:  # (stock Memos: no such address)
+                return self.send(404, raw=b"404 page not found", ctype="text/plain")
+            if not self.authed():
+                return
+            name = (self.body() or {}).get("memo", "")
+            memo = next((m for m in STATE["memos"] if m["name"] == name), None)
+            STATE.setdefault("flashcard_choices", []).append(name)
+            if memo is None:
+                return self.send(404, {"message": "memo not found"})
+            cards = flashcards_of(memo["content"])
+            out = []
+            for k, (q, a) in enumerate(cards):
+                others = [b for (_q, b) in cards if b != a][:3]
+                others += ["None of these", "All of these", "Neither"][:3 - len(others)]
+                out.append({"question": q, "answer": a, "wrong": others})
+            return self.send(200, {"cards": out})
         p = self.api(u.path)
         if p is None:
             return self.missing(u)

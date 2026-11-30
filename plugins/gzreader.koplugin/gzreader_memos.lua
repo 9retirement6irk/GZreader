@@ -384,6 +384,57 @@ function Memos:journalSettings()
     return nil
 end
 
+--- A flashcard deck's wrong answers for a multiple-choice quiz, from a Memos
+--- with the fork's flashcards (github.com/9retirement6irk/memos:
+--- POST /api/flashcards/choices { memo }, beside the API, not under it). The
+--- fork reads the cards from the note itself and has its own AI (Settings →
+--- AI → Text generation) write three wrong answers for each.
+--- → { { question, answer, wrong = { … } } }; or false, why ("lacks": this
+--- Memos hasn't got it; "no_ai": it has, without text generation set up;
+--- "busy": its 20 quizzes an hour used up; "not_found"); or nil, err.
+Memos.CHOICES_WAIT = 150 -- seconds the fork's AI may take to write a deck's wrong answers
+
+function Memos:flashcardChoices(name)
+    if not (self.store.server and self.store.token) then return nil, "not_connected" end
+    if self:lacks("flashcards") then return false, "lacks" end
+    local Api = require("gzreader_api")
+    local code, data, _, neterr = Api.rawRequest("POST", self.store.server .. "/api/flashcards/choices", {
+        headers = { ["Authorization"] = "Bearer " .. self.store.token },
+        body = { memo = name },
+        -- (nothing comes back until the fork's AI has written them all: 59 cards took more
+        -- than 10 s on the owner's Memos, so the wait for the first byte is as long as the whole)
+        timeouts = { Memos.CHOICES_WAIT, Memos.CHOICES_WAIT + 10 },
+        direct = true,
+        expected = { [404] = true, [405] = true, [412] = true, [429] = true },
+    })
+    if code == 200 and type(data) == "table" and type(data.cards) == "table" then
+        self:noteLacks("flashcards", true)
+        local out = {}
+        for _i, c in ipairs(data.cards) do
+            if type(c) == "table" and type(c.question) == "string" and type(c.answer) == "string" then
+                local wrong = {}
+                for _j, w in ipairs(type(c.wrong) == "table" and c.wrong or {}) do
+                    if type(w) == "string" and w:match("%S") then wrong[#wrong + 1] = w end
+                end
+                out[#out + 1] = { question = c.question, answer = c.answer, wrong = wrong }
+            end
+        end
+        return out
+    end
+    -- (stock Memos: its web page, or "not found" / "method not allowed" for a route it hasn't got;
+    -- the fork's "memo not found" is a note it can't find or you can't read)
+    if code == 404 and type(data) == "table" and data.message == "memo not found" then return false, "not_found" end
+    if code == 200 or code == 404 or code == 405 then
+        self:noteLacks("flashcards", false)
+        return false, "lacks"
+    end
+    if code == 412 then return false, "no_ai" end
+    if code == 429 then return false, "busy" end
+    if code == 401 or code == 403 then return nil, "unauthorized" end
+    if not code then return nil, tostring(neterr or ""):find("timeout", 1, true) and "timeout" or "unreachable" end
+    return nil, "http_" .. tostring(code)
+end
+
 --- Only what the Notes tab uses (the cache stays small).
 function Memos.slim(m)
     local atts = {}

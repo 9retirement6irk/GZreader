@@ -486,7 +486,7 @@ end
 function Notes.closeViews(m)
     for _i, w in ipairs(UIManager._window_stack or {}) do
         local v = w.widget
-        if v.memo and v.scroller and (v.memo == m or (m.name and v.memo.name == m.name)) then
+        if v.memo and (v.scroller or v.gz_deck) and (v.memo == m or (m.name and v.memo.name == m.name)) then
             v.closed = true
             UIManager:close(v)
         end
@@ -2873,7 +2873,8 @@ function NoteView:onClose()
     return true
 end
 
-function Notes.showNote(plugin, memo)
+--- Open note `memo`. opts.as_note: as a note even when it's a flashcard deck.
+function Notes.showNote(plugin, memo, opts)
     Notes._mood_prefix = Notes.journalSettings(plugin).moodTagPrefix
     -- A note that is only a drawing (its name and tags, no words of its own) opens on
     -- its drawing, as a new one does: Done saves and comes back here (the owner, 2026-11-16).
@@ -2881,6 +2882,13 @@ function Notes.showNote(plugin, memo)
         and require("gzreader_newdrawing").parse(memo.content) ~= nil then
         Log.info("notes: a drawing note opened on its drawing")
         return Notes.edit(plugin, memo, { drawing_note = true })
+    end
+    -- A note tagged #flashcards opens as a deck of cards, with Quiz me (gzreader_flashdeck.lua),
+    -- as the Memos fork shows one; More → Show as a note opens it as below.
+    if memo and not (opts and opts.as_note) then
+        local Deck = require("gzreader_flashdeck")
+        local d = Deck.of(memo)
+        if d then return Deck.show(plugin, memo, d) end
     end
     local v = NoteView:new{ memo = memo, plugin = plugin }
     UIManager:show(v, "full")
