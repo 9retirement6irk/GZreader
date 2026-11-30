@@ -1166,6 +1166,37 @@ class GameServer(HubCase):
         self.assertEqual(self.call("sam", "/api/v1/games")[1]["games"], [])  # (over: no longer offered to join)
         self.assertEqual(self.hub.games.waiting, 0)
 
+    def test_the_hub_calls_at_its_own_pace(self):
+        """setup.every: once a player draws the first ball, the hub draws the next by itself every that many seconds,
+        and refuses a player's own; it draws only while someone asks for news, and a held request wakes for it."""
+        will, maya = self.ids["will"], self.ids["maya"]
+        room = self.call("will", "/api/v1/games", {"kind": "bingo", "open": True, "setup": {"rules": 1, "deck": {"size": 75}, "every": 3}})[1]["game"]
+        path = "/api/v1/games/%d" % room["id"]
+        self.call("maya", path + "/join", {"join": True})
+        g = self.hub.games
+        self.assertIsNone(g.auto(room["id"]))  # (not begun: nothing of its own)
+        self.assertEqual(self.call("maya", path + "/draw", {})[0], 200)  # (the first: anyone, to begin)
+        self.assertEqual(self.call("will", path + "/draw", {}), (409, {"error": "auto"}))  # (then nobody calls faster)
+        self.assertEqual(self.call("will", path + "/draw", {"count": 5}), (409, {"error": "auto"}))
+        first = g.last_draw(room["id"])
+        self.assertAlmostEqual(g.auto(room["id"], now=first + 1), 2, delta=0.01)  # (not due: how long until it is)
+        self.assertEqual(g.seq(room["id"]), 2)
+        self.assertEqual(g.auto(room["id"], now=first + 3), 3)  # (due: drawn, the next in a whole three seconds)
+        self.assertEqual(g.seq(room["id"]), 3)
+        events = self.call("will", path + "/events?after=2")[1]["events"]
+        self.assertEqual([(e["kind"], e["by"], e["body"]["left"]) for e in events], [("draw", will, 73)])
+        # a request held for news is woken by the hub's own next ball
+        started = time.monotonic()
+        held = self.call("will", path + "/events?after=3&wait=10")[1]
+        self.assertEqual([e["kind"] for e in held["events"]], ["draw"])
+        self.assertLess(time.monotonic() - started, 6)
+        # over: no more of its own; bad paces
+        self.call("will", path + "/events", {"kind": "end", "body": {}, "over": {"winner": will}})
+        self.assertIsNone(g.auto(room["id"], now=time.time() + 60))
+        for bad in ({"deck": {"size": 75}, "every": 1}, {"deck": {"size": 75}, "every": 600}, {"deck": {"size": 75}, "every": "8"}, {"every": 8}):
+            self.assertEqual(self.call("will", "/api/v1/games", {"kind": "bingo", "setup": bad}), (400, {"error": "bad_setup"}), bad)
+        self.assertEqual(maya, self.ids["maya"])
+
     def test_the_hub_draws(self):
         """The luck is the hub's: a seed it hands to every player alike, and a deck it shuffles, keeps and draws from."""
         will, maya, sam = self.ids["will"], self.ids["maya"], self.ids["sam"]

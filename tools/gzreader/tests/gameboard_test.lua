@@ -524,6 +524,39 @@ do
     package.loaded["gzreader_mancalaroom"], package.loaded["gzreader_puzzlescreen"] = saved.room, saved.pzs
 end
 
+print("== discs, a row at a time")
+do
+    local GC = require("gzreader_gamecolour")
+    local function canvas()
+        local bb = { px = {}, calls = 0 }
+        function bb.paintRect(self, x, y, w, h, c)
+            self.calls = self.calls + 1
+            for yy = y, y + h - 1 do for xx = x, x + w - 1 do self.px[xx .. "," .. yy] = c end end
+        end
+        return bb
+    end
+    local function count(bb) local n = 0; for _k in pairs(bb.px) do n = n + 1 end; return n end
+    local r = 60
+    local disc = canvas()
+    GC.disc(disc, 100, 100, r, "ink")
+    local n, inside, outside = count(disc), true, false
+    for dy = -r, r do for dx = -r, r do
+        local d2 = dx * dx + dy * dy
+        local on = disc.px[(100 + dx) .. "," .. (100 + dy)] ~= nil
+        if d2 <= (r - 1) * (r - 1) and not on then inside = false end
+        if d2 > (r + 1) * (r + 1) and on then outside = true end
+    end end
+    check(inside and not outside and math.abs(n - math.pi * r * r) < 2 * math.pi * r and disc.calls == 2 * r + 1,
+        "a disc: every pixel inside it, none outside, in one rectangle a row (" .. disc.calls .. " for a radius of " .. r .. ", not " .. n .. " pixels one by one)")
+    local ring = canvas()
+    GC.disc(ring, 100, 100, r, "ink", 4)
+    check(ring.px["100,100"] == nil and ring.px["100,41"] ~= nil and ring.px["160,100"] ~= nil and ring.px["155,100"] == nil and ring.calls <= 2 * (2 * r + 1),
+        "a ring four pixels wide: hollow, its edge drawn, a row in two pieces at most")
+    local none = canvas()
+    GC.disc(none, 10, 10, 0, "ink"); GC.disc(none, 10, 10, 5, nil)
+    check(none.calls == 0, "no radius, or no colour: nothing drawn")
+end
+
 print("== bingo")
 do
     local Bingo = require("gzreader_bingo")

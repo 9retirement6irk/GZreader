@@ -23,6 +23,8 @@ of New game (keep the game for later, or give up).
 ]]
 
 local Blitbuffer = require("ffi/blitbuffer")
+-- (a disc a row at a time: gzreader_gamecolour.lua)
+local function fillDisc(...) return require("gzreader_gamecolour").disc(...) end
 local Device = require("device")
 local Font = require("ui/font")
 local Geom = require("ui/geometry")
@@ -260,7 +262,7 @@ local function pageClass()
             local d = S(30)
             self.close = { x = W - L.margin - d, y = math.floor((L.banner_h - d) / 2), d = d }
             local cx, cy, r = x + self.close.x + math.floor(d / 2), y + self.close.y + math.floor(d / 2), math.floor(d / 2)
-            bb:paintCircle(cx, cy, r, white)
+            fillDisc(bb, cx, cy, r, white)
             local arm = math.floor(r * 0.45)
             for k = -arm, arm do
                 bb:paintRect(cx + k - 1, cy + k - 1, 3, 3, black)
@@ -300,8 +302,8 @@ local function pageClass()
         for pit, at in pairs(L.pits) do
             local r = math.floor(at.d / 2)
             local cx, cy = x + at.x + r, y + at.y + r
-            bb:paintCircle(cx, cy, r, black)
-            bb:paintCircle(cx, cy, r - math.max(2, S(2)), white)
+            fillDisc(bb, cx, cy, r, black)
+            fillDisc(bb, cx, cy, r - math.max(2, S(2)), white)
             drawStones(bb, x + at.x, y + at.y, at.d, g.pits[pit], pit)
             local n = self:text(tostring(g.pits[pit]), count_face)
             n:paintTo(bb, cx - math.floor(n:getSize().w / 2), y + at.count_y + math.floor((L.count_h - n:getSize().h) / 2))

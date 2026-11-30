@@ -26,6 +26,8 @@ what it took and what each round scored.
 ]]
 
 local Blitbuffer = require("ffi/blitbuffer")
+-- (a disc a row at a time: gzreader_gamecolour.lua)
+local function fillDisc(...) return require("gzreader_gamecolour").disc(...) end
 local Device = require("device")
 local Font = require("ui/font")
 local Geom = require("ui/geometry")
@@ -169,8 +171,8 @@ local function drawTile(bb, x, y, s, kind, ghost)
     local line = math.max(1, math.floor(s / 14))
     if kind == 0 then
         local r = math.floor(s / 2)
-        bb:paintCircle(x + r, y + r, r, black)
-        bb:paintCircle(x + r, y + r, r - math.max(2, line * 2), white)
+        fillDisc(bb, x + r, y + r, r, black)
+        fillDisc(bb, x + r, y + r, r - math.max(2, line * 2), white)
         local bar = math.max(2, math.floor(s / 9))
         bb:paintRect(x + r - math.floor(bar / 2), y + math.floor(s * 0.28), bar, math.floor(s * 0.46), black)
         return
@@ -199,8 +201,8 @@ local function drawTile(bb, x, y, s, kind, ghost)
     if kind == 2 then
         local r = math.floor(s * 0.32)
         local cx, cy = x + math.floor(s / 2), y + math.floor(s / 2)
-        bb:paintCircle(cx, cy, r, ink)
-        bb:paintCircle(cx, cy, math.max(1, r - math.max(2, math.floor(s / 8))), white)
+        fillDisc(bb, cx, cy, r, ink)
+        fillDisc(bb, cx, cy, math.max(1, r - math.max(2, math.floor(s / 8))), white)
     elseif kind == 4 then
         local arm = math.floor(s * 0.3)
         local dot = math.max(2, math.floor(s / 8))
@@ -351,7 +353,7 @@ local function pageClass()
             local d = S(30)
             self.close = { x = W - L.margin - d, y = math.floor((L.banner_h - d) / 2), d = d }
             local cx, cy, r = x + self.close.x + math.floor(d / 2), y + self.close.y + math.floor(d / 2), math.floor(d / 2)
-            bb:paintCircle(cx, cy, r, white)
+            fillDisc(bb, cx, cy, r, white)
             local arm = math.floor(r * 0.45)
             for k = -arm, arm do
                 bb:paintRect(cx + k - 1, cy + k - 1, 3, 3, black)
@@ -445,7 +447,7 @@ local function pageClass()
             for _i, it in ipairs(self.items) do
                 if it.row and Mo.fits(mine, self.sel.kind, it.row) then
                     local r = math.max(3, math.floor(L.cell / 9))
-                    bb:paintCircle(x + it.x - r - S(3), y + it.y + math.floor(it.h / 2), r, black)
+                    fillDisc(bb, x + it.x - r - S(3), y + it.y + math.floor(it.h / 2), r, black)
                     if focus == it then
                         bb:paintBorder(x + it.x - S(2), y + it.y - S(1), it.w + S(4), it.h + S(2), math.max(3, S(3)), black)
                     end

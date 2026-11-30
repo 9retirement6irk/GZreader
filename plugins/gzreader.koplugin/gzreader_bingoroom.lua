@@ -2,9 +2,11 @@
 Bingo with other people on the device hub: a room (gzreader_hubgames.lua).
 
 The hub is the caller. A room is made with a deck of the 75 balls, which
-the hub shuffles and keeps; anyone in the room presses Call the next ball
-and the hub draws one and puts it on the room's list, so no device decides
-the balls. Each player's card comes from the room's seed (the hub's, the
+the hub shuffles and keeps, and a pace (`every`, EVERY seconds): anyone in
+the room presses Start calling, and from then on the hub draws a ball by
+itself every EVERY seconds and puts it on the room's list, so no device
+decides the balls and nobody can call faster than the rest. (A room made by
+an older GZreader has no pace: anyone presses Call the next ball.) Each player's card comes from the room's seed (the hub's, the
 same for everyone) and the player's number on the hub, so every device can
 work out every card.
 
@@ -28,6 +30,7 @@ local T = require("ffi/util").template
 local Room = {
     KIND = "bingo",
     RULES = 1,
+    EVERY = 8, -- (seconds between the hub's balls)
     FRESH = "000000000000100000000000" .. "0", -- (the free square daubed)
 }
 
@@ -42,7 +45,7 @@ end
 
 --- The setup a new room is made with.
 function Room.setup()
-    return { rules = Room.RULES, deck = { size = Bingo().BALLS }, draw = "any" }
+    return { rules = Room.RULES, deck = { size = Bingo().BALLS }, draw = "any", every = Room.EVERY }
 end
 
 --- A room from the hub's game (GET /api/v1/games/<id>), for person `me`.
@@ -54,7 +57,7 @@ function Room.new(game, me, marks)
     if rules ~= Room.RULES then return nil, (rules or 0) > Room.RULES and "rules_newer" or "rules_older" end
     if not tonumber(game.hub_seed) then return nil, "no_seed" end
     local room = {
-        id = tonumber(game.id), me = me, seed = tonumber(game.hub_seed), by = tonumber(game.by),
+        id = tonumber(game.id), me = me, seed = tonumber(game.hub_seed), by = tonumber(game.by), every = tonumber(setup.every),
         players = {}, calls = {}, seq = 0, state = game.state, claims = 0,
         marks = type(marks) == "string" and #marks == 25 and marks or Room.FRESH,
     }
@@ -147,6 +150,14 @@ function Room.daub(room, sq)
     return "daubed"
 end
 
+--- Can this device press Call now (a room with a pace: only to begin), and what does the button say?
+function Room.callButton(room)
+    local open = not room.winner and room.state ~= "over" and #room.calls < Bingo().BALLS and not room.drawing
+    if not room.every then return open, _("Call the next ball") end
+    if #room.calls == 0 then return open, _("Start calling") end
+    return false, T(_("A ball every %1 seconds"), room.every)
+end
+
 --- What the hall says: { count, earlier, banner }.
 function Room.lines(room)
     local B = Bingo()
@@ -159,7 +170,8 @@ function Room.lines(room)
     elseif room.state == "over" then
         count = _("This game is over.")
     elseif #room.calls == 0 then
-        count = #room.players > 1 and _("Call the first ball when everyone's here.") or _("Waiting for others to join…")
+        count = #room.players > 1 and (room.every and T(_("Start calling when everyone's here: then a ball every %1 seconds."), room.every)
+            or _("Call the first ball when everyone's here.")) or _("Waiting for others to join…")
     else
         count = T(_("Ball %1 of %2"), #room.calls, B.BALLS)
     end
@@ -224,14 +236,15 @@ function Room.take(plugin, room, data)
     return note, loud
 end
 
---- Call the next ball: the hub draws it. done(note) once asked ("" when it went).
+--- Call the next ball (in a room with a pace: the first, to begin): the hub draws it. done(note) once asked ("" when it went).
 function Room.callNext(plugin, room, done)
     if room.drawing or room.winner or room.state == "over" then return done(nil) end
     room.drawing = true
     HG().request(plugin, "POST", "/api/v1/games/" .. room.id .. "/draw", { after = room.seq }, function(code, data)
         room.drawing = false
         local why = type(data) == "table" and data.error
-        if code == 200 or why == "stale" then return done("") end -- (stale: someone else called it a moment before)
+        -- (stale: someone else called it a moment before; auto: the hub calls by itself now)
+        if code == 200 or why == "stale" or why == "auto" then return done("") end
         if why == "empty" then return done(_("Every ball has been called.")) end
         if why == "over" then return done(_("This game is over.")) end
         done(_("Couldn't reach your hub. Try again."))

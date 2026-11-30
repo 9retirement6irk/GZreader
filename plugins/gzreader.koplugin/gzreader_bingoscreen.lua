@@ -21,6 +21,8 @@ back to it). The room's news comes from the hub while the hall is open.
 ]]
 
 local Blitbuffer = require("ffi/blitbuffer")
+-- (a disc a row at a time: gzreader_gamecolour.lua)
+local function fillDisc(...) return require("gzreader_gamecolour").disc(...) end
 local Device = require("device")
 local Font = require("ui/font")
 local Geom = require("ui/geometry")
@@ -145,9 +147,10 @@ local function pageClass()
         if self.room then
             local r = self.room
             local lines = Room().lines(r)
+            local can_call, call_label = Room().callButton(r)
             return { card = r.card, marks = r.marks, called = r.calls, won = r.winner ~= nil, banner = lines.banner,
                 lines = { count = lines.count, earlier = lines.earlier, note = self.note or "" },
-                can_call = not r.winner and r.state ~= "over" and #r.calls < Bingo.BALLS and not r.drawing, second = _("Leave") }
+                can_call = can_call, call_label = call_label, second = _("Leave") }
         end
         local b = Bingo.state(self.plugin)
         return { card = b.card, marks = b.marks, called = Bingo.calledBalls(b), won = b.won, banner = T(_("Game %1 · won %2"), b.played or 1, b.wins or 0),
@@ -175,7 +178,7 @@ local function pageClass()
             local d = S(30)
             self.close = { x = W - L.margin - d, y = math.floor((banner_h - d) / 2), d = d }
             local cx, cy, r = x + self.close.x + math.floor(d / 2), y + self.close.y + math.floor(d / 2), math.floor(d / 2)
-            bb:paintCircle(cx, cy, r, white)
+            fillDisc(bb, cx, cy, r, white)
             local arm = math.floor(r * 0.45)
             for k = -arm, arm do
                 bb:paintRect(cx + k - 1, cy + k - 1, 3, 3, black)
@@ -190,10 +193,10 @@ local function pageClass()
         local bx, by = x + ball.x + r, y + ball.y + r
         -- (on a colour screen the ball has its column's colour: B blue, I red, N grey, G green, O orange)
         local GC = require("gzreader_gamecolour")
-        bb:paintCircle(bx + S(3), by + S(3), r, shade(0.5))
-        bb:paintCircle(bx, by, r, last and (GC.ink(GC.BALLS[math.floor((last - 1) / 15) + 1]) or black) or shade(0.2))
-        bb:paintCircle(bx, by, math.floor(r * 0.72), white)
-        bb:paintCircle(bx, by, math.floor(r * 0.72), black, math.max(1, S(1)))
+        fillDisc(bb, bx + S(3), by + S(3), r, shade(0.5))
+        fillDisc(bb, bx, by, r, last and (GC.ink(GC.BALLS[math.floor((last - 1) / 15) + 1]) or black) or shade(0.2))
+        fillDisc(bb, bx, by, math.floor(r * 0.72), white)
+        fillDisc(bb, bx, by, math.floor(r * 0.72), black, math.max(1, S(1)))
         if last then
             local letter = self:text(Bingo.LETTERS[math.floor((last - 1) / 15) + 1], Font:getFace("smallinfofontbold", sizeFor(r * 0.34)))
             local number = self:text(tostring(last), Font:getFace("smallinfofontbold", sizeFor(r * 0.6)))
@@ -252,7 +255,8 @@ local function pageClass()
             local l = self:text(label, Font:getFace("smallinfofontbold", 13), t.w - S(16), white)
             l:paintTo(bb, x + t.x + math.floor((t.w - l:getSize().w) / 2), y + t.y + math.floor((t.h - l:getSize().h) / 2))
         end
-        local call_label = Device:hasKeyboard() and _("Call the next ball (N)") or _("Call the next ball")
+        local call_label = v.call_label or _("Call the next ball")
+        if Device:hasKeyboard() and v.can_call then call_label = call_label .. " (N)" end
         button(L.buttons.call, call_label, v.can_call, self.focus == 26 and not self.touch)
         button(L.buttons.new, v.second, true, self.focus == 27 and not self.touch)
     end
@@ -280,7 +284,7 @@ local function pageClass()
         local Bingo = B()
         if self.room then
             local r = self.room
-            if r.drawing or r.winner or r.state == "over" then return true end
+            if not Room().callButton(r) then return true end -- (a room the hub calls by itself: only to begin)
             self.note = _("Calling…")
             self:redraw()
             Room().callNext(self.plugin, r, function(note)
