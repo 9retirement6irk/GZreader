@@ -136,6 +136,19 @@ function E.now()
 end
 E.start = E.now() -- (wall time at start: for startup timings)
 
+--[[ GZ_EMU_VIDEO=1: a video of the tour. Every refresh writes what the panel
+shows to <out>/video/f<n>.png, and every refresh, tap, hold, swipe and key goes
+to <out>/video/events.tsv (time, kind, …); make_video.py turns them into an MP4. ]]
+E.video = nil
+local function videoEvent(...)
+    if not E.video then return end
+    local t = { string.format("%.3f", E.now() - E.start) }
+    for i = 1, select("#", ...) do t[#t + 1] = tostring((select(i, ...))) end
+    E.video.log:write(table.concat(t, "\t"), "\n")
+    E.video.log:flush()
+end
+E.videoEvent = videoEvent
+
 -- the key codes of this model: its event map, the other way round (Kindle 3: KEYS)
 local model_codes
 local function code(name)
@@ -165,6 +178,7 @@ end
 
 function E.key(name)
     local c = code(name)
+    videoEvent("key", name)
     local t = now_tv()
     table.insert(E.queue, { { type = 1, code = c, value = 1, time = t }, { type = 0, code = 0, value = 0, time = t } })
     local t2 = now_tv()
@@ -437,6 +451,7 @@ function E.tap(what)
     local x, y = E.where(what)
     if not x then return say("tap: not on screen:", tostring(what)) end
     say("tap", type(what) == "string" and ("\"" .. what .. "\"") or "", math.floor(x), math.floor(y))
+    videoEvent("tap", math.floor(x), math.floor(y))
     down(x, y)
     up(0.05)
 end
@@ -445,6 +460,7 @@ function E.hold(what, sec)
     local x, y = E.where(what)
     if not x then return say("hold: not on screen:", tostring(what)) end
     say("hold", math.floor(x), math.floor(y))
+    videoEvent("hold", math.floor(x), math.floor(y))
     down(x, y)
     later(sec or 1.2, up)
 end
@@ -520,6 +536,7 @@ function E.fingerMove(x, y, dt) say("finger to", math.floor(x), math.floor(y)); 
 
 function E.swipe(x1, y1, x2, y2, sec)
     say("swipe", x1, y1, "->", x2, y2)
+    videoEvent("swipe", math.floor(x1), math.floor(y1), math.floor(x2), math.floor(y2))
     sec = sec or 0.25
     down(x1, y1)
     local n = 5
@@ -775,8 +792,19 @@ function E.installDisplay(Screen)
         E.last_refresh = os.time()
         E.last_refresh_t = E.now()
         if E.ghost then E.ghost.update(x, y, w, h) end
+        if E.video then
+            E.video.n = E.video.n + 1
+            pcall(function() E.display:writePNG(string.format("%s/f%05d.png", E.video.dir, E.video.n)) end)
+            videoEvent("frame", E.video.n)
+        end
     end
     if os.getenv("GZ_EMU_GHOST") == "1" then E.installGhosts(Screen) end
+    if os.getenv("GZ_EMU_VIDEO") == "1" then
+        local dir = OUT .. "/video"
+        os.execute("mkdir -p '" .. dir .. "'")
+        E.video = { dir = dir, n = 0, log = io.open(dir .. "/events.tsv", "w") }
+        videoEvent("size", E.display:getWidth(), E.display:getHeight())
+    end
 end
 
 --[[ GZ_EMU_GHOST=1: e-ink ghosting, roughly. Each refresh's kind (the
