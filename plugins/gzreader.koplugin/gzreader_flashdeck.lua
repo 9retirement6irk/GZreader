@@ -127,10 +127,36 @@ function Deck.splitAnswer(text)
     return tidy(tostring(text or "")), "", nil
 end
 
---- A card { q, a, note, kind } from a question and the whole of its answer. Pure.
+--- A multiple-choice answer, as the fork reads one (flashcards.ts readChoices): only task list
+--- items (`- [x] right`, `- [ ] wrong`), at least one ticked and one not. → the right answers
+--- and the wrong ones (lists), or nil (an ordinary answer). Pure.
+function Deck.readChoices(answer)
+    local right, wrong, lines = {}, {}, 0
+    for l in (tostring(answer or "") .. "\n"):gmatch("([^\n]*)\n") do
+        if l:match("%S") then
+            lines = lines + 1
+            local mark, text = l:match("^%s*[%-%*%+]%s+%[([ xX])%]%s+(.-)%s*$")
+            if not mark or text == "" then return nil end
+            if mark == " " then wrong[#wrong + 1] = text else right[#right + 1] = text end
+        end
+    end
+    if lines < 2 or #right == 0 or #wrong == 0 then return nil end
+    return right, wrong
+end
+
+--- A card { q, a, note, kind, choices, answers } from a question and the whole of its answer:
+--- its note taken out (Deck.splitAnswer), and a multiple-choice answer's wrong answers in
+--- `choices` (offered without asking the AI) and, with several right ones, all of them in
+--- `answers` (`a` lists them for reading). Pure.
 function Deck.card(q, whole)
     local a, note, kind = Deck.splitAnswer(whole)
-    return { q = q, a = a, note = note ~= "" and note or nil, kind = kind }
+    local c = { q = q, a = a, note = note ~= "" and note or nil, kind = kind }
+    local right, wrong = Deck.readChoices(a)
+    if right then
+        c.a, c.choices = table.concat(right, ", "), wrong
+        if #right > 1 then c.answers = right end
+    end
+    return c
 end
 
 --- The cards in a note's Markdown, and its text without them: { cards = { { q, a } }, rest }.
@@ -161,7 +187,11 @@ function Deck.split(content)
             local body = {}
             for k = i + 2, stop - 1 do body[#body + 1] = lines[k] end
             local a = trim(table.concat(body, "\n"))
-            if q ~= "" and a ~= "" then cards[#cards + 1] = Deck.card(q, a) else keep(i, stop) end
+            if q ~= "" and a ~= "" then
+                local c = Deck.card(q, a)
+                c.from, c.to, c.body = i, math.min(stop, #lines), { i + 2, stop - 1 } -- (its lines, for editing)
+                cards[#cards + 1] = c
+            else keep(i, stop) end
             i = stop + 1
         else
             local q = line:match("^%s*Q:%s*(.*)$")
@@ -174,7 +204,11 @@ function Deck.split(content)
                     j = j + 1
                 end
                 local a = trim(table.concat(parts, "\n"))
-                if trim(q) ~= "" and a ~= "" then cards[#cards + 1] = Deck.card(trim(q), a) else keep(i, j - 1) end
+                if trim(q) ~= "" and a ~= "" then
+                    local c = Deck.card(trim(q), a)
+                    c.from, c.to, c.qa = i, j - 1, a
+                    cards[#cards + 1] = c
+                else keep(i, j - 1) end
                 i = j
             else
                 kept[#kept + 1] = line
@@ -184,6 +218,156 @@ function Deck.split(content)
     end
     local rest = trim((table.concat(kept, "\n"):gsub("\n\n\n+", "\n\n")))
     return { cards = cards, rest = rest }
+end
+
+---------------------------------------------------------------- editing a deck (pure)
+-- As the fork's editor (web/src/components/Flashcards/editor/cardModel.ts): a card is edited
+-- as its question, its answer or the answers to choose from (each right or not), and a note;
+-- it's written back as the folded section GZreader writes, a multiple-choice answer as a task
+-- list (`- [x] right`, `- [ ] wrong`) and the note as a callout.
+
+local function lineList(content)
+    local lines = {}
+    for l in (tostring(content or ""):gsub("\r\n", "\n") .. "\n"):gmatch("([^\n]*)\n") do lines[#lines + 1] = l end
+    if lines[#lines] == "" and not tostring(content or ""):match("\n$") then lines[#lines] = nil end
+    return lines
+end
+
+--- Card `index` of note `content` as the editor edits it: { question, answer, options
+--- ({ text, right } or nil: not multiple choice), note, kind }, or nil. Pure.
+function Deck.editable(content, index)
+    local c = Deck.split(content).cards[index]
+    if not c then return nil end
+    local whole
+    if c.body then
+        local lines = lineList(content)
+        local body = {}
+        for k = c.body[1], c.body[2] do body[#body + 1] = lines[k] end
+        whole = table.concat(body, "\n")
+    else
+        whole = c.qa
+    end
+    local answer, note, kind = Deck.splitAnswer(whole)
+    local options, all = {}, true
+    for l in (answer .. "\n"):gmatch("([^\n]*)\n") do
+        if l:match("%S") then
+            local mark, text = l:match("^%s*[%-%*%+]%s+%[([ xX])%](.*)$")
+            if not mark then all = false break end
+            options[#options + 1] = { text = trim(text), right = mark ~= " " }
+        end
+    end
+    local mc = all and #options > 0
+    return { question = c.q, answer = mc and "" or answer, options = mc and options or nil, note = note, kind = kind or "note" }
+end
+
+--- An empty card (`question`: a multiple-choice question with a right answer and two wrong ones to fill in). Pure.
+function Deck.emptyCard(question)
+    return { question = "", answer = "", note = "", kind = "note",
+        options = question and { { text = "", right = true }, { text = "", right = false }, { text = "", right = false } } or nil }
+end
+
+local function escape(t) return (tostring(t):gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;")) end
+local function flat(t) return trim((tostring(t or ""):gsub("%s+", " "))) end
+
+--- A card as the Markdown GZreader (and the fork's editor) writes: a folded section, any
+--- choices as a task list, the note as a callout. Empty choices are left out. Pure.
+function Deck.cardMarkdown(ec)
+    local out = { "<details>", "<summary>" .. escape(flat(ec.question)) .. "</summary>", "" }
+    if ec.options then
+        for _i, o in ipairs(ec.options) do
+            if flat(o.text) ~= "" then out[#out + 1] = "- [" .. (o.right and "x" or " ") .. "] " .. flat(o.text) end
+        end
+        out[#out + 1] = ""
+    elseif trim(ec.answer) ~= "" then
+        out[#out + 1] = trim(ec.answer)
+        out[#out + 1] = ""
+    end
+    if trim(ec.note or "") ~= "" then
+        out[#out + 1] = "> [!" .. string.upper(ec.kind or "note") .. "]"
+        for l in (trim(ec.note) .. "\n"):gmatch("([^\n]*)\n") do out[#out + 1] = l ~= "" and ("> " .. l) or ">" end
+        out[#out + 1] = ""
+    end
+    out[#out + 1] = "</details>"
+    return table.concat(out, "\n")
+end
+
+--- Is the card ready to save? (A question, and an answer: some text, or at least one right
+--- and one wrong choice with words.) → true, or false and why. Pure.
+function Deck.cardReady(ec)
+    if flat(ec.question) == "" then return false, _("Write the question first.") end
+    if ec.options then
+        local r, w = 0, 0
+        for _i, o in ipairs(ec.options) do
+            if flat(o.text) ~= "" then if o.right then r = r + 1 else w = w + 1 end end
+        end
+        if r == 0 then return false, _("Mark at least one answer as right.") end
+        if w == 0 then return false, _("Add at least one wrong answer.") end
+    elseif trim(ec.answer) == "" then
+        return false, _("Write the answer first.")
+    end
+    return true
+end
+
+--- Note `content` with card `index` replaced by Markdown `md` (nil: the card removed, with a
+--- blank line after it). Pure.
+function Deck.replaceCard(content, index, md)
+    local c = Deck.split(content).cards[index]
+    if not c then return content end
+    local lines = lineList(content)
+    local out = {}
+    for k = 1, c.from - 1 do out[#out + 1] = lines[k] end
+    if md then for l in (md .. "\n"):gmatch("([^\n]*)\n") do out[#out + 1] = l end end
+    local after = c.to + 1
+    if not md and lines[after] and not lines[after]:match("%S") then after = after + 1 end
+    for k = after, #lines do out[#out + 1] = lines[k] end
+    return table.concat(out, "\n")
+end
+
+--- Note `content` with Markdown `md` (a card) put after card `index` (nil or 0: after the last
+--- card, or at the end), a blank line around it. Pure.
+function Deck.insertCard(content, index, md)
+    local cards = Deck.split(content).cards
+    local lines = lineList(content)
+    local at = #lines
+    if index and index > 0 and cards[index] then at = cards[index].to
+    elseif #cards > 0 then at = cards[#cards].to end
+    local out = {}
+    for k = 1, at do out[#out + 1] = lines[k] end
+    if #out > 0 and out[#out]:match("%S") then out[#out + 1] = "" end
+    for l in (md .. "\n"):gmatch("([^\n]*)\n") do out[#out + 1] = l end
+    if lines[at + 1] and lines[at + 1]:match("%S") then out[#out + 1] = "" end
+    for k = at + 1, #lines do out[#out + 1] = lines[k] end
+    return table.concat(out, "\n")
+end
+
+local HEADER = "^%s*%*%*Flashcards:%s*(.-)%*%*%s*(.-)%s*$"
+
+--- The deck's heading as GZreader writes it (`**Flashcards: Title** · Part`): its title and
+--- part, or nil. Pure.
+function Deck.header(content)
+    for _i, l in ipairs(lineList(content)) do
+        local title, rest = l:match(HEADER)
+        if title then return { title = trim(title), subtitle = trim((rest:gsub("^\u{00B7}%s*", ""))) } end
+    end
+    return nil
+end
+
+--- Note `content` with its heading set to `title` and `subtitle` (put after the #flashcards
+--- tag's line when it had none). Pure.
+function Deck.setHeader(content, title, subtitle)
+    local line = "**Flashcards: " .. (flat(title) ~= "" and flat(title) or "\u{2026}") .. "**"
+        .. (flat(subtitle) ~= "" and (" \u{00B7} " .. flat(subtitle)) or "")
+    local lines = lineList(content)
+    for k, l in ipairs(lines) do
+        if l:match(HEADER) then lines[k] = line; return table.concat(lines, "\n") end
+    end
+    local at = 0
+    for k, l in ipairs(lines) do
+        if (" " .. l):lower():find("[%s%(]#flashcards") then at = k break end
+    end
+    table.insert(lines, at + 1, line)
+    if at == 0 then table.insert(lines, 1, "#flashcards") end
+    return table.concat(lines, "\n")
 end
 
 --- Is note `m` tagged #flashcards (its tags from Memos, or from its text)?
@@ -260,13 +444,20 @@ function Deck.withChoices(cards, made)
     local out, any = {}, false
     for i, c in ipairs(cards) do
         local wrong = {}
-        for _j, w in ipairs(by[c.q .. "\0" .. c.a] or {}) do
+        -- (a multiple-choice card's own wrong answers, else the AI's)
+        for _j, w in ipairs(c.choices or by[c.q .. "\0" .. c.a] or {}) do
             if trim(w) ~= "" and trim(w) ~= c.a then wrong[#wrong + 1] = trim(w) end
         end
-        if #wrong > 0 then any = true end
-        out[i] = { q = c.q, a = c.a, note = c.note, kind = c.kind, wrong = wrong }
+        if #wrong > 0 and not c.choices then any = true end
+        out[i] = { q = c.q, a = c.a, note = c.note, kind = c.kind, wrong = wrong, answers = c.answers, own = c.choices ~= nil }
     end
     return out, any
+end
+
+--- Does every card have its own answers to choose from (nothing to ask the fork's AI)? Pure.
+function Deck.allOwnChoices(cards)
+    for _i, c in ipairs(cards) do if not c.choices then return false end end
+    return #cards > 0
 end
 
 ---------------------------------------------------------------- the quiz (pure)
@@ -294,7 +485,8 @@ function Quiz.new(cards, random)
     for id, c in ipairs(cards) do
         local options = {}
         if c.wrong and #c.wrong > 0 then
-            local all = { c.a }
+            local all = {}
+            for _i, r in ipairs(Quiz.rights(c)) do all[#all + 1] = r end
             for _i, w in ipairs(c.wrong) do all[#all + 1] = w end
             options = Quiz.shuffled(all, random)
         end
@@ -303,6 +495,21 @@ function Quiz.new(cards, random)
     return { queue = Quiz.shuffled(turns, random), at = 1, total = #cards, right = 0, asked = {},
         choices = false, picked = nil, revealed = false, missed = {}, started = os.time() }
 end
+
+--- A card's right answers: every one of a question with several, else its one answer. Pure.
+function Quiz.rights(c)
+    if c.answers and #c.answers > 1 then return c.answers end
+    return { c.a }
+end
+
+--- Does this turn ask for several right answers (tick them all, then Check)?
+function Quiz.several(t) return t ~= nil and #t.options > 0 and #Quiz.rights(t.card) > 1 end
+
+local function isRight(c, option)
+    for _i, r in ipairs(Quiz.rights(c)) do if r == option then return true end end
+    return false
+end
+Quiz.isRight = isRight
 
 function Quiz.turn(s) return s.queue[s.at] end
 function Quiz.finished(s) return s.at > #s.queue end
@@ -334,17 +541,47 @@ end
 function Quiz.pick(s, i)
     local t = Quiz.turn(s)
     if not t or s.picked or not t.options[i] then return nil end
+    if Quiz.several(t) then return Quiz.toggle(s, i) end
     s.picked = i
-    local right = t.options[i] == t.card.a
+    local right = isRight(t.card, t.options[i])
     Quiz.mark(s, right, t.options[i])
     return right
+end
+
+--- A question with several right answers: answer `i` ticked or unticked (nil: nothing done).
+function Quiz.toggle(s, i)
+    local t = Quiz.turn(s)
+    if not t or s.picked or not t.options[i] then return nil end
+    s.ticked = s.ticked or {}
+    s.ticked[i] = not s.ticked[i] or nil
+    return "ticked"
+end
+
+--- Several right answers, checked: right only when exactly those are ticked. → right, or nil
+--- (nothing ticked yet).
+function Quiz.check(s)
+    local t = Quiz.turn(s)
+    if not t or s.picked or not next(s.ticked or {}) then return nil end
+    local chosen, ok = {}, true
+    local n = 0
+    for i, o in ipairs(t.options) do
+        if s.ticked[i] then
+            chosen[#chosen + 1] = o
+            n = n + 1
+            if not isRight(t.card, o) then ok = false end
+        end
+    end
+    if n ~= #Quiz.rights(t.card) then ok = false end
+    s.picked = -1 -- (answered: the ticks stay as they were)
+    Quiz.mark(s, ok, table.concat(chosen, ", "))
+    return ok
 end
 
 function Quiz.reveal(s) s.revealed = true end
 
 --- On to the next card (the end: how long it took, kept).
 function Quiz.next(s, now)
-    s.at, s.picked, s.revealed, s.marked = s.at + 1, nil, false, nil
+    s.at, s.picked, s.revealed, s.marked, s.ticked = s.at + 1, nil, false, nil, nil
     if Quiz.finished(s) and not s.seconds then s.seconds = math.max(1, (now or os.time()) - s.started) end
 end
 
@@ -570,6 +807,8 @@ end
 --- yet, a Memos without them, or with Wi-Fi switched off; else asked in the background.
 function Deck.choices(plugin, m, cards, done)
     local plain = Deck.withChoices(cards, nil)
+    -- (every card multiple choice of its own: nothing to ask)
+    if Deck.allOwnChoices(cards) then return done(plain, nil, "own") end
     local kept = Deck.keptChoices(m.name, cards)
     if kept then return done((Deck.withChoices(cards, kept)), nil, "kept") end
     local store = plugin and plugin.store and plugin.store.memos
@@ -1116,8 +1355,65 @@ local function deckScreen()
         return true
     end
 
+    --- The note changed (a card edited, added, deleted; the heading): saved as any edit of a
+    --- note is (queued, sent to Memos), and the deck shown again, at card `index`.
+    function DeckScreen:saveContent(content, index)
+        local Notes = require("gzreader_notes")
+        self.memo.content = content
+        Notes.saveContent(self.plugin, self.memo)
+        local n = #Deck.split(content).cards
+        Log.info("flashcards: a deck edited,", n, "cards")
+        if index then self.index = index end
+        self.flipped = false
+        if not self.closed then self:refresh() end
+    end
+
+    function DeckScreen:editCard(i)
+        local ec = Deck.editable(self.memo.content, i)
+        if not ec then return end
+        Deck.editCard(ec, {
+            on_save = function(card) self:saveContent(Deck.replaceCard(self.memo.content, i, Deck.cardMarkdown(card)), i) end,
+            on_delete = #self.deck.cards > 1 and function()
+                self:saveContent(Deck.replaceCard(self.memo.content, i, nil), math.max(1, i - 1))
+            end or nil,
+        })
+    end
+
+    --- A new card (a multiple-choice question when `question`) after the one shown.
+    function DeckScreen:addCard(question)
+        Deck.editCard(Deck.emptyCard(question), {
+            title = question and _("New multiple-choice question") or _("New flashcard"),
+            on_save = function(card)
+                self:saveContent(Deck.insertCard(self.memo.content, self.index, Deck.cardMarkdown(card)), self.index + 1)
+            end,
+        })
+    end
+
+    function DeckScreen:editHeader()
+        local h = Deck.header(self.memo.content) or { title = Deck.name(self.deck) or "", subtitle = "" }
+        Deck.ask(_("Deck's name"), h.title, function(title)
+            Deck.ask(_("Part or topic (optional)"), h.subtitle, function(sub)
+                self:saveContent(Deck.setHeader(self.memo.content, title, sub))
+            end)
+        end)
+    end
+
     local NV = function() return require("gzreader_notes")._NoteView end
-    function DeckScreen:onEdit() if self.memo then return NV().onEdit(self) end return true end
+    --- Edit: the deck as cards (this card, a new one, its name), or as text in the note editor.
+    function DeckScreen:onEdit()
+        if not self.memo then return true end
+        if self.memo.archived then return NV().onEdit(self) end
+        local dialog
+        local function run(fn) return function() W.UIManager:close(dialog); fn() end end
+        dialog = require("gzreader_notes").keyedDialog(_("Edit the deck"), {
+            { { text = _("Edit this card"), align = "left", callback = run(function() self:editCard(self.index) end) } },
+            { { text = _("Add a flashcard"), align = "left", callback = run(function() self:addCard(false) end) } },
+            { { text = _("Add a multiple-choice question"), align = "left", callback = run(function() self:addCard(true) end) } },
+            { { text = _("Deck's name and part"), align = "left", callback = run(function() self:editHeader() end) } },
+            { { text = _("Edit as text"), align = "left", callback = run(function() NV().onEdit(self) end) } },
+        })
+        return true
+    end
     function DeckScreen:onPin() return NV().onPin(self) end
     function DeckScreen:onArchive(archived) return NV().onArchive(self, archived) end
     function DeckScreen:onDelete() return NV().onDelete(self) end
@@ -1129,6 +1425,13 @@ local function deckScreen()
         local m = self.memo
         local rows = {}
         for _i, a in ipairs(self:actionList()) do rows[#rows + 1] = { { text = a.text, align = "left", callback = run(a.fn) } } end
+        if m and not m.archived then
+            -- editing as cards (the fork's editor's): this card, a new card or question, the deck's name
+            rows[#rows + 1] = { { text = _("Edit this card"), align = "left", callback = run(function() self:editCard(self.index) end) } }
+            rows[#rows + 1] = { { text = _("Add a flashcard"), align = "left", callback = run(function() self:addCard(false) end) } }
+            rows[#rows + 1] = { { text = _("Add a multiple-choice question"), align = "left", callback = run(function() self:addCard(true) end) } }
+            rows[#rows + 1] = { { text = _("Deck's name and part"), align = "left", callback = run(function() self:editHeader() end) } }
+        end
         if m then
             rows[#rows + 1] = { { text = _("Show as a note"), align = "left", callback = run(function()
                 Notes.showNote(self.plugin, m, { as_note = true })
@@ -1185,6 +1488,160 @@ function Deck.miniCard(d, w, h, results)
     local inside = W.VerticalGroup:new{ align = "center", cap, W.VerticalSpan:new{ width = W.S(10) },
         W.CenterContainer:new{ dimen = W.Geom:new{ w = tw, h = math.max(q:getSize().h, room) }, q } }
     return cardWidget(W, w, h, inside, { stack = n > 1, top = true, small = true, red_at = W.S(6) + cap_h + W.S(4) })
+end
+
+---------------------------------------------------------------- the card editor
+-- A card edited as a card, as the fork's editor does (not as Markdown): a list of its parts,
+-- each opened to type it; a choice of a multiple-choice question marked right or wrong, or
+-- removed; a wrong answer added; a flashcard made a question and back. Save writes it as the
+-- folded section GZreader writes (Deck.cardMarkdown).
+
+--- Ask for words: InputDialog titled `title`, `text` in it, done(new text) on Save.
+function Deck.ask(title, text, done, o)
+    o = o or {}
+    local UIManager = widgets().UIManager
+    local InputDialog = require("ui/widget/inputdialog")
+    local d
+    d = InputDialog:new{ title = title, input = text or "", description = o.description, allow_newline = o.multiline,
+        buttons = { { { text = _("Cancel"), id = "close", callback = function()
+                UIManager:close(d)
+                if o.on_cancel then o.on_cancel() end
+            end },
+            { text = _("Save"), is_enter_default = not o.multiline, callback = function()
+                local t = d:getInputText()
+                UIManager:close(d)
+                done(t)
+            end } } } }
+    UIManager:show(d)
+    d:onShowKeyboard()
+    return d
+end
+
+local function short(t, n)
+    t = flat(t)
+    if t == "" then return nil end
+    return #t > (n or 40) and (t:sub(1, n or 40):gsub("[\128-\191]*$", "") .. "\u{2026}") or t
+end
+
+--- Edit card `ec` (Deck.editable or Deck.emptyCard). o: title, on_save(ec), on_delete (offered
+--- when given), on_cancel. Shows the card's parts as a list again after each change.
+function Deck.editCard(ec, o)
+    o = o or {}
+    local UIManager = widgets().UIManager
+    local Notes = require("gzreader_notes")
+    local dialog
+    local function again() UIManager:scheduleIn(0.05, function() Deck.editCard(ec, o) end) end
+    local function run(fn) return function() UIManager:close(dialog); fn() end end
+    local rows = {}
+    rows[#rows + 1] = { { text = T(_("Question: %1"), short(ec.question) or _("(write it)")), align = "left", callback = run(function()
+        Deck.ask(_("Question"), ec.question, function(t) ec.question = t; again() end)
+    end) } }
+    if ec.options then
+        for i, opt in ipairs(ec.options) do
+            local mark = opt.right and "\u{2713} " or "\u{2717} "
+            rows[#rows + 1] = { { text = mark .. (short(opt.text) or _("(write it)")), align = "left", callback = run(function()
+                local sub
+                local srows = {
+                    { { text = _("Change the words"), align = "left", callback = function()
+                        UIManager:close(sub)
+                        Deck.ask(opt.right and _("A right answer") or _("A wrong answer"), opt.text, function(t) opt.text = t; again() end)
+                    end } },
+                    { { text = opt.right and _("Mark it wrong") or _("Mark it right"), align = "left", callback = function()
+                        UIManager:close(sub); opt.right = not opt.right; again()
+                    end } },
+                }
+                if #ec.options > 2 then
+                    srows[#srows + 1] = { { text = _("Remove it"), align = "left", callback = function()
+                        UIManager:close(sub); table.remove(ec.options, i); again()
+                    end } }
+                end
+                srows[#srows + 1] = { { text = _("Back"), align = "left", callback = function() UIManager:close(sub); again() end } }
+                sub = Notes.keyedDialog(short(opt.text, 60) or _("Answer"), srows)
+            end) } }
+        end
+        rows[#rows + 1] = { { text = "+ " .. _("Add a wrong answer"), align = "left", callback = run(function()
+            Deck.ask(_("A wrong answer"), "", function(t)
+                if flat(t) ~= "" then ec.options[#ec.options + 1] = { text = t, right = false } end
+                again()
+            end)
+        end) } }
+    else
+        rows[#rows + 1] = { { text = T(_("Answer: %1"), short(ec.answer) or _("(write it)")), align = "left", callback = run(function()
+            Deck.ask(_("Answer"), ec.answer, function(t) ec.answer = t; again() end, { multiline = true })
+        end) } }
+    end
+    rows[#rows + 1] = { { text = T(_("Note: %1"), short(ec.note) or _("(optional: why it's right)")), align = "left", callback = run(function()
+        Deck.ask(_("Why it's right"), ec.note, function(t) ec.note = t; again() end, { multiline = true })
+    end) } }
+    if trim(ec.note or "") ~= "" then
+        rows[#rows + 1] = { { text = T(_("Note's kind: %1"), Deck.NOTE_NAMES[ec.kind or "note"] or ec.kind), align = "left", callback = run(function()
+            local kinds = { "note", "tip", "important", "warning", "caution" }
+            local k = 1
+            for i, x in ipairs(kinds) do if x == (ec.kind or "note") then k = i end end
+            ec.kind = kinds[k % #kinds + 1]
+            again()
+        end) } }
+    end
+    rows[#rows + 1] = { { text = ec.options and _("Make it a flashcard (one answer)") or _("Make it a multiple-choice question"), align = "left",
+        callback = run(function()
+            if ec.options then
+                local rights = {}
+                for _i, op in ipairs(ec.options) do if op.right and flat(op.text) ~= "" then rights[#rights + 1] = flat(op.text) end end
+                ec.answer, ec.options = table.concat(rights, ", "), nil
+            else
+                ec.options = { { text = flat(ec.answer), right = true }, { text = "", right = false }, { text = "", right = false } }
+                ec.answer = ""
+            end
+            again()
+        end) } }
+    if o.on_delete then
+        rows[#rows + 1] = { { text = _("Delete this card…"), align = "left", callback = run(function()
+            UIManager:show(require("ui/widget/confirmbox"):new{ text = _("Delete this card from the deck?"), ok_text = _("Delete"),
+                ok_callback = function() o.on_delete() end, cancel_callback = again })
+        end) } }
+    end
+    rows[#rows + 1] = {
+        { text = _("Cancel"), callback = run(function() if o.on_cancel then o.on_cancel() end end) },
+        { text = _("Save"), callback = function()
+            local ok, why = Deck.cardReady(ec)
+            if not ok then
+                UIManager:show(require("ui/widget/infomessage"):new{ text = why, timeout = 3 })
+                return
+            end
+            UIManager:close(dialog)
+            o.on_save(ec)
+        end },
+    }
+    dialog = Notes.keyedDialog(o.title or (ec.options and _("Multiple-choice question") or _("Flashcard")), rows)
+    return dialog
+end
+
+--- The Markdown the "/" menu's flashcard items put in a note (`text`, the note so far):
+--- `item` "flashcard", "question" or "deck"; `card`, the card made; `title`, a deck's name.
+--- The #flashcards tag comes first when the note has none (as the fork's editor). Pure.
+function Deck.menuMarkdown(item, text, card, title)
+    local out = {}
+    if not (" " .. tostring(text or "")):lower():find("[%s%(]#flashcards") then out[#out + 1] = "#flashcards" end
+    if item == "deck" then out[#out + 1] = "**Flashcards: " .. (flat(title) ~= "" and flat(title) or _("New deck")) .. "**" end
+    if #out > 0 then out[#out + 1] = "" end
+    out[#out + 1] = Deck.cardMarkdown(card)
+    return table.concat(out, "\n")
+end
+
+--- The "/" menu's Flashcard, Multiple-choice question or Flashcard deck: the card made in the
+--- card editor (a deck asked its name first), then done(Markdown), or done(nil) when stopped.
+function Deck.makeForMenu(item, text, done)
+    local function card(title)
+        Deck.editCard(Deck.emptyCard(item == "question"), {
+            title = item == "question" and _("New multiple-choice question") or _("New flashcard"),
+            on_save = function(c) done(Deck.menuMarkdown(item, text, c, title)) end,
+            on_cancel = function() done(nil) end,
+        })
+    end
+    if item == "deck" then
+        return Deck.ask(_("Deck's name"), "", function(t) card(t) end, { on_cancel = function() done(nil) end })
+    end
+    return card()
 end
 
 --- Open note `m` (a deck, `d` from Deck.of) as a deck of cards.
@@ -1375,7 +1832,16 @@ local function quizScreen()
                 elseif it.kind == "bubble" then
                     local r = math.floor(g.R * 0.3)
                     local bx, by = px + it.x + r, ly - lift - r + S(2)
-                    if it.filled then
+                    if it.square then
+                        -- (a box to tick: several right answers)
+                        local side = 2 * r
+                        bb:paintBorder(bx - r, by - r, side, side, S(2), it.grey and BB.COLOR_GRAY or BB.COLOR_BLACK)
+                        if it.filled then
+                            local t = math.max(2, S(3))
+                            brush(bx - r + S(5), by, bx - S(2), by + r - S(5), t, nil)
+                            brush(bx - S(2), by + r - S(5), bx + r - S(4), by - r + S(4), t, nil)
+                        end
+                    elseif it.filled then
                         bb:paintCircle(bx, by, r, BB.COLOR_DARK_GRAY)
                         bb:paintCircle(bx, by, r, BB.COLOR_BLACK, S(2))
                     else
@@ -1496,7 +1962,10 @@ local function quizScreen()
         local max_row = rowsFor(g, keys and 0 or 1) - (keys and 1 or 0)
         text(1, 0, wrap(F.title, T(_("%1 \u{00B7} Quiz"), self.deck_name or _("Flashcards")), g.cw - W.S(80), true, 1)[1], F.title, { bold = true })
         text(1, 0, T("%1 / %2", s.at, #s.queue), F.small, { grey = true, right = true })
-        text(2, 0, self.note or (choose and _("Choose one answer for each card.") or _("Read it, then turn it over: did you know it?")), F.small, { grey = true })
+        local several = Quiz.several(t)
+        local line2 = choose and (several and T(_("Choose all %1 right answers, then Check."), #Quiz.rights(t.card)) or _("Choose one answer for each card."))
+            or _("Read it, then turn it over: did you know it?")
+        text(2, 0, (s.at == 1 and self.note) or line2, F.small, { grey = true })
         local row = 4
         text(row, 0, s.at .. ".", F.num, { bold = true, margin = true })
         for k, l in ipairs(wrap(F.q, Deck.plain(t.card.q), g.cw, true, 3)) do text(row + k - 1, 0, l, F.q, { bold = true }) end
@@ -1505,12 +1974,14 @@ local function quizScreen()
         if choose then
             local bub = math.floor(g.R * 0.6) + W.S(26) -- (room for the red pen's loop between bubble and words)
             for i, option in ipairs(t.options) do
-                local right = option == t.card.a
-                local picked = s.picked == i
+                local right = Quiz.isRight(t.card, option)
+                -- (one answer: the bubble filled; several: each box ticked)
+                local picked = several and (s.ticked or {})[i] == true or s.picked == i
                 local key = keys and W.Touch.keys() and Deck.KEYS[i] or nil
                 local lines = wrap(right and s.picked and F.optb or F.opt, Deck.plain(option), g.cw - bub - (key and W.S(30) or 0), right and s.picked ~= nil, 2)
                 if not s.picked and self.focus == i then add({ kind = "focus", row = row, rows = #lines }) end
-                add({ kind = "bubble", row = row, x = (g.cx - g.x) + (key and W.S(30) or 0), filled = picked, grey = s.picked ~= nil and not picked and not right })
+                add({ kind = "bubble", row = row, x = (g.cx - g.x) + (key and W.S(30) or 0), filled = picked, square = several,
+                    grey = s.picked ~= nil and not picked and not right })
                 if key then text(row, 0, key, F.lineb, { bold = true, grey = true }) end
                 for k, l in ipairs(lines) do
                     text(row + k - 1, bub + (key and W.S(30) or 0), l, (right and s.picked) and F.optb or F.opt, {
@@ -1533,14 +2004,19 @@ local function quizScreen()
             for k, l in ipairs(wrap(F.handsm, note, g.cw, false, math.max(1, max_row - row + 1))) do text(row + k - 1, 0, l, F.handsm, { red = true }) end
         end
         if keys then
-            local h = choose and (s.picked and _("Press: next card") or (W.Touch.keys()
-                    and T(_("%1\u{2013}%2 or \u{25B2}\u{25BC} Press: choose"), Deck.KEYS[1], Deck.KEYS[#t.options]) or _("\u{25B2}\u{25BC} Press: choose")))
+            local h = choose and (s.picked and _("Press: next card")
+                    or (several and (W.Touch.keys() and T(_("%1\u{2013}%2 or \u{25B2}\u{25BC} Press: tick     \u{25B6} check"), Deck.KEYS[1], Deck.KEYS[#t.options])
+                        or _("\u{25B2}\u{25BC} Press: tick     \u{25B6} check"))
+                    or (W.Touch.keys() and T(_("%1\u{2013}%2 or \u{25B2}\u{25BC} Press: choose"), Deck.KEYS[1], Deck.KEYS[#t.options]) or _("\u{25B2}\u{25BC} Press: choose"))))
                 or (s.revealed and _("\u{25C0} Again     \u{25B6} Got it") or _("Press: show answer"))
             text(max_row + 1, 0, h .. "     " .. _("Back: stop"), F.small, { grey = true })
             return
         end
         if choose then
-            if s.picked then buttons[1] = { text = _("Next card"), primary = true, fn = function() self:onPress() end } end
+            if s.picked then buttons[1] = { text = _("Next card"), primary = true, fn = function() self:onPress() end }
+            elseif several then
+                buttons[1] = { text = _("Check"), primary = true, enabled = next(s.ticked or {}) ~= nil, fn = function() self:onCheck() end }
+            end
         elseif not s.revealed then
             buttons[1] = { text = _("Show answer"), primary = true, fn = function() self:onPress() end }
         else
@@ -1719,6 +2195,17 @@ local function quizScreen()
         return true
     end
 
+    --- Several right answers: the ticked ones checked.
+    function QuizScreen:onCheck()
+        local s = self.state
+        local t = Quiz.turn(s)
+        if not Quiz.several(t) or s.picked then return true end
+        if Quiz.check(s) == nil then return true end
+        self.focus = nil
+        self:redraw()
+        return true
+    end
+
     function QuizScreen:onPickKey(_arg, key)
         for i, k in ipairs(Deck.KEYS) do if key and key.key == k then return self:onPickIndex(i) end end
         return true
@@ -1749,7 +2236,9 @@ local function quizScreen()
         local t = Quiz.turn(s)
         if #t.options > 0 then
             if not s.picked then
+                -- (several right answers: Press ticks the one chosen, ▶ checks)
                 if self.focus then return self:onPickIndex(self.focus) end
+                if Quiz.several(t) then return self:onCheck() end
                 return true
             end
             Quiz.next(s)
@@ -1773,7 +2262,11 @@ local function quizScreen()
         return true
     end
     function QuizScreen:onAgain() return self:mark(false) end
-    function QuizScreen:onGotIt() return self:mark(true) end
+    function QuizScreen:onGotIt()
+        local t = Quiz.turn(self.state)
+        if Quiz.several(t) and not self.state.picked then return self:onCheck() end
+        return self:mark(true)
+    end
 
     function QuizScreen:onClose()
         if not Quiz.finished(self.state) and self.on_done then pcall(self.on_done, self.state) end -- (stopped: what was answered counts)
@@ -1796,7 +2289,7 @@ function Deck.quiz(cards, o)
     o = o or {}
     local list = {}
     for i, c in ipairs(cards) do
-        list[i] = { q = c.q, a = c.a, note = c.note, kind = c.kind, wrong = c.wrong or {}, key = c.key, deck = c.deck }
+        list[i] = { q = c.q, a = c.a, note = c.note, kind = c.kind, wrong = c.wrong or {}, answers = c.answers, key = c.key, deck = c.deck }
     end
     local v = quizScreen():new{ cards = list, deck_name = o.deck_name, on_mark = o.on_mark, on_done = o.on_done, save_to = o.save_to }
     widgets().UIManager:show(v, "full")
@@ -1818,7 +2311,7 @@ function Deck.startQuiz(plugin, m, cards, o)
         started = true
         if waiting then W.UIManager:close(waiting); waiting = nil end
         local any = false
-        for _i, c in ipairs(with) do if #c.wrong > 0 then any = true end end
+        for _i, c in ipairs(with) do if #c.wrong > 0 and not c.own then any = true end end
         local asked = o.only and Quiz.only(with, (function()
             local qs = {}
             for _i, c in ipairs(o.only) do qs[#qs + 1] = c.q end

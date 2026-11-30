@@ -420,6 +420,96 @@ local st2 = Deck.stickyText(sd, { { right = 8, total = 12 } }, 1)
 check(st2:find("2 cards \u{00B7} last quiz 8 of 12", 1, true) and not st2:find("What is a lay?", 1, true) and st2:find("Pequod", 1, true),
     "…your last quiz with it; the first question left out when it's drawn as a card")
 
+---------------------------------------------------------------- multiple choice and editing (the fork's PR #60)
+do
+    -- the fork's task-list answers
+    local r, w = Deck.readChoices("- [x] comer\n- [ ] beber\n- [ ] dormir")
+    check(r and #r == 1 and r[1] == "comer" and #w == 2 and w[2] == "dormir", "a task list: one right answer, two wrong")
+    check(Deck.readChoices("- [x] comer\n- [x] beber") == nil, "all ticked: not a question (an answer list)")
+    check(Deck.readChoices("- [ ] a\n- [ ] b") == nil, "none ticked: not a question")
+    check(Deck.readChoices("- [x] a") == nil, "one item: not a question")
+    check(Deck.readChoices("comer\n- [ ] beber") == nil, "words besides the list: not a question")
+    local deck = "#flashcards\n**Flashcards: Spanish** \u{00B7} Verbs\n\n<details>\n<summary>to eat</summary>\n\n- [x] comer\n- [ ] beber\n- [ ] dormir\n\n> [!TIP]\n> -er verb.\n\n</details>\n\n"
+        .. "<details>\n<summary>Primes</summary>\n\n- [x] 2\n- [x] 3\n- [ ] 4\n\n</details>\n\n<details>\n<summary>to drink</summary>\n\nbeber\n\n</details>"
+    local d = Deck.split(deck)
+    local c1, c2, c3 = d.cards[1], d.cards[2], d.cards[3]
+    check(#d.cards == 3, "three cards read")
+    check(c1.a == "comer" and #c1.choices == 2 and c1.note == "-er verb." and c1.kind == "tip", "a question's answer, its choices and its note")
+    check(c2.a == "2, 3" and c2.answers and #c2.answers == 2, "several right answers")
+    check(c3.a == "beber" and c3.choices == nil, "a flashcard stays a flashcard")
+    -- progress: a card made a question keeps its key (its question and right answer)
+    local Cards = require("gzreader_flashcards")
+    check(Cards.cardKey({ q = "to eat", a = "comer" }) == Cards.cardKey(c1), "a card made a question keeps its place in the boxes")
+    check(Deck.allOwnChoices({ c1, c2 }) and not Deck.allOwnChoices(d.cards), "own choices: all, or not")
+    -- the quiz: one answer
+    local half = function() return 0.5 end
+    local s = Quiz.new(Deck.withChoices({ c1 }, {}), half)
+    local t = Quiz.turn(s)
+    check(#t.options == 3 and not Quiz.several(t), "a question: its three answers to choose from")
+    local right
+    for i, o in ipairs(t.options) do if o == "comer" then right = i end end
+    Quiz.pick(s, right)
+    check(s.right == 1, "the right answer picked")
+    -- several right answers: ticked, then checked
+    s = Quiz.new(Deck.withChoices({ c2 }, {}), half)
+    t = Quiz.turn(s)
+    check(Quiz.several(t) and #Quiz.rights(t.card) == 2, "several right answers: tick them all")
+    local idx = {}
+    for i, o in ipairs(t.options) do idx[o] = i end
+    Quiz.toggle(s, idx["2"])
+    check(s.picked == nil, "a tick doesn't answer it")
+    Quiz.toggle(s, idx["4"]); Quiz.toggle(s, idx["4"]); Quiz.toggle(s, idx["3"])
+    Quiz.check(s)
+    check(s.picked == -1 and #(s.missed or {}) == 0, "2 and 3 ticked, checked: right")
+    s = Quiz.new(Deck.withChoices({ c2 }, {}), half)
+    t = Quiz.turn(s)
+    for i, o in ipairs(t.options) do idx[o] = i end
+    Quiz.toggle(s, idx["2"])
+    Quiz.check(s)
+    check(#(s.missed or {}) == 1, "only one of the two: wrong")
+
+    -- editing, as cards
+    local ec = Deck.editable(deck, 1)
+    check(ec.question == "to eat" and ec.options and #ec.options == 3 and ec.options[1].right and not ec.options[2].right
+        and ec.note == "-er verb." and ec.kind == "tip", "a question read to edit")
+    local e3 = Deck.editable(deck, 3)
+    check(e3.answer == "beber" and e3.options == nil, "a flashcard read to edit")
+    ec.options[2].text = "tomar"
+    local md = Deck.cardMarkdown(ec)
+    check(md:find("- %[x%] comer") and md:find("- %[ %] tomar") and md:find("> %[!TIP%]\n> %-er verb%."), "written back: a task list and a callout")
+    local again = Deck.replaceCard(deck, 1, md)
+    check(Deck.split(again).cards[1].choices[1] == "tomar" and #Deck.split(again).cards == 3 and again:find("Primes", 1, true), "one card replaced, the rest kept")
+    local gone = Deck.replaceCard(deck, 2, nil)
+    check(#Deck.split(gone).cards == 2 and not gone:find("Primes", 1, true) and Deck.split(gone).cards[2].q == "to drink", "a card deleted")
+    local added = Deck.insertCard(deck, 1, Deck.cardMarkdown({ question = "to sleep", answer = "dormir", note = "" }))
+    local ad = Deck.split(added).cards
+    check(#ad == 4 and ad[2].q == "to sleep" and ad[3].q == "Primes", "a card put after the one shown")
+    check(Deck.split(Deck.insertCard("#flashcards", nil, Deck.cardMarkdown({ question = "Q", answer = "A" }))).cards[1].a == "A", "a first card in an empty deck")
+    check(Deck.cardMarkdown({ question = "a < b", answer = "yes" }):find("<summary>a &lt; b</summary>", 1, true), "the question escaped")
+    local ok, why = Deck.cardReady(Deck.emptyCard(true))
+    check(not ok and why, "an empty question can't be saved")
+    local q = Deck.emptyCard(true); q.question = "Q"; q.options[1].text = "a"
+    check(not Deck.cardReady(q), "no wrong answer yet: not ready")
+    q.options[2].text = "b"
+    check(Deck.cardReady(q) and not Deck.cardMarkdown(q):find("%- %[ %] \n"), "ready; empty choices left out")
+    -- the heading
+    local h = Deck.header(deck)
+    check(h.title == "Spanish" and h.subtitle == "Verbs", "the deck's name and part")
+    local nh = Deck.setHeader(deck, "Español", "")
+    check(nh:find("**Flashcards: Español**\n", 1, true) and #Deck.split(nh).cards == 3, "the name changed")
+    local fresh = Deck.setHeader("#flashcards\n\n<details>\n<summary>Q</summary>\n\nA\n\n</details>", "New", "Part")
+    check(fresh:find("^#flashcards\n%*%*Flashcards: New%*%* \u{00B7} Part"), "a heading put after the tag")
+    -- the "/" menu
+    local m1 = Deck.menuMarkdown("flashcard", "Notes", { question = "Q", answer = "A" })
+    check(m1:find("^#flashcards\n\n<details>"), "a flashcard in an untagged note brings the tag")
+    check(not Deck.menuMarkdown("question", "#flashcards x", { question = "Q", answer = "A" }):find("#flashcards"), "already tagged: no second tag")
+    local m3 = Deck.menuMarkdown("deck", "", { question = "Q", answer = "A" }, "Birds")
+    check(m3:find("**Flashcards: Birds**", 1, true) and #Deck.split(m3).cards == 1, "a deck: its heading and first card")
+    local Blocks = require("gzreader_blocks")
+    check(Blocks.menuItem("flashcard") and Blocks.menuItem("question") and Blocks.menuItem("deck"), "the / menu has the flashcard items")
+    check(Blocks.menuMarkdown("flashcard", m1) == m1 and Blocks.menuMarkdown("flashcard") == nil, "a card's Markdown put in as made")
+end
+
 ---------------------------------------------------------------- the Notes tab and the code
 print("== where the Notes tab opens a deck, and what's logged")
 local function read(p) local f = assert(io.open(PLUGIN .. "/" .. p)); local text = f:read("*a"); f:close(); return text end

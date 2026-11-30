@@ -180,8 +180,8 @@ print("== Memos' block menu (\"/\")")
 ;(function()
     local ids = {}
     for _i, m in ipairs(Blocks.MENU) do ids[#ids + 1] = m.id end
-    eq(table.concat(ids, ","), "h1,h2,h3,h4,bullet,ordered,task,quote,callout,details,code,table,divider",
-        "the menu has what Memos' \"/\" menu has, in its order")
+    eq(table.concat(ids, ","), "h1,h2,h3,h4,bullet,ordered,task,quote,callout,details,code,table,divider,flashcard,question,deck",
+        "the menu has what Memos' \"/\" menu has, in its order (the fork's flashcard items after)")
     eq(table.concat(Blocks.CALLOUTS, ","), "NOTE,TIP,IMPORTANT,WARNING,CAUTION", "…callouts of Memos' five kinds")
     -- the Markdown each one writes (the plain page), and where the cursor goes
     local function md(id, c) local t, at = Blocks.menuMarkdown(id, c); return t .. "@" .. at end

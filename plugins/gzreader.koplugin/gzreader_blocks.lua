@@ -1137,6 +1137,11 @@ Blocks.MENU = {
     { id = "code", raw = "```\n\n```", at = 5 },
     { id = "table", raw = "| Column 1 | Column 2 |\n| --- | --- |\n|  |  |", at = 41 },
     { id = "divider", raw = "---" },
+    -- (the fork's flashcard items: made in the card editor first, gzreader_flashdeck.lua; their
+    -- Markdown comes in as `callout`)
+    { id = "flashcard", card = true },
+    { id = "question", card = true },
+    { id = "deck", card = true },
 }
 
 --- A callout's kinds, as GitHub and Memos write them (`> [!NOTE]`).
@@ -1159,6 +1164,9 @@ function Blocks.menuMarkdown(id, callout)
     elseif m.kind == "ordered" then md = "1. "
     elseif m.kind == "task" then md = "- [ ] "
     elseif id == "callout" then md = "> [!" .. (callout or "NOTE") .. "]\n> "
+    elseif m.card then
+        if not callout or callout == "" then return nil end
+        md = callout
     elseif id == "details" then
         md = Blocks.sectionMarkdown("", true) .. "\n\n\n\n</details>"
         return md, #Blocks.chars(Blocks.sectionMarkdown("", true)) + 3

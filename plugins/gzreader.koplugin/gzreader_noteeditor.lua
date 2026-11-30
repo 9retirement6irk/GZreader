@@ -82,6 +82,8 @@ NoteEditor.BLOCK_LABELS = {
     task = "\u{2610}    " .. _("To-do list"), quote = "\u{275D}    " .. _("Quote"), callout = "\u{24D8}    " .. _("Callout"),
     details = "\u{25B8}    " .. _("Collapsible section"), code = "{ }  " .. _("Code block"), table = "\u{25A6}    " .. _("Table"),
     divider = "\u{2014}   " .. _("Divider"),
+    flashcard = "\u{25AD}    " .. _("Flashcard"), question = "?    " .. _("Multiple-choice question"),
+    deck = "\u{2630}    " .. _("Flashcard deck"),
 }
 NoteEditor.CALLOUT_LABELS = { NOTE = _("Note"), TIP = _("Tip"), IMPORTANT = _("Important"), WARNING = _("Warning"),
     CAUTION = _("Caution") }
@@ -1144,6 +1146,14 @@ function Editor:blockMenu(o)
     end
     for _i, m in ipairs(Blocks.MENU) do
         rows[#rows + 1] = { { text = NoteEditor.BLOCK_LABELS[m.id] or m.id, align = "left", callback = function()
+            if m.card then
+                -- a card made as a card (the card editor), then put in as the Markdown GZreader writes
+                UIManager:close(dialog)
+                self.block_dialog = nil
+                return require("gzreader_flashdeck").makeForMenu(m.id, self:text(), function(md)
+                    if md then self:addBlock(m.id, md, o.slash) else self:backToText() end
+                end)
+            end
             if m.id ~= "callout" then return pick(m.id) end
             UIManager:close(dialog)
             local kinds = {}
@@ -1175,6 +1185,11 @@ function Editor:addBlock(id, callout, slash)
     Log.info("notes: a block added:", id)
     if self.rich and self.rich_input then
         self.rich_input:addBlock(id, callout, slash)
+        local m = require("gzreader_blocks").menuItem(id)
+        if m and m.card then
+            -- (read again, so the card shows as its folded section)
+            self.rich_input:setText(self.rich_input:getText())
+        end
     elseif self.input then
         local pos = self.input.charpos or (#(self.input.charlist or {}) + 1)
         self:apply(NoteEditor.insertBlock(self:text(), pos, id, callout, slash))
