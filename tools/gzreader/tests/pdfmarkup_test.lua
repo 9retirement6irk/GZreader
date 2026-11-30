@@ -258,7 +258,7 @@ print("== the drawing screen: a PDF's pages made when shown, written down and le
 ;(function()
     local dsrc = readAll(PLUGIN .. "/gzreader_drawscreen.lua")
     check(dsrc:find("if p.load and not (p.path or p.att) then", 1, true) ~= nil
-        and dsrc:find("load = p.load, pdf_page = p.pdf_page, save_as = p.save_as }", 1, true) ~= nil
+        and dsrc:find("load = p.load, pdf_page = p.pdf_page, save_as = p.save_as, links = p.links }", 1, true) ~= nil
         and dsrc:find("if p.save_as then filename = p.save_as end", 1, true) ~= nil,
         "a page made from the PDF when it's first shown; saved under the PDF's name and its page")
     check(dsrc:find("if self.sheet and self.page and self.page ~= p and not self._closed and not self._saving then self:leaveSheetPage(self.page) end", 1, true) ~= nil
@@ -308,6 +308,130 @@ print("== the drawing screen: a PDF's pages made when shown, written down and le
         "the pages view of a PDF: Open, or a page of your own at the end (its pages stay as the PDF has them)")
     local esrc = readAll(PLUGIN .. "/gzreader_noteeditor.lua")
     check(esrc:find("extra_pages", 1, true) == nil, "the note editor no longer puts a PDF's pages among the note's drawings")
+end)()
+
+print("== a PDF's links, as the fork reads them (lib/pdfLinks.ts)")
+;(function()
+    local server = "https://notes.example.com"
+    local function same(a, b)
+        if type(a) ~= type(b) then return false end
+        if type(a) ~= "table" then return a == b end
+        for k, v in pairs(a) do if not same(v, b[k]) then return false end end
+        for k in pairs(b) do if a[k] == nil then return false end end
+        return true
+    end
+    check(same(PdfMarkup.target("https://notes.example.com/memos/AbC_9-x", server), { kind = "memo", uid = "AbC_9-x" })
+        and same(PdfMarkup.target("/memos/abc", server), { kind = "memo", uid = "abc" })
+        and same(PdfMarkup.target("HTTPS://Notes.Example.com/memos/abc/", server), { kind = "memo", uid = "abc" }),
+        "a note of your Memos (its address, or /memos/<uid>): opens in Notes")
+    check(same(PdfMarkup.target("https://other.example.com/memos/abc", server), { kind = "url", url = "https://other.example.com/memos/abc" })
+        and same(PdfMarkup.target("mailto:someone@example.com", server), { kind = "url", url = "mailto:someone@example.com" })
+        and same(PdfMarkup.target("https://notes.example.com/explore", server), { kind = "url", url = "https://notes.example.com/explore" })
+        and same(PdfMarkup.target("https://example.com/x", nil), { kind = "url", url = "https://example.com/x" }),
+        "another site, a mail address, another page of your Memos: an address")
+    check(PdfMarkup.target("javascript:alert(1)", server) == nil and PdfMarkup.target("file:///etc/hosts", server) == nil
+        and PdfMarkup.target("", server) == nil and PdfMarkup.target(nil, server) == nil and PdfMarkup.target("notes.txt", server) == nil,
+        "anything else (javascript:, file:, nothing): dropped")
+    local raw = {
+        { x0 = 61.2, y0 = 79.2, x1 = 244.8, y1 = 118.8, page = 2 }, -- (to page 3)
+        { x0 = 300, y0 = 700, x1 = 400, y1 = 720, uri = "https://example.com/page" },
+        { x0 = 300, y0 = 740, x1 = 400, y1 = 760, uri = "/memos/abc123" },
+        { x0 = 10, y0 = 10, x1 = 20, y1 = 20, uri = "javascript:alert(1)" },
+        { x0 = 10, y0 = 10, x1 = 20, y1 = 20, page = 9 }, -- (past the end)
+        { x0 = 5, y0 = 5, x1 = 5, y1 = 30, page = 0 }, -- (no width)
+    }
+    local links = PdfMarkup.links(raw, 612, 792, 3, server)
+    check(#links == 3 and links[1].target.kind == "page" and links[1].target.page == 3 and links[2].target.kind == "url"
+        and links[3].target.kind == "memo" and links[3].target.uid == "abc123",
+        "a page's links: to page 3, an address, a note; a javascript: link, one past the end and one with no area left out")
+    local b = links[1].box
+    check(math.abs(b.left - 0.1) < 1e-9 and math.abs(b.top - 0.1) < 1e-9 and math.abs(b.width - 0.3) < 1e-9 and math.abs(b.height - 0.05) < 1e-9,
+        "its area as fractions of the page, from the top left (as the fork lays its links over the page)")
+    check(PdfMarkup.linkAt(links, 0.25, 0.12) == links[1] and PdfMarkup.linkAt(links, 0.41, 0.12) == nil
+        and PdfMarkup.linkAt(links, 0.41, 0.12, 0.02) == links[1] and PdfMarkup.linkAt(links, 0.9, 0.9) == nil,
+        "a tap on a link finds it, a little beside it with room to spare, nowhere else nothing")
+    local inner = { box = { left = 0.15, top = 0.11, width = 0.05, height = 0.02 }, target = { kind = "page", page = 2 } }
+    check(PdfMarkup.linkAt({ links[1], inner }, 0.16, 0.115) == inner, "links inside one another: the smaller (a tab on an index)")
+    -- through MuPDF: the page's links and its size
+    fakeMupdf()
+    local real_open = package.loaded["ffi/mupdf"].openDocument
+    package.loaded["ffi/mupdf"].openDocument = function(path)
+        local d = real_open(path)
+        local open_page = d.openPage
+        d.openPage = function(dd, n)
+            local pg = open_page(dd, n)
+            pg.getPageLinks = function() return n == 1 and raw or {} end
+            return pg
+        end
+        return d
+    end
+    local pdf = { name = "attachments/pdf", filename = "a.pdf" }
+    local pages, close = PdfMarkup.sheet("/x/a.pdf", pdf, {}, WORK, server)
+    local l1, l2 = pages[1].links(), pages[2].links()
+    check(#l1 == 3 and l1[1].target.page == 3 and l1[3].target.kind == "memo" and #l2 == 0,
+        "each sheet page reads its own links from the PDF (your Memos' address passed on)")
+    close()
+end)()
+
+print("== a finger's tap on a PDF page (a pen Kindle: fingers don't draw)")
+;(function()
+    local canvas = { x = 0, y = 52, w = 1072, h = 1396 }
+    local scene = Drawing.newScene()
+    local sk = Sketch.fromScene(scene, { canvas = canvas, per_unit = 1, pen_only = true, tap_slop = 12 })
+    local function finger(points, t)
+        local outs = {}
+        for i, pt in ipairs(points) do outs[#outs + 1] = sk:frame({ { slot = 1, id = 20, x = pt[1], y = pt[2], tool = 0 } }, t + i * 0.02) end
+        outs[#outs + 1] = sk:frame({ { slot = 1, id = -1, x = 0, y = 0, tool = 0 } }, t + 1)
+        local taps = {}
+        for _i, o in ipairs(outs) do for _j, tp in ipairs(o.taps or {}) do taps[#taps + 1] = tp end end
+        return taps
+    end
+    check(#finger({ { 300, 400 }, { 302, 401 } }, 0) == 0, "not writing on a PDF: a finger on the page does nothing")
+    sk.finger_taps = true
+    local taps = finger({ { 300, 400 }, { 302, 401 } }, 10)
+    check(#taps == 1 and taps[1].x == 300 and taps[1].y == 400 and taps[1].link, "writing on a PDF: a finger's tap is a tap (its links)")
+    check(#finger({ { 300, 400 }, { 360, 470 } }, 20) == 0 and #sk:live() == 0, "…a finger that moves isn't, and draws nothing either")
+end)()
+
+print("== the drawing screen follows a PDF's links")
+;(function()
+    local dsrc = readAll(PLUGIN .. "/gzreader_drawscreen.lua")
+    local function cut(name)
+        local from = dsrc:find("function DrawScreen:" .. name .. "(", 1, true)
+        local to = dsrc:find("\nend\n", from, true)
+        return dsrc:sub(from, to + 4)
+    end
+    local DS = { LINK_SPARE = 6 }
+    local logged = {}
+    local env = setmetatable({ DrawScreen = DS, S = function(px) return px end,
+        Log = { enabled = true, info = function(...) logged[#logged + 1] = table.concat({ ... }, " ") end } }, { __index = _G })
+    assert(load(cut("pageLinks") .. cut("linkAt") .. cut("followLink"), "links", "t", env))()
+    local opened, shown = nil, nil
+    local reads = 0
+    local link3 = { box = { left = 0.1, top = 0.1, width = 0.3, height = 0.05 }, target = { kind = "page", page = 3 } }
+    local note = { box = { left = 0.5, top = 0.9, width = 0.2, height = 0.03 }, target = { kind = "memo", uid = "abc" } }
+    local screen = setmetatable({
+        canvas = { x = 0, y = 50 },
+        pages = { { pdf_page = 1, links = function() reads = reads + 1; return { link3, note } end }, { pdf_page = 2 }, { pdf_page = 3 } },
+        index = 1,
+        sketch = { pageRect = function() return { x = 36, y = 0, w = 1000, h = 1294 } end },
+        showPage = function(self, i) shown = i; self.index = i end,
+        sheet = { open_link = function(t) opened = t; return true end },
+    }, { __index = DS })
+    screen.page = screen.pages[1]
+    -- (the screen: the page starts 36 px in and 50 px down; link 1 at 10%–40% across, 10%–15% down)
+    local hit = screen:linkAt(36 + 250, 50 + 160)
+    check(hit == link3 and reads == 1, "a tap on the page finds the link under it (the page's links read once)")
+    check(screen:linkAt(36 + 250, 50 + 600) == nil and reads == 1, "…nothing elsewhere")
+    check(screen:linkAt(36 + 403, 50 + 160) == link3, "…a little beside it still counts (a finger's width)")
+    screen:followLink(hit)
+    check(shown == 3, "a link to page 3: turns to page 3")
+    screen:followLink(note)
+    check(opened and opened.kind == "memo" and opened.uid == "abc", "a link to a note: handed to Notes (opened once the writing is saved)")
+    check(dsrc:find("if link then return self:followLink(link) end", 1, true) ~= nil
+        and dsrc:find("sk.finger_taps = self.sheet and true or nil", 1, true) ~= nil
+        and dsrc:find('if self.sheet and #self:pageLinks() > 0 then rows[#rows + 1] = { id = "links", row = true, label = _("Links on this page…") } end', 1, true) ~= nil,
+        "the drawing screen's taps follow links on a PDF's pages; ⋮ lists them (where a finger draws, a tap would be ink)")
 end)()
 
 print(string.format("pdf writing: %d passed, %d failed", pass, fail))

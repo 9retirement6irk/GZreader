@@ -404,6 +404,7 @@ function DrawScreen:showPage(i, first)
     self.text_sel = nil -- (a text box chosen on another page)
     sk.canvas = self.canvas
     sk.pen_only = self.pen_only
+    sk.finger_taps = self.sheet and true or nil -- (writing on a PDF: a finger's tap follows its links)
     sk.holes = self.holes
     sk.pull_zone, sk.pull_distance = self.pull_zone, S(Sketch.PULL_DISTANCE)
     -- (the pen and its width stay as they were from page to page)
@@ -719,6 +720,8 @@ function DrawScreen:flyoutRows(which)
             rows[#rows + 1] = { id = "immich", row = true, label = _("Picture from Immich…") }
         end
         if self.sketch and self.sketch.zoomed then rows[#rows + 1] = { id = "whole", row = true, label = _("Whole page") } end
+        -- (writing on a PDF: its page's links, listed; where a finger draws, a tap on one would be ink)
+        if self.sheet and #self:pageLinks() > 0 then rows[#rows + 1] = { id = "links", row = true, label = _("Links on this page…") } end
         rows[#rows + 1] = { id = "cancel", row = true, label = _("Close without saving") }
         -- (a note that's already there: its archive and delete, as in its own menus)
         if self.note_actions then
@@ -2973,7 +2976,77 @@ function DrawScreen:tapAt(x, y)
         end
     end
     -- a tap beside an open panel puts it away
-    if self.flyout and not intersects(self.frames.flyout, x, y, x, y) then self:setFlyout(nil) end
+    if self.flyout and not intersects(self.frames.flyout, x, y, x, y) then self:setFlyout(nil); return end
+    -- writing on a PDF: a tap on one of the page's links follows it
+    if self.sheet then
+        local link = self:linkAt(x, y)
+        if link then return self:followLink(link) end
+    end
+end
+
+-- ------------------------------------------------------------ a PDF's links
+
+--- The links of the page shown (writing on a PDF), read from the PDF the first time: PdfMarkup.links.
+function DrawScreen:pageLinks()
+    local p = self.page
+    if not (p and p.links) then return {} end
+    if not p.link_list then
+        local ok, list = pcall(p.links)
+        p.link_list = ok and type(list) == "table" and list or {}
+        if Log.enabled then Log.info("drawing: PDF page", p.pdf_page, "has", #p.link_list, "link(s)") end
+    end
+    return p.link_list
+end
+
+--- The link under `x`, `y` (the screen), on the page shown; a finger's width to spare.
+function DrawScreen:linkAt(x, y)
+    local links = self:pageLinks()
+    if #links == 0 or not self.sketch then return nil end
+    local r = self.sketch:pageRect()
+    if not r or r.w <= 0 or r.h <= 0 then return nil end
+    local cx, cy = x - self.canvas.x, y - self.canvas.y
+    local spare = S(DrawScreen.LINK_SPARE)
+    return require("gzreader_pdfmarkup").linkAt(links, (cx - r.x) / r.w, (cy - r.y) / r.h, spare / r.w, spare / r.h)
+end
+DrawScreen.LINK_SPARE = 6 -- (px round a link that still count as on it: a finger is wider than a pen)
+
+--- Follows `link` (PdfMarkup.links'): another page of the PDF is turned to;
+--- a note or a web address goes to the sheet's `open_link` (gzreader_notes).
+function DrawScreen:followLink(link)
+    local t = link.target
+    if t.kind == "page" then
+        for i, p in ipairs(self.pages) do
+            if p.pdf_page == t.page then
+                Log.info("drawing: a PDF link to page", t.page)
+                if i ~= self.index then self:showPage(i) end
+                return true
+            end
+        end
+        return false
+    end
+    Log.info("drawing: a PDF link to", t.kind == "memo" and "a note" or "an address")
+    if self.sheet and self.sheet.open_link then return self.sheet.open_link(t, self) end
+    return false
+end
+
+--- ⋮ → Links on this page: every link of the page, to follow one (a Kindle without a pen, where a finger draws).
+function DrawScreen:showLinks()
+    local links = self:pageLinks()
+    local dialog
+    local rows = {}
+    for _i, l in ipairs(links) do
+        local t = l.target
+        local text = t.kind == "page" and T(_("Page %1"), t.page) or t.kind == "memo" and _("A note in Memos")
+            or tostring(t.url):gsub("^mailto:", "")
+        rows[#rows + 1] = { { text = text, align = "left", callback = function()
+            UIManager:close(dialog); self:followLink(l)
+        end } }
+    end
+    rows[#rows + 1] = { { text = _("Close"), align = "left", callback = function() UIManager:close(dialog) end } }
+    dialog = ButtonDialog:new{ title = #links == 1 and _("1 link on this page") or T(_("%1 links on this page"), #links), buttons = rows }
+    UIManager:show(dialog)
+    self.links_dialog = dialog
+    return dialog
 end
 
 --- The toolbar (and the other controls) drawn again.
@@ -3289,6 +3362,7 @@ function DrawScreen:use(t)
         -- a journal entry's drawing: back to the whole entry, the drawing kept
         self.flyout = nil; self.after = "entry"; self:done()
     elseif t.id == "cancel" then self.flyout = nil; self:layoutBar(); self:cancel()
+    elseif t.id == "links" then self:setFlyout(nil); self:showLinks()
     elseif t.id == "typing" then
         -- a journal entry's drawing: back to typing (the drawing kept)
         Log.info("drawing: journal, back to typing")
@@ -3800,7 +3874,7 @@ function DrawScreen.show(opts)
         if not p.removed then
             pages[#pages + 1] = { att = p.att, path = p.path, filename = p.filename, changed = p.changed,
                 new = p.scene and true or nil, scene = p.scene, modified = p.scene and true or nil,
-                load = p.load, pdf_page = p.pdf_page, save_as = p.save_as }
+                load = p.load, pdf_page = p.pdf_page, save_as = p.save_as, links = p.links }
         end
     end
     -- (pages taken off earlier stay off: given back as they were)

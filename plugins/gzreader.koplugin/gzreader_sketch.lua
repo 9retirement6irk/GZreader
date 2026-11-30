@@ -1026,6 +1026,8 @@ local function startContact(self, s, now, out)
         c.px, c.py, c.at = s.x, s.y, now
     elseif self.pen_only and not pen then
         c.kind = "ignore" -- fingers don't draw on a pen Kindle
+        -- (writing on a PDF: a finger's tap, if it lifts without moving, follows the page's links)
+        c.link_tap = self.finger_taps or nil
         self.stats.ignored = self.stats.ignored + 1
     elseif self.drawing_slot ~= nil and self.drawing_slot ~= s.slot then
         c.kind = "ignore" -- one stroke at a time
@@ -1303,6 +1305,8 @@ local function endContact(self, slot, out)
         out.pull = true
     elseif c.kind == "tap" and c.moved <= self.tap_slop then
         out.taps[#out.taps + 1] = { x = c.x0, y = c.y0, pen = c.pen }
+    elseif c.kind == "ignore" and c.link_tap and c.moved <= self.tap_slop then
+        out.taps[#out.taps + 1] = { x = c.x0, y = c.y0, link = true }
     end
 end
 

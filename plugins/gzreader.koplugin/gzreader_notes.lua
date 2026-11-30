@@ -3199,7 +3199,7 @@ function Notes.writeOnPdf(plugin, memo, att, page)
             -- (where drawings wait to be sent: the pictures made on the way, removed after)
             local dir = require("gzreader_places").notes("drawings", require("datastorage"):getSettingsDir() .. "/gzreader-drawings")
             lfs.mkdir(dir)
-            local pages, close, count = PdfMarkup.sheet(path, att, memo.attachments, dir)
+            local pages, close, count = PdfMarkup.sheet(path, att, memo.attachments, dir, Notes.client(plugin).store.server)
             if not pages then
                 Log.warn("notes: PDF not opened for writing:", tostring(close))
                 return info(PdfMarkup.message(close), 4)
@@ -3210,13 +3210,54 @@ function Notes.writeOnPdf(plugin, memo, att, page)
                 pages = pages,
                 start = math.max(1, math.min(tonumber(page) or 1, count)),
                 title = att.filename,
-                sheet = { pdf = att, close = close },
+                sheet = { pdf = att, close = close,
+                    open_link = function(target, screen) return Notes.followPdfLink(plugin, target, screen) end },
                 immich = Touch.on() and #require("gzreader_immichpick").sources(plugin) > 0 and plugin or nil,
                 on_done = function(res) Notes.saveWriting(plugin, memo, att, res) end,
                 on_cancel = function() end,
             }
         end)
     end)
+end
+
+--- A PDF's link to a note or an address, tapped while writing on it
+--- (gzreader_drawscreen:followLink): a note of your Memos opens once your
+--- writing is saved (Done); a web or mail address shows as a QR code to open
+--- on a phone, the writing left as it is.
+function Notes.followPdfLink(plugin, target, screen)
+    if target.kind == "url" then
+        local QRMessage = require("ui/widget/qrmessage")
+        local qr = QRMessage:new{ text = target.url, width = Screen:getWidth(), height = Screen:getHeight() }
+        UIManager:show(qr)
+        return qr
+    end
+    if target.kind ~= "memo" then return false end
+    local dialog
+    dialog = require("ui/widget/buttondialog"):new{ title = _("This link opens a note."), buttons = {
+        { { text = _("Save my writing and open it"), align = "left", callback = function()
+            UIManager:close(dialog)
+            if screen and not screen._closed then screen:done() end
+            Notes.openLinkedNote(plugin, target.uid)
+        end } },
+        { { text = _("Stay here"), align = "left", callback = function() UIManager:close(dialog) end } },
+    } }
+    UIManager:show(dialog)
+    return dialog
+end
+
+--- Opens note `memos/<uid>`: from the notes on the Kindle, else asked of Memos.
+function Notes.openLinkedNote(plugin, uid)
+    local name = "memos/" .. tostring(uid)
+    for _i, m in ipairs(Notes.notes or {}) do
+        if m.name == name then return Notes.showNote(plugin, m) end
+    end
+    require("gzreader_net").run(function()
+        require("gzreader_async").run(Notes.client(plugin), function(c) return c:get(name) end, function(got, err)
+            if type(got) == "table" and got.name then return Notes.showNote(plugin, Memos.slim(got)) end
+            Log.warn("notes: a linked note not found:", tostring(err))
+            info(_("That note isn't in your Memos (or can't be reached now)."), 3)
+        end, "notes: a linked note")
+    end, { reason = "a note a PDF links to" })
 end
 
 --- Done on a PDF's pages (`res`: the drawing screen's pages): each page

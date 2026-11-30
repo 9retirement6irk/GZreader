@@ -16,6 +16,9 @@ PDF itself isn't changed; Memos shows each page with the writing over it
   its colours), grey when it hasn't (a smaller picture).
 - A page left blank isn't kept (as an empty drawing page isn't); a page
   whose writing is all rubbed out is taken off the note.
+- The PDF's links work there, as the fork's (its lib/pdfLinks.ts): one to
+  another page turns to it, one to a note of your Memos opens it, one to a
+  web or mail address shows it (a QR code); any other kind is dropped.
 ]]
 
 local Drawing = require("gzreader_drawing")
@@ -101,6 +104,79 @@ function PdfMarkup.order(atts, pdf_name, files)
     for k, a in ipairs(atts or {}) do if out[k] ~= a.name then same = false end end
     if same then return nil end
     return out
+end
+
+--- Where a link's address goes (the fork's `urlTarget`): a note of your
+--- Memos (`server`'s `/memos/<uid>`, or a bare `/memos/<uid>`) is
+--- { kind = "memo", uid }; another web or mail address { kind = "url", url };
+--- anything else (javascript:, file:, …) nil.
+function PdfMarkup.target(uri, server)
+    if type(uri) ~= "string" then return nil end
+    local u = uri:gsub("^%s+", ""):gsub("%s+$", "")
+    if u == "" then return nil end
+    local scheme = u:match("^(%a[%w+.%-]*):")
+    if not scheme then
+        local uid = u:match("^/memos/([%w_%-]+)/?$")
+        return uid and { kind = "memo", uid = uid } or nil
+    end
+    scheme = scheme:lower()
+    if scheme ~= "http" and scheme ~= "https" and scheme ~= "mailto" then return nil end
+    u = scheme .. u:sub(#scheme + 1) -- (HTTPS:// as https://)
+    if scheme ~= "mailto" and type(server) == "string" then
+        local origin = server:match("^(https?://[^/?#]+)")
+        local u_origin, path = u:match("^(https?://[^/?#]+)([^?#]*)")
+        if origin and u_origin and u_origin:lower() == origin:lower() then
+            local uid = path:match("^/memos/([%w_%-]+)/?$")
+            if uid then return { kind = "memo", uid = uid } end
+        end
+    end
+    return { kind = "url", url = u }
+end
+
+--- A page's links as MuPDF gives them (`raw`: { x0, y0, x1, y1, page (from
+--- 0) | uri }, in the page's points; the page `pw` × `ph` points, the PDF
+--- `count` pages): { box = { left, top, width, height } (fractions of the
+--- page, from its top left), target = { kind = "page", page (from 1) } |
+--- PdfMarkup.target's }. A link past the PDF's end or to an address that
+--- isn't the web or mail is left out (as the fork's `readPageLinks`).
+function PdfMarkup.links(raw, pw, ph, count, server)
+    local out = {}
+    pw, ph = tonumber(pw) or 0, tonumber(ph) or 0
+    if pw <= 0 or ph <= 0 then return out end
+    for _i, l in ipairs(raw or {}) do
+        local target
+        if type(l.page) == "number" then
+            local n = l.page + 1
+            if n >= 1 and n <= (count or n) then target = { kind = "page", page = n } end
+        elseif l.uri then
+            target = PdfMarkup.target(l.uri, server)
+        end
+        local x0, y0, x1, y1 = tonumber(l.x0), tonumber(l.y0), tonumber(l.x1), tonumber(l.y1)
+        if target and x0 and y0 and x1 and y1 then
+            local left, top = math.max(0, math.min(x0, x1) / pw), math.max(0, math.min(y0, y1) / ph)
+            local width = math.min(1, math.max(x0, x1) / pw) - left
+            local height = math.min(1, math.max(y0, y1) / ph) - top
+            if width > 0 and height > 0 then
+                out[#out + 1] = { box = { left = left, top = top, width = width, height = height }, target = target }
+            end
+        end
+    end
+    return out
+end
+
+--- The link at `fx`, `fy` (fractions of the page) among `links`, with
+--- `slop` (a fraction) to spare round each; the smallest that holds it.
+function PdfMarkup.linkAt(links, fx, fy, slop_x, slop_y)
+    local best, best_area
+    slop_x, slop_y = slop_x or 0, slop_y or slop_x or 0
+    for _i, l in ipairs(links or {}) do
+        local b = l.box
+        if fx >= b.left - slop_x and fx <= b.left + b.width + slop_x and fy >= b.top - slop_y and fy <= b.top + b.height + slop_y then
+            local area = b.width * b.height
+            if not best or area < best_area then best, best_area = l, area end
+        end
+    end
+    return best
 end
 
 --- The zoom that fits a `w` × `h` page (points) into `max_side` on its
@@ -215,6 +291,17 @@ function PdfMarkup.open(path)
         if not okr then return nil, tostring(w) end
         return w, ht, colour
     end
+    --- page `n`'s links (PdfMarkup.links; `server`: your Memos, for links to its notes); {} when it has none.
+    function h.links(n, server)
+        local okl, list = pcall(function()
+            local page = doc:openPage(n)
+            local pw, ph = page:getSize(DrawContext.new())
+            local raw = page.getPageLinks and page:getPageLinks() or {}
+            page:close()
+            return PdfMarkup.links(raw, pw, ph, count, server)
+        end)
+        return okl and list or {}
+    end
     function h.close() pcall(doc.close, doc) end
     return h
 end
@@ -248,17 +335,19 @@ end
 --- attachment `pdf` of a note whose attachments are `atts`): one per page of
 --- the PDF, in order. A page with writing already is that drawing (`att`);
 --- any other is made from the PDF when it's first shown (`load`). Each
---- carries `pdf_page` and `save_as` (the name its drawing is saved under).
+--- carries `pdf_page`, `save_as` (the name its drawing is saved under) and
+--- `links()` (its links, read when first asked; `server`: your Memos).
 --- `dir`: where the pictures are made. Returns the pages and a close() for
 --- the PDF, or nil and why.
-function PdfMarkup.sheet(path, pdf, atts, dir)
+function PdfMarkup.sheet(path, pdf, atts, dir, server)
     local doc, err = PdfMarkup.open(path)
     if not doc then return nil, err end
     local written = PdfMarkup.written(pdf, atts)
     local pages = {}
     for n = 1, doc.count do
         local att = written[n]
-        local p = { pdf_page = n, save_as = PdfMarkup.filename(pdf.filename, n) }
+        local p = { pdf_page = n, save_as = PdfMarkup.filename(pdf.filename, n),
+            links = function() return doc.links(n, server) end }
         if att then
             p.att, p.filename = att, att.filename
         else
