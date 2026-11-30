@@ -211,7 +211,7 @@ end
 ---------------------------------------------------------------- themed sets
 
 --- A new set of puzzles: `src` = { kind = "book" | "books" | "season" |
---- "category" | "mix" | "dictionary" | "ai", id (a theme's or book's, or the
+--- "category" | "mix" | "dictionary" | "ai" | "flashcards", id (a theme's or book's, or the
 --- dictionary's level) }, its title, its words.
 --- The words are shuffled by the set's seed (so "New puzzles" gives others).
 function Board.makeSet(src, title, entries, now)
@@ -224,7 +224,9 @@ function Board.makeSet(src, title, entries, now)
     local clued, bare = {}, {}
     for _i, e in ipairs(list) do if e.clue then clued[#clued + 1] = e else bare[#bare + 1] = e end end
     for _i, e in ipairs(bare) do clued[#clued + 1] = e end
-    return { fixed = true, day = seed, kinds = Pz().SET_KINDS, title = title, src = { kind = src.kind, id = src.id, ids = src.ids }, made = now, entries = clued }
+    -- (`own`: a flashcard deck's set keeps to its own words, never padded with the list's)
+    return { fixed = true, day = seed, kinds = Pz().SET_KINDS, title = title, src = { kind = src.kind, id = src.id, ids = src.ids }, made = now, entries = clued,
+        own = src.kind == "flashcards" or nil }
 end
 
 function Board.seasonSet(now)
@@ -297,6 +299,134 @@ function Board.booksSet(plugin, now)
     return set
 end
 
+---------------------------------------------------------------- a flashcard deck as a theme
+-- Your flashcards as a word game's words: each card's answer is a word to find (or
+-- to fill in), its question the clue. Decks from books (gzreader_flashcards.lua's,
+-- kept on the Kindle) and #flashcards notes from Memos (the Notes tab's cached notes;
+-- read with gzreader_flashdeck.lua when it's there).
+
+Board.DECK_MIN = 4 -- (fewer usable answers than this: the deck is offered greyed)
+Board.DECK_MAX_LETTERS = 10
+
+local function plainLetters(s)
+    -- (accented Latin letters as their plain ones, so "café" can be CAFE)
+    local map = { ["à"]="a",["á"]="a",["â"]="a",["ä"]="a",["ã"]="a",["å"]="a",["ç"]="c",["è"]="e",["é"]="e",["ê"]="e",["ë"]="e",
+        ["ì"]="i",["í"]="i",["î"]="i",["ï"]="i",["ñ"]="n",["ò"]="o",["ó"]="o",["ô"]="o",["ö"]="o",["õ"]="o",["ù"]="u",["ú"]="u",
+        ["û"]="u",["ü"]="u",["ý"]="y",["ÿ"]="y",["À"]="A",["Á"]="A",["Â"]="A",["Ä"]="A",["Ç"]="C",["È"]="E",["É"]="E",["Ê"]="E",
+        ["Í"]="I",["Ñ"]="N",["Ó"]="O",["Ö"]="O",["Ú"]="U",["Ü"]="U" }
+    return (s:gsub("[\195][\128-\191]", function(c) return map[c] or c end))
+end
+
+--- A card's answer as a word for the games: its letters, upper case (the parts of a
+--- short phrase run together), and its parts' lengths ("4,2"); nil when it isn't one:
+--- other characters than letters, spaces, hyphens and apostrophes, more than three
+--- parts, or fewer than 3 or more than DECK_MAX_LETTERS letters. Pure.
+function Board.deckWord(answer)
+    local a = trim(plainLetters(tostring(answer or "")))
+    a = a:gsub("^[%s%p]+", ""):gsub("[%.%!%?]+$", "")
+    if a == "" or a:find("[^%a%s%-']") then return nil end
+    local parts = {}
+    for p in a:gmatch("[^%s%-]+") do parts[#parts + 1] = (p:gsub("'", "")) end
+    if #parts == 0 or #parts > 3 then return nil end
+    local word = table.concat(parts):upper()
+    if not word:match("^[A-Z]+$") or #word < 3 or #word > Board.DECK_MAX_LETTERS then return nil end
+    local lengths = {}
+    for _i, p in ipairs(parts) do lengths[#lengths + 1] = tostring(#p) end
+    return word, #parts > 1 and table.concat(lengths, ",") or nil
+end
+
+--- A deck's cards ({ q, a, answers }) as a game's words: { { word, clue } }, the clue the
+--- card's question (with the parts' lengths of a phrase, as a crossword gives them).
+--- Cards with several right answers, or whose answer isn't a word, are left out. Pure.
+function Board.deckEntries(cards)
+    local out, has = {}, {}
+    for _i, c in ipairs(cards or {}) do
+        if type(c) == "table" and not (c.answers and #c.answers > 1) then
+            local word, lengths = Board.deckWord(c.a)
+            local clue = trim((tostring(c.q or ""):gsub("%s+", " ")))
+            if word and clue ~= "" and not has[word] then
+                has[word] = true
+                if #clue > 140 then clue = clue:sub(1, 137):gsub("[\128-\191]*$", ""):gsub("[\192-\255]$", "") .. "\u{2026}" end
+                out[#out + 1] = { word = word, clue = lengths and (clue .. " (" .. lengths .. ")") or clue }
+            end
+        end
+    end
+    return out
+end
+
+--- The cards of a #flashcards note's text: { { q, a, answers } }.
+local function noteCards(content)
+    local ok, D = pcall(require, "gzreader_flashdeck")
+    if ok and D and D.split then return D.split(content).cards end
+    local okc, C = pcall(require, "gzreader_flashcards")
+    if okc and C and C.parse then return C.parse(content) end
+    return {}
+end
+
+--- A note's deck name: its "**Flashcards: Name**" line, else its first words.
+local function noteDeckName(content)
+    for l in (tostring(content or "") .. "\n"):gmatch("([^\n]*)\n") do
+        local name = l:match("^%s*%*%*Flashcards:%s*(.-)%*%*")
+        if name and name:match("%S") then return trim(name) end
+    end
+    for l in (tostring(content or "") .. "\n"):gmatch("([^\n]*)\n") do
+        local t = trim((l:gsub("#[%w_/%-]+", ""):gsub("[%*_#>]", "")))
+        if t ~= "" and not t:match("^<") then return #t > 50 and (t:sub(1, 47) .. "\u{2026}") or t end
+    end
+    return _("Flashcards")
+end
+
+local function isDeckNote(m)
+    if type(m) ~= "table" or type(m.content) ~= "string" or m.parent then return false end
+    for _i, t in ipairs(type(m.tags) == "table" and m.tags or {}) do if tostring(t):lower() == "flashcards" then return true end end
+    return (" " .. m.content):lower():find("[%s%(]#flashcards") ~= nil
+end
+
+--- Your flashcard decks: { { id, title, cards, from = "book" | "memos" } }, Memos'
+--- notes first (newest first), then the books' decks. `o.notes`, `o.book_decks`: given
+--- (tests); else the Notes tab's cache and the books' kept decks.
+function Board.flashcardDecks(o)
+    o = o or {}
+    local out = {}
+    local notes = o.notes
+    if not notes then
+        local ok, cache = pcall(function() return require("gzreader_memos").loadCache() end)
+        notes = ok and cache and cache.notes or {}
+    end
+    for _i, m in ipairs(notes) do
+        if isDeckNote(m) and not m.archived then
+            local id = m.name or m.local_id
+            if id then out[#out + 1] = { id = "memo:" .. tostring(id), title = noteDeckName(m.content), cards = noteCards(m.content), from = "memos" } end
+        end
+    end
+    local decks = o.book_decks
+    if not decks then
+        local ok, st = pcall(function() return require("gzreader_flashcards").state() end)
+        decks = ok and st and st.decks or {}
+    end
+    for i, d in ipairs(decks) do
+        if type(d) == "table" and type(d.cards) == "table" then
+            local title = tostring(d.title or _("Flashcards")) .. ((d.part and d.part ~= "") and (" \u{00B7} " .. d.part) or "")
+            out[#out + 1] = { id = "book:" .. tostring(d.title or "") .. "|" .. tostring(d.part or "") .. "|" .. tostring(d.made or i),
+                title = title, cards = d.cards, from = "book" }
+        end
+    end
+    for _i, d in ipairs(out) do d.entries = Board.deckEntries(d.cards) end
+    return out
+end
+
+--- A set from flashcard deck `id` (Board.flashcardDecks's), read again now (so cards
+--- added since are in): nil when it's gone or has fewer than DECK_MIN usable answers.
+function Board.flashcardSet(id, now, o)
+    for _i, d in ipairs(Board.flashcardDecks(o)) do
+        if d.id == id then
+            if #d.entries < Board.DECK_MIN then return nil end
+            return Board.makeSet({ kind = "flashcards", id = id }, T(_("Flashcards: %1"), d.title), d.entries, now)
+        end
+    end
+    return nil
+end
+
 ---------------------------------------------------------------- each game's own set
 
 --- The puzzle games on the board: each has a set of its own (its theme, its
@@ -366,6 +496,7 @@ function Board.againSet(plugin, kind, now)
     if src.kind == "dictionary" then return Board.dictionarySet(src.id, now) end -- (other words, not these shuffled)
     if src.kind == "mix" then return Board.mixSet(now) end
     if src.kind == "paper" then return Board.paperSet(now) end -- (today's, not the day's it was made on)
+    if src.kind == "flashcards" then return Board.flashcardSet(src.id, now) or Board.makeSet(src, set.title, set.entries, now) end
     return Board.makeSet(src, set.title, set.entries, now)
 end
 

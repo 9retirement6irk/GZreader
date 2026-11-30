@@ -279,6 +279,12 @@ function Screen_.themeChoices(plugin, kind)
     out[#out + 1] = { text = _("Another season…"), enabled = true, menu = "seasons" }
     out[#out + 1] = { text = _("A bit of everything"), enabled = true, set = function() return B.mixSet() end }
     out[#out + 1] = { text = _("The dictionary…"), enabled = true, menu = "dictionary" }
+    -- (your flashcards: the answers to find, the questions the clues)
+    local decks = B.flashcardDecks()
+    out[#out + 1] = {
+        text = #decks > 0 and _("A flashcard deck…") or _("A flashcard deck (make one in a book, or tag a note #flashcards)"),
+        enabled = #decks > 0, menu = "flashcards",
+    }
     local okai, ready = pcall(function() return require("gzreader_ai").ready(plugin) end)
     out[#out + 1] = {
         text = okai and ready and _("Ask the AI for a theme your books share") or _("Ask the AI for a theme (set up AI first: Settings → Accounts and services)"),
@@ -327,6 +333,17 @@ function Screen_.chooseTheme(plugin, kind, after)
             { text = _("Harder words"), callback = function() put(B.dictionarySet("hard")) end },
         })
     end
+    local function flashcards()
+        local items = {}
+        for _i, d in ipairs(B.flashcardDecks()) do
+            local n = #d.entries
+            local enough = n >= B.DECK_MIN
+            items[#items + 1] = { text = enough and T(_("%1 (%2 words)"), d.title, n)
+                    or T(_("%1 (only %2 one-word answers)"), d.title, n),
+                enabled = enough, callback = function() put(B.flashcardSet(d.id)) end }
+        end
+        list(_("A flashcard deck: its answers to find, its questions the clues"), items)
+    end
     local function books()
         local items = {}
         for _i, b in ipairs(B.store(plugin).books) do
@@ -358,6 +375,7 @@ function Screen_.chooseTheme(plugin, kind, after)
             if c.menu == "seasons" then return themes(true) end
             if c.menu == "books" then return books() end
             if c.menu == "dictionary" then return dictionary() end
+            if c.menu == "flashcards" then return flashcards() end
             if c.menu == "ai" then return ai() end
             put(c.set())
         end }

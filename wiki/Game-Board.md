@@ -34,6 +34,7 @@ Tap things, or use the 5-way and Press. **Back** closes a game; on Kindles with 
 | **A category** | animals, food, space, the ocean, weather, the garden, music, sports, travel, books |
 | **A bit of everything** | a few words from every category |
 | **The dictionary** | everyday or harder words, with their definitions as clues |
+| **A flashcard deck** | one of your [flashcard](Flashcards) decks: the answers are the words, the questions the clues. Decks from your books and `#flashcards` notes from Memos. Only answers that are one word, or a short phrase of up to 10 letters (its parts' lengths shown, as "(4,2)"), are used; a deck needs at least 4. The game uses only the deck's words. |
 | **Ask the AI** | a theme your recent books share (needs an [AI key](Setup-Page-and-Connections#ai)) |
 
 ## Playing

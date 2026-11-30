@@ -115,6 +115,14 @@ function Screen_.clueHead(w)
     return T(w.d == "a" and _("%1 Across") or _("%1 Down"), w.n)
 end
 
+--- A clue with its word's length, "(5)"; a clue that gives its parts' lengths already
+--- ("(4,2)": a flashcard's short phrase) as it is.
+function Screen_.clueText(w)
+    local clue = tostring(w.clue or "")
+    if clue:match("%(%d+[,%d]*%)$") then return clue end
+    return clue .. " (" .. #tostring(w.word or "") .. ")"
+end
+
 --- Every clue of a crossword as text, Across then Down (the touch page's list).
 function Screen_.clueList(cw)
     local out, last = {}, nil
@@ -123,7 +131,7 @@ function Screen_.clueList(cw)
             out[#out + 1] = (last and "\n" or "") .. (w.d == "a" and _("ACROSS") or _("DOWN"))
             last = w.d
         end
-        out[#out + 1] = w.n .. ". " .. w.clue .. " (" .. #w.word .. ")"
+        out[#out + 1] = w.n .. ". " .. Screen_.clueText(w)
     end
     return table.concat(out, "\n")
 end
@@ -424,7 +432,7 @@ local function pageClass()
             self.board = { x = math.floor((W - cell * cw.cols) / 2), y = y, w = cell * cw.cols, h = cell * cw.rows, cell = cell, n = cw.cols, rows = cw.rows }
             local below = y + self.board.h + S(8)
             local head = text(Screen_.clueHead(word), Font:getFace("smallinfofontbold", 11))
-            local body = TextBoxWidget:new{ text = word.clue .. " (" .. #word.word .. ")", face = Font:getFace("smallinfofont", 11),
+            local body = TextBoxWidget:new{ text = Screen_.clueText(word), face = Font:getFace("smallinfofont", 11),
                 width = room_w - head:getSize().w - S(10), height = clue_h, height_adjust = true, height_overflow_show_ellipsis = true, alignment = "left" }
             self.widgets[#self.widgets + 1] = body
             self.clue = { head = head, body = body, x = margin, y = below, w = room_w, h = clue_h }
