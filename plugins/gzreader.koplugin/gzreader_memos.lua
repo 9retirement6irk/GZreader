@@ -397,14 +397,19 @@ end
 --- → { { question, answer, wrong = { … } } }; or false, why ("lacks": this
 --- Memos hasn't got it; "no_ai": it has, without text generation set up;
 --- "busy": its 20 quizzes an hour used up; "not_found"); or nil, err.
+Memos.CHOICES_WAIT = 150 -- seconds the fork's AI may take to write a deck's wrong answers
+
 function Memos:flashcardChoices(name)
     if not (self.store.server and self.store.token) then return nil, "not_connected" end
     if self:lacks("flashcards") then return false, "lacks" end
     local Api = require("gzreader_api")
-    local code, data = Api.rawRequest("POST", self.store.server .. "/api/flashcards/choices", {
+    local code, data, _, neterr = Api.rawRequest("POST", self.store.server .. "/api/flashcards/choices", {
         headers = { ["Authorization"] = "Bearer " .. self.store.token },
         body = { memo = name },
-        timeouts = { 10, 150 }, -- (the AI writes them: a long deck takes a while)
+        -- (nothing comes back until the fork's AI has written them all: 59 cards took more
+        -- than 10 s on the owner's Memos, so the wait for the first byte is as long as the whole)
+        timeouts = { Memos.CHOICES_WAIT, Memos.CHOICES_WAIT + 10 },
+        direct = true,
         expected = { [404] = true, [405] = true, [412] = true, [429] = true },
     })
     if code == 200 and type(data) == "table" and type(data.cards) == "table" then
@@ -431,7 +436,7 @@ function Memos:flashcardChoices(name)
     if code == 412 then return false, "no_ai" end
     if code == 429 then return false, "busy" end
     if code == 401 or code == 403 then return nil, "unauthorized" end
-    if not code then return nil, "unreachable" end
+    if not code then return nil, tostring(neterr or ""):find("timeout", 1, true) and "timeout" or "unreachable" end
     return nil, "http_" .. tostring(code)
 end
 
