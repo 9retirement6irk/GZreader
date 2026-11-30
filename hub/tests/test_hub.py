@@ -12,6 +12,7 @@ import http.client
 import json
 import os
 import re
+import secrets
 import sys
 import tempfile
 import threading
@@ -25,7 +26,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 from gzhub import auth, games, pages, paper  # noqa: E402
 from gzhub.config import Config  # noqa: E402
 from gzhub.db import Database, digest  # noqa: E402
-from gzhub.server import Hub, clean_accounts, clean_name  # noqa: E402
+from gzhub.server import Hub, clean_accounts, clean_name, sign_reply, sign_request  # noqa: E402
 
 
 # ---------------------------------------------------------------- a stand-in identity provider
@@ -646,6 +647,40 @@ class Vault(HubCase):
         self.assertEqual((status, headers["Content-Type"]), (200, "text/javascript; charset=utf-8"))
         self.assertIn("gzhub-vault-wrap-v1", text)
         self.assertNotIn("innerHTML", text)
+
+    def test_a_new_key_for_a_person(self):
+        self.start()
+        self.call("/credentials/person-key", {"person": self.me, "wrapped": SEALED})
+        self.call("/credentials/item", {"person": self.me, "service": "memos", "label": "notes.example.com", "sealed": "aa" * 80})
+        self.call("/credentials/item", {"person": self.me, "service": "immich", "label": "photos.example.com", "sealed": "bb" * 80})
+        _s, data = self.enrol(pubkey=PUB)
+        dev_id = data["device"]["id"]
+        self.call("/credentials/device-key", {"device": dev_id, "pubkey": PUB, "epk": PUB2, "wrapped": SEALED})
+        rev_before = self.hub.db.vault_rev(self.me)
+        # what's sent must be everything they have, sealed again: no more, no less
+        self.assertEqual(self.call("/credentials/person-rekey", {"person": self.me, "wrapped": "6e" * 60, "items": {"memos": "cc" * 80}, "feeds": None}),
+                         (409, {"error": "changed"}))
+        self.assertEqual(self.call("/credentials/person-rekey", {"person": self.me, "wrapped": "6e" * 60,
+                                                                  "items": {"memos": "cc" * 80, "immich": "dd" * 80, "plex": "ee" * 80}, "feeds": None})[0], 409)
+        self.assertEqual(self.call("/credentials/person-rekey", {"person": self.me, "wrapped": "6e" * 60,
+                                                                  "items": {"memos": "cc" * 80, "immich": "dd" * 80}, "feeds": "ff" * 40})[0], 409)  # (no feeds kept)
+        self.assertEqual(self.call("/credentials/person-rekey", {"person": self.me, "wrapped": "nope", "items": {}, "feeds": None})[0], 400)
+        self.assertEqual(self.hub.db.person_key(self.me), SEALED)  # (nothing changed by those)
+        status, _d = self.call("/credentials/person-rekey", {"person": self.me, "wrapped": "6e" * 60,
+                                                              "items": {"memos": "cc" * 80, "immich": "dd" * 80}, "feeds": None})
+        self.assertEqual(status, 200)
+        self.assertEqual(self.hub.db.person_key(self.me), "6e" * 60)
+        self.assertEqual({row["service"]: row["sealed"] for row in self.hub.db.vault_items(self.me)}, {"memos": "cc" * 80, "immich": "dd" * 80})
+        self.assertGreater(self.hub.db.vault_rev(self.me), rev_before)  # (devices fetch again once they have the new key)
+        key = self.hub.db.device_key(dev_id)
+        self.assertEqual((key["pubkey"], key["wrapped"]), (PUB, None))  # (its old copy dropped: waiting to be handed the new)
+        _s, seen = Client(self.port).api("/api/v1/checkin", {}, data["token"])
+        self.assertEqual((seen["vault"]["key"], seen["vault"]["box"]), (False, None))
+        # with feeds: those are sealed again too
+        self.hub.db.set_paper_feeds(self.me, "12" * 40, 2)
+        self.assertEqual(self.call("/credentials/person-rekey", {"person": self.me, "wrapped": "7e" * 60,
+                                                                  "items": {"memos": "cc" * 80, "immich": "dd" * 80}, "feeds": "34" * 40})[0], 200)
+        self.assertEqual(self.hub.db.paper_feeds(self.me)[:2], ("34" * 40, 2))
 
     def test_the_users_page_marks_what_is_kept(self):
         # what's kept at the hub shows on the page as it's drawn: a tile on the grid, a dot down the person's side
@@ -1412,6 +1447,71 @@ class TestBuild(HubCase):
         self.assertEqual(Config({"HUB_BUILD": "x" * 60}).build, "")
         self.assertEqual(Config({}).build, "")
         self.assertNotIn('id="build"', pages.login(Config({})))
+
+
+class SignedRequests(HubCase):
+    """GZH1: a device signs each request with the SHA-256 of its token (the token itself never travels again after
+    joining), and the hub signs its answer back, so the device takes answers only from the hub it joined."""
+
+    def setUp(self):
+        super().setUp()
+        self.make_admin()
+        status, data = self.enrol()
+        self.assertEqual(status, 201)
+        self.token, self.dev = data["token"], data["device"]["id"]
+        self.key = hashlib.sha256(self.token.encode()).digest()
+
+    def signed(self, method, path, body=b"", nonce=None, sig=None, device=None):
+        nonce = nonce or secrets.token_hex(16)
+        headers = {"Authorization": "GZH1 %d.%s.%s" % (device or self.dev, nonce, sig or sign_request(self.key, method, path, nonce, body))}
+        if body:
+            headers["Content-Type"] = "application/json"
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        conn.request(method, path, body=body or None, headers=headers)
+        resp = conn.getresponse()
+        raw = resp.read()
+        conn.close()
+        return resp.status, raw, resp.headers, nonce
+
+    def test_signed_checkin_and_proof(self):
+        body = json.dumps({"version": "2026.11.30", "changed": []}).encode()
+        status, raw, headers, nonce = self.signed("POST", "/api/v1/checkin", body)
+        self.assertEqual(status, 200)
+        self.assertEqual(headers["X-GZ-Proof"], sign_reply(self.key, nonce, 200, raw))  # (the answer, signed back)
+        self.assertEqual(self.hub.db.device(self.dev)["version"], "2026.11.30")
+        # a GET is signed the same way (its path without the query)
+        status, raw, headers, nonce = self.signed("GET", "/api/v1/vault")
+        self.assertEqual((status, headers["X-GZ-Proof"]), (200, sign_reply(self.key, nonce, 200, raw)))
+
+    def test_refused(self):
+        body = json.dumps({"changed": []}).encode()
+        nonce = secrets.token_hex(16)
+        self.assertEqual(self.signed("POST", "/api/v1/checkin", body, nonce=nonce)[0], 200)
+        # the same request again (captured and sent on): refused
+        status, _raw, headers, _n = self.signed("POST", "/api/v1/checkin", body, nonce=nonce)
+        self.assertEqual(status, 401)
+        self.assertIsNone(headers["X-GZ-Proof"])  # (no proof on an answer to a request that wasn't taken)
+        # a changed body, another path, a wrong key, another device's number, a malformed header
+        good = sign_request(self.key, "POST", "/api/v1/checkin", "ab" * 16, body)
+        self.assertEqual(self.signed("POST", "/api/v1/checkin", body + b" ", nonce="ab" * 16, sig=good)[0], 401)
+        self.assertEqual(self.signed("POST", "/api/v1/leave", body, nonce="cd" * 16,
+                                     sig=sign_request(self.key, "POST", "/api/v1/checkin", "cd" * 16, body))[0], 401)
+        wrong = hashlib.sha256(b"not the token").digest()
+        self.assertEqual(self.signed("POST", "/api/v1/checkin", body, sig=sign_request(wrong, "POST", "/api/v1/checkin", "ef" * 16, body),
+                                     nonce="ef" * 16)[0], 401)
+        self.assertEqual(self.signed("POST", "/api/v1/checkin", body, device=self.dev + 1)[0], 401)
+        for bad in ("GZH1 x.y.z", "GZH1 %d.%s" % (self.dev, "ab" * 16), "GZH1 %d.zz.%s" % (self.dev, "00" * 32)):
+            self.assertEqual(Client(self.port).request("POST", "/api/v1/checkin", body=b"{}", headers={"Authorization": bad})[0], 401)
+        # a removed device's signature is no good any more
+        self.hub.db.remove_device(self.dev)
+        self.assertEqual(self.signed("POST", "/api/v1/checkin", body)[0], 401)
+
+    def test_the_token_still_works(self):
+        # (GZreaders from before signing send the token; their answers carry no proof)
+        status, text, headers = Client(self.port).request("POST", "/api/v1/checkin", body={"changed": []},
+                                                          headers={"Content-Type": "application/json", "Authorization": "Bearer " + self.token})
+        self.assertEqual(status, 200)
+        self.assertIsNone(headers["X-GZ-Proof"])
 
 
 class HubName(HubCase):

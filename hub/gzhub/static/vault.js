@@ -147,7 +147,7 @@
   // Every person has a vault key, and every device of theirs that has sent a
   // public key holds a sealed copy. Returns how many devices were handed one.
   async function settle() {
-    var handed = 0;
+    var waiting = 0;
     for (var p = 0; p < state.people.length; p++) {
       var person = state.people[p];
       var label = "gzhub:person:" + person.id;
@@ -159,20 +159,57 @@
       }
       if (!raw) { continue; } // (sealed under another passphrase: left alone)
       personKeys[person.id] = raw;
-      for (var d = 0; d < person.devices.length; d++) {
-        var device = person.devices[d];
-        if (device.pubkey && !device.has_key) {
-          var box = await sealForDevice(raw, device.pubkey, device.id);
-          await call("/credentials/device-key", { device: device.id, pubkey: device.pubkey, epk: box.epk, wrapped: box.wrapped });
-          handed++;
-        }
-      }
+      // (a Kindle waiting for the key isn't handed it here: only when a manager has checked its key name, below)
+      person.devices.forEach(function (device) { if (device.pubkey && !device.has_key) { waiting++; } });
     }
-    if (handed) {
-      notice = handed === 1 ? "1 device was handed its person's key." : handed + " devices were handed their person's key.";
-      await refresh();
+    if (waiting) {
+      notice = waiting === 1 ? "1 Kindle is waiting for its key: open the padlock and check its key name."
+        : waiting + " Kindles are waiting for their key: open the padlock and check their key names.";
     }
-    return handed;
+    return waiting;
+  }
+
+  // Hand a person's key to one of their Kindles: only after a manager has checked that the key name shown here is
+  // the one on the Kindle's own screen (a code read by someone else could have joined a Kindle of theirs instead).
+  var checking = {}; // device id -> true while asked "does the Kindle show this key name?"
+  async function give(person, device) {
+    var raw = personKeys[person.id];
+    if (!raw) { return; }
+    var box = await sealForDevice(raw, device.pubkey, device.id);
+    await call("/credentials/device-key", { device: device.id, pubkey: device.pubkey, epk: box.epk, wrapped: box.wrapped });
+    delete checking[device.id];
+    notice = person.name + "'s " + device.name + " was handed the key.";
+    await refresh();
+    render();
+  }
+
+  // A new key for a person: everything of theirs sealed again under it here, and every Kindle of theirs handed it
+  // again (each after its key name is checked). Their Kindles' copies of the old key are no good after this.
+  async function rekey(person) {
+    if (!personKeys[person.id]) { return; }
+    var raw = random(32);
+    var old = await aesKey(personKeys[person.id]), fresh = await aesKey(raw);
+    var items = {};
+    for (var n = 0; n < person.items.length; n++) {
+      var item = person.items[n];
+      var label = "gzhub:item:" + person.id + ":" + item.service;
+      var plain = await unseal(old, item.sealed, label);
+      if (!plain) { throw new Error("one of the sign-ins couldn't be opened"); }
+      items[item.service] = await seal(fresh, plain, label);
+    }
+    var feeds = null;
+    if (person.paper_feeds) {
+      var list = await unseal(old, person.paper_feeds, "gzhub:paper:" + person.id);
+      if (!list) { throw new Error("the paper's feeds couldn't be opened"); }
+      feeds = await seal(fresh, list, "gzhub:paper:" + person.id);
+    }
+    await call("/credentials/person-rekey", { person: person.id, wrapped: await seal(passKey, raw, "gzhub:person:" + person.id),
+                                              items: items, feeds: feeds });
+    personKeys[person.id] = raw;
+    var count = person.devices.filter(function (device) { return device.pubkey; }).length;
+    notice = person.name + " has a new key." + (count ? " Their Kindles need it again: open the padlock and give it to each after checking its key name." : "");
+    await refresh();
+    render();
   }
 
   // ---------------------------------------------------------------- the page
@@ -225,6 +262,22 @@
           : el("span", { class: "note", text: "waiting · " + device.fingerprint });
         lines.push(el("div", { class: "kindle", "data-kindle": device.id }, [svg("M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM11 18h2"),
           el("span", { class: "n", text: person.name + " · " + device.name }), what]));
+        if (passKey && personKeys[person.id] && device.pubkey && !device.has_key) {
+          if (!checking[device.id]) {
+            lines.push(el("button", { type: "button", class: "plain", "data-give": device.id,
+                                      on: { click: function () { checking[device.id] = true; drawLock(); } } }, [document.createTextNode("Give it the key…")]));
+          } else {
+            lines.push(el("div", { class: "check", "data-checking": device.id }, [
+              el("p", { class: "note", text: "On " + device.name + ": Settings → Device hub → This device's key. Does it say " + device.fingerprint + "?" }),
+              el("div", { class: "tools" }, [
+                el("button", { type: "button", "data-matches": device.id, on: { click: function (event) {
+                  busy(event.currentTarget, "Handing it over…");
+                  give(person, device).catch(function (err) { notice = "It didn't work: " + err.message + "."; render(); });
+                } } }, [document.createTextNode("It says " + device.fingerprint)]),
+                el("button", { type: "button", class: "plain", on: { click: function () { delete checking[device.id]; drawLock(); } } },
+                  [document.createTextNode("No: don't")])])]));
+          }
+        }
       });
     });
     return lines.length ? lines : [el("p", { class: "note", text: "No Kindles yet." })];
@@ -257,7 +310,7 @@
     parts.push(el("div", { class: "tools", style: "justify-content:space-between;margin:4px 0 0" }, [el("b", { text: "Kindles with the key" }),
       passKey ? el("button", { type: "button", class: "iconbtn", id: "vault-refresh", "aria-label": "Look for new Kindles", title: "Look for new Kindles",
         on: { click: function () {
-          refresh().then(settle).then(function (handed) { if (!handed) { notice = "No Kindle is waiting for a key."; } render(); });
+          refresh().then(settle).then(function (waiting) { if (!waiting) { notice = "No Kindle is waiting for a key."; } render(); });
         } } }, [svg("M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5")]) : null]));
     parts.push(el("div", {}, kindleLines()));
     return el("div", { class: "pop", role: "dialog", "aria-label": "Vault", id: "vault-pop" }, parts);
@@ -725,6 +778,29 @@
         [svg(UNLOCKED), document.createTextNode("Unlock")])]);
   }
 
+  // A person's Account: a new key for them (data-rekey="<id>").
+  var rekeying = {};
+  function fillRekey(mount) {
+    var person = byId(Number(mount.getAttribute("data-rekey")));
+    while (mount.firstChild) { mount.removeChild(mount.firstChild); }
+    if (!person || !passKey || !personKeys[person.id]) { return; }
+    var parts = [el("h3", { text: "A new key" }),
+      el("p", { class: "note", text: "If one of " + person.name + "'s Kindles was lost or someone else may have its key: remove it under Kindles, then make a new key. Their sign-ins are sealed again under it here, and each of their Kindles gets it again once you've checked its key name in the padlock. Change their passwords on the services too: a lost Kindle keeps what it already has." })];
+    if (!rekeying[person.id]) {
+      parts.push(el("button", { type: "button", class: "plain", "data-rekey-start": person.id,
+                                on: { click: function () { rekeying[person.id] = true; render(); } } }, [document.createTextNode("Make a new key…")]));
+    } else {
+      parts.push(el("div", { class: "tools" }, [
+        el("button", { type: "button", class: "danger", "data-rekey-go": person.id, on: { click: function (event) {
+          busy(event.currentTarget, "Sealing again…");
+          rekey(person).then(function () { delete rekeying[person.id]; })
+            .catch(function (err) { delete rekeying[person.id]; notice = "It didn't work: " + err.message + "."; render(); });
+        } } }, [document.createTextNode("Yes, a new key for " + person.name)]),
+        el("button", { type: "button", class: "plain", on: { click: function () { delete rekeying[person.id]; render(); } } }, [document.createTextNode("Cancel")])]));
+    }
+    parts.forEach(function (node) { mount.appendChild(node); });
+  }
+
   // Each place on the page for a person's sign-ins (data-vault="<category>" data-person="<id>").
   function fill(mount) {
     var person = byId(Number(mount.getAttribute("data-person")));
@@ -766,6 +842,7 @@
     notice = "";
     drawLock();
     [].forEach.call(root.querySelectorAll("[data-vault]"), fill);
+    [].forEach.call(root.querySelectorAll("[data-rekey]"), fillRekey);
     marks();
   }
 

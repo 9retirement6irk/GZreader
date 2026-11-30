@@ -219,12 +219,76 @@ function Hub.report(plugin)
     }
 end
 
-local function post(server, path, body, token)
+--- Is `server` one this device may talk to? Only over HTTPS (whose certificate is checked: gzreader_tls.lua), so
+--- the hub's code, this device's signatures and what the hub answers never travel in the clear. Plain http only to
+--- this device itself (127.0.0.1, localhost: nothing leaves it).
+function Hub.secureServer(server)
+    if type(server) ~= "string" then return false end
+    local scheme, hostport = server:match("^(%a+)://([^/?#]+)")
+    if not scheme then return false end
+    if scheme:lower() == "https" then return true end
+    local h = hostport:lower():gsub(":%d+$", "")
+    return scheme:lower() == "http" and (h == "localhost" or h:match("^127%.%d+%.%d+%.%d+$") ~= nil or h == "[::1]")
+end
+
+--- GZH1 (the hub's server.py): a request signed with the SHA-256 of this device's token, which isn't sent itself;
+--- the hub's answer is signed back the same way. Hub.signRequest / Hub.checkReply are those two signatures.
+local function Crypto() return require("gzreader_spake") end
+function Hub.signRequest(token, method, path, nonce, body)
+    local s = Crypto()
+    return s.hex(s.hmac(s.sha256(token), "GZH1 request\n" .. method .. "\n" .. path .. "\n" .. nonce .. "\n" .. s.hex(s.sha256(body or ""))))
+end
+function Hub.checkReply(token, nonce, status, body, proof)
+    if type(proof) ~= "string" or #proof ~= 64 then return false end
+    local s = Crypto()
+    local want = s.hex(s.hmac(s.sha256(token), "GZH1 reply\n" .. nonce .. "\n" .. tostring(status) .. "\n" .. s.hex(s.sha256(body or ""))))
+    return s.equal(want, proof:lower())
+end
+
+--- A request to the hub: only to a secure address (Hub.secureServer), over a connection whose certificate is
+--- checked, signed when `who` ({ id, token }: this device) is given (the token itself never travels), and its
+--- answer taken only when the hub signed it back. Returns the status and the answer (a table), or nil and why ("not_https", "certificate",
+--- "unreachable", "not_our_hub").
+function Hub.request(method, server, path, body, who)
+    local token = type(who) == "table" and who.token or nil
+    if not Hub.secureServer(server) then
+        Log.warn("hub: not sent: the hub's address isn't https://", host(server))
+        return nil, "not_https"
+    end
     local Api = require("gzreader_api")
-    local code, data = Api.rawRequest("POST", server .. path, { body = body, timeouts = { 10, 20 },
-        headers = token and { ["Authorization"] = "Bearer " .. token } or nil, expected = { [401] = true, [403] = true } })
-    if type(code) ~= "number" then return nil, "unreachable" end
-    return code, type(data) == "table" and data or {}
+    local opts = { timeouts = { 10, 20 }, want_raw = true, headers = {}, expected = { [401] = true, [403] = true } }
+    if server:match("^https://") then
+        local create, why = require("gzreader_tls").create(Api.originOf(server):match("^https://([^:/]+)"))
+        if not create then
+            Log.warn("hub: not sent:", tostring(why))
+            return nil, "certificate"
+        end
+        opts.create = create
+    end
+    local raw = body ~= nil and require("gzreader_json").encode(body) or nil
+    if raw then opts.raw_body, opts.headers["Content-Type"] = raw, "application/json" end
+    local nonce
+    if token then
+        nonce = Crypto().hex(Crypto().random(16))
+        opts.headers["Authorization"] = "GZH1 " .. tostring(tonumber(who.id) or 0) .. "." .. nonce .. "." .. Hub.signRequest(token, method, (path:gsub("%?.*$", "")), nonce, raw)
+    end
+    local code, text, headers, why = Api.rawRequest(method, server .. path, opts)
+    if type(code) ~= "number" then
+        return nil, tostring(why or ""):find("certificate", 1, true) and "certificate" or "unreachable"
+    end
+    if token and code ~= 401 then
+        local proof = type(headers) == "table" and (headers["x-gz-proof"] or headers["X-GZ-Proof"]) or nil
+        if not Hub.checkReply(token, nonce, code, text, proof) then
+            Log.warn("hub: an answer not signed by the hub this device joined: not taken (", host(server), code, ")")
+            return nil, "not_our_hub"
+        end
+    end
+    local ok, data = pcall(require("gzreader_json").decode, type(text) == "string" and text ~= "" and text or "{}")
+    return code, ok and type(data) == "table" and data or {}
+end
+
+local function post(server, path, body, who)
+    return Hub.request("POST", server, path, body, who)
 end
 
 ---------------------------------------------------------------- the daily paper
@@ -356,20 +420,18 @@ function Hub.connect(plugin, server_input, code)
     local server = Hub.normalizeServer(server_input)
     if not server then return nil, _("Enter the hub's address.") end
     code = type(code) == "string" and code:gsub("%s+", "") or ""
-    if code == "" then return nil, _("Enter the code from the hub (Add a device).") end
-    local Api = require("gzreader_api")
-    local Lan = require("gzreader_lan")
-    local about, err = Api.fetchJson(server .. "/api/v1/hub")
-    if not about and err == "unreachable" and Lan.plainRetry(server_input) then
-        -- (no https:// typed and no HTTPS there: a hub on the home network)
-        local plain = server:gsub("^https://", "http://")
-        local i2, e2 = Api.fetchJson(plain .. "/api/v1/hub")
-        if i2 or e2 ~= "unreachable" then server, about, err = plain, i2, e2 end
+    if code == "" then return nil, _("Enter the code from the hub (Add a Kindle).") end
+    if not Hub.secureServer(server) then
+        return nil, _("The hub's address has to start with https://. This device sends its hub nothing over plain http: on the way, anyone could read it. Put the hub behind a reverse proxy with a certificate (Caddy gets one by itself).")
     end
-    if not about then
-        if err == "unreachable" then return nil, _("Couldn't reach a hub at that address.") end
-        return nil, T(_("That doesn't look like a GZreader hub (%1)."), tostring(err))
+    local status0, about = Hub.request("GET", server, "/api/v1/hub")
+    if not status0 then
+        if about == "certificate" then
+            return nil, _("The hub's certificate couldn't be checked: it isn't signed by an authority this device trusts, or isn't for this address. (A self-signed certificate won't do; Caddy or Let's Encrypt's will.)")
+        end
+        return nil, _("Couldn't reach a hub at that address.")
     end
+    if status0 ~= 200 then return nil, T(_("That doesn't look like a GZreader hub (%1)."), tostring(status0)) end
     if type(about) ~= "table" or type(about.api) ~= "number" then return nil, _("That doesn't look like a GZreader hub.") end
     local report = Hub.report(plugin)
     -- (a key pair of this device's own: the hub gets the public half, to seal the person's sign-ins for)
@@ -377,7 +439,7 @@ function Hub.connect(plugin, server_input, code)
     if not okk then priv, pub = nil, nil end
     local status, data = post(server, "/api/v1/enrol", { code = code, name = report.name, model = report.model, version = report.version, pubkey = pub })
     if not status then return nil, _("Couldn't reach a hub at that address.") end
-    if status == 403 then return nil, _("The hub didn't take that code. Codes work once, for 15 minutes: make a new one with Add a device.") end
+    if status == 403 then return nil, _("The hub didn't take that code. Codes work once, for 15 minutes: make a new one with Add a Kindle.") end
     if status == 429 then return nil, _("Too many tries. Wait a minute, then try a new code.") end
     local dev = type(data.device) == "table" and data.device or {}
     if status >= 300 or type(data.token) ~= "string" or data.token == "" then
@@ -394,7 +456,7 @@ end
 function Hub.disconnect(plugin)
     local st = store(plugin)
     -- (a body with something in it: an empty table would go as a JSON list)
-    if st.server and st.token then pcall(post, st.server, "/api/v1/leave", { leave = true }, st.token) end
+    if st.server and st.token then pcall(post, st.server, "/api/v1/leave", { leave = true }, { id = st.id, token = st.token }) end
     plugin.store.hub = nil
     plugin:save()
     Log.info("hub: disconnected")
@@ -497,12 +559,8 @@ end
 
 ---------------------------------------------------------------- sign-ins from the hub
 
-local function get(server, path, token)
-    local Api = require("gzreader_api")
-    local code, data = Api.rawRequest("GET", server .. path, { timeouts = { 10, 20 },
-        headers = { ["Authorization"] = "Bearer " .. token }, expected = { [401] = true } })
-    if type(code) ~= "number" then return nil, "unreachable" end
-    return code, type(data) == "table" and data or {}
+local function get(server, path, who)
+    return Hub.request("GET", server, path, nil, who)
 end
 
 -- (already signed in with exactly this: nothing to do)
@@ -704,8 +762,8 @@ function Hub.fetchVault(plugin, opts, on_done)
     end
     if Hub.vault_busy then return finish(false, "busy") end
     Hub.vault_busy = true
-    local server, token = st.server, st.token
-    require("gzreader_async").run({ hub = true }, function() return get(server, "/api/v1/vault", token) end, function(status, data)
+    local server, token, who = st.server, st.token, { id = st.id, token = st.token }
+    require("gzreader_async").run({ hub = true }, function() return get(server, "/api/v1/vault", who) end, function(status, data)
         Hub.vault_busy = false
         if not Hub.connected(plugin) or plugin.store.hub.token ~= token then return finish(false, "not_connected") end
         if status == 401 then return finish(false, "removed") end
@@ -863,9 +921,9 @@ function Hub.sendSignIns(plugin, services, opts, on_done)
     if Hub.vault_busy then return finish(false, "busy") end
     Hub.vault_busy = true
     local st = plugin.store.hub
-    local server, token = st.server, st.token
+    local server, token, who = st.server, st.token, { id = st.id, token = st.token }
     local Async = require("gzreader_async")
-    Async.run({ hub = true }, function() return get(server, "/api/v1/vault", token) end, function(status, data)
+    Async.run({ hub = true }, function() return get(server, "/api/v1/vault", who) end, function(status, data)
         local function stop(why) Hub.vault_busy = false; return finish(false, why) end
         if not Hub.connected(plugin) or plugin.store.hub.token ~= token then return stop("not_connected") end
         if status == 401 then return stop("removed") end
@@ -886,7 +944,7 @@ function Hub.sendSignIns(plugin, services, opts, on_done)
         Async.run({ hub = true }, function()
             local out = {}
             for _i, body in ipairs(bodies) do
-                local code, answer = post(server, "/api/v1/vault/item", body, token)
+                local code, answer = post(server, "/api/v1/vault/item", body, who)
                 out[#out + 1] = { service = body.service, code = tonumber(code) or 0, rev = type(answer) == "table" and tonumber(answer.rev) or nil,
                     have = type(answer) == "table" and answer.error == "have" or nil }
             end
@@ -1044,6 +1102,20 @@ function Hub.vaultWhy(why)
     return nil
 end
 
+--- Why nothing was sent to the hub, or nothing taken from it, for its safety; nil for other reasons.
+function Hub.unsafeWhy(why)
+    if why == "not_https" then
+        return _("Nothing was sent: the hub's address starts with http://, so everything would travel unencrypted. Leave the hub and join again with its https:// address.")
+    end
+    if why == "certificate" then
+        return _("Nothing was sent: the hub's certificate couldn't be checked (it isn't signed by an authority this device trusts, or isn't for this address).")
+    end
+    if why == "not_our_hub" then
+        return _("The answer didn't come from the hub this device joined, so it wasn't taken. If the hub was set up again, leave it and join again with a new code.")
+    end
+    return nil
+end
+
 --- Tell the reader what came from the hub.
 function Hub.announce(result)
     local lines = {}
@@ -1068,7 +1140,8 @@ function Hub.checkin(plugin, opts, on_done)
     if Hub.busy then return finish(false, "busy") end
     Hub.busy = true
     local server, token, sent = st.server, st.token, Hub.report(plugin)
-    require("gzreader_async").run({ hub = true }, function() return post(server, "/api/v1/checkin", sent, token) end, function(status, data)
+    local who = { id = st.id, token = token }
+    require("gzreader_async").run({ hub = true }, function() return post(server, "/api/v1/checkin", sent, who) end, function(status, data)
         Hub.busy = false
         if not Hub.connected(plugin) or plugin.store.hub.token ~= token then return finish(false, "not_connected") end
         if status == 401 then
@@ -1080,7 +1153,8 @@ function Hub.checkin(plugin, opts, on_done)
         end
         if type(status) ~= "number" then
             Log.info("hub: check-in didn't get through:", tostring(data or "unreachable"))
-            return finish(false, "unreachable")
+            local why = tostring(data or "")
+            return finish(false, (why == "not_https" or why == "certificate" or why == "not_our_hub") and why or "unreachable")
         end
         if status >= 300 then
             Log.warn("hub: check-in refused:", status)
@@ -1098,7 +1172,7 @@ function Hub.onNetworkConnected(plugin) Hub.checkin(plugin) end
 ---------------------------------------------------------------- on the device
 
 function Hub.aboutText()
-    return _("A GZreader hub is a small server of your own that the GZreaders of a household check in to. Its page lists each device with its name, when it was last seen, its battery and which accounts it's connected to, and can turn Install updates automatically on or off for it.\n\nTo join: open the hub's page, press Add a device, and enter the hub's address and the code shown there, here or on the setup page.\n\nThe hub gets this device's name, model, GZreader version, battery and the names of its connected accounts. It never gets a password, key or token it can read: sign-ins a manager keeps there for your devices are encrypted before they reach it.")
+    return _("A GZreader hub is a small server of your own that the GZreaders of a household check in to. Its page lists each device with its name, when it was last seen, its battery and which accounts it's connected to, and can turn Install updates automatically on or off for it.\n\nTo join: open the hub's page, press Add a Kindle under your name, and enter the hub's address and the code shown there, here or on the setup page.\n\nThe hub gets this device's name, model, GZreader version, battery and the names of its connected accounts. It never gets a password, key or token it can read: sign-ins a manager keeps there for your devices are encrypted before they reach it.")
 end
 
 --- Connect with QR code: the setup page, at its Hub tab.
@@ -1118,7 +1192,7 @@ function Hub.typeConnect(plugin, after)
         title = _("Connect to a hub"),
         fields = {
             { description = _("Hub address"), text = store(plugin).server or "", hint = "hub.example.com" },
-            { description = _("Code"), text = "", hint = _("from the hub: Add a device") },
+            { description = _("Code"), text = "", hint = _("from the hub: Add a Kindle") },
         },
         buttons = { {
             { text = _("Cancel"), id = "close", callback = function() UIManager:close(d) end },
@@ -1218,6 +1292,8 @@ function Hub.settingsItems(plugin)
                             end
                         elseif why == "removed" then
                             info(_("This device was removed at the hub. Join again with a new code."))
+                        elseif Hub.unsafeWhy(why) then
+                            info(Hub.unsafeWhy(why))
                         else
                             info(_("Couldn't reach the hub."), 3)
                         end
@@ -1228,7 +1304,7 @@ function Hub.settingsItems(plugin)
         },
         {
             text = _("Sign-ins from the hub"),
-            help_text = _("The hub's Credentials page can keep the sign-ins of your services (Books, Notes, Photos, Recipes, House, Calendar, AI), so each of your devices picks them up, also when one changes. They're encrypted before they reach the hub; this device opens them with a key of its own and signs in as if you had typed them. Off: this device keeps the sign-ins it has and takes none from the hub."),
+            help_text = _("The hub can keep the sign-ins of your services (Books, Notes, Photos, Recipes, House, Calendar, AI), so each of your devices picks them up, also when one changes. They're encrypted before they reach the hub; this device opens them with a key of its own and signs in as if you had typed them. Off: this device keeps the sign-ins it has and takes none from the hub."),
             checked_func = function() return not store(plugin).vault_off end,
             callback = function()
                 local st = plugin.store.hub

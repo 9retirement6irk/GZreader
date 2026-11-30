@@ -42,13 +42,15 @@ last build; redeploying after the next weekly build picks up its fix.
 
 ### Behind a reverse proxy
 
-The hub expects a reverse proxy in front of it for HTTPS. Set `HUB_BASE_URL` to the address people and devices will use. With Caddy:
+The hub expects a reverse proxy in front of it for HTTPS, with a real certificate (Caddy gets one by itself). **Kindles only talk to a hub over HTTPS** and check its certificate: a hub at an `http://` address, or with a self-signed certificate, can't be joined. Set `HUB_BASE_URL` to the address people and devices will use. With Caddy:
 
     hub.example.com {
         reverse_proxy 127.0.0.1:8377
     }
 
 It can also live under a path (`HUB_BASE_URL: https://example.com/hub`). Your devices have to be able to reach that address. Don't put a sign-in wall in front of `/api/`: devices sign in with their own token.
+
+Each device signs every request with its token instead of sending it, and the hub signs its answers back, so a device only takes answers from the hub it joined. A device that joined a hub at an `http://` address before this stops checking in and says why: leave the hub on it and join again with the `https://` address.
 
 ### Signing in with your identity provider (OIDC)
 
@@ -98,7 +100,8 @@ A person's page keeps their sign-ins (unlock the padlock first): Books (Grimmory
 **The hub can't read them.** They're locked in your browser with a **vault passphrase** you choose the first time. If you lose it, nobody can open them, not even the hub: you'd enter the sign-ins again.
 
 - **Plex**: press **Sign in with Plex** and sign in in the window that opens.
-- **A new device** gets its key the next time you unlock the padlock (or press **Look for new Kindles** in it). Until then it has nothing to open; **Check in now** on the device tells you.
+- **A new device** gets its key only when you hand it over: unlock the padlock, press **Give it the key…** next to the Kindle, and check that the key name shown matches the one on the Kindle (Settings → Accounts and services → Device hub → This device's key). Only then press **It says …**. If it doesn't match, someone else may have used that Kindle's code: press **No: don't** and remove that Kindle. Until it has its key, a device has nothing to open; **Check in now** on it tells you.
+- **A Kindle lost, or in someone else's hands?** Remove it under the person's **Kindles**, then on their **Account** press **Make a new key…**. Everything of theirs is locked again under a new key in your browser, and each of their Kindles needs the key again (handed over as above). The lost Kindle can't open anything kept from then on. It still has what it had already taken, so change that person's passwords on the services too.
 - **Already signed in on a device?** Settings → Accounts and services → Device hub → **Send sign-ins to the hub** sends them to the hub, locked. (Grimmory passwords can't be sent: type that one on the hub.)
 - A service the hub signed in says **Managed by hub** on the device. Change it at the hub, or turn off **Sign-ins from the hub** on the device.
 

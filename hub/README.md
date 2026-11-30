@@ -34,9 +34,11 @@ JSON over HTTPS, under the hub's address.
 |---|---|---|
 | `GET /api/v1/hub` | anyone | `{name, version, api}`: is this a hub? |
 | `POST /api/v1/enrol` | a new device | `{code, name, model, version}` → `201 {token, device: {id, name, auto_update}, owner}`. `403 bad_code`, `429 too_many_tries` |
-| `POST /api/v1/checkin` | `Authorization: Bearer <token>` | `{version, model, battery, charging, accounts: [{service, server, user, host}], name, auto_update, changed: ["name", "auto_update"]}` → `{device: {id, name, auto_update}, time}`. The hub takes `name` / `auto_update` only when listed in `changed`; otherwise its own value stands and is sent back. `401 unknown_device` once removed |
-| `POST /api/v1/leave` | `Authorization: Bearer <token>` | The device removes itself |
-| `GET /api/v1/vault` | `Authorization: Bearer <token>` | `{person, device, key: {epk, wrapped} or null, items: [{service, sealed, rev}]}`: the device's sealed copy of its person's vault key, and their sealed sign-ins (none until the key was handed over) |
+| `POST /api/v1/checkin` | the device (GZH1, below) | `{version, model, battery, charging, accounts: [{service, server, user, host}], name, auto_update, changed: ["name", "auto_update"]}` → `{device: {id, name, auto_update}, time}`. The hub takes `name` / `auto_update` only when listed in `changed`; otherwise its own value stands and is sent back. `401 unknown_device` once removed |
+| `POST /api/v1/leave` | the device (GZH1, below) | The device removes itself |
+| `GET /api/v1/vault` | the device (GZH1, below) | `{person, device, key: {epk, wrapped} or null, items: [{service, sealed, rev}]}`: the device's sealed copy of its person's vault key, and their sealed sign-ins (none until the key was handed over) |
+
+**How a device signs in (GZH1).** The token from `/enrol` isn't sent again. Each request carries `Authorization: GZH1 <device id>.<nonce>.<signature>`: a fresh random nonce (32 hex) and `HMAC-SHA-256(SHA-256(token), "GZH1 request\n" + method + "\n" + path + "\n" + nonce + "\n" + hex SHA-256 of the body)`, where `path` is the API path without the hub's prefix or the query. The hub keeps only `SHA-256(token)`, refuses a nonce it has seen from that device (table `device_nonces`, a week), and signs its answer: `X-GZ-Proof: HMAC-SHA-256(SHA-256(token), "GZH1 reply\n" + nonce + "\n" + status + "\n" + hex SHA-256 of the body)`. The device takes no answer without a good proof (`Hub.request` in `gzreader_hub.lua`), talks to a hub only over HTTPS with the certificate checked (`gzreader_tls.lua`; plain http only to 127.0.0.1), and follows no redirects. `Authorization: Bearer <token>` still works for GZreaders from before signing; their answers carry no proof.
 
 `enrol` and `checkin` also take `pubkey` (the device's P-256 public key, 65 bytes uncompressed, in hex), and `checkin` answers with `vault: {rev, key}` (the newest sign-in's number, and whether the device has been handed its key).
 
