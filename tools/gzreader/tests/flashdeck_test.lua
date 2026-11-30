@@ -409,6 +409,17 @@ check(Deck.comment({ right = 8, total = 12 }, { right = 6, total = 12 }) == "Bet
 check(qz.missed[1].num == 1, "a card missed keeps its number on the paper (for the corrections)")
 check(Deck.PAPER.row > 0 and Deck.PAPER.margin > 0, "the paper's ruled rows and red margin line")
 
+print("== a deck's sticky note on the board")
+local sd = Deck.split(made_here)
+check(Deck.name(sd) == "Flashcards: Moby-Dick \u{00B7} Chapter 16", "the deck's name: its first line of words (no tags, no bold marks)")
+local st = Deck.stickyText(sd, nil, 0)
+check(st == "Flashcards: Moby-Dick \u{00B7} Chapter 16\n2 cards\n\u{2022} What is a lay?\n\u{2022} Who owns the \"Pequod\"?",
+    "the sticky says the name, how many cards and the questions (not <details> and <summary>)")
+check(not st:find("<", 1, true) and not st:find("#flashcards", 1, true) and not st:find("A sailor", 1, true), "…no Markdown, no tag line, no answers")
+local st2 = Deck.stickyText(sd, { { right = 8, total = 12 } }, 1)
+check(st2:find("2 cards \u{00B7} last quiz 8 of 12", 1, true) and not st2:find("What is a lay?", 1, true) and st2:find("Pequod", 1, true),
+    "…your last quiz with it; the first question left out when it's drawn as a card")
+
 ---------------------------------------------------------------- the Notes tab and the code
 print("== where the Notes tab opens a deck, and what's logged")
 local function read(p) local f = assert(io.open(PLUGIN .. "/" .. p)); local text = f:read("*a"); f:close(); return text end
@@ -418,6 +429,11 @@ check(show and show:find('require("gzreader_flashdeck")', 1, true) and show:find
     "Notes.showNote opens a #flashcards note as a deck, unless asked for the note (More → Show as a note)")
 check(show and show:find("drawing_note", 1, true) < show:find("gzreader_flashdeck", 1, true), "a drawing note still opens on its drawing first")
 check(nsrc:find("(v.scroller or v.gz_deck)", 1, true), "archiving or deleting the note closes its deck screen too")
+check(nsrc:find("local text = Notes.previewText(m)", 1, true) and nsrc:find("local text = Notes.previewText(e.memo)", 1, true)
+    and nsrc:find("elseif Notes.deckOf(m) then", 1, true) and nsrc:find("Deck.miniCard", 1, true),
+    "the board says a deck's preview (compact, full, its text kept for searches), the compact note with a little card")
+check(nsrc:find("Notes.deckSig(m) }, \"\\0\")", 1, true) and nsrc:find('.. "|" .. Notes.deckSig(m)', 1, true),
+    "a deck's sticky is drawn again when your last quiz changes")
 local dsrc = read("gzreader_flashdeck.lua")
 check(dsrc:find("Show as a note", 1, true) and dsrc:find("Quiz me", 1, true) and dsrc:find("Start without them", 1, true),
     "the deck's More has Quiz me and Show as a note; the waiting window lets the quiz start without the choices")
