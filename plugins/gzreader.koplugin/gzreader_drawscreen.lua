@@ -326,9 +326,16 @@ end
 function DrawScreen:sketchOf(p)
     if p.sketch then return p.sketch end
     if p.scene then
-        -- (a page made ready elsewhere: a PDF's page to mark up)
+        -- (a page made ready elsewhere: a book's page to mark up)
         p.sketch = self:newSketch(p.scene)
         p.scene = nil
+        return p.sketch
+    end
+    if p.load and not (p.path or p.att) then
+        -- (a PDF's page, made when it's first shown: gzreader_pdfmarkup.sheet)
+        local scene, err = p.load()
+        if not scene then return nil, err end
+        p.sketch = self:newSketch(scene)
         return p.sketch
     end
     if p.new then
@@ -344,9 +351,46 @@ function DrawScreen:sketchOf(p)
     return p.sketch
 end
 
+-- Writing on a PDF (`self.sheet`: every page of it, gzreader_pdfmarkup.sheet):
+-- a page you leave after writing on it is written down (saved as its drawing,
+-- to be sent at Done) and let go, and of the pages only looked at, the last
+-- SHEET_HELD are kept; the rest are made again from the PDF (or read from
+-- their file) when they're shown again. A planner has hundreds of pages.
+DrawScreen.SHEET_HELD = 3
+
+--- Page `p` let go: its sketch and pictures freed, read or made again when shown.
+function DrawScreen:release(p)
+    for _k, bb in pairs(p.pictures or {}) do if bb then bb:free() end end
+    p.pictures, p.sketch, p.seen = nil, nil, nil
+end
+
+--- Leaving page `p` of a PDF's sheet (the one shown): written down when it
+--- was written on (and isn't empty), and let go; then only SHEET_HELD looked-at pages kept.
+function DrawScreen:leaveSheetPage(p)
+    if p.modified and p.sketch and not p.sketch:isEmpty() then
+        local res, err = self:save()
+        if res then
+            p.path, p.filename, p.changed, p.modified = res.path, res.filename, true, nil
+            self:release(p)
+        else
+            Log.warn("drawing: a PDF page not written down on the way:", tostring(err))
+        end
+    end
+    self.seen_n = (self.seen_n or 0) + 1
+    p.seen = self.seen_n
+    local held = {}
+    for _i, q in ipairs(self.pages) do
+        if q.sketch and not q.modified and q ~= p then held[#held + 1] = q end
+    end
+    if p.sketch and not p.modified then held[#held + 1] = p end
+    table.sort(held, function(a, b) return (a.seen or 0) > (b.seen or 0) end)
+    for k = DrawScreen.SHEET_HELD + 1, #held do self:release(held[k]) end
+end
+
 --- Shows page `i` (`first`: while opening; nothing asked of the screen).
 function DrawScreen:showPage(i, first)
     local p = self.pages[i]
+    if self.sheet and self.page and self.page ~= p and not self._closed and not self._saving then self:leaveSheetPage(self.page) end
     local sk, err = self:sketchOf(p)
     if not sk then
         Log.warn("drawing: page", i, "not opened:", tostring(err))
@@ -360,6 +404,7 @@ function DrawScreen:showPage(i, first)
     self.text_sel = nil -- (a text box chosen on another page)
     sk.canvas = self.canvas
     sk.pen_only = self.pen_only
+    sk.finger_taps = self.sheet and true or nil -- (writing on a PDF: a finger's tap follows its links)
     sk.holes = self.holes
     sk.pull_zone, sk.pull_distance = self.pull_zone, S(Sketch.PULL_DISTANCE)
     -- (the pen and its width stay as they were from page to page)
@@ -675,6 +720,8 @@ function DrawScreen:flyoutRows(which)
             rows[#rows + 1] = { id = "immich", row = true, label = _("Picture from Immich…") }
         end
         if self.sketch and self.sketch.zoomed then rows[#rows + 1] = { id = "whole", row = true, label = _("Whole page") } end
+        -- (writing on a PDF: its page's links, listed; where a finger draws, a tap on one would be ink)
+        if self.sheet and #self:pageLinks() > 0 then rows[#rows + 1] = { id = "links", row = true, label = _("Links on this page…") } end
         rows[#rows + 1] = { id = "cancel", row = true, label = _("Close without saving") }
         -- (a note that's already there: its archive and delete, as in its own menus)
         if self.note_actions then
@@ -2929,7 +2976,77 @@ function DrawScreen:tapAt(x, y)
         end
     end
     -- a tap beside an open panel puts it away
-    if self.flyout and not intersects(self.frames.flyout, x, y, x, y) then self:setFlyout(nil) end
+    if self.flyout and not intersects(self.frames.flyout, x, y, x, y) then self:setFlyout(nil); return end
+    -- writing on a PDF: a tap on one of the page's links follows it
+    if self.sheet then
+        local link = self:linkAt(x, y)
+        if link then return self:followLink(link) end
+    end
+end
+
+-- ------------------------------------------------------------ a PDF's links
+
+--- The links of the page shown (writing on a PDF), read from the PDF the first time: PdfMarkup.links.
+function DrawScreen:pageLinks()
+    local p = self.page
+    if not (p and p.links) then return {} end
+    if not p.link_list then
+        local ok, list = pcall(p.links)
+        p.link_list = ok and type(list) == "table" and list or {}
+        if Log.enabled then Log.info("drawing: PDF page", p.pdf_page, "has", #p.link_list, "link(s)") end
+    end
+    return p.link_list
+end
+
+--- The link under `x`, `y` (the screen), on the page shown; a finger's width to spare.
+function DrawScreen:linkAt(x, y)
+    local links = self:pageLinks()
+    if #links == 0 or not self.sketch then return nil end
+    local r = self.sketch:pageRect()
+    if not r or r.w <= 0 or r.h <= 0 then return nil end
+    local cx, cy = x - self.canvas.x, y - self.canvas.y
+    local spare = S(DrawScreen.LINK_SPARE)
+    return require("gzreader_pdfmarkup").linkAt(links, (cx - r.x) / r.w, (cy - r.y) / r.h, spare / r.w, spare / r.h)
+end
+DrawScreen.LINK_SPARE = 6 -- (px round a link that still count as on it: a finger is wider than a pen)
+
+--- Follows `link` (PdfMarkup.links'): another page of the PDF is turned to;
+--- a note or a web address goes to the sheet's `open_link` (gzreader_notes).
+function DrawScreen:followLink(link)
+    local t = link.target
+    if t.kind == "page" then
+        for i, p in ipairs(self.pages) do
+            if p.pdf_page == t.page then
+                Log.info("drawing: a PDF link to page", t.page)
+                if i ~= self.index then self:showPage(i) end
+                return true
+            end
+        end
+        return false
+    end
+    Log.info("drawing: a PDF link to", t.kind == "memo" and "a note" or "an address")
+    if self.sheet and self.sheet.open_link then return self.sheet.open_link(t, self) end
+    return false
+end
+
+--- ⋮ → Links on this page: every link of the page, to follow one (a Kindle without a pen, where a finger draws).
+function DrawScreen:showLinks()
+    local links = self:pageLinks()
+    local dialog
+    local rows = {}
+    for _i, l in ipairs(links) do
+        local t = l.target
+        local text = t.kind == "page" and T(_("Page %1"), t.page) or t.kind == "memo" and _("A note in Memos")
+            or tostring(t.url):gsub("^mailto:", "")
+        rows[#rows + 1] = { { text = text, align = "left", callback = function()
+            UIManager:close(dialog); self:followLink(l)
+        end } }
+    end
+    rows[#rows + 1] = { { text = _("Close"), align = "left", callback = function() UIManager:close(dialog) end } }
+    dialog = ButtonDialog:new{ title = #links == 1 and _("1 link on this page") or T(_("%1 links on this page"), #links), buttons = rows }
+    UIManager:show(dialog)
+    self.links_dialog = dialog
+    return dialog
 end
 
 --- The toolbar (and the other controls) drawn again.
@@ -3245,6 +3362,7 @@ function DrawScreen:use(t)
         -- a journal entry's drawing: back to the whole entry, the drawing kept
         self.flyout = nil; self.after = "entry"; self:done()
     elseif t.id == "cancel" then self.flyout = nil; self:layoutBar(); self:cancel()
+    elseif t.id == "links" then self:setFlyout(nil); self:showLinks()
     elseif t.id == "typing" then
         -- a journal entry's drawing: back to typing (the drawing kept)
         Log.info("drawing: journal, back to typing")
@@ -3291,6 +3409,8 @@ end
 --- after page `after` (the page shown).
 function DrawScreen:newPage(after)
     after = after or self.index
+    -- (writing on a PDF: its pages stay together; a page of your own goes after them)
+    if self.sheet then after = #self.pages end
     table.insert(self.pages, after + 1, { new = true, paper = DrawScreen.lastPaper(), modified = true })
     self.changed = true
     if after + 1 < #self.pages then self.reordered = true end
@@ -3494,6 +3614,8 @@ function DrawScreen:onCloseWidget()
     end
     if self._view_base then self._view_base.bb:free(); self._view_base = nil end
     if self._zoom_paper then self._zoom_paper.canvas:free(); self._zoom_paper.ink:free(); self._zoom_paper = nil end
+    -- (writing on a PDF: the PDF, open while its pages were made, closed)
+    if self.sheet and self.sheet.close then pcall(self.sheet.close); self.sheet.close = nil end
     for _i, p in ipairs(self.pages or {}) do
         for _k, bb in pairs(p.pictures or {}) do if bb then bb:free() end end
         p.pictures = nil
@@ -3635,6 +3757,8 @@ function DrawScreen:save()
             path, filename = DrawScreen.newPath()
         end
     end
+    -- (a PDF's page: named for the PDF and the page, as the Memos fork names its writing)
+    if p.save_as then filename = p.save_as end
     local tmp = path .. ".pixels.png"
     local mem = DrawScreen.pixels(self.ink_bb, crop, self.color_bb, self.tint_bb)
     local Png = require("ffi/png")
@@ -3653,6 +3777,7 @@ end
 --- of its own unless it had one; emptied: removed, when it's in Memos).
 function DrawScreen:done()
     local results = {}
+    self._saving = true -- (pages shown here only to be saved: not written down on the way too)
     -- "Saving…" at once when pages are to be made into pictures (a second or more on a big screen)
     local box
     for _i, p in ipairs(self.pages) do
@@ -3674,6 +3799,7 @@ function DrawScreen:done()
                 local res, err = self:save()
                 if not res then
                     Log.warn("drawing: couldn't save page", i, tostring(err))
+                    self._saving = nil
                     closeBox()
                     UIManager:show(require("ui/widget/infomessage"):new{ text = _("Couldn't save the drawing."), timeout = 3 })
                     return
@@ -3730,6 +3856,11 @@ function DrawScreen.show(opts)
             current = DrawScreen.lastPaper(),
             title = _("New drawing"),
             on_pick = function(id)
+                -- a planner book (gzreader_planner): a planner of its own, not a drawing on paper
+                if type(id) == "string" and id:sub(1, 8) == "planner:" then
+                    Log.info("drawing: a planner book chosen,", id)
+                    return require("gzreader_planner").choose(opts.plugin, id, opts.on_cancel)
+                end
                 DrawScreen.setLastPaper(id)
                 Log.info("drawing: new, on paper", id)
                 local o = {}
@@ -3747,7 +3878,8 @@ function DrawScreen.show(opts)
     for _i, p in ipairs(opts.pages or {}) do
         if not p.removed then
             pages[#pages + 1] = { att = p.att, path = p.path, filename = p.filename, changed = p.changed,
-                new = p.scene and true or nil, scene = p.scene, modified = p.scene and true or nil }
+                new = p.scene and true or nil, scene = p.scene, modified = p.scene and true or nil,
+                load = p.load, pdf_page = p.pdf_page, save_as = p.save_as, links = p.links }
         end
     end
     -- (pages taken off earlier stay off: given back as they were)
@@ -3762,7 +3894,8 @@ function DrawScreen.show(opts)
         journal = opts.journal, -- { under }: a journal entry's drawing, in `pane` under its prompt (the entry: `under`)
         note_actions = opts.note_actions, -- { archive(screen), delete(screen) }: a note that's already there
         note_icons = opts.note_icons, -- fn(screen) → the note's icons' actions (gzreader_notebar.noteIcons)
-        no_paper = opts.no_paper, -- (a book's page marked up: the page is the paper, no Paper icon)
+        no_paper = opts.no_paper or (opts.sheet and true) or nil, -- (a book's page marked up, a PDF: the page is the paper, no Paper icon)
+        sheet = opts.sheet, -- { pdf, close }: writing on a PDF, every page of it (gzreader_pdfmarkup.sheet)
         on_done = on_done and function(res)
             for _i, p in ipairs(gone) do res[#res + 1] = p end
             -- (a journal entry's: what comes next, "entry", "typing" or "save")

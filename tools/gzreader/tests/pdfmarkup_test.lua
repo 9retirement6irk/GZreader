@@ -1,7 +1,9 @@
--- Mark up a PDF (gzreader_pdfmarkup.lua): the pages asked for, each PDF
--- page as a drawing page's background (a locked picture, as Memos keeps
--- one), smaller when its picture is too big, and the drawing screen taking
--- such pages.
+-- Write on a PDF (gzreader_pdfmarkup.lua), as the Memos fork does: every
+-- page of it, each PDF page as a drawing page's background (a locked
+-- picture, as Memos keeps one), made when it's first shown, smaller when
+-- its picture is too big; the writing named for the PDF and the page and
+-- put right after the PDF; the drawing screen taking such pages and
+-- letting go of the ones it isn't showing.
 --   luajit pdfmarkup_test.lua <gzreader.koplugin> <tests lib> <koreader base> <work dir>
 local PLUGIN, LIB, KOROOT, WORK = arg[1], arg[2], arg[3], arg[4]
 package.path = PLUGIN .. "/?.lua;" .. LIB .. "/?.lua;" .. KOROOT .. "/?.lua;" .. package.path
@@ -37,20 +39,40 @@ print("== which attachments are PDFs")
         "a PDF by its type or its file name; a picture isn't one")
 end)()
 
-print("== the pages asked for")
+print("== the writing's names, as the Memos fork's (lib/pdfMarkup.ts)")
 ;(function()
-    local function pages(t, n, max) local l, why = PdfMarkup.parsePages(t, n, max); return l and table.concat(l, ",") or why end
-    check(pages("3", 10) == "3" and pages("1-4", 10) == "1,2,3,4" and pages(" 2, 5 - 7 ", 10) == "2,5,6,7",
-        "one page, a run, several (spaces allowed)")
-    check(pages("2\u{2013}3", 5) == "2,3" and pages("4-2", 5) == "4,3,2" and pages("1,1,2-3,2", 5) == "1,2,3",
-        "an en dash, a run backwards, each page once")
-    check(pages("", 5) == "empty" and pages(" , ", 5) == "empty", "nothing typed: asks again")
-    check(pages("0", 5) == "range" and pages("6", 5) == "range" and pages("2-9", 5) == "range" and pages("two", 5) == "range",
-        "a page the PDF hasn't, or not a number: refused")
-    check(pages("1-11", 20) == "many" and pages("1-10", 20) == "1,2,3,4,5,6,7,8,9,10" and pages("1-3", 20, 2) == "many",
-        "at most " .. PdfMarkup.MAX_PAGES .. " pages at a time")
-    check(PdfMarkup.suggest(1) == "1" and PdfMarkup.suggest(3) == "1-3" and PdfMarkup.suggest(40) == "1",
-        "offered first: every page of a short PDF, else page 1")
+    check(PdfMarkup.filename("plan.pdf", 4) == "plan.pdf.p4.canvas.png", "page 4 of plan.pdf: plan.pdf.p4.canvas.png")
+    check(PdfMarkup.pageOf("plan.pdf", "plan.pdf.p4.canvas.png") == 4 and PdfMarkup.pageOf("plan.pdf", "plan.pdf.p12.CANVAS.PNG") == 12
+        and PdfMarkup.pageOf("My plan.pdf", "My plan.pdf.P3.canvas.png") == 3, "its page read back (any case of .canvas.png, a space in the name)")
+    check(PdfMarkup.pageOf("plan.pdf", "other.pdf.p4.canvas.png") == nil and PdfMarkup.pageOf("plan.pdf", "plan.pdf.p0.canvas.png") == nil
+        and PdfMarkup.pageOf("plan.pdf", "plan.pdf.p04.canvas.png") == nil and PdfMarkup.pageOf("plan.pdf", "plan.pdf.p123456.canvas.png") == nil
+        and PdfMarkup.pageOf("plan.pdf", "drawing-20261129-101010.canvas.png") == nil and PdfMarkup.pageOf("plan.pdf", nil) == nil,
+        "not another PDF's, not page 0, no leading zero, at most five digits, not an ordinary drawing")
+    local pdf = { name = "attachments/pdf", filename = "plan.pdf", type = "application/pdf" }
+    local atts = { pdf,
+        { name = "attachments/w4", filename = "plan.pdf.p4.canvas.png" },
+        { name = "attachments/w4b", filename = "plan.pdf.p4.canvas.png" },
+        { name = "attachments/w1", filename = "plan.pdf.p1.canvas.png" },
+        { name = "attachments/link", filename = "plan.pdf.p2.canvas.png", link = "https://example.com/x.png" },
+        { name = "attachments/own", filename = "drawing-20261129-101010.canvas.png" } }
+    local w = PdfMarkup.written(pdf, atts)
+    check(w[4] and w[4].name == "attachments/w4" and w[1].name == "attachments/w1" and w[2] == nil and w[3] == nil,
+        "the writing by page: the first of a page's, not a link")
+    check(PdfMarkup.isWriting(atts[2], atts) and PdfMarkup.isWriting(atts[4], atts) and not PdfMarkup.isWriting(atts[6], atts)
+        and not PdfMarkup.isWriting(atts[5], atts) and not PdfMarkup.isWriting(pdf, atts)
+        and not PdfMarkup.isWriting(atts[2], { atts[2] }), "writing on one of the note's PDFs (not without the PDF, not an ordinary drawing)")
+end)()
+
+print("== the writing right after its PDF, in page order (the fork's placeMarkups)")
+;(function()
+    local function a(name, filename) return { name = name, filename = filename } end
+    local atts = { a("own", "drawing.canvas.png"), a("w3", "p.pdf.p3.canvas.png"), a("pdf", "p.pdf"), a("photo", "a.jpg"), a("w1", "p.pdf.p1.canvas.png") }
+    local got = PdfMarkup.order(atts, "pdf", { "p.pdf.p1.canvas.png", "p.pdf.p3.canvas.png" })
+    check(got and table.concat(got, ",") == "own,pdf,w1,w3,photo", "the PDF's writing moves right after it, in page order; the rest stay as they were")
+    check(PdfMarkup.order({ atts[1], atts[3], atts[5], atts[2], atts[4] }, "pdf", { "p.pdf.p1.canvas.png", "p.pdf.p3.canvas.png" }) == nil,
+        "already in that order: nothing to change")
+    local gone = PdfMarkup.order({ a("x", "x.png"), a("w1", "p.pdf.p1.canvas.png"), a("y", "y.png") }, "pdf", { "p.pdf.p1.canvas.png" })
+    check(gone and table.concat(gone, ",") == "x,y,w1", "the PDF not on the note: the writing at the end")
 end)()
 
 print("== the page's picture size")
@@ -103,20 +125,29 @@ local function fakeMupdf(opts)
     end }
 end
 
-print("== the PDF's pages as drawing pages")
+print("== every page of the PDF, each made when it's first shown")
 ;(function()
     fakeMupdf()
     local doc = PdfMarkup.open("/x/a.pdf")
     check(doc and doc.count == 3 and log.opened == "/x/a.pdf", "opened: its page count")
     doc.close()
     log.sides, log.closed = {}, 0
-    local pages = PdfMarkup.pages("/x/a.pdf", { 3, 1 }, WORK)
-    check(pages and #pages == 2 and pages[1].pdf_page == 3 and pages[2].pdf_page == 1 and pages[1].new and pages[1].modified,
-        "each page asked for, in that order, as a new page to draw on")
-    check(log.sides[1] == 1440 and math.abs(log.zoom - 1440 / 792) < 1e-9 and log.closed == 1 and log.pages_closed >= 2,
-        "rendered at Memos' picture size (1440 on the long side); the PDF and its pages closed")
-    check(not exists(WORK .. "/pdf-page-3.png") and not exists(WORK .. "/pdf-page-1.png"), "the pictures made on the way are gone")
-    local scene = pages[1].scene
+    local pdf = { name = "attachments/pdf", filename = "a.pdf", type = "application/pdf" }
+    local w2 = { name = "attachments/w2", filename = "a.pdf.p2.canvas.png" }
+    local pages, close, count = PdfMarkup.sheet("/x/a.pdf", pdf, { pdf, w2 }, WORK)
+    check(pages and #pages == 3 and count == 3 and #log.sides == 0 and log.closed == 0,
+        "a page for each page of the PDF, none rendered yet, the PDF kept open")
+    check(pages[2].att == w2 and pages[2].filename == w2.filename and pages[2].load == nil and pages[2].pdf_page == 2,
+        "a page with writing already: that drawing (brought back)")
+    check(pages[1].load and pages[3].load and pages[1].pdf_page == 1 and pages[1].save_as == "a.pdf.p1.canvas.png"
+        and pages[3].save_as == "a.pdf.p3.canvas.png" and pages[2].save_as == "a.pdf.p2.canvas.png",
+        "the others made when shown; each saved under the PDF's name and its page")
+    local scene = pages[3].load()
+    check(scene and #log.sides == 1 and log.sides[1] == 1440 and math.abs(log.zoom - 1440 / 792) < 1e-9 and log.closed == 0,
+        "shown: that page rendered at Memos' picture size (1440 on the long side), the PDF still open")
+    check(not exists(WORK .. "/pdf-page-3.png"), "the picture made on the way is gone")
+    close()
+    check(log.closed == 1, "closed when the drawing screen closes")
     local bg = scene.elements[1]
     check(#scene.elements == 1 and bg.type == "image" and bg.locked == true and bg.x == 0 and bg.y == 0
         and bg.width == 1113 and bg.height == 1440, "the page: a locked picture at (0, 0) at its size (a background, as Memos keeps one)")
@@ -149,8 +180,10 @@ print("== a colour PDF stays in colour")
 ;(function()
     fakeMupdf()
     log.colour_asked = nil
-    local pages = PdfMarkup.pages("/x/a.pdf", { 1 }, WORK)
-    check(pages and log.colour_asked == true and pages[1].colour == false,
+    local doc = PdfMarkup.open("/x/a.pdf")
+    local scene, _size, colour = PdfMarkup.page(doc, 1, WORK)
+    doc.close()
+    check(scene and log.colour_asked == true and colour == false,
         "MuPDF is asked to draw in colour (it drew grey: a colour PDF marked up was grey in Memos); a buffer that isn't colour is written as before")
     local okb, Blitbuffer = pcall(require, "ffi/blitbuffer")
     if okb and Blitbuffer and Blitbuffer.TYPE_BBRGB32 then
@@ -196,39 +229,210 @@ end)()
 
 print("== a page too big, a PDF that can't be used")
 ;(function()
+    local pdf = { name = "attachments/pdf", filename = "a.pdf" }
     fakeMupdf({ big_until = 2 })
     log.sides = {}
-    local pages = PdfMarkup.pages("/x/scan.pdf", { 1 }, WORK)
-    check(pages and #pages == 1 and #log.sides == 3 and log.sides[2] < log.sides[1] and log.sides[3] < log.sides[2]
-        and pages[1].size <= PdfMarkup.MAX_BYTES, "a picture over the limit: rendered smaller until it fits")
+    local doc = PdfMarkup.open("/x/scan.pdf")
+    local scene, size = PdfMarkup.page(doc, 1, WORK)
+    doc.close()
+    check(scene and #log.sides == 3 and log.sides[2] < log.sides[1] and log.sides[3] < log.sides[2]
+        and size <= PdfMarkup.MAX_BYTES, "a picture over the limit: rendered smaller until it fits")
     fakeMupdf({ password = true })
-    local p, why = PdfMarkup.pages("/x/locked.pdf", { 1 }, WORK)
+    local p, why = PdfMarkup.sheet("/x/locked.pdf", pdf, {}, WORK)
     check(p == nil and why == "password" and PdfMarkup.message(why):find("password") ~= nil, "a PDF with a password: said so")
     fakeMupdf({ fail_open = true })
-    p, why = PdfMarkup.pages("/x/broken.pdf", { 1 }, WORK)
+    p, why = PdfMarkup.sheet("/x/broken.pdf", pdf, {}, WORK)
     check(p == nil and why == "open", "a file MuPDF can't open: said so")
     fakeMupdf({ bad_page = 2 })
-    log.closed = 0
-    p, why = PdfMarkup.pages("/x/a.pdf", { 1, 2 }, WORK)
-    check(p == nil and why == "render" and log.closed == 1 and not exists(WORK .. "/pdf-page-2.png"),
-        "a page that can't be drawn: nothing kept, the PDF closed")
+    local pages, close = PdfMarkup.sheet("/x/a.pdf", pdf, {}, WORK)
+    local s2, err = pages[2].load()
+    check(s2 == nil and tostring(err):match("^render") and not exists(WORK .. "/pdf-page-2.png") and pages[1].load() ~= nil,
+        "a page that can't be drawn: nothing made for it, said why (the drawing screen shows it blank), the others still made")
+    close()
     fakeMupdf({ count = 0 })
     p, why = PdfMarkup.open("/x/empty.pdf")
     check(p == nil and why == "empty", "a PDF without pages: said so")
 end)()
 
-print("== the drawing screen and the editor take such pages")
+print("== the drawing screen: a PDF's pages made when shown, written down and let go when left")
 ;(function()
     local dsrc = readAll(PLUGIN .. "/gzreader_drawscreen.lua")
-    check(dsrc:find("if p.scene then\n        -- (a page made ready elsewhere: a PDF's page to mark up)\n        p.sketch = self:newSketch(p.scene)", 1, true) ~= nil
-        and dsrc:find("new = p.scene and true or nil, scene = p.scene, modified = p.scene and true or nil }", 1, true) ~= nil,
-        "the drawing screen opens a page made ready (a PDF's page) as a new, changed page")
+    check(dsrc:find("if p.load and not (p.path or p.att) then", 1, true) ~= nil
+        and dsrc:find("load = p.load, pdf_page = p.pdf_page, save_as = p.save_as, links = p.links }", 1, true) ~= nil
+        and dsrc:find("if p.save_as then filename = p.save_as end", 1, true) ~= nil,
+        "a page made from the PDF when it's first shown; saved under the PDF's name and its page")
+    check(dsrc:find("if self.sheet and self.page and self.page ~= p and not self._closed and not self._saving then self:leaveSheetPage(self.page) end", 1, true) ~= nil
+        and dsrc:find("if self.sheet then after = #self.pages end", 1, true) ~= nil
+        and dsrc:find("if self.sheet and self.sheet.close then pcall(self.sheet.close)", 1, true) ~= nil,
+        "turning the page leaves the last one (not while Done saves); a page of your own after the PDF's; the PDF closed at the end")
+    -- leaveSheetPage and release, cut out of the source and run on stand-ins
+    local function cut(name)
+        local from = dsrc:find("function DrawScreen:" .. name .. "(", 1, true)
+        local to = dsrc:find("\nend\n", from, true)
+        return dsrc:sub(from, to + 4)
+    end
+    local DS = { SHEET_HELD = 2 }
+    local env = setmetatable({ DrawScreen = DS, Log = { warn = function() end } }, { __index = _G })
+    assert(load(cut("release") .. cut("leaveSheetPage"), "leave", "t", env))()
+    local freed = 0
+    local function sketch(empty) return { isEmpty = function() return empty end } end
+    local function bb() return { free = function() freed = freed + 1 end } end
+    local saved = {}
+    local screen = setmetatable({ save = function(self) saved[#saved + 1] = self.page.save_as; return { path = "/d/" .. self.page.save_as .. ".x", filename = self.page.save_as } end },
+        { __index = DS })
+    local pages = {}
+    for n = 1, 5 do pages[n] = { pdf_page = n, save_as = "a.pdf.p" .. n .. ".canvas.png", load = function() end } end
+    screen.pages = pages
+    -- page 1 written on, then left
+    pages[1].sketch, pages[1].modified, pages[1].pictures = sketch(false), true, { bg = bb() }
+    screen.page = pages[1]
+    screen:leaveSheetPage(pages[1])
+    check(saved[1] == "a.pdf.p1.canvas.png" and pages[1].path == "/d/a.pdf.p1.canvas.png.x" and pages[1].filename == "a.pdf.p1.canvas.png"
+        and pages[1].changed == true and not pages[1].modified and pages[1].sketch == nil and freed == 1,
+        "a page written on, left: written down under its name (sent at Done), its picture let go")
+    -- pages 2, 3, 4 only looked at
+    for n = 2, 4 do
+        pages[n].sketch = sketch(true)
+        screen.page = pages[n]
+        screen:leaveSheetPage(pages[n])
+    end
+    check(pages[2].sketch == nil and pages[3].sketch ~= nil and pages[4].sketch ~= nil and #saved == 1,
+        "pages only looked at: the last " .. DS.SHEET_HELD .. " kept, older ones let go (made again when shown), nothing saved")
+    -- a page whose writing was rubbed out: stays as it is (Done takes it off the note)
+    pages[5].sketch, pages[5].modified = sketch(true), true
+    screen.page = pages[5]
+    screen:leaveSheetPage(pages[5])
+    check(pages[5].sketch ~= nil and pages[5].modified and #saved == 1, "a page rubbed out to nothing: kept for Done (taken off the note there)")
+    local gsrc = readAll(PLUGIN .. "/gzreader_drawpages.lua")
+    check(gsrc:find("if ds.sheet then", 1, true) ~= nil and gsrc:find("Add a page at the end", 1, true) ~= nil,
+        "the pages view of a PDF: Open, or a page of your own at the end (its pages stay as the PDF has them)")
     local esrc = readAll(PLUGIN .. "/gzreader_noteeditor.lua")
-    check(esrc:find("drawing_atts = atts, extra_pages = opts.extra_pages, pictures = opts.pictures }", 1, true) ~= nil
-        and esrc:find("page = page or (#list + 1)", 1, true) ~= nil
-        and esrc:find("if extra and not self:changed() then return UIManager:close(self, \"full\") end", 1, true) ~= nil,
-        "the editor puts them after the note's drawings, shows the first; Cancel at once leaves the note as it was")
+    check(esrc:find("extra_pages", 1, true) == nil, "the note editor no longer puts a PDF's pages among the note's drawings")
 end)()
 
-print(string.format("pdf markup: %d passed, %d failed", pass, fail))
+print("== a PDF's links, as the fork reads them (lib/pdfLinks.ts)")
+;(function()
+    local server = "https://notes.example.com"
+    local function same(a, b)
+        if type(a) ~= type(b) then return false end
+        if type(a) ~= "table" then return a == b end
+        for k, v in pairs(a) do if not same(v, b[k]) then return false end end
+        for k in pairs(b) do if a[k] == nil then return false end end
+        return true
+    end
+    check(same(PdfMarkup.target("https://notes.example.com/memos/AbC_9-x", server), { kind = "memo", uid = "AbC_9-x" })
+        and same(PdfMarkup.target("/memos/abc", server), { kind = "memo", uid = "abc" })
+        and same(PdfMarkup.target("HTTPS://Notes.Example.com/memos/abc/", server), { kind = "memo", uid = "abc" }),
+        "a note of your Memos (its address, or /memos/<uid>): opens in Notes")
+    check(same(PdfMarkup.target("https://other.example.com/memos/abc", server), { kind = "url", url = "https://other.example.com/memos/abc" })
+        and same(PdfMarkup.target("mailto:someone@example.com", server), { kind = "url", url = "mailto:someone@example.com" })
+        and same(PdfMarkup.target("https://notes.example.com/explore", server), { kind = "url", url = "https://notes.example.com/explore" })
+        and same(PdfMarkup.target("https://example.com/x", nil), { kind = "url", url = "https://example.com/x" }),
+        "another site, a mail address, another page of your Memos: an address")
+    check(PdfMarkup.target("javascript:alert(1)", server) == nil and PdfMarkup.target("file:///etc/hosts", server) == nil
+        and PdfMarkup.target("", server) == nil and PdfMarkup.target(nil, server) == nil and PdfMarkup.target("notes.txt", server) == nil,
+        "anything else (javascript:, file:, nothing): dropped")
+    local raw = {
+        { x0 = 61.2, y0 = 79.2, x1 = 244.8, y1 = 118.8, page = 2 }, -- (to page 3)
+        { x0 = 300, y0 = 700, x1 = 400, y1 = 720, uri = "https://example.com/page" },
+        { x0 = 300, y0 = 740, x1 = 400, y1 = 760, uri = "/memos/abc123" },
+        { x0 = 10, y0 = 10, x1 = 20, y1 = 20, uri = "javascript:alert(1)" },
+        { x0 = 10, y0 = 10, x1 = 20, y1 = 20, page = 9 }, -- (past the end)
+        { x0 = 5, y0 = 5, x1 = 5, y1 = 30, page = 0 }, -- (no width)
+    }
+    local links = PdfMarkup.links(raw, 612, 792, 3, server)
+    check(#links == 3 and links[1].target.kind == "page" and links[1].target.page == 3 and links[2].target.kind == "url"
+        and links[3].target.kind == "memo" and links[3].target.uid == "abc123",
+        "a page's links: to page 3, an address, a note; a javascript: link, one past the end and one with no area left out")
+    local b = links[1].box
+    check(math.abs(b.left - 0.1) < 1e-9 and math.abs(b.top - 0.1) < 1e-9 and math.abs(b.width - 0.3) < 1e-9 and math.abs(b.height - 0.05) < 1e-9,
+        "its area as fractions of the page, from the top left (as the fork lays its links over the page)")
+    check(PdfMarkup.linkAt(links, 0.25, 0.12) == links[1] and PdfMarkup.linkAt(links, 0.41, 0.12) == nil
+        and PdfMarkup.linkAt(links, 0.41, 0.12, 0.02) == links[1] and PdfMarkup.linkAt(links, 0.9, 0.9) == nil,
+        "a tap on a link finds it, a little beside it with room to spare, nowhere else nothing")
+    local inner = { box = { left = 0.15, top = 0.11, width = 0.05, height = 0.02 }, target = { kind = "page", page = 2 } }
+    check(PdfMarkup.linkAt({ links[1], inner }, 0.16, 0.115) == inner, "links inside one another: the smaller (a tab on an index)")
+    -- through MuPDF: the page's links and its size
+    fakeMupdf()
+    local real_open = package.loaded["ffi/mupdf"].openDocument
+    package.loaded["ffi/mupdf"].openDocument = function(path)
+        local d = real_open(path)
+        local open_page = d.openPage
+        d.openPage = function(dd, n)
+            local pg = open_page(dd, n)
+            pg.getPageLinks = function() return n == 1 and raw or {} end
+            return pg
+        end
+        return d
+    end
+    local pdf = { name = "attachments/pdf", filename = "a.pdf" }
+    local pages, close = PdfMarkup.sheet("/x/a.pdf", pdf, {}, WORK, server)
+    local l1, l2 = pages[1].links(), pages[2].links()
+    check(#l1 == 3 and l1[1].target.page == 3 and l1[3].target.kind == "memo" and #l2 == 0,
+        "each sheet page reads its own links from the PDF (your Memos' address passed on)")
+    close()
+end)()
+
+print("== a finger's tap on a PDF page (a pen Kindle: fingers don't draw)")
+;(function()
+    local canvas = { x = 0, y = 52, w = 1072, h = 1396 }
+    local scene = Drawing.newScene()
+    local sk = Sketch.fromScene(scene, { canvas = canvas, per_unit = 1, pen_only = true, tap_slop = 12 })
+    local function finger(points, t)
+        local outs = {}
+        for i, pt in ipairs(points) do outs[#outs + 1] = sk:frame({ { slot = 1, id = 20, x = pt[1], y = pt[2], tool = 0 } }, t + i * 0.02) end
+        outs[#outs + 1] = sk:frame({ { slot = 1, id = -1, x = 0, y = 0, tool = 0 } }, t + 1)
+        local taps = {}
+        for _i, o in ipairs(outs) do for _j, tp in ipairs(o.taps or {}) do taps[#taps + 1] = tp end end
+        return taps
+    end
+    check(#finger({ { 300, 400 }, { 302, 401 } }, 0) == 0, "not writing on a PDF: a finger on the page does nothing")
+    sk.finger_taps = true
+    local taps = finger({ { 300, 400 }, { 302, 401 } }, 10)
+    check(#taps == 1 and taps[1].x == 300 and taps[1].y == 400 and taps[1].link, "writing on a PDF: a finger's tap is a tap (its links)")
+    check(#finger({ { 300, 400 }, { 360, 470 } }, 20) == 0 and #sk:live() == 0, "…a finger that moves isn't, and draws nothing either")
+end)()
+
+print("== the drawing screen follows a PDF's links")
+;(function()
+    local dsrc = readAll(PLUGIN .. "/gzreader_drawscreen.lua")
+    local function cut(name)
+        local from = dsrc:find("function DrawScreen:" .. name .. "(", 1, true)
+        local to = dsrc:find("\nend\n", from, true)
+        return dsrc:sub(from, to + 4)
+    end
+    local DS = { LINK_SPARE = 6 }
+    local logged = {}
+    local env = setmetatable({ DrawScreen = DS, S = function(px) return px end,
+        Log = { enabled = true, info = function(...) logged[#logged + 1] = table.concat({ ... }, " ") end } }, { __index = _G })
+    assert(load(cut("pageLinks") .. cut("linkAt") .. cut("followLink"), "links", "t", env))()
+    local opened, shown = nil, nil
+    local reads = 0
+    local link3 = { box = { left = 0.1, top = 0.1, width = 0.3, height = 0.05 }, target = { kind = "page", page = 3 } }
+    local note = { box = { left = 0.5, top = 0.9, width = 0.2, height = 0.03 }, target = { kind = "memo", uid = "abc" } }
+    local screen = setmetatable({
+        canvas = { x = 0, y = 50 },
+        pages = { { pdf_page = 1, links = function() reads = reads + 1; return { link3, note } end }, { pdf_page = 2 }, { pdf_page = 3 } },
+        index = 1,
+        sketch = { pageRect = function() return { x = 36, y = 0, w = 1000, h = 1294 } end },
+        showPage = function(self, i) shown = i; self.index = i end,
+        sheet = { open_link = function(t) opened = t; return true end },
+    }, { __index = DS })
+    screen.page = screen.pages[1]
+    -- (the screen: the page starts 36 px in and 50 px down; link 1 at 10%–40% across, 10%–15% down)
+    local hit = screen:linkAt(36 + 250, 50 + 160)
+    check(hit == link3 and reads == 1, "a tap on the page finds the link under it (the page's links read once)")
+    check(screen:linkAt(36 + 250, 50 + 600) == nil and reads == 1, "…nothing elsewhere")
+    check(screen:linkAt(36 + 403, 50 + 160) == link3, "…a little beside it still counts (a finger's width)")
+    screen:followLink(hit)
+    check(shown == 3, "a link to page 3: turns to page 3")
+    screen:followLink(note)
+    check(opened and opened.kind == "memo" and opened.uid == "abc", "a link to a note: handed to Notes (opened once the writing is saved)")
+    check(dsrc:find("if link then return self:followLink(link) end", 1, true) ~= nil
+        and dsrc:find("sk.finger_taps = self.sheet and true or nil", 1, true) ~= nil
+        and dsrc:find('if self.sheet and #self:pageLinks() > 0 then rows[#rows + 1] = { id = "links", row = true, label = _("Links on this page…") } end', 1, true) ~= nil,
+        "the drawing screen's taps follow links on a PDF's pages; ⋮ lists them (where a finger draws, a tap would be ink)")
+end)()
+
+print(string.format("pdf writing: %d passed, %d failed", pass, fail))
 os.exit(fail == 0 and 0 or 1)

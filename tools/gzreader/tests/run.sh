@@ -110,8 +110,12 @@ sec "saving a note: Saving…, and drafts kept while writing"
 (cd "$T" && luajit saving_test.lua "$REPO/plugins/gzreader.koplugin" "$KOBASE" "$WORK/saving") 2>&1 | grep -E "FAIL|passed"
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail
 
-sec "mark up a PDF (its pages as drawing pages)"
+sec "write on a PDF (every page, named as the Memos fork does)"
 (cd "$T" && luajit pdfmarkup_test.lua "$REPO/plugins/gzreader.koplugin" "$T/lib" "$KOBASE" "$WORK/pdfmarkup") 2>&1 | grep -E "FAIL|passed"
+[ "${PIPESTATUS[0]}" -eq 0 ] || fail
+
+sec "planner books (PDFs with linked pages, made on the Kindle)"
+(cd "$T" && luajit planner_test.lua "$REPO/plugins/gzreader.koplugin" "$KOBASE" "$WORK/planner") 2>&1 | grep -E "FAIL|passed"
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail
 
 sec "CoverBrowser's database is set up once, not at every start"
