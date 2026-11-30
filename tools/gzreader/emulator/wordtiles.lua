@@ -63,14 +63,19 @@ add({ fn = function(E)
     local card, mancala = cardOf(b, "wordtiles"), cardOf(b, "mancala")
     check(E, card ~= nil and #b.cards == 8 and card.y == mancala.y and card.x > mancala.x, "the board: Word Tiles the eighth card, after Mancala")
     -- (a known rack for the tour: WORDS and two more)
+    card.run()
+    -- (New game vs computer, then a known rack for the tour: WORDS and two more)
+    local st = UIM()._window_stack
+    for _r, row in ipairs(st[#st].widget.buttons or {}) do for _c, bt in ipairs(row) do if bt.text == "New game vs computer" then bt.callback() end end end
+    local h = tbl()
     local g = game()
     g.racks[1], g.turn = "WORDSEQ", 1
-    card.run()
+    if h then h.tray, h.rack_seen = {}, nil; h:sync(); h:redraw(true) end
 end, after = 5 })
 add({ shot = "wordtiles-2-table" })
 add({ fn = function(E)
     local h = tbl()
-    check(E, h ~= nil and h.L.fits and #h.tray == 7 and game().board == WT().EMPTY, "a new game opens straight in: it fits the screen, seven tiles on your rack, an empty board")
+    check(E, h ~= nil and h.L.fits and #h.tray == 7 and game().board == WT().EMPTY, "New game vs computer: it fits the screen, seven tiles on your rack, an empty board")
     -- W O R D S across the star
     local ok = lay(h, "W", 8, 6) and lay(h, "O", 8, 7) and lay(h, "R", 8, 8) and lay(h, "D", 8, 9) and lay(h, "S", 8, 10)
     check(E, ok and #h:laid() == 5 and h:preview() ~= nil and h:buttonLabel("play") == "Play · " .. h:preview(),

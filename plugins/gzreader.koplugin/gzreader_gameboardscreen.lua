@@ -7,9 +7,9 @@ gzreader_gameboard.lua).
   picked, it turns to show its lid (a grid, the name, how far you are);
   a second tap or Press opens it.
 - The board: a card for each game (crossword, word search, scramble, maze,
-  bingo, mosaic, mancala), Achievements and History. A card pressed: a game going
-  asks Continue or Start a new game; a new word game asks for its theme
-  (today's paper is one of them). Touch: tap. Keys: the 5-way moves, Press
+  bingo, mosaic, mancala, word tiles), Achievements and History. A card pressed:
+  its menu (Continue, Theme…, New online game, New game vs computer, Cancel:
+  Screen_.gameMenu); a word game's theme can be today's paper. Touch: tap. Keys: the 5-way moves, Press
   opens, Back closes, Menu: the quick panel.
 ]]
 
@@ -365,71 +365,92 @@ function Screen_.chooseTheme(plugin, kind, after)
     list(T(_("%1: choose a theme"), Screen_.gameName(kind)), items)
 end
 
---- A game with one going: go on with it, or start a new one?
-function Screen_.askContinue(kind, theme, on_continue, on_new)
+-- (the games that can be played with people on a hub: their room module and screen)
+Screen_.HUB_GAMES = {
+    bingo = { room = "gzreader_bingoroom", screen = "gzreader_bingoscreen", title = _("Bingo") },
+    mancala = { room = "gzreader_mancalaroom", screen = "gzreader_mancalascreen", title = _("Mancala") },
+    wordtiles = { room = "gzreader_wordtilesroom", screen = "gzreader_wordtilesscreen", title = _("Word Tiles") },
+}
+
+--- What a game's "on your own" new game says: against the computer, or just a new one.
+function Screen_.aloneText(kind)
+    if kind == "mancala" or kind == "wordtiles" or kind == "mosaic" then return _("New game vs computer") end
+    if kind == "bingo" then return _("New game on my own") end
+    return _("New game")
+end
+
+--- The one menu a game opens with, from its card or its New game:
+---   Continue (`h.continue`, when one's going), Continue your online game (a room kept on the hub),
+---   Theme… (`h.pick`, the word games), New online game (`h.room(room)`, on a device joined to a hub),
+---   Hand this Kindle to a friend… / Play as <you> again, New game vs computer (`h.alone`), Cancel.
+--- `h.how`/`h.theme`: how the game stands and what it's on (for the title).
+function Screen_.gameMenu(plugin, kind, h)
     local ButtonDialog = require("ui/widget/buttondialog")
+    local HG = require("gzreader_hubgames")
+    local spec = Screen_.HUB_GAMES[kind]
+    local online = spec and h.room and HG.available(plugin)
     local dialog
     local function row(text, fn)
         return { { text = text, callback = function() UIManager:close(dialog); if fn then fn() end end } }
     end
-    dialog = ButtonDialog:new{
-        title = theme and T(_("%1 · %2\nYou have a game going."), Screen_.gameName(kind), theme) or T(_("%1\nYou have a game going."), Screen_.gameName(kind)),
-        title_align = "center",
-        buttons = { row(_("Continue"), on_continue), row(_("Start a new game"), on_new), row(_("Cancel")) },
-    }
-    UIManager:show(dialog)
-    return dialog
-end
-
--- (the games that can be played with people on a hub: their room module, and what the choice says)
-Screen_.HUB_GAMES = {
-    bingo = { room = "gzreader_bingoroom", screen = "gzreader_bingoscreen", title = _("Bingo"),
-        people = _("Play with people on your hub"), alone = _("Play on my own") },
-    mancala = { room = "gzreader_mancalaroom", screen = "gzreader_mancalascreen", title = _("Mancala"),
-        people = _("Play someone on your hub"), alone = _("Play the computer") },
-    wordtiles = { room = "gzreader_wordtilesroom", screen = "gzreader_wordtilesscreen", title = _("Word Tiles"),
-        people = _("Play people on your hub"), alone = _("Play the computer") },
-}
-
---- A game that can be played with people, on a device joined to a hub: on
---- your own (on_alone()), or with people on the hub (on_room(room)); the
---- game you're in first.
-function Screen_.askHub(plugin, kind, on_alone, on_room)
-    local ButtonDialog = require("ui/widget/buttondialog")
-    local spec = Screen_.HUB_GAMES[kind]
-    local Room = require(spec.room)
-    local dialog
-    local function row(text, fn)
-        return { { text = text, callback = function() UIManager:close(dialog); fn() end } }
-    end
     local buttons = {}
-    local kept = Room.kept(plugin)
+    if h.continue then buttons[#buttons + 1] = row(_("Continue"), h.continue) end
+    local Room = online and require(spec.room) or nil
+    local kept = Room and Room.kept(plugin)
     if type(kept) == "table" and tonumber(kept.id) then
-        buttons[#buttons + 1] = row(_("Back to your game"), function() Room.open(plugin, tonumber(kept.id), false, on_room) end)
+        buttons[#buttons + 1] = row(_("Continue your online game"), function() Room.open(plugin, tonumber(kept.id), false, h.room) end)
     end
-    buttons[#buttons + 1] = row(spec.people, function() Room.choose(plugin, on_room) end)
-    buttons[#buttons + 1] = row(spec.alone, on_alone)
-    -- (two devices of one person: hand one to a friend, who plays on the hub as a guest of their own)
-    local HG = require("gzreader_hubgames")
-    local guest = HG.guest(plugin)
-    if guest then
-        local owner = type(plugin.store.hub) == "table" and plugin.store.hub.owner or nil
-        buttons[#buttons + 1] = row(owner and T(_("Play as %1 again"), owner) or _("Stop playing as a guest"), function()
-            HG.setGuest(plugin, nil)
-            Screen_.askHub(plugin, kind, on_alone, on_room)
-        end)
-    else
-        buttons[#buttons + 1] = row(_("Hand this Kindle to a friend…"), function() Screen_.askGuest(plugin, kind, on_alone, on_room) end)
+    if h.pick then buttons[#buttons + 1] = row(h.theme and T(_("Theme: %1…"), h.theme) or _("Theme…"), h.pick) end
+    local guest = online and HG.guest(plugin) or nil
+    if online then
+        buttons[#buttons + 1] = row(_("New online game"), function() Room.choose(plugin, h.room) end)
+        -- (two devices of one person: hand one to a friend, who plays on the hub as a guest of their own)
+        if guest then
+            local owner = type(plugin.store.hub) == "table" and plugin.store.hub.owner or nil
+            buttons[#buttons + 1] = row(owner and T(_("Play as %1 again"), owner) or _("Stop playing as a guest"), function()
+                HG.setGuest(plugin, nil)
+                Screen_.gameMenu(plugin, kind, h)
+            end)
+        else
+            buttons[#buttons + 1] = row(_("Hand this Kindle to a friend…"), function() Screen_.askGuest(plugin, kind, h) end)
+        end
     end
-    buttons[#buttons + 1] = row(_("Cancel"), function() end)
-    local title = guest and T(_("%1 · %2 plays as a guest"), spec.title, guest) or spec.title
+    if h.alone then buttons[#buttons + 1] = row(Screen_.aloneText(kind), h.alone) end
+    buttons[#buttons + 1] = row(_("Cancel"))
+    local title = Screen_.gameName(kind)
+    if h.theme then title = title .. " · " .. h.theme end
+    if guest then title = T(_("%1 · %2 plays as a guest"), title, guest) end
+    if h.how == "started" then title = title .. "\n" .. _("You have a game going.") end
     dialog = ButtonDialog:new{ title = title, title_align = "center", buttons = buttons }
     UIManager:show(dialog)
     return dialog
 end
 
---- Hand this device to a friend: their name, then the same choice as theirs (games on the hub as a guest).
-function Screen_.askGuest(plugin, kind, on_alone, on_room)
+--- A game's card pressed on the board (`page`: its continue, newGame, pickTheme and rebuild): its menu.
+--- Continue when one's going (or a theme's chosen and nothing begun), Theme… for a word game, New online
+--- game on a device joined to a hub, a new game on your own, Cancel.
+function Screen_.cardMenu(plugin, kind, page)
+    local how, theme = Screen_.standing(plugin, kind)
+    local spec = Screen_.HUB_GAMES[kind]
+    return Screen_.gameMenu(plugin, kind, {
+        how = how, theme = theme,
+        continue = (how == "started" or how == "chosen") and function() page:continue(kind) end or nil,
+        pick = Board().WORD_GAMES[kind] and function() page:pickTheme(kind) end or nil,
+        alone = function() page:newGame(kind, true) end,
+        room = spec and function(room)
+            require(spec.screen).show(plugin, { room = room, on_close = function() if not page.closed then page:rebuild() end end })
+        end or nil,
+    })
+end
+
+--- A game that can be played with people, from inside it: on your own (on_alone()), or with people on the hub
+--- (on_room(room)): the same menu, without Continue (you're in it).
+function Screen_.askHub(plugin, kind, on_alone, on_room)
+    return Screen_.gameMenu(plugin, kind, { alone = on_alone, room = on_room })
+end
+
+--- Hand this device to a friend: their name, then the same menu again (games on the hub as a guest).
+function Screen_.askGuest(plugin, kind, h)
     local InputDialog = require("ui/widget/inputdialog")
     local HG = require("gzreader_hubgames")
     local input
@@ -445,7 +466,7 @@ function Screen_.askGuest(plugin, kind, on_alone, on_room)
                 if not name then return end
                 UIManager:close(input)
                 HG.setGuest(plugin, name)
-                Screen_.askHub(plugin, kind, on_alone, on_room)
+                Screen_.gameMenu(plugin, kind, h)
             end },
         } },
     }
@@ -454,7 +475,7 @@ function Screen_.askGuest(plugin, kind, on_alone, on_room)
     return input
 end
 
---- New game in a game played on your own: on a device joined to a hub the same question as from the board (on
+--- New game in a game played on your own: on a device joined to a hub the same menu as from the board (on
 --- your own, or with people on the hub). `page`: the open game, closed when a game on the hub is chosen (its
 --- screen opens instead, closing back to what the game's would have); `alone()`: a new game on your own.
 function Screen_.newGameAsk(plugin, kind, page, alone)
@@ -956,8 +977,9 @@ local function pageClass()
         return true
     end
 
-    --- Start a new game of `kind`: a word game asks for its theme first.
-    function Page:newGame(kind)
+    --- Start a new game of `kind`. A word game: on its last theme again (`same`, when it has one), else it asks
+    --- for its theme first.
+    function Page:newGame(kind, same)
         local plugin = self.plugin
         local function again() if not self.closed then self:rebuild() end end
         local tbl = Screen_.TABLES[kind]
@@ -968,12 +990,21 @@ local function pageClass()
             Board().start(plugin, kind, Board().mazeSet())
             again()
             self:open(kind)
+        elseif same and Board().again(plugin, kind) then
+            again()
+            self:open(kind)
         else
-            Screen_.chooseTheme(plugin, kind, function()
-                again()
-                self:open(kind)
-            end)
+            self:pickTheme(kind)
         end
+        return true
+    end
+
+    --- A word game on a theme chosen now: a new game on it.
+    function Page:pickTheme(kind)
+        Screen_.chooseTheme(self.plugin, kind, function()
+            if not self.closed then self:rebuild() end
+            self:open(kind)
+        end)
         return true
     end
 
@@ -987,30 +1018,10 @@ local function pageClass()
         return true
     end
 
-    --- A game's card pressed. One going: Continue, or Start a new game?
-    --- A theme chosen and nothing begun: straight in. None, or finished: a
-    --- new game (a word game asks for its theme).
+    --- A game's card pressed: its menu (Screen_.cardMenu).
     function Page:play(kind)
-        -- (Bingo or Mancala on a device that's joined to a hub: on your own, or with people on the hub?)
-        local spec = Screen_.HUB_GAMES[kind]
-        if spec and not self.alone and require("gzreader_hubgames").available(self.plugin) then
-            self.asking = Screen_.askHub(self.plugin, kind, function()
-                self.alone = true
-                self:play(kind)
-                self.alone = nil
-            end, function(room)
-                require(spec.screen).show(self.plugin, { room = room, on_close = function() if not self.closed then self:rebuild() end end })
-            end)
-            return true
-        end
-        local how, theme = Screen_.standing(self.plugin, kind)
-        if how == "started" then
-            self.asking = Screen_.askContinue(kind, theme, function() self:continue(kind) end, function() self:newGame(kind) end)
-            return true
-        end
-        if how == "chosen" then return self:continue(kind) end
-        if how == "none" and Screen_.TABLES[kind] then return self:continue(kind) end
-        return self:newGame(kind)
+        self.asking = Screen_.cardMenu(self.plugin, kind, self)
+        return true
     end
 
     function Page:viewer(title, text)

@@ -476,6 +476,52 @@ do
     Pz.edition = real_edition
     local lid = GS.lidLines(plugin)
     check(lid[1] == "2 games going" and lid[2]:find("finished", 1, true) and lid[3]:find("/29", 1, true), "the box's lid: games going, puzzles finished, achievements")
+    -- a game's card pressed: one menu (Continue, Theme…, New online game, New game vs computer, Cancel)
+    local UIM = package.loaded["ui/uimanager"]
+    local saved = { show = UIM.show, close = UIM.close, bd = package.loaded["ui/widget/buttondialog"], hg = package.loaded["gzreader_hubgames"],
+        room = package.loaded["gzreader_mancalaroom"], pzs = package.loaded["gzreader_puzzlescreen"] }
+    local menu
+    UIM.show, UIM.close = function() end, function() end
+    package.loaded["ui/widget/buttondialog"] = { new = function(_s, o) menu = o; return o end }
+    package.loaded["gzreader_puzzlescreen"] = { tabLabel = function(k) return ({ cross = "Crossword", maze = "Maze", words = "Word search" })[k] or k end }
+    local joined, kept, chose = false, nil, nil
+    package.loaded["gzreader_hubgames"] = { available = function() return joined end, guest = function() return nil end, setGuest = function() end }
+    package.loaded["gzreader_mancalaroom"] = { kept = function() return kept end, choose = function(_p, on_room) chose = on_room end, open = function() end }
+    local calls = {}
+    local page = {
+        continue = function(_s, k) calls[#calls + 1] = "continue " .. k end,
+        newGame = function(_s, k, same) calls[#calls + 1] = "new " .. k .. (same and " same" or "") end,
+        pickTheme = function(_s, k) calls[#calls + 1] = "theme " .. k end,
+        rebuild = function() end,
+    }
+    local function rows() local t = {}; for _i, r in ipairs(menu.buttons) do t[#t + 1] = r[1].text end; return table.concat(t, " | ") end
+    local function press(text) for _i, r in ipairs(menu.buttons) do if r[1].text == text then r[1].callback(); return true end end end
+    GS.cardMenu(plugin, "cross", page)
+    check(rows() == "Continue | Theme: Space… | New game | Cancel" and menu.title == "Crossword · Space\nYou have a game going.",
+        "a word game going: Continue, its theme (to choose another), a new game, Cancel (" .. rows() .. ")")
+    press("Continue"); GS.cardMenu(plugin, "cross", page); press("Theme: Space…"); GS.cardMenu(plugin, "cross", page); press("New game")
+    check(table.concat(calls, ", ") == "continue cross, theme cross, new cross same", "Continue goes on; Theme… asks for one; New game plays its theme again")
+    GS.cardMenu(plugin, "words", page)
+    check(rows() == "Theme: The ocean… | New game | Cancel" and menu.title == "Word search · The ocean", "a word game finished: no Continue, its theme still offered")
+    GS.cardMenu(plugin, "maze", page)
+    check(rows() == "Continue | New game | Cancel", "the maze: no theme")
+    GS.cardMenu(plugin, "mancala", page)
+    check(rows() == "New game vs computer | Cancel" and menu.title == "Mancala", "Mancala not begun, not on a hub: New game vs computer, Cancel")
+    GS.cardMenu(plugin, "bingo", page)
+    check(rows() == "New game on my own | Cancel", "Bingo on your own: New game on my own")
+    joined, kept = true, { id = 7 }
+    plugin.store.games.mancala = nil
+    local Ma = require("gzreader_mancala")
+    local _st, g = Ma.state(plugin)
+    Ma.play(plugin, Ma.moves(g)[1])
+    GS.cardMenu(plugin, "mancala", page)
+    check(rows() == "Continue | Continue your online game | New online game | Hand this Kindle to a friend… | New game vs computer | Cancel",
+        "Mancala going, on a hub with a game kept there: both Continues, New online game, a friend, New game vs computer, Cancel (" .. rows() .. ")")
+    press("New online game")
+    check(type(chose) == "function", "New online game: the hub's rooms to choose from")
+    UIM.show, UIM.close = saved.show, saved.close
+    package.loaded["ui/widget/buttondialog"], package.loaded["gzreader_hubgames"] = saved.bd, saved.hg
+    package.loaded["gzreader_mancalaroom"], package.loaded["gzreader_puzzlescreen"] = saved.room, saved.pzs
 end
 
 print("== bingo")

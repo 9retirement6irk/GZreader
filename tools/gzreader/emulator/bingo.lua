@@ -14,6 +14,14 @@ local function check(E, ok, msg)
 end
 local function UIM() return require("ui/uimanager") end
 local function plugin() return require("apps/filemanager/filemanager").instance.gzreader end
+local function pickRow(text)
+    local st = UIM()._window_stack
+    local d = st[#st] and st[#st].widget
+    for _r, row in ipairs(d and d.buttons or {}) do
+        for _c, b in ipairs(row) do if tostring(b.text):find(text, 1, true) == 1 then b.callback(); return true end end
+    end
+    return false
+end
 
 add({ fn = function(E)
     for i = #UIM()._window_stack, 1, -1 do
@@ -35,6 +43,8 @@ add({ fn = function(E)
     check(E, card ~= nil and #b.cards == 7 and maze and card.y > maze.y and card.w == maze.w,
         "the board: a Bingo card, the first of the second row")
     if card then card.run() end
+    local menu = pickRow("New game on my own")
+    check(E, menu, "its card pressed: the menu, with New game on my own")
 end, after = 4 })
 add({ shot = "bingo-2-hall" })
 add({ fn = function(E)

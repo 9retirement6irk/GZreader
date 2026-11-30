@@ -61,10 +61,15 @@ for _i, g in ipairs({ { "bingo", "Bingo" }, { "mosaic", "Mosaic" }, { "mancala",
     end, after = 6 })
     add({ fn = function(E)
         local d = UIM()._window_stack[#UIM()._window_stack].widget
-        -- (a game going asks Continue or Start a new game: Continue)
-        if d.buttons then
-            for _r, row in ipairs(d.buttons) do for _c, b in ipairs(row) do if tostring(b.text) == "Continue" then b.callback() end end end
+        -- (its menu: Continue when one's going, else a new game on your own)
+        local go
+        for _r, row in ipairs(d.buttons or {}) do
+            for _c, b in ipairs(row) do
+                local t = tostring(b.text)
+                if t == "Continue" or (not go and t:find("^New game") and not t:find("online")) then go = b end
+            end
         end
+        if go then go.callback() end
     end, after = 4 })
     add({ fn = function(E) check(E, #up() == 2, g[2] .. " opened from the board (" .. table.concat(up(), ", ") .. ")") end, after = 1 })
     add({ key = "Home", after = 6 })

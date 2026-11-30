@@ -15,6 +15,14 @@ local function check(E, ok, msg)
 end
 local function UIM() return require("ui/uimanager") end
 local function plugin() return require("apps/filemanager/filemanager").instance.gzreader end
+local function pickRow(text)
+    local st = UIM()._window_stack
+    local d = st[#st] and st[#st].widget
+    for _r, row in ipairs(d and d.buttons or {}) do
+        for _c, b in ipairs(row) do if tostring(b.text):find(text, 1, true) == 1 then b.callback(); return true end end
+    end
+    return false
+end
 local function top() return UIM()._window_stack[#UIM()._window_stack].widget end
 local function game() return select(2, require("gzreader_mosaic").state(plugin())) end
 local function tap(h, it)
@@ -45,6 +53,13 @@ add({ fn = function(E)
     check(E, card ~= nil and bingo ~= nil and #b.cards == 7 and card.y == bingo.y and card.x > bingo.x and card.w == bingo.w
         and card.x + card.w <= b.dimen.w, "the board: a Mosaic card, after Bingo")
     if card then card.run() end
+    -- (its menu, with New game vs computer: Cancel, and the table as it stands, for the tour's game)
+    local st = UIM()._window_stack
+    local rows = {}
+    for _r, row in ipairs(st[#st].widget.buttons or {}) do for _c, bt in ipairs(row) do rows[#rows + 1] = tostring(bt.text) end end
+    check(E, table.concat(rows, " | ") == "New game vs computer | Cancel", "its card pressed: New game vs computer, Cancel")
+    pickRow("Cancel")
+    b:continue("mosaic")
 end, after = 4 })
 add({ shot = "mosaic-2-table" })
 add({ fn = function(E)

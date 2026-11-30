@@ -26,6 +26,11 @@ end
 local function cardOf(board, kind)
     for _i, c in ipairs(board.cards) do if c.kind == kind then return c end end
 end
+local function rowsOf(dialog)
+    local t = {}
+    for _i, row in ipairs(dialog and dialog.buttons or {}) do for _j, b in ipairs(row) do t[#t + 1] = tostring(b.text) end end
+    return table.concat(t, " | ")
+end
 
 add({ fn = function(E)
     -- the setup guide's page about Home's shelf, before it's closed
@@ -128,6 +133,12 @@ end, after = 4 })
 if not TOUCH then
     add({ key = "Press", after = 5 })
 end
+add({ shot = "games-4-word-search-menu" })
+add({ fn = function(E)
+    local d = top()
+    check(E, d ~= E.board and rowsOf(d) == "Theme… | New game | Cancel", "the word search pressed, never played: its menu (" .. rowsOf(d) .. ")")
+    button(d, "Theme…").callback()
+end, after = 4 })
 add({ shot = "games-4-word-search-themes" })
 add({ fn = function(E)
     local d = top()
@@ -166,8 +177,8 @@ end, after = 3 })
 add({ shot = "games-5c-continue" })
 add({ fn = function(E)
     local d = top()
-    check(E, d ~= E.board and button(d, "Continue") ~= nil and button(d, "Start a new game") ~= nil and tostring(d.title):find("Animals", 1, true) ~= nil,
-        "pressed again: a game is going: Continue, or Start a new game")
+    check(E, d ~= E.board and rowsOf(d) == "Continue | Theme: Animals… | New game | Cancel" and tostring(d.title):find("Animals", 1, true) ~= nil,
+        "pressed again: a game is going: Continue, Theme: Animals…, New game, Cancel (" .. rowsOf(d) .. ")")
     button(d, "Continue").callback()
 end, after = 4 })
 add({ fn = function(E)
@@ -177,13 +188,13 @@ add({ fn = function(E)
     E.board:play("words")
 end, after = 3 })
 add({ fn = function(E)
-    button(top(), "Start a new game").callback()
+    button(top(), "Theme: Animals").callback()
 end, after = 3 })
 add({ shot = "games-5d-new-game-themes" })
 add({ fn = function(E)
     local d = top()
     local again = button(d, "Again:")
-    check(E, again ~= nil and again.text == "Again: Animals" and d.buttons[1][1] == again, "Start a new game: the theme picker, its last theme again first")
+    check(E, again ~= nil and again.text == "Again: Animals" and d.buttons[1][1] == again, "Theme: Animals…: the theme picker, its last theme again first")
     UIM():close(d)
 end, after = 3 })
 -- a theme: the scramble
@@ -195,6 +206,11 @@ add({ fn = function(E)
     for _i, it in ipairs(E.board.cards) do if it.kind == "scramble" then t = it end end
     check(E, t ~= nil, "Animals on the board, its scramble a tile")
     t.run()
+end, after = 3 })
+add({ fn = function(E)
+    local d = top()
+    check(E, rowsOf(d) == "Continue | Theme: Animals… | New game | Cancel", "a theme chosen, nothing begun: Continue opens it (" .. rowsOf(d) .. ")")
+    button(d, "Continue").callback()
 end, after = 5 })
 add({ shot = "games-6-scramble" })
 add({ fn = function(E)
@@ -276,12 +292,17 @@ add({ fn = function(E)
     -- a finished game pressed: the theme picker, for a new one
     E.finished_how = cardOf(E.board, "scramble").how
     cardOf(E.board, "scramble").run()
+end, after = 3 })
+add({ fn = function(E)
+    local d = top()
+    check(E, rowsOf(d) == "Theme: Animals… | New game | Cancel", "a finished game pressed: no Continue (" .. rowsOf(d) .. ")")
+    button(d, "Theme:").callback()
 end, after = 4 })
 add({ shot = "games-12-themes" })
 add({ fn = function(E)
     local d = top()
     check(E, E.finished_how == "done" and d ~= E.board and tostring(d.title):find("Scramble: choose a theme", 1, true) ~= nil and button(d, "Again: Animals") ~= nil,
-        "a finished game pressed: Choose a theme, for a new game")
+        "Theme…: Choose a theme, for a new game")
     UIM():close(top())
     UIM():close(E.board)
     -- a book read: its words

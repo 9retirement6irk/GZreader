@@ -2,7 +2,7 @@
 -- its card (the seventh game, in the second row), the board (two rows of
 -- six pits, two stores), a pit sown (touch: a tap at its place; keys: the
 -- 5-way) and the computer's answer in words, an empty pit refused, the
--- rules, the board's Continue or Start a new game, a game played to its
+-- rules, the board's menu (Continue, New game vs computer), a game played to its
 -- end, New game.
 --   GZ_EMU_MODEL=pw3|k3 GZ_EMU_TREE=<tree>/koreader ./run.sh mancala.lua <out>
 -- Checks in <out>/mancala-checks.txt.
@@ -15,6 +15,14 @@ local function check(E, ok, msg)
 end
 local function UIM() return require("ui/uimanager") end
 local function plugin() return require("apps/filemanager/filemanager").instance.gzreader end
+local function pickRow(text)
+    local st = UIM()._window_stack
+    local d = st[#st] and st[#st].widget
+    for _r, row in ipairs(d and d.buttons or {}) do
+        for _c, b in ipairs(row) do if tostring(b.text):find(text, 1, true) == 1 then b.callback(); return true end end
+    end
+    return false
+end
 local function top() return UIM()._window_stack[#UIM()._window_stack].widget end
 local function game() return select(2, require("gzreader_mancala").state(plugin())) end
 local function button(dialog, text)
@@ -47,13 +55,14 @@ add({ fn = function(E)
     check(E, card ~= nil and card.y == bingo.y and card.x > bingo.x and bingo.y > cross.y and card.w == cross.w and inside and #b.cards == 8,
         "the board: eight game cards in two rows, Mancala the seventh")
     card.run()
+    check(E, pickRow("New game vs computer"), "its card pressed: the menu, with New game vs computer")
 end, after = 4 })
 add({ shot = "mancala-2-table" })
 add({ fn = function(E)
     local h = require("gzreader_mancalascreen").instance
     E.table = h
     local g = game()
-    check(E, h ~= nil and h.L.fits and g.turn == 1 and g.pits[1] == 4 and g.pits[7] == 0, "a game not begun opens straight in: it fits the screen, four stones a pit, your turn")
+    check(E, h ~= nil and h.L.fits and g.turn == 1 and g.pits[1] == 4 and g.pits[7] == 0, "New game vs computer: it fits the screen, four stones a pit, your turn")
     if h.keys then
         -- (the third of your pits, Press)
         h:onMaMove("e"); h:onMaMove("e")
@@ -94,7 +103,7 @@ end, after = 3 })
 add({ shot = "mancala-6-continue" })
 add({ fn = function(E)
     local d = top()
-    check(E, d ~= E.board and button(d, "Continue") ~= nil and button(d, "Start a new game") ~= nil, "its card pressed with a game going: Continue, or Start a new game")
+    check(E, d ~= E.board and button(d, "Continue") ~= nil and button(d, "New game vs computer") ~= nil, "its card pressed with a game going: Continue, or New game vs computer")
     button(d, "Continue").callback()
 end, after = 4 })
 add({ fn = function(E)

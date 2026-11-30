@@ -21696,12 +21696,12 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
         local page = { on_close = function() closed = true end }
         GS.newGameAsk(will2, "wordtiles", page, function() alone_n = alone_n + 1 end)
         local asked_rows = menu and table.concat(rows(), "|") or ""
-        for _i, r in ipairs(menu and menu.buttons or {}) do if r[1].text == "Play the computer" then r[1].callback() end end
+        for _i, r in ipairs(menu and menu.buttons or {}) do if r[1].text == "New game vs computer" then r[1].callback() end end
         local offline = { store = { games = { stats = {}, history = {} } } }
         local before_n = alone_n
         GS.newGameAsk(offline, "wordtiles", page, function() alone_n = alone_n + 1 end)
-        check(asked_rows:find("Play people on your hub", 1, true) and asked_rows:find("Play the computer", 1, true) and before_n == 1 and alone_n == 2 and not closed,
-            "New game in a game on your own: joined to a hub, it asks again (on your own, or people on your hub); not joined, straight to a new game (" .. asked_rows .. ")")
+        check(asked_rows == "New online game|Hand this Kindle to a friend…|New game vs computer|Cancel" and before_n == 1 and alone_n == 2 and not closed,
+            "New game in a game on your own: joined to a hub, it asks again (New online game, or New game vs computer; no Continue: you're in it); not joined, straight to a new game (" .. asked_rows .. ")")
         package.loaded["ui/widget/inputdialog"], package.loaded["ui/widget/buttondialog"] = saved_id, saved_bd
     end
     HG.setGuest(will2, nil)
