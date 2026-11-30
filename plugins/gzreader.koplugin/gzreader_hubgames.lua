@@ -133,10 +133,11 @@ function HG.open(plugin, Room, id, join, on_open)
     end)
 end
 
---- Start a room of game module `Room` (anyone may join): on_open(room).
-function HG.start(plugin, Room, on_open)
+--- Start a room of game module `Room` (anyone may join; `seats`: how many play,
+--- for a game that asks, Room.SEAT_CHOICES): on_open(room).
+function HG.start(plugin, Room, on_open, seats)
     HG.people(plugin, function(_names, me)
-        HG.request(plugin, "POST", "/api/v1/games", { kind = Room.KIND, open = true, setup = Room.setup(), turn = Room.TURNS and me or nil }, function(code, data)
+        HG.request(plugin, "POST", "/api/v1/games", { kind = Room.KIND, open = true, setup = Room.setup(seats), turn = Room.TURNS and me or nil }, function(code, data)
             if code ~= 200 or type(data.game) ~= "table" then return say(HG.whyText(type(data) == "table" and data.error or nil)) end
             HG.open(plugin, Room, tonumber(data.game.id), false, on_open)
         end)
@@ -184,7 +185,15 @@ function HG.choose(plugin, Room, title, on_open)
             local function row(text, fn)
                 return { { text = text, callback = function() UIManager:close(dialog); fn() end } }
             end
-            local buttons = { row(_("Start a game"), function() HG.start(plugin, Room, on_open) end) }
+            local buttons = {}
+            if Room.SEAT_CHOICES then
+                local T = require("ffi/util").template
+                for _i, n in ipairs(Room.SEAT_CHOICES) do
+                    buttons[#buttons + 1] = row(T(_("Start a game for %1"), n), function() HG.start(plugin, Room, on_open, n) end)
+                end
+            else
+                buttons[1] = row(_("Start a game"), function() HG.start(plugin, Room, on_open) end)
+            end
             for _i, c in ipairs(HG.choices(data.games, tonumber(data.me) or me, Room.KIND)) do
                 buttons[#buttons + 1] = row(c.text, function() HG.open(plugin, Room, c.id, c.join, on_open) end)
             end

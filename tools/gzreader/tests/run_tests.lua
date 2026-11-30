@@ -21956,6 +21956,91 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
     check(odd.broken and said[1]:find("doesn't follow this GZreader's rules", 1, true) and not MR.myTurn(odd), "a move out of turn (another GZreader's rules): the game stops, and says why")
     local r10, why10 = MR.new({ id = 9, players = { me }, setup = { rules = MR.RULES + 1 } }, me)
     check(r10 == nil and why10 == "rules_newer", "a Mancala game from a newer GZreader: not joined")
+    -- Word Tiles with people on the hub: the hub keeps the bag and every rack (the table itself: the emulator's wordtiles_hub.lua tour)
+    local WR, WT = require("gzreader_wordtilesroom"), require("gzreader_wordtiles")
+    local tw
+    WR.start(will, function(r) tw = r end, 2)
+    local _cw, tg = HG.raw(SERVER, will.store.hub.token, "GET", "/api/v1/games/" .. (tw and tw.id or 0))
+    check(tw and tg.game.seats == 2 and tg.game.setup.hands == true and tg.game.deck_left == 100 and tg.game.turn == me and will.store.games.wordtiles_room.id == tw.id,
+        "Word Tiles with people: Will starts a game for two; the hub shakes the bag of 100 and keeps it")
+    local function tiles_table(dev, room)
+        local t = { room = room, lines = {}, note = "" }
+        function t:fetch()
+            WR.fetch(dev, room, function(d)
+                if d then local l = WR.take(dev, room, d); if #l > 0 then self.lines = l end end
+                if not room.drew[room.me] and not room.over then WR.drawFirst(dev, room, function() self:fetch() end) end
+            end)
+        end
+        function t:send(kind, arg) WR.send(dev, room, kind, arg, function(n, why, word) self.note = why and (why .. ":" .. tostring(word)) or n or self.note; self:fetch() end) end
+        WR.reset(room)
+        t:fetch()
+        return t
+    end
+    local bw = tiles_table(will, tw)
+    check(#tw.rack == 7 and tw.left == 93 and tw.held[me] == 7, "Will draws his seven, privately: " .. #tw.rack .. " on his rack, " .. tw.left .. " in the bag")
+    bw:send("pass")
+    check(bw.note == "Wait for everyone to join." and tw.scoreless == 0, "no turn until everyone has joined")
+    local _c11, wlist = HG.raw(SERVER, maya.store.hub.token, "GET", "/api/v1/games")
+    local wc = WR.choices(wlist.games, maya_id)
+    local tm
+    WR.open(maya, wc[1].id, true, function(r) tm = r end)
+    local bm = tiles_table(maya, tm)
+    bw:fetch()
+    check(#tm.rack == 7 and tm.held[me] == 7 and tm.held[maya_id] == 7 and tw.held[maya_id] == 7 and tw.left == 86 and WR.myTurn(tw) and not WR.myTurn(tm),
+        "Maya joins and draws her seven: each sees the other holds seven, and it's Will's turn")
+    -- nobody's device is told another's tiles
+    local _c12, seen = HG.raw(SERVER, maya.store.hub.token, "GET", "/api/v1/games/" .. tw.id .. "/events")
+    local leaked = false
+    for _i, e in ipairs(seen.events) do if e.kind == "draw" and e.by == me and (e.mine or e.body.items) then leaked = true end end
+    check(not leaked and tm.rack ~= tw.rack, "Will's tiles are never sent to Maya's device: only how many he drew")
+    -- Will plays the computer's choice of word; Maya's device plays it again and checks it
+    local mv = WT.best(tw.board, tw.rack, 3)
+    if not mv then tw.rack = "RETAINS" end
+    local before = tw.rack
+    bw:send("play", mv and mv.tiles or {})
+    bm:fetch()
+    check(mv and bw.note == "" and tw.board == tm.board and tw.board ~= WT.EMPTY and tw.scores[me] == mv.score and tm.scores[me] == mv.score
+        and #tw.rack == 7 and tw.rack ~= before and tw.held[me] == 7 and tm.held[me] == 7 and WR.myTurn(tm),
+        "Will plays " .. tostring(mv and mv.words[1].word) .. " for " .. tostring(mv and mv.score) .. ": the same board and score on both devices, his rack filled again, Maya's turn")
+    check(bm.lines[1] and bm.lines[1]:find("will played " .. WR.wordList(mv and mv.words) .. " for " .. tostring(mv and mv.score) .. ".", 1, true) == 1, "Maya's table says so: " .. tostring(bm.lines[1]))
+    -- not Will's turn; tiles Maya doesn't hold; a word not in the list
+    bw:send("pass")
+    local c13, notheld = HG.raw(SERVER, maya.store.hub.token, "POST", "/api/v1/games/" .. tw.id .. "/events",
+        { kind = "move", after = tm.seq, body = { type = "pass" }, turn = me, spend = { "Q", "Q", "Q" } })
+    check(bw.note == "It's Maya's turn." and c13 == 409 and notheld.error == "not_in_hand", "Will can't play out of turn; the hub won't take tiles Maya doesn't hold")
+    local fake = { { i = WT.CENTRE - 15, l = "Q" } }
+    bm:send("play", fake)
+    check(bm.note:find("^word:") or bm.note:find("^alone") or bm.note:find("^taken"), "a play that isn't a word: refused on Maya's device before it's sent (" .. bm.note .. ")")
+    -- Maya swaps: secretly; then both pass until the game sticks
+    local swap = { tm.rack:sub(1, 1), tm.rack:sub(2, 2) }
+    local maya_before = tm.rack
+    bm:send("swap", swap)
+    bw:fetch()
+    local _c14, after_swap = HG.raw(SERVER, will.store.hub.token, "GET", "/api/v1/games/" .. tw.id .. "/events?after=" .. (tw.seq - 2))
+    local swap_seen = false
+    for _i, e in ipairs(after_swap.events) do if e.kind == "move" and e.by == maya_id then swap_seen = (e.mine == nil and e.spent == nil and e.body.n == 2) end end
+    check(#tm.rack == 7 and tm.rack ~= maya_before and swap_seen and bw.lines[1] == "Maya swapped 2 tiles." and tw.left == tm.left and WR.myTurn(tw),
+        "Maya swaps two tiles: Will's device is told how many, not which; the bag the same on both")
+    bw:send("pass"); bm:fetch(); bm:send("pass"); bw:fetch(); bw:send("pass"); bm:fetch()
+    check(tw.over and tm.over and tw.final and tm.final and tw.final[me] == tm.final[me] and tw.final[maya_id] == tm.final[maya_id] and tw.winner == tm.winner,
+        "four turns without a score: the game sticks; both devices count the tiles left (shown by the hub at the end) the same: "
+        .. tostring(tw.final and tw.final[me]) .. " to " .. tostring(tw.final and tw.final[maya_id]))
+    local _c15, endg = HG.raw(SERVER, will.store.hub.token, "GET", "/api/v1/games/" .. tw.id)
+    local wdev2 = tw.winner == me and will or (tw.winner == maya_id and maya or nil)
+    local wh2 = wdev2 and wdev2.store.games.history[1]
+    check(endg.game.state == "over" and endg.game.result.reason == "stuck" and type(endg.game.hands) == "table" and will.store.games.wordtiles_room == nil
+        and (tw.winner == 0 or (wh2 and wh2.k == "wordtiles")), "over at the hub; the winner's history has it (" .. tostring(wh2 and wh2.s) .. ")")
+    -- a turn this device's rules don't allow: the game stops here, saying so
+    local odd2 = WR.new({ id = 98, by = me, players = { me, maya_id }, setup = { rules = WR.RULES, seats = 2 }, state = "playing" }, me)
+    local said2 = WR.apply(odd2, { events = { { seq = 1, kind = "draw", by = me, body = { count = 7, left = 93 } }, { seq = 2, kind = "draw", by = maya_id, body = { count = 7, left = 86 } },
+        { seq = 3, kind = "move", by = me, body = { type = "play", tiles = { { i = WT.CENTRE, l = "Q" }, { i = WT.CENTRE + 1, l = "Q" } } }, spent = { "Q", "Q" } } } })
+    check(odd2.broken and said2[#said2]:find("doesn't follow this GZreader's rules", 1, true), "a play that isn't a word, from another device: the game stops, and says why")
+    -- three players, one gives up on their turn: the turn goes on, and the game with it
+    local three = WR.new({ id = 97, by = me, players = { me, maya_id, 555 }, setup = { rules = WR.RULES, seats = 3 }, state = "playing" }, me)
+    WR.apply(three, { events = { { seq = 1, kind = "move", by = me, body = { type = "resign" } } } })
+    check(three.resigned[me] and three.turn == maya_id and not three.over, "three playing, one gives up on their turn: the next plays on")
+    WR.apply(three, { events = { { seq = 2, kind = "resign", by = 555 } } })
+    check(three.over and three.final and three.winner == maya_id, "…and when one is left, they win")
     -- the log: rooms by number, never a name or a ball
     require("gzreader_log").flush()
     local lf = io.open(WORK .. "/gzreader.log", "rb"); local logged = lf and lf:read("*a") or ""; if lf then lf:close() end

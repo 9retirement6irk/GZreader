@@ -129,7 +129,7 @@ Sync.SECTIONS.paper_settings = {
 
 ---------------------------------------------------------------- the game board
 
-local GAME_KEYS = { "enabled", "play", "bingo", "mosaic", "mancala", "history", "stats", "unlocked" }
+local GAME_KEYS = { "enabled", "play", "bingo", "mosaic", "mancala", "wordtiles", "history", "stats", "unlocked" }
 
 local function board()
     local ok, Board = pcall(require, "gzreader_gameboard")
@@ -156,7 +156,7 @@ function Sync.mergeGames(first, second, history_max)
     local out = {}
     out.enabled = first.enabled
     if out.enabled == nil then out.enabled = second.enabled end
-    for _i, k in ipairs({ "bingo", "mosaic", "mancala" }) do out[k] = copy(first[k] ~= nil and first[k] or second[k]) end
+    for _i, k in ipairs({ "bingo", "mosaic", "mancala", "wordtiles" }) do out[k] = copy(first[k] ~= nil and first[k] or second[k]) end
     out.play = {}
     for kind, set in pairs(type(second.play) == "table" and second.play or {}) do out.play[kind] = copy(set) end
     for kind, set in pairs(type(first.play) == "table" and first.play or {}) do out.play[kind] = copy(set) end

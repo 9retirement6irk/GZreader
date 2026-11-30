@@ -1,4 +1,4 @@
-The **game board** is a box of games on Home's bookshelf: a crossword, a word search, a word scramble, a maze, Bingo, Mosaic and Mancala, with achievements and a history. Everything is made on the device; only the AI's theme needs Wi‑Fi. It's off until you turn it on.
+The **game board** is a box of games on Home's bookshelf: a crossword, a word search, a word scramble, a maze, Bingo, Mosaic, Mancala and Word Tiles, with achievements and a history. Everything is made on the device; only the AI's theme needs Wi‑Fi. It's off until you turn it on.
 
 ## Turning it on
 
@@ -64,15 +64,30 @@ The two-row sowing game (Kalah), against the computer. Your pits are the bottom 
 
 ## Playing with people on your hub
 
-On a device joined to a [Device hub](Device-Hub), **Bingo** and **Mancala** ask how you want to play: on your own, or with people on your hub.
+On a device joined to a [Device hub](Device-Hub), **Bingo**, **Mancala** and **Word Tiles** ask how you want to play: on your own, or with people on your hub.
 
 - **Start a game**, or pick someone's from the list to join it. Your own games going on are listed first.
 - **Bingo**: everyone has their own card. Anyone can **Call the next ball**; the hub draws it, so nobody knows what's coming. Mark your card as usual: the first to complete a line wins, and every device checks it.
 - **Mancala**: a game for two. Whoever starts it goes first. Each of you sees your own pits along the bottom. When it's the other person's turn, their moves show up on your board as they make them.
-- **Leave** closes the board and keeps the game: **Back to your game** opens it again. In Mancala, Leave can also **give up**.
+- **Word Tiles**: start a game for 2, 3 or 4. It begins once everyone has joined, in the order they joined. Each person's tiles stay on their own device.
+- **Leave** closes the board and keeps the game: **Back to your game** opens it again. In Mancala and Word Tiles you can also **give up**.
 - A win goes in your history and achievements like any other.
 
 The board needs Wi‑Fi while it's open. Both devices need a GZreader with the same game rules; if one is older, it says which to update.
+
+## Word Tiles
+
+A crossword game with letter tiles, against the computer or people on your hub. Each player has a rack of seven tiles; the bag holds 100, two of them blank tiles that can be any letter.
+
+1. **On your turn**, tap a tile on your rack, then a square on the board. Lay tiles in one row or one column, joined to the tiles already there (the first word goes over the star in the middle). **Play** shows what it would score.
+2. **Every line of two or more tiles you make must be a word.** Words are checked against a list of about 170,000 English words.
+3. **Score** each word's letter points. A **2L** or **3L** square counts its letter twice or three times, a **2W** or **3W** square the whole word. All seven tiles in one turn: 40 more.
+4. **Or** swap some tiles (while the bag has seven), or pass.
+5. **The game ends** when the bag is empty and someone lays their last tile (they get the others' tiles' points), or when nobody scores for two rounds. The highest score wins.
+
+To take a tile back, tap it on the board. Tap two rack tiles one after the other to change their places; **Shuffle** mixes them. A blank tile asks which letter it is. With keys: the 5-way moves over the board, the rack and the buttons, and Press picks up and lays tiles.
+
+The computer plays everyday words. Against people on your hub, 2 to 4 can play; the hub keeps the bag, so nobody sees anyone else's tiles.
 
 ## On a colour Kindle
 

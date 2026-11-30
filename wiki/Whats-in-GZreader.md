@@ -5,7 +5,7 @@ GZreader is KOReader `v2026.07.1` with ZenOS `4.3.2` and GZreader's own plugin, 
 - **ZenOS**: the interface (Home, the tabs, the setup guide, settings).
 - **GZreader's plugin**: everything that talks to your servers, plus the quick panel, Notes, Calendar, Music, audiobooks, the daily paper, the game board and updates.
 - KOReader's cover browser, reading statistics and auto-suspend.
-- An English dictionary (Open English WordNet).
+- An English dictionary (Open English WordNet), and the ENABLE word list for Word Tiles.
 - Emoji (OpenMoji), in colour on colour screens.
 - A launcher for each device (KUAL, the home screen, NickelMenu, the Nook's app icon).
 

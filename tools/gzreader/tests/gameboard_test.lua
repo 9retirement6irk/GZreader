@@ -431,18 +431,18 @@ local has_sudoku_award = false
 for _i, a in ipairs(B.ACHIEVEMENTS) do if a.id == "sudoku" or a.text:lower():find("sudoku", 1, true) then has_sudoku_award = true end end
 local hist_before = #plugin.store.games.history
 local none = B.solved(plugin, "sudoku", now + 30)
-check(kinds_text == "words cross maze" and not has_sudoku_award and #B.ACHIEVEMENTS == 27
+check(kinds_text == "words cross maze" and not has_sudoku_award and #B.ACHIEVEMENTS == 29
     and #none == 0 and #plugin.store.games.history == hist_before and Pz.state(plugin).recorded.sudoku,
-    "no sudoku on the board: three paper puzzles, 27 achievements (two each for bingo, mosaic and mancala), a sudoku done in the paper stays the paper's")
+    "no sudoku on the board: three paper puzzles, 29 achievements (two each for bingo, mosaic, mancala and word tiles), a sudoku done in the paper stays the paper's")
 local GS = require("gzreader_gameboardscreen")
 do
     -- how each game stands, and what its card says
     plugin.store.games.play = nil
-    plugin.store.games.bingo, plugin.store.games.mosaic, plugin.store.games.mancala = nil, nil, nil
+    plugin.store.games.bingo, plugin.store.games.mosaic, plugin.store.games.mancala, plugin.store.games.wordtiles = nil, nil, nil, nil
     local stand = {}
     for _i, k in ipairs(GS.GAMES) do stand[#stand + 1] = GS.standing(plugin, k) end
-    check(table.concat(GS.GAMES, " ") == "cross words scramble maze bingo mosaic mancala" and table.concat(stand, " ") == "none none none none none none none" and GS.inPlay(plugin) == 0,
-        "the board's seven games; none begun")
+    check(table.concat(GS.GAMES, " ") == "cross words scramble maze bingo mosaic mancala wordtiles" and table.concat(stand, " ") == "none none none none none none none none" and GS.inPlay(plugin) == 0,
+        "the board's eight games; none begun")
     local sp = B.categorySet("space", now)
     B.start(plugin, "cross", sp)
     local how, theme = GS.standing(plugin, "cross")
@@ -475,7 +475,7 @@ do
         "a game played before: its theme again first, then today's paper, your books, the season, a category, the dictionary, the AI")
     Pz.edition = real_edition
     local lid = GS.lidLines(plugin)
-    check(lid[1] == "2 games going" and lid[2]:find("finished", 1, true) and lid[3]:find("/27", 1, true), "the box's lid: games going, puzzles finished, achievements")
+    check(lid[1] == "2 games going" and lid[2]:find("finished", 1, true) and lid[3]:find("/29", 1, true), "the box's lid: games going, puzzles finished, achievements")
 end
 
 print("== bingo")
@@ -967,13 +967,120 @@ check(daily.enabled == true and not B.enabled(plugin), "the board unticked: off;
 B.applySetup(plugin, {})
 check(not daily.enabled and not B.enabled(plugin), "neither: both off")
 
+print("== word tiles")
+do
+    local WT = require("gzreader_wordtiles")
+    local bag = WT.fullBag()
+    local blanks, points = 0, 0
+    for _i, l in ipairs(bag) do if l == "?" then blanks = blanks + 1 end points = points + WT.value(l) end
+    check(#bag == 100 and blanks == 2, "the bag: 100 tiles, two of them blank (" .. #bag .. ", " .. blanks .. ")")
+    local n, symmetric = 0, true
+    for i, kind in pairs(WT.BONUS) do
+        n = n + 1
+        local r, c = WT.rc(i)
+        if WT.BONUS[WT.at(16 - r, c)] ~= kind or WT.BONUS[WT.at(r, 16 - c)] ~= kind or WT.BONUS[WT.at(c, r)] ~= kind then symmetric = false end
+    end
+    check(n == 48 and symmetric and WT.BONUS[WT.CENTRE] == nil, "48 bonus squares, the same from every side; the star in the middle has none")
+    check(WT.isWord("cat") and WT.isWord("aa") and WT.isWord("zyzzyvas") and WT.isWord("quixotic") and not WT.isWord("zzz") and not WT.isWord("catx")
+        and not WT.isWord("a") and not WT.isWord(""), "the word list: words found (the first and the last too), others not")
+    local function at(r, c, l, blank) return { i = WT.at(r, c), l = l, blank = blank } end
+    local E = WT.EMPTY
+    local cat = WT.check(E, { at(8, 7, "C"), at(8, 8, "A"), at(8, 9, "T") })
+    check(cat and cat.score == 6 and cat.words[1].word == "CAT", "the first word over the star: CAT, 4 + 1 + 1")
+    check(select(2, WT.check(E, { at(1, 1, "A"), at(1, 2, "T") })) == "start", "the first word must cover the star")
+    check(select(2, WT.check(E, { at(8, 8, "A") })) == "short", "…and be two letters or more")
+    local board = WT.lay(E, { at(8, 7, "C"), at(8, 8, "A"), at(8, 9, "T") })
+    local hook = WT.check(board, { at(8, 10, "S") })
+    check(hook and hook.score == 7 and hook.words[1].word == "CATS", "an S on the end: CATS")
+    local down = WT.check(board, { at(7, 8, "B"), at(9, 8, "D") })
+    check(down and down.words[1].word == "BAD" and #down.words == 1, "a word down through a letter on the board: BAD")
+    local bad, why, word = WT.check(board, { at(7, 8, "Q"), at(9, 8, "Q") })
+    check(not bad and why == "word" and word == "QAQ", "a word not in the list: refused, and named")
+    check(select(2, WT.check(board, { at(1, 1, "A"), at(1, 2, "T") })) == "alone", "tiles not joined to the board: refused")
+    check(select(2, WT.check(board, { at(7, 8, "B"), at(10, 8, "D") })) == "gap", "a gap in the line: refused")
+    check(select(2, WT.check(board, { at(7, 7, "B"), at(9, 9, "D") })) == "line", "not in one row or column: refused")
+    check(select(2, WT.check(board, { at(8, 8, "B") })) == "taken", "a square with a tile: refused")
+    -- bonuses: a 2W square under a new tile counts, a blank scores nothing
+    check(WT.BONUS[WT.at(3, 3)] == "DW" and WT.BONUS[WT.at(1, 6)] == "TW" and WT.BONUS[WT.at(2, 5)] == "TL" and WT.BONUS[WT.at(4, 4)] == "DL", "the bonus squares where they're drawn")
+    local abbot = WT.check(WT.lay(E, { at(8, 3, "S") }), { at(3, 3, "A"), at(4, 3, "B"), at(5, 3, "B"), at(6, 3, "O"), at(7, 3, "T") })
+    check(abbot and abbot.words[1].word == "ABBOTS" and abbot.score == (1 + 4 + 4 + 1 + 1 + 1) * 2, "ABBOTS from a 2W square: the whole word twice (" .. tostring(abbot and abbot.score) .. ")")
+    local blank = WT.check(E, { at(8, 7, "C"), at(8, 8, "A", true), at(8, 9, "T") })
+    check(blank and blank.score == 5, "a blank laid as A scores nothing: C and T only")
+    local seven = WT.check(E, { at(8, 5, "R"), at(8, 6, "E"), at(8, 7, "T"), at(8, 8, "A"), at(8, 9, "I"), at(8, 10, "N"), at(8, 11, "S") })
+    check(seven and seven.all and seven.score == 7 + WT.ALL, "all seven tiles in one turn: " .. WT.ALL .. " more (RETAINS: " .. tostring(seven and seven.score) .. ")")
+    -- racks and the end
+    check(WT.without("CAT?S", { "A", "?" }) == "CTS" and WT.without("CAT", { "Z" }) == nil and table.concat(WT.spent({ at(1, 1, "E", true), at(1, 2, "X") })) == "?X",
+        "a rack less the tiles laid (a blank laid is a ?)")
+    local final, winner, lost = WT.final({ 100, 90 }, { "", "QZ" }, 1)
+    check(final[1] == 120 and final[2] == 70 and winner == 1 and lost[2] == 20, "out first: the other's tiles off their score and onto yours")
+    final, winner = WT.final({ 50, 52 }, { "AE", "QZ" }, nil)
+    check(final[1] == 48 and final[2] == 32 and winner == 1, "stuck: each loses what they hold")
+    check(select(2, WT.final({ 10, 10 }, { "", "" }, nil)) == 0, "the same scores: a draw")
+    -- the computer
+    local first = WT.best(E, "RETAINS", 5)
+    local covers = false
+    for _i, t in ipairs(first and first.tiles or {}) do if t.i == WT.CENTRE then covers = true end end
+    check(first and covers and first.score >= 7 + WT.ALL and #first.tiles == 7, "the computer's first word: over the star, all seven if it can (" .. tostring(first and first.score) .. ")")
+    local then_ = WT.best(board, "ZZQQXXJ", 2)
+    check(then_ == nil or WT.check(board, then_.tiles) ~= nil, "with a rack that makes nothing it finds nothing (or something good)")
+    -- a whole game, the computer against itself: tiles neither lost nor made
+    math.randomseed(11)
+    local g = WT.new(1)
+    local turns = 0
+    while not g.over and turns < 120 do
+        turns = turns + 1
+        local p = g.turn
+        local mv = WT.best(g.board, g.racks[p], 1)
+        local what
+        if mv then what = WT.turn(g, p, "play", mv.tiles)
+        elseif #g.bag >= WT.RACK then what = WT.turn(g, p, "swap", WT.toSwap(g.racks[p]))
+        else what = WT.turn(g, p, "pass") end
+        if not what then break end
+    end
+    local onboard = select(2, g.board:gsub("[^.]", ""))
+    check(g.over and onboard + #g.left[1] + #g.left[2] + #g.bag == 100 and (g.winner == 0 or g.scores[g.winner] >= g.scores[3 - g.winner]),
+        "a whole game, the computer against itself, to the end: every tile accounted for, the higher score wins (" .. turns .. " turns, " .. g.scores[1] .. " to " .. g.scores[2] .. ")")
+    check(select(2, WT.turn(WT.new(1), 2, "pass")) == "not your turn", "only the player to play may play")
+    local low = WT.new(1); low.bag = "ABCDEF"
+    check(select(2, WT.turn(low, 1, "swap", { low.racks[1]:sub(1, 1) })) == "bag", "a swap needs seven tiles in the bag")
+    -- kept on the board, a win in the history
+    local m, kept = WT.state(plugin)
+    check(m.played >= 1 and #kept.racks[1] == 7 and #kept.racks[2] == 7 and #kept.bag == 86 and not WT.begun(kept), "a game kept: two racks of seven, 86 in the bag")
+    kept.turn = 1
+    local out = WT.play(plugin, "pass")
+    check(out and out.yours.kind == "pass" and kept.turn == 2 and WT.begun(kept), "your turn kept: pass, the computer's turn")
+    local did = WT.answer(plugin, 1)
+    check(#did == 1 and kept.turn == 1, "the computer answers: " .. tostring(did[1] and did[1].kind))
+    kept.over, kept.winner, kept.scores = true, 1, { 320, 280 }
+    local unlocked = WT.record(plugin)
+    local entry = B.store(plugin).history[1]
+    check(entry and entry.k == "wordtiles" and entry.s == "320 to 280" and B.store(plugin).stats.wordtiles_big == 1 and WT.record(plugin)[1] == nil,
+        "a win: in the history as Word Tiles · 320 to 280, and counted once")
+    local names = {}
+    for _i, a in ipairs(unlocked or {}) do names[#names + 1] = a.id or a end
+    check(table.concat(names, ","):find("wordtiles", 1, true) ~= nil, "…and the Wordsmith achievement (" .. table.concat(names, ",") .. ")")
+    WT.deal(plugin)
+    check(B.store(plugin).wordtiles.game.turn == 2 and not B.store(plugin).wordtiles.game.over, "you won the last: the computer begins the next")
+    -- the table's layout fits
+    local WS = require("gzreader_wordtilesscreen")
+    local function inside(L, sw, hh)
+        local ok = L.board.x >= 0 and L.board.x + L.board.w <= sw and L.note.y >= L.board.y + L.board.h and L.rack[1].y >= L.note.y + L.note.h
+        ok = ok and L.rack[7].x + L.rack[7].w <= sw and L.buttons_y >= L.rack[1].y + L.rack[1].h and L.buttons_y + L.button_h <= hh and L.cell * 15 == L.board.w
+        return ok and L.fits
+    end
+    check(inside(WS.layout(1072, 1448, function(v) return v * 2 end, false), 1072, 1448) and inside(WS.layout(600, 800, function(v) return v end, true), 600, 800)
+        and inside(WS.layout(758, 1024, function(v) return math.floor(v * 1.3) end, false), 758, 1024),
+        "the table's layout on a Paperwhite, a Kindle 3 and a Kindle Touch-sized screen: the board, the note, the rack and the buttons, none over another")
+    check(WS.whyText("word", "QAQ") == "QAQ isn't in the word list." and WS.whyText("start"):find("star", 1, true), "why a turn can't be played, said")
+end
+
 print("== what it may not do")
 local function src(name) local f = assert(io.open(PLUGIN .. "/" .. name)); local t = f:read("*a"); f:close(); return t end
 local bsrc, wsrc = src("gzreader_gameboard.lua"), src("gzreader_gamewords.lua")
 do
     local all = true
     for _i, page in ipairs({ { "gzreader_gameboardscreen.lua", "GbHome" }, { "gzreader_puzzlescreen.lua", "PzHome" }, { "gzreader_bingoscreen.lua", "BgHome" },
-            { "gzreader_mosaicscreen.lua", "MoHome" }, { "gzreader_mancalascreen.lua", "MaHome" } }) do
+            { "gzreader_mosaicscreen.lua", "MoHome" }, { "gzreader_mancalascreen.lua", "MaHome" }, { "gzreader_wordtilesscreen.lua", "WtHome" } }) do
         local t = src(page[1])
         if not (t:find(page[2] .. ' = { { "Home" } }', 1, true) and t:find("on" .. page[2] .. '() return require("gzreader_tabs").goHome(self)', 1, true)) then all = false end
     end

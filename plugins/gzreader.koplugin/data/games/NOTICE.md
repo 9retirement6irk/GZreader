@@ -24,3 +24,11 @@ Open English WordNet is derived from Princeton WordNet 3.0:
 How common a word is comes from the size groups of the word list in
 `../handwriting/hwr_words_en.txt` (SCOWL by Kevin Atkinson, by way of Ink
 Away; see `../handwriting/NOTICE.md`).
+
+## Word Tiles' word list
+
+`words_en.txt` is the words Word Tiles accepts: the ENABLE word list
+(Enhanced North American Benchmark Lexicon, version 1, by Alan Beale and
+M. Cooper), which is in the public domain, with the words of 2 to 15
+letters kept. The computer opponent plays only everyday words: those also
+in `../handwriting/hwr_words_en.txt`.

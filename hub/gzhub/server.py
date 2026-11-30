@@ -759,7 +759,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             return value if isinstance(value, int) and not isinstance(value, bool) else (int(value) if isinstance(value, str) and value.isdigit() else default)
 
         def refuse(why):
-            return self.json(404 if why == "not_found" else 409 if why in ("over", "not_your_turn", "stale", "full", "too_many", "not_yours", "empty") else 400, {"error": why})
+            return self.json(404 if why == "not_found" else 409 if why in ("over", "not_your_turn", "stale", "full", "too_many", "not_yours", "empty", "not_in_hand") else 400, {"error": why})
 
         if path == "/api/v1/people" and get:
             return self.json(200, {"me": me, "people": g.people()})
@@ -795,11 +795,11 @@ class RequestHandler(BaseHTTPRequestHandler):
                 g.wait(game_id, after, wait)
                 game = g.game(game_id)
             return self.json(200, {"seq": game["seq"], "turn": game["turn"], "state": game["state"], "result": game["result"],
-                                   "players": game["players"], "events": g.events(game_id, after)})
+                                   "players": game["players"], "hands": game["hands"], "events": g.events(game_id, after, me)})
         if part == "/draw" and not get:
             after = data.get("after")
             drawn = g.draw(game_id, me, number(data.get("count"), 1) if "count" in data else 1,
-                           after if isinstance(after, int) and not isinstance(after, bool) else None)
+                           after if isinstance(after, int) and not isinstance(after, bool) else None, data.get("private") is True)
             if drawn[0] is None:
                 if drawn[1] == "stale":
                     return self.json(409, {"error": "stale", "seq": drawn[2]})
@@ -807,13 +807,16 @@ class RequestHandler(BaseHTTPRequestHandler):
             seq, items, left = drawn[0]
             return self.json(200, {"seq": seq, "items": items, "left": left})
         if part == "/events" and not get:
+            drawn = []
             seq, why = g.add_event(game_id, me, data.get("after"), data.get("kind"), data.get("body"),
-                                   turn=data.get("turn"), over=data.get("over"), set_turn="turn" in data)
+                                   turn=data.get("turn"), over=data.get("over"), set_turn="turn" in data,
+                                   spend=data.get("spend"), secret=data.get("secret") is True, back=data.get("back") is True,
+                                   refill=data.get("draw", 0), drawn=drawn)
             if seq is None:
                 if why == "stale":
                     return self.json(409, {"error": "stale", "seq": g.seq(game_id)})
                 return refuse(why)
-            return self.json(200, {"seq": seq})
+            return self.json(200, {"seq": seq, "items": drawn} if data.get("draw") else {"seq": seq})
         return self.json(404, {"error": "not_found"})
 
     def bearer_device(self):
