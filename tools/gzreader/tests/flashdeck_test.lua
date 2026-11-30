@@ -549,6 +549,77 @@ do
     check(src:find("questions = questions", 1, true), "the fork asked about the chosen cards only (questions)")
 end
 
+---------------------------------------------------------------- editing in line (gzreader_deckedit.lua)
+do
+    local DE = require("gzreader_deckedit")
+    local note = "#flashcards #wgu\n**Flashcards: Crypto** \u{00B7} Part 1\n\nIntro words.\n\n"
+        .. "<details>\n<summary>Which key signs?</summary>\n\nPrivate key of the root CA\n\n> [!NOTE]\n> The CA signs it.\n\n</details>\n\n"
+        .. "<details>\n<summary>Primes</summary>\n\n- [x] 2\n- [ ] 4\n\n</details>\n\nQ: to drink\nA: beber\n\nLast words."
+    local doc = DE.load(note)
+    check(DE.count(doc) == 3 and doc.title == "Crypto" and doc.subtitle == "Part 1" and doc.tags == "#flashcards #wgu", "loaded: 3 cards, the name, part and tags")
+    check(DE.write(doc) == note, "nothing changed: the note written back as it was, to the byte")
+    -- a card's question changed: only that card written again
+    DE.set(doc, doc.entries[2], "question", "Which are prime?")
+    local out = DE.write(doc)
+    check(out:find("<summary>Which are prime?</summary>", 1, true) and out:find("Private key of the root CA\n\n> [!NOTE]\n> The CA signs it.", 1, true)
+        and out:find("Q: to drink\nA: beber", 1, true) and out:find("Intro words.", 1, true) and out:find("Last words.$"), "one card changed; the rest as they were")
+    -- added after card 1 (a question), card 3 removed, card 1 made a question
+    doc = DE.load(note)
+    local p = DE.add(doc, 1, true)
+    check(p == 2 and doc.entries[2].ec.options and #doc.entries[2].ec.options == 3, "+ Add question after card 1: an empty question")
+    DE.set(doc, doc.entries[2], "question", "New?")
+    DE.set(doc, doc.entries[2], "opt", "yes", 1)
+    DE.set(doc, doc.entries[2], "opt", "no", 2)
+    DE.remove(doc, 4)
+    out = DE.write(doc)
+    local cards = Deck.split(out).cards
+    check(#cards == 3 and cards[2].q == "New?" and cards[2].a == "yes" and cards[2].choices[1] == "no" and cards[3].q == "Primes"
+        and not out:find("to drink", 1, true) and out:find("Last words.", 1, true), "a question added after card 1, the last card removed")
+    check(not out:find("\n\n\n", 1, true), "…no blank lines piling up")
+    -- an empty new card is left out
+    doc = DE.load(note)
+    DE.add(doc, nil, false)
+    check(DE.write(doc) == note and #DE.problems(doc) == 0, "an empty new card: left out, no complaint")
+    DE.set(doc, doc.entries[4], "question", "Half done")
+    check(#DE.problems(doc) == 1 and DE.problems(doc)[1].pos == 4, "a new card with no answer: Update says so")
+    -- type, ticks, answers, note's kind
+    doc = DE.load(note)
+    local e = doc.entries[1]
+    DE.setType(doc, e, true)
+    check(e.ec.options[1].text == "Private key of the root CA" and e.ec.options[1].right and #e.ec.options == 2, "made a question: its answer the right one, a wrong one to write")
+    check(DE.toggleRight(doc, e, 1) == false, "the last right answer stays right")
+    DE.set(doc, e, "opt", "Public key", 2)
+    DE.toggleRight(doc, e, 2)
+    check(e.ec.options[2].right, "a second right answer ticked")
+    local i = DE.addOption(doc, e)
+    check(i == 3 and DE.removeOption(doc, e, 1) and #e.ec.options == 2 and e.ec.options[1].text == "Public key", "an answer added, one removed")
+    check(not DE.removeOption(doc, e, 1), "…two stay")
+    DE.setType(doc, e, false)
+    check(e.ec.answer == "Public key" and e.ec.options == nil, "made a flashcard again: the right answers its answer")
+    DE.nextKind(doc, e)
+    check(e.ec.kind == "tip", "the note's kind: Note, then Tip")
+    out = DE.write(doc)
+    check(out:find("> [!TIP]\n> The CA signs it.", 1, true), "…written as a TIP callout")
+    -- the heading and tags
+    doc = DE.load(note)
+    DE.set(doc, nil, "title", "Cryptography")
+    DE.set(doc, nil, "subtitle", "")
+    DE.set(doc, nil, "tags", "#flashcards #wgu #cryptography")
+    out = DE.write(doc)
+    check(out:find("^#flashcards #wgu #cryptography\n%*%*Flashcards: Cryptography%*%*\n"), "the name, part and tags changed")
+    -- a deck with no cards yet
+    doc = DE.load("#flashcards")
+    DE.add(doc, 0, false)
+    DE.set(doc, doc.entries[1], "question", "Q")
+    DE.set(doc, doc.entries[1], "answer", "A")
+    check(Deck.split(DE.write(doc)).cards[1].a == "A", "a first card in an empty deck")
+    -- Enter's next field
+    doc = DE.load(note)
+    check(DE.nextField(doc, { pos = 1, key = "question" }).key == "answer" and DE.nextField(doc, { pos = 2, key = "question" }).key == "opt"
+        and DE.nextField(doc, { pos = 2, key = "opt", i = 1 }).i == 2 and DE.nextField(doc, { pos = 2, key = "opt", i = 2 }) == nil
+        and DE.nextField(doc, { pos = 0, key = "title" }).key == "subtitle", "Enter: on to the next field")
+end
+
 ---------------------------------------------------------------- the Notes tab and the code
 print("== where the Notes tab opens a deck, and what's logged")
 local function read(p) local f = assert(io.open(PLUGIN .. "/" .. p)); local text = f:read("*a"); f:close(); return text end
