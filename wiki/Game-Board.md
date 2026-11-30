@@ -20,7 +20,7 @@ The board is a game table with a card for each game. Under each card it says the
   - **New game vs computer** (in Bingo **New game on my own**; in the crossword, word search, scramble and maze just **New game**). A word game's New game uses its theme again, with new words; one never played asks for a theme;
   - **Cancel**.
 - Each game keeps its own theme and place.
-- **The trophy cabinet** shows your achievements; **the score card** your history.
+- **The trophy cabinet** shows the trophies you've won on a shelf and the next one to win; **the score card** your days running, this week and your latest finishes. Tap either to open it.
 
 Tap things, or use the 5-way and Press. **Back** closes a game; on Kindles with a Home key, **Home** goes straight back to Home.
 
@@ -107,6 +107,12 @@ The games are in colour: Mosaic's tiles, Bingo's counters, the crossword's highl
 ## Achievements and history
 
 Every finished game goes in the history. Achievements unlock as you go: your first puzzle, streaks of days, a puzzle from your books, every season, a fast game, a Bingo, a Mosaic or Mancala win, and more.
+
+**The trophy cabinet** has a shelf for each kind (Puzzles, Word games, Board games, From your reading, When you play). Each trophy shows what it asks, and either the day you won it or how far you are ("4 of 10", with a bar). Choose **All**, **Won**, **Nearly there** or **Still to do**, and turn the pages with ‹ › or a swipe.
+
+**The score card** shows the week, the month or all time: how many you finished, days running, your best run and your fastest; the month's days played as squares; each game's count and best time; and your latest finishes.
+
+Switch between the two with the tabs at the bottom. On a Kindle with keys: Left and Right turn the pages, Up and Down choose, Press switches, Back closes.
 
 With a [Device hub](Device-Hub), your games, history and achievements are the same on all your devices.
 

@@ -620,36 +620,161 @@ end
 local function count(t) local n = 0 for _k in pairs(t or {}) do n = n + 1 end return n end
 
 Board.ACHIEVEMENTS = {
-    { id = "first", title = _("First puzzle"), text = _("Finish a puzzle."), test = function(s) return (s.total or 0) >= 1 end },
-    { id = "ten", title = _("Ten down"), text = _("Finish ten puzzles."), test = function(s) return (s.total or 0) >= 10 end },
-    { id = "fifty", title = _("Fifty down"), text = _("Finish fifty puzzles."), test = function(s) return (s.total or 0) >= 50 end },
-    { id = "hundred", title = _("A hundred down"), text = _("Finish a hundred puzzles."), test = function(s) return (s.total or 0) >= 100 end },
-    { id = "words", title = _("Word hunter"), text = _("Find every word in a word search."), test = function(s) return (s.counts.words or 0) >= 1 end },
-    { id = "cross", title = _("Crossworder"), text = _("Fill in a crossword."), test = function(s) return (s.counts.cross or 0) >= 1 end },
-    { id = "maze", title = _("Way out"), text = _("Find your way through a maze."), test = function(s) return (s.counts.maze or 0) >= 1 end },
-    { id = "scramble", title = _("Unscrambled"), text = _("Put every word of a scramble right."), test = function(s) return (s.counts.scramble or 0) >= 1 end },
-    { id = "bingo", title = _("Bingo!"), text = _("Win a game of bingo."), test = function(s) return (s.counts.bingo or 0) >= 1 end },
-    { id = "bingo_quick", title = _("Quick caller"), text = _("Win at bingo within 30 calls."), test = function(s) return (s.bingo_quick or 0) >= 1 end },
-    { id = "mosaic", title = _("Tile layer"), text = _("Win a game of Mosaic."), test = function(s) return (s.counts.mosaic or 0) >= 1 end },
-    { id = "mosaic_high", title = _("Master tiler"), text = _("Win at Mosaic with 70 points or more."), test = function(s) return (s.mosaic_high or 0) >= 1 end },
-    { id = "mancala", title = _("Sower"), text = _("Win a game of Mancala."), test = function(s) return (s.counts.mancala or 0) >= 1 end },
-    { id = "mancala_big", title = _("Full store"), text = _("Win at Mancala with 30 stones or more in your store."), test = function(s) return (s.mancala_big or 0) >= 1 end },
-    { id = "wordtiles", title = _("Wordsmith"), text = _("Win a game of Word Tiles."), test = function(s) return (s.counts.wordtiles or 0) >= 1 end },
-    { id = "wordtiles_all", title = _("All seven"), text = _("Lay all seven of your tiles in one turn of Word Tiles."), test = function(s) return (s.wordtiles_all or 0) >= 1 end },
-    { id = "paper", title = _("The whole paper"), text = _("Finish a crossword, a word search and a scramble of the same day's paper."), test = function(s) return (s.paper or 0) >= 1 end },
-    { id = "unaided", title = _("No help needed"), text = _("Fill in a crossword without Check."), test = function(s) return (s.unaided or 0) >= 1 end },
-    { id = "quick", title = _("Quick thinker"), text = _("Finish a puzzle within three minutes of starting it."), test = function(s) return (s.quick or 0) >= 1 end },
-    { id = "book", title = _("Bookworm"), text = _("Finish a puzzle made from one of your books."), test = function(s) return count(s.books) >= 1 end },
-    { id = "library", title = _("Library card"), text = _("Finish puzzles from five different books."), test = function(s) return count(s.books) >= 5 end },
-    { id = "seasons", title = _("All seasons"), text = _("Finish puzzles of four different seasons."), test = function(s) return count(s.seasons) >= 4 end },
-    { id = "explorer", title = _("Explorer"), text = _("Finish puzzles of five different categories."), test = function(s) return count(s.categories) >= 5 end },
-    { id = "ai", title = _("Theme spotter"), text = _("Finish a puzzle of a theme the AI found in your books."), test = function(s) return (s.ai or 0) >= 1 end },
-    { id = "streak3", title = _("Three days running"), text = _("Finish a puzzle three days in a row."), test = function(s, today) return Board.streak(s.days, today) >= 3 end },
-    { id = "streak7", title = _("A week running"), text = _("Finish a puzzle seven days in a row."), test = function(s, today) return Board.streak(s.days, today) >= 7 end },
-    { id = "streak30", title = _("A month running"), text = _("Finish a puzzle thirty days in a row."), test = function(s, today) return Board.streak(s.days, today) >= 30 end },
-    { id = "night", title = _("Night owl"), text = _("Finish a puzzle between midnight and 5 in the morning."), test = function(s) return (s.night or 0) >= 1 end },
-    { id = "early", title = _("Early bird"), text = _("Finish a puzzle between 5 and 7 in the morning."), test = function(s) return (s.early or 0) >= 1 end },
+    { id = "first", group = "puzzles", title = _("First puzzle"), text = _("Finish a puzzle."), test = function(s) return (s.total or 0) >= 1 end },
+    { id = "ten", group = "puzzles", need = 10, have = "total", title = _("Ten down"), text = _("Finish ten puzzles."), test = function(s) return (s.total or 0) >= 10 end },
+    { id = "fifty", group = "puzzles", need = 50, have = "total", title = _("Fifty down"), text = _("Finish fifty puzzles."), test = function(s) return (s.total or 0) >= 50 end },
+    { id = "hundred", group = "puzzles", need = 100, have = "total", title = _("A hundred down"), text = _("Finish a hundred puzzles."), test = function(s) return (s.total or 0) >= 100 end },
+    { id = "words", group = "words", title = _("Word hunter"), text = _("Find every word in a word search."), test = function(s) return (s.counts.words or 0) >= 1 end },
+    { id = "cross", group = "words", title = _("Crossworder"), text = _("Fill in a crossword."), test = function(s) return (s.counts.cross or 0) >= 1 end },
+    { id = "maze", group = "puzzles", title = _("Way out"), text = _("Find your way through a maze."), test = function(s) return (s.counts.maze or 0) >= 1 end },
+    { id = "scramble", group = "words", title = _("Unscrambled"), text = _("Put every word of a scramble right."), test = function(s) return (s.counts.scramble or 0) >= 1 end },
+    { id = "bingo", group = "boards", title = _("Bingo!"), text = _("Win a game of bingo."), test = function(s) return (s.counts.bingo or 0) >= 1 end },
+    { id = "bingo_quick", group = "boards", title = _("Quick caller"), text = _("Win at bingo within 30 calls."), test = function(s) return (s.bingo_quick or 0) >= 1 end },
+    { id = "mosaic", group = "boards", title = _("Tile layer"), text = _("Win a game of Mosaic."), test = function(s) return (s.counts.mosaic or 0) >= 1 end },
+    { id = "mosaic_high", group = "boards", title = _("Master tiler"), text = _("Win at Mosaic with 70 points or more."), test = function(s) return (s.mosaic_high or 0) >= 1 end },
+    { id = "mancala", group = "boards", title = _("Sower"), text = _("Win a game of Mancala."), test = function(s) return (s.counts.mancala or 0) >= 1 end },
+    { id = "mancala_big", group = "boards", title = _("Full store"), text = _("Win at Mancala with 30 stones or more in your store."), test = function(s) return (s.mancala_big or 0) >= 1 end },
+    { id = "wordtiles", group = "words", title = _("Wordsmith"), text = _("Win a game of Word Tiles."), test = function(s) return (s.counts.wordtiles or 0) >= 1 end },
+    { id = "wordtiles_all", group = "words", title = _("All seven"), text = _("Lay all seven of your tiles in one turn of Word Tiles."), test = function(s) return (s.wordtiles_all or 0) >= 1 end },
+    { id = "paper", group = "puzzles", title = _("The whole paper"), text = _("Finish a crossword, a word search and a scramble of the same day's paper."), test = function(s) return (s.paper or 0) >= 1 end },
+    { id = "unaided", group = "words", title = _("No help needed"), text = _("Fill in a crossword without Check."), test = function(s) return (s.unaided or 0) >= 1 end },
+    { id = "quick", group = "puzzles", title = _("Quick thinker"), text = _("Finish a puzzle within three minutes of starting it."), test = function(s) return (s.quick or 0) >= 1 end },
+    { id = "book", group = "reading", title = _("Bookworm"), text = _("Finish a puzzle made from one of your books."), test = function(s) return count(s.books) >= 1 end },
+    { id = "library", group = "reading", need = 5, have = "books", title = _("Library card"), text = _("Finish puzzles from five different books."), test = function(s) return count(s.books) >= 5 end },
+    { id = "seasons", group = "reading", need = 4, have = "seasons", title = _("All seasons"), text = _("Finish puzzles of four different seasons."), test = function(s) return count(s.seasons) >= 4 end },
+    { id = "explorer", group = "reading", need = 5, have = "categories", title = _("Explorer"), text = _("Finish puzzles of five different categories."), test = function(s) return count(s.categories) >= 5 end },
+    { id = "ai", group = "reading", title = _("Theme spotter"), text = _("Finish a puzzle of a theme the AI found in your books."), test = function(s) return (s.ai or 0) >= 1 end },
+    { id = "streak3", group = "habits", need = 3, have = "streak", title = _("Three days running"), text = _("Finish a puzzle three days in a row."), test = function(s, today) return Board.streak(s.days, today) >= 3 end },
+    { id = "streak7", group = "habits", need = 7, have = "streak", title = _("A week running"), text = _("Finish a puzzle seven days in a row."), test = function(s, today) return Board.streak(s.days, today) >= 7 end },
+    { id = "streak30", group = "habits", need = 30, have = "streak", title = _("A month running"), text = _("Finish a puzzle thirty days in a row."), test = function(s, today) return Board.streak(s.days, today) >= 30 end },
+    { id = "night", group = "habits", title = _("Night owl"), text = _("Finish a puzzle between midnight and 5 in the morning."), test = function(s) return (s.night or 0) >= 1 end },
+    { id = "early", group = "habits", title = _("Early bird"), text = _("Finish a puzzle between 5 and 7 in the morning."), test = function(s) return (s.early or 0) >= 1 end },
 }
+
+--- The trophy cabinet's shelves (gzreader_trophyscreen.lua), in order: each
+--- achievement's `group`.
+Board.GROUPS = {
+    { id = "puzzles", title = _("Puzzles") },
+    { id = "words", title = _("Word games") },
+    { id = "boards", title = _("Board games") },
+    { id = "reading", title = _("From your reading") },
+    { id = "habits", title = _("When you play") },
+}
+
+--- How far an achievement with a count to reach (`need`) is: have, need; nil for the others.
+function Board.trophyProgress(a, s, today)
+    if not a.need then return nil end
+    s = s or {}
+    local have
+    if a.have == "total" then have = s.total or 0
+    elseif a.have == "streak" then have = Board.streak(s.days, today or dayOf(os.time()))
+    else have = count(s[a.have]) end
+    return math.min(have, a.need), a.need
+end
+
+--- The cabinet's shelves: { { id, title, won, of, items = { { a, at, have, need } } } }.
+--- `filter`: "all", "won", "near" (with a count, half way there or more) or "todo".
+function Board.cabinet(plugin, filter, today)
+    local st = Board.store(plugin)
+    local s = st.stats
+    today = today or dayOf(os.time())
+    local out = {}
+    for _i, g in ipairs(Board.GROUPS) do
+        local shelf = { id = g.id, title = g.title, won = 0, of = 0, items = {} }
+        for _j, a in ipairs(Board.ACHIEVEMENTS) do
+            if a.group == g.id then
+                local at = st.unlocked[a.id]
+                local have, need = nil, nil
+                if not at then have, need = Board.trophyProgress(a, s, today) end
+                shelf.of = shelf.of + 1
+                if at then shelf.won = shelf.won + 1 end
+                local shown = filter == nil or filter == "all" or (filter == "won" and at ~= nil) or (filter == "todo" and at == nil)
+                    or (filter == "near" and not at and have and need and have > 0 and have * 2 >= need)
+                if shown then shelf.items[#shelf.items + 1] = { a = a, at = at, have = have, need = need } end
+            end
+        end
+        if #shelf.items > 0 then out[#out + 1] = shelf end
+    end
+    return out
+end
+
+--- The achievement nearest to being won (the largest share of its count reached): { a, have, need }, or nil.
+function Board.nextUp(plugin, today)
+    local st = Board.store(plugin)
+    local best, share
+    for _i, a in ipairs(Board.ACHIEVEMENTS) do
+        if not st.unlocked[a.id] then
+            local have, need = Board.trophyProgress(a, st.stats, today)
+            if have and (not share or have / need > share) then best, share = { a = a, have = have, need = need }, have / need end
+        end
+    end
+    return best
+end
+
+--- The longest run of days on end in `days` ({ ["YYYY-MM-DD"] = n }).
+function Board.bestRun(days)
+    local list = {}
+    for d in pairs(days or {}) do list[#list + 1] = d end
+    table.sort(list)
+    local best, run, prev = 0, 0, nil
+    for _i, d in ipairs(list) do
+        local y, m, dd = d:match("^(%d+)%-(%d+)%-(%d+)$")
+        local t = y and os.time({ year = tonumber(y), month = tonumber(m), day = tonumber(dd), hour = 12 })
+        if t then
+            run = (prev and math.abs(t - prev - 86400) < 7200) and run + 1 or 1
+            prev = t
+            if run > best then best = run end
+        end
+    end
+    return best
+end
+
+--- The score card for `span` ("week": since Monday, "month": this month, "all"):
+--- { finished, run, best, fastest = { d, k } or nil, games = { { k, played, best_d } }, lately }.
+--- From the history (puzzles finished; board games' wins).
+function Board.scoreCard(plugin, span, now)
+    now = now or os.time()
+    local st = Board.store(plugin)
+    local s = st.stats
+    local tm = os.date("*t", now)
+    local from = 0
+    if span == "week" then
+        local wd = (tm.wday + 5) % 7 -- (Monday 0)
+        from = os.time({ year = tm.year, month = tm.month, day = tm.day - wd, hour = 0 })
+    elseif span == "month" then
+        from = os.time({ year = tm.year, month = tm.month, day = 1, hour = 0 })
+    end
+    local out = { finished = 0, run = Board.streak(s.days, dayOf(now)), best = Board.bestRun(s.days), games = {}, lately = {} }
+    local by = {}
+    for _i, h in ipairs(st.history) do
+        if (h.t or 0) >= from then
+            out.finished = out.finished + 1
+            local g = by[h.k]
+            if not g then g = { k = h.k, played = 0 }; by[h.k] = g; out.games[#out.games + 1] = g end
+            g.played = g.played + 1
+            if h.d and h.d >= 0 and (not g.best_d or h.d < g.best_d) then g.best_d = h.d end
+            if h.d and h.d >= 0 and (not out.fastest or h.d < out.fastest.d) then out.fastest = { d = h.d, k = h.k } end
+        end
+    end
+    table.sort(out.games, function(a, b) if a.played ~= b.played then return a.played > b.played end return a.k < b.k end)
+    for i = 1, math.min(#st.history, 6) do out.lately[i] = st.history[i] end
+    return out
+end
+
+--- Which days of the month of `now` had something finished: { [day] = n }, and the month's first weekday (Monday 1) and length.
+function Board.monthDays(plugin, now)
+    now = now or os.time()
+    local tm = os.date("*t", now)
+    local days = Board.store(plugin).stats.days or {}
+    local out = {}
+    local len = os.date("*t", os.time({ year = tm.year, month = tm.month + 1, day = 0, hour = 12 })).day
+    for d = 1, len do
+        local n = days[string.format("%04d-%02d-%02d", tm.year, tm.month, d)]
+        if n then out[d] = n end
+    end
+    local first = os.date("*t", os.time({ year = tm.year, month = tm.month, day = 1, hour = 12 })).wday
+    return out, (first + 5) % 7 + 1, len
+end
 
 --- A puzzle finished: into the history and the counts. `e` = { kind, set
 --- (the themed set; nil: the paper's), began, helped, done_n (puzzles of

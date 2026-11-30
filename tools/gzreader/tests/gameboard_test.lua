@@ -706,6 +706,81 @@ do
     plugin.save, plugin.saveSoon = real_save, real_soon
 end
 
+print("== the trophy cabinet and the score card")
+do
+    -- (a store of its own: three puzzles this week, one last month, a run of days)
+    local saved = plugin.store.games
+    plugin.store.games = { enabled = true }
+    local now2 = os.time({ year = 2030, month = 5, day = 15, hour = 12 }) -- (a Wednesday)
+    local function at(day, hour) return os.time({ year = 2030, month = 5, day = day, hour = hour or 10 }) end
+    B.record(plugin, { kind = "scramble", set = { title = "Animals", src = { kind = "category", id = "animals" } }, began = at(13) - 40 }, at(13))
+    B.record(plugin, { kind = "cross", set = { title = "Space", src = { kind = "category", id = "space" } }, began = at(14) - 300 }, at(14))
+    B.record(plugin, { kind = "cross", set = { title = "Space", src = { kind = "category", id = "space" } }, began = at(15) - 200 }, at(15))
+    B.record(plugin, { kind = "words", set = { title = "Food", src = { kind = "category", id = "food" } }, began = at(2) - 90 }, at(2))
+    -- groups and counts
+    local all_grouped = true
+    for _i, a in ipairs(B.ACHIEVEMENTS) do
+        local found = false
+        for _j, g in ipairs(B.GROUPS) do if g.id == a.group then found = true end end
+        if not found then all_grouped = false end
+    end
+    check(all_grouped, "every achievement is on one of the cabinet's shelves")
+    local st2 = B.store(plugin)
+    local h, n = B.trophyProgress(B.ACHIEVEMENTS[2], st2.stats, "2030-05-15")
+    check(B.ACHIEVEMENTS[2].id == "ten" and h == 4 and n == 10, "Ten down: 4 of 10")
+    local eh, en = B.trophyProgress({ need = 4, have = "categories" }, st2.stats)
+    check(eh == 3 and en == 4, "a count of kinds: 3 categories of 4")
+    check(B.trophyProgress(B.ACHIEVEMENTS[1], st2.stats) == nil, "an achievement without a count: no progress")
+    local nu = B.nextUp(plugin, "2030-05-15")
+    check(nu and nu.a.id == "explorer" and nu.have == 3 and nu.need == 5, "next up: the one with the largest share reached (Explorer, 3 of 5)")
+    local shelves = B.cabinet(plugin, "all", "2030-05-15")
+    local total = 0
+    for _i, sh in ipairs(shelves) do total = total + #sh.items end
+    check(#shelves == #B.GROUPS and total == #B.ACHIEVEMENTS and shelves[1].id == "puzzles" and shelves[1].won >= 1, "the cabinet: every shelf, every trophy")
+    local won = B.cabinet(plugin, "won", "2030-05-15")
+    local ok_won = #won > 0
+    for _i, sh in ipairs(won) do for _j, it in ipairs(sh.items) do if not it.at then ok_won = false end end end
+    check(ok_won, "Won: only the ones won")
+    local near = B.cabinet(plugin, "near", "2030-05-15")
+    local ids = {}
+    for _i, sh in ipairs(near) do for _j, it in ipairs(sh.items) do ids[#ids + 1] = it.a.id end end
+    table.sort(ids)
+    check(table.concat(ids, ",") == "explorer", "Nearly there: half way or more, not won yet (three days running is won) (" .. table.concat(ids, ",") .. ")")
+    local todo = B.cabinet(plugin, "todo", "2030-05-15")
+    local nt = 0
+    for _i, sh in ipairs(todo) do nt = nt + #sh.items end
+    local _l, won_n = B.achievements(plugin)
+    check(nt == #B.ACHIEVEMENTS - won_n, "Still to do: the rest")
+    check(B.bestRun({ ["2030-05-01"] = 1, ["2030-05-02"] = 1, ["2030-05-03"] = 2, ["2030-05-07"] = 1, ["2030-05-08"] = 1 }) == 3 and B.bestRun({}) == 0
+        and B.bestRun({ ["2030-02-28"] = 1, ["2030-03-01"] = 1 }) == 2, "the best run of days (across a month's end too)")
+    local wk = B.scoreCard(plugin, "week", now2)
+    check(wk.finished == 3 and wk.run == 3 and wk.best == 3 and wk.fastest and wk.fastest.d == 40 and wk.fastest.k == "scramble"
+        and wk.games[1].k == "cross" and wk.games[1].played == 2 and wk.games[1].best_d == 200 and #wk.lately == 4,
+        "the score card, this week: 3 finished, 3 days running, the fastest, each game's count and best")
+    local mo = B.scoreCard(plugin, "month", now2)
+    local al = B.scoreCard(plugin, "all", now2)
+    check(mo.finished == 4 and al.finished == 4, "… this month and all time: 4")
+    local md, first, len = B.monthDays(plugin, now2)
+    check(md[13] == 1 and md[15] == 1 and md[2] == 1 and md[1] == nil and first == 3 and len == 31, "the month's days played; May 2030 starts on a Wednesday, 31 days")
+    plugin.store.games = saved
+end
+do
+    package.loaded["ui/widget/textwidget"] = package.loaded["ui/widget/textwidget"] or {}
+    local Tr = require("gzreader_trophyscreen")
+    check(Tr.footText({ at = os.time({ year = 2030, month = 5, day = 3, hour = 12 }) }) == "3 May" and Tr.footText({ have = 4, need = 10 }) == "4 of 10"
+        and Tr.footText({}) == "Not yet", "a tile's foot: the day won, how far, or Not yet")
+    local function shelf(n) local it = {} for i = 1, n do it[i] = { i = i } end return { items = it } end
+    local pages = Tr.pages({ shelf(7), shelf(6), shelf(2) }, 4, 4, 0.5)
+    local desc = {}
+    for _i, p in ipairs(pages) do
+        local parts = {}
+        for _j, part in ipairs(p) do parts[#parts + 1] = part.from .. "-" .. part.to end
+        desc[#desc + 1] = table.concat(parts, " ")
+    end
+    check(table.concat(desc, " | ") == "1-7 1-4 | 5-6 1-2", "the cabinet's pages: shelves split where a page is full (" .. table.concat(desc, " | ") .. ")")
+    check(#Tr.pages({}, 4, 3) == 1, "no trophies to show: one empty page")
+end
+
 print("== mosaic")
 do
     local Mo = require("gzreader_mosaic")
