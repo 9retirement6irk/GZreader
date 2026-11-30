@@ -15,6 +15,11 @@ happened, and two buttons: Rules, New game.
 The computer plays as soon as you have (unless you go again).
 
 On a colour screen the stones are coloured (gzreader_gamecolour.lua).
+
+With someone on the device hub (opts.room: gzreader_mancalaroom.lua) the
+board is the game's, turned so your pits are along the bottom; the other's
+moves come from the hub while the board is open, and Leave takes the place
+of New game (keep the game for later, or give up).
 ]]
 
 local Blitbuffer = require("ffi/blitbuffer")
@@ -27,6 +32,8 @@ local T = require("ffi/util").template
 
 local Screen_ = { instance = nil }
 local function M() return require("gzreader_mancala") end
+local function Room() return require("gzreader_mancalaroom") end
+local function HG() return require("gzreader_hubgames") end
 
 function Screen_.rules()
     return table.concat({
@@ -187,9 +194,11 @@ local function pageClass()
         end
         self.widgets = {}
         self.L = Screen_.layout(self.dimen.w, self.dimen.h, S, self.keys)
-        local g = select(2, M().state(self.plugin))
+        local g = select(2, self:game())
         self.lines = {}
-        if g.over then self.lines = { Screen_.overText(g) }
+        if self.room then
+            self.lines = { #self.room.players < 2 and _("Waiting for someone to join. You begin once they have.") or "" }
+        elseif g.over then self.lines = { Screen_.overText(g) }
         elseif not M().begun(g) then
             self.lines = { self.touch and _("Tap one of your pits (the bottom row) to sow its stones to the right.")
                 or _("Choose one of your pits (the bottom row) and press, to sow its stones to the right.") }
@@ -208,11 +217,17 @@ local function pageClass()
         return w
     end
 
+    --- The game drawn: (kept table, game) on your own; in a room, its banner and the board turned your way.
+    function Page:game()
+        if self.room then return { banner = Room().labels(self.room).banner }, Room().view(self.room) end
+        return M().state(self.plugin)
+    end
+
     --- What the keys go over: your pits with stones (while it's your turn), then the buttons.
     function Page:build()
-        local g = select(2, M().state(self.plugin))
+        local g = select(2, self:game())
         local order = {}
-        if not g.over and g.turn == M().YOU then
+        if (self.room and Room().myTurn(self.room)) or (not self.room and not g.over and g.turn == M().YOU) then
             for pit = 1, 6 do if g.pits[pit] > 0 then order[#order + 1] = { pit = pit } end end
         end
         order[#order + 1] = { button = "rules" }
@@ -228,7 +243,8 @@ local function pageClass()
         self.dimen.x, self.dimen.y = x, y
         self:freeWidgets()
         local Ma = M()
-        local m, g = Ma.state(self.plugin)
+        local m, g = self:game()
+        local labels = self.room and Room().labels(self.room)
         local L = self.L
         local W, H = self.dimen.w, self.dimen.h
         local thin = math.max(1, S(1))
@@ -238,7 +254,7 @@ local function pageClass()
         bb:paintRect(x, y, W, L.banner_h, black)
         local title = self:text(_("MANCALA"), Font:getFace("smallinfofontbold", 16), W - S(80), white)
         title:paintTo(bb, x + L.margin, y + math.floor((L.banner_h - title:getSize().h) / 2))
-        local games = self:text(T(_("Game %1 · won %2"), m.played or 1, m.wins or 0), Font:getFace("smallinfofont", 10), W - S(190), white)
+        local games = self:text(m.banner or T(_("Game %1 · won %2"), m.played or 1, m.wins or 0), Font:getFace("smallinfofont", 10), W - S(190) - title:getSize().w, white)
         games:paintTo(bb, x + L.margin + title:getSize().w + S(14), y + math.floor((L.banner_h - games:getSize().h) / 2))
         if self.touch then
             local d = S(30)
@@ -252,10 +268,10 @@ local function pageClass()
             end
         end
         local label_face = Font:getFace("smallinfofontbold", 11)
-        local tl = self:text(T(_("THE COMPUTER · %1 in its store (left)"), g.pits[14]), label_face, W - L.margin * 2)
+        local tl = self:text(labels and labels.top or T(_("THE COMPUTER · %1 in its store (left)"), g.pits[14]), label_face, W - L.margin * 2)
         tl:paintTo(bb, x + L.theirs_label.x, y + L.theirs_label.y)
         local turn = g.over and "" or (" · " .. _("your turn"))
-        local ml = self:text(T(_("YOU · %1 in your store (right)"), g.pits[7]) .. turn, label_face, W - L.margin * 2)
+        local ml = self:text(labels and labels.bottom or (T(_("YOU · %1 in your store (right)"), g.pits[7]) .. turn), label_face, W - L.margin * 2)
         ml:paintTo(bb, x + L.mine_label.x, y + L.mine_label.y)
         -- the board: a wooden plank on a colour screen
         local b = L.board
@@ -311,7 +327,7 @@ local function pageClass()
             l:paintTo(bb, x + t.x + math.floor((t.w - l:getSize().w) / 2), y + t.y + math.floor((t.h - l:getSize().h) / 2))
         end
         button(L.buttons.rules, _("Rules"), focus ~= nil and focus.button == "rules")
-        button(L.buttons.new, _("New game"), focus ~= nil and focus.button == "new")
+        button(L.buttons.new, self.room and _("Leave") or _("New game"), focus ~= nil and focus.button == "new")
         if self.keys then
             local hint = self:text(_("Left, Right: a pit · Press: sow · Down: the buttons · Back: close"), Font:getFace("smallinfofont", 9), W - L.margin * 2)
             hint:paintTo(bb, x + L.margin, y + L.hint_y)
@@ -323,8 +339,40 @@ local function pageClass()
         return true
     end
 
-    --- Sow from one of your pits; the computer answers.
+    -- (the game's news straight away, not waiting for the watcher's next answer)
+    function Page:fetch()
+        if not self.room then return end
+        Room().fetch(self.plugin, self.room, function(data) if data then self:news(data) end end)
+    end
+
+    --- The hub's news for the game: the other's moves (and yours, back), who joined, the end.
+    function Page:news(data)
+        if not self.room or self.closed then return end
+        local lines, loud = Room().take(self.plugin, self.room, data)
+        if #lines > 0 then
+            self.note = ""
+            -- (the last few: a turn that goes again can be several moves)
+            local from = math.max(1, #lines - 3)
+            self.lines = {}
+            for i = from, #lines do self.lines[#self.lines + 1] = lines[i] end
+        end
+        self:build()
+        UIManager:setDirty(self, loud and "flashui" or "ui")
+    end
+
+    --- Sow from one of your pits; the computer answers (or, in a room, it goes to the hub).
     function Page:sow(pit)
+        if self.room then
+            self.note = _("Sowing…")
+            self:redraw()
+            Room().sow(self.plugin, self.room, pit, function(note)
+                if self.closed then return end
+                if note then self.note = note end
+                self:fetch()
+                self:redraw()
+            end)
+            return true
+        end
         local Ma = M()
         local g = select(2, Ma.state(self.plugin))
         local out, why = Ma.play(self.plugin, pit)
@@ -343,7 +391,29 @@ local function pageClass()
         return true
     end
 
+    --- Leave a game with someone: keep it for later, or give up.
+    function Page:leave()
+        if Room().view(self.room).over or #self.room.players < 2 then return self:onMaClose() end
+        local ButtonDialog = require("ui/widget/buttondialog")
+        local dialog
+        dialog = ButtonDialog:new{ title = _("Leave the game?"), title_align = "center", buttons = {
+            { { text = _("Keep it for later"), callback = function() UIManager:close(dialog); self:onMaClose() end } },
+            { { text = _("Give up"), callback = function()
+                UIManager:close(dialog)
+                Room().resign(self.plugin, self.room, function(note)
+                    if self.closed then return end
+                    if note and note ~= "" then self.note = note; return self:redraw() end
+                    self:fetch()
+                end)
+            end } },
+            { { text = _("Cancel"), callback = function() UIManager:close(dialog) end } },
+        } }
+        UIManager:show(dialog)
+        return true
+    end
+
     function Page:newGame()
+        if self.room then return self:leave() end
         local opening = select(3, M().deal(self.plugin))
         self.note, self.focus = "", 1
         self.lines = { #opening == 0 and _("A new game. You begin.") or _("A new game. The computer began.") }
@@ -418,6 +488,7 @@ local function pageClass()
 
     function Page:onCloseWidget()
         self.closed = true
+        if self.watcher then self.watcher:stop() end
         self:freeWidgets()
         if Screen_.instance == self then Screen_.instance = nil end
         pcall(function() self.plugin:save() end)
@@ -430,10 +501,16 @@ end
 --- Open the mancala board. opts.on_close: called when it closes (the game board draws itself again).
 function Screen_.show(plugin, opts)
     if Screen_.instance and not Screen_.instance.closed then return Screen_.instance end
-    local self = pageClass():new{ plugin = plugin, on_close = opts and opts.on_close }
+    local room = opts and opts.room
+    if room then Room().reset(room) end -- (the game played again from its first event)
+    local self = pageClass():new{ plugin = plugin, on_close = opts and opts.on_close, room = room }
     Screen_.instance = self
     UIManager:show(self)
-    require("gzreader_log").info("game board: mancala opened")
+    if room then
+        self.watcher = HG().watch(plugin, room.id, 0, function(data) self:news(data) end)
+        if require("gzreader_async").sync then self.watcher:tick(0) end
+    end
+    require("gzreader_log").info("game board: mancala opened", room and ("(game " .. room.id .. ")") or "")
     return self
 end
 

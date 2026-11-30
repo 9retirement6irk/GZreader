@@ -373,6 +373,41 @@ function Screen_.askContinue(kind, theme, on_continue, on_new)
     return dialog
 end
 
+-- (the games that can be played with people on a hub: their room module, and what the choice says)
+Screen_.HUB_GAMES = {
+    bingo = { room = "gzreader_bingoroom", screen = "gzreader_bingoscreen", title = _("Bingo"),
+        people = _("Play with people on your hub"), alone = _("Play on my own") },
+    mancala = { room = "gzreader_mancalaroom", screen = "gzreader_mancalascreen", title = _("Mancala"),
+        people = _("Play someone on your hub"), alone = _("Play the computer") },
+}
+
+--- A game that can be played with people, on a device joined to a hub: on
+--- your own (on_alone()), or with people on the hub (on_room(room)); the
+--- game you're in first.
+function Screen_.askHub(plugin, kind, on_alone, on_room)
+    local ButtonDialog = require("ui/widget/buttondialog")
+    local spec = Screen_.HUB_GAMES[kind]
+    local Room = require(spec.room)
+    local dialog
+    local function row(text, fn)
+        return { { text = text, callback = function() UIManager:close(dialog); fn() end } }
+    end
+    local buttons = {}
+    local kept = Room.kept(plugin)
+    if type(kept) == "table" and tonumber(kept.id) then
+        buttons[#buttons + 1] = row(_("Back to your game"), function() Room.open(plugin, tonumber(kept.id), false, on_room) end)
+    end
+    buttons[#buttons + 1] = row(spec.people, function() Room.choose(plugin, on_room) end)
+    buttons[#buttons + 1] = row(spec.alone, on_alone)
+    buttons[#buttons + 1] = row(_("Cancel"), function() end)
+    dialog = ButtonDialog:new{ title = spec.title, title_align = "center", buttons = buttons }
+    UIManager:show(dialog)
+    return dialog
+end
+
+--- (Bingo's, as it was first called)
+function Screen_.askBingo(plugin, on_alone, on_room) return Screen_.askHub(plugin, "bingo", on_alone, on_room) end
+
 ---------------------------------------------------------------- the board
 
 local Page
@@ -867,6 +902,18 @@ local function pageClass()
     --- A theme chosen and nothing begun: straight in. None, or finished: a
     --- new game (a word game asks for its theme).
     function Page:play(kind)
+        -- (Bingo or Mancala on a device that's joined to a hub: on your own, or with people on the hub?)
+        local spec = Screen_.HUB_GAMES[kind]
+        if spec and not self.alone and require("gzreader_hubgames").available(self.plugin) then
+            self.asking = Screen_.askHub(self.plugin, kind, function()
+                self.alone = true
+                self:play(kind)
+                self.alone = nil
+            end, function(room)
+                require(spec.screen).show(self.plugin, { room = room, on_close = function() if not self.closed then self:rebuild() end end })
+            end)
+            return true
+        end
         local how, theme = Screen_.standing(self.plugin, kind)
         if how == "started" then
             self.asking = Screen_.askContinue(kind, theme, function() self:continue(kind) end, function() self:newGame(kind) end)

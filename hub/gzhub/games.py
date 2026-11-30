@@ -6,7 +6,14 @@ shared and puts it in order:
 - each person's game totals (played, wins, bests), sent by their devices;
 - short messages between people on the hub;
 - games: who plays, a numbered list of events (moves, calls, claims, chat),
-  whose turn it is, and when it's over.
+  whose turn it is, and when it's over;
+- the luck, so that no player's device decides it: every game gets a seed
+  of the hub's (`hub_seed`, handed to every player alike, for whatever is
+  dealt at the start), and a game made with a deck (`setup.deck`: a size,
+  or a list of items) has it shuffled by the hub and kept here, unseen. A
+  player asks the hub to draw (`draw`): the hub takes the next items off
+  the deck and puts them on the game's list as a `draw` event. Bingo's
+  caller is this.
 
 A device acts for its person. For a game with turns the hub lets only the
 person whose turn it is move, and only on top of the newest event (two
@@ -19,6 +26,7 @@ has to hand them out) and never logged.
 """
 import json
 import re
+import secrets
 import threading
 import time
 
@@ -32,6 +40,9 @@ MAX_OPEN_GAMES = 40       # a person's games that aren't over
 MAX_WAIT = 25             # seconds a request is held
 MAX_WAITERS = 64          # held requests at once (each is a thread)
 KEEP_OVER = 14 * 86400    # a finished game is listed this long
+MAX_DECK = 500            # items in a game's deck
+DRAW_WHO = ("any", "creator", "turn")  # who may ask the hub to draw (setup.draw; "any" unless set)
+RESERVED = ("draw", "join")  # event kinds only the hub puts on a list
 STAT_GAMES = 60
 STAT_FIELDS = 16
 
@@ -121,9 +132,19 @@ class Games:
         row = self.db.one("SELECT * FROM games WHERE id = ?", (game_id,))
         if not row:
             return None
+        secret = self.db.one("SELECT seed, deck FROM game_secrets WHERE game_id = ?", (game_id,))
         return {"id": row["id"], "kind": row["kind"], "state": row["state"], "open": bool(row["open"]), "by": row["created_by"],
                 "players": self.players(game_id), "turn": row["turn"], "seq": row["seq"], "setup": json.loads(row["setup"]),
-                "result": json.loads(row["result"]) if row["result"] else None, "created": row["created_at"], "updated": row["updated_at"]}
+                "result": json.loads(row["result"]) if row["result"] else None, "created": row["created_at"], "updated": row["updated_at"],
+                "hub_seed": secret["seed"] if secret else None,
+                "deck_left": len(json.loads(secret["deck"])) if secret and secret["deck"] else None,
+                "seats": self.seats(json.loads(row["setup"]))}
+
+    @staticmethod
+    def seats(setup):
+        """How many may play: `setup.seats` (2 to MAX_PLAYERS), or MAX_PLAYERS."""
+        n = setup.get("seats") if isinstance(setup, dict) else None
+        return n if isinstance(n, int) and not isinstance(n, bool) and 2 <= n <= MAX_PLAYERS else MAX_PLAYERS
 
     def create(self, user_id, kind, players, setup, turn=None, open_=False):
         """A new game. Returns (game, None) or (None, why)."""
@@ -136,10 +157,15 @@ class Games:
         for other in players if isinstance(players, list) else []:
             if isinstance(other, int) and not isinstance(other, bool) and other not in seats:
                 seats.append(other)
-        if len(seats) > MAX_PLAYERS or any(not self.db.user(seat) for seat in seats):
+        if isinstance(setup, dict) and "seats" in setup and self.seats(setup) != setup["seats"]:
+            return None, "bad_setup"
+        if len(seats) > self.seats(setup) or any(not self.db.user(seat) for seat in seats):
             return None, "bad_players"
         if turn is not None and turn not in seats:
             return None, "bad_turn"
+        deck, why = self.deck_of(setup)
+        if why:
+            return None, why
         with self.db.lock:
             mine = self.db.one("SELECT COUNT(*) AS n FROM games JOIN game_players ON game_id = id WHERE user_id = ? AND state != 'over'", (user_id,))["n"]
             if mine >= MAX_OPEN_GAMES:
@@ -149,7 +175,61 @@ class Games:
                               (kind, 1 if open_ else 0, user_id, now, now, turn, setup_text))
             for seat, player in enumerate(seats):
                 self.db.run("INSERT INTO game_players (game_id, user_id, seat) VALUES (?, ?, ?)", (cur.lastrowid, player, seat))
+            self.db.run("INSERT INTO game_secrets (game_id, seed, deck) VALUES (?, ?, ?)",
+                        (cur.lastrowid, secrets.randbelow(2 ** 31 - 1) + 1, json.dumps(deck) if deck is not None else None))
             return self.game(cur.lastrowid), None
+
+    @staticmethod
+    def deck_of(setup):
+        """The deck a game's setup asks for, shuffled: (list or None, None) or (None, why).
+        `deck: {size: n}` is the numbers 1..n; `deck: {items: [...]}` those items (numbers or short texts)."""
+        spec = setup.get("deck") if isinstance(setup, dict) else None
+        draw = setup.get("draw", "any") if isinstance(setup, dict) else "any"
+        if draw not in DRAW_WHO:
+            return None, "bad_setup"
+        if spec is None:
+            return None, None
+        if not isinstance(spec, dict):
+            return None, "bad_setup"
+        size, items = spec.get("size"), spec.get("items")
+        if isinstance(size, int) and not isinstance(size, bool) and 1 <= size <= MAX_DECK and items is None:
+            deck = list(range(1, size + 1))
+        elif isinstance(items, list) and 1 <= len(items) <= MAX_DECK and size is None and all(
+                (isinstance(i, int) and not isinstance(i, bool)) or (isinstance(i, str) and 0 < len(i) <= 24) for i in items):
+            deck = list(items)
+        else:
+            return None, "bad_setup"
+        secrets.SystemRandom().shuffle(deck)
+        return deck, None
+
+    def draw(self, game_id, user_id, count=1, after=None):
+        """Take `count` items off a game's deck, as a `draw` event on its list.
+        Returns ((seq, items, left), None) or (None, why[, seq])."""
+        if not (isinstance(count, int) and not isinstance(count, bool) and 1 <= count <= MAX_DECK):
+            return None, "bad_request"
+        with self.db.lock:
+            game = self.game(game_id)
+            if not game or user_id not in game["players"]:
+                return None, "not_found"
+            if game["state"] == "over":
+                return None, "over"
+            who = game["setup"].get("draw", "any")
+            if (who == "creator" and user_id != game["by"]) or (who == "turn" and game["turn"] is not None and user_id != game["turn"]):
+                return None, "not_yours"
+            if after is not None and after != game["seq"]:
+                return None, "stale", game["seq"]
+            secret = self.db.one("SELECT deck FROM game_secrets WHERE game_id = ?", (game_id,))
+            deck = json.loads(secret["deck"]) if secret and secret["deck"] else None
+            if deck is None:
+                return None, "no_deck"
+            if not deck:
+                return None, "empty"
+            items, rest = deck[:count], deck[count:]
+            self.db.run("UPDATE game_secrets SET deck = ? WHERE game_id = ?", (json.dumps(rest), game_id))
+            seq, why = self.add_event(game_id, user_id, None, "draw", {"items": items, "left": len(rest)}, hub=True)
+            if seq is None:
+                return None, why
+            return (seq, items, len(rest)), None
 
     def may_see(self, game, user_id):
         return bool(game) and (user_id in game["players"] or game["open"])
@@ -174,15 +254,16 @@ class Games:
             if not game or not game["open"] or game["state"] == "over":
                 return None, "not_found"
             if user_id not in game["players"]:
-                if len(game["players"]) >= MAX_PLAYERS:
+                if len(game["players"]) >= game["seats"]:
                     return None, "full"
                 self.db.run("INSERT INTO game_players (game_id, user_id, seat) VALUES (?, ?, ?)", (game_id, user_id, len(game["players"])))
-                self.add_event(game_id, user_id, None, "join", {})
+                self.add_event(game_id, user_id, None, "join", {}, hub=True)
             return self.game(game_id), None
 
-    def add_event(self, game_id, user_id, after, kind, body, turn=None, over=None, set_turn=False):
-        """Put an event on a game's list. Returns (seq, None) or (None, why[, seq])."""
-        if not (isinstance(kind, str) and NAME.fullmatch(kind)):
+    def add_event(self, game_id, user_id, after, kind, body, turn=None, over=None, set_turn=False, hub=False):
+        """Put an event on a game's list. Returns (seq, None) or (None, why[, seq]).
+        A device can't put the hub's own kinds (RESERVED) on a list: a ball "drawn" by a player isn't the hub's."""
+        if not (isinstance(kind, str) and NAME.fullmatch(kind)) or (kind in RESERVED and not hub):
             return None, "bad_kind"
         body_text = packed(body if body is not None else {}, BODY_LIMIT)
         result_text = packed(over, BODY_LIMIT) if over is not None else None

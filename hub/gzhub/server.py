@@ -759,7 +759,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             return value if isinstance(value, int) and not isinstance(value, bool) else (int(value) if isinstance(value, str) and value.isdigit() else default)
 
         def refuse(why):
-            return self.json(404 if why == "not_found" else 409 if why in ("over", "not_your_turn", "stale", "full", "too_many") else 400, {"error": why})
+            return self.json(404 if why == "not_found" else 409 if why in ("over", "not_your_turn", "stale", "full", "too_many", "not_yours", "empty") else 400, {"error": why})
 
         if path == "/api/v1/people" and get:
             return self.json(200, {"me": me, "people": g.people()})
@@ -776,7 +776,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                 return self.json(200, {"me": me, "games": g.mine(me)})
             game, why = g.create(me, data.get("kind"), data.get("players"), data.get("setup"), data.get("turn"), data.get("open") is True)
             return self.json(200, {"game": game}) if game else refuse(why)
-        match = re.fullmatch(r"/api/v1/games/(\d+)(/events|/join)?", path)
+        match = re.fullmatch(r"/api/v1/games/(\d+)(/events|/join|/draw)?", path)
         if not match:
             return self.json(404, {"error": "not_found"})
         game_id, part = int(match.group(1)), match.group(2)
@@ -796,6 +796,16 @@ class RequestHandler(BaseHTTPRequestHandler):
                 game = g.game(game_id)
             return self.json(200, {"seq": game["seq"], "turn": game["turn"], "state": game["state"], "result": game["result"],
                                    "players": game["players"], "events": g.events(game_id, after)})
+        if part == "/draw" and not get:
+            after = data.get("after")
+            drawn = g.draw(game_id, me, number(data.get("count"), 1) if "count" in data else 1,
+                           after if isinstance(after, int) and not isinstance(after, bool) else None)
+            if drawn[0] is None:
+                if drawn[1] == "stale":
+                    return self.json(409, {"error": "stale", "seq": drawn[2]})
+                return refuse(drawn[1])
+            seq, items, left = drawn[0]
+            return self.json(200, {"seq": seq, "items": items, "left": left})
         if part == "/events" and not get:
             seq, why = g.add_event(game_id, me, data.get("after"), data.get("kind"), data.get("body"),
                                    turn=data.get("turn"), over=data.get("over"), set_turn="turn" in data)

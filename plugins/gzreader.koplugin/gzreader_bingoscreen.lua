@@ -12,6 +12,12 @@ and two buttons: Call the next ball, New game.
 
 A square whose number hasn't been called can't be daubed (a line says so).
 Five in a line: BINGO, with how many calls it took and your best.
+
+With people on the device hub (opts.room: gzreader_bingoroom.lua) the hall
+is a room's: the hub draws the balls (anyone in the room presses Call),
+your card comes from the room's seed, a line is claimed for everyone to
+check, and Leave takes the place of New game (the room stays; you can come
+back to it). The room's news comes from the hub while the hall is open.
 ]]
 
 local Blitbuffer = require("ffi/blitbuffer")
@@ -24,6 +30,8 @@ local T = require("ffi/util").template
 
 local Screen_ = { instance = nil }
 local function B() return require("gzreader_bingo") end
+local function Room() return require("gzreader_bingoroom") end
+local function HG() return require("gzreader_hubgames") end
 
 --- What the hall says under the ball: { count, earlier, note }.
 function Screen_.lines(b, note)
@@ -131,11 +139,27 @@ local function pageClass()
         return L.grid.x + ((sq - 1) % 5) * L.cell, L.grid.y + math.floor((sq - 1) / 5) * L.cell
     end
 
+    --- What's drawn, from the game on your own or the room's.
+    function Page:view()
+        local Bingo = B()
+        if self.room then
+            local r = self.room
+            local lines = Room().lines(r)
+            return { card = r.card, marks = r.marks, called = r.calls, won = r.winner ~= nil, banner = lines.banner,
+                lines = { count = lines.count, earlier = lines.earlier, note = self.note or "" },
+                can_call = not r.winner and r.state ~= "over" and #r.calls < Bingo.BALLS and not r.drawing, second = _("Leave") }
+        end
+        local b = Bingo.state(self.plugin)
+        return { card = b.card, marks = b.marks, called = Bingo.calledBalls(b), won = b.won, banner = T(_("Game %1 · won %2"), b.played or 1, b.wins or 0),
+            lines = Screen_.lines(b, self.note), can_call = not b.won and b.called < Bingo.BALLS, second = _("New game") }
+    end
+
     function Page:paintTo(bb, x, y)
         self.dimen.x, self.dimen.y = x, y
         self:freeWidgets()
         local Bingo = B()
-        local b = Bingo.state(self.plugin)
+        local v = self:view()
+        local b = { card = v.card, marks = v.marks, won = v.won }
         local L = self.L
         local W, H = self.dimen.w, self.dimen.h
         local black, white = Blitbuffer.COLOR_BLACK, Blitbuffer.COLOR_WHITE
@@ -145,7 +169,7 @@ local function pageClass()
         bb:paintRect(x, y, W, banner_h, black)
         local title = self:text(_("BINGO"), Font:getFace("smallinfofontbold", 16), W - S(80), white)
         title:paintTo(bb, x + L.margin, y + math.floor((banner_h - title:getSize().h) / 2))
-        local games = self:text(T(_("Game %1 · won %2"), b.played or 1, b.wins or 0), Font:getFace("smallinfofont", 10), W - S(160), white)
+        local games = self:text(v.banner, Font:getFace("smallinfofont", 10), W - S(160) - title:getSize().w, white)
         games:paintTo(bb, x + L.margin + title:getSize().w + S(14), y + math.floor((banner_h - games:getSize().h) / 2))
         if self.touch then
             local d = S(30)
@@ -159,7 +183,7 @@ local function pageClass()
             end
         end
         -- the caller's ball
-        local called = Bingo.calledBalls(b)
+        local called = v.called
         local last = called[#called]
         local ball = L.ball
         local r = math.floor(ball.d / 2)
@@ -181,7 +205,7 @@ local function pageClass()
             q:paintTo(bb, bx - math.floor(q:getSize().w / 2), by - math.floor(q:getSize().h / 2))
         end
         -- what the caller says
-        local lines = Screen_.lines(b, self.note)
+        local lines = v.lines
         local tx, ty = x + L.text.x, y + L.text.y + S(6)
         local count = self:text(lines.count, Font:getFace("smallinfofontbold", b.won and 13 or 14), L.text.w)
         count:paintTo(bb, tx, ty)
@@ -228,10 +252,9 @@ local function pageClass()
             local l = self:text(label, Font:getFace("smallinfofontbold", 13), t.w - S(16), white)
             l:paintTo(bb, x + t.x + math.floor((t.w - l:getSize().w) / 2), y + t.y + math.floor((t.h - l:getSize().h) / 2))
         end
-        local can_call = not b.won and b.called < Bingo.BALLS
         local call_label = Device:hasKeyboard() and _("Call the next ball (N)") or _("Call the next ball")
-        button(L.buttons.call, call_label, can_call, self.focus == 26 and not self.touch)
-        button(L.buttons.new, _("New game"), true, self.focus == 27 and not self.touch)
+        button(L.buttons.call, call_label, v.can_call, self.focus == 26 and not self.touch)
+        button(L.buttons.new, v.second, true, self.focus == 27 and not self.touch)
     end
 
     function Page:redraw()
@@ -239,8 +262,35 @@ local function pageClass()
         return true
     end
 
+    -- (the room's news straight away, not waiting for the watcher's next answer)
+    function Page:fetch()
+        if not self.room then return end
+        Room().fetch(self.plugin, self.room, function(data) if data then self:news(data) end end)
+    end
+
+    --- The hub's news for the room.
+    function Page:news(data)
+        if not self.room or self.closed then return end
+        local note, loud = Room().take(self.plugin, self.room, data)
+        if note then self.note = note end
+        UIManager:setDirty(self, loud and "flashui" or "ui")
+    end
+
     function Page:call()
         local Bingo = B()
+        if self.room then
+            local r = self.room
+            if r.drawing or r.winner or r.state == "over" then return true end
+            self.note = _("Calling…")
+            self:redraw()
+            Room().callNext(self.plugin, r, function(note)
+                if self.closed then return end
+                if note then self.note = note end
+                self:fetch()
+                self:redraw()
+            end)
+            return true
+        end
         local n = Bingo.call(self.plugin)
         local b = Bingo.state(self.plugin)
         if n then
@@ -255,6 +305,10 @@ local function pageClass()
 
     function Page:daub(sq)
         local Bingo = B()
+        if self.room then
+            self.note = Room().daubAndClaim(self.plugin, self.room, sq, function() if not self.closed then self:fetch() end end)
+            return self:redraw()
+        end
         local b = Bingo.state(self.plugin)
         local what, new = Bingo.daub(self.plugin, sq)
         if what == "not called" then
@@ -273,6 +327,7 @@ local function pageClass()
     end
 
     function Page:newGame()
+        if self.room then return self:onBgClose() end -- (Leave: the room stays, to come back to)
         B().deal(self.plugin)
         self.note = ""
         self.focus = 26
@@ -338,6 +393,7 @@ local function pageClass()
 
     function Page:onCloseWidget()
         self.closed = true
+        if self.watcher then self.watcher:stop() end
         self:freeWidgets()
         if Screen_.instance == self then Screen_.instance = nil end
         pcall(function() self.plugin:save() end)
@@ -350,10 +406,17 @@ end
 --- Open the bingo hall. opts.on_close: called when it closes (the board draws itself again).
 function Screen_.show(plugin, opts)
     if Screen_.instance and not Screen_.instance.closed then return Screen_.instance end
-    local self = pageClass():new{ plugin = plugin, on_close = opts and opts.on_close }
+    local room = opts and opts.room
+    local self = pageClass():new{ plugin = plugin, on_close = opts and opts.on_close, room = room }
     Screen_.instance = self
     UIManager:show(self)
-    require("gzreader_log").info("game board: bingo opened")
+    if room then
+        -- (from the room's first event: the balls, who joined and the claims, in the hub's order)
+        room.seq, room.calls = 0, {}
+        self.watcher = HG().watch(plugin, room.id, 0, function(data) self:news(data) end)
+        if require("gzreader_async").sync then self.watcher:tick(0) end
+    end
+    require("gzreader_log").info("game board: bingo opened", room and ("(room " .. room.id .. ")") or "")
     return self
 end
 

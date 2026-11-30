@@ -62,6 +62,18 @@ The two-row sowing game (Kalah), against the computer. Your pits are the bottom 
 3. **Last stone in an empty pit of yours**: you capture it and the stones facing it.
 4. The game ends when one side's pits are empty. Most stones in the store wins.
 
+## Playing with people on your hub
+
+On a device joined to a [Device hub](Device-Hub), **Bingo** and **Mancala** ask how you want to play: on your own, or with people on your hub.
+
+- **Start a game**, or pick someone's from the list to join it. Your own games going on are listed first.
+- **Bingo**: everyone has their own card. Anyone can **Call the next ball**; the hub draws it, so nobody knows what's coming. Mark your card as usual: the first to complete a line wins, and every device checks it.
+- **Mancala**: a game for two. Whoever starts it goes first. Each of you sees your own pits along the bottom. When it's the other person's turn, their moves show up on your board as they make them.
+- **Leave** closes the board and keeps the game: **Back to your game** opens it again. In Mancala, Leave can also **give up**.
+- A win goes in your history and achievements like any other.
+
+The board needs Wi‑Fi while it's open. Both devices need a GZreader with the same game rules; if one is older, it says which to update.
+
 ## On a colour Kindle
 
 The games are in colour: Mosaic's tiles, Bingo's counters, the crossword's highlighted word, the scramble and the maze. Colour is never the only way to tell things apart.

@@ -1198,6 +1198,77 @@ class GameServer(HubCase):
         self.assertEqual(self.call("sam", "/api/v1/games")[1]["games"], [])  # (over: no longer offered to join)
         self.assertEqual(self.hub.games.waiting, 0)
 
+    def test_the_hub_draws(self):
+        """The luck is the hub's: a seed it hands to every player alike, and a deck it shuffles, keeps and draws from."""
+        will, maya, sam = self.ids["will"], self.ids["maya"], self.ids["sam"]
+        room = self.call("will", "/api/v1/games", {"kind": "bingo", "open": True, "setup": {"rules": 1, "deck": {"size": 75}}})[1]["game"]
+        path = "/api/v1/games/%d" % room["id"]
+        self.assertTrue(isinstance(room["hub_seed"], int) and room["hub_seed"] > 0)
+        self.assertEqual((room["deck_left"], room["setup"]), (75, {"deck": {"size": 75}, "rules": 1}))
+        self.call("maya", path + "/join", {"join": True})
+        self.assertEqual(self.call("maya", path)[1]["game"]["hub_seed"], room["hub_seed"])  # (the same seed for everyone)
+        # a player asks; the hub draws and puts it on the list for everyone
+        status, first = self.call("maya", path + "/draw", {})
+        self.assertEqual((status, first["seq"], len(first["items"]), first["left"]), (200, 2, 1, 74))
+        events = self.call("will", path + "/events?after=1")[1]["events"]
+        self.assertEqual([(e["kind"], e["by"], e["body"]) for e in events], [("draw", maya, {"items": first["items"], "left": 74})])
+        # two asking at once on the same list: one draw only
+        self.assertEqual(self.call("will", path + "/draw", {"after": 1}), (409, {"error": "stale", "seq": 2}))
+        self.assertEqual(self.call("will", path + "/draw", {"after": 2})[0], 200)
+        # a device can't put a ball (or a join) on the list itself, nor can someone who isn't playing draw
+        self.assertEqual(self.call("will", path + "/events", {"kind": "draw", "body": {"items": [1]}}), (400, {"error": "bad_kind"}))
+        self.assertEqual(self.call("will", path + "/events", {"kind": "join", "body": {}}), (400, {"error": "bad_kind"}))
+        self.assertEqual(self.call("sam", path + "/draw", {})[0], 404)
+        # the whole cage: every number once, in no order a device knew beforehand; then it's empty
+        rest = self.call("will", path + "/draw", {"count": 73})[1]
+        self.assertEqual(rest["left"], 0)
+        drawn = [i for e in self.call("will", path + "/events")[1]["events"] if e["kind"] == "draw" for i in e["body"]["items"]]
+        self.assertEqual(sorted(drawn), list(range(1, 76)))
+        self.assertNotEqual(drawn, list(range(1, 76)))
+        self.assertEqual(self.call("will", path + "/draw", {}), (409, {"error": "empty"}))
+        self.assertEqual(self.call("will", path)[1]["game"]["deck_left"], 0)
+        self.assertNotIn("deck", json.dumps(self.call("will", path)[1]["game"]).replace('"deck": {"size": 75}', "").replace('"deck_left"', ""))
+        # who may draw; a list of items; bad decks; a game without one
+        mine = self.call("will", "/api/v1/games", {"kind": "tiles", "players": [maya], "turn": maya,
+                                                     "setup": {"deck": {"items": ["red", "blue", "red", 7]}, "draw": "turn"}})[1]["game"]
+        self.assertEqual(self.call("will", "/api/v1/games/%d/draw" % mine["id"], {}), (409, {"error": "not_yours"}))
+        self.assertEqual(sorted(map(str, self.call("maya", "/api/v1/games/%d/draw" % mine["id"], {"count": 4})[1]["items"])), ["7", "blue", "red", "red"])
+        host = self.call("will", "/api/v1/games", {"kind": "bingo", "players": [maya], "setup": {"deck": {"size": 3}, "draw": "creator"}})[1]["game"]
+        self.assertEqual(self.call("maya", "/api/v1/games/%d/draw" % host["id"], {}), (409, {"error": "not_yours"}))
+        self.assertEqual(self.call("will", "/api/v1/games/%d/draw" % host["id"], {})[0], 200)
+        for bad in ({"deck": {"size": 0}}, {"deck": {"size": 501}}, {"deck": {"items": []}}, {"deck": {"items": [[1]]}},
+                    {"deck": {"size": 3, "items": [1]}}, {"deck": 75}, {"draw": "anyone"}, {"deck": {"items": ["x" * 30]}}):
+            self.assertEqual(self.call("will", "/api/v1/games", {"kind": "bingo", "setup": bad}), (400, {"error": "bad_setup"}), bad)
+        plain = self.call("will", "/api/v1/games", {"kind": "mancala", "players": [maya]})[1]["game"]
+        self.assertEqual((plain["deck_left"], plain["hub_seed"] > 0), (None, True))
+        self.assertEqual(self.call("will", "/api/v1/games/%d/draw" % plain["id"], {}), (400, {"error": "no_deck"}))
+        self.assertEqual(self.call("will", "/api/v1/games/%d/draw" % plain["id"], {"count": 0}), (400, {"error": "bad_request"}))
+        # over: no more draws
+        self.call("will", path + "/events", {"kind": "end", "body": {}, "over": {"winner": will}})
+        self.assertEqual(self.call("will", path + "/draw", {}), (409, {"error": "over"}))
+
+    def test_a_room_for_two(self):
+        """setup.seats: a room that fills up (Mancala's two)."""
+        will, maya = self.ids["will"], self.ids["maya"]
+        room = self.call("will", "/api/v1/games", {"kind": "mancala", "open": True, "turn": will, "setup": {"rules": 1, "seats": 2}})[1]["game"]
+        self.assertEqual(room["seats"], 2)
+        path = "/api/v1/games/%d" % room["id"]
+        self.assertEqual(self.call("maya", path + "/join", {"join": True})[0], 200)
+        self.assertEqual(self.call("sam", path + "/join", {"join": True}), (409, {"error": "full"}))
+        self.assertEqual(self.call("maya", path + "/join", {"join": True})[0], 200)  # (already in: fine)
+        self.assertEqual([g["seats"] for g in self.call("sam", "/api/v1/games")[1]["games"] if g["id"] == room["id"]], [2])
+        for bad in (1, 13, "2", True):
+            self.assertEqual(self.call("will", "/api/v1/games", {"kind": "mancala", "setup": {"seats": bad}}), (400, {"error": "bad_setup"}), bad)
+        self.assertEqual(self.call("will", "/api/v1/games", {"kind": "mancala", "players": [maya, self.ids["sam"]], "setup": {"seats": 2}}),
+                         (400, {"error": "bad_players"}))
+        self.assertEqual(self.call("will", "/api/v1/games", {"kind": "bingo"})[1]["game"]["seats"], 12)
+        # moves in turn; the last one ends it
+        self.assertEqual(self.call("maya", path + "/events", {"kind": "move", "after": 1, "body": {"pit": 8}, "turn": will}), (409, {"error": "not_your_turn"}))
+        self.assertEqual(self.call("will", path + "/events", {"kind": "move", "after": 1, "body": {"pit": 3}, "turn": will})[0], 200)
+        self.assertEqual(self.call("will", path + "/events", {"kind": "move", "after": 2, "body": {"pit": 1}, "turn": maya})[0], 200)
+        self.assertEqual(self.call("maya", path + "/events", {"kind": "resign", "body": {"pit": 0}, "over": {"winner": will, "resigned": maya}})[0], 200)
+        self.assertEqual(self.call("will", path)[1]["game"]["result"], {"winner": will, "resigned": maya})
+
     def test_gone_with_the_person(self):
         will, maya = self.ids["will"], self.ids["maya"]
         game = self.call("will", "/api/v1/games", {"kind": "words", "players": [maya], "turn": maya})[1]["game"]
