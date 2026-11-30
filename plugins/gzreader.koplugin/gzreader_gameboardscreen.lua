@@ -550,6 +550,36 @@ function Screen_.askBingo(plugin, on_alone, on_room) return Screen_.askHub(plugi
 
 local Page
 
+--- A trophy cup in a box `w` × `h`: dark when won, an outline when not.
+function Screen_.trophy(bb, x, y, w, h, won)
+    local GC = require("gzreader_gamecolour")
+    -- (a cup won is gold on a colour screen)
+    local ink = won and Blitbuffer.COLOR_BLACK or Blitbuffer.gray(0.45)
+    local cw = math.floor(w * 0.56)
+    local cx = x + math.floor((w - cw) / 2)
+    local bowl_h = math.floor(h * 0.46)
+    local function bar(yy, ww, hh)
+        if won then GC.rect(bb, x + math.floor((w - ww) / 2), yy, ww, hh, GC.GOLD, Blitbuffer.COLOR_BLACK)
+        else bb:paintRect(x + math.floor((w - ww) / 2), yy, ww, hh, ink) end
+    end
+    if won then
+        for k = 0, bowl_h - 1 do
+            local ww = math.floor(cw * (1 - 0.45 * (k / bowl_h) ^ 2))
+            bar(y + k, ww, 1)
+        end
+    else
+        bb:paintBorder(cx, y, cw, bowl_h, math.max(1, math.floor(w / 24)), ink, math.floor(cw / 3))
+    end
+    -- handles
+    local hw = math.max(2, math.floor(w * 0.14))
+    GC.border(bb, cx - hw, y + math.floor(bowl_h * 0.12), hw + 1, math.floor(bowl_h * 0.5), math.max(1, math.floor(w / 28)), won and GC.GOLD or nil, ink)
+    GC.border(bb, cx + cw - 1, y + math.floor(bowl_h * 0.12), hw + 1, math.floor(bowl_h * 0.5), math.max(1, math.floor(w / 28)), won and GC.GOLD or nil, ink)
+    -- stem and base
+    bar(y + bowl_h, math.max(2, math.floor(w * 0.1)), math.floor(h * 0.24))
+    bar(y + bowl_h + math.floor(h * 0.24), math.floor(w * 0.42), math.max(2, math.floor(h * 0.08)))
+    bar(y + bowl_h + math.floor(h * 0.32), math.floor(w * 0.6), math.max(2, math.floor(h * 0.12)))
+end
+
 local function pageClass()
     if Page then return Page end
     local GestureRange = require("ui/gesturerange")
@@ -673,26 +703,44 @@ local function pageClass()
         local run_days = B.streak(stats.days, os.date("%Y-%m-%d"))
         label(_("TROPHIES AND SCORES"), T(_("%1 of %2 won"), an, #list))
         local cab_w = math.floor(room * 0.56)
-        local cab = { row = 3, x = margin, y = y, w = cab_w, h = math.max(S(80), bottom - y), trophies = list,
-            run = function() return self:viewer(_("Achievements"), B.achievementsText(plugin)) end }
-        cab.title = self:text(_("Achievements"), card_face, cab_w - S(20))
-        local card = { row = 3, x = margin + cab_w + gap, y = y, w = room - cab_w - gap, h = cab.h,
-            run = function() return self:viewer(_("History"), B.historyText(plugin)) end }
-        card.title = self:text(_("Score card"), card_face, card.w - S(30))
-        card.sum = self:text(T(_("%1 finished"), stats.total or 0) .. " · " .. (run_days == 1 and _("1 day running") or T(_("%1 days running"), run_days)),
-            note_face, card.w - S(30))
-        card.lines = {}
-        local line_face = Font:getFace("smallinfofont", 9)
-        local lh = self:text("Ag", line_face):getSize().h + S(6)
-        local room_lines = math.floor((card.h - card.title:getSize().h - card.sum:getSize().h - S(30)) / lh)
-        local history = B.store(plugin).history
-        for i = 1, math.min(#history, math.max(0, room_lines)) do
-            local h = history[i]
-            local when = os.date("%d %b", h.t):gsub("^0", "")
-            card.lines[i] = self:text(when .. "  " .. B.kindName(h.k) .. " · " .. (h.s or _("the paper")), line_face, card.w - S(36))
+        -- (the owner, 2026-11-30: the trophy cabinet and the score card, gzreader_trophyscreen.lua)
+        local function open(side) return function()
+            require("gzreader_trophyscreen").show(plugin, side, function() self:rebuild() end)
+            return true
+        end end
+        local cab = { row = 3, x = margin, y = y, w = cab_w, h = math.max(S(80), bottom - y), trophies = list, run = open("trophies") }
+        cab.title = self:text(_("Trophy cabinet"), face("NotoSerif-Bold.ttf", 11, "smallinfofontbold"), cab_w - S(60))
+        cab.count = self:text(T(_("%1 of %2"), an, #list), note_face, S(60))
+        local nu = B.nextUp(plugin)
+        cab.next = self:text(nu and T(_("Next up: %1"), nu.a.title) or (an == #list and _("Every trophy won!") or _("Next up: finish a puzzle")), card_face, cab_w - S(20))
+        cab.next_frac = nu and nu.have / nu.need or nil
+        cab.next_note = nu and self:text(T(_("%1 of %2"), nu.have, nu.need), note_face, cab_w - S(20)) or nil
+        local newest
+        for _i, t in ipairs(list) do if t.at and (not newest or t.at > newest.at) then newest = t end end
+        cab.newest = newest and self:text(T(_("Newest: %1 · %2"), newest.a.title, require("gzreader_trophyscreen").dayText(newest.at)), note_face, cab_w - S(20)) or nil
+        local card = { row = 3, x = margin + cab_w + gap, y = y, w = room - cab_w - gap, h = cab.h, run = open("scores") }
+        card.title = self:text(_("Score card"), face("NotoSerif-Bold.ttf", 11, "smallinfofontbold"), card.w - S(24))
+        card.big = self:text(tostring(run_days), Font:getFace("smallinfofontbold", 18))
+        card.sum = self:text((run_days == 1 and _("day running") or _("days running")) .. " · " .. T(_("%1 finished"), stats.total or 0),
+            note_face, card.w - S(30) - card.big:getSize().w)
+        -- this week, Monday first: a square a day, dark when something was finished
+        card.week = {}
+        local tm = os.date("*t")
+        local wd = (tm.wday + 5) % 7
+        local days = stats.days or {}
+        local letters = { _("M"), _("T"), _("W"), _("T"), _("F"), _("S"), _("S") }
+        for i = 0, 6 do
+            local t = os.time({ year = tm.year, month = tm.month, day = tm.day - wd + i, hour = 12 })
+            card.week[i + 1] = { n = days[os.date("%Y-%m-%d", t)], future = i > wd, letter = self:text(letters[i + 1], note_face) }
         end
-        if #history == 0 then card.lines[1] = self:text(_("Nothing finished yet."), line_face, card.w - S(36)) end
-        card.line_h = lh
+        -- under the week, the latest finishes (as many as fit, when painted)
+        card.lines = {}
+        local history = B.store(plugin).history
+        local line_face = Font:getFace("smallinfofont", 8)
+        for i = 1, math.min(#history, 6) do
+            local h = history[i]
+            card.lines[i] = self:text(require("gzreader_trophyscreen").dayText(h.t) .. "  " .. B.kindName(h.k) .. (h.s and (" · " .. h.s) or ""), line_face, card.w - S(20))
+        end
         self.cab, self.score = cab, card
         self.items[#self.items + 1] = cab
         self.items[#self.items + 1] = card
@@ -874,35 +922,7 @@ local function pageClass()
         end
     end
 
-    --- A trophy cup in a box `w` × `h`: dark when won, an outline when not.
-    local function trophy(bb, x, y, w, h, won)
-        local GC = require("gzreader_gamecolour")
-        -- (a cup won is gold on a colour screen)
-        local ink = won and Blitbuffer.COLOR_BLACK or shade(0.45)
-        local cw = math.floor(w * 0.56)
-        local cx = x + math.floor((w - cw) / 2)
-        local bowl_h = math.floor(h * 0.46)
-        local function bar(yy, ww, hh)
-            if won then GC.rect(bb, x + math.floor((w - ww) / 2), yy, ww, hh, GC.GOLD, Blitbuffer.COLOR_BLACK)
-            else bb:paintRect(x + math.floor((w - ww) / 2), yy, ww, hh, ink) end
-        end
-        if won then
-            for k = 0, bowl_h - 1 do
-                local ww = math.floor(cw * (1 - 0.45 * (k / bowl_h) ^ 2))
-                bar(y + k, ww, 1)
-            end
-        else
-            bb:paintBorder(cx, y, cw, bowl_h, math.max(1, math.floor(w / 24)), ink, math.floor(cw / 3))
-        end
-        -- handles
-        local hw = math.max(2, math.floor(w * 0.14))
-        GC.border(bb, cx - hw, y + math.floor(bowl_h * 0.12), hw + 1, math.floor(bowl_h * 0.5), math.max(1, math.floor(w / 28)), won and GC.GOLD or nil, ink)
-        GC.border(bb, cx + cw - 1, y + math.floor(bowl_h * 0.12), hw + 1, math.floor(bowl_h * 0.5), math.max(1, math.floor(w / 28)), won and GC.GOLD or nil, ink)
-        -- stem and base
-        bar(y + bowl_h, math.max(2, math.floor(w * 0.1)), math.floor(h * 0.24))
-        bar(y + bowl_h + math.floor(h * 0.24), math.floor(w * 0.42), math.max(2, math.floor(h * 0.08)))
-        bar(y + bowl_h + math.floor(h * 0.32), math.floor(w * 0.6), math.max(2, math.floor(h * 0.12)))
-    end
+    local trophy = function(...) return Screen_.trophy(...) end
 
     function Page:paintTo(bb, x, y)
         self.dimen.x, self.dimen.y = x, y
@@ -967,47 +987,65 @@ local function pageClass()
                 bb:lightenRect(x + c.x + S(6), y + c.y + S(6), c.w - sr * 2 - S(14), c.h - name_h - S(12), 0.5)
             end
         end
-        -- the trophy cabinet: glass-fronted shelves, a cup for every achievement
+        -- the trophy cabinet: the cups won standing on a shelf, the next one to win and how far
         local cab = self.cab
-        cardBox(bb, x + cab.x, y + cab.y, cab.w, cab.h, S(6), shade(0.6))
-        local ix, iy, iw, ih = x + cab.x + S(8), y + cab.y + S(8) + cab.title:getSize().h + S(6), cab.w - S(16), cab.h - S(16) - cab.title:getSize().h - S(6)
-        bb:paintRect(x + cab.x + S(8), y + cab.y + S(6), cab.w - S(16), cab.title:getSize().h + S(4), Blitbuffer.COLOR_WHITE)
-        cab.title:paintTo(bb, x + cab.x + math.floor((cab.w - cab.title:getSize().w) / 2), y + cab.y + S(8))
-        bb:paintRect(ix, iy, iw, ih, shade(0.1))
-        local n = #cab.trophies
-        local best_cols, best_size = 1, 0
-        for cols = 1, n do
-            local rows = math.ceil(n / cols)
-            local size = math.min(math.floor(iw / cols), math.floor(ih / rows))
-            if size > best_size then best_cols, best_size = cols, size end
+        cardBox(bb, x + cab.x, y + cab.y, cab.w, cab.h, S(8))
+        local cx0, cy0 = x + cab.x + S(10), y + cab.y + S(8)
+        cab.title:paintTo(bb, cx0, cy0)
+        cab.count:paintTo(bb, x + cab.x + cab.w - S(10) - cab.count:getSize().w, cy0 + cab.title:getSize().h - cab.count:getSize().h)
+        local below = cab.next:getSize().h + (cab.next_note and cab.next_note:getSize().h or 0) + (cab.newest and cab.newest:getSize().h or 0) + S(26)
+        local shelf_y = cy0 + cab.title:getSize().h + S(6)
+        local shelf_h = math.max(S(30), cab.h - (shelf_y - y - cab.y) - below)
+        local cup = math.min(shelf_h - S(10), math.floor((cab.w - S(20)) / 6))
+        local won_list = {}
+        for _i, t in ipairs(cab.trophies) do if t.at then won_list[#won_list + 1] = t end end
+        local fit = math.max(1, math.floor((cab.w - S(20)) / (cup + S(4))))
+        for i = 1, fit do
+            local t = won_list[i]
+            if t or i == #won_list + 1 then
+                trophy(bb, cx0 + (i - 1) * (cup + S(4)), shelf_y + shelf_h - cup - math.max(4, S(6)), cup, cup, t ~= nil)
+            end
         end
-        local cols, size = best_cols, best_size
-        local rows = math.ceil(n / cols)
-        local row_h = math.floor(ih / rows)
-        local ox = ix + math.floor((iw - cols * size) / 2)
-        for i, t in ipairs(cab.trophies) do
-            local col, row = (i - 1) % cols, math.floor((i - 1) / cols)
-            local ty2 = iy + row * row_h
-            trophy(bb, ox + col * size + math.floor(size * 0.12), ty2 + math.floor((row_h - size) / 2) + math.floor(size * 0.1), math.floor(size * 0.76), math.floor(size * 0.76), t.at ~= nil)
-            if col == 0 then bb:paintRect(ix, ty2 + row_h - math.max(2, S(3)), iw, math.max(2, S(3)), shade(0.6)) end
+        bb:paintRect(cx0 - S(4), shelf_y + shelf_h - math.max(4, S(6)), cab.w - S(12), math.max(4, S(6)), shade(0.65))
+        local ny = shelf_y + shelf_h + S(6)
+        cab.next:paintTo(bb, cx0, ny)
+        ny = ny + cab.next:getSize().h + S(4)
+        if cab.next_frac then
+            local bw, bh = cab.w - S(20), math.max(S(8), 6)
+            bb:paintRoundedRect(cx0, ny, bw, bh, Blitbuffer.COLOR_WHITE, math.floor(bh / 2))
+            if cab.next_frac > 0 then bb:paintRoundedRect(cx0, ny, math.max(bh, math.floor(bw * cab.next_frac)), bh, black, math.floor(bh / 2)) end
+            bb:paintBorder(cx0, ny, bw, bh, math.max(1, S(1)), black, math.floor(bh / 2))
+            ny = ny + bh + S(3)
         end
-        -- the score card: ruled paper, a margin line, the last finishes
+        if cab.next_note then cab.next_note:paintTo(bb, cx0, ny); ny = ny + cab.next_note:getSize().h end
+        if cab.newest and ny + cab.newest:getSize().h < y + cab.y + cab.h - S(4) then
+            cab.newest:paintTo(bb, cx0, y + cab.y + cab.h - S(6) - cab.newest:getSize().h)
+        end
+        -- the score card: the days running, big; this week as a square a day
         local sc = self.score
-        cardBox(bb, x + sc.x, y + sc.y, sc.w, sc.h, S(4))
-        local tx = x + sc.x + S(22)
+        cardBox(bb, x + sc.x, y + sc.y, sc.w, sc.h, S(8))
+        local tx = x + sc.x + S(10)
         sc.title:paintTo(bb, tx, y + sc.y + S(8))
-        local ly = y + sc.y + S(8) + sc.title:getSize().h
-        sc.sum:paintTo(bb, tx, ly)
-        ly = ly + sc.sum:getSize().h + S(10)
-        local red = require("gzreader_dailyscreen").ink(require("gzreader_dailyscreen").MAST_COLOR)
-        if red and bb.paintRectRGB32 then bb:paintRectRGB32(x + sc.x + S(14), y + sc.y + S(2), math.max(1, S(1)), sc.h - S(4), red)
-        else bb:paintRect(x + sc.x + S(14), y + sc.y + S(2), math.max(1, S(1)), sc.h - S(4), shade(0.5)) end
-        local k = 0
-        while ly + k * sc.line_h + sc.line_h < y + sc.y + sc.h - S(4) do
-            bb:paintRect(x + sc.x + S(4), ly + (k + 1) * sc.line_h - 1, sc.w - S(8), 1, shade(0.3))
-            local line = sc.lines[k + 1]
-            if line then line:paintTo(bb, tx, ly + k * sc.line_h + sc.line_h - line:getSize().h - S(3)) end
-            k = k + 1
+        local ly = y + sc.y + S(14) + sc.title:getSize().h
+        sc.big:paintTo(bb, tx, ly)
+        sc.sum:paintTo(bb, tx + sc.big:getSize().w + S(6), ly + sc.big:getSize().h - sc.sum:getSize().h - S(2))
+        ly = ly + sc.big:getSize().h + S(10)
+        local sg = S(4)
+        local wsq = math.floor((sc.w - S(20) - sg * 6) / 7)
+        local sh = math.min(wsq, math.max(S(14), y + sc.y + sc.h - ly - S(30)))
+        for i, d in ipairs(sc.week) do
+            local qx = tx + (i - 1) * (wsq + sg)
+            if d.n and d.n > 0 then bb:paintRoundedRect(qx, ly, wsq, sh, black, S(3))
+            elseif d.future then bb:paintBorder(qx, ly, wsq, sh, math.max(1, S(1)), shade(0.25), S(3))
+            else bb:paintBorder(qx, ly, wsq, sh, math.max(1, S(2)), shade(0.45), S(3)) end
+            d.letter:paintTo(bb, qx + math.floor((wsq - d.letter:getSize().w) / 2), ly + sh + S(3))
+        end
+        ly = ly + sh + S(6) + sc.week[1].letter:getSize().h + S(8)
+        for _i, l in ipairs(sc.lines) do
+            if ly + l:getSize().h > y + sc.y + sc.h - S(6) then break end
+            bb:paintRect(tx, ly + l:getSize().h + S(1), sc.w - S(20), 1, shade(0.3))
+            l:paintTo(bb, tx, ly)
+            ly = ly + l:getSize().h + S(5)
         end
         -- the frame round what Press would open
         if self.keys then
