@@ -50,6 +50,8 @@ local ai = { ready = false, asked = nil, answer = nil }
 package.preload["gzreader_ai"] = function()
     return {
         ready = function() return ai.ready end,
+        provider = function() return "claude" end,
+        name = function() return "Claude" end,
         ask = function(_p, q, done) ai.asked = q; done(ai.answer, ai.answer and nil or "no answer") end,
     }
 end
@@ -374,6 +376,22 @@ ai.answer = '{"theme": "Old England", "words": [{"word":"MANOR","clue":"A grand 
     .. '{"word":"COTTAGE","clue":"A small country house"},{"word":"VILLAGE","clue":"Smaller than a town"},{"word":"MEADOW","clue":"A field of grass"}]}'
 B.askAI(plugin, function(s, w) asked_set, why = s, w end, now)
 check(asked_set and why == nil and asked_set.title == "Old England" and asked_set.src.kind == "ai" and #asked_set.entries == 6, "asked: a set of the AI's theme")
+-- Generate a theme: what was typed (the owner, 2026-11-30)
+check(B.wish("  ocean\n animals\t ") == "ocean animals" and B.wish("   ") == nil and B.wish(nil) == nil and #B.wish(string.rep("x", 500)) == B.WISH_MAX,
+    "Generate a theme: what's typed, tidied to one line, at most " .. B.WISH_MAX .. " characters; nothing typed: nil")
+local wq = B.aiQuestion(B.aiBooks(plugin), "ocean animals")
+check(wq.text:find('"ocean animals"', 1, true) and not wq.text:find("Wind in the Willows", 1, true) and not wq.text:find("Books I have been reading", 1, true)
+    and wq.text:find("Reply only with JSON", 1, true) and wq.text:find("14 English words", 1, true),
+    "Generate a theme: the question is about what was typed (not your books), and asks for the same JSON")
+local real_books = B.aiBooks
+B.aiBooks = function() return {} end
+ai.asked = nil
+B.askAI(plugin, function(s, w) asked_set, why = s, w end, now, "  1920s Paris ")
+check(asked_set and asked_set.title == "Old England" and ai.asked and ai.asked.text:find('"1920s Paris"', 1, true), "Generate a theme: asked with no books at all")
+asked_set, ai.asked = nil, nil
+B.askAI(plugin, function(s, w) asked_set, why = s, w end, now, " ")
+check(asked_set == nil and why == "no books" and ai.asked == nil, "nothing typed and no books: nothing asked")
+B.aiBooks = real_books
 
 print("== history and achievements")
 plugin.store.games.history, plugin.store.games.stats, plugin.store.games.unlocked = {}, {}, {}
@@ -473,6 +491,34 @@ do
     check(rows[1].text == "Again: Space" and rows[1].set().title == "Space" and rows[2].text:find("Today's paper", 1, true) == 1
         and all:find("A category…", 1, true) and all:find("The dictionary…", 1, true) and all:find("This season", 1, true),
         "a game played before: its theme again first, then today's paper, your books, the season, a category, the dictionary, the AI")
+    check(all:find("Generate a theme with AI", 1, true) and not all:find("theme your books share", 1, true), "…the AI's row: Generate a theme with AI")
+    -- its box: what was asked last time; Generate asks for it and starts the game on it
+    local UIM = require("ui/uimanager")
+    local shown, box, infos = {}, nil, {}
+    UIM.show = function(_s, w) shown[#shown + 1] = w end
+    UIM.close = function() end
+    package.loaded["ui/widget/inputdialog"] = { new = function(_s, o)
+        o.onShowKeyboard = function() end
+        o.getInputText = function() return o.typed or o.input end
+        box = o
+        return o
+    end }
+    package.loaded["ui/widget/infomessage"] = { new = function(_s, o) infos[#infos + 1] = o.text; return o end }
+    local kept_games = dkjson.decode(dkjson.encode(plugin.store.games))
+    ai.ready = true
+    B.store(plugin).ai_wish = "trains"
+    GS.askWish(plugin, "cross", function() infos[#infos + 1] = "after" end)
+    check(box and box.title == "Generate a theme" and box.input == "trains" and box.description:find("Leave it empty", 1, true),
+        "Generate a theme: a box to type the theme in, with what was asked last time")
+    box.typed = "  things in a kitchen "
+    ai.asked = nil
+    for _i, b in ipairs(box.buttons[1]) do if b.text == "Generate" then b.callback() end end
+    check(ai.asked and ai.asked.text:find('"things in a kitchen"', 1, true) and B.store(plugin).ai_wish == "things in a kitchen"
+        and B.playing(plugin, "cross").title == "Old England" and infos[1]:find("things in a kitchen", 1, true) and infos[#infos] == "after",
+        "Generate: the AI asked for that theme; the crossword starts on it; it's kept for next time")
+    plugin.store.games = kept_games
+    UIM.show, UIM.close = nil, nil
+    package.loaded["ui/widget/inputdialog"], package.loaded["ui/widget/infomessage"] = nil, nil
     Pz.edition = real_edition
     local lid = GS.lidLines(plugin)
     check(lid[1] == "2 games going" and lid[2]:find("finished", 1, true) and lid[3]:find("/29", 1, true), "the box's lid: games going, puzzles finished, achievements")

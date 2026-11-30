@@ -287,7 +287,7 @@ function Screen_.themeChoices(plugin, kind)
     }
     local okai, ready = pcall(function() return require("gzreader_ai").ready(plugin) end)
     out[#out + 1] = {
-        text = okai and ready and _("Ask the AI for a theme your books share") or _("Ask the AI for a theme (set up AI first: Settings → Accounts and services)"),
+        text = okai and ready and _("Generate a theme with AI…") or _("Generate a theme with AI (set up AI first: Settings → Accounts and services)"),
         enabled = okai and ready == true, menu = "ai",
     }
     return out
@@ -351,22 +351,11 @@ function Screen_.chooseTheme(plugin, kind, after)
         end
         list(_("A book"), items)
     end
+    -- Generate a theme: a box to tell the AI what theme to make (the owner,
+    -- 2026-11-30); left empty, a theme your books share, as before.
     local function ai()
         if dialog then UIManager:close(dialog); dialog = nil end
-        local InfoMessage = require("ui/widget/infomessage")
-        local name = require("gzreader_ai").name(require("gzreader_ai").provider(plugin))
-        local waiting = InfoMessage:new{ text = T(_("Asking %1 for a theme your books share…"), name) }
-        UIManager:show(waiting)
-        B.askAI(plugin, function(set, why)
-            UIManager:close(waiting)
-            if not set then
-                UIManager:show(InfoMessage:new{ text = T(_("%1 didn't send a theme: %2"), name, tostring(why or _("no answer"))) })
-                return
-            end
-            B.start(plugin, kind, set)
-            UIManager:show(InfoMessage:new{ text = T(_("The theme: %1"), set.title) .. "\n\n" .. _("An AI chose these words and clues. They can be wrong."), timeout = 4 })
-            if after then after() end
-        end)
+        Screen_.askWish(plugin, kind, after)
     end
     local items = {}
     for _i, c in ipairs(Screen_.themeChoices(plugin, kind)) do
@@ -383,6 +372,55 @@ function Screen_.chooseTheme(plugin, kind, after)
     list(T(_("%1: choose a theme"), Screen_.gameName(kind)), items)
 end
 
+--- Generate a theme: the box to tell the AI what theme to make (what was
+--- asked last time in it); Generate asks (Screen_.generate).
+function Screen_.askWish(plugin, kind, after)
+    local B = Board()
+    local InputDialog = require("ui/widget/inputdialog")
+    local box
+    box = InputDialog:new{
+        title = _("Generate a theme"),
+        description = _("Tell the AI what to make a theme of. Leave it empty for a theme the books you've been reading share."),
+        input = B.store(plugin).ai_wish or "",
+        input_hint = _("e.g. ocean animals, 1920s Paris, things in a kitchen"),
+        buttons = { {
+            { text = _("Cancel"), id = "close", callback = function() UIManager:close(box) end },
+            { text = _("Generate"), is_enter_default = true, callback = function()
+                local wish = B.wish(box:getInputText())
+                UIManager:close(box)
+                B.store(plugin).ai_wish = wish
+                Screen_.generate(plugin, kind, wish, after)
+            end },
+        } },
+    }
+    UIManager:show(box)
+    box:onShowKeyboard()
+    return box
+end
+
+--- Ask the AI for a theme (`wish`, or one your books share), start `kind` on it, then after().
+function Screen_.generate(plugin, kind, wish, after)
+    local B = Board()
+    local InfoMessage = require("ui/widget/infomessage")
+    local name = require("gzreader_ai").name(require("gzreader_ai").provider(plugin))
+    local waiting = InfoMessage:new{ text = wish and T(_("Asking %1 for a theme: %2…"), name, wish) or T(_("Asking %1 for a theme your books share…"), name) }
+    UIManager:show(waiting)
+    B.askAI(plugin, function(set, why)
+        UIManager:close(waiting)
+        if not set then
+            local text = why == "no books" and _("No books to find a theme in yet. Type what theme you'd like instead.")
+                or T(_("%1 didn't send a theme: %2"), name, tostring(why or _("no answer")))
+            UIManager:show(InfoMessage:new{ text = text })
+            return
+        end
+        B.start(plugin, kind, set)
+        UIManager:show(InfoMessage:new{ text = T(_("The theme: %1"), set.title) .. "\n\n" .. _("An AI chose these words and clues. They can be wrong."), timeout = 4 })
+        if after then after() end
+    end, nil, wish)
+end
+
+--- A game with one going: go on with it, or start a new one?
+function Screen_.askContinue(kind, theme, on_continue, on_new)
 -- (the games that can be played with people on a hub: their room module and screen)
 Screen_.HUB_GAMES = {
     bingo = { room = "gzreader_bingoroom", screen = "gzreader_bingoscreen", title = _("Bingo") },
