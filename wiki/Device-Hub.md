@@ -24,6 +24,8 @@ The hub is a Docker image, with its data in one folder:
 
 Open the address: the first visit asks you to make the administrator's account.
 
+To give the hub your household's own name at the top of every page, add `HUB_NAME: The Anderson library` (any name, 60 characters at most).
+
 To try changes before they're released, use the `beta` tag instead of `latest`, and put your devices on [test builds](Updates-and-Test-Builds) too. Back up `/data` first: a test build can change the database.
 
 ### Keeping the image up to date
@@ -65,7 +67,7 @@ If sign-in fails, the page gives the provider's reason. Usually the client secre
 
 ## The hub's page
 
-Two tabs at the top, **Users** and **Games**, then the **padlock** (managers) and Sign out.
+Two tabs at the top, **Users** and **Games**, then the **padlock** (managers) and Sign out. The page is dressed like a reading nook, as the GZreader website is: your services are notes pinned on a cork board, everyone else is a library card, a person's page is a card file with a notepad, and the padlock is a brass one. It follows your computer's dark mode.
 
 - **Users** has a card for each person. Yours shows your Kindles (green dot: has its key; orange: waiting; grey: hasn't sent one) and a tile for each service: ✓ kept at the hub, + not set.
 - Tap a card or a tile for that person's page: **Kindles**, the services, **Daily paper** and **Account** down the side.

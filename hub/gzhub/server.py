@@ -131,19 +131,19 @@ class RequestHandler(BaseHTTPRequestHandler):
     def finish_log(self, status):
         self.hub.log("%s %s %d" % (self.command, self.route, status))
 
-    def reply(self, status, body=b"", ctype="text/html; charset=utf-8", headers=None, scripted=False):
+    def reply(self, status, body=b"", ctype="text/html; charset=utf-8", headers=None, scripted=False, cache=None):
         if isinstance(body, str):
             body = body.encode()
         self.send_response(status)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
+        self.send_header("Cache-Control", cache or "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Referrer-Policy", "no-referrer")
         # (only a manager's Users page runs a script: the hub's own file, talking to the hub and to plex.tv for Plex's sign-in)
         self.send_header("Content-Security-Policy",
-                         "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+                         "default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
                          + ("; script-src 'self'; connect-src 'self' https://plex.tv" if scripted else ""))
         for name, value in headers or []:
             self.send_header(name, value)
@@ -245,6 +245,14 @@ class RequestHandler(BaseHTTPRequestHandler):
         get = self.command in ("GET", "HEAD")
         if path == "/healthz" and get:
             return self.reply(200, "ok", "text/plain; charset=utf-8")
+        font = re.fullmatch(r"/static/fonts/([a-z0-9-]+\.woff2)", path)
+        if font and get:
+            # the pages' own fonts (Lora and Patrick Hand, under the SIL Open Font License): also before signing in
+            where = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", "fonts", font.group(1))
+            if not os.path.isfile(where):
+                return self.reply(404, "Not found", "text/plain; charset=utf-8")
+            with open(where, "rb") as handle:
+                return self.reply(200, handle.read(), "font/woff2", cache="public, max-age=604800")
         if path.startswith("/api/"):
             return self.api(path)
         if path == "/setup":

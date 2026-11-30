@@ -263,6 +263,23 @@
     return el("div", { class: "pop", role: "dialog", "aria-label": "Vault", id: "vault-pop" }, parts);
   }
 
+  // A brass padlock: its shackle, its body, its keyhole.
+  function brass(open) {
+    var ns = "http://www.w3.org/2000/svg";
+    var node = document.createElementNS(ns, "svg");
+    node.setAttribute("viewBox", "0 0 24 24");
+    node.setAttribute("aria-hidden", "true");
+    [["path", { d: open ? "M8 11V7a4 4 0 0 1 7.6-1.8" : "M8 11V7a4 4 0 0 1 8 0v4", fill: "none", stroke: "#6b4a1c", "stroke-width": "2.2", "stroke-linecap": "round" }],
+     ["rect", { x: "4.5", y: "10.5", width: "15", height: "11", rx: "2.5", fill: "#8a6326", stroke: "#5c3f14" }],
+     ["circle", { cx: "12", cy: "15.4", r: "1.6", fill: "#2e211b" }],
+     ["path", { d: "M12 16.4v2.4", stroke: "#2e211b", "stroke-width": "1.4" }]].forEach(function (part) {
+      var piece = document.createElementNS(ns, part[0]);
+      Object.keys(part[1]).forEach(function (name) { piece.setAttribute(name, part[1][name]); });
+      node.appendChild(piece);
+    });
+    return node;
+  }
+
   function drawLock() {
     if (!lockSlot) { return; }
     while (lockSlot.firstChild) { lockSlot.removeChild(lockSlot.firstChild); }
@@ -270,7 +287,7 @@
     lockSlot.appendChild(el("button", { type: "button", class: open ? "lockbtn open" : "lockbtn", id: "vault-padlock", "aria-expanded": pop.open ? "true" : "false",
                                        "aria-label": open ? "Vault unlocked" : "Vault locked",
                                        on: { click: function () { if (pop.open) { closePop(); } else { openPop(); } } } },
-      [svg(open ? UNLOCKED : LOCKED), document.createTextNode(open ? "Unlocked" : "Locked")]));
+      [brass(open), el("span", { class: "l", text: open ? "Unlocked" : "Locked" })]));
     if (pop.open) { lockSlot.appendChild(popPanel()); }
   }
   document.addEventListener("keydown", function (event) { if (event.key === "Escape") { closePop(); } });

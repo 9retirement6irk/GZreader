@@ -324,6 +324,31 @@ class FirstRunAndPasswords(HubCase):
         self.assertEqual(headers["Cache-Control"], "no-store")
         self.assertEqual(self.web.get("/nothing-here")[0], 303)  # (signed out: to sign-in)
 
+    def test_the_pages_own_fonts(self):
+        # Lora and Patrick Hand come from the hub itself (the policy lets in no other), before signing in too
+        status, _t, headers = self.web.get("/login")
+        self.assertIn("font-src 'self'", headers["Content-Security-Policy"])
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        conn.request("GET", "/static/fonts/patrick-hand.woff2")
+        resp = conn.getresponse()
+        body = resp.read()
+        conn.close()
+        self.assertEqual((resp.status, resp.headers["Content-Type"], body[:4]), (200, "font/woff2", b"wOF2"))
+        self.assertIn("max-age", resp.headers["Cache-Control"])
+        def status_of(path):
+            conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+            conn.request("GET", path)
+            resp = conn.getresponse()
+            resp.read()
+            conn.close()
+            return resp.status
+        for path in ("/static/fonts/lora-400.woff2", "/static/fonts/lora-700.woff2", "/static/fonts/lora-400-italic.woff2"):
+            self.assertEqual(status_of(path), 200, path)
+        for bad in ("/static/fonts/nothing.woff2", "/static/fonts/../vault.js", "/static/fonts/Lora-OFL.txt"):
+            self.assertNotEqual(status_of(bad), 200, bad)
+        self.assertIn('src: url("/static/fonts/lora-400.woff2")', self.web.get("/setup")[1])
+
+
 
 class Devices(HubCase):
     def setUp(self):
@@ -1265,6 +1290,18 @@ class TestBuild(HubCase):
         self.assertNotIn('id="build"', pages.login(Config({})))
 
 
+class HubName(HubCase):
+    """The household's own name for its hub, at the top of every page."""
+    env = {"HUB_NAME": "  The <Anderson> library  "}
+
+    def test_named(self):
+        text = Client(self.port).get("/setup")[1]
+        self.assertIn('<span class="t"><b>The &lt;Anderson&gt; library</b><i>GZreader hub</i></span>', text)
+        self.assertIn("<title>Set up · The &lt;Anderson&gt; library</title>", text)
+        self.assertEqual(Config({"HUB_NAME": "x" * 90}).name, "x" * 60)
+        self.assertIn("<b>GZreader hub</b>", pages.login(Config({})))
+
+
 class BehindAProxy(HubCase):
     env = {"HUB_BASE_URL": "https://example.com/hub"}
 
@@ -1279,6 +1316,7 @@ class BehindAProxy(HubCase):
         text = self.web.get("/")[1]
         self.assertIn('action="/hub/devices/add"', text)
         self.assertIn('action="/hub/logout"', text)
+        self.assertIn('src: url("/hub/static/fonts/lora-400.woff2")', text)  # (the fonts, under the prefix too)
         # …or strips the prefix: the same pages answer
         status, text, _h = self.web.request("GET", "/", raw_path=True)
         self.assertEqual(status, 200)
