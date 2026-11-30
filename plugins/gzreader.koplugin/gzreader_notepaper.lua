@@ -95,7 +95,14 @@ end
 
 --- The tabs as the window shows them: { id, label, tint, edge, groups = { { label, items } } },
 --- items being papers (Notepaper.get) and added items; your own tab only when you have papers.
-function Notepaper.tabs()
+--- opts.create: a new drawing's window (items marked create_only, the planner books, too).
+function Notepaper.tabs(opts)
+    opts = opts or {}
+    if opts.create then
+        -- (the planner books, in Planners: gzreader_planner)
+        local ok, Planner = pcall(require, "gzreader_planner")
+        if ok and type(Planner) == "table" and Planner.register then Planner.register() end
+    end
     local out = {}
     for _i, t in ipairs(Notepaper.TABS) do
         local groups = {}
@@ -109,7 +116,9 @@ function Notepaper.tabs()
                     local p = Notepaper.get(id)
                     if p then items[#items + 1] = p end
                 end
-                for _k, it in ipairs(g.items or {}) do items[#items + 1] = it end
+                for _k, it in ipairs(g.items or {}) do
+                    if opts.create or not it.create_only then items[#items + 1] = it end
+                end
                 if #items > 0 then groups[#groups + 1] = { label = g.label, items = items } end
             end
         end
