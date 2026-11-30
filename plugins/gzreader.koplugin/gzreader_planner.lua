@@ -24,8 +24,9 @@ have, not anyone's pictures):
   fixed bills, variable spending, savings and debt; planned and actual), a
   bill tracker.
 
-On a colour screen each month or section has its colour; on a grey one the
-same in greys.
+Every planner is made in colour (each month or section its own): a colour
+Kindle shows the colours, a grey Kindle shows them as greys, and Memos (where
+the note goes) shows them in colour, whichever Kindle made it.
 ]]
 
 local PdfWriter = require("gzreader_pdfwriter")
@@ -566,11 +567,11 @@ function Planner.monthChoices(now)
     return out
 end
 
---- Book `id` (Planner.BOOKS) made for `arg` (a year, or { year, month }): its PdfWriter, title and page count.
-function Planner.make(id, arg, grey)
+--- Book `id` (Planner.BOOKS) made for `arg` (a year, or { year, month }), in colour: its PdfWriter, title and page count.
+function Planner.make(id, arg)
     local b = Planner.BOOKS[id]
     if not b then return nil, "unknown" end
-    local doc = PdfWriter.new(Planner.W, Planner.H, grey)
+    local doc = PdfWriter.new(Planner.W, Planner.H)
     b.build(doc, arg)
     return doc, b.title(arg), #doc.pages
 end
@@ -657,11 +658,11 @@ function Planner.create(plugin, id, arg)
     local InfoMessage = require("ui/widget/infomessage")
     local Log = require("gzreader_log")
     local Notes = require("gzreader_notes")
-    local grey = not (pcall(require, "gzreader_colour") and require("gzreader_colour").enabled())
     local busy = InfoMessage:new{ text = _("Making the planner…"), timeout = 0 }
     UIManager:show(busy)
     UIManager:forceRePaint()
-    local doc, title, pages = Planner.make(id, arg, grey)
+    -- (in colour on every Kindle: a grey one shows it in greys, Memos in its colours)
+    local doc, title, pages = Planner.make(id, arg)
     local filename = title .. ".pdf"
     local path = Planner.dir() .. "/" .. filename:gsub("[/\\:]", "-")
     local ok, size

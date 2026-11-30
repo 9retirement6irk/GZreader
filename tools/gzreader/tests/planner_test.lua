@@ -141,9 +141,8 @@ print("== the books: their pages and where their links go")
     check(has(g[1], 1, 2, 3, 4, 5, 6) and has(g[6], 1, 6), "goals: every page links all six")
     local bu = Planner.BOOKS.budget._links
     check(has(bu[1], 2, 13, 14) and has(bu[14], 1, 2, 13), "budget: the year links each month and the bills; the bills page every tab")
-    local _d1, _t1 = Planner.make("year", 2027, true)
-    check(_d1:build():find(" rg", 1, true) ~= nil and not _d1:build():find("0.18 0.42 0.84 rg", 1, true),
-        "a grey screen's planner: greys, not the colours")
+    local d1 = Planner.make("year", 2027)
+    check(d1:build():find("0.18 0.42 0.84 rg", 1, true) ~= nil, "a planner is made in colour (a grey Kindle shows it in greys; Memos in colour)")
 end)()
 
 print("== in the Paper window: Planner books, for a new drawing only")
@@ -173,7 +172,7 @@ print("== making one: which, the PDF, a note in Memos with it, Write on it")
     package.loaded["ui/widget/buttondialog"] = { new = function(_s, o) return o end }
     package.loaded["ui/widget/infomessage"] = { new = function(_s, o) return o end }
     package.loaded["gzreader_log"] = { info = function() end, warn = function() end }
-    package.loaded["gzreader_colour"] = { enabled = function() return true end }
+    package.loaded["gzreader_colour"] = { enabled = function() return false end } -- (a grey Kindle)
     package.loaded["gzreader_places"] = { notes = function() return WORK end }
     package.loaded["datastorage"] = { getSettingsDir = function() return WORK end }
     package.loaded["libs/libkoreader-lfs"] = { mkdir = function() end }
@@ -207,6 +206,10 @@ print("== making one: which, the PDF, a note in Memos with it, Write on it")
     if f then f:close() end
     check(uploaded and uploaded.filename == title .. ".pdf" and uploaded.mime == "application/pdf" and uploaded.memo == "memos/new"
         and data and data:sub(1, 5) == "%PDF-", "…the PDF made in GZreader/notes/planners and sent with it")
+    local coloured = false
+    for r, g, b in (data or ""):gmatch("([%d.]+) ([%d.]+) ([%d.]+) rg") do if r ~= g or g ~= b then coloured = true; break end end
+    check(coloured,
+        "…in colour on a grey Kindle too (the Kindle shows greys; Memos shows the colours)")
     local kept = io.open(filed, "rb")
     check(kept ~= nil and opened and opened.memo.name == "memos/new" and opened.att.name == "attachments/pdf1" and opened.page == 1
         and package.loaded["gzreader_notes"].notes[1] == opened.memo,

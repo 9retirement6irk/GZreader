@@ -26,7 +26,7 @@ add({ fn = function(E)
     }
     for _i, b in ipairs(books) do
         local id, arg, shots, wanted = b[1], b[2], b[3], b[4]
-        local doc, title, pages = Planner.make(id, arg, false)
+        local doc, title, pages = Planner.make(id, arg)
         local path = E.out .. "/planner-" .. id .. ".pdf"
         local ok, size = doc:write(path)
         local pdf = PdfMarkup.open(path)
