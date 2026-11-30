@@ -24,6 +24,16 @@ local function class()
 end
 local function stub(name, v) package.preload[name] = function() return v end end
 stub("gettext", function(t) return t end)
+-- (the note editor's names for Memos' blocks, as its block menu has them: the "/" list narrows on them)
+package.preload["gzreader_noteeditor"] = function()
+    local f = assert(io.open(PLUGIN .. "/gzreader_noteeditor.lua"))
+    local src = f:read("*a")
+    f:close()
+    local block = src:match("(NoteEditor%.BLOCK_LABELS = %b{}\nNoteEditor%.CALLOUT_LABELS = %b{})")
+    local env = { _ = function(t) return t end, NoteEditor = {} }
+    assert(load(block, "labels", "t", env))()
+    return env.NoteEditor
+end
 stub("ffi/blitbuffer", { COLOR_BLACK = 0, COLOR_WHITE = 1, COLOR_LIGHT_GRAY = 2, COLOR_DARK_GRAY = 3 })
 stub("device", { screen = { scaleBySize = function(_s, n) return n end, getHeight = function() return 1000 end,
     getWidth = function() return 600 end } })
