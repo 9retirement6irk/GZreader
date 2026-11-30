@@ -13903,11 +13903,48 @@ print("Notes (Memos v0.31)")
         check(psrc:find("local cols = width >= 1000 and 6 or 4", 1, true) ~= nil
             and psrc:find("local cell_w = math.floor((width - ScrollableContainer:getScrollbarWidth() - S(12) - gap * (cols + 1)) / cols)", 1, true) ~= nil
             and psrc:find("self.scroller:initState()", 1, true) ~= nil
-            and psrc:find("local small = Notepaper.tile(paper)", 1, true) ~= nil
+            and psrc:find("local small = item.tile or Notepaper.tile(item)", 1, true) ~= nil
             and psrc:find("self.scroller = ScrollableContainer:new{", 1, true) ~= nil
             and psrc:find("self.cropping_widget = self.scroller", 1, true) ~= nil
             and pshow:find("PaperList:new{", 1, true) ~= nil and not pshow:find("Grid:new", 1, true),
-            "Paper: small tiles six to a row sized to the screen's width, in a grid that scrolls (no pages)")
+            "Paper: small tiles six to a row sized to the screen's width, in a list that scrolls (no pages)")
+        -- dressed as the Notes tab (the owner, 2026-11-29): tabs, the Notes tab's chips, sticky notes, handwriting
+        check(psrc:find("local chips = #tab.groups > 1 and Touch.chips(sw - S(24), actions, self) or nil", 1, true) ~= nil
+            and psrc:find("local img = Sticky.rotate(canvas, Sticky.tilt(look.angle or 0, side, side))", 1, true) ~= nil
+            and psrc:find("local look = Sticky.look(i)", 1, true) ~= nil
+            and psrc:find("face = Sticky.hand(26)", 1, true) ~= nil
+            and psrc:find("function PaperList:paintTabs(bb, x, y, sheet_top)", 1, true) ~= nil
+            and psrc:find("self:setTab(h.id)", 1, true) ~= nil,
+            "Paper: index tabs on a sheet, the Notes tab's chips for its groups, each paper a tilted, taped sticky note, names in handwriting")
+        ;(function()
+            local NP = require("gzreader_notepaper")
+            local kept_own = NP.own
+            NP.own = function() return {} end
+            local tabs = NP.tabs()
+            local seen, twice = {}, false
+            for _i, t in ipairs(tabs) do
+                for _j, g in ipairs(t.groups) do
+                    for _k, it in ipairs(g.items) do if seen[it.id] then twice = true end; seen[it.id] = t.id end
+                end
+            end
+            local missing = {}
+            for _i, p in ipairs(NP.LIST) do if not seen[p.id] then missing[#missing + 1] = p.id end end
+            check(#tabs == 2 and tabs[1].id == "paper" and tabs[2].id == "plan" and #missing == 0 and not twice,
+                "Paper's tabs: Paper and Planners; every paper in one group of one tab " .. table.concat(missing, ","))
+            check(seen["weekly"] == "plan" and seen["legal"] == "paper" and seen["graph"] == "paper" and tabs[2].tint and tabs[2].edge,
+                "…the planner pages under Planners (its own colour on a colour screen), the rest under Paper")
+            NP.own = function() return { { id = "own:mine", label = "Mine", path = "/x/mine.png" } } end
+            local with = NP.tabs()
+            check(#with == 3 and with[3].id == "own" and with[3].groups[1].items[1].id == "own:mine", "…your own papers: a tab of their own (only when you have some)")
+            NP.own = kept_own
+            local psrc2 = io.open(PLUGIN .. "/gzreader_drawpages.lua"):read("*a")
+            local fa = psrc2:find("function Pages.tabOf(tabs, id)", 1, true)
+            local fb = fa and psrc2:find("\nend\n", fa, true)
+            local Pages = {}
+            if fa and fb then assert(load(psrc2:sub(fa, fb + 4), "tabOf", "t", setmetatable({ Pages = Pages }, { __index = _G })))() end
+            check(Pages.tabOf and Pages.tabOf(tabs, "weekly") == "plan" and Pages.tabOf(tabs, "dots") == "paper" and Pages.tabOf(tabs, "nothing") == "paper",
+                "…the window opens on the paper in use's tab (else the first)")
+        end)()
         -- a new drawing's paper: in a window over the Notes tab, not the whole screen (the owner, 2026-11-19)
         check(psrc:find("Pages.POPUP_W, Pages.POPUP_H = 0.88, 0.74", 1, true) ~= nil
             and psrc:find("local win = self.window and Pages.popupRect(full_w, full_h) or nil", 1, true) ~= nil
@@ -13918,9 +13955,9 @@ print("Notes (Memos v0.31)")
         local dsrcp = io.open(PLUGIN .. "/gzreader_drawscreen.lua"):read("*a")
         local pick = dsrcp:match("function DrawScreen:pickPaper%(%)(.-)\nend") or ""
         check(pick:find("window = true,", 1, true) ~= nil and pshow:find("window = opts.window or opts.create,", 1, true) ~= nil
-            and psrc:find('btn(self.create and _("Create") or _("Done"), true, function() self:pick(self:chosenIndex()) end)', 1, true) ~= nil
+            and psrc:find('local ok = btn(self.create and _("Create") or _("Done"), true, function() self:pick(self:chosenIndex()) end)', 1, true) ~= nil
             and psrc:find("if not self.window then return self:pick(i) end", 1, true) ~= nil
-            and psrc:find("if not self.window or not ges or not ges.pos then return false end", 1, true) ~= nil,
+            and psrc:find("if not self.window then return false end\n    if ges.pos:intersectWith(self.dimen) then return false end", 1, true) ~= nil,
             "a page's paper: the same window over the drawing; a tap chooses, Done takes it, Cancel or a tap outside leaves")
         -- a note that's only a drawing (its name and tags) opens on its drawing
         ;(function()
