@@ -148,6 +148,13 @@ API to `/api` are found too.
   Kindle shows it in greys as you draw (in colour on a colour Kindle), Memos
   in its colours. Each page is a picture of at most 1440 pixels on its longer
   side (smaller for a busy scan), so very small print is best zoomed in Memos.
+  - **Its links work**, as in the Memos fork: tap one with a finger. A link to
+    another page (a planner's tabs, index and dates) turns to it; a link to a
+    note of your Memos asks **Save my writing and open it** or **Stay here**;
+    a web or mail address shows as a QR code to open on your phone. Other
+    kinds of link are ignored. On a pen Kindle (Scribe) a finger never draws,
+    so a tap is always a link; on a Kindle without a pen, where a finger
+    draws, **⋮ → Links on this page** lists them.
 - **Mark up a book's page** (touch Kindles, Memos over Wi‑Fi): in a book,
   the quick panel's **Mark up** takes the page as it is on the screen
   (its highlights and status bars too) and opens the drawing screen on it,

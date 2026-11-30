@@ -12597,8 +12597,8 @@ print("Notes (Memos v0.31)")
                 local opts = o1 and o2 and dsrc3:sub(o1, o2) or ""
                 local order = {}
                 for id in opts:gmatch('rows%[#rows %+ 1%] = { id = "([%w-]+)"') do order[#order + 1] = id end
-                check(table.concat(order, ",") == "immich,whole,cancel,archive-note,delete-note",
-                    "its ⋮: (Picture from Immich, Whole page when zoomed,) Close without saving, a note's Archive and Delete; no New page, no Erase page " .. table.concat(order, ","))
+                check(table.concat(order, ",") == "immich,whole,links,cancel,archive-note,delete-note",
+                    "its ⋮: (Picture from Immich, Whole page when zoomed, a PDF page's links,) Close without saving, a note's Archive and Delete; no New page, no Erase page " .. table.concat(order, ","))
                 check(opts:find('if DrawScreen.immich and not (shown["immich"] or shown["note-photos"]) then', 1, true)
                     and dsrc3:find("self.top_shown[t.id] = true", 1, true),
                     "…Picture from Immich is in ⋮ only when its icon didn't fit the top bar")
@@ -13208,6 +13208,28 @@ print("Notes (Memos v0.31)")
             queued, sent = {}, nil
             ds_opts.on_done({ { att = w3, filename = w3.filename } })
             check(sent == nil and #queued == 0, "Done with nothing written: nothing sent")
+            -- the PDF's links: a note of your Memos opens once the writing's saved; an address shows as a QR code
+            ;(function()
+                check(type(ds_opts.sheet.open_link) == "function", "the PDF's links to notes and addresses go to Notes")
+                local kept_qr, kept_shownote, kept_notes = package.loaded["ui/widget/qrmessage"], Notes.showNote, Notes.notes
+                package.loaded["ui/widget/qrmessage"] = { new = function(_s, o) o.qr = true; return o end }
+                local opened_note, done_called = nil, 0
+                Notes.showNote = function(_p, m) opened_note = m end
+                Notes.notes = { { name = "memos/abc", content = "Goals" } }
+                shown = {}
+                local qr = ds_opts.sheet.open_link({ kind = "url", url = "https://example.com/planner" }, nil)
+                check(qr and qr.qr and qr.text == "https://example.com/planner" and shown[#shown] == qr,
+                    "a link to an address: a QR code of it (to open on a phone); the writing left as it is")
+                local screen = { done = function() done_called = done_called + 1 end }
+                local dlg = ds_opts.sheet.open_link({ kind = "memo", uid = "abc" }, screen)
+                check(dlg and dlg.title == "This link opens a note." and dlg.buttons[1][1].text == "Save my writing and open it"
+                    and dlg.buttons[2][1].text == "Stay here" and done_called == 0 and opened_note == nil,
+                    "a link to a note: asks first (Save my writing and open it, or Stay here)")
+                dlg.buttons[1][1].callback()
+                check(done_called == 1 and opened_note and opened_note.name == "memos/abc",
+                    "…Save my writing and open it: Done, then the note (from the notes on the Kindle)")
+                package.loaded["ui/widget/qrmessage"], Notes.showNote, Notes.notes = kept_qr, kept_shownote, kept_notes
+            end)()
             Notes.canDraw = function() return false end
             opens = {}
             Notes.tapAttachment(plugin, memo, pdfAtt)
