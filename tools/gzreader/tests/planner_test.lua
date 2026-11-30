@@ -109,7 +109,9 @@ print("== the books: their pages and where their links go")
 ;(function()
     local want = { year = { 2027, 66 }, daily = { { year = 2026, month = 12 }, 32 }, focus = { { year = 2026, month = 12 }, 45 },
         goals = { { year = 2026, month = 12 }, 6 }, budget = { 2027, 14 } }
-    for _i, b in ipairs(Planner.BOOKS) do
+    local books = {}
+    for _i, b in ipairs(Planner.BOOKS) do if want[b.id] then books[#books + 1] = b end end
+    for _i, b in ipairs(books) do
         local arg, pages = want[b.id][1], want[b.id][2]
         local doc, title, n = Planner.make(b.id, arg, false)
         local data = doc:build()
@@ -148,12 +150,14 @@ end)()
 print("== in the Paper window: Planner books, for a new drawing only")
 ;(function()
     local added = {}
-    package.loaded["gzreader_notepaper"] = { addToTab = function(tab, group, item) added[#added + 1] = { tab = tab, group = group, item = item } end }
+    local made = 0
+    package.loaded["gzreader_notepaper"] = { addToTab = function(tab, group, item) added[#added + 1] = { tab = tab, group = group, item = item } end,
+        addMade = function() made = made + 1 end }
     Planner.registered = nil
     Planner.register()
     Planner.register()
-    check(#added == #Planner.BOOKS and added[1].tab == "plan" and added[1].group == "Planner books" and added[1].item.id == "planner:year"
-        and added[1].item.create_only and type(added[1].item.paint) == "function", "each book once, in Planners → Planner books, only for a new drawing, with its own little picture")
+    check(#added + made == #Planner.BOOKS and added[1].tab == "plan" and added[1].group == "Books" and added[1].item.id == "planner:year"
+        and added[1].item.create_only and type(added[1].item.paint) == "function", "each book once, in Planners → Books, only for a new drawing, with its own little picture")
     local npsrc = io.open(PLUGIN .. "/gzreader_notepaper.lua"):read("*a")
     check(npsrc:find("if opts.create or not it.create_only then items[#items + 1] = it end", 1, true) ~= nil
         and npsrc:find("if ok and type(Planner) == \"table\" and Planner.register then Planner.register() end", 1, true) ~= nil,
@@ -175,6 +179,7 @@ print("== making one: which, the PDF, a note in Memos with it, Write on it")
     package.loaded["gzreader_colour"] = { enabled = function() return false end } -- (a grey Kindle)
     package.loaded["gzreader_places"] = { notes = function() return WORK end }
     package.loaded["datastorage"] = { getSettingsDir = function() return WORK end }
+    os.execute("rm -rf '" .. WORK .. "/gzreader-notepaper-made'") -- (a run before this one's pictures)
     package.loaded["libs/libkoreader-lfs"] = { mkdir = function() end }
     package.loaded["gzreader_net"] = { run = function(fn) fn() end }
     local made, uploaded, opened
@@ -223,6 +228,106 @@ print("== making one: which, the PDF, a note in Memos with it, Write on it")
     local last = shown[#shown]
     check(opened == nil and last and tostring(last.text):find("couldn't go to Memos", 1, true) ~= nil,
         "Memos not reached: said so (the PDF kept in GZreader/notes/planners)")
+end)()
+
+print("== single pages (gzreader_plannerpages.lua): the Tidy Stack kinds GZreader had no counterpart for")
+;(function()
+    local Pages = require("gzreader_plannerpages")
+    Planner.loadPages()
+    local want = { "bucket-list", "dream-life", "goal-planner", "monthly-reflection", "priority-matrix", "quarterly-goals", "time-blocking",
+        "to-do", "vision-board", "weekly-review", "word-of-the-year", "year-in-review", "brainstorm", "bullet-journal", "handwriting",
+        "mind-map", "sketch-notes", "debt-overview", "debt-payoff", "expense-log", "financial-goals", "net-worth", "no-spend",
+        "paycheck-budget", "savings-tracker", "sinking-funds", "subscriptions", "30-day", "body-measurements", "cardio-log",
+        "daily-wellness", "fitness-goals", "food-diary", "grocery-list", "meal-plan", "mood-tracker", "recipe", "self-care-menu",
+        "sleep-tracker", "workout-plan", "weight-tracker", "workout-log", "year-in-pixels",
+        "sunny-day", "cosy-day", "garden-day", "washi-week", "weather-week", "bookshelf-week", "moon-month", "sticker-month",
+        "garden-month", "habit-garden", "reading-shelf", "water-glasses", "mood-garden" }
+    local missing = {}
+    for _i, id in ipairs(want) do if not Planner.BOOKS[id] then missing[#missing + 1] = id end end
+    check(#Pages.LIST == #want and #missing == 0, string.format("%d pages, each a planner (%s missing)", #Pages.LIST, #missing > 0 and table.concat(missing, ", ") or "none"))
+    -- none of them repeats what GZreader has (papers and books)
+    for _i, had in ipairs({ "daily", "weekly", "monthly", "habit", "goals", "year", "budget", "blank", "cornell", "two-column", "graph", "dots" }) do
+        for _j, t in ipairs(Pages.LIST) do if t.id == had then missing[#missing + 1] = had end end
+    end
+    check(#missing == 0, "none repeats a paper or book GZreader already has")
+    local now = { year = 2026, month = 12, day = 1 }
+    local bad, coloured_all = {}, true
+    for _i, t in ipairs(Pages.LIST) do
+        local arg_ = t.choices and t.choices(now)[1].arg or nil
+        local doc, title, n = Planner.make(t.id, arg_)
+        local data = doc and doc:build()
+        local objs, xref_ok = parse(data or "")
+        if not (doc and title and n == (t.id == "bullet-journal" and 6 or 1) and xref_ok) then bad[#bad + 1] = t.id end
+        local coloured = false
+        for r, g, b in (data or ""):gmatch("([%d.]+) ([%d.]+) ([%d.]+) rg") do if r ~= g or g ~= b then coloured = true; break end end
+        coloured_all = coloured_all and coloured
+    end
+    check(#bad == 0, "each makes a whole PDF: one page, the bullet journal six (" .. (#bad > 0 and table.concat(bad, ", ") or "all") .. ")")
+    check(coloured_all, "…each in colour")
+    -- the bullet journal's index and tabs go to its pages
+    local doc = Planner.make("bullet-journal", { year = 2026, month = 12 })
+    local _pages, links = pagesAndLinks((parse(doc:build())))
+    local to = {}
+    for _k, l in ipairs(links[1] or {}) do to[l] = true end
+    check(to[2] and to[3] and to[4] and to[5] and to[6], "the bullet journal's index links to each of its pages")
+    -- titles: a page with nothing to choose is named for today; a month's for its month
+    check(Planner.BOOKS["mood-tracker"].title({ year = 2026, month = 12 }) == "Mood tracker, December 2026"
+        and Planner.BOOKS["vision-board"].title(2027) == "Vision board 2027"
+        and Planner.BOOKS["priority-matrix"].title(nil):match("^Priority matrix, %d+ %a%a%a %d%d%d%d$") ~= nil,
+        "named for its month or year, or for today")
+    -- in the Paper window: Planning and Health in Planners, Money its own tab, Notes and paper's in Paper
+    local Notepaper = require("gzreader_notepaper")
+    Notepaper.own = function() return {} end -- (no papers of your own here)
+    Planner.registered = nil
+    local tabs = Notepaper.tabs({ create = true })
+    local where = {}
+    for _i, t in ipairs(tabs) do for _j, g in ipairs(t.groups) do for _k, it in ipairs(g.items) do where[it.id] = t.id .. "/" .. g.label end end end
+    check(where["tpl:priority-matrix"] == "paper/Templates" and where["tpl:sleep-tracker"] == "health/Track"
+        and where["tpl:net-worth"] == "money/Money" and where["tpl:mind-map"] == "paper/Templates" and where["planner:year"] == "plan/Books",
+        "the Paper window: planning and notes pages in Paper's Templates, a Health tab, a Money tab")
+    check(where["tpl:sunny-day"] == "plan/Day" and where["tpl:washi-week"] == "plan/Week" and where["tpl:moon-month"] == "plan/Month"
+        and where["tpl:habit-garden"] == "health/Track" and where["habit"] == "health/Track",
+        "the playful pages beside the papers in Planners (Day, Week, Month); the trackers in Health's Track")
+    check(where["tpl:30-day"] == "health/Fitness" and where["tpl:meal-plan"] == "health/Food" and where["tpl:self-care-menu"] == "health/Wellbeing"
+        and where["tpl:year-in-pixels"] == "health/Track",
+        "Health's pages in groups: Track, Fitness, Food, Wellbeing")
+    local order = {}
+    for _i, t in ipairs(tabs) do order[#order + 1] = t.id end
+    local hg = {}
+    for _i, t in ipairs(tabs) do if t.id == "health" then for _j, g in ipairs(t.groups) do hg[#hg + 1] = g.label end end end
+    check(table.concat(order, ",") == "paper,plan,health,money" and table.concat(hg, ",") == "Track,Fitness,Food,Wellbeing",
+        "the tabs: Paper, Planners, Health, Money; Health's groups in that order")
+    -- the moon's phases (the moon month): full and new moons on their days
+    check(Pages.moonPhase(2026, 12, 24) > 0.45 and Pages.moonPhase(2026, 12, 24) < 0.55
+        and (Pages.moonPhase(2026, 12, 9) < 0.05 or Pages.moonPhase(2026, 12, 9) > 0.95),
+        "the moon month's moons: full on 24 Dec 2026, new on 9 Dec")
+    -- a single page is a paper for any page (Memos keeps it as the drawing's background); the bullet journal a PDF note
+    local page_where = {}
+    for _i, t in ipairs(Notepaper.tabs({})) do for _j, g in ipairs(t.groups) do for _k, it in ipairs(g.items) do page_where[it.id] = t.id end end end
+    check(page_where["tpl:net-worth"] == "money" and page_where["tpl:sunny-day"] == "plan" and page_where["planner:bullet-journal"] == nil
+        and where["planner:bullet-journal"] == "paper/Templates" and page_where["planner:year"] == nil,
+        "a single page is a paper, for any page of a drawing too; the bullet journal (linked pages) a PDF note, for a new drawing")
+    -- chosen as paper: drawn once as a PNG (this month's, for a dated one), then the same file
+    local renders = 0
+    local PM = require("gzreader_pdfmarkup")
+    local real_open = PM.open
+    PM.open = function() return { render = function(_n, png) renders = renders + 1; local f = io.open(png, "wb"); f:write("\137PNG\r\n\26\n" .. string.rep("\0", 16)); f:close(); return 10, 10 end, close = function() end } end
+    package.loaded["datastorage"] = { getSettingsDir = function() return WORK end }
+    package.loaded["libs/libkoreader-lfs"] = { mkdir = function(d) os.execute("mkdir -p '" .. d .. "'") end,
+        attributes = function(pth) local f = io.open(pth, "rb"); if f then f:close(); return "file" end end }
+    package.loaded["gzreader_log"] = { info = function() end, warn = function() end }
+    local mood = Notepaper.get("tpl:mood-tracker")
+    local p1 = mood and Notepaper.path(mood)
+    local p2 = mood and Notepaper.path(mood)
+    local now = os.date("*t")
+    check(p1 and p1 == p2 and renders == 1 and p1:find("mood-tracker-" .. now.year .. "-" .. now.month, 1, true) ~= nil,
+        "chosen as a page's paper: drawn once as a picture (a month's for this month), then kept")
+    check(Notepaper.get("tpl:no-such-page") == nil and Notepaper.get("planner:year") == nil, "only the single pages are papers")
+    PM.open = real_open
+    local psrc = io.open(PLUGIN .. "/gzreader_planner.lua"):read("*a")
+    check(psrc:find("local pic = Planner.tile(b, pw, h, colour)", 1, true) ~= nil
+        and psrc:find('local png = dir .. "/" .. key .. ".png"', 1, true) ~= nil,
+        "a single page's little picture is its own first page, made once and kept in the cache")
 end)()
 
 print(string.format("planner books: %d passed, %d failed", pass, fail))

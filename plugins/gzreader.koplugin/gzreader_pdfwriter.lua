@@ -136,6 +136,24 @@ function PdfWriter:circle(p, cx, cy, r, o)
     self:op(p, table.concat(s, " "))
 end
 
+--- A path through `pts` ({ x1, y1, x2, y2, … }, from the top left): o.close
+--- closes it; o.fill / o.stroke / o.width / o.dash as for rect; round ends
+--- and corners (a drawn line).
+function PdfWriter:path(p, pts, o)
+    o = o or {}
+    if #pts < 4 then return end
+    local s = {}
+    if o.fill then s[#s + 1] = rgb(o.fill, false, self.grey) end
+    if o.stroke or not o.fill then s[#s + 1] = rgb(o.stroke or { 0, 0, 0 }, true, self.grey) .. " " .. num(o.width or 0.6) .. " w 1 J 1 j" end
+    if o.dash then s[#s + 1] = "[" .. num(o.dash) .. " " .. num(o.dash) .. "] 0 d" end
+    local d = { num(pts[1]) .. " " .. num(self.h - pts[2]) .. " m" }
+    for i = 3, #pts - 1, 2 do d[#d + 1] = num(pts[i]) .. " " .. num(self.h - pts[i + 1]) .. " l" end
+    s[#s + 1] = table.concat(d, " ") .. (o.close and " h" or "")
+    s[#s + 1] = (o.fill and o.stroke) and "B" or o.fill and "f" or "S"
+    if o.dash then s[#s + 1] = "[] 0 d" end
+    self:op(p, table.concat(s, " "))
+end
+
 --- Text with its baseline at y, starting at x: o.size (10), o.bold, o.color,
 --- o.align ("left", "center" or "right" of a box `o.width` wide from x), cut to o.width.
 --- o.up: turned to read upwards (a tab down a page's side), x the baseline, y where it starts (its bottom).

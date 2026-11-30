@@ -14391,13 +14391,13 @@ print("Notes (Memos v0.31)")
             end
             local missing = {}
             for _i, p in ipairs(NP.LIST) do if not seen[p.id] then missing[#missing + 1] = p.id end end
-            check(#tabs == 2 and tabs[1].id == "paper" and tabs[2].id == "plan" and #missing == 0 and not twice,
-                "Paper's tabs: Paper and Planners; every paper in one group of one tab " .. table.concat(missing, ","))
-            check(seen["weekly"] == "plan" and seen["legal"] == "paper" and seen["graph"] == "paper" and tabs[2].tint and tabs[2].edge,
+            check(#tabs == 4 and tabs[1].id == "paper" and tabs[2].id == "plan" and tabs[3].id == "health" and tabs[4].id == "money" and #missing == 0 and not twice,
+                "Paper's tabs: Paper, Planners, Health and Money; every paper in one group of one tab " .. table.concat(missing, ","))
+            check(seen["weekly"] == "plan" and seen["habit"] == "health" and seen["legal"] == "paper" and seen["graph"] == "paper" and tabs[2].tint and tabs[2].edge,
                 "…the planner pages under Planners (its own colour on a colour screen), the rest under Paper")
             NP.own = function() return { { id = "own:mine", label = "Mine", path = "/x/mine.png" } } end
             local with = NP.tabs()
-            check(#with == 3 and with[3].id == "own" and with[3].groups[1].items[1].id == "own:mine", "…your own papers: a tab of their own (only when you have some)")
+            check(#with == 5 and with[5].id == "own" and with[5].groups[1].items[1].id == "own:mine", "…your own papers: a tab of their own (only when you have some)")
             NP.own = kept_own
             local psrc2 = io.open(PLUGIN .. "/gzreader_drawpages.lua"):read("*a")
             local fa = psrc2:find("function Pages.tabOf(tabs, id)", 1, true)

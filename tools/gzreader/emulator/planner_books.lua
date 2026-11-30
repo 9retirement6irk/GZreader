@@ -61,21 +61,40 @@ add({ fn = function(E)
     Screen.isColorEnabled = function() return true end
     local Pages = require("gzreader_drawpages")
     local list = Pages.showPapers{ current = "weekly", create = true, on_pick = function() end, on_back = function() end }
-    list:setGroup("Planner books")
+    list:setGroup("Books")
     local out = Blitbuffer.new(Screen:getWidth(), Screen:getHeight(), Blitbuffer.TYPE_BBRGB32)
     out:fill(Blitbuffer.COLOR_WHITE)
     list:paintTo(out, 0, 0)
     out:writePNG(E.out .. "/planner-window.png")
+    -- the single pages: Planning in Planners, the Money tab
+    for _k, shot in ipairs({ { "plan", "Day", "planner-window-day.png" }, { "plan", "Month", "planner-window-month.png" }, { "paper", "Templates", "planner-window-templates.png" }, { "health", "Fitness", "planner-window-health.png" }, { "money", nil, "planner-window-money.png" } }) do
+        list:setTab(shot[1])
+        if shot[2] then list:setGroup(shot[2]) end
+        out:fill(Blitbuffer.COLOR_WHITE)
+        list:paintTo(out, 0, 0)
+        out:writePNG(E.out .. "/" .. shot[3])
+    end
     out:free()
     local n = 0
-    for _i, g in ipairs(list.tabs[2].groups) do if g.label == "Planner books" then n = #g.items end end
+    for _i, g in ipairs(list.tabs[2].groups) do if g.label == "Books" then n = #g.items end end
     E.say((n == 5 and "ok   " or "FAIL ") .. "the Planners tab of a new drawing's window: " .. n .. " planner books")
     UIM():close(list)
     local page = Pages.showPapers{ current = "weekly", window = true, on_pick = function() end, on_back = function() end }
     local m = 0
-    for _i, g in ipairs(page.tabs[2].groups) do if g.label == "Planner books" then m = #g.items end end
+    for _i, g in ipairs(page.tabs[2].groups) do if g.label == "Books" then m = #g.items end end
     E.say((m == 0 and "ok   " or "FAIL ") .. "…a page's paper (not a new drawing): no planner books")
     UIM():close(page)
     Screen.isColorEnabled = real
+    -- a single page as a page's paper: drawn once as a picture, a drawing page's background
+    local Notepaper = require("gzreader_notepaper")
+    for _k, id in ipairs({ "tpl:moon-month", "tpl:priority-matrix" }) do
+        local item = Notepaper.get(id)
+        local path = item and Notepaper.path(item)
+        local scene = path and Notepaper.scene(id)
+        local el = scene and scene.elements[1]
+        E.say(((el and el.locked and el.width == item.w and Notepaper.idOf(scene, el) == id) and "ok   " or "FAIL ")
+            .. id .. " as paper: " .. tostring(path) .. " " .. tostring(item and item.w) .. "x" .. tostring(item and item.h))
+        if path then os.execute("cp '" .. path .. "' '" .. E.out .. "/paper-" .. id:sub(5) .. ".png'") end
+    end
 end, after = 4 })
 return s

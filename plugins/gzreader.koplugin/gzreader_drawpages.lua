@@ -324,7 +324,7 @@ function Pages.stickyTile(item, side, i, chosen, colour)
     local b = chosen and S(4) or math.max(1, S(1))
     local inner = side - 2 * b - S(6)
     local small = item.tile or Notepaper.tile(item)
-    local path = small or Notepaper.path(item)
+    local path = small or (not item.paint and Notepaper.path(item)) or nil -- (a made paper draws its own tile: not made for it)
     if item.paint then -- (not a paper: a planner book draws its own little page)
         pcall(item.paint, canvas, m + b + S(3), m + b + S(3), side - 2 * b - S(6), side - 2 * b - S(6), colour)
     elseif path then
