@@ -34,12 +34,17 @@ add({ fn = function(E)
 end, after = 5 })
 add({ fn = function(E)
     for _i, c in ipairs(E.board.cards) do if c.kind == "cross" then c.run() end end
+end, after = 3 })
+add({ fn = function(E)
+    local b = button(top(), "Theme…")
+    check(E, b ~= nil, "the crossword pressed: its menu, with Theme…")
+    if b then b.callback() end
 end, after = 4 })
 add({ shot = "dictionary-1-themes" })
 add({ fn = function(E)
     local d = top()
     local row = button(d, "The dictionary")
-    check(E, row ~= nil and button(d, "A bit of everything") ~= nil, "the crossword pressed: Choose a theme has A bit of everything, The dictionary…")
+    check(E, row ~= nil and button(d, "A bit of everything") ~= nil, "Theme…: Choose a theme has A bit of everything, The dictionary…")
     if row then row.callback() end
 end, after = 4 })
 add({ shot = "dictionary-2-levels" })

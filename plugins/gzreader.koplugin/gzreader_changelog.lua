@@ -30,6 +30,7 @@ return {
             { short = "Notes: View and Sort on the Notes tab open its Layout and Sort notes by", text = "With the Notes tab open, the quick panel's View and Sort tiles open the notes' own Layout and Sort notes by, instead of Home's." },
             { short = "Notes scroll like a daily paper story: fewer screen updates", text = "The Notes tab and an opened note now scroll like a daily paper story: a drag moves the notes in a few big steps rather than many small ones, a flick moves a screenful, and the screen flashes once where they stop to clear what the steps left behind." },
             { short = "Journal: 20 prompts", text = "A journal entry now offers one of 20 prompts, the Memos fork's twelve new ones added: the best part of your day, what was hard and how you handled it, a word to your future self and more." },
+            { short = "Every game opens with one menu: Continue, Theme, New online game, New game vs computer", text = "Pressing a game on the game board now always shows one menu: Continue (when you have a game going, and Continue your online game when one is kept on your hub), Theme… (for the crossword, word search and scramble, to choose another), New online game (Bingo, Mancala and Word Tiles on a device joined to a Device hub), New game vs computer (New game on my own for Bingo, New game for the puzzles; a word game's New game uses its theme again), and Cancel." },
         },
     },
     {

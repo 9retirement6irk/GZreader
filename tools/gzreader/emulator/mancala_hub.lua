@@ -54,7 +54,7 @@ add({ fn = function(E)
     local d = top()
     local texts = {}
     for _i, row in ipairs(d and d.buttons or {}) do texts[#texts + 1] = row[1].text end
-    check(E, table.concat(texts, " | ") == "Play someone on your hub | Play the computer | Cancel", "Mancala on a Kindle joined to a hub: the computer, or someone on the hub? (" .. table.concat(texts, " | ") .. ")")
+    check(E, table.concat(texts, " | ") == "New online game | Hand this Kindle to a friend… | New game vs computer | Cancel", "Mancala on a Kindle joined to a hub: the computer, or someone on the hub? (" .. table.concat(texts, " | ") .. ")")
     UIM():close(d)
     MR().start(plugin(), function(room)
         require("gzreader_mancalascreen").show(plugin(), { room = room, on_close = function() end })
