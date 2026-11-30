@@ -450,14 +450,18 @@ function Screen_.gameMenu(plugin, kind, h)
     local buttons = {}
     if h.continue then buttons[#buttons + 1] = row(_("Continue"), h.continue) end
     local Room = online and require(spec.room) or nil
-    local kept = Room and Room.kept(plugin)
-    if type(kept) == "table" and tonumber(kept.id) then
-        buttons[#buttons + 1] = row(_("Continue your online game"), function() Room.open(plugin, tonumber(kept.id), false, h.room) end)
+    -- (several games of a kind on the hub at once, and invites: gzreader_gamefriends.lua)
+    if online then
+        local c = require("gzreader_gamefriends").counts(plugin)
+        local waiting = c.waiting + c.invites
+        buttons[#buttons + 1] = row(waiting > 0 and T(_("Your online games (%1 waiting on you)"), waiting) or _("Your online games"),
+            function() require("gzreader_gamefriends").showGames(plugin, kind) end)
     end
     if h.pick then buttons[#buttons + 1] = row(h.theme and T(_("Theme: %1…"), h.theme) or _("Theme…"), h.pick) end
     local guest = online and HG.guest(plugin) or nil
     if online then
-        buttons[#buttons + 1] = row(_("New online game"), function() Room.choose(plugin, h.room) end)
+        buttons[#buttons + 1] = row(_("New game with friends…"), function() require("gzreader_gamefriends").newGame(plugin, kind, nil, h.room) end)
+        buttons[#buttons + 1] = row(_("Open game (anyone on your hub can join)"), function() Room.choose(plugin, h.room) end)
         -- (two devices of one person: hand one to a friend, who plays on the hub as a guest of their own)
         if guest then
             local owner = type(plugin.store.hub) == "table" and plugin.store.hub.owner or nil
@@ -741,9 +745,25 @@ local function pageClass()
             local h = history[i]
             card.lines[i] = self:text(require("gzreader_trophyscreen").dayText(h.t) .. "  " .. B.kindName(h.k) .. (h.s and (" · " .. h.s) or ""), line_face, card.w - S(20))
         end
-        self.cab, self.score = cab, card
+        -- Friends, under the score card, on a device joined to a hub (gzreader_gamefriends.lua)
+        local friends
+        local okh, HGm = pcall(require, "gzreader_hubgames")
+        if okh and HGm.available(plugin) then
+            local fh = math.floor(card.h * 0.45)
+            card.h = card.h - fh - gap
+            local c = require("gzreader_gamefriends").counts(plugin)
+            friends = { row = 4, x = card.x, y = card.y + card.h + gap, w = card.w, h = fh, waiting = c.waiting, invites = c.invites,
+                run = function() require("gzreader_gamefriends").show(plugin, function() self:rebuild() end); return true end }
+            friends.title = self:text(_("Friends"), face("NotoSerif-Bold.ttf", 11, "smallinfofontbold"), card.w - S(20))
+            friends.big = self:text(tostring(c.waiting), Font:getFace("smallinfofontbold", 18))
+            friends.sum = self:text(c.waiting == 1 and _("game waiting on you") or _("games waiting on you"), note_face, card.w - S(30) - friends.big:getSize().w)
+            friends.note = self:text(c.invites > 0 and (c.invites == 1 and _("1 invite to you") or T(_("%1 invites to you"), c.invites))
+                or _("Invite someone on your hub"), c.invites > 0 and card_face or note_face, card.w - S(20))
+        end
+        self.cab, self.score, self.friends = cab, card, friends
         self.items[#self.items + 1] = cab
         self.items[#self.items + 1] = card
+        if friends then self.items[#self.items + 1] = friends end
         if self.focus > #self.items then self.focus = #self.items end
     end
 
@@ -1046,6 +1066,20 @@ local function pageClass()
             bb:paintRect(tx, ly + l:getSize().h + S(1), sc.w - S(20), 1, shade(0.3))
             l:paintTo(bb, tx, ly)
             ly = ly + l:getSize().h + S(5)
+        end
+        -- friends: how many games wait on you, and invites
+        local fr = self.friends
+        if fr then
+            cardBox(bb, x + fr.x, y + fr.y, fr.w, fr.h, S(8))
+            local fx, fy = x + fr.x + S(10), y + fr.y + S(8)
+            fr.title:paintTo(bb, fx, fy)
+            fy = fy + fr.title:getSize().h + S(4)
+            if fy + fr.big:getSize().h < y + fr.y + fr.h then
+                fr.big:paintTo(bb, fx, fy)
+                fr.sum:paintTo(bb, fx + fr.big:getSize().w + S(6), fy + fr.big:getSize().h - fr.sum:getSize().h - S(2))
+                fy = fy + fr.big:getSize().h + S(4)
+            end
+            if fy + fr.note:getSize().h < y + fr.y + fr.h then fr.note:paintTo(bb, fx, fy) end
         end
         -- the frame round what Press would open
         if self.keys then

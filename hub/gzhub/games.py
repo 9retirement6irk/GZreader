@@ -23,6 +23,14 @@ shared and puts it in order:
   `secret`. When the game is over the hub shows every hand (`hands`), so
   the devices can count what was left.
 
+- invites: a game can be made for people asked by name (`invite`: their
+  ids). It isn't open to anyone else; each one asked sees it among their
+  games (`invited`) and joins it (`join`) or says no (`decline`), and its
+  maker can take an invite back (`uninvite`). Each is a hub event on the
+  game's list (`join`, `decline`, `uninvite`), so the players see it.
+- friends: `people` says, for the person asking, how many games each other
+  person has finished with them (`together`) and whose guest a guest is.
+
 A device acts for its person. For a game with turns the hub lets only the
 person whose turn it is move, and only on top of the newest event (two
 devices of one person can't both move); what a move *means* it doesn't
@@ -50,7 +58,7 @@ MAX_WAITERS = 64          # held requests at once (each is a thread)
 KEEP_OVER = 14 * 86400    # a finished game is listed this long
 MAX_DECK = 500            # items in a game's deck
 DRAW_WHO = ("any", "creator", "turn")  # who may ask the hub to draw (setup.draw; "any" unless set)
-RESERVED = ("draw", "join")  # event kinds only the hub puts on a list
+RESERVED = ("draw", "join", "decline", "uninvite")  # event kinds only the hub puts on a list
 MAX_REFILL = 20  # items an event may draw for its player (`draw: n`)
 STAT_GAMES = 60
 STAT_FIELDS = 16
@@ -106,13 +114,28 @@ class Games:
                         "ON CONFLICT(user_id, game) DO UPDATE SET stats = excluded.stats, updated = excluded.updated",
                         (user_id, game, json.dumps(fields, sort_keys=True), now))
 
-    def people(self):
-        """Everyone on the hub by name, with their game totals."""
+    def people(self, me=None):
+        """Everyone on the hub by name, with their game totals; for `me`, how many games each has finished
+        with them (`together`), and for a guest, whose (`guest_of`)."""
         stats = {}
         for row in self.db.all("SELECT user_id, game, stats FROM game_stats"):
             stats.setdefault(row["user_id"], {})[row["game"]] = json.loads(row["stats"])
-        return [{"id": row["id"], "name": row["display_name"] or row["username"], "stats": stats.get(row["id"], {})}
-                for row in self.db.all("SELECT id, username, display_name FROM users ORDER BY username COLLATE NOCASE")]
+        together = {}
+        if me is not None:
+            for row in self.db.all("SELECT other.user_id AS who, COUNT(*) AS n FROM game_players mine "
+                                   "JOIN game_players other ON other.game_id = mine.game_id AND other.user_id != mine.user_id "
+                                   "JOIN games ON games.id = mine.game_id WHERE mine.user_id = ? AND games.state = 'over' GROUP BY other.user_id", (me,)):
+                together[row["who"]] = row["n"]
+        hosts = {row["user_id"]: row["host"] for row in self.db.all("SELECT user_id, host FROM guests")}
+        out = []
+        for row in self.db.all("SELECT id, username, display_name FROM users ORDER BY username COLLATE NOCASE"):
+            person = {"id": row["id"], "name": row["display_name"] or row["username"], "stats": stats.get(row["id"], {})}
+            if me is not None:
+                person["together"] = together.get(row["id"], 0)
+            if row["id"] in hosts:
+                person["guest_of"] = hosts[row["id"]]
+            out.append(person)
+        return out
 
     # ------------------------------------------------------------ messages
     def send(self, from_id, to_id, text):
@@ -148,7 +171,12 @@ class Games:
                 "hub_seed": secret["seed"] if secret else None,
                 "deck_left": len(json.loads(secret["deck"])) if secret and secret["deck"] else None,
                 "seats": self.seats(json.loads(row["setup"])),
+                "invited": self.invited(game_id),
                 "hands": self.hands(game_id) if row["state"] == "over" else None}
+
+    def invited(self, game_id):
+        """The people asked to a game who haven't joined it or said no, in the order asked."""
+        return [r["user_id"] for r in self.db.all("SELECT user_id FROM game_invites WHERE game_id = ? ORDER BY at, user_id", (game_id,))]
 
     def hands(self, game_id):
         """Every player's hand ({id: [items]}): handed out only once the game is over."""
@@ -174,8 +202,8 @@ class Games:
         n = setup.get("seats") if isinstance(setup, dict) else None
         return n if isinstance(n, int) and not isinstance(n, bool) and 2 <= n <= MAX_PLAYERS else MAX_PLAYERS
 
-    def create(self, user_id, kind, players, setup, turn=None, open_=False):
-        """A new game. Returns (game, None) or (None, why)."""
+    def create(self, user_id, kind, players, setup, turn=None, open_=False, invite=None):
+        """A new game. Returns (game, None) or (None, why). `invite`: the ids of people asked to it (it isn't open then)."""
         if not (isinstance(kind, str) and NAME.fullmatch(kind)):
             return None, "bad_kind"
         setup_text = packed(setup if setup is not None else {}, SETUP_LIMIT)
@@ -189,6 +217,17 @@ class Games:
             return None, "bad_setup"
         if len(seats) > self.seats(setup) or any(not self.db.user(seat) for seat in seats):
             return None, "bad_players"
+        asked = []
+        if invite is not None:
+            if not isinstance(invite, list) or not invite:
+                return None, "bad_players"
+            for other in invite:
+                if not (isinstance(other, int) and not isinstance(other, bool)) or other in seats or other in asked or not self.db.user(other):
+                    return None, "bad_players"
+                asked.append(other)
+            if len(seats) + len(asked) > self.seats(setup):
+                return None, "bad_players"
+            open_ = False
         if turn is not None and turn not in seats:
             return None, "bad_turn"
         deck, why = self.deck_of(setup)
@@ -205,6 +244,8 @@ class Games:
                 self.db.run("INSERT INTO game_players (game_id, user_id, seat) VALUES (?, ?, ?)", (cur.lastrowid, player, seat))
             self.db.run("INSERT INTO game_secrets (game_id, seed, deck) VALUES (?, ?, ?)",
                         (cur.lastrowid, secrets.randbelow(2 ** 31 - 1) + 1, json.dumps(deck) if deck is not None else None))
+            for other in asked:
+                self.db.run("INSERT INTO game_invites (game_id, user_id, invited_by, at) VALUES (?, ?, ?, ?)", (cur.lastrowid, other, user_id, now))
             return self.game(cur.lastrowid), None
 
     @staticmethod
@@ -271,15 +312,17 @@ class Games:
         return (seq, items, len(rest)), None
 
     def may_see(self, game, user_id):
-        return bool(game) and (user_id in game["players"] or game["open"])
+        return bool(game) and (user_id in game["players"] or game["open"] or user_id in game["invited"])
 
     def mine(self, user_id):
         """The games a person is in, and the open rooms anyone may join: those going on, and those that ended lately."""
         since = int(time.time()) - KEEP_OVER
         rows = self.db.all(
-            "SELECT DISTINCT id FROM games LEFT JOIN game_players ON game_id = id AND user_id = ? "
-            "WHERE (user_id IS NOT NULL OR (open = 1 AND state != 'over')) AND (state != 'over' OR updated_at >= ?) ORDER BY updated_at DESC LIMIT 100",
-            (user_id, since))
+            "SELECT DISTINCT id FROM games LEFT JOIN game_players p ON p.game_id = id AND p.user_id = ? "
+            "LEFT JOIN game_invites i ON i.game_id = id AND i.user_id = ? "
+            "WHERE (p.user_id IS NOT NULL OR (open = 1 AND state != 'over') OR (i.user_id IS NOT NULL AND state != 'over')) "
+            "AND (state != 'over' OR updated_at >= ?) ORDER BY updated_at DESC LIMIT 100",
+            (user_id, user_id, since))
         out = []
         for row in rows:
             game = self.game(row["id"])
@@ -290,13 +333,39 @@ class Games:
     def join(self, game_id, user_id):
         with self.db.lock:
             game = self.game(game_id)
-            if not game or not game["open"] or game["state"] == "over":
+            asked = bool(game) and user_id in game["invited"]
+            if not game or not (game["open"] or asked) or game["state"] == "over":
                 return None, "not_found"
             if user_id not in game["players"]:
-                if len(game["players"]) >= game["seats"]:
+                # (an open game's seats may be taken by others; one asked to has a seat kept)
+                if len(game["players"]) + (0 if asked else len(game["invited"])) >= game["seats"]:
                     return None, "full"
+                self.db.run("DELETE FROM game_invites WHERE game_id = ? AND user_id = ?", (game_id, user_id))
                 self.db.run("INSERT INTO game_players (game_id, user_id, seat) VALUES (?, ?, ?)", (game_id, user_id, len(game["players"])))
                 self.add_event(game_id, user_id, None, "join", {}, hub=True)
+            return self.game(game_id), None
+
+    def decline(self, game_id, user_id):
+        """Someone asked to a game says no: their invite goes, and the players see it (a `decline` event)."""
+        with self.db.lock:
+            game = self.game(game_id)
+            if not game or user_id not in game["invited"]:
+                return None, "not_found"
+            self.db.run("DELETE FROM game_invites WHERE game_id = ? AND user_id = ?", (game_id, user_id))
+            # (the event is the maker's: someone who said no isn't a player)
+            self.add_event(game_id, game["by"], None, "decline", {"who": user_id}, hub=True)
+            return self.game(game_id), None
+
+    def uninvite(self, game_id, user_id, who):
+        """A game's maker takes an invite back."""
+        with self.db.lock:
+            game = self.game(game_id)
+            if not game or game["by"] != user_id:
+                return None, "not_found"
+            if who not in game["invited"]:
+                return None, "not_found"
+            self.db.run("DELETE FROM game_invites WHERE game_id = ? AND user_id = ?", (game_id, who))
+            self.add_event(game_id, user_id, None, "uninvite", {"who": who}, hub=True)
             return self.game(game_id), None
 
     def add_event(self, game_id, user_id, after, kind, body, turn=None, over=None, set_turn=False, hub=False,
@@ -417,4 +486,5 @@ class Games:
     def summary(self, user_id):
         """What a check-in tells a device: unread messages, and games waiting for this person's move."""
         turn = self.db.one("SELECT COUNT(*) AS n FROM games WHERE turn = ? AND state = 'playing'", (user_id,))["n"]
-        return {"unread": self.unread(user_id), "your_turn": turn}
+        invites = self.db.one("SELECT COUNT(*) AS n FROM game_invites JOIN games ON games.id = game_id WHERE user_id = ? AND state != 'over'", (user_id,))["n"]
+        return {"unread": self.unread(user_id), "your_turn": turn, "invites": invites}

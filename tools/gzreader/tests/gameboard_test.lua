@@ -561,10 +561,14 @@ do
     local _st, g = Ma.state(plugin)
     Ma.play(plugin, Ma.moves(g)[1])
     GS.cardMenu(plugin, "mancala", page)
-    check(rows() == "Continue | Continue your online game | New online game | Hand this Kindle to a friend… | New game vs computer | Cancel",
-        "Mancala going, on a hub with a game kept there: both Continues, New online game, a friend, New game vs computer, Cancel (" .. rows() .. ")")
-    press("New online game")
-    check(type(chose) == "function", "New online game: the hub's rooms to choose from")
+    check(rows() == "Continue | Your online games | New game with friends… | Open game (anyone on your hub can join) | Hand this Kindle to a friend… | New game vs computer | Cancel",
+        "Mancala going, on a hub: Continue, Your online games, New game with friends, an open game, a friend, New game vs computer, Cancel (" .. rows() .. ")")
+    plugin.store.hub = { games = { your_turn = 2, invites = 1 } }
+    GS.cardMenu(plugin, "mancala", page)
+    check(rows():find("Your online games (3 waiting on you)", 1, true) ~= nil, "Your online games says how many wait on you (your turn and invites, from the last check-in)")
+    plugin.store.hub = nil
+    press("Open game (anyone on your hub can join)")
+    check(type(chose) == "function", "an open game: the hub's rooms to choose from")
     UIM.show, UIM.close = saved.show, saved.close
     package.loaded["ui/widget/buttondialog"], package.loaded["gzreader_hubgames"] = saved.bd, saved.hg
     package.loaded["gzreader_mancalaroom"], package.loaded["gzreader_puzzlescreen"] = saved.room, saved.pzs
@@ -643,6 +647,56 @@ do
     end
     check(table.concat(desc, " | ") == "1-7 1-4 | 5-6 1-2", "the cabinet's pages: shelves split where a page is full (" .. table.concat(desc, " | ") .. ")")
     check(#Tr.pages({}, 4, 3) == 1, "no trophies to show: one empty page")
+end
+
+print("== friends and games on the hub")
+do
+    local saved_hg = package.loaded["gzreader_hubgames"]
+    local names = { [1] = "Will", [2] = "Maya", [3] = "Sam", [4] = "Zoë" }
+    package.loaded["gzreader_hubgames"] = {
+        name = function(id) return names[tonumber(id)] or "Someone" end,
+        namesOf = function(ids, except)
+            local l = {}
+            for _i, id in ipairs(ids or {}) do if id ~= except then l[#l + 1] = names[id] end end
+            if #l <= 1 then return l[1] or "" end
+            return table.concat(l, ", ", 1, #l - 1) .. " and " .. l[#l]
+        end,
+    }
+    package.loaded["gzreader_gamefriends"] = nil
+    local GF = require("gzreader_gamefriends")
+    local now3 = 1000000
+    local games = {
+        { id = 1, kind = "wordtiles", by = 2, players = { 2 }, invited = { 1 }, turn = 2, updated = now3 - 60, state = "playing" },
+        { id = 2, kind = "wordtiles", by = 1, players = { 1, 2 }, invited = {}, turn = 1, updated = now3 - 7200, state = "playing" },
+        { id = 3, kind = "wordtiles", by = 1, players = { 1, 2, 3 }, invited = {}, turn = 3, updated = now3 - 100, state = "playing" },
+        { id = 4, kind = "mancala", by = 1, players = { 1 }, invited = { 3 }, turn = 1, updated = now3 - 30, state = "playing" },
+        { id = 5, kind = "wordtiles", by = 3, players = { 1, 3 }, invited = {}, turn = nil, updated = now3 - 90000, state = "over" },
+        { id = 6, kind = "cross", by = 1, players = { 1 }, invited = {}, turn = 1, updated = now3, state = "playing" },
+        { id = 7, kind = "bingo", by = 3, players = { 3 }, invited = {}, turn = nil, updated = now3, state = "playing", open = true },
+    }
+    local s1 = GF.sort(games, 1)
+    local function ids(list) local t = {} for _i, g in ipairs(list) do t[#t + 1] = g.id end return table.concat(t, ",") end
+    check(ids(s1.invites) == "1" and ids(s1.yours) == "2" and ids(s1.theirs) == "4,3" and ids(s1.sent) == "4" and ids(s1.done) == "5",
+        "your games sorted: invites to you, your turn, theirs (and yours still waiting for someone to join), finished; not a puzzle, not an open room you're not in ("
+        .. ids(s1.invites) .. "/" .. ids(s1.yours) .. "/" .. ids(s1.theirs) .. "/" .. ids(s1.sent) .. "/" .. ids(s1.done) .. ")")
+    local s2 = GF.sort(games, 1, "mancala")
+    check(ids(s2.theirs) == "4" and #s2.yours == 0 and #s2.invites == 0, "…one game's only")
+    local rows = GF.people({ { id = 1, name = "Will" }, { id = 2, name = "Maya", together = 3 }, { id = 3, name = "Sam" }, { id = 4, name = "Zoë", guest_of = 1 } }, 1, s1)
+    local order = {}
+    for _i, r in ipairs(rows) do order[#order + 1] = r.name end
+    check(table.concat(order, ",") == "Maya,Sam,Zoë" and rows[1].yours == 1 and rows[1].asked_you == 1 and rows[1].theirs == 1 and rows[2].theirs == 2 and rows[3].guest,
+        "friends: not you; those waiting on you first, guests last (" .. table.concat(order, ",") .. ")")
+    check(GF.personLine(rows[1]) == "1 invite to you · your turn in 1 game · 1 game waiting on them · 3 games played together" and GF.personLine(rows[3]) == "no games going",
+        "a friend's line: " .. GF.personLine(rows[1]))
+    check(GF.gameLine(s1.yours[1], 1, now3) == "Word Tiles with Maya · your turn · 2 h ago", "a game's line: " .. GF.gameLine(s1.yours[1], 1, now3))
+    check(GF.gameLine(s1.sent[1], 1, now3) == "Mancala waiting for Sam to say yes · your turn · just now", "…one waiting for someone asked: " .. GF.gameLine(s1.sent[1], 1, now3))
+    check(GF.gameLine(s1.theirs[2], 1, now3) == "Word Tiles with Maya and Sam · Sam's turn · 1 min ago", "…several people: " .. GF.gameLine(s1.theirs[2], 1, now3))
+    check(GF.gameLine(s1.done[1], 1, now3) == "Word Tiles with Sam · finished · yesterday", "…finished: " .. GF.gameLine(s1.done[1], 1, now3))
+    check(GF.ago(now3 - 10, now3) == "just now" and GF.ago(now3 - 600, now3) == "10 min ago" and GF.ago(now3 - 3 * 86400, now3) == "3 days ago", "how long ago")
+    check(GF.counts({ store = {} }).waiting == 0 and GF.counts({ store = { hub = { games = { your_turn = 2, invites = 1 } } } }).invites == 1, "the board card's numbers, from the last check-in")
+    check(GF.MAX.wordtiles == 3 and GF.MAX.mancala == 1, "Word Tiles with up to 3 friends, Mancala 1")
+    package.loaded["gzreader_hubgames"] = saved_hg
+    package.loaded["gzreader_gamefriends"] = nil
 end
 
 print("== bingo")

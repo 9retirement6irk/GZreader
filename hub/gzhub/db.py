@@ -167,6 +167,14 @@ CREATE TABLE IF NOT EXISTS game_event_extra (
     private TEXT,
     PRIMARY KEY (game_id, seq)
 );
+-- invites to a game (gzhub/games.py): who's asked, by whom; they join it (and the invite goes) or say no
+CREATE TABLE IF NOT EXISTS game_invites (
+    game_id INTEGER NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    invited_by INTEGER NOT NULL,
+    at INTEGER NOT NULL,
+    PRIMARY KEY (game_id, user_id)
+);
 -- a person's daily paper (gzhub/paper.py): JSON, and a number that goes up with each change
 CREATE TABLE IF NOT EXISTS papers (
     user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,

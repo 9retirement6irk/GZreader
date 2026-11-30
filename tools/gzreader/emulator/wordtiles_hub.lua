@@ -63,7 +63,7 @@ add({ fn = function(E)
     local d = top()
     local texts = {}
     for _i, row in ipairs(d and d.buttons or {}) do texts[#texts + 1] = row[1].text end
-    check(E, table.concat(texts, " | ") == "New online game | Hand this Kindle to a friend… | New game vs computer | Cancel", "Word Tiles on a Kindle joined to a hub: the computer, or people on the hub? (" .. table.concat(texts, " | ") .. ")")
+    check(E, table.concat(texts, " | ") == "Your online games | New game with friends… | Open game (anyone on your hub can join) | Hand this Kindle to a friend… | New game vs computer | Cancel", "Word Tiles on a Kindle joined to a hub: the computer, or people on the hub? (" .. table.concat(texts, " | ") .. ")")
     UIM():close(d)
     WR().start(plugin(), function(room)
         require("gzreader_wordtilesscreen").show(plugin(), { room = room, on_close = function() end })

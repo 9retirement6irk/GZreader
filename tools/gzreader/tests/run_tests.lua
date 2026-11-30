@@ -20785,6 +20785,10 @@ print("The device hub: joining with a code, checking in, the name and the update
             "the paper changed here while a check-in was on its way: the hub's isn't put over it, and the change goes with the next one")
         checkIn()
         check(paperPage():find('name="d_' .. Daily.DEFAULT_FEEDS[2].id .. '" value="1" checked', 1, true) and hs.paper_rev == 6, "…and does")
+        -- the games waiting on this person and invites to them: kept for the game board's Friends card
+        Hub.apply(plugin, { device = {}, games = { unread = 0, your_turn = 2, invites = "x" } }, {})
+        check(hs.games and hs.games.your_turn == 2 and hs.games.invites == 0 and require("gzreader_gamefriends").counts(plugin).waiting == 2,
+            "a check-in's games (your turn, invites) are kept for the board's Friends card, as numbers")
 
         -- what the hub sends is kept to what a paper can be; readable feeds, if a hub ever sent any, aren't taken
         Hub.report(plugin)
@@ -21700,8 +21704,9 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
         local offline = { store = { games = { stats = {}, history = {} } } }
         local before_n = alone_n
         GS.newGameAsk(offline, "wordtiles", page, function() alone_n = alone_n + 1 end)
-        check(asked_rows == "New online game|Hand this Kindle to a friend…|New game vs computer|Cancel" and before_n == 1 and alone_n == 2 and not closed,
-            "New game in a game on your own: joined to a hub, it asks again (New online game, or New game vs computer; no Continue: you're in it); not joined, straight to a new game (" .. asked_rows .. ")")
+        check(asked_rows == "Your online games|New game with friends…|Open game (anyone on your hub can join)|Hand this Kindle to a friend…|New game vs computer|Cancel"
+            and before_n == 1 and alone_n == 2 and not closed,
+            "New game in a game on your own: joined to a hub, it asks again (your online games, with friends, an open game, or New game vs computer; no Continue: you're in it); not joined, straight to a new game (" .. asked_rows .. ")")
         package.loaded["ui/widget/inputdialog"], package.loaded["ui/widget/buttondialog"] = saved_id, saved_bd
     end
     HG.setGuest(will2, nil)

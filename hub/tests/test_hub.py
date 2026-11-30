@@ -984,14 +984,14 @@ class GameServer(HubCase):
     def test_totals_at_check_in(self):
         got = self.call("will", "/api/v1/checkin", {"game_stats": {"mancala": {"played": 7, "wins": 4, "best": "12-3", "bad field!": 1, "flag": True},
                                                                    "Bad Game": {"played": 1}, "bingo": "x"}})[1]
-        self.assertEqual(got["games"], {"unread": 0, "your_turn": 0})
+        self.assertEqual(got["games"], {"unread": 0, "your_turn": 0, "invites": 0})
         self.call("maya", "/api/v1/checkin", {"game_stats": {"mancala": {"played": 2, "wins": 1}}})
         status, got = self.call("sam", "/api/v1/people")
         self.assertEqual((status, got["me"]), (200, self.ids["sam"]))
         by_name = {person["name"]: person for person in got["people"]}
         self.assertEqual(by_name["will"]["stats"], {"mancala": {"played": 7, "wins": 4, "best": "12-3"}})
         self.assertEqual(by_name["Maya"]["stats"], {"mancala": {"played": 2, "wins": 1}})
-        self.assertEqual(by_name["Sam"], {"id": self.ids["sam"], "name": "Sam", "stats": {}})
+        self.assertEqual(by_name["Sam"], {"id": self.ids["sam"], "name": "Sam", "stats": {}, "together": 0})
         self.assertEqual(Client(self.port).request("GET", "/api/v1/people")[0], 401)
         text = self.web.get("/games")[1]
         self.assertIn('href="/games">Games', self.web.get("/")[1])
@@ -1012,7 +1012,7 @@ class GameServer(HubCase):
         zoe = got["me"]
         self.assertEqual(status, 200)
         self.assertNotIn(zoe, self.ids.values())
-        self.assertIn({"id": zoe, "name": "Zoë (will's guest)", "stats": {}}, got["people"])
+        self.assertIn({"id": zoe, "name": "Zoë (will's guest)", "stats": {}, "together": 0, "guest_of": will}, got["people"])
         self.assertEqual(self.guest("will", "zoë", "/api/v1/people")[1]["me"], zoe)  # (the same name: the same guest)
         game = self.call("will", "/api/v1/games", {"kind": "mancala", "players": [], "setup": {"seed": 1}, "turn": will, "open": True})[1]["game"]
         path = "/api/v1/games/%d" % game["id"]
@@ -1236,6 +1236,50 @@ class GameServer(HubCase):
         self.assertEqual(self.call("will", path + "/events", {"kind": "move", "after": 2, "body": {"pit": 1}, "turn": maya})[0], 200)
         self.assertEqual(self.call("maya", path + "/events", {"kind": "resign", "body": {"pit": 0}, "over": {"winner": will, "resigned": maya}})[0], 200)
         self.assertEqual(self.call("will", path)[1]["game"]["result"], {"winner": will, "resigned": maya})
+
+    def test_invites(self):
+        """A game made for people asked by name: they see it, join it or say no; its maker can take an invite back; nobody else may join."""
+        will, maya, sam = self.ids["will"], self.ids["maya"], self.ids["sam"]
+        status, data = self.call("will", "/api/v1/games", {"kind": "wordtiles", "turn": will, "invite": [maya, sam], "setup": {"rules": 1, "seats": 3}})
+        self.assertEqual(status, 200)
+        game = data["game"]
+        self.assertEqual((game["players"], game["invited"], game["open"]), ([will], [maya, sam], False))
+        path = "/api/v1/games/%d" % game["id"]
+        # those asked see it among their games, and in their check-in
+        self.assertIn(game["id"], [g["id"] for g in self.call("maya", "/api/v1/games")[1]["games"]])
+        self.assertEqual(self.call("maya", path)[0], 200)
+        self.assertEqual(self.call("maya", "/api/v1/checkin", {})[1]["games"]["invites"], 1)
+        # bad invites
+        for bad in ([], [will], [maya, maya], [9999], ["2"], "x"):
+            self.assertEqual(self.call("will", "/api/v1/games", {"kind": "wordtiles", "invite": bad, "setup": {"seats": 4}}), (400, {"error": "bad_players"}), bad)
+        self.assertEqual(self.call("will", "/api/v1/games", {"kind": "wordtiles", "invite": [maya, sam], "setup": {"seats": 2}}), (400, {"error": "bad_players"}))
+        # maya joins; sam says no
+        self.assertEqual(self.call("maya", path + "/join", {"join": True})[0], 200)
+        status, data = self.call("sam", path + "/decline", {})
+        self.assertEqual((status, data["game"]["players"], data["game"]["invited"]), (200, [will, maya], []))
+        self.assertEqual(self.call("sam", path + "/join", {"join": True}), (404, {"error": "not_found"}))
+        self.assertEqual(self.call("sam", path)[0], 404)
+        self.assertEqual(self.call("sam", path + "/decline", {}), (404, {"error": "not_found"}))
+        kinds = [(e["kind"], e["body"]) for e in self.call("will", path + "/events")[1]["events"]]
+        self.assertEqual(kinds, [("join", {}), ("decline", {"who": sam})])
+        # a device can't put the hub's own kinds on the list
+        self.assertEqual(self.call("will", path + "/events", {"kind": "decline", "body": {"who": maya}}), (400, {"error": "bad_kind"}))
+        # taking an invite back: only the maker, only someone still asked
+        game2 = self.call("will", "/api/v1/games", {"kind": "mancala", "turn": will, "invite": [sam], "setup": {"rules": 1, "seats": 2}})[1]["game"]
+        path2 = "/api/v1/games/%d" % game2["id"]
+        self.assertEqual(self.call("sam", path2 + "/uninvite", {"who": sam}), (404, {"error": "not_found"}))
+        self.assertEqual(self.call("will", path2 + "/uninvite", {"who": maya}), (404, {"error": "not_found"}))
+        status, data = self.call("will", path2 + "/uninvite", {"who": sam})
+        self.assertEqual((status, data["game"]["invited"]), (200, []))
+        self.assertNotIn(game2["id"], [g["id"] for g in self.call("sam", "/api/v1/games")[1]["games"]])
+        # an open game keeps a seat for each one asked
+        game3 = self.call("will", "/api/v1/games", {"kind": "bingo", "turn": will, "invite": [sam], "setup": {"seats": 2}})[1]["game"]
+        self.assertEqual(self.call("maya", "/api/v1/games/%d/join" % game3["id"], {"join": True}), (404, {"error": "not_found"}))
+        self.assertEqual(self.call("sam", "/api/v1/games/%d/join" % game3["id"], {"join": True})[0], 200)
+        # people: how many games each has finished with me
+        self.call("will", path + "/events", {"kind": "resign", "body": {}, "over": {"winner": maya}})
+        people = {p["id"]: p for p in self.call("maya", "/api/v1/people")[1]["people"]}
+        self.assertEqual((people[will]["together"], people[sam]["together"], people[maya]["together"]), (1, 0, 0))
 
     def test_hands(self):
         """A game with hands: private draws, spends checked against the hand, swaps back into the deck, the hands shown at the end."""

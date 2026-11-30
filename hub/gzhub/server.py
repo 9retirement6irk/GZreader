@@ -745,7 +745,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             return self.json(404 if why == "not_found" else 409 if why in ("over", "not_your_turn", "stale", "full", "too_many", "not_yours", "empty", "not_in_hand") else 400, {"error": why})
 
         if path == "/api/v1/people" and get:
-            return self.json(200, {"me": me, "people": g.people()})
+            return self.json(200, {"me": me, "people": g.people(me)})
         if path == "/api/v1/messages":
             if get:
                 return self.json(200, {"messages": g.messages(me, number(self.query.get("after")))})
@@ -757,9 +757,10 @@ class RequestHandler(BaseHTTPRequestHandler):
         if path == "/api/v1/games":
             if get:
                 return self.json(200, {"me": me, "games": g.mine(me)})
-            game, why = g.create(me, data.get("kind"), data.get("players"), data.get("setup"), data.get("turn"), data.get("open") is True)
+            game, why = g.create(me, data.get("kind"), data.get("players"), data.get("setup"), data.get("turn"), data.get("open") is True,
+                                 data.get("invite"))
             return self.json(200, {"game": game}) if game else refuse(why)
-        match = re.fullmatch(r"/api/v1/games/(\d+)(/events|/join|/draw)?", path)
+        match = re.fullmatch(r"/api/v1/games/(\d+)(/events|/join|/draw|/decline|/uninvite)?", path)
         if not match:
             return self.json(404, {"error": "not_found"})
         game_id, part = int(match.group(1)), match.group(2)
@@ -770,6 +771,12 @@ class RequestHandler(BaseHTTPRequestHandler):
             return self.json(200, {"me": me, "game": game})
         if part == "/join" and not get:
             game, why = g.join(game_id, me)
+            return self.json(200, {"game": game}) if game else refuse(why)
+        if part == "/decline" and not get:
+            game, why = g.decline(game_id, me)
+            return self.json(200, {"game": game}) if game else refuse(why)
+        if part == "/uninvite" and not get:
+            game, why = g.uninvite(game_id, me, number(data.get("who"), -1))
             return self.json(200, {"game": game}) if game else refuse(why)
         if part == "/events" and get:
             after = number(self.query.get("after"))

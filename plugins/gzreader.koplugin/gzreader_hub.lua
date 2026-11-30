@@ -426,6 +426,9 @@ function Hub.apply(plugin, answer, sent)
     if type(st) ~= "table" then return end
     local dev = type(answer) == "table" and type(answer.device) == "table" and answer.device or {}
     st.at = os.time()
+    -- (games waiting on this person and invites to them: the game board's Friends card, gzreader_gamefriends.lua)
+    local g = type(answer) == "table" and type(answer.games) == "table" and answer.games or nil
+    if g then st.games = { your_turn = tonumber(g.your_turn) or 0, invites = tonumber(g.invites) or 0 } end
     -- (changed again while the check-in was on its way: that goes with the next one)
     local now_changed = type(st.changed) == "table" and st.changed or {}
     local was = {}
