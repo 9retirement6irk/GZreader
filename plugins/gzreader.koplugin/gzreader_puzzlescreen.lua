@@ -26,6 +26,8 @@ Board.solved), whichever page it was done on.
 ]]
 
 local Blitbuffer = require("ffi/blitbuffer")
+-- (a disc a row at a time: gzreader_gamecolour.lua)
+local function fillDisc(...) return require("gzreader_gamecolour").disc(...) end
 local Device = require("device")
 local Font = require("ui/font")
 local Geom = require("ui/geometry")
@@ -736,7 +738,7 @@ local function pageClass()
         local px, py = self:cellXY(self.at)
         local r = math.floor(b.cell * 0.3)
         local ink = require("gzreader_dailyscreen").ink("#c92a2a")
-        bb:paintCircle(x + px + math.floor(b.cell / 2), y + py + math.floor(b.cell / 2), r, ink or Blitbuffer.COLOR_BLACK)
+        fillDisc(bb, x + px + math.floor(b.cell / 2), y + py + math.floor(b.cell / 2), r, ink or Blitbuffer.COLOR_BLACK)
         if self.again then
             local g = self.again
             bb:paintBorder(x + g.x, y + g.y, g.w, g.h, 1, Blitbuffer.COLOR_BLACK, S(4))

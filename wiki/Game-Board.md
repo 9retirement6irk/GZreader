@@ -83,7 +83,7 @@ On a device joined to a [Device hub](Device-Hub), the menu of **Bingo**, **Manca
 
 The rest:
 
-- **Bingo**: everyone has their own card. Anyone can **Call the next ball**; the hub draws it, so nobody knows what's coming. Mark your card as usual: the first to complete a line wins, and every device checks it.
+- **Bingo**: everyone has their own card. When everyone's there, anyone presses **Start calling**; from then on the hub calls a ball by itself every 8 seconds, the same for everyone, so nobody knows what's coming and nobody can call faster than the rest. Mark your card as usual: the first to complete a line wins, and every device checks it. (The hub calls only while someone has the game open. A room made by an older GZreader is still called by hand, with **Call the next ball**.)
 - **Mancala**: a game for two. Whoever starts it goes first. Each of you sees your own pits along the bottom. When it's the other person's turn, their moves show up on your board as they make them.
 - **Word Tiles**: start a game for 2, 3 or 4. It begins once everyone has joined, in the order they joined. Each person's tiles stay on their own device.
 - **Leave** closes the board and keeps the game: **Your online games** opens it again. In Mancala and Word Tiles you can also **give up**.

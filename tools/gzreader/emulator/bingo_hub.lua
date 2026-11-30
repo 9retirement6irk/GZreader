@@ -44,7 +44,7 @@ add({ fn = function(E)
     for _i, row in ipairs(d and d.buttons or {}) do texts[#texts + 1] = row[1].text end
     check(E, table.concat(texts, " | ") == "Your online games | New game with friends… | Open game (anyone on your hub can join) | Hand this Kindle to a friend… | New game on my own | Cancel", "Bingo on a Kindle joined to a hub: on my own, or with people on the hub? (" .. table.concat(texts, " | ") .. ")")
     UIM():close(d)
-    -- (Start a room, as "New online game" → "Start a room" does)
+    -- (Start a room, as "Open game" → "Start a game" does)
     require("gzreader_bingoroom").start(plugin(), function(room)
         require("gzreader_bingoscreen").show(plugin(), { room = room, on_close = function() end })
     end)

@@ -742,7 +742,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             return value if isinstance(value, int) and not isinstance(value, bool) else (int(value) if isinstance(value, str) and value.isdigit() else default)
 
         def refuse(why):
-            return self.json(404 if why == "not_found" else 409 if why in ("over", "not_your_turn", "stale", "full", "too_many", "not_yours", "empty", "not_in_hand") else 400, {"error": why})
+            return self.json(404 if why == "not_found" else 409 if why in ("over", "not_your_turn", "stale", "full", "too_many", "not_yours", "empty", "not_in_hand", "auto") else 400, {"error": why})
 
         if path == "/api/v1/people" and get:
             return self.json(200, {"me": me, "people": g.people(me)})
@@ -767,6 +767,9 @@ class RequestHandler(BaseHTTPRequestHandler):
         game = g.game(game_id)
         if not g.may_see(game, me):
             return self.json(404, {"error": "not_found"})
+        if game["state"] != "over" and game["setup"].get("every"):
+            g.auto(game_id)  # (a ball the hub owes, before what's asked)
+            game = g.game(game_id)
         if part is None and get:
             return self.json(200, {"me": me, "game": game})
         if part == "/join" and not get:

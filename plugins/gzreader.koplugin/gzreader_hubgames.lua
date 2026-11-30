@@ -96,7 +96,8 @@ function HG.raw(server, token, method, path, body, timeout, guest)
     local Api = require("gzreader_api")
     local headers = { ["Authorization"] = "Bearer " .. token }
     if guest then headers["X-GZ-Guest"] = require("socket.url").escape(guest) end
-    local code, data = Api.rawRequest(method, server .. path, { body = body, timeouts = { 10, timeout or 20 },
+    -- (`timeout`: a request the hub holds for news; nothing comes while it's held, so the wait between bytes is as long)
+    local code, data = Api.rawRequest(method, server .. path, { body = body, timeouts = { timeout or 10, timeout or 20 },
         headers = headers, expected = { [400] = true, [401] = true, [404] = true, [409] = true } })
     if type(code) ~= "number" then return nil, "unreachable" end
     return code, type(data) == "table" and data or {}

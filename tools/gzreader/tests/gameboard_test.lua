@@ -522,7 +522,7 @@ do
     Pz.edition = real_edition
     local lid = GS.lidLines(plugin)
     check(lid[1] == "2 games going" and lid[2]:find("finished", 1, true) and lid[3]:find("/29", 1, true), "the box's lid: games going, puzzles finished, achievements")
-    -- a game's card pressed: one menu (Continue, Theme…, New online game, New game vs computer, Cancel)
+    -- a game's card pressed: one menu (Continue, Your online games, Theme…, New game with friends…, Open game, New game vs computer, Cancel)
     local UIM = package.loaded["ui/uimanager"]
     local saved = { show = UIM.show, close = UIM.close, bd = package.loaded["ui/widget/buttondialog"], hg = package.loaded["gzreader_hubgames"],
         room = package.loaded["gzreader_mancalaroom"], pzs = package.loaded["gzreader_puzzlescreen"] }
@@ -572,6 +572,39 @@ do
     UIM.show, UIM.close = saved.show, saved.close
     package.loaded["ui/widget/buttondialog"], package.loaded["gzreader_hubgames"] = saved.bd, saved.hg
     package.loaded["gzreader_mancalaroom"], package.loaded["gzreader_puzzlescreen"] = saved.room, saved.pzs
+end
+
+print("== discs, a row at a time")
+do
+    local GC = require("gzreader_gamecolour")
+    local function canvas()
+        local bb = { px = {}, calls = 0 }
+        function bb.paintRect(self, x, y, w, h, c)
+            self.calls = self.calls + 1
+            for yy = y, y + h - 1 do for xx = x, x + w - 1 do self.px[xx .. "," .. yy] = c end end
+        end
+        return bb
+    end
+    local function count(bb) local n = 0; for _k in pairs(bb.px) do n = n + 1 end; return n end
+    local r = 60
+    local disc = canvas()
+    GC.disc(disc, 100, 100, r, "ink")
+    local n, inside, outside = count(disc), true, false
+    for dy = -r, r do for dx = -r, r do
+        local d2 = dx * dx + dy * dy
+        local on = disc.px[(100 + dx) .. "," .. (100 + dy)] ~= nil
+        if d2 <= (r - 1) * (r - 1) and not on then inside = false end
+        if d2 > (r + 1) * (r + 1) and on then outside = true end
+    end end
+    check(inside and not outside and math.abs(n - math.pi * r * r) < 2 * math.pi * r and disc.calls == 2 * r + 1,
+        "a disc: every pixel inside it, none outside, in one rectangle a row (" .. disc.calls .. " for a radius of " .. r .. ", not " .. n .. " pixels one by one)")
+    local ring = canvas()
+    GC.disc(ring, 100, 100, r, "ink", 4)
+    check(ring.px["100,100"] == nil and ring.px["100,41"] ~= nil and ring.px["160,100"] ~= nil and ring.px["155,100"] == nil and ring.calls <= 2 * (2 * r + 1),
+        "a ring four pixels wide: hollow, its edge drawn, a row in two pieces at most")
+    local none = canvas()
+    GC.disc(none, 10, 10, 0, "ink"); GC.disc(none, 10, 10, 5, nil)
+    check(none.calls == 0, "no radius, or no colour: nothing drawn")
 end
 
 print("== bingo")

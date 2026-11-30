@@ -13,7 +13,11 @@ shared and puts it in order:
   or a list of items) has it shuffled by the hub and kept here, unseen. A
   player asks the hub to draw (`draw`): the hub takes the next items off
   the deck and puts them on the game's list as a `draw` event. Bingo's
-  caller is this.
+  caller is this. With `setup.every` (seconds) the hub goes on drawing by
+  itself, one item every that many seconds, once a player has drawn the
+  first: nobody can draw faster than the rest, and a player's own draw after
+  the first is refused (`auto`). It draws only while someone is asking for
+  the game's news, so a room nobody has open waits.
 - hands (`setup.hands: true`), for a game where each player holds what they
   drew and the others mustn't see it (Word Tiles' racks): a draw can be
   private (`private: true`: the others see only how many), the hub keeps
@@ -59,6 +63,7 @@ KEEP_OVER = 14 * 86400    # a finished game is listed this long
 MAX_DECK = 500            # items in a game's deck
 DRAW_WHO = ("any", "creator", "turn")  # who may ask the hub to draw (setup.draw; "any" unless set)
 RESERVED = ("draw", "join", "decline", "uninvite")  # event kinds only the hub puts on a list
+EVERY = (3, 120)  # seconds between the hub's own draws (setup.every), at least and at most
 MAX_REFILL = 20  # items an event may draw for its player (`draw: n`)
 STAT_GAMES = 60
 STAT_FIELDS = 16
@@ -256,6 +261,9 @@ class Games:
         draw = setup.get("draw", "any") if isinstance(setup, dict) else "any"
         if draw not in DRAW_WHO:
             return None, "bad_setup"
+        every = setup.get("every") if isinstance(setup, dict) else None
+        if every is not None and not (isinstance(every, int) and not isinstance(every, bool) and EVERY[0] <= every <= EVERY[1] and spec is not None):
+            return None, "bad_setup"
         if spec is None:
             return None, None
         if not isinstance(spec, dict):
@@ -285,6 +293,8 @@ class Games:
             who = game["setup"].get("draw", "any")
             if (who == "creator" and user_id != game["by"]) or (who == "turn" and game["turn"] is not None and user_id != game["turn"]):
                 return None, "not_yours"
+            if game["setup"].get("every") and self.last_draw(game_id) is not None:
+                return None, "auto"  # (the hub draws by itself now: nobody calls faster than the rest)
             if after is not None and after != game["seq"]:
                 return None, "stale", game["seq"]
             secret = self.db.one("SELECT deck FROM game_secrets WHERE game_id = ?", (game_id,))
@@ -294,6 +304,35 @@ class Games:
             if not deck:
                 return None, "empty"
             return self.take(game, user_id, deck, count, private)
+
+    def last_draw(self, game_id):
+        row = self.db.one("SELECT MAX(at) AS at FROM game_events WHERE game_id = ? AND kind = 'draw'", (game_id,))
+        return row["at"] if row else None
+
+    def auto(self, game_id, now=None):
+        """A game with `setup.every`: draw the next item if it's due. Returns the seconds until the next one is
+        due (after drawing: a whole `every`), or None (no draws of its own: not begun, over, the deck empty)."""
+        now = time.time() if now is None else now
+        with self.db.lock:
+            row = self.db.one("SELECT state, setup, created_by FROM games WHERE id = ?", (game_id,))
+            if not row or row["state"] == "over":
+                return None
+            every = json.loads(row["setup"]).get("every")
+            if not every:
+                return None
+            last = self.last_draw(game_id)
+            if last is None:
+                return None
+            due = last + every - now
+            if due > 0:
+                return due
+            secret = self.db.one("SELECT deck FROM game_secrets WHERE game_id = ?", (game_id,))
+            deck = json.loads(secret["deck"]) if secret and secret["deck"] else []
+            if not deck:
+                return None
+            game = self.game(game_id)
+            got, _why = self.take(game, game["by"], deck, 1, False)
+            return every if got and got[2] > 0 else None
 
     def take(self, game, user_id, deck, count, private):
         """(with the lock held) Draw from `deck` for a player; into their hand in a game with hands."""
@@ -471,6 +510,7 @@ class Games:
                 with self.news:
                     seen = self.generation
                 # (the database is never asked while `news` is held: add_event takes them the other way round)
+                due = self.auto(game_id)
                 if self.seq(game_id) > after:
                     break
                 left = deadline - time.monotonic()
@@ -478,7 +518,8 @@ class Games:
                     break
                 with self.news:
                     if self.generation == seen:
-                        self.news.wait(left)
+                        # (woken for the hub's own next draw, when that comes first)
+                        self.news.wait(min(left, due + 0.05) if due is not None else left)
         finally:
             with self.news:
                 self.waiting -= 1

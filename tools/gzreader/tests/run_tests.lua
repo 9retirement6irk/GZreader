@@ -21445,7 +21445,7 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
     local function csrf() return (portal(SERVER .. "/"):match('name="csrf" value="([^"]+)"')) or "" end
     portal("-o /dev/null --data-urlencode 'username=will' --data-urlencode 'password=a long password' --data-urlencode 'password2=a long password' " .. SERVER .. "/setup")
     portal("-o /dev/null --data-urlencode 'csrf=" .. csrf() .. "' --data-urlencode 'username=maya' --data-urlencode 'display_name=Maya' " .. SERVER .. "/people/add")
-    local saved_hub, saved_sync = plugin.store.hub, Async.sync
+    local saved_hub, saved_sync, saved_every = plugin.store.hub, Async.sync, Room.EVERY
     Async.sync = true
     -- (the hub is stopped whatever happens below)
     local ok_all, err_all = pcall(function()
@@ -21466,6 +21466,32 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
     for id, name in pairs(names or {}) do if name == "Maya" then maya_id = id end end
     local maya = device(maya_id)
     check(HG.available(will) and HG.available(maya) and me and maya_id and names[me] == "will", "two devices on one hub, Will's and Maya's; the hub names its people")
+
+    -- a room with a pace: Start calling begins it, then the hub calls by itself and nobody calls faster
+    check(Room.setup().every == Room.EVERY and Room.EVERY == 8, "a new room asks the hub for a ball every 8 seconds")
+    Room.EVERY = 3 -- (the hub's shortest: the test waits for one ball)
+    local paced
+    Room.start(will, function(r) paced = r end)
+    local p_open, p_label = Room.callButton(paced)
+    check(paced and paced.every == 3 and p_open and p_label == "Start calling"
+        and Room.lines({ calls = {}, players = { 1, 2 }, every = 3, state = "playing" }).count == "Start calling when everyone's here: then a ball every 3 seconds.",
+        "a room with a pace, not begun: Start calling, and the hall says a ball will come every 3 seconds")
+    local first_note, again_note
+    Room.callNext(will, paced, function(n) first_note = n end)
+    local _cp, after_first = HG.raw(SERVER, will.store.hub.token, "GET", "/api/v1/games/" .. paced.id .. "/events?after=0")
+    Room.apply(paced, after_first)
+    Room.callNext(will, paced, function(n) again_note = n end)
+    local _cq, now_seen = HG.raw(SERVER, will.store.hub.token, "GET", "/api/v1/games/" .. paced.id .. "/events?after=0")
+    local o2, l2 = Room.callButton(paced)
+    check(first_note == "" and again_note == "" and #paced.calls == 1 and #(now_seen.events or {}) == 1 and not o2 and l2 == "A ball every 3 seconds",
+        "Start calling: the first ball; pressing again draws nothing (the hub's pace), the button says so and can't be pressed")
+    local t0 = socket.gettime()
+    local _cw, held = HG.raw(SERVER, will.store.hub.token, "GET", "/api/v1/games/" .. paced.id .. "/events?after=" .. paced.seq .. "&wait=8", nil, 23)
+    Room.apply(paced, held or {})
+    check(#paced.calls == 2 and socket.gettime() - t0 < 6, "…and the next ball comes from the hub by itself, to a device waiting for news")
+    local end_code, end_data = HG.raw(SERVER, will.store.hub.token, "POST", "/api/v1/games/" .. paced.id .. "/events", { kind = "end", body = { winner = me }, over = { winner = me } })
+    check(end_code == 200, "(that room ended, out of the way: " .. tostring(end_code) .. " " .. require("gzreader_json").encode(end_data or {}) .. ")")
+    Room.EVERY = nil -- (the rest: a room as an older GZreader makes it, called by hand, ball by ball)
 
     -- Will starts a room; the hub's seed and deck
     local room_w
@@ -21825,7 +21851,7 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
     end)
     check(ok_all, "the hub games section ran to its end " .. tostring(err_all))
     os.execute("kill $(cat '" .. WORK .. "/hubgame.pid') 2>/dev/null")
-    plugin.store.hub, Async.sync = saved_hub, saved_sync
+    plugin.store.hub, Async.sync, Room.EVERY = saved_hub, saved_sync, saved_every
 end)()
 
 print("The mock BookOrbit server answers as the real one does, and the probe script (mock_bookorbit_test.py)")

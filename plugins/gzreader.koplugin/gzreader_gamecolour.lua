@@ -52,10 +52,44 @@ function GC.border(bb, x, y, w, h, bw, hex, grey, r)
     elseif grey then bb:paintBorder(x, y, w, h, bw, grey, r) end
 end
 
+--- The half-widths of a disc of radius r, row by row: spans[dy + 1] for dy = 0..r (kept: a game draws the same
+--- few sizes again and again).
+local spans_of = setmetatable({}, { __mode = "v" })
+local function spans(r)
+    local t = spans_of[r]
+    if t then return t end
+    t = {}
+    for dy = 0, r do t[dy + 1] = math.floor(math.sqrt(r * r - dy * dy) + 0.5) end
+    spans_of[r] = t
+    return t
+end
+
+--- A disc of radius r (or a ring `width` thick), in a Blitbuffer colour: a filled rectangle a row, not
+--- Blitbuffer's paintCircle, which sets every pixel on its own (on a Scribe a big disc took a second).
+function GC.disc(bb, cx, cy, r, colour, width)
+    r = math.floor(r or 0)
+    if r <= 0 or not colour then return end
+    local ok, rgb = pcall(function() return require("ffi").istype("ColorRGB32", colour) end)
+    local fill = (ok and rgb and bb.paintRectRGB32) and bb.paintRectRGB32 or bb.paintRect
+    local outer = spans(r)
+    local ri = (width and width < r) and (r - math.floor(width)) or nil
+    local inner = ri and ri > 0 and spans(ri) or nil
+    for dy = -r, r do
+        local a = outer[math.abs(dy) + 1]
+        local b = inner and math.abs(dy) <= ri and inner[math.abs(dy) + 1] or nil
+        if b then
+            fill(bb, cx - a, cy + dy, a - b, 1, colour)
+            fill(bb, cx + b + 1, cy + dy, a - b, 1, colour)
+        else
+            fill(bb, cx - a, cy + dy, a * 2 + 1, 1, colour)
+        end
+    end
+end
+
 --- A disc (or a ring `width` thick).
 function GC.circle(bb, cx, cy, r, hex, grey, width)
     local ink = GC.ink(hex) or grey
-    if ink then bb:paintCircle(cx, cy, r, ink, width) end
+    if ink then GC.disc(bb, cx, cy, r, ink, width) end
 end
 
 return GC

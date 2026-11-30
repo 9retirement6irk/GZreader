@@ -24,6 +24,8 @@ square says what it is.
 ]]
 
 local Blitbuffer = require("ffi/blitbuffer")
+-- (a disc a row at a time: gzreader_gamecolour.lua)
+local function fillDisc(...) return require("gzreader_gamecolour").disc(...) end
 local Device = require("device")
 local Font = require("ui/font")
 local Geom = require("ui/geometry")
@@ -339,7 +341,7 @@ local function pageClass()
             local d = S(30)
             self.close = { x = W - L.margin - d, y = math.floor((L.banner_h - d) / 2), d = d }
             local cx, cy, r = x + self.close.x + math.floor(d / 2), y + self.close.y + math.floor(d / 2), math.floor(d / 2)
-            bb:paintCircle(cx, cy, r, white)
+            fillDisc(bb, cx, cy, r, white)
             local arm = math.floor(r * 0.45)
             for k = -arm, arm do
                 bb:paintRect(cx + k - 1, cy + k - 1, 3, 3, black)
