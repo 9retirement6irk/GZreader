@@ -767,10 +767,11 @@ end
 
 --- The House tab (ZenOS's tab bar).
 function House.show(plugin)
+    -- (over a book: full screen, no tab bar: gzreader_tabs.lua's Tabs.frame)
+    local over_name, nav_id = require("gzreader_tabs").frame(House.TAB_ID)
     pcall(function() require("gzreader_tabs").closeOthers(House.TAB_ID) end)
     local self = House.new(plugin)
     self.house = House.client(plugin):isConnected() and HA().loadCache() or nil
-    local over_name, nav_id = require("gzreader_tabs").frame(House.TAB_ID)
     self.menu = Menu:new{
         title = _("House"), item_table = self:rootItems(), covers_fullscreen = true, is_borderless = true,
         is_popout = false, title_bar_fm_style = true,
