@@ -66,6 +66,14 @@ add({ fn = function(E)
     out:fill(Blitbuffer.COLOR_WHITE)
     list:paintTo(out, 0, 0)
     out:writePNG(E.out .. "/planner-window.png")
+    -- the single pages: Planning in Planners, the Money tab
+    for _k, shot in ipairs({ { "plan", "Planning", "planner-window-planning.png" }, { "money", nil, "planner-window-money.png" } }) do
+        list:setTab(shot[1])
+        if shot[2] then list:setGroup(shot[2]) end
+        out:fill(Blitbuffer.COLOR_WHITE)
+        list:paintTo(out, 0, 0)
+        out:writePNG(E.out .. "/" .. shot[3])
+    end
     out:free()
     local n = 0
     for _i, g in ipairs(list.tabs[2].groups) do if g.label == "Planner books" then n = #g.items end end

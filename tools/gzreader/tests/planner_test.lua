@@ -109,7 +109,9 @@ print("== the books: their pages and where their links go")
 ;(function()
     local want = { year = { 2027, 66 }, daily = { { year = 2026, month = 12 }, 32 }, focus = { { year = 2026, month = 12 }, 45 },
         goals = { { year = 2026, month = 12 }, 6 }, budget = { 2027, 14 } }
-    for _i, b in ipairs(Planner.BOOKS) do
+    local books = {}
+    for _i, b in ipairs(Planner.BOOKS) do if want[b.id] then books[#books + 1] = b end end
+    for _i, b in ipairs(books) do
         local arg, pages = want[b.id][1], want[b.id][2]
         local doc, title, n = Planner.make(b.id, arg, false)
         local data = doc:build()
@@ -223,6 +225,80 @@ print("== making one: which, the PDF, a note in Memos with it, Write on it")
     local last = shown[#shown]
     check(opened == nil and last and tostring(last.text):find("couldn't go to Memos", 1, true) ~= nil,
         "Memos not reached: said so (the PDF kept in GZreader/notes/planners)")
+end)()
+
+print("== single pages (gzreader_plannerpages.lua): the Tidy Stack kinds GZreader had no counterpart for")
+;(function()
+    local Pages = require("gzreader_plannerpages")
+    Planner.loadPages()
+    local want = { "bucket-list", "dream-life", "goal-planner", "monthly-reflection", "priority-matrix", "quarterly-goals", "time-blocking",
+        "to-do", "vision-board", "weekly-review", "word-of-the-year", "year-in-review", "brainstorm", "bullet-journal", "handwriting",
+        "mind-map", "sketch-notes", "debt-overview", "debt-payoff", "expense-log", "financial-goals", "net-worth", "no-spend",
+        "paycheck-budget", "savings-tracker", "sinking-funds", "subscriptions", "30-day", "body-measurements", "cardio-log",
+        "daily-wellness", "fitness-goals", "food-diary", "grocery-list", "meal-plan", "mood-tracker", "recipe", "self-care-menu",
+        "sleep-tracker", "workout-plan", "weight-tracker", "workout-log", "year-in-pixels" }
+    local missing = {}
+    for _i, id in ipairs(want) do if not Planner.BOOKS[id] then missing[#missing + 1] = id end end
+    check(#Pages.LIST == #want and #missing == 0, string.format("%d pages, each a planner (%s missing)", #Pages.LIST, #missing > 0 and table.concat(missing, ", ") or "none"))
+    -- none of them repeats what GZreader has (papers and books)
+    for _i, had in ipairs({ "daily", "weekly", "monthly", "habit", "goals", "year", "budget", "blank", "cornell", "two-column", "graph", "dots" }) do
+        for _j, t in ipairs(Pages.LIST) do if t.id == had then missing[#missing + 1] = had end end
+    end
+    check(#missing == 0, "none repeats a paper or book GZreader already has")
+    local now = { year = 2026, month = 12, day = 1 }
+    local bad, coloured_all = {}, true
+    for _i, t in ipairs(Pages.LIST) do
+        local arg_ = t.choices and t.choices(now)[1].arg or nil
+        local doc, title, n = Planner.make(t.id, arg_)
+        local data = doc and doc:build()
+        local objs, xref_ok = parse(data or "")
+        if not (doc and title and n == (t.id == "bullet-journal" and 6 or 1) and xref_ok) then bad[#bad + 1] = t.id end
+        local coloured = false
+        for r, g, b in (data or ""):gmatch("([%d.]+) ([%d.]+) ([%d.]+) rg") do if r ~= g or g ~= b then coloured = true; break end end
+        coloured_all = coloured_all and coloured
+    end
+    check(#bad == 0, "each makes a whole PDF: one page, the bullet journal six (" .. (#bad > 0 and table.concat(bad, ", ") or "all") .. ")")
+    check(coloured_all, "…each in colour")
+    -- the bullet journal's index and tabs go to its pages
+    local doc = Planner.make("bullet-journal", { year = 2026, month = 12 })
+    local _pages, links = pagesAndLinks((parse(doc:build())))
+    local to = {}
+    for _k, l in ipairs(links[1] or {}) do to[l] = true end
+    check(to[2] and to[3] and to[4] and to[5] and to[6], "the bullet journal's index links to each of its pages")
+    -- titles: a page with nothing to choose is named for today; a month's for its month
+    check(Planner.BOOKS["mood-tracker"].title({ year = 2026, month = 12 }) == "Mood tracker, December 2026"
+        and Planner.BOOKS["vision-board"].title(2027) == "Vision board 2027"
+        and Planner.BOOKS["priority-matrix"].title(nil):match("^Priority matrix, %d+ %a%a%a %d%d%d%d$") ~= nil,
+        "named for its month or year, or for today")
+    -- in the Paper window: Planning and Health in Planners, Money its own tab, Notes and paper's in Paper
+    local Notepaper = require("gzreader_notepaper")
+    Notepaper.own = function() return {} end -- (no papers of your own here)
+    Planner.registered = nil
+    local tabs = Notepaper.tabs({ create = true })
+    local where = {}
+    for _i, t in ipairs(tabs) do for _j, g in ipairs(t.groups) do for _k, it in ipairs(g.items) do where[it.id] = t.id .. "/" .. g.label end end end
+    check(where["planner:priority-matrix"] == "plan/Planning" and where["planner:sleep-tracker"] == "plan/Health and self-care"
+        and where["planner:net-worth"] == "money/Money" and where["planner:mind-map"] == "paper/Templates" and where["planner:year"] == "plan/Planner books",
+        "the Paper window: Planning and Health in Planners, a Money tab, the notes ones in Paper's Templates")
+    local page_tabs = Notepaper.tabs({})
+    local money_on_page = false
+    for _i, t in ipairs(page_tabs) do if t.id == "money" then money_on_page = true end end
+    check(not money_on_page, "…only for a new drawing (each makes a note of its own): not as a page's paper")
+    -- chosen: one with nothing to ask is made at once; one with months asks which
+    local real_create = Planner.create
+    local made_id
+    Planner.create = function(_p, id) made_id = id end
+    local gave_up = false
+    Planner.choose({}, "planner:priority-matrix", function() gave_up = true end)
+    check(gave_up and made_id == "priority-matrix", "a page with nothing to ask: made at once")
+    made_id = nil
+    local dlg = Planner.choose({}, "planner:mood-tracker")
+    check(made_id == nil and dlg and dlg.title == "Mood tracker: which one?", "…a month's tracker asks which month")
+    Planner.create = real_create
+    local psrc = io.open(PLUGIN .. "/gzreader_planner.lua"):read("*a")
+    check(psrc:find("local pic = Planner.tile(b, pw, h, colour)", 1, true) ~= nil
+        and psrc:find('local png = dir .. "/" .. key .. ".png"', 1, true) ~= nil,
+        "a single page's little picture is its own first page, made once and kept in the cache")
 end)()
 
 print(string.format("planner books: %d passed, %d failed", pass, fail))

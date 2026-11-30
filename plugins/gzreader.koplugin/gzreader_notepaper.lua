@@ -75,6 +75,8 @@ Notepaper.TABS = {
         { label = _("Month"), ids = { "monthly" } },
         { label = _("Track"), ids = { "habit" } },
     } },
+    -- (single pages for money, made as a note: gzreader_plannerpages.lua adds them for a new drawing)
+    { id = "money", label = _("Money"), tint = { 0xE2, 0xF4, 0xF1 }, edge = { 0x14, 0x94, 0x8C }, groups = {} },
     { id = "own", label = _("Yours"), own = true, tint = { 0xFD, 0xF0, 0xD9 }, edge = { 0xE8, 0x9A, 0x1C } },
 }
 

@@ -188,6 +188,16 @@ end
 
 Planner.BOOKS = {}
 local function book(b) Planner.BOOKS[#Planner.BOOKS + 1] = b; Planner.BOOKS[b.id] = b end
+Planner.P = P -- (the drawing helpers, for the single pages: gzreader_plannerpages.lua)
+--- Adds a planner (a book, or a single page: gzreader_plannerpages.lua) once.
+function Planner.addBook(b) if not Planner.BOOKS[b.id] then book(b) end end
+--- The single pages added to the books (once).
+function Planner.loadPages()
+    if Planner.pages_loaded then return end
+    Planner.pages_loaded = true
+    local ok, Pages = pcall(require, "gzreader_plannerpages")
+    if ok and type(Pages) == "table" and Pages.register then Pages.register() end
+end
 
 -- Year planner: the year, a page a month, a page a week
 book{ id = "year", label = _("Year planner"), group = "year", colour = C.blue,
@@ -569,6 +579,7 @@ end
 
 --- Book `id` (Planner.BOOKS) made for `arg` (a year, or { year, month }), in colour: its PdfWriter, title and page count.
 function Planner.make(id, arg)
+    Planner.loadPages()
     local b = Planner.BOOKS[id]
     if not b then return nil, "unknown" end
     local doc = PdfWriter.new(Planner.W, Planner.H)
@@ -591,10 +602,19 @@ function Planner.paintTile(b, bb, x, y, w, h, colour)
     end
     local pw = math.floor(h * 0.75)
     local px = x + math.floor((w - pw) / 2)
+    if b.template then
+        -- a single page: its own first page, small (made once, kept in the cache)
+        local pic = Planner.tile(b, pw, h, colour)
+        if pic then
+            local ox = x + math.floor((w - pic:getWidth()) / 2)
+            bb:blitFrom(pic, ox, y + math.floor((h - pic:getHeight()) / 2), 0, 0, pic:getWidth(), pic:getHeight())
+            return
+        end
+    end
     rect(px, y, pw, h, C.white)
-    local tab_w = math.max(3, math.floor(pw * 0.08))
+    local tab_w = b.template and 0 or math.max(3, math.floor(pw * 0.08))
     local cs = b.id == "focus" and { C.coral, C.blue, C.green, C.amber } or MONTH_C
-    local n = b.id == "focus" and 4 or 8
+    local n = b.template and 0 or (b.id == "focus" and 4 or 8)
     for i = 0, n - 1 do rect(px + pw - tab_w, y + 2 + i * math.floor((h - 4) / n), tab_w, math.floor((h - 4) / n) - 1, tint(cs[i % #cs + 1], i == 0 and 1 or 0.4)) end
     local inner = pw - tab_w - 8
     rect(px + 4, y + 6, math.floor(inner * 0.55), math.max(2, math.floor(h * 0.04)), b.colour)
@@ -608,14 +628,50 @@ function Planner.paintTile(b, bb, x, y, w, h, colour)
     end
 end
 
+--- Single page `b`'s first page as a little picture fitting `w` × `h` (a
+--- Blitbuffer kept for the session, and as a PNG in the cache so it's drawn
+--- only once); nil when it can't be made (the plain little page is drawn then).
+Planner.tiles = {}
+function Planner.tile(b, w, h, colour)
+    local key = string.format("%s-%dx%d-%s", b.id, w, h, colour and "c" or "g")
+    if Planner.tiles[key] ~= nil then return Planner.tiles[key] or nil end
+    local ok, pic = pcall(function()
+        local dir = require("datastorage"):getDataDir() .. "/cache/gz-planner-tiles"
+        local lfs = require("libs/libkoreader-lfs")
+        lfs.mkdir(require("datastorage"):getDataDir() .. "/cache")
+        lfs.mkdir(dir)
+        local png = dir .. "/" .. key .. ".png"
+        if lfs.attributes(png, "mode") == "file" then
+            local got = require("ui/renderimage"):renderImageFile(png, false)
+            if got then return got end
+        end
+        local doc = Planner.make(b.id, b.choices and b.choices(os.date("*t"))[1].arg or nil)
+        local pdf = dir .. "/" .. b.id .. ".pdf"
+        if not (doc and doc:write(pdf)) then return nil end
+        local h_ = require("gzreader_pdfmarkup").open(pdf)
+        if not h_ then return nil end
+        -- (the page is taller than wide: as tall as fits, or narrower when the room is)
+        local made = h_.render(1, png, math.max(1, math.min(h, math.floor(w * Planner.H / Planner.W))))
+        h_.close()
+        os.remove(pdf)
+        if not made then return nil end
+        return require("ui/renderimage"):renderImageFile(png, false)
+    end)
+    Planner.tiles[key] = (ok and pic) or false
+    return ok and pic or nil
+end
+
 --- The books put in the Paper window's Planners tab, under Planner books (once;
 --- only for a new drawing: each makes a note of its own). Notepaper.tabs calls it.
 function Planner.register()
     if Planner.registered then return end
     Planner.registered = true
     local Notepaper = require("gzreader_notepaper")
+    -- (the single pages too, each in its own tab and group: gzreader_plannerpages.lua)
+    Planner.loadPages()
     for _i, b in ipairs(Planner.BOOKS) do
-        Notepaper.addToTab("plan", _("Planner books"), { id = "planner:" .. b.id, label = b.label, create_only = true,
+        Notepaper.addToTab(b.template and b.tab or "plan", b.template and b.group or _("Planner books"),
+            { id = "planner:" .. b.id, label = b.label, create_only = true,
             paint = function(bb, x, y, w, h, colour) return Planner.paintTile(b, bb, x, y, w, h, colour) end })
     end
 end
@@ -626,9 +682,12 @@ end
 --- which year or month, then made, put in a new note and opened to write on.
 --- `on_cancel`: the new drawing given up (its editor closed) first.
 function Planner.choose(plugin, id, on_cancel)
+    Planner.loadPages()
     local b = Planner.BOOKS[tostring(id):gsub("^planner:", "")]
     if not b then return false end
     if on_cancel then pcall(on_cancel) end
+    -- (a single page with nothing to choose: made at once)
+    if not b.choices then return Planner.create(plugin, b.id, nil) end
     local UIManager = require("ui/uimanager")
     local dialog
     local rows = {}
