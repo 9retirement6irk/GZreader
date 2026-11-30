@@ -303,6 +303,7 @@ function Deck.whyPlain(why)
     if why == "no_ai" then return _("Your Memos has no text generation set up (Settings → AI there), so turn each card over instead.") end
     if why == "busy" then return _("Your Memos has written answer choices for 20 quizzes this hour, so turn each card over instead.") end
     if why == "failed" then return _("Memos couldn't write answer choices this time, so turn each card over instead.") end
+    if why == "timeout" then return _("Memos took too long to write answer choices, so turn each card over instead.") end
     return nil
 end
 
@@ -328,8 +329,9 @@ function Deck.choices(plugin, m, cards, done)
                 return done(with, not any and "failed" or nil)
             end
             Log.info("flashcards: no answer choices from Memos:", tostring(why))
-            done(plain, made == false and why ~= "lacks" and why ~= "not_found" and why or (made == nil and "failed" or nil))
-        end, "notes: flashcard choices", { timeout = Deck.WAIT + 30 })
+            done(plain, made == false and why ~= "lacks" and why ~= "not_found" and why
+                or (made == nil and (why == "timeout" and "timeout" or "failed") or nil))
+        end, "notes: flashcard choices", { timeout = require("gzreader_memos").CHOICES_WAIT + 30 })
     end, { quiet = true, reason = "flashcard quiz" })
     return nil
 end
