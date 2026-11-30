@@ -5,6 +5,11 @@
 # tagged `latest` from main, and with the release's name when a GZreader
 # release is published. Pull requests only build it (nothing is pushed).
 #
+# The image is scanned for known vulnerabilities (Trivy) before anything is
+# published: one rated high or critical that has a fix fails the check. Every
+# Monday main's image is built again, so fixes in the base image (Alpine,
+# OpenSSL…) reach `latest` without waiting for a change to the hub.
+#
 # The first publish makes the package private: to let a server pull it
 # without signing in, open the package's settings on GitHub once and make it
 # public (a repository setting, so it isn't done from here).
@@ -18,6 +23,8 @@ on:
     paths: ["hub/**", ".github/workflows/gzreader-hub.yml"]
   release:
     types: [published]
+  schedule:
+    - cron: "17 6 * * 1"
   workflow_dispatch:
 
 permissions:
@@ -55,6 +62,27 @@ jobs:
           echo "publish=$publish" >> "$GITHUB_OUTPUT"
       - uses: docker/setup-qemu-action@v3
       - uses: docker/setup-buildx-action@v3
+      - name: Build for the scan
+        uses: docker/build-push-action@v6
+        with:
+          context: hub
+          load: true
+          pull: true
+          tags: gzreader-hub:scan
+      - name: No pip in the image, and the hub starts
+        run: |
+          docker run --rm --entrypoint python3 gzreader-hub:scan -c 'import importlib.util as u, sys; sys.exit(1 if u.find_spec("pip") or u.find_spec("setuptools") else 0)'
+          docker run -d --name hub-smoke -e HUB_BASE_URL=http://127.0.0.1:8377 -p 127.0.0.1:8377:8377 gzreader-hub:scan
+          for i in $(seq 1 20); do curl -sf http://127.0.0.1:8377/healthz && break; sleep 1; done
+          curl -sf http://127.0.0.1:8377/api/v1/hub
+          docker rm -f hub-smoke
+      - name: Known vulnerabilities (Trivy)
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:latest image \
+            --scanners vuln --ignore-unfixed --severity HIGH,CRITICAL --exit-code 1 --no-progress gzreader-hub:scan
+          # (the medium and low ones too, for reading; they don't fail the check)
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:latest image \
+            --scanners vuln --severity LOW,MEDIUM --exit-code 0 --no-progress gzreader-hub:scan
       - name: Sign in to the registry
         if: steps.names.outputs.publish == 'yes'
         uses: docker/login-action@v3
@@ -67,6 +95,7 @@ jobs:
         with:
           context: hub
           platforms: linux/amd64,linux/arm64
+          pull: true
           push: ${{ steps.names.outputs.publish == 'yes' }}
           tags: ${{ steps.names.outputs.tags }}
           labels: |

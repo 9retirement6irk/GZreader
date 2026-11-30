@@ -56,6 +56,17 @@ are released. The GZreader on your devices should be on test builds too
 ([Updates and test builds](Updates-and-Test-Builds)): the two are built
 from the same changes.
 
+### Keeping the image up to date
+
+The image is Python's own Alpine image with its system packages brought up
+to date when it's built, and without pip (the hub installs nothing). Each
+image is scanned for known vulnerabilities before it's published, and the
+images are built again every week, so fixes in Alpine, OpenSSL and the like
+arrive without waiting for a change to the hub: `latest` every Monday,
+`beta` with the first test build of each week. A scanner (Arcane's, say)
+will still find a vulnerability now and then that was published after the
+last build; redeploying after the next weekly build picks up its fix.
+
 ### Behind a reverse proxy
 
 The hub speaks plain HTTP and expects a reverse proxy in front for HTTPS.

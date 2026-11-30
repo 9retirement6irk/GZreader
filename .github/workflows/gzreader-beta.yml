@@ -70,8 +70,9 @@ jobs:
         run: |
           if [ ! -f hub/Dockerfile ]; then echo "build=no" >> "$GITHUB_OUTPUT"; echo "no hub/ on beta"; exit 0; fi
           image="ghcr.io/$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')/gzreader-hub"
-          # (named after what's in hub/: the same contents are the same build, whatever else beta holds)
-          build="beta-$(git rev-parse HEAD:hub | cut -c1-12)"
+          # (named after what's in hub/ and the week: the same contents are the same build, whatever else
+          # beta holds, but built again each week, so fixes in the base image (Alpine, OpenSSL…) get in)
+          build="beta-$(git rev-parse HEAD:hub | cut -c1-12)-w$(date -u +%G%V)"
           echo "image=$image" >> "$GITHUB_OUTPUT"
           echo "name=$build" >> "$GITHUB_OUTPUT"
           echo "${{ github.token }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
@@ -83,6 +84,13 @@ jobs:
       - name: Tests
         if: steps.what.outputs.build == 'yes'
         run: python3 -I hub/tests/test_hub.py
+      - name: Known vulnerabilities (Trivy), reported
+        if: steps.what.outputs.build == 'yes'
+        run: |
+          # (reported, not failing: the test build still goes out; gzreader-hub.yml's check on the pull request is the gate)
+          docker build --pull -q -t gzreader-hub:scan hub
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:latest image \
+            --scanners vuln --ignore-unfixed --exit-code 0 --no-progress gzreader-hub:scan | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: docker/setup-qemu-action@v3
         if: steps.what.outputs.build == 'yes'
       - uses: docker/setup-buildx-action@v3
@@ -93,6 +101,7 @@ jobs:
         with:
           context: hub
           platforms: linux/amd64,linux/arm64
+          pull: true
           push: true
           build-args: |
             HUB_BUILD=${{ steps.what.outputs.name }}
