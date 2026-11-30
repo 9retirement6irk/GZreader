@@ -22,7 +22,12 @@ It talks to Mealie's REST API directly:
   with its slug; PATCH /api/recipes/<slug> then writes its description,
   ingredients (as free text: Mealie's "note"), steps and category. Or
   POST /api/recipes/create/url { url }: Mealie reads the recipe from a web
-  page itself.
+  page itself. Or drawn on the Kindle (on the recipe card paper):
+  POST /api/recipes/create/ai with the pages as `images` (Mealie's "Import
+  with AI": its AI reads the recipe, the first page becomes its picture;
+  /create/image on a Mealie before that), then each page attached to the
+  recipe: POST /api/recipes/<slug>/assets. Whether the AI is set up:
+  GET /api/groups/self → aiProviderSettings.aiEnabled.
 
 Nothing here touches the screen: gzreader_recipes.lua draws, and runs these
 in the background (gzreader_async.lua).
@@ -100,9 +105,15 @@ function Mealie:request(method, path, body, opts)
     local token = opts.token or self.store.token
     if not self.store.server or not (token or opts.public) then return nil, nil, "not_connected" end
     local Api = require("gzreader_api")
+    local headers = token and not opts.public and { ["Authorization"] = "Bearer " .. token } or nil
+    -- (a form with files: its own body and type, gzreader_mealie's multipart)
+    if opts.content_type then
+        headers = headers or {}
+        headers["Content-Type"] = opts.content_type
+    end
     local code, data = Api.rawRequest(method, self.store.server .. path, {
-        headers = token and not opts.public and { ["Authorization"] = "Bearer " .. token } or nil,
-        body = body,
+        headers = headers,
+        body = body, raw_body = opts.raw_body,
         timeouts = opts.timeouts or { 8, 25 },
         expected = opts.expected,
         -- (what was searched for stays out of the log)
@@ -336,6 +347,99 @@ function Mealie:importUrl(url)
     local slug = slugOf(data)
     if not slug then return nil, "bad_answer" end
     return slug
+end
+
+--- A multipart/form-data body: `parts` is a list of { name, value } (a
+--- field) or { name, filename, type, data } (a file). Returns the body and
+--- its Content-Type.
+function Mealie.multipart(parts, boundary)
+    boundary = boundary or ("gzreader" .. tostring(os.time()) .. tostring(math.random(100000, 999999)))
+    local out = {}
+    for _i, p in ipairs(parts) do
+        out[#out + 1] = "--" .. boundary .. "\r\n"
+        if p.filename then
+            out[#out + 1] = string.format('Content-Disposition: form-data; name="%s"; filename="%s"\r\n', p.name, p.filename)
+            out[#out + 1] = "Content-Type: " .. (p.type or "application/octet-stream") .. "\r\n\r\n"
+            out[#out + 1] = p.data
+        else
+            out[#out + 1] = string.format('Content-Disposition: form-data; name="%s"\r\n\r\n', p.name)
+            out[#out + 1] = tostring(p.value)
+        end
+        out[#out + 1] = "\r\n"
+    end
+    out[#out + 1] = "--" .. boundary .. "--\r\n"
+    return table.concat(out), "multipart/form-data; boundary=" .. boundary
+end
+
+local function readFile(path)
+    local f = io.open(path, "rb")
+    if not f then return nil end
+    local data = f:read("*a")
+    f:close()
+    return data
+end
+
+--- Is Mealie's AI set up for this account's group (its "Import with AI")?
+--- true or false; nil when Mealie doesn't say (an older Mealie: tried all
+--- the same), or nil, err when it couldn't be asked.
+function Mealie:aiEnabled()
+    local data, err = self:ask("GET", "/api/groups/self")
+    if err then return nil, err end
+    local ai = type(data) == "table" and data.aiProviderSettings
+    if type(ai) == "table" and type(ai.aiEnabled) == "boolean" then return ai.aiEnabled end
+    if type(data) == "table" and data.aiProviderSettings == nil then return nil end
+    return false
+end
+
+--- The message in a Mealie error's body ({ detail = { message } } or { detail = "…" }), or nil.
+local function detailOf(data)
+    local d = type(data) == "table" and data.detail
+    if type(d) == "string" then return str(d) end
+    if type(d) == "table" then return str(d.message) end
+end
+
+--- A recipe made by Mealie's AI from pictures of it (the pages drawn on
+--- the Kindle): `paths`, PNG files. Returns the slug, or nil, err
+--- ("ai_failed" with Mealie's own words as a third value: its AI couldn't
+--- make a recipe of it, or it isn't set up). Nothing drawn goes to the log.
+function Mealie:createFromDrawing(paths)
+    local parts = {}
+    for i, path in ipairs(paths or {}) do
+        local data = readFile(path)
+        if not data then return nil, "no_drawing" end
+        parts[#parts + 1] = { name = "images", filename = "recipe-" .. i .. ".png", type = "image/png", data = data }
+    end
+    if #parts == 0 then return nil, "no_drawing" end
+    local function send(path)
+        local body, ctype = Mealie.multipart(parts)
+        return self:request("POST", path, nil, { raw_body = body, content_type = ctype, timeouts = { 15, 300 }, expected = { [400] = true } })
+    end
+    local code, data, err = send("/api/recipes/create/ai")
+    -- (a Mealie from before "Import with AI": its older import from pictures)
+    if code == 404 or code == 405 then code, data, err = send("/api/recipes/create/image") end
+    if err == "unauthorized" then return nil, "cant_add" end
+    if code == 400 or code == 422 or code == 404 or code == 405 then return nil, "ai_failed", detailOf(data) end
+    if err then return nil, err end
+    local slug = slugOf(data)
+    if not slug then return nil, "bad_answer" end
+    return slug
+end
+
+--- Attach drawing `path` (a PNG) to recipe `slug` as one of its files
+--- (Mealie's assets: "Drawing", "Drawing 2"…). Returns true, or nil, err.
+function Mealie:attachDrawing(slug, path, name)
+    local data = readFile(path)
+    if not data then return nil, "no_drawing" end
+    local body, ctype = Mealie.multipart({
+        { name = "name", value = name or _("Drawing") },
+        { name = "icon", value = "mdi-file-image" },
+        { name = "extension", value = "png" },
+        { name = "file", filename = "drawing.png", type = "image/png", data = data },
+    })
+    local err = select(3, self:request("POST", "/api/recipes/" .. escape(slug) .. "/assets", nil,
+        { raw_body = body, content_type = ctype, timeouts = { 15, 120 } }))
+    if err then return nil, err end
+    return true
 end
 
 --- Text as a line of the page: Mealie's Markdown marks and HTML tags
@@ -575,6 +679,9 @@ local WHY = {
     bad_url = _("That doesn't look like a web address. It should start with https://"),
     no_recipe = _("Mealie couldn't find a recipe on that page."),
     cant_add = _("Mealie didn't let this account add a recipe."),
+    ai_off = _("Mealie's AI import isn't set up. Someone who looks after Mealie can add an AI provider in its settings; then Import with AI and drawn recipes work."),
+    ai_failed = _("Mealie's AI couldn't read a recipe from the drawing."),
+    no_drawing = _("The drawing wasn't found on the Kindle."),
 }
 function Mealie.why(err)
     local busy = tostring(err):match("^http_(5%d%d)$")

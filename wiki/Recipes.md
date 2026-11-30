@@ -143,7 +143,8 @@ name.
 ## Adding a recipe
 
 **New recipe** in the list, or the **+ New card** tag on the recipe box's
-front, adds a recipe to Mealie. There are two ways.
+front, adds a recipe to Mealie. There are three ways: write it, draw it (on a
+touch screen) or give a web address.
 
 **Write it here** asks for three things, each in a box of its own:
 
@@ -161,6 +162,26 @@ If Mealie can't be reached, or your account may not add recipes, what you
 typed is kept: **Try again**, or **Edit** to go back to it. Ingredients are
 saved as you typed them (Mealie's free-text ingredients); to split them into
 amounts, units and foods, use Mealie's own editor.
+
+**Draw it** opens the drawing screen on a **recipe card**. The card has spaces
+for the recipe's name, how many it serves, its prep and cook times, the
+ingredients, numbered steps and notes. Write or draw the recipe on it with the
+pen (or a finger), adding pages if you need them, then tap **Done**.
+
+GZreader sends the pages to Mealie's **Import with AI**, which reads your
+handwriting and makes the recipe. The first page becomes the recipe's picture,
+and every page is attached to the recipe as a file (**Drawing**, or
+**Drawing 1**, **Drawing 2**…), so the original stays with it in Mealie.
+Reading a drawing can take a minute.
+
+- Draw it needs Mealie's AI to be set up: someone who looks after Mealie adds
+  an AI provider in its settings. If it isn't, GZreader says so before you
+  start drawing.
+- If Mealie can't read the drawing, or can't be reached, the drawing is kept on
+  the Kindle. You can **Try again**, **Change the drawing**, or leave it for
+  **Later**; New recipe then offers **Send the drawn recipe to Mealie** first.
+- Check the recipe in Mealie afterwards: the AI may misread a word or an
+  amount.
 
 **From a web address** takes the address of a page with a recipe on it; Mealie
 opens the page and reads the recipe itself (its own importer), so it works for
@@ -180,5 +201,5 @@ address, the token and the kept recipes from the Kindle.
 
 ## Not there yet
 
-Pictures, scaling a recipe's amounts, meal plans, shopping lists, and changing
+Pictures (other than a drawn recipe's), scaling a recipe's amounts, meal plans, shopping lists, and changing
 or deleting a recipe.

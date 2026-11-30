@@ -3512,11 +3512,113 @@ print("Recipes tab: a new recipe (written on the Kindle, or from a web address)"
     mctl("POST", "/__set?readonly=0")
     check(captured.confirm and captured.confirm.text:match("didn't let this account add a recipe"), "From a web address: an account that may not add recipes: it says so")
 
+    -- Draw it: the recipe card, Mealie's AI reads it, the drawing attached to the recipe
+    -- (the owner, 2026-11-30)
+    do
+        local body, ctype = Mealie.multipart({ { name = "icon", value = "mdi-file-image" },
+            { name = "file", filename = "d.png", type = "image/png", data = "PNG" } }, "BND")
+        check(ctype == "multipart/form-data; boundary=BND" and body == '--BND\r\nContent-Disposition: form-data; name="icon"\r\n\r\nmdi-file-image\r\n'
+            .. '--BND\r\nContent-Disposition: form-data; name="file"; filename="d.png"\r\nContent-Type: image/png\r\n\r\nPNG\r\n--BND--\r\n',
+            "a drawn recipe: a form with files, as Mealie's uploads take them")
+        local Dev = require("device")
+        local kept_touch = Dev.isTouchDevice
+        Dev.isTouchDevice = function() return false end
+        captured.buttons = nil
+        tab:newRecipe()
+        local w0 = {}
+        for _i, r in ipairs(captured.buttons.buttons) do w0[#w0 + 1] = r[1].text end
+        check(not table.concat(w0, "|"):find("Draw it", 1, true), "Draw it: not on a Kindle without a touch screen")
+        Dev.isTouchDevice = function() return true end
+        captured.buttons = nil
+        tab:newRecipe()
+        local w1 = {}
+        for _i, r in ipairs(captured.buttons.buttons) do w1[#w1 + 1] = r[1].text end
+        check(table.concat(w1, "|") == "Write it here|Draw it (Mealie's AI reads it)|From a web address|Cancel",
+            "New recipe on a touch screen: Draw it too (" .. table.concat(w1, "|") .. ")")
+        local kept_ds = package.loaded["gzreader_drawscreen"]
+        local shown
+        package.loaded["gzreader_drawscreen"] = { show = function(o) shown = o; return o end }
+        local function png(name)
+            local path = WORK .. "/" .. name
+            local f = io.open(path, "wb"); f:write("\137PNG\r\n\26\nnot really a drawing " .. name); f:close()
+            return path
+        end
+        local lfs = require("libs/libkoreader-lfs")
+        -- Mealie's AI isn't set up: nothing to draw for
+        mctl("POST", "/__ai?mode=off")
+        shown, captured.info = nil, nil
+        tab:drawRecipe()
+        check(shown == nil and tostring(captured.info):find("AI import isn't set up", 1, true),
+            "Draw it: Mealie's AI not set up: it says so, and nothing's drawn for nothing")
+        -- set up: the recipe card to draw on
+        mctl("POST", "/__ai?mode=on")
+        tab:drawRecipe()
+        local Paper = require("gzreader_notepaper")
+        local sc = shown and shown.pages and shown.pages[1] and shown.pages[1].scene
+        check(sc and Paper.idOf(sc, Paper.background(sc)) == "recipe" and Paper.get("recipe").label == "Recipe card"
+            and lfs.attributes(Paper.path(Paper.get("recipe")), "mode") == "file",
+            "Draw it: the drawing screen on the recipe card paper")
+        -- two pages drawn: made by the AI from both, each attached
+        viewer = nil
+        local p1, p2 = png("drawn-1.png"), png("drawn-2.png")
+        shown.on_done({ { path = p1, filename = "drawn-1.png", changed = true }, { path = p2, filename = "drawn-2.png", changed = true } })
+        local st2 = json.decode(mctl("GET", "/__state"))
+        local d = st2.drawn[#st2.drawn]
+        check(d and d.path == "/api/recipes/create/ai" and #d.images == 2 and d.images[1].png and d.images[1].type == "image/png"
+            and d.images[2].filename == "recipe-2.png",
+            "Draw it: the pages sent to Mealie's Import with AI as pictures")
+        check(#st2.assets == 2 and st2.assets[1].slug == "drawn-pancakes" and st2.assets[1].name == "Drawing 1" and st2.assets[2].name == "Drawing 2"
+            and st2.assets[1].icon == "mdi-file-image" and st2.assets[1].extension == "png" and st2.assets[1].png,
+            "Draw it: each page attached to the new recipe as a picture (Drawing 1, Drawing 2)")
+        check(viewer and viewer.title == "Drawn pancakes" and #Recipes.drawnPages() == 0 and not lfs.attributes(p1, "mode")
+            and G_reader_settings:readSetting(Recipes.DRAWN_KEY) == nil,
+            "Draw it: the new recipe opens; the drawing isn't kept on the Kindle once Mealie has it")
+        -- the AI can't read it: kept, to try again, change, or send later
+        mctl("POST", "/__ai?mode=fail")
+        tab:drawRecipe()
+        captured.buttons = nil
+        shown.on_done({ { path = png("drawn-3.png"), filename = "drawn-3.png", changed = true } })
+        local title = captured.buttons and captured.buttons.title or ""
+        local kept_pages = Recipes.drawnPages()
+        check(title:find("couldn't read a recipe from the drawing", 1, true) and title:find("Mealie said: Unable to parse recipe from images", 1, true)
+            and title:find("The drawing is kept", 1, true) and #kept_pages == 1 and kept_pages[1].path:find(Recipes.drawnDir(), 1, true) == 1,
+            "Draw it: the AI couldn't read it: Mealie's words, and the drawing kept")
+        local opts = {}
+        for _i, r in ipairs(captured.buttons.buttons) do opts[#opts + 1] = r[1].text end
+        check(table.concat(opts, "|") == "Try again|Change the drawing|Later (New recipe sends it)|Throw it away", "…Try again, Change the drawing, Later, Throw it away")
+        shown = nil
+        pressButton("Change the drawing")
+        check(shown and shown.pages[1].path == kept_pages[1].path and shown.pages[1].scene == nil, "…Change the drawing: the drawing screen with it")
+        captured.buttons = nil
+        tab:newRecipe()
+        check(captured.buttons.buttons[1][1].text == "Send the drawn recipe to Mealie", "…Later: New recipe offers to send it, first")
+        -- an older Mealie: its import from pictures; the drawing couldn't be attached: it says so
+        mctl("POST", "/__ai?mode=old")
+        mctl("POST", "/__set?no_assets=1")
+        viewer, captured.info = nil, nil
+        pressButton("Send the drawn recipe to Mealie")
+        mctl("POST", "/__set?no_assets=0")
+        st2 = json.decode(mctl("GET", "/__state"))
+        check(st2.drawn[#st2.drawn].path == "/api/recipes/create/image" and viewer and viewer.title == "Drawn pancakes"
+            and tostring(captured.info):find("couldn't be attached", 1, true) and #Recipes.drawnPages() == 0,
+            "Draw it: a Mealie from before Import with AI: its import from pictures; not attached: it says so")
+        -- a Mealie that doesn't say whether its AI is set up: tried all the same
+        mctl("POST", "/__ai?mode=none")
+        shown = nil
+        tab:drawRecipe()
+        check(shown ~= nil, "Draw it: a Mealie that doesn't say whether its AI is set up: drawn and tried all the same")
+        shown.on_done({})
+        mctl("POST", "/__ai?mode=on")
+        Dev.isTouchDevice = kept_touch
+        package.loaded["gzreader_drawscreen"] = kept_ds
+    end
+
     -- the log: that a recipe was made, not what or from where
     local lg = io.open(WORK .. "/gzreader.log", "rb"); local ltxt = lg and lg:read("*a") or ""; if lg then lg:close() end
     check(ltxt:find("recipes: a new recipe saved", 1, true) and ltxt:find("recipes: a recipe added from a web address", 1, true)
         and not ltxt:find("recipes.example.com", 1, true) and not ltxt:find("leek-soup", 1, true) and not ltxt:find("plums", 1, true)
-        and not ltxt:find("Bake the figs", 1, true), "a new recipe: the log says one was made, never what was typed or the web address")
+        and not ltxt:find("Bake the figs", 1, true) and ltxt:find("recipes: a drawn recipe added, 2 of 2 pages attached", 1, true),
+        "a new recipe: the log says one was made, never what was typed or the web address")
 
     -- the recipe box: a tag for it on the box's front
     local saved_w = {}

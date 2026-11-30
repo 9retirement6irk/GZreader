@@ -7,6 +7,12 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "Recipes: draw a recipe on a recipe card, and Mealie's AI makes it", text = "New recipe in the Recipes tab has Draw it on a touch screen: write the recipe on a recipe card (name, serves, times, ingredients, steps, notes) and tap Done. GZreader sends it to Mealie's Import with AI, which reads it and makes the recipe, and attaches the drawing to the recipe. It needs Mealie's AI set up; a drawing Mealie can't read yet is kept, to try again, change or send later." },
+        },
+    },
+    {
         version = "2026.11.29",
         changes = {
             { short = "A game board on Home's shelf: seven games, a theme for each, achievements", text = "An optional game box stands on Home's bookshelf (the setup guide asks; later Settings → Home and tabs → Game board). It has a crossword, word search, word scramble, maze, Bingo, Mosaic (a tile-laying game against the computer) and Mancala. A word game asks which theme to play: Today's paper, the book you're reading or several of your books, the season, a category (28 words each), the dictionary (everyday or harder words, 4,000 each, from Open English WordNet), a bit of everything, or a theme the AI finds. A game you have going asks Continue or Start a new game; achievements and history are kept. On a colour Kindle the games are in colour." },
