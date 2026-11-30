@@ -22,7 +22,7 @@ Cards you know come back after 1, 3, 7 and 14 days; ones you miss come back soon
 
 ## Decks in Notes
 
-Any Memos note tagged `#flashcards` opens in **Notes** as a deck, including ones you made or imported in Memos (cards as folded sections, or `Q:` and `A:` lines).
+On the board, a deck's sticky note shows a little stack of index cards with its name, how many cards and your last quiz (the Full view lists its questions). Any Memos note tagged `#flashcards` opens in **Notes** as a deck, including ones you made or imported in Memos (cards as folded sections, or `Q:` and `A:` lines).
 
 - Every card looks like the fork's index card: a red line under the top and faint ruled lines (greys on a grey screen).
 - **A card's note** (why the answer is right): a callout in its answer (`> [!NOTE]`, TIP, IMPORTANT, WARNING or CAUTION), or else what follows the answer's first paragraph. It shows under the answer, and in the quiz only after you answer.

@@ -603,6 +603,36 @@ function Deck.comment(s, previous)
     return _("Same as last time.")
 end
 
+---------------------------------------------------------------- on the Notes board
+
+--- The deck's name: the note's first line of words (no #tags, no marks), or nil. Pure.
+function Deck.name(d)
+    for _i, l in ipairs(Deck.restLines(d.rest)) do
+        local t = trim(l)
+        if t ~= "" then return t end
+    end
+    return nil
+end
+
+--- What a deck's sticky note on the Notes board says, in place of its Markdown (which
+--- showed <details> and <summary>): its name, how many cards (and your last quiz, from
+--- `results`), then its questions, one a line. `skip`: questions left out (the first, on
+--- the little card above it). Pure.
+function Deck.stickyText(d, results, skip, questions_only)
+    local out = {}
+    local n = #d.cards
+    if not questions_only then
+        local name = Deck.name(d)
+        if name then out[#out + 1] = name end
+        local count = n == 1 and _("1 card") or T(_("%1 cards"), n)
+        local last = results and results[1]
+        if last then count = count .. " \u{00B7} " .. T(_("last quiz %1 of %2"), last.right, last.total) end
+        out[#out + 1] = count
+    end
+    for i = (skip or 0) + 1, n do out[#out + 1] = "\u{2022} " .. oneLine(Deck.plain(d.cards[i].q)) end
+    return table.concat(out, "\n")
+end
+
 ---------------------------------------------------------------- the screens
 
 local function widgets()
@@ -670,7 +700,7 @@ local function cardWidget(W, w, h, inside, o)
     function Card:paintTo(bb, x, y)
         self.dimen = W.Geom:new{ x = x, y = y, w = w, h = h }
         local K = Deck.CARD
-        local off, r = W.S(7), W.S(10)
+        local off, r = W.S(o.small and 4 or 7), W.S(o.small and 6 or 10)
         local cw, ch = w - (o.stack and off or 0), h - (o.stack and off or 0)
         local colour = W.GC.on()
         if o.stack then
@@ -683,12 +713,15 @@ local function cardWidget(W, w, h, inside, o)
         end
         bb:paintRoundedRect(x, y, cw, ch, W.Blitbuffer.COLOR_WHITE, r)
         local z = self[1]:getSize()
-        self[1]:paintTo(bb, x + math.floor((cw - z.w) / 2), y + (o.top and W.S(20) or math.floor((ch - z.h) / 2)))
+        self[1]:paintTo(bb, x + math.floor((cw - z.w) / 2), y + (o.top and W.S(o.small and 6 or 20) or math.floor((ch - z.h) / 2)))
         -- the rules over the paper: blue every K.rule under the red line, then the red line
-        if not o.plain then
+        if not o.plain and o.small then
+            ruleOver(bb, x + W.S(4), x + cw - W.S(5), y, { o.red_at or W.S(K.red_at) }, math.max(1, W.S(2)),
+                colour and W.GC.ink(K.red) or W.Blitbuffer.Color8(K.red_grey))
+        elseif not o.plain then
             local inset = math.max(W.S(4), math.floor(r / 2))
             local x0, x1 = x + inset, x + cw - inset - 1
-            local red_at, step = W.S(K.red_at), W.S(K.rule)
+            local red_at, step = o.red_at or W.S(K.red_at), W.S(o.small and 20 or K.rule)
             local ys = {}
             for ry = red_at + step, ch - W.S(8), step do ys[#ys + 1] = ry end
             local thin = math.max(1, W.S(1))
@@ -1129,6 +1162,29 @@ local function deckScreen()
         v:build()
     end)
     return DeckScreen
+end
+
+--- A little stack of index cards for a deck's sticky note (Notes board, compact view):
+--- "59 CARDS · LAST 8/12" over the red line, the deck's name under it. `w` x `h`. Only the
+--- red line at this size (blue rules would cross the words).
+function Deck.miniCard(d, w, h, results)
+    local W = widgets()
+    local n = #d.cards
+    local tw = w - W.S(24)
+    local label = n == 1 and _("1 CARD") or T(_("%1 CARDS"), n)
+    local last = results and results[1]
+    if last then label = label .. " \u{00B7} " .. T(_("LAST %1/%2"), last.right, last.total) end
+    local cap = W.TextWidget:new{ text = label, face = W.Font:getFace("smallinfofont", 12), bold = true,
+        fgcolor = W.Blitbuffer.COLOR_DARK_GRAY, max_width = tw }
+    local cap_h = cap:getSize().h
+    -- (the red line right under the label; the first question in the room under it)
+    local room = h - W.S(6) - cap_h - W.S(10) - W.S(8) - (n > 1 and W.S(4) or 0)
+    -- (on it: the deck's name, as written on a card that heads a pack; else its first question)
+    local q = fitText(W, { text = Deck.name(d) or Deck.plain(d.cards[1].q), face = W.Font:getFace("NotoSans-Bold.ttf", 15), width = tw,
+        alignment = "center" }, math.max(W.S(16), room))
+    local inside = W.VerticalGroup:new{ align = "center", cap, W.VerticalSpan:new{ width = W.S(10) },
+        W.CenterContainer:new{ dimen = W.Geom:new{ w = tw, h = math.max(q:getSize().h, room) }, q } }
+    return cardWidget(W, w, h, inside, { stack = n > 1, top = true, small = true, red_at = W.S(6) + cap_h + W.S(4) })
 end
 
 --- Open note `m` (a deck, `d` from Deck.of) as a deck of cards.

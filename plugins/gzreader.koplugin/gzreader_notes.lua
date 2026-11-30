@@ -1113,6 +1113,40 @@ end
 
 --- The date line: letter key, date (and "not sent yet", "continued"), the
 --- mood's face (as the web shows it beside the time), pin.
+--- A #flashcards note on the board (gzreader_flashdeck.lua): the deck, or nil.
+-- (kept by the note's text: the board asks at every draw, and a big deck takes a while to read)
+Notes.decks_seen = Sticky.keep(200)
+function Notes.deckOf(m)
+    local ok, Deck = pcall(require, "gzreader_flashdeck")
+    if not ok or type(m) ~= "table" then return nil, nil end
+    -- (the tag is in the note's text: most notes are passed by at once)
+    if not tostring(m.content or ""):lower():find("#flashcards", 1, true) then return nil, Deck end
+    local key = tostring(m.content or "") .. "\0" .. table.concat(type(m.tags) == "table" and m.tags or {}, " ")
+    local d = Notes.decks_seen.get(key)
+    if d == nil then
+        d = Deck.of(m) or false
+        Notes.decks_seen.set(key, d)
+    end
+    return d or nil, Deck
+end
+
+--- What a sticky note says: its text made plain, or for a flashcard deck its name, how
+--- many cards and its questions (Deck.stickyText; `skip`: the first, drawn as a card).
+function Notes.previewText(m, skip)
+    local d, Deck = Notes.deckOf(m)
+    if d then return Deck.stickyText(d, m.name and Deck.keptResults(m.name) or nil, skip) end
+    return Sticky.preview(m.content)
+end
+
+--- What a deck's sticky shows beyond its text (its last quiz): part of the keys its
+--- picture and measure are kept under. "" for any other note.
+function Notes.deckSig(m)
+    local d, Deck = Notes.deckOf(m)
+    if not d or not m.name then return "" end
+    local last = Deck.keptResults(m.name)[1]
+    return last and (last.right .. "/" .. last.total .. "@" .. tostring(last.at)) or "-"
+end
+
 local function noteHead(m, inner_w, shortcut, continued)
     local sc = shortcut and Menu.getItemShortCutIcon(nil, Geom:new{ w = S(24), h = S(24) }, shortcut, "square")
     local when = Sticky.when(m.created)
@@ -1172,7 +1206,7 @@ function Notes.imageKey(item, m)
     return table.concat({ tostring(m.content), tostring(m.pinned), tostring(m.pending), Sticky.when(m.created),
         tags, tostring(m.place), #(m.attachments or {}), pic, tostring(item.shortcut), tostring(look.angle),
         tostring(look.shade), tostring(look.tape), tostring(item.focused), item.dimen.w, item.dimen.h,
-        part and (part.from .. "-" .. part.to .. "-" .. part.h) or "", size and size.sig or "" }, "\0")
+        part and (part.from .. "-" .. part.to .. "-" .. part.h) or "", size and size.sig or "", Notes.deckSig(m) }, "\0")
 end
 
 --- After a draw of the board: let go of the images it no longer shows.
@@ -1250,6 +1284,26 @@ function StickyItem:compactNote(m, w, h)
         local pic = Notes.drawingWidget(self.menu.plugin, drawing, inner_w - 2 * Size.border.thin,
             math.max(S(30), room - 2 * Size.border.thin), Notes.redrawBoard)
         if pic then content[#content + 1] = pic end
+    elseif Notes.deckOf(m) then
+        -- a flashcard deck: a little stack of index cards with the deck's name on it, how many
+        -- and your last quiz (not the Markdown of its folded sections); its questions under
+        -- it when there's room
+        local d, Deck = Notes.deckOf(m)
+        local results = m.name and Deck.keptResults(m.name) or nil
+        local card_h = math.min(S(110), body_h)
+        local ok_card, card = pcall(Deck.miniCard, d, inner_w, card_h, results)
+        if ok_card and card and card_h >= S(40) then
+            content[#content + 1] = card
+            local left = body_h - card_h - S(GAP)
+            if left >= S(26) then
+                content[#content + 1] = VerticalSpan:new{ width = S(GAP) }
+                content[#content + 1] = TextBoxWidget:new{ text = Deck.stickyText(d, nil, 0, true), face = Sticky.hand(19),
+                    width = inner_w, height = left, height_adjust = false, height_overflow_show_ellipsis = true, bgcolor = paper }
+            end
+        else
+            content[#content + 1] = TextBoxWidget:new{ text = Notes.previewText(m), face = Sticky.hand(19),
+                width = inner_w, height = math.max(S(20), body_h), height_adjust = false, height_overflow_show_ellipsis = true, bgcolor = paper }
+        end
     else
         local pic = Notes.picture(self.menu.plugin, m, inner_w, math.floor(body_h * 0.55), true)
         local text_h = pic and (body_h - pic:getSize().h - S(GAP)) or body_h
@@ -1459,9 +1513,10 @@ function Notes.measure(m, note_w, page_h)
         sig[#sig + 1] = w and (w .. "x" .. h) or "-"
     end
     sig = table.concat(sig, ",") .. "|" .. tostring(m.place) .. "|" .. #(m.attachments or {}) .. "|" .. note_w .. "|" .. page_h
+        .. "|" .. Notes.deckSig(m)
     local c = Notes.measured[m]
     if c and c.content == m.content and c.sig == sig then c.missing = missing; return c end
-    local text = Sticky.preview(m.content)
+    local text = Notes.previewText(m)
     local lines, line_h = 0, 0
     if text:match("%S") then
         -- one line drawn: the rest only split into lines, to count them
@@ -1601,7 +1656,7 @@ end
 -- closed, a sync) was most of the time a reload took.
 local BoardEntry = { __index = function(e, key)
     if key ~= "text" then return nil end
-    local text = Sticky.preview(e.memo.content)
+    local text = Notes.previewText(e.memo)
     rawset(e, "text", text)
     return text
 end }

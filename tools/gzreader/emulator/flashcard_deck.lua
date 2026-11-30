@@ -54,13 +54,24 @@ add({ fn = function(E)
     os.remove("/tmp/gz-emu-flashcard-choices.lua")
     require("gzreader_notes").show(p)
 end, after = 6 })
+add({ shot = "0-board-compact", after = 1 })
 add({ fn = function(E)
     local Notes = require("gzreader_notes")
     local m
     for _i, n in ipairs(Notes.notes or {}) do if n.name == note.name then m = n end end
     check(m ~= nil, "the note is on the board")
+    local t = m and Notes.previewText(m) or ""
+    E.say("sticky", t)
+    check(not t:find("<details>", 1, true) and not t:find("<summary>", 1, true) and t:find("3 cards", 1, true) and t:find("to drink", 1, true),
+        "its sticky note shows the deck (its name, 3 cards, the questions), not its Markdown")
     E.memo = m
-    Notes.showNote(plugin(), m)
+    Notes.setView(plugin(), "display", "full")
+end, after = 5 })
+add({ shot = "0b-board-full", after = 1 })
+add({ fn = function(E)
+    local Notes = require("gzreader_notes")
+    Notes.setView(plugin(), "display", "compact")
+    Notes.showNote(plugin(), E.memo)
 end, after = 4 })
 add({ shot = "1-deck-question", after = 1 })
 add({ fn = function(E)
