@@ -22,6 +22,7 @@ Where they sit in the Paper window (Notepaper.TABS orders the groups):
   sketch and notes, handwriting practice) in Layouts.
 - Planners: the playful day, week and month pages (doodles: suns, moons,
   washi tape, flowers, books) beside the papers in Day, Week and Month.
+  Each playful page (playful = true) has a sparkle on its tile.
 - Health: Habits, Body, Fitness, Food and Wellbeing.
 - Money: Budget, Saving and Debt.
 A dated one is for this month or year. In colour, as the books are.
@@ -1184,7 +1185,7 @@ Pages.playHead = playHead
 
 local DAY, WEEK, MONTH = _("Day"), _("Week"), _("Month")
 
-page{ id = "sunny-day", label = _("Sunny day"), tab = "plan", group = DAY, colour = C.amber, draw = function(doc, _a, c)
+page{ id = "sunny-day", playful = true, label = _("Sunny day"), tab = "plan", group = DAY, colour = C.amber, draw = function(doc, _a, c)
     local p = doc:page()
     playHead(doc, p, _("Day"), _("Sunny day"), c, function(x, y) D.sun(doc, p, x, y - 6, 8, c) end,
         function(x, y) D.cloud(doc, p, x - 10, y, 28, C.blue, 0.3) end)
@@ -1216,7 +1217,7 @@ page{ id = "sunny-day", label = _("Sunny day"), tab = "plan", group = DAY, colou
     doc:line(p, RR - 90, y + 11, RR, y + 11, C.line, 0.5)
 end }
 
-page{ id = "cosy-day", label = _("Cosy day"), tab = "plan", group = DAY, colour = C.coral, draw = function(doc, _a, c)
+page{ id = "cosy-day", playful = true, label = _("Cosy day"), tab = "plan", group = DAY, colour = C.coral, draw = function(doc, _a, c)
     local p = doc:page()
     playHead(doc, p, _("Day"), _("Cosy day"), c, function(x, y) D.mug(doc, p, x - 10, y - 12, 14, c) end,
         function(x, y) D.heart(doc, p, x, y - 6, 8, C.pink, true) end)
@@ -1246,7 +1247,7 @@ page{ id = "cosy-day", label = _("Cosy day"), tab = "plan", group = DAY, colour 
     stack(doc, p, c, { { { _("Little joys"), "lines", fill = true }, { _("Tomorrow"), "checks", dash = 3 } } }, top + 178)
 end }
 
-page{ id = "garden-day", label = _("Garden day"), tab = "plan", group = DAY, colour = C.green, draw = function(doc, _a, c)
+page{ id = "garden-day", playful = true, label = _("Garden day"), tab = "plan", group = DAY, colour = C.green, draw = function(doc, _a, c)
     local p = doc:page()
     playHead(doc, p, _("Day"), _("Garden day"), c, function(x, y) D.flower(doc, p, x, y - 6, 9, 6, C.pink) end,
         function(x, y) D.leaf(doc, p, x - 6, y - 4, 18, -0.6, c, true) end)
@@ -1283,7 +1284,7 @@ end }
 
 -- ------------------------------------------------------------ whimsy: weeks
 
-page{ id = "washi-week", label = _("Washi week"), tab = "plan", group = WEEK, colour = C.pink, draw = function(doc, _a, c)
+page{ id = "washi-week", playful = true, label = _("Washi week"), tab = "plan", group = WEEK, colour = C.pink, draw = function(doc, _a, c)
     local p = doc:page()
     playHead(doc, p, _("Week"), _("Washi week"), c, function(x, y) D.sparkle(doc, p, x, y - 6, 6, C.amber) end,
         function(x, y) D.sparkle(doc, p, x, y - 6, 6, C.teal) end)
@@ -1302,7 +1303,7 @@ page{ id = "washi-week", label = _("Washi week"), tab = "plan", group = WEEK, co
     end
 end }
 
-page{ id = "weather-week", label = _("Weather week"), tab = "plan", group = WEEK, colour = C.blue, draw = function(doc, _a, c)
+page{ id = "weather-week", playful = true, label = _("Weather week"), tab = "plan", group = WEEK, colour = C.blue, draw = function(doc, _a, c)
     local p = doc:page()
     playHead(doc, p, _("Week"), _("Weather week"), c, function(x, y) D.cloud(doc, p, x - 14, y, 28, c, 0.35) end,
         function(x, y) D.sun(doc, p, x, y - 6, 7, C.amber) end)
@@ -1326,7 +1327,7 @@ page{ id = "weather-week", label = _("Weather week"), tab = "plan", group = WEEK
     end
 end }
 
-page{ id = "bookshelf-week", label = _("Bookshelf week"), tab = "plan", group = WEEK, colour = C.purple, draw = function(doc, _a, c)
+page{ id = "bookshelf-week", playful = true, label = _("Bookshelf week"), tab = "plan", group = WEEK, colour = C.purple, draw = function(doc, _a, c)
     local p = doc:page()
     playHead(doc, p, _("Week"), _("Bookshelf week"), c, function(x, y) D.spine(doc, p, x - 6, y - 16, 9, 20, C.teal) end,
         function(x, y) D.spine(doc, p, x - 4, y - 18, 9, 22, C.coral) end)
@@ -1350,7 +1351,7 @@ end }
 
 -- ------------------------------------------------------------ whimsy: months
 
-page{ id = "moon-month", label = _("Moon month"), tab = "plan", group = MONTH, colour = C.purple, choices = months,
+page{ id = "moon-month", playful = true, label = _("Moon month"), tab = "plan", group = MONTH, colour = C.purple, choices = months,
     title = function(a) return T(_("Moon month, %1"), monthTitle(a)) end, draw = function(doc, a, c)
         local p = doc:page()
         playHead(doc, p, T("%1", a.year), Planner.MONTHS[a.month], c, function(x, y) D.moon(doc, p, x, y - 6, 8, 0.25, c) end,
@@ -1374,7 +1375,7 @@ page{ id = "moon-month", label = _("Moon month"), tab = "plan", group = MONTH, c
         stack(doc, p, c, { { { _("Under the full moon: let go of"), "lines", fill = true }, { _("New moon: begin"), "lines" } } }, y + 10)
     end }
 
-page{ id = "sticker-month", label = _("Sticker month"), tab = "plan", group = MONTH, colour = C.teal, choices = months,
+page{ id = "sticker-month", playful = true, label = _("Sticker month"), tab = "plan", group = MONTH, colour = C.teal, choices = months,
     title = function(a) return T(_("Sticker month, %1"), monthTitle(a)) end, draw = function(doc, a, c)
         local p = doc:page()
         playHead(doc, p, T("%1", a.year), Planner.MONTHS[a.month], c, function(x, y) D.star(doc, p, x, y - 6, 8, C.amber, { fill = 0.5 }) end,
@@ -1395,7 +1396,7 @@ page{ id = "sticker-month", label = _("Sticker month"), tab = "plan", group = MO
         stack(doc, p, c, { { { _("Highlights"), "lines", fill = true }, { _("Next month"), "checks", dash = 3 } } }, y + 66)
     end }
 
-page{ id = "garden-month", label = _("Garden month"), tab = "plan", group = MONTH, colour = C.green, choices = months,
+page{ id = "garden-month", playful = true, label = _("Garden month"), tab = "plan", group = MONTH, colour = C.green, choices = months,
     title = function(a) return T(_("Garden month, %1"), monthTitle(a)) end, draw = function(doc, a, c)
         local p = doc:page()
         playHead(doc, p, T("%1", a.year), Planner.MONTHS[a.month], c, function(x, y) D.flower(doc, p, x, y - 6, 8, 5, C.pink) end,
@@ -1417,7 +1418,7 @@ page{ id = "garden-month", label = _("Garden month"), tab = "plan", group = MONT
 
 -- ------------------------------------------------------------ whimsy: trackers
 
-page{ id = "habit-garden", label = _("Habit garden"), tab = "health", group = HABITS, colour = C.green, choices = months,
+page{ id = "habit-garden", playful = true, label = _("Habit garden"), tab = "health", group = HABITS, colour = C.green, choices = months,
     title = function(a) return T(_("Habit garden, %1"), monthTitle(a)) end, draw = function(doc, a, c)
         local p = doc:page()
         playHead(doc, p, Planner.MONTHS[a.month] .. " " .. a.year, _("Habit garden"), c,
@@ -1443,7 +1444,7 @@ page{ id = "habit-garden", label = _("Habit garden"), tab = "health", group = HA
         end
     end }
 
-page{ id = "reading-shelf", label = _("Reading shelf"), tab = "health", group = HABITS, colour = C.purple, choices = years,
+page{ id = "reading-shelf", playful = true, label = _("Reading shelf"), tab = "health", group = HABITS, colour = C.purple, choices = years,
     title = function(y) return T(_("Reading shelf %1"), y) end, draw = function(doc, y, c)
         local p = doc:page()
         playHead(doc, p, tostring(y), _("Reading shelf"), c, function(x, yy) D.spine(doc, p, x - 6, yy - 16, 9, 20, C.teal) end,
@@ -1472,7 +1473,7 @@ page{ id = "reading-shelf", label = _("Reading shelf"), tab = "health", group = 
         fields(doc, p, c, yy, { _("Books read"), _("Pages"), _("Favourite") })
     end }
 
-page{ id = "water-glasses", label = _("Water glasses"), tab = "health", group = BODY, colour = C.blue, choices = months,
+page{ id = "water-glasses", playful = true, label = _("Water glasses"), tab = "health", group = BODY, colour = C.blue, choices = months,
     title = function(a) return T(_("Water, %1"), monthTitle(a)) end, draw = function(doc, a, c)
         local p = doc:page()
         playHead(doc, p, Planner.MONTHS[a.month] .. " " .. a.year, _("Drink up"), c, function(x, y) D.drop(doc, p, x, y - 4, 6, c, true) end,
@@ -1490,7 +1491,7 @@ page{ id = "water-glasses", label = _("Water glasses"), tab = "health", group = 
         end
     end }
 
-page{ id = "mood-garden", label = _("Mood garden"), tab = "health", group = WELLBEING, colour = C.pink, choices = months,
+page{ id = "mood-garden", playful = true, label = _("Mood garden"), tab = "health", group = WELLBEING, colour = C.pink, choices = months,
     title = function(a) return T(_("Mood garden, %1"), monthTitle(a)) end, draw = function(doc, a, c)
         local p = doc:page()
         playHead(doc, p, Planner.MONTHS[a.month] .. " " .. a.year, _("Mood garden"), c, function(x, y) D.face(doc, p, x, y - 6, 8, 5, c) end,

@@ -9,6 +9,7 @@ return {
     {
         version = "next",
         changes = {
+            { short = "Notes: the playful planner pages have a sparkle on their tiles", text = "In the Paper window, the playful pages (Sunny day, Washi week, Moon month, Habit garden and the rest) have a little sparkle on the corner of their tiles, amber on colour screens, so they're easy to tell from the plain papers beside them." },
             { short = "Notes: Recent, the six papers you used last, first in the Paper window", text = "The Paper window's Paper tab starts with Recent: the six papers you chose last for a drawing or a page, newest first, from any tab (each is still in its own group too). The window opens there when the page's paper is one of them." },
             { short = "Notes: the Paper window in smaller groups (Goals, Reviews, Lists; Habits, Body; Budget, Saving, Debt)", text = "The Paper window is easier to find your way in. Paper: the planning pages are Goals, Reviews and Lists, and brainstorm, mind map, sketch and notes and handwriting practice sit in Layouts. Planners: Books has the bullet journal too. Health: Habits, Body, Fitness, Food and Wellbeing (the mood pages with wellbeing). Money: Budget, Saving and Debt. The two weekly papers are named Weekly boxes and Weekly columns, and the daily planner book Daily planner book." },
         },

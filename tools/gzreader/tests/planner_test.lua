@@ -357,6 +357,19 @@ print("== single pages (gzreader_plannerpages.lua): the Tidy Stack kinds GZreade
     saved.gzreader_paper_recent = nil
     check(Notepaper.tabs({})[1].groups[1].label == "Lines", "…and no Recent before a paper has been chosen")
     G_reader_settings = kept_settings
+    -- the playful pages: marked with a sparkle on their tiles (the plain ones beside them not)
+    local playful, plain_marked = {}, {}
+    for _i, t in ipairs(tabs) do for _j, g in ipairs(t.groups) do for _k, it in ipairs(g.items) do
+        if it.playful then playful[#playful + 1] = it.id elseif it.id:sub(1, 4) ~= "tpl:" and it.playful ~= nil then plain_marked[#plain_marked + 1] = it.id end
+    end end end
+    table.sort(playful)
+    check(table.concat(playful, ",") == "tpl:bookshelf-week,tpl:cosy-day,tpl:garden-day,tpl:garden-month,tpl:habit-garden,tpl:mood-garden,"
+        .. "tpl:moon-month,tpl:reading-shelf,tpl:sticker-month,tpl:sunny-day,tpl:washi-week,tpl:water-glasses,tpl:weather-week" and #plain_marked == 0,
+        "the thirteen playful pages are marked (the daily, weekly and monthly papers beside them aren't)")
+    local dpsrc = io.open(PLUGIN .. "/gzreader_drawpages.lua"):read("*a")
+    check(dpsrc:find("if item.playful then Pages.sparkle(canvas, m + side - S(6), m + S(6), S(13), colour) end", 1, true) ~= nil
+        and dpsrc:find("local fill = colour and Blitbuffer.ColorRGB32(0xE8, 0x9A, 0x1C, 0xFF) or Blitbuffer.COLOR_BLACK", 1, true) ~= nil,
+        "…as a sparkle on the tile's corner: amber on a colour screen, black on a grey one")
     local dsrc = io.open(PLUGIN .. "/gzreader_drawscreen.lua"):read("*a")
     check(dsrc:find('require("gzreader_notepaper").used(id) -- (the Paper window\'s Recent)', 1, true) ~= nil,
         "…recorded wherever the paper a page starts on is (a new drawing's, a page's)")
