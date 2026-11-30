@@ -23174,8 +23174,8 @@ print("Immich photos for notes and drawings (gzreader_immichpick.lua): the Memos
             "…both kinds of upload")
         local asrc = io.open(PLUGIN .. "/gzreader_api.lua"):read("*a")
         check(require("gzreader_api").HELPER_BODY_MAX == 64 * 1024
-            and asrc:find("if pooled and not (body and #body > Api.HELPER_BODY_MAX) then", 1, true) ~= nil,
-            "a big upload goes straight to the server, not through the request helper")
+            and asrc:find("if pooled and not opts.direct and not (body and #body > Api.HELPER_BODY_MAX) then", 1, true) ~= nil,
+            "a big upload (or opts.direct: a long wait) goes straight to the server, not through the request helper")
     end)()
     local held = { name = note.name, attachments = {}, content = "Garden visit" }
     local queue_before = #(plugin.store.memos.queue or {})
