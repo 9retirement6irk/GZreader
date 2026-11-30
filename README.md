@@ -8,7 +8,7 @@
   <b>Your self-hosted library on a Kindle.</b><br>
   An e-reader for the services you run yourself: books from
   <a href="https://grimmory.org">Grimmory</a> or <a href="https://github.com/bookorbit/bookorbit">BookOrbit</a>, notes from Memos, music from Plex, photos from Immich,
-  your calendars and Home Assistant. On Kindles from the Kindle 2 to the Scribe, on Kobos, and on
+  your calendars, Home Assistant and Mealie, plus a daily paper and a game board. On Kindles from the Kindle 2 to the Scribe, on Kobos, and on
   the first Nooks. Every connection is optional.
 </p>
 
@@ -36,6 +36,7 @@ books since:
 | CalDAV and calendar links (Nextcloud, Radicale, Baïkal, any `.ics` link) | your calendars |
 | [Home Assistant](https://www.home-assistant.io) | lights, switches and the weather on the House tab |
 | [Mealie](https://mealie.io) | your recipes on the Recipes tab |
+| A [GZreader hub](https://github.com/9retirement6irk/GZreader/wiki/Device-Hub) of your own | sign-ins, the daily paper and your games shared by all your devices |
 
 None of them is required. Without any server it's still a reader you can send
 books to from your browser; each one you connect adds its part.
@@ -55,79 +56,21 @@ and the Nook Simple Touch: which ones have been tried is in
 
 ## What it does
 
-- 📖 **Reading:** EPUB, PDF, MOBI, AZW3, FB2, CBZ and more, with KOReader's reader
-  and the ZenOS interface. Your **place (to the exact spot), bookmarks, highlights
-  and notes sync both ways with your book server, Grimmory or BookOrbit**, with
-  ratings and reading time for its statistics, so you can carry on in its web
-  reader or on another Kindle.
-- 📚 **The Catalog:** one tab, three pages you swipe (or page) between, each laid out
-  like a shop: covers on display ledges, then a bookcase of lists. Pick something,
-  and it downloads in the background:
-  - **Books** from Grimmory or BookOrbit: Continue reading, Recently added, All books,
-    libraries, shelves (BookOrbit's collections and SmartScopes), authors, series,
-    genres and search. *Download* or *Download & open*; your **place, bookmarks,
-    highlights and ratings stay in sync** with your server. With BookOrbit, a
-    Requests page asks for books it doesn't have yet.
-  - **Audiobooks** from Grimmory or BookOrbit (or a Plex library): Continue listening, Recently
-    added, authors, shelves, series. *Download & listen* opens the player, and your
-    place is kept.
-  - **Music** from Plex: Recently played, Recently added, playlists, albums and
-    artists as CD cases. *Download for offline*, or *Play*: it starts as soon as the
-    first track is in.
-
-  Audiobooks and Music are on Kindles with a speaker or headphone jack (Kindle 2, 3,
-  DX, Touch) or with Bluetooth (Scribe, Paperwhite 5 and newer…); the others have
-  the Books page.
-- 🗄️ **Bookshelves:** your books stand on shelves, spines out; the one you pick turns
-  to show its cover. Audiobooks sit on the shelf as a cassette walkman (each one a
-  cassette tape inside), music as a CD player (each album a CD). Lists and tiles are a tap away.
-- 🪴 **Ornaments:** a plant, a clock, a model ship or a pumpkin in October stands
-  where a shelf has room, on an oak, walnut or plain plank, or your own pictures.
-  Pick them on a screen of tiles with a preview of your shelf (hold an ornament to
-  open it); in colour on the Kindle Colorsoft.
-- 🌐 **Set up from your browser:** scan one QR code, or type the Kindle's address
-  into any browser on your Wi‑Fi and enter the PIN it shows. One page connects
-  everything (single sign-on works too).
-- 📤 **Send books from your browser:** pick EPUBs, PDFs and other books on your
-  phone or computer and they land in the Kindle's Downloads, ready to read; pictures
-  sent the same way become sleep screens.
-- 🔁 **Copy connections** from another GZreader over the Wi‑Fi with a PIN.
-- 🔌 **No Wi‑Fi? Sync with a computer** *(Kindle 2, DX)*: plug the Kindle in and open
-  the [sync page](https://9retirement6irk.github.io/GZreader/sync/) in Chrome or Edge.
-  Your reading goes to Grimmory (BookOrbit doesn't work this way yet); books, audiobooks and Plex music (chosen on the Kindle
-  or the page), notes, calendars, GZreader updates and a copy of your library (to browse
-  the Catalog tab) come back.
-- 📝 **Notes:** your [Memos](https://usememos.com) notes as sticky notes; tick
-  checklists, journal entries, offline too. On touch Kindles, a **rich text editor**
-  like Memos' own: headings, bold and italic, lists, numbered lists, checklists
-  and tags from a formatting bar, typed straight into the formatted note.
-- ✏️ **Drawing notes** *(touch and pen Kindles)*: full drawing in a note with a
-  finger, or with the pen on a Kindle Scribe: pressure, the side button erases, and
-  your hand can rest on the screen. Pen, fountain pen, marker, pencil, highlighter and eraser,
-  undo and redo, pinch zoom, pages,
-  notepaper (ruled, Gregg, dot grid, graph, Cornell); drawings go to Memos as
-  Memos' own drawings, and ones made in Memos open and edit on the Kindle.
-- 📅 **Calendars:** CalDAV accounts and calendar links (Proton, Google, Outlook…):
-  agenda, day, week, month.
-- 🎵 **Music** *(Kindles with audio or Bluetooth)*: albums and playlists from **Plex**, played
-  while you read, in a portable CD player with its queue on the back of the case. The
-  quick panel gets a Music tile while it plays. A Music tab of its own is in Settings → Home and tabs → Tab bar → Tabs.
-- 🏠 **House:** your [Home Assistant](https://www.home-assistant.io) rooms on a
-  tab: switch lights (and dim them), switches, thermostats, locks, garage doors and
-  scenes, straight over your Wi‑Fi.
-- 🍳 **Recipes:** your [Mealie](https://mealie.io) recipes on an optional tab:
-  search, categories, and a recipe's ingredients and steps to read while you cook.
-  Sign in with an API token or Mealie's single sign-on.
-- 🔊 **Read aloud** *(Kindle 2, 3, DX, Touch; Bluetooth Kindles)*: any EPUB, MOBI,
-  AZW3, FB2 or TXT read to you in the Kindle's own voice, the sentence being spoken
-  highlighted and the pages turning by themselves. Shift + Sym plays and stops, like
-  the stock Kindle.
-- 🎧 **Audiobooks** *(Kindles with audio or Bluetooth)*: a cassette walkman with
-  chapters, a sleep timer and the volume keys; your place syncs with Grimmory's
-  or BookOrbit's audiobook progress.
-- 🎧 **Bluetooth** *(Scribe, Paperwhite 5 and newer…)*: pair and connect headphones
-  or a speaker in Settings; audiobooks, music and read aloud play through them.
-- 🔋 Wi‑Fi only when needed, a built-in English dictionary, updates from GitHub.
+- 📖 **Reading:** EPUB, PDF, MOBI, AZW3, FB2, CBZ and more. Your place, bookmarks, highlights, notes and ratings sync both ways with Grimmory or BookOrbit, so you can carry on in its web reader or on another device.
+- 📚 **The Catalog:** your books, audiobooks, magazines and Plex music, laid out like a shop. Pick something and it downloads in the background. With BookOrbit, ask for books it doesn't have yet.
+- 🗄️ **Bookshelves:** books stand on shelves, spines out, with ornaments on the free ends; audiobooks are a cassette walkman, music a CD player, magazines lie on their side.
+- 📊 **Reading stats** from your book server, across every device, and with BookOrbit your **friends' reading** too.
+- ✨ **AI while reading** *(your own AI key)*: explain a passage, a dictionary that reads the sentence, a story guide of who's who so far, and flashcards with a quiz.
+- 📝 **Notes:** your Memos notes as sticky notes, a rich text editor, checklists and a journal. **Drawing** with a finger or the Scribe's pen, handwriting to text, and an AI pen pal that writes back.
+- 📰 **Daily paper:** the news from feeds you choose, as a newspaper on Home each morning, with an optional AI edition.
+- 🎲 **Game board:** crossword, word search, scramble, maze, Bingo, Mosaic and Mancala, on themes from your books, the season or today's paper, with achievements.
+- 📅 **Calendars:** calendar links and CalDAV, in agenda, day, week and month, and on the sleep screen.
+- 🏠 **House:** your Home Assistant rooms, lights, locks and speakers. 🍳 **Recipes:** your Mealie recipe box.
+- 🎵 **Music and audiobooks** *(Kindles with audio or Bluetooth)*: Plex music in a CD player, audiobooks in a walkman with your place kept, and **read aloud** in the Kindle's own voice.
+- 🌐 **Set up from your phone:** scan one QR code to connect everything and send books. Or copy a set-up device's connections, settings and games to another.
+- 🗂️ **Device hub:** run a small server of your own and every device in the house gets its sign-ins, paper and games from it, locked so the hub can't read them.
+- 🔌 **No Wi‑Fi?** The Kindle 2 and DX sync through a [web page](https://9retirement6irk.github.io/GZreader/sync/) on your computer.
+- ⚡ **The quick panel** for everything, with your own tiles; Wi‑Fi only when needed; updates by themselves.
 
 All the details are in **[the wiki](https://github.com/9retirement6irk/GZreader/wiki)**:
 [feature overview](https://github.com/9retirement6irk/GZreader/wiki/Feature-Overview),
@@ -170,8 +113,8 @@ for each package, uninstalling, Kobos and the Nooks: [Installing](https://github
 Passwords and tokens stay on the Kindle and are never written to its log.
 GZreader sends no usage statistics. It can send debug reports (errors,
 freezes, crashes; their log lines can name a book) to help fix problems,
-only if you choose: the setup guide or Settings → General → Send debug
-reports automatically ([what's sent](https://github.com/9retirement6irk/GZreader/wiki/Privacy-and-Diagnostics#debug-reports)).
+only if you choose: the setup guide or Settings → Privacy and diagnostics →
+Send debug reports automatically ([what's sent](https://github.com/9retirement6irk/GZreader/wiki/Privacy-and-Diagnostics#debug-reports)).
 
 ## More
 
