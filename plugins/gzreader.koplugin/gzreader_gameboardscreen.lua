@@ -14,6 +14,8 @@ gzreader_gameboard.lua).
 ]]
 
 local Blitbuffer = require("ffi/blitbuffer")
+-- (a disc a row at a time: gzreader_gamecolour.lua)
+local function fillDisc(...) return require("gzreader_gamecolour").disc(...) end
 local Device = require("device")
 local Font = require("ui/font")
 local Geom = require("ui/geometry")
@@ -720,7 +722,7 @@ local function pageClass()
                 if i > n * (n - 1) and math.floor(open / 4) % 2 == 0 then bb:paintRect(cx, cy + c, c + t, t, black) end
                 if i % n == 0 and math.floor(open / 2) % 2 == 0 then bb:paintRect(cx + c, cy, t, c + t, black) end
             end
-            bb:paintCircle(x + math.floor(c / 2), y + math.floor(c / 2), math.max(2, math.floor(c / 4)), black)
+            fillDisc(bb, x + math.floor(c / 2), y + math.floor(c / 2), math.max(2, math.floor(c / 4)), black)
             bb:paintRect(x + (n - 1) * c + math.floor(c / 3), y + (n - 1) * c + math.floor(c / 3), math.max(2, math.floor(c / 3)), math.max(2, math.floor(c / 3)), shade(0.4))
         elseif kind == "bingo" then
             -- a little card: five by five, a line of counters across it, a ball beside
@@ -737,8 +739,8 @@ local function pageClass()
                 GC.circle(bb, gx + p[1] * c + math.floor(c / 2), gy + p[2] * c + math.floor(c / 2), math.max(2, math.floor(c * 0.34)), GC.RED, black)
             end
             local r = math.floor(d * 0.12)
-            bb:paintCircle(x + d - r, y + r + math.floor(d * 0.06), r, black)
-            bb:paintCircle(x + d - r, y + r + math.floor(d * 0.06), math.floor(r * 0.6), Blitbuffer.COLOR_WHITE)
+            fillDisc(bb, x + d - r, y + r + math.floor(d * 0.06), r, black)
+            fillDisc(bb, x + d - r, y + r + math.floor(d * 0.06), math.floor(r * 0.6), Blitbuffer.COLOR_WHITE)
         elseif kind == "mosaic" then
             -- a corner of a wall: three by three tiles, some laid, some still to come
             local n = 3
@@ -773,8 +775,8 @@ local function pageClass()
                 for col = 0, 3 do
                     local cx = x + pad * 2 + sw + col * pc + math.floor(pc / 2)
                     local cy = by + math.floor(bh * (row == 0 and 0.28 or 0.72))
-                    bb:paintCircle(cx, cy, pr, black)
-                    bb:paintCircle(cx, cy, pr - math.max(1, thin), Blitbuffer.COLOR_WHITE)
+                    fillDisc(bb, cx, cy, pr, black)
+                    fillDisc(bb, cx, cy, pr - math.max(1, thin), Blitbuffer.COLOR_WHITE)
                     if (row + col) % 3 ~= 1 then GC.circle(bb, cx, cy, math.max(1, math.floor(pr * 0.45)), GC.TILES[(row * 4 + col) % 5 + 1], black) end
                 end
             end
@@ -874,9 +876,9 @@ local function pageClass()
         if self.close then
             local c = self.close
             local cx, cy, r = x + c.x + math.floor(c.d / 2), y + c.y + math.floor(c.d / 2), math.floor(c.d / 2)
-            bb:paintCircle(cx + 2, cy + 2, r, shade(0.55))
-            bb:paintCircle(cx, cy, r, Blitbuffer.COLOR_WHITE)
-            bb:paintCircle(cx, cy, r, black, math.max(1, S(1)))
+            fillDisc(bb, cx + 2, cy + 2, r, shade(0.55))
+            fillDisc(bb, cx, cy, r, Blitbuffer.COLOR_WHITE)
+            fillDisc(bb, cx, cy, r, black, math.max(1, S(1)))
             local arm = math.floor(r * 0.45)
             for d = -arm, arm do
                 bb:paintRect(cx + d - 1, cy + d - 1, 3, 3, black)
@@ -907,7 +909,7 @@ local function pageClass()
                 local sx, sy = x + c.x + c.w - sr - S(4), y + c.y + sr + S(4)
                 local GC = require("gzreader_gamecolour")
                 GC.circle(bb, sx, sy, sr, GC.GREEN, black)
-                bb:paintCircle(sx, sy, sr - math.max(2, S(2)), Blitbuffer.COLOR_WHITE)
+                fillDisc(bb, sx, sy, sr - math.max(2, S(2)), Blitbuffer.COLOR_WHITE)
                 local tick = self:glyph("\u{2713}", math.floor(sr * 1.2))
                 tick:paintTo(bb, sx - math.floor(tick:getSize().w / 2), sy - math.floor(tick:getSize().h / 2))
                 bb:lightenRect(x + c.x + S(6), y + c.y + S(6), c.w - sr * 2 - S(14), c.h - name_h - S(12), 0.5)
