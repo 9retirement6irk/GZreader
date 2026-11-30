@@ -325,7 +325,9 @@ function Pages.stickyTile(item, side, i, chosen, colour)
     local inner = side - 2 * b - S(6)
     local small = item.tile or Notepaper.tile(item)
     local path = small or Notepaper.path(item)
-    if path then
+    if item.paint then -- (not a paper: a planner book draws its own little page)
+        pcall(item.paint, canvas, m + b + S(3), m + b + S(3), side - 2 * b - S(6), side - 2 * b - S(6), colour)
+    elseif path then
         local pw = small and inner or math.floor(inner / 1.3) -- (your own paper: the whole page, small)
         local okp, pic = pcall(ImageWidget.new, ImageWidget, { file = path, width = pw, height = inner, scale_factor = 0 })
         if okp and pic then
@@ -369,7 +371,7 @@ function PaperList:init()
     local Sticky = require("gzreader_sticky")
     local Touch = require("gzreader_touch")
     self.colour = self:colourOn()
-    self.tabs = self.tabs or Notepaper.tabs()
+    self.tabs = self.tabs or Notepaper.tabs({ create = self.create })
     self.tab = self.tab or Pages.tabOf(self.tabs, self.current)
     local tab
     for _i, t in ipairs(self.tabs) do if t.id == self.tab then tab = t end end

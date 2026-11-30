@@ -3856,6 +3856,11 @@ function DrawScreen.show(opts)
             current = DrawScreen.lastPaper(),
             title = _("New drawing"),
             on_pick = function(id)
+                -- a planner book (gzreader_planner): a planner of its own, not a drawing on paper
+                if type(id) == "string" and id:sub(1, 8) == "planner:" then
+                    Log.info("drawing: a planner book chosen,", id)
+                    return require("gzreader_planner").choose(opts.plugin, id, opts.on_cancel)
+                end
                 DrawScreen.setLastPaper(id)
                 Log.info("drawing: new, on paper", id)
                 local o = {}
