@@ -7902,6 +7902,19 @@ print("Requests queued together run in one background process")
     -- collected, and Async.busy cleared, a moment later: wait for both)
     runLoop(function() return alone ~= nil and not Async.busy end, 15)
     check(alone and alone[1] == "x" and alone[2] == 2 and not Async.busy and #Async.queue == 0, "a single request: as before")
+    -- long network work beside the queue (opts.aside, the daily paper): the requests behind it don't wait
+    local aside, after, second = nil, nil, nil
+    Async.run({}, function() socket.sleep(3); return "paper" end, function(r) aside = { r, socket.gettime() } end, "paper", { aside = true })
+    Async.run({}, function() return "paper 2" end, function(r) second = { r, socket.gettime() } end, "paper 2", { aside = true })
+    local asked = socket.gettime()
+    Async.run(api, function() return "notes" end, function(r) after = { r, socket.gettime() } end, "notes")
+    check(Async.aside_busy and #Async.aside == 1, "a long job beside the queue: running, a second one waits for it")
+    runLoop(function() return after ~= nil end, 15)
+    check(after and after[1] == "notes" and after[2] - asked < 2.5 and aside == nil,
+        "…and a request asked for after it is answered while it still runs (notes behind the daily paper)")
+    runLoop(function() return second ~= nil and not Async.aside_busy end, 20)
+    check(aside and aside[1] == "paper" and second and second[1] == "paper 2" and second[2] >= aside[2] and #Async.aside == 0,
+        "…it finishes, then the next one beside the queue runs")
     Async.sync = saved_sync
 end)()
 

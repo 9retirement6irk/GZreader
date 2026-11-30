@@ -39,7 +39,7 @@ The paper's words are a theme on the [game board](Game-Board): start a crossword
 
 ## When it's fetched
 
-Once a day, the first time you see Home after 5 in the morning. With Wi‑Fi on **Auto**, GZreader turns it on for this and off again. On **Off**, press refresh yourself. If the feeds can't be reached, yesterday's paper stays.
+Once a day, the first time you see Home after 5 in the morning. With Wi‑Fi on **Auto**, GZreader turns it on for this and off again. On **Off**, press refresh yourself. If the feeds can't be reached, yesterday's paper stays. Fetching it can take a few minutes on an older Kindle; your notes, books and everything else go on loading meanwhile.
 
 ## Without Wi‑Fi
 

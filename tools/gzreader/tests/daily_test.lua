@@ -599,6 +599,11 @@ do
     check(bar:find("local btn = S(40)", 1, true) and bar:find("face = serifBold(26)", 1, true) and not bar:find("first and", 1, true),
         "the top bar (Fetch, Aa, the name, its rules) is the front page's size on every page")
 end
+do
+    local dsrc = read(PLUGIN .. "/gzreader_daily.lua")
+    check(dsrc:find('end, "daily paper", { aside = true,', 1, true) ~= nil,
+        "the paper is fetched beside the request queue: notes and books don't wait minutes for it")
+end
 check(Paper.excerpt("One.\n\nTwo\nthree.", 100) == "One. Two three." and #Paper.excerpt(string.rep("word ", 300), 420) <= 423
     and Paper.excerpt(nil) == "", "how a story begins on the page: one paragraph, cut at a word")
 check(Paper.columnCount(600, 167) == 2 and Paper.columnCount(1072, 300) == 2 and Paper.columnCount(824, 150) == 3 and Paper.columnCount(1860, 300) == 3,
