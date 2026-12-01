@@ -61,8 +61,7 @@ local Desk = {
 
 --- ZenOS's Home (its page's functions), or nil.
 local function home_api()
-    local zen = rawget(_G, "__ZEN_UI_PLUGIN")
-    local ok, home = pcall(function() return require("common/shared_state").get(zen, "home") end)
+    local ok, home = pcall(function() return require("common/shared_state").get(require("gzreader_tabs").zen(), "home") end)
     return ok and type(home) == "table" and home or nil
 end
 
