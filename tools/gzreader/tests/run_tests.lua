@@ -15958,6 +15958,10 @@ print("Calendar tab")
         local BBc = require("ffi/blitbuffer")
         local was, was_plugin = Colour.enabled, Cal.plugin
         Cal.plugin = fakeP
+        -- (the tests' Blitbuffer is a stand-in: a colour to paint with is told by its mark)
+        local was_rgb = rawget(BBc, "ColorRGB32")
+        BBc.ColorRGB32 = function(rr, gg, bl) return { gz_rgb = true, r = rr, g = gg, b = bl } end
+        Colour.enabled = function() return false end
         check(Cal.lightened("#000000") == "#d6d6d6" and Cal.lightened("#ffffff") == "#ffffff" and Cal.lightened("#0b8043") == "#d8ebe1"
             and Cal.lightened("green") == nil and Cal.lightened(nil) == nil, "a colour made light for a wash (most of the way to white)")
         check(Cal.wash({ cal = 1 }) == nil, "a grey screen: no wash behind an event")
@@ -15966,11 +15970,12 @@ print("Calendar tab")
             "Saturday and Sunday are the weekend")
         Colour.enabled = function() return true end
         local w1, w3 = Cal.wash({ cal = 1 }), Cal.wash({ cal = 3 })
-        check(w1 and not BBc.isColor8(w1) and w1:getR() == 0xd8 and w1:getG() == 0xeb and w1:getB() == 0xe1 and w3 and w3:getR() == 0xff and w3:getG() > 0xd0,
+        check(w1 and w1.gz_rgb and w1.r == 0xd8 and w1.g == 0xeb and w1.b == 0xe1 and w3 and w3.r == 0xff and w3.g > 0xd0,
             "a colour screen: an event's wash is its calendar's colour made light (black writing reads on it)")
         local red = Colour.of(Cal.TODAY_COLOR)
-        check(red:getR() == 0xb3 and red:getG() == 0x26 and Colour.of(Cal.TODAY_TINT):getR() > 0xf0 and Colour.of(Cal.WEEKEND_TINT):getB() > 0xd0, "today's red, its tint and the weekend's paper")
+        check(red.r == 0xb3 and red.g == 0x26 and Colour.of(Cal.TODAY_TINT).r > 0xf0 and Colour.of(Cal.WEEKEND_TINT).b > 0xd0, "today's red, its tint and the weekend's paper")
         Colour.enabled, Cal.plugin = was, was_plugin
+        BBc.ColorRGB32 = was_rgb
         local csrc2 = io.open(PLUGIN .. "/gzreader_calendar.lua", "rb"):read("*a")
         check(csrc2:find("local label_bg = day == today and tint(Calendar.TODAY_TINT) or (Calendar.isWeekend(day) and tint(Calendar.WEEKEND_TINT)) or nil", 1, true)
             and csrc2:find("if wash then c:place(Line:new{ w = lw, h = pitch - S(6), color = wash, rgb = true }, lx, ly + S(3)) end", 1, true),
