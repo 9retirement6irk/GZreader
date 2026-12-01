@@ -51,7 +51,7 @@ end
 function Packs.new(o)
     assert(safe(o.kind))
     return setmetatable({ kind = o.kind, types = o.types or { png = true }, max_file = o.max_file or 1024 * 1024,
-        max_side = o.max_side or 4096 }, Packs)
+        max_side = o.max_side or 4096, builtin = o.builtin }, Packs)
 end
 
 --- Where this kind's downloaded packs are kept (nil when there's no data folder: some tests).
@@ -112,7 +112,14 @@ function Packs:parse(data)
             for n, it in ipairs(p.items) do
                 if n > Packs.MAX_ITEMS then break end
                 local w, h = tonumber(type(it) == "table" and it.w), tonumber(type(it) == "table" and it.h)
-                if w and h and w > 0 and h > 0 and w <= self.max_side and h <= self.max_side and hexId(it.id) and self.types[it.type] then
+                local builtin = self.builtin and type(it) == "table" and it.type == "builtin" and type(it.ref) == "string"
+                    and #it.ref <= 64 and it.ref:match("^[%w_:%-]+$") ~= nil and hexId(it.id)
+                if builtin then
+                    -- one of GZreader's own pages (the store's papers only): known by its id here, drawn by the Kindle
+                    local group = type(it.group) == "string" and it.group:gsub("%c", " "):sub(1, 60) or nil
+                    pack.items[#pack.items + 1] = { id = it.id, name = type(it.name) == "string" and it.name:gsub("%c", " "):sub(1, 60) or "",
+                        type = "builtin", ref = it.ref, w = 1113, h = 1440, group = known[group] and group or nil }
+                elseif w and h and w > 0 and h > 0 and w <= self.max_side and h <= self.max_side and hexId(it.id) and self.types[it.type] then
                     local group = type(it.group) == "string" and it.group:gsub("%c", " "):sub(1, 60) or nil
                     pack.items[#pack.items + 1] = { id = it.id, name = type(it.name) == "string" and it.name:gsub("%c", " "):sub(1, 60) or "",
                         type = it.type, w = w, h = h, tile = hexId(it.tile) and it.tile or nil, group = known[group] and group or nil }
@@ -151,7 +158,7 @@ function Packs:setInstalled(list)
     for _i, p in ipairs(list.packs or {}) do
         local items = JSON.list({})
         for _k, it in ipairs(p.items) do
-            items[#items + 1] = { id = it.id, name = it.name, type = it.type, w = it.w, h = it.h, tile = it.tile, group = it.group }
+            items[#items + 1] = { id = it.id, name = it.name, type = it.type, w = it.w, h = it.h, tile = it.tile, group = it.group, ref = it.ref }
             used[it.id .. "." .. it.type] = true
             if it.tile then used[it.tile .. ".png"] = true end
         end
@@ -178,7 +185,7 @@ function Packs:state(pack)
             if p.name ~= pack.name or #p.items ~= #pack.items then return "changed" end
             if table.concat(p.groups or {}, "\0") ~= table.concat(pack.groups or {}, "\0") then return "changed" end
             for k, it in ipairs(pack.items) do
-                if p.items[k].id ~= it.id or p.items[k].name ~= it.name or p.items[k].group ~= it.group then return "changed" end
+                if p.items[k].id ~= it.id or p.items[k].name ~= it.name or p.items[k].group ~= it.group or p.items[k].ref ~= it.ref then return "changed" end
             end
             return "same"
         end
@@ -274,6 +281,7 @@ end
 
 --- Fetches a pack's picture `item` (and its tile) unless they're here.
 function Packs:fetchFile(fetch, item)
+    if item.type == "builtin" then return true end -- (one of GZreader's own pages: the Kindle draws it, nothing to fetch)
     local ok, err = self:fetchOne(fetch, item.id, item.type, self.max_file)
     if not ok then return false, err end
     if item.tile then return self:fetchOne(fetch, item.tile, "png", Packs.MAX_TILE_BYTES) end

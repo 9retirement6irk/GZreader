@@ -1,0 +1,570 @@
+{
+ "version": 1,
+ "packs": [
+  {
+   "slug": "gzreader-paper",
+   "tab": "paper",
+   "name": "Paper",
+   "tint": "#F3F1EA",
+   "edge": "#6B6B6B",
+   "groups": [
+    "Lines",
+    "Grids and dots",
+    "Layouts",
+    "Goals",
+    "Reviews",
+    "Lists"
+   ],
+   "items": [
+    {
+     "ref": "blank",
+     "name": "Blank",
+     "group": "Lines",
+     "tile": "c819b90f4642cf83"
+    },
+    {
+     "ref": "ruled-narrow",
+     "name": "Narrow ruled",
+     "group": "Lines",
+     "tile": "fe3ff82cbb61a394"
+    },
+    {
+     "ref": "ruled-narrow-margin",
+     "name": "Narrow ruled with margin",
+     "group": "Lines",
+     "tile": "82c1711711fd2916"
+    },
+    {
+     "ref": "ruled-medium",
+     "name": "Medium ruled",
+     "group": "Lines",
+     "tile": "f312725bc7d9025e"
+    },
+    {
+     "ref": "ruled-medium-margin",
+     "name": "Medium ruled with margin",
+     "group": "Lines",
+     "tile": "fe30a8ab984b75ce"
+    },
+    {
+     "ref": "ruled-medium-top",
+     "name": "Medium ruled top",
+     "group": "Lines",
+     "tile": "6d7e26780dde3f69"
+    },
+    {
+     "ref": "ruled-medium-bottom",
+     "name": "Medium ruled bottom",
+     "group": "Lines",
+     "tile": "7c67c4b4af694ac6"
+    },
+    {
+     "ref": "ruled-wide",
+     "name": "Wide ruled",
+     "group": "Lines",
+     "tile": "220588d3a22923c7"
+    },
+    {
+     "ref": "ruled-wide-margin",
+     "name": "Wide ruled with margin",
+     "group": "Lines",
+     "tile": "e42e84ff782e6f95"
+    },
+    {
+     "ref": "college",
+     "name": "College rule",
+     "group": "Lines",
+     "tile": "a414da3a60afc7f5"
+    },
+    {
+     "ref": "legal",
+     "name": "Legal pad",
+     "group": "Lines",
+     "tile": "13396530272e0c5d"
+    },
+    {
+     "ref": "vertical",
+     "name": "Vertical ruled",
+     "group": "Lines",
+     "tile": "a98e8012ed83d011"
+    },
+    {
+     "ref": "vertical-margin",
+     "name": "Vertical ruled with margin",
+     "group": "Lines",
+     "tile": "bc3b99460b0e5a67"
+    },
+    {
+     "ref": "two-column",
+     "name": "2 Column",
+     "group": "Lines",
+     "tile": "658d7ef90aee97b2"
+    },
+    {
+     "ref": "cornell",
+     "name": "Cornell note",
+     "group": "Lines",
+     "tile": "ae1b3e0a7b4e7315"
+    },
+    {
+     "ref": "graph",
+     "name": "Graph",
+     "group": "Grids and dots",
+     "tile": "a017136d0f5089f5"
+    },
+    {
+     "ref": "graph-large",
+     "name": "Graph large",
+     "group": "Grids and dots",
+     "tile": "606bd28676a1c76a"
+    },
+    {
+     "ref": "dots",
+     "name": "Dotted",
+     "group": "Grids and dots",
+     "tile": "1656c341bc53091f"
+    },
+    {
+     "ref": "dots-top",
+     "name": "Dotted top",
+     "group": "Grids and dots",
+     "tile": "d9765da839491f05"
+    },
+    {
+     "ref": "dots-bottom",
+     "name": "Dotted bottom",
+     "group": "Grids and dots",
+     "tile": "668f57707b8a1cd5"
+    },
+    {
+     "ref": "meeting",
+     "name": "Meeting notes",
+     "group": "Layouts",
+     "tile": "c2d5b757291ddea7"
+    },
+    {
+     "ref": "storyboard",
+     "name": "Storyboard",
+     "group": "Layouts",
+     "tile": "dbd2786a9c66f419"
+    },
+    {
+     "ref": "music",
+     "name": "Music",
+     "group": "Layouts",
+     "tile": "ad64f47f470a1493"
+    },
+    {
+     "ref": "tpl:brainstorm",
+     "name": "Brainstorm",
+     "group": "Layouts",
+     "tile": "81a42f35d989d99e"
+    },
+    {
+     "ref": "tpl:handwriting",
+     "name": "Handwriting practice",
+     "group": "Layouts",
+     "tile": "f1b8b112ec9820dd"
+    },
+    {
+     "ref": "tpl:mind-map",
+     "name": "Mind map",
+     "group": "Layouts",
+     "tile": "1aa94592e3bbf600"
+    },
+    {
+     "ref": "tpl:sketch-notes",
+     "name": "Sketch and notes",
+     "group": "Layouts",
+     "tile": "4d4450ef8ff7c736"
+    },
+    {
+     "ref": "tpl:bucket-list",
+     "name": "Bucket list",
+     "group": "Goals",
+     "tile": "be61a1d3f8f8ee69"
+    },
+    {
+     "ref": "tpl:dream-life",
+     "name": "Dream life",
+     "group": "Goals",
+     "tile": "a0e7d1526783522d"
+    },
+    {
+     "ref": "tpl:goal-planner",
+     "name": "Goal planner",
+     "group": "Goals",
+     "tile": "6d1bd03b03f8ce97"
+    },
+    {
+     "ref": "tpl:quarterly-goals",
+     "name": "Quarterly goals",
+     "group": "Goals",
+     "tile": "f9feb500adf6ca79"
+    },
+    {
+     "ref": "tpl:vision-board",
+     "name": "Vision board",
+     "group": "Goals",
+     "tile": "c0d1f157cd81fa15"
+    },
+    {
+     "ref": "tpl:word-of-the-year",
+     "name": "Word of the year",
+     "group": "Goals",
+     "tile": "e86bf34865af8324"
+    },
+    {
+     "ref": "tpl:monthly-reflection",
+     "name": "Monthly reflection",
+     "group": "Reviews",
+     "tile": "5139942a9c8b54db"
+    },
+    {
+     "ref": "tpl:weekly-review",
+     "name": "Weekly review",
+     "group": "Reviews",
+     "tile": "22cec940a09373d1"
+    },
+    {
+     "ref": "tpl:year-in-review",
+     "name": "Year in review",
+     "group": "Reviews",
+     "tile": "b1d686e2f47d30ee"
+    },
+    {
+     "ref": "checklist",
+     "name": "Checklist",
+     "group": "Lists",
+     "tile": "517860fa8a0cfbc4"
+    },
+    {
+     "ref": "checklist-small",
+     "name": "Checklist small",
+     "group": "Lists",
+     "tile": "4af28ec4e7f35212"
+    },
+    {
+     "ref": "tpl:priority-matrix",
+     "name": "Priority matrix",
+     "group": "Lists",
+     "tile": "3277dcf3a50440c2"
+    },
+    {
+     "ref": "tpl:time-blocking",
+     "name": "Time blocking",
+     "group": "Lists",
+     "tile": "7c18a500795751e1"
+    },
+    {
+     "ref": "tpl:to-do",
+     "name": "To-do list",
+     "group": "Lists",
+     "tile": "130af3a08854b5db"
+    }
+   ]
+  },
+  {
+   "slug": "gzreader-planners",
+   "tab": "plan",
+   "name": "Planners",
+   "tint": "#E6EEFB",
+   "edge": "#2E6BD6",
+   "groups": [
+    "Day",
+    "Week",
+    "Month"
+   ],
+   "items": [
+    {
+     "ref": "daily",
+     "name": "Daily planner",
+     "group": "Day",
+     "tile": "57ac2321de1fb0f1"
+    },
+    {
+     "ref": "tpl:sunny-day",
+     "name": "Sunny day",
+     "group": "Day",
+     "tile": "2e26211050ba33c1"
+    },
+    {
+     "ref": "tpl:cosy-day",
+     "name": "Cosy day",
+     "group": "Day",
+     "tile": "e203cec5a321a494"
+    },
+    {
+     "ref": "tpl:garden-day",
+     "name": "Garden day",
+     "group": "Day",
+     "tile": "03a2d2f89b9b784e"
+    },
+    {
+     "ref": "weekly",
+     "name": "Weekly boxes",
+     "group": "Week",
+     "tile": "3ef5bbda40ef23b5"
+    },
+    {
+     "ref": "weekly-2",
+     "name": "Weekly columns",
+     "group": "Week",
+     "tile": "2e8961e96e06ca79"
+    },
+    {
+     "ref": "tpl:weather-week",
+     "name": "Weather week",
+     "group": "Week",
+     "tile": "7930615335d1c082"
+    },
+    {
+     "ref": "tpl:bookshelf-week",
+     "name": "Bookshelf week",
+     "group": "Week",
+     "tile": "9e75327fbe0c99bf"
+    },
+    {
+     "ref": "monthly",
+     "name": "Monthly planner",
+     "group": "Month",
+     "tile": "ca7ad61cf5aa9f43"
+    },
+    {
+     "ref": "tpl:moon-month",
+     "name": "Moon month",
+     "group": "Month",
+     "tile": "d30b415192055a52"
+    },
+    {
+     "ref": "tpl:sticker-month",
+     "name": "Sticker month",
+     "group": "Month",
+     "tile": "c9005a01342fea99"
+    },
+    {
+     "ref": "tpl:garden-month",
+     "name": "Garden month",
+     "group": "Month",
+     "tile": "ea990b9c2b484ab3"
+    }
+   ]
+  },
+  {
+   "slug": "gzreader-health",
+   "tab": "health",
+   "name": "Health",
+   "tint": "#FCE8EF",
+   "edge": "#D63E7A",
+   "groups": [
+    "Habits",
+    "Body",
+    "Fitness",
+    "Food",
+    "Wellbeing"
+   ],
+   "items": [
+    {
+     "ref": "habit",
+     "name": "Habit tracker",
+     "group": "Habits",
+     "tile": "09d175d26d391a12"
+    },
+    {
+     "ref": "tpl:habit-garden",
+     "name": "Habit garden",
+     "group": "Habits",
+     "tile": "e8237bd21d019a5c"
+    },
+    {
+     "ref": "tpl:reading-shelf",
+     "name": "Reading shelf",
+     "group": "Habits",
+     "tile": "a05d7fa02b381cbd"
+    },
+    {
+     "ref": "tpl:body-measurements",
+     "name": "Body measurements",
+     "group": "Body",
+     "tile": "4d4df6c56be7cb9f"
+    },
+    {
+     "ref": "tpl:sleep-tracker",
+     "name": "Sleep tracker",
+     "group": "Body",
+     "tile": "73a4f7764f00512b"
+    },
+    {
+     "ref": "tpl:weight-tracker",
+     "name": "Weight tracker",
+     "group": "Body",
+     "tile": "4f865b66b5c9422e"
+    },
+    {
+     "ref": "tpl:water-glasses",
+     "name": "Water glasses",
+     "group": "Body",
+     "tile": "d4b97fb77461ecbc"
+    },
+    {
+     "ref": "tpl:30-day",
+     "name": "30-day challenge",
+     "group": "Fitness",
+     "tile": "14a1273786a6b95f"
+    },
+    {
+     "ref": "tpl:cardio-log",
+     "name": "Cardio log",
+     "group": "Fitness",
+     "tile": "c65b58085433cb68"
+    },
+    {
+     "ref": "tpl:fitness-goals",
+     "name": "Fitness goals",
+     "group": "Fitness",
+     "tile": "3ec55888339e1e87"
+    },
+    {
+     "ref": "tpl:workout-plan",
+     "name": "Weekly workout plan",
+     "group": "Fitness",
+     "tile": "67e8bb622ea6d0b0"
+    },
+    {
+     "ref": "tpl:workout-log",
+     "name": "Workout log",
+     "group": "Fitness",
+     "tile": "e321975ed9f020dc"
+    },
+    {
+     "ref": "tpl:food-diary",
+     "name": "Food diary",
+     "group": "Food",
+     "tile": "71c82ea6cd516231"
+    },
+    {
+     "ref": "tpl:grocery-list",
+     "name": "Grocery list",
+     "group": "Food",
+     "tile": "d5746f98d09d16b3"
+    },
+    {
+     "ref": "tpl:meal-plan",
+     "name": "Meal plan",
+     "group": "Food",
+     "tile": "db41a51c7a4c234f"
+    },
+    {
+     "ref": "tpl:recipe",
+     "name": "Recipe",
+     "group": "Food",
+     "tile": "697df9a0c17201ae"
+    },
+    {
+     "ref": "tpl:daily-wellness",
+     "name": "Daily wellness",
+     "group": "Wellbeing",
+     "tile": "afca6712caef775c"
+    },
+    {
+     "ref": "tpl:mood-tracker",
+     "name": "Mood tracker",
+     "group": "Wellbeing",
+     "tile": "1fc02cb040430777"
+    },
+    {
+     "ref": "tpl:self-care-menu",
+     "name": "Self-care menu",
+     "group": "Wellbeing",
+     "tile": "90d09342532a2813"
+    },
+    {
+     "ref": "tpl:year-in-pixels",
+     "name": "Year in pixels",
+     "group": "Wellbeing",
+     "tile": "035bb3e66ceb0005"
+    },
+    {
+     "ref": "tpl:mood-garden",
+     "name": "Mood garden",
+     "group": "Wellbeing",
+     "tile": "bb44ccdbb0eab5f6"
+    }
+   ]
+  },
+  {
+   "slug": "gzreader-money",
+   "tab": "money",
+   "name": "Money",
+   "tint": "#E2F4F1",
+   "edge": "#14948C",
+   "groups": [
+    "Budget",
+    "Saving",
+    "Debt"
+   ],
+   "items": [
+    {
+     "ref": "tpl:expense-log",
+     "name": "Expense log",
+     "group": "Budget",
+     "tile": "257482b970f30220"
+    },
+    {
+     "ref": "tpl:no-spend",
+     "name": "No-spend challenge",
+     "group": "Budget",
+     "tile": "45d50e434bdbaf35"
+    },
+    {
+     "ref": "tpl:paycheck-budget",
+     "name": "Paycheck budget",
+     "group": "Budget",
+     "tile": "8d819f112193eedc"
+    },
+    {
+     "ref": "tpl:subscriptions",
+     "name": "Subscriptions",
+     "group": "Budget",
+     "tile": "beb4e67115135528"
+    },
+    {
+     "ref": "tpl:financial-goals",
+     "name": "Financial goals",
+     "group": "Saving",
+     "tile": "b8f2d1b033f41b23"
+    },
+    {
+     "ref": "tpl:net-worth",
+     "name": "Net worth",
+     "group": "Saving",
+     "tile": "585422969517fa69"
+    },
+    {
+     "ref": "tpl:savings-tracker",
+     "name": "Savings tracker",
+     "group": "Saving",
+     "tile": "2f936f2d0c7dc32f"
+    },
+    {
+     "ref": "tpl:sinking-funds",
+     "name": "Sinking funds",
+     "group": "Saving",
+     "tile": "2a0ec4fe26a7a7af"
+    },
+    {
+     "ref": "tpl:debt-overview",
+     "name": "Debt overview",
+     "group": "Debt",
+     "tile": "029b1f9a4c6a6f84"
+    },
+    {
+     "ref": "tpl:debt-payoff",
+     "name": "Debt payoff",
+     "group": "Debt",
+     "tile": "c6fae16ec6275a0a"
+    }
+   ]
+  }
+ ]
+}

@@ -38,7 +38,7 @@ KINDS = {
     "papers": {
         "noun": "page", "nouns": "pages", "folder": "paper_packs", "site": "papers", "types": ("png",),
         "max_bytes": 700 * 1024, "max_side": 1440, "max_items": 60, "max_packs": 40, "max_total": 96 * 1024 * 1024,
-        "why_big": "A page can be 700 kB at most.", "why_side": "A page can be 1440 pixels a side at most.",
+        "why_big": "A page can be 700 kB at most.", "why_side": "A page can be 1440 pixels a side at most.", "builtin": True,
     },
     "wallpapers": {
         "noun": "wallpaper", "nouns": "wallpapers", "folder": "wallpaper_packs", "site": "wallpapers", "types": ("jpg", "png"),
@@ -71,6 +71,34 @@ def jpeg_size(data):
             return None
         at += 2 + size
     return None
+
+
+BUILTIN_W, BUILTIN_H = 1113, 1440
+BUILTIN_REF = re.compile(r"[A-Za-z0-9_:-]{1,64}")
+
+
+def builtin_defaults(folder=None):
+    """GZreader's own papers as packs (Paper, Planners, Health, Money; their groups the sub-packs), from
+    gzhub/builtin_papers (tools/gzreader/make_builtin_papers.py): [ { slug, name, tint, edge, groups, builtin,
+    items: [ { ref, name, group, tile } ] } ]. A Kindle draws these pages itself; the hub only arranges them."""
+    folder = folder or os.path.join(os.path.dirname(os.path.abspath(__file__)), "builtin_papers")
+    try:
+        with open(os.path.join(folder, "index.json"), encoding="utf-8") as handle:
+            index = json.load(handle)
+        packs = []
+        for pack in index["packs"]:
+            items = []
+            for item in pack["items"]:
+                if not BUILTIN_REF.fullmatch(item.get("ref") or "") or not re.fullmatch(r"[0-9a-f]{16}", item.get("tile") or ""):
+                    continue
+                with open(os.path.join(folder, "tiles", item["tile"] + ".png"), "rb") as handle:
+                    tile = handle.read()
+                items.append({"ref": item["ref"], "name": clean(item["name"]) or item["ref"], "group": clean(item.get("group") or ""), "tile": tile})
+            packs.append({"slug": slugify(pack["slug"]), "name": clean(pack["name"]) or pack["slug"], "tint": pack["tint"], "edge": pack["edge"],
+                          "groups": [clean(g) for g in pack.get("groups") or [] if clean(g)], "builtin": True, "items": items})
+        return packs
+    except (OSError, ValueError, KeyError, TypeError):
+        return []
 
 
 def default_dir(kind):
@@ -122,6 +150,12 @@ class Library:
             if self.meta("seeded") is None:
                 self.restore()
                 self.set_meta("seeded", "1")
+            if self.what.get("builtin") and self.meta("builtin_seeded") is None:
+                # (GZreader's own papers, first: on a new hub, and on one from before they were packs)
+                if self.restore(builtin_only=True):
+                    first = [pack["id"] for pack in self.packs() if pack["origin"] == "gzreader-builtin"]
+                    self.order_packs(first + [pack["id"] for pack in self.packs() if pack["id"] not in first])
+                self.set_meta("builtin_seeded", "1")
 
     # ------------------------------------------------------------ plumbing
     def meta(self, key):
@@ -152,14 +186,17 @@ class Library:
         return self.db.all("SELECT * FROM picture_packs WHERE kind = ? ORDER BY pos, id", (self.kind,))
 
     def items(self, pack_id):
-        return self.db.all("SELECT id, name, type, w, h, file, tile_file, grp FROM pictures WHERE pack_id = ? ORDER BY pos, id", (pack_id,))
+        return self.db.all("SELECT id, name, type, w, h, file, tile_file, grp, CASE WHEN type = 'builtin' THEN data END AS ref "
+                           "FROM pictures WHERE pack_id = ? ORDER BY pos, id", (pack_id,))
 
     # ------------------------------------------------------------ reading
     def index(self):
         """The library as devices read it."""
         def entry(item, group):
             out = {"id": item["file"], "name": item["name"], "type": item["type"], "w": item["w"], "h": item["h"]}
-            if item["tile_file"]:
+            if item["type"] == "builtin":
+                out["ref"] = bytes(item["ref"]).decode("ascii")  # (GZreader's own page: the Kindle draws it; no file to fetch)
+            elif item["tile_file"]:
                 out["tile"] = item["tile_file"]
             if group:
                 out["group"] = group
@@ -181,12 +218,12 @@ class Library:
         with self.db.lock:
             have = {pack["slug"] for pack in self.packs()}
             return {"rev": self.rev(), "packs": [
-                {"id": pack["id"], "slug": pack["slug"], "name": pack["name"], "tint": pack["tint"], "edge": pack["edge"], "own": pack["origin"] == "gzreader",
+                {"id": pack["id"], "slug": pack["slug"], "name": pack["name"], "tint": pack["tint"], "edge": pack["edge"], "own": pack["origin"] in ("gzreader", "gzreader-builtin"),
                  "groups": self.groups.for_page(pack["id"]),
                  "items": [{"id": item["id"], "file": "%s.%s" % (item["tile_file"] or item["file"], "png" if item["tile_file"] else item["type"]),
-                            "name": item["name"], "group": item["grp"]} for item in self.items(pack["id"])]}
+                            "name": item["name"], "group": item["grp"], "builtin": item["type"] == "builtin"} for item in self.items(pack["id"])]}
                 for pack in self.packs()],
-                "missing": [pack["name"] for pack in defaults(self.kind, self.folder) if pack["slug"] not in have],
+                "missing": [pack["name"] for pack in self.all_defaults() if pack["slug"] not in have],
                 "limits": {"packs": self.what["max_packs"], "items": self.what["max_items"], "bytes": self.what["max_bytes"], "side": self.what["max_side"]}}
 
     def file(self, name):
@@ -336,15 +373,37 @@ class Library:
                     self.db.run("UPDATE pictures SET pos = ? WHERE id = ?", (pos, one))
             self.groups.place(picture_id, pack_id, group_id, before, set_pos)
 
-    def restore(self):
+    def all_defaults(self):
+        """GZreader's own packs of this kind: its own papers (they come with GZreader), then the site's packs."""
+        return (builtin_defaults() if self.what.get("builtin") else []) + defaults(self.kind, self.folder)
+
+    def add_builtin(self, pack_id, ref, name, tile):
+        """GZreader's own page `ref` (the Kindle draws it) put in pack `pack_id`, with a tile for this page."""
+        if not BUILTIN_REF.fullmatch(ref or ""):
+            raise Refused("That isn't one of GZreader's pages.")
+        with self.db.lock:
+            if not self.pack(pack_id):
+                raise Refused("That pack is gone.")
+            if len(self.items(pack_id)) >= self.what["max_items"]:
+                raise Refused("That's as many %s as a pack holds (%d)." % (self.what["nouns"], self.what["max_items"]))
+            data = ref.encode("ascii")
+            picture_id = self.db.run("INSERT INTO pictures (pack_id, pos, name, type, w, h, file, data) VALUES (?, ?, ?, 'builtin', ?, ?, ?, ?)",
+                                     (pack_id, self.next_pos("pictures", "WHERE pack_id = ?", (pack_id,)), clean(name) or ref,
+                                      BUILTIN_W, BUILTIN_H, file_id(b"builtin:" + data), data)).lastrowid
+            if tile:
+                self.set_tile(picture_id, tile, False)
+            self.bump()
+            return picture_id
+
+    def restore(self, builtin_only=False):
         """GZreader's own packs that aren't here (by their slug) put in again, as they come. How many."""
         added = 0
         with self.db.lock:
             have = {pack["slug"] for pack in self.packs()}
-            for pack in defaults(self.kind, self.folder):
+            for pack in (builtin_defaults() if builtin_only else self.all_defaults()):
                 if pack["slug"] in have or len(have) + added >= self.what["max_packs"]:
                     continue
-                pack_id = self.add_pack(pack["name"], pack["slug"], pack["tint"], pack["edge"], "gzreader")
+                pack_id = self.add_pack(pack["name"], pack["slug"], pack["tint"], pack["edge"], "gzreader-builtin" if pack.get("builtin") else "gzreader")
                 group_ids = {}
                 for name in pack.get("groups", []):
                     try:
@@ -353,7 +412,10 @@ class Library:
                         pass
                 for item in pack["items"]:
                     try:
-                        made = self.add_picture(pack_id, item["name"], item["data"], item["tile"])
+                        if pack.get("builtin"):
+                            made = self.add_builtin(pack_id, item["ref"], item["name"], item["tile"])
+                        else:
+                            made = self.add_picture(pack_id, item["name"], item["data"], item["tile"])
                         if group_ids.get(item.get("group")):
                             self.db.run("UPDATE pictures SET grp = ? WHERE id = ?", (group_ids[item["group"]], made))
                     except Refused:

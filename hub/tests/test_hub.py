@@ -1963,13 +1963,19 @@ class Storage(unittest.TestCase):
 
 
 class Papers(HubCase):
-    """The hub's paper packs (gzhub/pictures.py): what a manager's Papers page asks for, and what devices are served."""
+    """The hub's paper packs (gzhub/pictures.py): what a manager's Papers page asks for, and what devices are served.
+    (These are about the site's packs and your own: GZreader's own papers are taken out first. BuiltinPapers has them.)"""
 
     def setUp(self):
         super().setUp()
         self.make_admin()
         _s, joined = self.enrol()
         self.token = joined["token"]
+        library = self.hub.papers
+        library.what = dict(library.what, builtin=False)
+        for pack in library.packs():
+            if pack["origin"] == "gzreader-builtin":
+                library.remove_pack(pack["id"])
 
     def call(self, path, body=None, client=None, csrf=None, raw=None, ctype="application/json"):
         client = client or self.web
@@ -2238,6 +2244,107 @@ class Wallpapers(Papers):
         self.assertEqual((status, answer["why"]), (400, "That isn't a PNG picture."))
         # a paper pack's id isn't a wallpaper pack's
         self.assertEqual(self.call("/wallpapers/upload?pack=%d&file=lake.jpg" % papers, raw=self.JPEG, ctype="application/octet-stream")[0], 400)
+
+
+class BuiltinPapers(HubCase):
+    """GZreader's own papers as the hub's first paper packs (Paper, Planners, Health, Money): the hub arranges them, a Kindle draws them."""
+
+    def setUp(self):
+        super().setUp()
+        self.make_admin()
+        _s, joined = self.enrol()
+        self.token = joined["token"]
+
+    def call(self, path, body=None):
+        if body is None:
+            status, text, _h = self.web.get(path)
+        else:
+            status, text, _h = self.web.request("POST", path, body=body, headers={"Content-Type": "application/json", "X-CSRF-Token": self.web.csrf()})
+        return status, (json.loads(text) if text.startswith("{") else text)
+
+    def index(self):
+        _s, text, _h = Client(self.port).request("GET", "/api/v1/papers/index.json", headers={"Authorization": "Bearer " + self.token})
+        return json.loads(text)
+
+    def test_gzreaders_own_papers_come_first_as_packs_with_sub_packs(self):
+        index = self.index()
+        head = [(p["slug"], p["name"], len(p["items"])) for p in index["packs"][:4]]
+        self.assertEqual(head, [("gzreader-paper", "Paper", 41), ("gzreader-planners", "Planners", 12), ("gzreader-health", "Health", 21), ("gzreader-money", "Money", 10)])
+        self.assertEqual(index["packs"][4]["slug"], "grids")  # (the site's packs after them)
+        paper = index["packs"][0]
+        self.assertEqual(paper["groups"], ["Lines", "Grids and dots", "Layouts", "Goals", "Reviews", "Lists"])
+        graph = [item for item in paper["items"] if item["ref"] == "graph"][0]
+        self.assertEqual((graph["name"], graph["type"], graph["w"], graph["h"], graph["group"]), ("Graph", "builtin", 1113, 1440, "Grids and dots"))
+        self.assertNotIn("tile", graph)  # (nothing for a Kindle to download: it draws the page)
+        self.assertEqual(graph["id"], hashlib.sha256(b"builtin:graph").hexdigest()[:16])
+        self.assertTrue(any(item["ref"].startswith("tpl:") for item in index["packs"][1]["items"]))  # (the planner pages the Kindle draws, dated)
+        self.assertEqual(index["packs"][1]["groups"], ["Day", "Week", "Month"])
+        # a Kindle can't fetch one as a picture (the hub keeps only its name); the page shows its tile
+        status, _d, _h = Client(self.port).request("GET", "/api/v1/papers/files/%s.png" % graph["id"], headers={"Authorization": "Bearer " + self.token})
+        self.assertEqual(status, 404)
+        state = self.call("/papers/data")[1]
+        item = [i for i in state["packs"][0]["items"] if i["name"] == "Graph"][0]
+        self.assertTrue(item["builtin"] and state["packs"][0]["own"])
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        conn.request("GET", "/papers/file/" + item["file"], headers={"Cookie": "gzhub_session=" + self.web.cookie})
+        resp = conn.getresponse()
+        data = resp.read()
+        conn.close()
+        self.assertEqual((resp.status, resp.headers["Content-Type"], data[:8]), (200, "image/png", b"\x89PNG\r\n\x1a\n"))
+
+    def test_arranged_at_the_hub(self):
+        state = self.call("/papers/data")[1]
+        paper, health = state["packs"][0], state["packs"][2]
+        graph = [i for i in paper["items"] if i["name"] == "Graph"][0]
+        # renamed, moved to another pack (Health, no sub-pack), left out (removed)
+        self.assertEqual(self.call("/papers/rename", {"picture": graph["id"], "name": "Squares"})[0], 200)
+        mine = self.call("/papers/pack/add", {"name": "Mine"})[1]["made"]
+        self.assertEqual(self.call("/papers/move", {"picture": graph["id"], "pack": mine})[0], 200)
+        legal = [i for i in paper["items"] if i["name"] == "Legal pad"][0]
+        self.assertEqual(self.call("/papers/remove", {"picture": legal["id"]})[0], 200)
+        index = self.index()
+        packs = {p["name"]: p for p in index["packs"]}
+        self.assertEqual([(i["ref"], i["name"]) for i in packs["Mine"]["items"]], [("graph", "Squares")])
+        self.assertNotIn("legal", [i["ref"] for i in packs["Paper"]["items"]])
+        self.assertEqual(len(packs["Paper"]["items"]), 39)
+        # Health removed, then put back as it comes with GZreader
+        self.call("/papers/pack/remove", {"pack": health["id"]})
+        state = self.call("/papers/data")[1]
+        self.assertIn("Health", state["missing"])
+        self.call("/papers/restore", {})
+        packs = {p["name"]: p for p in self.index()["packs"]}
+        self.assertEqual((len(packs["Health"]["items"]), packs["Health"]["groups"][0]), (21, "Habits"))
+        self.assertNotIn("legal", [i["ref"] for i in packs["Paper"]["items"]])  # (Paper wasn't missing: left as arranged)
+
+    def test_a_hub_from_before_gets_them_once_first(self):
+        from gzhub import pictures
+        db, library = self.hub.db, self.hub.papers
+        for pack in library.packs():
+            if pack["origin"] == "gzreader-builtin":
+                library.remove_pack(pack["id"])
+        db.run("DELETE FROM meta WHERE key = 'papers_builtin_seeded'")
+        again = pictures.Library(db, "papers")
+        self.assertEqual([p["slug"] for p in again.packs()][:5], ["gzreader-paper", "gzreader-planners", "gzreader-health", "gzreader-money", "grids"])
+        # once: removed again, they stay removed (Put GZreader's packs back offers them)
+        for pack in again.packs()[:4]:
+            again.remove_pack(pack["id"])
+        third = pictures.Library(db, "papers")
+        self.assertEqual(third.packs()[0]["slug"], "grids")
+        self.assertEqual(third.state()["missing"][:4], ["Paper", "Planners", "Health", "Money"])
+        # the wallpapers have none
+        self.assertFalse(any(p["origin"] == "gzreader-builtin" for p in self.hub.wallpapers.packs()))
+
+    def test_the_list_is_gzreaders(self):
+        """hub/gzhub/builtin_papers names only pages GZreader has (each once), with a tile each."""
+        here = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "gzhub", "builtin_papers")
+        with open(os.path.join(here, "index.json")) as handle:
+            listed = json.load(handle)
+        refs = [item["ref"] for pack in listed["packs"] for item in pack["items"]]
+        self.assertEqual(len(refs), len(set(refs)))
+        for pack in listed["packs"]:
+            for item in pack["items"]:
+                self.assertIn(item["group"], pack["groups"])
+                self.assertTrue(os.path.isfile(os.path.join(here, "tiles", item["tile"] + ".png")))
 
 
 class Stickers(HubCase):

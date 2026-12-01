@@ -160,9 +160,21 @@ def main():
 
         page.goto(base + "/papers")
         page.wait_for_selector("#pictures .cell")
-        check(tabs() == ["Grids and guides", "Music", "Paper games", "Work", "School", "+ New pack"] and len(names()) == 7 and names()[0] == "Isometric grid",
-              "the page: a tab for each of GZreader's paper packs and + New pack; the first pack's seven pages (%r)" % tabs())
+        check(tabs() == ["Paper", "Planners", "Health", "Money", "Grids and guides", "Music", "Paper games", "Work", "School", "+ New pack"]
+              and len(names()) == 41 and names()[:2] == ["Blank", "Narrow ruled"],
+              "the page: GZreader's own papers first (Paper, Planners, Health, Money), then its paper packs, then + New pack (%r)" % tabs())
+        check(page.locator("#pictures .sub").count() == 7 and page.locator("#pictures .sub .subname").nth(2).inner_text() == "Grids and dots"
+              and page.locator("#pictures .cell .gz").count() == 41,
+              "…Paper's groups are its sub-packs, and each page is marked GZ (the Kindle draws it)")
         check(page.locator("#pictures .cell img").first.evaluate("i => i.complete && i.naturalWidth") == 200, "a page is shown by its tile (200 px)")
+        try:
+            page.wait_for_function("() => Array.from(document.querySelectorAll('#pictures .cell img')).slice(0, 10).every(i => i.complete && i.naturalWidth > 0)", timeout=15000)
+        except Exception:
+            pass
+        shot("0-gzreader-paper")
+        page.click('#pictures .tabx >> text="Grids and guides"')
+        page.wait_for_function("() => document.querySelectorAll('#pictures .cell').length === 7")
+        check(names()[0] == "Isometric grid" and page.locator("#pictures .cell .gz").count() == 0, "Grids and guides: its seven pages, pictures (no GZ mark)")
         check(page.locator('a.tab[href="/papers"]').count() == 1 and "on" in page.locator('a.tab[href="/papers"]').get_attribute("class"),
               "Papers is a tab at the top, beside Stickers")
         shot("1-papers")
@@ -171,7 +183,7 @@ def main():
         answers.append("Our family")
         page.click("#pictures .tabx.new")
         says("Pack made")
-        check(tabs()[5] == "Our family" and names() == [], "+ New pack: the new pack is made and shown, empty")
+        check(tabs()[9] == "Our family" and names() == [], "+ New pack: the new pack is made and shown, empty")
 
         # a photo: made to fit a page here (grey, few shades), with its tile
         with tempfile.TemporaryDirectory() as folder:

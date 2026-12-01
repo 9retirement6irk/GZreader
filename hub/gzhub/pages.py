@@ -618,6 +618,7 @@ STICKERS_STYLE = """
 .stk button.b:hover { background: #f1f1f1; }
 .stk button.b.warn { color: #9b2c1f; border-color: #9b2c1f; }
 .stk .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 6px; }
+.stk .cell .gz { position: absolute; top: 4px; left: 4px; font: 700 10px/1 var(--sans, sans-serif); letter-spacing: .04em; color: #fff; background: #555; border-radius: 6px; padding: 3px 5px; }
 .stk .subs { display: flex; flex-direction: column; gap: 14px; }
 .stk .sub { border: 2px dashed transparent; border-radius: 12px; padding: 4px 6px 8px; }
 .stk .sub.over { border-color: var(--terra); background: #fff8f2; }
@@ -658,6 +659,8 @@ PICTURES_WORDS = {
     "papers": {
         "title": "Papers", "noun": "page", "nouns": "pages", "fit": "1113x1440", "format": "png",
         "note": "The paper packs Kindles joined to this hub can download (the Paper window's + Packs tab, when drawing). "
+                "Paper, Planners, Health and Money are GZreader's own pages (marked GZ): the Kindle draws them, dated ones for this month, so here you arrange them: "
+                "rename, reorder, sort into sub-packs, move to other packs or leave some out. A Kindle that downloads one of them shows it in place of GZreader's own tab. "
                 "Make a pack of your own to put your own backgrounds on every Kindle. A Kindle keeps the packs it downloaded as they are here, from its next check-in.",
     },
     "wallpapers": {
