@@ -183,6 +183,19 @@ label.switch input { width: 22px; height: 22px; margin: 0; accent-color: var(--g
 .log .mark.warn { border-color: var(--terra); color: var(--terra); }
 @media (max-width: 560px) { .log td.note { display: none; } }
 .games { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 22px; }
+.gamesplit { display: flex; flex-wrap: wrap; gap: 26px; align-items: flex-start; } .gamesmain { flex: 3 1 520px; min-width: 0; }
+aside.feed { flex: 1 1 280px; margin: 0; } ul.feed { list-style: none; margin: 0; padding: 0; }
+ul.feed li { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; padding: 8px 0; border-bottom: 1px solid var(--rule); font-size: 15px; }
+ul.feed li a { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; color: var(--terra); font-size: 13px; text-decoration: none; font-weight: 600; }
+ul.feed li time { color: var(--soft); font-size: 13px; white-space: nowrap; }
+section.shelf { margin: 0 0 26px; } section.shelf h2 { font-family: var(--hand); font-weight: 400; font-size: 26px; color: var(--terra); }
+section.shelf h2 small { font-family: var(--serif); font-size: 14px; color: var(--soft); }
+a.card.game { text-decoration: none; } .game .gh { display: flex; align-items: center; gap: 8px; color: var(--terra); } .game .gh b { color: #2e211b; font-size: 18px; }
+ul.players { list-style: none; margin: 0; padding: 0; } ul.players li { display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; font-family: var(--hand); font-size: 19px; color: #2e211b; }
+ul.players li.turn span::before { content: "▸ "; color: var(--terra); } ul.players li.asked { color: #7a6252; } ul.players li i { font-size: 14px; }
+.state.you { background: var(--terra); color: #fffaf0 !important; } .state.open { border-color: var(--good) !important; color: var(--good) !important; } .state.warn { border-color: var(--bad) !important; color: var(--bad) !important; }
+.game.big { transform: none !important; max-width: 520px; } .userhead .state { padding: 0 10px; border: 2px solid var(--terra); border-radius: 6px; color: var(--terra); font-family: var(--hand); font-size: 18px; }
+#game-settings, #room { margin-top: 24px; } #game-settings input[type=text], #room input[type=text] { max-width: 160px; }
 .game { position: relative; display: flex; flex-direction: column; gap: 12px; padding: 14px 14px 22px; background: #fffaf0; color: #2e211b; transform: rotate(-1deg); box-shadow: 0 6px 14px rgba(60,35,20,.25); }
 .game:nth-child(even) { transform: rotate(1.2deg); }
 .game .state { align-self: flex-start; padding: 0 8px; border: 2px solid var(--terra); border-radius: 6px; color: var(--terra); font-family: var(--hand); font-size: 17px; transform: rotate(-4deg); }
@@ -717,32 +730,204 @@ def users_page(config, user, csrf, entries, view=None, section=None, notice=None
     return page(config, title, body, user, csrf, "users", lock=manager)
 
 
-def games_page(config, user, csrf, people, games):
-    """The Games page: the games you're in, and everyone's totals as their devices sent them. Nothing is changed here."""
+GAME_NAMES = {"bingo": "Bingo", "mancala": "Mancala", "wordtiles": "Word Tiles", "mosaic": "Mosaic"}
+GAME_KINDS = ("bingo", "mancala", "wordtiles", "mosaic")
+# each game's little picture on its card: one stroked path (24x24), like the icons
+GAME_ICONS = {
+    "bingo": "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8v8M9 9.5h4.5a1.75 1.75 0 0 1 0 3.5H9h5a1.75 1.75 0 0 1 0 3.5H9",
+    "mancala": "M3 9h18v6H3zM6.5 12h.01M10 12h.01M14 12h.01M17.5 12h.01",
+    "wordtiles": "M3 3h8v8H3zM13 3h8v8h-8zM3 13h8v8H3zM13 13h8v8h-8zM7 5v4M15 9l2-4 2 4",
+    "mosaic": "M3 3h6v6H3zM15 3h6v6h-6zM9 9h6v6H9zM3 15h6v6H3zM15 15h6v6h-6z",
+}
+
+
+def game_name(kind):
+    return GAME_NAMES.get(kind, (kind or "game").replace("_", " ").capitalize())
+
+
+def game_icon(kind, size=26):
+    path = GAME_ICONS.get(kind)
+    if not path:
+        return icon("games", size)
+    return ('<svg width="%d" height="%d" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" '
+            'stroke-linejoin="round" aria-hidden="true"><path d="%s"></path></svg>' % (size, size, path))
+
+
+def game_status(game, me):
+    """(what the card's stamp says, its class)."""
+    if game["state"] == "over":
+        result = game.get("result") or {}
+        return ("Closed", "") if result.get("closed") else ("Over", "")
+    if game.get("late"):
+        return ("Late", "warn")
+    if game["turn"] is not None:
+        return ("Your turn", "you") if game["turn"] == me else ("Their turn", "")
+    if game["open"] and game["seq"] == 0:
+        return ("Open room", "open")
+    return ("Going on", "")
+
+
+def game_card(config, game, names, me):
+    status, cls = game_status(game, me)
+    glance = game.get("glance") or {}
+    scores = glance.get("scores") if isinstance(glance.get("scores"), dict) else {}
+    winner = game.get("result", {}).get("winner") if isinstance(game.get("result"), dict) else None
+    if winner is None and isinstance(glance.get("winner"), int):
+        winner = glance["winner"]
+    rows = []
+    for player in game["players"]:
+        score = scores.get(str(player))
+        rows.append('<li%s><span>%s%s</span>%s</li>' % (' class="turn"' if game["turn"] == player and game["state"] != "over" else "",
+                                                       escape(names.get(player, "someone")), " ★" if winner == player else "",
+                                                       ("<b>%s</b>" % escape(str(score))) if score is not None else ""))
+    for player in game.get("invited") or []:
+        rows.append('<li class="asked"><span>%s</span><i>asked</i></li>' % escape(names.get(player, "someone")))
+    seats = game.get("seats") or 0
+    room = ""
+    if game["state"] != "over" and seats and seats < 12:
+        room = " · %d of %d seats" % (len(game["players"]) + len(game.get("invited") or []), seats)
+    return ('<a class="card game" href="%s/games/%d" data-game="%d"><span class="state %s">%s</span><div class="gh">%s<b>%s</b></div>'
+            '<ul class="players">%s</ul><div class="note">%d move%s · %s%s%s</div></a>'
+            % (escape(config.prefix), game["id"], game["id"], cls, escape(status), game_icon(game["kind"]), escape(game_name(game["kind"])),
+               "".join(rows), game["seq"], "" if game["seq"] == 1 else "s", escape(ago(game["updated"])), escape(room),
+               " · open to anyone" if game["open"] and game["state"] != "over" else ""))
+
+
+def event_words(event, names, kind=None):
+    """An event in words, for the activity list and a game's page (the hub doesn't know the rules: what it can tell)."""
+    who = names.get(event.get("by"), "Someone")
+    body = event.get("body") if isinstance(event.get("body"), dict) else {}
+    other = names.get(body.get("who"), "someone")
+    k = event.get("kind")
+    if k == "join":
+        return "%s joined." % who
+    if k == "decline":
+        return "%s said no." % other
+    if k == "uninvite":
+        return "%s took back %s's invite." % (who, other)
+    if k == "skip":
+        return "%s skipped %s's late turn." % (who, other)
+    if k == "draw":
+        items = body.get("items")
+        if kind == "bingo" and isinstance(items, list) and items:
+            return "Ball %s called." % ", ".join(str(i) for i in items)
+        return "%s drew %d." % (who, body.get("count") or (len(items) if isinstance(items, list) else 1))
+    if k == "lobby":
+        return "%s %s." % (who, "opened the room to anyone" if body.get("open") else "closed the room to new players")
+    if k == "settings":
+        said = []
+        if "every" in body:
+            said.append("a ball every %s seconds" % body["every"])
+        if "pace" in body:
+            said.append("no turn limit" if body["pace"] is None else "%s day%s a turn" % (body["pace"], "" if body["pace"] == 1 else "s"))
+        if "seats" in body:
+            said.append("%s seats" % body["seats"])
+        return "%s changed the settings: %s." % (who, ", ".join(said) or "nothing")
+    if k == "closed":
+        return "%s closed the game." % who
+    if k == "claim":
+        return "%s called Bingo!" % who
+    if k in ("end", "resign"):
+        winner = body.get("winner")
+        if k == "resign" or body.get("type") == "resign":
+            return "%s resigned." % who
+        return ("%s won." % names.get(winner, "Someone")) if winner else "Game over."
+    if k == "move":
+        what = body.get("type")
+        if what == "resign":
+            return "%s resigned." % who
+        if what == "pass":
+            return "%s passed." % who
+        if what == "swap":
+            return "%s swapped %s tile%s." % (who, body.get("n", "some"), "" if body.get("n") == 1 else "s")
+        if what == "play" and isinstance(body.get("tiles"), list):
+            return "%s played %d tile%s." % (who, len(body["tiles"]), "" if len(body["tiles"]) == 1 else "s")
+        if "pit" in body:
+            return "%s sowed from pit %s." % (who, body["pit"])
+        return "%s moved." % who
+    if k == "chat" and isinstance(body.get("text"), str):
+        return "%s: %s" % (who, body["text"][:200])
+    return "%s: %s." % (who, k)
+
+
+def games_page(config, user, csrf, people, games, recent=None, household=None, notice=None, error=None):
+    """The Games tab: games by what they want (your turn, open rooms, going on, finished), what happened lately, everyone's
+    totals, and (a manager) the household's game settings. A manager sees every game; anyone else theirs and open rooms."""
     names = {person["id"]: person["name"] for person in people}
-    cards = []
+    me = user["id"]
+    groups = [("yours", "Your turn", []), ("open", "Open rooms", []), ("on", "Going on", []), ("over", "Finished lately", [])]
     for game in games:
-        who = ", ".join(escape(names.get(player, "someone")) for player in game["players"] if player != user["id"]) or "you"
-        if game["state"] == "over":
-            status = "Over"
-        elif game["turn"] is not None:
-            status = "Your turn" if game["turn"] == user["id"] else "%s to move" % escape(names.get(game["turn"], "someone"))
-        else:
-            status = "Open room" if game["open"] else "Going on"
-        cards.append('<div class="card game"><span class="state">%s</span><div><b style="text-transform:capitalize">%s</b><div class="note">with %s · %d move%s · %s</div></div></div>'
-                     % (status, escape(game["kind"].replace("_", " ")), who, game["seq"], "" if game["seq"] == 1 else "s", escape(ago(game["updated"]))))
+        status, _cls = game_status(game, me)
+        key = "over" if game["state"] == "over" else "yours" if status == "Your turn" else "open" if status == "Open room" else "on"
+        next(g for g in groups if g[0] == key)[2].append(game_card(config, game, names, me))
+    shelves = "".join('<section class="shelf" data-shelf="%s"><h2>%s <small>%d</small></h2><div class="games">%s</div></section>' % (key, label, len(cards), "".join(cards))
+                      for key, label, cards in groups if cards)
+    if not shelves:
+        shelves = '<div class="card game empty"><p class="note" style="margin:0">No games yet. Start one from a Kindle: a game\'s menu, New online game.</p></div>'
+    feed = "".join('<li><a href="%s/games/%d">%s</a><span>%s</span><time title="%s">%s</time></li>'
+                   % (escape(config.prefix), e["game"], game_icon(e["game_kind"], 18) + escape(game_name(e["game_kind"])), escape(event_words(e, names, e["game_kind"])),
+                      escape(stamp(e["at"])), escape(ago(e["at"]))) for e in (recent or []))
     rows = []
     for person in people:
         for game, fields in sorted(person["stats"].items()):
             facts = " · ".join("%s %s" % (escape(name.replace("_", " ")), escape(str(value))) for name, value in sorted(fields.items()))
-            rows.append("<tr><td>%s</td><td>%s</td><td class=\"note\">%s</td></tr>" % (escape(person["name"]), escape(game.replace("_", " ")), facts))
-    body = ('<div class="userhead"><h1>Games</h1></div>'
-            '<div class="games">%s</div>'
-            '<div class="card pad" style="margin-top:24px"><h2 style="display:flex;align-items:center;gap:8px">%sTotals</h2>%s</div>'
-            '<p class="note">Games are played on the Kindles; the hub passes the moves along and keeps the totals they send.</p>'
-            % ("".join(cards) or '<div class="card game"><p class="note" style="margin:0">No games yet. Start one from a Kindle.</p></div>',
-               icon("trophy", 20), ('<table>%s</table>' % "".join(rows)) if rows else '<p class="note">No device has sent any yet.</p>'))
+            rows.append("<tr><td>%s</td><td>%s</td><td class=\"note\">%s</td></tr>" % (escape(person["name"]), escape(game_name(game)), facts))
+    settings = ""
+    if household is not None:
+        ticks = "".join('<label class="tick"><input type="checkbox" name="on_%s" value="1"%s>%s%s</label>'
+                        % (kind, "" if kind in household["off"] else " checked", game_icon(kind, 20), escape(game_name(kind))) for kind in GAME_KINDS)
+        settings = ('<form method="post" action="%s/games/settings" class="card pad" id="game-settings">%s<h2>Game settings</h2>'
+                    '<p class="note">For the whole household. New games follow them; games going on keep theirs (change one on its own page).</p>'
+                    '<label>Played online</label><div class="ticks">%s</div>'
+                    '<label for="be">Bingo: seconds between balls in new rooms (3 to 120; empty: as the Kindle asks, 8)</label>'
+                    '<input id="be" type="text" name="bingo_every" inputmode="numeric" value="%s">'
+                    '<label for="pc">Turn limit for games with turns (days, 1 to 14; empty: none unless the game sets one)</label>'
+                    '<input id="pc" type="text" name="pace" inputmode="numeric" value="%s"><p><button>Save</button></p></form>'
+                    % (escape(config.prefix), hidden(csrf), ticks, household["bingo_every"] or "", household["pace"] or ""))
+    flash = ('<p class="flash ok" role="status">%s</p>' % escape(notice) if notice else "") + ('<p class="flash err" role="alert">%s</p>' % escape(error) if error else "")
+    body = ('%s<div class="userhead"><h1>Games</h1></div>'
+            '<div class="gamesplit"><div class="gamesmain">%s</div>'
+            '<aside class="card pad feed"><h2 style="display:flex;align-items:center;gap:8px">%sLately</h2>%s</aside></div>'
+            '<div class="card pad" style="margin-top:24px"><h2 style="display:flex;align-items:center;gap:8px">%sTotals</h2>%s</div>%s'
+            '<p class="note">Games are played on the Kindles; the hub passes the moves along, draws the luck and keeps the totals they send.</p>'
+            % (flash, shelves, icon("activity", 20), ('<ul class="feed">%s</ul>' % feed) if feed else '<p class="note">Nothing yet.</p>',
+               icon("trophy", 20), ('<table>%s</table>' % "".join(rows)) if rows else '<p class="note">No device has sent any yet.</p>', settings))
     return page(config, "Games", body, user, csrf, "games")
+
+
+def game_page(config, user, csrf, game, events, names, may_change, notice=None, error=None):
+    """One game: who plays and how it stands, what happened in it, and (its maker or a manager) its room and settings."""
+    me = user["id"]
+    status, cls = game_status(game, me)
+    setup = game.get("setup") or {}
+    timeline = "".join('<li><span>%s</span><time title="%s">%s</time></li>' % (escape(event_words(e, names, game["kind"])), escape(stamp(e["at"])), escape(ago(e["at"])))
+                       for e in reversed(events))
+    controls = ""
+    if may_change and game["state"] != "over":
+        base = "%s/games/%d" % (config.prefix, game["id"])
+        lobby = ('<form method="post" action="%s/%s">%s<button class="plain">%s</button></form>'
+                 % (escape(base), "shut" if game["open"] else "open", hidden(csrf), "Close the room to new players" if game["open"] else "Open the room to anyone"))
+        fields = []
+        if setup.get("every"):
+            fields.append('<label for="ev">Seconds between balls (3 to 120)</label><input id="ev" type="text" name="every" inputmode="numeric" value="%s">' % escape(str(setup["every"])))
+        if game["turn"] is not None or setup.get("pace"):
+            fields.append('<label for="pa">Turn limit in days (1 to 14; "none" for none)</label><input id="pa" type="text" name="pace" value="%s">'
+                          % escape(str(setup.get("pace") or "none")))
+        fields.append('<label for="se">Seats (at least those taken, at most 12)</label><input id="se" type="text" name="seats" inputmode="numeric" value="%s">'
+                      % escape(str(game.get("seats") or "")))
+        controls = ('<div class="card pad" id="room"><h2>Room and settings</h2><div class="tools">%s</div>'
+                    '<form method="post" action="%s/settings">%s%s<p><button>Save the settings</button></p></form>'
+                    '<form method="post" action="%s/close" class="tools">%s<button class="danger">Close the game</button>'
+                    '<span class="note">It\'s over for everyone, with nobody winning.</span></form></div>'
+                    % (lobby, escape(base), hidden(csrf), "".join(fields), escape(base), hidden(csrf)))
+    flash = ('<p class="flash ok" role="status">%s</p>' % escape(notice) if notice else "") + ('<p class="flash err" role="alert">%s</p>' % escape(error) if error else "")
+    body = ('%s<div class="userhead"><a href="%s/games" class="iconbtn" aria-label="Back to games">%s</a><h1 style="display:flex;align-items:center;gap:10px">%s%s</h1>'
+            '<span class="state %s">%s</span></div><div class="gamesplit"><div class="gamesmain">%s%s</div>'
+            '<aside class="card pad feed"><h2>What happened</h2>%s</aside></div>'
+            % (flash, escape(config.prefix), icon("back", 20, 2), game_icon(game["kind"], 30), escape(game_name(game["kind"])), cls, escape(status),
+               game_card(config, game, names, me).replace('<a class="card game"', '<div class="card game big"').replace("</a>", "</div>"), controls,
+               ('<ul class="feed">%s</ul>' % timeline) if timeline else '<p class="note">Nothing yet.</p>'))
+    return page(config, game_name(game["kind"]), body, user, csrf, "games")
 
 
 # The activity log's kinds, as the page marks them: (what the mark says, its class: warn marks what's worth a look)
@@ -752,6 +937,7 @@ ACTIVITY_MARKS = {
     "person_added": ("People", ""), "person_renamed": ("People", ""), "person_removed": ("People", "warn"), "role": ("People", "warn"),
     "device_code": ("Kindles", ""), "device_joined": ("Kindles", "warn"), "device_left": ("Kindles", ""), "enrol_failed": ("Kindles", "warn"),
     "device_renamed": ("Kindles", ""), "device_moved": ("Kindles", ""), "device_removed": ("Kindles", ""), "device_auto_update": ("Kindles", ""),
+    "game_open": ("Games", ""), "game_shut": ("Games", ""), "game_settings": ("Games", ""), "game_close": ("Games", "warn"), "games_settings": ("Games", ""),
     "hub_backup": ("Hub", ""), "hub_backup_downloaded": ("Hub", "warn"),
     "backup_made": ("Backups", ""), "backup_taken": ("Backups", "warn"), "backup_deleted": ("Backups", ""), "backup_every": ("Backups", ""),
     "action_asked": ("Kindles", ""), "action_cancelled": ("Kindles", ""), "action_done": ("Kindles", ""), "action_failed": ("Kindles", "warn"),

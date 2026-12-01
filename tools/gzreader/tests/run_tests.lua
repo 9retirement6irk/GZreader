@@ -21506,6 +21506,33 @@ print("Memos: single sign-on from the setup page; the Kindle makes an access tok
     if saved_cache then local o = io.open(cache, "wb"); if o then o:write(saved_cache); o:close() end else os.remove(cache) end
 end)()
 
+print("Games changed on the hub's page: a closed game is over on the Kindles, Bingo follows a new pace")
+;(function()
+    local BR, MR, WR = require("gzreader_bingoroom"), require("gzreader_mancalaroom"), require("gzreader_wordtilesroom")
+    local HG = require("gzreader_hubgames")
+    local real_name = HG.name
+    HG.name = function(id) return "P" .. tostring(id) end
+    local ok, err = pcall(function()
+        local b = BR.new({ id = 1, players = { 1, 2 }, state = "playing", hub_seed = 42, setup = { rules = BR.RULES, every = 8 } }, 1)
+        local news = BR.apply(b, { events = { { seq = 1, by = 9, kind = "settings", body = { every = 20 } } } })
+        local open, label = BR.callButton(b)
+        check(b.every == 20 and news[1].text == "A ball every 20 seconds now.", "Bingo: the pace changed on the hub's page, followed at once (" .. tostring(label) .. ")")
+        news = BR.apply(b, { events = { { seq = 2, by = 9, kind = "closed", body = { by = 9 } } }, state = "over", result = { closed = true, by = 9 } })
+        open = BR.callButton(b)
+        check(b.state == "over" and news[1].important and news[1].text == "This game was closed on the hub." and not open and b.winner == nil,
+            "Bingo closed on the hub: over, said, nothing more to call, nobody won")
+        local m = MR.new({ id = 2, players = { 1, 2 }, state = "playing", setup = { rules = MR.RULES } }, 1)
+        local lines = MR.apply(m, { events = { { seq = 1, by = 9, kind = "closed", body = { by = 9 } } }, state = "over" })
+        check(lines[1] == "This game was closed on the hub." and not MR.myTurn(m) and MR.view(m).over, "Mancala closed on the hub: over, no more moves")
+        local w = WR.new({ id = 3, players = { 1, 2 }, state = "playing", setup = { rules = WR.RULES, seats = 2 } }, 1)
+        w.scores = { [1] = 30, [2] = 41 }
+        WR.apply(w, { events = { { seq = 1, by = 9, kind = "closed", body = { by = 9 } } }, state = "over" })
+        check(w.over and w.ended == "closed", "Word Tiles closed on the hub: over")
+    end)
+    check(ok, "games changed on the hub: " .. tostring(err))
+    HG.name = real_name
+end)()
+
 print("Actions from the device hub: done once, an update or restart only on Home, how it went sent back")
 ;(function()
     local HA = require("gzreader_hubactions")
@@ -21900,7 +21927,7 @@ print("The device hub: joining with a code, checking in, the name and the update
         check(hs.sync.games.rev == g0 + 1 and hs.sync.paper_settings.rev == ps0 + 1 and r1 == g0 + 1 and theirs.play.maze.maze.cells[7] == 2 and theirs.play.maze.maze.cells[4] == nil
             and theirs.history[1].t == 100 and theirs.books == nil and atHub("paper_settings").weather.place.name == "Springfield",
             "the hub keeps them, and gives them back as they were")
-        check(Hub.report(plugin).state.games.value == nil and portal(SERVER .. "/games"):find("<td>will</td><td>maze</td>", 1, true),
+        check(Hub.report(plugin).state.games.value == nil and portal(SERVER .. "/games"):find("<td>will</td><td>Maze</td>", 1, true),
             "…nothing is sent again until it changes, and the hub's Games page has this person's totals")
 
         -- the other device played on: this one, with nothing changed here, picks the game up where it was left

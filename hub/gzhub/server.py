@@ -393,12 +393,19 @@ class RequestHandler(BaseHTTPRequestHandler):
         if path == "/activity" and get:
             return self.activity_page(user, session)
         if path == "/games" and get:
-            g = self.hub.games
-            return self.reply(200, pages.games_page(self.hub.config, user, session["csrf"], g.people(), g.mine(user["id"])))
+            return self.games_page(user, session)
+        match = re.fullmatch(r"/games/(\d+)", path)
+        if match and get:
+            return self.game_page(user, session, int(match.group(1)))
         if not get:
             data = self.form()
             if data is None or not secrets.compare_digest(data.get("csrf", ""), session["csrf"]):
                 return self.reply(403, pages.message(self.hub.config, "Not done", "The form was out of date. Go back and try again.", user, session["csrf"]))
+            if path == "/games/settings" and user["is_admin"]:
+                return self.games_settings(user, session, data)
+            match = re.fullmatch(r"/games/(\d+)/(open|shut|settings|close)", path)
+            if match:
+                return self.game_action(user, session, int(match.group(1)), match.group(2), data)
             if path == "/logout":
                 self.hub.db.end_session(self.cookie())
                 self.note("signout", "%s signed out." % self.who(user), user["id"], user["id"])
@@ -602,6 +609,69 @@ class RequestHandler(BaseHTTPRequestHandler):
         page = pages.users_page(self.hub.config, user, session["csrf"], entries, view, section, notice, error,
                                 hub_backups=self.hub.dbbackups.list() if user["is_admin"] else None)
         return self.reply(status, page, scripted=bool(user["is_admin"]))
+
+    # ------------------------------------------------------------ games (the portal)
+    GAME_NAMES = {"bingo": "Bingo", "mancala": "Mancala", "wordtiles": "Word Tiles", "mosaic": "Mosaic"}
+
+    def games_page(self, user, session, status=200, notice=None, error=None):
+        """The Games tab: the games (a manager: everyone's), what happened in them lately, everyone's totals, and for a
+        manager the household's game settings."""
+        g = self.hub.games
+        manager = bool(user["is_admin"])
+        games = g.all_games() if manager else g.mine(user["id"])
+        return self.reply(status, pages.games_page(self.hub.config, user, session["csrf"], g.people(), games,
+                                                   recent=g.recent(None if manager else user["id"]), household=g.household() if manager else None,
+                                                   notice=notice, error=error))
+
+    def may_change(self, user, game):
+        return bool(game) and (user["is_admin"] or game["by"] == user["id"])
+
+    def game_page(self, user, session, game_id, status=200, notice=None, error=None):
+        g = self.hub.games
+        game = g.game(game_id)
+        if not game or not (user["is_admin"] or g.may_see(game, user["id"])):
+            return self.reply(404, pages.message(self.hub.config, "Not found", "There's no such game.", user, session["csrf"]))
+        events = g.events(game_id, max(0, game["seq"] - 200))
+        return self.reply(status, pages.game_page(self.hub.config, user, session["csrf"], game, events, {p["id"]: p["name"] for p in g.people()},
+                                                  self.may_change(user, game), notice=notice, error=error))
+
+    def game_action(self, user, session, game_id, action, data):
+        g = self.hub.games
+        game = g.game(game_id)
+        if not self.may_change(user, game):
+            return self.reply(404, pages.message(self.hub.config, "Not found", "There's no such game.", user, session["csrf"]))
+        name = self.GAME_NAMES.get(game["kind"], game["kind"])
+
+        def number(key):
+            value = (data.get(key) or "").strip()
+            return int(value) if value.isdigit() else None
+        if action in ("open", "shut"):
+            got, why = g.set_open(game_id, user["id"], action == "open")
+            said = "opened the %s room to anyone" % name if action == "open" else "closed the %s room to new players" % name
+        elif action == "settings":
+            got, why = g.set_settings(game_id, user["id"], every=number("every") if data.get("every") else None,
+                                      pace=number("pace") if data.get("pace") not in (None, "", "none") else None,
+                                      no_pace=data.get("pace") == "none", seats=number("seats") if data.get("seats") else None)
+            said = "changed the %s game's settings" % name
+        else:
+            got, why = g.close(game_id, user["id"])
+            said = "closed a game of %s" % name
+        if not got:
+            return self.game_page(user, session, game_id, 400, error={"over": "That game is over already.",
+                                                                      "bad_setup": "Those settings can't be: see the limits beside each."}.get(why, "Not done."))
+        self.note("game_" + action, "%s %s (game %d)." % (self.who(user), said, game_id), user["id"])
+        return self.game_page(user, session, game_id, notice="Done. The players' Kindles see it with their next news.")
+
+    def games_settings(self, user, session, data):
+        g = self.hub.games
+
+        def number(key):
+            value = (data.get(key) or "").strip()
+            return int(value) if value.isdigit() else None
+        off = [kind for kind in games.KINDS if data.get("on_" + kind) != "1"]
+        g.set_household(off=off, bingo_every=number("bingo_every"), pace=number("pace"))
+        self.note("games_settings", "%s changed the household's game settings." % self.who(user), user["id"])
+        return self.games_page(user, session, notice="Saved. New games follow them; games going on keep theirs.")
 
     def hub_backup_download(self, user, name):
         """A copy of the hub's database, to keep somewhere else (managers only)."""
@@ -1030,7 +1100,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             return value if isinstance(value, int) and not isinstance(value, bool) else (int(value) if isinstance(value, str) and value.isdigit() else default)
 
         def refuse(why):
-            return self.json(404 if why == "not_found" else 409 if why in ("over", "not_your_turn", "stale", "full", "too_many", "not_yours", "empty", "not_in_hand", "auto", "not_late", "your_turn") else 400, {"error": why})
+            return self.json(404 if why == "not_found" else 409 if why in ("over", "not_your_turn", "stale", "full", "too_many", "not_yours", "empty", "not_in_hand", "auto", "not_late", "your_turn", "kind_off") else 400, {"error": why})
 
         if path == "/api/v1/people" and get:
             return self.json(200, {"me": me, "people": g.people(me)})

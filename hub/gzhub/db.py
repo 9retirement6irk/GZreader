@@ -11,7 +11,7 @@ import sqlite3
 import threading
 import time
 
-SCHEMA = 13
+SCHEMA = 14
 
 TABLES = """
 CREATE TABLE IF NOT EXISTS users (
@@ -232,6 +232,11 @@ CREATE TABLE IF NOT EXISTS backups (
     made_at INTEGER NOT NULL,
     size INTEGER NOT NULL,
     what TEXT NOT NULL DEFAULT '[]'
+);
+-- The hub's own settings, set on its pages (gzhub/games.py's household: "games" → which games are played online, …)
+CREATE TABLE IF NOT EXISTS hub_settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
 );
 -- Signed requests (server.py, GZH1): each request's nonce, so none can be sent twice.
 CREATE TABLE IF NOT EXISTS device_nonces (

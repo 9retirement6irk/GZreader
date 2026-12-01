@@ -1480,6 +1480,100 @@ class GameServer(HubCase):
         status, text, _h = client.request("GET" if data is None else "POST", path, body=data, headers=headers)
         return status, (json.loads(text) if text.startswith("{") else text)
 
+    def maya_web(self):
+        member = Client(self.port)
+        member.post("/login", {"username": "maya", "password": "another long password"})
+        return member
+
+    def test_the_games_page_and_a_games_page(self):
+        """Games by what they want, what happened in them lately in words, a game's page; a manager sees every game."""
+        will, maya, sam = self.ids["will"], self.ids["maya"], self.ids["sam"]
+        bingo = self.call("maya", "/api/v1/games", {"kind": "bingo", "open": True, "setup": {"rules": 1, "deck": {"size": 75}, "every": 8}})[1]["game"]
+        self.call("sam", "/api/v1/games/%d/join" % bingo["id"], {"join": True})
+        self.assertEqual(self.call("sam", "/api/v1/games/%d/draw" % bingo["id"], {})[0], 200)
+        mancala = self.call("sam", "/api/v1/games", {"kind": "mancala", "players": [maya], "turn": maya, "setup": {"rules": 1, "seats": 2}})[1]["game"]
+        self.call("sam", "/api/v1/games/%d/glance" % mancala["id"], {"glance": {"scores": {str(maya): 12, str(sam): 9}}})
+        # maya: her turn first, the Bingo room she's in going on; the feed in words
+        member = self.maya_web()
+        text = html.unescape(member.get("/games")[1])
+        self.assertLess(text.index('data-shelf="yours"'), text.index('data-shelf="on"'))
+        self.assertIn('data-game="%d"' % mancala["id"], text[text.index('data-shelf="yours"'):text.index('data-shelf="on"')])
+        self.assertRegex(text, r"Ball \d+ called\.")
+        self.assertIn("Sam joined.", text)
+        self.assertIn("<span>Maya</span><b>12</b>", text)
+        self.assertNotIn('id="game-settings"', text)  # (the household's settings: managers')
+        # will (a manager) sees both, though he plays in neither; his own page for each
+        text = html.unescape(self.web.get("/games")[1])
+        self.assertIn('data-game="%d"' % bingo["id"], text)
+        self.assertIn('data-game="%d"' % mancala["id"], text)
+        self.assertIn('id="game-settings"', text)
+        page = html.unescape(self.web.get("/games/%d" % bingo["id"])[1])
+        self.assertIn("Room and settings", page)
+        self.assertIn('name="every" inputmode="numeric" value="8"', page)
+        # a game maya can't see: not hers, not open
+        private = self.call("will", "/api/v1/games", {"kind": "mancala", "players": [sam], "turn": will, "setup": {"rules": 1, "seats": 2}})[1]["game"]
+        self.assertEqual(member.get("/games/%d" % private["id"])[0], 404)
+        self.assertNotIn('data-game="%d"' % private["id"], member.get("/games")[1])
+
+    def test_a_room_opened_closed_changed_and_closed(self):
+        will, maya, sam = self.ids["will"], self.ids["maya"], self.ids["sam"]
+        room = self.call("maya", "/api/v1/games", {"kind": "bingo", "open": True, "setup": {"rules": 1, "deck": {"size": 75}, "every": 8}})[1]["game"]
+        rid = room["id"]
+        member = self.maya_web()  # (its maker)
+        # closed to new players: Sam can't come in now
+        self.assertEqual(member.post("/games/%d/shut" % rid, {"csrf": member.csrf()})[0], 200)
+        self.assertEqual(self.call("sam", "/api/v1/games/%d/join" % rid, {"join": True}), (404, {"error": "not_found"}))
+        member.post("/games/%d/open" % rid, {"csrf": member.csrf()})
+        self.assertEqual(self.call("sam", "/api/v1/games/%d/join" % rid, {"join": True})[0], 200)
+        # settings: the pace changed live (the hub's own draws follow it), too few seats refused
+        status, text, _h = member.post("/games/%d/settings" % rid, {"csrf": member.csrf(), "every": "20", "seats": "4"})
+        self.assertEqual(status, 200)
+        got = self.hub.games.game(rid)
+        self.assertEqual((got["setup"]["every"], got["seats"]), (20, 4))
+        self.call("sam", "/api/v1/games/%d/draw" % rid, {})
+        first = self.hub.games.last_draw(rid)
+        self.assertAlmostEqual(self.hub.games.auto(rid, now=first + 5), 15, delta=0.01)
+        self.assertEqual(member.post("/games/%d/settings" % rid, {"csrf": member.csrf(), "seats": "1"})[0], 400)
+        self.assertEqual(member.post("/games/%d/settings" % rid, {"csrf": member.csrf(), "every": "500"})[0], 400)
+        # someone else who isn't a manager: not theirs to change
+        sam_web = Client(self.port)
+        self.hub.db.update_user(sam, pw_hash=auth.hash_password("sam's long password"))
+        sam_web.post("/login", {"username": "sam", "password": "sam's long password"})
+        self.assertEqual(sam_web.post("/games/%d/shut" % rid, {"csrf": sam_web.csrf()})[0], 404)
+        # what the Kindles see: the hub's events
+        _s, events = self.call("sam", "/api/v1/games/%d/events?after=0" % rid)
+        kinds = [(e["kind"], e["body"]) for e in events["events"] if e["kind"] in ("lobby", "settings")]
+        self.assertEqual(kinds, [("lobby", {"open": False}), ("lobby", {"open": True}), ("settings", {"every": 20, "seats": 4})])
+        # a manager closes it: over for everyone, nobody winning
+        self.assertEqual(self.web.post("/games/%d/close" % rid, {"csrf": self.web.csrf()})[0], 200)
+        got = self.hub.games.game(rid)
+        self.assertEqual((got["state"], got["result"]), ("over", {"by": will, "closed": True}))
+        self.assertEqual(self.call("sam", "/api/v1/games/%d/draw" % rid, {}), (409, {"error": "over"}))
+        page = html.unescape(self.web.get("/games/%d" % rid)[1])
+        self.assertIn("will closed the game.", page)
+        self.assertIn("Maya changed the settings: a ball every 20 seconds, 4 seats.", page)
+        self.assertNotIn("Room and settings", page)  # (over: nothing to change)
+        said = [r["text"] for r in self.hub.db.activity()]
+        self.assertIn("will closed a game of Bingo (game %d)." % rid, said)
+        self.assertIn("Maya closed the Bingo room to new players (game %d)." % rid, said)
+
+    def test_the_households_game_settings(self):
+        will, maya = self.ids["will"], self.ids["maya"]
+        csrf = self.web.csrf()
+        status, text, _h = self.web.post("/games/settings", {"csrf": csrf, "on_bingo": "1", "on_mancala": "1", "bingo_every": "12", "pace": "3"})
+        self.assertEqual(status, 200)
+        self.assertEqual(self.hub.games.household(), {"off": ["wordtiles", "mosaic"], "bingo_every": 12, "pace": 3})
+        self.assertEqual(self.call("maya", "/api/v1/games", {"kind": "wordtiles", "setup": {"rules": 1}}), (409, {"error": "kind_off"}))
+        room = self.call("maya", "/api/v1/games", {"kind": "bingo", "open": True, "setup": {"rules": 1, "deck": {"size": 75}, "every": 8}})[1]["game"]
+        self.assertEqual(self.hub.games.game(room["id"])["setup"]["every"], 12)
+        duel = self.call("maya", "/api/v1/games", {"kind": "mancala", "players": [will], "turn": maya, "setup": {"rules": 1, "seats": 2}})[1]["game"]
+        self.assertEqual(duel["pace"], 3)
+        # a member can't change them; nonsense is ignored
+        member = self.maya_web()
+        self.assertNotEqual(member.post("/games/settings", {"csrf": member.csrf(), "on_bingo": "1"})[0], 200)
+        self.web.post("/games/settings", {"csrf": csrf, "on_bingo": "1", "on_mancala": "1", "on_wordtiles": "1", "on_mosaic": "1", "bingo_every": "1", "pace": "x"})
+        self.assertEqual(self.hub.games.household(), {"off": [], "bingo_every": None, "pace": None})
+
     def test_totals_at_check_in(self):
         got = self.call("will", "/api/v1/checkin", {"game_stats": {"mancala": {"played": 7, "wins": 4, "best": "12-3", "bad field!": 1, "flag": True},
                                                                    "Bad Game": {"played": 1}, "bingo": "x"}})[1]
@@ -1495,7 +1589,7 @@ class GameServer(HubCase):
         text = self.web.get("/games")[1]
         self.assertIn('<a class="tab" href="/games" title="Games">', self.web.get("/")[1])
         self.assertIn('<a class="tab on" href="/games" title="Games">', text)
-        self.assertIn("<td>will</td><td>mancala</td>", text)
+        self.assertIn("<td>will</td><td>Mancala</td>", text)
         self.assertIn("played 7", text)
 
     def guest(self, who, name, path, data=None):
@@ -1600,7 +1694,7 @@ class GameServer(HubCase):
         self.assertEqual((got["state"], got["turn"], got["result"]), ("over", None, {"scores": [120, 98], "winner": will}))
         self.assertEqual(self.call("maya", path + "/events", {"kind": "chat", "body": {}}), (409, {"error": "over"}))
         self.assertEqual(self.call("will", "/api/v1/checkin", {})[1]["games"]["your_turn"], 0)
-        self.assertIn("words", self.web.get("/games")[1])
+        self.assertIn("<b>Words</b>", self.web.get("/games")[1])  # (a kind GZreader doesn't name: its own, capitalised)
         text = "\n".join(self.log)
         for secret in ("HELLO", "your go"):
             self.assertNotIn(secret, text)

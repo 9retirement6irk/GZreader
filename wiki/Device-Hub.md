@@ -168,6 +168,24 @@ Each device brings its changes when it checks in and takes the others'. If you p
 
 People on the same hub can play [Bingo, Mancala and Word Tiles](Game-Board#playing-with-people-on-your-hub) together, each on their own device. The game's rules are on the devices; the hub keeps who's playing, the moves in order, and the luck: it shuffles and draws Bingo's balls and Word Tiles' tiles, so no device knows them in advance, and nobody's device is told anyone else's tiles. Finished games drop off the list after a while.
 
+### The Games tab
+
+- **Your games, by what they want:** **Your turn** first, then **Open rooms** anyone can join, games **Going on**, and those **Finished lately**. Each card shows its players, the scores the Kindles last sent (★ the winner), whose turn it is and when it last moved. A manager sees every game in the household.
+- **Lately:** what happened in your games, in words: "Ball 46 called.", "Maya played 3 tiles.", "Sam joined.", "Will passed."
+- **A game's page** (tap its card): its players and what happened in it. For the game's maker or a manager, **Room and settings**:
+  - **Close the room to new players**, or **Open the room to anyone**. People asked can still come.
+  - **Seconds between balls** (Bingo, 3 to 120), changed while it's playing: the hub calls at the new pace at once, and the Kindles say so.
+  - **Turn limit** in days (games with turns).
+  - **Seats**: at least those taken.
+  - **Close the game**: it's over for everyone, with nobody winning; the Kindles say it was closed on the hub.
+- **Game settings** (managers), for the whole household:
+  - **Played online**: which games can be started on the hub. A Kindle asking for one that's off is told a manager turned it off.
+  - **Bingo's seconds between balls** in new rooms.
+  - **A turn limit** for new games with turns.
+
+  Games going on keep theirs; change one on its own page.
+- Each change is in the Activity log.
+
 ## What the hub keeps
 
 - Accounts (a password only as a hash) and the household.
