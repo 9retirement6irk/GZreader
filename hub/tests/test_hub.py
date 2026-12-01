@@ -2150,6 +2150,74 @@ class Papers(HubCase):
         self.assertNotIn("beach", "\n".join(self.hub.log_lines()) if hasattr(self.hub, "log_lines") else "")
 
 
+class Wallpapers(Papers):
+    """The hub's wallpaper packs: the same library as the papers', for JPEG and PNG pictures (gzhub/pictures.py)."""
+
+    JPEG = (b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00"
+            b"\xff\xc0\x00\x11\x08\x05\xa8\x04\x30\x03\x01\x22\x00\x02\x11\x01\x03\x11\x01" + b"\x00" * 64 + b"\xff\xd9")  # (a header saying 1072 x 1448)
+
+    def test_gzreaders_own_packs_come_first_and_devices_read_them(self):
+        status, text, _h = Client(self.port).request("GET", "/api/v1/wallpapers/index.json", headers={"Authorization": "Bearer " + self.token})
+        index = json.loads(text)
+        self.assertEqual([(pack["slug"], pack["name"], len(pack["items"])) for pack in index["packs"]], [("desk", "Desk", 5), ("paper-cloth", "Paper and cloth", 5)])
+        first = index["packs"][0]["items"][0]
+        self.assertEqual((first["name"], first["type"], first["w"], first["h"]), ("Light oak", "jpg", 900, 1200))
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "docs", "wallpapers", "index.json")) as handle:
+            site = json.load(handle)
+        self.assertEqual([[(item["id"], item["tile"]) for item in pack["items"]] for pack in index["packs"]],
+                         [[(item["id"], item["tile"]) for item in pack["items"]] for pack in site["packs"]])
+        status, data, headers = self.fetch("/api/v1/wallpapers/files/%s.jpg" % first["id"], {"Authorization": "Bearer " + self.token})
+        self.assertEqual((status, headers["Content-Type"], hashlib.sha256(data).hexdigest()[:16]), (200, "image/jpeg", first["id"]))
+        status, data, headers = self.fetch("/api/v1/wallpapers/files/%s.png" % first["tile"], {"Authorization": "Bearer " + self.token})
+        self.assertEqual((status, headers["Content-Type"]), (200, "image/png"))
+        # a wallpaper isn't a paper, nor a paper a wallpaper
+        self.assertEqual(self.fetch("/api/v1/papers/files/%s.jpg" % first["id"], {"Authorization": "Bearer " + self.token})[0], 404)
+        paper = self.index()[1]["packs"][0]["items"][0]["id"]
+        self.assertEqual(self.fetch("/api/v1/wallpapers/files/%s.png" % paper, {"Authorization": "Bearer " + self.token})[0], 404)
+        self.assertEqual(self.fetch("/api/v1/wallpapers/index.json")[0], 401)
+        _s, answer = Client(self.port).api("/api/v1/checkin", {"version": "1"}, self.token)
+        self.assertEqual(answer["wallpapers"], {"rev": index["rev"]})
+
+    def test_the_page_is_the_managers(self):
+        status, text, headers = self.web.get("/wallpapers")
+        self.assertEqual(status, 200)
+        self.assertIn('data-kind="wallpapers"', text)
+        self.assertIn('data-format="jpeg"', text)
+        self.assertIn('data-fit="1072x1448"', text)
+        self.assertIn('href="/wallpapers" title="Wallpapers"', text)
+        self.assertIn("img-src 'self'", headers["Content-Security-Policy"])
+        state = self.call("/wallpapers/data")[1]
+        self.assertEqual([(pack["name"], len(pack["items"])) for pack in state["packs"]], [("Desk", 5), ("Paper and cloth", 5)])
+        self.assertEqual(state["limits"]["bytes"], 1000 * 1024)
+        self.web.post("/people/add", {"csrf": self.web.csrf(), "username": "maya", "display_name": "Maya", "password": "another long one", "password2": "another long one"})
+        maya = Client(self.port)
+        maya.post("/login", {"username": "maya", "password": "another long one"})
+        self.assertEqual(maya.get("/wallpapers")[0], 404)
+        self.assertEqual(maya.get("/wallpapers/data")[0], 404)
+
+    def test_a_pack_of_your_own_backgrounds(self):
+        pack = self.call("/wallpapers/pack/add", {"name": "Holidays"})[1]["made"]
+        status, state = self.call("/wallpapers/upload?pack=%d&file=lake.jpg" % pack, raw=self.JPEG, ctype="application/octet-stream")
+        self.assertEqual(status, 200)
+        self.assertEqual(state["packs"][-1]["items"][0]["name"], "Lake")
+        _s, text, _h = Client(self.port).request("GET", "/api/v1/wallpapers/index.json", headers={"Authorization": "Bearer " + self.token})
+        item = json.loads(text)["packs"][-1]["items"][0]
+        self.assertEqual((item["type"], item["w"], item["h"], item["id"]), ("jpg", 1072, 1448, hashlib.sha256(self.JPEG).hexdigest()[:16]))
+        self.assertEqual(self.fetch("/api/v1/wallpapers/files/%s.jpg" % item["id"], {"Authorization": "Bearer " + self.token})[1], self.JPEG)
+        # a PNG too; not an SVG, not a JPEG without a size; a JPEG isn't a paper
+        self.assertEqual(self.call("/wallpapers/upload?pack=%d&file=p.png" % pack, raw=self.png(600, 800), ctype="application/octet-stream")[0], 200)
+        for raw, why in ((b"<svg xmlns='http://www.w3.org/2000/svg'/>", "isn't a JPEG or PNG"), (b"\xff\xd8\xff\xe0\x00\x02", "can't be read"),
+                         (self.png(4097, 8), "4096 pixels")):
+            status, answer = self.call("/wallpapers/upload?pack=%d&file=x" % pack, raw=raw, ctype="application/octet-stream")
+            self.assertEqual(status, 400, why)
+            self.assertIn(why, answer["why"])
+        papers = self.call("/papers/data")[1]["packs"][0]["id"]
+        status, answer = self.call("/papers/upload?pack=%d&file=lake.jpg" % papers, raw=self.JPEG, ctype="application/octet-stream")
+        self.assertEqual((status, answer["why"]), (400, "That isn't a PNG picture."))
+        # a paper pack's id isn't a wallpaper pack's
+        self.assertEqual(self.call("/wallpapers/upload?pack=%d&file=lake.jpg" % papers, raw=self.JPEG, ctype="application/octet-stream")[0], 400)
+
+
 class Stickers(HubCase):
     """The hub's sticker library (gzhub/stickers.py): what a manager's Stickers page asks for, and what devices are served."""
 

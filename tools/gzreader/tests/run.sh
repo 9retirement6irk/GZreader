@@ -343,6 +343,10 @@ sec "paper packs to download (GZreader's site: docs/papers)"
 timeout 60 python3 -I "$T/paper_packs_test.py" 2>&1 | grep -E "FAIL|passed"
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail
 
+sec "wallpaper packs to download (GZreader's site: docs/wallpapers)"
+timeout 60 python3 -I "$T/wallpaper_packs_test.py" 2>&1 | grep -E "FAIL|passed"
+[ "${PIPESTATUS[0]}" -eq 0 ] || fail
+
 sec "the shelf ornaments stand level"
 timeout 60 python3 -I "$T/ornament_level_test.py" 2>&1 | grep -E "FAIL|passed"
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail
