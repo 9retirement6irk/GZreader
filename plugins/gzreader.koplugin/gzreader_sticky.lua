@@ -168,19 +168,24 @@ function Sticky.rotate(src, deg)
     return dst
 end
 
--- Each note's look, by its place on the page (the same every time).
+-- Each note's look, by its place on the page (the same every time). `paper` and
+-- `tape_colour`: on a colour screen, a pad of sticky notes' colours (yellow, blue,
+-- pink, lilac, green), light enough for black handwriting; greys everywhere else.
 Sticky.LOOK = {
-    { angle = -2.4, shade = 0.10, tape = true, tape_shift = -20 },
-    { angle = 1.9, shade = 0.00 },
-    { angle = 1.2, shade = 0.04 },
-    { angle = -1.7, shade = 0.16, tape = true, tape_shift = 25 },
-    { angle = 2.6, shade = 0.12, tape = true, tape_shift = 5 },
-    { angle = -1.1, shade = 0.02 },
+    { angle = -2.4, shade = 0.10, tape = true, tape_shift = -20, paper = "#fbf0b8", tape_colour = "#e3cf6e" },
+    { angle = 1.9, shade = 0.00, paper = "#d5e2f3", tape_colour = "#a9c2e3" },
+    { angle = 1.2, shade = 0.04, paper = "#f6d3cb", tape_colour = "#e6a898" },
+    { angle = -1.7, shade = 0.16, tape = true, tape_shift = 25, paper = "#e3d6ee", tape_colour = "#c3a9da" },
+    { angle = 2.6, shade = 0.12, tape = true, tape_shift = 5, paper = "#cfe3d4", tape_colour = "#a3caad" },
+    { angle = -1.1, shade = 0.02, paper = "#fbf0b8", tape_colour = "#e3cf6e" },
 }
 
 function Sticky.look(i) return Sticky.LOOK[(i - 1) % #Sticky.LOOK + 1] end
 
+--- A note's paper: its look's grey; on a colour screen its look's colour.
 function Sticky.paper(look)
+    local colour = look.paper and require("gzreader_colour").of(look.paper)
+    if colour then return colour end
     return look.shade > 0 and Blitbuffer.gray(look.shade) or Blitbuffer.COLOR_WHITE
 end
 
@@ -209,7 +214,10 @@ end
 --- `widget` (w x h) as a sticky note: shadow, paper, tape, tilt. A new image.
 function Sticky.image(widget, w, h, look, focused)
     local m = S(10)
-    local canvas = Blitbuffer.new(w + 2 * m, h + 2 * m, Blitbuffer.TYPE_BB8)
+    -- (a colour screen: the note keeps its paper's colour)
+    local tape_colour = look.tape_colour and require("gzreader_colour").of(look.tape_colour)
+    local colour = require("gzreader_colour").enabled()
+    local canvas = Blitbuffer.new(w + 2 * m, h + 2 * m, colour and Blitbuffer.TYPE_BBRGB32 or Blitbuffer.TYPE_BB8)
     canvas:fill(Blitbuffer.COLOR_WHITE)
     canvas:paintRect(m + S(4), m + S(5), w, h, Blitbuffer.gray(0.30)) -- shadow
     widget:paintTo(canvas, m, m)
@@ -223,7 +231,11 @@ function Sticky.image(widget, w, h, look, focused)
     if look.tape then
         local tw, th = S(70), S(18)
         local tx = m + math.floor((w - tw) / 2) + S(look.tape_shift or 0)
-        canvas:paintRect(tx, m - math.floor(th / 2), tw, th, Blitbuffer.gray(0.22))
+        if tape_colour then
+            canvas:paintRectRGB32(tx, m - math.floor(th / 2), tw, th, tape_colour)
+        else
+            canvas:paintRect(tx, m - math.floor(th / 2), tw, th, Blitbuffer.gray(0.22))
+        end
     end
     local img = Sticky.rotate(canvas, Sticky.tilt(look.angle or 0, w, h))
     canvas:free()

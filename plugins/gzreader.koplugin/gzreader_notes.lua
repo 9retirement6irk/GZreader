@@ -1229,7 +1229,8 @@ function Notes.imageKey(item, m)
     local look = item.look or {}
     return table.concat({ tostring(m.content), tostring(m.pinned), tostring(m.pending), Sticky.when(m.created),
         tags, tostring(m.place), #(m.attachments or {}), pic, tostring(item.shortcut), tostring(look.angle),
-        tostring(look.shade), tostring(look.tape), tostring(item.focused), item.dimen.w, item.dimen.h,
+        tostring(look.shade), tostring(look.tape), require("gzreader_colour").enabled() and "c" or "g",
+        tostring(item.focused), item.dimen.w, item.dimen.h,
         part and (part.from .. "-" .. part.to .. "-" .. part.h) or "", size and size.sig or "", Notes.deckSig(m) }, "\0")
 end
 
@@ -2376,6 +2377,9 @@ end
 
 Notes.ICON_DIR = (debug.getinfo(1, "S").source:match("^@(.*)/[^/]*$") or ".") .. "/icons/panel/"
 
+--- Note, Draw and Journal's colours on a colour screen (Notes.actions).
+Notes.ACTION_COLOURS = { "#fbf0b8", "#d5e2f3", "#f6d3cb" }
+
 --- Touch Kindles: the buttons under the Notes tab's title, one row: Note (a
 --- new note), Draw (a new note that opens on a page to draw on) and Journal
 --- (a journal entry), each with its picture; then icons for Sort, Filter,
@@ -2386,10 +2390,12 @@ Notes.ICON_DIR = (debug.getinfo(1, "S").source:match("^@(.*)/[^/]*$") or ".") ..
 function Notes.actions(plugin)
     local full = Notes.fullscreen(plugin)
     local function icon(name) return Notes.ICON_DIR .. name .. ".svg" end
+    -- (a colour screen: each in a sticky note's colour: yellow, blue, pink)
+    local Colour = require("gzreader_colour")
     local acts = {
-        { _("Note"), function() Notes.edit(plugin) end, icon_file = icon("quicknote") },
-        { _("Draw"), function() Notes.draw(plugin) end, icon_file = Notes.ICON_DIR .. "../draw/pen.svg" },
-        { _("Journal"), function() Notes.journal(plugin) end, icon_file = icon("journal") },
+        { _("Note"), function() Notes.edit(plugin) end, icon_file = icon("quicknote"), background = Colour.of(Notes.ACTION_COLOURS[1]) },
+        { _("Draw"), function() Notes.draw(plugin) end, icon_file = Notes.ICON_DIR .. "../draw/pen.svg", background = Colour.of(Notes.ACTION_COLOURS[2]) },
+        { _("Journal"), function() Notes.journal(plugin) end, icon_file = icon("journal"), background = Colour.of(Notes.ACTION_COLOURS[3]) },
         { icon_file = icon("sort"), label = _("Sort"), callback = function() Notes.showSort(plugin) end },
         { icon_file = icon("filter"), label = _("Filter"), callback = function() Notes.showFilter(plugin) end },
         { icon_file = icon("layout"), label = _("Layout"), callback = function() Notes.showView(plugin) end },
