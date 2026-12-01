@@ -251,7 +251,8 @@ function Desk.things(plugin, ctx)
 
     add({ id = "shelf", label = _("Downloads"), open = tab("books") })
     -- the Catalog (Grimmory, Plex, audiobooks…): a card catalogue beside the shelf
-    if type(plugin.onShowGrimmoryLibrary) == "function" then
+    -- (there whenever GZreader can open it: on a device the handler is wrapped, so it isn't always a plain function)
+    if plugin.onShowGrimmoryLibrary ~= nil then
         add({ id = "catalog", label = _("Catalog"), open = function() plugin:onShowGrimmoryLibrary() end })
     end
     return out
