@@ -355,17 +355,6 @@ function M.gameBoardHome(root)
     table.insert(home, (at or 0) + 1, board)
 end
 
---- Home as a desk (gzreader_desk.lua): Home and tabs → Home as a desk, right after Home.
-function M.deskHome(root)
-    local _ = gettext()
-    local _h, home = M.section(root, "home")
-    if not home or M.find(home, _("Home as a desk")) then return end
-    local ok, item = pcall(function() return require("gzreader_desk").settingsItem() end)
-    if not (ok and type(item) == "table") then return end
-    local _x, at = M.find(home, _("Home"))
-    table.insert(home, (at or 0) + 1, item)
-end
-
 ---------------------------------------------------------------- GZreader's own names and values
 
 --- ZenOS's names for things that are GZreader's here, wherever they show.
@@ -612,7 +601,7 @@ end
 --- (nil: asked of the device) }.
 function M.apply(root, opts)
     opts = opts or {}
-    for _i, step in ipairs({ M.noImmichCopy, M.aiOnce, M.flatSleep, M.menuText, M.penPage, M.transferOrReset, M.dailyPaperHome, M.gameBoardHome, M.deskHome, M.ownNames, M.accountValues, M.connectionRows }) do
+    for _i, step in ipairs({ M.noImmichCopy, M.aiOnce, M.flatSleep, M.menuText, M.penPage, M.transferOrReset, M.dailyPaperHome, M.gameBoardHome, M.ownNames, M.accountValues, M.connectionRows }) do
         local ok, err = pcall(step, root, opts)
         if not ok then
             pcall(function() require("logger").warn("GZreader settings: a tidying step failed:", tostring(err)) end)

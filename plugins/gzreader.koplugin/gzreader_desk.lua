@@ -1,6 +1,7 @@
 --[[
-Home as a desk (Settings → Home and tabs → Home → Home as a desk; off unless
-you turn it on).
+Home as a desk: one of the views of the Home tab (on Home: quick panel →
+View → Desk, beside Bookshelf, the lists and Tiles; gzreader_homemenu.lua).
+Home has its shelves unless Desk is chosen.
 
 The shelf Home shows your books; the desk shows your day: the book you're
 reading lies open on it, with today's paper, a pen tray (Quick note, Draw,
@@ -85,14 +86,11 @@ function Desk.set(on)
     return on == true
 end
 
---- Settings → Home and tabs → Home: the tick.
-function Desk.settingsItem()
-    return {
-        text = _("Home as a desk"),
-        help_text = _("Home shows a desk with your day on it: the book you're reading lying open, today's paper, a pen tray for a quick note, a drawing or a journal entry, your latest notes, a calendar, the game board, the recipe box and the house. Tap one to open it. Things you haven't set up aren't on the desk. Untick to go back to the shelves."),
-        checked_func = Desk.enabled,
-        callback = function() Desk.set(not Desk.enabled()) end,
-    }
+--- Whether Home is the tab shown (nothing over it): the quick panel's View offers Desk there.
+function Desk.atHome()
+    local Home = home_api()
+    local ok, on = pcall(function() return Home ~= nil and type(Home.isActiveOnTop) == "function" and Home.isActiveOnTop() end)
+    return ok and on == true
 end
 
 ---------------------------------------------------------------- what's on the desk

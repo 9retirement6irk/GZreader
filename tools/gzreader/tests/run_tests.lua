@@ -16159,16 +16159,39 @@ print("Calendar tab")
             == "Trail notes headlamp water filter See the plan.", "a note's words for its sticky: no heading marks, boxes, tags-only lines, pictures or links' addresses ("
             .. Desk.noteText({ content = "# Trail notes\n\n#travel #hiking\n- [ ] headlamp\n- [x] **water** filter\n![map](a.png)\nSee [the plan](https://example.com/p)." }) .. ")")
         check(Desk.noteText({ content = "#only #tags" }) == "" and Desk.noteText({}) == "", "a note of only tags, or of nothing, says nothing")
-        -- the setting
+        -- a view of the Home tab: the quick panel's View offers Desk there, after Bookshelf
         local was = G_reader_settings:readSetting(Desk.SETTING)
         G_reader_settings:saveSetting(Desk.SETTING, nil)
-        local item = Desk.settingsItem()
-        check(not Desk.enabled() and item.text == "Home as a desk" and item.checked_func() == false and type(item.help_text) == "string",
-            "off until turned on; Settings has its tick")
-        item.callback()
-        check(Desk.enabled() and item.checked_func() == true, "ticked: on")
-        item.callback()
-        check(not Desk.enabled(), "unticked: off")
+        local HMd = require("gzreader_homemenu")
+        local function modes(at_home)
+            local list, on = HMd.displayChoices(at_home)
+            local out = {}
+            for _i, choice in ipairs(list) do out[#out + 1] = choice.mode end
+            return table.concat(out, ","), on
+        end
+        local at_home_modes, desk_on = modes(true)
+        check(not Desk.enabled() and Desk.settingsItem == nil and at_home_modes == "bookshelf,desk,list_image_meta,list_image_filename,mosaic_image" and desk_on == false
+            and HMd.DESK.label == "Desk",
+            "off until chosen; on the Home tab, View's choices: Bookshelf, Desk, the lists, Tiles (" .. at_home_modes .. ")")
+        check(modes(false) == "bookshelf,list_image_meta,list_image_filename,mosaic_image", "on Downloads and the other tabs View has no Desk")
+        local kept_mode, kept_set, set_to = HMd.displayMode, HMd.setDisplayMode, {}
+        HMd.displayMode = function() return "bookshelf" end
+        HMd.setDisplayMode = function(m) set_to[#set_to + 1] = m end
+        HMd.chooseDisplay("desk", true)
+        local on1 = select(2, HMd.displayChoices(true))
+        check(Desk.enabled() and on1 == true and #set_to == 0, "Desk chosen: Home is a desk; how books are shown elsewhere is as it was")
+        HMd.chooseDisplay("mosaic_image", false)
+        check(Desk.enabled() and set_to[1] == "mosaic_image", "another view chosen on Downloads: the books there change, Home stays a desk")
+        HMd.chooseDisplay("bookshelf", true)
+        check(not Desk.enabled() and #set_to == 1, "Bookshelf chosen on Home: its shelves again (the books' view was the bookshelf already: not set again)")
+        HMd.chooseDisplay("desk", true)
+        HMd.chooseDisplay("list_image_meta", true)
+        check(not Desk.enabled() and set_to[2] == "list_image_meta", "a list chosen on Home: the desk off, books as that list")
+        HMd.displayMode, HMd.setDisplayMode = kept_mode, kept_set
+        check(Desk.atHome() == false, "Home not the tab shown (none here): not at Home")
+        local vsrc = io.open(PLUGIN .. "/gzreader_homemenu.lua"):read("*a")
+        check(vsrc:find('local cur = desk_on and "desk" or HomeMenu.displayMode()', 1, true) ~= nil and vsrc:find("HomeMenu.chooseDisplay(d.mode, at_home)", 1, true) ~= nil,
+            "the View window ticks Desk while Home is one")
         G_reader_settings:saveSetting(Desk.SETTING, was)
         -- what's on it: only what's set up (a plugin with nothing connected: the book and the shelf)
         local opened = {}
@@ -16198,7 +16221,7 @@ print("Calendar tab")
         local tidy_f = assert(io.open(PLUGIN .. "/../zenos.koplugin/common/gz_settings_tidy.lua", "rb"))
         local tsrc = tidy_f:read("*a")
         tidy_f:close()
-        check(tsrc:find("M.gameBoardHome, M.deskHome, M.ownNames", 1, true) ~= nil, "Settings → Home and tabs: Home as a desk, after Home")
+        check(tsrc:find("deskHome", 1, true) == nil and tsrc:find("Home as a desk", 1, true) == nil, "Settings has no tick for it: it is one of View's choices")
     end
 
     print("Calendar: your notes on the days they were written")

@@ -303,15 +303,46 @@ function HomeMenu.setDisplayMode(mode)
     require("gzreader_log").info("display mode", mode)
 end
 
+--- Home as a desk (gzreader_desk.lua): a view of the Home tab only, offered after Bookshelf when View is opened there.
+HomeMenu.DESK = { mode = "desk", label = _("Desk"), icon = "home" }
+
+--- The views View offers: on the Home tab, Desk too (`at_home`: nil asks whether Home is the tab shown).
+function HomeMenu.displayChoices(at_home)
+    local okd, Desk = pcall(require, "gzreader_desk")
+    if at_home == nil then at_home = okd and Desk.atHome() end
+    local out = {}
+    for _i, d in ipairs(HomeMenu.DISPLAY_MODES) do
+        out[#out + 1] = d
+        if d.mode == "bookshelf" and at_home and okd then out[#out + 1] = HomeMenu.DESK end
+    end
+    return out, at_home and okd and Desk.enabled() or false
+end
+
+--- View `mode` chosen (one of displayChoices'): the desk on Home, or the books shown that way. Chosen on the
+--- Home tab (`at_home`) while it is a desk, Home has its shelves again; chosen elsewhere, Home stays a desk.
+function HomeMenu.chooseDisplay(mode, at_home)
+    local okd, Desk = pcall(require, "gzreader_desk")
+    if mode == "desk" then
+        if okd then Desk.set(true) end
+        return
+    end
+    local was_desk = okd and at_home and Desk.enabled()
+    if mode ~= HomeMenu.displayMode() then HomeMenu.setDisplayMode(mode) end
+    if was_desk then Desk.set(false) end
+end
+
 --- Tiles or a list, for Downloads, the other book folders and the Grimmory
---- tab. on_changed() runs after a change (the Grimmory tab redraws).
+--- tab; on the Home tab, the desk too. on_changed() runs after a change (the Grimmory tab redraws).
 function HomeMenu.showDisplay(on_changed)
     local ButtonDialog = require("ui/widget/buttondialog")
     local okc, icons = pcall(require, "common/inline_icon_map")
-    local cur = HomeMenu.displayMode()
+    local okd, Desk = pcall(require, "gzreader_desk")
+    local at_home = okd and Desk.atHome() or false
+    local choices, desk_on = HomeMenu.displayChoices(at_home)
+    local cur = desk_on and "desk" or HomeMenu.displayMode()
     local dialog
     local buttons = {}
-    for _i, d in ipairs(HomeMenu.DISPLAY_MODES) do
+    for _i, d in ipairs(choices) do
         local glyph = okc and icons[d.icon]
         buttons[#buttons + 1] = { {
             text = (glyph and (glyph .. "  ") or "") .. d.label .. (d.mode == cur and "  \u{2713}" or ""),
@@ -320,7 +351,7 @@ function HomeMenu.showDisplay(on_changed)
                 UIManager:close(dialog)
                 if d.mode ~= cur then
                     UIManager:nextTick(function()
-                        HomeMenu.setDisplayMode(d.mode)
+                        HomeMenu.chooseDisplay(d.mode, at_home)
                         -- the Grimmory tab follows the same choice
                         local cm = package.loaded["gzreader_covermenu"]
                         if cm then pcall(cm.refresh) end

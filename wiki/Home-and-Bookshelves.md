@@ -40,7 +40,7 @@ Grimmory needs your user to be allowed to see statistics (Grimmory → user sett
 
 ## Home as a desk
 
-Home can be a desk with your day laid out on it, in place of the shelves: **Settings → Home and tabs → Home as a desk** (off unless you turn it on).
+Home can be a desk with your day laid out on it, in place of the shelves. It's one of Home's views: on the Home tab open the quick panel → **View** and choose **Desk** (beside Bookshelf, the lists and Tiles). Choose Bookshelf or another view there to have the shelves back. View offers Desk only on the Home tab; on Downloads and the other tabs it changes how books are shown and leaves Home as it is.
 
 - **The book you're reading** lies open: its cover, how far you are, and Continue.
 - **Today's paper**, with its lead headline.
