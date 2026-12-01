@@ -108,6 +108,9 @@ def main():
         context = browser.new_context()
         context.add_cookies([{"name": "gzhub_session", "value": web.cookie, "url": base}])
         page = context.new_page()
+        # (the vault seals and opens keys in the browser, 600,000 PBKDF2 rounds each: a slow CI runner
+        # can take longer than Playwright's usual 30 s for a step that waits on one)
+        page.set_default_timeout(120000)
         problems = []
         page.on("console", lambda msg: problems.append(msg.text) if msg.type == "error" else None)
         page.on("pageerror", lambda err: problems.append(str(err)))
@@ -174,6 +177,8 @@ def main():
         def give_key(device_id):
             """Hand a waiting Kindle its key the way a manager does: Give it the key…, check the key name, It says …"""
             padlock()
+            # (a notice from the hand-over before can still be showing: wait for this one's own)
+            page.evaluate("() => { const n = document.getElementById('vault-notice'); if (n) n.textContent = ''; }")
             page.click('[data-give="%d"]' % device_id)
             asked = page.inner_text('[data-checking="%d"]' % device_id)
             page.click('[data-matches="%d"]' % device_id)
@@ -489,7 +494,15 @@ def main():
         form.locator('[name="key"]').fill("CLAUDE-KEY-0001")
         form.get_by_text("Save", exact=True).click()
         line = page.locator('[data-view="%d"] [data-item="ai_claude"]' % me)
-        line.wait_for()
+        try:
+            line.wait_for()
+        except Exception:
+            # (CI only so far: what the page showed instead; test values only, no real keys)
+            print("  AI key not saved. Errors: %r" % problems[-5:])
+            print("  notice: %r" % page.evaluate("() => (document.getElementById('vault-notice') || {}).textContent"))
+            print("  form errors: %r" % form.locator(".err").all_inner_texts() if form.count() else "  (the form is gone)")
+            print("  padlock open: %r, pop: %r" % (page.locator("#vault-padlock.open").count(), page.locator("#vault-pop").count()))
+            raise
         opened = page.evaluate(DEVICE_JS, [private, public, vault_of(mine["token"])])
         check("Claude" in line.inner_text() and opened["ai_claude"] == {"v": 1, "service": "ai_claude", "key": "CLAUDE-KEY-0001", "model": ""},
               "saved under the name Claude, and the device opens the key")
