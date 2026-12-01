@@ -26,7 +26,7 @@ The page has a tab for each thing:
   - **Your own backgrounds**: choose photos or pictures; each is made to fit a page in your browser (grey, or in colour on a colour Kindle; **Pale, to write over** fades it so ink shows) and appears in the Paper window's **Yours** tab. Take one off with its button.
   - **Your own stickers**: SVG or PNG pictures; they appear in the Stickers window's **My stickers** tab. On a Kindle joined to a hub they stay when the hub's packs change.
   - **Paper packs** and **Sticker packs**: **Look for packs to download** lists them (your hub's when the Kindle is joined to one), each with **Download**; one on the Kindle has **Take off**, and **Update** when there's a newer one. The same as the **+ Packs** tabs on the Kindle.
-- **Sleep screen**: pick photos for the sleep screen.
+- **Sleep screen**: pick photos for the sleep screen. Under them, **Home wallpaper**: send photos as the picture behind Home and the tabs (made to fit the screen in your browser; **Pale** fades one so Home stays easy to read), choose which of yours is used or **No wallpaper**, and download or take off the wallpaper packs.
 - **Access**: a key for servers behind Cloudflare (below).
 
 Press **Back** on the device when you're done. Passwords are never kept: only the sign-in each server gives back.
