@@ -128,6 +128,12 @@ Managers have a **Stickers** page (the tab at the top). It shows the Kindle's ow
 - **+ New pack** makes a pack; **Rename pack** and **Remove pack** are on its sheet.
 - **Upload stickers…** adds SVG or PNG files to the pack shown (or drop the files on the sheet). A PNG can be up to 1 MB and an SVG up to 512 kB. A sticker is named from its file; click a name to change it. The hub refuses an SVG with scripts, animation, a DOCTYPE or links to other files.
 - **Reorder** by dragging a sticker with the mouse to another place. Drag a sticker onto another pack's tab to move it there. Drag a tab to change the packs' order.
+- **Sub-packs** group a pack's stickers, the way GZreader's Paper tab has Lines and Grids and dots. **New sub-pack** makes one. The sheet then shows a section for each sub-pack, after the stickers that are in none.
+  - Drag a sticker into a section to put it in that sub-pack, or onto a sticker there to place it before that one.
+  - Drag a section's heading onto another heading to change the order. Click its name to rename it.
+  - Its cross takes the sub-pack away. Its stickers stay in the pack.
+
+  On the Kindle, a pack's Stickers tab shows a heading for each sub-pack. A pack can have up to 20.
 - The cross on a sticker removes it.
 - **Kid Pix** has a tab that can't be changed. Those stickers aren't on the hub: a Kindle gets them from its Memos server, and only when that Memos has them (the Memos fork).
 
@@ -141,12 +147,13 @@ Managers have a **Papers** page (the tab beside Stickers). It holds the paper pa
 - **GZreader's own packs** (Grids and guides, Music, Paper games, Work, School) are put in when the hub first starts. After that they're packs like any other. If you remove one, **Put GZreader's packs back** adds it again as it comes.
 - **Your own backgrounds**: make a pack with **+ New pack**, then **Upload pages…** (or drop files on the sheet). Any photo or picture your browser can open works. It's made to fit in the browser before it's sent: a page's size (1113 × 1440), grey in a few shades so the file stays small. **Whole picture** keeps all of it with white edges; **Pale, to write over** fades it so ink shows on top; **In colour** keeps its colours for colour Kindles. A PNG that is a page's size already is kept exactly as it is.
 - **Rename** a page by clicking its name; remove it with the cross. **Reorder** by dragging a page to another place, drag it onto another pack's tab to move it there, and drag a tab to change the packs' order.
+- **Sub-packs** work as on the Stickers page (**New sub-pack**, then drag pages into its section). On the Kindle, each downloaded pack has a tab of its own in the Paper window, and its sub-packs are the names along the top (All, then each sub-pack), like the Paper tab's Lines and Grids and dots.
 - A page can be 700 kB at most (it goes into every drawing page drawn on it), 60 pages a pack, 40 packs.
 
 
 ## Wallpapers: wallpaper packs and your own photos
 
-Managers have a **Wallpapers** page (the tab beside Papers), which works like the Papers page. It holds the wallpaper packs the hub's Kindles can download (Settings → Sleep and wallpaper → Home background → Choose a wallpaper → + Packs). GZreader's two packs are put in when the hub first starts. For your own photos, make a pack and **Upload wallpapers…**: each is made to fit a screen in the browser (1072 × 1448, a JPEG in colour; **Pale** fades it so Home stays easy to read). A wallpaper can be 1000 kB at most, 40 a pack.
+Managers have a **Wallpapers** page (the tab beside Papers), which works like the Papers page (sub-packs too, though the Kindle's wallpaper window lists a pack's wallpapers together). It holds the wallpaper packs the hub's Kindles can download (Settings → Sleep and wallpaper → Home background → Choose a wallpaper → + Packs). GZreader's two packs are put in when the hub first starts. For your own photos, make a pack and **Upload wallpapers…**: each is made to fit a screen in the browser (1072 × 1448, a JPEG in colour; **Pale** fades it so Home stays easy to read). A wallpaper can be 1000 kB at most, 40 a pack.
 
 ## What the hub keeps
 

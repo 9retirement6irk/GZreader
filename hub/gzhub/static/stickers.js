@@ -143,6 +143,14 @@
     take(await post("/stickers/move", { sticker: id, pack: to }), target ? "Moved to " + target.name + "." : undefined);
   }
 
+  /* What the sub-packs' script (static/subpacks.js) needs of this page, for pack `p`. */
+  function subOptions(p) {
+    return { pack: p, el: el, cellFor: function (item) { return cellFor(p, item); }, kind: "sticker",
+      dragged: function () { return dragged; }, setDragged: function (value) { dragged = value; },
+      base: "/stickers", post: post, take: take, reorder: function (id, before) { return reorder(p, id, before); },
+      noun: "sticker", nouns: "stickers", empty: "No stickers in this pack yet. Upload SVG or PNG files, or drop them here." };
+  }
+
   // ------------------------------------------------------------ drawing the page
   function hasFiles(event) {
     var types = event.dataTransfer && event.dataTransfer.types;
@@ -164,7 +172,7 @@
     });
     tab.addEventListener("dragend", function () { dragged = null; draw(); });
     tab.addEventListener("dragover", function (event) {
-      if (!dragged || (dragged.kind === "pack" && dragged.id === p.id)) { return; }
+      if (!dragged || dragged.kind === "group" || (dragged.kind === "pack" && dragged.id === p.id)) { return; }
       event.preventDefault();
       tab.classList.add("over");
     });
@@ -173,7 +181,7 @@
       event.preventDefault();
       var what = dragged;
       dragged = null;
-      if (!what) { return; }
+      if (!what || what.kind === "group") { return; }
       if (what.kind === "sticker") { move(what.id, p.id); } else if (what.id !== p.id) {
         // (dropped on a tab to its right: after it; to its left: before it)
         var ids = state.packs.map(function (other) { return other.id; });
@@ -235,7 +243,7 @@
         var at = p.items.indexOf(item);
         before = at + 1 < p.items.length ? p.items[at + 1].id : null;
       }
-      reorder(p, id, before);
+      window.GZSubpacks.place(subOptions(p), id, item, before);
     });
     return cell;
   }
@@ -268,7 +276,7 @@
     } else if (!p) {
       sheet.appendChild(el("p", "empty", "No packs. Make one with “+ New pack”" + (state.missing.length ? ", or put GZreader's own packs back (below)." : ".")));
     } else {
-      sheet.appendChild(el("p", "hint", p.items.length + (p.items.length === 1 ? " sticker" : " stickers") + " · drag one to change the order, or onto another tab to move it · click a name to rename it"));
+      sheet.appendChild(el("p", "hint", p.items.length + (p.items.length === 1 ? " sticker" : " stickers") + " · drag one to change the order, into a sub-pack, or onto another tab to move it · click a name to rename it"));
       var bar = el("div", "bar");
       var input = el("input");
       input.type = "file";
@@ -289,26 +297,12 @@
       remove.addEventListener("click", function () { removePack(p); });
       bar.appendChild(add);
       bar.appendChild(input);
+      bar.appendChild(window.GZSubpacks.button(subOptions(p)));
       bar.appendChild(el("span", "gap"));
       bar.appendChild(rename);
       bar.appendChild(remove);
       sheet.appendChild(bar);
-      if (p.items.length) {
-        var grid = el("div", "grid");
-        p.items.forEach(function (item) { grid.appendChild(cellFor(p, item)); });
-        // (dropped on the grid past the last sticker: to the end)
-        grid.addEventListener("dragover", function (event) { if (dragged && dragged.kind === "sticker") { event.preventDefault(); } });
-        grid.addEventListener("drop", function (event) {
-          if (!dragged || dragged.kind !== "sticker") { return; }
-          event.preventDefault();
-          var id = dragged.id;
-          dragged = null;
-          reorder(p, id, null);
-        });
-        sheet.appendChild(grid);
-      } else {
-        sheet.appendChild(el("p", "empty", "No stickers in this pack yet. Upload SVG or PNG files, or drop them here."));
-      }
+      sheet.appendChild(window.GZSubpacks.layout(subOptions(p)));
       // files dropped on the sheet: uploaded into this pack
       sheet.addEventListener("dragover", function (event) { if (hasFiles(event)) { event.preventDefault(); sheet.classList.add("drop"); } });
       sheet.addEventListener("dragleave", function () { sheet.classList.remove("drop"); });

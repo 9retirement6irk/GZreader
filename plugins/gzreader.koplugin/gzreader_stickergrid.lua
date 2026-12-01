@@ -164,21 +164,35 @@ function Grid:init()
     self.cells = {}
     local items = not more and self.cat and (self.cat.pack or kidpix) and self.cat.items or {}
     local row
-    for k, item in ipairs(items) do
-        if (k - 1) % self.cols == 0 then
-            row = HorizontalGroup:new{ align = "top" }
-            list[#list + 1] = row
+    local k = 0
+    for _s, part in ipairs(Stickers.sections(self.cat and not kidpix and self.cat.groups, items)) do
+        if part.label then
+            -- a sub-pack: its name in handwriting over a line, its stickers in rows of their own
+            list[#list + 1] = VerticalSpan:new{ width = S(6) }
+            list[#list + 1] = HorizontalGroup:new{ HorizontalSpan:new{ width = S(8) },
+                TextWidget:new{ text = part.label, face = Sticky.hand(21), max_width = sw - S(40) } }
+            list[#list + 1] = HorizontalGroup:new{ HorizontalSpan:new{ width = S(8) }, FrameContainer:new{ padding = 0, margin = 0,
+                bordersize = 0, background = Blitbuffer.COLOR_GRAY, HorizontalSpan:new{ width = self.cols * cell - S(16) } } }
+            list[#list + 1] = VerticalSpan:new{ width = S(4) }
+            k = 0
         end
-        local tb = self:thumb(item, cell - 2 * pad)
-        local inside = tb and ImageWidget:new{ image = tb, image_disposable = false, alpha = true }
-            or TextWidget:new{ text = item.name ~= "" and item.name or "?", face = Font:getFace("cfont", 12), max_width = cell - S(16) }
-        local box = InputContainer:new{ dimen = Geom:new{ w = cell, h = cell },
-            CenterContainer:new{ dimen = Geom:new{ w = cell, h = cell }, inside } }
-        box.ges_events = { TapSticker = { GestureRange:new{ ges = "tap", range = function() return box.dimen end } } }
-        local me = self
-        function box:onTapSticker() me:pick(item); return true end
-        self.cells[#self.cells + 1] = { w = box, item = item }
-        row[#row + 1] = box
+        for _i, item in ipairs(part.items) do
+            k = k + 1
+            if (k - 1) % self.cols == 0 then
+                row = HorizontalGroup:new{ align = "top" }
+                list[#list + 1] = row
+            end
+            local tb = self:thumb(item, cell - 2 * pad)
+            local inside = tb and ImageWidget:new{ image = tb, image_disposable = false, alpha = true }
+                or TextWidget:new{ text = item.name ~= "" and item.name or "?", face = Font:getFace("cfont", 12), max_width = cell - S(16) }
+            local box = InputContainer:new{ dimen = Geom:new{ w = cell, h = cell },
+                CenterContainer:new{ dimen = Geom:new{ w = cell, h = cell }, inside } }
+            box.ges_events = { TapSticker = { GestureRange:new{ ges = "tap", range = function() return box.dimen end } } }
+            local me = self
+            function box:onTapSticker() me:pick(item); return true end
+            self.cells[#self.cells + 1] = { w = box, item = item }
+            row[#row + 1] = box
+        end
     end
     if more then
         self:moreRows(list, sw - S(12))

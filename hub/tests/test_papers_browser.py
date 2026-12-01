@@ -237,6 +237,18 @@ def main():
         says("Moved to Music")
         listed, _i = served()
         check(len(names()) == 2 and dict(listed)["Music"][-1] == "Lined", "a page dropped on another pack's tab moves into that pack")
+        # a sub-pack in Our family, a page dragged into it (the Stickers page's code, here for pages)
+        answers.append("Beach days")
+        page.click("#new-subpack")
+        page.wait_for_selector("#pictures .sub[data-group] .subempty")
+        group = page.get_attribute("#pictures .sub:nth-child(2)", "data-group")
+        drag('#pictures .sub[data-group=""] .cell >> nth=0', '#pictures .sub[data-group="%s"] .subempty' % group)
+        says("Put in “Beach days”")
+        _l, index = served()
+        ours = [one for one in index["packs"] if one["name"] == "Our family"][0]
+        check(ours["groups"] == ["Beach days"] and [item.get("group") for item in ours["items"]].count("Beach days") == 1
+              and page.locator('#pictures .sub[data-group="%s"] .cell' % group).count() == 1,
+              "New sub-pack on the Papers page, and a page dragged into it: devices are served its name and the page's")
         # a pack removed; GZreader's put back
         page.click('#pictures .tabx >> text="School"')
         page.click('#pictures button >> text="Remove pack"')

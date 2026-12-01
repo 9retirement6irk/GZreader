@@ -618,6 +618,17 @@ STICKERS_STYLE = """
 .stk button.b:hover { background: #f1f1f1; }
 .stk button.b.warn { color: #9b2c1f; border-color: #9b2c1f; }
 .stk .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 6px; }
+.stk .subs { display: flex; flex-direction: column; gap: 14px; }
+.stk .sub { border: 2px dashed transparent; border-radius: 12px; padding: 4px 6px 8px; }
+.stk .sub.over { border-color: var(--terra); background: #fff8f2; }
+.stk .subhead { display: flex; align-items: center; gap: 10px; border-bottom: 1.5px solid #bbb; padding: 2px 2px 4px; margin-bottom: 6px; cursor: grab; }
+.stk .sub.none .subhead { cursor: default; }
+.stk .subname { font: 20px/1.1 var(--hand); color: #111; background: none; border: 0; padding: 0; margin: 0; min-height: 0; box-shadow: none; border-radius: 0; cursor: pointer; }
+.stk .subname:hover { text-decoration: underline; transform: none; box-shadow: none; }
+.stk .subname.plain { color: #777; cursor: default; }
+.stk .subhead .count { font-size: 13px; color: #777; }
+.stk .subhead .x { margin-left: auto; width: 26px; height: 26px; min-height: 0; padding: 0; border-radius: 50%; border: 1.5px solid #111; background: #fff; color: #111; font-size: 17px; line-height: 1; box-shadow: none; cursor: pointer; }
+.stk .subempty { grid-column: 1 / -1; color: #888; font-size: 14px; margin: 6px 4px; }
 .stk .cell { position: relative; margin: 0; padding: 8px 6px 6px; border-radius: 10px; text-align: center; cursor: grab; border: 2px solid transparent; }
 .stk .cell:hover { background: #f6f6f6; }
 .stk .cell img { width: 92px; height: 92px; object-fit: contain; display: block; margin: 0 auto; pointer-events: none; }
@@ -664,9 +675,9 @@ def pictures_page(config, user, csrf, kind):
             '<p class="note">%s</p>'
             '<div id="pictures" class="stk pages" data-prefix="%s" data-csrf="%s" data-kind="%s" data-title="%s" data-noun="%s" data-nouns="%s" data-fit="%s" data-format="%s">'
             '<p class="note">This page needs JavaScript.</p></div>'
-            '<script src="%s/static/pictures.js"></script>'
+            '<script src="%s/static/subpacks.js"></script><script src="%s/static/pictures.js"></script>'
             % (STICKERS_STYLE, PICTURES_STYLE, escape(words["title"]), escape(words["note"]), escape(config.prefix), escape(csrf or ""), escape(kind),
-               escape(words["title"]), escape(words["noun"]), escape(words["nouns"]), escape(words["fit"]), escape(words["format"]), escape(config.prefix)))
+               escape(words["title"]), escape(words["noun"]), escape(words["nouns"]), escape(words["fit"]), escape(words["format"]), escape(config.prefix), escape(config.prefix)))
     return page(config, words["title"], body, user, csrf, kind)
 
 
@@ -675,8 +686,8 @@ def stickers_page(config, user, csrf):
     body = ('<style>%s</style><div class="userhead"><h1>Stickers</h1></div>'
             '<p class="note">The sticker packs Kindles joined to this hub can download (their Stickers window, + Packs). A Kindle keeps the packs it downloaded as they are here, from its next check-in.</p>'
             '<div id="stickers" class="stk" data-prefix="%s" data-csrf="%s"><p class="note">This page needs JavaScript.</p></div>'
-            '<script src="%s/static/stickers.js"></script>'
-            % (STICKERS_STYLE, escape(config.prefix), escape(csrf or ""), escape(config.prefix)))
+            '<script src="%s/static/subpacks.js"></script><script src="%s/static/stickers.js"></script>'
+            % (STICKERS_STYLE, escape(config.prefix), escape(csrf or ""), escape(config.prefix), escape(config.prefix)))
     return page(config, "Stickers", body, user, csrf, "stickers")
 
 

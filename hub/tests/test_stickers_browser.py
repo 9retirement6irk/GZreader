@@ -212,6 +212,62 @@ def main():
         check(packs[3][0] == "Planner" and len(packs[3][1]) == 17 and len(packs[1][1]) == 20 and page.locator("#stickers .foot").count() == 0,
               "Put GZreader's packs back: Planner is there again as it comes; the edited Whimsy is left as it is")
         shot("4-after")
+
+        # sub-packs: made, filled by dragging, ordered by their headings, renamed, emptied by a move to another pack, taken away
+        def section_names(group):
+            sel = '#stickers .sub[data-group="%s"] .cell .name' % group
+            return page.eval_on_selector_all(sel, "els => els.map(e => e.textContent)")
+
+        def headings():
+            return page.eval_on_selector_all("#stickers .sub .subname", "els => els.map(e => e.textContent)")
+
+        def sections(n):
+            page.wait_for_function("(n) => document.querySelectorAll('#stickers .sub').length === n", arg=n, timeout=15000)
+
+        page.click("#stickers .tabx:has-text('Family')")
+        page.wait_for_selector("#stickers .cell")
+        two = names()
+        answers.append("Weather")
+        page.click("#new-subpack")
+        sections(2)
+        answers.append("Hearts")
+        page.click("#new-subpack")
+        sections(3)
+        check(headings() == ["Not in a sub-pack", "Weather", "Hearts"] and page.locator("#stickers .sub[data-group] .subempty").count() == 2
+              and "Sub-pack made" in page.inner_text("#stickers .say"),
+              "New sub-pack (twice): a section each after the stickers in none, empty ones saying to drag stickers there %r" % headings())
+        weather = page.get_attribute("#stickers .sub:nth-child(2)", "data-group")
+        hearts = page.get_attribute("#stickers .sub:nth-child(3)", "data-group")
+        drag('#stickers .sub[data-group=""] .cell:nth-child(1)', '#stickers .sub[data-group="%s"] .subempty' % weather)
+        says("Put in “Weather”")
+        drag('#stickers .sub[data-group=""] .cell:nth-child(1)', '#stickers .sub[data-group="%s"] .cell:nth-child(1)' % weather, "left")
+        page.wait_for_function("(g) => document.querySelectorAll('#stickers .sub[data-group=\"' + g + '\"] .cell').length === 2", arg=weather, timeout=15000)
+        check(section_names(weather) == [two[1], two[0]] and section_names("") == [] and page.locator('#stickers .sub[data-group=""] .subempty').count() == 1,
+              "both stickers dragged into Weather: into its empty space, then the other before it %r" % section_names(weather))
+        family = [one for one in served()[2]["packs"] if one["name"] == "Family"][0]
+        check(family["groups"] == ["Weather", "Hearts"] and [(i["name"], i.get("group")) for i in family["items"]] == [(two[1], "Weather"), (two[0], "Weather")],
+              "…what a device is served: Family's sub-packs in order, and each sticker's %r" % family)
+        drag('#stickers .sub[data-group="%s"] .subhead' % hearts, '#stickers .sub[data-group="%s"] .subhead' % weather)
+        says("Order saved")
+        check(headings() == ["Not in a sub-pack", "Hearts", "Weather"], "a heading dragged onto another: the sub-packs' order %r" % headings())
+        answers.append("Sky")
+        page.click('#stickers .sub[data-group="%s"] .subname' % weather)
+        says("Renamed")
+        family = [one for one in served()[2]["packs"] if one["name"] == "Family"][0]
+        check("Sky" in headings() and family["groups"] == ["Hearts", "Sky"], "a sub-pack's name clicked: renamed, for devices too")
+        drag('#stickers .sub[data-group="%s"] .cell:nth-child(1)' % weather, "#stickers .tabx:has-text('Neon dream')")
+        says("Moved to Neon dream")
+        neon = [one for one in served()[2]["packs"] if one["name"] == "Neon dream"][0]
+        check(neon["items"][-1]["name"] == two[1] and "group" not in neon["items"][-1] and section_names(weather) == [two[0]],
+              "a sticker in a sub-pack dragged onto another pack's tab: moved there, in no sub-pack")
+        shot("5-subpacks")
+        page.click('#stickers .sub[data-group="%s"] .subhead .x' % hearts)
+        sections(2)
+        check(headings() == ["Not in a sub-pack", "Sky"] and "taken away" in page.inner_text("#stickers .say"), "an empty sub-pack's cross takes it away")
+        page.click('#stickers .sub[data-group="%s"] .subhead .x' % weather)
+        page.wait_for_selector("#stickers .sheet > .grid")
+        check(page.locator("#stickers .sub").count() == 0 and names() == [two[0]],
+              "the last one taken away (after asking): its sticker stays in the pack, and the pack is one grid again")
         # (what the browser itself reports: the two refused uploads' 400s, and pictures of a pack removed while they loaded)
         others = [line for line in problems if "Failed to load resource" not in line]
         check(others == [], "no script errors on the page %r" % others)

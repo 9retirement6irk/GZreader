@@ -222,6 +222,13 @@ CREATE TABLE IF NOT EXISTS stickers (
     data BLOB NOT NULL
 );
 CREATE INDEX IF NOT EXISTS stickers_by_file ON stickers (file);
+-- a sticker pack's sub-packs (gzhub/subpacks.py); a sticker's `grp` (added on start: gzhub/subpacks.ensure_column) names one
+CREATE TABLE IF NOT EXISTS sticker_groups (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    pack_id INTEGER NOT NULL REFERENCES sticker_packs(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    pos INTEGER NOT NULL
+);
 -- packs of other pictures every device of the hub can download (gzhub/pictures.py: `kind` "papers"); a picture is kept here whole,
 -- with the small picture a Kindle's window shows for it (`tile`), when it has one
 CREATE TABLE IF NOT EXISTS picture_packs (
@@ -250,6 +257,13 @@ CREATE TABLE IF NOT EXISTS pictures (
 );
 CREATE INDEX IF NOT EXISTS pictures_by_file ON pictures (file);
 CREATE INDEX IF NOT EXISTS pictures_by_tile ON pictures (tile_file);
+-- a picture pack's sub-packs (gzhub/subpacks.py); a picture's `grp` names one
+CREATE TABLE IF NOT EXISTS picture_groups (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    pack_id INTEGER NOT NULL REFERENCES picture_packs(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    pos INTEGER NOT NULL
+);
 """
 
 
