@@ -336,6 +336,7 @@ function Pages.stickyTile(item, side, i, chosen, colour)
         end
     end
     canvas:paintBorder(m, m, side, side, b, Blitbuffer.COLOR_BLACK)
+    if item.playful then Pages.sparkle(canvas, m + side - S(6), m + S(6), S(13), colour) end
     if look.tape and not chosen then
         local tw, th = math.floor(side * 0.42), S(11)
         canvas:paintRect(m + math.floor((side - tw) / 2) + math.floor(S(look.tape_shift or 0) / 3), m - math.floor(th / 2), tw, th, Blitbuffer.gray(0.22))
@@ -344,6 +345,23 @@ function Pages.stickyTile(item, side, i, chosen, colour)
     canvas:free()
     tiles[key] = img
     return img
+end
+
+--- A four-pointed sparkle centred at (cx, cy), `r` from the middle to a
+--- point, as a sticker: white round it, amber on a colour screen, black on a
+--- grey one (the playful planner pages' tiles: gzreader_plannerpages).
+function Pages.sparkle(bb, cx, cy, r, colour)
+    local fill = colour and Blitbuffer.ColorRGB32(0xE8, 0x9A, 0x1C, 0xFF) or Blitbuffer.COLOR_BLACK
+    local function inside(dx, dy, rr) return math.sqrt(math.abs(dx)) + math.sqrt(math.abs(dy)) <= math.sqrt(rr) end
+    local edge = r + math.max(2, math.floor(r / 4))
+    local w, h = bb:getWidth(), bb:getHeight()
+    for y = math.max(0, cy - edge), math.min(h - 1, cy + edge) do
+        for x = math.max(0, cx - edge), math.min(w - 1, cx + edge) do
+            local dx, dy = x - cx, y - cy
+            if inside(dx, dy, r) then bb:setPixel(x, y, fill)
+            elseif inside(dx, dy, edge) then bb:setPixel(x, y, Blitbuffer.COLOR_WHITE) end
+        end
+    end
 end
 
 --- The tab paper `id` is in (by its id; the first tab when it's in none).

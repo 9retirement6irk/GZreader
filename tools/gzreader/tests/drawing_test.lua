@@ -292,7 +292,7 @@ print("== notepaper: a background as memos keeps one")
     check(table.concat(labels, "|") == "Blank|Narrow ruled|Medium ruled|Wide ruled|Narrow ruled with margin|Legal pad|"
         .. "Medium ruled with margin|College rule|Wide ruled with margin|Medium ruled top|Medium ruled bottom|Vertical ruled with margin|"
         .. "Vertical ruled|Graph|Graph large|Dotted|Dotted top|Dotted bottom|"
-        .. "Checklist small|Checklist|2 Column|Daily planner|Weekly planner|Weekly planner 2|"
+        .. "Checklist small|Checklist|2 Column|Daily planner|Weekly boxes|Weekly columns|"
         .. "Monthly planner|Meeting notes|Cornell note|Habit tracker|Storyboard|Music",
         "the papers offered: the Kindle Scribe's thirty templates, in its order (six to a row, as its chooser)")
     local function isFile(path) local f = path and io.open(path, "rb"); if f then f:close() end; return f ~= nil end

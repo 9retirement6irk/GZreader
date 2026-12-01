@@ -67,7 +67,7 @@ add({ fn = function(E)
     list:paintTo(out, 0, 0)
     out:writePNG(E.out .. "/planner-window.png")
     -- the single pages: Planning in Planners, the Money tab
-    for _k, shot in ipairs({ { "plan", "Day", "planner-window-day.png" }, { "plan", "Month", "planner-window-month.png" }, { "paper", "Templates", "planner-window-templates.png" }, { "health", "Fitness", "planner-window-health.png" }, { "money", nil, "planner-window-money.png" } }) do
+    for _k, shot in ipairs({ { "plan", "Day", "planner-window-day.png" }, { "plan", "Month", "planner-window-month.png" }, { "paper", "Templates", "planner-window-templates.png" }, { "health", nil, "planner-window-health.png" }, { "paper", nil, "planner-window-paper.png" }, { "money", nil, "planner-window-money.png" } }) do
         list:setTab(shot[1])
         if shot[2] then list:setGroup(shot[2]) end
         out:fill(Blitbuffer.COLOR_WHITE)
@@ -77,7 +77,19 @@ add({ fn = function(E)
     out:free()
     local n = 0
     for _i, g in ipairs(list.tabs[2].groups) do if g.label == "Books" then n = #g.items end end
-    E.say((n == 5 and "ok   " or "FAIL ") .. "the Planners tab of a new drawing's window: " .. n .. " planner books")
+    E.say((n == 6 and "ok   " or "FAIL ") .. "the Planners tab of a new drawing's window: " .. n .. " books (the bullet journal among them)")
+    -- Recent: the papers chosen last, first in the Paper tab
+    for _k, id in ipairs({ "graph", "tpl:net-worth", "tpl:moon-month", "cornell" }) do require("gzreader_notepaper").used(id) end
+    list.tabs = nil
+    list:setTab("paper")
+    local out2 = Blitbuffer.new(Screen:getWidth(), Screen:getHeight(), Blitbuffer.TYPE_BBRGB32)
+    out2:fill(Blitbuffer.COLOR_WHITE)
+    list:paintTo(out2, 0, 0)
+    out2:writePNG(E.out .. "/planner-window-recent.png")
+    out2:free()
+    E.say(((list.tabs[1].groups[1].label == "Recent" and #list.tabs[1].groups[1].items == 4) and "ok   " or "FAIL ")
+        .. "Recent first in the Paper tab: the papers chosen last")
+    G_reader_settings:delSetting("gzreader_paper_recent")
     UIM():close(list)
     local page = Pages.showPapers{ current = "weekly", window = true, on_pick = function() end, on_back = function() end }
     local m = 0

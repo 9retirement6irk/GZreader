@@ -34,7 +34,13 @@ On touch and pen Kindles, tap **Draw** (or **✎** in a note) for a page to draw
 
 - **Tools** at the side: pen, fountain pen, marker, pencil, shader, highlighter, shapes, eraser and lasso. Tap a tool again for its widths and colours (colour on colour screens).
 - **Draw and hold**: draw a rough line, circle or box and keep the pen still at the end, and it becomes a clean one.
-- **Paper**: ruled, dot grid, graph, Cornell, music and more, including the Scribe's own papers.
+- **Paper**: the Paper window has four tabs, each in groups (tap a group's name to see only it):
+  - **Paper**: **Recent** (the six papers you used last, from any tab), Lines (with Cornell and two columns), Grids and dots, Layouts (music, storyboard, brainstorm, mind map…), Lists (the checklists, then the to-do and list pages), and planning pages in Goals and Reviews. The Scribe's own papers are here.
+  - **Planners**: Day, Week and Month pages, plain and playful (moon phases, washi tape, gardens; a sparkle on their tiles), and Books: planners of many linked pages, made as a note of their own (year, daily, focus, monthly goals, budget, bullet journal).
+  - **Health**: Habits, Body, Fitness, Food and Wellbeing.
+  - **Money**: Budget, Saving and Debt.
+  
+  Every page except the Books is a paper for any page of a drawing, in colour on colour screens. A dated one (a month's moons, a mood tracker) is for this month or year.
 - **Pages**, undo and redo, and pinch to zoom.
 - **Lasso** to move, resize or **Tidy** handwriting, or turn it **To text**.
 - **Stickers**: the Stickers tool opens a window of stickers to put on the page, a tab for each sticker pack. Packs don't come with GZreader: the window's **+ Packs** tab lists the ones to download over Wi‑Fi (Whimsy, Neon dream and Planner, in colour on colour screens) with Download, and Remove or Update for the ones on the device; the first time, the window opens there. A downloaded pack stays on the device and works without Wi‑Fi. On a device joined to a [device hub](Device-Hub#stickers-the-packs-kindles-download), + Packs lists the hub's packs instead: its manager makes packs and uploads stickers there, you download the ones you want the same way, and a downloaded pack follows the hub's changes by itself. There's a Kid Pix tab only when your Memos has Kid Pix stickers (the Memos fork does; upstream Memos doesn't, so the tab isn't shown there). Tap a sticker, then tap the page; tap the tool again for Small, Medium or Large.

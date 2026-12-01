@@ -46,8 +46,8 @@ Notepaper.LIST = {
     { id = "checklist", label = _("Checklist"), file = "checklist.png" },
     { id = "two-column", label = _("2 Column"), file = "two-column.png" },
     { id = "daily", label = _("Daily planner"), file = "daily.png" },
-    { id = "weekly", label = _("Weekly planner"), file = "weekly.png" },
-    { id = "weekly-2", label = _("Weekly planner 2"), file = "weekly-2.png" },
+    { id = "weekly", label = _("Weekly boxes"), file = "weekly.png" },
+    { id = "weekly-2", label = _("Weekly columns"), file = "weekly-2.png" },
     { id = "monthly", label = _("Monthly planner"), file = "monthly.png" },
     { id = "meeting", label = _("Meeting notes"), file = "meeting.png" },
     { id = "cornell", label = _("Cornell note"), file = "cornell.png" },
@@ -63,11 +63,17 @@ Notepaper.LIST = {
 --- books, gzreader_planner.lua). Colours: a colour screen's tint and edge.
 Notepaper.TABS = {
     { id = "paper", label = _("Paper"), groups = {
-        { label = _("Lines"), ids = { "blank", "ruled-narrow", "ruled-medium", "ruled-wide", "ruled-narrow-margin",
-            "ruled-medium-margin", "ruled-wide-margin", "college", "legal", "ruled-medium-top", "ruled-medium-bottom",
-            "vertical", "vertical-margin" } },
+        -- (each ruling, then the same with a margin beside it)
+        { label = _("Lines"), ids = { "blank", "ruled-narrow", "ruled-narrow-margin", "ruled-medium", "ruled-medium-margin",
+            "ruled-medium-top", "ruled-medium-bottom", "ruled-wide", "ruled-wide-margin", "college", "legal",
+            "vertical", "vertical-margin", "two-column", "cornell" } },
         { label = _("Grids and dots"), ids = { "graph", "graph-large", "dots", "dots-top", "dots-bottom" } },
-        { label = _("Layouts"), ids = { "checklist", "checklist-small", "two-column", "cornell", "meeting", "storyboard", "music" } },
+        { label = _("Layouts"), ids = { "meeting", "storyboard", "music" } },
+        -- (the planning pages, in groups: gzreader_plannerpages.lua fills them; Layouts gets its notes pages,
+        -- Lists its list pages after the checklists)
+        { label = _("Goals") },
+        { label = _("Reviews") },
+        { label = _("Lists"), ids = { "checklist", "checklist-small" } },
     } },
     { id = "plan", label = _("Planners"), tint = { 0xE6, 0xEE, 0xFB }, edge = { 0x2E, 0x6B, 0xD6 }, groups = {
         { label = _("Day"), ids = { "daily" } },
@@ -76,13 +82,18 @@ Notepaper.TABS = {
     } },
     -- (trackers and the health pages, in groups: gzreader_plannerpages.lua fills them)
     { id = "health", label = _("Health"), tint = { 0xFC, 0xE8, 0xEF }, edge = { 0xD6, 0x3E, 0x7A }, groups = {
-        { label = _("Track"), ids = { "habit" } },
+        { label = _("Habits"), ids = { "habit" } },
+        { label = _("Body") },
         { label = _("Fitness") },
         { label = _("Food") },
         { label = _("Wellbeing") },
     } },
-    -- (single pages for money, made as a note: gzreader_plannerpages.lua adds them for a new drawing)
-    { id = "money", label = _("Money"), tint = { 0xE2, 0xF4, 0xF1 }, edge = { 0x14, 0x94, 0x8C }, groups = {} },
+    -- (the money pages, in groups: gzreader_plannerpages.lua fills them)
+    { id = "money", label = _("Money"), tint = { 0xE2, 0xF4, 0xF1 }, edge = { 0x14, 0x94, 0x8C }, groups = {
+        { label = _("Budget") },
+        { label = _("Saving") },
+        { label = _("Debt") },
+    } },
     { id = "own", label = _("Yours"), own = true, tint = { 0xFD, 0xF0, 0xD9 }, edge = { 0xE8, 0x9A, 0x1C } },
 }
 
@@ -112,6 +123,24 @@ function Notepaper.addToTab(tab_id, group, item)
     end
 end
 
+--- The papers chosen last, newest first (at most Notepaper.RECENT): the
+--- Paper tab's Recent group. Kept in `gzreader_paper_recent`.
+Notepaper.RECENT = 6
+function Notepaper.recent()
+    local ids = G_reader_settings and G_reader_settings:readSetting("gzreader_paper_recent")
+    return type(ids) == "table" and ids or {}
+end
+
+--- Paper `id` was chosen: first in Recent (once; the oldest drops off).
+function Notepaper.used(id)
+    if type(id) ~= "string" or not G_reader_settings then return end
+    local out = { id }
+    for _i, old in ipairs(Notepaper.recent()) do
+        if old ~= id and #out < Notepaper.RECENT then out[#out + 1] = old end
+    end
+    G_reader_settings:saveSetting("gzreader_paper_recent", out)
+end
+
 --- The tabs as the window shows them: { id, label, tint, edge, groups = { { label, items } } },
 --- items being papers (Notepaper.get) and added items; your own tab only when you have papers.
 --- opts.create: a new drawing's window (items marked create_only, the planner books, too).
@@ -138,6 +167,15 @@ function Notepaper.tabs(opts)
                 end
                 if #items > 0 then groups[#groups + 1] = { label = g.label, items = items } end
             end
+        end
+        if t.id == "paper" then
+            -- first: the papers chosen last (each still in its own group too)
+            local items = {}
+            for _k, id in ipairs(Notepaper.recent()) do
+                local p = Notepaper.get(id)
+                if p and (opts.create or not p.create_only) then items[#items + 1] = p end
+            end
+            if #items > 0 then table.insert(groups, 1, { label = _("Recent"), items = items, recent = true }) end
         end
         if #groups > 0 then out[#out + 1] = { id = t.id, label = t.label, tint = t.tint, edge = t.edge, groups = groups } end
     end

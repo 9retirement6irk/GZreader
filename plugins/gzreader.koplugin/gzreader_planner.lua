@@ -267,7 +267,7 @@ book{ id = "year", label = _("Year planner"), group = "year", colour = C.blue,
     end }
 
 -- Daily planner: a month on a page, then a page a day
-book{ id = "daily", label = _("Daily planner"), group = "day", colour = C.blue,
+book{ id = "daily", label = _("Daily planner book"), group = "day", colour = C.blue,
     choices = function(now) return Planner.monthChoices(now) end,
     title = function(a) return T(_("Daily planner %1 %2"), Planner.MONTHS[a.month], a.year) end,
     build = function(doc, a)
@@ -706,7 +706,7 @@ function Planner.register()
         if b.template and not b.many then
             -- a single page: a paper like the others, for any page of a drawing (Memos keeps it as the
             -- page's background); only a planner of several pages needs a PDF, for its links
-            local item = { id = "tpl:" .. b.id, label = b.label, paint = paint }
+            local item = { id = "tpl:" .. b.id, label = b.label, paint = paint, playful = b.playful }
             item.make = function()
                 local path = Planner.paperFile(b)
                 if path then
