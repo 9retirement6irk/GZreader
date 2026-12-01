@@ -21318,9 +21318,11 @@ print("Immich: an album's pictures for the sleep screen and the Home wallpaper")
             os.execute("rm -rf '" .. WORK .. "/res' '" .. Wall.store:dir() .. "'")
             Wall.store:forget()
             local bgc = W.plugin.config.library_background
-            local bg_was, immich_file = {}, nil
+            local bg_was = {}
             for k, v in pairs(bgc) do bg_was[k] = v end
-            do local wf = io.open(W.FILE, "rb"); immich_file = wf and wf:read("*a"); if wf then wf:close() end end
+            local imf = io.open(W.FILE, "rb")
+            local immich_file = imf and imf:read("*a")
+            if imf then imf:close() end
             _, b = phone("'" .. P .. "'")
             check(b:find("<h2 style=\"margin-top:28px\">Home wallpaper</h2>", 1, true) and b:find("/drawing/wallpaper/upload?name=", 1, true)
                 and b:find("W=600,H=800,C=false,MAX=2097152;", 1, true) and b:find("<h3 style=\"font-size:15px;margin:18px 0 8px\">Wallpaper packs</h3>", 1, true),
@@ -21367,7 +21369,7 @@ print("Immich: an album's pictures for the sleep screen and the Home wallpaper")
             -- (the wallpaper as it was before these checks: Immich's picture)
             for k in pairs(bgc) do bgc[k] = nil end
             for k, v in pairs(bg_was) do bgc[k] = v end
-            if immich_file then local wf = io.open(W.FILE, "wb"); wf:write(immich_file); wf:close() end
+            if immich_file then imf = io.open(W.FILE, "wb"); imf:write(immich_file); imf:close() end
             Wall.fetcher = keep_wf
             package.loaded["common/ui/background"] = keep_ui
             os.execute("rm -rf '" .. WORK .. "/res' '" .. Wall.store:dir() .. "'")
