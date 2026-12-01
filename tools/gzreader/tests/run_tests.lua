@@ -16199,9 +16199,9 @@ print("Calendar tab")
         check(csrc:find('text = _("Notes on their days"),', 1, true) and csrc:find("callback = function() Calendar.setNotes(plugin, not CalNotes().enabled(plugin)) end,", 1, true),
             "Settings → Calendar: Notes on their days, a tick")
         check(csrc:find('require("gzreader_notes").showNote(plugin, ev.note)', 1, true) and csrc:find('_("Hold: open the note")', 1, true)
-            and csrc:find("function EventCard:onFull() if self.cut or self.list[self.at].note then return self:full() end return true end", 1, true),
+            and csrc:find("function EventCard:onFull() if self.cut or self.list[self.at].note or self.list[self.at].photos_day then return self:full() end return true end", 1, true),
             "a note's card: Hold (or Press) opens the note")
-        check(csrc:find("if r and day < r.to and Calendar.plugin and CalNotes().enabled(Calendar.plugin) then return true end", 1, true),
+        check(csrc:find("if r and day < r.to and Calendar.plugin and (CalNotes().enabled(Calendar.plugin) or CalPhotos().enabled(Calendar.plugin)) then return true end", 1, true),
             "days gone by are shown however far back the calendars are synced (the notes are on them)")
         Cal.plugin, Cal.events = nil, nil
     end
