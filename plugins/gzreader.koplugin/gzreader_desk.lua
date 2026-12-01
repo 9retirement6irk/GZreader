@@ -492,20 +492,70 @@ function Page:paintPaper(bb, x, y, w, h, t)
     if t.foot then words(bb, t.foot, face(13), x + pad, y + h - pad - S(18), w - 2 * pad, { bold = true, color = Blitbuffer.gray(0.75) }) end
 end
 
+--- What stands for each of the tray's three, drawn in a box a x a at (ox, oy):
+--- Quick note a sticky note, Draw a pen, Journal a journal.
+function Page:paintTrayThing(bb, id, ox, oy, a)
+    local P = Desk.PAL
+    local black = Blitbuffer.COLOR_BLACK
+    local line = math.max(1, S(1))
+    if id == "quick" then
+        -- a sticky note: a square of yellow paper, a strip of tape, two lines of writing, a corner curling up
+        local n = math.floor(a * 0.86)
+        local nx, ny = ox + math.floor((a - n) / 2), oy + a - n
+        self:fill(bb, nx + S(2), ny + S(3), n, n, P.shadow)
+        self:fill(bb, nx, ny, n, n, P.quick)
+        frame(bb, nx, ny, n, n)
+        local tw = math.floor(n * 0.4)
+        bb:paintRect(nx + math.floor((n - tw) / 2), ny - math.floor(n * 0.08), tw, math.max(S(3), math.floor(n * 0.16)), Blitbuffer.gray(0.3))
+        for k = 0, 1 do
+            bb:paintRect(nx + math.floor(n * 0.16), ny + math.floor(n * (0.38 + 0.2 * k)), math.floor(n * (0.66 - 0.2 * k)), math.max(line, S(2)), Blitbuffer.gray(0.6))
+        end
+        local c = math.floor(n * 0.2)
+        self:fill(bb, nx + n - c, ny + n - c, c, c, P.shadow)
+        frame(bb, nx + n - c, ny + n - c, c, c)
+    elseif id == "draw" then
+        -- a pen lying across: its barrel, a band, the clip, and the point narrowing in steps
+        local ph = math.max(S(6), math.floor(a * 0.2))
+        local py = oy + math.floor((a - ph) / 2)
+        local body = math.floor(a * 0.72)
+        self:fill(bb, ox, py, body, ph, P.spines[1])
+        frame(bb, ox, py, body, ph)
+        bb:paintRect(ox + math.floor(body * 0.3), py, math.max(S(3), math.floor(a * 0.05)), ph, black)       -- (the band)
+        bb:paintRect(ox + S(2), py - math.max(S(2), math.floor(ph * 0.3)), math.floor(body * 0.26), math.max(line, S(2)), black) -- (the clip)
+        local steps, nib = 4, a - body
+        for k = 0, steps - 1 do
+            local sh = math.max(line, math.floor(ph * (steps - k) / (steps + 1)))
+            bb:paintRect(ox + body + math.floor(nib * k / steps), py + math.floor((ph - sh) / 2), math.ceil(nib / steps), sh, k == steps - 1 and black or Blitbuffer.gray(0.55))
+        end
+    else
+        -- a journal: a closed book, its spine, a plate on the cover, the band that keeps it shut
+        local bw = math.floor(a * 0.78)
+        local bx = ox + math.floor((a - bw) / 2)
+        self:fill(bb, bx + S(2), oy + S(3), bw, a, P.shadow)
+        self:fill(bb, bx, oy, bw, a, P.ribbon)
+        frame(bb, bx, oy, bw, a, math.max(line, S(2)))
+        bb:paintRect(bx, oy, math.max(S(4), math.floor(bw * 0.14)), a, black)                                   -- (the spine)
+        local pw, ph = math.floor(bw * 0.46), math.max(S(6), math.floor(a * 0.2))
+        local px, py = bx + math.floor(bw * 0.27), oy + math.floor(a * 0.2)
+        bb:paintRect(px, py, pw, ph, Blitbuffer.COLOR_WHITE)
+        frame(bb, px, py, pw, ph)
+        bb:paintRect(bx + bw - math.max(S(5), math.floor(bw * 0.16)), oy, math.max(line, S(2)), a, black)       -- (the band)
+    end
+end
+
 function Page:paintTrayButton(bb, x, y, w, h, t)
     local P = Desk.PAL
-    -- (each stands in the tray: the tray's wood round it)
+    -- (each stands in the tray: the tray's wood round it, the desk's felt under it)
     self:fill(bb, x - S(4), y - S(4), w + S(8), h + S(8), P.tray)
     frame(bb, x - S(4), y - S(4), w + S(8), h + S(8))
-    self:fill(bb, x, y, w, h, P[t.id])
+    self:fill(bb, x, y, w, h, P.page)
     frame(bb, x, y, w, h)
-    -- a pencil lying along the top, then its name
-    local pw = math.min(w - S(20), S(70))
-    local px, py = x + math.floor((w - pw) / 2), y + math.max(S(5), math.floor(h * 0.18))
-    bb:paintRect(px, py, pw, S(5), Blitbuffer.gray(0.55))
-    bb:paintRect(px + pw - S(10), py, S(10), S(5), Blitbuffer.COLOR_BLACK)
-    local fh = S(18)
-    words(bb, t.label, face(17), x + S(4), y + h - fh - math.max(S(6), math.floor(h * 0.16)), w - S(8), { bold = true, centre = true })
+    -- the thing itself at the left (a sticky note, a pen, a journal), its name beside it
+    local pad = math.max(S(5), math.floor(h * 0.14))
+    local a = math.max(S(16), math.min(h - 2 * pad, math.floor(w * 0.36)))
+    self:paintTrayThing(bb, t.id, x + pad + S(2), y + math.floor((h - a) / 2), a)
+    local tx = x + pad + a + S(12)
+    words(bb, t.label, face(17), tx, y + math.floor((h - S(22)) / 2), x + w - S(6) - tx, { bold = true })
 end
 
 function Page:paintNote(bb, x, y, w, h, t, n)

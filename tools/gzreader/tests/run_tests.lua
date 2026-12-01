@@ -16227,6 +16227,9 @@ print("Calendar tab")
             and dsrc2:find("if name then words(bb, name, face(13), x + pad, ly - S(19), w - 2 * pad) end", 1, true) ~= nil
             and dsrc2:find('catalog = "paintCatalog",', 1, true) ~= nil,
             "…both are drawn on their things; the Catalog as a card catalogue's drawers")
+        check(dsrc2:find("function Page:paintTrayThing(bb, id, ox, oy, a)", 1, true) ~= nil and dsrc2:find('if id == "quick" then', 1, true) ~= nil
+            and dsrc2:find('elseif id == "draw" then', 1, true) ~= nil and dsrc2:find("self:paintTrayThing(bb, t.id, x + pad + S(2), y + math.floor((h - a) / 2), a)", 1, true) ~= nil,
+            "the tray's three are drawn as what they are: Quick note a sticky note, Draw a pen, Journal a journal")
         check(require("gzreader_homemenu").DESK.icon == "widgets" and dofile(PLUGIN .. "/../zenos.koplugin/common/inline_icon_map.lua").widgets ~= nil, "Desk has its icon in View's list")
         local bare = Desk.things(nil, { data = { getFeaturedBook = function() return nil end } })
         check(bare[1].id == "book" and bare[1].percent == nil and bare[1].title == "No book open yet" and bare[2].id == "shelf", "no book yet: a way to the books")
