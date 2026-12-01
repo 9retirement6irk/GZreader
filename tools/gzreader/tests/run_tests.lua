@@ -24938,16 +24938,200 @@ print("Stickers in drawings (gzreader_stickers.lua): the Memos fork's Kid Pix st
     check(none == nil and err == "no_stickers" and Stickers.why(err):find("Memos fork", 1, true) ~= nil and Stickers.index() == nil,
         "stickers: a Memos without them: said so (they come with the Memos fork)")
     stop()
+    -- Kid Pix is offered only when this Memos has the stickers: upstream Memos doesn't
+    local gsrc0 = io.open(PLUGIN .. "/gzreader_stickergrid.lua"):read("*a")
+    local tabsFor = load("local Grid, Stickers, _ = ...\n" .. gsrc0:match("\n(function Grid%.tabsFor%(plugin%).-\nend)\n") .. "\nreturn Grid.tabsFor")(
+        { LOOKS = { kidpix = {}, more = {} }, KIDPIX = "kidpix", MORE = "more" }, Stickers, function(t) return t end)
+    local function tabIds()
+        local ids = {}
+        for _i, t in ipairs(tabsFor(plugin)) do ids[#ids + 1] = t.id end
+        return table.concat(ids, ",")
+    end
+    local function hasTab() return ("," .. tabIds() .. ","):find(",kidpix,", 1, true) ~= nil end
+    local kp, kp_at = Stickers.kidpix(plugin)
+    check(kp == false and kp_at > 0 and not hasTab(), "stickers: a Memos without Kid Pix stickers (a 404): remembered, and the window has no Kid Pix tab")
+    G_reader_settings:saveSetting("gzreader_kidpix", nil)
+    check(Stickers.kidpix(plugin) == nil and not hasTab(), "…not asked yet: no Kid Pix tab either")
+    start("--web-app")
+    local none2, err2 = Stickers.fetchIndex(server)
+    stop()
+    check(none2 == nil and err2 == "no_stickers" and Stickers.kidpix(plugin) == false and not hasTab(),
+        "stickers: upstream Memos (its web app's page where the list would be): no Kid Pix")
+    -- asked in the background when it isn't known (Wi-Fi up), once a day at most after a no
+    local NetK, AsyncK = require("gzreader_net"), require("gzreader_async")
+    local net_was, run_was, asked = NetK.connected, AsyncK.run, 0
+    local answer = { false, "no_stickers" }
+    AsyncK.run = function(_api, _fn, done) asked = asked + 1; done(answer[1], answer[2]) end
+    NetK.connected = function() return false end
+    G_reader_settings:saveSetting("gzreader_kidpix", nil)
+    local off = Stickers.probe(plugin)
+    NetK.connected = function() return true end
+    local told
+    local on = Stickers.probe(plugin, function(has) told = has end)
+    local again = Stickers.probe(plugin)
+    check(off == false and on == true and told == false and again == false and asked == 1 and Stickers.kidpix(plugin) == false,
+        "stickers: whether Memos has Kid Pix is asked in the background, with Wi-Fi up, and a no isn't asked again the same day")
+    G_reader_settings:saveSetting("gzreader_kidpix", { server = server, has = false, at = os.time() - Stickers.KIDPIX_ASK_AGAIN - 5 })
+    answer = { true }
+    local later = Stickers.probe(plugin, function(has) told = has end)
+    check(later == true and told == true and Stickers.kidpix(plugin) == true and hasTab() and Stickers.probe(plugin) == false,
+        "…a day later it's asked again; the fork by now: the Kid Pix tab is there, and it isn't asked any more")
+    answer = { false, "unreachable" }
+    G_reader_settings:saveSetting("gzreader_kidpix", nil)
+    Stickers.probe(plugin)
+    check(Stickers.kidpix(plugin) == nil, "…no answer (unreachable): nothing remembered, asked again next time")
+    plugin.store.memos.server = "http://memos.example.com"
+    G_reader_settings:saveSetting("gzreader_kidpix", { server = server, has = true, at = os.time() })
+    check(Stickers.kidpix(plugin) == nil and not hasTab(), "…signed in to another Memos: what the old one had doesn't count")
+    plugin.store.memos.server = "http://127.0.0.1:" .. SP .. "/"
+    G_reader_settings:saveSetting("gzreader_kidpix", nil)
+    NetK.connected, AsyncK.run = net_was, run_was
 
     -- the fork's
     start("--stickers")
     local index = Stickers.fetchIndex(server)
     check(index and #index.categories == 2 and index.categories[1].name == "Animals" and #index.categories[1].items == 3,
         "stickers: the list fetched from the fork")
+    check(Stickers.kidpix(plugin) == true and hasTab(), "…remembered: this Memos has Kid Pix stickers, so the window has the tab")
     local kept = Stickers.index()
     check(kept and #kept.categories == 2 and kept.categories[2].items[2].name == "Pie", "…and kept on the Kindle (opened again without Wi-Fi)")
     local animals = index.categories[1]
     check(Stickers.have(animals) == 0 and Stickers.path(animals.items[1]) == nil, "…the pictures aren't fetched until their category is opened")
+    -- GZreader's own packs aren't part of GZreader: downloaded from its site (docs/stickers, made by tools/gzreader/make_stickers.py)
+    local REPO = PLUGIN .. "/../.."
+    local PP = PORT + 89
+    os.execute("rm -rf '" .. Stickers.packDir() .. "'")
+    Stickers._installed, Stickers._packs = nil, nil
+    check(lfs.attributes(PLUGIN .. "/stickers", "mode") == nil and lfs.attributes(PLUGIN .. "/gzreader_stickerpacks.lua", "mode") == nil
+        and #Stickers.packs() == 0 and tabIds() == "kidpix,more",
+        "stickers: no pack ships with GZreader; none downloaded: the window has Kid Pix (this Memos has it) and + Packs")
+    local site_was = Stickers.site
+    check(Stickers.site() == Stickers.SITE and Stickers.SITE:match("^https://9retirement6irk%.github%.io/GZreader/stickers$") ~= nil,
+        "stickers: packs come from GZreader's site")
+    local Upd = require("gzreader_update")
+    local cv_was = Upd.currentVersion
+    Upd.currentVersion = function() return "2026.11.30-beta.abc1234" end
+    check(Stickers.site() == Stickers.TEST_SITE and Stickers.TEST_SITE:find("/GZreader/beta/docs/stickers", 1, true) ~= nil,
+        "…a test build: from the test builds' branch (packs not released yet are there)")
+    Upd.currentVersion = cv_was
+    Stickers.site = function() return "http://127.0.0.1:" .. PP end
+    local nothing, n_err = Stickers.fetchPacks(Stickers.siteFetcher())
+    check(nothing == nil and n_err == "unreachable" and Stickers.why("packs_unreachable"):find("sticker packs", 1, true) ~= nil,
+        "stickers: the site not reached: said so, nothing changed")
+    os.execute("cd '" .. REPO .. "/docs/stickers' && (python3 -I -m http.server " .. PP .. " --bind 127.0.0.1 > " .. WORK .. "/stksite.log 2>&1 & echo $! > " .. WORK .. "/stksite.pid)")
+    for _try = 1, 50 do
+        local pp = io.popen("curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:" .. PP .. "/index.json"); local cc = pp:read("*a"); pp:close()
+        if cc == "200" then break end
+        socket.sleep(0.2)
+    end
+    local list = Stickers.fetchPacks(Stickers.siteFetcher())
+    local names = {}
+    for _i, p in ipairs(list and list.packs or {}) do names[#names + 1] = p.slug .. ":" .. #p.items end
+    check(table.concat(names, ",") == "whimsy:21,neon-dream:15,planner:17" and list.packs[1].tint == "#FFE6F0" and Stickers.packState(list.packs[1]) == nil,
+        "stickers: the packs to download: Whimsy 21, Neon dream 15, Planner 17; none here yet")
+    local whimsy, neon = list.packs[1], list.packs[2]
+    local okw, errw = Stickers.install(Stickers.siteFetcher(), whimsy)
+    local packs = Stickers.packs()
+    local all_here, bad = packs[1] and Stickers.have(packs[1]) == 21, {}
+    for _j, it in ipairs(packs[1] and packs[1].items or {}) do
+        local fh = io.open(it.pack_path, "rb")
+        local t = fh and fh:read("*a") or ""
+        if fh then fh:close() end
+        if not (t:match("^<svg ") and not t:find("<text", 1, true) and not t:find("<use", 1, true) and not t:find("<filter", 1, true)
+            and not t:find('x2="1"', 1, true)) then bad[#bad + 1] = it.pack_path end
+    end
+    check(okw and errw == nil and #packs == 1 and packs[1].slug == "gz-whimsy" and packs[1].name == "Whimsy" and all_here
+        and packs[1].tint[1] == 0xFF and packs[1].edge[2] == 0x5D and Stickers.packState(whimsy) == "same" and tabIds() == "gz-whimsy,kidpix,more",
+        "stickers: Whimsy downloaded: its 21 pictures kept on the Kindle, its tab (in its colours) first in the window")
+    check(#bad == 0, "…each an SVG the Kindle draws: shapes only (no text, <use> or filters; gradients in percentages) " .. table.concat(bad, " "))
+    Stickers._installed, Stickers._packs = nil, nil
+    check(#Stickers.packs() == 1 and #Stickers.packs()[1].items == 21, "…still there when GZreader starts again (kept beside the settings, not in the cache)")
+    local sun, sun_cat = Stickers.find(nil, "gz-whimsy", whimsy.items[2].id)
+    check(sun and sun.name == "Sun" and sun_cat.name == "Whimsy" and Stickers.number(sun) == whimsy.items[2].id and Stickers.path(sun) == sun.pack_path
+        and Stickers.find(nil, "gz-whimsy", "0000000000000000") == nil and Stickers.find(index, "animals", 1).name == "Baby Zebra",
+        "…the one last used found again: a pack's sticker by its id, a Kid Pix one by its number")
+    G_reader_settings:saveSetting("gzreader_drawing_sticker", { slug = "gz-whimsy", n = sun.id })
+    local last_pack = Stickers.last()
+    G_reader_settings:saveSetting("gzreader_drawing_sticker", { slug = "animals", n = 2 })
+    local last_kp = Stickers.last()
+    G_reader_settings:saveSetting("gzreader_drawing_sticker", { slug = "gz-whimsy", n = "../x" })
+    check(last_pack and last_pack.n == sun.id and last_kp and last_kp.n == 2 and Stickers.last() == nil, "…kept as the sticker last used (an id that isn't one: not taken)")
+    G_reader_settings:saveSetting("gzreader_drawing_sticker", nil)
+    -- a picture is kept only when it's the file the list names (its SHA-256 starts with its id)
+    local function fakeSite(bytes, status)
+        return function(what) if what == "index.json" then return 200, "{}" end; return status or 200, bytes, false end
+    end
+    local wrong = { slug = "odd", name = "Odd", items = { { id = "00000000000000aa", name = "x", type = "svg", w = 72, h = 72 } } }
+    local ok1, e1 = Stickers.install(fakeSite('<svg xmlns="http://www.w3.org/2000/svg"></svg>'), wrong)
+    local ok2, e2 = Stickers.install(fakeSite("<html>not a picture</html>"), wrong)
+    local ok3, e3 = Stickers.install(fakeSite("", 404), wrong)
+    local ok4, e4 = Stickers.install(function() return nil, "", false end, wrong)
+    local left_over = 0
+    for name in lfs.dir(Stickers.packDir() .. "/files") do if name:match("^0000") or name:match("%.part$") then left_over = left_over + 1 end end
+    check(not ok1 and e1 == "not_the_file" and not ok2 and e2 == "not_a_picture" and not ok3 and e3 == "http_404" and not ok4 and e4 == "unreachable"
+        and left_over == 0 and #Stickers.packs() == 1 and Stickers.packState(wrong) == nil,
+        "stickers: a picture that isn't the one the list names, isn't a picture, or doesn't come: the pack isn't kept, nothing of it left")
+    check(Stickers.looksLike("png", "\137PNG\r\n\26\nrest") and not Stickers.looksLike("png", "<svg>") and Stickers.looksLike("svg", '<?xml version="1.0"?>\n<svg>')
+        and not Stickers.looksLike("svg", "\137PNG\r\n\26\n"), "…a PNG or an SVG told by its first bytes")
+    local parsed = Stickers.parsePacks({ version = 1, packs = {
+        { slug = "ok", name = "OK", tint = "#12AB34", edge = "red", items = { { id = "0123456789abcdef", name = "a", type = "png", w = 10, h = 20 },
+            { id = "../../etc/passwd", name = "b", type = "svg", w = 1, h = 1 }, { id = "0123456789abcdee", name = "c", type = "exe", w = 1, h = 1 },
+            { id = "0123456789ABCDEF", name = "d", type = "svg", w = 1, h = 1 }, { id = "0123456789abcded", name = "e", type = "svg", w = 0, h = 1 } } },
+        { slug = "../up", name = "Up", items = {} }, { slug = "ok", name = "Again", items = {} } } })
+    check(parsed and #parsed.packs == 1 and #parsed.packs[1].items == 1 and parsed.packs[1].items[1].type == "png" and parsed.packs[1].tint == "#12AB34"
+        and parsed.packs[1].edge == nil and Stickers.parsePacks({ version = 2, packs = {} }) == nil and Stickers.parsePacks("x") == nil,
+        "stickers: a list of packs checked: only 16-hex ids and svg or png, no strange folder names, a pack once")
+    -- a second pack; one brought up to date; one taken off
+    check(Stickers.install(Stickers.siteFetcher(), neon) and tabIds() == "gz-whimsy,gz-neon-dream,kidpix,more" and #Stickers.packs()[2].items == 15,
+        "stickers: Neon dream downloaded too: after Whimsy")
+    local newer = { slug = "whimsy", name = "Whimsy", tint = whimsy.tint, edge = whimsy.edge, items = { whimsy.items[3], whimsy.items[1] } }
+    check(Stickers.packState(newer) == "changed" and Stickers.install(Stickers.siteFetcher(), newer) and Stickers.packState(newer) == "same"
+        and tabIds() == "gz-whimsy,gz-neon-dream,kidpix,more" and #Stickers.packs()[1].items == 2 and Stickers.packs()[1].items[1].name == "Cloud"
+        and lfs.attributes(Stickers.packDir() .. "/files/" .. whimsy.items[2].id .. ".svg", "mode") == nil,
+        "stickers: a pack that changed at the site: Update takes its stickers and their order, in its old place; pictures it dropped go")
+    Stickers.remove("whimsy")
+    local files_left = 0
+    for name in lfs.dir(Stickers.packDir() .. "/files") do if name:match("%.svg$") then files_left = files_left + 1 end end
+    check(tabIds() == "gz-neon-dream,kidpix,more" and files_left == 15, "stickers: a pack taken off: its tab and its pictures gone, the other pack's kept")
+    -- a PNG sticker is scaled to fit, its shape kept
+    local RIp = package.loaded["ui/renderimage"]
+    local png_asked
+    package.loaded["ui/renderimage"] = { renderImageFile = function(_r, file, frames, pw, ph) png_asked = { path = file, frames = frames, w = pw, h = ph }; return { free = function() end } end,
+        renderSVGImageFile = function() error("an SVG's renderer for a PNG") end }
+    local pfile = Stickers.packDir() .. "/files/0123456789abcdef.png"
+    local pf = io.open(pfile, "wb"); pf:write("\137PNG\r\n\26\n"); pf:close()
+    local drawn = Stickers.render({ type = "png", w = 72, h = 36, pack_path = pfile, file = "gz-x/0123456789abcdef.png" }, 100, 100)
+    package.loaded["ui/renderimage"] = RIp
+    os.remove(pfile)
+    check(drawn and png_asked and png_asked.w == 100 and png_asked.h == 50 and png_asked.frames == false, "stickers: a PNG sticker drawn to fit, its shape kept (72 x 36 in a 100 square: 100 x 50)")
+    -- the window: more tabs than fit are shown a few at a time
+    local shownTabs = load("local Grid = ...\n" .. gsrc0:match("\n(function Grid%.shownTabs%(all, current, page, max%).-\nend)\n") .. "\nreturn Grid.shownTabs")(
+        { MORE = "more", NEXT = "next" })
+    local lots = {}
+    for i = 1, 9 do lots[i] = { id = "p" .. i } end
+    lots[10] = { id = "more" }
+    local function ids(t) local o = {}; for _i, x in ipairs(t) do o[#o + 1] = x.id end; return table.concat(o, ",") end
+    local few = shownTabs({ lots[1], lots[2], lots[10] }, "p1", nil, 6)
+    local pg1, n1 = shownTabs(lots, "p1", nil, 6)
+    local pg2, n2 = shownTabs(lots, "p6", nil, 6)
+    local pg3, n3 = shownTabs(lots, "more", 3, 6)
+    check(ids(few) == "p1,p2,more" and ids(pg1) == "p1,p2,p3,p4,next,more" and n1 == 1 and ids(pg2) == "p5,p6,p7,p8,next,more" and n2 == 2
+        and ids(pg3) == "p9,next,more" and n3 == 3,
+        "the picker: up to six tabs; more packs than that: four at a time, a › tab to the next ones, + Packs always last")
+    check(gsrc0:find('row(p, count(p), { { _("Download"), function() self:downloadPack(p) end, id = "download" } })', 1, true) ~= nil
+        and gsrc0:find('if grid.tab == Grid.MORE then grid:openMore() end', 1, true) ~= nil
+        and gsrc0:find('local ok, err = Stickers.install(self:fetcher(), pack)', 1, true) ~= nil,
+        "the picker: + Packs lists the packs with Download (Update, Remove); with nothing to show the window opens there")
+    os.execute("kill $(cat " .. WORK .. "/stksite.pid) 2>/dev/null")
+    Stickers.site = site_was
+    local gsrc = io.open(PLUGIN .. "/gzreader_stickergrid.lua"):read("*a")
+    check(gsrc:find("local win = Pages.popupRect(full_w, full_h)", 1, true) ~= nil
+        and gsrc:find('function Grid:paintTo(bb, x, y) return require("gzreader_drawpages").PaperList.paintTo(self, bb, x, y) end', 1, true) ~= nil
+        and gsrc:find("if Stickers.kidpix(plugin) == true then", 1, true) ~= nil
+        and gsrc:find("Stickers.probe(plugin, function(has)", 1, true) ~= nil,
+        "the picker: a window as the Paper window is (its tabs, sheet and tape), a tab a pack, then Kid Pix when Memos has it (asked when the window opens)")
+    os.execute("rm -rf '" .. Stickers.packDir() .. "'")
+    Stickers._installed, Stickers._packs = nil, nil
     local n, ferr = Stickers.fetchCategory(server, animals)
     check(n == 3 and ferr == nil and Stickers.have(animals) == 3 and Stickers.have(index.categories[2]) == 0,
         "stickers: a category opened: its pictures fetched (only its own)")
@@ -24973,10 +25157,9 @@ print("Stickers in drawings (gzreader_stickers.lua): the Memos fork's Kid Pix st
     stop()
 
     -- how one goes on the page
-    local w, h = Stickers.size(animals.items[1], 1)
-    local w3 = Stickers.size(animals.items[1], 3)
-    check(w == 40 and h == 30 and w3 == 40 * Stickers.SIZES[3] and Stickers.size(animals.items[1], 99) == 40 * Stickers.SIZES[Stickers.DEFAULT_SIZE],
-        "stickers: Small is the sticker's own size (as Kid Pix put it down), Medium and Large bigger")
+    local w, h = Stickers.size(animals.items[1])
+    check(w == 40 * Stickers.SIZE and h == 30 * Stickers.SIZE and Stickers.SIZE == 1.6 and Stickers.SIZES == nil,
+        "stickers: a tap's size: the sticker's own (as Kid Pix put it down) times 1.6; no sizes to choose from")
     check(Stickers.number(animals.items[3]) == 2 and Stickers.find(kept, "animals", 2).name == "Blue Bunny" and Stickers.find(kept, "nope", 0) == nil,
         "stickers: one found again by its category and number (the one last used, kept)")
     -- drawn from its SVG at the size it goes down (KOReader's SVG renderer, stood in for here)
@@ -24996,24 +25179,79 @@ print("Stickers in drawings (gzreader_stickers.lua): the Memos fork's Kid Pix st
     -- the drawing screen: a tap with the Stickers tool
     local sk = Sketch.new{ canvas = { x = 0, y = 0, w = 1000, h = 1400 }, per_unit = 2 }
     local painted = 0
-    local fake = setmetatable({ sketch = sk, sticker = animals.items[1], sticker_size = 2,
+    local fake = setmetatable({ sketch = sk, sticker = animals.items[1],
         touched = function(self) self.was_touched = true end,
         repaintArea = function(_self, area) painted = area.x1 - area.x0; return true end,
         refreshBar = function() end, redrawAll = function() end }, { __index = function(_t, k) return rawget(DS, k) end })
     local el = fake:stampSticker(300, 400)
     local sx, sy = sk:toScene(300, 400)
-    check(el and el.type == "image" and el.width == 40 * Stickers.SIZES[2] and math.abs(el.x + el.width / 2 - sx) < 0.01
+    check(el and el.type == "image" and el.width == 40 * Stickers.SIZE and math.abs(el.x + el.width / 2 - sx) < 0.01
         and math.abs(el.y + el.height / 2 - sy) < 0.01 and sk.base.files[el.fileId].dataURL == url and fake.was_touched
         and painted >= el.width * sk.per_unit,
-        "drawing: a tap with the Stickers tool puts the sticker down there (Medium), only that part of the page drawn again")
+        "drawing: a tap with the Stickers tool puts the sticker down there at its usual size, only that part of the page drawn again")
     check(sk:undo() and #sk:movablePictures() == 0, "…Undo takes it off")
+    -- a drag gives it the drag's size, the sticker's shape kept
+    ;(function()
+        local bx0, by0, bx1, by1 = Sketch.stickerBox(100, 100, 500, 900, 40 / 30)
+        check(bx0 == 100 and by0 == 100 and bx1 == 500 and by1 == 400, "a sticker's box: as wide as the drag, its height from the sticker's shape (4:3) " .. bx1 .. "," .. by1)
+        local cx0, cy0, cx1, cy1 = Sketch.stickerBox(500, 500, 100, 380, 40 / 30)
+        check(cx0 == 340 and cy0 == 380 and cx1 == 500 and cy1 == 500, "…dragged up and left, a short drag: as tall as the drag, the corner where it began kept")
+        local dx0, _dy0, dx1 = Sketch.stickerBox(0, 0, 80, 80, nil)
+        check(dx1 - dx0 == 80, "…a shape not known: square")
+        local boxed = fake:stampSticker(nil, nil, { x0 = 100, y0 = 100, x1 = 500, y1 = 400 })
+        local mx, my = sk:toScene(300, 250)
+        check(boxed and boxed.width == 400 / sk.per_unit and boxed.height == 300 / sk.per_unit
+            and math.abs(boxed.x + boxed.width / 2 - mx) < 0.01 and math.abs(boxed.y + boxed.height / 2 - my) < 0.01,
+            "drawing: a drag with the Stickers tool puts the sticker down filling the box dragged out")
+        sk:undo()
+        -- the sketch: a tap, a drag (its box follows the pen), a drag too small
+        sk.tool, sk.sticker_aspect = "sticker", 40 / 30
+        local t0 = 100
+        local function contact(pts)
+            local last
+            for i, pt in ipairs(pts) do last = sk:frame({ { slot = 0, id = 7, x = pt[1], y = pt[2] } }, t0 + i * 0.2) end
+            local mid = sk.shape_preview
+            return sk:frame({ { slot = 0, id = -1 } }, t0 + #pts * 0.2 + 0.1), mid, last
+        end
+        local out_tap = contact({ { 300, 300 } })
+        check(out_tap.sticker_tap and out_tap.sticker_tap.x == 300 and out_tap.sticker_box == nil, "the sketch: a tap is a tap")
+        local out_drag, mid, moving = contact({ { 100, 100 }, { 300, 300 }, { 500, 900 } })
+        check(out_drag.sticker_box and out_drag.sticker_box.x1 == 500 and out_drag.sticker_box.y1 == 400 and out_drag.sticker_tap == nil
+            and mid ~= nil and #mid.points == 5 and moving.shape_preview ~= nil and sk.shape_preview == nil and out_drag.redraw == true,
+            "the sketch: a drag gives the sticker's box; while dragging its outline follows (shown as a shape's), gone at the lift")
+        local out_small = contact({ { 100, 100 }, { 104, 130 } })
+        check(out_small.sticker_box == nil and out_small.sticker_tap == nil, "the sketch: a drag too small to be a sticker puts nothing down")
+        sk.tool = "pen"
+    end)()
     package.loaded["ui/renderimage"] = RI
-    -- its panel
+    -- no panel: a tap on Stickers with the tool in hand opens the stickers to choose from
     local rows = DS.flyoutRows(fake, "sticker")
-    local labels = {}
-    for _i, r in ipairs(rows) do labels[#labels + 1] = r.label end
-    check(table.concat(labels, "|") == "Choose a sticker…|Small|Medium|Large" and DS.selected(fake, rows[3]) and not DS.selected(fake, rows[2]),
-        "drawing: the Stickers tool's panel: choose another, its size (the one in use marked)")
+    local dsrc_st = io.open(PLUGIN .. "/gzreader_drawscreen.lua"):read("*a")
+    check(#rows == 0 and dsrc_st:find('if self.tool == "sticker" or not self.sticker then self:setFlyout(nil); self:pickSticker()', 1, true) ~= nil
+        and dsrc_st:find("sticker_size", 1, true) == nil and dsrc_st:find('"sticker-pick"', 1, true) == nil,
+        "drawing: Stickers has no panel and no sizes: with the tool in hand (or no sticker yet) its icon opens the stickers window")
+    -- Kid Pix's categories: a list dropping down from the category's button, not a full-screen window
+    ;(function()
+        -- (the module itself isn't loaded here: the stand-in InputContainer:extend is one shared table)
+        local gsrc = io.open(PLUGIN .. "/gzreader_stickergrid.lua"):read("*a")
+        local fn_src = gsrc:match("(function Grid%.categoryRows%(cats, current, on_pick%).-\nend)\n")
+        local SG = {}
+        local chunk = fn_src and load("local Grid, T, _ = ...\n" .. fn_src, "categoryRows", "t")
+        if chunk then chunk(SG, require("ffi/util").template, function(x) return x end) end
+        if not SG.categoryRows then check(false, "Grid.categoryRows found in gzreader_stickergrid.lua"); return end
+        local picked
+        local cats = { { name = "Animals", items = { 1, 2, 3 } }, { name = "Food", items = { 1 } } }
+        local rows = SG.categoryRows(cats, cats[2], function(c) picked = c end)
+        rows[1][1].callback()
+        check(#rows == 2 and rows[1][1].text == "Animals  (3)" and rows[1][1].align == "left" and not rows[1][1].font_bold
+            and rows[2][1].font_bold == true and picked == cats[1] and #SG.categoryRows(nil, nil, function() end) == 0,
+            "the categories as rows: name and how many, the one open in bold, a tap picks it")
+        local body = gsrc:match("function Grid:chooseCategory%(%)(.-)\nend") or ""
+        check(body:find("ButtonDialog:new{", 1, true) ~= nil and body:find("anchor = button and function() return button.dimen, true end or nil", 1, true) ~= nil
+            and body:find("rows_per_page = Grid.DROP_ROWS", 1, true) ~= nil and body:find("covers_fullscreen", 1, true) == nil
+            and gsrc:find("self.cat_button = Button:new{", 1, true) ~= nil,
+            "…shown dropping down from the category's button, a few rows at a time; no full-screen list")
+    end)()
     -- pictures with a clear ground (stickers) go on through it; others are copied (quicker)
     local Blitbuffer = require("ffi/blitbuffer")
     local calls = {}

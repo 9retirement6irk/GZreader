@@ -16,6 +16,24 @@ pictures are fetched the first time they're opened (over Wi-Fi), unzipped and
 kept in cache/gzreader-stickers/ as <slug>/<n>.svg, so a category opened once
 works without Wi-Fi.
 
+Kid Pix is offered only when the Memos server GZreader is signed in to has
+those files (Stickers.kidpix: asked once, in the background, the answer kept
+with the server's address): upstream Memos doesn't.
+
+GZreader's own packs (Whimsy, Neon dream, Planner: all its own drawings, made
+by tools/gzreader/make_stickers.py) aren't part of GZreader: each is downloaded
+from the Stickers window's "+ Packs" tab and kept on the Kindle. They come
+from GZreader's site:
+
+    <site>/index.json
+        { version = 1, packs = { { slug, name, tint, edge, items = { { id, name, type, w, h } } } } }
+    <site>/files/<id>.<type>     (type: svg or png; id: the first 16 hex digits of the file's SHA-256)
+
+A file is kept only when its SHA-256 starts with its id. On the Kindle:
+<data>/stickers/packs.json (the packs downloaded, in the same shape) and
+<data>/stickers/files/<id>.<type>. Their categories' slugs start "gz-";
+Stickers.packs() lists them.
+
 A sticker goes on the page as a picture (Sketch:addPicture), as the fork's own
 Kid Pix mode puts its stickers into the drawing: drawn from its SVG at the size
 it's put down (sharp at any size), kept in the drawing as a PNG. Memos shows it,
@@ -37,9 +55,17 @@ local Stickers = {
     MAX_INDEX_BYTES = 1024 * 1024, -- (the list; the fork's is about 100 kB)
     MAX_CATEGORIES = 100, -- (the fork has 42)
     MAX_ITEMS = 500, -- (in a category; the fork's biggest has about 60)
-    -- the sizes offered: the sticker's own size (1x: as Kid Pix put it down) times these
-    SIZES = { 1, 1.6, 2.4 },
-    DEFAULT_SIZE = 2,
+    -- a tap puts a sticker down at its own size (1x: as Kid Pix put it down) times this;
+    -- a drag gives it the drag's size (gzreader_sketch's stickerBox)
+    SIZE = 1.6,
+    -- GZreader's own packs: where they're downloaded from (tests and the emulator: GZ_STICKER_SITE)
+    SITE = "https://9retirement6irk.github.io/GZreader/stickers",
+    TEST_SITE = "https://raw.githubusercontent.com/9retirement6irk/GZreader/beta/docs/stickers",
+    MAX_CATALOGUE_BYTES = 512 * 1024,
+    MAX_PACKS = 60,
+    MAX_PACK_ITEMS = 300,
+    MAX_FILE_BYTES = 1024 * 1024, -- (a pack's sticker: GZreader's own are 1 to 6 kB each)
+    KIDPIX_ASK_AGAIN = 24 * 3600, -- (a Memos without Kid Pix stickers: asked again after a day, in case it's the fork by now)
 }
 
 --- Where the list and the pictures are kept.
@@ -58,6 +84,47 @@ function Stickers.server(plugin)
     local s = type(m) == "table" and m.server
     if type(s) ~= "string" or not s:match("^https?://") then return nil end
     return (s:gsub("/+$", ""))
+end
+
+--- Whether the Memos server GZreader is signed in to has the fork's Kid Pix
+--- stickers: true or false as it answered last (and when), nil when it hasn't
+--- been asked (or no Memos sign-in). Upstream Memos has none: no Kid Pix there.
+function Stickers.kidpix(plugin)
+    local server = Stickers.server(plugin)
+    local k = G_reader_settings and G_reader_settings:readSetting("gzreader_kidpix")
+    if not server or type(k) ~= "table" or k.server ~= server then return nil end
+    return k.has == true, tonumber(k.at) or 0
+end
+
+--- `server` answered: it has the stickers, or not.
+function Stickers.setKidpix(server, has)
+    if G_reader_settings and type(server) == "string" then
+        G_reader_settings:saveSetting("gzreader_kidpix", { server = server, has = has and true or false, at = os.time() })
+    end
+end
+
+--- Asks the Memos server whether it has Kid Pix stickers, in the background,
+--- when that isn't known yet (or it said no over a day ago) and Wi-Fi is up.
+--- on_done(has) once it answered. Returns whether it asked.
+function Stickers.probe(plugin, on_done)
+    local server = Stickers.server(plugin)
+    if not server then return false end
+    local has, at = Stickers.kidpix(plugin)
+    if has or (has == false and os.time() - at < Stickers.KIDPIX_ASK_AGAIN and os.time() >= at) then return false end
+    if Stickers.probing or not require("gzreader_net").connected() then return false end
+    Stickers.probing = true
+    require("gzreader_async").run({ stickers = true }, function()
+        local index, err = Stickers.fetchIndex(server)
+        return index ~= nil, err
+    end, function(found, err)
+        Stickers.probing = nil
+        if found == true or err == "no_stickers" then
+            Stickers.setKidpix(server, found == true)
+            Log.info("stickers: this Memos", found == true and "has Kid Pix stickers" or "has no Kid Pix stickers")
+            if on_done then on_done(found == true) end
+        end
+    end, "kid pix stickers")
+    return true
 end
 
 local function safe(s) return type(s) == "string" and s:match("^[%w][%w%-_]*$") ~= nil end
@@ -86,6 +153,130 @@ function Stickers.parseIndex(data)
     return #out.categories > 0 and out or nil
 end
 
+---------------------------------------------------------------- GZreader's packs (downloaded)
+
+--- Where the downloaded packs are kept (not in the cache: they stay).
+function Stickers.packDir()
+    local dir = DataStorage:getDataDir() .. "/stickers"
+    if lfs.attributes(dir, "mode") ~= "directory" then lfs.mkdir(dir) end
+    if lfs.attributes(dir .. "/files", "mode") ~= "directory" then lfs.mkdir(dir .. "/files") end
+    return dir
+end
+
+--- Where packs are downloaded from: GZreader's site; a test build, the test
+--- builds' own branch (packs that aren't released yet are there too).
+function Stickers.site()
+    local env = os.getenv("GZ_STICKER_SITE")
+    if env and env ~= "" then return (env:gsub("/+$", "")) end
+    local ok, version = pcall(function() return require("gzreader_update").currentVersion() end)
+    if ok and type(version) == "string" and version:find("-beta.", 1, true) then return Stickers.TEST_SITE end
+    return Stickers.SITE
+end
+
+local function hexColour(s)
+    local r, g, b = tostring(s or ""):match("^#(%x%x)(%x%x)(%x%x)$")
+    return r and { tonumber(r, 16), tonumber(g, 16), tonumber(b, 16) } or nil
+end
+
+--- A list of packs (the site's index.json, or packs.json on the Kindle), checked:
+--- { rev, packs = { { slug, name, tint, edge, items = { { id, name, type, w, h } } } } } or nil.
+--- (An id is 16 hex digits and a type svg or png: nothing else is fetched or written.)
+function Stickers.parsePacks(data)
+    if type(data) ~= "table" or tonumber(data.version) ~= 1 or type(data.packs) ~= "table" then return nil end
+    local out = { rev = tonumber(data.rev), packs = {} }
+    local seen = {}
+    for _i, p in ipairs(data.packs) do
+        if #out.packs >= Stickers.MAX_PACKS then break end
+        if type(p) == "table" and safe(p.slug) and #p.slug <= 40 and not seen[p.slug] and type(p.items) == "table" then
+            seen[p.slug] = true
+            local name = type(p.name) == "string" and p.name:gsub("%c", " "):sub(1, 60) or p.slug
+            local pack = { slug = p.slug, name = name ~= "" and name or p.slug, tint = hexColour(p.tint) and p.tint or nil,
+                edge = hexColour(p.edge) and p.edge or nil, items = {} }
+            for n, it in ipairs(p.items) do
+                if n > Stickers.MAX_PACK_ITEMS then break end
+                local w, h = tonumber(type(it) == "table" and it.w), tonumber(type(it) == "table" and it.h)
+                if w and h and w > 0 and h > 0 and w <= 4096 and h <= 4096 and type(it.id) == "string" and it.id:match("^[0-9a-f]+$") and #it.id == 16
+                    and (it.type == "svg" or it.type == "png") then
+                    pack.items[#pack.items + 1] = { id = it.id, name = type(it.name) == "string" and it.name:gsub("%c", " "):sub(1, 60) or "",
+                        type = it.type, w = w, h = h }
+                end
+            end
+            out.packs[#out.packs + 1] = pack
+        end
+    end
+    return out
+end
+
+--- The packs downloaded to this Kindle: { packs = { … } } (never nil).
+function Stickers.installed()
+    if Stickers._installed then return Stickers._installed end
+    local f = io.open(Stickers.packDir() .. "/packs.json", "rb")
+    local text = f and f:read("*a")
+    if f then f:close() end
+    local ok, data = pcall(JSON.decode, text or "")
+    Stickers._installed = ok and Stickers.parsePacks(data) or { packs = {} }
+    return Stickers._installed
+end
+
+local function fileOf(item) return Stickers.packDir() .. "/files/" .. item.id .. "." .. item.type end
+
+--- Writes the list of downloaded packs, and removes pictures no pack has any more.
+function Stickers.setInstalled(list)
+    local dir = Stickers.packDir()
+    local out = { version = 1, rev = list.rev, packs = JSON.list({}) }
+    local used = {}
+    for _i, p in ipairs(list.packs or {}) do
+        local items = JSON.list({})
+        for _k, it in ipairs(p.items) do
+            items[#items + 1] = { id = it.id, name = it.name, type = it.type, w = it.w, h = it.h }
+            used[it.id .. "." .. it.type] = true
+        end
+        out.packs[#out.packs + 1] = { slug = p.slug, name = p.name, tint = p.tint, edge = p.edge, items = items }
+    end
+    local f = io.open(dir .. "/packs.json.part", "wb")
+    if not f then return false end
+    f:write(JSON.encode(out))
+    f:close()
+    os.rename(dir .. "/packs.json.part", dir .. "/packs.json")
+    for name in lfs.dir(dir .. "/files") do
+        if name ~= "." and name ~= ".." and not used[name] then os.remove(dir .. "/files/" .. name) end
+    end
+    Stickers._installed, Stickers._packs = nil, nil
+    return true
+end
+
+--- The downloaded packs as categories like the Kid Pix ones: { { slug ("gz-…"),
+--- pack (its own slug), name, tint, edge, items = { { name, id, type, file, w, h, slug, pack_path } } } }.
+function Stickers.packs()
+    if Stickers._packs then return Stickers._packs end
+    local out = {}
+    for _i, pk in ipairs(Stickers.installed().packs) do
+        local slug = "gz-" .. pk.slug
+        local cat = { slug = slug, pack = pk.slug, name = pk.name, tint = hexColour(pk.tint), edge = hexColour(pk.edge), items = {} }
+        for _n, it in ipairs(pk.items) do
+            cat.items[#cat.items + 1] = { name = it.name, id = it.id, type = it.type, file = slug .. "/" .. it.id .. "." .. it.type,
+                w = it.w, h = it.h, slug = slug, pack_path = fileOf(it) }
+        end
+        out[#out + 1] = cat
+    end
+    Stickers._packs = out
+    return out
+end
+
+--- Whether pack `pack` (from a list of packs) is on this Kindle as it is there:
+--- "same", "changed" (another name, or other stickers or another order), or nil (not here).
+function Stickers.packState(pack)
+    for _i, p in ipairs(Stickers.installed().packs) do
+        if p.slug == pack.slug then
+            if p.name ~= pack.name or #p.items ~= #pack.items then return "changed" end
+            for k, it in ipairs(pack.items) do
+                if p.items[k].id ~= it.id or p.items[k].name ~= it.name then return "changed" end
+            end
+            return "same"
+        end
+    end
+end
+
 --- The list kept on the Kindle (from the last time it was fetched), or nil.
 function Stickers.index()
     local f = io.open(Stickers.dir() .. "/index.json", "rb")
@@ -98,7 +289,7 @@ end
 
 --- A sticker's picture on the Kindle (its SVG's path), or nil when it isn't there yet.
 function Stickers.path(item)
-    local p = Stickers.dir() .. "/" .. item.here
+    local p = item.pack_path or (Stickers.dir() .. "/" .. item.here)
     return lfs.attributes(p, "mode") == "file" and p or nil
 end
 
@@ -134,11 +325,16 @@ function Stickers.fetchIndex(server)
     local text = table.concat(parts)
     if over then return nil, "too_big" end
     if type(code) ~= "number" then return nil, "unreachable" end
-    if code == 404 then return nil, "no_stickers" end -- (a Memos without the fork's sticker pictures)
+    -- a Memos without the fork's sticker pictures: no such file, or (upstream Memos) its web app's page in the file's place
+    if code == 404 or (code == 200 and text:match("^%s*<")) then
+        Stickers.setKidpix(server, false)
+        return nil, "no_stickers"
+    end
     if code ~= 200 then return nil, "http_" .. code end
     local ok, data = pcall(JSON.decode, type(text) == "string" and text or "")
     local index = ok and Stickers.parseIndex(data) or nil
     if not index then return nil, "bad_index" end
+    Stickers.setKidpix(server, true)
     local f = io.open(Stickers.dir() .. "/index.json", "wb")
     if f then f:write(text); f:close() end
     Log.info("stickers: the list,", #index.categories, "categories")
@@ -182,24 +378,114 @@ function Stickers.fetchCategory(server, cat)
     return n, err
 end
 
---- Sticker `item` at size `k` (Stickers.SIZES' index): its width and height in
---- the drawing's units (the drawing's units are Memos' pixels: a sticker at 1x
---- is as big as Kid Pix put it down).
-function Stickers.size(item, k)
-    local f = Stickers.SIZES[k] or Stickers.SIZES[Stickers.DEFAULT_SIZE]
-    return item.w * f, item.h * f
+---------------------------------------------------------------- downloading packs
+
+--- How packs are fetched from GZreader's site: fetch(path, max) -> HTTP code
+--- (nil: no answer), the body, whether it was too big. `path`: "index.json" or "files/<id>.<type>".
+function Stickers.siteFetcher()
+    local base = Stickers.site()
+    return function(path, max)
+        local parts = {}
+        local code, over = get(base .. "/" .. path, ltn12.sink.table(parts), max)
+        return code, table.concat(parts), over
+    end
 end
 
---- Sticker `item` drawn from its SVG `w` x `h` pixels (its shape kept,
---- centred): a BlitBuffer (RGB with a clear ground), or nil.
+--- The packs there are to download: the checked list, or nil, err.
+--- (In a background process or with Wi-Fi up: it waits for the answer.)
+function Stickers.fetchPacks(fetch)
+    local code, text, over = fetch("index.json", Stickers.MAX_CATALOGUE_BYTES)
+    if over then return nil, "too_big" end
+    if type(code) ~= "number" then return nil, "unreachable" end
+    if code ~= 200 then return nil, "http_" .. code end
+    local ok, data = pcall(JSON.decode, type(text) == "string" and text or "")
+    local list = ok and Stickers.parsePacks(data) or nil
+    if not list then return nil, "bad_list" end
+    return list
+end
+
+--- Whether `data` is a picture of kind `kind` (svg, png) by its first bytes.
+function Stickers.looksLike(kind, data)
+    if type(data) ~= "string" then return false end
+    if kind == "png" then return data:sub(1, 8) == "\137PNG\r\n\26\n" end
+    return data:match("^%s*<svg[%s>]") ~= nil or (data:match("^%s*<%?xml") ~= nil and data:find("<svg", 1, true) ~= nil)
+end
+
+--- Fetches a pack's sticker `item` unless it's here: kept only when it's a
+--- picture of its kind and its SHA-256 starts with its id. Returns true, or false, err.
+function Stickers.fetchFile(fetch, item)
+    local path = fileOf(item)
+    if lfs.attributes(path, "mode") == "file" then return true end
+    local code, data, over = fetch("files/" .. item.id .. "." .. item.type, Stickers.MAX_FILE_BYTES)
+    if over then return false, "too_big" end
+    if type(code) ~= "number" then return false, "unreachable" end
+    if code ~= 200 then return false, "http_" .. code end
+    if not Stickers.looksLike(item.type, data) then return false, "not_a_picture" end
+    local ok, sum = pcall(function() local S = require("gzreader_spake"); return S.hex(S.sha256(data)) end)
+    if not ok or sum:sub(1, 16) ~= item.id then return false, "not_the_file" end
+    local fh = io.open(path .. ".part", "wb")
+    if not fh then return false, "write" end
+    fh:write(data)
+    fh:close()
+    os.rename(path .. ".part", path)
+    return true
+end
+
+--- Downloads `pack` (one of a fetched list's): its pictures that aren't here
+--- yet, then it's among this Kindle's packs (in its old place when it was
+--- here before). Returns true, or false, err (nothing changed then).
+function Stickers.install(fetch, pack)
+    for _i, it in ipairs(pack.items) do
+        local ok, err = Stickers.fetchFile(fetch, it)
+        if not ok then
+            Log.info("stickers: pack", pack.slug, "not downloaded:", err)
+            return false, err
+        end
+    end
+    local packs, placed = {}, false
+    for _i, p in ipairs(Stickers.installed().packs) do
+        if p.slug == pack.slug then packs[#packs + 1] = pack; placed = true else packs[#packs + 1] = p end
+    end
+    if not placed then packs[#packs + 1] = pack end
+    if not Stickers.setInstalled({ packs = packs }) then return false, "write" end
+    Log.info("stickers: pack", pack.slug, "downloaded,", #pack.items, "stickers")
+    return true
+end
+
+--- Takes pack `slug` off this Kindle (its pictures too, unless another pack has them).
+function Stickers.remove(slug)
+    local packs = {}
+    for _i, p in ipairs(Stickers.installed().packs) do
+        if p.slug ~= slug then packs[#packs + 1] = p end
+    end
+    Log.info("stickers: pack", slug, "removed")
+    return Stickers.setInstalled({ packs = packs })
+end
+
+--- Sticker `item` as a tap puts it down: its width and height in the
+--- drawing's units (the drawing's units are Memos' pixels: a sticker at 1x
+--- is as big as Kid Pix put it down).
+function Stickers.size(item)
+    return item.w * Stickers.SIZE, item.h * Stickers.SIZE
+end
+
+--- Sticker `item` drawn from its SVG (or its PNG) to fit `w` x `h` pixels (its
+--- shape kept): a BlitBuffer with a clear ground, or nil.
 function Stickers.render(item, w, h)
     local p = Stickers.path(item)
     if not p then return nil end
+    w, h = math.max(1, math.floor(w + 0.5)), math.max(1, math.floor(h + 0.5))
     local ok, bb = pcall(function()
-        return require("ui/renderimage"):renderSVGImageFile(p, math.max(1, math.floor(w + 0.5)), math.max(1, math.floor(h + 0.5)))
+        local RenderImage = require("ui/renderimage")
+        if item.type == "png" then
+            -- (a PNG: scaled to fit, its shape kept)
+            local k = math.min(w / item.w, h / item.h)
+            return RenderImage:renderImageFile(p, false, math.max(1, math.floor(item.w * k + 0.5)), math.max(1, math.floor(item.h * k + 0.5)))
+        end
+        return RenderImage:renderSVGImageFile(p, w, h)
     end)
     if not ok or not bb then
-        Log.warn("stickers: couldn't draw", item.here, ok and "" or tostring(bb))
+        Log.warn("stickers: couldn't draw", item.here or item.file, ok and "" or tostring(bb))
         return nil
     end
     return bb
@@ -223,22 +509,31 @@ function Stickers.dataURL(item, w, h)
     return "data:image/png;base64," .. require("gzreader_b64").encode(data)
 end
 
---- The sticker and size last used (kept for next time): { slug, n }, size.
+--- The sticker last used (kept for next time): { slug, n }, or nil.
+--- (`n`: a Kid Pix sticker's number, a pack's sticker's id.)
 function Stickers.last()
     local s = G_reader_settings and G_reader_settings:readSetting("gzreader_drawing_sticker")
-    local size = G_reader_settings and G_reader_settings:readSetting("gzreader_drawing_sticker_size")
-    return type(s) == "table" and safe(s.slug) and tonumber(s.n) and s or nil, Stickers.SIZES[tonumber(size)] and tonumber(size) or Stickers.DEFAULT_SIZE
+    local good = type(s) == "table" and safe(s.slug) and (tonumber(s.n) or (type(s.n) == "string" and s.n:match("^[0-9a-f]+$")))
+    return good and s or nil
 end
 
---- The sticker `slug`/`n` (0-based, as the fork's files) in `index`, or nil.
+--- The sticker `slug`/`n` in this Kindle's packs (n: its id) or in Kid Pix's
+--- `index` (n: 0-based, as the fork's files), or nil.
 function Stickers.find(index, slug, n)
+    for _i, c in ipairs(Stickers.packs()) do
+        if c.slug == slug then
+            for _k, it in ipairs(c.items) do if it.id == n then return it, c end end
+            return nil
+        end
+    end
     for _i, c in ipairs(index and index.categories or {}) do
         if c.slug == slug then return c.items[(tonumber(n) or -1) + 1], c end
     end
 end
 
---- The number of a sticker in its category (0-based, as its file).
-function Stickers.number(item) return tonumber(item.file:match("/(%d+)%.svgz$")) end
+--- What a sticker is found again by in its category: a pack's sticker's id,
+--- a Kid Pix one's number (0-based, as its file).
+function Stickers.number(item) return item.id or tonumber(item.file:match("/(%d+)%.svgz$")) end
 
 --- Why fetching failed, in words.
 function Stickers.why(err)
@@ -246,6 +541,8 @@ function Stickers.why(err)
     if err == "no_server" then return _("Stickers come from your Memos server: sign in to Memos first (Settings → Accounts and services → Memos).") end
     if err == "no_stickers" then return _("Your Memos server has no stickers. They come with the Memos fork's Kid Pix stickers (sticker pictures from November 2026 on).") end
     if err == "unreachable" then return _("Couldn't reach your Memos server for the stickers.") end
+    if err == "packs_unreachable" then return _("Couldn't reach GZreader's sticker packs. Check the Wi-Fi and try again.") end
+    if err == "not_the_file" or err == "not_a_picture" then return _("A sticker didn't arrive as it should have, so the pack wasn't kept. Try again.") end
     if err == "no_gzip" then return _("This Kindle can't unpack the stickers (no zlib).") end
     return _("Couldn't fetch the stickers.") .. " (" .. tostring(err) .. ")"
 end
