@@ -114,7 +114,8 @@ def main():
         page.wait_for_selector("#stickers .cell")
         packs, rev0, index = served()
         check(tabs() == ["Whimsy", "Neon dream", "Planner", "Kid Pix", "+ New pack"] and len(names()) == 21 and names()[:3] == ["Rainbow", "Sun", "Cloud"]
-              and page.inner_text("#stickers h1") == "Stickers" and page.locator("header .tab.on").inner_text().strip() == "Stickers",
+              and page.inner_text("#stickers h1") == "Stickers" and page.locator("header .tab.on").inner_text().strip() == "Notes"
+              and page.locator(".subtab.on").inner_text().strip() == "Stickers" and page.locator(".subtab").count() == 2,
               "the page: the Kindle's sticker window, a tab a pack (GZreader's three), Kid Pix, + New pack; Whimsy's 21 stickers")
         check([(name, len(items)) for name, items in packs] == [("Whimsy", 21), ("Neon dream", 15), ("Planner", 17)],
               "…and a device is served the same packs")
