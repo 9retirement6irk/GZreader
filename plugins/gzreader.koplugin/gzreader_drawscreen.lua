@@ -3447,7 +3447,6 @@ end
 
 --- Asks before taking page `i` off the note (⋮ → Delete page…).
 function DrawScreen:askDeletePage(i)
-    local ButtonDialog = require("ui/widget/buttondialog")
     local dialog
     dialog = ButtonDialog:new{ title = T(_("Delete page %1?"), i), buttons = {
         { { text = _("Delete the page"), align = "left", callback = function()
