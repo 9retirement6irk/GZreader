@@ -120,8 +120,8 @@ print("== pen mode on for ink, off before anything else")
     local old = { isKindle = function() return true end, isMTK = function() return false end, input = { pen_slot = 4 } }
     check(PenMode.capable(scribe) and PenMode.supported(scribe) and not PenMode.capable(pw) and not PenMode.capable(old) and not PenMode.capable(nil),
         "a Kindle with the MTK display driver and a pen (the Scribe): yes; one without a pen, or another driver: no")
-    G_reader_settings = { isFalse = function(_s, k) return k == PenMode.SETTING end }
-    check(PenMode.capable(scribe) and not PenMode.supported(scribe), "turned off by hand: not used")
+    G_reader_settings = { isFalse = function() return true end }
+    check(PenMode.SETTING == nil and PenMode.supported(scribe), "no setting turns it off: always used where it can be")
     G_reader_settings = nil
     check(PenMode.IOCTL == 0x4004464C and PenMode.ON == 1 and PenMode.OFF == 0, "the driver's call: _IOW('F', 0x4C, uint32_t), 1 on, 0 off (FBInk's MXCFB_SET_STYLUS_MODE)")
 end)()

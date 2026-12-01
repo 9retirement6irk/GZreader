@@ -29,8 +29,8 @@ So, while the drawing screen is open (`PenMode.hook`):
   and does what it left for later (a highlighter's grey, Undo waking up).
 
 If the driver refuses the ioctl (another Kindle, an older firmware), pen
-mode is off for good and ink is shown as before. `PenMode.SETTING` (false)
-turns it off by hand.
+mode is off for good and ink is shown as before. There's no setting: on a
+pen Kindle that has it, it's always used (the owner, 2026-12-01).
 
 `PenMode.split` (which updates to send for a run of ink) is pure and tested;
 `send`, `wait`, `sleep` and `now` can be stood in for.
@@ -47,7 +47,6 @@ local PenMode = {
     QUIET = 0.3,
     --- An ordinary update sent longer ago than this has finished: not waited for.
     RECENT = 1.5,
-    SETTING = "gzreader_drawing_pen_mode",
     --- For the log: a wait's length is counted under 50 ms, 50–150, 150–300 or 300 ms and more…
     BINS = { 0.05, 0.15, 0.3 },
     --- …and one this long or longer is written as it happens,
@@ -105,11 +104,9 @@ function PenMode.capable(device)
     return ok and yes == true
 end
 
---- …with pen mode not turned off by hand, and not refused by the driver.
+--- …and not refused by the driver.
 function PenMode.supported(device)
     if PenMode.failed then return false end
-    local ok, off = pcall(function() return G_reader_settings ~= nil and G_reader_settings:isFalse(PenMode.SETTING) end)
-    if ok and off then return false end
     return PenMode.capable(device)
 end
 

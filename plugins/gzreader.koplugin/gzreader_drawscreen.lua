@@ -707,10 +707,7 @@ function DrawScreen:flyoutRows(which)
         if self.has_pen then
             rows[#rows + 1] = { id = "shortcut", row = true,
                 label = T(_("Stylus shortcut: %1"), DrawScreen.SHORTCUT_NAMES[DrawScreen.shortcut()] or DrawScreen.shortcut()) }
-            -- (the Scribe: the display's own pen mode, on unless turned off here)
-            if require("gzreader_penmode").capable(Device) then
-                rows[#rows + 1] = { id = "penmode", row = true, switch = self.pen_fast == true, label = _("Fast ink (Kindle pen mode)") }
-            end
+            -- (the Scribe's own pen mode, fast ink: always on where the display has it, no switch)
         end
     elseif which == "options" then
         -- (only what has no button of its own: a new page is the page buttons' +, Erase page is beside
@@ -3326,20 +3323,6 @@ function DrawScreen:use(t)
         self:selectionToText()
     elseif t.id == "more" or t.id == "options" then self:setFlyout(self.flyout ~= t.id and t.id or nil)
     elseif t.id == "shortcut" then self:nextShortcut(); self:setFlyout("more")
-    elseif t.id == "penmode" then
-        local PenMode = require("gzreader_penmode")
-        local on = not self.pen_fast
-        keep(PenMode.SETTING, on)
-        if on then
-            PenMode.failed = nil -- (asked for again: tried again)
-            self.pen_fast = PenMode.supported(Device)
-            if self.pen_fast then PenMode.hook(Screen, UIManager) end
-        else
-            self.pen_fast = false
-            PenMode.unhook()
-        end
-        Log.info("drawing: the Kindle's pen mode", self.pen_fast and "on" or "off")
-        self:setFlyout("more")
     elseif t.id == "undo" or t.id == "redo" then
         local changed, area
         if t.id == "undo" then changed, area = sk:undo() else changed, area = sk:redo() end
