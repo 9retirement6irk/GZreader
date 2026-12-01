@@ -59,6 +59,13 @@ local Desk = {
     },
 }
 
+--- ZenOS's Home (its page's functions), or nil.
+local function home_api()
+    local zen = rawget(_G, "__ZEN_UI_PLUGIN")
+    local ok, home = pcall(function() return require("common/shared_state").get(zen, "home") end)
+    return ok and type(home) == "table" and home or nil
+end
+
 function Desk.enabled()
     local gs = rawget(_G, "G_reader_settings")
     return gs ~= nil and gs:isTrue(Desk.SETTING)
@@ -70,12 +77,16 @@ function Desk.set(on)
     if not gs then return false end
     if on then gs:makeTrue(Desk.SETTING) else gs:makeFalse(Desk.SETTING) end
     Log.info("home: as a desk", on and "on" or "off")
-    pcall(function()
-        local Home = require("modules/filebrowser/patches/home_page")
+    -- (Home's rows are chosen when its page is made: a new page)
+    local ok, err = pcall(function()
+        local Home = home_api()
+        if not Home then return end
+        local was_open = type(Home.isActive) == "function" and Home.isActive() or type(Home.getActivePage) == "function" and Home.getActivePage() ~= nil
         if Home.closeAll then Home.closeAll() end
         local open = rawget(_G, "__ZEN_UI_NAVBAR_OPEN_TAB")
-        if open then open("home") end
+        if was_open and open then open("home") end
     end)
+    if not ok then Log.warn("home desk: Home not made again:", tostring(err)) end
     return on == true
 end
 
@@ -597,7 +608,7 @@ function Page:paintTo(bb, x, y)
             self.asked = true
             Log.info("home desk: the day's files changed; drawn again")
             require("ui/uimanager"):nextTick(function()
-                local ok, res = pcall(function() return require("modules/filebrowser/patches/home_page").rebuildActive() end)
+                local ok, res = pcall(function() local Home = home_api(); return Home and Home.rebuildActive() end)
                 if not ok or res ~= true then Log.warn("home desk: not drawn again:", tostring(res)) end
             end)
         end
