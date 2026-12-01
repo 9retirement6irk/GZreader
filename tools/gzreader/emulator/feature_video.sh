@@ -73,7 +73,7 @@ portal -o /dev/null --data-urlencode username=will --data-urlencode 'password=a 
 portal -o /dev/null --data-urlencode "csrf=$(csrf)" --data-urlencode username=maya --data-urlencode display_name=Maya $HUB/people/add
 MAYA=$(python3 - "$DATA" <<'EOF'
 import sqlite3, sys, glob, os
-db = sqlite3.connect(glob.glob(os.path.join(sys.argv[1], "*.sqlite*"))[0])
+db = sqlite3.connect(os.path.join(sys.argv[1], "hub.sqlite3"))
 print(db.execute("SELECT id FROM users WHERE username = 'maya'").fetchone()[0])
 EOF
 )
@@ -83,7 +83,7 @@ echo "hub $HUB: codes $ME / $MAYA_CODE"
 echo "$DATA" > "$OUT/hub-data-dir"
 sleep 2
 
-GZ_EMU_VIDEO=1 GZ_DEMO_PICTURES="$PICS" GZ_SHOTS_LIB="$LIB" GZ_DEMO_ONLY="$ONLY" GZ_HUB=$HUB GZ_HUB_CODE_ME=$ME GZ_HUB_CODE_MAYA=$MAYA_CODE \
+GZ_EMU_VIDEO=1 GZ_DEMO_PICTURES="$PICS" GZ_SHOTS_LIB="$LIB" GZ_DEMO_ONLY="$ONLY" GZ_HUB=$HUB GZ_HUB_CODE_ME=$ME GZ_HUB_CODE_MAYA=$MAYA_CODE GZ_HUB_MAYA_ID=$MAYA \
     GZ_EMU_TREE="$TREE" GZ_EMU_MODEL=scribecs EMU_TIMEOUT=${EMU_TIMEOUT:-3600} \
     bash "$HERE/run.sh" "$HERE/feature_video.lua" "$OUT/run" > "$OUT/tour.txt" 2>&1
 echo "frames: $(ls "$OUT/run/video" 2>/dev/null | grep -c png)"

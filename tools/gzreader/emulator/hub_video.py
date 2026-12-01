@@ -79,6 +79,10 @@ with sync_playwright() as play:
         page.wait_for_timeout(800)
         shot(page, 1.5)
     event("hold", 4)
+    if not page.locator("#vault-pop").count():
+        page.click("#vault-padlock")
+        page.wait_for_timeout(500)
+        shot(page, 1.0)
     give = page.locator("[data-give]")
     if give.count():
         event("caption", "A new Kindle asks for the key; you check its key name matches, and hand it over")
