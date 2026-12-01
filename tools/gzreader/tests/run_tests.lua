@@ -22457,6 +22457,101 @@ print("The device hub: joining with a code, checking in, the name and the update
         Stickers._installed, Stickers._packs = nil, nil
     end)()
 
+    -- the hub's paper packs (its Papers page): a joined device downloads the ones it wants from the hub, and those are kept as the hub has them
+    ;(function()
+        local PaperPacks = require("gzreader_paperpacks")
+        local NP = require("gzreader_notepaper")
+        local lfs = require("libs/libkoreader-lfs")
+        local store = PaperPacks.store
+        os.execute("rm -rf '" .. store:dir() .. "'")
+        store:forget()
+        PaperPacks._groups = nil
+        plugin.store.hub.papers_rev = nil
+        local function checkIn() local r; Hub.checkin(plugin, { force = true }, function(o) r = o end); return r end
+        local function edit(where, what)
+            return portal("-H 'X-CSRF-Token: " .. csrf() .. "' -H 'Content-Type: application/json' -d '" .. what .. "' " .. SERVER .. where)
+        end
+        local function packNames()
+            local out = {}
+            for _i, g in ipairs(PaperPacks.groups()) do out[#out + 1] = g.label .. ":" .. #g.items end
+            return table.concat(out, ",")
+        end
+        local function offered()
+            local list = store:fetchList(PaperPacks.fetcher(plugin))
+            local out, by = {}, {}
+            for _i, p in ipairs(list and list.packs or {}) do out[#out + 1] = p.name .. ":" .. #p.items .. ":" .. (store:state(p) or "nil"); by[p.slug] = p end
+            return table.concat(out, ","), by
+        end
+        local syncs, real_sync = 0, store.syncFrom
+        store.syncFrom = function(...) syncs = syncs + 1; return real_sync(...) end
+        local okc = checkIn()
+        local state = json.decode(portal(SERVER .. "/papers/data"))
+        check(okc and PaperPacks.fromHub(plugin) and syncs == 1 and packNames() == "" and plugin.store.hub.papers_rev == state.rev,
+            "paper packs: joined to a hub: a check-in downloads no pack by itself (the hub's version is noted)")
+        local on_offer, by = offered()
+        check(on_offer == "Grids and guides:7:nil,Music:6:nil,Paper games:5:nil,Work:6:nil,School:5:nil",
+            "paper packs: + Packs on a hub's device lists the hub's packs (GZreader's five, which a new hub starts with): " .. on_offer)
+        check(store:install(PaperPacks.fetcher(plugin), by["grids"]) and store:install(PaperPacks.fetcher(plugin), by["music"]) and packNames() == "Grids and guides:7,Music:6"
+            and PaperPacks.groups()[1].items[1].tile ~= nil,
+            "paper packs: two downloaded from the hub: their pages and tiles are on the device")
+        checkIn()
+        check(syncs == 1, "…a check-in when nothing changed at the hub fetches nothing")
+        -- the manager: a pack of the family's own backgrounds, a page taken out of Grids, Music removed
+        local made = json.decode(edit("/papers/pack/add", '{"name":"Our family"}')).made
+        local up = portal("-H 'X-CSRF-Token: " .. csrf() .. "' -H 'Content-Type: application/octet-stream' --data-binary @'" .. PLUGIN .. "/notepaper/college.png' '"
+            .. SERVER .. "/papers/upload?pack=" .. made .. "&file=beach_day.png'")
+        state = json.decode(up)
+        local music_id, second
+        for _i, p in ipairs(state.packs) do
+            if p.slug == "grids" then second = p.items[2].id end
+            if p.slug == "music" then music_id = p.id end
+        end
+        local gone = PaperPacks.groups()[1].items[2]
+        edit("/papers/remove", '{"picture":' .. second .. "}")
+        state = json.decode(edit("/papers/pack/remove", '{"pack":' .. music_id .. "}"))
+        checkIn()
+        check(syncs == 2 and packNames() == "Grids and guides:6" and plugin.store.hub.papers_rev == state.rev and lfs.attributes(gone.path, "mode") == nil
+            and (gone.tile == nil or lfs.attributes(gone.tile, "mode") == nil) and NP.get(gone.id) == nil,
+            "paper packs: the next check-in: the downloaded packs are as the manager left them (a page fewer in Grids; Music, removed at the hub, is gone)")
+        on_offer, by = offered()
+        check(on_offer == "Grids and guides:6:same,Paper games:5:nil,Work:6:nil,School:5:nil,Our family:1:nil",
+            "…the hub's new pack isn't downloaded by itself: it waits in + Packs (" .. on_offer .. ")")
+        check(store:install(PaperPacks.fetcher(plugin), by["our-family"]) and packNames() == "Grids and guides:6,Our family:1", "paper packs: the new pack downloaded from + Packs")
+        local ours = PaperPacks.groups()[2].items[1]
+        local fh = io.open(ours.path, "rb")
+        local bytes = fh and fh:read("*a") or ""
+        if fh then fh:close() end
+        local ch = io.open(PLUGIN .. "/notepaper/college.png", "rb")
+        local want = ch:read("*a")
+        ch:close()
+        check(ours.label == "Beach day" and ours.w == 1113 and ours.h == 1440 and bytes == want and ours.tile == nil and NP.get(ours.id) == ours,
+            "…your own background is on the device as it was uploaded, named from its file, a paper like the others")
+        store:remove("grids")
+        edit("/papers/pack/rename", '{"pack":' .. made .. ',"name":"Family"}')
+        checkIn()
+        check(packNames() == "Family:1", "paper packs: a pack removed on the device isn't brought back by the hub; a rename at the hub arrives")
+        -- the hub not reached: the packs stay, and it's tried again at the next check-in
+        local hst = plugin.store.hub
+        local real_server = hst.server
+        hst.papers_rev = 0
+        hst.server = "http://127.0.0.1:1"
+        local told_ok, told_err
+        PaperPacks.syncHub(plugin, function(o, why_not) told_ok, told_err = o, why_not end)
+        hst.server = real_server
+        check(told_ok == false and told_err == "unreachable" and hst.papers_rev == 0 and packNames() == "Family:1",
+            "paper packs: the hub not reached: the packs here stay; the version isn't taken as seen")
+        checkIn()
+        state = json.decode(portal(SERVER .. "/papers/data"))
+        check(hst.papers_rev == state.rev, "…and the next check-in asks again")
+        local dl = hubLog()
+        check(dl:find("papers: up to date with the hub, 1 packs here", 1, true) ~= nil and not dl:find("Family", 1, true) and not dl:find("beach", 1, true),
+            "the device's log says the paper packs are up to date with the hub: no pack or file names")
+        store.syncFrom = real_sync
+        os.execute("rm -rf '" .. store:dir() .. "'")
+        store:forget()
+        PaperPacks._groups = nil
+    end)()
+
     -- taken out at the hub: the device notices and forgets it
     act(hs.id, "remove")
     Hub.checkin(plugin, { force = true }, function(o, w) done, why = o, w end)

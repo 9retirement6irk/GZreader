@@ -559,6 +559,11 @@ function Hub.apply(plugin, answer, sent)
     if sk and tonumber(sk.rev) and tonumber(sk.rev) ~= st.stickers_rev then
         require("gzreader_stickers").syncHub(plugin)
     end
+    -- … and its paper packs (its Papers page), the same way
+    local pp = type(answer) == "table" and type(answer.papers) == "table" and answer.papers or nil
+    if pp and tonumber(pp.rev) and tonumber(pp.rev) ~= st.papers_rev then
+        require("gzreader_paperpacks").syncHub(plugin)
+    end
     -- sign-ins kept at the hub for this person: something newer than what this device has?
     local v = type(answer) == "table" and type(answer.vault) == "table" and answer.vault or nil
     if v and v.key == true and not st.vault_off and tonumber(v.rev) and tonumber(v.rev) ~= (type(st.vault) == "table" and st.vault.rev or nil) then

@@ -133,6 +133,16 @@ Managers have a **Stickers** page (the tab at the top). It shows the Kindle's ow
 
 A hub keeps up to 40 packs of up to 200 stickers each. On a Kindle the packs show in colour on colour screens; SVGs are drawn by KOReader's SVG reader, which knows shapes, paths and gradients but not text or filters, so a fancy SVG may look different there (a PNG always looks the same).
 
+
+## Papers: paper packs and your own backgrounds
+
+Managers have a **Papers** page (the tab beside Stickers). It holds the paper packs Kindles joined to the hub can download: more pages to draw and write on. A Kindle joined to the hub gets its paper packs from here, not from GZreader's site: when drawing, the Paper window's **+ Packs** tab lists the hub's packs, and each Kindle downloads only the ones wanted there. A downloaded pack is then kept as the hub has it, from the Kindle's next check-in; a pack removed at the hub is taken off the Kindles that had it (pages already drawn on its paper keep it).
+
+- **GZreader's own packs** (Grids and guides, Music, Paper games, Work, School) are put in when the hub first starts. After that they're packs like any other. If you remove one, **Put GZreader's packs back** adds it again as it comes.
+- **Your own backgrounds**: make a pack with **+ New pack**, then **Upload pages…** (or drop files on the sheet). Any photo or picture your browser can open works. It's made to fit in the browser before it's sent: a page's size (1113 × 1440), grey in a few shades so the file stays small. **Whole picture** keeps all of it with white edges; **Pale, to write over** fades it so ink shows on top; **In colour** keeps its colours for colour Kindles. A PNG that is a page's size already is kept exactly as it is.
+- **Rename** a page by clicking its name; remove it with the cross. **Reorder** by dragging a page to another place, drag it onto another pack's tab to move it there, and drag a tab to change the packs' order.
+- A page can be 700 kB at most (it goes into every drawing page drawn on it), 60 pages a pack, 40 packs.
+
 ## What the hub keeps
 
 - Accounts (a password only as a hash) and the household.

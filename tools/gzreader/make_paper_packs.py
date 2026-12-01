@@ -8,7 +8,8 @@ kept on the Kindle (gzreader_paperpacks.lua, gzreader_packs.lua).
 writes docs/papers/index.json (the packs: names, tab colours, each paper's id,
 name, size and its tile's id) and docs/papers/files/<id>.png, where <id> is
 the first 16 hex digits of the file's SHA-256 (a Kindle keeps a file only
-when that matches).
+when that matches). The same files go to hub/gzhub/paper_packs: a device hub
+starts its own paper library from them (hub/gzhub/pictures.py).
 
 A page is 1113 x 1440 (Memos' stored size for a letter page), drawn as the
 papers that come with GZreader are (make_notepaper.py: blue rules, grey
@@ -31,7 +32,8 @@ import make_notepaper as N  # noqa: E402
 from make_notepaper import W, H, LEFT, RIGHT, LINE, SOFT, RED, TEXT, WHITE, page, hline, vline, dashed, font  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-OUTS = [os.path.join(ROOT, "docs", "papers")]
+# (the site's copy, for Kindles without a hub; the hub image's copy, which a hub starts its own paper library from)
+OUTS = [os.path.join(ROOT, "docs", "papers"), os.path.join(ROOT, "hub", "gzhub", "paper_packs")]
 TOP, BOTTOM = 90, H - 70
 BOX = (140, 140, 140)
 TEAL, GREEN, PURPLE, YELLOW, ROSE = (168, 214, 214), (196, 222, 170), (200, 190, 228), (250, 232, 150), (244, 196, 206)
