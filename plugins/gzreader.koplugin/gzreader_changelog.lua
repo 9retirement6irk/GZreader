@@ -7,6 +7,12 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "Word search: circle a word with the pen to find it", text = "In the word search, a loop drawn round a word with the pen or a finger finds it, as you would circle it on paper: all of the word's letters must be inside the loop, and the loop must come back near where it began. Round two words it takes the longer one. Drawing along a word and tapping its first and last letters work as before." },
+        },
+    },
+    {
         version = "2026.11.30",
         changes = {
             { short = "Game board: Word Tiles, games with friends on your hub, a trophy cabinet", text = "A new game, Word Tiles: lay letter tiles to make words on a 15 by 15 board, against the computer or 2 to 4 people on your Device hub, each on their own device (the hub keeps the bag). Bingo and Mancala can be played with people on your hub too, and a friend can borrow your Kindle to play as your guest. Your online games and Friends are cards: invites to play, each friend with your wins against them, each game with a miniature board and the scores; several games at once, and a turn limit after which a turn can be skipped. Every game opens with one menu (Continue, Theme, New online game, New game vs computer). The achievements are a trophy cabinet with a With friends shelf, and the history a score card. Needs the hub updated." },

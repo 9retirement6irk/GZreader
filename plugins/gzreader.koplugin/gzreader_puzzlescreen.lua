@@ -36,6 +36,7 @@ local _ = require("gettext")
 local T = require("ffi/util").template
 
 local function P() return require("gzreader_puzzles") end
+local Log = require("gzreader_log")
 
 local Screen_ = {}
 
@@ -105,7 +106,7 @@ function Screen_.helpText(kind, touch, keyboard)
         return _("Left, Right: choose · Press: pick, then swap · Up, Down: another word")
     end
     if kind == "words" then
-        if touch then return _("Draw along a word to circle it, or tap its first letter, then its last.") end
+        if touch then return _("Draw along a word to circle it, or draw a loop round it, or tap its first letter, then its last.") end
         return _("5-way: move · Press on a word's first letter, then on its last")
     end
     if touch then return _("Tap or swipe the way to go.") end
@@ -202,6 +203,60 @@ function Screen_.snap(x1, y1, x2, y2, size)
         ex, ey = ex - sx * over, ey - sy * over
     end
     return math.max(1, math.min(size, ex)), math.max(1, math.min(size, ey))
+end
+
+--- Is the path `pts` ({ { x, y }, … }) a loop: drawn round something and
+--- brought back near where it began? Its ends are within `close` (0.45) of
+--- its bigger side of each other, and it's longer than once round half its box. Pure.
+function Screen_.isLoop(pts, close)
+    if type(pts) ~= "table" or #pts < 6 then return false end
+    local x0, y0, x1, y1 = math.huge, math.huge, -math.huge, -math.huge
+    local len = 0
+    for i, p in ipairs(pts) do
+        x0, y0, x1, y1 = math.min(x0, p[1]), math.min(y0, p[2]), math.max(x1, p[1]), math.max(y1, p[2])
+        if i > 1 then len = len + math.sqrt((p[1] - pts[i - 1][1]) ^ 2 + (p[2] - pts[i - 1][2]) ^ 2) end
+    end
+    local w, h = x1 - x0, y1 - y0
+    local big = math.max(w, h)
+    if big <= 0 then return false end
+    local a, b = pts[1], pts[#pts]
+    local gap = math.sqrt((a[1] - b[1]) ^ 2 + (a[2] - b[2]) ^ 2)
+    return gap <= big * (close or 0.45) and len >= (w + h) * 1.2
+end
+
+--- Is (x, y) inside the closed path `pts`? (Even-odd: a ray to the right.) Pure.
+function Screen_.insidePath(pts, x, y)
+    local inside = false
+    local j = #pts
+    for i = 1, #pts do
+        local xi, yi, xj, yj = pts[i][1], pts[i][2], pts[j][1], pts[j][2]
+        if (yi > y) ~= (yj > y) and x < (xj - xi) * (y - yi) / (yj - yi) + xi then inside = not inside end
+        j = i
+    end
+    return inside
+end
+
+--- The word a loop was drawn round (the pen's way of finding one): the index
+--- of the word whose letters' middles are all inside `pts` (page px), on the
+--- board `b` ({ x, y, cell }). Round several: the longest (two as long: none,
+--- it isn't clear which). nil when the path isn't a loop or holds no whole word. Pure.
+function Screen_.circledWord(pts, words, b)
+    if not Screen_.isLoop(pts) then return nil end
+    local best, best_len, tie
+    for n, w in ipairs(words or {}) do
+        local all = true
+        for k = 0, #w.word - 1 do
+            local cx = b.x + (w.x + w.dx * k - 0.5) * b.cell
+            local cy = b.y + (w.y + w.dy * k - 0.5) * b.cell
+            if not Screen_.insidePath(pts, cx, cy) then all = false; break end
+        end
+        if all then
+            if not best or #w.word > best_len then best, best_len, tie = n, #w.word, false
+            elseif #w.word == best_len then tie = true end
+        end
+    end
+    if tie then return nil end
+    return best
 end
 
 --- The points of a ring drawn round a row of squares, from the middle of the
@@ -1171,10 +1226,20 @@ local function pageClass()
         return true
     end
 
+    --- The most points kept of a stroke over the letters (a loop round a word is a few dozen).
+    Page.PATH_MAX = 600
     function Page:onPzPan(_arg, ges)
         if self.kind ~= "words" or not ges.start_pos then return false end
-        self.drag = { x1 = ges.start_pos.x - self.dimen.x, y1 = ges.start_pos.y - self.dimen.y, x2 = ges.pos.x - self.dimen.x, y2 = ges.pos.y - self.dimen.y }
-        return self:letterAt(self.drag.x1, self.drag.y1) ~= nil
+        local x1, y1 = ges.start_pos.x - self.dimen.x, ges.start_pos.y - self.dimen.y
+        local x2, y2 = ges.pos.x - self.dimen.x, ges.pos.y - self.dimen.y
+        -- (the way the finger or pen went, kept: a loop round a word finds it too)
+        local path = self.drag and self.drag.x1 == x1 and self.drag.y1 == y1 and self.drag.path or { { x1, y1 } }
+        if #path < Page.PATH_MAX then path[#path + 1] = { x2, y2 } end
+        self.drag = { x1 = x1, y1 = y1, x2 = x2, y2 = y2, path = path }
+        -- (a loop may begin beside the letters: the board and a letter's width around it)
+        local b = self.board
+        return self:letterAt(x1, y1) ~= nil
+            or (b ~= nil and x1 >= b.x - b.cell and x1 < b.x + b.w + b.cell and y1 >= b.y - b.cell and y1 < b.y + b.h + b.cell)
     end
     function Page:onPzHoldPan(arg, ges) return self:onPzPan(arg, ges) end
 
@@ -1182,7 +1247,30 @@ local function pageClass()
         local d = self.drag
         self.drag = nil
         if self.kind ~= "words" or not d then return false end
-        return self:circle(d.x1, d.y1, ges.pos and (ges.pos.x - self.dimen.x) or d.x2, ges.pos and (ges.pos.y - self.dimen.y) or d.y2)
+        local x2, y2 = ges.pos and (ges.pos.x - self.dimen.x) or d.x2, ges.pos and (ges.pos.y - self.dimen.y) or d.y2
+        if d.path then
+            d.path[#d.path + 1] = { x2, y2 }
+            if self:looped(d.path) then return true end
+        end
+        return self:circle(d.x1, d.y1, x2, y2)
+    end
+
+    --- A loop drawn round a word (the pen circles it, as on paper): the word is found.
+    --- Returns true when the path was a loop on the letters (it's then nothing else).
+    function Page:looped(path)
+        if self.kind ~= "words" or not self.board or not Screen_.isLoop(path) then return false end
+        if self.info.done then return true end
+        local Pz = P()
+        local n = Screen_.circledWord(path, self.ws.words, self.board)
+        self.wsel = nil
+        if n and Pz.wordFound(self.pz, n) then
+            self.note = nil
+            Log.info("puzzles: a word found by a loop drawn round it")
+        else
+            self.note = n and _("You've found that one already.") or _("Circle one word at a time, all of its letters inside the loop.")
+        end
+        self:changed()
+        return true
     end
     function Page:onPzHoldRelease(arg, ges) return self:onPzPanRelease(arg, ges) end
 
