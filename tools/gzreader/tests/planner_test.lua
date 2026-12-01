@@ -240,7 +240,7 @@ print("== single pages (gzreader_plannerpages.lua): the Tidy Stack kinds GZreade
         "paycheck-budget", "savings-tracker", "sinking-funds", "subscriptions", "30-day", "body-measurements", "cardio-log",
         "daily-wellness", "fitness-goals", "food-diary", "grocery-list", "meal-plan", "mood-tracker", "recipe", "self-care-menu",
         "sleep-tracker", "workout-plan", "weight-tracker", "workout-log", "year-in-pixels",
-        "sunny-day", "cosy-day", "garden-day", "washi-week", "weather-week", "bookshelf-week", "moon-month", "sticker-month",
+        "sunny-day", "cosy-day", "garden-day", "weather-week", "bookshelf-week", "moon-month", "sticker-month",
         "garden-month", "habit-garden", "reading-shelf", "water-glasses", "mood-garden" }
     local missing = {}
     for _i, id in ipairs(want) do if not Planner.BOOKS[id] then missing[#missing + 1] = id end end
@@ -285,9 +285,9 @@ print("== single pages (gzreader_plannerpages.lua): the Tidy Stack kinds GZreade
     check(where["tpl:priority-matrix"] == "paper/Lists" and where["tpl:goal-planner"] == "paper/Goals" and where["tpl:weekly-review"] == "paper/Reviews"
         and where["tpl:mind-map"] == "paper/Layouts" and where["cornell"] == "paper/Layouts",
         "Paper: the planning pages as Goals, Reviews and Lists; the notes pages in Layouts beside Cornell and Storyboard")
-    check(where["tpl:sunny-day"] == "plan/Day" and where["tpl:washi-week"] == "plan/Week" and where["tpl:moon-month"] == "plan/Month"
+    check(where["tpl:sunny-day"] == "plan/Day" and where["tpl:weather-week"] == "plan/Week" and where["tpl:washi-week"] == nil and where["tpl:moon-month"] == "plan/Month"
         and where["planner:year"] == "plan/Books" and where["planner:bullet-journal"] == "plan/Books",
-        "Planners: the playful pages beside the papers in Day, Week and Month; the books and the bullet journal in Books")
+        "Planners: the playful pages beside the papers in Day, Week and Month (no Washi week); the books and the bullet journal in Books")
     check(where["habit"] == "health/Habits" and where["tpl:habit-garden"] == "health/Habits" and where["tpl:reading-shelf"] == "health/Habits"
         and where["tpl:weight-tracker"] == "health/Body" and where["tpl:water-glasses"] == "health/Body" and where["tpl:30-day"] == "health/Fitness"
         and where["tpl:meal-plan"] == "health/Food" and where["tpl:mood-tracker"] == "health/Wellbeing" and where["tpl:year-in-pixels"] == "health/Wellbeing",
@@ -357,10 +357,10 @@ print("== single pages (gzreader_plannerpages.lua): the Tidy Stack kinds GZreade
     check(rt[1].id == "paper" and rt[1].groups[1].label == "Recent" and #rt[1].groups[1].items == 6
         and rt[1].groups[1].items[1].id == "tpl:moon-month" and rt[1].groups[2].label == "Lines",
         "…first in the Paper tab, before Lines; each still in its own group too")
-    saved.gzreader_paper_recent = { "planner:year", "no-such-paper", "dots" }
+    saved.gzreader_paper_recent = { "planner:year", "no-such-paper", "tpl:washi-week", "dots" }
     local rt2 = Notepaper.tabs({})
     check(rt2[1].groups[1].label == "Recent" and #rt2[1].groups[1].items == 1 and rt2[1].groups[1].items[1].id == "dots",
-        "…only papers that still exist (no planner books)")
+        "…only papers that still exist (no planner books, not the removed Washi week)")
     saved.gzreader_paper_recent = nil
     check(Notepaper.tabs({})[1].groups[1].label == "Lines", "…and no Recent before a paper has been chosen")
     G_reader_settings = kept_settings
@@ -371,8 +371,8 @@ print("== single pages (gzreader_plannerpages.lua): the Tidy Stack kinds GZreade
     end end end
     table.sort(playful)
     check(table.concat(playful, ",") == "tpl:bookshelf-week,tpl:cosy-day,tpl:garden-day,tpl:garden-month,tpl:habit-garden,tpl:mood-garden,"
-        .. "tpl:moon-month,tpl:reading-shelf,tpl:sticker-month,tpl:sunny-day,tpl:washi-week,tpl:water-glasses,tpl:weather-week" and #plain_marked == 0,
-        "the thirteen playful pages are marked (the daily, weekly and monthly papers beside them aren't)")
+        .. "tpl:moon-month,tpl:reading-shelf,tpl:sticker-month,tpl:sunny-day,tpl:water-glasses,tpl:weather-week" and #plain_marked == 0,
+        "the twelve playful pages are marked (the daily, weekly and monthly papers beside them aren't)")
     local dpsrc = io.open(PLUGIN .. "/gzreader_drawpages.lua"):read("*a")
     check(dpsrc:find("if item.playful then Pages.sparkle(canvas, m + side - S(6), m + S(6), S(13), colour) end", 1, true) ~= nil
         and dpsrc:find("local fill = colour and Blitbuffer.ColorRGB32(0xE8, 0x9A, 0x1C, 0xFF) or Blitbuffer.COLOR_BLACK", 1, true) ~= nil,

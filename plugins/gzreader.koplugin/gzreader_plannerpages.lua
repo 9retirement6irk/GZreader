@@ -1284,25 +1284,6 @@ end }
 
 -- ------------------------------------------------------------ whimsy: weeks
 
-page{ id = "washi-week", playful = true, label = _("Washi week"), tab = "plan", group = WEEK, colour = C.pink, draw = function(doc, _a, c)
-    local p = doc:page()
-    playHead(doc, p, _("Week"), _("Washi week"), c, function(x, y) D.sparkle(doc, p, x, y - 6, 6, C.amber) end,
-        function(x, y) D.sparkle(doc, p, x, y - 6, 6, C.teal) end)
-    local cs = { C.coral, C.amber, C.green, C.teal, C.blue, C.purple, C.pink }
-    local bw = (RR - M - GAP) / 2
-    local bh = (H - M - TOP - 3 * GAP) / 4
-    for i = 1, 8 do
-        local col, row = (i - 1) % 2, math.floor((i - 1) / 2)
-        local x, y = M + col * (bw + GAP), TOP + 6 + row * (bh + GAP)
-        local cc = cs[i] or c
-        doc:rect(p, x, y, bw, bh - 6, { stroke = tint(cc, 0.5), width = 0.7 })
-        D.tape(doc, p, x + 40, y, 64, 12, (i % 2 == 0) and 0.05 or -0.06, cc)
-        doc:text(p, x + 10, y + 4, i <= 7 and Planner.DAYS[i]:upper() or _("THIS WEEK'S SPARKLE"), { size = 6.8, bold = true, color = C.ink })
-        for r = 1, 4 do doc:line(p, x + 8, y + 12 + r * 19, x + bw - 8, y + 12 + r * 19, C.line, 0.4) end
-        if i == 8 then D.sprinkle(doc, p, x + bw - 50, y + 10, 40, bh - 30, 8, C.amber, 3) end
-    end
-end }
-
 page{ id = "weather-week", playful = true, label = _("Weather week"), tab = "plan", group = WEEK, colour = C.blue, draw = function(doc, _a, c)
     local p = doc:page()
     playHead(doc, p, _("Week"), _("Weather week"), c, function(x, y) D.cloud(doc, p, x - 14, y, 28, c, 0.35) end,
