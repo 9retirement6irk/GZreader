@@ -28,7 +28,6 @@ local function closeAbove()
         if w.name ~= "home" and w ~= fm() then pcall(function() UIM():close(w) end) end
     end
 end
-local function centre(d) return { d.x + math.floor(d.w / 2), d.y + math.floor(d.h / 2) } end
 local W, H
 local function pt(fx, fy) return { math.floor(W * fx), math.floor(H * fy) } end
 -- a tab on the tab bar along the foot, by its place (Home, Downloads, Catalog, Notes, Calendar, House…)
