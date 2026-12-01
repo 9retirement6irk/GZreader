@@ -152,6 +152,14 @@ nav.side a.on { margin-right: 0; background: var(--paper) !important; color: var
 .tools form { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; align-items: center; }
 .device h3 { display: flex; align-items: center; gap: 10px; margin: 0; font-family: var(--hand); font-weight: 400; font-size: 22px; }
 .device .facts { color: var(--soft); font-size: 14px; margin-top: 4px; }
+.device .look { padding: 0 7px; border: 1.5px solid var(--terra); border-radius: 5px; color: var(--terra); font-family: var(--serif); font-size: 12px; }
+.devrow.look small { color: var(--terra); }
+.health { margin: 10px 0 4px; display: grid; gap: 6px; max-width: 520px; }
+.meter { display: grid; grid-template-columns: 70px 1fr auto; gap: 10px; align-items: center; font-size: 14px; color: var(--soft); }
+.meter i { height: 10px; border-radius: 5px; background: var(--rule); overflow: hidden; } .meter b { display: block; height: 100%; background: var(--good); }
+.meter.low b { background: var(--terra); } .meter.low em { color: var(--terra); } .meter em { font-style: normal; }
+.problem { font-size: 14px; color: var(--soft); } .problem summary { cursor: pointer; } .problem.error summary { color: var(--terra); }
+.problem code { display: block; margin-top: 4px; padding: 6px 8px; background: rgba(0,0,0,.04); white-space: pre-wrap; word-break: break-word; font-size: 12px; }
 .locked { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 18px; border-radius: 8px; color: var(--soft); font-style: italic; }
 label.tick { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; margin: 0; min-height: 44px; padding: 6px 12px; text-transform: none; letter-spacing: 0;
   font-family: var(--hand); font-size: 19px; color: var(--ink); background: var(--paper); border: 1px solid var(--line); border-radius: 4px; }
@@ -336,16 +344,77 @@ def people_options(people, chosen=None):
                    for p in people)
 
 
+LOW_BATTERY = 15                 # % (not charging): the card says so
+LOW_STORAGE = 200 * 1024 * 1024  # bytes free
+QUIET_DAYS = 3                   # not seen for this long: the card says so
+
+
+def health_of(dev):
+    try:
+        got = json.loads(dev["health"] or "{}") if "health" in dev.keys() else {}
+    except (ValueError, TypeError):
+        got = {}
+    return got if isinstance(got, dict) else {}
+
+
+def needs_a_look(dev, now=None):
+    """What on a device's card wants a look: [short words], [] for nothing."""
+    now = now or time.time()
+    health, out = health_of(dev), []
+    if dev["battery"] is not None and dev["battery"] <= LOW_BATTERY and not dev["charging"]:
+        out.append("low battery")
+    if isinstance(health.get("free"), int) and health["free"] < LOW_STORAGE:
+        out.append("nearly full")
+    if dev["last_seen"] and now - dev["last_seen"] > QUIET_DAYS * 86400:
+        out.append("not seen for %d days" % ((now - dev["last_seen"]) // 86400))
+    return out
+
+
+def size_text(n):
+    for unit, size in (("GB", 1 << 30), ("MB", 1 << 20)):
+        if n >= size:
+            return ("%.1f %s" % (n / size, unit)).replace(".0 ", " ")
+    return "%d KB" % (n // 1024)
+
+
+def health_html(dev):
+    """The card's health: a meter for the battery and for storage, memory and firmware, and the last problem in its log."""
+    health, rows = health_of(dev), []
+    if dev["battery"] is not None:
+        low = dev["battery"] <= LOW_BATTERY and not dev["charging"]
+        rows.append('<div class="meter%s" title="Battery"><span>Battery</span><i><b style="width:%d%%"></b></i><em>%d%%%s</em></div>'
+                    % (" low" if low else "", max(0, min(100, dev["battery"])), dev["battery"], " · charging" if dev["charging"] else ""))
+    if isinstance(health.get("free"), int) and isinstance(health.get("total"), int) and health["total"] > 0:
+        used = max(0, min(100, 100 - health["free"] * 100 // health["total"]))
+        rows.append('<div class="meter%s" title="Storage"><span>Storage</span><i><b style="width:%d%%"></b></i><em>%s free of %s</em></div>'
+                    % (" low" if health["free"] < LOW_STORAGE else "", used, size_text(health["free"]), size_text(health["total"])))
+    facts = []
+    if isinstance(health.get("memory"), int):
+        facts.append("%d MB memory free" % health["memory"])
+    if health.get("firmware"):
+        facts.append("firmware " + health["firmware"])
+    if isinstance(health.get("uptime"), int):
+        facts.append("up " + ago(time.time() - health["uptime"]).replace(" ago", "").replace("just now", "a minute"))
+    problem = health.get("problem")
+    said = ""
+    if isinstance(problem, dict) and problem.get("text"):
+        said = ('<details class="problem %s"><summary>Last %s in its log, %s</summary><code>%s</code></details>'
+                % ("error" if problem.get("level") == "error" else "warning", "error" if problem.get("level") == "error" else "warning",
+                   escape(ago(problem.get("at"))), escape(problem["text"])))
+    if not rows and not facts and not said:
+        return ""
+    return '<div class="health" data-health>%s%s%s</div>' % ("".join(rows), ('<div class="facts">%s</div>' % escape(" · ".join(facts))) if facts else "", said)
+
+
 def device_card(config, dev, csrf, people=None):
     facts = [x for x in (dev["model"], ("GZreader " + dev["version"]) if dev["version"] else "") if x]
-    if dev["battery"] is not None:
-        facts.append("battery %d%%%s" % (dev["battery"], ", charging" if dev["charging"] else ""))
+    look = needs_a_look(dev)
     base = "%s/devices/%d" % (config.prefix, dev["id"])
     auto = bool(dev["auto_update"])
     key = dev.get("key")
     return (
-        '<div class="card device" id="device-%d"><h3>%s%s%s</h3>'
-        '<div class="facts">Last seen <time datetime="%s" title="%s">%s</time>%s</div><div class="facts">%s</div>'
+        '<div class="card device" id="device-%d"><h3>%s%s%s%s</h3>'
+        '<div class="facts">Last seen <time datetime="%s" title="%s">%s</time>%s</div>%s<div class="facts">%s</div>'
         '<div class="tools">'
         '<form method="post" action="%s/rename">%s<input type="text" name="name" value="%s" maxlength="60" aria-label="Device name" required><button class="plain">Rename</button></form>'
         '<form method="post" action="%s/auto-update">%s<input type="hidden" name="on" value="%s"><button class="plain">%s</button></form>'
@@ -353,8 +422,9 @@ def device_card(config, dev, csrf, people=None):
         '</div><div class="facts">Automatic updates: <strong>%s</strong></div></div>'
         % (dev["id"], icon("kindle"), escape(dev["name"]),
            (' <span class="dot %s" title="%s" data-key-device="%d"></span>' % (KEY_DOTS[key][0], escape(KEY_DOTS[key][1]), dev["id"])) if key in KEY_DOTS else "",
+           "".join(' <span class="look">%s</span>' % escape(word) for word in look),
            time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(dev["last_seen"])) if dev["last_seen"] else "", escape(stamp(dev["last_seen"])),
-           escape(ago(dev["last_seen"])), (" · " + escape(" · ".join(facts))) if facts else "", accounts_html(dev["accounts"]),
+           escape(ago(dev["last_seen"])), (" · " + escape(" · ".join(facts))) if facts else "", health_html(dev), accounts_html(dev["accounts"]),
            escape(base), hidden(csrf), escape(dev["name"]),
            escape(base), hidden(csrf), "0" if auto else "1", "Turn automatic updates off" if auto else "Turn automatic updates on",
            ('<form method="post" action="%s/move">%s<select name="person" aria-label="Whose device">%s</select><button class="plain">Move</button></form>'
@@ -399,8 +469,10 @@ def device_rows(config, entry):
     rows = []
     for dev in entry["devices"]:
         dot = KEY_DOTS.get(dev.get("key"), ("", ""))
+        look = needs_a_look(dev)
         rows.append(link(config, person["id"], "kindles", '%s<b>%s</b><small>%s</small><span class="dot %s" title="%s" data-key-device="%d"></span>'
-                         % (icon("kindle"), escape(dev["name"]), escape(ago(dev["last_seen"])), dot[0], escape(dot[1]), dev["id"]), "devrow"))
+                         % (icon("kindle"), escape(dev["name"]), escape(", ".join(look) if look else ago(dev["last_seen"])), dot[0], escape(dot[1]), dev["id"]),
+                         "devrow look" if look else "devrow"))
     return "".join(rows)
 
 

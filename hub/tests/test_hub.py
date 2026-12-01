@@ -391,10 +391,59 @@ class Devices(HubCase):
         self.assertEqual(got["device"], {"id": row["id"], "name": "Kitchen Kindle", "auto_update": False})
         self.assertAlmostEqual(got["time"], time.time(), delta=5)
         _s, text, _h = self.web.get("/")
-        for want in ("just now", "GZreader 2026.11.27", "battery 64%, charging", "Books: BookOrbit · will · books.example.com", "Photos: photos.example.com"):
+        for want in ("just now", "GZreader 2026.11.27", "<em>64% · charging</em>", "Books: BookOrbit · will · books.example.com", "Photos: photos.example.com"):
             self.assertIn(want, text)
         self.assertNotIn("SECRET-TOKEN", text)
         self.assertNotIn("SECRET-TOKEN", self.hub.db.one("SELECT accounts FROM devices")["accounts"])
+
+    def test_health_on_its_card(self):
+        """A check-in's `health`: storage, memory, firmware, uptime and the last problem in its log, shown on the card;
+        low battery, a nearly full Kindle and one not seen for days are marked; nothing else of what's sent is kept."""
+        _s, got = self.enrol()
+        token, dev = got["token"], got["device"]["id"]
+        kindle = Client(self.port)
+        status, _a = kindle.api("/api/v1/checkin", {"battery": 9, "charging": False, "health": {
+            "free": 150 * 1024 * 1024, "total": 3 * 1024 ** 3, "memory": 42, "firmware": "Kindle 5.16.2.1.1 (4612010043)", "uptime": 7200,
+            "problem": {"level": "warning", "text": "slow: a screen repaint took 7 s (7.2 s CPU, memory 95 MB)\x00", "ago": 600},
+            "token": "SECRET-TOKEN", "free_extra": "x"}}, token)
+        self.assertEqual(status, 200)
+        kept = json.loads(self.hub.db.device(dev)["health"])
+        self.assertEqual(set(kept), {"free", "total", "memory", "firmware", "uptime", "problem"})
+        self.assertAlmostEqual(kept["problem"]["at"], time.time() - 600, delta=5)  # (by the hub's clock)
+        self.assertEqual(kept["problem"]["text"], "slow: a screen repaint took 7 s (7.2 s CPU, memory 95 MB)")
+        _s, text, _h = self.web.get("/users/%d?s=kindles" % self.hub.db.user_by_name("will")["id"])
+        for want in ('<span class="look">low battery</span>', '<span class="look">nearly full</span>', "150 MB free of 3 GB", "42 MB memory free",
+                     "firmware Kindle 5.16.2.1.1 (4612010043)", "up 2 hours", "Last warning in its log, 10 minutes ago", "slow: a screen repaint took 7 s"):
+            self.assertIn(want, html.unescape(text))
+        self.assertNotIn("SECRET-TOKEN", text + self.hub.db.device(dev)["health"])
+        self.assertIn("low battery, nearly full", html.unescape(self.web.get("/")[1]))  # (the row on the Users page too)
+        # charging, room again, and silent for four days: only that
+        kindle.api("/api/v1/checkin", {"battery": 9, "charging": True, "health": {"free": 2 * 1024 ** 3, "total": 3 * 1024 ** 3}}, token)
+        self.hub.db.update_device(dev, last_seen=int(time.time()) - 4 * 86400)
+        text = html.unescape(self.web.get("/users/%d?s=kindles" % self.hub.db.user_by_name("will")["id"])[1])
+        self.assertIn('<span class="look">not seen for 4 days</span>', text)
+        self.assertNotIn("low battery", text)
+        self.assertNotIn("nearly full", text)
+        self.assertNotIn("Last warning", text)  # (a check-in without a problem: none kept)
+        # a GZreader from before this: no health, nothing changes; junk is refused quietly
+        self.assertEqual(kindle.api("/api/v1/checkin", {"battery": 50}, token)[0], 200)
+        self.assertEqual(json.loads(self.hub.db.device(dev)["health"])["free"], 2 * 1024 ** 3)
+        self.assertEqual(kindle.api("/api/v1/checkin", {"health": {"free": -5, "memory": "lots", "problem": {"text": ""}}}, token)[0], 200)
+        self.assertEqual(json.loads(self.hub.db.device(dev)["health"]), {})
+
+    def test_an_older_database_gets_the_new_column(self):
+        path = os.path.join(self.tmp.name, "old.sqlite3")
+        import sqlite3
+        conn = sqlite3.connect(path)
+        conn.execute("CREATE TABLE devices (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, token_hash TEXT NOT NULL UNIQUE, name TEXT NOT NULL, "
+                     "model TEXT NOT NULL DEFAULT '', version TEXT NOT NULL DEFAULT '', battery INTEGER, charging INTEGER, accounts TEXT NOT NULL DEFAULT '[]', "
+                     "auto_update INTEGER NOT NULL DEFAULT 0, enrolled INTEGER NOT NULL, last_seen INTEGER)")
+        conn.execute("INSERT INTO devices (user_id, token_hash, name, enrolled) VALUES (1, 'x', 'Old Kindle', 1)")
+        conn.commit()
+        conn.close()
+        db = Database(path)
+        self.assertEqual(db.one("SELECT health FROM devices")["health"], "{}")
+        db.close()
 
     def test_name_and_auto_update_both_ways(self):
         _s, got = self.enrol()
