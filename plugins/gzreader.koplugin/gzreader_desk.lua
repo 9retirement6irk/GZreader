@@ -404,8 +404,11 @@ function Page:paintBook(bb, x, y, w, h, t)
         local cy = y + pad + math.floor((h - 2 * pad - cover:getHeight()) / 2)
         bb:blitFrom(cover, cx, cy, 0, 0, cover:getWidth(), cover:getHeight())
         frame(bb, cx, cy, cover:getWidth(), cover:getHeight())
-    else
+    elseif t.percent then
         para(bb, t.title, face(22), x + pad, y + pad + S(10), lw, h - 2 * pad - S(10), bg, { bold = true, centre = true })
+    else
+        -- (no book yet: a page of faint lines, waiting)
+        for ly = y + pad + S(14), y + h - pad - S(8), S(16) do bb:paintRect(x + pad, ly, lw, 1, Blitbuffer.gray(0.25)) end
     end
     -- the ribbon down the gutter
     self:fill(bb, mid - S(7), y - S(6), S(14), h + S(14), P.ribbon)
