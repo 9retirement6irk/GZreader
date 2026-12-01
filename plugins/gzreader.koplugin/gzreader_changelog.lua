@@ -9,6 +9,7 @@ return {
     {
         version = "next",
         changes = {
+            { short = "Drawing: Erase page is in ⋮, with a new Delete page", text = "The drawing screen's round Erase page button beside the page buttons is gone: Erase page is now in ⋮ in the top bar (Undo still brings the page back), and with more than one page ⋮ also has Delete page…, which asks first." },
             { short = "Notes: a planner opens straight on its pages to write on", text = "A tap on a planner on the Notes board (a note that is only its name, tags and one PDF) opens its pages in the drawing screen, as a drawing note opens on its drawing. Done saves what you wrote. ⋮ → Show as a note saves and opens the note itself, for its tags, archive and delete." },
         },
     },

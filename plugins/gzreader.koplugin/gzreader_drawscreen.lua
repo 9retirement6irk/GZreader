@@ -713,8 +713,8 @@ function DrawScreen:flyoutRows(which)
             end
         end
     elseif which == "options" then
-        -- (only what has no button of its own: a new page is the page buttons' +, Erase page is beside
-        -- them; a picture from Immich has its icon in the bar, and is here only when that didn't fit)
+        -- (only what has no button of its own: a new page is the page buttons' +; a picture from
+        -- Immich has its icon in the bar, and is here only when that didn't fit)
         local shown = self.top_shown or {}
         if DrawScreen.immich and not (shown["immich"] or shown["note-photos"]) then
             rows[#rows + 1] = { id = "immich", row = true, label = _("Picture from Immich…") }
@@ -722,6 +722,9 @@ function DrawScreen:flyoutRows(which)
         if self.sketch and self.sketch.zoomed then rows[#rows + 1] = { id = "whole", row = true, label = _("Whole page") } end
         -- (writing on a PDF: its page's links, listed; where a finger draws, a tap on one would be ink)
         if self.sheet and #self:pageLinks() > 0 then rows[#rows + 1] = { id = "links", row = true, label = _("Links on this page…") } end
+        -- (the page: emptied, Undo brings it back; or taken out, when there are others)
+        rows[#rows + 1] = { id = "clear", row = true, label = _("Erase page") }
+        if #(self.pages or {}) > 1 then rows[#rows + 1] = { id = "delete-page", row = true, label = _("Delete page…") } end
         -- (a planner opened straight on its pages: the note itself, for its tags, archive and delete)
         if self.show_note then rows[#rows + 1] = { id = "show-note", row = true, label = _("Show as a note") } end
         rows[#rows + 1] = { id = "cancel", row = true, label = _("Close without saving") }
@@ -885,10 +888,7 @@ function DrawScreen:layoutBar()
     add({ id = "page", passive = true }, px + pad + ts, py + pad, lw, ts, "pill")
     add({ id = "next", icon = "right", label = _("Next page") }, px + pad + ts + lw, py + pad, ts, ts, "pill")
     add({ id = "newpage", icon = "plus", label = _("New page") }, px + pad + 2 * ts + lw, py + pad, ts, ts, "pill")
-    -- Erase page: a round button of its own, left of the page buttons (Undo brings the page back)
-    local ew = ts + 2 * pad
-    self.frames.erase = Geom:new{ x = px - S(10) - ew, y = py, w = ew, h = ew }
-    add({ id = "clear", icon = "erase-page", label = _("Erase page") }, self.frames.erase.x + pad, py + pad, ts, ts, "erase")
+    -- (Erase page and Delete page are in ⋮)
     -- a panel: beside the tool tapped, or under the top bar's button
     local anchor = self.flyout and anchors[DrawScreen.FLYOUT_ANCHOR[self.flyout] or self.flyout]
     if anchor then
@@ -1172,7 +1172,7 @@ function DrawScreen:paintBar(bb, x, y)
     local function frame(name)
         local f = self.frames[name]
         if not f then return end
-        local radius = (name == "pill" or name == "fold" or name == "erase") and math.floor(f.h / 2) or name == "flyout" and 0 or S(8)
+        local radius = (name == "pill" or name == "fold") and math.floor(f.h / 2) or name == "flyout" and 0 or S(8)
         bb:paintRoundedRect(x + f.x, y + f.y, f.w, f.h, Blitbuffer.COLOR_WHITE, radius)
         bb:paintBorder(x + f.x, y + f.y, f.w, f.h, Size.border.thin, Blitbuffer.COLOR_BLACK, radius)
     end
@@ -1182,7 +1182,7 @@ function DrawScreen:paintBar(bb, x, y)
         if self.pane.y > 0 then bb:paintRect(x, y, sw, t, Blitbuffer.COLOR_BLACK) end
         if self.pane.x > 0 then bb:paintRect(x, y, t, self.dimen.h, Blitbuffer.COLOR_BLACK) end
     end
-    for _i, name in ipairs({ "tab", "fold", "toolbar", "pill", "erase", "selmenu", "paste" }) do frame(name) end
+    for _i, name in ipairs({ "tab", "fold", "toolbar", "pill", "selmenu", "paste" }) do frame(name) end
     for _i, b in ipairs(self.buttons) do if b.group ~= "flyout" then self:paintButton(bb, x, y, b) end end
     -- (an open panel over everything else)
     frame("flyout")
@@ -3355,6 +3355,11 @@ function DrawScreen:use(t)
         self:layoutBar()
         if sk:clear() then self:touched() end
         self:redrawAll()
+    elseif t.id == "delete-page" then
+        self.flyout = nil
+        self:layoutBar()
+        self:redrawAll()
+        self:askDeletePage(self.index)
     elseif t.id == "whole" then
         self.flyout = nil
         self:layoutBar()
@@ -3444,6 +3449,19 @@ function DrawScreen:movePage(i, d)
     if self.index == i then self.index = j elseif self.index == j then self.index = i end
     self.changed, self.reordered = true, true
     return true
+end
+
+--- Asks before taking page `i` off the note (⋮ → Delete page…).
+function DrawScreen:askDeletePage(i)
+    local dialog
+    dialog = ButtonDialog:new{ title = T(_("Delete page %1?"), i), buttons = {
+        { { text = _("Delete the page"), align = "left", callback = function()
+            UIManager:close(dialog); self:deletePage(i)
+        end } },
+        { { text = _("Keep it"), align = "left", callback = function() UIManager:close(dialog) end } },
+    } }
+    UIManager:show(dialog)
+    return dialog
 end
 
 --- Takes page `i` off the note (the only page: emptied instead).

@@ -38,6 +38,7 @@ On touch and pen Kindles, tap **Draw** (or **✎** in a note) for a page to draw
 - **Pages**, undo and redo, and pinch to zoom.
 - **Lasso** to move, resize or **Tidy** handwriting, or turn it **To text**.
 - On the Scribe, the pen's pressure counts, its button erases, and your hand can rest on the screen.
+- **⋮** in the top bar: **Erase page** (Undo brings it back) and, with more than one page, **Delete page…**.
 
 Drawings go to Memos as Memos' own drawings, and drawings made in Memos open on the device.
 
