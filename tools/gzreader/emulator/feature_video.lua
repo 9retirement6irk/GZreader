@@ -87,7 +87,7 @@ add({ fn = function(E)
         local function item(t, hours)
             local pic = t[3] and ('<enclosure url="https://pictures.example.com/' .. t[3] .. '.jpg" type="image/jpeg"/>') or ""
             return "<item><title>" .. t[1] .. "</title><link>https://news.example.com/" .. t[1]:gsub("%W", "-")
-                .. "</link>" .. pic .. "<description><![CDATA[<p>" .. t[2] .. "</p><p>" .. t[2] .. "</p>]]></description><pubDate>"
+                .. "</link>" .. pic .. "<description><![CDATA[<p>" .. t[2] .. "</p>]]></description><pubDate>"
                 .. os.date("!%a, %d %b %Y %H:%M:%S GMT", os.time() - hours * 3600) .. "</pubDate></item>"
         end
         local FEEDS = {
@@ -135,6 +135,19 @@ add({ fn = function(E)
             E.say("paper pictures:", got)
         end
         if edition then Daily.keep(edition); Daily.tried_at = os.time() end
+    end)
+    -- a few days of puzzles already played (the trophy cabinet and the score card aren't empty)
+    pcall(function()
+        local B = require("gzreader_gameboard")
+        local kinds = { "cross", "words", "scramble", "maze", "cross", "bingo", "words", "mancala", "scramble", "cross", "mosaic", "words" }
+        local now = os.time()
+        for i, k in ipairs(kinds) do
+            local t = now - math.floor((#kinds - i) * 0.7) * 86400 - 3600
+            local day = os.date("%Y-%m-%d", t)
+            pcall(B.record, p, { kind = k, began = t - 600, set = { title = "The Daily Paper", src = { kind = "paper", id = day } } }, t)
+        end
+        pcall(B.note, p, { invites_sent = 1 })
+        E.say("games: trophies", #(function() local n = {}; for id in pairs(B.store(p).unlocked or {}) do n[#n + 1] = id end; return n end)())
     end)
     -- books on this Kindle, read lately
     if LIB then

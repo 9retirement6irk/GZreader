@@ -16,6 +16,8 @@ REPO=$(cd "$HERE/../../.." && pwd)
 TESTS="$REPO/tools/gzreader/tests"
 LIB=$(cd "$LIB" && pwd)
 rm -rf "$OUT" && mkdir -p "$OUT"
+# the library's covers in colour (a colour screen's video)
+python3 -I "$HERE/demo/colour_covers.py" "$LIB" "$OUT/lib" > /dev/null && LIB="$OUT/lib"
 PIDS=()
 stop() { for p in "${PIDS[@]}"; do kill "$p" 2>/dev/null; done; wait 2>/dev/null; }
 trap stop EXIT

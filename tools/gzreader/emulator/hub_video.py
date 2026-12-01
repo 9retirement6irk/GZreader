@@ -99,14 +99,15 @@ with sync_playwright() as play:
         tap(page, side.first, 1.2)
         panel = page.locator("[data-panel]:visible").first
         form = panel.locator("form").first
-        for name, value in (("server", "https://books.example.com"), ("username", "will")):
-            box = form.locator('[name="%s"]' % name)
-            if box.count():
-                typed(page, box, value)
-        key = form.locator('[name="key"], [name="password"]')
-        if key.count():
-            key.first.fill("example-key-0000")
-            shot(page, 0.8)
+        boxes = form.locator("input:visible:not([type=hidden]):not([type=checkbox])")
+        values = ["https://books.example.com", "example-key-0000-0000"]
+        for k in range(min(boxes.count(), 3)):
+            value = values[0] if k == 0 else ("will" if k == 1 and boxes.count() == 3 else values[-1])
+            if boxes.nth(k).get_attribute("type") == "password" or k > 0:
+                boxes.nth(k).fill(value)
+                shot(page, 0.6)
+            else:
+                typed(page, boxes.nth(k), value)
         save = form.get_by_text("Save", exact=True)
         if save.count():
             tap(page, save, 2.0)
