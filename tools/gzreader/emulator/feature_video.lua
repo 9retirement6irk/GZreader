@@ -342,6 +342,14 @@ chapter("recipes", "Recipes", "Your Mealie recipes as a recipe box", function()
     end, 8)
     hold(4)
     caption("New recipe: draw it on a recipe card or import a note, and Mealie's AI writes it up")
+    step(function()
+        -- (the card put away, back to the box, and its New recipe choices)
+        local t = top()
+        if t and t ~= require("gzreader_recipes").instance then UIM():close(t) end
+        local box = require("gzreader_recipes").instance
+        if box then pcall(function() box:newRecipe() end) end
+    end, 8)
+    hold(4)
     step(function() closeAbove() end, 4)
 end)
 
@@ -531,7 +539,12 @@ chapter("hub", "Device Hub", "One place for your household's Kindles", function(
     step(function()
         closeAbove()
         local maya = tonumber(os.getenv("GZ_HUB_MAYA_ID"))
-        if maya then pcall(function() require("gzreader_gamefriends").invite(plugin(), "wordtiles", { maya }, nil, 3) end) end
+        -- (the table, once made: waiting for Maya, as the friends screen opens it)
+        local function opened(room)
+            local Board = require("gzreader_gameboardscreen")
+            require(Board.HUB_GAMES.wordtiles.screen).show(plugin(), { room = room })
+        end
+        if maya then pcall(function() require("gzreader_gamefriends").invite(plugin(), "wordtiles", { maya }, opened, 3) end) end
     end, 14)
     hold(4)
     caption("Your online games and friends as cards: whose turn it is, the board so far, your wins against each friend")

@@ -82,14 +82,14 @@ def segments(folders, a):
             if kind == "frame" or (kind == "start" and pre is not None):
                 folder_frame = (folder, int(p[0])) if kind == "frame" else pre
                 if segs and segs[-1].kind == "screen" and last_t is not None:
-                    segs[-1].dur = min(max(t - last_t, a.min_hold), a.max_hold) / a.speed
+                    segs[-1].dur, segs[-1].real = min(max(t - last_t, a.min_hold), a.max_hold) / a.speed, t - last_t
                 segs.append(Seg("screen", folder=folder_frame[0], n=folder_frame[1], caption=caption, chapter=chapter, device=device))
                 last_t = t
             elif kind == "chapter" and a.edit:
                 chapter = {"id": p[0], "title": p[1], "sub": p[2] if len(p) > 2 else ""}
                 chapters.append(chapter)
                 if segs and segs[-1].kind == "screen" and last_t is not None:
-                    segs[-1].dur = min(max(t - last_t, a.min_hold), a.max_hold) / a.speed
+                    segs[-1].dur, segs[-1].real = min(max(t - last_t, a.min_hold), a.max_hold) / a.speed, t - last_t
                 segs.append(Seg("card", chapter=chapter, dur=2.6))
                 last = next((s for s in reversed(segs) if s.kind == "screen"), None)
                 caption = ""
@@ -101,7 +101,7 @@ def segments(folders, a):
                 last = next((s for s in reversed(segs) if s.kind == "screen"), None)
                 if last:
                     if segs[-1].kind == "screen" and last_t is not None:
-                        segs[-1].dur = min(max(t - last_t, a.min_hold), a.max_hold) / a.speed
+                        segs[-1].dur, segs[-1].real = min(max(t - last_t, a.min_hold), a.max_hold) / a.speed, t - last_t
                     segs.append(Seg("screen", folder=last.folder, n=last.n, caption=caption, chapter=chapter, device=device))
                     last_t = t
             elif kind == "hold" and a.edit:
@@ -126,10 +126,15 @@ def segments(folders, a):
             j = i
             while j + 1 < len(segs) and segs[j + 1].kind == "screen" and segs[j + 1].caption == segs[i].caption:
                 j += 1
+            # (the screen that was up longest while the caption was gets the time to read;
+            # the ones after it are mostly the screen closing again, back at Home: brief)
+            k = max(range(i, j + 1), key=lambda m: (getattr(segs[m], "real", 0), m))
+            for m in range(k + 1, j + 1):
+                segs[m].dur, segs[m].min = min(segs[m].dur, 0.8), min(segs[m].min, 0.8)
             need = 1.8 + 0.32 * len(segs[i].caption.split())
             have = sum(max(s.dur, s.min) for s in segs[i:j + 1])
             if have < need:
-                segs[j].min = max(segs[j].min, segs[j].dur + need - have)
+                segs[k].min = max(segs[k].min, segs[k].dur + need - have)
             i = j + 1
     for s in segs:
         s.dur = max(s.dur, s.min)
