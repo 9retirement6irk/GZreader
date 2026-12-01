@@ -15,7 +15,7 @@ The board is a game table with a card for each game. Under each card it says the
 
 - **Open any game** and it shows one menu:
   - **Continue**, when you have a game going;
-  - **Your online games**, in Bingo, Mancala and Word Tiles on a device joined to a [Device hub](Device-Hub): every game you have going there (it says how many wait on you);
+  - **Your online games**, in Bingo, Mosaic, Mancala and Word Tiles on a device joined to a [Device hub](Device-Hub): every game you have going there (it says how many wait on you);
   - **Theme…**, in the crossword, word search and scramble, to play a new game on another theme;
   - **New game with friends…** and **Open game (anyone on your hub can join)**, in the same games on a hub;
   - **New game vs computer** (in Bingo **New game on my own**; in the crossword, word search, scramble and maze just **New game**). A word game's New game uses its theme again, with new words; one never played asks for a theme;
@@ -52,7 +52,7 @@ With keys, the 5-way moves and Press chooses. On a keyboard Kindle, **N** starts
 
 ## Mosaic
 
-A tile-laying game against the computer, with five kinds of tile told apart by pattern (and colour on a colour screen).
+A tile-laying game against the computer, or with someone on your [Device hub](Device-Hub) ([below](#playing-with-people-on-your-hub)), with five kinds of tile told apart by pattern (and colour on a colour screen).
 
 1. **On your turn**, take every tile of one kind from a tray (the rest go to the middle), or every tile of one kind from the middle.
 2. **Put them on one of your five rows.** A row holds one kind at a time. Tiles that don't fit fall to your floor and cost points.
@@ -72,7 +72,7 @@ The two-row sowing game (Kalah), against the computer. Your pits are the bottom 
 
 ## Playing with people on your hub
 
-On a device joined to a [Device hub](Device-Hub), the menu of **Bingo**, **Mancala** and **Word Tiles** also has:
+On a device joined to a [Device hub](Device-Hub), the menu of **Bingo**, **Mosaic**, **Mancala** and **Word Tiles** also has:
 
 - **Your online games**: every game of that kind you have on the hub, as **Invites to you**, **Your turn**, **Their turn** and **Finished lately**. Tap one to open its table. You can have several going at once, with the same person or different people.
 - **New game with friends…**: tick who to ask (Word Tiles: up to 3; Mancala: 1; Bingo: up to 7), then **Invite**. In Word Tiles, **A turn within** sets how long each turn may take: a day, 3 days (the first choice), a week, or no limit. The game is made with them asked; it starts once they say yes. Until then it's under Their turn, where you can also **Cancel the invite**.
@@ -83,7 +83,7 @@ On a device joined to a [Device hub](Device-Hub), the menu of **Bingo**, **Manca
 **Friends** is the card under the score card on the game board (on a device joined to a hub). It says how many games are waiting on you and how many invites you have. Tap it to see:
 
 - **Invites**: the ones to you (tap: **Play** joins the game; **Not now** says no) and the ones you sent (tap to take them back);
-- **Friends**: everyone on your hub (guests are marked with a dashed circle), with the games waiting on you with them, the games waiting on them, how many games you've played together and your wins against them ("You 3 – 2"). Tap someone, or **Invite**, to invite them to Word Tiles, Mancala or Bingo.
+- **Friends**: everyone on your hub (guests are marked with a dashed circle), with the games waiting on you with them, the games waiting on them, how many games you've played together and your wins against them ("You 3 – 2"). Tap someone, or **Invite**, to invite them to Word Tiles, Mancala, Mosaic or Bingo.
 
 The trophy cabinet has a **With friends** shelf: **First invite** (send or accept one), **Five on the go** (five online games at once), **Rivals** (ten games with one friend) and **Full table** (win a four-player Word Tiles game).
 
@@ -91,8 +91,9 @@ The rest:
 
 - **Bingo**: everyone has their own card. When everyone's there, anyone presses **Start calling**; from then on the hub calls a ball by itself every 8 seconds, the same for everyone, so nobody knows what's coming and nobody can call faster than the rest. Mark your card as usual: the first to complete a line wins, and every device checks it. (The hub calls only while someone has the game open. A room made by an older GZreader is still called by hand, with **Call the next ball**.)
 - **Mancala**: a game for two. Whoever starts it goes first. Each of you sees your own pits along the bottom. When it's the other person's turn, their moves show up on your board as they make them.
+- **Mosaic**: a game for two. Whoever starts it goes first. Both devices deal the same trays from the hub, so neither decides the tiles. Your board is along the bottom and theirs, with their name, above it. Take tiles and choose a row as usual; their moves and each round's scores show up on your table.
 - **Word Tiles**: start a game for 2, 3 or 4. It begins once everyone has joined, in the order they joined. Each person's tiles stay on their own device.
-- **Leave** closes the board and keeps the game: **Your online games** opens it again. In Mancala and Word Tiles you can also **give up**.
+- **Leave** closes the board and keeps the game: **Your online games** opens it again. In Mosaic, Mancala and Word Tiles you can also **give up**.
 - A win goes in your history and achievements like any other.
 - **New game** in a game you're playing on your own shows the same menu (without Continue): your online games, with friends, an open game, or **New game vs computer**.
 - **Two of your own devices?** On one, press **Hand this Kindle to a friend…** in the game's menu and type your friend's name. Your friend then plays on your hub as a guest under that name, so you can play each other from your two devices. Their wins don't go in your history. **Play as <you> again** in the same menu gives the device back. A guest's name is remembered for 30 days; up to 8 guests each.

@@ -23,6 +23,11 @@ goes there.
 
 The computer plays as soon as you have; the lines under your board say
 what it took and what each round scored.
+
+With someone on the device hub (opts.room: gzreader_mosaicroom.lua) the
+table is the same, the other's board is theirs (named), your move goes to
+the hub and theirs comes back from it; New game becomes Leave (keep it for
+later, or give up).
 ]]
 
 local Blitbuffer = require("ffi/blitbuffer")
@@ -37,6 +42,8 @@ local T = require("ffi/util").template
 
 local Screen_ = { instance = nil }
 local function M() return require("gzreader_mosaic") end
+local function Room() return require("gzreader_mosaicroom") end
+local function HG() return require("gzreader_hubgames") end
 
 --- A kind's name: "black", "ring", "grey", "cross", "striped"; on a colour
 --- screen, where each has a colour, "green", "purple", "rose", "brown", "gold".
@@ -255,13 +262,22 @@ local function pageClass()
         end
         self.widgets = {}
         self.L = Screen_.layout(self.dimen.w, self.dimen.h, S, self.keys)
-        local g = select(2, M().state(self.plugin))
+        local g = self:game()
         self.lines = {}
-        if g.over then self.lines = { Screen_.overText(g) }
+        if self.room then
+            self.lines = { #self.room.players < 2 and _("Waiting for someone to join. You begin once they have.") or "" }
+        elseif g.over then self.lines = { Screen_.overText(g) }
         elseif g.round == 1 and #g.players[1].floor == 0 and g.players[1].rows[1].count == 0 then
             self.lines = { _("Take every tile of one kind from a tray or from the middle, then choose one of your rows for them.") }
         end
         self:build()
+    end
+
+    --- The game drawn: on your own, the kept one; in a room, the hub's, with you first.
+    function Page:game()
+        if self.room then return Room().view(self.room), nil end
+        local m, g = M().state(self.plugin)
+        return g, m
     end
 
     function Page:freeWidgets()
@@ -280,10 +296,10 @@ local function pageClass()
     --- | "new" } }; self.order = the ones the keys go over just now.
     function Page:build()
         local Mo = M()
-        local g = select(2, Mo.state(self.plugin))
+        local g = self:game()
         local L = self.L
         local items = {}
-        local mine_turn = not g.over and g.turn == Mo.YOU
+        local mine_turn = not g.over and g.turn == Mo.YOU and (not self.room or Room().myTurn(self.room))
         -- the trays' tiles: one item per tile; a kind's first is the one the keys stop at
         for i, tray in ipairs(L.trays) do
             local seen = {}
@@ -338,7 +354,7 @@ local function pageClass()
         self.dimen.x, self.dimen.y = x, y
         self:freeWidgets()
         local Mo = M()
-        local m, g = Mo.state(self.plugin)
+        local g, m = self:game()
         local L = self.L
         local W, H = self.dimen.w, self.dimen.h
         local thin = math.max(1, S(1))
@@ -347,7 +363,9 @@ local function pageClass()
         bb:paintRect(x, y, W, L.banner_h, black)
         local title = self:text(_("MOSAIC"), Font:getFace("smallinfofontbold", 16), W - S(80), white)
         title:paintTo(bb, x + L.margin, y + math.floor((L.banner_h - title:getSize().h) / 2))
-        local games = self:text(T(_("Round %1 · game %2 · won %3"), g.round or 1, m.played or 1, m.wins or 0), Font:getFace("smallinfofont", 10), W - S(170), white)
+        local banner = m and T(_("Round %1 · game %2 · won %3"), g.round or 1, m.played or 1, m.wins or 0)
+            or T(_("Round %1 · with %2"), g.round or 1, HG().name(Room().other(self.room)))
+        local games = self:text(banner, Font:getFace("smallinfofont", 10), W - S(170), white)
         games:paintTo(bb, x + L.margin + title:getSize().w + S(14), y + math.floor((L.banner_h - games:getSize().h) / 2))
         if self.touch then
             local d = S(30)
@@ -430,13 +448,14 @@ local function pageClass()
         end
         local label_face = Font:getFace("smallinfofontbold", 11)
         local their = g.players[2]
-        local tl = self:text(T(_("THE COMPUTER · %1 points"), their.score), label_face, W - L.margin * 2)
+        local their_name = self.room and HG().name(Room().other(self.room)):upper() or _("THE COMPUTER")
+        local tl = self:text(T(_("%1 · %2 points"), their_name, their.score) .. (self.room and not g.over and g.turn == 2 and #self.room.players > 1 and (" · " .. _("their turn")) or ""), label_face, W - L.margin * 2)
         tl:paintTo(bb, x + L.theirs.label.x, y + L.theirs.label.y)
-        local fl = self:text(_("its floor"), small_face, nil, shade(0.6))
+        local fl = self:text(self.room and _("their floor") or _("its floor"), small_face, nil, shade(0.6))
         fl:paintTo(bb, x + L.theirs.floor.x, y + L.theirs.floor.y - fl:getSize().h - S(2))
         board(their, L.theirs, L.small, L.theirs.floor, false)
         local mine = g.players[1]
-        local turn = g.over and "" or (" · " .. _("your turn"))
+        local turn = (g.over or g.turn ~= Mo.YOU or (self.room and #self.room.players < 2)) and "" or (" · " .. _("your turn"))
         local ml = self:text(T(_("YOU · %1 points"), mine.score) .. turn, label_face, W - L.margin * 2)
         ml:paintTo(bb, x + L.mine.label.x, y + L.mine.label.y)
         board(mine, L.mine, L.cell, L.mine.floor, true)
@@ -472,7 +491,7 @@ local function pageClass()
             l:paintTo(bb, x + t.x + math.floor((t.w - l:getSize().w) / 2), y + t.y + math.floor((t.h - l:getSize().h) / 2))
         end
         button(L.buttons.rules, _("Rules"), focus ~= nil and focus.button == "rules")
-        button(L.buttons.new, _("New game"), focus ~= nil and focus.button == "new")
+        button(L.buttons.new, self.room and _("Leave") or _("New game"), focus ~= nil and focus.button == "new")
         if self.keys then
             local hint = self:text(self.sel and _("Up, Down: a row · Press: lay them · Back: put them back") or _("5-way: move · Press: take · Back: close"),
                 Font:getFace("smallinfofont", 9), W - L.margin * 2)
@@ -488,9 +507,9 @@ local function pageClass()
     --- Choose the tiles to take (again: put them back).
     function Page:choose(src)
         local Mo = M()
-        local g = select(2, Mo.state(self.plugin))
+        local g = self:game()
         if g.over then
-            self.note = _("The game is over. New game starts another.")
+            self.note = self.room and _("The game is over.") or _("The game is over. New game starts another.")
             return self:redraw()
         end
         if self.sel and self.sel.from == src.from and self.sel.kind == src.kind then
@@ -507,7 +526,29 @@ local function pageClass()
     --- Lay the chosen tiles on a row (0: the floor); the computer answers.
     function Page:lay(row)
         local Mo = M()
-        local g = select(2, Mo.state(self.plugin))
+        local g = self:game()
+        if self.room and self.sel then
+            local sel = self.sel
+            local r = g.players[1].rows[row]
+            if row > 0 and not Mo.fits(g.players[1], sel.kind, row) then
+                if r and r.count >= row then self.note = _("That row is full.")
+                elseif r and r.count > 0 and r.kind ~= sel.kind then self.note = _("That row holds another kind.")
+                else self.note = _("Your wall already has that kind in that row.") end
+                return self:redraw()
+            end
+            self.sel = nil
+            self.note = _("Laying…")
+            self:build()
+            self:redraw()
+            Room().lay(self.plugin, self.room, sel.from, sel.kind, row, function(note)
+                if self.closed then return end
+                if note then self.note = note end
+                self:fetch()
+                self:build()
+                self:redraw()
+            end)
+            return true
+        end
         if not self.sel then
             self.note = g.over and _("The game is over. New game starts another.") or _("First take tiles from a tray or from the middle.")
             return self:redraw()
@@ -534,7 +575,54 @@ local function pageClass()
         return true
     end
 
-    function Page:newGame()
+    -- (the game's news straight away, not waiting for the watcher's next answer)
+    function Page:fetch()
+        if not self.room then return end
+        Room().fetch(self.plugin, self.room, function(data) if data then self:news(data) end end)
+    end
+
+    --- The hub's news for the game: the other's moves (and yours, back), who joined, a round scored, the end.
+    function Page:news(data)
+        if not self.room or self.closed then return end
+        local lines, loud = Room().take(self.plugin, self.room, data)
+        if #lines > 0 then
+            if self.note == _("Laying…") then self.note = "" end
+            local from = math.max(1, #lines - 3)
+            self.lines = {}
+            for i = from, #lines do self.lines[#self.lines + 1] = lines[i] end
+        end
+        self:build()
+        UIManager:setDirty(self, loud and "flashui" or "ui")
+    end
+
+    --- Leave a game with someone: keep it for later, or give up.
+    function Page:leave()
+        if Room().view(self.room).over or #self.room.players < 2 then return self:onMoClose(true) end
+        local ButtonDialog = require("ui/widget/buttondialog")
+        local dialog
+        dialog = ButtonDialog:new{ title = _("Leave the game?"), title_align = "center", buttons = {
+            { { text = _("Keep it for later"), callback = function() UIManager:close(dialog); self:onMoClose(true) end } },
+            { { text = _("Give up"), callback = function()
+                UIManager:close(dialog)
+                Room().resign(self.plugin, self.room, function(note)
+                    if self.closed then return end
+                    if note and note ~= "" then self.note = note; return self:redraw() end
+                    self:fetch()
+                end)
+            end } },
+            { { text = _("Cancel"), callback = function() UIManager:close(dialog) end } },
+        } }
+        UIManager:show(dialog)
+        return true
+    end
+
+    function Page:newGame(asked)
+        if self.room then return self:leave() end
+        if not asked then
+            -- (on a device joined to a hub: on your own again, or with someone on the hub?)
+            require("gzreader_gameboardscreen").newGameAsk(self.plugin, "mosaic", self, function() self:newGame(true) end)
+            return true
+        end
         local opening = select(3, M().deal(self.plugin))
         self.sel, self.note, self.focus = nil, "", 1
         self.lines = { #opening == 0 and _("A new game. You begin.") or _("A new game. The computer began.") }
@@ -607,14 +695,15 @@ local function pageClass()
     -- (the Home key: out of the game and the board under it, to Home)
     function Page:onMoHome() return require("gzreader_tabs").goHome(self) end
 
-    function Page:onMoClose()
-        if self.sel and self.keys then return self:choose(self.sel) end
+    function Page:onMoClose(really)
+        if self.sel and self.keys and really ~= true then return self:choose(self.sel) end
         UIManager:close(self, "full")
         return true
     end
 
     function Page:onCloseWidget()
         self.closed = true
+        if self.watcher then self.watcher:stop() end
         self:freeWidgets()
         if Screen_.instance == self then Screen_.instance = nil end
         pcall(function() self.plugin:save() end)
@@ -624,14 +713,21 @@ local function pageClass()
     return Page
 end
 
---- Open the mosaic table. opts.on_close: called when it closes (the board draws itself again).
+--- Open the mosaic table. opts.on_close: called when it closes (the board draws itself again); opts.room: a game
+--- with someone on the hub (gzreader_mosaicroom.lua).
 function Screen_.show(plugin, opts)
     if Screen_.instance and not Screen_.instance.closed then return Screen_.instance end
-    local self = pageClass():new{ plugin = plugin, on_close = opts and opts.on_close }
+    local room = opts and opts.room
+    if room then Room().reset(room) end -- (the game played again from its first event)
+    local self = pageClass():new{ plugin = plugin, on_close = opts and opts.on_close, room = room }
     Screen_.instance = self
     -- (its own refresh of the whole screen: a menu closing over it refreshes only where the menu was)
     UIManager:show(self, "full")
-    require("gzreader_log").info("game board: mosaic opened")
+    if room then
+        self.watcher = HG().watch(plugin, room.id, 0, function(data) self:news(data) end)
+        if require("gzreader_async").sync then self.watcher:tick(0) end
+    end
+    require("gzreader_log").info("game board: mosaic opened", room and ("(game " .. room.id .. ")") or "")
     return self
 end
 
