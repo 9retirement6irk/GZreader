@@ -305,12 +305,13 @@ end
 
 function Notepaper.get(id)
     for _i, p in ipairs(Notepaper.LIST) do if p.id == id then return p end end
-    for _i, p in ipairs(Notepaper.MORE) do if p.id == id then return p end end
     for _i, p in ipairs(Notepaper.EARLIER) do if p.id == id then return p end end
     if type(id) == "string" and id:sub(1, 4) == "own:" then
         for _i, p in ipairs(Notepaper.own()) do if p.id == id then return p end end
     end
     if type(id) == "string" and id:sub(1, 5) == "pack:" then return PaperPacks().get(id) end
+    -- (GZreader's own beside the Scribe's thirty: once in a pack, Grids and guides)
+    for _i, p in ipairs(Notepaper.MORE) do if p.id == id then return p end end
     if type(id) == "string" and id:sub(1, 4) == "tpl:" then
         -- (a planner page: known once the planners are registered)
         if not Notepaper.made[id] then pcall(function() require("gzreader_planner").register() end) end
