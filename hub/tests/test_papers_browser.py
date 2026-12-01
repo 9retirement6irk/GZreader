@@ -128,8 +128,17 @@ def main():
         problems = []
         page.on("console", lambda msg: problems.append(msg.text) if msg.type == "error" else None)
         page.on("pageerror", lambda err: problems.append(str(err)))
-        answers = []
-        page.on("dialog", lambda dialog: dialog.accept(answers.pop(0)) if dialog.type == "prompt" else dialog.accept())
+        popups = []  # (the page asks nothing in pop-ups any more: names are typed where they are, removals asked there)
+        page.on("dialog", lambda dialog: (popups.append(dialog.message), dialog.dismiss()))
+
+        def inline(selector, text):
+            """Click `selector` (a name, + New pack, Rename pack, New sub-pack…), type `text` in the box that opens there, Enter."""
+            page.click(selector)
+            box = page.locator("#pictures input.inline-edit")
+            box.wait_for()
+            box.fill(text)
+            box.press("Enter")
+
 
         def shot(name):
             if SHOTS:
@@ -150,6 +159,8 @@ def main():
             return page.eval_on_selector_all("#pictures .tabx", "els => els.map(e => e.textContent)")
 
         def drag(source, target, where="left"):
+            # (both on the screen: the target scrolled to the middle, the source with it when it's near)
+            page.locator(target).evaluate("e => e.scrollIntoView({ block: 'center' })")
             a, b = page.locator(source).bounding_box(), page.locator(target).bounding_box()
             page.mouse.move(a["x"] + a["width"] / 2, a["y"] + a["height"] / 2)
             page.mouse.down()
@@ -190,8 +201,7 @@ def main():
         shot("1-papers")
 
         # a pack of the family's own backgrounds
-        answers.append("Our family")
-        page.click("#pictures .tabx.new")
+        inline("#pictures .tabx.new", "Our family")
         says("Pack made")
         check(tabs()[6] == "Our family" and names() == [], "+ New pack: the new pack is made and shown, empty")
 
@@ -247,8 +257,7 @@ def main():
         shot("2-our-family")
 
         # rename a page; drag it to another place; drop one on another pack's tab
-        answers.append("The beach")
-        page.locator("#pictures .cell .name").first.click()
+        inline("#pictures .cell .name >> nth=0", "The beach")
         says("Renamed")
         check(names()[0] == "The beach", "a click on a name renames the page")
         drag("#pictures .cell >> nth=2", "#pictures .cell >> nth=0", "left")
@@ -260,8 +269,7 @@ def main():
         listed, _i = served()
         check(len(names()) == 2 and dict(listed)["Music"][-1] == "Lined", "a page dropped on another pack's tab moves into that pack")
         # a sub-pack in Our family, a page dragged into it (the Stickers page's code, here for pages)
-        answers.append("Beach days")
-        page.click("#new-subpack")
+        inline("#new-subpack", "Beach days")
         page.wait_for_selector("#pictures .sub[data-group] .subempty")
         group = page.get_attribute("#pictures .sub:nth-child(2)", "data-group")
         drag('#pictures .sub[data-group=""] .cell >> nth=0', '#pictures .sub[data-group="%s"] .subempty' % group)
@@ -271,6 +279,42 @@ def main():
         check(ours["groups"] == ["Beach days"] and [item.get("group") for item in ours["items"]].count("Beach days") == 1
               and page.locator('#pictures .sub[data-group="%s"] .cell' % group).count() == 1,
               "New sub-pack on the Papers page, and a page dragged into it: devices are served its name and the page's")
+        # a sub-pack inside it (+ Sub-pack on its heading, the name typed there), a page dragged into that
+        check(page.locator("#pictures input.inline-edit").count() == 0, "the name box closes once it's saved")
+        inline('#pictures .sub[data-group="%s"] .addsub' % group, "Sunsets")
+        page.wait_for_selector('#pictures .sub[data-group="%s"] .sub[data-group]' % group)
+        inner = page.get_attribute('#pictures .sub[data-group="%s"] .sub[data-group]' % group, "data-group")
+        drag('#pictures .sub[data-group="%s"] > .subbody > .grid > .cell >> nth=0' % group, '#pictures .sub[data-group="%s"] .subempty' % inner)
+        says("Put in “Sunsets”")
+        _l, index = served()
+        ours = [one for one in index["packs"] if one["name"] == "Our family"][0]
+        check(ours["groups"] == ["Beach days", "Beach days › Sunsets"] and [item.get("group") for item in ours["items"]].count("Beach days › Sunsets") == 1,
+              "a sub-pack inside a sub-pack, shown inside it; devices read it as “Beach days › Sunsets” %r" % (ours["groups"],))
+        shot("6-nested-subpacks")
+        # folded away: its pages and the sub-pack inside it hidden, and still folded after a reload
+        page.click('#pictures .sub[data-group="%s"] > .subhead .fold' % group)
+        check(not page.locator('#pictures .sub[data-group="%s"] > .subbody' % group).is_visible()
+              and page.get_attribute('#pictures .sub[data-group="%s"] > .subhead .fold' % group, "aria-expanded") == "false",
+              "▾ folds a sub-pack away (with what's inside it)")
+        page.reload()
+        page.click('#pictures .tabx >> text="Our family"')
+        page.wait_for_selector('#pictures .sub[data-group="%s"]' % group)
+        check(not page.locator('#pictures .sub[data-group="%s"] > .subbody' % group).is_visible(), "…and stays folded in this browser")
+        page.click('#pictures .sub[data-group="%s"] > .subhead .fold' % group)
+        check(page.locator('#pictures .sub[data-group="%s"] .sub[data-group="%s"]' % (group, inner)).is_visible(), "▸ opens it again")
+        # a name being typed: Esc puts it back as it was, nothing sent
+        page.click('#pictures .sub[data-group="%s"] .subname' % inner)
+        page.fill("#pictures input.inline-edit", "Not this")
+        page.press("#pictures input.inline-edit", "Escape")
+        check(page.inner_text('#pictures .sub[data-group="%s"] .subname' % inner) == "Sunsets" and page.locator("#pictures input.inline-edit").count() == 0,
+              "Esc in a name's box: as it was")
+        # its heading dragged out into the pack (the "Not in a sub-pack" section): a sub-pack of the pack's own, after the others
+        drag('#pictures .sub[data-group="%s"] .subhead' % inner, '#pictures .sub[data-group=""]')
+        says("Order saved")
+        _l, index = served()
+        ours = [one for one in index["packs"] if one["name"] == "Our family"][0]
+        check(ours["groups"] == ["Beach days", "Sunsets"] and page.locator('#pictures .subs > .sub[data-group="%s"]' % inner).count() == 1,
+              "a sub-pack's heading dragged into the pack: one of its own sub-packs now %r" % (ours["groups"],))
         # one of GZreader's pages taken out of Paper, and put back from the list of those left out
         page.click('#pictures .tabx >> text="Paper"')
         page.wait_for_selector('#pictures .cell:has-text("Graph")')
@@ -296,6 +340,7 @@ def main():
         # (its tiles loaded first: a picture still on its way when its pack goes is a 404, not the page's error)
         page.wait_for_function("() => [...document.querySelectorAll('#pictures img')].every(i => i.complete)")
         page.click('#pictures button >> text="Remove pack"')
+        page.click("#pictures .inline-ask .b.warn")
         says("Pack removed")
         listed, _i = served()
         check("Games" not in dict(listed) and page.locator('#pictures button >> text="Put GZreader\'s packs back"').count() == 1,
@@ -309,8 +354,7 @@ def main():
         page.wait_for_selector("#pictures .cell")
         check(tabs() == ["Desk", "Paper and cloth", "+ New pack"] and names()[0] == "Light oak" and page.locator("#pic-colour").count() == 0,
               "the Wallpapers page: GZreader's two wallpaper packs (%r)" % tabs())
-        answers.append("Holidays")
-        page.click("#pictures .tabx.new")
+        inline("#pictures .tabx.new", "Holidays")
         says("Pack made")
         with tempfile.TemporaryDirectory() as folder:
             lake = os.path.join(folder, "lake.png")
@@ -330,6 +374,7 @@ def main():
               "a photo uploaded there: a device is served a JPEG the size of a screen (1072 x 1448, %d kB), with a tile" % (len(picture) // 1024))
         shot("4-wallpapers")
         check(problems == [], "the page's script ran without errors (%r)" % problems)
+        check(popups == [], "nothing asked in the browser's pop-ups %r" % popups)
         shot("3-after")
         browser.close()
 

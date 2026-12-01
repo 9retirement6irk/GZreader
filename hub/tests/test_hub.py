@@ -2590,6 +2590,53 @@ class Papers(HubCase):
         self.assertEqual(self.call("/papers/group/remove", {"group": lines})[0], 200)
         self.assertEqual({item.get("group") for item in [p for p in self.index()[1]["packs"] if p["name"] == "Mine"][0]["items"]}, {None})
 
+    def test_sub_packs_inside_sub_packs(self):
+        """A sub-pack can hold sub-packs (3 deep at most): devices read them as "Lines › Wide", each after the one it's in;
+        moved, with what's inside it, but never into itself; removed, its pages and sub-packs stay where it was."""
+        made = self.call("/papers/pack/add", {"name": "Nested"})[1]["made"]
+        for n in range(3):
+            self.call("/papers/upload?pack=%d&file=n%d.png" % (made, n), raw=self.png(30, 40, 0x40 + n), ctype="image/png")
+        add = lambda name, parent=None: self.call("/papers/group/add", {"pack": made, "name": name, "parent": parent})
+        lines = add("Lines")[1]["made_group"]
+        dots = add("Dots")[1]["made_group"]
+        wide = add("Wide", lines)[1]["made_group"]
+        narrow = add("Narrow", lines)[1]["made_group"]
+        tiny = add("Tiny", narrow)[1]["made_group"]
+        status, out = add("Too deep", tiny)
+        self.assertEqual((status, out.get("why")), (400, "Sub-packs go 3 deep at most."))
+        self.assertEqual(add("Wide", dots)[1].get("why"), "This pack has a sub-pack called “Wide” already.")
+        pack = [p for p in self.call("/papers/data")[1]["packs"] if p["id"] == made][0]
+        self.assertEqual([(g["name"], g["parent"], g["depth"]) for g in pack["groups"]],
+                         [("Lines", None, 1), ("Wide", lines, 2), ("Narrow", lines, 2), ("Tiny", narrow, 3), ("Dots", None, 1)])
+        a, b, c = [item["id"] for item in pack["items"]]
+        self.call("/papers/move", {"picture": a, "pack": made, "group": wide})
+        self.call("/papers/move", {"picture": b, "pack": made, "group": tiny})
+        dev = [p for p in self.index()[1]["packs"] if p["name"] == "Nested"][0]
+        self.assertEqual(dev["groups"], ["Lines", "Lines › Wide", "Lines › Narrow", "Lines › Narrow › Tiny", "Dots"])
+        self.assertEqual({item["name"]: item.get("group") for item in dev["items"]},
+                         {"N0": "Lines › Wide", "N1": "Lines › Narrow › Tiny", "N2": None})
+        # moved: Narrow (with Tiny) into Dots, before nothing; not into itself or Tiny; not too deep
+        self.assertEqual(self.call("/papers/group/move", {"group": narrow, "parent": tiny})[1].get("why"), "A sub-pack can't go inside itself.")
+        self.assertEqual(self.call("/papers/group/move", {"group": lines, "parent": dots})[1].get("why"),
+                         "Sub-packs go 3 deep at most: that would make them deeper.")
+        self.assertEqual(self.call("/papers/group/move", {"group": narrow, "parent": dots})[0], 200)
+        self.assertEqual(self.call("/papers/group/move", {"group": dots, "parent": None, "before": lines})[0], 200)
+        dev = [p for p in self.index()[1]["packs"] if p["name"] == "Nested"][0]
+        self.assertEqual(dev["groups"], ["Dots", "Dots › Narrow", "Dots › Narrow › Tiny", "Lines", "Lines › Wide"])
+        # removed: Narrow's sub-pack and pages stay in Dots
+        self.call("/papers/move", {"picture": c, "pack": made, "group": narrow})
+        self.assertEqual(self.call("/papers/group/remove", {"group": narrow})[0], 200)
+        dev = [p for p in self.index()[1]["packs"] if p["name"] == "Nested"][0]
+        self.assertEqual(dev["groups"], ["Dots", "Dots › Tiny", "Lines", "Lines › Wide"])
+        self.assertEqual({item["name"]: item.get("group") for item in dev["items"]}, {"N0": "Lines › Wide", "N1": "Dots › Tiny", "N2": "Dots"})
+        # a long name kept to the 60 bytes a Kindle keeps, the same in the list and on the page's item
+        long_one = add("Ä" * 40, wide)[1]["made_group"]
+        self.call("/papers/move", {"picture": a, "pack": made, "group": long_one})
+        dev = [p for p in self.index()[1]["packs"] if p["name"] == "Nested"][0]
+        longest = [g for g in dev["groups"] if g.startswith("Lines › Wide › ")][0]
+        self.assertTrue(len(longest.encode("utf-8")) <= 60 and longest in dev["groups"])
+        self.assertEqual([item.get("group") for item in dev["items"] if item["name"] == "N0"], [longest])
+
     def test_gzreaders_own_packs_come_first_and_devices_read_them(self):
         from gzhub import pictures
         status, index = self.index()

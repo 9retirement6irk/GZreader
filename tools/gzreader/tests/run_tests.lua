@@ -25793,6 +25793,14 @@ print("Stickers in drawings (gzreader_stickers.lua): the Memos fork's Kid Pix st
             check(table.concat(mine.groups, ",") == "Lines,Dots, Empty" and mine.items[1].group == "Dots" and mine.items[2].group == nil
                 and mine.items[3].group == "Lines" and mine.items[4].group == nil and PK.MAX_GROUPS == 20,
                 "a pack's sub-packs read from its list: names each once (not numbers), control characters made spaces; an unknown one is none")
+            -- a sub-pack inside another (the hub names it with the one it's in, within 60 bytes): a group of its own here
+            local deep = store:parse({ version = 1, packs = { { slug = "deep", name = "Deep", groups = { "Lines", "Lines › Wide", "Lines › Wide › Extra" },
+                items = {
+                    { id = grids.items[2].id, name = "A", type = "png", w = 10, h = 10, group = "Lines › Wide" },
+                    { id = grids.items[3].id, name = "B", type = "png", w = 10, h = 10, group = "Lines › Wide › Extra" } } } } }).packs[1]
+            check(table.concat(deep.groups, "|") == "Lines|Lines › Wide|Lines › Wide › Extra" and deep.items[1].group == "Lines › Wide"
+                and deep.items[2].group == "Lines › Wide › Extra",
+                "…one inside another, as the hub names it (“Lines › Wide”): a group of its own on the Kindle, nothing new needed here")
             local before = store:installed()
             store:setInstalled({ rev = 1, packs = { before.packs[1], mine } })
             store:forget(); PaperPacks._groups = nil

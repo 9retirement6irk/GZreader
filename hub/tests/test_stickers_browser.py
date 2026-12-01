@@ -79,8 +79,17 @@ def main():
         problems = []
         page.on("console", lambda msg: problems.append(msg.text) if msg.type == "error" else None)
         page.on("pageerror", lambda err: problems.append(str(err)))
-        answers = []
-        page.on("dialog", lambda dialog: dialog.accept(answers.pop(0)) if dialog.type == "prompt" else dialog.accept())
+        popups = []  # (the page asks nothing in pop-ups any more: names are typed where they are, removals asked there)
+        page.on("dialog", lambda dialog: (popups.append(dialog.message), dialog.dismiss()))
+
+        def inline(selector, text):
+            """Click `selector` (a name, + New pack, Rename pack, New sub-pack…), type `text` in the box that opens there, Enter."""
+            page.click(selector)
+            box = page.locator("#stickers input.inline-edit")
+            box.wait_for()
+            box.fill(text)
+            box.press("Enter")
+
 
         def shot(name):
             if SHOTS:
@@ -138,8 +147,7 @@ def main():
         check(packs[0][1][:5] == ["Rainbow", "Sun", "Star", "Cloud", "Heart"] and rev1 > rev0, "the new order is what a device is served, and the library's number went up")
 
         # a new pack, with an SVG and a PNG uploaded into it
-        answers.append("  Our family  ")
-        page.click("#stickers .tabx.new")
+        inline("#stickers .tabx.new", "  Our family  ")
         says("Pack made")
         check(tabs()[:4] == ["Whimsy", "Neon dream", "Planner", "Our family"] and page.inner_text("#stickers .tabx.on") == "Our family" and names() == [],
               "+ New pack asks its name: a new tab after the others, shown, empty")
@@ -168,11 +176,9 @@ def main():
         shot("2-own-pack")
 
         # rename a sticker (a click on its name) and the pack
-        answers.append("Thumbs up")
-        page.click("#stickers .cell:nth-child(1) .name")
+        inline("#stickers .cell:nth-child(1) .name", "Thumbs up")
         page.wait_for_function("() => document.querySelector('#stickers .cell .name').textContent === 'Thumbs up'")
-        answers.append("Family")
-        page.click("text=Rename pack")
+        inline("text=Rename pack", "Family")
         page.wait_for_function("() => document.querySelector('#stickers .tabx.on').textContent === 'Family'")
         check(names() == ["Thumbs up", "Orange dot"] and served()[0][3] == ("Family", ["Thumbs up", "Orange dot"]), "a sticker and the pack renamed")
 
@@ -204,6 +210,8 @@ def main():
         page.click("#stickers .tabx[data-pack='3']")
         page.wait_for_selector("#stickers .cell")
         page.click("text=Remove pack")
+        check("from the Kindles that downloaded it?" in page.inner_text("#stickers .inline-ask"), "Remove pack asks there, on the page (no pop-up)")
+        page.click("#stickers .inline-ask .b.warn")
         says("Pack removed")
         check("Planner" not in tabs() and "Planner" in page.inner_text("#stickers .foot") and [name for name, _i in served()[0]] == ["Family", "Whimsy", "Neon dream"],
               "a pack of GZreader's removed (after asking): gone for devices; the page offers to put it back")
@@ -228,11 +236,9 @@ def main():
         page.click("#stickers .tabx:has-text('Family')")
         page.wait_for_selector("#stickers .cell")
         two = names()
-        answers.append("Weather")
-        page.click("#new-subpack")
+        inline("#new-subpack", "Weather")
         sections(2)
-        answers.append("Hearts")
-        page.click("#new-subpack")
+        inline("#new-subpack", "Hearts")
         sections(3)
         check(headings() == ["Not in a sub-pack", "Weather", "Hearts"] and page.locator("#stickers .sub[data-group] .subempty").count() == 2
               and "Sub-pack made" in page.inner_text("#stickers .say"),
@@ -251,8 +257,7 @@ def main():
         drag('#stickers .sub[data-group="%s"] .subhead' % hearts, '#stickers .sub[data-group="%s"] .subhead' % weather)
         says("Order saved")
         check(headings() == ["Not in a sub-pack", "Hearts", "Weather"], "a heading dragged onto another: the sub-packs' order %r" % headings())
-        answers.append("Sky")
-        page.click('#stickers .sub[data-group="%s"] .subname' % weather)
+        inline('#stickers .sub[data-group="%s"] .subname' % weather, "Sky")
         says("Renamed")
         family = [one for one in served()[2]["packs"] if one["name"] == "Family"][0]
         check("Sky" in headings() and family["groups"] == ["Hearts", "Sky"], "a sub-pack's name clicked: renamed, for devices too")
@@ -266,12 +271,15 @@ def main():
         sections(2)
         check(headings() == ["Not in a sub-pack", "Sky"] and "taken away" in page.inner_text("#stickers .say"), "an empty sub-pack's cross takes it away")
         page.click('#stickers .sub[data-group="%s"] .subhead .x' % weather)
+        check("stay in the pack" in page.inner_text("#stickers .inline-ask"), "a sub-pack with a sticker: its cross asks there first")
+        page.click("#stickers .inline-ask .b.warn")
         page.wait_for_selector("#stickers .sheet > .grid")
         check(page.locator("#stickers .sub").count() == 0 and names() == [two[0]],
               "the last one taken away (after asking): its sticker stays in the pack, and the pack is one grid again")
         # (what the browser itself reports: the two refused uploads' 400s, and pictures of a pack removed while they loaded)
         others = [line for line in problems if "Failed to load resource" not in line]
         check(others == [], "no script errors on the page %r" % others)
+        check(popups == [], "nothing asked in the browser's pop-ups %r" % popups)
 
         # nothing in an uploaded picture can run: the file's own policy, and the page's
         response = page.request.get(base + "/stickers/file/%s.svg" % ours["items"][0]["id"])
