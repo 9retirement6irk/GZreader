@@ -10,6 +10,7 @@ return {
         version = "next",
         changes = {
             { short = "Calendar: your notes on the days they were written (optional)", text = "Settings, Accounts and services, Calendar has a new option, Notes on their days. With it on, each note from the Notes tab shows on the Calendar tab on the day it was written, as a calendar of its own in every layout. A note's card says when it was written and how it begins; hold it (Press on keys) to open the note. It reads the notes already kept on the device, so it needs no Wi-Fi. Archived notes aren't shown." },
+            { short = "Notes: Immich photos are picked in a window, albums in a dropdown", text = "Adding photos from Immich to a note or a drawing opens a window over it, as the Paper and Stickers windows do, where it took the whole screen twice (a list of albums, then the photos). It opens on All photos; the album's name at the top drops down your albums (and the other Immich connection when you have two). ✕, Back or a tap outside the window closes it." },
         },
     },
     {
