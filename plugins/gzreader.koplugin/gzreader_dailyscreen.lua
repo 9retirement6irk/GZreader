@@ -1389,7 +1389,8 @@ function Paper.show(plugin)
     local self = pageClass():new{ plugin = plugin }
     Paper.instance = self
     D.listen("paper", function() if not self.closed then self:reload() end end)
-    UIManager:show(self)
+    -- (its own refresh of the whole screen: a menu closing over it refreshes only where the menu was)
+    UIManager:show(self, "full")
     pcall(D.maybeRefresh, plugin)
     return self
 end
