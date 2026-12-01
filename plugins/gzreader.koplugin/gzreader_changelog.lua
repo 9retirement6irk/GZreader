@@ -9,7 +9,7 @@ return {
     {
         version = "next",
         changes = {
-            { short = "Colour Kindles: book spines in their cover's colour, wooden shelves, reading stats in blue ink", text = "On a colour Kindle each book's spine on Home and in Downloads takes the main colour of its cover (a black-and-white cover keeps a grey spine), the shelves and the Catalog's bookcase are wood-coloured (oak, walnut or plain), and Home's reading stats are written in blue ink. Grey Kindles look as before." },
+            { short = "Colour Kindles: book spines in their cover's colour, wooden shelves, reading stats in red ink", text = "On a colour Kindle each book's spine on Home and in Downloads takes the main colour of its cover (a black-and-white cover keeps a grey spine), the shelves and the Catalog's bookcase are wood-coloured (oak, walnut or plain), and Home's reading stats are written in red ink. Grey Kindles look as before." },
         },
     },
     {

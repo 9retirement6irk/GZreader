@@ -30,7 +30,7 @@ Home can also show what you're in the middle of on your other devices, even book
 
 ## Reading stats on Home
 
-Home's notebook page shows three numbers from your book server, counted across all your devices: time read this week, your day streak, books finished, and more. Choose them in Settings → Home and tabs → Home → Widgets → Reading stats. On a colour Kindle the page is an exercise book's: blue lines, a red margin, and the numbers in blue ink.
+Home's notebook page shows three numbers from your book server, counted across all your devices: time read this week, your day streak, books finished, and more. Choose them in Settings → Home and tabs → Home → Widgets → Reading stats. On a colour Kindle the page is an exercise book's: blue lines, a red margin, and the numbers in red ink.
 
 **Tap the widget** for the reading stats page: charts of your week, your year and your books.
 

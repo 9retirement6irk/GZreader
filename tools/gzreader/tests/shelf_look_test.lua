@@ -544,7 +544,7 @@ do
     check(st:find("col and Blitbuffer.TYPE_BBRGB32 or Blitbuffer.TYPE_BB8", 1, true) and st:find("col and col.margin", 1, true)
         and st:find("col and col.line", 1, true) and st:find("col and col.tape", 1, true) and st:find("top, col and col.pen)", 1, true)
         and st:find("streak, th, col and col.pen", 1, true),
-        "the stats notebook on a colour screen: blue lines, a red margin, blue pen, yellow tape (greys elsewhere)")
+        "the stats notebook on a colour screen: blue lines, a red margin, red pen, yellow tape (greys elsewhere)")
     check(rg:find("local col = goal_color(pct >= 1)", 1, true) and rg:find("bb:paintRectRGB32(rx, ry, rw, rh, col)", 1, true),
         "reading goals' bars green on a colour screen (a deeper green when reached)")
 end
@@ -654,8 +654,8 @@ do
     local W = REPO .. "/plugins/zenos.koplugin/modules/filebrowser/patches/home/widgets/"
     local st = (function() local f = io.open(W .. "stats_triplet.lua", "rb"); local x = f:read("*a"); f:close(); return x end)()
     check(st:find("ink(canvas, value, cx + math.floor((cell_w - vs.w) / 2), top, col and col.pen)", 1, true)
-        and select(2, st:gsub("ink%(canvas, label,", "")) == 2 and st:find('label = "#4f6fae"', 1, true),
-        "the reading stats' numbers in blue ballpoint and their words in a lighter blue (KOReader's text alone would be grey)")
+        and select(2, st:gsub("ink%(canvas, label,", "")) == 2 and st:find('pen = "#b3261e"', 1, true) and st:find('label = "#c4574d"', 1, true),
+        "the reading stats' numbers in red ink and their words in a lighter red (KOReader's text alone would be grey)")
 end
 
 print("The shelves' wood in colour (colour screens)")

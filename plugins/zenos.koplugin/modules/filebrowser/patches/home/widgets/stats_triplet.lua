@@ -191,8 +191,9 @@ local function hand_face(size)
 end
 
 -- GZreader: on a colour screen the notebook is a school exercise book's
--- page: blue lines, a red margin, the numbers in blue ballpoint, yellow tape.
-local NOTEBOOK_COLORS = { line = "#a9c7e8", margin = "#e07070", pen = "#1d3a8a", tape = "#f1e2a4", label = "#4f6fae" }
+-- page: blue lines, a red margin, the numbers in red ink (a teacher's pen),
+-- their words in a lighter red, yellow tape.
+local NOTEBOOK_COLORS = { line = "#a9c7e8", margin = "#e07070", pen = "#b3261e", tape = "#f1e2a4", label = "#c4574d" }
 local function notebook_colors()
     local ok, Colour = pcall(require, "gzreader_colour")
     if not (ok and Colour and Colour.enabled() and Blitbuffer.ColorRGB32) then return nil end
@@ -280,7 +281,7 @@ local function notebook(ctx, fields, stats)
                 paint_tally(canvas, cx + math.floor((cell_w - tw) / 2), top, streak, th, col and col.pen)
                 ink(canvas, label, cx + math.floor((cell_w - ls.w) / 2), top + th + S(4), col and col.label)
             else
-                -- (in black: on a colour screen ink() paints it in the pen's blue)
+                -- (in black: on a colour screen ink() paints it in the pen's red)
                 local value = TextWidget:new{ text = field.get(stats), face = value_face, max_width = cell_w - S(8) }
                 local vs = value:getSize()
                 local top = m + math.floor((h - vs.h - ls.h + S(6)) / 2)
