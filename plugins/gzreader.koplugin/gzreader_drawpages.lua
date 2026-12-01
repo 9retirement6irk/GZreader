@@ -430,6 +430,16 @@ function PaperList:init()
         actions[#actions + 1] = { g.label, function() self:setGroup(g.label) end, chosen = self.group == g.label, background = tint }
     end
     local chips = #tab.groups > 1 and Touch.chips(sw - S(24), actions, self) or nil
+    -- "+ Packs": the papers of the packs on this Kindle, or the packs there are to download
+    local PaperPacks = require("gzreader_paperpacks")
+    local manage = tab.packs and (self.group == PaperPacks.MANAGE or #tab.groups == 0) or false
+    self.managing = manage
+    if tab.packs then
+        chips = #tab.groups > 0 and Touch.chips(sw - S(24), {
+            { _("On this Kindle"), function() self:setGroup(nil) end, chosen = not manage, background = tint },
+            { _("Get packs"), function() self:setGroup(PaperPacks.MANAGE) end, chosen = manage, background = tint },
+        }, self) or nil
+    end
     -- the bottom: what's chosen, Cancel, and Create (a new drawing) or Done (a page's paper)
     local foot
     if self.window then
@@ -460,7 +470,8 @@ function PaperList:init()
     for i, paper in ipairs(self.papers) do index[paper.id] = i end
     local n = 0
     local chosen_at
-    for _i, g in ipairs(tab.groups) do
+    if manage then self:packRows(list, sw - S(12)) end
+    for _i, g in ipairs(manage and {} or tab.groups) do
         if self.group == nil or self.group == g.label then
             list[#list + 1] = VerticalSpan:new{ width = S(4) }
             list[#list + 1] = HorizontalGroup:new{ HorizontalSpan:new{ width = gap },
@@ -533,12 +544,124 @@ function PaperList:setGroup(label)
     if self.group == label then return end
     self.group = label
     self:rebuild(true)
+    if self.managing then self:openPacks() end
 end
 
 --- Tab `id` shown, from All.
 function PaperList:setTab(id)
     if self.tab == id then return end
     self.tab, self.group = id, nil
+    self:rebuild(true)
+    if self.managing then self:openPacks() end
+end
+
+---------------------------------------------------------------- "+ Packs": paper packs to download
+
+--- The rows of the packs there are, into `list`: each with Download, or Update and Remove
+--- (as the Stickers window's "+ Packs": gzreader_stickergrid.lua).
+function PaperList:packRows(list, w)
+    local PP = require("gzreader_paperpacks")
+    local function note(text)
+        list[#list + 1] = VerticalSpan:new{ width = S(10) }
+        list[#list + 1] = HorizontalGroup:new{ HorizontalSpan:new{ width = S(10) },
+            TextBoxWidget:new{ text = text, face = Font:getFace("cfont", 16), width = w - S(30) } }
+    end
+    local function button(text, cb)
+        return Button:new{ text = text, callback = cb, show_parent = self, bordersize = Size.border.thin, radius = Size.radius.button,
+            margin = 0, padding = Size.padding.default, text_font_size = 17 }
+    end
+    self.pack_rows = {}
+    local function row(pack, sub, actions)
+        local buttons = HorizontalGroup:new{ align = "center" }
+        local entry = { pack = pack, actions = {} }
+        for _i, a in ipairs(actions) do
+            buttons[#buttons + 1] = HorizontalSpan:new{ width = S(8) }
+            buttons[#buttons + 1] = button(a[1], a[2])
+            entry.actions[a.id] = a[2]
+        end
+        self.pack_rows[#self.pack_rows + 1] = entry
+        local tw = math.max(S(60), w - buttons:getSize().w - S(40))
+        local words = VerticalGroup:new{ align = "left",
+            TextWidget:new{ text = pack.name, face = Font:getFace("cfont", 20), bold = true, max_width = tw },
+            TextWidget:new{ text = sub, face = Font:getFace("cfont", 14), fgcolor = Blitbuffer.COLOR_DARK_GRAY, max_width = tw } }
+        list[#list + 1] = VerticalSpan:new{ width = S(12) }
+        list[#list + 1] = HorizontalGroup:new{ align = "center", HorizontalSpan:new{ width = S(10) }, words,
+            HorizontalSpan:new{ width = math.max(0, tw - words:getSize().w) }, buttons }
+    end
+    local function count(pack) return T(_("%1 pages"), #pack.items) end
+    local function remove(p) return { _("Remove"), function() self:removePack(p) end, id = "remove" } end
+    local function download(p, text) return { text, function() self:downloadPack(p) end, id = "download" } end
+    note(_("Packs of pages to download and keep on this Kindle."))
+    local listed = {}
+    for _i, p in ipairs(self.catalogue and self.catalogue.packs or {}) do
+        listed[p.slug] = true
+        local state = PP.store:state(p)
+        if state == "same" then row(p, count(p) .. " \u{00B7} " .. _("on this Kindle"), { remove(p) })
+        elseif state == "changed" then row(p, count(p) .. " \u{00B7} " .. _("a newer one to download"), { download(p, _("Update")), remove(p) })
+        else row(p, count(p), { download(p, _("Download")) }) end
+    end
+    -- (packs on this Kindle that the list doesn't have, or the list couldn't be fetched: they can still be taken off)
+    for _i, p in ipairs(PP.store:installed().packs) do
+        if not listed[p.slug] then row(p, count(p) .. " \u{00B7} " .. _("on this Kindle"), { remove(p) }) end
+    end
+    if self.packs_busy then
+        note(_("Looking for paper packs…"))
+    elseif self.packs_err then
+        note(PP.why(self.packs_err))
+        list[#list + 1] = VerticalSpan:new{ width = S(8) }
+        list[#list + 1] = HorizontalGroup:new{ HorizontalSpan:new{ width = S(10) }, button(_("Try again"), function() self:openPacks(true) end) }
+    elseif self.catalogue and #self.catalogue.packs == 0 and #self.pack_rows == 0 then
+        note(_("No paper packs to download yet."))
+    end
+end
+
+--- The list of packs to download, fetched (once while the window is open; `again`: once more).
+function PaperList:openPacks(again)
+    if self.packs_busy or (self.catalogue and not again) then return end
+    local PP = require("gzreader_paperpacks")
+    self.packs_busy, self.packs_err = true, nil
+    self:rebuild()
+    local function done(list, err)
+        self.packs_busy = nil
+        self.catalogue, self.packs_err = list or self.catalogue, (not list) and (err or "?") or nil
+        if not list then require("gzreader_log").warn("papers: the packs to download:", tostring(err)) end
+        if UIManager:isWidgetShown(self) and self.managing then self:rebuild() end
+    end
+    require("gzreader_net").run(function()
+        UIManager:forceRePaint()
+        done(PP.store:fetchList(PP.fetcher(self.plugin)))
+    end, { reason = "papers" })
+end
+
+--- Pack `pack` downloaded (or brought up to date); the window shows its pages.
+function PaperList:downloadPack(pack)
+    local PP = require("gzreader_paperpacks")
+    local InfoMessage = require("ui/widget/infomessage")
+    require("gzreader_net").run(function()
+        local busy = InfoMessage:new{ text = T(_("Downloading %1…"), pack.name), timeout = 0 }
+        UIManager:show(busy)
+        UIManager:forceRePaint()
+        local ok, err = PP.store:install(PP.fetcher(self.plugin), pack)
+        UIManager:close(busy)
+        if not ok then return UIManager:show(InfoMessage:new{ text = PP.why(err), timeout = 5 }) end
+        self:packsChanged(nil)
+    end, { reason = "papers" })
+end
+
+--- Pack `pack` taken off this Kindle (it can be downloaded again; pages drawn on its paper keep it).
+function PaperList:removePack(pack)
+    local PP = require("gzreader_paperpacks")
+    PP.store:remove(pack.slug)
+    self:packsChanged(PP.MANAGE)
+end
+
+--- The packs on this Kindle changed: the window's papers and tabs read again, the "+ Packs" tab at `group`.
+function PaperList:packsChanged(group)
+    Pages.freeTiles()
+    self.papers = Notepaper.all()
+    self.tabs = nil
+    self.group = group
+    if not Notepaper.get(self.current) then self.current = nil end
     self:rebuild(true)
 end
 
@@ -664,6 +787,7 @@ function Pages.showPapers(opts)
         current = opts.current,
         on_pick = opts.on_pick,
         on_back = opts.on_back,
+        plugin = opts.plugin,
         create = opts.create,
         window = opts.window or opts.create,
     }

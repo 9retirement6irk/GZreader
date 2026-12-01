@@ -34,11 +34,12 @@ On touch and pen Kindles, tap **Draw** (or **✎** in a note) for a page to draw
 
 - **Tools** at the side: pen, fountain pen, marker, pencil, shader, highlighter, shapes, eraser and lasso. Tap a tool again for its widths and colours (colour on colour screens).
 - **Draw and hold**: draw a rough line, circle or box and keep the pen still at the end, and it becomes a clean one.
-- **Paper**: the Paper window has four tabs, each in groups (tap a group's name to see only it):
+- **Paper**: the Paper window has four tabs of pages that come with GZreader, each in groups (tap a group's name to see only it), your own papers when you have some, and **+ Packs**:
   - **Paper**: **Recent** (the six papers you used last, from any tab), Lines (with Cornell and two columns), Grids and dots, Layouts (music, storyboard, brainstorm, mind map…), Lists (the checklists, then the to-do and list pages), and planning pages in Goals and Reviews. The Scribe's own papers are here.
   - **Planners**: Day, Week and Month pages, plain and playful (moon phases, washi tape, gardens; a sparkle on their tiles), and Books: planners of many linked pages, made as a note of their own (year, daily, focus, monthly goals, budget, bullet journal).
   - **Health**: Habits, Body, Fitness, Food and Wellbeing.
   - **Money**: Budget, Saving and Debt.
+  - **+ Packs**: more pages that don't come with GZreader. **Get packs** lists the packs to download over Wi‑Fi (Grids and guides, Music, Paper games, Work, School), each with **Download**; one on the Kindle has **Remove**, and **Update** when there's a newer one. **On this Kindle** shows the downloaded packs' pages, to choose like any other paper. A page drawn on a pack's paper keeps it after the pack is removed.
   
   Every page except the Books is a paper for any page of a drawing, in colour on colour screens. A dated one (a month's moons, a mood tracker) is for this month or year.
 - **Pages**, undo and redo, and pinch to zoom.

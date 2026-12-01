@@ -14538,13 +14538,15 @@ print("Notes (Memos v0.31)")
             end
             local missing = {}
             for _i, p in ipairs(NP.LIST) do if not seen[p.id] then missing[#missing + 1] = p.id end end
-            check(#tabs == 4 and tabs[1].id == "paper" and tabs[2].id == "plan" and tabs[3].id == "health" and tabs[4].id == "money" and #missing == 0 and not twice,
-                "Paper's tabs: Paper, Planners, Health and Money; every paper in one group of one tab " .. table.concat(missing, ","))
+            check(#tabs == 5 and tabs[1].id == "paper" and tabs[2].id == "plan" and tabs[3].id == "health" and tabs[4].id == "money"
+                and tabs[5].id == "packs" and tabs[5].packs and tabs[5].label == "+ Packs" and #tabs[5].groups == 0 and #missing == 0 and not twice,
+                "Paper's tabs: Paper, Planners, Health, Money, then + Packs (no pack downloaded: empty); every paper in one group of one tab " .. table.concat(missing, ","))
             check(seen["weekly"] == "plan" and seen["habit"] == "health" and seen["legal"] == "paper" and seen["graph"] == "paper" and tabs[2].tint and tabs[2].edge,
                 "…the planner pages under Planners (its own colour on a colour screen), the rest under Paper")
             NP.own = function() return { { id = "own:mine", label = "Mine", path = "/x/mine.png" } } end
             local with = NP.tabs()
-            check(#with == 5 and with[5].id == "own" and with[5].groups[1].items[1].id == "own:mine", "…your own papers: a tab of their own (only when you have some)")
+            check(#with == 6 and with[5].id == "own" and with[5].groups[1].items[1].id == "own:mine" and with[6].id == "packs",
+                "…your own papers: a tab of their own (only when you have some), before + Packs")
             NP.own = kept_own
             local psrc2 = io.open(PLUGIN .. "/gzreader_drawpages.lua"):read("*a")
             local fa = psrc2:find("function Pages.tabOf(tabs, id)", 1, true)
@@ -25208,6 +25210,107 @@ print("Stickers in drawings (gzreader_stickers.lua): the Memos fork's Kid Pix st
         "the picker: + Packs lists the packs with Download (Update, Remove); with nothing to show the window opens there")
     os.execute("kill $(cat " .. WORK .. "/stksite.pid) 2>/dev/null")
     Stickers.site = site_was
+    -- paper packs: more pages, downloaded from the Paper window's "+ Packs" tab (docs/papers, made by tools/gzreader/make_paper_packs.py)
+    ;(function()
+        local PaperPacks = require("gzreader_paperpacks")
+        local PackStore = require("gzreader_packs")
+        local NP = require("gzreader_notepaper")
+        local store = PaperPacks.store
+        os.execute("rm -rf '" .. store:dir() .. "'")
+        store:forget()
+        local function fromDisk(rel, max)
+            local fh = io.open(REPO .. "/docs/papers/" .. rel, "rb")
+            if not fh then return 404, "", false end
+            local bytes = fh:read("*a")
+            fh:close()
+            return 200, bytes, #bytes > max
+        end
+        check(lfs.attributes(PLUGIN .. "/notepaper/isometric.png", "mode") == nil and #PaperPacks.groups() == 0 and NP.get("pack:28a146d9520abb95") == nil,
+            "paper packs: none ships with GZreader, none downloaded yet")
+        check(store:site() == "https://9retirement6irk.github.io/GZreader/papers", "paper packs: they come from GZreader's site")
+        local Upd2 = require("gzreader_update")
+        local cv2 = Upd2.currentVersion
+        Upd2.currentVersion = function() return "2026.11.30-beta.abc1234" end
+        check(store:site():find("/GZreader/beta/docs/papers", 1, true) ~= nil, "…a test build: from the test builds' branch")
+        Upd2.currentVersion = cv2
+        local plist, perr = store:fetchList(function() return nil, "", false end)
+        check(plist == nil and perr == "unreachable" and PaperPacks.why("unreachable"):find("paper packs", 1, true) ~= nil, "paper packs: the site not reached: said so")
+        plist = store:fetchList(fromDisk)
+        local pnames, all_png, tiles = {}, true, 0
+        for _i, p in ipairs(plist and plist.packs or {}) do
+            pnames[#pnames + 1] = p.slug .. ":" .. #p.items
+            for _k, it in ipairs(p.items) do
+                all_png = all_png and it.type == "png" and it.w == 1113 and it.h == 1440
+                if it.tile then tiles = tiles + 1 end
+            end
+        end
+        check(table.concat(pnames, ",") == "grids:7,music:6,games:5,work:6,school:5" and all_png and tiles == 29 and store:state(plist.packs[1]) == nil,
+            "paper packs: the packs to download: Grids and guides 7, Music 6, Paper games 5, Work 6, School 5; each page a letter page with its tile (" .. table.concat(pnames, ",") .. ")")
+        local grids, music = plist.packs[1], plist.packs[2]
+        local okg, errg = store:install(fromDisk, grids)
+        local groups = PaperPacks.groups()
+        local first = groups[1] and groups[1].items[1]
+        local w1, h1 = NP.pngSize(first and first.path or "")
+        local tw, th = NP.pngSize(first and first.tile or "")
+        check(okg and errg == nil and #groups == 1 and groups[1].label == "Grids and guides" and #groups[1].items == 7 and first.id == "pack:" .. grids.items[1].id
+            and first.label == "Isometric grid" and w1 == 1113 and h1 == 1440 and tw == 200 and th == 200 and store:state(grids) == "same",
+            "paper packs: Grids and guides downloaded: its 7 pages and their tiles kept on the Kindle")
+        local got = NP.get(first.id)
+        local every = NP.all()
+        local tabs = NP.tabs()
+        local last = tabs[#tabs]
+        check(got == first and NP.path(got) == first.path and every[#every].id == groups[1].items[7].id and last.id == "packs" and #last.groups == 1
+            and last.groups[1].items[2].label == "Isometric dots",
+            "…its pages are papers like the others: among all the papers, a group of the + Packs tab")
+        local scene = NP.scene(first.id)
+        local el = scene.elements[1]
+        check(el and el.locked == true and el.width == 1113 and el.height == 1440 and NP.idOf(scene, el) == first.id and NP.background(scene) == el,
+            "…a new page on one: the paper under everything, as Memos keeps a background; known again as that paper")
+        store:forget()
+        PaperPacks._groups = nil
+        check(#PaperPacks.groups() == 1 and #PaperPacks.papers() == 7, "…still there when GZreader starts again")
+        -- a page is kept only when it's the file the list names
+        local function fake(bytes, status) return function() return status or 200, bytes, false end end
+        local odd_pack = { slug = "odd", name = "Odd", items = { { id = "00000000000000aa", name = "x", type = "png", w = 1113, h = 1440 } } }
+        local o1, x1 = store:install(fake("\137PNG\r\n\26\nnot the one"), odd_pack)
+        local o2, x2 = store:install(fake("<html>no</html>"), odd_pack)
+        local o3, x3 = store:install(fake("", 404), odd_pack)
+        local left = 0
+        for name in lfs.dir(store:dir() .. "/files") do if name:match("^0000") or name:match("%.part$") then left = left + 1 end end
+        check(not o1 and x1 == "not_the_file" and not o2 and x2 == "not_a_picture" and not o3 and x3 == "http_404" and left == 0 and #store:installed().packs == 1,
+            "paper packs: a page that isn't the one the list names, isn't a picture, or doesn't come: the pack isn't kept, nothing of it left")
+        local plist2 = store:parse({ version = 1, packs = {
+            { slug = "ok", name = "OK", tint = "#12AB34", edge = "red", items = { { id = "0123456789abcdef", name = "a", type = "png", w = 10, h = 20, tile = "0123456789abcde0" },
+                { id = "../../etc/passwd", name = "b", type = "png", w = 1, h = 1 }, { id = "0123456789abcdee", name = "c", type = "svg", w = 1, h = 1 },
+                { id = "0123456789abcded", name = "e", type = "png", w = 5000, h = 1 }, { id = "0123456789abcdec", name = "f", type = "png", w = 9, h = 9, tile = "../x" } } },
+            { slug = "../up", name = "Up", items = {} }, { slug = "ok", name = "Again", items = {} } } })
+        check(plist2 and #plist2.packs == 1 and #plist2.packs[1].items == 2 and plist2.packs[1].items[1].tile == "0123456789abcde0" and plist2.packs[1].items[2].tile == nil
+            and plist2.packs[1].edge == nil and store:parse({ version = 2, packs = {} }) == nil and PackStore.looksLike("jpg", "\255\216\255\224") and not PackStore.looksLike("png", "<svg>"),
+            "paper packs: a list checked: only 16-hex ids and PNG pages no bigger than a page, no strange folder names, a pack once")
+        -- a second pack, one brought up to date, one taken off
+        check(store:install(fromDisk, music) and #PaperPacks.groups() == 2 and PaperPacks.groups()[2].label == "Music", "paper packs: Music downloaded too: after Grids and guides")
+        local newer_grids = { slug = "grids", name = "Grids and guides", tint = grids.tint, edge = grids.edge, items = { grids.items[3], grids.items[1] } }
+        check(store:state(newer_grids) == "changed" and store:install(fromDisk, newer_grids) and store:state(newer_grids) == "same" and #PaperPacks.groups()[1].items == 2
+            and PaperPacks.groups()[1].items[1].label == "Hexagons" and lfs.attributes(store:fileOf(grids.items[2]), "mode") == nil
+            and lfs.attributes(store:tileOf(grids.items[2]), "mode") == nil,
+            "paper packs: a pack that changed at the site: Update takes its pages and their order, in its old place; pages it dropped go (tiles too)")
+        store:remove("grids")
+        local pages_left = 0
+        for name in lfs.dir(store:dir() .. "/files") do if name:match("%.png$") then pages_left = pages_left + 1 end end
+        check(#PaperPacks.groups() == 1 and PaperPacks.groups()[1].slug == "music" and pages_left == 12 and NP.get(first.id) == nil
+            and NP.background(scene) == el,
+            "paper packs: a pack taken off: its pages gone from the window, the other pack's kept; a page drawn on one keeps its paper (it's in the drawing)")
+        -- the window
+        local dsrc = io.open(PLUGIN .. "/gzreader_drawpages.lua"):read("*a")
+        check(dsrc:find("local manage = tab.packs and (self.group == PaperPacks.MANAGE or #tab.groups == 0) or false", 1, true) ~= nil
+            and dsrc:find('{ _("Get packs"), function() self:setGroup(PaperPacks.MANAGE) end, chosen = manage, background = tint },', 1, true) ~= nil
+            and dsrc:find("local ok, err = PP.store:install(PP.fetcher(self.plugin), pack)", 1, true) ~= nil
+            and dsrc:find("function PaperList:removePack(pack)", 1, true) ~= nil,
+            "the Paper window's + Packs tab: the downloaded packs' pages, and Get packs (each pack with Download, or Update and Remove)")
+        os.execute("rm -rf '" .. store:dir() .. "'")
+        store:forget()
+        PaperPacks._groups = nil
+    end)()
     local gsrc = io.open(PLUGIN .. "/gzreader_stickergrid.lua"):read("*a")
     check(gsrc:find("local win = Pages.popupRect(full_w, full_h)", 1, true) ~= nil
         and gsrc:find('function Grid:paintTo(bb, x, y) return require("gzreader_drawpages").PaperList.paintTo(self, bb, x, y) end', 1, true) ~= nil

@@ -3579,6 +3579,7 @@ function DrawScreen:pickPaper()
     self:setFlyout(nil)
     return require("gzreader_drawpages").showPapers{
         current = self.sketch:paper(),
+        plugin = self.plugin,
         window = true,
         title = T(_("Paper for page %1"), self.index),
         on_pick = function(id)
@@ -3854,6 +3855,7 @@ function DrawScreen.show(opts)
     if opts.choose_paper and DrawScreen.asksPaper(opts.pages) then
         return require("gzreader_drawpages").showPapers{
             create = true,
+            plugin = opts.plugin,
             current = DrawScreen.lastPaper(),
             title = _("New drawing"),
             on_pick = function(id)
