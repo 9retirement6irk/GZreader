@@ -16120,6 +16120,90 @@ print("Calendar tab")
         Cal.plugin, Cal.events = nil, nil
     end
 
+    print("Calendar: your notes on the days they were written")
+    do
+        local CN = require("gzreader_calnotes")
+        local Hol = require("gzreader_holidays")
+        -- (the tests' clock is New York's)
+        check(CN.time("2026-11-27T02:30:00Z") == os.time{ year = 2026, month = 11, day = 26, hour = 21, min = 30, sec = 0 }
+            and CN.time("2026-07-04T03:00:00.123Z") == os.time{ year = 2026, month = 7, day = 3, hour = 23, min = 0, sec = 0 }
+            and CN.time("yesterday") == nil and CN.time(nil) == nil, "Memos' time (UTC) is read as the time here, in winter and in summer")
+        local notes = {
+            { name = "memos/a", content = "# Trail notes\n\nGeorgia section first.", created = "2026-11-26T15:00:00Z" },
+            { name = "memos/b", content = "#travel", created = "2026-11-26T14:00:00Z", attachments = { { filename = "sketch.excalidraw.png", type = "image/png" } } },
+            { name = "memos/c", content = "Late at night", created = "2026-11-27T02:30:00Z" }, -- (still the 26th here)
+            { name = "memos/d", content = "Put away", created = "2026-11-26T16:00:00Z", archived = true },
+            { name = "memos/e", content = "A comment", created = "2026-11-26T16:00:00Z", parent = "memos/a" },
+            { name = "memos/f", content = "The day after", created = "2026-11-27T17:00:00Z" },
+            { name = "memos/g", content = "No time" },
+        }
+        local d26 = Cal.dayStart(os.time{ year = 2026, month = 11, day = 26, hour = 12 })
+        local by = CN.byDay(notes)
+        check(#by[d26] == 3 and by[d26][1].note.name == "memos/b" and by[d26][3].note.name == "memos/c" and #by[Cal.dayStart(d26 + 30 * 3600)] == 1,
+            "each note on the day it was written here, the day's oldest first; archived notes, comments and notes without a time left out")
+        local evs = CN.eventsOn(d26, 2, notes)
+        check(#evs == 3 and evs[1].title == "Drawing" and evs[2].title == "Trail notes" and evs[3].title == "Late at night"
+            and evs[2].all_day and evs[2].cal == 2 and evs[2].start == d26 and evs[2].finish == Cal.dayStart(d26 + 30 * 3600)
+            and evs[2].note == notes[1] and evs[2].note_at == CN.time(notes[1].created) and evs[2].notes:find("Georgia section", 1, true),
+            "a note is an all-day line: how it begins (a drawing says Drawing), its note, when it was written, its text for the card")
+        check(CN.title({ content = "", attachments = { { filename = "a.jpg", type = "image/jpeg" } } }) == "Photo" and CN.title({ content = "" }) == "Note",
+            "a note of only a photo, or of nothing: said so")
+        local long = CN.eventsOn(d26, 1, { { content = string.rep("é", 900), created = "2026-11-26T15:00:00Z" } })
+        check(#long[1].notes <= CN.EXCERPT + 3 and long[1].notes:sub(-3) == "…" and not long[1].notes:sub(1, -4):match("[\192-\255]$"),
+            "a long note: only its start on the card, cut between characters")
+        -- in the tab: off until turned on; a calendar of its own, before the holidays
+        local np = { store = { caldav = {} }, save = function() end }
+        Cal.plugin = np
+        Cal.events = {}
+        CN.reset()
+        local saved_notes = CN.notes
+        CN.notes = function() return notes end
+        check(not CN.enabled(np) and not Cal.hasSources(np) and #Cal.eventsOn(d26) == 0, "off until turned on")
+        CN.set(np, true)
+        check(CN.enabled(np) and np.store.calendar_notes.enabled == true and Cal.hasSources(np) and not Cal.hasNetSources(np)
+            and Cal.calendars(np)[1].kind == "notes" and Cal.calendars(np)[1].name == "Notes", "on: a calendar of its own, with nothing to sync")
+        local shown = Cal.eventsOn(d26)
+        check(#shown == 3 and shown[2].title == "Trail notes" and shown[2].cal == 1 and Cal.colorOf(np, shown[2]) == Cal.NOTE_COLOR
+            and Cal.calName(np, shown[2]) == "Notes", "the day's notes among its events, in the Notes calendar and its colour")
+        check(Cal.when(shown[2]):find("10:00", 1, true) ~= nil and not Cal.when(shown[2]):find("all day", 1, true), "its card says when it was written (" .. Cal.when(shown[2]) .. ")")
+        Hol.set(np, { enabled = true, country = "US" })
+        local both = Cal.eventsOn(d26)
+        check(#both == 4 and both[1].title == "Thanksgiving" and both[1].cal == 2 and Cal.calendars(np)[2].kind == "holidays" and both[2].cal == 1
+            and Cal.colorOf(np, both[1]) == Cal.HOLIDAY_COLOR, "with the holidays: each in its own calendar (the holidays' last)")
+        Hol.set(np, { enabled = false })
+        CN.set(np, false)
+        check(#Cal.eventsOn(d26) == 0 and #Cal.calendars(np) == 0, "turned off: gone from the tab")
+        CN.notes = saved_notes
+        -- the notes kept for the Notes tab: its own list when it's been opened, else the file's (read at most every KEPT s)
+        local Memos_ = require("gzreader_memos")
+        local real_load, loads = Memos_.loadCache, 0
+        local saved_mod = package.loaded["gzreader_notes"]
+        package.loaded["gzreader_notes"] = nil
+        Memos_.loadCache = function() loads = loads + 1; return { notes = { notes[1] } } end
+        CN.reset()
+        local a1 = CN.notes(1000)
+        local a2 = CN.notes(1000 + CN.KEPT - 1)
+        local a3 = CN.notes(1000 + CN.KEPT + 1)
+        check(#a1 == 1 and a1 == a2 and loads == 2 and #a3 == 1, "the Notes tab not opened: the notes read from its file, again only after " .. CN.KEPT .. " s")
+        package.loaded["gzreader_notes"] = { notes = notes, cached_at = 5 }
+        check(CN.notes(5000) == notes and loads == 2, "the Notes tab opened: its own list, the file left alone")
+        package.loaded["gzreader_notes"] = saved_mod
+        Memos_.loadCache = real_load
+        CN.reset()
+        -- the settings row, the card's way into the note, and days gone by
+        local cfh = assert(io.open(PLUGIN .. "/gzreader_calendar.lua", "rb"))
+        local csrc = cfh:read("*a")
+        cfh:close()
+        check(csrc:find('text = _("Notes on their days"),', 1, true) and csrc:find("callback = function() Calendar.setNotes(plugin, not CalNotes().enabled(plugin)) end,", 1, true),
+            "Settings → Calendar: Notes on their days, a tick")
+        check(csrc:find('require("gzreader_notes").showNote(plugin, ev.note)', 1, true) and csrc:find('_("Hold: open the note")', 1, true)
+            and csrc:find("function EventCard:onFull() if self.cut or self.list[self.at].note then return self:full() end return true end", 1, true),
+            "a note's card: Hold (or Press) opens the note")
+        check(csrc:find("if r and day < r.to and Calendar.plugin and CalNotes().enabled(Calendar.plugin) then return true end", 1, true),
+            "days gone by are shown however far back the calendars are synced (the notes are on them)")
+        Cal.plugin, Cal.events = nil, nil
+    end
+
     print("The phone page: Notes, Calendar (account, links, editing), books")
     for _i, f in ipairs(Cal.feeds(plugin)) do f.id = nil end
     while #Cal.feeds(plugin) > 0 do Cal.removeFeed(plugin, 1) end
