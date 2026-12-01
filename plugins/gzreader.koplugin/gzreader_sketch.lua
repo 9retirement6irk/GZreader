@@ -1015,7 +1015,8 @@ local function startContact(self, s, now, out)
         c.kind, c.el, c.part, c.at = "text", el, part, now
         if el then c.orig = { x = el.x, y = el.y, width = el.width, height = el.height } end
     elseif self.tool == "sticker" then
-        -- the Stickers tool: a tap puts the sticker down there (the pen or a finger); a drag does nothing
+        -- the Stickers tool: a tap puts the sticker down there (the pen or a finger) at its usual
+        -- size; a drag sets its size, corner to corner, as a shape's (its box follows: Sketch.stickerBox)
         c.kind = "sticker"
     elseif self.pen_only and not pen and self.zoomed then
         -- A pen Kindle, zoomed in: a finger moves the page (a second, at once: a pinch).
@@ -1249,7 +1250,19 @@ local function endContact(self, slot, out)
         return
     end
     if c.kind == "sticker" then
-        if c.moved <= self.tap_slop then out.sticker_tap = { x = c.x0 - self.canvas.x, y = c.y0 - self.canvas.y } end
+        local shown = self.shape_preview and self.shape_preview.box
+        self.shape_preview = nil
+        if c.moved <= self.tap_slop then
+            out.sticker_tap = { x = c.x0 - self.canvas.x, y = c.y0 - self.canvas.y }
+        else
+            local x0, y0, x1, y1 = Sketch.stickerBox(c.x0 - self.canvas.x, c.y0 - self.canvas.y,
+                c.x - self.canvas.x, c.y - self.canvas.y, self.sticker_aspect)
+            if x1 - x0 >= Sketch.STICKER_MIN and y1 - y0 >= Sketch.STICKER_MIN then
+                out.sticker_box = { x0 = x0, y0 = y0, x1 = x1, y1 = y1 }
+            end
+        end
+        -- (the box that followed the pen: taken off the screen)
+        if shown then out.redraw = true; out.area = { x0 = shown.x0, y0 = shown.y0, x1 = shown.x1, y1 = shown.y1 } end
         return
     end
     if c.kind == "text" then
@@ -1403,6 +1416,18 @@ function Sketch:frame(slots, now)
                             { x0 = before.box.x0, y0 = before.box.y0, x1 = before.box.x1, y1 = before.box.y1 } or nil)
                         c.shape_at = now
                     end
+                elseif c.kind == "sticker" then
+                    -- (the sticker's box follows the pen, shown as a shape's outline is)
+                    if c.moved > self.tap_slop and now - (c.shape_at or 0) >= Sketch.SHAPE_INTERVAL then
+                        local before = self.shape_preview
+                        local x0, y0, x1, y1 = Sketch.stickerBox(c.x0 - self.canvas.x, c.y0 - self.canvas.y,
+                            s.x - self.canvas.x, s.y - self.canvas.y, self.sticker_aspect)
+                        self.shape_preview = { points = Sketch.outline("square", x0, y0, x1, y1), width = self.widths and self.widths[1] or 1 }
+                        self.shape_preview.box = self:strokeBox(self.shape_preview)
+                        out.shape_preview = self:strokesArea({ self.shape_preview }, before and before.box and
+                            { x0 = before.box.x0, y0 = before.box.y0, x1 = before.box.x1, y1 = before.box.y1 } or nil)
+                        c.shape_at = now
+                    end
                 elseif c.kind == "lasso" then lassoMove(self, c, s, now, out)
                 elseif c.kind == "erase" then erase(self, c, s.x, s.y, out) end
             end
@@ -1435,6 +1460,20 @@ Sketch.SHAPE_SET = { square = true, circle = true, triangle = true, line = true,
 Sketch.ERASER_WIDTHS = { 1, 2, 4, 7, 12 } -- how near a stroke the eraser takes it (the pen's widths, and a wider one)
 
 --- Shape `kind`'s outline from (x0, y0) to (x1, y1), as { x, y } points.
+--- A sticker's box while it's dragged out from (x0, y0) to (x1, y1): the
+--- biggest box of the sticker's shape (`aspect`: its width over its height; 1
+--- when not known) that fits the drag, one corner where the drag began.
+--- Returns x0, y0, x1, y1 with x0 <= x1 and y0 <= y1. Pure.
+Sketch.STICKER_MIN = 12 -- canvas px: a drag shorter than this either way puts nothing down
+function Sketch.stickerBox(x0, y0, x1, y1, aspect)
+    aspect = (type(aspect) == "number" and aspect > 0) and aspect or 1
+    local dx, dy = x1 - x0, y1 - y0
+    local w = math.min(math.abs(dx), math.abs(dy) * aspect)
+    local h = w / aspect
+    local ex, ey = x0 + (dx < 0 and -w or w), y0 + (dy < 0 and -h or h)
+    return math.min(x0, ex), math.min(y0, ey), math.max(x0, ex), math.max(y0, ey)
+end
+
 function Sketch.outline(kind, x0, y0, x1, y1)
     local pts = {}
     local function to(x, y) pts[#pts + 1] = { x, y } end
