@@ -40,7 +40,8 @@ end
 --- Where your own wallpapers are (ZenOS's folder for them).
 function M.ownDir()
     if M.OWN_DIR then return M.OWN_DIR end -- (tests)
-    return require("datastorage"):getFullDataDir() .. "/resources/wallpapers"
+    local DataStorage = require("datastorage")
+    return (DataStorage.getFullDataDir and DataStorage:getFullDataDir() or DataStorage:getDataDir()) .. "/resources/wallpapers"
 end
 
 --- Your own wallpapers: { id = "file:<name>", label, path }, by name.
