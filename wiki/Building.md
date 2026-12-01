@@ -10,7 +10,7 @@ tools/gzreader/package-kindle.sh koreader-kindlepw2-v2026.07.1.zip out/       # 
 tools/gzreader/package-kobo.sh koreader-kobo-v2026.07.1.zip out/              # Kobos (.adds/koreader, NickelMenu, KFMon)
 ```
 
-The steps both scripts share (the overlay, dictionary, trimming, bytecode) are
+The steps both scripts share (the overlay, trimming, bytecode) are
 in `tools/gzreader/package-common.sh`. The update package comes from
 `package-kindle.sh` and is the same for every device: it carries the Kobo's
 start script as `koreader/kobo-koreader.sh` (a Kobo installs it as its
@@ -53,3 +53,7 @@ for all of them). If a release has no
 attached files, Kindles use the release's source code zip instead (~9 MB),
 taking only `frontend/`, `reader.lua`, `koreader.sh` and the installed
 plugins from it.
+
+## The dictionary
+
+The English dictionary isn't in the packages. `tools/gzreader/make-dictionary.sh out.zip` builds `gzreader-dictionary.zip` from Open English WordNet (needs `dictzip`); the same version always gives the same bytes. `tools/gzreader/publish-dictionary.sh` puts it on the `updates` branch with `dictionary.json`, only when that version isn't there yet. The release and test-build workflows both run it, and each release also has the zip attached.

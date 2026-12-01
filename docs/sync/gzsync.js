@@ -933,6 +933,47 @@ gets a password or token.
     },
   };
 
+  // GZreader's English dictionary: not in its packages (a download of its own,
+  // the owner 2026-12-01). A Kindle without one (outbox.dictionary.here false)
+  // is offered it here: it's fetched from the updates branch, as the update is
+  // (dictionary.json, gzreader-dictionary.zip: tools/gzreader/make-dictionary.sh),
+  // checked, and left in in/ for GZreader to unpack when it starts
+  // (gzreader_usbsync.lua takeDictionary).
+  var Dictionary = {
+    chosen: true,
+    // the Kindle says it has no dictionary (an older GZreader says nothing: it has one inside)
+    // (and not on its way already, in a sync the Kindle hasn't taken in yet)
+    missing: function () { var d = (K.out || {}).dictionary; return !!d && d.here === false && !(K.pending && K.pending.dictionary); },
+    wanted: function () { return Dictionary.missing() && Dictionary.chosen; },
+    render: function () {
+      var row = $("#o-dict-row");
+      if (!row) return;
+      row.classList.toggle("hidden", !Dictionary.missing());
+      $("#o-dict").checked = Dictionary.chosen;
+      updateSyncButton();
+    },
+    bring: async function (out, inbox) {
+      phase("The English dictionary…");
+      var base = await Update.base();
+      var meta = await (await fetch(base + "dictionary.json", { cache: "no-store" })).json();
+      if (!meta || meta.file !== "gzreader-dictionary.zip" || !/^[\w.-]+$/.test(meta.version || "")) throw new Error("its download isn't ready yet; try again later");
+      var room = ((out.disk || {}).available || 0);
+      if (room && room < meta.size * 2.5) throw new Error("the Kindle needs about " + mb(meta.size * 2.5) + " free for it");
+      var r = await fetch(base + meta.file, { cache: "no-store" });
+      if (!r.ok) throw new Error("couldn't download it (" + r.status + ")");
+      var b = await r.blob();
+      if (meta.size && b.size !== meta.size) throw new Error("it came incomplete");
+      if (meta.sha256) {
+        var h = Array.prototype.map.call(new Uint8Array(await crypto.subtle.digest("SHA-256", await b.arrayBuffer())),
+          function (x) { return ("0" + x.toString(16)).slice(-2); }).join("");
+        if (h !== meta.sha256) throw new Error("it didn't come through intact");
+      }
+      await Drive.write(Drive.sync, "in/gzreader-dictionary.zip", b);
+      inbox.dictionary = { file: "in/gzreader-dictionary.zip", version: meta.version, size: b.size };
+      log("The English dictionary (" + mb(b.size) + ") is on its way: GZreader adds it when it starts.", "ok");
+    },
+  };
+
   // ------------------------------------------------------------ sign-ins, kept on the Kindle with a PIN
 
   // .gzsync/keys.json: the connections (Grimmory's sign-in token, the Memos
@@ -1109,6 +1150,7 @@ gets a password or token.
     Sleep.render();
     setPanel(G.connected() || M.connected() || P.connected() || Cal.list.length ? "content" : "connections");
     Update.check();
+    Dictionary.render();
     measure();
     try {
       if (await G.finishSso()) { renderConnections(); setPanel("connections"); alertIn($("#g-out"), "Signed in to Grimmory."); }
@@ -2437,6 +2479,7 @@ gets a password or token.
       if (out.gzreader && Update.betaTouched) inbox.test_builds = Update.beta;
       if (P.q) inbox.music_quality = { bitrate: P.q.bitrate, shrink: P.q.shrink }; // (the Kindle's Plex settings follow)
       if (Update.chosen && Update.latest) { try { await Update.bring(out, inbox); } catch (e) { log("Update: " + e.message, "bad"); } }
+      if (Dictionary.wanted()) { try { await Dictionary.bring(out, inbox); } catch (e) { log("The English dictionary: " + e.message, "bad"); } }
       await saveInbox(inbox);
       await Vault.chain; // (a renewed sign-in token: on the Kindle before it's unplugged)
       phase("");
@@ -2446,6 +2489,7 @@ gets a password or token.
       dn.textContent = "Done in " + (secs >= 90 ? Math.round(secs / 60) + " min" : secs + " s") + ". Eject the Kindle, unplug it and start GZreader: it takes in what was brought.";
       dn.classList.remove("hidden");
       K.pending = inbox;
+      Dictionary.render();
       showKindle(K.out);
       renderPicks();
       Sleep.render();
@@ -2464,7 +2508,7 @@ gets a password or token.
 
   function updateSyncButton() {
     $("#sync").disabled = !Drive.sync || !(G.connected() || M.connected() || Cal.list.length || P.connected() || Sleep.count() || I.ready() || (I.st && I.st.off)
-      || (K.out && K.out.daily));
+      || (K.out && K.out.daily) || Dictionary.wanted());
   }
 
   function renderConnections() {
@@ -3300,6 +3344,7 @@ gets a password or token.
     $("#b-more").onclick = busy($("#b-more"), function () { return Browse.more && Browse.more(); });
     // sync
     $("#o-update").onchange = function () { Update.chosen = $("#o-update").checked; };
+    $("#o-dict").onchange = function () { Dictionary.chosen = $("#o-dict").checked; updateSyncButton(); };
     var qChanged = function () { P.q = { bitrate: Number($("#p-bitrate").value) || 192, shrink: $("#p-shrink").checked }; };
     $("#p-bitrate").onchange = qChanged;
     $("#p-shrink").onchange = qChanged;
@@ -3336,7 +3381,7 @@ gets a password or token.
   // (tests: a folder standing in for the Kindle, without the folder picker)
   window.GZSync = {
     open: openDrive, sync: runSync, demuxTs: demuxTs, memoFileName: memoFileName, slimMemo: slimMemo,
-    G: G, M: M, P: P, K: K, Cal: Cal, Vault: Vault, Picks: Picks, Update: Update, zipEntryText: zipEntryText, Browse: Browse,
+    G: G, M: M, P: P, K: K, Cal: Cal, Vault: Vault, Picks: Picks, Update: Update, Dictionary: Dictionary, zipEntryText: zipEntryText, Browse: Browse,
     testKindle: testKindle, setPanel: setPanel, isoWeekOfYear: isoWeekOfYear, Sleep: Sleep, Heic: Heic, Mp4: Mp4, Report: Report,
     sendJobs: sendJobs, jobAllowed: jobAllowed, shrink: shrink, colourKindle: colourKindle,
   };

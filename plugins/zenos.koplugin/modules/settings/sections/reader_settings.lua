@@ -1473,6 +1473,11 @@ function M.build(ctx)
                 }, make_other_items_item("dict_quick_lookup",
                     _("Show other KOReader quick lookup options alongside Zen buttons."))},
             },
+            -- (GZreader's English dictionary: downloaded here, or brought by the sync page)
+            (function()
+                local ok, Dict = pcall(require, "gzreader_dictionary")
+                return ok and type(Dict) == "table" and Dict.settingsItem and Dict.settingsItem() or { text = _("Dictionary"), enabled = false }
+            end)(),
             {
                 text = _("Show Wikipedia"),
                 checked_func = function()

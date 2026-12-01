@@ -14,6 +14,10 @@ Open Settings from the quick panel's **Settings** tile. Each thing has one place
 | **Accounts and services** | every connection: Books, Audiobooks, Music, Notes, Calendar, Photos, House, Recipes, AI, and the [Device hub](Device-Hub) |
 | **Privacy and diagnostics** | reports and the diagnostic log ([Privacy and diagnostics](Privacy-and-Diagnostics)), and Advanced → KOReader settings |
 
+## Dictionary
+
+The English dictionary (Open English WordNet) doesn't come with GZreader: it's a 9 MB download. Look up a word with none on the device and GZreader offers it (**Download** or **Not now**), then looks the word up as soon as it's in. Or go to **Reader → Highlight / Lookup → Dictionary** to download or remove it. Kindles without Wi‑Fi get it from the [sync page](Sync-with-a-Computer#the-dictionary). A dictionary you added yourself works as before.
+
 ## Accounts and services
 
 Each service's page starts with what it's connected to, or **Not connected**. Tap that row to connect, sign in again or disconnect. A service your [hub](Device-Hub) signed in says **Managed by hub**.

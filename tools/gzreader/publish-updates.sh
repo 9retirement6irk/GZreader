@@ -9,9 +9,13 @@
 #                                                  for the Nook 1st Edition (no
 #                                                  VFP), for trying elsewhere;
 #                                                  devices don't read it
+#   gzreader-dictionary.zip  + dictionary.json     the English dictionary, a
+#                                                  download of its own
+#                                                  (make-dictionary.sh,
+#                                                  publish-dictionary.sh)
 # Each publish keeps the other files as they are.
 #
-#   tools/gzreader/publish-updates.sh release|beta|nook-koreader <zip> <version> [commit]
+#   tools/gzreader/publish-updates.sh release|beta|nook-koreader|dictionary <zip> <version> [commit]
 # REMOTE: the repository to push to (default: this GitHub repository, with
 # GH_TOKEN). (Test builds before 1.26.6 read an older "beta-updates" branch;
 # it's no longer written.)
@@ -19,7 +23,7 @@
 # and the Nook build): the push only replaces the commit this run started from,
 # and if another run got there first, it starts again from that one.
 set -euo pipefail
-KIND=${1:?release|beta|nook-koreader}
+KIND=${1:?release|beta|nook-koreader|dictionary}
 ZIP=${2:?zip}
 VERSION=${3:?version}
 COMMIT=${4:-}
@@ -29,7 +33,8 @@ case "$KIND" in
     beta) FILE=gzreader-beta-update.zip; JSON=latest-beta.json ;;
     nook-koreader) FILE=$(basename "$ZIP"); JSON=nook-koreader.json
         case "$FILE" in koreader-kindle-legacy-*.zip) ;; *) echo "nook-koreader: koreader-kindle-legacy-<tag>.zip" >&2; exit 1 ;; esac ;;
-    *) echo "release, beta or nook-koreader" >&2; exit 1 ;;
+    dictionary) FILE=gzreader-dictionary.zip; JSON=dictionary.json ;;
+    *) echo "release, beta, nook-koreader or dictionary" >&2; exit 1 ;;
 esac
 W=$(mktemp -d)
 trap 'rm -rf "$W"' EXIT

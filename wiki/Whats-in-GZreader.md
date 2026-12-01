@@ -5,13 +5,28 @@ GZreader is KOReader `v2026.07.1` with ZenOS `4.3.2` and GZreader's own plugin, 
 - **ZenOS**: the interface (Home, the tabs, the setup guide, settings).
 - **GZreader's plugin**: everything that talks to your servers, plus the quick panel, Notes, Calendar, Music, audiobooks, the daily paper, the game board and updates.
 - KOReader's cover browser, reading statistics and auto-suspend.
-- An English dictionary (Open English WordNet), and the ENABLE word list for Word Tiles.
+- The ENABLE word list for Word Tiles.
 - Emoji (OpenMoji), in colour on colour screens.
 - A launcher for each device (KUAL, the home screen, NickelMenu, the Nook's app icon).
 
 ## What's left out
 
 KOReader's other plugins, its own updater (GZreader updates itself), the large CJK font, the translations (GZreader is English only) and the first-run guide (ZenOS's setup guide replaces it).
+
+## Downloaded when you want them
+
+These aren't in the packages, to keep them small. A device downloads only the ones you ask for, over Wi‑Fi, and keeps them for using offline.
+
+| What | Where you get it | Where it comes from |
+| --- | --- | --- |
+| **The English dictionary** (Open English WordNet, 9 MB) | Look up a word and press **Download**, or Settings → Reader → Highlight / Lookup → **Dictionary**. Without Wi‑Fi: the [sync page](Sync-with-a-Computer#the-dictionary) | the `updates` branch of GZreader's repository on GitHub |
+| **Sticker packs** | the Stickers window's **+ Packs** tab | GZreader's website (GitHub Pages): `9retirement6irk.github.io/GZreader/stickers/` |
+| **Paper packs** (Music, Games) | the Paper window's **+ Packs** tab | the same site: `…/GZreader/papers/` |
+| **Wallpaper packs** | Settings → Sleep and wallpaper → Home background → Choose a wallpaper → **+ Packs** | the same site: `…/GZreader/wallpapers/` |
+
+Each pack is a list (`index.json`) and its pictures, each named by its SHA‑256 so the device can check it got the right file. On a test build, packs come from the test builds' branch instead, so new packs can be tried before a release. A device joined to a [device hub](Device-Hub) gets its sticker, paper and wallpaper packs from the hub instead, and never from the website.
+
+Kindles that had the dictionary inside an earlier package keep it.
 
 ## The packages
 
@@ -27,6 +42,7 @@ Each release has one package per kind of device. [Installing](Installing) tells 
 | `gzreader-nook-1st-edition-<version>.zip` | Nook 1st Edition (test build) |
 | `gzreader-nook-<version>.zip` | Nook Simple Touch (test build) |
 | `gzreader-update.zip` | the update every device downloads by itself |
+| `gzreader-dictionary.zip` | the English dictionary, to copy by hand: unzip it into `data/dict` in GZreader's folder (on a Kindle, `GZreader/app/data/dict`) |
 
 ## Emoji
 

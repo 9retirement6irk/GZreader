@@ -1,6 +1,6 @@
 # Steps shared by GZreader's packages (sourced by package-kindle.sh and
 # package-kobo.sh): the branch's Lua over an official KOReader package's
-# koreader/ folder, the dictionary, trimming and bytecode.
+# koreader/ folder, trimming and bytecode.
 # Each function takes the koreader/ folder ($KO) and uses $REPO.
 
 GZ_KEEP_PLUGINS="autosuspend coverbrowser gzreader statistics zenos"
@@ -22,27 +22,8 @@ gz_overlay() {
     find "$KO/plugins/zenos.koplugin/locales" -name '*.po' ! -name 'en.po' -delete
 }
 
-# Bundled English dictionary: Open English WordNet (CC BY 4.0) as StarDict.
-gz_dictionary() {
-    local KO=$1
-    local OEWN_XML=${OEWN_XML:-"$REPO/tools/gzreader/cache/english-wordnet-2025.xml.gz"}
-    if [ ! -f "$OEWN_XML" ]; then
-        mkdir -p "$(dirname "$OEWN_XML")"
-        curl -fsSL -o "$OEWN_XML" \
-            https://github.com/globalwordnet/english-wordnet/releases/download/2025-edition/english-wordnet-2025.xml.gz
-    fi
-    local DICT="$KO/data/dict/oewn"
-    mkdir -p "$DICT"
-    python3 -I "$REPO/tools/gzreader/build-wordnet-stardict.py" "$OEWN_XML" "$DICT"
-    if command -v dictzip >/dev/null; then dictzip "$DICT/oewn.dict"; fi
-    cat > "$DICT/README.txt" <<'TXT'
-Open English WordNet 2025 (https://en-word.net,
-https://github.com/globalwordnet/english-wordnet), licensed under
-Creative Commons Attribution 4.0 (https://creativecommons.org/licenses/by/4.0/).
-Converted to StarDict format (definitions, examples, synonyms and word forms)
-for the Grimmory KOReader build by tools/gzreader/build-wordnet-stardict.py.
-TXT
-}
+# (The English dictionary isn't in the packages: a download of its own,
+# tools/gzreader/make-dictionary.sh, the owner 2026-12-01.)
 
 # ZenOS's OPDS patch (the OPDS plugin isn't in the package), its own updater
 # (gz_updater.lua stands in), its Controls settings page (the quick panel

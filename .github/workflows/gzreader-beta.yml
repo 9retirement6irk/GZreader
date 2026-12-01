@@ -40,7 +40,7 @@ jobs:
           fetch-depth: 30
       - name: Tools
         # qemu + ARM libc: run the Kindle's own LuaJIT to precompile bytecode
-        run: bash tools/gzreader/ci-apt.sh rsync zip qemu-user-static libc6-armel-cross libgcc-s1-armel-cross
+        run: bash tools/gzreader/ci-apt.sh dictzip rsync zip qemu-user-static libc6-armel-cross libgcc-s1-armel-cross
       - name: Official KOReader Kindle 2/3/DX release (its LuaJIT, for the bytecode)
         run: |
           KOREADER_TAG=$(awk '$1 == "koreader" { print $2 }' tools/gzreader/UPSTREAM)
@@ -53,6 +53,10 @@ jobs:
       - name: To the updates branch (gzreader-beta-update.zip, latest-beta.json)
         # (the job's concurrency: one publish to "updates" at a time, the release's too)
         run: tools/gzreader/publish-updates.sh beta out/gzreader-update.zip "$VERSION" "$GITHUB_SHA"
+      - name: The English dictionary on the updates branch, when it changed (gzreader-dictionary.zip)
+        # (a download of its own, not in the packages: publish-dictionary.sh)
+        continue-on-error: true
+        run: tools/gzreader/publish-dictionary.sh
 
   hub:
     # The hub's test image. (Here and not in gzreader-hub.yml: beta is pushed with

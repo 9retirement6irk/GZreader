@@ -72,8 +72,8 @@ if [ "$PLATFORM" != "kindle-legacy" ]; then
     chmod 755 "$STAGE/documents/GZreader.sh"
 fi
 
-# 4. Bundled English dictionary: Open English WordNet (CC BY 4.0) as StarDict.
-gz_dictionary "$KO"
+# 4. (No dictionary inside: GZreader downloads it when it's wanted, or the
+#    sync page brings it: tools/gzreader/make-dictionary.sh.)
 
 # 5. Remove what a reading + sync device doesn't use, and other e-readers'
 #    device code. The Kobo's stays: the update package (below, the same for
