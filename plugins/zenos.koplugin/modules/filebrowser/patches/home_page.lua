@@ -4344,6 +4344,8 @@ function M.showHomeView(injectNavbar, initial_refresh_type)
         if reload_config then reasons[#reasons + 1] = "config" end
         if covers_stale then reasons[#reasons + 1] = "covers" end
         if self._zen_home_needs_rebuild == true then reasons[#reasons + 1] = "stale" end
+        -- GZreader: the desk shows the day (notes, the calendar, the paper): drawn again each time Home is shown
+        if rows[1] and rows[1].id == "gz_desk" then reasons[#reasons + 1] = "desk" end
         if last_read_changed then reasons[#reasons + 1] = "last_read" end
         if dataset_expired then reasons[#reasons + 1] = "dataset" end
         if stats_expired then reasons[#reasons + 1] = "stats" end
