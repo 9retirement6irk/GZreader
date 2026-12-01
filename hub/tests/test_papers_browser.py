@@ -248,6 +248,31 @@ def main():
         says("Put back")
         listed, _i = served()
         check(len(dict(listed)["School"]) == 5, "Put GZreader's packs back: School is there again, as it comes")
+        # the Wallpapers page: the same page for wallpapers; a photo becomes a JPEG the size of a screen, in colour
+        page.goto(base + "/wallpapers")
+        page.wait_for_selector("#pictures .cell")
+        check(tabs() == ["Desk", "Paper and cloth", "+ New pack"] and names()[0] == "Light oak" and page.locator("#pic-colour").count() == 0,
+              "the Wallpapers page: GZreader's two wallpaper packs (%r)" % tabs())
+        answers.append("Holidays")
+        page.click("#pictures .tabx.new")
+        says("Pack made")
+        with tempfile.TemporaryDirectory() as folder:
+            lake = os.path.join(folder, "lake.png")
+            with open(lake, "wb") as handle:
+                handle.write(photo(600, 400))
+            page.set_input_files("#pic-files", lake)
+            says("1 wallpaper added")
+        _s, text, _h = Client(port).request("GET", "/api/v1/wallpapers/index.json", headers=auth)
+        mine = json.loads(text)["packs"][-1]
+        import http.client
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+        conn.request("GET", "/api/v1/wallpapers/files/%s.jpg" % mine["items"][0]["id"], headers=auth)
+        picture = conn.getresponse().read()
+        conn.close()
+        check(mine["name"] == "Holidays" and (mine["items"][0]["name"], mine["items"][0]["type"], mine["items"][0]["w"], mine["items"][0]["h"]) == ("Lake", "jpg", 1072, 1448)
+              and picture[:3] == b"\xff\xd8\xff" and hashlib.sha256(picture).hexdigest()[:16] == mine["items"][0]["id"] and "tile" in mine["items"][0],
+              "a photo uploaded there: a device is served a JPEG the size of a screen (1072 x 1448, %d kB), with a tile" % (len(picture) // 1024))
+        shot("4-wallpapers")
         check(problems == [], "the page's script ran without errors (%r)" % problems)
         shot("3-after")
         browser.close()
