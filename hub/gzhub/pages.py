@@ -154,6 +154,10 @@ nav.side a.on { margin-right: 0; background: var(--paper) !important; color: var
 .device .facts { color: var(--soft); font-size: 14px; margin-top: 4px; }
 .device .look { padding: 0 7px; border: 1.5px solid var(--terra); border-radius: 5px; color: var(--terra); font-family: var(--serif); font-size: 12px; }
 .devrow.look small { color: var(--terra); }
+.actions { margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--edge); } .actions .tools { margin: 0; } .actions .tools button { min-height: 38px; padding: 0 14px; font-size: 14px; }
+ul.asked { list-style: none; margin: 8px 0 0; padding: 0; font-size: 14px; color: var(--soft); } ul.asked li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 2px 0; }
+ul.asked li.done b { color: var(--good); } ul.asked li.failed b, ul.asked li.failed { color: var(--terra); } ul.asked form { margin: 0; display: inline; }
+button.link { min-height: 0; padding: 0 4px; border: 0; background: none; box-shadow: none; color: var(--terra); font-weight: 600; font-size: 14px; text-decoration: underline; }
 .health { margin: 10px 0 4px; display: grid; gap: 6px; max-width: 520px; }
 .meter { display: grid; grid-template-columns: 70px 1fr auto; gap: 10px; align-items: center; font-size: 14px; color: var(--soft); }
 .meter i { height: 10px; border-radius: 5px; background: var(--rule); overflow: hidden; } .meter b { display: block; height: 100%; background: var(--good); }
@@ -406,6 +410,30 @@ def health_html(dev):
     return '<div class="health" data-health>%s%s%s</div>' % ("".join(rows), ('<div class="facts">%s</div>' % escape(" · ".join(facts))) if facts else "", said)
 
 
+# What a device can be asked to do from its card (server.py's ACTIONS: kept in step), and how each stands.
+ACTION_BUTTONS = (("update", "Install update"), ("restart", "Restart GZreader"), ("signins", "Take sign-ins again"))
+ACTION_STATES = {"waiting": "waiting for its next check-in", "sent": "sent to it", "done": "done", "failed": "didn't work"}
+
+
+def actions_html(config, dev, csrf):
+    base = "%s/devices/%d" % (config.prefix, dev["id"])
+    buttons = "".join('<form method="post" action="%s/do">%s<input type="hidden" name="action" value="%s"><button class="plain">%s</button></form>'
+                      % (escape(base), hidden(csrf), key, escape(label)) for key, label in ACTION_BUTTONS)
+    names = dict(ACTION_BUTTONS)
+    rows = []
+    for row in dev.get("actions") or []:
+        when = row["done_at"] or row["sent_at"] or row["at"]
+        take_back = ""
+        if row["state"] == "waiting":
+            take_back = ('<form method="post" action="%s/cancel">%s<input type="hidden" name="id" value="%d"><button class="link">Take back</button></form>'
+                         % (escape(base), hidden(csrf), row["id"]))
+        rows.append('<li class="%s" data-action="%s"><b>%s</b> · %s%s%s%s</li>'
+                    % (escape(row["state"]), escape(row["action"]), escape(names.get(row["action"], row["action"])), escape(ACTION_STATES.get(row["state"], row["state"])),
+                       (": " + escape(row["note"])) if row["note"] else "", " · " + escape(ago(when)), take_back))
+    return ('<div class="actions"><div class="tools"><span class="note">Ask it to</span>%s</div>%s</div>'
+            % (buttons, ('<ul class="asked">%s</ul>' % "".join(rows)) if rows else ""))
+
+
 def device_card(config, dev, csrf, people=None):
     facts = [x for x in (dev["model"], ("GZreader " + dev["version"]) if dev["version"] else "") if x]
     look = needs_a_look(dev)
@@ -419,7 +447,7 @@ def device_card(config, dev, csrf, people=None):
         '<form method="post" action="%s/rename">%s<input type="text" name="name" value="%s" maxlength="60" aria-label="Device name" required><button class="plain">Rename</button></form>'
         '<form method="post" action="%s/auto-update">%s<input type="hidden" name="on" value="%s"><button class="plain">%s</button></form>'
         '%s<form method="post" action="%s/remove">%s<button class="danger">Remove</button></form>'
-        '</div><div class="facts">Automatic updates: <strong>%s</strong></div></div>'
+        '</div><div class="facts">Automatic updates: <strong>%s</strong></div>%s</div>'
         % (dev["id"], icon("kindle"), escape(dev["name"]),
            (' <span class="dot %s" title="%s" data-key-device="%d"></span>' % (KEY_DOTS[key][0], escape(KEY_DOTS[key][1]), dev["id"])) if key in KEY_DOTS else "",
            "".join(' <span class="look">%s</span>' % escape(word) for word in look),
@@ -429,7 +457,7 @@ def device_card(config, dev, csrf, people=None):
            escape(base), hidden(csrf), "0" if auto else "1", "Turn automatic updates off" if auto else "Turn automatic updates on",
            ('<form method="post" action="%s/move">%s<select name="person" aria-label="Whose device">%s</select><button class="plain">Move</button></form>'
             % (escape(base), hidden(csrf), people_options(people, dev["user_id"]))) if people and len(people) > 1 else "",
-           escape(base), hidden(csrf), "on" if auto else "off"))
+           escape(base), hidden(csrf), "on" if auto else "off", actions_html(config, dev, csrf)))
 
 
 # A device's key (the vault's): (class of its dot, what the dot says)
@@ -673,6 +701,7 @@ ACTIVITY_MARKS = {
     "person_added": ("People", ""), "person_renamed": ("People", ""), "person_removed": ("People", "warn"), "role": ("People", "warn"),
     "device_code": ("Kindles", ""), "device_joined": ("Kindles", "warn"), "device_left": ("Kindles", ""), "enrol_failed": ("Kindles", "warn"),
     "device_renamed": ("Kindles", ""), "device_moved": ("Kindles", ""), "device_removed": ("Kindles", ""), "device_auto_update": ("Kindles", ""),
+    "action_asked": ("Kindles", ""), "action_cancelled": ("Kindles", ""), "action_done": ("Kindles", ""), "action_failed": ("Kindles", "warn"),
     "vault_started": ("Vault", ""), "person_key": ("Vault", ""), "key_handed": ("Vault", "warn"), "person_rekey": ("Vault", "warn"),
     "signin_saved": ("Vault", ""), "signin_removed": ("Vault", ""), "paper": ("Paper", ""), "paper_feeds": ("Paper", ""),
 }

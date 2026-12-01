@@ -249,6 +249,8 @@ function Hub.report(plugin)
         state = Sync.report(plugin, st), game_stats = Sync.gameStats(plugin),
         name = Hub.name(plugin), model = ok and model or nil, version = require("gzreader_update").currentVersion(),
         battery = cap, charging = charging, auto_update = autoUpdate(), pubkey = Hub.publicKey(plugin), health = Hub.health(plugin),
+        -- (how the hub's actions went: gzreader_hubactions.lua)
+        actions_done = require("gzreader_hubactions").report(plugin),
         accounts = Json.list(Hub.accounts(plugin)), changed = Json.list(changed),
     }
 end
@@ -522,6 +524,10 @@ function Hub.apply(plugin, answer, sent)
     if type(st) ~= "table" then return end
     local dev = type(answer) == "table" and type(answer.device) == "table" and answer.device or {}
     st.at = os.time()
+    -- (what the hub was told of its actions is gone from the list; what it asks now, done)
+    local Actions = require("gzreader_hubactions")
+    if type(sent) == "table" and sent.actions_done then Actions.sent(plugin, sent.actions_done) end
+    if type(answer) == "table" and type(answer.actions) == "table" then Actions.take(plugin, answer.actions) end
     -- (games waiting on this person and invites to them: the game board's Friends card, gzreader_gamefriends.lua)
     local g = type(answer) == "table" and type(answer.games) == "table" and answer.games or nil
     if g then st.games = { your_turn = tonumber(g.your_turn) or 0, invites = tonumber(g.invites) or 0 } end

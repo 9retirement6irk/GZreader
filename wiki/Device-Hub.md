@@ -82,6 +82,14 @@ Each Kindle's card (a person's page → **Kindles**) shows how it was at its las
 
 A card is marked when it wants a look: **low battery** (15% or less, not charging), **nearly full** (less than 200 MB free) and **not seen for** three days or more. The marks show on the Users page's Kindle rows too.
 
+## Asking a Kindle to do something
+
+Under each Kindle's card, **Ask it to**: **Install update**, **Restart GZreader** or **Take sign-ins again**. The Kindle does it after its next check-in, which happens when its Wi-Fi comes on (and at most every half hour while it's on), so it can take a while for a Kindle that's asleep.
+
+- An update or a restart never interrupts: it waits until Home (or the Downloads tab) is on screen, as installing updates automatically does. An update also waits for downloads and playing to finish and for some battery. **Install update** works even when automatic updates are off for that Kindle.
+- The card lists the last few actions: waiting for its next check-in (with **Take back**), sent to it, done (with what the Kindle said, "already up to date (2026.11.30)", say), or didn't work. Each is in the Activity log too.
+- Pressing a button twice asks once.
+
 ## Activity: what happened on the hub
 
 The **Activity** tab lists what happened, newest first: sign-ins (and failed ones), people added, renamed or removed, passwords set, Kindles joining, leaving, renamed or moved, keys handed to Kindles, and sign-ins saved or removed at the hub or sent from a Kindle. Lines worth a look (a failed sign-in, a Kindle joining, a key handed over, someone made a manager) are marked in red.

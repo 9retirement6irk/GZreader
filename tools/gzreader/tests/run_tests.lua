@@ -21506,6 +21506,66 @@ print("Memos: single sign-on from the setup page; the Kindle makes an access tok
     if saved_cache then local o = io.open(cache, "wb"); if o then o:write(saved_cache); o:close() end else os.remove(cache) end
 end)()
 
+print("Actions from the device hub: done once, an update or restart only on Home, how it went sent back")
+;(function()
+    local HA = require("gzreader_hubactions")
+    local Hub = require("gzreader_hub")
+    local Update = require("gzreader_update")
+    local UIM = require("ui/uimanager")
+    local fake = { store = { hub = { server = "https://hub.example.com", token = "gzh_x", id = 1 } }, saveSoon = function() end, save = function() end }
+    local later = {}
+    local real_in, real_restart = UIM.scheduleIn, UIM.restartKOReader
+    local real_fetch, real_idle, real_soon, real_vault, real_checkin = Update.fetchInBackground, Update.idlePlace, Update.autoInstallSoon, Hub.fetchVault, Hub.checkin
+    UIM.scheduleIn = function(_s, secs, fn) later[#later + 1] = { secs = secs, fn = fn } end
+    local function run()
+        local n = 0
+        while #later > 0 and n < 200 do n = n + 1; local t = table.remove(later, 1); t.fn() end
+    end
+    local restarted, install_soon, checked_in = 0, 0, 0
+    UIM.restartKOReader = function() restarted = restarted + 1 end
+    local place, latest = nil, "2099.1.1"
+    Update.idlePlace = function() return place end
+    Update.fetchInBackground = function() Update.state = { has_update = latest ~= nil, latest = latest or Update.currentVersion() } end
+    Update.autoInstallSoon = function() install_soon = install_soon + 1 end
+    Hub.fetchVault = function(_p, opts, done) done(opts.force == true, nil, { failed = {} }) end
+    Hub.checkin = function(_p, opts) if opts and opts.force then checked_in = checked_in + 1 end end
+    local ok, err = pcall(function()
+        HA.take(fake, { { id = 5, action = "signins" }, { id = 6, action = "restart" }, { id = 7, action = "format" } })
+        run()
+        local d = fake.store.hub.actions_done
+        check(#d == 2 and d[1].id == 5 and d[1].ok and d[1].note == "taken" and d[2].id == 7 and not d[2].ok and d[2].note:find("doesn't know", 1, true),
+            "sign-ins taken again at once; an action this GZreader doesn't know: said so")
+        check(restarted == 0, "a restart waits while GZreader isn't on Home (a book open, say)")
+        HA.take(fake, { { id = 5, action = "signins" } })
+        check(#fake.store.hub.actions_done == 2, "the same action handed over again: done once")
+        place = "home"
+        -- (the restart was looking every minute: on Home now)
+        run()
+        local rep = HA.report(fake)
+        check(rep and #rep >= 2 and checked_in >= 1, "how they went goes in the next check-in, which comes soon after")
+        HA.sent(fake, rep)
+        check(HA.report(fake) == nil, "…and once sent, it's gone from the list")
+        -- an update: found, installs once on Home (whatever Install updates automatically says)
+        Update.install_once = nil
+        HA.take(fake, { { id = 8, action = "update" } })
+        run()
+        local u = fake.store.hub.actions_done[#fake.store.hub.actions_done]
+        check(u.id == 8 and u.ok and u.note == "installing 2099.1.1 when Home is on screen" and Update.install_once == true and install_soon == 1,
+            "Install update: found, installs once on Home, even with automatic updates off")
+        latest = nil
+        HA.take(fake, { { id = 9, action = "update" } })
+        run()
+        u = fake.store.hub.actions_done[#fake.store.hub.actions_done]
+        check(u.id == 9 and u.ok and u.note:find("already up to date", 1, true), "…or already up to date: said so")
+    end)
+    check(ok, "actions from the hub: " .. tostring(err))
+    -- (the restart: done once GZreader was on Home)
+    check(restarted == 1, "the restart happened once GZreader was on Home (" .. restarted .. ")")
+    UIM.scheduleIn, UIM.restartKOReader = real_in, real_restart
+    Update.fetchInBackground, Update.idlePlace, Update.autoInstallSoon, Hub.fetchVault, Hub.checkin = real_fetch, real_idle, real_soon, real_vault, real_checkin
+    Update.install_once = nil
+end)()
+
 print("The device hub: joining with a code, checking in, the name and the update switch both ways")
 ;(function()
     local Hub = require("gzreader_hub")

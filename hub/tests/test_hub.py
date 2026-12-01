@@ -431,6 +431,54 @@ class Devices(HubCase):
         self.assertEqual(kindle.api("/api/v1/checkin", {"health": {"free": -5, "memory": "lots", "problem": {"text": ""}}}, token)[0], 200)
         self.assertEqual(json.loads(self.hub.db.device(dev)["health"]), {})
 
+    def test_actions_from_the_hub(self):
+        """A card's buttons: the action waits for the device's next check-in, goes in its answer once, and how it went
+        comes back with a later check-in; one of a kind waits at a time; a waiting one can be taken back."""
+        _s, got = self.enrol()
+        token, dev = got["token"], got["device"]["id"]
+        me = self.hub.db.user_by_name("will")["id"]
+        csrf = self.web.csrf()
+        status, text, _h = self.web.post("/devices/%d/do" % dev, {"csrf": csrf, "action": "update"})
+        self.assertEqual(status, 200)
+        self.assertIn("will install an update at its next check-in", html.unescape(text))
+        self.web.post("/devices/%d/do" % dev, {"csrf": csrf, "action": "update"})  # (pressed twice: still one)
+        self.web.post("/devices/%d/do" % dev, {"csrf": csrf, "action": "restart"})
+        self.assertEqual(self.web.post("/devices/%d/do" % dev, {"csrf": csrf, "action": "format-it"})[0], 303)  # (unknown: nothing)
+        rows = self.hub.db.actions(dev)
+        self.assertEqual([(r["action"], r["state"]) for r in rows], [("restart", "waiting"), ("update", "waiting")])
+        text = html.unescape(self.web.get("/users/%d?s=kindles" % me)[1])
+        self.assertIn("Install update</b> · waiting for its next check-in", text)
+        # taken back before the device came
+        self.web.post("/devices/%d/cancel" % dev, {"csrf": csrf, "id": str(rows[0]["id"])})
+        kindle = Client(self.port)
+        _s, answer = kindle.api("/api/v1/checkin", {"battery": 50}, token)
+        update_id = rows[1]["id"]
+        self.assertEqual(answer["actions"], [{"id": update_id, "action": "update"}])
+        _s, answer = kindle.api("/api/v1/checkin", {"battery": 50}, token)
+        self.assertNotIn("actions", answer)  # (handed over once)
+        self.assertIn("Install update</b> · sent to it", html.unescape(self.web.get("/users/%d?s=kindles" % me)[1]))
+        # how it went; another device's or an unknown id is ignored
+        other = self.enrol()[1]
+        kindle.api("/api/v1/checkin", {"actions_done": [{"id": update_id, "ok": True, "note": "already up to date (2026.11.30)"}]}, other["token"])
+        self.assertEqual(self.hub.db.actions(dev)[0]["state"], "sent")
+        kindle.api("/api/v1/checkin", {"actions_done": [{"id": update_id, "ok": True, "note": "already up to date (2026.11.30)"}, {"id": 999, "ok": True}, "junk"]}, token)
+        row = self.hub.db.actions(dev)[0]
+        self.assertEqual((row["state"], row["note"]), ("done", "already up to date (2026.11.30)"))
+        text = html.unescape(self.web.get("/users/%d?s=kindles" % me)[1])
+        self.assertIn("Install update</b> · done: already up to date (2026.11.30)", text)
+        said = [r["text"] for r in self.hub.db.activity()]
+        self.assertIn('The Kindle "Kitchen Kindle" did as asked: install an update (already up to date (2026.11.30))', said)
+        self.assertIn('will asked the Kindle "Kitchen Kindle" to install an update.', said)
+        self.assertIn('will asked the Kindle "Kitchen Kindle" to restart GZreader.', said)
+        self.assertIn('will took back an action for the Kindle "Kitchen Kindle".', said)
+        # someone else's device: not theirs to ask
+        csrf = self.web.csrf()
+        self.web.post("/people/add", {"csrf": csrf, "username": "maya", "password": "maya's long password"})
+        member = Client(self.port)
+        member.post("/login", {"username": "maya", "password": "maya's long password"})
+        self.assertEqual(member.post("/devices/%d/do" % dev, {"csrf": member.csrf(), "action": "restart"})[0], 404)
+        self.assertEqual(len(self.hub.db.actions(dev, 50)), 1)
+
     def test_an_older_database_gets_the_new_column(self):
         path = os.path.join(self.tmp.name, "old.sqlite3")
         import sqlite3

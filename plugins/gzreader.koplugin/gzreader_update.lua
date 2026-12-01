@@ -413,11 +413,12 @@ end
 --- Install the update a check found, if it may be done now. Returns
 --- "started", "wait" (not now: look again), or nil (nothing to do).
 function Update.autoInstall()
-    if not Update.autoInstallEnabled() or Update.installing then return nil end
+    -- (`Update.install_once`: asked for once from the device hub, gzreader_hubactions.lua, whatever the setting)
+    if not (Update.autoInstallEnabled() or Update.install_once) or Update.installing then return nil end
     local st = Update.state
     if not (type(st) == "table" and st.has_update and st.latest) then return nil end
     local tried = G_reader_settings:readSetting("gzreader_update_install_tried")
-    if type(tried) == "table" and tried.version == st.latest and os.time() >= (tried.at or 0)
+    if not Update.install_once and type(tried) == "table" and tried.version == st.latest and os.time() >= (tried.at or 0)
         and os.time() - (tried.at or 0) < Update.AUTO_AGAIN then return nil end
     local place = Update.idlePlace()
     if not place or Update.autoBusy() then return "wait" end
@@ -435,7 +436,7 @@ end
 
 --- Try in `delay` seconds (AUTO_DELAY), and keep looking while it has to wait.
 function Update.autoInstallSoon(delay)
-    if not Update.autoInstallEnabled() or Update._auto_timer then return end
+    if not (Update.autoInstallEnabled() or Update.install_once) or Update._auto_timer then return end
     Update._auto_timer = function()
         Update._auto_timer = nil
         if Update.autoInstall() == "wait" then Update.autoInstallSoon(Update.AUTO_RETRY) end

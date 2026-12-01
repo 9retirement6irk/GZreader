@@ -11,7 +11,7 @@ import sqlite3
 import threading
 import time
 
-SCHEMA = 11
+SCHEMA = 12
 
 TABLES = """
 CREATE TABLE IF NOT EXISTS users (
@@ -203,6 +203,20 @@ CREATE TABLE IF NOT EXISTS activity (
     origin TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS activity_person ON activity (person, id);
+-- Actions asked of a device from the hub's page (server.py's ACTIONS): waiting (for its next check-in), sent (in a
+-- check-in's answer), then done or failed with the device's note. The last ACTIONS_KEPT of each device are kept.
+CREATE TABLE IF NOT EXISTS device_actions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    device_id INTEGER NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+    action TEXT NOT NULL,
+    by_user INTEGER,
+    at INTEGER NOT NULL,
+    state TEXT NOT NULL DEFAULT 'waiting',
+    sent_at INTEGER,
+    done_at INTEGER,
+    note TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS device_actions_device ON device_actions (device_id, id);
 -- Signed requests (server.py, GZH1): each request's nonce, so none can be sent twice.
 CREATE TABLE IF NOT EXISTS device_nonces (
     device_id INTEGER NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
@@ -549,6 +563,45 @@ class Database:
 
     def remove_vault_item(self, user_id, service):
         self.run("DELETE FROM vault_items WHERE user_id = ? AND service = ?", (user_id, service))
+
+    # ------------------------------------------------------------ actions asked of a device
+    ACTIONS_KEPT = 20
+
+    def ask_action(self, device_id, action, by_user):
+        """A new action for the device (or the one of that kind already waiting): (id, True when new)."""
+        with self.lock:
+            row = self.one("SELECT id FROM device_actions WHERE device_id = ? AND action = ? AND state = 'waiting'", (device_id, action))
+            if row:
+                return row["id"], False
+            new_id = self.run("INSERT INTO device_actions (device_id, action, by_user, at) VALUES (?, ?, ?, ?)",
+                              (device_id, action, by_user, int(time.time()))).lastrowid
+            self.run("DELETE FROM device_actions WHERE device_id = ? AND id NOT IN (SELECT id FROM device_actions WHERE device_id = ? ORDER BY id DESC LIMIT ?)",
+                     (device_id, device_id, self.ACTIONS_KEPT))
+            return new_id, True
+
+    def cancel_action(self, device_id, action_id):
+        """A waiting action taken back. True when it was waiting."""
+        return self.run("DELETE FROM device_actions WHERE id = ? AND device_id = ? AND state = 'waiting'", (action_id, device_id)).rowcount > 0
+
+    def actions(self, device_id, limit=5):
+        return self.all("SELECT * FROM device_actions WHERE device_id = ? ORDER BY id DESC LIMIT ?", (device_id, limit))
+
+    def send_actions(self, device_id):
+        """The waiting ones, for a check-in's answer: marked sent."""
+        with self.lock:
+            rows = self.all("SELECT id, action FROM device_actions WHERE device_id = ? AND state = 'waiting' ORDER BY id", (device_id,))
+            if rows:
+                self.run("UPDATE device_actions SET state = 'sent', sent_at = ? WHERE device_id = ? AND state = 'waiting'", (int(time.time()), device_id))
+            return [{"id": row["id"], "action": row["action"]} for row in rows]
+
+    def finish_action(self, device_id, action_id, ok, note):
+        """How it went, as the device says; only for one of its own that was sent. The row, or None."""
+        with self.lock:
+            row = self.one("SELECT * FROM device_actions WHERE id = ? AND device_id = ? AND state = 'sent'", (action_id, device_id))
+            if not row:
+                return None
+            self.run("UPDATE device_actions SET state = ?, done_at = ?, note = ? WHERE id = ?", ("done" if ok else "failed", int(time.time()), note, action_id))
+            return row
 
     # ------------------------------------------------------------ the activity log
     def add_activity(self, kind, text, actor=None, person=None, device=None, origin="", keep_days=365, now=None):
