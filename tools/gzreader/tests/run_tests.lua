@@ -13200,15 +13200,16 @@ print("Notes (Memos v0.31)")
                 local opts = o1 and o2 and dsrc3:sub(o1, o2) or ""
                 local order = {}
                 for id in opts:gmatch('rows%[#rows %+ 1%] = { id = "([%w-]+)"') do order[#order + 1] = id end
-                check(table.concat(order, ",") == "immich,whole,links,cancel,archive-note,delete-note",
-                    "its ⋮: (Picture from Immich, Whole page when zoomed, a PDF page's links,) Close without saving, a note's Archive and Delete; no New page, no Erase page " .. table.concat(order, ","))
+                check(table.concat(order, ",") == "immich,whole,links,clear,delete-page,cancel,archive-note,delete-note",
+                    "its ⋮: (Picture from Immich, Whole page when zoomed, a PDF page's links,) Erase page, Delete page (with other pages), Close without saving, a note's Archive and Delete; no New page " .. table.concat(order, ","))
+                check(opts:find('if #(self.pages or {}) > 1 then rows[#rows + 1] = { id = "delete-page"', 1, true) ~= nil
+                    and dsrc3:find('elseif t.id == "delete-page" then', 1, true) ~= nil and dsrc3:find("self:askDeletePage(self.index)", 1, true) ~= nil,
+                    "…Delete page only when the note has other pages, and it asks first")
                 check(opts:find('if DrawScreen.immich and not (shown["immich"] or shown["note-photos"]) then', 1, true)
                     and dsrc3:find("self.top_shown[t.id] = true", 1, true),
                     "…Picture from Immich is in ⋮ only when its icon didn't fit the top bar")
-                check(dsrc3:find('add({ id = "clear", icon = "erase-page", label = _("Erase page") }, self.frames.erase.x + pad, py + pad, ts, ts, "erase")', 1, true)
-                    and dsrc3:find("self.frames.erase = Geom:new{ x = px - S(10) - ew, y = py, w = ew, h = ew }", 1, true)
-                    and io.open(PLUGIN .. "/icons/draw/erase-page.svg") ~= nil,
-                    "Erase page: a round button of its own left of the page buttons, with its icon")
+                check(dsrc3:find('icon = "erase-page"', 1, true) == nil and dsrc3:find("frames.erase", 1, true) == nil,
+                    "no Erase page button beside the page buttons any more (it's in ⋮)")
             end)()
             -- an opened note under the editor goes when its note is archived or deleted
             local UIMq = require("ui/uimanager")
