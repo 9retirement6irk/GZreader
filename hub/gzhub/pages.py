@@ -185,6 +185,8 @@ label.switch input { width: 22px; height: 22px; margin: 0; accent-color: var(--g
 .games { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 22px; }
 .gamesplit { display: flex; flex-wrap: wrap; gap: 26px; align-items: flex-start; } .gamesmain { flex: 3 1 520px; min-width: 0; }
 aside.feed { flex: 1 1 280px; margin: 0; } ul.feed { list-style: none; margin: 0; padding: 0; }
+/* (the activity scrolls inside its card, not down the whole page) */
+aside.feed ul.feed { max-height: min(560px, 70vh); overflow-y: auto; overscroll-behavior: contain; padding-right: 8px; scrollbar-width: thin; }
 ul.feed li { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; padding: 8px 0; border-bottom: 1px solid var(--rule); font-size: 15px; }
 ul.feed li a { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; color: var(--terra); font-size: 13px; text-decoration: none; font-weight: 600; }
 ul.feed li time { color: var(--soft); font-size: 13px; white-space: nowrap; }
@@ -891,7 +893,7 @@ def games_page(config, user, csrf, people, games, recent=None, household=None, n
     flash = ('<p class="flash ok" role="status">%s</p>' % escape(notice) if notice else "") + ('<p class="flash err" role="alert">%s</p>' % escape(error) if error else "")
     body = ('%s<div class="userhead"><h1>Games</h1></div>'
             '<div class="gamesplit"><div class="gamesmain">%s</div>'
-            '<aside class="card pad feed"><h2 style="display:flex;align-items:center;gap:8px">%sLately</h2>%s</aside></div>'
+            '<aside class="card pad feed"><h2 style="display:flex;align-items:center;gap:8px">%sActivity</h2>%s</aside></div>'
             '<div class="card pad" style="margin-top:24px"><h2 style="display:flex;align-items:center;gap:8px">%sTotals</h2>%s</div>%s'
             '<p class="note">Games are played on the Kindles; the hub passes the moves along, draws the luck and keeps the totals they send.</p>'
             % (flash, shelves, icon("activity", 20), ('<ul class="feed">%s</ul>' % feed) if feed else '<p class="note">Nothing yet.</p>',
