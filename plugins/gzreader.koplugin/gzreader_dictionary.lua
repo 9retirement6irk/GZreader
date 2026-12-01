@@ -266,27 +266,31 @@ function Dict.offer(ui, again, closed)
     })
 end
 
---- In place of KOReader's "No dictionaries installed…" result: the offer.
+--- ReaderDictionary `rd` showing KOReader's "No dictionaries installed…" for `word`: the offer instead.
+function Dict.offerFor(rd, word, _results, boxes, link, dict_close_callback)
+    if rd.dismissLookupInfo then rd:dismissLookupInfo() end
+    Dict.offer(rd.ui, function()
+        -- (here now: the word looked up as it was)
+        rd:onLookupWord(word, true, boxes, nil, link, dict_close_callback)
+    end, function()
+        if rd.highlight then pcall(function() rd.highlight:clear() end) end
+        if dict_close_callback then dict_close_callback() end
+    end)
+end
+
+--- In place of KOReader's "No dictionaries installed…" result: the offer. (GZreader's main.lua hooks it the same
+--- way at a book's start without loading this module; this is for tests and anything without main.lua.)
 function Dict.installHook()
     if Dict.hooked then return end
     local ok, RD = pcall(require, "apps/reader/modules/readerdictionary")
     if not ok or type(RD) ~= "table" or not RD.showDict then return end
     Dict.hooked = true
     local orig = RD.showDict
-    function RD:showDict(word, results, boxes, link, dict_close_callback)
+    function RD:showDict(word, results, ...)
         if type(results) == "table" and type(results[1]) == "table" and results[1].no_dictionary and not self.is_wiki then
-            if self.dismissLookupInfo then self:dismissLookupInfo() end
-            local ui, rd = self.ui, self
-            Dict.offer(ui, function()
-                -- (here now: the word looked up as it was)
-                rd:onLookupWord(word, true, boxes, nil, link, dict_close_callback)
-            end, function()
-                if rd.highlight then pcall(function() rd.highlight:clear() end) end
-                if dict_close_callback then dict_close_callback() end
-            end)
-            return
+            return Dict.offerFor(self, word, results, ...)
         end
-        return orig(self, word, results, boxes, link, dict_close_callback)
+        return orig(self, word, results, ...)
     end
 end
 
