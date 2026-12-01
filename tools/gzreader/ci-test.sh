@@ -55,7 +55,7 @@ run_tests() {
     else
         failed=$((failed + 1))
         echo "- ❌ $(tail -1 "$OUT/tests.txt")" >> "$SUM"
-        echo '```' >> "$SUM"; grep -E "FAIL|^ +[^ ]+:[0-9]+:[0-9]+: |suite\(s\) failed" "$OUT/tests.txt" | head -40 >> "$SUM"; echo '```' >> "$SUM"
+        echo '```' >> "$SUM"; grep -E "FAIL|Error|Timeout|^  AI key not saved|^  notice:|^  form errors|^  padlock open|\\.py\", line|^ +[^ ]+:[0-9]+:[0-9]+: |suite\(s\) failed" "$OUT/tests.txt" | head -40 >> "$SUM"; echo '```' >> "$SUM"
     fi
 }
 
