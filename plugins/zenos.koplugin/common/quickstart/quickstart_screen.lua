@@ -506,7 +506,15 @@ function QuickstartScreen:_paintChoiceIcons(bb, x, y, page)
         local iy = ty + math.floor((t.h - used_h) / 2)
         if choice.icon and IconWidget then
             pcall(function()
-                local ico = IconWidget:new{ icon = choice.icon, width = icon_sz, height = icon_sz }
+                -- (as the tab bar finds a tab's icon: the file in ZenOS's icons, an icon pack's
+                -- first; else a name KOReader knows)
+                local file
+                local ok_root, root = pcall(require, "common/plugin_root")
+                local ok_utils, utils = pcall(require, "common/utils")
+                if ok_root and root and ok_utils and utils and utils.resolveIcon then
+                    file = utils.resolveIcon(root .. "/icons/", choice.icon)
+                end
+                local ico = IconWidget:new{ icon = (not file) and choice.icon or nil, file = file, width = icon_sz, height = icon_sz }
                 ico:paintTo(bb, tx + math.floor((t.w - icon_sz) / 2), iy)
                 ico:free()
             end)

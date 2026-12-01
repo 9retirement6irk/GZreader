@@ -178,6 +178,13 @@ do
     local n_icons = 0
     for _ in pairs(icons) do n_icons = n_icons + 1 end
     check(n_icons == #pg.choices and #missing == 0, "setup tabs: every tile has an icon, and the icon is there " .. table.concat(missing, ","))
+    -- (a name alone showed a warning sign for most: the tab bar's icons aren't all known to KOReader by name)
+    local sf = assert(io.open(ZEN .. "/common/quickstart/quickstart_screen.lua", "rb"))
+    local ssrc = sf:read("*a")
+    sf:close()
+    check(ssrc:find('file = utils.resolveIcon(root .. "/icons/", choice.icon)', 1, true) ~= nil
+        and ssrc:find("IconWidget:new{ icon = (not file) and choice.icon or nil, file = file,", 1, true) ~= nil,
+        "setup tabs: a tile's icon is found as the tab bar finds it (its file in ZenOS's icons)")
     local kb
     for _, p in ipairs(M.build_install_pages({ plugin = { ui = {} }, config = cfg })) do if p.title == "Your keyboard" then kb = p end end
     check(kb and kb.description:match("^Z X C V B: the tabs"), "setup guide: the keyboard page names Z X C V B")
