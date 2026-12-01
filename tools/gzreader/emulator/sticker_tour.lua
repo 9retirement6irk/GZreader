@@ -1,9 +1,11 @@
 -- The drawing screen's Stickers tool, on a touch Kindle: the picker, a window
--- over the drawing with a tab per built-in pack (Whimsy first) and Kid Pix (the
--- Memos fork's, from demo/mock_memos.py --stickers on 18090); two built-in
--- stickers put down on ruled paper, Undo; then a Kid Pix one.
+-- over the drawing. No pack ships with GZreader: the window opens on "+ Packs"
+-- (the packs GZreader's site has: docs/stickers, served here), all three are
+-- downloaded, two stickers put down on ruled paper, Undo; a pack removed; then
+-- Kid Pix (the Memos fork's, from demo/mock_memos.py --stickers on 18090).
 --   python3 -I demo/mock_memos.py 18090 --stickers &
---   GZ_EMU_MODEL=pw3 GZ_EMU_TREE=<tree>/koreader run.sh sticker_tour.lua <out>
+--   (cd docs/stickers && python3 -m http.server 18190 --bind 127.0.0.1) &
+--   GZ_STICKER_SITE=http://127.0.0.1:18190 GZ_EMU_MODEL=pw3 GZ_EMU_TREE=<tree>/koreader run.sh sticker_tour.lua <out>
 -- Checks go to <out>/sticker-checks.txt.
 local s = { start = 14 }
 local function add(t) s[#s + 1] = t end
@@ -30,7 +32,7 @@ add({ fn = function(E)
     G_reader_settings:delSetting("gzreader_drawing_sticker")
     G_reader_settings:delSetting("gzreader_drawing_sticker_category")
     G_reader_settings:delSetting("gzreader_kidpix") -- (not known yet whether this Memos has Kid Pix: asked when the window opens)
-    os.execute("rm -rf '" .. require("gzreader_stickers").dir() .. "'")
+    os.execute("rm -rf '" .. require("gzreader_stickers").dir() .. "' '" .. require("gzreader_stickers").packDir() .. "'")
     require("gzreader_drawscreen").show{ title = "Stickers", plugin = p, on_done = function() end, on_cancel = function() end }
 end, after = 4 })
 add({ fn = function(E) screen():setPaper("ruled-medium") end, after = 3 })
@@ -38,16 +40,40 @@ add({ fn = function(E)
     check(button("sticker") ~= nil, "the tools down the side have Stickers")
     E.tap(button("sticker"))
 end, after = 6 })
+add({ shot = "0-packs", after = 0.5 })
+add({ fn = function(E)
+    local g = find("gz_sticker_grid")
+    local names = {}
+    for _i, r in ipairs(g and g.more_rows or {}) do names[#names + 1] = r.pack.name .. (r.actions.download and ":download" or "") end
+    check(g and g.win and g.tab == "more" and table.concat(names, ",") == "Whimsy:download,Neon dream:download,Planner:download",
+        "no pack on the Kindle yet: the picker opens on + Packs, the three packs to download (" .. table.concat(names, ",") .. ")")
+    g.more_rows[1].actions.download()
+end, after = 8 })
+add({ fn = function(E)
+    local g = find("gz_sticker_grid")
+    check(g and g.tab == "gz-whimsy" and #g.cells == 21, "Whimsy downloaded: the window goes to its tab, 21 stickers")
+    g:setTab("more")
+end, after = 3 })
+add({ fn = function(E) find("gz_sticker_grid").more_rows[2].actions.download() end, after = 8 })
+add({ fn = function(E) find("gz_sticker_grid"):setTab("more") end, after = 3 })
+add({ shot = "0-packs-some", after = 0.5 })
+add({ fn = function(E)
+    local g = find("gz_sticker_grid")
+    check(g.more_rows[1].actions.remove ~= nil and g.more_rows[1].actions.download == nil and g.more_rows[3].actions.download ~= nil,
+        "+ Packs again: the ones on the Kindle have Remove, the other Download")
+    g.more_rows[3].actions.download()
+end, after = 8 })
+add({ fn = function(E) find("gz_sticker_grid"):setTab("gz-whimsy") end, after = 3 })
 add({ shot = "1-picker", after = 0.5 })
 add({ fn = function(E)
     local g = find("gz_sticker_grid")
     local ids = {}
     for _i, t in ipairs(g and g.tabs or {}) do ids[#ids + 1] = t.id end
-    check(g and g.win and g.tab == "gz-whimsy" and #g.cells == 21 and table.concat(ids, ",") == "gz-whimsy,gz-neon-dream,gz-planner,kidpix",
-        "no sticker chosen yet: the picker, a window, on Whimsy (21); tabs Whimsy, Neon dream, Planner, and Kid Pix once Memos said it has it (" .. table.concat(ids, ",") .. ")")
+    check(g and g.tab == "gz-whimsy" and #g.cells == 21 and table.concat(ids, ",") == "gz-whimsy,gz-neon-dream,gz-planner,kidpix,more",
+        "all three downloaded: tabs Whimsy, Neon dream, Planner, Kid Pix (Memos said it has it), + Packs (" .. table.concat(ids, ",") .. ")")
     local blank = 0
     for _i, c in ipairs(g and g.cells or {}) do if not g:thumb(c.item, g.cell - 2 * require("device").screen:scaleBySize(8)) then blank = blank + 1 end end
-    check(blank == 0, "…every built-in sticker drawn by the Kindle's SVG reader (" .. blank .. " not)")
+    check(blank == 0, "…every sticker drawn by the Kindle's SVG reader (" .. blank .. " not)")
     -- the window in colour (a Colorsoft): each pack
     local Blitbuffer = require("ffi/blitbuffer")
     local Colour = require("gzreader_colour")
@@ -110,6 +136,15 @@ end, after = 3 })
 add({ fn = function(E)
     local g = find("gz_sticker_grid")
     check(g and g.tab == "gz-whimsy", "the picker again: on the pack last used")
+    g:setTab("more")
+end, after = 3 })
+add({ fn = function(E)
+    local g = find("gz_sticker_grid")
+    g.more_rows[3].actions.remove()
+    local ids = {}
+    for _i, t in ipairs(g.tabs) do ids[#ids + 1] = t.id end
+    check(g.tab == "more" and table.concat(ids, ",") == "gz-whimsy,gz-neon-dream,kidpix,more" and g.more_rows[3].actions.download ~= nil,
+        "Planner removed: its tab gone, Download offered again (" .. table.concat(ids, ",") .. ")")
     g:setTab("kidpix")
 end, after = 6 })
 add({ shot = "5-kidpix", after = 0.5 })

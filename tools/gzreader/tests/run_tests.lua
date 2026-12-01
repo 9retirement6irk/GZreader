@@ -24891,11 +24891,13 @@ print("Stickers in drawings (gzreader_stickers.lua): the Memos fork's Kid Pix st
     -- Kid Pix is offered only when this Memos has the stickers: upstream Memos doesn't
     local gsrc0 = io.open(PLUGIN .. "/gzreader_stickergrid.lua"):read("*a")
     local tabsFor = load("local Grid, Stickers, _ = ...\n" .. gsrc0:match("\n(function Grid%.tabsFor%(plugin%).-\nend)\n") .. "\nreturn Grid.tabsFor")(
-        { LOOKS = { kidpix = {} }, KIDPIX = "kidpix" }, Stickers, function(t) return t end)
-    local function hasTab()
-        local tabs = tabsFor(plugin)
-        return tabs[#tabs] and tabs[#tabs].id == "kidpix" or false
+        { LOOKS = { kidpix = {}, more = {} }, KIDPIX = "kidpix", MORE = "more" }, Stickers, function(t) return t end)
+    local function tabIds()
+        local ids = {}
+        for _i, t in ipairs(tabsFor(plugin)) do ids[#ids + 1] = t.id end
+        return table.concat(ids, ",")
     end
+    local function hasTab() return ("," .. tabIds() .. ","):find(",kidpix,", 1, true) ~= nil end
     local kp, kp_at = Stickers.kidpix(plugin)
     check(kp == false and kp_at > 0 and not hasTab(), "stickers: a Memos without Kid Pix stickers (a 404): remembered, and the window has no Kid Pix tab")
     G_reader_settings:saveSetting("gzreader_kidpix", nil)
@@ -24945,33 +24947,141 @@ print("Stickers in drawings (gzreader_stickers.lua): the Memos fork's Kid Pix st
     check(kept and #kept.categories == 2 and kept.categories[2].items[2].name == "Pie", "…and kept on the Kindle (opened again without Wi-Fi)")
     local animals = index.categories[1]
     check(Stickers.have(animals) == 0 and Stickers.path(animals.items[1]) == nil, "…the pictures aren't fetched until their category is opened")
-    -- GZreader's own packs: built in (no Wi-Fi, no Memos), drawn by tools/gzreader/make_stickers.py
-    local packs = Stickers.builtin()
-    local names, all_here, bad = {}, true, {}
-    for _i, c in ipairs(packs) do
-        names[#names + 1] = c.slug .. ":" .. #c.items
-        all_here = all_here and c.builtin and Stickers.have(c) == #c.items
-        for _j, it in ipairs(c.items) do
-            local fh = io.open(it.builtin_path, "rb")
-            local t = fh and fh:read("*a") or ""
-            if fh then fh:close() end
-            if not (t:match("^<svg ") and not t:find("<text", 1, true) and not t:find("<use", 1, true) and not t:find("<filter", 1, true)
-                and not t:find('x2="1"', 1, true)) then bad[#bad + 1] = it.builtin_path end
-        end
+    -- GZreader's own packs aren't part of GZreader: downloaded from its site (docs/stickers, made by tools/gzreader/make_stickers.py)
+    local REPO = PLUGIN .. "/../.."
+    local PP = PORT + 89
+    os.execute("rm -rf '" .. Stickers.packDir() .. "'")
+    Stickers._installed, Stickers._packs = nil, nil
+    check(lfs.attributes(PLUGIN .. "/stickers", "mode") == nil and lfs.attributes(PLUGIN .. "/gzreader_stickerpacks.lua", "mode") == nil
+        and #Stickers.packs() == 0 and tabIds() == "kidpix,more",
+        "stickers: no pack ships with GZreader; none downloaded: the window has Kid Pix (this Memos has it) and + Packs")
+    local site_was = Stickers.site
+    check(Stickers.site() == Stickers.SITE and Stickers.SITE:match("^https://9retirement6irk%.github%.io/GZreader/stickers$") ~= nil,
+        "stickers: packs come from GZreader's site")
+    local Upd = require("gzreader_update")
+    local cv_was = Upd.currentVersion
+    Upd.currentVersion = function() return "2026.11.30-beta.abc1234" end
+    check(Stickers.site() == Stickers.TEST_SITE and Stickers.TEST_SITE:find("/GZreader/beta/docs/stickers", 1, true) ~= nil,
+        "…a test build: from the test builds' branch (packs not released yet are there)")
+    Upd.currentVersion = cv_was
+    Stickers.site = function() return "http://127.0.0.1:" .. PP end
+    local nothing, n_err = Stickers.fetchPacks(Stickers.siteFetcher())
+    check(nothing == nil and n_err == "unreachable" and Stickers.why("packs_unreachable"):find("sticker packs", 1, true) ~= nil,
+        "stickers: the site not reached: said so, nothing changed")
+    os.execute("cd '" .. REPO .. "/docs/stickers' && (python3 -I -m http.server " .. PP .. " --bind 127.0.0.1 > " .. WORK .. "/stksite.log 2>&1 & echo $! > " .. WORK .. "/stksite.pid)")
+    for _try = 1, 50 do
+        local pp = io.popen("curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:" .. PP .. "/index.json"); local cc = pp:read("*a"); pp:close()
+        if cc == "200" then break end
+        socket.sleep(0.2)
     end
-    check(table.concat(names, ",") == "gz-whimsy:21,gz-neon-dream:15,gz-planner:17" and all_here,
-        "stickers: three packs built in (Whimsy 21, Neon dream 15, Planner 17), every picture on the Kindle")
+    local list = Stickers.fetchPacks(Stickers.siteFetcher())
+    local names = {}
+    for _i, p in ipairs(list and list.packs or {}) do names[#names + 1] = p.slug .. ":" .. #p.items end
+    check(table.concat(names, ",") == "whimsy:21,neon-dream:15,planner:17" and list.packs[1].tint == "#FFE6F0" and Stickers.packState(list.packs[1]) == nil,
+        "stickers: the packs to download: Whimsy 21, Neon dream 15, Planner 17; none here yet")
+    local whimsy, neon = list.packs[1], list.packs[2]
+    local okw, errw = Stickers.install(Stickers.siteFetcher(), whimsy)
+    local packs = Stickers.packs()
+    local all_here, bad = packs[1] and Stickers.have(packs[1]) == 21, {}
+    for _j, it in ipairs(packs[1] and packs[1].items or {}) do
+        local fh = io.open(it.pack_path, "rb")
+        local t = fh and fh:read("*a") or ""
+        if fh then fh:close() end
+        if not (t:match("^<svg ") and not t:find("<text", 1, true) and not t:find("<use", 1, true) and not t:find("<filter", 1, true)
+            and not t:find('x2="1"', 1, true)) then bad[#bad + 1] = it.pack_path end
+    end
+    check(okw and errw == nil and #packs == 1 and packs[1].slug == "gz-whimsy" and packs[1].name == "Whimsy" and all_here
+        and packs[1].tint[1] == 0xFF and packs[1].edge[2] == 0x5D and Stickers.packState(whimsy) == "same" and tabIds() == "gz-whimsy,kidpix,more",
+        "stickers: Whimsy downloaded: its 21 pictures kept on the Kindle, its tab (in its colours) first in the window")
     check(#bad == 0, "…each an SVG the Kindle draws: shapes only (no text, <use> or filters; gradients in percentages) " .. table.concat(bad, " "))
-    local sun, sun_cat = Stickers.find(nil, "gz-whimsy", 1)
-    check(sun and sun.name == "Sun" and sun_cat.name == "Whimsy" and Stickers.number(sun) == 1 and Stickers.path(sun) == sun.builtin_path
-        and Stickers.find(index, "animals", 1).name == "Baby Zebra",
-        "…the one last used found again by its pack and number (built-in, or Kid Pix)")
+    Stickers._installed, Stickers._packs = nil, nil
+    check(#Stickers.packs() == 1 and #Stickers.packs()[1].items == 21, "…still there when GZreader starts again (kept beside the settings, not in the cache)")
+    local sun, sun_cat = Stickers.find(nil, "gz-whimsy", whimsy.items[2].id)
+    check(sun and sun.name == "Sun" and sun_cat.name == "Whimsy" and Stickers.number(sun) == whimsy.items[2].id and Stickers.path(sun) == sun.pack_path
+        and Stickers.find(nil, "gz-whimsy", "0000000000000000") == nil and Stickers.find(index, "animals", 1).name == "Baby Zebra",
+        "…the one last used found again: a pack's sticker by its id, a Kid Pix one by its number")
+    G_reader_settings:saveSetting("gzreader_drawing_sticker", { slug = "gz-whimsy", n = sun.id })
+    local last_pack = Stickers.last()
+    G_reader_settings:saveSetting("gzreader_drawing_sticker", { slug = "animals", n = 2 })
+    local last_kp = Stickers.last()
+    G_reader_settings:saveSetting("gzreader_drawing_sticker", { slug = "gz-whimsy", n = "../x" })
+    check(last_pack and last_pack.n == sun.id and last_kp and last_kp.n == 2 and Stickers.last() == nil, "…kept as the sticker last used (an id that isn't one: not taken)")
+    G_reader_settings:saveSetting("gzreader_drawing_sticker", nil)
+    -- a picture is kept only when it's the file the list names (its SHA-256 starts with its id)
+    local function fakeSite(bytes, status)
+        return function(what) if what == "index.json" then return 200, "{}" end; return status or 200, bytes, false end
+    end
+    local wrong = { slug = "odd", name = "Odd", items = { { id = "00000000000000aa", name = "x", type = "svg", w = 72, h = 72 } } }
+    local ok1, e1 = Stickers.install(fakeSite('<svg xmlns="http://www.w3.org/2000/svg"></svg>'), wrong)
+    local ok2, e2 = Stickers.install(fakeSite("<html>not a picture</html>"), wrong)
+    local ok3, e3 = Stickers.install(fakeSite("", 404), wrong)
+    local ok4, e4 = Stickers.install(function() return nil, "", false end, wrong)
+    local left_over = 0
+    for name in lfs.dir(Stickers.packDir() .. "/files") do if name:match("^0000") or name:match("%.part$") then left_over = left_over + 1 end end
+    check(not ok1 and e1 == "not_the_file" and not ok2 and e2 == "not_a_picture" and not ok3 and e3 == "http_404" and not ok4 and e4 == "unreachable"
+        and left_over == 0 and #Stickers.packs() == 1 and Stickers.packState(wrong) == nil,
+        "stickers: a picture that isn't the one the list names, isn't a picture, or doesn't come: the pack isn't kept, nothing of it left")
+    check(Stickers.looksLike("png", "\137PNG\r\n\26\nrest") and not Stickers.looksLike("png", "<svg>") and Stickers.looksLike("svg", '<?xml version="1.0"?>\n<svg>')
+        and not Stickers.looksLike("svg", "\137PNG\r\n\26\n"), "…a PNG or an SVG told by its first bytes")
+    local parsed = Stickers.parsePacks({ version = 1, packs = {
+        { slug = "ok", name = "OK", tint = "#12AB34", edge = "red", items = { { id = "0123456789abcdef", name = "a", type = "png", w = 10, h = 20 },
+            { id = "../../etc/passwd", name = "b", type = "svg", w = 1, h = 1 }, { id = "0123456789abcdee", name = "c", type = "exe", w = 1, h = 1 },
+            { id = "0123456789ABCDEF", name = "d", type = "svg", w = 1, h = 1 }, { id = "0123456789abcded", name = "e", type = "svg", w = 0, h = 1 } } },
+        { slug = "../up", name = "Up", items = {} }, { slug = "ok", name = "Again", items = {} } } })
+    check(parsed and #parsed.packs == 1 and #parsed.packs[1].items == 1 and parsed.packs[1].items[1].type == "png" and parsed.packs[1].tint == "#12AB34"
+        and parsed.packs[1].edge == nil and Stickers.parsePacks({ version = 2, packs = {} }) == nil and Stickers.parsePacks("x") == nil,
+        "stickers: a list of packs checked: only 16-hex ids and svg or png, no strange folder names, a pack once")
+    -- a second pack; one brought up to date; one taken off
+    check(Stickers.install(Stickers.siteFetcher(), neon) and tabIds() == "gz-whimsy,gz-neon-dream,kidpix,more" and #Stickers.packs()[2].items == 15,
+        "stickers: Neon dream downloaded too: after Whimsy")
+    local newer = { slug = "whimsy", name = "Whimsy", tint = whimsy.tint, edge = whimsy.edge, items = { whimsy.items[3], whimsy.items[1] } }
+    check(Stickers.packState(newer) == "changed" and Stickers.install(Stickers.siteFetcher(), newer) and Stickers.packState(newer) == "same"
+        and tabIds() == "gz-whimsy,gz-neon-dream,kidpix,more" and #Stickers.packs()[1].items == 2 and Stickers.packs()[1].items[1].name == "Cloud"
+        and lfs.attributes(Stickers.packDir() .. "/files/" .. whimsy.items[2].id .. ".svg", "mode") == nil,
+        "stickers: a pack that changed at the site: Update takes its stickers and their order, in its old place; pictures it dropped go")
+    Stickers.remove("whimsy")
+    local files_left = 0
+    for name in lfs.dir(Stickers.packDir() .. "/files") do if name:match("%.svg$") then files_left = files_left + 1 end end
+    check(tabIds() == "gz-neon-dream,kidpix,more" and files_left == 15, "stickers: a pack taken off: its tab and its pictures gone, the other pack's kept")
+    -- a PNG sticker is scaled to fit, its shape kept
+    local RIp = package.loaded["ui/renderimage"]
+    local png_asked
+    package.loaded["ui/renderimage"] = { renderImageFile = function(_r, file, frames, pw, ph) png_asked = { path = file, frames = frames, w = pw, h = ph }; return { free = function() end } end,
+        renderSVGImageFile = function() error("an SVG's renderer for a PNG") end }
+    local pfile = Stickers.packDir() .. "/files/0123456789abcdef.png"
+    local pf = io.open(pfile, "wb"); pf:write("\137PNG\r\n\26\n"); pf:close()
+    local drawn = Stickers.render({ type = "png", w = 72, h = 36, pack_path = pfile, file = "gz-x/0123456789abcdef.png" }, 100, 100)
+    package.loaded["ui/renderimage"] = RIp
+    os.remove(pfile)
+    check(drawn and png_asked and png_asked.w == 100 and png_asked.h == 50 and png_asked.frames == false, "stickers: a PNG sticker drawn to fit, its shape kept (72 x 36 in a 100 square: 100 x 50)")
+    -- the window: more tabs than fit are shown a few at a time
+    local shownTabs = load("local Grid = ...\n" .. gsrc0:match("\n(function Grid%.shownTabs%(all, current, page, max%).-\nend)\n") .. "\nreturn Grid.shownTabs")(
+        { MORE = "more", NEXT = "next" })
+    local lots = {}
+    for i = 1, 9 do lots[i] = { id = "p" .. i } end
+    lots[10] = { id = "more" }
+    local function ids(t) local o = {}; for _i, x in ipairs(t) do o[#o + 1] = x.id end; return table.concat(o, ",") end
+    local few = shownTabs({ lots[1], lots[2], lots[10] }, "p1", nil, 6)
+    local pg1, n1 = shownTabs(lots, "p1", nil, 6)
+    local pg2, n2 = shownTabs(lots, "p6", nil, 6)
+    local pg3, n3 = shownTabs(lots, "more", 3, 6)
+    check(ids(few) == "p1,p2,more" and ids(pg1) == "p1,p2,p3,p4,next,more" and n1 == 1 and ids(pg2) == "p5,p6,p7,p8,next,more" and n2 == 2
+        and ids(pg3) == "p9,next,more" and n3 == 3,
+        "the picker: up to six tabs; more packs than that: four at a time, a › tab to the next ones, + Packs always last")
+    check(gsrc0:find('row(p, count(p), { { _("Download"), function() self:downloadPack(p) end, id = "download" } })', 1, true) ~= nil
+        and gsrc0:find('if grid.tab == Grid.MORE then grid:openMore() end', 1, true) ~= nil
+        and gsrc0:find('local ok, err = Stickers.install(self:fetcher(), pack)', 1, true) ~= nil,
+        "the picker: + Packs lists the packs with Download (Update, Remove); with nothing to show the window opens there")
+    os.execute("kill $(cat " .. WORK .. "/stksite.pid) 2>/dev/null")
+    Stickers.site = site_was
     local gsrc = io.open(PLUGIN .. "/gzreader_stickergrid.lua"):read("*a")
     check(gsrc:find("local win = Pages.popupRect(full_w, full_h)", 1, true) ~= nil
         and gsrc:find('function Grid:paintTo(bb, x, y) return require("gzreader_drawpages").PaperList.paintTo(self, bb, x, y) end', 1, true) ~= nil
         and gsrc:find("if Stickers.kidpix(plugin) == true then", 1, true) ~= nil
         and gsrc:find("Stickers.probe(plugin, function(has)", 1, true) ~= nil,
         "the picker: a window as the Paper window is (its tabs, sheet and tape), a tab a pack, then Kid Pix when Memos has it (asked when the window opens)")
+    os.execute("rm -rf '" .. Stickers.packDir() .. "'")
+    Stickers._installed, Stickers._packs = nil, nil
     local n, ferr = Stickers.fetchCategory(server, animals)
     check(n == 3 and ferr == nil and Stickers.have(animals) == 3 and Stickers.have(index.categories[2]) == 0,
         "stickers: a category opened: its pictures fetched (only its own)")
