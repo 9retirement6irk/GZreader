@@ -228,6 +228,21 @@ function Notepaper.setStickyLast(id)
     if G_reader_settings then G_reader_settings:saveSetting("gzreader_quicknote_paper", id) end
 end
 
+--- The ruled papers' lines, in the page's own units (a paper's pixel is one):
+--- `top` the first line's y, `step` between lines, `bottom` the last line's
+--- reach, `left` where writing starts (past a margin line). For text put on
+--- the lines (the pen pal's replies: gzreader_drawask.lua). From
+--- tools/gzreader/make_notepaper.py's ruled(): TOP 150, BOTTOM 1370, MARGIN_X 190.
+Notepaper.RULES = {
+    ["ruled-narrow"] = { top = 150, step = 29, bottom = 1370, left = 70 },
+    ["ruled-narrow-margin"] = { top = 150, step = 29, bottom = 1370, left = 204 },
+    ["ruled-medium"] = { top = 150, step = 37, bottom = 1370, left = 70 },
+    ["ruled-medium-margin"] = { top = 150, step = 37, bottom = 1370, left = 204 },
+    ["ruled-wide"] = { top = 150, step = 46, bottom = 1370, left = 70 },
+    ["ruled-wide-margin"] = { top = 150, step = 46, bottom = 1370, left = 204 },
+}
+function Notepaper.rule(id) return Notepaper.RULES[id] end
+
 function Notepaper.get(id)
     for _i, p in ipairs(Notepaper.LIST) do if p.id == id then return p end end
     for _i, p in ipairs(Notepaper.STICKY) do if p.id == id then return p end end

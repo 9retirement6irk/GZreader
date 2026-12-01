@@ -17511,6 +17511,55 @@ print("A pen pal on a drawing's page (gzreader_drawask.lua): ✦ and the AI writ
     check(Ask.available(plugin) == false and Ask.available(nil) == false, "pen pal: no ✦ without the AI set up")
     AI.settings(plugin).claude.key = "sk-ant-example"
     check(Ask.available(plugin) == true, "pen pal: ✦ with the AI set up")
+    -- the page itself goes along: its paper's name, a picture of all of it; replies sit on a ruled paper's lines
+    ;(function()
+        local NP = require("gzreader_notepaper")
+        local plain = Ask.prompt(2, nil)
+        local named = Ask.prompt(2, nil, { name = "Weekly planner", picture = true })
+        local no_pic = Ask.prompt(2, nil, { name = "Medium ruled" })
+        check(not plain:find("They are writing on", 1, true) and named:find("They are writing on a page of: Weekly planner.", 1, true) == 1
+            and named:find("The second picture is that whole page", 1, true) ~= nil and no_pic:find("second picture", 1, true) == nil
+            and named:find('{"replies":[', 1, true) ~= nil,
+            "pen pal: the question names the page's paper and says a second picture shows the whole page (a blank page: neither)")
+        local paper_now = "blank"
+        local screen = { sketch = { paper = function() return paper_now end } }
+        check(Ask.pageName(screen) == nil, "…a blank page has no name to give")
+        paper_now = "ruled-medium"
+        check(Ask.pageName(screen) == NP.get("ruled-medium").label, "…a paper's name is its label (" .. tostring(Ask.pageName(screen)) .. ")")
+        screen.sheet, screen.index = { pdf = { filename = "Year planner 2027.pdf" } }, 3
+        check(Ask.pageName(screen) == "Year planner 2027, page 3", "…a PDF being written on: its name and the page")
+        check(Ask.pagePicture({}) == nil, "…no picture when there's no page drawn")
+        -- pictures in the request: the writing first, then the page
+        local _u, _h, body = AI.request("claude", { key = "k" }, { text = "q", png = "AAA", pngs = { "BBB" } })
+        local sent = require("gzreader_json").decode(body).messages[1].content
+        check(#sent == 3 and sent[1].type == "image" and sent[1].source.data == "AAA" and sent[2].source.data == "BBB" and sent[3].type == "text",
+            "the AI request (Claude): the writing's picture, the page's, then the question")
+        local _u2, _h2, body2 = AI.request("openai", { key = "k", url = "https://example.com/v1", model = "m" }, { text = "q", png = "AAA", pngs = { "BBB" } })
+        local sent2 = require("gzreader_json").decode(body2).messages[1].content
+        check(#sent2 == 3 and sent2[1].type == "text" and sent2[2].image_url.url == "data:image/png;base64,AAA" and sent2[3].image_url.url == "data:image/png;base64,BBB",
+            "the AI request (OpenAI-style): the same two pictures")
+        local _u3, _h3, body3 = AI.request("claude", { key = "k" }, { text = "q", png = "AAA" })
+        check(#require("gzreader_json").decode(body3).messages[1].content == 2, "…one picture as before when there's no page to show")
+        -- on the lines
+        local rule = NP.rule("ruled-medium")
+        local x, y, size = Ask.onLines(rule, 100, 300, 25)
+        check(rule and rule.top == 150 and rule.step == 37 and y == 150 + 5 * 37 and math.abs(size - 37 / 1.25) < 1e-9 and x == 100,
+            "a reply on Medium ruled: its top on the first rule at or under where it was meant, its writing a line tall (" .. tostring(y) .. ", " .. tostring(size) .. ")")
+        local x2, y2 = Ask.onLines(rule, 100, 150 + 3 * 37, 25)
+        check(y2 == 150 + 3 * 37 and x2 == 100, "…already on a rule: stays there")
+        local xm = Ask.onLines(NP.rule("ruled-wide-margin"), 40, 400, 25)
+        check(xm == 204, "…a paper with a margin: the reply starts past the margin line")
+        local _x4, y4 = Ask.onLines(rule, 100, 5000, 25)
+        check(y4 + 37 <= rule.bottom, "…past the last rule: the last line that has a rule under it")
+        local x5, y5, s5 = Ask.onLines(nil, 10, 20, 30)
+        check(x5 == 10 and y5 == 20 and s5 == 30 and NP.rule("dots") == nil and NP.rule("blank") == nil, "…other papers: the reply stays where it was meant")
+        -- the rules as the papers are drawn
+        local msrc = io.open(PLUGIN .. "/../../tools/gzreader/make_notepaper.py"):read("*a")
+        check(msrc:find('("ruled-medium", lambda: ruled(37))', 1, true) ~= nil and msrc:find('("ruled-wide", lambda: ruled(46))', 1, true) ~= nil
+            and msrc:find('("ruled-narrow", lambda: ruled(29))', 1, true) ~= nil and msrc:find("LEFT, RIGHT, TOP, BOTTOM = 70, W - 70, 150, H - 70", 1, true) ~= nil
+            and msrc:find("MARGIN_X = 190", 1, true) ~= nil,
+            "(the lines' places are the paper generator's: 29, 37 and 46 apart from 150 down, a margin line at 190)")
+    end)()
     -- a page: strokes as canvas boxes, scene = canvas / 2
     local function stroke(x0, y0, x1, y1) return { points = { { x0, y0 }, { x1, y1 } }, box = { x0 = x0, y0 = y0, x1 = x1, y1 = y1 } } end
     local sk = { strokes = {}, texts = {}, text_gone = {}, per_unit = 2 }
