@@ -283,8 +283,17 @@ print("== single pages (gzreader_plannerpages.lua): the Tidy Stack kinds GZreade
     local where = {}
     for _i, t in ipairs(tabs) do for _j, g in ipairs(t.groups) do for _k, it in ipairs(g.items) do where[it.id] = t.id .. "/" .. g.label end end end
     check(where["tpl:priority-matrix"] == "paper/Lists" and where["tpl:goal-planner"] == "paper/Goals" and where["tpl:weekly-review"] == "paper/Reviews"
-        and where["tpl:mind-map"] == "paper/Layouts" and where["cornell"] == "paper/Layouts",
-        "Paper: the planning pages as Goals, Reviews and Lists; the notes pages in Layouts beside Cornell and Storyboard")
+        and where["tpl:mind-map"] == "paper/Layouts" and where["storyboard"] == "paper/Layouts",
+        "Paper: the planning pages as Goals, Reviews and Lists; the notes pages in Layouts beside Storyboard")
+    check(where["cornell"] == "paper/Lines" and where["two-column"] == "paper/Lines"
+        and where["checklist"] == "paper/Lists" and where["checklist-small"] == "paper/Lists",
+        "Cornell and Two columns are in Lines; the checklists lead Lists")
+    ;(function()
+        local list
+        for _i, t in ipairs(tabs) do for _j, g in ipairs(t.groups) do if t.id == "paper" and g.label == "Lists" then list = g.items end end end
+        check(list and list[1].id == "checklist" and list[2].id == "checklist-small" and #list > 2,
+            "Lists: the two checklists first, then the list pages")
+    end)()
     check(where["tpl:sunny-day"] == "plan/Day" and where["tpl:weather-week"] == "plan/Week" and where["tpl:washi-week"] == nil and where["tpl:moon-month"] == "plan/Month"
         and where["planner:year"] == "plan/Books" and where["planner:bullet-journal"] == "plan/Books",
         "Planners: the playful pages beside the papers in Day, Week and Month (no Washi week); the books and the bullet journal in Books")
@@ -310,8 +319,8 @@ print("== single pages (gzreader_plannerpages.lua): the Tidy Stack kinds GZreade
         for _k, it in ipairs(g.items) do lines_[#lines_ + 1] = it.id end
     end end end
     check(table.concat(lines_, ",") == "blank,ruled-narrow,ruled-narrow-margin,ruled-medium,ruled-medium-margin,ruled-medium-top,"
-        .. "ruled-medium-bottom,ruled-wide,ruled-wide-margin,college,legal,vertical,vertical-margin",
-        "Lines: each ruling with its margin version right after it")
+        .. "ruled-medium-bottom,ruled-wide,ruled-wide-margin,college,legal,vertical,vertical-margin,two-column,cornell",
+        "Lines: each ruling with its margin version right after it, then two columns and Cornell")
     local most = 0
     for _i, t in ipairs(tabs) do for _j, g in ipairs(t.groups) do if t.id ~= "paper" or g.label ~= "Lines" then most = math.max(most, #g.items) end end end
     check(most <= 11, "no group past 11 but the plain lines (" .. most .. ")")

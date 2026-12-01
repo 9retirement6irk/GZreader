@@ -9,6 +9,7 @@ return {
     {
         version = "next",
         changes = {
+            { short = "Notes: checklists in Lists, Cornell and two columns in Lines", text = "In the Paper window, the two checklists open the Lists group (before the to-do and list pages), and Cornell and Two columns are in Lines with the other ruled papers. Layouts keeps meeting, storyboard, music and the notes pages." },
             { short = "Notes: the Washi week planner page is gone", text = "The Washi week page is no longer in the Paper window's Planners → Week. Drawings already on it keep their paper, and it drops out of Recent." },
             { short = "Notes: the playful planner pages have a sparkle on their tiles", text = "In the Paper window, the playful pages (Sunny day, Weather week, Moon month, Habit garden and the rest) have a little sparkle on the corner of their tiles, amber on colour screens, so they're easy to tell from the plain papers beside them." },
             { short = "Notes: Recent, the six papers you used last, first in the Paper window", text = "The Paper window's Paper tab starts with Recent: the six papers you chose last for a drawing or a page, newest first, from any tab (each is still in its own group too). The window opens there when the page's paper is one of them." },
