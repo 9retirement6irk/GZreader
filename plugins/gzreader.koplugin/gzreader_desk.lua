@@ -373,10 +373,9 @@ function Desk.layout(ids, w, h, s)
     if has.book then rows.top[#rows.top + 1] = { "book", has.paper and 0.54 or 1 } end
     if has.paper then rows.top[#rows.top + 1] = { "paper", has.book and 0.46 or 1 } end
     for _i, id in ipairs({ "quick", "draw", "journal" }) do if has[id] then rows.tray[#rows.tray + 1] = { id, 1 } end end
-    -- (the clock and the battery stand at the tray's right: the clock with its figures beside it on a wide desk)
-    local wide = w >= 700 * s
-    if has.clock then rows.tray[#rows.tray + 1] = { "clock", wide and 0.8 or 0.5 } end
-    if has.battery then rows.tray[#rows.tray + 1] = { "battery", wide and 0.55 or 0.45 } end
+    -- (the clock and the battery stand at the tray's right)
+    if has.clock then rows.tray[#rows.tray + 1] = { "clock", 0.5 } end
+    if has.battery then rows.tray[#rows.tray + 1] = { "battery", 0.45 } end
     for _i, id in ipairs({ "note1", "note2", "note3" }) do if has[id] then rows.notes[#rows.notes + 1] = { id, 1 } end end
     if has.allnotes then rows.notes[#rows.notes + 1] = { "allnotes", 1 } end
     if has.calendar then rows.notes[#rows.notes + 1] = { "calendar", 1.05 } end
@@ -643,7 +642,8 @@ function Page:paintTrayButton(bb, x, y, w, h, t)
     words(bb, t.label, face(17), tx, y + math.floor((h - S(22)) / 2), x + w - S(6) - tx, { bold = true })
 end
 
---- The desk's clock: a round face in a brass rim, twelve marks, two hands; the time in figures beside it with room.
+--- The desk's clock: a round face in a brass rim, twelve marks, two hands; the time in figures beside it with room
+--- (a desk with nothing in the tray but the clock and the battery).
 function Page:paintClock(bb, x, y, w, h, _t)
     local P = Desk.PAL
     local black = Blitbuffer.COLOR_BLACK

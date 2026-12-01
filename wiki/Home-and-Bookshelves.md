@@ -44,12 +44,13 @@ Home can be a desk with your day laid out on it, in place of the shelves. It's o
 
 - **The book you're reading** lies open: its cover, how far you are, and Continue.
 - **Today's paper**, with its lead headline and how that story starts.
-- **A pen tray**: Quick note, Draw (pen and touch devices) and Journal.
+- **A pen tray**: Note (a new note on a page of its own), Draw (pen and touch devices) and Journal.
+- **A desk clock and a battery** at the tray's right. The desk has no status bar across the top; these two say the time and how full the battery is (a lead is plugged into the battery while it charges). Tap either to open the menu with the quick panel (the book and the paper now reach the top of the screen, so a tap there opens them).
 - **Your two latest notes** as sticky notes, **the pad of all your notes** beside them, and **a desk calendar** with today and your next events.
 - **The game board**, **the recipe box** (its first few recipes written on the card) and **the house**.
 - **A short shelf**, marked **Downloads**, which opens the Downloads tab, and beside it **the Catalog**, a card catalogue's drawers.
 
-While Home is a desk it's the whole screen and the way to everything: **the tab bar at the bottom is hidden**, on Home and on every other page. The pad beside the sticky notes opens **all your notes**; audiobooks are in Downloads and the Catalog, and settings are in the quick panel, which still opens from the top of the screen. Every other page (Downloads, the Catalog, Notes, Calendar, House, Recipes, History…) has an **✕ at the top right**, where the daily paper and the game board have theirs: tap it to come back to the desk. Choose another view on Home and the tab bar is back.
+While Home is a desk it's the whole screen and the way to everything: **the tab bar at the bottom is hidden**, on Home and on every other page. The pad beside the sticky notes opens **all your notes**; audiobooks are in Downloads and the Catalog, and settings are in the quick panel (tap the desk's clock or battery). Every other page (Downloads, the Catalog, Notes, Calendar, House, Recipes, History…) has an **✕ at the top right**, where the daily paper and the game board have theirs: tap it to come back to the desk. Choose another view on Home and the tab bar is back.
 
 Tap a thing to open it; on keys, move to it with the 5-way and press, or use its letter. A thing you haven't set up (no Memos, no calendar, no Home Assistant…) isn't on the desk, and the rest close up. In colour on a colour screen. Everything is drawn from what's already on the device, so it needs no Wi‑Fi.
 

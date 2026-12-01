@@ -16151,7 +16151,7 @@ print("Calendar tab")
             and few.shelf.y + few.shelf.h == 688, "with only a book and the shelf: the book across the desk and most of the way down")
         local no_draw = Desk.layout({ "book", "paper", "quick", "journal", "note1", "shelf" }, 600, 700, 1)
         check(no_draw.draw == nil and no_draw.journal.col == 2 and no_draw.quick.w > 250 and no_draw.note1.w == 576,
-            "a Kindle that can't draw: Quick note and Journal share the tray; one note has its row")
+            "a Kindle that can't draw: Note and Journal share the tray; one note has its row")
         check(next(Desk.layout({}, 600, 700, 1)) == nil and next(Desk.layout(nil, 600, 700)) == nil, "nothing: nowhere")
         -- what things say
         check(Desk.percent(0.38) == "38%" and Desk.percent(38) == "38%" and Desk.percent(1) == "100%" and Desk.percent(0) == "0%"
@@ -16200,23 +16200,24 @@ print("Calendar tab")
             openBook = function(book_path) opened[#opened + 1] = book_path end })
         local ids = {}
         for i, t in ipairs(things) do ids[i] = t.id end
-        check(things[1].id == "book" and things[1].title == "Persuasion" and things[1].percent == "38%" and table.concat(ids, " ") == "book shelf",
-            "nothing connected: the book you're reading and the shelf (" .. table.concat(ids, " ") .. ")")
+        check(things[1].id == "book" and things[1].title == "Persuasion" and things[1].percent == "38%" and table.concat(ids, " ") == "book clock battery shelf",
+            "nothing connected: the book you're reading, the clock and battery, and the shelf (" .. table.concat(ids, " ") .. ")")
         things[1].open()
         check(opened[1] == "/b/p.epub", "the book opens the book")
-        check(things[2].label == "Downloads", "the shelf is named for where it goes: Downloads")
+        check(things[4].label == "Downloads", "the shelf is named for where it goes: Downloads")
         local catalog_opened = 0
         local with_catalog = Desk.things({ store = {}, onShowGrimmoryLibrary = function() catalog_opened = catalog_opened + 1 end },
             { data = { getFeaturedBook = function() return nil end } })
-        local last = with_catalog[3]
+        local last = with_catalog[5]
         last.open()
-        check(last.id == "catalog" and last.label == "Catalog" and with_catalog[2].id == "shelf" and catalog_opened == 1,
+        check(last.id == "catalog" and last.label == "Catalog" and with_catalog[4].id == "shelf" and catalog_opened == 1,
             "the Catalog is on the desk, after the shelf, and opens the Catalog")
         -- the desk is the whole of Home (no tab bar): the pad of all the notes is beside the sticky notes
         do
             local NotesT = require("gzreader_notes")
-            local kept_client, kept_notes, kept_show, kept_draw = NotesT.client, NotesT.notes, NotesT.show, NotesT.canDraw
-            local shown = 0
+            local kept_client, kept_notes, kept_show, kept_draw, kept_edit = NotesT.client, NotesT.notes, NotesT.show, NotesT.canDraw, NotesT.edit
+            local shown, edits = 0, {}
+            NotesT.edit = function(_plugin, memo, opts) edits[#edits + 1] = { memo = memo, opts = opts } end
             NotesT.client = function() return { isConnected = function() return true end } end
             NotesT.canDraw = function() return false end
             NotesT.show = function() shown = shown + 1 end
@@ -16225,7 +16226,10 @@ print("Calendar tab")
             local fids, pad = {}, nil
             for i, t in ipairs(full) do fids[i] = t.id; if t.id == "allnotes" then pad = t end end
             if pad then pad.open() end
-            check(table.concat(fids, " ") == "book quick journal note1 note2 allnotes shelf" and pad and pad.label == "All notes" and pad.foot == "3 notes" and shown == 1
+            full[2].open()
+            check(full[2].id == "quick" and full[2].label == "Note" and #edits == 1 and edits[1].memo == nil and edits[1].opts == nil,
+                "the tray's first is Note: a new note on a page of its own (not the sticky note over the screen)")
+            check(table.concat(fids, " ") == "book quick journal clock battery note1 note2 allnotes shelf" and pad and pad.label == "All notes" and pad.foot == "3 notes" and shown == 1
                 and Desk.NOTES == 2,
                 "with Memos: two sticky notes and, beside them, the pad of all of them (how many; opens Notes) (" .. table.concat(fids, " ") .. ")")
             NotesT.notes = { { content = "one" } }
@@ -16233,9 +16237,9 @@ print("Calendar tab")
             local opad
             for _i, t in ipairs(one) do if t.id == "allnotes" then opad = t end end
             check(opad and opad.foot == "1 note", "…one note is 1 note")
-            NotesT.client, NotesT.notes, NotesT.show, NotesT.canDraw = kept_client, kept_notes, kept_show, kept_draw
+            NotesT.client, NotesT.notes, NotesT.show, NotesT.canDraw, NotesT.edit = kept_client, kept_notes, kept_show, kept_draw, kept_edit
             local with_cat = Desk.things({ store = {}, onShowGrimmoryLibrary = function() end, onShowGzAudiobooks = function() end }, { data = { getFeaturedBook = function() return nil end } })
-            check(#with_cat == 3 and with_cat[3].id == "catalog" and Desk.openSettings == nil,
+            check(#with_cat == 5 and with_cat[5].id == "catalog" and Desk.openSettings == nil,
                 "no labels for Audiobooks or Settings: audiobooks are in Downloads and the Catalog, settings in the quick panel")
             local FL = Desk.layout({ "book", "paper", "quick", "draw", "journal", "note1", "note2", "allnotes", "calendar", "games", "recipes", "house", "shelf", "catalog" }, 1072, 1408, 2)
             local n, ok_in = 0, true
@@ -16249,7 +16253,37 @@ print("Calendar tab")
             check(n == 14 and ok_in and FL.allnotes.y == FL.note1.y and FL.allnotes.h == FL.note1.h and FL.note2.x < FL.allnotes.x and FL.allnotes.x < FL.calendar.x
                 and FL.allnotes.col == 3 and FL.calendar.col == 4 and FL.shelf.y + FL.shelf.h == 1384 and FL.shelf.row == 5,
                 "all on one page of a Scribe's screen: the pad between the sticky notes and the calendar, the shelf and the Catalog along the foot")
+            -- no status bar on the desk: a clock and a battery stand at the tray's right
+            local hh, mh = Desk.hands(15, 30)
+            local h0, m0 = Desk.hands(0, 0)
+            local h12 = Desk.hands(12, 0)
+            local at = os.time({ year = 2026, month = 12, day = 1, hour = 17, min = 7 })
+            local midnight = os.time({ year = 2026, month = 12, day = 1, hour = 0, min = 5 })
+            check(math.abs(hh - 3.5 / 12) < 1e-9 and mh == 0.5 and h0 == 0 and m0 == 0 and h12 == 0, "the clock's hands: half past three has the hour hand halfway from 3 to 4")
+            check(Desk.timeText(at, true) == "5:07 PM" and Desk.timeText(at, false) == "17:07" and Desk.timeText(midnight, true) == "12:05 AM" and Desk.timeText(midnight, false) == "0:05",
+                "…and its figures, 12- or 24-hour")
+            local Device = require("device")
+            local kept_power = Device.getPowerDevice
+            Device.getPowerDevice = function() return { getCapacity = function() return 77.6 end, isCharging = function() return true end } end
+            local lv, ch = Desk.battery()
+            Device.getPowerDevice = function() return { getCapacity = function() return 140 end, isCharging = function() return false end } end
+            local lv2, ch2 = Desk.battery()
+            Device.getPowerDevice = function() error("no battery") end
+            local lv3, ch3 = Desk.battery()
+            Device.getPowerDevice = kept_power
+            check(lv == 78 and ch == true and lv2 == 100 and ch2 == false and lv3 == nil and ch3 == false, "the battery: how full, whether it's charging; a device that doesn't say is shown without a figure")
+            local TL = Desk.layout({ "book", "quick", "draw", "journal", "clock", "battery", "note1", "shelf" }, 1072, 1448, 2)
+            check(TL.clock.y == TL.quick.y and TL.battery.y == TL.quick.y and TL.journal.x < TL.clock.x and TL.clock.x < TL.battery.x and TL.battery.x + TL.battery.w == 1048
+                and TL.clock.w < TL.quick.w and TL.battery.w < TL.quick.w and TL.clock.col == 4 and TL.battery.col == 5 and TL.quick.w > 180,
+                "they share the tray's row, at its right, narrower than the tray's three")
+            local zhome = io.open(PLUGIN .. "/../zenos.koplugin/modules/filebrowser/patches/home_page.lua"):read("*a")
+            check(zhome:find('if rows and rows[1] and rows[1].build ~= nil and rows[1].id == "gz_desk" then return false end', 1, true) ~= nil
+                and zhome:find('if comp.id == "datetime" or comp.id == "gz_desk" then', 1, true) ~= nil and Desk.ID == "gz_desk",
+                "Home has no status bar while it's a desk, and ticks the desk's clock each minute")
             local dsrc3 = io.open(PLUGIN .. "/gzreader_desk.lua"):read("*a")
+            check(dsrc3:find('ctx.registerClockRefresh(function() return true end, page.clock_bits, { "time", "battery" })', 1, true) ~= nil
+                and dsrc3:find('add({ id = "clock", open = function() Desk.openMenu() end })', 1, true) ~= nil and Desk.openMenu() == false,
+                "…only the clock and the battery are drawn again; a tap on either opens the menu (none here)")
             check(dsrc3:find('allnotes = "paintPad",', 1, true) ~= nil and dsrc3:find("function Page:paintPad(bb, x, y, w, h, t)", 1, true) ~= nil
                 and dsrc3:find('id = "more"', 1, true) == nil, "…drawn as a pad bound down its left; no row of labels under the shelf")
             -- on or off with the desk; the X goes back to Home
@@ -16294,10 +16328,10 @@ print("Calendar tab")
             "…both are drawn on their things; the Catalog as a card catalogue's drawers")
         check(dsrc2:find("function Page:paintTrayThing(bb, id, ox, oy, a)", 1, true) ~= nil and dsrc2:find('if id == "quick" then', 1, true) ~= nil
             and dsrc2:find('elseif id == "draw" then', 1, true) ~= nil and dsrc2:find("self:paintTrayThing(bb, t.id, x + pad + S(2), y + math.floor((h - a) / 2), a)", 1, true) ~= nil,
-            "the tray's three are drawn as what they are: Quick note a sticky note, Draw a pen, Journal a journal")
+            "the tray's three are drawn as what they are: Note a sticky note, Draw a pen, Journal a journal")
         check(require("gzreader_homemenu").DESK.icon == "widgets" and dofile(PLUGIN .. "/../zenos.koplugin/common/inline_icon_map.lua").widgets ~= nil, "Desk has its icon in View's list")
         local bare = Desk.things(nil, { data = { getFeaturedBook = function() return nil end } })
-        check(bare[1].id == "book" and bare[1].percent == nil and bare[1].title == "No book open yet" and bare[2].id == "shelf" and #bare == 2, "no book yet: a way to the books")
+        check(bare[1].id == "book" and bare[1].percent == nil and bare[1].title == "No book open yet" and bare[4].id == "shelf" and #bare == 4, "no book yet: a way to the books")
         -- Home asks for it as its only row, and draws it again when the day's files change
         local hf = assert(io.open(PLUGIN .. "/../zenos.koplugin/modules/filebrowser/patches/home_page.lua", "rb"))
         local hsrc = hf:read("*a")
