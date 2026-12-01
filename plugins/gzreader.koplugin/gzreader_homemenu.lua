@@ -304,7 +304,7 @@ function HomeMenu.setDisplayMode(mode)
 end
 
 --- Home as a desk (gzreader_desk.lua): a view of the Home tab only, offered after Bookshelf when View is opened there.
-HomeMenu.DESK = { mode = "desk", label = _("Desk"), icon = "home" }
+HomeMenu.DESK = { mode = "desk", label = _("Desk"), icon = "widgets" }
 
 --- The views View offers: on the Home tab, Desk too (`at_home`: nil asks whether Home is the tab shown).
 function HomeMenu.displayChoices(at_home)

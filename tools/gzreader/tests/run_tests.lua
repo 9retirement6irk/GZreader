@@ -16125,7 +16125,7 @@ print("Calendar tab")
     do
         local Desk = require("gzreader_desk")
         -- where things go: bands down the desk, shared by what's there
-        local all = { "book", "paper", "quick", "draw", "journal", "note1", "note2", "note3", "calendar", "games", "recipes", "house", "shelf" }
+        local all = { "book", "paper", "quick", "draw", "journal", "note1", "note2", "note3", "calendar", "games", "recipes", "house", "shelf", "catalog" }
         local L = Desk.layout(all, 600, 700, 1)
         local places = 0
         for _k in pairs(L) do places = places + 1 end
@@ -16136,12 +16136,13 @@ print("Calendar tab")
                 if a ~= beside and p.x < q.x + q.w and q.x < p.x + p.w and p.y < q.y + q.h and q.y < p.y + p.h then apart = false end
             end
         end
-        check(places == 13 and inside and apart, "the desk's 13 things each have a place on it, none over another, a margin all round")
+        check(places == 14 and inside and apart, "the desk's 14 things each have a place on it, none over another, a margin all round")
         check(L.book.y == L.paper.y and L.book.x < L.paper.x and L.book.w > L.paper.w and L.quick.y > L.book.y + L.book.h - 1
             and L.quick.y == L.draw.y and L.draw.y == L.journal.y and L.note1.y == L.calendar.y and L.calendar.x > L.note3.x
-            and L.games.y == L.recipes.y and L.recipes.y == L.house.y and L.shelf.y > L.games.y and L.shelf.w == 576
+            and L.games.y == L.recipes.y and L.recipes.y == L.house.y and L.shelf.y > L.games.y and L.shelf.w + L.catalog.w == 564 and L.shelf.x == 12 and L.catalog.y == L.shelf.y and L.catalog.x > L.shelf.x and L.catalog.w < L.shelf.w
+            and L.catalog.x + L.catalog.w == 588
             and L.shelf.y + L.shelf.h == 688 and L.paper.x + L.paper.w == 588,
-            "the open book and the paper at the top, the pen tray, the notes with the calendar, the game board, recipe box and house, the shelf along the foot; filled to the edge")
+            "the open book and the paper at the top, the pen tray, the notes with the calendar, the game board, recipe box and house, the shelf and the Catalog's drawers along the foot; filled to the edge")
         check(L.book.row == 1 and L.paper.col == 2 and L.quick.row == 2 and L.journal.col == 3 and L.calendar.row == 3 and L.calendar.col == 4
             and L.house.row == 4 and L.shelf.row == 5, "each has its row and column for the 5-way")
         -- things that aren't set up aren't there: the rest close up
@@ -16204,6 +16205,29 @@ print("Calendar tab")
             "nothing connected: the book you're reading and the shelf (" .. table.concat(ids, " ") .. ")")
         things[1].open()
         check(opened[1] == "/b/p.epub", "the book opens the book")
+        check(things[#things].label == "Downloads", "the shelf is named for where it goes: Downloads")
+        local catalog_opened = 0
+        local with_catalog = Desk.things({ store = {}, onShowGrimmoryLibrary = function() catalog_opened = catalog_opened + 1 end },
+            { data = { getFeaturedBook = function() return nil end } })
+        local last = with_catalog[#with_catalog]
+        last.open()
+        check(last.id == "catalog" and last.label == "Catalog" and with_catalog[#with_catalog - 1].id == "shelf" and catalog_opened == 1,
+            "the Catalog is on the desk, after the shelf, and opens the Catalog")
+        -- the paper shows how its front story starts; the recipe box names its first recipes
+        local long = string.rep("word ", 200)
+        local cut = Desk.storyText({ text = "  Cabbies\n\nvolunteer   to drive. " .. long })
+        check(Desk.storyText({ text = " A short\n story. " }) == "A short story." and Desk.storyText({}) == nil and Desk.storyText({ text = "  " }) == nil
+            and cut:sub(1, 28) == "Cabbies volunteer to drive. " and #cut <= Desk.STORY + 3 and cut:sub(-3) == "…" and cut:sub(-7, -4) == "word"
+            and Desk.storyText({ text = string.rep("é", 400) }):sub(-3) == "…",
+            "the paper's story: its first words on one line, cut at a whole word (never through a letter)")
+        local rn = Desk.recipeNames({ items = { { name = "Lentil soup" }, { name = "  " }, { name = "Flatbread\n" }, {}, { name = "A" }, { name = "B" }, { name = "C" }, { name = "D" }, { name = "E" } } })
+        check(table.concat(rn, "|") == "Lentil soup|Flatbread|A|B|C|D" and #Desk.recipeNames(nil) == 0, "the recipe box: its first six recipes by name")
+        local dsrc2 = io.open(PLUGIN .. "/gzreader_desk.lua"):read("*a")
+        check(dsrc2:find("para(bb, t.story, face(13, true), x + pad, ty, w - 2 * pad, left, bg)", 1, true) ~= nil
+            and dsrc2:find("if name then words(bb, name, face(13), x + pad, ly - S(19), w - 2 * pad) end", 1, true) ~= nil
+            and dsrc2:find('catalog = "paintCatalog",', 1, true) ~= nil,
+            "…both are drawn on their things; the Catalog as a card catalogue's drawers")
+        check(require("gzreader_homemenu").DESK.icon == "widgets" and dofile(PLUGIN .. "/../zenos.koplugin/common/inline_icon_map.lua").widgets ~= nil, "Desk has its icon in View's list")
         local bare = Desk.things(nil, { data = { getFeaturedBook = function() return nil end } })
         check(bare[1].id == "book" and bare[1].percent == nil and bare[1].title == "No book open yet" and bare[2].id == "shelf", "no book yet: a way to the books")
         -- Home asks for it as its only row, and draws it again when the day's files change

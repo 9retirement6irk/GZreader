@@ -43,11 +43,11 @@ Grimmory needs your user to be allowed to see statistics (Grimmory → user sett
 Home can be a desk with your day laid out on it, in place of the shelves. It's one of Home's views: on the Home tab open the quick panel → **View** and choose **Desk** (beside Bookshelf, the lists and Tiles). Choose Bookshelf or another view there to have the shelves back. View offers Desk only on the Home tab; on Downloads and the other tabs it changes how books are shown and leaves Home as it is.
 
 - **The book you're reading** lies open: its cover, how far you are, and Continue.
-- **Today's paper**, with its lead headline.
+- **Today's paper**, with its lead headline and how that story starts.
 - **A pen tray**: Quick note, Draw (pen and touch devices) and Journal.
 - **Your three latest notes** as sticky notes, and **a desk calendar** with today and your next events.
-- **The game board**, **the recipe box** and **the house**.
-- **A short shelf**: All books opens the Downloads tab.
+- **The game board**, **the recipe box** (its first few recipes written on the card) and **the house**.
+- **A short shelf**, marked **Downloads**, which opens the Downloads tab, and beside it **the Catalog**, a card catalogue's drawers.
 
 Tap a thing to open it; on keys, move to it with the 5-way and press, or use its letter. A thing you haven't set up (no Memos, no calendar, no Home Assistant…) isn't on the desk, and the rest close up. In colour on a colour screen. Everything is drawn from what's already on the device, so it needs no Wi‑Fi.
 

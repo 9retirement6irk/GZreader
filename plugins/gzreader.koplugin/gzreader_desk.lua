@@ -45,7 +45,7 @@ local Desk = {
         { id = "tray", weight = 9, min = 50 },      -- Quick note, Draw, Journal
         { id = "notes", weight = 21, min = 110 },   -- sticky notes, the calendar
         { id = "things", weight = 19, min = 100 },  -- game board, recipe box, house
-        { id = "shelf", weight = 13, min = 70 },    -- a short shelf, All books
+        { id = "shelf", weight = 13, min = 70 },    -- a short shelf (Downloads), the card catalogue (Catalog)
     },
     -- a colour screen's colours; a grey screen's shade of each (0 white … 1 black)
     PAL = {
@@ -131,6 +131,32 @@ function Desk.noteText(m)
     return table.concat(out, " ")
 end
 
+Desk.STORY = 420    -- bytes of the front page's story on the paper
+Desk.RECIPES = 6    -- recipes named on the recipe box's card
+
+--- How story `item` (the daily paper's) starts: its words on one line, cut at a word; nil with none.
+function Desk.storyText(item)
+    local text = type(item) == "table" and type(item.text) == "string" and item.text or ""
+    text = text:gsub("%s+", " "):gsub("^ ", ""):gsub(" $", "")
+    if text == "" then return nil end
+    if #text <= Desk.STORY then return text end
+    local cut = text:sub(1, Desk.STORY)
+    -- (not through a UTF-8 character, then back to the last whole word)
+    cut = cut:gsub("[\192-\255][\128-\191]*$", ""):gsub("%s+%S*$", "")
+    return cut .. "…"
+end
+
+--- The first recipes of the saved list `list` (gzreader_mealie.lua's), by name: at most Desk.RECIPES.
+function Desk.recipeNames(list)
+    local out = {}
+    for _i, r in ipairs(type(list) == "table" and type(list.items) == "table" and list.items or {}) do
+        if #out >= Desk.RECIPES then break end
+        local name = type(r) == "table" and type(r.name) == "string" and r.name:gsub("%c", " "):gsub("^%s+", ""):gsub("%s+$", "") or ""
+        if name ~= "" then out[#out + 1] = name end
+    end
+    return out
+end
+
 --- What's on the desk: { { id, … what it says …, open = function }, … }, in the order
 --- of the desk's places. `plugin`: GZreader; `ctx`: Home's row context (data, openBook).
 --- A thing that isn't set up, or has nothing to say, isn't in the list.
@@ -161,6 +187,7 @@ function Desk.things(plugin, ctx)
         local front = edition and try(Daily.front, edition, 1) or {}
         local n = edition and try(Daily.count, edition) or 0
         add({ id = "paper", headline = front[1] and front[1].title or _("No paper yet"),
+            story = front[1] and Desk.storyText(front[1].item) or nil, -- (how the front page's story starts)
             foot = n > 0 and T(_("%1 stories"), n) or nil,
             open = function() require("gzreader_dailyscreen").show(plugin) end })
     end
@@ -214,6 +241,7 @@ function Desk.things(plugin, ctx)
         local list = try(function() return require("gzreader_mealie").loadList() end)
         local n = list and (list.total or #list.items) or nil
         add({ id = "recipes", label = _("Recipe box"), foot = n and n > 0 and T(_("%1 recipes"), n) or nil,
+            names = Desk.recipeNames(list), -- (the first few recipes of the box, as they're listed)
             open = function() Recipes.show(plugin) end })
     end
     local House = try(require, "gzreader_house")
@@ -221,7 +249,11 @@ function Desk.things(plugin, ctx)
         add({ id = "house", label = _("House"), open = function() House.show(plugin) end })
     end
 
-    add({ id = "shelf", label = _("All books"), open = tab("books") })
+    add({ id = "shelf", label = _("Downloads"), open = tab("books") })
+    -- the Catalog (Grimmory, Plex, audiobooks…): a card catalogue beside the shelf
+    if type(plugin.onShowGrimmoryLibrary) == "function" then
+        add({ id = "catalog", label = _("Catalog"), open = function() plugin:onShowGrimmoryLibrary() end })
+    end
     return out
 end
 
@@ -263,7 +295,8 @@ function Desk.layout(ids, w, h, s)
     for _i, id in ipairs({ "note1", "note2", "note3" }) do if has[id] then rows.notes[#rows.notes + 1] = { id, 1 } end end
     if has.calendar then rows.notes[#rows.notes + 1] = { "calendar", 1.05 } end
     for _i, id in ipairs({ "games", "recipes", "house" }) do if has[id] then rows.things[#rows.things + 1] = { id, 1 } end end
-    if has.shelf then rows.shelf[1] = { "shelf", 1 } end
+    if has.shelf then rows.shelf[#rows.shelf + 1] = { "shelf", has.catalog and 0.7 or 1 } end
+    if has.catalog then rows.shelf[#rows.shelf + 1] = { "catalog", has.shelf and 0.3 or 1 } end
     local bands, total = {}, 0
     for _i, b in ipairs(Desk.BANDS) do
         if #rows[b.id] > 0 then
@@ -443,11 +476,17 @@ function Page:paintPaper(bb, x, y, w, h, t)
     local foot_h = t.foot and S(24) or 0
     local room = y + h - pad - foot_h - ty
     ty = ty + para(bb, t.headline, face(17), x + pad, ty, w - 2 * pad, math.floor(room * 0.6), bg, { bold = true }) + S(8)
-    -- the story under it: two columns of grey lines, as newsprint
-    local col_w = math.floor((w - 2 * pad - S(10)) / 2)
-    for ly = ty, y + h - pad - foot_h - S(4), S(9) do
-        bb:paintRect(x + pad, ly, col_w, math.max(1, S(2)), Blitbuffer.gray(0.3))
-        bb:paintRect(x + pad + col_w + S(10), ly, col_w, math.max(1, S(2)), Blitbuffer.gray(0.3))
+    local left = y + h - pad - foot_h - S(4) - ty
+    if t.story and left >= S(30) then
+        -- how the story starts, in the paper's own type
+        para(bb, t.story, face(13, true), x + pad, ty, w - 2 * pad, left, bg)
+    else
+        -- no words to show (or no room): two columns of grey lines, as newsprint
+        local col_w = math.floor((w - 2 * pad - S(10)) / 2)
+        for ly = ty, y + h - pad - foot_h - S(4), S(9) do
+            bb:paintRect(x + pad, ly, col_w, math.max(1, S(2)), Blitbuffer.gray(0.3))
+            bb:paintRect(x + pad + col_w + S(10), ly, col_w, math.max(1, S(2)), Blitbuffer.gray(0.3))
+        end
     end
     if t.foot then words(bb, t.foot, face(13), x + pad, y + h - pad - S(18), w - 2 * pad, { bold = true, color = Blitbuffer.gray(0.75) }) end
 end
@@ -535,8 +574,14 @@ function Page:paintRecipes(bb, x, y, w, h, t)
     ty = ty + words(bb, _("RECIPES"), face(11), x + pad, ty, w - 2 * pad, { bold = true, color = Blitbuffer.gray(0.6) }) + S(2)
     ty = ty + para(bb, t.label, face(20, true), x + pad, ty, w - 2 * pad, math.floor(h * 0.4), bg, { bold = true }) + S(4)
     self:fill(bb, x + pad, ty, w - 2 * pad, math.max(1, S(1)), P.rule)
-    -- an index card's faint lines
-    for ly = ty + S(18), y + h - pad - S(18), S(16) do bb:paintRect(x + pad, ly, w - 2 * pad, 1, Blitbuffer.gray(0.25)) end
+    -- an index card's faint lines, a recipe's name written on each while there are names and room
+    local step, k = S(22), 0
+    for ly = ty + step, y + h - pad - S(20), step do
+        k = k + 1
+        local name = t.names and t.names[k]
+        if name then words(bb, name, face(13), x + pad, ly - S(19), w - 2 * pad) end
+        bb:paintRect(x + pad, ly, w - 2 * pad, 1, Blitbuffer.gray(0.25))
+    end
     if t.foot then words(bb, t.foot, face(12), x + pad, y + h - pad - S(16), w - 2 * pad, { color = Blitbuffer.gray(0.7) }) end
 end
 
@@ -585,9 +630,41 @@ function Page:paintShelf(bb, x, y, w, h, t)
     end
 end
 
+--- The Catalog: a card catalogue's drawers (a label holder and a pull on each), its name on a plate.
+function Page:paintCatalog(bb, x, y, w, h, t)
+    local P = Desk.PAL
+    self:fill(bb, x + S(3), y + S(4), w, h, P.shadow)
+    self:fill(bb, x, y, w, h, P.edge)
+    frame(bb, x, y, w, h, math.max(2, S(2)))
+    local plate_h = math.min(S(34), math.floor(h * 0.36))
+    local cols, rows = w >= S(150) and 3 or 2, (h - plate_h) >= S(70) and 2 or 1
+    local gap = S(5)
+    local dw = math.floor((w - (cols + 1) * gap) / cols)
+    local dh = math.floor((h - plate_h - (rows + 1) * gap) / rows)
+    for r = 0, rows - 1 do
+        for c = 0, cols - 1 do
+            local dx, dy = x + gap + c * (dw + gap), y + gap + r * (dh + gap)
+            self:fill(bb, dx, dy, dw, dh, P.desk)
+            frame(bb, dx, dy, dw, dh)
+            -- (its label holder, and the pull under it)
+            local lw, lh = math.floor(dw * 0.5), math.max(S(6), math.floor(dh * 0.3))
+            local lx, ly = dx + math.floor((dw - lw) / 2), dy + math.floor(dh * 0.18)
+            bb:paintRect(lx, ly, lw, lh, Blitbuffer.COLOR_WHITE)
+            frame(bb, lx, ly, lw, lh)
+            local pw = math.max(S(8), math.floor(dw * 0.2))
+            bb:paintRect(dx + math.floor((dw - pw) / 2), ly + lh + S(4), pw, math.max(2, S(3)), Blitbuffer.COLOR_BLACK)
+        end
+    end
+    local py = y + h - plate_h
+    bb:paintRect(x + gap, py, w - 2 * gap, plate_h - gap, Blitbuffer.COLOR_WHITE)
+    frame(bb, x + gap, py, w - 2 * gap, plate_h - gap, math.max(2, S(2)))
+    words(bb, t.label, face(15), x + gap + S(2), py + math.floor((plate_h - gap - S(20)) / 2), w - 2 * gap - S(4), { bold = true, centre = true })
+end
+
 Page.PAINT = {
     book = "paintBook", paper = "paintPaper", quick = "paintTrayButton", draw = "paintTrayButton", journal = "paintTrayButton",
     calendar = "paintCalendar", games = "paintGames", recipes = "paintRecipes", house = "paintHouse", shelf = "paintShelf",
+    catalog = "paintCatalog",
 }
 
 local function key_hints()
