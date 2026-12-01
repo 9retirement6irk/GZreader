@@ -33,6 +33,20 @@ s[#s + 1] = { fn = function()
         local w = UI()._window_stack[i].widget
         if w.name == "setup guide" or w.name == "QR code screen" then UI():close(w) end
     end
+    -- (no ornament comes with GZreader: its packs, from this repository's docs/ornaments, as if downloaded)
+    local Orn = require("gzreader_ornamentpacks")
+    local repo = (debug.getinfo(1, "S").source:match("^@(.*)/tools/gzreader/emulator/") or os.getenv("GZ_REPO") or ".")
+    local function fromDisk(rel, max)
+        local fh = io.open(repo .. "/docs/ornaments/" .. rel, "rb")
+        if not fh then return 404, "", false end
+        local bytes = fh:read("*a")
+        fh:close()
+        return 200, bytes, #bytes > max
+    end
+    local list = Orn.store:fetchList(fromDisk)
+    for _i, pk in ipairs(list and list.packs or {}) do Orn.store:install(fromDisk, pk) end
+    Th().changed()
+    check(Orn.count() == 19, "GZreader's five ornament packs downloaded (from docs/ornaments)")
 end, after = 4 }
 s[#s + 1] = { fn = function() require("gzreader_shelfpreview").show() end, after = 15 }
 s[#s + 1] = { fn = function() check(top().name == "gzreader bookshelf theme" and Th().deferred == "held", "the theme screen is open") end }

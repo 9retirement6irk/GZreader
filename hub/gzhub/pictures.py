@@ -1,6 +1,9 @@
 """The hub's packs of pictures, other than stickers, that a GZreader joined to
-this hub can download: the paper packs (pages to draw and write on) and the
-wallpaper packs (pictures behind Home and the tabs).
+this hub can download: the paper packs (pages to draw and write on), the
+wallpaper packs (pictures behind Home and the tabs) and the ornament packs
+(things standing on the bookshelves: a PNG in greys with transparency, its
+`tile` its colour picture, and `tall`, `season`, `when` and `key` as GZreader's
+own have them, kept in the picture's `meta`).
 
 A manager edits them on the portal's Papers and Wallpapers pages (static/pictures.js), as the
 Stickers page edits the stickers (gzhub/stickers.py, whose words and checks
@@ -45,7 +48,30 @@ KINDS = {
         "max_bytes": 1000 * 1024, "max_side": 4096, "max_items": 40, "max_packs": 40, "max_total": 96 * 1024 * 1024,
         "why_big": "A wallpaper can be 1000 kB at most.", "why_side": "A wallpaper can be 4096 pixels a side at most.",
     },
+    "ornaments": {
+        "noun": "ornament", "nouns": "ornaments", "folder": "ornament_packs", "site": "ornaments", "types": ("png",),
+        "max_bytes": 512 * 1024, "max_side": 1024, "max_items": 60, "max_packs": 40, "max_total": 64 * 1024 * 1024,
+        "why_big": "An ornament can be 512 kB at most.", "why_side": "An ornament can be 1024 pixels a side at most.", "extras": True,
+    },
 }
+SAFE_KEY = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
+
+
+def extras(item):
+    """An ornament's extras, checked: { tall (0.2–1), season ([month, day, month, day]), when, key }, only those it has."""
+    out = {}
+    tall = item.get("tall")
+    if isinstance(tall, (int, float)) and not isinstance(tall, bool) and 0.2 <= tall <= 1:
+        out["tall"] = float(tall)
+    season = item.get("season")
+    if (isinstance(season, list) and len(season) == 4 and all(isinstance(n, int) and not isinstance(n, bool) for n in season)
+            and 1 <= season[0] <= 12 and 1 <= season[2] <= 12 and 1 <= season[1] <= 31 and 1 <= season[3] <= 31):
+        out["season"] = season
+        if isinstance(item.get("when"), str) and clean(item["when"]):
+            out["when"] = clean(item["when"])[:60]
+    if isinstance(item.get("key"), str) and SAFE_KEY.fullmatch(item["key"]):
+        out["key"] = item["key"]
+    return out
 TYPES = {"png": "image/png", "jpg": "image/jpeg"}
 JPEG = b"\xff\xd8\xff"
 MAX_TILE = 200 * 1024
@@ -138,7 +164,8 @@ def defaults(kind, folder=None):
                 if re.fullmatch(r"[0-9a-f]{16}", item.get("tile") or ""):
                     with open(os.path.join(folder, "files", item["tile"] + ".png"), "rb") as handle:
                         tile = handle.read()
-                items.append({"name": clean(item["name"]) or "Page", "data": data, "tile": tile, "group": clean(item.get("group") or "")})
+                items.append({"name": clean(item["name"]) or "Page", "data": data, "tile": tile, "group": clean(item.get("group") or ""),
+                              "meta": extras(item) if KINDS[kind].get("extras") else {}})
             packs.append({"slug": slugify(pack["slug"]), "name": clean(pack["name"]) or pack["slug"], "tint": pack["tint"], "edge": pack["edge"], "items": items,
                           "groups": [clean(g) for g in pack.get("groups") or [] if isinstance(g, str) and clean(g)]})
         return packs
@@ -154,6 +181,8 @@ class Library:
         self.what = KINDS[kind]
         self.folder = folder
         self.groups = Subpacks(db, "picture_groups", "pictures", lambda pack_id: self.pack(pack_id) is not None, self.bump)
+        from .subpacks import ensure_column
+        ensure_column(db, "pictures", "meta")  # (an ornament's tall, season, when and key: JSON text)
         with db.lock:
             if self.meta("seeded") is None:
                 self.restore()
@@ -196,8 +225,17 @@ class Library:
         return self.db.all("SELECT * FROM picture_packs WHERE kind = ? ORDER BY pos, id", (self.kind,))
 
     def items(self, pack_id):
-        return self.db.all("SELECT id, name, type, w, h, file, tile_file, grp, CASE WHEN type = 'builtin' THEN data END AS ref "
+        return self.db.all("SELECT id, name, type, w, h, file, tile_file, grp, meta, CASE WHEN type = 'builtin' THEN data END AS ref "
                            "FROM pictures WHERE pack_id = ? ORDER BY pos, id", (pack_id,))
+
+    @staticmethod
+    def meta_of(item):
+        """A picture's extras (an ornament's), as kept."""
+        try:
+            got = json.loads(item["meta"]) if item["meta"] else {}
+        except (ValueError, TypeError):
+            got = {}
+        return extras(got) if isinstance(got, dict) else {}
 
     # ------------------------------------------------------------ reading
     def index(self):
@@ -210,6 +248,8 @@ class Library:
                 out["tile"] = item["tile_file"]
             if group:
                 out["group"] = group
+            if self.what.get("extras"):
+                out.update(self.meta_of(item))
             return out
 
         def one(pack):
@@ -319,7 +359,7 @@ class Library:
                 self.db.run("UPDATE picture_packs SET pos = ? WHERE id = ?", (pos, pack_id))
             self.bump()
 
-    def add_picture(self, pack_id, name, data, tile=None):
+    def add_picture(self, pack_id, name, data, tile=None, meta=None):
         kind, width, height = self.inspect(data)
         with self.db.lock:
             if not self.pack(pack_id):
@@ -334,6 +374,8 @@ class Library:
                                       kind, width, height, file_id(bytes(data)), bytes(data))).lastrowid
             if tile:
                 self.set_tile(picture_id, tile, False)
+            if meta and self.what.get("extras"):
+                self.db.run("UPDATE pictures SET meta = ? WHERE id = ?", (json.dumps(extras(meta)), picture_id))
             self.bump()
             return picture_id
 
@@ -483,7 +525,7 @@ class Library:
                         if item.get("ref"):
                             made = self.add_builtin(pack_id, item["ref"], item["name"], item["tile"])
                         else:
-                            made = self.add_picture(pack_id, item["name"], item["data"], item["tile"])
+                            made = self.add_picture(pack_id, item["name"], item["data"], item["tile"], item.get("meta"))
                         if group_ids.get(item.get("group")):
                             self.db.run("UPDATE pictures SET grp = ? WHERE id = ?", (group_ids[item["group"]], made))
                     except Refused:

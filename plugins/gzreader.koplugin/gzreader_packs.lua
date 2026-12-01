@@ -93,6 +93,27 @@ function Packs.groupsOf(p)
     return #out > 0 and out or nil, seen
 end
 
+--- An item's optional extras, checked (ornaments: gzreader_ornamentpacks.lua): its height of the shelf's room
+--- (`tall`, 0.2–1), when it stands (`season`: { from month, day, to month, day }, and `when`, its words), and `key`:
+--- the name it's known by in settings (a file name GZreader used before: what was ticked stays ticked).
+function Packs.extras(it)
+    local out = {}
+    local tall = tonumber(it.tall)
+    if tall and tall >= 0.2 and tall <= 1 then out.tall = tall end
+    local s = it.season
+    if type(s) == "table" and #s == 4 then
+        local ok = true
+        for k = 1, 4 do
+            local n = tonumber(s[k])
+            if not n or n ~= math.floor(n) or n < 1 or n > (k % 2 == 1 and 12 or 31) then ok = false end
+        end
+        if ok then out.season = { tonumber(s[1]), tonumber(s[2]), tonumber(s[3]), tonumber(s[4]) } end
+    end
+    if type(it.when) == "string" and it.when ~= "" then out.when = it.when:gsub("%c", " "):sub(1, 60) end
+    if type(it.key) == "string" and #it.key <= 64 and it.key:match("^[%w][%w._%-]*$") then out.key = it.key end
+    return out
+end
+
 --- A list of packs (a site's or hub's index.json, or packs.json here), checked:
 --- { rev, packs = { { slug, name, tint, edge, groups, items = { { id, name, type, w, h, tile, group } } } } } or nil.
 --- (`groups`: the pack's sub-packs' names in order, or nil; an item's `group`, one of them or nil: in none.)
@@ -121,8 +142,10 @@ function Packs:parse(data)
                         type = "builtin", ref = it.ref, w = 1113, h = 1440, group = known[group] and group or nil }
                 elseif w and h and w > 0 and h > 0 and w <= self.max_side and h <= self.max_side and hexId(it.id) and self.types[it.type] then
                     local group = type(it.group) == "string" and it.group:gsub("%c", " "):sub(1, 60) or nil
-                    pack.items[#pack.items + 1] = { id = it.id, name = type(it.name) == "string" and it.name:gsub("%c", " "):sub(1, 60) or "",
+                    local item = { id = it.id, name = type(it.name) == "string" and it.name:gsub("%c", " "):sub(1, 60) or "",
                         type = it.type, w = w, h = h, tile = hexId(it.tile) and it.tile or nil, group = known[group] and group or nil }
+                    for k, v in pairs(Packs.extras(it)) do item[k] = v end
+                    pack.items[#pack.items + 1] = item
                 end
             end
             out.packs[#out.packs + 1] = pack
@@ -158,7 +181,9 @@ function Packs:setInstalled(list)
     for _i, p in ipairs(list.packs or {}) do
         local items = JSON.list({})
         for _k, it in ipairs(p.items) do
-            items[#items + 1] = { id = it.id, name = it.name, type = it.type, w = it.w, h = it.h, tile = it.tile, group = it.group, ref = it.ref }
+            items[#items + 1] = { id = it.id, name = it.name, type = it.type, w = it.w, h = it.h, tile = it.tile, group = it.group, ref = it.ref,
+                tall = it.tall, season = it.season and JSON.list({ it.season[1], it.season[2], it.season[3], it.season[4] }) or nil,
+                when = it.when, key = it.key }
             used[it.id .. "." .. it.type] = true
             if it.tile then used[it.tile .. ".png"] = true end
         end
@@ -185,7 +210,9 @@ function Packs:state(pack)
             if p.name ~= pack.name or #p.items ~= #pack.items then return "changed" end
             if table.concat(p.groups or {}, "\0") ~= table.concat(pack.groups or {}, "\0") then return "changed" end
             for k, it in ipairs(pack.items) do
-                if p.items[k].id ~= it.id or p.items[k].name ~= it.name or p.items[k].group ~= it.group or p.items[k].ref ~= it.ref then return "changed" end
+                if p.items[k].id ~= it.id or p.items[k].name ~= it.name or p.items[k].group ~= it.group or p.items[k].ref ~= it.ref
+                        or p.items[k].tile ~= it.tile or p.items[k].tall ~= it.tall or p.items[k].when ~= it.when
+                        or table.concat(p.items[k].season or {}, ",") ~= table.concat(it.season or {}, ",") then return "changed" end
             end
             return "same"
         end

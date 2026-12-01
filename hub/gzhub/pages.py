@@ -236,6 +236,7 @@ ICONS = {
     "paper": "M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-4 0v-9h4M18 14h-8M15 18h-5M10 6h8v4h-8z",
     "papers": "M7 3h8l4 4v14H7zM15 3v4h4M10 12h6M10 15.5h6M10 19h4",
     "wallpapers": "M3 5h18v14H3zM3 15l5-5 4 4 3-3 6 6M15.5 9.5h.01",
+    "ornaments": "M8 21h8M10 21v-3h4v3M12 18c-3 0-5-2.5-5-6 0-2 1-4 2-5h6c1 1 2 3 2 5 0 3.5-2 6-5 6zM9 4h6",
     "stickers": "M15.5 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8.5zM15 3v6h6M8.5 13h.01M15.5 13h.01M9.5 16.5s1 1 2.5 1 2.5-1 2.5-1",
     "notes": "M6 3h11a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6zM6 3v18M9.5 8h6M9.5 12h6M9.5 16h3M4 7h4M4 12h4M4 17h4",
     "trophy": "M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0zM17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3",
@@ -277,8 +278,8 @@ def page(config, title, body, user=None, csrf=None, tab=None, lock=False):
         if user["is_admin"]:
             # (managers: the packs the hub's Kindles download for their notes: stickers and paper, one tab with a sub-tab each)
             tabs.append(("notes", "Notes", "/stickers"))
-            tabs.append(("wallpapers", "Wallpapers", "/wallpapers"))  # (… and the wallpaper packs)
-        on = "notes" if tab in ("stickers", "papers") else tab
+            tabs.append(("wallpapers", "Wallpapers", "/wallpapers"))  # (… and the wallpaper and ornament packs: a sub-tab each)
+        on = "notes" if tab in ("stickers", "papers") else "wallpapers" if tab == "ornaments" else tab
         for key, label, path in tabs:
             top += '<a class="tab%s" href="%s%s" title="%s">%s<span class="l">%s</span></a>' % (" on" if on == key else "", escape(config.prefix), path, label, icon(key), label)
         top += '<span class="bar"></span>'
@@ -984,6 +985,7 @@ STICKERS_STYLE = """
 PICTURES_STYLE = """
 .stk.pages .grid { grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 10px; }
 .stk.pages .cell img { width: 104px; height: 104px; border: 1.5px solid #111; box-shadow: 3px 4px 0 rgba(0,0,0,.25); background: #fff; object-fit: cover; }
+.stk.pages[data-kind="ornaments"] .cell img { object-fit: contain; background: #f4efe6; border-color: #d8cfbf; }
 .stk .opts { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; margin: 0 0 14px; font-size: 14px; color: #444; }
 .stk .opts select { font: 14px var(--serif); padding: 3px 6px; }
 """
@@ -996,6 +998,13 @@ PICTURES_WORDS = {
                 "Paper, Planners, Health and Money are GZreader's own pages (marked GZ): the Kindle draws them, dated ones for this month, so here you arrange them: "
                 "rename, reorder, sort into sub-packs, move to other packs or leave some out. A Kindle that downloads one of them shows it in place of GZreader's own tab. "
                 "Make a pack of your own to put your own backgrounds on every Kindle. A Kindle keeps the packs it downloaded as they are here, from its next check-in.",
+    },
+    "ornaments": {
+        "title": "Ornaments", "noun": "ornament", "nouns": "ornaments", "fit": "400x400", "format": "ornament",
+        "note": "The ornament packs Kindles joined to this hub can download: things standing on the bookshelves (Settings → Downloads → Appearance → "
+                "Bookshelf theme → Ornament packs). GZreader's own come first; make a pack of your own for your own ornaments: a photo of a thing on its own, "
+                "best with a clear background (a PNG with transparency). Each is made 400 pixels at most here, in greys, with its colour picture for colour Kindles. "
+                "A Kindle keeps the packs it downloaded as they are here, from its next check-in.",
     },
     "wallpapers": {
         "title": "Wallpapers", "noun": "wallpaper", "nouns": "wallpapers", "fit": "1072x1448", "format": "jpeg",
@@ -1014,6 +1023,15 @@ def notes_tabs(config, on):
     return '<nav class="subtabs" aria-label="Notes">%s</nav>' % "".join(out)
 
 
+def home_tabs(config, on):
+    """The Wallpapers tab's own tabs (managers): Wallpapers and Ornaments, what's behind and on Home's shelves."""
+    out = []
+    for key, label, path in (("wallpapers", "Wallpapers", "/wallpapers"), ("ornaments", "Ornaments", "/ornaments")):
+        out.append('<a class="subtab%s" href="%s%s"%s>%s%s</a>' % (" on" if key == on else "", escape(config.prefix), path,
+                                                                ' aria-current="page"' if key == on else "", icon(key, 18), label))
+    return '<nav class="subtabs" aria-label="Wallpapers">%s</nav>' % "".join(out)
+
+
 NOTES_STYLE = """
 .subtabs { display: flex; gap: 8px; margin: -6px 0 14px; flex-wrap: wrap; }
 .subtab { display: inline-flex; align-items: center; gap: 7px; padding: 7px 16px; border-radius: 999px; border: 1.5px solid var(--rule); color: var(--soft);
@@ -1026,7 +1044,11 @@ NOTES_STYLE = """
 def pictures_page(config, user, csrf, kind):
     """The Papers page (managers): packs of pages as the Stickers page shows packs of stickers. Its script (static/pictures.js) fills it in."""
     words = PICTURES_WORDS[kind]
-    head = ('<div class="userhead"><h1>Notes</h1></div>%s' % notes_tabs(config, kind)) if kind == "papers" else ('<div class="userhead"><h1>%s</h1></div>' % escape(words["title"]))
+    if kind == "papers":
+        head = '<div class="userhead"><h1>Notes</h1></div>%s' % notes_tabs(config, kind)
+    else:
+        # (Wallpapers and Ornaments: the things on and behind Home, one tab with a sub-tab each)
+        head = '<div class="userhead"><h1>Wallpapers</h1></div>%s' % home_tabs(config, kind)
     body = ('<style>%s%s%s</style>%s'
             '<p class="note">%s</p>'
             '<div id="pictures" class="stk pages" data-prefix="%s" data-csrf="%s" data-kind="%s" data-title="%s" data-noun="%s" data-nouns="%s" data-fit="%s" data-format="%s">'

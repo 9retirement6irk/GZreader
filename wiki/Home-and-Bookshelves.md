@@ -15,7 +15,7 @@ Your books stand on shelves, spines out, on Home and in the Downloads tab. Tap a
 **Settings → Home and tabs → Downloads tab → Appearance → Bookshelf theme** (or hold an ornament):
 
 - the wood: oak, walnut or plain;
-- **ornaments** on the shelves' free ends: plants, clocks, a model ship, a cat, and a Christmas tree or pumpkin in season. Choose which, how many and where;
+- **ornaments** on the shelves' free ends. They don't come with GZreader: **Ornament packs…** lists the packs to download over Wi‑Fi: **Plants**, **Clocks and lights**, **Vases and jugs**, **Curios** (Figures and Seaside: a stone cat, a tabby cat, a bust, a model ship, a seashell…) and **Seasonal** (a pumpkin in autumn, a Christmas tree at Christmas). Download the ones you want, and **Remove** or **Update** them there. On a Kindle joined to a [device hub](Device-Hub#ornaments) the packs are the hub's. Then choose which ones stand (**Which ornaments**), how many and where;
 - **your own ornaments**: put PNG pictures with a transparent background in `GZreader/app/settings/gzreader/ornaments`.
 
 On a colour Kindle the ornaments and players are in colour.

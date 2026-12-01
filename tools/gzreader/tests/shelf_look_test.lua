@@ -139,11 +139,25 @@ do
         check(Theme.setOrnaments("always") and Theme.ornaments() == "always" and not Theme.setOrnaments("lots"), "ornaments: off, where there's room, or on every page")
         Theme.set("plain")
         check(Theme.plank(600, 8, 9) == nil, "Plain: no picture for the plank (the board is drawn in greys)")
-        -- the two that come with it, measured from their files
+        -- none comes with GZreader now: the ornament packs (docs/ornaments), as gzreader_ornamentpacks.lua gives them once downloaded
         Theme.today = { 6, 10 }
+        check(#Theme.BUILT_IN == 0 and #Theme.list() == 0, "no ornament comes with GZreader: none until packs are downloaded (or your own)")
+        local ORN = REPO .. "/docs/ornaments"
+        local index = dofile(KOROOT .. "/common/dkjson.lua").decode(io.open(ORN .. "/index.json", "rb"):read("*a"))
+        package.loaded["gzreader_ornamentpacks"] = { entries = function()
+            local out = {}
+            for _i, pk in ipairs(index.packs) do
+                for _k, it in ipairs(pk.items) do
+                    out[#out + 1] = { path = ORN .. "/files/" .. it.id .. ".png", colour = ORN .. "/files/" .. it.tile .. ".png", name = it.key,
+                        label = it.name, tall = it.tall, season = it.season, when = it.when, photo = true, pack = pk.slug }
+                end
+            end
+            return out
+        end }
+        Theme.found = nil
         local list = Theme.list()
         check(#list == 19 and list[1].name == "ornament-photo-potted-plant-01.png" and list[1].aspect > 0.3 and list[1].aspect < 0.6 and list[19].name == "ornament-photo-christmas-tree.png",
-            "19 ornaments come with GZreader (their shape from the picture's header)")
+            "GZreader's 19 ornaments, all five packs downloaded (their shape from the picture's header, their names as before)")
         local photos = 0
         for _i, e in ipairs(list) do
             if e.photo then
@@ -154,13 +168,13 @@ do
                 if magic ~= "\137PNG" then photos = -100 end
             end
         end
-        local credits = io.open(REPO .. "/plugins/gzreader.koplugin/icons/shelf/CREDITS.md", "r"):read("*a")
+        local credits = io.open(ORN .. "/CREDITS.md", "r"):read("*a")
         local shipped = 0
         local ls = io.popen("ls '" .. REPO .. "/plugins/gzreader.koplugin/icons/shelf'")
         for name in ls:lines() do if name:match("^ornament%-") then shipped = shipped + (name:match("^ornament%-photo%-.*%.png$") and 1 or -100) end end
         ls:close()
-        check(photos == 19 and shipped == 19 and list[17].label == "Tabby cat" and not list[17].season and list[18].label == "Pumpkin" and list[18].season,
-            "all are photorealistic pictures (no drawn ones, none left in the folder): 17 standing all year, and the pumpkin and the Christmas tree")
+        check(photos == 19 and shipped == 0 and list[17].label == "Seashell" and not list[17].season and list[18].label == "Pumpkin" and list[18].season,
+            "all are photorealistic pictures, none left in GZreader's own folder: 17 standing all year, and the pumpkin and the Christmas tree")
         check(credits:find("ornament-photo-christmas-tree", 1, true) and credits:find("supplied by the owner", 1, true),
             "…the three the owner supplied are listed as his, their source not recorded")
         check(credits:find("Poly Haven", 1, true) and credits:find("CC0", 1, true) and credits:find("concrete_cat_statue", 1, true) and credits:find("dutch_ship_medium", 1, true),
@@ -173,7 +187,7 @@ do
             and Theme.inSeason({ 3, 1, 5, 31 }, 4, 15) and not Theme.inSeason({ 3, 1, 5, 31 }, 6, 1) and Theme.inSeason(nil, 6, 1),
             "a season runs from a day to a day, over New Year too")
         local function names(t) local o = {}; for i, e in ipairs(t) do o[i] = e.label end; return table.concat(o, ", ") end
-        check(#(Theme.standing()) == 17 and (Theme.standing())[1].photo and (Theme.standing())[17].label == "Tabby cat",
+        check(#(Theme.standing()) == 17 and (Theme.standing())[1].photo and (Theme.standing())[17].label == "Seashell",
             "in June: the 17 that stand all year")
         Theme.today = { 12, 10 }
         local on, seasonal = Theme.standing()
@@ -261,27 +275,27 @@ do
             local screen = require("device").screen
             local SHELF_DIR = REPO .. "/plugins/gzreader.koplugin/icons/shelf"
             local function read(path) local f = io.open(path, "rb"); local d = f and f:read("*a") or ""; if f then f:close() end; return d end
-            local jug = SHELF_DIR .. "/ornament-photo-jug-01.png"
-            check(not Colour.enabled() and not Theme.colour() and Colour.variant(jug) == jug, "a grey screen: the grey pictures, as before")
+            check(not Colour.enabled() and not Theme.colour(), "a grey screen: the grey pictures, as before")
             screen.isColorEnabled = function() return true end
-            check(Colour.enabled() and Theme.colour() and Colour.variant(jug) == SHELF_DIR .. "/colour/ornament-photo-jug-01.png",
-                "a colour screen: an ornament's colour picture (icons/shelf/colour)")
+            local tsrc = read(REPO .. "/plugins/gzreader.koplugin/gzreader_shelftheme.lua")
+            check(Colour.enabled() and Theme.colour() and tsrc:find('path = entry.colour or require("gzreader_colour").variant(path)', 1, true) ~= nil,
+                "a colour screen: a pack's ornament shows its colour picture (its tile)")
             check(Colour.variant(SHELF_DIR .. "/plank-oak.png") == SHELF_DIR .. "/plank-oak.png" and Colour.variant("/nowhere/vase.png") == "/nowhere/vase.png",
                 "…a picture without a colour version (your own ornaments too): itself")
             local missing, grey_ones = {}, 0
             for _i, e in ipairs(Theme.list()) do
                 if e.photo then
-                    local gp, cp = read(e.path), read(Colour.variant(e.path))
+                    local gp, cp = read(e.path), read(e.colour or "")
                     -- (PNG header: width and height at 17..24, colour type at 26: 4 grey + alpha, 6 colour + alpha)
-                    if not (Colour.variant(e.path) ~= e.path and cp:sub(1, 4) == "\137PNG" and cp:byte(26) == 6 and gp:byte(26) == 4 and gp:sub(17, 24) == cp:sub(17, 24)) then
+                    if not (e.colour and cp:sub(1, 4) == "\137PNG" and cp:byte(26) == 6 and gp:byte(26) == 4 and gp:sub(17, 24) == cp:sub(17, 24)) then
                         missing[#missing + 1] = e.name
                     end
                     grey_ones = grey_ones + 1
                 end
             end
-            check(grey_ones == 19 and #missing == 0, "all 19 built-in ornaments have a colour picture of the same size (" .. table.concat(missing, ", ") .. ")")
-            local cred = read(SHELF_DIR .. "/CREDITS.md")
-            check(cred:find("colour/", 1, true) ~= nil, "…and the credits say where the colour ones are from")
+            check(grey_ones == 19 and #missing == 0, "all 19 of GZreader's ornaments have a colour picture of the same size (" .. table.concat(missing, ", ") .. ")")
+            local cred = read(REPO .. "/docs/ornaments/CREDITS.md")
+            check(cred:find("Colour versions", 1, true) ~= nil, "…and the credits say where the colour ones are from")
             local function shape(svg) return (svg:gsub("#%x%x%x%x%x%x", "#"):gsub("#%x%x%x", "#")) end
             local function coloured(svg)
                 for r, g2, bl in svg:gmatch("#(%x%x)(%x%x)(%x%x)") do

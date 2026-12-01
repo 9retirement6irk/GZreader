@@ -8,7 +8,8 @@ screen's tiles (gzreader_sleeppreview.lua) are the model.
     Downloads, Catalog: chips); Plank (Oak, Walnut, Plain); Ornaments
     (None, Where there's room, On every page); Where on the shelf (Right
     end, Left end, Scattered); How many on a page (One, Up to two, Up to
-    three, Every shelf); then Which ornaments and Your own ornaments.
+    three, Every shelf); then Which ornaments, Ornament packs (to download:
+    none comes with GZreader) and Your own ornaments.
   * Which ornaments: every ornament as a tile (a tick: it stands on the
     shelves; a seasonal one says whether it's in season), the one tapped
     or held last on a shelf at the top. A tap puts it on the shelves or
@@ -144,7 +145,7 @@ end
 function P.themeLayout(sw, sh)
     local pad, gap, top = S(12), S(8), S(56)
     local chip_h, label_h, cap_h, row_h, sec_gap = S(32), S(24), S(28), S(42), S(6)
-    local fixed = top + S(8) + S(6) + chip_h + S(6) + 4 * (label_h + cap_h) + 3 * sec_gap + 2 * row_h + S(10)
+    local fixed = top + S(8) + S(6) + chip_h + S(6) + 4 * (label_h + cap_h) + 3 * sec_gap + 3 * row_h + S(10)
     -- the preview is twice a tile's picture; Where's are taller, How many's lower
     local ph = math.floor((sh - fixed) / (2 + 1 + 1 + 1.25 + 0.9))
     ph = math.max(S(36), math.min(S(120), ph))
@@ -583,8 +584,16 @@ local function themeScreen()
         self.which = self:place(W.Spot:new{ kind = "row", w = rw, h = L.row_h, label = _("Which ornaments"),
             callback = function() P.showWhich(function() self:changed() end) end }, L.pad, L.rows_y)
         self.layout[#self.layout + 1] = { self.which }
+        -- (the ornaments don't come with GZreader: packs to download, gzreader_ornamentpacks.lua)
+        self.packs = self:place(W.Spot:new{ kind = "row", w = rw, h = L.row_h, label = _("Ornament packs…"),
+            callback = function()
+                local okf, FM = pcall(require, "apps/filemanager/filemanager")
+                local plugin = okf and FM.instance and FM.instance.gzreader or nil
+                require("gzreader_ornamentpacks").show(plugin, function() Theme().changed(); self:changed() end)
+            end }, L.pad, L.rows_y + L.row_h)
+        self.layout[#self.layout + 1] = { self.packs }
         local own = self:place(W.Spot:new{ kind = "row", w = rw, h = L.row_h, label = _("Your own ornaments…"),
-            callback = function() Theme().showOwnFolder() end }, L.pad, L.rows_y + L.row_h)
+            callback = function() Theme().showOwnFolder() end }, L.pad, L.rows_y + 2 * L.row_h)
         self.layout[#self.layout + 1] = { own }
         self:refreshValues()
     end
@@ -594,7 +603,10 @@ local function themeScreen()
             if p.spot.choice then p.spot.on = p.spot.choice.on() end
         end
         local on, total = P.counts()
-        self.which.value = T(_("%1 of %2"), on, total)
+        self.which.value = total > 0 and T(_("%1 of %2"), on, total) or _("None yet")
+        local okp, OrnPacks = pcall(require, "gzreader_ornamentpacks")
+        local packs = okp and #OrnPacks.store:installed().packs or 0
+        self.packs.value = packs > 0 and T(_("%1 downloaded"), packs) or _("Download some")
         if self.preview_bb then self.preview_bb:free(); self.preview_bb = nil end
     end
 
