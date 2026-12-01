@@ -305,6 +305,13 @@ print("== single pages (gzreader_plannerpages.lua): the Tidy Stack kinds GZreade
         and groups_of.paper == "Lines,Grids and dots,Layouts,Goals,Reviews,Lists" and groups_of.plan == "Day,Week,Month,Books"
         and groups_of.health == "Habits,Body,Fitness,Food,Wellbeing" and groups_of.money == "Budget,Saving,Debt",
         "the tabs and their groups, in order (" .. groups_of.paper .. " | " .. groups_of.health .. ")")
+    local lines_ = {}
+    for _i, t in ipairs(tabs) do for _j, g in ipairs(t.groups) do if g.label == "Lines" then
+        for _k, it in ipairs(g.items) do lines_[#lines_ + 1] = it.id end
+    end end end
+    check(table.concat(lines_, ",") == "blank,ruled-narrow,ruled-narrow-margin,ruled-medium,ruled-medium-margin,ruled-medium-top,"
+        .. "ruled-medium-bottom,ruled-wide,ruled-wide-margin,college,legal,vertical,vertical-margin",
+        "Lines: each ruling with its margin version right after it")
     local most = 0
     for _i, t in ipairs(tabs) do for _j, g in ipairs(t.groups) do if t.id ~= "paper" or g.label ~= "Lines" then most = math.max(most, #g.items) end end end
     check(most <= 11, "no group past 11 but the plain lines (" .. most .. ")")
