@@ -36,6 +36,7 @@ local Desk = {
     ID = "gz_desk",
     SETTING = "gzreader_home_desk",
     NOTES = 3,          -- sticky notes on the desk
+    CHECK = 5,          -- seconds between looks at whether the day's files changed (Page:paintTo)
     EVENTS = 2,         -- events on the calendar's page
     -- how tall each band of the desk is, of what's there (Desk.layout)
     BANDS = {
@@ -165,9 +166,14 @@ function Desk.things(plugin, ctx)
         add({ id = "quick", label = _("Quick note"), open = function() Notes.quickNote(plugin) end })
         if try(Notes.canDraw, plugin) then add({ id = "draw", label = _("Draw"), open = function() Notes.draw(plugin) end }) end
         add({ id = "journal", label = _("Journal"), open = function() Notes.journal(plugin) end })
-        local cache = try(function() return require("gzreader_memos").loadCache() end)
+        -- (the Notes tab's own list when it's been opened: newer than the file)
+        local list = type(Notes.notes) == "table" and #Notes.notes > 0 and Notes.notes or nil
+        if not list then
+            local cache = try(function() return require("gzreader_memos").loadCache() end)
+            list = cache and type(cache.notes) == "table" and cache.notes or {}
+        end
         local k = 0
-        for _i, m in ipairs(cache and type(cache.notes) == "table" and cache.notes or {}) do
+        for _i, m in ipairs(list) do
             if k >= Desk.NOTES then break end
             local words = type(m) == "table" and not m.archived and not m.parent and Desk.noteText(m) or ""
             if words ~= "" then
@@ -211,6 +217,23 @@ function Desk.things(plugin, ctx)
 
     add({ id = "shelf", label = _("All books"), open = tab("books") })
     return out
+end
+
+--- A mark of what the desk is drawn from (when the notes', the calendar's and the
+--- paper's files were last written): the desk is drawn again when it changes.
+function Desk.signature()
+    local ok_lfs, lfs = pcall(require, "libs/libkoreader-lfs")
+    if not ok_lfs then return "" end
+    local parts = {}
+    for i, path in ipairs({
+        function() return require("gzreader_memos").cachePath() end,
+        function() return require("gzreader_caldav").cachePath() end,
+        function() return require("gzreader_daily").cachePath() end,
+    }) do
+        local ok, p = pcall(path)
+        parts[i] = tostring(ok and type(p) == "string" and lfs.attributes(p, "modification") or 0)
+    end
+    return table.concat(parts, ":")
 end
 
 ---------------------------------------------------------------- where each goes
@@ -565,6 +588,18 @@ end
 
 function Page:paintTo(bb, x, y)
     self.dimen = Geom:new{ x = x, y = y, w = self.w, h = self.h }
+    -- (Home stays under the other tabs: when it's seen again and the day's files have
+    -- changed since it was drawn, Home is asked to draw it again)
+    local now = os.time()
+    if not self.asked and now - (self.checked or now) >= Desk.CHECK then
+        self.checked = now
+        if Desk.signature() ~= self.sig then
+            self.asked = true
+            require("ui/uimanager"):nextTick(function()
+                pcall(function() require("modules/filebrowser/patches/home_page").rebuildActive() end)
+            end)
+        end
+    end
     local P = Desk.PAL
     -- the desk: its wood, a few lines of grain, a dark edge
     self:fill(bb, x, y, self.w, self.h, P.desk)
@@ -633,6 +668,7 @@ function Desk.build(ctx)
         places = Desk.layout(ids, ctx.width, ctx.height, S(1)),
         colour = require("gzreader_colour").enabled(), open_top_menu = ctx.openTopMenu }
     page.dimen = Geom:new{ w = ctx.width, h = ctx.height }
+    page.sig, page.checked = Desk.signature(), os.time()
     if Device:isTouchDevice() then
         page.ges_events = { TapDesk = { GestureRange:new{ ges = "tap", range = function() return page.dimen end } } }
     end
