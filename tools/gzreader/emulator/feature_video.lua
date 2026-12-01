@@ -547,10 +547,10 @@ chapter("hub", "Device Hub", "One place for your household's Kindles", function(
         if maya then pcall(function() require("gzreader_gamefriends").invite(plugin(), "wordtiles", { maya }, opened, 3) end) end
     end, 14)
     hold(4)
-    caption("Your online games and friends as cards: whose turn it is, the board so far, your wins against each friend")
-    step(function() closeAbove(); pcall(function() require("gzreader_gamefriends").showGames(plugin()) end) end, 12)
-    hold(4)
-    step(function() closeAbove(); pcall(function() require("gzreader_gamefriends").show(plugin()) end) end, 12)
+    caption("Friends: who's on your hub, the invites waiting on them, and your wins against each")
+    -- (opened over the table, not after closing it: the friends screen takes a while to load,
+    -- and the shelf behind would be what's seen meanwhile)
+    step(function() pcall(function() require("gzreader_gamefriends").show(plugin()) end) end, 14)
     hold(4)
     step(function() closeAbove() end, 4)
 end)
