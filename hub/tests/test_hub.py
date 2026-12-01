@@ -2162,7 +2162,11 @@ class Stickers(HubCase):
             self.assertIn(words, answer["why"], data[:60])
         self.assertEqual(upload(self.SVG, pack=999)[0], 400)
         self.assertEqual(upload(self.SVG, pack="x")[0], 400)
-        self.assertEqual(upload(b"\x89PNG\r\n\x1a\n" + b"0" * (1024 * 1024))[0], 413)   # (more than the hub reads)
+        # more than a sticker may be: read and thrown away, and said so (the browser hears the answer)
+        status, answer = upload(b"\x89PNG\r\n\x1a\n" + b"0" * (1024 * 1024))
+        self.assertEqual((status, answer["error"]), (413, "refused"))
+        self.assertIn("too big", answer["why"])
+        self.assertEqual(upload(self.SVG, "after.svg", pack=999)[0], 400)  # (the hub is still answering)
         self.assertEqual(len(self.call("/stickers/data")[1]["packs"][3]["items"]), 2)
         # an SVG that uses its own gradients and clip paths (links inside itself) is fine
         inside = (b'<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 10 10"><defs><linearGradient id="g"><stop offset="0%"/></linearGradient></defs>'

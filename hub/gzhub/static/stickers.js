@@ -78,6 +78,11 @@
     var done = 0, refused = [];
     for (var i = 0; i < files.length; i += 1) {
       var file = files[i];
+      // (bigger than any sticker may be: not sent at all)
+      if (state.limits && file.size > Math.max(state.limits.png, state.limits.svg)) {
+        refused.push(file.name + ": That file is too big for a sticker (1 MB at most).");
+        continue;
+      }
       say("Uploading " + file.name + "…");
       var data = await ask("/stickers/upload?pack=" + encodeURIComponent(to) + "&file=" + encodeURIComponent(file.name),
         { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/octet-stream", "X-CSRF-Token": CSRF }, body: file });

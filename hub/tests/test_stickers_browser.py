@@ -118,7 +118,11 @@ def main():
               "the page: the Kindle's sticker window, a tab a pack (GZreader's three), Kid Pix, + New pack; Whimsy's 21 stickers")
         check([(name, len(items)) for name, items in packs] == [("Whimsy", 21), ("Neon dream", 15), ("Planner", 17)],
               "…and a device is served the same packs")
-        loaded = page.evaluate("() => Array.from(document.querySelectorAll('#stickers .cell img')).slice(0, 6).every(i => i.complete && i.naturalWidth > 0)")
+        try:
+            page.wait_for_function("() => Array.from(document.querySelectorAll('#stickers .cell img')).slice(0, 6).every(i => i.complete && i.naturalWidth > 0)", timeout=20000)
+            loaded = True
+        except Exception:
+            loaded = False
         check(loaded, "the stickers' pictures show (the hub's own files)")
         shot("1-whimsy")
 
@@ -141,11 +145,13 @@ def main():
         page.set_input_files("#stk-files", [{"name": "green_card.svg", "mimeType": "image/svg+xml", "buffer": SVG},
                                             {"name": "orange-dot.png", "mimeType": "image/png", "buffer": png(40, 80)},
                                             {"name": "sneaky.svg", "mimeType": "image/svg+xml", "buffer": BAD_SVG},
-                                            {"name": "notes.txt", "mimeType": "text/plain", "buffer": b"hello"}])
+                                            {"name": "notes.txt", "mimeType": "text/plain", "buffer": b"hello"},
+                                            {"name": "huge.png", "mimeType": "image/png", "buffer": png(700, 700) + b"\x00" * (1024 * 1024)}])
         says("2 stickers added")
         said = page.inner_text("#stickers .say")
-        check(names() == ["Green card", "Orange dot"] and "sneaky.svg" in said and "scripts" in said and "notes.txt" in said and "SVG or PNG" in said,
-              "an SVG and a PNG uploaded: both in the pack, named from their files; an SVG with a script and a text file refused, and said why")
+        check(names() == ["Green card", "Orange dot"] and "sneaky.svg" in said and "scripts" in said and "notes.txt" in said and "SVG or PNG" in said
+              and "huge.png: That file is too big" in said,
+              "an SVG and a PNG uploaded: both in the pack, named from their files; an SVG with a script, a text file and a file over 1 MB refused, and said why")
         packs, _r, index = served()
         ours = index["packs"][3]
         check(ours["slug"] == "our-family" and [(i["type"], i["w"], i["h"]) for i in ours["items"]] == [("svg", 72, 36), ("png", 36, 72)],

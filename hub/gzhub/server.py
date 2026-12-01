@@ -758,7 +758,24 @@ class RequestHandler(BaseHTTPRequestHandler):
                 return self.reply(200, found[0], found[1], cache="private, max-age=31536000, immutable")
             return self.json(404, {"error": "not_found"})
         upload = path == "/stickers/upload"
-        data = self.read_body() if upload else self.body_json()
+        if upload:
+            # A file somewhat too big is read and thrown away, so the browser gets the answer that says so
+            # (an answer sent while it is still uploading is lost to it). Far too big: the connection is closed.
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                length = 0
+            if MAX_BODY < length <= 16 * MAX_BODY:
+                while length > 0:
+                    chunk = self.rfile.read(min(65536, length))
+                    if not chunk:
+                        break
+                    length -= len(chunk)
+                data = None
+            else:
+                data = self.read_body()
+        else:
+            data = self.body_json()
         if not secrets.compare_digest(self.headers.get("X-CSRF-Token") or "", session["csrf"]):
             return self.json(403, {"error": "out_of_date"})
         if data is None:
