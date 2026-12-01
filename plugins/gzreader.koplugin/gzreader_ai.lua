@@ -204,6 +204,52 @@ function AI.answerText(provider, code, body)
     return text
 end
 
+--- A request worth sending once more, changed: the new body, or nil. Pure.
+--- - An OpenAI-style service whose model won't take `max_tokens` (the newer ones: a 400
+---   naming `max_completion_tokens`): the same room asked for under that name.
+--- - An answer with no text because the room ran out (a model that thinks first spends it
+---   on thinking: finish_reason "length", Claude's stop_reason "max_tokens"): RETRY_ROOM
+---   times the room, RETRY_MAX tokens at most.
+AI.RETRY_ROOM = 4
+AI.RETRY_MAX = 4096
+function AI.retryBody(provider, code, rbody, body)
+    local Json = require("gzreader_json")
+    local okb, sent = pcall(Json.decode, body or "")
+    local okr, got = pcall(Json.decode, rbody or "")
+    if not okb or type(sent) ~= "table" then return nil end
+    got = okr and type(got) == "table" and got or {}
+    local function more(key)
+        local room = tonumber(sent[key])
+        if not room or room >= AI.RETRY_MAX then return nil end
+        sent[key] = math.min(AI.RETRY_MAX, room * AI.RETRY_ROOM)
+        return Json.encode(sent)
+    end
+    if provider == "claude" then
+        if code ~= 200 or got.stop_reason ~= "max_tokens" then return nil end
+        for _i, c in ipairs(type(got.content) == "table" and got.content or {}) do
+            if type(c) == "table" and c.type == "text" and type(c.text) == "string" and c.text:match("%S") then return nil end
+        end
+        return more("max_tokens")
+    end
+    if code == 400 and sent.max_tokens and not sent.max_completion_tokens then
+        local err = type(got.error) == "table" and got.error or {}
+        if (tostring(err.message or "") .. " " .. tostring(err.param or "")):find("max_completion_tokens", 1, true) then
+            sent.max_completion_tokens, sent.max_tokens = sent.max_tokens, nil
+            return Json.encode(sent)
+        end
+        return nil
+    end
+    if code ~= 200 then return nil end
+    local ch = type(got.choices) == "table" and got.choices[1]
+    if type(ch) ~= "table" or ch.finish_reason ~= "length" then return nil end
+    local text = type(ch.message) == "table" and ch.message.content
+    if type(text) == "string" and text:match("%S") then return nil end
+    if type(text) == "table" then
+        for _i, c in ipairs(text) do if type(c) == "table" and type(c.text) == "string" and c.text:match("%S") then return nil end end
+    end
+    return more(sent.max_completion_tokens and "max_completion_tokens" or "max_tokens")
+end
+
 --- POST `body` to `url` (blocking: call it in a background process): code, body or nil, why.
 function AI.post(url, headers, body, timeout)
     local ltn12 = require("ltn12")
@@ -229,6 +275,13 @@ function AI.complete(snap, q, post)
     local url, headers, body = AI.request(snap.provider, snap.cfg, q)
     if not AI.safeUrl(url) then return nil, "the address must start with https://" end
     local code, rbody = (post or AI.post)(url, headers, body, q.timeout)
+    -- (once more, changed, when that can help: AI.retryBody; a second change, at most)
+    for _try = 1, 2 do
+        local again = code and AI.retryBody(snap.provider, code, rbody, body)
+        if not again then break end
+        body = again
+        code, rbody = (post or AI.post)(url, headers, body, q.timeout)
+    end
     if not code then return nil, rbody == "timeout" and "it took too long" or ("no answer (" .. tostring(rbody) .. ")") end
     return AI.answerText(snap.provider, code, rbody)
 end
@@ -245,15 +298,27 @@ function AI.ask(plugin, q, on_done)
     Log.info(string.format("%s: asking %s (%s), %d KB", what, snap.provider, url:match("^https?://([^/]+)") or "?", math.floor(#body / 1024)))
     local t0 = os.time()
     require("gzreader_net").run(function()
-        require("gzreader_async").background(function() return AI.post(url, headers, body, q.timeout) end, function(code, rbody)
-            if not code then
-                Log.warn(what .. ": no answer:", tostring(rbody))
-                return on_done(nil, rbody == "timeout" and "it took too long" or "no answer (" .. tostring(rbody) .. ")")
-            end
-            local text, why = AI.answerText(snap.provider, code, rbody)
-            Log.info(what .. ": answered", code, "in", os.time() - t0, "s", text and (#text .. " characters") or why)
-            on_done(text, why)
-        end, what, { timeout = (q.timeout or AI.TIMEOUT) + 10 })
+        local tries = 0
+        local function send()
+            require("gzreader_async").background(function() return AI.post(url, headers, body, q.timeout) end, function(code, rbody)
+                if not code then
+                    Log.warn(what .. ": no answer:", tostring(rbody))
+                    return on_done(nil, rbody == "timeout" and "it took too long" or "no answer (" .. tostring(rbody) .. ")")
+                end
+                -- (once more, changed, when that can help: AI.retryBody; a second change, at most)
+                local again = tries < 2 and AI.retryBody(snap.provider, code, rbody, body)
+                if again then
+                    tries = tries + 1
+                    Log.info(what .. ": answered", code, "with no text; asked once more, changed (" .. tries .. ")")
+                    body = again
+                    return send()
+                end
+                local text, why = AI.answerText(snap.provider, code, rbody)
+                Log.info(what .. ": answered", code, "in", os.time() - t0, "s", text and (#text .. " characters") or why)
+                on_done(text, why)
+            end, what, { timeout = (q.timeout or AI.TIMEOUT) + 10 })
+        end
+        send()
     end, { reason = q.reason or what })
 end
 

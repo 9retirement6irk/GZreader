@@ -2367,6 +2367,41 @@ print("The AI connection (gzreader_ai.lua): one key, asked the same way by every
     check(text == nil and not called and why:find("https://", 1, true), "a plain http:// address on the internet: the key isn't sent")
     check(AI.safeUrl("https://llm.example.com/v1") and AI.safeUrl("http://192.168.1.5:11434/v1") and not AI.safeUrl("http://example.com") and not AI.safeUrl("ftp://x") and not AI.safeUrl(nil),
         "https, or http on your own network only")
+    -- an answer with no text: asked once more, changed, when that can help
+    do
+        local oai = { provider = "openai", cfg = { url = "https://llm.example.com/v1", key = "sk-example", model = "m" } }
+        local bodies = {}
+        local t2, w2 = AI.complete(oai, { text = "x", max_tokens = 600 }, function(_u, _h, bd)
+            bodies[#bodies + 1] = Json.decode(bd)
+            if #bodies == 1 then return 400, '{"error":{"message":"Unsupported parameter: \'max_tokens\' is not supported with this model. Use \'max_completion_tokens\' instead.","param":"max_tokens"}}' end
+            if #bodies == 2 then return 200, '{"choices":[{"finish_reason":"length","message":{"content":""}}]}' end
+            return 200, '{"choices":[{"finish_reason":"stop","message":{"content":"Hello."}}]}'
+        end)
+        check(t2 == "Hello." and w2 == nil and #bodies == 3 and bodies[1].max_tokens == 600
+            and bodies[2].max_tokens == nil and bodies[2].max_completion_tokens == 600 and bodies[2].messages[1].content[1].text == "x"
+            and bodies[3].max_completion_tokens == 2400,
+            "a model that won't take max_tokens: asked again with max_completion_tokens; its room spent on thinking: asked again with 4 times the room")
+        local n = 0
+        t2, w2 = AI.complete(oai, { text = "x", max_tokens = 600 }, function() n = n + 1; return 200, '{"choices":[{"finish_reason":"length","message":{"content":""}}]}' end)
+        check(t2 == nil and n == 3 and type(w2) == "string", "still nothing: asked 3 times at most, then said so (" .. tostring(w2) .. ")")
+        local cb = {}
+        t2 = AI.complete(snap, { text = "x", max_tokens = 600 }, function(_u, _h, bd)
+            cb[#cb + 1] = Json.decode(bd)
+            if #cb == 1 then return 200, '{"stop_reason":"max_tokens","content":[{"type":"thinking","thinking":"hm"}]}' end
+            return 200, '{"stop_reason":"end_turn","content":[{"type":"text","text":"Hi."}]}'
+        end)
+        check(t2 == "Hi." and #cb == 2 and cb[2].max_tokens == 2400, "Claude, its room spent before any text: asked again with more")
+        check(AI.retryBody("openai", 200, '{"choices":[{"finish_reason":"length","message":{"content":"Half an ans"}}]}', '{"max_tokens":600}') == nil
+            and AI.retryBody("openai", 200, '{"choices":[{"finish_reason":"stop","message":{"content":""}}]}', '{"max_tokens":600}') == nil
+            and AI.retryBody("openai", 400, '{"error":{"message":"bad request"}}', '{"max_tokens":600}') == nil
+            and AI.retryBody("openai", 401, '{"error":{"message":"max_completion_tokens"}}', '{"max_tokens":600}') == nil
+            and AI.retryBody("openai", 200, '{"choices":[{"finish_reason":"length","message":{"content":""}}]}', '{"max_tokens":4096}') == nil
+            and AI.retryBody("claude", 200, '{"stop_reason":"max_tokens","content":[{"type":"text","text":"Cut sh"}]}', '{"max_tokens":600}') == nil
+            and AI.retryBody("openai", 200, "not json", "not json") == nil,
+            "not asked again: an answer cut short (it has text), an empty one that wasn't for want of room, other errors, the most room already, nonsense")
+        local asrc = io.open(PLUGIN .. "/gzreader_ai.lua", "rb"):read("*a")
+        check(asrc:find("local again = tries < 2 and AI.retryBody(snap.provider, code, rbody, body)", 1, true) ~= nil, "asked from the screen (AI.ask): the same, twice at most")
+    end
     -- the settings page
     plugin.store.handwriting.engine = "ai"
     local rows = AI.settingsItems(plugin)
