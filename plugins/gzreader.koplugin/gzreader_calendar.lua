@@ -133,6 +133,7 @@ local function dayLabel(t, today)
 end
 
 local function Holidays() return require("gzreader_holidays") end
+local function CalNotes() return require("gzreader_calnotes") end
 
 --- Events on a day (an event spanning days shows on each), the holidays
 --- first when they're on (gzreader_holidays.lua: worked out, not synced).
@@ -147,12 +148,20 @@ function Calendar.eventsOn(day)
         local finish = math.max(ev.finish or ev.start, ev.start + 1)
         if ev.start < nextday and finish > day then out[#out + 1] = ev end
     end
+    -- (your notes, on the day they were written, when that's on: gzreader_calnotes.lua)
+    if plugin and CalNotes().enabled(plugin) then
+        local cal = 0
+        for i, c in ipairs(Calendar.calendars(plugin)) do if c.kind == "notes" then cal = i end end
+        for _i, ev in ipairs(CalNotes().eventsOn(day, cal)) do out[#out + 1] = ev end
+    end
     return out
 end
 
 --- When an event happens, said simply.
 function Calendar.when(ev)
     local d0 = dayStart(ev.start)
+    -- (a note: when it was written)
+    if ev.note_at then return dayLabel(d0, dayStart()) .. " \u{00B7} " .. clock(ev.note_at) end
     if ev.all_day then
         local last = addDays(dayStart(math.max(ev.finish - 1, ev.start)), 0)
         if last <= d0 then return dayLabel(d0, dayStart()) .. " \u{00B7} " .. _("all day") end
@@ -182,7 +191,7 @@ end
 
 --- Anything to show: those, or the holidays.
 function Calendar.hasSources(plugin)
-    return Calendar.hasNetSources(plugin) or Holidays().enabled(plugin)
+    return Calendar.hasNetSources(plugin) or Holidays().enabled(plugin) or CalNotes().enabled(plugin)
 end
 
 --- All calendars, as events number them: the CalDAV account's, then the links.
@@ -194,6 +203,10 @@ function Calendar.calendars(plugin)
     end
     for _i, f in ipairs(Calendar.feeds(plugin)) do
         out[#out + 1] = { name = Calendar.feedName(f), kind = "link", ref = f }
+    end
+    -- (the holidays stay last: their events are numbered by how many calendars there are)
+    if CalNotes().enabled(plugin) then
+        out[#out + 1] = { name = CalNotes().name(), kind = "notes", ref = CalNotes().conf(plugin) }
     end
     if Holidays().enabled(plugin) then
         out[#out + 1] = { name = Holidays().name(plugin), kind = "holidays", ref = Holidays().conf(plugin) }
@@ -212,10 +225,13 @@ local SHADES = { 1.0, 0.7, 0.45, 0.25 }
 -- X-APPLE-CALENDAR-COLOR), else these in turn; holidays in red.
 Calendar.COLORS = { "#1971c2", "#2f9e44", "#f08c00", "#7048e8", "#0c8599", "#d6336c" }
 Calendar.HOLIDAY_COLOR = "#e03131"
+--- Your notes: a sticky note's yellow, darkened to read as a line.
+Calendar.NOTE_COLOR = "#b08900"
 --- The colour ("#rrggbb") of the calendar an event is in.
 function Calendar.colorOf(plugin, ev)
     local cal = plugin and Calendar.calendars(plugin)[ev.cal or 0]
     if cal and cal.kind == "holidays" then return Calendar.HOLIDAY_COLOR end
+    if cal and cal.kind == "notes" then return Calendar.NOTE_COLOR end
     local own = cal and type(cal.ref) == "table" and CalDAV.color(cal.ref.color)
     return own or Calendar.COLORS[((ev.cal or 1) - 1) % #Calendar.COLORS + 1]
 end
@@ -486,7 +502,8 @@ function EventCard:build()
     card:free()
     local hints = {}
     if #self.list > 1 then hints[#hints + 1] = keys and _("\u{25C0} \u{25B6} the other events that day") or _("Swipe: the other events that day") end
-    if cut then hints[#hints + 1] = keys and _("Press: all the notes") or _("Hold: all the notes") end
+    if ev.note then hints[#hints + 1] = keys and _("Press: open the note") or _("Hold: open the note")
+    elseif cut then hints[#hints + 1] = keys and _("Press: all the notes") or _("Hold: all the notes") end
     hints[#hints + 1] = keys and _("Back closes") or _("Tap to close")
     self.hint = table.concat(hints, "  \u{00B7}  ")
 end
@@ -514,6 +531,14 @@ end
 
 function EventCard:full()
     local ev = self.list[self.at]
+    if ev.note then
+        -- (one of your notes: opened as the Notes tab opens it)
+        local plugin = self.plugin
+        UIManager:close(self)
+        Log.info("calendar: a note opened from its day")
+        require("gzreader_notes").showNote(plugin, ev.note)
+        return true
+    end
     local TextViewer = require("ui/widget/textviewer")
     UIManager:show(TextViewer:new{ title = ev.title or _("(no title)"),
         text = Calendar.when(ev) .. ((ev.notes and ev.notes ~= "") and ("\n\n" .. ev.notes) or ""), justified = false })
@@ -525,7 +550,7 @@ function EventCard:onNext() return self:step(1) end
 function EventCard:onPrev() return self:step(-1) end
 function EventCard:onNextR() return self:step(1) end
 function EventCard:onPrevL() return self:step(-1) end
-function EventCard:onFull() if self.cut then return self:full() end return true end
+function EventCard:onFull() if self.cut or self.list[self.at].note then return self:full() end return true end
 function EventCard:onTap() return self:onClose() end
 function EventCard:onHold() return self:full() end
 function EventCard:onSwipe(_arg, ges)
@@ -606,6 +631,8 @@ local function inRange(day)
     -- (only the holidays: every day has them)
     if Calendar.plugin and not Calendar.hasNetSources(Calendar.plugin) then return true end
     local r = Calendar.range
+    -- (your notes are on every day gone by, however far back the calendars are synced)
+    if r and day < r.to and Calendar.plugin and CalNotes().enabled(Calendar.plugin) then return true end
     return r and day >= dayStart(r.from) and day < r.to
 end
 
@@ -1209,6 +1236,7 @@ function Calendar.show(plugin)
         return Calendar.board
     end
     Calendar.plugin = plugin
+    CalNotes().reset() -- (your notes read afresh)
     if not Calendar.hasSources(plugin) then return Calendar.showConnect(plugin) end
     if not Calendar.events then Calendar.loadCache() end
     Calendar.layout = Calendar.layout or Calendar.prefs(plugin).layout
@@ -1539,6 +1567,19 @@ function Calendar.connectItems(plugin)
     })
 end
 
+--- Your notes on the days they were written, on or off (Settings).
+function Calendar.setNotes(plugin, on)
+    local now = CalNotes().set(plugin, on)
+    Log.info("calendar: notes on their days", now and "on" or "off")
+    Calendar.plugin = plugin
+    if not Calendar.hasSources(plugin) and Calendar.board and not Calendar.board._gz_closed then
+        UIManager:close(Calendar.board)
+    else
+        Calendar.redraw()
+    end
+    return now
+end
+
 --- Holidays on or off, or another country (Settings, the first screen, the
 --- phone page): the tab shows them at once (the first screen gives way to it).
 function Calendar.setHolidays(plugin, v)
@@ -1826,6 +1867,12 @@ function Calendar.settingsItems(plugin)
                 end
                 return items
             end,
+        }),
+        icon("details", {
+            text = _("Notes on their days"),
+            checked_func = function() return CalNotes().enabled(plugin) end,
+            help_text = _("Shows each of your notes (the Notes tab's, from Memos) on the day it was written, as a calendar of its own. Its card opens the note. Read from the notes already kept on the Kindle: no Wi-Fi. Archived notes aren't shown."),
+            callback = function() Calendar.setNotes(plugin, not CalNotes().enabled(plugin)) end,
         }),
         icon("view_list", {
             text_func = function() return T(_("Opens in: %1"), LAYOUT_NAMES[prefs.layout]) end,
