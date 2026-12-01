@@ -541,6 +541,8 @@ local function apply_status_bar()
 
     local function createStatusRow(path, file_manager, nav_title)
         local CenterContainer = require("ui/widget/container/centercontainer")
+        -- GZreader: a page with a name or a folder (any page but Home), for the desk's close button below
+        local gz_named = nav_title ~= nil or path ~= nil
 
         -- Detect whether we are inside a subfolder of, or at, the home directory
         local in_subfolder = false
@@ -658,8 +660,24 @@ local function apply_status_bar()
             table.insert(left_group, left_content)
         end
 
+        -- GZreader: Home as a desk has no tab bar, so every other page has a close button at the
+        -- top right (as the daily paper and the game board have), back to the desk (gzreader_desk.lua)
+        local gz_close, gz_close_w = nil, 0
+        do
+            local ok_desk, Desk = pcall(require, "gzreader_desk")
+            if gz_named and ok_desk and type(Desk) == "table" and type(Desk.fullScreen) == "function" and Desk.fullScreen() then
+                local Button = require("ui/widget/button")
+                gz_close = Button:new{ icon = "close", icon_width = icon_size, icon_height = icon_size, bordersize = 0, padding = 0,
+                    callback = function() Desk.backToDesk() end }
+                if gz_close.label_widget then gz_close.label_widget.alpha = true; gz_close.label_widget:free() end
+                if gz_close.frame then gz_close.frame.background = nil end
+                updateRowHeight(gz_close)
+                gz_close_w = gz_close:getSize().w + Screen:scaleBySize(10)
+            end
+        end
+
         -- Right zone width: right_content + h_padding
-        local right_w = h_padding
+        local right_w = h_padding + gz_close_w
             + (right_content and right_content:getSize().w or 0)
 
         -- Center max_width: ensure the centered text never overlaps left or right.
@@ -697,14 +715,30 @@ local function apply_status_bar()
             })
         end
 
-        if right_content then
+        if right_content or gz_close then
+            local right_group = HorizontalGroup:new{}
+            if right_content then table.insert(right_group, right_content) end
+            if gz_close then
+                table.insert(right_group, HorizontalSpan:new{ width = Screen:scaleBySize(10) })
+                table.insert(right_group, gz_close)
+            end
+            table.insert(right_group, HorizontalSpan:new{ width = h_padding })
             table.insert(row, RightContainer:new{
                 dimen = Geom:new{ w = screen_w, h = row_height },
-                HorizontalGroup:new{
-                    right_content,
-                    HorizontalSpan:new{ width = h_padding },
-                },
+                right_group,
             })
+        end
+        if gz_close then
+            -- (a finger's width to tap, reaching below the thin row, as the back chevron's)
+            local InputContainer = require("ui/widget/container/inputcontainer")
+            local GestureRange = require("ui/gesturerange")
+            local zone_w = Screen:scaleBySize(64)
+            local zone = Geom:new{ x = screen_w - zone_w, y = 0, w = zone_w, h = row_height + Screen:scaleBySize(30) }
+            local close_zone = InputContainer:new{ dimen = Geom:new{ w = 0, h = 0 },
+                ges_events = { TapGzClose = { GestureRange:new{ ges = "tap", range = zone } } } }
+            function close_zone:onTapGzClose() return gz_close:onTapSelectButton() end
+            table.insert(row, close_zone)
+            row._gz_close = gz_close
         end
 
         local item_regions, item_values = {}, {}
@@ -731,7 +765,7 @@ local function apply_status_bar()
             end
         end
         add_items("right:", right_items, right_values,
-            screen_w - h_padding - (right_content and right_content:getSize().w or 0))
+            screen_w - h_padding - gz_close_w - (right_content and right_content:getSize().w or 0))
         row._zen_status_item_regions = item_regions
         row._zen_status_item_values = item_values
 

@@ -46,6 +46,7 @@ local Desk = {
         { id = "notes", weight = 21, min = 110 },   -- sticky notes, the calendar
         { id = "things", weight = 19, min = 100 },  -- game board, recipe box, house
         { id = "shelf", weight = 13, min = 70 },    -- a short shelf (Downloads), the card catalogue (Catalog)
+        { id = "more", weight = 6, min = 40 },      -- the drawer's labels: All notes, Magazines, Audiobooks, Settings
     },
     -- a colour screen's colours; a grey screen's shade of each (0 white … 1 black)
     PAL = {
@@ -71,16 +72,41 @@ function Desk.enabled()
     return gs ~= nil and gs:isTrue(Desk.SETTING)
 end
 
+--- Whether the desk is the whole of Home: no tab bar on any page (ZenOS's navbar.lua asks), and a
+--- close button at the top right of every page but Home (its status_bar.lua asks). So while the desk is on.
+function Desk.fullScreen() return Desk.enabled() end
+
+--- A page's close button: back to the desk (Home), as the tab bar's Home was.
+function Desk.backToDesk()
+    Log.info("home desk: back from a page")
+    local open = rawget(_G, "__ZEN_UI_NAVBAR_OPEN_TAB")
+    if type(open) == "function" then
+        local ok, err = pcall(open, "home")
+        if not ok then Log.warn("home desk: back to the desk:", tostring(err)) end
+    end
+    return true
+end
+
 --- Home as a desk, on or off; Home is drawn again.
 function Desk.set(on)
     local gs = rawget(_G, "G_reader_settings")
     if not gs then return false end
     if on then gs:makeTrue(Desk.SETTING) else gs:makeFalse(Desk.SETTING) end
     Log.info("home: as a desk", on and "on" or "off")
-    -- (Home, if it's there, is drawn again with its rows chosen anew: home_page.lua's rebuild)
+    -- (the tab bar goes with the desk on, and is back with it off: Home is a page as tall as the
+    -- screen less the bar, so it's closed and opened again as the Home tab opens it; the books' page
+    -- under it gets its bar put in or taken out the same way)
     local ok, err = pcall(function()
         local Home = home_api()
-        if Home and Home.rebuildActive then Home.rebuildActive() end
+        local reinject, open = rawget(_G, "__ZEN_UI_REINJECT_FM_NAVBAR"), rawget(_G, "__ZEN_UI_NAVBAR_OPEN_TAB")
+        local at_home = Desk.atHome()
+        if type(reinject) == "function" then reinject() end
+        if at_home and Home and type(Home.closeAll) == "function" and type(open) == "function" then
+            Home.closeAll(true)
+            open("home")
+        elseif Home and Home.rebuildActive then
+            Home.rebuildActive()
+        end
     end)
     if not ok then Log.warn("home desk: Home not drawn again:", tostring(err)) end
     return on == true
@@ -255,7 +281,31 @@ function Desk.things(plugin, ctx)
     if plugin.onShowGrimmoryLibrary ~= nil then
         add({ id = "catalog", label = _("Catalog"), open = function() plugin:onShowGrimmoryLibrary() end })
     end
+
+    -- the drawer's labels along the bottom: what the tab bar led to and nothing above does
+    -- (the desk is the whole of Home, with no tab bar: Desk.fullScreen)
+    if memos_on then add({ id = "allnotes", label = _("All notes"), open = function() Notes.show(plugin) end }) end
+    if plugin.onShowGrimmoryLibrary ~= nil then
+        if try(function() return require("gzreader_magazines").get(plugin) end) then
+            add({ id = "magazines", label = _("Magazines"), open = function() plugin:onShowGrimmoryLibrary(nil, { section = "magazines" }) end })
+        end
+        if plugin.onShowGzAudiobooks ~= nil and try(function() return require("gzreader_touch").player() end) then
+            add({ id = "audio", label = _("Audiobooks"), open = function() plugin:onShowGzAudiobooks() end })
+        end
+    end
+    add({ id = "settings", label = _("Settings"), open = function() Desk.openSettings() end })
     return out
+end
+
+--- The desk's Settings label: KOReader's menu (what a tap at the top of the screen opens).
+function Desk.openSettings()
+    local ok, fm = pcall(function() return require("apps/filemanager/filemanager").instance end)
+    if ok and fm and fm.menu and type(fm.menu.onShowMenu) == "function" then
+        local ok2, err = pcall(fm.menu.onShowMenu, fm.menu)
+        if not ok2 then Log.warn("home desk: the menu not opened:", tostring(err)) end
+        return ok2
+    end
+    return false
 end
 
 --- A mark of what the desk is drawn from (when the notes', the calendar's and the
@@ -287,7 +337,7 @@ function Desk.layout(ids, w, h, s)
     for _i, id in ipairs(ids or {}) do has[id] = true end
     local m, gap = math.floor(12 * s), math.floor(12 * s)
     local rows = {
-        top = {}, tray = {}, notes = {}, things = {}, shelf = {},
+        top = {}, tray = {}, notes = {}, things = {}, shelf = {}, more = {},
     }
     -- (who shares each band, left to right, and how much of its width each takes)
     if has.book then rows.top[#rows.top + 1] = { "book", has.paper and 0.54 or 1 } end
@@ -298,6 +348,7 @@ function Desk.layout(ids, w, h, s)
     for _i, id in ipairs({ "games", "recipes", "house" }) do if has[id] then rows.things[#rows.things + 1] = { id, 1 } end end
     if has.shelf then rows.shelf[#rows.shelf + 1] = { "shelf", has.catalog and 0.7 or 1 } end
     if has.catalog then rows.shelf[#rows.shelf + 1] = { "catalog", has.shelf and 0.3 or 1 } end
+    for _i, id in ipairs({ "allnotes", "magazines", "audio", "settings" }) do if has[id] then rows.more[#rows.more + 1] = { id, 1 } end end
     local bands, total = {}, 0
     for _i, b in ipairs(Desk.BANDS) do
         if #rows[b.id] > 0 then
@@ -558,6 +609,18 @@ function Page:paintTrayButton(bb, x, y, w, h, t)
     words(bb, t.label, face(17), tx, y + math.floor((h - S(22)) / 2), x + w - S(6) - tx, { bold = true })
 end
 
+--- A drawer's label: a card in a holder, its name on it (All notes, Magazines, Audiobooks, Settings).
+function Page:paintLabel(bb, x, y, w, h, t)
+    local P = Desk.PAL
+    self:fill(bb, x, y, w, h, P.tray)
+    frame(bb, x, y, w, h)
+    local m = math.max(S(3), math.floor(h * 0.12))
+    self:fill(bb, x + m, y + m, w - 2 * m, h - 2 * m, P.card)
+    frame(bb, x + m, y + m, w - 2 * m, h - 2 * m, 1)
+    local f = face(h >= S(52) and 17 or 15)
+    words(bb, t.label, f, x + m + S(4), y + math.floor((h - S(22)) / 2), w - 2 * m - S(8), { bold = true, centre = true })
+end
+
 function Page:paintNote(bb, x, y, w, h, t, n)
     local pal = Desk.PAL["note" .. n] or Desk.PAL.note1
     local bg = self:ink(pal)
@@ -715,7 +778,7 @@ end
 Page.PAINT = {
     book = "paintBook", paper = "paintPaper", quick = "paintTrayButton", draw = "paintTrayButton", journal = "paintTrayButton",
     calendar = "paintCalendar", games = "paintGames", recipes = "paintRecipes", house = "paintHouse", shelf = "paintShelf",
-    catalog = "paintCatalog",
+    catalog = "paintCatalog", allnotes = "paintLabel", magazines = "paintLabel", audio = "paintLabel", settings = "paintLabel",
 }
 
 local function key_hints()

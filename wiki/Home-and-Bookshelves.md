@@ -49,6 +49,8 @@ Home can be a desk with your day laid out on it, in place of the shelves. It's o
 - **The game board**, **the recipe box** (its first few recipes written on the card) and **the house**.
 - **A short shelf**, marked **Downloads**, which opens the Downloads tab, and beside it **the Catalog**, a card catalogue's drawers.
 
+While Home is a desk it's the whole screen and the way to everything: **the tab bar at the bottom is hidden**, on Home and on every other page. Along the desk's foot are labels for what the bar led to and nothing above does: **All notes**, **Magazines** (with a magazine library chosen), **Audiobooks** (on a Kindle that can play them) and **Settings**. Every other page (Downloads, the Catalog, Notes, Calendar, House, Recipes, History…) has an **✕ at the top right**, where the daily paper and the game board have theirs: tap it to come back to the desk. The quick panel still opens from the top of the screen as before. Choose another view on Home and the tab bar is back.
+
 Tap a thing to open it; on keys, move to it with the 5-way and press, or use its letter. A thing you haven't set up (no Memos, no calendar, no Home Assistant…) isn't on the desk, and the rest close up. In colour on a colour screen. Everything is drawn from what's already on the device, so it needs no Wi‑Fi.
 
 ## The daily paper on Home

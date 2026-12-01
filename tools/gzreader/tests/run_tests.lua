@@ -16200,19 +16200,81 @@ print("Calendar tab")
             openBook = function(book_path) opened[#opened + 1] = book_path end })
         local ids = {}
         for i, t in ipairs(things) do ids[i] = t.id end
-        check(things[1].id == "book" and things[1].title == "Persuasion" and things[1].percent == "38%" and ids[#ids] == "shelf"
-            and not table.concat(ids, " "):find("paper", 1, true) and not table.concat(ids, " "):find("note", 1, true),
-            "nothing connected: the book you're reading and the shelf (" .. table.concat(ids, " ") .. ")")
+        check(things[1].id == "book" and things[1].title == "Persuasion" and things[1].percent == "38%" and table.concat(ids, " ") == "book shelf settings",
+            "nothing connected: the book you're reading, the shelf and Settings (" .. table.concat(ids, " ") .. ")")
         things[1].open()
         check(opened[1] == "/b/p.epub", "the book opens the book")
-        check(things[#things].label == "Downloads", "the shelf is named for where it goes: Downloads")
+        check(things[2].label == "Downloads", "the shelf is named for where it goes: Downloads")
         local catalog_opened = 0
         local with_catalog = Desk.things({ store = {}, onShowGrimmoryLibrary = function() catalog_opened = catalog_opened + 1 end },
             { data = { getFeaturedBook = function() return nil end } })
-        local last = with_catalog[#with_catalog]
+        local last = with_catalog[3]
         last.open()
-        check(last.id == "catalog" and last.label == "Catalog" and with_catalog[#with_catalog - 1].id == "shelf" and catalog_opened == 1,
+        check(last.id == "catalog" and last.label == "Catalog" and with_catalog[2].id == "shelf" and catalog_opened == 1,
             "the Catalog is on the desk, after the shelf, and opens the Catalog")
+        -- the desk is the whole of Home (no tab bar): what the bar led to is along its foot
+        do
+            local Touch, Mags = require("gzreader_touch"), require("gzreader_magazines")
+            local kept_player, kept_get = Touch.player, Mags.get
+            Touch.player = function() return true end
+            Mags.get = function() return { id = 7, name = "Magazines" } end
+            local went = {}
+            local full = Desk.things({ store = {}, onShowGrimmoryLibrary = function(_self, _menu, opts) went[#went + 1] = "catalog:" .. tostring(opts and opts.section) end,
+                onShowGzAudiobooks = function() went[#went + 1] = "audio" end }, { data = { getFeaturedBook = function() return nil end } })
+            local fids = {}
+            for i, t in ipairs(full) do fids[i] = t.id; if t.id == "magazines" or t.id == "audio" then t.open() end end
+            check(table.concat(fids, " ") == "book shelf catalog magazines audio settings" and table.concat(went, " ") == "catalog:magazines audio"
+                and full[4].label == "Magazines" and full[5].label == "Audiobooks" and full[6].label == "Settings",
+                "with a magazine library and a Kindle that plays: Magazines and Audiobooks beside Settings, each opening its page (" .. table.concat(fids, " ") .. ")")
+            Touch.player = function() return false end
+            Mags.get = function() return nil end
+            local quiet = Desk.things({ store = {}, onShowGrimmoryLibrary = function() end, onShowGzAudiobooks = function() end }, { data = { getFeaturedBook = function() return nil end } })
+            local qids = {}
+            for i, t in ipairs(quiet) do qids[i] = t.id end
+            check(table.concat(qids, " ") == "book shelf catalog settings", "no magazine library, nothing to play through: neither label")
+            Touch.player, Mags.get = kept_player, kept_get
+            local FL = Desk.layout({ "book", "paper", "quick", "draw", "journal", "note1", "note2", "note3", "calendar", "games", "recipes", "house", "shelf", "catalog",
+                "allnotes", "magazines", "audio", "settings" }, 1072, 1408, 2)
+            local n, ok_in = 0, true
+            for a, pl in pairs(FL) do
+                n = n + 1
+                if pl.x < 24 or pl.y < 24 or pl.x + pl.w > 1048 or pl.y + pl.h > 1384 or pl.h < 60 then ok_in = false end
+                for b, q in pairs(FL) do
+                    if a ~= b and pl.x < q.x + q.w and q.x < pl.x + pl.w and pl.y < q.y + q.h and q.y < pl.y + pl.h then ok_in = false end
+                end
+            end
+            check(n == 18 and ok_in and FL.allnotes.y == FL.settings.y and FL.allnotes.x < FL.magazines.x and FL.magazines.x < FL.audio.x and FL.audio.x < FL.settings.x
+                and FL.settings.x + FL.settings.w == 1048 and FL.settings.y + FL.settings.h == 1384 and FL.allnotes.y > FL.shelf.y + FL.shelf.h and FL.settings.row == 6
+                and FL.allnotes.h < FL.shelf.h,
+                "all 18 on one page of a Scribe's screen: the four labels in a slim row along the foot, under the shelf")
+            local only = Desk.layout({ "book", "shelf", "settings" }, 600, 700, 1)
+            check(only.settings.w == 576 and only.settings.row == 3 and only.settings.y + only.settings.h == 688, "Settings alone has the row")
+            -- on or off with the desk; the X goes back to Home
+            local was_on = G_reader_settings:readSetting(Desk.SETTING)
+            G_reader_settings:saveSetting(Desk.SETTING, true)
+            local full_on = Desk.fullScreen()
+            G_reader_settings:saveSetting(Desk.SETTING, nil)
+            local full_off = Desk.fullScreen()
+            G_reader_settings:saveSetting(Desk.SETTING, was_on)
+            local kept_open, to = rawget(_G, "__ZEN_UI_NAVBAR_OPEN_TAB"), {}
+            rawset(_G, "__ZEN_UI_NAVBAR_OPEN_TAB", function(id) to[#to + 1] = id end)
+            local back = Desk.backToDesk()
+            rawset(_G, "__ZEN_UI_NAVBAR_OPEN_TAB", function() error("no tabs") end)
+            local back2 = Desk.backToDesk()
+            rawset(_G, "__ZEN_UI_NAVBAR_OPEN_TAB", kept_open)
+            check(full_on == true and full_off == false and back == true and to[1] == "home" and #to == 1 and back2 == true and Desk.openSettings() == false,
+                "the desk as the whole of Home goes with the desk; a page's X opens Home (and a failure there is only logged)")
+            local zen = PLUGIN .. "/../zenos.koplugin/modules/filebrowser/patches/"
+            local nsrc, ssrc = io.open(zen .. "navbar.lua"):read("*a"), io.open(zen .. "status_bar.lua"):read("*a")
+            check(nsrc:find('if ok_desk and type(Desk) == "table" and type(Desk.fullScreen) == "function" and Desk.fullScreen() then return nil end', 1, true) ~= nil,
+                "ZenOS builds no tab bar while the desk is on")
+            check(ssrc:find("local gz_named = nav_title ~= nil or path ~= nil", 1, true) ~= nil
+                and ssrc:find('gz_close = Button:new{ icon = "close"', 1, true) ~= nil and ssrc:find("callback = function() Desk.backToDesk() end }", 1, true) ~= nil
+                and ssrc:find("local right_w = h_padding + gz_close_w", 1, true) ~= nil
+                and ssrc:find("screen_w - h_padding - gz_close_w - (right_content and right_content:getSize().w or 0))", 1, true) ~= nil
+                and ssrc:find("function close_zone:onTapGzClose() return gz_close:onTapSelectButton() end", 1, true) ~= nil,
+                "…and every page but Home has an X at the right of its top row, back to the desk (the status items move left of it)")
+        end
         -- the paper shows how its front story starts; the recipe box names its first recipes
         local long = string.rep("word ", 200)
         local cut = Desk.storyText({ text = "  Cabbies\n\nvolunteer   to drive. " .. long })
@@ -16232,7 +16294,7 @@ print("Calendar tab")
             "the tray's three are drawn as what they are: Quick note a sticky note, Draw a pen, Journal a journal")
         check(require("gzreader_homemenu").DESK.icon == "widgets" and dofile(PLUGIN .. "/../zenos.koplugin/common/inline_icon_map.lua").widgets ~= nil, "Desk has its icon in View's list")
         local bare = Desk.things(nil, { data = { getFeaturedBook = function() return nil end } })
-        check(bare[1].id == "book" and bare[1].percent == nil and bare[1].title == "No book open yet" and bare[2].id == "shelf", "no book yet: a way to the books")
+        check(bare[1].id == "book" and bare[1].percent == nil and bare[1].title == "No book open yet" and bare[2].id == "shelf" and #bare == 2, "no book yet: a way to the books")
         -- Home asks for it as its only row, and draws it again when the day's files change
         local hf = assert(io.open(PLUGIN .. "/../zenos.koplugin/modules/filebrowser/patches/home_page.lua", "rb"))
         local hsrc = hf:read("*a")

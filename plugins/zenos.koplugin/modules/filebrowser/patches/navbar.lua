@@ -2151,6 +2151,12 @@ local function apply_navbar()
         if not is_navbar_enabled() then
             return nil
         end
+        -- GZreader: Home as a desk (gzreader_desk.lua) is the way to everything: no tab bar on any page
+        -- while it's on (each page other than Home has a close button in its status row: status_bar.lua)
+        do
+            local ok_desk, Desk = pcall(require, "gzreader_desk")
+            if ok_desk and type(Desk) == "table" and type(Desk.fullScreen) == "function" and Desk.fullScreen() then return nil end
+        end
         config = loadConfig()
 
         -- Recompute layout constants so magnify_ui takes effect on each build.
