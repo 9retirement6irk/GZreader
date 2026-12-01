@@ -154,6 +154,8 @@ nav.side a.on { margin-right: 0; background: var(--paper) !important; color: var
 .device .facts { color: var(--soft); font-size: 14px; margin-top: 4px; }
 .device .look { padding: 0 7px; border: 1.5px solid var(--terra); border-radius: 5px; color: var(--terra); font-family: var(--serif); font-size: 12px; }
 .devrow.look small { color: var(--terra); }
+.backup select { min-height: 38px; padding: 4px 8px; } .backup button { min-height: 38px; padding: 0 14px; font-size: 14px; }
+.card.backups td { font-family: var(--serif); font-size: 15px; vertical-align: top; }
 .actions { margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--edge); } .actions .tools { margin: 0; } .actions .tools button { min-height: 38px; padding: 0 14px; font-size: 14px; }
 ul.asked { list-style: none; margin: 8px 0 0; padding: 0; font-size: 14px; color: var(--soft); } ul.asked li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 2px 0; }
 ul.asked li.done b { color: var(--good); } ul.asked li.failed b, ul.asked li.failed { color: var(--terra); } ul.asked form { margin: 0; display: inline; }
@@ -411,7 +413,7 @@ def health_html(dev):
 
 
 # What a device can be asked to do from its card (server.py's ACTIONS: kept in step), and how each stands.
-ACTION_BUTTONS = (("update", "Install update"), ("restart", "Restart GZreader"), ("signins", "Take sign-ins again"))
+ACTION_BUTTONS = (("update", "Install update"), ("restart", "Restart GZreader"), ("signins", "Take sign-ins again"), ("backup", "Back up now"))
 ACTION_STATES = {"waiting": "waiting for its next check-in", "sent": "sent to it", "done": "done", "failed": "didn't work"}
 
 
@@ -434,6 +436,40 @@ def actions_html(config, dev, csrf):
             % (buttons, ('<ul class="asked">%s</ul>' % "".join(rows)) if rows else ""))
 
 
+BACKUP_EVERY = (("off", "Off"), ("day", "Every day"), ("week", "Every week"))
+BACKUP_WHAT = {"state": "GZreader's settings and game progress", "settings": "KOReader's settings", "statistics": "reading statistics",
+               "vocabulary": "vocabulary builder"}
+
+
+def backup_row(config, dev, csrf, last):
+    """A card's backups: how often it backs itself up (both ways, like its name), and its last one."""
+    every = dev.get("backup_every") or "off"
+    options = "".join('<option value="%s"%s>%s</option>' % (key, " selected" if key == every else "", label) for key, label in BACKUP_EVERY)
+    said = ("last %s (%s)" % (ago(last["made_at"]), size_text(last["size"]))) if last else "none yet"
+    return ('<div class="tools backup"><form method="post" action="%s/devices/%d/backup-every">%s<span class="note">Back up to the hub</span>'
+            '<select name="every" aria-label="Back up to the hub">%s</select><button class="plain">Save</button></form><span class="note">%s</span></div>'
+            % (escape(config.prefix), dev["id"], hidden(csrf), options, escape(said)))
+
+
+def backups_html(config, csrf, entry):
+    """A person's backups, from all their Kindles (a removed one's too): each can be deleted; a Kindle takes one from its settings."""
+    rows = []
+    for row in entry.get("backups") or []:
+        try:
+            what = ", ".join(BACKUP_WHAT.get(w, w) for w in json.loads(row["what"] or "[]"))
+        except ValueError:
+            what = ""
+        rows.append('<tr data-backup="%d"><td>%s</td><td>%s<div class="note">%s</div></td><td class="note">%s · %s</td><td>'
+                    '<form method="post" action="%s/backups/%d/delete">%s<button class="link">Delete</button></form></td></tr>'
+                    % (row["id"], escape(row["device_name"]), escape(stamp(row["made_at"])), escape(what), escape(size_text(row["size"])),
+                       escape({"auto": "by itself", "asked": "asked from here"}.get(row["kind"], "on the Kindle")),
+                       escape(config.prefix), row["id"], hidden(csrf)))
+    if not rows:
+        return ""
+    return ('<div class="card backups"><h3>Backups</h3><table>%s</table><p class="note">Sealed on the Kindle with this person\'s key: the hub can\'t open them. '
+            'To take one onto a Kindle: on it, Settings → Device hub → Backups.</p></div>' % "".join(rows))
+
+
 def device_card(config, dev, csrf, people=None):
     facts = [x for x in (dev["model"], ("GZreader " + dev["version"]) if dev["version"] else "") if x]
     look = needs_a_look(dev)
@@ -447,7 +483,7 @@ def device_card(config, dev, csrf, people=None):
         '<form method="post" action="%s/rename">%s<input type="text" name="name" value="%s" maxlength="60" aria-label="Device name" required><button class="plain">Rename</button></form>'
         '<form method="post" action="%s/auto-update">%s<input type="hidden" name="on" value="%s"><button class="plain">%s</button></form>'
         '%s<form method="post" action="%s/remove">%s<button class="danger">Remove</button></form>'
-        '</div><div class="facts">Automatic updates: <strong>%s</strong></div>%s</div>'
+        '</div><div class="facts">Automatic updates: <strong>%s</strong></div>%s%s</div>'
         % (dev["id"], icon("kindle"), escape(dev["name"]),
            (' <span class="dot %s" title="%s" data-key-device="%d"></span>' % (KEY_DOTS[key][0], escape(KEY_DOTS[key][1]), dev["id"])) if key in KEY_DOTS else "",
            "".join(' <span class="look">%s</span>' % escape(word) for word in look),
@@ -457,7 +493,7 @@ def device_card(config, dev, csrf, people=None):
            escape(base), hidden(csrf), "0" if auto else "1", "Turn automatic updates off" if auto else "Turn automatic updates on",
            ('<form method="post" action="%s/move">%s<select name="person" aria-label="Whose device">%s</select><button class="plain">Move</button></form>'
             % (escape(base), hidden(csrf), people_options(people, dev["user_id"]))) if people and len(people) > 1 else "",
-           escape(base), hidden(csrf), "on" if auto else "off", actions_html(config, dev, csrf)))
+           escape(base), hidden(csrf), "on" if auto else "off", backup_row(config, dev, csrf, dev.get("last_backup")), actions_html(config, dev, csrf)))
 
 
 # A device's key (the vault's): (class of its dot, what the dot says)
@@ -617,7 +653,7 @@ def user_view(config, user, csrf, entry, people, shown, section):
                     % (icon("kindle", 16), escape(dev["name"]), KEY_DOTS.get(dev.get("key"), ("",))[0], dev["id"]) for dev in entry["devices"])
     panels = []
     kindles = "".join(device_card(config, dev, csrf, people if manager else None) for dev in entry["devices"]) or '<p class="note">No Kindle yet.</p>'
-    panels.append(panel(pid, "kindles", "Kindles", "kindle", kindles + add_kindle(config, csrf, person), section == "kindles"))
+    panels.append(panel(pid, "kindles", "Kindles", "kindle", kindles + add_kindle(config, csrf, person) + backups_html(config, csrf, entry), section == "kindles"))
     if manager:
         for cat, name, _services, what in CATEGORIES:
             panels.append(panel(pid, cat, name, cat, '<p class="note">%s</p><div data-vault="%s" data-person="%d">%s</div>'
@@ -701,6 +737,7 @@ ACTIVITY_MARKS = {
     "person_added": ("People", ""), "person_renamed": ("People", ""), "person_removed": ("People", "warn"), "role": ("People", "warn"),
     "device_code": ("Kindles", ""), "device_joined": ("Kindles", "warn"), "device_left": ("Kindles", ""), "enrol_failed": ("Kindles", "warn"),
     "device_renamed": ("Kindles", ""), "device_moved": ("Kindles", ""), "device_removed": ("Kindles", ""), "device_auto_update": ("Kindles", ""),
+    "backup_made": ("Backups", ""), "backup_taken": ("Backups", "warn"), "backup_deleted": ("Backups", ""), "backup_every": ("Backups", ""),
     "action_asked": ("Kindles", ""), "action_cancelled": ("Kindles", ""), "action_done": ("Kindles", ""), "action_failed": ("Kindles", "warn"),
     "vault_started": ("Vault", ""), "person_key": ("Vault", ""), "key_handed": ("Vault", "warn"), "person_rekey": ("Vault", "warn"),
     "signin_saved": ("Vault", ""), "signin_removed": ("Vault", ""), "paper": ("Paper", ""), "paper_feeds": ("Paper", ""),

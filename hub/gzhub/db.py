@@ -11,7 +11,7 @@ import sqlite3
 import threading
 import time
 
-SCHEMA = 12
+SCHEMA = 13
 
 TABLES = """
 CREATE TABLE IF NOT EXISTS users (
@@ -57,7 +57,8 @@ CREATE TABLE IF NOT EXISTS devices (
     auto_update INTEGER NOT NULL DEFAULT 0,
     enrolled INTEGER NOT NULL,
     last_seen INTEGER,
-    health TEXT NOT NULL DEFAULT '{}'
+    health TEXT NOT NULL DEFAULT '{}',
+    backup_every TEXT NOT NULL DEFAULT 'off'
 );
 -- The vault (see server.py): everything here is either public (a device's
 -- public key, a service's name) or ciphertext only a browser holding the
@@ -217,6 +218,21 @@ CREATE TABLE IF NOT EXISTS device_actions (
     note TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS device_actions_device ON device_actions (device_id, id);
+-- Kindle backups (gzhub/backups.py): each a file in <data>/backups/<person>/<id>.gzb, sealed on the Kindle under its
+-- person's vault key (the hub can't open it); here only what's on the label. A backup stays when its Kindle is removed
+-- (device_id becomes NULL: a new Kindle of theirs can take it), and goes with its person.
+CREATE TABLE IF NOT EXISTS backups (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    device_id INTEGER REFERENCES devices(id) ON DELETE SET NULL,
+    device_name TEXT NOT NULL,
+    model TEXT NOT NULL DEFAULT '',
+    version TEXT NOT NULL DEFAULT '',
+    kind TEXT NOT NULL,
+    made_at INTEGER NOT NULL,
+    size INTEGER NOT NULL,
+    what TEXT NOT NULL DEFAULT '[]'
+);
 -- Signed requests (server.py, GZH1): each request's nonce, so none can be sent twice.
 CREATE TABLE IF NOT EXISTS device_nonces (
     device_id INTEGER NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
@@ -230,6 +246,7 @@ CREATE TABLE IF NOT EXISTS device_nonces (
 # Columns added after their table was first made: (table, column, its definition), each added when missing.
 COLUMNS = [
     ("devices", "health", "TEXT NOT NULL DEFAULT '{}'"),  # (SCHEMA 11: gzhub/server.py's clean_health)
+    ("devices", "backup_every", "TEXT NOT NULL DEFAULT 'off'"),  # (SCHEMA 13: gzhub/backups.py: off, day, week)
 ]
 
 
@@ -457,7 +474,7 @@ class Database:
         return self.all(sql + " WHERE user_id = ? ORDER BY COALESCE(last_seen, 0) DESC, devices.id", (user_id,))
 
     def update_device(self, device_id, **fields):
-        allowed = {"name", "model", "version", "battery", "charging", "accounts", "auto_update", "last_seen", "health"}
+        allowed = {"name", "model", "version", "battery", "charging", "accounts", "auto_update", "last_seen", "health", "backup_every"}
         names = [k for k in fields if k in allowed]
         if not names:
             return
