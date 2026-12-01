@@ -200,7 +200,7 @@ function Stickers.parsePacks(data)
             seen[p.slug] = true
             local name = type(p.name) == "string" and p.name:gsub("%c", " "):sub(1, 60) or p.slug
             local pack = { slug = p.slug, name = name ~= "" and name or p.slug, tint = hexColour(p.tint) and p.tint or nil,
-                edge = hexColour(p.edge) and p.edge or nil, items = {} }
+                edge = hexColour(p.edge) and p.edge or nil, own = p.own == true or nil, items = {} }
             for n, it in ipairs(p.items) do
                 if n > Stickers.MAX_PACK_ITEMS then break end
                 local w, h = tonumber(type(it) == "table" and it.w), tonumber(type(it) == "table" and it.h)
@@ -240,7 +240,7 @@ function Stickers.setInstalled(list)
             items[#items + 1] = { id = it.id, name = it.name, type = it.type, w = it.w, h = it.h }
             used[it.id .. "." .. it.type] = true
         end
-        out.packs[#out.packs + 1] = { slug = p.slug, name = p.name, tint = p.tint, edge = p.edge, items = items }
+        out.packs[#out.packs + 1] = { slug = p.slug, name = p.name, tint = p.tint, edge = p.edge, own = p.own or nil, items = items }
     end
     local f = io.open(dir .. "/packs.json.part", "wb")
     if not f then return false end
@@ -471,6 +471,102 @@ function Stickers.remove(slug)
     return Stickers.setInstalled({ packs = packs })
 end
 
+---------------------------------------------------------------- your own stickers (sent from the setup page in a browser)
+
+Stickers.OWN = "my-own-stickers" -- your own stickers' pack (its folder name; a downloaded pack is never called this)
+Stickers.MAX_OWN = 120
+Stickers.MAX_OWN_SVG, Stickers.MAX_OWN_PNG = 512 * 1024, 1024 * 1024
+
+--- What picture `data` is: "svg" or "png", and its size on the page (its longer side 72, as the packs' stickers); or nil, why.
+function Stickers.inspect(data)
+    if type(data) ~= "string" or data == "" then return nil, "empty" end
+    local w, h, kind
+    if Stickers.looksLike("png", data) then
+        if #data > Stickers.MAX_OWN_PNG then return nil, "too_big" end
+        if #data < 24 then return nil, "not_a_picture" end
+        local function be(i) local a, b, c, d = data:byte(i, i + 3); return ((a * 256 + b) * 256 + c) * 256 + d end
+        w, h, kind = be(17), be(21), "png"
+    elseif Stickers.looksLike("svg", data) then
+        if #data > Stickers.MAX_OWN_SVG then return nil, "too_big" end
+        local tag = data:match("<svg[^>]*>") or ""
+        local vw, vh = tag:match('viewBox%s*=%s*["\']%s*[%d%.%-]+[%s,]+[%d%.%-]+[%s,]+([%d%.]+)[%s,]+([%d%.]+)')
+        w = tonumber(vw) or tonumber(tag:match('%swidth%s*=%s*["\']([%d%.]+)'))
+        h = tonumber(vh) or tonumber(tag:match('%sheight%s*=%s*["\']([%d%.]+)'))
+        kind = "svg"
+    else
+        return nil, "not_a_picture"
+    end
+    if not (w and h and w > 0 and h > 0 and w <= 8192 and h <= 8192) then return nil, "no_size" end
+    local k = 72 / math.max(w, h)
+    return kind, math.max(1, math.floor(w * k + 0.5)), math.max(1, math.floor(h * k + 0.5))
+end
+
+--- A sticker's name from its file's: "gold_star-2.png" -> "Gold star 2".
+function Stickers.nameFromFile(file)
+    local base = tostring(file or ""):match("[^/\\]+$") or ""
+    base = base:gsub("%.%w+$", ""):gsub("[_%-]+", " "):gsub("%c", " "):gsub("%s+", " "):gsub("^%s+", ""):gsub("%s+$", ""):sub(1, 40)
+    if base == "" then return "Sticker" end
+    return base:sub(1, 1):upper() .. base:sub(2)
+end
+
+--- Your own stickers' pack (nil when there are none).
+function Stickers.own()
+    for _i, p in ipairs(Stickers.installed().packs) do if p.own then return p end end
+end
+
+--- Picture `data` (an SVG or a PNG) kept as one of your own stickers, named `name`:
+--- true and its item, or false and why ("not_a_picture", "too_big", "no_size", "full", "write").
+function Stickers.addOwn(name, data)
+    local kind, w, h = Stickers.inspect(data)
+    if not kind then return false, w end
+    local own = Stickers.own()
+    if own and #own.items >= Stickers.MAX_OWN then return false, "full" end
+    local ok, sum = pcall(function() local S = require("gzreader_spake"); return S.hex(S.sha256(data)) end)
+    if not ok then return false, "write" end
+    local item = { id = sum:sub(1, 16), name = tostring(name or ""):gsub("%c", " "):sub(1, 60), type = kind, w = w, h = h }
+    for _i, it in ipairs(own and own.items or {}) do if it.id == item.id then return true, it end end
+    local path = fileOf(item)
+    local fh = io.open(path .. ".part", "wb")
+    if not fh then return false, "write" end
+    fh:write(data)
+    fh:close()
+    os.rename(path .. ".part", path)
+    local packs, placed = {}, false
+    for _i, p in ipairs(Stickers.installed().packs) do
+        if p.own then
+            local items = {}
+            for _k, it in ipairs(p.items) do items[#items + 1] = it end
+            items[#items + 1] = item
+            packs[#packs + 1] = { slug = p.slug, name = p.name, tint = p.tint, edge = p.edge, own = true, items = items }
+            placed = true
+        else
+            packs[#packs + 1] = p
+        end
+    end
+    if not placed then
+        packs[#packs + 1] = { slug = Stickers.OWN, name = require("gettext")("My stickers"), tint = "#FDF0D9", edge = "#E89A1C", own = true, items = { item } }
+    end
+    if not Stickers.setInstalled({ rev = Stickers.installed().rev, packs = packs }) then return false, "write" end
+    Log.info("stickers: one of your own added,", kind)
+    return true, item
+end
+
+--- Your own sticker `id` taken off (the pack goes with its last one). Whether it was there.
+function Stickers.removeOwn(id)
+    local packs, found = {}, false
+    for _i, p in ipairs(Stickers.installed().packs) do
+        if p.own then
+            local items = {}
+            for _k, it in ipairs(p.items) do if it.id == id then found = true else items[#items + 1] = it end end
+            if #items > 0 then packs[#packs + 1] = { slug = p.slug, name = p.name, tint = p.tint, edge = p.edge, own = true, items = items } end
+        else
+            packs[#packs + 1] = p
+        end
+    end
+    if found then Stickers.setInstalled({ rev = Stickers.installed().rev, packs = packs }) end
+    return found
+end
+
 ---------------------------------------------------------------- a device hub's packs
 
 --- Whether this Kindle's packs come from a hub (it's joined to one), not from GZreader's site.
@@ -513,6 +609,10 @@ function Stickers.syncFrom(fetch)
             end
             keep[#keep + 1] = pack
         end
+    end
+    -- (your own stickers, sent from the setup page, aren't the hub's: they stay)
+    for _i, p in ipairs(Stickers.installed().packs) do
+        if p.own then keep[#keep + 1] = p end
     end
     if not Stickers.setInstalled({ rev = list.rev, packs = keep }) then return false, "write" end
     return true, list.rev or 0, #keep
