@@ -77,16 +77,12 @@ function Desk.set(on)
     if not gs then return false end
     if on then gs:makeTrue(Desk.SETTING) else gs:makeFalse(Desk.SETTING) end
     Log.info("home: as a desk", on and "on" or "off")
-    -- (Home's rows are chosen when its page is made: a new page)
+    -- (Home, if it's there, is drawn again with its rows chosen anew: home_page.lua's rebuild)
     local ok, err = pcall(function()
         local Home = home_api()
-        if not Home then return end
-        local was_open = type(Home.isActive) == "function" and Home.isActive() or type(Home.getActivePage) == "function" and Home.getActivePage() ~= nil
-        if Home.closeAll then Home.closeAll() end
-        local open = rawget(_G, "__ZEN_UI_NAVBAR_OPEN_TAB")
-        if was_open and open then open("home") end
+        if Home and Home.rebuildActive then Home.rebuildActive() end
     end)
-    if not ok then Log.warn("home desk: Home not made again:", tostring(err)) end
+    if not ok then Log.warn("home desk: Home not drawn again:", tostring(err)) end
     return on == true
 end
 

@@ -4080,6 +4080,11 @@ function M.showHomeView(injectNavbar, initial_refresh_type)
 
     local function rebuild(refresh_stats, refresh_type)
         local started_at = os.clock()
+        -- GZreader: Home as a desk turned on or off (gzreader_desk.lua): its rows again
+        do
+            local next_rows = resolve_rows(dcfg)
+            if ((next_rows[1] or {}).id == "gz_desk") ~= ((rows[1] or {}).id == "gz_desk") then rows = next_rows end
+        end
         local stats_started_at = started_at
         if data_provider and type(data_provider.resetPerformanceStats) == "function" then
             data_provider:resetPerformanceStats()
