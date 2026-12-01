@@ -17,7 +17,12 @@ local _ = require("gettext")
 
 local Notepaper = {}
 
-local function PaperPacks() return require("gzreader_paperpacks") end
+-- (the downloaded packs' papers; without them, should that module not load, the papers that come with GZreader still work)
+local NO_PACKS = { TAB = "packs", groups = function() return {} end, papers = function() return {} end, get = function() end }
+local function PaperPacks()
+    local ok, PP = pcall(require, "gzreader_paperpacks")
+    return ok and type(PP) == "table" and PP or NO_PACKS
+end
 
 Notepaper.DIR = (debug.getinfo(1, "S").source:match("^@(.*)/[^/]*$") or ".") .. "/notepaper"
 Notepaper.W, Notepaper.H = 1113, 1440

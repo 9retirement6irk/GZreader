@@ -310,7 +310,7 @@ print("== single pages (gzreader_plannerpages.lua): the Tidy Stack kinds GZreade
         for _j, g in ipairs(t.groups) do gl[#gl + 1] = g.label end
         groups_of[t.id] = table.concat(gl, ",")
     end
-    check(table.concat(order, ",") == "paper,plan,health,money"
+    check(table.concat(order, ",") == "paper,plan,health,money,packs"
         and groups_of.paper == "Lines,Grids and dots,Layouts,Goals,Reviews,Lists" and groups_of.plan == "Day,Week,Month,Books"
         and groups_of.health == "Habits,Body,Fitness,Food,Wellbeing" and groups_of.money == "Budget,Saving,Debt",
         "the tabs and their groups, in order (" .. groups_of.paper .. " | " .. groups_of.health .. ")")
