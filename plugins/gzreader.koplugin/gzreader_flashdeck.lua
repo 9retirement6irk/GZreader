@@ -639,6 +639,24 @@ function Deck.swipePoints(pos, direction, distance)
     return { { pos.x, pos.y }, { pos.x + dx * d, pos.y + dy * d } }
 end
 
+--- The red pen corrects the paper a stroke at a time: a wrong pick crossed out first (one
+--- stroke of the ✗, then the other), then the loop drawn round the right answer.
+--- MARK_FRAMES: how many pictures of it, with something crossed out and without; MARK_GAP:
+--- seconds between them.
+Deck.MARK_FRAMES = { crossed = 4, right = 3 }
+Deck.MARK_GAP = 0.12
+
+--- How much of red-pen mark `mark` ("x" or "circle") is drawn at `t` (0 to 1) of the
+--- correcting, 0 to 1. `crossed`: something on the paper is crossed out (the ✗ takes the
+--- first half, the loop the second). nil `t`: all of it. Pure.
+function Deck.markPart(mark, t, crossed)
+    if not t then return 1 end
+    t = math.max(0, math.min(1, t))
+    if not crossed then return t end
+    if mark == "x" then return math.min(1, t * 2) end
+    return math.max(0, t * 2 - 1)
+end
+
 --- "7:40": a quiz's length. Pure.
 function Deck.formatTime(seconds)
     seconds = math.floor((tonumber(seconds) or 0) + 0.5)
@@ -1999,18 +2017,25 @@ local function quizScreen()
                     local ty = ly - lift - tw:getBaseline()
                     tw:paintTo(bb, tx, ty)
                     if it.strike then bb:paintRect(tx, ty + math.floor(tw:getBaseline() * 0.62), z.w, math.max(1, S(2)), BB.COLOR_DARK_GRAY) end
-                    if it.mark == "x" then
-                        -- the red pen's ✗ over a wrong pick
+                    -- (while the paper is being corrected, QuizScreen:correct: only so much of each mark)
+                    local part = it.mark and Deck.markPart(it.mark, screen.mark_t, screen.mark_crossed) or 1
+                    if it.mark == "x" and part > 0 then
+                        -- the red pen's ✗ over a wrong pick: one stroke, then the other
                         local t = math.max(2, S(3))
-                        brush(tx - S(6), ly - g.R + S(6), tx + z.w + S(6), ly - S(4), t, RED)
-                        brush(tx + z.w + S(4), ly - g.R + S(4), tx - S(4), ly - S(2), t, RED)
-                    elseif it.mark == "circle" then
+                        local f1, f2 = math.min(1, part * 2), math.max(0, part * 2 - 1)
+                        local ax, ay, bx, by = tx - S(6), ly - g.R + S(6), tx + z.w + S(6), ly - S(4)
+                        brush(ax, ay, math.floor(ax + (bx - ax) * f1), math.floor(ay + (by - ay) * f1), t, RED)
+                        if f2 > 0 then
+                            local cx0, cy0, dx0, dy0 = tx + z.w + S(4), ly - g.R + S(4), tx - S(4), ly - S(2)
+                            brush(cx0, cy0, math.floor(cx0 + (dx0 - cx0) * f2), math.floor(cy0 + (dy0 - cy0) * f2), t, RED)
+                        end
+                    elseif it.mark == "circle" and part > 0 then
                         -- a loop of the red pen round the right answer (open, a little past where it began)
                         local cx, cy = tx + z.w / 2, ly - lift - tw:getBaseline() * 0.35
                         local rx, ry = z.w / 2 + S(14), g.R * 0.62
                         local t = math.max(2, S(3))
                         local prev
-                        for k = 0, 72 do
+                        for k = 0, math.floor(72 * part) do
                             local a = -1.9 + k / 72 * (2 * math.pi + 0.5)
                             local grow = 1 + 0.06 * k / 72
                             local p = { math.floor(cx + math.cos(a) * rx * grow), math.floor(cy + math.sin(a) * ry * grow) }
@@ -2336,8 +2361,44 @@ local function quizScreen()
     end
 
     function QuizScreen:redraw(how)
+        self:stopCorrecting()
         self:build()
         W.UIManager:setDirty(self, how or "partial")
+    end
+
+    --- The red pen stops where it is (the paper is about to change, or is put away).
+    function QuizScreen:stopCorrecting()
+        self.mark_t, self.mark_crossed = nil, nil
+        self.mark_run = (self.mark_run or 0) + 1
+    end
+
+    --- An answer just given: the red pen corrects the paper a stroke at a time (the ✗ over a
+    --- wrong pick, then the loop round the right answer), Deck.MARK_FRAMES pictures
+    --- Deck.MARK_GAP apart. Anything done meanwhile shows it finished (redraw).
+    function QuizScreen:correct()
+        local crossed, any = false, false
+        for _i, it in ipairs(self.paper_items or {}) do
+            if it.mark then any = true end
+            if it.mark == "x" then crossed = true end
+        end
+        if not any then return end
+        local frames = crossed and Deck.MARK_FRAMES.crossed or Deck.MARK_FRAMES.right
+        local run = (self.mark_run or 0) + 1
+        self.mark_run, self.mark_crossed = run, crossed
+        local n = 1
+        self.mark_t = n / frames -- (the first picture: painted with the answer's own redraw)
+        local function step()
+            if self.mark_run ~= run or self.closed then return end
+            n = n + 1
+            if n >= frames then
+                self.mark_t, self.mark_crossed = nil, nil
+            else
+                self.mark_t = n / frames
+                W.UIManager:scheduleIn(Deck.MARK_GAP, step)
+            end
+            W.UIManager:setDirty(self, "ui")
+        end
+        W.UIManager:scheduleIn(Deck.MARK_GAP, step)
     end
 
     function QuizScreen:again()
@@ -2374,8 +2435,10 @@ local function quizScreen()
         local s = self.state
         if Quiz.finished(s) then return true end
         if s.picked then return self:onPress() end
-        if Quiz.pick(s, i) == nil then return true end
+        local right = Quiz.pick(s, i)
+        if right == nil then return true end
         self:redraw()
+        if type(right) == "boolean" then self:correct() end -- (answered, not a box ticked)
         return true
     end
 
@@ -2387,6 +2450,7 @@ local function quizScreen()
         if Quiz.check(s) == nil then return true end
         self.focus = nil
         self:redraw()
+        self:correct()
         return true
     end
 
@@ -2454,8 +2518,16 @@ local function quizScreen()
 
     function QuizScreen:onClose()
         if not Quiz.finished(self.state) and self.on_done then pcall(self.on_done, self.state) end -- (stopped: what was answered counts)
+        self.closed = true
+        self:stopCorrecting()
         W.UIManager:close(self, "full")
         return true
+    end
+
+    --- Put away any way at all: the red pen stops.
+    function QuizScreen:onCloseWidget()
+        self.closed = true
+        self:stopCorrecting()
     end
 
     require("gzreader_rotation").follow(QuizScreen, function(v)

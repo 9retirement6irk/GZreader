@@ -9,6 +9,7 @@ return {
     {
         version = "next",
         changes = {
+            { short = "Quiz: the red pen crosses out and circles as you watch", text = "When you answer a quiz question, the red pen now corrects the paper a stroke at a time: a wrong pick is crossed out (one stroke, then the other), then the loop is drawn round the right answer. It takes about half a second, and tapping Next meanwhile doesn't wait for it." },
             { short = "Quiz: circle an answer or fill in its bubble with the pen", text = "On a quiz with answers to choose from, you can mark your answer as on a paper exam: draw a loop round it with the pen, or fill in its bubble. A finger works too, and tapping an answer works as before. A loop round several answers, or a mark on the bare paper, chooses nothing." },
         },
     },

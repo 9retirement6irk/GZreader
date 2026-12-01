@@ -446,6 +446,53 @@ do
         "the quiz's paper follows the pen; a long swipe isn't a mark")
 end
 
+print("== the red pen corrects the paper a stroke at a time")
+do
+    check(Deck.markPart("x", nil, true) == 1 and Deck.markPart("circle", nil, false) == 1, "not being corrected: every mark whole")
+    check(Deck.markPart("x", 0.25, true) == 0.5 and Deck.markPart("circle", 0.25, true) == 0
+        and Deck.markPart("x", 0.5, true) == 1 and Deck.markPart("circle", 0.5, true) == 0
+        and Deck.markPart("x", 0.75, true) == 1 and Deck.markPart("circle", 0.75, true) == 0.5
+        and Deck.markPart("circle", 1, true) == 1,
+        "a wrong pick: its \u{2717} first (a stroke, then the other), then the loop round the right answer")
+    check(math.abs(Deck.markPart("circle", 1 / 3, false) - 1 / 3) < 1e-9 and Deck.markPart("circle", 1, false) == 1
+        and Deck.markPart("circle", 7, false) == 1 and Deck.markPart("circle", -1, false) == 0,
+        "the right pick: only the loop, from the start")
+    check(Deck.MARK_FRAMES.crossed == 4 and Deck.MARK_FRAMES.right == 3 and Deck.MARK_GAP > 0 and Deck.MARK_GAP <= 0.2, "a few pictures, close together")
+    -- QuizScreen:correct, cut out of the source and run on stand-ins
+    local src = readAll(PLUGIN .. "/gzreader_flashdeck.lua")
+    local function cut(name)
+        local from = src:find("    function QuizScreen:" .. name .. "(", 1, true)
+        local to = src:find("\n    end\n", from, true)
+        return src:sub(from, to + 8)
+    end
+    local QS = {}
+    local later, dirty = {}, 0
+    local env = setmetatable({ QuizScreen = QS, Deck = Deck,
+        W = { UIManager = { scheduleIn = function(_s, _gap, fn) later[#later + 1] = fn end, setDirty = function() dirty = dirty + 1 end } } }, { __index = _G })
+    assert(load(cut("stopCorrecting") .. cut("correct"), "correct", "t", env))()
+    local function run() local fn = table.remove(later, 1); if fn then fn() end; return fn ~= nil end
+    local v = setmetatable({ paper_items = { { text = "a", mark = "x" }, { text = "b", mark = "circle" }, { text = "c" } } }, { __index = QS })
+    v:correct()
+    local shown = { v.mark_t }
+    check(v.mark_crossed == true and v.mark_t == 0.25 and #later == 1, "a wrong pick: the first of 4 pictures with the answer's own redraw, the next in a moment")
+    while run() do shown[#shown + 1] = v.mark_t or "whole" end
+    check(#shown == 4 and shown[2] == 0.5 and shown[3] == 0.75 and shown[4] == "whole" and dirty == 3 and v.mark_crossed == nil,
+        "then a picture at a time, the last one the paper as it stays")
+    local r = setmetatable({ paper_items = { { text = "b", mark = "circle" } } }, { __index = QS })
+    r:correct()
+    check(r.mark_crossed == false and math.abs(r.mark_t - 1 / 3) < 1e-9, "the right pick: 3 pictures of the loop")
+    r:stopCorrecting() -- (Next tapped meanwhile)
+    dirty = 0
+    while run() do end
+    check(r.mark_t == nil and dirty == 0, "something done meanwhile: the pen stops, the paper is whole, nothing more is drawn")
+    local none = setmetatable({ paper_items = { { text = "c" } } }, { __index = QS })
+    none:correct()
+    check(none.mark_t == nil and #later == 0, "nothing to mark (a card turned over by hand): no pictures")
+    check(src:find('if type(right) == "boolean" then self:correct() end', 1, true) and src:find("local part = it.mark and Deck.markPart(it.mark, screen.mark_t, screen.mark_crossed) or 1", 1, true)
+        and src:find("for k = 0, math.floor(72 * part) do", 1, true),
+        "an answer given starts it (a box ticked doesn't); the paper draws only so much of each mark")
+end
+
 print("== a deck's sticky note on the board")
 local sd = Deck.split(made_here)
 check(Deck.name(sd) == "Flashcards: Moby-Dick \u{00B7} Chapter 16", "the deck's name: its first line of words (no tags, no bold marks)")
