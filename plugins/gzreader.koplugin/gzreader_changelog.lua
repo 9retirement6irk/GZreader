@@ -7,6 +7,12 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "Colour Kindles: today in red, weekends and events tinted on the Calendar", text = "On a colour screen the Calendar tab marks today in red (a red tint and number in Week, a red disc in Month, a red Today pill in Day), puts Saturdays and Sundays on a warm paper, and shows each event on a light wash of its calendar's colour beside its coloured bar. Black-and-white Kindles are unchanged." },
+        },
+    },
+    {
         version = "2026.11.30",
         changes = {
             { short = "Game board: Word Tiles, games with friends on your hub, a trophy cabinet", text = "A new game, Word Tiles: lay letter tiles to make words on a 15 by 15 board, against the computer or 2 to 4 people on your Device hub, each on their own device (the hub keeps the bag). Bingo and Mancala can be played with people on your hub too, and a friend can borrow your Kindle to play as your guest. Your online games and Friends are cards: invites to play, each friend with your wins against them, each game with a miniature board and the scores; several games at once, and a turn limit after which a turn can be skipped. Every game opens with one menu (Continue, Theme, New online game, New game vs computer). The achievements are a trophy cabinet with a With friends shelf, and the history a score card. Needs the hub updated." },
