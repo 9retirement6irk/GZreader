@@ -167,7 +167,9 @@ def main():
               and page.locator("#pictures .cell .gz").count() == 44
               and page.eval_on_selector_all('#pictures .sub:nth-child(3) .cell .name', "els => els.map(e => e.textContent)")[-3:] == ["Isometric grid", "Isometric dots", "Maths squares"],
               "…Paper's groups are its sub-packs (Grids and dots ends with the isometric grid, isometric dots and maths squares), each page marked GZ")
-        check(page.locator("#pictures .cell img").first.evaluate("i => i.complete && i.naturalWidth") == 200, "a page is shown by its tile (200 px)")
+        # (the pictures load after the cells are there: wait for the first one)
+        page.wait_for_function("() => { const i = document.querySelector('#pictures .cell img'); return !!i && i.complete && i.naturalWidth > 0; }", timeout=15000)
+        check(page.locator("#pictures .cell img").first.evaluate("i => i.naturalWidth") == 200, "a page is shown by its tile (200 px)")
         try:
             page.wait_for_function("() => Array.from(document.querySelectorAll('#pictures .cell img')).slice(0, 10).every(i => i.complete && i.naturalWidth > 0)", timeout=15000)
         except Exception:
