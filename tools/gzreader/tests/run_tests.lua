@@ -12893,8 +12893,33 @@ print("Notes (Memos v0.31)")
             local nsq = io.open(PLUGIN .. "/gzreader_notes.lua"):read("*a")
             check(nsq:find('pen = require("gzreader_sketch").penDevice(require("device")) == true', 1, true) ~= nil
                 and nsq:find("draw_first = pen or nil", 1, true) ~= nil
-                and neq2:find("if o.draw_first and e:canDraw() then e:openDrawing() else e.draw_first = nil end", 1, true) ~= nil,
-                "a pen Kindle: Quick note opens straight on its sticky note to write on")
+                and neq2:find("if o.draw_first and e:canDraw() and not e.draft_offered then e:openDrawing() else e.draw_first = nil end", 1, true) ~= nil,
+                "a pen Kindle: Quick note opens straight on its sticky note to write on (after a kept draft's question, when there is one)")
+            -- the keyboard stays down while the sticky note is open (it came up over it on a Scribe and nothing answered: the owner, 2026-12-01)
+            local EdK = require("gzreader_noteeditor").Editor
+            local UIMK = require("ui/uimanager")
+            local keep_tick, keep_stack, ticks = UIMK.nextTick, UIMK._window_stack, {}
+            UIMK.nextTick = function(_s, fn) ticks[#ticks + 1] = fn end
+            local shown = 0
+            local fake = { vk = true, input = { onShowKeyboard = function() shown = shown + 1 end } }
+            UIMK._window_stack = { { widget = fake } }
+            fake.drawing_rect = { x = 0, y = 0, w = 10, h = 10 }
+            EdK.keyboardSoon(fake)
+            ticks[1]()
+            local while_drawing = shown
+            fake.drawing_rect = nil
+            EdK.keyboardSoon(fake)
+            ticks[2]()
+            local after, asked = shown, #ticks
+            -- (opening: onShow asks for the keyboard unless the drawing comes first)
+            local first = { vk = true, draft_started = true, draw_first = true, keyboardSoon = function() shown = shown + 100 end }
+            EdK.onShow(first)
+            local for_drawing = shown
+            first.draw_first = nil
+            EdK.onShow(first)
+            UIMK.nextTick, UIMK._window_stack = keep_tick, keep_stack
+            check(while_drawing == 0 and after == 1 and asked == 2 and for_drawing == 1 and shown == 101,
+                "…the on-screen keyboard isn't raised when the quick note opens to draw, nor while its sticky note is open; it comes for typing")
             check(neq2:find('if self.draw_first and after ~= "typing" and self:hasDrawing() then', 1, true) ~= nil
                 and neq2:find('if self.draw_first and not self:hasDrawing() and self:text():gsub("%s+$", "") == "" then', 1, true) ~= nil,
                 "…Done saves the note at once; Aa goes to the typing window; closed with nothing drawn, the quick note closes")

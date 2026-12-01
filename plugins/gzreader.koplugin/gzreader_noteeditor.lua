@@ -637,6 +637,9 @@ function Editor:keyboardSoon()
     if not self.vk then return end
     UIManager:nextTick(function()
         if self.closed or not self.input or not self.input.onShowKeyboard then return end
+        -- (nor while its drawing is open over it: the keyboard, which KOReader keeps above every window, covered
+        -- the sticky note of a quick note opened to draw on, and nothing on the screen answered; the owner, 2026-12-01)
+        if self.drawing_rect then return end
         for _i, w in ipairs(UIManager._window_stack or {}) do
             if w.widget == self then return self.input:onShowKeyboard() end
         end
@@ -650,9 +653,10 @@ function Editor:onShow()
         if not self.drawing_first then offered = self:offerDraft() end -- (not over a drawing opened first)
         self:keepDrafts()
     end
-    -- touch: the on-screen keyboard, at once (not when the drawing screen opens over it first,
-    -- nor under a draft's question: it comes when that's answered)
-    if not self.drawing_first and not offered then self:keyboardSoon() end
+    -- touch: the on-screen keyboard, at once (not when the drawing screen opens over it first, as a
+    -- quick note's sticky note does on a pen Kindle, nor under a draft's question: it comes when that's answered)
+    self.draft_offered = offered and true or nil
+    if not self.drawing_first and not self.draw_first and not offered then self:keyboardSoon() end
 end
 
 --- What was being written here before (a crash, a restart, the battery): offered back.
@@ -2040,7 +2044,8 @@ function NoteEditor.showFloating(opts)
     local e = Editor:new(o)
     UIManager:show(e, function() return "ui", e:area() end)
     -- (pen Kindles: straight to its sticky note to write on; Aa there for the typing window)
-    if o.draw_first and e:canDraw() then e:openDrawing() else e.draw_first = nil end
+    -- (not over the question about a draft kept from last time: that's answered first, in the typing window)
+    if o.draw_first and e:canDraw() and not e.draft_offered then e:openDrawing() else e.draw_first = nil end
     return e
 end
 
