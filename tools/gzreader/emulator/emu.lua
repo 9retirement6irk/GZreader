@@ -36,11 +36,14 @@ local MODEL = os.getenv("GZ_EMU_MODEL") or "k3"
 local SERIALS = { k3 = "B00812345678ABCD", k2 = "B00212345678ABCD", dx = "B00412345678ABCD", dxg = "B00912345678ABCD",
     k4 = "B00E12345678ABCD", kt = "B00F12345678ABCD", pw3 = "G090G1000000000A",
     -- (a Kindle Scribe: device code 27J at the 4th–6th characters, KOReader's ks_set)
-    scribe = "G0927J000000000A" }
+    scribe = "G0927J000000000A",
+    -- (a Kindle Scribe Colorsoft: device code 4VX, KOReader's kscs_set; a colour screen)
+    scribecs = "G0X4VX000000000A" }
 -- framebuffer: einkfb (Kindle 2, DX, 3, 4) or mxcfb (touch), size, bits, inverted grey levels
 local SCREENS = { k3 = { 600, 800, 4 }, k2 = { 600, 800, 4 }, dx = { 824, 1200, 4 }, dxg = { 824, 1200, 4 },
     k4 = { 600, 800, 8 }, kt = { 600, 800, 8, mxcfb = true }, pw3 = { 1072, 1448, 8, mxcfb = true },
     scribe = { 1860, 2480, 8, mxcfb = true },
+    scribecs = { 1860, 2480, 32, mxcfb = true },
     clara = { 1072, 1448, 8, mxcfb = true }, libra = { 1264, 1680, 8, mxcfb = true },
     condor = { 1404, 1872, 8, mxcfb = true } }
 -- the Kobos: what their start script (/bin/kobo_config.sh, /mnt/onboard/.kobo/version) says
@@ -587,12 +590,15 @@ package.preload["ffi/framebuffer_mxcfb"] = function()
     local BB = require("ffi/blitbuffer")
     local PW = FB:extend{}
     function PW:init()
-        self.bb = BB.new(SCREEN[1], SCREEN[2], BB.TYPE_BB8)
+        -- (the Scribe Colorsoft's panel is colour: 32-bit)
+        self.bb = BB.new(SCREEN[1], SCREEN[2], SCREEN[3] == 32 and BB.TYPE_BBRGB32 or BB.TYPE_BB8)
         self.bb:fill(BB.COLOR_WHITE)
         require("ffi/framebuffer").init(self)
     end
     -- (the Scribe's MTK display: KindleScribe:init turns its "fast" mode on)
     function PW:_MTK_ToggleFastMode(on) E.mtk_fast = on end
+    function PW:_MTK_SetSwipeAnimations() end
+    function PW:_MTK_SetSwipeDirection() end
     return PW
 end
 
