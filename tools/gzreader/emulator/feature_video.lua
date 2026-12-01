@@ -31,6 +31,13 @@ end
 local function centre(d) return { d.x + math.floor(d.w / 2), d.y + math.floor(d.h / 2) } end
 local W, H
 local function pt(fx, fy) return { math.floor(W * fx), math.floor(H * fy) } end
+-- a tab on the tab bar along the foot, by its place (Home, Downloads, Catalog, Notes, Calendar, House…)
+local TABS = { "Home", "Downloads", "Catalog", "Notes", "Calendar", "House" }
+local function tabAt(name)
+    local n, k = #TABS, 1
+    for i, t in ipairs(TABS) do if t == name then k = i end end
+    return { math.floor(W * (k - 0.5) / n), H - 60 }
+end
 
 -- the video's words: a chapter's title card, a caption under the screen, a pause on the screen
 local chapter_list = {}
@@ -159,6 +166,8 @@ add({ fn = function(E)
         end
     end
     require("common/gz_view").set("bookshelf")
+    -- (a Scribe plays through Bluetooth: the emulator lacks its audio files, so say it can)
+    require("gzreader_touch").btAudio = function() return true end
 end, after = 20 })
 add({ fn = function()
     closeAbove()
@@ -247,7 +256,7 @@ end)
 
 chapter("shelf", "Bookshelf", "Your books as spines on a wooden shelf", function()
     caption("Downloads shows your books as spines on a shelf: audiobooks stand as a cassette walkman, music as a CD player")
-    step(function(E) E.tap("Downloads") end, 10)
+    step(function(E) E.tap(tabAt("Downloads")) end, 12)
     hold(4)
     caption("The bookshelf's theme: the wood, and ornaments on the shelves' free ends")
     step(function() require("gzreader_shelftheme").openSettings() end, 10)
@@ -260,17 +269,13 @@ chapter("catalog", "Catalog", "Browse your book server, download, or ask for a b
     step(function() plugin():onShowGrimmoryLibrary() end, 16)
     hold(4)
     caption("A book's page: its cover, what it's about, and a tap to download it")
-    step(function(E)
-        local b = require("gzreader_browser").current
-        local m = b and b.menu
-        local it = m and m.item_table
-        for _i, row in ipairs(it or {}) do
-            if row.gz_book or row.book then E.row = row; break end
-        end
-        pcall(function() require("gzreader_bookpage").show(b, E.row and (E.row.gz_book or E.row.book)) end)
-    end, 10)
+    step(function(E) E.tap({ math.floor(W * 0.10), math.floor(H * 0.52) }) end, 12)
     hold(4)
-    step(function() local t = top(); if t and t.name ~= "home" and t ~= fm() and t ~= (require("gzreader_browser").current or {}).menu then UIM():close(t) end end, 4)
+    step(function()
+        local t = top()
+        local b = require("gzreader_browser").current
+        if t and t.name ~= "home" and t ~= fm() and not (b and t == b.menu) then UIM():close(t) end
+    end, 5)
     caption("Genres, authors, series and collections are a tap away")
     step(function() local b = require("gzreader_browser").current; if b then pcall(function() b:openSection("books") end) end end, 6)
     caption("Requests: the order desk. Ask for a book your server doesn't have, and see how each request is getting on")
