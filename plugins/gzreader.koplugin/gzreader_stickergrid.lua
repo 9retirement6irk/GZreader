@@ -2,8 +2,8 @@
 The Stickers tool's picker (gzreader_stickers.lua): a window over the drawing,
 as the Paper window is (gzreader_drawpages.lua's PaperList: the same sheet,
 shadow, tape and index tabs, drawn by its own code). A tab for each of
-GZreader's built-in packs (Whimsy, Neon dream, Planner), then Kid Pix when
-your Memos has the fork's stickers: its category's name opens the list of
+GZreader's built-in packs (Whimsy, Neon dream, Planner), then Kid Pix only when
+your Memos has the fork's stickers (upstream Memos doesn't): its category's name opens the list of
 categories, and a category's pictures are fetched the first time it's opened,
 then kept. A tap on a sticker picks it (the window closes); a tap outside,
 or Cancel, closes it.
@@ -54,15 +54,16 @@ Grid.LOOKS = {
     kidpix = { tint = { 0xE3, 0xF1, 0xFF }, edge = { 0x2F, 0x80, 0xED } },
 }
 
---- The window's tabs: a built-in pack each, then Kid Pix when the Memos server
---- (or a list fetched before) has the fork's stickers.
-function Grid.tabsFor(plugin, index)
+--- The window's tabs: a built-in pack each, then Kid Pix only when the Memos
+--- server GZreader is signed in to has the fork's stickers (Stickers.kidpix:
+--- upstream Memos has none, so no tab there).
+function Grid.tabsFor(plugin)
     local tabs = {}
     for _i, c in ipairs(Stickers.builtin()) do
         local look = Grid.LOOKS[c.slug] or {}
         tabs[#tabs + 1] = { id = c.slug, label = c.name, cat = c, tint = look.tint, edge = look.edge }
     end
-    if index or Stickers.server(plugin) then
+    if Stickers.kidpix(plugin) == true then
         local look = Grid.LOOKS.kidpix
         tabs[#tabs + 1] = { id = Grid.KIDPIX, label = _("Kid Pix"), tint = look.tint, edge = look.edge }
     end
@@ -98,7 +99,7 @@ function Grid:init()
     local win = Pages.popupRect(full_w, full_h)
     self.win, self.window = win, true
     self.colour = self:colourOn()
-    self.tabs = self.tabs or Grid.tabsFor(self.plugin, self.index)
+    self.tabs = self.tabs or Grid.tabsFor(self.plugin)
     local tab
     for _i, t in ipairs(self.tabs) do if t.id == self.tab then tab = t end end
     tab = tab or self.tabs[1]
@@ -288,7 +289,8 @@ end
 function Grid.show(plugin, opts)
     opts = opts or {}
     local last = G_reader_settings and G_reader_settings:readSetting("gzreader_drawing_sticker_category")
-    local index = Stickers.index()
+    local kidpix = Stickers.kidpix(plugin) == true
+    local index = kidpix and Stickers.index() or nil
     local grid = Grid:new{ plugin = plugin, index = index, on_pick = opts.on_pick,
         tab = (type(last) == "string" and last:sub(1, 3) == "gz-") and last or nil }
     UIManager:show(grid)
@@ -298,6 +300,13 @@ function Grid.show(plugin, opts)
             if c.slug == last then grid.tab = Grid.KIDPIX; grid:showCategory(c) end
         end
     end
+    -- (not known yet whether this Memos has Kid Pix stickers: asked now; its tab joins the window if it does)
+    Stickers.probe(plugin, function(has)
+        if has and UIManager:isWidgetShown(grid) then
+            grid.tabs = nil
+            grid:rebuild()
+        end
+    end)
     return grid
 end
 

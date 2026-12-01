@@ -29,6 +29,7 @@ add({ fn = function(E)
     p.store.memos = { server = os.getenv("GZ_STICKER_SERVER") or "http://127.0.0.1:18090", token = "memos-test-token", prefix = "/api/v1", user = "Will" }
     G_reader_settings:delSetting("gzreader_drawing_sticker")
     G_reader_settings:delSetting("gzreader_drawing_sticker_category")
+    G_reader_settings:delSetting("gzreader_kidpix") -- (not known yet whether this Memos has Kid Pix: asked when the window opens)
     os.execute("rm -rf '" .. require("gzreader_stickers").dir() .. "'")
     require("gzreader_drawscreen").show{ title = "Stickers", plugin = p, on_done = function() end, on_cancel = function() end }
 end, after = 4 })
@@ -43,7 +44,7 @@ add({ fn = function(E)
     local ids = {}
     for _i, t in ipairs(g and g.tabs or {}) do ids[#ids + 1] = t.id end
     check(g and g.win and g.tab == "gz-whimsy" and #g.cells == 21 and table.concat(ids, ",") == "gz-whimsy,gz-neon-dream,gz-planner,kidpix",
-        "no sticker chosen yet: the picker, a window, on Whimsy (21); tabs Whimsy, Neon dream, Planner, Kid Pix (" .. table.concat(ids, ",") .. ")")
+        "no sticker chosen yet: the picker, a window, on Whimsy (21); tabs Whimsy, Neon dream, Planner, and Kid Pix once Memos said it has it (" .. table.concat(ids, ",") .. ")")
     local blank = 0
     for _i, c in ipairs(g and g.cells or {}) do if not g:thumb(c.item, g.cell - 2 * require("device").screen:scaleBySize(8)) then blank = blank + 1 end end
     check(blank == 0, "…every built-in sticker drawn by the Kindle's SVG reader (" .. blank .. " not)")

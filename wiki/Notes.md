@@ -37,7 +37,7 @@ On touch and pen Kindles, tap **Draw** (or **✎** in a note) for a page to draw
 - **Paper**: ruled, dot grid, graph, Cornell, music and more, including the Scribe's own papers.
 - **Pages**, undo and redo, and pinch to zoom.
 - **Lasso** to move, resize or **Tidy** handwriting, or turn it **To text**.
-- **Stickers**: the Stickers tool opens a window of stickers to put on the page: three packs built in (Whimsy, Neon dream and Planner, in colour on colour screens), and the Memos fork's Kid Pix stickers when your Memos has them. Tap one, then tap the page; tap the tool again for Small, Medium or Large.
+- **Stickers**: the Stickers tool opens a window of stickers to put on the page: three packs built in (Whimsy, Neon dream and Planner, in colour on colour screens), and a Kid Pix tab only when your Memos has Kid Pix stickers (the Memos fork does; upstream Memos doesn't, so the tab isn't shown there). Tap one, then tap the page; tap the tool again for Small, Medium or Large.
 - On the Scribe, the pen's pressure counts, its button erases, and your hand can rest on the screen.
 
 Drawings go to Memos as Memos' own drawings, and drawings made in Memos open on the device.

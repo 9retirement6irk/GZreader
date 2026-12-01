@@ -9,6 +9,7 @@ return {
     {
         version = "next",
         changes = {
+            { short = "Stickers: Kid Pix only when your Memos has it", text = "The Stickers window shows its Kid Pix tab only when the Memos server you're signed in to has Kid Pix stickers (the Memos fork). With upstream Memos, or no Memos, the tab isn't there. GZreader asks the server once, in the background, when the window opens." },
             { short = "Drawing: stickers in a window, with three built-in packs (Whimsy, Neon dream, Planner)", text = "The Stickers tool opens a window over the drawing, as the Paper window does, with a tab for each of GZreader's own sticker packs: Whimsy (21 cute ones: a smiling sun, rainbow, cupcake, mushroom, whale…), Neon dream (15 in '90s neon rainbow colours: a glitter heart, mixtape, roller skate, disco ball…) and Planner (17 for planners: a done badge, gold star, pin, clock, birthday cake…). They're built in, so they work without Wi-Fi or Memos, in colour on colour screens. The Kid Pix stickers from your Memos are the last tab when your Memos has them." },
         },
     },
