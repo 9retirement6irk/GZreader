@@ -3,7 +3,7 @@ The **device hub** is a small server you run yourself, for a household with seve
 - see every device: its name, when it was last seen, its model, version and battery;
 - keep each person's **sign-ins** (books, notes, photos, music, recipes, house, calendars, AI) in one place, so every device signs in by itself;
 - keep the **daily paper** and the **game board** the same on all of a person's devices;
-- play **Bingo**, **Mancala** and **Word Tiles** with the other people in the household;
+- play **Bingo**, **Mosaic**, **Mancala** and **Word Tiles** with the other people in the household;
 - turn on automatic updates for each device.
 
 It's optional: GZreader works the same without one. Kindles without Wi‑Fi (the Kindle 2 and DX) can't join.
@@ -70,11 +70,59 @@ If sign-in fails, the page gives the provider's reason. Usually the client secre
 
 ## The hub's page
 
-Two tabs at the top, **Users** and **Games**, then the **padlock** (managers) and Sign out. The page is dressed like a reading nook, as the GZreader website is: your services are notes pinned on a cork board, everyone else is a library card, a person's page is a card file with a notepad, and the padlock is a brass one. It follows your computer's dark mode.
+Three tabs at the top, **Users**, **Games** and **Activity**, then the **padlock** (managers) and Sign out. The page is dressed like a reading nook, as the GZreader website is: your services are notes pinned on a cork board, everyone else is a library card, a person's page is a card file with a notepad, and the padlock is a brass one. It follows your computer's dark mode.
 
 - **Users** has a card for each person. Yours shows your Kindles (green dot: has its key; orange: waiting; grey: hasn't sent one) and a tile for each service: ✓ kept at the hub, + not set.
 - Tap a card or a tile for that person's page: **Kindles**, the services, **Daily paper** and **Account** down the side.
 - The **padlock** locks and unlocks the sign-ins. Tap it for the passphrase (or **Lock**), every Kindle and whether it has its key, and **Look for new Kindles**. It stays unlocked while you move around; saving a form locks it again.
+
+## How each Kindle is
+
+Each Kindle's card (a person's page → **Kindles**) shows how it was at its last check-in: battery and storage as bars, free memory, its firmware, how long it's been on, and the **last warning or error** in its GZreader log (tap to read it). The log line is the same one in the Kindle's own log, already without passwords, tokens or Wi-Fi names, cut to 200 characters.
+
+A card is marked when it wants a look: **low battery** (15% or less, not charging), **nearly full** (less than 200 MB free) and **not seen for** three days or more. The marks show on the Users page's Kindle rows too.
+
+## Asking a Kindle to do something
+
+Under each Kindle's card, **Ask it to**: **Install update**, **Restart GZreader** or **Take sign-ins again**. The Kindle does it after its next check-in, which happens when its Wi-Fi comes on (and at most every half hour while it's on), so it can take a while for a Kindle that's asleep.
+
+- An update or a restart never interrupts: it waits until Home (or the Downloads tab) is on screen, as installing updates automatically does. An update also waits for downloads and playing to finish and for some battery. **Install update** works even when automatic updates are off for that Kindle.
+- The card lists the last few actions: waiting for its next check-in (with **Take back**), sent to it, done (with what the Kindle said, "already up to date (2026.11.30)", say), or didn't work. Each is in the Activity log too.
+- Pressing a button twice asks once.
+
+## Backups of each Kindle
+
+A Kindle can back itself up to the hub: **GZreader's settings and game progress, KOReader's settings, your reading statistics and the vocabulary builder**. Not your notes, drawings or highlights (Memos, the drawing service and BookOrbit or Grimmory keep those), and not the Kindle's sign-ins or its place on the hub.
+
+- **How often:** on the Kindle's card, **Back up to the hub**: Off, Every day or Every week (or on the Kindle: Settings → Accounts and services → Device hub → Backups). It's made after a check-in once the last one is that old, and only when no book is open.
+- **Now:** **Back up now** under the card (done after its next check-in), or **Back up now** on the Kindle.
+- **Sealed:** it's sealed on the Kindle with that person's key before it leaves, like their sign-ins: the hub keeps it but can't open it, and only that person's Kindles can take it. So a Kindle needs its key (unlock the padlock once) before it can back up.
+- **Taking one:** on a Kindle, Device hub → Backups → **Take a backup…**, pick one of your Kindles' backups. GZreader's settings and game progress, the reading statistics and the vocabulary builder are replaced by the backup's; KOReader's settings too when it's the same model (from another model only GZreader's own, so the screen and light stay this Kindle's). The Kindle keeps its own sign-ins and its place on the hub, and GZreader restarts. The replaced statistics are kept beside the new ones (`statistics.sqlite3.before-backup`).
+- **Kept:** the last 5 of each Kindle (`HUB_BACKUPS_KEEP`), also after the Kindle is removed (so a new one can take its backup), until you delete them under the person's Kindles. They go when the person is removed. Backups are files in the hub's `/data/backups`.
+- **Size:** a backup bigger than the Kindle's free memory allows leaves the reading statistics out and says so. The hub takes up to 64 MB (`HUB_BACKUP_MAX_MB`).
+
+## Backing up the hub itself
+
+The hub copies its own database **each night at 03:00 UTC** into its `/data/backups/hub` folder and keeps the **last 7**. A manager sees them on the **Users** page under everyone's cards (**This hub's database**), can **Download** one to keep somewhere else, and can **Make a copy now** (before updating the hub, say).
+
+- A copy holds the accounts (passwords only as hashes), the Kindles, the sealed sign-ins and feeds, the game server's games and the activity log. Kindle backups are separate files in `/data/backups`.
+- To change when or how many: `HUB_DB_BACKUP_HOUR` (0–23, UTC, or `off`) and `HUB_DB_BACKUPS_KEEP`.
+- Copies are made with SQLite's own backup, so they're whole even while the hub is busy, and each is checked before it's kept.
+- Downloading one is a line in the Activity log.
+
+**To put one back:** stop the hub's container, copy the file over `data/hub.sqlite3` (and delete `hub.sqlite3-wal` and `hub.sqlite3-shm` beside it if they're there), then start it again. Kindles keep working with it: their tokens and keys are in the copy. A Kindle that joined after the copy was made has to join again.
+
+Backing up the whole `/data` folder (with your usual backups of the Proxmox host or VM) also keeps the Kindle backups and the copies.
+
+## Activity: what happened on the hub
+
+The **Activity** tab lists what happened, newest first: sign-ins (and failed ones), people added, renamed or removed, passwords set, Kindles joining, leaving, renamed or moved, keys handed to Kindles, and sign-ins saved or removed at the hub or sent from a Kindle. Lines worth a look (a failed sign-in, a Kindle joining, a key handed over, someone made a manager) are marked in red.
+
+- A manager sees everyone's, with the address each came from, and can show one person's. Everyone else sees only what was done by them or to their account and Kindles.
+- It never holds a password, a code, a token or what's in a sign-in: names, Kindle names and service names only. A user name typed at the sign-in page is kept only when it's someone's, so a password typed into the wrong box stays out.
+- Failed sign-ins and wrong codes are kept to 30 lines in ten minutes, so a stranger can't fill it.
+- Lines are kept a year. To keep them longer or shorter, set `HUB_ACTIVITY_DAYS` (in days, a week at least).
+- Behind a reverse proxy, the address is the one your proxy puts last in `X-Forwarded-For` (Caddy and nginx do), believed only when the request came from a private address.
 
 ## People: the household
 
@@ -99,13 +147,19 @@ A person's page keeps their sign-ins (unlock the padlock first): Books (Grimmory
 
 **The hub can't read them.** They're locked in your browser with a **vault passphrase** you choose the first time. If you lose it, nobody can open them, not even the hub: you'd enter the sign-ins again.
 
+- **Unlock with a passkey** instead of typing the passphrase: unlock once with the passphrase, then in the padlock under **Your passkeys** name it (for example "Will's phone") and press **Add a passkey**. Your browser asks for your phone, computer or security key. From then on the padlock has **Unlock with a passkey**.
+  - The hub still can't read anything. Your passkey works out a secret on its own device that never reaches the hub, and that secret unlocks the vault in your browser.
+  - Each manager has their own passkeys (up to 10). Remove one with its **×**: the passphrase and your other passkeys still work.
+  - Keep the passphrase somewhere safe. It's what opens the vault if every passkey is lost.
+  - The passkey's device has to support this (PRF): recent iPhones, Android phones, Windows Hello, password managers such as 1Password or Bitwarden, and newer YubiKeys do. If yours doesn't, the hub says so and nothing is added.
+  - Single sign-on can't unlock the vault. The hub sees the sign-in, so whatever it unlocked, the hub could unlock too.
 - **Plex**: press **Sign in with Plex** and sign in in the window that opens.
 - **A new device** gets its key only when you hand it over: unlock the padlock, press **Give it the key…** next to the Kindle, and check that the key name shown matches the one on the Kindle (Settings → Accounts and services → Device hub → This device's key). Only then press **It says …**. If it doesn't match, someone else may have used that Kindle's code: press **No: don't** and remove that Kindle. Until it has its key, a device has nothing to open; **Check in now** on it tells you.
 - **A Kindle lost, or in someone else's hands?** Remove it under the person's **Kindles**, then on their **Account** press **Make a new key…**. Everything of theirs is locked again under a new key in your browser, and each of their Kindles needs the key again (handed over as above). The lost Kindle can't open anything kept from then on. It still has what it had already taken, so change that person's passwords on the services too.
 - **Already signed in on a device?** Settings → Accounts and services → Device hub → **Send sign-ins to the hub** sends them to the hub, locked. (Grimmory passwords can't be sent: type that one on the hub.)
 - A service the hub signed in says **Managed by hub** on the device. Change it at the hub, or turn off **Sign-ins from the hub** on the device.
 
-The page needs HTTPS. Each device's key has a short name (like `16C0-6010`) shown on the hub and on the device: if they match, it's the right device.
+The page needs HTTPS (passkeys too, and the hub's address must be a name, not a bare IP address). Passkeys belong to that address: if the hub moves to another one, add them again. Each device's key has a short name (like `16C0-6010`) shown on the hub and on the device: if they match, it's the right device.
 
 ## The daily paper and the game board, the same everywhere
 
@@ -118,7 +172,25 @@ Each device brings its changes when it checks in and takes the others'. If you p
 
 ## Games with each other
 
-People on the same hub can play [Bingo, Mancala and Word Tiles](Game-Board#playing-with-people-on-your-hub) together, each on their own device. The game's rules are on the devices; the hub keeps who's playing, the moves in order, and the luck: it shuffles and draws Bingo's balls and Word Tiles' tiles, so no device knows them in advance, and nobody's device is told anyone else's tiles. Finished games drop off the list after a while.
+People on the same hub can play [Bingo, Mosaic, Mancala and Word Tiles](Game-Board#playing-with-people-on-your-hub) together, each on their own device. The game's rules are on the devices; the hub keeps who's playing, the moves in order, and the luck: it shuffles and draws Bingo's balls and Word Tiles' tiles and deals Mosaic's trays, so no device knows them in advance, and nobody's device is told anyone else's tiles. Finished games drop off the list after a while.
+
+### The Games tab
+
+- **Your games, by what they want:** **Your turn** first, then **Open rooms** anyone can join, games **Going on**, and those **Finished lately**. Each card shows its players, the scores the Kindles last sent (★ the winner), whose turn it is and when it last moved. A manager sees every game in the household.
+- **Lately:** what happened in your games, in words: "Ball 46 called.", "Maya played 3 tiles.", "Sam joined.", "Will passed."
+- **A game's page** (tap its card): its players and what happened in it. For the game's maker or a manager, **Room and settings**:
+  - **Close the room to new players**, or **Open the room to anyone**. People asked can still come.
+  - **Seconds between balls** (Bingo, 3 to 120), changed while it's playing: the hub calls at the new pace at once, and the Kindles say so.
+  - **Turn limit** in days (games with turns).
+  - **Seats**: at least those taken.
+  - **Close the game**: it's over for everyone, with nobody winning; the Kindles say it was closed on the hub.
+- **Game settings** (managers), for the whole household:
+  - **Played online**: which games can be started on the hub. A Kindle asking for one that's off is told a manager turned it off.
+  - **Bingo's seconds between balls** in new rooms.
+  - **A turn limit** for new games with turns.
+
+  Games going on keep theirs; change one on its own page.
+- Each change is in the Activity log.
 
 ## Stickers: the packs Kindles download
 
@@ -151,9 +223,11 @@ Managers have a **Wallpapers** page (the tab beside Papers), which works like th
 ## What the hub keeps
 
 - Accounts (a password only as a hash) and the household.
-- Each device's name, model, version, battery, last check-in, and which services it's connected to (never a password or token).
+- Each device's name, model, version, battery, last check-in, storage, memory, firmware, the last warning in its log, and which services it's connected to (never a password or token).
 - Sign-ins and your own feeds, only locked: the hub can't open them.
 - Each person's game board and paper settings, and the games people are playing together.
 - The sticker packs and their pictures.
+- The activity log (a year of it).
+- Each Kindle's last few backups, sealed (in `/data/backups`), and nightly copies of the hub's own database (in `/data/backups/hub`).
 
 Back up the `/data` folder.
