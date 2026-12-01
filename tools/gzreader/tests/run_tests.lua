@@ -15887,10 +15887,11 @@ print("Calendar tab")
     check(Cal.periodLabel(plugin):match("%d%d%d%d$"), "month label: " .. Cal.periodLabel(plugin))
     ;(function()
         local ci = Cal.settingsItems(plugin)
-        check(#ci == 8 and ci[1].text_func():match("^CalDAV account") and ci[2].text_func():match("^Calendar links")
-                and ci[4].text_func():match("^Holidays") and ci[8].text_func():match("^Storage used") and type(ci[8].callback) == "function" and not ci[8].sub_item_table_func
-                and ci[7].separator == true,
-            "Settings → Accounts and services → Calendar: the CalDAV account first, links, calendars, holidays, layout, week start, range, then storage (a link)")
+        check(#ci == 9 and ci[1].text_func():match("^CalDAV account") and ci[2].text_func():match("^Calendar links")
+                and ci[4].text_func():match("^Holidays") and ci[5].text == "Notes on their days" and type(ci[5].checked_func) == "function"
+                and ci[9].text_func():match("^Storage used") and type(ci[9].callback) == "function" and not ci[9].sub_item_table_func
+                and ci[8].separator == true,
+            "Settings → Accounts and services → Calendar: the CalDAV account first, links, calendars, holidays, notes on their days, layout, week start, range, then storage (a link)")
         local sr = Cal.storageItems(plugin)
         check(#sr == 3 and sr[3].text == "Free up space: remove kept events", "Calendar's storage rows (General → Storage → Calendar): events kept, last synced, Free up space")
     end)()
