@@ -2860,7 +2860,11 @@ print("Catalog: not signed in to Grimmory (it opens all the same)")
         "Books, not signed in: the shelves empty, the slip says to sign in, the Grimmory card " .. idsOf(items) .. " / " .. tostring(items[2].mandatory))
     local saved_user = plugin.store.username
     plugin.store.username = nil
-    check(Browser.grimmoryItem(b, "grimmory").mandatory == "not signed in", "…never signed in: \"not signed in\"")
+    local never = Browser.grimmoryItem(b, "grimmory")
+    local never_slip = b:rootItems()[1]
+    check(never.text == "Connect your book server" and never.mandatory == "BookOrbit or Grimmory"
+        and never_slip.text == "Connect your book server to browse the catalog",
+        "…no book server set up yet: the card and the slip say Connect your book server (no server named) (" .. tostring(never.text) .. ")")
     plugin.store.username = saved_user
     b.section = "audiobooks"
     items = b:rootItems()
