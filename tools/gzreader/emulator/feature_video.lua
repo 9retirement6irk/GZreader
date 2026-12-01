@@ -357,7 +357,16 @@ chapter("notes", "Notes", "Your Memos notes, typed or written by hand", function
     for _i, chunk in ipairs({ "Weekend ", "market: ", "plums, ", "bread, ", "flowers" }) do
         step(function(E) local r = E.ed and E.ed.rich_input; if r then r:addChars(chunk) end end, 1.5)
     end
-    step(function(E) local r = E.ed and E.ed.rich_input; if r then r:addChars("\n/") end end, 4)
+    step(function(E)
+        local r = E.ed and E.ed.rich_input
+        if not r then return end
+        r:addChars("\n")
+        -- (the keyboard's own / key: the blocks list opens under the line)
+        local kb = r.keyboard
+        for _r, row in ipairs(kb and kb.layout or {}) do
+            for _c, k in ipairs(row) do if k.label == "/" and k.callback then k.callback(); return end end
+        end
+    end, 4)
     caption("/ on a new line lists Memos' blocks: headings, lists, checklists, quotes")
     hold(4)
     step(function() closeAbove() end, 4)
@@ -393,11 +402,11 @@ chapter("drawing", "Drawing", "Write and draw with the Scribe's pen", function()
         local l = find("gz_paperlist")
         if l then
             local idx
-            for i, paper in ipairs(l.papers or {}) do if paper.id == "dots" or paper.id == "dotted" then idx = i end end
+            for i, paper in ipairs(l.papers or {}) do if paper.id == "dots" then idx = i end end
             l:tapped(idx or l:chosenIndex())
         end
     end, 3)
-    step(function() local l = find("gz_paperlist"); if l then l:pick() end end, 8)
+    step(function() local l = find("gz_paperlist"); if l then l:pick(l:chosenIndex()) end end, 8)
     caption("The pen: press lightly for a thin line, harder for a thicker one")
     step(function(E) E.pen(wave(0.30, 0.18, 0.82, function(f) return 300 + math.floor(3800 * f) end), 1.2) end, 4)
     hold(2)
@@ -466,7 +475,7 @@ chapter("papers", "Paper and Planners", "Templates for every kind of page", func
     end, 8)
     hold(4)
     caption("Planner books: a year, a day, goals or a budget as linked pages, in colour")
-    step(function(E) if E.list then pcall(function() E.list:setGroup("Books") end) end end, 6)
+    step(function(E) if E.list then pcall(function() E.list:setTab("plan"); E.list:setGroup("Books") end) end end, 6)
     hold(4)
     caption("And about a hundred single pages: plans, trackers, money, health and fun")
     step(function(E) if E.list then pcall(function() E.list:setTab("plan") end) end end, 6)
