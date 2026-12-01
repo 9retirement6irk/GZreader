@@ -491,8 +491,8 @@ function DrawScreen:noteMemory(i, first, read_s, draw_s)
     if kb > d.mem_max then d.mem_max = kb end
     d.pages = d.pages + 1
     if d.pages > DrawScreen.DIAG_PAGES then return end
-    Log.info(string.format("drawing: page %d of %d shown%s%s, Lua memory %d KB%s", i, #(self.pages or {}), first and " (opening)" or "",
-        read_s and string.format(", read in %.0f ms, drawn in %.0f ms", read_s * 1000, (draw_s or 0) * 1000) or "", kb,
+    Log.info(string.format("drawing: page %d of %d shown%s, Lua memory %d KB%s%s", i, #(self.pages or {}), first and " (opening)" or "", kb,
+        read_s and string.format(", read in %.0f ms, drawn in %.0f ms", read_s * 1000, (draw_s or 0) * 1000) or "",
         d.pages == DrawScreen.DIAG_PAGES and " (no more of these lines this time)" or ""))
 end
 

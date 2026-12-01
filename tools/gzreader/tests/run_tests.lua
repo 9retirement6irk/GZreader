@@ -14703,7 +14703,7 @@ print("Notes (Memos v0.31)")
             local dsrcm = io.open(PLUGIN .. "/gzreader_drawscreen.lua"):read("*a")
             check(not dsrcm:find('collectgarbage("collect")', 1, true)
                 and dsrcm:find("if t0 then self:noteRedraw(DrawScreen.clock() - t0, #list) end", 1, true) ~= nil
-                and dsrcm:find("if Log.enabled then self:noteMemory(i, first) end", 1, true) ~= nil
+                and dsrcm:find("if Log.enabled then self:noteMemory(i, first, t0 and (t1 - t0), t1 and (DrawScreen.clock() - t1)) end", 1, true) ~= nil
                 and dsrcm:find("if st and Log.enabled then Log.info(PenMode.waitSummary(st)) end", 1, true) ~= nil
                 and dsrcm:find("if self._diag and Log.enabled then Log.info(self:diagSummary()) end", 1, true) ~= nil
                 and dsrcm:find('if self._settle then require("gzreader_penmode").settled() end', 1, true) ~= nil,
