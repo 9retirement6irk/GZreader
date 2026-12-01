@@ -980,6 +980,14 @@ local function ensure_home_cfg()
 end
 
 local function resolve_rows(dcfg)
+    -- GZreader: Home as a desk (gzreader_desk.lua): the one thing on the page
+    do
+        local ok_desk, Desk = pcall(require, "gzreader_desk")
+        if ok_desk and type(Desk) == "table" and Desk.enabled() then
+            return { { id = Desk.ID, label = "Desk", size = "xl", build = Desk.build,
+                _home_units = Registry.CAPACITY_UNITS } }
+        end
+    end
     local rows_cfg = dcfg.rows or {}
     local order = rows_cfg.order or DEFAULT_ROW_ORDER
     local enabled = rows_cfg.enabled or {}

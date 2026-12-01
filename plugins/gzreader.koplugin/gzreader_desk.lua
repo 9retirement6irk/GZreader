@@ -1,0 +1,613 @@
+--[[
+Home as a desk (Settings → Home and tabs → Home → Home as a desk; off unless
+you turn it on).
+
+The shelf Home shows your books; the desk shows your day: the book you're
+reading lies open on it, with today's paper, a pen tray (Quick note, Draw,
+Journal), your latest sticky notes, a desk calendar, the game board, the
+recipe box, the house's thermostat and a short shelf of books. Each is
+something to tap (or reach with the 5-way, or its letter) and opens what it
+is. A thing whose service isn't set up isn't on the desk; the rest close up.
+
+- Desk.things(plugin, ctx): what's on the desk, with what each says and opens.
+- Desk.layout(ids, w, h, s): where each goes (pure: tested in run_tests.lua).
+- Desk.Page: the drawing. One of Home's rows (ZenOS's home_page.lua builds it
+  as its only row when the setting is on: resolve_rows), so Home's own
+  status bar, 5-way, letters and tab bar are as on the shelf Home.
+
+In colour on a colour screen (a wooden desk, the notes' pad colours, the
+calendar's red top); greys everywhere else. Nothing here is fetched: every
+thing is drawn from what's already kept on the device.
+]]
+local Blitbuffer = require("ffi/blitbuffer")
+local Device = require("device")
+local Font = require("ui/font")
+local Geom = require("ui/geometry")
+local GestureRange = require("ui/gesturerange")
+local InputContainer = require("ui/widget/container/inputcontainer")
+local Log = require("gzreader_log")
+local _ = require("gettext")
+local T = require("ffi/util").template
+
+local Screen = Device.screen
+local function S(px) return Screen:scaleBySize(px) end
+
+local Desk = {
+    ID = "gz_desk",
+    SETTING = "gzreader_home_desk",
+    NOTES = 3,          -- sticky notes on the desk
+    EVENTS = 2,         -- events on the calendar's page
+    -- how tall each band of the desk is, of what's there (Desk.layout)
+    BANDS = {
+        { id = "top", weight = 30, min = 150 },     -- the open book, the paper
+        { id = "tray", weight = 9, min = 50 },      -- Quick note, Draw, Journal
+        { id = "notes", weight = 21, min = 110 },   -- sticky notes, the calendar
+        { id = "things", weight = 19, min = 100 },  -- game board, recipe box, house
+        { id = "shelf", weight = 13, min = 70 },    -- a short shelf, All books
+    },
+    -- a colour screen's colours; a grey screen's shade of each (0 white … 1 black)
+    PAL = {
+        desk = { "#d9b98a", 0.14 }, grain = { "#c9a674", 0.20 }, edge = { "#6e4d27", 0.65 },
+        page = { "#fbfaf5", 0.0 }, ribbon = { "#b3261e", 0.75 }, shadow = { "#a98a5c", 0.32 },
+        tray = { "#5a4022", 0.7 }, quick = { "#fbf0b8", 0.04 }, draw = { "#d5e2f3", 0.04 }, journal = { "#f6d3cb", 0.04 },
+        note1 = { "#fbf0b8", 0.08 }, note2 = { "#cfe3d4", 0.0 }, note3 = { "#d5e2f3", 0.12 },
+        cal_top = { "#b3261e", 0.9 }, felt = { "#1f6f4f", 0.6 }, tile = { "#f3e3c2", 0.05 },
+        card = { "#fbf8f0", 0.02 }, rule = { "#c0392b", 0.5 }, dial = { "#d9772b", 0.55 },
+        spines = { { "#2c4a7a", 0.75 }, { "#8c2f2a", 0.55 }, { "#2f6b4a", 0.65 }, { "#c9b27c", 0.25 }, { "#1f6f78", 0.6 },
+            { "#b5632d", 0.45 }, { "#5a5a5a", 0.7 }, { "#6d4f8c", 0.6 }, { "#a8431f", 0.5 } },
+    },
+}
+
+function Desk.enabled()
+    local gs = rawget(_G, "G_reader_settings")
+    return gs ~= nil and gs:isTrue(Desk.SETTING)
+end
+
+--- Home as a desk, on or off; Home is drawn again.
+function Desk.set(on)
+    local gs = rawget(_G, "G_reader_settings")
+    if not gs then return false end
+    if on then gs:makeTrue(Desk.SETTING) else gs:makeFalse(Desk.SETTING) end
+    Log.info("home: as a desk", on and "on" or "off")
+    pcall(function()
+        local Home = require("modules/filebrowser/patches/home_page")
+        if Home.closeAll then Home.closeAll() end
+        local open = rawget(_G, "__ZEN_UI_NAVBAR_OPEN_TAB")
+        if open then open("home") end
+    end)
+    return on == true
+end
+
+--- Settings → Home and tabs → Home: the tick.
+function Desk.settingsItem()
+    return {
+        text = _("Home as a desk"),
+        help_text = _("Home shows a desk with your day on it: the book you're reading lying open, today's paper, a pen tray for a quick note, a drawing or a journal entry, your latest notes, a calendar, the game board, the recipe box and the house. Tap one to open it. Things you haven't set up aren't on the desk. Untick to go back to the shelves."),
+        checked_func = Desk.enabled,
+        callback = function() Desk.set(not Desk.enabled()) end,
+    }
+end
+
+---------------------------------------------------------------- what's on the desk
+
+local function plugin_of()
+    local ok, FM = pcall(require, "apps/filemanager/filemanager")
+    return ok and FM.instance and FM.instance.gzreader or nil
+end
+
+local function try(fn, ...)
+    local ok, a = pcall(fn, ...)
+    if ok then return a end
+    Log.warn("home desk:", tostring(a))
+    return nil
+end
+
+--- A book's place as "38%" (from 0.38, or 38).
+function Desk.percent(v)
+    v = tonumber(v)
+    if not v then return nil end
+    if v <= 1 then v = v * 100 end
+    return math.floor(math.max(0, math.min(100, v)) + 0.5) .. "%"
+end
+
+--- The first words of a note for its sticky: its text without Markdown marks or its tags-only lines.
+function Desk.noteText(m)
+    local Sticky = require("gzreader_sticky")
+    local out = {}
+    for line in tostring(m.content or ""):gmatch("[^\n]+") do
+        if not Sticky.tagsOnly(line) and not line:match("^%s*!%[") then
+            local plain = Sticky.plain(line):gsub("^%s*#+%s*", ""):gsub("^%s*[%-%*] %[[ xX]%]%s*", ""):gsub("^%s+", "")
+            if plain ~= "" then out[#out + 1] = plain end
+        end
+        if #out >= 4 then break end
+    end
+    return table.concat(out, " ")
+end
+
+--- What's on the desk: { { id, … what it says …, open = function }, … }, in the order
+--- of the desk's places. `plugin`: GZreader; `ctx`: Home's row context (data, openBook).
+--- A thing that isn't set up, or has nothing to say, isn't in the list.
+function Desk.things(plugin, ctx)
+    local out = {}
+    local function add(t) out[#out + 1] = t end
+    local function tab(id) return function() local open = rawget(_G, "__ZEN_UI_NAVBAR_OPEN_TAB"); if open then open(id) end end end
+
+    -- the book you're reading (or a way to the books, with none yet)
+    local book = ctx and ctx.data and type(ctx.data.getFeaturedBook) == "function"
+        and try(function() return ctx.data:getFeaturedBook("recently_read", "default", true) end) or nil
+    if book and book.path then
+        add({ id = "book", title = book.title, by = book.authors, percent = Desk.percent(book.percent_finished or book.percent),
+            open = function() if ctx.openBook then ctx.openBook(book.path) end end })
+    else
+        add({ id = "book", title = _("No book open yet"), by = _("Your books are on the Downloads tab."), open = tab("books") })
+    end
+    if not plugin then
+        add({ id = "shelf", open = tab("books") })
+        return out
+    end
+
+    -- today's paper
+    local Daily = try(require, "gzreader_daily")
+    if Daily and try(Daily.enabled, plugin) then
+        local edition = try(Daily.load)
+        local front = edition and try(Daily.front, edition, 1) or {}
+        local n = edition and try(Daily.count, edition) or 0
+        add({ id = "paper", headline = front[1] and front[1].title or _("No paper yet"),
+            foot = n > 0 and T(_("%1 stories"), n) or nil,
+            open = function() require("gzreader_dailyscreen").show(plugin) end })
+    end
+
+    -- Memos: the pen tray and the latest notes
+    local Notes = try(require, "gzreader_notes")
+    local memos_on = Notes and try(function() return Notes.client(plugin):isConnected() end)
+    if memos_on then
+        add({ id = "quick", label = _("Quick note"), open = function() Notes.quickNote(plugin) end })
+        if try(Notes.canDraw, plugin) then add({ id = "draw", label = _("Draw"), open = function() Notes.draw(plugin) end }) end
+        add({ id = "journal", label = _("Journal"), open = function() Notes.journal(plugin) end })
+        local cache = try(function() return require("gzreader_memos").loadCache() end)
+        local k = 0
+        for _i, m in ipairs(cache and type(cache.notes) == "table" and cache.notes or {}) do
+            if k >= Desk.NOTES then break end
+            local words = type(m) == "table" and not m.archived and not m.parent and Desk.noteText(m) or ""
+            if words ~= "" then
+                k = k + 1
+                add({ id = "note" .. k, text = words, open = function() Notes.showNote(plugin, m) end })
+            end
+        end
+        if k == 0 then add({ id = "note1", text = _("Your notes will be here."), open = function() Notes.show(plugin) end }) end
+    end
+
+    -- the calendar
+    local Cal = try(require, "gzreader_calendar")
+    if Cal and try(Cal.hasSources, plugin) then
+        Cal.plugin = plugin
+        if not Cal.events then pcall(Cal.loadCache) end
+        local now = os.time()
+        local lines = {}
+        for _i, ev in ipairs(try(Cal.upcoming, Cal.events or {}, now, Desk.EVENTS, 2) or {}) do
+            lines[#lines + 1] = (try(Cal.cardWhen, ev, now) or "") .. "  " .. tostring(ev.title or "")
+        end
+        add({ id = "calendar", month = os.date("%B", now), day = tostring(tonumber(os.date("%d", now))), weekday = os.date("%A", now),
+            lines = lines, open = function() Cal.show(plugin) end })
+    end
+
+    -- the game board, the recipe box, the house
+    local Board = try(require, "gzreader_gameboard")
+    if Board and try(Board.enabled, plugin) then
+        add({ id = "games", label = _("Game board"), open = function() require("gzreader_gameboardscreen").show(plugin) end })
+    end
+    local Recipes = try(require, "gzreader_recipes")
+    if Recipes and try(function() return Recipes.client(plugin):isConnected() end) then
+        local list = try(function() return require("gzreader_mealie").loadList() end)
+        local n = list and (list.total or #list.items) or nil
+        add({ id = "recipes", label = _("Recipe box"), foot = n and n > 0 and T(_("%1 recipes"), n) or nil,
+            open = function() Recipes.show(plugin) end })
+    end
+    local House = try(require, "gzreader_house")
+    if House and try(function() return House.client(plugin):isConnected() end) then
+        add({ id = "house", label = _("House"), open = function() House.show(plugin) end })
+    end
+
+    add({ id = "shelf", label = _("All books"), open = tab("books") })
+    return out
+end
+
+---------------------------------------------------------------- where each goes
+
+--- Where the desk's things go on a w x h desk (pure). `ids`: the things there are
+--- (Desk.things' ids, in any order); `s`: one scaled pixel's worth (S(1); 1 in tests).
+--- → { [id] = { x, y, w, h, row, col } }: bands down the desk (Desk.BANDS), each
+--- shared by what's in it; a band with nothing in it gives its room to the others.
+function Desk.layout(ids, w, h, s)
+    s = s or 1
+    local has = {}
+    for _i, id in ipairs(ids or {}) do has[id] = true end
+    local m, gap = math.floor(12 * s), math.floor(12 * s)
+    local rows = {
+        top = {}, tray = {}, notes = {}, things = {}, shelf = {},
+    }
+    -- (who shares each band, left to right, and how much of its width each takes)
+    if has.book then rows.top[#rows.top + 1] = { "book", has.paper and 0.54 or 1 } end
+    if has.paper then rows.top[#rows.top + 1] = { "paper", has.book and 0.46 or 1 } end
+    for _i, id in ipairs({ "quick", "draw", "journal" }) do if has[id] then rows.tray[#rows.tray + 1] = { id, 1 } end end
+    for _i, id in ipairs({ "note1", "note2", "note3" }) do if has[id] then rows.notes[#rows.notes + 1] = { id, 1 } end end
+    if has.calendar then rows.notes[#rows.notes + 1] = { "calendar", 1.05 } end
+    for _i, id in ipairs({ "games", "recipes", "house" }) do if has[id] then rows.things[#rows.things + 1] = { id, 1 } end end
+    if has.shelf then rows.shelf[1] = { "shelf", 1 } end
+    local bands, total = {}, 0
+    for _i, b in ipairs(Desk.BANDS) do
+        if #rows[b.id] > 0 then
+            bands[#bands + 1] = b
+            total = total + b.weight
+        end
+    end
+    local out = {}
+    if #bands == 0 then return out end
+    local room = h - 2 * m - (#bands - 1) * gap
+    local y = m
+    for r, b in ipairs(bands) do
+        -- (the last band takes what's left, so the desk is filled to the pixel)
+        local bh = r == #bands and (h - m - y) or math.floor(room * b.weight / total)
+        local parts, sum = rows[b.id], 0
+        for _i, p in ipairs(parts) do sum = sum + p[2] end
+        local inner = w - 2 * m - (#parts - 1) * gap
+        local x = m
+        for c, p in ipairs(parts) do
+            local pw = c == #parts and (w - m - x) or math.floor(inner * p[2] / sum)
+            out[p[1]] = { x = x, y = y, w = pw, h = bh, row = r, col = c }
+            x = x + pw + gap
+        end
+        y = y + bh + gap
+    end
+    return out
+end
+
+---------------------------------------------------------------- the drawing
+
+local Page = InputContainer:extend{ w = 0, h = 0, things = nil, places = nil, menu = nil, colour = false }
+
+function Page:getSize() return Geom:new{ w = self.w, h = self.h } end
+
+--- A colour of the desk's palette, to paint with: { color, rgb } (rgb: use the RGB painters).
+function Page:ink(pal)
+    if self.colour then
+        local r, g, b = pal[1]:match("^#(%x%x)(%x%x)(%x%x)$")
+        return Blitbuffer.ColorRGB32(tonumber(r, 16), tonumber(g, 16), tonumber(b, 16), 0xFF), true
+    end
+    return pal[2] <= 0 and Blitbuffer.COLOR_WHITE or Blitbuffer.gray(pal[2]), false
+end
+
+function Page:fill(bb, x, y, w, h, pal)
+    if w <= 0 or h <= 0 then return end
+    local c, rgb = self:ink(pal)
+    if rgb then bb:paintRectRGB32(x, y, w, h, c) else bb:paintRect(x, y, w, h, c) end
+end
+
+local function frame(bb, x, y, w, h, t)
+    t = t or math.max(1, S(1))
+    bb:paintRect(x, y, w, t, Blitbuffer.COLOR_BLACK)
+    bb:paintRect(x, y + h - t, w, t, Blitbuffer.COLOR_BLACK)
+    bb:paintRect(x, y, t, h, Blitbuffer.COLOR_BLACK)
+    bb:paintRect(x + w - t, y, t, h, Blitbuffer.COLOR_BLACK)
+end
+
+--- A sheet of paper lying on the desk: its shadow, itself, a thin edge.
+function Page:sheet(bb, x, y, w, h, pal)
+    self:fill(bb, x + S(3), y + S(4), w, h, Desk.PAL.shadow)
+    self:fill(bb, x, y, w, h, pal or Desk.PAL.page)
+    frame(bb, x, y, w, h)
+end
+
+--- One line of words at (x, y), no wider than `max_w`; → its height.
+local function words(bb, str, face, x, y, max_w, opts)
+    if max_w < S(8) or not str or str == "" then return 0 end
+    opts = opts or {}
+    local TextWidget = require("ui/widget/textwidget")
+    local t = TextWidget:new{ text = str, face = face, bold = opts.bold, max_width = max_w, fgcolor = opts.color }
+    local sz = t:getSize()
+    local tx = opts.centre and (x + math.floor((max_w - sz.w) / 2)) or x
+    t:paintTo(bb, tx, y)
+    t:free()
+    return sz.h
+end
+
+--- Words wrapped in a box max_w x max_h at (x, y), cut off with an ellipsis; → its height.
+local function para(bb, str, face, x, y, max_w, max_h, bg, opts)
+    if max_w < S(20) or max_h < S(10) or not str or str == "" then return 0 end
+    opts = opts or {}
+    local TextBoxWidget = require("ui/widget/textboxwidget")
+    local t = TextBoxWidget:new{ text = str, face = face, bold = opts.bold, width = max_w, bgcolor = bg,
+        alignment = opts.centre and "center" or "left" }
+    local line = t:getLineHeight()
+    if t:getSize().h > max_h then
+        t:free()
+        local lines = math.max(1, math.floor(max_h / line))
+        t = TextBoxWidget:new{ text = str, face = face, bold = opts.bold, width = max_w, bgcolor = bg, height = lines * line,
+            height_adjust = true, height_overflow_show_ellipsis = true, alignment = opts.centre and "center" or "left" }
+    end
+    local hgt = t:getSize().h
+    t:paintTo(bb, x, y)
+    t:free()
+    return hgt
+end
+
+local function face(size, serif) return Font:getFace(serif and "infofont" or "cfont", size) end
+local function hand(size) return require("gzreader_sticky").hand(size) end
+
+function Page:paintBook(bb, x, y, w, h, t)
+    local P = Desk.PAL
+    local bg = self:ink(P.page)
+    self:sheet(bb, x, y, w, h)
+    local mid = x + math.floor(w / 2)
+    bb:paintRect(mid, y + S(2), math.max(1, S(1)), h - S(4), Blitbuffer.gray(0.45))
+    -- the ribbon down the gutter
+    self:fill(bb, mid - S(7), y - S(6), S(14), h + S(14), P.ribbon)
+    frame(bb, mid - S(7), y - S(6), S(14), h + S(14))
+    local pad = S(12)
+    local lw = math.floor(w / 2) - pad - S(12)
+    local ty = y + pad
+    ty = ty + words(bb, _("NOW READING"), face(11), x + pad, ty, lw, { color = Blitbuffer.gray(0.6) }) + S(4)
+    ty = ty + para(bb, t.title, face(20, true), x + pad, ty, lw, math.floor(h * 0.5), bg, { bold = true }) + S(4)
+    para(bb, t.by, face(14), x + pad, ty, lw, y + h - pad - ty, bg)
+    local rx = mid + S(14)
+    if t.percent then
+        local ph = words(bb, t.percent, face(34, true), rx, y + pad, lw, { bold = true })
+        -- how far through it, as a line
+        local by = y + pad + ph + S(8)
+        bb:paintRect(rx, by, lw, S(5), Blitbuffer.gray(0.2))
+        bb:paintRect(rx, by, math.floor(lw * math.min(1, (tonumber(t.percent:match("%d+")) or 0) / 100)), S(5), Blitbuffer.COLOR_BLACK)
+    end
+    words(bb, t.percent and _("Continue reading") or _("Open Downloads"), face(13), rx, y + h - pad - S(18), lw, { bold = true })
+end
+
+function Page:paintPaper(bb, x, y, w, h, t)
+    local bg = self:ink(Desk.PAL.page)
+    self:sheet(bb, x, y, w, h)
+    local pad = S(10)
+    local ty = y + pad
+    ty = ty + words(bb, _("The Daily Paper"), face(17, true), x + pad, ty, w - 2 * pad, { bold = true, centre = true }) + S(3)
+    bb:paintRect(x + pad, ty, w - 2 * pad, math.max(2, S(2)), Blitbuffer.COLOR_BLACK)
+    ty = ty + S(8)
+    local foot_h = t.foot and S(22) or 0
+    para(bb, t.headline, face(15), x + pad, ty, w - 2 * pad, y + h - pad - foot_h - ty, bg, { bold = true })
+    if t.foot then words(bb, t.foot, face(12), x + pad, y + h - pad - S(16), w - 2 * pad, { color = Blitbuffer.gray(0.7) }) end
+end
+
+function Page:paintTrayButton(bb, x, y, w, h, t)
+    local P = Desk.PAL
+    -- (each stands in the tray: the tray's wood round it)
+    self:fill(bb, x - S(4), y - S(4), w + S(8), h + S(8), P.tray)
+    frame(bb, x - S(4), y - S(4), w + S(8), h + S(8))
+    self:fill(bb, x, y, w, h, P[t.id])
+    frame(bb, x, y, w, h)
+    -- a pencil lying along the top, then its name
+    local pw = math.min(w - S(20), S(70))
+    local px, py = x + math.floor((w - pw) / 2), y + math.max(S(5), math.floor(h * 0.18))
+    bb:paintRect(px, py, pw, S(5), Blitbuffer.gray(0.55))
+    bb:paintRect(px + pw - S(10), py, S(10), S(5), Blitbuffer.COLOR_BLACK)
+    local fh = S(18)
+    words(bb, t.label, face(15), x + S(4), y + h - fh - math.max(S(4), math.floor(h * 0.14)), w - S(8), { bold = true, centre = true })
+end
+
+function Page:paintNote(bb, x, y, w, h, t, n)
+    local pal = Desk.PAL["note" .. n] or Desk.PAL.note1
+    local bg = self:ink(pal)
+    self:fill(bb, x + S(3), y + S(4), w, h, Desk.PAL.shadow)
+    self:fill(bb, x, y, w, h, pal)
+    frame(bb, x, y, w, h)
+    -- its tape
+    local tw = math.min(S(54), w - S(20))
+    bb:paintRect(x + math.floor((w - tw) / 2), y - S(5), tw, S(11), Blitbuffer.gray(0.28))
+    para(bb, t.text, hand(18), x + S(9), y + S(12), w - S(18), h - S(20), bg)
+end
+
+function Page:paintCalendar(bb, x, y, w, h, t)
+    local P = Desk.PAL
+    local bg = self:ink(P.page)
+    self:sheet(bb, x, y, w, h)
+    local top = S(22)
+    self:fill(bb, x, y, w, top, P.cal_top)
+    frame(bb, x, y, w, top)
+    words(bb, t.month:upper(), face(12), x + S(4), y + S(3), w - S(8), { bold = true, centre = true, color = Blitbuffer.COLOR_WHITE })
+    local lines_h = #t.lines > 0 and math.min(#t.lines, Desk.EVENTS) * S(17) + S(8) or 0
+    local mid_h = h - top - lines_h
+    local dh = words(bb, t.day, face(math.max(18, math.min(40, math.floor(mid_h / S(1) * 0.42))), true), x + S(4),
+        y + top + math.max(0, math.floor(mid_h * 0.08)), w - S(8), { bold = true, centre = true })
+    if mid_h > dh + S(22) then
+        words(bb, t.weekday, face(12), x + S(4), y + top + math.floor(mid_h * 0.08) + dh, w - S(8), { centre = true, color = Blitbuffer.gray(0.7) })
+    end
+    if lines_h > 0 then
+        local ly = y + h - lines_h
+        bb:paintRect(x + S(6), ly, w - S(12), 1, Blitbuffer.COLOR_BLACK)
+        for i = 1, math.min(#t.lines, Desk.EVENTS) do
+            para(bb, t.lines[i], face(12), x + S(6), ly + S(4) + (i - 1) * S(17), w - S(12), S(17), bg)
+        end
+    end
+end
+
+function Page:paintGames(bb, x, y, w, h, t)
+    local P = Desk.PAL
+    self:fill(bb, x + S(3), y + S(4), w, h, P.shadow)
+    self:fill(bb, x, y, w, h, P.edge)
+    frame(bb, x, y, w, h)
+    local b = S(7)
+    self:fill(bb, x + b, y + b, w - 2 * b, h - 2 * b, P.felt)
+    frame(bb, x + b, y + b, w - 2 * b, h - 2 * b)
+    -- a word in tiles across the felt
+    local word = { "P", "L", "A", "Y" }
+    local side = math.max(S(16), math.min(math.floor((w - 2 * b - S(22)) / #word) - S(4), math.floor((h - 2 * b) * 0.42)))
+    local tx = x + math.floor((w - (#word * (side + S(4)) - S(4))) / 2)
+    local ty = y + b + math.max(S(6), math.floor((h - 2 * b) * 0.16))
+    for i, ch in ipairs(word) do
+        local cx = tx + (i - 1) * (side + S(4))
+        self:fill(bb, cx, ty, side, side, P.tile)
+        frame(bb, cx, ty, side, side)
+        local fsz = math.max(10, math.floor(side / S(1) * 0.5))
+        words(bb, ch, face(fsz), cx, ty + math.floor(side * 0.14), side, { bold = true, centre = true })
+    end
+    words(bb, t.label, face(13), x + b + S(4), y + h - b - S(22), w - 2 * b - S(8), { bold = true, centre = true, color = Blitbuffer.COLOR_WHITE })
+end
+
+function Page:paintRecipes(bb, x, y, w, h, t)
+    local P = Desk.PAL
+    local bg = self:ink(P.card)
+    self:sheet(bb, x, y, w, h, P.card)
+    local pad = S(10)
+    local ty = y + pad
+    ty = ty + words(bb, _("RECIPES"), face(11), x + pad, ty, w - 2 * pad, { bold = true, color = Blitbuffer.gray(0.6) }) + S(2)
+    ty = ty + para(bb, t.label, face(20, true), x + pad, ty, w - 2 * pad, math.floor(h * 0.4), bg, { bold = true }) + S(4)
+    self:fill(bb, x + pad, ty, w - 2 * pad, math.max(1, S(1)), P.rule)
+    -- an index card's faint lines
+    for ly = ty + S(18), y + h - pad - S(18), S(16) do bb:paintRect(x + pad, ly, w - 2 * pad, 1, Blitbuffer.gray(0.25)) end
+    if t.foot then words(bb, t.foot, face(12), x + pad, y + h - pad - S(16), w - 2 * pad, { color = Blitbuffer.gray(0.7) }) end
+end
+
+function Page:paintHouse(bb, x, y, w, h, t)
+    local P = Desk.PAL
+    self:sheet(bb, x, y, w, h)
+    -- a thermostat's dial: a ring, a mark at the top
+    local d = math.max(S(30), math.min(w - S(30), h - S(46)))
+    local cx, cy = x + math.floor(w / 2), y + S(10) + math.floor(d / 2)
+    local ring, rgb = self:ink(P.dial)
+    local r = math.floor(d / 2)
+    bb:paintCircle(cx, cy, r, Blitbuffer.COLOR_BLACK, math.max(2, S(2)))
+    if rgb then bb:paintCircle(cx, cy, r - S(3), ring, S(5)) else bb:paintCircle(cx, cy, r - S(3), ring, S(5)) end
+    bb:paintCircle(cx, cy, r - S(9), Blitbuffer.COLOR_BLACK, math.max(1, S(1)))
+    bb:paintRect(cx - S(1), cy - r + S(10), S(3), math.floor(r * 0.45), Blitbuffer.COLOR_BLACK)
+    words(bb, t.label, face(13), x + S(4), y + h - S(26), w - S(8), { bold = true, centre = true })
+end
+
+function Page:paintShelf(bb, x, y, w, h, t)
+    local P = Desk.PAL
+    local plank = math.max(S(8), math.floor(h * 0.14))
+    local base = y + h - plank
+    -- the button at the right, the spines along the rest
+    local bw = math.min(math.floor(w * 0.34), S(170))
+    local bx = x + w - bw
+    local bh = math.min(h - plank - S(10), S(52))
+    local by = base - bh - S(6)
+    local sx = x + S(8)
+    local k = 0
+    while sx < bx - S(40) do
+        k = k + 1
+        local pal = P.spines[(k - 1) % #P.spines + 1]
+        local sw = S(18 + (k * 7) % 12)
+        local sh = math.floor((h - plank) * (0.72 + ((k * 5) % 7) * 0.04))
+        if sx + sw > bx - S(16) then break end
+        self:fill(bb, sx, base - sh, sw, sh, pal)
+        frame(bb, sx, base - sh, sw, sh)
+        sx = sx + sw + S(2)
+    end
+    self:fill(bb, x, base, w, plank, P.edge)
+    frame(bb, x, base, w, plank)
+    if t.label then
+        bb:paintRect(bx, by, bw, bh, Blitbuffer.COLOR_WHITE)
+        frame(bb, bx, by, bw, bh, math.max(2, S(2)))
+        words(bb, t.label, face(15), bx + S(4), by + math.floor((bh - S(20)) / 2), bw - S(8), { bold = true, centre = true })
+    end
+end
+
+Page.PAINT = {
+    book = "paintBook", paper = "paintPaper", quick = "paintTrayButton", draw = "paintTrayButton", journal = "paintTrayButton",
+    calendar = "paintCalendar", games = "paintGames", recipes = "paintRecipes", house = "paintHouse", shelf = "paintShelf",
+}
+
+local function key_hints()
+    local gs = rawget(_G, "G_reader_settings")
+    return Device:hasKeyboard() and not Device:isTouchDevice() and gs and gs:nilOrTrue("gzreader_tab_key_hints")
+end
+
+function Page:paintTo(bb, x, y)
+    self.dimen = Geom:new{ x = x, y = y, w = self.w, h = self.h }
+    local P = Desk.PAL
+    -- the desk: its wood, a few lines of grain, a dark edge
+    self:fill(bb, x, y, self.w, self.h, P.desk)
+    for gy = S(26), self.h - S(10), S(46) do self:fill(bb, x + S(6), y + gy, self.w - S(12), math.max(1, S(1)), P.grain) end
+    frame(bb, x, y, self.w, self.h, math.max(2, S(2)))
+    for _i, t in ipairs(self.things) do
+        local pl = self.places[t.id]
+        if pl then
+            local n = t.id:match("^note(%d)$")
+            local ok, err = pcall(function()
+                if n then self:paintNote(bb, x + pl.x, y + pl.y, pl.w, pl.h, t, tonumber(n))
+                else self[Page.PAINT[t.id]](self, bb, x + pl.x, y + pl.y, pl.w, pl.h, t) end
+            end)
+            if not ok and not self.warned then
+                self.warned = true
+                Log.warn("home desk: drawing", t.id, tostring(err))
+            end
+            local tg = t.target
+            if tg then
+                local m = S(5)
+                tg._focus_rect = { x = x + pl.x - m, y = y + pl.y - m, w = pl.w + 2 * m, h = pl.h + 2 * m }
+                if self.menu and self.menu._zen_home_focus_id == tg.id then
+                    frame(bb, tg._focus_rect.x, tg._focus_rect.y, tg._focus_rect.w, tg._focus_rect.h, math.max(3, S(3)))
+                end
+                if tg.shortcut and key_hints() then
+                    pcall(function()
+                        local side = S(22)
+                        local icon = require("ui/widget/menu").getItemShortCutIcon(nil, Geom:new{ w = side, h = side }, tg.shortcut, "square")
+                        bb:paintRect(x + pl.x + S(3), y + pl.y + S(3), side, side, Blitbuffer.COLOR_WHITE)
+                        icon:paintTo(bb, x + pl.x + S(3), y + pl.y + S(3))
+                        if icon.free then icon:free() end
+                    end)
+                end
+            end
+        end
+    end
+end
+
+--- A tap: what's under it opens.
+function Page:onTapDesk(_arg, ges)
+    local pos = ges and ges.pos
+    if not (pos and self.dimen and self.dimen:contains(pos)) then return false end
+    if self.open_top_menu and self.open_top_menu(ges) then return true end
+    for _i, t in ipairs(self.things) do
+        local pl = self.places[t.id]
+        if pl and pos.x >= self.dimen.x + pl.x and pos.x < self.dimen.x + pl.x + pl.w
+                and pos.y >= self.dimen.y + pl.y and pos.y < self.dimen.y + pl.y + pl.h then
+            Log.info("home desk: opened", t.id)
+            local ok, err = pcall(t.open)
+            if not ok then Log.warn("home desk: opening", t.id, tostring(err)) end
+            return true
+        end
+    end
+    return true
+end
+
+Desk.Page = Page
+
+--- Home's row: the desk, ctx.width x ctx.height (ZenOS's home_page.lua calls it).
+function Desk.build(ctx)
+    local plugin = plugin_of()
+    local things = Desk.things(plugin, ctx)
+    local ids = {}
+    for i, t in ipairs(things) do ids[i] = t.id end
+    local page = Page:new{ w = ctx.width, h = ctx.height, things = things, menu = ctx.menu,
+        places = Desk.layout(ids, ctx.width, ctx.height, S(1)),
+        colour = require("gzreader_colour").enabled(), open_top_menu = ctx.openTopMenu }
+    page.dimen = Geom:new{ w = ctx.width, h = ctx.height }
+    if Device:isTouchDevice() then
+        page.ges_events = { TapDesk = { GestureRange:new{ ges = "tap", range = function() return page.dimen end } } }
+    end
+    -- the 5-way's stops and the letters: one for each thing (Home's own machinery)
+    if type(ctx.registerHomeFocusTarget) == "function" then
+        for _i, t in ipairs(things) do
+            local pl = page.places[t.id]
+            if pl then
+                t.target = { key = "gz:desk:" .. t.id, subrow = pl.row, col = pl.col, width = pl.w, height = pl.h,
+                    own_focus_box = true, activate = function()
+                        Log.info("home desk: opened", t.id)
+                        local ok, err = pcall(t.open)
+                        if not ok then Log.warn("home desk: opening", t.id, tostring(err)) end
+                        return true
+                    end }
+                ctx.registerHomeFocusTarget(t.target, { getSize = function() return Geom:new{ w = 1, h = 1 } end })
+            end
+        end
+    end
+    Log.info("home desk: built with", #things, "things,", ctx.width, "x", ctx.height)
+    return page
+end
+
+return Desk
