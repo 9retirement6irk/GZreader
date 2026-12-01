@@ -3201,7 +3201,24 @@ function NoteView:onClose()
     return true
 end
 
---- Open note `memo`. opts.as_note: as a note even when it's a flashcard deck.
+--- The PDF a note opens straight onto for writing (Notes.showNote): a note
+--- whose words are only its name and tags, with no drawing of its own and
+--- one PDF of its own (not a link) — a planner. nil otherwise.
+function Notes.pdfToWrite(plugin, memo)
+    if not (memo and Notes.canDraw(plugin)) or Notes.ownDrawings(memo)[1] ~= nil then return nil end
+    if require("gzreader_newdrawing").parse(memo.content) == nil then return nil end
+    local PdfMarkup = require("gzreader_pdfmarkup")
+    local found
+    for _i, a in ipairs(memo.attachments or {}) do
+        if PdfMarkup.isPdf(a) and not a.link then
+            if found then return nil end -- (two PDFs: which one isn't clear; the note shows both)
+            found = a
+        end
+    end
+    return found
+end
+
+--- Open note `memo`. opts.as_note: as a note even when it's a flashcard deck or a planner.
 function Notes.showNote(plugin, memo, opts)
     Notes._mood_prefix = Notes.journalSettings(plugin).moodTagPrefix
     -- A note that is only a drawing (its name and tags, no words of its own) opens on
@@ -3210,6 +3227,13 @@ function Notes.showNote(plugin, memo, opts)
         and require("gzreader_newdrawing").parse(memo.content) ~= nil then
         Log.info("notes: a drawing note opened on its drawing")
         return Notes.edit(plugin, memo, { drawing_note = true })
+    end
+    -- A planner (a note that is only a PDF: its name and tags) opens on its pages to write on,
+    -- as a drawing does (the owner, 2026-12-01); More → Show as a note opens it as below.
+    local pdf = not (opts and opts.as_note) and Notes.pdfToWrite(plugin, memo)
+    if pdf then
+        Log.info("notes: a planner note opened on its pages")
+        return Notes.writeOnPdf(plugin, memo, pdf, 1, nil, { show_note = true })
     end
     -- A note tagged #flashcards opens as a deck of cards, with Quiz me (gzreader_flashdeck.lua),
     -- as the Memos fork shows one; More → Show as a note opens it as below.
@@ -3396,7 +3420,9 @@ end
 --- already on it brought back (downloaded first when it isn't on the Kindle).
 --- Done saves the pages written on straight to the note (Notes.saveWriting).
 --- `page`: the page shown first (1); `after()`: run once the drawing screen closes.
-function Notes.writeOnPdf(plugin, memo, att, page, after)
+--- opts.show_note: its ⋮ has Show as a note (a planner opened straight from the board),
+--- which saves and opens the note itself.
+function Notes.writeOnPdf(plugin, memo, att, page, after, opts)
     local PdfMarkup = require("gzreader_pdfmarkup")
     local written = {}
     for _n, a in pairs(PdfMarkup.written(att, memo.attachments)) do written[#written + 1] = a end
@@ -3424,9 +3450,13 @@ function Notes.writeOnPdf(plugin, memo, att, page, after)
                 sheet = { pdf = att, close = close,
                     open_link = function(target, screen) return Notes.followPdfLink(plugin, target, screen) end },
                 immich = Touch.on() and #require("gzreader_immichpick").sources(plugin) > 0 and plugin or nil,
+                show_note = opts and opts.show_note or nil,
                 on_done = function(res)
+                    local next_ = res and res.after
+                    if res then res.after = nil end
                     Notes.saveWriting(plugin, memo, att, res)
                     if after then after() end
+                    if next_ == "note" then Notes.showNote(plugin, memo, { as_note = true }) end
                 end,
                 on_cancel = function() if after then after() end end,
             }
