@@ -488,6 +488,119 @@ class Devices(HubCase):
             self.assertNotIn(secret, text)
 
 
+class ActivityLog(HubCase):
+    """The Activity page: what happened, by whom, to whom, from where; a member sees only theirs; never a secret."""
+
+    def lines(self, client=None, query=""):
+        status, text, _h = (client or self.web).get("/activity" + query)
+        self.assertEqual(status, 200)
+        rows = re.findall(r'<tr data-kind="([a-z_]+)">.*?<td>(?:<span[^>]*>[^<]*</span>)</td><td>(.*?)</td>', text, re.S)
+        return [(kind, html.unescape(said)) for kind, said in rows], text
+
+    def test_what_is_kept_and_shown(self):
+        self.make_admin()
+        csrf = self.web.csrf()
+        self.web.post("/people/add", {"csrf": csrf, "username": "maya", "display_name": "Maya", "password": "maya's long password"})
+        maya = self.hub.db.user_by_name("maya")["id"]
+        status, body = self.enrol(name="Hall Kindle")
+        self.assertEqual(status, 201)
+        dev = body["device"]["id"]
+        self.web.post("/devices/%d/rename" % dev, {"csrf": csrf, "name": "Bedroom Kindle"})
+        self.web.post("/devices/%d/move" % dev, {"csrf": csrf, "person": str(maya)})
+        stranger = Client(self.port)
+        stranger.post("/login", {"username": "maya", "password": "wrong guess, a long one"})
+        stranger.post("/login", {"username": "nobody-here", "password": "my real password typed here"})
+        Client(self.port).api("/api/v1/enrol", {"code": "AAAA-BBBB", "model": "Kindle"})
+        got, text = self.lines()
+        said = [line for _k, line in got]
+        self.assertEqual([kind for kind, _l in got][:7], ["enrol_failed", "signin_failed", "signin_failed", "device_moved", "device_renamed", "device_joined", "device_code"])
+        self.assertIn('will moved the Kindle "Bedroom Kindle" from will to Maya.', said)
+        self.assertIn('will renamed the Kindle "Hall Kindle" to "Bedroom Kindle".', said)
+        self.assertIn('The Kindle "Hall Kindle" joined as will\'s.', said)
+        self.assertIn("A password sign-in for Maya failed.", said)
+        self.assertIn("A password sign-in for an unknown user name failed.", said)  # (what was typed stays out)
+        self.assertIn("will added Maya.", said)
+        self.assertIn("will made the hub's first account.", said)
+        self.assertIn("will signed in with a password.", said)
+        for secret in ("nobody-here", "my real password", "wrong guess", "AAAA-BBBB", "maya's long password"):
+            self.assertNotIn(secret, text)
+            self.assertNotIn(secret, json.dumps([dict(r) for r in self.hub.db.activity()]))
+        self.assertIn("127.0.0.1", text)  # (where from, for a manager)
+        # the hub's own log names the kind, not the line
+        self.assertIn("activity: device_moved", self.log)
+        self.assertFalse(any("Bedroom" in line for line in self.log))
+        # one person's lines; paging
+        only, _t = self.lines(query="?person=%d" % maya)
+        self.assertTrue(only and all("Maya" in line for _k, line in only))
+        first = self.hub.db.activity()[3]["id"]
+        older, _t = self.lines(query="?before=%d" % first)
+        self.assertEqual(len(older), len(got) - 4)
+
+    def test_a_member_sees_their_own(self):
+        self.make_admin()
+        csrf = self.web.csrf()
+        self.web.post("/people/add", {"csrf": csrf, "username": "maya", "display_name": "Maya", "password": "maya's long password"})
+        self.web.post("/people/add", {"csrf": csrf, "username": "sam", "display_name": "Sam", "password": "sam's long password"})
+        sam = self.hub.db.user_by_name("sam")["id"]
+        self.web.post("/people/%d/rename" % sam, {"csrf": csrf, "display_name": "Samuel"})
+        member = Client(self.port)
+        member.post("/login", {"username": "maya", "password": "maya's long password"})
+        got, text = self.lines(member)
+        self.assertEqual([line for _k, line in got], ["Maya signed in with a password.", "will added Maya."])
+        self.assertNotIn("Samuel", text)
+        self.assertNotIn("127.0.0.1", text)  # (addresses are for managers)
+        self.assertNotIn('name="person"', text)
+        # (a member can't ask for someone else's)
+        got, text = self.lines(member, "?person=%d" % sam)
+        self.assertNotIn("Samuel", text)
+
+    def test_the_vault_and_devices_are_logged(self):
+        self.make_admin()
+        csrf = self.web.csrf()
+        status, body = self.enrol(name="Hall Kindle", pubkey="04" + "11" * 64)
+        dev = body["device"]["id"]
+        headers = {"Content-Type": "application/json", "X-CSRF-Token": csrf}
+        def call(path, data):
+            return self.web.request("POST", path, body=data, headers=headers)[0]
+        self.assertEqual(call("/credentials/start", {"salt": "00" * 16, "iterations": 600000, "proof": "ab" * 40}), 200)
+        me = self.hub.db.user_by_name("will")["id"]
+        self.assertEqual(call("/credentials/person-key", {"person": me, "wrapped": "cd" * 60}), 200)
+        self.assertEqual(call("/credentials/device-key", {"device": dev, "pubkey": "04" + "11" * 64, "epk": "04" + "22" * 64, "wrapped": "ef" * 60}), 200)
+        self.assertEqual(call("/credentials/item", {"person": me, "service": "immich", "label": "photos.example.com", "sealed": "aa" * 40}), 200)
+        self.assertEqual(call("/credentials/item/remove", {"person": me, "service": "immich"}), 200)
+        Client(self.port).api("/api/v1/leave", {"leave": True}, body["token"])
+        said = [line for _k, line in self.lines()[0]]
+        self.assertEqual(said[:6], ['The Kindle "Hall Kindle" left the hub (will\'s).', "will removed their sign-in for Immich.",
+                                    "will saved their sign-in for Immich.", 'will handed their key to the Kindle "Hall Kindle" (key %s).' % self.fingerprint("04" + "11" * 64),
+                                    "will made their own vault key.", "will set up the padlock (the vault's passphrase)."])
+        self.assertNotIn("aa" * 40, json.dumps([dict(r) for r in self.hub.db.activity()]))
+
+    def fingerprint(self, pubkey):
+        from gzhub.server import fingerprint
+        return fingerprint(pubkey)
+
+    def test_a_stranger_cannot_fill_it(self):
+        self.make_admin()
+        self.hub.NOISY_MAX = 5
+        for n in range(12):
+            Client(self.port).post("/login", {"username": "guess%d" % n, "password": "x"})
+        failed = [r for r in self.hub.db.activity() if r["kind"] == "signin_failed"]
+        self.assertEqual(len(failed), 5)
+        self.assertIn("aren't kept", failed[0]["text"])
+
+    def test_old_lines_go_and_the_proxy_is_believed_only_from_inside(self):
+        db = self.hub.db
+        old = db.add_activity("signin", "Long ago.", now=time.time() - 400 * 86400)
+        for n in range(150):
+            db.add_activity("signin", "Line %d." % n, keep_days=365)
+        self.assertIsNone(db.one("SELECT id FROM activity WHERE id = ?", (old,)))
+        self.make_admin()
+        self.web.post("/logout", {"csrf": self.web.csrf()})
+        self.web.post("/login", {"username": "will", "password": "a long password"}, headers={"X-Forwarded-For": "198.51.100.7, 203.0.113.9"})
+        row = [r for r in db.activity() if r["kind"] == "signin"][0]
+        self.assertEqual(row["origin"], "203.0.113.9")  # (the last hop: the one the proxy added)
+
+
 class FamilyManager(HubCase):
     """A manager looks after the household: people, and the devices attached to them."""
 

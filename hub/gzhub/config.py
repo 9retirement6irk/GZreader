@@ -33,6 +33,8 @@ class Config:
         # (only for tests and a provider on the same private network)
         self.oidc_insecure = flag(env, "HUB_OIDC_INSECURE", False)
         self.session_days = int(env.get("HUB_SESSION_DAYS", "30"))
+        # (how long the activity log keeps a line)
+        self.activity_days = max(7, int(env.get("HUB_ACTIVITY_DAYS", "365") or 365))
         # (what the household calls its hub: the top of every page, "The Anderson library", say)
         self.name = (env.get("HUB_NAME") or "").strip()[:60]
         # (set by a test image's build: "beta-<what's in hub/>"; empty for a release's)

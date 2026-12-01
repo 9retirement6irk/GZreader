@@ -70,11 +70,21 @@ If sign-in fails, the page gives the provider's reason. Usually the client secre
 
 ## The hub's page
 
-Two tabs at the top, **Users** and **Games**, then the **padlock** (managers) and Sign out. The page is dressed like a reading nook, as the GZreader website is: your services are notes pinned on a cork board, everyone else is a library card, a person's page is a card file with a notepad, and the padlock is a brass one. It follows your computer's dark mode.
+Three tabs at the top, **Users**, **Games** and **Activity**, then the **padlock** (managers) and Sign out. The page is dressed like a reading nook, as the GZreader website is: your services are notes pinned on a cork board, everyone else is a library card, a person's page is a card file with a notepad, and the padlock is a brass one. It follows your computer's dark mode.
 
 - **Users** has a card for each person. Yours shows your Kindles (green dot: has its key; orange: waiting; grey: hasn't sent one) and a tile for each service: ✓ kept at the hub, + not set.
 - Tap a card or a tile for that person's page: **Kindles**, the services, **Daily paper** and **Account** down the side.
 - The **padlock** locks and unlocks the sign-ins. Tap it for the passphrase (or **Lock**), every Kindle and whether it has its key, and **Look for new Kindles**. It stays unlocked while you move around; saving a form locks it again.
+
+## Activity: what happened on the hub
+
+The **Activity** tab lists what happened, newest first: sign-ins (and failed ones), people added, renamed or removed, passwords set, Kindles joining, leaving, renamed or moved, keys handed to Kindles, and sign-ins saved or removed at the hub or sent from a Kindle. Lines worth a look (a failed sign-in, a Kindle joining, a key handed over, someone made a manager) are marked in red.
+
+- A manager sees everyone's, with the address each came from, and can show one person's. Everyone else sees only what was done by them or to their account and Kindles.
+- It never holds a password, a code, a token or what's in a sign-in: names, Kindle names and service names only. A user name typed at the sign-in page is kept only when it's someone's, so a password typed into the wrong box stays out.
+- Failed sign-ins and wrong codes are kept to 30 lines in ten minutes, so a stranger can't fill it.
+- Lines are kept a year. To keep them longer or shorter, set `HUB_ACTIVITY_DAYS` (in days, a week at least).
+- Behind a reverse proxy, the address is the one your proxy puts last in `X-Forwarded-For` (Caddy and nginx do), believed only when the request came from a private address.
 
 ## People: the household
 
@@ -126,5 +136,6 @@ People on the same hub can play [Bingo, Mancala and Word Tiles](Game-Board#playi
 - Each device's name, model, version, battery, last check-in, and which services it's connected to (never a password or token).
 - Sign-ins and your own feeds, only locked: the hub can't open them.
 - Each person's game board and paper settings, and the games people are playing together.
+- The activity log (a year of it).
 
 Back up the `/data` folder.

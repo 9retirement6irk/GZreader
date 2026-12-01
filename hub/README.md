@@ -23,6 +23,8 @@ Standard library only (Python 3.9 or newer): there is nothing to install.
 
     HUB_DATA=/tmp/hub-data HUB_PORT=8377 python3 -m gzhub   # from this folder
 
+`HUB_ACTIVITY_DAYS` (default 365, at least 7): how long the activity log (`/activity`, table `activity`, `Hub.activity`) keeps a line. A line is the hub's own words with names only (never a password, token, code or anything sealed), who did it (`actor`), whose it is (`person`), the device, and the address it came from (the last `X-Forwarded-For` entry when the peer is a private address). Failed sign-ins and enrolments (`Hub.NOISY`) are kept to 30 lines in ten minutes. The container's log gets only `activity: <kind>`.
+
 `HUB_NAME` (optional) is the household's name for the hub, shown at the top of every page. The pages' fonts, Lora and Patrick Hand (SIL Open Font License, `gzhub/static/fonts/`), are served by the hub itself at `/static/fonts/` (also before signing in; the pages' policy allows fonts only from the hub).
     python3 tests/test_hub.py
 
