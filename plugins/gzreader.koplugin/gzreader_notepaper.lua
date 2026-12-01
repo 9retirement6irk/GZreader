@@ -63,8 +63,9 @@ Notepaper.LIST = {
 --- books, gzreader_planner.lua). Colours: a colour screen's tint and edge.
 Notepaper.TABS = {
     { id = "paper", label = _("Paper"), groups = {
-        { label = _("Lines"), ids = { "blank", "ruled-narrow", "ruled-medium", "ruled-wide", "ruled-narrow-margin",
-            "ruled-medium-margin", "ruled-wide-margin", "college", "legal", "ruled-medium-top", "ruled-medium-bottom",
+        -- (each ruling, then the same with a margin beside it)
+        { label = _("Lines"), ids = { "blank", "ruled-narrow", "ruled-narrow-margin", "ruled-medium", "ruled-medium-margin",
+            "ruled-medium-top", "ruled-medium-bottom", "ruled-wide", "ruled-wide-margin", "college", "legal",
             "vertical", "vertical-margin" } },
         { label = _("Grids and dots"), ids = { "graph", "graph-large", "dots", "dots-top", "dots-bottom" } },
         { label = _("Layouts"), ids = { "checklist", "checklist-small", "two-column", "cornell", "meeting", "storyboard", "music" } },
