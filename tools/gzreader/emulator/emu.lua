@@ -151,6 +151,20 @@ local function videoEvent(...)
     E.video.log:flush()
 end
 E.videoEvent = videoEvent
+E.VIDEO_GAP = 0.5
+--- What the panel shows now, as the video's next picture.
+function E.videoFrame()
+    local v = E.video
+    v.n, v.pending = v.n + 1, nil
+    videoEvent("frame", v.n)
+    pcall(function() E.display:writePNG(string.format("%s/f%05d.png", v.dir, v.n)) end)
+    v.last = E.now()
+end
+--- A refresh left unwritten (VIDEO_GAP), written once the gap has passed.
+function E.videoCatchUp()
+    local v = E.video
+    if v and v.pending and E.now() - v.last >= E.VIDEO_GAP then E.videoFrame() end
+end
 
 -- the key codes of this model: its event map, the other way round (Kindle 3: KEYS)
 local model_codes
@@ -562,6 +576,7 @@ package.preload["libs/libkoreader-input"] = function()
             E.key_sent_at = os.time()
             return true, table.remove(E.queue, 1)
         end
+        E.videoCatchUp()
         local t = sec and (sec + (usec or 0) / 1e6) or 0.05
         if t > 0.05 then t = 0.05 end
         if t > 0 then C.usleep(math.floor(t * 1e6)) end
@@ -799,9 +814,13 @@ function E.installDisplay(Screen)
         E.last_refresh_t = E.now()
         if E.ghost then E.ghost.update(x, y, w, h) end
         if E.video then
-            E.video.n = E.video.n + 1
-            pcall(function() E.display:writePNG(string.format("%s/f%05d.png", E.video.dir, E.video.n)) end)
-            videoEvent("frame", E.video.n)
+            -- (no picture while input waits, and at most one each VIDEO_GAP: a full-screen
+            -- PNG takes most of a second under qemu, and a pen stroke's dozens of small
+            -- refreshes, each written, left its samples handled many seconds late and the
+            -- tour's next steps running into them; the last refresh is written once
+            -- input is quiet: E.videoCatchUp)
+            if #E.queue > 0 or (E.video.last and E.now() - E.video.last < E.VIDEO_GAP) then E.video.pending = true
+            else E.videoFrame() end
         end
     end
     if os.getenv("GZ_EMU_GHOST") == "1" then E.installGhosts(Screen) end

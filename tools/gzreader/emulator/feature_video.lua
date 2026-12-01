@@ -380,8 +380,16 @@ local function toolAt(id)
         if b.tool.id == id then return { b.rect.x + (d.ox or 0) + math.floor(b.rect.w / 2), b.rect.y + (d.oy or 0) + math.floor(b.rect.h / 2) } end
     end
 end
--- (a tool chosen with a finger: the emulated Colorsoft's pen taps don't reach the toolbar)
-local function penTool(E, id) local p = toolAt(id); if p then E.tap(p) end; return p ~= nil end
+-- (a tool chosen through the screen's own tap handler: on the emulated Colorsoft, pen taps
+-- don't reach the toolbar and finger taps straight after a stroke are taken for a palm;
+-- the tap is still logged so the edit draws its ring)
+local function penTool(E, id)
+    local d, p = drawScreen(), toolAt(id)
+    if not (d and p) then return false end
+    E.videoEvent("tap", p[1], p[2])
+    d:tapAt(p[1] - (d.ox or 0), p[2] - (d.oy or 0))
+    return true
+end
 -- a wave across the page at fy, from fx0 to fx1: pressure and tilt from functions of 0..1
 local function wave(fy, fx0, fx1, press, tilt)
     local pts = {}
@@ -447,8 +455,24 @@ chapter("drawing", "Drawing", "Write and draw with the Scribe's pen", function()
     step(function(E) local d = drawScreen(); if d then d:setFlyout(nil) end; E.pen(wave(0.30, 0.2, 0.7, function() return 2000 end), 1.0) end, 4)
     hold(2)
     caption("Turn the pen over to erase, or use the lasso to move, copy or tidy what you wrote")
-    step(function(E) E.pen({ pt(0.5, 0.47), pt(0.55, 0.53), pt(0.6, 0.47), pt(0.65, 0.53) }, 0.6, true) end, 4)
-    step(function(E) penTool(E, "lasso") end, 14)
+    -- (the pen's other end across the pencil's line)
+    step(function(E) E.pen({ pt(0.45, 0.55), pt(0.48, 0.61), pt(0.51, 0.55), pt(0.54, 0.61), pt(0.57, 0.55) }, 0.6, true) end, 4)
+    step(function(E) penTool(E, "lasso") end, 4)
+    -- (a loop round the red ring, then the ring taken lower down)
+    step(function(E)
+        local pts = {}
+        for i = 0, 24 do
+            local a = i / 24 * 2 * math.pi
+            pts[#pts + 1] = pt(0.22 + 0.09 * math.cos(a), 0.70 + 0.065 * math.sin(a))
+        end
+        E.pen(pts, 1.0)
+    end, 4)
+    hold(2)
+    step(function(E)
+        local pts = {}
+        for i = 0, 12 do pts[#pts + 1] = pt(0.22 + 0.02 * i / 12, 0.70 + 0.12 * i / 12) end
+        E.pen(pts, 1.0)
+    end, 4)
     hold(3)
     -- (back to the pen, and time for every tap to be handled before the screen closes:
     -- a tap still queued would land on Home behind it)
