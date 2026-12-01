@@ -7,6 +7,12 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "Home as a desk: your book, the paper, notes, calendar and more laid out to tap (optional)", text = "A new look for Home, off unless you turn it on in Settings, Home and tabs, Home as a desk. In place of the shelves, a desk with your day on it: the book you're reading lying open with its cover and how far you are, today's paper and its lead headline, a pen tray (Quick note, Draw, Journal), your three latest notes as sticky notes, a desk calendar with your next events, the game board, the recipe box, the house and a short shelf that opens Downloads. Tap one to open it; the 5-way and letters work too. Things you haven't set up aren't on the desk. In colour on a colour screen." },
+        },
+    },
+    {
         version = "2026.11.30",
         changes = {
             { short = "Game board: Word Tiles, games with friends on your hub, a trophy cabinet", text = "A new game, Word Tiles: lay letter tiles to make words on a 15 by 15 board, against the computer or 2 to 4 people on your Device hub, each on their own device (the hub keeps the bag). Bingo and Mancala can be played with people on your hub too, and a friend can borrow your Kindle to play as your guest. Your online games and Friends are cards: invites to play, each friend with your wins against them, each game with a miniature board and the scores; several games at once, and a turn limit after which a turn can be skipped. Every game opens with one menu (Continue, Theme, New online game, New game vs computer). The achievements are a trophy cabinet with a With friends shelf, and the history a score card. Needs the hub updated." },

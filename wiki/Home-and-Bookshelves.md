@@ -38,6 +38,19 @@ With BookOrbit and an API key, the page has a **Friends** tab too: your friends'
 
 Grimmory needs your user to be allowed to see statistics (Grimmory → user settings → permissions).
 
+## Home as a desk
+
+Home can be a desk with your day laid out on it, in place of the shelves: **Settings → Home and tabs → Home as a desk** (off unless you turn it on).
+
+- **The book you're reading** lies open: its cover, how far you are, and Continue.
+- **Today's paper**, with its lead headline.
+- **A pen tray**: Quick note, Draw (pen and touch devices) and Journal.
+- **Your three latest notes** as sticky notes, and **a desk calendar** with today and your next events.
+- **The game board**, **the recipe box** and **the house**.
+- **A short shelf**: All books opens the Downloads tab.
+
+Tap a thing to open it; on keys, move to it with the 5-way and press, or use its letter. A thing you haven't set up (no Memos, no calendar, no Home Assistant…) isn't on the desk, and the rest close up. In colour on a colour screen. Everything is drawn from what's already on the device, so it needs no Wi‑Fi.
+
 ## The daily paper on Home
 
 A folded newspaper can stand on Home's shelf with the day's headlines. Turn it on in Settings → Home and tabs → Daily paper. → [Daily paper](Daily-Paper)

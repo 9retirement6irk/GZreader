@@ -123,7 +123,9 @@ function Desk.noteText(m)
     local out = {}
     for line in tostring(m.content or ""):gmatch("[^\n]+") do
         if not Sticky.tagsOnly(line) and not line:match("^%s*!%[") then
-            local plain = Sticky.plain(line):gsub("^%s*#+%s*", ""):gsub("^%s*[%-%*] %[[ xX]%]%s*", ""):gsub("^%s+", "")
+            -- (a heading's marks, a checklist's box and a list's dash off, then Markdown's)
+            local bare = line:gsub("^%s*#+%s+", ""):gsub("^%s*[%-%*]%s+%[[ xX]%]%s*", ""):gsub("^%s*[%-%*]%s+", "")
+            local plain = Sticky.plain(bare):gsub("^%s+", "")
             if plain ~= "" then out[#out + 1] = plain end
         end
         if #out >= 4 then break end

@@ -16120,6 +16120,86 @@ print("Calendar tab")
         Cal.plugin, Cal.events = nil, nil
     end
 
+    print("Home as a desk (gzreader_desk.lua)")
+    do
+        local Desk = require("gzreader_desk")
+        -- where things go: bands down the desk, shared by what's there
+        local all = { "book", "paper", "quick", "draw", "journal", "note1", "note2", "note3", "calendar", "games", "recipes", "house", "shelf" }
+        local L = Desk.layout(all, 600, 700, 1)
+        local places = 0
+        for _k in pairs(L) do places = places + 1 end
+        local inside, apart = true, true
+        for a, p in pairs(L) do
+            if p.x < 12 or p.y < 12 or p.x + p.w > 588 or p.y + p.h > 688 or p.w < 60 or p.h < 40 then inside = false end
+            for other, q in pairs(L) do
+                if a ~= other and p.x < q.x + q.w and q.x < p.x + p.w and p.y < q.y + q.h and q.y < p.y + p.h then apart = false end
+            end
+        end
+        check(places == 13 and inside and apart, "the desk's 13 things each have a place on it, none over another, a margin all round")
+        check(L.book.y == L.paper.y and L.book.x < L.paper.x and L.book.w > L.paper.w and L.quick.y > L.book.y + L.book.h - 1
+            and L.quick.y == L.draw.y and L.draw.y == L.journal.y and L.note1.y == L.calendar.y and L.calendar.x > L.note3.x
+            and L.games.y == L.recipes.y and L.recipes.y == L.house.y and L.shelf.y > L.games.y and L.shelf.w == 576
+            and L.shelf.y + L.shelf.h == 688 and L.paper.x + L.paper.w == 588,
+            "the open book and the paper at the top, the pen tray, the notes with the calendar, the game board, recipe box and house, the shelf along the foot; filled to the edge")
+        check(L.book.row == 1 and L.paper.col == 2 and L.quick.row == 2 and L.journal.col == 3 and L.calendar.row == 3 and L.calendar.col == 4
+            and L.house.row == 4 and L.shelf.row == 5, "each has its row and column for the 5-way")
+        -- things that aren't set up aren't there: the rest close up
+        local few = Desk.layout({ "book", "shelf" }, 600, 700, 1)
+        check(few.paper == nil and few.quick == nil and few.book.w == 576 and few.book.y == 12 and few.book.h > 400 and few.shelf.row == 2
+            and few.shelf.y + few.shelf.h == 688, "with only a book and the shelf: the book across the desk and most of the way down")
+        local no_draw = Desk.layout({ "book", "paper", "quick", "journal", "note1", "shelf" }, 600, 700, 1)
+        check(no_draw.draw == nil and no_draw.journal.col == 2 and no_draw.quick.w > 250 and no_draw.note1.w == 576,
+            "a Kindle that can't draw: Quick note and Journal share the tray; one note has its row")
+        check(next(Desk.layout({}, 600, 700, 1)) == nil and next(Desk.layout(nil, 600, 700)) == nil, "nothing: nowhere")
+        -- what things say
+        check(Desk.percent(0.38) == "38%" and Desk.percent(38) == "38%" and Desk.percent(1) == "100%" and Desk.percent(0) == "0%"
+            and Desk.percent(nil) == nil and Desk.percent(250) == "100%", "how far through a book, from a share or a number")
+        check(Desk.noteText({ content = "# Trail notes\n\n#travel #hiking\n- [ ] headlamp\n- [x] **water** filter\n![map](a.png)\nSee [the plan](https://example.com/p)." })
+            == "Trail notes headlamp water filter See the plan.", "a note's words for its sticky: no heading marks, boxes, tags-only lines, pictures or links' addresses ("
+            .. Desk.noteText({ content = "# Trail notes\n\n#travel #hiking\n- [ ] headlamp\n- [x] **water** filter\n![map](a.png)\nSee [the plan](https://example.com/p)." }) .. ")")
+        check(Desk.noteText({ content = "#only #tags" }) == "" and Desk.noteText({}) == "", "a note of only tags, or of nothing, says nothing")
+        -- the setting
+        local was = G_reader_settings:readSetting(Desk.SETTING)
+        G_reader_settings:saveSetting(Desk.SETTING, nil)
+        local item = Desk.settingsItem()
+        check(not Desk.enabled() and item.text == "Home as a desk" and item.checked_func() == false and type(item.help_text) == "string",
+            "off until turned on; Settings has its tick")
+        item.callback()
+        check(Desk.enabled() and item.checked_func() == true, "ticked: on")
+        item.callback()
+        check(not Desk.enabled(), "unticked: off")
+        G_reader_settings:saveSetting(Desk.SETTING, was)
+        -- what's on it: only what's set up (a plugin with nothing connected: the book and the shelf)
+        local opened = {}
+        local things = Desk.things({ store = {} }, { data = { getFeaturedBook = function() return { path = "/b/p.epub", title = "Persuasion", authors = "Jane Austen", percent_finished = 0.38 } end },
+            openBook = function(book_path) opened[#opened + 1] = book_path end })
+        local ids = {}
+        for i, t in ipairs(things) do ids[i] = t.id end
+        check(things[1].id == "book" and things[1].title == "Persuasion" and things[1].percent == "38%" and ids[#ids] == "shelf"
+            and not table.concat(ids, " "):find("paper", 1, true) and not table.concat(ids, " "):find("note", 1, true),
+            "nothing connected: the book you're reading and the shelf (" .. table.concat(ids, " ") .. ")")
+        things[1].open()
+        check(opened[1] == "/b/p.epub", "the book opens the book")
+        local bare = Desk.things(nil, { data = { getFeaturedBook = function() return nil end } })
+        check(bare[1].id == "book" and bare[1].percent == nil and bare[1].title == "No book open yet" and bare[2].id == "shelf", "no book yet: a way to the books")
+        -- Home asks for it as its only row, and draws it again when the day's files change
+        local hf = assert(io.open(PLUGIN .. "/../zenos.koplugin/modules/filebrowser/patches/home_page.lua", "rb"))
+        local hsrc = hf:read("*a")
+        hf:close()
+        check(hsrc:find('return { { id = Desk.ID, label = "Desk", size = "xl", build = Desk.build,', 1, true)
+            and hsrc:find('if ((next_rows[1] or {}).id == "gz_desk") ~= ((rows[1] or {}).id == "gz_desk") then rows = next_rows end', 1, true),
+            "Home: the desk is its only row when the setting is on; turned on or off, Home's rows are chosen again")
+        local df = assert(io.open(PLUGIN .. "/gzreader_desk.lua", "rb"))
+        local dsrc = df:read("*a")
+        df:close()
+        check(dsrc:find("if Desk.signature() ~= self.sig then", 1, true) and type(Desk.signature()) == "string",
+            "seen again after the notes, the calendar or the paper changed: drawn again")
+        local tidy_f = assert(io.open(PLUGIN .. "/../zenos.koplugin/common/gz_settings_tidy.lua", "rb"))
+        local tsrc = tidy_f:read("*a")
+        tidy_f:close()
+        check(tsrc:find("M.gameBoardHome, M.deskHome, M.ownNames", 1, true) ~= nil, "Settings → Home and tabs: Home as a desk, after Home")
+    end
+
     print("The phone page: Notes, Calendar (account, links, editing), books")
     for _i, f in ipairs(Cal.feeds(plugin)) do f.id = nil end
     while #Cal.feeds(plugin) > 0 do Cal.removeFeed(plugin, 1) end
