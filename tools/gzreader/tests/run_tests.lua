@@ -14551,7 +14551,7 @@ print("Notes (Memos v0.31)")
         check(nsrc3:find("open_drawing = ((memo ~= nil and Notes.ownDrawings(memo)[1] ~= nil) or (memo == nil and opts and opts.draw))", 1, true)
             and esrc2:find("e.drawing_first = opts.open_drawing and e:canDraw() or nil", 1, true)
             and esrc2:find("if e.drawing_first then e:openDrawing() end", 1, true)
-            and esrc2:find("if not self.drawing_first and not offered then self:keyboardSoon() end", 1, true),
+            and esrc2:find("if not self.drawing_first and not self.draw_first and not offered then self:keyboardSoon() end", 1, true),
             "Edit on a note with drawings opens them; Draw opens a page at once (touch Kindles), the drawing screen up with the editor (no text page first, no keyboard over it)")
         check(nsrc3:find("space = space, drawings = #list > 0 and list or nil, order = order })", 1, true) ~= nil
             and esrc2:find("out.order[#out.order + 1] = f", 1, true) ~= nil,
