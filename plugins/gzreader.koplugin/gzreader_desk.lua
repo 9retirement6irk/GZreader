@@ -134,9 +134,10 @@ function Desk.things(plugin, ctx)
 
     -- the book you're reading (or a way to the books, with none yet)
     local book = ctx and ctx.data and type(ctx.data.getFeaturedBook) == "function"
-        and try(function() return ctx.data:getFeaturedBook("recently_read", "default", true) end) or nil
+        and try(function() return ctx.data:getFeaturedBook("recently_read", "default", false) end) or nil
     if book and book.path then
         add({ id = "book", title = book.title, by = book.authors, percent = Desk.percent(book.percent_finished or book.percent),
+            cover = book.cover_bb, -- (Home's own picture of it: not ours to free)
             open = function() if ctx.openBook then ctx.openBook(book.path) end end })
     else
         add({ id = "book", title = _("No book open yet"), by = _("Your books are on the Downloads tab."), open = tab("books") })
@@ -334,30 +335,69 @@ end
 local function face(size, serif) return Font:getFace(serif and "infofont" or "cfont", size) end
 local function hand(size) return require("gzreader_sticky").hand(size) end
 
+--- The book's cover made to fit max_w x max_h (kept for the page; freed with it), or nil.
+function Page:coverFor(t, max_w, max_h)
+    if not t.cover or max_w < S(30) or max_h < S(40) then return nil end
+    local key = max_w .. "x" .. max_h
+    if self.cover and self.cover.key == key then return self.cover.bb end
+    self:freeCover()
+    local ok, small = pcall(function()
+        local cw, ch = t.cover:getWidth(), t.cover:getHeight()
+        local k = math.min(max_w / cw, max_h / ch)
+        return require("ui/renderimage"):scaleBlitBuffer(t.cover, math.max(1, math.floor(cw * k)), math.max(1, math.floor(ch * k)))
+    end)
+    if not (ok and small) then return nil end
+    self.cover = { key = key, bb = small }
+    return small
+end
+
+function Page:freeCover()
+    if self.cover and self.cover.bb then self.cover.bb:free() end
+    self.cover = nil
+end
+
+function Page:onCloseWidget() self:freeCover() end
+function Page:free() self:freeCover() end
+
+--- The open book: its cover on the left page (its name there when it has none), on the
+--- right its name, who wrote it, how far you are and Continue.
 function Page:paintBook(bb, x, y, w, h, t)
     local P = Desk.PAL
     local bg = self:ink(P.page)
     self:sheet(bb, x, y, w, h)
     local mid = x + math.floor(w / 2)
     bb:paintRect(mid, y + S(2), math.max(1, S(1)), h - S(4), Blitbuffer.gray(0.45))
+    local pad = S(12)
+    local lw = math.floor(w / 2) - pad - S(12)
+    local cover = self:coverFor(t, lw, h - 2 * pad)
+    if cover then
+        local cx = x + pad + math.floor((lw - cover:getWidth()) / 2)
+        local cy = y + pad + math.floor((h - 2 * pad - cover:getHeight()) / 2)
+        bb:blitFrom(cover, cx, cy, 0, 0, cover:getWidth(), cover:getHeight())
+        frame(bb, cx, cy, cover:getWidth(), cover:getHeight())
+    else
+        para(bb, t.title, face(22), x + pad, y + pad + S(10), lw, h - 2 * pad - S(10), bg, { bold = true, centre = true })
+    end
     -- the ribbon down the gutter
     self:fill(bb, mid - S(7), y - S(6), S(14), h + S(14), P.ribbon)
     frame(bb, mid - S(7), y - S(6), S(14), h + S(14))
-    local pad = S(12)
-    local lw = math.floor(w / 2) - pad - S(12)
+    local rx = mid + S(16)
+    local rw = x + w - pad - rx
+    local started = t.percent and t.percent ~= "0%"
+    local foot_h = S(26) + (started and S(44) or 0)
     local ty = y + pad
-    ty = ty + words(bb, _("NOW READING"), face(11), x + pad, ty, lw, { color = Blitbuffer.gray(0.6) }) + S(4)
-    ty = ty + para(bb, t.title, face(20, true), x + pad, ty, lw, math.floor(h * 0.5), bg, { bold = true }) + S(4)
-    para(bb, t.by, face(14), x + pad, ty, lw, y + h - pad - ty, bg)
-    local rx = mid + S(14)
-    if t.percent then
-        local ph = words(bb, t.percent, face(34, true), rx, y + pad, lw, { bold = true })
-        -- how far through it, as a line
-        local by = y + pad + ph + S(8)
-        bb:paintRect(rx, by, lw, S(5), Blitbuffer.gray(0.2))
-        bb:paintRect(rx, by, math.floor(lw * math.min(1, (tonumber(t.percent:match("%d+")) or 0) / 100)), S(5), Blitbuffer.COLOR_BLACK)
+    ty = ty + words(bb, t.percent and _("NOW READING") or _("YOUR BOOKS"), face(12), rx, ty, rw, { color = Blitbuffer.gray(0.6) }) + S(4)
+    ty = ty + para(bb, t.title, face(21), rx, ty, rw, math.max(S(24), math.floor((h - 2 * pad - foot_h) * 0.62)), bg, { bold = true }) + S(4)
+    para(bb, t.by, face(15), rx, ty, rw, math.max(0, y + h - pad - foot_h - ty), bg)
+    local fy = y + h - pad - S(22)
+    if started then
+        -- how far through it: the number, and a line
+        local by = fy - S(40)
+        local pw = words(bb, t.percent, face(22), rx, by, rw, { bold = true })
+        bb:paintRect(rx, by + pw + S(3), rw, S(5), Blitbuffer.gray(0.2))
+        bb:paintRect(rx, by + pw + S(3), math.floor(rw * math.min(1, (tonumber(t.percent:match("%d+")) or 0) / 100)), S(5), Blitbuffer.COLOR_BLACK)
     end
-    words(bb, t.percent and _("Continue reading") or _("Open Downloads"), face(13), rx, y + h - pad - S(18), lw, { bold = true })
+    words(bb, not t.percent and _("Open Downloads") or (started and _("Continue reading") or _("Start reading")), face(15), rx, fy, rw, { bold = true })
 end
 
 function Page:paintPaper(bb, x, y, w, h, t)
@@ -365,12 +405,19 @@ function Page:paintPaper(bb, x, y, w, h, t)
     self:sheet(bb, x, y, w, h)
     local pad = S(10)
     local ty = y + pad
-    ty = ty + words(bb, _("The Daily Paper"), face(17, true), x + pad, ty, w - 2 * pad, { bold = true, centre = true }) + S(3)
+    ty = ty + words(bb, _("The Daily Paper"), face(19), x + pad, ty, w - 2 * pad, { bold = true, centre = true }) + S(3)
     bb:paintRect(x + pad, ty, w - 2 * pad, math.max(2, S(2)), Blitbuffer.COLOR_BLACK)
     ty = ty + S(8)
-    local foot_h = t.foot and S(22) or 0
-    para(bb, t.headline, face(15), x + pad, ty, w - 2 * pad, y + h - pad - foot_h - ty, bg, { bold = true })
-    if t.foot then words(bb, t.foot, face(12), x + pad, y + h - pad - S(16), w - 2 * pad, { color = Blitbuffer.gray(0.7) }) end
+    local foot_h = t.foot and S(24) or 0
+    local room = y + h - pad - foot_h - ty
+    ty = ty + para(bb, t.headline, face(17), x + pad, ty, w - 2 * pad, math.floor(room * 0.6), bg, { bold = true }) + S(8)
+    -- the story under it: two columns of grey lines, as newsprint
+    local col_w = math.floor((w - 2 * pad - S(10)) / 2)
+    for ly = ty, y + h - pad - foot_h - S(4), S(9) do
+        bb:paintRect(x + pad, ly, col_w, math.max(1, S(2)), Blitbuffer.gray(0.3))
+        bb:paintRect(x + pad + col_w + S(10), ly, col_w, math.max(1, S(2)), Blitbuffer.gray(0.3))
+    end
+    if t.foot then words(bb, t.foot, face(13), x + pad, y + h - pad - S(18), w - 2 * pad, { bold = true, color = Blitbuffer.gray(0.75) }) end
 end
 
 function Page:paintTrayButton(bb, x, y, w, h, t)
@@ -386,7 +433,7 @@ function Page:paintTrayButton(bb, x, y, w, h, t)
     bb:paintRect(px, py, pw, S(5), Blitbuffer.gray(0.55))
     bb:paintRect(px + pw - S(10), py, S(10), S(5), Blitbuffer.COLOR_BLACK)
     local fh = S(18)
-    words(bb, t.label, face(15), x + S(4), y + h - fh - math.max(S(4), math.floor(h * 0.14)), w - S(8), { bold = true, centre = true })
+    words(bb, t.label, face(17), x + S(4), y + h - fh - math.max(S(6), math.floor(h * 0.16)), w - S(8), { bold = true, centre = true })
 end
 
 function Page:paintNote(bb, x, y, w, h, t, n)
@@ -398,18 +445,17 @@ function Page:paintNote(bb, x, y, w, h, t, n)
     -- its tape
     local tw = math.min(S(54), w - S(20))
     bb:paintRect(x + math.floor((w - tw) / 2), y - S(5), tw, S(11), Blitbuffer.gray(0.28))
-    para(bb, t.text, hand(18), x + S(9), y + S(12), w - S(18), h - S(20), bg)
+    para(bb, t.text, hand(21), x + S(10), y + S(13), w - S(20), h - S(22), bg)
 end
 
 function Page:paintCalendar(bb, x, y, w, h, t)
     local P = Desk.PAL
-    local bg = self:ink(P.page)
     self:sheet(bb, x, y, w, h)
     local top = S(22)
     self:fill(bb, x, y, w, top, P.cal_top)
     frame(bb, x, y, w, top)
     words(bb, t.month:upper(), face(12), x + S(4), y + S(3), w - S(8), { bold = true, centre = true, color = Blitbuffer.COLOR_WHITE })
-    local lines_h = #t.lines > 0 and math.min(#t.lines, Desk.EVENTS) * S(17) + S(8) or 0
+    local lines_h = #t.lines > 0 and math.min(#t.lines, Desk.EVENTS) * S(19) + S(8) or 0
     local mid_h = h - top - lines_h
     local dh = words(bb, t.day, face(math.max(18, math.min(40, math.floor(mid_h / S(1) * 0.42))), true), x + S(4),
         y + top + math.max(0, math.floor(mid_h * 0.08)), w - S(8), { bold = true, centre = true })
@@ -420,7 +466,7 @@ function Page:paintCalendar(bb, x, y, w, h, t)
         local ly = y + h - lines_h
         bb:paintRect(x + S(6), ly, w - S(12), 1, Blitbuffer.COLOR_BLACK)
         for i = 1, math.min(#t.lines, Desk.EVENTS) do
-            para(bb, t.lines[i], face(12), x + S(6), ly + S(4) + (i - 1) * S(17), w - S(12), S(17), bg)
+            words(bb, t.lines[i], face(13), x + S(6), ly + S(4) + (i - 1) * S(19), w - S(12))
         end
     end
 end
@@ -445,7 +491,7 @@ function Page:paintGames(bb, x, y, w, h, t)
         local fsz = math.max(10, math.floor(side / S(1) * 0.5))
         words(bb, ch, face(fsz), cx, ty + math.floor(side * 0.14), side, { bold = true, centre = true })
     end
-    words(bb, t.label, face(13), x + b + S(4), y + h - b - S(22), w - 2 * b - S(8), { bold = true, centre = true, color = Blitbuffer.COLOR_WHITE })
+    words(bb, t.label, face(15), x + b + S(4), y + h - b - S(26), w - 2 * b - S(8), { bold = true, centre = true, color = Blitbuffer.COLOR_WHITE })
 end
 
 function Page:paintRecipes(bb, x, y, w, h, t)
@@ -466,15 +512,15 @@ function Page:paintHouse(bb, x, y, w, h, t)
     local P = Desk.PAL
     self:sheet(bb, x, y, w, h)
     -- a thermostat's dial: a ring, a mark at the top
-    local d = math.max(S(30), math.min(w - S(30), h - S(46)))
+    local d = math.max(S(30), math.min(w - S(30), h - S(50)))
     local cx, cy = x + math.floor(w / 2), y + S(10) + math.floor(d / 2)
-    local ring, rgb = self:ink(P.dial)
+    local ring = self:ink(P.dial)
     local r = math.floor(d / 2)
     bb:paintCircle(cx, cy, r, Blitbuffer.COLOR_BLACK, math.max(2, S(2)))
-    if rgb then bb:paintCircle(cx, cy, r - S(3), ring, S(5)) else bb:paintCircle(cx, cy, r - S(3), ring, S(5)) end
+    bb:paintCircle(cx, cy, r - S(3), ring, S(5))
     bb:paintCircle(cx, cy, r - S(9), Blitbuffer.COLOR_BLACK, math.max(1, S(1)))
     bb:paintRect(cx - S(1), cy - r + S(10), S(3), math.floor(r * 0.45), Blitbuffer.COLOR_BLACK)
-    words(bb, t.label, face(13), x + S(4), y + h - S(26), w - S(8), { bold = true, centre = true })
+    words(bb, t.label, face(15), x + S(4), y + h - S(28), w - S(8), { bold = true, centre = true })
 end
 
 function Page:paintShelf(bb, x, y, w, h, t)
