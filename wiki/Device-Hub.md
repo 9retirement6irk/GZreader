@@ -171,7 +171,7 @@ People on the same hub can play [Bingo, Mancala and Word Tiles](Game-Board#playi
 ### The Games tab
 
 - **Your games, by what they want:** **Your turn** first, then **Open rooms** anyone can join, games **Going on**, and those **Finished lately**. Each card shows its players, the scores the Kindles last sent (★ the winner), whose turn it is and when it last moved. A manager sees every game in the household.
-- **Lately:** what happened in your games, in words: "Ball 46 called.", "Maya played 3 tiles.", "Sam joined.", "Will passed."
+- **Activity:** what happened in your games, in words, in a card that scrolls on its own: "Ball 46 called.", "Maya played 3 tiles.", "Sam joined.", "Will passed."
 - **A game's page** (tap its card): its players and what happened in it. For the game's maker or a manager, **Room and settings**:
   - **Close the room to new players**, or **Open the room to anyone**. People asked can still come.
   - **Seconds between balls** (Bingo, 3 to 120), changed while it's playing: the hub calls at the new pace at once, and the Kindles say so.
