@@ -181,7 +181,7 @@ python3 -I "$REPO/hub/tests/test_hub.py" 2>&1 | tail -3
 sec "device hub: the vault (padlock, Users page) in a browser (the vault's encryption)"
 python3 -I "$REPO/hub/tests/test_vault_browser.py" > "$WORK/vault.txt" 2>&1
 rc=$?
-grep -E "FAIL|passed|skipped|Error" "$WORK/vault.txt" | tail -20
+grep -E "FAIL|passed|skipped|Error|waited for" "$WORK/vault.txt" | cut -c1-600 | tail -20
 # (when it stops without a FAIL line, e.g. a wait timed out: its last lines, so CI's log says why)
 if [ $rc -ne 0 ]; then tail -12 "$WORK/vault.txt" | sed 's/^/  FAIL (vault test) /'; fail; fi
 
