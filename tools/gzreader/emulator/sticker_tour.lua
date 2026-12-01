@@ -1,6 +1,7 @@
--- The drawing screen's Stickers tool, on a touch Kindle: the Kid Pix stickers
--- from the Memos fork (demo/mock_memos.py --stickers on 18090), the picker,
--- two stickers put down on ruled paper, Undo.
+-- The drawing screen's Stickers tool, on a touch Kindle: the picker, a window
+-- over the drawing with a tab per built-in pack (Whimsy first) and Kid Pix (the
+-- Memos fork's, from demo/mock_memos.py --stickers on 18090); two built-in
+-- stickers put down on ruled paper, Undo; then a Kid Pix one.
 --   python3 -I demo/mock_memos.py 18090 --stickers &
 --   GZ_EMU_MODEL=pw3 GZ_EMU_TREE=<tree>/koreader run.sh sticker_tour.lua <out>
 -- Checks go to <out>/sticker-checks.txt.
@@ -39,13 +40,37 @@ end, after = 6 })
 add({ shot = "1-picker", after = 0.5 })
 add({ fn = function(E)
     local g = find("gz_sticker_grid")
-    check(g and g.cat and g.cat.slug == "animals" and #g.cells == 3, "no sticker chosen yet: the picker, at the first category (its 3 stickers fetched)")
+    local ids = {}
+    for _i, t in ipairs(g and g.tabs or {}) do ids[#ids + 1] = t.id end
+    check(g and g.win and g.tab == "gz-whimsy" and #g.cells == 21 and table.concat(ids, ",") == "gz-whimsy,gz-neon-dream,gz-planner,kidpix",
+        "no sticker chosen yet: the picker, a window, on Whimsy (21); tabs Whimsy, Neon dream, Planner, Kid Pix (" .. table.concat(ids, ",") .. ")")
+    local blank = 0
+    for _i, c in ipairs(g and g.cells or {}) do if not g:thumb(c.item, g.cell - 2 * require("device").screen:scaleBySize(8)) then blank = blank + 1 end end
+    check(blank == 0, "…every built-in sticker drawn by the Kindle's SVG reader (" .. blank .. " not)")
+    -- the window in colour (a Colorsoft): each pack
+    local Blitbuffer = require("ffi/blitbuffer")
+    local Colour = require("gzreader_colour")
+    local real = Colour.enabled
+    Colour.enabled = function() return true end
+    for _k, id in ipairs({ "gz-whimsy", "gz-neon-dream", "gz-planner" }) do
+        g:setTab(id)
+        local bb = Blitbuffer.new(W, H, Blitbuffer.TYPE_BBRGB32)
+        bb:fill(Blitbuffer.COLOR_WHITE)
+        g:paintTo(bb, 0, 0)
+        bb:writePNG(E.out .. "/colour-" .. id .. ".png")
+        bb:free()
+    end
+    Colour.enabled = real
+    g:setTab("gz-whimsy")
+end, after = 2 })
+add({ fn = function(E)
+    local g = find("gz_sticker_grid")
     E.tap({ g.cells[2].w.dimen.x + 20, g.cells[2].w.dimen.y + 20 })
 end, after = 3 })
 add({ fn = function(E)
     local d = screen()
-    check(not find("gz_sticker_grid") and d.tool == "sticker" and d.sticker and d.sticker.name == "Baby Zebra",
-        "a sticker tapped: the picker closes, the Stickers tool in hand with it")
+    check(not find("gz_sticker_grid") and d.tool == "sticker" and d.sticker and d.sticker.name == "Sun",
+        "a sticker tapped: the window closes, the Stickers tool in hand with it (Sun)")
     E.tap({ math.floor(W * 0.4), math.floor(H * 0.35) })
 end, after = 3 })
 add({ fn = function(E) E.tap({ math.floor(W * 0.6), math.floor(H * 0.55) }) end, after = 3 })
@@ -53,7 +78,7 @@ add({ shot = "2-stamped", after = 0.5 })
 add({ fn = function(E)
     local d = screen()
     local pics = d.sketch:movablePictures()
-    check(#pics == 2 and pics[1].width == 30 * require("gzreader_stickers").SIZES[2], "two taps: two stickers on the page (Medium)")
+    check(#pics == 2 and pics[1].width == 72 * require("gzreader_stickers").SIZES[2], "two taps: two stickers on the page (Medium)")
     -- the clear ground: the paper's lines go on under the sticker, not a box
     local el = pics[1]
     local x0, y0 = d.sketch:toCanvas(el.x, el.y)
@@ -78,6 +103,23 @@ add({ fn = function(E)
 end, after = 3 })
 add({ fn = function(E)
     check(#screen().sketch:movablePictures() == 2, "Undo takes the last sticker off")
+    -- Kid Pix: its tab (the list and the first category fetched from Memos)
+    screen():pickSticker()
+end, after = 3 })
+add({ fn = function(E)
+    local g = find("gz_sticker_grid")
+    check(g and g.tab == "gz-whimsy", "the picker again: on the pack last used")
+    g:setTab("kidpix")
+end, after = 6 })
+add({ shot = "5-kidpix", after = 0.5 })
+add({ fn = function(E)
+    local g = find("gz_sticker_grid")
+    check(g and g.tab == "kidpix" and g.cat and g.cat.slug == "animals" and #g.cells == 3, "Kid Pix: the first category, its 3 stickers fetched")
+    E.tap({ g.cells[2].w.dimen.x + 20, g.cells[2].w.dimen.y + 20 })
+end, after = 3 })
+add({ fn = function(E)
+    local d = screen()
+    check(not find("gz_sticker_grid") and d.sticker and d.sticker.name == "Baby Zebra", "…a Kid Pix sticker picked (Baby Zebra)")
     local f = io.open(E.out .. "/sticker-checks.txt", "w")
     f:write(table.concat(lines, "\n") .. "\n")
     f:close()

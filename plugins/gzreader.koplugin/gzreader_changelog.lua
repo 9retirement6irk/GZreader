@@ -7,6 +7,12 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "Drawing: stickers in a window, with three built-in packs (Whimsy, Neon dream, Planner)", text = "The Stickers tool opens a window over the drawing, as the Paper window does, with a tab for each of GZreader's own sticker packs: Whimsy (21 cute ones: a smiling sun, rainbow, cupcake, mushroom, whale…), Neon dream (15 in '90s neon rainbow colours: a glitter heart, mixtape, roller skate, disco ball…) and Planner (17 for planners: a done badge, gold star, pin, clock, birthday cake…). They're built in, so they work without Wi-Fi or Memos, in colour on colour screens. The Kid Pix stickers from your Memos are the last tab when your Memos has them." },
+        },
+    },
+    {
         version = "2026.11.30",
         changes = {
             { short = "Game board: Word Tiles, games with friends on your hub, a trophy cabinet", text = "A new game, Word Tiles: lay letter tiles to make words on a 15 by 15 board, against the computer or 2 to 4 people on your Device hub, each on their own device (the hub keeps the bag). Bingo and Mancala can be played with people on your hub too, and a friend can borrow your Kindle to play as your guest. Your online games and Friends are cards: invites to play, each friend with your wins against them, each game with a miniature board and the scores; several games at once, and a turn limit after which a turn can be skipped. Every game opens with one menu (Continue, Theme, New online game, New game vs computer). The achievements are a trophy cabinet with a With friends shelf, and the history a score card. Needs the hub updated." },
