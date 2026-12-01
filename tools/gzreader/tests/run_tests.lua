@@ -16254,14 +16254,14 @@ print("Calendar tab")
                 and FL.allnotes.col == 3 and FL.calendar.col == 4 and FL.shelf.y + FL.shelf.h == 1384 and FL.shelf.row == 5,
                 "all on one page of a Scribe's screen: the pad between the sticky notes and the calendar, the shelf and the Catalog along the foot")
             -- no status bar on the desk: a clock and a battery stand at the tray's right
-            local hh, mh = Desk.hands(15, 30)
-            local h0, m0 = Desk.hands(0, 0)
-            local h12 = Desk.hands(12, 0)
             local at = os.time({ year = 2026, month = 12, day = 1, hour = 17, min = 7 })
             local midnight = os.time({ year = 2026, month = 12, day = 1, hour = 0, min = 5 })
-            check(math.abs(hh - 3.5 / 12) < 1e-9 and mh == 0.5 and h0 == 0 and m0 == 0 and h12 == 0, "the clock's hands: half past three has the hour hand halfway from 3 to 4")
             check(Desk.timeText(at, true) == "5:07 PM" and Desk.timeText(at, false) == "17:07" and Desk.timeText(midnight, true) == "12:05 AM" and Desk.timeText(midnight, false) == "0:05",
-                "…and its figures, 12- or 24-hour")
+                "the desk's clock is digital: its figures, 12- or 24-hour")
+            local csrc = io.open(PLUGIN .. "/gzreader_desk.lua"):read("*a")
+            check(Desk.hands == nil and csrc:find('local figures, half = text:match("^(%d+:%d+)%s*(%a*)$")', 1, true) ~= nil and Desk.PAL.lcd ~= nil
+                and csrc:find("self:fill(bb, dx, dy, dw, dh, P.lcd)", 1, true) ~= nil,
+                "…a case with a display, the figures as large as fit, AM or PM small beside them (no hands)")
             local Device = require("device")
             local kept_power = Device.getPowerDevice
             Device.getPowerDevice = function() return { getCapacity = function() return 77.6 end, isCharging = function() return true end } end

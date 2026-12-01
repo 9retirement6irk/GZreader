@@ -54,7 +54,7 @@ local Desk = {
         tray = { "#5a4022", 0.7 }, quick = { "#fbf0b8", 0.04 }, draw = { "#d5e2f3", 0.04 }, journal = { "#f6d3cb", 0.04 },
         note1 = { "#fbf0b8", 0.08 }, note2 = { "#cfe3d4", 0.0 }, note3 = { "#d5e2f3", 0.12 },
         cal_top = { "#b3261e", 0.9 }, felt = { "#1f6f4f", 0.6 }, tile = { "#f3e3c2", 0.05 },
-        card = { "#fbf8f0", 0.02 }, rule = { "#c0392b", 0.5 }, dial = { "#d9772b", 0.55 },
+        lcd = { "#c9d6b8", 0.1 }, card = { "#fbf8f0", 0.02 }, rule = { "#c0392b", 0.5 }, dial = { "#d9772b", 0.55 },
         spines = { { "#2c4a7a", 0.75 }, { "#8c2f2a", 0.55 }, { "#2f6b4a", 0.65 }, { "#c9b27c", 0.25 }, { "#1f6f78", 0.6 },
             { "#b5632d", 0.45 }, { "#5a5a5a", 0.7 }, { "#6d4f8c", 0.6 }, { "#a8431f", 0.5 } },
     },
@@ -312,14 +312,7 @@ function Desk.openMenu()
     return false
 end
 
---- The time as the clock's face says it: where its hands point, as turns of a circle from 12
---- (0 … 1, clockwise). → hour hand, minute hand.
-function Desk.hands(hour, min)
-    hour, min = (tonumber(hour) or 0) % 12, (tonumber(min) or 0) % 60
-    return (hour + min / 60) / 12, min / 60
-end
-
---- The time in figures beside the face: "5:07 PM", or "17:07" with a 24-hour clock.
+--- The time as the desk's clock shows it: "5:07 PM", or "17:07" with a 24-hour clock.
 function Desk.timeText(now, twelve)
     local t = os.date("*t", now)
     if not twelve then return string.format("%d:%02d", t.hour, t.min) end
@@ -642,46 +635,45 @@ function Page:paintTrayButton(bb, x, y, w, h, t)
     words(bb, t.label, face(17), tx, y + math.floor((h - S(22)) / 2), x + w - S(6) - tx, { bold = true })
 end
 
---- The desk's clock: a round face in a brass rim, twelve marks, two hands; the time in figures beside it with room
---- (a desk with nothing in the tray but the clock and the battery).
+--- The desk's clock: a digital one. A dark case on two feet, its display with the time in figures
+--- (AM or PM small beside them on a 12-hour clock).
 function Page:paintClock(bb, x, y, w, h, _t)
     local P = Desk.PAL
     local black = Blitbuffer.COLOR_BLACK
-    local now = os.time()
     local gs = rawget(_G, "G_reader_settings")
-    local text = Desk.timeText(now, gs and gs:isTrue("twelve_hour_clock"))
-    local d = math.min(h, w)
-    local f = face(19)
-    local beside = w - d >= S(96)
-    local r = math.floor(d / 2) - S(1)
-    local cx = beside and (x + r + S(1)) or (x + math.floor(w / 2))
-    local cy = y + math.floor(h / 2)
-    bb:paintCircle(cx + S(2), cy + S(3), r, (self:ink(P.shadow)))
-    bb:paintCircle(cx, cy, r, black)
-    bb:paintCircle(cx, cy, r - math.max(2, S(2)), (self:ink(P.dial)))
-    local inner = r - math.max(S(6), math.floor(r * 0.16))
-    bb:paintCircle(cx, cy, inner + math.max(1, S(1)), black)
-    bb:paintCircle(cx, cy, inner, Blitbuffer.COLOR_WHITE)
-    for k = 0, 11 do
-        local a = k / 12 * 2 * math.pi
-        local big = k % 3 == 0
-        local side = big and math.max(S(4), math.floor(r * 0.1)) or math.max(S(2), math.floor(r * 0.05))
-        local rr = inner - side - S(2)
-        bb:paintRect(cx + math.floor(math.sin(a) * rr - side / 2 + 0.5), cy - math.floor(math.cos(a) * rr + side / 2 + 0.5), side, side, big and black or Blitbuffer.gray(0.6))
+    local text = Desk.timeText(os.time(), gs and gs:isTrue("twelve_hour_clock"))
+    local figures, half = text:match("^(%d+:%d+)%s*(%a*)$")
+    figures, half = figures or text, half or ""
+    local foot = math.max(S(3), math.floor(h * 0.06))
+    local ch = math.max(S(30), math.min(h - foot - S(4), math.floor(w * 0.62)))
+    local cw = w - S(6)
+    local cx, cy = x + math.floor((w - cw) / 2), y + math.floor((h - ch - foot) / 2)
+    self:fill(bb, cx + S(2), cy + S(3), cw, ch, P.shadow)
+    self:fill(bb, cx, cy, cw, ch, P.tray)
+    frame(bb, cx, cy, cw, ch, math.max(2, S(2)))
+    for _i, fx in ipairs({ cx + math.floor(cw * 0.12), cx + cw - math.floor(cw * 0.12) - S(10) }) do bb:paintRect(fx, cy + ch, S(10), foot, black) end
+    -- the display
+    local m = math.max(S(5), math.floor(ch * 0.13))
+    local dx, dy, dw, dh = cx + m, cy + m, cw - 2 * m, ch - 2 * m
+    self:fill(bb, dx, dy, dw, dh, P.lcd)
+    frame(bb, dx, dy, dw, dh)
+    -- (the largest figures that fit the display)
+    local TextWidget = require("ui/widget/textwidget")
+    local small = half ~= "" and TextWidget:new{ text = half, face = face(11), bold = true } or nil
+    local small_w = small and (small:getSize().w + S(4)) or 0
+    local big
+    for _i, size in ipairs({ 30, 26, 22, 19, 16, 13 }) do
+        if big then big:free() end
+        big = TextWidget:new{ text = figures, face = face(size), bold = true }
+        local sz = big:getSize()
+        if sz.w + small_w <= dw - S(8) and sz.h <= dh - S(2) then break end
     end
-    local t = os.date("*t", now)
-    local ha, ma = Desk.hands(t.hour, t.min)
-    local function arm(turn, len, thick)
-        local a = turn * 2 * math.pi
-        local steps = math.max(1, math.floor(len))
-        for i = 0, steps do
-            bb:paintRect(cx + math.floor(math.sin(a) * i - thick / 2 + 0.5), cy - math.floor(math.cos(a) * i + thick / 2 + 0.5), thick, thick, black)
-        end
-    end
-    arm(ha, inner * 0.5, math.max(S(4), math.floor(r * 0.09)))
-    arm(ma, inner * 0.78, math.max(S(3), math.floor(r * 0.06)))
-    bb:paintCircle(cx, cy, math.max(S(3), math.floor(r * 0.08)), black)
-    if beside then words(bb, text, f, cx + r + S(10), cy - S(14), x + w - (cx + r + S(10)), { bold = true }) end
+    local sz = big:getSize()
+    local tx = dx + math.floor((dw - sz.w - small_w) / 2)
+    local ty = dy + math.floor((dh - sz.h) / 2)
+    big:paintTo(bb, tx, ty)
+    if small then small:paintTo(bb, tx + sz.w + S(4), ty + sz.h - small:getSize().h - S(3)); small:free() end
+    big:free()
 end
 
 --- A battery lying on the desk: its case and cap, filled as far as it's charged, how full under it; a lead plugged

@@ -45,7 +45,7 @@ Home can be a desk with your day laid out on it, in place of the shelves. It's o
 - **The book you're reading** lies open: its cover, how far you are, and Continue.
 - **Today's paper**, with its lead headline and how that story starts.
 - **A pen tray**: Note (a new note on a page of its own), Draw (pen and touch devices) and Journal.
-- **A desk clock and a battery** at the tray's right. The desk has no status bar across the top; these two say the time and how full the battery is (a lead is plugged into the battery while it charges). Tap either to open the menu with the quick panel (the book and the paper now reach the top of the screen, so a tap there opens them).
+- **A digital desk clock and a battery** at the tray's right. The desk has no status bar across the top; these two say the time and how full the battery is (a lead is plugged into the battery while it charges). Tap either to open the menu with the quick panel (the book and the paper now reach the top of the screen, so a tap there opens them).
 - **Your two latest notes** as sticky notes, **the pad of all your notes** beside them, and **a desk calendar** with today and your next events.
 - **The game board**, **the recipe box** (its first few recipes written on the card) and **the house**.
 - **A short shelf**, marked **Downloads**, which opens the Downloads tab, and beside it **the Catalog**, a card catalogue's drawers.
