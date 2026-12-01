@@ -1,6 +1,6 @@
--- A Kindle joined to a device hub has the hub's sticker packs: joined with a
--- code, the first check-in fetches them in the background; the Stickers
--- window shows them, and its "+ Packs" tab says they're the hub's (Check now).
+-- A Kindle joined to a device hub downloads the sticker packs it wants from
+-- the hub: joined with a code, the first check-in downloads nothing; the
+-- Stickers window opens on "+ Packs" with the hub's packs, one is downloaded.
 --   (cd hub && HUB_DATA=/tmp/hubdata HUB_HOST=127.0.0.1 HUB_PORT=18377 python3 -m gzhub) &
 --   set the hub up and take a code from its page (Add a device), then:
 --   GZ_HUB_SERVER=http://127.0.0.1:18377 GZ_HUB_CODE=<code> GZ_EMU_MODEL=pw3 GZ_EMU_TREE=<tree>/koreader run.sh hub_stickers_tour.lua <out>
@@ -26,21 +26,26 @@ add({ fn = function(E)
 end, after = 25 })
 add({ fn = function(E)
     local Stickers = require("gzreader_stickers")
-    local names = {}
-    for _i, c in ipairs(Stickers.packs()) do names[#names + 1] = c.name .. ":" .. Stickers.have(c) .. "/" .. #c.items end
-    check(table.concat(names, ",") == "Whimsy:21/21,Neon dream:15/15,Planner:17/17" and tonumber(p.store.hub.stickers_rev),
-        "the first check-in fetched the hub's packs in the background, every picture checked and kept (" .. table.concat(names, ",") .. ")")
+    check(#Stickers.packs() == 0 and tonumber(p.store.hub.stickers_rev), "the first check-in noted the hub's packs' version and downloaded none")
     require("gzreader_drawscreen").show{ title = "Stickers", plugin = p, on_done = function() end, on_cancel = function() end }
 end, after = 4 })
-add({ fn = function(E) find("gz_drawscreen"):pickSticker() end, after = 4 })
-add({ fn = function(E) find("gz_sticker_grid"):setTab("more") end, after = 3 })
+add({ fn = function(E) find("gz_drawscreen"):pickSticker() end, after = 8 })
 add({ shot = "hub-packs", after = 0.5 })
 add({ fn = function(E)
     local g = find("gz_sticker_grid")
-    local with_buttons = 0
-    for _i, r in ipairs(g.more_rows or {}) do if next(r.actions) then with_buttons = with_buttons + 1 end end
-    check(g.tab == "more" and #g.more_rows == 3 and with_buttons == 0 and g.check_now ~= nil and g:moreHint():find("hub", 1, true) ~= nil,
-        "+ Packs on a hub's Kindle: the hub's three packs, nothing to download or remove, Check now")
+    local names = {}
+    for _i, r in ipairs(g and g.more_rows or {}) do names[#names + 1] = r.pack.name .. (r.actions.download and ":download" or "") end
+    check(g and g.tab == "more" and table.concat(names, ",") == "Whimsy:download,Neon dream:download,Planner:download" and g:moreHint():find("hub", 1, true) ~= nil,
+        "the Stickers window opens on + Packs: the hub's three packs, each with Download (" .. table.concat(names, ",") .. ")")
+    g.more_rows[2].actions.download()
+end, after = 10 })
+add({ shot = "hub-pack-downloaded", after = 0.5 })
+add({ fn = function(E)
+    local Stickers = require("gzreader_stickers")
+    local g = find("gz_sticker_grid")
+    local c = Stickers.packs()[1]
+    check(g.tab == "gz-neon-dream" and #g.cells == 15 and #Stickers.packs() == 1 and Stickers.have(c) == 15,
+        "Neon dream downloaded from the hub with the Kindle's own crypto checks: its tab, 15 stickers; the other packs not downloaded")
     local f = io.open(E.out .. "/hub-sticker-checks.txt", "w")
     f:write(table.concat(lines, "\n") .. "\n")
     f:close()

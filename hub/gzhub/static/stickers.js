@@ -106,7 +106,7 @@
   }
 
   async function removePack(p) {
-    if (!window.confirm("Remove the pack “" + p.name + "” and its " + p.items.length + " stickers from the hub and from every Kindle?")) { return; }
+    if (!window.confirm("Remove the pack “" + p.name + "” and its " + p.items.length + " stickers from the hub and from the Kindles that downloaded it?")) { return; }
     var data = await post("/stickers/pack/remove", { pack: p.id });
     if (data) { current = null; take(data, "Pack removed."); }
   }

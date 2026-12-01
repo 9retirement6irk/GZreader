@@ -120,9 +120,9 @@ Each device brings its changes when it checks in and takes the others'. If you p
 
 People on the same hub can play [Bingo, Mancala and Word Tiles](Game-Board#playing-with-people-on-your-hub) together, each on their own device. The game's rules are on the devices; the hub keeps who's playing, the moves in order, and the luck: it shuffles and draws Bingo's balls and Word Tiles' tiles, so no device knows them in advance, and nobody's device is told anyone else's tiles. Finished games drop off the list after a while.
 
-## Stickers: the packs every Kindle has
+## Stickers: the packs Kindles download
 
-Managers have a **Stickers** page (the tab at the top). It shows the Kindle's own [Stickers window](Notes): a sheet with a tab for each sticker pack, to edit. Every Kindle joined to the hub has exactly these packs. A Kindle fetches them by itself when it next checks in after a change (about every half hour with Wi‑Fi on, or **Check now** on the Stickers window's **+ Packs** tab), and doesn't download packs by hand any more.
+Managers have a **Stickers** page (the tab at the top). It shows the Kindle's own [Stickers window](Notes): a sheet with a tab for each sticker pack, to edit. A Kindle joined to the hub gets its sticker packs from here, not from GZreader's site: the Stickers window's **+ Packs** tab lists the hub's packs, and each Kindle downloads only the ones wanted there. A downloaded pack is then kept as the hub has it: after you change it here, the Kindle brings it up to date by itself at its next check-in (about every half hour with Wi‑Fi on), and a pack you remove here is taken off the Kindles that had it. A pack new here isn't downloaded by itself; it shows in + Packs.
 
 - **GZreader's own packs** (Whimsy, Neon dream, Planner) are put in when the hub first starts. After that they're packs like any other: change them or remove them. If you remove one, **Put GZreader's packs back** adds it again as it comes.
 - **+ New pack** makes a pack; **Rename pack** and **Remove pack** are on its sheet.

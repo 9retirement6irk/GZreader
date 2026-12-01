@@ -1,4 +1,4 @@
-"""The hub's stickers: the sticker packs every GZreader joined to this hub has.
+"""The hub's stickers: the sticker packs a GZreader joined to this hub can download.
 
 A manager edits them on the portal's Stickers page (static/stickers.js): new
 packs, pictures uploaded (SVG or PNG), names, the order of the stickers and
@@ -16,7 +16,8 @@ Devices read the library as they read GZreader's site (the same shapes):
 
 A sticker's id is the first 16 hex digits of its file's SHA-256; a Kindle
 keeps a file only when that matches. `rev` goes up with every change, and
-each check-in's answer carries it, so a Kindle fetches only when it changed.
+each check-in's answer carries it, so a Kindle asks only when it changed. A
+Kindle has only the packs chosen on it; those it keeps as they are here.
 
 What's uploaded is checked before it's kept: a PNG by its header; an SVG as
 XML with no DOCTYPE, scripts, event handlers, foreign content or links out.

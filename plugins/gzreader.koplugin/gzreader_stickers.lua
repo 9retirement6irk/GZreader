@@ -29,11 +29,14 @@ from GZreader's site:
         { version = 1, packs = { { slug, name, tint, edge, items = { { id, name, type, w, h } } } } }
     <site>/files/<id>.<type>     (type: svg or png; id: the first 16 hex digits of the file's SHA-256)
 
-A Kindle joined to a device hub has the hub's packs instead (its manager
-edits them on the hub's Stickers page: new packs, uploaded SVG and PNG
-pictures, the order): the same list and files from the hub's
-/api/v1/stickers/, fetched in the background whenever a check-in says the
-hub's library changed (Stickers.syncHub). Nothing is downloaded by hand then.
+A Kindle joined to a device hub gets its packs from the hub instead of the
+site (its manager edits them on the hub's Stickers page: new packs, uploaded
+SVG and PNG pictures, the order): the same list and files from the hub's
+/api/v1/stickers/. "+ Packs" lists the hub's packs, and the Kindle has only
+the ones downloaded there. Those are kept as the hub has them: whenever a
+check-in says the hub's library changed, the downloaded packs are brought up
+to date in the background, and one the hub no longer has is taken off
+(Stickers.syncHub). A pack new at the hub waits in "+ Packs".
 
 A file is kept only when its SHA-256 starts with its id. On the Kindle:
 <data>/stickers/packs.json (the packs downloaded, in the same shape) and
@@ -470,7 +473,7 @@ end
 
 ---------------------------------------------------------------- a device hub's packs
 
---- Whether this Kindle's packs are its hub's (it's joined to one).
+--- Whether this Kindle's packs come from a hub (it's joined to one), not from GZreader's site.
 function Stickers.fromHub(plugin)
     local ok, Hub = pcall(require, "gzreader_hub")
     return ok and plugin ~= nil and Hub.connected(plugin) and true or false
@@ -490,24 +493,33 @@ function Stickers.hubFetcher(plugin)
     end
 end
 
---- Makes this Kindle's packs the ones `fetch` lists (a hub's): pictures that
---- aren't here fetched, packs and pictures the list no longer has taken off.
---- Returns true, the list's rev, how many packs; or false, err (nothing changed then).
+--- Brings the packs downloaded to this Kindle up to date with the ones
+--- `fetch` lists (a hub's): each one the list has is made as it is there (its
+--- name, stickers and order; pictures that aren't here fetched), in the
+--- list's order; one the list doesn't have is taken off. Packs of the list
+--- that aren't on this Kindle are left for "+ Packs". Returns true, the
+--- list's rev, how many packs are here; or false, err (nothing changed then).
 function Stickers.syncFrom(fetch)
     local list, err = Stickers.fetchPacks(fetch)
     if not list then return false, err end
+    local here = {}
+    for _i, p in ipairs(Stickers.installed().packs) do here[p.slug] = true end
+    local keep = {}
     for _i, pack in ipairs(list.packs) do
-        for _k, it in ipairs(pack.items) do
-            local ok, ferr = Stickers.fetchFile(fetch, it)
-            if not ok then return false, ferr end
+        if here[pack.slug] then
+            for _k, it in ipairs(pack.items) do
+                local ok, ferr = Stickers.fetchFile(fetch, it)
+                if not ok then return false, ferr end
+            end
+            keep[#keep + 1] = pack
         end
     end
-    if not Stickers.setInstalled(list) then return false, "write" end
-    return true, list.rev or 0, #list.packs
+    if not Stickers.setInstalled({ rev = list.rev, packs = keep }) then return false, "write" end
+    return true, list.rev or 0, #keep
 end
 
---- The hub's packs fetched in the background (a check-in said they changed,
---- or Check now in the Stickers window). on_done(ok, err) when it's over.
+--- This Kindle's downloaded packs brought up to date with the hub's, in the
+--- background (a check-in said the hub's changed). on_done(ok, err) when it's over.
 function Stickers.syncHub(plugin, on_done)
     local function finish(ok, err) if on_done then on_done(ok, err) end end
     if not Stickers.fromHub(plugin) then return finish(false, "not_connected") end
@@ -525,7 +537,7 @@ function Stickers.syncHub(plugin, on_done)
         end
         st.stickers_rev = tonumber(rev) or 0
         plugin:saveSoon()
-        Log.info("stickers: the hub's packs,", tostring(count), "packs")
+        Log.info("stickers: up to date with the hub,", tostring(count), "packs here")
         finish(true)
     end, "hub stickers")
 end

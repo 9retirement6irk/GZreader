@@ -56,7 +56,7 @@ A person has one library: saving a `grimmory` sign-in removes their `bookorbit` 
 
 ## Stickers
 
-Every device of the hub has the hub's sticker packs. `checkin` answers `stickers: {rev}`; a device whose own number differs reads the library, shaped as GZreader's site serves its packs (`docs/stickers/`):
+A device of the hub downloads sticker packs from the hub in the site's place: only the ones chosen on it (the Stickers window's + Packs). `checkin` answers `stickers: {rev}`; a device whose own number differs reads the library and brings the packs it has downloaded up to date (a pack the hub no longer has is taken off; a new one is not downloaded). The library is shaped as GZreader's site serves its packs (`docs/stickers/`):
 
 - `GET /api/v1/stickers/index.json` (the device) → `{version: 1, rev, packs: [{slug, name, tint, edge, items: [{id, name, type, w, h}]}]}`. `type` is `svg` or `png`; `w` and `h` are the sticker's size on a page at 1x (the longer side 72); `id` is the first 16 hex digits of the file's SHA-256.
 - `GET /api/v1/stickers/files/<id>.<type>` (the device) → the picture. A device keeps it only when its SHA-256 starts with `<id>`.

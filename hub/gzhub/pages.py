@@ -239,7 +239,7 @@ def page(config, title, body, user=None, csrf=None, tab=None, lock=False):
     if user is not None:
         tabs = [("users", "Users", "/"), ("games", "Games", "/games")]
         if user["is_admin"]:
-            tabs.append(("stickers", "Stickers", "/stickers"))  # (managers: the sticker packs every Kindle of the hub has)
+            tabs.append(("stickers", "Stickers", "/stickers"))  # (managers: the sticker packs the hub's Kindles download)
         for key, label, path in tabs:
             top += '<a class="tab%s" href="%s%s" title="%s">%s<span class="l">%s</span></a>' % (" on" if tab == key else "", escape(config.prefix), path, label, icon(key), label)
         top += '<span class="bar"></span>'
@@ -634,7 +634,7 @@ STICKERS_STYLE = """
 def stickers_page(config, user, csrf):
     """The Stickers page (managers): the Kindle's own sticker window, to edit. Its script (static/stickers.js) fills it in."""
     body = ('<style>%s</style><div class="userhead"><h1>Stickers</h1></div>'
-            '<p class="note">The sticker packs every Kindle joined to this hub has. Each Kindle picks changes up at its next check-in.</p>'
+            '<p class="note">The sticker packs Kindles joined to this hub can download (their Stickers window, + Packs). A Kindle keeps the packs it downloaded as they are here, from its next check-in.</p>'
             '<div id="stickers" class="stk" data-prefix="%s" data-csrf="%s"><p class="note">This page needs JavaScript.</p></div>'
             '<script src="%s/static/stickers.js"></script>'
             % (STICKERS_STYLE, escape(config.prefix), escape(csrf or ""), escape(config.prefix)))
