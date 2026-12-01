@@ -45,6 +45,7 @@ local lfs = require("libs/libkoreader-lfs")
 local Drawing = require("gzreader_drawing")
 local Log = require("gzreader_log")
 local Notepaper = require("gzreader_notepaper")
+local PicCache = require("gzreader_piccache")
 local Sketch = require("gzreader_sketch")
 local T = require("ffi/util").template
 local _ = require("gettext")
@@ -360,8 +361,8 @@ DrawScreen.SHEET_HELD = 3
 
 --- Page `p` let go: its sketch and pictures freed, read or made again when shown.
 function DrawScreen:release(p)
-    for _k, bb in pairs(p.pictures or {}) do if bb then bb:free() end end
-    p.pictures, p.sketch, p.seen = nil, nil, nil
+    self:freePictures(p)
+    p.sketch, p.seen = nil, nil
 end
 
 --- Leaving page `p` of a PDF's sheet (the one shown): written down when it
@@ -391,7 +392,9 @@ end
 function DrawScreen:showPage(i, first)
     local p = self.pages[i]
     if self.sheet and self.page and self.page ~= p and not self._closed and not self._saving then self:leaveSheetPage(self.page) end
+    local t0 = Log.enabled and DrawScreen.clock() or nil -- (for the log: where a slow page turn's time goes)
     local sk, err = self:sketchOf(p)
+    local t1 = t0 and DrawScreen.clock()
     if not sk then
         Log.warn("drawing: page", i, "not opened:", tostring(err))
         p.sketch = self:newSketch(nil, "blank")
@@ -412,7 +415,7 @@ function DrawScreen:showPage(i, first)
     self:fitPane()
     self:repaintCanvas()
     if not first then UIManager:setDirty(self, "ui") end
-    if Log.enabled then self:noteMemory(i, first) end
+    if Log.enabled then self:noteMemory(i, first, t0 and (t1 - t0), t1 and (DrawScreen.clock() - t1)) end
     -- (a pen pal's answers still waiting: asked again, with Wi-Fi on)
     UIManager:nextTick(function() if not self._closed and self.sketch == sk then pcall(require("gzreader_drawask").resume, self) end end)
 end
@@ -482,13 +485,14 @@ function DrawScreen:noteRedraw(seconds, strokes)
 end
 
 --- Page `i` shown: Lua's memory (KB; nothing collected), the session's highest kept, the first few written.
-function DrawScreen:noteMemory(i, first)
+function DrawScreen:noteMemory(i, first, read_s, draw_s)
     local d = self:diag()
     local kb = math.floor(collectgarbage("count") + 0.5)
     if kb > d.mem_max then d.mem_max = kb end
     d.pages = d.pages + 1
     if d.pages > DrawScreen.DIAG_PAGES then return end
-    Log.info(string.format("drawing: page %d of %d shown%s, Lua memory %d KB%s", i, #(self.pages or {}), first and " (opening)" or "", kb,
+    Log.info(string.format("drawing: page %d of %d shown%s%s, Lua memory %d KB%s", i, #(self.pages or {}), first and " (opening)" or "",
+        read_s and string.format(", read in %.0f ms, drawn in %.0f ms", read_s * 1000, (draw_s or 0) * 1000) or "", kb,
         d.pages == DrawScreen.DIAG_PAGES and " (no more of these lines this time)" or ""))
 end
 
@@ -1535,16 +1539,47 @@ function DrawScreen.blitPicture(dst, src, dx, dy, sx, sy, w, h)
     return dst:blitFrom(src, dx, dy, sx, sy, w, h)
 end
 
---- Picture `el` of the page's scene, at w x h (cached for the page): a
---- BlitBuffer, or nil when it can't be read.
+--- Page `p`'s pictures let go: its own freed, the drawing's kept papers (self.papers) left.
+function DrawScreen:freePictures(p)
+    for _k, bb in pairs(p.pictures or {}) do
+        if bb and not (self.papers and PicCache.has(self.papers, bb)) then bb:free() end
+    end
+    p.pictures = nil
+end
+
+--- True when `el` is the page's paper: the first picture of the scene, locked.
+--- (Not a PDF's pages: each is its own picture, kept and let go as leaveSheetPage says.)
+function DrawScreen:isPaper(el)
+    if self.sheet or not (el and el.locked) then return false end
+    for _i, o in ipairs(self.sketch and self.sketch.locked or {}) do
+        if o.type == "image" then return o == el end
+    end
+    return false
+end
+
+--- Picture `el` of the page's scene, at w x h (cached for the page; the
+--- page's paper for the whole drawing, as its pages are mostly on the same
+--- one): a BlitBuffer, or nil when it can't be read.
 function DrawScreen:picture(el, w, h)
     local p = self.page
     p.pictures = p.pictures or {}
     local key = tostring(el.fileId) .. ":" .. w .. "x" .. h
-    if p.pictures[key] ~= nil then return p.pictures[key] or nil end
+    if p.pictures[key] ~= nil then
+        if p.pictures[key] and self.papers then PicCache.touch(self.papers, p.pictures[key]) end
+        return p.pictures[key] or nil
+    end
     local base = self.sketch.base
     local f = base and type(base.files) == "table" and base.files[el.fileId]
     local url = type(f) == "table" and f.dataURL
+    local paper = type(url) == "string" and self:isPaper(el)
+    if paper then
+        self.papers = self.papers or PicCache.new()
+        local kept = PicCache.get(self.papers, url, w .. "x" .. h)
+        if kept then
+            p.pictures[key] = kept
+            return kept
+        end
+    end
     local b64 = type(url) == "string" and url:match("^data:image/[%w.+-]+;base64,(.+)$")
     local bb
     if b64 then
@@ -1574,6 +1609,15 @@ function DrawScreen:picture(el, w, h)
     end
     if not bb then Log.warn("drawing: a picture in the drawing couldn't be shown") end
     p.pictures[key] = bb or false
+    if bb and paper then
+        -- (what falls out is forgotten by the pages that showed it, then freed)
+        for _i, old in ipairs(PicCache.put(self.papers, url, w .. "x" .. h, bb)) do
+            for _j, q in ipairs(self.pages or {}) do
+                for k, v in pairs(q.pictures or {}) do if v == old then q.pictures[k] = nil end end
+            end
+            old:free()
+        end
+    end
     return bb
 end
 
@@ -3445,8 +3489,7 @@ function DrawScreen:deletePage(i)
     local p = table.remove(self.pages, i)
     if not p then return false end
     self.gone[#self.gone + 1] = p
-    for _k, bb in pairs(p.pictures or {}) do if bb then bb:free() end end
-    p.pictures = nil
+    self:freePictures(p)
     if p.thumb then p.thumb:free(); p.thumb = nil end
     if #self.pages == 0 then self.pages[1] = { new = true, paper = DrawScreen.lastPaper(), modified = true } end
     self.changed = true
@@ -3617,9 +3660,11 @@ function DrawScreen:onCloseWidget()
     -- (writing on a PDF: the PDF, open while its pages were made, closed)
     if self.sheet and self.sheet.close then pcall(self.sheet.close); self.sheet.close = nil end
     for _i, p in ipairs(self.pages or {}) do
-        for _k, bb in pairs(p.pictures or {}) do if bb then bb:free() end end
-        p.pictures = nil
+        self:freePictures(p)
         if p.thumb then p.thumb:free(); p.thumb = nil end
+    end
+    if self.papers then
+        for _i, bb in ipairs(PicCache.clear(self.papers)) do bb:free() end
     end
     for _k, icon in pairs(self.icons or {}) do if icon.free then icon:free() end end
     self.icons = {}
