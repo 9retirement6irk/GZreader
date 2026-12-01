@@ -42,6 +42,14 @@ shared and puts it in order:
 - a turn limit: `setup.pace` (days, 1 to 14): a game whose turn hasn't
   moved for that long is `late`, and any other player may skip the late
   one's turn (`skip`: a hub event `skip` {who}, the turn to the next seat).
+- from the hub's Games page, a game's maker or a manager can open its room to
+  anyone or close it to new players (a hub event `lobby` {open}), change its
+  settings while it's on (Bingo's `every`, the turn limit `pace`, `seats`:
+  a hub event `settings` {what changed}), and close the game (`closed`
+  {by}; it's over, with the result {closed: true}).
+- the household's settings (`household`, managers): which games may be played
+  online (a new game of one that's off is refused: `kind_off`), Bingo's
+  pace for new rooms, and a turn limit for games that don't set one.
 
 A device acts for its person. For a game with turns the hub lets only the
 person whose turn it is move, and only on top of the newest event (two
@@ -70,7 +78,8 @@ MAX_WAITERS = 64          # held requests at once (each is a thread)
 KEEP_OVER = 14 * 86400    # a finished game is listed this long
 MAX_DECK = 500            # items in a game's deck
 DRAW_WHO = ("any", "creator", "turn")  # who may ask the hub to draw (setup.draw; "any" unless set)
-RESERVED = ("draw", "join", "decline", "uninvite", "skip")  # event kinds only the hub puts on a list
+RESERVED = ("draw", "join", "decline", "uninvite", "skip", "lobby", "settings", "closed")  # event kinds only the hub puts on a list
+KINDS = ("bingo", "mancala", "wordtiles", "mosaic")  # the games GZreader plays online (the household's settings turn each on or off)
 EVERY = (3, 120)  # seconds between the hub's own draws (setup.every), at least and at most
 GLANCE_LIMIT = 2048  # a game's glance, bytes of JSON
 PACE_DAYS = (1, 14)  # setup.pace: days a turn may take, at least and at most
@@ -284,10 +293,121 @@ class Games:
         n = setup.get("seats") if isinstance(setup, dict) else None
         return n if isinstance(n, int) and not isinstance(n, bool) and 2 <= n <= MAX_PLAYERS else MAX_PLAYERS
 
+    # ------------------------------------------------------------ the household's game settings
+    HOUSEHOLD = {"off": [], "bingo_every": None, "pace": None}
+
+    def household(self):
+        """{off: [kinds not played online], bingo_every: seconds for new Bingo rooms or None, pace: days or None}."""
+        row = self.db.one("SELECT value FROM hub_settings WHERE key = 'games'")
+        got = json.loads(row["value"]) if row else {}
+        out = dict(self.HOUSEHOLD)
+        if isinstance(got.get("off"), list):
+            out["off"] = [k for k in got["off"] if k in KINDS]
+        if isinstance(got.get("bingo_every"), int) and EVERY[0] <= got["bingo_every"] <= EVERY[1]:
+            out["bingo_every"] = got["bingo_every"]
+        if isinstance(got.get("pace"), int) and PACE_DAYS[0] <= got["pace"] <= PACE_DAYS[1]:
+            out["pace"] = got["pace"]
+        return out
+
+    def set_household(self, off=None, bingo_every=None, pace=None):
+        value = {"off": [k for k in (off or []) if k in KINDS],
+                 "bingo_every": bingo_every if isinstance(bingo_every, int) and EVERY[0] <= bingo_every <= EVERY[1] else None,
+                 "pace": pace if isinstance(pace, int) and PACE_DAYS[0] <= pace <= PACE_DAYS[1] else None}
+        self.db.run("INSERT INTO hub_settings (key, value) VALUES ('games', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                    (json.dumps(value, sort_keys=True),))
+        return self.household()
+
+    # ------------------------------------------------------------ a game's room, from the hub's page
+    def set_open(self, game_id, by_user, open_):
+        """A room opened to anyone, or closed to new players (those asked can still come). (game, None) or (None, why)."""
+        with self.db.lock:
+            game = self.game(game_id)
+            if not game:
+                return None, "not_found"
+            if game["state"] == "over":
+                return None, "over"
+            if game["open"] == bool(open_):
+                return game, None
+            self.db.run("UPDATE games SET open = ? WHERE id = ?", (1 if open_ else 0, game_id))
+            self.add_event(game_id, by_user, None, "lobby", {"open": bool(open_)}, hub=True, anyone=True)
+            return self.game(game_id), None
+
+    def set_settings(self, game_id, by_user, every=None, pace=None, seats=None, no_pace=False):
+        """A game's settings changed while it's on: Bingo's pace (`every`, a game with the hub's own draws), the turn
+        limit (`pace` days; `no_pace`: none), the seats (not fewer than are taken). (game, None) or (None, why)."""
+        with self.db.lock:
+            game = self.game(game_id)
+            if not game:
+                return None, "not_found"
+            if game["state"] == "over":
+                return None, "over"
+            setup, changed = dict(game["setup"]), {}
+            if every is not None:
+                if not setup.get("every") or not (isinstance(every, int) and EVERY[0] <= every <= EVERY[1]):
+                    return None, "bad_setup"
+                if every != setup["every"]:
+                    setup["every"] = changed["every"] = every
+            if no_pace and "pace" in setup:
+                del setup["pace"]
+                changed["pace"] = None
+            elif pace is not None:
+                if not (isinstance(pace, int) and PACE_DAYS[0] <= pace <= PACE_DAYS[1]):
+                    return None, "bad_setup"
+                if pace != setup.get("pace"):
+                    setup["pace"] = changed["pace"] = pace
+            if seats is not None:
+                taken = len(game["players"]) + len(game["invited"])
+                if not (isinstance(seats, int) and max(2, taken) <= seats <= MAX_PLAYERS):
+                    return None, "bad_setup"
+                if seats != self.seats(setup):
+                    setup["seats"] = changed["seats"] = seats
+            if not changed:
+                return game, None
+            self.db.run("UPDATE games SET setup = ? WHERE id = ?", (json.dumps(setup, separators=(",", ":"), sort_keys=True), game_id))
+            self.add_event(game_id, by_user, None, "settings", changed, hub=True, anyone=True)
+            return self.game(game_id), None
+
+    def close(self, game_id, by_user):
+        """A game closed from the hub's page: over, with nobody winning ({closed: true, by})."""
+        with self.db.lock:
+            game = self.game(game_id)
+            if not game:
+                return None, "not_found"
+            if game["state"] == "over":
+                return None, "over"
+            self.add_event(game_id, by_user, None, "closed", {"by": by_user}, over={"closed": True, "by": by_user}, hub=True, anyone=True)
+            return self.game(game_id), None
+
+    def recent(self, user_id, limit=40, kinds=None):
+        """What happened lately in the games a person can see (theirs, open rooms): newest first, each with its game's kind.
+        `user_id` None: every game (a manager's view)."""
+        where = "" if user_id is None else (
+            "WHERE g.id IN (SELECT game_id FROM game_players WHERE user_id = ?) OR (g.open = 1 AND g.state != 'over')")
+        args = [] if user_id is None else [user_id]
+        rows = self.db.all("SELECT e.game_id, e.seq, e.user_id, e.kind, e.body, e.at, g.kind AS game_kind FROM game_events e "
+                           "JOIN games g ON g.id = e.game_id %s ORDER BY e.at DESC, e.seq DESC LIMIT ?" % where, args + [limit])
+        return [{"game": row["game_id"], "seq": row["seq"], "by": row["user_id"], "kind": row["kind"], "body": json.loads(row["body"]),
+                 "at": row["at"], "game_kind": row["game_kind"]} for row in rows]
+
+    def all_games(self, limit=100):
+        """Every game that's on, and those that ended lately: a manager's view."""
+        since = int(time.time()) - KEEP_OVER
+        rows = self.db.all("SELECT id FROM games WHERE state != 'over' OR updated_at >= ? ORDER BY updated_at DESC LIMIT ?", (since, limit))
+        return [self.game(row["id"]) for row in rows]
+
     def create(self, user_id, kind, players, setup, turn=None, open_=False, invite=None):
         """A new game. Returns (game, None) or (None, why). `invite`: the ids of people asked to it (it isn't open then)."""
         if not (isinstance(kind, str) and NAME.fullmatch(kind)):
             return None, "bad_kind"
+        house = self.household()
+        if kind in house["off"]:
+            return None, "kind_off"
+        if isinstance(setup, dict):
+            # (the household's settings: Bingo's pace for new rooms, and a turn limit where the game sets none)
+            if kind == "bingo" and house["bingo_every"] and setup.get("every"):
+                setup = dict(setup, every=house["bingo_every"])
+            if house["pace"] and "pace" not in setup and turn is not None:
+                setup = dict(setup, pace=house["pace"])
         setup_text = packed(setup if setup is not None else {}, SETUP_LIMIT)
         if setup_text is None:
             return None, "bad_setup"
@@ -485,7 +605,7 @@ class Games:
             return self.game(game_id), None
 
     def add_event(self, game_id, user_id, after, kind, body, turn=None, over=None, set_turn=False, hub=False,
-                  private=None, spend=None, secret=False, back=False, refill=0, drawn=None):
+                  private=None, spend=None, secret=False, back=False, refill=0, drawn=None, anyone=False):
         """Put an event on a game's list. Returns (seq, None) or (None, why[, seq]).
         A device can't put the hub's own kinds (RESERVED) on a list: a ball "drawn" by a player isn't the hub's.
         In a game with hands: `spend` (items out of the player's hand; shown to everyone unless `secret`),
@@ -503,7 +623,8 @@ class Games:
             return None, "bad_body"
         with self.db.lock:
             game = self.game(game_id)
-            if not game or user_id not in game["players"]:
+            # (`anyone`: the hub's own, for its page: a manager who isn't a player may change a room)
+            if not game or (user_id not in game["players"] and not (hub and anyone)):
                 return None, "not_found"
             if game["state"] == "over":
                 return None, "over"

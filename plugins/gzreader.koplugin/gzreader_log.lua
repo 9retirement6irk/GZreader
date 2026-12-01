@@ -144,6 +144,10 @@ local function write(level, ...)
     local line = string.format("%s [%s] %s\n", os.date("%Y-%m-%d %H:%M:%S"), level,
         Log.redact(table.concat(parts, " ")))
     if Log.on_line and level ~= "INFO" then pcall(Log.on_line, level, line) end -- remote debugging
+    if level ~= "INFO" then
+        -- (the last warning or error, for the device hub's card: gzreader_hub.lua's Hub.health)
+        Log.last_problem = { level = level, text = line:sub(21):gsub("^%[%u+%] ", ""):gsub("%s+$", ""), at = os.time() }
+    end
     if now_mode or not Log.buffered or (Log.main_pid and pid() ~= Log.main_pid) then
         if #buf > 0 then Log.flush() end -- (a fork: drops the parent's)
         return append(line, now_mode == "sync")

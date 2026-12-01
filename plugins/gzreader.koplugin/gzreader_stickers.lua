@@ -64,9 +64,9 @@ local Stickers = {
     MAX_INDEX_BYTES = 1024 * 1024, -- (the list; the fork's is about 100 kB)
     MAX_CATEGORIES = 100, -- (the fork has 42)
     MAX_ITEMS = 500, -- (in a category; the fork's biggest has about 60)
-    -- the sizes offered: the sticker's own size (1x: as Kid Pix put it down) times these
-    SIZES = { 1, 1.6, 2.4 },
-    DEFAULT_SIZE = 2,
+    -- a tap puts a sticker down at its own size (1x: as Kid Pix put it down) times this;
+    -- a drag gives it the drag's size (gzreader_sketch's stickerBox)
+    SIZE = 1.6,
     -- GZreader's own packs: where they're downloaded from (tests and the emulator: GZ_STICKER_SITE)
     SITE = "https://9retirement6irk.github.io/GZreader/stickers",
     TEST_SITE = "https://raw.githubusercontent.com/9retirement6irk/GZreader/beta/docs/stickers",
@@ -642,12 +642,11 @@ function Stickers.syncHub(plugin, on_done)
     end, "hub stickers")
 end
 
---- Sticker `item` at size `k` (Stickers.SIZES' index): its width and height in
---- the drawing's units (the drawing's units are Memos' pixels: a sticker at 1x
+--- Sticker `item` as a tap puts it down: its width and height in the
+--- drawing's units (the drawing's units are Memos' pixels: a sticker at 1x
 --- is as big as Kid Pix put it down).
-function Stickers.size(item, k)
-    local f = Stickers.SIZES[k] or Stickers.SIZES[Stickers.DEFAULT_SIZE]
-    return item.w * f, item.h * f
+function Stickers.size(item)
+    return item.w * Stickers.SIZE, item.h * Stickers.SIZE
 end
 
 --- Sticker `item` drawn from its SVG (or its PNG) to fit `w` x `h` pixels (its
@@ -690,13 +689,12 @@ function Stickers.dataURL(item, w, h)
     return "data:image/png;base64," .. require("gzreader_b64").encode(data)
 end
 
---- The sticker and size last used (kept for next time): { slug, n }, size.
+--- The sticker last used (kept for next time): { slug, n }, or nil.
 --- (`n`: a Kid Pix sticker's number, a pack's sticker's id.)
 function Stickers.last()
     local s = G_reader_settings and G_reader_settings:readSetting("gzreader_drawing_sticker")
-    local size = G_reader_settings and G_reader_settings:readSetting("gzreader_drawing_sticker_size")
     local good = type(s) == "table" and safe(s.slug) and (tonumber(s.n) or (type(s.n) == "string" and s.n:match("^[0-9a-f]+$")))
-    return good and s or nil, Stickers.SIZES[tonumber(size)] and tonumber(size) or Stickers.DEFAULT_SIZE
+    return good and s or nil
 end
 
 --- The sticker `slug`/`n` in this Kindle's packs (n: its id) or in Kid Pix's

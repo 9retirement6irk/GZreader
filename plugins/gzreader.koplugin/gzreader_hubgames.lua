@@ -157,6 +157,7 @@ function HG.whyText(why)
     if why == "full" then return _("This game is full.") end
     if why == "not_found" then return _("This game has closed.") end
     if why == "too_many" then return _("You have too many games going on the hub. Finish one first.") end
+    if why == "kind_off" then return _("This game isn't played online on your hub: a manager turned it off on the hub's Games page.") end
     if why == "too_many_guests" then return _("Your hub already has the most guests of yours it keeps. A guest not played as for a month is forgotten; or use a name you've used before.") end
     return _("Couldn't reach your hub. Check the Wi‑Fi and try again.")
 end
