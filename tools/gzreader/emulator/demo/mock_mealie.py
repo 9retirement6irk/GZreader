@@ -7,6 +7,7 @@ Mealie's source, mealie/routes):
   GET    /api/recipes                      page, perPage, orderBy, orderDirection,
                                            search, categories (an id or a slug)
   GET    /api/recipes/<slug>               one recipe: ingredients, steps, notes
+  GET    /api/media/recipes/<id>/images/min-original.webp   its picture (Apple pie has one)
   GET    /api/organizers/categories        every category
   POST   /api/recipes                      {name}: 201 with the new recipe's slug
   PATCH  /api/recipes/<slug>               description, recipeIngredient,
@@ -41,6 +42,8 @@ started, imports asked for, recipes patched), GET /__recipe?slug=<slug>,
 POST /__reset, POST /__offline?on=1, POST /__rename?slug=<slug>&name=<name>,
 POST /__set?readonly=1 (no adding recipes) or ?no_patch=1 (a new recipe's
 contents are refused) or ?no_assets=1 (attaching files refused);
+POST /__picture?kind=html|big (what a recipe's picture answers with; none: a
+WebP), /__state's "pictures" counts the pictures served,
 POST /__ai?mode=on|off|none|fail|old (Mealie's AI: set up, not set up, a
 Mealie that doesn't say, set up but it can't read the drawing, a Mealie
 without /create/ai). /__state also has "drawn" (what the AI was sent: path,
@@ -86,11 +89,31 @@ def recipe(n, slug, name, cats=(), **more):
     return r
 
 
+def picture(kind=None):
+    """A recipe's picture: a small WebP (a pie on a table, drawn here); `kind`
+    "html": a sign-in page instead, "big": more than a picture may be."""
+    if kind == "html":
+        return b"<html><body>Sign in</body></html>"
+    if kind == "big":
+        return b"RIFF\x00\x00\x00\x00WEBP" + b"\x00" * (3 * 1024 * 1024)
+    import io
+    from PIL import Image, ImageDraw
+    im = Image.new("RGB", (600, 400), (233, 201, 138))
+    d = ImageDraw.Draw(im)
+    d.rectangle([0, 300, 600, 400], fill=(199, 166, 122))
+    d.ellipse([130, 60, 470, 340], fill=(251, 248, 240), outline=(60, 40, 20), width=4)
+    d.ellipse([170, 95, 430, 305], fill=(201, 143, 60), outline=(110, 77, 39), width=4)
+    d.ellipse([220, 135, 380, 265], fill=(181, 99, 45))
+    out = io.BytesIO()
+    im.save(out, "WEBP", quality=80)
+    return out.getvalue()
+
+
 def initial():
     recipes = [
         recipe(101, "apple-pie", "Apple pie", ["baking"], description="A **classic** pie with a butter crust.",
                recipeServings=8, totalTime="1 hour 20 minutes", prepTime="30 minutes", performTime="50 minutes", rating=5,
-               orgURL="https://recipes.example.com/apple-pie",
+               orgURL="https://recipes.example.com/apple-pie", image="Ab12",
                recipeIngredient=[
                    {"title": "Crust", "quantity": 2.5, "unit": unit("cup", "cups"), "food": food("flour"), "note": "sifted",
                     "display": "2 ½ cups flour, sifted"},
@@ -214,11 +237,12 @@ class H(BaseHTTPRequestHandler):
                                        "imports": STATE["imports"], "patches": STATE["patches"],
                                        "drawn": STATE["drawn"], "assets": STATE["assets"],
                                        "tokens": [{"id": k, "name": v["name"]} for k, v in sorted(STATE["tokens"].items())],
+                                       "pictures": STATE.get("pictures", 0),
                                        "recipes": len(STATE["recipes"])})
             if u.path == "/__reset":
                 STATE.update({"recipes": initial(), "log": [], "offline": False, "tokens": {}, "sessions": {}, "pending": {},
                               "next_id": 1, "sso": [], "imports": [], "patches": [], "readonly": False, "no_patch": False,
-                              "no_assets": False, "ai": "on", "drawn": [], "assets": []})
+                              "no_assets": False, "ai": "on", "drawn": [], "assets": [], "pictures": 0, "picture": None})
                 return self.send(200, {})
             if u.path == "/__offline":
                 STATE["offline"] = q.get("on", ["1"])[0] == "1"
@@ -227,6 +251,10 @@ class H(BaseHTTPRequestHandler):
                 for k in ("readonly", "no_patch", "no_assets"):
                     if k in q:
                         STATE[k] = q[k][0] == "1"
+                return self.send(200, {})
+            if u.path == "/__picture":
+                # what a recipe's picture answers with: ?kind=html|big, or none for the picture
+                STATE["picture"] = q.get("kind", [None])[0]
                 return self.send(200, {})
             if u.path == "/__ai":
                 STATE["ai"] = q.get("mode", ["on"])[0]
@@ -418,6 +446,14 @@ class H(BaseHTTPRequestHandler):
                 part = items if per <= 0 else items[(page - 1) * per:page * per]
                 return self.send(200, {"page": page, "per_page": per, "total": total, "total_pages": pages,
                                        "items": [summary(r) for r in part], "next": None, "previous": None})
+            if u.path.startswith("/api/media/recipes/") and method == "GET":
+                # a recipe's picture (Mealie's small one): only for a recipe that has one
+                rid, _images, name = (u.path[len("/api/media/recipes/"):].split("/") + ["", ""])[:3]
+                for r in STATE["recipes"]:
+                    if r["id"] == rid and r.get("image") and name == "min-original.webp":
+                        STATE["pictures"] = STATE.get("pictures", 0) + 1
+                        return self.send(200, picture(STATE.get("picture")), "image/webp")
+                return self.send(404, {"detail": "no such picture"})
             if u.path.startswith("/api/recipes/") and method == "GET":
                 slug = unquote(u.path[len("/api/recipes/"):])
                 for r in STATE["recipes"]:

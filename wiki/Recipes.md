@@ -29,7 +29,7 @@ In the Bookshelf view the tab is a **recipe box**: your categories are the divid
 
 ## Reading a recipe
 
-A recipe opens as an index card: what it makes and how long it takes, the **ingredients**, the numbered **steps** and the notes. Tap an ingredient to cross it off. A long recipe continues on the next card: swipe or use the page keys.
+A recipe opens as an index card: what it makes and how long it takes, the **ingredients**, the numbered **steps** and the notes. Tap an ingredient to cross it off. A long recipe continues on the next card: swipe or use the page keys. A recipe that has a picture in Mealie shows it on its first card (in colour on colour screens); the picture is kept with the recipe, so it's there without Wi‑Fi too.
 
 ## Adding a recipe
 

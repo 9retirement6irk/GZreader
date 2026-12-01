@@ -22,6 +22,7 @@ into the card's lines, Card.paginate into cards. Both are pure and tested.
 ]]
 
 local Blitbuffer = require("ffi/blitbuffer")
+local Log = require("gzreader_log")
 local Device = require("device")
 local Font = require("ui/font")
 local Geom = require("ui/geometry")
@@ -151,7 +152,11 @@ end
 --- The card's place on a w x h screen (px; s = the screen's scale
 --- function). Pure. { card, tab, row_h, text_x, mark_w, text_w, first = { y,
 --- rows }, next = { y, rows }, tags = { y, h } }.
-function Card.layout(w, h, s)
+--- `photo`: the recipe has a picture: a band for it on the first card, under
+--- the name and what it makes (L.photo = { y, h }, whole rows), the lines after it.
+Card.PHOTO_PART = 0.3 -- of the card's height, at most
+Card.PHOTO_MIN_ROWS = 4 -- lines left on the first card with a picture, at least (else no picture)
+function Card.layout(w, h, s, photo)
     s = s or S
     local mx = s(24)
     local row_h = s(Card.ROW_H)
@@ -165,6 +170,14 @@ function Card.layout(w, h, s)
     L.next = { y = L.card.y + s(54) }
     L.first.rows = math.floor((L.card.y + L.card.h - s(10) - L.first.y) / row_h)
     L.next.rows = math.floor((L.card.y + L.card.h - s(10) - L.next.y) / row_h)
+    if photo then
+        local rows = math.floor(L.card.h * Card.PHOTO_PART / row_h)
+        if rows >= 3 and L.first.rows - rows >= Card.PHOTO_MIN_ROWS then
+            L.photo = { y = L.first.y + s(4), h = rows * row_h - s(8) }
+            L.first.y = L.first.y + rows * row_h
+            L.first.rows = L.first.rows - rows
+        end
+    end
     L.tags = { y = L.card.y + L.card.h + s(18), h = s(34) }
     L.fits = L.first.rows >= 4 and L.text_w >= s(200)
     return L
@@ -199,7 +212,12 @@ end
 function Page:init()
     self.dimen = Geom:new{ x = 0, y = 0, w = Screen:getWidth(), h = Screen:getHeight() }
     self.colour = require("gzreader_colour").enabled()
-    self.L = Card.layout(self.dimen.w, self.dimen.h)
+    -- (its picture from Mealie, kept beside the recipe: on the first card)
+    local photo_path
+    pcall(function() photo_path = require("gzreader_mealie").picture(self.recipe) end)
+    self.L = Card.layout(self.dimen.w, self.dimen.h, nil, photo_path ~= nil)
+    if photo_path and self.L.photo then self.photo = self:loadPhoto(photo_path) end
+    if not self.photo and self.L.photo then self.L = Card.layout(self.dimen.w, self.dimen.h) end
     self.rows = Card.rows(self.recipe, wrapFor(self.L))
     self.cards = Card.paginate(self.rows, self.L.first.rows, self.L.next.rows)
     Card.crossed[self.recipe.slug] = Card.crossed[self.recipe.slug] or {}
@@ -226,6 +244,31 @@ function Page:init()
             GzSwipe = { GestureRange:new{ ges = "swipe", range = range } },
         }
     end
+end
+
+--- The recipe's picture, fitted to its band on the first card (its shape
+--- kept): a BlitBuffer, or nil when it can't be read.
+function Page:loadPhoto(path)
+    local L = self.L
+    local max_w, max_h = L.text_w, L.photo.h - S(12)
+    local ok, bb = pcall(function()
+        local RenderImage = require("ui/renderimage")
+        local full = RenderImage:renderImageFile(path, false)
+        if not full then return nil end
+        local w, h = full:getWidth(), full:getHeight()
+        local f = math.min(max_w / w, max_h / h)
+        local fitted = RenderImage:scaleBlitBuffer(full, math.max(1, math.floor(w * f)), math.max(1, math.floor(h * f)), true)
+        return fitted
+    end)
+    if not ok or not bb then
+        Log.warn("recipe card: its picture couldn't be shown:", ok and "not read" or tostring(bb))
+        return nil
+    end
+    return bb
+end
+
+function Page:onCloseWidget()
+    if self.photo then self.photo:free(); self.photo = nil end
 end
 
 function Page:getSize() return self.dimen end
@@ -353,6 +396,16 @@ function Page:paintTo(bb, x, y)
         if #(r.facts or {}) > 0 then
             D.text(bb, table.concat(r.facts, "  ·  "), Font:getFace("cfont", 13), c.x + S(22), c.y + S(80),
                 { middle = true, max_width = c.w - S(44), color = D.gray(0.85) })
+        end
+        -- its picture: a print with a white edge, in the middle of its band
+        if self.photo and L.photo then
+            local pw, ph = self.photo:getWidth(), self.photo:getHeight()
+            local edge = S(6)
+            local px = c.x + math.floor((c.w - pw) / 2)
+            local py = y + L.photo.y + math.floor((L.photo.h - ph) / 2)
+            bb:paintRect(px - edge, py - edge, pw + 2 * edge, ph + 2 * edge, Blitbuffer.COLOR_WHITE)
+            bb:paintBorder(px - edge, py - edge, pw + 2 * edge, ph + 2 * edge, math.max(1, S(1)), Blitbuffer.COLOR_DARK_GRAY)
+            bb:blitFrom(self.photo, px, py, 0, 0, pw, ph)
         end
         -- the paper clip
         local clip = fill
