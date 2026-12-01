@@ -15,7 +15,7 @@ Drawn as cards by gzreader_gamefriendsscreen.lua.
   have on the hub, as Your turn, Their turn, Invites and Finished: each
   opens its table (the game's own screen); New game with friends.
 - New game with friends (`Friends.newGame`): choose who (up to the game's
-  seats less you: Word Tiles 3, Mancala 1, Bingo 7), then the hub makes
+  seats less you: Word Tiles 3, Mancala 1, Mosaic 1, Bingo 7), then the hub makes
   the game with them asked (`invite`): it waits for them to say yes, and
   each sees the invite among their games and on the board.
 
@@ -36,7 +36,7 @@ local function Screen() return require("gzreader_gameboardscreen") end
 
 local Friends = {
     --- the friends a game may be started with (its seats less you)
-    MAX = { wordtiles = 3, mancala = 1, bingo = 7 },
+    MAX = { wordtiles = 3, mancala = 1, mosaic = 1, bingo = 7 },
     --- a turn limit (days; the hub's setup.pace), for the games taken in turns that can skip one (Word Tiles)
     PACES = { 1, 3, 7, false },
     PACE_KINDS = { wordtiles = true },

@@ -162,6 +162,9 @@ function Room.apply(room, data)
                     room.broken = true
                     lines[#lines + 1] = T(_("A move from %1 doesn't follow this GZreader's rules. Update GZreader on both devices and start again."), HG().name(by))
                 end
+            elseif e.kind == "closed" then
+                room.state = "over"
+                lines[#lines + 1] = _("This game was closed on the hub.")
             elseif e.kind == "resign" and not room.resigned and not room.g.over then
                 room.resigned = by
                 room.winner = by == room.players[1] and room.players[2] or room.players[1]

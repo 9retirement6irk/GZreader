@@ -143,9 +143,10 @@ function Grid:init()
     local kidpix = tab.id == Grid.KIDPIX
     local more = tab.id == Grid.MORE
     if kidpix and self.cat and not self.cat.pack then
-        head[#head + 1] = HorizontalGroup:new{ HorizontalSpan:new{ width = S(12) },
-            Button:new{ text = self.cat.name .. "  \u{25BE}", callback = function() self:chooseCategory() end, show_parent = self,
-                bordersize = Size.border.thin, radius = Size.radius.button, margin = 0, padding = Size.padding.small, text_font_size = 17 } }
+        -- (kept: the list of categories drops down from it)
+        self.cat_button = Button:new{ text = self.cat.name .. "  \u{25BE}", callback = function() self:chooseCategory() end, show_parent = self,
+            bordersize = Size.border.thin, radius = Size.radius.button, margin = 0, padding = Size.padding.small, text_font_size = 17 }
+        head[#head + 1] = HorizontalGroup:new{ HorizontalSpan:new{ width = S(12) }, self.cat_button }
     else
         head[#head + 1] = HorizontalGroup:new{ HorizontalSpan:new{ width = S(16) },
             TextWidget:new{ text = more and self:moreHint() or kidpix and _("Kid Pix stickers from your Memos") or _("Tap one to put it on the page"),
@@ -423,19 +424,37 @@ function Grid:showCategory(cat)
     end, { reason = "stickers" })
 end
 
---- Kid Pix's categories (each with how many stickers it has).
-function Grid:chooseCategory()
-    local Menu = require("ui/widget/menu")
-    local menu
-    local items = {}
-    for _i, c in ipairs(self.index and self.index.categories or {}) do
-        items[#items + 1] = { text = c.name, mandatory = tostring(#c.items), bold = c == self.cat,
-            callback = function() UIManager:close(menu); self:showCategory(c) end }
+--- Kid Pix's categories, as a list that drops down from the category's
+--- button (each with how many stickers it has; the one open in bold); a tap
+--- outside it puts it away. Grid.DROP_ROWS rows at a time, the rest scrolled to.
+Grid.DROP_ROWS = 9
+function Grid.categoryRows(cats, current, on_pick)
+    local rows = {}
+    for _i, c in ipairs(cats or {}) do
+        rows[#rows + 1] = { { text = T(_("%1  (%2)"), c.name, #c.items), align = "left", font_bold = c == current,
+            callback = function() on_pick(c) end } }
     end
-    menu = Menu:new{ title = _("Kid Pix stickers"), item_table = items, width = Screen:getWidth(), height = Screen:getHeight(),
-        is_borderless = true, covers_fullscreen = true }
-    UIManager:show(menu)
-    return menu
+    return rows
+end
+
+function Grid:chooseCategory()
+    local ButtonDialog = require("ui/widget/buttondialog")
+    local drop
+    local rows = Grid.categoryRows(self.index and self.index.categories, self.cat, function(c)
+        UIManager:close(drop)
+        self:showCategory(c)
+    end)
+    local button = self.cat_button
+    drop = ButtonDialog:new{
+        buttons = rows,
+        width = math.min(S(320), self.win.w - S(24)),
+        rows_per_page = Grid.DROP_ROWS,
+        -- (under the button, its left edge on the button's: a dropdown)
+        anchor = button and function() return button.dimen, true end or nil,
+    }
+    self.drop = drop
+    UIManager:show(drop)
+    return drop
 end
 
 --- Sticker `item` picked: the window closes, the tool takes it.

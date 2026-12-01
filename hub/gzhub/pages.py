@@ -152,6 +152,21 @@ nav.side a.on { margin-right: 0; background: var(--paper) !important; color: var
 .tools form { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; align-items: center; }
 .device h3 { display: flex; align-items: center; gap: 10px; margin: 0; font-family: var(--hand); font-weight: 400; font-size: 22px; }
 .device .facts { color: var(--soft); font-size: 14px; margin-top: 4px; }
+.device .look { padding: 0 7px; border: 1.5px solid var(--terra); border-radius: 5px; color: var(--terra); font-family: var(--serif); font-size: 12px; }
+.devrow.look small { color: var(--terra); }
+.backup select { min-height: 38px; padding: 4px 8px; } .backup button { min-height: 38px; padding: 0 14px; font-size: 14px; }
+.hubcopies { margin-top: 28px; } .hubcopies td { font-family: var(--serif); font-size: 15px; }
+.card.backups td { font-family: var(--serif); font-size: 15px; vertical-align: top; }
+.actions { margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--edge); } .actions .tools { margin: 0; } .actions .tools button { min-height: 38px; padding: 0 14px; font-size: 14px; }
+ul.asked { list-style: none; margin: 8px 0 0; padding: 0; font-size: 14px; color: var(--soft); } ul.asked li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 2px 0; }
+ul.asked li.done b { color: var(--good); } ul.asked li.failed b, ul.asked li.failed { color: var(--terra); } ul.asked form { margin: 0; display: inline; }
+button.link { min-height: 0; padding: 0 4px; border: 0; background: none; box-shadow: none; color: var(--terra); font-weight: 600; font-size: 14px; text-decoration: underline; }
+.health { margin: 10px 0 4px; display: grid; gap: 6px; max-width: 520px; }
+.meter { display: grid; grid-template-columns: 70px 1fr auto; gap: 10px; align-items: center; font-size: 14px; color: var(--soft); }
+.meter i { height: 10px; border-radius: 5px; background: var(--rule); overflow: hidden; } .meter b { display: block; height: 100%; background: var(--good); }
+.meter.low b { background: var(--terra); } .meter.low em { color: var(--terra); } .meter em { font-style: normal; }
+.problem { font-size: 14px; color: var(--soft); } .problem summary { cursor: pointer; } .problem.error summary { color: var(--terra); }
+.problem code { display: block; margin-top: 4px; padding: 6px 8px; background: rgba(0,0,0,.04); white-space: pre-wrap; word-break: break-word; font-size: 12px; }
 .locked { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 18px; border-radius: 8px; color: var(--soft); font-style: italic; }
 label.tick { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; margin: 0; min-height: 44px; padding: 6px 12px; text-transform: none; letter-spacing: 0;
   font-family: var(--hand); font-size: 19px; color: var(--ink); background: var(--paper); border: 1px solid var(--line); border-radius: 4px; }
@@ -163,7 +178,24 @@ label.switch input { width: 22px; height: 22px; margin: 0; accent-color: var(--g
 .topic { grid-column: 1 / -1; margin: 12px 0 0; color: var(--terra); font-style: italic; }
 #vault .link { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; margin: 0 0 12px; }
 @media (min-width: 760px) { #vault .link { grid-template-columns: minmax(120px, 1fr) minmax(0, 2.4fr) auto; align-items: center; margin-bottom: 8px; } }
+.log table td { font-family: var(--serif); font-size: 15px; vertical-align: top; } .log td.when { white-space: nowrap; color: var(--soft); }
+.log .mark { display: inline-block; padding: 0 7px; border: 1.5px solid var(--edge); border-radius: 5px; font-size: 12px; white-space: nowrap; color: var(--soft); }
+.log .mark.warn { border-color: var(--terra); color: var(--terra); }
+@media (max-width: 560px) { .log td.note { display: none; } }
 .games { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 22px; }
+.gamesplit { display: flex; flex-wrap: wrap; gap: 26px; align-items: flex-start; } .gamesmain { flex: 3 1 520px; min-width: 0; }
+aside.feed { flex: 1 1 280px; margin: 0; } ul.feed { list-style: none; margin: 0; padding: 0; }
+ul.feed li { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; padding: 8px 0; border-bottom: 1px solid var(--rule); font-size: 15px; }
+ul.feed li a { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; color: var(--terra); font-size: 13px; text-decoration: none; font-weight: 600; }
+ul.feed li time { color: var(--soft); font-size: 13px; white-space: nowrap; }
+section.shelf { margin: 0 0 26px; } section.shelf h2 { font-family: var(--hand); font-weight: 400; font-size: 26px; color: var(--terra); }
+section.shelf h2 small { font-family: var(--serif); font-size: 14px; color: var(--soft); }
+a.card.game { text-decoration: none; } .game .gh { display: flex; align-items: center; gap: 8px; color: var(--terra); } .game .gh b { color: #2e211b; font-size: 18px; }
+ul.players { list-style: none; margin: 0; padding: 0; } ul.players li { display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; font-family: var(--hand); font-size: 19px; color: #2e211b; }
+ul.players li.turn span::before { content: "▸ "; color: var(--terra); } ul.players li.asked { color: #7a6252; } ul.players li i { font-size: 14px; }
+.state.you { background: var(--terra); color: #fffaf0 !important; } .state.open { border-color: var(--good) !important; color: var(--good) !important; } .state.warn { border-color: var(--bad) !important; color: var(--bad) !important; }
+.game.big { transform: none !important; max-width: 520px; } .userhead .state { padding: 0 10px; border: 2px solid var(--terra); border-radius: 6px; color: var(--terra); font-family: var(--hand); font-size: 18px; }
+#game-settings, #room { margin-top: 24px; } #game-settings input[type=text], #room input[type=text] { max-width: 160px; }
 .game { position: relative; display: flex; flex-direction: column; gap: 12px; padding: 14px 14px 22px; background: #fffaf0; color: #2e211b; transform: rotate(-1deg); box-shadow: 0 6px 14px rgba(60,35,20,.25); }
 .game:nth-child(even) { transform: rotate(1.2deg); }
 .game .state { align-self: flex-start; padding: 0 8px; border: 2px solid var(--terra); border-radius: 6px; color: var(--terra); font-family: var(--hand); font-size: 17px; transform: rotate(-4deg); }
@@ -206,6 +238,7 @@ ICONS = {
     "wallpapers": "M3 5h18v14H3zM3 15l5-5 4 4 3-3 6 6M15.5 9.5h.01",
     "stickers": "M15.5 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8.5zM15 3v6h6M8.5 13h.01M15.5 13h.01M9.5 16.5s1 1 2.5 1 2.5-1 2.5-1",
     "trophy": "M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0zM17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3",
+    "activity": "M22 12h-4l-3 9L9 3l-3 9H2",
 }
 
 # A person's page: what's down its side. Sign-ins (`services`, the vault's) only for managers.
@@ -236,10 +269,10 @@ def avatar(person, size=44):
 
 
 def page(config, title, body, user=None, csrf=None, tab=None, lock=False):
-    """`tab`: "users", "games" or "stickers", the one that's on. `lock`: the padlock's place (the vault's script fills it)."""
+    """`tab`: "users", "games", "activity" or "stickers", the one that's on. `lock`: the padlock's place (the vault's script fills it)."""
     top = ""
     if user is not None:
-        tabs = [("users", "Users", "/"), ("games", "Games", "/games")]
+        tabs = [("users", "Users", "/"), ("games", "Games", "/games"), ("activity", "Activity", "/activity")]
         if user["is_admin"]:
             tabs.append(("stickers", "Stickers", "/stickers"))  # (managers: the sticker packs the hub's Kindles download)
             tabs.append(("papers", "Papers", "/papers"))  # (… and the paper packs)
@@ -339,30 +372,150 @@ def people_options(people, chosen=None):
                    for p in people)
 
 
+LOW_BATTERY = 15                 # % (not charging): the card says so
+LOW_STORAGE = 200 * 1024 * 1024  # bytes free
+QUIET_DAYS = 3                   # not seen for this long: the card says so
+
+
+def health_of(dev):
+    try:
+        got = json.loads(dev["health"] or "{}") if "health" in dev.keys() else {}
+    except (ValueError, TypeError):
+        got = {}
+    return got if isinstance(got, dict) else {}
+
+
+def needs_a_look(dev, now=None):
+    """What on a device's card wants a look: [short words], [] for nothing."""
+    now = now or time.time()
+    health, out = health_of(dev), []
+    if dev["battery"] is not None and dev["battery"] <= LOW_BATTERY and not dev["charging"]:
+        out.append("low battery")
+    if isinstance(health.get("free"), int) and health["free"] < LOW_STORAGE:
+        out.append("nearly full")
+    if dev["last_seen"] and now - dev["last_seen"] > QUIET_DAYS * 86400:
+        out.append("not seen for %d days" % ((now - dev["last_seen"]) // 86400))
+    return out
+
+
+def size_text(n):
+    for unit, size in (("GB", 1 << 30), ("MB", 1 << 20)):
+        if n >= size:
+            return ("%.1f %s" % (n / size, unit)).replace(".0 ", " ")
+    return "%d KB" % (n // 1024)
+
+
+def health_html(dev):
+    """The card's health: a meter for the battery and for storage, memory and firmware, and the last problem in its log."""
+    health, rows = health_of(dev), []
+    if dev["battery"] is not None:
+        low = dev["battery"] <= LOW_BATTERY and not dev["charging"]
+        rows.append('<div class="meter%s" title="Battery"><span>Battery</span><i><b style="width:%d%%"></b></i><em>%d%%%s</em></div>'
+                    % (" low" if low else "", max(0, min(100, dev["battery"])), dev["battery"], " · charging" if dev["charging"] else ""))
+    if isinstance(health.get("free"), int) and isinstance(health.get("total"), int) and health["total"] > 0:
+        used = max(0, min(100, 100 - health["free"] * 100 // health["total"]))
+        rows.append('<div class="meter%s" title="Storage"><span>Storage</span><i><b style="width:%d%%"></b></i><em>%s free of %s</em></div>'
+                    % (" low" if health["free"] < LOW_STORAGE else "", used, size_text(health["free"]), size_text(health["total"])))
+    facts = []
+    if isinstance(health.get("memory"), int):
+        facts.append("%d MB memory free" % health["memory"])
+    if health.get("firmware"):
+        facts.append("firmware " + health["firmware"])
+    if isinstance(health.get("uptime"), int):
+        facts.append("up " + ago(time.time() - health["uptime"]).replace(" ago", "").replace("just now", "a minute"))
+    problem = health.get("problem")
+    said = ""
+    if isinstance(problem, dict) and problem.get("text"):
+        said = ('<details class="problem %s"><summary>Last %s in its log, %s</summary><code>%s</code></details>'
+                % ("error" if problem.get("level") == "error" else "warning", "error" if problem.get("level") == "error" else "warning",
+                   escape(ago(problem.get("at"))), escape(problem["text"])))
+    if not rows and not facts and not said:
+        return ""
+    return '<div class="health" data-health>%s%s%s</div>' % ("".join(rows), ('<div class="facts">%s</div>' % escape(" · ".join(facts))) if facts else "", said)
+
+
+# What a device can be asked to do from its card (server.py's ACTIONS: kept in step), and how each stands.
+ACTION_BUTTONS = (("update", "Install update"), ("restart", "Restart GZreader"), ("signins", "Take sign-ins again"), ("backup", "Back up now"))
+ACTION_STATES = {"waiting": "waiting for its next check-in", "sent": "sent to it", "done": "done", "failed": "didn't work"}
+
+
+def actions_html(config, dev, csrf):
+    base = "%s/devices/%d" % (config.prefix, dev["id"])
+    buttons = "".join('<form method="post" action="%s/do">%s<input type="hidden" name="action" value="%s"><button class="plain">%s</button></form>'
+                      % (escape(base), hidden(csrf), key, escape(label)) for key, label in ACTION_BUTTONS)
+    names = dict(ACTION_BUTTONS)
+    rows = []
+    for row in dev.get("actions") or []:
+        when = row["done_at"] or row["sent_at"] or row["at"]
+        take_back = ""
+        if row["state"] == "waiting":
+            take_back = ('<form method="post" action="%s/cancel">%s<input type="hidden" name="id" value="%d"><button class="link">Take back</button></form>'
+                         % (escape(base), hidden(csrf), row["id"]))
+        rows.append('<li class="%s" data-action="%s"><b>%s</b> · %s%s%s%s</li>'
+                    % (escape(row["state"]), escape(row["action"]), escape(names.get(row["action"], row["action"])), escape(ACTION_STATES.get(row["state"], row["state"])),
+                       (": " + escape(row["note"])) if row["note"] else "", " · " + escape(ago(when)), take_back))
+    return ('<div class="actions"><div class="tools"><span class="note">Ask it to</span>%s</div>%s</div>'
+            % (buttons, ('<ul class="asked">%s</ul>' % "".join(rows)) if rows else ""))
+
+
+BACKUP_EVERY = (("off", "Off"), ("day", "Every day"), ("week", "Every week"))
+BACKUP_WHAT = {"state": "GZreader's settings and game progress", "settings": "KOReader's settings", "statistics": "reading statistics",
+               "vocabulary": "vocabulary builder"}
+
+
+def backup_row(config, dev, csrf, last):
+    """A card's backups: how often it backs itself up (both ways, like its name), and its last one."""
+    every = dev.get("backup_every") or "off"
+    options = "".join('<option value="%s"%s>%s</option>' % (key, " selected" if key == every else "", label) for key, label in BACKUP_EVERY)
+    said = ("last %s (%s)" % (ago(last["made_at"]), size_text(last["size"]))) if last else "none yet"
+    return ('<div class="tools backup"><form method="post" action="%s/devices/%d/backup-every">%s<span class="note">Back up to the hub</span>'
+            '<select name="every" aria-label="Back up to the hub">%s</select><button class="plain">Save</button></form><span class="note">%s</span></div>'
+            % (escape(config.prefix), dev["id"], hidden(csrf), options, escape(said)))
+
+
+def backups_html(config, csrf, entry):
+    """A person's backups, from all their Kindles (a removed one's too): each can be deleted; a Kindle takes one from its settings."""
+    rows = []
+    for row in entry.get("backups") or []:
+        try:
+            what = ", ".join(BACKUP_WHAT.get(w, w) for w in json.loads(row["what"] or "[]"))
+        except ValueError:
+            what = ""
+        rows.append('<tr data-backup="%d"><td>%s</td><td>%s<div class="note">%s</div></td><td class="note">%s · %s</td><td>'
+                    '<form method="post" action="%s/backups/%d/delete">%s<button class="link">Delete</button></form></td></tr>'
+                    % (row["id"], escape(row["device_name"]), escape(stamp(row["made_at"])), escape(what), escape(size_text(row["size"])),
+                       escape({"auto": "by itself", "asked": "asked from here"}.get(row["kind"], "on the Kindle")),
+                       escape(config.prefix), row["id"], hidden(csrf)))
+    if not rows:
+        return ""
+    return ('<div class="card backups"><h3>Backups</h3><table>%s</table><p class="note">Sealed on the Kindle with this person\'s key: the hub can\'t open them. '
+            'To take one onto a Kindle: on it, Settings → Device hub → Backups.</p></div>' % "".join(rows))
+
+
 def device_card(config, dev, csrf, people=None):
     facts = [x for x in (dev["model"], ("GZreader " + dev["version"]) if dev["version"] else "") if x]
-    if dev["battery"] is not None:
-        facts.append("battery %d%%%s" % (dev["battery"], ", charging" if dev["charging"] else ""))
+    look = needs_a_look(dev)
     base = "%s/devices/%d" % (config.prefix, dev["id"])
     auto = bool(dev["auto_update"])
     key = dev.get("key")
     return (
-        '<div class="card device" id="device-%d"><h3>%s%s%s</h3>'
-        '<div class="facts">Last seen <time datetime="%s" title="%s">%s</time>%s</div><div class="facts">%s</div>'
+        '<div class="card device" id="device-%d"><h3>%s%s%s%s</h3>'
+        '<div class="facts">Last seen <time datetime="%s" title="%s">%s</time>%s</div>%s<div class="facts">%s</div>'
         '<div class="tools">'
         '<form method="post" action="%s/rename">%s<input type="text" name="name" value="%s" maxlength="60" aria-label="Device name" required><button class="plain">Rename</button></form>'
         '<form method="post" action="%s/auto-update">%s<input type="hidden" name="on" value="%s"><button class="plain">%s</button></form>'
         '%s<form method="post" action="%s/remove">%s<button class="danger">Remove</button></form>'
-        '</div><div class="facts">Automatic updates: <strong>%s</strong></div></div>'
+        '</div><div class="facts">Automatic updates: <strong>%s</strong></div>%s%s</div>'
         % (dev["id"], icon("kindle"), escape(dev["name"]),
            (' <span class="dot %s" title="%s" data-key-device="%d"></span>' % (KEY_DOTS[key][0], escape(KEY_DOTS[key][1]), dev["id"])) if key in KEY_DOTS else "",
+           "".join(' <span class="look">%s</span>' % escape(word) for word in look),
            time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(dev["last_seen"])) if dev["last_seen"] else "", escape(stamp(dev["last_seen"])),
-           escape(ago(dev["last_seen"])), (" · " + escape(" · ".join(facts))) if facts else "", accounts_html(dev["accounts"]),
+           escape(ago(dev["last_seen"])), (" · " + escape(" · ".join(facts))) if facts else "", health_html(dev), accounts_html(dev["accounts"]),
            escape(base), hidden(csrf), escape(dev["name"]),
            escape(base), hidden(csrf), "0" if auto else "1", "Turn automatic updates off" if auto else "Turn automatic updates on",
            ('<form method="post" action="%s/move">%s<select name="person" aria-label="Whose device">%s</select><button class="plain">Move</button></form>'
             % (escape(base), hidden(csrf), people_options(people, dev["user_id"]))) if people and len(people) > 1 else "",
-           escape(base), hidden(csrf), "on" if auto else "off"))
+           escape(base), hidden(csrf), "on" if auto else "off", backup_row(config, dev, csrf, dev.get("last_backup")), actions_html(config, dev, csrf)))
 
 
 # A device's key (the vault's): (class of its dot, what the dot says)
@@ -402,8 +555,10 @@ def device_rows(config, entry):
     rows = []
     for dev in entry["devices"]:
         dot = KEY_DOTS.get(dev.get("key"), ("", ""))
+        look = needs_a_look(dev)
         rows.append(link(config, person["id"], "kindles", '%s<b>%s</b><small>%s</small><span class="dot %s" title="%s" data-key-device="%d"></span>'
-                         % (icon("kindle"), escape(dev["name"]), escape(ago(dev["last_seen"])), dot[0], escape(dot[1]), dev["id"]), "devrow"))
+                         % (icon("kindle"), escape(dev["name"]), escape(", ".join(look) if look else ago(dev["last_seen"])), dot[0], escape(dot[1]), dev["id"]),
+                         "devrow look" if look else "devrow"))
     return "".join(rows)
 
 
@@ -520,7 +675,7 @@ def user_view(config, user, csrf, entry, people, shown, section):
                     % (icon("kindle", 16), escape(dev["name"]), KEY_DOTS.get(dev.get("key"), ("",))[0], dev["id"]) for dev in entry["devices"])
     panels = []
     kindles = "".join(device_card(config, dev, csrf, people if manager else None) for dev in entry["devices"]) or '<p class="note">No Kindle yet.</p>'
-    panels.append(panel(pid, "kindles", "Kindles", "kindle", kindles + add_kindle(config, csrf, person), section == "kindles"))
+    panels.append(panel(pid, "kindles", "Kindles", "kindle", kindles + add_kindle(config, csrf, person) + backups_html(config, csrf, entry), section == "kindles"))
     if manager:
         for cat, name, _services, what in CATEGORIES:
             panels.append(panel(pid, cat, name, cat, '<p class="note">%s</p><div data-vault="%s" data-person="%d">%s</div>'
@@ -533,7 +688,20 @@ def user_view(config, user, csrf, entry, people, shown, section):
                avatar(person, 48), escape(person_name(person)), pills, escape(person_name(person)), "".join(nav), "".join(panels)))
 
 
-def users_page(config, user, csrf, entries, view=None, section=None, notice=None, error=None):
+def hub_backups_html(config, csrf, copies):
+    """A manager's card under the users: copies of the hub's own database (gzhub/dbbackup.py)."""
+    hour = getattr(config, "db_backup_hour", None)
+    when = ("Made each night at %02d:00 UTC; the last %d kept." % (hour, getattr(config, "db_backups_keep", 7))) if hour is not None else "Not made by itself (HUB_DB_BACKUP_HOUR is off)."
+    rows = "".join('<tr data-hub-backup="%s"><td>%s</td><td class="note">%s</td><td><a href="%s/hub/backups/%s" download>Download</a></td></tr>'
+                   % (escape(c["name"]), escape(stamp(c["at"])), escape(size_text(c["size"])), escape(config.prefix), escape(c["name"])) for c in copies[:10])
+    return ('<div class="card pad hubcopies" id="hub-backups"><h2 style="display:flex;align-items:center;gap:8px">%sThis hub\'s database</h2>'
+            '<p class="note">%s Copies are in the hub\'s <code>/data/backups/hub</code>; keep one somewhere else too. Each holds the accounts (passwords only as hashes), '
+            'the Kindles, the sealed sign-ins and the activity log. Kindle backups are beside it, not in it.</p>%s'
+            '<form method="post" action="%s/hub/backup-now" class="tools">%s<button class="plain">Make a copy now</button></form></div>'
+            % (icon("refresh", 20), escape(when), ('<table>%s</table>' % rows) if rows else '<p class="note">No copy yet.</p>', escape(config.prefix), hidden(csrf)))
+
+
+def users_page(config, user, csrf, entries, view=None, section=None, notice=None, error=None, hub_backups=None):
     """Users: everyone's card (a member: their own), and each person's page (Kindles, sign-ins, daily paper, account).
 
     `entries`: [{ person, devices (each with "key": good/wait/none), kept: {category: label}, paper: (state, rev, own feeds) }].
@@ -559,7 +727,8 @@ def users_page(config, user, csrf, entries, view=None, section=None, notice=None
             % (escape(config.prefix), hidden(csrf), icon("plus", 18, 2),
                '<input type="password" name="password" placeholder="Password (optional)" aria-label="Password (optional, 12 characters or more)" autocomplete="new-password">'
                if config.password_login else "", icon("plus", 18, 2)))
-        parts.append('<section data-view="grid"%s><div class="grid">%s</div></section>' % (" hidden" if view else "", "".join(cards)))
+        parts.append('<section data-view="grid"%s><div class="grid">%s</div>%s</section>'
+                     % (" hidden" if view else "", "".join(cards), hub_backups_html(config, csrf, hub_backups) if hub_backups is not None else ""))
     for entry in entries:
         parts.append(user_view(config, user, csrf, entry, people, entry["person"]["id"] == view, section if entry["person"]["id"] == view else None))
     body = '<div id="vault" data-prefix="%s" data-csrf="%s">%s</div>' % (escape(config.prefix), escape(csrf or ""), "".join(parts))
@@ -569,31 +738,172 @@ def users_page(config, user, csrf, entries, view=None, section=None, notice=None
     return page(config, title, body, user, csrf, "users", lock=manager)
 
 
-def games_page(config, user, csrf, people, games):
-    """The Games page: the games you're in, and everyone's totals as their devices sent them. Nothing is changed here."""
+GAME_NAMES = {"bingo": "Bingo", "mancala": "Mancala", "wordtiles": "Word Tiles", "mosaic": "Mosaic"}
+GAME_KINDS = ("bingo", "mancala", "wordtiles", "mosaic")
+# each game's little picture on its card: one stroked path (24x24), like the icons
+GAME_ICONS = {
+    "bingo": "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8v8M9 9.5h4.5a1.75 1.75 0 0 1 0 3.5H9h5a1.75 1.75 0 0 1 0 3.5H9",
+    "mancala": "M3 9h18v6H3zM6.5 12h.01M10 12h.01M14 12h.01M17.5 12h.01",
+    "wordtiles": "M3 3h8v8H3zM13 3h8v8h-8zM3 13h8v8H3zM13 13h8v8h-8zM7 5v4M15 9l2-4 2 4",
+    "mosaic": "M3 3h6v6H3zM15 3h6v6h-6zM9 9h6v6H9zM3 15h6v6H3zM15 15h6v6h-6z",
+}
+
+
+def game_name(kind):
+    return GAME_NAMES.get(kind, (kind or "game").replace("_", " ").capitalize())
+
+
+def game_icon(kind, size=26):
+    path = GAME_ICONS.get(kind)
+    if not path:
+        return icon("games", size)
+    return ('<svg width="%d" height="%d" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" '
+            'stroke-linejoin="round" aria-hidden="true"><path d="%s"></path></svg>' % (size, size, path))
+
+
+def game_status(game, me):
+    """(what the card's stamp says, its class)."""
+    if game["state"] == "over":
+        result = game.get("result") or {}
+        return ("Closed", "") if result.get("closed") else ("Over", "")
+    if game.get("late"):
+        return ("Late", "warn")
+    if game["turn"] is not None:
+        return ("Your turn", "you") if game["turn"] == me else ("Their turn", "")
+    if game["open"] and game["seq"] == 0:
+        return ("Open room", "open")
+    return ("Going on", "")
+
+
+def game_card(config, game, names, me):
+    status, cls = game_status(game, me)
+    glance = game.get("glance") or {}
+    scores = glance.get("scores") if isinstance(glance.get("scores"), dict) else {}
+    winner = game.get("result", {}).get("winner") if isinstance(game.get("result"), dict) else None
+    if winner is None and isinstance(glance.get("winner"), int):
+        winner = glance["winner"]
+    rows = []
+    for player in game["players"]:
+        score = scores.get(str(player))
+        rows.append('<li%s><span>%s%s</span>%s</li>' % (' class="turn"' if game["turn"] == player and game["state"] != "over" else "",
+                                                       escape(names.get(player, "someone")), " ★" if winner == player else "",
+                                                       ("<b>%s</b>" % escape(str(score))) if score is not None else ""))
+    for player in game.get("invited") or []:
+        rows.append('<li class="asked"><span>%s</span><i>asked</i></li>' % escape(names.get(player, "someone")))
+    seats = game.get("seats") or 0
+    room = ""
+    if game["state"] != "over" and seats and seats < 12:
+        room = " · %d of %d seats" % (len(game["players"]) + len(game.get("invited") or []), seats)
+    return ('<a class="card game" href="%s/games/%d" data-game="%d"><span class="state %s">%s</span><div class="gh">%s<b>%s</b></div>'
+            '<ul class="players">%s</ul><div class="note">%d move%s · %s%s%s</div></a>'
+            % (escape(config.prefix), game["id"], game["id"], cls, escape(status), game_icon(game["kind"]), escape(game_name(game["kind"])),
+               "".join(rows), game["seq"], "" if game["seq"] == 1 else "s", escape(ago(game["updated"])), escape(room),
+               " · open to anyone" if game["open"] and game["state"] != "over" else ""))
+
+
+def event_words(event, names, kind=None):
+    """An event in words, for the activity list and a game's page (the hub doesn't know the rules: what it can tell)."""
+    who = names.get(event.get("by"), "Someone")
+    body = event.get("body") if isinstance(event.get("body"), dict) else {}
+    other = names.get(body.get("who"), "someone")
+    k = event.get("kind")
+    if k == "join":
+        return "%s joined." % who
+    if k == "decline":
+        return "%s said no." % other
+    if k == "uninvite":
+        return "%s took back %s's invite." % (who, other)
+    if k == "skip":
+        return "%s skipped %s's late turn." % (who, other)
+    if k == "draw":
+        items = body.get("items")
+        if kind == "bingo" and isinstance(items, list) and items:
+            return "Ball %s called." % ", ".join(str(i) for i in items)
+        return "%s drew %d." % (who, body.get("count") or (len(items) if isinstance(items, list) else 1))
+    if k == "lobby":
+        return "%s %s." % (who, "opened the room to anyone" if body.get("open") else "closed the room to new players")
+    if k == "settings":
+        said = []
+        if "every" in body:
+            said.append("a ball every %s seconds" % body["every"])
+        if "pace" in body:
+            said.append("no turn limit" if body["pace"] is None else "%s day%s a turn" % (body["pace"], "" if body["pace"] == 1 else "s"))
+        if "seats" in body:
+            said.append("%s seats" % body["seats"])
+        return "%s changed the settings: %s." % (who, ", ".join(said) or "nothing")
+    if k == "closed":
+        return "%s closed the game." % who
+    if k == "claim":
+        return "%s called Bingo!" % who
+    if k in ("end", "resign"):
+        winner = body.get("winner")
+        if k == "resign" or body.get("type") == "resign":
+            return "%s resigned." % who
+        return ("%s won." % names.get(winner, "Someone")) if winner else "Game over."
+    if k == "move":
+        what = body.get("type")
+        if what == "resign":
+            return "%s resigned." % who
+        if what == "pass":
+            return "%s passed." % who
+        if what == "swap":
+            return "%s swapped %s tile%s." % (who, body.get("n", "some"), "" if body.get("n") == 1 else "s")
+        if what == "play" and isinstance(body.get("tiles"), list):
+            return "%s played %d tile%s." % (who, len(body["tiles"]), "" if len(body["tiles"]) == 1 else "s")
+        if "pit" in body:
+            return "%s sowed from pit %s." % (who, body["pit"])
+        if kind == "mosaic" and "row" in body and "from" in body:
+            source = "the middle" if body.get("from") == 0 else "tray %s" % body.get("from")
+            place = "the floor" if body.get("row") == 0 else "row %s" % body.get("row")
+            return "%s took tiles from %s for %s." % (who, source, place)
+        return "%s moved." % who
+    if k == "chat" and isinstance(body.get("text"), str):
+        return "%s: %s" % (who, body["text"][:200])
+    return "%s: %s." % (who, k)
+
+
+def games_page(config, user, csrf, people, games, recent=None, household=None, notice=None, error=None):
+    """The Games tab: games by what they want (your turn, open rooms, going on, finished), what happened lately, everyone's
+    totals, and (a manager) the household's game settings. A manager sees every game; anyone else theirs and open rooms."""
     names = {person["id"]: person["name"] for person in people}
-    cards = []
+    me = user["id"]
+    groups = [("yours", "Your turn", []), ("open", "Open rooms", []), ("on", "Going on", []), ("over", "Finished lately", [])]
     for game in games:
-        who = ", ".join(escape(names.get(player, "someone")) for player in game["players"] if player != user["id"]) or "you"
-        if game["state"] == "over":
-            status = "Over"
-        elif game["turn"] is not None:
-            status = "Your turn" if game["turn"] == user["id"] else "%s to move" % escape(names.get(game["turn"], "someone"))
-        else:
-            status = "Open room" if game["open"] else "Going on"
-        cards.append('<div class="card game"><span class="state">%s</span><div><b style="text-transform:capitalize">%s</b><div class="note">with %s · %d move%s · %s</div></div></div>'
-                     % (status, escape(game["kind"].replace("_", " ")), who, game["seq"], "" if game["seq"] == 1 else "s", escape(ago(game["updated"]))))
+        status, _cls = game_status(game, me)
+        key = "over" if game["state"] == "over" else "yours" if status == "Your turn" else "open" if status == "Open room" else "on"
+        next(g for g in groups if g[0] == key)[2].append(game_card(config, game, names, me))
+    shelves = "".join('<section class="shelf" data-shelf="%s"><h2>%s <small>%d</small></h2><div class="games">%s</div></section>' % (key, label, len(cards), "".join(cards))
+                      for key, label, cards in groups if cards)
+    if not shelves:
+        shelves = '<div class="card game empty"><p class="note" style="margin:0">No games yet. Start one from a Kindle: a game\'s menu, New online game.</p></div>'
+    feed = "".join('<li><a href="%s/games/%d">%s</a><span>%s</span><time title="%s">%s</time></li>'
+                   % (escape(config.prefix), e["game"], game_icon(e["game_kind"], 18) + escape(game_name(e["game_kind"])), escape(event_words(e, names, e["game_kind"])),
+                      escape(stamp(e["at"])), escape(ago(e["at"]))) for e in (recent or []))
     rows = []
     for person in people:
         for game, fields in sorted(person["stats"].items()):
             facts = " · ".join("%s %s" % (escape(name.replace("_", " ")), escape(str(value))) for name, value in sorted(fields.items()))
-            rows.append("<tr><td>%s</td><td>%s</td><td class=\"note\">%s</td></tr>" % (escape(person["name"]), escape(game.replace("_", " ")), facts))
-    body = ('<div class="userhead"><h1>Games</h1></div>'
-            '<div class="games">%s</div>'
-            '<div class="card pad" style="margin-top:24px"><h2 style="display:flex;align-items:center;gap:8px">%sTotals</h2>%s</div>'
-            '<p class="note">Games are played on the Kindles; the hub passes the moves along and keeps the totals they send.</p>'
-            % ("".join(cards) or '<div class="card game"><p class="note" style="margin:0">No games yet. Start one from a Kindle.</p></div>',
-               icon("trophy", 20), ('<table>%s</table>' % "".join(rows)) if rows else '<p class="note">No device has sent any yet.</p>'))
+            rows.append("<tr><td>%s</td><td>%s</td><td class=\"note\">%s</td></tr>" % (escape(person["name"]), escape(game_name(game)), facts))
+    settings = ""
+    if household is not None:
+        ticks = "".join('<label class="tick"><input type="checkbox" name="on_%s" value="1"%s>%s%s</label>'
+                        % (kind, "" if kind in household["off"] else " checked", game_icon(kind, 20), escape(game_name(kind))) for kind in GAME_KINDS)
+        settings = ('<form method="post" action="%s/games/settings" class="card pad" id="game-settings">%s<h2>Game settings</h2>'
+                    '<p class="note">For the whole household. New games follow them; games going on keep theirs (change one on its own page).</p>'
+                    '<label>Played online</label><div class="ticks">%s</div>'
+                    '<label for="be">Bingo: seconds between balls in new rooms (3 to 120; empty: as the Kindle asks, 8)</label>'
+                    '<input id="be" type="text" name="bingo_every" inputmode="numeric" value="%s">'
+                    '<label for="pc">Turn limit for games with turns (days, 1 to 14; empty: none unless the game sets one)</label>'
+                    '<input id="pc" type="text" name="pace" inputmode="numeric" value="%s"><p><button>Save</button></p></form>'
+                    % (escape(config.prefix), hidden(csrf), ticks, household["bingo_every"] or "", household["pace"] or ""))
+    flash = ('<p class="flash ok" role="status">%s</p>' % escape(notice) if notice else "") + ('<p class="flash err" role="alert">%s</p>' % escape(error) if error else "")
+    body = ('%s<div class="userhead"><h1>Games</h1></div>'
+            '<div class="gamesplit"><div class="gamesmain">%s</div>'
+            '<aside class="card pad feed"><h2 style="display:flex;align-items:center;gap:8px">%sLately</h2>%s</aside></div>'
+            '<div class="card pad" style="margin-top:24px"><h2 style="display:flex;align-items:center;gap:8px">%sTotals</h2>%s</div>%s'
+            '<p class="note">Games are played on the Kindles; the hub passes the moves along, draws the luck and keeps the totals they send.</p>'
+            % (flash, shelves, icon("activity", 20), ('<ul class="feed">%s</ul>' % feed) if feed else '<p class="note">Nothing yet.</p>',
+               icon("trophy", 20), ('<table>%s</table>' % "".join(rows)) if rows else '<p class="note">No device has sent any yet.</p>', settings))
     return page(config, "Games", body, user, csrf, "games")
 
 
@@ -689,6 +999,82 @@ def stickers_page(config, user, csrf):
             '<script src="%s/static/subpacks.js"></script><script src="%s/static/stickers.js"></script>'
             % (STICKERS_STYLE, escape(config.prefix), escape(csrf or ""), escape(config.prefix), escape(config.prefix)))
     return page(config, "Stickers", body, user, csrf, "stickers")
+def game_page(config, user, csrf, game, events, names, may_change, notice=None, error=None):
+    """One game: who plays and how it stands, what happened in it, and (its maker or a manager) its room and settings."""
+    me = user["id"]
+    status, cls = game_status(game, me)
+    setup = game.get("setup") or {}
+    timeline = "".join('<li><span>%s</span><time title="%s">%s</time></li>' % (escape(event_words(e, names, game["kind"])), escape(stamp(e["at"])), escape(ago(e["at"])))
+                       for e in reversed(events))
+    controls = ""
+    if may_change and game["state"] != "over":
+        base = "%s/games/%d" % (config.prefix, game["id"])
+        lobby = ('<form method="post" action="%s/%s">%s<button class="plain">%s</button></form>'
+                 % (escape(base), "shut" if game["open"] else "open", hidden(csrf), "Close the room to new players" if game["open"] else "Open the room to anyone"))
+        fields = []
+        if setup.get("every"):
+            fields.append('<label for="ev">Seconds between balls (3 to 120)</label><input id="ev" type="text" name="every" inputmode="numeric" value="%s">' % escape(str(setup["every"])))
+        if game["turn"] is not None or setup.get("pace"):
+            fields.append('<label for="pa">Turn limit in days (1 to 14; "none" for none)</label><input id="pa" type="text" name="pace" value="%s">'
+                          % escape(str(setup.get("pace") or "none")))
+        fields.append('<label for="se">Seats (at least those taken, at most 12)</label><input id="se" type="text" name="seats" inputmode="numeric" value="%s">'
+                      % escape(str(game.get("seats") or "")))
+        controls = ('<div class="card pad" id="room"><h2>Room and settings</h2><div class="tools">%s</div>'
+                    '<form method="post" action="%s/settings">%s%s<p><button>Save the settings</button></p></form>'
+                    '<form method="post" action="%s/close" class="tools">%s<button class="danger">Close the game</button>'
+                    '<span class="note">It\'s over for everyone, with nobody winning.</span></form></div>'
+                    % (lobby, escape(base), hidden(csrf), "".join(fields), escape(base), hidden(csrf)))
+    flash = ('<p class="flash ok" role="status">%s</p>' % escape(notice) if notice else "") + ('<p class="flash err" role="alert">%s</p>' % escape(error) if error else "")
+    body = ('%s<div class="userhead"><a href="%s/games" class="iconbtn" aria-label="Back to games">%s</a><h1 style="display:flex;align-items:center;gap:10px">%s%s</h1>'
+            '<span class="state %s">%s</span></div><div class="gamesplit"><div class="gamesmain">%s%s</div>'
+            '<aside class="card pad feed"><h2>What happened</h2>%s</aside></div>'
+            % (flash, escape(config.prefix), icon("back", 20, 2), game_icon(game["kind"], 30), escape(game_name(game["kind"])), cls, escape(status),
+               game_card(config, game, names, me).replace('<a class="card game"', '<div class="card game big"').replace("</a>", "</div>"), controls,
+               ('<ul class="feed">%s</ul>' % timeline) if timeline else '<p class="note">Nothing yet.</p>'))
+    return page(config, game_name(game["kind"]), body, user, csrf, "games")
+
+
+# The activity log's kinds, as the page marks them: (what the mark says, its class: warn marks what's worth a look)
+ACTIVITY_MARKS = {
+    "signin": ("Sign-in", ""), "signout": ("Sign-in", ""), "signin_failed": ("Failed sign-in", "warn"), "signin_held": ("Held back", "warn"),
+    "oidc_link": ("Sign-in", ""), "setup": ("Hub", ""), "password": ("Password", "warn"),
+    "person_added": ("People", ""), "person_renamed": ("People", ""), "person_removed": ("People", "warn"), "role": ("People", "warn"),
+    "device_code": ("Kindles", ""), "device_joined": ("Kindles", "warn"), "device_left": ("Kindles", ""), "enrol_failed": ("Kindles", "warn"),
+    "device_renamed": ("Kindles", ""), "device_moved": ("Kindles", ""), "device_removed": ("Kindles", ""), "device_auto_update": ("Kindles", ""),
+    "game_open": ("Games", ""), "game_shut": ("Games", ""), "game_settings": ("Games", ""), "game_close": ("Games", "warn"), "games_settings": ("Games", ""),
+    "hub_backup": ("Hub", ""), "hub_backup_downloaded": ("Hub", "warn"),
+    "backup_made": ("Backups", ""), "backup_taken": ("Backups", "warn"), "backup_deleted": ("Backups", ""), "backup_every": ("Backups", ""),
+    "action_asked": ("Kindles", ""), "action_cancelled": ("Kindles", ""), "action_done": ("Kindles", ""), "action_failed": ("Kindles", "warn"),
+    "vault_started": ("Vault", ""), "person_key": ("Vault", ""), "key_handed": ("Vault", "warn"), "person_rekey": ("Vault", "warn"),
+    "signin_saved": ("Vault", ""), "signin_removed": ("Vault", ""), "paper": ("Paper", ""), "paper_feeds": ("Paper", ""),
+}
+
+
+def activity_page(config, user, csrf, rows, more, names, person, manager):
+    """The activity log, newest first: when, what kind, what happened (and from which address, for a manager)."""
+    choose = ""
+    if manager:
+        options = '<option value="">Everyone</option>' + "".join('<option value="%d"%s>%s</option>' % (pid, " selected" if pid == person else "", escape(name))
+                                                                 for pid, name in sorted(names.items(), key=lambda kv: kv[1].lower()))
+        choose = ('<form method="get" action="%s/activity" class="tools"><select name="person" aria-label="Whose">%s</select><button class="plain">Show</button></form>'
+                  % (escape(config.prefix), options))
+    lines = []
+    for row in rows:
+        mark, cls = ACTIVITY_MARKS.get(row["kind"], ("Hub", ""))
+        lines.append('<tr data-kind="%s"><td class="when"><time datetime="%s" title="%s">%s</time></td><td><span class="mark %s">%s</span></td><td>%s</td>%s</tr>'
+                     % (escape(row["kind"]), time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(row["at"])), escape(stamp(row["at"])), escape(ago(row["at"])),
+                        cls, escape(mark), escape(row["text"]), ('<td class="note">%s</td>' % escape(row["origin"])) if manager else ""))
+    older = ""
+    if more and rows:
+        older = '<p><a class="button plain" href="%s/activity?%sbefore=%d">Older</a></p>' % (
+            escape(config.prefix), ("person=%d&amp;" % person) if manager and person is not None else "", rows[-1]["id"])
+    body = ('<div class="userhead"><h1>Activity</h1>%s</div>'
+            '<div class="card pad log">%s</div>%s'
+            '<p class="note">%s Kept for %d days.</p>'
+            % (choose, ('<table>%s</table>' % "".join(lines)) if lines else '<p class="note">Nothing yet.</p>', older,
+               "Sign-ins, Kindles joining and leaving, keys handed over and sign-ins changed, for everyone in the household."
+               if manager else "What was done on the hub by you, or to your account and Kindles.", getattr(config, "activity_days", 365)))
+    return page(config, "Activity", body, user, csrf, "activity")
 
 
 def link_oidc(config, user, csrf, address):
