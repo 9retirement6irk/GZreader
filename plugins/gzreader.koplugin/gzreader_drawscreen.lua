@@ -261,11 +261,10 @@ function DrawScreen:init()
     if self.writing == "highlighter" then self.tool, self.writing = "highlighter", "pen" end
     self.hl_width = oneOf("gzreader_drawing_hl_width", Sketch.WIDTHS, 2)
     self.eraser_width = oneOf("gzreader_drawing_eraser_width", Sketch.ERASER_WIDTHS, 4)
-    -- the sticker last put down, and its size (the Stickers tool stamps it)
+    -- the sticker last put down (the Stickers tool stamps it: a tap at its usual size, a drag at the drag's)
     do
         local Stickers = require("gzreader_stickers")
-        local last, size = Stickers.last()
-        self.sticker_size = size
+        local last = Stickers.last()
         if last then
             local item = Stickers.find(Stickers.index(), last.slug, last.n)
             if item and Stickers.path(item) then self.sticker = item end
@@ -401,6 +400,7 @@ function DrawScreen:showPage(i, first)
     self.index = i
     self.page = p
     self.sketch = sk
+    self:stickerShape() -- (the sticker in hand: its shape, for this page's sketch)
     self.text_sel = nil -- (a text box chosen on another page)
     sk.canvas = self.canvas
     sk.pen_only = self.pen_only
@@ -697,11 +697,6 @@ function DrawScreen:flyoutRows(which)
             rows[#rows + 1] = { id = "e" .. tostring(w), row = true, eraser_width = w, bar = k, hollow = true, label = DrawScreen.WIDTH_NAMES[k] }
         end
         rows[#rows + 1] = { id = "clear", row = true, label = _("Erase page") }
-    elseif which == "sticker" then
-        rows[#rows + 1] = { id = "sticker-pick", row = true, label = _("Choose a sticker…") }
-        for k, _f in ipairs(require("gzreader_stickers").SIZES) do
-            rows[#rows + 1] = { id = "ss" .. k, row = true, sticker_size = k, label = DrawScreen.STICKER_SIZE_NAMES[k] }
-        end
     elseif which == "more" then
         rows[#rows + 1] = { id = "side", row = true, label = self.toolbar_side == "left" and _("Move to right side") or _("Move to left side") }
         if self.has_pen then
@@ -973,7 +968,6 @@ DrawScreen.EDGE = function() return S(24) end
 DrawScreen.FLYOUT_ANCHOR = { tags = "tag" }
 
 function DrawScreen:selected(t)
-    if t.sticker_size then return self.sticker_size == t.sticker_size end
     if t.writing then return self.tool == "pen" and self.writing == t.writing end
     if t.width then return self.tool ~= "highlighter" and self.width == t.width end
     if t.hl_width then return self.hl_width == t.hl_width end
@@ -2409,6 +2403,7 @@ function DrawScreen:apply(out)
     end
     for _i, tap in ipairs(out.taps) do self:tapAt(tap.x, tap.y) end
     if out.sticker_tap then self:stampSticker(out.sticker_tap.x, out.sticker_tap.y) end
+    if out.sticker_box then self:stampSticker(nil, nil, out.sticker_box) end
     if out.text_tap then self:textTap(out.text_tap) end
     if out.pull then self:pullPanel() end
 end
@@ -3223,16 +3218,10 @@ function DrawScreen:use(t)
     elseif t.color then self:setColor(t.color); self:setFlyout(nil)
     elseif t.tagname then self:toggleTag(t.tagname); self:setFlyout("tags")
     elseif t.id == "newtag" then self:newTag()
-    elseif t.sticker_size then
-        self.sticker_size = t.sticker_size
-        keep("gzreader_drawing_sticker_size", t.sticker_size)
-        self:setTool("sticker"); self:setFlyout(nil)
     elseif t.id == "sticker" then
-        -- in hand already: its panel (another sticker, its size); none chosen yet: the stickers to choose from
-        if self.tool == "sticker" then self:setFlyout(self.flyout ~= "sticker" and "sticker" or nil)
-        elseif self.sticker then self:setTool("sticker"); self:setFlyout(nil)
-        else self:setFlyout(nil); self:pickSticker() end
-    elseif t.id == "sticker-pick" then self:setFlyout(nil); self:pickSticker()
+        -- none chosen yet, or in hand already: the stickers to choose from; else the one chosen last, in hand
+        if self.tool == "sticker" or not self.sticker then self:setFlyout(nil); self:pickSticker()
+        else self:setTool("sticker"); self:setFlyout(nil) end
     elseif t.id == "tag" then self:setFlyout(self.flyout ~= "tags" and "tags" or nil)
     elseif t.id == "title" then self:setFlyout(nil); self:rename()
     elseif t.id == "snap" then
@@ -3483,13 +3472,12 @@ end
 
 -- ------------------------------------------------------------ pictures
 
-DrawScreen.STICKER_SIZE_NAMES = { _("Small"), _("Medium"), _("Large") }
-
 --- The Stickers tool's picker (gzreader_stickergrid.lua): the sticker picked is the one each tap puts down.
 function DrawScreen:pickSticker()
     return require("gzreader_stickergrid").show(self.plugin, { on_pick = function(item)
         if self._closed then return end
         self.sticker = item
+        self:stickerShape()
         if G_reader_settings then
             G_reader_settings:saveSetting("gzreader_drawing_sticker", { slug = item.slug, n = require("gzreader_stickers").number(item) })
         end
@@ -3497,22 +3485,38 @@ function DrawScreen:pickSticker()
     end })
 end
 
---- A tap with the Stickers tool at canvas point (x, y): the sticker put down
---- there, centred on it (a picture in the drawing, as Memos' Kid Pix mode puts
---- its stickers in; Undo takes it off, the lasso moves and sizes it).
-function DrawScreen:stampSticker(x, y)
+--- The sticker in hand's shape (its width over its height), told to the sketch
+--- so the box dragged out for it has that shape.
+function DrawScreen:stickerShape()
+    local item = self.sticker
+    if self.sketch then
+        self.sketch.sticker_aspect = (item and tonumber(item.w) and tonumber(item.h) and item.h > 0) and item.w / item.h or 1
+    end
+end
+
+--- The Stickers tool put to the page: a tap at canvas point (x, y) puts the
+--- sticker down there at its usual size, centred on it; a drag (`box`: canvas
+--- { x0, y0, x1, y1 }, already the sticker's shape: Sketch.stickerBox) puts it
+--- down filling the box. A picture in the drawing, as Memos' Kid Pix mode puts
+--- its stickers in; Undo takes it off, the lasso moves and sizes it.
+function DrawScreen:stampSticker(x, y, box)
     local Stickers = require("gzreader_stickers")
     local item = self.sticker
     if not item then return self:pickSticker() end
-    local w, h = Stickers.size(item, self.sticker_size)
+    local sk = self.sketch
+    local w, h = Stickers.size(item)
+    if box then
+        -- (the box is in canvas px: its size in the drawing's own units)
+        w, h = (box.x1 - box.x0) / sk.per_unit, (box.y1 - box.y0) / sk.per_unit
+        x, y = (box.x0 + box.x1) / 2, (box.y0 + box.y1) / 2
+    end
     -- (drawn from its SVG at the size it goes down: sharp at any size)
     local url = Stickers.dataURL(item, w, h)
     if not url then return self:pickSticker() end
-    local sk = self.sketch
     local sx, sy = sk:toScene(x, y)
     local el = sk:addPicture(url, "image/png", w, h, sx, sy)
     self:touched()
-    Log.info("drawing: a sticker,", item.file)
+    Log.info("drawing: a sticker,", item.file, box and "sized by a drag" or "at its usual size")
     -- (only where it went)
     local x0, y0 = sk:toCanvas(el.x, el.y)
     local x1, y1 = sk:toCanvas(el.x + el.width, el.y + el.height)
