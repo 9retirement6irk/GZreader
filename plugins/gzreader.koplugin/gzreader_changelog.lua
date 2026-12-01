@@ -9,6 +9,7 @@ return {
     {
         version = "next",
         changes = {
+            { short = "Quick note: straight to a sticky note to write on, on pen Kindles", text = "On a pen Kindle the quick panel's Quick note opens on its sticky note to write on with the pen; Done saves the note at once and Aa switches to typing. The sticky's drawing screen is pared down: pen, highlighter, eraser, undo and redo, no page buttons, and Paper lists papers made for a sticky note (plain, lined, grid, dotted, checklist). It starts on the sticky paper you chose there last, never on the paper of your last full-page drawing." },
             { short = "Drawing: Erase page is in ⋮, with a new Delete page", text = "The drawing screen's round Erase page button beside the page buttons is gone: Erase page is now in ⋮ in the top bar (Undo still brings the page back), and with more than one page ⋮ also has Delete page…, which asks first." },
         },
     },

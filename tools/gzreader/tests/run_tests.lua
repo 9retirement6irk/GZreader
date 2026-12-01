@@ -12850,6 +12850,55 @@ print("Notes (Memos v0.31)")
                 and dssq:find("or self.journal or self.sticky then return end", 1, true) ~= nil,
                 "its pencil: the drawing screen in a sticky note's window (no paper to choose); a tap outside asks, nothing reaches the book")
         end
+        -- the quick note's drawing, pared down: its own sticky papers, few tools, straight to it on a pen Kindle (the owner, 2026-12-01)
+        ;(function()
+            local NP = require("gzreader_notepaper")
+            local ids, there = {}, true
+            for _i, p in ipairs(NP.STICKY) do
+                ids[#ids + 1] = p.id
+                local w, h = NP.pngSize(NP.path(p))
+                if not (w == NP.STICKY_SIDE and h == NP.STICKY_SIDE and p.w == NP.STICKY_SIDE and p.h == NP.STICKY_SIDE and NP.get(p.id) == p) then there = false end
+            end
+            check(table.concat(ids, ",") == "sticky-plain,sticky-lined,sticky-grid,sticky-dots,sticky-list" and there,
+                "the quick note's papers: sticky note, lined, grid, dotted and checklist, each a square of its own (" .. table.concat(ids, ",") .. ")")
+            local listed = false
+            for _i, p in ipairs(NP.all()) do if p.id:match("^sticky%-") then listed = true end end
+            check(not listed, "…not among the papers of a full-page drawing")
+            local el = NP.element("sticky-grid", 1)
+            check(el and el.width == NP.STICKY_SIDE and el.height == NP.STICKY_SIDE, "…put on the page square")
+            local kept_paper, kept_sticky = G_reader_settings:readSetting("gzreader_drawing_paper"), G_reader_settings:readSetting("gzreader_quicknote_paper")
+            G_reader_settings:saveSetting("gzreader_drawing_paper", "ruled-wide")
+            G_reader_settings:delSetting("gzreader_quicknote_paper")
+            check(NP.stickyLast() == "sticky-plain", "a quick note starts on the plain sticky, whatever paper a full-page drawing used last")
+            NP.setStickyLast("sticky-lined")
+            check(NP.stickyLast() == "sticky-lined" and G_reader_settings:readSetting("gzreader_drawing_paper") == "ruled-wide",
+                "…then on the sticky paper chosen there last; the full-page drawings' paper untouched")
+            G_reader_settings:saveSetting("gzreader_quicknote_paper", "ruled-wide")
+            check(NP.stickyLast() == "sticky-plain", "…a paper that isn't a sticky one: the plain sticky")
+            G_reader_settings:saveSetting("gzreader_drawing_paper", kept_paper)
+            G_reader_settings:saveSetting("gzreader_quicknote_paper", kept_sticky)
+            local dsq = io.open(PLUGIN .. "/gzreader_drawscreen.lua"):read("*a")
+            check(dsq:find('DrawScreen.STICKY_TOOL_IDS = { "pen", "highlighter", "eraser", "sep", "undo", "redo" }', 1, true) ~= nil
+                and dsq:find("local tools = self.sticky and DrawScreen.stickyTools() or DrawScreen.SIDE_TOOLS", 1, true) ~= nil,
+                "its tools: pen, highlighter, eraser, undo and redo only")
+            check(dsq:find('return { { id = "paper", icon = "paper", label = _("Paper") }, { id = "typing", label = _("Aa") } }', 1, true) ~= nil
+                and dsq:find("if not self.sticky then\n        self.frames.pill = Geom:new", 1, true) ~= nil,
+                "its top bar: Paper and Aa (back to typing) only; no page buttons")
+            check(dsq:find('if self.sticky then return require("gzreader_notepaper").stickyLast() end', 1, true) ~= nil
+                and dsq:find("p.sketch = self:newSketch(nil, p.paper or self:newPagePaper())", 1, true) ~= nil
+                and dsq:find('elseif t.id == "paper" and self.sticky then self:setFlyout(self.flyout ~= "sticky-paper" and "sticky-paper" or nil)', 1, true) ~= nil
+                and dsq:find('require("gzreader_notepaper").setStickyLast(t.sticky_paper)', 1, true) ~= nil,
+                "its page starts on the sticky paper used last; Paper lists the sticky papers and keeps the choice for next time")
+            local neq2 = io.open(PLUGIN .. "/gzreader_noteeditor.lua"):read("*a")
+            local nsq = io.open(PLUGIN .. "/gzreader_notes.lua"):read("*a")
+            check(nsq:find('pen = require("gzreader_sketch").penDevice(require("device")) == true', 1, true) ~= nil
+                and nsq:find("draw_first = pen or nil", 1, true) ~= nil
+                and neq2:find("if o.draw_first and e:canDraw() then e:openDrawing() else e.draw_first = nil end", 1, true) ~= nil,
+                "a pen Kindle: Quick note opens straight on its sticky note to write on")
+            check(neq2:find('if self.draw_first and after ~= "typing" and self:hasDrawing() then', 1, true) ~= nil
+                and neq2:find('if self.draw_first and not self:hasDrawing() and self:text():gsub("%s+$", "") == "" then', 1, true) ~= nil,
+                "…Done saves the note at once; Aa goes to the typing window; closed with nothing drawn, the quick note closes")
+        end)()
         -- a tap outside the window closes it as Back does (real geometry here)
         ;(function()
             local saved_m = { ["ui/geometry"] = package.loaded["ui/geometry"], optmath = package.loaded["optmath"] }

@@ -1728,11 +1728,27 @@ function Editor:openDrawing(page)
             self.draw_title, self.draw_tags = title, tags
             self.pages = res
             if self.popup_only then return self:newDrawingDone(title, tags) end
+            -- the quick note opened on its drawing (pen Kindles): Done saves the note at once,
+            -- unless Aa asked for the typing window, or there's nothing drawn to save
+            local after = res.after
+            res.after = nil
+            if self.draw_first and after ~= "typing" and self:hasDrawing() then
+                self.draw_first = nil
+                if self.drawing_rect then self.drawing_rect = nil; UIManager:setDirty("all", "ui") end
+                return self:save()
+            end
+            self.draw_first = nil
             back()
         end,
         on_cancel = function()
             if self.drawing_rect then self.drawing_rect = nil; UIManager:setDirty("all", "ui") end
             if #self.pages == 0 and #(self.drawing_atts or {}) == 0 then self.pages = nil end
+            -- (the quick note opened on its drawing, and that closed with nothing kept: the quick note closes too)
+            if self.draw_first and not self:hasDrawing() and self:text():gsub("%s+$", "") == "" then
+                self.draw_first = nil
+                return UIManager:close(self, "ui")
+            end
+            self.draw_first = nil
             -- (a new drawing left at once: nothing to save, the Notes tab again)
             if self.popup_only and not self:hasDrawing() then return UIManager:close(self, "full") end
             -- (a drawing note left without keeping anything: the Notes tab again, the note as it was)
@@ -2023,6 +2039,8 @@ function NoteEditor.showFloating(opts)
     for k, v in pairs(opts) do o[k] = v end
     local e = Editor:new(o)
     UIManager:show(e, function() return "ui", e:area() end)
+    -- (pen Kindles: straight to its sticky note to write on; Aa there for the typing window)
+    if o.draw_first and e:canDraw() then e:openDrawing() else e.draw_first = nil end
     return e
 end
 

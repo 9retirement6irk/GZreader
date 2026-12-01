@@ -203,8 +203,34 @@ function Notepaper.all()
     return out
 end
 
+--- The quick note's papers: a sticky note's own, square and small (the
+--- owner, 2026-12-01: "templates sized just for quick note drawing: sticky
+--- note, lined sticky, etc."). Only the quick note's drawing offers them
+--- (the drawing screen's Paper there); tools/gzreader/make_notepaper.py.
+Notepaper.STICKY_SIDE = 720
+Notepaper.STICKY = {
+    { id = "sticky-plain", label = _("Sticky note"), file = "sticky-plain.png" },
+    { id = "sticky-lined", label = _("Lined sticky"), file = "sticky-lined.png" },
+    { id = "sticky-grid", label = _("Grid sticky"), file = "sticky-grid.png" },
+    { id = "sticky-dots", label = _("Dotted sticky"), file = "sticky-dots.png" },
+    { id = "sticky-list", label = _("Checklist sticky"), file = "sticky-list.png" },
+}
+for _i, p in ipairs(Notepaper.STICKY) do p.w, p.h = Notepaper.STICKY_SIDE, Notepaper.STICKY_SIDE end
+
+--- The sticky paper the quick note's drawing starts on: the one chosen there
+--- last (its own setting: never the paper of a full-page drawing).
+function Notepaper.stickyLast()
+    local id = G_reader_settings and G_reader_settings:readSetting("gzreader_quicknote_paper")
+    for _i, p in ipairs(Notepaper.STICKY) do if p.id == id then return id end end
+    return Notepaper.STICKY[1].id
+end
+function Notepaper.setStickyLast(id)
+    if G_reader_settings then G_reader_settings:saveSetting("gzreader_quicknote_paper", id) end
+end
+
 function Notepaper.get(id)
     for _i, p in ipairs(Notepaper.LIST) do if p.id == id then return p end end
+    for _i, p in ipairs(Notepaper.STICKY) do if p.id == id then return p end end
     for _i, p in ipairs(Notepaper.EARLIER) do if p.id == id then return p end end
     if type(id) == "string" and id:sub(1, 4) == "own:" then
         for _i, p in ipairs(Notepaper.own()) do if p.id == id then return p end end
@@ -294,6 +320,9 @@ function Notepaper.idOf(scene, el)
         if p.file and Notepaper.dataURL(p.id) == url then return p.id end
     end
     for _i, p in ipairs(Notepaper.EARLIER) do
+        if Notepaper.dataURL(p.id) == url then return p.id end
+    end
+    for _i, p in ipairs(Notepaper.STICKY) do
         if Notepaper.dataURL(p.id) == url then return p.id end
     end
     for _i, p in ipairs(Notepaper.own()) do

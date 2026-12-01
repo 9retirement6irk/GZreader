@@ -408,6 +408,40 @@ TILE_AT = {
 FILLS = (YELLOW, YELLOW_BAND, TEAL, GREEN, PURPLE)
 
 
+# The quick note's sticky papers: square, the sticky notes' pale yellow (only
+# the quick note's drawing offers them: Notepaper.STICKY, no tiles).
+SW = 720
+STICKY_PAPER = (251, 240, 184)
+STICKY_LINE = (176, 164, 110)
+STICKY_SOFT = (214, 203, 150)
+
+
+def sticky(kind):
+    im = Image.new("RGB", (SW, SW), STICKY_PAPER)
+    d = ImageDraw.Draw(im)
+    m = 44
+    if kind == "lined":
+        for y in range(120, SW - m + 1, 64):
+            d.line([(m, y), (SW - m, y)], fill=STICKY_LINE, width=2)
+    elif kind == "grid":
+        for v in range(m, SW - m + 1, 48):
+            d.line([(m, v), (SW - m, v)], fill=STICKY_SOFT, width=2)
+            d.line([(v, m), (v, SW - m)], fill=STICKY_SOFT, width=2)
+    elif kind == "dots":
+        for y in range(m + 20, SW - m + 1, 48):
+            for x in range(m + 20, SW - m + 1, 48):
+                d.ellipse([x - 3, y - 3, x + 3, y + 3], fill=STICKY_LINE)
+    elif kind == "list":
+        for y in range(120, SW - m + 1, 80):
+            d.rectangle([m, y - 44, m + 36, y - 8], outline=STICKY_LINE, width=3)
+            d.line([(m + 56, y), (SW - m, y)], fill=STICKY_LINE, width=2)
+    return im
+
+
+STICKIES = [("sticky-plain", "plain"), ("sticky-lined", "lined"), ("sticky-grid", "grid"),
+            ("sticky-dots", "dots"), ("sticky-list", "list")]
+
+
 def near(c, fills, by=14):
     return any(abs(c[0] - f[0]) + abs(c[1] - f[1]) + abs(c[2] - f[2]) <= by for f in fills)
 
@@ -446,6 +480,10 @@ def main():
         im = make()
         save(im, os.path.join(OUT, name + ".png"))
         save(tile(im, name.endswith("-margin") and name.startswith("ruled-"), TILE_AT.get(name, (40, 80))), os.path.join(OUT, "tiles", name + ".png"))
+    for name, kind in STICKIES:
+        if os.path.exists(os.path.join(OUT, name + ".png")) and not force:
+            continue
+        save(sticky(kind), os.path.join(OUT, name + ".png"))
     for name in EARLIER:
         if os.path.exists(os.path.join(OUT, "tiles", name + ".png")) and not force:
             continue
