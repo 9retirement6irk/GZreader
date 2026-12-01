@@ -1000,7 +1000,7 @@ print("House tab in the Bookshelf view: the rooms as a wall (where things go, th
         and key(dev("switch.k", "on"), true) == "toggle-on-1a1a1a" and key(E["climate.t"], true) == "thermostat-18-e8590c"
         and key(dev("climate.c", "cool", { target = 21, min = 7, max = 35, action = "cooling" }), true) == "thermostat-18-1971c2"
         and key(dev("climate.c", "heat", { target = 21, min = 7, max = 35, action = "idle" }), true) == "thermostat-18-none"
-        and key(E["sensor.temp"], true) == "thermometer-12-c8322b" and key(E["lock.front"], true) == "deadbolt-locked",
+        and key(E["sensor.temp"], true) == "thermometer-12-c8322b" and key(E["lock.front"], true) == "deadbolt-locked-c",
         "the wall on a colour screen: a lit lamp in its bulb's colour (warm when it has none; switches stay grey), the thermostat's scale orange heating and blue cooling, the thermometer red; grey screens as before")
     local function has(s, sub) return s:find(sub, 1, true) ~= nil end
     local lit, grey = View.fitting(E["light.ceiling"], true).svg(), View.fitting(E["light.ceiling"]).svg()
@@ -1009,6 +1009,25 @@ print("House tab in the Bookshelf view: the rooms as a wall (where things go, th
         and not has(lit, "<text") and has(View.fitting(E["climate.t"], true).svg(), 'stroke="#e8590c"') and not has(View.fitting(E["climate.t"]).svg(), "e8590c")
         and has(View.fitting(dev("lock.l", "unlocked")).svg(), "rotate(90 114 126)") and has(View.fitting(E["lock.front"]).svg(), "rotate(0 114 126)"),
         "the wall: the drawings themselves (eight indicators in the bulb's colour, none on a grey screen; no words in them; the deadbolt turned)")
+    -- a colour screen: what's safe green, what wants a look red
+    check(key(dev("lock.l", "unlocked"), true) == "deadbolt-unlocked-c" and key(dev("lock.l", "jammed"), true) == "deadbolt-other-c"
+        and has(View.fitting(E["lock.front"], true).svg(), 'stroke="' .. View.SAFE .. '"') and has(View.fitting(dev("lock.l", "unlocked"), true).svg(), 'fill="' .. View.ALERT .. '"')
+        and has(View.fitting(dev("lock.l", "jammed"), true).svg(), View.BUSY)
+        and not has(View.fitting(E["lock.front"]).svg(), View.SAFE) and not has(View.fitting(dev("lock.l", "unlocked")).svg(), View.ALERT),
+        "a colour screen: a locked door's ring and hub green, unlocked red, on its way or jammed amber; a grey screen's lock as before")
+    check(key(E["cover.garage"], true) == "garage-4-c" and has(View.fitting(E["cover.garage"], true).svg(), 'fill="' .. View.SAFE .. '"')
+        and key(dev("cover.g", "open", { dc = "garage" }), true) == "garage-0-c" and has(View.fitting(dev("cover.g", "open", { dc = "garage", pos = 50 }), true).svg(), 'fill="' .. View.ALERT .. '"')
+        and not has(View.fitting(E["cover.garage"]).svg(), View.SAFE),
+        "…a lamp over the garage door: green shut, red at all open")
+    check(key(E["binary_sensor.back"], true) == "contact-open-c" and has(View.fitting(E["binary_sensor.back"], true).svg(), 'fill="' .. View.ALERT .. '"')
+        and has(View.fitting(dev("binary_sensor.w", "off", { dc = "window" }), true).svg(), 'fill="' .. View.SAFE .. '"')
+        and not has(View.fitting(E["binary_sensor.back"]).svg(), View.ALERT),
+        "…a door or window contact's lamp: red open, green closed")
+    do
+        local hsrc = io.open(PLUGIN .. "/gzreader_houseview.lua", "rb"):read("*a")
+        check(hsrc:find("local warm = self.colour and on and require(\"gzreader_colour\").of(View.LIT_PLATE) or nil", 1, true)
+            and hsrc:find("bb:paintRoundedRectRGB32(px, py, pl.w, pl.h, warm, r)", 1, true), "…a room's plate warm when a light is on there")
+    end
 
     -- a page: letters for what does something, in order; what opens a window
     local L = View.layout(kinds, 1860, 2200, one)

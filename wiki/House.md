@@ -25,6 +25,7 @@ In the Bookshelf view the tab is a wall of fittings:
 
 - The **hallway** has the home's thermostat, locks and garage doors, and a plate for each room showing its lights, temperature and what's playing.
 - **Tap a room's plate** to open it: switches, dimmers, thermostats, sensors, locks, blinds, speakers and TVs, each drawn as itself. **All lights** turns a room's lights on or off.
+- On a colour screen: a lit lamp shows its bulb's colour; a locked door is green and an unlocked one red (amber while it's on its way or jammed); the garage door's lamp and a door or window contact's lamp are green closed and red open; a room with a light on has a warm plate.
 - **Scenes** are keys on a keypad.
 
 Tap a fitting to switch it or open its controls. The other views show a plain list. The tab refreshes every 30 seconds while it's open.

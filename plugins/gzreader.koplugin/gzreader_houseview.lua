@@ -61,6 +61,13 @@ local View = {
     INK = "#1a1a1a",
     SHADE = "#b5b5b5",
     RED = "#c8322b",     -- a thermometer's column on a colour screen
+    -- On a colour screen, what's safe and what wants a look: a locked door, a shut
+    -- garage and a closed window show green; unlocked or open, red; a lock on its
+    -- way or jammed, amber.
+    SAFE = "#2f9e44",
+    ALERT = "#e03131",
+    BUSY = "#f08c00",
+    LIT_PLATE = "#fdf1c7", -- a room's plate when a light is on there (a colour screen)
 }
 
 local function Shop() return require("gzreader_bookshop") end
@@ -525,21 +532,25 @@ end
 
 --- A deadbolt: its thumb-turn level when locked, upright when unlocked,
 --- slanted otherwise (jammed, on its way).
-function Draw.deadbolt(how)
+--- `mark`: on a colour screen, the colour of its ring and hub (View.SAFE locked…).
+function Draw.deadbolt(how, mark)
     local INK = View.INK
     local turn = how == "locked" and 0 or how == "unlocked" and 90 or 45
-    local s = circle(122, 134, 86, View.SHADE) .. circle(114, 126, 86, "#e9e9e9", INK, 3) .. circle(114, 126, 64, "#f8f8f8", "#7a7a7a", 2)
+    local s = circle(122, 134, 86, View.SHADE) .. circle(114, 126, 86, "#e9e9e9", INK, 3)
+        .. (mark and circle(114, 126, 66, "#f8f8f8", mark, 7) or circle(114, 126, 64, "#f8f8f8", "#7a7a7a", 2))
         .. circle(39, 126, 5, "#d6d6d6", INK, 2) .. circle(189, 126, 5, "#d6d6d6", INK, 2)
         .. rect(66, 118, 104, 32, 16, "#a9a9a9", nil, nil, f('transform="rotate(%d 118 134)"', turn))
         .. rect(62, 110, 104, 32, 16, "#fcfcfc", INK, 3, f('transform="rotate(%d 114 126)"', turn))
-        .. circle(114, 126, 9, "#d0d0d0", INK, 2)
+        .. circle(114, 126, 9, mark or "#d0d0d0", INK, 2)
     return wrap(s)
 end
 
---- A garage door with `panels` (0–4) of its four panels down.
-function Draw.garage(panels)
+--- A garage door with `panels` (0–4) of its four panels down. `lamp`: on a
+--- colour screen, the colour of a lamp over the door.
+function Draw.garage(panels, lamp)
     local INK = View.INK
     local s = rect(14, 28, 200, 204, 0, "#d9d9d9", INK, 3) .. rect(28, 44, 172, 188, 0, "#3a3a3a", INK, 3)
+    if lamp then s = s .. circle(114, 14, 10, lamp, INK, 2.5) end
     if panels > 0 then
         local dh = panels * 47
         s = s .. rect(28, 44, 172, dh, 0, "#f6f6f6", INK, 3) .. rect(30, 46, 168, 7, 0, "#9a9a9a")
@@ -570,12 +581,13 @@ function Draw.blinds(slats)
 end
 
 --- A door or window contact: its two pieces together, or apart when open.
-function Draw.contact(open)
+--- `lamp`: on a colour screen, the colour of its (bigger) lamp.
+function Draw.contact(open, lamp)
     local INK = View.INK
     local dx = open and 34 or 0
     local s = line(127, 16, 127, 244, "#7a7a7a", 2)
         .. rect(76, 58, 52, 150, 8, View.SHADE) .. rect(68, 50, 52, 150, 8, "#f3f3f3", INK, 3)
-        .. circle(94, 72, 4, open and INK or "#ffffff", INK, 2)
+        .. (lamp and circle(94, 74, 9, lamp, INK, 2) or circle(94, 72, 4, open and INK or "#ffffff", INK, 2))
         .. rect(142 + dx, 78, 30, 110, 6, View.SHADE) .. rect(134 + dx, 70, 30, 110, 6, "#f3f3f3", INK, 3)
     return wrap(s)
 end
@@ -663,7 +675,8 @@ function View.fitting(e, colour)
         local how
         if d == "lock" then how = (st == "locked" or st == "unlocked") and st or "other"
         else how = st == "on" and "unlocked" or "locked" end
-        return { key = "deadbolt-" .. how, svg = function() return Draw.deadbolt(how) end }
+        local mark = colour and (how == "locked" and View.SAFE or how == "unlocked" and View.ALERT or View.BUSY) or nil
+        return { key = "deadbolt-" .. how .. (mark and "-c" or ""), svg = function() return Draw.deadbolt(how, mark) end }
     end
     if d == "cover" then
         local open = st == "open" or st == "opening"
@@ -671,7 +684,8 @@ function View.fitting(e, colour)
         if Ha.GUARDED_COVERS[e.dc or ""] then
             local panels = clamp(math.floor((1 - frac) * 4 + 0.5), 0, 4)
             if open then panels = math.min(panels, 3) end
-            return { key = "garage-" .. panels, svg = function() return Draw.garage(panels) end }
+            local lamp = colour and (panels == 4 and View.SAFE or View.ALERT) or nil
+            return { key = "garage-" .. panels .. (lamp and "-c" or ""), svg = function() return Draw.garage(panels, lamp) end }
         end
         local slats = clamp(math.floor((1 - frac) * 9 + 0.5), 1, 9)
         if open then slats = math.min(slats, 8) end
@@ -679,7 +693,8 @@ function View.fitting(e, colour)
     end
     if d == "binary_sensor" then
         local open = st == "on"
-        return { key = "contact-" .. (open and "open" or "closed"), svg = function() return Draw.contact(open) end }
+        local lamp = colour and (open and View.ALERT or View.SAFE) or nil
+        return { key = "contact-" .. (open and "open" or "closed") .. (lamp and "-c" or ""), svg = function() return Draw.contact(open, lamp) end }
     end
     if d == "sensor" then
         local v = tonumber(st)
@@ -791,12 +806,18 @@ function Page:paintRoomPlate(bb, x, y, pl)
     local px, py = x + pl.x, y + pl.y
     local r, bw = S(8), math.max(2, S(2))
     bb:paintRoundedRect(px + S(5), py + S(5), pl.w, pl.h, D.gray(0.3), r)
-    bb:paintRoundedRect(px, py, pl.w, pl.h, D.gray(0.06), r)
-    bb:paintBorder(px, py, pl.w, pl.h, bw, Blitbuffer.COLOR_BLACK, r)
     local sum = pl.entry.gz_wall_plate
+    local on = sum.on > 0
+    -- (a colour screen: a room with a light on has a warm plate)
+    local warm = self.colour and on and require("gzreader_colour").of(View.LIT_PLATE) or nil
+    if warm then
+        bb:paintRoundedRectRGB32(px, py, pl.w, pl.h, warm, r)
+    else
+        bb:paintRoundedRect(px, py, pl.w, pl.h, D.gray(0.06), r)
+    end
+    bb:paintBorder(px, py, pl.w, pl.h, bw, Blitbuffer.COLOR_BLACK, r)
     local lh = pl.h - S(20)
     local lw = math.floor(lh * 80 / 140)
-    local on = sum.on > 0
     local img = art({ key = "lever-" .. (on and "on" or "off"), svg = function() return Draw.lever(on) end }, lw, lh)
     local lx = px + S(10)
     if img then bb:alphablitFrom(img, lx, py + S(10), 0, 0, img:getWidth(), img:getHeight()) end
