@@ -24477,9 +24477,38 @@ print("Immich photos for notes and drawings (gzreader_immichpick.lua): the Memos
     check(#ip.photos == 1 and ip.photos[1].w == 9 and ip.next == "p:2" and Pick.parseImmichPage({ assets = { items = {}, nextCursor = "zz" } }).next == "c:zz"
         and Pick.parseImmichPage({ assets = { items = {}, nextPage = json.null } }).next == nil,
         "Immich's own search: photos only, not in the bin; its next page or cursor, as the fork pages")
-    local cols, rows = Pick.grid(1072, 1300)
-    local cols2 = Pick.grid(600, 700)
-    check(cols == 4 and rows >= 4 and cols2 == 3, "the grid: 4 across on a big screen, 3 on a small one")
+    -- the picker is a window over the note (as the Paper and Stickers windows), its albums a dropdown
+    ;(function()
+        local was_dp = package.loaded["gzreader_drawpages"]
+        package.loaded["gzreader_drawpages"] = { popupRect = function(sw, sh)
+            local w, h = math.floor(sw * 0.86), math.floor(sh * 0.8)
+            return { x = math.floor((sw - w) / 2), y = math.floor((sh - h) / 2), w = w, h = h }
+        end }
+        local big, small = Pick.window(1264, 1680, 56, 56), Pick.window(600, 800, 56, 56)
+        package.loaded["gzreader_drawpages"] = was_dp
+        check(big.cols == 4 and big.rows >= 3 and small.cols == 3 and small.rows >= 2 and big.x > 0 and big.y > 0 and big.w < 1264 and big.h < 1680
+            and big.cols * big.cell <= big.w and big.rows * big.cell + 112 <= big.h,
+            "the picker's window: smaller than the screen, 4 thumbnails across on a big screen, 3 on a small one, the rows that fit")
+        local got
+        local rows = Pick.albumRows({ { id = "a1", name = "Garden", count = 12 }, { id = "a2", name = "Kids", count = 3 } }, "a2",
+            function(id, title) got = { id = id, title = title } end, { text = "Use Memos' Immich connection", callback = function() got = "switch" end })
+        rows[2][1].callback()
+        local picked = got
+        rows[1][1].callback()
+        local all = got
+        rows[4][1].callback()
+        check(#rows == 4 and rows[1][1].text == "All photos" and not rows[1][1].font_bold and rows[2][1].text == "Garden  (12)" and rows[3][1].font_bold == true
+            and picked.id == "a1" and picked.title == "Garden" and all.id == nil and all.title == "All photos" and got == "switch"
+            and #Pick.albumRows(nil, nil, function() end) == 1 and Pick.albumRows(nil, nil, function() end)[1][1].font_bold == true,
+            "its albums as a dropdown's rows: All photos, each album with its count (the open one bold), the other connection last")
+        local gsrc_p = io.open(PLUGIN .. "/gzreader_immichgrid.lua"):read("*a")
+        local psrc_p = io.open(PLUGIN .. "/gzreader_immichpick.lua"):read("*a")
+        check(gsrc_p:find("covers_fullscreen = false,", 1, true) ~= nil and gsrc_p:find("if not ges.pos:intersectWith(self:area()) then self:onClose(); return true end", 1, true) ~= nil
+            and gsrc_p:find("anchor = button and function() return button.dimen, true end or nil,", 1, true) ~= nil
+            and psrc_p:find('return Pick.grid_show(src, nil, _("All photos"), opts, { albums = list, switch = switch })', 1, true) ~= nil
+            and psrc_p:find("Menu:new", 1, true) == nil,
+            "…opened straight on All photos in the window (no full-screen list of albums first); a tap outside closes it")
+    end)()
 
     -- which ways in
     local saved = { memos = plugin.store.memos, immich = plugin.store.immich }

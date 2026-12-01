@@ -201,12 +201,31 @@ end
 
 -- -------------------------------------------------------------------- picking
 
---- How many thumbnails a screen shows: cols, rows (bigger cells on a small screen).
-function Pick.grid(w, h)
-    local cols = w >= 1000 and 4 or 3
-    local cell = math.floor(w / cols)
-    local rows = math.max(1, math.floor(h / cell))
-    return cols, rows, cell
+--- The picker's window on a sw x sh screen, and the grid of thumbnails in
+--- it: { x, y, w, h, cols, rows, cell } (the Paper window's size; `bar_h` and
+--- `foot_h`: its top bar and its page buttons; bigger cells on a small screen). Pure.
+function Pick.window(sw, sh, bar_h, foot_h)
+    local win = require("gzreader_drawpages").popupRect(sw, sh)
+    local cols = win.w >= 800 and 4 or 3
+    -- (inside the window's border)
+    local cell = math.floor((win.w - 12) / cols)
+    local rows = math.max(1, math.floor((win.h - 12 - bar_h - foot_h) / cell))
+    return { x = win.x, y = win.y, w = win.w, h = win.h, cols = cols, rows = rows, cell = cell }
+end
+
+--- The albums as the rows that drop down from the album's name: All photos,
+--- each album with how many photos it has (the one open in bold), then the
+--- other Immich connection (`switch`: { text, callback }) when there are two. Pure.
+function Pick.albumRows(albums, current, on_pick, switch)
+    local _ = require("gettext")
+    local T = require("ffi/util").template
+    local rows = { { { text = _("All photos"), align = "left", font_bold = current == nil, callback = function() on_pick(nil, _("All photos")) end } } }
+    for _i, a in ipairs(albums or {}) do
+        rows[#rows + 1] = { { text = T(_("%1  (%2)"), a.name, a.count), align = "left", font_bold = a.id == current,
+            callback = function() on_pick(a.id, a.name) end } }
+    end
+    if switch then rows[#rows + 1] = { { text = switch.text, align = "left", callback = switch.callback } } end
+    return rows
 end
 
 --- The picker. opts: title, on_pick(files) (see the top), on_cancel().
@@ -244,12 +263,12 @@ function Pick.start(plugin, sources, opts)
     Pick.albums(plugin, usable, 1, opts)
 end
 
---- The albums of way in `k` (All photos first; Switch when there are two ways).
+--- The photos of way in `k`, in a window (gzreader_immichgrid.lua): All
+--- photos first; its albums drop down from the album's name (the other
+--- connection too, when there are two ways in).
 function Pick.albums(plugin, usable, k, opts)
     local UIManager = require("ui/uimanager")
     local InfoMessage = require("ui/widget/infomessage")
-    local Menu = require("ui/widget/menu")
-    local Screen = require("device").screen
     local _ = require("gettext")
     local T = require("ffi/util").template
     local src = usable[k]
@@ -258,38 +277,27 @@ function Pick.albums(plugin, usable, k, opts)
         Log.warn("immich pick: albums:", tostring(err))
         return UIManager:show(InfoMessage:new{ text = T(_("Couldn't read your Immich albums (%1)."), tostring(err)), timeout = 4 })
     end
-    local menu
-    local items = {
-        { text = _("All photos"), callback = function() Pick.grid_show(src, nil, _("All photos"), opts, menu) end },
-    }
-    for _i, a in ipairs(list) do
-        items[#items + 1] = { text = a.name, mandatory = tostring(a.count),
-            callback = function() Pick.grid_show(src, a.id, a.name, opts, menu) end }
-    end
+    local switch
     if #usable > 1 then
         local other = usable[k % #usable + 1]
-        table.insert(items, 1, { text = other.kind == "memos" and _("Use Memos' Immich connection") or _("Use GZreader's Immich connection"),
-            callback = function() UIManager:close(menu); Pick.albums(plugin, usable, k % #usable + 1, opts) end })
+        switch = { text = other.kind == "memos" and _("Use Memos' Immich connection") or _("Use GZreader's Immich connection"),
+            callback = function() Pick.albums(plugin, usable, k % #usable + 1, opts) end }
     end
-    menu = Menu:new{
-        title = src.kind == "memos" and _("Photos from Immich (Memos' connection)") or _("Photos from Immich"),
-        item_table = items, width = Screen:getWidth(), height = Screen:getHeight(), is_borderless = true, covers_fullscreen = true,
-        close_callback = function() UIManager:close(menu); if opts.on_cancel then opts.on_cancel() end end,
-    }
-    menu.name = "gz_immich_albums"
-    UIManager:show(menu)
-    return menu
+    return Pick.grid_show(src, nil, _("All photos"), opts, { albums = list, switch = switch })
 end
 
---- An album's photos as a grid of thumbnails to pick from.
-function Pick.grid_show(src, album, title, opts, menu)
+--- An album's photos as a grid of thumbnails to pick from, in a window.
+--- `more`: { albums, switch } for the album's dropdown.
+function Pick.grid_show(src, album, title, opts, more)
     local UIManager = require("ui/uimanager")
     local PickScreen = require("gzreader_immichgrid")
-    local screen = PickScreen:new{ source = src, album = album, title = title, on_pick = function(files)
-        if menu then UIManager:close(menu) end
-        if opts.on_pick then opts.on_pick(files) end
-    end }
-    UIManager:show(screen)
+    local screen = PickScreen:new{ source = src, album = album, title = title,
+        albums = more and more.albums or nil, switch = more and more.switch or nil,
+        on_cancel = opts.on_cancel,
+        on_pick = function(files)
+            if opts.on_pick then opts.on_pick(files) end
+        end }
+    UIManager:show(screen, function() return "ui", screen:area() end)
     screen:load()
     return screen
 end
