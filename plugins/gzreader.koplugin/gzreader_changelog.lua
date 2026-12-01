@@ -9,7 +9,7 @@ return {
     {
         version = "next",
         changes = {
-            { short = "Notes: the Paper window in smaller groups (Goals, Reviews, Lists; Habits, Body; Budget, Saving, Debt)", text = "The Paper window is easier to find your way in. Paper: the planning pages are Goals, Reviews and Lists, and brainstorm, mind map, sketch and notes and handwriting practice sit in Layouts. Planners: Books has the bullet journal too. Health: Habits, Body, Fitness, Food and Wellbeing (the mood pages with wellbeing). Money: Budget, Saving and Debt. The two weekly papers are named Weekly boxes and Weekly columns, and the daily planner book Daily planner book." },
+            { short = "Notes: the Paper window in smaller groups (Goals, Reviews, Lists; Habits, Body; Budget, Saving, Debt)", text = "The Paper window is easier to find your way in. Paper: the planning pages are Goals, Reviews and Lists, and brainstorm, mind map, sketch and notes and handwriting practice sit in Layouts. Planners: Books has the bullet journal too. Health: Habits, Body, Fitness, Food and Wellbeing (the mood pages with wellbeing). Money: Budget, Saving and Debt. In Lines, each ruling has its margin version right after it (Narrow ruled, then Narrow ruled with margin). The two weekly papers are named Weekly boxes and Weekly columns, and the daily planner book Daily planner book." },
         },
     },
     {
