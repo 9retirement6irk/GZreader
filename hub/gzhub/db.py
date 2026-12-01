@@ -11,7 +11,7 @@ import sqlite3
 import threading
 import time
 
-SCHEMA = 10
+SCHEMA = 15
 
 TABLES = """
 CREATE TABLE IF NOT EXISTS users (
@@ -56,7 +56,9 @@ CREATE TABLE IF NOT EXISTS devices (
     accounts TEXT NOT NULL DEFAULT '[]',
     auto_update INTEGER NOT NULL DEFAULT 0,
     enrolled INTEGER NOT NULL,
-    last_seen INTEGER
+    last_seen INTEGER,
+    health TEXT NOT NULL DEFAULT '{}',
+    backup_every TEXT NOT NULL DEFAULT 'off'
 );
 -- The vault (see server.py): everything here is either public (a device's
 -- public key, a service's name) or ciphertext only a browser holding the
@@ -188,6 +190,54 @@ CREATE TABLE IF NOT EXISTS papers (
     state TEXT NOT NULL,
     rev INTEGER NOT NULL
 );
+-- The activity log (server.py's Hub.activity): what happened on the hub, by whom, to whom, newest last. The text
+-- is the hub's own words, with names and service names only: never a password, token, code or sign-in. Kept
+-- HUB_ACTIVITY_DAYS days. A person or device that's gone keeps its lines (their ids are just no longer found).
+CREATE TABLE IF NOT EXISTS activity (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    at INTEGER NOT NULL,
+    kind TEXT NOT NULL,
+    text TEXT NOT NULL,
+    actor INTEGER,
+    person INTEGER,
+    device INTEGER,
+    origin TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS activity_person ON activity (person, id);
+-- Actions asked of a device from the hub's page (server.py's ACTIONS): waiting (for its next check-in), sent (in a
+-- check-in's answer), then done or failed with the device's note. The last ACTIONS_KEPT of each device are kept.
+CREATE TABLE IF NOT EXISTS device_actions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    device_id INTEGER NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+    action TEXT NOT NULL,
+    by_user INTEGER,
+    at INTEGER NOT NULL,
+    state TEXT NOT NULL DEFAULT 'waiting',
+    sent_at INTEGER,
+    done_at INTEGER,
+    note TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS device_actions_device ON device_actions (device_id, id);
+-- Kindle backups (gzhub/backups.py): each a file in <data>/backups/<person>/<id>.gzb, sealed on the Kindle under its
+-- person's vault key (the hub can't open it); here only what's on the label. A backup stays when its Kindle is removed
+-- (device_id becomes NULL: a new Kindle of theirs can take it), and goes with its person.
+CREATE TABLE IF NOT EXISTS backups (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    device_id INTEGER REFERENCES devices(id) ON DELETE SET NULL,
+    device_name TEXT NOT NULL,
+    model TEXT NOT NULL DEFAULT '',
+    version TEXT NOT NULL DEFAULT '',
+    kind TEXT NOT NULL,
+    made_at INTEGER NOT NULL,
+    size INTEGER NOT NULL,
+    what TEXT NOT NULL DEFAULT '[]'
+);
+-- The hub's own settings, set on its pages (gzhub/games.py's household: "games" → which games are played online, …)
+CREATE TABLE IF NOT EXISTS hub_settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
 -- Signed requests (server.py, GZH1): each request's nonce, so none can be sent twice.
 CREATE TABLE IF NOT EXISTS device_nonces (
     device_id INTEGER NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
@@ -225,6 +275,13 @@ CREATE INDEX IF NOT EXISTS stickers_by_file ON stickers (file);
 """
 
 
+# Columns added after their table was first made: (table, column, its definition), each added when missing.
+COLUMNS = [
+    ("devices", "health", "TEXT NOT NULL DEFAULT '{}'"),  # (SCHEMA 11: gzhub/server.py's clean_health)
+    ("devices", "backup_every", "TEXT NOT NULL DEFAULT 'off'"),  # (SCHEMA 13: gzhub/backups.py: off, day, week)
+]
+
+
 def digest(value):
     """What's kept of a random token or code: its SHA-256, in hex."""
     return hashlib.sha256(value.encode()).hexdigest()
@@ -243,6 +300,11 @@ class Database:
         self.conn.execute("PRAGMA secure_delete = ON")  # (what's removed is overwritten, not left in the file)
         with self.lock:
             self.conn.executescript(TABLES)
+            # (columns added to a table an older hub made: CREATE TABLE IF NOT EXISTS leaves that table as it was)
+            for table, column, kind in COLUMNS:
+                have = [row["name"] for row in self.conn.execute("PRAGMA table_info(%s)" % table)]
+                if column not in have:
+                    self.conn.execute("ALTER TABLE %s ADD COLUMN %s %s" % (table, column, kind))
             self.conn.execute("PRAGMA user_version = %d" % SCHEMA)
         try:
             os.chmod(path, 0o600)
@@ -444,7 +506,7 @@ class Database:
         return self.all(sql + " WHERE user_id = ? ORDER BY COALESCE(last_seen, 0) DESC, devices.id", (user_id,))
 
     def update_device(self, device_id, **fields):
-        allowed = {"name", "model", "version", "battery", "charging", "accounts", "auto_update", "last_seen"}
+        allowed = {"name", "model", "version", "battery", "charging", "accounts", "auto_update", "last_seen", "health", "backup_every"}
         names = [k for k in fields if k in allowed]
         if not names:
             return
@@ -550,6 +612,71 @@ class Database:
 
     def remove_vault_item(self, user_id, service):
         self.run("DELETE FROM vault_items WHERE user_id = ? AND service = ?", (user_id, service))
+
+    # ------------------------------------------------------------ actions asked of a device
+    ACTIONS_KEPT = 20
+
+    def ask_action(self, device_id, action, by_user):
+        """A new action for the device (or the one of that kind already waiting): (id, True when new)."""
+        with self.lock:
+            row = self.one("SELECT id FROM device_actions WHERE device_id = ? AND action = ? AND state = 'waiting'", (device_id, action))
+            if row:
+                return row["id"], False
+            new_id = self.run("INSERT INTO device_actions (device_id, action, by_user, at) VALUES (?, ?, ?, ?)",
+                              (device_id, action, by_user, int(time.time()))).lastrowid
+            self.run("DELETE FROM device_actions WHERE device_id = ? AND id NOT IN (SELECT id FROM device_actions WHERE device_id = ? ORDER BY id DESC LIMIT ?)",
+                     (device_id, device_id, self.ACTIONS_KEPT))
+            return new_id, True
+
+    def cancel_action(self, device_id, action_id):
+        """A waiting action taken back. True when it was waiting."""
+        return self.run("DELETE FROM device_actions WHERE id = ? AND device_id = ? AND state = 'waiting'", (action_id, device_id)).rowcount > 0
+
+    def actions(self, device_id, limit=5):
+        return self.all("SELECT * FROM device_actions WHERE device_id = ? ORDER BY id DESC LIMIT ?", (device_id, limit))
+
+    def send_actions(self, device_id):
+        """The waiting ones, for a check-in's answer: marked sent."""
+        with self.lock:
+            rows = self.all("SELECT id, action FROM device_actions WHERE device_id = ? AND state = 'waiting' ORDER BY id", (device_id,))
+            if rows:
+                self.run("UPDATE device_actions SET state = 'sent', sent_at = ? WHERE device_id = ? AND state = 'waiting'", (int(time.time()), device_id))
+            return [{"id": row["id"], "action": row["action"]} for row in rows]
+
+    def finish_action(self, device_id, action_id, ok, note):
+        """How it went, as the device says; only for one of its own that was sent. The row, or None."""
+        with self.lock:
+            row = self.one("SELECT * FROM device_actions WHERE id = ? AND device_id = ? AND state = 'sent'", (action_id, device_id))
+            if not row:
+                return None
+            self.run("UPDATE device_actions SET state = ?, done_at = ?, note = ? WHERE id = ?", ("done" if ok else "failed", int(time.time()), note, action_id))
+            return row
+
+    # ------------------------------------------------------------ the activity log
+    def add_activity(self, kind, text, actor=None, person=None, device=None, origin="", keep_days=365, now=None):
+        """One line in the activity log; lines older than `keep_days` go (checked every hundredth line)."""
+        now = int(time.time() if now is None else now)
+        with self.lock:
+            row_id = self.run("INSERT INTO activity (at, kind, text, actor, person, device, origin) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                              (now, kind, text[:300], actor, person, device, (origin or "")[:64])).lastrowid
+            if row_id % 100 == 0:
+                self.run("DELETE FROM activity WHERE at < ?", (now - keep_days * 86400,))
+        return row_id
+
+    def activity(self, person=None, before=None, limit=100, kinds=None):
+        """The log, newest first: everything, or what was done by or to one person (`person`); `before`: an id, for the
+        next page; `kinds`: only these kinds."""
+        where, args = [], []
+        if person is not None:
+            where.append("(actor = ? OR person = ?)")
+            args += [person, person]
+        if before is not None:
+            where.append("id < ?")
+            args.append(before)
+        if kinds:
+            where.append("kind IN (%s)" % ",".join("?" * len(kinds)))
+            args += list(kinds)
+        return self.all("SELECT * FROM activity%s ORDER BY id DESC LIMIT ?" % (" WHERE " + " AND ".join(where) if where else ""), args + [limit])
 
     def remove_device(self, device_id):
         self.run("DELETE FROM devices WHERE id = ?", (device_id,))

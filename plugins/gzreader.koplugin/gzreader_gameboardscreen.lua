@@ -426,6 +426,7 @@ Screen_.HUB_GAMES = {
     bingo = { room = "gzreader_bingoroom", screen = "gzreader_bingoscreen", title = _("Bingo") },
     mancala = { room = "gzreader_mancalaroom", screen = "gzreader_mancalascreen", title = _("Mancala") },
     wordtiles = { room = "gzreader_wordtilesroom", screen = "gzreader_wordtilesscreen", title = _("Word Tiles") },
+    mosaic = { room = "gzreader_mosaicroom", screen = "gzreader_mosaicscreen", title = _("Mosaic") },
 }
 
 --- What a game's "on your own" new game says: against the computer, or just a new one.

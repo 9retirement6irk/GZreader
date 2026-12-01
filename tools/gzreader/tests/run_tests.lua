@@ -21508,6 +21508,99 @@ print("Memos: single sign-on from the setup page; the Kindle makes an access tok
     if saved_cache then local o = io.open(cache, "wb"); if o then o:write(saved_cache); o:close() end else os.remove(cache) end
 end)()
 
+print("Games changed on the hub's page: a closed game is over on the Kindles, Bingo follows a new pace")
+;(function()
+    local BR, MR, WR = require("gzreader_bingoroom"), require("gzreader_mancalaroom"), require("gzreader_wordtilesroom")
+    local HG = require("gzreader_hubgames")
+    local real_name = HG.name
+    HG.name = function(id) return "P" .. tostring(id) end
+    local ok, err = pcall(function()
+        local b = BR.new({ id = 1, players = { 1, 2 }, state = "playing", hub_seed = 42, setup = { rules = BR.RULES, every = 8 } }, 1)
+        local news = BR.apply(b, { events = { { seq = 1, by = 9, kind = "settings", body = { every = 20 } } } })
+        local open, label = BR.callButton(b)
+        check(b.every == 20 and news[1].text == "A ball every 20 seconds now.", "Bingo: the pace changed on the hub's page, followed at once (" .. tostring(label) .. ")")
+        news = BR.apply(b, { events = { { seq = 2, by = 9, kind = "closed", body = { by = 9 } } }, state = "over", result = { closed = true, by = 9 } })
+        open = BR.callButton(b)
+        check(b.state == "over" and news[1].important and news[1].text == "This game was closed on the hub." and not open and b.winner == nil,
+            "Bingo closed on the hub: over, said, nothing more to call, nobody won")
+        local m = MR.new({ id = 2, players = { 1, 2 }, state = "playing", setup = { rules = MR.RULES } }, 1)
+        local lines = MR.apply(m, { events = { { seq = 1, by = 9, kind = "closed", body = { by = 9 } } }, state = "over" })
+        check(lines[1] == "This game was closed on the hub." and not MR.myTurn(m) and MR.view(m).over, "Mancala closed on the hub: over, no more moves")
+        local w = WR.new({ id = 3, players = { 1, 2 }, state = "playing", setup = { rules = WR.RULES, seats = 2 } }, 1)
+        w.scores = { [1] = 30, [2] = 41 }
+        WR.apply(w, { events = { { seq = 1, by = 9, kind = "closed", body = { by = 9 } } }, state = "over" })
+        check(w.over and w.ended == "closed", "Word Tiles closed on the hub: over")
+        local OR = require("gzreader_mosaicroom")
+        local o = OR.new({ id = 4, players = { 1, 2 }, state = "playing", hub_seed = 7, setup = { rules = OR.RULES } }, 1)
+        lines = OR.apply(o, { events = { { seq = 1, by = 9, kind = "closed", body = { by = 9 } } }, state = "over" })
+        check(OR.view(o).over and OR.view(o).winner == 0 and lines[1]:find("closed on the hub", 1, true) and not OR.myTurn(o),
+            "Mosaic closed on the hub: over, nobody wins (" .. tostring(lines[1]) .. ")")
+        check(OR.new({ id = 5, players = { 1 }, setup = { rules = OR.RULES } }, 1) == nil, "a Mosaic room needs the hub's seed (an old hub): not opened")
+    end)
+    check(ok, "games changed on the hub: " .. tostring(err))
+    HG.name = real_name
+end)()
+
+print("Actions from the device hub: done once, an update or restart only on Home, how it went sent back")
+;(function()
+    local HA = require("gzreader_hubactions")
+    local Hub = require("gzreader_hub")
+    local Update = require("gzreader_update")
+    local UIM = require("ui/uimanager")
+    local fake = { store = { hub = { server = "https://hub.example.com", token = "gzh_x", id = 1 } }, saveSoon = function() end, save = function() end }
+    local later = {}
+    local real_in, real_restart = UIM.scheduleIn, UIM.restartKOReader
+    local real_fetch, real_idle, real_soon, real_vault, real_checkin = Update.fetchInBackground, Update.idlePlace, Update.autoInstallSoon, Hub.fetchVault, Hub.checkin
+    UIM.scheduleIn = function(_s, secs, fn) later[#later + 1] = { secs = secs, fn = fn } end
+    local function run()
+        local n = 0
+        while #later > 0 and n < 200 do n = n + 1; local t = table.remove(later, 1); t.fn() end
+    end
+    local restarted, install_soon, checked_in = 0, 0, 0
+    UIM.restartKOReader = function() restarted = restarted + 1 end
+    local place, latest = nil, "2099.1.1"
+    Update.idlePlace = function() return place end
+    Update.fetchInBackground = function() Update.state = { has_update = latest ~= nil, latest = latest or Update.currentVersion() } end
+    Update.autoInstallSoon = function() install_soon = install_soon + 1 end
+    Hub.fetchVault = function(_p, opts, done) done(opts.force == true, nil, { failed = {} }) end
+    Hub.checkin = function(_p, opts) if opts and opts.force then checked_in = checked_in + 1 end end
+    local ok, err = pcall(function()
+        HA.take(fake, { { id = 5, action = "signins" }, { id = 6, action = "restart" }, { id = 7, action = "format" } })
+        run()
+        local d = fake.store.hub.actions_done
+        check(#d == 2 and d[1].id == 5 and d[1].ok and d[1].note == "taken" and d[2].id == 7 and not d[2].ok and d[2].note:find("doesn't know", 1, true),
+            "sign-ins taken again at once; an action this GZreader doesn't know: said so")
+        check(restarted == 0, "a restart waits while GZreader isn't on Home (a book open, say)")
+        HA.take(fake, { { id = 5, action = "signins" } })
+        check(#fake.store.hub.actions_done == 2, "the same action handed over again: done once")
+        place = "home"
+        -- (the restart was looking every minute: on Home now)
+        run()
+        local rep = HA.report(fake)
+        check(rep and #rep >= 2 and checked_in >= 1, "how they went goes in the next check-in, which comes soon after")
+        HA.sent(fake, rep)
+        check(HA.report(fake) == nil, "…and once sent, it's gone from the list")
+        -- an update: found, installs once on Home (whatever Install updates automatically says)
+        Update.install_once = nil
+        HA.take(fake, { { id = 8, action = "update" } })
+        run()
+        local u = fake.store.hub.actions_done[#fake.store.hub.actions_done]
+        check(u.id == 8 and u.ok and u.note == "installing 2099.1.1 when Home is on screen" and Update.install_once == true and install_soon == 1,
+            "Install update: found, installs once on Home, even with automatic updates off")
+        latest = nil
+        HA.take(fake, { { id = 9, action = "update" } })
+        run()
+        u = fake.store.hub.actions_done[#fake.store.hub.actions_done]
+        check(u.id == 9 and u.ok and u.note:find("already up to date", 1, true), "…or already up to date: said so")
+    end)
+    check(ok, "actions from the hub: " .. tostring(err))
+    -- (the restart: done once GZreader was on Home)
+    check(restarted == 1, "the restart happened once GZreader was on Home (" .. restarted .. ")")
+    UIM.scheduleIn, UIM.restartKOReader = real_in, real_restart
+    Update.fetchInBackground, Update.idlePlace, Update.autoInstallSoon, Hub.fetchVault, Hub.checkin = real_fetch, real_idle, real_soon, real_vault, real_checkin
+    Update.install_once = nil
+end)()
+
 print("The device hub: joining with a code, checking in, the name and the update switch both ways")
 ;(function()
     local Hub = require("gzreader_hub")
@@ -21643,6 +21736,13 @@ print("The device hub: joining with a code, checking in, the name and the update
 
     -- checking in
     local done, why
+    -- (its health: the last warning in its log, how long ago; free storage)
+    require("gzreader_log").warn("hub test: a made-up problem, Authorization: Bearer SECRET-TOKEN")
+    local health = Hub.health(plugin)
+    check(health.problem and health.problem.level == "warning" and health.problem.text:find("hub test: a made-up problem", 1, true)
+        and not health.problem.text:find("SECRET-TOKEN", 1, true) and not health.problem.text:find("^%d%d%d%d") and health.problem.ago >= 0
+        and (health.free == nil or (health.free > 0 and health.total >= health.free)) and Hub.report(plugin).health.problem ~= nil,
+        "a check-in's health: the last warning in its log (redacted, without its date), how long ago, and free storage")
     hs.at = os.time()
     Hub.checkin(plugin, nil, function(o, w) done, why = o, w end)
     check(done == false and why == "recent", "checked in a moment ago: not again for " .. (Hub.CHECK_EVERY / 60) .. " minutes")
@@ -21650,6 +21750,9 @@ print("The device hub: joining with a code, checking in, the name and the update
     pg = portal(SERVER .. "/")
     check(done == true and pg:find("Notes: Memos · Will · memos.example.com", 1, true) and pg:find("Photos: Immich · Will · photos.example.com", 1, true)
         and not pg:find("SECRET", 1, true), "a check-in: the portal shows which accounts are connected " .. tostring(why))
+    local kp = portal(SERVER .. "/users/1?s=kindles")
+    check(kp:find("Last warning in its log", 1, true) and kp:find("a made-up problem", 1, true) and not kp:find("SECRET", 1, true),
+        "…and its card the last warning in its log")
 
     -- the hub renames it and turns the update switch on: applied at the next check-in
     act(hs.id, "rename", "--data-urlencode 'name=Kitchen Kindle'")
@@ -21832,7 +21935,7 @@ print("The device hub: joining with a code, checking in, the name and the update
         check(hs.sync.games.rev == g0 + 1 and hs.sync.paper_settings.rev == ps0 + 1 and r1 == g0 + 1 and theirs.play.maze.maze.cells[7] == 2 and theirs.play.maze.maze.cells[4] == nil
             and theirs.history[1].t == 100 and theirs.books == nil and atHub("paper_settings").weather.place.name == "Springfield",
             "the hub keeps them, and gives them back as they were")
-        check(Hub.report(plugin).state.games.value == nil and portal(SERVER .. "/games"):find("<td>will</td><td>maze</td>", 1, true),
+        check(Hub.report(plugin).state.games.value == nil and portal(SERVER .. "/games"):find("<td>will</td><td>Maze</td>", 1, true),
             "…nothing is sent again until it changes, and the hub's Games page has this person's totals")
 
         -- the other device played on: this one, with nothing changed here, picks the game up where it was left
@@ -22021,6 +22124,63 @@ print("The device hub: joining with a code, checking in, the name and the update
             local mine_key, mine_person = Hub.vaultKey(plugin)
             check(type(hs.box) == "table" and hs.box.wrapped == box.wrapped and mine_key == vault_key and mine_person == me.id,
                 "a check-in's answer carries this device's sealed copy of its person's key; opened with its private key, it's the person's key")
+            -- backups: packed, sealed under the person's key, kept at the hub, taken back
+            do
+                local Backup = require("gzreader_hubbackup")
+                local UIM = require("ui/uimanager")
+                os.execute("mkdir -p '" .. WORK .. "/settings'")
+                local function put(path, text) local f = io.open(path, "wb"); f:write(text); f:close() end
+                local function get(path) local f = io.open(path, "rb"); if not f then return nil end; local t = f:read("*a"); f:close(); return t end
+                put(Backup.FILES.statistics(), "STATS-DB-ONE")
+                local keep_games, keep_memos, keep_feeds = plugin.store.games, plugin.store.memos, plugin.store.calendar_feeds
+                plugin.store.games = { backup_marker = { won = 7 } }
+                plugin.store.memos = { server = "https://memos.example.com", token = "MEMOS-SECRET-BACKUP" }
+                plugin.store.calendar_feeds = { { url = "https://cal.example.com/secret-link.ics", name = "Family" } }
+                local state = Backup.stateOf(plugin.store)
+                check(state.hub == nil and state.memos.token == nil and state.memos.server == "https://memos.example.com" and state.calendar_feeds == nil
+                    and state.games.backup_marker.won == 7 and plugin.store.hub and plugin.store.memos.token,
+                    "a backup's state: without the hub, sign-ins or calendar links (the Kindle's own left as they are)")
+                local bytes, names = Backup.pack(plugin)
+                local again = Backup.unpack(bytes)
+                check(again and again.parts.statistics == "STATS-DB-ONE" and names[1] == "state" and again.header.parts[1].name == "state"
+                    and not bytes:find("MEMOS-SECRET", 1, true), "packed and unpacked: the same parts")
+                local small, _small_names, small_left = Backup.pack(plugin, #again.parts.state + 2)
+                check(small and #small_left >= 1 and small_left[#small_left] == "statistics", "too big for the memory left: the statistics left out, and said")
+                check(Backup.unb64(Backup.b64("hello\0world\255")) == "hello\0world\255", "base64 both ways")
+                local made, note
+                Backup.make(plugin, "device", function(ok, n) made, note = ok, n end)
+                local page = portal(SERVER .. "/users/" .. me.id .. "?s=kindles")
+                check(made and note:find("backed up", 1, true) and page:find("data-backup=", 1, true) and not page:find("MEMOS-SECRET", 1, true),
+                    "Back up now: sent, on the person's page (" .. tostring(note) .. ")")
+                local listed
+                Backup.list(plugin, function(l) listed = l end)
+                check(listed and #listed == 1 and listed[1].mine == true and tonumber(listed[1].size) > 28, "the hub lists it for this person's Kindles")
+                -- changed since; then taken back: the backup's state and statistics, this Kindle's sign-ins and hub kept
+                plugin.store.games = { backup_marker = { won = 99 } }
+                plugin.store.memos.token = "MEMOS-NEWER-TOKEN"
+                put(Backup.FILES.statistics(), "STATS-DB-TWO")
+                local real_restart, restarted = UIM.restartKOReader, false
+                UIM.restartKOReader = function() restarted = true end
+                local real_in = UIM.scheduleIn
+                UIM.scheduleIn = function(_s, _n, fn) fn() end
+                local took, why
+                Backup.take(plugin, listed[1].id, function(ok, w) took, why = ok, w end)
+                UIM.scheduleIn, UIM.restartKOReader = real_in, real_restart
+                check(took and plugin.store.games.backup_marker.won == 7 and plugin.store.memos.token == "MEMOS-NEWER-TOKEN" and plugin.store.hub == hs
+                    and plugin.store.calendar_feeds[1].name == "Family" and get(Backup.FILES.statistics()) == "STATS-DB-ONE"
+                    and get(Backup.FILES.statistics() .. ".before-backup") == "STATS-DB-TWO" and restarted,
+                    "taken back: its game progress and statistics; this Kindle's sign-ins, hub and calendar links stay; GZreader restarts " .. tostring(why))
+                -- how often: both ways, and due when the hub says so
+                Backup.setEvery(plugin, "week")
+                check(Hub.report(plugin).backup_every == "week" and has(Hub.report(plugin).changed, "backup_every"), "how often, set here: sent, as changed here")
+                checkIn()
+                check(hubSays and not has(Hub.report(plugin).changed, "backup_every") and Backup.due(nil, "week") and not Backup.due(3600, "week")
+                    and Backup.due(7 * 86400 - 1800, "week") and not Backup.due(nil, "off"), "…taken by the hub; due with none yet, or a week (less an hour) since")
+                Backup.setEvery(plugin, "off")
+                checkIn()
+                plugin.store.games, plugin.store.memos, plugin.store.calendar_feeds = keep_games, keep_memos, keep_feeds
+                os.remove(Backup.FILES.statistics()); os.remove(Backup.FILES.statistics() .. ".before-backup")
+            end
             local f0 = hs.feeds_rev
             check(f0 == 1 and hs.feeds_seen, "the first check-in with the key brought this device's own feeds to the hub, which had none")
             plugin.store.daily = { enabled = true, off = {}, on = {}, feeds = { { url = FEED, name = "Town Crier" } } }
@@ -22754,6 +22914,65 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
     check((winner == 0 or (wh and wh.k == "mancala" and wh.s:find("against", 1, true))) and will.store.games.mancala_room == nil and maya.store.games.mancala_room == nil,
         "the winner's history has it (" .. tostring(wh and wh.s) .. "); neither device keeps the game any more")
     check(MR.overText(mw):find("The game is over: you " .. MR.view(mw).pits[7], 1, true) ~= nil, "…and each board says how it ended")
+    -- Mosaic with someone on the hub: the same tiles on both Kindles (the hub's seed), turns taken, played to the end
+    do
+        local OR, Mo = require("gzreader_mosaicroom"), require("gzreader_mosaic")
+        local ow, om
+        OR.start(will, function(r) ow = r end)
+        local function table_(dev, room)
+            local t = { room = room, lines = {}, note = "" }
+            function t:fetch() OR.fetch(dev, room, function(d) if d then local l = OR.take(dev, room, d); if #l > 0 then self.lines = l end end end) end
+            function t:lay(from, kind, row) OR.lay(dev, room, from, kind, row, function(n) if n then self.note = n end; self:fetch() end) end
+            OR.reset(room)
+            t:fetch()
+            return t
+        end
+        local tw = table_(will, ow)
+        tw:lay(1, ow.g.trays[1][1], 0)
+        check(ow and OR.mine(ow) == 1 and tw.note == "Wait for someone to join." and will.store.games.mosaic_room.id == ow.id,
+            "Mosaic with someone: Will starts a game for two, in seat 1; no move before someone joins; kept to come back to")
+        local _co, ol = HG.raw(SERVER, maya.store.hub.token, "GET", "/api/v1/games")
+        local oc = OR.choices(ol.games, maya_id)
+        check(#oc == 1 and oc[1].join, "Maya's list of Mosaic games: Will's, to join (not his Mancala or Bingo)")
+        OR.open(maya, oc[1].id, true, function(r) om = r end)
+        local tm = table_(maya, om)
+        tw:fetch()
+        local same_trays = true
+        for i = 1, 5 do if table.concat(ow.g.trays[i], ",") ~= table.concat(om.g.trays[i], ",") then same_trays = false end end
+        check(om and OR.mine(om) == 2 and same_trays and tw.lines[#tw.lines] == "Maya joined. Your turn." and OR.myTurn(ow) and not OR.myTurn(om)
+            and OR.view(om).turn == 2 and OR.view(ow).turn == 1,
+            "Maya joins in seat 2: both tables have the same trays (the hub's seed); Will's turn, and Maya's table says so")
+        tm:lay(1, om.g.trays[1][1], 0)
+        check(tm.note == "It's will's turn.", "not Maya's turn: she can't take tiles")
+        local kind = ow.g.trays[2][1]
+        tw:lay(2, kind, 0)
+        tm:fetch()
+        check(#ow.g.trays[2] == 0 and #om.g.trays[2] == 0 and OR.myTurn(om) and tm.lines[1]:find("^will took %d") and tw.lines[1]:find("^You took %d")
+            and OR.view(om).players[2].floor[1] == kind and OR.view(ow).players[1].floor[1] == kind,
+            "Will takes from tray 2: played on both tables (" .. tostring(tm.lines[1]) .. "); his board is the top one on Maya's")
+        tw:lay(1, ow.g.trays[1][1], 1)
+        check(tw.note == "It's Maya's turn.", "…and now it's Maya's")
+        local guard = 0
+        while not OR.view(ow).over and guard < 300 do
+            guard = guard + 1
+            local t, r = tw, ow
+            if not OR.myTurn(ow) then t, r = tm, om end
+            if not OR.myTurn(r) then break end
+            local c = Mo.choose(r.g)
+            t:lay(c.from, c.kind, c.row)
+            tw:fetch(); tm:fetch()
+        end
+        local _ce, oe = HG.raw(SERVER, will.store.hub.token, "GET", "/api/v1/games/" .. ow.id)
+        local a, b = ow.g.players, om.g.players
+        check(OR.view(ow).over and OR.view(om).over and a[1].wall == b[1].wall and a[2].wall == b[2].wall and a[1].score == b[1].score
+            and oe.game.state == "over" and oe.game.result.winner == ow.winner and om.winner == ow.winner
+            and oe.game.result.scores[1] == a[1].score and oe.game.glance.scores[tostring(me)] == a[1].score,
+            "played to the end in " .. ow.g.round .. " rounds: the same walls and scores on both tables, and the hub's result and glance the same")
+        local mine, theirs = OR.view(ow).players[1].score, OR.view(ow).players[2].score
+        check(OR.overText(ow):find(tostring(mine), 1, true) and OR.overText(om):find(tostring(theirs), 1, true)
+            and will.store.games.mosaic_room == nil and maya.store.games.mosaic_room == nil,
+            "…each table says how it ended (" .. OR.overText(ow) .. "), and neither keeps the game")
+    end
     -- a guest: Will's second device handed to a friend, who plays Will from it as a player of their own
     local will2 = device(nil)
     check(HG.guest(will2) == nil and HG.cleanGuest("  Zoë\n ") == "Zoë" and HG.cleanGuest("   ") == nil

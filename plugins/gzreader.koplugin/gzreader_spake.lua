@@ -231,7 +231,10 @@ end
 ---------------------------------------------------------------- sealing
 
 --- AES-256-GCM: hex(nonce .. ciphertext .. tag). `label` says which way it goes.
-function S.seal(key, plain, label)
+function S.seal(key, plain, label) return S.hex(S.sealRaw(key, plain, label)) end
+
+--- The same, as bytes (nonce .. ciphertext .. tag): for something big (a backup), where hex would double it.
+function S.sealRaw(key, plain, label)
     local L = lib()
     local nonce = S.random(12)
     local ctx = L.EVP_CIPHER_CTX_new()
@@ -248,14 +251,16 @@ function S.seal(key, plain, label)
         and L.EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_GCM_GET_TAG, 16, tag) == 1
     L.EVP_CIPHER_CTX_free(ctx)
     if not ok then error("encryption failed") end
-    return S.hex(nonce .. ffi.string(out, len + fin[0]) .. ffi.string(tag, 16))
+    return nonce .. ffi.string(out, len + fin[0]) .. ffi.string(tag, 16)
 end
 
 --- The plain text, or nil if it was changed (or isn't for `label`/`key`).
-function S.open(key, hex, label)
+function S.open(key, hex, label) return S.openRaw(key, S.unhex(hex or ""), label) end
+
+--- The same, from bytes.
+function S.openRaw(key, raw, label)
     local L = lib()
-    local raw = S.unhex(hex or "")
-    if not raw or #raw < 28 then return nil end
+    if type(raw) ~= "string" or #raw < 28 then return nil end
     local nonce, body, tag = raw:sub(1, 12), raw:sub(13, -17), raw:sub(-16)
     local ctx = L.EVP_CIPHER_CTX_new()
     local out = ffi.new("unsigned char[?]", #body + 16)

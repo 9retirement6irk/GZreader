@@ -145,6 +145,7 @@ function Room.overText(room)
     end
     local parts = {}
     for _i, p in ipairs(room.players) do parts[#parts + 1] = T(_("%1 %2"), name(room, p), room.final[p] or 0) end
+    if room.ended == "closed" then return T(_("This game was closed on the hub: %1. Nobody wins."), table.concat(parts, ", ")) end
     local line = T(_("The game is over: %1."), table.concat(parts, ", ")) .. " "
     if room.ended == "resign" then
         if room.winner == room.me then return line .. _("The others gave up, so you win!") end
@@ -158,6 +159,13 @@ end
 --- The end counted, once every hand is known (the hub shows them when it's over).
 local function count(room, hands)
     if room.final or not room.over then return end
+    if room.ended == "closed" then
+        -- (closed on the hub's page: the scores as they stood, nobody winning)
+        room.final = {}
+        for _i, p in ipairs(room.players) do room.final[p] = room.scores[p] or 0 end
+        room.winner = 0
+        return
+    end
     if room.ended == "resign" then
         local act = Room.active(room)
         room.final = {}
@@ -274,6 +282,10 @@ function Room.apply(room, data)
                         end
                     end
                 end
+            elseif e.kind == "closed" and not room.over then
+                room.state, room.over, room.ended = "over", true, "closed"
+            elseif e.kind == "settings" and body.pace ~= nil then
+                room.pace = tonumber(body.pace)
             elseif e.kind == "resign" and p and not room.over then
                 resign(p)
             elseif e.kind == "skip" and not room.over and tonumber(body.who) == room.turn then
