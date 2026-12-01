@@ -118,6 +118,13 @@ function Room.apply(room, data)
             elseif e.kind == "end" then
                 -- (the first end; a winner it names that this device didn't see as good is still the room's result)
                 room.ended = true
+            elseif e.kind == "settings" and tonumber(body.every) then
+                -- (changed on the hub's page: its own draws follow the new pace)
+                room.every = tonumber(body.every)
+                news[#news + 1] = { text = T(_("A ball every %1 seconds now."), room.every) }
+            elseif e.kind == "closed" then
+                room.state = "over"
+                news[#news + 1] = { text = _("This game was closed on the hub."), important = true }
             end
         end
     end
