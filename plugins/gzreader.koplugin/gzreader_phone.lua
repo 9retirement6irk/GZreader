@@ -445,10 +445,14 @@ function Phone.drawingState(plugin, S, err)
     for _i, it in ipairs(own and own.items or {}) do out.stickers[#out.stickers + 1] = { id = it.id, name = it.name } end
     -- the Home wallpaper: your own pictures, which one is used
     local Wall = require("gzreader_wallpapers")
-    local now = Wall.current()
-    out.wallpaper = { names = {}, current = now, other = now == nil, max_mb = Phone.MAX_WALLPAPER_MB }
-    for _i, p in ipairs(Wall.own()) do out.wallpaper.names[#out.wallpaper.names + 1] = p.id:sub(6) end
-    for _i, kind in ipairs({ "papers", "stickers", "wallpapers" }) do
+    local kinds = { "papers", "stickers" }
+    if Wall.available() then
+        local now = Wall.current()
+        out.wallpaper = { names = {}, current = now, other = now == nil, max_mb = Phone.MAX_WALLPAPER_MB }
+        for _i, p in ipairs(Wall.own()) do out.wallpaper.names[#out.wallpaper.names + 1] = p.id:sub(6) end
+        kinds[3] = "wallpapers"
+    end
+    for _i, kind in ipairs(kinds) do
         local K = Phone.packKind(plugin, kind)
         local rows, listed = {}, {}
         local offer = S.pack_offers and S.pack_offers[kind]

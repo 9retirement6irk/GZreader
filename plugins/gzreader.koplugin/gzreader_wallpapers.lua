@@ -31,6 +31,12 @@ local M = {
 
 local function Bg() return require("common/gz_immich_wallpaper") end
 
+--- Whether the wallpaper can be set from here (ZenOS's wallpaper module is there).
+function M.available()
+    local ok, B = pcall(require, "common/gz_immich_wallpaper")
+    return ok and type(B) == "table" and B.setPicture ~= nil
+end
+
 --- Where your own wallpapers are (ZenOS's folder for them).
 function M.ownDir()
     if M.OWN_DIR then return M.OWN_DIR end -- (tests)
