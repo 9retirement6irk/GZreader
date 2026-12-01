@@ -661,6 +661,20 @@ function Hot:onUnfocus() self.focused = false; redraw(self.menu, self.shop); ret
 
 local function gray(v) return Blitbuffer.gray(math.max(0, math.min(1, v))) end
 
+--- A rectangle `darkness` (0 white … 1 black) of grey, or of the shelves'
+--- wood on a colour screen (gzreader_shelftheme.lua Theme.wood).
+local function wood(bb, x, y, w, h, darkness)
+    local ok, Theme = pcall(require, "gzreader_shelftheme")
+    local colour = ok and Theme.wood and Theme.wood() or nil
+    if colour and bb.paintRectRGB32 then
+        local r, g, b = Theme.woodAt(colour, math.floor((1 - math.max(0, math.min(1, darkness))) * 255 + 0.5))
+        bb:paintRectRGB32(x, y, w, h, Blitbuffer.ColorRGB32(r, g, b, 0xFF))
+    else
+        bb:paintRect(x, y, w, h, gray(darkness))
+    end
+end
+Shop.wood = wood
+
 local function text(bb, str, face, x, y, opts)
     opts = opts or {}
     local TextWidget = require("ui/widget/textwidget")
@@ -729,11 +743,21 @@ local function paintLedge(bb, r)
     -- the theme's plank (gzreader_shelftheme.lua: oak, walnut), or flat greys
     local okt, Theme = pcall(require, "gzreader_shelftheme")
     local top_h = math.max(1, math.floor(r.h * 0.6))
-    local wood = okt and r.h >= 4 and Theme.plank(r.w, top_h, r.h - top_h) or nil
-    if wood then
-        bb:blitFrom(wood, r.x, r.y, 0, 0, r.w, r.h)
+    local plank = okt and r.h >= 4 and Theme.plank(r.w, top_h, r.h - top_h) or nil
+    if plank then
+        bb:blitFrom(plank, r.x, r.y, 0, 0, r.w, r.h)
     else
-        for i = 0, r.h - 1 do bb:paintRect(r.x, r.y + i, r.w, 1, gray(0.10 + 0.32 * i / r.h)) end
+        -- (plain: flat greys, or painted wood on a colour screen)
+        local colour = okt and Theme.wood and Theme.wood() or nil
+        for i = 0, r.h - 1 do
+            local d = 0.10 + 0.32 * i / r.h
+            if colour and bb.paintRectRGB32 then
+                local cr, cg, cb = Theme.woodAt(colour, math.floor((1 - d) * 255 + 0.5))
+                bb:paintRectRGB32(r.x, r.y + i, r.w, 1, Blitbuffer.ColorRGB32(cr, cg, cb, 0xFF))
+            else
+                bb:paintRect(r.x, r.y + i, r.w, 1, gray(d))
+            end
+        end
     end
     bb:paintBorder(r.x, r.y, r.w, r.h, math.max(1, S(1)), gray(0.85))
     -- its shadow on the wall, and the covers' on its top
@@ -1254,12 +1278,13 @@ end
 --- kind "account": the Grimmory or Plex card, filling it.
 function Shop.paintCompartment(bb, menu, x, y, w, h, spec, info)
     -- the back of the compartment, darker at the top (the shelf above's shadow)
-    bb:paintRect(x, y, w, h, gray(0.1))
+    -- (on a colour screen: the shelves' wood, its back a pale wash of it)
+    wood(bb, x, y, w, h, 0.1)
     for i = 0, S(6) - 1 do bb:darkenRect(x, y + i, w, 1, 0.4 * (1 - i / S(6))) end
     local board_h = S(10)
     local by = y + h - board_h
-    for i = 0, board_h - 1 do bb:paintRect(x, by + i, w, 1, gray(0.62 - 0.2 * i / board_h)) end
-    bb:paintRect(x, by, w, math.max(2, S(3)), gray(0.25))
+    for i = 0, board_h - 1 do wood(bb, x, by + i, w, 1, 0.62 - 0.2 * i / board_h) end
+    wood(bb, x, by, w, math.max(2, S(3)), 0.25)
     if spec.kind == "account" then
         -- the account card (Grimmory's, Plex's): the whole compartment
         local cx, cy = x + S(8), y + S(9)
@@ -1351,8 +1376,8 @@ function Page:paintTo(bb, x, y)
     local c = L.case
     local cx, cy = x + c.x, y + c.y
     bb:paintRect(cx + S(4), cy + S(4), c.w, c.h, gray(0.25))
-    bb:paintRect(cx, cy, c.w, c.h, gray(0.86))
-    for i = 0, c.top - 1 do bb:paintRect(cx - S(2), cy + i, c.w + S(4), 1, gray(0.7 + 0.15 * i / c.top)) end
+    wood(bb, cx, cy, c.w, c.h, 0.86)
+    for i = 0, c.top - 1 do wood(bb, cx - S(2), cy + i, c.w + S(4), 1, 0.7 + 0.15 * i / c.top) end
     for k = 1, #L.cells do self:paintCell(bb, x, y, k, L) end
 end
 
@@ -1360,7 +1385,7 @@ end
 
 Shop.Hot = Hot
 Shop.draw = {
-    gray = gray, text = text, badge = badge, focusRing = focusRing, clip = clip, wall = paintWall,
+    gray = gray, wood = wood, text = text, badge = badge, focusRing = focusRing, clip = clip, wall = paintWall,
     sign = paintSign, ledge = paintLedge, ribbon = ribbon, bundle = paintBundle, spine = spine,
     spines = spines, flatPile = flatPile, tapePile = tapePile, cassette = cassette, cover = coverImage,
     hand = hand, hash = hash, slip = Shop.paintSlip, standIn = standIn,

@@ -384,8 +384,8 @@ function Page:paintBay(bb, x, y)
     local last = self.L.slots[rows * 2]
     local ch = last.y + last.h + S(3) - c.y
     bb:paintRect(cx + S(4), cy + S(4), c.w, ch, D.gray(0.25))
-    bb:paintRect(cx, cy, c.w, ch, D.gray(0.86))
-    for i = 0, c.top - 1 do bb:paintRect(cx - S(2), cy + i, c.w + S(4), 1, D.gray(0.7 + 0.15 * i / c.top)) end
+    D.wood(bb, cx, cy, c.w, ch, 0.86)
+    for i = 0, c.top - 1 do D.wood(bb, cx - S(2), cy + i, c.w + S(4), 1, 0.7 + 0.15 * i / c.top) end
     for k, slot in ipairs(self.L.slots) do
         if k > rows * 2 then break end
         local sl = self.slots[k]
@@ -504,9 +504,9 @@ function Page:paintTapes(bb, x, y)
     local bottom = y + L.slots[#L.slots].y + L.slots[#L.slots].h + S(8)
     local ch = bottom - cy
     bb:paintRect(cx + S(4), cy + S(4), c.w, ch, D.gray(0.25))
-    bb:paintRect(cx, cy, c.w, ch, D.gray(0.82))
-    bb:paintRect(cx + c.side, cy + c.top, c.w - 2 * c.side, ch - c.top - c.side, D.gray(0.12))
-    for i = 0, c.top - 1 do bb:paintRect(cx - S(2), cy + i, c.w + S(4), 1, D.gray(0.7 + 0.15 * i / c.top)) end
+    D.wood(bb, cx, cy, c.w, ch, 0.82)
+    D.wood(bb, cx + c.side, cy + c.top, c.w - 2 * c.side, ch - c.top - c.side, 0.12)
+    for i = 0, c.top - 1 do D.wood(bb, cx - S(2), cy + i, c.w + S(4), 1, 0.7 + 0.15 * i / c.top) end
     local looks = { 0.06, 0.78, 0.4, 0.06, 0.78 }
     for k, sl in ipairs(self.slots) do
         local slot = L.slots[k]

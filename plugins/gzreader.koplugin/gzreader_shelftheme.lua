@@ -234,12 +234,35 @@ Theme.planks = {}
 --- The plank's picture for a board w wide, its top top_h tall and its front
 --- front_h (one buffer, the top above the front), or nil in the Plain theme
 --- (or when the picture can't be made: the board is drawn in greys then).
+--- The wood's colours on a colour screen: { dark = {r, g, b}, light = {r, g, b} }
+--- (its grain's darkest and lightest), or nil on a grey screen. Plain is a
+--- painted honey-coloured board; oak a light oak; walnut a dark brown.
+Theme.WOOD = {
+    plain = { dark = { 120, 78, 40 }, light = { 222, 178, 122 } },
+    oak = { dark = { 96, 60, 30 }, light = { 226, 182, 122 } },
+    walnut = { dark = { 52, 32, 20 }, light = { 168, 116, 72 } },
+}
+function Theme.wood(id)
+    local ok, on = pcall(function() return require("gzreader_colour").enabled() end)
+    if not (ok and on) then return nil end
+    id = id or (Theme.THEMES[Theme.preview_theme or ""] and Theme.preview_theme or Theme.get())
+    return Theme.WOOD[id] or Theme.WOOD.plain
+end
+
+--- A grey level (0 black … 255 white) as the wood's colour: r, g, b.
+function Theme.woodAt(wood, grey)
+    local t = grey / 255
+    local d, l = wood.dark, wood.light
+    return math.floor(d[1] + (l[1] - d[1]) * t + 0.5), math.floor(d[2] + (l[2] - d[2]) * t + 0.5), math.floor(d[3] + (l[3] - d[3]) * t + 0.5)
+end
+
 function Theme.plank(w, top_h, front_h)
     -- (the theme screen's tiles draw each theme: Theme.preview_theme)
     local id = Theme.THEMES[Theme.preview_theme or ""] and Theme.preview_theme or Theme.get()
     local th = Theme.THEMES[id]
     if not (th and th.plank) or w < 8 or top_h < 1 or front_h < 1 then return nil end
-    local key = table.concat({ id, w, top_h, front_h }, ":")
+    local wood = Theme.wood(id)
+    local key = table.concat({ id, w, top_h, front_h, wood and "colour" or "grey" }, ":")
     local have = Theme.planks[key]
     if have ~= nil then return have or nil end
     local ok, bb = pcall(function()
@@ -262,6 +285,25 @@ function Theme.plank(w, top_h, front_h)
         out:blitFrom(front, 0, top_h, 0, 0, w, front_h)
         front:free()
         src:free()
+        if wood then
+            -- (a colour screen: the grain in the wood's colours; walnut's darkness is in its colours)
+            local tinted = Blitbuffer.new(w, top_h + front_h, Blitbuffer.TYPE_BBRGB32)
+            local lut = {}
+            for y = 0, top_h + front_h - 1 do
+                for x = 0, w - 1 do
+                    local g = out:getPixel(x, y):getColor8().a
+                    local c = lut[g]
+                    if not c then
+                        local r, gg, b = Theme.woodAt(wood, g)
+                        c = Blitbuffer.ColorRGB32(r, gg, b, 0xFF)
+                        lut[g] = c
+                    end
+                    tinted:setPixel(x, y, c)
+                end
+            end
+            out:free()
+            return tinted
+        end
         if (th.darken or 0) > 0 then out:darkenRect(0, 0, w, top_h + front_h, th.darken) end
         return out
     end)

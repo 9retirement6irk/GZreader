@@ -192,7 +192,7 @@ end
 
 -- GZreader: on a colour screen the notebook is a school exercise book's
 -- page: blue lines, a red margin, the numbers in blue ballpoint, yellow tape.
-local NOTEBOOK_COLORS = { line = "#a9c7e8", margin = "#e07070", pen = "#1d3a8a", tape = "#f1e2a4" }
+local NOTEBOOK_COLORS = { line = "#a9c7e8", margin = "#e07070", pen = "#1d3a8a", tape = "#f1e2a4", label = "#4f6fae" }
 local function notebook_colors()
     local ok, Colour = pcall(require, "gzreader_colour")
     if not (ok and Colour and Colour.enabled() and Blitbuffer.ColorRGB32) then return nil end
@@ -201,6 +201,14 @@ local function notebook_colors()
         out[k] = Blitbuffer.ColorRGB32(tonumber(hex:sub(2, 3), 16), tonumber(hex:sub(4, 5), 16), tonumber(hex:sub(6, 7), 16), 0xFF)
     end
     return out
+end
+
+-- GZreader: text in `col` (a colour, on an RGB canvas: KOReader's text keeps
+-- only greys) or as it is
+local function ink(canvas, tw, x, y, col)
+    local ok, Colour = pcall(require, "gzreader_colour")
+    if col and ok and Colour and Colour.paintText then return Colour.paintText(canvas, tw, x, y, col) end
+    tw:paintTo(canvas, x, y)
 end
 
 -- a rectangle in `col` (a colour, on an RGB canvas) or else `grey`
@@ -270,14 +278,14 @@ local function notebook(ctx, fields, stats)
                 local tw = tally_width(streak)
                 local top = m + math.floor((h - th - ls.h - S(4)) / 2)
                 paint_tally(canvas, cx + math.floor((cell_w - tw) / 2), top, streak, th, col and col.pen)
-                label:paintTo(canvas, cx + math.floor((cell_w - ls.w) / 2), top + th + S(4))
+                ink(canvas, label, cx + math.floor((cell_w - ls.w) / 2), top + th + S(4), col and col.label)
             else
-                local value = TextWidget:new{ text = field.get(stats), face = value_face, max_width = cell_w - S(8),
-                    fgcolor = col and col.pen or nil }
+                -- (in black: on a colour screen ink() paints it in the pen's blue)
+                local value = TextWidget:new{ text = field.get(stats), face = value_face, max_width = cell_w - S(8) }
                 local vs = value:getSize()
                 local top = m + math.floor((h - vs.h - ls.h + S(6)) / 2)
-                value:paintTo(canvas, cx + math.floor((cell_w - vs.w) / 2), top)
-                label:paintTo(canvas, cx + math.floor((cell_w - ls.w) / 2), top + vs.h - S(6))
+                ink(canvas, value, cx + math.floor((cell_w - vs.w) / 2), top, col and col.pen)
+                ink(canvas, label, cx + math.floor((cell_w - ls.w) / 2), top + vs.h - S(6), col and col.label)
                 value:free()
             end
             label:free()
