@@ -25563,10 +25563,9 @@ print("Stickers in drawings (gzreader_stickers.lua): the Memos fork's Kid Pix st
     stop()
 
     -- how one goes on the page
-    local w, h = Stickers.size(animals.items[1], 1)
-    local w3 = Stickers.size(animals.items[1], 3)
-    check(w == 40 and h == 30 and w3 == 40 * Stickers.SIZES[3] and Stickers.size(animals.items[1], 99) == 40 * Stickers.SIZES[Stickers.DEFAULT_SIZE],
-        "stickers: Small is the sticker's own size (as Kid Pix put it down), Medium and Large bigger")
+    local w, h = Stickers.size(animals.items[1])
+    check(w == 40 * Stickers.SIZE and h == 30 * Stickers.SIZE and Stickers.SIZE == 1.6 and Stickers.SIZES == nil,
+        "stickers: a tap's size: the sticker's own (as Kid Pix put it down) times 1.6; no sizes to choose from")
     check(Stickers.number(animals.items[3]) == 2 and Stickers.find(kept, "animals", 2).name == "Blue Bunny" and Stickers.find(kept, "nope", 0) == nil,
         "stickers: one found again by its category and number (the one last used, kept)")
     -- drawn from its SVG at the size it goes down (KOReader's SVG renderer, stood in for here)
@@ -25586,24 +25585,79 @@ print("Stickers in drawings (gzreader_stickers.lua): the Memos fork's Kid Pix st
     -- the drawing screen: a tap with the Stickers tool
     local sk = Sketch.new{ canvas = { x = 0, y = 0, w = 1000, h = 1400 }, per_unit = 2 }
     local painted = 0
-    local fake = setmetatable({ sketch = sk, sticker = animals.items[1], sticker_size = 2,
+    local fake = setmetatable({ sketch = sk, sticker = animals.items[1],
         touched = function(self) self.was_touched = true end,
         repaintArea = function(_self, area) painted = area.x1 - area.x0; return true end,
         refreshBar = function() end, redrawAll = function() end }, { __index = function(_t, k) return rawget(DS, k) end })
     local el = fake:stampSticker(300, 400)
     local sx, sy = sk:toScene(300, 400)
-    check(el and el.type == "image" and el.width == 40 * Stickers.SIZES[2] and math.abs(el.x + el.width / 2 - sx) < 0.01
+    check(el and el.type == "image" and el.width == 40 * Stickers.SIZE and math.abs(el.x + el.width / 2 - sx) < 0.01
         and math.abs(el.y + el.height / 2 - sy) < 0.01 and sk.base.files[el.fileId].dataURL == url and fake.was_touched
         and painted >= el.width * sk.per_unit,
-        "drawing: a tap with the Stickers tool puts the sticker down there (Medium), only that part of the page drawn again")
+        "drawing: a tap with the Stickers tool puts the sticker down there at its usual size, only that part of the page drawn again")
     check(sk:undo() and #sk:movablePictures() == 0, "…Undo takes it off")
+    -- a drag gives it the drag's size, the sticker's shape kept
+    ;(function()
+        local bx0, by0, bx1, by1 = Sketch.stickerBox(100, 100, 500, 900, 40 / 30)
+        check(bx0 == 100 and by0 == 100 and bx1 == 500 and by1 == 400, "a sticker's box: as wide as the drag, its height from the sticker's shape (4:3) " .. bx1 .. "," .. by1)
+        local cx0, cy0, cx1, cy1 = Sketch.stickerBox(500, 500, 100, 380, 40 / 30)
+        check(cx0 == 340 and cy0 == 380 and cx1 == 500 and cy1 == 500, "…dragged up and left, a short drag: as tall as the drag, the corner where it began kept")
+        local dx0, _dy0, dx1 = Sketch.stickerBox(0, 0, 80, 80, nil)
+        check(dx1 - dx0 == 80, "…a shape not known: square")
+        local boxed = fake:stampSticker(nil, nil, { x0 = 100, y0 = 100, x1 = 500, y1 = 400 })
+        local mx, my = sk:toScene(300, 250)
+        check(boxed and boxed.width == 400 / sk.per_unit and boxed.height == 300 / sk.per_unit
+            and math.abs(boxed.x + boxed.width / 2 - mx) < 0.01 and math.abs(boxed.y + boxed.height / 2 - my) < 0.01,
+            "drawing: a drag with the Stickers tool puts the sticker down filling the box dragged out")
+        sk:undo()
+        -- the sketch: a tap, a drag (its box follows the pen), a drag too small
+        sk.tool, sk.sticker_aspect = "sticker", 40 / 30
+        local t0 = 100
+        local function contact(pts)
+            local last
+            for i, pt in ipairs(pts) do last = sk:frame({ { slot = 0, id = 7, x = pt[1], y = pt[2] } }, t0 + i * 0.2) end
+            local mid = sk.shape_preview
+            return sk:frame({ { slot = 0, id = -1 } }, t0 + #pts * 0.2 + 0.1), mid, last
+        end
+        local out_tap = contact({ { 300, 300 } })
+        check(out_tap.sticker_tap and out_tap.sticker_tap.x == 300 and out_tap.sticker_box == nil, "the sketch: a tap is a tap")
+        local out_drag, mid, moving = contact({ { 100, 100 }, { 300, 300 }, { 500, 900 } })
+        check(out_drag.sticker_box and out_drag.sticker_box.x1 == 500 and out_drag.sticker_box.y1 == 400 and out_drag.sticker_tap == nil
+            and mid ~= nil and #mid.points == 5 and moving.shape_preview ~= nil and sk.shape_preview == nil and out_drag.redraw == true,
+            "the sketch: a drag gives the sticker's box; while dragging its outline follows (shown as a shape's), gone at the lift")
+        local out_small = contact({ { 100, 100 }, { 104, 130 } })
+        check(out_small.sticker_box == nil and out_small.sticker_tap == nil, "the sketch: a drag too small to be a sticker puts nothing down")
+        sk.tool = "pen"
+    end)()
     package.loaded["ui/renderimage"] = RI
-    -- its panel
+    -- no panel: a tap on Stickers with the tool in hand opens the stickers to choose from
     local rows = DS.flyoutRows(fake, "sticker")
-    local labels = {}
-    for _i, r in ipairs(rows) do labels[#labels + 1] = r.label end
-    check(table.concat(labels, "|") == "Choose a sticker…|Small|Medium|Large" and DS.selected(fake, rows[3]) and not DS.selected(fake, rows[2]),
-        "drawing: the Stickers tool's panel: choose another, its size (the one in use marked)")
+    local dsrc_st = io.open(PLUGIN .. "/gzreader_drawscreen.lua"):read("*a")
+    check(#rows == 0 and dsrc_st:find('if self.tool == "sticker" or not self.sticker then self:setFlyout(nil); self:pickSticker()', 1, true) ~= nil
+        and dsrc_st:find("sticker_size", 1, true) == nil and dsrc_st:find('"sticker-pick"', 1, true) == nil,
+        "drawing: Stickers has no panel and no sizes: with the tool in hand (or no sticker yet) its icon opens the stickers window")
+    -- Kid Pix's categories: a list dropping down from the category's button, not a full-screen window
+    ;(function()
+        -- (the module itself isn't loaded here: the stand-in InputContainer:extend is one shared table)
+        local gsrc = io.open(PLUGIN .. "/gzreader_stickergrid.lua"):read("*a")
+        local fn_src = gsrc:match("(function Grid%.categoryRows%(cats, current, on_pick%).-\nend)\n")
+        local SG = {}
+        local chunk = fn_src and load("local Grid, T, _ = ...\n" .. fn_src, "categoryRows", "t")
+        if chunk then chunk(SG, require("ffi/util").template, function(x) return x end) end
+        if not SG.categoryRows then check(false, "Grid.categoryRows found in gzreader_stickergrid.lua"); return end
+        local picked
+        local cats = { { name = "Animals", items = { 1, 2, 3 } }, { name = "Food", items = { 1 } } }
+        local rows = SG.categoryRows(cats, cats[2], function(c) picked = c end)
+        rows[1][1].callback()
+        check(#rows == 2 and rows[1][1].text == "Animals  (3)" and rows[1][1].align == "left" and not rows[1][1].font_bold
+            and rows[2][1].font_bold == true and picked == cats[1] and #SG.categoryRows(nil, nil, function() end) == 0,
+            "the categories as rows: name and how many, the one open in bold, a tap picks it")
+        local body = gsrc:match("function Grid:chooseCategory%(%)(.-)\nend") or ""
+        check(body:find("ButtonDialog:new{", 1, true) ~= nil and body:find("anchor = button and function() return button.dimen, true end or nil", 1, true) ~= nil
+            and body:find("rows_per_page = Grid.DROP_ROWS", 1, true) ~= nil and body:find("covers_fullscreen", 1, true) == nil
+            and gsrc:find("self.cat_button = Button:new{", 1, true) ~= nil,
+            "…shown dropping down from the category's button, a few rows at a time; no full-screen list")
+    end)()
     -- pictures with a clear ground (stickers) go on through it; others are copied (quicker)
     local Blitbuffer = require("ffi/blitbuffer")
     local calls = {}
