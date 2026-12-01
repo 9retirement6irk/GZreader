@@ -182,6 +182,10 @@ sec "device hub: the vault (padlock, Users page) in a browser (the vault's encry
 python3 -I "$REPO/hub/tests/test_vault_browser.py" 2>&1 | grep -E "FAIL|passed|skipped|Error" | tail -20
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail
 
+sec "device hub: passkeys that unlock the vault, in a browser (WebAuthn PRF)"
+python3 -I "$REPO/hub/tests/test_vault_passkey_browser.py" 2>&1 | grep -E "FAIL|passed|skipped|Error" | tail -20
+[ "${PIPESTATUS[0]}" -eq 0 ] || fail
+
 sec "ZenOS setup guide"
 (cd "$T" && luajit qs_test.lua "$REPO/plugins/zenos.koplugin" "$REPO/plugins/gzreader.koplugin") 2>&1 | tail -3
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail
