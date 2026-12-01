@@ -39,7 +39,7 @@ On touch and pen Kindles, tap **Draw** (or **✎** in a note) for a page to draw
   - **Planners**: Day, Week and Month pages, plain and playful (moon phases, washi tape, gardens; a sparkle on their tiles), and Books: planners of many linked pages, made as a note of their own (year, daily, focus, monthly goals, budget, bullet journal).
   - **Health**: Habits, Body, Fitness, Food and Wellbeing.
   - **Money**: Budget, Saving and Debt.
-  - **+ Packs**: more pages that don't come with GZreader. **Get packs** lists the packs to download over Wi‑Fi (Grids and guides, Music, Paper games, Work, School), each with **Download**; one on the Kindle has **Remove**, and **Update** when there's a newer one. **On this Kindle** shows the downloaded packs' pages, to choose like any other paper. A page drawn on a pack's paper keeps it after the pack is removed. Your own backgrounds (the **Yours** tab) and the packs can also be managed from the [setup page](Setup-Page-and-Connections) in a browser.
+  - **+ Packs**: more pages that don't come with GZreader. **Get packs** lists the packs to download over Wi‑Fi (Grids and guides, Music, Paper games, Work, School), each with **Download**; one on the Kindle has **Remove**, and **Update** when there's a newer one. **On this Kindle** shows the downloaded packs' pages, to choose like any other paper. A page drawn on a pack's paper keeps it after the pack is removed.
   
   Every page except the Books is a paper for any page of a drawing, in colour on colour screens. A dated one (a month's moons, a mood tracker) is for this month or year.
 - **Pages**, undo and redo, and pinch to zoom.
