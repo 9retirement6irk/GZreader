@@ -101,6 +101,19 @@ A Kindle can back itself up to the hub: **GZreader's settings and game progress,
 - **Kept:** the last 5 of each Kindle (`HUB_BACKUPS_KEEP`), also after the Kindle is removed (so a new one can take its backup), until you delete them under the person's Kindles. They go when the person is removed. Backups are files in the hub's `/data/backups`.
 - **Size:** a backup bigger than the Kindle's free memory allows leaves the reading statistics out and says so. The hub takes up to 64 MB (`HUB_BACKUP_MAX_MB`).
 
+## Backing up the hub itself
+
+The hub copies its own database **each night at 03:00 UTC** into its `/data/backups/hub` folder and keeps the **last 7**. A manager sees them on the **Users** page under everyone's cards (**This hub's database**), can **Download** one to keep somewhere else, and can **Make a copy now** (before updating the hub, say).
+
+- A copy holds the accounts (passwords only as hashes), the Kindles, the sealed sign-ins and feeds, the game server's games and the activity log. Kindle backups are separate files in `/data/backups`.
+- To change when or how many: `HUB_DB_BACKUP_HOUR` (0–23, UTC, or `off`) and `HUB_DB_BACKUPS_KEEP`.
+- Copies are made with SQLite's own backup, so they're whole even while the hub is busy, and each is checked before it's kept.
+- Downloading one is a line in the Activity log.
+
+**To put one back:** stop the hub's container, copy the file over `data/hub.sqlite3` (and delete `hub.sqlite3-wal` and `hub.sqlite3-shm` beside it if they're there), then start it again. Kindles keep working with it: their tokens and keys are in the copy. A Kindle that joined after the copy was made has to join again.
+
+Backing up the whole `/data` folder (with your usual backups of the Proxmox host or VM) also keeps the Kindle backups and the copies.
+
 ## Activity: what happened on the hub
 
 The **Activity** tab lists what happened, newest first: sign-ins (and failed ones), people added, renamed or removed, passwords set, Kindles joining, leaving, renamed or moved, keys handed to Kindles, and sign-ins saved or removed at the hub or sent from a Kindle. Lines worth a look (a failed sign-in, a Kindle joining, a key handed over, someone made a manager) are marked in red.
@@ -162,6 +175,6 @@ People on the same hub can play [Bingo, Mancala and Word Tiles](Game-Board#playi
 - Sign-ins and your own feeds, only locked: the hub can't open them.
 - Each person's game board and paper settings, and the games people are playing together.
 - The activity log (a year of it).
-- Each Kindle's last few backups, sealed (in `/data/backups`).
+- Each Kindle's last few backups, sealed (in `/data/backups`), and nightly copies of the hub's own database (in `/data/backups/hub`).
 
 Back up the `/data` folder.

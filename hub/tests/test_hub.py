@@ -816,6 +816,66 @@ class KindleBackups(HubCase):
         self.assertEqual([a["action"] for a in answer["actions"]], ["backup"])
 
 
+class HubDatabaseCopies(HubCase):
+    """Copies of the hub's own database: made by a manager or each night; checked, kept to HUB_DB_BACKUPS_KEEP;
+    downloaded by managers only; a copy is a database that opens with everything in it."""
+    env = {"HUB_DB_BACKUPS_KEEP": "2", "HUB_DB_BACKUP_HOUR": "3"}
+
+    def test_made_kept_downloaded(self):
+        self.make_admin()
+        self.assertIn("No copy yet.", self.web.get("/")[1])
+        status, text, _h = self.web.post("/hub/backup-now", {"csrf": self.web.csrf()})
+        self.assertEqual(status, 200)
+        self.assertIn("A copy of the hub&#x27;s database was made.", text)
+        copies = self.hub.dbbackups.list()
+        self.assertEqual(len(copies), 1)
+        where = self.hub.dbbackups.path(copies[0]["name"])
+        self.assertEqual(os.stat(where).st_mode & 0o777, 0o600)
+        import sqlite3
+        conn = sqlite3.connect(where)
+        self.assertEqual(conn.execute("SELECT username FROM users").fetchone()[0], "will")
+        conn.close()
+        # downloaded by a manager; a member, a stranger and a made-up name get nothing
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        conn.request("GET", "/hub/backups/" + copies[0]["name"], headers={"Cookie": "gzhub_session=" + self.web.cookie})
+        resp = conn.getresponse()
+        status, data, headers = resp.status, resp.read(), resp.headers
+        conn.close()
+        self.assertEqual((status, headers["Content-Type"]), (200, "application/vnd.sqlite3"))
+        self.assertTrue(data.startswith(b"SQLite format 3"))
+        self.assertIn('attachment; filename="%s"' % copies[0]["name"], headers["Content-Disposition"])
+        self.assertEqual(self.web.get("/hub/backups/../hub.sqlite3")[0], 404)
+        self.assertEqual(self.web.get("/hub/backups/hub-2026-01-01-000000.sqlite3")[0], 404)
+        self.web.post("/people/add", {"csrf": self.web.csrf(), "username": "maya", "password": "maya's long password"})
+        member = Client(self.port)
+        member.post("/login", {"username": "maya", "password": "maya's long password"})
+        self.assertNotEqual(member.get("/hub/backups/" + copies[0]["name"])[0], 200)
+        self.assertNotIn("This hub", member.get("/")[1])
+        self.assertNotEqual(member.post("/hub/backup-now", {"csrf": member.csrf()})[0], 200)
+        self.assertEqual(len(self.hub.dbbackups.list()), 1)
+        self.assertNotEqual(Client(self.port).get("/hub/backups/" + copies[0]["name"])[0], 200)
+        # the last two kept
+        for n in range(3):
+            self.hub.dbbackups.make(now=time.time() + 10 * (n + 1))
+        self.assertEqual(len(self.hub.dbbackups.list()), 2)
+        said = [r["text"] for r in self.hub.db.activity()]
+        self.assertTrue(any(t.startswith("will made a copy of the hub's database") for t in said))
+        self.assertTrue(any(t.startswith("will downloaded a copy of the hub's database") for t in said))
+
+    def test_due_each_night(self):
+        b = self.hub.dbbackups
+        night = time.mktime((2026, 12, 1, 2, 30, 0, 0, 0, 0)) - time.timezone  # (02:30 UTC)
+        self.assertFalse(b.due(night))                 # (before the hour)
+        self.assertTrue(b.due(night + 3600))           # (03:30, none today)
+        b.make(now=night + 3600)
+        self.assertFalse(b.due(night + 4 * 3600))      # (made today)
+        self.assertTrue(b.due(night + 25 * 3600))      # (the next night)
+        self.hub.config.db_backup_hour = None
+        self.assertFalse(b.due(night + 49 * 3600))     # (off)
+        self.assertIsNone(Config({"HUB_DB_BACKUP_HOUR": "off"}).db_backup_hour)
+        self.assertEqual(Config({"HUB_DB_BACKUP_HOUR": "99"}).db_backup_hour, 23)
+
+
 class FamilyManager(HubCase):
     """A manager looks after the household: people, and the devices attached to them."""
 

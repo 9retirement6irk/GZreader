@@ -36,6 +36,10 @@ class Config:
         # (Kindle backups, gzhub/backups.py: how many each Kindle keeps, and the largest one taken, in MB)
         self.backups_keep = max(1, int(env.get("HUB_BACKUPS_KEEP", "5") or 5))
         self.backup_max_mb = max(1, int(env.get("HUB_BACKUP_MAX_MB", "64") or 64))
+        # (the hub's own database, copied each night: at this hour (UTC; "off": never), the last so many kept)
+        hour = (env.get("HUB_DB_BACKUP_HOUR") or "3").strip().lower()
+        self.db_backup_hour = None if hour in ("off", "no", "none", "-1") else max(0, min(23, int(hour) if hour.isdigit() else 3))
+        self.db_backups_keep = max(1, int(env.get("HUB_DB_BACKUPS_KEEP", "7") or 7))
         # (how long the activity log keeps a line)
         self.activity_days = max(7, int(env.get("HUB_ACTIVITY_DAYS", "365") or 365))
         # (what the household calls its hub: the top of every page, "The Anderson library", say)
@@ -51,6 +55,10 @@ class Config:
     @property
     def backups_dir(self):
         return os.path.join(self.data_dir, "backups")
+
+    @property
+    def db_backups_dir(self):
+        return os.path.join(self.data_dir, "backups", "hub")
 
     @property
     def db_path(self):

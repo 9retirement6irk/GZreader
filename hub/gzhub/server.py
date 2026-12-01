@@ -31,7 +31,7 @@ from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
-from . import auth, backups, games, pages, paper
+from . import auth, backups, dbbackup, games, pages, paper
 from .config import Config
 from .db import Database
 
@@ -153,6 +153,7 @@ class Hub:
         self.codes = auth.Attempts(limit=10, wait=60)
         self.games = games.Games(self.db)
         self.backups = backups.Backups(self.db, self.config)
+        self.dbbackups = dbbackup.DbBackups(self.db, self.config, lambda line: self.log(line))
         paper.scrub(self.db)
         self.log = lambda line: print(line, file=sys.stderr, flush=True)
         self.noisy, self.noisy_lock = [], threading.Lock()
@@ -386,6 +387,9 @@ class RequestHandler(BaseHTTPRequestHandler):
             return self.redirect("/" if user["is_admin"] else "/users/%d?s=%s" % (user["id"], "paper" if path == "/paper" else "kindles"))
         if path.startswith("/credentials") or path == "/static/vault.js":
             return self.credentials(path, get, user, session)
+        match = re.fullmatch(r"/hub/backups/([A-Za-z0-9._-]+)", path)
+        if match and get and user["is_admin"]:
+            return self.hub_backup_download(user, match.group(1))
         if path == "/activity" and get:
             return self.activity_page(user, session)
         if path == "/games" and get:
@@ -430,6 +434,12 @@ class RequestHandler(BaseHTTPRequestHandler):
             if match:
                 return self.paper_action(user, session, int(match.group(1)), match.group(2), data)
             if user["is_admin"]:
+                if path == "/hub/backup-now":
+                    name = self.hub.dbbackups.make()
+                    if not name:
+                        return self.users(user, session, status=500, error="The copy couldn't be made: the hub's log says why.")
+                    self.note("hub_backup", "%s made a copy of the hub's database (%s)." % (self.who(user), name), user["id"])
+                    return self.users(user, session, notice="A copy of the hub's database was made.")
                 if path == "/people/add":
                     return self.person_add(user, session, data)
                 match = re.fullmatch(r"/people/(\d+)/(rename|role|password|remove)", path)
@@ -589,8 +599,19 @@ class RequestHandler(BaseHTTPRequestHandler):
                         kept.setdefault(cats[item["service"]], item["label"])
             entries.append({"person": person, "devices": theirs, "kept": kept, "backups": [dict(row) for row in self.hub.backups.of_person(person["id"])],
                             "paper": self.paper_of(person["id"]) + (db.paper_feeds(person["id"])[1], )})
-        page = pages.users_page(self.hub.config, user, session["csrf"], entries, view, section, notice, error)
+        page = pages.users_page(self.hub.config, user, session["csrf"], entries, view, section, notice, error,
+                                hub_backups=self.hub.dbbackups.list() if user["is_admin"] else None)
         return self.reply(status, page, scripted=bool(user["is_admin"]))
+
+    def hub_backup_download(self, user, name):
+        """A copy of the hub's database, to keep somewhere else (managers only)."""
+        where = self.hub.dbbackups.path(name)
+        if not where:
+            return self.reply(404, "Not found", "text/plain; charset=utf-8")
+        with open(where, "rb") as handle:
+            data = handle.read()
+        self.note("hub_backup_downloaded", "%s downloaded a copy of the hub's database (%s)." % (self.who(user), name), user["id"])
+        return self.reply(200, data, "application/vnd.sqlite3", headers=[("Content-Disposition", 'attachment; filename="%s"' % name)])
 
     def activity_page(self, user, session):
         """The activity log: a manager sees everything (or one person's, `?person=`), a member what was done by or to them."""
@@ -1237,6 +1258,7 @@ def main():
         return 2
     hub = Hub(config)
     server = hub.serve()
+    hub.dbbackups.start(lambda name: hub.activity("hub_backup", "A copy of the hub's database was made, as each night (%s)." % name))
     print("gzhub %s%s listening on %s:%d%s" % (VERSION, (" (" + config.build + ")") if config.build else "", config.host, config.port,
                                               (", at " + config.base_url) if config.base_url else ""), file=sys.stderr, flush=True)
     try:
