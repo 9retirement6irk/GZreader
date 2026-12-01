@@ -201,6 +201,8 @@ function AI.answerText(provider, code, body)
     text = text:gsub("^%s+", ""):gsub("%s+$", "")
     -- (a model that wraps its answer anyway: quotes or a code fence off)
     text = text:gsub("^```%w*\n(.-)\n```$", "%1"):gsub('^"(.*)"$', "%1")
+    -- (an answer of nothing isn't one: said so, as a reason)
+    if text == "" then return nil, "the answer had no text" end
     return text
 end
 
