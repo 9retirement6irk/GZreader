@@ -232,6 +232,27 @@
       noun: NOUN, nouns: NOUNS, empty: "No " + NOUNS + " in this pack yet. Upload photos or pictures, or drop them here." };
   }
 
+  /* GZreader's pages taken out of pack `p` (one of GZreader's), each with Put back. */
+  function leftOut(p) {
+    var box = el("details", "leftout");
+    box.appendChild(el("summary", "", "GZreader's pages left out of this pack (" + p.left_out.length + ")"));
+    var list = el("ul");
+    p.left_out.forEach(function (one) {
+      var row = el("li");
+      row.appendChild(el("span", "", one.name + (one.book ? " (planner book)" : "") + (one.group ? " · " + one.group : "")));
+      var back = el("button", "b", "Put back");
+      back.type = "button";
+      back.dataset.ref = one.ref;
+      back.addEventListener("click", async function () {
+        take(await post(BASE + "/put-back", { pack: p.id, ref: one.ref }), "“" + one.name + "” is back" + (one.group ? " in " + one.group : "") + ".");
+      });
+      row.appendChild(back);
+      list.appendChild(row);
+    });
+    box.appendChild(list);
+    return box;
+  }
+
   // ------------------------------------------------------------ drawing the page
   function hasFiles(event) {
     var types = event.dataTransfer && event.dataTransfer.types;
@@ -286,8 +307,9 @@
     cell.appendChild(picture);
     if (item.builtin) {
       // (one of GZreader's own pages: the Kindle draws it; here it's only arranged)
-      var gz = el("span", "gz", "GZ");
-      gz.title = "One of GZreader's own pages: the Kindle draws it (a dated one for this month). Rename, move or remove it here.";
+      var gz = el("span", "gz" + (item.book ? " book" : ""), item.book ? "GZ · Book" : "GZ");
+      gz.title = item.book ? "One of GZreader's planner books: a note of many linked pages, made on the Kindle for a new drawing. Rename, move or remove it here."
+        : "One of GZreader's own pages: the Kindle draws it (a dated one for this month). Rename, move or remove it here.";
       cell.appendChild(gz);
     }
     var name = el("span", "name", item.name);
@@ -403,6 +425,7 @@
       });
       sheet.appendChild(opts);
       sheet.appendChild(window.GZSubpacks.layout(subOptions(p)));
+      if (p.left_out && p.left_out.length) { sheet.appendChild(leftOut(p)); }
       // files dropped on the sheet: uploaded into this pack
       sheet.addEventListener("dragover", function (event) { if (hasFiles(event)) { event.preventDefault(); sheet.classList.add("drop"); } });
       sheet.addEventListener("dragleave", function () { sheet.classList.remove("drop"); });

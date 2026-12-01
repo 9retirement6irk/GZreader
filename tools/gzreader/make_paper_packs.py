@@ -327,6 +327,34 @@ def noughts():
     return im
 
 
+def hangman():
+    """Three games of hangman: a gallows to draw on, a blank a letter for the word, the alphabet to cross off."""
+    im, d = page()
+    third = (BOTTOM - TOP) // 3
+    for k in range(3):
+        y0 = TOP + k * third + 20
+        # the gallows: base, post, beam, its brace and the rope (the rest is drawn a wrong guess at a time)
+        gx, gb = LEFT + 40, y0 + 330
+        hline(d, gb, gx, gx + 220, BOX, 6)
+        vline(d, gx + 60, y0 + 20, gb, BOX, 6)
+        hline(d, y0 + 20, gx + 60, gx + 230, BOX, 6)
+        d.line([gx + 60, y0 + 80, gx + 120, y0 + 20], fill=BOX, width=5)
+        vline(d, gx + 220, y0 + 20, y0 + 70, BOX, 4)
+        # the word: a blank a letter
+        bx, by = gx + 320, y0 + 120
+        for n in range(9):
+            hline(d, by, bx + n * 64, bx + n * 64 + 46, LINE, 4)
+        words(d, bx, by + 30, "The word", 22, (110, 110, 110))
+        # the letters, to cross off
+        ax, ay = gx + 320, y0 + 220
+        for n, letter in enumerate("ABCDEFGHIJKLMNOPQRSTUVWXYZ"):
+            row, col = divmod(n, 13)
+            words(d, ax + col * 48, ay + row * 56, letter, 30, (120, 120, 120))
+        if k < 2:
+            hline(d, TOP + (k + 1) * third, LEFT, RIGHT, LINE, 2)
+    return im
+
+
 def dots_boxes():
     im, d = page()
     step = 62
@@ -592,6 +620,9 @@ PACKS = [
     # (Grids and guides is gone (the owner, 2026-12-01): its isometric grid and dots and maths squares are GZreader's own now,
     # in Paper's Grids and dots; hexagons, French ruled, lettering guides and perspective are still drawn by the functions above)
     ("music", "Music", "#FBE3F4", "#D43F9C", [
+        # (GZreader's own music paper, in this pack rather than Paper's Layouts: the owner, 2026-12-01. A Kindle draws it;
+        # the pack names it, with a tile for the hub's page)
+        ("Music", "builtin:music", (60, 90)),
         ("Guitar tab", guitar_tab, (60, 100)),
         ("Chord boxes", lambda: chord_boxes(6), (60, 90)),
         ("Ukulele chords", lambda: chord_boxes(4), (60, 90)),
@@ -599,28 +630,15 @@ PACKS = [
         ("Lead sheet", lead_sheet, (60, 180)),
         ("Practice log", practice_log, (60, 90)),
     ]),
-    ("games", "Paper games", "#FFF6C9", "#D9A400", [
+    ("games", "Games", "#FFF6C9", "#D9A400", [
+        ("Hangman", hangman, (60, 100)),
         ("Sudoku grids", sudoku, (100, 140)),
         ("Noughts and crosses", noughts, (80, 120)),
         ("Dots and boxes", dots_boxes, (60, 100)),
         ("Score sheet", score_sheet, (60, 90)),
         ("Battleships", battleships, (90, 110)),
     ]),
-    ("work", "Work", "#DDF3F5", "#1B98A6", [
-        ("Kanban board", kanban, (60, 90)),
-        ("App screens", phones, (100, 100)),
-        ("Web page", browser, (60, 90)),
-        ("SWOT", swot, ((LEFT + RIGHT) // 2 - 180, (TOP + BOTTOM) // 2 - 180)),
-        ("Project timeline", timeline, (60, 90)),
-        ("One to one", one_to_one, (60, 90)),
-    ]),
-    ("school", "School", "#E3F6E8", "#2F9E5B", [
-        ("Comic strip", comic, (60, 90)),
-        ("Timetable", timetable, (60, 90)),
-        ("Experiment", lab_report, (60, 90)),
-        ("Book report", book_report, (60, 90)),
-        ("Spelling", spelling, (60, 90)),
-    ]),
+    # (Work and School are gone: the owner, 2026-12-01. Their pages' drawing is still above, should one come back)
 ]
 
 
@@ -645,6 +663,14 @@ def build(old):
     for slug, name, tint, edge, papers in PACKS:
         items = []
         for paper, make, at in papers:
+            if isinstance(make, str) and make.startswith("builtin:"):
+                ref = make[len("builtin:"):]
+                from PIL import Image
+                with Image.open(os.path.join(ROOT, "plugins", "gzreader.koplugin", "notepaper", ref + ".png")) as page:
+                    small = png_bytes(N.tile(page.convert("RGB"), False, at))
+                files[file_id(small) + ".png"] = small
+                items.append({"id": file_id(make.encode()), "name": paper, "type": "builtin", "ref": ref, "w": W, "h": H, "tile": file_id(small)})
+                continue
             was = old_items.get((slug, paper))
             if was and was["id"] + ".png" in old[1] and was.get("tile", "") + ".png" in old[1]:
                 files[was["id"] + ".png"] = old[1][was["id"] + ".png"]

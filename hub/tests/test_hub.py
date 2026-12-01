@@ -2595,16 +2595,21 @@ class Papers(HubCase):
         status, index = self.index()
         self.assertEqual(status, 200)
         self.assertEqual([(pack["slug"], pack["name"], len(pack["items"])) for pack in index["packs"]],
-                         [("music", "Music", 6), ("games", "Paper games", 5), ("work", "Work", 6), ("school", "School", 5)])
+                         [("music", "Music", 7), ("games", "Games", 6)])
         self.assertEqual(index["version"], 1)
         self.assertGreater(index["rev"], 0)
-        first = index["packs"][0]["items"][0]
+        # (Music starts with GZreader's own music page: a Kindle draws it, so no file and no tile for it)
+        music_page = index["packs"][0]["items"][0]
+        self.assertEqual((music_page["name"], music_page["type"], music_page["ref"]), ("Music", "builtin", "music"))
+        self.assertNotIn("tile", music_page)
+        first = index["packs"][0]["items"][1]
         self.assertEqual((first["name"], first["type"], first["w"], first["h"]), ("Guitar tab", "png", 1113, 1440))
         # the same packs GZreader's site has, file for file, tiles too (a Kindle moving to a hub downloads nothing again)
         with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "docs", "papers", "index.json")) as handle:
             site = json.load(handle)
-        self.assertEqual([[(item["id"], item["tile"]) for item in pack["items"]] for pack in index["packs"]],
-                         [[(item["id"], item["tile"]) for item in pack["items"]] for pack in site["packs"]])
+        self.assertEqual([[(item["id"], item.get("tile")) for item in pack["items"] if item["type"] != "builtin"] for pack in index["packs"]],
+                         [[(item["id"], item["tile"]) for item in pack["items"] if item["type"] != "builtin"] for pack in site["packs"]])
+        self.assertEqual([[item["id"] for item in pack["items"]] for pack in index["packs"]], [[item["id"] for item in pack["items"]] for pack in site["packs"]])
         # the hub image's copy is the site's
         here = os.path.dirname(os.path.abspath(__file__))
         with open(os.path.join(here, "..", "gzhub", "paper_packs", "index.json")) as handle:
@@ -2629,7 +2634,7 @@ class Papers(HubCase):
         state = self.call("/papers/data")[1]
         self.call("/papers/pack/remove", {"pack": state["packs"][0]["id"]})
         again = pictures.Library(self.hub.db, "papers")
-        self.assertEqual([pack["slug"] for pack in again.index()["packs"]], ["games", "work", "school"])
+        self.assertEqual([pack["slug"] for pack in again.index()["packs"]], ["games"])
         # … and the stickers are as they were
         self.assertEqual(len(self.hub.stickers.index()["packs"]), 3)
 
@@ -2652,7 +2657,7 @@ class Papers(HubCase):
         self.assertNotIn("innerHTML", text)
         status, state = self.call("/papers/data")
         self.assertEqual([(pack["name"], pack["own"], len(pack["items"])) for pack in state["packs"]],
-                         [("Music", True, 6), ("Paper games", True, 5), ("Work", True, 6), ("School", True, 5)])
+                         [("Music", True, 7), ("Games", True, 6)])
         self.assertEqual(state["missing"], [])
         self.assertEqual(state["limits"], {"packs": 40, "items": 60, "bytes": 700 * 1024, "side": 1440})
         # a picture for the page (a page's tile): only with the manager's session
@@ -2724,7 +2729,7 @@ class Papers(HubCase):
         state = self.call("/papers/move", {"picture": ids[1], "pack": first_pack})[1]
         self.assertEqual((state["packs"][0]["items"][-1]["name"], len(state["packs"][-1]["items"])), ("Hills", 1))
         state = self.call("/papers/remove", {"picture": ids[1]})[1]
-        self.assertEqual(len(state["packs"][0]["items"]), 6)
+        self.assertEqual(len(state["packs"][0]["items"]), 7)
         state = self.call("/papers/pack/rename", {"pack": pack, "name": "Family"})[1]
         self.assertEqual((state["packs"][-1]["name"], state["packs"][-1]["slug"]), ("Family", "our-family"))
         order = [one["id"] for one in state["packs"]]
@@ -2734,7 +2739,7 @@ class Papers(HubCase):
         state = self.call("/papers/pack/remove", {"pack": first_pack})[1]
         self.assertEqual(state["missing"], ["Music"])
         state = self.call("/papers/restore", {})[1]
-        self.assertEqual((state["missing"], state["packs"][-1]["name"], len(state["packs"][-1]["items"])), ([], "Music", 6))
+        self.assertEqual((state["missing"], state["packs"][-1]["name"], len(state["packs"][-1]["items"])), ([], "Music", 7))
         # the hub's log has no file names
         self.assertNotIn("beach", "\n".join(self.hub.log_lines()) if hasattr(self.hub, "log_lines") else "")
 
@@ -2830,7 +2835,7 @@ class BuiltinPapers(HubCase):
     def test_gzreaders_own_papers_come_first_as_packs_with_sub_packs(self):
         index = self.index()
         head = [(p["slug"], p["name"], len(p["items"])) for p in index["packs"][:4]]
-        self.assertEqual(head, [("gzreader-paper", "Paper", 44), ("gzreader-planners", "Planners", 12), ("gzreader-health", "Health", 21), ("gzreader-money", "Money", 10)])
+        self.assertEqual(head, [("gzreader-paper", "Paper", 43), ("gzreader-planners", "Planners", 18), ("gzreader-health", "Health", 21), ("gzreader-money", "Money", 10)])
         self.assertEqual(index["packs"][4]["slug"], "music")  # (the site's packs after them)
         paper = index["packs"][0]
         self.assertEqual(paper["groups"], ["Lines", "Grids and dots", "Layouts", "Goals", "Reviews", "Lists"])
@@ -2839,7 +2844,15 @@ class BuiltinPapers(HubCase):
         self.assertNotIn("tile", graph)  # (nothing for a Kindle to download: it draws the page)
         self.assertEqual(graph["id"], hashlib.sha256(b"builtin:graph").hexdigest()[:16])
         self.assertTrue(any(item["ref"].startswith("tpl:") for item in index["packs"][1]["items"]))  # (the planner pages the Kindle draws, dated)
-        self.assertEqual(index["packs"][1]["groups"], ["Day", "Week", "Month"])
+        self.assertEqual(index["packs"][1]["groups"], ["Day", "Week", "Month", "Books"])
+        # the planner books (notes of many linked pages) are in Planners' Books, marked so on the page
+        books = [item for item in index["packs"][1]["items"] if item["ref"].startswith("planner:")]
+        self.assertEqual(([item["name"] for item in books][:2], {item["group"] for item in books}), (["Year planner", "Daily planner book"], {"Books"}))
+        self.assertEqual([i["name"] for i in self.call("/papers/data")[1]["packs"][1]["items"] if i["book"]][:1], ["Year planner"])
+        # Music is in GZreader's Music pack now, not Paper's Layouts (the owner, 2026-12-01)
+        music_pack = [p for p in index["packs"] if p["slug"] == "music"][0]
+        self.assertEqual((music_pack["items"][0]["ref"], music_pack["items"][0]["name"]), ("music", "Music"))
+        self.assertNotIn("music", [item["ref"] for item in index["packs"][0]["items"]])
         # a Kindle can't fetch one as a picture (the hub keeps only its name); the page shows its tile
         status, _d, _h = Client(self.port).request("GET", "/api/v1/papers/files/%s.png" % graph["id"], headers={"Authorization": "Bearer " + self.token})
         self.assertEqual(status, 404)
@@ -2867,7 +2880,7 @@ class BuiltinPapers(HubCase):
         packs = {p["name"]: p for p in index["packs"]}
         self.assertEqual([(i["ref"], i["name"]) for i in packs["Mine"]["items"]], [("graph", "Squares")])
         self.assertNotIn("legal", [i["ref"] for i in packs["Paper"]["items"]])
-        self.assertEqual(len(packs["Paper"]["items"]), 42)
+        self.assertEqual(len(packs["Paper"]["items"]), 41)
         # Health removed, then put back as it comes with GZreader
         self.call("/papers/pack/remove", {"pack": health["id"]})
         state = self.call("/papers/data")[1]
@@ -2876,6 +2889,55 @@ class BuiltinPapers(HubCase):
         packs = {p["name"]: p for p in self.index()["packs"]}
         self.assertEqual((len(packs["Health"]["items"]), packs["Health"]["groups"][0]), (21, "Habits"))
         self.assertNotIn("legal", [i["ref"] for i in packs["Paper"]["items"]])  # (Paper wasn't missing: left as arranged)
+
+    def test_a_page_left_out_is_put_back(self):
+        state = self.call("/papers/data")[1]
+        paper, planners = state["packs"][0], state["packs"][1]
+        self.assertEqual((paper["left_out"], planners["left_out"]), ([], []))
+        graph = [i for i in paper["items"] if i["name"] == "Graph"][0]
+        year = [i for i in planners["items"] if i["name"] == "Year planner"][0]
+        self.call("/papers/remove", {"picture": graph["id"]})
+        self.call("/papers/remove", {"picture": year["id"]})
+        # its sub-pack taken away too: put back makes it again
+        lines = [g for g in paper["groups"] if g["name"] == "Grids and dots"][0]
+        self.call("/papers/group/remove", {"group": lines["id"]})
+        state = self.call("/papers/data")[1]
+        self.assertEqual([(i["ref"], i["name"], i["group"]) for i in state["packs"][0]["left_out"]], [("graph", "Graph", "Grids and dots")])
+        self.assertEqual([(i["ref"], i["book"]) for i in state["packs"][1]["left_out"]], [("planner:year", True)])
+        status, state = self.call("/papers/put-back", {"pack": paper["id"], "ref": "graph"})
+        self.assertEqual(status, 200)
+        packs = {p["name"]: p for p in self.index()["packs"]}
+        self.assertEqual([i["group"] for i in packs["Paper"]["items"] if i["ref"] == "graph"], ["Grids and dots"])
+        self.assertIn("Grids and dots", packs["Paper"]["groups"])
+        self.assertEqual(state["packs"][0]["left_out"], [])
+        # a page that's in a pack (any) isn't offered, and can't be put back twice
+        self.assertEqual(self.call("/papers/put-back", {"pack": paper["id"], "ref": "graph"})[1]["why"], "That page is in a pack already.")
+        dots = [i for i in state["packs"][0]["items"] if i["name"] == "Dotted"][0]
+        mine = self.call("/papers/pack/add", {"name": "Mine"})[1]["made"]
+        self.call("/papers/move", {"picture": dots["id"], "pack": mine})
+        self.assertEqual(self.call("/papers/data")[1]["packs"][0]["left_out"], [])
+        self.assertEqual(self.call("/papers/put-back", {"pack": planners["id"], "ref": "planner:year"})[0], 200)
+        self.assertEqual(self.call("/papers/put-back", {"pack": paper["id"], "ref": "nope"})[0], 400)
+
+    def test_pages_gzreader_gains_reach_a_hub_once(self):
+        from gzhub import pictures
+        db, library = self.hub.db, self.hub.papers
+        # (a hub that knew GZreader's pages before the planner books were among them)
+        books = [i for i in library.items(library.packs()[1]["id"]) if i["type"] == "builtin" and bytes(i["ref"]).startswith(b"planner:")]
+        for item in books:
+            library.remove_picture(item["id"])
+        known = [ref for ref in library.here_refs()]
+        library.set_meta("builtin_known", json.dumps(sorted(known)))
+        again = pictures.Library(db, "papers")
+        planners = [p for p in again.state()["packs"] if p["slug"] == "gzreader-planners"][0]
+        self.assertEqual(len([i for i in planners["items"] if i["book"]]), 6)
+        self.assertEqual(planners["left_out"], [])
+        # once: taken out again, they stay out (Put back offers them)
+        for item in [i for i in planners["items"] if i["book"]]:
+            again.remove_picture(item["id"])
+        third = pictures.Library(db, "papers")
+        planners = [p for p in third.state()["packs"] if p["slug"] == "gzreader-planners"][0]
+        self.assertEqual((len([i for i in planners["items"] if i["book"]]), len(planners["left_out"])), (0, 6))
 
     def test_a_hub_from_before_gets_them_once_first(self):
         from gzhub import pictures

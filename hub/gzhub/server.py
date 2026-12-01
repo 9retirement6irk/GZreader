@@ -1181,6 +1181,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                 library.groups.remove(number(data.get("group")))
             elif path == base + "/group/order":
                 library.groups.order(number(data.get("pack")), data.get("groups"))
+            elif path == base + "/put-back":
+                library.put_back(number(data.get("pack")), data.get("ref"))
             elif path == base + "/restore":
                 self.hub.log("%s: GZreader's packs put back (%d)" % (kind, library.restore()))
             else:

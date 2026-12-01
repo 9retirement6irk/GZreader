@@ -78,7 +78,7 @@ Notepaper.TABS = {
             "vertical", "vertical-margin", "two-column", "cornell" } },
         { label = _("Grids and dots"), ids = { "graph", "graph-large", "dots", "dots-top", "dots-bottom", "isometric-grid", "isometric-dots",
             "maths-squares" } },
-        { label = _("Layouts"), ids = { "meeting", "storyboard", "music" } },
+        { label = _("Layouts"), ids = { "meeting", "storyboard", "music" } }, -- (Music: in the Music pack once that's downloaded, the owner 2026-12-01),
         -- (the planning pages, in groups: gzreader_plannerpages.lua fills them; Layouts gets its notes pages,
         -- Lists its list pages after the checklists)
         { label = _("Goals") },
@@ -184,21 +184,39 @@ function Notepaper.tabs(opts)
     local PP = PaperPacks()
     local pack_tabs = PP.tabs()
     local replaced = {} -- (GZreader's tab id → the hub's pack of it, downloaded: Paper, Planners, Health, Money as the hub arranged them)
+    local moved = {} -- (GZreader's own pages in a downloaded pack of another tab: there, not here too, e.g. Music in the Music pack)
     for _i, pt in ipairs(pack_tabs) do
         if pt.replaces and #pt.groups > 0 then replaced[pt.replaces] = pt end
+    end
+    for _i, pt in ipairs(pack_tabs) do
+        if #pt.groups > 0 and not (pt.replaces and replaced[pt.replaces] == pt) then
+            for _j, g in ipairs(pt.groups) do
+                for _k, it in ipairs(g.items) do if it.builtin then moved[it.id] = true end end
+            end
+        end
     end
     for _i, t in ipairs(Notepaper.TABS) do
         local groups = {}
         local hub = replaced[t.id]
         if hub then
-            for _j, g in ipairs(hub.groups) do groups[#groups + 1] = { label = g.label, items = g.items } end
-            -- (what isn't a paper stays as GZreader has it: the planner books, for a new drawing)
-            for _j, g in ipairs(t.groups or {}) do
+            local has_books = false
+            for _j, g in ipairs(hub.groups) do
                 local items = {}
-                for _k, it in ipairs(g.items or {}) do
-                    if it.create_only and opts.create then items[#items + 1] = it end
+                for _k, it in ipairs(g.items) do
+                    if it.create_only then has_books = true end
+                    if opts.create or not it.create_only then items[#items + 1] = it end
                 end
                 if #items > 0 then groups[#groups + 1] = { label = g.label, items = items } end
+            end
+            -- (a hub's pack from before it had the planner books: GZreader's own, for a new drawing)
+            if not has_books then
+                for _j, g in ipairs(t.groups or {}) do
+                    local items = {}
+                    for _k, it in ipairs(g.items or {}) do
+                        if it.create_only and opts.create then items[#items + 1] = it end
+                    end
+                    if #items > 0 then groups[#groups + 1] = { label = g.label, items = items } end
+                end
             end
         elseif t.own then
             local own = Notepaper.own()
@@ -207,11 +225,11 @@ function Notepaper.tabs(opts)
             for _j, g in ipairs(t.groups or {}) do
                 local items = {}
                 for _k, id in ipairs(g.ids or {}) do
-                    local p = Notepaper.get(id)
+                    local p = not moved[id] and Notepaper.get(id)
                     if p then items[#items + 1] = p end
                 end
                 for _k, it in ipairs(g.items or {}) do
-                    if opts.create or not it.create_only then items[#items + 1] = it end
+                    if (opts.create or not it.create_only) and not moved[it.id] then items[#items + 1] = it end
                 end
                 if #items > 0 then groups[#groups + 1] = { label = g.label, items = items } end
             end
@@ -229,7 +247,21 @@ function Notepaper.tabs(opts)
     end
     -- then the packs downloaded to this Kindle, a tab each (their sub-packs its chips); last, the packs there are to download
     for _i, t in ipairs(pack_tabs) do
-        if #t.groups > 0 and not (t.replaces and replaced[t.replaces] == t) then out[#out + 1] = t end
+        if #t.groups > 0 and not (t.replaces and replaced[t.replaces] == t) then
+            -- (a planner book moved to a pack of its own: there too only for a new drawing)
+            local groups = {}
+            for _j, g in ipairs(t.groups) do
+                local items = {}
+                for _k, it in ipairs(g.items) do if opts.create or not it.create_only then items[#items + 1] = it end end
+                if #items > 0 then groups[#groups + 1] = { label = g.label, items = items } end
+            end
+            if #groups > 0 then
+                local shown = {}
+                for k, v in pairs(t) do shown[k] = v end
+                shown.groups = groups
+                out[#out + 1] = shown
+            end
+        end
     end
     out[#out + 1] = { id = PP.TAB, label = _("+ Packs"), packs = true, tint = { 0xEC, 0xE6, 0xFB }, edge = { 0x7A, 0x4B, 0xD6 }, groups = {} }
     return out
@@ -316,6 +348,18 @@ function Notepaper.get(id)
         -- (a planner page: known once the planners are registered)
         if not Notepaper.made[id] then pcall(function() require("gzreader_planner").register() end) end
         return Notepaper.made[id]
+    end
+end
+
+--- A planner book by its id ("planner:<id>"): not a paper (get() knows none), a note of many linked pages,
+--- offered for a new drawing. A hub can arrange them in its packs (gzreader_paperpacks).
+function Notepaper.book(id)
+    if type(id) ~= "string" or id:sub(1, 8) ~= "planner:" then return nil end
+    pcall(function() require("gzreader_planner").register() end)
+    for _i, t in ipairs(Notepaper.TABS) do
+        for _j, g in ipairs(t.groups or {}) do
+            for _k, it in ipairs(g.items or {}) do if it.id == id and it.create_only then return it end end
+        end
     end
 end
 

@@ -931,6 +931,11 @@ STICKERS_STYLE = """
 .stk button.b.warn { color: #9b2c1f; border-color: #9b2c1f; }
 .stk .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 6px; }
 .stk .cell .gz { position: absolute; top: 4px; left: 4px; font: 700 10px/1 var(--sans, sans-serif); letter-spacing: .04em; color: #fff; background: #555; border-radius: 6px; padding: 3px 5px; }
+.stk .cell .gz.book { background: #2E6BD6; }
+.stk .leftout { margin: 18px 0 0; border-top: 1.5px dashed #bbb; padding-top: 10px; }
+.stk .leftout summary { cursor: pointer; color: #555; font-size: 15px; }
+.stk .leftout ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
+.stk .leftout li { display: flex; align-items: center; gap: 12px; justify-content: space-between; border-bottom: 1px solid #eee; padding: 4px 0; }
 .stk .subs { display: flex; flex-direction: column; gap: 14px; }
 .stk .sub { border: 2px dashed transparent; border-radius: 12px; padding: 4px 6px 8px; }
 .stk .sub.over { border-color: var(--terra); background: #fff8f2; }

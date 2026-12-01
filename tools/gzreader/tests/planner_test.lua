@@ -353,7 +353,10 @@ print("== single pages (gzreader_plannerpages.lua): the Tidy Stack kinds GZreade
     local now = os.date("*t")
     check(p1 and p1 == p2 and renders == 1 and p1:find("mood-tracker-" .. now.year .. "-" .. now.month, 1, true) ~= nil,
         "chosen as a page's paper: drawn once as a picture (a month's for this month), then kept")
-    check(Notepaper.get("tpl:no-such-page") == nil and Notepaper.get("planner:year") == nil, "only the single pages are papers")
+    check(Notepaper.get("tpl:no-such-page") == nil and Notepaper.get("planner:year") == nil
+        and Notepaper.book("planner:year") and Notepaper.book("planner:year").create_only and Notepaper.book("tpl:mood-tracker") == nil
+        and Notepaper.book("planner:no-such-book") == nil,
+        "only the single pages are papers; a book is found as a book (for a hub's packs)")
     PM.open = real_open
     -- Recent: the last six papers chosen, first in the Paper tab (each still in its own group)
     local kept_settings = G_reader_settings
