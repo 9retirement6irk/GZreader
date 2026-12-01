@@ -22,6 +22,10 @@ The page has a tab for each thing:
 - **AI**: your AI key (below).
 - **Hub**: join your [Device hub](Device-Hub).
 - **Send books**: pick books on your phone and they go straight to Downloads.
+- **Paper and stickers**: for drawings and handwritten notes.
+  - **Your own backgrounds**: choose photos or pictures; each is made to fit a page in your browser (grey, or in colour on a colour Kindle; **Pale, to write over** fades it so ink shows) and appears in the Paper window's **Yours** tab. Take one off with its button.
+  - **Your own stickers**: SVG or PNG pictures; they appear in the Stickers window's **My stickers** tab. On a Kindle joined to a hub they stay when the hub's packs change.
+  - **Paper packs** and **Sticker packs**: **Look for packs to download** lists them (your hub's when the Kindle is joined to one), each with **Download**; one on the Kindle has **Take off**, and **Update** when there's a newer one. The same as the **+ Packs** tabs on the Kindle.
 - **Sleep screen**: pick photos for the sleep screen.
 - **Access**: a key for servers behind Cloudflare (below).
 

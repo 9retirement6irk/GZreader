@@ -770,6 +770,99 @@ local function sleepSection(st, base)
     return table.concat(parts)
 end
 
+-- Paper and stickers: your own backgrounds (made here to fit a page) and stickers, and the packs of each.
+local function drawingSection(st, base)
+    local d = st.drawing
+    if not d then return "" end
+    local parts = { '<section id="drawing" class="tab"><h2>Paper and stickers</h2>',
+        '<p class="what">For drawings and handwritten notes: your own backgrounds and stickers, and the packs that don\'t come with GZreader. Nothing is sent anywhere but to the Kindle.</p>' }
+    if d.error then parts[#parts + 1] = '<p class="err">' .. esc(d.error) .. "</p>" end
+    local function h3(text) return '<h3 style="font-size:15px;margin:18px 0 8px">' .. text .. "</h3>" end
+    local function hiddenField(name, value) return '<input type="hidden" name="' .. name .. '" value="' .. esc(value) .. '">' end
+    -- your own backgrounds
+    parts[#parts + 1] = table.concat({
+        h3("Your own backgrounds"),
+        '<p class="note" style="margin-top:0">A photo or picture as the paper of a page: made in this browser to fit (', esc(d.page.w), " × ", esc(d.page.h),
+        ", up to ", esc(d.max_paper_kb), ' kB). It appears in the Paper window\'s <b>Yours</b> tab.</p>',
+        '<div class="drop"><label for="dp_files" style="margin:0">Photos and pictures</label><input id="dp_files" type="file" multiple accept="image/*"></div>',
+        '<label for="dp_fit">How they fit the page</label><select id="dp_fit" class="sel"><option value="cover">Fill the page (edges cropped)</option><option value="contain">Whole picture (white edges)</option></select>',
+        '<label class="check"><input type="checkbox" id="dp_pale" checked> Pale, to write over</label>',
+        d.colour and '<label class="check"><input type="checkbox" id="dp_colour"> In colour</label>' or "",
+        '<button id="dp_send" type="button">Send to Kindle</button><div id="dp_up"></div>',
+        '<script>(function(){var BASE=', string.format("%q", base), ',W=', tonumber(d.page.w) or 1113, ',H=', tonumber(d.page.h) or 1440, ',MAX=', (tonumber(d.max_paper_kb) or 600) * 1024, ';',
+        'var f=document.getElementById("dp_files"),b=document.getElementById("dp_send"),out=document.getElementById("dp_up");',
+        'function say(t,c){var p=document.createElement("p");p.textContent=t;if(c)p.className=c;out.appendChild(p);return p}',
+        'function blob(c){return new Promise(function(ok){c.toBlob(function(x){ok(x)},"image/png")})}',
+        'function make(img,o,levels){var c=document.createElement("canvas");c.width=W;c.height=H;var g=c.getContext("2d");g.fillStyle="#fff";g.fillRect(0,0,W,H);',
+        'var k=o.fit=="contain"?Math.min(W/img.width,H/img.height):Math.max(W/img.width,H/img.height),w=img.width*k,h=img.height*k;g.imageSmoothingQuality="high";g.drawImage(img,(W-w)/2,(H-h)/2,w,h);',
+        'var d=g.getImageData(0,0,W,H),px=d.data,s=255/(levels-1);for(var i=0;i<px.length;i+=4){var r=px[i],gg=px[i+1],bl=px[i+2];',
+        'if(!o.colour){r=gg=bl=.299*r+.587*gg+.114*bl}if(o.pale){r=255-(255-r)*.3;gg=255-(255-gg)*.3;bl=255-(255-bl)*.3}',
+        'px[i]=Math.round(Math.round(r/s)*s);px[i+1]=Math.round(Math.round(gg/s)*s);px[i+2]=Math.round(Math.round(bl/s)*s);px[i+3]=255}g.putImageData(d,0,0);return blob(c)}',
+        'function fitted(file,o){return createImageBitmap(file).then(function(img){var steps=o.colour?[16,8,6,4]:[16,8,4];',
+        'function go(n){if(n>=steps.length){if(img.close)img.close();return null}return make(img,o,steps[n]).then(function(x){if(x&&x.size<=MAX){if(img.close)img.close();return x}return go(n+1)})}return go(0)})}',
+        'b.onclick=function(){var list=[].slice.call(f.files);if(!list.length){say("Choose one or more pictures first.","err");return}',
+        'var c=document.getElementById("dp_colour"),o={fit:document.getElementById("dp_fit").value,pale:document.getElementById("dp_pale").checked,colour:!!(c&&c.checked)},sent=0;',
+        'b.disabled=true;b.textContent="Sending…";next();',
+        'function next(){var file=list.shift();if(!file){b.disabled=false;b.textContent="Send to Kindle";f.value="";if(sent)say("Reload the page to see them in the list below.","note");return}',
+        'var row=say(file.name+" …"),name=(file.name.replace(/\\.[^.]*$/,"")||"paper")+".png";',
+        'fitted(file,o).then(function(png){if(!png){row.textContent="✗ "+file.name+": still too big after making it fit (try it pale, or not in colour)";row.className="err";next();return}',
+        'var x=new XMLHttpRequest();x.open("POST",BASE+"/drawing/paper/upload?name="+encodeURIComponent(name));',
+        'x.onload=function(){var ok=x.status==200;if(ok)sent++;row.textContent=(ok?"✓ ":"✗ ")+x.responseText;row.className=ok?"ok":"err";next()};',
+        'x.onerror=function(){row.textContent="✗ "+file.name+": the connection to the Kindle was lost";row.className="err";next()};x.send(png)},',
+        'function(){row.textContent="✗ "+file.name+": this browser can\'t open that picture";row.className="err";next()})}}})();</script>',
+    })
+    local rows = {}
+    for _i, name in ipairs(d.papers or {}) do
+        rows[#rows + 1] = '<div class="row">' .. form(base .. "/drawing/paper/remove", hiddenField("name", name)
+            .. "<h3>" .. esc((name:gsub("%.[Pp][Nn][Gg]$", ""))) .. ' <button class="danger small" type="submit"' .. confirmJs("Take this paper off the Kindle?") .. ">Take off</button></h3>", "Taking off…") .. "</div>"
+    end
+    parts[#parts + 1] = #rows > 0 and table.concat(rows) or '<p class="note" style="margin-top:0">None of your own yet.</p>'
+    -- your own stickers
+    parts[#parts + 1] = table.concat({
+        h3("Your own stickers"),
+        '<p class="note" style="margin-top:0">SVG or PNG pictures (a PNG up to 1 MB, an SVG up to 512 kB; a clear background looks best). They appear in the Stickers window\'s <b>My stickers</b> tab.</p>',
+        '<div class="drop"><label for="ds_files" style="margin:0">Sticker pictures</label><input id="ds_files" type="file" multiple accept=".svg,.png,image/svg+xml,image/png"></div>',
+        '<button id="ds_send" type="button">Send to Kindle</button><div id="ds_up"></div>',
+        '<script>(function(){var BASE=', string.format("%q", base), ';var f=document.getElementById("ds_files"),b=document.getElementById("ds_send"),out=document.getElementById("ds_up");',
+        'function say(t,c){var p=document.createElement("p");p.textContent=t;if(c)p.className=c;out.appendChild(p);return p}',
+        'b.onclick=function(){var list=[].slice.call(f.files);if(!list.length){say("Choose one or more pictures first.","err");return}var sent=0;b.disabled=true;b.textContent="Sending…";next();',
+        'function next(){var file=list.shift();if(!file){b.disabled=false;b.textContent="Send to Kindle";f.value="";if(sent)say("Reload the page to see them in the list below.","note");return}',
+        'var row=say(file.name+" …"),x=new XMLHttpRequest();x.open("POST",BASE+"/drawing/sticker/upload?name="+encodeURIComponent(file.name));',
+        'x.onload=function(){var ok=x.status==200;if(ok)sent++;row.textContent=(ok?"✓ ":"✗ ")+x.responseText;row.className=ok?"ok":"err";next()};',
+        'x.onerror=function(){row.textContent="✗ "+file.name+": the connection to the Kindle was lost";row.className="err";next()};x.send(file)}}})();</script>',
+    })
+    rows = {}
+    for _i, it in ipairs(d.stickers or {}) do
+        rows[#rows + 1] = '<div class="row">' .. form(base .. "/drawing/sticker/remove", hiddenField("id", it.id)
+            .. "<h3>" .. esc(it.name ~= "" and it.name or "Sticker") .. ' <button class="danger small" type="submit"' .. confirmJs("Take this sticker off the Kindle?") .. ">Take off</button></h3>", "Taking off…") .. "</div>"
+    end
+    parts[#parts + 1] = #rows > 0 and table.concat(rows) or '<p class="note" style="margin-top:0">None of your own yet.</p>'
+    -- the packs
+    for _i, kind in ipairs({ { "papers", "Paper packs", "pages" }, { "stickers", "Sticker packs", "stickers" } }) do
+        local k = (d.packs or {})[kind[1]] or { rows = {} }
+        parts[#parts + 1] = h3(kind[2])
+        rows = {}
+        for _k, p in ipairs(k.rows) do
+            local buttons = {}
+            if p.state ~= "same" then
+                buttons[#buttons + 1] = form(base .. "/drawing/packs/get", hiddenField("kind", kind[1]) .. hiddenField("slug", p.slug)
+                    .. '<button class="alt small" type="submit">' .. (p.state == "changed" and "Update" or "Download") .. "</button>", "Downloading…")
+            end
+            if p.state ~= "none" then
+                buttons[#buttons + 1] = form(base .. "/drawing/packs/remove", hiddenField("kind", kind[1]) .. hiddenField("slug", p.slug)
+                    .. '<button class="danger small" type="submit"' .. confirmJs("Take this pack off the Kindle?") .. ">Take off</button>", "Taking off…")
+            end
+            rows[#rows + 1] = '<div class="row"><h3>' .. esc(p.name) .. ' <span class="note">' .. esc(p.count) .. " " .. kind[3]
+                .. (p.state == "same" and " · on the Kindle" or p.state == "changed" and " · a newer one to download" or "") .. "</span></h3>" .. table.concat(buttons) .. "</div>"
+        end
+        parts[#parts + 1] = #rows > 0 and table.concat(rows) or ('<p class="note" style="margin-top:0">' .. (k.looked and "No packs to download yet." or "None on the Kindle yet.") .. "</p>")
+        parts[#parts + 1] = form(base .. "/drawing/packs/find", hiddenField("kind", kind[1])
+            .. '<button class="alt small" type="submit">' .. (k.looked and "Look again" or "Look for packs to download") .. "</button>", "Looking…")
+    end
+    parts[#parts + 1] = "</section>"
+    return table.concat(parts)
+end
+
 local function accessSection(st, base)
     local a = st.access or {}
     local parts = { '<section id="access" class="tab"><h2>Access</h2>',
@@ -866,6 +959,7 @@ local ICONS = {
     immich = "M3 5h18v14H3zM8.5 10a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM21 15l-5-5L5 19",
     books = "M12 3v12M7 8l5-5 5 5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4",
     sleep = "M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z",
+    drawing = "M7 3h8l4 4v14H7zM15 3v4h4M10 17l4.5-4.5 2 2L12 19h-2z",
     access = "M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z",
     diagnostics = "M22 12h-4l-3 9L9 3l-3 9H2",
     kindle = "M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM11 18h2",
@@ -896,6 +990,7 @@ function PairPage.hub(st)
     tabs[#tabs + 1] = { "immich", "Photos", (st.immich or {}).connected or false }
     tabs[#tabs + 1] = { "books", "Send books" }
     tabs[#tabs + 1] = { "sleep", "Sleep screen" }
+    if st.drawing then tabs[#tabs + 1] = { "drawing", "Paper and stickers" } end
     tabs[#tabs + 1] = { "access", "Access", (st.access or {}).enabled or false }
     if st.diagnostics then tabs[#tabs + 1] = { "diagnostics", "Diagnostics" } end
     local from_hub = {}
@@ -926,7 +1021,7 @@ function PairPage.hub(st)
         '<div class="layout"><div><nav>', table.concat(nav), "</nav>", legend, "</div><div>",
         flash,
         grimmorySection(st, base), memosSection(st, base), calendarSection(st, base), musicSection(st, base),
-        immichSection(st, base), booksSection(st, base), sleepSection(st, base), accessSection(st, base), diagnosticsSection(st, base),
+        immichSection(st, base), booksSection(st, base), sleepSection(st, base), drawingSection(st, base), accessSection(st, base), diagnosticsSection(st, base),
         '<p class="note">This page works while setup is open on the Kindle\'s screen; press Back (or Done) there when you\'re done.</p>',
         houseSection(st, base), -- (after the note: one tab at a time with JavaScript; below the rest without)
         recipesSection(st, base),
