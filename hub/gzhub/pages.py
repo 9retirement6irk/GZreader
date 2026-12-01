@@ -844,6 +844,10 @@ def event_words(event, names, kind=None):
             return "%s played %d tile%s." % (who, len(body["tiles"]), "" if len(body["tiles"]) == 1 else "s")
         if "pit" in body:
             return "%s sowed from pit %s." % (who, body["pit"])
+        if kind == "mosaic" and "row" in body and "from" in body:
+            source = "the middle" if body.get("from") == 0 else "tray %s" % body.get("from")
+            place = "the floor" if body.get("row") == 0 else "row %s" % body.get("row")
+            return "%s took tiles from %s for %s." % (who, source, place)
         return "%s moved." % who
     if k == "chat" and isinstance(body.get("text"), str):
         return "%s: %s" % (who, body["text"][:200])

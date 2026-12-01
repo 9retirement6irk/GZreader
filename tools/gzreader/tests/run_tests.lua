@@ -21528,6 +21528,12 @@ print("Games changed on the hub's page: a closed game is over on the Kindles, Bi
         w.scores = { [1] = 30, [2] = 41 }
         WR.apply(w, { events = { { seq = 1, by = 9, kind = "closed", body = { by = 9 } } }, state = "over" })
         check(w.over and w.ended == "closed", "Word Tiles closed on the hub: over")
+        local OR = require("gzreader_mosaicroom")
+        local o = OR.new({ id = 4, players = { 1, 2 }, state = "playing", hub_seed = 7, setup = { rules = OR.RULES } }, 1)
+        lines = OR.apply(o, { events = { { seq = 1, by = 9, kind = "closed", body = { by = 9 } } }, state = "over" })
+        check(OR.view(o).over and OR.view(o).winner == 0 and lines[1]:find("closed on the hub", 1, true) and not OR.myTurn(o),
+            "Mosaic closed on the hub: over, nobody wins (" .. tostring(lines[1]) .. ")")
+        check(OR.new({ id = 5, players = { 1 }, setup = { rules = OR.RULES } }, 1) == nil, "a Mosaic room needs the hub's seed (an old hub): not opened")
     end)
     check(ok, "games changed on the hub: " .. tostring(err))
     HG.name = real_name
@@ -22772,6 +22778,65 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
     check((winner == 0 or (wh and wh.k == "mancala" and wh.s:find("against", 1, true))) and will.store.games.mancala_room == nil and maya.store.games.mancala_room == nil,
         "the winner's history has it (" .. tostring(wh and wh.s) .. "); neither device keeps the game any more")
     check(MR.overText(mw):find("The game is over: you " .. MR.view(mw).pits[7], 1, true) ~= nil, "…and each board says how it ended")
+    -- Mosaic with someone on the hub: the same tiles on both Kindles (the hub's seed), turns taken, played to the end
+    do
+        local OR, Mo = require("gzreader_mosaicroom"), require("gzreader_mosaic")
+        local ow, om
+        OR.start(will, function(r) ow = r end)
+        local function table_(dev, room)
+            local t = { room = room, lines = {}, note = "" }
+            function t:fetch() OR.fetch(dev, room, function(d) if d then local l = OR.take(dev, room, d); if #l > 0 then self.lines = l end end end) end
+            function t:lay(from, kind, row) OR.lay(dev, room, from, kind, row, function(n) if n then self.note = n end; self:fetch() end) end
+            OR.reset(room)
+            t:fetch()
+            return t
+        end
+        local tw = table_(will, ow)
+        tw:lay(1, ow.g.trays[1][1], 0)
+        check(ow and OR.mine(ow) == 1 and tw.note == "Wait for someone to join." and will.store.games.mosaic_room.id == ow.id,
+            "Mosaic with someone: Will starts a game for two, in seat 1; no move before someone joins; kept to come back to")
+        local _co, ol = HG.raw(SERVER, maya.store.hub.token, "GET", "/api/v1/games")
+        local oc = OR.choices(ol.games, maya_id)
+        check(#oc == 1 and oc[1].join, "Maya's list of Mosaic games: Will's, to join (not his Mancala or Bingo)")
+        OR.open(maya, oc[1].id, true, function(r) om = r end)
+        local tm = table_(maya, om)
+        tw:fetch()
+        local same_trays = true
+        for i = 1, 5 do if table.concat(ow.g.trays[i], ",") ~= table.concat(om.g.trays[i], ",") then same_trays = false end end
+        check(om and OR.mine(om) == 2 and same_trays and tw.lines[#tw.lines] == "Maya joined. Your turn." and OR.myTurn(ow) and not OR.myTurn(om)
+            and OR.view(om).turn == 2 and OR.view(ow).turn == 1,
+            "Maya joins in seat 2: both tables have the same trays (the hub's seed); Will's turn, and Maya's table says so")
+        tm:lay(1, om.g.trays[1][1], 0)
+        check(tm.note == "It's will's turn.", "not Maya's turn: she can't take tiles")
+        local kind = ow.g.trays[2][1]
+        tw:lay(2, kind, 0)
+        tm:fetch()
+        check(#ow.g.trays[2] == 0 and #om.g.trays[2] == 0 and OR.myTurn(om) and tm.lines[1]:find("^will took %d") and tw.lines[1]:find("^You took %d")
+            and OR.view(om).players[2].floor[1] == kind and OR.view(ow).players[1].floor[1] == kind,
+            "Will takes from tray 2: played on both tables (" .. tostring(tm.lines[1]) .. "); his board is the top one on Maya's")
+        tw:lay(1, ow.g.trays[1][1], 1)
+        check(tw.note == "It's Maya's turn.", "…and now it's Maya's")
+        local guard = 0
+        while not OR.view(ow).over and guard < 300 do
+            guard = guard + 1
+            local t, r = tw, ow
+            if not OR.myTurn(ow) then t, r = tm, om end
+            if not OR.myTurn(r) then break end
+            local c = Mo.choose(r.g)
+            t:lay(c.from, c.kind, c.row)
+            tw:fetch(); tm:fetch()
+        end
+        local _ce, oe = HG.raw(SERVER, will.store.hub.token, "GET", "/api/v1/games/" .. ow.id)
+        local a, b = ow.g.players, om.g.players
+        check(OR.view(ow).over and OR.view(om).over and a[1].wall == b[1].wall and a[2].wall == b[2].wall and a[1].score == b[1].score
+            and oe.game.state == "over" and oe.game.result.winner == ow.winner and om.winner == ow.winner
+            and oe.game.result.scores[1] == a[1].score and oe.game.glance.scores[tostring(me)] == a[1].score,
+            "played to the end in " .. ow.g.round .. " rounds: the same walls and scores on both tables, and the hub's result and glance the same")
+        local mine, theirs = OR.view(ow).players[1].score, OR.view(ow).players[2].score
+        check(OR.overText(ow):find(tostring(mine), 1, true) and OR.overText(om):find(tostring(theirs), 1, true)
+            and will.store.games.mosaic_room == nil and maya.store.games.mosaic_room == nil,
+            "…each table says how it ended (" .. OR.overText(ow) .. "), and neither keeps the game")
+    end
     -- a guest: Will's second device handed to a friend, who plays Will from it as a player of their own
     local will2 = device(nil)
     check(HG.guest(will2) == nil and HG.cleanGuest("  Zoë\n ") == "Zoë" and HG.cleanGuest("   ") == nil
