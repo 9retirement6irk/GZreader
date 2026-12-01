@@ -7,6 +7,14 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "Stickers: packs are downloaded from the window's + Packs tab", text = "Sticker packs no longer come inside GZreader. The Stickers window has a + Packs tab that lists the packs to download over Wi-Fi (Whimsy, Neon dream, Planner), each with Download, and Remove or Update once it's on the device. Downloaded packs stay on the device and work without Wi-Fi. With no pack yet, the window opens on + Packs. A sticker file is kept only when its checksum matches the list's." },
+            { short = "Stickers: Kid Pix only when your Memos has it", text = "The Stickers window shows its Kid Pix tab only when the Memos server you're signed in to has Kid Pix stickers (the Memos fork). With upstream Memos, or no Memos, the tab isn't there. GZreader asks the server once, in the background, when the window opens." },
+            { short = "Drawing: stickers in a window, with three built-in packs (Whimsy, Neon dream, Planner)", text = "The Stickers tool opens a window over the drawing, as the Paper window does, with a tab for each of GZreader's own sticker packs: Whimsy (21 cute ones: a smiling sun, rainbow, cupcake, mushroom, whale…), Neon dream (15 in '90s neon rainbow colours: a glitter heart, mixtape, roller skate, disco ball…) and Planner (17 for planners: a done badge, gold star, pin, clock, birthday cake…). They're built in, so they work without Wi-Fi or Memos, in colour on colour screens. The Kid Pix stickers from your Memos are the last tab when your Memos has them." },
+        },
+    },
+    {
         version = "2026.11.30",
         changes = {
             { short = "Game board: Word Tiles, games with friends on your hub, a trophy cabinet", text = "A new game, Word Tiles: lay letter tiles to make words on a 15 by 15 board, against the computer or 2 to 4 people on your Device hub, each on their own device (the hub keeps the bag). Bingo and Mancala can be played with people on your hub too, and a friend can borrow your Kindle to play as your guest. Your online games and Friends are cards: invites to play, each friend with your wins against them, each game with a miniature board and the scores; several games at once, and a turn limit after which a turn can be skipped. Every game opens with one menu (Continue, Theme, New online game, New game vs computer). The achievements are a trophy cabinet with a With friends shelf, and the history a score card. Needs the hub updated." },

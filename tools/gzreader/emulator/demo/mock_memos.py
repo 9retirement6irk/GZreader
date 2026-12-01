@@ -544,6 +544,9 @@ class H(BaseHTTPRequestHandler):
         if u.path.startswith("/kidpix/sticker-svg/"):
             # (public files of the web app: no sign-in)
             if not STICKERS:
+                if "--web-app" in sys.argv:
+                    # (upstream Memos: its web app's page for any path it doesn't know)
+                    return self.send(200, raw=b"<!doctype html><html><head><title>Memos</title></head><body></body></html>", ctype="text/html")
                 return self.send(404, raw=b"404 page not found", ctype="text/plain")
             rest = u.path[len("/kidpix/sticker-svg/"):]
             STATE.setdefault("stickers_fetched", []).append(rest)
