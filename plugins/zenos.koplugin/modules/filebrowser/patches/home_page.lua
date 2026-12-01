@@ -3937,7 +3937,7 @@ end
 local function rows_have_clock_refreshers(rows, dcfg)
     local modules = type(dcfg) == "table" and type(dcfg.modules) == "table" and dcfg.modules or {}
     for _i, comp in ipairs(rows or {}) do
-        if comp.id == "datetime" then
+        if comp.id == "datetime" or comp.id == "gz_desk" then -- (GZreader: the desk's clock and battery)
             return true
         end
         if comp.id == "featured" then
@@ -3972,6 +3972,8 @@ end
 -- GZreader: Home's status bar also when the book widget's own isn't drawn
 -- (no book to show): common/gz_home_status.lua
 local function home_status_bar_wanted(dcfg, rows, data_provider)
+    -- GZreader: Home as a desk has its own clock and battery on it, and no bar (gzreader_desk.lua)
+    if rows and rows[1] and rows[1].build ~= nil and rows[1].id == "gz_desk" then return false end
     local has_book
     if data_provider and type(data_provider.getFeaturedBook) == "function" then
         has_book = function()

@@ -42,7 +42,7 @@ local Desk = {
     -- how tall each band of the desk is, of what's there (Desk.layout)
     BANDS = {
         { id = "top", weight = 30, min = 150 },     -- the open book, the paper
-        { id = "tray", weight = 9, min = 50 },      -- Quick note, Draw, Journal
+        { id = "tray", weight = 9, min = 50 },      -- Note, Draw, Journal; the clock and the battery
         { id = "notes", weight = 21, min = 110 },   -- sticky notes, the calendar
         { id = "things", weight = 19, min = 100 },  -- game board, recipe box, house
         { id = "shelf", weight = 13, min = 70 },    -- a short shelf (Downloads), the card catalogue (Catalog)
@@ -200,7 +200,14 @@ function Desk.things(plugin, ctx)
     else
         add({ id = "book", title = _("No book open yet"), by = _("Your books are on the Downloads tab."), open = tab("books") })
     end
+    -- the desk's clock and a battery: what Home's status bar said (the desk has none: Desk.fullScreen);
+    -- a tap on either opens the menu the top of the screen opens
+    local function clock_things()
+        add({ id = "clock", open = function() Desk.openMenu() end })
+        add({ id = "battery", open = function() Desk.openMenu() end })
+    end
     if not plugin then
+        clock_things()
         add({ id = "shelf", open = tab("books") })
         return out
     end
@@ -221,9 +228,13 @@ function Desk.things(plugin, ctx)
     local Notes = try(require, "gzreader_notes")
     local memos_on = Notes and try(function() return Notes.client(plugin):isConnected() end)
     if memos_on then
-        add({ id = "quick", label = _("Quick note"), open = function() Notes.quickNote(plugin) end })
+        -- (a new note on a page of its own: its words typed; the sticky note to scribble on is the quick panel's)
+        add({ id = "quick", label = _("Note"), open = function() Notes.edit(plugin, nil) end })
         if try(Notes.canDraw, plugin) then add({ id = "draw", label = _("Draw"), open = function() Notes.draw(plugin) end }) end
         add({ id = "journal", label = _("Journal"), open = function() Notes.journal(plugin) end })
+    end
+    clock_things()
+    if memos_on then
         -- (the Notes tab's own list when it's been opened: newer than the file)
         local list = type(Notes.notes) == "table" and #Notes.notes > 0 and Notes.notes or nil
         if not list then
@@ -289,6 +300,44 @@ function Desk.things(plugin, ctx)
     return out
 end
 
+--- The menu a tap at the top of the screen opens (the desk's clock and battery open it: with no
+--- status bar there, the book and the paper reach the top of the screen).
+function Desk.openMenu()
+    local ok, fm = pcall(function() return require("apps/filemanager/filemanager").instance end)
+    if ok and fm and fm.menu and type(fm.menu.onShowMenu) == "function" then
+        local ok2, err = pcall(fm.menu.onShowMenu, fm.menu)
+        if not ok2 then Log.warn("home desk: the menu not opened:", tostring(err)) end
+        return ok2
+    end
+    return false
+end
+
+--- The time as the clock's face says it: where its hands point, as turns of a circle from 12
+--- (0 … 1, clockwise). → hour hand, minute hand.
+function Desk.hands(hour, min)
+    hour, min = (tonumber(hour) or 0) % 12, (tonumber(min) or 0) % 60
+    return (hour + min / 60) / 12, min / 60
+end
+
+--- The time in figures beside the face: "5:07 PM", or "17:07" with a 24-hour clock.
+function Desk.timeText(now, twelve)
+    local t = os.date("*t", now)
+    if not twelve then return string.format("%d:%02d", t.hour, t.min) end
+    local h = t.hour % 12
+    return string.format("%d:%02d %s", h == 0 and 12 or h, t.min, t.hour < 12 and "AM" or "PM")
+end
+
+--- The battery: → how full (0 … 100, nil when the device doesn't say), whether it's charging.
+function Desk.battery()
+    local ok, level, charging = pcall(function()
+        local power = Device:getPowerDevice()
+        return power:getCapacity(), power:isCharging() or (power.isCharged and power:isCharged()) or false
+    end)
+    if not ok then return nil, false end
+    level = tonumber(level)
+    return level and math.max(0, math.min(100, math.floor(level + 0.5))) or nil, charging == true
+end
+
 --- A mark of what the desk is drawn from (when the notes', the calendar's and the
 --- paper's files were last written): the desk is drawn again when it changes.
 function Desk.signature()
@@ -324,6 +373,10 @@ function Desk.layout(ids, w, h, s)
     if has.book then rows.top[#rows.top + 1] = { "book", has.paper and 0.54 or 1 } end
     if has.paper then rows.top[#rows.top + 1] = { "paper", has.book and 0.46 or 1 } end
     for _i, id in ipairs({ "quick", "draw", "journal" }) do if has[id] then rows.tray[#rows.tray + 1] = { id, 1 } end end
+    -- (the clock and the battery stand at the tray's right: the clock with its figures beside it on a wide desk)
+    local wide = w >= 700 * s
+    if has.clock then rows.tray[#rows.tray + 1] = { "clock", wide and 0.8 or 0.5 } end
+    if has.battery then rows.tray[#rows.tray + 1] = { "battery", wide and 0.55 or 0.45 } end
     for _i, id in ipairs({ "note1", "note2", "note3" }) do if has[id] then rows.notes[#rows.notes + 1] = { id, 1 } end end
     if has.allnotes then rows.notes[#rows.notes + 1] = { "allnotes", 1 } end
     if has.calendar then rows.notes[#rows.notes + 1] = { "calendar", 1.05 } end
@@ -590,6 +643,86 @@ function Page:paintTrayButton(bb, x, y, w, h, t)
     words(bb, t.label, face(17), tx, y + math.floor((h - S(22)) / 2), x + w - S(6) - tx, { bold = true })
 end
 
+--- The desk's clock: a round face in a brass rim, twelve marks, two hands; the time in figures beside it with room.
+function Page:paintClock(bb, x, y, w, h, _t)
+    local P = Desk.PAL
+    local black = Blitbuffer.COLOR_BLACK
+    local now = os.time()
+    local gs = rawget(_G, "G_reader_settings")
+    local text = Desk.timeText(now, gs and gs:isTrue("twelve_hour_clock"))
+    local d = math.min(h, w)
+    local f = face(19)
+    local beside = w - d >= S(96)
+    local r = math.floor(d / 2) - S(1)
+    local cx = beside and (x + r + S(1)) or (x + math.floor(w / 2))
+    local cy = y + math.floor(h / 2)
+    bb:paintCircle(cx + S(2), cy + S(3), r, self:ink(P.shadow))
+    bb:paintCircle(cx, cy, r, black)
+    bb:paintCircle(cx, cy, r - math.max(2, S(2)), self:ink(P.dial))
+    local inner = r - math.max(S(6), math.floor(r * 0.16))
+    bb:paintCircle(cx, cy, inner + math.max(1, S(1)), black)
+    bb:paintCircle(cx, cy, inner, Blitbuffer.COLOR_WHITE)
+    for k = 0, 11 do
+        local a = k / 12 * 2 * math.pi
+        local big = k % 3 == 0
+        local side = big and math.max(S(4), math.floor(r * 0.1)) or math.max(S(2), math.floor(r * 0.05))
+        local rr = inner - side - S(2)
+        bb:paintRect(cx + math.floor(math.sin(a) * rr - side / 2 + 0.5), cy - math.floor(math.cos(a) * rr + side / 2 + 0.5), side, side, big and black or Blitbuffer.gray(0.6))
+    end
+    local t = os.date("*t", now)
+    local ha, ma = Desk.hands(t.hour, t.min)
+    local function arm(turn, len, thick)
+        local a = turn * 2 * math.pi
+        local steps = math.max(1, math.floor(len))
+        for i = 0, steps do
+            bb:paintRect(cx + math.floor(math.sin(a) * i - thick / 2 + 0.5), cy - math.floor(math.cos(a) * i + thick / 2 + 0.5), thick, thick, black)
+        end
+    end
+    arm(ha, inner * 0.5, math.max(S(4), math.floor(r * 0.09)))
+    arm(ma, inner * 0.78, math.max(S(3), math.floor(r * 0.06)))
+    bb:paintCircle(cx, cy, math.max(S(3), math.floor(r * 0.08)), black)
+    if beside then words(bb, text, f, cx + r + S(10), cy - S(14), x + w - (cx + r + S(10)), { bold = true }) end
+end
+
+--- A battery lying on the desk: its case and cap, filled as far as it's charged, how full under it; a lead plugged
+--- into it while it charges.
+function Page:paintBattery(bb, x, y, w, h, _t)
+    local P = Desk.PAL
+    local black = Blitbuffer.COLOR_BLACK
+    local level, charging = Desk.battery()
+    local label_h = S(24)
+    local bh = math.max(S(18), math.min(h - label_h - S(4), math.floor(h * 0.5)))
+    local cap = math.max(S(5), math.floor(bh * 0.2))
+    local bw = math.max(S(30), math.min(w - cap - S(6), math.floor(bh * 2.3)))
+    local bx = x + math.floor((w - bw - cap) / 2)
+    local by = y + math.max(0, math.floor((h - bh - label_h) / 2))
+    self:fill(bb, bx + S(2), by + S(3), bw, bh, P.shadow)
+    bb:paintRect(bx, by, bw, bh, Blitbuffer.COLOR_WHITE)
+    local inset = math.max(S(3), math.floor(bh * 0.12))
+    local full = math.floor((bw - 2 * inset) * (level or 0) / 100)
+    if full > 0 then self:fill(bb, bx + inset, by + inset, full, bh - 2 * inset, (level or 0) <= 15 and P.ribbon or P.felt) end
+    frame(bb, bx, by, bw, bh, math.max(2, S(2)))
+    bb:paintRect(bx + bw, by + math.floor(bh * 0.28), cap, bh - 2 * math.floor(bh * 0.28), black)
+    if charging then -- (its lead, off the desk's edge)
+        local ly = by + math.floor(bh / 2) - S(1)
+        bb:paintRect(bx + bw + cap, ly, math.max(0, x + w - (bx + bw + cap)), math.max(2, S(3)), black)
+    end
+    words(bb, level and (tostring(level) .. "%") or "–", face(15), x, by + bh + S(4), w, { bold = true, centre = true })
+end
+
+--- The clock and the battery again, as the minute turns (Home's clock tick: Desk.build): the desk under them, then each.
+function Page:paintClockBits(bb)
+    local rect = self.clock_bits and self.clock_bits.dimen
+    if not rect then return end
+    self:fill(bb, rect.x, rect.y, rect.w, rect.h, Desk.PAL.desk)
+    for _i, id in ipairs({ "clock", "battery" }) do
+        local pl = self.places[id]
+        if pl and self.dimen then
+            pcall(function() self[Page.PAINT[id]](self, bb, self.dimen.x + pl.x, self.dimen.y + pl.y, pl.w, pl.h, {}) end)
+        end
+    end
+end
+
 --- The pad the sticky notes come off (All notes): a white pad bound down its left, its name, how many, ruled lines.
 function Page:paintPad(bb, x, y, w, h, t)
     local P = Desk.PAL
@@ -762,7 +895,7 @@ end
 Page.PAINT = {
     book = "paintBook", paper = "paintPaper", quick = "paintTrayButton", draw = "paintTrayButton", journal = "paintTrayButton",
     calendar = "paintCalendar", games = "paintGames", recipes = "paintRecipes", house = "paintHouse", shelf = "paintShelf",
-    catalog = "paintCatalog", allnotes = "paintPad",
+    catalog = "paintCatalog", allnotes = "paintPad", clock = "paintClock", battery = "paintBattery",
 }
 
 local function key_hints()
@@ -791,6 +924,12 @@ function Page:paintTo(bb, x, y)
     self:fill(bb, x, y, self.w, self.h, P.desk)
     for gy = S(26), self.h - S(10), S(46) do self:fill(bb, x + S(6), y + gy, self.w - S(12), math.max(1, S(1)), P.grain) end
     frame(bb, x, y, self.w, self.h, math.max(2, S(2)))
+    if self.clock_bits then
+        -- (where the clock and the battery are, for the minute's repaint of only them)
+        local a, b = self.places.clock, self.places.battery
+        local first, last = a or b, b or a
+        self.clock_bits.dimen = first and Geom:new{ x = x + first.x, y = y + first.y, w = last.x + last.w - first.x, h = first.h } or nil
+    end
     for _i, t in ipairs(self.things) do
         local pl = self.places[t.id]
         if pl then
@@ -828,7 +967,6 @@ end
 function Page:onTapDesk(_arg, ges)
     local pos = ges and ges.pos
     if not (pos and self.dimen and self.dimen:contains(pos)) then return false end
-    if self.open_top_menu and self.open_top_menu(ges) then return true end
     for _i, t in ipairs(self.things) do
         local pl = self.places[t.id]
         if pl and pos.x >= self.dimen.x + pl.x and pos.x < self.dimen.x + pl.x + pl.w
@@ -839,6 +977,8 @@ function Page:onTapDesk(_arg, ges)
             return true
         end
     end
+    -- (the bare desk at the top of the screen: the menu, as everywhere)
+    if self.open_top_menu and self.open_top_menu(ges) then return true end
     return true
 end
 
@@ -855,6 +995,12 @@ function Desk.build(ctx)
         colour = require("gzreader_colour").enabled(), open_top_menu = ctx.openTopMenu }
     page.dimen = Geom:new{ w = ctx.width, h = ctx.height }
     page.sig, page.checked = Desk.signature(), os.time()
+    -- the clock and the battery are drawn again as the minute turns and as the battery's state changes
+    -- (Home has no status bar while it's a desk, and ticks what's registered here)
+    if type(ctx.registerClockRefresh) == "function" and (page.places.clock or page.places.battery) then
+        page.clock_bits = { paintTo = function(_self, bb) page:paintClockBits(bb) end }
+        ctx.registerClockRefresh(function() return true end, page.clock_bits, { "time", "battery" })
+    end
     if Device:isTouchDevice() then
         page.ges_events = { TapDesk = { GestureRange:new{ ges = "tap", range = function() return page.dimen end } } }
     end
