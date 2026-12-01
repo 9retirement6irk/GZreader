@@ -335,7 +335,7 @@ local function pageClass()
         bb:paintRect(x, y, W, L.banner_h, black)
         local title = self:text(_("WORD TILES"), Font:getFace("smallinfofontbold", 16), white)
         title:paintTo(bb, x + L.margin, y + math.floor((L.banner_h - title:getSize().h) / 2))
-        local sub = self:text(v.banner or "", Font:getFace("smallinfofont", 10), white, W - S(80) - title:getSize().w - L.margin * 2)
+        local sub = self:text(v.banner or "", Font:getFace("smallinfofont", 12), white, W - S(80) - title:getSize().w - L.margin * 2)
         sub:paintTo(bb, x + L.margin + title:getSize().w + S(14), y + math.floor((L.banner_h - sub:getSize().h) / 2))
         if self.touch then
             local d = S(30)
@@ -350,14 +350,14 @@ local function pageClass()
         end
         -- the scores: whose turn underlined; the bag
         local sx = x + L.score.x
-        local face = Font:getFace("smallinfofontbold", 11)
+        local face = Font:getFace("smallinfofontbold", 13)
         for _i, s in ipairs(v.scores or {}) do
             local t = self:text(s.out and T(_("%1 %2 (gave up)"), s.name, s.score) or T(_("%1 %2"), s.name, s.score), face)
             t:paintTo(bb, sx, y + L.score.y)
             if s.turn then bb:paintRect(sx, y + L.score.y + t:getSize().h, t:getSize().w, math.max(2, S(2)), black) end
             sx = sx + t:getSize().w + S(16)
         end
-        local bag = self:text(v.left == 1 and _("1 tile in the bag") or T(_("%1 in the bag"), v.left), Font:getFace("smallinfofont", 10))
+        local bag = self:text(v.left == 1 and _("1 tile in the bag") or T(_("%1 in the bag"), v.left), Font:getFace("smallinfofont", 12))
         bag:paintTo(bb, x + W - L.margin - bag:getSize().w, y + L.score.y)
         -- the board
         local B = L.board
@@ -402,7 +402,7 @@ local function pageClass()
         local note = table.concat(self.lines or {}, " ")
         if self.note and self.note ~= "" then note = self.note .. (note ~= "" and " " or "") .. note end
         if note ~= "" then
-            local box = TextBoxWidget:new{ text = note, face = Font:getFace("smallinfofont", 10), width = L.note.w, height = L.note.h,
+            local box = TextBoxWidget:new{ text = note, face = Font:getFace("smallinfofont", 12), width = L.note.w, height = L.note.h,
                 height_adjust = true, height_overflow_show_ellipsis = true }
             self.widgets[#self.widgets + 1] = box
             box:paintTo(bb, x + L.note.x, y + L.note.y + S(2))
@@ -431,11 +431,11 @@ local function pageClass()
             if focus and focus.zone == "button" and focus.b == k then
                 bb:paintBorder(x + b.x + S(4), y + b.y + S(4), b.w - S(8), b.h - S(8), math.max(2, S(2)), white, S(6))
             end
-            local l = self:text(self:buttonLabel(b.id), Font:getFace("smallinfofontbold", 12), white, b.w - S(8))
+            local l = self:text(self:buttonLabel(b.id), Font:getFace("smallinfofontbold", 14), white, b.w - S(8))
             l:paintTo(bb, x + b.x + math.floor((b.w - l:getSize().w) / 2), y + b.y + math.floor((b.h - l:getSize().h) / 2))
         end
         if self.keys then
-            local hint = self:text(_("5-way: move · Press: pick a tile, lay it, or press a button · Back: close"), Font:getFace("smallinfofont", 9), nil, W - L.margin * 2)
+            local hint = self:text(_("5-way: move · Press: pick a tile, lay it, or press a button · Back: close"), Font:getFace("smallinfofont", 12), nil, W - L.margin * 2)
             hint:paintTo(bb, x + L.margin, y + L.hint_y)
         end
     end

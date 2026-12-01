@@ -7,6 +7,12 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "Games: bigger text on the game board and in every game", text = "The small text on the game board and in the puzzles, Bingo, Mancala, Mosaic and Word Tiles is bigger: the cards' notes, the counts, the clues and word lists, the status and help lines, and the buttons' labels (the smallest went from 8 or 9 to 11 or 12). A word game's card not played yet now says Choose a theme." },
+        },
+    },
+    {
         version = "2026.11.30",
         changes = {
             { short = "Game board: Word Tiles, games with friends on your hub, a trophy cabinet", text = "A new game, Word Tiles: lay letter tiles to make words on a 15 by 15 board, against the computer or 2 to 4 people on your Device hub, each on their own device (the hub keeps the bag). Bingo and Mancala can be played with people on your hub too, and a friend can borrow your Kindle to play as your guest. Your online games and Friends are cards: invites to play, each friend with your wins against them, each game with a miniature board and the scores; several games at once, and a turn limit after which a turn can be skipped. Every game opens with one menu (Continue, Theme, New online game, New game vs computer). The achievements are a trophy cabinet with a With friends shelf, and the history a score card. Needs the hub updated." },

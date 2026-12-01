@@ -109,7 +109,7 @@ add({ fn = function(E)
     check(E, b ~= nil and #b.items == 10 and table.concat(kinds, " ") == "cross words scramble maze bingo mosaic mancala wordtiles" and b.cab and b.score,
         "opened: a game table: eight game cards (crossword, word search, scramble, maze, bingo, mosaic, mancala, word tiles), the trophy cabinet and the score card: " .. (b and #b.items or 0))
     local note = b and cardOf(b, "words").note
-    check(E, note ~= nil and note.text:find("choose a theme", 1, true) ~= nil, "a word game not played yet: its card says to choose a theme")
+    check(E, note ~= nil and note.text:find("hoose a theme", 1, true) ~= nil, "a word game not played yet: its card says to choose a theme")
     local inside, apart = true, true
     for i, t in ipairs(b.items) do
         if t.x < b.frame or t.y < b.frame or t.x + t.w > b.dimen.w - b.frame or t.y + t.h > b.dimen.h - b.frame then inside = false end

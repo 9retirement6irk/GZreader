@@ -1430,5 +1430,26 @@ do
     B.flashcardDecks = was
 end
 
+print("== the games' text is big enough to read")
+do
+    -- (the owner, 2026-12-01: text on the game board and in the games was too small. Sizes
+    -- are scaled to the screen's width, so 9 was 9 px tall on a Kindle 3.)
+    for _i, name in ipairs({ "gameboard", "puzzle", "bingo", "mancala", "mosaic", "wordtiles" }) do
+        local f = assert(io.open(PLUGIN .. "/gzreader_" .. name .. "screen.lua", "rb"))
+        local src = f:read("*a")
+        f:close()
+        local least, n = 99, 0
+        for size in src:gmatch('getFace%([^()\n]-, (%d+)%)') do
+            n = n + 1
+            least = math.min(least, tonumber(size))
+        end
+        check(n > 0 and least >= 11, "gzreader_" .. name .. "screen.lua: no text set smaller than 11 (the smallest is " .. least .. ")")
+    end
+    local f = assert(io.open(PLUGIN .. "/gzreader_gameboardscreen.lua", "rb"))
+    local bsrc = f:read("*a")
+    f:close()
+    check(bsrc:find('note = _("Choose a theme") end', 1, true) ~= nil, "a word game's card not played yet: Choose a theme (short enough for a narrow card)")
+end
+
 print(string.format("game board: %d passed, %d failed", pass, fail))
 os.exit(fail == 0 and 0 or 1)
