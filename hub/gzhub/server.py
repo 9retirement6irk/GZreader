@@ -63,6 +63,9 @@ SERVICE_NAMES = {"grimmory": "Grimmory", "bookorbit": "BookOrbit", "memos": "Mem
 HEX = re.compile(r"[0-9a-f]+")
 
 
+PASSKEY_ID = re.compile(r"[A-Za-z0-9_-]+")  # (a passkey's id, base64url without padding)
+
+
 def is_hex(value, least, most=None):
     """Lower-case hex of `least` to `most` bytes (exactly `least` when no `most`)."""
     most = least if most is None else most
@@ -917,7 +920,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", "vault.js"), "rb") as handle:
                     return self.reply(200, handle.read(), "text/javascript; charset=utf-8")
             if path == "/credentials/data":
-                return self.json(200, self.vault_state())
+                return self.json(200, self.vault_state(user))
             return self.json(404, {"error": "not_found"})
         data = self.body_json()
         if data is None or not secrets.compare_digest(self.headers.get("X-CSRF-Token") or "", session["csrf"]):
@@ -933,6 +936,8 @@ class RequestHandler(BaseHTTPRequestHandler):
             return self.json(200, {})
         if not db.vault():
             return self.json(409, {"error": "not_started"})
+        if path.startswith("/credentials/passkey"):
+            return self.vault_passkey(path, data, user)
         person = db.user(data["person"]) if isinstance(data.get("person"), int) and not isinstance(data.get("person"), bool) else None
         if path == "/credentials/person-key":
             if not person or not is_hex(data.get("wrapped"), 60):
@@ -1087,8 +1092,37 @@ class RequestHandler(BaseHTTPRequestHandler):
             return self.json(404, {"error": "not_found"})
         return self.reply(200, found[0], found[1])
 
-    def vault_state(self):
-        """Everything the vault's script works from. Nothing in it is readable without the passphrase."""
+    def vault_passkey(self, path, data, user):
+        """A manager's passkeys that unlock the vault. The browser seals the passphrase's key under what the passkey's PRF
+        gives (WebAuthn's prf extension, from the passkey's own device): the hub keeps the passkey's id, the PRF's salt
+        and the sealed key, none of which opens anything without the passkey itself."""
+        db = self.hub.db
+        number = data.get("id") if isinstance(data.get("id"), int) and not isinstance(data.get("id"), bool) else None
+        if path == "/credentials/passkey":
+            credential = data.get("credential")
+            if (not isinstance(credential, str) or not 16 <= len(credential) <= 1366 or not PASSKEY_ID.fullmatch(credential)
+                    or not is_hex(data.get("salt"), 32) or not is_hex(data.get("sealed"), 60, 200)):
+                return self.json(400, {"error": "bad_request"})
+            name = clean_name(data.get("name")) or "Passkey"
+            new = db.add_vault_passkey(user["id"], credential, data["salt"], data["sealed"], name)
+            if new is None:
+                return self.json(409, {"error": "too_many"})
+            self.hub.log("vault: a manager added a passkey that unlocks it")
+            return self.json(200, {"id": new})
+        if path == "/credentials/passkey/remove":
+            if number is None or not db.remove_vault_passkey(user["id"], number):
+                return self.json(404, {"error": "not_found"})
+            self.hub.log("vault: a manager removed a passkey")
+            return self.json(200, {})
+        if path == "/credentials/passkey/used":
+            if number is None or not db.used_vault_passkey(user["id"], number):
+                return self.json(404, {"error": "not_found"})
+            return self.json(200, {})
+        return self.json(404, {"error": "not_found"})
+
+    def vault_state(self, user):
+        """Everything the vault's script works from. Nothing in it is readable without the passphrase (or one of this
+        manager's passkeys)."""
         db = self.hub.db
         vault = db.vault()
         devices = db.devices()
@@ -1106,7 +1140,10 @@ class RequestHandler(BaseHTTPRequestHandler):
                            "items": [{"service": item["service"], "label": item["label"], "sealed": item["sealed"], "rev": item["rev"]}
                                      for item in db.vault_items(person["id"])]})
         return {"vault": {"salt": vault["salt"], "iterations": vault["iterations"], "proof": vault["proof"]} if vault else None,
-                "people": people, "services": list(VAULT_SERVICES)}
+                "people": people, "services": list(VAULT_SERVICES),
+                "me": {"id": user["id"], "name": pages.person_name(user)},
+                "passkeys": [{"id": row["id"], "credential": row["credential"], "salt": row["salt"], "sealed": row["sealed"],
+                              "name": row["name"], "created": row["created"], "used": row["used"]} for row in db.vault_passkeys(user["id"])]}
 
     # ------------------------------------------------------------ devices (API)
     def api(self, path):
