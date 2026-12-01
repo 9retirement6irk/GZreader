@@ -76,7 +76,8 @@ Notepaper.TABS = {
         { label = _("Lines"), ids = { "blank", "ruled-narrow", "ruled-narrow-margin", "ruled-medium", "ruled-medium-margin",
             "ruled-medium-top", "ruled-medium-bottom", "ruled-wide", "ruled-wide-margin", "college", "legal",
             "vertical", "vertical-margin", "two-column", "cornell" } },
-        { label = _("Grids and dots"), ids = { "graph", "graph-large", "dots", "dots-top", "dots-bottom" } },
+        { label = _("Grids and dots"), ids = { "graph", "graph-large", "dots", "dots-top", "dots-bottom", "isometric-grid", "isometric-dots",
+            "maths-squares" } },
         { label = _("Layouts"), ids = { "meeting", "storyboard", "music" } },
         -- (the planning pages, in groups: gzreader_plannerpages.lua fills them; Layouts gets its notes pages,
         -- Lists its list pages after the checklists)
@@ -236,6 +237,14 @@ end
 
 --- The papers GZreader offered before these: no longer in the chooser, but
 --- a page drawn on one is still known as it (and stays on it).
+--- More of GZreader's own papers, beside the Scribe's thirty (LIST): from the Grids and guides pack, which is gone
+--- (the owner, 2026-12-01: in Paper's Grids and dots now). The pack's own files, so a page drawn on one is still known.
+Notepaper.MORE = {
+    { id = "isometric-grid", label = _("Isometric grid"), file = "isometric-grid.png" },
+    { id = "isometric-dots", label = _("Isometric dots"), file = "isometric-dots.png" },
+    { id = "maths-squares", label = _("Maths squares"), file = "maths-squares.png" },
+}
+
 Notepaper.EARLIER = {
     { id = "wide", label = _("Wide ruled (punched)"), file = "wide.png" },
     { id = "gregg", label = _("Gregg ruled"), file = "gregg.png" },
@@ -296,6 +305,7 @@ end
 
 function Notepaper.get(id)
     for _i, p in ipairs(Notepaper.LIST) do if p.id == id then return p end end
+    for _i, p in ipairs(Notepaper.MORE) do if p.id == id then return p end end
     for _i, p in ipairs(Notepaper.EARLIER) do if p.id == id then return p end end
     if type(id) == "string" and id:sub(1, 4) == "own:" then
         for _i, p in ipairs(Notepaper.own()) do if p.id == id then return p end end
@@ -384,6 +394,9 @@ function Notepaper.idOf(scene, el)
     if type(url) ~= "string" then return nil end
     for _i, p in ipairs(Notepaper.LIST) do
         if p.file and Notepaper.dataURL(p.id) == url then return p.id end
+    end
+    for _i, p in ipairs(Notepaper.MORE) do
+        if Notepaper.dataURL(p.id) == url then return p.id end
     end
     for _i, p in ipairs(Notepaper.EARLIER) do
         if Notepaper.dataURL(p.id) == url then return p.id end

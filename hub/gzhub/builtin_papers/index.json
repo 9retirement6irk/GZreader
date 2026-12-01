@@ -137,6 +137,24 @@
      "tile": "668f57707b8a1cd5"
     },
     {
+     "ref": "isometric-grid",
+     "name": "Isometric grid",
+     "group": "Grids and dots",
+     "tile": "7e142aa2c0412b5f"
+    },
+    {
+     "ref": "isometric-dots",
+     "name": "Isometric dots",
+     "group": "Grids and dots",
+     "tile": "b3f2eee014e78563"
+    },
+    {
+     "ref": "maths-squares",
+     "name": "Maths squares",
+     "group": "Grids and dots",
+     "tile": "7063415d38ad47aa"
+    },
+    {
      "ref": "meeting",
      "name": "Meeting notes",
      "group": "Layouts",

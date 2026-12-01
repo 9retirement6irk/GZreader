@@ -2038,11 +2038,11 @@ class Papers(HubCase):
         status, index = self.index()
         self.assertEqual(status, 200)
         self.assertEqual([(pack["slug"], pack["name"], len(pack["items"])) for pack in index["packs"]],
-                         [("grids", "Grids and guides", 7), ("music", "Music", 6), ("games", "Paper games", 5), ("work", "Work", 6), ("school", "School", 5)])
+                         [("music", "Music", 6), ("games", "Paper games", 5), ("work", "Work", 6), ("school", "School", 5)])
         self.assertEqual(index["version"], 1)
         self.assertGreater(index["rev"], 0)
         first = index["packs"][0]["items"][0]
-        self.assertEqual((first["name"], first["type"], first["w"], first["h"]), ("Isometric grid", "png", 1113, 1440))
+        self.assertEqual((first["name"], first["type"], first["w"], first["h"]), ("Guitar tab", "png", 1113, 1440))
         # the same packs GZreader's site has, file for file, tiles too (a Kindle moving to a hub downloads nothing again)
         with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "docs", "papers", "index.json")) as handle:
             site = json.load(handle)
@@ -2072,7 +2072,7 @@ class Papers(HubCase):
         state = self.call("/papers/data")[1]
         self.call("/papers/pack/remove", {"pack": state["packs"][0]["id"]})
         again = pictures.Library(self.hub.db, "papers")
-        self.assertEqual([pack["slug"] for pack in again.index()["packs"]], ["music", "games", "work", "school"])
+        self.assertEqual([pack["slug"] for pack in again.index()["packs"]], ["games", "work", "school"])
         # … and the stickers are as they were
         self.assertEqual(len(self.hub.stickers.index()["packs"]), 3)
 
@@ -2091,7 +2091,7 @@ class Papers(HubCase):
         self.assertNotIn("innerHTML", text)
         status, state = self.call("/papers/data")
         self.assertEqual([(pack["name"], pack["own"], len(pack["items"])) for pack in state["packs"]],
-                         [("Grids and guides", True, 7), ("Music", True, 6), ("Paper games", True, 5), ("Work", True, 6), ("School", True, 5)])
+                         [("Music", True, 6), ("Paper games", True, 5), ("Work", True, 6), ("School", True, 5)])
         self.assertEqual(state["missing"], [])
         self.assertEqual(state["limits"], {"packs": 40, "items": 60, "bytes": 700 * 1024, "side": 1440})
         # a picture for the page (a page's tile): only with the manager's session
@@ -2163,7 +2163,7 @@ class Papers(HubCase):
         state = self.call("/papers/move", {"picture": ids[1], "pack": first_pack})[1]
         self.assertEqual((state["packs"][0]["items"][-1]["name"], len(state["packs"][-1]["items"])), ("Hills", 1))
         state = self.call("/papers/remove", {"picture": ids[1]})[1]
-        self.assertEqual(len(state["packs"][0]["items"]), 7)
+        self.assertEqual(len(state["packs"][0]["items"]), 6)
         state = self.call("/papers/pack/rename", {"pack": pack, "name": "Family"})[1]
         self.assertEqual((state["packs"][-1]["name"], state["packs"][-1]["slug"]), ("Family", "our-family"))
         order = [one["id"] for one in state["packs"]]
@@ -2171,9 +2171,9 @@ class Papers(HubCase):
         self.assertEqual(state["packs"][0]["name"], "Family")
         # one of GZreader's removed: listed as missing, put back as it comes
         state = self.call("/papers/pack/remove", {"pack": first_pack})[1]
-        self.assertEqual(state["missing"], ["Grids and guides"])
+        self.assertEqual(state["missing"], ["Music"])
         state = self.call("/papers/restore", {})[1]
-        self.assertEqual((state["missing"], state["packs"][-1]["name"], len(state["packs"][-1]["items"])), ([], "Grids and guides", 7))
+        self.assertEqual((state["missing"], state["packs"][-1]["name"], len(state["packs"][-1]["items"])), ([], "Music", 6))
         # the hub's log has no file names
         self.assertNotIn("beach", "\n".join(self.hub.log_lines()) if hasattr(self.hub, "log_lines") else "")
 
@@ -2269,8 +2269,8 @@ class BuiltinPapers(HubCase):
     def test_gzreaders_own_papers_come_first_as_packs_with_sub_packs(self):
         index = self.index()
         head = [(p["slug"], p["name"], len(p["items"])) for p in index["packs"][:4]]
-        self.assertEqual(head, [("gzreader-paper", "Paper", 41), ("gzreader-planners", "Planners", 12), ("gzreader-health", "Health", 21), ("gzreader-money", "Money", 10)])
-        self.assertEqual(index["packs"][4]["slug"], "grids")  # (the site's packs after them)
+        self.assertEqual(head, [("gzreader-paper", "Paper", 44), ("gzreader-planners", "Planners", 12), ("gzreader-health", "Health", 21), ("gzreader-money", "Money", 10)])
+        self.assertEqual(index["packs"][4]["slug"], "music")  # (the site's packs after them)
         paper = index["packs"][0]
         self.assertEqual(paper["groups"], ["Lines", "Grids and dots", "Layouts", "Goals", "Reviews", "Lists"])
         graph = [item for item in paper["items"] if item["ref"] == "graph"][0]
@@ -2306,7 +2306,7 @@ class BuiltinPapers(HubCase):
         packs = {p["name"]: p for p in index["packs"]}
         self.assertEqual([(i["ref"], i["name"]) for i in packs["Mine"]["items"]], [("graph", "Squares")])
         self.assertNotIn("legal", [i["ref"] for i in packs["Paper"]["items"]])
-        self.assertEqual(len(packs["Paper"]["items"]), 39)
+        self.assertEqual(len(packs["Paper"]["items"]), 42)
         # Health removed, then put back as it comes with GZreader
         self.call("/papers/pack/remove", {"pack": health["id"]})
         state = self.call("/papers/data")[1]
@@ -2324,12 +2324,12 @@ class BuiltinPapers(HubCase):
                 library.remove_pack(pack["id"])
         db.run("DELETE FROM meta WHERE key = 'papers_builtin_seeded'")
         again = pictures.Library(db, "papers")
-        self.assertEqual([p["slug"] for p in again.packs()][:5], ["gzreader-paper", "gzreader-planners", "gzreader-health", "gzreader-money", "grids"])
+        self.assertEqual([p["slug"] for p in again.packs()][:5], ["gzreader-paper", "gzreader-planners", "gzreader-health", "gzreader-money", "music"])
         # once: removed again, they stay removed (Put GZreader's packs back offers them)
         for pack in again.packs()[:4]:
             again.remove_pack(pack["id"])
         third = pictures.Library(db, "papers")
-        self.assertEqual(third.packs()[0]["slug"], "grids")
+        self.assertEqual(third.packs()[0]["slug"], "music")
         self.assertEqual(third.state()["missing"][:4], ["Paper", "Planners", "Health", "Money"])
         # the wallpapers have none
         self.assertFalse(any(p["origin"] == "gzreader-builtin" for p in self.hub.wallpapers.packs()))

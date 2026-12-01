@@ -41,8 +41,8 @@ for name in sorted(os.listdir(os.path.join(OUT, "files"))):
         files[name] = fh.read()
 
 check(index.get("version") == 1 and [(p["slug"], len(p["items"])) for p in index["packs"]]
-      == [("grids", 7), ("music", 6), ("games", 5), ("work", 6), ("school", 5)],
-      "the packs: Grids and guides 7, Music 6, Paper games 5, Work 6, School 5")
+      == [("music", 6), ("games", 5), ("work", 6), ("school", 5)],
+      "the packs: Music 6, Paper games 5, Work 6, School 5 (Grids and guides is gone: three of its pages are in GZreader's Paper)")
 wrong = [n for n, d in files.items() if hashlib.sha256(d).hexdigest()[:16] + ".png" != n]
 check(not wrong, "every file is named by its SHA-256's first 16 hex digits, as a Kindle checks it (%s)" % " ".join(wrong))
 ok, listed, big = True, set(), []
