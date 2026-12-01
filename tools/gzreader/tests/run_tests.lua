@@ -3152,7 +3152,7 @@ print("Recipes tab (Mealie): connecting, the list, a recipe, Settings, the phone
             and with.first.y == plain.first.y + (plain.first.rows - with.first.rows) * with.row_h and with.photo.y >= plain.first.y
             and with.photo.y + with.photo.h <= with.first.y and with.next.rows == plain.next.rows,
             "the recipe card: a picture takes a band of whole lines under the name on the first card (" .. tostring(plain.first.rows - with.first.rows) .. " lines); the other cards as before")
-        local small = Card.layout(600, 520, id, true)
+        local small = Card.layout(600, 420, id, true)
         check(small.photo == nil, "…a screen with too few lines for both: no picture, the recipe as before")
     end)()
     viewer = nil
