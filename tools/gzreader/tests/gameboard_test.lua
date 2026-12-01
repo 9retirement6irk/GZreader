@@ -1430,5 +1430,18 @@ do
     B.flashcardDecks = was
 end
 
+print("== a game's page asks for its own refresh when it opens")
+do
+    -- (opened from a menu, only where the menu was got refreshed: the rest of the page
+    -- showed what was under it until something was tapped)
+    for _i, name in ipairs({ "puzzle", "gameboard", "daily", "bingo", "mancala", "mosaic", "wordtiles" }) do
+        local f = assert(io.open(PLUGIN .. "/gzreader_" .. name .. "screen.lua", "rb"))
+        local src = f:read("*a")
+        f:close()
+        check(src:find('UIManager:show(self, "full")', 1, true) ~= nil and src:find("UIManager:show(self)\n", 1, true) == nil,
+            "gzreader_" .. name .. "screen.lua: shown with a refresh of the whole screen")
+    end
+end
+
 print(string.format("game board: %d passed, %d failed", pass, fail))
 os.exit(fail == 0 and 0 or 1)

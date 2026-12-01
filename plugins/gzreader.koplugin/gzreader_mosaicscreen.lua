@@ -629,7 +629,8 @@ function Screen_.show(plugin, opts)
     if Screen_.instance and not Screen_.instance.closed then return Screen_.instance end
     local self = pageClass():new{ plugin = plugin, on_close = opts and opts.on_close }
     Screen_.instance = self
-    UIManager:show(self)
+    -- (its own refresh of the whole screen: a menu closing over it refreshes only where the menu was)
+    UIManager:show(self, "full")
     require("gzreader_log").info("game board: mosaic opened")
     return self
 end
