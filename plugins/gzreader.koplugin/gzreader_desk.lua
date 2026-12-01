@@ -662,7 +662,7 @@ function Page:paintClock(bb, x, y, w, h, _t)
     local small = half ~= "" and TextWidget:new{ text = half, face = face(11), bold = true } or nil
     local small_w = small and (small:getSize().w + S(4)) or 0
     local big
-    for _i, size in ipairs({ 30, 26, 22, 19, 16, 13 }) do
+    for _i, size in ipairs({ 48, 40, 34, 30, 26, 22, 19, 16, 13 }) do
         if big then big:free() end
         big = TextWidget:new{ text = figures, face = face(size), bold = true }
         local sz = big:getSize()
