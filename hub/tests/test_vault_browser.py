@@ -479,6 +479,8 @@ def main():
               and form.locator('[name="key"]').get_attribute("required") is not None, "AI (Claude): a key, and a model that may be left empty; no address")
         form.locator('[name="key"]').fill("CLAUDE-KEY-0001")
         form.get_by_text("Save", exact=True).click()
+        # (sealed in the page first: waited for like the other saves, not the row's 30 s, which a busy machine can miss)
+        notice("AI (Claude) saved for will")
         line = page.locator('[data-view="%d"] [data-item="ai_claude"]' % me)
         line.wait_for()
         opened = page.evaluate(DEVICE_JS, [private, public, vault_of(mine["token"])])
