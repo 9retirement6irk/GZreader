@@ -16131,8 +16131,8 @@ print("Calendar tab")
         local inside, apart = true, true
         for a, p in pairs(L) do
             if p.x < 12 or p.y < 12 or p.x + p.w > 588 or p.y + p.h > 688 or p.w < 60 or p.h < 40 then inside = false end
-            for other, q in pairs(L) do
-                if a ~= other and p.x < q.x + q.w and q.x < p.x + p.w and p.y < q.y + q.h and q.y < p.y + p.h then apart = false end
+            for beside, q in pairs(L) do
+                if a ~= beside and p.x < q.x + q.w and q.x < p.x + p.w and p.y < q.y + q.h and q.y < p.y + p.h then apart = false end
             end
         end
         check(places == 13 and inside and apart, "the desk's 13 things each have a place on it, none over another, a margin all round")
