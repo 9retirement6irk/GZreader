@@ -11,7 +11,7 @@ import sqlite3
 import threading
 import time
 
-SCHEMA = 9
+SCHEMA = 10
 
 TABLES = """
 CREATE TABLE IF NOT EXISTS users (
@@ -195,6 +195,33 @@ CREATE TABLE IF NOT EXISTS device_nonces (
     at INTEGER NOT NULL,
     PRIMARY KEY (device_id, nonce)
 );
+-- small facts of the hub itself, by name (the sticker library's version, …)
+CREATE TABLE IF NOT EXISTS meta (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+-- the sticker packs every device of the hub has (gzhub/stickers.py); a sticker's picture is kept here whole
+CREATE TABLE IF NOT EXISTS sticker_packs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    slug TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL,
+    tint TEXT NOT NULL,
+    edge TEXT NOT NULL,
+    pos INTEGER NOT NULL,
+    origin TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS stickers (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    pack_id INTEGER NOT NULL REFERENCES sticker_packs(id) ON DELETE CASCADE,
+    pos INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    type TEXT NOT NULL,
+    w INTEGER NOT NULL,
+    h INTEGER NOT NULL,
+    file TEXT NOT NULL,
+    data BLOB NOT NULL
+);
+CREATE INDEX IF NOT EXISTS stickers_by_file ON stickers (file);
 """
 
 

@@ -16,6 +16,7 @@ Images: `ghcr.io/<owner>/gzreader-hub:latest` from main and a release's name wit
 - `gzhub/db.py`: the SQLite database.
 - `gzhub/pages.py`: the portal's HTML.
 - `gzhub/config.py`: settings from the environment.
+- `gzhub/stickers.py`: the sticker library (the Stickers page, `static/stickers.js`); `gzhub/sticker_packs/`: GZreader's own packs, written by `tools/gzreader/make_stickers.py` (the same files as `docs/stickers/`).
 - `tests/test_hub.py`: everything end to end, with a stand-in identity provider.
 - `Dockerfile`, `compose.example.yml`.
 
@@ -52,6 +53,15 @@ JSON over HTTPS, under the hub's address.
 A person has one library: saving a `grimmory` sign-in removes their `bookorbit` one and the other way round (`ONE_OF` in `server.py`), from the page and from a device alike; for a device the other kind counts as `have`.
 
 `POST /api/v1/vault/item` (a device's token) `{service, label, sealed, replace?}` → `{rev}`: a device that holds its person's key sends one of its own sign-ins, sealed like any item. `409 no_key` before it has been handed the key; `409 have` when the hub already keeps one for that service and `replace` isn't `true`.
+
+## Stickers
+
+Every device of the hub has the hub's sticker packs. `checkin` answers `stickers: {rev}`; a device whose own number differs reads the library, shaped as GZreader's site serves its packs (`docs/stickers/`):
+
+- `GET /api/v1/stickers/index.json` (the device) → `{version: 1, rev, packs: [{slug, name, tint, edge, items: [{id, name, type, w, h}]}]}`. `type` is `svg` or `png`; `w` and `h` are the sticker's size on a page at 1x (the longer side 72); `id` is the first 16 hex digits of the file's SHA-256.
+- `GET /api/v1/stickers/files/<id>.<type>` (the device) → the picture. A device keeps it only when its SHA-256 starts with `<id>`.
+
+The portal's side (managers only; JSON with `X-CSRF-Token`, each answering the library as `GET /stickers/data` gives it): `POST /stickers/pack/add {name}`, `/pack/rename {pack, name}`, `/pack/remove {pack}`, `/pack/order {packs: [ids]}`, `/stickers/order {pack, stickers: [ids]}`, `/stickers/rename {sticker, name}`, `/stickers/remove {sticker}`, `/stickers/move {sticker, pack}`, `/stickers/restore {}`, and `POST /stickers/upload?pack=<id>&file=<name>` with the file as the body. A refusal is `400 {error: "refused", why}`. Uploads are checked (`stickers.inspect`): a PNG by its header; an SVG as XML without a DOCTYPE, scripts, event handlers, animation, foreign content or links out. Pictures are in the database (`stickers.data`), and served with `default-src 'none'`.
 
 ## Shared state: what a person's devices keep the same
 

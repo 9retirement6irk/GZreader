@@ -120,11 +120,25 @@ Each device brings its changes when it checks in and takes the others'. If you p
 
 People on the same hub can play [Bingo, Mancala and Word Tiles](Game-Board#playing-with-people-on-your-hub) together, each on their own device. The game's rules are on the devices; the hub keeps who's playing, the moves in order, and the luck: it shuffles and draws Bingo's balls and Word Tiles' tiles, so no device knows them in advance, and nobody's device is told anyone else's tiles. Finished games drop off the list after a while.
 
+## Stickers: the packs every Kindle has
+
+Managers have a **Stickers** page (the tab at the top). It shows the Kindle's own [Stickers window](Notes): a sheet with a tab for each sticker pack, to edit. Every Kindle joined to the hub has exactly these packs. A Kindle fetches them by itself when it next checks in after a change (about every half hour with Wi‑Fi on, or **Check now** on the Stickers window's **+ Packs** tab), and doesn't download packs by hand any more.
+
+- **GZreader's own packs** (Whimsy, Neon dream, Planner) are put in when the hub first starts. After that they're packs like any other: change them or remove them. If you remove one, **Put GZreader's packs back** adds it again as it comes.
+- **+ New pack** makes a pack; **Rename pack** and **Remove pack** are on its sheet.
+- **Upload stickers…** adds SVG or PNG files to the pack shown (or drop the files on the sheet). A PNG can be up to 1 MB and an SVG up to 512 kB. A sticker is named from its file; click a name to change it. The hub refuses an SVG with scripts, animation, a DOCTYPE or links to other files.
+- **Reorder** by dragging a sticker with the mouse to another place. Drag a sticker onto another pack's tab to move it there. Drag a tab to change the packs' order.
+- The cross on a sticker removes it.
+- **Kid Pix** has a tab that can't be changed. Those stickers aren't on the hub: a Kindle gets them from its Memos server, and only when that Memos has them (the Memos fork).
+
+A hub keeps up to 40 packs of up to 200 stickers each. On a Kindle the packs show in colour on colour screens; SVGs are drawn by KOReader's SVG reader, which knows shapes, paths and gradients but not text or filters, so a fancy SVG may look different there (a PNG always looks the same).
+
 ## What the hub keeps
 
 - Accounts (a password only as a hash) and the household.
 - Each device's name, model, version, battery, last check-in, and which services it's connected to (never a password or token).
 - Sign-ins and your own feeds, only locked: the hub can't open them.
 - Each person's game board and paper settings, and the games people are playing together.
+- The sticker packs and their pictures.
 
 Back up the `/data` folder.

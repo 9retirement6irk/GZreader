@@ -22321,6 +22321,113 @@ print("The device hub: joining with a code, checking in, the name and the update
         package.loaded["apps/reader/readerui"], UI.scheduled, Hub.vault_timer = keep.reader, keep.sched, keep.timer
     end)()
 
+    -- the hub's sticker packs (its Stickers page): this device's packs are the hub's, fetched when a check-in says they changed
+    ;(function()
+        local Stickers = require("gzreader_stickers")
+        local lfs = require("libs/libkoreader-lfs")
+        -- (the check-ins above fetched the hub's packs already: as a device that has just joined)
+        os.execute("rm -rf '" .. Stickers.packDir() .. "'")
+        Stickers._installed, Stickers._packs = nil, nil
+        plugin.store.hub.stickers_rev = nil
+        local function checkIn() local r; Hub.checkin(plugin, { force = true }, function(o) r = o end); return r end
+        local function edit(where, what)
+            return portal("-H 'X-CSRF-Token: " .. csrf() .. "' -H 'Content-Type: application/json' -d '" .. what .. "' " .. SERVER .. where)
+        end
+        local function packNames()
+            local out = {}
+            for _i, c in ipairs(Stickers.packs()) do out[#out + 1] = c.name .. ":" .. #c.items end
+            return table.concat(out, ",")
+        end
+        local syncs, real_sync = 0, Stickers.syncFrom
+        Stickers.syncFrom = function(...) syncs = syncs + 1; return real_sync(...) end
+        check(Stickers.fromHub(plugin) and #Stickers.packs() == 0 and plugin.store.hub.stickers_rev == nil, "stickers: joined to a hub, its packs are this device's (none fetched yet)")
+        local okc = checkIn()
+        local state = json.decode(portal(SERVER .. "/stickers/data"))
+        check(okc and syncs == 1 and packNames() == "Whimsy:21,Neon dream:15,Planner:17" and plugin.store.hub.stickers_rev == state.rev
+            and Stickers.have(Stickers.packs()[1]) == 21 and Stickers.packs()[1].tint[1] == 0xFF,
+            "stickers: a check-in says the hub's packs aren't the ones here: fetched in the background (GZreader's three, which a new hub starts with)")
+        checkIn()
+        check(syncs == 1, "…the next check-in, nothing changed at the hub: nothing fetched")
+        -- the manager edits: a pack made, an SVG and a PNG uploaded, Whimsy's order changed, a sticker and a pack removed
+        local made = json.decode(edit("/stickers/pack/add", '{"name":"Our family"}')).made
+        local sf = io.open(WORK .. "/card.svg", "wb")
+        sf:write('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50"><rect width="100" height="50" fill="#2f9e5b"/></svg>'); sf:close()
+        os.execute("python3 -I -c \"import struct,zlib,sys\nc=lambda k,d: struct.pack('>I',len(d))+k+d+struct.pack('>I',zlib.crc32(k+d)&0xFFFFFFFF)\n"
+            .. "open(sys.argv[1],'wb').write(b'\\x89PNG\\r\\n\\x1a\\n'+c(b'IHDR',struct.pack('>IIBBBBB',20,40,8,6,0,0,0))+c(b'IDAT',zlib.compress(b''.join(b'\\x00'+b'\\x10\\x20\\x30\\xff'*20 for _ in range(40))))+c(b'IEND',b''))\" '"
+            .. WORK .. "/dot.png'")
+        local function upload(file)
+            return portal("-H 'X-CSRF-Token: " .. csrf() .. "' -H 'Content-Type: application/octet-stream' --data-binary '@" .. WORK .. "/" .. file .. "' '"
+                .. SERVER .. "/stickers/upload?pack=" .. made .. "&file=" .. file .. "'")
+        end
+        upload("card.svg")
+        state = json.decode(upload("dot.png"))
+        local whimsy_ids, sun_id = {}, nil
+        for i, it in ipairs(state.packs[1].items) do
+            whimsy_ids[i] = it.id
+            if it.name == "Sun" then sun_id = it.id end
+        end
+        whimsy_ids[1], whimsy_ids[3] = whimsy_ids[3], whimsy_ids[1]
+        edit("/stickers/order", '{"pack":' .. state.packs[1].id .. ',"stickers":[' .. table.concat(whimsy_ids, ",") .. "]}")
+        edit("/stickers/remove", '{"sticker":' .. sun_id .. "}")
+        local sun_file = state.packs[1].items[2].file
+        state = json.decode(edit("/stickers/pack/remove", '{"pack":' .. state.packs[2].id .. "}"))
+        check(#Stickers.packs() == 3 and syncs == 1, "stickers: changed at the hub: nothing here until the device checks in")
+        checkIn()
+        local packs = Stickers.packs()
+        local ours = packs[3] or { items = {} }
+        local svg_ok, png_ok = false, false
+        if ours.items[1] and ours.items[2] then
+            local fh = io.open(ours.items[1].pack_path, "rb"); svg_ok = fh ~= nil and fh:read("*a"):find("#2f9e5b", 1, true) ~= nil; if fh then fh:close() end
+            fh = io.open(ours.items[2].pack_path, "rb"); png_ok = fh ~= nil and fh:read(8) == "\137PNG\r\n\26\n"; if fh then fh:close() end
+        end
+        local files = 0
+        for name in lfs.dir(Stickers.packDir() .. "/files") do if name:match("%.svg$") or name:match("%.png$") then files = files + 1 end end
+        check(syncs == 2 and packNames() == "Whimsy:20,Planner:17,Our family:2" and plugin.store.hub.stickers_rev == state.rev
+            and packs[1].items[1].name == "Cloud" and packs[1].items[2].name == "Rainbow",
+            "stickers: the next check-in: the hub's packs as the manager left them (a new pack, Whimsy reordered and one sticker fewer, Neon dream gone)")
+        check(ours.slug == "gz-our-family" and ours.items[1] and ours.items[1].name == "Card" and ours.items[1].type == "svg" and ours.items[1].w == 72 and ours.items[1].h == 36
+            and ours.items[2].name == "Dot" and ours.items[2].type == "png" and ours.items[2].w == 36 and ours.items[2].h == 72 and svg_ok and png_ok,
+            "…the uploaded SVG and PNG are on the device, named from their files, sized for the page")
+        check(files == 20 + 17 + 2 and lfs.attributes(Stickers.packDir() .. "/files/" .. sun_file, "mode") == nil,
+            "…and the pictures of what was removed are gone from the device (" .. files .. " kept)")
+        -- a picture that isn't what the hub's list says is never kept; the packs stay as they were
+        local good_fetch = Stickers.hubFetcher(plugin)
+        local got_list, list_err = Stickers.fetchPacks(good_fetch)
+        local wrong_ok, bad_err = Stickers.syncFrom(function(what, max)
+            if what == "index.json" then
+                return 200, '{"version":1,"rev":99,"packs":[{"slug":"x","name":"X","items":[{"id":"00000000000000ff","name":"a","type":"svg","w":72,"h":72}]}]}', false
+            end
+            return good_fetch("files/" .. ours.items[1].id .. ".svg", max)
+        end)
+        check(got_list and list_err == nil and got_list.rev == state.rev and wrong_ok == false and bad_err == "not_the_file" and packNames() == "Whimsy:20,Planner:17,Our family:2",
+            "stickers: a list naming a picture that isn't the one that comes: nothing of it kept, the packs as before")
+        -- the hub not reached: the packs stay, and it's tried again at the next check-in
+        local hst = plugin.store.hub
+        local real_server = hst.server
+        hst.stickers_rev = 0
+        hst.server = "http://127.0.0.1:1"
+        local told_ok, told_err
+        Stickers.syncHub(plugin, function(o, why_not) told_ok, told_err = o, why_not end)
+        hst.server = real_server
+        check(told_ok == false and told_err == "unreachable" and hst.stickers_rev == 0 and packNames() == "Whimsy:20,Planner:17,Our family:2",
+            "stickers: the hub not reached: the packs here stay; the version isn't taken as fetched")
+        checkIn()
+        check(hst.stickers_rev == state.rev, "…and the next check-in fetches again")
+        -- the window on a hub's device: the hub's packs, nothing to download or remove
+        local gsrc = io.open(PLUGIN .. "/gzreader_stickergrid.lua"):read("*a")
+        check(gsrc:find('if Stickers.fromHub(self.plugin) then return end -- (the hub\'s packs: nothing to look up at GZreader\'s site)', 1, true) ~= nil
+            and gsrc:find('for _i, p in ipairs(Stickers.installed().packs) do row(p, count(p), {}) end', 1, true) ~= nil
+            and gsrc:find('button(_("Check now"), self.check_now)', 1, true) ~= nil
+            and gsrc:find('if Stickers.fromHub(self.plugin) then return _("Your sticker packs come from your hub") end', 1, true) ~= nil,
+            "the Stickers window on a hub's device: + Packs lists the hub's packs with Check now, no Download or Remove")
+        local dl = hubLog()
+        check(dl:find("stickers: the hub's packs, 3 packs", 1, true) ~= nil and not dl:find(hst.token, 1, true) and not dl:find("Our family", 1, true),
+            "the device's log says the hub's packs were fetched: no token, no pack names")
+        Stickers.syncFrom = real_sync
+        os.execute("rm -rf '" .. Stickers.packDir() .. "'")
+        Stickers._installed, Stickers._packs = nil, nil
+    end)()
+
     -- taken out at the hub: the device notices and forgets it
     act(hs.id, "remove")
     Hub.checkin(plugin, { force = true }, function(o, w) done, why = o, w end)

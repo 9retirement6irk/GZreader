@@ -8,7 +8,8 @@ as GZreader's site serves them, for Kindles to download (the Stickers window's
 writes docs/stickers/index.json (the packs: names, tab colours, each sticker's
 id, name and size) and docs/stickers/files/<id>.svg, where <id> is the first
 16 hex digits of the file's SHA-256 (a Kindle keeps a file only when that
-matches). All drawings are GZreader's own. KOReader draws SVGs with nanosvg:
+matches). The same files go to hub/gzhub/sticker_packs: a device hub starts
+its own sticker library from them (hub/gzhub/stickers.py). All drawings are GZreader's own. KOReader draws SVGs with nanosvg:
 shapes, paths and gradients only (no text, no filters, no <use>), so every
 sticker is made of those. Each has a white edge round it, as a die-cut sticker.
 """
@@ -18,7 +19,8 @@ import math
 import os
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-OUTS = [os.path.join(ROOT, "docs", "stickers")]
+# (the site's copy, for Kindles without a hub; the hub image's copy, which a hub starts its own library from)
+OUTS = [os.path.join(ROOT, "docs", "stickers"), os.path.join(ROOT, "hub", "gzhub", "sticker_packs")]
 
 INK = "#2b2140"
 EDGE = 9  # the white die-cut edge's width (each side: half of it)
