@@ -380,7 +380,8 @@ local function toolAt(id)
         if b.tool.id == id then return { b.rect.x + (d.ox or 0) + math.floor(b.rect.w / 2), b.rect.y + (d.oy or 0) + math.floor(b.rect.h / 2) } end
     end
 end
-local function penTool(E, id) local p = toolAt(id); if p then E.penTap(p) end; return p ~= nil end
+-- (a tool chosen with a finger: the emulated Colorsoft's pen taps don't reach the toolbar)
+local function penTool(E, id) local p = toolAt(id); if p then E.tap(p) end; return p ~= nil end
 -- a wave across the page at fy, from fx0 to fx1: pressure and tilt from functions of 0..1
 local function wave(fy, fx0, fx1, press, tilt)
     local pts = {}
@@ -408,10 +409,10 @@ chapter("drawing", "Drawing", "Write and draw with the Scribe's pen", function()
     end, 3)
     step(function() local l = find("gz_paperlist"); if l then l:pick(l:chosenIndex()) end end, 8)
     caption("The pen: press lightly for a thin line, harder for a thicker one")
-    step(function(E) E.pen(wave(0.30, 0.18, 0.82, function(f) return 300 + math.floor(3800 * f) end), 1.2) end, 4)
+    step(function(E) E.pen(wave(0.30, 0.18, 0.82, function(f) return 120 + math.floor(3975 * f * f) end), 1.2) end, 4)
     hold(2)
     caption("Tilt the pen over and it draws wider, like a pencil on its side")
-    step(function(E) E.pen(wave(0.40, 0.18, 0.82, function() return 2200 end, function(f) return math.floor(60 * f) end), 1.2) end, 4)
+    step(function(E) E.pen(wave(0.40, 0.18, 0.82, function() return 2600 end, function(f) return math.floor(75 * f) end), 1.2) end, 4)
     hold(2)
     caption("Writing tools: pen, fountain pen, marker and pencil")
     step(function(E) penTool(E, "pen") end, 3)
@@ -447,9 +448,9 @@ chapter("drawing", "Drawing", "Write and draw with the Scribe's pen", function()
     hold(2)
     caption("Turn the pen over to erase, or use the lasso to move, copy or tidy what you wrote")
     step(function(E) E.pen({ pt(0.5, 0.47), pt(0.55, 0.53), pt(0.6, 0.47), pt(0.65, 0.53) }, 0.6, true) end, 4)
-    step(function(E) penTool(E, "lasso") end, 3)
+    step(function(E) penTool(E, "lasso") end, 6)
     hold(3)
-    step(function() closeAbove() end, 5)
+    step(function() closeAbove() end, 6)
 end)
 
 chapter("journal", "Journal", "A prompt a day, typed or written", function()
