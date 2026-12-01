@@ -764,7 +764,7 @@ local function buildGrimmoryPage(ctx)
         after = nil
         if way == "device" and Setup then
             local tabs = Setup.apply(g, sel)
-            -- the Navbar Tabs page later in the guide: its ticks follow (Notes, Calendar, Music)
+            -- the Tabs page later in the guide: its ticks follow (Notes, Calendar, Music, House, Recipes)
             local tabs_page = how and how.tabs_page
             if type(tabs_page) == "table" and type(tabs_page.choices) == "table" then
                 for _i, choice in ipairs(tabs_page.choices) do
@@ -976,60 +976,66 @@ function M.build_install_pages(ctx)
             end,
         },
 
-        -- 3. Navbar Tabs (INTERACTIVE — checkbox)
-        {
-            title          = _("Navbar Tabs"),
-            description    = _("Choose which tabs appear in your navigation bar.\nYou can rearrange or adjust these anytime in Settings."),
-            choice_type    = "checkbox",
-            -- the bar holds 7: leave room for tabs on but not listed here (Downloads, Grimmory)
-            max_selections = (function()
-                local listed = { home = true, continue = true, ct_notes = true, ct_calendar = true, ct_music = true, ct_audiobooks = true, history = true, favorites = true,
-                    collections = true, authors = true, series = true, to_be_read = true, search = true, stats = true }
-                local others = 0
-                local order = type(config.navbar) == "table" and config.navbar.tab_order
-                for _i, id in ipairs(type(order) == "table" and order or {}) do
-                    if not listed[id] and show_tabs[id] == true then others = others + 1 end
-                end
-                return math.max(1, 7 - others)
-            end)(),
-            choices        = gz_compact({
-                { id = "home",        text = _("Home"),        checked = show_tabs["home"]        ~= false },
-                { id = "continue",    text = _("Continue"),    checked = show_tabs["continue"]    == true },
-                -- GZreader: Notes (Memos) and Calendar are on by default; Favorites is off but still offered
-                { id = "ct_notes",    text = _("Notes (Memos)"), checked = show_tabs["ct_notes"]  ~= false },
-                { id = "ct_calendar", text = _("Calendar"),    checked = show_tabs["ct_calendar"] ~= false },
-                -- GZreader: Music (Plex), off by default; Kindles with audio only
-                gz_audio() and { id = "ct_music", text = _("Music (Plex)"), checked = show_tabs["ct_music"] == true } or false,
-                -- GZreader: the Catalog's Audiobooks page as a tab of its own, off by default
-                gz_audio() and { id = "ct_audiobooks", text = _("Audiobooks"), checked = show_tabs["ct_audiobooks"] == true } or false,
-                { id = "history",     text = _("History"),     checked = show_tabs["history"]     == true },
-                { id = "favorites",   text = _("Favorites"),   checked = show_tabs["favorites"]   == true },
-                { id = "collections", text = _("Collections"), checked = show_tabs["collections"] == true },
-                { id = "authors",     text = _("Authors"),     checked = show_tabs["authors"]     == true },
-                { id = "series",      text = _("Series"),      checked = show_tabs["series"]      == true },
-                { id = "to_be_read",  text = _("To Be Read"),  checked = show_tabs["to_be_read"]  == true },
-                { id = "search",      text = _("Search"),      checked = show_tabs["search"]      == true },
-                { id = "stats",       text = _("Stats"),       checked = show_tabs["stats"]       == true },
-            }),
-            on_apply = function(sel)
-                if type(config.navbar) ~= "table" then config.navbar = {} end
-                if type(config.navbar.show_tabs) ~= "table" then config.navbar.show_tabs = {} end
-                local tabs = { "home", "continue", "ct_notes", "ct_calendar", "ct_music", "ct_audiobooks", "history", "favorites", "collections",
-                               "authors", "series", "to_be_read", "search", "stats" }
-                for _i, id in ipairs(tabs) do
-                    config.navbar.show_tabs[id] = sel[id] == true
-                end
-                -- a tab turned on here must be in the tab list to show
-                if type(config.navbar.tab_order) == "table" then
-                    local listed = {}
-                    for _i, id in ipairs(config.navbar.tab_order) do listed[id] = true end
-                    for _i, id in ipairs(tabs) do
-                        if sel[id] == true and not listed[id] then table.insert(config.navbar.tab_order, id) end
+        -- 3. Tabs (INTERACTIVE — checkbox). GZreader: every tab there is, as a grid of
+        -- tiles with the tabs' own icons (the owner, 2026-12-01: Downloads, the Catalog,
+        -- House and Recipes weren't on the list); `gz_tabs_page` marks it for the pages
+        -- before it (the services ticked tick their tabs here).
+        (function()
+            -- { id, label, icon (an icon name, as the tab bar's), on unless turned off }
+            local TABS = gz_compact({
+                { "home",          _("Home"),        "home",            true },
+                { "books",         _("Downloads"),   "tab_downloaded",  true },
+                { "ct_grimmory",   _("Catalog"),     "library",         true },
+                { "ct_notes",      _("Notes"),       "notes",           true },
+                { "ct_calendar",   _("Calendar"),    "tab_calendar",    true },
+                { "ct_house",      _("House"),       "tab_house" },
+                { "ct_recipes",    _("Recipes"),     "tab_recipes" },
+                -- (Kindles with audio only)
+                gz_audio() and { "ct_music", _("Music"), "tab_music" } or false,
+                gz_audio() and { "ct_audiobooks", _("Audiobooks"), "tab_audiobooks" } or false,
+                { "continue",      _("Continue"),    "tab_continue" },
+                { "history",       _("History"),     "tab_history" },
+                { "favorites",     _("Favorites"),   "tab_favorites" },
+                { "collections",   _("Collections"), "tab_collections" },
+                { "authors",       _("Authors"),     "tab_authors" },
+                { "series",        _("Series"),      "tab_series" },
+                { "to_be_read",    _("To Be Read"),  "tab_to_be_read" },
+                { "search",        _("Search"),      "appbar.search" },
+                { "stats",         _("Stats"),       "tab_stats" },
+            })
+            local choices, ids = {}, {}
+            for _i, t in ipairs(TABS) do
+                local on = show_tabs[t[1]]
+                if t[4] then on = on ~= false else on = on == true end
+                choices[#choices + 1] = { id = t[1], text = t[2], icon = t[3], checked = on }
+                ids[#ids + 1] = t[1]
+            end
+            return {
+                title          = _("Tabs"),
+                description    = _("Tap the tabs you want along the bottom, seven at most. Change them anytime in Settings → Home and tabs → Tab bar."),
+                choice_type    = "checkbox",
+                choice_layout  = "icons",
+                gz_tabs_page   = true,
+                max_selections = 7, -- the bar holds 7, and every tab is on this page
+                choices        = choices,
+                on_apply = function(sel)
+                    if type(config.navbar) ~= "table" then config.navbar = {} end
+                    if type(config.navbar.show_tabs) ~= "table" then config.navbar.show_tabs = {} end
+                    for _i, id in ipairs(ids) do
+                        config.navbar.show_tabs[id] = sel[id] == true
                     end
-                end
-                save_and_apply("navbar")
-            end,
-        },
+                    -- a tab turned on here must be in the tab list to show
+                    if type(config.navbar.tab_order) == "table" then
+                        local listed = {}
+                        for _i, id in ipairs(config.navbar.tab_order) do listed[id] = true end
+                        for _i, id in ipairs(ids) do
+                            if sel[id] == true and not listed[id] then table.insert(config.navbar.tab_order, id) end
+                        end
+                    end
+                    save_and_apply("navbar")
+                end,
+            }
+        end)(),
 
         -- 4. GZreader: keyboard (static) / 5-way / touch
         dpad and {
@@ -1240,10 +1246,10 @@ function M.build_install_pages(ctx)
             end
             pcall(grimmory_page.fill_sync)
         end
-        -- (set up on this device: the Navbar Tabs page's ticks follow the services ticked;
+        -- (set up on this device: the Tabs page's ticks follow the services ticked;
         -- what was chosen, the QR code or the list of services, comes when the guide ends)
         for _i, page in ipairs(pages) do
-            if page.title == _("Navbar Tabs") then grimmory_page.tabs_page = page end
+            if page.gz_tabs_page then grimmory_page.tabs_page = page end
             if page.finale and type(grimmory_page.finish) == "function" then
                 local apply = page.on_apply
                 page.on_apply = function(...)

@@ -24,6 +24,8 @@ A setup guide asks how you'd like to set up:
 - **On this device**: tick the services you use, then sign in to each one.
 - **Skip for now**: you can connect everything later in Settings → Accounts and services.
 
+The guide's **Tabs** page shows every tab as a tile with its icon (Home, Downloads, Catalog, Notes, Calendar, House, Recipes, Music and more): tap the ones you want along the bottom, seven at most.
+
 You can open the phone page any time from the quick panel → **Send books**. More: [Setup page and connections](Setup-Page-and-Connections).
 
 A Kindle 2 or DX has no Wi‑Fi, so it's set up from a computer: [Sync with a computer](Sync-with-a-Computer).

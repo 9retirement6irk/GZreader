@@ -33,9 +33,9 @@ local function mod(name)
     return ok and type(m) == "table" and m or nil
 end
 
---- The services: id, name, what it gives, the tab it has (`tab`: listed on
---- the guide's Navbar Tabs page; `setTab`: switched here), whether this
---- device has it, whether it's connected, and its connect-by-typing window.
+--- The services: id, name, what it gives, the tab it has (`tab`: one of the
+--- guide's Tabs page's), whether this device has it, whether it's connected,
+--- and its connect-by-typing window.
 Setup.SERVICES = {
     { id = "grimmory", name = "Grimmory", what = _("books, audiobooks, sync"), books = true,
         connected = function(p) return p.api:isPaired() and (type(p.backend) ~= "function" or p:backend() ~= "bookorbit") end,
@@ -50,16 +50,14 @@ Setup.SERVICES = {
     { id = "memos", name = "Memos", what = _("notes, drawings, journal"), tab = "ct_notes",
         connected = function(p) return type(p.store.memos) == "table" and p.store.memos.token ~= nil end,
         connect = function(p) require("gzreader_notes").typeConnect(p) end },
-    { id = "house", name = "Home Assistant", what = _("the House tab"),
-        setTab = function(on) require("gzreader_house").setTabShown(on) end,
+    { id = "house", name = "Home Assistant", what = _("the House tab"), tab = "ct_house",
         connected = function(p) return require("gzreader_house").client(p):isConnected() end,
         connect = function(p) require("gzreader_house").typeConnect(p) end },
     { id = "immich", name = "Immich", what = _("photos for the sleep screen and wallpaper"),
         connected = function(p) return require("gzreader_immich").client(p):isConnected() end,
         connect = function(p) require("gzreader_immichsettings").typeConnect(p) end },
-    { id = "mealie", name = "Mealie", what = _("the Recipes tab"),
+    { id = "mealie", name = "Mealie", what = _("the Recipes tab"), tab = "ct_recipes",
         available = function() return mod("gzreader_recipes") ~= nil end,
-        setTab = function(on) require("gzreader_recipes").setTabShown(on) end,
         connected = function(p) return require("gzreader_recipes").client(p):isConnected() end,
         connect = function(p) require("gzreader_recipes").typeConnect(p) end },
     { id = "calendar", name = _("Calendar"), what = _("CalDAV calendars and tasks"), tab = "ct_calendar",
@@ -128,9 +126,8 @@ function Setup.ticked(sel)
 end
 
 --- The guide's answer: the book server and which services to set up are
---- remembered; tabs that aren't on the guide's Navbar Tabs page (House,
---- Recipes) are switched on or off here. Returns, for the Navbar Tabs
---- page, { [tab id] = on } for the tabs it lists.
+--- remembered. Returns, for the guide's Tabs page, { [tab id] = on } for
+--- the services' tabs (Notes, Calendar, Music, House, Recipes).
 function Setup.apply(plugin, sel)
     local store = plugin.store
     store.book_source = Setup.bookSource(sel)
@@ -140,7 +137,6 @@ function Setup.apply(plugin, sel)
     for _i, s in ipairs(Setup.available()) do
         local on = sel[s.id] == true
         if s.tab then tabs[s.tab] = on end
-        if s.setTab then pcall(s.setTab, on) end
     end
     pcall(function() require("gzreader_log").info("setup on this device:", #store.setup_services, "service(s) chosen") end)
     return tabs
