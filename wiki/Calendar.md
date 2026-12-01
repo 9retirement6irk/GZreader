@@ -8,6 +8,7 @@ Open the **Calendar** tab and pick a way:
 - **A CalDAV account**: Nextcloud, iCloud, Fastmail, Google, Radicale, Baïkal… Use an app password where your server has them.
 - **Holidays**: for the United States, Canada or the United Kingdom, with no account or Wi‑Fi needed (Settings → Accounts and services → Calendar → Holidays).
 - **Your notes**: each note from the [Notes](Notes) tab on the day it was written, as a calendar of its own (Settings → Accounts and services → Calendar → **Notes on their days**; off unless you turn it on). A note's card says when it was written and how it begins; hold it (or Press) to open the note. Read from the notes already on the device, so it needs no Wi‑Fi. Archived notes aren't shown. Days gone by are shown for the notes on them; calendar events are only kept as far back as the sync range.
+- **Your photos**: how many photos you took each day, from Immich, as a calendar of its own (Settings → Accounts and services → Calendar → **Photos on their days**; off unless you turn it on; needs GZreader's own Immich connection). Hold a day's card (or Press) to see its photos: tap the ones you want and choose **View**. Each month is counted over Wi‑Fi the first time you look at it, then kept on the device (only days and counts).
 - **From another GZreader**, or from your [Device hub](Device-Hub).
 
 Calendar links are secret, so GZreader never writes them to its log. To rename, change or remove them: Settings → Accounts and services → Calendar → Calendar links, or the setup page.

@@ -150,8 +150,9 @@ function Pick.memosSource(memos)
     return src
 end
 
---- GZreader's own Immich connection (plugin.store.immich: server, key).
-function Pick.immichSource(store)
+--- GZreader's own Immich connection (plugin.store.immich: server, key). `extra`: more
+--- for every search (the calendar's: takenAfter, takenBefore).
+function Pick.immichSource(store, extra)
     local base = tostring(store.server or ""):gsub("/+$", "") .. "/api"
     local headers = { ["x-api-key"] = tostring(store.key or "") }
     local src = { kind = "immich" }
@@ -163,6 +164,7 @@ function Pick.immichSource(store)
     function src.photos(album, next)
         local body = { size = Pick.PAGE, order = "desc", type = "IMAGE" }
         if album then body.albumIds = JSON.list({ album }) else body.visibility = "timeline" end
+        for k, v in pairs(extra or {}) do body[k] = v end
         if next and next:match("^c:") then body.cursor = next:sub(3)
         elseif next and next:match("^p:") then body.page = tonumber(next:sub(3)) or 2 end
         local data, err = json("POST", base .. "/search/metadata", headers, body)
@@ -293,7 +295,7 @@ function Pick.grid_show(src, album, title, opts, more)
     local PickScreen = require("gzreader_immichgrid")
     local screen = PickScreen:new{ source = src, album = album, title = title,
         albums = more and more.albums or nil, switch = more and more.switch or nil,
-        on_cancel = opts.on_cancel,
+        on_cancel = opts.on_cancel, add_text = opts.add_text,
         on_pick = function(files)
             if opts.on_pick then opts.on_pick(files) end
         end }

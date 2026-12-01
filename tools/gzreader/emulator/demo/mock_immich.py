@@ -4,7 +4,7 @@ Mirrors the parts of Immich's API (v1.1xx to 3.x, under /api) GZreader uses:
   GET  /api/users/me
   GET  /api/albums                 ?shared=true: the albums shared with you
   GET  /api/albums/<id>            with its assets only with --old (Immich up to 2.x)
-  POST /api/search/metadata        {albumIds, type, size, page} -> {assets: {items, nextPage}}
+  POST /api/search/metadata        {albumIds, type, size, page, takenAfter, takenBefore} -> {assets: {items, nextPage}}
                                    ({visibility: "timeline"} without albumIds: every photo, as the timeline)
                                    (404 with --old: a server without album search)
   GET  /api/assets/<id>/thumbnail  ?size=preview: a PNG picture (Immich's are JPEG or WebP)
@@ -80,9 +80,13 @@ def png(w, h, shade):
 
 # albums: "Kindle" (30 photos), "Trip" (3 photos and a video), "Family" (shared with you, 2 photos)
 ALBUMS = [
+    # (taken three a day, 20 to 29 November 2026: localDateTime is the time where the photo was taken)
     {"id": uid(1, "b"), "albumName": "Kindle", "assets": [{"id": uid(i), "type": "IMAGE", "originalFileName": "IMG_%04d.JPG" % i,
-                                                            "width": 4000, "height": 3000} for i in range(1, 31)]},
-    {"id": uid(2, "b"), "albumName": "Trip", "assets": [{"id": uid(i), "type": "IMAGE"} for i in range(101, 104)]
+                                                            "width": 4000, "height": 3000,
+                                                            "localDateTime": "2026-11-%02dT10:%02d:00.000Z" % (20 + (i - 1) // 3, i)}
+                                                           for i in range(1, 31)]},
+    {"id": uid(2, "b"), "albumName": "Trip", "assets": [{"id": uid(i), "type": "IMAGE", "localDateTime": "2026-10-05T09:%02d:00.000Z" % (i - 100)}
+                                                         for i in range(101, 104)]
         + [{"id": uid(199), "type": "VIDEO"}]},
 ]
 SHARED = [
@@ -263,6 +267,11 @@ class H(BaseHTTPRequestHandler):
             for a in (ALBUMS if body.get("visibility") == "timeline" and "albumIds" not in body else ALBUMS + SHARED):
                 if "albumIds" not in body or a["id"] in body["albumIds"]:
                     items += [x for x in a["assets"] if not body.get("type") or x["type"] == body["type"]]
+            # (by the time taken, as the calendar asks: assets without one aren't found)
+            after, before = body.get("takenAfter"), body.get("takenBefore")
+            if after or before:
+                items = [x for x in items if x.get("localDateTime")
+                         and (not after or x["localDateTime"] >= after) and (not before or x["localDateTime"] < before)]
             chunk = items[(page - 1) * size: page * size]
             more = str(page + 1) if page * size < len(items) else None
             return self.send(200, {"albums": {"total": 0, "count": 0, "items": [], "facets": []},
