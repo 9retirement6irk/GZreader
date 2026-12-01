@@ -7,6 +7,12 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "Pen pal: the AI sees the page's paper, and writes on ruled lines", text = "A drawing's ✦ (the AI writes back) now tells the AI which paper the page is on and, on any paper but a blank one (a planner page, a PDF being written on), sends a picture of the whole page along with your new writing, so it can tell what the printed headings and boxes are for. That picture includes everything on the page. On Narrow, Medium and Wide ruled paper (with or without a margin) the reply sits on the paper's lines, in writing one line tall, starting past the margin line." },
+        },
+    },
+    {
         version = "2026.11.30",
         changes = {
             { short = "Game board: Word Tiles, games with friends on your hub, a trophy cabinet", text = "A new game, Word Tiles: lay letter tiles to make words on a 15 by 15 board, against the computer or 2 to 4 people on your Device hub, each on their own device (the hub keeps the bag). Bingo and Mancala can be played with people on your hub too, and a friend can borrow your Kindle to play as your guest. Your online games and Friends are cards: invites to play, each friend with your wins against them, each game with a miniature board and the scores; several games at once, and a turn limit after which a turn can be skipped. Every game opens with one menu (Continue, Theme, New online game, New game vs computer). The achievements are a trophy cabinet with a With friends shelf, and the history a score card. Needs the hub updated." },

@@ -53,7 +53,7 @@ Each new entry offers one of the fork's 20 prompts, such as "What was the best p
 
 ## A pen pal: the AI writes back
 
-With an [AI key](Setup-Page-and-Connections#ai), a drawing's top bar has **✦**. Write a question or a few sums and tap it: the AI writes a short answer back in handwriting, under your writing. The eraser takes an answer off.
+With an [AI key](Setup-Page-and-Connections#ai), a drawing's top bar has **✦**. Write a question or a few sums and tap it: the AI writes a short answer back in handwriting, under your writing. The eraser takes an answer off. On a ruled paper the answer sits on the paper's lines. On any paper but a blank one (a planner page, a PDF you're writing on), a picture of the whole page goes along with your writing, with the paper's name, so the AI can see what the page's headings and boxes are for. That picture includes everything on the page.
 
 ## Saving
 

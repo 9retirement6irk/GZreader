@@ -45,9 +45,20 @@ Ask.SYSTEM = "You are a friendly pen pal writing back on a page of someone's han
     .. "For a sum or a maths problem, the reply is its result (with a short working only when it helps). "
     .. "Use what was said earlier on the page: a question can follow on from an earlier one."
 
---- What's asked: `n` boxes, `history` = { { read, reply }, … } (earlier on the page).
-function Ask.prompt(n, history)
+--- What's asked: `n` boxes, `history` = { { read, reply }, … } (earlier on the page),
+--- `page` = { name = the paper's or planner's name, picture = true when a second
+--- picture of the whole page goes along } (nil: a blank page, nothing to say of it).
+function Ask.prompt(n, history, page)
     local lines = {}
+    if page and page.name then
+        lines[#lines + 1] = "They are writing on a page of: " .. tostring(page.name) .. "."
+        if page.picture then
+            lines[#lines + 1] = "The second picture is that whole page as they see it (what's printed on it, and"
+                .. " everything written so far): use it to understand where on the page they wrote and what the"
+                .. " printed headings, boxes or lines there are for."
+        end
+        lines[#lines + 1] = ""
+    end
     if history and #history > 0 then
         lines[#lines + 1] = "Earlier on this page:"
         for _i, h in ipairs(history) do
@@ -61,6 +72,57 @@ function Ask.prompt(n, history)
     lines[#lines + 1] = 'Answer with JSON only: {"replies":[{"boxes":[numbers],"read":"what that writing says","reply":"your reply"}]}'
         .. " with one reply for each question, sum or note, in the order written."
     return table.concat(lines, "\n")
+end
+
+--- The page the writing is on, for the prompt: its paper's name (a planner
+--- page's, your own paper's) or the PDF's being written on; nil on a blank page.
+function Ask.pageName(screen)
+    local sheet = screen.sheet
+    if sheet and sheet.pdf and sheet.pdf.filename then
+        return (tostring(sheet.pdf.filename):gsub("%.[Pp][Dd][Ff]$", "")) .. ", page " .. tostring(screen.index or 1)
+    end
+    local sk = screen.sketch
+    local id = sk and sk.paper and sk:paper()
+    if not id or id == "blank" then return nil end
+    local p = require("gzreader_notepaper").get(id)
+    return p and p.label or nil
+end
+
+--- The whole page as it's drawn now (its paper and the ink), at most
+--- Ask.PAGE_SIDE px a side, as a PNG's base64; nil when it can't be made.
+Ask.PAGE_SIDE = 900
+function Ask.pagePicture(screen)
+    local bb = screen.canvas_bb
+    if not bb then return nil end
+    local ok, data = pcall(function()
+        local w, h = bb:getWidth(), bb:getHeight()
+        local f = math.min(1, Ask.PAGE_SIDE / math.max(w, h))
+        local small = f < 1 and require("ui/renderimage"):scaleBlitBuffer(bb, math.floor(w * f), math.floor(h * f), false) or bb
+        local tmp = (os.tmpname and os.tmpname() or "/tmp/gz-page") .. ".png"
+        small:writePNG(tmp)
+        if small ~= bb then small:free() end
+        local fh = io.open(tmp, "rb")
+        local png = fh and fh:read("*a")
+        if fh then fh:close() end
+        os.remove(tmp)
+        return png
+    end)
+    if not ok or type(data) ~= "string" or data:sub(1, 8) ~= "\137PNG\r\n\26\n" then return nil end
+    return require("gzreader_handwriting").base64(data)
+end
+
+--- A reply put on a ruled paper's lines: for a reply meant at scene (x, y) in
+--- writing `size`, its place and size so each of its lines sits on a rule
+--- (`rule`: Notepaper.rule; DrawText's line is 1.25 of its size). The first
+--- line slot at or under y; x past the paper's margin. Pure.
+function Ask.onLines(rule, x, y, size)
+    if type(rule) ~= "table" or not rule.step or rule.step <= 0 then return x, y, size end
+    local LINE = require("gzreader_drawtext").LINE_HEIGHT
+    local k = math.max(0, math.ceil((y - rule.top) / rule.step - 1e-6))
+    local top = rule.top + k * rule.step
+    -- (past the last rule: the last slot that has one under it)
+    if rule.bottom and top + rule.step > rule.bottom then top = rule.top + math.floor((rule.bottom - rule.top) / rule.step - 1) * rule.step end
+    return math.max(x, rule.left or x), top, rule.step / LINE
 end
 
 --- Is the AI set up (so ✦ is offered)?
@@ -519,6 +581,14 @@ function Ask.place(screen, el, pieces, replies, size)
             sy = sy + Ask.GAP
             width = round(room / sk.per_unit)
         end
+        -- (ruled paper: the reply's lines on the paper's, in writing as tall as a line)
+        local rule = require("gzreader_notepaper").rule(sk.paper and sk:paper() or "blank")
+        if rule then
+            local nx
+            nx, sy, fsize = Ask.onLines(rule, sx, sy, fsize)
+            width = math.max(round(width - (nx - sx)), require("gzreader_drawtext").MIN_WIDTH)
+            sx = nx
+        end
         local probe = { text = r.reply, width = width, fontSize = fsize, fontFamily = Ask.FONT, customData = { gzAsk = info } }
         local fields = { text = r.reply, x = round(sx), y = round(sy), width = width, fontSize = fsize,
             height = round(screen:textHeight(probe)) }
@@ -559,7 +629,12 @@ function Ask.send(screen, el, strokes)
     if el.text ~= Ask.THINKING then say(screen, el, Ask.THINKING); screen:touched(); screen:redrawAll() end
     Log.info("drawing: pen pal asked,", #strokes, "strokes in", #pieces, "pieces")
     local size = Ask.sizeFor(lh, sk.per_unit)
-    require("gzreader_ai").ask(screen.plugin, { text = Ask.prompt(#pieces, Ask.history(sk:liveTexts())), png = Hw.base64(png),
+    -- (the page itself, when it isn't blank: its name, and a picture of all of it)
+    local page_name = Ask.pageName(screen)
+    local page_png = page_name and Ask.pagePicture(screen) or nil
+    Log.info("drawing: pen pal, the page:", page_name and "named" or "blank", page_png and "with its picture" or "no picture")
+    require("gzreader_ai").ask(screen.plugin, { text = Ask.prompt(#pieces, Ask.history(sk:liveTexts()), page_name and { name = page_name, picture = page_png ~= nil } or nil),
+        png = Hw.base64(png), pngs = page_png and { page_png } or nil,
         system = Ask.SYSTEM, max_tokens = Ask.MAX_TOKENS, what = "drawing: pen pal", reason = "pen pal" }, function(text, why)
         Ask.busy[el] = nil
         -- (the drawing closed, or another page: asked again when it's opened)

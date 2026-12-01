@@ -134,15 +134,21 @@ function AI.withHistory(history, last)
 end
 
 --- The request for a question: url, headers, body (JSON).
---- `q` = { text = what to do, png = a picture's base64 (optional),
+--- `q` = { text = what to do, png = a picture's base64 (optional), pngs =
+--- more pictures after it (optional: a list of base64),
 --- system = standing instructions (optional), max_tokens, history = the
 --- conversation before it (optional: AI.withHistory) }.
 function AI.request(provider, cfg, q)
     local Json = require("gzreader_json")
     local max_tokens = q.max_tokens or 1024
+    local pictures = {}
+    if q.png then pictures[#pictures + 1] = q.png end
+    for _i, p in ipairs(type(q.pngs) == "table" and q.pngs or {}) do pictures[#pictures + 1] = p end
     if provider == "claude" then
         local content = {}
-        if q.png then content[#content + 1] = { type = "image", source = { type = "base64", media_type = "image/png", data = q.png } } end
+        for _i, p in ipairs(pictures) do
+            content[#content + 1] = { type = "image", source = { type = "base64", media_type = "image/png", data = p } }
+        end
         content[#content + 1] = { type = "text", text = q.text }
         local body = {
             model = (cfg.model or "") ~= "" and cfg.model or AI.CLAUDE_MODEL,
@@ -159,7 +165,9 @@ function AI.request(provider, cfg, q)
     local base = ((cfg.url or "") ~= "" and cfg.url or AI.OPENAI_URL):gsub("/+$", "")
     local url = base:match("/chat/completions$") and base or (base .. "/chat/completions")
     local content = { { type = "text", text = q.text } }
-    if q.png then content[#content + 1] = { type = "image_url", image_url = { url = "data:image/png;base64," .. q.png } } end
+    for _i, p in ipairs(pictures) do
+        content[#content + 1] = { type = "image_url", image_url = { url = "data:image/png;base64," .. p } }
+    end
     local messages = {}
     if q.system then messages[#messages + 1] = { role = "system", content = q.system } end
     for _i, m in ipairs(AI.withHistory(q.history, { role = "user", content = content })) do messages[#messages + 1] = m end
