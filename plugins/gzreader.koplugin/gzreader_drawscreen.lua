@@ -729,6 +729,11 @@ function DrawScreen:flyoutRows(which)
                 rows[#rows + 1] = { id = "penmode", row = true, switch = self.pen_fast == true, label = _("Fast ink (Kindle pen mode)") }
             end
         end
+    elseif which == "sticky-paper" then
+        -- (the quick note's papers: a sticky note's own; the one in use is dark)
+        for _i, p in ipairs(require("gzreader_notepaper").STICKY) do
+            rows[#rows + 1] = { id = "sp-" .. p.id, row = true, sticky_paper = p.id, label = p.label }
+        end
     elseif which == "options" then
         -- (only what has no button of its own: a new page is the page buttons' +; a picture from
         -- Immich has its icon in the bar, and is here only when that didn't fit)
@@ -747,11 +752,6 @@ function DrawScreen:flyoutRows(which)
         if self.note_actions then
             rows[#rows + 1] = { id = "archive-note", row = true, label = _("Archive note") }
             rows[#rows + 1] = { id = "delete-note", row = true, label = _("Delete note…") }
-        end
-    elseif which == "sticky-paper" then
-        -- (the quick note's papers: a sticky note's own; the one in use is dark)
-        for _i, p in ipairs(require("gzreader_notepaper").STICKY) do
-            rows[#rows + 1] = { id = "sp-" .. p.id, row = true, sticky_paper = p.id, label = p.label }
         end
     elseif which == "tags" then
         local seen = {}
