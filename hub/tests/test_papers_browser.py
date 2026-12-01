@@ -162,7 +162,9 @@ def main():
         page.wait_for_selector("#pictures .cell")
         check(tabs() == ["Grids and guides", "Music", "Paper games", "Work", "School", "+ New pack"] and len(names()) == 7 and names()[0] == "Isometric grid",
               "the page: a tab for each of GZreader's paper packs and + New pack; the first pack's seven pages (%r)" % tabs())
-        check(page.locator("#pictures .cell img").first.evaluate("i => i.complete && i.naturalWidth") == 200, "a page is shown by its tile (200 px)")
+        # (the pictures load after the cells are there: wait for the first one)
+        page.wait_for_function("() => { const i = document.querySelector('#pictures .cell img'); return !!i && i.complete && i.naturalWidth > 0; }", timeout=15000)
+        check(page.locator("#pictures .cell img").first.evaluate("i => i.naturalWidth") == 200, "a page is shown by its tile (200 px)")
         check(page.locator('a.tab[href="/papers"]').count() == 1 and "on" in page.locator('a.tab[href="/papers"]').get_attribute("class"),
               "Papers is a tab at the top, beside Stickers")
         shot("1-papers")
