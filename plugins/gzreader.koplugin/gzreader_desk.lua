@@ -595,8 +595,10 @@ function Page:paintTo(bb, x, y)
         self.checked = now
         if Desk.signature() ~= self.sig then
             self.asked = true
+            Log.info("home desk: the day's files changed; drawn again")
             require("ui/uimanager"):nextTick(function()
-                pcall(function() require("modules/filebrowser/patches/home_page").rebuildActive() end)
+                local ok, res = pcall(function() return require("modules/filebrowser/patches/home_page").rebuildActive() end)
+                if not ok or res ~= true then Log.warn("home desk: not drawn again:", tostring(res)) end
             end)
         end
     end
