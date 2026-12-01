@@ -19064,6 +19064,45 @@ print("The first tour on a touch Kindle: GZreader's quick panel")
     shown[#shown].on_cancel()
     check(Panel.open == nil and meta.quickstart_menu_tour_pending == true and reader_tour == 0,
         "cancelled (the screen turned): the panel closes, the tour waits for the next start")
+    -- a setup screen over Home (the guide's QR code): the tour waits for it to go
+    ;(function()
+        local ui = plugin.ui
+        local home = { name = "home", covers_fullscreen = true }
+        local qr = { name = "QR code screen", modal = true } -- (as gzreader_pairscreen's)
+        local list = { name = "services to connect", covers_fullscreen = true }
+        local toast = { name = "a small window" }
+        local a_panel = { modal = true }
+        check(not Tour.covered({ { widget = ui }, { widget = home }, { widget = toast } }, ui)
+            and Tour.covered({ { widget = ui }, { widget = home }, { widget = qr } }, ui)
+            and Tour.covered({ { widget = ui }, { widget = home }, { widget = list } }, ui)
+            and not Tour.covered({ { widget = qr }, { widget = ui }, { widget = home } }, ui)
+            and not Tour.covered({ { widget = ui }, { widget = home }, { widget = a_panel } }, ui, a_panel)
+            and not Tour.covered(nil, ui),
+            "covered: the QR code's window or a full screen above Home's; Home's page, the quick panel and small windows don't count")
+        check(io.open(PLUGIN .. "/gzreader_pairscreen.lua"):read("*a"):find('name = "QR code screen",\n    modal = true,', 1, true) ~= nil,
+            "(the QR code screen is a modal window)")
+        local kept_stack, kept_sched = UIManager._window_stack, UIManager.scheduleIn
+        local later = {}
+        UIManager.scheduleIn = function(_self, sec, fn) later[#later + 1] = { sec = sec, fn = fn } end
+        UIManager._window_stack = { { widget = ui }, { widget = home }, { widget = qr } }
+        local n_shown = #shown
+        meta.quickstart_menu_tour_pending = true
+        Tour.active = false
+        local st = Tour.start(plugin)
+        check(st == false and #shown == n_shown and Panel.open == nil and #later == 1 and later[1].sec == Tour.RETRY
+            and meta.quickstart_menu_tour_pending == true,
+            "with the QR code up: no panel, no tour over it; it looks again in a moment and stays pending")
+        Tour.start(plugin)
+        check(#later == 1, "…asked again meanwhile: still one look waiting")
+        later[1].fn()
+        check(#shown == n_shown and #later == 2, "…the QR code still up at that look: it waits on")
+        UIManager._window_stack = { { widget = ui }, { widget = home } }
+        later[2].fn()
+        check(#shown == n_shown + 1 and shown[#shown].name == "gzreader tour" and Panel.open == panel,
+            "…the QR code closed: the tour starts on Home")
+        shown[#shown].on_cancel()
+        UIManager._window_stack, UIManager.scheduleIn = kept_stack, kept_sched
+    end)()
     UIManager.show, UIManager.close, UIManager.nextTick = orig_show, orig_close, orig_tick
     package.loaded["common/quickstart/menu_coachmark"] = real_cm
     Device.screen = was_screen
