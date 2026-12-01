@@ -327,6 +327,10 @@ sec "CI's CPU budgets (the emulator perf run)"
 timeout 60 python3 "$T/perf_check_test.py" 2>&1 | grep -E "FAIL|passed"
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail
 
+sec "the feature video's edit (make_video.py)"
+timeout 60 python3 "$T/make_video_test.py" 2>&1 | grep -E "FAIL|passed|skipped"
+[ "${PIPESTATUS[0]}" -eq 0 ] || fail
+
 sec "the shelf ornaments stand level"
 timeout 60 python3 -I "$T/ornament_level_test.py" 2>&1 | grep -E "FAIL|passed"
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail
