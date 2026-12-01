@@ -689,6 +689,14 @@ do
     check(shop:find("wood(bb, x, y, w, h, 0.1)", 1, true) and shop:find("wood(bb, cx, cy, c.w, c.h, 0.86)", 1, true)
         and select(2, views:gsub("D%.wood%(", "")) >= 4 and shop:find("Theme.woodAt(colour, math.floor((1 - d) * 255 + 0.5))", 1, true),
         "the Catalog's bookcase, its compartments and its plain ledges: the same wood")
+    local pv = read("/plugins/gzreader.koplugin/gzreader_shelfpreview.lua")
+    check(select(2, pv:gsub("P%.canvasType%(%)%)", "")) == 3 and not pv:find("Blitbuffer.TYPE_BB8)", 1, true),
+        "the Bookshelf theme screen: its previews and tiles on colour canvases on a colour screen (spines, wood and ornaments in colour)")
+    check(pv:find("local col = M.spineColour and bb.paintRectRGB32 and M.spineColour(book) or nil", 1, true),
+        "…its tiles' little books in their spines' colours too")
+    check(select(2, shop:gsub("\n%s+cloth%(bb, ", "")) >= 4 and views:find("D.cloth(bb, sx, sy, sw, sh, shade,", 1, true)
+        and shop:find("local list = shade >= 0.5 and Shop.CLOTH.dark or Shop.CLOTH.light", 1, true),
+        "the Catalog's made-up books (bundles, spines, piles, the bay's): book cloth in colour, as dark or light as their greys")
 end
 
 print(string.format("\n%d passed, %d failed", pass, fail))

@@ -46,6 +46,14 @@ local P = {
 
 --- The theme screen's choices, section by section: { title, cols,
 --- { { id, label, on(), pick() } } }. pick() changes the setting.
+--- The previews' canvas: colour on a colour screen (the spines in their
+--- covers' colours, the wood, the ornaments' colour pictures), else greys.
+function P.canvasType()
+    local Blitbuffer = require("ffi/blitbuffer")
+    local ok, on = pcall(function() return require("gzreader_colour").enabled() end)
+    return (ok and on) and Blitbuffer.TYPE_BBRGB32 or Blitbuffer.TYPE_BB8
+end
+
 function P.sections()
     local Th = Theme()
     local labels = Th.labels()
@@ -271,7 +279,13 @@ function P.paintShelf(bb, x, y, w, h, o)
         if px + bw > right - keep then break end
         if o.blocks then
             local top = board_y - bh
-            bb:paintRect(px, top, bw, bh, Blitbuffer.gray(look.shade))
+            -- (on a colour screen the book's own colour, from its cover, as its spine on the shelf)
+            local col = M.spineColour and bb.paintRectRGB32 and M.spineColour(book) or nil
+            if col then
+                bb:paintRectRGB32(px, top, bw, bh, Blitbuffer.ColorRGB32(col.r, col.g, col.b, 0xFF))
+            else
+                bb:paintRect(px, top, bw, bh, Blitbuffer.gray(look.shade))
+            end
             bb:paintRect(px, top, bw, math.max(1, math.floor(bh * 0.07)), Blitbuffer.gray(0.08))
             bb:paintBorder(px, top, bw, bh, 1, Blitbuffer.gray(math.min(1, look.shade + 0.35)))
         else
@@ -390,7 +404,7 @@ local function lazy()
     function Spot:picture(w, h)
         if self.pic and self.pic:getWidth() == w and self.pic:getHeight() == h then return self.pic end
         if self.pic then self.pic:free() end
-        local bb = Blitbuffer.new(w, h, Blitbuffer.TYPE_BB8)
+        local bb = Blitbuffer.new(w, h, P.canvasType())
         bb:fill(Blitbuffer.COLOR_WHITE)
         if self.art then pcall(self.art, bb, w, h) end
         self.pic = bb
@@ -603,7 +617,7 @@ local function themeScreen()
         self:paintHeader(bb, x, y)
         local pv = L.preview
         if not self.preview_bb then
-            local pb = Blitbuffer.new(pv.w - 2, pv.h - 2, Blitbuffer.TYPE_BB8)
+            local pb = Blitbuffer.new(pv.w - 2, pv.h - 2, P.canvasType())
             pb:fill(Blitbuffer.COLOR_WHITE)
             local ok, place = pcall(P.paintPreview, pb, pv.w - 2, pv.h - 2)
             self.preview_place = ok and place or "home"
@@ -735,7 +749,7 @@ local function whichScreen()
             { fg = Blitbuffer.gray(0.7), max_width = L.sw - 2 * L.pad })
         local pv = L.preview
         if not self.preview_bb then
-            local pb = Blitbuffer.new(pv.w - 2, pv.h - 2, Blitbuffer.TYPE_BB8)
+            local pb = Blitbuffer.new(pv.w - 2, pv.h - 2, P.canvasType())
             pb:fill(Blitbuffer.COLOR_WHITE)
             if self.shown then
                 pcall(P.paintShelf, pb, 0, S(2), pv.w - 2, pv.h - 4, { books = P.books(), first = 3, keep = true,

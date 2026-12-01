@@ -515,7 +515,7 @@ function Page:paintTapes(bb, x, y)
         local shade = e.book and looks[(D.hash(e.book.id) % #looks) + 1] or 0
         local ink = shade >= 0.5 and Blitbuffer.COLOR_WHITE or Blitbuffer.COLOR_BLACK
         bb:paintRect(sx + S(2), sy + S(3), sw, sh, D.gray(0.4))
-        bb:paintRect(sx, sy, sw, sh, D.gray(shade))
+        D.cloth(bb, sx, sy, sw, sh, shade, e.book and e.book.id or k)
         bb:lightenRect(sx, sy, sw, math.floor(sh * 0.35), 0.25)
         bb:paintBorder(sx, sy, sw, sh, math.max(1, S(1)), Blitbuffer.COLOR_BLACK)
         bb:paintRect(sx + S(4), sy + S(3), math.max(1, S(2)), sh - S(6), D.gray(0.5))

@@ -675,6 +675,26 @@ local function wood(bb, x, y, w, h, darkness)
 end
 Shop.wood = wood
 
+--- Book cloth for the bookcase's made-up books (spines, bundles, piles): on a
+--- colour screen a colour picked by `seed`, as light or dark as the grey
+--- `shade` it stands for; elsewhere that grey. Returns whether it's dark.
+Shop.CLOTH = {
+    dark = { { 122, 31, 43 }, { 31, 62, 105 }, { 36, 92, 66 }, { 84, 46, 102 }, { 22, 96, 104 }, { 118, 60, 38 }, { 44, 52, 92 }, { 58, 74, 40 } },
+    light = { { 214, 168, 120 }, { 168, 196, 214 }, { 196, 214, 170 }, { 226, 196, 128 }, { 214, 170, 180 }, { 190, 180, 214 } },
+}
+local function cloth(bb, x, y, w, h, shade, seed)
+    local ok, on = pcall(function() return require("gzreader_colour").enabled() end)
+    if ok and on and bb.paintRectRGB32 then
+        local list = shade >= 0.5 and Shop.CLOTH.dark or Shop.CLOTH.light
+        local c = list[(hash(tostring(seed) .. "cloth") % #list) + 1]
+        bb:paintRectRGB32(x, y, w, h, Blitbuffer.ColorRGB32(c[1], c[2], c[3], 0xFF))
+    else
+        bb:paintRect(x, y, w, h, gray(shade))
+    end
+    return shade >= 0.5
+end
+Shop.cloth = cloth
+
 local function text(bb, str, face, x, y, opts)
     opts = opts or {}
     local TextWidget = require("ui/widget/textwidget")
@@ -811,7 +831,7 @@ local function paintBundle(bb, col, bottom, h, label, seed)
     for k = 1, n do
         local sh = math.floor(h * (0.78 + ((hash(seed .. k) % 20) / 100)))
         local sx = x + (k - 1) * (sw + 1)
-        bb:paintRect(sx, bottom - sh, sw, sh, gray(shades[(hash(seed .. k) % #shades) + 1]))
+        cloth(bb, sx, bottom - sh, sw, sh, shades[(hash(seed .. k) % #shades) + 1], seed .. k)
         Shelf().shadeRound(bb, sx, bottom - sh, sw, sh, 0.8)
         bb:paintBorder(sx, bottom - sh, sw, sh, 1, gray(0.9))
     end
@@ -837,7 +857,7 @@ local SPINE_SHADES = { 0.78, 0.12, 0.55, 0.3, 0.88, 0.45, 0.2, 0.65 }
 
 local function spine(bb, x, bottom, w, h, seed)
     local shade = SPINE_SHADES[(hash(seed) % #SPINE_SHADES) + 1]
-    bb:paintRect(x, bottom - h, w, h, gray(shade))
+    cloth(bb, x, bottom - h, w, h, shade, seed)
     -- two bands near the top
     local band = shade >= 0.5 and Blitbuffer.COLOR_WHITE or Blitbuffer.COLOR_BLACK
     bb:paintRect(x, bottom - h + S(6), w, 1, band)
@@ -884,7 +904,7 @@ local function flatPile(bb, cx, bottom, n, seed)
         local w = S(36) + hv % S(14)
         local h = S(8)
         local x = cx - math.floor(w / 2) + (math.floor(hv / 11) % S(7)) - S(3)
-        bb:paintRect(x, y - h, w, h, gray(SPINE_SHADES[(hv % #SPINE_SHADES) + 1]))
+        cloth(bb, x, y - h, w, h, SPINE_SHADES[(hv % #SPINE_SHADES) + 1], seed .. "p" .. k)
         bb:darkenRect(x, y - S(2), w, S(2), 0.3)
         bb:lightenRect(x, y - h, w, S(2), 0.3)
         bb:paintBorder(x, y - h, w, h, 1, gray(0.9))
@@ -900,7 +920,7 @@ local function tapePile(bb, cx, bottom, n, seed)
         local hv = hash(seed .. "t" .. k)
         local w, h = S(38), S(11)
         local x = cx - math.floor(w / 2) + (hv % S(5)) - S(2)
-        bb:paintRect(x, y - h, w, h, gray(SPINE_SHADES[(hv % #SPINE_SHADES) + 1]))
+        cloth(bb, x, y - h, w, h, SPINE_SHADES[(hv % #SPINE_SHADES) + 1], seed .. "t" .. k)
         bb:lightenRect(x, y - h, w, S(3), 0.35)
         bb:paintBorder(x, y - h, w, h, 1, gray(0.9))
         y = y - h - 1
@@ -1385,7 +1405,7 @@ end
 
 Shop.Hot = Hot
 Shop.draw = {
-    gray = gray, wood = wood, text = text, badge = badge, focusRing = focusRing, clip = clip, wall = paintWall,
+    gray = gray, wood = wood, cloth = cloth, text = text, badge = badge, focusRing = focusRing, clip = clip, wall = paintWall,
     sign = paintSign, ledge = paintLedge, ribbon = ribbon, bundle = paintBundle, spine = spine,
     spines = spines, flatPile = flatPile, tapePile = tapePile, cassette = cassette, cover = coverImage,
     hand = hand, hash = hash, slip = Shop.paintSlip, standIn = standIn,
