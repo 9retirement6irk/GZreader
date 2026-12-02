@@ -8,19 +8,23 @@ journaling mode on a Kindle (words and writing: gzreader_journal.lua).
   What's behind it…                   causes (work, family, health…)
   What did you do?                    your activities
   Goals                               your goals, ticked when done
+  Where you are, the weather
   A prompt, Another prompt
-  ┌───────────────────────────── [✎] ┐   touch Kindles: the entry's words,
-  │ typed here, plain text, on lined │   typed right under the prompt; ✎ in
-  │ paper ─────────────────────────  │   the corner opens the drawing screen
-  └──────────────────────────────────┘   under the prompt
-  Save
+  [ Write about it ]  [ Draw about it ]
+  Cancel                          Save
 
-Touch Kindles: a tap in the box brings the keyboard and makes room for it
-(only the prompt and the words above it, Done puts it away). ✎ opens the
-drawing screen under the prompt (gzreader_drawscreen.lua in a pane: every
-tool, pinch and move, pages and paper, as a note's drawing); its ← goes back
-to the entry, Aa to typing, Save saves the entry. The drawings go with the entry as the note's drawings. Kindles with keys: W writes in a
-box of its own, as before.
+Touch Kindles: all of that in a window over what's behind it, as the paper
+and sticker windows are (a sheet with its shadow and a strip of tape; a tap
+outside it is Cancel). Write about it opens a page of its own for the words
+(the whole screen: the prompt, then wide-ruled lines with a margin, the
+keyboard up; ← back to the window, Save saves the entry; ✎ in its corner
+draws). Draw about it opens the drawing screen on the whole screen
+(gzreader_drawscreen.lua: every tool, pinch and move, pages and paper, on
+wide-ruled paper with a margin to begin with); its ← goes back to the
+window (the drawing kept, a picture of it in the window), Aa to the words,
+Save saves the entry. The drawings go with the entry as the note's
+drawings. Kindles with keys: the whole screen, W writes in a box of its
+own, as before.
 
 The entry is saved as an ordinary note (its mood and activities as tags), so
 it reads the same in Memos and in the fork's Insights.
@@ -74,7 +78,9 @@ local JournalScreen = FocusManager:extend{
 
 JournalScreen.MOOD_KEYS = { "1", "2", "3", "4", "5", "6", "7" }
 JournalScreen.MOOD_ROW = { "Q", "W", "E", "R", "T", "Y", "U" } -- (Alt + these: the Kindle Keyboard's digits)
-JournalScreen.PAPER = "ruled-medium" -- a journal entry's drawing: lined paper
+JournalScreen.PAPER = "ruled-wide-margin" -- a journal entry's drawing: wide-ruled paper with a margin (the owner, 2026-12-01)
+JournalScreen.WIN_W = 0.92 -- the window's width, of the screen's (touch Kindles)
+JournalScreen.WIN_EDGE = 20 -- (scaled) at least this much of what's behind it shows above and below the window
 JournalScreen.MIN_BOX = 140 -- the words' box at least this high (scaled), however much is above it
 
 function JournalScreen:init()
@@ -91,6 +97,10 @@ function JournalScreen:init()
     self.inline = Touch.on() and not Touch.keys()
     if self.inline then
         self.is_always_active = true -- (taps reach the page under the on-screen keyboard, and around an inline drawing)
+        -- (the window: a tap outside it is Cancel, as in the paper window)
+        self.ges_events = self.ges_events or {}
+        self.ges_events.TapOutside = { GestureRange:new{ ges = "tap",
+            range = function() return Geom:new{ x = 0, y = 0, w = Screen:getWidth(), h = Screen:getHeight() } end } }
     end
     self.pages = self.pages or nil -- the drawings, once drawn: { path, filename, changed } (DrawScreen's)
     self.key_events.Close = { { Device.input and Device.input.group and Device.input.group.Back or "Back" } }
@@ -494,6 +504,7 @@ function JournalScreen:openDrawing(rect)
                     self:save()
                     return
                 end
+                if after == "typing" then self.page = "write" end -- (Aa: the words' own page)
                 self:rebuild("draw")
                 if after == "typing" then
                     -- (Aa: the keyboard up for the words)
@@ -541,27 +552,41 @@ function JournalScreen.paintRules(input, bb, x, y)
     local pitch = tb and tb.line_height_px
     if not pitch or pitch < 4 or not tb.dimen or not tb.dimen.y then return 0 end
     local top, bottom = tb.dimen.y, y + (input.height or tb.height or 0)
-    local w = input.width or tb.width
+    local before = input._gz_margin or 0 -- (the lines run across the margin, as on paper)
+    local w = (input.width or tb.width) + before
     local n = 0
     local ry = top + pitch - 1
     while ry < bottom do
-        bb:paintRect(tb.dimen.x or x, ry, w, 1, Blitbuffer.COLOR_LIGHT_GRAY)
+        bb:paintRect((tb.dimen.x or x) - before, ry, w, 1, Blitbuffer.COLOR_LIGHT_GRAY)
         n = n + 1
         ry = ry + pitch
     end
     return n
 end
 
+--- The margin's rule down the words' page at `x`, `h` high: red on a colour screen (as on paper), grey on others.
+function JournalScreen.paintMargin(bb, x, y, h)
+    local okc, Colour = pcall(require, "gzreader_colour")
+    local wide = math.max(1, S(1.5))
+    if okc and Colour.enabled and Colour.enabled() and bb.paintRectRGB32 then
+        bb:paintRectRGB32(x, y, wide, h, Blitbuffer.ColorRGB32(0xD9, 0x6B, 0x6B, 0xFF))
+    else
+        bb:paintRect(x, y, wide, h, Blitbuffer.gray(0.45))
+    end
+    return true
+end
+
 JournalScreen.PREVIEW_H = 150 -- (scaled) how tall a page's picture is under the tags
+JournalScreen.WINDOW_PREVIEW_H = 96 -- (scaled) in the window: smaller, so the prompt stays in view
 
 --- The entry's drawing as small pictures, one a page (at most as many as fit
 --- across `width`), a tap on one opens the drawing again. nil when no page has
 --- a picture yet.
-function JournalScreen:drawingStrip(width)
+function JournalScreen:drawingStrip(width, height)
     local Sticky = require("gzreader_sticky")
     local ImageWidget = require("ui/widget/imagewidget")
     local screen = self
-    local th = S(JournalScreen.PREVIEW_H)
+    local th = height or S(JournalScreen.PREVIEW_H)
     local row = HorizontalGroup:new{ align = "center" }
     local used, shown = 0, 0
     self.preview = { pages = 0 }
@@ -591,15 +616,17 @@ end
 
 --- The words' box: plain text (KOReader's InputText), lined, `h` high, with
 --- ✎ in its top right corner (and how many sheets, once drawn).
-function JournalScreen:writingBox(width, h)
+function JournalScreen:writingBox(width, h, ruled)
     local screen = self
+    -- (the words' own page: wide-ruled paper's margin at their left, the lines across it)
+    local margin_w = ruled and S(44) or 0
     if self.input then
         if self.input.onCloseKeyboard then pcall(self.input.onCloseKeyboard, self.input) end
         self.input = nil
     end
     local input = require("ui/widget/inputtext"):new{
-        text = self.state.body or "", width = width, height = h, scroll = true, parent = self,
-        face = Font:getFace("cfont", 18), bordersize = 0, padding = 0, margin = 0,
+        text = self.state.body or "", width = width - margin_w, height = h, scroll = true, parent = self,
+        face = Font:getFace("cfont", ruled and 21 or 18), bordersize = 0, padding = 0, margin = 0,
         hint = _("Start writing…"), focused = false,
         gz_multiline = true, gz_hash_key = true, -- (the keyboard's Enter, ← →, and # bar)
         edit_callback = function(edited) if edited and screen.input then screen.state.body = screen.input:getText() or "" end end,
@@ -621,9 +648,11 @@ function JournalScreen:writingBox(width, h)
         return r
     end
     local paint = input.paintTo
+    input._gz_margin = margin_w > 0 and margin_w or nil
     input.paintTo = function(i, bb, x, y)
         paint(i, bb, x, y)
         JournalScreen.paintRules(i, bb, x, y)
+        if i._gz_margin then JournalScreen.paintMargin(bb, x - math.floor(i._gz_margin / 3), y, i.height or h) end
     end
     self.input = input
     if self.writing then
@@ -644,8 +673,9 @@ function JournalScreen:writingBox(width, h)
     tap.ges_events = { TapDraw = { GestureRange:new{ ges = "tap", range = function() return tap.dimen end } } }
     function tap:onTapDraw() screen:startDrawing(); return true end
     self.draw_chip = tap
+    local text = margin_w > 0 and HorizontalGroup:new{ HorizontalSpan:new{ width = margin_w }, input } or input
     return FrameContainer:new{ padding = S(4), margin = 0, bordersize = Size.border.thin, radius = S(4),
-        OverlapGroup:new{ dimen = Geom:new{ w = width, h = h }, input,
+        OverlapGroup:new{ dimen = Geom:new{ w = width, h = h }, text,
             RightContainer:new{ dimen = Geom:new{ w = width, h = chip:getSize().h }, tap } } }
 end
 
@@ -653,6 +683,7 @@ end
 function JournalScreen:onClose()
     if self.writing then self:stopWriting(); return true end
     if self.drawing then self:stopDrawing(); return true end
+    if self.page then self:backToWindow(); return true end
     self:keepWords()
     if Journal.isEmpty(self.state) and #self:drawings() == 0 then UIManager:close(self, "full"); return true end
     local dialog
@@ -995,6 +1026,13 @@ function JournalScreen:build()
     local margin = S(14)
     local inner = sw - 2 * margin
     local st, set = self.state, self.settings
+    -- touch Kindles: the drawing on the whole screen, the words on a page of their own, else the window
+    self.win = nil
+    self.covers_fullscreen = true
+    self.dimen = Geom:new{ x = 0, y = 0, w = sw, h = sh }
+    if self.inline and self.drawing then return self:buildDrawing(sw, sh, margin, inner) end
+    if self.inline and self.page == "write" then return self:buildWritePage(sw, sh, margin, inner) end
+    if self.inline then return self:buildWindow(sw, sh) end
     self.layout, self.buttons = {}, {}
     local col = VerticalGroup:new{ align = "left" }
     local function gap(h) col[#col + 1] = VerticalSpan:new{ width = S(h or 8) } end
@@ -1006,7 +1044,6 @@ function JournalScreen:build()
     -- title: ✕ Journal · the date … Save
     local date = Journal.heading(os.time()):gsub(", %d%d%d%d$", "")
     -- (writing: Done in place of ✕, the keyboard away and the whole entry back)
-    if self.inline and self.drawing then return self:buildDrawing(sw, sh, margin, inner) end
     local busy = self.writing
     local close_w = busy and S(84) or S(44)
     local close = busy and self:button("done-writing", _("Done"), close_w, function()
@@ -1021,19 +1058,6 @@ function JournalScreen:build()
         HorizontalSpan:new{ width = S(10) }, save }
     self.layout[#self.layout + 1] = { close, save }
     gap(10)
-    if self.inline and self.writing then
-        -- writing: the prompt, and the words over the keyboard
-        if set.showPrompt then
-            col[#col + 1] = TextBoxWidget:new{ text = st.prompt, face = Font:getFace("cfont", 17), width = inner, bold = true }
-            gap(6)
-        end
-        local kb = self.input and self.input.keyboard
-        local kb_h = kb and kb.dimen and kb.dimen.h or math.floor(sh * 0.4)
-        local used = col:getSize().h + S(10)
-        col[#col + 1] = self:writingBox(inner - 2 * S(4), sh - used - kb_h - S(18))
-        return self:finish(col, sw, sh, margin)
-    end
-    if self.inline then return self:buildWeb(col, inner, sw, sh, margin, gap, label) end
     -- how you felt
     label(_("How have you felt?"))
     col[#col + 1] = self:rows({
@@ -1099,34 +1123,16 @@ function JournalScreen:build()
         gap(8)
     end
     -- the prompt and the words
-    if set.showPrompt and self.inline then
-        -- (touch: the prompt, Another at its right, and the words right under it)
-        local another_w = S(120)
-        local another = self:button("prompt", "\u{21BB} " .. _("Another"), another_w, function() self:nextPrompt() end, false, 15)
-        col[#col + 1] = HorizontalGroup:new{ align = "center",
-            LeftContainer:new{ dimen = Geom:new{ w = inner - another_w - S(10), h = math.max(S(40), another:getSize().h) },
-                TextBoxWidget:new{ text = st.prompt, face = Font:getFace("cfont", 17), width = inner - another_w - S(10), bold = true } },
-            HorizontalSpan:new{ width = S(10) }, another }
-        self.layout[#self.layout + 1] = { another }
-    elseif set.showPrompt then
+    if set.showPrompt then
         col[#col + 1] = TextBoxWidget:new{ text = st.prompt, face = Font:getFace("cfont", 17), width = inner, bold = true }
         gap(6)
     end
     local written = st.body:gsub("^%s+", ""):gsub("%s+$", "")
     local rows = {}
-    if set.showPrompt and not self.inline then rows[#rows + 1] = { id = "prompt", text = _("Another prompt"), size = 15, callback = function() self:nextPrompt() end } end
-    if not self.inline then
-        rows[#rows + 1] = { id = "write", text = written ~= "" and _("Edit what you wrote…") or _("Write…"), size = 15, on = written ~= "",
-            callback = function() self:write() end }
-    end
+    if set.showPrompt then rows[#rows + 1] = { id = "prompt", text = _("Another prompt"), size = 15, callback = function() self:nextPrompt() end } end
+    rows[#rows + 1] = { id = "write", text = written ~= "" and _("Edit what you wrote…") or _("Write…"), size = 15, on = written ~= "",
+        callback = function() self:write() end }
     if #rows > 0 then col[#col + 1] = self:rows(rows, #rows, inner) end
-    if self.inline then
-        -- the words, right under the prompt: the rest of the page, lined
-        gap(6)
-        local used = col:getSize().h + S(10)
-        col[#col + 1] = self:writingBox(inner - 2 * S(4), math.max(S(JournalScreen.MIN_BOX), sh - used - S(24)))
-        return self:finish(col, sw, sh, margin)
-    end
     if written ~= "" then
         gap(6)
         local first = written:gsub("%s+", " ")
@@ -1144,17 +1150,12 @@ function JournalScreen:build()
     return self:finish(col, sw, sh, margin)
 end
 
---- Drawing: the prompt at the top, and under it the drawing screen (its own
---- top bar, tools and pages), opened once this is shown.
-function JournalScreen:buildDrawing(sw, sh, margin, inner)
+--- Drawing: the drawing screen on the whole screen (its own top bar, tools and
+--- pages), opened once this is shown; this page is white under it.
+function JournalScreen:buildDrawing(sw, sh, margin, _inner)
     local col = VerticalGroup:new{ align = "left" }
     self.layout, self.buttons = {}, {}
-    local st, set = self.state, self.settings
-    if set.showPrompt and st.prompt and st.prompt ~= "" then
-        col[#col + 1] = TextBoxWidget:new{ text = st.prompt, face = Font:getFace("cfont", 17), width = inner, bold = true }
-    end
-    local used = col:getSize().h > 0 and (S(10) + col:getSize().h + S(10)) or 0
-    local rect = Geom:new{ x = 0, y = used, w = sw, h = sh - used }
+    local rect = Geom:new{ x = 0, y = 0, w = sw, h = sh }
     self.drawing_box = rect
     local screen = self
     UIManager:nextTick(function()
@@ -1163,9 +1164,69 @@ function JournalScreen:buildDrawing(sw, sh, margin, inner)
     return self:finish(col, sw, sh, margin)
 end
 
---- The page on touch Kindles, as the web shows it (webMood, chips, icons),
---- then the prompt and the words under it.
-function JournalScreen:buildWeb(col, inner, sw, sh, margin, gap, label)
+--- Write about it: the words on a page of their own (the whole screen): ← back to the
+--- window (Done while the keyboard's up), the title, Save; the prompt; then the words
+--- on wide-ruled lines with a margin, down to the keyboard (or the screen's foot).
+function JournalScreen:buildWritePage(sw, sh, margin, inner)
+    local st, set = self.state, self.settings
+    self.layout, self.buttons = {}, {}
+    local col = VerticalGroup:new{ align = "left" }
+    local function gap(h) col[#col + 1] = VerticalSpan:new{ width = S(h or 8) } end
+    local date = Journal.heading(self.moment or os.time()):gsub(", %d%d%d%d$", "")
+    local left_w = self.writing and S(84) or S(60)
+    local left = self.writing
+        and self:button("done-writing", _("Done"), left_w, function() self:stopWriting() end, false, 17)
+        or self:button("back", "\u{2190}", left_w, function() self:backToWindow() end, false, 20)
+    local save = self:button("save", _("Save"), S(84), function() self:save() end, true, 18)
+    local title_w = inner - left_w - S(84) - S(20)
+    col[#col + 1] = HorizontalGroup:new{ align = "center", left, HorizontalSpan:new{ width = S(10) },
+        LeftContainer:new{ dimen = Geom:new{ w = title_w, h = S(44) },
+            TextWidget:new{ text = _("Journal") .. "  \u{00B7}  " .. date, face = Font:getFace("smalltfont", 20), bold = true, max_width = title_w } },
+        HorizontalSpan:new{ width = S(10) }, save }
+    self.layout[#self.layout + 1] = { left, save }
+    gap(10)
+    if set.showPrompt and st.prompt and st.prompt ~= "" then
+        col[#col + 1] = TextBoxWidget:new{ text = st.prompt, face = Font:getFace("cfont", 18), width = inner, bold = true }
+        gap(8)
+    end
+    local kb = self.writing and self.input and self.input.keyboard
+    local kb_h = self.writing and (kb and kb.dimen and kb.dimen.h or math.floor(sh * 0.4)) or 0
+    local used = col:getSize().h + S(10)
+    col[#col + 1] = self:writingBox(inner - 2 * S(4), math.max(S(JournalScreen.MIN_BOX), sh - used - kb_h - S(18)), true)
+    return self:finish(col, sw, sh, margin)
+end
+
+--- The window on touch Kindles (the paper and sticker windows' look): as the web
+--- shows the entry (webMood, chips, icons), then where and the weather, the prompt
+--- with Another, and Write about it / Draw about it; Cancel and Save at its foot.
+--- As tall as what's in it; taller than the screen allows, what's in it scrolls
+--- (laid out again a scrollbar narrower: `scrolls`).
+function JournalScreen:buildWindow(sw, sh, scrolls)
+    local border = math.max(1, S(1.5))
+    local pad = S(16)
+    local win_w = math.floor(sw * JournalScreen.WIN_W)
+    local inner = win_w - 2 * border - 2 * pad
+    local bar_w = 0
+    if scrolls then
+        bar_w = require("ui/widget/container/scrollablecontainer"):getScrollbarWidth() + S(8)
+        inner = inner - bar_w
+    end
+    self.layout, self.buttons = {}, {}
+    local col = VerticalGroup:new{ align = "left" }
+    local function gap(h) col[#col + 1] = VerticalSpan:new{ width = S(h or 8) } end
+    local function label(text, gray)
+        col[#col + 1] = TextWidget:new{ text = text, face = Font:getFace("cfont", gray and 14 or 16), bold = not gray,
+            fgcolor = gray and Blitbuffer.COLOR_DARK_GRAY or Blitbuffer.COLOR_BLACK, max_width = inner }
+        gap(4)
+    end
+    -- the sheet's top: Journal in handwriting, the date beside it
+    local Sticky = require("gzreader_sticky")
+    local name = TextWidget:new{ text = _("Journal"), face = Sticky.hand(30), max_width = math.floor(inner / 2) }
+    local date = Journal.heading(self.moment or os.time()):gsub(", %d%d%d%d$", "")
+    col[#col + 1] = HorizontalGroup:new{ align = "center", name, HorizontalSpan:new{ width = S(14) },
+        TextWidget:new{ text = date, face = Font:getFace("cfont", 16), fgcolor = Blitbuffer.COLOR_DARK_GRAY,
+            max_width = inner - name:getSize().w - S(14) } }
+    gap(10)
     local st, set = self.state, self.settings
     self:webMood(col, inner)
     gap(10)
@@ -1213,7 +1274,7 @@ function JournalScreen:buildWeb(col, inner, sw, sh, margin, gap, label)
     -- the drawing, once drawn (← back from it keeps it): a picture of each page, under the
     -- tags as the words are under the prompt; a tap opens it again
     if self:sheetCount() > 0 then
-        local strip = self:drawingStrip(inner)
+        local strip = self:drawingStrip(inner, S(JournalScreen.WINDOW_PREVIEW_H))
         if strip then
             col[#col + 1] = strip
             gap(8)
@@ -1236,10 +1297,110 @@ function JournalScreen:buildWeb(col, inner, sw, sh, margin, gap, label)
             HorizontalSpan:new{ width = S(10) }, another }
         self.layout[#self.layout + 1] = { another }
     end
-    gap(6)
-    local used = col:getSize().h + S(10)
-    col[#col + 1] = self:writingBox(inner - 2 * S(4), math.max(S(JournalScreen.MIN_BOX), sh - used - S(24)))
-    return self:finish(col, sw, sh, margin)
+    -- what's written so far (Write about it goes on with it)
+    local written = (st.body or ""):gsub("^%s+", ""):gsub("%s+$", "")
+    if written ~= "" then
+        gap(4)
+        col[#col + 1] = TextBoxWidget:new{ text = written:gsub("%s+", " "), face = Font:getFace("cfont", 15), width = inner,
+            height_adjust = true, height = S(44), height_overflow_show_ellipsis = true, fgcolor = Blitbuffer.COLOR_DARK_GRAY }
+    end
+    -- the foot: write or draw about it (each a page of its own), then Cancel and Save
+    local foot = VerticalGroup:new{ align = "left" }
+    local half = math.floor((inner - S(12)) / 2)
+    local write = self:button("write", written ~= "" and _("Go on writing") or _("Write about it"), half,
+        function() self:writeAbout() end, true, 18)
+    local draw = self:button("draw", self:sheetCount() > 0 and _("Go on drawing") or _("Draw about it"), half,
+        function() self:drawAbout() end, true, 18)
+    foot[#foot + 1] = VerticalSpan:new{ width = S(12) }
+    foot[#foot + 1] = HorizontalGroup:new{ align = "center", write, HorizontalSpan:new{ width = S(12) }, draw }
+    self.layout[#self.layout + 1] = { write, draw }
+    local cancel = self:button("close", _("Cancel"), S(120), function() self:onClose() end, false, 16)
+    local save = self:button("save", _("Save"), S(120), function() self:save() end, false, 16)
+    foot[#foot + 1] = VerticalSpan:new{ width = S(10) }
+    foot[#foot + 1] = HorizontalGroup:new{ align = "center", cancel,
+        HorizontalSpan:new{ width = math.max(S(10), inner - cancel:getSize().w - save:getSize().w) }, save }
+    self.layout[#self.layout + 1] = { cancel, save }
+    -- as tall as what's in it, within the screen (what's in it scrolls past that)
+    if col.resetLayout then col:resetLayout() end
+    local max_h = sh - 2 * S(JournalScreen.WIN_EDGE) - 2 * border - 2 * pad
+    local body = col
+    self.scroller = nil
+    if col:getSize().h + foot:getSize().h > max_h then
+        if not scrolls then
+            -- (room for the scrollbar: laid out again, narrower)
+            if col.free then pcall(col.free, col) end
+            return self:buildWindow(sw, sh, true)
+        end
+        local ScrollableContainer = require("ui/widget/container/scrollablecontainer")
+        self.scroller = ScrollableContainer:new{ dimen = Geom:new{ w = inner + bar_w, h = math.max(S(120), max_h - foot:getSize().h) },
+            show_parent = self, swipe_full_view = false, col }
+        self.cropping_widget = self.scroller
+        body = self.scroller
+    end
+    self.column = col
+    local sheet = FrameContainer:new{ padding = pad, margin = 0, bordersize = border,
+        background = Blitbuffer.COLOR_WHITE, VerticalGroup:new{ align = "left", body, foot } }
+    if self.scroller then
+        self.scroller:initState()
+        if self.keep_offset and self.scroller._is_scrollable then self.scroller:setScrolledOffset(self.keep_offset) end
+    end
+    self.keep_offset = nil
+    local size = sheet:getSize()
+    self.win = Geom:new{ x = math.floor((sw - size.w) / 2), y = math.max(S(JournalScreen.WIN_EDGE), math.floor((sh - size.h) / 2)),
+        w = size.w, h = size.h }
+    self.covers_fullscreen = false
+    self.dimen = self:windowArea()
+    self[1] = sheet
+end
+
+--- The window's part of the screen, with its shadow and its tape.
+function JournalScreen:windowArea()
+    local win = self.win
+    return Geom:new{ x = win.x, y = win.y - S(9), w = win.w + S(6), h = win.h + S(9) + S(7) }
+end
+
+--- The window: its shadow, the sheet, a strip of tape across its top (as the paper window's).
+function JournalScreen:paintTo(bb, x, y)
+    local win = self.win
+    if not win then return FocusManager.paintTo(self, bb, x, y) end
+    bb:paintRect(win.x + S(6), win.y + S(7), win.w, win.h, Blitbuffer.gray(0.30))
+    self[1]:paintTo(bb, win.x, win.y)
+    local tw, th = S(90), S(18)
+    bb:paintRect(win.x + math.floor((win.w - tw) / 2), win.y - math.floor(th / 2), tw, th, Blitbuffer.gray(0.22))
+    self.dimen = self:windowArea()
+end
+
+--- A tap outside the window: Cancel (asking first when something's chosen), as in the paper window.
+function JournalScreen:onTapOutside(_arg, ges)
+    if not self.win or not ges or not ges.pos then return false end
+    if UIManager:getTopmostVisibleWidget() ~= self then return false end -- (a dialog over it has its own taps)
+    if ges.pos:intersectWith(self:windowArea()) then return false end
+    self:onClose()
+    return true
+end
+
+--- Write about it: the words' own page, the keyboard up.
+function JournalScreen:writeAbout()
+    Log.info("journal: write about it")
+    self.page = "write"
+    self:rebuild("write")
+    UIManager:nextTick(function()
+        if self.page == "write" and self.input and self:isShown() and not self.drawing then self.input:onShowKeyboard() end
+    end)
+end
+
+--- Draw about it: the drawing screen on the whole screen.
+function JournalScreen:drawAbout()
+    Log.info("journal: draw about it")
+    self:startDrawing()
+end
+
+--- ← on the words' page: back to the window, the words kept.
+function JournalScreen:backToWindow()
+    self:stopWriting(true)
+    self.page = nil
+    Log.info("journal: back to the window")
+    self:rebuild("write")
 end
 
 function JournalScreen:finish(col, sw, sh, margin)
@@ -1263,6 +1424,8 @@ end
 
 --- Build the page again after a choice; the 5-way stays on the button `focus_id`.
 function JournalScreen:rebuild(focus_id)
+    local was = self.win and self:windowArea() or false
+    self.keep_offset = self.scroller and self.scroller._is_scrollable and self.scroller:getScrolledOffset() or nil
     -- (the words' page is kept: taken out before the old layout is freed)
     if self.input then self:unparent(self[1], self.input) end
     if self[1] and self[1].free then pcall(self[1].free, self[1]) end
@@ -1274,7 +1437,16 @@ function JournalScreen:rebuild(focus_id)
         if x then self.selected = { x = x, y = y } end
     end
     if not Touch.on() then self:moveFocusTo(self.selected.x, self.selected.y, FocusManager.FORCED_FOCUS) end
-    UIManager:setDirty(self, "ui")
+    -- (the window in another place or size, or the whole screen to the window and back: what's
+    -- behind it drawn again; the same window: only it)
+    local now = self.win and self:windowArea() or false
+    if JournalScreen.sameArea(was, now) then UIManager:setDirty(self, "ui") else UIManager:setDirty("all", "ui") end
+end
+
+--- Whether two areas (or both false: the whole screen) are the same. Pure.
+function JournalScreen.sameArea(a, b)
+    if not a or not b then return a == b end
+    return a.x == b.x and a.y == b.y and a.w == b.w and a.h == b.h
 end
 
 function JournalScreen:onCloseWidget()

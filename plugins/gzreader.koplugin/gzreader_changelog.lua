@@ -7,6 +7,12 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "Journal: a window over the page, then Write about it or Draw about it, each on the whole screen", text = "On touch Kindles a journal entry opens in a window over what you were looking at, as the paper and sticker windows do: how you felt, what you did, your goals, where you are and the weather, and the prompt with Another. Under it, Write about it opens a page of its own for your words (the prompt at the top, wide-ruled lines with a margin, the keyboard up; ← goes back to the window), and Draw about it opens the drawing screen on the whole screen on wide-ruled paper with a margin (← goes back to the window, with a small picture of the drawing). Save in the window, on the writing page or in the drawing saves the entry; Cancel or a tap outside the window leaves it, asking first when you have chosen something. Kindles with keys keep the full-screen entry." },
+        },
+    },
+    {
         version = "2026.11.30",
         changes = {
             { short = "Game board: Word Tiles, games with friends on your hub, a trophy cabinet", text = "A new game, Word Tiles: lay letter tiles to make words on a 15 by 15 board, against the computer or 2 to 4 people on your Device hub, each on their own device (the hub keeps the bag). Bingo and Mancala can be played with people on your hub too, and a friend can borrow your Kindle to play as your guest. Your online games and Friends are cards: invites to play, each friend with your wins against them, each game with a miniature board and the scores; several games at once, and a turn limit after which a turn can be skipped. Every game opens with one menu (Continue, Theme, New online game, New game vs computer). The achievements are a trophy cabinet with a With friends shelf, and the history a score card. Needs the hub updated." },
