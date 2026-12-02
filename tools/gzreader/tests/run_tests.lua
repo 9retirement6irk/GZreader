@@ -25526,6 +25526,13 @@ print("Shelf ornaments as packs to download (gzreader_ornamentpacks.lua)")
     local psrc = io.open(PLUGIN .. "/gzreader_shelfpreview.lua"):read("*a")
     check(psrc:find('label = _("Ornament packs…")', 1, true) ~= nil and psrc:find('require("gzreader_ornamentpacks").show(', 1, true) ~= nil,
         "Settings → Bookshelf theme: Ornament packs… opens the packs to download")
+    -- (the owner's Scribe, 2026-12-01: the window opened under the theme screen, listed nothing, and Done crashed GZreader)
+    local osrc = io.open(PLUGIN .. "/gzreader_ornamentpacks.lua"):read("*a")
+    local dsrc = io.open(PLUGIN .. "/gzreader_drawpages.lua"):read("*a")
+    check(osrc:find("modal = true", 1, true) ~= nil and osrc:find("if list.managing then list:openPacks() end", 1, true) ~= nil
+        and dsrc:find("if not item then\n        if self.on_back then self.on_back() end", 1, true) ~= nil,
+        "the packs' window: over the theme screen (modal), the list fetched at once, Done with nothing chosen as Cancel (emulator: ornament_packs.lua)")
+    check(Orn.why("http_404"):find("update the hub", 1, true) ~= nil, "…a hub without ornament packs yet: said in words")
     os.execute("rm -rf '" .. store:dir() .. "'")
     store:forget()
     Theme.found = nil

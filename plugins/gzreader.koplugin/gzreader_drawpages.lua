@@ -807,6 +807,11 @@ end
 function PaperList:pick(i)
     local item = type(i) == "table" and i or self.chosen_item or self.papers[i]
     UIManager:close(self, "ui")
+    -- (Done with nothing to choose, e.g. the ornament packs' window with none downloaded: as Cancel)
+    if not item then
+        if self.on_back then self.on_back() end
+        return
+    end
     if self.on_pick then self.on_pick(item.id, item) end
 end
 

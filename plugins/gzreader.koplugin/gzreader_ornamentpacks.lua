@@ -96,6 +96,8 @@ end
 function M.why(err)
     if err == "unreachable" then return _("Couldn't reach GZreader's ornament packs. Check the Wi-Fi and try again.") end
     if err == "hub_unreachable" then return _("Couldn't reach your hub for the ornament packs. Check the Wi-Fi and try again.") end
+    -- (a hub from before ornament packs, or the site before they're published)
+    if err == "http_404" then return _("There are no ornament packs there yet. If this Kindle is joined to a device hub, update the hub, then try again.") end
     return _("Couldn't fetch the ornament packs.") .. " (" .. tostring(err) .. ")"
 end
 
@@ -123,6 +125,8 @@ function M.show(plugin, on_done)
     local papers, tabs = M.all()
     local list = Pages.PaperList:new{
         title = _("Ornament packs"),
+        -- (over the Bookshelf theme screen, which is modal: a window that isn't would open under it)
+        modal = true,
         papers = papers, tabs = tabs, current = nil, plugin = plugin, window = true,
         what = {
             hint = function() return _("Ornaments for the bookshelves") end,
@@ -139,6 +143,8 @@ function M.show(plugin, on_done)
         on_back = function() changed(); if on_done then on_done() end end,
     }
     require("ui/uimanager"):show(list, "ui")
+    -- (it opens on + Packs with nothing downloaded: the list of packs is fetched now, not only when a tab is changed)
+    if list.managing then list:openPacks() end
     return list
 end
 
