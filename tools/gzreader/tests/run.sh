@@ -335,6 +335,10 @@ sec "device hub: the Stickers page in a browser (packs, uploads, dragging with t
 python3 -I "$REPO/hub/tests/test_stickers_browser.py" 2>&1 | grep -E "FAIL|passed|skipped|Error" | tail -20
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail
 
+sec "device hub: the Papers page in a browser (packs, your own backgrounds made to fit, dragging with the mouse)"
+python3 -I "$REPO/hub/tests/test_papers_browser.py" 2>&1 | grep -E "FAIL|passed|skipped|Error" | tail -20
+[ "${PIPESTATUS[0]}" -eq 0 ] || fail
+
 sec "sticker packs to download (GZreader's site: docs/stickers)"
 timeout 60 python3 "$T/sticker_packs_test.py" 2>&1 | grep -E "FAIL|passed"
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail

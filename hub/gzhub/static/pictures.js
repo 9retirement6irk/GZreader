@@ -1,0 +1,431 @@
+/* GZreader hub: the Papers page (managers): packs of pictures other than
+   stickers (gzhub/pictures.py), edited as the Stickers page edits stickers
+   (static/stickers.js, which this follows): a tab a pack, the pack's pictures
+   in rows. Drag a picture to another place to reorder, onto another tab to
+   move it there; drag a tab to reorder the packs. Rename by clicking a name,
+   remove with the cross.
+
+   Uploading: any picture this browser can open. It is made to fit here, in
+   the browser (a page's size; grey with few shades unless "In colour", pale
+   when "Pale, to write over"), and sent as a PNG with a small picture of it
+   for the Kindle's window. A PNG that is a page's size already is sent as it
+   is. Nothing is sent anywhere but to the hub.
+
+   Every change is sent at once and the hub answers with the library as it is
+   now. No markup is ever built from data: the page is made with
+   createElement and textContent. */
+(function () {
+  "use strict";
+
+  var root = document.getElementById("pictures");
+  if (!root) { return; }
+  var PREFIX = root.dataset.prefix || "";
+  var CSRF = root.dataset.csrf || "";
+  var BASE = "/" + (root.dataset.kind || "papers");
+  var TITLE = root.dataset.title || "Papers";
+  var NOUN = root.dataset.noun || "page";
+  var NOUNS = root.dataset.nouns || "pages";
+  var FIT = (root.dataset.fit || "1113x1440").split("x").map(Number);
+  var options = { fit: "cover", pale: false, colour: false };
+  var state = null;      // the library, as the hub last sent it
+  var current = null;    // the pack shown (its id)
+  var said = { text: "", bad: false };
+  var dragged = null;    // { kind: "picture" | "pack", id }
+
+  function el(tag, cls, text) {
+    var node = document.createElement(tag);
+    if (cls) { node.className = cls; }
+    if (text !== undefined) { node.textContent = text; }
+    return node;
+  }
+
+  function say(text, bad) {
+    said = { text: text || "", bad: !!bad };
+    var line = root.querySelector(".say");
+    if (line) { line.textContent = said.text; line.className = "say" + (said.bad ? " bad" : ""); }
+  }
+
+  async function ask(path, options) {
+    var answer;
+    try {
+      answer = await fetch(PREFIX + path, options);
+    } catch (err) {
+      say("The hub didn't answer. Check the connection and try again.", true);
+      return null;
+    }
+    var data = null;
+    try { data = await answer.json(); } catch (err) { data = null; }
+    if (answer.status === 403) { say("This page is out of date. Reload it and sign in again.", true); return null; }
+    if (!answer.ok || !data) {
+      say((data && data.why) || "That didn't work.", true);
+      return null;
+    }
+    return data;
+  }
+
+  function post(path, body) {
+    return ask(path, { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json", "X-CSRF-Token": CSRF },
+      body: JSON.stringify(body || {}) });
+  }
+
+  function take(data, words) {
+    if (!data) { return false; }
+    state = data;
+    if (words !== undefined) { said = { text: words, bad: false }; }
+    draw();
+    return true;
+  }
+
+  function pack(id) {
+    for (var i = 0; state && i < state.packs.length; i += 1) {
+      if (state.packs[i].id === id) { return state.packs[i]; }
+    }
+    return null;
+  }
+
+  // ------------------------------------------------------------ changes
+  function blobOf(canvas) {
+    return new Promise(function (ok) { canvas.toBlob(function (blob) { ok(blob); }, "image/png"); });
+  }
+
+  /* The picture in `file` made to fit: a PNG FIT[0] x FIT[1], white behind it; grey unless options.colour,
+     in `levels` shades a channel (fewer shades: a smaller file), pale when options.pale. Returns { page, tile } (blobs). */
+  async function fitted(file, levels) {
+    var img = await createImageBitmap(file);
+    var W = FIT[0], H = FIT[1];
+    var canvas = document.createElement("canvas");
+    canvas.width = W; canvas.height = H;
+    var g = canvas.getContext("2d");
+    g.fillStyle = "#fff"; g.fillRect(0, 0, W, H);
+    var k = options.fit === "contain" ? Math.min(W / img.width, H / img.height) : Math.max(W / img.width, H / img.height);
+    g.imageSmoothingQuality = "high";
+    g.drawImage(img, (W - img.width * k) / 2, (H - img.height * k) / 2, img.width * k, img.height * k);
+    if (img.close) { img.close(); }
+    var d = g.getImageData(0, 0, W, H), px = d.data, step = 255 / (levels - 1);
+    for (var i = 0; i < px.length; i += 4) {
+      var r = px[i], gg = px[i + 1], b = px[i + 2];
+      if (!options.colour) { r = gg = b = 0.299 * r + 0.587 * gg + 0.114 * b; }
+      if (options.pale) { r = 255 - (255 - r) * 0.3; gg = 255 - (255 - gg) * 0.3; b = 255 - (255 - b) * 0.3; }
+      px[i] = Math.round(Math.round(r / step) * step);
+      px[i + 1] = Math.round(Math.round(gg / step) * step);
+      px[i + 2] = Math.round(Math.round(b / step) * step);
+      px[i + 3] = 255;
+    }
+    g.putImageData(d, 0, 0);
+    var small = document.createElement("canvas");
+    small.width = 200; small.height = 200;
+    var sg = small.getContext("2d");
+    sg.imageSmoothingQuality = "high";
+    sg.drawImage(canvas, 0, 0, W, W, 0, 0, 200, 200);  // (the page's top square)
+    return { page: await blobOf(canvas), tile: await blobOf(small) };
+  }
+
+  /* A PNG's width and height from its header (null when `file` isn't one). */
+  async function pngSize(file) {
+    var head = new DataView(await file.slice(0, 24).arrayBuffer());
+    if (head.byteLength < 24 || head.getUint32(0) !== 0x89504E47 || head.getUint32(4) !== 0x0D0A1A0A) { return null; }
+    return [head.getUint32(16), head.getUint32(20)];
+  }
+
+  /* What to send for `file`: itself when it is a PNG of a page's size already and small enough;
+     else made to fit, in fewer shades until it is small enough. Null: this browser can't open it. */
+  async function prepared(file) {
+    var limit = state.limits.bytes;
+    var size = await pngSize(file);
+    if (size && size[0] === FIT[0] && size[1] === FIT[1] && file.size <= limit) {
+      var made = null;
+      try { made = await fitted(file, 256); } catch (err) { made = null; }
+      return { page: file, tile: made && made.tile };
+    }
+    var steps = options.colour ? [16, 8, 6, 4] : [16, 8, 4];
+    for (var i = 0; i < steps.length; i += 1) {
+      var out;
+      try { out = await fitted(file, steps[i]); } catch (err) { return null; }
+      if (out.page && out.page.size <= limit) { return out; }
+    }
+    return { tooBig: true };
+  }
+
+  function send(path, blob) {
+    return ask(path, { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/octet-stream", "X-CSRF-Token": CSRF }, body: blob });
+  }
+
+  async function upload(files, to) {
+    var done = 0, refused = [];
+    for (var i = 0; i < files.length; i += 1) {
+      var file = files[i];
+      say("Making " + file.name + " fit…");
+      var out = await prepared(file);
+      if (!out) { refused.push(file.name + ": this browser can't open that picture."); continue; }
+      if (out.tooBig) { refused.push(file.name + ": still too big after making it fit. Try it without “In colour”, or with “Pale”."); continue; }
+      say("Uploading " + file.name + "…");
+      var data = await send(BASE + "/upload?pack=" + encodeURIComponent(to) + "&file=" + encodeURIComponent(file.name), out.page);
+      if (!data) { refused.push(file.name + ": " + said.text); continue; }
+      state = data; done += 1;
+      if (out.tile) {
+        var tiled = await send(BASE + "/tile?picture=" + encodeURIComponent(data.made), out.tile);
+        if (tiled) { state = tiled; }
+      }
+    }
+    said = { text: (done ? done + " " + (done === 1 ? NOUN : NOUNS) + " added. " : "") + refused.join(" "), bad: refused.length > 0 };
+    draw();
+  }
+
+  async function newPack() {
+    var name = window.prompt("The new pack's name:", "");
+    if (name === null || !name.trim()) { return; }
+    var data = await post(BASE + "/pack/add", { name: name });
+    if (data) { current = data.made; take(data, "Pack made. Upload " + NOUNS + " into it, or drag some here from another pack."); }
+  }
+
+  async function renamePack(p) {
+    var name = window.prompt("The pack's name:", p.name);
+    if (name === null || !name.trim() || name.trim() === p.name) { return; }
+    take(await post(BASE + "/pack/rename", { pack: p.id, name: name }), "Renamed.");
+  }
+
+  async function removePack(p) {
+    if (!window.confirm("Remove the pack “" + p.name + "” and its " + p.items.length + " " + NOUNS + " from the hub and from the Kindles that downloaded it?")) { return; }
+    var data = await post(BASE + "/pack/remove", { pack: p.id });
+    if (data) { current = null; take(data, "Pack removed."); }
+  }
+
+  async function renamePicture(item) {
+    var name = window.prompt("The " + NOUN + "'s name:", item.name);
+    if (name === null || !name.trim() || name.trim() === item.name) { return; }
+    take(await post(BASE + "/rename", { picture: item.id, name: name }), "Renamed.");
+  }
+
+  async function removePicture(item) {
+    take(await post(BASE + "/remove", { picture: item.id }), "“" + item.name + "” removed.");
+  }
+
+  /* Picture `id` of pack `p` put before picture `before` (null: at the end). */
+  async function reorder(p, id, before) {
+    var ids = p.items.map(function (item) { return item.id; }).filter(function (other) { return other !== id; });
+    var at = before === null ? ids.length : ids.indexOf(before);
+    ids.splice(at < 0 ? ids.length : at, 0, id);
+    if (ids.join() === p.items.map(function (item) { return item.id; }).join()) { draw(); return; }
+    take(await post(BASE + "/order", { pack: p.id, pictures: ids }), "Order saved.");
+  }
+
+  async function reorderPacks(id, before) {
+    var ids = state.packs.map(function (p) { return p.id; }).filter(function (other) { return other !== id; });
+    var at = before === null ? ids.length : ids.indexOf(before);
+    ids.splice(at < 0 ? ids.length : at, 0, id);
+    if (ids.join() === state.packs.map(function (p) { return p.id; }).join()) { draw(); return; }
+    take(await post(BASE + "/pack/order", { packs: ids }), "Order saved.");
+  }
+
+  async function move(id, to) {
+    var target = pack(to);
+    take(await post(BASE + "/move", { picture: id, pack: to }), target ? "Moved to " + target.name + "." : undefined);
+  }
+
+  // ------------------------------------------------------------ drawing the page
+  function hasFiles(event) {
+    var types = event.dataTransfer && event.dataTransfer.types;
+    return !!types && Array.prototype.indexOf.call(types, "Files") >= 0;
+  }
+
+  function tabFor(p) {
+    var tab = el("div", "tabx" + (p.id === current ? " on" : ""), p.name);
+    tab.dataset.pack = String(p.id);
+    tab.style.setProperty("--tint", p.tint);
+    tab.style.setProperty("--edge", p.edge);
+    tab.title = "Drag to change the packs' order; drop a " + NOUN + " here to move it into this pack";
+    tab.draggable = true;
+    tab.addEventListener("click", function () { current = p.id; say(""); draw(); });
+    tab.addEventListener("dragstart", function (event) {
+      dragged = { kind: "pack", id: p.id };
+      event.dataTransfer.effectAllowed = "move";
+      event.dataTransfer.setData("text/plain", p.name);
+    });
+    tab.addEventListener("dragend", function () { dragged = null; draw(); });
+    tab.addEventListener("dragover", function (event) {
+      if (!dragged || (dragged.kind === "pack" && dragged.id === p.id)) { return; }
+      event.preventDefault();
+      tab.classList.add("over");
+    });
+    tab.addEventListener("dragleave", function () { tab.classList.remove("over"); });
+    tab.addEventListener("drop", function (event) {
+      event.preventDefault();
+      var what = dragged;
+      dragged = null;
+      if (!what) { return; }
+      if (what.kind === "picture") { move(what.id, p.id); } else if (what.id !== p.id) {
+        // (dropped on a tab to its right: after it; to its left: before it)
+        var ids = state.packs.map(function (other) { return other.id; });
+        var after = ids.indexOf(what.id) < ids.indexOf(p.id);
+        var next = ids[ids.indexOf(p.id) + 1];
+        reorderPacks(what.id, after ? (next === undefined ? null : next) : p.id);
+      }
+    });
+    return tab;
+  }
+
+  function cellFor(p, item) {
+    var cell = el("figure", "cell");
+    cell.dataset.picture = String(item.id);
+    cell.draggable = true;
+    cell.title = "Drag to another place, or onto another pack's tab";
+    var picture = el("img");
+    picture.alt = item.name;
+    picture.loading = "lazy";
+    picture.src = PREFIX + BASE + "/file/" + item.file;
+    cell.appendChild(picture);
+    var name = el("span", "name", item.name);
+    name.title = "Click to rename";
+    name.addEventListener("click", function () { renamePicture(item); });
+    cell.appendChild(name);
+    var cross = el("button", "x", "×");
+    cross.type = "button";
+    cross.title = "Remove this " + NOUN;
+    cross.setAttribute("aria-label", "Remove " + item.name);
+    cross.addEventListener("click", function () { removePicture(item); });
+    cell.appendChild(cross);
+    function side(event) {
+      var box = cell.getBoundingClientRect();
+      return event.clientX > box.left + box.width / 2 ? "after" : "before";
+    }
+    cell.addEventListener("dragstart", function (event) {
+      dragged = { kind: "picture", id: item.id };
+      event.dataTransfer.effectAllowed = "move";
+      event.dataTransfer.setData("text/plain", item.name);
+      window.setTimeout(function () { cell.classList.add("dragging"); }, 0);
+    });
+    cell.addEventListener("dragend", function () { dragged = null; draw(); });
+    cell.addEventListener("dragover", function (event) {
+      if (!dragged || dragged.kind !== "picture" || dragged.id === item.id) { return; }
+      event.preventDefault();
+      event.stopPropagation();
+      cell.classList.remove("before", "after");
+      cell.classList.add(side(event));
+    });
+    cell.addEventListener("dragleave", function () { cell.classList.remove("before", "after"); });
+    cell.addEventListener("drop", function (event) {
+      if (!dragged || dragged.kind !== "picture") { return; }
+      event.preventDefault();
+      event.stopPropagation();
+      var id = dragged.id;
+      dragged = null;
+      var before = item.id;
+      if (side(event) === "after") {
+        var at = p.items.indexOf(item);
+        before = at + 1 < p.items.length ? p.items[at + 1].id : null;
+      }
+      reorder(p, id, before);
+    });
+    return cell;
+  }
+
+  function draw() {
+    if (!state) { return; }
+    if (!pack(current)) { current = state.packs.length ? state.packs[0].id : null; }
+    var p = pack(current);
+    root.textContent = "";
+
+    var tabs = el("div", "tabs");
+    state.packs.forEach(function (one) { tabs.appendChild(tabFor(one)); });
+    var plus = el("div", "tabx new", "+ New pack");
+    plus.addEventListener("click", newPack);
+    tabs.appendChild(plus);
+    root.appendChild(tabs);
+
+    var sheet = el("div", "sheet");
+    sheet.appendChild(el("h1", "", TITLE));
+    if (!p) {
+      sheet.appendChild(el("p", "empty", "No packs. Make one with “+ New pack”" + (state.missing.length ? ", or put GZreader's own packs back (below)." : ".")));
+    } else {
+      sheet.appendChild(el("p", "hint", p.items.length + " " + (p.items.length === 1 ? NOUN : NOUNS) + " · drag one to change the order, or onto another tab to move it · click a name to rename it"));
+      var bar = el("div", "bar");
+      var input = el("input");
+      input.type = "file";
+      input.multiple = true;
+      input.accept = "image/*";
+      input.hidden = true;
+      input.id = "pic-files";
+      input.addEventListener("change", function () { if (input.files.length) { upload(Array.prototype.slice.call(input.files), p.id); } });
+      var add = el("button", "b", "Upload " + NOUNS + "…");
+      add.type = "button";
+      add.title = "Photos and pictures: each is made to fit here before it is sent. You can also drop files on the sheet.";
+      add.addEventListener("click", function () { input.click(); });
+      var rename = el("button", "b", "Rename pack");
+      rename.type = "button";
+      rename.addEventListener("click", function () { renamePack(p); });
+      var remove = el("button", "b warn", "Remove pack");
+      remove.type = "button";
+      remove.addEventListener("click", function () { removePack(p); });
+      bar.appendChild(add);
+      bar.appendChild(input);
+      bar.appendChild(el("span", "gap"));
+      bar.appendChild(rename);
+      bar.appendChild(remove);
+      sheet.appendChild(bar);
+      // how an uploaded picture is made to fit
+      var opts = el("div", "opts");
+      var fit = el("select");
+      fit.id = "pic-fit";
+      [["cover", "Fill the " + NOUN + " (edges cropped)"], ["contain", "Whole picture (white edges)"]].forEach(function (one) {
+        var o = el("option", "", one[1]);
+        o.value = one[0];
+        o.selected = options.fit === one[0];
+        fit.appendChild(o);
+      });
+      fit.addEventListener("change", function () { options.fit = fit.value; });
+      opts.appendChild(fit);
+      [["pale", "Pale, to write over"], ["colour", "In colour (colour Kindles)"]].forEach(function (one) {
+        var label = el("label", "", " " + one[1]);
+        var box = el("input");
+        box.type = "checkbox";
+        box.id = "pic-" + one[0];
+        box.checked = options[one[0]];
+        box.addEventListener("change", function () { options[one[0]] = box.checked; });
+        label.insertBefore(box, label.firstChild);
+        opts.appendChild(label);
+      });
+      sheet.appendChild(opts);
+      if (p.items.length) {
+        var grid = el("div", "grid");
+        p.items.forEach(function (item) { grid.appendChild(cellFor(p, item)); });
+        // (dropped on the grid past the last picture: to the end)
+        grid.addEventListener("dragover", function (event) { if (dragged && dragged.kind === "picture") { event.preventDefault(); } });
+        grid.addEventListener("drop", function (event) {
+          if (!dragged || dragged.kind !== "picture") { return; }
+          event.preventDefault();
+          var id = dragged.id;
+          dragged = null;
+          reorder(p, id, null);
+        });
+        sheet.appendChild(grid);
+      } else {
+        sheet.appendChild(el("p", "empty", "No " + NOUNS + " in this pack yet. Upload photos or pictures, or drop them here."));
+      }
+      // files dropped on the sheet: uploaded into this pack
+      sheet.addEventListener("dragover", function (event) { if (hasFiles(event)) { event.preventDefault(); sheet.classList.add("drop"); } });
+      sheet.addEventListener("dragleave", function () { sheet.classList.remove("drop"); });
+      sheet.addEventListener("drop", function (event) {
+        if (!hasFiles(event)) { return; }
+        event.preventDefault();
+        sheet.classList.remove("drop");
+        upload(Array.prototype.slice.call(event.dataTransfer.files), p.id);
+      });
+    }
+    root.appendChild(sheet);
+    root.appendChild(el("p", "say" + (said.bad ? " bad" : ""), said.text));
+
+    if (state.missing.length) {
+      var foot = el("div", "foot");
+      var back = el("button", "b", "Put GZreader's packs back");
+      back.type = "button";
+      back.addEventListener("click", async function () { take(await post(BASE + "/restore", {}), "Put back."); });
+      foot.appendChild(back);
+      foot.appendChild(el("span", "note", "Removed: " + state.missing.join(", ") + ". This adds them again as they come with GZreader."));
+      root.appendChild(foot);
+    }
+  }
+
+  ask(BASE + "/data", { credentials: "same-origin" }).then(function (data) {
+    if (data) { state = data; draw(); } else { root.textContent = "The " + NOUNS + " couldn't be loaded. Reload the page."; }
+  });
+}());

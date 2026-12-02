@@ -2523,6 +2523,194 @@ class Storage(unittest.TestCase):
             db.close()
 
 
+class Papers(HubCase):
+    """The hub's paper packs (gzhub/pictures.py): what a manager's Papers page asks for, and what devices are served."""
+
+    def setUp(self):
+        super().setUp()
+        self.make_admin()
+        _s, joined = self.enrol()
+        self.token = joined["token"]
+
+    def call(self, path, body=None, client=None, csrf=None, raw=None, ctype="application/json"):
+        client = client or self.web
+        if body is None and raw is None:
+            status, text, _h = client.get(path)
+        else:
+            headers = {"Content-Type": ctype, "X-CSRF-Token": client.csrf() if csrf is None else csrf}
+            status, text, _h = client.request("POST", path, body=raw if raw is not None else body, headers=headers)
+        return status, (json.loads(text) if text.startswith("{") else text)
+
+    def index(self, token=None):
+        status, text, _h = Client(self.port).request("GET", "/api/v1/papers/index.json", headers={"Authorization": "Bearer " + (token or self.token)})
+        return status, (json.loads(text) if text.startswith("{") else text)
+
+    def fetch(self, path, headers=None, cookie=None):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        headers = dict(headers or {})
+        if cookie:
+            headers["Cookie"] = "gzhub_session=" + cookie
+        conn.request("GET", path, headers=headers)
+        resp = conn.getresponse()
+        data = resp.read()
+        conn.close()
+        return resp.status, data, resp.headers
+
+    @staticmethod
+    def png(width, height, shade=0x20):
+        import struct
+        import zlib
+
+        def chunk(kind, data):
+            return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+        rows = b"".join(b"\x00" + bytes([shade]) * width for _ in range(height))
+        return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 0, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
+
+    def test_gzreaders_own_packs_come_first_and_devices_read_them(self):
+        from gzhub import pictures
+        status, index = self.index()
+        self.assertEqual(status, 200)
+        self.assertEqual([(pack["slug"], pack["name"], len(pack["items"])) for pack in index["packs"]],
+                         [("grids", "Grids and guides", 7), ("music", "Music", 6), ("games", "Paper games", 5), ("work", "Work", 6), ("school", "School", 5)])
+        self.assertEqual(index["version"], 1)
+        self.assertGreater(index["rev"], 0)
+        first = index["packs"][0]["items"][0]
+        self.assertEqual((first["name"], first["type"], first["w"], first["h"]), ("Isometric grid", "png", 1113, 1440))
+        # the same packs GZreader's site has, file for file, tiles too (a Kindle moving to a hub downloads nothing again)
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "docs", "papers", "index.json")) as handle:
+            site = json.load(handle)
+        self.assertEqual([[(item["id"], item["tile"]) for item in pack["items"]] for pack in index["packs"]],
+                         [[(item["id"], item["tile"]) for item in pack["items"]] for pack in site["packs"]])
+        # the hub image's copy is the site's
+        here = os.path.dirname(os.path.abspath(__file__))
+        with open(os.path.join(here, "..", "gzhub", "paper_packs", "index.json")) as handle:
+            self.assertEqual(json.load(handle), site)
+        self.assertEqual(sorted(os.listdir(os.path.join(here, "..", "gzhub", "paper_packs", "files"))),
+                         sorted(os.listdir(os.path.join(here, "..", "..", "docs", "papers", "files"))))
+        # a page and its tile: the files whose SHA-256 their ids start
+        for name in (first["id"], first["tile"]):
+            status, data, headers = self.fetch("/api/v1/papers/files/%s.png" % name, {"Authorization": "Bearer " + self.token})
+            self.assertEqual((status, headers["Content-Type"]), (200, "image/png"))
+            self.assertEqual(hashlib.sha256(data).hexdigest()[:16], name)
+        # only for the hub's devices; nothing but <16 hex>.png is looked up; a sticker isn't a paper
+        self.assertEqual(self.fetch("/api/v1/papers/index.json")[0], 401)
+        self.assertEqual(self.fetch("/api/v1/papers/files/%s.png" % first["id"], {"Authorization": "Bearer gzh_nope"})[0], 401)
+        for odd in ("../../hub.sqlite3", first["id"] + ".svg", first["id"].upper() + ".png", first["id"], "0" * 16 + ".png"):
+            self.assertEqual(self.fetch("/api/v1/papers/files/" + odd, {"Authorization": "Bearer " + self.token})[0], 404, odd)
+        # each check-in says which version of the library the hub has, beside the stickers'
+        _s, answer = Client(self.port).api("/api/v1/checkin", {"version": "1"}, self.token)
+        self.assertEqual(answer["papers"], {"rev": index["rev"]})
+        self.assertIn("stickers", answer)
+        # a hub started again doesn't put the packs in a second time, or back after they were removed
+        state = self.call("/papers/data")[1]
+        self.call("/papers/pack/remove", {"pack": state["packs"][0]["id"]})
+        again = pictures.Library(self.hub.db, "papers")
+        self.assertEqual([pack["slug"] for pack in again.index()["packs"]], ["music", "games", "work", "school"])
+        # … and the stickers are as they were
+        self.assertEqual(len(self.hub.stickers.index()["packs"]), 3)
+
+    def test_the_page_is_the_managers(self):
+        status, text, headers = self.web.get("/papers")
+        self.assertEqual(status, 200)
+        self.assertIn('<script src="/static/pictures.js">', text)
+        self.assertIn('id="pictures"', text)
+        self.assertIn('data-kind="papers"', text)
+        self.assertIn('href="/papers" title="Papers"', text)
+        policy = headers["Content-Security-Policy"]
+        self.assertIn("script-src 'self'", policy)
+        self.assertIn("img-src 'self'", policy)
+        status, text, headers = self.web.get("/static/pictures.js")
+        self.assertEqual((status, headers["Content-Type"]), (200, "text/javascript; charset=utf-8"))
+        self.assertNotIn("innerHTML", text)
+        status, state = self.call("/papers/data")
+        self.assertEqual([(pack["name"], pack["own"], len(pack["items"])) for pack in state["packs"]],
+                         [("Grids and guides", True, 7), ("Music", True, 6), ("Paper games", True, 5), ("Work", True, 6), ("School", True, 5)])
+        self.assertEqual(state["missing"], [])
+        self.assertEqual(state["limits"], {"packs": 40, "items": 60, "bytes": 700 * 1024, "side": 1440})
+        # a picture for the page (a page's tile): only with the manager's session
+        name = state["packs"][0]["items"][0]["file"]
+        status, data, headers = self.fetch("/papers/file/" + name, cookie=self.web.cookie)
+        self.assertEqual((status, headers["Content-Type"], headers["X-Content-Type-Options"]), (200, "image/png", "nosniff"))
+        self.assertEqual(data[16:24], b"\x00\x00\x00\xc8\x00\x00\x00\xc8")  # (200 x 200)
+        self.assertEqual(self.fetch("/papers/file/" + name)[0], 303)  # (signed out: to the sign-in page)
+        # the old address of a person's daily paper still goes where it went
+        self.assertEqual(self.web.get("/paper")[0], 303)
+        # someone who isn't a manager: no page, no tab, no data, no changes
+        self.web.post("/people/add", {"csrf": self.web.csrf(), "username": "maya", "display_name": "Maya", "password": "another long one", "password2": "another long one"})
+        maya = Client(self.port)
+        maya.post("/login", {"username": "maya", "password": "another long one"})
+        self.assertEqual(maya.get("/papers")[0], 404)
+        self.assertNotIn('href="/papers"', maya.get("/games")[1])
+        self.assertEqual(maya.get("/papers/data")[0], 404)
+        self.assertEqual(self.call("/papers/pack/add", {"name": "Mine"}, client=maya)[0], 404)
+        # a change needs the page's token
+        self.assertEqual(self.call("/papers/pack/add", {"name": "Mine"}, csrf="wrong")[0], 403)
+
+    def test_a_pack_of_your_own_backgrounds(self):
+        before = self.index()[1]["rev"]
+        status, state = self.call("/papers/pack/add", {"name": "Our family"})
+        self.assertEqual(status, 200)
+        pack = state["made"]
+        self.assertEqual((state["packs"][-1]["name"], state["packs"][-1]["slug"], state["packs"][-1]["own"]), ("Our family", "our-family", False))
+        page = self.png(1113, 1440)
+        status, state = self.call("/papers/upload?pack=%d&file=beach_day.png" % pack, raw=page, ctype="application/octet-stream")
+        self.assertEqual(status, 200)
+        made = state["made"]
+        item = state["packs"][-1]["items"][0]
+        self.assertEqual((item["name"], item["file"]), ("Beach day", hashlib.sha256(page).hexdigest()[:16] + ".png"))
+        # its tile, made by the page: shown on the page and listed for devices
+        tile = self.png(200, 200, 0x80)
+        status, state = self.call("/papers/tile?picture=%d" % made, raw=tile, ctype="application/octet-stream")
+        self.assertEqual(status, 200)
+        self.assertEqual(state["packs"][-1]["items"][0]["file"], hashlib.sha256(tile).hexdigest()[:16] + ".png")
+        index = self.index()[1]
+        mine = index["packs"][-1]
+        self.assertEqual((mine["slug"], mine["items"]), ("our-family", [{"id": hashlib.sha256(page).hexdigest()[:16], "name": "Beach day", "type": "png",
+                                                                      "w": 1113, "h": 1440, "tile": hashlib.sha256(tile).hexdigest()[:16]}]))
+        self.assertGreater(index["rev"], before)
+        for name, want in ((mine["items"][0]["id"], page), (mine["items"][0]["tile"], tile)):
+            self.assertEqual(self.fetch("/api/v1/papers/files/%s.png" % name, {"Authorization": "Bearer " + self.token})[1], want)
+        # what isn't a page isn't kept: not a PNG, too wide, too big, a tile that's too big a picture, no such pack
+        for raw, why in ((b"<svg xmlns='http://www.w3.org/2000/svg'/>", "isn't a PNG"), (b"\xff\xd8\xff\xe0JFIF", "isn't a PNG"),
+                         (self.png(1441, 10), "1440 pixels"), (self.png(1113, 1440)[:60], "can't be read")):
+            status, answer = self.call("/papers/upload?pack=%d&file=x.png" % pack, raw=raw, ctype="application/octet-stream")
+            self.assertEqual((status, answer["error"]), (400, "refused"), why)
+            self.assertIn(why, answer["why"])
+        status, answer = self.call("/papers/upload?pack=%d&file=x.png" % pack, raw=self.png(8, 8) + b"\x00" * (701 * 1024), ctype="application/octet-stream")
+        self.assertEqual((status, answer["why"]), (400, "A page can be 700 kB at most."))
+        status, answer = self.call("/papers/upload?pack=%d&file=x.png" % pack, raw=b"\x00" * (1024 * 1024 + 10), ctype="application/octet-stream")
+        self.assertEqual((status, answer["why"]), (413, "A page can be 700 kB at most."))
+        self.assertEqual(self.call("/papers/tile?picture=%d" % made, raw=self.png(500, 500), ctype="application/octet-stream")[0], 400)
+        self.assertEqual(self.call("/papers/upload?pack=999&file=x.png", raw=page, ctype="application/octet-stream")[0], 400)
+        self.assertEqual(len(self.call("/papers/data")[1]["packs"][-1]["items"]), 1)
+        # a second page; order, rename, move, remove
+        other = self.png(1113, 1440, 0x60)
+        state = self.call("/papers/upload?pack=%d&name=Hills&file=h.png" % pack, raw=other, ctype="application/octet-stream")[1]
+        ids = [one["id"] for one in state["packs"][-1]["items"]]
+        state = self.call("/papers/order", {"pack": pack, "pictures": ids[::-1]})[1]
+        self.assertEqual([one["name"] for one in state["packs"][-1]["items"]], ["Hills", "Beach day"])
+        self.assertEqual(self.call("/papers/order", {"pack": pack, "pictures": ids[:1]})[0], 400)
+        state = self.call("/papers/rename", {"picture": ids[0], "name": "  The   beach "})[1]
+        self.assertEqual(state["packs"][-1]["items"][1]["name"], "The beach")
+        first_pack = state["packs"][0]["id"]
+        state = self.call("/papers/move", {"picture": ids[1], "pack": first_pack})[1]
+        self.assertEqual((state["packs"][0]["items"][-1]["name"], len(state["packs"][-1]["items"])), ("Hills", 1))
+        state = self.call("/papers/remove", {"picture": ids[1]})[1]
+        self.assertEqual(len(state["packs"][0]["items"]), 7)
+        state = self.call("/papers/pack/rename", {"pack": pack, "name": "Family"})[1]
+        self.assertEqual((state["packs"][-1]["name"], state["packs"][-1]["slug"]), ("Family", "our-family"))
+        order = [one["id"] for one in state["packs"]]
+        state = self.call("/papers/pack/order", {"packs": order[-1:] + order[:-1]})[1]
+        self.assertEqual(state["packs"][0]["name"], "Family")
+        # one of GZreader's removed: listed as missing, put back as it comes
+        state = self.call("/papers/pack/remove", {"pack": first_pack})[1]
+        self.assertEqual(state["missing"], ["Grids and guides"])
+        state = self.call("/papers/restore", {})[1]
+        self.assertEqual((state["missing"], state["packs"][-1]["name"], len(state["packs"][-1]["items"])), ([], "Grids and guides", 7))
+        # the hub's log has no file names
+        self.assertNotIn("beach", "\n".join(self.hub.log_lines()) if hasattr(self.hub, "log_lines") else "")
+
+
 class Stickers(HubCase):
     """The hub's sticker library (gzhub/stickers.py): what a manager's Stickers page asks for, and what devices are served."""
 

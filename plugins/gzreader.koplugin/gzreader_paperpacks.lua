@@ -7,6 +7,12 @@ Paper window's "+ Packs" tab and kept on the Kindle (gzreader_packs.lua:
 its picture a letter page at Memos' stored size, its tile the small picture
 the window shows.
 
+A Kindle joined to a device hub gets its packs from the hub instead of the
+site (its manager edits them on the hub's Papers page: new packs, your own
+backgrounds uploaded, the order): the same list and files from the hub's
+/api/v1/papers/. The Kindle has only the packs downloaded there, kept as the
+hub has them (M.syncHub, when a check-in says the hub's changed).
+
 A page drawn on a pack's paper keeps the picture in the drawing itself, so
 it stays on its paper when the pack is taken off the Kindle.
 ]]
@@ -21,8 +27,20 @@ local M = {
     store = Packs.new{ kind = "papers", types = { png = true }, max_file = 700 * 1024, max_side = 1440 },
 }
 
---- How this Kindle fetches paper packs (gzreader_packs.lua: fetch(path, max)).
-function M.fetcher(_plugin) return M.store:siteFetcher() end
+--- How this Kindle fetches paper packs (gzreader_packs.lua: fetch(path, max)):
+--- from its hub when it's joined to one (the hub's Papers page), else from GZreader's site.
+function M.fetcher(plugin) return M.store:fetcher(plugin) end
+
+--- Whether the packs are the hub's.
+function M.fromHub(plugin) return Packs.fromHub(plugin) end
+
+--- The downloaded packs brought up to date with the hub's, in the background (a check-in said they changed).
+function M.syncHub(plugin, on_done)
+    return M.store:syncHub(plugin, function(ok, err)
+        M._groups = nil
+        if on_done then on_done(ok, err) end
+    end)
+end
 
 --- The downloaded packs as the Paper window's groups: { { label, slug, items = { paper } } },
 --- a paper being { id = "pack:<id>", label, path, tile, w, h, pack }.

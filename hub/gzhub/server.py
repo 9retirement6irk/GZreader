@@ -31,7 +31,7 @@ from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
-from . import auth, backups, dbbackup, games, pages, paper, stickers
+from . import auth, backups, dbbackup, games, pages, paper, pictures, stickers
 from .config import Config
 from .db import Database
 
@@ -156,6 +156,7 @@ class Hub:
         self.codes = auth.Attempts(limit=10, wait=60)
         self.games = games.Games(self.db)
         self.stickers = stickers.Library(self.db)
+        self.papers = pictures.Library(self.db, "papers")
         self.backups = backups.Backups(self.db, self.config)
         self.dbbackups = dbbackup.DbBackups(self.db, self.config, lambda line: self.log(line))
         paper.scrub(self.db)
@@ -395,6 +396,8 @@ class RequestHandler(BaseHTTPRequestHandler):
             return self.credentials(path, get, user, session)
         if path.startswith("/stickers") or path == "/static/stickers.js":
             return self.stickers_portal(path, get, user, session)
+        if path == "/papers" or path.startswith("/papers/") or path == "/static/pictures.js":
+            return self.pictures_portal("papers", path, get, user, session)
         match = re.fullmatch(r"/hub/backups/([A-Za-z0-9._-]+)", path)
         if match and get and user["is_admin"]:
             return self.hub_backup_download(user, match.group(1))
@@ -1081,6 +1084,99 @@ class RequestHandler(BaseHTTPRequestHandler):
             return self.json(400, {"error": "refused", "why": str(err.args[0]) if err.args else "That can't be done."})
         return self.json(200, library.state())
 
+    # ------------------------------------------------------------ paper packs (managers, from the Papers page's script)
+    def pictures_portal(self, kind, path, get, user, session):
+        """The Papers page and what its script asks for (gzhub/pictures.py). Every change answers with the library as it is now."""
+        config, library = self.hub.config, getattr(self.hub, kind)
+        base = "/" + kind
+        if not user["is_admin"]:
+            return self.reply(404, pages.message(config, "Not found", "There's nothing at this address.", user, session["csrf"]))
+        if get:
+            if path == base:
+                return self.reply(200, pages.pictures_page(config, user, session["csrf"], kind), scripted=True, pictures=True)
+            if path == "/static/pictures.js":
+                with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", "pictures.js"), "rb") as handle:
+                    return self.reply(200, handle.read(), "text/javascript; charset=utf-8")
+            if path == base + "/data":
+                return self.json(200, library.state())
+            match = re.fullmatch(re.escape(base) + r"/file/([0-9a-f]{16}\.png)", path)
+            found = library.file(match.group(1)) if match else None
+            if found:
+                return self.reply(200, found[0], found[1], cache="private, max-age=31536000, immutable")
+            return self.json(404, {"error": "not_found"})
+        upload = path in (base + "/upload", base + "/tile")
+        if upload:
+            # (as the Stickers page's uploads: a file somewhat too big is read and thrown away, so the browser gets the answer that says so)
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                length = 0
+            if MAX_BODY < length <= 16 * MAX_BODY:
+                while length > 0:
+                    chunk = self.rfile.read(min(65536, length))
+                    if not chunk:
+                        break
+                    length -= len(chunk)
+                data = None
+            else:
+                data = self.read_body()
+        else:
+            data = self.body_json()
+        if not secrets.compare_digest(self.headers.get("X-CSRF-Token") or "", session["csrf"]):
+            return self.json(403, {"error": "out_of_date"})
+        if data is None:
+            return self.json(413 if upload else 400, {"error": "refused", "why": library.what["why_big"]} if upload else {"error": "bad_request"})
+
+        def number(value):
+            return value if isinstance(value, int) and not isinstance(value, bool) else (int(value) if isinstance(value, str) and value.isdigit() else None)
+
+        try:
+            if path == base + "/upload":
+                name = pictures.clean(self.query.get("name")) or pictures.name_from_file(self.query.get("file"))
+                made = library.add_picture(number(self.query.get("pack")), name, data)
+                self.hub.log("%s: a picture was added" % kind)
+                return self.json(200, dict(library.state(), made=made))
+            elif path == base + "/tile":
+                library.set_tile(number(self.query.get("picture")), data)
+            elif path == base + "/pack/add":
+                made = library.add_pack(data.get("name"))
+                self.hub.log("%s: a pack was made" % kind)
+                return self.json(200, dict(library.state(), made=made))
+            elif path == base + "/pack/rename":
+                library.rename_pack(number(data.get("pack")), data.get("name"))
+            elif path == base + "/pack/remove":
+                library.remove_pack(number(data.get("pack")))
+                self.hub.log("%s: a pack was removed" % kind)
+            elif path == base + "/pack/order":
+                library.order_packs(data.get("packs"))
+            elif path == base + "/order":
+                library.order_pictures(number(data.get("pack")), data.get("pictures"))
+            elif path == base + "/rename":
+                library.rename_picture(number(data.get("picture")), data.get("name"))
+            elif path == base + "/remove":
+                library.remove_picture(number(data.get("picture")))
+                self.hub.log("%s: a picture was removed" % kind)
+            elif path == base + "/move":
+                library.move_picture(number(data.get("picture")), number(data.get("pack")))
+            elif path == base + "/restore":
+                self.hub.log("%s: GZreader's packs put back (%d)" % (kind, library.restore()))
+            else:
+                return self.json(404, {"error": "not_found"})
+        except pictures.Refused as err:
+            return self.json(400, {"error": "refused", "why": str(err.args[0]) if err.args else "That can't be done."})
+        return self.json(200, library.state())
+
+    def api_pictures(self, kind, path):
+        """A device reads the hub's packs of `kind`, shaped as GZreader's site serves its own (gzhub/pictures.py)."""
+        library = getattr(self.hub, kind)
+        if path == "/api/v1/%s/index.json" % kind:
+            return self.json(200, library.index())
+        match = re.fullmatch(r"/api/v1/%s/files/([0-9a-f]{16}\.png)" % kind, path)
+        found = library.file(match.group(1)) if match else None
+        if not found:
+            return self.json(404, {"error": "not_found"})
+        return self.reply(200, found[0], found[1])
+
     def api_stickers(self, path):
         """A device reads the hub's sticker packs, shaped as GZreader's site serves its own (gzhub/stickers.py)."""
         library = self.hub.stickers
@@ -1158,6 +1254,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                 return self.json(401, {"error": "unknown_device"})
             if path.startswith("/api/v1/stickers/"):
                 return self.api_stickers(path)
+            if path.startswith("/api/v1/papers/"):
+                return self.api_pictures("papers", path)
             if path.startswith("/api/v1/backups"):
                 return self.api_backups(dev, path, True, {})
             return self.api_games(dev, path, True, {})
@@ -1448,6 +1546,8 @@ class RequestHandler(BaseHTTPRequestHandler):
         answer["games"] = self.hub.games.summary(dev["user_id"])
         # (the hub's sticker packs: a device fetches them when this number isn't the one it has)
         answer["stickers"] = {"rev": self.hub.stickers.rev()}
+        # (… and its paper packs, the same way)
+        answer["papers"] = {"rev": self.hub.papers.rev()}
         shared = self.state_checkin(dev, data)
         if shared is not None:
             answer["state"] = shared

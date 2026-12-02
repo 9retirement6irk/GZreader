@@ -16,6 +16,7 @@ Images: `ghcr.io/<owner>/gzreader-hub:latest` from main and a release's name wit
 - `gzhub/db.py`: the SQLite database.
 - `gzhub/pages.py`: the portal's HTML.
 - `gzhub/config.py`: settings from the environment.
+- `gzhub/pictures.py`: the paper packs (the Papers page, `static/pictures.js`; tables `picture_packs` and `pictures`); `gzhub/paper_packs/`: GZreader's own, written by `tools/gzreader/make_paper_packs.py` (the same files as `docs/papers/`). Devices read them as they read the stickers: `GET /api/v1/papers/index.json` (items also carry `tile`, the id of a small PNG among the files) and `/api/v1/papers/files/<id>.png`; `checkin` answers `papers: {rev}`. The portal's side mirrors the Stickers page's under `/papers/…` (`picture`/`pictures` where that says `sticker`/`stickers`), plus `POST /papers/tile?picture=<id>` with a page's tile as the body. Only PNGs are kept (700 kB and 1440 px a side at most); the page's script makes a photo fit before sending it.
 - `gzhub/stickers.py`: the sticker library (the Stickers page, `static/stickers.js`); `gzhub/sticker_packs/`: GZreader's own packs, written by `tools/gzreader/make_stickers.py` (the same files as `docs/stickers/`).
 - `tests/test_hub.py`: everything end to end, with a stand-in identity provider.
 - `Dockerfile`, `compose.example.yml`.

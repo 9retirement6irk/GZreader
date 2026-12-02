@@ -591,7 +591,8 @@ function PaperList:packRows(list, w)
     local function count(pack) return T(_("%1 pages"), #pack.items) end
     local function remove(p) return { _("Remove"), function() self:removePack(p) end, id = "remove" } end
     local function download(p, text) return { text, function() self:downloadPack(p) end, id = "download" } end
-    note(_("Packs of pages to download and keep on this Kindle."))
+    note(PP.fromHub(self.plugin) and _("Your hub's packs of pages, to download and keep on this Kindle. The ones you download are kept as the hub has them.")
+        or _("Packs of pages to download and keep on this Kindle."))
     local listed = {}
     for _i, p in ipairs(self.catalogue and self.catalogue.packs or {}) do
         listed[p.slug] = true
@@ -623,6 +624,7 @@ function PaperList:openPacks(again)
     self:rebuild()
     local function done(list, err)
         self.packs_busy = nil
+        if err == "unreachable" and PP.fromHub(self.plugin) then err = "hub_unreachable" end
         self.catalogue, self.packs_err = list or self.catalogue, (not list) and (err or "?") or nil
         if not list then require("gzreader_log").warn("papers: the packs to download:", tostring(err)) end
         if UIManager:isWidgetShown(self) and self.managing then self:rebuild() end
@@ -643,7 +645,7 @@ function PaperList:downloadPack(pack)
         UIManager:forceRePaint()
         local ok, err = PP.store:install(PP.fetcher(self.plugin), pack)
         UIManager:close(busy)
-        if not ok then return UIManager:show(InfoMessage:new{ text = PP.why(err), timeout = 5 }) end
+        if not ok then return UIManager:show(InfoMessage:new{ text = PP.why(err == "unreachable" and PP.fromHub(self.plugin) and "hub_unreachable" or err), timeout = 5 }) end
         self:packsChanged(nil)
     end, { reason = "papers" })
 end

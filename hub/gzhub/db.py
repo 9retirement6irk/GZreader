@@ -11,7 +11,7 @@ import sqlite3
 import threading
 import time
 
-SCHEMA = 15
+SCHEMA = 16
 
 TABLES = """
 CREATE TABLE IF NOT EXISTS users (
@@ -284,6 +284,34 @@ CREATE TABLE IF NOT EXISTS stickers (
     data BLOB NOT NULL
 );
 CREATE INDEX IF NOT EXISTS stickers_by_file ON stickers (file);
+-- packs of other pictures every device of the hub can download (gzhub/pictures.py: `kind` "papers"); a picture is kept here whole,
+-- with the small picture a Kindle's window shows for it (`tile`), when it has one
+CREATE TABLE IF NOT EXISTS picture_packs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind TEXT NOT NULL,
+    slug TEXT NOT NULL,
+    name TEXT NOT NULL,
+    tint TEXT NOT NULL,
+    edge TEXT NOT NULL,
+    pos INTEGER NOT NULL,
+    origin TEXT NOT NULL DEFAULT '',
+    UNIQUE (kind, slug)
+);
+CREATE TABLE IF NOT EXISTS pictures (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    pack_id INTEGER NOT NULL REFERENCES picture_packs(id) ON DELETE CASCADE,
+    pos INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    type TEXT NOT NULL,
+    w INTEGER NOT NULL,
+    h INTEGER NOT NULL,
+    file TEXT NOT NULL,
+    data BLOB NOT NULL,
+    tile_file TEXT,
+    tile BLOB
+);
+CREATE INDEX IF NOT EXISTS pictures_by_file ON pictures (file);
+CREATE INDEX IF NOT EXISTS pictures_by_tile ON pictures (tile_file);
 """
 
 

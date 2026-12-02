@@ -1,0 +1,277 @@
+{
+ "version": 1,
+ "packs": [
+  {
+   "slug": "grids",
+   "name": "Grids and guides",
+   "tint": "#E6ECFF",
+   "edge": "#4B6BF5",
+   "items": [
+    {
+     "id": "28a146d9520abb95",
+     "name": "Isometric grid",
+     "type": "png",
+     "w": 1113,
+     "h": 1440,
+     "tile": "ce529a6426027ce6"
+    },
+    {
+     "id": "85a4bde55ff9f450",
+     "name": "Isometric dots",
+     "type": "png",
+     "w": 1113,
+     "h": 1440,
+     "tile": "a66bf9accb5602e5"
+    },
+    {
+     "id": "f86f05f13cec4c95",
+     "name": "Hexagons",
+     "type": "png",
+     "w": 1113,
+     "h": 1440,
+     "tile": "dfb6eb4e5ebc7afc"
+    },
+    {
+     "id": "92c80fc7aa2ebb87",
+     "name": "French ruled",
+     "type": "png",
+     "w": 1113,
+     "h": 1440,
+     "tile": "fe05e9bba06c442a"
+    },
+    {
+     "id": "0d47e30f1451c67d",
+     "name": "Lettering guides",
+     "type": "png",
+     "w": 1113,
+     "h": 1440,
+     "tile": "fff265e5f97842b7"
+    },
+    {
+     "id": "7497b889adb2a5c1",
+     "name": "Perspective",
+     "type": "png",
+     "w": 1113,
+     "h": 1440,
+     "tile": "1bb8d93b0b2f6258"
+    },
+    {
+     "id": "9112dcc66106c811",
+     "name": "Maths squares",
+     "type": "png",
+     "w": 1113,
+     "h": 1440,
+     "tile": "8763cdcb0754c4d8"
+    }
+   ]
+  },
+  {
+   "slug": "music",
+   "name": "Music",
+   "tint": "#FBE3F4",
+   "edge": "#D43F9C",
+   "items": [
+    {
+     "id": "1747e55226848865",
+     "name": "Guitar tab",
+     "type": "png",
+     "w": 1113,
+     "h": 1440,
+     "tile": "4a2b0cc03acdc6c7"
+    },
+    {
+     "id": "6b490858dd3eb2a1",
+     "name": "Chord boxes",
+     "type": "png",
+     "w": 1113,
+     "h": 1440,
+     "tile": "0a31386395d05170"
+    },
+    {
+     "id": "a175388cad3a146a",
+     "name": "Ukulele chords",
+     "type": "png",
+     "w": 1113,
+     "h": 1440,
+     "tile": "e15ba5b3ec3bcffa"
+    },
+    {
+     "id": "8c7de51d010e73cb",
+     "name": "Piano staves",
+     "type": "png",
+     "w": 1113,
+     "h": 1440,
+     "tile": "2d72d3067b6864af"
+    },
+    {
+     "id": "7ec891cf1dd2e122",
+     "name": "Lead sheet",
+     "type": "png",
+     "w": 1113,
+     "h": 1440,
+     "tile": "be964c3502a52758"
+    },
+    {
+     "id": "061fdca35aee3119",
+     "name": "Practice log",
+     "type": "png",
+     "w": 1113,
+     "h": 1440,
+     "tile": "1d900959cb815078"
+    }
+   ]
+  },
+  {
+   "slug": "games",
+   "name": "Paper games",
+   "tint": "#FFF6C9",
+   "edge": "#D9A400",
+   "items": [
+    {
+     "id": "fcb316faea176b47",
+     "name": "Sudoku grids",
+     "type": "png",
+     "w": 1113,
+     "h": 1440,
+     "tile": "2274703dd349a72a"
+    },
+    {
+     "id": "11be51003ce9e55b",
+     "name": "Noughts and crosses",
+     "type": "png",
+     "w": 1113,
+     "h": 1440,
+     "tile": "da5bd81e9349c7a8"
+    },
+    {
+     "id": "a66092568786a8e3",
+     "name": "Dots and boxes",
+     "type": "png",
+     "w": 1113,
+     "h": 1440,
+     "tile": "670f0128f2e4db67"
+    },
+    {
+     "id": "05ac97aa08ba55c4",
+     "name": "Score sheet",
+     "type": "png",
+     "w": 1113,
+     "h": 1440,
+     "tile": "763a8ec2b2174736"
+    },
+    {
+     "id": "2847f9e0573341b6",
+     "name": "Battleships",
+     "type": "png",
+     "w": 1113,
+     "h": 1440,
+     "tile": "81d981633ec2506d"
+    }
+   ]
+  },
+  {
+   "slug": "work",
+   "name": "Work",
+   "tint": "#DDF3F5",
+   "edge": "#1B98A6",
+   "items": [
+    {
+     "id": "692c4ea724ef8c05",
+     "name": "Kanban board",
+     "type": "png",
+     "w": 1113,
+     "h": 1440,
+     "tile": "0010af65e329958b"
+    },
+    {
+     "id": "f7ddc3db440f99f1",
+     "name": "App screens",
+     "type": "png",
+     "w": 1113,
+     "h": 1440,
+     "tile": "041acb399108e8fc"
+    },
+    {
+     "id": "9a8be9b1091960f0",
+     "name": "Web page",
+     "type": "png",
+     "w": 1113,
+     "h": 1440,
+     "tile": "8591b5532d572549"
+    },
+    {
+     "id": "ecc20c60fc63f768",
+     "name": "SWOT",
+     "type": "png",
+     "w": 1113,
+     "h": 1440,
+     "tile": "d9e08dcb0c4c0f2b"
+    },
+    {
+     "id": "55df52097484033d",
+     "name": "Project timeline",
+     "type": "png",
+     "w": 1113,
+     "h": 1440,
+     "tile": "7b3f7353fed49ec8"
+    },
+    {
+     "id": "67d12cf9ba115c1b",
+     "name": "One to one",
+     "type": "png",
+     "w": 1113,
+     "h": 1440,
+     "tile": "ef329402bfc152bc"
+    }
+   ]
+  },
+  {
+   "slug": "school",
+   "name": "School",
+   "tint": "#E3F6E8",
+   "edge": "#2F9E5B",
+   "items": [
+    {
+     "id": "1b020ccc39272ea5",
+     "name": "Comic strip",
+     "type": "png",
+     "w": 1113,
+     "h": 1440,
+     "tile": "6b5312fe0e07cd1f"
+    },
+    {
+     "id": "4ec69b87b1ff7344",
+     "name": "Timetable",
+     "type": "png",
+     "w": 1113,
+     "h": 1440,
+     "tile": "acad3dc116a2cbc5"
+    },
+    {
+     "id": "6f75ad8f1dd9f75d",
+     "name": "Experiment",
+     "type": "png",
+     "w": 1113,
+     "h": 1440,
+     "tile": "29e56508b732d9b9"
+    },
+    {
+     "id": "a39e39886014107b",
+     "name": "Book report",
+     "type": "png",
+     "w": 1113,
+     "h": 1440,
+     "tile": "7eb67044e6cb4feb"
+    },
+    {
+     "id": "92e4f4b88b42160f",
+     "name": "Spelling",
+     "type": "png",
+     "w": 1113,
+     "h": 1440,
+     "tile": "98df0c6ce4cf15e8"
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,301 @@
+"""The hub's packs of pictures, other than stickers: the paper packs a
+GZreader joined to this hub can download (pages to draw and write on).
+
+A manager edits them on the portal's Papers page (static/pictures.js), as the
+Stickers page edits the stickers (gzhub/stickers.py, whose words and checks
+this follows): new packs, pictures uploaded, names, the order of the pictures
+and of the packs, pictures and packs removed. A pack of your own is how your
+own backgrounds reach every Kindle of the hub. GZreader's own packs
+(gzhub/paper_packs/, the same files GZreader's site has) are put in the first
+time the hub starts; "Put GZreader's packs back" adds again the ones that are
+gone.
+
+Devices read a library as they read GZreader's site (the same shapes):
+
+    GET /api/v1/<kind>/index.json   { version, rev, packs: [ { slug, name, tint, edge, items: [ { id, name, type, w, h, tile } ] } ] }
+    GET /api/v1/<kind>/files/<id>.<type>
+
+A picture's id is the first 16 hex digits of its file's SHA-256; a Kindle
+keeps a file only when that matches. `tile` is the id of a small PNG among
+the files (what the Kindle's window shows for the picture), when it has one.
+`rev` goes up with every change and each check-in's answer carries it.
+
+What's uploaded is checked before it's kept: a PNG by its header, its size
+and its sides. The page makes a photo fit in the browser first (a page's
+size, few greys): the hub itself changes no picture.
+"""
+import json
+import os
+import re
+
+from .stickers import PALETTE, PNG, Refused, clean, file_id, name_from_file, png_size, slugify  # noqa: F401
+
+# what each kind of library holds
+KINDS = {
+    "papers": {
+        "noun": "page", "nouns": "pages", "folder": "paper_packs", "site": "papers",
+        "max_bytes": 700 * 1024, "max_side": 1440, "max_items": 60, "max_packs": 40, "max_total": 96 * 1024 * 1024,
+        "why_big": "A page can be 700 kB at most.", "why_side": "A page can be 1440 pixels a side at most.",
+    },
+}
+MAX_TILE = 200 * 1024
+TILE_SIDE = 400
+FILE = re.compile(r"([0-9a-f]{16})\.(png)")
+
+
+def default_dir(kind):
+    """Where GZreader's own packs of this kind are: in the image beside this file; in the repository, the site's copy."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    for where in (os.path.join(here, KINDS[kind]["folder"]), os.path.join(here, "..", "..", "docs", KINDS[kind]["site"])):
+        if os.path.isfile(os.path.join(where, "index.json")):
+            return where
+    return None
+
+
+def defaults(kind, folder=None):
+    """GZreader's own packs, read from `folder`: [ { slug, name, tint, edge, items: [ { name, data, tile } ] } ] (none when it isn't there)."""
+    folder = folder or default_dir(kind)
+    if not folder:
+        return []
+    try:
+        with open(os.path.join(folder, "index.json"), encoding="utf-8") as handle:
+            index = json.load(handle)
+        packs = []
+        for pack in index["packs"]:
+            items = []
+            for item in pack["items"]:
+                if not FILE.fullmatch("%s.%s" % (item["id"], item["type"])):
+                    continue
+                with open(os.path.join(folder, "files", "%s.%s" % (item["id"], item["type"])), "rb") as handle:
+                    data = handle.read()
+                tile = None
+                if re.fullmatch(r"[0-9a-f]{16}", item.get("tile") or ""):
+                    with open(os.path.join(folder, "files", item["tile"] + ".png"), "rb") as handle:
+                        tile = handle.read()
+                items.append({"name": clean(item["name"]) or "Page", "data": data, "tile": tile})
+            packs.append({"slug": slugify(pack["slug"]), "name": clean(pack["name"]) or pack["slug"], "tint": pack["tint"], "edge": pack["edge"], "items": items})
+        return packs
+    except (OSError, ValueError, KeyError, TypeError):
+        return []
+
+
+class Library:
+    def __init__(self, db, kind, folder=None):
+        self.db = db
+        self.kind = kind
+        self.what = KINDS[kind]
+        self.folder = folder
+        with db.lock:
+            if self.meta("seeded") is None:
+                self.restore()
+                self.set_meta("seeded", "1")
+
+    # ------------------------------------------------------------ plumbing
+    def meta(self, key):
+        row = self.db.one("SELECT value FROM meta WHERE key = ?", ("%s_%s" % (self.kind, key),))
+        return row["value"] if row else None
+
+    def set_meta(self, key, value):
+        self.db.run("INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", ("%s_%s" % (self.kind, key), str(value)))
+
+    def rev(self):
+        return int(self.meta("rev") or 0)
+
+    def bump(self):
+        self.set_meta("rev", self.rev() + 1)
+
+    def pack(self, pack_id):
+        if not isinstance(pack_id, int) or isinstance(pack_id, bool):
+            return None
+        return self.db.one("SELECT * FROM picture_packs WHERE id = ? AND kind = ?", (pack_id, self.kind))
+
+    def picture(self, picture_id):
+        if not isinstance(picture_id, int) or isinstance(picture_id, bool):
+            return None
+        return self.db.one("SELECT p.id, p.pack_id, p.pos, p.name, p.type, p.w, p.h, p.file, p.tile_file FROM pictures p JOIN picture_packs k ON k.id = p.pack_id "
+                           "WHERE p.id = ? AND k.kind = ?", (picture_id, self.kind))
+
+    def packs(self):
+        return self.db.all("SELECT * FROM picture_packs WHERE kind = ? ORDER BY pos, id", (self.kind,))
+
+    def items(self, pack_id):
+        return self.db.all("SELECT id, name, type, w, h, file, tile_file FROM pictures WHERE pack_id = ? ORDER BY pos, id", (pack_id,))
+
+    # ------------------------------------------------------------ reading
+    def index(self):
+        """The library as devices read it."""
+        def entry(item):
+            out = {"id": item["file"], "name": item["name"], "type": item["type"], "w": item["w"], "h": item["h"]}
+            if item["tile_file"]:
+                out["tile"] = item["tile_file"]
+            return out
+        with self.db.lock:
+            return {"version": 1, "rev": self.rev(), "packs": [
+                {"slug": pack["slug"], "name": pack["name"], "tint": pack["tint"], "edge": pack["edge"], "items": [entry(item) for item in self.items(pack["id"])]}
+                for pack in self.packs()]}
+
+    def state(self):
+        """The library as the portal's page shows it."""
+        with self.db.lock:
+            have = {pack["slug"] for pack in self.packs()}
+            return {"rev": self.rev(), "packs": [
+                {"id": pack["id"], "slug": pack["slug"], "name": pack["name"], "tint": pack["tint"], "edge": pack["edge"], "own": pack["origin"] == "gzreader",
+                 "items": [{"id": item["id"], "file": "%s.%s" % (item["tile_file"] or item["file"], "png" if item["tile_file"] else item["type"]),
+                            "name": item["name"]} for item in self.items(pack["id"])]}
+                for pack in self.packs()],
+                "missing": [pack["name"] for pack in defaults(self.kind, self.folder) if pack["slug"] not in have],
+                "limits": {"packs": self.what["max_packs"], "items": self.what["max_items"], "bytes": self.what["max_bytes"], "side": self.what["max_side"]}}
+
+    def file(self, name):
+        """A picture (or a tile) by its file name (<id>.png): (bytes, content type), or None."""
+        match = FILE.fullmatch(name or "")
+        if not match:
+            return None
+        row = self.db.one("SELECT p.data FROM pictures p JOIN picture_packs k ON k.id = p.pack_id WHERE p.file = ? AND p.type = ? AND k.kind = ? LIMIT 1",
+                          (match.group(1), match.group(2), self.kind))
+        if not row:
+            row = self.db.one("SELECT p.tile AS data FROM pictures p JOIN picture_packs k ON k.id = p.pack_id WHERE p.tile_file = ? AND k.kind = ? LIMIT 1",
+                              (match.group(1), self.kind))
+        return (bytes(row["data"]), "image/png") if row else None
+
+    # ------------------------------------------------------------ changing
+    def inspect(self, data):
+        """What an uploaded picture is: (type, w, h). Raises Refused."""
+        if not isinstance(data, (bytes, bytearray)) or not data:
+            raise Refused("Nothing arrived.")
+        data = bytes(data)
+        if data[:8] != PNG:
+            raise Refused("That isn't a PNG picture.")
+        if len(data) > self.what["max_bytes"]:
+            raise Refused(self.what["why_big"])
+        size = png_size(data)
+        if not size:
+            raise Refused("That PNG can't be read.")
+        if max(size) > self.what["max_side"]:
+            raise Refused(self.what["why_side"])
+        return "png", size[0], size[1]
+
+    def next_pos(self, table, where="", args=()):
+        row = self.db.one("SELECT COALESCE(MAX(pos), 0) + 1 AS pos FROM %s %s" % (table, where), args)
+        return row["pos"]
+
+    def add_pack(self, name, slug=None, tint=None, edge=None, origin=""):
+        name = clean(name)
+        if not name:
+            raise Refused("Give the pack a name.")
+        with self.db.lock:
+            count = len(self.packs())
+            if count >= self.what["max_packs"]:
+                raise Refused("That's as many packs as a hub keeps (%d)." % self.what["max_packs"])
+            taken = {pack["slug"] for pack in self.packs()}
+            base = slug or slugify(name)
+            slug, n = base, 1
+            while slug in taken:
+                n += 1
+                slug = "%s-%d" % (base, n)
+            if not (tint and edge):
+                tint, edge = PALETTE[count % len(PALETTE)]
+            pack_id = self.db.run("INSERT INTO picture_packs (kind, slug, name, tint, edge, pos, origin) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                                  (self.kind, slug, name, tint, edge, self.next_pos("picture_packs", "WHERE kind = ?", (self.kind,)), origin)).lastrowid
+            self.bump()
+            return pack_id
+
+    def rename_pack(self, pack_id, name):
+        name = clean(name)
+        if not name or not self.pack(pack_id):
+            raise Refused("Give the pack a name.")
+        self.db.run("UPDATE picture_packs SET name = ? WHERE id = ?", (name, pack_id))
+        self.bump()
+
+    def remove_pack(self, pack_id):
+        if not self.pack(pack_id):
+            raise Refused("That pack is gone already.")
+        self.db.run("DELETE FROM picture_packs WHERE id = ?", (pack_id,))
+        self.bump()
+
+    def order_packs(self, ids):
+        with self.db.lock:
+            if not isinstance(ids, list) or sorted(ids, key=str) != sorted((pack["id"] for pack in self.packs()), key=str):
+                raise Refused("The packs changed meanwhile. Look again.")
+            for pos, pack_id in enumerate(ids, 1):
+                self.db.run("UPDATE picture_packs SET pos = ? WHERE id = ?", (pos, pack_id))
+            self.bump()
+
+    def add_picture(self, pack_id, name, data, tile=None):
+        kind, width, height = self.inspect(data)
+        with self.db.lock:
+            if not self.pack(pack_id):
+                raise Refused("That pack is gone.")
+            if len(self.items(pack_id)) >= self.what["max_items"]:
+                raise Refused("That's as many %s as a pack holds (%d)." % (self.what["nouns"], self.what["max_items"]))
+            total = self.db.one("SELECT COALESCE(SUM(LENGTH(data)), 0) AS n FROM pictures")["n"]
+            if total + len(data) > self.what["max_total"]:
+                raise Refused("The hub's %s are full. Remove some first." % self.what["nouns"])
+            picture_id = self.db.run("INSERT INTO pictures (pack_id, pos, name, type, w, h, file, data) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                                     (pack_id, self.next_pos("pictures", "WHERE pack_id = ?", (pack_id,)), clean(name) or self.what["noun"].capitalize(),
+                                      kind, width, height, file_id(bytes(data)), bytes(data))).lastrowid
+            if tile:
+                self.set_tile(picture_id, tile, False)
+            self.bump()
+            return picture_id
+
+    def set_tile(self, picture_id, data, bump=True):
+        """The small picture the Kindle's window shows for picture `picture_id` (a PNG, at most TILE_SIDE a side)."""
+        if not isinstance(data, (bytes, bytearray)) or bytes(data[:8]) != PNG or len(data) > MAX_TILE:
+            raise Refused("That tile can't be used.")
+        size = png_size(bytes(data))
+        if not size or max(size) > TILE_SIDE or not self.picture(picture_id):
+            raise Refused("That tile can't be used.")
+        self.db.run("UPDATE pictures SET tile_file = ?, tile = ? WHERE id = ?", (file_id(bytes(data)), bytes(data), picture_id))
+        if bump:
+            self.bump()
+
+    def rename_picture(self, picture_id, name):
+        name = clean(name)
+        if not name or not self.picture(picture_id):
+            raise Refused("Give the %s a name." % self.what["noun"])
+        self.db.run("UPDATE pictures SET name = ? WHERE id = ?", (name, picture_id))
+        self.bump()
+
+    def remove_picture(self, picture_id):
+        if not self.picture(picture_id):
+            raise Refused("That %s is gone already." % self.what["noun"])
+        self.db.run("DELETE FROM pictures WHERE id = ?", (picture_id,))
+        self.bump()
+
+    def order_pictures(self, pack_id, ids):
+        with self.db.lock:
+            if not self.pack(pack_id) or not isinstance(ids, list) or sorted(ids, key=str) != sorted((item["id"] for item in self.items(pack_id)), key=str):
+                raise Refused("The pack changed meanwhile. Look again.")
+            for pos, picture_id in enumerate(ids, 1):
+                self.db.run("UPDATE pictures SET pos = ? WHERE id = ?", (pos, picture_id))
+            self.bump()
+
+    def move_picture(self, picture_id, pack_id):
+        with self.db.lock:
+            picture = self.picture(picture_id)
+            if not picture or not self.pack(pack_id):
+                raise Refused("That %s or pack is gone." % self.what["noun"])
+            if picture["pack_id"] == pack_id:
+                return
+            if len(self.items(pack_id)) >= self.what["max_items"]:
+                raise Refused("That's as many %s as a pack holds (%d)." % (self.what["nouns"], self.what["max_items"]))
+            self.db.run("UPDATE pictures SET pack_id = ?, pos = ? WHERE id = ?", (pack_id, self.next_pos("pictures", "WHERE pack_id = ?", (pack_id,)), picture_id))
+            self.bump()
+
+    def restore(self):
+        """GZreader's own packs that aren't here (by their slug) put in again, as they come. How many."""
+        added = 0
+        with self.db.lock:
+            have = {pack["slug"] for pack in self.packs()}
+            for pack in defaults(self.kind, self.folder):
+                if pack["slug"] in have or len(have) + added >= self.what["max_packs"]:
+                    continue
+                pack_id = self.add_pack(pack["name"], pack["slug"], pack["tint"], pack["edge"], "gzreader")
+                for item in pack["items"]:
+                    try:
+                        self.add_picture(pack_id, item["name"], item["data"], item["tile"])
+                    except Refused:
+                        pass
+                added += 1
+        return added
