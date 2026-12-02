@@ -38,6 +38,24 @@ With BookOrbit and an API key, the page has a **Friends** tab too: your friends'
 
 Grimmory needs your user to be allowed to see statistics (Grimmory → user settings → permissions).
 
+## Home as a desk
+
+Home can be a desk with your day laid out on it, in place of the shelves. It's one of Home's views: on the Home tab open the quick panel → **View** and choose **Desk** (beside Bookshelf, the lists and Tiles). Choose Bookshelf or another view there to have the shelves back. View offers Desk only on the Home tab; on Downloads and the other tabs it changes how books are shown and leaves Home as it is.
+
+- **The book you're reading** lies open: its cover, how far you are, and Continue.
+- **Today's paper**, with its lead headline and how that story starts.
+- **A pen tray**: Write (a new note on a page of its own), Draw (pen and touch devices) and Journal.
+- **A flip clock and an AA battery cell** at the tray's right. The desk has no status bar across the top; the flip clock shows the hour and the minutes on two cards (AM or PM in its corner on a 12-hour clock), and the cell, as tall as the clock, shows its charge through a window in its wrapper with the percent printed under it (the window turns red at 15% and under, and a lead is plugged into it while it charges). Tap either to open the menu with the quick panel (the book and the paper now reach the top of the screen, so a tap there opens them).
+- **Your two latest notes** as sticky notes, **the pad of all your notes** beside them, and **a desk calendar** with today and your next events.
+- **The game board**, **the recipe box** (its first few recipes written on the card) and **the house**: its thermostat's dial with the temperature and the target (orange while it heats, blue while it cools), then what's unlocked or open, how many lights are on and what's playing. While the desk is on the screen and Wi‑Fi is on, it asks Home Assistant again every two minutes and changes as the house does; with Wi‑Fi off it shows the last it knew, and says how long ago when that's over 15 minutes.
+- **A short shelf of the books you've read lately**, each a spine with its title (tap one to open it), with **Downloads** at its end, which opens the Downloads tab, and beside it **the Catalog**, a card catalogue's drawers.
+
+While Home is a desk it's the whole screen and the way to everything: **the tab bar at the bottom is hidden**, on Home and on every other page. The pad beside the sticky notes opens **all your notes**; audiobooks are in Downloads and the Catalog, and settings are in the quick panel (tap the desk's clock or battery). Every other page (Downloads, the Catalog, Notes, Calendar, House, Recipes, History…) has an **✕ at the top right**, where the daily paper and the game board have theirs: tap it to come back to the desk. Choose another view on Home and the tab bar is back.
+
+**Hold the desk** to choose what's on it: **On the desk** lists everything this Kindle's desk can show, with ✓ on what's there. Tap one to take it off or put it back, then **Done**; the rest of the desk spreads out to fill the room. Downloads and the Catalog always stay, since they're the way to your books with the tab bar hidden.
+
+Tap a thing to open it; on keys, move to it with the 5-way and press, or use its letter. A thing you haven't set up (no Memos, no calendar, no Home Assistant…) isn't on the desk, and the rest close up. In colour on a colour screen. Everything is drawn from what's already on the device, so it needs no Wi‑Fi.
+
 ## The daily paper on Home
 
 A folded newspaper can stand on Home's shelf with the day's headlines. Turn it on in Settings → Home and tabs → Daily paper. → [Daily paper](Daily-Paper)
