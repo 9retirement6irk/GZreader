@@ -22044,9 +22044,120 @@ print("Immich: an album's pictures for the sleep screen and the Home wallpaper")
     check(c == 200 and SleepMode.current(G_reader_settings) == "random_image" and gsettings.gzreader_sleep_source == nil, "sleep screen: a picture from the folder, always")
     c, b = post("/sleep/mode", { "mode=immich_auto" })
     check(SleepMode.current(G_reader_settings) == "immich_auto", "sleep screen: the cover while reading, Immich elsewhere (from the Sleep screen tab)")
+    -- paper and stickers: your own backgrounds and stickers, and the packs
+    do
+        local NP = require("gzreader_notepaper")
+        local St = require("gzreader_stickers")
+        local PaperPacks = require("gzreader_paperpacks")
+        local repo = PLUGIN .. "/../.."
+        local function disk(where)
+            return function(rel, max)
+                local dfh = io.open(repo .. "/docs/" .. where .. "/" .. rel, "rb")
+                if not dfh then return 404, "", false end
+                local bytes = dfh:read("*a")
+                dfh:close()
+                return 200, bytes, #bytes > max
+            end
+        end
+        local keep_pf, keep_sf = PaperPacks.fetcher, St.siteFetcher
+        os.execute("rm -rf '" .. NP.ownDir() .. "' '" .. PaperPacks.store:dir() .. "' '" .. St.packDir() .. "'")
+        PaperPacks.store:forget(); PaperPacks._groups = nil
+        St._installed, St._packs = nil, nil
+        _, b = phone("'" .. P .. "'")
+        check(b:find('<section id="drawing" class="tab"><h2>Paper and stickers</h2>', 1, true) and b:find('data-tab="drawing"', 1, true)
+            and b:find("W=1113,H=1440,MAX=614400;", 1, true) and b:find("/drawing/paper/upload?name=", 1, true) and b:find("/drawing/sticker/upload?name=", 1, true)
+            and b:find("None of your own yet.", 1, true) and b:find("Look for packs to download", 1, true) and not b:find('id="dp_colour"', 1, true),
+            "setup page: a Paper and stickers tab: backgrounds made to fit a page (1113 × 1440, 600 kB), stickers, the packs")
+        -- a background: a PNG the page made; kept in your papers
+        local college = PLUGIN .. "/notepaper/college.png"
+        c, b = phone("--data-binary @'" .. college .. "' '" .. P .. "/drawing/paper/upload?name=Beach%20day!.png'")
+        local own = NP.own()
+        check(c == 200 and b:find("Beach day is on the Kindle", 1, true) and #own == 1 and own[1].id == "own:Beach day.png" and own[1].w == 1113 and own[1].h == 1440,
+            "your own background: sent from the page, in your papers (the Paper window's Yours tab) " .. tostring(b))
+        c, b = phone("--data-binary @'" .. pic .. "' '" .. P .. "/drawing/paper/upload?name=cat.png'")
+        local c2 = phone("--data-binary 'MZ' '" .. P .. "/drawing/paper/upload?name=..%2F..%2Fevil.sh'")
+        local c3 = phone("--data-binary @'" .. college .. "' '" .. P .. "/drawing/paper/upload?name=photo.jpg'")
+        local big = WORK .. "/big.png"
+        local bigf = io.open(big, "wb"); bigf:write("\137PNG\r\n\26\n" .. string.rep("x", 700 * 1024)); bigf:close()
+        local c4 = phone("--data-binary @'" .. big .. "' '" .. P .. "/drawing/paper/upload?name=big.png'")
+        local parts = 0
+        for name in lfs.dir(NP.ownDir()) do if name:match("%.part$") then parts = parts + 1 end end
+        check(c == 400 and b:find("not a picture the Kindle can use as paper", 1, true) and c2 == 415 and c3 == 415 and c4 == 413 and #NP.own() == 1 and parts == 0
+            and not lfs.attributes(WORK .. "/evil.sh"),
+            "…what isn't a page-sized PNG, isn't a PNG, or is over 600 kB isn't kept (nothing left of it)")
+        _, b = phone("'" .. P .. "'")
+        check(b:find('name="name" value="Beach day.png"', 1, true) and b:find("<h3>Beach day <button", 1, true), "setup page: your papers listed, each with Take off")
+        c, b = post("/drawing/paper/remove", { "name=../gzreader.log" })
+        check(c == 200 and b:find("isn&#39;t on the Kindle", 1, true) and lfs.attributes(WORK .. "/gzreader.log"), "…only your papers can be taken off")
+        c, b = post("/drawing/paper/remove", { "name=Beach day.png" })
+        check(c == 200 and #NP.own() == 0 and b:find("Beach day taken off", 1, true), "your own background taken off")
+        -- your own stickers
+        local svg = WORK .. "/gold_star.svg"
+        local sf = io.open(svg, "wb"); sf:write('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 100"><rect width="200" height="100" fill="#fc0"/></svg>'); sf:close()
+        c, b = phone("--data-binary @'" .. svg .. "' '" .. P .. "/drawing/sticker/upload?name=gold_star.svg'")
+        local my = St.own()
+        check(c == 200 and b:find("Gold star is on the Kindle", 1, true) and my and my.slug == "my-own-stickers" and #my.items == 1 and my.items[1].name == "Gold star"
+            and my.items[1].type == "svg" and my.items[1].w == 72 and my.items[1].h == 36 and St.packs()[1].slug == "gz-my-own-stickers"
+            and St.path(St.packs()[1].items[1]) ~= nil,
+            "your own sticker: an SVG sent from the page: in a pack of your own (My stickers), sized for the page " .. tostring(b))
+        local tiny = WORK .. "/dot.png"
+        local tf = io.open(tiny, "wb"); tf:write("\137PNG\r\n\26\n\0\0\0\13IHDR\0\0\0\10\0\0\0\20" .. string.rep("\0", 40)); tf:close()
+        c = phone("--data-binary @'" .. tiny .. "' '" .. P .. "/drawing/sticker/upload?name=dot.png'")
+        local cs2, bs2 = phone("--data-binary '<html>no</html>' '" .. P .. "/drawing/sticker/upload?name=page.svg'")
+        local cs3 = phone("--data-binary 'MZ' '" .. P .. "/drawing/sticker/upload?name=run.exe'")
+        local cs4, bs4 = phone("--data-binary '<svg xmlns=\"http://www.w3.org/2000/svg\"><rect/></svg>' '" .. P .. "/drawing/sticker/upload?name=nosize.svg'")
+        my = St.own()
+        check(c == 200 and #my.items == 2 and my.items[2].type == "png" and my.items[2].w == 36 and my.items[2].h == 72 and cs2 == 400
+            and bs2:find("not an SVG or PNG picture", 1, true) and cs3 == 415 and cs4 == 400 and bs4:find("viewBox", 1, true),
+            "…a PNG too; what isn't an SVG or PNG, or an SVG without a size, isn't kept")
+        _, b = phone("'" .. P .. "'")
+        check(b:find('name="id" value="' .. my.items[1].id .. '"', 1, true) and b:find("<h3>Gold star <button", 1, true), "setup page: your stickers listed, each with Take off")
+        -- the packs: looked for, downloaded, taken off
+        PaperPacks.fetcher = function() return function() return nil, "", false end end
+        c, b = post("/drawing/packs/find", { "kind=papers" })
+        check(c == 200 and b:find("reach GZreader&#39;s paper packs", 1, true), "paper packs from the page: the site not reached: said so")
+        PaperPacks.fetcher = function() return disk("papers") end
+        St.siteFetcher = function() return disk("stickers") end
+        c, b = post("/drawing/packs/find", { "kind=papers" })
+        check(c == 200 and b:find("5 packs to choose from", 1, true) and b:find("<h3>Grids and guides <span class=\"note\">7 pages</span></h3>", 1, true)
+            and b:find('name="slug" value="grids"', 1, true) and b:find(">Download</button>", 1, true),
+            "paper packs from the page: Look for packs lists them, each with Download")
+        c, b = post("/drawing/packs/get", { "kind=papers", "slug=grids" })
+        check(c == 200 and b:find("Grids and guides is on the Kindle", 1, true) and #PaperPacks.groups() == 1 and #PaperPacks.groups()[1].items == 7
+            and b:find("7 pages · on the Kindle", 1, true),
+            "…Download brings the pack: its pages are papers on the Kindle")
+        c, b = post("/drawing/packs/get", { "kind=papers", "slug=../x" })
+        check(c == 200 and b:find("Look for packs again", 1, true), "…only a pack of the list can be downloaded")
+        c, b = post("/drawing/packs/find", { "kind=stickers" })
+        check(c == 200 and b:find("3 packs to choose from", 1, true) and b:find("<h3>Whimsy <span class=\"note\">21 stickers</span></h3>", 1, true)
+            and not b:find('name="slug" value="my-own-stickers"', 1, true),
+            "sticker packs from the page: listed too (your own stickers aren't a pack to take off there)")
+        c = post("/drawing/packs/get", { "kind=stickers", "slug=whimsy" })
+        local slugs = {}
+        for _i, p in ipairs(St.installed().packs) do slugs[#slugs + 1] = p.slug .. ":" .. #p.items end
+        check(c == 200 and table.concat(slugs, ",") == "my-own-stickers:2,whimsy:21", "…a sticker pack downloaded beside your own stickers (" .. table.concat(slugs, ",") .. ")")
+        -- a hub's packs brought up to date: your own stickers stay
+        local okh = St.syncFrom(disk("stickers"))
+        check(okh and St.own() and #St.own().items == 2 and #St.installed().packs == 2, "a hub's packs brought up to date: your own stickers aren't the hub's, and stay")
+        _, b = post("/drawing/packs/remove", { "kind=stickers", "slug=my-own-stickers" })
+        local cr2 = post("/drawing/packs/remove", { "kind=stickers", "slug=whimsy" })
+        local cr3 = post("/drawing/packs/remove", { "kind=papers", "slug=grids" })
+        check(b:find("isn&#39;t on the Kindle", 1, true) and cr2 == 200 and cr3 == 200 and #St.installed().packs == 1 and St.own() ~= nil and #PaperPacks.groups() == 0,
+            "packs taken off from the page (your own stickers only one by one)")
+        c = post("/drawing/sticker/remove", { "id=" .. my.items[1].id })
+        local cx = post("/drawing/sticker/remove", { "id=" .. my.items[2].id })
+        check(c == 200 and cx == 200 and St.own() == nil and #St.installed().packs == 0 and lfs.attributes(St.packDir() .. "/files/" .. my.items[1].id .. ".svg", "mode") == nil,
+            "your own stickers taken off one by one; the pack goes with the last")
+        local plog = logtxt()
+        check(not plog:find("Beach", 1, true) and not plog:find("gold_star", 1, true) and not plog:find("Gold star", 1, true), "none of their names in the log")
+        PaperPacks.fetcher, St.siteFetcher = keep_pf, keep_sf
+        os.execute("rm -rf '" .. NP.ownDir() .. "' '" .. PaperPacks.store:dir() .. "' '" .. St.packDir() .. "'")
+        PaperPacks.store:forget(); PaperPacks._groups = nil
+        St._installed, St._packs = nil, nil
+    end
     check(not logtxt():find("immich-test-key", 1, true), "setup page: the key never in the log")
     scr.on_cancel()
-    check(closed and closed.immich and closed.pictures == 2 and Phone.session == nil, "setup page closed: the caller hears what changed")
+    check(closed and closed.immich and closed.pictures == 2 and closed.drawing == true and Phone.session == nil, "setup page closed: the caller hears what changed")
     PS.new = orig_ps
 
     -- Kindles without Wi-Fi: what the sync page brings (gzreader_usbsync.lua)

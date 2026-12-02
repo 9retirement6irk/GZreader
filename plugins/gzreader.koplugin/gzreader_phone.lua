@@ -15,6 +15,9 @@ and for sending books.
 - Sleep screen: pictures made in the browser for this screen (its size; grey,
   or in colour for a colour screen) go into the screensavers folder; which
   sleep screen; take off ones.
+- Paper and stickers: your own backgrounds for drawings (made in the browser
+  to fit a page, kept in settings/gzreader-notepaper/), your own stickers
+  (SVG or PNG), and the paper and sticker packs: downloaded, taken off.
 - Send books: files from the browser go into the GZreader folder.
 - Diagnostics (while diagnostic logging is on): download the log.
 
@@ -204,6 +207,8 @@ local function state(S, flash)
         colour = require("gzreader_colour").enabled() or nil, -- (pictures made in colour for a colour screen)
         immich = im.album ~= nil, max_mb = Phone.MAX_PICTURE_MB, received = S.pictures,
         error = sec == "sleep" and flash.error or nil }
+    -- paper and stickers: your own backgrounds and stickers, and the packs downloaded
+    st.drawing = Phone.drawingState(plugin, S, sec == "drawing" and flash.error or nil)
     -- access (Cloudflare)
     local Access = require("gzreader_access")
     local ac = store.access or {}
@@ -389,6 +394,124 @@ function Phone.pictureUpload(S, raw, length)
             Log.info("phone: sleep screen picture received,", length, "bytes")
             toast(T(_("Sleep screen picture: %1"), final))
             return 200, "text/plain", T(_("%1 is on the Kindle."), final)
+        end,
+    }
+end
+
+---------------------------------------------------------------- paper and stickers
+
+local function Notepaper() return require("gzreader_notepaper") end
+local function Stickers() return require("gzreader_stickers") end
+local function PaperPacks() return require("gzreader_paperpacks") end
+
+--- The two kinds of pack the page looks after: how each is listed, fetched, downloaded and taken off.
+function Phone.packKind(plugin, kind)
+    if kind == "papers" then
+        local store = PaperPacks().store
+        return { installed = function() return store:installed().packs end, state = function(p) return store:state(p) end,
+            list = function() return store:fetchList(PaperPacks().fetcher(plugin)) end,
+            install = function(p) return store:install(PaperPacks().fetcher(plugin), p) end,
+            remove = function(slug) PaperPacks()._groups = nil; return store:remove(slug) end,
+            why = function(err) return PaperPacks().why(err) end }
+    elseif kind == "stickers" then
+        local St = Stickers()
+        local function fetcher() return St.fromHub(plugin) and St.hubFetcher(plugin) or St.siteFetcher() end
+        return { installed = function() return St.installed().packs end, state = function(p) return St.packState(p) end,
+            list = function() return St.fetchPacks(fetcher()) end,
+            install = function(p) return St.install(fetcher(), p) end,
+            remove = function(slug) return St.remove(slug) end,
+            why = function(err) return St.why(err == "unreachable" and (St.fromHub(plugin) and "hub_unreachable" or "packs_unreachable") or err) end }
+    end
+end
+
+--- What the page's Paper and stickers section shows.
+function Phone.drawingState(plugin, S, err)
+    local out = { error = err, colour = require("gzreader_colour").enabled() or nil, max_paper_kb = math.floor(Notepaper().MAX_BYTES / 1024),
+        page = { w = Notepaper().W, h = Notepaper().H }, papers = {}, stickers = {}, packs = {}, received = S.drawing_received or {} }
+    for _i, p in ipairs(Notepaper().own()) do out.papers[#out.papers + 1] = p.id:sub(5) end
+    local own = Stickers().own()
+    for _i, it in ipairs(own and own.items or {}) do out.stickers[#out.stickers + 1] = { id = it.id, name = it.name } end
+    for _i, kind in ipairs({ "papers", "stickers" }) do
+        local K = Phone.packKind(plugin, kind)
+        local rows, listed = {}, {}
+        local offer = S.pack_offers and S.pack_offers[kind]
+        for _k, p in ipairs(offer and offer.packs or {}) do
+            listed[p.slug] = true
+            rows[#rows + 1] = { slug = p.slug, name = p.name, count = #p.items, state = K.state(p) or "none" }
+        end
+        for _k, p in ipairs(K.installed()) do
+            if not listed[p.slug] and not p.own then rows[#rows + 1] = { slug = p.slug, name = p.name, count = #p.items, state = "same" } end
+        end
+        out.packs[kind] = { rows = rows, looked = offer ~= nil }
+    end
+    return out
+end
+
+--- The upload hook for one of your own backgrounds (a PNG the page made to fit).
+function Phone.paperUpload(S, raw, length)
+    local NP = Notepaper()
+    local dir = NP.ownDir()
+    if not dir then return { error = 500, message = _("This Kindle has no settings folder.") } end
+    if lfs.attributes(dir, "mode") ~= "directory" then lfs.mkdir(dir) end
+    local name = Phone.pictureName(dir, raw)
+    if not name or not name:lower():match("%.png$") then return { error = 415, message = T(_("%1: not a PNG picture."), tostring(raw or "?")) } end
+    if not length or length <= 0 then return { error = 411, message = T(_("%1: empty file."), name) } end
+    if length > NP.MAX_BYTES then
+        return { error = 413, message = T(_("%1: too big (%2 kB; up to %3 kB)."), name, math.floor(length / 1024), math.floor(NP.MAX_BYTES / 1024)) }
+    end
+    local tmp = dir .. "/.gz-upload-" .. require("gzreader_pairserver").randomToken(4) .. ".part"
+    return {
+        file = tmp,
+        done = function(ok, why)
+            local w, h
+            if ok then w, h = NP.pngSize(tmp) end
+            if not ok or not w or w < 1 or h < 1 or math.max(w, h) > NP.MAX_SIDE then
+                os.remove(tmp)
+                Log.warn("phone: background not kept:", ok and "not a page-sized PNG" or tostring(why))
+                return 400, "text/plain", ok and T(_("%1: not a picture the Kindle can use as paper."), name) or T(_("%1: the upload stopped (%2)."), name, tostring(why))
+            end
+            local final = Phone.freeName(dir, name)
+            os.rename(tmp, dir .. "/" .. final)
+            S.drawing_received = S.drawing_received or {}
+            S.drawing_received[#S.drawing_received + 1] = final
+            S.changes.drawing = true
+            Log.info("phone: a background received,", length, "bytes")
+            toast(T(_("Paper: %1"), (final:gsub("%.png$", ""))))
+            return 200, "text/plain", T(_("%1 is on the Kindle: in the Paper window's Yours tab."), (final:gsub("%.png$", "")))
+        end,
+    }
+end
+
+--- The upload hook for one of your own stickers (an SVG or a PNG, as it is).
+function Phone.stickerUpload(S, raw, length)
+    local St = Stickers()
+    local name = tostring(raw or ""):match("[^/\\]+$") or ""
+    if not name:lower():match("%.svg$") and not name:lower():match("%.png$") then
+        return { error = 415, message = T(_("%1: stickers are SVG or PNG pictures."), name ~= "" and name or "?") }
+    end
+    if not length or length <= 0 then return { error = 411, message = T(_("%1: empty file."), name) } end
+    if length > St.MAX_OWN_PNG then return { error = 413, message = T(_("%1: too big for a sticker (1 MB at most)."), name) } end
+    local tmp = St.packDir() .. "/.gz-upload-" .. require("gzreader_pairserver").randomToken(4) .. ".part"
+    return {
+        file = tmp,
+        done = function(ok, why)
+            local fh = ok and io.open(tmp, "rb")
+            local data = fh and fh:read("*a")
+            if fh then fh:close() end
+            os.remove(tmp)
+            if not data then return 400, "text/plain", T(_("%1: the upload stopped (%2)."), name, tostring(why)) end
+            local added, err = St.addOwn(St.nameFromFile(name), data)
+            if not added then
+                local words = err == "full" and _("that's as many stickers of your own as the Kindle keeps")
+                    or err == "too_big" and _("too big for a sticker (a PNG 1 MB, an SVG 512 kB at most)")
+                    or err == "no_size" and _("its size can't be read (an SVG needs a viewBox, or a width and a height)")
+                    or _("not an SVG or PNG picture")
+                Log.warn("phone: sticker not kept:", tostring(err))
+                return 400, "text/plain", name .. ": " .. words .. "."
+            end
+            S.changes.drawing = true
+            Log.info("phone: a sticker received,", length, "bytes")
+            return 200, "text/plain", T(_("%1 is on the Kindle: in the Stickers window's My stickers tab."), St.nameFromFile(name))
         end,
     }
 end
@@ -1056,6 +1179,52 @@ function Phone.open(plugin, opts)
         toast(_("Immich: disconnected."))
         return back({ ok = true, section = "immich", text = _("Immich disconnected; its pictures are off the Kindle.") })
     end
+    -- paper and stickers: your own taken off; the packs looked for, downloaded, taken off
+    routes["/drawing/paper/remove"] = function(form)
+        local NP = Notepaper()
+        local name, known = form.name or "", false
+        for _i, p in ipairs(NP.own()) do if p.id == "own:" .. name then known = true end end
+        if not known then return back({ section = "drawing", error = _("That paper isn't on the Kindle.") }) end
+        os.remove(NP.ownDir() .. "/" .. name)
+        S.changes.drawing = true
+        Log.info("phone: a background taken off")
+        return back({ ok = true, section = "drawing", text = T(_("%1 taken off. Pages already drawn on it keep it."), (name:gsub("%.[Pp][Nn][Gg]$", ""))) })
+    end
+    routes["/drawing/sticker/remove"] = function(form)
+        if not Stickers().removeOwn(form.id or "") then return back({ section = "drawing", error = _("That sticker isn't on the Kindle.") }) end
+        S.changes.drawing = true
+        return back({ ok = true, section = "drawing", text = _("Sticker taken off. The ones already on a page stay there.") })
+    end
+    routes["/drawing/packs/find"] = function(form)
+        local K = Phone.packKind(plugin, form.kind)
+        if not K then return 404, "text/plain", "Not found" end
+        local list, err = K.list()
+        if not list then return back({ section = "drawing", error = K.why(err) }) end
+        S.pack_offers = S.pack_offers or {}
+        S.pack_offers[form.kind] = list
+        return back({ ok = true, section = "drawing", text = #list.packs > 0 and T(_("%1 packs to choose from."), #list.packs) or _("No packs to download yet.") })
+    end
+    routes["/drawing/packs/get"] = function(form)
+        local K = Phone.packKind(plugin, form.kind)
+        local pack
+        for _i, p in ipairs(K and S.pack_offers and S.pack_offers[form.kind] and S.pack_offers[form.kind].packs or {}) do
+            if p.slug == form.slug then pack = p end
+        end
+        if not pack then return back({ section = "drawing", error = _("Look for packs again: the list changed.") }) end
+        local ok, err = K.install(pack)
+        if not ok then return back({ section = "drawing", error = K.why(err) }) end
+        S.changes.drawing = true
+        return back({ ok = true, section = "drawing", text = T(_("%1 is on the Kindle."), pack.name) })
+    end
+    routes["/drawing/packs/remove"] = function(form)
+        local K = Phone.packKind(plugin, form.kind)
+        local found
+        for _i, p in ipairs(K and K.installed() or {}) do if p.slug == form.slug and not p.own then found = p end end
+        if not found then return back({ section = "drawing", error = _("That pack isn't on the Kindle.") }) end
+        K.remove(found.slug)
+        S.changes.drawing = true
+        return back({ ok = true, section = "drawing", text = T(_("%1 taken off. It can be downloaded again."), found.name) })
+    end
     -- the sleep screen: which one, pictures taken off
     routes["/sleep/mode"] = function(form)
         local SleepMode = require("gzsleepmode")
@@ -1260,6 +1429,14 @@ function Phone.open(plugin, opts)
             if not done and method == "POST" and path == S.base .. "/sleep/upload" then
                 touch()
                 return Phone.pictureUpload(S, PairServer.parseForm(query).name, length)
+            end
+            if not done and method == "POST" and path == S.base .. "/drawing/paper/upload" then
+                touch()
+                return Phone.paperUpload(S, PairServer.parseForm(query).name, length)
+            end
+            if not done and method == "POST" and path == S.base .. "/drawing/sticker/upload" then
+                touch()
+                return Phone.stickerUpload(S, PairServer.parseForm(query).name, length)
             end
             if done or method ~= "POST" or path ~= S.base .. "/upload" then return nil end
             touch()
