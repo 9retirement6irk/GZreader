@@ -199,7 +199,9 @@ function Grid:build()
     local bar = HorizontalGroup:new{ align = "center",
         Button:new{ text = "\u{2715}", bordersize = 0, width = S(56), callback = function() self:onClose() end, show_parent = self },
         LeftContainer:new{ dimen = Geom:new{ w = name_w, h = self.bar_h }, name },
-        Button:new{ text = #self.picked > 0 and T(_("Add (%1)"), #self.picked) or _("Add"), enabled = #self.picked > 0,
+        -- (`add_text`: what the button does with them when it isn't adding to a note: the calendar's View)
+        Button:new{ text = (self.add_text and (#self.picked > 0 and (self.add_text .. " (" .. #self.picked .. ")") or self.add_text))
+                or (#self.picked > 0 and T(_("Add (%1)"), #self.picked) or _("Add")), enabled = #self.picked > 0,
             width = S(140), callback = function() self:add() end, show_parent = self },
     }
     self.add_button = bar[3]

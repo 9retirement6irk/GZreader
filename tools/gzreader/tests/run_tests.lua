@@ -16159,11 +16159,12 @@ print("Calendar tab")
     check(Cal.periodLabel(plugin):match("%d%d%d%d$"), "month label: " .. Cal.periodLabel(plugin))
     ;(function()
         local ci = Cal.settingsItems(plugin)
-        check(#ci == 9 and ci[1].text_func():match("^CalDAV account") and ci[2].text_func():match("^Calendar links")
+        check(#ci == 10 and ci[1].text_func():match("^CalDAV account") and ci[2].text_func():match("^Calendar links")
                 and ci[4].text_func():match("^Holidays") and ci[5].text == "Notes on their days" and type(ci[5].checked_func) == "function"
-                and ci[9].text_func():match("^Storage used") and type(ci[9].callback) == "function" and not ci[9].sub_item_table_func
-                and ci[8].separator == true,
-            "Settings → Accounts and services → Calendar: the CalDAV account first, links, calendars, holidays, notes on their days, layout, week start, range, then storage (a link)")
+                and ci[6].text == "Photos on their days" and type(ci[6].enabled_func) == "function"
+                and ci[10].text_func():match("^Storage used") and type(ci[10].callback) == "function" and not ci[10].sub_item_table_func
+                and ci[9].separator == true,
+            "Settings → Accounts and services → Calendar: the CalDAV account first, links, calendars, holidays, notes and photos on their days, layout, week start, range, then storage (a link)")
         local sr = Cal.storageItems(plugin)
         check(#sr == 3 and sr[3].text == "Free up space: remove kept events", "Calendar's storage rows (General → Storage → Calendar): events kept, last synced, Free up space")
     end)()
@@ -16865,9 +16866,9 @@ print("Calendar tab")
         check(csrc:find('text = _("Notes on their days"),', 1, true) and csrc:find("callback = function() Calendar.setNotes(plugin, not CalNotes().enabled(plugin)) end,", 1, true),
             "Settings → Calendar: Notes on their days, a tick")
         check(csrc:find('require("gzreader_notes").showNote(plugin, ev.note)', 1, true) and csrc:find('_("Hold: open the note")', 1, true)
-            and csrc:find("function EventCard:onFull() if self.cut or self.list[self.at].note then return self:full() end return true end", 1, true),
+            and csrc:find("function EventCard:onFull() if self.cut or self.list[self.at].note or self.list[self.at].photos_day then return self:full() end return true end", 1, true),
             "a note's card: Hold (or Press) opens the note")
-        check(csrc:find("if r and day < r.to and Calendar.plugin and CalNotes().enabled(Calendar.plugin) then return true end", 1, true),
+        check(csrc:find("if r and day < r.to and Calendar.plugin and (CalNotes().enabled(Calendar.plugin) or CalPhotos().enabled(Calendar.plugin)) then return true end", 1, true),
             "days gone by are shown however far back the calendars are synced (the notes are on them)")
         Cal.plugin, Cal.events = nil, nil
     end
@@ -25774,6 +25775,104 @@ print("Immich photos for notes and drawings (gzreader_immichpick.lua): the Memos
     local ifiles = Pick.fetchPreviews(im, { kp.photos[1] })
     check(ifiles and ifiles[1].filename == "IMG_0001.jpg" and ifiles[1].w and ifiles[1].w > 300, "…a preview fetched")
     for _i, f in ipairs(ifiles or {}) do os.remove(f.path) end
+
+    -- the Calendar's photos, on the days they were taken (gzreader_calphotos.lua): from this connection
+    do
+        local CP = require("gzreader_calphotos")
+        local Cal = require("gzreader_calendar")
+        local Async = require("gzreader_async")
+        os.remove(CP.cachePath())
+        CP.cache, CP.asked = nil, {}
+        local a, upto = CP.bounds("2026-11")
+        check(a and a:match("^2026%-10%-3[01]T") and upto and upto:match("^2026%-12%-0[23]T") and a:match("%.000Z$") and CP.bounds("November") == nil,
+            "a month's search: from the day before it to the day after, as moments Immich reads (" .. tostring(a) .. " to " .. tostring(upto) .. ")")
+        local days = {}
+        check(CP.tally(days, { { taken = "2026-11-26T15:02:11.000Z" }, { taken = "2026-11-26T23:59:59.000Z" }, { taken = "2026-11-27T00:00:01.000Z" },
+                { taken = "2026-10-31T23:00:00.000Z" }, { taken = nil }, {}, "x" }, "2026-11") == 3
+            and days["2026-11-26"] == 2 and days["2026-11-27"] == 1 and days["2026-10-31"] == nil,
+            "photos counted by the day they were taken where they were taken; another month's, and ones without a time, left out")
+        check(CP.fresh({ at = 1000 }, "2001-01", 1000 + CP.FRESH_NOW + 5) and not CP.fresh({ at = 1000 }, "2001-01", 1000 + CP.FRESH_PAST + 5)
+            and not CP.fresh({ at = 1000 }, CP.monthKey(1000 + CP.FRESH_NOW + 5), 1000 + CP.FRESH_NOW + 5)
+            and CP.fresh({ at = 1000 }, CP.monthKey(2000), 2000) and not CP.fresh(nil, "2001-01", 5) and not CP.fresh({ at = 9000 }, "2001-01", 5),
+            "a month's count is kept a day for the month you're in, thirty for one gone by")
+        local pages = 0
+        local many = CP.countMonth("2026-11", function() pages = pages + 1; return { photos = { { taken = "2026-11-02T10:00:00.000Z" } }, next = "p:" .. (pages + 1) } end)
+        check(pages == CP.MAX_PAGES and many.more == true and many.days["2026-11-02"] == CP.MAX_PAGES, "a month of very many photos: counted as far as " .. CP.MAX_PAGES .. " pages, and said so")
+        local failed, why = CP.countMonth("2026-11", function() return nil, "unreachable" end)
+        check(failed == nil and why == "unreachable", "Immich not reached: no count")
+        -- asked of the mock: November 2026 has 30 photos, three a day from the 20th; October 5th has 3
+        local src = CP.source(plugin.store.immich, "2026-11")
+        local counted = CP.countMonth("2026-11", function(next) return src.photos(nil, next) end)
+        local ndays = 0
+        for _d in pairs(counted and counted.days or {}) do ndays = ndays + 1 end
+        check(counted and ndays == 10 and counted.days["2026-11-20"] == 3 and counted.days["2026-11-29"] == 3 and counted.days["2026-10-05"] == nil and not counted.more,
+            "a month counted from Immich: ten days of three photos, the trip's (October) not among them")
+        local day_src = CP.source(plugin.store.immich, "2026-11", "2026-11-22")
+        local dp = day_src.photos(nil)
+        check(dp and #dp.photos == 3 and dp.photos[1].taken:sub(1, 10) == "2026-11-22" and dp.next == nil, "a day's photos for the window: its three")
+        local ilog = json.decode(io.popen("curl -s http://127.0.0.1:" .. IP .. "/__state"):read("*a")).log or {}
+        local asked_dates = false
+        for _i, r in ipairs(ilog) do
+            if r.path == "/api/search/metadata" and type(r.body) == "table" and r.body.takenAfter and r.body.takenBefore and r.body.visibility == "timeline" and r.body.type == "IMAGE" then asked_dates = true end
+        end
+        check(asked_dates, "…asked with Immich's search: photos on the timeline, taken between two moments")
+        -- on the tab: off until turned on; then a line on each day, counted in the background the first time
+        local was_sync, was_plugin, was_events = Async.sync, Cal.plugin, Cal.events
+        Async.sync = true
+        Cal.plugin, Cal.events = plugin, {}
+        local saved_cal = { photos = plugin.store.calendar_photos, notes = plugin.store.calendar_notes, hol = plugin.store.holidays }
+        plugin.store.calendar_photos, plugin.store.calendar_notes = nil, nil
+        require("gzreader_holidays").set(plugin, { enabled = false })
+        local d22 = os.time{ year = 2026, month = 11, day = 22, hour = 0 }
+        local function photoEvents(day)
+            local out = {}
+            for _i, ev in ipairs(Cal.eventsOn(day)) do if ev.photos_day then out[#out + 1] = ev end end
+            return out
+        end
+        check(not CP.enabled(plugin) and #photoEvents(d22) == 0 and lfs.attributes(CP.cachePath(), "mode") == nil, "off until turned on: nothing shown, nothing asked")
+        CP.set(plugin, true)
+        local redrawn = 0
+        local real_redraw = Cal.redraw
+        Cal.redraw = function() redrawn = redrawn + 1 end
+        Cal.board = { _gz_closed = false }
+        local first = photoEvents(d22)
+        local second = photoEvents(d22)
+        Cal.board = nil
+        Cal.redraw = real_redraw
+        check(#second == 1 and second[1].title == "3 photos" and second[1].all_day and second[1].photos == 3 and second[1].photos_day == "2026-11-22"
+            and redrawn == 1 and lfs.attributes(CP.cachePath(), "mode") == "file",
+            "on: the month counted in the background the first time it's shown, the page drawn again, then a line on the day (3 photos); first look " .. #first)
+        local kind
+        for _i, pcal in ipairs(Cal.calendars(plugin)) do if pcal.kind == "photos" then kind = pcal end end
+        check(kind and kind.name == "Photos" and Cal.colorOf(plugin, second[1]) == Cal.PHOTO_COLOR and Cal.calName(plugin, second[1]) == "Photos",
+            "a calendar of its own, in its colour")
+        check(#photoEvents(os.time{ year = 2026, month = 11, day = 5, hour = 0 }) == 0 and #photoEvents(os.time{ year = 2026, month = 11, day = 29, hour = 0 }) == 1,
+            "a day without photos has no line")
+        local kept = io.open(CP.cachePath(), "rb"):read("*a")
+        check(kept:find('"2026-11-22"', 1, true) and not kept:find("IMG_", 1, true) and not kept:find("127.0.0.1", 1, true) and not kept:find("immich-test-key", 1, true),
+            "kept on the Kindle: days and counts only (no file names, no address, no key)")
+        local asked_before = CP.asked["2026-11"]
+        CP.asked = {}
+        local posts_before = #(json.decode(io.popen("curl -s http://127.0.0.1:" .. IP .. "/__state"):read("*a")).log or {})
+        photoEvents(d22)
+        check(asked_before == true and #(json.decode(io.popen("curl -s http://127.0.0.1:" .. IP .. "/__state"):read("*a")).log or {}) == posts_before,
+            "a month counted lately isn't asked for again")
+        CP.set(plugin, false)
+        check(#photoEvents(d22) == 0, "turned off: gone from the tab")
+        plugin.store.immich = nil
+        plugin.store.calendar_photos = { enabled = true }
+        check(not CP.enabled(plugin) and CP.immich(plugin) == nil, "without GZreader's own Immich connection: off, whatever the setting")
+        plugin.store.immich = { server = "http://127.0.0.1:" .. IP, key = "immich-test-key" }
+        CP.forget()
+        check(lfs.attributes(CP.cachePath(), "mode") == nil, "forgotten: the file gone")
+        plugin.store.calendar_photos, plugin.store.calendar_notes, plugin.store.holidays = saved_cal.photos, saved_cal.notes, saved_cal.hol
+        Async.sync, Cal.plugin, Cal.events = was_sync, was_plugin, was_events
+        local csrc3 = io.open(PLUGIN .. "/gzreader_calendar.lua", "rb"):read("*a")
+        check(csrc3:find('text = _("Photos on their days"),', 1, true) and csrc3:find("CalPhotos().show(plugin, ev)", 1, true)
+            and csrc3:find('_("Hold: see the photos")', 1, true), "Settings → Calendar: Photos on their days; a day's card opens its photos")
+        local gsrc = io.open(PLUGIN .. "/gzreader_immichgrid.lua", "rb"):read("*a")
+        check(gsrc:find("self.add_text", 1, true) ~= nil, "the photo window's button says View there, not Add")
+    end
     stop("pi")
     plugin.store.memos, plugin.store.immich = saved.memos, saved.immich
 end)()

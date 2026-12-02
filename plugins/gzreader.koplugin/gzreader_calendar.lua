@@ -134,6 +134,7 @@ end
 
 local function Holidays() return require("gzreader_holidays") end
 local function CalNotes() return require("gzreader_calnotes") end
+local function CalPhotos() return require("gzreader_calphotos") end
 
 --- Events on a day (an event spanning days shows on each), the holidays
 --- first when they're on (gzreader_holidays.lua: worked out, not synced).
@@ -153,6 +154,16 @@ function Calendar.eventsOn(day)
         local cal = 0
         for i, c in ipairs(Calendar.calendars(plugin)) do if c.kind == "notes" then cal = i end end
         for _i, ev in ipairs(CalNotes().eventsOn(day, cal)) do out[#out + 1] = ev end
+    end
+    -- (your Immich photos, on the day they were taken, when that's on: gzreader_calphotos.lua;
+    -- a month not counted yet is asked for in the background, and the page drawn again)
+    if plugin and CalPhotos().enabled(plugin) then
+        local cal = 0
+        for i, c in ipairs(Calendar.calendars(plugin)) do if c.kind == "photos" then cal = i end end
+        for _i, ev in ipairs(CalPhotos().eventsOn(day, cal)) do out[#out + 1] = ev end
+        CalPhotos().want(plugin, day, function()
+            if Calendar.board and not Calendar.board._gz_closed then Calendar.redraw() end
+        end)
     end
     return out
 end
@@ -191,7 +202,7 @@ end
 
 --- Anything to show: those, or the holidays.
 function Calendar.hasSources(plugin)
-    return Calendar.hasNetSources(plugin) or Holidays().enabled(plugin) or CalNotes().enabled(plugin)
+    return Calendar.hasNetSources(plugin) or Holidays().enabled(plugin) or CalNotes().enabled(plugin) or CalPhotos().enabled(plugin)
 end
 
 --- All calendars, as events number them: the CalDAV account's, then the links.
@@ -207,6 +218,9 @@ function Calendar.calendars(plugin)
     -- (the holidays stay last: their events are numbered by how many calendars there are)
     if CalNotes().enabled(plugin) then
         out[#out + 1] = { name = CalNotes().name(), kind = "notes", ref = CalNotes().conf(plugin) }
+    end
+    if CalPhotos().enabled(plugin) then
+        out[#out + 1] = { name = CalPhotos().name(), kind = "photos", ref = CalPhotos().conf(plugin) }
     end
     if Holidays().enabled(plugin) then
         out[#out + 1] = { name = Holidays().name(plugin), kind = "holidays", ref = Holidays().conf(plugin) }
@@ -227,11 +241,14 @@ Calendar.COLORS = { "#1971c2", "#2f9e44", "#f08c00", "#7048e8", "#0c8599", "#d63
 Calendar.HOLIDAY_COLOR = "#e03131"
 --- Your notes: a sticky note's yellow, darkened to read as a line.
 Calendar.NOTE_COLOR = "#b08900"
+--- Your photos: a teal.
+Calendar.PHOTO_COLOR = "#0c8599"
 --- The colour ("#rrggbb") of the calendar an event is in.
 function Calendar.colorOf(plugin, ev)
     local cal = plugin and Calendar.calendars(plugin)[ev.cal or 0]
     if cal and cal.kind == "holidays" then return Calendar.HOLIDAY_COLOR end
     if cal and cal.kind == "notes" then return Calendar.NOTE_COLOR end
+    if cal and cal.kind == "photos" then return Calendar.PHOTO_COLOR end
     local own = cal and type(cal.ref) == "table" and CalDAV.color(cal.ref.color)
     return own or Calendar.COLORS[((ev.cal or 1) - 1) % #Calendar.COLORS + 1]
 end
@@ -530,7 +547,8 @@ function EventCard:build()
     card:free()
     local hints = {}
     if #self.list > 1 then hints[#hints + 1] = keys and _("\u{25C0} \u{25B6} the other events that day") or _("Swipe: the other events that day") end
-    if ev.note then hints[#hints + 1] = keys and _("Press: open the note") or _("Hold: open the note")
+    if ev.photos_day then hints[#hints + 1] = keys and _("Press: see the photos") or _("Hold: see the photos")
+    elseif ev.note then hints[#hints + 1] = keys and _("Press: open the note") or _("Hold: open the note")
     elseif cut then hints[#hints + 1] = keys and _("Press: all the notes") or _("Hold: all the notes") end
     hints[#hints + 1] = keys and _("Back closes") or _("Tap to close")
     self.hint = table.concat(hints, "  \u{00B7}  ")
@@ -559,6 +577,13 @@ end
 
 function EventCard:full()
     local ev = self.list[self.at]
+    if ev.photos_day then
+        -- (a day's photos: the photo window)
+        local plugin = self.plugin
+        UIManager:close(self)
+        CalPhotos().show(plugin, ev)
+        return true
+    end
     if ev.note then
         -- (one of your notes: opened as the Notes tab opens it)
         local plugin = self.plugin
@@ -578,7 +603,7 @@ function EventCard:onNext() return self:step(1) end
 function EventCard:onPrev() return self:step(-1) end
 function EventCard:onNextR() return self:step(1) end
 function EventCard:onPrevL() return self:step(-1) end
-function EventCard:onFull() if self.cut or self.list[self.at].note then return self:full() end return true end
+function EventCard:onFull() if self.cut or self.list[self.at].note or self.list[self.at].photos_day then return self:full() end return true end
 function EventCard:onTap() return self:onClose() end
 function EventCard:onHold() return self:full() end
 function EventCard:onSwipe(_arg, ges)
@@ -660,7 +685,7 @@ local function inRange(day)
     if Calendar.plugin and not Calendar.hasNetSources(Calendar.plugin) then return true end
     local r = Calendar.range
     -- (your notes are on every day gone by, however far back the calendars are synced)
-    if r and day < r.to and Calendar.plugin and CalNotes().enabled(Calendar.plugin) then return true end
+    if r and day < r.to and Calendar.plugin and (CalNotes().enabled(Calendar.plugin) or CalPhotos().enabled(Calendar.plugin)) then return true end
     return r and day >= dayStart(r.from) and day < r.to
 end
 
@@ -1284,6 +1309,7 @@ function Calendar.show(plugin)
     end
     Calendar.plugin = plugin
     CalNotes().reset() -- (your notes read afresh)
+    CalPhotos().asked = {} -- (a month that couldn't be counted is asked for again)
     if not Calendar.hasSources(plugin) then return Calendar.showConnect(plugin) end
     if not Calendar.events then Calendar.loadCache() end
     Calendar.layout = Calendar.layout or Calendar.prefs(plugin).layout
@@ -1627,6 +1653,19 @@ function Calendar.setNotes(plugin, on)
     return now
 end
 
+--- Your Immich photos on the days they were taken, on or off (Settings).
+function Calendar.setPhotos(plugin, on)
+    local now = CalPhotos().set(plugin, on)
+    Log.info("calendar: photos on their days", now and "on" or "off")
+    Calendar.plugin = plugin
+    if not Calendar.hasSources(plugin) and Calendar.board and not Calendar.board._gz_closed then
+        UIManager:close(Calendar.board)
+    else
+        Calendar.redraw()
+    end
+    return now
+end
+
 --- Holidays on or off, or another country (Settings, the first screen, the
 --- phone page): the tab shows them at once (the first screen gives way to it).
 function Calendar.setHolidays(plugin, v)
@@ -1920,6 +1959,13 @@ function Calendar.settingsItems(plugin)
             checked_func = function() return CalNotes().enabled(plugin) end,
             help_text = _("Shows each of your notes (the Notes tab's, from Memos) on the day it was written, as a calendar of its own. Its card opens the note. Read from the notes already kept on the Kindle: no Wi-Fi. Archived notes aren't shown."),
             callback = function() Calendar.setNotes(plugin, not CalNotes().enabled(plugin)) end,
+        }),
+        icon("details", {
+            text = _("Photos on their days"),
+            enabled_func = function() return CalPhotos().immich(plugin) ~= nil end,
+            checked_func = function() return CalPhotos().enabled(plugin) end,
+            help_text = _("Shows how many photos you took each day, from Immich, as a calendar of its own; a day's card opens its photos. Needs GZreader's own Immich connection (Settings → Accounts and services → Immich). Each month is counted over Wi-Fi the first time it's shown, then kept on the Kindle."),
+            callback = function() Calendar.setPhotos(plugin, not CalPhotos().enabled(plugin)) end,
         }),
         icon("view_list", {
             text_func = function() return T(_("Opens in: %1"), LAYOUT_NAMES[prefs.layout]) end,
