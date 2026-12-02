@@ -721,7 +721,8 @@ function Screen_.show(plugin, opts)
     if room then Room().reset(room) end -- (the game played again from its first event)
     local self = pageClass():new{ plugin = plugin, on_close = opts and opts.on_close, room = room }
     Screen_.instance = self
-    UIManager:show(self)
+    -- (its own refresh of the whole screen: a menu closing over it refreshes only where the menu was)
+    UIManager:show(self, "full")
     if room then
         self.watcher = HG().watch(plugin, room.id, 0, function(data) self:news(data) end)
         if require("gzreader_async").sync then self.watcher:tick(0) end

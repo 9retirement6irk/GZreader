@@ -418,7 +418,8 @@ function Screen_.show(plugin, opts)
     local room = opts and opts.room
     local self = pageClass():new{ plugin = plugin, on_close = opts and opts.on_close, room = room }
     Screen_.instance = self
-    UIManager:show(self)
+    -- (its own refresh of the whole screen: a menu closing over it refreshes only where the menu was)
+    UIManager:show(self, "full")
     if room then
         -- (from the room's first event: the balls, who joined and the claims, in the hub's order)
         room.seq, room.calls = 0, {}

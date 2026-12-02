@@ -1329,7 +1329,8 @@ function Screen_.show(plugin, kind, opts)
     if not offered then want = kinds[1] end
     local self = pageClass():new{ plugin = plugin, pz = pz, set = set, kind = want, kinds = kinds }
     Screen_.instance = self
-    UIManager:show(self)
+    -- (its own refresh of the whole screen: a menu closing over it refreshes only where the menu was)
+    UIManager:show(self, "full")
     return self
 end
 
