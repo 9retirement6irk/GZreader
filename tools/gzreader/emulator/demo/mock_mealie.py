@@ -7,6 +7,7 @@ Mealie's source, mealie/routes):
   GET    /api/recipes                      page, perPage, orderBy, orderDirection,
                                            search, categories (an id or a slug)
   GET    /api/recipes/<slug>               one recipe: ingredients, steps, notes
+  GET    /api/media/recipes/<id>/images/min-original.webp   its picture (Apple pie has one)
   GET    /api/organizers/categories        every category
   POST   /api/recipes                      {name}: 201 with the new recipe's slug
   PATCH  /api/recipes/<slug>               description, recipeIngredient,
@@ -41,6 +42,8 @@ started, imports asked for, recipes patched), GET /__recipe?slug=<slug>,
 POST /__reset, POST /__offline?on=1, POST /__rename?slug=<slug>&name=<name>,
 POST /__set?readonly=1 (no adding recipes) or ?no_patch=1 (a new recipe's
 contents are refused) or ?no_assets=1 (attaching files refused);
+POST /__picture?kind=html|big (what a recipe's picture answers with; none: a
+WebP), /__state's "pictures" counts the pictures served,
 POST /__ai?mode=on|off|none|fail|old (Mealie's AI: set up, not set up, a
 Mealie that doesn't say, set up but it can't read the drawing, a Mealie
 without /create/ai). /__state also has "drawn" (what the AI was sent: path,
@@ -86,11 +89,62 @@ def recipe(n, slug, name, cats=(), **more):
     return r
 
 
+# A 300 x 200 WebP of a pie on a table (made once with Pillow), base64.
+PICTURE_WEBP = (
+    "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"
+)
+
+
+def picture(kind=None):
+    """A recipe's picture: a small WebP (a pie on a table, PICTURE_WEBP: kept here as bytes,
+    so the mock needs no imaging library); `kind`
+    "html": a sign-in page instead, "big": more than a picture may be."""
+    if kind == "html":
+        return b"<html><body>Sign in</body></html>"
+    if kind == "big":
+        return b"RIFF\x00\x00\x00\x00WEBP" + b"\x00" * (3 * 1024 * 1024)
+    import base64
+    return base64.b64decode(PICTURE_WEBP)
+
+
 def initial():
     recipes = [
         recipe(101, "apple-pie", "Apple pie", ["baking"], description="A **classic** pie with a butter crust.",
                recipeServings=8, totalTime="1 hour 20 minutes", prepTime="30 minutes", performTime="50 minutes", rating=5,
-               orgURL="https://recipes.example.com/apple-pie",
+               orgURL="https://recipes.example.com/apple-pie", image="Ab12",
                recipeIngredient=[
                    {"title": "Crust", "quantity": 2.5, "unit": unit("cup", "cups"), "food": food("flour"), "note": "sifted",
                     "display": "2 ½ cups flour, sifted"},
@@ -214,11 +268,12 @@ class H(BaseHTTPRequestHandler):
                                        "imports": STATE["imports"], "patches": STATE["patches"],
                                        "drawn": STATE["drawn"], "assets": STATE["assets"],
                                        "tokens": [{"id": k, "name": v["name"]} for k, v in sorted(STATE["tokens"].items())],
+                                       "pictures": STATE.get("pictures", 0),
                                        "recipes": len(STATE["recipes"])})
             if u.path == "/__reset":
                 STATE.update({"recipes": initial(), "log": [], "offline": False, "tokens": {}, "sessions": {}, "pending": {},
                               "next_id": 1, "sso": [], "imports": [], "patches": [], "readonly": False, "no_patch": False,
-                              "no_assets": False, "ai": "on", "drawn": [], "assets": []})
+                              "no_assets": False, "ai": "on", "drawn": [], "assets": [], "pictures": 0, "picture": None})
                 return self.send(200, {})
             if u.path == "/__offline":
                 STATE["offline"] = q.get("on", ["1"])[0] == "1"
@@ -227,6 +282,10 @@ class H(BaseHTTPRequestHandler):
                 for k in ("readonly", "no_patch", "no_assets"):
                     if k in q:
                         STATE[k] = q[k][0] == "1"
+                return self.send(200, {})
+            if u.path == "/__picture":
+                # what a recipe's picture answers with: ?kind=html|big, or none for the picture
+                STATE["picture"] = q.get("kind", [None])[0]
                 return self.send(200, {})
             if u.path == "/__ai":
                 STATE["ai"] = q.get("mode", ["on"])[0]
@@ -418,6 +477,14 @@ class H(BaseHTTPRequestHandler):
                 part = items if per <= 0 else items[(page - 1) * per:page * per]
                 return self.send(200, {"page": page, "per_page": per, "total": total, "total_pages": pages,
                                        "items": [summary(r) for r in part], "next": None, "previous": None})
+            if u.path.startswith("/api/media/recipes/") and method == "GET":
+                # a recipe's picture (Mealie's small one): only for a recipe that has one
+                rid, _images, name = (u.path[len("/api/media/recipes/"):].split("/") + ["", ""])[:3]
+                for r in STATE["recipes"]:
+                    if r["id"] == rid and r.get("image") and name == "min-original.webp":
+                        STATE["pictures"] = STATE.get("pictures", 0) + 1
+                        return self.send(200, picture(STATE.get("picture")), "image/webp")
+                return self.send(404, {"detail": "no such picture"})
             if u.path.startswith("/api/recipes/") and method == "GET":
                 slug = unquote(u.path[len("/api/recipes/"):])
                 for r in STATE["recipes"]:

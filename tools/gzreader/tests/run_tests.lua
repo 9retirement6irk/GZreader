@@ -3123,6 +3123,39 @@ print("Recipes tab (Mealie): connecting, the list, a recipe, Settings, the phone
     local kept = Mealie.loadRecipe("apple-pie")
     check(kept and kept.name == "Apple pie" and #kept.steps == 6 and Mealie.loadRecipe("chili") == nil and Mealie.loadRecipe("../x") == nil,
         "Recipes tab: an opened recipe is kept on the Kindle (others aren't; only plain names make files)")
+    -- its picture comes along, kept beside it
+    ;(function()
+        local pic = Mealie.picture(kept)
+        local pf = pic and io.open(pic, "rb")
+        local head = pf and pf:read(12) or ""
+        if pf then pf:close() end
+        check(kept.image == "Ab12" and kept.id ~= nil and pic ~= nil and pic:match("/p%-apple%-pie%.webp$") and head:sub(1, 4) == "RIFF" and head:sub(9, 12) == "WEBP"
+            and mstate().pictures == 1,
+            "Recipes: a recipe's picture is fetched with it and kept on the Kindle (Mealie's small WebP)")
+        local mc = Recipes.client(plugin)
+        check(mc:fetchPicture(kept) == pic and mstate().pictures == 1, "…not fetched again while it's the same picture")
+        check(Mealie.picture({ slug = "apple-pie", image = "Zz99" }) == nil, "…a new picture in Mealie (its key changed): the kept one isn't shown for it")
+        check(Mealie.picture({ slug = "apple-pie" }) == nil and mc:fetchPicture({ slug = "chili", id = kept.id }) == nil
+            and mc:fetchPicture({ slug = "../x", id = kept.id, image = "a" }) == nil and mc:fetchPicture({ slug = "chili", id = "../../x", image = "a" }) == nil,
+            "…a recipe without a picture asks for none; only plain names and ids are asked for")
+        mctl(MP, "POST", "/__picture?kind=html")
+        check(mc:fetchPicture({ slug = "chili", id = kept.id, image = "Cd34" }) == nil and Mealie.picture({ slug = "chili", image = "Cd34" }) == nil,
+            "…a page that isn't a picture (a sign-in page) isn't kept")
+        mctl(MP, "POST", "/__picture?kind=big")
+        check(mc:fetchPicture({ slug = "chili", id = kept.id, image = "Cd34" }) == nil and io.open(Mealie.cacheDir() .. "/p-chili.webp.part") == nil,
+            "…nor one bigger than a picture may be (nothing of it left)")
+        mctl(MP, "POST", "/__picture")
+        -- on the card: a band for it on the first card, the lines after
+        local Card = require("gzreader_recipecard")
+        local function id(n) return n end
+        local plain, with = Card.layout(1264, 1680, id), Card.layout(1264, 1680, id, true)
+        check(plain.photo == nil and with.photo ~= nil and with.first.rows < plain.first.rows and with.first.rows >= Card.PHOTO_MIN_ROWS
+            and with.first.y == plain.first.y + (plain.first.rows - with.first.rows) * with.row_h and with.photo.y >= plain.first.y
+            and with.photo.y + with.photo.h <= with.first.y and with.next.rows == plain.next.rows,
+            "the recipe card: a picture takes a band of whole lines under the name on the first card (" .. tostring(plain.first.rows - with.first.rows) .. " lines); the other cards as before")
+        local small = Card.layout(600, 420, id, true)
+        check(small.photo == nil, "…a screen with too few lines for both: no picture, the recipe as before")
+    end)()
     viewer = nil
     row("Empty idea").callback()
     check(viewer and viewer.text == "This recipe has no ingredients or steps yet.", "Recipes tab: a recipe with nothing in it says so")

@@ -535,7 +535,9 @@ end
 function Mealie.recipe(o)
     if type(o) ~= "table" or not str(o.slug) then return nil end
     local r = { slug = o.slug, name = str(o.name) or o.slug, desc = Mealie.plain(o.description), facts = {},
-        ingredients = {}, steps = {}, notes = {}, source = str(o.orgURL) }
+        ingredients = {}, steps = {}, notes = {}, source = str(o.orgURL),
+        -- (its picture: Mealie's `image` is a short key that changes when the picture does; nil without one)
+        id = str(o.id), image = o.image ~= nil and str(tostring(o.image)) or nil }
     for _i, c in ipairs(type(o.recipeCategory) == "table" and o.recipeCategory or {}) do
         if type(c) == "table" and str(c.name) then
             r.cats = r.cats or {}
@@ -623,6 +625,8 @@ function Mealie:fetchRecipe(slug)
     if err then return nil, err end
     local r = Mealie.recipe(data)
     if not r then return nil, "bad_answer" end
+    -- (its picture comes along, kept beside the recipe: shown on its card, with Wi-Fi off too)
+    pcall(function() self:fetchPicture(r) end)
     return r
 end
 
@@ -697,12 +701,79 @@ function Mealie.loadRecipe(slug)
     return data.recipe, tonumber(data.at)
 end
 
+--- A recipe's picture on the Kindle: Mealie's small one ("min-original", a
+--- WebP about 600 px wide), kept as p-<slug>.webp with the key it was fetched
+--- for beside it (p-<slug>.key), so it's only fetched again when it changes.
+Mealie.PICTURE_MAX = 2 * 1024 * 1024
+local function pictureFile(slug)
+    slug = tostring(slug or "")
+    if not slug:match("^[%w][%w%-_]*$") or #slug > 150 then return nil end
+    return Mealie.cacheDir() .. "/p-" .. slug .. ".webp"
+end
+
+--- The picture kept for recipe `r` (its file's path), or nil: none, or one
+--- kept for an earlier picture of it.
+function Mealie.picture(r)
+    local path = type(r) == "table" and r.image and pictureFile(r.slug)
+    if not path then return nil end
+    local k = io.open(path:gsub("%.webp$", ".key"), "r")
+    local key = k and k:read("*a")
+    if k then k:close() end
+    if key ~= r.image then return nil end
+    local f = io.open(path, "rb")
+    if not f then return nil end
+    f:close()
+    return path
+end
+
+--- Fetches `r`'s picture when it has one that isn't kept yet. Returns its
+--- path, or nil (no picture, not a picture, too big, unreachable).
+function Mealie:fetchPicture(r)
+    if type(r) ~= "table" or not r.image or not (r.id and r.id:match("^[%w%-]+$")) then return nil end
+    local path = pictureFile(r.slug)
+    if not path then return nil end
+    if Mealie.picture(r) then return path end
+    if not self.store.server or not self.store.token then return nil end
+    ensureDir()
+    local part = path .. ".part"
+    local out = io.open(part, "wb")
+    if not out then return nil end
+    local got, over = 0, false
+    local code = require("gzreader_api").rawRequest("GET",
+        self.store.server .. "/api/media/recipes/" .. r.id .. "/images/min-original.webp?version=" .. escape(r.image), {
+            headers = { ["Authorization"] = "Bearer " .. self.store.token },
+            timeouts = { 8, 40 },
+            sink = function(chunk)
+                if chunk then
+                    got = got + #chunk
+                    if got > Mealie.PICTURE_MAX then over = true; return nil, "too big" end
+                    out:write(chunk)
+                end
+                return 1
+            end,
+        })
+    out:close()
+    local f = io.open(part, "rb")
+    local head = f and f:read(12) or ""
+    if f then f:close() end
+    -- (a WebP: "RIFF" …… "WEBP"; a sign-in proxy's page or an error isn't kept)
+    if code ~= 200 or over or got == 0 or head:sub(1, 4) ~= "RIFF" or head:sub(9, 12) ~= "WEBP" then
+        os.remove(part)
+        return nil
+    end
+    os.remove(path)
+    if not os.rename(part, path) then os.remove(part); return nil end
+    local k = io.open(path:gsub("%.webp$", ".key"), "w")
+    if k then k:write(r.image); k:close() end
+    return path
+end
+
 function Mealie.clearCache()
     local lfs = require("libs/libkoreader-lfs")
     local dir = Mealie.cacheDir()
     if lfs.attributes(dir, "mode") ~= "directory" then return end
     for name in lfs.dir(dir) do
-        if name:match("%.json$") then os.remove(dir .. "/" .. name) end
+        if name:match("%.json$") or name:match("^p%-.*%.webp$") or name:match("^p%-.*%.key$") or name:match("%.part$") then os.remove(dir .. "/" .. name) end
     end
 end
 
