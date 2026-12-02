@@ -132,10 +132,10 @@ end
 
 local pump
 
-local function netHold(on)
+local function netHold(on, key)
     pcall(function()
         local Net = require("gzreader_net")
-        if on then Net.hold("async") else Net.release("async") end
+        if on then Net.hold(key or "async") else Net.release(key or "async") end
     end)
 end
 
@@ -215,13 +215,10 @@ local function takeBatch()
     return quick
 end
 
-pump = function()
-    if Async.busy or Async.held > 0 or Async.paused then return end
-    local jobs = takeBatch()
-    if not jobs then return end
-    Async.busy = true
+--- Run `jobs` (for the same login) in one background process; finished()
+--- once every job has had its answer (or the process was stopped).
+local function runBatch(jobs, finished)
     local t0 = require("socket").gettime()
-    netHold(true) -- Wi-Fi only when needed: not turned off mid-request
     local api = jobs[1].api or {} -- (nil: a request that needs no Grimmory login, e.g. Plex)
     local refresh_before = api.store and api.store.refresh_token
     local timeout = 0
@@ -277,7 +274,7 @@ pump = function()
         -- couldn't fork (low memory?): give up rather than freeze the screen
         Log.warn("async: couldn't start a background process for", jobs[1].name or "?")
         for _i, job in ipairs(jobs) do finishJob(job, pack(nil, "busy")) end
-        return batchDone()
+        return finished()
     end
     for _i, job in ipairs(jobs) do
         if not job.nice then downloadWaits(true); break end -- (long work, opts.nice, doesn't make it wait)
@@ -324,17 +321,45 @@ pump = function()
                 end
                 UIManager:scheduleIn(1, reap)
                 rest("timeout")
-                return batchDone()
+                return finished()
             end
             return UIManager:scheduleIn(Async.POLL, poll)
         end
         Async.running[pid] = nil
         dispatch(out:finish() .. "\n")
         rest("background request failed")
-        batchDone()
+        finished()
     end
     UIManager:scheduleIn(Async.POLL, poll)
 end
+
+pump = function()
+    if Async.busy or Async.held > 0 or Async.paused then return end
+    local jobs = takeBatch()
+    if not jobs then return end
+    Async.busy = true
+    netHold(true) -- Wi-Fi only when needed: not turned off mid-request
+    runBatch(jobs, batchDone)
+end
+
+--- Long network work beside the queue (opts.aside: the daily paper's fetch,
+--- minutes on a Kindle 3), so it doesn't hold up the requests behind it (a
+--- Kindle 3's notes waited 3 minutes behind the first paper, 2026-11-30). One
+--- at a time; another waits for it. Paused like the rest.
+Async.aside = {}
+Async.aside_busy = false
+local function pumpAside()
+    if Async.aside_busy or Async.paused or #Async.aside == 0 then return end
+    local job = table.remove(Async.aside, 1)
+    Async.aside_busy = true
+    netHold(true, "async-aside")
+    runBatch({ job }, function()
+        Async.aside_busy = false
+        netHold(false, "async-aside")
+        UIManager:nextTick(pumpAside)
+    end)
+end
+Async.pumpAside = pumpAside
 
 ---------------------------------------------------------------- while a book opens
 
@@ -404,10 +429,12 @@ function Async.resume(why, reason)
     end
     if p.count > 0 then Log.info("async: resumed after", paused_for, "s", why and ("(" .. why .. ")") or "") end
     UIManager:nextTick(pump)
+    UIManager:nextTick(pumpAside)
 end
 
 --- Run fn(api) in the background; on_done(...) gets what it returned.
---- opts.nice: lower the process's priority (long conversions); opts.timeout (s).
+--- opts.nice: lower the process's priority (long conversions); opts.timeout (s);
+--- opts.aside: long network work run beside the queue, not in it (one at a time).
 function Async.run(api, fn, on_done, name, opts)
     on_done = on_done or function() end
     if api and api.offline and not Async.sync and not (opts and opts.nice) then
@@ -425,8 +452,13 @@ function Async.run(api, fn, on_done, name, opts)
         local res = protected(fn, api)
         return on_done(unpack(res, 1, res.n))
     end
-    table.insert(Async.queue, { api = api, fn = fn, on_done = on_done, name = name, nice = opts and opts.nice,
-        timeout = opts and opts.timeout })
+    local job = { api = api, fn = fn, on_done = on_done, name = name, nice = opts and opts.nice,
+        timeout = opts and opts.timeout }
+    if opts and opts.aside then
+        table.insert(Async.aside, job)
+        return pumpAside()
+    end
+    table.insert(Async.queue, job)
     pump()
 end
 

@@ -1005,7 +1005,7 @@ function Daily.refresh(plugin, on_done)
             tonumber(edition.summaries) or 0, "summaries" .. (edition.ai and (" by " .. tostring(edition.ai) .. " of " .. tostring(edition.summaries_asked or 0) .. " asked") or ""))
         Daily.changed()
         on_done(true)
-    end, "daily paper", { timeout = 300 + Daily.FULL_SECONDS + 120 + (ai and Daily.AI_SECONDS + 120 or 0) })
+    end, "daily paper", { aside = true, timeout = 300 + Daily.FULL_SECONDS + 120 + (ai and Daily.AI_SECONDS + 120 or 0) })
 end
 
 --- Today's edition, if it's due and wasn't tried a moment ago: with Wi-Fi
