@@ -21,6 +21,15 @@ function Colour.enabled()
     return ok and on == true
 end
 
+--- "#rrggbb" as a colour to paint with on a colour screen (Blitbuffer.ColorRGB32);
+--- nil on a grey one, or for something that isn't a colour.
+function Colour.of(hex)
+    if not Colour.enabled() then return nil end
+    local r, g, b = tostring(hex or ""):match("^#(%x%x)(%x%x)(%x%x)$")
+    if not r then return nil end
+    return require("ffi/blitbuffer").ColorRGB32(tonumber(r, 16), tonumber(g, 16), tonumber(b, 16), 0xFF)
+end
+
 local known = {}
 
 --- `path`, or its colour version on a colour screen when there is one.
