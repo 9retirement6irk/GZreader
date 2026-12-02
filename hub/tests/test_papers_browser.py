@@ -160,11 +160,11 @@ def main():
 
         page.goto(base + "/papers")
         page.wait_for_selector("#pictures .cell")
-        check(tabs() == ["Paper", "Planners", "Health", "Money", "Music", "Paper games", "Work", "School", "+ New pack"]
-              and len(names()) == 44 and names()[:2] == ["Blank", "Narrow ruled"],
+        check(tabs() == ["Paper", "Planners", "Health", "Money", "Music", "Games", "+ New pack"]
+              and len(names()) == 43 and names()[:2] == ["Blank", "Narrow ruled"],
               "the page: GZreader's own papers first (Paper, Planners, Health, Money), then its paper packs, then + New pack (%r)" % tabs())
         check(page.locator("#pictures .sub").count() == 7 and page.locator("#pictures .sub .subname").nth(2).inner_text() == "Grids and dots"
-              and page.locator("#pictures .cell .gz").count() == 44
+              and page.locator("#pictures .cell .gz").count() == 43
               and page.eval_on_selector_all('#pictures .sub:nth-child(3) .cell .name', "els => els.map(e => e.textContent)")[-3:] == ["Isometric grid", "Isometric dots", "Maths squares"],
               "…Paper's groups are its sub-packs (Grids and dots ends with the isometric grid, isometric dots and maths squares), each page marked GZ")
         # (the pictures load after the cells are there: wait for the first one)
@@ -176,8 +176,8 @@ def main():
             pass
         shot("0-gzreader-paper")
         page.click('#pictures .tabx >> text="Music"')
-        page.wait_for_function("() => document.querySelectorAll('#pictures .cell').length === 6")
-        check(names()[0] == "Guitar tab" and page.locator("#pictures .cell .gz").count() == 0, "Music: its six pages, pictures (no GZ mark)")
+        page.wait_for_function("() => document.querySelectorAll('#pictures .cell').length === 7")
+        check(names()[:2] == ["Music", "Guitar tab"] and page.locator("#pictures .cell .gz").count() == 1, "Music: GZreader's own music page first (GZ), then its six pictures")
         check(page.locator("header .tab.on").inner_text().strip() == "Notes" and page.locator('header a.tab[href="/papers"]').count() == 0
               and page.locator(".subtab.on").inner_text().strip() == "Paper",
               "Paper is a sub-tab of Notes at the top (beside Stickers), not a tab of its own")
@@ -193,7 +193,7 @@ def main():
         answers.append("Our family")
         page.click("#pictures .tabx.new")
         says("Pack made")
-        check(tabs()[8] == "Our family" and names() == [], "+ New pack: the new pack is made and shown, empty")
+        check(tabs()[6] == "Our family" and names() == [], "+ New pack: the new pack is made and shown, empty")
 
         # a photo: made to fit a page here (grey, few shades), with its tile
         with tempfile.TemporaryDirectory() as folder:
@@ -271,17 +271,39 @@ def main():
         check(ours["groups"] == ["Beach days"] and [item.get("group") for item in ours["items"]].count("Beach days") == 1
               and page.locator('#pictures .sub[data-group="%s"] .cell' % group).count() == 1,
               "New sub-pack on the Papers page, and a page dragged into it: devices are served its name and the page's")
+        # one of GZreader's pages taken out of Paper, and put back from the list of those left out
+        page.click('#pictures .tabx >> text="Paper"')
+        page.wait_for_selector('#pictures .cell:has-text("Graph")')
+        check(page.locator("#pictures .leftout").count() == 0, "nothing left out of Paper: no list of them")
+        graph = page.locator('#pictures .cell').filter(has_text="Graph").first
+        graph.hover()
+        graph.locator(".x").click()
+        says("removed")
+        page.click("#pictures .leftout summary")
+        check("Graph" in page.inner_text("#pictures .leftout") and "Grids and dots" in page.inner_text("#pictures .leftout"),
+              "a page of GZreader's removed: listed under the pack as left out, with its sub-pack")
+        page.click('#pictures .leftout button[data-ref="graph"]')
+        says("is back in Grids and dots")
+        listed, _i = served()
+        check("Graph" in dict(listed)["Paper"] and page.locator("#pictures .leftout").count() == 0, "Put back: in Paper again, for devices too")
+        page.click('#pictures .tabx >> text="Planners"')
+        page.wait_for_selector('#pictures .cell .gz.book')
+        check(page.locator("#pictures .cell .gz.book").count() == 6 and page.locator('#pictures .sub .subname').last.inner_text() == "Books",
+              "Planners: the six planner books in Books, marked as books")
+        shot("5-planners-books")
         # a pack removed; GZreader's put back
-        page.click('#pictures .tabx >> text="School"')
+        page.click('#pictures .tabx >> text="Games"')
+        # (its tiles loaded first: a picture still on its way when its pack goes is a 404, not the page's error)
+        page.wait_for_function("() => [...document.querySelectorAll('#pictures img')].every(i => i.complete)")
         page.click('#pictures button >> text="Remove pack"')
         says("Pack removed")
         listed, _i = served()
-        check("School" not in dict(listed) and page.locator('#pictures button >> text="Put GZreader\'s packs back"').count() == 1,
+        check("Games" not in dict(listed) and page.locator('#pictures button >> text="Put GZreader\'s packs back"').count() == 1,
               "Remove pack: gone for devices; GZreader's own can be put back")
         page.click('#pictures button >> text="Put GZreader\'s packs back"')
         says("Put back")
         listed, _i = served()
-        check(len(dict(listed)["School"]) == 5, "Put GZreader's packs back: School is there again, as it comes")
+        check(len(dict(listed)["Games"]) == 6, "Put GZreader's packs back: Games is there again, as it comes")
         # the Wallpapers page: the same page for wallpapers; a photo becomes a JPEG the size of a screen, in colour
         page.goto(base + "/wallpapers")
         page.wait_for_selector("#pictures .cell")

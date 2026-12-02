@@ -57,7 +57,8 @@ function M.groups()
             local path = it.type ~= "builtin" and M.store:fileOf(it) or nil
             if it.type == "builtin" then
                 -- one of GZreader's own pages, as the hub arranged it: the Kindle's own paper, under the hub's name
-                local own = require("gzreader_notepaper").get(it.ref)
+                local NP = require("gzreader_notepaper")
+                local own = NP.get(it.ref) or NP.book(it.ref)
                 if own then
                     g.items[#g.items + 1] = setmetatable({ label = it.name ~= "" and it.name or own.label, pack = pk.slug, builtin = true,
                         group = it.group }, { __index = own })

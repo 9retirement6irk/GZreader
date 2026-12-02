@@ -8,6 +8,15 @@
    "edge": "#D43F9C",
    "items": [
     {
+     "id": "d87a7e73bcbb5f1f",
+     "name": "Music",
+     "type": "builtin",
+     "ref": "music",
+     "w": 1113,
+     "h": 1440,
+     "tile": "a37ac11663f36841"
+    },
+    {
      "id": "1747e55226848865",
      "name": "Guitar tab",
      "type": "png",
@@ -59,10 +68,18 @@
   },
   {
    "slug": "games",
-   "name": "Paper games",
+   "name": "Games",
    "tint": "#FFF6C9",
    "edge": "#D9A400",
    "items": [
+    {
+     "id": "23b5853ef9886f80",
+     "name": "Hangman",
+     "type": "png",
+     "w": 1113,
+     "h": 1440,
+     "tile": "aa73e80c5a000047"
+    },
     {
      "id": "fcb316faea176b47",
      "name": "Sudoku grids",
@@ -102,110 +119,6 @@
      "w": 1113,
      "h": 1440,
      "tile": "81d981633ec2506d"
-    }
-   ]
-  },
-  {
-   "slug": "work",
-   "name": "Work",
-   "tint": "#DDF3F5",
-   "edge": "#1B98A6",
-   "items": [
-    {
-     "id": "692c4ea724ef8c05",
-     "name": "Kanban board",
-     "type": "png",
-     "w": 1113,
-     "h": 1440,
-     "tile": "0010af65e329958b"
-    },
-    {
-     "id": "f7ddc3db440f99f1",
-     "name": "App screens",
-     "type": "png",
-     "w": 1113,
-     "h": 1440,
-     "tile": "041acb399108e8fc"
-    },
-    {
-     "id": "9a8be9b1091960f0",
-     "name": "Web page",
-     "type": "png",
-     "w": 1113,
-     "h": 1440,
-     "tile": "8591b5532d572549"
-    },
-    {
-     "id": "ecc20c60fc63f768",
-     "name": "SWOT",
-     "type": "png",
-     "w": 1113,
-     "h": 1440,
-     "tile": "d9e08dcb0c4c0f2b"
-    },
-    {
-     "id": "55df52097484033d",
-     "name": "Project timeline",
-     "type": "png",
-     "w": 1113,
-     "h": 1440,
-     "tile": "7b3f7353fed49ec8"
-    },
-    {
-     "id": "67d12cf9ba115c1b",
-     "name": "One to one",
-     "type": "png",
-     "w": 1113,
-     "h": 1440,
-     "tile": "ef329402bfc152bc"
-    }
-   ]
-  },
-  {
-   "slug": "school",
-   "name": "School",
-   "tint": "#E3F6E8",
-   "edge": "#2F9E5B",
-   "items": [
-    {
-     "id": "1b020ccc39272ea5",
-     "name": "Comic strip",
-     "type": "png",
-     "w": 1113,
-     "h": 1440,
-     "tile": "6b5312fe0e07cd1f"
-    },
-    {
-     "id": "4ec69b87b1ff7344",
-     "name": "Timetable",
-     "type": "png",
-     "w": 1113,
-     "h": 1440,
-     "tile": "acad3dc116a2cbc5"
-    },
-    {
-     "id": "6f75ad8f1dd9f75d",
-     "name": "Experiment",
-     "type": "png",
-     "w": 1113,
-     "h": 1440,
-     "tile": "29e56508b732d9b9"
-    },
-    {
-     "id": "a39e39886014107b",
-     "name": "Book report",
-     "type": "png",
-     "w": 1113,
-     "h": 1440,
-     "tile": "7eb67044e6cb4feb"
-    },
-    {
-     "id": "92e4f4b88b42160f",
-     "name": "Spelling",
-     "type": "png",
-     "w": 1113,
-     "h": 1440,
-     "tile": "98df0c6ce4cf15e8"
     }
    ]
   }

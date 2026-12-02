@@ -75,7 +75,10 @@ def main(source):
             for item in group["items"]:
                 data = tile_of(os.path.join(source, item["file"])) if item.get("file") else blank_tile()
                 tiles[file_id(data)] = data
-                pack["items"].append({"ref": item["ref"], "name": item["label"], "group": group["label"], "tile": file_id(data)})
+                entry = {"ref": item["ref"], "name": item["label"], "group": group["label"], "tile": file_id(data)}
+                if item.get("book"):
+                    entry["book"] = True  # (a planner book: a note of many linked pages, for a new drawing only)
+                pack["items"].append(entry)
         packs.append(pack)
     for name in os.listdir(os.path.join(OUT, "tiles")):
         if name[:-4] not in tiles:

@@ -122,6 +122,14 @@ def defaults(kind, folder=None):
         for pack in index["packs"]:
             items = []
             for item in pack["items"]:
+                if item.get("type") == "builtin" and KINDS[kind].get("builtin"):
+                    # (one of GZreader's own pages in this pack: a Kindle draws it; the pack has its tile)
+                    if not BUILTIN_REF.fullmatch(item.get("ref") or "") or not re.fullmatch(r"[0-9a-f]{16}", item.get("tile") or ""):
+                        continue
+                    with open(os.path.join(folder, "files", item["tile"] + ".png"), "rb") as handle:
+                        items.append({"name": clean(item["name"]) or item["ref"], "ref": item["ref"], "tile": handle.read(),
+                                      "group": clean(item.get("group") or "")})
+                    continue
                 if not FILE.fullmatch("%s.%s" % (item["id"], item["type"])) or item["type"] not in KINDS[kind]["types"]:
                     continue
                 with open(os.path.join(folder, "files", "%s.%s" % (item["id"], item["type"])), "rb") as handle:
@@ -156,6 +164,8 @@ class Library:
                     first = [pack["id"] for pack in self.packs() if pack["origin"] == "gzreader-builtin"]
                     self.order_packs(first + [pack["id"] for pack in self.packs() if pack["id"] not in first])
                 self.set_meta("builtin_seeded", "1")
+            if self.what.get("builtin"):
+                self.add_new_pages()
 
     # ------------------------------------------------------------ plumbing
     def meta(self, key):
@@ -217,11 +227,15 @@ class Library:
         """The library as the portal's page shows it."""
         with self.db.lock:
             have = {pack["slug"] for pack in self.packs()}
+            left_out = self.left_out()
             return {"rev": self.rev(), "packs": [
                 {"id": pack["id"], "slug": pack["slug"], "name": pack["name"], "tint": pack["tint"], "edge": pack["edge"], "own": pack["origin"] in ("gzreader", "gzreader-builtin"),
                  "groups": self.groups.for_page(pack["id"]),
                  "items": [{"id": item["id"], "file": "%s.%s" % (item["tile_file"] or item["file"], "png" if item["tile_file"] else item["type"]),
-                            "name": item["name"], "group": item["grp"], "builtin": item["type"] == "builtin"} for item in self.items(pack["id"])]}
+                            "name": item["name"], "group": item["grp"], "builtin": item["type"] == "builtin",
+                            "book": item["type"] == "builtin" and bytes(item["ref"]).startswith(b"planner:")} for item in self.items(pack["id"])],
+                 "left_out": [{"ref": one["ref"], "name": one["name"], "group": one["group"], "book": one["ref"].startswith("planner:")}
+                              for one in left_out.get(pack["slug"], [])]}
                 for pack in self.packs()],
                 "missing": [pack["name"] for pack in self.all_defaults() if pack["slug"] not in have],
                 "limits": {"packs": self.what["max_packs"], "items": self.what["max_items"], "bytes": self.what["max_bytes"], "side": self.what["max_side"]}}
@@ -373,6 +387,60 @@ class Library:
                     self.db.run("UPDATE pictures SET pos = ? WHERE id = ?", (pos, one))
             self.groups.place(picture_id, pack_id, group_id, before, set_pos)
 
+    def here_refs(self):
+        """The GZreader pages in this library now, in whichever pack (by ref)."""
+        return {bytes(row["data"]).decode("ascii") for row in self.db.all(
+            "SELECT p.data FROM pictures p JOIN picture_packs k ON k.id = p.pack_id WHERE k.kind = ? AND p.type = 'builtin'", (self.kind,))}
+
+    def left_out(self):
+        """{ slug of one of GZreader's packs that's here: [ its default pages that are in no pack here ] }: what Put back offers."""
+        if not self.what.get("builtin"):
+            return {}
+        here = self.here_refs()
+        have = {pack["slug"] for pack in self.packs()}
+        out = {}
+        for pack in self.all_defaults():
+            if pack["slug"] in have:
+                gone = [item for item in pack["items"] if item.get("ref") and item["ref"] not in here]
+                if gone:
+                    out[pack["slug"]] = gone
+        return out
+
+    def put_back(self, pack_id, ref):
+        """GZreader's page `ref`, left out of pack `pack_id` (one of GZreader's), put back as it comes: into its sub-pack (made
+        again when it's gone), at the end. Returns the new picture's id."""
+        with self.db.lock:
+            pack = self.pack(pack_id)
+            item = next((one for one in self.left_out().get(pack["slug"] if pack else "", []) if one["ref"] == ref), None)
+            if not item:
+                raise Refused("That page is in a pack already.")
+            made = self.add_builtin(pack_id, ref, item["name"], item["tile"])
+            if item.get("group"):
+                group = next((g["id"] for g in self.groups.of(pack_id) if g["name"].casefold() == item["group"].casefold()), None)
+                group = group or self.groups.add(pack_id, item["group"])
+                self.groups.place(made, pack_id, group, None, lambda ids: [self.db.run("UPDATE pictures SET pos = ? WHERE id = ?", (n, one))
+                                                                          for n, one in enumerate(ids, 1)])
+            self.bump()
+            return made
+
+    def add_new_pages(self):
+        """Pages GZreader has gained since this hub last looked (in its packs here, never seen before): put in their packs,
+        once. A page a manager took out afterwards stays out (Put back offers it). How many."""
+        if not self.what.get("builtin"):
+            return 0
+        known = set(json.loads(self.meta("builtin_known") or "[]"))
+        every = {item["ref"] for pack in self.all_defaults() for item in pack["items"] if item.get("ref")}
+        added = 0
+        if known:
+            here = self.here_refs()
+            for pack in self.packs():
+                for item in self.left_out().get(pack["slug"], []):
+                    if item["ref"] not in known and item["ref"] not in here:
+                        self.put_back(pack["id"], item["ref"])
+                        added += 1
+        self.set_meta("builtin_known", json.dumps(sorted(every | known)))
+        return added
+
     def all_defaults(self):
         """GZreader's own packs of this kind: its own papers (they come with GZreader), then the site's packs."""
         return (builtin_defaults() if self.what.get("builtin") else []) + defaults(self.kind, self.folder)
@@ -412,7 +480,7 @@ class Library:
                         pass
                 for item in pack["items"]:
                     try:
-                        if pack.get("builtin"):
+                        if item.get("ref"):
                             made = self.add_builtin(pack_id, item["ref"], item["name"], item["tile"])
                         else:
                             made = self.add_picture(pack_id, item["name"], item["data"], item["tile"])

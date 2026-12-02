@@ -167,12 +167,6 @@
      "tile": "dbd2786a9c66f419"
     },
     {
-     "ref": "music",
-     "name": "Music",
-     "group": "Layouts",
-     "tile": "ad64f47f470a1493"
-    },
-    {
      "ref": "tpl:brainstorm",
      "name": "Brainstorm",
      "group": "Layouts",
@@ -291,7 +285,8 @@
    "groups": [
     "Day",
     "Week",
-    "Month"
+    "Month",
+    "Books"
    ],
    "items": [
     {
@@ -365,6 +360,48 @@
      "name": "Garden month",
      "group": "Month",
      "tile": "ea990b9c2b484ab3"
+    },
+    {
+     "ref": "planner:year",
+     "name": "Year planner",
+     "group": "Books",
+     "tile": "5bd6be0ccc503321",
+     "book": true
+    },
+    {
+     "ref": "planner:daily",
+     "name": "Daily planner book",
+     "group": "Books",
+     "tile": "ef6266b927ce1bcd",
+     "book": true
+    },
+    {
+     "ref": "planner:focus",
+     "name": "Focus planner",
+     "group": "Books",
+     "tile": "4e070531b41dd7c2",
+     "book": true
+    },
+    {
+     "ref": "planner:goals",
+     "name": "Monthly goals",
+     "group": "Books",
+     "tile": "e4fd00023cdc7b1f",
+     "book": true
+    },
+    {
+     "ref": "planner:budget",
+     "name": "Budget",
+     "group": "Books",
+     "tile": "657e5de2258c6bc8",
+     "book": true
+    },
+    {
+     "ref": "planner:bullet-journal",
+     "name": "Bullet journal",
+     "group": "Books",
+     "tile": "017e76f47b88f76a",
+     "book": true
     }
    ]
   },

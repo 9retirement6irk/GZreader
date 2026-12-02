@@ -41,8 +41,11 @@ for name in sorted(os.listdir(os.path.join(OUT, "files"))):
         files[name] = fh.read()
 
 check(index.get("version") == 1 and [(p["slug"], len(p["items"])) for p in index["packs"]]
-      == [("music", 6), ("games", 5), ("work", 6), ("school", 5)],
-      "the packs: Music 6, Paper games 5, Work 6, School 5 (Grids and guides is gone: three of its pages are in GZreader's Paper)")
+      == [("music", 7), ("games", 6)],
+      "the packs: Music 7 (GZreader's own music page first), Games 6 (Hangman first); Work and School are gone")
+check(index["packs"][0]["items"][0].get("type") == "builtin" and index["packs"][0]["items"][0].get("ref") == "music"
+      and index["packs"][1]["items"][0]["name"] == "Hangman",
+      "Music starts with GZreader's own music page (a Kindle draws it; only its tile is here); Games with Hangman")
 wrong = [n for n, d in files.items() if hashlib.sha256(d).hexdigest()[:16] + ".png" != n]
 check(not wrong, "every file is named by its SHA-256's first 16 hex digits, as a Kindle checks it (%s)" % " ".join(wrong))
 ok, listed, big = True, set(), []
@@ -50,6 +53,10 @@ for pack in index["packs"]:
     ok = ok and re.fullmatch(r"[a-z0-9][a-z0-9-]*", pack["slug"]) and re.fullmatch(r"#[0-9A-F]{6}", pack["tint"]) and re.fullmatch(r"#[0-9A-F]{6}", pack["edge"])
     for item in pack["items"]:
         page, tile = files.get(item["id"] + ".png"), files.get(item.get("tile", "") + ".png")
+        if item["type"] == "builtin":
+            ok = ok and item["name"] and item.get("ref") and tile and png_size(tile) == (200, 200)
+            listed.add(item.get("tile", "") + ".png")
+            continue
         ok = ok and item["type"] == "png" and item["name"] and page and tile and png_size(page) == (1113, 1440) == (item["w"], item["h"]) \
             and png_size(tile) == (200, 200)
         listed.update((item["id"] + ".png", item.get("tile", "") + ".png"))
@@ -60,9 +67,9 @@ check(listed == set(files), "the files are exactly the packs' pages and tiles (%
 check(not big, "a page is small (it goes into every drawing page drawn on it): under 120 kB (%s)" % ", ".join(big))
 ids = [item["id"] for pack in index["packs"] for item in pack["items"]]
 check(len(set(ids)) == len(ids), "no page twice")
-names = [item["name"] for pack in index["packs"] for item in pack["items"]]
+names = [item["name"] for pack in index["packs"] for item in pack["items"] if item["type"] != "builtin"]
 plugin_papers = open(os.path.join(ROOT, "plugins", "gzreader.koplugin", "gzreader_notepaper.lua"), encoding="utf-8").read()
-check(not [n for n in names if '_("%s")' % n in plugin_papers], "no pack's page has the name of a paper that comes with GZreader")
+check(not [n for n in names if '_("%s")' % n in plugin_papers], "no pack's own page has the name of a paper that comes with GZreader (GZreader's own pages in a pack are those papers)")
 check(sum(len(d) for d in files.values()) < 600 * 1024, "all the packs together are under 600 kB on the site")
 
 print("paper packs: %d passed, %d failed" % (passed, failed))
