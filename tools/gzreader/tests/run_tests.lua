@@ -22150,6 +22150,73 @@ print("Immich: an album's pictures for the sleep screen and the Home wallpaper")
             "your own stickers taken off one by one; the pack goes with the last")
         local plog = logtxt()
         check(not plog:find("Beach", 1, true) and not plog:find("gold_star", 1, true) and not plog:find("Gold star", 1, true), "none of their names in the log")
+        -- the Home wallpaper, on the Sleep screen tab: your own pictures made for this screen, None, the wallpaper packs
+        do
+            local Wall = require("gzreader_wallpapers")
+            local keep_wf, keep_ui = Wall.fetcher, package.loaded["common/ui/background"]
+            package.loaded["common/ui/background"] = { validateImage = function() return true end, clearCache = function() end }
+            Wall.OWN_DIR = WORK .. "/res/wallpapers"
+            os.execute("rm -rf '" .. WORK .. "/res' '" .. Wall.store:dir() .. "'")
+            Wall.store:forget()
+            local bgc = W.plugin.config.library_background
+            local bg_was = {}
+            for k, v in pairs(bgc) do bg_was[k] = v end
+            local imf = io.open(W.FILE, "rb")
+            local immich_file = imf and imf:read("*a")
+            if imf then imf:close() end
+            _, b = phone("'" .. P .. "'")
+            check(b:find("<h2 style=\"margin-top:28px\">Home wallpaper</h2>", 1, true) and b:find("/drawing/wallpaper/upload?name=", 1, true)
+                and b:find("W=600,H=800,C=false,MAX=2097152;", 1, true) and b:find("<h3 style=\"font-size:15px;margin:18px 0 8px\">Wallpaper packs</h3>", 1, true),
+                "setup page: the Home wallpaper on the Sleep screen tab: pictures made for this screen (600 × 800), the wallpaper packs")
+            local jpg = WORK .. "/lake.jpg"
+            local jf = io.open(jpg, "wb"); jf:write("\255\216\255\224" .. string.rep("j", 3000)); jf:close()
+            c, b = phone("--data-binary @'" .. jpg .. "' '" .. P .. "/drawing/wallpaper/upload?name=Lake.jpg'")
+            check(c == 200 and b:find("Lake.jpg is on the Kindle", 1, true) and lfs.attributes(Wall.OWN_DIR .. "/Lake.jpg", "size") == 3004 and bgc.path ~= Wall.OWN_DIR .. "/Lake.jpg",
+                "a wallpaper of your own: sent from the page, in the wallpapers folder (not used unless asked) " .. tostring(b))
+            c, b = phone("--data-binary @'" .. jpg .. "' '" .. P .. "/drawing/wallpaper/upload?name=Hills.jpg&use=1'")
+            check(c == 200 and b:find("Hills.jpg is the Home wallpaper now", 1, true) and bgc.path == Wall.OWN_DIR .. "/Hills.jpg" and bgc.enabled == true and not W.isOn()
+                and Wall.current() == "file:Hills.jpg",
+                "…with Use it as the wallpaper now: it is the Home wallpaper (Immich's picture no longer)")
+            local cw2, bw2 = phone("--data-binary @'" .. pic .. "' '" .. P .. "/drawing/wallpaper/upload?name=cat.jpg'")
+            local cw3 = phone("--data-binary 'MZ' '" .. P .. "/drawing/wallpaper/upload?name=..%2F..%2Fevil.sh'")
+            local left = 0
+            for name in lfs.dir(Wall.OWN_DIR) do if name:match("%.part$") or name:match("cat") then left = left + 1 end end
+            check(cw2 == 400 and bw2:find("not a JPEG or PNG picture", 1, true) and cw3 == 415 and left == 0, "…a PNG named .jpg, or what isn't a picture: not kept")
+            _, b = phone("'" .. P .. "'")
+            check(b:find("<h3>Hills.jpg <span class=\"note\">· the wallpaper now</span></h3>", 1, true) and b:find('name="name" value="Lake.jpg"', 1, true)
+                and b:find(">Use</button>", 1, true) and b:find(">No wallpaper</button>", 1, true),
+                "setup page: your wallpapers listed: the one in use, Use and Take off for the others, No wallpaper")
+            c, b = post("/drawing/wallpaper/use", { "name=Lake.jpg" })
+            check(c == 200 and Wall.current() == "file:Lake.jpg" and b:find("Lake.jpg is the Home wallpaper now", 1, true), "another of yours chosen from the page")
+            c, b = post("/drawing/wallpaper/use", { "name=../../gzreader.log" })
+            check(c == 200 and b:find("isn&#39;t on the Kindle", 1, true) and Wall.current() == "file:Lake.jpg", "…only one of your wallpapers can be chosen")
+            c = post("/drawing/wallpaper/remove", { "name=Lake.jpg" })
+            check(c == 200 and lfs.attributes(Wall.OWN_DIR .. "/Lake.jpg", "mode") == nil and bgc.enabled == false and Wall.current() == "none",
+                "the wallpaper in use taken off: no wallpaper")
+            post("/drawing/wallpaper/use", { "name=Hills.jpg" })
+            c = post("/drawing/wallpaper/use", { "name=" })
+            check(c == 200 and bgc.enabled == false and lfs.attributes(Wall.OWN_DIR .. "/Hills.jpg", "mode") == "file", "No wallpaper: off, the picture stays")
+            -- the wallpaper packs
+            Wall.fetcher = function() return disk("wallpapers") end
+            c, b = post("/drawing/packs/find", { "kind=wallpapers" })
+            check(c == 200 and b:find("2 packs to choose from", 1, true) and b:find("<h3>Desk <span class=\"note\">5 wallpapers</span></h3>", 1, true),
+                "wallpaper packs from the page: listed, each with Download")
+            c, b = post("/drawing/packs/get", { "kind=wallpapers", "slug=desk" })
+            check(c == 200 and #Wall.groups() == 1 and #Wall.groups()[1].items == 5 and b:find("5 wallpapers · on the Kindle", 1, true), "…Download brings the pack to the Kindle")
+            c = post("/drawing/packs/remove", { "kind=wallpapers", "slug=desk" })
+            check(c == 200 and #Wall.groups() == 0, "…and Take off removes it")
+            local wl = logtxt()
+            check(not wl:find("Lake", 1, true) and not wl:find("Hills", 1, true), "no wallpaper names in the log")
+            -- (the wallpaper as it was before these checks: Immich's picture)
+            for k in pairs(bgc) do bgc[k] = nil end
+            for k, v in pairs(bg_was) do bgc[k] = v end
+            if immich_file then imf = io.open(W.FILE, "wb"); imf:write(immich_file); imf:close() end
+            Wall.fetcher = keep_wf
+            package.loaded["common/ui/background"] = keep_ui
+            os.execute("rm -rf '" .. WORK .. "/res' '" .. Wall.store:dir() .. "'")
+            Wall.store:forget()
+            Wall.OWN_DIR = nil
+        end
         PaperPacks.fetcher, St.siteFetcher = keep_pf, keep_sf
         os.execute("rm -rf '" .. NP.ownDir() .. "' '" .. PaperPacks.store:dir() .. "' '" .. St.packDir() .. "'")
         PaperPacks.store:forget(); PaperPacks._groups = nil
@@ -22157,7 +22224,7 @@ print("Immich: an album's pictures for the sleep screen and the Home wallpaper")
     end
     check(not logtxt():find("immich-test-key", 1, true), "setup page: the key never in the log")
     scr.on_cancel()
-    check(closed and closed.immich and closed.pictures == 2 and closed.drawing == true and Phone.session == nil, "setup page closed: the caller hears what changed")
+    check(closed and closed.immich and closed.pictures == 2 and closed.drawing == true and closed.wallpaper == true and Phone.session == nil, "setup page closed: the caller hears what changed")
     PS.new = orig_ps
 
     -- Kindles without Wi-Fi: what the sync page brings (gzreader_usbsync.lua)

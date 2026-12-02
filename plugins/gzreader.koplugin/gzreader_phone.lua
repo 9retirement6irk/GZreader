@@ -18,6 +18,9 @@ and for sending books.
 - Paper and stickers: your own backgrounds for drawings (made in the browser
   to fit a page, kept in settings/gzreader-notepaper/), your own stickers
   (SVG or PNG), and the paper and sticker packs: downloaded, taken off.
+- Home wallpaper (on the Sleep screen tab): your own pictures made in the
+  browser for this screen, put in resources/wallpapers and used; None; the
+  wallpaper packs.
 - Send books: files from the browser go into the GZreader folder.
 - Diagnostics (while diagnostic logging is on): download the log.
 
@@ -67,6 +70,7 @@ local Phone = {
     PIN_TRIES = 5,      -- wrong PINs before the PIN stops working
     MAX_MB = 1024,      -- per book
     MAX_PICTURE_MB = 20, -- per sleep screen picture
+    MAX_WALLPAPER_MB = 2, -- per wallpaper of your own (a JPEG made by the page to fit the screen)
     ACCEPT = ".epub,.pdf,.mobi,.azw,.azw3,.prc,.fb2,.fbz,.cbz,.cbr,.cbt,.djvu,.txt,.rtf,.html,.htm,.doc,.docx,.odt,.md,.chm,.zip",
     session = nil,
 }
@@ -413,6 +417,14 @@ function Phone.packKind(plugin, kind)
             install = function(p) return store:install(PaperPacks().fetcher(plugin), p) end,
             remove = function(slug) PaperPacks()._groups = nil; return store:remove(slug) end,
             why = function(err) return PaperPacks().why(err) end }
+    elseif kind == "wallpapers" then
+        local Wall = require("gzreader_wallpapers")
+        local store = Wall.store
+        return { installed = function() return store:installed().packs end, state = function(p) return store:state(p) end,
+            list = function() return store:fetchList(Wall.fetcher(plugin)) end,
+            install = function(p) return store:install(Wall.fetcher(plugin), p) end,
+            remove = function(slug) return store:remove(slug) end,
+            why = function(err) return Wall.why(err == "unreachable" and Wall.fromHub(plugin) and "hub_unreachable" or err) end }
     elseif kind == "stickers" then
         local St = Stickers()
         local function fetcher() return St.fromHub(plugin) and St.hubFetcher(plugin) or St.siteFetcher() end
@@ -431,7 +443,16 @@ function Phone.drawingState(plugin, S, err)
     for _i, p in ipairs(Notepaper().own()) do out.papers[#out.papers + 1] = p.id:sub(5) end
     local own = Stickers().own()
     for _i, it in ipairs(own and own.items or {}) do out.stickers[#out.stickers + 1] = { id = it.id, name = it.name } end
-    for _i, kind in ipairs({ "papers", "stickers" }) do
+    -- the Home wallpaper: your own pictures, which one is used
+    local Wall = require("gzreader_wallpapers")
+    local kinds = { "papers", "stickers" }
+    if Wall.available() then
+        local now = Wall.current()
+        out.wallpaper = { names = {}, current = now, other = now == nil, max_mb = Phone.MAX_WALLPAPER_MB }
+        for _i, p in ipairs(Wall.own()) do out.wallpaper.names[#out.wallpaper.names + 1] = p.id:sub(6) end
+        kinds[3] = "wallpapers"
+    end
+    for _i, kind in ipairs(kinds) do
         local K = Phone.packKind(plugin, kind)
         local rows, listed = {}, {}
         local offer = S.pack_offers and S.pack_offers[kind]
@@ -478,6 +499,45 @@ function Phone.paperUpload(S, raw, length)
             Log.info("phone: a background received,", length, "bytes")
             toast(T(_("Paper: %1"), (final:gsub("%.png$", ""))))
             return 200, "text/plain", T(_("%1 is on the Kindle: in the Paper window's Yours tab."), (final:gsub("%.png$", "")))
+        end,
+    }
+end
+
+--- The upload hook for a wallpaper of your own (a JPEG or PNG the page made to fit this screen). `use`: the wallpaper from now on.
+function Phone.wallpaperUpload(S, raw, length, use)
+    local Wall = require("gzreader_wallpapers")
+    local dir = Wall.ownDir()
+    if lfs.attributes(dir, "mode") ~= "directory" then
+        lfs.mkdir((dir:gsub("/[^/]+$", "")))
+        lfs.mkdir(dir)
+    end
+    local name = Phone.pictureName(dir, raw)
+    if not name then return { error = 415, message = T(_("%1: not a picture (PNG or JPEG)."), tostring(raw or "?")) } end
+    if not length or length <= 0 then return { error = 411, message = T(_("%1: empty file."), name) } end
+    if length > Phone.MAX_WALLPAPER_MB * 1048576 then
+        return { error = 413, message = T(_("%1: too big (%2; up to %3 MB)."), name, mb(length), Phone.MAX_WALLPAPER_MB) }
+    end
+    local tmp = dir .. "/.gz-upload-" .. require("gzreader_pairserver").randomToken(4) .. ".part"
+    return {
+        file = tmp,
+        done = function(ok, why)
+            local fh = ok and io.open(tmp, "rb")
+            local head = fh and fh:read(8) or ""
+            if fh then fh:close() end
+            local Packs = require("gzreader_packs")
+            local lower = name:lower()
+            local good = (lower:match("%.png$") and Packs.looksLike("png", head)) or (lower:match("%.jpe?g$") and Packs.looksLike("jpg", head))
+            if not ok or not good then
+                os.remove(tmp)
+                Log.warn("phone: wallpaper not kept:", ok and "not a picture" or tostring(why))
+                return 400, "text/plain", ok and T(_("%1: not a JPEG or PNG picture."), name) or T(_("%1: the upload stopped (%2)."), name, tostring(why))
+            end
+            local final = Phone.freeName(dir, name)
+            os.rename(tmp, dir .. "/" .. final)
+            S.changes.wallpaper = true
+            Log.info("phone: a wallpaper received,", length, "bytes")
+            local used = use and Wall.use({ id = "file:" .. final, path = dir .. "/" .. final })
+            return 200, "text/plain", used and T(_("%1 is the Home wallpaper now."), final) or T(_("%1 is on the Kindle."), final)
         end,
     }
 end
@@ -1198,11 +1258,12 @@ function Phone.open(plugin, opts)
     routes["/drawing/packs/find"] = function(form)
         local K = Phone.packKind(plugin, form.kind)
         if not K then return 404, "text/plain", "Not found" end
+        local where = form.kind == "wallpapers" and "sleep" or "drawing"
         local list, err = K.list()
-        if not list then return back({ section = "drawing", error = K.why(err) }) end
+        if not list then return back({ section = where, error = K.why(err) }) end
         S.pack_offers = S.pack_offers or {}
         S.pack_offers[form.kind] = list
-        return back({ ok = true, section = "drawing", text = #list.packs > 0 and T(_("%1 packs to choose from."), #list.packs) or _("No packs to download yet.") })
+        return back({ ok = true, section = where, text = #list.packs > 0 and T(_("%1 packs to choose from."), #list.packs) or _("No packs to download yet.") })
     end
     routes["/drawing/packs/get"] = function(form)
         local K = Phone.packKind(plugin, form.kind)
@@ -1210,20 +1271,51 @@ function Phone.open(plugin, opts)
         for _i, p in ipairs(K and S.pack_offers and S.pack_offers[form.kind] and S.pack_offers[form.kind].packs or {}) do
             if p.slug == form.slug then pack = p end
         end
-        if not pack then return back({ section = "drawing", error = _("Look for packs again: the list changed.") }) end
+        local where = form.kind == "wallpapers" and "sleep" or "drawing"
+        if not pack then return back({ section = where, error = _("Look for packs again: the list changed.") }) end
         local ok, err = K.install(pack)
-        if not ok then return back({ section = "drawing", error = K.why(err) }) end
+        if not ok then return back({ section = where, error = K.why(err) }) end
         S.changes.drawing = true
-        return back({ ok = true, section = "drawing", text = T(_("%1 is on the Kindle."), pack.name) })
+        return back({ ok = true, section = where, text = T(_("%1 is on the Kindle."), pack.name) })
     end
     routes["/drawing/packs/remove"] = function(form)
         local K = Phone.packKind(plugin, form.kind)
         local found
         for _i, p in ipairs(K and K.installed() or {}) do if p.slug == form.slug and not p.own then found = p end end
-        if not found then return back({ section = "drawing", error = _("That pack isn't on the Kindle.") }) end
+        local where = form.kind == "wallpapers" and "sleep" or "drawing"
+        if not found then return back({ section = where, error = _("That pack isn't on the Kindle.") }) end
         K.remove(found.slug)
         S.changes.drawing = true
-        return back({ ok = true, section = "drawing", text = T(_("%1 taken off. It can be downloaded again."), found.name) })
+        return back({ ok = true, section = where, text = T(_("%1 taken off. It can be downloaded again."), found.name) })
+    end
+    -- the Home wallpaper: one of your own used, none, one taken off
+    routes["/drawing/wallpaper/use"] = function(form)
+        local Wall = require("gzreader_wallpapers")
+        local name = form.name or ""
+        if name == "" then
+            Wall.use(Wall.NONE)
+            S.changes.wallpaper = true
+            return back({ ok = true, section = "sleep", text = _("No Home wallpaper now.") })
+        end
+        local item
+        for _i, p in ipairs(Wall.own()) do if p.id == "file:" .. name then item = p end end
+        if not item then return back({ section = "sleep", error = _("That wallpaper isn't on the Kindle.") }) end
+        local ok = Wall.use(item)
+        if not ok then return back({ section = "sleep", error = _("The Kindle can't read that picture.") }) end
+        S.changes.wallpaper = true
+        return back({ ok = true, section = "sleep", text = T(_("%1 is the Home wallpaper now."), name) })
+    end
+    routes["/drawing/wallpaper/remove"] = function(form)
+        local Wall = require("gzreader_wallpapers")
+        local name = form.name or ""
+        local item
+        for _i, p in ipairs(Wall.own()) do if p.id == "file:" .. name then item = p end end
+        if not item then return back({ section = "sleep", error = _("That wallpaper isn't on the Kindle.") }) end
+        if Wall.current() == item.id then Wall.use(Wall.NONE) end
+        os.remove(item.path)
+        S.changes.wallpaper = true
+        Log.info("phone: a wallpaper taken off")
+        return back({ ok = true, section = "sleep", text = T(_("%1 taken off."), name) })
     end
     -- the sleep screen: which one, pictures taken off
     routes["/sleep/mode"] = function(form)
@@ -1433,6 +1525,11 @@ function Phone.open(plugin, opts)
             if not done and method == "POST" and path == S.base .. "/drawing/paper/upload" then
                 touch()
                 return Phone.paperUpload(S, PairServer.parseForm(query).name, length)
+            end
+            if not done and method == "POST" and path == S.base .. "/drawing/wallpaper/upload" then
+                touch()
+                local q = PairServer.parseForm(query)
+                return Phone.wallpaperUpload(S, q.name, length, q.use == "1")
             end
             if not done and method == "POST" and path == S.base .. "/drawing/sticker/upload" then
                 touch()

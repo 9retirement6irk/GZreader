@@ -766,6 +766,7 @@ local function sleepSection(st, base)
     end
     parts[#parts + 1] = '<h3 style="font-size:15px;margin:18px 0 8px">On the Kindle</h3>'
     parts[#parts + 1] = #rows > 0 and table.concat(rows) or '<p class="note" style="margin-top:0">No pictures yet: add some, or the Kindle shows its own.</p>'
+    parts[#parts + 1] = PairPage.wallpaperPart and PairPage.wallpaperPart(st, base) or ""
     parts[#parts + 1] = "</section>"
     return table.concat(parts)
 end
@@ -839,9 +840,20 @@ local function drawingSection(st, base)
     parts[#parts + 1] = #rows > 0 and table.concat(rows) or '<p class="note" style="margin-top:0">None of your own yet.</p>'
     -- the packs
     for _i, kind in ipairs({ { "papers", "Paper packs", "pages" }, { "stickers", "Sticker packs", "stickers" } }) do
+        parts[#parts + 1] = PairPage.packRows(d, base, kind)
+    end
+    parts[#parts + 1] = "</section>"
+    return table.concat(parts)
+end
+
+--- A kind of pack's rows on the page: `kind` = { "papers", "Paper packs", "pages" }.
+function PairPage.packRows(d, base, kind)
+    local parts, rows = {}, {}
+    local function h3(text) return '<h3 style="font-size:15px;margin:18px 0 8px">' .. text .. "</h3>" end
+    local function hiddenField(name, value) return '<input type="hidden" name="' .. name .. '" value="' .. esc(value) .. '">' end
+    do
         local k = (d.packs or {})[kind[1]] or { rows = {} }
         parts[#parts + 1] = h3(kind[2])
-        rows = {}
         for _k, p in ipairs(k.rows) do
             local buttons = {}
             if p.state ~= "same" then
@@ -859,9 +871,59 @@ local function drawingSection(st, base)
         parts[#parts + 1] = form(base .. "/drawing/packs/find", hiddenField("kind", kind[1])
             .. '<button class="alt small" type="submit">' .. (k.looked and "Look again" or "Look for packs to download") .. "</button>", "Looking…")
     end
-    parts[#parts + 1] = "</section>"
     return table.concat(parts)
 end
+
+-- The Home wallpaper, on the Sleep screen tab: your own pictures made here for this screen, None, the wallpaper packs.
+local function wallpaperPart(st, base)
+    local d, sl = st.drawing, st.sleep or {}
+    local w = d and d.wallpaper
+    if not w then return "" end
+    local sc = sl.screen or { w = 600, h = 800 }
+    local function hiddenField(name, value) return '<input type="hidden" name="' .. name .. '" value="' .. esc(value) .. '">' end
+    local parts = { '<h2 style="margin-top:28px">Home wallpaper</h2>',
+        '<p class="what">A picture behind Home and the tabs (on the Kindle: Settings → Sleep and wallpaper → Home background → Choose a wallpaper). Yours are made in this browser to fit the screen.</p>',
+        '<div class="drop"><label for="wp_files" style="margin:0">Photos and pictures</label><input id="wp_files" type="file" multiple accept="image/*"></div>',
+        '<label for="wp_fit">How they fit the screen</label><select id="wp_fit" class="sel"><option value="cover">Fill the screen (edges cropped)</option><option value="contain">Whole picture (white edges)</option></select>',
+        '<label class="check"><input type="checkbox" id="wp_pale"> Pale, so Home stays easy to read</label>',
+        '<label class="check"><input type="checkbox" id="wp_use" checked> Use it as the wallpaper now</label>',
+        '<button id="wp_send" type="button">Send to Kindle</button><div id="wp_up"></div>',
+        '<script>(function(){var BASE=', string.format("%q", base), ',W=', tonumber(sc.w) or 600, ',H=', tonumber(sc.h) or 800, ',C=', sl.colour and "true" or "false", ',MAX=', (tonumber(w.max_mb) or 2) * 1048576, ';',
+        'var f=document.getElementById("wp_files"),b=document.getElementById("wp_send"),out=document.getElementById("wp_up");',
+        'function say(t,c){var p=document.createElement("p");p.textContent=t;if(c)p.className=c;out.appendChild(p);return p}',
+        'function make(file,o){return createImageBitmap(file).then(function(img){var c=document.createElement("canvas");c.width=W;c.height=H;var g=c.getContext("2d");g.fillStyle="#fff";g.fillRect(0,0,W,H);',
+        'var k=o.fit=="contain"?Math.min(W/img.width,H/img.height):Math.max(W/img.width,H/img.height),w=img.width*k,h=img.height*k;g.imageSmoothingQuality="high";g.drawImage(img,(W-w)/2,(H-h)/2,w,h);if(img.close)img.close();',
+        'if(!C||o.pale){var d=g.getImageData(0,0,W,H),px=d.data;for(var i=0;i<px.length;i+=4){var r=px[i],gg=px[i+1],bl=px[i+2];if(!C){r=gg=bl=.299*r+.587*gg+.114*bl}',
+        'if(o.pale){r=255-(255-r)*.35;gg=255-(255-gg)*.35;bl=255-(255-bl)*.35}px[i]=r;px[i+1]=gg;px[i+2]=bl;px[i+3]=255}g.putImageData(d,0,0)}',
+        'function go(q){return new Promise(function(ok){c.toBlob(function(x){ok(x)},"image/jpeg",q)}).then(function(x){return (x&&x.size>MAX&&q>.5)?go(q-.15):x})}return go(.85)})}',
+        'b.onclick=function(){var list=[].slice.call(f.files);if(!list.length){say("Choose one or more pictures first.","err");return}',
+        'var o={fit:document.getElementById("wp_fit").value,pale:document.getElementById("wp_pale").checked},use=document.getElementById("wp_use").checked,sent=0;',
+        'b.disabled=true;b.textContent="Sending…";next();',
+        'function next(){var file=list.shift();if(!file){b.disabled=false;b.textContent="Send to Kindle";f.value="";if(sent)say("Reload the page to see them in the list below.","note");return}',
+        'var row=say(file.name+" …"),name=(file.name.replace(/\\.[^.]*$/,"")||"wallpaper")+".jpg";',
+        'make(file,o).then(function(jpg){var x=new XMLHttpRequest();x.open("POST",BASE+"/drawing/wallpaper/upload?name="+encodeURIComponent(name)+(use&&!list.length?"&use=1":""));',
+        'x.onload=function(){var ok=x.status==200;if(ok)sent++;row.textContent=(ok?"✓ ":"✗ ")+x.responseText;row.className=ok?"ok":"err";next()};',
+        'x.onerror=function(){row.textContent="✗ "+file.name+": the connection to the Kindle was lost";row.className="err";next()};x.send(jpg)},',
+        'function(){row.textContent="✗ "+file.name+": this browser can\'t open that picture";row.className="err";next()})}}})();</script>' }
+    local rows = {}
+    for _i, name in ipairs(w.names or {}) do
+        local on = w.current == "file:" .. name
+        rows[#rows + 1] = '<div class="row"><h3>' .. esc(name) .. (on and ' <span class="note">· the wallpaper now</span>' or "") .. "</h3>"
+            .. (on and "" or form(base .. "/drawing/wallpaper/use", hiddenField("name", name) .. '<button class="alt small" type="submit">Use</button>', "Saving…"))
+            .. form(base .. "/drawing/wallpaper/remove", hiddenField("name", name)
+                .. '<button class="danger small" type="submit"' .. confirmJs("Take this wallpaper off the Kindle?") .. ">Take off</button>", "Taking off…") .. "</div>"
+    end
+    parts[#parts + 1] = #rows > 0 and table.concat(rows) or '<p class="note">None of your own yet.</p>'
+    if w.current ~= "none" then
+        parts[#parts + 1] = form(base .. "/drawing/wallpaper/use", hiddenField("name", "")
+            .. '<button class="alt small" type="submit">No wallpaper</button>' .. (w.other and ' <span class="note">Now: one chosen on the Kindle.</span>' or ""), "Saving…")
+    end
+    parts[#parts + 1] = PairPage.packRows(d, base, { "wallpapers", "Wallpaper packs", "wallpapers" })
+    parts[#parts + 1] = '<p class="note">A pack\'s wallpapers are chosen on the Kindle: Settings → Sleep and wallpaper → Home background → Choose a wallpaper.</p>'
+    return table.concat(parts)
+end
+
+PairPage.wallpaperPart = wallpaperPart
 
 local function accessSection(st, base)
     local a = st.access or {}
