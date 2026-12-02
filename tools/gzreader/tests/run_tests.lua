@@ -21658,6 +21658,13 @@ print("The device hub: joining with a code, checking in, the name and the update
 
     -- checking in
     local done, why
+    -- (its health: the last warning in its log, how long ago; free storage)
+    require("gzreader_log").warn("hub test: a made-up problem, Authorization: Bearer SECRET-TOKEN")
+    local health = Hub.health(plugin)
+    check(health.problem and health.problem.level == "warning" and health.problem.text:find("hub test: a made-up problem", 1, true)
+        and not health.problem.text:find("SECRET-TOKEN", 1, true) and not health.problem.text:find("^%d%d%d%d") and health.problem.ago >= 0
+        and (health.free == nil or (health.free > 0 and health.total >= health.free)) and Hub.report(plugin).health.problem ~= nil,
+        "a check-in's health: the last warning in its log (redacted, without its date), how long ago, and free storage")
     hs.at = os.time()
     Hub.checkin(plugin, nil, function(o, w) done, why = o, w end)
     check(done == false and why == "recent", "checked in a moment ago: not again for " .. (Hub.CHECK_EVERY / 60) .. " minutes")
@@ -21665,6 +21672,9 @@ print("The device hub: joining with a code, checking in, the name and the update
     pg = portal(SERVER .. "/")
     check(done == true and pg:find("Notes: Memos · Will · memos.example.com", 1, true) and pg:find("Photos: Immich · Will · photos.example.com", 1, true)
         and not pg:find("SECRET", 1, true), "a check-in: the portal shows which accounts are connected " .. tostring(why))
+    local kp = portal(SERVER .. "/users/1?s=kindles")
+    check(kp:find("Last warning in its log", 1, true) and kp:find("a made-up problem", 1, true) and not kp:find("SECRET", 1, true),
+        "…and its card the last warning in its log")
 
     -- the hub renames it and turns the update switch on: applied at the next check-in
     act(hs.id, "rename", "--data-urlencode 'name=Kitchen Kindle'")

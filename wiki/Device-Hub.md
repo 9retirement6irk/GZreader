@@ -76,6 +76,12 @@ Three tabs at the top, **Users**, **Games** and **Activity**, then the **padlock
 - Tap a card or a tile for that person's page: **Kindles**, the services, **Daily paper** and **Account** down the side.
 - The **padlock** locks and unlocks the sign-ins. Tap it for the passphrase (or **Lock**), every Kindle and whether it has its key, and **Look for new Kindles**. It stays unlocked while you move around; saving a form locks it again.
 
+## How each Kindle is
+
+Each Kindle's card (a person's page → **Kindles**) shows how it was at its last check-in: battery and storage as bars, free memory, its firmware, how long it's been on, and the **last warning or error** in its GZreader log (tap to read it). The log line is the same one in the Kindle's own log, already without passwords, tokens or Wi-Fi names, cut to 200 characters.
+
+A card is marked when it wants a look: **low battery** (15% or less, not charging), **nearly full** (less than 200 MB free) and **not seen for** three days or more. The marks show on the Users page's Kindle rows too.
+
 ## Activity: what happened on the hub
 
 The **Activity** tab lists what happened, newest first: sign-ins (and failed ones), people added, renamed or removed, passwords set, Kindles joining, leaving, renamed or moved, keys handed to Kindles, and sign-ins saved or removed at the hub or sent from a Kindle. Lines worth a look (a failed sign-in, a Kindle joining, a key handed over, someone made a manager) are marked in red.
@@ -133,7 +139,7 @@ People on the same hub can play [Bingo, Mancala and Word Tiles](Game-Board#playi
 ## What the hub keeps
 
 - Accounts (a password only as a hash) and the household.
-- Each device's name, model, version, battery, last check-in, and which services it's connected to (never a password or token).
+- Each device's name, model, version, battery, last check-in, storage, memory, firmware, the last warning in its log, and which services it's connected to (never a password or token).
 - Sign-ins and your own feeds, only locked: the hub can't open them.
 - Each person's game board and paper settings, and the games people are playing together.
 - The activity log (a year of it).

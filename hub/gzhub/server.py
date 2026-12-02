@@ -94,6 +94,33 @@ def clean_accounts(value):
     return out
 
 
+def clean_health(value, now=None):
+    """How a device says it is (its card's health), kept to known shapes: storage and memory, firmware, uptime, and the
+    last warning or error in its log, whose `ago` (seconds before the check-in) becomes `problem_at` by the hub's clock."""
+    if not isinstance(value, dict):
+        return {}
+    now = int(time.time() if now is None else now)
+
+    def number(key, most):
+        got = value.get(key)
+        return int(got) if isinstance(got, (int, float)) and not isinstance(got, bool) and 0 <= got <= most else None
+
+    out = {}
+    for key, most in (("free", 1 << 50), ("total", 1 << 50), ("memory", 1 << 20), ("uptime", 10 * 365 * 86400)):
+        got = number(key, most)
+        if got is not None:
+            out[key] = got
+    if isinstance(value.get("firmware"), str) and clean_name(value["firmware"]):
+        out["firmware"] = clean_name(value["firmware"])
+    problem = value.get("problem")
+    if isinstance(problem, dict) and isinstance(problem.get("text"), str) and clean_name(problem["text"]):
+        ago = problem.get("ago")
+        ago = int(ago) if isinstance(ago, (int, float)) and not isinstance(ago, bool) and 0 <= ago <= 10 * 365 * 86400 else 0
+        out["problem"] = {"level": "error" if problem.get("level") == "error" else "warning",
+                          "text": re.sub(r"[\x00-\x1f\x7f]+", " ", problem["text"]).strip()[:200], "at": now - ago}
+    return out
+
+
 def sign_request(key, method, path, nonce, body):
     """GZH1: a device's request, signed with the SHA-256 of its token (the hub keeps only that)."""
     text = "GZH1 request\n%s\n%s\n%s\n%s" % (method, path, nonce, hashlib.sha256(body).hexdigest())
@@ -1083,6 +1110,8 @@ class RequestHandler(BaseHTTPRequestHandler):
             fields["charging"] = 1 if data.get("charging") is True else 0
         if "accounts" in data:
             fields["accounts"] = json.dumps(clean_accounts(data["accounts"]))
+        if isinstance(data.get("health"), dict):
+            fields["health"] = json.dumps(clean_health(data["health"]), sort_keys=True)
         if "name" in changed and clean_name(data.get("name")):
             fields["name"] = clean_name(data["name"])
         if "auto_update" in changed and isinstance(data.get("auto_update"), bool):

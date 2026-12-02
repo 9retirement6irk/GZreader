@@ -11,7 +11,7 @@ import sqlite3
 import threading
 import time
 
-SCHEMA = 10
+SCHEMA = 11
 
 TABLES = """
 CREATE TABLE IF NOT EXISTS users (
@@ -56,7 +56,8 @@ CREATE TABLE IF NOT EXISTS devices (
     accounts TEXT NOT NULL DEFAULT '[]',
     auto_update INTEGER NOT NULL DEFAULT 0,
     enrolled INTEGER NOT NULL,
-    last_seen INTEGER
+    last_seen INTEGER,
+    health TEXT NOT NULL DEFAULT '{}'
 );
 -- The vault (see server.py): everything here is either public (a device's
 -- public key, a service's name) or ciphertext only a browser holding the
@@ -212,6 +213,12 @@ CREATE TABLE IF NOT EXISTS device_nonces (
 """
 
 
+# Columns added after their table was first made: (table, column, its definition), each added when missing.
+COLUMNS = [
+    ("devices", "health", "TEXT NOT NULL DEFAULT '{}'"),  # (SCHEMA 11: gzhub/server.py's clean_health)
+]
+
+
 def digest(value):
     """What's kept of a random token or code: its SHA-256, in hex."""
     return hashlib.sha256(value.encode()).hexdigest()
@@ -230,6 +237,11 @@ class Database:
         self.conn.execute("PRAGMA secure_delete = ON")  # (what's removed is overwritten, not left in the file)
         with self.lock:
             self.conn.executescript(TABLES)
+            # (columns added to a table an older hub made: CREATE TABLE IF NOT EXISTS leaves that table as it was)
+            for table, column, kind in COLUMNS:
+                have = [row["name"] for row in self.conn.execute("PRAGMA table_info(%s)" % table)]
+                if column not in have:
+                    self.conn.execute("ALTER TABLE %s ADD COLUMN %s %s" % (table, column, kind))
             self.conn.execute("PRAGMA user_version = %d" % SCHEMA)
         try:
             os.chmod(path, 0o600)
@@ -431,7 +443,7 @@ class Database:
         return self.all(sql + " WHERE user_id = ? ORDER BY COALESCE(last_seen, 0) DESC, devices.id", (user_id,))
 
     def update_device(self, device_id, **fields):
-        allowed = {"name", "model", "version", "battery", "charging", "accounts", "auto_update", "last_seen"}
+        allowed = {"name", "model", "version", "battery", "charging", "accounts", "auto_update", "last_seen", "health"}
         names = [k for k in fields if k in allowed]
         if not names:
             return
