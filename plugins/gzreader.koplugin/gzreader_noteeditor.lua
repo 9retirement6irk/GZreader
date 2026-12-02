@@ -637,6 +637,9 @@ function Editor:keyboardSoon()
     if not self.vk then return end
     UIManager:nextTick(function()
         if self.closed or not self.input or not self.input.onShowKeyboard then return end
+        -- (nor while its drawing is open over it: the keyboard, which KOReader keeps above every window, covered
+        -- the sticky note of a quick note opened to draw on, and nothing on the screen answered; the owner, 2026-12-01)
+        if self.drawing_rect then return end
         for _i, w in ipairs(UIManager._window_stack or {}) do
             if w.widget == self then return self.input:onShowKeyboard() end
         end
@@ -650,9 +653,10 @@ function Editor:onShow()
         if not self.drawing_first then offered = self:offerDraft() end -- (not over a drawing opened first)
         self:keepDrafts()
     end
-    -- touch: the on-screen keyboard, at once (not when the drawing screen opens over it first,
-    -- nor under a draft's question: it comes when that's answered)
-    if not self.drawing_first and not offered then self:keyboardSoon() end
+    -- touch: the on-screen keyboard, at once (not when the drawing screen opens over it first, as a
+    -- quick note's sticky note does on a pen Kindle, nor under a draft's question: it comes when that's answered)
+    self.draft_offered = offered and true or nil
+    if not self.drawing_first and not self.draw_first and not offered then self:keyboardSoon() end
 end
 
 --- What was being written here before (a crash, a restart, the battery): offered back.
@@ -1728,11 +1732,27 @@ function Editor:openDrawing(page)
             self.draw_title, self.draw_tags = title, tags
             self.pages = res
             if self.popup_only then return self:newDrawingDone(title, tags) end
+            -- the quick note opened on its drawing (pen Kindles): Done saves the note at once,
+            -- unless Aa asked for the typing window, or there's nothing drawn to save
+            local after = res.after
+            res.after = nil
+            if self.draw_first and after ~= "typing" and self:hasDrawing() then
+                self.draw_first = nil
+                if self.drawing_rect then self.drawing_rect = nil; UIManager:setDirty("all", "ui") end
+                return self:save()
+            end
+            self.draw_first = nil
             back()
         end,
         on_cancel = function()
             if self.drawing_rect then self.drawing_rect = nil; UIManager:setDirty("all", "ui") end
             if #self.pages == 0 and #(self.drawing_atts or {}) == 0 then self.pages = nil end
+            -- (the quick note opened on its drawing, and that closed with nothing kept: the quick note closes too)
+            if self.draw_first and not self:hasDrawing() and self:text():gsub("%s+$", "") == "" then
+                self.draw_first = nil
+                return UIManager:close(self, "ui")
+            end
+            self.draw_first = nil
             -- (a new drawing left at once: nothing to save, the Notes tab again)
             if self.popup_only and not self:hasDrawing() then return UIManager:close(self, "full") end
             -- (a drawing note left without keeping anything: the Notes tab again, the note as it was)
@@ -2023,6 +2043,9 @@ function NoteEditor.showFloating(opts)
     for k, v in pairs(opts) do o[k] = v end
     local e = Editor:new(o)
     UIManager:show(e, function() return "ui", e:area() end)
+    -- (pen Kindles: straight to its sticky note to write on; Aa there for the typing window)
+    -- (not over the question about a draft kept from last time: that's answered first, in the typing window)
+    if o.draw_first and e:canDraw() and not e.draft_offered then e:openDrawing() else e.draw_first = nil end
     return e
 end
 

@@ -90,6 +90,23 @@ function DrawScreen.asksPaper(pages)
     return true
 end
 
+--- The paper this screen's new pages start on: a full-page drawing's, the one
+--- chosen last; the quick note's sticky drawing, its own (Notepaper.stickyLast).
+function DrawScreen:newPagePaper()
+    if self.sticky then return require("gzreader_notepaper").stickyLast() end
+    return DrawScreen.lastPaper()
+end
+
+--- The quick note's drawing has few tools: these of SIDE_TOOLS, in this order.
+DrawScreen.STICKY_TOOL_IDS = { "pen", "highlighter", "eraser", "sep", "undo", "redo" }
+function DrawScreen.stickyTools()
+    local out = {}
+    for _i, id in ipairs(DrawScreen.STICKY_TOOL_IDS) do
+        for _j, t in ipairs(DrawScreen.SIDE_TOOLS) do if t.id == id then out[#out + 1] = t end end
+    end
+    return out
+end
+
 --- The paper new pages start on: the last one chosen.
 function DrawScreen.lastPaper()
     return G_reader_settings and G_reader_settings:readSetting("gzreader_drawing_paper") or "blank"
@@ -339,7 +356,7 @@ function DrawScreen:sketchOf(p)
         return p.sketch
     end
     if p.new then
-        p.sketch = self:newSketch(nil, p.paper or DrawScreen.lastPaper())
+        p.sketch = self:newSketch(nil, p.paper or self:newPagePaper())
         return p.sketch
     end
     local file = p.path or (p.att and require("gzreader_memos").filePath(p.att))
@@ -705,6 +722,11 @@ function DrawScreen:flyoutRows(which)
                 label = T(_("Stylus shortcut: %1"), DrawScreen.SHORTCUT_NAMES[DrawScreen.shortcut()] or DrawScreen.shortcut()) }
             -- (the Scribe's own pen mode, fast ink: always on where the display has it, no switch)
         end
+    elseif which == "sticky-paper" then
+        -- (the quick note's papers: a sticky note's own; the one in use is dark)
+        for _i, p in ipairs(require("gzreader_notepaper").STICKY) do
+            rows[#rows + 1] = { id = "sp-" .. p.id, row = true, sticky_paper = p.id, label = p.label }
+        end
     elseif which == "options" then
         -- (only what has no button of its own: a new page is the page buttons' +; a picture from
         -- Immich has its icon in the bar, and is here only when that didn't fit)
@@ -796,6 +818,10 @@ end
 -- (a book's page marked up: the page is the paper, no Paper icon; gzreader_bookmarkup.lua)
 local topIconsAll = DrawScreen.topIcons
 function DrawScreen:topIcons()
+    -- (the quick note's sticky drawing: its paper, and back to typing; nothing else)
+    if self.sticky then
+        return { { id = "paper", icon = "paper", label = _("Paper") }, { id = "typing", label = _("Aa") } }
+    end
     local icons = topIconsAll(self)
     if self.no_paper then
         for i = #icons, 1, -1 do if icons[i].id == "paper" then table.remove(icons, i) end end
@@ -860,7 +886,7 @@ function DrawScreen:layoutBar()
         add({ id = "show", round = true, dark = true, label = _("Show the toolbar") }, tx + pad, ty, ts, ts, "fold")
     else
         add({ id = "hide", icon = "up", round = true, label = _("Hide the toolbar") }, tx + pad, ty, ts, ts, "fold")
-        local tools = DrawScreen.SIDE_TOOLS
+        local tools = self.sticky and DrawScreen.stickyTools() or DrawScreen.SIDE_TOOLS
         local sy = ty + ts + S(8)
         local y = sy + pad
         for _k, t in ipairs(tools) do
@@ -876,11 +902,14 @@ function DrawScreen:layoutBar()
     local lw = S(84)
     local pw = 3 * ts + lw + 2 * pad
     local px, py = math.floor((sw - pw) / 2), sh - ts - 2 * pad - S(10)
-    self.frames.pill = Geom:new{ x = px, y = py, w = pw, h = ts + 2 * pad }
-    add({ id = "prev", icon = "left", label = _("Previous page") }, px + pad, py + pad, ts, ts, "pill")
-    add({ id = "page", passive = true }, px + pad + ts, py + pad, lw, ts, "pill")
-    add({ id = "next", icon = "right", label = _("Next page") }, px + pad + ts + lw, py + pad, ts, ts, "pill")
-    add({ id = "newpage", icon = "plus", label = _("New page") }, px + pad + 2 * ts + lw, py + pad, ts, ts, "pill")
+    -- (the quick note's sticky drawing is one small page: no page buttons)
+    if not self.sticky then
+        self.frames.pill = Geom:new{ x = px, y = py, w = pw, h = ts + 2 * pad }
+        add({ id = "prev", icon = "left", label = _("Previous page") }, px + pad, py + pad, ts, ts, "pill")
+        add({ id = "page", passive = true }, px + pad + ts, py + pad, lw, ts, "pill")
+        add({ id = "next", icon = "right", label = _("Next page") }, px + pad + ts + lw, py + pad, ts, ts, "pill")
+        add({ id = "newpage", icon = "plus", label = _("New page") }, px + pad + 2 * ts + lw, py + pad, ts, ts, "pill")
+    end
     -- (Erase page and Delete page are in ⋮)
     -- a panel: beside the tool tapped, or under the top bar's button
     local anchor = self.flyout and anchors[DrawScreen.FLYOUT_ANCHOR[self.flyout] or self.flyout]
@@ -965,9 +994,10 @@ end
 --- The strip along the top edge a pull down starts in while the top bar is folded away.
 DrawScreen.EDGE = function() return S(24) end
 --- (a panel opens at the button of the same name; these at another's)
-DrawScreen.FLYOUT_ANCHOR = { tags = "tag" }
+DrawScreen.FLYOUT_ANCHOR = { tags = "tag", ["sticky-paper"] = "paper" }
 
 function DrawScreen:selected(t)
+    if t.sticky_paper then return self.sketch ~= nil and self.sketch:paper() == t.sticky_paper end
     if t.writing then return self.tool == "pen" and self.writing == t.writing end
     if t.width then return self.tool ~= "highlighter" and self.width == t.width end
     if t.hl_width then return self.hl_width == t.hl_width end
@@ -3344,8 +3374,8 @@ function DrawScreen:use(t)
     elseif t.id == "cancel" then self.flyout = nil; self:layoutBar(); self:cancel()
     elseif t.id == "links" then self:setFlyout(nil); self:showLinks()
     elseif t.id == "typing" then
-        -- a journal entry's drawing: back to typing (the drawing kept)
-        Log.info("drawing: journal, back to typing")
+        -- a journal entry's drawing, or the quick note's: back to typing (the drawing kept)
+        Log.info("drawing:", self.sticky and "quick note" or "journal", "back to typing")
         self.after = "typing"; self:done()
     elseif t.id == "show-note" then
         -- (what was written is saved first, then the note shown)
@@ -3361,6 +3391,12 @@ function DrawScreen:use(t)
         -- (a journal entry's: Save, the drawing kept and the entry saved)
         if self.journal then self.after = "save" end
         self:done()
+    elseif t.sticky_paper then
+        require("gzreader_notepaper").setStickyLast(t.sticky_paper)
+        self.flyout = nil
+        self:layoutBar()
+        if t.sticky_paper ~= self.sketch:paper() then self:setPaper(t.sticky_paper) else self:redrawAll() end
+    elseif t.id == "paper" and self.sticky then self:setFlyout(self.flyout ~= "sticky-paper" and "sticky-paper" or nil)
     elseif t.id == "paper" then self:pickPaper()
     elseif t.id == "pages" then self:showPages()
     elseif t.id == "side" then
@@ -3395,7 +3431,7 @@ function DrawScreen:newPage(after)
     after = after or self.index
     -- (writing on a PDF: its pages stay together; a page of your own goes after them)
     if self.sheet then after = #self.pages end
-    table.insert(self.pages, after + 1, { new = true, paper = DrawScreen.lastPaper(), modified = true })
+    table.insert(self.pages, after + 1, { new = true, paper = self:newPagePaper(), modified = true })
     self.changed = true
     if after + 1 < #self.pages then self.reordered = true end
     self:showPage(after + 1)
@@ -3445,7 +3481,7 @@ function DrawScreen:deletePage(i)
     for _k, bb in pairs(p.pictures or {}) do if bb then bb:free() end end
     p.pictures = nil
     if p.thumb then p.thumb:free(); p.thumb = nil end
-    if #self.pages == 0 then self.pages[1] = { new = true, paper = DrawScreen.lastPaper(), modified = true } end
+    if #self.pages == 0 then self.pages[1] = { new = true, paper = self:newPagePaper(), modified = true } end
     self.changed = true
     self:showPage(math.max(1, math.min(self.index > i and self.index - 1 or self.index, #self.pages)), true)
     Log.info("drawing: page", i, "deleted,", #self.pages, "left")

@@ -3659,6 +3659,8 @@ function Notes.edit(plugin, memo, opts)
         new_drawing = memo == nil and opts and opts.draw or nil,
         -- a book's page marked up: its name (the book and chapter); Done saves it with the top bar's tags
         markup_title = memo == nil and opts and opts.markup_title or nil,
+        -- (the quick note on a pen Kindle: opened on its sticky note to write on)
+        draw_first = memo == nil and opts and opts.floating and opts.draw_first or nil,
         -- a note that's only a drawing, tapped: its drawing screen, named and tagged there; Done saves and closes
         drawing_note = memo ~= nil and opts and opts.drawing_note or nil,
         on_save = function(content, visibility, vis_changed, space, space_changed, drawings, photos, atts)
@@ -3797,7 +3799,10 @@ end
 --- you where you were.
 function Notes.quickNote(plugin)
     if not Notes.client(plugin):isConnected() then return Notes.showConnect(plugin) end
-    return Notes.edit(plugin, nil, { floating = true, on_created = function()
+    -- (a pen Kindle: the quick note opens on its sticky note to write on, the owner, 2026-12-01)
+    local pen = false
+    pcall(function() pen = require("gzreader_sketch").penDevice(require("device")) == true end)
+    return Notes.edit(plugin, nil, { floating = true, draw_first = pen or nil, on_created = function()
         info(require("gzreader_net").usb and _("Note saved. It goes to Memos at the next sync with your computer.")
             or _("Note saved. It goes to Memos as soon as GZreader can reach it."), 3)
     end })
