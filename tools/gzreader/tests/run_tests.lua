@@ -13217,8 +13217,8 @@ print("Notes (Memos v0.31)")
                 local opts = o1 and o2 and dsrc3:sub(o1, o2) or ""
                 local order = {}
                 for id in opts:gmatch('rows%[#rows %+ 1%] = { id = "([%w-]+)"') do order[#order + 1] = id end
-                check(table.concat(order, ",") == "immich,whole,links,clear,delete-page,cancel,archive-note,delete-note",
-                    "its ⋮: (Picture from Immich, Whole page when zoomed, a PDF page's links,) Erase page, Delete page (with other pages), Close without saving, a note's Archive and Delete; no New page " .. table.concat(order, ","))
+                check(table.concat(order, ",") == "immich,whole,links,clear,delete-page,show-note,cancel,archive-note,delete-note",
+                    "its ⋮: (Picture from Immich, Whole page when zoomed, a PDF page's links,) Erase page, Delete page (with other pages), (a planner's Show as a note,) Close without saving, a note's Archive and Delete; no New page " .. table.concat(order, ","))
                 check(opts:find('if #(self.pages or {}) > 1 then rows[#rows + 1] = { id = "delete-page"', 1, true) ~= nil
                     and dsrc3:find('elseif t.id == "delete-page" then', 1, true) ~= nil and dsrc3:find("self:askDeletePage(self.index)", 1, true) ~= nil,
                     "…Delete page only when the note has other pages, and it asks first")
@@ -14601,6 +14601,39 @@ print("Notes (Memos v0.31)")
                 and esrc2:find('e.popup_only, e.covers_fullscreen, e.drawing_note = true, false, true', 1, true) ~= nil
                 and esrc2:find('if self.drawing_note then self:dropDrawing(); return UIManager:close(self, "full") end', 1, true) ~= nil,
                 "a tap on a drawing note opens its drawing; Done saves (when something changed) and Close leaves it, both back on the Notes tab")
+        end)()
+        -- a planner (a note that's only a PDF: its name and tags) opens on its pages to write on
+        ;(function()
+            local kept = { can = Notes.canDraw, write = Notes.writeOnPdf, show = Notes.showNote }
+            Notes.canDraw = function() return true end
+            local pdf = { name = "attachments/p1", filename = "Year planner 2027.pdf", type = "application/pdf" }
+            local planner = { content = "# Year planner 2027\n\n#planner", attachments = { pdf } }
+            check(Notes.pdfToWrite({}, planner) == pdf, "a planner note (a name, tags and one PDF): its PDF is what it opens on")
+            check(Notes.pdfToWrite({}, { content = "# Trip\n\nBring the tickets", attachments = { pdf } }) == nil,
+                "…a note with words of its own and a PDF: opens as a note")
+            check(Notes.pdfToWrite({}, { content = "# Two\n\n#planner", attachments = { pdf, { name = "attachments/p2", filename = "b.pdf", type = "application/pdf" } } }) == nil
+                and Notes.pdfToWrite({}, { content = "# Linked\n\n#planner", attachments = { { name = "attachments/p3", filename = "c.pdf", type = "application/pdf", link = "https://example.com/c.pdf" } } }) == nil
+                and Notes.pdfToWrite({}, { content = "# None\n\n#planner", attachments = {} }) == nil,
+                "…two PDFs, a linked PDF, or no PDF: opens as a note")
+            Notes.canDraw = function() return false end
+            check(Notes.pdfToWrite({}, planner) == nil, "…on a Kindle that can't draw: opens as a note")
+            Notes.canDraw = function() return true end
+            local wrote
+            Notes.writeOnPdf = function(_p, memo, att, page, after, opts) wrote = { memo = memo, att = att, page = page, after = after, opts = opts } end
+            local kept_js = Notes.journalSettings
+            Notes.journalSettings = function() return {} end
+            Notes.showNote({}, planner)
+            Notes.journalSettings = kept_js
+            check(wrote and wrote.memo == planner and wrote.att == pdf and wrote.page == 1 and wrote.opts and wrote.opts.show_note == true,
+                "a tap on a planner opens its pages for writing, page 1, with Show as a note in its ⋮")
+            local nsrc5 = io.open(PLUGIN .. "/gzreader_notes.lua"):read("*a")
+            local dsrc5 = io.open(PLUGIN .. "/gzreader_drawscreen.lua"):read("*a")
+            check(nsrc5:find('local pdf = not (opts and opts.as_note) and Notes.pdfToWrite(plugin, memo)', 1, true) ~= nil
+                and nsrc5:find('if next_ == "note" then Notes.showNote(plugin, memo, { as_note = true }) end', 1, true) ~= nil
+                and dsrc5:find('if self.show_note then rows[#rows + 1] = { id = "show-note", row = true, label = _("Show as a note") } end', 1, true) ~= nil
+                and dsrc5:find('self.after = "note"; self:done()', 1, true) ~= nil,
+                "Show as a note saves what was written, then opens the note itself (asked as a note, so not on its pages again)")
+            Notes.canDraw, Notes.writeOnPdf, Notes.showNote = kept.can, kept.write, kept.show
         end)()
         -- the Scribe's pen pressure and tilt, read from the digitizer on the side
         ;(function()

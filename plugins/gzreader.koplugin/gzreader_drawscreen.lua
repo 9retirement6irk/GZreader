@@ -723,6 +723,8 @@ function DrawScreen:flyoutRows(which)
         -- (the page: emptied, Undo brings it back; or taken out, when there are others)
         rows[#rows + 1] = { id = "clear", row = true, label = _("Erase page") }
         if #(self.pages or {}) > 1 then rows[#rows + 1] = { id = "delete-page", row = true, label = _("Delete page…") } end
+        -- (a planner opened straight on its pages: the note itself, for its tags, archive and delete)
+        if self.show_note then rows[#rows + 1] = { id = "show-note", row = true, label = _("Show as a note") } end
         rows[#rows + 1] = { id = "cancel", row = true, label = _("Close without saving") }
         -- (a note that's already there: its archive and delete, as in its own menus)
         if self.note_actions then
@@ -3356,6 +3358,10 @@ function DrawScreen:use(t)
         -- a journal entry's drawing: back to typing (the drawing kept)
         Log.info("drawing: journal, back to typing")
         self.after = "typing"; self:done()
+    elseif t.id == "show-note" then
+        -- (what was written is saved first, then the note shown)
+        Log.info("drawing: show as a note")
+        self.after = "note"; self:done()
     elseif t.id == "archive-note" or t.id == "delete-note" then
         self.flyout = nil
         self:layoutBar()
@@ -3895,6 +3901,7 @@ function DrawScreen.show(opts)
         sticky = opts.sticky, -- the quick note's drawing: `pane` is a sticky note's window (gzreader_noteeditor)
         journal = opts.journal, -- { under }: a journal entry's drawing, in `pane` under its prompt (the entry: `under`)
         note_actions = opts.note_actions, -- { archive(screen), delete(screen) }: a note that's already there
+        show_note = opts.show_note, -- true: ⋮ has Show as a note (Done's result then says after = "note")
         note_icons = opts.note_icons, -- fn(screen) → the note's icons' actions (gzreader_notebar.noteIcons)
         no_paper = opts.no_paper or (opts.sheet and true) or nil, -- (a book's page marked up, a PDF: the page is the paper, no Paper icon)
         sheet = opts.sheet, -- { pdf, close }: writing on a PDF, every page of it (gzreader_pdfmarkup.sheet)

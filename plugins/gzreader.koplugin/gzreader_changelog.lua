@@ -22,6 +22,7 @@ return {
             { short = "Notes: checklists in Lists, Cornell and two columns in Lines", text = "In the Paper window, the two checklists open the Lists group (before the to-do and list pages), and Cornell and Two columns are in Lines with the other ruled papers. Layouts keeps meeting, storyboard, music and the notes pages." },
             { short = "Drawing: Erase page is in ⋮, with a new Delete page", text = "The drawing screen's round Erase page button beside the page buttons is gone: Erase page is now in ⋮ in the top bar (Undo still brings the page back), and with more than one page ⋮ also has Delete page…, which asks first." },
             { short = "Drawing: fast ink always on with the pen, no switch", text = "On pen Kindles whose screen has a pen mode (the Scribe and Scribe Colorsoft), drawing always uses it for fast ink. The Fast ink (Kindle pen mode) switch is gone from the drawing toolbar's More panel; if the screen refuses pen mode, ink is shown the ordinary way as before." },
+            { short = "Notes: a planner opens straight on its pages to write on", text = "A tap on a planner on the Notes board (a note that is only its name, tags and one PDF) opens its pages in the drawing screen, as a drawing note opens on its drawing. Done saves what you wrote. ⋮ → Show as a note saves and opens the note itself, for its tags, archive and delete." },
         },
     },
     {

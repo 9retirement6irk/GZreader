@@ -53,6 +53,8 @@ Drawings go to Memos as Memos' own drawings, and drawings made in Memos open on 
 
 In a book, the quick panel's **Mark up** lets you draw on the page you're reading. It's saved to Memos, titled with the book and chapter. A PDF attached to a note can be marked up the same way.
 
+A planner (a note that is only its name, tags and one PDF) opens straight on its pages to write on, as a drawing does. **⋮ → Show as a note** opens the note itself.
+
 ## Journal
 
 **Journal** makes an entry like the journaling mode of the [Memos fork](https://github.com/9retirement6irk/memos): how you feel (a face and seven steps from very unpleasant to very pleasant), the words for the feeling, what's behind it, and what you did. An entry shows it all as a state of mind panel after the text.
