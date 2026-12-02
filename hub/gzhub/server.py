@@ -395,6 +395,8 @@ class RequestHandler(BaseHTTPRequestHandler):
             return self.redirect("/" if user["is_admin"] else "/users/%d?s=%s" % (user["id"], "paper" if path == "/paper" else "kindles"))
         if path.startswith("/credentials") or path == "/static/vault.js":
             return self.credentials(path, get, user, session)
+        if path == "/notes" and get:  # (the Notes tab: its first sub-tab)
+            return self.redirect("/stickers")
         if path.startswith("/stickers") or path in ("/static/stickers.js", "/static/subpacks.js"):
             return self.stickers_portal(path, get, user, session)
         if path == "/papers" or path.startswith("/papers/") or path == "/static/pictures.js":

@@ -178,8 +178,15 @@ def main():
         page.click('#pictures .tabx >> text="Music"')
         page.wait_for_function("() => document.querySelectorAll('#pictures .cell').length === 6")
         check(names()[0] == "Guitar tab" and page.locator("#pictures .cell .gz").count() == 0, "Music: its six pages, pictures (no GZ mark)")
-        check(page.locator('a.tab[href="/papers"]').count() == 1 and "on" in page.locator('a.tab[href="/papers"]').get_attribute("class"),
-              "Papers is a tab at the top, beside Stickers")
+        check(page.locator("header .tab.on").inner_text().strip() == "Notes" and page.locator('header a.tab[href="/papers"]').count() == 0
+              and page.locator(".subtab.on").inner_text().strip() == "Paper",
+              "Paper is a sub-tab of Notes at the top (beside Stickers), not a tab of its own")
+        page.click(".subtab >> text=Stickers")
+        page.wait_for_selector("#stickers .tabx")
+        check(page.locator(".subtab.on").inner_text().strip() == "Stickers" and page.locator("header .tab.on").inner_text().strip() == "Notes",
+              "…its Stickers sub-tab opens the stickers, still under Notes")
+        page.go_back()
+        page.wait_for_selector("#pictures .tabx")
         shot("1-papers")
 
         # a pack of the family's own backgrounds

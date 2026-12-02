@@ -194,7 +194,7 @@ People on the same hub can play [Bingo, Mosaic, Mancala and Word Tiles](Game-Boa
 
 ## Stickers: the packs Kindles download
 
-Managers have a **Stickers** page (the tab at the top). It shows the Kindle's own [Stickers window](Notes): a sheet with a tab for each sticker pack, to edit. A Kindle joined to the hub gets its sticker packs from here, not from GZreader's site: the Stickers window's **+ Packs** tab lists the hub's packs, and each Kindle downloads only the ones wanted there. A downloaded pack is then kept as the hub has it: after you change it here, the Kindle brings it up to date by itself at its next check-in (about every half hour with Wi‑Fi on), and a pack you remove here is taken off the Kindles that had it. A pack new here isn't downloaded by itself; it shows in + Packs.
+Managers have a **Notes** tab at the top, with two sub-tabs: **Stickers** and **Paper**. **Stickers** shows the Kindle's own [Stickers window](Notes): a sheet with a tab for each sticker pack, to edit. A Kindle joined to the hub gets its sticker packs from here, not from GZreader's site: the Stickers window's **+ Packs** tab lists the hub's packs, and each Kindle downloads only the ones wanted there. A downloaded pack is then kept as the hub has it: after you change it here, the Kindle brings it up to date by itself at its next check-in (about every half hour with Wi‑Fi on), and a pack you remove here is taken off the Kindles that had it. A pack new here isn't downloaded by itself; it shows in + Packs.
 
 - **GZreader's own packs** (Whimsy, Neon dream, Planner) are put in when the hub first starts. After that they're packs like any other: change them or remove them. If you remove one, **Put GZreader's packs back** adds it again as it comes.
 - **+ New pack** makes a pack; **Rename pack** and **Remove pack** are on its sheet.
@@ -214,7 +214,7 @@ A hub keeps up to 40 packs of up to 200 stickers each. On a Kindle the packs sho
 
 ## Papers: paper packs and your own backgrounds
 
-Managers have a **Papers** page (the tab beside Stickers). It holds the paper packs Kindles joined to the hub can download: more pages to draw and write on. A Kindle joined to the hub gets its paper packs from here, not from GZreader's site: when drawing, the Paper window's **+ Packs** tab lists the hub's packs, and each Kindle downloads only the ones wanted there. A downloaded pack is then kept as the hub has it, from the Kindle's next check-in; a pack removed at the hub is taken off the Kindles that had it (pages already drawn on its paper keep it).
+**Notes → Paper** holds the paper packs Kindles joined to the hub can download: more pages to draw and write on. A Kindle joined to the hub gets its paper packs from here, not from GZreader's site: when drawing, the Paper window's **+ Packs** tab lists the hub's packs, and each Kindle downloads only the ones wanted there. A downloaded pack is then kept as the hub has it, from the Kindle's next check-in; a pack removed at the hub is taken off the Kindles that had it (pages already drawn on its paper keep it).
 
 - **GZreader's own papers** come first: **Paper**, **Planners**, **Health** and **Money**, the Paper window's own tabs, with their groups as sub-packs (Lines, Grids and dots, Layouts…; Day, Week, Month…). Each page is marked **GZ**: it comes with GZreader and the Kindle draws it (a dated planner page for this month or year), so there's nothing to upload or download. Here you arrange them:
   - rename a page or a pack;
@@ -231,7 +231,7 @@ Managers have a **Papers** page (the tab beside Stickers). It holds the paper pa
 
 ## Wallpapers: wallpaper packs and your own photos
 
-Managers have a **Wallpapers** page (the tab beside Papers), which works like the Papers page (sub-packs too, though the Kindle's wallpaper window lists a pack's wallpapers together). It holds the wallpaper packs the hub's Kindles can download (Settings → Sleep and wallpaper → Home background → Choose a wallpaper → + Packs). GZreader's two packs are put in when the hub first starts. For your own photos, make a pack and **Upload wallpapers…**: each is made to fit a screen in the browser (1072 × 1448, a JPEG in colour; **Pale** fades it so Home stays easy to read). A wallpaper can be 1000 kB at most, 40 a pack.
+Managers have a **Wallpapers** tab (beside Notes), which works like Notes → Paper (sub-packs too, though the Kindle's wallpaper window lists a pack's wallpapers together). It holds the wallpaper packs the hub's Kindles can download (Settings → Sleep and wallpaper → Home background → Choose a wallpaper → + Packs). GZreader's two packs are put in when the hub first starts. For your own photos, make a pack and **Upload wallpapers…**: each is made to fit a screen in the browser (1072 × 1448, a JPEG in colour; **Pale** fades it so Home stays easy to read). A wallpaper can be 1000 kB at most, 40 a pack.
 
 ## What the hub keeps
 

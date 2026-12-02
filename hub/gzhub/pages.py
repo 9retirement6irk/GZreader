@@ -245,6 +245,7 @@ ICONS = {
     "papers": "M7 3h8l4 4v14H7zM15 3v4h4M10 12h6M10 15.5h6M10 19h4",
     "wallpapers": "M3 5h18v14H3zM3 15l5-5 4 4 3-3 6 6M15.5 9.5h.01",
     "stickers": "M15.5 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8.5zM15 3v6h6M8.5 13h.01M15.5 13h.01M9.5 16.5s1 1 2.5 1 2.5-1 2.5-1",
+    "notes": "M6 3h11a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6zM6 3v18M9.5 8h6M9.5 12h6M9.5 16h3M4 7h4M4 12h4M4 17h4",
     "trophy": "M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0zM17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3",
     "activity": "M22 12h-4l-3 9L9 3l-3 9H2",
 }
@@ -282,11 +283,12 @@ def page(config, title, body, user=None, csrf=None, tab=None, lock=False):
     if user is not None:
         tabs = [("users", "Users", "/"), ("games", "Games", "/games"), ("activity", "Activity", "/activity")]
         if user["is_admin"]:
-            tabs.append(("stickers", "Stickers", "/stickers"))  # (managers: the sticker packs the hub's Kindles download)
-            tabs.append(("papers", "Papers", "/papers"))  # (… and the paper packs)
+            # (managers: the packs the hub's Kindles download for their notes: stickers and paper, one tab with a sub-tab each)
+            tabs.append(("notes", "Notes", "/stickers"))
             tabs.append(("wallpapers", "Wallpapers", "/wallpapers"))  # (… and the wallpaper packs)
+        on = "notes" if tab in ("stickers", "papers") else tab
         for key, label, path in tabs:
-            top += '<a class="tab%s" href="%s%s" title="%s">%s<span class="l">%s</span></a>' % (" on" if tab == key else "", escape(config.prefix), path, label, icon(key), label)
+            top += '<a class="tab%s" href="%s%s" title="%s">%s<span class="l">%s</span></a>' % (" on" if on == key else "", escape(config.prefix), path, label, icon(key), label)
         top += '<span class="bar"></span>'
         if lock:
             top += '<span id="lock"></span>'
@@ -989,26 +991,45 @@ PICTURES_WORDS = {
 }
 
 
+def notes_tabs(config, on):
+    """The Notes tab's own tabs (managers): Stickers and Paper, the packs the hub's Kindles draw with."""
+    out = []
+    for key, label, path in (("stickers", "Stickers", "/stickers"), ("papers", "Paper", "/papers")):
+        out.append('<a class="subtab%s" href="%s%s"%s>%s%s</a>' % (" on" if key == on else "", escape(config.prefix), path,
+                                                                ' aria-current="page"' if key == on else "", icon(key, 18), label))
+    return '<nav class="subtabs" aria-label="Notes">%s</nav>' % "".join(out)
+
+
+NOTES_STYLE = """
+.subtabs { display: flex; gap: 8px; margin: -6px 0 14px; flex-wrap: wrap; }
+.subtab { display: inline-flex; align-items: center; gap: 7px; padding: 7px 16px; border-radius: 999px; border: 1.5px solid var(--rule); color: var(--soft);
+  text-decoration: none; font-weight: 600; font-size: 15px; }
+.subtab:hover { color: var(--ink); border-color: var(--soft); }
+.subtab.on { background: var(--terra); border-color: var(--terra); color: #fffaf0; }
+"""
+
+
 def pictures_page(config, user, csrf, kind):
     """The Papers page (managers): packs of pages as the Stickers page shows packs of stickers. Its script (static/pictures.js) fills it in."""
     words = PICTURES_WORDS[kind]
-    body = ('<style>%s%s</style><div class="userhead"><h1>%s</h1></div>'
+    head = ('<div class="userhead"><h1>Notes</h1></div>%s' % notes_tabs(config, kind)) if kind == "papers" else ('<div class="userhead"><h1>%s</h1></div>' % escape(words["title"]))
+    body = ('<style>%s%s%s</style>%s'
             '<p class="note">%s</p>'
             '<div id="pictures" class="stk pages" data-prefix="%s" data-csrf="%s" data-kind="%s" data-title="%s" data-noun="%s" data-nouns="%s" data-fit="%s" data-format="%s">'
             '<p class="note">This page needs JavaScript.</p></div>'
             '<script src="%s/static/subpacks.js"></script><script src="%s/static/pictures.js"></script>'
-            % (STICKERS_STYLE, PICTURES_STYLE, escape(words["title"]), escape(words["note"]), escape(config.prefix), escape(csrf or ""), escape(kind),
+            % (STICKERS_STYLE, PICTURES_STYLE, NOTES_STYLE, head, escape(words["note"]), escape(config.prefix), escape(csrf or ""), escape(kind),
                escape(words["title"]), escape(words["noun"]), escape(words["nouns"]), escape(words["fit"]), escape(words["format"]), escape(config.prefix), escape(config.prefix)))
     return page(config, words["title"], body, user, csrf, kind)
 
 
 def stickers_page(config, user, csrf):
     """The Stickers page (managers): the Kindle's own sticker window, to edit. Its script (static/stickers.js) fills it in."""
-    body = ('<style>%s</style><div class="userhead"><h1>Stickers</h1></div>'
+    body = ('<style>%s%s</style><div class="userhead"><h1>Notes</h1></div>%s'
             '<p class="note">The sticker packs Kindles joined to this hub can download (their Stickers window, + Packs). A Kindle keeps the packs it downloaded as they are here, from its next check-in.</p>'
             '<div id="stickers" class="stk" data-prefix="%s" data-csrf="%s"><p class="note">This page needs JavaScript.</p></div>'
             '<script src="%s/static/subpacks.js"></script><script src="%s/static/stickers.js"></script>'
-            % (STICKERS_STYLE, escape(config.prefix), escape(csrf or ""), escape(config.prefix), escape(config.prefix)))
+            % (STICKERS_STYLE, NOTES_STYLE, notes_tabs(config, "stickers"), escape(config.prefix), escape(csrf or ""), escape(config.prefix), escape(config.prefix)))
     return page(config, "Stickers", body, user, csrf, "stickers")
 def game_page(config, user, csrf, game, events, names, may_change, notice=None, error=None):
     """One game: who plays and how it stands, what happened in it, and (its maker or a manager) its room and settings."""
