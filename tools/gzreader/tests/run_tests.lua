@@ -24911,6 +24911,32 @@ print("Stickers in drawings (gzreader_stickers.lua): the Memos fork's Kid Pix st
     check(kept and #kept.categories == 2 and kept.categories[2].items[2].name == "Pie", "…and kept on the Kindle (opened again without Wi-Fi)")
     local animals = index.categories[1]
     check(Stickers.have(animals) == 0 and Stickers.path(animals.items[1]) == nil, "…the pictures aren't fetched until their category is opened")
+    -- GZreader's own packs: built in (no Wi-Fi, no Memos), drawn by tools/gzreader/make_stickers.py
+    local packs = Stickers.builtin()
+    local names, all_here, bad = {}, true, {}
+    for _i, c in ipairs(packs) do
+        names[#names + 1] = c.slug .. ":" .. #c.items
+        all_here = all_here and c.builtin and Stickers.have(c) == #c.items
+        for _j, it in ipairs(c.items) do
+            local fh = io.open(it.builtin_path, "rb")
+            local t = fh and fh:read("*a") or ""
+            if fh then fh:close() end
+            if not (t:match("^<svg ") and not t:find("<text", 1, true) and not t:find("<use", 1, true) and not t:find("<filter", 1, true)
+                and not t:find('x2="1"', 1, true)) then bad[#bad + 1] = it.builtin_path end
+        end
+    end
+    check(table.concat(names, ",") == "gz-whimsy:21,gz-neon-dream:15,gz-planner:17" and all_here,
+        "stickers: three packs built in (Whimsy 21, Neon dream 15, Planner 17), every picture on the Kindle")
+    check(#bad == 0, "…each an SVG the Kindle draws: shapes only (no text, <use> or filters; gradients in percentages) " .. table.concat(bad, " "))
+    local sun, sun_cat = Stickers.find(nil, "gz-whimsy", 1)
+    check(sun and sun.name == "Sun" and sun_cat.name == "Whimsy" and Stickers.number(sun) == 1 and Stickers.path(sun) == sun.builtin_path
+        and Stickers.find(index, "animals", 1).name == "Baby Zebra",
+        "…the one last used found again by its pack and number (built-in, or Kid Pix)")
+    local gsrc = io.open(PLUGIN .. "/gzreader_stickergrid.lua"):read("*a")
+    check(gsrc:find("local win = Pages.popupRect(full_w, full_h)", 1, true) ~= nil
+        and gsrc:find('function Grid:paintTo(bb, x, y) return require("gzreader_drawpages").PaperList.paintTo(self, bb, x, y) end', 1, true) ~= nil
+        and gsrc:find("if index or Stickers.server(plugin) then", 1, true) ~= nil,
+        "the picker: a window as the Paper window is (its tabs, sheet and tape), a tab a pack, then Kid Pix with Memos")
     local n, ferr = Stickers.fetchCategory(server, animals)
     check(n == 3 and ferr == nil and Stickers.have(animals) == 3 and Stickers.have(index.categories[2]) == 0,
         "stickers: a category opened: its pictures fetched (only its own)")

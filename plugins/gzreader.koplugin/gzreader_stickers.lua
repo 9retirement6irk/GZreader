@@ -16,6 +16,11 @@ pictures are fetched the first time they're opened (over Wi-Fi), unzipped and
 kept in cache/gzreader-stickers/ as <slug>/<n>.svg, so a category opened once
 works without Wi-Fi.
 
+GZreader also has its own packs, built in (no Wi-Fi, no Memos needed):
+stickers/<pack>/<n>.svg in the plugin, listed in gzreader_stickerpacks.lua,
+both made by tools/gzreader/make_stickers.py (Whimsy, Neon dream, Planner).
+Their categories' slugs start "gz-"; Stickers.builtin() lists them.
+
 A sticker goes on the page as a picture (Sketch:addPicture), as the fork's own
 Kid Pix mode puts its stickers into the drawing: drawn from its SVG at the size
 it's put down (sharp at any size), kept in the drawing as a PNG. Memos shows it,
@@ -86,6 +91,32 @@ function Stickers.parseIndex(data)
     return #out.categories > 0 and out or nil
 end
 
+--- The plugin's folder (the built-in packs are in its stickers/).
+local function pluginDir()
+    local src = debug.getinfo(1, "S").source or ""
+    return (src:sub(1, 1) == "@" and src:sub(2):match("^(.*)/[^/]*$")) or "."
+end
+
+--- GZreader's own packs, as categories like the Kid Pix ones: { { slug ("gz-…"),
+--- name, builtin = true, items = { { name, file, here, w, h, slug, builtin_path } } } }.
+function Stickers.builtin()
+    if Stickers._builtin then return Stickers._builtin end
+    local ok, packs = pcall(require, "gzreader_stickerpacks")
+    local out = {}
+    local dir = pluginDir() .. "/stickers/"
+    for _i, pk in ipairs(ok and type(packs) == "table" and packs or {}) do
+        local slug = "gz-" .. pk.slug
+        local cat = { slug = slug, name = pk.name, builtin = true, items = {} }
+        for n, it in ipairs(pk.items) do
+            cat.items[#cat.items + 1] = { name = it.name, file = slug .. "/" .. (n - 1) .. ".svgz", here = slug .. "/" .. (n - 1) .. ".svg",
+                w = it.w, h = it.h, slug = slug, builtin_path = dir .. pk.slug .. "/" .. (n - 1) .. ".svg" }
+        end
+        out[#out + 1] = cat
+    end
+    Stickers._builtin = out
+    return out
+end
+
 --- The list kept on the Kindle (from the last time it was fetched), or nil.
 function Stickers.index()
     local f = io.open(Stickers.dir() .. "/index.json", "rb")
@@ -98,7 +129,7 @@ end
 
 --- A sticker's picture on the Kindle (its SVG's path), or nil when it isn't there yet.
 function Stickers.path(item)
-    local p = Stickers.dir() .. "/" .. item.here
+    local p = item.builtin_path or (Stickers.dir() .. "/" .. item.here)
     return lfs.attributes(p, "mode") == "file" and p or nil
 end
 
@@ -232,6 +263,9 @@ end
 
 --- The sticker `slug`/`n` (0-based, as the fork's files) in `index`, or nil.
 function Stickers.find(index, slug, n)
+    for _i, c in ipairs(Stickers.builtin()) do
+        if c.slug == slug then return c.items[(tonumber(n) or -1) + 1], c end
+    end
     for _i, c in ipairs(index and index.categories or {}) do
         if c.slug == slug then return c.items[(tonumber(n) or -1) + 1], c end
     end
