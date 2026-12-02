@@ -16280,6 +16280,89 @@ print("Calendar tab")
             check(zhome:find('if rows and rows[1] and rows[1].build ~= nil and rows[1].id == "gz_desk" then return false end', 1, true) ~= nil
                 and zhome:find('if comp.id == "datetime" or comp.id == "gz_desk" then', 1, true) ~= nil and Desk.ID == "gz_desk",
                 "Home has no status bar while it's a desk, and ticks the desk's clock each minute")
+            -- the shelf: the books read lately, from Home's own list (not the one open on the desk)
+            local asked
+            local shelf_data = { getBooksForStripPage = function(_self, src, n, order, comp, page)
+                asked = { src, n, order, comp, page }
+                return { { path = "/b/a.epub", title = "Emma", authors = "Jane Austen" }, { path = "/b/open.epub", title = "Open" },
+                    { path = "/b/no-title.epub" }, "not a book" }
+            end }
+            local sb = Desk.shelfBooks({ data = shelf_data }, "/b/open.epub")
+            check(asked and asked[1] == "recently_read" and asked[2] == Desk.SHELF_BOOKS + 1 and asked[4] == "gz_desk"
+                and #sb == 2 and sb[1].title == "Emma" and sb[1].by == "Jane Austen" and sb[2].title == "no-title" and sb[2].path == "/b/no-title.epub",
+                "the shelf's books: Home's books read lately, newest first, without the one open on the desk (a file's name for one with no title)")
+            check(#Desk.shelfBooks({}, nil) == 0 and #Desk.shelfBooks({ data = { getBooksForStripPage = function() error("no") end } }) == 0,
+                "…none when Home can't say")
+            local with_books = Desk.things(nil, { data = { getFeaturedBook = function() return nil end, getBooksForStripPage = shelf_data.getBooksForStripPage } })
+            check(with_books[#with_books].id == "shelf" and #with_books[#with_books].books == 3, "…given to the shelf")
+            local dsrc4 = io.open(PLUGIN .. "/gzreader_desk.lua"):read("*a")
+            check(dsrc4:find("if #books > 0 and not book then break end -- (only the books read: no blank ones beside them)", 1, true) ~= nil
+                and dsrc4:find("Page.spineTitle(bb, book.title, sx, base - sh, sw, sh, pal[2] >= 0.5)", 1, true) ~= nil
+                and dsrc4:find('t.hits[#t.hits + 1] = { x = sx, y = base - sh, w = sw, h = sh, path = book.path }', 1, true) ~= nil
+                and dsrc4:find("if self.open_book then pcall(self.open_book, hit.path) end", 1, true) ~= nil
+                and dsrc4:find("page.open_book = ctx.openBook", 1, true) ~= nil,
+                "…each a spine with its title down it (white on a dark one), no blank spines beside them; a tap on one opens that book")
+            -- the house: how it is, from Home Assistant's list as kept
+            local house = { at = 1000, rooms = {
+                { name = "Living room", entities = {
+                    { id = "climate.hall", domain = "climate", state = "heat", name = "Living room Thermostat", cur = 20.5, target = 21, action = "heating" },
+                    { id = "light.a", domain = "light", state = "on", name = "Lamp" }, { id = "light.b", domain = "light", state = "off", name = "Ceiling" },
+                    { id = "light.c", domain = "light", state = "on", name = "Floor" },
+                    { id = "media_player.k", domain = "media_player", state = "playing", name = "Kitchen", title = "Blue in Green" } } },
+                { name = "Outside", entities = {
+                    { id = "lock.front", domain = "lock", state = "unlocked", name = "Outside Front door" },
+                    { id = "lock.back", domain = "lock", state = "locked", name = "Back door" },
+                    { id = "binary_sensor.w", domain = "binary_sensor", dc = "window", state = "on", name = "Kitchen window" },
+                    { id = "cover.g", domain = "cover", dc = "garage", state = "closed", name = "Garage" } } } } }
+            local hs = Desk.houseStatus(house)
+            check(hs and hs.temp == 20.5 and hs.target == 21 and hs.action == "heating" and hs.lit == 2 and hs.lights == 3 and hs.locks == 2
+                and hs.open[1] == "Front door unlocked" and hs.open[2] == "Kitchen window open" and #hs.open == 2 and hs.playing == "Blue in Green" and hs.at == 1000,
+                "the house: the thermostat (now, the target, heating), lights on, what's unlocked or open (by its own name), what's playing")
+            local hl = Desk.houseLines(hs, 1000 + 60)
+            check(table.concat(hl, "|") == "Front door unlocked|Kitchen window open|2 lights on|\u{266A} Blue in Green",
+                "…the lines under its dial, what's open first (" .. table.concat(hl, "|") .. ")")
+            house.rooms[2].entities[1].state = "locked"
+            house.rooms[2].entities[3].state = "off"
+            house.rooms[2].entities[4].state = "open"
+            house.rooms[1].entities[2].state = "off"
+            house.rooms[1].entities[4].state = "off"
+            house.rooms[1].entities[5].state = "paused"
+            local hs2 = Desk.houseStatus(house)
+            check(table.concat(Desk.houseLines(hs2, 1000 + 20 * 60), "|") == "Garage open|Lights off|20 min ago",
+                "…a garage open; lights off; kept 20 minutes ago, said so")
+            house.rooms[2].entities[4].state = "closed"
+            check(table.concat(Desk.houseLines(Desk.houseStatus(house), 1000 + 3 * 3600), "|") == "All locked|Lights off|3 h ago", "…all locked")
+            check(Desk.houseSig(hs) ~= Desk.houseSig(hs2) and Desk.houseSig(hs2) == Desk.houseSig(Desk.houseStatus({ at = 5, rooms = { { name = "Living room", entities = {
+                    { id = "climate.hall", domain = "climate", state = "heat", cur = 20.5, target = 21, action = "heating" },
+                    { id = "light.a", domain = "light", state = "off" }, { id = "light.b", domain = "light", state = "off" }, { id = "light.c", domain = "light", state = "off" } } },
+                { name = "Outside", entities = { { id = "lock.front", domain = "lock", state = "locked" }, { id = "lock.back", domain = "lock", state = "locked" },
+                    { id = "cover.g", domain = "cover", dc = "garage", state = "open", name = "Garage" } } } } })),
+                "…drawn again only when what it shows changed (not when it was only asked again)")
+            local sensor_only = Desk.houseStatus({ rooms = { { name = "Den", entities = { { id = "sensor.t", domain = "sensor", dc = "temperature", state = "19.5" } } } } })
+            check(sensor_only.temp == 19.5 and sensor_only.target == nil and #Desk.houseLines(sensor_only, nil) == 0 and Desk.houseStatus(nil) == nil
+                and Desk.houseStatus({}) == nil,
+                "…no thermostat: a temperature sensor's reading; nothing kept: nothing")
+            -- asked again while the desk is shown: every HOUSE_EVERY s, only with Wi-Fi on already, in the background
+            local Hs, Ns, As = package.loaded["gzreader_house"], package.loaded["gzreader_net"], package.loaded["gzreader_async"]
+            local fetched, ran, online = 0, 0, false
+            package.loaded["gzreader_house"] = { client = function() return { isConnected = function() return true end, fetch = function() fetched = fetched + 1 end } end,
+                noWifi = function() return false end }
+            package.loaded["gzreader_net"] = { connected = function() return online end }
+            package.loaded["gzreader_async"] = { run = function(_a, fn, cb) ran = ran + 1; fn(); cb(nil, "test") end }
+            Desk.house_asked, Desk.house_fetching = nil, nil
+            local t1 = Desk.houseTick({}, 5000)
+            online = true
+            local t2 = Desk.houseTick({}, 5000)
+            local t3 = Desk.houseTick({}, 5000 + Desk.HOUSE_EVERY - 1)
+            local t4 = Desk.houseTick({}, 5000 + Desk.HOUSE_EVERY)
+            package.loaded["gzreader_house"], package.loaded["gzreader_net"], package.loaded["gzreader_async"] = Hs, Ns, As
+            Desk.house_asked, Desk.house_fetching = nil, nil
+            check(t1 == false and t2 == true and t3 == false and t4 == true and ran == 2 and fetched == 2 and Desk.houseTick(nil, 1) == false,
+                "the house asked again: not with Wi-Fi off (the desk never turns it on), then every " .. Desk.HOUSE_EVERY .. " s")
+            check(dsrc4:find('end, page.house_bits, { "time", "gz_house" })', 1, true) ~= nil
+                and dsrc4:find('pcall(menu._zen_home_refresh_clock_widgets, menu, false, { "gz_house" })', 1, true) ~= nil
+                and dsrc4:find("if not st or sig == shown then return false end", 1, true) ~= nil,
+                "…its answer drawn at once, the house's card only, when it changed")
             local dsrc3 = io.open(PLUGIN .. "/gzreader_desk.lua"):read("*a")
             check(dsrc3:find('ctx.registerClockRefresh(function() return true end, page.clock_bits, { "time", "battery" })', 1, true) ~= nil
                 and dsrc3:find('add({ id = "clock", open = function() Desk.openMenu() end })', 1, true) ~= nil and Desk.openMenu() == false,
