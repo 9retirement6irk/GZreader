@@ -78,6 +78,18 @@ add({ fn = function(E)
     local n = 0
     for _i, g in ipairs(list.tabs[2].groups) do if g.label == "Books" then n = #g.items end end
     E.say((n == 6 and "ok   " or "FAIL ") .. "the Planners tab of a new drawing's window: " .. n .. " books (the bullet journal among them)")
+    -- Recent: the papers chosen last, first in the Paper tab
+    for _k, id in ipairs({ "graph", "tpl:net-worth", "tpl:moon-month", "cornell" }) do require("gzreader_notepaper").used(id) end
+    list.tabs = nil
+    list:setTab("paper")
+    local out2 = Blitbuffer.new(Screen:getWidth(), Screen:getHeight(), Blitbuffer.TYPE_BBRGB32)
+    out2:fill(Blitbuffer.COLOR_WHITE)
+    list:paintTo(out2, 0, 0)
+    out2:writePNG(E.out .. "/planner-window-recent.png")
+    out2:free()
+    E.say(((list.tabs[1].groups[1].label == "Recent" and #list.tabs[1].groups[1].items == 4) and "ok   " or "FAIL ")
+        .. "Recent first in the Paper tab: the papers chosen last")
+    G_reader_settings:delSetting("gzreader_paper_recent")
     UIM():close(list)
     local page = Pages.showPapers{ current = "weekly", window = true, on_pick = function() end, on_back = function() end }
     local m = 0
