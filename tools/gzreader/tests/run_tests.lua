@@ -13828,6 +13828,50 @@ print("Notes (Memos v0.31)")
         for i = 4, 7 do bnames[i] = tostring(acts[i].label) .. ":" .. tostring(acts[i][1] == nil and io.open(acts[i].icon_file) ~= nil) end
         check(table.concat(bnames, "|") == "Note:true|Draw:true|Journal:true|Sort:true|Filter:true|Layout:true|Search:true" and #acts == 7,
             "touch: Note, Draw and Journal (a picture and the word), then icons for Sort, Filter, Layout, Search; no Full screen icon (it's in Layout): " .. table.concat(bnames, "|"))
+        -- a colour screen: the notes are a pad's colours, and Note, Draw, Journal each a note's colour
+        do
+            local Colour = require("gzreader_colour")
+            local BB = require("ffi/blitbuffer")
+            local St = require("gzreader_sticky")
+            -- (the tests' Blitbuffer is a stand-in: a colour to paint with is told by its mark)
+            local was_rgb = rawget(BB, "ColorRGB32")
+            BB.ColorRGB32 = function(rr, gg, bl) return { gz_rgb = true, r = rr, g = gg, b = bl } end
+            local function isRGB(c) return type(c) == "table" and rawget(c, "gz_rgb") == true end
+            local was = Colour.enabled
+            Colour.enabled = function() return false end
+            local gacts = Notes.actions(plugin)
+            check(gacts[1].background == nil and gacts[2].background == nil and gacts[4].background == nil
+                and not isRGB(St.paper(St.LOOK[1])) and not isRGB(St.paper(St.LOOK[2])) and Colour.of("#fbf0b8") == nil,
+                "a grey screen: the notes' papers grey and the buttons plain, as before")
+            Colour.enabled = function() return true end
+            local cacts = Notes.actions(plugin)
+            local yellow = Colour.of("#fbf0b8")
+            check(isRGB(yellow) and yellow.r == 0xfb and yellow.g == 0xf0 and yellow.b == 0xb8
+                and Colour.of("fbf0b8") == nil and Colour.of("#fff") == nil and Colour.of(nil) == nil, "a colour to paint with from #rrggbb; nothing from anything else")
+            check(isRGB(cacts[1].background) and cacts[1].background.b == 0xb8 and cacts[2].background.r == 0xd5 and cacts[3].background.r == 0xf6
+                and cacts[4].background == nil, "a colour screen: Note yellow, Draw blue, Journal pink; the icons plain")
+            local papers, light = {}, true
+            for i, look in ipairs(St.LOOK) do
+                local c = St.paper(look)
+                papers[i] = isRGB(c) and look.paper or "grey"
+                -- (light enough for black handwriting)
+                if not isRGB(c) or 0.299 * c.r + 0.587 * c.g + 0.114 * c.b < 200 then light = false end
+                if look.tape and not Colour.of(look.tape_colour) then light = false end
+            end
+            check(#papers == 6 and light and papers[1] ~= papers[2] and papers[2] ~= papers[3] and papers[3] ~= papers[4] and papers[4] ~= papers[5],
+                "a colour screen: each place's note on a coloured paper (a pad of five), all light; the taped ones a tape of its own colour: " .. table.concat(papers, " "))
+            local item = { dimen = { w = 200, h = 150 }, look = St.LOOK[1] }
+            local kc = Notes.imageKey(item, { content = "x" })
+            Colour.enabled = function() return false end
+            check(kc ~= Notes.imageKey(item, { content = "x" }), "a note's kept picture isn't used across a change of screen colour")
+            Colour.enabled = was
+            BB.ColorRGB32 = was_rgb
+            local ssrc = io.open(PLUGIN .. "/gzreader_sticky.lua", "rb"):read("*a")
+            local tsrc = io.open(PLUGIN .. "/gzreader_touch.lua", "rb"):read("*a")
+            check(ssrc:find("colour and Blitbuffer.TYPE_BBRGB32 or Blitbuffer.TYPE_BB8", 1, true) and ssrc:find("canvas:paintRectRGB32(tx, m - math.floor(th / 2), tw, th, tape_colour)", 1, true)
+                and tsrc:find("background = a.background, -- (a colour screen: the chip in its own colour)", 1, true),
+                "the note's picture is made in colour, its tape painted in colour; a picture-and-word chip takes a colour")
+        end
         local opened = {}
         local real = { edit = Notes.edit, draw = Notes.draw, showFilter = Notes.showFilter, showView = Notes.showView, showSort = Notes.showSort,
             showConnection = Notes.showConnection, setFullscreen = Notes.setFullscreen, showSearch = Notes.showSearch, journal = Notes.journal,

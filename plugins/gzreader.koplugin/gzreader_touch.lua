@@ -157,6 +157,7 @@ local function iconTextChip(a, w, h, show_parent)
     end
     local box = InputContainer:new{ dimen = Geom:new{ w = w, h = h }, show_parent = show_parent,
         FrameContainer:new{ width = w, height = h, padding = 0, margin = 0, bordersize = b, radius = Size.radius.button,
+            background = a.background, -- (a colour screen: the chip in its own colour)
             CenterContainer:new{ dimen = Geom:new{ w = w - 2 * b, h = h - 2 * b },
                 HorizontalGroup:new{ align = "center",
                     IconWidget:new{ file = a.icon_file, width = isz, height = isz, alpha = true },

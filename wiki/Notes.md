@@ -6,7 +6,7 @@ Open the **Notes** tab and choose **Connect with QR code** (then enter your Memo
 
 ## The Notes tab
 
-Your notes show as sticky notes, pinned ones first.
+Your notes show as sticky notes, pinned ones first. On a colour screen they're a pad's colours (yellow, blue, pink, lilac, green), and the **Note**, **Draw** and **Journal** buttons are yellow, blue and pink.
 
 - **Tap a note** to open it. Tick checklist items with a tap.
 - **Note**, **Draw** and **Journal** at the top make a new one.
