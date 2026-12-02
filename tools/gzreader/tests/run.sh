@@ -347,5 +347,9 @@ sec "the wiki's links"
 timeout 60 python3 "$T/wiki_test.py" 2>&1 | grep -E "FAIL|passed"
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail
 
+sec "the feature video's edit (make_video.py)"
+timeout 60 python3 "$T/make_video_test.py" 2>&1 | grep -E "FAIL|passed|skipped"
+[ "${PIPESTATUS[0]}" -eq 0 ] || fail
+
 echo "== $failed suite(s) failed${failed_names:+: $failed_names}"
 exit $failed

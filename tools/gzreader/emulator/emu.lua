@@ -36,11 +36,14 @@ local MODEL = os.getenv("GZ_EMU_MODEL") or "k3"
 local SERIALS = { k3 = "B00812345678ABCD", k2 = "B00212345678ABCD", dx = "B00412345678ABCD", dxg = "B00912345678ABCD",
     k4 = "B00E12345678ABCD", kt = "B00F12345678ABCD", pw3 = "G090G1000000000A",
     -- (a Kindle Scribe: device code 27J at the 4th–6th characters, KOReader's ks_set)
-    scribe = "G0927J000000000A" }
+    scribe = "G0927J000000000A",
+    -- (a Kindle Scribe Colorsoft: device code 4VX, KOReader's kscs_set; a colour screen)
+    scribecs = "G0X4VX000000000A" }
 -- framebuffer: einkfb (Kindle 2, DX, 3, 4) or mxcfb (touch), size, bits, inverted grey levels
 local SCREENS = { k3 = { 600, 800, 4 }, k2 = { 600, 800, 4 }, dx = { 824, 1200, 4 }, dxg = { 824, 1200, 4 },
     k4 = { 600, 800, 8 }, kt = { 600, 800, 8, mxcfb = true }, pw3 = { 1072, 1448, 8, mxcfb = true },
     scribe = { 1860, 2480, 8, mxcfb = true },
+    scribecs = { 1860, 2480, 32, mxcfb = true },
     clara = { 1072, 1448, 8, mxcfb = true }, libra = { 1264, 1680, 8, mxcfb = true },
     condor = { 1404, 1872, 8, mxcfb = true } }
 -- the Kobos: what their start script (/bin/kobo_config.sh, /mnt/onboard/.kobo/version) says
@@ -136,6 +139,33 @@ function E.now()
 end
 E.start = E.now() -- (wall time at start: for startup timings)
 
+--[[ GZ_EMU_VIDEO=1: a video of the tour. Every refresh writes what the panel
+shows to <out>/video/f<n>.png, and every refresh, tap, hold, swipe and key goes
+to <out>/video/events.tsv (time, kind, …); make_video.py turns them into an MP4. ]]
+E.video = nil
+local function videoEvent(...)
+    if not E.video then return end
+    local t = { string.format("%.3f", E.now() - E.start) }
+    for i = 1, select("#", ...) do t[#t + 1] = tostring((select(i, ...))) end
+    E.video.log:write(table.concat(t, "\t"), "\n")
+    E.video.log:flush()
+end
+E.videoEvent = videoEvent
+E.VIDEO_GAP = 0.5
+--- What the panel shows now, as the video's next picture.
+function E.videoFrame()
+    local v = E.video
+    v.n, v.pending = v.n + 1, nil
+    videoEvent("frame", v.n)
+    pcall(function() E.display:writePNG(string.format("%s/f%05d.png", v.dir, v.n)) end)
+    v.last = E.now()
+end
+--- A refresh left unwritten (VIDEO_GAP), written once the gap has passed.
+function E.videoCatchUp()
+    local v = E.video
+    if v and v.pending and E.now() - v.last >= E.VIDEO_GAP then E.videoFrame() end
+end
+
 -- the key codes of this model: its event map, the other way round (Kindle 3: KEYS)
 local model_codes
 local function code(name)
@@ -165,6 +195,7 @@ end
 
 function E.key(name)
     local c = code(name)
+    videoEvent("key", name)
     local t = now_tv()
     table.insert(E.queue, { { type = 1, code = c, value = 1, time = t }, { type = 0, code = 0, value = 0, time = t } })
     local t2 = now_tv()
@@ -437,6 +468,7 @@ function E.tap(what)
     local x, y = E.where(what)
     if not x then return say("tap: not on screen:", tostring(what)) end
     say("tap", type(what) == "string" and ("\"" .. what .. "\"") or "", math.floor(x), math.floor(y))
+    videoEvent("tap", math.floor(x), math.floor(y))
     down(x, y)
     up(0.05)
 end
@@ -445,6 +477,7 @@ function E.hold(what, sec)
     local x, y = E.where(what)
     if not x then return say("hold: not on screen:", tostring(what)) end
     say("hold", math.floor(x), math.floor(y))
+    videoEvent("hold", math.floor(x), math.floor(y))
     down(x, y)
     later(sec or 1.2, up)
 end
@@ -520,6 +553,7 @@ function E.fingerMove(x, y, dt) say("finger to", math.floor(x), math.floor(y)); 
 
 function E.swipe(x1, y1, x2, y2, sec)
     say("swipe", x1, y1, "->", x2, y2)
+    videoEvent("swipe", math.floor(x1), math.floor(y1), math.floor(x2), math.floor(y2))
     sec = sec or 0.25
     down(x1, y1)
     local n = 5
@@ -542,6 +576,7 @@ package.preload["libs/libkoreader-input"] = function()
             E.key_sent_at = os.time()
             return true, table.remove(E.queue, 1)
         end
+        E.videoCatchUp()
         local t = sec and (sec + (usec or 0) / 1e6) or 0.05
         if t > 0.05 then t = 0.05 end
         if t > 0 then C.usleep(math.floor(t * 1e6)) end
@@ -570,12 +605,15 @@ package.preload["ffi/framebuffer_mxcfb"] = function()
     local BB = require("ffi/blitbuffer")
     local PW = FB:extend{}
     function PW:init()
-        self.bb = BB.new(SCREEN[1], SCREEN[2], BB.TYPE_BB8)
+        -- (the Scribe Colorsoft's panel is colour: 32-bit)
+        self.bb = BB.new(SCREEN[1], SCREEN[2], SCREEN[3] == 32 and BB.TYPE_BBRGB32 or BB.TYPE_BB8)
         self.bb:fill(BB.COLOR_WHITE)
         require("ffi/framebuffer").init(self)
     end
     -- (the Scribe's MTK display: KindleScribe:init turns its "fast" mode on)
     function PW:_MTK_ToggleFastMode(on) E.mtk_fast = on end
+    function PW:_MTK_SetSwipeAnimations() end
+    function PW:_MTK_SetSwipeDirection() end
     return PW
 end
 
@@ -775,8 +813,23 @@ function E.installDisplay(Screen)
         E.last_refresh = os.time()
         E.last_refresh_t = E.now()
         if E.ghost then E.ghost.update(x, y, w, h) end
+        if E.video then
+            -- (no picture while input waits, and at most one each VIDEO_GAP: a full-screen
+            -- PNG takes most of a second under qemu, and a pen stroke's dozens of small
+            -- refreshes, each written, left its samples handled many seconds late and the
+            -- tour's next steps running into them; the last refresh is written once
+            -- input is quiet: E.videoCatchUp)
+            if #E.queue > 0 or (E.video.last and E.now() - E.video.last < E.VIDEO_GAP) then E.video.pending = true
+            else E.videoFrame() end
+        end
     end
     if os.getenv("GZ_EMU_GHOST") == "1" then E.installGhosts(Screen) end
+    if os.getenv("GZ_EMU_VIDEO") == "1" then
+        local dir = OUT .. "/video"
+        os.execute("mkdir -p '" .. dir .. "'")
+        E.video = { dir = dir, n = 0, log = io.open(dir .. "/events.tsv", "w") }
+        videoEvent("size", E.display:getWidth(), E.display:getHeight())
+    end
 end
 
 --[[ GZ_EMU_GHOST=1: e-ink ghosting, roughly. Each refresh's kind (the
