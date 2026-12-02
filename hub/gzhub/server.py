@@ -19,11 +19,13 @@ status). Never a body, a cookie, a token or a code.
 """
 import hashlib
 import hmac
+import ipaddress
 import json
 import os
 import re
 import secrets
 import sys
+import threading
 import time
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -37,6 +39,7 @@ VERSION = "0.1.0"
 API = 1
 COOKIE = "gzhub_session"
 CODE_MINUTES = 15
+ACTIVITY_PAGE = 100  # lines of the activity log a page
 MAX_BODY = 1024 * 1024   # (a check-in can carry a person's game board)
 STATE_KEY = re.compile(r"[a-z0-9_.-]{1,40}")
 STATE_LIMIT = 384 * 1024  # bytes of one shared document, as JSON
@@ -45,6 +48,9 @@ NAME_LIMIT = 60
 VAULT_SERVICES = ("grimmory", "bookorbit", "memos", "immich", "mealie", "homeassistant", "caldav", "ai_claude", "ai_openai", "calendar_links", "plex")
 # Sign-ins a person has only one of at a time (a device reads from one library).
 ONE_OF = {"grimmory": ("bookorbit",), "bookorbit": ("grimmory",)}
+SERVICE_NAMES = {"grimmory": "Grimmory", "bookorbit": "BookOrbit", "memos": "Memos", "immich": "Immich", "mealie": "Mealie",
+                 "homeassistant": "Home Assistant", "caldav": "a CalDAV calendar", "ai_claude": "Claude", "ai_openai": "an OpenAI-style AI",
+                 "calendar_links": "calendar links", "plex": "Plex"}
 HEX = re.compile(r"[0-9a-f]+")
 
 
@@ -112,6 +118,27 @@ class Hub:
         self.games = games.Games(self.db)
         paper.scrub(self.db)
         self.log = lambda line: print(line, file=sys.stderr, flush=True)
+        self.noisy, self.noisy_lock = [], threading.Lock()
+
+    NOISY = ("signin_failed", "signin_held", "enrol_failed")  # (kinds a stranger can cause: at most NOISY_MAX in NOISY_SECONDS)
+    NOISY_MAX, NOISY_SECONDS = 30, 600
+
+    def activity(self, kind, text, actor=None, person=None, device=None, origin=""):
+        """A line in the activity log (the Activity page), and in the hub's own log (without its text: names stay out of
+        the container's log). `actor`: who did it (a user id; None: a device or the hub); `person`: whose it is.
+        Failed sign-ins and the like are kept to NOISY_MAX lines in NOISY_SECONDS, so a stranger can't fill the log."""
+        if kind in self.NOISY:
+            now = time.monotonic()
+            with self.noisy_lock:
+                self.noisy = [t for t in self.noisy if now - t < self.NOISY_SECONDS]
+                if len(self.noisy) >= self.NOISY_MAX:
+                    self.log("activity: %s (not kept: too many)" % kind)
+                    return
+                self.noisy.append(now)
+                if len(self.noisy) == self.NOISY_MAX:
+                    text += " (More like this in the next minutes aren't kept.)"
+        self.db.add_activity(kind, text, actor, person, device, origin, self.config.activity_days)
+        self.log("activity: %s" % kind)
 
     def serve(self):
         hub = self
@@ -217,6 +244,29 @@ class RequestHandler(BaseHTTPRequestHandler):
             parts.append("Secure")
         return ("Set-Cookie", "; ".join(parts))
 
+    def origin(self):
+        """Where a request came from, for the activity log: the address the reverse proxy says (the last one in
+        X-Forwarded-For, which the proxy itself adds) when the request came from a private address, else the peer's."""
+        peer = self.client_address[0] if self.client_address else ""
+        try:
+            private = ipaddress.ip_address(peer).is_private or ipaddress.ip_address(peer).is_loopback
+        except ValueError:
+            private = False
+        forwarded = [part.strip() for part in (self.headers.get("X-Forwarded-For") or "").split(",") if part.strip()]
+        if private and forwarded:
+            try:
+                return str(ipaddress.ip_address(forwarded[-1]))
+            except ValueError:
+                return peer
+        return peer
+
+    def note(self, kind, text, actor=None, person=None, device=None):
+        self.hub.activity(kind, text, actor, person, device, self.origin())
+
+    def who(self, user_or_id):
+        user = self.hub.db.user(user_or_id) if isinstance(user_or_id, int) else user_or_id
+        return pages.person_name(user) if user else "someone"
+
     def current(self):
         """(user, session) for the cookie that came, or (None, None)."""
         token = self.cookie()
@@ -224,7 +274,9 @@ class RequestHandler(BaseHTTPRequestHandler):
         user = self.hub.db.user(session["user_id"]) if session else None
         return (user, session) if user else (None, None)
 
-    def sign_in(self, user_id):
+    def sign_in(self, user_id, how=None):
+        if how:
+            self.note("signin", "%s signed in %s." % (self.who(user_id), how), user_id, user_id)
         token, csrf = auth.new_token(), secrets.token_urlsafe(24)
         age = self.hub.config.session_days * 86400
         self.hub.db.add_session(token, user_id, csrf, age)
@@ -297,6 +349,8 @@ class RequestHandler(BaseHTTPRequestHandler):
             return self.redirect("/" if user["is_admin"] else "/users/%d?s=%s" % (user["id"], "paper" if path == "/paper" else "kindles"))
         if path.startswith("/credentials") or path == "/static/vault.js":
             return self.credentials(path, get, user, session)
+        if path == "/activity" and get:
+            return self.activity_page(user, session)
         if path == "/games" and get:
             g = self.hub.games
             return self.reply(200, pages.games_page(self.hub.config, user, session["csrf"], g.people(), g.mine(user["id"])))
@@ -306,6 +360,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                 return self.reply(403, pages.message(self.hub.config, "Not done", "The form was out of date. Go back and try again.", user, session["csrf"]))
             if path == "/logout":
                 self.hub.db.end_session(self.cookie())
+                self.note("signout", "%s signed out." % self.who(user), user["id"], user["id"])
                 return self.redirect("/login", [self.session_cookie("", 0)])
             if path == "/account/link-oidc":
                 # add the provider's sign-in to the account that's signed in now
@@ -324,6 +379,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                     owner = self.hub.db.user(int(data["person"])) or user
                 code = auth.new_code()
                 self.hub.db.add_code(code, owner["id"], CODE_MINUTES * 60)
+                self.note("device_code", "%s made a code to add a Kindle%s." % (self.who(user), "" if owner["id"] == user["id"] else " for " + self.who(owner)),
+                          user["id"], owner["id"])
                 return self.reply(200, pages.added(self.hub.config, user, session["csrf"], code, CODE_MINUTES,
                                                    None if owner["id"] == user["id"] else pages.person_name(owner)))
             match = re.fullmatch(r"/devices/(\d+)/(rename|auto-update|remove|move)", path)
@@ -367,7 +424,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                 return self.redirect("/login")
             user_id = self.hub.db.add_user(username, pw_hash=auth.hash_password(password), is_admin=True)
         self.hub.log("setup: the first account was made")
-        return self.sign_in(user_id)
+        self.note("setup", "%s made the hub's first account." % self.who(user_id), user_id, user_id)
+        return self.sign_in(user_id, "with a password")
 
     def login(self):
         config = self.hub.config
@@ -382,14 +440,19 @@ class RequestHandler(BaseHTTPRequestHandler):
         data = self.form() or {}
         username = clean_name(data.get("username"))[:80]
         key = username.lower()
-        if self.hub.logins.blocked(key):
-            return self.reply(429, pages.login(config, "Too many tries. Wait a minute.", username))
         user = self.hub.db.user_by_name(username)
+        if self.hub.logins.blocked(key):
+            self.note("signin_held", "A password sign-in for %s was held back: too many wrong tries in a minute." % (self.who(user) if user else "an unknown user name"),
+                      None, user["id"] if user else None)
+            return self.reply(429, pages.login(config, "Too many tries. Wait a minute.", username))
         if not user or not user["pw_hash"] or not auth.check_password(data.get("password") or "", user["pw_hash"]):
             self.hub.logins.failed(key)
+            # (the name typed is kept only when it's someone's: a password typed into the wrong box stays out)
+            self.note("signin_failed", "A password sign-in for %s failed." % (self.who(user) if user else "an unknown user name"),
+                      None, user["id"] if user else None)
             return self.reply(401, pages.login(config, "That user name and password don't match.", username))
         self.hub.logins.passed(key)
-        return self.sign_in(user["id"])
+        return self.sign_in(user["id"], "with a password")
 
     def oidc_start(self):
         if not self.hub.oidc:
@@ -410,6 +473,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             who = self.hub.oidc.finish(self.query.get("state"), self.query.get("code"))
         except auth.OidcError as err:
             self.hub.log("oidc: a sign-in didn't complete: %s" % err)
+            self.note("signin_failed", "A sign-in with %s didn't complete." % config.oidc_name)
             return self.reply(400, pages.login(config, "The sign-in didn't complete: %s." % err))
         db = self.hub.db
         if who.get("link"):
@@ -430,12 +494,13 @@ class RequestHandler(BaseHTTPRequestHandler):
                     username = "%s-%d" % (base[:36], n)
                 user_id = db.add_user(username, who["name"], who["email"], oidc_sub=who["sub"],
                                       is_admin=admin or db.user_count() == 0)
+                self.note("person_added", "%s's account was made by their first sign-in with %s." % (self.who(user_id), config.oidc_name), user_id, user_id)
             else:
                 user_id = user["id"]
                 db.run("UPDATE users SET display_name = ?, email = ?, is_admin = ? WHERE id = ?",
                        (who["name"], who["email"],
                         1 if (admin or (user["is_admin"] and not config.oidc_admin_group)) else 0, user_id))
-        return self.sign_in(user_id)
+        return self.sign_in(user_id, "with " + config.oidc_name)
 
     def oidc_link(self, who):
         """The provider's answer to "Link single sign-on": the sign-in is added to the account that asked, which must still be the one signed in."""
@@ -456,6 +521,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                 self.hub.log("people: an unused account made by single sign-on was removed for a link")
             db.update_user(user["id"], oidc_sub=who["sub"])
         self.hub.log("people: a person linked single sign-on to their account")
+        self.note("oidc_link", "%s linked %s to their account." % (self.who(user), config.oidc_name), user["id"], user["id"])
         return self.reply(200, pages.message(config, "Linked", "Single sign-on now signs in to this account (%s)." % user["username"], user, session["csrf"]))
 
     # ------------------------------------------------------------ devices (portal)
@@ -484,6 +550,19 @@ class RequestHandler(BaseHTTPRequestHandler):
         page = pages.users_page(self.hub.config, user, session["csrf"], entries, view, section, notice, error)
         return self.reply(status, page, scripted=bool(user["is_admin"]))
 
+    def activity_page(self, user, session):
+        """The activity log: a manager sees everything (or one person's, `?person=`), a member what was done by or to them."""
+        db = self.hub.db
+        person = user["id"]
+        if user["is_admin"]:
+            wanted = self.query.get("person") or ""
+            person = int(wanted) if wanted.isdigit() else None
+        before = self.query.get("before") or ""
+        rows = db.activity(person, int(before) if before.isdigit() else None, ACTIVITY_PAGE + 1)
+        names = {p["id"]: pages.person_name(p) for p in db.people()}
+        return self.reply(200, pages.activity_page(self.hub.config, user, session["csrf"], rows[:ACTIVITY_PAGE], len(rows) > ACTIVITY_PAGE,
+                                                   names, person, bool(user["is_admin"])))
+
     # ------------------------------------------------------------ people (managers)
     def people_error(self, user, session, status, text, person_id=None):
         return self.users(user, session, person_id, "account" if person_id else None, status, error=text)
@@ -501,8 +580,9 @@ class RequestHandler(BaseHTTPRequestHandler):
         with db.lock:
             if db.user_by_name(username):
                 return self.people_error(user, session, 400, "Someone already has that user name.")
-            db.add_user(username, clean_name(data.get("display_name")), pw_hash=auth.hash_password(password) if password else None)
+            new_id = db.add_user(username, clean_name(data.get("display_name")), pw_hash=auth.hash_password(password) if password else None)
         self.hub.log("people: a person was added")
+        self.note("person_added", "%s added %s." % (self.who(user), self.who(new_id)), user["id"], new_id)
         return self.redirect("/users/%d?s=kindles" % db.user_by_name(username)["id"])
 
     def person_action(self, user, session, person_id, action, data):
@@ -515,7 +595,9 @@ class RequestHandler(BaseHTTPRequestHandler):
         if action == "rename":
             name = clean_name(data.get("display_name"))
             if name:
+                before = self.who(person)
                 db.update_user(person_id, display_name=name)
+                self.note("person_renamed", "%s renamed %s to %s." % (self.who(user), before, name), user["id"], person_id)
         elif action == "password":
             password = data.get("password") or ""
             if not self.hub.config.password_login:
@@ -525,11 +607,15 @@ class RequestHandler(BaseHTTPRequestHandler):
             db.update_user(person_id, pw_hash=auth.hash_password(password))
             if person_id != user["id"]:
                 db.end_sessions_of(person_id)  # (signed in with the old one: out)
+            self.note("password", "%s set %s password." % (self.who(user), "their own" if person_id == user["id"] else self.who(person) + "'s"), user["id"], person_id)
         elif person_id == user["id"]:
             return refuse("That can't be done to your own account: ask another manager.")
         elif action == "role":
-            db.update_user(person_id, is_admin=1 if data.get("manager") == "1" else 0)
+            manager = data.get("manager") == "1"
+            db.update_user(person_id, is_admin=1 if manager else 0)
+            self.note("role", "%s made %s %s." % (self.who(user), self.who(person), "a manager" if manager else "a member"), user["id"], person_id)
         elif action == "remove":
+            self.note("person_removed", "%s removed %s, with their Kindles." % (self.who(user), self.who(person)), user["id"], person_id)
             db.remove_user(person_id)
             self.hub.log("people: a person was removed, with their devices")
             return self.redirect("/")
@@ -557,6 +643,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                 state["defaults"][feed_id] = data.get("d_" + feed_id) == "1"
             db.set_paper(person_id, json.dumps(paper.clean(state), sort_keys=True))
         self.hub.log("paper: a person's daily paper was changed at the hub")
+        self.note("paper", "%s changed %s daily paper." % (self.who(user), "their" if person_id == user["id"] else self.who(person) + "'s"), user["id"], person_id)
         return self.users(user, session, person_id, "paper", notice="Saved. %s's Kindles take it at their next check-in." % pages.person_name(person))
 
     def state_checkin(self, dev, data):
@@ -643,14 +730,20 @@ class RequestHandler(BaseHTTPRequestHandler):
             return self.reply(404, pages.message(self.hub.config, "Not found", "There's no such device.", user, session["csrf"]))
         if action == "rename":
             name = clean_name(data.get("name"))
-            if name:
+            if name and name != dev["name"]:
                 db.update_device(device_id, name=name)
+                self.note("device_renamed", "%s renamed the Kindle \"%s\" to \"%s\"." % (self.who(user), dev["name"], name), user["id"], dev["user_id"], device_id)
         elif action == "auto-update":
-            db.update_device(device_id, auto_update=1 if data.get("on") == "1" else 0)
+            on = data.get("on") == "1"
+            db.update_device(device_id, auto_update=1 if on else 0)
+            self.note("device_auto_update", "%s turned automatic updates %s on \"%s\"." % (self.who(user), "on" if on else "off", dev["name"]), user["id"], dev["user_id"], device_id)
         elif action == "remove":
+            self.note("device_removed", "%s removed the Kindle \"%s\" (%s's)." % (self.who(user), dev["name"], self.who(dev["user_id"])), user["id"], dev["user_id"], device_id)
             db.remove_device(device_id)
         elif action == "move" and user["is_admin"] and data.get("person", "").isdigit() and db.user(int(data["person"])):
             db.move_device(device_id, int(data["person"]))
+            self.note("device_moved", "%s moved the Kindle \"%s\" from %s to %s." % (self.who(user), dev["name"], self.who(dev["user_id"]), self.who(int(data["person"]))),
+                      user["id"], int(data["person"]), device_id)
             return self.redirect("/users/%d?s=kindles" % int(data["person"]))
         return self.redirect("/users/%d?s=kindles" % dev["user_id"])
 
@@ -676,6 +769,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             if not db.start_vault(data["salt"], data["iterations"], data["proof"]):
                 return self.json(409, {"error": "already_started"})
             self.hub.log("vault: started")
+            self.note("vault_started", "%s set up the padlock (the vault's passphrase)." % self.who(user), user["id"])
             return self.json(200, {})
         if not db.vault():
             return self.json(409, {"error": "not_started"})
@@ -685,6 +779,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                 return self.json(400, {"error": "bad_request"})
             if not db.set_person_key(person["id"], data["wrapped"]):
                 return self.json(409, {"error": "has_key"})
+            self.note("person_key", "%s made %s vault key." % (self.who(user), "their own" if person["id"] == user["id"] else self.who(person) + "'s"), user["id"], person["id"])
             return self.json(200, {})
         if path == "/credentials/device-key":
             dev = db.device(data["device"]) if isinstance(data.get("device"), int) and not isinstance(data.get("device"), bool) else None
@@ -693,6 +788,9 @@ class RequestHandler(BaseHTTPRequestHandler):
             # (sealed for the public key the browser saw: refused if the device has sent another since)
             if not db.hand_device_key(dev["id"], data["pubkey"], data["epk"], data["wrapped"]):
                 return self.json(409, {"error": "key_changed"})
+            self.note("key_handed", "%s handed %s key to the Kindle \"%s\" (key %s)." % (self.who(user), "their" if dev["user_id"] == user["id"] else self.who(dev["user_id"]) + "'s",
+                                                                                         dev["name"], fingerprint(data["pubkey"])),
+                      user["id"], dev["user_id"], dev["id"])
             return self.json(200, {})
         if path == "/credentials/item":
             label = clean_name(data.get("label"))
@@ -704,6 +802,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                     db.remove_vault_item(person["id"], other)
                 rev = db.put_vault_item(person["id"], data["service"], label, data["sealed"])
             self.hub.log("vault: a sign-in was saved (%s)" % data["service"])
+            self.note("signin_saved", "%s saved %s sign-in for %s." % (self.who(user), "their" if person["id"] == user["id"] else self.who(person) + "'s", SERVICE_NAMES.get(data["service"], data["service"])),
+                      user["id"], person["id"])
             return self.json(200, {"rev": rev})
         if path == "/credentials/paper":
             # a person's own daily paper feeds, sealed in the browser under their vault key
@@ -712,6 +812,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                 return self.json(400, {"error": "bad_request"})
             rev = db.set_paper_feeds(person["id"], data["sealed"], count)
             self.hub.log("paper: a person's own feeds were changed at the hub")
+            self.note("paper_feeds", "%s changed %s own daily paper feeds." % (self.who(user), "their" if person["id"] == user["id"] else self.who(person) + "'s"), user["id"], person["id"])
             return self.json(200, {"rev": rev})
         if path == "/credentials/person-rekey":
             # a new key for a person: everything of theirs sealed again under it, and their devices' copies of the old dropped
@@ -724,11 +825,14 @@ class RequestHandler(BaseHTTPRequestHandler):
             if not db.rekey_person(person["id"], data["wrapped"], items, feeds):
                 return self.json(409, {"error": "changed"})
             self.hub.log("vault: a person was given a new key; their devices are handed it again")
+            self.note("person_rekey", "%s gave %s a new vault key; their Kindles are handed it again." % (self.who(user), self.who(person)), user["id"], person["id"])
             return self.json(200, {})
         if path == "/credentials/item/remove":
             if not person or data.get("service") not in VAULT_SERVICES:
                 return self.json(400, {"error": "bad_request"})
             db.remove_vault_item(person["id"], data["service"])
+            self.note("signin_removed", "%s removed %s sign-in for %s." % (self.who(user), "their" if person["id"] == user["id"] else self.who(person) + "'s", SERVICE_NAMES.get(data["service"], data["service"])),
+                      user["id"], person["id"])
             return self.json(200, {})
         return self.json(404, {"error": "not_found"})
 
@@ -778,6 +882,7 @@ class RequestHandler(BaseHTTPRequestHandler):
         if path == "/api/v1/vault/item":
             return self.api_vault_item(dev, data)
         if path == "/api/v1/leave":
+            self.note("device_left", "The Kindle \"%s\" left the hub (%s's)." % (dev["name"], self.who(dev["user_id"])), None, dev["user_id"], dev["id"])
             self.hub.db.remove_device(dev["id"])
             return self.json(200, {})
         return self.api_games(dev, path, False, data)
@@ -926,6 +1031,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                 db.remove_vault_item(dev["user_id"], other)
             rev = db.put_vault_item(dev["user_id"], service, clean_name(data.get("label")), data["sealed"])
         self.hub.log("vault: a sign-in was sent by a device (%s)" % service)
+        self.note("signin_saved", "The Kindle \"%s\" sent %s sign-in for %s." % (dev["name"], self.who(dev["user_id"]) + "'s", SERVICE_NAMES.get(service, service)),
+                  None, dev["user_id"], dev["id"])
         return self.json(200, {"rev": rev})
 
     def vault_summary(self, dev):
@@ -942,6 +1049,7 @@ class RequestHandler(BaseHTTPRequestHandler):
         user_id = self.hub.db.take_code(code) if code else None
         if not user_id:
             self.hub.codes.failed("enrol")
+            self.note("enrol_failed", "A Kindle tried to join with a wrong or used code.")
             return self.json(403, {"error": "bad_code"})
         token = auth.new_token("gzh_")
         model = clean_name(data.get("model"))
@@ -951,6 +1059,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             self.hub.db.set_device_pubkey(device_id, data["pubkey"])
         owner = self.hub.db.user(user_id)
         self.hub.log("enrol: device %d joined" % device_id)
+        self.note("device_joined", "The Kindle \"%s\" joined as %s's." % (name, self.who(user_id)), None, user_id, device_id)
         return self.json(201, {"token": token, "device": {"id": device_id, "name": name, "auto_update": False},
                                "owner": owner["display_name"] or owner["username"]})
 

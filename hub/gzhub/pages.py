@@ -169,6 +169,10 @@ label.switch input { width: 22px; height: 22px; margin: 0; accent-color: var(--g
 .topic { grid-column: 1 / -1; margin: 12px 0 0; color: var(--terra); font-style: italic; }
 #vault .link { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; margin: 0 0 12px; }
 @media (min-width: 760px) { #vault .link { grid-template-columns: minmax(120px, 1fr) minmax(0, 2.4fr) auto; align-items: center; margin-bottom: 8px; } }
+.log table td { font-family: var(--serif); font-size: 15px; vertical-align: top; } .log td.when { white-space: nowrap; color: var(--soft); }
+.log .mark { display: inline-block; padding: 0 7px; border: 1.5px solid var(--edge); border-radius: 5px; font-size: 12px; white-space: nowrap; color: var(--soft); }
+.log .mark.warn { border-color: var(--terra); color: var(--terra); }
+@media (max-width: 560px) { .log td.note { display: none; } }
 .games { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 22px; }
 .game { position: relative; display: flex; flex-direction: column; gap: 12px; padding: 14px 14px 22px; background: #fffaf0; color: #2e211b; transform: rotate(-1deg); box-shadow: 0 6px 14px rgba(60,35,20,.25); }
 .game:nth-child(even) { transform: rotate(1.2deg); }
@@ -209,6 +213,7 @@ ICONS = {
     "ai": "M12 3l1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2z",
     "paper": "M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-4 0v-9h4M18 14h-8M15 18h-5M10 6h8v4h-8z",
     "trophy": "M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0zM17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3",
+    "activity": "M22 12h-4l-3 9L9 3l-3 9H2",
 }
 
 # A person's page: what's down its side. Sign-ins (`services`, the vault's) only for managers.
@@ -239,10 +244,10 @@ def avatar(person, size=44):
 
 
 def page(config, title, body, user=None, csrf=None, tab=None, lock=False):
-    """`tab`: "users" or "games", the one that's on. `lock`: the padlock's place (the vault's script fills it)."""
+    """`tab`: "users", "games" or "activity", the one that's on. `lock`: the padlock's place (the vault's script fills it)."""
     top = ""
     if user is not None:
-        for key, label, path in (("users", "Users", "/"), ("games", "Games", "/games")):
+        for key, label, path in (("users", "Users", "/"), ("games", "Games", "/games"), ("activity", "Activity", "/activity")):
             top += '<a class="tab%s" href="%s%s" title="%s">%s<span class="l">%s</span></a>' % (" on" if tab == key else "", escape(config.prefix), path, label, icon(key), label)
         top += '<span class="bar"></span>'
         if lock:
@@ -593,6 +598,45 @@ def games_page(config, user, csrf, people, games):
             % ("".join(cards) or '<div class="card game"><p class="note" style="margin:0">No games yet. Start one from a Kindle.</p></div>',
                icon("trophy", 20), ('<table>%s</table>' % "".join(rows)) if rows else '<p class="note">No device has sent any yet.</p>'))
     return page(config, "Games", body, user, csrf, "games")
+
+
+# The activity log's kinds, as the page marks them: (what the mark says, its class: warn marks what's worth a look)
+ACTIVITY_MARKS = {
+    "signin": ("Sign-in", ""), "signout": ("Sign-in", ""), "signin_failed": ("Failed sign-in", "warn"), "signin_held": ("Held back", "warn"),
+    "oidc_link": ("Sign-in", ""), "setup": ("Hub", ""), "password": ("Password", "warn"),
+    "person_added": ("People", ""), "person_renamed": ("People", ""), "person_removed": ("People", "warn"), "role": ("People", "warn"),
+    "device_code": ("Kindles", ""), "device_joined": ("Kindles", "warn"), "device_left": ("Kindles", ""), "enrol_failed": ("Kindles", "warn"),
+    "device_renamed": ("Kindles", ""), "device_moved": ("Kindles", ""), "device_removed": ("Kindles", ""), "device_auto_update": ("Kindles", ""),
+    "vault_started": ("Vault", ""), "person_key": ("Vault", ""), "key_handed": ("Vault", "warn"), "person_rekey": ("Vault", "warn"),
+    "signin_saved": ("Vault", ""), "signin_removed": ("Vault", ""), "paper": ("Paper", ""), "paper_feeds": ("Paper", ""),
+}
+
+
+def activity_page(config, user, csrf, rows, more, names, person, manager):
+    """The activity log, newest first: when, what kind, what happened (and from which address, for a manager)."""
+    choose = ""
+    if manager:
+        options = '<option value="">Everyone</option>' + "".join('<option value="%d"%s>%s</option>' % (pid, " selected" if pid == person else "", escape(name))
+                                                                 for pid, name in sorted(names.items(), key=lambda kv: kv[1].lower()))
+        choose = ('<form method="get" action="%s/activity" class="tools"><select name="person" aria-label="Whose">%s</select><button class="plain">Show</button></form>'
+                  % (escape(config.prefix), options))
+    lines = []
+    for row in rows:
+        mark, cls = ACTIVITY_MARKS.get(row["kind"], ("Hub", ""))
+        lines.append('<tr data-kind="%s"><td class="when"><time datetime="%s" title="%s">%s</time></td><td><span class="mark %s">%s</span></td><td>%s</td>%s</tr>'
+                     % (escape(row["kind"]), time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(row["at"])), escape(stamp(row["at"])), escape(ago(row["at"])),
+                        cls, escape(mark), escape(row["text"]), ('<td class="note">%s</td>' % escape(row["origin"])) if manager else ""))
+    older = ""
+    if more and rows:
+        older = '<p><a class="button plain" href="%s/activity?%sbefore=%d">Older</a></p>' % (
+            escape(config.prefix), ("person=%d&amp;" % person) if manager and person is not None else "", rows[-1]["id"])
+    body = ('<div class="userhead"><h1>Activity</h1>%s</div>'
+            '<div class="card pad log">%s</div>%s'
+            '<p class="note">%s Kept for %d days.</p>'
+            % (choose, ('<table>%s</table>' % "".join(lines)) if lines else '<p class="note">Nothing yet.</p>', older,
+               "Sign-ins, Kindles joining and leaving, keys handed over and sign-ins changed, for everyone in the household."
+               if manager else "What was done on the hub by you, or to your account and Kindles.", getattr(config, "activity_days", 365)))
+    return page(config, "Activity", body, user, csrf, "activity")
 
 
 def link_oidc(config, user, csrf, address):

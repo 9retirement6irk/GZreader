@@ -11,7 +11,7 @@ import sqlite3
 import threading
 import time
 
-SCHEMA = 9
+SCHEMA = 10
 
 TABLES = """
 CREATE TABLE IF NOT EXISTS users (
@@ -188,6 +188,20 @@ CREATE TABLE IF NOT EXISTS papers (
     state TEXT NOT NULL,
     rev INTEGER NOT NULL
 );
+-- The activity log (server.py's Hub.activity): what happened on the hub, by whom, to whom, newest last. The text
+-- is the hub's own words, with names and service names only: never a password, token, code or sign-in. Kept
+-- HUB_ACTIVITY_DAYS days. A person or device that's gone keeps its lines (their ids are just no longer found).
+CREATE TABLE IF NOT EXISTS activity (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    at INTEGER NOT NULL,
+    kind TEXT NOT NULL,
+    text TEXT NOT NULL,
+    actor INTEGER,
+    person INTEGER,
+    device INTEGER,
+    origin TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS activity_person ON activity (person, id);
 -- Signed requests (server.py, GZH1): each request's nonce, so none can be sent twice.
 CREATE TABLE IF NOT EXISTS device_nonces (
     device_id INTEGER NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
@@ -523,6 +537,32 @@ class Database:
 
     def remove_vault_item(self, user_id, service):
         self.run("DELETE FROM vault_items WHERE user_id = ? AND service = ?", (user_id, service))
+
+    # ------------------------------------------------------------ the activity log
+    def add_activity(self, kind, text, actor=None, person=None, device=None, origin="", keep_days=365, now=None):
+        """One line in the activity log; lines older than `keep_days` go (checked every hundredth line)."""
+        now = int(time.time() if now is None else now)
+        with self.lock:
+            row_id = self.run("INSERT INTO activity (at, kind, text, actor, person, device, origin) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                              (now, kind, text[:300], actor, person, device, (origin or "")[:64])).lastrowid
+            if row_id % 100 == 0:
+                self.run("DELETE FROM activity WHERE at < ?", (now - keep_days * 86400,))
+        return row_id
+
+    def activity(self, person=None, before=None, limit=100, kinds=None):
+        """The log, newest first: everything, or what was done by or to one person (`person`); `before`: an id, for the
+        next page; `kinds`: only these kinds."""
+        where, args = [], []
+        if person is not None:
+            where.append("(actor = ? OR person = ?)")
+            args += [person, person]
+        if before is not None:
+            where.append("id < ?")
+            args.append(before)
+        if kinds:
+            where.append("kind IN (%s)" % ",".join("?" * len(kinds)))
+            args += list(kinds)
+        return self.all("SELECT * FROM activity%s ORDER BY id DESC LIMIT ?" % (" WHERE " + " AND ".join(where) if where else ""), args + [limit])
 
     def remove_device(self, device_id):
         self.run("DELETE FROM devices WHERE id = ?", (device_id,))
