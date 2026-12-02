@@ -221,9 +221,15 @@ def main():
         kinds = [o.get_attribute("value") for o in panel.locator('[data-kind="books"] option').all()]
         check(kinds == ["bookorbit", "grimmory"] and panel.locator('form[data-service="bookorbit"]').count() == 1 and panel.locator('form[data-service="grimmory"]').count() == 0,
               "Books asks which kind of library, and shows that kind's form")
+        orbit_needs = panel.locator('form[data-service="bookorbit"] [data-needs]')
+        check(orbit_needs.count() == 1 and "Settings → You → API keys" in orbit_needs.inner_text() and "Read and write" in orbit_needs.inner_text()
+              and "KOReader sync" in orbit_needs.inner_text() and "Request books" in orbit_needs.inner_text() and "View user activity" in orbit_needs.inner_text()
+              and orbit_needs.is_visible(),
+              "BookOrbit's form says what its API key needs: where to make it, read and write, KOReader sync, Request books, View user activity")
         panel.locator('[data-kind="books"]').select_option("grimmory")
-        check(panel.locator('form[data-service="grimmory"] [name="username"]').count() == 1 and panel.locator('form[data-service="bookorbit"]').count() == 0,
-              "the other kind: its own form in its place")
+        check(panel.locator('form[data-service="grimmory"] [name="username"]').count() == 1 and panel.locator('form[data-service="bookorbit"]').count() == 0
+              and panel.locator("[data-needs]").count() == 0,
+              "the other kind: its own form in its place (a user name and password: nothing to say about a key)")
         form = panel.locator('form[data-service="grimmory"]')
         form.locator('[name="server"]').fill("https://books.example.com")
         form.locator('[name="username"]').fill("will")
@@ -243,6 +249,9 @@ def main():
         # a sign-in saved for me
         go(me, "photos")
         form = page.locator('form[data-person="%d"][data-service="immich"]' % me)
+        needs = form.locator("[data-needs]").inner_text()
+        check("API Keys → New API Key" in needs and "album.read, asset.read and asset.view" in needs and "user.read" in needs,
+              "Immich's form says what its API key needs: album.read, asset.read and asset.view (user.read if you like)")
         form.locator('[name="server"]').fill("https://photos.example.com")
         form.locator('[name="key"]').fill(SECRET)
         check(form.locator('[name="key"]').get_attribute("type") == "password", "the secret is typed hidden")

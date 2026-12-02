@@ -30,9 +30,20 @@
   // and never shown again. The device connects with exactly these names.
   var SERVICES = {
     grimmory: { name: "Books (Grimmory)", fields: [["server", "Address"], ["username", "User name"], ["password", "Password", true]] },
-    bookorbit: { name: "Books (BookOrbit)", fields: [["server", "Address"], ["api_key", "API key", true]] },
+    // (`needs`: where the key is made, and what to give it: shown above the form. Keep in step with the wiki's
+    // BookOrbit and Sleep-screen pages and the Kindle's own setup page.)
+    bookorbit: { name: "Books (BookOrbit)", fields: [["server", "Address"], ["api_key", "API key", true]],
+      needs: { where: "In BookOrbit: Settings → You → API keys → Create API key.", rows: [
+        ["Access", "Read and write"],
+        ["Libraries", "All my libraries"],
+        ["Administrator access", "off"],
+        ["Extra permissions", "KOReader sync (to sign in with the key alone), Request books (for requests), View user activity (for friends' reading). Leave the rest off."],
+        ["Expires after", "your choice (Never: nothing to redo)"]] } },
     memos: { name: "Notes (Memos)", fields: [["server", "Address"], ["token", "Access token", true]] },
-    immich: { name: "Photos (Immich)", fields: [["server", "Address"], ["key", "API key", true]] },
+    immich: { name: "Photos (Immich)", fields: [["server", "Address"], ["key", "API key", true]],
+      needs: { where: "In Immich: your picture (top right) → Account Settings → API Keys → New API Key.", rows: [
+        ["Permissions", "album.read, asset.read and asset.view (or all permissions)"],
+        ["Also, if you like", "user.read: the Kindle shows whose key it is"]] } },
     mealie: { name: "Recipes (Mealie)", fields: [["server", "Address"], ["token", "API token", true]] },
     homeassistant: { name: "House (Home Assistant)", fields: [["server", "Address"], ["token", "Long-lived access token", true]] },
     caldav: { name: "Calendar (CalDAV)", fields: [["server", "Address"], ["username", "User name"], ["password", "Password or app password", true]] },
@@ -358,6 +369,17 @@
 
   function host(address) { return String(address || "").replace(/^[a-z]+:\/\//i, "").replace(/\/.*$/, ""); }
 
+  // What a service's key must be given, as its own page asks: where to make it, then a row a setting.
+  function needsBox(service) {
+    if (!service.needs) { return []; }
+    return [el("div", { class: "needs", "data-needs": "" }, [
+      el("strong", { text: "What the API key needs" }),
+      el("p", { class: "note", text: service.needs.where }),
+      el("dl", {}, [].concat.apply([], service.needs.rows.map(function (row) {
+        return [el("dt", { text: row[0] }), el("dd", { text: row[1] })];
+      })))])];
+  }
+
   function itemForm(person, serviceId, known) {
     var service = SERVICES[serviceId];
     var inputs = [];
@@ -371,7 +393,7 @@
     });
     var save = el("button", { text: known ? "Save the change" : "Save" });
     var form = el("form", { class: "card", "data-person": person.id, "data-service": serviceId }, [].concat(
-      [el("h3", { text: service.name })], inputs, [el("p", {}, [save, document.createTextNode(" "),
+      [el("h3", { text: service.name })], needsBox(service), inputs, [el("p", {}, [save, document.createTextNode(" "),
         el("button", { type: "button", class: "plain", text: "Cancel", on: { click: function () { render(); } } })])]));
     form.addEventListener("submit", function (event) {
       event.preventDefault();

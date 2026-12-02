@@ -95,7 +95,7 @@ The device checks in when Wi‑Fi comes on, at most every 30 minutes. **Check in
 
 ## Credentials: sign-ins kept for each person's devices
 
-A person's page keeps their sign-ins (unlock the padlock first): Books (Grimmory or BookOrbit), Notes, Photos, Music (Plex), Recipes, House, Calendar (an account and calendar links) and AI keys. Each of their devices signs in by itself at its next check-in.
+A person's page keeps their sign-ins (unlock the padlock first): Books (Grimmory or BookOrbit), Notes, Photos, Music (Plex), Recipes, House, Calendar (an account and calendar links) and AI keys. Each of their devices signs in by itself at its next check-in. BookOrbit's and Immich's forms say what the API key needs, where to make it and what to tick: see [BookOrbit](BookOrbit#the-api-key-what-to-tick) for BookOrbit; Immich's needs album.read, asset.read and asset.view (or all permissions), and user.read if you want the Kindle to show whose key it is.
 
 **The hub can't read them.** They're locked in your browser with a **vault passphrase** you choose the first time. If you lose it, nobody can open them, not even the hub: you'd enter the sign-ins again.
 

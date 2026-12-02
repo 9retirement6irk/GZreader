@@ -65,6 +65,12 @@ h1 { font-size: 30px; margin: 0; }
 h2 { font-size: 20px; margin: 0 0 8px; }
 h3 { font-size: 17px; margin: 0 0 6px; }
 p.note, span.note, div.note, td.note { color: var(--soft); font-size: 14px; font-style: italic; }
+.needs { margin: 0 0 14px; padding: 10px 12px; border-left: 3px solid var(--soft); background: rgba(0,0,0,.03); font-size: 14px; }
+.needs p.note { margin: 4px 0 8px; }
+.needs dl { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; }
+.needs dt { font-weight: 600; }
+.needs dd { margin: 0; }
+@media (max-width: 520px) { .needs dl { grid-template-columns: 1fr; } .needs dd { margin-bottom: 6px; } }
 .card.pad { background-image: linear-gradient(90deg, transparent 0 30px, var(--margin) 30px 31px, transparent 31px), repeating-linear-gradient(transparent 0 33px, var(--rule) 33px 34px); padding-left: 46px; }
 .card { background-color: var(--card); border-radius: 4px; padding: 18px 20px; margin: 0 0 16px; box-shadow: 0 4px 12px rgba(60,35,20,.18); }
 input[type=text], input[type=password], select, textarea { font: inherit; padding: 9px 12px; border: 1px solid var(--edge); border-radius: 8px; background: var(--paper); color: var(--ink); min-width: 0; }
