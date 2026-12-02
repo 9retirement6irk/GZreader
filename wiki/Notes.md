@@ -45,6 +45,7 @@ On touch and pen Kindles, tap **Draw** (or **✎** in a note) for a page to draw
 - **Lasso** to move, resize or **Tidy** handwriting, or turn it **To text**.
 - **Stickers**: the Stickers tool opens a window of stickers to put on the page, a tab for each sticker pack. Packs don't come with GZreader: the window's **+ Packs** tab lists the ones to download over Wi‑Fi (Whimsy, Neon dream and Planner, in colour on colour screens) with Download, and Remove or Update for the ones on the device; the first time, the window opens there. A downloaded pack stays on the device and works without Wi‑Fi. There's a Kid Pix tab only when your Memos has Kid Pix stickers (the Memos fork does; upstream Memos doesn't, so the tab isn't shown there). Tap a sticker, then tap the page; tap the tool again for Small, Medium or Large.
 - On the Scribe, the pen's pressure counts, its button erases, and your hand can rest on the screen.
+- **⋮** in the top bar: **Erase page** (Undo brings it back) and, with more than one page, **Delete page…**.
 
 Drawings go to Memos as Memos' own drawings, and drawings made in Memos open on the device.
 
