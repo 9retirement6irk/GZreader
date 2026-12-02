@@ -394,7 +394,7 @@ local function pageClass()
         local done = Pz.finished(self.pz)
         self.tabs = {}
         local tab_w = math.floor((W - margin * 2) / #self.kinds)
-        local tab_face = Font:getFace("smallinfofontbold", 11)
+        local tab_face = Font:getFace("smallinfofontbold", 13)
         local tab_h = 0
         for i, kind in ipairs(self.kinds) do
             local label = text(Screen_.tabLabel(kind) .. (done[kind] and " \u{2713}" or ""), tab_face, tab_w - S(8))
@@ -404,7 +404,7 @@ local function pageClass()
         for _i, t in ipairs(self.tabs) do t.y, t.h = y, tab_h end
         y = y + tab_h + S(10)
         -- the foot: how to play, and the status
-        local small = Font:getFace("smallinfofont", 10)
+        local small = Font:getFace("smallinfofont", 12)
         local help = text(Screen_.helpText(self.kind, self.touch, self.keyboard), small, W - margin * 2)
         local foot_h = help:getSize().h + S(10)
         self.foot = { help = help, y = H - foot_h }
@@ -488,8 +488,8 @@ local function pageClass()
             local cell = math.min(S(64), math.floor(math.min(room_w / cw.cols, grid_h / cw.rows)))
             self.board = { x = math.floor((W - cell * cw.cols) / 2), y = y, w = cell * cw.cols, h = cell * cw.rows, cell = cell, n = cw.cols, rows = cw.rows }
             local below = y + self.board.h + S(8)
-            local head = text(Screen_.clueHead(word), Font:getFace("smallinfofontbold", 11))
-            local body = TextBoxWidget:new{ text = Screen_.clueText(word), face = Font:getFace("smallinfofont", 11),
+            local head = text(Screen_.clueHead(word), Font:getFace("smallinfofontbold", 13))
+            local body = TextBoxWidget:new{ text = Screen_.clueText(word), face = Font:getFace("smallinfofont", 13),
                 width = room_w - head:getSize().w - S(10), height = clue_h, height_adjust = true, height_overflow_show_ellipsis = true, alignment = "left" }
             self.widgets[#self.widgets + 1] = body
             self.clue = { head = head, body = body, x = margin, y = below, w = room_w, h = clue_h }
@@ -513,11 +513,11 @@ local function pageClass()
                     -- (when they don't all fit, the ones round the word you're in)
                     local first = 1
                     for k, i in ipairs(list) do if cw.words[i] == word and k > list_lines - 1 then first = k - (list_lines - 1) + 1 end end
-                    self.clues.rows[#self.clues.rows + 1] = { widget = text(d == "a" and _("ACROSS") or _("DOWN"), Font:getFace("smallinfofontbold", 9)), col = c, line = 0 }
+                    self.clues.rows[#self.clues.rows + 1] = { widget = text(d == "a" and _("ACROSS") or _("DOWN"), Font:getFace("smallinfofontbold", 12)), col = c, line = 0 }
                     for k = first, math.min(#list, first + list_lines - 2) do
                         local w = cw.words[list[k]]
                         self.clues.rows[#self.clues.rows + 1] = { col = c, line = k - first + 1,
-                            widget = text(w.n .. ". " .. w.clue, Font:getFace(w == word and "smallinfofontbold" or "smallinfofont", 10), self.clues.col_w - S(10)) }
+                            widget = text(w.n .. ". " .. w.clue, Font:getFace(w == word and "smallinfofontbold" or "smallinfofont", 12), self.clues.col_w - S(10)) }
                     end
                 end
             end
@@ -540,7 +540,7 @@ local function pageClass()
             local TextBoxWidget = require("ui/widget/textboxwidget")
             local line_h = self:glyph("A", 11, true):getSize().h
             local clue = TextBoxWidget:new{ text = e.c and (e.c .. " (" .. n .. ")") or T(_("No clue for this one (%1 letters)."), n),
-                face = Font:getFace("smallinfofont", 12), width = room_w, height = line_h * 3 + S(6), height_adjust = true,
+                face = Font:getFace("smallinfofont", 14), width = room_w, height = line_h * 3 + S(6), height_adjust = true,
                 height_overflow_show_ellipsis = true, alignment = "center" }
             self.widgets[#self.widgets + 1] = clue
             local below = self.board.y + tile + S(14)
@@ -553,10 +553,10 @@ local function pageClass()
                 local ok = w.cur == w.w
                 if ok then right = right + 1 end
                 local label = i .. ".  " .. (ok and w.w or (w.cur:gsub(".", "%0 "):gsub(" $", ""))) .. (ok and "  \u{2713}" or "")
-                self.slist.rows[i] = { widget = text(label, Font:getFace(i == sc.at and "smallinfofontbold" or "smallinfofont", 11), room_w) }
+                self.slist.rows[i] = { widget = text(label, Font:getFace(i == sc.at and "smallinfofontbold" or "smallinfofont", 13), room_w) }
             end
             if self.touch and not Pz.scrambleDone(sc) then
-                local hint = text(_("Hint"), Font:getFace("smallinfofontbold", 11))
+                local hint = text(_("Hint"), Font:getFace("smallinfofontbold", 13))
                 self.hint = { widget = hint, x = margin, y = below + #sc.words * row_h + S(8), w = hint:getSize().w + S(20), h = hint:getSize().h + S(8) }
             end
             if self.touch and not self.again then
@@ -572,7 +572,7 @@ local function pageClass()
             self.mz, self.at, self.seen = Pz.dayMaze(self.pz, cols, rows)
             info = { done = self.at == cols * rows }
             if self.touch then
-                local again = text(_("Start again"), Font:getFace("smallinfofontbold", 11))
+                local again = text(_("Start again"), Font:getFace("smallinfofontbold", 13))
                 self.again = { widget = again, x = margin, y = y + self.board.h + S(10), w = again:getSize().w + S(20), h = again:getSize().h + S(8) }
             end
         end
@@ -583,7 +583,7 @@ local function pageClass()
         end
         if self.set then info.set = true end
         self.info = info
-        local status = text((not info.done and self.note) or Screen_.statusText(self.kind, info), info.done and Font:getFace("smallinfofontbold", 11) or small, room_w)
+        local status = text((not info.done and self.note) or Screen_.statusText(self.kind, info), info.done and Font:getFace("smallinfofontbold", 13) or small, room_w)
         self.status = { widget = status, x = margin, y = self.foot.y - status_h + S(2) }
     end
 

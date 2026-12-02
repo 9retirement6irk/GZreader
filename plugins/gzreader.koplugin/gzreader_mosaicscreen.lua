@@ -365,7 +365,7 @@ local function pageClass()
         title:paintTo(bb, x + L.margin, y + math.floor((L.banner_h - title:getSize().h) / 2))
         local banner = m and T(_("Round %1 · game %2 · won %3"), g.round or 1, m.played or 1, m.wins or 0)
             or T(_("Round %1 · with %2"), g.round or 1, HG().name(Room().other(self.room)))
-        local games = self:text(banner, Font:getFace("smallinfofont", 10), W - S(170), white)
+        local games = self:text(banner, Font:getFace("smallinfofont", 12), W - S(170), white)
         games:paintTo(bb, x + L.margin + title:getSize().w + S(14), y + math.floor((L.banner_h - games:getSize().h) / 2))
         if self.touch then
             local d = S(30)
@@ -386,8 +386,8 @@ local function pageClass()
         end
         bb:paintRoundedRect(x + L.middle.x, y + L.middle.y, L.middle.w, L.middle.h, shade(0.06), S(8))
         bb:paintBorder(x + L.middle.x, y + L.middle.y, L.middle.w, L.middle.h, thin, shade(0.6), S(8))
-        local small_face = Font:getFace("smallinfofont", 10)
-        local count_face = Font:getFace("smallinfofontbold", 12)
+        local small_face = Font:getFace("smallinfofont", 12)
+        local count_face = Font:getFace("smallinfofontbold", 14)
         if self.marker_at then drawTile(bb, x + self.marker_at.x, y + self.marker_at.y, L.tile, 0) end
         local any_middle = g.marker
         local focus = self.keys and self:focused() or nil
@@ -446,7 +446,7 @@ local function pageClass()
                 end
             end
         end
-        local label_face = Font:getFace("smallinfofontbold", 11)
+        local label_face = Font:getFace("smallinfofontbold", 13)
         local their = g.players[2]
         local their_name = self.room and HG().name(Room().other(self.room)):upper() or _("THE COMPUTER")
         local tl = self:text(T(_("%1 · %2 points"), their_name, their.score) .. (self.room and not g.over and g.turn == 2 and #self.room.players > 1 and (" · " .. _("their turn")) or ""), label_face, W - L.margin * 2)
@@ -477,7 +477,7 @@ local function pageClass()
         local note = table.concat(self.lines, "\n")
         if self.note and self.note ~= "" then note = self.note .. (note ~= "" and "\n" or "") .. note end
         if note ~= "" then
-            local box = TextBoxWidget:new{ text = note, face = Font:getFace("smallinfofont", 11), width = L.notes.w, height = L.notes.h,
+            local box = TextBoxWidget:new{ text = note, face = Font:getFace("smallinfofont", 13), width = L.notes.w, height = L.notes.h,
                 height_adjust = true, height_overflow_show_ellipsis = true }
             self.widgets[#self.widgets + 1] = box
             box:paintTo(bb, x + L.notes.x, y + L.notes.y)
@@ -487,14 +487,14 @@ local function pageClass()
             bb:paintRoundedRect(x + t.x + S(2), y + t.y + S(2), t.w, t.h, shade(0.5), S(8))
             bb:paintRoundedRect(x + t.x, y + t.y, t.w, t.h, black, S(8))
             if focused then bb:paintBorder(x + t.x + S(4), y + t.y + S(4), t.w - S(8), t.h - S(8), math.max(2, S(2)), white, S(6)) end
-            local l = self:text(label, Font:getFace("smallinfofontbold", 13), t.w - S(16), white)
+            local l = self:text(label, Font:getFace("smallinfofontbold", 14), t.w - S(16), white)
             l:paintTo(bb, x + t.x + math.floor((t.w - l:getSize().w) / 2), y + t.y + math.floor((t.h - l:getSize().h) / 2))
         end
         button(L.buttons.rules, _("Rules"), focus ~= nil and focus.button == "rules")
         button(L.buttons.new, self.room and _("Leave") or _("New game"), focus ~= nil and focus.button == "new")
         if self.keys then
             local hint = self:text(self.sel and _("Up, Down: a row · Press: lay them · Back: put them back") or _("5-way: move · Press: take · Back: close"),
-                Font:getFace("smallinfofont", 9), W - L.margin * 2)
+                Font:getFace("smallinfofont", 12), W - L.margin * 2)
             hint:paintTo(bb, x + L.margin, y + L.hint_y)
         end
     end

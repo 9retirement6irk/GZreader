@@ -668,9 +668,9 @@ local function pageClass()
         self.close = self.touch and { x = W - margin - close_d, y = frame + S(8) + math.floor((banner_h - close_d) / 2), d = close_d } or nil
         local y = self.banner.y + banner_h + S(10)
         local label_face = face("NotoSerif-Bold.ttf", 10, "smallinfofontbold")
-        local card_face = Font:getFace("smallinfofontbold", 12)
-        local note_face = Font:getFace("smallinfofont", 9)
-        local keys_hint = (not self.touch) and self:text(_("5-way: move · Press: open · Back: close"), Font:getFace("smallinfofont", 9), room) or nil
+        local card_face = Font:getFace("smallinfofontbold", 14)
+        local note_face = Font:getFace("smallinfofont", 12)
+        local keys_hint = (not self.touch) and self:text(_("5-way: move · Press: open · Back: close"), Font:getFace("smallinfofont", 12), room) or nil
         local bottom = H - frame - S(8) - (keys_hint and keys_hint:getSize().h + S(6) or 0)
         self.hint = keys_hint and { widget = keys_hint, y = bottom + S(4) } or nil
         -- how tall each part can be
@@ -698,7 +698,7 @@ local function pageClass()
                 x = margin + col * (cw + gap), y = y + row * (ch + gap), w = cw, h = ch, run = function() return self:play(kind) end }
             c.name = self:text(Screen_.gameName(kind), card_face, cw - S(12))
             local note = Screen_.cardNote(how, theme)
-            if not note and B.WORD_GAMES[kind] then note = self.touch and _("Tap to choose a theme") or _("Press to choose a theme") end
+            if not note and B.WORD_GAMES[kind] then note = _("Choose a theme") end -- (short: it must fit a narrow card at a size that reads)
             c.note = note and self:text(note, note_face, cw - S(12)) or nil
             self.cards[#self.cards + 1] = c
             self.items[#self.items + 1] = c
@@ -743,7 +743,7 @@ local function pageClass()
         -- under the week, the latest finishes (as many as fit, when painted)
         card.lines = {}
         local history = B.store(plugin).history
-        local line_face = Font:getFace("smallinfofont", 8)
+        local line_face = Font:getFace("smallinfofont", 11)
         for i = 1, math.min(#history, 6) do
             local h = history[i]
             card.lines[i] = self:text(require("gzreader_trophyscreen").dayText(h.t) .. "  " .. B.kindName(h.k) .. (h.s and (" · " .. h.s) or ""), line_face, card.w - S(20))
