@@ -26,7 +26,7 @@ Ornament pictures are from [Poly Haven](https://polyhaven.com) (CC0). The spines
 
 ## Recently read on every device
 
-Home can also show what you're in the middle of on your other devices, even books that aren't on this one: **Settings → Home and tabs → Home → Widgets → Featured book → Recently read on every device**. A book that isn't here has a small arrow; tap it to download it.
+Home can also show what you're in the middle of on your other devices, even books that aren't on this one: **Settings → Home and tabs → Home → Widgets → Featured book → Recently read on every device**. A book that isn't here has a small arrow; tap it to download it. An issue of your magazine library stands as a magazine (the tall thin spine) whether or not it's downloaded.
 
 ## Reading stats on Home
 

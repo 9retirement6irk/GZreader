@@ -223,16 +223,21 @@ function Recent.pathFor(plugin, it)
     return plugin:localPathFor(it.id)
 end
 
---- For Home: { { key, id, title, authors, audio, percent (0–1), time, path } }, newest
---- first; {} when the option is off or nobody is signed in.
+--- For Home: { { key, id, title, authors, audio, magazine, percent (0–1), time, path } },
+--- newest first; {} when the option is off or nobody is signed in. `magazine`: an issue
+--- of the magazine library (gzreader_magazines), so Home stands it on the shelf as one
+--- even when it isn't on this Kindle.
 function Recent.entries(plugin)
     if not Recent.on() or not (plugin.api and plugin.api:isPaired()) then return {} end
     pcall(Recent.refresh, plugin)
     local kept = Recent.kept(plugin)
     local out = {}
+    local ok, Mag = pcall(require, "gzreader_magazines")
+    local ids = ok and Mag.get(plugin) and Mag.ids(plugin) or nil
     for _i, it in ipairs(kept and kept.items or {}) do
         out[#out + 1] = {
             key = Recent.PREFIX .. it.id, id = it.id, title = it.title, authors = it.authors, audio = it.audio or nil,
+            magazine = ids ~= nil and not it.audio and Mag.isMagazine(plugin, it.book or { id = it.id }, ids) or nil,
             percent = it.pct and math.max(0, math.min(1, it.pct / 100)) or nil,
             time = it.at or 0,
             path = Recent.pathFor(plugin, it),

@@ -120,6 +120,8 @@ function M.book(e, metadata_only, dims)
         status = "reading", percent = pct or 0, percent_finished = pct,
         bookinfo = { title = e.title, authors = e.authors },
         gz_server = true, gz_cover_key = e.key,
+        -- (an issue of the magazine library: the shelf's thin tall spine, as a downloaded one's)
+        gz_magazine = e.magazine == true or nil,
         _zen_cover_loaded = not metadata_only, _zen_full_status = not metadata_only,
     }
     return dress(book, e.key, e.audio == true, metadata_only, dims)

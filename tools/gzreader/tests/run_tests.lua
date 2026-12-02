@@ -8636,6 +8636,25 @@ do
     check(Recent.entries(rplugin)[1] ~= nil and rplugin.store.server_recent.items[1].id == "1",
         "asked again after this Kindle's reading reached Grimmory")
     list = Recent.entries(rplugin)
+    -- an issue of the magazine library that isn't on this Kindle: still a magazine on Home's shelf
+    ;(function()
+        local st = rplugin.store
+        local was_mag = st.magazines
+        local function by(id) for _i, e in ipairs(Recent.entries(rplugin)) do if e.id == id then return e end end end
+        check(by("4") and by("4").magazine == nil, "no magazine library chosen: nothing is marked a magazine")
+        st.magazines = { id = 2, name = "Magazines", server = st.server, user = st.username }
+        local four, one, tape = by("4"), by("1"), by("32")
+        check(four and four.magazine == true and four.path == nil, "a book of the magazine library, not on this Kindle: marked a magazine")
+        check(one and one.magazine == nil and tape and tape.magazine == nil, "…a book of another library and an audiobook aren't")
+        local shown = ZR.book(four, true)
+        local plain = ZR.book(one, true)
+        check(shown.gz_magazine == true and shown.gz_server == true and plain.gz_magazine == nil,
+            "Home's record of it says so (the shelf's thin tall spine), a plain book's doesn't")
+        local ssrc = io.open(PLUGIN .. "/../zenos.koplugin/modules/filebrowser/patches/home/widgets/shelf.lua"):read("*a")
+        check(ssrc:find("if book.gz_magazine ~= nil then return book.gz_magazine == true end", 1, true) ~= nil,
+            "(the shelf takes a record's own word before asking by its file)")
+        st.magazines = was_mag
+    end)()
     -- another server or user: not this one's list
     local who = rplugin.store.server_recent.who
     rplugin.store.server_recent.who = "bookorbit|http://example.com|someone"
