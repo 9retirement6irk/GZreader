@@ -22119,12 +22119,12 @@ print("Immich: an album's pictures for the sleep screen and the Home wallpaper")
         PaperPacks.fetcher = function() return disk("papers") end
         St.siteFetcher = function() return disk("stickers") end
         c, b = post("/drawing/packs/find", { "kind=papers" })
-        check(c == 200 and b:find("5 packs to choose from", 1, true) and b:find("<h3>Grids and guides <span class=\"note\">7 pages</span></h3>", 1, true)
-            and b:find('name="slug" value="grids"', 1, true) and b:find(">Download</button>", 1, true),
+        check(c == 200 and b:find("4 packs to choose from", 1, true) and b:find("<h3>Music <span class=\"note\">6 pages</span></h3>", 1, true)
+            and b:find('name="slug" value="music"', 1, true) and b:find(">Download</button>", 1, true),
             "paper packs from the page: Look for packs lists them, each with Download")
-        c, b = post("/drawing/packs/get", { "kind=papers", "slug=grids" })
-        check(c == 200 and b:find("Grids and guides is on the Kindle", 1, true) and #PaperPacks.groups() == 1 and #PaperPacks.groups()[1].items == 7
-            and b:find("7 pages · on the Kindle", 1, true),
+        c, b = post("/drawing/packs/get", { "kind=papers", "slug=music" })
+        check(c == 200 and b:find("Music is on the Kindle", 1, true) and #PaperPacks.groups() == 1 and #PaperPacks.groups()[1].items == 6
+            and b:find("6 pages · on the Kindle", 1, true),
             "…Download brings the pack: its pages are papers on the Kindle")
         c, b = post("/drawing/packs/get", { "kind=papers", "slug=../x" })
         check(c == 200 and b:find("Look for packs again", 1, true), "…only a pack of the list can be downloaded")
@@ -22141,7 +22141,7 @@ print("Immich: an album's pictures for the sleep screen and the Home wallpaper")
         check(okh and St.own() and #St.own().items == 2 and #St.installed().packs == 2, "a hub's packs brought up to date: your own stickers aren't the hub's, and stay")
         _, b = post("/drawing/packs/remove", { "kind=stickers", "slug=my-own-stickers" })
         local cr2 = post("/drawing/packs/remove", { "kind=stickers", "slug=whimsy" })
-        local cr3 = post("/drawing/packs/remove", { "kind=papers", "slug=grids" })
+        local cr3 = post("/drawing/packs/remove", { "kind=papers", "slug=music" })
         check(b:find("isn&#39;t on the Kindle", 1, true) and cr2 == 200 and cr3 == 200 and #St.installed().packs == 1 and St.own() ~= nil and #PaperPacks.groups() == 0,
             "packs taken off from the page (your own stickers only one by one)")
         c = post("/drawing/sticker/remove", { "id=" .. my.items[1].id })
@@ -23668,9 +23668,9 @@ print("The device hub: joining with a code, checking in, the name and the update
         check(okc and PaperPacks.fromHub(plugin) and syncs == 1 and packNames() == "" and plugin.store.hub.papers_rev == state.rev,
             "paper packs: joined to a hub: a check-in downloads no pack by itself (the hub's version is noted)")
         local on_offer, by = offered()
-        check(on_offer == "Grids and guides:7:nil,Music:6:nil,Paper games:5:nil,Work:6:nil,School:5:nil",
-            "paper packs: + Packs on a hub's device lists the hub's packs (GZreader's five, which a new hub starts with): " .. on_offer)
-        check(store:install(PaperPacks.fetcher(plugin), by["grids"]) and store:install(PaperPacks.fetcher(plugin), by["music"]) and packNames() == "Grids and guides:7,Music:6"
+        check(on_offer == "Paper:44:nil,Planners:12:nil,Health:21:nil,Money:10:nil,Music:6:nil,Paper games:5:nil,Work:6:nil,School:5:nil",
+            "paper packs: + Packs on a hub's device lists the hub's packs (GZreader's own four, then its other four, which a new hub starts with), none downloaded: " .. on_offer)
+        check(store:install(PaperPacks.fetcher(plugin), by["music"]) and store:install(PaperPacks.fetcher(plugin), by["games"]) and packNames() == "Music:6,Paper games:5"
             and PaperPacks.groups()[1].items[1].tile ~= nil,
             "paper packs: two downloaded from the hub: their pages and tiles are on the device")
         checkIn()
@@ -23682,20 +23682,20 @@ print("The device hub: joining with a code, checking in, the name and the update
         state = json.decode(up)
         local music_id, second
         for _i, p in ipairs(state.packs) do
-            if p.slug == "grids" then second = p.items[2].id end
-            if p.slug == "music" then music_id = p.id end
+            if p.slug == "music" then second = p.items[2].id end
+            if p.slug == "games" then music_id = p.id end
         end
         local gone = PaperPacks.groups()[1].items[2]
         edit("/papers/remove", '{"picture":' .. second .. "}")
         state = json.decode(edit("/papers/pack/remove", '{"pack":' .. music_id .. "}"))
         checkIn()
-        check(syncs == 2 and packNames() == "Grids and guides:6" and plugin.store.hub.papers_rev == state.rev and lfs.attributes(gone.path, "mode") == nil
+        check(syncs == 2 and packNames() == "Music:5" and plugin.store.hub.papers_rev == state.rev and lfs.attributes(gone.path, "mode") == nil
             and (gone.tile == nil or lfs.attributes(gone.tile, "mode") == nil) and NP.get(gone.id) == nil,
-            "paper packs: the next check-in: the downloaded packs are as the manager left them (a page fewer in Grids; Music, removed at the hub, is gone)")
+            "paper packs: the next check-in: the downloaded packs are as the manager left them (a page fewer in Music; Paper games, removed at the hub, is gone)")
         on_offer, by = offered()
-        check(on_offer == "Grids and guides:6:same,Paper games:5:nil,Work:6:nil,School:5:nil,Our family:1:nil",
+        check(on_offer == "Paper:44:nil,Planners:12:nil,Health:21:nil,Money:10:nil,Music:5:same,Work:6:nil,School:5:nil,Our family:1:nil",
             "…the hub's new pack isn't downloaded by itself: it waits in + Packs (" .. on_offer .. ")")
-        check(store:install(PaperPacks.fetcher(plugin), by["our-family"]) and packNames() == "Grids and guides:6,Our family:1", "paper packs: the new pack downloaded from + Packs")
+        check(store:install(PaperPacks.fetcher(plugin), by["our-family"]) and packNames() == "Music:5,Our family:1", "paper packs: the new pack downloaded from + Packs")
         local ours = PaperPacks.groups()[2].items[1]
         local fh = io.open(ours.path, "rb")
         local bytes = fh and fh:read("*a") or ""
@@ -23705,7 +23705,7 @@ print("The device hub: joining with a code, checking in, the name and the update
         ch:close()
         check(ours.label == "Beach day" and ours.w == 1113 and ours.h == 1440 and bytes == want and ours.tile == nil and NP.get(ours.id) == ours,
             "…your own background is on the device as it was uploaded, named from its file, a paper like the others")
-        store:remove("grids")
+        store:remove("music")
         edit("/papers/pack/rename", '{"pack":' .. made .. ',"name":"Family"}')
         checkIn()
         check(packNames() == "Family:1", "paper packs: a pack removed on the device isn't brought back by the hub; a rename at the hub arrives")
@@ -26723,24 +26723,24 @@ print("Stickers in drawings (gzreader_stickers.lua): the Memos fork's Kid Pix st
                 if it.tile then tiles = tiles + 1 end
             end
         end
-        check(table.concat(pnames, ",") == "grids:7,music:6,games:5,work:6,school:5" and all_png and tiles == 29 and store:state(plist.packs[1]) == nil,
-            "paper packs: the packs to download: Grids and guides 7, Music 6, Paper games 5, Work 6, School 5; each page a letter page with its tile (" .. table.concat(pnames, ",") .. ")")
+        check(table.concat(pnames, ",") == "music:6,games:5,work:6,school:5" and all_png and tiles == 22 and store:state(plist.packs[1]) == nil,
+            "paper packs: the packs to download: Music 6, Paper games 5, Work 6, School 5; each page a letter page with its tile (" .. table.concat(pnames, ",") .. ")")
         local grids, music = plist.packs[1], plist.packs[2]
         local okg, errg = store:install(fromDisk, grids)
         local groups = PaperPacks.groups()
         local first = groups[1] and groups[1].items[1]
         local w1, h1 = NP.pngSize(first and first.path or "")
         local tw, th = NP.pngSize(first and first.tile or "")
-        check(okg and errg == nil and #groups == 1 and groups[1].label == "Grids and guides" and #groups[1].items == 7 and first.id == "pack:" .. grids.items[1].id
-            and first.label == "Isometric grid" and w1 == 1113 and h1 == 1440 and tw == 200 and th == 200 and store:state(grids) == "same",
-            "paper packs: Grids and guides downloaded: its 7 pages and their tiles kept on the Kindle")
+        check(okg and errg == nil and #groups == 1 and groups[1].label == "Music" and #groups[1].items == 6 and first.id == "pack:" .. grids.items[1].id
+            and first.label == "Guitar tab" and w1 == 1113 and h1 == 1440 and tw == 200 and th == 200 and store:state(grids) == "same",
+            "paper packs: Music downloaded: its 6 pages and their tiles kept on the Kindle")
         local got = NP.get(first.id)
         local every = NP.all()
         local tabs = NP.tabs()
         local last = tabs[#tabs]
         local own = tabs[#tabs - 1]
-        check(got == first and NP.path(got) == first.path and every[#every].id == groups[1].items[7].id and last.id == "packs" and #last.groups == 0
-            and own.id == "packtab:grids" and own.label == "Grids and guides" and #own.groups == 1 and own.groups[1].items[2].label == "Isometric dots",
+        check(got == first and NP.path(got) == first.path and every[#every].id == groups[1].items[6].id and last.id == "packs" and #last.groups == 0
+            and own.id == "packtab:music" and own.label == "Music" and #own.groups == 1 and own.groups[1].items[2].label == "Chord boxes",
             "…its pages are papers like the others: among all the papers, on a tab of the pack's own before + Packs (which only gets packs now)")
         -- sub-packs: a pack's groups are its tab's chips; its pages in none first, under the pack's name
         do
@@ -26773,6 +26773,85 @@ print("Stickers in drawings (gzreader_stickers.lua): the Memos fork's Kid Pix st
             store:setInstalled(before)
             store:forget(); PaperPacks._groups = nil
         end
+        -- GZreader's own papers, as a device hub arranges them (gzhub/builtin_papers): nothing to download, the Kindle draws them
+        do
+            local ref_id = function(ref) local S = require("gzreader_spake"); return S.hex(S.sha256("builtin:" .. ref)):sub(1, 16) end
+            local hub_list = store:parse({ version = 1, packs = {
+                { slug = "gzreader-paper", name = "Our paper", groups = { "Lines", "Grids and dots" }, items = {
+                    { id = ref_id("ruled-medium"), name = "Medium ruled", type = "builtin", ref = "ruled-medium", w = 1113, h = 1440, group = "Lines" },
+                    { id = ref_id("graph"), name = "Squares", type = "builtin", ref = "graph", w = 1113, h = 1440, group = "Grids and dots" },
+                    { id = ref_id("bad"), name = "Bad", type = "builtin", ref = "../../etc", w = 1113, h = 1440 },
+                    { id = ref_id("nope"), name = "Not GZreader's", type = "builtin", ref = "no-such-page", w = 1113, h = 1440 } } },
+                { slug = "gzreader-planners", name = "Planners", groups = { "Day" }, items = {
+                    { id = ref_id("daily"), name = "Daily planner", type = "builtin", ref = "daily", w = 1113, h = 1440, group = "Day" } } } } })
+            local our = hub_list.packs[1]
+            local walls = require("gzreader_wallpapers").store:parse({ version = 1, packs = { { slug = "w", name = "W", items = our.items } } })
+            check(#our.items == 3 and our.items[1].type == "builtin" and our.items[1].ref == "ruled-medium" and our.items[2].group == "Grids and dots"
+                and #walls.packs[1].items == 0,
+                "a hub's pack of GZreader's own papers read: a page is its id on the Kindle (nothing else; not a wallpaper)")
+            local fetched = 0
+            local count = function() fetched = fetched + 1; return 404, "", false end
+            local before = store:installed()
+            local ok1 = store:install(count, our)
+            local ok2 = store:install(count, hub_list.packs[2])
+            store:forget(); PaperPacks._groups = nil
+            check(ok1 and ok2 and fetched == 0 and store:state(our) == "same", "…downloaded without fetching anything (the Kindle has the pages)")
+            local tabs = NP.tabs({ create = true })
+            local paper, plan, own_tab
+            for _k, t in ipairs(tabs) do
+                if t.id == "paper" then paper = t elseif t.id == "plan" then plan = t elseif t.id:find("^packtab:gzreader") then own_tab = t end
+            end
+            local said = {}
+            for _k, g in ipairs(paper and paper.groups or {}) do
+                local names = {}
+                for _j, it in ipairs(g.items) do names[#names + 1] = it.label end
+                said[#said + 1] = g.label .. ":" .. table.concat(names, "+")
+            end
+            local books = false
+            for _k, g in ipairs(plan and plan.groups or {}) do
+                for _j, it in ipairs(g.items) do if it.create_only then books = true end end
+            end
+            check(paper and paper.label == "Our paper" and said[#said] == "Grids and dots:Squares" and said[#said - 1] == "Lines:Medium ruled"
+                and own_tab == nil and NP.get("graph").label == "Graph",
+                "…in place of GZreader's Paper tab, as the hub arranged it: its name, sub-packs, a page renamed, the rest left out (" .. table.concat(said, " ") .. ")")
+            check(plan and #plan.groups >= 2 and plan.groups[1].label == "Day" and #plan.groups[1].items == 1 and books,
+                "…Planners likewise, and its planner books (notes of many pages) still there for a new drawing")
+            local squares
+            for _k, g in ipairs(paper and paper.groups or {}) do for _j, it in ipairs(g.items) do if it.label == "Squares" then squares = it end end end
+            check(squares and squares.id == "graph" and NP.path(squares) == NP.path(NP.get("graph")),
+                "…a page there is GZreader's own (its id, its picture): a drawing on Graph is on Squares")
+            local every = NP.all()
+            local twice = 0
+            for _k, p in ipairs(every) do if p.id == "graph" then twice = twice + 1 end end
+            check(twice == 1, "…and among all the papers once")
+            store:setInstalled(before)
+            store:forget(); PaperPacks._groups = nil
+            check(NP.tabs()[1].label == "Paper" and #NP.tabs()[1].groups > 3, "taken off again: GZreader's own Paper tab is back")
+        end
+        -- the hub's list of GZreader's papers is GZreader's: every page of its four tabs, each once, and nothing else
+        do
+            local JSON = require("gzreader_json")
+            local fh = io.open(PLUGIN .. "/../../hub/gzhub/builtin_papers/index.json", "rb")
+            local listed = fh and JSON.decode(fh:read("*a"))
+            if fh then fh:close() end
+            local want, have = {}, {}
+            require("gzreader_planner").register()
+            for _k, t in ipairs(NP.TABS) do
+                if not t.own then
+                    for _j, g in ipairs(t.groups or {}) do
+                        for _i, id in ipairs(g.ids or {}) do want[#want + 1] = t.id .. "/" .. g.label .. "/" .. id end
+                        for _i, it in ipairs(g.items or {}) do if not it.create_only then want[#want + 1] = t.id .. "/" .. g.label .. "/" .. it.id end end
+                    end
+                end
+            end
+            local tab_of = PaperPacks.BUILTIN_TABS
+            for _k, pk in ipairs(listed and listed.packs or {}) do
+                for _j, it in ipairs(pk.items) do have[#have + 1] = tostring(tab_of[pk.slug]) .. "/" .. it.group .. "/" .. it.ref end
+            end
+            table.sort(want); table.sort(have)
+            check(#want > 80 and table.concat(want, ",") == table.concat(have, ","),
+                "the hub's list of GZreader's papers matches GZreader's tabs (" .. #want .. " pages; run export_builtin_papers.lua and make_builtin_papers.py when they change)")
+        end
         -- more tabs than fit: a few at a time, a › tab to the next few, + Packs always
         do
             local Pages = { shownTabs = NP.shownTabs, NEXT = NP.NEXT }
@@ -26794,7 +26873,7 @@ print("Stickers in drawings (gzreader_stickers.lua): the Memos fork's Kid Pix st
             "…a new page on one: the paper under everything, as Memos keeps a background; known again as that paper")
         store:forget()
         PaperPacks._groups = nil
-        check(#PaperPacks.groups() == 1 and #PaperPacks.papers() == 7, "…still there when GZreader starts again")
+        check(#PaperPacks.groups() == 1 and #PaperPacks.papers() == 6, "…still there when GZreader starts again")
         -- a page is kept only when it's the file the list names
         local function fake(bytes, status) return function() return status or 200, bytes, false end end
         local odd_pack = { slug = "odd", name = "Odd", items = { { id = "00000000000000aa", name = "x", type = "png", w = 1113, h = 1440 } } }
@@ -26814,16 +26893,16 @@ print("Stickers in drawings (gzreader_stickers.lua): the Memos fork's Kid Pix st
             and plist2.packs[1].edge == nil and store:parse({ version = 2, packs = {} }) == nil and PackStore.looksLike("jpg", "\255\216\255\224") and not PackStore.looksLike("png", "<svg>"),
             "paper packs: a list checked: only 16-hex ids and PNG pages no bigger than a page, no strange folder names, a pack once")
         -- a second pack, one brought up to date, one taken off
-        check(store:install(fromDisk, music) and #PaperPacks.groups() == 2 and PaperPacks.groups()[2].label == "Music", "paper packs: Music downloaded too: after Grids and guides")
-        local newer_grids = { slug = "grids", name = "Grids and guides", tint = grids.tint, edge = grids.edge, items = { grids.items[3], grids.items[1] } }
+        check(store:install(fromDisk, music) and #PaperPacks.groups() == 2 and PaperPacks.groups()[2].label == "Paper games", "paper packs: Paper games downloaded too: after Music")
+        local newer_grids = { slug = "music", name = "Music", tint = grids.tint, edge = grids.edge, items = { grids.items[3], grids.items[1] } }
         check(store:state(newer_grids) == "changed" and store:install(fromDisk, newer_grids) and store:state(newer_grids) == "same" and #PaperPacks.groups()[1].items == 2
-            and PaperPacks.groups()[1].items[1].label == "Hexagons" and lfs.attributes(store:fileOf(grids.items[2]), "mode") == nil
+            and PaperPacks.groups()[1].items[1].label == "Ukulele chords" and lfs.attributes(store:fileOf(grids.items[2]), "mode") == nil
             and lfs.attributes(store:tileOf(grids.items[2]), "mode") == nil,
             "paper packs: a pack that changed at the site: Update takes its pages and their order, in its old place; pages it dropped go (tiles too)")
-        store:remove("grids")
+        store:remove("music")
         local pages_left = 0
         for name in lfs.dir(store:dir() .. "/files") do if name:match("%.png$") then pages_left = pages_left + 1 end end
-        check(#PaperPacks.groups() == 1 and PaperPacks.groups()[1].slug == "music" and pages_left == 12 and NP.get(first.id) == nil
+        check(#PaperPacks.groups() == 1 and PaperPacks.groups()[1].slug == "games" and pages_left == 10 and NP.get(first.id) == nil
             and NP.background(scene) == el,
             "paper packs: a pack taken off: its pages gone from the window, the other pack's kept; a page drawn on one keeps its paper (it's in the drawing)")
         -- the window

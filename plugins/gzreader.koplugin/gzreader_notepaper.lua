@@ -76,7 +76,8 @@ Notepaper.TABS = {
         { label = _("Lines"), ids = { "blank", "ruled-narrow", "ruled-narrow-margin", "ruled-medium", "ruled-medium-margin",
             "ruled-medium-top", "ruled-medium-bottom", "ruled-wide", "ruled-wide-margin", "college", "legal",
             "vertical", "vertical-margin", "two-column", "cornell" } },
-        { label = _("Grids and dots"), ids = { "graph", "graph-large", "dots", "dots-top", "dots-bottom" } },
+        { label = _("Grids and dots"), ids = { "graph", "graph-large", "dots", "dots-top", "dots-bottom", "isometric-grid", "isometric-dots",
+            "maths-squares" } },
         { label = _("Layouts"), ids = { "meeting", "storyboard", "music" } },
         -- (the planning pages, in groups: gzreader_plannerpages.lua fills them; Layouts gets its notes pages,
         -- Lists its list pages after the checklists)
@@ -180,9 +181,26 @@ function Notepaper.tabs(opts)
     local ok, Planner = pcall(require, "gzreader_planner")
     if ok and type(Planner) == "table" and Planner.register then Planner.register() end
     local out = {}
+    local PP = PaperPacks()
+    local pack_tabs = PP.tabs()
+    local replaced = {} -- (GZreader's tab id → the hub's pack of it, downloaded: Paper, Planners, Health, Money as the hub arranged them)
+    for _i, pt in ipairs(pack_tabs) do
+        if pt.replaces and #pt.groups > 0 then replaced[pt.replaces] = pt end
+    end
     for _i, t in ipairs(Notepaper.TABS) do
         local groups = {}
-        if t.own then
+        local hub = replaced[t.id]
+        if hub then
+            for _j, g in ipairs(hub.groups) do groups[#groups + 1] = { label = g.label, items = g.items } end
+            -- (what isn't a paper stays as GZreader has it: the planner books, for a new drawing)
+            for _j, g in ipairs(t.groups or {}) do
+                local items = {}
+                for _k, it in ipairs(g.items or {}) do
+                    if it.create_only and opts.create then items[#items + 1] = it end
+                end
+                if #items > 0 then groups[#groups + 1] = { label = g.label, items = items } end
+            end
+        elseif t.own then
             local own = Notepaper.own()
             if #own > 0 then groups[1] = { label = _("Your papers"), items = own } end
         else
@@ -207,12 +225,11 @@ function Notepaper.tabs(opts)
             end
             if #items > 0 then table.insert(groups, 1, { label = _("Recent"), items = items, recent = true }) end
         end
-        if #groups > 0 then out[#out + 1] = { id = t.id, label = t.label, tint = t.tint, edge = t.edge, groups = groups } end
+        if #groups > 0 then out[#out + 1] = { id = t.id, label = hub and hub.label or t.label, tint = t.tint, edge = t.edge, groups = groups } end
     end
     -- then the packs downloaded to this Kindle, a tab each (their sub-packs its chips); last, the packs there are to download
-    local PP = PaperPacks()
-    for _i, t in ipairs(PP.tabs()) do
-        if #t.groups > 0 then out[#out + 1] = t end
+    for _i, t in ipairs(pack_tabs) do
+        if #t.groups > 0 and not (t.replaces and replaced[t.replaces] == t) then out[#out + 1] = t end
     end
     out[#out + 1] = { id = PP.TAB, label = _("+ Packs"), packs = true, tint = { 0xEC, 0xE6, 0xFB }, edge = { 0x7A, 0x4B, 0xD6 }, groups = {} }
     return out
@@ -220,6 +237,14 @@ end
 
 --- The papers GZreader offered before these: no longer in the chooser, but
 --- a page drawn on one is still known as it (and stays on it).
+--- More of GZreader's own papers, beside the Scribe's thirty (LIST): from the Grids and guides pack, which is gone
+--- (the owner, 2026-12-01: in Paper's Grids and dots now). The pack's own files, so a page drawn on one is still known.
+Notepaper.MORE = {
+    { id = "isometric-grid", label = _("Isometric grid"), file = "isometric-grid.png" },
+    { id = "isometric-dots", label = _("Isometric dots"), file = "isometric-dots.png" },
+    { id = "maths-squares", label = _("Maths squares"), file = "maths-squares.png" },
+}
+
 Notepaper.EARLIER = {
     { id = "wide", label = _("Wide ruled (punched)"), file = "wide.png" },
     { id = "gregg", label = _("Gregg ruled"), file = "gregg.png" },
@@ -326,6 +351,8 @@ function Notepaper.get(id)
         for _i, p in ipairs(Notepaper.own()) do if p.id == id then return p end end
     end
     if type(id) == "string" and id:sub(1, 5) == "pack:" then return PaperPacks().get(id) end
+    -- (GZreader's own beside the Scribe's thirty: once in a pack, Grids and guides)
+    for _i, p in ipairs(Notepaper.MORE) do if p.id == id then return p end end
     if type(id) == "string" and id:sub(1, 4) == "tpl:" then
         -- (a planner page: known once the planners are registered)
         if not Notepaper.made[id] then pcall(function() require("gzreader_planner").register() end) end
@@ -409,6 +436,9 @@ function Notepaper.idOf(scene, el)
     if type(url) ~= "string" then return nil end
     for _i, p in ipairs(Notepaper.LIST) do
         if p.file and Notepaper.dataURL(p.id) == url then return p.id end
+    end
+    for _i, p in ipairs(Notepaper.MORE) do
+        if Notepaper.dataURL(p.id) == url then return p.id end
     end
     for _i, p in ipairs(Notepaper.EARLIER) do
         if Notepaper.dataURL(p.id) == url then return p.id end

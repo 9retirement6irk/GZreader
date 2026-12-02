@@ -160,11 +160,24 @@ def main():
 
         page.goto(base + "/papers")
         page.wait_for_selector("#pictures .cell")
-        check(tabs() == ["Grids and guides", "Music", "Paper games", "Work", "School", "+ New pack"] and len(names()) == 7 and names()[0] == "Isometric grid",
-              "the page: a tab for each of GZreader's paper packs and + New pack; the first pack's seven pages (%r)" % tabs())
+        check(tabs() == ["Paper", "Planners", "Health", "Money", "Music", "Paper games", "Work", "School", "+ New pack"]
+              and len(names()) == 44 and names()[:2] == ["Blank", "Narrow ruled"],
+              "the page: GZreader's own papers first (Paper, Planners, Health, Money), then its paper packs, then + New pack (%r)" % tabs())
+        check(page.locator("#pictures .sub").count() == 7 and page.locator("#pictures .sub .subname").nth(2).inner_text() == "Grids and dots"
+              and page.locator("#pictures .cell .gz").count() == 44
+              and page.eval_on_selector_all('#pictures .sub:nth-child(3) .cell .name', "els => els.map(e => e.textContent)")[-3:] == ["Isometric grid", "Isometric dots", "Maths squares"],
+              "…Paper's groups are its sub-packs (Grids and dots ends with the isometric grid, isometric dots and maths squares), each page marked GZ")
         # (the pictures load after the cells are there: wait for the first one)
         page.wait_for_function("() => { const i = document.querySelector('#pictures .cell img'); return !!i && i.complete && i.naturalWidth > 0; }", timeout=15000)
         check(page.locator("#pictures .cell img").first.evaluate("i => i.naturalWidth") == 200, "a page is shown by its tile (200 px)")
+        try:
+            page.wait_for_function("() => Array.from(document.querySelectorAll('#pictures .cell img')).slice(0, 10).every(i => i.complete && i.naturalWidth > 0)", timeout=15000)
+        except Exception:
+            pass
+        shot("0-gzreader-paper")
+        page.click('#pictures .tabx >> text="Music"')
+        page.wait_for_function("() => document.querySelectorAll('#pictures .cell').length === 6")
+        check(names()[0] == "Guitar tab" and page.locator("#pictures .cell .gz").count() == 0, "Music: its six pages, pictures (no GZ mark)")
         check(page.locator('a.tab[href="/papers"]').count() == 1 and "on" in page.locator('a.tab[href="/papers"]').get_attribute("class"),
               "Papers is a tab at the top, beside Stickers")
         shot("1-papers")
@@ -173,7 +186,7 @@ def main():
         answers.append("Our family")
         page.click("#pictures .tabx.new")
         says("Pack made")
-        check(tabs()[5] == "Our family" and names() == [], "+ New pack: the new pack is made and shown, empty")
+        check(tabs()[8] == "Our family" and names() == [], "+ New pack: the new pack is made and shown, empty")
 
         # a photo: made to fit a page here (grey, few shades), with its tile
         with tempfile.TemporaryDirectory() as folder:

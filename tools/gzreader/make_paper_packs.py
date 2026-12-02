@@ -589,15 +589,8 @@ def spelling():
 
 # (slug, name, tab tint, tab edge, [(paper's name, how it's made, where its tile is cut from)])
 PACKS = [
-    ("grids", "Grids and guides", "#E6ECFF", "#4B6BF5", [
-        ("Isometric grid", lambda: isometric(), (60, 90)),
-        ("Isometric dots", lambda: isometric(True), (60, 90)),
-        ("Hexagons", hexagons, (60, 90)),
-        ("French ruled", seyes, (100, 90)),
-        ("Lettering guides", calligraphy, (60, 100)),
-        ("Perspective", perspective, (W // 2 - 180, 340)),
-        ("Maths squares", squares_margin, (60, 90)),
-    ]),
+    # (Grids and guides is gone (the owner, 2026-12-01): its isometric grid and dots and maths squares are GZreader's own now,
+    # in Paper's Grids and dots; hexagons, French ruled, lettering guides and perspective are still drawn by the functions above)
     ("music", "Music", "#FBE3F4", "#D43F9C", [
         ("Guitar tab", guitar_tab, (60, 100)),
         ("Chord boxes", lambda: chord_boxes(6), (60, 90)),

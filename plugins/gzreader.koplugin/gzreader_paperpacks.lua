@@ -25,7 +25,9 @@ local M = {
     TAB = "packs", -- the Paper window's tab for getting packs
     TAB_OF = "packtab:", -- a downloaded pack's own tab: TAB_OF .. its slug
     MANAGE = "\0manage", -- its "Get packs" chip (not a group's name)
-    store = Packs.new{ kind = "papers", types = { png = true }, max_file = 700 * 1024, max_side = 1440 },
+    store = Packs.new{ kind = "papers", types = { png = true }, max_file = 700 * 1024, max_side = 1440, builtin = true },
+    -- a device hub's own packs of GZreader's papers (gzhub/builtin_papers): each, downloaded, takes the place of GZreader's tab
+    BUILTIN_TABS = { ["gzreader-paper"] = "paper", ["gzreader-planners"] = "plan", ["gzreader-health"] = "health", ["gzreader-money"] = "money" },
 }
 
 --- How this Kindle fetches paper packs (gzreader_packs.lua: fetch(path, max)):
@@ -52,11 +54,18 @@ function M.groups()
     for _i, pk in ipairs(list.packs) do
         local g = { label = pk.name, slug = pk.slug, tint = Packs.colour(pk.tint), edge = Packs.colour(pk.edge), items = {} }
         for _k, it in ipairs(pk.items) do
-            local path = M.store:fileOf(it)
-            if lfs.attributes(path, "mode") == "file" then
+            local path = it.type ~= "builtin" and M.store:fileOf(it) or nil
+            if it.type == "builtin" then
+                -- one of GZreader's own pages, as the hub arranged it: the Kindle's own paper, under the hub's name
+                local own = require("gzreader_notepaper").get(it.ref)
+                if own then
+                    g.items[#g.items + 1] = setmetatable({ label = it.name ~= "" and it.name or own.label, pack = pk.slug, builtin = true,
+                        group = it.group }, { __index = own })
+                end
+            elseif lfs.attributes(path, "mode") == "file" then
                 local tile = M.store:tileOf(it)
                 g.items[#g.items + 1] = { id = "pack:" .. it.id, label = it.name ~= "" and it.name or pk.name, path = path,
-                    tile = tile and lfs.attributes(tile, "mode") == "file" and tile or nil, w = it.w, h = it.h, pack = pk.slug }
+                    tile = tile and lfs.attributes(tile, "mode") == "file" and tile or nil, w = it.w, h = it.h, pack = pk.slug, group = it.group }
             end
         end
         if #g.items > 0 then out[#out + 1] = g end
@@ -81,15 +90,14 @@ function M.tabs()
             by[name] = { label = name, items = {} }
             groups[#groups + 1] = by[name]
         end
-        local group_of = {}
-        for _k, it in ipairs(pk and pk.items or {}) do group_of["pack:" .. it.id] = it.group end
         for _k, paper in ipairs(g.items) do
-            local into = by[group_of[paper.id] or ""] or loose
+            local into = by[rawget(paper, "group") or ""] or loose
             into.items[#into.items + 1] = paper
         end
         local kept = {}
         for _k, one in ipairs(groups) do if #one.items > 0 then kept[#kept + 1] = one end end
-        out[#out + 1] = { id = M.TAB_OF .. g.slug, label = g.label, tint = g.tint, edge = g.edge, groups = kept, pack = g.slug }
+        out[#out + 1] = { id = M.TAB_OF .. g.slug, label = g.label, tint = g.tint, edge = g.edge, groups = kept, pack = g.slug,
+            replaces = M.BUILTIN_TABS[g.slug] }
     end
     return out
 end
@@ -98,7 +106,9 @@ end
 function M.papers()
     local out = {}
     for _i, g in ipairs(M.groups()) do
-        for _k, p in ipairs(g.items) do out[#out + 1] = p end
+        for _k, p in ipairs(g.items) do
+            if not p.builtin then out[#out + 1] = p end -- (GZreader's own pages are among its papers already)
+        end
     end
     return out
 end

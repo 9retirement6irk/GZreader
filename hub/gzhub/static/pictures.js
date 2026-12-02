@@ -284,6 +284,12 @@
     picture.loading = "lazy";
     picture.src = PREFIX + BASE + "/file/" + item.file;
     cell.appendChild(picture);
+    if (item.builtin) {
+      // (one of GZreader's own pages: the Kindle draws it; here it's only arranged)
+      var gz = el("span", "gz", "GZ");
+      gz.title = "One of GZreader's own pages: the Kindle draws it (a dated one for this month). Rename, move or remove it here.";
+      cell.appendChild(gz);
+    }
     var name = el("span", "name", item.name);
     name.title = "Click to rename";
     name.addEventListener("click", function () { renamePicture(item); });
