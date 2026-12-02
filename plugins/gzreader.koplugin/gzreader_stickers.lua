@@ -16,6 +16,10 @@ pictures are fetched the first time they're opened (over Wi-Fi), unzipped and
 kept in cache/gzreader-stickers/ as <slug>/<n>.svg, so a category opened once
 works without Wi-Fi.
 
+Kid Pix is offered only when the Memos server GZreader is signed in to has
+those files (Stickers.kidpix: asked once, in the background, the answer kept
+with the server's address): upstream Memos doesn't.
+
 GZreader also has its own packs, built in (no Wi-Fi, no Memos needed):
 stickers/<pack>/<n>.svg in the plugin, listed in gzreader_stickerpacks.lua,
 both made by tools/gzreader/make_stickers.py (Whimsy, Neon dream, Planner).
@@ -45,6 +49,7 @@ local Stickers = {
     -- the sizes offered: the sticker's own size (1x: as Kid Pix put it down) times these
     SIZES = { 1, 1.6, 2.4 },
     DEFAULT_SIZE = 2,
+    KIDPIX_ASK_AGAIN = 24 * 3600, -- (a Memos without Kid Pix stickers: asked again after a day, in case it's the fork by now)
 }
 
 --- Where the list and the pictures are kept.
@@ -63,6 +68,47 @@ function Stickers.server(plugin)
     local s = type(m) == "table" and m.server
     if type(s) ~= "string" or not s:match("^https?://") then return nil end
     return (s:gsub("/+$", ""))
+end
+
+--- Whether the Memos server GZreader is signed in to has the fork's Kid Pix
+--- stickers: true or false as it answered last (and when), nil when it hasn't
+--- been asked (or no Memos sign-in). Upstream Memos has none: no Kid Pix there.
+function Stickers.kidpix(plugin)
+    local server = Stickers.server(plugin)
+    local k = G_reader_settings and G_reader_settings:readSetting("gzreader_kidpix")
+    if not server or type(k) ~= "table" or k.server ~= server then return nil end
+    return k.has == true, tonumber(k.at) or 0
+end
+
+--- `server` answered: it has the stickers, or not.
+function Stickers.setKidpix(server, has)
+    if G_reader_settings and type(server) == "string" then
+        G_reader_settings:saveSetting("gzreader_kidpix", { server = server, has = has and true or false, at = os.time() })
+    end
+end
+
+--- Asks the Memos server whether it has Kid Pix stickers, in the background,
+--- when that isn't known yet (or it said no over a day ago) and Wi-Fi is up.
+--- on_done(has) once it answered. Returns whether it asked.
+function Stickers.probe(plugin, on_done)
+    local server = Stickers.server(plugin)
+    if not server then return false end
+    local has, at = Stickers.kidpix(plugin)
+    if has or (has == false and os.time() - at < Stickers.KIDPIX_ASK_AGAIN and os.time() >= at) then return false end
+    if Stickers.probing or not require("gzreader_net").connected() then return false end
+    Stickers.probing = true
+    require("gzreader_async").run({ stickers = true }, function()
+        local index, err = Stickers.fetchIndex(server)
+        return index ~= nil, err
+    end, function(found, err)
+        Stickers.probing = nil
+        if found == true or err == "no_stickers" then
+            Stickers.setKidpix(server, found == true)
+            Log.info("stickers: this Memos", found == true and "has Kid Pix stickers" or "has no Kid Pix stickers")
+            if on_done then on_done(found == true) end
+        end
+    end, "kid pix stickers")
+    return true
 end
 
 local function safe(s) return type(s) == "string" and s:match("^[%w][%w%-_]*$") ~= nil end
@@ -165,11 +211,16 @@ function Stickers.fetchIndex(server)
     local text = table.concat(parts)
     if over then return nil, "too_big" end
     if type(code) ~= "number" then return nil, "unreachable" end
-    if code == 404 then return nil, "no_stickers" end -- (a Memos without the fork's sticker pictures)
+    -- a Memos without the fork's sticker pictures: no such file, or (upstream Memos) its web app's page in the file's place
+    if code == 404 or (code == 200 and text:match("^%s*<")) then
+        Stickers.setKidpix(server, false)
+        return nil, "no_stickers"
+    end
     if code ~= 200 then return nil, "http_" .. code end
     local ok, data = pcall(JSON.decode, type(text) == "string" and text or "")
     local index = ok and Stickers.parseIndex(data) or nil
     if not index then return nil, "bad_index" end
+    Stickers.setKidpix(server, true)
     local f = io.open(Stickers.dir() .. "/index.json", "wb")
     if f then f:write(text); f:close() end
     Log.info("stickers: the list,", #index.categories, "categories")

@@ -24905,12 +24905,59 @@ print("Stickers in drawings (gzreader_stickers.lua): the Memos fork's Kid Pix st
     check(none == nil and err == "no_stickers" and Stickers.why(err):find("Memos fork", 1, true) ~= nil and Stickers.index() == nil,
         "stickers: a Memos without them: said so (they come with the Memos fork)")
     stop()
+    -- Kid Pix is offered only when this Memos has the stickers: upstream Memos doesn't
+    local gsrc0 = io.open(PLUGIN .. "/gzreader_stickergrid.lua"):read("*a")
+    local tabsFor = load("local Grid, Stickers, _ = ...\n" .. gsrc0:match("\n(function Grid%.tabsFor%(plugin%).-\nend)\n") .. "\nreturn Grid.tabsFor")(
+        { LOOKS = { kidpix = {} }, KIDPIX = "kidpix" }, Stickers, function(t) return t end)
+    local function hasTab()
+        local tabs = tabsFor(plugin)
+        return tabs[#tabs] and tabs[#tabs].id == "kidpix" or false
+    end
+    local kp, kp_at = Stickers.kidpix(plugin)
+    check(kp == false and kp_at > 0 and not hasTab(), "stickers: a Memos without Kid Pix stickers (a 404): remembered, and the window has no Kid Pix tab")
+    G_reader_settings:saveSetting("gzreader_kidpix", nil)
+    check(Stickers.kidpix(plugin) == nil and not hasTab(), "…not asked yet: no Kid Pix tab either")
+    start("--web-app")
+    local none2, err2 = Stickers.fetchIndex(server)
+    stop()
+    check(none2 == nil and err2 == "no_stickers" and Stickers.kidpix(plugin) == false and not hasTab(),
+        "stickers: upstream Memos (its web app's page where the list would be): no Kid Pix")
+    -- asked in the background when it isn't known (Wi-Fi up), once a day at most after a no
+    local NetK, AsyncK = require("gzreader_net"), require("gzreader_async")
+    local net_was, run_was, asked = NetK.connected, AsyncK.run, 0
+    local answer = { false, "no_stickers" }
+    AsyncK.run = function(_api, _fn, done) asked = asked + 1; done(answer[1], answer[2]) end
+    NetK.connected = function() return false end
+    G_reader_settings:saveSetting("gzreader_kidpix", nil)
+    local off = Stickers.probe(plugin)
+    NetK.connected = function() return true end
+    local told
+    local on = Stickers.probe(plugin, function(has) told = has end)
+    local again = Stickers.probe(plugin)
+    check(off == false and on == true and told == false and again == false and asked == 1 and Stickers.kidpix(plugin) == false,
+        "stickers: whether Memos has Kid Pix is asked in the background, with Wi-Fi up, and a no isn't asked again the same day")
+    G_reader_settings:saveSetting("gzreader_kidpix", { server = server, has = false, at = os.time() - Stickers.KIDPIX_ASK_AGAIN - 5 })
+    answer = { true }
+    local later = Stickers.probe(plugin, function(has) told = has end)
+    check(later == true and told == true and Stickers.kidpix(plugin) == true and hasTab() and Stickers.probe(plugin) == false,
+        "…a day later it's asked again; the fork by now: the Kid Pix tab is there, and it isn't asked any more")
+    answer = { false, "unreachable" }
+    G_reader_settings:saveSetting("gzreader_kidpix", nil)
+    Stickers.probe(plugin)
+    check(Stickers.kidpix(plugin) == nil, "…no answer (unreachable): nothing remembered, asked again next time")
+    plugin.store.memos.server = "http://memos.example.com"
+    G_reader_settings:saveSetting("gzreader_kidpix", { server = server, has = true, at = os.time() })
+    check(Stickers.kidpix(plugin) == nil and not hasTab(), "…signed in to another Memos: what the old one had doesn't count")
+    plugin.store.memos.server = "http://127.0.0.1:" .. SP .. "/"
+    G_reader_settings:saveSetting("gzreader_kidpix", nil)
+    NetK.connected, AsyncK.run = net_was, run_was
 
     -- the fork's
     start("--stickers")
     local index = Stickers.fetchIndex(server)
     check(index and #index.categories == 2 and index.categories[1].name == "Animals" and #index.categories[1].items == 3,
         "stickers: the list fetched from the fork")
+    check(Stickers.kidpix(plugin) == true and hasTab(), "…remembered: this Memos has Kid Pix stickers, so the window has the tab")
     local kept = Stickers.index()
     check(kept and #kept.categories == 2 and kept.categories[2].items[2].name == "Pie", "…and kept on the Kindle (opened again without Wi-Fi)")
     local animals = index.categories[1]
@@ -24939,8 +24986,9 @@ print("Stickers in drawings (gzreader_stickers.lua): the Memos fork's Kid Pix st
     local gsrc = io.open(PLUGIN .. "/gzreader_stickergrid.lua"):read("*a")
     check(gsrc:find("local win = Pages.popupRect(full_w, full_h)", 1, true) ~= nil
         and gsrc:find('function Grid:paintTo(bb, x, y) return require("gzreader_drawpages").PaperList.paintTo(self, bb, x, y) end', 1, true) ~= nil
-        and gsrc:find("if index or Stickers.server(plugin) then", 1, true) ~= nil,
-        "the picker: a window as the Paper window is (its tabs, sheet and tape), a tab a pack, then Kid Pix with Memos")
+        and gsrc:find("if Stickers.kidpix(plugin) == true then", 1, true) ~= nil
+        and gsrc:find("Stickers.probe(plugin, function(has)", 1, true) ~= nil,
+        "the picker: a window as the Paper window is (its tabs, sheet and tape), a tab a pack, then Kid Pix when Memos has it (asked when the window opens)")
     local n, ferr = Stickers.fetchCategory(server, animals)
     check(n == 3 and ferr == nil and Stickers.have(animals) == 3 and Stickers.have(index.categories[2]) == 0,
         "stickers: a category opened: its pictures fetched (only its own)")
