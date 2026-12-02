@@ -29,6 +29,15 @@ from GZreader's site:
         { version = 1, packs = { { slug, name, tint, edge, items = { { id, name, type, w, h } } } } }
     <site>/files/<id>.<type>     (type: svg or png; id: the first 16 hex digits of the file's SHA-256)
 
+A Kindle joined to a device hub gets its packs from the hub instead of the
+site (its manager edits them on the hub's Stickers page: new packs, uploaded
+SVG and PNG pictures, the order): the same list and files from the hub's
+/api/v1/stickers/. "+ Packs" lists the hub's packs, and the Kindle has only
+the ones downloaded there. Those are kept as the hub has them: whenever a
+check-in says the hub's library changed, the downloaded packs are brought up
+to date in the background, and one the hub no longer has is taken off
+(Stickers.syncHub). A pack new at the hub waits in "+ Packs".
+
 A file is kept only when its SHA-256 starts with its id. On the Kindle:
 <data>/stickers/packs.json (the packs downloaded, in the same shape) and
 <data>/stickers/files/<id>.<type>. Their categories' slugs start "gz-";
@@ -462,6 +471,77 @@ function Stickers.remove(slug)
     return Stickers.setInstalled({ packs = packs })
 end
 
+---------------------------------------------------------------- a device hub's packs
+
+--- Whether this Kindle's packs come from a hub (it's joined to one), not from GZreader's site.
+function Stickers.fromHub(plugin)
+    local ok, Hub = pcall(require, "gzreader_hub")
+    return ok and plugin ~= nil and Hub.connected(plugin) and true or false
+end
+
+--- How packs are fetched from the hub this Kindle is joined to (each request
+--- signed, each answer checked to be the hub's: gzreader_hub.lua).
+function Stickers.hubFetcher(plugin)
+    local Hub = require("gzreader_hub")
+    local st = plugin.store.hub
+    local server, who = st.server, { id = st.id, token = st.token }
+    return function(path, max)
+        local code, _, text = Hub.request("GET", server, "/api/v1/stickers/" .. path, nil, who)
+        if type(code) ~= "number" then return nil, "", false end
+        text = type(text) == "string" and text or ""
+        return code, text, #text > max
+    end
+end
+
+--- Brings the packs downloaded to this Kindle up to date with the ones
+--- `fetch` lists (a hub's): each one the list has is made as it is there (its
+--- name, stickers and order; pictures that aren't here fetched), in the
+--- list's order; one the list doesn't have is taken off. Packs of the list
+--- that aren't on this Kindle are left for "+ Packs". Returns true, the
+--- list's rev, how many packs are here; or false, err (nothing changed then).
+function Stickers.syncFrom(fetch)
+    local list, err = Stickers.fetchPacks(fetch)
+    if not list then return false, err end
+    local here = {}
+    for _i, p in ipairs(Stickers.installed().packs) do here[p.slug] = true end
+    local keep = {}
+    for _i, pack in ipairs(list.packs) do
+        if here[pack.slug] then
+            for _k, it in ipairs(pack.items) do
+                local ok, ferr = Stickers.fetchFile(fetch, it)
+                if not ok then return false, ferr end
+            end
+            keep[#keep + 1] = pack
+        end
+    end
+    if not Stickers.setInstalled({ rev = list.rev, packs = keep }) then return false, "write" end
+    return true, list.rev or 0, #keep
+end
+
+--- This Kindle's downloaded packs brought up to date with the hub's, in the
+--- background (a check-in said the hub's changed). on_done(ok, err) when it's over.
+function Stickers.syncHub(plugin, on_done)
+    local function finish(ok, err) if on_done then on_done(ok, err) end end
+    if not Stickers.fromHub(plugin) then return finish(false, "not_connected") end
+    if Stickers.hub_busy then return finish(false, "busy") end
+    Stickers.hub_busy = true
+    local token = plugin.store.hub.token
+    local fetch = Stickers.hubFetcher(plugin)
+    require("gzreader_async").run({ hub = true }, function() return Stickers.syncFrom(fetch) end, function(ok, rev, count)
+        Stickers.hub_busy = nil
+        Stickers._installed, Stickers._packs = nil, nil -- (written by the background process: read again)
+        local st = plugin.store.hub
+        if ok ~= true or type(st) ~= "table" or st.token ~= token then
+            Log.info("stickers: the hub's packs not fetched:", tostring(rev or "unreachable"))
+            return finish(false, ok == false and rev or "unreachable")
+        end
+        st.stickers_rev = tonumber(rev) or 0
+        plugin:saveSoon()
+        Log.info("stickers: up to date with the hub,", tostring(count), "packs here")
+        finish(true)
+    end, "hub stickers")
+end
+
 --- Sticker `item` as a tap puts it down: its width and height in the
 --- drawing's units (the drawing's units are Memos' pixels: a sticker at 1x
 --- is as big as Kid Pix put it down).
@@ -541,6 +621,7 @@ function Stickers.why(err)
     if err == "no_server" then return _("Stickers come from your Memos server: sign in to Memos first (Settings → Accounts and services → Memos).") end
     if err == "no_stickers" then return _("Your Memos server has no stickers. They come with the Memos fork's Kid Pix stickers (sticker pictures from November 2026 on).") end
     if err == "unreachable" then return _("Couldn't reach your Memos server for the stickers.") end
+    if err == "hub_unreachable" then return _("Couldn't reach your hub for the sticker packs. Check the Wi-Fi and try again.") end
     if err == "packs_unreachable" then return _("Couldn't reach GZreader's sticker packs. Check the Wi-Fi and try again.") end
     if err == "not_the_file" or err == "not_a_picture" then return _("A sticker didn't arrive as it should have, so the pack wasn't kept. Try again.") end
     if err == "no_gzip" then return _("This Kindle can't unpack the stickers (no zlib).") end

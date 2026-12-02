@@ -14777,13 +14777,15 @@ print("Notes (Memos v0.31)")
             end
             local missing = {}
             for _i, p in ipairs(NP.LIST) do if not seen[p.id] then missing[#missing + 1] = p.id end end
-            check(#tabs == 4 and tabs[1].id == "paper" and tabs[2].id == "plan" and tabs[3].id == "health" and tabs[4].id == "money" and #missing == 0 and not twice,
-                "Paper's tabs: Paper, Planners, Health and Money; every paper in one group of one tab " .. table.concat(missing, ","))
+            check(#tabs == 5 and tabs[1].id == "paper" and tabs[2].id == "plan" and tabs[3].id == "health" and tabs[4].id == "money"
+                and tabs[5].id == "packs" and tabs[5].packs and tabs[5].label == "+ Packs" and #tabs[5].groups == 0 and #missing == 0 and not twice,
+                "Paper's tabs: Paper, Planners, Health, Money, then + Packs (no pack downloaded: empty); every paper in one group of one tab " .. table.concat(missing, ","))
             check(seen["weekly"] == "plan" and seen["habit"] == "health" and seen["legal"] == "paper" and seen["graph"] == "paper" and tabs[2].tint and tabs[2].edge,
                 "…the planner pages under Planners (its own colour on a colour screen), the rest under Paper")
             NP.own = function() return { { id = "own:mine", label = "Mine", path = "/x/mine.png" } } end
             local with = NP.tabs()
-            check(#with == 5 and with[5].id == "own" and with[5].groups[1].items[1].id == "own:mine", "…your own papers: a tab of their own (only when you have some)")
+            check(#with == 6 and with[5].id == "own" and with[5].groups[1].items[1].id == "own:mine" and with[6].id == "packs",
+                "…your own papers: a tab of their own (only when you have some), before + Packs")
             NP.own = kept_own
             local psrc2 = io.open(PLUGIN .. "/gzreader_drawpages.lua"):read("*a")
             local fa = psrc2:find("function Pages.tabOf(tabs, id)", 1, true)
@@ -23322,6 +23324,140 @@ print("The device hub: joining with a code, checking in, the name and the update
         package.loaded["apps/reader/readerui"], UI.scheduled, Hub.vault_timer = keep.reader, keep.sched, keep.timer
     end)()
 
+    -- the hub's sticker packs (its Stickers page): a joined device downloads the ones it wants from the hub, and those are kept as the hub has them
+    ;(function()
+        local Stickers = require("gzreader_stickers")
+        local lfs = require("libs/libkoreader-lfs")
+        -- (as a device that has just joined, with no packs)
+        os.execute("rm -rf '" .. Stickers.packDir() .. "'")
+        Stickers._installed, Stickers._packs = nil, nil
+        plugin.store.hub.stickers_rev = nil
+        local function checkIn() local r; Hub.checkin(plugin, { force = true }, function(o) r = o end); return r end
+        local function edit(where, what)
+            return portal("-H 'X-CSRF-Token: " .. csrf() .. "' -H 'Content-Type: application/json' -d '" .. what .. "' " .. SERVER .. where)
+        end
+        local function packNames()
+            local out = {}
+            for _i, c in ipairs(Stickers.packs()) do out[#out + 1] = c.name .. ":" .. #c.items end
+            return table.concat(out, ",")
+        end
+        local function fileCount()
+            local kept = 0
+            for name in lfs.dir(Stickers.packDir() .. "/files") do if name:match("%.svg$") or name:match("%.png$") then kept = kept + 1 end end
+            return kept
+        end
+        local function offered()
+            local list = Stickers.fetchPacks(Stickers.hubFetcher(plugin))
+            local out, by = {}, {}
+            for _i, p in ipairs(list and list.packs or {}) do out[#out + 1] = p.name .. ":" .. #p.items .. ":" .. (Stickers.packState(p) or "nil"); by[p.slug] = p end
+            return table.concat(out, ","), by, list
+        end
+        local syncs, real_sync = 0, Stickers.syncFrom
+        Stickers.syncFrom = function(...) syncs = syncs + 1; return real_sync(...) end
+        local okc = checkIn()
+        local state = json.decode(portal(SERVER .. "/stickers/data"))
+        check(okc and Stickers.fromHub(plugin) and syncs == 1 and #Stickers.packs() == 0 and fileCount() == 0 and plugin.store.hub.stickers_rev == state.rev,
+            "stickers: joined to a hub: a check-in downloads no pack by itself (the hub's version is noted)")
+        local on_offer, by = offered()
+        check(on_offer == "Whimsy:21:nil,Neon dream:15:nil,Planner:17:nil",
+            "stickers: + Packs on a hub's device lists the hub's packs to download (GZreader's three, which a new hub starts with): " .. on_offer)
+        local hub_fetch = Stickers.hubFetcher(plugin)
+        check(Stickers.install(hub_fetch, by["whimsy"]) and Stickers.install(hub_fetch, by["neon-dream"]) and packNames() == "Whimsy:21,Neon dream:15"
+            and fileCount() == 36 and Stickers.have(Stickers.packs()[1]) == 21 and Stickers.packs()[1].tint[1] == 0xFF,
+            "stickers: two of them downloaded from the hub: only those are on the device")
+        checkIn()
+        check(syncs == 1, "…the next check-in, nothing changed at the hub: nothing asked")
+        -- the manager edits: a pack made, an SVG and a PNG uploaded, Whimsy's order changed and a sticker removed, Neon dream removed
+        local made = json.decode(edit("/stickers/pack/add", '{"name":"Our family"}')).made
+        local sf = io.open(WORK .. "/card.svg", "wb")
+        sf:write('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50"><rect width="100" height="50" fill="#2f9e5b"/></svg>'); sf:close()
+        os.execute("python3 -I -c \"import struct,zlib,sys\nc=lambda k,d: struct.pack('>I',len(d))+k+d+struct.pack('>I',zlib.crc32(k+d)&0xFFFFFFFF)\n"
+            .. "open(sys.argv[1],'wb').write(b'\\x89PNG\\r\\n\\x1a\\n'+c(b'IHDR',struct.pack('>IIBBBBB',20,40,8,6,0,0,0))+c(b'IDAT',zlib.compress(b''.join(b'\\x00'+b'\\x10\\x20\\x30\\xff'*20 for _ in range(40))))+c(b'IEND',b''))\" '"
+            .. WORK .. "/dot.png'")
+        local function upload(file)
+            return portal("-H 'X-CSRF-Token: " .. csrf() .. "' -H 'Content-Type: application/octet-stream' --data-binary '@" .. WORK .. "/" .. file .. "' '"
+                .. SERVER .. "/stickers/upload?pack=" .. made .. "&file=" .. file .. "'")
+        end
+        upload("card.svg")
+        state = json.decode(upload("dot.png"))
+        local whimsy_ids, sun_id = {}, nil
+        for i, it in ipairs(state.packs[1].items) do
+            whimsy_ids[i] = it.id
+            if it.name == "Sun" then sun_id = it.id end
+        end
+        whimsy_ids[1], whimsy_ids[3] = whimsy_ids[3], whimsy_ids[1]
+        edit("/stickers/order", '{"pack":' .. state.packs[1].id .. ',"stickers":[' .. table.concat(whimsy_ids, ",") .. "]}")
+        edit("/stickers/remove", '{"sticker":' .. sun_id .. "}")
+        local sun_file = state.packs[1].items[2].file
+        state = json.decode(edit("/stickers/pack/remove", '{"pack":' .. state.packs[2].id .. "}"))
+        check(packNames() == "Whimsy:21,Neon dream:15" and syncs == 1, "stickers: changed at the hub: nothing here until the device checks in")
+        checkIn()
+        local packs = Stickers.packs()
+        check(syncs == 2 and packNames() == "Whimsy:20" and plugin.store.hub.stickers_rev == state.rev
+            and packs[1].items[1].name == "Cloud" and packs[1].items[2].name == "Rainbow",
+            "stickers: the next check-in: the downloaded packs are as the manager left them (Whimsy reordered, one sticker fewer; Neon dream, removed at the hub, is gone)")
+        check(fileCount() == 20 and lfs.attributes(Stickers.packDir() .. "/files/" .. sun_file, "mode") == nil,
+            "…the pictures of what was removed are gone from the device (" .. fileCount() .. " kept)")
+        on_offer, by = offered()
+        check(on_offer == "Whimsy:20:same,Planner:17:nil,Our family:2:nil",
+            "…and the hub's new pack isn't downloaded by itself: it waits in + Packs, as Planner still does (" .. on_offer .. ")")
+        check(Stickers.install(Stickers.hubFetcher(plugin), by["our-family"]) and packNames() == "Whimsy:20,Our family:2", "stickers: the new pack downloaded from + Packs")
+        local ours = Stickers.packs()[2] or { items = {} }
+        local svg_ok, png_ok = false, false
+        if ours.items[1] and ours.items[2] then
+            local fh = io.open(ours.items[1].pack_path, "rb"); svg_ok = fh ~= nil and fh:read("*a"):find("#2f9e5b", 1, true) ~= nil; if fh then fh:close() end
+            fh = io.open(ours.items[2].pack_path, "rb"); png_ok = fh ~= nil and fh:read(8) == "\137PNG\r\n\26\n"; if fh then fh:close() end
+        end
+        check(ours.slug == "gz-our-family" and ours.items[1] and ours.items[1].name == "Card" and ours.items[1].type == "svg" and ours.items[1].w == 72 and ours.items[1].h == 36
+            and ours.items[2].name == "Dot" and ours.items[2].type == "png" and ours.items[2].w == 36 and ours.items[2].h == 72 and svg_ok and png_ok,
+            "…the uploaded SVG and PNG are on the device, named from their files, sized for the page")
+        -- the packs' order at the hub is the order here; a pack removed here stays removed
+        local ids = {}
+        for _i, p in ipairs(state.packs) do table.insert(ids, 1, p.id) end
+        edit("/stickers/pack/order", '{"packs":[' .. table.concat(ids, ",") .. "]}")
+        checkIn()
+        check(packNames() == "Our family:2,Whimsy:20", "stickers: the packs reordered at the hub: the same order here")
+        Stickers.remove("whimsy")
+        edit("/stickers/pack/rename", '{"pack":' .. made .. ',"name":"Family"}')
+        checkIn()
+        check(packNames() == "Family:2" and fileCount() == 2, "stickers: a pack removed on the device isn't brought back by the hub; a rename at the hub arrives")
+        -- a picture that isn't what the hub's list says is never kept; the packs stay as they were
+        local good_fetch = Stickers.hubFetcher(plugin)
+        local wrong_ok, bad_err = Stickers.syncFrom(function(what, max)
+            if what == "index.json" then
+                return 200, '{"version":1,"rev":99,"packs":[{"slug":"our-family","name":"X","items":[{"id":"00000000000000ff","name":"a","type":"svg","w":72,"h":72}]}]}', false
+            end
+            return good_fetch("files/" .. ours.items[1].id .. ".svg", max)
+        end)
+        check(wrong_ok == false and bad_err == "not_the_file" and packNames() == "Family:2",
+            "stickers: a list naming a picture that isn't the one that comes: nothing of it kept, the packs as before")
+        -- the hub not reached: the packs stay, and it's tried again at the next check-in
+        local hst = plugin.store.hub
+        local real_server = hst.server
+        hst.stickers_rev = 0
+        hst.server = "http://127.0.0.1:1"
+        local told_ok, told_err
+        Stickers.syncHub(plugin, function(o, why_not) told_ok, told_err = o, why_not end)
+        hst.server = real_server
+        check(told_ok == false and told_err == "unreachable" and hst.stickers_rev == 0 and packNames() == "Family:2",
+            "stickers: the hub not reached: the packs here stay; the version isn't taken as seen")
+        checkIn()
+        state = json.decode(portal(SERVER .. "/stickers/data"))
+        check(hst.stickers_rev == state.rev, "…and the next check-in asks again")
+        -- the window on a hub's device: + Packs is the hub's list, downloaded the same way
+        local gsrc = io.open(PLUGIN .. "/gzreader_stickergrid.lua"):read("*a")
+        check(gsrc:find('if Stickers.fromHub(self.plugin) then return Stickers.hubFetcher(self.plugin) end', 1, true) ~= nil
+            and gsrc:find("Check now", 1, true) == nil
+            and gsrc:find('return _("Your hub\'s sticker packs, to download and keep on this Kindle")', 1, true) ~= nil,
+            "the Stickers window on a hub's device: + Packs lists the hub's packs with Download, Update and Remove")
+        local dl = hubLog()
+        check(dl:find("stickers: up to date with the hub, 1 packs here", 1, true) ~= nil and not dl:find(hst.token, 1, true) and not dl:find("Our family", 1, true),
+            "the device's log says the packs are up to date with the hub: no token, no pack names")
+        Stickers.syncFrom = real_sync
+        os.execute("rm -rf '" .. Stickers.packDir() .. "'")
+        Stickers._installed, Stickers._packs = nil, nil
+    end)()
+
     -- taken out at the hub: the device notices and forgets it
     act(hs.id, "remove")
     Hub.checkin(plugin, { force = true }, function(o, w) done, why = o, w end)
@@ -26261,6 +26397,107 @@ print("Stickers in drawings (gzreader_stickers.lua): the Memos fork's Kid Pix st
         "the picker: + Packs lists the packs with Download (Update, Remove); with nothing to show the window opens there")
     os.execute("kill $(cat " .. WORK .. "/stksite.pid) 2>/dev/null")
     Stickers.site = site_was
+    -- paper packs: more pages, downloaded from the Paper window's "+ Packs" tab (docs/papers, made by tools/gzreader/make_paper_packs.py)
+    ;(function()
+        local PaperPacks = require("gzreader_paperpacks")
+        local PackStore = require("gzreader_packs")
+        local NP = require("gzreader_notepaper")
+        local store = PaperPacks.store
+        os.execute("rm -rf '" .. store:dir() .. "'")
+        store:forget()
+        local function fromDisk(rel, max)
+            local fh = io.open(REPO .. "/docs/papers/" .. rel, "rb")
+            if not fh then return 404, "", false end
+            local bytes = fh:read("*a")
+            fh:close()
+            return 200, bytes, #bytes > max
+        end
+        check(lfs.attributes(PLUGIN .. "/notepaper/isometric.png", "mode") == nil and #PaperPacks.groups() == 0 and NP.get("pack:28a146d9520abb95") == nil,
+            "paper packs: none ships with GZreader, none downloaded yet")
+        check(store:site() == "https://9retirement6irk.github.io/GZreader/papers", "paper packs: they come from GZreader's site")
+        local Upd2 = require("gzreader_update")
+        local cv2 = Upd2.currentVersion
+        Upd2.currentVersion = function() return "2026.11.30-beta.abc1234" end
+        check(store:site():find("/GZreader/beta/docs/papers", 1, true) ~= nil, "…a test build: from the test builds' branch")
+        Upd2.currentVersion = cv2
+        local plist, perr = store:fetchList(function() return nil, "", false end)
+        check(plist == nil and perr == "unreachable" and PaperPacks.why("unreachable"):find("paper packs", 1, true) ~= nil, "paper packs: the site not reached: said so")
+        plist = store:fetchList(fromDisk)
+        local pnames, all_png, tiles = {}, true, 0
+        for _i, p in ipairs(plist and plist.packs or {}) do
+            pnames[#pnames + 1] = p.slug .. ":" .. #p.items
+            for _k, it in ipairs(p.items) do
+                all_png = all_png and it.type == "png" and it.w == 1113 and it.h == 1440
+                if it.tile then tiles = tiles + 1 end
+            end
+        end
+        check(table.concat(pnames, ",") == "grids:7,music:6,games:5,work:6,school:5" and all_png and tiles == 29 and store:state(plist.packs[1]) == nil,
+            "paper packs: the packs to download: Grids and guides 7, Music 6, Paper games 5, Work 6, School 5; each page a letter page with its tile (" .. table.concat(pnames, ",") .. ")")
+        local grids, music = plist.packs[1], plist.packs[2]
+        local okg, errg = store:install(fromDisk, grids)
+        local groups = PaperPacks.groups()
+        local first = groups[1] and groups[1].items[1]
+        local w1, h1 = NP.pngSize(first and first.path or "")
+        local tw, th = NP.pngSize(first and first.tile or "")
+        check(okg and errg == nil and #groups == 1 and groups[1].label == "Grids and guides" and #groups[1].items == 7 and first.id == "pack:" .. grids.items[1].id
+            and first.label == "Isometric grid" and w1 == 1113 and h1 == 1440 and tw == 200 and th == 200 and store:state(grids) == "same",
+            "paper packs: Grids and guides downloaded: its 7 pages and their tiles kept on the Kindle")
+        local got = NP.get(first.id)
+        local every = NP.all()
+        local tabs = NP.tabs()
+        local last = tabs[#tabs]
+        check(got == first and NP.path(got) == first.path and every[#every].id == groups[1].items[7].id and last.id == "packs" and #last.groups == 1
+            and last.groups[1].items[2].label == "Isometric dots",
+            "…its pages are papers like the others: among all the papers, a group of the + Packs tab")
+        local scene = NP.scene(first.id)
+        local el = scene.elements[1]
+        check(el and el.locked == true and el.width == 1113 and el.height == 1440 and NP.idOf(scene, el) == first.id and NP.background(scene) == el,
+            "…a new page on one: the paper under everything, as Memos keeps a background; known again as that paper")
+        store:forget()
+        PaperPacks._groups = nil
+        check(#PaperPacks.groups() == 1 and #PaperPacks.papers() == 7, "…still there when GZreader starts again")
+        -- a page is kept only when it's the file the list names
+        local function fake(bytes, status) return function() return status or 200, bytes, false end end
+        local odd_pack = { slug = "odd", name = "Odd", items = { { id = "00000000000000aa", name = "x", type = "png", w = 1113, h = 1440 } } }
+        local o1, x1 = store:install(fake("\137PNG\r\n\26\nnot the one"), odd_pack)
+        local o2, x2 = store:install(fake("<html>no</html>"), odd_pack)
+        local o3, x3 = store:install(fake("", 404), odd_pack)
+        local left = 0
+        for name in lfs.dir(store:dir() .. "/files") do if name:match("^0000") or name:match("%.part$") then left = left + 1 end end
+        check(not o1 and x1 == "not_the_file" and not o2 and x2 == "not_a_picture" and not o3 and x3 == "http_404" and left == 0 and #store:installed().packs == 1,
+            "paper packs: a page that isn't the one the list names, isn't a picture, or doesn't come: the pack isn't kept, nothing of it left")
+        local plist2 = store:parse({ version = 1, packs = {
+            { slug = "ok", name = "OK", tint = "#12AB34", edge = "red", items = { { id = "0123456789abcdef", name = "a", type = "png", w = 10, h = 20, tile = "0123456789abcde0" },
+                { id = "../../etc/passwd", name = "b", type = "png", w = 1, h = 1 }, { id = "0123456789abcdee", name = "c", type = "svg", w = 1, h = 1 },
+                { id = "0123456789abcded", name = "e", type = "png", w = 5000, h = 1 }, { id = "0123456789abcdec", name = "f", type = "png", w = 9, h = 9, tile = "../x" } } },
+            { slug = "../up", name = "Up", items = {} }, { slug = "ok", name = "Again", items = {} } } })
+        check(plist2 and #plist2.packs == 1 and #plist2.packs[1].items == 2 and plist2.packs[1].items[1].tile == "0123456789abcde0" and plist2.packs[1].items[2].tile == nil
+            and plist2.packs[1].edge == nil and store:parse({ version = 2, packs = {} }) == nil and PackStore.looksLike("jpg", "\255\216\255\224") and not PackStore.looksLike("png", "<svg>"),
+            "paper packs: a list checked: only 16-hex ids and PNG pages no bigger than a page, no strange folder names, a pack once")
+        -- a second pack, one brought up to date, one taken off
+        check(store:install(fromDisk, music) and #PaperPacks.groups() == 2 and PaperPacks.groups()[2].label == "Music", "paper packs: Music downloaded too: after Grids and guides")
+        local newer_grids = { slug = "grids", name = "Grids and guides", tint = grids.tint, edge = grids.edge, items = { grids.items[3], grids.items[1] } }
+        check(store:state(newer_grids) == "changed" and store:install(fromDisk, newer_grids) and store:state(newer_grids) == "same" and #PaperPacks.groups()[1].items == 2
+            and PaperPacks.groups()[1].items[1].label == "Hexagons" and lfs.attributes(store:fileOf(grids.items[2]), "mode") == nil
+            and lfs.attributes(store:tileOf(grids.items[2]), "mode") == nil,
+            "paper packs: a pack that changed at the site: Update takes its pages and their order, in its old place; pages it dropped go (tiles too)")
+        store:remove("grids")
+        local pages_left = 0
+        for name in lfs.dir(store:dir() .. "/files") do if name:match("%.png$") then pages_left = pages_left + 1 end end
+        check(#PaperPacks.groups() == 1 and PaperPacks.groups()[1].slug == "music" and pages_left == 12 and NP.get(first.id) == nil
+            and NP.background(scene) == el,
+            "paper packs: a pack taken off: its pages gone from the window, the other pack's kept; a page drawn on one keeps its paper (it's in the drawing)")
+        -- the window
+        local dsrc = io.open(PLUGIN .. "/gzreader_drawpages.lua"):read("*a")
+        check(dsrc:find("local manage = tab.packs and (self.group == PaperPacks.MANAGE or #tab.groups == 0) or false", 1, true) ~= nil
+            and dsrc:find('{ _("Get packs"), function() self:setGroup(PaperPacks.MANAGE) end, chosen = manage, background = tint },', 1, true) ~= nil
+            and dsrc:find("local ok, err = PP.store:install(PP.fetcher(self.plugin), pack)", 1, true) ~= nil
+            and dsrc:find("function PaperList:removePack(pack)", 1, true) ~= nil,
+            "the Paper window's + Packs tab: the downloaded packs' pages, and Get packs (each pack with Download, or Update and Remove)")
+        os.execute("rm -rf '" .. store:dir() .. "'")
+        store:forget()
+        PaperPacks._groups = nil
+    end)()
     local gsrc = io.open(PLUGIN .. "/gzreader_stickergrid.lua"):read("*a")
     check(gsrc:find("local win = Pages.popupRect(full_w, full_h)", 1, true) ~= nil
         and gsrc:find('function Grid:paintTo(bb, x, y) return require("gzreader_drawpages").PaperList.paintTo(self, bb, x, y) end', 1, true) ~= nil

@@ -31,7 +31,7 @@ from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
-from . import auth, backups, dbbackup, games, pages, paper
+from . import auth, backups, dbbackup, games, pages, paper, stickers
 from .config import Config
 from .db import Database
 
@@ -155,6 +155,7 @@ class Hub:
         self.logins = auth.Attempts(limit=5, wait=60)
         self.codes = auth.Attempts(limit=10, wait=60)
         self.games = games.Games(self.db)
+        self.stickers = stickers.Library(self.db)
         self.backups = backups.Backups(self.db, self.config)
         self.dbbackups = dbbackup.DbBackups(self.db, self.config, lambda line: self.log(line))
         paper.scrub(self.db)
@@ -212,7 +213,7 @@ class RequestHandler(BaseHTTPRequestHandler):
     def finish_log(self, status):
         self.hub.log("%s %s %d" % (self.command, self.route, status))
 
-    def reply(self, status, body=b"", ctype="text/html; charset=utf-8", headers=None, scripted=False, cache=None):
+    def reply(self, status, body=b"", ctype="text/html; charset=utf-8", headers=None, scripted=False, cache=None, pictures=False):
         if isinstance(body, str):
             body = body.encode()
         self.send_response(status)
@@ -225,7 +226,9 @@ class RequestHandler(BaseHTTPRequestHandler):
         # (only a manager's Users page runs a script: the hub's own file, talking to the hub and to plex.tv for Plex's sign-in)
         self.send_header("Content-Security-Policy",
                          "default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
-                         + ("; script-src 'self'; connect-src 'self' https://plex.tv" if scripted else ""))
+                         + ("; script-src 'self'; connect-src 'self' https://plex.tv" if scripted else "")
+                         # (the Stickers page shows the hub's own sticker pictures)
+                         + ("; img-src 'self'" if pictures else ""))
         for name, value in headers or []:
             self.send_header(name, value)
         signed = getattr(self, "signed", None)
@@ -390,6 +393,8 @@ class RequestHandler(BaseHTTPRequestHandler):
             return self.redirect("/" if user["is_admin"] else "/users/%d?s=%s" % (user["id"], "paper" if path == "/paper" else "kindles"))
         if path.startswith("/credentials") or path == "/static/vault.js":
             return self.credentials(path, get, user, session)
+        if path.startswith("/stickers") or path == "/static/stickers.js":
+            return self.stickers_portal(path, get, user, session)
         match = re.fullmatch(r"/hub/backups/([A-Za-z0-9._-]+)", path)
         if match and get and user["is_admin"]:
             return self.hub_backup_download(user, match.group(1))
@@ -996,6 +1001,97 @@ class RequestHandler(BaseHTTPRequestHandler):
             return self.json(200, {})
         return self.json(404, {"error": "not_found"})
 
+    # ------------------------------------------------------------ stickers (managers, from the Stickers page's script)
+    def stickers_portal(self, path, get, user, session):
+        """The Stickers page and what its script asks for (gzhub/stickers.py). Every change answers with the library as it is now."""
+        config, library = self.hub.config, self.hub.stickers
+        if not user["is_admin"]:
+            return self.reply(404, pages.message(config, "Not found", "There's nothing at this address.", user, session["csrf"]))
+        if get:
+            if path == "/stickers":
+                return self.reply(200, pages.stickers_page(config, user, session["csrf"]), scripted=True, pictures=True)
+            if path == "/static/stickers.js":
+                with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", "stickers.js"), "rb") as handle:
+                    return self.reply(200, handle.read(), "text/javascript; charset=utf-8")
+            if path == "/stickers/data":
+                return self.json(200, library.state())
+            match = re.fullmatch(r"/stickers/file/([0-9a-f]{16}\.(?:svg|png))", path)
+            found = library.file(match.group(1)) if match else None
+            if found:
+                # (named by what's in it: it never changes. The reply's policy lets nothing inside an SVG run or load.)
+                return self.reply(200, found[0], found[1], cache="private, max-age=31536000, immutable")
+            return self.json(404, {"error": "not_found"})
+        upload = path == "/stickers/upload"
+        if upload:
+            # A file somewhat too big is read and thrown away, so the browser gets the answer that says so
+            # (an answer sent while it is still uploading is lost to it). Far too big: the connection is closed.
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                length = 0
+            if MAX_BODY < length <= 16 * MAX_BODY:
+                while length > 0:
+                    chunk = self.rfile.read(min(65536, length))
+                    if not chunk:
+                        break
+                    length -= len(chunk)
+                data = None
+            else:
+                data = self.read_body()
+        else:
+            data = self.body_json()
+        if not secrets.compare_digest(self.headers.get("X-CSRF-Token") or "", session["csrf"]):
+            return self.json(403, {"error": "out_of_date"})
+        if data is None:
+            return self.json(413 if upload else 400, {"error": "refused", "why": "That file is too big for a sticker (1 MB at most)."} if upload else {"error": "bad_request"})
+
+        def number(value):
+            return value if isinstance(value, int) and not isinstance(value, bool) else (int(value) if isinstance(value, str) and value.isdigit() else None)
+
+        try:
+            if upload:
+                name = stickers.clean(self.query.get("name")) or stickers.name_from_file(self.query.get("file"))
+                library.add_sticker(number(self.query.get("pack")), name, data)
+                self.hub.log("stickers: a sticker was added")
+            elif path == "/stickers/pack/add":
+                made = library.add_pack(data.get("name"))
+                self.hub.log("stickers: a pack was made")
+                return self.json(200, dict(library.state(), made=made))
+            elif path == "/stickers/pack/rename":
+                library.rename_pack(number(data.get("pack")), data.get("name"))
+            elif path == "/stickers/pack/remove":
+                library.remove_pack(number(data.get("pack")))
+                self.hub.log("stickers: a pack was removed")
+            elif path == "/stickers/pack/order":
+                library.order_packs(data.get("packs"))
+            elif path == "/stickers/order":
+                library.order_stickers(number(data.get("pack")), data.get("stickers"))
+            elif path == "/stickers/rename":
+                library.rename_sticker(number(data.get("sticker")), data.get("name"))
+            elif path == "/stickers/remove":
+                library.remove_sticker(number(data.get("sticker")))
+                self.hub.log("stickers: a sticker was removed")
+            elif path == "/stickers/move":
+                library.move_sticker(number(data.get("sticker")), number(data.get("pack")))
+            elif path == "/stickers/restore":
+                self.hub.log("stickers: GZreader's packs put back (%d)" % library.restore())
+            else:
+                return self.json(404, {"error": "not_found"})
+        except stickers.Refused as err:
+            return self.json(400, {"error": "refused", "why": str(err.args[0]) if err.args else "That can't be done."})
+        return self.json(200, library.state())
+
+    def api_stickers(self, path):
+        """A device reads the hub's sticker packs, shaped as GZreader's site serves its own (gzhub/stickers.py)."""
+        library = self.hub.stickers
+        if path == "/api/v1/stickers/index.json":
+            return self.json(200, library.index())
+        match = re.fullmatch(r"/api/v1/stickers/files/([0-9a-f]{16}\.(?:svg|png))", path)
+        found = library.file(match.group(1)) if match else None
+        if not found:
+            return self.json(404, {"error": "not_found"})
+        return self.reply(200, found[0], found[1])
+
     def vault_passkey(self, path, data, user):
         """A manager's passkeys that unlock the vault. The browser seals the passphrase's key under what the passkey's PRF
         gives (WebAuthn's prf extension, from the passkey's own device): the hub keeps the passkey's id, the PRF's salt
@@ -1060,6 +1156,8 @@ class RequestHandler(BaseHTTPRequestHandler):
             dev = self.bearer_device(path)
             if not dev:
                 return self.json(401, {"error": "unknown_device"})
+            if path.startswith("/api/v1/stickers/"):
+                return self.api_stickers(path)
             if path.startswith("/api/v1/backups"):
                 return self.api_backups(dev, path, True, {})
             return self.api_games(dev, path, True, {})
@@ -1348,6 +1446,8 @@ class RequestHandler(BaseHTTPRequestHandler):
         if isinstance(data.get("game_stats"), dict):
             self.hub.games.put_stats(dev["user_id"], data["game_stats"])
         answer["games"] = self.hub.games.summary(dev["user_id"])
+        # (the hub's sticker packs: a device fetches them when this number isn't the one it has)
+        answer["stickers"] = {"rev": self.hub.stickers.rev()}
         shared = self.state_checkin(dev, data)
         if shared is not None:
             answer["state"] = shared

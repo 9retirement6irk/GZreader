@@ -7,7 +7,9 @@ fork's stickers (upstream Memos doesn't): its category's name opens the list of
 categories, and a category's pictures are fetched the first time it's opened,
 then kept. The last tab, "+ Packs", lists GZreader's packs to download
 (Whimsy, Neon dream, Planner) or take off again; with no pack yet the window
-opens there. A tap on a sticker picks it (the window closes); a tap outside,
+opens there. On a Kindle joined to a device hub "+ Packs" lists the hub's packs
+(edited on its Stickers page) in the site's place, to download the same way;
+the ones downloaded are kept as the hub has them by themselves. A tap on a sticker picks it (the window closes); a tap outside,
 or Cancel, closes it.
 
     StickerGrid.show(plugin, { on_pick = function(item, cat) end })
@@ -240,11 +242,18 @@ end
 
 ---------------------------------------------------------------- "+ Packs": packs to download
 
---- How this Kindle fetches packs (gzreader_stickers.lua: fetch(path, max)).
-function Grid:fetcher() return Stickers.siteFetcher() end
+--- How this Kindle fetches packs (gzreader_stickers.lua: fetch(path, max)):
+--- from its hub when it's joined to one, else from GZreader's site.
+function Grid:fetcher()
+    if Stickers.fromHub(self.plugin) then return Stickers.hubFetcher(self.plugin) end
+    return Stickers.siteFetcher()
+end
 
 --- The line under "Stickers" on the "+ Packs" tab.
-function Grid:moreHint() return _("Sticker packs to download and keep on this Kindle") end
+function Grid:moreHint()
+    if Stickers.fromHub(self.plugin) then return _("Your hub's sticker packs, to download and keep on this Kindle") end
+    return _("Sticker packs to download and keep on this Kindle")
+end
 
 --- The "+ Packs" tab's rows, into `list`: each pack there is, with Download, or Update and Remove.
 function Grid:moreRows(list, w)
@@ -301,6 +310,8 @@ function Grid:moreRows(list, w)
         list[#list + 1] = HorizontalGroup:new{ HorizontalSpan:new{ width = S(4) }, button(_("Try again"), function() self:openMore(true) end) }
     elseif self.catalogue and #self.catalogue.packs == 0 and #self.more_rows == 0 then
         note(_("No sticker packs to download yet."))
+    elseif self.catalogue and Stickers.fromHub(self.plugin) then
+        note(_("These are your hub's packs. The ones you download are kept as the hub has them."))
     end
 end
 
@@ -311,7 +322,8 @@ function Grid:openMore(again)
     self:rebuild()
     local function done(list, err)
         self.more_busy = nil
-        self.catalogue, self.more_err = list or self.catalogue, (not list) and (err == "unreachable" and "packs_unreachable" or err or "?") or nil
+        local unreachable = Stickers.fromHub(self.plugin) and "hub_unreachable" or "packs_unreachable"
+        self.catalogue, self.more_err = list or self.catalogue, (not list) and (err == "unreachable" and unreachable or err or "?") or nil
         if not list then Log.warn("stickers: the packs to download:", tostring(err)) end
         if UIManager:isWidgetShown(self) and self.tab == Grid.MORE then self:rebuild() end
     end
@@ -330,7 +342,8 @@ function Grid:downloadPack(pack)
         local ok, err = Stickers.install(self:fetcher(), pack)
         UIManager:close(busy)
         if not ok then
-            return UIManager:show(InfoMessage:new{ text = Stickers.why(err == "unreachable" and "packs_unreachable" or err), timeout = 5 })
+            local unreachable = Stickers.fromHub(self.plugin) and "hub_unreachable" or "packs_unreachable"
+            return UIManager:show(InfoMessage:new{ text = Stickers.why(err == "unreachable" and unreachable or err), timeout = 5 })
         end
         self.all_tabs, self.tab, self.cat = nil, "gz-" .. pack.slug, nil
         if G_reader_settings then G_reader_settings:saveSetting("gzreader_drawing_sticker_category", self.tab) end

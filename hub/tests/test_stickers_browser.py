@@ -1,0 +1,237 @@
+#!/usr/bin/env python3
+"""The hub's Stickers page in a real browser (Chromium, through Playwright).
+
+The page is its script: the Kindle's sticker window to edit, a tab a pack.
+A manager sees GZreader's packs, drags a sticker to another place with the
+mouse, makes a pack, uploads an SVG and a PNG into it, renames, moves a
+sticker to another pack by dropping it on its tab, drags a tab, removes a
+sticker and a pack and puts GZreader's packs back. Each step is checked on
+the page and in what a device is then served.
+
+    python3 hub/tests/test_stickers_browser.py      (needs: pip install playwright; playwright install chromium)
+    python3 hub/tests/test_stickers_browser.py --shots <folder>     also saves pictures of the page
+"""
+import json
+import os
+import re
+import struct
+import sys
+import tempfile
+import zlib
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+
+try:
+    from playwright.sync_api import sync_playwright
+except ImportError:
+    print("stickers browser test: skipped (Playwright isn't installed)")
+    sys.exit(0)
+
+from test_hub import Client, start_hub  # noqa: E402
+
+passed = failed = 0
+SHOTS = sys.argv[sys.argv.index("--shots") + 1] if "--shots" in sys.argv else None
+
+
+def check(ok, what):
+    global passed, failed
+    if ok:
+        passed += 1
+    else:
+        failed += 1
+        print("  FAIL " + what)
+
+
+def png(width, height, rgba=(240, 120, 40, 255)):
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+    rows = b"".join(b"\x00" + bytes(rgba) * width for _ in range(height))
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
+
+
+SVG = b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50"><rect width="100" height="50" rx="8" fill="#2f9e5b"/></svg>'
+BAD_SVG = b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><script>alert(1)</script></svg>'
+
+
+def main():
+    tmp = tempfile.TemporaryDirectory()
+    hub, server, log = start_hub(tmp.name)
+    port = server.server_address[1]
+    base = "http://127.0.0.1:%d" % port
+    web = Client(port)
+    web.post("/setup", {"username": "will", "password": "a long password", "password2": "a long password"})
+    _s, text, _h = web.post("/devices/add", {"csrf": web.csrf()})
+    code = re.search(r'class="code">([A-Z0-9-]+)<', text).group(1)
+    _s, joined = Client(port).api("/api/v1/enrol", {"code": code, "name": "Kitchen Kindle", "model": "Kindle Scribe", "version": "1"})
+
+    def served():
+        """The library as a device is served it: { pack name: [sticker names] } in order, and its rev."""
+        _s, text, _h = Client(port).request("GET", "/api/v1/stickers/index.json", headers={"Authorization": "Bearer " + joined["token"]})
+        index = json.loads(text)
+        return [(pack["name"], [item["name"] for item in pack["items"]]) for pack in index["packs"]], index["rev"], index
+
+    with sync_playwright() as play:
+        browser = play.chromium.launch()
+        context = browser.new_context(viewport={"width": 1100, "height": 900})
+        context.add_cookies([{"name": "gzhub_session", "value": web.cookie, "url": base}])
+        page = context.new_page()
+        problems = []
+        page.on("console", lambda msg: problems.append(msg.text) if msg.type == "error" else None)
+        page.on("pageerror", lambda err: problems.append(str(err)))
+        answers = []
+        page.on("dialog", lambda dialog: dialog.accept(answers.pop(0)) if dialog.type == "prompt" else dialog.accept())
+
+        def shot(name):
+            if SHOTS:
+                os.makedirs(SHOTS, exist_ok=True)
+                page.screenshot(path=os.path.join(SHOTS, name + ".png"), full_page=True)
+
+        def says(words):
+            try:
+                page.wait_for_function("(w) => { const n = document.querySelector('#stickers .say'); return !!n && n.textContent.includes(w); }", arg=words, timeout=15000)
+            except Exception:
+                print("  (waited for %r; the page says %r; its errors: %r)" % (words, page.inner_text("#stickers"), problems))
+                raise
+
+        def names():
+            return page.eval_on_selector_all("#stickers .cell .name", "els => els.map(e => e.textContent)")
+
+        def tabs():
+            return page.eval_on_selector_all("#stickers .tabx", "els => els.map(e => e.textContent)")
+
+        def drag(source, target, where="left"):
+            """A mouse drag from the middle of `source` to the left or right part of `target`."""
+            a, b = page.locator(source).bounding_box(), page.locator(target).bounding_box()
+            page.mouse.move(a["x"] + a["width"] / 2, a["y"] + a["height"] / 2)
+            page.mouse.down()
+            x = b["x"] + b["width"] * (0.25 if where == "left" else 0.75)
+            page.mouse.move(x - 4, b["y"] + b["height"] / 2, steps=6)
+            page.mouse.move(x, b["y"] + b["height"] / 2, steps=3)
+            page.mouse.up()
+
+        page.goto(base + "/stickers")
+        page.wait_for_selector("#stickers .cell")
+        packs, rev0, index = served()
+        check(tabs() == ["Whimsy", "Neon dream", "Planner", "Kid Pix", "+ New pack"] and len(names()) == 21 and names()[:3] == ["Rainbow", "Sun", "Cloud"]
+              and page.inner_text("#stickers h1") == "Stickers" and page.locator("header .tab.on").inner_text().strip() == "Stickers",
+              "the page: the Kindle's sticker window, a tab a pack (GZreader's three), Kid Pix, + New pack; Whimsy's 21 stickers")
+        check([(name, len(items)) for name, items in packs] == [("Whimsy", 21), ("Neon dream", 15), ("Planner", 17)],
+              "…and a device is served the same packs")
+        try:
+            page.wait_for_function("() => Array.from(document.querySelectorAll('#stickers .cell img')).slice(0, 6).every(i => i.complete && i.naturalWidth > 0)", timeout=20000)
+            loaded = True
+        except Exception:
+            loaded = False
+        check(loaded, "the stickers' pictures show (the hub's own files)")
+        shot("1-whimsy")
+
+        # drag with the mouse: the third sticker to the front; the first behind the fourth
+        drag("#stickers .cell:nth-child(3)", "#stickers .cell:nth-child(1)", "left")
+        says("Order saved")
+        check(names()[:4] == ["Cloud", "Rainbow", "Sun", "Star"], "a sticker dragged with the mouse onto the first one's left half: it's first now %r" % names()[:4])
+        drag("#stickers .cell:nth-child(1)", "#stickers .cell:nth-child(4)", "right")
+        page.wait_for_function("() => document.querySelector('#stickers .cell .name').textContent === 'Rainbow'")
+        check(names()[:5] == ["Rainbow", "Sun", "Star", "Cloud", "Heart"], "…and dragged onto the fourth one's right half: it goes after it %r" % names()[:5])
+        packs, rev1, _i = served()
+        check(packs[0][1][:5] == ["Rainbow", "Sun", "Star", "Cloud", "Heart"] and rev1 > rev0, "the new order is what a device is served, and the library's number went up")
+
+        # a new pack, with an SVG and a PNG uploaded into it
+        answers.append("  Our family  ")
+        page.click("#stickers .tabx.new")
+        says("Pack made")
+        check(tabs()[:4] == ["Whimsy", "Neon dream", "Planner", "Our family"] and page.inner_text("#stickers .tabx.on") == "Our family" and names() == [],
+              "+ New pack asks its name: a new tab after the others, shown, empty")
+        page.set_input_files("#stk-files", [{"name": "green_card.svg", "mimeType": "image/svg+xml", "buffer": SVG},
+                                            {"name": "orange-dot.png", "mimeType": "image/png", "buffer": png(40, 80)},
+                                            {"name": "sneaky.svg", "mimeType": "image/svg+xml", "buffer": BAD_SVG},
+                                            {"name": "notes.txt", "mimeType": "text/plain", "buffer": b"hello"},
+                                            {"name": "huge.png", "mimeType": "image/png", "buffer": png(700, 700) + b"\x00" * (1024 * 1024)}])
+        says("2 stickers added")
+        said = page.inner_text("#stickers .say")
+        check(names() == ["Green card", "Orange dot"] and "sneaky.svg" in said and "scripts" in said and "notes.txt" in said and "SVG or PNG" in said
+              and "huge.png: That file is too big" in said,
+              "an SVG and a PNG uploaded: both in the pack, named from their files; an SVG with a script, a text file and a file over 1 MB refused, and said why")
+        packs, _r, index = served()
+        ours = index["packs"][3]
+        check(ours["slug"] == "our-family" and [(i["type"], i["w"], i["h"]) for i in ours["items"]] == [("svg", 72, 36), ("png", 36, 72)],
+              "…served to devices with their kind and their size on the page (the longer side 72)")
+        _s, body, headers = Client(port).request("GET", "/api/v1/stickers/files/%s.svg" % ours["items"][0]["id"], headers={"Authorization": "Bearer " + joined["token"]})
+        check(body.encode() == SVG, "…and the file a device fetches is the file that was uploaded")
+        try:
+            page.wait_for_function("() => Array.from(document.querySelectorAll('#stickers .cell img')).every(i => i.complete && i.naturalWidth > 0)", timeout=10000)
+            shown = True
+        except Exception:
+            shown = False
+        check(shown, "…and both show on the page")
+        shot("2-own-pack")
+
+        # rename a sticker (a click on its name) and the pack
+        answers.append("Thumbs up")
+        page.click("#stickers .cell:nth-child(1) .name")
+        page.wait_for_function("() => document.querySelector('#stickers .cell .name').textContent === 'Thumbs up'")
+        answers.append("Family")
+        page.click("text=Rename pack")
+        page.wait_for_function("() => document.querySelector('#stickers .tabx.on').textContent === 'Family'")
+        check(names() == ["Thumbs up", "Orange dot"] and served()[0][3] == ("Family", ["Thumbs up", "Orange dot"]), "a sticker and the pack renamed")
+
+        # a sticker dropped on another pack's tab moves there; a tab dragged changes the packs' order
+        page.click("#stickers .tabx[data-pack='1']")
+        page.wait_for_selector("#stickers .cell")
+        drag("#stickers .cell:nth-child(2)", "#stickers .tabx:nth-child(4)", "left")
+        says("Moved to Family")
+        packs = served()[0]
+        check(packs[3] == ("Family", ["Thumbs up", "Orange dot", "Sun"]) and len(packs[0][1]) == 20 and "Sun" not in names(),
+              "a sticker dragged onto another pack's tab: moved into that pack (at its end)")
+        drag("#stickers .tabx:nth-child(4)", "#stickers .tabx:nth-child(1)", "left")
+        says("Order saved")
+        check(tabs()[:4] == ["Family", "Whimsy", "Neon dream", "Planner"] and [name for name, _i in served()[0]] == ["Family", "Whimsy", "Neon dream", "Planner"],
+              "a tab dragged onto the first: the packs' order changes, for devices too")
+
+        # remove a sticker (its cross), a pack; Kid Pix can't be changed; GZreader's packs put back
+        page.click("#stickers .tabx:nth-child(1)")
+        page.wait_for_selector("#stickers .cell")
+        page.hover("#stickers .cell:nth-child(2)")
+        page.click("#stickers .cell:nth-child(2) .x")
+        says("removed")
+        check(names() == ["Thumbs up", "Sun"], "a sticker's cross removes it")
+        page.click("#stickers .tabx.locked")
+        check("Memos" in page.inner_text("#stickers .sheet") and page.locator("#stickers .cell").count() == 0 and page.locator("#stickers .bar").count() == 0
+              and page.locator("#stickers .tabx.locked").get_attribute("draggable") is None,
+              "Kid Pix: a tab that says its stickers come from Memos; nothing to upload, rename, remove or drag")
+        shot("3-kidpix")
+        page.click("#stickers .tabx[data-pack='3']")
+        page.wait_for_selector("#stickers .cell")
+        page.click("text=Remove pack")
+        says("Pack removed")
+        check("Planner" not in tabs() and "Planner" in page.inner_text("#stickers .foot") and [name for name, _i in served()[0]] == ["Family", "Whimsy", "Neon dream"],
+              "a pack of GZreader's removed (after asking): gone for devices; the page offers to put it back")
+        page.click("text=Put GZreader's packs back")
+        says("Put back")
+        packs = served()[0]
+        check(packs[3][0] == "Planner" and len(packs[3][1]) == 17 and len(packs[1][1]) == 20 and page.locator("#stickers .foot").count() == 0,
+              "Put GZreader's packs back: Planner is there again as it comes; the edited Whimsy is left as it is")
+        shot("4-after")
+        # (what the browser itself reports: the two refused uploads' 400s, and pictures of a pack removed while they loaded)
+        others = [line for line in problems if "Failed to load resource" not in line]
+        check(others == [], "no script errors on the page %r" % others)
+
+        # nothing in an uploaded picture can run: the file's own policy, and the page's
+        response = page.request.get(base + "/stickers/file/%s.svg" % ours["items"][0]["id"])
+        policy = response.headers.get("content-security-policy", "")
+        check(response.status == 200 and response.headers["content-type"] == "image/svg+xml" and "default-src 'none'" in policy and "script-src" not in policy
+              and response.headers.get("x-content-type-options") == "nosniff",
+              "a sticker's file is served as a picture, with a policy that lets nothing in it run")
+        browser.close()
+
+    logged = "\n".join(log)
+    check("stickers: a sticker was added" in logged and "green_card" not in logged and "Thumbs" not in logged and "Family" not in logged,
+          "the hub's log says a sticker was added, with no file, sticker or pack names")
+    server.shutdown()
+    tmp.cleanup()
+    print("stickers browser test: %d passed, %d failed" % (passed, failed))
+    sys.exit(1 if failed else 0)
+
+
+if __name__ == "__main__":
+    main()

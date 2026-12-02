@@ -322,7 +322,8 @@ function Hub.request(method, server, path, body, who, timeout)
         end
     end
     local ok, data = pcall(require("gzreader_json").decode, type(text) == "string" and text ~= "" and text or "{}")
-    return code, ok and type(data) == "table" and data or {}
+    -- (third: the answer as it came, for one that isn't JSON: a sticker's picture)
+    return code, ok and type(data) == "table" and data or {}, text
 end
 
 local function post(server, path, body, who)
@@ -602,6 +603,11 @@ function Hub.apply(plugin, answer, sent)
         end
     end
     plugin:saveSoon()
+    -- the hub's sticker packs (its Stickers page): another version than this device has? Fetched in the background.
+    local sk = type(answer) == "table" and type(answer.stickers) == "table" and answer.stickers or nil
+    if sk and tonumber(sk.rev) and tonumber(sk.rev) ~= st.stickers_rev then
+        require("gzreader_stickers").syncHub(plugin)
+    end
     -- sign-ins kept at the hub for this person: something newer than what this device has?
     local v = type(answer) == "table" and type(answer.vault) == "table" and answer.vault or nil
     if v and v.key == true and not st.vault_off and tonumber(v.rev) and tonumber(v.rev) ~= (type(st.vault) == "table" and st.vault.rev or nil) then

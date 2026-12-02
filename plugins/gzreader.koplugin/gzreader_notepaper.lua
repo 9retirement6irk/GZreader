@@ -8,12 +8,21 @@ The papers here (`notepaper/*.png`) are letter pages at Memos' stored size
 (1113 × 1440: it keeps pictures at most 1440 px on their longest side).
 Your own: PNG files in `settings/gzreader-notepaper/` (at most 1440 px on
 their longest side and 600 KB), listed after these by their file names.
+More papers come in packs, downloaded from the window's "+ Packs" tab
+(gzreader_paperpacks.lua).
 ]]
 
 local Drawing = require("gzreader_drawing")
 local _ = require("gettext")
 
 local Notepaper = {}
+
+-- (the downloaded packs' papers; without them, should that module not load, the papers that come with GZreader still work)
+local NO_PACKS = { TAB = "packs", groups = function() return {} end, papers = function() return {} end, get = function() end }
+local function PaperPacks()
+    local ok, PP = pcall(require, "gzreader_paperpacks")
+    return ok and type(PP) == "table" and PP or NO_PACKS
+end
 
 Notepaper.DIR = (debug.getinfo(1, "S").source:match("^@(.*)/[^/]*$") or ".") .. "/notepaper"
 Notepaper.W, Notepaper.H = 1113, 1440
@@ -179,6 +188,9 @@ function Notepaper.tabs(opts)
         end
         if #groups > 0 then out[#out + 1] = { id = t.id, label = t.label, tint = t.tint, edge = t.edge, groups = groups } end
     end
+    -- last: the packs downloaded to this Kindle, a group each, and the packs there are to download
+    local PP = PaperPacks()
+    out[#out + 1] = { id = PP.TAB, label = _("+ Packs"), packs = true, tint = { 0xEC, 0xE6, 0xFB }, edge = { 0x7A, 0x4B, 0xD6 }, groups = PP.groups() }
     return out
 end
 
@@ -233,11 +245,12 @@ function Notepaper.own()
     return out
 end
 
---- Every paper: Blank, the ones that come with GZreader, then your own.
+--- Every paper: Blank, the ones that come with GZreader, your own, then the downloaded packs'.
 function Notepaper.all()
     local out = {}
     for _i, p in ipairs(Notepaper.LIST) do out[#out + 1] = p end
     for _i, p in ipairs(Notepaper.own()) do out[#out + 1] = p end
+    for _i, p in ipairs(PaperPacks().papers()) do out[#out + 1] = p end
     return out
 end
 
@@ -288,6 +301,7 @@ function Notepaper.get(id)
     if type(id) == "string" and id:sub(1, 4) == "own:" then
         for _i, p in ipairs(Notepaper.own()) do if p.id == id then return p end end
     end
+    if type(id) == "string" and id:sub(1, 5) == "pack:" then return PaperPacks().get(id) end
     if type(id) == "string" and id:sub(1, 4) == "tpl:" then
         -- (a planner page: known once the planners are registered)
         if not Notepaper.made[id] then pcall(function() require("gzreader_planner").register() end) end
@@ -383,6 +397,9 @@ function Notepaper.idOf(scene, el)
     end
     for id, p in pairs(Notepaper.made) do
         if p.made_path and Notepaper.dataURL(id) == url then return id end
+    end
+    for _i, p in ipairs(PaperPacks().papers()) do
+        if Notepaper.dataURL(p.id) == url then return p.id end
     end
 end
 
