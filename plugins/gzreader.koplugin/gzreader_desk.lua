@@ -590,8 +590,8 @@ function Desk.layout(ids, w, h, s)
     if has.paper then rows.top[#rows.top + 1] = { "paper", has.book and 0.46 or 1 } end
     for _i, id in ipairs({ "quick", "draw", "journal" }) do if has[id] then rows.tray[#rows.tray + 1] = { id, 1 } end end
     -- (the clock and the battery stand at the tray's right)
-    if has.clock then rows.tray[#rows.tray + 1] = { "clock", 0.62 } end
-    if has.battery then rows.tray[#rows.tray + 1] = { "battery", 0.5 } end
+    if has.clock then rows.tray[#rows.tray + 1] = { "clock", 0.8 } end
+    if has.battery then rows.tray[#rows.tray + 1] = { "battery", 0.6 } end
     for _i, id in ipairs({ "note1", "note2", "note3" }) do if has[id] then rows.notes[#rows.notes + 1] = { id, 1 } end end
     if has.allnotes then rows.notes[#rows.notes + 1] = { "allnotes", 1 } end
     if has.calendar then rows.notes[#rows.notes + 1] = { "calendar", 1.05 } end
@@ -883,11 +883,11 @@ function Page:paintClock(bb, x, y, w, h, _t)
     rounded(cx + S(3), cy + S(4), cw, ch, r, P.shadow)
     rounded(cx, cy, cw, ch, r, P.flipcase)
     bb:paintBorder(cx, cy, cw, ch, math.max(2, S(2)), black, r)
-    -- the two cards: the hour narrower than the minutes
+    -- the two cards, alike (a 24-hour clock's hour has two figures too)
     local m = math.max(S(5), math.floor(ch * 0.12))
     local gap = math.max(S(4), math.floor(cw * 0.04))
     local inner_w = cw - 2 * m - gap
-    local hw = math.floor(inner_w * 0.44)
+    local hw = math.floor(inner_w / 2)
     local mw = inner_w - hw
     local card_h = ch - 2 * m - (half ~= "" and S(4) or 0)
     local cards = { { cx + m, hw, hour }, { cx + m + hw + gap, mw, minute } }
