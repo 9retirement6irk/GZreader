@@ -16294,8 +16294,8 @@ print("Calendar tab")
             check(lv == 78 and ch == true and lv2 == 100 and ch2 == false and lv3 == nil and ch3 == false, "the battery: how full, whether it's charging; a device that doesn't say is shown without a figure")
             local TL = Desk.layout({ "book", "quick", "draw", "journal", "clock", "battery", "note1", "shelf" }, 1072, 1448, 2)
             check(TL.clock.y == TL.quick.y and TL.battery.y == TL.quick.y and TL.journal.x < TL.clock.x and TL.clock.x < TL.battery.x and TL.battery.x + TL.battery.w == 1048
-                and TL.clock.w < TL.quick.w and TL.battery.w < TL.quick.w and TL.clock.col == 4 and TL.battery.col == 5 and TL.quick.w > 180,
-                "they share the tray's row, at its right, narrower than the tray's three")
+                and TL.clock.w < TL.quick.w and TL.battery.w > TL.clock.w and TL.clock.col == 4 and TL.battery.col == 5 and TL.quick.w > 180,
+                "they share the tray's row, at its right; the clock narrower than the tray's three, the cell longer than the clock")
             local zhome = io.open(PLUGIN .. "/../zenos.koplugin/modules/filebrowser/patches/home_page.lua"):read("*a")
             check(zhome:find('if rows and rows[1] and rows[1].build ~= nil and rows[1].id == "gz_desk" then return false end', 1, true) ~= nil
                 and zhome:find('if comp.id == "datetime" or comp.id == "gz_desk" then', 1, true) ~= nil and Desk.ID == "gz_desk",
