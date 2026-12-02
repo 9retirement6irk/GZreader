@@ -62,6 +62,13 @@ A planner (a note that is only its name, tags and one PDF) opens straight on its
 
 Each new entry offers one of the fork's 20 prompts, such as "What was the best part of your day?" or "What would you tell your future self?". **Another prompt** shows the next one.
 
+On touch Kindles the entry opens in a **window** over what you were looking at, like the Paper and sticker windows: how you felt, what you did, your goals, where you are and the weather, then the prompt with **Another**. Under it:
+
+- **Write about it** opens a page of its own for your words: the prompt at the top and wide-ruled lines with a margin, with the keyboard up. **Done** puts the keyboard away; **←** goes back to the window with your words kept (the button becomes **Go on writing**). ✎ in the corner draws instead.
+- **Draw about it** opens the drawing screen on the whole screen, on wide-ruled paper with a margin (the Paper button changes it). **←** goes back to the window, where a small picture of the drawing shows (tap it to go on); **Aa** goes to the writing page.
+
+**Save** (in the window, on the writing page or in the drawing) saves the entry with its words and drawing. **Cancel**, Back or a tap outside the window leaves it, asking first when you've chosen something. Kindles with keys show the whole entry on the screen, as before.
+
 ## A pen pal: the AI writes back
 
 With an [AI key](Setup-Page-and-Connections#ai), a drawing's top bar has **✦**. Write a question or a few sums and tap it: the AI writes a short answer back in handwriting, under your writing. The eraser takes an answer off. On a ruled paper the answer sits on the paper's lines. On any paper but a blank one (a planner page, a PDF you're writing on), a picture of the whole page goes along with your writing, with the paper's name, so the AI can see what the page's headings and boxes are for. That picture includes everything on the page.

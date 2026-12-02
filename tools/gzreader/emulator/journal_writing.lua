@@ -1,9 +1,12 @@
--- A journal entry on a touch Kindle: the words typed right under the prompt
--- in a plain text box on lined paper (no "Write about it" button), the
--- keyboard making room for them (Done puts it away); ✎ in the box's corner
--- opens the drawing screen right under the prompt (lined): the same tools,
--- writing tools, pinch and pan as a note's drawing; ← back to the entry, Aa
--- back to typing, and its Save saves the entry, words and drawing.
+-- A journal entry on a touch Kindle: a window over what's behind it (as the
+-- paper and sticker windows are): how you felt, what you did, goals, where and
+-- the weather, a prompt with Another, then Write about it / Draw about it, and
+-- Cancel / Save. Write about it: the words on a page of their own (the whole
+-- screen, wide-ruled lines with a margin, the keyboard up; ← back to the
+-- window). Draw about it: the drawing screen on the whole screen, on
+-- wide-ruled paper with a margin (its tools, pinch and pan; ← back to the
+-- window with a picture of the drawing, Aa to the words, Save saves the entry).
+-- A tap outside the window is Cancel (asking first when something's chosen).
 --   python3 -I demo/mock_memos.py 18090 --sample --journal &
 --   GZ_EMU_MODEL=pw3 GZ_EMU_TREE=<tree>/koreader run.sh journal_writing.lua <out>
 -- (GZ_EMU_MODEL=scribe too: the pen draws, a finger moves the page.)
@@ -29,7 +32,7 @@ local function buttonWhere(pred)
     end
 end
 local function button(id) return buttonWhere(function(t) return t.id == id end) end
--- (the page's part of the pane, on the screen: under its top bar, clear of the tools down the side)
+-- (the page's part of the drawing screen: under its top bar, clear of the tools down the side)
 local function area()
     local d = screen()
     local p = d.pane
@@ -40,11 +43,10 @@ local function stroke(E, win, fy)
     for i = 0, 10 do pts[#pts + 1] = { win.x + math.floor(win.w * (0.1 + 0.08 * i)), win.y + math.floor(win.h * fy + 15 * math.sin(i)) } end
     if PEN then E.pen(pts, 0.4) else E.finger(pts, 0.4) end
 end
-local function drag(E, w)
-    local x = w.x + math.floor(w.w / 2)
-    E.finger({ { x, w.y + math.floor(w.h * 0.8) }, { x, w.y + math.floor(w.h * 0.6) }, { x, w.y + math.floor(w.h * 0.3) } }, 1.2)
-end
-local strokes_before, pan_before
+local strokes_before
+local function sw() return require("device").screen:getWidth() end
+local function sh() return require("device").screen:getHeight() end
+local function jtap(E, id) local b = journal() and journal().buttons[id]; if b and b.dimen then tapAt(E, centre(b.dimen)) end end
 
 add({ fn = function(_E)
     for _i, w in ipairs(UIM()._window_stack) do
@@ -54,133 +56,95 @@ add({ fn = function(_E)
     p.store.memos = { server = "http://127.0.0.1:18090", token = "memos-test-token", prefix = "/api/v1", user = "Will", queue = {} }
     require("gzreader_notes").journal(p)
 end, after = 3 })
-add({ shot = "1-journal", after = 0.5 })
+add({ shot = "1-window", after = 0.5 })
 add({ fn = function(E)
     local j = journal()
-    local inp = j and j.input
-    check(inp and inp.getText and j.rich == nil, "a journal entry: a plain text box for the words (not the formatted page)")
-    check(j and j.buttons.write == nil and E.findText("Write about it") == nil, "…no Write about it button")
-    local pd, bd = j and j.buttons.prompt and j.buttons.prompt.dimen, inp and inp.dimen
-    check(pd and bd and bd.y and bd.y > pd.y and bd.y - (pd.y + pd.h) < 80, "…right under the prompt")
-    local tw = inp and inp.text_widget
-    local tb = tw and (tw.text_widget or tw)
-    check(tb and tb.line_height_px and j.draw_chip and bd and j.draw_chip.dimen.x > bd.x + bd.w / 2, "…lined, ✎ in its top right corner")
-    if bd then E.tap({ bd.x + 40, bd.y + 60 }) end
+    local win = j and j.win
+    check(j and win and not j.covers_fullscreen and win.w < sw() and win.h < sh() and win.x > 0 and win.y > 0,
+        "a journal entry: a window over what's behind it (" .. (win and (win.w .. "x" .. win.h .. " at " .. win.x .. "," .. win.y) or "none") .. ")")
+    check(j.buttons["mood-4"] and j.buttons.write and j.buttons.draw and j.buttons.close and j.buttons.save and j.buttons.prompt,
+        "…how you felt, the prompt with Another, Write about it, Draw about it, Cancel, Save")
+    check(j.input == nil and E.findText("Write about it") ~= nil and E.findText("Draw about it") ~= nil, "…no box for the words in it")
+    local w, d = j.buttons.write.dimen, j.buttons.draw.dimen
+    local pr = j.buttons.prompt.dimen
+    check(w.y > pr.y and d.y == w.y and d.x > w.x and w.y + w.h <= win.y + win.h, "…Write and Draw side by side under the prompt, inside the window")
+    jtap(E, "mood-6")
 end, after = 3 })
+add({ fn = function(E)
+    local j = journal()
+    check(j.state.valence == "pleasant" and j.win and not j.covers_fullscreen, "a step chosen: still the window")
+    jtap(E, "write")
+end, after = 4 })
 add({ shot = "2-writing", after = 0.5 })
 add({ fn = function(_E)
     local j = journal()
-    check(j and j.writing and j.input:isKeyboardVisible(), "a tap in it: the keyboard, the entry folded to the prompt and the words")
+    check(j and j.page == "write" and j.covers_fullscreen and j.win == nil and j.writing and j.input and j.input:isKeyboardVisible(),
+        "Write about it: the words' own page, the whole screen, the keyboard up")
     local kb = j.input.keyboard.dimen
     check(j.input.dimen.y + j.input.dimen.h <= kb.y + 2, "…the words above the keyboard")
+    check(j.input._gz_margin and j.input._gz_margin > 0 and j.input.dimen.x > j.input._gz_margin, "…a margin at their left (wide-ruled paper)")
     j.input:addChars("Walked to the lake.")
 end, after = 1 })
-add({ fn = function(E) tapAt(E, centre(journal().buttons["done-writing"].dimen)) end, after = 3 })
+add({ fn = function(E) jtap(E, "done-writing") end, after = 3 })
+add({ shot = "3-written", after = 0.5 })
 add({ fn = function(E)
     local j = journal()
-    check(j and not j.writing and not j.input:isKeyboardVisible() and j.state.body == "Walked to the lake.",
-        "Done: the keyboard away, the whole entry again, the words kept (as typed: plain text)")
-    E.tap(centre(j.draw_chip.dimen))
+    check(j and j.page == "write" and not j.writing and not j.input:isKeyboardVisible() and j.state.body == "Walked to the lake.",
+        "Done: the keyboard away, still the words' page, the words kept")
+    check(j.input.dimen.y + j.input.dimen.h > sh() * 0.8, "…the lines down to the screen's foot")
+    jtap(E, "back")
+end, after = 4 })
+add({ shot = "4-window-again", after = 0.5 })
+add({ fn = function(E)
+    local j = journal()
+    check(j and j.page == nil and j.win and not j.covers_fullscreen and j.state.body == "Walked to the lake.",
+        "←: back to the window, the words kept")
+    check(E.findText("Go on writing") ~= nil, "…Write about it is now Go on writing")
+    jtap(E, "draw")
 end, after = 5 })
-add({ shot = "3-drawing", after = 0.5 })
+add({ shot = "5-drawing", after = 0.5 })
 add({ fn = function(E)
     local d = screen()
     local p = d and d.pane
-    local sh = require("device").screen:getHeight()
-    check(d and p and d.journal and not d.covers_fullscreen and d.sketch:paper() == "ruled-medium",
-        "✎: the drawing screen, under the entry's prompt, on lined paper")
-    check(p and p.y > 40 and p.y < sh / 3 and p.y + p.h == sh and p.x == 0, "…the prompt above it, the drawing the rest of the screen (from y " .. tostring(p and p.y) .. ")")
+    check(d and p and d.journal and p.x == 0 and p.y == 0 and p.w == sw() and p.h == sh(), "Draw about it: the drawing screen on the whole screen")
+    check(d and d.sketch:paper() == "ruled-wide-margin", "…on wide-ruled paper with a margin (" .. tostring(d and d.sketch:paper()) .. ")")
     local all = true
-    for _i, id in ipairs({ "pen", "highlighter", "shape", "text", "eraser", "hand", "undo", "redo", "more", "paper", "pages", "options", "typing", "cancel" }) do
-        if not button(id) then all = false end
-    end
-    check(all and (button("fingers") ~= nil) == PEN,
-        "…the drawing screen's tools: pen, highlighter, shapes, text, eraser, hand, " .. (PEN and "pen / finger, " or "") .. "undo, redo, more; paper, pages, options; Aa; ←")
-    local save
-    for _i, b in ipairs(d.buttons) do if b.tool.id == "done" then save = b.tool.label end end
-    check(save == "Save", "…its Save saves the entry (" .. tostring(save) .. ")")
+    for _i, id in ipairs({ "pen", "eraser", "undo", "paper", "pages", "typing", "cancel" }) do if not button(id) then all = false end end
+    check(all, "…its tools, Aa and ←")
     strokes_before = d and #d.sketch:live() or 0
-    tapAt(E, button("pen")) -- (the pen in hand: a tap opens its panel)
-end, after = 3 })
-add({ fn = function(E)
-    local d = screen()
-    local kinds = {}
-    for _i, b in ipairs(d and d.buttons or {}) do if b.tool.writing then kinds[#kinds + 1] = b.tool.writing end end
-    check(d and d.flyout == "pen" and table.concat(kinds, ",") == "pen,fountain,marker,pencil",
-        "the pen's panel: Pen, Fountain pen, Marker, Pencil (" .. table.concat(kinds, ",") .. ")")
-    tapAt(E, buttonWhere(function(t) return t.writing == "pencil" end))
-end, after = 3 })
-add({ fn = function(E)
-    local d = screen()
-    if d.flyout then tapAt(E, button("pen")) end -- (the panel away)
-end, after = 2 })
+end, after = 1 })
 add({ fn = function(E)
     stroke(E, area(), 0.3)
-    if PEN then E.penAway(0.6) end -- (the pen out of range: fingers aren't a resting hand then)
+    if PEN then E.penAway(0.6) end
 end, after = 3 })
 add({ fn = function(E)
     local d = screen()
-    local live = d and d.sketch:live() or {}
-    check(#live == strokes_before + 1 and live[#live].kind == "pencil", "drawn with the pencil")
-    local a = area()
-    local cx, cy = a.x + math.floor(a.w / 2), a.y + math.floor(a.h / 2)
-    E.zoom_was = d.sketch:zoom()
-    E.pinch({ cx - 40, cy }, { cx + 40, cy }, { cx - 160, cy }, { cx + 160, cy }, 0.4)
-end, after = 3 })
-add({ shot = "4-zoomed", after = 0.5 })
-add({ fn = function(E)
-    local d = screen()
-    check(d and d.sketch.zoomed and d.sketch:zoom() > E.zoom_was * 1.5 and #d.sketch:live() == strokes_before + 1,
-        "two fingers spread: the page bigger (" .. string.format("%.2f", d.sketch:zoom()) .. "x), nothing drawn by them")
-    pan_before = d.sketch.oy
-    if PEN then drag(E, area()) else tapAt(E, button("hand")) end -- (a pen Kindle: a finger moves a zoomed page)
-end, after = 3 })
-add({ fn = function(E)
-    if not PEN then
-        local d = screen()
-        check(d and d.tool == "hand", "the hand tool: in hand")
-        drag(E, area())
-    end
-end, after = 3 })
-add({ fn = function(E)
-    local d = screen()
-    check(d and d.sketch.oy > pan_before and #d.sketch:live() == strokes_before + 1,
-        (PEN and "a finger" or "the hand") .. " dragged up: the page moved, nothing drawn")
-    if not PEN then tapAt(E, button("pen")) end
-end, after = 2 })
-add({ fn = function(E) stroke(E, area(), 0.5) end, after = 3 })
-add({ fn = function(E)
-    local d = screen()
-    check(d and #d.sketch:live() == strokes_before + 2, "…drawn further down the page")
+    check(d and #d.sketch:live() == strokes_before + 1, "drawn")
     tapAt(E, button("cancel"))
-end, after = 4 })
-add({ shot = "5-back", after = 0.5 })
+end, after = 5 })
+add({ shot = "6-window-drawn", after = 0.5 })
 add({ fn = function(E)
     local j = journal()
-    check(j and screen() == nil and not j.drawing and j:sheetCount() == 1 and #j:drawings() == 1 and j.input and j.state.body == "Walked to the lake.",
-        "←: back to the whole entry, the drawing kept, the words kept, ✎ shows one sheet")
-    local pv = j and j.preview
-    local d = pv and pv.first and pv.first.dimen
-    local box = j and j.input and j.input.dimen
-    check(pv and pv.pages == 1 and d and d.h > 50 and box and d.y < box.y,
-        "…and a picture of the drawing under the tags, above the words (as the words show before the entry's saved)")
-    if d then E.tap(centre(d)) end
+    check(j and screen() == nil and j.win and j:sheetCount() == 1 and j.preview and j.preview.pages == 1,
+        "←: back to the window, the drawing kept, a picture of it in the window")
+    check(E.findText("Go on drawing") ~= nil, "…Draw about it is now Go on drawing")
+    local pv = j.preview.first.dimen
+    E.tap(centre(pv))
 end, after = 5 })
 add({ fn = function(E)
     local d = screen()
-    check(d and #d.sketch:live() == strokes_before + 2, "a tap on its picture: the same drawing, to go on with")
+    check(d and #d.sketch:live() == strokes_before + 1, "a tap on its picture: the same drawing, to go on with")
     tapAt(E, button("typing"))
-end, after = 4 })
+end, after = 5 })
 add({ fn = function(E)
     local j = journal()
-    check(j and screen() == nil and not j.drawing and j:sheetCount() == 1 and j.writing and j.input:isKeyboardVisible(),
-        "Aa: back to typing, the keyboard up")
+    check(j and screen() == nil and j.page == "write" and j.writing and j.input:isKeyboardVisible(), "Aa: the words' page, the keyboard up")
     j.input:addChars(" Then home.")
     E.tap(centre(j.draw_chip.dimen))
 end, after = 5 })
 add({ fn = function(E)
     local d = screen()
-    check(d and #d.sketch:live() == strokes_before + 2, "✎ from the keyboard: the drawing again")
+    check(d and d.pane.y == 0 and #d.sketch:live() == strokes_before + 1, "✎ on the words' page: the drawing again, the whole screen")
     tapAt(E, button("done"))
 end, after = 5 })
 add({ fn = function(E)
@@ -195,6 +159,23 @@ add({ fn = function(E)
         if tostring(m.content):find("Walked to the lake. Then home.", 1, true) and #(m.attachments or {}) == 1 then sent = true end
     end
     check(journal() == nil and (queued or sent), "the drawing screen's Save: the entry saved, its words and its drawing together (" .. (sent and "in Memos" or "queued") .. ")")
+    require("gzreader_notes").journal(plugin())
+end, after = 3 })
+-- a tap outside the window: an empty entry closes; one with something chosen asks
+add({ fn = function(E) E.tap({ 10, 10 }) end, after = 3 })
+add({ fn = function(E)
+    check(journal() == nil, "a tap outside an empty entry's window: closed")
+    require("gzreader_notes").journal(plugin())
+end, after = 3 })
+add({ fn = function(E) jtap(E, "mood-2") end, after = 3 })
+add({ fn = function(E) E.tap({ 10, sh() - 10 }) end, after = 3 })
+add({ shot = "7-asks", after = 0.5 })
+add({ fn = function(E)
+    check(journal() ~= nil and E.findText("Save this journal entry?") ~= nil, "…with a step chosen: Save, Discard or Keep going")
+    E.tap("Discard")
+end, after = 3 })
+add({ fn = function(E)
+    check(journal() == nil, "Discard: closed")
     local f = io.open(E.out .. "/journal-writing-checks.txt", "w")
     f:write(table.concat(lines, "\n") .. "\n")
     f:close()

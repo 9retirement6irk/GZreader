@@ -198,6 +198,86 @@ do
         "the windows' choices do that, each button with its own id")
 end
 
+print("== touch Kindles: the entry in a window; writing and drawing each on the whole screen (the owner, 2026-12-01)")
+do
+    local src = io.open(PLUGIN .. "/gzreader_journalscreen.lua"):read("*a")
+    local function cut(from, to)
+        local a, b = src:find(from, 1, true), src:find(to, 1, true)
+        return a and b and src:sub(a, b - 1) or nil
+    end
+    -- the two painters and the area check: cut out and run (the screen's module needs KOReader's widgets)
+    local JS = {}
+    local painted = {}
+    local fake_bb = { paintRect = function(_s, x, y, w, h, c) painted[#painted + 1] = { x, y, w, h, c } end }
+    local colour_on = false
+    package.loaded["gzreader_colour"] = { enabled = function() return colour_on end }
+    local env = setmetatable({ JournalScreen = JS, S = function(px) return px end,
+        Blitbuffer = { COLOR_LIGHT_GRAY = "light", gray = function(v) return "gray" .. v end,
+            ColorRGB32 = function(r, g, b, a) return { r = r, g = g, b = b, a = a } end } }, { __index = _G })
+    local code = cut("function JournalScreen.paintRules(input, bb, x, y)", "--- The entry's drawing as small pictures")
+    local fn = code and load(code, "rules", "t", env)
+    if fn then fn() end
+    local input = { width = 300, height = 100, _gz_margin = 40,
+        text_widget = { text_widget = { line_height_px = 30, dimen = { x = 100, y = 10 }, width = 300 } } }
+    local n = JS.paintRules and JS.paintRules(input, fake_bb, 100, 10)
+    check(n == 3 and painted[1][1] == 60 and painted[1][3] == 340 and painted[1][2] == 39 and painted[3][2] == 99,
+        "the words' page: each line runs across the margin too, as on paper (from x " .. tostring(painted[1] and painted[1][1]) .. ")")
+    painted = {}
+    input._gz_margin = nil
+    JS.paintRules(input, fake_bb, 100, 10)
+    check(painted[1][1] == 100 and painted[1][3] == 300, "…a box with no margin: the lines under the words only")
+    painted = {}
+    local rgb = {}
+    fake_bb.paintRectRGB32 = function(_s, x, y, w, h, c) rgb[#rgb + 1] = { x, y, w, h, c } end
+    JS.paintMargin(fake_bb, 50, 10, 400)
+    colour_on = true
+    JS.paintMargin(fake_bb, 50, 10, 400)
+    check(#painted == 1 and painted[1][1] == 50 and painted[1][4] == 400 and painted[1][5] == "gray0.45"
+        and #rgb == 1 and rgb[1][5].r == 0xD9 and rgb[1][5].g == 0x6B,
+        "the margin's rule: grey on a grey screen, red on a colour one (as wide-ruled paper's)")
+    package.loaded["gzreader_colour"] = nil
+    local area = cut("function JournalScreen.sameArea(a, b)", "function JournalScreen:onCloseWidget()")
+    local fa = area and load(area, "area", "t", env)
+    if fa then fa() end
+    local g = function(x, y, w, h) return { x = x, y = y, w = w, h = h } end
+    check(JS.sameArea and JS.sameArea(g(1, 2, 3, 4), g(1, 2, 3, 4)) and not JS.sameArea(g(1, 2, 3, 4), g(1, 2, 3, 5))
+        and JS.sameArea(false, false) and not JS.sameArea(false, g(1, 2, 3, 4)) and not JS.sameArea(g(1, 2, 3, 4), false),
+        "the window in the same place: only it drawn again; moved, grown, or to or from the whole screen: what's behind it too")
+    check(src:find('if JournalScreen.sameArea(was, now) then UIManager:setDirty(self, "ui") else UIManager:setDirty("all", "ui") end', 1, true) ~= nil,
+        "…as the entry's rebuilt")
+    -- how the screen's laid out (each part's run in the emulator: emulator/journal_writing.lua)
+    check(src:find('JournalScreen.PAPER = "ruled-wide-margin"', 1, true) ~= nil, "a journal entry's drawing begins on wide-ruled paper with a margin")
+    check(src:find('if self.inline and self.drawing then return self:buildDrawing(sw, sh, margin, inner) end\n'
+        .. '    if self.inline and self.page == "write" then return self:buildWritePage(sw, sh, margin, inner) end\n'
+        .. '    if self.inline then return self:buildWindow(sw, sh) end', 1, true) ~= nil
+        and not src:find("buildWeb", 1, true),
+        "touch Kindles: the drawing, else the words' own page, else the window (no box for the words in it)")
+    check(src:find('local write = self:button("write", written ~= "" and _("Go on writing") or _("Write about it"), half,', 1, true) ~= nil
+        and src:find('local draw = self:button("draw", self:sheetCount() > 0 and _("Go on drawing") or _("Draw about it"), half,', 1, true) ~= nil
+        and src:find('local cancel = self:button("close", _("Cancel"), S(120), function() self:onClose() end, false, 16)', 1, true) ~= nil
+        and src:find('local save = self:button("save", _("Save"), S(120), function() self:save() end, false, 16)', 1, true) ~= nil,
+        "the window's foot: Write about it and Draw about it (Go on … once begun), then Cancel and Save")
+    check(src:find("self.covers_fullscreen = false\n    self.dimen = self:windowArea()", 1, true) ~= nil
+        and src:find("bb:paintRect(win.x + S(6), win.y + S(7), win.w, win.h, Blitbuffer.gray(0.30))", 1, true) ~= nil
+        and src:find("bb:paintRect(win.x + math.floor((win.w - tw) / 2), win.y - math.floor(th / 2), tw, th, Blitbuffer.gray(0.22))", 1, true) ~= nil,
+        "…a window over what's behind it, with the paper window's shadow and strip of tape")
+    check(src:find("if ges.pos:intersectWith(self:windowArea()) then return false end\n    self:onClose()", 1, true) ~= nil
+        and src:find("if UIManager:getTopmostVisibleWidget() ~= self then return false end", 1, true) ~= nil,
+        "…a tap outside it is Cancel (asking first when something's chosen); not while a window of its own is over it")
+    check(src:find("if not scrolls then\n            -- (room for the scrollbar: laid out again, narrower)\n            if col.free then pcall(col.free, col) end\n            return self:buildWindow(sw, sh, true)", 1, true) ~= nil,
+        "…too tall for the screen: what's in it scrolls, laid out a scrollbar narrower")
+    check(src:find('self.page = "write"\n    self:rebuild("write")\n    UIManager:nextTick(function()\n        if self.page == "write" and self.input and self:isShown() and not self.drawing then self.input:onShowKeyboard() end', 1, true) ~= nil
+        and src:find('or self:button("back", "\\u{2190}", left_w, function() self:backToWindow() end, false, 20)', 1, true) ~= nil
+        and src:find('if self.page then self:backToWindow(); return true end', 1, true) ~= nil,
+        "Write about it: the words' own page with the keyboard up; ← (or Back) to the window")
+    check(src:find("self:writingBox(inner - 2 * S(4), math.max(S(JournalScreen.MIN_BOX), sh - used - kb_h - S(18)), true)", 1, true) ~= nil
+        and src:find("local margin_w = ruled and S(44) or 0", 1, true) ~= nil,
+        "…the words down to the keyboard (or the screen's foot), with a margin")
+    check(src:find("local rect = Geom:new{ x = 0, y = 0, w = sw, h = sh }\n    self.drawing_box = rect", 1, true) ~= nil
+        and src:find('if after == "typing" then self.page = "write" end -- (Aa: the words\' own page)', 1, true) ~= nil,
+        "Draw about it: the drawing screen on the whole screen; its Aa goes to the words' page")
+end
+
 print("== a prompt answered with a drawing; place and weather (the owner, 2026-11-19)")
 do
     local base = with{ prompt = "What are you grateful for right now?", body = "", goals = {},
