@@ -1,0 +1,329 @@
+--[[
+GZreader's English dictionary: a download of its own, no longer inside the
+packages (the owner, 2026-12-01). Open English WordNet as StarDict, in
+gzreader-dictionary.zip on the "updates" branch with dictionary.json
+(tools/gzreader/make-dictionary.sh, publish-dictionary.sh). Unpacked into
+KOReader's data/dict/oewn it's a dictionary like any other.
+
+- Settings → Reader → Highlight / Lookup → Dictionary: Download, or Remove.
+- Looking up a word with no dictionary at all: a window offers it (Download,
+  Not now) instead of KOReader's "No dictionaries installed…", and the word is
+  looked up as soon as it's here. A Kindle without Wi-Fi is told to add it
+  with the sync page (gzreader_usbsync.lua takes in what the page brings).
+- Kindles that had it inside an earlier package keep it: nothing removes it.
+
+Like the updates, nothing is hashed on the Kindle: it comes over HTTPS
+straight from GitHub (GitHub's certificate checked: gzreader_update.get), its
+size is checked, and only the dictionary's own file names are unpacked.
+]]
+
+local Log = require("gzreader_log")
+local lfs = require("libs/libkoreader-lfs")
+local _ = require("gettext")
+local T = require("ffi/util").template
+
+local Dict = {
+    FOLDER = "oewn",
+    FILE = "gzreader-dictionary.zip",
+    JSON = "dictionary.json",
+    MAX_ZIP = 40 * 1024 * 1024,
+    -- (the files there may be: the zip's, and an uncompressed .dict a package of old had)
+    NAMES = { ["oewn.ifo"] = true, ["oewn.idx"] = true, ["oewn.syn"] = true, ["oewn.dict.dz"] = true, ["README.txt"] = true },
+    SNOOZE = 24 * 3600, -- (after Not now: a day of a short note instead of the window)
+    SIZE_TEXT = "9 MB",
+}
+
+local function isFile(p) return lfs.attributes(p, "mode") == "file" end
+local function isDir(p) return lfs.attributes(p, "mode") == "directory" end
+local function rmTree(p)
+    if isDir(p) then
+        for e in lfs.dir(p) do
+            if e ~= "." and e ~= ".." then rmTree(p .. "/" .. e) end
+        end
+        lfs.rmdir(p)
+    else
+        os.remove(p)
+    end
+end
+
+--- KOReader's dictionaries folder (data/dict), as ReaderDictionary finds it.
+function Dict.dataDir()
+    if Dict.DATA then return Dict.DATA end
+    local set = G_defaults and G_defaults:readSetting("STARDICT_DATA_DIR") or os.getenv("STARDICT_DATA_DIR")
+    if set and set ~= "" then return set end
+    return require("datastorage"):getDataDir() .. "/data/dict"
+end
+
+--- GZreader's dictionary's own folder.
+function Dict.dir() return Dict.dataDir() .. "/" .. Dict.FOLDER end
+
+--- Whether GZreader's dictionary is on this device.
+function Dict.here()
+    local d = Dict.dir()
+    return isFile(d .. "/oewn.ifo") and isFile(d .. "/oewn.idx") and (isFile(d .. "/oewn.dict.dz") or isFile(d .. "/oewn.dict"))
+end
+
+--- Whether any dictionary is (an .ifo in data/dict or a folder of it).
+function Dict.anyHere()
+    local base = Dict.dataDir()
+    if not isDir(base) then return false end
+    for e in lfs.dir(base) do
+        if e:match("%.ifo$") then return true end
+        if e ~= "." and e ~= ".." and isDir(base .. "/" .. e) then
+            for f in lfs.dir(base .. "/" .. e) do if f:match("%.ifo$") then return true end end
+        end
+    end
+    return false
+end
+
+--- Its version (dictionary.json's, kept beside it), or nil.
+function Dict.version()
+    local fh = io.open(Dict.dir() .. "/.version", "rb")
+    if not fh then return nil end
+    local v = fh:read("*l")
+    fh:close()
+    return v and v:match("^[%w._-]+$") or nil
+end
+
+--- dictionary.json, from the updates branch (at its commit now, as the updater
+--- reads it): { version, size, file } or nil, err.
+function Dict.info()
+    local Update = require("gzreader_update")
+    local ref = Update.betaRef()
+    local code, body, err = Update.get(Update.betaUrl(Dict.JSON, ref), nil, "application/json")
+    if type(code) ~= "number" then return nil, "unreachable", err end
+    if code ~= 200 then return nil, "http_" .. code end
+    local ok, j = pcall(require("gzreader_json").decode, body or "")
+    if not ok or type(j) ~= "table" or type(j.version) ~= "string" or not j.version:match("^[%w._-]+$")
+            or type(j.size) ~= "number" or j.size <= 0 or j.size > Dict.MAX_ZIP or j.file ~= Dict.FILE then
+        return nil, "bad_info"
+    end
+    return { version = j.version, size = j.size, file = j.file, url = Update.betaUrl(j.file, ref) }
+end
+
+--- Unpacks the dictionary from `zip` (only its own files) into its folder,
+--- in place of one there. Returns true, or nil, err (nothing changed then).
+function Dict.install(zip, version)
+    local Archiver = require("ffi/archiver")
+    local base = Dict.dataDir()
+    if not isDir(base) then
+        local parent = base:match("^(.*)/[^/]+$")
+        if parent and not isDir(parent) then lfs.mkdir(parent) end
+        lfs.mkdir(base)
+    end
+    local new = base .. "/." .. Dict.FOLDER .. ".new"
+    rmTree(new)
+    lfs.mkdir(new)
+    local reader = Archiver.Reader:new()
+    if not reader:open(zip) then rmTree(new); return nil, "not_a_zip" end
+    local n = 0
+    for entry in reader:iterate() do
+        local name = entry.mode == "file" and entry.path:match("^" .. Dict.FOLDER .. "/([^/]+)$")
+        if name and Dict.NAMES[name] then
+            if not reader:extractToPath(entry.path, new .. "/" .. name) then
+                reader:close(); rmTree(new); return nil, "unpack"
+            end
+            n = n + 1
+        end
+    end
+    reader:close()
+    local fh = io.open(new .. "/oewn.ifo", "rb")
+    local ifo = fh and fh:read("*a") or ""
+    if fh then fh:close() end
+    if not (ifo:find("StarDict's dict ifo file", 1, true) and ifo:find("\nbookname=", 1, true) and isFile(new .. "/oewn.idx")
+            and isFile(new .. "/oewn.dict.dz")) then
+        rmTree(new)
+        return nil, "not_the_dictionary"
+    end
+    if version then
+        local vf = io.open(new .. "/.version", "wb")
+        if vf then vf:write(version, "\n"); vf:close() end
+    end
+    rmTree(Dict.dir())
+    if not os.rename(new, Dict.dir()) then rmTree(new); return nil, "write" end
+    Log.info("dictionary: installed", tostring(version or "?"), n, "files")
+    return true
+end
+
+--- Downloads and installs it (blocking; with Wi-Fi up). Returns true, or nil, err.
+function Dict.download()
+    local info, err = Dict.info()
+    if not info then Log.info("dictionary: no download information:", tostring(err)); return nil, err end
+    local Update = require("gzreader_update")
+    local base = Dict.dataDir()
+    local parent = base:match("^(.*)/[^/]+$") or base
+    local free = Update.freeSpace(isDir(base) and base or parent)
+    -- (the zip and what's in it, side by side for a moment)
+    if free and free < info.size * 2.5 then return nil, "no_room" end
+    if not isDir(base) then lfs.mkdir(base) end
+    local zip = base .. "/.gzreader-dictionary.zip"
+    os.remove(zip)
+    local got = { Update.get(info.url, zip) }
+    local code, gerr = got[1], got[3]
+    if code ~= 200 then
+        os.remove(zip)
+        Log.info("dictionary: download failed:", tostring(code), tostring(gerr))
+        return nil, type(code) == "number" and ("http_" .. code) or "unreachable"
+    end
+    if lfs.attributes(zip, "size") ~= info.size then
+        os.remove(zip)
+        return nil, "incomplete"
+    end
+    local ok, ierr = Dict.install(zip, info.version)
+    os.remove(zip)
+    return ok, ierr
+end
+
+--- Takes GZreader's dictionary off this device.
+function Dict.remove()
+    rmTree(Dict.dir())
+    Log.info("dictionary: removed")
+    Dict.reload()
+end
+
+--- KOReader looks for the dictionaries again (in the book open now, else at the next one).
+function Dict.reload(ui)
+    local ok, RD = pcall(require, "apps/reader/modules/readerdictionary")
+    if not ok or type(RD) ~= "table" or not RD.forgetDictionaries then return end
+    if not ui then
+        local okr, ReaderUI = pcall(require, "apps/reader/readerui")
+        ui = okr and ReaderUI and ReaderUI.instance or nil
+    end
+    pcall(RD.forgetDictionaries, ui and ui.dictionary or nil)
+end
+
+--- What went wrong, for the screen.
+function Dict.why(err)
+    if err == "unreachable" then return _("Couldn't reach GitHub for the dictionary. Check the Wi-Fi and try again.") end
+    if err == "no_room" then return _("There isn't room for the dictionary: it needs about 25 MB free while it's downloaded.") end
+    if err == "incomplete" then return _("The dictionary didn't download completely. Try again.") end
+    return T(_("The dictionary couldn't be downloaded (%1). Try again later."), tostring(err))
+end
+
+--- Whether this device can't use Wi-Fi (the sync page brings the dictionary there).
+function Dict.noWifi()
+    local ok, Net = pcall(require, "gzreader_net")
+    return ok and Net.noWifi() or false
+end
+
+Dict.SYNC_TEXT = _("Add it from a computer instead: plug the Kindle in, open GZreader's sync page (9retirement6irk.github.io/GZreader/sync), and on its Sync tab tick “Add the English dictionary”.")
+
+--- Downloads it with a window saying so; `after()` once it's here.
+function Dict.downloadNow(ui, after)
+    local UIManager = require("ui/uimanager")
+    local InfoMessage = require("ui/widget/infomessage")
+    if Dict.noWifi() then
+        UIManager:show(InfoMessage:new{ text = _("This Kindle has no Wi-Fi.") .. "\n\n" .. Dict.SYNC_TEXT })
+        return
+    end
+    local function go()
+        local msg = InfoMessage:new{ text = T(_("Downloading the dictionary (%1)…\nThis takes a minute or two."), Dict.SIZE_TEXT) }
+        UIManager:show(msg)
+        UIManager:forceRePaint()
+        UIManager:nextTick(function()
+            local ok, err = Dict.download()
+            UIManager:close(msg)
+            if ok then
+                Dict.reload(ui)
+                G_reader_settings:delSetting("gzreader_dictionary_snooze")
+                if after then after() else UIManager:show(InfoMessage:new{ text = _("The dictionary is on this device now."), timeout = 3 }) end
+            else
+                UIManager:show(InfoMessage:new{ text = Dict.why(err) })
+            end
+        end)
+    end
+    local NetworkMgr = require("ui/network/manager")
+    NetworkMgr:runWhenOnline(go)
+end
+
+--- The window when a word is looked up and there's no dictionary at all.
+--- `again()` looks the word up once it's here; `closed()` when it isn't.
+function Dict.offer(ui, again, closed)
+    local UIManager = require("ui/uimanager")
+    local InfoMessage = require("ui/widget/infomessage")
+    local snoozed = tonumber(G_reader_settings:readSetting("gzreader_dictionary_snooze"))
+    if snoozed and os.time() - snoozed < Dict.SNOOZE and os.time() >= snoozed then
+        UIManager:show(InfoMessage:new{ text = _("There's no dictionary on this device. Settings → Reader → Highlight / Lookup → Dictionary downloads it."),
+            timeout = 4 })
+        if closed then closed() end
+        return
+    end
+    if Dict.noWifi() then
+        UIManager:show(InfoMessage:new{ text = _("The dictionary isn't on this Kindle yet.") .. "\n\n" .. Dict.SYNC_TEXT,
+            dismiss_callback = closed })
+        return
+    end
+    local ConfirmBox = require("ui/widget/confirmbox")
+    UIManager:show(ConfirmBox:new{
+        text = T(_("The dictionary isn't on this device yet.\n\nIt's a %1 download (Open English WordNet), kept for reading offline."), Dict.SIZE_TEXT),
+        ok_text = _("Download"),
+        cancel_text = _("Not now"),
+        ok_callback = function() Dict.downloadNow(ui, again) end,
+        cancel_callback = function()
+            G_reader_settings:saveSetting("gzreader_dictionary_snooze", os.time())
+            if closed then closed() end
+        end,
+    })
+end
+
+--- ReaderDictionary `rd` showing KOReader's "No dictionaries installed…" for `word`: the offer instead.
+function Dict.offerFor(rd, word, _results, boxes, link, dict_close_callback)
+    if rd.dismissLookupInfo then rd:dismissLookupInfo() end
+    Dict.offer(rd.ui, function()
+        -- (here now: the word looked up as it was)
+        rd:onLookupWord(word, true, boxes, nil, link, dict_close_callback)
+    end, function()
+        if rd.highlight then pcall(function() rd.highlight:clear() end) end
+        if dict_close_callback then dict_close_callback() end
+    end)
+end
+
+--- In place of KOReader's "No dictionaries installed…" result: the offer. (GZreader's main.lua hooks it the same
+--- way at a book's start without loading this module; this is for tests and anything without main.lua.)
+function Dict.installHook()
+    if Dict.hooked then return end
+    local ok, RD = pcall(require, "apps/reader/modules/readerdictionary")
+    if not ok or type(RD) ~= "table" or not RD.showDict then return end
+    Dict.hooked = true
+    local orig = RD.showDict
+    function RD:showDict(word, results, ...)
+        if type(results) == "table" and type(results[1]) == "table" and results[1].no_dictionary and not self.is_wiki then
+            return Dict.offerFor(self, word, results, ...)
+        end
+        return orig(self, word, results, ...)
+    end
+end
+
+--- Settings → Reader → Highlight / Lookup → Dictionary.
+function Dict.settingsItem()
+    return {
+        text_func = function()
+            return Dict.here() and _("Dictionary: on this device") or _("Dictionary: not downloaded")
+        end,
+        keep_menu_open = true,
+        callback = function(touchmenu)
+            local UIManager = require("ui/uimanager")
+            local refresh = function() if touchmenu and touchmenu.updateItems then touchmenu:updateItems() end end
+            if Dict.here() then
+                local ConfirmBox = require("ui/widget/confirmbox")
+                UIManager:show(ConfirmBox:new{
+                    text = _("The English dictionary (Open English WordNet) is on this device, for looking up words while reading.\n\nRemove it? It can be downloaded again here, or brought with the sync page."),
+                    ok_text = _("Remove"),
+                    cancel_text = _("Keep"),
+                    ok_callback = function() Dict.remove(); refresh() end,
+                })
+            else
+                local ConfirmBox = require("ui/widget/confirmbox")
+                UIManager:show(ConfirmBox:new{
+                    text = T(_("The English dictionary isn't on this device. Download it (%1, Open English WordNet)? It's kept for looking up words offline.\n\nWithout Wi-Fi: %2"),
+                        Dict.SIZE_TEXT, Dict.SYNC_TEXT),
+                    ok_text = _("Download"),
+                    ok_callback = function() Dict.downloadNow(nil, function() refresh(); require("ui/uimanager"):show(require("ui/widget/infomessage"):new{
+                        text = _("The dictionary is on this device now."), timeout = 3 }) end) end,
+                })
+            end
+        end,
+    }
+end
+
+return Dict

@@ -24,6 +24,10 @@ The sync page works with Grimmory, not BookOrbit yet.
 
 When there's a new GZreader, the page offers it and brings it with the sync. If it can't, download `gzreader-update.zip` from the latest release and add it with **Use a downloaded update file…**.
 
+## The dictionary
+
+The English dictionary isn't part of GZreader's packages. If the Kindle has none, the Sync tab shows **Add the English dictionary (9 MB)**, ticked. The page downloads it, checks it, and puts it on the Kindle with the sync; GZreader adds it when it starts. You can also download `gzreader-dictionary.zip` from the latest release and unzip it into `GZreader/app/data/dict` on the Kindle.
+
 ## Sending diagnostics to the developer
 
 - **On the Kindle**: quick panel → Diagnostics → **Send to the developer (at the next sync)**. Describe what went wrong; the next sync sends it.

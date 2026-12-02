@@ -484,6 +484,12 @@ function Usb.outbox(plugin)
         calendar = { days_back = cal_from or 14, days_ahead = cal_to or 90 },
         auto_shelf = shelf,
         last_import = store.usb_last and store.usb_last.at or nil,
+        -- (whether a dictionary is here: without one, the page offers GZreader's, gzreader_dictionary.lua)
+        dictionary = (function()
+            local ok, Dict = pcall(require, "gzreader_dictionary")
+            if not ok then return nil end
+            return { here = Dict.anyHere() == true, gzreader = Dict.here() == true, version = Dict.version() }
+        end)(),
         -- the sleep screen's pictures (the page makes new ones for this screen)
         screensavers = { names = jsonList(cached("screensavers", Usb.screensavers)), mode = Usb.sleepMode() },
         -- the Immich album's pictures on the Kindle (the page brings the others)
@@ -904,6 +910,26 @@ function Usb.takeScreensavers(base, st)
     return added
 end
 
+--- inbox.dictionary = { file = "in/gzreader-dictionary.zip", version, size }: GZreader's
+--- dictionary the page brought (a Kindle without Wi-Fi), unpacked into its place.
+--- Returns true when it's in, or nil (the zip is taken off either way).
+function Usb.takeDictionary(base, d)
+    local file = type(d.file) == "string" and d.file:match("^in/[%w._-]+%.zip$") and base .. "/" .. d.file
+    if not file or not isFile(file) then return nil end
+    local ok, err
+    if type(d.size) == "number" and lfs.attributes(file, "size") ~= d.size then
+        err = "incomplete"
+    else
+        local version = type(d.version) == "string" and d.version:match("^[%w._-]+$") and d.version or nil
+        ok, err = require("gzreader_dictionary").install(file, version)
+    end
+    os.remove(file)
+    if not ok then Log.warn("sync: the dictionary wasn't added:", tostring(err)); return nil end
+    require("gzreader_dictionary").reload()
+    slow.disk = nil
+    return true
+end
+
 --- Which sleep screen is on, for the page.
 function Usb.sleepMode()
     local cur = require("gzsleepmode").current(G_reader_settings)
@@ -1060,6 +1086,10 @@ function Usb.import(plugin, on_prepared)
             local oks, got = pcall(Usb.takeScreensavers, base, inbox.screensavers)
             if oks then r.pictures = got else Log.warn("sync: sleep screen pictures:", tostring(got)) end
         end
+        if type(inbox.dictionary) == "table" then
+            local okd, got = pcall(Usb.takeDictionary, base, inbox.dictionary)
+            if okd then r.dictionary = got or nil else Log.warn("sync: dictionary:", tostring(got)) end
+        end
         if type(inbox.daily) == "table" then
             local d = inbox.daily
             local dir = type(d.dir) == "string" and not d.dir:find("..", 1, true) and not d.dir:match("^/") and d.dir or "in/daily"
@@ -1117,6 +1147,7 @@ function Usb.summaryText(r)
     if r.events then parts[#parts + 1] = T(_("calendar: %1 events"), r.events) end
     if (r.pictures or 0) > 0 then parts[#parts + 1] = r.pictures == 1 and _("1 sleep screen picture") or T(_("%1 sleep screen pictures"), r.pictures) end
     if r.paper then parts[#parts + 1] = _("today's paper") end
+    if r.dictionary then parts[#parts + 1] = _("the English dictionary") end
     if (r.photos or 0) > 0 then parts[#parts + 1] = r.photos == 1 and _("1 picture from Immich") or T(_("%1 pictures from Immich"), r.photos) end
     local text = #parts > 0 and table.concat(parts, ", ") or _("No new books")
     if r.sent > 0 then text = text .. "\n" .. T(_("%1 reading updates sent to Grimmory."), r.sent) end

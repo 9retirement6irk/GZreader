@@ -96,6 +96,13 @@ with zipfile.ZipFile(upd, "w", zipfile.ZIP_DEFLATED) as z:
 UPD = open(upd, "rb").read()
 with open(os.path.join(web, "updates", "latest.json"), "w") as f:
     json.dump({"version": "1.30.0", "file": "gzreader-update.zip", "size": len(UPD), "sha256": hashlib.sha256(UPD).hexdigest()}, f)
+# the English dictionary (a download of its own, on the updates branch: make-dictionary.sh)
+dz = os.path.join(web, "updates", "gzreader-dictionary.zip")
+with zipfile.ZipFile(dz, "w", zipfile.ZIP_DEFLATED) as z:
+    z.writestr("oewn/oewn.ifo", "StarDict's dict ifo file\nversion=3.0.0\nbookname=Open English WordNet\n")
+DICT = open(dz, "rb").read()
+with open(os.path.join(web, "updates", "dictionary.json"), "w") as f:
+    json.dump({"version": "oewn-2025-abc", "file": "gzreader-dictionary.zip", "size": len(DICT), "sha256": hashlib.sha256(DICT).hexdigest()}, f)
 # test builds (next to the release's on the updates branch)
 with open(os.path.join(web, "updates", "latest-beta.json"), "w") as f:
     json.dump({"version": "1.29.0-beta.abc1234", "file": "gzreader-beta-update.zip", "size": 1, "sha256": "00"}, f)
@@ -138,6 +145,7 @@ OUTBOX = {
     "format": 1, "written_at": int(now), "gzreader": "1.24.0",
     "kindle": {"model": "Kindle2", "name": "Kindle 2 · 3F2A", "id": "3f2a01", "audio": True, "screen": {"w": 824, "h": 1200}},
     "screensavers": {"names": ["old.png"], "mode": "auto"},
+    "dictionary": {"here": False, "gzreader": False},
     "music_quality": {"bitrate": 128, "shrink": False},
     "grimmory": {"server": "http://127.0.0.1:%d" % GP, "user": "will"},
     "jobs": [
@@ -593,6 +601,15 @@ with sync_playwright() as pw:
     check(page.locator("#ss-immich").is_visible() and page.locator('input[name="ss-mode"][value="immich_auto"]').count() == 1,
           "sleep screen: with an Immich album, its two choices (the cover and Immich, Immich always) are offered too")
     page.evaluate("() => GZSync.setPanel('sync')")
+    # no dictionary on the Kindle: the page offers GZreader's (not to a Kindle with one, or an older GZreader that says nothing)
+    check(page.locator("#o-dict-row").is_visible() and page.locator("#o-dict").is_checked()
+          and "Add the English dictionary" in page.locator("#o-dict-row").inner_text(),
+          "dictionary: the Kindle has none, so the page offers it, ticked")
+    shown = page.evaluate("""() => { const keep = GZSync.K.out.dictionary, out = [];
+        GZSync.K.out.dictionary = { here: true }; GZSync.Dictionary.render(); out.push(GZSync.Dictionary.missing());
+        delete GZSync.K.out.dictionary; GZSync.Dictionary.render(); out.push(GZSync.Dictionary.missing());
+        GZSync.K.out.dictionary = keep; GZSync.Dictionary.render(); out.push(GZSync.Dictionary.missing()); return out; }""")
+    check(shown == [False, False, True], "…not offered to a Kindle with one, nor to an older GZreader (it has one inside) %r" % (shown,))
     # Grimmory has places for the books the sync brings (they open there on the Kindle)
     urllib.request.urlopen("http://127.0.0.1:%d/webprogress?book=3&pct=30&cfi=epubcfi(/6/6!/4/2)&href=Text/ch1.xhtml" % (GP + 1)).read()
     urllib.request.urlopen("http://127.0.0.1:%d/webprogress?book=32&pct=60&cfi=50000&href=1" % (GP + 1)).read()
@@ -810,6 +827,9 @@ state = json.loads(urllib.request.urlopen("http://127.0.0.1:%d/" % (GP + 1)).rea
 
 check(inbox.get("update", {}).get("version") == "1.30.0" and files.get(G + inbox["update"]["file"]) == UPD
       and inbox["update"]["size"] == len(UPD), "update: brought (checked against its size and SHA-256), for GZreader to install")
+dic = inbox.get("dictionary") or {}
+check(dic.get("version") == "oewn-2025-abc" and dic.get("file") == "in/gzreader-dictionary.zip" and files.get(G + "in/gzreader-dictionary.zip") == DICT
+      and dic.get("size") == len(DICT), "dictionary: brought from the updates branch (checked against its size and SHA-256), for GZreader to add")
 check(inbox.get("test_builds") is False and inbox["update"].get("beta") is False,
       "test builds switched off on the page: the Kindle is told (it remembers it in its update settings)")
 check(any(b["id"] == 5 for b in inbox.get("books", [])) and any(a["id"] == 33 for a in inbox.get("audiobooks", [])),

@@ -126,7 +126,7 @@ Send debug reports automatically ([what's sent](https://github.com/9retirement6i
 
 Built on **[KOReader](https://github.com/koreader/koreader)** (AGPL-3.0) and
 **[ZenOS](https://github.com/xZenLabs/zen-os)**, connecting to
-**[Grimmory](https://grimmory.org)** and **[BookOrbit](https://github.com/bookorbit/bookorbit)**. Dictionary: [Open English WordNet](https://en-word.net); Word Tiles' words: ENABLE (public domain)
+**[Grimmory](https://grimmory.org)** and **[BookOrbit](https://github.com/bookorbit/bookorbit)**. Dictionary (a download of its own): [Open English WordNet](https://en-word.net); Word Tiles' words: ENABLE (public domain)
 (CC BY 4.0). All emojis designed by [OpenMoji](https://openmoji.org/) – the
 open-source emoji and icon project. License: [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
 GZreader is free software under the

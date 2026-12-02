@@ -27161,5 +27161,185 @@ print("Stickers in drawings (gzreader_stickers.lua): the Memos fork's Kid Pix st
     plugin.store.memos = saved_memos
 end)()
 
+print("The English dictionary, a download of its own (gzreader_dictionary.lua)")
+;(function()
+    local Dict = require("gzreader_dictionary")
+    local Update = require("gzreader_update")
+    local UIManager = require("ui/uimanager")
+    local lfs = require("libs/libkoreader-lfs")
+    local function wf(p, c) local f = io.open(p, "wb"); f:write(c); f:close() end
+    local function rf(p) local f = io.open(p, "rb"); if not f then return nil end local c = f:read("*a"); f:close(); return c end
+    local function isFile(p) return lfs.attributes(p, "mode") == "file" end
+    local ROOT = WORK .. "/dictdata"
+    os.execute("rm -rf '" .. ROOT .. "' && mkdir -p '" .. ROOT .. "/data'")
+    local DATA = ROOT .. "/data/dict"
+    Dict.DATA = DATA
+    local IFO = "StarDict's dict ifo file\nversion=3.0.0\nbookname=Open English WordNet\n"
+    local ZIP
+    local keep_pre, keep_loaded = package.preload["ffi/archiver"], package.loaded["ffi/archiver"]
+    package.loaded["ffi/archiver"] = nil
+    package.preload["ffi/archiver"] = function()
+        local Reader = {}
+        function Reader:new() return setmetatable({}, { __index = self }) end
+        function Reader:open() return ZIP ~= nil end
+        function Reader:iterate()
+            local list = {}
+            for p in pairs(ZIP) do list[#list + 1] = p end
+            table.sort(list)
+            local i = 0
+            return function() i = i + 1; return list[i] and { path = list[i], mode = "file" } end
+        end
+        function Reader:extractToPath(p, dest) wf(dest, ZIP[p]); return true end
+        function Reader:close() end
+        return { Reader = Reader }
+    end
+    local GOOD = { ["oewn/oewn.ifo"] = IFO, ["oewn/oewn.idx"] = "idx", ["oewn/oewn.syn"] = "syn", ["oewn/oewn.dict.dz"] = "dz",
+        ["oewn/README.txt"] = "readme" }
+    local function with(extra) local t = {} for k, v in pairs(GOOD) do t[k] = v end for k, v in pairs(extra or {}) do t[k] = v end return t end
+
+    check(not Dict.here() and not Dict.anyHere() and Dict.version() == nil, "dictionary: none on the device (the packages have none inside now)")
+    ZIP = with({ ["oewn/../../evil.lua"] = "x", ["other/x.ifo"] = "x", ["oewn/run.sh"] = "x", ["oewn/sub/oewn.ifo"] = "x" })
+    local ok, err = Dict.install("d.zip", "oewn-2025-abc")
+    check(ok and Dict.here() and Dict.anyHere() and Dict.version() == "oewn-2025-abc" and rf(DATA .. "/oewn/oewn.dict.dz") == "dz"
+        and not isFile(DATA .. "/oewn/run.sh") and not isFile(ROOT .. "/data/evil.lua") and not isFile(ROOT .. "/evil.lua")
+        and not isFile(DATA .. "/other/x.ifo") and lfs.attributes(DATA .. "/.oewn.new", "mode") == nil,
+        "dictionary: unpacked into data/dict/oewn, only its own files (nothing else in the zip, nothing outside) " .. tostring(err))
+    ZIP = { ["oewn/oewn.ifo"] = "hello", ["oewn/oewn.idx"] = "i", ["oewn/oewn.dict.dz"] = "x" }
+    ok, err = Dict.install("bad.zip", "v2")
+    check(not ok and err == "not_the_dictionary" and Dict.version() == "oewn-2025-abc" and rf(DATA .. "/oewn/oewn.dict.dz") == "dz"
+        and lfs.attributes(DATA .. "/.oewn.new", "mode") == nil, "…a zip that isn't it: nothing changed, the one there kept")
+    ZIP = nil
+    ok, err = Dict.install("none.zip")
+    check(not ok and err == "not_a_zip" and Dict.here(), "…a file that isn't a zip: the same")
+    Dict.remove()
+    check(not Dict.here() and not Dict.anyHere() and lfs.attributes(DATA .. "/oewn", "mode") == nil, "dictionary: Remove takes it off")
+    os.execute("mkdir -p '" .. DATA .. "/mine'")
+    wf(DATA .. "/mine/mine.ifo", IFO)
+    check(Dict.anyHere() and not Dict.here(), "…a dictionary of your own counts as one (no offer), not as GZreader's")
+    os.execute("rm -rf '" .. DATA .. "/mine'")
+
+    -- downloaded from the updates branch (at its commit), its size checked
+    local asked, body = {}, "ZIPBYTES"
+    local keep_req = Update.request
+    Update.request = function(u, path)
+        asked[#asked + 1] = u
+        if u:find("api.github.com", 1, true) then return 200, string.rep("c", 40) end
+        if u:find("dictionary.json", 1, true) then
+            return 200, json.encode({ version = "oewn-2025-def", size = #"ZIPBYTES", file = "gzreader-dictionary.zip", sha256 = "x" })
+        end
+        if u:find("gzreader-dictionary.zip", 1, true) and path then wf(path, body); return 200 end
+        return 404
+    end
+    ZIP = with()
+    ok, err = Dict.download()
+    local C = string.rep("c", 40)
+    check(ok and Dict.here() and Dict.version() == "oewn-2025-def"
+        and asked[2] == "https://raw.githubusercontent.com/9retirement6irk/GZreader/" .. C .. "/dictionary.json"
+        and asked[3] == "https://raw.githubusercontent.com/9retirement6irk/GZreader/" .. C .. "/gzreader-dictionary.zip"
+        and not isFile(DATA .. "/.gzreader-dictionary.zip"),
+        "dictionary: Download fetches dictionary.json and the zip from the updates branch, at its commit; the zip not kept " .. tostring(err))
+    Dict.remove()
+    body = "SHORT"
+    ok, err = Dict.download()
+    check(not ok and err == "incomplete" and not Dict.here() and not isFile(DATA .. "/.gzreader-dictionary.zip"), "…a download that came short: not added")
+    Update.request = function() return nil, nil, "timeout" end
+    ok, err = Dict.download()
+    check(not ok and err == "unreachable" and Dict.why(err):find("Wi%-Fi") ~= nil, "…GitHub not reached: said so")
+    Update.request = function(u)
+        if u:find("dictionary.json", 1, true) then return 200, json.encode({ version = "../x", size = 5, file = "evil.zip" }) end
+        return 404
+    end
+    ok, err = Dict.download()
+    check(not ok and err == "bad_info", "…dictionary.json naming another file or a strange version: nothing fetched")
+    Update.request = keep_req
+
+    -- looking a word up with no dictionary: GZreader's window instead of KOReader's message
+    local src = io.open(PLUGIN .. "/../../frontend/apps/reader/modules/readerdictionary.lua"):read("*a")
+    check(src:find("no_dictionary = true", 1, true) ~= nil and src:find("no_dictionary = (not available_ifos or #available_ifos == 0) or nil", 1, true) ~= nil
+        and src:find("function ReaderDictionary.forgetDictionaries(self)", 1, true) ~= nil,
+        "KOReader's lookup marks its results when there's no dictionary at all (either way it finds that), and can look for them again")
+    local RD = { showDict = function(self, word) self.shown = word end, onLookupWord = function(self, word) self.again = word end }
+    local keep_rd = package.loaded["apps/reader/modules/readerdictionary"]
+    package.loaded["apps/reader/modules/readerdictionary"] = RD
+    Dict.hooked = nil
+    local offered
+    local keep_offer = Dict.offer
+    Dict.offer = function(ui, again, closed) offered = { ui = ui, again = again, closed = closed } end
+    Dict.installHook()
+    local rd = setmetatable({ ui = "the ui", dismissLookupInfo = function(self) self.dismissed = true end }, { __index = RD })
+    local closed_cb = false
+    rd:showDict("serendipity", { { dict = "", word = "serendipity", definition = "No dictionaries installed.", no_dictionary = true } }, nil, nil,
+        function() closed_cb = true end)
+    check(offered and offered.ui == "the ui" and rd.shown == nil and rd.dismissed, "a word looked up with no dictionary: GZreader's offer, not KOReader's message")
+    offered.again()
+    offered.closed()
+    check(rd.again == "serendipity" and closed_cb, "…once it's downloaded the same word is looked up; Not now closes the lookup")
+    offered = nil
+    rd:showDict("cat", { { dict = "Open English WordNet", word = "cat", definition = "a feline" } })
+    check(rd.shown == "cat" and offered == nil, "…a dictionary's own results show as before")
+    Dict.offer = keep_offer
+
+    -- the offer itself: Download and Not now; then a day of a short note; a Kindle without Wi-Fi: the sync page
+    local shown = {}
+    local keep_show = UIManager.show
+    local keep_cb, keep_im = package.loaded["ui/widget/confirmbox"], package.loaded["ui/widget/infomessage"]
+    package.loaded["ui/widget/confirmbox"] = { new = function(_s, o) o.kind = "confirm"; return o end }
+    package.loaded["ui/widget/infomessage"] = { new = function(_s, o) o.kind = "info"; return o end }
+    UIManager.show = function(_s, w) shown[#shown + 1] = w end
+    local keep_nowifi = Dict.noWifi
+    Dict.noWifi = function() return false end
+    G_reader_settings:delSetting("gzreader_dictionary_snooze")
+    local was_closed = 0
+    Dict.offer(nil, function() end, function() was_closed = was_closed + 1 end)
+    local box = shown[#shown]
+    check(box and box.kind == "confirm" and box.ok_text == "Download" and box.cancel_text == "Not now" and box.text:find("9 MB", 1, true),
+        "the offer: Download (9 MB) or Not now")
+    box.cancel_callback()
+    Dict.offer(nil, function() end, function() was_closed = was_closed + 1 end)
+    check(shown[#shown].kind == "info" and shown[#shown].timeout and shown[#shown].text:find("Settings", 1, true) and was_closed == 2,
+        "…after Not now, a day of a short note saying where it is (not the window each time)")
+    G_reader_settings:saveSetting("gzreader_dictionary_snooze", os.time() - 2 * Dict.SNOOZE)
+    Dict.offer(nil, function() end, function() end)
+    check(shown[#shown].kind == "confirm", "…and the day after, the offer again")
+    Dict.noWifi = function() return true end
+    G_reader_settings:delSetting("gzreader_dictionary_snooze")
+    Dict.offer(nil, function() end, function() end)
+    check(shown[#shown].kind == "info" and shown[#shown].text:find("sync page", 1, true) and not shown[#shown].text:find("Download"),
+        "…a Kindle without Wi-Fi: told to add it with the sync page")
+    Dict.noWifi = keep_nowifi
+    UIManager.show = keep_show
+    package.loaded["ui/widget/confirmbox"], package.loaded["ui/widget/infomessage"] = keep_cb, keep_im
+    G_reader_settings:delSetting("gzreader_dictionary_snooze")
+    local item = Dict.settingsItem()
+    check(item.text_func() == "Dictionary: not downloaded", "Settings → Reader → Highlight / Lookup: Dictionary: not downloaded")
+    local zsrc = io.open(PLUGIN .. "/../zenos.koplugin/modules/settings/sections/reader_settings.lua"):read("*a")
+    check(zsrc:find('pcall(require, "gzreader_dictionary")', 1, true) ~= nil, "…the row is in ZenOS's Highlight / Lookup settings")
+
+    -- the sync page brings it to a Kindle without Wi-Fi
+    local Usb = require("gzreader_usbsync")
+    local base = ROOT .. "/sync"
+    os.execute("mkdir -p '" .. base .. "/in'")
+    wf(base .. "/in/gzreader-dictionary.zip", "ZIPBYTES")
+    ZIP = with()
+    local got = Usb.takeDictionary(base, { file = "in/gzreader-dictionary.zip", version = "oewn-2025-ghi", size = 8 })
+    check(got and Dict.here() and Dict.version() == "oewn-2025-ghi" and not isFile(base .. "/in/gzreader-dictionary.zip"),
+        "sync page: the dictionary it brought is added when GZreader starts, the zip taken off")
+    Dict.remove()
+    wf(base .. "/in/gzreader-dictionary.zip", "ZIPBYTES")
+    check(Usb.takeDictionary(base, { file = "in/gzreader-dictionary.zip", size = 99 }) == nil and not Dict.here()
+        and not isFile(base .. "/in/gzreader-dictionary.zip"), "…one that came short isn't added (and isn't left there)")
+    check(Usb.takeDictionary(base, { file = "../../etc/passwd" }) == nil and Usb.takeDictionary(base, { file = "in/x.zip" }) == nil,
+        "…only a zip in in/, and only one that's there")
+    check(Usb.summaryText({ books = 0, audiobooks = 0, music = 0, sent = 0, failed = 0, dictionary = true }):find("the English dictionary", 1, true) ~= nil,
+        "…the summary after the sync says it came")
+    local usrc = io.open(PLUGIN .. "/gzreader_usbsync.lua"):read("*a")
+    check(usrc:find("dictionary = (function()", 1, true) ~= nil and usrc:find("here = Dict.anyHere() == true", 1, true) ~= nil,
+        "the outbox tells the page whether there's a dictionary (none: it offers GZreader's)")
+    package.loaded["apps/reader/modules/readerdictionary"] = keep_rd
+    package.preload["ffi/archiver"], package.loaded["ffi/archiver"] = keep_pre, keep_loaded
+    Dict.DATA = nil
+    Dict.hooked = nil
+end)()
+
 print(string.format("\n%d passed, %d failed", pass, fail))
 os.exit(fail == 0 and 0 or 1)

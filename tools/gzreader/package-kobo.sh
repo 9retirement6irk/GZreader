@@ -50,10 +50,9 @@ cp "$REPO/plugins/gzreader.koplugin/launchers/kobo/nm/gzreader" "$STAGE/out/.add
 cp "$REPO/plugins/gzreader.koplugin/launchers/kobo/kfmon/gzreader.ini" "$STAGE/out/.adds/kfmon/config/gzreader.ini"
 cp "$REPO/platform/kobo/gzreader.png" "$STAGE/out/gzreader.png"
 
-# 3. Bundled English dictionary, trimming (the other e-readers' device code;
+# 3. Trimming (the other e-readers' device code;
 #    the Kindle's too) and bytecode (the Kobo's LuaJIT through qemu-arm, or
 #    GZ_LUAJIT: the same LuaJIT version gives the same bytecode).
-gz_dictionary "$KO"
 gz_trim "$KO" android cervantes kindle nook pocketbook remarkable sony-prstux sdl
 gz_bytecode "$KO"
 

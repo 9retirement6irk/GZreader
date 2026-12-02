@@ -168,6 +168,22 @@ function Grimmory:init()
     -- a book: highlights too light to see on a greyscale screen (yellow, from
     -- Grimmory's web reader) are drawn like the grey one (gzreader_hlcolor.lua)
     if self.ui and self.ui.view then pcall(function() require("gzreader_hlcolor").install() end) end
+    -- a word looked up with no dictionary at all: GZreader's offers its own (gzreader_dictionary.lua, loaded
+    -- only then: opening a book loads nothing more)
+    if self.ui and self.ui.dictionary then
+        local RD = package.loaded["apps/reader/modules/readerdictionary"]
+        if type(RD) == "table" and RD.showDict and not RD.gz_offer_hooked then
+            RD.gz_offer_hooked = true
+            local orig = RD.showDict
+            function RD:showDict(word, results, ...)
+                if type(results) == "table" and type(results[1]) == "table" and results[1].no_dictionary and not self.is_wiki then
+                    local ok, Dict = pcall(require, "gzreader_dictionary")
+                    if ok then return Dict.offerFor(self, word, results, ...) end
+                end
+                return orig(self, word, results, ...)
+            end
+        end
+    end
     self.store = self.settings:readSetting("state", {})
     if not Grimmory.recent_applied then
         Grimmory.recent_applied = true

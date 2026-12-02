@@ -1381,6 +1381,8 @@ function ReaderDictionary:startSdcv(word, dict_names, fuzzy_search)
                 dict = "",
                 word = word,
                 definition = _([[No dictionaries installed. Please search for "Dictionary support" in the KOReader Wiki to get more information about installing new dictionaries.]]),
+                -- GZreader: none here at all (its own window offers its dictionary: gzreader_dictionary.lua)
+                no_dictionary = true,
             }
         }
     else -- flatten any possible results
@@ -1472,6 +1474,8 @@ function ReaderDictionary:stardictLookup(word, dict_names, fuzzy_search, boxes, 
                 definition = _("There are no enabled dictionaries.\nPlease check the 'Dictionary settings' menu."),
                 no_result = true,
                 lookup_cancelled = false,
+                -- GZreader: none here at all, not some turned off (its own window offers its dictionary: gzreader_dictionary.lua)
+                no_dictionary = (not available_ifos or #available_ifos == 0) or nil,
             }
         }
         self:showDict(word, nope, boxes, link, dict_close_callback)
@@ -1858,6 +1862,14 @@ function ReaderDictionary:downloadDictionary(dict)
     available_ifos = false
     self:init()
     show_info(_("Dictionary downloaded"))
+end
+
+--- GZreader: the dictionaries looked for again (one was added or taken off
+--- outside this module: gzreader_dictionary.lua). Without `self`, only forgets
+--- them: the next reader looks again.
+function ReaderDictionary.forgetDictionaries(self)
+    available_ifos = false
+    if self then self:init() end
 end
 
 function ReaderDictionary:extendIfoWithLanguage(dictionary_location, ifo_lang)
