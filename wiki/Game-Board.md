@@ -25,6 +25,8 @@ The board is a game table with a card for each game. Under each card it says the
 
 Tap things, or use the 5-way and Press. **Back** closes a game; on Kindles with a Home key, **Home** goes straight back to Home.
 
+In the **word search**, find a word by drawing along it, by drawing a loop round it with the pen or a finger (all of its letters inside the loop), or by tapping its first letter and then its last.
+
 ## Themes
 
 | Theme | Its words |

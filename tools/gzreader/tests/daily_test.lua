@@ -1777,6 +1777,49 @@ check(ssrc:find('PzPan = { GestureRange:new{ ges = "pan", range = range } }', 1,
     and ssrc:find("self:circle(ges.pos.x - self.dimen.x, ges.pos.y - self.dimen.y, ges.end_pos.x - self.dimen.x, ges.end_pos.y - self.dimen.y)", 1, true),
     "a word can be drawn along quickly (a swipe), slowly (a pan) or after a pause (a hold and pan)")
 check(Scr.helpText("words", true):find("Draw along a word to circle it", 1, true) and Scr.helpText("words", true):find("tap its first letter", 1, true), "the word search says so, and the two taps still work")
+-- a loop drawn round a word (the pen circles it, as on paper) finds it too
+;(function()
+    local function loop(cx, cy, rx, ry, n, gap)
+        local pts = {}
+        for i = 0, n - (gap or 0) do
+            local a = 2 * math.pi * i / n
+            pts[#pts + 1] = { cx + rx * math.cos(a), cy + ry * math.sin(a) }
+        end
+        return pts
+    end
+    local line = {}
+    for i = 0, 20 do line[#line + 1] = { 100 + i * 10, 100 } end
+    check(Scr.isLoop(loop(200, 200, 120, 30, 40)) and Scr.isLoop(loop(200, 200, 120, 30, 40, 3)) and not Scr.isLoop(line)
+        and not Scr.isLoop(loop(200, 200, 120, 30, 40, 20)) and not Scr.isLoop({ { 1, 1 }, { 2, 2 } }) and not Scr.isLoop(nil),
+        "a loop: a path brought back near where it began (a small gap is fine); a line, half a ring or a dot isn't one")
+    local ring = loop(200, 200, 100, 100, 60)
+    check(Scr.insidePath(ring, 200, 200) and Scr.insidePath(ring, 260, 240) and not Scr.insidePath(ring, 320, 200) and not Scr.insidePath(ring, 200, 80),
+        "inside a loop or not")
+    -- a board of 40 px squares at (100, 100): APPLE across on row 2 from column 1, PEAR down column 6 from row 1, FIG on row 5
+    local b = { x = 100, y = 100, cell = 40 }
+    local words = {
+        { word = "APPLE", x = 1, y = 2, dx = 1, dy = 0 },
+        { word = "PEAR", x = 6, y = 1, dx = 0, dy = 1 },
+        { word = "FIG", x = 2, y = 5, dx = 1, dy = 0 },
+        { word = "PLUM", x = 1, y = 7, dx = 1, dy = 1 },
+    }
+    check(Scr.circledWord(loop(200, 160, 115, 26, 60), words, b) == 1, "a loop round APPLE's letters: APPLE")
+    check(Scr.circledWord(loop(320, 180, 26, 95, 60), words, b) == 2, "a loop round a word going down: that word")
+    check(Scr.circledWord(loop(200, 160, 60, 26, 60), words, b) == nil, "a loop round only some of a word's letters: no word")
+    check(Scr.circledWord(loop(220, 220, 150, 110, 80), words, b) == 1, "a loop round two words: the longer one")
+    local two = { { word = "CAT", x = 1, y = 1, dx = 1, dy = 0 }, { word = "DOG", x = 1, y = 2, dx = 1, dy = 0 } }
+    check(Scr.circledWord(loop(160, 140, 80, 55, 60), two, b) == nil, "…two as long as each other: neither (it isn't clear which)")
+    local diag = {}
+    for _i, pt in ipairs(Scr.ringPoints(120, 360, 240, 480, 24)) do diag[#diag + 1] = pt end
+    table.sort(diag, function(p, q) return math.atan2(p[2] - 420, p[1] - 180) < math.atan2(q[2] - 420, q[1] - 180) end)
+    check(Scr.circledWord(diag, words, b) == 4, "a loop round a diagonal word: that word")
+    check(Scr.circledWord(line, words, b) == nil, "a line isn't a loop: left to the line's own rule (a word drawn along)")
+    check(ssrc:find("if self:looped(d.path) then return true end", 1, true) ~= nil
+        and ssrc:find("local n = Screen_.circledWord(path, self.ws.words, self.board)", 1, true) ~= nil
+        and ssrc:find("if #path < Page.PATH_MAX then path[#path + 1] = { x2, y2 } end", 1, true) ~= nil,
+        "the page keeps the way the pen went (so many points at most) and tries the loop before the line")
+    check(Scr.helpText("words", true):find("draw a loop round it", 1, true) ~= nil, "the word search's help says so")
+end)()
 check(ssrc:find('self.key_events["PzKey" .. letter] = { { letter }, event = "PzKey", args = letter }', 1, true) and ssrc:find('local n = ("QWERTYUIO"):find(letter, 1, true)', 1, true)
     and ssrc:find('if self.kind == "cross" then return self:letterIn(letter) end', 1, true), "a letter key writes in the crossword, and is 1–9, rub out, check and start again elsewhere")
 check(ssrc:find('PzPanel = { { "Menu" } }', 1, true) and ssrc:find("Paper.pulledDown(ges)", 1, true), "Menu and a swipe from the top are the quick panel there too")
