@@ -1,0 +1,101 @@
+{
+ "version": 1,
+ "packs": [
+  {
+   "slug": "desk",
+   "name": "Desk",
+   "tint": "#F3E3CF",
+   "edge": "#B5722E",
+   "items": [
+    {
+     "id": "9732f27cd07e9b60",
+     "name": "Light oak",
+     "type": "jpg",
+     "w": 900,
+     "h": 1200,
+     "tile": "f8aa29c8c0f36a4b"
+    },
+    {
+     "id": "8de608f4dfa1e2a5",
+     "name": "Walnut (dark)",
+     "type": "jpg",
+     "w": 900,
+     "h": 1200,
+     "tile": "3a2905a65be2b61d"
+    },
+    {
+     "id": "9a08e94f0a46eff1",
+     "name": "Leather blotter (dark)",
+     "type": "jpg",
+     "w": 900,
+     "h": 1200,
+     "tile": "5c58bafb2496276b"
+    },
+    {
+     "id": "8706496f471ff76a",
+     "name": "Green felt",
+     "type": "jpg",
+     "w": 900,
+     "h": 1200,
+     "tile": "9aa07f6632b9c88c"
+    },
+    {
+     "id": "c6c5b0385fda2013",
+     "name": "Cutting mat",
+     "type": "jpg",
+     "w": 900,
+     "h": 1200,
+     "tile": "32e618716db37972"
+    }
+   ]
+  },
+  {
+   "slug": "paper-cloth",
+   "name": "Paper and cloth",
+   "tint": "#EFEAE0",
+   "edge": "#8A7A5C",
+   "items": [
+    {
+     "id": "d12ebb5babc3beb3",
+     "name": "Linen",
+     "type": "jpg",
+     "w": 900,
+     "h": 1200,
+     "tile": "7da0a98a37a3da0d"
+    },
+    {
+     "id": "3a3941078ecc4e80",
+     "name": "Kraft paper",
+     "type": "jpg",
+     "w": 900,
+     "h": 1200,
+     "tile": "d8e47f9504b1e23c"
+    },
+    {
+     "id": "fa1c85f224716f00",
+     "name": "Cork",
+     "type": "jpg",
+     "w": 900,
+     "h": 1200,
+     "tile": "3af31285ce119a9a"
+    },
+    {
+     "id": "e0abfc9a033988d9",
+     "name": "Marble",
+     "type": "jpg",
+     "w": 900,
+     "h": 1200,
+     "tile": "7482c40255474184"
+    },
+    {
+     "id": "938032025c0abf21",
+     "name": "Composition book (dark)",
+     "type": "jpg",
+     "w": 900,
+     "h": 1200,
+     "tile": "f9004db68dff9336"
+    }
+   ]
+  }
+ ]
+}

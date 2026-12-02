@@ -64,6 +64,16 @@ A folded newspaper can stand on Home's shelf with the day's headlines. Turn it o
 
 A game box can stand beside it, with seven games. Turn it on in Settings → Home and tabs → Game board. → [Game board](Game-Board)
 
+
+## Home background (wallpaper)
+
+A picture behind Home and the tabs: **Settings → Sleep and wallpaper → Home background → Choose a wallpaper**. The window has two tabs:
+
+- **Yours**: **None**, and your own pictures (JPEG or PNG files in the `resources/wallpapers` folder).
+- **+ Packs**: wallpaper packs, which don't come with GZreader. **Get packs** lists them over Wi‑Fi, each with **Download**: **Desk** (light oak, walnut, a leather blotter, green felt, a cutting mat) and **Paper and cloth** (linen, kraft paper, cork, marble, a composition book). A pack on the Kindle has **Remove**, and **Update** when there's a newer one.
+
+Tap one and choose **Done**. They're in colour on colour screens and grey elsewhere. If the page is harder to read over a dark one, lower **Opacity** in the same menu. On a Kindle joined to a [device hub](Device-Hub) the packs are the hub's, which can include packs of your own photos.
+
 ## Sleep screen
 
 While a book is open the sleep screen shows its cover. Elsewhere it shows one of your pictures. Choose in **Settings → Sleep and wallpaper → Wallpaper**:

@@ -276,7 +276,22 @@ local PaperList = InputContainer:extend{
     kind = "papers",
     title = "", papers = nil, current = nil, on_pick = nil, create = nil, window = nil,
     tab = nil, group = nil, -- (the tab shown, by id; the group chip: nil = All)
+    -- What the window chooses among, when it isn't paper (gzreader_wallpapers.lua): { hint(current) -> the line under the
+    -- title, packs = { store, fetcher(plugin), why(err), manage (the Get packs chip's group), note, count(n), looking, none },
+    -- reload() -> papers, tabs (after a pack came or went), has(id) }. nil: the papers.
+    what = nil,
 }
+
+--- What the "+ Packs" tab works with: the window's own (`what.packs`), or the paper packs.
+function PaperList:packsOf()
+    if self.what and self.what.packs then return self.what.packs end
+    local PP = require("gzreader_paperpacks")
+    return { store = PP.store, fetcher = PP.fetcher, why = PP.why, manage = PP.MANAGE, fromHub = PP.fromHub,
+        note = _("Packs of pages to download and keep on this Kindle."),
+        hub_note = _("Your hub's packs of pages, to download and keep on this Kindle. The ones you download are kept as the hub has them."),
+        count = function(n) return T(_("%1 pages"), n) end,
+        looking = _("Looking for paper packs…"), none = _("No paper packs to download yet."), reason = "papers" }
+end
 
 --- A line of a paper's name (names run to three: "Medium ruled with margin").
 Pages.PAPER_FONT = 15
@@ -415,12 +430,14 @@ function PaperList:init()
     local back = win and HorizontalSpan:new{ width = S(6) } or Button:new{ text = "\u{2190} " .. _("Back"),
         callback = function() self:back() end, show_parent = self,
         bordersize = Size.border.thin, radius = Size.radius.button, margin = 0, padding = Size.padding.small, text_font_size = 17 }
-    local now = Notepaper.get(self.current)
+    local now = not self.what and Notepaper.get(self.current) or nil
+    local hint = self.what and self.what.hint and self.what.hint(self.current)
+        or (now and T(_("Choose a template · now %1"), now.label) or _("Choose a template"))
     local head = VerticalGroup:new{ align = "left", VerticalSpan:new{ width = S(6) },
         HorizontalGroup:new{ align = "center", HorizontalSpan:new{ width = S(8) }, back, HorizontalSpan:new{ width = S(8) },
             TextWidget:new{ text = self.title, face = Sticky.hand(26), max_width = sw - back:getSize().w - S(40) } },
         HorizontalGroup:new{ HorizontalSpan:new{ width = S(16) },
-            TextWidget:new{ text = now and T(_("Choose a template · now %1"), now.label) or _("Choose a template"),
+            TextWidget:new{ text = hint,
                 face = Font:getFace("cfont", 14), fgcolor = Blitbuffer.COLOR_DARK_GRAY, max_width = sw - S(32) } },
         VerticalSpan:new{ width = S(6) } }
     -- the tab's groups: the Notes tab's chips (All, then each group; the one shown thick and bold)
@@ -431,7 +448,7 @@ function PaperList:init()
     end
     local chips = #tab.groups > 1 and Touch.chips(sw - S(24), actions, self) or nil
     -- "+ Packs": the papers of the packs on this Kindle, or the packs there are to download
-    local PaperPacks = require("gzreader_paperpacks")
+    local PaperPacks = { MANAGE = self:packsOf().manage }
     local manage = tab.packs and (self.group == PaperPacks.MANAGE or #tab.groups == 0) or false
     self.managing = manage
     if tab.packs then
@@ -560,7 +577,7 @@ end
 --- The rows of the packs there are, into `list`: each with Download, or Update and Remove
 --- (as the Stickers window's "+ Packs": gzreader_stickergrid.lua).
 function PaperList:packRows(list, w)
-    local PP = require("gzreader_paperpacks")
+    local PP = self:packsOf()
     local function note(text)
         list[#list + 1] = VerticalSpan:new{ width = S(10) }
         list[#list + 1] = HorizontalGroup:new{ HorizontalSpan:new{ width = S(10) },
@@ -588,11 +605,10 @@ function PaperList:packRows(list, w)
         list[#list + 1] = HorizontalGroup:new{ align = "center", HorizontalSpan:new{ width = S(10) }, words,
             HorizontalSpan:new{ width = math.max(0, tw - words:getSize().w) }, buttons }
     end
-    local function count(pack) return T(_("%1 pages"), #pack.items) end
+    local function count(pack) return PP.count(#pack.items) end
     local function remove(p) return { _("Remove"), function() self:removePack(p) end, id = "remove" } end
     local function download(p, text) return { text, function() self:downloadPack(p) end, id = "download" } end
-    note(PP.fromHub(self.plugin) and _("Your hub's packs of pages, to download and keep on this Kindle. The ones you download are kept as the hub has them.")
-        or _("Packs of pages to download and keep on this Kindle."))
+    note(self.plugin and PP.fromHub(self.plugin) and PP.hub_note or PP.note)
     local listed = {}
     for _i, p in ipairs(self.catalogue and self.catalogue.packs or {}) do
         listed[p.slug] = true
@@ -606,38 +622,38 @@ function PaperList:packRows(list, w)
         if not listed[p.slug] then row(p, count(p) .. " \u{00B7} " .. _("on this Kindle"), { remove(p) }) end
     end
     if self.packs_busy then
-        note(_("Looking for paper packs…"))
+        note(PP.looking)
     elseif self.packs_err then
         note(PP.why(self.packs_err))
         list[#list + 1] = VerticalSpan:new{ width = S(8) }
         list[#list + 1] = HorizontalGroup:new{ HorizontalSpan:new{ width = S(10) }, button(_("Try again"), function() self:openPacks(true) end) }
     elseif self.catalogue and #self.catalogue.packs == 0 and #self.pack_rows == 0 then
-        note(_("No paper packs to download yet."))
+        note(PP.none)
     end
 end
 
 --- The list of packs to download, fetched (once while the window is open; `again`: once more).
 function PaperList:openPacks(again)
     if self.packs_busy or (self.catalogue and not again) then return end
-    local PP = require("gzreader_paperpacks")
+    local PP = self:packsOf()
     self.packs_busy, self.packs_err = true, nil
     self:rebuild()
     local function done(list, err)
         self.packs_busy = nil
         if err == "unreachable" and PP.fromHub(self.plugin) then err = "hub_unreachable" end
         self.catalogue, self.packs_err = list or self.catalogue, (not list) and (err or "?") or nil
-        if not list then require("gzreader_log").warn("papers: the packs to download:", tostring(err)) end
+        if not list then require("gzreader_log").warn(PP.reason .. ": the packs to download:", tostring(err)) end
         if UIManager:isWidgetShown(self) and self.managing then self:rebuild() end
     end
     require("gzreader_net").run(function()
         UIManager:forceRePaint()
         done(PP.store:fetchList(PP.fetcher(self.plugin)))
-    end, { reason = "papers" })
+    end, { reason = PP.reason })
 end
 
 --- Pack `pack` downloaded (or brought up to date); the window shows its pages.
 function PaperList:downloadPack(pack)
-    local PP = require("gzreader_paperpacks")
+    local PP = self:packsOf()
     local InfoMessage = require("ui/widget/infomessage")
     require("gzreader_net").run(function()
         local busy = InfoMessage:new{ text = T(_("Downloading %1…"), pack.name), timeout = 0 }
@@ -647,23 +663,28 @@ function PaperList:downloadPack(pack)
         UIManager:close(busy)
         if not ok then return UIManager:show(InfoMessage:new{ text = PP.why(err == "unreachable" and PP.fromHub(self.plugin) and "hub_unreachable" or err), timeout = 5 }) end
         self:packsChanged(nil)
-    end, { reason = "papers" })
+    end, { reason = PP.reason })
 end
 
 --- Pack `pack` taken off this Kindle (it can be downloaded again; pages drawn on its paper keep it).
 function PaperList:removePack(pack)
-    local PP = require("gzreader_paperpacks")
+    local PP = self:packsOf()
     PP.store:remove(pack.slug)
-    self:packsChanged(PP.MANAGE)
+    self:packsChanged(PP.manage)
 end
 
 --- The packs on this Kindle changed: the window's papers and tabs read again, the "+ Packs" tab at `group`.
 function PaperList:packsChanged(group)
     Pages.freeTiles()
-    self.papers = Notepaper.all()
-    self.tabs = nil
+    if self.what and self.what.reload then
+        self.papers, self.tabs = self.what.reload()
+        if not self.what.has(self.current) then self.current = nil end
+    else
+        self.papers = Notepaper.all()
+        self.tabs = nil
+        if not Notepaper.get(self.current) then self.current = nil end
+    end
     self.group = group
-    if not Notepaper.get(self.current) then self.current = nil end
     self:rebuild(true)
 end
 

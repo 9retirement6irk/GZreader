@@ -1,7 +1,8 @@
-"""The hub's packs of pictures, other than stickers: the paper packs a
-GZreader joined to this hub can download (pages to draw and write on).
+"""The hub's packs of pictures, other than stickers, that a GZreader joined to
+this hub can download: the paper packs (pages to draw and write on) and the
+wallpaper packs (pictures behind Home and the tabs).
 
-A manager edits them on the portal's Papers page (static/pictures.js), as the
+A manager edits them on the portal's Papers and Wallpapers pages (static/pictures.js), as the
 Stickers page edits the stickers (gzhub/stickers.py, whose words and checks
 this follows): new packs, pictures uploaded, names, the order of the pictures
 and of the packs, pictures and packs removed. A pack of your own is how your
@@ -20,27 +21,56 @@ keeps a file only when that matches. `tile` is the id of a small PNG among
 the files (what the Kindle's window shows for the picture), when it has one.
 `rev` goes up with every change and each check-in's answer carries it.
 
-What's uploaded is checked before it's kept: a PNG by its header, its size
-and its sides. The page makes a photo fit in the browser first (a page's
-size, few greys): the hub itself changes no picture.
+What's uploaded is checked before it's kept: a PNG or (wallpapers) a JPEG by
+its header, its size and its sides. The page makes a photo fit in the browser
+first (a page's size and few greys; a screen's size for a wallpaper): the hub
+itself changes no picture.
 """
 import json
 import os
 import re
+import struct
 
 from .stickers import PALETTE, PNG, Refused, clean, file_id, name_from_file, png_size, slugify  # noqa: F401
 
 # what each kind of library holds
 KINDS = {
     "papers": {
-        "noun": "page", "nouns": "pages", "folder": "paper_packs", "site": "papers",
+        "noun": "page", "nouns": "pages", "folder": "paper_packs", "site": "papers", "types": ("png",),
         "max_bytes": 700 * 1024, "max_side": 1440, "max_items": 60, "max_packs": 40, "max_total": 96 * 1024 * 1024,
         "why_big": "A page can be 700 kB at most.", "why_side": "A page can be 1440 pixels a side at most.",
     },
+    "wallpapers": {
+        "noun": "wallpaper", "nouns": "wallpapers", "folder": "wallpaper_packs", "site": "wallpapers", "types": ("jpg", "png"),
+        "max_bytes": 1000 * 1024, "max_side": 4096, "max_items": 40, "max_packs": 40, "max_total": 96 * 1024 * 1024,
+        "why_big": "A wallpaper can be 1000 kB at most.", "why_side": "A wallpaper can be 4096 pixels a side at most.",
+    },
 }
+TYPES = {"png": "image/png", "jpg": "image/jpeg"}
+JPEG = b"\xff\xd8\xff"
 MAX_TILE = 200 * 1024
 TILE_SIDE = 400
-FILE = re.compile(r"([0-9a-f]{16})\.(png)")
+FILE = re.compile(r"([0-9a-f]{16})\.(png|jpg)")
+
+
+def jpeg_size(data):
+    """A JPEG's (width, height) from its first frame header, or None."""
+    at = 2
+    while at + 9 < len(data):
+        if data[at] != 0xFF:
+            return None
+        kind = data[at + 1]
+        if kind == 0xFF:
+            at += 1
+            continue
+        size = struct.unpack(">H", data[at + 2:at + 4])[0]
+        if 0xC0 <= kind <= 0xCF and kind not in (0xC4, 0xC8, 0xCC):
+            height, width = struct.unpack(">HH", data[at + 5:at + 9])
+            return (width, height) if width and height else None
+        if size < 2:
+            return None
+        at += 2 + size
+    return None
 
 
 def default_dir(kind):
@@ -64,7 +94,7 @@ def defaults(kind, folder=None):
         for pack in index["packs"]:
             items = []
             for item in pack["items"]:
-                if not FILE.fullmatch("%s.%s" % (item["id"], item["type"])):
+                if not FILE.fullmatch("%s.%s" % (item["id"], item["type"])) or item["type"] not in KINDS[kind]["types"]:
                     continue
                 with open(os.path.join(folder, "files", "%s.%s" % (item["id"], item["type"])), "rb") as handle:
                     data = handle.read()
@@ -147,16 +177,16 @@ class Library:
                 "limits": {"packs": self.what["max_packs"], "items": self.what["max_items"], "bytes": self.what["max_bytes"], "side": self.what["max_side"]}}
 
     def file(self, name):
-        """A picture (or a tile) by its file name (<id>.png): (bytes, content type), or None."""
+        """A picture (or a tile) by its file name (<id>.<type>): (bytes, content type), or None."""
         match = FILE.fullmatch(name or "")
-        if not match:
+        if not match or (match.group(2) not in self.what["types"] and match.group(2) != "png"):
             return None
         row = self.db.one("SELECT p.data FROM pictures p JOIN picture_packs k ON k.id = p.pack_id WHERE p.file = ? AND p.type = ? AND k.kind = ? LIMIT 1",
                           (match.group(1), match.group(2), self.kind))
-        if not row:
+        if not row and match.group(2) == "png":
             row = self.db.one("SELECT p.tile AS data FROM pictures p JOIN picture_packs k ON k.id = p.pack_id WHERE p.tile_file = ? AND k.kind = ? LIMIT 1",
                               (match.group(1), self.kind))
-        return (bytes(row["data"]), "image/png") if row else None
+        return (bytes(row["data"]), TYPES[match.group(2)]) if row else None
 
     # ------------------------------------------------------------ changing
     def inspect(self, data):
@@ -164,16 +194,20 @@ class Library:
         if not isinstance(data, (bytes, bytearray)) or not data:
             raise Refused("Nothing arrived.")
         data = bytes(data)
-        if data[:8] != PNG:
-            raise Refused("That isn't a PNG picture.")
+        if data[:8] == PNG:
+            kind = "png"
+        elif data[:3] == JPEG and "jpg" in self.what["types"]:
+            kind = "jpg"
+        else:
+            raise Refused("That isn't a PNG picture." if self.what["types"] == ("png",) else "That isn't a JPEG or PNG picture.")
         if len(data) > self.what["max_bytes"]:
             raise Refused(self.what["why_big"])
-        size = png_size(data)
+        size = png_size(data) if kind == "png" else jpeg_size(data)
         if not size:
-            raise Refused("That PNG can't be read.")
+            raise Refused("That picture can't be read.")
         if max(size) > self.what["max_side"]:
             raise Refused(self.what["why_side"])
-        return "png", size[0], size[1]
+        return kind, size[0], size[1]
 
     def next_pos(self, table, where="", args=()):
         row = self.db.one("SELECT COALESCE(MAX(pos), 0) + 1 AS pos FROM %s %s" % (table, where), args)

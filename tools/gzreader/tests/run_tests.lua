@@ -26704,6 +26704,90 @@ print("Stickers in drawings (gzreader_stickers.lua): the Memos fork's Kid Pix st
         store:forget()
         PaperPacks._groups = nil
     end)()
+    -- wallpapers: a window to choose one in (your own pictures, and packs that aren't part of GZreader)
+    ;(function()
+        local Wall = require("gzreader_wallpapers")
+        local Bg = dofile(PLUGIN .. "/../zenos.koplugin/common/gz_immich_wallpaper.lua")
+        local kept_bg, kept_ui = package.loaded["common/gz_immich_wallpaper"], package.loaded["common/ui/background"]
+        package.loaded["common/gz_immich_wallpaper"] = Bg
+        local valid = {}
+        package.loaded["common/ui/background"] = { validateImage = function(pic) valid[#valid + 1] = pic; if pic:find("broken", 1, true) then return false, "decode_failed" end; return true end,
+            clearCache = function() end }
+        local saved = 0
+        Bg.plugin = { config = {}, saveConfig = function() saved = saved + 1 end }
+        Bg.FILE = WORK .. "/immich-wallpaper-2.png"
+        local store = Wall.store
+        Wall.OWN_DIR = WORK .. "/own-wallpapers"
+        os.execute("rm -rf '" .. store:dir() .. "' '" .. Wall.OWN_DIR .. "'")
+        store:forget()
+        local function fromDisk(rel, max)
+            local fh = io.open(REPO .. "/docs/wallpapers/" .. rel, "rb")
+            if not fh then return 404, "", false end
+            local bytes = fh:read("*a")
+            fh:close()
+            return 200, bytes, #bytes > max
+        end
+        local papers, wtabs = Wall.all()
+        check(#papers == 1 and papers[1].id == "none" and #wtabs == 2 and wtabs[1].id == "yours" and wtabs[2].id == "packs" and wtabs[2].packs and #wtabs[2].groups == 0
+            and Wall.current() == "none" and store:site() == "https://9retirement6irk.github.io/GZreader/wallpapers",
+            "wallpapers: none ships with GZreader: the window has None, and + Packs (from GZreader's site)")
+        local wlist = store:fetchList(fromDisk)
+        local wn, jpg = {}, true
+        for _i, p in ipairs(wlist and wlist.packs or {}) do
+            wn[#wn + 1] = p.slug .. ":" .. #p.items
+            for _k, it in ipairs(p.items) do jpg = jpg and it.type == "jpg" and it.w == 900 and it.h == 1200 and it.tile ~= nil end
+        end
+        check(table.concat(wn, ",") == "desk:5,paper-cloth:5" and jpg, "wallpapers: the packs to download: Desk 5, Paper and cloth 5 (JPEGs, each with a tile): " .. table.concat(wn, ","))
+        check(store:install(fromDisk, wlist.packs[1]), "wallpapers: Desk downloaded")
+        papers, wtabs = Wall.all()
+        local oak = wtabs[2].groups[1].items[1]
+        local fh = io.open(oak.path, "rb")
+        local head = fh and fh:read(3)
+        if fh then fh:close() end
+        check(#papers == 6 and wtabs[2].groups[1].label == "Desk" and oak.label == "Light oak" and oak.id:match("^wp:%x+$") and head == "\255\216\255" and oak.tile ~= nil,
+            "…its five wallpapers are in the window, a group of + Packs")
+        -- one chosen: behind Home and the tabs from now on
+        check(Wall.use(oak) == true and Bg.plugin.config.library_background.path == oak.path and Bg.plugin.config.library_background.enabled == true
+            and Bg.plugin.config.library_background.opacity == 100 and saved == 1 and Wall.current() == oak.id and valid[1] == oak.path,
+            "a wallpaper chosen: ZenOS's wallpaper is that picture, on")
+        check(Wall.use(Wall.NONE) == true and Bg.plugin.config.library_background.enabled == false and Wall.current() == "none"
+            and Bg.plugin.config.library_background.path == oak.path, "None: the wallpaper is off")
+        -- your own pictures (the resources/wallpapers folder)
+        lfs.mkdir(Wall.OWN_DIR)
+        for _i, name in ipairs({ "Beach.jpg", "hills.PNG", "notes.txt", ".hidden.png", "broken.png" }) do
+            local of = io.open(Wall.OWN_DIR .. "/" .. name, "wb"); of:write("x"); of:close()
+        end
+        papers, wtabs = Wall.all()
+        local yours = wtabs[1].groups[2] and wtabs[1].groups[2].items or {}
+        check(#yours == 3 and yours[1].id == "file:Beach.jpg" and yours[1].label == "Beach" and yours[3].label == "hills" and #papers == 9,
+            "your own pictures: the JPEGs and PNGs of the wallpapers folder, in the Yours tab")
+        local okb, whyb = Wall.use(yours[2])
+        check(okb == false and whyb == "decode_failed" and Bg.plugin.config.library_background.enabled == false, "a picture that can't be read isn't used; the wallpaper stays as it was")
+        check(Wall.use(yours[1]) and Wall.current() == "file:Beach.jpg", "one of your own chosen")
+        -- Immich's picture: not one of these; choosing one here turns Immich's off
+        local af = io.open(WORK .. "/album.png", "wb"); af:write("pic"); af:close()
+        Bg.turnOn(WORK .. "/album.png")
+        check(Bg.isOn() and Wall.current() == nil, "the wallpaper from Immich isn't one of the window's")
+        check(Wall.use(oak) and not Bg.isOn() and lfs.attributes(Bg.FILE, "mode") == nil and Wall.current() == oak.id, "…choosing one here takes Immich's place")
+        -- the pack removed: its files go
+        store:remove("desk")
+        check(#Wall.groups() == 0 and lfs.attributes(oak.path, "mode") == nil, "wallpapers: a pack taken off: its pictures gone")
+        local wsrc = io.open(PLUGIN .. "/gzreader_wallpapers.lua"):read("*a")
+        local isrc = io.open(PLUGIN .. "/../zenos.koplugin/modules/settings/sections/interface_settings.lua"):read("*a")
+        local dsrc = io.open(PLUGIN .. "/gzreader_drawpages.lua"):read("*a")
+        check(wsrc:find("list = Pages.PaperList:new{", 1, true) ~= nil and wsrc:find("if list.current == nil then return end", 1, true) ~= nil
+            and isrc:find('table.insert(items[#items].sub_item_table, 1, W.menuItem(require("common/gz_immich_wallpaper").gzreader))', 1, true) ~= nil
+            and dsrc:find("if self.what and self.what.packs then return self.what.packs end", 1, true) ~= nil,
+            "Settings → Sleep and wallpaper → Home background → Choose a wallpaper: the Paper window, with wallpapers (Done with nothing chosen changes nothing)")
+        local lf = io.open(WORK .. "/gzreader.log", "rb")
+        local lt = lf and lf:read("*a") or ""
+        if lf then lf:close() end
+        check(not lt:find("Beach", 1, true), "your pictures' names aren't logged")
+        os.execute("rm -rf '" .. store:dir() .. "' '" .. Wall.OWN_DIR .. "'")
+        store:forget()
+        Wall.OWN_DIR = nil
+        package.loaded["common/gz_immich_wallpaper"], package.loaded["common/ui/background"] = kept_bg, kept_ui
+    end)()
     local gsrc = io.open(PLUGIN .. "/gzreader_stickergrid.lua"):read("*a")
     check(gsrc:find("local win = Pages.popupRect(full_w, full_h)", 1, true) ~= nil
         and gsrc:find('function Grid:paintTo(bb, x, y) return require("gzreader_drawpages").PaperList.paintTo(self, bb, x, y) end', 1, true) ~= nil

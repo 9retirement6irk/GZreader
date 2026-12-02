@@ -126,6 +126,8 @@ local function gzreader()
     end
 end
 
+M.gzreader = gzreader -- (GZreader's plugin, for menus built here in ZenOS)
+
 --- What turning it on does: "on", "waiting" (no pictures yet: they come with
 --- the next refresh), or "no_album" (Immich not set up: nothing changes).
 function M.toggle(gz)
@@ -164,6 +166,28 @@ function M.menuItem()
             if touchmenu_instance then touchmenu_instance:updateItems() end
         end,
     }
+end
+
+--- The wallpaper's picture (its file) when one is shown, or nil.
+function M.picture()
+    local b = bg(false)
+    if type(b) ~= "table" or b.enabled ~= true or type(b.path) ~= "string" or b.path == "" then return nil end
+    return b.path
+end
+
+--- Picture `path` as the wallpaper from now on (nil: no wallpaper), chosen by hand
+--- (GZreader's Wallpaper window, gzreader_wallpapers.lua): not Immich's any more.
+function M.setPicture(path)
+    local b = bg(true)
+    if not b then return false end
+    if b.gz_immich then
+        b.gz_immich, b.gz_before, b.gz_source = nil, nil, nil
+        os.remove(M.file())
+    end
+    if path then b.path, b.enabled = path, true else b.enabled = false end
+    if tonumber(b.opacity) == nil then b.opacity = 100 end
+    save()
+    return true
 end
 
 --- An image chosen by hand (Wallpaper → Image): not Immich's any more.

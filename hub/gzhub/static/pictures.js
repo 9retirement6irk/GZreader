@@ -26,7 +26,8 @@
   var NOUN = root.dataset.noun || "page";
   var NOUNS = root.dataset.nouns || "pages";
   var FIT = (root.dataset.fit || "1113x1440").split("x").map(Number);
-  var options = { fit: "cover", pale: false, colour: false };
+  var JPEG = root.dataset.format === "jpeg";   // (wallpapers: a JPEG in colour, a screen's size; papers: a PNG in few shades)
+  var options = { fit: "cover", pale: false, colour: JPEG };
   var state = null;      // the library, as the hub last sent it
   var current = null;    // the pack shown (its id)
   var said = { text: "", bad: false };
@@ -84,8 +85,8 @@
   }
 
   // ------------------------------------------------------------ changes
-  function blobOf(canvas) {
-    return new Promise(function (ok) { canvas.toBlob(function (blob) { ok(blob); }, "image/png"); });
+  function blobOf(canvas, quality) {
+    return new Promise(function (ok) { canvas.toBlob(function (blob) { ok(blob); }, quality ? "image/jpeg" : "image/png", quality || undefined); });
   }
 
   /* The picture in `file` made to fit: a PNG FIT[0] x FIT[1], white behind it; grey unless options.colour,
@@ -101,7 +102,7 @@
     g.imageSmoothingQuality = "high";
     g.drawImage(img, (W - img.width * k) / 2, (H - img.height * k) / 2, img.width * k, img.height * k);
     if (img.close) { img.close(); }
-    var d = g.getImageData(0, 0, W, H), px = d.data, step = 255 / (levels - 1);
+    var d = g.getImageData(0, 0, W, H), px = d.data, step = JPEG ? 1 : 255 / (levels - 1);
     for (var i = 0; i < px.length; i += 4) {
       var r = px[i], gg = px[i + 1], b = px[i + 2];
       if (!options.colour) { r = gg = b = 0.299 * r + 0.587 * gg + 0.114 * b; }
@@ -117,7 +118,7 @@
     var sg = small.getContext("2d");
     sg.imageSmoothingQuality = "high";
     sg.drawImage(canvas, 0, 0, W, W, 0, 0, 200, 200);  // (the page's top square)
-    return { page: await blobOf(canvas), tile: await blobOf(small) };
+    return { page: await blobOf(canvas, JPEG ? (levels > 16 ? 0.82 : levels > 8 ? 0.68 : 0.5) : 0), tile: await blobOf(small) };
   }
 
   /* A PNG's width and height from its header (null when `file` isn't one). */
@@ -132,12 +133,13 @@
   async function prepared(file) {
     var limit = state.limits.bytes;
     var size = await pngSize(file);
-    if (size && size[0] === FIT[0] && size[1] === FIT[1] && file.size <= limit) {
+    if (!JPEG && size && size[0] === FIT[0] && size[1] === FIT[1] && file.size <= limit) {
       var made = null;
       try { made = await fitted(file, 256); } catch (err) { made = null; }
       return { page: file, tile: made && made.tile };
     }
-    var steps = options.colour ? [16, 8, 6, 4] : [16, 8, 4];
+    // (a JPEG keeps every shade: the steps are its quality, lower each time; a PNG gets fewer shades each time)
+    var steps = JPEG ? [256, 12, 6] : (options.colour ? [16, 8, 6, 4] : [16, 8, 4]);
     for (var i = 0; i < steps.length; i += 1) {
       var out;
       try { out = await fitted(file, steps[i]); } catch (err) { return null; }
@@ -157,7 +159,7 @@
       say("Making " + file.name + " fit…");
       var out = await prepared(file);
       if (!out) { refused.push(file.name + ": this browser can't open that picture."); continue; }
-      if (out.tooBig) { refused.push(file.name + ": still too big after making it fit. Try it without “In colour”, or with “Pale”."); continue; }
+      if (out.tooBig) { refused.push(file.name + ": still too big after making it fit." + (JPEG ? "" : " Try it without “In colour”, or with “Pale”.")); continue; }
       say("Uploading " + file.name + "…");
       var data = await send(BASE + "/upload?pack=" + encodeURIComponent(to) + "&file=" + encodeURIComponent(file.name), out.page);
       if (!data) { refused.push(file.name + ": " + said.text); continue; }
@@ -374,7 +376,7 @@
       });
       fit.addEventListener("change", function () { options.fit = fit.value; });
       opts.appendChild(fit);
-      [["pale", "Pale, to write over"], ["colour", "In colour (colour Kindles)"]].forEach(function (one) {
+      (JPEG ? [["pale", "Pale, so Home stays easy to read"]] : [["pale", "Pale, to write over"], ["colour", "In colour (colour Kindles)"]]).forEach(function (one) {
         var label = el("label", "", " " + one[1]);
         var box = el("input");
         box.type = "checkbox";

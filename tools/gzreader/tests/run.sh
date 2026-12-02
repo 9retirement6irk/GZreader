@@ -335,7 +335,7 @@ sec "device hub: the Stickers page in a browser (packs, uploads, dragging with t
 python3 -I "$REPO/hub/tests/test_stickers_browser.py" 2>&1 | grep -E "FAIL|passed|skipped|Error" | tail -20
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail
 
-sec "device hub: the Papers page in a browser (packs, your own backgrounds made to fit, dragging with the mouse)"
+sec "device hub: the Papers and Wallpapers pages in a browser (packs, your own pictures made to fit, dragging with the mouse)"
 python3 -I "$REPO/hub/tests/test_papers_browser.py" 2>&1 | grep -E "FAIL|passed|skipped|Error" | tail -20
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail
 
@@ -345,6 +345,10 @@ timeout 60 python3 "$T/sticker_packs_test.py" 2>&1 | grep -E "FAIL|passed"
 
 sec "paper packs to download (GZreader's site: docs/papers)"
 timeout 60 python3 -I "$T/paper_packs_test.py" 2>&1 | grep -E "FAIL|passed"
+[ "${PIPESTATUS[0]}" -eq 0 ] || fail
+
+sec "wallpaper packs to download (GZreader's site: docs/wallpapers)"
+timeout 60 python3 -I "$T/wallpaper_packs_test.py" 2>&1 | grep -E "FAIL|passed"
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail
 
 sec "the shelf ornaments stand level"

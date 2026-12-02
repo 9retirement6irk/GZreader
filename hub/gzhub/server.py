@@ -157,6 +157,7 @@ class Hub:
         self.games = games.Games(self.db)
         self.stickers = stickers.Library(self.db)
         self.papers = pictures.Library(self.db, "papers")
+        self.wallpapers = pictures.Library(self.db, "wallpapers")
         self.backups = backups.Backups(self.db, self.config)
         self.dbbackups = dbbackup.DbBackups(self.db, self.config, lambda line: self.log(line))
         paper.scrub(self.db)
@@ -398,6 +399,8 @@ class RequestHandler(BaseHTTPRequestHandler):
             return self.stickers_portal(path, get, user, session)
         if path == "/papers" or path.startswith("/papers/") or path == "/static/pictures.js":
             return self.pictures_portal("papers", path, get, user, session)
+        if path == "/wallpapers" or path.startswith("/wallpapers/"):
+            return self.pictures_portal("wallpapers", path, get, user, session)
         match = re.fullmatch(r"/hub/backups/([A-Za-z0-9._-]+)", path)
         if match and get and user["is_admin"]:
             return self.hub_backup_download(user, match.group(1))
@@ -1099,7 +1102,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                     return self.reply(200, handle.read(), "text/javascript; charset=utf-8")
             if path == base + "/data":
                 return self.json(200, library.state())
-            match = re.fullmatch(re.escape(base) + r"/file/([0-9a-f]{16}\.png)", path)
+            match = re.fullmatch(re.escape(base) + r"/file/([0-9a-f]{16}\.(?:png|jpg))", path)
             found = library.file(match.group(1)) if match else None
             if found:
                 return self.reply(200, found[0], found[1], cache="private, max-age=31536000, immutable")
@@ -1171,7 +1174,7 @@ class RequestHandler(BaseHTTPRequestHandler):
         library = getattr(self.hub, kind)
         if path == "/api/v1/%s/index.json" % kind:
             return self.json(200, library.index())
-        match = re.fullmatch(r"/api/v1/%s/files/([0-9a-f]{16}\.png)" % kind, path)
+        match = re.fullmatch(r"/api/v1/%s/files/([0-9a-f]{16}\.(?:png|jpg))" % kind, path)
         found = library.file(match.group(1)) if match else None
         if not found:
             return self.json(404, {"error": "not_found"})
@@ -1256,6 +1259,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                 return self.api_stickers(path)
             if path.startswith("/api/v1/papers/"):
                 return self.api_pictures("papers", path)
+            if path.startswith("/api/v1/wallpapers/"):
+                return self.api_pictures("wallpapers", path)
             if path.startswith("/api/v1/backups"):
                 return self.api_backups(dev, path, True, {})
             return self.api_games(dev, path, True, {})
@@ -1548,6 +1553,7 @@ class RequestHandler(BaseHTTPRequestHandler):
         answer["stickers"] = {"rev": self.hub.stickers.rev()}
         # (… and its paper packs, the same way)
         answer["papers"] = {"rev": self.hub.papers.rev()}
+        answer["wallpapers"] = {"rev": self.hub.wallpapers.rev()}
         shared = self.state_checkin(dev, data)
         if shared is not None:
             answer["state"] = shared

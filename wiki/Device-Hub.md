@@ -215,6 +215,11 @@ Managers have a **Papers** page (the tab beside Stickers). It holds the paper pa
 - **Rename** a page by clicking its name; remove it with the cross. **Reorder** by dragging a page to another place, drag it onto another pack's tab to move it there, and drag a tab to change the packs' order.
 - A page can be 700 kB at most (it goes into every drawing page drawn on it), 60 pages a pack, 40 packs.
 
+
+## Wallpapers: wallpaper packs and your own photos
+
+Managers have a **Wallpapers** page (the tab beside Papers), which works like the Papers page. It holds the wallpaper packs the hub's Kindles can download (Settings → Sleep and wallpaper → Home background → Choose a wallpaper → + Packs). GZreader's two packs are put in when the hub first starts. For your own photos, make a pack and **Upload wallpapers…**: each is made to fit a screen in the browser (1072 × 1448, a JPEG in colour; **Pale** fades it so Home stays easy to read). A wallpaper can be 1000 kB at most, 40 a pack.
+
 ## What the hub keeps
 
 - Accounts (a password only as a hash) and the household.

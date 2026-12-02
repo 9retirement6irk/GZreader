@@ -496,6 +496,13 @@ function M.build(ctx, extras_items)
         },
     })
 
+    -- GZreader: first under Wallpaper, a window of wallpapers to choose from, with packs to download (gzreader_wallpapers.lua)
+    do
+        local ok_w, W = pcall(require, "gzreader_wallpapers")
+        if ok_w and type(W) == "table" and W.menuItem then
+            table.insert(items[#items].sub_item_table, 1, W.menuItem(require("common/gz_immich_wallpaper").gzreader))
+        end
+    end
     IconItem.decorate(items[#items], icons.settings_background)
     move_item(extras_items, _("Custom icons"), items)
     -- GZreader: on big screens (the Scribe, the DX), how big menus and text

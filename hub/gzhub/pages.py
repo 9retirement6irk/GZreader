@@ -243,6 +243,7 @@ ICONS = {
     "ai": "M12 3l1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2z",
     "paper": "M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-4 0v-9h4M18 14h-8M15 18h-5M10 6h8v4h-8z",
     "papers": "M7 3h8l4 4v14H7zM15 3v4h4M10 12h6M10 15.5h6M10 19h4",
+    "wallpapers": "M3 5h18v14H3zM3 15l5-5 4 4 3-3 6 6M15.5 9.5h.01",
     "stickers": "M15.5 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8.5zM15 3v6h6M8.5 13h.01M15.5 13h.01M9.5 16.5s1 1 2.5 1 2.5-1 2.5-1",
     "trophy": "M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0zM17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3",
     "activity": "M22 12h-4l-3 9L9 3l-3 9H2",
@@ -283,6 +284,7 @@ def page(config, title, body, user=None, csrf=None, tab=None, lock=False):
         if user["is_admin"]:
             tabs.append(("stickers", "Stickers", "/stickers"))  # (managers: the sticker packs the hub's Kindles download)
             tabs.append(("papers", "Papers", "/papers"))  # (… and the paper packs)
+            tabs.append(("wallpapers", "Wallpapers", "/wallpapers"))  # (… and the wallpaper packs)
         for key, label, path in tabs:
             top += '<a class="tab%s" href="%s%s" title="%s">%s<span class="l">%s</span></a>' % (" on" if tab == key else "", escape(config.prefix), path, label, icon(key), label)
         top += '<span class="bar"></span>'
@@ -961,9 +963,14 @@ PICTURES_STYLE = """
 # what the page's script says and takes for each kind (gzhub/pictures.py)
 PICTURES_WORDS = {
     "papers": {
-        "title": "Papers", "noun": "page", "nouns": "pages", "fit": "1113x1440",
+        "title": "Papers", "noun": "page", "nouns": "pages", "fit": "1113x1440", "format": "png",
         "note": "The paper packs Kindles joined to this hub can download (the Paper window's + Packs tab, when drawing). "
                 "Make a pack of your own to put your own backgrounds on every Kindle. A Kindle keeps the packs it downloaded as they are here, from its next check-in.",
+    },
+    "wallpapers": {
+        "title": "Wallpapers", "noun": "wallpaper", "nouns": "wallpapers", "fit": "1072x1448", "format": "jpeg",
+        "note": "The wallpaper packs Kindles joined to this hub can download: pictures to put behind Home and the tabs (Settings → Sleep and wallpaper → Home background → "
+                "Choose a wallpaper, + Packs). Make a pack of your own for your own photos. A Kindle keeps the packs it downloaded as they are here, from its next check-in.",
     },
 }
 
@@ -973,11 +980,11 @@ def pictures_page(config, user, csrf, kind):
     words = PICTURES_WORDS[kind]
     body = ('<style>%s%s</style><div class="userhead"><h1>%s</h1></div>'
             '<p class="note">%s</p>'
-            '<div id="pictures" class="stk pages" data-prefix="%s" data-csrf="%s" data-kind="%s" data-title="%s" data-noun="%s" data-nouns="%s" data-fit="%s">'
+            '<div id="pictures" class="stk pages" data-prefix="%s" data-csrf="%s" data-kind="%s" data-title="%s" data-noun="%s" data-nouns="%s" data-fit="%s" data-format="%s">'
             '<p class="note">This page needs JavaScript.</p></div>'
             '<script src="%s/static/pictures.js"></script>'
             % (STICKERS_STYLE, PICTURES_STYLE, escape(words["title"]), escape(words["note"]), escape(config.prefix), escape(csrf or ""), escape(kind),
-               escape(words["title"]), escape(words["noun"]), escape(words["nouns"]), escape(words["fit"]), escape(config.prefix)))
+               escape(words["title"]), escape(words["noun"]), escape(words["nouns"]), escape(words["fit"]), escape(words["format"]), escape(config.prefix)))
     return page(config, words["title"], body, user, csrf, kind)
 
 
