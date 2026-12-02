@@ -732,14 +732,11 @@ print("Setup on this device: the services to tick, and the list after the guide"
     local picked = {}
     for _i, c in ipairs(Setup.choices(fake)) do if c.checked then picked[#picked + 1] = c.id end end
     check(table.concat(picked, ",") == "bookorbit,memos", "the guide's boxes: what's connected is ticked to start with")
-    local House = require("gzreader_house")
-    local was_set, house_on = House.setTabShown, nil
-    House.setTabShown = function(on) house_on = on end
     local tabs = Setup.apply(fake, { grimmory = true, calendar = true, house = true })
-    House.setTabShown = was_set
     check(fake.store.book_source == "grimmory" and saves == 1 and fake.store.setup_services[1] == "grimmory"
-        and fake.store.setup_services[#fake.store.setup_services] == "calendar" and tabs.ct_calendar == true and tabs.ct_notes == false and house_on == true,
-        "the answer: the book server and the ticked services kept; Calendar's tab on, Notes' off (Memos not ticked), the House tab switched on")
+        and fake.store.setup_services[#fake.store.setup_services] == "calendar" and tabs.ct_calendar == true and tabs.ct_notes == false
+        and tabs.ct_house == true and tabs.ct_recipes == false,
+        "the answer: the book server and the ticked services kept; for the guide's Tabs page: Calendar and House on, Notes and Recipes off (not ticked)")
     local rows = Setup.rows(fake, { "grimmory", "memos", "nonsense" })
     check(#rows == 2 and rows[1].text == "Connect Grimmory" and rows[1].mandatory == "not yet" and rows[2].text == "Memos: connected" and rows[2].mandatory == "✓",
         "the list after the guide: each ticked service, connected or not yet")

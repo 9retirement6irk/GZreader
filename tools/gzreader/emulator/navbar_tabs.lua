@@ -1,6 +1,6 @@
 -- Favorites stays in Settings → Home and tabs → Tab bar → Tabs (off by default,
--- Notes took its place in the bar), and the setup guide's Navbar Tabs page
--- offers Notes and Favorites. With demo/demo_grimmory.py on 127.0.0.1:18080.
+-- Notes took its place in the bar), and the setup guide's Tabs page (a grid
+-- of tiles) offers Notes and Favorites. With demo/demo_grimmory.py on 127.0.0.1:18080.
 -- GZ_FAV_IN_SETUP=1: turn Favorites on in the setup guide; otherwise leave
 -- the page as it is and turn Favorites on in Settings → Navbar → Tabs.
 local FAV_IN_SETUP = os.getenv("GZ_FAV_IN_SETUP") == "1"
@@ -20,11 +20,13 @@ end
 for _i, step in ipairs(readme) do
     s[#s + 1] = step
     if step.shot == "setup-4-guide-3" then
-        -- the Navbar Tabs page: as it starts, then with Favorites turned on
+        -- the Tabs page: as it starts, then with Favorites turned on
         add({ fn = function(E) tabs(E, "tabs before the setup page:") end, after = 1 })
         shot("tabs-1-setup-page")
         if FAV_IN_SETUP then
-            for _j = 1, 6 do key("Down", 1.5) end -- Home, Continue, Notes, Calendar, History, Favorites
+            -- (the grid's tiles, from the first: Home, Downloads, Catalog, Notes, Calendar, House, Recipes,
+            -- Music, Audiobooks, Continue, History, Favorites)
+            for _j = 1, 12 do key("Right", 1.5) end
             key("Press", 2)
             shot("tabs-2-setup-favorites-on")
         end

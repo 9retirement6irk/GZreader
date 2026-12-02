@@ -438,6 +438,130 @@ function QuickstartScreen:_paintChoiceTiles(bb, x, y, page)
     self._choice_area = nil
 end
 
+-- GZreader: choices as a grid of small tiles, each an icon (choice.icon, an
+-- icon name) over its label; a ticked one has a dark frame and a tick in its
+-- corner. For a page with many choices to tick (the tabs). Four columns
+-- (three on a narrow screen); the tiles' rectangles are kept for taps
+-- (self._tiles), and the arrows move between them as on a tile page.
+function QuickstartScreen.iconGrid(n, sw, sh, top, bot, pad, gap)
+    local cols = sw < sh * 0.62 and 3 or 4
+    local rows = math.max(1, math.ceil(n / cols))
+    local tile_w = math.floor((sw - pad * 2 - gap * (cols - 1)) / cols)
+    local tile_h = math.min(math.floor((bot - top - gap * (rows - 1)) / rows), math.floor(tile_w * 0.8))
+    local out = { cols = cols, rows = rows, tile_w = tile_w, tile_h = tile_h }
+    for i = 1, n do
+        local c, r = (i - 1) % cols, math.floor((i - 1) / cols)
+        -- (the last row centred when it isn't full)
+        local in_row = (r == rows - 1) and (n - r * cols) or cols
+        local row_w = in_row * tile_w + (in_row - 1) * gap
+        out[i] = { x = math.floor((sw - row_w) / 2) + c * (tile_w + gap), y = top + r * (tile_h + gap), w = tile_w, h = tile_h }
+    end
+    return out
+end
+
+function QuickstartScreen:_paintChoiceIcons(bb, x, y, page)
+    local L   = self._L
+    local sel = self._selections[self._page_idx] or {}
+    local n   = #page.choices
+    local top = L.img_y + L.pad
+    local bot = L.dot_y - Screen:scaleBySize(6)
+    if page.description and page.description ~= "" then
+        local prompt = TextBoxWidget:new{
+            text = page.description, face = Font:getFace("cfont", 18), width = L.sw - L.pad * 2, alignment = "center",
+        }
+        prompt:paintTo(bb, x + L.pad, y + top)
+        top = top + prompt:getSize().h + Screen:scaleBySize(8)
+        prompt:free()
+    end
+    -- how many are ticked, of how many the page allows
+    local count = 0
+    for _k, v in pairs(sel) do if v == true then count = count + 1 end end
+    if page.max_selections then
+        local T = require("ffi/util").template
+        local cw = TextWidget:new{ text = T(_("%1 of %2 chosen"), count, page.max_selections), face = Font:getFace("cfont", 15),
+            bold = count >= page.max_selections, padding = 0 }
+        local csz = cw:getSize()
+        cw:paintTo(bb, x + math.floor((L.sw - csz.w) / 2), y + top)
+        top = top + csz.h + Screen:scaleBySize(10)
+        cw:free()
+    end
+    local gap  = Screen:scaleBySize(8)
+    local grid = QuickstartScreen.iconGrid(n, L.sw, L.sh, top, bot, L.pad, gap)
+    local label_face = Font:getFace("cfont", 14)
+    local probe = TextWidget:new{ text = "Ag", face = label_face, padding = 0 }
+    local lh = probe:getSize().h
+    probe:free()
+    local border = Screen:scaleBySize(1)
+    local thick  = Screen:scaleBySize(3)
+    local icon_sz = math.max(Screen:scaleBySize(16), math.min(grid.tile_h - lh - Screen:scaleBySize(14), math.floor(grid.tile_w * 0.45)))
+    self._tiles = {}
+    self._tile_cols = grid.cols
+    for i, choice in ipairs(page.choices) do
+        local t = grid[i]
+        self._tiles[i] = t
+        local tx, ty = x + t.x, y + t.y
+        local is_sel = sel[choice.id] == true
+        bb:paintBorder(tx, ty, t.w, t.h, is_sel and thick or border, is_sel and Blitbuffer.COLOR_BLACK or Blitbuffer.COLOR_GRAY, Screen:scaleBySize(6))
+        local used_h = icon_sz + Screen:scaleBySize(4) + lh
+        local iy = ty + math.floor((t.h - used_h) / 2)
+        if choice.icon and IconWidget then
+            pcall(function()
+                -- (as the tab bar finds a tab's icon: the file in ZenOS's icons, an icon pack's
+                -- first; else a name KOReader knows)
+                local file
+                local ok_root, root = pcall(require, "common/plugin_root")
+                local ok_utils, utils = pcall(require, "common/utils")
+                if ok_root and root and ok_utils and utils and utils.resolveIcon then
+                    file = utils.resolveIcon(root .. "/icons/", choice.icon)
+                end
+                local ico = IconWidget:new{ icon = (not file) and choice.icon or nil, file = file, width = icon_sz, height = icon_sz }
+                ico:paintTo(bb, tx + math.floor((t.w - icon_sz) / 2), iy)
+                ico:free()
+            end)
+        end
+        local tw = TextWidget:new{ text = choice.text or "", face = label_face, bold = is_sel, padding = 0,
+            max_width = t.w - Screen:scaleBySize(8) }
+        local tsz = tw:getSize()
+        tw:paintTo(bb, tx + math.floor((t.w - tsz.w) / 2), iy + icon_sz + Screen:scaleBySize(4))
+        tw:free()
+        if is_sel then
+            -- a tick in the corner: a dark square with a white tick drawn in it
+            local q = Screen:scaleBySize(18)
+            local qx, qy = tx + t.w - q - thick, ty + thick
+            bb:paintRect(qx, qy, q, q, Blitbuffer.COLOR_BLACK)
+            local u = q / 6
+            for k = 0, math.floor(u * 1.5) do
+                bb:paintRect(math.floor(qx + u * 1.2 + k), math.floor(qy + u * 3 + k), 2, 2, Blitbuffer.COLOR_WHITE)
+            end
+            for k = 0, math.floor(u * 2.6) do
+                bb:paintRect(math.floor(qx + u * 2.7 + k), math.floor(qy + u * 4.5 - k), 2, 2, Blitbuffer.COLOR_WHITE)
+            end
+        end
+        if self._focused_choice == i then
+            self:_paintFocusRing(bb, tx - 2, ty - 2, t.w + 4, t.h + 4)
+        end
+    end
+    self._choice_area = nil
+end
+
+-- GZreader: a tap or a press on tile `i` of an icon page: ticked or unticked
+-- (not past the page's max_selections; a page's on_toggle may answer it).
+function QuickstartScreen:_toggleChoice(page, i)
+    local choice = page.choices[i]
+    if not choice then return false end
+    local sel = self._selections[self._page_idx] or {}
+    if sel[choice.id] ~= true and page.max_selections then
+        local count = 0
+        for _k, v in pairs(sel) do if v == true then count = count + 1 end end
+        if count >= page.max_selections then return true end
+    end
+    sel[choice.id] = sel[choice.id] ~= true
+    if type(page.on_toggle) == "function" then sel = page.on_toggle(sel, choice.id) or sel end
+    self._selections[self._page_idx] = sel
+    UIManager:setDirty(self, function() return "ui", self.dimen end)
+    return true
+end
+
 function QuickstartScreen:paintTo(bb, x, y)
     local L = self._L
 
@@ -495,6 +619,8 @@ function QuickstartScreen:paintTo(bb, x, y)
         self._choice_area = nil
     elseif page.choices and page.choice_layout == "tiles" then
         self:_paintChoiceTiles(bb, x, y, page)
+    elseif page.choices and page.choice_layout == "icons" then
+        self:_paintChoiceIcons(bb, x, y, page)
     elseif page.choices and not has_visual then
         self:_paintChoicesFullBand(bb, x, y, page)
     else
@@ -718,6 +844,8 @@ function QuickstartScreen:_moveTile(step)
         -- start on the chosen tile
         local sel = self._selections[self._page_idx] or {}
         for i, c in ipairs(page.choices) do if sel[c.id] then cur = i end end
+        -- (an icon page has several ticked: from its first tile)
+        if page.choice_layout == "icons" then cur = 1 end
         cur = cur or 1
     else
         cur = cur + step
@@ -730,7 +858,7 @@ end
 -- Right arrow: advance page (same as PgFwd for non-choice pages)
 function QuickstartScreen:onQsFocusRight()
     local page = self.pages[self._page_idx] or {}
-    if page.choice_layout == "tiles" then return self:_moveTile(1) end
+    if page.choice_layout == "tiles" or page.choice_layout == "icons" then return self:_moveTile(1) end
     if not page.choices then
         self:_nextPage()
     end
@@ -740,7 +868,7 @@ end
 -- Left arrow: go back a page (same as PgBack for non-choice pages)
 function QuickstartScreen:onQsFocusLeft()
     local page = self.pages[self._page_idx] or {}
-    if page.choice_layout == "tiles" then return self:_moveTile(-1) end
+    if page.choice_layout == "tiles" or page.choice_layout == "icons" then return self:_moveTile(-1) end
     if not page.choices then
         self:_prevPage()
     end
@@ -750,7 +878,7 @@ end
 -- Up arrow: move keyboard focus up in choice list
 function QuickstartScreen:onQsFocusUp()
     local page = self.pages[self._page_idx] or {}
-    if page.choice_layout == "tiles" then return self:_moveTile(-(self._tile_cols or 2)) end
+    if page.choice_layout == "tiles" or page.choice_layout == "icons" then return self:_moveTile(-(self._tile_cols or 2)) end
     if page.choices and #page.choices > 0 then
         local cur = self._focused_choice or 1
         self._focused_choice = math.max(1, cur - 1)
@@ -762,7 +890,7 @@ end
 -- Down arrow: move keyboard focus down in choice list
 function QuickstartScreen:onQsFocusDown()
     local page = self.pages[self._page_idx] or {}
-    if page.choice_layout == "tiles" then return self:_moveTile(self._tile_cols or 2) end
+    if page.choice_layout == "tiles" or page.choice_layout == "icons" then return self:_moveTile(self._tile_cols or 2) end
     if page.choices and #page.choices > 0 then
         local cur = self._focused_choice or 0
         self._focused_choice = math.min(#page.choices, cur + 1)
@@ -888,6 +1016,15 @@ function QuickstartScreen:_onTap(ges)
                 self._selections[self._page_idx] = { [page_t.choices[i].id] = true }
                 UIManager:setDirty(self, function() return "ui", self.dimen end)
                 return true
+            end
+        end
+    end
+
+    -- GZreader: an icon page's tiles (tick boxes)
+    if page_t.choice_layout == "icons" and self._tiles then
+        for i, t in ipairs(self._tiles) do
+            if p.x >= t.x and p.x < t.x + t.w and p.y >= t.y and p.y < t.y + t.h then
+                return self:_toggleChoice(page_t, i)
             end
         end
     end

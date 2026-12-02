@@ -84,7 +84,7 @@ local function idsOf(pg) local ids = {} for _, c in ipairs(pg.choices) do ids[#i
 -- the first question: with my phone, or on this device
 local function finale(pgs) return pgs[#pgs] end
 local function syncPage(pgs) for _, pg in ipairs(pgs) do if pg.gz_sync_page then return pg end end end
-local function tabsPage(pgs) for _, pg in ipairs(pgs) do if pg.title == "Navbar Tabs" then return pg end end end
+local function tabsPage(pgs) for _, pg in ipairs(pgs) do if pg.gz_tabs_page then return pg end end end
 local how, connect = pages[1], pages[2]
 check(how.choice_type == "radio" and idsOf(how) == "phone*,device,skip", "how: with my phone (the default), on this device, or skip")
 check(not connect.choices and connect.description:match("QR code shows") and connect.description:match("Notes, Calendar"),
@@ -115,7 +115,7 @@ check(store.book_source == "bookorbit" and table.concat(store.setup_services, ",
 local tp = tabsPage(pages)
 local tab = {} for _, c in ipairs(tp.choices) do tab[c.id] = c.checked end
 check(tab.ct_calendar == true and tab.ct_notes == false and tp.reset_selection == true and tab.home == true,
-    "…the Navbar Tabs page follows: Calendar ticked, Notes (Memos, not ticked) unticked, the other tabs as they were")
+    "…the Tabs page follows: Calendar ticked, Notes (Memos, not ticked) unticked, the other tabs as they were")
 check(syncPage(pages).title == "Books from BookOrbit", "…the guide's sync page is BookOrbit's")
 finale(pages).on_apply({}); check(BROADCAST == "GzSetupOnDevice", "…the guide's last page: the list of the ticked services, to connect by typing")
 BROADCAST = nil
@@ -153,26 +153,48 @@ check(idsOf(orbit[2]):match("^grimmory,bookorbit%*,"), "connected to BookOrbit: 
 local np = M.build_install_pages({ plugin = { ui = {} }, config = { navbar = { show_tabs = {} }, _meta = {}, features = {} } })
 check(np[1].title == "Welcome to GZreader", "no Grimmory plugin -> starts with the welcome")
 
--- Navbar Tabs page: Notes on by default, Favorites offered (off)
+-- Tabs page: every tab as a tile with its icon; Notes on by default, Favorites offered (off)
 do
     local defaults = dofile(ZEN .. "/config/defaults.lua")
     local function copy(t) if type(t) ~= "table" then return t end local o = {} for k, v in pairs(t) do o[k] = copy(v) end return o end
     local cfg = { navbar = copy(defaults.navbar), _meta = {}, features = {} }
     local pg
-    for _, p in ipairs(M.build_install_pages({ plugin = { ui = {} }, config = cfg })) do if p.title == "Navbar Tabs" then pg = p end end
-    local state = {}
-    for _, c in ipairs(pg and pg.choices or {}) do state[c.id] = c.checked end
+    for _, p in ipairs(M.build_install_pages({ plugin = { ui = {} }, config = cfg })) do if p.gz_tabs_page then pg = p end end
+    local state, icons, order_ids = {}, {}, {}
+    for _, c in ipairs(pg and pg.choices or {}) do state[c.id] = c.checked; icons[c.id] = c.icon; order_ids[#order_ids + 1] = c.id end
+    check(pg and pg.title == "Tabs" and pg.choice_layout == "icons" and pg.choice_type == "checkbox",
+        "setup tabs: a page of tiles to tick (the icon grid)")
     check(state.ct_notes == true and state.ct_calendar == true and state.continue == false and state.favorites == false and state.home == true,
         "setup tabs: Notes and Calendar on; Continue and Favorites offered but off")
+    check(state.books == true and state.ct_grimmory == true and state.ct_house == false and state.ct_recipes == false,
+        "setup tabs: Downloads and the Catalog are on the page (on); House and Recipes too (off until chosen)")
+    check(table.concat(order_ids, ","):match("^home,books,ct_grimmory,ct_notes,ct_calendar,ct_house,ct_recipes,") ~= nil,
+        "setup tabs: GZreader's own tabs first (" .. table.concat(order_ids, ",") .. ")")
+    local missing = {}
+    for id, icon in pairs(icons) do
+        local f = io.open(ZEN .. "/icons/" .. icon .. ".svg", "rb")
+        if f then f:close() elseif icon ~= "appbar.search" then missing[#missing + 1] = id .. "=" .. icon end
+    end
+    local n_icons = 0
+    for _ in pairs(icons) do n_icons = n_icons + 1 end
+    check(n_icons == #pg.choices and #missing == 0, "setup tabs: every tile has an icon, and the icon is there " .. table.concat(missing, ","))
+    -- (a name alone showed a warning sign for most: the tab bar's icons aren't all known to KOReader by name)
+    local sf = assert(io.open(ZEN .. "/common/quickstart/quickstart_screen.lua", "rb"))
+    local ssrc = sf:read("*a")
+    sf:close()
+    check(ssrc:find('file = utils.resolveIcon(root .. "/icons/", choice.icon)', 1, true) ~= nil
+        and ssrc:find("IconWidget:new{ icon = (not file) and choice.icon or nil, file = file,", 1, true) ~= nil,
+        "setup tabs: a tile's icon is found as the tab bar finds it (its file in ZenOS's icons)")
     local kb
     for _, p in ipairs(M.build_install_pages({ plugin = { ui = {} }, config = cfg })) do if p.title == "Your keyboard" then kb = p end end
     check(kb and kb.description:match("^Z X C V B: the tabs"), "setup guide: the keyboard page names Z X C V B")
-    check(pg.max_selections == 5, "setup tabs: room left for Downloads and Grimmory (7 in all)")
-    local sel = { home = true, continue = true, favorites = true, history = true }
+    check(pg.max_selections == 7, "setup tabs: seven at most (the bar holds 7; every tab is on the page)")
+    local sel = { home = true, books = true, ct_grimmory = true, continue = true, favorites = true, history = true, ct_house = true }
     pg.on_apply(sel)
     local order = table.concat(cfg.navbar.tab_order, ",")
-    check(cfg.navbar.show_tabs.favorites == true and cfg.navbar.show_tabs.ct_notes == false and cfg.navbar.show_tabs.ct_grimmory == true,
-        "setup tabs: Favorites on, Notes off, Grimmory untouched")
+    check(cfg.navbar.show_tabs.favorites == true and cfg.navbar.show_tabs.ct_notes == false and cfg.navbar.show_tabs.ct_grimmory == true
+        and cfg.navbar.show_tabs.ct_house == true and cfg.navbar.show_tabs.ct_recipes == false and cfg.navbar.show_tabs.books == true,
+        "setup tabs: Favorites and House on, Notes off, the Catalog and Downloads as ticked")
     check(order == "home,books,ct_grimmory,ct_notes,ct_calendar,continue,favorites,ct_music,ct_audiobooks,ct_house,ct_recipes,history", "setup tabs: a tab turned on is added to the list (" .. order .. ")")
     local house_tab
     for _, t in ipairs(defaults.navbar.custom_tabs) do if t.id == "ct_house" then house_tab = t end end
@@ -193,6 +215,8 @@ do
     for _, t in ipairs(defaults.navbar.custom_tabs) do if t.id == "ct_grimmory" then catalog_tab = t end end
     check(catalog_tab and catalog_tab.label == "Catalog", "the Grimmory tab is labelled Catalog")
     check(cfg.navbar.show_tabs.ct_calendar == false and cfg.navbar.show_tabs.continue == true, "setup tabs: Calendar off and Continue on when chosen so")
+    pg.on_apply({ home = true })
+    check(cfg.navbar.show_tabs.books == false and cfg.navbar.show_tabs.ct_grimmory == false, "setup tabs: Downloads and the Catalog can be unticked")
 end
 -- Home's "Recently read on every device": asked after Library View, fitted to the answer
 do
