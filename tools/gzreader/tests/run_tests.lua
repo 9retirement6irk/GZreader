@@ -16227,8 +16227,8 @@ print("Calendar tab")
             for i, t in ipairs(full) do fids[i] = t.id; if t.id == "allnotes" then pad = t end end
             if pad then pad.open() end
             full[2].open()
-            check(full[2].id == "quick" and full[2].label == "Note" and #edits == 1 and edits[1].memo == nil and edits[1].opts == nil,
-                "the tray's first is Note: a new note on a page of its own (not the sticky note over the screen)")
+            check(full[2].id == "quick" and full[2].label == "Write" and #edits == 1 and edits[1].memo == nil and edits[1].opts == nil,
+                "the tray's first is Write: a new note on a page of its own (not the sticky note over the screen)")
             check(table.concat(fids, " ") == "book quick journal clock battery note1 note2 allnotes shelf" and pad and pad.label == "All notes" and pad.foot == "3 notes" and shown == 1
                 and Desk.NOTES == 2,
                 "with Memos: two sticky notes and, beside them, the pad of all of them (how many; opens Notes) (" .. table.concat(fids, " ") .. ")")
@@ -16363,6 +16363,37 @@ print("Calendar tab")
                 and dsrc4:find('pcall(menu._zen_home_refresh_clock_widgets, menu, false, { "gz_house" })', 1, true) ~= nil
                 and dsrc4:find("if not st or sig == shown then return false end", 1, true) ~= nil,
                 "…its answer drawn at once, the house's card only, when it changed")
+            -- a hold on the desk: what's on it, each taken off or put back (not Home's widget list)
+            do
+                local kept_hidden = G_reader_settings:readSetting(Desk.HIDDEN)
+                G_reader_settings:saveSetting(Desk.HIDDEN, nil)
+                local all = { { id = "book" }, { id = "paper" }, { id = "quick" }, { id = "clock" }, { id = "note1" }, { id = "note2" },
+                    { id = "house" }, { id = "shelf" }, { id = "catalog" } }
+                local parts = Desk.partsOf(all)
+                local pids = {}
+                for i, p in ipairs(parts) do pids[i] = p.id end
+                check(table.concat(pids, " ") == "book paper quick clock notes house" and parts[3].label == "Write" and parts[5].label == "Sticky notes",
+                    "a hold on the desk lists what this desk has, in its order; the sticky notes as one; not Downloads or the Catalog (" .. table.concat(pids, " ") .. ")")
+                Desk.setHidden("notes", true)
+                Desk.setHidden("paper", true)
+                Desk.setHidden("paper", false)
+                local shown_ids = {}
+                for i, t in ipairs(Desk.shown(all)) do shown_ids[i] = t.id end
+                check(table.concat(shown_ids, " ") == "book paper quick clock house shelf catalog" and Desk.hidden().notes == true and Desk.hidden().paper == nil,
+                    "…taken off: not on the desk (both sticky notes); put back: there again; kept in the settings")
+                local ShownL = Desk.layout(shown_ids, 1072, 1408, 2)
+                check(ShownL.note1 == nil and ShownL.house and ShownL.shelf and ShownL.shelf.y + ShownL.shelf.h == 1384, "…the rest laid out to fill the desk")
+                Desk.setHidden("shelf", true)
+                check(#Desk.shown({ { id = "shelf" }, { id = "catalog" } }) == 2, "…Downloads and the Catalog always stay (the way to your books with no tab bar)")
+                G_reader_settings:saveSetting(Desk.HIDDEN, kept_hidden)
+                local zh = io.open(PLUGIN .. "/../zenos.koplugin/modules/filebrowser/patches/home_page.lua"):read("*a")
+                local ds5 = io.open(PLUGIN .. "/gzreader_desk.lua"):read("*a")
+                check(zh:find('and comp.id ~= "gz_desk" then -- (GZreader: a hold on the desk is the desk\'s own: gzreader_desk.lua)', 1, true) ~= nil
+                    and ds5:find('HoldDesk = { GestureRange:new{ ges = "hold", range = function() return page.dimen end } } }', 1, true) ~= nil
+                    and ds5:find("Desk.editMenu(all)", 1, true) ~= nil and ds5:find("local things = Desk.shown(all)", 1, true) ~= nil
+                    and ds5:find('dialog = ButtonDialog:new{ title = _("On the desk")', 1, true) ~= nil,
+                    "…the desk's own hold, not Home's widget settings; the desk built without what's taken off")
+            end
             local dsrc3 = io.open(PLUGIN .. "/gzreader_desk.lua"):read("*a")
             check(dsrc3:find('ctx.registerClockRefresh(function() return true end, page.clock_bits, { "time", "battery" })', 1, true) ~= nil
                 and dsrc3:find('add({ id = "clock", open = function() Desk.openMenu() end })', 1, true) ~= nil and Desk.openMenu() == false,

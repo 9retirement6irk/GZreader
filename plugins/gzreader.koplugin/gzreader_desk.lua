@@ -233,7 +233,7 @@ function Desk.things(plugin, ctx)
     local memos_on = Notes and try(function() return Notes.client(plugin):isConnected() end)
     if memos_on then
         -- (a new note on a page of its own: its words typed; the sticky note to scribble on is the quick panel's)
-        add({ id = "quick", label = _("Note"), open = function() Notes.edit(plugin, nil) end })
+        add({ id = "quick", label = _("Write"), open = function() Notes.edit(plugin, nil) end })
         if try(Notes.canDraw, plugin) then add({ id = "draw", label = _("Draw"), open = function() Notes.draw(plugin) end }) end
         add({ id = "journal", label = _("Journal"), open = function() Notes.journal(plugin) end })
     end
@@ -413,6 +413,111 @@ function Desk.houseTick(plugin, now)
         if menu and menu._zen_home_refresh_clock_widgets then pcall(menu._zen_home_refresh_clock_widgets, menu, false, { "gz_house" }) end
     end, "house")
     return true
+end
+
+--- What can be taken off the desk (a hold on it: Desk.editMenu), in the order they lie: each
+--- with the things it stands for. The shelf (Downloads) and the Catalog stay: with no tab bar
+--- they're the way to your books.
+Desk.PARTS = {
+    { id = "book", label = _("The book you're reading"), ids = { "book" } },
+    { id = "paper", label = _("Daily paper"), ids = { "paper" } },
+    { id = "quick", label = _("Write"), ids = { "quick" } },
+    { id = "draw", label = _("Draw"), ids = { "draw" } },
+    { id = "journal", label = _("Journal"), ids = { "journal" } },
+    { id = "clock", label = _("Clock"), ids = { "clock" } },
+    { id = "battery", label = _("Battery"), ids = { "battery" } },
+    { id = "notes", label = _("Sticky notes"), ids = { "note1", "note2", "note3" } },
+    { id = "allnotes", label = _("All notes"), ids = { "allnotes" } },
+    { id = "calendar", label = _("Calendar"), ids = { "calendar" } },
+    { id = "games", label = _("Game board"), ids = { "games" } },
+    { id = "recipes", label = _("Recipe box"), ids = { "recipes" } },
+    { id = "house", label = _("House"), ids = { "house" } },
+}
+Desk.HIDDEN = "gzreader_desk_hidden"
+
+--- The parts taken off the desk: { [part id] = true }.
+function Desk.hidden()
+    local gs = rawget(_G, "G_reader_settings")
+    local v = gs and gs:readSetting(Desk.HIDDEN)
+    return type(v) == "table" and v or {}
+end
+
+function Desk.setHidden(part, hide)
+    local gs = rawget(_G, "G_reader_settings")
+    if not gs then return end
+    local v = {}
+    for k, on in pairs(Desk.hidden()) do v[k] = on end
+    v[part] = hide and true or nil
+    gs:saveSetting(Desk.HIDDEN, v)
+end
+
+--- The part a thing belongs to (note2 → notes), or nil for one that always stays.
+function Desk.partOf(id)
+    for _i, p in ipairs(Desk.PARTS) do
+        for _j, x in ipairs(p.ids) do if x == id then return p.id end end
+    end
+    return nil
+end
+
+--- `things` without those whose part is taken off the desk.
+function Desk.shown(things, hidden)
+    hidden = hidden or Desk.hidden()
+    local out = {}
+    for _i, t in ipairs(things) do
+        local part = Desk.partOf(t.id)
+        if not (part and hidden[part]) then out[#out + 1] = t end
+    end
+    return out
+end
+
+--- The parts this Kindle's desk has (from `things`, everything it can show), in the desk's order.
+function Desk.partsOf(things)
+    local present = {}
+    for _i, t in ipairs(things) do local part = Desk.partOf(t.id); if part then present[part] = true end end
+    local out = {}
+    for _i, p in ipairs(Desk.PARTS) do if present[p.id] then out[#out + 1] = p end end
+    return out
+end
+
+--- A hold on the desk: "On the desk", each part with ✓ when it's there; a tap takes it off or
+--- puts it back (only its own button drawn again); Done draws the desk again.
+function Desk.editMenu(things)
+    local ButtonDialog = require("ui/widget/buttondialog")
+    local UIManager = require("ui/uimanager")
+    local parts = Desk.partsOf(things)
+    local hidden = {}
+    for k, v in pairs(Desk.hidden()) do hidden[k] = v end
+    local changed = false
+    local function text(p) return (hidden[p.id] and "" or "\u{2713} ") .. p.label end
+    local dialog
+    local rows, row = {}, {}
+    for i, p in ipairs(parts) do
+        local bid = "gz_desk_" .. p.id
+        row[#row + 1] = { id = bid, text = text(p), callback = function()
+            hidden[p.id] = not hidden[p.id] or nil
+            Desk.setHidden(p.id, hidden[p.id])
+            changed = true
+            Log.info("home desk:", p.id, hidden[p.id] and "taken off" or "put back")
+            local btn = dialog and dialog:getButtonById(bid)
+            if btn then
+                btn:setText(text(p), btn.width)
+                UIManager:setDirty(dialog, function() return "ui", btn.dimen end)
+            end
+        end }
+        if #row == 2 or i == #parts then rows[#rows + 1] = row; row = {} end
+    end
+    local function done()
+        UIManager:close(dialog)
+        if changed then
+            local home = home_api()
+            if home and home.rebuildActive then pcall(home.rebuildActive) end
+        end
+    end
+    rows[#rows + 1] = { { text = _("Done"), callback = done } }
+    dialog = ButtonDialog:new{ title = _("On the desk"), title_align = "center", buttons = rows,
+        tap_close_callback = function() if changed then local home = home_api(); if home and home.rebuildActive then pcall(home.rebuildActive) end end end }
+    UIManager:show(dialog)
+    return dialog
 end
 
 --- The menu a tap at the top of the screen opens (the desk's clock and battery open it: with no
@@ -1170,7 +1275,8 @@ Desk.Page = Page
 --- Home's row: the desk, ctx.width x ctx.height (ZenOS's home_page.lua calls it).
 function Desk.build(ctx)
     local plugin = plugin_of()
-    local things = Desk.things(plugin, ctx)
+    local all = Desk.things(plugin, ctx)
+    local things = Desk.shown(all) -- (less what was taken off it: a hold on the desk)
     local ids = {}
     for i, t in ipairs(things) do ids[i] = t.id end
     local page = Page:new{ w = ctx.width, h = ctx.height, things = things, menu = ctx.menu,
@@ -1206,7 +1312,14 @@ function Desk.build(ctx)
     end
     page.open_book = ctx.openBook
     if Device:isTouchDevice() then
-        page.ges_events = { TapDesk = { GestureRange:new{ ges = "tap", range = function() return page.dimen end } } }
+        page.ges_events = { TapDesk = { GestureRange:new{ ges = "tap", range = function() return page.dimen end } },
+            HoldDesk = { GestureRange:new{ ges = "hold", range = function() return page.dimen end } } }
+        -- a hold anywhere on the desk: what's on it (not Home's widget list: the desk is one row of Home's)
+        function page:onHoldDesk(_arg, ges)
+            if not (ges and ges.pos and self.dimen and self.dimen:contains(ges.pos)) then return false end
+            Desk.editMenu(all)
+            return true
+        end
     end
     -- the 5-way's stops and the letters: one for each thing (Home's own machinery)
     if type(ctx.registerHomeFocusTarget) == "function" then

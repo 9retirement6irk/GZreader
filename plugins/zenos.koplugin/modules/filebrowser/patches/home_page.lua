@@ -3750,7 +3750,8 @@ local function build_home_content(menu, zen_config, dcfg, rows, data_provider)
         end
         local final_widget = widget
         if comp.id ~= "featured" and comp.id ~= "strip"
-                and comp.id ~= "quotes" and comp.id ~= "reading_goals" then
+                and comp.id ~= "quotes" and comp.id ~= "reading_goals"
+                and comp.id ~= "gz_desk" then -- (GZreader: a hold on the desk is the desk's own: gzreader_desk.lua)
             final_widget = add_widget_settings_hold(final_widget, comp.id, content_w, h)
         end
         -- The whole row is one 5-way stop, unless the row has its own
