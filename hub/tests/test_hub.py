@@ -1036,6 +1036,62 @@ class Vault(HubCase):
         self.assertIn("gzhub-vault-wrap-v1", text)
         self.assertNotIn("innerHTML", text)
 
+    def test_passkeys_that_unlock_the_vault(self):
+        cred = "AbCd-_" * 6
+        add = {"credential": cred, "salt": "5a" * 32, "sealed": "c3" * 60, "name": "Will's phone"}
+        self.assertEqual(self.call("/credentials/passkey", add), (409, {"error": "not_started"}))  # (no vault yet)
+        self.start()
+        self.assertEqual(self.call("/credentials/data")[1]["passkeys"], [])
+        status, made = self.call("/credentials/passkey", add)
+        self.assertEqual(status, 200)
+        data = self.call("/credentials/data")[1]
+        self.assertEqual(data["me"]["id"], self.me)
+        [kept] = data["passkeys"]
+        self.assertEqual((kept["id"], kept["credential"], kept["salt"], kept["sealed"], kept["name"], kept["used"]),
+                         (made["id"], cred, "5a" * 32, "c3" * 60, "Will's phone", None))
+        # the same passkey twice, and nonsense, refused
+        self.assertEqual(self.call("/credentials/passkey", add), (409, {"error": "too_many"}))
+        for bad in ({**add, "credential": "not base64url!" * 3}, {**add, "credential": "short"}, {**add, "salt": "5a" * 16},
+                    {**add, "sealed": "c3" * 20}, {**add, "sealed": "NOT HEX"}, {**add, "credential": 7}):
+            self.assertEqual(self.call("/credentials/passkey", {**bad, "credential": bad["credential"]})[0], 400, bad)
+        self.assertEqual(self.call("/credentials/passkey", {**add, "credential": "Zz" * 20}, csrf="wrong")[0], 403)
+        # no name: "Passkey"; a name of control characters cleaned
+        self.call("/credentials/passkey", {**add, "credential": "Yy" * 20, "name": "\x00\n"})
+        self.assertEqual(self.call("/credentials/data")[1]["passkeys"][1]["name"], "Passkey")
+        # used: the date kept
+        self.assertEqual(self.call("/credentials/passkey/used", {"id": made["id"]})[0], 200)
+        self.assertIsNotNone(self.call("/credentials/data")[1]["passkeys"][0]["used"])
+        # another manager's passkeys are theirs: not listed, not removable or usable from here
+        self.web.post("/people/add", {"csrf": self.web.csrf(), "username": "maya", "display_name": "Maya"})
+        maya = self.hub.db.user_by_name("maya")["id"]
+        theirs = self.hub.db.add_vault_passkey(maya, "Xx" * 20, "5a" * 32, "c3" * 60, "Maya's key")
+        self.assertEqual(len(self.call("/credentials/data")[1]["passkeys"]), 2)
+        self.assertEqual(self.call("/credentials/passkey/remove", {"id": theirs})[0], 404)
+        self.assertEqual(self.call("/credentials/passkey/used", {"id": theirs})[0], 404)
+        self.assertEqual(len(self.hub.db.vault_passkeys(maya)), 1)
+        # at most ten each
+        for n in range(8):
+            self.assertEqual(self.call("/credentials/passkey", {**add, "credential": "Ww%02d" % n * 5})[0], 200)
+        self.assertEqual(self.call("/credentials/passkey", {**add, "credential": "Vv" * 20}), (409, {"error": "too_many"}))
+        # removed
+        self.assertEqual(self.call("/credentials/passkey/remove", {"id": made["id"]}), (200, {}))
+        self.assertNotIn(cred, [p["credential"] for p in self.call("/credentials/data")[1]["passkeys"]])
+        self.assertEqual(self.call("/credentials/passkey/remove", {"id": made["id"]})[0], 404)
+        # a person removed: their passkeys go too
+        self.hub.db.run("DELETE FROM users WHERE id = ?", (maya,))
+        self.assertEqual(self.hub.db.vault_passkeys(maya), [])
+        # a member (not a manager) can't reach any of it
+        self.hub.db.add_user("sam", "Sam", pw_hash=auth.hash_password("another long password"))
+        sam = Client(self.port)
+        sam.post("/login", {"username": "sam", "password": "another long password"})
+        for path in ("/credentials/passkey", "/credentials/passkey/remove", "/credentials/passkey/used"):
+            self.assertEqual(self.call(path, {**add, "credential": "Uu" * 20, "id": 1}, client=sam)[0], 404, path)
+        # the script has the passkey parts, and still builds no markup from data
+        text = self.web.get("/static/vault.js")[1]
+        self.assertIn("gzhub-vault-passkey-v1", text)
+        self.assertIn("evalByCredential", text)
+        self.assertNotIn("innerHTML", text)
+
     def test_a_new_key_for_a_person(self):
         self.start()
         self.call("/credentials/person-key", {"person": self.me, "wrapped": SEALED})

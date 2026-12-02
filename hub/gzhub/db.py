@@ -80,6 +80,18 @@ CREATE TABLE IF NOT EXISTS device_keys (
     epk TEXT,
     wrapped TEXT
 );
+-- a manager's passkeys that unlock the vault (static/vault.js): the passkey's id (public), the salt its PRF is
+-- asked with, and the passphrase's key sealed under what the passkey's PRF gives (only that passkey opens it)
+CREATE TABLE IF NOT EXISTS vault_passkeys (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    credential TEXT NOT NULL UNIQUE,
+    salt TEXT NOT NULL,
+    sealed TEXT NOT NULL,
+    name TEXT NOT NULL DEFAULT '',
+    created INTEGER NOT NULL,
+    used INTEGER
+);
 CREATE TABLE IF NOT EXISTS vault_items (
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     service TEXT NOT NULL,
@@ -506,6 +518,28 @@ class Database:
     def person_key(self, user_id):
         row = self.one("SELECT wrapped FROM person_keys WHERE user_id = ?", (user_id,))
         return row["wrapped"] if row else None
+
+    # ------------------------------------------------------------ passkeys that unlock the vault
+    PASSKEYS_EACH = 10
+
+    def vault_passkeys(self, user_id):
+        return self.all("SELECT id, credential, salt, sealed, name, created, used FROM vault_passkeys WHERE user_id = ? ORDER BY id", (user_id,))
+
+    def add_vault_passkey(self, user_id, credential, salt, sealed, name, now=None):
+        """Returns the new id, or None when the manager has PASSKEYS_EACH already or the passkey is known."""
+        with self.lock:
+            if self.one("SELECT COUNT(*) AS n FROM vault_passkeys WHERE user_id = ?", (user_id,))["n"] >= self.PASSKEYS_EACH:
+                return None
+            if self.one("SELECT 1 FROM vault_passkeys WHERE credential = ?", (credential,)):
+                return None
+            return self.run("INSERT INTO vault_passkeys (user_id, credential, salt, sealed, name, created) VALUES (?, ?, ?, ?, ?, ?)",
+                            (user_id, credential, salt, sealed, name, int(now or time.time()))).lastrowid
+
+    def remove_vault_passkey(self, user_id, passkey_id):
+        return self.run("DELETE FROM vault_passkeys WHERE id = ? AND user_id = ?", (passkey_id, user_id)).rowcount > 0
+
+    def used_vault_passkey(self, user_id, passkey_id, now=None):
+        return self.run("UPDATE vault_passkeys SET used = ? WHERE id = ? AND user_id = ?", (int(now or time.time()), passkey_id, user_id)).rowcount > 0
 
     def set_person_key(self, user_id, wrapped):
         """A person's vault key, sealed under the passphrase's key. Made once."""

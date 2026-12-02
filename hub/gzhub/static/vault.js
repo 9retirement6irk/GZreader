@@ -3,6 +3,11 @@
    Everything secret happens here, in the manager's browser, with WebCrypto:
 
    - the vault passphrase becomes a key (PBKDF2-HMAC-SHA-256);
+   - a manager's passkey can stand in for the passphrase: what the passkey's
+     PRF gives (WebAuthn's prf extension, worked out on the passkey's own
+     device from a salt) becomes a key (HKDF-SHA-256), and the passphrase's
+     key is sealed under it. The hub keeps the passkey's id, the salt and
+     that sealed key, and opens none of it;
    - each person has a random 256-bit vault key, sealed under that key;
    - a person's sign-ins are sealed under their vault key;
    - their vault key is sealed for each of their devices' public keys
@@ -58,6 +63,7 @@
 
   var state = null;        // what the hub holds (GET /credentials/data)
   var passKey = null;      // the passphrase's key (a CryptoKey that can't be exported)
+  var passRaw = null;      // …and its bytes, while the vault is open (to seal for a new passkey)
   var personKeys = {};     // person id -> their vault key (raw bytes), while this page is open
   var notice = "";
 
@@ -101,10 +107,101 @@
     }
   }
 
-  async function keyFromPassphrase(passphrase, saltHex, iterations) {
-    var material = await subtle.importKey("raw", encoder.encode(passphrase), "PBKDF2", false, ["deriveKey"]);
-    return subtle.deriveKey({ name: "PBKDF2", hash: "SHA-256", salt: unhex(saltHex), iterations: iterations },
+  // The passphrase's key, as bytes (the same 256 bits as an AES key derived from it straight away).
+  async function rawFromPassphrase(passphrase, saltHex, iterations) {
+    var material = await subtle.importKey("raw", encoder.encode(passphrase), "PBKDF2", false, ["deriveBits"]);
+    return new Uint8Array(await subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: unhex(saltHex), iterations: iterations }, material, 256));
+  }
+
+  // ---------------------------------------------------------------- passkeys
+  function b64url(bytes) {
+    var view = new Uint8Array(bytes), text = "";
+    for (var i = 0; i < view.length; i++) { text += String.fromCharCode(view[i]); }
+    return btoa(text).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
+  function unb64url(text) {
+    var plain = atob(text.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((text.length + 3) % 4));
+    var out = new Uint8Array(plain.length);
+    for (var i = 0; i < plain.length; i++) { out[i] = plain.charCodeAt(i); }
+    return out;
+  }
+  // (WebAuthn needs the hub at https://, or at localhost)
+  function passkeysHere() { return !!(window.PublicKeyCredential && navigator.credentials && window.isSecureContext); }
+
+  async function keyFromPrf(output) {
+    var material = await subtle.importKey("raw", new Uint8Array(output), "HKDF", false, ["deriveKey"]);
+    return subtle.deriveKey({ name: "HKDF", hash: "SHA-256", salt: new Uint8Array(32), info: encoder.encode("gzhub-vault-passkey-v1") },
       material, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+  }
+  function prfOf(credential) {
+    var results = credential && credential.getClientExtensionResults ? credential.getClientExtensionResults() : {};
+    return results.prf || null;
+  }
+  var NO_PRF = "this passkey's device can't unlock things with it (it has no PRF). Try another passkey, such as your phone's";
+
+  // A new passkey for this manager: asked of the browser, then its PRF (from a fresh salt) seals the passphrase's key.
+  async function addPasskey(name) {
+    var salt = random(32);
+    var made;
+    try {
+      made = await navigator.credentials.create({ publicKey: {
+        rp: { name: "GZreader hub" },
+        user: { id: encoder.encode("gzhub:" + state.me.id), name: state.me.name, displayName: state.me.name + " (GZreader hub's vault)" },
+        challenge: random(32),
+        pubKeyCredParams: [{ type: "public-key", alg: -7 }, { type: "public-key", alg: -257 }],
+        authenticatorSelection: { residentKey: "preferred", userVerification: "required" },
+        excludeCredentials: state.passkeys.map(function (p) { return { type: "public-key", id: unb64url(p.credential) }; }),
+        extensions: { prf: { eval: { first: salt } } } } });
+    } catch (err) {
+      if (err && err.name === "InvalidStateError") { throw new Error("that passkey already unlocks the vault"); }
+      if (err && err.name === "NotAllowedError") { throw new Error("no passkey was made"); }
+      throw err;
+    }
+    var prf = prfOf(made);
+    if (!prf || prf.enabled === false) { throw new Error(NO_PRF); }
+    var output = prf.results && prf.results.first;
+    if (!output) {
+      // (most passkeys give the PRF only when used, not when made: used once now)
+      var used = await navigator.credentials.get({ publicKey: { challenge: random(32), userVerification: "required",
+        allowCredentials: [{ type: "public-key", id: made.rawId }], extensions: { prf: { eval: { first: salt } } } } });
+      prf = prfOf(used);
+      output = prf && prf.results && prf.results.first;
+    }
+    if (!output) { throw new Error(NO_PRF); }
+    var id = b64url(made.rawId);
+    var sealed = await seal(await keyFromPrf(output), passRaw, "gzhub:passkey:" + id);
+    await call("/credentials/passkey", { credential: id, salt: hex(salt), sealed: sealed, name: name });
+    await refresh();
+  }
+
+  // Unlocking with one of this manager's passkeys. Returns true when it opened the vault.
+  async function unlockWithPasskey() {
+    var salts = {};
+    state.passkeys.forEach(function (p) { salts[p.credential] = { first: unhex(p.salt) }; });
+    var got = await navigator.credentials.get({ publicKey: { challenge: random(32), userVerification: "required",
+      allowCredentials: state.passkeys.map(function (p) { return { type: "public-key", id: unb64url(p.credential) }; }),
+      extensions: { prf: { evalByCredential: salts } } } });
+    var id = b64url(got.rawId);
+    var entry = state.passkeys.filter(function (p) { return p.credential === id; })[0];
+    var prf = prfOf(got);
+    var output = prf && prf.results && prf.results.first;
+    if (!entry) { return false; }
+    if (!output) { throw new Error(NO_PRF); }
+    var raw = await unseal(await keyFromPrf(output), entry.sealed, "gzhub:passkey:" + id);
+    if (!raw || !await opens(raw)) { return false; }
+    await settle();
+    call("/credentials/passkey/used", { id: entry.id }).catch(function () {});
+    return true;
+  }
+
+  // The passphrase's key, if it's the vault's (its proof opens): kept for as long as the vault is open.
+  async function opens(raw) {
+    var key = await aesKey(raw);
+    var proof = await unseal(key, state.vault.proof, "gzhub:check");
+    if (!proof || decoder.decode(proof) !== PROOF) { return false; }
+    passKey = key;
+    passRaw = raw;
+    return true;
   }
 
   // A person's vault key, sealed so only the device with this public key opens it.
@@ -141,13 +238,11 @@
   // ---------------------------------------------------------------- unlocking
   async function unlock(passphrase) {
     if (state.vault) {
-      var key = await keyFromPassphrase(passphrase, state.vault.salt, state.vault.iterations);
-      var proof = await unseal(key, state.vault.proof, "gzhub:check");
-      if (!proof || decoder.decode(proof) !== PROOF) { return false; }
-      passKey = key;
+      if (!await opens(await rawFromPassphrase(passphrase, state.vault.salt, state.vault.iterations))) { return false; }
     } else {
       var salt = hex(random(16));
-      passKey = await keyFromPassphrase(passphrase, salt, ITERATIONS);
+      passRaw = await rawFromPassphrase(passphrase, salt, ITERATIONS);
+      passKey = await aesKey(passRaw);
       await call("/credentials/start", { salt: salt, iterations: ITERATIONS, proof: await seal(passKey, encoder.encode(PROOF), "gzhub:check") });
       await refresh();
     }
@@ -262,7 +357,46 @@
   function openPop(error) { pop.open = true; pop.error = error || ""; drawLock(); var f = document.getElementById("vault-pass"); if (f) { f.focus(); } }
   function closePop() { if (pop.open) { pop.open = false; pop.error = ""; drawLock(); } }
 
-  function lock() { passKey = null; personKeys = {}; notice = "Locked."; render(); }
+  function lock() { passKey = null; passRaw = null; personKeys = {}; notice = "Locked."; render(); }
+
+  function when(seconds) { return new Date(seconds * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short" }); }
+
+  // The padlock's passkeys (unlocked): this manager's, each with Remove, and Add a passkey.
+  function passkeyLines() {
+    var parts = [el("b", { text: "Your passkeys" }),
+      el("p", { class: "note", text: "A passkey unlocks the vault without the passphrase, with your phone, computer or security key. "
+        + "Keep the passphrase too: it opens the vault if every passkey is lost." })];
+    state.passkeys.forEach(function (p) {
+      parts.push(el("div", { class: "kindle", "data-passkey": p.id }, [svg("M15 7a3 3 0 1 1-3 3M12 10H4v3M7 10v2M18 10a6 6 0 0 1-6 6"),
+        el("span", { class: "n", text: p.name }),
+        el("span", { class: "note", text: (p.used ? "used " + when(p.used) : "added " + when(p.created)) }),
+        el("button", { type: "button", class: "iconbtn", "data-passkey-remove": p.id, "aria-label": "Remove " + p.name, title: "Remove",
+                       on: { click: function (event) {
+          event.currentTarget.disabled = true;
+          call("/credentials/passkey/remove", { id: p.id }).then(refresh).then(function () {
+            notice = "“" + p.name + "” no longer unlocks the vault."; render();
+          }).catch(function (err) { notice = "It wasn't removed: " + err.message + "."; render(); });
+        } } }, [svg("M6 6l12 12M18 6L6 18")])]));
+    });
+    if (!passkeysHere()) {
+      parts.push(el("p", { class: "note", id: "vault-passkey-https", text: "Passkeys need the hub's address to start with https://." }));
+    } else if (state.passkeys.length < 10) {
+      var form = el("form", { id: "vault-passkey-form", class: "tools" }, [
+        el("input", { id: "vault-passkey-name", type: "text", maxlength: "64", placeholder: "Name it: Will's phone", "aria-label": "The passkey's name",
+                      autocomplete: "off" }),
+        el("button", { id: "vault-passkey-add" }, [document.createTextNode("Add a passkey")])]);
+      form.addEventListener("submit", function (event) {
+        event.preventDefault();
+        var name = document.getElementById("vault-passkey-name").value.trim() || "Passkey";
+        busy(document.getElementById("vault-passkey-add"), "Waiting for the passkey…");
+        addPasskey(name).then(function () {
+          notice = "“" + name + "” unlocks the vault now."; render();
+        }).catch(function (err) { notice = "No passkey was added: " + err.message + "."; render(); });
+      });
+      parts.push(form);
+    }
+    return el("div", { id: "vault-passkeys" }, parts);
+  }
 
   function kindleLines() {
     var lines = [];
@@ -300,7 +434,19 @@
     if (pop.error) { parts.push(el("p", { class: "err", id: "vault-error", role: "alert", text: pop.error })); }
     if (passKey) {
       parts.push(el("button", { type: "button", class: "plain", id: "vault-lock", on: { click: lock } }, [svg(LOCKED), document.createTextNode("Lock")]));
+      parts.push(passkeyLines());
     } else {
+      if (!fresh && state.passkeys.length && passkeysHere()) {
+        parts.push(el("p", {}, [el("button", { type: "button", id: "vault-passkey", on: { click: function (event) {
+          busy(event.currentTarget, "Waiting for the passkey…");
+          unlockWithPasskey().then(function (ok) {
+            if (ok) { pop.open = false; render(); } else { openPop("That passkey doesn't open this vault. Use the passphrase."); }
+          }).catch(function (err) {
+            openPop(err && err.name === "NotAllowedError" ? "The passkey wasn't used." : "It didn't work: " + err.message + ".");
+          });
+        } } }, [svg("M15 7a3 3 0 1 1-3 3M12 10H4v3M7 10v2M18 10a6 6 0 0 1-6 6"), document.createTextNode("Unlock with a passkey")])]));
+        parts.push(el("p", { class: "note", text: "Or the passphrase:" }));
+      }
       var form = el("form", { id: "vault-unlock" }, [].concat(
         fresh ? [el("p", { class: "note", text: "Choose a passphrase. It never leaves this browser; if it's lost, the sign-ins are entered again." })] : [],
         field("vault-pass", fresh ? "Passphrase (12 characters or more)" : "Passphrase", "password", { required: "", autocomplete: "off" }),

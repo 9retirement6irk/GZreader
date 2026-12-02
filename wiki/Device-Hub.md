@@ -147,13 +147,19 @@ A person's page keeps their sign-ins (unlock the padlock first): Books (Grimmory
 
 **The hub can't read them.** They're locked in your browser with a **vault passphrase** you choose the first time. If you lose it, nobody can open them, not even the hub: you'd enter the sign-ins again.
 
+- **Unlock with a passkey** instead of typing the passphrase: unlock once with the passphrase, then in the padlock under **Your passkeys** name it (for example "Will's phone") and press **Add a passkey**. Your browser asks for your phone, computer or security key. From then on the padlock has **Unlock with a passkey**.
+  - The hub still can't read anything. Your passkey works out a secret on its own device that never reaches the hub, and that secret unlocks the vault in your browser.
+  - Each manager has their own passkeys (up to 10). Remove one with its **×**: the passphrase and your other passkeys still work.
+  - Keep the passphrase somewhere safe. It's what opens the vault if every passkey is lost.
+  - The passkey's device has to support this (PRF): recent iPhones, Android phones, Windows Hello, password managers such as 1Password or Bitwarden, and newer YubiKeys do. If yours doesn't, the hub says so and nothing is added.
+  - Single sign-on can't unlock the vault. The hub sees the sign-in, so whatever it unlocked, the hub could unlock too.
 - **Plex**: press **Sign in with Plex** and sign in in the window that opens.
 - **A new device** gets its key only when you hand it over: unlock the padlock, press **Give it the key…** next to the Kindle, and check that the key name shown matches the one on the Kindle (Settings → Accounts and services → Device hub → This device's key). Only then press **It says …**. If it doesn't match, someone else may have used that Kindle's code: press **No: don't** and remove that Kindle. Until it has its key, a device has nothing to open; **Check in now** on it tells you.
 - **A Kindle lost, or in someone else's hands?** Remove it under the person's **Kindles**, then on their **Account** press **Make a new key…**. Everything of theirs is locked again under a new key in your browser, and each of their Kindles needs the key again (handed over as above). The lost Kindle can't open anything kept from then on. It still has what it had already taken, so change that person's passwords on the services too.
 - **Already signed in on a device?** Settings → Accounts and services → Device hub → **Send sign-ins to the hub** sends them to the hub, locked. (Grimmory passwords can't be sent: type that one on the hub.)
 - A service the hub signed in says **Managed by hub** on the device. Change it at the hub, or turn off **Sign-ins from the hub** on the device.
 
-The page needs HTTPS. Each device's key has a short name (like `16C0-6010`) shown on the hub and on the device: if they match, it's the right device.
+The page needs HTTPS (passkeys too, and the hub's address must be a name, not a bare IP address). Passkeys belong to that address: if the hub moves to another one, add them again. Each device's key has a short name (like `16C0-6010`) shown on the hub and on the device: if they match, it's the right device.
 
 ## The daily paper and the game board, the same everywhere
 
