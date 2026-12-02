@@ -706,7 +706,7 @@ function Planner.register()
         if b.template and not b.many then
             -- a single page: a paper like the others, for any page of a drawing (Memos keeps it as the
             -- page's background); only a planner of several pages needs a PDF, for its links
-            local item = { id = "tpl:" .. b.id, label = b.label, paint = paint }
+            local item = { id = "tpl:" .. b.id, label = b.label, paint = paint, playful = b.playful }
             item.make = function()
                 local path = Planner.paperFile(b)
                 if path then
