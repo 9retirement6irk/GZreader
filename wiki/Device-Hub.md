@@ -3,7 +3,7 @@ The **device hub** is a small server you run yourself, for a household with seve
 - see every device: its name, when it was last seen, its model, version and battery;
 - keep each person's **sign-ins** (books, notes, photos, music, recipes, house, calendars, AI) in one place, so every device signs in by itself;
 - keep the **daily paper** and the **game board** the same on all of a person's devices;
-- play **Bingo**, **Mancala** and **Word Tiles** with the other people in the household;
+- play **Bingo**, **Mosaic**, **Mancala** and **Word Tiles** with the other people in the household;
 - turn on automatic updates for each device.
 
 It's optional: GZreader works the same without one. Kindles without Wi‑Fi (the Kindle 2 and DX) can't join.
@@ -166,7 +166,7 @@ Each device brings its changes when it checks in and takes the others'. If you p
 
 ## Games with each other
 
-People on the same hub can play [Bingo, Mancala and Word Tiles](Game-Board#playing-with-people-on-your-hub) together, each on their own device. The game's rules are on the devices; the hub keeps who's playing, the moves in order, and the luck: it shuffles and draws Bingo's balls and Word Tiles' tiles, so no device knows them in advance, and nobody's device is told anyone else's tiles. Finished games drop off the list after a while.
+People on the same hub can play [Bingo, Mosaic, Mancala and Word Tiles](Game-Board#playing-with-people-on-your-hub) together, each on their own device. The game's rules are on the devices; the hub keeps who's playing, the moves in order, and the luck: it shuffles and draws Bingo's balls and Word Tiles' tiles and deals Mosaic's trays, so no device knows them in advance, and nobody's device is told anyone else's tiles. Finished games drop off the list after a while.
 
 ### The Games tab
 

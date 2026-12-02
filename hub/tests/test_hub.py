@@ -1519,6 +1519,25 @@ class GameServer(HubCase):
         self.assertEqual(member.get("/games/%d" % private["id"])[0], 404)
         self.assertNotIn('data-game="%d"' % private["id"], member.get("/games")[1])
 
+    def test_mosaic_played_on_the_hub(self):
+        """Mosaic for two: a seed for both, moves taken in turn, the move in words on the game's page."""
+        maya, sam = self.ids["maya"], self.ids["sam"]
+        game = self.call("maya", "/api/v1/games", {"kind": "mosaic", "open": True, "turn": maya, "setup": {"rules": 1, "seats": 2}})[1]["game"]
+        gid = game["id"]
+        self.assertIsInstance(game["hub_seed"], int)
+        joined = self.call("sam", "/api/v1/games/%d/join" % gid, {"join": True})[1]["game"]
+        self.assertEqual(joined["hub_seed"], game["hub_seed"])  # (the same tiles on both Kindles)
+        # sam can't move first; maya can, then it's sam's
+        self.assertEqual(self.call("sam", "/api/v1/games/%d/events" % gid, {"kind": "move", "after": 1, "body": {"from": 1, "kind": 2, "row": 1}, "turn": maya})[1],
+                         {"error": "not_your_turn"})
+        status, _got = self.call("maya", "/api/v1/games/%d/events" % gid, {"kind": "move", "after": 1, "body": {"from": 3, "kind": 2, "row": 1}, "turn": sam})
+        self.assertEqual(status, 200)
+        self.assertEqual(self.hub.games.game(gid)["turn"], sam)
+        self.call("maya", "/api/v1/games/%d/glance" % gid, {"glance": {"scores": {str(maya): 0, str(sam): 0}, "round": 1}})
+        page = html.unescape(self.maya_web().get("/games/%d" % gid)[1])
+        self.assertIn("Maya took tiles from tray 3 for row 1.", page)
+        self.assertIn("Mosaic", page)
+
     def test_a_room_opened_closed_changed_and_closed(self):
         will, maya, sam = self.ids["will"], self.ids["maya"], self.ids["sam"]
         room = self.call("maya", "/api/v1/games", {"kind": "bingo", "open": True, "setup": {"rules": 1, "deck": {"size": 75}, "every": 8}})[1]["game"]
