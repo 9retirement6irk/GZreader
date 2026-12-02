@@ -18,7 +18,7 @@ local _ = require("gettext")
 local Notepaper = {}
 
 -- (the downloaded packs' papers; without them, should that module not load, the papers that come with GZreader still work)
-local NO_PACKS = { TAB = "packs", groups = function() return {} end, papers = function() return {} end, get = function() end }
+local NO_PACKS = { TAB = "packs", groups = function() return {} end, tabs = function() return {} end, papers = function() return {} end, get = function() end }
 local function PaperPacks()
     local ok, PP = pcall(require, "gzreader_paperpacks")
     return ok and type(PP) == "table" and PP or NO_PACKS
@@ -106,6 +106,27 @@ Notepaper.TABS = {
     { id = "own", label = _("Yours"), own = true, tint = { 0xFD, 0xF0, 0xD9 }, edge = { 0xE8, 0x9A, 0x1C } },
 }
 
+--- More tabs than this (GZreader's own, each pack downloaded, + Packs): a few at a time, a › tab to the next few.
+Notepaper.MAX_TABS = 7
+Notepaper.NEXT = "\0next"
+
+--- The tabs drawn, of `all`: all of them while they fit (`max`); else the page of them tab `current` is on (`page`
+--- when it's the last one: + Packs), a › tab to the next page, and the last. Returns them and the page.
+function Notepaper.shownTabs(all, current, page, max)
+    if #all <= max then return all, 1 end
+    local per = max - 2
+    local rest = {}
+    for i = 1, #all - 1 do rest[#rest + 1] = all[i] end
+    local pages = math.ceil(#rest / per)
+    for i, t in ipairs(rest) do if t.id == current then page = math.ceil(i / per) end end
+    page = math.max(1, math.min(pages, page or 1))
+    local out = {}
+    for i = (page - 1) * per + 1, math.min(#rest, page * per) do out[#out + 1] = rest[i] end
+    out[#out + 1] = { id = Notepaper.NEXT, label = "\u{203A}" }
+    out[#out + 1] = all[#all]
+    return out, page
+end
+
 --- Papers made on the Kindle (the single planner pages: gzreader_planner,
 --- gzreader_plannerpages): id ("tpl:<page>") → { id, label, make() → the
 --- PNG's path (drawn the first time), paint (its tile), w, h }.
@@ -188,9 +209,12 @@ function Notepaper.tabs(opts)
         end
         if #groups > 0 then out[#out + 1] = { id = t.id, label = t.label, tint = t.tint, edge = t.edge, groups = groups } end
     end
-    -- last: the packs downloaded to this Kindle, a group each, and the packs there are to download
+    -- then the packs downloaded to this Kindle, a tab each (their sub-packs its chips); last, the packs there are to download
     local PP = PaperPacks()
-    out[#out + 1] = { id = PP.TAB, label = _("+ Packs"), packs = true, tint = { 0xEC, 0xE6, 0xFB }, edge = { 0x7A, 0x4B, 0xD6 }, groups = PP.groups() }
+    for _i, t in ipairs(PP.tabs()) do
+        if #t.groups > 0 then out[#out + 1] = t end
+    end
+    out[#out + 1] = { id = PP.TAB, label = _("+ Packs"), packs = true, tint = { 0xEC, 0xE6, 0xFB }, edge = { 0x7A, 0x4B, 0xD6 }, groups = {} }
     return out
 end
 

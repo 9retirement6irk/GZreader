@@ -102,8 +102,9 @@ def defaults(kind, folder=None):
                 if re.fullmatch(r"[0-9a-f]{16}", item.get("tile") or ""):
                     with open(os.path.join(folder, "files", item["tile"] + ".png"), "rb") as handle:
                         tile = handle.read()
-                items.append({"name": clean(item["name"]) or "Page", "data": data, "tile": tile})
-            packs.append({"slug": slugify(pack["slug"]), "name": clean(pack["name"]) or pack["slug"], "tint": pack["tint"], "edge": pack["edge"], "items": items})
+                items.append({"name": clean(item["name"]) or "Page", "data": data, "tile": tile, "group": clean(item.get("group") or "")})
+            packs.append({"slug": slugify(pack["slug"]), "name": clean(pack["name"]) or pack["slug"], "tint": pack["tint"], "edge": pack["edge"], "items": items,
+                          "groups": [clean(g) for g in pack.get("groups") or [] if isinstance(g, str) and clean(g)]})
         return packs
     except (OSError, ValueError, KeyError, TypeError):
         return []
@@ -111,10 +112,12 @@ def defaults(kind, folder=None):
 
 class Library:
     def __init__(self, db, kind, folder=None):
+        from .subpacks import Subpacks
         self.db = db
         self.kind = kind
         self.what = KINDS[kind]
         self.folder = folder
+        self.groups = Subpacks(db, "picture_groups", "pictures", lambda pack_id: self.pack(pack_id) is not None, self.bump)
         with db.lock:
             if self.meta("seeded") is None:
                 self.restore()
@@ -149,20 +152,29 @@ class Library:
         return self.db.all("SELECT * FROM picture_packs WHERE kind = ? ORDER BY pos, id", (self.kind,))
 
     def items(self, pack_id):
-        return self.db.all("SELECT id, name, type, w, h, file, tile_file FROM pictures WHERE pack_id = ? ORDER BY pos, id", (pack_id,))
+        return self.db.all("SELECT id, name, type, w, h, file, tile_file, grp FROM pictures WHERE pack_id = ? ORDER BY pos, id", (pack_id,))
 
     # ------------------------------------------------------------ reading
     def index(self):
         """The library as devices read it."""
-        def entry(item):
+        def entry(item, group):
             out = {"id": item["file"], "name": item["name"], "type": item["type"], "w": item["w"], "h": item["h"]}
             if item["tile_file"]:
                 out["tile"] = item["tile_file"]
+            if group:
+                out["group"] = group
+            return out
+
+        def one(pack):
+            items = self.items(pack["id"])
+            order, group_of = self.groups.for_index(pack["id"], items)
+            out = {"slug": pack["slug"], "name": pack["name"], "tint": pack["tint"], "edge": pack["edge"],
+                   "items": [entry(item, group_of.get(item["id"])) for item in items]}
+            if order:
+                out["groups"] = order
             return out
         with self.db.lock:
-            return {"version": 1, "rev": self.rev(), "packs": [
-                {"slug": pack["slug"], "name": pack["name"], "tint": pack["tint"], "edge": pack["edge"], "items": [entry(item) for item in self.items(pack["id"])]}
-                for pack in self.packs()]}
+            return {"version": 1, "rev": self.rev(), "packs": [one(pack) for pack in self.packs()]}
 
     def state(self):
         """The library as the portal's page shows it."""
@@ -170,8 +182,9 @@ class Library:
             have = {pack["slug"] for pack in self.packs()}
             return {"rev": self.rev(), "packs": [
                 {"id": pack["id"], "slug": pack["slug"], "name": pack["name"], "tint": pack["tint"], "edge": pack["edge"], "own": pack["origin"] == "gzreader",
+                 "groups": self.groups.for_page(pack["id"]),
                  "items": [{"id": item["id"], "file": "%s.%s" % (item["tile_file"] or item["file"], "png" if item["tile_file"] else item["type"]),
-                            "name": item["name"]} for item in self.items(pack["id"])]}
+                            "name": item["name"], "group": item["grp"]} for item in self.items(pack["id"])]}
                 for pack in self.packs()],
                 "missing": [pack["name"] for pack in defaults(self.kind, self.folder) if pack["slug"] not in have],
                 "limits": {"packs": self.what["max_packs"], "items": self.what["max_items"], "bytes": self.what["max_bytes"], "side": self.what["max_side"]}}
@@ -305,17 +318,23 @@ class Library:
                 self.db.run("UPDATE pictures SET pos = ? WHERE id = ?", (pos, picture_id))
             self.bump()
 
-    def move_picture(self, picture_id, pack_id):
+    def move_picture(self, picture_id, pack_id, group_id=None, before=None):
+        """Picture `picture_id` put in pack `pack_id`, in its sub-pack `group_id` (None: none), before picture `before` (None: at
+        the end of that sub-pack)."""
         with self.db.lock:
             picture = self.picture(picture_id)
             if not picture or not self.pack(pack_id):
                 raise Refused("That %s or pack is gone." % self.what["noun"])
-            if picture["pack_id"] == pack_id:
-                return
-            if len(self.items(pack_id)) >= self.what["max_items"]:
-                raise Refused("That's as many %s as a pack holds (%d)." % (self.what["nouns"], self.what["max_items"]))
-            self.db.run("UPDATE pictures SET pack_id = ?, pos = ? WHERE id = ?", (pack_id, self.next_pos("pictures", "WHERE pack_id = ?", (pack_id,)), picture_id))
-            self.bump()
+            self.groups.check_target(pack_id, group_id)
+            if picture["pack_id"] != pack_id:
+                if len(self.items(pack_id)) >= self.what["max_items"]:
+                    raise Refused("That's as many %s as a pack holds (%d)." % (self.what["nouns"], self.what["max_items"]))
+                self.db.run("UPDATE pictures SET pack_id = ?, pos = ? WHERE id = ?", (pack_id, self.next_pos("pictures", "WHERE pack_id = ?", (pack_id,)), picture_id))
+
+            def set_pos(ids):
+                for pos, one in enumerate(ids, 1):
+                    self.db.run("UPDATE pictures SET pos = ? WHERE id = ?", (pos, one))
+            self.groups.place(picture_id, pack_id, group_id, before, set_pos)
 
     def restore(self):
         """GZreader's own packs that aren't here (by their slug) put in again, as they come. How many."""
@@ -326,9 +345,17 @@ class Library:
                 if pack["slug"] in have or len(have) + added >= self.what["max_packs"]:
                     continue
                 pack_id = self.add_pack(pack["name"], pack["slug"], pack["tint"], pack["edge"], "gzreader")
+                group_ids = {}
+                for name in pack.get("groups", []):
+                    try:
+                        group_ids[name] = self.groups.add(pack_id, name)
+                    except Refused:
+                        pass
                 for item in pack["items"]:
                     try:
-                        self.add_picture(pack_id, item["name"], item["data"], item["tile"])
+                        made = self.add_picture(pack_id, item["name"], item["data"], item["tile"])
+                        if group_ids.get(item.get("group")):
+                            self.db.run("UPDATE pictures SET grp = ? WHERE id = ?", (group_ids[item["group"]], made))
                     except Refused:
                         pass
                 added += 1

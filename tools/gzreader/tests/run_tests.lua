@@ -26627,6 +26627,25 @@ print("Stickers in drawings (gzreader_stickers.lua): the Memos fork's Kid Pix st
     check(parsed and #parsed.packs == 1 and #parsed.packs[1].items == 1 and parsed.packs[1].items[1].type == "png" and parsed.packs[1].tint == "#12AB34"
         and parsed.packs[1].edge == nil and Stickers.parsePacks({ version = 2, packs = {} }) == nil and Stickers.parsePacks("x") == nil,
         "stickers: a list of packs checked: only 16-hex ids and svg or png, no strange folder names, a pack once")
+    -- sub-packs: read from the list, kept with the stickers; the window shows them under a heading each, those in none first
+    do
+        local sp = Stickers.parsePacks({ version = 1, packs = { { slug = "garden", name = "Garden", groups = { "Trees", "Flowers" },
+            items = { { id = "0123456789abcdef", name = "oak", type = "svg", w = 10, h = 10, group = "Trees" },
+                { id = "0123456789abcdee", name = "pot", type = "svg", w = 10, h = 10 },
+                { id = "0123456789abcded", name = "rose", type = "svg", w = 10, h = 10, group = "Flowers" },
+                { id = "0123456789abcdec", name = "fern", type = "svg", w = 10, h = 10, group = "Weeds" } } } } }).packs[1]
+        local parts = Stickers.sections(sp.groups, sp.items)
+        local said = {}
+        for _k, part in ipairs(parts) do
+            local names = {}
+            for _j, it in ipairs(part.items) do names[#names + 1] = it.name end
+            said[#said + 1] = (part.label or "-") .. ":" .. table.concat(names, "+")
+        end
+        local flat = Stickers.sections(nil, sp.items)
+        check(table.concat(sp.groups, ",") == "Trees,Flowers" and sp.items[4].group == nil and table.concat(said, " ") == "-:pot+fern Trees:oak Flowers:rose"
+            and #flat == 1 and flat[1].label == nil and #flat[1].items == 4 and #Stickers.sections({ "Empty" }, {}) == 0,
+            "stickers: a pack's sub-packs read (an unknown one is none); the window's sections: none first, then each sub-pack by name (" .. table.concat(said, " ") .. ")")
+    end
     -- a second pack; one brought up to date; one taken off
     check(Stickers.install(Stickers.siteFetcher(), neon) and tabIds() == "gz-whimsy,gz-neon-dream,kidpix,more" and #Stickers.packs()[2].items == 15,
         "stickers: Neon dream downloaded too: after Whimsy")
@@ -26719,9 +26738,56 @@ print("Stickers in drawings (gzreader_stickers.lua): the Memos fork's Kid Pix st
         local every = NP.all()
         local tabs = NP.tabs()
         local last = tabs[#tabs]
-        check(got == first and NP.path(got) == first.path and every[#every].id == groups[1].items[7].id and last.id == "packs" and #last.groups == 1
-            and last.groups[1].items[2].label == "Isometric dots",
-            "…its pages are papers like the others: among all the papers, a group of the + Packs tab")
+        local own = tabs[#tabs - 1]
+        check(got == first and NP.path(got) == first.path and every[#every].id == groups[1].items[7].id and last.id == "packs" and #last.groups == 0
+            and own.id == "packtab:grids" and own.label == "Grids and guides" and #own.groups == 1 and own.groups[1].items[2].label == "Isometric dots",
+            "…its pages are papers like the others: among all the papers, on a tab of the pack's own before + Packs (which only gets packs now)")
+        -- sub-packs: a pack's groups are its tab's chips; its pages in none first, under the pack's name
+        do
+            local PK = require("gzreader_packs")
+            local list = store:parse({ version = 1, packs = { { slug = "mine", name = "Mine", groups = { "Lines", "Dots", "Lines", 7, "\1Empty" },
+                items = {
+                    { id = grids.items[1].id, name = "A", type = "png", w = 10, h = 10, group = "Dots" },
+                    { id = grids.items[2].id, name = "B", type = "png", w = 10, h = 10 },
+                    { id = grids.items[3].id, name = "C", type = "png", w = 10, h = 10, group = "Lines" },
+                    { id = grids.items[4].id, name = "D", type = "png", w = 10, h = 10, group = "Nope" } } } } })
+            local mine = list.packs[1]
+            check(table.concat(mine.groups, ",") == "Lines,Dots, Empty" and mine.items[1].group == "Dots" and mine.items[2].group == nil
+                and mine.items[3].group == "Lines" and mine.items[4].group == nil and PK.MAX_GROUPS == 20,
+                "a pack's sub-packs read from its list: names each once (not numbers), control characters made spaces; an unknown one is none")
+            local before = store:installed()
+            store:setInstalled({ rev = 1, packs = { before.packs[1], mine } })
+            store:forget(); PaperPacks._groups = nil
+            local again = store:installed().packs[2]
+            check(again and table.concat(again.groups or {}, ",") == "Lines,Dots, Empty" and again.items[1].group == "Dots" and store:state(mine) == "same",
+                "…kept on the Kindle as they came")
+            local moved = store:parse({ version = 1, packs = { { slug = "mine", name = "Mine", groups = { "Dots", "Lines" }, items = mine.items } } }).packs[1]
+            for _k, it in ipairs(moved.items) do if it.group == nil and it.name == "D" then it.group = nil end end
+            check(store:state(moved) == "changed", "…sub-packs in another order at the hub: the pack shows Update")
+            local tab
+            for _k, t in ipairs(NP.tabs()) do if t.id == "packtab:mine" then tab = t end end
+            local labels = {}
+            for _k, g in ipairs(tab and tab.groups or {}) do labels[#labels + 1] = g.label .. ":" .. #g.items end
+            check(table.concat(labels, ",") == "Mine:2,Lines:1,Dots:1",
+                "…its tab: the pages in none first under the pack's name, then each sub-pack with pages (chips: All, Mine, Lines, Dots) " .. table.concat(labels, ","))
+            store:setInstalled(before)
+            store:forget(); PaperPacks._groups = nil
+        end
+        -- more tabs than fit: a few at a time, a › tab to the next few, + Packs always
+        do
+            local Pages = { shownTabs = NP.shownTabs, NEXT = NP.NEXT }
+            local all = {}
+            for i = 1, 10 do all[i] = { id = "t" .. i } end
+            all[11] = { id = "packs" }
+            local function ids(list) local o = {} for _k, t in ipairs(list) do o[#o + 1] = t.id end return table.concat(o, ",") end
+            local a, pa = Pages.shownTabs(all, "t1", nil, 7)
+            local b, pb = Pages.shownTabs(all, "t7", nil, 7)
+            local c = Pages.shownTabs(all, "packs", 3, 7)
+            local d = Pages.shownTabs({ all[1], all[11] }, "t1", nil, 7)
+            check(ids(a) == "t1,t2,t3,t4,t5," .. Pages.NEXT .. ",packs" and pa == 1 and ids(b) == "t6,t7,t8,t9,t10," .. Pages.NEXT .. ",packs" and pb == 2
+                and ids(c) == "t6,t7,t8,t9,t10," .. Pages.NEXT .. ",packs" and ids(d) == "t1,packs",
+                "the Paper window's tabs: more than seven, five at a time with › and + Packs; on + Packs, the page it was on")
+        end
         local scene = NP.scene(first.id)
         local el = scene.elements[1]
         check(el and el.locked == true and el.width == 1113 and el.height == 1440 and NP.idOf(scene, el) == first.id and NP.background(scene) == el,

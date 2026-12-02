@@ -286,7 +286,7 @@ local PaperList = InputContainer:extend{
 function PaperList:packsOf()
     if self.what and self.what.packs then return self.what.packs end
     local PP = require("gzreader_paperpacks")
-    return { store = PP.store, fetcher = PP.fetcher, why = PP.why, manage = PP.MANAGE, fromHub = PP.fromHub,
+    return { store = PP.store, fetcher = PP.fetcher, why = PP.why, manage = PP.MANAGE, fromHub = PP.fromHub, tab_of = PP.TAB_OF,
         note = _("Packs of pages to download and keep on this Kindle."),
         hub_note = _("Your hub's packs of pages, to download and keep on this Kindle. The ones you download are kept as the hub has them."),
         count = function(n) return T(_("%1 pages"), n) end,
@@ -379,6 +379,9 @@ function Pages.sparkle(bb, cx, cy, r, colour)
     end
 end
 
+-- (more tabs than fit: Notepaper.shownTabs, a few at a time and a › tab)
+Pages.MAX_TABS, Pages.NEXT = Notepaper.MAX_TABS, Notepaper.NEXT
+
 --- The tab paper `id` is in (by its id; the first tab when it's in none).
 function Pages.tabOf(tabs, id)
     for _i, t in ipairs(tabs) do
@@ -410,6 +413,7 @@ function PaperList:init()
     for _i, t in ipairs(self.tabs) do if t.id == self.tab then tab = t end end
     tab = tab or self.tabs[1]
     self.tab = tab.id
+    self.shown_tabs, self.tab_page = Notepaper.shownTabs(self.tabs, self.tab, self.tab_page, Pages.MAX_TABS)
     local tab_h = S(Pages.TAB_H)
     self.tab_h = tab_h
     local border = math.max(1, S(1.5))
@@ -564,8 +568,15 @@ function PaperList:setGroup(label)
     if self.managing then self:openPacks() end
 end
 
---- Tab `id` shown, from All.
+--- Tab `id` shown, from All (›: the first of the next few tabs).
 function PaperList:setTab(id)
+    if id == Pages.NEXT then
+        local per = Pages.MAX_TABS - 2
+        local page = (self.tab_page or 1) + 1
+        if (page - 1) * per >= #self.tabs - 1 then page = 1 end
+        self.tab_page = page
+        id = self.tabs[(page - 1) * per + 1].id
+    end
     if self.tab == id then return end
     self.tab, self.group = id, nil
     self:rebuild(true)
@@ -662,7 +673,7 @@ function PaperList:downloadPack(pack)
         local ok, err = PP.store:install(PP.fetcher(self.plugin), pack)
         UIManager:close(busy)
         if not ok then return UIManager:show(InfoMessage:new{ text = PP.why(err == "unreachable" and PP.fromHub(self.plugin) and "hub_unreachable" or err), timeout = 5 }) end
-        self:packsChanged(nil)
+        self:packsChanged(nil, PP.tab_of and (PP.tab_of .. pack.slug) or nil)
     end, { reason = PP.reason })
 end
 
@@ -673,8 +684,9 @@ function PaperList:removePack(pack)
     self:packsChanged(PP.manage)
 end
 
---- The packs on this Kindle changed: the window's papers and tabs read again, the "+ Packs" tab at `group`.
-function PaperList:packsChanged(group)
+--- The packs on this Kindle changed: the window's papers and tabs read again, the "+ Packs" tab at `group` (or, a
+--- pack just downloaded, tab `show`: the pack's own, when there is one).
+function PaperList:packsChanged(group, show)
     Pages.freeTiles()
     if self.what and self.what.reload then
         self.papers, self.tabs = self.what.reload()
@@ -683,6 +695,11 @@ function PaperList:packsChanged(group)
         self.papers = Notepaper.all()
         self.tabs = nil
         if not Notepaper.get(self.current) then self.current = nil end
+    end
+    if show then
+        for _i, t in ipairs(self.tabs or Notepaper.tabs({ create = self.create })) do
+            if t.id == show then self.tab, group = show, nil end
+        end
     end
     self.group = group
     self:rebuild(true)
@@ -706,7 +723,7 @@ end
 
 --- The index tabs along the sheet's top, painted at (x, y) (the window's corner).
 function PaperList:paintTabs(bb, x, y, sheet_top)
-    local tabs = self.tabs or {}
+    local tabs = self.shown_tabs or self.tabs or {} -- (the sticker window pages its own: self.tabs)
     if #tabs == 0 then return end
     local Sticky = require("gzreader_sticky")
     local pad, gap = S(14), S(4)

@@ -2566,6 +2566,28 @@ class Papers(HubCase):
         rows = b"".join(b"\x00" + bytes([shade]) * width for _ in range(height))
         return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 0, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
 
+    def test_sub_packs_of_papers(self):
+        """Paper packs have sub-packs too (the same code as the stickers'): devices read them; a page moved into one."""
+        made = self.call("/papers/pack/add", {"name": "Mine"})[1]["made"]
+        for n in range(2):
+            self.assertEqual(self.call("/papers/upload?pack=%d&file=p%d.png" % (made, n), raw=self.png(30, 40, 0x20 + n), ctype="image/png")[0], 200)
+        lines = self.call("/papers/group/add", {"pack": made, "name": "Lines"})[1]["made_group"]
+        pack = [p for p in self.call("/papers/data")[1]["packs"] if p["id"] == made][0]
+        first, second = [item["id"] for item in pack["items"]]
+        self.assertEqual(self.call("/papers/move", {"picture": second, "pack": made, "group": lines})[0], 200)
+        dev = [p for p in self.index()[1]["packs"] if p["name"] == "Mine"][0]
+        self.assertEqual((dev["groups"], [item.get("group") for item in dev["items"]]), (["Lines"], [None, "Lines"]))
+        # a grid pack's page moved into it, at the front of the sub-pack
+        grids = self.call("/papers/data")[1]["packs"][0]
+        self.call("/papers/move", {"picture": grids["items"][0]["id"], "pack": made, "group": lines, "before": second})
+        pack = [p for p in self.call("/papers/data")[1]["packs"] if p["id"] == made][0]
+        self.assertEqual([(item["id"], item["group"]) for item in pack["items"]], [(first, None), (grids["items"][0]["id"], lines), (second, lines)])
+        # the wallpapers' sub-packs aren't the papers'
+        self.assertEqual(self.call("/wallpapers/move", {"picture": first, "pack": made, "group": lines})[0], 400)
+        self.assertEqual(self.call("/papers/group/rename", {"group": lines, "name": "Ruled"})[0], 200)
+        self.assertEqual(self.call("/papers/group/remove", {"group": lines})[0], 200)
+        self.assertEqual({item.get("group") for item in [p for p in self.index()[1]["packs"] if p["name"] == "Mine"][0]["items"]}, {None})
+
     def test_gzreaders_own_packs_come_first_and_devices_read_them(self):
         from gzhub import pictures
         status, index = self.index()
@@ -2823,6 +2845,77 @@ class Stickers(HubCase):
             return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
         rows = b"".join(b"\x00" + b"\x10\x20\x30\xff" * width for _ in range(height))
         return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
+
+    def test_sub_packs(self):
+        """A pack's sub-packs: made, named, ordered, removed; stickers put in one, moved to another pack's; what devices read."""
+        _s, made = self.call("/stickers/pack/add", {"name": "Garden"})
+        garden = made["made"]
+        ids = []
+        for n in range(4):
+            svg = self.SVG.replace(b"#123456", b"#12345%d" % n)
+            status, _st = self.call("/stickers/upload?pack=%d&file=s%d.svg" % (garden, n), raw=svg, ctype="image/svg+xml")
+            self.assertEqual(status, 200)
+        state = self.call("/stickers/data")[1]
+        pack = [p for p in state["packs"] if p["id"] == garden][0]
+        ids = [item["id"] for item in pack["items"]]
+        self.assertEqual((pack["groups"], {item["group"] for item in pack["items"]}), ([], {None}))
+        # two sub-packs; a name twice (any case), an empty one, refused
+        status, made = self.call("/stickers/group/add", {"pack": garden, "name": "Flowers"})
+        flowers = made["made_group"]
+        trees = self.call("/stickers/group/add", {"pack": garden, "name": "Trees"})[1]["made_group"]
+        self.assertEqual(self.call("/stickers/group/add", {"pack": garden, "name": "flowers"})[1]["why"], "This pack has a sub-pack called “Flowers” already.")
+        self.assertEqual(self.call("/stickers/group/add", {"pack": garden, "name": "  "})[1]["why"], "Give the sub-pack a name.")
+        self.assertEqual(self.call("/stickers/group/add", {"pack": 9999, "name": "X"})[0], 400)
+        # stickers put in them: s1 and s3 in Trees (s3 first), s2 in Flowers; s0 in none
+        self.assertEqual(self.call("/stickers/move", {"sticker": ids[1], "pack": garden, "group": trees})[0], 200)
+        self.call("/stickers/move", {"sticker": ids[3], "pack": garden, "group": trees, "before": ids[1]})
+        self.call("/stickers/move", {"sticker": ids[2], "pack": garden, "group": flowers})
+        pack = [p for p in self.call("/stickers/data")[1]["packs"] if p["id"] == garden][0]
+        self.assertEqual([(item["id"], item["group"]) for item in pack["items"]],
+                         [(ids[0], None), (ids[3], trees), (ids[1], trees), (ids[2], flowers)])
+        # devices: the sub-packs' names, in order, and each sticker's
+        index = self.index()[1]
+        dev = [p for p in index["packs"] if p["name"] == "Garden"][0]
+        self.assertEqual(dev["groups"], ["Flowers", "Trees"])
+        self.assertEqual([item.get("group") for item in dev["items"]], [None, "Trees", "Trees", "Flowers"])
+        self.assertNotIn("groups", index["packs"][0])  # (a pack without sub-packs reads as before)
+        # ordered and renamed
+        rev = index["rev"]
+        self.assertEqual(self.call("/stickers/group/order", {"pack": garden, "groups": [trees, flowers]})[0], 200)
+        self.assertEqual(self.call("/stickers/group/order", {"pack": garden, "groups": [trees]})[1]["why"], "The sub-packs changed meanwhile. Look again.")
+        self.assertEqual(self.call("/stickers/group/rename", {"group": trees, "name": "Big trees"})[0], 200)
+        self.assertEqual(self.call("/stickers/group/rename", {"group": trees, "name": "FLOWERS"})[0], 400)
+        index = self.index()[1]
+        self.assertEqual([p for p in index["packs"] if p["name"] == "Garden"][0]["groups"], ["Big trees", "Flowers"])
+        self.assertGreater(index["rev"], rev)  # (each check-in's answer tells the Kindles)
+        # a sub-pack of another pack isn't this one's
+        other = self.call("/stickers/pack/add", {"name": "Sea"})[1]["made"]
+        fish = self.call("/stickers/group/add", {"pack": other, "name": "Fish"})[1]["made_group"]
+        self.assertEqual(self.call("/stickers/move", {"sticker": ids[0], "pack": garden, "group": fish})[1]["why"], "That sub-pack is gone.")
+        # moved to another pack's sub-pack: it leaves Garden and its sub-pack
+        self.assertEqual(self.call("/stickers/move", {"sticker": ids[2], "pack": other, "group": fish})[0], 200)
+        state = self.call("/stickers/data")[1]
+        sea = [p for p in state["packs"] if p["id"] == other][0]
+        self.assertEqual([(item["id"], item["group"]) for item in sea["items"]], [(ids[2], fish)])
+        # moved to another pack in no sub-pack (dropped on its tab, as before)
+        # (at the end of the pack's stickers in no sub-pack, which come first)
+        self.call("/stickers/move", {"sticker": ids[2], "pack": garden})
+        pack = [p for p in self.call("/stickers/data")[1]["packs"] if p["id"] == garden][0]
+        self.assertEqual([(item["id"], item["group"]) for item in pack["items"]],
+                         [(ids[0], None), (ids[2], None), (ids[3], trees), (ids[1], trees)])
+        # removed: its stickers stay, in no sub-pack
+        self.assertEqual(self.call("/stickers/group/remove", {"group": trees})[0], 200)
+        pack = [p for p in self.call("/stickers/data")[1]["packs"] if p["id"] == garden][0]
+        self.assertEqual(([g["name"] for g in pack["groups"]], len(pack["items"]), {item["group"] for item in pack["items"]}), (["Flowers"], 4, {None}))
+        self.assertEqual(self.call("/stickers/group/remove", {"group": trees})[0], 400)
+        # a pack removed takes its sub-packs; at most 20 in a pack
+        self.call("/stickers/pack/remove", {"pack": other})
+        self.assertIsNone(self.hub.db.one("SELECT 1 FROM sticker_groups WHERE id = ?", (fish,)))
+        for n in range(19):
+            self.call("/stickers/group/add", {"pack": garden, "name": "G%d" % n})
+        self.assertEqual(self.call("/stickers/group/add", {"pack": garden, "name": "One more"})[1]["why"], "That's as many sub-packs as a pack holds (20).")
+        # managers only, with the page's token
+        self.assertEqual(self.call("/stickers/group/add", {"pack": garden, "name": "Z"}, csrf="wrong")[0], 403)
 
     def test_gzreaders_own_packs_come_first_and_devices_read_them(self):
         from gzhub import stickers

@@ -199,15 +199,17 @@ function Stickers.parsePacks(data)
         if type(p) == "table" and safe(p.slug) and #p.slug <= 40 and not seen[p.slug] and type(p.items) == "table" then
             seen[p.slug] = true
             local name = type(p.name) == "string" and p.name:gsub("%c", " "):sub(1, 60) or p.slug
+            local groups, known = require("gzreader_packs").groupsOf(p)
             local pack = { slug = p.slug, name = name ~= "" and name or p.slug, tint = hexColour(p.tint) and p.tint or nil,
-                edge = hexColour(p.edge) and p.edge or nil, own = p.own == true or nil, items = {} }
+                edge = hexColour(p.edge) and p.edge or nil, own = p.own == true or nil, groups = groups, items = {} }
             for n, it in ipairs(p.items) do
                 if n > Stickers.MAX_PACK_ITEMS then break end
                 local w, h = tonumber(type(it) == "table" and it.w), tonumber(type(it) == "table" and it.h)
                 if w and h and w > 0 and h > 0 and w <= 4096 and h <= 4096 and type(it.id) == "string" and it.id:match("^[0-9a-f]+$") and #it.id == 16
                     and (it.type == "svg" or it.type == "png") then
+                    local group = type(it.group) == "string" and it.group:gsub("%c", " "):sub(1, 60) or nil
                     pack.items[#pack.items + 1] = { id = it.id, name = type(it.name) == "string" and it.name:gsub("%c", " "):sub(1, 60) or "",
-                        type = it.type, w = w, h = h }
+                        type = it.type, w = w, h = h, group = known[group] and group or nil }
                 end
             end
             out.packs[#out.packs + 1] = pack
@@ -237,10 +239,11 @@ function Stickers.setInstalled(list)
     for _i, p in ipairs(list.packs or {}) do
         local items = JSON.list({})
         for _k, it in ipairs(p.items) do
-            items[#items + 1] = { id = it.id, name = it.name, type = it.type, w = it.w, h = it.h }
+            items[#items + 1] = { id = it.id, name = it.name, type = it.type, w = it.w, h = it.h, group = it.group }
             used[it.id .. "." .. it.type] = true
         end
-        out.packs[#out.packs + 1] = { slug = p.slug, name = p.name, tint = p.tint, edge = p.edge, own = p.own or nil, items = items }
+        out.packs[#out.packs + 1] = { slug = p.slug, name = p.name, tint = p.tint, edge = p.edge, own = p.own or nil,
+            groups = p.groups and JSON.list(p.groups) or nil, items = items }
     end
     local f = io.open(dir .. "/packs.json.part", "wb")
     if not f then return false end
@@ -254,6 +257,25 @@ function Stickers.setInstalled(list)
     return true
 end
 
+--- A pack's stickers in sections: those in no sub-pack first (no heading), then each of its sub-packs (`groups`,
+--- names in order) that has any, with its name. Without sub-packs, one section of them all.
+function Stickers.sections(groups, items)
+    if not groups or #groups == 0 then return { { items = items } } end
+    local loose, by, out = { items = {} }, {}, {}
+    out[1] = loose
+    for _i, name in ipairs(groups) do
+        by[name] = { label = name, items = {} }
+        out[#out + 1] = by[name]
+    end
+    for _i, item in ipairs(items) do
+        local into = by[item.group or ""] or loose
+        into.items[#into.items + 1] = item
+    end
+    local kept = {}
+    for _i, part in ipairs(out) do if #part.items > 0 then kept[#kept + 1] = part end end
+    return kept
+end
+
 --- The downloaded packs as categories like the Kid Pix ones: { { slug ("gz-…"),
 --- pack (its own slug), name, tint, edge, items = { { name, id, type, file, w, h, slug, pack_path } } } }.
 function Stickers.packs()
@@ -261,10 +283,10 @@ function Stickers.packs()
     local out = {}
     for _i, pk in ipairs(Stickers.installed().packs) do
         local slug = "gz-" .. pk.slug
-        local cat = { slug = slug, pack = pk.slug, name = pk.name, tint = hexColour(pk.tint), edge = hexColour(pk.edge), items = {} }
+        local cat = { slug = slug, pack = pk.slug, name = pk.name, tint = hexColour(pk.tint), edge = hexColour(pk.edge), groups = pk.groups, items = {} }
         for _n, it in ipairs(pk.items) do
             cat.items[#cat.items + 1] = { name = it.name, id = it.id, type = it.type, file = slug .. "/" .. it.id .. "." .. it.type,
-                w = it.w, h = it.h, slug = slug, pack_path = fileOf(it) }
+                w = it.w, h = it.h, slug = slug, pack_path = fileOf(it), group = it.group }
         end
         out[#out + 1] = cat
     end
@@ -278,8 +300,9 @@ function Stickers.packState(pack)
     for _i, p in ipairs(Stickers.installed().packs) do
         if p.slug == pack.slug then
             if p.name ~= pack.name or #p.items ~= #pack.items then return "changed" end
+            if table.concat(p.groups or {}, "\0") ~= table.concat(pack.groups or {}, "\0") then return "changed" end
             for k, it in ipairs(pack.items) do
-                if p.items[k].id ~= it.id or p.items[k].name ~= it.name then return "changed" end
+                if p.items[k].id ~= it.id or p.items[k].name ~= it.name or p.items[k].group ~= it.group then return "changed" end
             end
             return "same"
         end

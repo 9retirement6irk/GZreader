@@ -31,6 +31,7 @@ local Packs = {
     MAX_LIST_BYTES = 512 * 1024,
     MAX_PACKS = 60,
     MAX_ITEMS = 120,
+    MAX_GROUPS = 20, -- a pack's sub-packs (the hub's limit)
     MAX_TILE_BYTES = 200 * 1024,
     MAGIC = { png = "\137PNG\r\n\26\n", jpg = "\255\216\255" },
 }
@@ -77,8 +78,24 @@ function Packs:site()
     return Packs.SITE .. "/" .. self.kind
 end
 
+--- A pack's sub-packs (`groups`, names in order) from a list, checked: names only, each once, at most MAX_GROUPS.
+--- Returns the list (nil when it has none) and a set of them.
+function Packs.groupsOf(p)
+    if type(p.groups) ~= "table" then return nil, {} end
+    local out, seen = {}, {}
+    for _i, g in ipairs(p.groups) do
+        if #out >= Packs.MAX_GROUPS then break end
+        if type(g) == "string" then
+            g = g:gsub("%c", " "):sub(1, 60)
+            if g ~= "" and not seen[g] then seen[g] = true; out[#out + 1] = g end
+        end
+    end
+    return #out > 0 and out or nil, seen
+end
+
 --- A list of packs (a site's or hub's index.json, or packs.json here), checked:
---- { rev, packs = { { slug, name, tint, edge, items = { { id, name, type, w, h, tile } } } } } or nil.
+--- { rev, packs = { { slug, name, tint, edge, groups, items = { { id, name, type, w, h, tile, group } } } } } or nil.
+--- (`groups`: the pack's sub-packs' names in order, or nil; an item's `group`, one of them or nil: in none.)
 --- (An id is 16 hex digits and a type one of the store's: nothing else is fetched or written.)
 function Packs:parse(data)
     if type(data) ~= "table" or tonumber(data.version) ~= 1 or type(data.packs) ~= "table" then return nil end
@@ -89,14 +106,16 @@ function Packs:parse(data)
         if type(p) == "table" and safe(p.slug) and #p.slug <= 40 and not seen[p.slug] and type(p.items) == "table" then
             seen[p.slug] = true
             local name = type(p.name) == "string" and p.name:gsub("%c", " "):sub(1, 60) or p.slug
+            local groups, known = Packs.groupsOf(p)
             local pack = { slug = p.slug, name = name ~= "" and name or p.slug, tint = Packs.colour(p.tint) and p.tint or nil,
-                edge = Packs.colour(p.edge) and p.edge or nil, items = {} }
+                edge = Packs.colour(p.edge) and p.edge or nil, groups = groups, items = {} }
             for n, it in ipairs(p.items) do
                 if n > Packs.MAX_ITEMS then break end
                 local w, h = tonumber(type(it) == "table" and it.w), tonumber(type(it) == "table" and it.h)
                 if w and h and w > 0 and h > 0 and w <= self.max_side and h <= self.max_side and hexId(it.id) and self.types[it.type] then
+                    local group = type(it.group) == "string" and it.group:gsub("%c", " "):sub(1, 60) or nil
                     pack.items[#pack.items + 1] = { id = it.id, name = type(it.name) == "string" and it.name:gsub("%c", " "):sub(1, 60) or "",
-                        type = it.type, w = w, h = h, tile = hexId(it.tile) and it.tile or nil }
+                        type = it.type, w = w, h = h, tile = hexId(it.tile) and it.tile or nil, group = known[group] and group or nil }
                 end
             end
             out.packs[#out.packs + 1] = pack
@@ -132,11 +151,12 @@ function Packs:setInstalled(list)
     for _i, p in ipairs(list.packs or {}) do
         local items = JSON.list({})
         for _k, it in ipairs(p.items) do
-            items[#items + 1] = { id = it.id, name = it.name, type = it.type, w = it.w, h = it.h, tile = it.tile }
+            items[#items + 1] = { id = it.id, name = it.name, type = it.type, w = it.w, h = it.h, tile = it.tile, group = it.group }
             used[it.id .. "." .. it.type] = true
             if it.tile then used[it.tile .. ".png"] = true end
         end
-        out.packs[#out.packs + 1] = { slug = p.slug, name = p.name, tint = p.tint, edge = p.edge, items = items }
+        out.packs[#out.packs + 1] = { slug = p.slug, name = p.name, tint = p.tint, edge = p.edge, groups = p.groups and JSON.list(p.groups) or nil,
+            items = items }
     end
     local f = io.open(dir .. "/packs.json.part", "wb")
     if not f then return false end
@@ -156,8 +176,9 @@ function Packs:state(pack)
     for _i, p in ipairs(self:installed().packs) do
         if p.slug == pack.slug then
             if p.name ~= pack.name or #p.items ~= #pack.items then return "changed" end
+            if table.concat(p.groups or {}, "\0") ~= table.concat(pack.groups or {}, "\0") then return "changed" end
             for k, it in ipairs(pack.items) do
-                if p.items[k].id ~= it.id or p.items[k].name ~= it.name then return "changed" end
+                if p.items[k].id ~= it.id or p.items[k].name ~= it.name or p.items[k].group ~= it.group then return "changed" end
             end
             return "same"
         end

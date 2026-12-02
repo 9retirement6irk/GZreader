@@ -171,8 +171,9 @@ def defaults(folder=None):
                 if not FILE.fullmatch("%s.%s" % (item["id"], item["type"])):
                     continue
                 with open(os.path.join(folder, "files", "%s.%s" % (item["id"], item["type"])), "rb") as handle:
-                    items.append({"name": clean(item["name"]) or "Sticker", "data": handle.read()})
-            packs.append({"slug": slugify(pack["slug"]), "name": clean(pack["name"]) or pack["slug"], "tint": pack["tint"], "edge": pack["edge"], "items": items})
+                    items.append({"name": clean(item["name"]) or "Sticker", "data": handle.read(), "group": clean(item.get("group") or "")})
+            packs.append({"slug": slugify(pack["slug"]), "name": clean(pack["name"]) or pack["slug"], "tint": pack["tint"], "edge": pack["edge"], "items": items,
+                          "groups": [clean(g) for g in pack.get("groups") or [] if isinstance(g, str) and clean(g)]})
         return packs
     except (OSError, ValueError, KeyError, TypeError):
         return []
@@ -180,8 +181,10 @@ def defaults(folder=None):
 
 class Library:
     def __init__(self, db, folder=None):
+        from .subpacks import Subpacks
         self.db = db
         self.folder = folder
+        self.groups = Subpacks(db, "sticker_groups", "stickers", lambda pack_id: self.pack(pack_id) is not None, self.bump)
         with db.lock:
             if self.meta("stickers_seeded") is None:
                 self.restore()
@@ -213,15 +216,25 @@ class Library:
         return self.db.all("SELECT * FROM sticker_packs ORDER BY pos, id")
 
     def items(self, pack_id):
-        return self.db.all("SELECT id, name, type, w, h, file FROM stickers WHERE pack_id = ? ORDER BY pos, id", (pack_id,))
+        return self.db.all("SELECT id, name, type, w, h, file, grp FROM stickers WHERE pack_id = ? ORDER BY pos, id", (pack_id,))
 
     # ------------------------------------------------------------ reading
     def index(self):
         """The library as devices read it."""
-        return {"version": 1, "rev": self.rev(), "packs": [
-            {"slug": pack["slug"], "name": pack["name"], "tint": pack["tint"], "edge": pack["edge"],
-             "items": [{"id": item["file"], "name": item["name"], "type": item["type"], "w": item["w"], "h": item["h"]} for item in self.items(pack["id"])]}
-            for pack in self.packs()]}
+        def one(pack):
+            items = self.items(pack["id"])
+            order, group_of = self.groups.for_index(pack["id"], items)
+            out = {"slug": pack["slug"], "name": pack["name"], "tint": pack["tint"], "edge": pack["edge"], "items": []}
+            for item in items:
+                entry = {"id": item["file"], "name": item["name"], "type": item["type"], "w": item["w"], "h": item["h"]}
+                if group_of.get(item["id"]):
+                    entry["group"] = group_of[item["id"]]
+                out["items"].append(entry)
+            if order:
+                out["groups"] = order
+            return out
+        with self.db.lock:
+            return {"version": 1, "rev": self.rev(), "packs": [one(pack) for pack in self.packs()]}
 
     def state(self):
         """The library as the portal's page shows it."""
@@ -229,7 +242,9 @@ class Library:
             have = {pack["slug"] for pack in self.packs()}
             return {"rev": self.rev(), "packs": [
                 {"id": pack["id"], "slug": pack["slug"], "name": pack["name"], "tint": pack["tint"], "edge": pack["edge"], "own": pack["origin"] == "gzreader",
-                 "items": [{"id": item["id"], "file": "%s.%s" % (item["file"], item["type"]), "name": item["name"]} for item in self.items(pack["id"])]}
+                 "groups": self.groups.for_page(pack["id"]),
+                 "items": [{"id": item["id"], "file": "%s.%s" % (item["file"], item["type"]), "name": item["name"], "group": item["grp"]}
+                           for item in self.items(pack["id"])]}
                 for pack in self.packs()],
                 "missing": [pack["name"] for pack in defaults(self.folder) if pack["slug"] not in have],
                 "limits": {"packs": MAX_PACKS, "stickers": MAX_STICKERS, "svg": MAX_SVG, "png": MAX_PNG}}
@@ -326,17 +341,23 @@ class Library:
                 self.db.run("UPDATE stickers SET pos = ? WHERE id = ?", (pos, sticker_id))
             self.bump()
 
-    def move_sticker(self, sticker_id, pack_id):
+    def move_sticker(self, sticker_id, pack_id, group_id=None, before=None):
+        """Sticker `sticker_id` put in pack `pack_id`, in its sub-pack `group_id` (None: none), before sticker `before` (None: at
+        the end of that sub-pack)."""
         with self.db.lock:
             sticker = self.sticker(sticker_id)
             if not sticker or not self.pack(pack_id):
                 raise Refused("That sticker or pack is gone.")
-            if sticker["pack_id"] == pack_id:
-                return
-            if len(self.items(pack_id)) >= MAX_STICKERS:
-                raise Refused("That's as many stickers as a pack holds (%d)." % MAX_STICKERS)
-            self.db.run("UPDATE stickers SET pack_id = ?, pos = ? WHERE id = ?", (pack_id, self.next_pos("stickers", "WHERE pack_id = ?", (pack_id,)), sticker_id))
-            self.bump()
+            self.groups.check_target(pack_id, group_id)
+            if sticker["pack_id"] != pack_id:
+                if len(self.items(pack_id)) >= MAX_STICKERS:
+                    raise Refused("That's as many stickers as a pack holds (%d)." % MAX_STICKERS)
+                self.db.run("UPDATE stickers SET pack_id = ?, pos = ? WHERE id = ?", (pack_id, self.next_pos("stickers", "WHERE pack_id = ?", (pack_id,)), sticker_id))
+
+            def set_pos(ids):
+                for pos, one in enumerate(ids, 1):
+                    self.db.run("UPDATE stickers SET pos = ? WHERE id = ?", (pos, one))
+            self.groups.place(sticker_id, pack_id, group_id, before, set_pos)
 
     def restore(self):
         """GZreader's own packs that aren't here (by their slug) put in again, as they come. How many."""
@@ -347,9 +368,17 @@ class Library:
                 if pack["slug"] in have or len(have) + added >= MAX_PACKS:
                     continue
                 pack_id = self.add_pack(pack["name"], pack["slug"], pack["tint"], pack["edge"], "gzreader")
+                group_ids = {}
+                for name in pack.get("groups", []):
+                    try:
+                        group_ids[name] = self.groups.add(pack_id, name)
+                    except Refused:
+                        pass
                 for item in pack["items"]:
                     try:
-                        self.add_sticker(pack_id, item["name"], item["data"])
+                        made = self.add_sticker(pack_id, item["name"], item["data"])
+                        if group_ids.get(item.get("group")):
+                            self.db.run("UPDATE stickers SET grp = ? WHERE id = ?", (group_ids[item["group"]], made))
                     except Refused:
                         pass
                 added += 1

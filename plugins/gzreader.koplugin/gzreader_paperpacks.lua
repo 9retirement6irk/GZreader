@@ -22,7 +22,8 @@ local lfs = require("libs/libkoreader-lfs")
 local _ = require("gettext")
 
 local M = {
-    TAB = "packs", -- the Paper window's tab
+    TAB = "packs", -- the Paper window's tab for getting packs
+    TAB_OF = "packtab:", -- a downloaded pack's own tab: TAB_OF .. its slug
     MANAGE = "\0manage", -- its "Get packs" chip (not a group's name)
     store = Packs.new{ kind = "papers", types = { png = true }, max_file = 700 * 1024, max_side = 1440 },
 }
@@ -61,6 +62,35 @@ function M.groups()
         if #g.items > 0 then out[#out + 1] = g end
     end
     M._groups, M._from = out, list
+    return out
+end
+
+--- The downloaded packs as the Paper window's tabs, one a pack after GZreader's own: { { id ("packtab:<slug>"),
+--- label, tint, edge, groups = { { label, items } } } }. A pack's sub-packs are its groups (its chips); its papers
+--- in none come first, under the pack's name.
+function M.tabs()
+    local out = {}
+    for _i, g in ipairs(M.groups()) do
+        local pk
+        for _k, one in ipairs(M.store:installed().packs) do if one.slug == g.slug then pk = one end end
+        local groups = {}
+        local by = {}
+        local loose = { label = g.label, items = {} }
+        groups[1] = loose
+        for _k, name in ipairs(pk and pk.groups or {}) do
+            by[name] = { label = name, items = {} }
+            groups[#groups + 1] = by[name]
+        end
+        local group_of = {}
+        for _k, it in ipairs(pk and pk.items or {}) do group_of["pack:" .. it.id] = it.group end
+        for _k, paper in ipairs(g.items) do
+            local into = by[group_of[paper.id] or ""] or loose
+            into.items[#into.items + 1] = paper
+        end
+        local kept = {}
+        for _k, one in ipairs(groups) do if #one.items > 0 then kept[#kept + 1] = one end end
+        out[#out + 1] = { id = M.TAB_OF .. g.slug, label = g.label, tint = g.tint, edge = g.edge, groups = kept, pack = g.slug }
+    end
     return out
 end
 

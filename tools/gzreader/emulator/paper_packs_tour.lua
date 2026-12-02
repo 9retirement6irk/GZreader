@@ -44,21 +44,26 @@ end, after = 5 })
 add({ shot = "2-grids" })
 add({ fn = function(E)
     local l = find("gz_paperlist")
-    check(not l.managing and #l.tabs[#l.tabs].groups == 1 and #l.tabs[#l.tabs].groups[1].items == 7, "Grids and guides downloaded: its 7 pages shown")
-    l:setGroup(require("gzreader_paperpacks").MANAGE)
+    local on
+    for _i, t in ipairs(l.tabs) do if t.id == l.tab then on = t end end
+    check(not l.managing and l.tab == "packtab:grids" and on and #on.groups == 1 and #on.groups[1].items == 7,
+        "Grids and guides downloaded: its own tab is shown, its 7 pages on it")
+    l:setTab("packs")
 end, after = 3 })
 add({ fn = function(E) find("gz_paperlist").pack_rows[4].actions.download() end, after = 5 })
 add({ shot = "3-two-packs" })
-add({ fn = function(E) find("gz_paperlist"):setGroup(require("gzreader_paperpacks").MANAGE) end, after = 3 })
+add({ fn = function(E) find("gz_paperlist"):setTab("packs") end, after = 3 })
 add({ shot = "4-manage" })
 add({ fn = function(E)
     local l = find("gz_paperlist")
     check(l.pack_rows[1].actions.remove and not l.pack_rows[1].actions.download and l.pack_rows[2].actions.download, "Get packs: the ones here have Remove, the others Download")
-    l:setGroup(nil)
+    l:setTab("packtab:grids")
 end, after = 3 })
 add({ fn = function(E)
     local l = find("gz_paperlist")
-    local it = l.tabs[#l.tabs].groups[1].items[3]
+    local on
+    for _i, t in ipairs(l.tabs) do if t.id == "packtab:grids" then on = t end end
+    local it = on.groups[1].items[3]
     for i, p in ipairs(l.papers) do if p.id == it.id then l:tapped(i) end end
 end, after = 3 })
 add({ shot = "5-chosen" })
