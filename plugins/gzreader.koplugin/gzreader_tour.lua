@@ -81,14 +81,49 @@ function Tour.steps(w, in_book)
     return steps
 end
 
+--- Seconds between looks while a setup screen is in the way.
+Tour.RETRY = 2
+
+--- Whether a screen of its own covers Home or the book: the setup guide's
+--- QR code, the list of services to connect, a window from either… `stack`:
+--- UIManager's windows, bottom first; `ui`: the file manager or the reader.
+--- A full screen, or a window that takes every touch (`modal`: the QR code's is
+--- one, and KOReader keeps those on top). Home's own page ("home"), the quick
+--- panel (`panel`) and plain small windows don't count. Pure.
+function Tour.covered(stack, ui, panel)
+    local above = false
+    for _i, w in ipairs(stack or {}) do
+        local widget = type(w) == "table" and w.widget
+        if widget == ui then
+            above = true
+        elseif above and type(widget) == "table" and widget ~= panel and widget.name ~= "home"
+                and (widget.covers_fullscreen or widget.modal) then
+            return true
+        end
+    end
+    return false
+end
+
 --- Start the tour (ZenOS's `plugin`, its ui: the file manager or a book).
---- Returns true when it started.
+--- Returns true when it started. With a setup screen over Home (the guide's
+--- QR code came up at the same moment: the tour used to draw over it), it
+--- waits, looking again every Tour.RETRY seconds, and starts once Home shows.
 function Tour.start(plugin)
     local meta = plugin and plugin.config and plugin.config._meta
     if type(meta) ~= "table" or meta.quickstart_menu_tour_pending ~= true or Tour.active then return false end
     local ui = plugin.ui
     local menu = ui and ui.menu
     if not (menu and type(menu.onShowMenu) == "function") then return false end
+    if Tour.covered(UIManager._window_stack, ui, panelOpen()) then
+        if not Tour.waiting then
+            Tour.waiting = true
+            UIManager:scheduleIn(Tour.RETRY, function()
+                Tour.waiting = nil
+                Tour.start(plugin)
+            end)
+        end
+        return false
+    end
     local in_book = ui.document ~= nil
     if not panelOpen() then menu:onShowMenu() end
     local w = panelOpen()
