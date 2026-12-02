@@ -21,6 +21,7 @@ return {
             { short = "Stickers: packs are downloaded from the window's + Packs tab", text = "Sticker packs no longer come inside GZreader. The Stickers window has a + Packs tab that lists the packs to download over Wi-Fi (Whimsy, Neon dream, Planner), each with Download, and Remove or Update once it's on the device. Downloaded packs stay on the device and work without Wi-Fi. With no pack yet, the window opens on + Packs. A sticker file is kept only when its checksum matches the list's." },
             { short = "Notes: checklists in Lists, Cornell and two columns in Lines", text = "In the Paper window, the two checklists open the Lists group (before the to-do and list pages), and Cornell and Two columns are in Lines with the other ruled papers. Layouts keeps meeting, storyboard, music and the notes pages." },
             { short = "Drawing: Erase page is in ⋮, with a new Delete page", text = "The drawing screen's round Erase page button beside the page buttons is gone: Erase page is now in ⋮ in the top bar (Undo still brings the page back), and with more than one page ⋮ also has Delete page…, which asks first." },
+            { short = "Drawing: fast ink always on with the pen, no switch", text = "On pen Kindles whose screen has a pen mode (the Scribe and Scribe Colorsoft), drawing always uses it for fast ink. The Fast ink (Kindle pen mode) switch is gone from the drawing toolbar's More panel; if the screen refuses pen mode, ink is shown the ordinary way as before." },
         },
     },
     {
