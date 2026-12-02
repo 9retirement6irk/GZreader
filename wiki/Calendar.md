@@ -17,7 +17,7 @@ Calendar links are secret, so GZreader never writes them to its log. To rename, 
 - **Agenda, Day, Week and Month** layouts.
 - Swipe or use the page keys to go back and forth, **Today** to come back.
 - Tap an event for its details; tap a day in Week or Month to open it.
-- On colour Kindles each calendar has its own colour.
+- On colour Kindles each calendar has its own colour: an event has a bar of it and sits on a light wash of it. Today is marked in red, and Saturdays and Sundays are on a warm paper.
 
 The calendar syncs when the tab opens and when Wi‑Fi comes on. Events are kept on the device, so it works offline.
 

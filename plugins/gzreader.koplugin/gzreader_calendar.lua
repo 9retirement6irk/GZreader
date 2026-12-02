@@ -235,6 +235,34 @@ function Calendar.colorOf(plugin, ev)
     local own = cal and type(cal.ref) == "table" and CalDAV.color(cal.ref.color)
     return own or Calendar.COLORS[((ev.cal or 1) - 1) % #Calendar.COLORS + 1]
 end
+--- On a colour screen: today in red, Saturdays and Sundays on a warm paper, and
+--- each event on a light wash of its calendar's colour (Calendar.wash).
+Calendar.TODAY_COLOR = "#b3261e"
+Calendar.TODAY_TINT = "#f8dcd8"
+Calendar.WEEKEND_TINT = "#f6f1e4"
+Calendar.WASH = 0.84 -- how much of the way to white an event's wash is
+
+--- "#rrggbb" made light: `Calendar.WASH` of the way to white. Pure.
+function Calendar.lightened(hex)
+    local r, g, b = tostring(hex or ""):match("^#(%x%x)(%x%x)(%x%x)$")
+    if not r then return nil end
+    local function up(v) return math.floor(tonumber(v, 16) + (255 - tonumber(v, 16)) * Calendar.WASH + 0.5) end
+    return string.format("#%02x%02x%02x", up(r), up(g), up(b))
+end
+
+--- The wash behind an event's line (a colour to paint with), or nil on a grey screen.
+function Calendar.wash(ev)
+    return require("gzreader_colour").of(Calendar.lightened(Calendar.colorOf(Calendar.plugin, ev)))
+end
+
+--- Is `day` (its start) a Saturday or a Sunday?
+function Calendar.isWeekend(day)
+    local wd = os.date("*t", day).wday
+    return wd == 1 or wd == 7
+end
+
+local function tint(hex) return require("gzreader_colour").of(hex) end
+
 local function shade(ev)
     if require("gzreader_colour").enabled() then
         local hex = Calendar.colorOf(Calendar.plugin, ev)
@@ -705,8 +733,11 @@ local function renderAgenda(plugin, w, h)
     }
     if day == today then
         block[#block + 1] = VerticalSpan:new{ width = S(4) }
-        block[#block + 1] = FrameContainer:new{ bordersize = 1, radius = S(10), padding = 0, padding_left = S(8), padding_right = S(8),
-            TextWidget:new{ text = _("Today"), face = Font:getFace("cfont", 12) } }
+        local red = tint(Calendar.TODAY_COLOR) -- (a colour screen: a red pill, white words)
+        block[#block + 1] = FrameContainer:new{ bordersize = red and 0 or 1, radius = S(10), padding = red and 1 or 0, padding_left = S(8), padding_right = S(8),
+            background = red,
+            TextWidget:new{ text = _("Today"), face = Font:getFace("cfont", 12), bold = red and true or nil,
+                fgcolor = red and Blitbuffer.COLOR_WHITE or nil } }
     end
     local block_h = math.max(block:getSize().h + S(8), S(4) + #evs * row_h)
     desk:place(CenterContainer:new{ dimen = Geom:new{ w = block_w, h = block:getSize().h }, block }, ix, y)
@@ -888,12 +919,19 @@ local function weekRow(plugin, day, w, h, key)
         local c = Canvas:new{ width = w, height = h }
         local d = os.date("*t", day)
         local lab_w = S(86)
-        if day == today then c:place(Line:new{ w = lab_w - S(2), h = h - S(14), color = P.HIGHLIGHT }, 0, S(7)) end
+        -- (a colour screen: today's label on a red tint with its number in red; a weekend's on warm paper)
+        local red = day == today and tint(Calendar.TODAY_COLOR) or nil
+        local label_bg = day == today and tint(Calendar.TODAY_TINT) or (Calendar.isWeekend(day) and tint(Calendar.WEEKEND_TINT)) or nil
+        if label_bg then
+            c:place(Line:new{ w = lab_w - S(2), h = h - S(14), color = label_bg, rgb = true }, 0, S(7))
+        elseif day == today then
+            c:place(Line:new{ w = lab_w - S(2), h = h - S(14), color = P.HIGHLIGHT }, 0, S(7))
+        end
         local b = badge(key, S(22))
         local bx = S(2)
         if b then c:place(b, bx, S(7)); bx = bx + S(28) end
-        c:place(TextWidget:new{ text = WDAY[d.wday], face = hand(16), fgcolor = Blitbuffer.COLOR_DARK_GRAY }, bx, S(4))
-        c:place(TextWidget:new{ text = tostring(d.day), face = hand(30) }, bx, S(22))
+        c:place(TextWidget:new{ text = WDAY[d.wday], face = hand(16), fgcolor = red or Blitbuffer.COLOR_DARK_GRAY }, bx, S(4))
+        c:place(TextWidget:new{ text = tostring(d.day), face = hand(30), fgcolor = red }, bx, S(22))
         c:place(Line:new{ w = 1, h = h, color = P.EDGE }, lab_w, 0)
         local lx, lw = lab_w + S(10), w - lab_w - S(12)
         local pitch = S(22)
@@ -907,6 +945,8 @@ local function weekRow(plugin, day, w, h, key)
                 break
             end
             local t = allDayOn(ev, day) and _("all day") or (ev.start < day and "\u{2192}" or shortClock(ev.start))
+            local wash = Calendar.wash(ev)
+            if wash then c:place(Line:new{ w = lw, h = pitch - S(6), color = wash, rgb = true }, lx, ly + S(3)) end
             c:place(marker(ev, pitch - S(8)), lx, ly + S(4))
             c:place(TextWidget:new{ text = t, face = hand(14), fgcolor = Blitbuffer.COLOR_DARK_GRAY, max_width = S(56) }, lx + S(7), ly + S(2))
             c:place(TextWidget:new{ text = ev.title or "", face = hand(17), max_width = lw - S(70) }, lx + S(66), ly)
@@ -948,10 +988,15 @@ local function monthCell(plugin, day, w, h, dim)
     local build = function(focused)
         local c = Canvas:new{ width = w, height = h, bg = false }
         local d = os.date("*t", day)
+        -- (a colour screen: a weekend's cell on warm paper; today's number white on a red disc)
+        local red = day == today and tint(Calendar.TODAY_COLOR) or nil
+        local weekend = not dim and Calendar.isWeekend(day) and tint(Calendar.WEEKEND_TINT) or nil
+        if weekend then c:place(Line:new{ w = w - 1, h = h - 1, color = weekend, rgb = true }, 0, 0) end
         local num = TextWidget:new{ text = tostring(d.day), face = hand(19),
-            fgcolor = dim and Blitbuffer.gray(0.45) or Blitbuffer.COLOR_BLACK }
+            fgcolor = red and Blitbuffer.COLOR_WHITE or (dim and Blitbuffer.gray(0.45) or Blitbuffer.COLOR_BLACK) }
         if day == today then
-            c:place(FrameContainer:new{ bordersize = math.max(2, S(2)), radius = S(12), padding = 0, padding_left = S(4), padding_right = S(4), num }, S(1), S(1))
+            c:place(FrameContainer:new{ bordersize = red and 0 or math.max(2, S(2)), radius = S(12), padding = red and math.max(2, S(2)) or 0,
+                padding_left = S(4) + (red and math.max(2, S(2)) or 0), padding_right = S(4) + (red and math.max(2, S(2)) or 0), background = red, num }, S(1), S(1))
         else
             c:place(num, S(4), S(2))
         end
@@ -967,6 +1012,8 @@ local function monthCell(plugin, day, w, h, dim)
                 break
             end
             local t = (allDayOn(ev, day) or ev.start < day) and "" or (shortClock(ev.start) .. " ")
+            local wash = Calendar.wash(ev)
+            if wash then c:place(Line:new{ w = w - S(5), h = line_h - S(2), color = wash, rgb = true }, S(2), ly + S(1)) end
             c:place(marker(ev, line_h - S(4)), S(2), ly + S(2))
             c:place(TextWidget:new{ text = t .. (ev.title or ""), face = hand(14), max_width = w - S(9) }, S(7), ly - S(1))
         end

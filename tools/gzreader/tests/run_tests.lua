@@ -16226,6 +16226,38 @@ print("Calendar tab")
         check(Cal.colorOf(fakeP, { cal = 1 }) == "#0b8043" and Cal.colorOf(fakeP, { cal = 2 }) == Cal.COLORS[2]
             and Cal.colorOf(fakeP, { cal = 3 }) == "#ff2968" and Cal.colorOf(nil, { cal = 1 }) == Cal.COLORS[1],
             "a colour screen: each event's bar in its calendar's colour (CalDAV's, a link's), else one of six in turn")
+        -- today in red, weekends on warm paper, each event on a light wash of its calendar's colour
+        local Colour = require("gzreader_colour")
+        local BBc = require("ffi/blitbuffer")
+        local was, was_plugin = Colour.enabled, Cal.plugin
+        Cal.plugin = fakeP
+        -- (the tests' Blitbuffer is a stand-in: a colour to paint with is told by its mark)
+        local was_rgb = rawget(BBc, "ColorRGB32")
+        BBc.ColorRGB32 = function(rr, gg, bl) return { gz_rgb = true, r = rr, g = gg, b = bl } end
+        Colour.enabled = function() return false end
+        check(Cal.lightened("#000000") == "#d6d6d6" and Cal.lightened("#ffffff") == "#ffffff" and Cal.lightened("#0b8043") == "#d8ebe1"
+            and Cal.lightened("green") == nil and Cal.lightened(nil) == nil, "a colour made light for a wash (most of the way to white)")
+        check(Cal.wash({ cal = 1 }) == nil, "a grey screen: no wash behind an event")
+        local sat = os.time{ year = 2026, month = 12, day = 5, hour = 0 }
+        check(Cal.isWeekend(sat) and Cal.isWeekend(sat + 86400 + 3600) and not Cal.isWeekend(sat + 2 * 86400 + 3600) and not Cal.isWeekend(sat - 86400 + 3600),
+            "Saturday and Sunday are the weekend")
+        Colour.enabled = function() return true end
+        local w1, w3 = Cal.wash({ cal = 1 }), Cal.wash({ cal = 3 })
+        check(w1 and w1.gz_rgb and w1.r == 0xd8 and w1.g == 0xeb and w1.b == 0xe1 and w3 and w3.r == 0xff and w3.g > 0xd0,
+            "a colour screen: an event's wash is its calendar's colour made light (black writing reads on it)")
+        local red = Colour.of(Cal.TODAY_COLOR)
+        check(red.r == 0xb3 and red.g == 0x26 and Colour.of(Cal.TODAY_TINT).r > 0xf0 and Colour.of(Cal.WEEKEND_TINT).b > 0xd0, "today's red, its tint and the weekend's paper")
+        Colour.enabled, Cal.plugin = was, was_plugin
+        BBc.ColorRGB32 = was_rgb
+        local csrc2 = io.open(PLUGIN .. "/gzreader_calendar.lua", "rb"):read("*a")
+        check(csrc2:find("local label_bg = day == today and tint(Calendar.TODAY_TINT) or (Calendar.isWeekend(day) and tint(Calendar.WEEKEND_TINT)) or nil", 1, true)
+            and csrc2:find("if wash then c:place(Line:new{ w = lw, h = pitch - S(6), color = wash, rgb = true }, lx, ly + S(3)) end", 1, true),
+            "Week: today's label on a red tint, a weekend's on warm paper, each event on its wash")
+        check(csrc2:find("local weekend = not dim and Calendar.isWeekend(day) and tint(Calendar.WEEKEND_TINT) or nil", 1, true)
+            and csrc2:find("fgcolor = red and Blitbuffer.COLOR_WHITE or (dim and Blitbuffer.gray(0.45) or Blitbuffer.COLOR_BLACK) }", 1, true)
+            and csrc2:find("if wash then c:place(Line:new{ w = w - S(5), h = line_h - S(2), color = wash, rgb = true }, S(2), ly + S(1)) end", 1, true),
+            "Month: a weekend's cell on warm paper, today's number white on a red disc, each event on its wash")
+        check(csrc2:find("local red = tint(Calendar.TODAY_COLOR) -- (a colour screen: a red pill, white words)", 1, true) ~= nil, "Day: Today is a red pill")
     end
     local by = {}
     for _i, ev in ipairs(feed and feed.events or {}) do by[ev.title] = by[ev.title] or {}; table.insert(by[ev.title], ev) end
