@@ -542,11 +542,161 @@ do
     local function read(p) local f = io.open(p, "rb"); local x = f and f:read("*a") or ""; if f then f:close() end; return x end
     local st, rg = read(W .. "stats_triplet.lua"), read(W .. "reading_goals.lua")
     check(st:find("col and Blitbuffer.TYPE_BBRGB32 or Blitbuffer.TYPE_BB8", 1, true) and st:find("col and col.margin", 1, true)
-        and st:find("col and col.line", 1, true) and st:find("col and col.tape", 1, true) and st:find("fgcolor = col and col.pen", 1, true)
+        and st:find("col and col.line", 1, true) and st:find("col and col.tape", 1, true) and st:find("top, col and col.pen)", 1, true)
         and st:find("streak, th, col and col.pen", 1, true),
-        "the stats notebook on a colour screen: blue lines, a red margin, blue pen, yellow tape (greys elsewhere)")
+        "the stats notebook on a colour screen: blue lines, a red margin, red pen, yellow tape (greys elsewhere)")
     check(rg:find("local col = goal_color(pct >= 1)", 1, true) and rg:find("bb:paintRectRGB32(rx, ry, rw, rh, col)", 1, true),
         "reading goals' bars green on a colour screen (a deeper green when reached)")
+end
+
+print("Spines in their cover's colour, and the stats notebook's words in colour (colour screens)")
+do
+    package.path = REPO .. "/plugins/gzreader.koplugin/?.lua;" .. package.path
+    package.loaded["gzreader_colour"], package.loaded["gzreader_spinecolour"] = nil, nil
+    local Colour = require("gzreader_colour")
+    -- covers as functions of x, y
+    local function cover(fn) return function(x, y) return fn(x, y) end end
+    check(Colour.fromCover(cover(function() return 128, 128, 128 end), 120, 180) == nil
+        and Colour.fromCover(cover(function(x) return x < 60 and 20 or 240, x < 60 and 20 or 240, x < 60 and 20 or 240 end), 120, 180) == nil,
+        "a cover in greys (or black and white): no colour, the spine stays grey")
+    local red = Colour.fromCover(cover(function() return 170, 40, 35 end), 120, 180)
+    check(red and red.r > 170 and red.g < 40 and red.b < 40, "a red cover: a red spine, a little stronger (" .. (red and string.format("%d,%d,%d", red.r, red.g, red.b) or "nil") .. ")")
+    -- a white cover with a blue band across its middle third, a few red letters
+    local blue = Colour.fromCover(cover(function(x, y)
+        if y > 60 and y < 120 then return 30, 70, 160 end
+        if y > 150 and x < 20 then return 200, 20, 20 end
+        return 250, 248, 245
+    end), 120, 180)
+    check(blue and blue.b > 150 and blue.r < 60, "a white cover with a blue band: the band's blue (the white and a few red letters left out)")
+    check(Colour.fromCover(cover(function(x, y) return (x + y) % 9 == 0 and 200 or 240, 30, 30 end), 120, 180) ~= nil
+        and Colour.fromCover(cover(function(x, y) return (x * 7 + y * 3) % 50 == 0 and 220 or 245, 245, 245 end), 120, 180) == nil,
+        "colour needs a good part of the cover: a speck of red on white isn't a red book")
+    check(Colour.lightness({ r = 255, g = 255, b = 255 }) > 0.99 and Colour.lightness({ r = 30, g = 70, b = 160 }) < 0.35,
+        "how light a colour is (white 1, a dark blue low)")
+
+    -- remembered once per book file; a cover not read yet is asked again
+    local Spines = require("gzreader_spinecolour")
+    local saves = {}
+    Spines.store = { readSetting = function(_s, k) return saves[k] end, saveSetting = function(_s, k, v) saves[k] = v end, flush = function() end }
+    local asked = 0
+    local okb2, BBm = pcall(require, "ffi/blitbuffer")
+    local red_bb = okb2 and BBm.new(30, 40, BBm.TYPE_BBRGB32)
+    if red_bb then red_bb:paintRectRGB32(0, 0, 30, 40, BBm.ColorRGB32(160, 30, 30, 0xFF)) end
+    local fetched = false
+    local function read_cover(path)
+        asked = asked + 1
+        if path == "/b/grey.epub" then return nil, false, true end
+        return red_bb, true, fetched
+    end
+    check(Spines.of("/b/red.epub", read_cover) == nil and asked == 1 and next(saves) == nil,
+        "a cover not read yet: no colour, nothing kept (asked again next time)")
+    fetched = true
+    local c = Spines.of("/b/red.epub", read_cover)
+    local c2 = Spines.of("/b/red.epub", read_cover)
+    local kept
+    for k, v in pairs(saves) do if k:find("/b/red.epub", 1, true) then kept = v end end
+    check(c and c.r > 150 and c.g < 40 and c2 == c and asked == 2 and kept and kept:match("^#%x%x%x%x%x%x$"),
+        "read once: the cover's red, kept as " .. tostring(kept) .. "; the next shelf asks nothing")
+    Spines.seen = {}
+    local c3 = Spines.of("/b/red.epub", function() asked = asked + 1; return nil, false, true end)
+    check(c3 and c3.r == c.r and asked == 2, "after a restart: read from what was kept, not from the cover")
+    check(Spines.of("/b/grey.epub", read_cover) == nil and saves[next(saves) and (function() for k in pairs(saves) do if k:find("grey", 1, true) then return k end end end)()] == "",
+        "a cover in greys: kept as grey (\"\"), not read again")
+    local real_enabled = Colour.enabled
+    Colour.enabled = function() return false end
+    check(Spines.forBook({ path = "/b/red.epub" }) == nil, "a grey screen: no colour asked for")
+    Colour.enabled = function() return true end
+    local fb = Spines.forBook({ path = "/b/red.epub" })
+    check(fb and fb.r == c.r and Spines.forBook({ path = "/b/red.epub", is_group = true }) == nil, "a colour screen: the book's colour (a series' group: none)")
+    Colour.enabled = real_enabled
+    Spines.install()
+    check(rawget(_G, "__GZ_SPINE_COLOUR") == Spines.forBook, "installed as the hook ZenOS's shelf asks")
+
+    -- the shelf asks the hook for books only (not magazines, cassettes or series)
+    local Device = require("device")
+    local was_screen = Device.screen
+    Device.screen = { getWidth = function() return 600 end, getHeight = function() return 800 end, scaleBySize = function(_s, v) return v end }
+    local names = { "ui/font", "ui/geometry", "ui/gesturerange", "ui/widget/container/inputcontainer",
+        "ui/widget/textwidget", "ui/widget/container/widgetcontainer", "modules/filebrowser/patches/home/widgets/cover_common", "common/cover_utils" }
+    local saved = {}
+    for _i, m in ipairs(names) do saved[m] = package.loaded[m]; package.loaded[m] = { extend = function(_s, o) return o or {} end, new = function(_s, o) return o or {} end } end
+    local oks, Sh = pcall(dofile, REPO .. "/plugins/zenos.koplugin/modules/filebrowser/patches/home/widgets/shelf.lua")
+    rawset(_G, "__GZ_SPINE_COLOUR", function(book) return { r = 10, g = 120, b = 90, path = book.path } end)
+    check(oks and Sh.spineColour({ path = "/b/x.epub" }).g == 120 and Sh.spineColour({ path = "/m.pdf", gz_magazine = true }) == nil
+        and Sh.spineColour({ path = "/a", gz_shape = {} }) == nil and Sh.spineColour({ group_label = "S", is_group = true }) == nil,
+        "the shelf: a book's spine takes the hook's colour; magazines, cassettes and series groups don't ask")
+    rawset(_G, "__GZ_SPINE_COLOUR", function() error("broken") end)
+    check(oks and Sh.spineColour({ path = "/b/x.epub" }) == nil, "a hook that fails: a grey spine, no error")
+    rawset(_G, "__GZ_SPINE_COLOUR", nil)
+    check(oks and Sh.spineColour({ path = "/b/x.epub" }) == nil, "no hook (ZenOS without GZreader): grey spines")
+    for m, v in pairs(saved) do package.loaded[m] = v end
+    Device.screen = was_screen
+    local src = (function() local f = io.open(REPO .. "/plugins/zenos.koplugin/modules/filebrowser/patches/home/widgets/shelf.lua", "rb"); local x = f:read("*a"); f:close(); return x end)()
+    check(src:find("col and Blitbuffer.TYPE_BBRGB32 or Blitbuffer.TYPE_BB8", 1, true) and src:find("lying:paintRectRGB32(0, 0, h, w, Blitbuffer.ColorRGB32(col.r, col.g, col.b, 0xFF))", 1, true)
+        and src:find("local key = cache_key(book, w, h, shade, col)", 1, true) and src:find("or draw_spine(book, w, h, shade, col)", 1, true),
+        "a coloured spine: painted on a colour canvas in the cover's colour, kept apart from the grey one in the spines' cache")
+
+    -- the notebook's words in colour: the text as a mask, blitted in the pen's colour
+    if okb2 then
+        local canvas = BBm.new(40, 20, BBm.TYPE_BBRGB32)
+        canvas:fill(BBm.COLOR_WHITE)
+        local tw = { getSize = function() return { w = 10, h = 10 } end, fgcolor = nil,
+            paintTo = function(self, bb, x, y) bb:paintRect(x + 2, y + 2, 6, 6, self.fgcolor) end }
+        local okp, perr = pcall(Colour.paintText, canvas, tw, 5, 5, BBm.ColorRGB32(29, 58, 138, 0xFF))
+        if not okp then print("  paintText: " .. tostring(perr)) end
+        local ink = canvas:getPixel(9, 9):getColorRGB32()
+        local paper = canvas:getPixel(1, 1):getColorRGB32()
+        check(math.abs(ink.r - 29) <= 3 and math.abs(ink.g - 58) <= 3 and math.abs(ink.b - 138) <= 3 and paper.r == 255 and paper.b == 255 and tw.fgcolor == nil,
+            "text in colour: its letters in the pen's blue, the paper around them untouched " .. string.format("(%d,%d,%d)", ink.r, ink.g, ink.b))
+        canvas:free()
+        red_bb:free()
+    end
+    local W = REPO .. "/plugins/zenos.koplugin/modules/filebrowser/patches/home/widgets/"
+    local st = (function() local f = io.open(W .. "stats_triplet.lua", "rb"); local x = f:read("*a"); f:close(); return x end)()
+    check(st:find("ink(canvas, value, cx + math.floor((cell_w - vs.w) / 2), top, col and col.pen)", 1, true)
+        and select(2, st:gsub("ink%(canvas, label,", "")) == 2 and st:find('pen = "#b3261e"', 1, true) and st:find('label = "#c4574d"', 1, true),
+        "the reading stats' numbers in red ink and their words in a lighter red (KOReader's text alone would be grey)")
+end
+
+print("The shelves' wood in colour (colour screens)")
+do
+    package.loaded["gzreader_shelftheme"] = nil
+    local okt, Theme = pcall(require, "gzreader_shelftheme")
+    local Colour = require("gzreader_colour")
+    local real = Colour.enabled
+    Colour.enabled = function() return false end
+    check(okt and Theme.wood("oak") == nil, "a grey screen: no wood colours, the shelves stay grey " .. tostring(not okt and Theme or ""))
+    Colour.enabled = function() return true end
+    local oak, walnut, plain = okt and Theme.wood("oak"), okt and Theme.wood("walnut"), okt and Theme.wood("plain")
+    check(oak and walnut and plain and Theme.wood("nonsense") == Theme.WOOD.plain, "a colour screen: each theme's wood (an unknown one: plain's)")
+    if oak then
+        local r1, g1, b1 = Theme.woodAt(oak, 0)
+        local r2, g2, b2 = Theme.woodAt(oak, 255)
+        local wr = Theme.woodAt(walnut, 200)
+        local orr = Theme.woodAt(oak, 200)
+        check(r1 == oak.dark[1] and g1 == oak.dark[2] and b1 == oak.dark[3] and r2 == oak.light[1] and g2 == oak.light[2] and b2 == oak.light[3]
+            and r2 > g2 and g2 > b2 and wr < orr,
+            "a grey as wood: black the grain's darkest, white its lightest, browns between (walnut darker than oak)")
+    end
+    Colour.enabled = real
+    local function read(p) local f = io.open(REPO .. p, "rb"); local x = f and f:read("*a") or ""; if f then f:close() end; return x end
+    local th, sh, shop, views = read("/plugins/gzreader.koplugin/gzreader_shelftheme.lua"), read("/plugins/zenos.koplugin/modules/filebrowser/patches/home/widgets/shelf.lua"),
+        read("/plugins/gzreader.koplugin/gzreader_bookshop.lua"), read("/plugins/gzreader.koplugin/gzreader_shopviews.lua")
+    check(th:find('wood and "colour" or "grey"', 1, true) and th:find("Blitbuffer.new(w, top_h + front_h, Blitbuffer.TYPE_BBRGB32)", 1, true),
+        "oak and walnut planks: their grain tinted in the wood's colours (cached apart from the grey ones)")
+    check(sh:find("local colour = okt and Theme.wood and Theme.wood() or nil", 1, true) and sh:find("fill(x, fy, w, front_h, base)", 1, true),
+        "the plain board on Home and in Downloads: painted wood on a colour screen")
+    check(shop:find("wood(bb, x, y, w, h, 0.1)", 1, true) and shop:find("wood(bb, cx, cy, c.w, c.h, 0.86)", 1, true)
+        and select(2, views:gsub("D%.wood%(", "")) >= 4 and shop:find("Theme.woodAt(colour, math.floor((1 - d) * 255 + 0.5))", 1, true),
+        "the Catalog's bookcase, its compartments and its plain ledges: the same wood")
+    local pv = read("/plugins/gzreader.koplugin/gzreader_shelfpreview.lua")
+    check(select(2, pv:gsub("P%.canvasType%(%)%)", "")) == 3 and not pv:find("Blitbuffer.TYPE_BB8)", 1, true),
+        "the Bookshelf theme screen: its previews and tiles on colour canvases on a colour screen (spines, wood and ornaments in colour)")
+    check(pv:find("local col = M.spineColour and bb.paintRectRGB32 and M.spineColour(book) or nil", 1, true),
+        "…its tiles' little books in their spines' colours too")
+    check(select(2, shop:gsub("\n%s+cloth%(bb, ", "")) >= 4 and views:find("D.cloth(bb, sx, sy, sw, sh, shade,", 1, true)
+        and shop:find("local list = shade >= 0.5 and Shop.CLOTH.dark or Shop.CLOTH.light", 1, true),
+        "the Catalog's made-up books (bundles, spines, piles, the bay's): book cloth in colour, as dark or light as their greys")
 end
 
 print(string.format("\n%d passed, %d failed", pass, fail))

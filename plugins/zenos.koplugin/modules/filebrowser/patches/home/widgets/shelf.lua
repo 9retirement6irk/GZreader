@@ -117,9 +117,20 @@ end
 local spine_cache = {}
 local spine_cache_n = 0
 
-local function cache_key(book, w, h, shade)
+--- GZreader: a book's spine colour on a colour screen ({ r, g, b } from its
+--- cover: gzreader_spinecolour.lua), or nil for a grey spine.
+local function spine_colour(book)
+    if book.gz_magazine == true or book.is_group == true or type(book.gz_shape) == "table" then return nil end
+    local hook = rawget(_G, "__GZ_SPINE_COLOUR")
+    local ok, c = pcall(function() return hook and hook(book) end)
+    return ok and type(c) == "table" and c or nil
+end
+M.spineColour = spine_colour
+
+local function cache_key(book, w, h, shade, col)
     return table.concat({ tostring(book.path or book.group_label), book_title(book), book_author(book),
-        tostring(book_number(book)), w, h, shade, book.gz_magazine == true and "mag" or "" }, "\30")
+        tostring(book_number(book)), w, h, shade, book.gz_magazine == true and "mag" or "",
+        col and string.format("%d,%d,%d", col.r, col.g, col.b) or "" }, "\30")
 end
 
 --- How dark (+) or light (-) a spine is across its width (0: left, 1: right):
@@ -338,12 +349,18 @@ function M.fitSpine(title, author, room, across, m)
     return { size = size, lines = lines, a_size = M.AUTHOR_MIN, cut = true }
 end
 
-local function draw_spine(book, w, h, shade)
+local function draw_spine(book, w, h, shade, col)
     -- drawn lying down (h wide, w tall; its left end is the book's top), then stood up
-    local lying = Blitbuffer.new(h, w, Blitbuffer.TYPE_BB8)
+    -- (GZreader: in its cover's colour on a colour screen)
+    local lying = Blitbuffer.new(h, w, col and Blitbuffer.TYPE_BBRGB32 or Blitbuffer.TYPE_BB8)
     local dark = shade >= 0.5
+    if col then dark = (0.299 * col.r + 0.587 * col.g + 0.114 * col.b) / 255 < 0.55 end
     local ink = dark and Blitbuffer.COLOR_WHITE or Blitbuffer.COLOR_BLACK
-    lying:fill(Blitbuffer.gray(shade))
+    if col then
+        lying:paintRectRGB32(0, 0, h, w, Blitbuffer.ColorRGB32(col.r, col.g, col.b, 0xFF))
+    else
+        lying:fill(Blitbuffer.gray(shade))
+    end
     local edge = M.topEdge(h)
     local foot = S(M.foot())
     -- the number in a series: level at the foot (above the letter key's square)
@@ -491,7 +508,8 @@ local function draw_magazine_side(book, w, h, shade)
 end
 
 local function spine_bb(book, w, h, shade)
-    local key = cache_key(book, w, h, shade)
+    local col = spine_colour(book)
+    local key = cache_key(book, w, h, shade, col)
     local bb = spine_cache[key]
     if bb then return bb end
     if spine_cache_n > 80 then
@@ -502,7 +520,7 @@ local function spine_bb(book, w, h, shade)
         bb = draw_magazine_side(book, w, h, shade)
     else
         bb = (book.is_group ~= true and type(book.gz_shape) == "table") and draw_tape_side(book, w, h, shade)
-            or draw_spine(book, w, h, shade)
+            or draw_spine(book, w, h, shade, col)
     end
     spine_cache[key] = bb
     spine_cache_n = spine_cache_n + 1
@@ -576,17 +594,28 @@ function M.paintBoard(bb, x, board_y, w)
         end
         return
     end
+    -- GZreader: on a colour screen the plain board is painted wood (its greys
+    -- as the wood's colours: gzreader_shelftheme.lua Theme.wood)
+    local colour = okt and Theme.wood and Theme.wood() or nil
+    local function fill(rx, ry, rw, rh, darkness)
+        if colour and bb.paintRectRGB32 then
+            local r, g, b = Theme.woodAt(colour, math.floor((1 - darkness) * 255 + 0.5))
+            bb:paintRectRGB32(rx, ry, rw, rh, Blitbuffer.ColorRGB32(r, g, b, 0xFF))
+        else
+            bb:paintRect(rx, ry, rw, rh, Blitbuffer.gray(darkness))
+        end
+    end
     for i = 0, top_h - 1 do
         local inset = math.floor((top_h - i) * S(6) / top_h)
         local band = math.floor(i * M.PLANK_BANDS / top_h) / (M.PLANK_BANDS - 1)
         -- (lit 0.50 at the back to 0.95 at the front, of the plank's own tone)
         local lit = (1 - base) * (0.50 + 0.45 * band)
-        bb:paintRect(x + inset, y0 + i, w - 2 * inset, 1, Blitbuffer.gray(1 - lit))
+        fill(x + inset, y0 + i, w - 2 * inset, 1, 1 - lit)
     end
     local fy = y0 + top_h
-    bb:paintRect(x, fy, w, front_h, Blitbuffer.gray(base))
-    bb:paintRect(x, fy, w, 1, Blitbuffer.gray(base * 0.45))
-    bb:paintRect(x, fy + front_h - 1, w, 1, Blitbuffer.gray(math.min(1, base + 0.3)))
+    fill(x, fy, w, front_h, base)
+    fill(x, fy, w, 1, base * 0.45)
+    fill(x, fy + front_h - 1, w, 1, math.min(1, base + 0.3))
     local under = S(M.UNDER_H)
     for i = 0, under - 1 do
         bb:darkenRect(x + S(4), fy + front_h + i, w - S(8), 1, 0.45 * (1 - i / under))

@@ -18,7 +18,7 @@ Your books stand on shelves, spines out, on Home and in the Downloads tab. Tap a
 - **ornaments** on the shelves' free ends: plants, clocks, a model ship, a cat, and a Christmas tree or pumpkin in season. Choose which, how many and where;
 - **your own ornaments**: put PNG pictures with a transparent background in `GZreader/app/settings/gzreader/ornaments`.
 
-On a colour Kindle the ornaments and players are in colour.
+On a colour Kindle the ornaments and players are in colour, each book's spine takes the main colour of its cover (a black-and-white cover keeps a grey spine), and the shelves and the Catalog's bookcase are wood-coloured.
 
 <img src="https://raw.githubusercontent.com/9retirement6irk/GZreader/main/docs/screenshots/pw-bookshelf-theme.png" alt="The Bookshelf theme screen" width="300">
 
@@ -30,7 +30,7 @@ Home can also show what you're in the middle of on your other devices, even book
 
 ## Reading stats on Home
 
-Home's notebook page shows three numbers from your book server, counted across all your devices: time read this week, your day streak, books finished, and more. Choose them in Settings → Home and tabs → Home → Widgets → Reading stats.
+Home's notebook page shows three numbers from your book server, counted across all your devices: time read this week, your day streak, books finished, and more. Choose them in Settings → Home and tabs → Home → Widgets → Reading stats. On a colour Kindle the page is an exercise book's: blue lines, a red margin, and the numbers in red ink.
 
 **Tap the widget** for the reading stats page: charts of your week, your year and your books.
 
