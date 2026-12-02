@@ -7620,8 +7620,11 @@ do
             Th.setSide("scattered")
             check(sides({ true, true, true }, true) == "-rl", "scattered: the first under the players on the right, the next on the left")
             Th.setOrnaments("always")
+            check(SV.ornamentRoom(190, 1, 3, false) == 0, "an ornament on every page, but none downloaded (nor your own): no room kept")
+            Th.found = { { path = "/nowhere/vase.png", aspect = 0.5, name = "vase.png", label = "Vase" } } -- (one there, as if downloaded)
             check(SV.ornamentRoom(190, 1, 3, true) == 0 and SV.ornamentRoom(190, 1, 3, false) > 0 and SV.ornamentRoom(190, 2, 3, true) > 0,
                 "an ornament on every page: the players' shelf keeps no room for one, the others do")
+            Th.found = nil
             Th.setOrnaments("room"); Th.setCount(1); Th.setSide("right")
         else
             check(false, "the shelf theme loads: " .. tostring(Th))
@@ -26434,6 +26437,75 @@ print("The calendar as the sleep screen (gzreader_sleepcalendar.lua)")
     Cal.hasNetSources, Cal.hasSources, Cal.cursor, Cal.layout = saved_cal.net, saved_cal.src, saved_cal.cursor, saved_cal.layout
     gsettings.gzreader_sleep_auto, gsettings.screensaver_type = saved.auto, saved.kind
 end)()
+print("Shelf ornaments as packs to download (gzreader_ornamentpacks.lua)")
+;(function()
+    local REPO = PLUGIN .. "/../.."
+    local Orn = require("gzreader_ornamentpacks")
+    local Theme = require("gzreader_shelftheme")
+    local lfs = require("libs/libkoreader-lfs")
+    local store = Orn.store
+    os.execute("rm -rf '" .. store:dir() .. "'")
+    store:forget()
+    Theme.found = nil
+    local function fromDisk(rel, max)
+        local fh = io.open(REPO .. "/docs/ornaments/" .. rel, "rb")
+        if not fh then return 404, "", false end
+        local bytes = fh:read("*a")
+        fh:close()
+        return 200, bytes, #bytes > max
+    end
+    local shipped = 0
+    for name in lfs.dir(PLUGIN .. "/icons/shelf") do if name:match("^ornament") then shipped = shipped + 1 end end
+    for name in lfs.dir(PLUGIN .. "/icons/shelf/colour") do if name:match("^ornament") then shipped = shipped + 1 end end
+    check(shipped == 0 and #Theme.BUILT_IN == 0 and Orn.count() == 0 and #Theme.list() == 0 and store:site() == "https://9retirement6irk.github.io/GZreader/ornaments",
+        "ornaments: none ships with GZreader; none on the shelves until a pack is downloaded (from GZreader's site)")
+    local list = store:fetchList(fromDisk)
+    local names = {}
+    for _i, p in ipairs(list and list.packs or {}) do names[#names + 1] = p.slug .. ":" .. #p.items end
+    check(table.concat(names, ",") == "plants:3,clocks-and-lights:4,vases:3,curios:7,seasonal:2" and table.concat(list.packs[4].groups, "|") == "Figures|Seaside",
+        "ornament packs: Plants, Clocks and lights, Vases and jugs, Curios (Figures, Seaside), Seasonal (" .. table.concat(names, ",") .. ")")
+    local tree = list.packs[5].items[2]
+    check(tree.name == "Christmas tree" and tree.tall == 0.95 and table.concat(tree.season, ",") == "11,20,1,6" and tree.when == "20 November to 6 January"
+        and tree.key == "ornament-photo-christmas-tree.png" and tree.tile ~= nil,
+        "…an ornament's height, season and the name it had kept (what was ticked stays ticked), its colour picture its tile")
+    check(store:install(fromDisk, list.packs[5]) and store:install(fromDisk, list.packs[1]), "ornament packs: Seasonal and Plants downloaded")
+    store:forget()
+    Theme.found = nil
+    Theme.today = { 12, 10 }
+    local entries = Theme.list()
+    local labels = {}
+    for i, e in ipairs(entries) do labels[i] = e.label end
+    local t2 = entries[2]
+    check(#entries == 5 and table.concat(labels, ",") == "Pumpkin,Christmas tree,Potted plant,Leafy plant in a clay pot,Succulent"
+        and t2.name == "ornament-photo-christmas-tree.png" and t2.season and t2.tall == 0.95 and t2.colour and lfs.attributes(t2.colour, "mode") == "file"
+        and t2.aspect > 0.5, "…on the shelves, in the packs' order: their pictures, colour ones too, and seasons " .. table.concat(labels, ","))
+    local on, seasonal = Theme.standing()
+    check(#on == 4 and #seasonal == 1 and seasonal[1].label == "Christmas tree", "…in December: the tree stands, the pumpkin doesn't")
+    -- kept after a pack is taken off: only what's still downloaded
+    store:remove("seasonal")
+    Theme.changed()
+    check(#Theme.list() == 3, "a pack removed: its ornaments leave the shelves")
+    Theme.today = nil
+    -- the hub: its check-in says ornament packs changed, they're brought up to date
+    local hsrc = io.open(PLUGIN .. "/gzreader_hub.lua"):read("*a")
+    check(hsrc:find('require("gzreader_ornamentpacks").syncHub(plugin)', 1, true) ~= nil and hsrc:find("st.ornaments_rev", 1, true) ~= nil,
+        "a hub's check-in: ornament packs that changed there are brought up to date")
+    -- the Bookshelf theme screen has the row to download them
+    local psrc = io.open(PLUGIN .. "/gzreader_shelfpreview.lua"):read("*a")
+    check(psrc:find('label = _("Ornament packs…")', 1, true) ~= nil and psrc:find('require("gzreader_ornamentpacks").show(', 1, true) ~= nil,
+        "Settings → Bookshelf theme: Ornament packs… opens the packs to download")
+    -- (the owner's Scribe, 2026-12-01: the window opened under the theme screen, listed nothing, and Done crashed GZreader)
+    local osrc = io.open(PLUGIN .. "/gzreader_ornamentpacks.lua"):read("*a")
+    local dsrc = io.open(PLUGIN .. "/gzreader_drawpages.lua"):read("*a")
+    check(osrc:find("modal = true", 1, true) ~= nil and osrc:find("if list.managing then list:openPacks() end", 1, true) ~= nil
+        and dsrc:find("if not item then\n        if self.on_back then self.on_back() end", 1, true) ~= nil,
+        "the packs' window: over the theme screen (modal), the list fetched at once, Done with nothing chosen as Cancel (emulator: ornament_packs.lua)")
+    check(Orn.why("http_404"):find("update the hub", 1, true) ~= nil, "…a hub without ornament packs yet: said in words")
+    os.execute("rm -rf '" .. store:dir() .. "'")
+    store:forget()
+    Theme.found = nil
+end)()
+
 print("Stickers in drawings (gzreader_stickers.lua): the Memos fork's Kid Pix stickers, as PNG pictures")
 ;(function()
     local Stickers = require("gzreader_stickers")

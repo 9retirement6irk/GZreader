@@ -617,6 +617,11 @@ function Hub.apply(plugin, answer, sent)
     if wp and tonumber(wp.rev) and tonumber(wp.rev) ~= st.wallpapers_rev then
         require("gzreader_wallpapers").syncHub(plugin)
     end
+    -- … and its ornament packs (its Wallpapers → Ornaments page)
+    local op = type(answer) == "table" and type(answer.ornaments) == "table" and answer.ornaments or nil
+    if op and tonumber(op.rev) and tonumber(op.rev) ~= st.ornaments_rev then
+        require("gzreader_ornamentpacks").syncHub(plugin)
+    end
     -- sign-ins kept at the hub for this person: something newer than what this device has?
     local v = type(answer) == "table" and type(answer.vault) == "table" and answer.vault or nil
     if v and v.key == true and not st.vault_off and tonumber(v.rev) and tonumber(v.rev) ~= (type(st.vault) == "table" and st.vault.rev or nil) then

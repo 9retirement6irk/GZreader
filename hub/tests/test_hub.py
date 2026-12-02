@@ -2795,6 +2795,90 @@ class Papers(HubCase):
         self.assertNotIn("beach", "\n".join(self.hub.log_lines()) if hasattr(self.hub, "log_lines") else "")
 
 
+class Ornaments(HubCase):
+    """The hub's ornament packs (the owner, 2026-12-01): the papers' library for the bookshelves' ornaments, GZreader's own
+    packs first, each ornament a grey PNG with its colour picture as its tile and its height, season and key kept."""
+
+    call, fetch, png = Papers.call, Papers.fetch, staticmethod(Papers.png)
+
+    def setUp(self):
+        super().setUp()
+        self.make_admin()
+        _s, joined = self.enrol()
+        self.token = joined["token"]
+
+    def index(self):
+        status, text, _h = Client(self.port).request("GET", "/api/v1/ornaments/index.json", headers={"Authorization": "Bearer " + self.token})
+        return status, json.loads(text)
+
+    def test_gzreaders_own_packs_come_first_and_devices_read_them(self):
+        status, index = self.index()
+        self.assertEqual(status, 200)
+        self.assertEqual([(pack["slug"], pack["name"], len(pack["items"])) for pack in index["packs"]],
+                         [("plants", "Plants", 3), ("clocks-and-lights", "Clocks and lights", 4), ("vases", "Vases and jugs", 3),
+                          ("curios", "Curios", 7), ("seasonal", "Seasonal", 2)])
+        curios = index["packs"][3]
+        self.assertEqual((curios["groups"], [item["group"] for item in curios["items"]]), (["Figures", "Seaside"], ["Figures"] * 4 + ["Seaside"] * 3))
+        tree = index["packs"][4]["items"][1]
+        self.assertEqual((tree["name"], tree["tall"], tree["season"], tree["when"], tree["key"]),
+                         ("Christmas tree", 0.95, [11, 20, 1, 6], "20 November to 6 January", "ornament-photo-christmas-tree.png"))
+        self.assertNotIn("season", index["packs"][0]["items"][0])
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "docs", "ornaments", "index.json")) as handle:
+            site = json.load(handle)
+        self.assertEqual([[(item["id"], item["tile"], item.get("tall"), item["key"]) for item in pack["items"]] for pack in index["packs"]],
+                         [[(item["id"], item["tile"], item.get("tall"), item["key"]) for item in pack["items"]] for pack in site["packs"]])
+        here = os.path.dirname(os.path.abspath(__file__))
+        with open(os.path.join(here, "..", "gzhub", "ornament_packs", "index.json")) as handle:
+            self.assertEqual(json.load(handle), site)
+        # the grey picture and its colour one, named by what's in them; for the hub's devices only
+        for name in (tree["id"], tree["tile"]):
+            status, data, headers = self.fetch("/api/v1/ornaments/files/%s.png" % name, {"Authorization": "Bearer " + self.token})
+            self.assertEqual((status, headers["Content-Type"], hashlib.sha256(data).hexdigest()[:16]), (200, "image/png", name))
+        self.assertEqual(self.fetch("/api/v1/ornaments/index.json")[0], 401)
+        _s, answer = Client(self.port).api("/api/v1/checkin", {"version": "1"}, self.token)
+        self.assertEqual(answer["ornaments"], {"rev": index["rev"]})
+
+    def test_managed_as_the_stickers_are(self):
+        status, text, _h = self.web.get("/ornaments")
+        self.assertEqual(status, 200)
+        self.assertIn('data-kind="ornaments"', text)
+        self.assertIn('data-format="ornament"', text)
+        self.assertIn('class="subtab on" href="/ornaments"', text)
+        self.assertIn('href="/wallpapers"', text)
+        state = self.call("/ornaments/data")[1]
+        self.assertEqual(len(state["packs"]), 5)
+        made = self.call("/ornaments/pack/add", {"name": "Our things"})[1]["made"]
+        status, out = self.call("/ornaments/upload?pack=%d&file=teapot.png" % made, raw=self.png(120, 200), ctype="image/png")
+        self.assertEqual(status, 200)
+        picture = out["made"]
+        self.call("/ornaments/tile?picture=%d" % picture, raw=self.png(120, 200, 0x80), ctype="image/png")
+        self.call("/ornaments/rename", {"picture": picture, "name": "Teapot"})
+        _s, index = self.index()
+        ours = [pack for pack in index["packs"] if pack["name"] == "Our things"][0]
+        self.assertEqual([(item["name"], item["w"], item["h"], "tile" in item, "tall" in item) for item in ours["items"]], [("Teapot", 120, 200, True, False)])
+        # moved into Curios' Figures: its extras (none) go with it; GZreader's keep theirs when moved
+        curios = [pack for pack in self.call("/ornaments/data")[1]["packs"] if pack["slug"] == "curios"][0]
+        figures = curios["groups"][0]["id"]
+        self.assertEqual(self.call("/ornaments/move", {"picture": picture, "pack": curios["id"], "group": figures})[0], 200)
+        tree = [pack for pack in self.call("/ornaments/data")[1]["packs"] if pack["slug"] == "seasonal"][0]["items"][1]["id"]
+        self.assertEqual(self.call("/ornaments/move", {"picture": tree, "pack": made})[0], 200)
+        _s, index = self.index()
+        ours = [pack for pack in index["packs"] if pack["name"] == "Our things"][0]
+        self.assertEqual((ours["items"][0]["name"], ours["items"][0]["season"]), ("Christmas tree", [11, 20, 1, 6]))
+        self.assertIn("Teapot", [item["name"] for item in [p for p in index["packs"] if p["slug"] == "curios"][0]["items"]])
+        # an ornament too big, or not a PNG, isn't kept
+        self.assertEqual(self.call("/ornaments/upload?pack=%d&file=big.png" % made, raw=self.png(1100, 40), ctype="image/png")[1]["why"],
+                         "An ornament can be 1024 pixels a side at most.")
+        self.assertEqual(self.call("/ornaments/upload?pack=%d&file=x.jpg" % made, raw=b"\xff\xd8\xff" + b"0" * 100, ctype="image/jpeg")[0], 400)
+        # removed and put back: GZreader's own packs as they come
+        seasonal = [pack for pack in self.call("/ornaments/data")[1]["packs"] if pack["slug"] == "seasonal"][0]["id"]
+        self.call("/ornaments/pack/remove", {"pack": seasonal})
+        self.assertIn("Seasonal", self.call("/ornaments/data")[1]["missing"])
+        self.call("/ornaments/restore", {})
+        _s, index = self.index()
+        self.assertEqual([len(p["items"]) for p in index["packs"] if p["slug"] == "seasonal"], [2])
+
+
 class Wallpapers(Papers):
     """The hub's wallpaper packs: the same library as the papers', for JPEG and PNG pictures (gzhub/pictures.py)."""
 

@@ -238,6 +238,14 @@ A hub keeps up to 40 packs of up to 200 stickers each. On a Kindle the packs sho
 
 Managers have a **Wallpapers** tab (beside Notes), which works like Notes → Paper (sub-packs too, though the Kindle's wallpaper window lists a pack's wallpapers together). It holds the wallpaper packs the hub's Kindles can download (Settings → Sleep and wallpaper → Home background → Choose a wallpaper → + Packs). GZreader's two packs are put in when the hub first starts. For your own photos, make a pack and **Upload wallpapers…**: each is made to fit a screen in the browser (1072 × 1448, a JPEG in colour; **Pale** fades it so Home stays easy to read). A wallpaper can be 1000 kB at most, 40 a pack.
 
+## Ornaments
+
+The **Wallpapers** tab has a second sub-tab, **Ornaments**: the packs of things standing on the bookshelves that the hub's Kindles can download (Bookshelf theme → **Ornament packs…**). It works like **Stickers**:
+
+- **GZreader's own packs** come first: Plants, Clocks and lights, Vases and jugs, Curios (with the sub-packs Figures and Seaside) and Seasonal. Rename, reorder, sort into sub-packs, move to other packs or remove; **Put GZreader's packs back** adds a removed one again. The pumpkin and the Christmas tree keep their seasons wherever you move them.
+- **Your own**: make a pack with **+ New pack**, then **Upload ornaments…**. A photo of one thing on a clear background (a PNG with transparency) works best. The page cuts away the clear edges, makes it 400 pixels at most, in greys, and keeps its colour picture for colour Kindles. Its bottom edge stands on the shelf.
+- A Kindle keeps the packs it downloaded as they are here, from its next check-in.
+
 ## What the hub keeps
 
 - Accounts (a password only as a hash) and the household.

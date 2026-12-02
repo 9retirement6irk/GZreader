@@ -27,6 +27,7 @@
   var NOUNS = root.dataset.nouns || "pages";
   var FIT = (root.dataset.fit || "1113x1440").split("x").map(Number);
   var JPEG = root.dataset.format === "jpeg";   // (wallpapers: a JPEG in colour, a screen's size; papers: a PNG in few shades)
+  var ORNAMENT = root.dataset.format === "ornament";  // (ornaments: a PNG in greys with its transparency, FIT at most; its colour picture as its tile)
   var options = { fit: "cover", pale: false, colour: JPEG };
   var state = null;      // the library, as the hub last sent it
   var current = null;    // the pack shown (its id)
@@ -128,10 +129,57 @@
     return [head.getUint32(16), head.getUint32(20)];
   }
 
+  /* An ornament from `file`: no bigger than FIT (smaller pictures as they are), its transparency kept and its clear edges
+     cut away (its bottom edge stands on the shelf), in greys; its colour picture as its tile when it has colour.
+     Returns { page, tile } (blobs). */
+  async function ornament(file) {
+    var img = await createImageBitmap(file);
+    var k = Math.min(1, FIT[0] / img.width, FIT[1] / img.height);
+    var W = Math.max(1, Math.round(img.width * k)), H = Math.max(1, Math.round(img.height * k));
+    var canvas = document.createElement("canvas");
+    canvas.width = W; canvas.height = H;
+    var g = canvas.getContext("2d");
+    g.imageSmoothingQuality = "high";
+    g.drawImage(img, 0, 0, W, H);
+    if (img.close) { img.close(); }
+    var d = g.getImageData(0, 0, W, H), px = d.data;
+    // (the clear edges cut away)
+    var x0 = W, y0 = H, x1 = -1, y1 = -1, coloured = false;
+    for (var y = 0; y < H; y += 1) {
+      for (var x = 0; x < W; x += 1) {
+        var i = (y * W + x) * 4;
+        if (px[i + 3] > 8) {
+          if (x < x0) { x0 = x; } if (x > x1) { x1 = x; } if (y < y0) { y0 = y; } if (y > y1) { y1 = y; }
+          if (Math.abs(px[i] - px[i + 1]) > 12 || Math.abs(px[i + 1] - px[i + 2]) > 12) { coloured = true; }
+        }
+      }
+    }
+    if (x1 < 0) { throw new Error("nothing to see"); }
+    var cw = x1 - x0 + 1, ch = y1 - y0 + 1;
+    var colour = document.createElement("canvas");
+    colour.width = cw; colour.height = ch;
+    colour.getContext("2d").putImageData(g.getImageData(x0, y0, cw, ch), 0, 0);
+    var grey = document.createElement("canvas");
+    grey.width = cw; grey.height = ch;
+    var gg = grey.getContext("2d");
+    var gd = g.getImageData(x0, y0, cw, ch), gp = gd.data;
+    for (var j = 0; j < gp.length; j += 4) {
+      var v = Math.round(0.299 * gp[j] + 0.587 * gp[j + 1] + 0.114 * gp[j + 2]);
+      gp[j] = gp[j + 1] = gp[j + 2] = v;
+    }
+    gg.putImageData(gd, 0, 0);
+    return { page: await blobOf(grey), tile: coloured ? await blobOf(colour) : null };
+  }
+
   /* What to send for `file`: itself when it is a PNG of a page's size already and small enough;
      else made to fit, in fewer shades until it is small enough. Null: this browser can't open it. */
   async function prepared(file) {
     var limit = state.limits.bytes;
+    if (ORNAMENT) {
+      var orn;
+      try { orn = await ornament(file); } catch (err) { return null; }
+      return orn.page && orn.page.size <= limit ? orn : { tooBig: true };
+    }
     var size = await pngSize(file);
     if (!JPEG && size && size[0] === FIT[0] && size[1] === FIT[1] && file.size <= limit) {
       var made = null;
@@ -433,7 +481,13 @@
         label.insertBefore(box, label.firstChild);
         opts.appendChild(label);
       });
-      sheet.appendChild(opts);
+      if (ORNAMENT) {
+        // (an ornament is made the one way: greys with its transparency kept, and its colour picture for colour Kindles)
+        sheet.appendChild(el("p", "opts", "A photo of one thing works best, on a clear background (a PNG with transparency). Each is made " + FIT[0]
+          + " pixels at most, in greys, with its colour picture for colour Kindles; its bottom edge stands on the shelf."));
+      } else {
+        sheet.appendChild(opts);
+      }
       sheet.appendChild(window.GZSubpacks.layout(subOptions(p)));
       if (p.left_out && p.left_out.length) { sheet.appendChild(leftOut(p)); }
       // files dropped on the sheet: uploaded into this pack

@@ -158,6 +158,7 @@ class Hub:
         self.stickers = stickers.Library(self.db)
         self.papers = pictures.Library(self.db, "papers")
         self.wallpapers = pictures.Library(self.db, "wallpapers")
+        self.ornaments = pictures.Library(self.db, "ornaments")
         self.backups = backups.Backups(self.db, self.config)
         self.dbbackups = dbbackup.DbBackups(self.db, self.config, lambda line: self.log(line))
         paper.scrub(self.db)
@@ -403,6 +404,8 @@ class RequestHandler(BaseHTTPRequestHandler):
             return self.pictures_portal("papers", path, get, user, session)
         if path == "/wallpapers" or path.startswith("/wallpapers/"):
             return self.pictures_portal("wallpapers", path, get, user, session)
+        if path == "/ornaments" or path.startswith("/ornaments/"):
+            return self.pictures_portal("ornaments", path, get, user, session)
         match = re.fullmatch(r"/hub/backups/([A-Za-z0-9._-]+)", path)
         if match and get and user["is_admin"]:
             return self.hub_backup_download(user, match.group(1))
@@ -1287,6 +1290,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                 return self.api_pictures("papers", path)
             if path.startswith("/api/v1/wallpapers/"):
                 return self.api_pictures("wallpapers", path)
+            if path.startswith("/api/v1/ornaments/"):
+                return self.api_pictures("ornaments", path)
             if path.startswith("/api/v1/backups"):
                 return self.api_backups(dev, path, True, {})
             return self.api_games(dev, path, True, {})
@@ -1580,6 +1585,7 @@ class RequestHandler(BaseHTTPRequestHandler):
         # (… and its paper packs, the same way)
         answer["papers"] = {"rev": self.hub.papers.rev()}
         answer["wallpapers"] = {"rev": self.hub.wallpapers.rev()}
+        answer["ornaments"] = {"rev": self.hub.ornaments.rev()}
         shared = self.state_checkin(dev, data)
         if shared is not None:
             answer["state"] = shared

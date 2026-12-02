@@ -127,3 +127,5 @@ as `ghcr.io/9retirement6irk/gzreader-hub` (`latest` from main; a release's
 name when a GZreader release is published).
 
 Sub-packs (`gzhub/subpacks.py`) nest three deep: the group tables' `parent` column (added to older databases at start). `POST …/group/add {pack, name, parent?}`, `…/group/move {group, parent, before}` (with what's inside; never into itself, never deeper), and removing one leaves its items and sub-packs in its parent. Devices get the names as paths, "Lines › Wide", each after the one it's in, cut to the 60 bytes a Kindle keeps. The pages (`static/subpacks.js`, `static/inline.js`) edit names in place and ask before removing in place: no `prompt`/`confirm`.
+
+Ornaments (`pictures.Library(db, "ornaments")`, the Wallpapers tab's second sub-tab `/ornaments`): GZreader's own packs from `gzhub/ornament_packs` (the site's `docs/ornaments`, written by `tools/gzreader/make_ornament_packs.py`). An ornament is a grey PNG with transparency, its `tile` its colour picture; `tall`, `season`, `when` and `key` are kept in the picture's `meta` (JSON) and served with it. Devices read `/api/v1/ornaments/…`; `checkin` answers `ornaments: {rev}`.

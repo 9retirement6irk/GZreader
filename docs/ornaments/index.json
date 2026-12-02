@@ -1,0 +1,259 @@
+{
+ "version": 1,
+ "packs": [
+  {
+   "slug": "plants",
+   "name": "Plants",
+   "tint": "#E4F2E2",
+   "edge": "#3E8E41",
+   "items": [
+    {
+     "id": "373763ca9eff2006",
+     "name": "Potted plant",
+     "type": "png",
+     "w": 133,
+     "h": 320,
+     "tile": "c763acb3f06c895c",
+     "key": "ornament-photo-potted-plant-01.png"
+    },
+    {
+     "id": "56f6b69714a83923",
+     "name": "Leafy plant in a clay pot",
+     "type": "png",
+     "w": 278,
+     "h": 321,
+     "tile": "58c896ac5ee5bf8d",
+     "key": "ornament-photo-potted-plant-02.png",
+     "tall": 0.85
+    },
+    {
+     "id": "6aae217a659c0f45",
+     "name": "Succulent",
+     "type": "png",
+     "w": 212,
+     "h": 321,
+     "tile": "91ce933f04e74abb",
+     "key": "ornament-photo-potted-plant-04.png",
+     "tall": 0.62
+    }
+   ]
+  },
+  {
+   "slug": "clocks-and-lights",
+   "name": "Clocks and lights",
+   "tint": "#FBEFD9",
+   "edge": "#B7791F",
+   "items": [
+    {
+     "id": "fd80db276825103e",
+     "name": "Alarm clock",
+     "type": "png",
+     "w": 254,
+     "h": 321,
+     "tile": "2619730d2918ed2b",
+     "key": "ornament-photo-alarm-clock-01.png",
+     "tall": 0.55
+    },
+    {
+     "id": "4374cbd3df33e79b",
+     "name": "Mantel clock",
+     "type": "png",
+     "w": 379,
+     "h": 208,
+     "tile": "a496b82598da25c1",
+     "key": "ornament-photo-mantel-clock-01.png",
+     "tall": 0.5
+    },
+    {
+     "id": "6d3b6676c6eeb3e2",
+     "name": "Storm lantern",
+     "type": "png",
+     "w": 123,
+     "h": 321,
+     "tile": "99248279fc46bccf",
+     "key": "ornament-photo-lantern-01.png",
+     "tall": 0.9
+    },
+    {
+     "id": "b5606552a51d1190",
+     "name": "Candlestick",
+     "type": "png",
+     "w": 134,
+     "h": 322,
+     "tile": "9bc1965a60d621f8",
+     "key": "ornament-photo-wooden-candlestick.png",
+     "tall": 0.72
+    }
+   ]
+  },
+  {
+   "slug": "vases",
+   "name": "Vases and jugs",
+   "tint": "#E3ECF8",
+   "edge": "#2E6BD6",
+   "items": [
+    {
+     "id": "39935e8cc60ff3da",
+     "name": "Blue and white vase",
+     "type": "png",
+     "w": 174,
+     "h": 321,
+     "tile": "d8e9210455f1e642",
+     "key": "ornament-photo-antique-ceramic-vase-01.png",
+     "tall": 0.72
+    },
+    {
+     "id": "7ddc6039a960d26d",
+     "name": "Brass vase",
+     "type": "png",
+     "w": 104,
+     "h": 321,
+     "tile": "ae627e992ec5c439",
+     "key": "ornament-photo-brass-vase-01.png",
+     "tall": 0.78
+    },
+    {
+     "id": "490390c305267d27",
+     "name": "Flowered jug",
+     "type": "png",
+     "w": 357,
+     "h": 321,
+     "tile": "c90d6df66d01fad7",
+     "key": "ornament-photo-jug-01.png",
+     "tall": 0.55
+    }
+   ]
+  },
+  {
+   "slug": "curios",
+   "name": "Curios",
+   "tint": "#F1E6F6",
+   "edge": "#7A4BD6",
+   "items": [
+    {
+     "id": "b7a4ccd108151ccb",
+     "name": "Stone cat",
+     "type": "png",
+     "w": 189,
+     "h": 321,
+     "tile": "a1a2a98a3160d91e",
+     "key": "ornament-photo-concrete-cat-statue.png",
+     "tall": 0.7,
+     "group": "Figures"
+    },
+    {
+     "id": "e884150f3e198a8b",
+     "name": "Tabby cat",
+     "type": "png",
+     "w": 260,
+     "h": 320,
+     "tile": "3681f988eb1c32b1",
+     "key": "ornament-photo-tabby-cat.png",
+     "tall": 0.7,
+     "group": "Figures"
+    },
+    {
+     "id": "574b976760f44014",
+     "name": "Marble bust",
+     "type": "png",
+     "w": 171,
+     "h": 321,
+     "tile": "90e2cb39ccdf087a",
+     "key": "ornament-photo-marble-bust-01.png",
+     "tall": 0.78,
+     "group": "Figures"
+    },
+    {
+     "id": "ee7d3aea150e98f2",
+     "name": "Porcelain horse",
+     "type": "png",
+     "w": 225,
+     "h": 321,
+     "tile": "55c7df00c08a5b43",
+     "key": "ornament-photo-horse-statue-01.png",
+     "tall": 0.82,
+     "group": "Figures"
+    },
+    {
+     "id": "562da487ab736da3",
+     "name": "Model ship",
+     "type": "png",
+     "w": 166,
+     "h": 317,
+     "tile": "b59fb0d74be9b966",
+     "key": "ornament-photo-dutch-ship-medium.png",
+     "tall": 0.9,
+     "group": "Seaside"
+    },
+    {
+     "id": "c9a646f7183e2055",
+     "name": "Binoculars",
+     "type": "png",
+     "w": 371,
+     "h": 242,
+     "tile": "6a0bcbe3c6cdfabb",
+     "key": "ornament-photo-vintage-binocular.png",
+     "tall": 0.45,
+     "group": "Seaside"
+    },
+    {
+     "id": "bd3a3855cf74347e",
+     "name": "Seashell",
+     "type": "png",
+     "w": 374,
+     "h": 185,
+     "tile": "c683546d71f3949d",
+     "key": "ornament-photo-lambis-shell.png",
+     "tall": 0.36,
+     "group": "Seaside"
+    }
+   ],
+   "groups": [
+    "Figures",
+    "Seaside"
+   ]
+  },
+  {
+   "slug": "seasonal",
+   "name": "Seasonal",
+   "tint": "#FCE6DC",
+   "edge": "#C2410C",
+   "items": [
+    {
+     "id": "f119837010e527a3",
+     "name": "Pumpkin",
+     "type": "png",
+     "w": 342,
+     "h": 260,
+     "tile": "51f2abd4f6ea087b",
+     "key": "ornament-photo-pumpkin.png",
+     "tall": 0.42,
+     "season": [
+      9,
+      15,
+      11,
+      30
+     ],
+     "when": "mid-September to November"
+    },
+    {
+     "id": "79c8b96818ef4284",
+     "name": "Christmas tree",
+     "type": "png",
+     "w": 245,
+     "h": 320,
+     "tile": "3f37cbc66f76f38e",
+     "key": "ornament-photo-christmas-tree.png",
+     "tall": 0.95,
+     "season": [
+      11,
+      20,
+      1,
+      6
+     ],
+     "when": "20 November to 6 January"
+    }
+   ]
+  }
+ ]
+}

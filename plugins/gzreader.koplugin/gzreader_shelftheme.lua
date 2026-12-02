@@ -3,10 +3,12 @@ The bookshelves' theme and ornaments (Home's shelf, Downloads in the
 Bookshelf view, the Catalog's ledges): after AndyHazz's Bookshelf plugin
 (https://github.com/AndyHazz/bookshelf.koplugin, AGPL-3.0), whose oak plank
 is icons/shelf/plank-oak.png (its top and front, in greys). The ornaments
-are all photorealistic pictures (icons/shelf/ornament-photo-*.png, in greys
-with transparency): Poly Haven's renders of its CC0 objects (plants, a stone
-cat, a bust, clocks, vases, a lantern, a model ship…), a tabby cat, and two
-seasonal ones, a Christmas tree in winter and a pumpkin in autumn.
+don't come with GZreader: they're packs to download (gzreader_ornamentpacks.lua:
+Plants, Clocks and lights, Vases and jugs, Curios, Seasonal; or a hub's own),
+photorealistic pictures in greys with transparency, each with its colour
+picture for colour screens: Poly Haven's renders of its CC0 objects (plants, a
+stone cat, a bust, clocks, vases, a lantern, a model ship…), a tabby cat, and
+two seasonal ones, a Christmas tree in winter and a pumpkin in autumn.
 
 - A theme is the plank the books stand on: Plain (drawn in flat greys, as
   before), Oak (the wood's grain) or Walnut (the same wood, darker).
@@ -53,31 +55,9 @@ local Theme = {
 --- own. tall: its height, of the books' room (HEIGHT when not given).
 --- season: { from month, day, to month, day }: it stands only then, unless
 --- ticked by hand (Settings).
-Theme.BUILT_IN = {
-    -- photorealistic: Poly Haven's renders of its scanned and modelled
-    -- objects (CC0; icons/shelf/CREDITS.md)
-    { file = "ornament-photo-potted-plant-01.png", label = _("Potted plant"), photo = true },
-    { file = "ornament-photo-potted-plant-02.png", label = _("Leafy plant in a clay pot"), tall = 0.85, photo = true },
-    { file = "ornament-photo-potted-plant-04.png", label = _("Succulent"), tall = 0.62, photo = true },
-    { file = "ornament-photo-concrete-cat-statue.png", label = _("Stone cat"), tall = 0.7, photo = true },
-    { file = "ornament-photo-marble-bust-01.png", label = _("Marble bust"), tall = 0.78, photo = true },
-    { file = "ornament-photo-horse-statue-01.png", label = _("Porcelain horse"), tall = 0.82, photo = true },
-    { file = "ornament-photo-lantern-01.png", label = _("Storm lantern"), tall = 0.9, photo = true },
-    { file = "ornament-photo-alarm-clock-01.png", label = _("Alarm clock"), tall = 0.55, photo = true },
-    { file = "ornament-photo-mantel-clock-01.png", label = _("Mantel clock"), tall = 0.5, photo = true },
-    { file = "ornament-photo-antique-ceramic-vase-01.png", label = _("Blue and white vase"), tall = 0.72, photo = true },
-    { file = "ornament-photo-brass-vase-01.png", label = _("Brass vase"), tall = 0.78, photo = true },
-    { file = "ornament-photo-wooden-candlestick.png", label = _("Candlestick"), tall = 0.72, photo = true },
-    { file = "ornament-photo-dutch-ship-medium.png", label = _("Model ship"), tall = 0.9, photo = true },
-    { file = "ornament-photo-vintage-binocular.png", label = _("Binoculars"), tall = 0.45, photo = true },
-    { file = "ornament-photo-lambis-shell.png", label = _("Seashell"), tall = 0.36, photo = true },
-    { file = "ornament-photo-jug-01.png", label = _("Flowered jug"), tall = 0.55, photo = true },
-    -- (the owner's pictures: this one, and the Christmas tree and pumpkin below)
-    { file = "ornament-photo-tabby-cat.png", label = _("Tabby cat"), tall = 0.7, photo = true },
-    -- seasonal
-    { file = "ornament-photo-pumpkin.png", label = _("Pumpkin"), tall = 0.42, season = { 9, 15, 11, 30 }, when = _("mid-September to November"), photo = true },
-    { file = "ornament-photo-christmas-tree.png", label = _("Christmas tree"), tall = 0.95, season = { 11, 20, 1, 6 }, when = _("20 November to 6 January"), photo = true },
-}
+Theme.BUILT_IN = {}
+-- (none comes with GZreader any more: the ornament packs, downloaded when wanted, gzreader_ornamentpacks.lua;
+-- the owner, 2026-12-01. Their `key` is the file name each had here, so what was ticked stays ticked.)
 
 local root = (debug.getinfo(1, "S").source or ""):match("^@(.*)/[^/]+$") or "plugins/gzreader.koplugin"
 
@@ -190,6 +170,8 @@ end
 
 --- What's drawn is drawn again: the planks and spines kept, the shelves on screen.
 function Theme.changed()
+    -- (packs downloaded or brought up to date by another process: read again)
+    pcall(function() package.loaded["gzreader_ornamentpacks"].store:forget() end)
     if Theme.deferred then
         Theme.deferred = "pending"
         Theme.found = nil -- (Which ornaments: the list as it is now)
@@ -352,12 +334,20 @@ function Theme.userDir(make)
     return dir
 end
 
---- Every ornament there is: { { path, aspect, name, label, tall, season, when } },
---- GZreader's first, then the reader's own files by name. Looked up once
+--- Every ornament there is: { { path, colour, aspect, name, label, tall, season, when } },
+--- the downloaded packs' first, then the reader's own files by name. Looked up once
 --- (Theme.changed forgets).
 function Theme.list()
     if Theme.found then return Theme.found end
     local out = {}
+    local okp, OrnPacks = pcall(require, "gzreader_ornamentpacks")
+    for _i, e in ipairs(okp and OrnPacks.entries() or {}) do
+        local aspect = Theme.aspectOf(e.path)
+        if aspect then
+            e.aspect = aspect
+            out[#out + 1] = e
+        end
+    end
     for _i, def in ipairs(Theme.BUILT_IN) do
         local path = root .. "/icons/shelf/" .. def.file
         local aspect = Theme.aspectOf(path)
@@ -579,8 +569,8 @@ function Theme.dither(bb, colour)
     return true
 end
 
---- On a colour screen an ornament keeps its colour: the built-in ones have
---- a colour picture (icons/shelf/colour), your own are shown as they are.
+--- On a colour screen an ornament keeps its colour: a pack's have a colour
+--- picture (their `colour`), your own are shown as they are.
 function Theme.colour()
     local ok, Colour = pcall(require, "gzreader_colour")
     return ok and Colour.enabled() or false
@@ -589,7 +579,7 @@ end
 local function image(entry, w, h)
     local colour = Theme.colour()
     local path = entry.path
-    if colour then path = require("gzreader_colour").variant(path) end
+    if colour then path = entry.colour or require("gzreader_colour").variant(path) end
     local key = path .. "@" .. w .. "x" .. h .. (colour and "c" or "")
     local have = Theme.images[key]
     if have ~= nil then return have or nil end

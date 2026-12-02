@@ -10,7 +10,11 @@ import sys
 import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-SHELF = os.path.join(HERE, "..", "..", "..", "plugins", "gzreader.koplugin", "icons", "shelf")
+# (the ornaments are packs to download now: docs/ornaments, each ornament's colour picture its tile)
+ORN = os.path.join(HERE, "..", "..", "..", "docs", "ornaments")
+import json  # noqa: E402
+with open(os.path.join(ORN, "index.json"), encoding="utf-8") as _h:
+    FILES = {item["key"]: (item["id"], item["tile"]) for pack in json.load(_h)["packs"] for item in pack["items"]}
 
 # Ornaments resting on a flat base. Plants (leaves hang below the pot's
 # rim), the cats, the jug (its handle) and the Christmas tree have no single
@@ -99,7 +103,8 @@ def tilt(path):
 
 for name in FLAT:
     for sub in ("", "colour"):
-        path = os.path.join(SHELF, sub, "ornament-photo-%s.png" % name)
+        grey, colour = FILES["ornament-photo-%s.png" % name]
+        path = os.path.join(ORN, "files", (colour if sub else grey) + ".png")
         t = tilt(path)
         check(abs(t) <= TOLERANCE, "%s%s stands level (left and right differ by %.3f of its height)" % (sub + "/" if sub else "", name, t))
 

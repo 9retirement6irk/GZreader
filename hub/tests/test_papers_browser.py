@@ -373,6 +373,53 @@ def main():
               and picture[:3] == b"\xff\xd8\xff" and hashlib.sha256(picture).hexdigest()[:16] == mine["items"][0]["id"] and "tile" in mine["items"][0],
               "a photo uploaded there: a device is served a JPEG the size of a screen (1072 x 1448, %d kB), with a tile" % (len(picture) // 1024))
         shot("4-wallpapers")
+        # the Ornaments page (Wallpapers' second sub-tab): GZreader's five packs; a coloured thing on a clear ground uploaded
+        page.click('.subtab >> text="Ornaments"')
+        page.wait_for_selector("#pictures .cell")
+        check(tabs() == ["Plants", "Clocks and lights", "Vases and jugs", "Curios", "Seasonal", "+ New pack"] and names()[0] == "Potted plant"
+              and page.locator("#pic-fit").count() == 0, "the Ornaments page: GZreader's five ornament packs, no paper options (%r)" % tabs())
+        page.click('#pictures .tabx >> text="Curios"')
+        page.wait_for_selector('#pictures .sub .subname >> text="Seaside"')
+        check([t for t in page.locator("#pictures .sub .subname").all_inner_texts()] == ["Not in a sub-pack", "Figures", "Seaside"],
+              "…Curios with its sub-packs, Figures and Seaside")
+        inline("#pictures .tabx.new", "Our things")
+        says("Pack made")
+
+        def rgba_png(w, h, box):
+            import struct as st
+            import zlib as zl
+
+            def chunk(kind, data):
+                return st.pack(">I", len(data)) + kind + data + st.pack(">I", zl.crc32(kind + data) & 0xFFFFFFFF)
+            rows = []
+            for y in range(h):
+                row = bytearray(b"\x00")
+                for x in range(w):
+                    inside = box[0] <= x < box[2] and box[1] <= y < box[3]
+                    row += bytes((200, 40, 40, 255) if inside else (0, 0, 0, 0))
+                rows.append(bytes(row))
+            return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", st.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0)) + chunk(b"IDAT", zl.compress(b"".join(rows))) + chunk(b"IEND", b"")
+        with tempfile.TemporaryDirectory() as folder:
+            pot = os.path.join(folder, "red_pot.png")
+            with open(pot, "wb") as handle:
+                handle.write(rgba_png(800, 600, (300, 100, 500, 500)))  # (a red thing 200 x 400 in a clear 800 x 600)
+            page.set_input_files("#pic-files", pot)
+            says("1 ornament added")
+        _s, text, _h = Client(port).request("GET", "/api/v1/ornaments/index.json", headers=auth)
+        mine = json.loads(text)["packs"][-1]
+        item = mine["items"][0]
+        import http.client
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+        conn.request("GET", "/api/v1/ornaments/files/%s.png" % item["tile"], headers=auth)
+        tile = conn.getresponse().read()
+        conn.close()
+        check(mine["name"] == "Our things" and (item["name"], item["type"]) == ("Red pot", "png") and (item["w"], item["h"]) == (100, 200)
+              and tile[:4] == b"\x89PNG",
+              "an ornament uploaded: its clear edges cut away and made 400 pixels at most (%dx%d), in greys, its colour picture its tile" % (item["w"], item["h"]))
+        page.wait_for_function("() => [...document.querySelectorAll('#pictures .cell img')].every(i => i.complete)")
+        check(page.evaluate("() => document.querySelector('#pictures .cell img').naturalWidth") == 100,
+              "…the page shows it (its colour picture)")
+        shot("5-ornaments")
         check(problems == [], "the page's script ran without errors (%r)" % problems)
         check(popups == [], "nothing asked in the browser's pop-ups %r" % popups)
         shot("3-after")
