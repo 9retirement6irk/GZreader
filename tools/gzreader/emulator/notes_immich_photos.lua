@@ -53,8 +53,20 @@ add({ fn = function(E)
 end, after = 6 })
 add({ shot = "2-albums", after = 0.5 })
 add({ fn = function(E)
-    check(albums() ~= nil, "a tap: Immich's albums (All photos, Garden, Kids)")
-    E.tap("Garden")
+    local g = grid()
+    local names = {}
+    for _i, a in ipairs(g and g.albums or {}) do names[#names + 1] = a.name end
+    check(g ~= nil and albums() == nil and g.album == nil and g.covers_fullscreen == false and g.win.w < require("device").screen:getWidth()
+        and g.album_button ~= nil and table.concat(names, ","):find("Garden", 1, true) ~= nil,
+        "a tap: the photos window on All photos, over the note; its albums under the album's name (" .. table.concat(names, ",") .. ")")
+    g:chooseAlbum()
+end, after = 4 })
+add({ shot = "2b-album-dropdown", after = 0.5 })
+add({ fn = function(E)
+    local g = grid()
+    check(g.drop ~= nil, "the album's name: the albums drop down from it")
+    UIM():close(g.drop)
+    for _i, a in ipairs(g.albums) do if a.name == "Garden" then g:setAlbum(a.id, a.name) end end
 end, after = 8 })
 add({ shot = "3-grid", after = 0.5 })
 add({ fn = function(E)

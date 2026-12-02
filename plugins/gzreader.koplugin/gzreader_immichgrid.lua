@@ -1,8 +1,11 @@
 --[[--
-An Immich album's photos as a grid of thumbnails (gzreader_immichpick.lua):
-a tap picks a photo (a thick frame and its number in the order picked), a
-second tap lets it go; ‹ › turn the pages (more photos are asked for at the
-end); **Add** fetches the picked photos' previews and hands them on.
+Immich's photos as a grid of thumbnails (gzreader_immichpick.lua), in a
+window over the note or the drawing, as the Paper and Stickers windows are
+(the owner, 2026-12-01): a tap picks a photo (a thick frame and its number
+in the order picked), a second tap lets it go; ‹ › turn the pages (more
+photos are asked for at the end); **Add** fetches the picked photos'
+previews and hands them on. The album's name at the top drops down the list
+of albums (All photos first); ✕ or a tap outside the window closes it.
 ]]
 
 local Blitbuffer = require("ffi/blitbuffer")
@@ -35,12 +38,16 @@ local function S(n) return Screen:scaleBySize(n) end
 
 local Grid = InputContainer:extend{
     name = "gz_immich_grid",
-    covers_fullscreen = true,
+    covers_fullscreen = false, -- (a window: what's under it stays on the screen around it)
     source = nil, album = nil, title = "",
+    albums = nil, -- { { id, name, count } }: the album's name drops them down (with All photos first)
+    switch = nil, -- { text, callback }: the other Immich connection, last in that list
     on_pick = nil,
+    on_cancel = nil,
 }
 
 function Grid:init()
+    -- (the whole screen is its own for taps: one outside the window closes it)
     self.dimen = Geom:new{ x = 0, y = 0, w = Screen:getWidth(), h = Screen:getHeight() }
     self.photos, self.next, self.done_listing = {}, nil, false
     self.picked = {} -- ids, in the order picked
@@ -52,9 +59,45 @@ function Grid:init()
     }
     self.key_events = Device:hasKeys() and { Close = { { "Back" } } } or {}
     self.bar_h, self.foot_h = S(56), S(56)
-    local cols, rows, cell = Pick.grid(self.dimen.w, self.dimen.h - self.bar_h - self.foot_h)
-    self.cols, self.rows, self.cell = cols, rows, cell
+    self.win = Pick.window(self.dimen.w, self.dimen.h, self.bar_h, self.foot_h)
+    self.cols, self.rows, self.cell = self.win.cols, self.win.rows, self.win.cell
     self[1] = VerticalGroup:new{}
+end
+
+--- The window's part of the screen (what's drawn again when it changes).
+function Grid:area() return Geom:new{ x = self.win.x, y = self.win.y, w = self.win.w, h = self.win.h } end
+
+--- Another album (`id` nil: All photos): its photos from the start.
+function Grid:setAlbum(id, title)
+    self.album, self.title = id, title
+    self.photos, self.next, self.done_listing, self.page = {}, nil, false, 1
+    Log.info("immich pick: album changed")
+    self:load()
+end
+
+Grid.DROP_ROWS = 9
+function Grid:chooseAlbum()
+    local ButtonDialog = require("ui/widget/buttondialog")
+    local drop
+    local switch = self.switch and { text = self.switch.text, callback = function()
+        UIManager:close(drop)
+        self:onClose(true)
+        self.switch.callback()
+    end } or nil
+    local rows = Pick.albumRows(self.albums, self.album, function(id, title)
+        UIManager:close(drop)
+        if id ~= self.album then self:setAlbum(id, title) end
+    end, switch)
+    local button = self.album_button
+    drop = ButtonDialog:new{
+        buttons = rows,
+        width = math.min(S(360), self.win.w - S(24)),
+        rows_per_page = Grid.DROP_ROWS,
+        anchor = button and function() return button.dimen, true end or nil,
+    }
+    self.drop = drop
+    UIManager:show(drop)
+    return drop
 end
 
 function Grid:perScreen() return self.cols * self.rows end
@@ -94,7 +137,7 @@ function Grid:load()
         UIManager:show(InfoMessage:new{ text = T(_("Couldn't read the photos (%1)."), tostring(err)), timeout = 4 })
     end
     self:build()
-    UIManager:setDirty(self, "full")
+    UIManager:setDirty(self, function() return "ui", self:area() end)
 end
 
 --- A thumbnail (any kind Immich sends: WebP, JPEG…; read from its bytes)
@@ -135,16 +178,27 @@ function Grid:toggle(p)
         return
     else self.picked[#self.picked + 1] = p.id end
     self:build()
-    UIManager:setDirty(self, "ui")
+    UIManager:setDirty(self, function() return "ui", self:area() end)
 end
 
 function Grid:build()
-    local w = self.dimen.w
+    local border = Size.border.window
+    local w = self.win.w - 2 * border
     self.cells = {}
+    -- the album's name: a button that drops the albums down (plain words when there's only All photos)
+    local name_w = w - S(56) - S(150)
+    local name
+    if self.albums or self.switch then
+        self.album_button = Button:new{ text = self.title .. "  \u{25BE}", callback = function() self:chooseAlbum() end, show_parent = self,
+            bordersize = Size.border.thin, radius = Size.radius.button, margin = 0, padding = Size.padding.small, text_font_size = 18,
+            max_width = name_w - S(8) }
+        name = self.album_button
+    else
+        name = TextWidget:new{ text = self.title, face = Font:getFace("tfont", 20), max_width = name_w - S(8) }
+    end
     local bar = HorizontalGroup:new{ align = "center",
-        Button:new{ text = "\u{2190}", bordersize = 0, width = S(56), callback = function() self:onClose() end, show_parent = self },
-        LeftContainer:new{ dimen = Geom:new{ w = w - S(56) - S(150), h = self.bar_h },
-            TextWidget:new{ text = self.title, face = Font:getFace("tfont", 20), max_width = w - S(56) - S(160) } },
+        Button:new{ text = "\u{2715}", bordersize = 0, width = S(56), callback = function() self:onClose() end, show_parent = self },
+        LeftContainer:new{ dimen = Geom:new{ w = name_w, h = self.bar_h }, name },
         Button:new{ text = #self.picked > 0 and T(_("Add (%1)"), #self.picked) or _("Add"), enabled = #self.picked > 0,
             width = S(140), callback = function() self:add() end, show_parent = self },
     }
@@ -198,14 +252,16 @@ function Grid:build()
                 face = Font:getFace("cfont", 16) } },
         Button:new{ text = "\u{203A}", width = S(90), enabled = self.page < total or more, callback = function() self:turn(1) end, show_parent = self },
     }
-    local gh = self.dimen.h - self.bar_h - self.foot_h
-    self[1] = FrameContainer:new{ width = self.dimen.w, height = self.dimen.h, padding = 0, margin = 0, bordersize = 0,
-        background = Blitbuffer.COLOR_WHITE,
+    local gh = self.win.h - 2 * border - self.bar_h - self.foot_h
+    -- the window, in the middle of the screen (the screen around it isn't painted: what's under shows)
+    self.frame = FrameContainer:new{ width = self.win.w, height = self.win.h, padding = 0, margin = 0,
+        bordersize = border, radius = Size.radius.window, background = Blitbuffer.COLOR_WHITE,
         VerticalGroup:new{
             CenterContainer:new{ dimen = Geom:new{ w = w, h = self.bar_h }, bar },
             CenterContainer:new{ dimen = Geom:new{ w = w, h = gh }, VerticalGroup:new{ grid, VerticalSpan:new{ width = 0 } } },
             CenterContainer:new{ dimen = Geom:new{ w = w, h = self.foot_h }, foot },
         } }
+    self[1] = CenterContainer:new{ dimen = Geom:new{ w = self.dimen.w, h = self.dimen.h }, self.frame }
 end
 
 function Grid:turn(d)
@@ -220,6 +276,8 @@ function Grid:onTapGrid(_arg, ges)
     for _i, c in ipairs(self.cells or {}) do
         if c.w.dimen and ges.pos:intersectWith(c.w.dimen) then self:toggle(c.photo); return true end
     end
+    -- outside the window: closed, and the tap goes no further
+    if not ges.pos:intersectWith(self:area()) then self:onClose(); return true end
     return false
 end
 
@@ -246,12 +304,14 @@ function Grid:add()
         return UIManager:show(InfoMessage:new{ text = T(_("Couldn't fetch the photos (%1)."), tostring(err)), timeout = 4 })
     end
     Log.info("immich pick:", #files, "photo(s) picked from", self.source.kind)
-    UIManager:close(self, "full")
+    UIManager:close(self, "ui")
     if self.on_pick then self.on_pick(files) end
 end
 
-function Grid:onClose()
-    UIManager:close(self, "full")
+--- ✕, Back or a tap outside: closed, nothing picked (`quiet`: for another connection's window, on_cancel not called).
+function Grid:onClose(quiet)
+    UIManager:close(self, "ui")
+    if quiet ~= true and self.on_cancel then self.on_cancel() end
     return true
 end
 
