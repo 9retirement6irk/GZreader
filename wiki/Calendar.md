@@ -7,6 +7,7 @@ Open the **Calendar** tab and pick a way:
 - **Calendar links**: a calendar's shared or secret address (`webcal://` or `https://….ics`). Proton (Share with anyone), Google (secret iCal address), Outlook (published ICS), iCloud and others all have one. Add several at once on the setup page, or type one.
 - **A CalDAV account**: Nextcloud, iCloud, Fastmail, Google, Radicale, Baïkal… Use an app password where your server has them.
 - **Holidays**: for the United States, Canada or the United Kingdom, with no account or Wi‑Fi needed (Settings → Accounts and services → Calendar → Holidays).
+- **Your notes**: each note from the [Notes](Notes) tab on the day it was written, as a calendar of its own (Settings → Accounts and services → Calendar → **Notes on their days**; off unless you turn it on). A note's card says when it was written and how it begins; hold it (or Press) to open the note. Read from the notes already on the device, so it needs no Wi‑Fi. Archived notes aren't shown. Days gone by are shown for the notes on them; calendar events are only kept as far back as the sync range.
 - **From another GZreader**, or from your [Device hub](Device-Hub).
 
 Calendar links are secret, so GZreader never writes them to its log. To rename, change or remove them: Settings → Accounts and services → Calendar → Calendar links, or the setup page.
