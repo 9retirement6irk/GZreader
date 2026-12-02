@@ -48,6 +48,8 @@ local Desk = {
         { id = "shelf", weight = 13, min = 70 },    -- a short shelf (Downloads), the card catalogue (Catalog)
     },
     -- a colour screen's colours; a grey screen's shade of each (0 white … 1 black)
+    SHELF_BOOKS = 12,   -- books read lately on the shelf's spines (as many as fit)
+    HOUSE_EVERY = 120,  -- seconds between asking Home Assistant while the desk is shown (and Wi-Fi is on)
     PAL = {
         desk = { "#d9b98a", 0.14 }, grain = { "#c9a674", 0.20 }, edge = { "#6e4d27", 0.65 },
         page = { "#fbfaf5", 0.0 }, ribbon = { "#b3261e", 0.75 }, shadow = { "#a98a5c", 0.32 },
@@ -55,6 +57,7 @@ local Desk = {
         note1 = { "#fbf0b8", 0.08 }, note2 = { "#cfe3d4", 0.0 }, note3 = { "#d5e2f3", 0.12 },
         cal_top = { "#b3261e", 0.9 }, felt = { "#1f6f4f", 0.6 }, tile = { "#f3e3c2", 0.05 },
         lcd = { "#c9d6b8", 0.1 }, card = { "#fbf8f0", 0.02 }, rule = { "#c0392b", 0.5 }, dial = { "#d9772b", 0.55 },
+        heat = { "#d9621c", 0.55 }, cool = { "#2f7fb8", 0.45 },
         spines = { { "#2c4a7a", 0.75 }, { "#8c2f2a", 0.55 }, { "#2f6b4a", 0.65 }, { "#c9b27c", 0.25 }, { "#1f6f78", 0.6 },
             { "#b5632d", 0.45 }, { "#5a5a5a", 0.7 }, { "#6d4f8c", 0.6 }, { "#a8431f", 0.5 } },
     },
@@ -206,9 +209,10 @@ function Desk.things(plugin, ctx)
         add({ id = "clock", open = function() Desk.openMenu() end })
         add({ id = "battery", open = function() Desk.openMenu() end })
     end
+    local reading = book and book.path or nil
     if not plugin then
         clock_things()
-        add({ id = "shelf", open = tab("books") })
+        add({ id = "shelf", books = Desk.shelfBooks(ctx, reading), open = tab("books") })
         return out
     end
 
@@ -287,10 +291,13 @@ function Desk.things(plugin, ctx)
     end
     local House = try(require, "gzreader_house")
     if House and try(function() return House.client(plugin):isConnected() end) then
-        add({ id = "house", label = _("House"), open = function() House.show(plugin) end })
+        -- (how the house is: the last kept, asked for again while the desk is shown: Desk.houseTick)
+        add({ id = "house", label = _("House"), status = Desk.houseStatus(try(function() return require("gzreader_homeassistant").loadCache() end)),
+            open = function() House.show(plugin) end })
     end
 
-    add({ id = "shelf", label = _("Downloads"), open = tab("books") })
+    -- the shelf: the books read lately (a tap on a spine opens it), Downloads at its end
+    add({ id = "shelf", label = _("Downloads"), books = Desk.shelfBooks(ctx, reading), open = tab("books") })
     -- the Catalog (Grimmory, Plex, audiobooks…): a card catalogue beside the shelf
     -- (there whenever GZreader can open it: on a device the handler is wrapped, so it isn't always a plain function)
     if plugin.onShowGrimmoryLibrary ~= nil then
@@ -298,6 +305,114 @@ function Desk.things(plugin, ctx)
     end
 
     return out
+end
+
+--- The books read lately for the shelf (Home's own list, newest first), but the one
+--- open on the desk: { { path, title, by } }, at most SHELF_BOOKS. Nothing when Home can't say.
+function Desk.shelfBooks(ctx, except)
+    local data = ctx and ctx.data
+    if not (data and type(data.getBooksForStripPage) == "function") then return {} end
+    local ok, list = pcall(data.getBooksForStripPage, data, "recently_read", Desk.SHELF_BOOKS + 1, "default", "gz_desk", 0)
+    local out = {}
+    for _i, b in ipairs(ok and type(list) == "table" and list or {}) do
+        if type(b) == "table" and b.path and b.path ~= except and #out < Desk.SHELF_BOOKS then
+            local title = b.title or (tostring(b.path):match("([^/]+)%.[^./]*$")) or b.path
+            out[#out + 1] = { path = b.path, title = tostring(title), by = b.authors }
+        end
+    end
+    return out
+end
+
+--- How the house is, from Home Assistant's list as kept (gzreader_homeassistant.lua's
+--- rooms and devices): the thermostat (now, the target, heating or cooling), how many
+--- lights are on, what's unlocked or open, what's playing; `at` when it was asked. Pure.
+function Desk.houseStatus(house)
+    if type(house) ~= "table" or type(house.rooms) ~= "table" then return nil end
+    local HA = require("gzreader_homeassistant")
+    local st = { lights = 0, lit = 0, locks = 0, open = {}, at = tonumber(house.at) }
+    local function num(v) return tonumber(v) end
+    for _i, room in ipairs(house.rooms) do
+        for _j, e in ipairs(type(room) == "table" and room.entities or {}) do
+            local d, s = e.domain, e.state
+            local name = HA.shortName and HA.shortName(e.name or e.id, room.name) or e.name
+            if d == "climate" and not st.temp and s ~= "unavailable" then
+                st.temp = num(e.cur)
+                st.target = s ~= "off" and num(e.target) or nil
+                st.action = (e.action == "heating" or e.action == "cooling") and e.action or nil
+                st.off = s == "off" or nil
+            elseif d == "sensor" and e.dc == "temperature" and not st.sensor then
+                st.sensor = num(s)
+            elseif d == "light" then
+                st.lights = st.lights + 1
+                if s == "on" then st.lit = st.lit + 1 end
+            elseif d == "lock" then
+                st.locks = st.locks + 1
+                if s == "unlocked" or s == "open" or s == "jammed" then st.open[#st.open + 1] = T(_("%1 unlocked"), name) end
+            elseif d == "binary_sensor" and (e.dc == "door" or e.dc == "garage_door" or e.dc == "window" or e.dc == "opening") and s == "on" then
+                st.open[#st.open + 1] = T(_("%1 open"), name)
+            elseif d == "cover" and HA.GUARDED_COVERS[e.dc or ""] and (s == "open" or s == "opening") then
+                st.open[#st.open + 1] = T(_("%1 open"), name)
+            elseif d == "media_player" and s == "playing" and not st.playing then
+                st.playing = e.title or name
+            end
+        end
+    end
+    st.temp = st.temp or st.sensor
+    st.sensor = nil
+    return st
+end
+
+--- The lines under the house's dial, most important first. Pure.
+function Desk.houseLines(st, now)
+    if not st then return {} end
+    local lines = {}
+    for _i, w in ipairs(st.open) do lines[#lines + 1] = w end
+    if st.locks > 0 and #st.open == 0 then lines[#lines + 1] = st.locks == 1 and _("Locked") or _("All locked") end
+    if st.lights > 0 then
+        lines[#lines + 1] = st.lit == 0 and _("Lights off") or st.lit == 1 and _("1 light on") or T(_("%1 lights on"), st.lit)
+    end
+    if st.playing then lines[#lines + 1] = "\u{266A} " .. st.playing end
+    -- (kept a while ago: said so)
+    if st.at and now and now - st.at >= 15 * 60 then
+        local m = math.floor((now - st.at) / 60)
+        lines[#lines + 1] = m < 60 and T(_("%1 min ago"), m) or T(_("%1 h ago"), math.floor(m / 60))
+    end
+    return lines
+end
+
+--- What the house card shows, to tell whether it changed. Pure.
+function Desk.houseSig(st)
+    if not st then return "" end
+    return table.concat({ tostring(st.temp), tostring(st.target), tostring(st.action), tostring(st.off), st.lit, st.lights, st.locks,
+        table.concat(st.open, "|"), tostring(st.playing) }, ";")
+end
+
+--- The minute's tick while the desk is shown: Home Assistant asked again every HOUSE_EVERY
+--- seconds, only while Wi-Fi is on already (the desk never turns it on), in the background;
+--- the card is drawn again when what it shows changed (Home's refresher, keyed "gz_house").
+function Desk.houseTick(plugin, now)
+    now = now or os.time()
+    if Desk.house_fetching or (Desk.house_asked and now - Desk.house_asked < Desk.HOUSE_EVERY) then return false end
+    local okh, House = pcall(require, "gzreader_house")
+    if not okh or not plugin or not pcall(function() assert(House.client(plugin):isConnected()) end) then return false end
+    if House.noWifi() then return false end
+    local okn, connected = pcall(function() return require("gzreader_net").connected() end)
+    if not (okn and connected) then return false end
+    Desk.house_asked, Desk.house_fetching = now, true
+    local client = House.client(plugin)
+    require("gzreader_async").run(nil, function() return client:fetch() end, function(house, err)
+        Desk.house_fetching = false
+        if not house then
+            Log.info("home desk: the house not updated:", tostring(err))
+            return
+        end
+        house.at = os.time()
+        pcall(require("gzreader_homeassistant").saveCache, house)
+        local home = home_api()
+        local menu = home and home.getActiveWidgets and home.getActiveWidgets()[1]
+        if menu and menu._zen_home_refresh_clock_widgets then pcall(menu._zen_home_refresh_clock_widgets, menu, false, { "gz_house" }) end
+    end, "house")
+    return true
 end
 
 --- The menu a tap at the top of the screen opens (the desk's clock and battery open it: with no
@@ -811,16 +926,47 @@ end
 function Page:paintHouse(bb, x, y, w, h, t)
     local P = Desk.PAL
     self:sheet(bb, x, y, w, h)
-    -- a thermostat's dial: a ring, a mark at the top
-    local d = math.max(S(30), math.min(w - S(30), h - S(50)))
-    local cx, cy = x + math.floor(w / 2), y + S(10) + math.floor(d / 2)
-    local ring = self:ink(P.dial)
+    local st = t.status
+    local lines = Desk.houseLines(st, os.time())
+    local line_h = S(20)
+    local room = h - S(16) - S(24) - #lines * line_h -- (the name above, the lines under the dial)
+    -- the thermostat's dial: a ring (warm while heating, cool while cooling), the temperature inside it
+    local d = math.max(S(40), math.min(w - S(30), room))
+    local cx, cy = x + math.floor(w / 2), y + S(8) + S(22) + math.floor(d / 2)
     local r = math.floor(d / 2)
+    local ring = st and st.action == "heating" and P.heat or st and st.action == "cooling" and P.cool or P.dial
     bb:paintCircle(cx, cy, r, Blitbuffer.COLOR_BLACK, math.max(2, S(2)))
-    bb:paintCircle(cx, cy, r - S(3), ring, S(5))
-    bb:paintCircle(cx, cy, r - S(9), Blitbuffer.COLOR_BLACK, math.max(1, S(1)))
-    bb:paintRect(cx - S(1), cy - r + S(10), S(3), math.floor(r * 0.45), Blitbuffer.COLOR_BLACK)
-    words(bb, t.label, face(15), x + S(4), y + h - S(28), w - S(8), { bold = true, centre = true })
+    bb:paintCircle(cx, cy, r - S(3), (self:ink(ring)), math.max(S(4), math.floor(r * 0.12)))
+    bb:paintCircle(cx, cy, r - S(3) - math.max(S(4), math.floor(r * 0.12)), Blitbuffer.COLOR_BLACK, math.max(1, S(1)))
+    words(bb, t.label, face(14), x + S(8), y + S(8), w - S(16), { bold = true })
+    if st and st.temp then
+        local big = require("ui/widget/textwidget"):new{ text = require("gzreader_homeassistant").fmt(st.temp) .. "\u{00B0}",
+            face = face(math.max(18, math.min(34, math.floor(r / S(2.2))))), bold = true }
+        local sz = big:getSize()
+        big:paintTo(bb, cx - math.floor(sz.w / 2), cy - math.floor(sz.h / 2) - (st.target and S(8) or 0))
+        big:free()
+        local under = st.off and _("Off") or st.target and ("\u{2192} " .. require("gzreader_homeassistant").fmt(st.target) .. "\u{00B0}") or nil
+        if under then words(bb, under, face(13), cx - r, cy + math.floor(sz.h / 2) - S(8), 2 * r, { centre = true }) end
+    else
+        bb:paintRect(cx - S(1), cy - r + S(10), S(3), math.floor(r * 0.45), Blitbuffer.COLOR_BLACK)
+    end
+    local ly = cy + r + S(6)
+    for i, line in ipairs(lines) do
+        if ly + line_h > y + h - S(4) then break end
+        words(bb, line, face(13), x + S(8), ly, w - S(16), { centre = true, bold = i == 1 and st and #st.open > 0 or nil })
+        ly = ly + line_h
+    end
+end
+
+--- The house again (its refresher: a new answer from Home Assistant): the desk under it, then it.
+function Page:paintHouseBits(bb)
+    local rect = self.house_bits and self.house_bits.dimen
+    local pl = self.places.house
+    if not (rect and pl and self.dimen) then return end
+    self:fill(bb, rect.x, rect.y, rect.w, rect.h, Desk.PAL.desk)
+    for _i, t in ipairs(self.things) do
+        if t.id == "house" then pcall(self.paintHouse, self, bb, self.dimen.x + pl.x, self.dimen.y + pl.y, pl.w, pl.h, t) end
+    end
 end
 
 function Page:paintShelf(bb, x, y, w, h, t)
@@ -833,15 +979,23 @@ function Page:paintShelf(bb, x, y, w, h, t)
     local bh = math.min(h - plank - S(10), S(52))
     local by = base - bh - S(6)
     local sx = x + S(8)
+    local books = t.books or {}
+    t.hits = {}
     local k = 0
     while sx < bx - S(40) do
         k = k + 1
+        local book = books[k]
+        if #books > 0 and not book then break end -- (only the books read: no blank ones beside them)
         local pal = P.spines[(k - 1) % #P.spines + 1]
-        local sw = S(18 + (k * 7) % 12)
+        local sw = book and S(34 + (k * 7) % 10) or S(18 + (k * 7) % 12)
         local sh = math.floor((h - plank) * (0.72 + ((k * 5) % 7) * 0.04))
         if sx + sw > bx - S(16) then break end
         self:fill(bb, sx, base - sh, sw, sh, pal)
         frame(bb, sx, base - sh, sw, sh)
+        if book then
+            Page.spineTitle(bb, book.title, sx, base - sh, sw, sh, pal[2] >= 0.5)
+            t.hits[#t.hits + 1] = { x = sx, y = base - sh, w = sw, h = sh, path = book.path }
+        end
         sx = sx + sw + S(2)
     end
     self:fill(bb, x, base, w, plank, P.edge)
@@ -851,6 +1005,32 @@ function Page:paintShelf(bb, x, y, w, h, t)
         frame(bb, bx, by, bw, bh, math.max(2, S(2)))
         words(bb, t.label, face(15), bx + S(4), by + math.floor((bh - S(20)) / 2), bw - S(8), { bold = true, centre = true })
     end
+end
+
+--- A book's title down its spine (read with your head to the right, as on a shelf): white on a dark spine.
+function Page.spineTitle(bb, title, x, y, w, h, light)
+    local TextWidget = require("ui/widget/textwidget")
+    local long = h - S(12)
+    if long < S(20) or w < S(14) then return end
+    local tw = TextWidget:new{ text = title, face = face(w >= S(38) and 14 or 12), bold = true, max_width = long,
+        fgcolor = light and Blitbuffer.COLOR_WHITE or Blitbuffer.COLOR_BLACK }
+    local sz = tw:getSize()
+    local flat = Blitbuffer.new(sz.w, sz.h, Blitbuffer.TYPE_BB8)
+    flat:fill(Blitbuffer.COLOR_WHITE)
+    tw:paintTo(flat, 0, 0)
+    tw:free()
+    local up = flat:rotatedCopy(270)
+    flat:free()
+    -- (the letters only: the white round them left out, so the spine's colour shows)
+    local ux, uy = x + math.floor((w - up:getWidth()) / 2), y + S(6)
+    local ink = light and Blitbuffer.COLOR_WHITE or Blitbuffer.COLOR_BLACK
+    for py = 0, up:getHeight() - 1 do
+        for px = 0, up:getWidth() - 1 do
+            local v = up:getPixel(px, py):getColor8().a
+            if (light and v > 0x80) or (not light and v < 0x80) then bb:setPixel(ux + px, uy + py, ink) end
+        end
+    end
+    up:free()
 end
 
 --- The Catalog: a card catalogue's drawers (a label holder and a pull on each), its name on a plate.
@@ -916,6 +1096,10 @@ function Page:paintTo(bb, x, y)
     self:fill(bb, x, y, self.w, self.h, P.desk)
     for gy = S(26), self.h - S(10), S(46) do self:fill(bb, x + S(6), y + gy, self.w - S(12), math.max(1, S(1)), P.grain) end
     frame(bb, x, y, self.w, self.h, math.max(2, S(2)))
+    if self.house_bits then
+        local hp = self.places.house
+        self.house_bits.dimen = hp and Geom:new{ x = x + hp.x, y = y + hp.y, w = hp.w + S(4), h = hp.h + S(5) } or nil
+    end
     if self.clock_bits then
         -- (where the clock and the battery are, for the minute's repaint of only them)
         local a, b = self.places.clock, self.places.battery
@@ -963,6 +1147,13 @@ function Page:onTapDesk(_arg, ges)
         local pl = self.places[t.id]
         if pl and pos.x >= self.dimen.x + pl.x and pos.x < self.dimen.x + pl.x + pl.w
                 and pos.y >= self.dimen.y + pl.y and pos.y < self.dimen.y + pl.y + pl.h then
+            for _j, hit in ipairs(t.hits or {}) do
+                if pos.x >= hit.x and pos.x < hit.x + hit.w and pos.y >= hit.y and pos.y < hit.y + hit.h then
+                    Log.info("home desk: opened a book from the shelf")
+                    if self.open_book then pcall(self.open_book, hit.path) end
+                    return true
+                end
+            end
             Log.info("home desk: opened", t.id)
             local ok, err = pcall(t.open)
             if not ok then Log.warn("home desk: opening", t.id, tostring(err)) end
@@ -993,6 +1184,27 @@ function Desk.build(ctx)
         page.clock_bits = { paintTo = function(_self, bb) page:paintClockBits(bb) end }
         ctx.registerClockRefresh(function() return true end, page.clock_bits, { "time", "battery" })
     end
+    -- the house kept current: asked again on the minute's tick (every HOUSE_EVERY s, Wi-Fi on), drawn again when it changed
+    local house_t
+    for _i, t in ipairs(page.things) do if t.id == "house" then house_t = t end end
+    if house_t and type(ctx.registerClockRefresh) == "function" then
+        page.house_bits = { paintTo = function(_self, bb) page:paintHouseBits(bb) end }
+        local shown = Desk.houseSig(house_t.status)
+        ctx.registerClockRefresh(function(keys)
+            if type(keys) == "table" then
+                for _i, k in ipairs(keys) do if k == "time" then Desk.houseTick(plugin, os.time()) end end
+            end
+            local okc, cached = pcall(function() return require("gzreader_homeassistant").loadCache() end)
+            local st = okc and Desk.houseStatus(cached) or nil
+            local sig = Desk.houseSig(st)
+            if not st or sig == shown then return false end
+            shown, house_t.status = sig, st
+            return true
+        end, page.house_bits, { "time", "gz_house" })
+        -- (kept a while ago: asked for at once)
+        require("ui/uimanager"):nextTick(function() Desk.houseTick(plugin, os.time()) end)
+    end
+    page.open_book = ctx.openBook
     if Device:isTouchDevice() then
         page.ges_events = { TapDesk = { GestureRange:new{ ges = "tap", range = function() return page.dimen end } } }
     end
