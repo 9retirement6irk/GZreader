@@ -953,7 +953,24 @@ STICKERS_STYLE = """
 .stk .subname:hover { text-decoration: underline; transform: none; box-shadow: none; }
 .stk .subname.plain { color: #777; cursor: default; }
 .stk .subhead .count { font-size: 13px; color: #777; }
-.stk .subhead .x { margin-left: auto; width: 26px; height: 26px; min-height: 0; padding: 0; border-radius: 50%; border: 1.5px solid #111; background: #fff; color: #111; font-size: 17px; line-height: 1; box-shadow: none; cursor: pointer; }
+.stk .subhead .x { width: 26px; height: 26px; min-height: 0; padding: 0; border-radius: 50%; border: 1.5px solid #111; background: #fff; color: #111; font-size: 17px; line-height: 1; box-shadow: none; cursor: pointer; }
+.stk .subhead .gap { flex: 1; }
+.stk .subhead .fold { width: 24px; height: 24px; min-height: 0; padding: 0; border: 0; background: none; box-shadow: none; color: #444; font-size: 15px; line-height: 1; cursor: pointer; border-radius: 6px; }
+.stk .subhead .fold:hover { background: #eee; transform: none; }
+.stk .subhead .addsub { min-height: 0; padding: 3px 10px; font-size: 13px; border: 1.5px solid #999; border-radius: 999px; background: #fff; color: #333; box-shadow: none; cursor: pointer; }
+.stk .subhead .addsub:hover { border-color: #111; transform: none; }
+.stk .subhead.before { box-shadow: inset 0 3px 0 var(--terra); }
+.stk .sub.folded > .subbody { display: none; }
+.stk .sub.folded > .subhead { margin-bottom: 0; }
+.stk .sub .sub { margin: 10px 0 0 22px; border-left: 2px solid #e3e3e3; border-radius: 0 12px 12px 0; padding-left: 12px; }
+.stk .sub .sub .subname { font-size: 18px; }
+.stk .sub .sub .sub .subname { font-size: 16px; }
+.stk .inline-edit { font: inherit; font-size: 16px; padding: 3px 8px; border: 1.5px solid var(--terra); border-radius: 8px; background: #fff; color: #111; min-width: 8em; max-width: 100%; }
+.stk .cell .inline-edit { width: 100%; min-width: 0; font-size: 13px; padding: 2px 4px; margin-top: 4px; }
+.stk .inline-edit.tabedit { align-self: flex-end; margin: 0 4px 2px; }
+.stk .inline-ask { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 14px; background: #fff4ee; border: 1.5px solid var(--terra); border-radius: 10px; padding: 4px 8px; }
+.stk .inline-ask .q { color: #222; }
+.stk .inline-ask .b { min-height: 0; padding: 3px 10px; font-size: 13px; }
 .stk .subempty { grid-column: 1 / -1; color: #888; font-size: 14px; margin: 6px 4px; }
 .stk .cell { position: relative; margin: 0; padding: 8px 6px 6px; border-radius: 10px; text-align: center; cursor: grab; border: 2px solid transparent; }
 .stk .cell:hover { background: #f6f6f6; }
@@ -1022,9 +1039,10 @@ def pictures_page(config, user, csrf, kind):
             '<p class="note">%s</p>'
             '<div id="pictures" class="stk pages" data-prefix="%s" data-csrf="%s" data-kind="%s" data-title="%s" data-noun="%s" data-nouns="%s" data-fit="%s" data-format="%s">'
             '<p class="note">This page needs JavaScript.</p></div>'
-            '<script src="%s/static/subpacks.js"></script><script src="%s/static/pictures.js"></script>'
+            '<script src="%s/static/inline.js"></script><script src="%s/static/subpacks.js"></script><script src="%s/static/pictures.js"></script>'
             % (STICKERS_STYLE, PICTURES_STYLE, NOTES_STYLE, head, escape(words["note"]), escape(config.prefix), escape(csrf or ""), escape(kind),
-               escape(words["title"]), escape(words["noun"]), escape(words["nouns"]), escape(words["fit"]), escape(words["format"]), escape(config.prefix), escape(config.prefix)))
+               escape(words["title"]), escape(words["noun"]), escape(words["nouns"]), escape(words["fit"]), escape(words["format"]), escape(config.prefix),
+               escape(config.prefix), escape(config.prefix)))
     return page(config, words["title"], body, user, csrf, kind)
 
 
@@ -1033,8 +1051,9 @@ def stickers_page(config, user, csrf):
     body = ('<style>%s%s</style><div class="userhead"><h1>Notes</h1></div>%s'
             '<p class="note">The sticker packs Kindles joined to this hub can download (their Stickers window, + Packs). A Kindle keeps the packs it downloaded as they are here, from its next check-in.</p>'
             '<div id="stickers" class="stk" data-prefix="%s" data-csrf="%s"><p class="note">This page needs JavaScript.</p></div>'
-            '<script src="%s/static/subpacks.js"></script><script src="%s/static/stickers.js"></script>'
-            % (STICKERS_STYLE, NOTES_STYLE, notes_tabs(config, "stickers"), escape(config.prefix), escape(csrf or ""), escape(config.prefix), escape(config.prefix)))
+            '<script src="%s/static/inline.js"></script><script src="%s/static/subpacks.js"></script><script src="%s/static/stickers.js"></script>'
+            % (STICKERS_STYLE, NOTES_STYLE, notes_tabs(config, "stickers"), escape(config.prefix), escape(csrf or ""), escape(config.prefix),
+               escape(config.prefix), escape(config.prefix)))
     return page(config, "Stickers", body, user, csrf, "stickers")
 def game_page(config, user, csrf, game, events, names, may_change, notice=None, error=None):
     """One game: who plays and how it stands, what happened in it, and (its maker or a manager) its room and settings."""

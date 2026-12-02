@@ -173,29 +173,37 @@
     draw();
   }
 
-  async function newPack() {
-    var name = window.prompt("The new pack's name:", "");
-    if (name === null || !name.trim()) { return; }
-    var data = await post(BASE + "/pack/add", { name: name });
-    if (data) { current = data.made; take(data, "Pack made. Upload " + NOUNS + " into it, or drag some here from another pack."); }
+  // (names edited where they are, removals asked where they are: static/inline.js, no pop-ups)
+  function newPack(target) {
+    window.GZInline.edit(target, "", {
+      placeholder: "New pack's name", label: "The new pack's name", cls: "tabedit",
+      save: async function (name) {
+        var data = await post(BASE + "/pack/add", { name: name });
+        if (data) { current = data.made; take(data, "Pack made. Upload " + NOUNS + " into it, or drag some here from another pack."); }
+      },
+    });
   }
 
-  async function renamePack(p) {
-    var name = window.prompt("The pack's name:", p.name);
-    if (name === null || !name.trim() || name.trim() === p.name) { return; }
-    take(await post(BASE + "/pack/rename", { pack: p.id, name: name }), "Renamed.");
+  function renamePack(target, p) {
+    window.GZInline.edit(target, p.name, {
+      label: "The pack's name", cls: "tabedit",
+      save: async function (name) { take(await post(BASE + "/pack/rename", { pack: p.id, name: name }), "Renamed."); },
+    });
   }
 
-  async function removePack(p) {
-    if (!window.confirm("Remove the pack “" + p.name + "” and its " + p.items.length + " " + NOUNS + " from the hub and from the Kindles that downloaded it?")) { return; }
-    var data = await post(BASE + "/pack/remove", { pack: p.id });
-    if (data) { current = null; take(data, "Pack removed."); }
+  function removePack(button, p) {
+    window.GZInline.confirm(button, "Remove “" + p.name + "” and its " + p.items.length + " " + NOUNS + " from the hub and from the Kindles that downloaded it?",
+      "Remove pack", async function () {
+        var data = await post(BASE + "/pack/remove", { pack: p.id });
+        if (data) { current = null; take(data, "Pack removed."); }
+      });
   }
 
-  async function renamePicture(item) {
-    var name = window.prompt("The " + NOUN + "'s name:", item.name);
-    if (name === null || !name.trim() || name.trim() === item.name) { return; }
-    take(await post(BASE + "/rename", { picture: item.id, name: name }), "Renamed.");
+  function renamePicture(target, item) {
+    window.GZInline.edit(target, item.name, {
+      label: "The " + NOUN + "'s name",
+      save: async function (name) { take(await post(BASE + "/rename", { picture: item.id, name: name }), "Renamed."); },
+    });
   }
 
   async function removePicture(item) {
@@ -264,9 +272,11 @@
     tab.dataset.pack = String(p.id);
     tab.style.setProperty("--tint", p.tint);
     tab.style.setProperty("--edge", p.edge);
-    tab.title = "Drag to change the packs' order; drop a " + NOUN + " here to move it into this pack";
+    tab.title = "Drag to change the packs' order; drop a " + NOUN + " here to move it into this pack; double-click the open one to rename it";
     tab.draggable = true;
-    tab.addEventListener("click", function () { current = p.id; say(""); draw(); });
+    tab.addEventListener("click", function () { if (current !== p.id) { current = p.id; say(""); draw(); } });
+    // (the pack shown: a double-click on its tab renames it there)
+    tab.addEventListener("dblclick", function () { if (current === p.id) { renamePack(tab, p); } });
     tab.addEventListener("dragstart", function (event) {
       dragged = { kind: "pack", id: p.id };
       event.dataTransfer.effectAllowed = "move";
@@ -314,7 +324,7 @@
     }
     var name = el("span", "name", item.name);
     name.title = "Click to rename";
-    name.addEventListener("click", function () { renamePicture(item); });
+    name.addEventListener("click", function () { renamePicture(name, item); });
     cell.appendChild(name);
     var cross = el("button", "x", "×");
     cross.type = "button";
@@ -366,7 +376,7 @@
     var tabs = el("div", "tabs");
     state.packs.forEach(function (one) { tabs.appendChild(tabFor(one)); });
     var plus = el("div", "tabx new", "+ New pack");
-    plus.addEventListener("click", newPack);
+    plus.addEventListener("click", function () { newPack(plus); });
     tabs.appendChild(plus);
     root.appendChild(tabs);
 
@@ -390,10 +400,10 @@
       add.addEventListener("click", function () { input.click(); });
       var rename = el("button", "b", "Rename pack");
       rename.type = "button";
-      rename.addEventListener("click", function () { renamePack(p); });
+      rename.addEventListener("click", function () { renamePack(rename, p); });
       var remove = el("button", "b warn", "Remove pack");
       remove.type = "button";
-      remove.addEventListener("click", function () { removePack(p); });
+      remove.addEventListener("click", function () { removePack(remove, p); });
       bar.appendChild(add);
       bar.appendChild(input);
       bar.appendChild(window.GZSubpacks.button(subOptions(p)));

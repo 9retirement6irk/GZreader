@@ -397,7 +397,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             return self.credentials(path, get, user, session)
         if path == "/notes" and get:  # (the Notes tab: its first sub-tab)
             return self.redirect("/stickers")
-        if path.startswith("/stickers") or path in ("/static/stickers.js", "/static/subpacks.js"):
+        if path.startswith("/stickers") or path in ("/static/stickers.js", "/static/subpacks.js", "/static/inline.js"):
             return self.stickers_portal(path, get, user, session)
         if path == "/papers" or path.startswith("/papers/") or path == "/static/pictures.js":
             return self.pictures_portal("papers", path, get, user, session)
@@ -1018,7 +1018,7 @@ class RequestHandler(BaseHTTPRequestHandler):
         if get:
             if path == "/stickers":
                 return self.reply(200, pages.stickers_page(config, user, session["csrf"]), scripted=True, pictures=True)
-            if path in ("/static/stickers.js", "/static/subpacks.js"):
+            if path in ("/static/stickers.js", "/static/subpacks.js", "/static/inline.js"):
                 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", path.rsplit("/", 1)[1]), "rb") as handle:
                     return self.reply(200, handle.read(), "text/javascript; charset=utf-8")
             if path == "/stickers/data":
@@ -1082,7 +1082,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             elif path == "/stickers/move":
                 library.move_sticker(number(data.get("sticker")), number(data.get("pack")), number(data.get("group")), number(data.get("before")))
             elif path == "/stickers/group/add":
-                made = library.groups.add(number(data.get("pack")), data.get("name"))
+                made = library.groups.add(number(data.get("pack")), data.get("name"), number(data.get("parent")))
                 return self.json(200, dict(library.state(), made_group=made))
             elif path == "/stickers/group/rename":
                 library.groups.rename(number(data.get("group")), data.get("name"))
@@ -1090,6 +1090,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                 library.groups.remove(number(data.get("group")))
             elif path == "/stickers/group/order":
                 library.groups.order(number(data.get("pack")), data.get("groups"))
+            elif path == "/stickers/group/move":
+                library.groups.move(number(data.get("group")), number(data.get("parent")), number(data.get("before")))
             elif path == "/stickers/restore":
                 self.hub.log("stickers: GZreader's packs put back (%d)" % library.restore())
             else:
@@ -1173,7 +1175,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             elif path == base + "/move":
                 library.move_picture(number(data.get("picture")), number(data.get("pack")), number(data.get("group")), number(data.get("before")))
             elif path == base + "/group/add":
-                made = library.groups.add(number(data.get("pack")), data.get("name"))
+                made = library.groups.add(number(data.get("pack")), data.get("name"), number(data.get("parent")))
                 return self.json(200, dict(library.state(), made_group=made))
             elif path == base + "/group/rename":
                 library.groups.rename(number(data.get("group")), data.get("name"))
@@ -1181,6 +1183,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                 library.groups.remove(number(data.get("group")))
             elif path == base + "/group/order":
                 library.groups.order(number(data.get("pack")), data.get("groups"))
+            elif path == base + "/group/move":
+                library.groups.move(number(data.get("group")), number(data.get("parent")), number(data.get("before")))
             elif path == base + "/put-back":
                 library.put_back(number(data.get("pack")), data.get("ref"))
             elif path == base + "/restore":

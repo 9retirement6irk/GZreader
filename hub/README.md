@@ -125,3 +125,5 @@ The vault's script on a manager's Users page (`gzhub/static/vault.js`) does all 
 The image is built and published by `.github/workflows/gzreader-hub.yml`
 as `ghcr.io/9retirement6irk/gzreader-hub` (`latest` from main; a release's
 name when a GZreader release is published).
+
+Sub-packs (`gzhub/subpacks.py`) nest three deep: the group tables' `parent` column (added to older databases at start). `POST …/group/add {pack, name, parent?}`, `…/group/move {group, parent, before}` (with what's inside; never into itself, never deeper), and removing one leaves its items and sub-packs in its parent. Devices get the names as paths, "Lines › Wide", each after the one it's in, cut to the 60 bytes a Kindle keeps. The pages (`static/subpacks.js`, `static/inline.js`) edit names in place and ask before removing in place: no `prompt`/`confirm`.
