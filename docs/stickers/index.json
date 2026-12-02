@@ -1,0 +1,400 @@
+{
+ "version": 1,
+ "packs": [
+  {
+   "slug": "whimsy",
+   "name": "Whimsy",
+   "tint": "#FFE6F0",
+   "edge": "#FF5D9E",
+   "items": [
+    {
+     "id": "88f76521c3abdf0d",
+     "name": "Rainbow",
+     "type": "svg",
+     "w": 72,
+     "h": 72
+    },
+    {
+     "id": "afcacad84d40e837",
+     "name": "Sun",
+     "type": "svg",
+     "w": 72,
+     "h": 72
+    },
+    {
+     "id": "594eac42615e1543",
+     "name": "Cloud",
+     "type": "svg",
+     "w": 72,
+     "h": 72
+    },
+    {
+     "id": "d36e66796669b23c",
+     "name": "Star",
+     "type": "svg",
+     "w": 72,
+     "h": 72
+    },
+    {
+     "id": "4374d8e455c1dab3",
+     "name": "Heart",
+     "type": "svg",
+     "w": 72,
+     "h": 72
+    },
+    {
+     "id": "f7b9e42db1250ebc",
+     "name": "Mushroom",
+     "type": "svg",
+     "w": 72,
+     "h": 72
+    },
+    {
+     "id": "eba9dc2623c6f627",
+     "name": "Cupcake",
+     "type": "svg",
+     "w": 72,
+     "h": 72
+    },
+    {
+     "id": "77064de4a136590d",
+     "name": "Ice cream",
+     "type": "svg",
+     "w": 72,
+     "h": 72
+    },
+    {
+     "id": "5556552ed9cea562",
+     "name": "Moon",
+     "type": "svg",
+     "w": 72,
+     "h": 72
+    },
+    {
+     "id": "d2bcbf4e19a93327",
+     "name": "Daisy",
+     "type": "svg",
+     "w": 72,
+     "h": 72
+    },
+    {
+     "id": "5638b71e59104459",
+     "name": "Balloon",
+     "type": "svg",
+     "w": 72,
+     "h": 72
+    },
+    {
+     "id": "3c04a5b9f42976f5",
+     "name": "Cactus",
+     "type": "svg",
+     "w": 72,
+     "h": 72
+    },
+    {
+     "id": "53970c6b26cc9fbd",
+     "name": "Planet",
+     "type": "svg",
+     "w": 72,
+     "h": 72
+    },
+    {
+     "id": "8b8e516083fa8f22",
+     "name": "Snail",
+     "type": "svg",
+     "w": 72,
+     "h": 72
+    },
+    {
+     "id": "31864bbedb9151be",
+     "name": "Bee",
+     "type": "svg",
+     "w": 72,
+     "h": 72
+    },
+    {
+     "id": "65795e0520497b60",
+     "name": "Strawberry",
+     "type": "svg",
+     "w": 72,
+     "h": 72
+    },
+    {
+     "id": "0b8a1d3dfc02ae11",
+     "name": "Donut",
+     "type": "svg",
+     "w": 72,
+     "h": 72
+    },
+    {
+     "id": "90cdbe84a07bb409",
+     "name": "Teacup",
+     "type": "svg",
+     "w": 72,
+     "h": 72
+    },
+    {
+     "id": "4f951940ac9664bd",
+     "name": "Sparkles",
+     "type": "svg",
+     "w": 72,
+     "h": 72
+    },
+    {
+     "id": "5fec5ef13e17f592",
+     "name": "Cherries",
+     "type": "svg",
+     "w": 72,
+     "h": 72
+    },
+    {
+     "id": "274c7ec0f1fdc68c",
+     "name": "Whale",
+     "type": "svg",
+     "w": 72,
+     "h": 72
+    }
+   ]
+  },
+  {
+   "slug": "neon-dream",
+   "name": "Neon dream",
+   "tint": "#F0E6FF",
+   "edge": "#A65CFF",
+   "items": [
+    {
+     "id": "2fd4082010b5c05f",
+     "name": "Glitter heart",
+     "type": "svg",
+     "w": 72,
+     "h": 72
+    },
+    {
+     "id": "eff8ad441e7e9b44",
+     "name": "Shooting star",
+     "type": "svg",
+     "w": 72,
+     "h": 72
+    },
+    {
+     "id": "42cfed66b15d1bad",
+     "name": "Lightning",
+     "type": "svg",
+     "w": 72,
+     "h": 72
+    },
+    {
+     "id": "bc7b2079ba24320b",
+     "name": "Smiley",
+     "type": "svg",
+     "w": 72,
+     "h": 72
+    },
+    {
+     "id": "27c4be2f34e32053",
+     "name": "Gem",
+     "type": "svg",
+     "w": 72,
+     "h": 72
+    },
+    {
+     "id": "c9758f1f2f9c3882",
+     "name": "Neon rainbow",
+     "type": "svg",
+     "w": 72,
+     "h": 72
+    },
+    {
+     "id": "a06633fc31446913",
+     "name": "Planet",
+     "type": "svg",
+     "w": 72,
+     "h": 72
+    },
+    {
+     "id": "f266ac067f6627f6",
+     "name": "Mixtape",
+     "type": "svg",
+     "w": 72,
+     "h": 72
+    },
+    {
+     "id": "051fb4b00c3c6679",
+     "name": "Roller skate",
+     "type": "svg",
+     "w": 72,
+     "h": 72
+    },
+    {
+     "id": "8548fbcd6cb5d916",
+     "name": "Heart shades",
+     "type": "svg",
+     "w": 72,
+     "h": 72
+    },
+    {
+     "id": "c8112072b7982893",
+     "name": "Palm sunset",
+     "type": "svg",
+     "w": 72,
+     "h": 72
+    },
+    {
+     "id": "4326515f1dff60b2",
+     "name": "Starburst",
+     "type": "svg",
+     "w": 72,
+     "h": 72
+    },
+    {
+     "id": "34b5e93b296ddfd1",
+     "name": "Ice pop",
+     "type": "svg",
+     "w": 72,
+     "h": 72
+    },
+    {
+     "id": "df4586e0b9d14516",
+     "name": "Crown",
+     "type": "svg",
+     "w": 72,
+     "h": 72
+    },
+    {
+     "id": "4e7870d736268045",
+     "name": "Disco ball",
+     "type": "svg",
+     "w": 72,
+     "h": 72
+    }
+   ]
+  },
+  {
+   "slug": "planner",
+   "name": "Planner",
+   "tint": "#FFF3D9",
+   "edge": "#F29F1C",
+   "items": [
+    {
+     "id": "99f95318e45938e2",
+     "name": "Done",
+     "type": "svg",
+     "w": 72,
+     "h": 72
+    },
+    {
+     "id": "a6090691addb8387",
+     "name": "Gold star",
+     "type": "svg",
+     "w": 72,
+     "h": 72
+    },
+    {
+     "id": "1e4b9e99875dd8be",
+     "name": "Arrow",
+     "type": "svg",
+     "w": 72,
+     "h": 72
+    },
+    {
+     "id": "e745f67a4b9a2ec0",
+     "name": "Pin",
+     "type": "svg",
+     "w": 72,
+     "h": 72
+    },
+    {
+     "id": "57ce12d5129dca94",
+     "name": "Paper clip",
+     "type": "svg",
+     "w": 72,
+     "h": 72
+    },
+    {
+     "id": "e51a3a5219df99fd",
+     "name": "Clock",
+     "type": "svg",
+     "w": 72,
+     "h": 72
+    },
+    {
+     "id": "b1b42d1e9503a739",
+     "name": "Alarm",
+     "type": "svg",
+     "w": 72,
+     "h": 72
+    },
+    {
+     "id": "bf8dc1f71a304607",
+     "name": "Coffee",
+     "type": "svg",
+     "w": 72,
+     "h": 72
+    },
+    {
+     "id": "5cfb218c8a5f42af",
+     "name": "Gift",
+     "type": "svg",
+     "w": 72,
+     "h": 72
+    },
+    {
+     "id": "55eb207631903cac",
+     "name": "Birthday",
+     "type": "svg",
+     "w": 72,
+     "h": 72
+    },
+    {
+     "id": "19b5e9d394e8ce36",
+     "name": "Trip",
+     "type": "svg",
+     "w": 72,
+     "h": 72
+    },
+    {
+     "id": "66fd8ff15bd1f456",
+     "name": "Letter",
+     "type": "svg",
+     "w": 72,
+     "h": 72
+    },
+    {
+     "id": "d77ff16239623f1a",
+     "name": "Idea",
+     "type": "svg",
+     "w": 72,
+     "h": 72
+    },
+    {
+     "id": "7ae744905a18c87f",
+     "name": "Flag",
+     "type": "svg",
+     "w": 72,
+     "h": 72
+    },
+    {
+     "id": "edfea74ff67df860",
+     "name": "Home",
+     "type": "svg",
+     "w": 72,
+     "h": 72
+    },
+    {
+     "id": "752da1b8670192bf",
+     "name": "Date",
+     "type": "svg",
+     "w": 72,
+     "h": 72
+    },
+    {
+     "id": "858d2e123e3ad1fb",
+     "name": "Heart",
+     "type": "svg",
+     "w": 72,
+     "h": 72
+    }
+   ]
+  }
+ ]
+}

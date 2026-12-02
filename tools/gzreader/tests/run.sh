@@ -327,6 +327,10 @@ sec "CI's CPU budgets (the emulator perf run)"
 timeout 60 python3 "$T/perf_check_test.py" 2>&1 | grep -E "FAIL|passed"
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail
 
+sec "sticker packs to download (GZreader's site: docs/stickers)"
+timeout 60 python3 "$T/sticker_packs_test.py" 2>&1 | grep -E "FAIL|passed"
+[ "${PIPESTATUS[0]}" -eq 0 ] || fail
+
 sec "the shelf ornaments stand level"
 timeout 60 python3 -I "$T/ornament_level_test.py" 2>&1 | grep -E "FAIL|passed"
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail

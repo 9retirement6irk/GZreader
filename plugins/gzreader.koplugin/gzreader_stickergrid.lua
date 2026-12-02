@@ -1,11 +1,13 @@
 --[[--
 The Stickers tool's picker (gzreader_stickers.lua): a window over the drawing,
 as the Paper window is (gzreader_drawpages.lua's PaperList: the same sheet,
-shadow, tape and index tabs, drawn by its own code). A tab for each of
-GZreader's built-in packs (Whimsy, Neon dream, Planner), then Kid Pix only when
-your Memos has the fork's stickers (upstream Memos doesn't): its category's name opens the list of
+shadow, tape and index tabs, drawn by its own code). A tab for each sticker
+pack downloaded to this Kindle, then Kid Pix only when your Memos has the
+fork's stickers (upstream Memos doesn't): its category's name opens the list of
 categories, and a category's pictures are fetched the first time it's opened,
-then kept. A tap on a sticker picks it (the window closes); a tap outside,
+then kept. The last tab, "+ Packs", lists GZreader's packs to download
+(Whimsy, Neon dream, Planner) or take off again; with no pack yet the window
+opens there. A tap on a sticker picks it (the window closes); a tap outside,
 or Cancel, closes it.
 
     StickerGrid.show(plugin, { on_pick = function(item, cat) end })
@@ -46,28 +48,47 @@ local Grid = InputContainer:extend{
 }
 
 Grid.KIDPIX = "kidpix"
--- each built-in pack's tab colours (a colour screen): its tint and its top edge
+Grid.MORE = "more"
+Grid.NEXT = "next"
+Grid.MAX_TABS = 6 -- (more tabs than this: the packs a few at a time, a › tab for the rest)
+-- tab colours on a colour screen (a tint and a top edge): a pack's own come with it
 Grid.LOOKS = {
-    ["gz-whimsy"] = { tint = { 0xFF, 0xE6, 0xF0 }, edge = { 0xFF, 0x5D, 0x9E } },
-    ["gz-neon-dream"] = { tint = { 0xF0, 0xE6, 0xFF }, edge = { 0xA6, 0x5C, 0xFF } },
-    ["gz-planner"] = { tint = { 0xFF, 0xF3, 0xD9 }, edge = { 0xF2, 0x9F, 0x1C } },
     kidpix = { tint = { 0xE3, 0xF1, 0xFF }, edge = { 0x2F, 0x80, 0xED } },
+    more = { tint = { 0xEE, 0xEE, 0xEE }, edge = { 0x77, 0x77, 0x77 } },
 }
 
---- The window's tabs: a built-in pack each, then Kid Pix only when the Memos
---- server GZreader is signed in to has the fork's stickers (Stickers.kidpix:
---- upstream Memos has none, so no tab there).
+--- The window's tabs: each pack on this Kindle, then Kid Pix only when the
+--- Memos server GZreader is signed in to has the fork's stickers
+--- (Stickers.kidpix: upstream Memos has none, so no tab there), then "+ Packs".
 function Grid.tabsFor(plugin)
     local tabs = {}
-    for _i, c in ipairs(Stickers.builtin()) do
-        local look = Grid.LOOKS[c.slug] or {}
-        tabs[#tabs + 1] = { id = c.slug, label = c.name, cat = c, tint = look.tint, edge = look.edge }
+    for _i, c in ipairs(Stickers.packs()) do
+        tabs[#tabs + 1] = { id = c.slug, label = c.name, cat = c, tint = c.tint, edge = c.edge }
     end
     if Stickers.kidpix(plugin) == true then
         local look = Grid.LOOKS.kidpix
         tabs[#tabs + 1] = { id = Grid.KIDPIX, label = _("Kid Pix"), tint = look.tint, edge = look.edge }
     end
+    tabs[#tabs + 1] = { id = Grid.MORE, label = _("+ Packs"), tint = Grid.LOOKS.more.tint, edge = Grid.LOOKS.more.edge }
     return tabs
+end
+
+--- The tabs drawn, of `all`: all of them while they fit (`max`); else the page
+--- of them tab `current` is on (`page` when it's "+ Packs"), a › tab to the
+--- next page, and "+ Packs". Returns them and the page.
+function Grid.shownTabs(all, current, page, max)
+    if #all <= max then return all, 1 end
+    local per = max - 2
+    local rest = {}
+    for _i, t in ipairs(all) do if t.id ~= Grid.MORE then rest[#rest + 1] = t end end
+    local pages = math.ceil(#rest / per)
+    for i, t in ipairs(rest) do if t.id == current then page = math.ceil(i / per) end end
+    page = math.max(1, math.min(pages, page or 1))
+    local out = {}
+    for i = (page - 1) * per + 1, math.min(#rest, page * per) do out[#out + 1] = rest[i] end
+    out[#out + 1] = { id = Grid.NEXT, label = "\u{203A}" }
+    out[#out + 1] = all[#all]
+    return out, page
 end
 
 --- How many stickers a row holds in a sheet `w` wide, and a cell's side.
@@ -99,11 +120,12 @@ function Grid:init()
     local win = Pages.popupRect(full_w, full_h)
     self.win, self.window = win, true
     self.colour = self:colourOn()
-    self.tabs = self.tabs or Grid.tabsFor(self.plugin)
+    self.all_tabs = self.all_tabs or Grid.tabsFor(self.plugin)
     local tab
-    for _i, t in ipairs(self.tabs) do if t.id == self.tab then tab = t end end
-    tab = tab or self.tabs[1]
+    for _i, t in ipairs(self.all_tabs) do if t.id == self.tab then tab = t end end
+    tab = tab or self.all_tabs[1]
     self.tab = tab.id
+    self.tabs, self.tab_page = Grid.shownTabs(self.all_tabs, self.tab, self.tab_page, Grid.MAX_TABS)
     if tab.cat then self.cat = tab.cat end
     local tab_h = S(Pages.TAB_H)
     self.tab_h = tab_h
@@ -117,13 +139,14 @@ function Grid:init()
         HorizontalGroup:new{ align = "center", HorizontalSpan:new{ width = S(16) },
             TextWidget:new{ text = _("Stickers"), face = Sticky.hand(26), max_width = sw - S(40) } } }
     local kidpix = tab.id == Grid.KIDPIX
-    if kidpix and self.cat and not self.cat.builtin then
+    local more = tab.id == Grid.MORE
+    if kidpix and self.cat and not self.cat.pack then
         head[#head + 1] = HorizontalGroup:new{ HorizontalSpan:new{ width = S(12) },
             Button:new{ text = self.cat.name .. "  \u{25BE}", callback = function() self:chooseCategory() end, show_parent = self,
                 bordersize = Size.border.thin, radius = Size.radius.button, margin = 0, padding = Size.padding.small, text_font_size = 17 } }
     else
         head[#head + 1] = HorizontalGroup:new{ HorizontalSpan:new{ width = S(16) },
-            TextWidget:new{ text = kidpix and _("Kid Pix stickers from your Memos") or _("Tap one to put it on the page"),
+            TextWidget:new{ text = more and self:moreHint() or kidpix and _("Kid Pix stickers from your Memos") or _("Tap one to put it on the page"),
                 face = Font:getFace("cfont", 14), fgcolor = Blitbuffer.COLOR_DARK_GRAY, max_width = sw - S(32) } }
     end
     head[#head + 1] = VerticalSpan:new{ width = S(8) }
@@ -137,7 +160,7 @@ function Grid:init()
     local cell, pad = self.cell, S(8)
     local list = VerticalGroup:new{ align = "left" }
     self.cells = {}
-    local items = self.cat and (self.cat.builtin or kidpix) and self.cat.items or {}
+    local items = not more and self.cat and (self.cat.pack or kidpix) and self.cat.items or {}
     local row
     for k, item in ipairs(items) do
         if (k - 1) % self.cols == 0 then
@@ -155,7 +178,9 @@ function Grid:init()
         self.cells[#self.cells + 1] = { w = box, item = item }
         row[#row + 1] = box
     end
-    if #items == 0 then
+    if more then
+        self:moreRows(list, sw - S(12))
+    elseif #items == 0 then
         list[#list + 1] = HorizontalGroup:new{ HorizontalSpan:new{ width = S(16) },
             TextWidget:new{ text = kidpix and _("Fetching the stickers…") or _("No stickers here."), face = Font:getFace("cfont", 16),
                 max_width = sw - S(32) } }
@@ -182,18 +207,140 @@ function Grid:onTapOutside(arg, ges) return require("gzreader_drawpages").PaperL
 function Grid:rebuild()
     self:free()
     self:init()
-    UIManager:setDirty(self, "ui")
+    -- (everything: the tab that was on is taller than the others, and what's under the window draws over where it stood)
+    UIManager:setDirty("all", "ui")
 end
 
---- Tab `id` shown: a built-in pack; Kid Pix at the category last opened there (fetched when needed).
+--- Tab `id` shown: a pack; Kid Pix at the category last opened there (fetched
+--- when needed); "+ Packs", the packs to download (looked up the first time); ›, the next few tabs.
 function Grid:setTab(id)
+    if id == Grid.NEXT then
+        local per = Grid.MAX_TABS - 2
+        local page = (self.tab_page or 1) + 1
+        if (page - 1) * per >= #self.all_tabs - 1 then page = 1 end
+        local t = self.all_tabs[(page - 1) * per + 1]
+        if not t or t.id == Grid.MORE then return end
+        id = t.id
+    end
     if id == self.tab then return end
     self.tab = id
+    if id == Grid.MORE then
+        self.cat = nil
+        self:rebuild()
+        return self:openMore()
+    end
     if id == Grid.KIDPIX then
         self.cat = nil
         return self:openKidPix()
     end
     if G_reader_settings then G_reader_settings:saveSetting("gzreader_drawing_sticker_category", id) end
+    self:rebuild()
+end
+
+---------------------------------------------------------------- "+ Packs": packs to download
+
+--- How this Kindle fetches packs (gzreader_stickers.lua: fetch(path, max)).
+function Grid:fetcher() return Stickers.siteFetcher() end
+
+--- The line under "Stickers" on the "+ Packs" tab.
+function Grid:moreHint() return _("Sticker packs to download and keep on this Kindle") end
+
+--- The "+ Packs" tab's rows, into `list`: each pack there is, with Download, or Update and Remove.
+function Grid:moreRows(list, w)
+    local function note(text)
+        list[#list + 1] = VerticalSpan:new{ width = S(10) }
+        list[#list + 1] = HorizontalGroup:new{ HorizontalSpan:new{ width = S(4) },
+            require("ui/widget/textboxwidget"):new{ text = text, face = Font:getFace("cfont", 16), width = w - S(24) } }
+    end
+    local function button(text, cb)
+        return Button:new{ text = text, callback = cb, show_parent = self, bordersize = Size.border.thin, radius = Size.radius.button,
+            margin = 0, padding = Size.padding.default, text_font_size = 17 }
+    end
+    self.more_rows = {}
+    local function row(pack, sub, actions)
+        local buttons = HorizontalGroup:new{ align = "center" }
+        local entry = { pack = pack, actions = {} }
+        for _i, a in ipairs(actions) do
+            buttons[#buttons + 1] = HorizontalSpan:new{ width = S(8) }
+            buttons[#buttons + 1] = button(a[1], a[2])
+            entry.actions[a.id] = a[2]
+        end
+        self.more_rows[#self.more_rows + 1] = entry
+        local tw = math.max(S(60), w - buttons:getSize().w - S(28))
+        local words = VerticalGroup:new{ align = "left",
+            TextWidget:new{ text = pack.name, face = Font:getFace("cfont", 20), bold = true, max_width = tw },
+            TextWidget:new{ text = sub, face = Font:getFace("cfont", 14), fgcolor = Blitbuffer.COLOR_DARK_GRAY, max_width = tw } }
+        list[#list + 1] = VerticalSpan:new{ width = S(12) }
+        list[#list + 1] = HorizontalGroup:new{ align = "center", HorizontalSpan:new{ width = S(4) }, words,
+            HorizontalSpan:new{ width = math.max(0, tw - words:getSize().w) }, buttons }
+    end
+    local function count(pack) return T(_("%1 stickers"), #pack.items) end
+    local listed = {}
+    for _i, p in ipairs(self.catalogue and self.catalogue.packs or {}) do
+        listed[p.slug] = true
+        local state = Stickers.packState(p)
+        if state == "same" then
+            row(p, count(p) .. " \u{00B7} " .. _("on this Kindle"), { { _("Remove"), function() self:removePack(p) end, id = "remove" } })
+        elseif state == "changed" then
+            row(p, count(p) .. " \u{00B7} " .. _("a newer one to download"), { { _("Update"), function() self:downloadPack(p) end, id = "download" },
+                { _("Remove"), function() self:removePack(p) end, id = "remove" } })
+        else
+            row(p, count(p), { { _("Download"), function() self:downloadPack(p) end, id = "download" } })
+        end
+    end
+    -- (packs on this Kindle that the list doesn't have, or the list couldn't be fetched: they can still be taken off)
+    for _i, p in ipairs(Stickers.installed().packs) do
+        if not listed[p.slug] then row(p, count(p) .. " \u{00B7} " .. _("on this Kindle"), { { _("Remove"), function() self:removePack(p) end, id = "remove" } }) end
+    end
+    if self.more_busy then
+        note(_("Looking for sticker packs…"))
+    elseif self.more_err then
+        note(Stickers.why(self.more_err))
+        list[#list + 1] = VerticalSpan:new{ width = S(8) }
+        list[#list + 1] = HorizontalGroup:new{ HorizontalSpan:new{ width = S(4) }, button(_("Try again"), function() self:openMore(true) end) }
+    elseif self.catalogue and #self.catalogue.packs == 0 and #self.more_rows == 0 then
+        note(_("No sticker packs to download yet."))
+    end
+end
+
+--- The list of packs to download, fetched (once while the window is open; `again`: once more).
+function Grid:openMore(again)
+    if self.more_busy or (self.catalogue and not again) then return end
+    self.more_busy, self.more_err = true, nil
+    self:rebuild()
+    local function done(list, err)
+        self.more_busy = nil
+        self.catalogue, self.more_err = list or self.catalogue, (not list) and (err == "unreachable" and "packs_unreachable" or err or "?") or nil
+        if not list then Log.warn("stickers: the packs to download:", tostring(err)) end
+        if UIManager:isWidgetShown(self) and self.tab == Grid.MORE then self:rebuild() end
+    end
+    require("gzreader_net").run(function()
+        UIManager:forceRePaint()
+        done(Stickers.fetchPacks(self:fetcher()))
+    end, { reason = "stickers" })
+end
+
+--- Pack `pack` downloaded (or brought up to date); the window goes to its tab.
+function Grid:downloadPack(pack)
+    require("gzreader_net").run(function()
+        local busy = InfoMessage:new{ text = T(_("Downloading %1…"), pack.name), timeout = 0 }
+        UIManager:show(busy)
+        UIManager:forceRePaint()
+        local ok, err = Stickers.install(self:fetcher(), pack)
+        UIManager:close(busy)
+        if not ok then
+            return UIManager:show(InfoMessage:new{ text = Stickers.why(err == "unreachable" and "packs_unreachable" or err), timeout = 5 })
+        end
+        self.all_tabs, self.tab, self.cat = nil, "gz-" .. pack.slug, nil
+        if G_reader_settings then G_reader_settings:saveSetting("gzreader_drawing_sticker_category", self.tab) end
+        self:rebuild()
+    end, { reason = "stickers" })
+end
+
+--- Pack `pack` taken off this Kindle (it can be downloaded again).
+function Grid:removePack(pack)
+    Stickers.remove(pack.slug)
+    self.all_tabs = nil
     self:rebuild()
 end
 
@@ -285,7 +432,8 @@ function Grid:onCloseWidget()
     self.bbs = nil
 end
 
---- The picker, on the pack (or Kid Pix category) last opened; the first pack the first time.
+--- The picker, on the pack (or Kid Pix category) last opened; the first pack
+--- the first time; with nothing to show yet, on "+ Packs" (the packs to download).
 function Grid.show(plugin, opts)
     opts = opts or {}
     local last = G_reader_settings and G_reader_settings:readSetting("gzreader_drawing_sticker_category")
@@ -300,10 +448,11 @@ function Grid.show(plugin, opts)
             if c.slug == last then grid.tab = Grid.KIDPIX; grid:showCategory(c) end
         end
     end
+    if grid.tab == Grid.MORE then grid:openMore() end
     -- (not known yet whether this Memos has Kid Pix stickers: asked now; its tab joins the window if it does)
     Stickers.probe(plugin, function(has)
         if has and UIManager:isWidgetShown(grid) then
-            grid.tabs = nil
+            grid.all_tabs = nil
             grid:rebuild()
         end
     end)

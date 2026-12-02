@@ -1,21 +1,24 @@
 #!/usr/bin/env python3
-"""GZreader's built-in sticker packs: draws each sticker as an SVG and writes the
-packs' list for the Kindle.
+"""GZreader's sticker packs: draws each sticker as an SVG and writes the packs
+as GZreader's site serves them, for Kindles to download (the Stickers window's
+"+ Packs" tab: gzreader_stickers.lua).
 
     python3 tools/gzreader/make_stickers.py
 
-writes plugins/gzreader.koplugin/stickers/<pack>/<n>.svg and
-plugins/gzreader.koplugin/gzreader_stickerpacks.lua (the packs, their names and
-sizes). All drawings are GZreader's own. KOReader draws SVGs with nanosvg:
+writes docs/stickers/index.json (the packs: names, tab colours, each sticker's
+id, name and size) and docs/stickers/files/<id>.svg, where <id> is the first
+16 hex digits of the file's SHA-256 (a Kindle keeps a file only when that
+matches). All drawings are GZreader's own. KOReader draws SVGs with nanosvg:
 shapes, paths and gradients only (no text, no filters, no <use>), so every
 sticker is made of those. Each has a white edge round it, as a die-cut sticker.
 """
+import hashlib
+import json
 import math
 import os
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-PLUGIN = os.path.join(ROOT, "plugins", "gzreader.koplugin")
-OUT = os.path.join(PLUGIN, "stickers")
+OUTS = [os.path.join(ROOT, "docs", "stickers")]
 
 INK = "#2b2140"
 EDGE = 9  # the white die-cut edge's width (each side: half of it)
@@ -507,18 +510,18 @@ def heart_plain():
 
 
 PACKS = [
-    ("whimsy", "Whimsy", [
+    ("whimsy", "Whimsy", ("#FFE6F0", "#FF5D9E"), [
         ("Rainbow", rainbow), ("Sun", sun), ("Cloud", cloud), ("Star", star_face), ("Heart", heart_face), ("Mushroom", mushroom),
         ("Cupcake", cupcake), ("Ice cream", ice_cream), ("Moon", moon), ("Daisy", daisy), ("Balloon", balloon), ("Cactus", cactus),
         ("Planet", planet), ("Snail", snail), ("Bee", bee), ("Strawberry", strawberry), ("Donut", donut), ("Teacup", teacup),
         ("Sparkles", sparkles), ("Cherries", cherries), ("Whale", whale),
     ]),
-    ("neon-dream", "Neon dream", [
+    ("neon-dream", "Neon dream", ("#F0E6FF", "#A65CFF"), [
         ("Glitter heart", neon_heart), ("Shooting star", shooting_star), ("Lightning", bolt), ("Smiley", smiley), ("Gem", gem),
         ("Neon rainbow", neon_rainbow), ("Planet", neon_planet), ("Mixtape", cassette), ("Roller skate", skate), ("Heart shades", shades),
         ("Palm sunset", palm_sunset), ("Starburst", starburst), ("Ice pop", ice_pop), ("Crown", crown), ("Disco ball", disco_ball),
     ]),
-    ("planner", "Planner", [
+    ("planner", "Planner", ("#FFF3D9", "#F29F1C"), [
         ("Done", check_badge), ("Gold star", gold_star), ("Arrow", arrow), ("Pin", pushpin), ("Paper clip", paperclip), ("Clock", clock),
         ("Alarm", alarm), ("Coffee", coffee), ("Gift", gift), ("Birthday", cake), ("Trip", plane), ("Letter", envelope), ("Idea", bulb),
         ("Flag", flag), ("Home", house), ("Date", calendar), ("Heart", heart_plain),
@@ -528,27 +531,39 @@ PACKS = [
 SIZE = 72  # a sticker's size on the page at 1x, in the drawing's units (as Kid Pix's are)
 
 
-def main():
-    lua = ["-- GZreader's built-in sticker packs: made by tools/gzreader/make_stickers.py (don't edit by hand).",
-           "-- Each: its folder under stickers/, its name, its stickers in order (<n>.svg from 0), each { name, w, h }.",
-           "return {"]
-    for slug, name, items in PACKS:
-        d = os.path.join(OUT, slug)
-        os.makedirs(d, exist_ok=True)
-        for f in os.listdir(d):
-            if f.endswith(".svg"):
-                os.remove(os.path.join(d, f))
+def build():
+    """The packs' list and their files: (index, { "<id>.svg": text })."""
+    packs, files = [], {}
+    for slug, name, (tint, edge), items in PACKS:
         defs = neon_defs() if slug == "neon-dream" else ""
-        lua.append('    { slug = "%s", name = "%s", items = {' % (slug, name))
-        for n, (iname, fn) in enumerate(items):
-            with open(os.path.join(d, "%d.svg" % n), "w") as fh:
-                fh.write(svg(fn(), defs=defs))
-            lua.append('        { name = "%s", w = %d, h = %d },' % (iname, SIZE, SIZE))
-        lua.append("    } },")
-    lua.append("}")
-    with open(os.path.join(PLUGIN, "gzreader_stickerpacks.lua"), "w") as fh:
-        fh.write("\n".join(lua) + "\n")
-    print("stickers:", ", ".join("%s %d" % (name, len(items)) for _s, name, items in PACKS))
+        listed = []
+        for iname, fn in items:
+            text = svg(fn(), defs=defs)
+            sid = hashlib.sha256(text.encode()).hexdigest()[:16]
+            files["%s.svg" % sid] = text
+            listed.append({"id": sid, "name": iname, "type": "svg", "w": SIZE, "h": SIZE})
+        packs.append({"slug": slug, "name": name, "tint": tint, "edge": edge, "items": listed})
+    return {"version": 1, "packs": packs}, files
+
+
+def write(out, index, files):
+    where = os.path.join(out, "files")
+    os.makedirs(where, exist_ok=True)
+    for f in os.listdir(where):
+        if f not in files:
+            os.remove(os.path.join(where, f))
+    for name, text in files.items():
+        with open(os.path.join(where, name), "w") as fh:
+            fh.write(text)
+    with open(os.path.join(out, "index.json"), "w") as fh:
+        fh.write(json.dumps(index, indent=1) + "\n")
+
+
+def main():
+    index, files = build()
+    for out in OUTS:
+        write(out, index, files)
+    print("stickers:", ", ".join("%s %d" % (p["name"], len(p["items"])) for p in index["packs"]))
 
 
 if __name__ == "__main__":
