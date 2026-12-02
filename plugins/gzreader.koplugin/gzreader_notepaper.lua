@@ -66,13 +66,14 @@ Notepaper.TABS = {
         -- (each ruling, then the same with a margin beside it)
         { label = _("Lines"), ids = { "blank", "ruled-narrow", "ruled-narrow-margin", "ruled-medium", "ruled-medium-margin",
             "ruled-medium-top", "ruled-medium-bottom", "ruled-wide", "ruled-wide-margin", "college", "legal",
-            "vertical", "vertical-margin" } },
+            "vertical", "vertical-margin", "two-column", "cornell" } },
         { label = _("Grids and dots"), ids = { "graph", "graph-large", "dots", "dots-top", "dots-bottom" } },
-        { label = _("Layouts"), ids = { "checklist", "checklist-small", "two-column", "cornell", "meeting", "storyboard", "music" } },
-        -- (the planning pages, in groups: gzreader_plannerpages.lua fills them; Layouts gets its notes pages)
+        { label = _("Layouts"), ids = { "meeting", "storyboard", "music" } },
+        -- (the planning pages, in groups: gzreader_plannerpages.lua fills them; Layouts gets its notes pages,
+        -- Lists its list pages after the checklists)
         { label = _("Goals") },
         { label = _("Reviews") },
-        { label = _("Lists") },
+        { label = _("Lists"), ids = { "checklist", "checklist-small" } },
     } },
     { id = "plan", label = _("Planners"), tint = { 0xE6, 0xEE, 0xFB }, edge = { 0x2E, 0x6B, 0xD6 }, groups = {
         { label = _("Day"), ids = { "daily" } },

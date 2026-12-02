@@ -19,6 +19,7 @@ return {
             { short = "The Catalog says Connect your book server until one is set up", text = "Before any book server is set up, the Catalog's card and search slip say Connect your book server (BookOrbit or Grimmory) instead of naming Grimmory; signed out of one, they name it: Sign in to BookOrbit or Sign in to Grimmory." },
             { short = "Stickers: Kid Pix only when your Memos has it", text = "The Stickers window shows its Kid Pix tab only when the Memos server you're signed in to has Kid Pix stickers (the Memos fork). With upstream Memos, or no Memos, the tab isn't there. GZreader asks the server once, in the background, when the window opens." },
             { short = "Stickers: packs are downloaded from the window's + Packs tab", text = "Sticker packs no longer come inside GZreader. The Stickers window has a + Packs tab that lists the packs to download over Wi-Fi (Whimsy, Neon dream, Planner), each with Download, and Remove or Update once it's on the device. Downloaded packs stay on the device and work without Wi-Fi. With no pack yet, the window opens on + Packs. A sticker file is kept only when its checksum matches the list's." },
+            { short = "Notes: checklists in Lists, Cornell and two columns in Lines", text = "In the Paper window, the two checklists open the Lists group (before the to-do and list pages), and Cornell and Two columns are in Lines with the other ruled papers. Layouts keeps meeting, storyboard, music and the notes pages." },
         },
     },
     {
