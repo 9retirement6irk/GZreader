@@ -14,7 +14,7 @@ Swipe left and right (or use the page keys) to turn between them. To change thei
 
 ![The Catalog's Books page](https://raw.githubusercontent.com/9retirement6irk/GZreader/main/docs/screenshots/catalog-books.png) ![A book's page](https://raw.githubusercontent.com/9retirement6irk/GZreader/main/docs/screenshots/download-confirm.png)
 
-Not signed in yet? Tap **Sign in to Grimmory** on the Books page.
+Not signed in yet? Tap **Connect your book server** on the Books page (once you've used one, it names it: **Sign in to Grimmory** or **Sign in to BookOrbit**).
 
 ## Browsing
 

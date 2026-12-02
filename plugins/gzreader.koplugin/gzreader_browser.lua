@@ -265,15 +265,25 @@ end
 
 --- The Grimmory card (last in the Books and Audiobooks pages' bookcase, as
 --- Plex's is on the Music page): who you are, or that you aren't signed in.
+--- Was a book server ever set up here (an address and a user kept, now signed out)?
+function Browser.knownServer(self)
+    local store = type(self) == "table" and self.plugin and self.plugin.store or {}
+    return store.server ~= nil and store.username ~= nil
+end
+
 function Browser:grimmoryItem(gz_id)
     local store = self.plugin and self.plugin.store or {}
+    local name = Browser.serverName(self)
     local sub
     if Browser.signedIn(self) then
         sub = T(_("%1 · %2"), store.username or "?", hostOf(store.server))
+    elseif Browser.knownServer(self) then
+        sub = _("signed out")
     else
-        sub = (store.server and store.username) and _("signed out") or _("not signed in")
+        -- (none set up yet: which server isn't known, so not named)
+        name, sub = _("Connect your book server"), _("BookOrbit or Grimmory")
     end
-    return { gz_id = gz_id, gz_kind = "section", gz_contents = "none", text = Browser.serverName(self), mandatory = sub,
+    return { gz_id = gz_id, gz_kind = "section", gz_contents = "none", text = name, mandatory = sub,
         callback = function() self:openGrimmory() end }
 end
 
@@ -283,7 +293,9 @@ function Browser:signedOutItems(section)
     local audio = section == "audiobooks"
     return {
         gz_root = true, gz_signed_out = true,
-        { gz_id = audio and "ab_search" or "search", gz_action = "search", text = _("Sign in to Grimmory to browse the catalog"),
+        { gz_id = audio and "ab_search" or "search", gz_action = "search",
+            text = Browser.knownServer(self) and T(_("Sign in to %1 to browse the catalog"), Browser.serverName(self))
+                or _("Connect your book server to browse the catalog"),
             callback = function() self:openGrimmory() end },
         Browser.grimmoryItem(self, audio and "ab_account" or "grimmory"),
         (not audio and require("gzreader_touch").player()) and { gz_id = "audiobooks", text = _("Audiobooks"), callback = function() self:openSection("audiobooks") end } or nil,
