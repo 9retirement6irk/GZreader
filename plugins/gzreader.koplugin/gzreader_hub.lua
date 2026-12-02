@@ -235,7 +235,7 @@ function Hub.report(plugin)
     local st = store(plugin)
     local Json = require("gzreader_json")
     local changed = {}
-    for _i, key in ipairs({ "name", "auto_update" }) do
+    for _i, key in ipairs({ "name", "auto_update", "backup_every" }) do
         if type(st.changed) == "table" and st.changed[key] then changed[#changed + 1] = key end
     end
     local paper, paper_changed = paperReport(plugin, st)
@@ -249,6 +249,7 @@ function Hub.report(plugin)
         state = Sync.report(plugin, st), game_stats = Sync.gameStats(plugin),
         name = Hub.name(plugin), model = ok and model or nil, version = require("gzreader_update").currentVersion(),
         battery = cap, charging = charging, auto_update = autoUpdate(), pubkey = Hub.publicKey(plugin), health = Hub.health(plugin),
+        backup_every = require("gzreader_hubbackup").every(),
         -- (how the hub's actions went: gzreader_hubactions.lua)
         actions_done = require("gzreader_hubactions").report(plugin),
         accounts = Json.list(Hub.accounts(plugin)), changed = Json.list(changed),
@@ -285,14 +286,15 @@ end
 --- checked, signed when `who` ({ id, token }: this device) is given (the token itself never travels), and its
 --- answer taken only when the hub signed it back. Returns the status and the answer (a table), or nil and why ("not_https", "certificate",
 --- "unreachable", "not_our_hub").
-function Hub.request(method, server, path, body, who)
+function Hub.request(method, server, path, body, who, timeout)
     local token = type(who) == "table" and who.token or nil
     if not Hub.secureServer(server) then
         Log.warn("hub: not sent: the hub's address isn't https://", host(server))
         return nil, "not_https"
     end
     local Api = require("gzreader_api")
-    local opts = { timeouts = { 10, 20 }, want_raw = true, headers = {}, expected = { [401] = true, [403] = true } }
+    -- (`timeout`: in all, for something big, a backup; else 20 s)
+    local opts = { timeouts = { math.min(timeout or 10, 60), timeout or 20 }, want_raw = true, headers = {}, expected = { [401] = true, [403] = true } }
     if server:match("^https://") then
         local create, why = require("gzreader_tls").create(Api.originOf(server):match("^https://([^:/]+)"))
         if not create then
@@ -549,6 +551,13 @@ function Hub.apply(plugin, answer, sent)
         end
         now_changed.auto_update = nil
     end
+    -- automatic backups: how often, both ways like the name; one made when the hub says the last is that old
+    local Backup = require("gzreader_hubbackup")
+    if Backup.EVERY[dev.backup_every] and not (now_changed.backup_every and (not was.backup_every or Backup.every() ~= sent.backup_every)) then
+        Backup.setEvery(plugin, dev.backup_every, true)
+        now_changed.backup_every = nil
+    end
+    if type(answer) == "table" and type(answer.backup) == "table" and Backup.due(answer.backup.ago) then Backup.soon(plugin) end
     st.changed = now_changed
     -- the daily paper: the hub took this device's, or sends its own
     if type(answer) == "table" and type(answer.state) == "table" then
@@ -1370,6 +1379,11 @@ function Hub.settingsItems(plugin)
             text = _("Send sign-ins to the hub"),
             help_text = _("Sends sign-ins this device already has (Books with BookOrbit, Notes, Photos, Recipes, House, Calendar, AI) to the hub, so your other devices pick them up. You tick which. They're sealed on this device with your key before they leave it: the hub keeps them but can't read them. Books with Grimmory can't be sent: this device doesn't keep that password."),
             sub_item_table_func = function() return Hub.sendItems(plugin) end,
+        },
+        {
+            text = _("Backups"),
+            help_text = _("Back this Kindle up to the hub (GZreader's settings and game progress, KOReader's settings, reading statistics, the vocabulary builder), now or every day or week, and take a backup of one of your Kindles onto this one."),
+            sub_item_table_func = function() return require("gzreader_hubbackup").settingsItems(plugin) end,
         },
         { text = _("About the hub"), keep_menu_open = true, callback = function() info(Hub.aboutText()) end, separator = true },
         {

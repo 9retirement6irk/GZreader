@@ -22106,6 +22106,63 @@ print("The device hub: joining with a code, checking in, the name and the update
             local mine_key, mine_person = Hub.vaultKey(plugin)
             check(type(hs.box) == "table" and hs.box.wrapped == box.wrapped and mine_key == vault_key and mine_person == me.id,
                 "a check-in's answer carries this device's sealed copy of its person's key; opened with its private key, it's the person's key")
+            -- backups: packed, sealed under the person's key, kept at the hub, taken back
+            do
+                local Backup = require("gzreader_hubbackup")
+                local UIM = require("ui/uimanager")
+                os.execute("mkdir -p '" .. WORK .. "/settings'")
+                local function put(path, text) local f = io.open(path, "wb"); f:write(text); f:close() end
+                local function get(path) local f = io.open(path, "rb"); if not f then return nil end; local t = f:read("*a"); f:close(); return t end
+                put(Backup.FILES.statistics(), "STATS-DB-ONE")
+                local keep_games, keep_memos, keep_feeds = plugin.store.games, plugin.store.memos, plugin.store.calendar_feeds
+                plugin.store.games = { backup_marker = { won = 7 } }
+                plugin.store.memos = { server = "https://memos.example.com", token = "MEMOS-SECRET-BACKUP" }
+                plugin.store.calendar_feeds = { { url = "https://cal.example.com/secret-link.ics", name = "Family" } }
+                local state = Backup.stateOf(plugin.store)
+                check(state.hub == nil and state.memos.token == nil and state.memos.server == "https://memos.example.com" and state.calendar_feeds == nil
+                    and state.games.backup_marker.won == 7 and plugin.store.hub and plugin.store.memos.token,
+                    "a backup's state: without the hub, sign-ins or calendar links (the Kindle's own left as they are)")
+                local bytes, names = Backup.pack(plugin)
+                local again = Backup.unpack(bytes)
+                check(again and again.parts.statistics == "STATS-DB-ONE" and names[1] == "state" and again.header.parts[1].name == "state"
+                    and not bytes:find("MEMOS-SECRET", 1, true), "packed and unpacked: the same parts")
+                local small, _small_names, small_left = Backup.pack(plugin, #again.parts.state + 2)
+                check(small and #small_left >= 1 and small_left[#small_left] == "statistics", "too big for the memory left: the statistics left out, and said")
+                check(Backup.unb64(Backup.b64("hello\0world\255")) == "hello\0world\255", "base64 both ways")
+                local made, note
+                Backup.make(plugin, "device", function(ok, n) made, note = ok, n end)
+                local page = portal(SERVER .. "/users/" .. me.id .. "?s=kindles")
+                check(made and note:find("backed up", 1, true) and page:find("data-backup=", 1, true) and not page:find("MEMOS-SECRET", 1, true),
+                    "Back up now: sent, on the person's page (" .. tostring(note) .. ")")
+                local listed
+                Backup.list(plugin, function(l) listed = l end)
+                check(listed and #listed == 1 and listed[1].mine == true and tonumber(listed[1].size) > 28, "the hub lists it for this person's Kindles")
+                -- changed since; then taken back: the backup's state and statistics, this Kindle's sign-ins and hub kept
+                plugin.store.games = { backup_marker = { won = 99 } }
+                plugin.store.memos.token = "MEMOS-NEWER-TOKEN"
+                put(Backup.FILES.statistics(), "STATS-DB-TWO")
+                local real_restart, restarted = UIM.restartKOReader, false
+                UIM.restartKOReader = function() restarted = true end
+                local real_in = UIM.scheduleIn
+                UIM.scheduleIn = function(_s, _n, fn) fn() end
+                local took, why
+                Backup.take(plugin, listed[1].id, function(ok, w) took, why = ok, w end)
+                UIM.scheduleIn, UIM.restartKOReader = real_in, real_restart
+                check(took and plugin.store.games.backup_marker.won == 7 and plugin.store.memos.token == "MEMOS-NEWER-TOKEN" and plugin.store.hub == hs
+                    and plugin.store.calendar_feeds[1].name == "Family" and get(Backup.FILES.statistics()) == "STATS-DB-ONE"
+                    and get(Backup.FILES.statistics() .. ".before-backup") == "STATS-DB-TWO" and restarted,
+                    "taken back: its game progress and statistics; this Kindle's sign-ins, hub and calendar links stay; GZreader restarts " .. tostring(why))
+                -- how often: both ways, and due when the hub says so
+                Backup.setEvery(plugin, "week")
+                check(Hub.report(plugin).backup_every == "week" and has(Hub.report(plugin).changed, "backup_every"), "how often, set here: sent, as changed here")
+                checkIn()
+                check(hubSays and not has(Hub.report(plugin).changed, "backup_every") and Backup.due(nil, "week") and not Backup.due(3600, "week")
+                    and Backup.due(7 * 86400 - 1800, "week") and not Backup.due(nil, "off"), "…taken by the hub; due with none yet, or a week (less an hour) since")
+                Backup.setEvery(plugin, "off")
+                checkIn()
+                plugin.store.games, plugin.store.memos, plugin.store.calendar_feeds = keep_games, keep_memos, keep_feeds
+                os.remove(Backup.FILES.statistics()); os.remove(Backup.FILES.statistics() .. ".before-backup")
+            end
             local f0 = hs.feeds_rev
             check(f0 == 1 and hs.feeds_seen, "the first check-in with the key brought this device's own feeds to the hub, which had none")
             plugin.store.daily = { enabled = true, off = {}, on = {}, feeds = { { url = FEED, name = "Town Crier" } } }

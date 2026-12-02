@@ -33,6 +33,9 @@ class Config:
         # (only for tests and a provider on the same private network)
         self.oidc_insecure = flag(env, "HUB_OIDC_INSECURE", False)
         self.session_days = int(env.get("HUB_SESSION_DAYS", "30"))
+        # (Kindle backups, gzhub/backups.py: how many each Kindle keeps, and the largest one taken, in MB)
+        self.backups_keep = max(1, int(env.get("HUB_BACKUPS_KEEP", "5") or 5))
+        self.backup_max_mb = max(1, int(env.get("HUB_BACKUP_MAX_MB", "64") or 64))
         # (how long the activity log keeps a line)
         self.activity_days = max(7, int(env.get("HUB_ACTIVITY_DAYS", "365") or 365))
         # (what the household calls its hub: the top of every page, "The Anderson library", say)
@@ -44,6 +47,10 @@ class Config:
     @property
     def oidc(self):
         return bool(self.oidc_issuer and self.oidc_client_id)
+
+    @property
+    def backups_dir(self):
+        return os.path.join(self.data_dir, "backups")
 
     @property
     def db_path(self):

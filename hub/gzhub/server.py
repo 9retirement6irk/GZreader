@@ -31,7 +31,7 @@ from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
-from . import auth, games, pages, paper
+from . import auth, backups, games, pages, paper
 from .config import Config
 from .db import Database
 
@@ -46,7 +46,9 @@ ACTIONS = {
     "update": ("Install update", "install an update"),
     "restart": ("Restart GZreader", "restart GZreader"),
     "signins": ("Take sign-ins again", "take its sign-ins from the hub again"),
+    "backup": ("Back up now", "back up to the hub"),
 }
+BACKUP_EVERY = {"off": "Off", "day": "Every day", "week": "Every week"}
 MAX_BODY = 1024 * 1024   # (a check-in can carry a person's game board)
 STATE_KEY = re.compile(r"[a-z0-9_.-]{1,40}")
 STATE_LIMIT = 384 * 1024  # bytes of one shared document, as JSON
@@ -150,6 +152,7 @@ class Hub:
         self.logins = auth.Attempts(limit=5, wait=60)
         self.codes = auth.Attempts(limit=10, wait=60)
         self.games = games.Games(self.db)
+        self.backups = backups.Backups(self.db, self.config)
         paper.scrub(self.db)
         self.log = lambda line: print(line, file=sys.stderr, flush=True)
         self.noisy, self.noisy_lock = [], threading.Lock()
@@ -242,7 +245,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length") or 0)
         except ValueError:
             length = 0
-        if length < 0 or length > MAX_BODY:
+        if length < 0 or length > getattr(self, "body_limit", MAX_BODY):
             self.close_connection = True  # (not read: nothing more on this connection)
             return None
         self.raw_body = self.rfile.read(length) if length else b""
@@ -334,7 +337,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             path = path[len(config.prefix):] or "/"
         self.route = path
         self.query = {k: v[0] for k, v in parse_qs(parsed.query).items()}
-        self.signed, self.raw_body = None, b""  # (a connection kept open carries several requests: nothing from the one before)
+        self.signed, self.raw_body, self.body_limit = None, b"", MAX_BODY  # (a connection kept open carries several requests: nothing from the one before)
         try:
             self.dispatch(path)
         except (BrokenPipeError, ConnectionResetError):
@@ -417,9 +420,12 @@ class RequestHandler(BaseHTTPRequestHandler):
                           user["id"], owner["id"])
                 return self.reply(200, pages.added(self.hub.config, user, session["csrf"], code, CODE_MINUTES,
                                                    None if owner["id"] == user["id"] else pages.person_name(owner)))
-            match = re.fullmatch(r"/devices/(\d+)/(rename|auto-update|remove|move|do|cancel)", path)
+            match = re.fullmatch(r"/devices/(\d+)/(rename|auto-update|remove|move|do|cancel|backup-every)", path)
             if match:
                 return self.device_action(user, session, int(match.group(1)), match.group(2), data)
+            match = re.fullmatch(r"/backups/(\d+)/delete", path)
+            if match:
+                return self.backup_delete(user, session, int(match.group(1)))
             match = re.fullmatch(r"/paper/(\d+)/(save)", path)
             if match:
                 return self.paper_action(user, session, int(match.group(1)), match.group(2), data)
@@ -573,14 +579,15 @@ class RequestHandler(BaseHTTPRequestHandler):
             for dev in devices:
                 if dev["user_id"] == person["id"]:
                     key = db.device_key(dev["id"])
+                    last = self.hub.backups.last_of_device(dev["id"])
                     theirs.append(dict(dev, key="good" if key and key["wrapped"] else "wait" if key else "none",
-                                       actions=[dict(row) for row in db.actions(dev["id"])]))
+                                       actions=[dict(row) for row in db.actions(dev["id"])], last_backup=dict(last) if last else None))
             kept = {}
             if user["is_admin"]:
                 for item in db.vault_items(person["id"]):
                     if item["service"] in cats:
                         kept.setdefault(cats[item["service"]], item["label"])
-            entries.append({"person": person, "devices": theirs, "kept": kept,
+            entries.append({"person": person, "devices": theirs, "kept": kept, "backups": [dict(row) for row in self.hub.backups.of_person(person["id"])],
                             "paper": self.paper_of(person["id"]) + (db.paper_feeds(person["id"])[1], )})
         page = pages.users_page(self.hub.config, user, session["csrf"], entries, view, section, notice, error)
         return self.reply(status, page, scripted=bool(user["is_admin"]))
@@ -652,6 +659,7 @@ class RequestHandler(BaseHTTPRequestHandler):
         elif action == "remove":
             self.note("person_removed", "%s removed %s, with their Kindles." % (self.who(user), self.who(person)), user["id"], person_id)
             db.remove_user(person_id)
+            self.hub.backups.forget_person(person_id)
             self.hub.log("people: a person was removed, with their devices")
             return self.redirect("/")
         return self.redirect("/users/%d?s=account" % person_id)
@@ -758,6 +766,15 @@ class RequestHandler(BaseHTTPRequestHandler):
             answer["feeds_rev"] = feeds_rev
             return answer
 
+    def backup_delete(self, user, session, backup_id):
+        b = self.hub.backups
+        row = b.get(backup_id)
+        if not row or not (user["is_admin"] or row["user_id"] == user["id"]):
+            return self.reply(404, pages.message(self.hub.config, "Not found", "There's no such backup.", user, session["csrf"]))
+        b.remove(backup_id)
+        self.note("backup_deleted", "%s deleted a backup of \"%s\" from %s." % (self.who(user), row["device_name"], pages.stamp(row["made_at"])), user["id"], row["user_id"])
+        return self.redirect("/users/%d?s=kindles" % row["user_id"])
+
     def device_action(self, user, session, device_id, action, data):
         db = self.hub.db
         dev = db.device(device_id)
@@ -772,6 +789,9 @@ class RequestHandler(BaseHTTPRequestHandler):
             on = data.get("on") == "1"
             db.update_device(device_id, auto_update=1 if on else 0)
             self.note("device_auto_update", "%s turned automatic updates %s on \"%s\"." % (self.who(user), "on" if on else "off", dev["name"]), user["id"], dev["user_id"], device_id)
+        elif action == "backup-every" and data.get("every") in BACKUP_EVERY:
+            db.update_device(device_id, backup_every=data["every"])
+            self.note("backup_every", "%s set backups of \"%s\" to %s." % (self.who(user), dev["name"], BACKUP_EVERY[data["every"]].lower()), user["id"], dev["user_id"], device_id)
         elif action == "do" and data.get("action") in ACTIONS:
             _id, new = db.ask_action(device_id, data["action"], user["id"])
             if new:
@@ -912,7 +932,12 @@ class RequestHandler(BaseHTTPRequestHandler):
             dev = self.bearer_device(path)
             if not dev:
                 return self.json(401, {"error": "unknown_device"})
+            if path.startswith("/api/v1/backups"):
+                return self.api_backups(dev, path, True, {})
             return self.api_games(dev, path, True, {})
+        if path == "/api/v1/backups":
+            # (a backup is bigger than anything else a device sends: base64 of up to HUB_BACKUP_MAX_MB, sealed)
+            self.body_limit = self.hub.config.backup_max_mb * 1024 * 1024 * 4 // 3 + 64 * 1024
         data = self.body_json()
         if data is None:
             return self.json(400, {"error": "bad_request"})
@@ -925,11 +950,47 @@ class RequestHandler(BaseHTTPRequestHandler):
             return self.api_checkin(dev, data)
         if path == "/api/v1/vault/item":
             return self.api_vault_item(dev, data)
+        if path.startswith("/api/v1/backups"):
+            return self.api_backups(dev, path, False, data)
         if path == "/api/v1/leave":
             self.note("device_left", "The Kindle \"%s\" left the hub (%s's)." % (dev["name"], self.who(dev["user_id"])), None, dev["user_id"], dev["id"])
             self.hub.db.remove_device(dev["id"])
             return self.json(200, {})
         return self.api_games(dev, path, False, data)
+
+    def api_backups(self, dev, path, get, data):
+        """A Kindle's backups (gzhub/backups.py): sending one (only a Kindle holding its person's key can seal one), the
+        list of its person's (from any of their Kindles), fetching one to take, and saying it was taken."""
+        b, db = self.hub.backups, self.hub.db
+        if path == "/api/v1/backups":
+            if get:
+                return self.json(200, {"backups": [{"id": row["id"], "device": row["device_name"], "model": row["model"], "version": row["version"],
+                                                    "kind": row["kind"], "ago": max(0, int(time.time()) - row["made_at"]), "size": row["size"],
+                                                    "what": json.loads(row["what"] or "[]"), "mine": row["device_id"] == dev["id"]}
+                                                   for row in b.of_person(dev["user_id"])]})
+            key = db.device_key(dev["id"])
+            if not (key and key["wrapped"]):
+                return self.json(409, {"error": "no_key"})
+            row, why = b.add(dev, data.get("sealed"), data.get("kind"), data.get("what"))
+            if not row:
+                return self.json(413 if why == "too_big" else 400, {"error": why})
+            self.note("backup_made", "The Kindle \"%s\" backed up to the hub%s (%s)." % (
+                dev["name"], {"auto": " by itself", "asked": " as asked"}.get(row["kind"], ""), pages.size_text(row["size"])), None, dev["user_id"], dev["id"])
+            return self.json(200, {"id": row["id"], "size": row["size"]})
+        match = re.fullmatch(r"/api/v1/backups/(\d+)(/taken)?", path)
+        row = b.get(int(match.group(1))) if match else None
+        if not row or row["user_id"] != dev["user_id"]:
+            return self.json(404, {"error": "not_found"})
+        if get and not match.group(2):
+            sealed = b.read(row["id"])
+            if sealed is None:
+                return self.json(404, {"error": "not_found"})
+            return self.json(200, {"id": row["id"], "sealed": sealed, "device": row["device_name"], "model": row["model"], "what": json.loads(row["what"] or "[]")})
+        if not get and match.group(2):
+            self.note("backup_taken", "The Kindle \"%s\" took the backup of \"%s\" from %s." % (dev["name"], row["device_name"], pages.stamp(row["made_at"])),
+                      None, dev["user_id"], dev["id"])
+            return self.json(200, {})
+        return self.json(404, {"error": "not_found"})
 
     def api_games(self, dev, path, get, data):
         """The game server's part of the device API (gzhub/games.py). A device acts for its person, or for a guest
@@ -1142,11 +1203,16 @@ class RequestHandler(BaseHTTPRequestHandler):
             fields["name"] = clean_name(data["name"])
         if "auto_update" in changed and isinstance(data.get("auto_update"), bool):
             fields["auto_update"] = 1 if data["auto_update"] else 0
+        if "backup_every" in changed and data.get("backup_every") in BACKUP_EVERY:
+            fields["backup_every"] = data["backup_every"]
         self.hub.db.update_device(dev["id"], **fields)
         if is_pubkey(data.get("pubkey")):
             self.hub.db.set_device_pubkey(dev["id"], data["pubkey"])
         dev = self.hub.db.device(dev["id"])
-        answer = {"device": {"id": dev["id"], "name": dev["name"], "auto_update": bool(dev["auto_update"])},
+        last = self.hub.backups.last_of_device(dev["id"])
+        answer = {"device": {"id": dev["id"], "name": dev["name"], "auto_update": bool(dev["auto_update"]), "backup_every": dev["backup_every"]},
+                  # (how long ago this Kindle's last backup was made, by the hub's clock: when the next is due)
+                  "backup": {"ago": max(0, int(time.time()) - last["made_at"]) if last else None},
                   "vault": self.vault_summary(dev), "time": int(time.time())}
         asked = self.hub.db.send_actions(dev["id"])
         if asked:

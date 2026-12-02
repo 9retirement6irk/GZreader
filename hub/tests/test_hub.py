@@ -388,7 +388,7 @@ class Devices(HubCase):
             "accounts": [{"service": "books", "server": "BookOrbit", "user": "will", "host": "books.example.com", "token": "SECRET-TOKEN"},
                          {"service": "photos", "host": "photos.example.com"}]}, token)
         self.assertEqual(status, 200)
-        self.assertEqual(got["device"], {"id": row["id"], "name": "Kitchen Kindle", "auto_update": False})
+        self.assertEqual(got["device"], {"id": row["id"], "name": "Kitchen Kindle", "auto_update": False, "backup_every": "off"})
         self.assertAlmostEqual(got["time"], time.time(), delta=5)
         _s, text, _h = self.web.get("/")
         for want in ("just now", "GZreader 2026.11.27", "<em>64% · charging</em>", "Books: BookOrbit · will · books.example.com", "Photos: photos.example.com"):
@@ -501,16 +501,16 @@ class Devices(HubCase):
         self.web.post("/devices/%d/rename" % dev_id, {"csrf": self.web.csrf(), "name": "  Nook by the\nbed "})
         self.web.post("/devices/%d/auto-update" % dev_id, {"csrf": self.web.csrf(), "on": "1"})
         _s, got = kindle.api("/api/v1/checkin", {"name": "Kitchen Kindle", "auto_update": False}, token)
-        self.assertEqual(got["device"], {"id": dev_id, "name": "Nook by the bed", "auto_update": True})
+        self.assertEqual(got["device"], {"id": dev_id, "name": "Nook by the bed", "auto_update": True, "backup_every": "off"})
         text = self.web.get("/")[1]
         self.assertIn("Nook by the bed", text)
         self.assertIn("Automatic updates: <strong>on</strong>", text)
         self.assertIn("Turn automatic updates off", text)
         # from the device to the portal: only what it says it changed
         _s, got = kindle.api("/api/v1/checkin", {"name": "Will's Kindle", "auto_update": False, "changed": ["name"]}, token)
-        self.assertEqual(got["device"], {"id": dev_id, "name": "Will's Kindle", "auto_update": True})
+        self.assertEqual(got["device"], {"id": dev_id, "name": "Will's Kindle", "auto_update": True, "backup_every": "off"})
         _s, got = kindle.api("/api/v1/checkin", {"name": "ignored", "auto_update": False, "changed": ["auto_update"]}, token)
-        self.assertEqual(got["device"], {"id": dev_id, "name": "Will's Kindle", "auto_update": False})
+        self.assertEqual(got["device"], {"id": dev_id, "name": "Will's Kindle", "auto_update": False, "backup_every": "off"})
         self.assertIn("Will&#x27;s Kindle", self.web.get("/")[1])
         # an empty name is not a name
         self.web.post("/devices/%d/rename" % dev_id, {"csrf": self.web.csrf(), "name": "   "})
@@ -696,6 +696,124 @@ class ActivityLog(HubCase):
         self.web.post("/login", {"username": "will", "password": "a long password"}, headers={"X-Forwarded-For": "198.51.100.7, 203.0.113.9"})
         row = [r for r in db.activity() if r["kind"] == "signin"][0]
         self.assertEqual(row["origin"], "203.0.113.9")  # (the last hop: the one the proxy added)
+
+
+class KindleBackups(HubCase):
+    """A Kindle's backups: only a Kindle holding its person's key sends one; kept as a file the hub can't open; the
+    last few of each Kindle; listed and taken by the person's Kindles; deleted from the page; the schedule both ways."""
+    env = {"HUB_BACKUPS_KEEP": "2", "HUB_BACKUP_MAX_MB": "1"}
+
+    def setUp(self):
+        super().setUp()
+        self.make_admin()
+        _s, got = self.enrol(name="Will's Scribe", pubkey="04" + "11" * 64)
+        self.token, self.dev = got["token"], got["device"]["id"]
+        self.kindle = Client(self.port)
+
+    def send(self, blob=b"x" * 200, token=None, **more):
+        data = {"sealed": base64.b64encode(blob).decode(), "kind": "auto", "what": ["state", "statistics", "BAD WORD"]}
+        data.update(more)
+        return self.kindle.api("/api/v1/backups", data, token or self.token)
+
+    def give_key(self, dev):
+        self.hub.db.hand_device_key(dev, "04" + "11" * 64, "04" + "22" * 64, "ef" * 60)
+
+    def test_kept_listed_taken_deleted(self):
+        self.assertEqual(self.send(), (409, {"error": "no_key"}))  # (no key yet: it couldn't have sealed one)
+        self.give_key(self.dev)
+        status, got = self.send(b"sealed-bytes-1" * 10)
+        self.assertEqual(status, 200)
+        first = got["id"]
+        row = self.hub.backups.get(first)
+        with open(self.hub.backups.path(row["user_id"], first), "rb") as handle:
+            self.assertEqual(handle.read(), b"sealed-bytes-1" * 10)
+        self.assertEqual((row["kind"], json.loads(row["what"]), row["device_name"]), ("auto", ["state", "statistics"], "Will's Scribe"))
+        self.assertEqual(os.stat(self.hub.backups.path(row["user_id"], first)).st_mode & 0o777, 0o600)
+        # the last two of this Kindle are kept
+        second = self.send(b"two" * 20)[1]["id"]
+        third = self.send(b"three" * 20)[1]["id"]
+        self.assertIsNone(self.hub.backups.get(first))
+        self.assertFalse(os.path.exists(self.hub.backups.path(row["user_id"], first)))
+        # listed for the person's Kindles; taken by another of theirs; and its last one's age in a check-in
+        _s, other = self.enrol(name="Hall Kindle")
+        status, text, _h = self.kindle.request("GET", "/api/v1/backups", headers={"Authorization": "Bearer " + other["token"]})
+        listed = json.loads(text)["backups"]
+        self.assertEqual([(b["id"], b["device"], b["mine"]) for b in listed], [(third, "Will's Scribe", False), (second, "Will's Scribe", False)])
+        status, text, _h = self.kindle.request("GET", "/api/v1/backups/%d" % third, headers={"Authorization": "Bearer " + other["token"]})
+        self.assertEqual(base64.b64decode(json.loads(text)["sealed"]), b"three" * 20)
+        self.assertEqual(self.kindle.api("/api/v1/backups/%d/taken" % third, {"taken": True}, other["token"])[0], 200)
+        _s, answer = self.kindle.api("/api/v1/checkin", {"battery": 50}, self.token)
+        self.assertLess(answer["backup"]["ago"], 5)
+        self.assertIsNone(self.kindle.api("/api/v1/checkin", {"battery": 50}, other["token"])[1]["backup"]["ago"])
+        # someone else's: not found
+        csrf = self.web.csrf()
+        self.web.post("/people/add", {"csrf": csrf, "username": "maya", "password": "maya's long password"})
+        maya = Client(self.port)
+        maya.post("/login", {"username": "maya", "password": "maya's long password"})
+        code = re.search(r'class="code">([A-Z0-9-]+)<', maya.post("/devices/add", {"csrf": maya.csrf()})[1]).group(1)
+        theirs = self.enrol(code)[1]
+        status, _t, _h = self.kindle.request("GET", "/api/v1/backups/%d" % third, headers={"Authorization": "Bearer " + theirs["token"]})
+        self.assertEqual(status, 404)
+        self.assertEqual(maya.post("/backups/%d/delete" % third, {"csrf": maya.csrf()})[0], 404)
+        # on the page; deleted from it
+        text = html.unescape(self.web.get("/users/%d?s=kindles" % self.hub.db.user_by_name("will")["id"])[1])
+        self.assertIn('data-backup="%d"' % third, text)
+        self.assertIn("GZreader's settings and game progress, reading statistics", text)
+        self.web.post("/backups/%d/delete" % third, {"csrf": self.web.csrf()})
+        self.assertIsNone(self.hub.backups.get(third))
+        said = [r["text"] for r in self.hub.db.activity()]
+        self.assertIn('The Kindle "Will\'s Scribe" backed up to the hub by itself (200 B).'.replace("200 B", self.size(b"sealed-bytes-1" * 10)), said)
+        self.assertTrue(any(line.startswith('The Kindle "Hall Kindle" took the backup of "Will\'s Scribe"') for line in said))
+        self.assertTrue(any(line.startswith('will deleted a backup of "Will\'s Scribe"') for line in said))
+
+    def size(self, blob):
+        return pages.size_text(len(blob))
+
+    def test_refusals_and_a_removed_kindles_backups(self):
+        self.give_key(self.dev)
+        self.assertEqual(self.send(b"tiny"), (400, {"error": "bad_request"}))
+        self.assertEqual(self.kindle.api("/api/v1/backups", {"sealed": "not base64!"}, self.token), (400, {"error": "bad_request"}))
+        status, _got = self.send(b"y" * (1024 * 1024 + 10))
+        self.assertIn(status, (400, 413))  # (over HUB_BACKUP_MAX_MB: refused, by its size or the body's)
+        self.assertEqual(self.hub.backups.of_device(self.dev), [])
+        kept = self.send(b"z" * 300)[1]["id"]
+        # the Kindle removed: its backups stay, for a new Kindle of theirs
+        self.web.post("/devices/%d/remove" % self.dev, {"csrf": self.web.csrf()})
+        row = self.hub.backups.get(kept)
+        self.assertEqual((row["device_id"], row["device_name"]), (None, "Will's Scribe"))
+        # the person removed: theirs go, files too
+        csrf = self.web.csrf()
+        self.web.post("/people/add", {"csrf": csrf, "username": "maya", "password": "maya's long password"})
+        maya_id = self.hub.db.user_by_name("maya")["id"]
+        code = re.search(r'class="code">([A-Z0-9-]+)<', self.web.post("/devices/add", {"csrf": csrf, "person": str(maya_id)})[1]).group(1)
+        theirs = self.enrol(code, pubkey="04" + "11" * 64)[1]
+        self.give_key(theirs["device"]["id"])
+        sent = self.send(b"m" * 300, token=theirs["token"])
+        self.assertEqual(sent[0], 200, sent)
+        mine = sent[1]["id"]
+        where = self.hub.backups.path(maya_id, mine)
+        self.assertTrue(os.path.exists(where))
+        self.web.post("/people/%d/remove" % maya_id, {"csrf": self.web.csrf()})
+        self.assertFalse(os.path.exists(where))
+        self.assertIsNone(self.hub.backups.get(mine))
+
+    def test_how_often_both_ways(self):
+        csrf = self.web.csrf()
+        self.web.post("/devices/%d/backup-every" % self.dev, {"csrf": csrf, "every": "week"})
+        self.web.post("/devices/%d/backup-every" % self.dev, {"csrf": csrf, "every": "hourly"})  # (not one: nothing)
+        _s, answer = self.kindle.api("/api/v1/checkin", {"battery": 50}, self.token)
+        self.assertEqual(answer["device"]["backup_every"], "week")
+        _s, answer = self.kindle.api("/api/v1/checkin", {"backup_every": "day", "changed": ["backup_every"]}, self.token)
+        self.assertEqual(answer["device"]["backup_every"], "day")
+        _s, answer = self.kindle.api("/api/v1/checkin", {"backup_every": "off"}, self.token)  # (not changed there: the hub's stands)
+        self.assertEqual(answer["device"]["backup_every"], "day")
+        text = html.unescape(self.web.get("/users/%d?s=kindles" % self.hub.db.user_by_name("will")["id"])[1])
+        self.assertIn('<option value="day" selected>Every day</option>', text)
+        self.assertIn("none yet", text)
+        # Back up now: an action like the others
+        self.web.post("/devices/%d/do" % self.dev, {"csrf": self.web.csrf(), "action": "backup"})
+        _s, answer = self.kindle.api("/api/v1/checkin", {"battery": 50}, self.token)
+        self.assertEqual([a["action"] for a in answer["actions"]], ["backup"])
 
 
 class FamilyManager(HubCase):

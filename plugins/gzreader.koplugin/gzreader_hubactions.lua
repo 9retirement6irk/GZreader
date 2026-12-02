@@ -1,6 +1,6 @@
 --[[--
 Actions from the device hub: what a person asked a Kindle to do from the hub's page ("Install update", "Restart
-GZreader", "Take sign-ins again"). The hub hands them over in a check-in's answer (`actions`: { {id, action} }); each is
+GZreader", "Take sign-ins again", "Back up now": gzreader_hubbackup.lua). The hub hands them over in a check-in's answer (`actions`: { {id, action} }); each is
 done once, and how it went goes back in the next check-in (`actions_done`: { {id, ok, note} }), which the hub shows on
 the Kindle's card and in its activity log.
 
@@ -13,7 +13,7 @@ local UIManager = require("ui/uimanager")
 local Log = require("gzreader_log")
 
 local HA = {
-    KNOWN = { update = true, restart = true, signins = true },
+    KNOWN = { update = true, restart = true, signins = true, backup = true },
     WAIT = 60,          -- seconds between looks while an action waits for Home
     REPORT_AFTER = 15,  -- seconds after an action is done, a check-in to say so
     KEEP_SEEN = 30,     -- action ids remembered (none is done twice)
@@ -95,6 +95,10 @@ function DO.signins(plugin, id)
         local failed = type(result) == "table" and type(result.failed) == "table" and #result.failed or 0
         HA.finish(plugin, id, ok and failed == 0, ok and (failed > 0 and (failed .. " didn't work") or "taken") or tostring(why or "didn't work"))
     end)
+end
+
+function DO.backup(plugin, id)
+    require("gzreader_hubbackup").make(plugin, "asked", function(ok, note) HA.finish(plugin, id, ok, note) end)
 end
 
 --- A check-in's answer: do what's new in it. Returns how many were started.

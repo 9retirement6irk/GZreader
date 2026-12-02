@@ -90,6 +90,17 @@ Under each Kindle's card, **Ask it to**: **Install update**, **Restart GZreader*
 - The card lists the last few actions: waiting for its next check-in (with **Take back**), sent to it, done (with what the Kindle said, "already up to date (2026.11.30)", say), or didn't work. Each is in the Activity log too.
 - Pressing a button twice asks once.
 
+## Backups of each Kindle
+
+A Kindle can back itself up to the hub: **GZreader's settings and game progress, KOReader's settings, your reading statistics and the vocabulary builder**. Not your notes, drawings or highlights (Memos, the drawing service and BookOrbit or Grimmory keep those), and not the Kindle's sign-ins or its place on the hub.
+
+- **How often:** on the Kindle's card, **Back up to the hub**: Off, Every day or Every week (or on the Kindle: Settings → Accounts and services → Device hub → Backups). It's made after a check-in once the last one is that old, and only when no book is open.
+- **Now:** **Back up now** under the card (done after its next check-in), or **Back up now** on the Kindle.
+- **Sealed:** it's sealed on the Kindle with that person's key before it leaves, like their sign-ins: the hub keeps it but can't open it, and only that person's Kindles can take it. So a Kindle needs its key (unlock the padlock once) before it can back up.
+- **Taking one:** on a Kindle, Device hub → Backups → **Take a backup…**, pick one of your Kindles' backups. GZreader's settings and game progress, the reading statistics and the vocabulary builder are replaced by the backup's; KOReader's settings too when it's the same model (from another model only GZreader's own, so the screen and light stay this Kindle's). The Kindle keeps its own sign-ins and its place on the hub, and GZreader restarts. The replaced statistics are kept beside the new ones (`statistics.sqlite3.before-backup`).
+- **Kept:** the last 5 of each Kindle (`HUB_BACKUPS_KEEP`), also after the Kindle is removed (so a new one can take its backup), until you delete them under the person's Kindles. They go when the person is removed. Backups are files in the hub's `/data/backups`.
+- **Size:** a backup bigger than the Kindle's free memory allows leaves the reading statistics out and says so. The hub takes up to 64 MB (`HUB_BACKUP_MAX_MB`).
+
 ## Activity: what happened on the hub
 
 The **Activity** tab lists what happened, newest first: sign-ins (and failed ones), people added, renamed or removed, passwords set, Kindles joining, leaving, renamed or moved, keys handed to Kindles, and sign-ins saved or removed at the hub or sent from a Kindle. Lines worth a look (a failed sign-in, a Kindle joining, a key handed over, someone made a manager) are marked in red.
@@ -151,5 +162,6 @@ People on the same hub can play [Bingo, Mancala and Word Tiles](Game-Board#playi
 - Sign-ins and your own feeds, only locked: the hub can't open them.
 - Each person's game board and paper settings, and the games people are playing together.
 - The activity log (a year of it).
+- Each Kindle's last few backups, sealed (in `/data/backups`).
 
 Back up the `/data` folder.
