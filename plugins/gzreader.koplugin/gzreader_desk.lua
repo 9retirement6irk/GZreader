@@ -591,7 +591,7 @@ function Desk.layout(ids, w, h, s)
     for _i, id in ipairs({ "quick", "draw", "journal" }) do if has[id] then rows.tray[#rows.tray + 1] = { id, 1 } end end
     -- (the clock and the battery stand at the tray's right)
     if has.clock then rows.tray[#rows.tray + 1] = { "clock", 0.8 } end
-    if has.battery then rows.tray[#rows.tray + 1] = { "battery", 0.6 } end
+    if has.battery then rows.tray[#rows.tray + 1] = { "battery", 1.1 } end
     for _i, id in ipairs({ "note1", "note2", "note3" }) do if has[id] then rows.notes[#rows.notes + 1] = { id, 1 } end end
     if has.allnotes then rows.notes[#rows.notes + 1] = { "allnotes", 1 } end
     if has.calendar then rows.notes[#rows.notes + 1] = { "calendar", 1.05 } end
@@ -867,9 +867,8 @@ function Page:paintClock(bb, x, y, w, h, _t)
     local gs = rawget(_G, "G_reader_settings")
     local text = Desk.timeText(os.time(), gs and gs:isTrue("twelve_hour_clock"))
     local hour, minute, half = Desk.flipCards(text)
-    local foot = math.max(S(4), math.floor(h * 0.07))
+    local ch, foot = Desk.clockCase(w, h)
     local cw = w - S(6)
-    local ch = math.max(S(30), math.min(h - foot - S(6), math.floor(cw * 0.56)))
     local cx, cy = x + math.floor((w - cw) / 2), y + math.floor((h - ch - foot) / 2)
     local r = math.max(S(4), math.floor(ch * 0.16))
     for _i, fx in ipairs({ cx + math.floor(cw * 0.1), cx + cw - math.floor(cw * 0.1) - S(14) }) do
@@ -932,10 +931,15 @@ function Page:paintBattery(bb, x, y, w, h, _t)
     local level, charging = Desk.battery()
     local nub = math.max(S(4), math.floor(w * 0.05))
     local lead = charging and math.max(S(8), math.floor(w * 0.08)) or 0
-    local bw = w - nub - lead - S(8)
-    local bh = math.max(S(20), math.min(math.floor(h * 0.62), math.floor(bw * 0.42)))
-    local bx = x + S(4)
-    local by = y + math.floor((h - bh) / 2)
+    local room = w - nub - lead - S(8)
+    -- as tall as the clock's case beside it (the owner, 2026-12-01), its top level with the case's
+    local cpl = self.places and self.places.clock
+    local ch, foot = Desk.clockCase(cpl and cpl.w or w, h)
+    local bh = cpl and ch or math.max(S(20), math.min(math.floor(h * 0.62), math.floor(room * 0.42)))
+    bh = math.min(bh, math.floor(room / 1.8)) -- (a cell no stubbier than that)
+    local bw = math.min(room, math.floor(bh * 2.4))
+    local bx = x + math.floor((w - bw - nub - lead) / 2)
+    local by = y + math.floor((h - (cpl and ch or bh) - (cpl and foot or 0)) / 2) + math.floor(((cpl and ch or bh) - bh) / 2)
     local cop = math.max(S(10), math.floor(bw * 0.26))
     local body = bw - cop
     -- (its shadow on the desk, under it)
@@ -976,6 +980,12 @@ function Page:paintBattery(bb, x, y, w, h, _t)
         local ly = by + math.floor(bh / 2) - S(1)
         bb:paintRect(bx + bw + nub, ly, math.max(0, x + w - (bx + bw + nub)), math.max(2, S(3)), black)
     end
+end
+
+--- The flip clock's case in a place w x h: its height and its feet's (the battery beside it is as tall). Pure but for S.
+function Desk.clockCase(w, h)
+    local foot = math.max(S(4), math.floor(h * 0.07))
+    return math.max(S(30), math.min(h - foot - S(6), math.floor((w - S(6)) * 0.56))), foot
 end
 
 --- A time as the flip clock's two cards and its half: "5:07 PM" → "5", "07", "PM"; "17:07" → "17", "07", "". Pure.

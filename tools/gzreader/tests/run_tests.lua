@@ -16272,6 +16272,16 @@ print("Calendar tab")
                 and csrc:find("(level or 0) <= 15 and P.ribbon or P.charge", 1, true) ~= nil
                 and csrc:find('fgcolor = Blitbuffer.COLOR_WHITE }', 1, true) ~= nil and Desk.PAL.copper1[1] == "#e8b07a",
                 "the battery is an AA cell lying on the desk: shaded wrapper, copper top, the charge in a window (red at 15% and under), the percent printed on it")
+            local Scr = require("device").screen
+            local kept_scale = Scr.scaleBySize
+            Scr.scaleBySize = function(_s, px) return px end
+            local cc, cf = Desk.clockCase(300, 200)
+            local TL2 = Desk.layout({ "quick", "draw", "journal", "clock", "battery" }, 1822, 2400, 2)
+            local c2 = Desk.clockCase(TL2.clock.w, TL2.clock.h)
+            Scr.scaleBySize = kept_scale
+            check(cc == math.min(200 - cf - 6, math.floor(294 * 0.56)) and TL2.battery.w - 30 >= math.floor(c2 * 1.8) and TL2.battery.w > TL2.clock.w
+                and csrc:find("local bh = cpl and ch or", 1, true) ~= nil,
+                "the cell is as tall as the clock's case beside it, its top level with the case's; the tray gives it the length for that")
             local Device = require("device")
             local kept_power = Device.getPowerDevice
             Device.getPowerDevice = function() return { getCapacity = function() return 77.6 end, isCharging = function() return true end } end
