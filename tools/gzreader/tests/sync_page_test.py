@@ -743,10 +743,18 @@ with sync_playwright() as pw:
 
     # The landing page's model picker (docs/index.html #devices): each model's screenshots and what it can do
     lp = browser.new_page(viewport={"width": 1100, "height": 900})
+    # (the page's visit counter: never reached from a test, so a CI run isn't counted as a visit)
+    tracker_asked = []
+    lp.route("https://in.wxcyber.com/**", lambda route: (tracker_asked.append(route.request.url), route.abort()))
     lp_missing = []
     lp.on("response", lambda r: lp_missing.append(r.url) if r.status >= 400 else None)
     lp.goto("http://127.0.0.1:%d/GZreader/" % WP)
     models = lp.evaluate("() => GZModels.models.map(m => ({ id: m.id, shots: m.shots }))")
+    pages = {name: open(os.path.join(REPO, "docs", name), encoding="utf-8").read() for name in ("index.html", "sync/index.html", "oauth2-callback.html")}
+    tag = '<script async defer src="https://in.wxcyber.com/tracker.js" data-website-id="cmx419mbk1lvd12q5y71lgih9"></script>'
+    check(pages["index.html"].count(tag) == 1 and pages["index.html"].index(tag) < pages["index.html"].index("</head>")
+          and "tracker.js" not in pages["sync/index.html"] and "tracker.js" not in pages["oauth2-callback.html"],
+          "landing page: the visit counter's script once, in its head; none on the sync page or the sign-in callback")
     check(len(lp.locator("#model-picker button").all()) == len(models) >= 10
           and lp.locator('#model-picker button[aria-pressed="true"]').get_attribute("data-model") == "k3"
           and lp.locator("#model-shots img").count() == len(models[0]["shots"]) == 8
