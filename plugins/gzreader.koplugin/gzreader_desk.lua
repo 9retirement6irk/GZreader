@@ -1012,8 +1012,8 @@ function Page.spineTitle(bb, title, x, y, w, h, light)
     local TextWidget = require("ui/widget/textwidget")
     local long = h - S(12)
     if long < S(20) or w < S(14) then return end
-    local tw = TextWidget:new{ text = title, face = face(w >= S(38) and 14 or 12), bold = true, max_width = long,
-        fgcolor = light and Blitbuffer.COLOR_WHITE or Blitbuffer.COLOR_BLACK }
+    -- (drawn black on white, turned, then its dark pixels painted in the spine's ink)
+    local tw = TextWidget:new{ text = title, face = face(w >= S(38) and 14 or 12), bold = true, max_width = long }
     local sz = tw:getSize()
     local flat = Blitbuffer.new(sz.w, sz.h, Blitbuffer.TYPE_BB8)
     flat:fill(Blitbuffer.COLOR_WHITE)
@@ -1027,7 +1027,7 @@ function Page.spineTitle(bb, title, x, y, w, h, light)
     for py = 0, up:getHeight() - 1 do
         for px = 0, up:getWidth() - 1 do
             local v = up:getPixel(px, py):getColor8().a
-            if (light and v > 0x80) or (not light and v < 0x80) then bb:setPixel(ux + px, uy + py, ink) end
+            if v < 0x80 then bb:setPixel(ux + px, uy + py, ink) end
         end
     end
     up:free()
