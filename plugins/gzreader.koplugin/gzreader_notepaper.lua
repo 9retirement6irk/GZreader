@@ -46,8 +46,8 @@ Notepaper.LIST = {
     { id = "checklist", label = _("Checklist"), file = "checklist.png" },
     { id = "two-column", label = _("2 Column"), file = "two-column.png" },
     { id = "daily", label = _("Daily planner"), file = "daily.png" },
-    { id = "weekly", label = _("Weekly planner"), file = "weekly.png" },
-    { id = "weekly-2", label = _("Weekly planner 2"), file = "weekly-2.png" },
+    { id = "weekly", label = _("Weekly boxes"), file = "weekly.png" },
+    { id = "weekly-2", label = _("Weekly columns"), file = "weekly-2.png" },
     { id = "monthly", label = _("Monthly planner"), file = "monthly.png" },
     { id = "meeting", label = _("Meeting notes"), file = "meeting.png" },
     { id = "cornell", label = _("Cornell note"), file = "cornell.png" },
@@ -63,11 +63,16 @@ Notepaper.LIST = {
 --- books, gzreader_planner.lua). Colours: a colour screen's tint and edge.
 Notepaper.TABS = {
     { id = "paper", label = _("Paper"), groups = {
-        { label = _("Lines"), ids = { "blank", "ruled-narrow", "ruled-medium", "ruled-wide", "ruled-narrow-margin",
-            "ruled-medium-margin", "ruled-wide-margin", "college", "legal", "ruled-medium-top", "ruled-medium-bottom",
+        -- (each ruling, then the same with a margin beside it)
+        { label = _("Lines"), ids = { "blank", "ruled-narrow", "ruled-narrow-margin", "ruled-medium", "ruled-medium-margin",
+            "ruled-medium-top", "ruled-medium-bottom", "ruled-wide", "ruled-wide-margin", "college", "legal",
             "vertical", "vertical-margin" } },
         { label = _("Grids and dots"), ids = { "graph", "graph-large", "dots", "dots-top", "dots-bottom" } },
         { label = _("Layouts"), ids = { "checklist", "checklist-small", "two-column", "cornell", "meeting", "storyboard", "music" } },
+        -- (the planning pages, in groups: gzreader_plannerpages.lua fills them; Layouts gets its notes pages)
+        { label = _("Goals") },
+        { label = _("Reviews") },
+        { label = _("Lists") },
     } },
     { id = "plan", label = _("Planners"), tint = { 0xE6, 0xEE, 0xFB }, edge = { 0x2E, 0x6B, 0xD6 }, groups = {
         { label = _("Day"), ids = { "daily" } },
@@ -76,13 +81,18 @@ Notepaper.TABS = {
     } },
     -- (trackers and the health pages, in groups: gzreader_plannerpages.lua fills them)
     { id = "health", label = _("Health"), tint = { 0xFC, 0xE8, 0xEF }, edge = { 0xD6, 0x3E, 0x7A }, groups = {
-        { label = _("Track"), ids = { "habit" } },
+        { label = _("Habits"), ids = { "habit" } },
+        { label = _("Body") },
         { label = _("Fitness") },
         { label = _("Food") },
         { label = _("Wellbeing") },
     } },
-    -- (single pages for money, made as a note: gzreader_plannerpages.lua adds them for a new drawing)
-    { id = "money", label = _("Money"), tint = { 0xE2, 0xF4, 0xF1 }, edge = { 0x14, 0x94, 0x8C }, groups = {} },
+    -- (the money pages, in groups: gzreader_plannerpages.lua fills them)
+    { id = "money", label = _("Money"), tint = { 0xE2, 0xF4, 0xF1 }, edge = { 0x14, 0x94, 0x8C }, groups = {
+        { label = _("Budget") },
+        { label = _("Saving") },
+        { label = _("Debt") },
+    } },
     { id = "own", label = _("Yours"), own = true, tint = { 0xFD, 0xF0, 0xD9 }, edge = { 0xE8, 0x9A, 0x1C } },
 }
 

@@ -34,7 +34,13 @@ On touch and pen Kindles, tap **Draw** (or **✎** in a note) for a page to draw
 
 - **Tools** at the side: pen, fountain pen, marker, pencil, shader, highlighter, shapes, eraser and lasso. Tap a tool again for its widths and colours (colour on colour screens).
 - **Draw and hold**: draw a rough line, circle or box and keep the pen still at the end, and it becomes a clean one.
-- **Paper**: ruled, dot grid, graph, Cornell, music and more, including the Scribe's own papers.
+- **Paper**: the Paper window has four tabs, each in groups (tap a group's name to see only it):
+  - **Paper**: Lines, Grids and dots, Layouts (Cornell, music, storyboard, brainstorm, mind map…), and planning pages in Goals, Reviews and Lists. The Scribe's own papers are here.
+  - **Planners**: Day, Week and Month pages, plain and playful (moon phases, washi tape, gardens), and Books: planners of many linked pages, made as a note of their own (year, daily, focus, monthly goals, budget, bullet journal).
+  - **Health**: Habits, Body, Fitness, Food and Wellbeing.
+  - **Money**: Budget, Saving and Debt.
+  
+  Every page except the Books is a paper for any page of a drawing, in colour on colour screens. A dated one (a month's moons, a mood tracker) is for this month or year.
 - **Pages**, undo and redo, and pinch to zoom.
 - **Lasso** to move, resize or **Tidy** handwriting, or turn it **To text**.
 - On the Scribe, the pen's pressure counts, its button erases, and your hand can rest on the screen.

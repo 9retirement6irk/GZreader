@@ -282,21 +282,43 @@ print("== single pages (gzreader_plannerpages.lua): the Tidy Stack kinds GZreade
     local tabs = Notepaper.tabs({ create = true })
     local where = {}
     for _i, t in ipairs(tabs) do for _j, g in ipairs(t.groups) do for _k, it in ipairs(g.items) do where[it.id] = t.id .. "/" .. g.label end end end
-    check(where["tpl:priority-matrix"] == "paper/Templates" and where["tpl:sleep-tracker"] == "health/Track"
-        and where["tpl:net-worth"] == "money/Money" and where["tpl:mind-map"] == "paper/Templates" and where["planner:year"] == "plan/Books",
-        "the Paper window: planning and notes pages in Paper's Templates, a Health tab, a Money tab")
+    check(where["tpl:priority-matrix"] == "paper/Lists" and where["tpl:goal-planner"] == "paper/Goals" and where["tpl:weekly-review"] == "paper/Reviews"
+        and where["tpl:mind-map"] == "paper/Layouts" and where["cornell"] == "paper/Layouts",
+        "Paper: the planning pages as Goals, Reviews and Lists; the notes pages in Layouts beside Cornell and Storyboard")
     check(where["tpl:sunny-day"] == "plan/Day" and where["tpl:washi-week"] == "plan/Week" and where["tpl:moon-month"] == "plan/Month"
-        and where["tpl:habit-garden"] == "health/Track" and where["habit"] == "health/Track",
-        "the playful pages beside the papers in Planners (Day, Week, Month); the trackers in Health's Track")
-    check(where["tpl:30-day"] == "health/Fitness" and where["tpl:meal-plan"] == "health/Food" and where["tpl:self-care-menu"] == "health/Wellbeing"
-        and where["tpl:year-in-pixels"] == "health/Track",
-        "Health's pages in groups: Track, Fitness, Food, Wellbeing")
-    local order = {}
-    for _i, t in ipairs(tabs) do order[#order + 1] = t.id end
-    local hg = {}
-    for _i, t in ipairs(tabs) do if t.id == "health" then for _j, g in ipairs(t.groups) do hg[#hg + 1] = g.label end end end
-    check(table.concat(order, ",") == "paper,plan,health,money" and table.concat(hg, ",") == "Track,Fitness,Food,Wellbeing",
-        "the tabs: Paper, Planners, Health, Money; Health's groups in that order")
+        and where["planner:year"] == "plan/Books" and where["planner:bullet-journal"] == "plan/Books",
+        "Planners: the playful pages beside the papers in Day, Week and Month; the books and the bullet journal in Books")
+    check(where["habit"] == "health/Habits" and where["tpl:habit-garden"] == "health/Habits" and where["tpl:reading-shelf"] == "health/Habits"
+        and where["tpl:weight-tracker"] == "health/Body" and where["tpl:water-glasses"] == "health/Body" and where["tpl:30-day"] == "health/Fitness"
+        and where["tpl:meal-plan"] == "health/Food" and where["tpl:mood-tracker"] == "health/Wellbeing" and where["tpl:year-in-pixels"] == "health/Wellbeing",
+        "Health: Habits, Body, Fitness, Food and Wellbeing (the mood pages with wellbeing)")
+    check(where["tpl:paycheck-budget"] == "money/Budget" and where["tpl:net-worth"] == "money/Saving" and where["tpl:debt-payoff"] == "money/Debt",
+        "Money: Budget, Saving and Debt")
+    local order, groups_of = {}, {}
+    for _i, t in ipairs(tabs) do
+        order[#order + 1] = t.id
+        local gl = {}
+        for _j, g in ipairs(t.groups) do gl[#gl + 1] = g.label end
+        groups_of[t.id] = table.concat(gl, ",")
+    end
+    check(table.concat(order, ",") == "paper,plan,health,money"
+        and groups_of.paper == "Lines,Grids and dots,Layouts,Goals,Reviews,Lists" and groups_of.plan == "Day,Week,Month,Books"
+        and groups_of.health == "Habits,Body,Fitness,Food,Wellbeing" and groups_of.money == "Budget,Saving,Debt",
+        "the tabs and their groups, in order (" .. groups_of.paper .. " | " .. groups_of.health .. ")")
+    local lines_ = {}
+    for _i, t in ipairs(tabs) do for _j, g in ipairs(t.groups) do if g.label == "Lines" then
+        for _k, it in ipairs(g.items) do lines_[#lines_ + 1] = it.id end
+    end end end
+    check(table.concat(lines_, ",") == "blank,ruled-narrow,ruled-narrow-margin,ruled-medium,ruled-medium-margin,ruled-medium-top,"
+        .. "ruled-medium-bottom,ruled-wide,ruled-wide-margin,college,legal,vertical,vertical-margin",
+        "Lines: each ruling with its margin version right after it")
+    local most = 0
+    for _i, t in ipairs(tabs) do for _j, g in ipairs(t.groups) do if t.id ~= "paper" or g.label ~= "Lines" then most = math.max(most, #g.items) end end end
+    check(most <= 11, "no group past 11 but the plain lines (" .. most .. ")")
+    -- names that said nothing, or the same as another
+    check(Notepaper.get("weekly").label == "Weekly boxes" and Notepaper.get("weekly-2").label == "Weekly columns"
+        and Planner.BOOKS.daily.label == "Daily planner book" and Notepaper.get("daily").label == "Daily planner",
+        "the two weekly papers named for their layouts; the daily book not named as the daily paper")
     -- the moon's phases (the moon month): full and new moons on their days
     check(Pages.moonPhase(2026, 12, 24) > 0.45 and Pages.moonPhase(2026, 12, 24) < 0.55
         and (Pages.moonPhase(2026, 12, 9) < 0.05 or Pages.moonPhase(2026, 12, 9) > 0.95),
@@ -305,7 +327,7 @@ print("== single pages (gzreader_plannerpages.lua): the Tidy Stack kinds GZreade
     local page_where = {}
     for _i, t in ipairs(Notepaper.tabs({})) do for _j, g in ipairs(t.groups) do for _k, it in ipairs(g.items) do page_where[it.id] = t.id end end end
     check(page_where["tpl:net-worth"] == "money" and page_where["tpl:sunny-day"] == "plan" and page_where["planner:bullet-journal"] == nil
-        and where["planner:bullet-journal"] == "paper/Templates" and page_where["planner:year"] == nil,
+        and where["planner:bullet-journal"] == "plan/Books" and page_where["planner:year"] == nil,
         "a single page is a paper, for any page of a drawing too; the bullet journal (linked pages) a PDF note, for a new drawing")
     -- chosen as paper: drawn once as a PNG (this month's, for a dated one), then the same file
     local renders = 0
