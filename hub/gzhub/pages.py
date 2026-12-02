@@ -161,6 +161,7 @@ nav.side a.on { margin-right: 0; background: var(--paper) !important; color: var
 .device .look { padding: 0 7px; border: 1.5px solid var(--terra); border-radius: 5px; color: var(--terra); font-family: var(--serif); font-size: 12px; }
 .devrow.look small { color: var(--terra); }
 .backup select { min-height: 38px; padding: 4px 8px; } .backup button { min-height: 38px; padding: 0 14px; font-size: 14px; }
+.hubcopies { margin-top: 28px; } .hubcopies td { font-family: var(--serif); font-size: 15px; }
 .card.backups td { font-family: var(--serif); font-size: 15px; vertical-align: top; }
 .actions { margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--edge); } .actions .tools { margin: 0; } .actions .tools button { min-height: 38px; padding: 0 14px; font-size: 14px; }
 ul.asked { list-style: none; margin: 8px 0 0; padding: 0; font-size: 14px; color: var(--soft); } ul.asked li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 2px 0; }
@@ -672,7 +673,20 @@ def user_view(config, user, csrf, entry, people, shown, section):
                avatar(person, 48), escape(person_name(person)), pills, escape(person_name(person)), "".join(nav), "".join(panels)))
 
 
-def users_page(config, user, csrf, entries, view=None, section=None, notice=None, error=None):
+def hub_backups_html(config, csrf, copies):
+    """A manager's card under the users: copies of the hub's own database (gzhub/dbbackup.py)."""
+    hour = getattr(config, "db_backup_hour", None)
+    when = ("Made each night at %02d:00 UTC; the last %d kept." % (hour, getattr(config, "db_backups_keep", 7))) if hour is not None else "Not made by itself (HUB_DB_BACKUP_HOUR is off)."
+    rows = "".join('<tr data-hub-backup="%s"><td>%s</td><td class="note">%s</td><td><a href="%s/hub/backups/%s" download>Download</a></td></tr>'
+                   % (escape(c["name"]), escape(stamp(c["at"])), escape(size_text(c["size"])), escape(config.prefix), escape(c["name"])) for c in copies[:10])
+    return ('<div class="card pad hubcopies" id="hub-backups"><h2 style="display:flex;align-items:center;gap:8px">%sThis hub\'s database</h2>'
+            '<p class="note">%s Copies are in the hub\'s <code>/data/backups/hub</code>; keep one somewhere else too. Each holds the accounts (passwords only as hashes), '
+            'the Kindles, the sealed sign-ins and the activity log. Kindle backups are beside it, not in it.</p>%s'
+            '<form method="post" action="%s/hub/backup-now" class="tools">%s<button class="plain">Make a copy now</button></form></div>'
+            % (icon("refresh", 20), escape(when), ('<table>%s</table>' % rows) if rows else '<p class="note">No copy yet.</p>', escape(config.prefix), hidden(csrf)))
+
+
+def users_page(config, user, csrf, entries, view=None, section=None, notice=None, error=None, hub_backups=None):
     """Users: everyone's card (a member: their own), and each person's page (Kindles, sign-ins, daily paper, account).
 
     `entries`: [{ person, devices (each with "key": good/wait/none), kept: {category: label}, paper: (state, rev, own feeds) }].
@@ -698,7 +712,8 @@ def users_page(config, user, csrf, entries, view=None, section=None, notice=None
             % (escape(config.prefix), hidden(csrf), icon("plus", 18, 2),
                '<input type="password" name="password" placeholder="Password (optional)" aria-label="Password (optional, 12 characters or more)" autocomplete="new-password">'
                if config.password_login else "", icon("plus", 18, 2)))
-        parts.append('<section data-view="grid"%s><div class="grid">%s</div></section>' % (" hidden" if view else "", "".join(cards)))
+        parts.append('<section data-view="grid"%s><div class="grid">%s</div>%s</section>'
+                     % (" hidden" if view else "", "".join(cards), hub_backups_html(config, csrf, hub_backups) if hub_backups is not None else ""))
     for entry in entries:
         parts.append(user_view(config, user, csrf, entry, people, entry["person"]["id"] == view, section if entry["person"]["id"] == view else None))
     body = '<div id="vault" data-prefix="%s" data-csrf="%s">%s</div>' % (escape(config.prefix), escape(csrf or ""), "".join(parts))
@@ -743,6 +758,7 @@ ACTIVITY_MARKS = {
     "person_added": ("People", ""), "person_renamed": ("People", ""), "person_removed": ("People", "warn"), "role": ("People", "warn"),
     "device_code": ("Kindles", ""), "device_joined": ("Kindles", "warn"), "device_left": ("Kindles", ""), "enrol_failed": ("Kindles", "warn"),
     "device_renamed": ("Kindles", ""), "device_moved": ("Kindles", ""), "device_removed": ("Kindles", ""), "device_auto_update": ("Kindles", ""),
+    "hub_backup": ("Hub", ""), "hub_backup_downloaded": ("Hub", "warn"),
     "backup_made": ("Backups", ""), "backup_taken": ("Backups", "warn"), "backup_deleted": ("Backups", ""), "backup_every": ("Backups", ""),
     "action_asked": ("Kindles", ""), "action_cancelled": ("Kindles", ""), "action_done": ("Kindles", ""), "action_failed": ("Kindles", "warn"),
     "vault_started": ("Vault", ""), "person_key": ("Vault", ""), "key_handed": ("Vault", "warn"), "person_rekey": ("Vault", "warn"),
