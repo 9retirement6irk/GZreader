@@ -602,6 +602,43 @@ end
 local function escapeHtml(t) return (tostring(t):gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;")) end
 local function oneLine(t) return (tostring(t):gsub("%s+", " ")) end
 
+--- A mark made on the quiz's paper with the pen (or a finger): which answer it's on. `pts`:
+--- the way it went ({ { x, y }, … }); `zones`: the answers' rows ({ x, y, w, h }, buttons
+--- left out); `row`: a ruled row's height. A loop round an answer or a scribble in its
+--- bubble: the middle of the mark's box says which answer. A mark much taller than the
+--- answer (more than MARK_SLACK rows over it) or wider than the paper's row is none.
+--- → the zone, or nil. Pure.
+Deck.MARK_SLACK = 2
+--- A swipe longer than this many rows isn't a mark (QuizScreen:onSwipePaper).
+Deck.MARK_SWIPE = 4
+function Deck.markedZone(pts, zones, row)
+    if type(pts) ~= "table" or #pts < 2 then return nil end
+    local x0, y0, x1, y1 = math.huge, math.huge, -math.huge, -math.huge
+    for _i, p in ipairs(pts) do
+        x0, x1 = math.min(x0, p[1]), math.max(x1, p[1])
+        y0, y1 = math.min(y0, p[2]), math.max(y1, p[2])
+    end
+    local cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+    for _i, z in ipairs(zones or {}) do
+        if not z.button and cx >= z.x and cx < z.x + z.w and cy >= z.y and cy < z.y + z.h then
+            if (y1 - y0) > z.h + Deck.MARK_SLACK * (row or z.h) then return nil end
+            return z
+        end
+    end
+    return nil
+end
+
+--- Where a swipe went, for Deck.markedZone: the pen's quick loop or dash is told to the
+--- screen as a swipe (where it began, which way, how far), not as the way it went. Pure.
+function Deck.swipePoints(pos, direction, distance)
+    if not pos then return nil end
+    local d = tonumber(distance) or 0
+    local dx = (direction or ""):find("east") and 1 or ((direction or ""):find("west") and -1 or 0)
+    local dy = (direction or ""):find("south") and 1 or ((direction or ""):find("north") and -1 or 0)
+    if dx ~= 0 and dy ~= 0 then d = d * 0.7071 end
+    return { { pos.x, pos.y }, { pos.x + dx * d, pos.y + dy * d } }
+end
+
 --- "7:40": a quiz's length. Pure.
 function Deck.formatTime(seconds)
     seconds = math.floor((tonumber(seconds) or 0) + 0.5)
@@ -999,6 +1036,8 @@ Deck.CARD = { red_at = 52, rule = 30, red = "#e3a3a3", blue = "#e3ebf5", under =
 -- The quiz's exam paper (QuizScreen:paper): a ruled row's height and the red margin line's
 -- place from the paper's left (scaled).
 Deck.PAPER = { row = 36, margin = 40 }
+--- The points kept of a mark on the paper (QuizScreen:onPanPaper).
+Deck.PATH_MAX = 400
 
 local function ruleOver(bb, x0, x1, top, ys, thick, colour)
     for _i, ry in ipairs(ys) do
@@ -1796,6 +1835,11 @@ local function quizScreen()
             self.ges_events = {
                 TapPaper = { W.GestureRange:new{ ges = "tap", range = function() return self.dimen end } },
                 SwipePaper = { W.GestureRange:new{ ges = "swipe", range = function() return self.dimen end } },
+                -- (the pen's loop round an answer, or its bubble filled in: Deck.markedZone)
+                PanPaper = { W.GestureRange:new{ ges = "pan", range = function() return self.dimen end } },
+                HoldPanPaper = { W.GestureRange:new{ ges = "hold_pan", range = function() return self.dimen end } },
+                PanReleasePaper = { W.GestureRange:new{ ges = "pan_release", range = function() return self.dimen end } },
+                HoldReleasePaper = { W.GestureRange:new{ ges = "hold_release", range = function() return self.dimen end } },
             }
         end
         self:start(self.cards)
@@ -2031,6 +2075,7 @@ local function quizScreen()
         local bar_h = NoteBar.height()
         local g = self:geometry(sw, sh, bar_h)
         local F = self:faces()
+        self.row_h = g.R
         local done = Quiz.finished(s)
         local bar = self:bar(sw, done and _("Quiz") or T(_("Quiz \u{00B7} Card %1 of %2"), s.at, #s.queue))
         local items, buttons, grade = {}, {}, nil
@@ -2244,8 +2289,46 @@ local function quizScreen()
         return false
     end
 
-    --- A swipe up or down on the end's list: more of it.
+    --- A mark of the pen (or a finger) on the paper, `pts` the way it went: the answer it's
+    --- round or on is chosen, as a tap on it would (only while there are answers to choose).
+    function QuizScreen:markAt(pts)
+        if Quiz.finished(self.state) then return false end
+        local z = Deck.markedZone(pts, self.zones, self.row_h)
+        if not z then return false end
+        Log.info("flashcards: an answer marked on the quiz's paper (not tapped)")
+        z.fn()
+        return true
+    end
+
+    --- The pen or a finger moving on the paper: the way it goes kept (at most PATH_MAX points).
+    function QuizScreen:onPanPaper(_arg, ges)
+        local p = ges and ges.pos
+        if not p or Quiz.finished(self.state) then return false end
+        self.path = self.path or {}
+        if #self.path < Deck.PATH_MAX then self.path[#self.path + 1] = { p.x, p.y } end
+        return true
+    end
+    function QuizScreen:onHoldPanPaper(arg, ges) return self:onPanPaper(arg, ges) end
+
+    --- Lifted: what it marked.
+    function QuizScreen:onPanReleasePaper(_arg, ges)
+        local path = self.path
+        self.path = nil
+        if not path then return false end
+        if ges and ges.pos then path[#path + 1] = { ges.pos.x, ges.pos.y } end
+        self:markAt(path)
+        return true
+    end
+    function QuizScreen:onHoldReleasePaper(arg, ges) return self:onPanReleasePaper(arg, ges) end
+
+    --- A swipe up or down on the end's list: more of it. On a question: a quick mark of the pen.
     function QuizScreen:onSwipePaper(_arg, ges)
+        self.path = nil
+        if ges and not Quiz.finished(self.state) then
+            -- (a short one only: a swipe across the page isn't a mark)
+            if (tonumber(ges.distance) or 0) > Deck.MARK_SWIPE * (self.row_h or 0) then return false end
+            return self:markAt(Deck.swipePoints(ges.pos, ges.direction, ges.distance))
+        end
         if not Quiz.finished(self.state) or not ges then return false end
         if ges.direction == "north" then return self:moveFocus(1) end
         if ges.direction == "south" then return self:moveFocus(-1) end

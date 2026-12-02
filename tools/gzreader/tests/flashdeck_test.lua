@@ -6,6 +6,12 @@
 -- widgets: the screens are driven in the emulator (emulator/flashcard_deck.lua).
 --   luajit flashdeck_test.lua <plugin dir> <tests lib>
 local PLUGIN, LIB = arg[1], arg[2]
+local function readAll(path)
+    local f = assert(io.open(path, "rb"))
+    local d = f:read("*a")
+    f:close()
+    return d
+end
 package.path = PLUGIN .. "/?.lua;" .. LIB .. "/?.lua;" .. package.path
 
 local pass, fail = 0, 0
@@ -408,6 +414,37 @@ check(Deck.comment({ right = 8, total = 12 }, { right = 6, total = 12 }) == "Bet
     and Deck.comment({ right = 6, total = 12 }, nil) == nil, "the teacher's word under the title: better, worse, the same, or none")
 check(qz.missed[1].num == 1, "a card missed keeps its number on the paper (for the corrections)")
 check(Deck.PAPER.row > 0 and Deck.PAPER.margin > 0, "the paper's ruled rows and red margin line")
+
+print("== the pen on the exam paper: a loop round an answer, its bubble filled in")
+do
+    local zones = {
+        { x = 100, y = 200, w = 600, h = 40, id = "a" },
+        { x = 100, y = 240, w = 600, h = 80, id = "b" }, -- (an answer of two lines)
+        { x = 500, y = 900, w = 120, h = 50, id = "next", button = true },
+    }
+    local function loop(cx, cy, rx, ry)
+        local ring = {}
+        for k = 0, 24 do ring[#ring + 1] = { cx + math.cos(k / 24 * 2 * math.pi) * rx, cy + math.sin(k / 24 * 2 * math.pi) * ry } end
+        return ring
+    end
+    local function id(z) return z and z.id or nil end
+    check(id(Deck.markedZone(loop(300, 220, 150, 30), zones, 40)) == "a", "a loop round an answer (a little over its row): that answer")
+    check(id(Deck.markedZone({ { 130, 212 }, { 142, 226 }, { 131, 224 }, { 144, 214 } }, zones, 40)) == "a", "a scribble in its bubble: that answer")
+    check(id(Deck.markedZone(loop(300, 280, 200, 55), zones, 40)) == "b", "a loop round an answer of two lines")
+    check(Deck.markedZone(loop(300, 260, 200, 150), zones, 40) == nil, "a loop round several answers: none")
+    check(Deck.markedZone(loop(560, 925, 40, 20), zones, 40) == nil, "a mark on a button isn't a tap on it")
+    check(Deck.markedZone(loop(300, 600, 100, 30), zones, 40) == nil and Deck.markedZone({ { 300, 220 } }, zones, 40) == nil
+        and Deck.markedZone(nil, zones, 40) == nil, "a mark on the bare paper, a single point, nothing: none")
+    local sp = Deck.swipePoints({ x = 120, y = 220 }, "east", 60)
+    check(sp[1][1] == 120 and sp[2][1] == 180 and sp[2][2] == 220 and id(Deck.markedZone(sp, zones, 40)) == "a",
+        "a quick dash of the pen (told as a swipe): where it began and where it went")
+    local nw = Deck.swipePoints({ x = 200, y = 300 }, "northwest", 100)
+    check(math.abs(nw[2][1] - 129.29) < 0.1 and math.abs(nw[2][2] - 229.29) < 0.1 and Deck.swipePoints(nil, "east", 5) == nil, "a swipe on the slant; none without a place")
+    local src = readAll(PLUGIN .. "/gzreader_flashdeck.lua")
+    check(src:find('PanReleasePaper = { W.GestureRange:new{ ges = "pan_release"', 1, true) and src:find("if (tonumber(ges.distance) or 0) > Deck.MARK_SWIPE * (self.row_h or 0) then return false end", 1, true)
+        and src:find("local z = Deck.markedZone(pts, self.zones, self.row_h)", 1, true),
+        "the quiz's paper follows the pen; a long swipe isn't a mark")
+end
 
 print("== a deck's sticky note on the board")
 local sd = Deck.split(made_here)

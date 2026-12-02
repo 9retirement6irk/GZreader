@@ -18,6 +18,8 @@ Quick panel → **Flashcards** → **Quiz me on this book** or **Quiz me on all 
 1. Read the question and tap **Show answer** (its note shows too).
 2. Tap **Got it** or **Again**.
 
+With answers to choose from, tap an answer, or mark it as you would on paper: draw a loop round it or fill in its bubble with the pen (a finger works too).
+
 At the end: your grade, how long it took and the cards you missed, with **Retake the N missed**, **Retake all** and **Save to Memos** (one result on each deck's note in Memos; "Save to Memos (2 decks)" when the quiz mixed two). The note is found by its questions, so edits in Memos are fine.
 
 Cards you know come back after 1, 3, 7 and 14 days; ones you miss come back sooner. The quiz works without Wi‑Fi.
