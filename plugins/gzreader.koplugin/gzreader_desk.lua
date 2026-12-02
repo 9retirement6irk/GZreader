@@ -56,7 +56,10 @@ local Desk = {
         tray = { "#5a4022", 0.7 }, quick = { "#fbf0b8", 0.04 }, draw = { "#d5e2f3", 0.04 }, journal = { "#f6d3cb", 0.04 },
         note1 = { "#fbf0b8", 0.08 }, note2 = { "#cfe3d4", 0.0 }, note3 = { "#d5e2f3", 0.12 },
         cal_top = { "#b3261e", 0.9 }, felt = { "#1f6f4f", 0.6 }, tile = { "#f3e3c2", 0.05 },
-        lcd = { "#c9d6b8", 0.1 }, card = { "#fbf8f0", 0.02 }, rule = { "#c0392b", 0.5 }, dial = { "#d9772b", 0.55 },
+        flipcase = { "#3b3b3b", 0.78 }, flipcard = { "#1d1d1d", 0.9 },
+        cell1 = { "#5a5a5a", 0.62 }, cell2 = { "#3a3a3a", 0.74 }, cell3 = { "#2a2a2a", 0.82 }, cell4 = { "#1a1a1a", 0.9 },
+        copper1 = { "#e8b07a", 0.22 }, copper2 = { "#c9874a", 0.36 }, copper3 = { "#a8692f", 0.48 }, copper4 = { "#7a4a20", 0.6 },
+        terminal = { "#c8c8c8", 0.2 }, charge = { "#6bbf59", 0.1 }, card = { "#fbf8f0", 0.02 }, rule = { "#c0392b", 0.5 }, dial = { "#d9772b", 0.55 },
         heat = { "#d9621c", 0.55 }, cool = { "#2f7fb8", 0.45 },
         spines = { { "#2c4a7a", 0.75 }, { "#8c2f2a", 0.55 }, { "#2f6b4a", 0.65 }, { "#c9b27c", 0.25 }, { "#1f6f78", 0.6 },
             { "#b5632d", 0.45 }, { "#5a5a5a", 0.7 }, { "#6d4f8c", 0.6 }, { "#a8431f", 0.5 } },
@@ -587,8 +590,8 @@ function Desk.layout(ids, w, h, s)
     if has.paper then rows.top[#rows.top + 1] = { "paper", has.book and 0.46 or 1 } end
     for _i, id in ipairs({ "quick", "draw", "journal" }) do if has[id] then rows.tray[#rows.tray + 1] = { id, 1 } end end
     -- (the clock and the battery stand at the tray's right)
-    if has.clock then rows.tray[#rows.tray + 1] = { "clock", 0.5 } end
-    if has.battery then rows.tray[#rows.tray + 1] = { "battery", 0.45 } end
+    if has.clock then rows.tray[#rows.tray + 1] = { "clock", 0.62 } end
+    if has.battery then rows.tray[#rows.tray + 1] = { "battery", 0.5 } end
     for _i, id in ipairs({ "note1", "note2", "note3" }) do if has[id] then rows.notes[#rows.notes + 1] = { id, 1 } end end
     if has.allnotes then rows.notes[#rows.notes + 1] = { "allnotes", 1 } end
     if has.calendar then rows.notes[#rows.notes + 1] = { "calendar", 1.05 } end
@@ -855,71 +858,131 @@ function Page:paintTrayButton(bb, x, y, w, h, t)
     words(bb, t.label, face(17), tx, y + math.floor((h - S(22)) / 2), x + w - S(6) - tx, { bold = true })
 end
 
---- The desk's clock: a digital one. A dark case on two feet, its display with the time in figures
---- (AM or PM small beside them on a 12-hour clock).
+--- The desk's clock: a flip clock. A dark case on two feet, two flap cards (the hour, the
+--- minutes) with pale figures, a hinge line across each with its pins, AM or PM small in the
+--- case's corner on a 12-hour clock.
 function Page:paintClock(bb, x, y, w, h, _t)
     local P = Desk.PAL
     local black = Blitbuffer.COLOR_BLACK
     local gs = rawget(_G, "G_reader_settings")
     local text = Desk.timeText(os.time(), gs and gs:isTrue("twelve_hour_clock"))
-    local figures, half = text:match("^(%d+:%d+)%s*(%a*)$")
-    figures, half = figures or text, half or ""
-    local foot = math.max(S(3), math.floor(h * 0.06))
-    local ch = math.max(S(30), math.min(h - foot - S(4), math.floor(w * 0.62)))
+    local hour, minute, half = Desk.flipCards(text)
+    local foot = math.max(S(4), math.floor(h * 0.07))
     local cw = w - S(6)
+    local ch = math.max(S(30), math.min(h - foot - S(6), math.floor(cw * 0.56)))
     local cx, cy = x + math.floor((w - cw) / 2), y + math.floor((h - ch - foot) / 2)
-    self:fill(bb, cx + S(2), cy + S(3), cw, ch, P.shadow)
-    self:fill(bb, cx, cy, cw, ch, P.tray)
-    frame(bb, cx, cy, cw, ch, math.max(2, S(2)))
-    for _i, fx in ipairs({ cx + math.floor(cw * 0.12), cx + cw - math.floor(cw * 0.12) - S(10) }) do bb:paintRect(fx, cy + ch, S(10), foot, black) end
-    -- the display
-    local m = math.max(S(5), math.floor(ch * 0.13))
-    local dx, dy, dw, dh = cx + m, cy + m, cw - 2 * m, ch - 2 * m
-    self:fill(bb, dx, dy, dw, dh, P.lcd)
-    frame(bb, dx, dy, dw, dh)
-    -- (the largest figures that fit the display)
-    local TextWidget = require("ui/widget/textwidget")
-    local small = half ~= "" and TextWidget:new{ text = half, face = face(11), bold = true } or nil
-    local small_w = small and (small:getSize().w + S(4)) or 0
-    local big
-    for _i, size in ipairs({ 48, 40, 34, 30, 26, 22, 19, 16, 13 }) do
-        if big then big:free() end
-        big = TextWidget:new{ text = figures, face = face(size), bold = true }
-        local sz = big:getSize()
-        if sz.w + small_w <= dw - S(8) and sz.h <= dh - S(2) then break end
+    local r = math.max(S(4), math.floor(ch * 0.16))
+    for _i, fx in ipairs({ cx + math.floor(cw * 0.1), cx + cw - math.floor(cw * 0.1) - S(14) }) do
+        self:fill(bb, fx, cy + ch - S(2), S(14), foot + S(2), P.flipcase)
     end
-    local sz = big:getSize()
-    local tx = dx + math.floor((dw - sz.w - small_w) / 2)
-    local ty = dy + math.floor((dh - sz.h) / 2)
-    big:paintTo(bb, tx, ty)
-    if small then small:paintTo(bb, tx + sz.w + S(4), ty + sz.h - small:getSize().h - S(3)); small:free() end
-    big:free()
+    -- (its shadow, its case: rounded)
+    local function rounded(rx, ry, rw, rh, rr, pal)
+        local c, rgb = self:ink(pal)
+        if rgb and bb.paintRoundedRectRGB32 then bb:paintRoundedRectRGB32(rx, ry, rw, rh, c, rr) else bb:paintRoundedRect(rx, ry, rw, rh, c, rr) end
+    end
+    rounded(cx + S(3), cy + S(4), cw, ch, r, P.shadow)
+    rounded(cx, cy, cw, ch, r, P.flipcase)
+    bb:paintBorder(cx, cy, cw, ch, math.max(2, S(2)), black, r)
+    -- the two cards: the hour narrower than the minutes
+    local m = math.max(S(5), math.floor(ch * 0.12))
+    local gap = math.max(S(4), math.floor(cw * 0.04))
+    local inner_w = cw - 2 * m - gap
+    local hw = math.floor(inner_w * 0.44)
+    local mw = inner_w - hw
+    local card_h = ch - 2 * m - (half ~= "" and S(4) or 0)
+    local cards = { { cx + m, hw, hour }, { cx + m + hw + gap, mw, minute } }
+    local TextWidget = require("ui/widget/textwidget")
+    -- (the largest figures that fit the minutes' card: the hour's the same size)
+    local size = 13
+    for _i, sz in ipairs({ 60, 52, 46, 40, 34, 30, 26, 22, 19, 16, 13 }) do
+        local probe = TextWidget:new{ text = "88", face = face(sz), bold = true }
+        local ps = probe:getSize()
+        probe:free()
+        if ps.w <= mw - S(8) and ps.h <= card_h + S(2) then size = sz; break end
+    end
+    for _i, c in ipairs(cards) do
+        local kx, kw, figures = c[1], c[2], c[3]
+        rounded(kx, cy + m, kw, card_h, math.max(S(3), math.floor(r / 2)), P.flipcard)
+        local t = TextWidget:new{ text = figures, face = face(size), bold = true, fgcolor = Blitbuffer.gray(0.06) }
+        local sz = t:getSize()
+        t:paintTo(bb, kx + math.floor((kw - sz.w) / 2), cy + m + math.floor((card_h - sz.h) / 2))
+        t:free()
+        -- the hinge: a line across the card's middle, a pin at each end
+        local hy = cy + m + math.floor(card_h / 2)
+        self:fill(bb, kx, hy - math.max(1, S(1)), kw, math.max(2, S(2)), P.flipcase)
+        local pin = math.max(S(2), math.floor(card_h * 0.05))
+        bb:paintRect(kx - pin, hy - pin, 2 * pin, 2 * pin, Blitbuffer.gray(0.45))
+        bb:paintRect(kx + kw - pin, hy - pin, 2 * pin, 2 * pin, Blitbuffer.gray(0.45))
+    end
+    if half ~= "" then
+        local t = TextWidget:new{ text = half, face = face(10), bold = true, fgcolor = Blitbuffer.gray(0.15) }
+        local sz = t:getSize()
+        t:paintTo(bb, cx + cw - m - sz.w, cy + ch - sz.h - math.max(S(1), math.floor(m / 4)))
+        t:free()
+    end
 end
 
---- A battery lying on the desk: its case and cap, filled as far as it's charged, how full under it; a lead plugged
---- into it while it charges.
+--- The battery: an AA cell lying on the desk. Its dark wrapper shaded round (a light band near
+--- its top), a copper top and its terminal at the right, a window in the wrapper showing the
+--- charge (red at 15% and under), the percent printed on the wrapper; a lead plugged into its
+--- terminal while it charges.
 function Page:paintBattery(bb, x, y, w, h, _t)
     local P = Desk.PAL
     local black = Blitbuffer.COLOR_BLACK
     local level, charging = Desk.battery()
-    local label_h = S(24)
-    local bh = math.max(S(18), math.min(h - label_h - S(4), math.floor(h * 0.5)))
-    local cap = math.max(S(5), math.floor(bh * 0.2))
-    local bw = math.max(S(30), math.min(w - cap - S(6), math.floor(bh * 2.3)))
-    local bx = x + math.floor((w - bw - cap) / 2)
-    local by = y + math.max(0, math.floor((h - bh - label_h) / 2))
-    self:fill(bb, bx + S(2), by + S(3), bw, bh, P.shadow)
-    bb:paintRect(bx, by, bw, bh, Blitbuffer.COLOR_WHITE)
-    local inset = math.max(S(3), math.floor(bh * 0.12))
-    local full = math.floor((bw - 2 * inset) * (level or 0) / 100)
-    if full > 0 then self:fill(bb, bx + inset, by + inset, full, bh - 2 * inset, (level or 0) <= 15 and P.ribbon or P.felt) end
-    frame(bb, bx, by, bw, bh, math.max(2, S(2)))
-    bb:paintRect(bx + bw, by + math.floor(bh * 0.28), cap, bh - 2 * math.floor(bh * 0.28), black)
-    if charging then -- (its lead, off the desk's edge)
-        local ly = by + math.floor(bh / 2) - S(1)
-        bb:paintRect(bx + bw + cap, ly, math.max(0, x + w - (bx + bw + cap)), math.max(2, S(3)), black)
+    local nub = math.max(S(4), math.floor(w * 0.05))
+    local lead = charging and math.max(S(8), math.floor(w * 0.08)) or 0
+    local bw = w - nub - lead - S(8)
+    local bh = math.max(S(20), math.min(math.floor(h * 0.62), math.floor(bw * 0.42)))
+    local bx = x + S(4)
+    local by = y + math.floor((h - bh) / 2)
+    local cop = math.max(S(10), math.floor(bw * 0.26))
+    local body = bw - cop
+    -- (its shadow on the desk, under it)
+    self:fill(bb, bx + S(3), by + bh - S(2), bw, S(6), P.shadow)
+    -- the wrapper and the copper top, each shaded as a cylinder: bands from its top down
+    local function cylinder(cx, cw, shades)
+        local n = #shades
+        for i, pal in ipairs(shades) do
+            local y0 = by + math.floor(bh * (i - 1) / n)
+            local y1 = by + math.floor(bh * i / n)
+            self:fill(bb, cx, y0, cw, y1 - y0, pal)
+        end
     end
-    words(bb, level and (tostring(level) .. "%") or "–", face(15), x, by + bh + S(4), w, { bold = true, centre = true })
+    cylinder(bx, body, { P.cell2, P.cell1, P.cell2, P.cell3, P.cell3, P.cell4 })
+    cylinder(bx + body, cop, { P.copper2, P.copper1, P.copper2, P.copper3, P.copper3, P.copper4 })
+    frame(bb, bx, by, bw, bh, math.max(1, S(1.5)))
+    bb:paintRect(bx + body, by, math.max(1, S(1.5)), bh, black)
+    -- the terminal
+    local th = math.max(S(6), math.floor(bh * 0.36))
+    self:fill(bb, bx + bw, by + math.floor((bh - th) / 2), nub, th, P.terminal)
+    frame(bb, bx + bw, by + math.floor((bh - th) / 2), nub, th)
+    -- the window: the charge through the wrapper
+    local wx, ww = bx + math.floor(body * 0.1), math.floor(body * 0.8)
+    local wy, wh = by + math.floor(bh * 0.2), math.max(S(5), math.floor(bh * 0.22))
+    bb:paintRect(wx, wy, ww, wh, black)
+    local full = math.floor((ww - 2 * S(1)) * (level or 0) / 100)
+    if full > 0 then self:fill(bb, wx + S(1), wy + S(1), full, wh - 2 * S(1), (level or 0) <= 15 and P.ribbon or P.charge) end
+    bb:paintRect(wx, wy, ww, math.max(1, S(1)), Blitbuffer.gray(0.6))
+    -- the percent printed on the wrapper
+    local TextWidget = require("ui/widget/textwidget")
+    local label = level and (tostring(level) .. "%") or "–"
+    local lh = by + bh - (wy + wh)
+    local t = TextWidget:new{ text = label, face = face(math.max(10, math.min(16, math.floor(lh / S(1.7))))), bold = true, fgcolor = Blitbuffer.COLOR_WHITE }
+    local sz = t:getSize()
+    t:paintTo(bb, bx + math.floor((body - sz.w) / 2), wy + wh + math.floor((lh - sz.h) / 2))
+    t:free()
+    if charging then -- (its lead, plugged into the terminal and off the desk's edge)
+        local ly = by + math.floor(bh / 2) - S(1)
+        bb:paintRect(bx + bw + nub, ly, math.max(0, x + w - (bx + bw + nub)), math.max(2, S(3)), black)
+    end
+end
+
+--- A time as the flip clock's two cards and its half: "5:07 PM" → "5", "07", "PM"; "17:07" → "17", "07", "". Pure.
+function Desk.flipCards(text)
+    local hh, mm, half = tostring(text or ""):match("^(%d+):(%d+)%s*(%a*)$")
+    if not hh then return tostring(text or ""), "", "" end
+    return hh, mm, half or ""
 end
 
 --- The clock and the battery again, as the minute turns (Home's clock tick: Desk.build): the desk under them, then each.

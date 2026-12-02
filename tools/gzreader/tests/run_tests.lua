@@ -16259,9 +16259,19 @@ print("Calendar tab")
             check(Desk.timeText(at, true) == "5:07 PM" and Desk.timeText(at, false) == "17:07" and Desk.timeText(midnight, true) == "12:05 AM" and Desk.timeText(midnight, false) == "0:05",
                 "the desk's clock is digital: its figures, 12- or 24-hour")
             local csrc = io.open(PLUGIN .. "/gzreader_desk.lua"):read("*a")
-            check(Desk.hands == nil and csrc:find('local figures, half = text:match("^(%d+:%d+)%s*(%a*)$")', 1, true) ~= nil and Desk.PAL.lcd ~= nil
-                and csrc:find("self:fill(bb, dx, dy, dw, dh, P.lcd)", 1, true) ~= nil,
-                "…a case with a display, the figures as large as fit, AM or PM small beside them (no hands)")
+            local fh, fm, fhalf = Desk.flipCards("5:07 PM")
+            local gh, gm, ghalf = Desk.flipCards("17:07")
+            check(fh == "5" and fm == "07" and fhalf == "PM" and gh == "17" and gm == "07" and ghalf == "" and select(1, Desk.flipCards("x")) == "x",
+                "the desk's clock is a flip clock: the hour and the minutes on their own cards, AM or PM beside them on a 12-hour clock")
+            check(Desk.hands == nil and Desk.PAL.lcd == nil and csrc:find("local hour, minute, half = Desk.flipCards(text)", 1, true) ~= nil
+                and csrc:find("rounded(kx, cy + m, kw, card_h, math.max(S(3), math.floor(r / 2)), P.flipcard)", 1, true) ~= nil
+                and csrc:find("self:fill(bb, kx, hy - math.max(1, S(1)), kw, math.max(2, S(2)), P.flipcase)", 1, true) ~= nil,
+                "…a dark case on two feet, two cards with pale figures, the hinge across each (no hands, no LCD)")
+            check(csrc:find("cylinder(bx, body, { P.cell2, P.cell1, P.cell2, P.cell3, P.cell3, P.cell4 })", 1, true) ~= nil
+                and csrc:find("cylinder(bx + body, cop, { P.copper2, P.copper1, P.copper2, P.copper3, P.copper3, P.copper4 })", 1, true) ~= nil
+                and csrc:find("(level or 0) <= 15 and P.ribbon or P.charge", 1, true) ~= nil
+                and csrc:find('fgcolor = Blitbuffer.COLOR_WHITE }', 1, true) ~= nil and Desk.PAL.copper1[1] == "#e8b07a",
+                "the battery is an AA cell lying on the desk: shaded wrapper, copper top, the charge in a window (red at 15% and under), the percent printed on it")
             local Device = require("device")
             local kept_power = Device.getPowerDevice
             Device.getPowerDevice = function() return { getCapacity = function() return 77.6 end, isCharging = function() return true end } end
