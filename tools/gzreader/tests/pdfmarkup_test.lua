@@ -273,7 +273,8 @@ print("== the drawing screen: a PDF's pages made when shown, written down and le
     end
     local DS = { SHEET_HELD = 2 }
     local env = setmetatable({ DrawScreen = DS, Log = { warn = function() end } }, { __index = _G })
-    assert(load(cut("release") .. cut("leaveSheetPage"), "leave", "t", env))()
+    env.PicCache = require("gzreader_piccache")
+    assert(load(cut("freePictures") .. cut("release") .. cut("leaveSheetPage"), "leave", "t", env))()
     local freed = 0
     local function sketch(empty) return { isEmpty = function() return empty end } end
     local function bb() return { free = function() freed = freed + 1 end } end
@@ -308,6 +309,95 @@ print("== the drawing screen: a PDF's pages made when shown, written down and le
         "the pages view of a PDF: Open, or a page of your own at the end (its pages stay as the PDF has them)")
     local esrc = readAll(PLUGIN .. "/gzreader_noteeditor.lua")
     check(esrc:find("extra_pages", 1, true) == nil, "the note editor no longer puts a PDF's pages among the note's drawings")
+end)()
+
+print("== the drawing screen: a notebook's paper read once for its pages")
+;(function()
+    local PC = require("gzreader_piccache")
+    local c = PC.new(2)
+    local a, b, d = { n = "a" }, { n = "b" }, { n = "d" }
+    check(PC.get(c, "paper-1", "10x20") == nil and #PC.put(c, "paper-1", "10x20", a) == 0 and PC.get(c, "paper-1", "10x20") == a
+        and PC.get(c, "paper-1", "20x40") == nil and PC.get(c, "paper-2", "10x20") == nil and PC.has(c, a) and not PC.has(c, b),
+        "kept pictures: found again by what they are and their size")
+    PC.put(c, "paper-2", "10x20", b)
+    PC.get(c, "paper-1", "10x20") -- (used again: now the newest)
+    local out = PC.put(c, "paper-3", "10x20", d)
+    check(#out == 1 and out[1] == b and PC.has(c, a) and PC.has(c, d) and not PC.has(c, b),
+        "kept pictures: at most " .. c.max .. "; the one not used for longest falls out, handed back to be freed")
+    local again = PC.put(c, "paper-3", "10x20", { n = "d2" })
+    check(#again == 1 and again[1] == d and #c.list == 2, "kept pictures: one put again replaces the old, which is handed back")
+    local all = PC.clear(c)
+    check(#all == 2 and #c.list == 0, "kept pictures: cleared at the end, all handed back")
+
+    -- DrawScreen:picture, cut out of the source and run on stand-ins
+    local dsrc = readAll(PLUGIN .. "/gzreader_drawscreen.lua")
+    local function cut(name)
+        local from = dsrc:find("function DrawScreen:" .. name .. "(", 1, true)
+        local to = dsrc:find("\nend\n", from, true)
+        return dsrc:sub(from, to + 4)
+    end
+    local reads, freed = 0, 0
+    local DS = { DIAG_REDRAWS = 0, clock = function() return 0 end }
+    local env = setmetatable({ DrawScreen = DS, PicCache = PC, Log = { warn = function() end, info = function() end },
+        require = function(name)
+            if name == "gzreader_b64" then return { decode = function(x) return x end } end
+            if name == "ui/renderimage" then
+                return { renderImageData = function(_s, _data, _n, _a, w, h)
+                    reads = reads + 1
+                    return { getWidth = function() return w end, getHeight = function() return h end, free = function() freed = freed + 1 end }
+                end }
+            end
+            return require(name)
+        end }, { __index = _G })
+    assert(load(cut("freePictures") .. cut("isPaper") .. cut("picture"), "picture", "t", env))()
+    local ids = 0
+    local function page(paper, extra)
+        ids = ids + 1
+        local el = { type = "image", locked = true, fileId = "f" .. ids }
+        local files = { [el.fileId] = { dataURL = "data:image/png;base64," .. paper } }
+        local locked = { el }
+        local ex
+        if extra then
+            ex = { type = "image", locked = true, fileId = "x" .. ids }
+            files[ex.fileId] = { dataURL = "data:image/png;base64," .. extra }
+            locked[2] = ex
+        end
+        return { el = el, ex = ex, sketch = { locked = locked, base = { files = files } } }
+    end
+    local screen = setmetatable({ pages = {} }, { __index = DS })
+    local function show(p) screen.page, screen.sketch = p, p.sketch end
+    local p1, p2, p3 = page("LINED"), page("LINED"), page("GRID", "PHOTO")
+    screen.pages = { p1, p2, p3 }
+    show(p1)
+    local bb1 = screen:picture(p1.el, 100, 140)
+    check(bb1 and reads == 1 and screen:picture(p1.el, 100, 140) == bb1 and reads == 1, "a page's paper: read once for the page")
+    show(p2)
+    check(screen:picture(p2.el, 100, 140) == bb1 and reads == 1, "the next page on the same paper (its own file of it): not read again")
+    show(p3)
+    local bb3 = screen:picture(p3.el, 100, 140)
+    local photo = screen:picture(p3.ex, 50, 50)
+    check(bb3 ~= bb1 and reads == 3 and not PC.has(screen.papers, photo) and PC.has(screen.papers, bb3) and PC.has(screen.papers, bb1),
+        "another paper is read and kept too; a picture that isn't the paper is the page's own")
+    screen:freePictures(p3)
+    check(freed == 1 and p3.pictures == nil and PC.has(screen.papers, bb3), "a page let go: its own pictures freed, the kept papers left")
+    -- a third paper: the oldest kept one falls out, forgotten by the pages that showed it
+    local p4 = page("DOTS")
+    screen.pages[4] = p4
+    show(p3); screen:picture(p3.el, 100, 140)
+    show(p1); screen:picture(p1.el, 100, 140) -- (LINED used again: GRID is now the oldest)
+    show(p4)
+    screen:picture(p4.el, 100, 140)
+    check(freed == 2 and next(p3.pictures) == nil and not PC.has(screen.papers, bb3) and PC.has(screen.papers, bb1),
+        "a third paper: the one not shown for longest is freed, and the page that showed it reads it again next time")
+    -- writing on a PDF: every page its own picture, none kept for the drawing
+    local s2 = setmetatable({ pages = {}, sheet = {} }, { __index = DS })
+    local q = page("PDFPAGE")
+    s2.pages, s2.page, s2.sketch = { q }, q, q.sketch
+    s2:picture(q.el, 100, 140)
+    check(s2.papers == nil, "a PDF's pages aren't kept for the drawing (each is its own)")
+    check(dsrc:find("for _i, bb in ipairs(PicCache.clear(self.papers)) do bb:free() end", 1, true) ~= nil, "the kept papers freed when the drawing closes")
+    check(dsrc:find('read_s and string.format(", read in %.0f ms, drawn in %.0f ms"', 1, true) ~= nil,
+        "the log (diagnostics on) says how long a page took to read and to draw")
 end)()
 
 print("== a PDF's links, as the fork reads them (lib/pdfLinks.ts)")
