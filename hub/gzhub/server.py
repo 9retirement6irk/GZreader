@@ -40,6 +40,13 @@ API = 1
 COOKIE = "gzhub_session"
 CODE_MINUTES = 15
 ACTIVITY_PAGE = 100  # lines of the activity log a page
+# What a device can be asked to do from its card (gzreader_hubactions.lua on the device): what the button says, and the
+# activity log's words for it.
+ACTIONS = {
+    "update": ("Install update", "install an update"),
+    "restart": ("Restart GZreader", "restart GZreader"),
+    "signins": ("Take sign-ins again", "take its sign-ins from the hub again"),
+}
 MAX_BODY = 1024 * 1024   # (a check-in can carry a person's game board)
 STATE_KEY = re.compile(r"[a-z0-9_.-]{1,40}")
 STATE_LIMIT = 384 * 1024  # bytes of one shared document, as JSON
@@ -410,7 +417,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                           user["id"], owner["id"])
                 return self.reply(200, pages.added(self.hub.config, user, session["csrf"], code, CODE_MINUTES,
                                                    None if owner["id"] == user["id"] else pages.person_name(owner)))
-            match = re.fullmatch(r"/devices/(\d+)/(rename|auto-update|remove|move)", path)
+            match = re.fullmatch(r"/devices/(\d+)/(rename|auto-update|remove|move|do|cancel)", path)
             if match:
                 return self.device_action(user, session, int(match.group(1)), match.group(2), data)
             match = re.fullmatch(r"/paper/(\d+)/(save)", path)
@@ -566,7 +573,8 @@ class RequestHandler(BaseHTTPRequestHandler):
             for dev in devices:
                 if dev["user_id"] == person["id"]:
                     key = db.device_key(dev["id"])
-                    theirs.append(dict(dev, key="good" if key and key["wrapped"] else "wait" if key else "none"))
+                    theirs.append(dict(dev, key="good" if key and key["wrapped"] else "wait" if key else "none",
+                                       actions=[dict(row) for row in db.actions(dev["id"])]))
             kept = {}
             if user["is_admin"]:
                 for item in db.vault_items(person["id"]):
@@ -764,6 +772,15 @@ class RequestHandler(BaseHTTPRequestHandler):
             on = data.get("on") == "1"
             db.update_device(device_id, auto_update=1 if on else 0)
             self.note("device_auto_update", "%s turned automatic updates %s on \"%s\"." % (self.who(user), "on" if on else "off", dev["name"]), user["id"], dev["user_id"], device_id)
+        elif action == "do" and data.get("action") in ACTIONS:
+            _id, new = db.ask_action(device_id, data["action"], user["id"])
+            if new:
+                self.note("action_asked", "%s asked the Kindle \"%s\" to %s." % (self.who(user), dev["name"], ACTIONS[data["action"]][1]), user["id"], dev["user_id"], device_id)
+            return self.users(user, session, dev["user_id"], "kindles",
+                              notice="\"%s\" will %s at its next check-in (when its Wi-Fi next comes on)." % (dev["name"], ACTIONS[data["action"]][1]))
+        elif action == "cancel" and data.get("id", "").isdigit():
+            if db.cancel_action(device_id, int(data["id"])):
+                self.note("action_cancelled", "%s took back an action for the Kindle \"%s\"." % (self.who(user), dev["name"]), user["id"], dev["user_id"], device_id)
         elif action == "remove":
             self.note("device_removed", "%s removed the Kindle \"%s\" (%s's)." % (self.who(user), dev["name"], self.who(dev["user_id"])), user["id"], dev["user_id"], device_id)
             db.remove_device(device_id)
@@ -1112,6 +1129,15 @@ class RequestHandler(BaseHTTPRequestHandler):
             fields["accounts"] = json.dumps(clean_accounts(data["accounts"]))
         if isinstance(data.get("health"), dict):
             fields["health"] = json.dumps(clean_health(data["health"]), sort_keys=True)
+        for done in data.get("actions_done") if isinstance(data.get("actions_done"), list) else []:
+            if not (isinstance(done, dict) and isinstance(done.get("id"), int) and not isinstance(done.get("id"), bool)):
+                continue
+            note = clean_name(done.get("note")) if isinstance(done.get("note"), str) else ""
+            row = self.hub.db.finish_action(dev["id"], done["id"], done.get("ok") is True, note)
+            if row:
+                self.note("action_done" if done.get("ok") is True else "action_failed", "The Kindle \"%s\" %s: %s%s" % (
+                    dev["name"], "did as asked" if done.get("ok") is True else "couldn't", ACTIONS.get(row["action"], ("", row["action"]))[1],
+                    (" (" + note + ")") if note else "."), None, dev["user_id"], dev["id"])
         if "name" in changed and clean_name(data.get("name")):
             fields["name"] = clean_name(data["name"])
         if "auto_update" in changed and isinstance(data.get("auto_update"), bool):
@@ -1122,6 +1148,9 @@ class RequestHandler(BaseHTTPRequestHandler):
         dev = self.hub.db.device(dev["id"])
         answer = {"device": {"id": dev["id"], "name": dev["name"], "auto_update": bool(dev["auto_update"])},
                   "vault": self.vault_summary(dev), "time": int(time.time())}
+        asked = self.hub.db.send_actions(dev["id"])
+        if asked:
+            answer["actions"] = asked
         if isinstance(data.get("game_stats"), dict):
             self.hub.games.put_stats(dev["user_id"], data["game_stats"])
         answer["games"] = self.hub.games.summary(dev["user_id"])
