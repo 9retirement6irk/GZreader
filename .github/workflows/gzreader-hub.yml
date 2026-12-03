@@ -85,7 +85,7 @@ jobs:
             --scanners vuln --severity LOW,MEDIUM --exit-code 0 --no-progress gzreader-hub:scan
       - name: Sign in to the registry
         if: steps.names.outputs.publish == 'yes'
-        uses: docker/login-action@v3
+        uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
