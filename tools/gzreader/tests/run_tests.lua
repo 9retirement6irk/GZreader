@@ -27414,6 +27414,7 @@ print("The English dictionary, a download of its own (gzreader_dictionary.lua)")
     check(ok and Dict.version() == "oewn-2025-site" and asked[1] == SITE .. "/index.json", "…the hub not answering (or not ours): from GZreader's site")
     Packs.fromHub, Hub.request = keep_from, keep_hreq
     Update.request = keep_req
+    Dict.remove()
 
     -- looking a word up with no dictionary: GZreader's window instead of KOReader's message
     local src = io.open(PLUGIN .. "/../../frontend/apps/reader/modules/readerdictionary.lua"):read("*a")
