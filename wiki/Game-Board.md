@@ -1,4 +1,4 @@
-The **game board** is a box of games on Home's bookshelf: a crossword, a word search, a word scramble, a maze, Bingo, Mosaic, Mancala and Word Tiles, with achievements and a history. Everything is made on the device; only the AI's theme needs Wi‑Fi. It's off until you turn it on.
+The **game board** is a box of games on Home's bookshelf: a crossword, a word search, a word scramble, a maze, Bingo, Mosaic, Mancala, Word Tiles and Mahjong, with achievements and a history. Everything is made on the device; only the AI's theme needs Wi‑Fi. It's off until you turn it on.
 
 <img src="https://raw.githubusercontent.com/9retirement6irk/GZreader/main/docs/screenshots/models/pw3/games.png" alt="The game board on a Paperwhite" width="300">
 
@@ -21,7 +21,7 @@ The board is a game table with a card for each game. Under each card it says the
   - **New game vs computer** (in Bingo **New game on my own**; in the crossword, word search, scramble and maze just **New game**). A word game's New game uses its theme again, with new words; one never played asks for a theme;
   - **Cancel**.
 - Each game keeps its own theme and place.
-- **The trophy cabinet** shows the trophies you've won on a shelf and the next one to win; **the score card** your days running, this week and your latest finishes. Tap either to open it.
+- **Achievements**, under the games, is one panel: the trophies you've won on a shelf (the newest first) and the next one to win; this week (days running, how many you've finished, a square a day); and your latest finishes. Tap the trophies for the trophy cabinet, or this week or the latest for the score card.
 
 Tap things, or use the 5-way and Press. **Back** closes a game; on Kindles with a Home key, **Home** goes straight back to Home.
 
@@ -82,7 +82,7 @@ On a device joined to a [Device hub](Device-Hub), the menu of **Bingo**, **Mosai
 - **A turn that takes too long**: in a Word Tiles game with a turn limit, once someone's turn has taken longer, any other player can choose **More → Skip their turn**. It counts as a pass for them.
 - **Open game (anyone on your hub can join)**: start a game, or pick someone's from the list to join it. Your own games going on are listed first.
 
-**Friends** is the card under the score card on the game board (on a device joined to a hub). It says how many games are waiting on you and how many invites you have. Tap it to see:
+**Friends** is the strip under Achievements on the game board (on a device joined to a hub). It says how many games are waiting on you and how many invites you have. Tap it to see:
 
 - **Invites**: the ones to you (tap: **Play** joins the game; **Not now** says no) and the ones you sent (tap to take them back);
 - **Friends**: everyone on your hub (guests are marked with a dashed circle), with the games waiting on you with them, the games waiting on them, how many games you've played together and your wins against them ("You 3 – 2"). Tap someone, or **Invite**, to invite them to Word Tiles, Mancala, Mosaic or Bingo.
@@ -118,6 +118,20 @@ To take a tile back, tap it on the board. Tap two rack tiles one after the other
 
 The computer plays everyday words. Against people on your hub, 2 to 4 can play; the hub keeps the bag, so nobody sees anyone else's tiles.
 
+## Mahjong
+
+The one-player tile-matching game (Mahjong solitaire): clear the table by taking the tiles off in matching pairs. Two tables take turns, the **Pyramid** (96 tiles) and the **Towers** (80).
+
+1. **Only a free tile can be taken**: nothing lies on top of it, and its left or right side is open. Tiles that aren't free yet are a little darker.
+2. **Tap a free tile, then another that matches it**: both come off. Tap a picked tile again to let it go.
+3. **Every tile matches the others with the same face.** Any flower matches any flower, and any season any season.
+
+The faces: dots and bamboo sticks, numbered characters (the number is in the corner too), the winds (E, S, W, N in the corner), the red and green dragons and the white dragon (an empty frame), flowers and seasons.
+
+**Hint** shows a pair you can take; follow the hints and the table always clears. **Undo** puts the last pair back. **Shuffle** mixes up the tiles left so that they can all still come off. If your own moves leave a stack nothing can free, it says so: Undo, or **New game**. With keys: the 5-way goes from free tile to free tile, Press picks, Down past the lowest tile reaches the buttons.
+
+Its trophies: **Clear table**, **Steady hand** (no hint, shuffle or undo) and **Both tables**.
+
 ## On a colour Kindle
 
 The games are in colour: Mosaic's tiles, Bingo's counters, the crossword's highlighted word, the scramble and the maze. Colour is never the only way to tell things apart.
@@ -125,6 +139,8 @@ The games are in colour: Mosaic's tiles, Bingo's counters, the crossword's highl
 ## Achievements and history
 
 Every finished game goes in the history. Achievements unlock as you go: your first puzzle, streaks of days, a puzzle from your books, every season, a fast game, a Bingo, a Mosaic or Mancala win, and more.
+
+The game board's **Achievements** panel shows the trophies you've won, this week and your latest finishes; tap it for the full view.
 
 **The trophy cabinet** has a shelf for each kind (Puzzles, Word games, Board games, From your reading, When you play). Each trophy shows what it asks, and either the day you won it or how far you are ("4 of 10", with a bar). Choose **All**, **Won**, **Nearly there** or **Still to do**, and turn the pages with ‹ › or a swipe.
 

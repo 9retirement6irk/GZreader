@@ -7,6 +7,13 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "Game board: Mahjong, the one-player tile-matching game, with Hint, Undo, Shuffle and two tables", text = "Game board: Mahjong, the one-player tile-matching game (Mahjong solitaire). Take free tiles off in matching pairs to clear the Pyramid or the Towers. Hint, Undo and Shuffle help, and following the hints always clears the table. Three new trophies: Clear table, Steady hand and Both tables." },
+            { short = "Game board: the games in three rows of three, and one Achievements panel for trophies, this week and the latest", text = "Game board: the nine games are in three rows of three. The trophy cabinet and score card are now one Achievements panel: the trophies won on a shelf (newest first) with the next to win, this week's days running and squares, and the latest finishes. On a hub, Friends is a strip under it." },
+        },
+    },
+    {
         version = "2026.12.02",
         changes = {
             { short = "Home as a desk: your book, the paper, notes, calendar and more laid out to tap, the whole screen", text = "Quick panel → View → Desk on the Home tab makes Home a desk you tap your way around: the book you're reading, the daily paper with a story, a pen tray (Write, Draw, Journal), a flip clock and an AA battery cell, your latest sticky notes and the pad of all your notes, the calendar, the game board, the recipe box, the house as it is now, a shelf of the books you read lately and the Catalog's drawers. While Home is a desk the tab bar and the status bar are hidden, and every other page has an X at the top right that brings you back. Hold the desk to choose what's on it." },

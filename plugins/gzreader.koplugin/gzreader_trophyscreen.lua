@@ -153,7 +153,7 @@ local function screenClass()
         local label = face("NotoSerif-Bold.ttf", 9, "smallinfofontbold")
         -- the bar on top
         local bar_h = math.max(S(44), self:text("Ag", title_face):getSize().h + S(16))
-        local title = self:text(self.side == "trophies" and _("Trophy cabinet") or _("Score card"), title_face, W - bar_h * 2 - m * 2)
+        local title = self:text(_("Achievements"), title_face, W - bar_h * 2 - m * 2)
         add({ kind = "bar", h = bar_h, title = title })
         if self.touch then hit(W - bar_h - m, 0, bar_h + m, bar_h, function() return self:onTrClose() end) end
         -- the bottom: the two sides and Close (touch); a hint (keys)
