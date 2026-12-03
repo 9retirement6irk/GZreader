@@ -52,7 +52,14 @@ package.preload["gzreader_ai"] = function()
         ready = function() return ai.ready end,
         provider = function() return "claude" end,
         name = function() return "Claude" end,
-        ask = function(_p, q, done) ai.asked = q; done(ai.answer, ai.answer and nil or "no answer") end,
+        ask = function(_p, q, done)
+            ai.asked = q
+            ai.n = (ai.n or 0) + 1
+            -- (a list: one answer each time it's asked)
+            local a = ai.answer
+            if type(a) == "table" then a = table.remove(a, 1) end
+            done(a, a and nil or "no answer")
+        end,
     }
 end
 package.preload["readhistory"] = function() return { hist = { { file = "/mnt/us/books/The_Wind_in_the_Willows.epub" } } } end
@@ -366,7 +373,17 @@ local by = {}
 for _i, e in ipairs(entries or {}) do by[e.word] = e end
 check(title == "Rivers and boats" and by.CANOE and by.PADDLE and by.SAILBOAT and by.OAR and not by["ÉBÈNE"], "the answer read: the theme, its words in capitals, A–Z only")
 check(by.BANK and by.BANK.clue == nil, "a clue that gives its word away is dropped")
-check(B.parseAI("Sorry, I can't.") == nil and B.parseAI('{"theme": "x", "words": [{"word": "ONE", "clue": "1"}]}') == nil, "no JSON, or too few words: no theme")
+local t1, w1 = B.parseAI("Sorry, I can't.")
+local t2, w2 = B.parseAI('{"theme": "x", "words": [{"word": "ONE", "clue": "1"}]}')
+check(t1 == nil and w1 == "no theme in the answer" and t2 == nil and w2 == "only 1 usable words", "no JSON, or too few words: no theme, and why")
+local braces = 'I picked {ocean} for you: {"theme": "Sea life", "words": ["Whale", "OTTER", {"word": "squid"}, "Coral", "Shark", "Kelp"]}'
+local bt, be = B.parseAI(braces)
+check(bt == "Sea life" and be and #be == 6 and be[1].word == "WHALE" and be[1].clue == nil, "a brace in words before the JSON, and words without clues: still a theme")
+check(B.aiSaid("  I'd love to help!\nWhat kind of   theme?  ") == "I'd love to help! What kind of theme?" and B.aiSaid('{"theme": "x"') == nil and B.aiSaid("") == nil
+    and #B.aiSaid(string.rep("word ", 100)) <= 243, "what the AI said instead: one short paragraph (never JSON)")
+local rq = B.aiRetry({ text = "Q", what = "game board theme", max_tokens = 1200 }, "only 2 usable words")
+check(rq.text:find("^Q") and rq.text:find("only 2 usable words", 1, true) and rq.text:find("JSON object only", 1, true) and rq.what == "game board theme" and rq.max_tokens == 1200,
+    "asked once more: the same question, with what was wrong")
 local asked_set, why
 B.askAI(plugin, function(s, w) asked_set, why = s, w end, now)
 check(asked_set == nil and why == "no AI key" and ai.asked == nil, "no AI set up: nothing asked")
@@ -391,6 +408,23 @@ check(asked_set and asked_set.title == "Old England" and ai.asked and ai.asked.t
 asked_set, ai.asked = nil, nil
 B.askAI(plugin, function(s, w) asked_set, why = s, w end, now, " ")
 check(asked_set == nil and why == "no books" and ai.asked == nil, "nothing typed and no books: nothing asked")
+local old_england = ai.answer
+-- an answer that isn't a theme: asked once more, saying why (the owner, 2026-12-03: "Claude didn't return a theme")
+ai.n, asked_set, why = 0, nil, nil
+local good = '{"theme": "Sea life", "words": ["WHALE", "OTTER", "SQUID", "CORAL", "SHARK", "KELP"]}'
+ai.answer = { "Could you tell me a bit more about what you'd like?", good }
+B.askAI(plugin, function(s, w) asked_set, why = s, w end, now, "sea")
+check(ai.n == 2 and asked_set and asked_set.title == "Sea life" and ai.asked.text:find("couldn't be used (no theme in the answer)", 1, true),
+    "not a theme: asked once more, saying why, and the second answer used")
+local said
+ai.n, asked_set, why = 0, nil, nil
+ai.answer = { "Could you tell me more?", "I still need more detail." }
+B.askAI(plugin, function(s, w, sd) asked_set, why, said = s, w, sd end, now, "sea")
+check(ai.n == 2 and asked_set == nil and why == "no theme in the answer" and said == "I still need more detail.", "twice not a theme: no theme, why, and what it said")
+ai.n, ai.answer = 0, nil
+B.askAI(plugin, function(s, w) asked_set, why = s, w end, now, "sea")
+check(ai.n == 1 and asked_set == nil and why == "no answer", "no answer at all (no Wi-Fi, a refused key): not asked again")
+ai.answer = old_england
 B.aiBooks = real_books
 
 print("== history and achievements")
@@ -453,6 +487,13 @@ check(kinds_text == "words cross maze" and not has_sudoku_award and #B.ACHIEVEME
     and #none == 0 and #plugin.store.games.history == hist_before and Pz.state(plugin).recorded.sudoku,
     "no sudoku on the board: three paper puzzles, 33 achievements (two each for bingo, mosaic, mancala and word tiles; four with friends), a sudoku done in the paper stays the paper's")
 local GS = require("gzreader_gameboardscreen")
+do
+    local t = GS.noThemeText("Claude", "no theme in the answer", "What kind of theme would you like?", "sea")
+    check(t:find("Claude didn't send a theme: no theme in the answer", 1, true) and t:find("It said: What kind of theme would you like?", 1, true) and t:find("Try again", 1, true),
+        "no theme: why, what the AI said instead, and to try again")
+    check(not GS.noThemeText("Claude", "no answer").find(GS.noThemeText("Claude", "no answer"), "It said", 1, true)
+        and GS.noThemeText("Claude", "no books"):find("No books to find a theme in", 1, true), "nothing said: no \"It said\"; no books: says so")
+end
 do
     -- how each game stands, and what its card says
     plugin.store.games.play = nil

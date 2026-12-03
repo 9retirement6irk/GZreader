@@ -40,7 +40,7 @@ In the **word search**, find a word by drawing along it, by drawing a loop round
 | **A bit of everything** | a few words from every category |
 | **The dictionary** | everyday or harder words, with their definitions as clues |
 | **A flashcard deck** | one of your [flashcard](Flashcards) decks: the answers are the words, the questions the clues. Decks from your books and `#flashcards` notes from Memos. Only answers that are one word, or a short phrase of up to 10 letters (its parts' lengths shown, as "(4,2)"), are used; a deck needs at least 4. The game uses only the deck's words. |
-| **Generate a theme with AI** | type the theme you'd like (say *ocean animals* or *1920s Paris*) and the AI makes words and clues for it; leave the box empty for a theme your recent books share (needs an [AI key](Setup-Page-and-Connections#ai)) |
+| **Generate a theme with AI** | type the theme you'd like (say *ocean animals* or *1920s Paris*) and the AI makes words and clues for it; leave the box empty for a theme your recent books share (needs an [AI key](Setup-Page-and-Connections#ai)). If the AI answers with something that isn't a theme, GZreader asks it once more; if it still sends none, you see what it said instead |
 
 ## Playing
 

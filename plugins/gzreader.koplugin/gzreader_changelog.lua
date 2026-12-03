@@ -7,6 +7,13 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "Game board: Generate a theme asks the AI once more when its answer isn't a theme, and shows what it said", text = "Game board: when the AI's answer to Generate a theme isn't a usable theme (a question back, or too few words), GZreader asks it once more and says what was wrong. If it still sends none, you see what it said instead. Words sent without clues now count too." },
+            { short = "Diagnostic log to a phone: the log notes when a phone reaches the page, and the screen says what to check", text = "Send the diagnostic log to a browser: the screen says what to check if the page won't open (the same Wi-Fi; on an iPhone, the browser's Local Network setting). The log notes when a phone reaches the page, and the Kindle's firewall opening for it now goes first, so other rules can't block it." },
+        },
+    },
+    {
         version = "2026.12.02",
         changes = {
             { short = "Home as a desk: your book, the paper, notes, calendar and more laid out to tap, the whole screen", text = "Quick panel → View → Desk on the Home tab makes Home a desk you tap your way around: the book you're reading, the daily paper with a story, a pen tray (Write, Draw, Journal), a flip clock and an AA battery cell, your latest sticky notes and the pad of all your notes, the calendar, the game board, the recipe box, the house as it is now, a shelf of the books you read lately and the Catalog's drawers. While Home is a desk the tab bar and the status bar are hidden, and every other page has an X at the top right that brings you back. Hold the desk to choose what's on it." },

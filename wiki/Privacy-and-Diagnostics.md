@@ -14,7 +14,7 @@ Reports have GZreader's version, the device model and lines of the log, which ca
 Diagnostic logging is on by default (Settings → Privacy and diagnostics). While it's on, the quick panel has a **Diagnostics** tile:
 
 - **Send to the developer**: describe what happened, and the log goes to the developer in the background. On the Kindle 2 and DX it goes with the [next sync](Sync-with-a-Computer#sending-diagnostics-to-the-developer).
-- **Send to a browser (QR code)**: download the log on your phone, to attach it anywhere (like a [GitHub issue](https://github.com/9retirement6irk/GZreader/issues)).
+- **Send to a browser (QR code)**: download the log on your phone, to attach it anywhere (like a [GitHub issue](https://github.com/9retirement6irk/GZreader/issues)). If the page won't open, check the phone is on the same Wi‑Fi as the Kindle; on an iPhone, also let the browser use the local network (Settings → the browser → Local Network).
 - **Save to the Kindle**: to copy it over USB.
 
 Turn diagnostic logging off and GZreader writes nothing to its log.

@@ -561,15 +561,36 @@ function Board.aiQuestion(books, wish)
     return { system = Board.AI_SYSTEM, text = text, max_tokens = 1200, what = "game board theme", timeout = 60 }
 end
 
---- The AI's answer as a theme: title, entries; or nil.
+--- The fewest words a theme from the AI can have.
+Board.AI_MIN_WORDS = 6
+
+--- The theme in an answer: its JSON object (the first {…} in it with a list
+--- of words, so a brace in words before it doesn't hide it), or nil.
+local function themeData(answer)
+    local Json = require("gzreader_json")
+    local pos = 1
+    while true do
+        local a = answer:find("{", pos, true)
+        if not a then return nil end
+        local json = answer:match("^%b{}", a)
+        if json then
+            local ok, data = pcall(Json.decode, json)
+            if ok and type(data) == "table" and type(data.words) == "table" then return data end
+        end
+        pos = a + 1
+    end
+end
+
+--- The AI's answer as a theme: title, entries; or nil, why ("no theme in the
+--- answer", or "only N usable words").
 function Board.parseAI(answer)
-    if type(answer) ~= "string" then return nil end
-    local json = answer:match("%b{}")
-    if not json then return nil end
-    local ok, data = pcall(function() return require("gzreader_json").decode(json) end)
-    if not ok or type(data) ~= "table" or type(data.words) ~= "table" then return nil end
+    if type(answer) ~= "string" then return nil, "no answer" end
+    local data = themeData(answer)
+    if not data then return nil, "no theme in the answer" end
     local entries, has = {}, {}
     for _i, e in ipairs(data.words) do
+        -- (a word on its own, without a clue, is taken too)
+        if type(e) == "string" then e = { word = e } end
         local w = type(e) == "table" and type(e.word) == "string" and e.word:upper():gsub("[%s%-']", "") or nil
         local c = type(e) == "table" and type(e.clue) == "string" and trim(e.clue) or nil
         if w and w:match("^%u+$") and #w >= 3 and #w <= 10 and not has[w] then
@@ -579,7 +600,7 @@ function Board.parseAI(answer)
             entries[#entries + 1] = { word = w, clue = c and c:sub(1, 120) or nil }
         end
     end
-    if #entries < 6 then return nil end
+    if #entries < Board.AI_MIN_WORDS then return nil, "only " .. #entries .. " usable words" end
     local title = type(data.theme) == "string" and trim(data.theme):sub(1, 60) or ""
     if title == "" then title = _("The AI's theme") end
     return title, entries
@@ -593,11 +614,47 @@ function Board.askAI(plugin, done, now, wish)
     wish = Board.wish(wish)
     local books = wish and {} or Board.aiBooks(plugin)
     if not wish and #books == 0 then return done(nil, "no books") end
-    AI.ask(plugin, Board.aiQuestion(books, wish), function(answer, why)
-        local title, entries = Board.parseAI(answer)
-        if not title then return done(nil, answer and "no theme in the answer" or why) end
-        done(Board.makeSet({ kind = "ai" }, title, entries, now))
-    end)
+    local q = Board.aiQuestion(books, wish)
+    local Log = require("gzreader_log")
+    local tries = 0
+    local function ask()
+        AI.ask(plugin, q, function(answer, why)
+            if not answer then return done(nil, why) end
+            local title, entries = Board.parseAI(answer)
+            if title then return done(Board.makeSet({ kind = "ai" }, title, entries, now)) end
+            why = entries
+            -- (what was wrong, never what was said: it can repeat the wish)
+            Log.info("game board theme: not a theme (" .. tostring(why) .. ")" .. (tries == 0 and ", asking once more" or ""))
+            if tries == 0 then
+                -- once more, saying what was wrong with the answer
+                tries = 1
+                q = Board.aiRetry(q, why)
+                return ask()
+            end
+            done(nil, why, Board.aiSaid(answer))
+        end)
+    end
+    ask()
+end
+
+--- The question asked once more after an answer that wasn't a theme (`why`). Pure.
+function Board.aiRetry(q, why)
+    local again = {}
+    for k, v in pairs(q) do again[k] = v end
+    again.text = q.text .. "\n\nYour last answer couldn't be used (" .. tostring(why) .. "). "
+        .. "Don't ask questions or explain: if the request is unclear, pick the likeliest meaning. "
+        .. "Reply with the JSON object only, with at least " .. Board.AI_MIN_WORDS .. " words."
+    return again
+end
+
+--- What the AI said instead of a theme, to show: one paragraph of plain words,
+--- 240 characters at most; nil when it was (broken) JSON or nothing.
+function Board.aiSaid(answer)
+    if type(answer) ~= "string" then return nil end
+    local text = trim(answer:gsub("%s+", " "))
+    if text == "" or text:find("^[%[{]") then return nil end
+    if #text > 240 then text = text:sub(1, 237):gsub("[\128-\191]*$", ""):gsub("[\192-\255]$", "") .. "…" end
+    return text
 end
 
 ---------------------------------------------------------------- history and achievements
