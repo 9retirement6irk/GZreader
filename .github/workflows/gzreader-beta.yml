@@ -95,7 +95,7 @@ jobs:
           docker build --pull -q -t gzreader-hub:scan hub
           docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:latest image \
             --scanners vuln --ignore-unfixed --exit-code 0 --no-progress gzreader-hub:scan | tee -a "$GITHUB_STEP_SUMMARY"
-      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-qemu-action@v4
         if: steps.what.outputs.build == 'yes'
       - uses: docker/setup-buildx-action@v3
         if: steps.what.outputs.build == 'yes'
