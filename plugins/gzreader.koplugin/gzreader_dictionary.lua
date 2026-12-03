@@ -1,9 +1,18 @@
 --[[
 GZreader's English dictionary: a download of its own, no longer inside the
 packages (the owner, 2026-12-01). Open English WordNet as StarDict, in
-gzreader-dictionary.zip on the "updates" branch with dictionary.json
-(tools/gzreader/make-dictionary.sh, publish-dictionary.sh). Unpacked into
+gzreader-dictionary.zip (tools/gzreader/make-dictionary.sh). Unpacked into
 KOReader's data/dict/oewn it's a dictionary like any other.
+
+Where it's downloaded from, the first that has it (the owner, 2026-12-02: "put
+it there too", where the paper and sticker packs are):
+1. the device hub this Kindle is joined to (/api/v1/dictionary/: the hub
+   fetches it from GZreader's site once and keeps it, hub/gzhub/dictionary.py);
+2. GZreader's site, beside the packs: docs/dictionary/ (index.json and the zip;
+   a test build reads the beta branch's copy, as packs do: gzreader_packs.lua);
+3. the "updates" branch (dictionary.json and the zip, publish-dictionary.sh).
+Whichever it comes from, its size and SHA-256 must be what the list says
+(the hash through the Kindle's own libcrypto: quick even on a Kindle 3).
 
 - Settings → Reader → Highlight / Lookup → Dictionary: Download, or Remove.
 - Looking up a word with no dictionary at all: a window offers it (Download,
@@ -12,9 +21,9 @@ KOReader's data/dict/oewn it's a dictionary like any other.
   with the sync page (gzreader_usbsync.lua takes in what the page brings).
 - Kindles that had it inside an earlier package keep it: nothing removes it.
 
-Like the updates, nothing is hashed on the Kindle: it comes over HTTPS
-straight from GitHub (GitHub's certificate checked: gzreader_update.get), its
-size is checked, and only the dictionary's own file names are unpacked.
+It comes over HTTPS with the certificate checked (GitHub's: gzreader_update.get;
+the hub's, its answers signed: gzreader_hub.lua), and only the dictionary's own
+file names are unpacked.
 ]]
 
 local Log = require("gzreader_log")
@@ -31,6 +40,10 @@ local Dict = {
     NAMES = { ["oewn.ifo"] = true, ["oewn.idx"] = true, ["oewn.syn"] = true, ["oewn.dict.dz"] = true, ["README.txt"] = true },
     SNOOZE = 24 * 3600, -- (after Not now: a day of a short note instead of the window)
     SIZE_TEXT = "9 MB",
+    -- GZreader's site (GitHub Pages: docs/dictionary), and a test build's (the beta branch's docs)
+    SITE = "https://9retirement6irk.github.io/GZreader/dictionary",
+    TEST_SITE = "https://raw.githubusercontent.com/9retirement6irk/GZreader/beta/docs/dictionary",
+    LIST = "index.json",
 }
 
 local function isFile(p) return lfs.attributes(p, "mode") == "file" end
@@ -98,7 +111,107 @@ function Dict.info()
             or type(j.size) ~= "number" or j.size <= 0 or j.size > Dict.MAX_ZIP or j.file ~= Dict.FILE then
         return nil, "bad_info"
     end
-    return { version = j.version, size = j.size, file = j.file, url = Update.betaUrl(j.file, ref) }
+    local sha = type(j.sha256) == "string" and #j.sha256 == 64 and j.sha256:match("^[0-9a-f]+$") and j.sha256 or nil
+    return { version = j.version, size = j.size, file = j.file, sha256 = sha, url = Update.betaUrl(j.file, ref) }
+end
+
+--- The site's folder for this build (GZ_DICT_SITE: tests and the emulator).
+function Dict.site()
+    local env = os.getenv("GZ_DICT_SITE")
+    if env and env ~= "" then return (env:gsub("/+$", "")) end
+    local ok, version = pcall(function() return require("gzreader_update").currentVersion() end)
+    if ok and type(version) == "string" and version:find("-beta.", 1, true) then return Dict.TEST_SITE end
+    return Dict.SITE
+end
+
+--- The site's or the hub's list, checked: { version, size, sha256, file } or nil.
+function Dict.parseList(text)
+    local ok, j = pcall(require("gzreader_json").decode, type(text) == "string" and text or "")
+    if not ok or type(j) ~= "table" or type(j.version) ~= "string" or not j.version:match("^[%w._-]+$")
+            or type(j.size) ~= "number" or j.size <= 0 or j.size > Dict.MAX_ZIP or j.file ~= Dict.FILE
+            or type(j.sha256) ~= "string" or not j.sha256:match("^[0-9a-f]+$") or #j.sha256 ~= 64 then
+        return nil
+    end
+    return { version = j.version, size = j.size, sha256 = j.sha256, file = j.file }
+end
+
+--- The plugin (for the hub this Kindle is joined to), at Home or in a book.
+function Dict.plugin()
+    local okf, FM = pcall(require, "apps/filemanager/filemanager")
+    if okf and FM.instance and FM.instance.gzreader then return FM.instance.gzreader end
+    local okr, RUI = pcall(require, "apps/reader/readerui")
+    return okr and RUI.instance and RUI.instance.gzreader or nil
+end
+
+--- Where it can come from, in order: { name, info() -> info or nil, err; fetch(info, path) -> true or nil, err }.
+function Dict.sources(plugin)
+    local out = {}
+    local okp, Packs = pcall(require, "gzreader_packs")
+    if plugin and okp and Packs.fromHub(plugin) then
+        local Hub = require("gzreader_hub")
+        local st = plugin.store.hub
+        local server, who = st.server, { id = st.id, token = st.token }
+        out[#out + 1] = { name = "hub",
+            info = function()
+                local code, _, text = Hub.request("GET", server, "/api/v1/dictionary/" .. Dict.LIST, nil, who)
+                if type(code) ~= "number" then return nil, "unreachable" end
+                if code ~= 200 then return nil, "http_" .. code end
+                local info = Dict.parseList(text)
+                if not info then return nil, "bad_info" end
+                return info
+            end,
+            fetch = function(info, path)
+                -- (a big answer: minutes allowed; signed like every answer of the hub's)
+                local code, _, text = Hub.request("GET", server, "/api/v1/dictionary/" .. info.file, nil, who, 300)
+                if type(code) ~= "number" then return nil, "unreachable" end
+                if code ~= 200 then return nil, "http_" .. code end
+                local fh = io.open(path, "wb")
+                if not fh then return nil, "write" end
+                fh:write(text or "")
+                fh:close()
+                return true
+            end }
+    end
+    local Update = require("gzreader_update")
+    local site = Dict.site()
+    out[#out + 1] = { name = "site",
+        info = function()
+            local code, body, err = Update.get(site .. "/" .. Dict.LIST, nil, "application/json")
+            if type(code) ~= "number" then return nil, "unreachable", err end
+            if code ~= 200 then return nil, "http_" .. code end
+            local info = Dict.parseList(body)
+            if not info then return nil, "bad_info" end
+            return info
+        end,
+        fetch = function(info, path)
+            local code, _, err = Update.get(site .. "/" .. info.file, path)
+            if type(code) ~= "number" then return nil, "unreachable", err end
+            if code ~= 200 then return nil, "http_" .. code end
+            return true
+        end }
+    out[#out + 1] = { name = "updates branch",
+        info = function() return Dict.info() end,
+        fetch = function(info, path)
+            local code, _, err = Update.get(info.url, path)
+            if type(code) ~= "number" then return nil, "unreachable", err end
+            if code ~= 200 then return nil, "http_" .. code end
+            return true
+        end }
+    return out
+end
+
+--- Whether the file at `path` is `info`'s: its size, and its SHA-256 when the list gives one.
+function Dict.matches(path, info)
+    if lfs.attributes(path, "size") ~= info.size then return false, "incomplete" end
+    if not info.sha256 then return true end
+    local fh = io.open(path, "rb")
+    if not fh then return false, "incomplete" end
+    local data = fh:read("*a")
+    fh:close()
+    local ok, sum = pcall(function() local S = require("gzreader_spake"); return S.hex(S.sha256(data)) end)
+    if not ok then return false, "no_hash" end
+    if sum ~= info.sha256 then return false, "not_intact" end
+    return true
 end
 
 --- Unpacks the dictionary from `zip` (only its own files) into its folder,
@@ -145,33 +258,40 @@ function Dict.install(zip, version)
     return true
 end
 
---- Downloads and installs it (blocking; with Wi-Fi up). Returns true, or nil, err.
-function Dict.download()
-    local info, err = Dict.info()
-    if not info then Log.info("dictionary: no download information:", tostring(err)); return nil, err end
+--- Downloads and installs it (blocking; with Wi-Fi up), from the first source that has it whole
+--- (Dict.sources). Returns true, or nil, err (the last source's).
+function Dict.download(plugin)
     local Update = require("gzreader_update")
     local base = Dict.dataDir()
     local parent = base:match("^(.*)/[^/]+$") or base
-    local free = Update.freeSpace(isDir(base) and base or parent)
-    -- (the zip and what's in it, side by side for a moment)
-    if free and free < info.size * 2.5 then return nil, "no_room" end
-    if not isDir(base) then lfs.mkdir(base) end
     local zip = base .. "/.gzreader-dictionary.zip"
-    os.remove(zip)
-    local got = { Update.get(info.url, zip) }
-    local code, gerr = got[1], got[3]
-    if code ~= 200 then
-        os.remove(zip)
-        Log.info("dictionary: download failed:", tostring(code), tostring(gerr))
-        return nil, type(code) == "number" and ("http_" .. code) or "unreachable"
+    local last = "unreachable"
+    for _i, src in ipairs(Dict.sources(plugin or Dict.plugin())) do
+        local info, err = src.info()
+        if not info then
+            Log.info("dictionary: not from the", src.name .. ":", tostring(err))
+            last = err or last
+        else
+            local free = Update.freeSpace(isDir(base) and base or parent)
+            -- (the zip and what's in it, side by side for a moment)
+            if free and free < info.size * 2.5 then return nil, "no_room" end
+            if not isDir(base) then lfs.mkdir(base) end
+            os.remove(zip)
+            local got, ferr = src.fetch(info, zip)
+            local ok, why = false, ferr
+            if got then ok, why = Dict.matches(zip, info) end
+            if ok then
+                Log.info("dictionary: downloaded from the", src.name, info.version)
+                local done, ierr = Dict.install(zip, info.version)
+                os.remove(zip)
+                return done, ierr
+            end
+            os.remove(zip)
+            Log.info("dictionary: from the", src.name, "failed:", tostring(why))
+            last = why or last
+        end
     end
-    if lfs.attributes(zip, "size") ~= info.size then
-        os.remove(zip)
-        return nil, "incomplete"
-    end
-    local ok, ierr = Dict.install(zip, info.version)
-    os.remove(zip)
-    return ok, ierr
+    return nil, last
 end
 
 --- Takes GZreader's dictionary off this device.
@@ -194,7 +314,8 @@ end
 
 --- What went wrong, for the screen.
 function Dict.why(err)
-    if err == "unreachable" then return _("Couldn't reach GitHub for the dictionary. Check the Wi-Fi and try again.") end
+    if err == "unreachable" then return _("Couldn't reach GitHub or your hub for the dictionary. Check the Wi-Fi and try again.") end
+    if err == "not_intact" then return _("The dictionary didn't come through intact, so it wasn't added. Try again.") end
     if err == "no_room" then return _("There isn't room for the dictionary: it needs about 25 MB free while it's downloaded.") end
     if err == "incomplete" then return _("The dictionary didn't download completely. Try again.") end
     return T(_("The dictionary couldn't be downloaded (%1). Try again later."), tostring(err))

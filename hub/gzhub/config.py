@@ -42,6 +42,8 @@ class Config:
         self.db_backups_keep = max(1, int(env.get("HUB_DB_BACKUPS_KEEP", "7") or 7))
         # (how long the activity log keeps a line)
         self.activity_days = max(7, int(env.get("HUB_ACTIVITY_DAYS", "365") or 365))
+        # (where the hub fetches GZreader's English dictionary from for its Kindles: GZreader's site; empty: none)
+        self.dictionary_site = (env.get("HUB_DICTIONARY_SITE", "https://9retirement6irk.github.io/GZreader/dictionary") or "").rstrip("/")
         # (what the household calls its hub: the top of every page, "The Anderson library", say)
         self.name = (env.get("HUB_NAME") or "").strip()[:60]
         # (set by a test image's build: "beta-<what's in hub/>"; empty for a release's)

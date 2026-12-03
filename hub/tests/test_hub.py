@@ -2523,6 +2523,153 @@ class Storage(unittest.TestCase):
             db.close()
 
 
+class DictionarySite:
+    """GZreader's site as far as the dictionary goes (docs/dictionary): index.json and the zip, served on 127.0.0.1."""
+
+    def __init__(self, body=b"PK fake dictionary zip", version="oewn-2025-abc"):
+        self.files, self.asked = {}, []
+        self.put(body, version)
+        site = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                site.asked.append(self.path)
+                data = site.files.get(self.path)
+                self.send_response(200 if data is not None else 404)
+                self.send_header("Content-Length", str(len(data or b"")))
+                self.end_headers()
+                self.wfile.write(data or b"")
+
+            def log_message(self, *a):
+                pass
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.url = "http://127.0.0.1:%d/dictionary" % self.server.server_address[1]
+
+    def put(self, body, version, listed=None):
+        self.body = body
+        info = listed or {"version": version, "size": len(body), "sha256": hashlib.sha256(body).hexdigest(), "file": "gzreader-dictionary.zip"}
+        self.files = {"/dictionary/index.json": json.dumps(info).encode(), "/dictionary/gzreader-dictionary.zip": body}
+
+    def stop(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+
+class DictionaryForKindles(HubCase):
+    """GZreader's English dictionary for the hub's Kindles (gzhub/dictionary.py): fetched from the site once, checked,
+    kept, served as the site serves it."""
+
+    def setUp(self):
+        self.site = DictionarySite()
+        self.env = {"HUB_DICTIONARY_SITE": self.site.url}
+        super().setUp()
+        self.make_admin()
+        _s, joined = self.enrol()
+        self.token = joined["token"]
+        self.now = 1000000.0
+        self.hub.dictionary.clock = lambda: self.now
+
+    def tearDown(self):
+        super().tearDown()
+        self.site.stop()
+
+    def get(self, name, token=None):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=30)
+        headers = {"Authorization": "Bearer " + token} if token else {}
+        conn.request("GET", "/api/v1/dictionary/" + name, headers=headers)
+        resp = conn.getresponse()
+        data = resp.read()
+        conn.close()
+        return resp.status, data, resp.headers
+
+    def test_served_as_the_site_serves_it(self):
+        status, data, _h = self.get("index.json", self.token)
+        listed = json.loads(data)
+        self.assertEqual(status, 200)
+        self.assertEqual(listed, {"version": "oewn-2025-abc", "size": len(self.site.body), "sha256": hashlib.sha256(self.site.body).hexdigest(),
+                                  "file": "gzreader-dictionary.zip"})
+        status, data, headers = self.get("gzreader-dictionary.zip", self.token)
+        self.assertEqual((status, data, headers["Content-Type"]), (200, self.site.body, "application/zip"))
+        kept = os.path.join(self.tmp.name, "dictionary", "oewn-2025-abc.zip")
+        with open(kept, "rb") as fh:
+            self.assertEqual(fh.read(), self.site.body)
+        self.assertTrue(any("kept for the Kindles" in line for line in self.log))
+        # (kept: the next Kindle's from the hub's copy, the site not asked again for it)
+        zips = self.site.asked.count("/dictionary/gzreader-dictionary.zip")
+        self.assertEqual(self.get("gzreader-dictionary.zip", self.token)[1], self.site.body)
+        self.assertEqual(self.site.asked.count("/dictionary/gzreader-dictionary.zip"), zips)
+
+    def test_only_to_its_own_kindles(self):
+        self.assertEqual(self.get("index.json")[0], 401)
+        self.assertEqual(self.get("gzreader-dictionary.zip", "not-a-token")[0], 401)
+        self.assertEqual(self.get("../hub.sqlite3", self.token)[0], 404)
+
+    def test_what_isnt_the_one_listed_isnt_kept(self):
+        self.site.put(b"PK the real one", "oewn-2025-abc")
+        self.site.files["/dictionary/gzreader-dictionary.zip"] = b"PK not the one"
+        self.assertEqual(self.get("gzreader-dictionary.zip", self.token)[0], 503)
+        self.assertFalse(os.path.exists(os.path.join(self.tmp.name, "dictionary", "oewn-2025-abc.zip")))
+        self.assertTrue(any("isn't the one its list names" in line for line in self.log))
+        # (a list that isn't one: none given)
+        self.hub.dictionary.listed = None
+        self.site.put(b"PK x", "x", listed={"version": "../../x", "size": 4, "sha256": "0" * 64, "file": "evil.zip"})
+        self.now += 7 * 3600
+        self.assertEqual(self.get("index.json", self.token)[0], 503)
+
+    def test_the_site_away_its_copy_served_and_a_new_one_taken(self):
+        self.assertEqual(self.get("gzreader-dictionary.zip", self.token)[0], 200)
+        self.site.stop()
+        self.now += 7 * 3600
+        self.hub.dictionary.listed = None
+        status, data, _h = self.get("index.json", self.token)
+        self.assertEqual((status, json.loads(data)["version"]), (200, "oewn-2025-abc"))
+        self.assertEqual(self.get("gzreader-dictionary.zip", self.token)[1], self.site.body)
+        # a new edition on the site: taken once the list is asked for again, the old one taken away
+        self.site = DictionarySite(b"PK the 2026 edition", "oewn-2026-def")
+        self.hub.dictionary.site = self.site.url
+        self.now += 7 * 3600
+        self.assertEqual(json.loads(self.get("index.json", self.token)[1])["version"], "oewn-2026-def")
+        self.assertEqual(self.get("gzreader-dictionary.zip", self.token)[1], b"PK the 2026 edition")
+        self.assertEqual(sorted(os.listdir(os.path.join(self.tmp.name, "dictionary"))), ["kept.json", "oewn-2026-def.zip"])
+
+    def test_list_asked_again_only_every_few_hours(self):
+        self.get("index.json", self.token)
+        self.get("index.json", self.token)
+        self.now += 3600
+        self.get("index.json", self.token)
+        self.assertEqual(self.site.asked.count("/dictionary/index.json"), 1)
+        self.now += 6 * 3600
+        self.get("index.json", self.token)
+        self.assertEqual(self.site.asked.count("/dictionary/index.json"), 2)
+
+
+class DictionaryUnits(unittest.TestCase):
+    def test_parse_list(self):
+        from gzhub import dictionary
+        good = {"version": "oewn-2025-908d550855", "size": 8787976, "sha256": "a" * 64, "file": "gzreader-dictionary.zip"}
+        self.assertEqual(dictionary.parse_list(good), good)
+        for bad in ({**good, "file": "x.zip"}, {**good, "size": 0}, {**good, "size": True}, {**good, "size": 41 * 1024 * 1024},
+                    {**good, "sha256": "A" * 64}, {**good, "version": "../x"}, [], None):
+            self.assertIsNone(dictionary.parse_list(bad))
+
+    def test_no_site_none_given(self):
+        from gzhub import dictionary
+        with tempfile.TemporaryDirectory() as tmp:
+            d = dictionary.Dictionary(tmp, "")
+            self.assertIsNone(d.index())
+            self.assertIsNone(d.file())
+        self.assertEqual(Config({}).dictionary_site, "https://9retirement6irk.github.io/GZreader/dictionary")
+        self.assertEqual(Config({"HUB_DICTIONARY_SITE": ""}).dictionary_site, "")
+
+    def test_https_only(self):
+        from gzhub import dictionary
+        with tempfile.TemporaryDirectory() as tmp:
+            d = dictionary.Dictionary(tmp, "http://example.com/dictionary")
+            with self.assertRaises(OSError):
+                d._fetch("http://example.com/dictionary/index.json", 100)
+
+
 class Papers(HubCase):
     """The hub's paper packs (gzhub/pictures.py): what a manager's Papers page asks for, and what devices are served.
     (These are about the site's packs and your own: GZreader's own papers are taken out first. BuiltinPapers has them.)"""

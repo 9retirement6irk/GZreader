@@ -935,10 +935,11 @@ gets a password or token.
 
   // GZreader's English dictionary: not in its packages (a download of its own,
   // the owner 2026-12-01). A Kindle without one (outbox.dictionary.here false)
-  // is offered it here: it's fetched from the updates branch, as the update is
-  // (dictionary.json, gzreader-dictionary.zip: tools/gzreader/make-dictionary.sh),
-  // checked, and left in in/ for GZreader to unpack when it starts
-  // (gzreader_usbsync.lua takeDictionary).
+  // is offered it here. It's fetched from GZreader's own site, the folder beside
+  // this page (docs/dictionary: index.json and gzreader-dictionary.zip, the owner
+  // 2026-12-02), or else from the updates branch as the update is (dictionary.json:
+  // tools/gzreader/make-dictionary.sh), checked against its size and SHA-256, and
+  // left in in/ for GZreader to unpack when it starts (gzreader_usbsync.lua takeDictionary).
   var Dictionary = {
     chosen: true,
     // the Kindle says it has no dictionary (an older GZreader says nothing: it has one inside)
@@ -952,25 +953,38 @@ gets a password or token.
       $("#o-dict").checked = Dictionary.chosen;
       updateSyncButton();
     },
-    bring: async function (out, inbox) {
-      phase("The English dictionary…");
-      var base = await Update.base();
-      var meta = await (await fetch(base + "dictionary.json", { cache: "no-store" })).json();
-      if (!meta || meta.file !== "gzreader-dictionary.zip" || !/^[\w.-]+$/.test(meta.version || "")) throw new Error("its download isn't ready yet; try again later");
-      var room = ((out.disk || {}).available || 0);
-      if (room && room < meta.size * 2.5) throw new Error("the Kindle needs about " + mb(meta.size * 2.5) + " free for it");
-      var r = await fetch(base + meta.file, { cache: "no-store" });
+    // where it can come from, in order: { base, list } (the list's file name there)
+    places: async function () {
+      return [{ base: new URL("../dictionary/", location.href).href, list: "index.json", name: "GZreader's site" },
+        { base: await Update.base(), list: "dictionary.json", name: "the updates branch" }];
+    },
+    get: async function (place, room) {
+      var meta = await (await fetch(place.base + place.list, { cache: "no-store" })).json();
+      if (!meta || meta.file !== "gzreader-dictionary.zip" || !/^[\w.-]+$/.test(meta.version || "") || !meta.size) throw new Error("its download isn't ready yet; try again later");
+      if (room && room < meta.size * 2.5) { var e = new Error("the Kindle needs about " + mb(meta.size * 2.5) + " free for it"); e.final = true; throw e; }
+      var r = await fetch(place.base + meta.file, { cache: "no-store" });
       if (!r.ok) throw new Error("couldn't download it (" + r.status + ")");
       var b = await r.blob();
-      if (meta.size && b.size !== meta.size) throw new Error("it came incomplete");
+      if (b.size !== meta.size) throw new Error("it came incomplete");
       if (meta.sha256) {
         var h = Array.prototype.map.call(new Uint8Array(await crypto.subtle.digest("SHA-256", await b.arrayBuffer())),
           function (x) { return ("0" + x.toString(16)).slice(-2); }).join("");
         if (h !== meta.sha256) throw new Error("it didn't come through intact");
       }
-      await Drive.write(Drive.sync, "in/gzreader-dictionary.zip", b);
-      inbox.dictionary = { file: "in/gzreader-dictionary.zip", version: meta.version, size: b.size };
-      log("The English dictionary (" + mb(b.size) + ") is on its way: GZreader adds it when it starts.", "ok");
+      return { meta: meta, blob: b };
+    },
+    bring: async function (out, inbox) {
+      phase("The English dictionary…");
+      var room = ((out.disk || {}).available || 0), got = null, last = null;
+      var places = await Dictionary.places();
+      for (var i = 0; i < places.length && !got; i++) {
+        try { got = await Dictionary.get(places[i], room); Dictionary.from = places[i].name; }
+        catch (e) { last = e; if (e.final) throw e; }
+      }
+      if (!got) throw last || new Error("its download isn't ready yet; try again later");
+      await Drive.write(Drive.sync, "in/gzreader-dictionary.zip", got.blob);
+      inbox.dictionary = { file: "in/gzreader-dictionary.zip", version: got.meta.version, size: got.blob.size };
+      log("The English dictionary (" + mb(got.blob.size) + ") is on its way: GZreader adds it when it starts.", "ok");
     },
   };
 
