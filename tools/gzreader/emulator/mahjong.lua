@@ -45,7 +45,7 @@ add({ shot = "mahjong-2-table" })
 add({ fn = function(E)
     local w = find("mahjong")
     local Mj = require("gzreader_mahjong")
-    local _m, g = Mj.state(plugin())
+    local g = select(2, Mj.state(plugin()))
     check(E, w ~= nil and #g.tiles == 96 and g.layout == "pyramid", "the table: the Pyramid, 96 tiles")
     local L = w.L
     check(E, L.area.x >= 0 and L.area.x + L.area.w <= w.dimen.w and L.notes.y + L.notes.h <= L.buttons.hint.y, "the heap, the notes and the buttons fit (" .. L.tw .. " × " .. L.th .. " a tile)")
@@ -64,7 +64,7 @@ add({ fn = function(E)
     if TOUCH then
         local L = w.L
         local Mj = require("gzreader_mahjong")
-        local _m, g = Mj.state(plugin())
+        local g = select(2, Mj.state(plugin()))
         local MS = require("gzreader_mahjongscreen")
         for _i, i in ipairs({ a, b }) do
             local tx, ty = MS.tileAt(L, g.tiles[i])
@@ -73,7 +73,7 @@ add({ fn = function(E)
     else
         w:pick(a); w:pick(b)
     end
-    local _m, g = require("gzreader_mahjong").state(plugin())
+    local g = select(2, require("gzreader_mahjong").state(plugin()))
     check(E, g.tiles[a].gone and g.tiles[b].gone and #g.moves == 1, "the two picked: they come off")
     -- a few more, then one picked and left selected
     for _k = 1, 8 do local x, y = require("gzreader_mahjong").hint(g.tiles, nil, g.plan); w:pick(x); w:pick(y) end
@@ -97,7 +97,7 @@ add({ fn = function(E)
     UIM():close(UIM()._window_stack[#UIM()._window_stack].widget)
     local w = find("mahjong")
     local Mj = require("gzreader_mahjong")
-    local _m, g = Mj.state(plugin())
+    local g = select(2, Mj.state(plugin()))
     local guard = 0
     while not g.over and guard < 100 do
         guard = guard + 1
