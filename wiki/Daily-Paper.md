@@ -12,7 +12,8 @@ The paper opens laid out as a newspaper: the lead story across the top and the o
 
 - **Turn pages**: swipe, use the page keys, or tap the arrow at the foot.
 - **Open a story**: tap it. Scroll with your finger or the page keys. **QR code** shows the story's link for your phone.
-- **Aa** changes the text's size, typeface and spacing, both in stories and on the paper's pages.
+- **Aa** changes the type: its size, typeface and line spacing. The paper's pages and its stories share one setting, so Aa on either opens the same menu and a change shows in both (the pages grow with the size only so far, so the columns still work). The same is in Settings → Daily paper → **Type**.
+- **✕** (top right, in a box like a story's) closes the paper.
 - **Refresh** (top left) fetches it again.
 - **Home** (on Kindles with a Home key) goes straight back to Home.
 

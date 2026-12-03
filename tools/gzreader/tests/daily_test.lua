@@ -1018,8 +1018,8 @@ Paper.setStoryFont(plugin, "size", Paper.SIZE_MAX)
 check(Paper.typeRows(plugin)[1][3].enabled == false and Paper.typeRows(plugin)[1][1].enabled == true, "at the biggest, A+ is greyed")
 rows = Paper.settingsItems(plugin)
 local frows = Paper.fontItems(plugin)
-check(row("Story text") and #frows == 3 and frows[1].text_func() == "Typeface: Sans" and frows[2].text_func() == "Size: " .. Paper.SIZE_MAX and frows[3].text_func() == "Line spacing: Normal",
-    "Settings → Daily paper → Story text: typeface, size, line spacing")
+check(row("Type") and not row("Story text") and not row("The paper's pages") and #frows == 3 and frows[1].text_func() == "Typeface: Sans" and frows[2].text_func() == "Size: " .. Paper.SIZE_MAX and frows[3].text_func() == "Line spacing: Normal",
+    "Settings → Daily paper → Type (one item for the pages and stories): typeface, size, line spacing")
 frows[2].sub_item_table[4].callback()
 check(Paper.storyFont(plugin).size == 12 and frows[2].sub_item_table[4].checked_func() == true and frows[2].sub_item_table[5].checked_func() == false, "a size picked there")
 frows[1].sub_item_table[3].callback()
@@ -1043,41 +1043,58 @@ check(dsrc:find("line_height = font.spacing.em", 1, true) and dsrc:find("face(fo
     package.loaded["gzreader_panel"] = was
 end)()
 
-print("== the type of the paper's own pages")
+print("== the paper's pages and its stories: one type setting")
 plugin = { store = { daily = { enabled = true } }, save = function() saves = saves + 1 end }
 local pf = Paper.frontFont(plugin)
-check(pf.face.id == "serif" and pf.size.id == "normal" and pf.scale == 1, "as it comes: Serif, Normal")
+check(pf.face.id == "serif" and pf.size == 12 and pf.scale == 1, "as it comes: Serif 12, the pages at their own size")
 saves = 0
-local reloaded = 0
+local reloaded, rebuilt = 0, 0
 Paper.instance = { reload = function() reloaded = reloaded + 1 end }
-check(Paper.setFrontFont(plugin, "size", "large") == true and Paper.frontFont(plugin).scale == 1.2 and saves == 1 and reloaded == 1, "Large chosen: kept, and the open paper laid out again")
-check(Paper.setFrontFont(plugin, "size", "large") == false and reloaded == 1, "the same again: nothing to do")
-check(Paper.setFrontFont(plugin, "face", "sans") == true and Paper.frontFont(plugin).face.regular == "NotoSans-Regular.ttf" and reloaded == 2, "a typeface chosen")
-check(Paper.setFrontFont(plugin, "size", "huge") == false and Paper.setFrontFont(plugin, "face", "comic") == false and Paper.setFrontFont(plugin, "spacing", "wide") == false
-    and Paper.frontFont(plugin).size.id == "large", "one that isn't offered changes nothing")
-check(Paper.storyFont(plugin).face.id == "serif" and Paper.storyFont(plugin).size == 12, "the pages' type and a story's are separate choices")
-plugin.store.daily.front = { face = 3, size = "gone" }
-check(Paper.frontFont(plugin).face.id == "serif" and Paper.frontFont(plugin).scale == 1, "kept values that make no sense: as it comes")
+check(Paper.setStoryFont(plugin, "size", 14) == true and Paper.frontFont(plugin).size == 14 and Paper.frontFont(plugin).scale == 1.17 and saves == 1 and reloaded == 1,
+    "a size chosen: the pages follow it, and the open paper is laid out again")
+check(Paper.setStoryFont(plugin, "face", "sans") == true and Paper.frontFont(plugin).face.regular == "NotoSans-Regular.ttf" and reloaded == 2, "a typeface chosen: the pages' too")
+check(Paper.setStoryFont(plugin, "size", 14) == false and reloaded == 2, "the same again: nothing to do")
+Paper.setStoryFont(plugin, "size", Paper.SIZE_MIN)
+check(Paper.frontFont(plugin).scale == Paper.FRONT_MIN, "the smallest story type: the pages no smaller than " .. Paper.FRONT_MIN)
+Paper.setStoryFont(plugin, "size", Paper.SIZE_MAX)
+check(Paper.frontFont(plugin).scale == Paper.FRONT_MAX, "the biggest: the pages no bigger than " .. Paper.FRONT_MAX .. ", so the columns still work")
+-- under an open story: the story is set again now, the paper when the story closes
+local page = { reload = function() reloaded = reloaded + 1 end }
+Paper.instance = page
+Paper.story = { rebuild = function() rebuilt = rebuilt + 1 end }
+reloaded = 0
+check(Paper.setStoryFont(plugin, "spacing", "wide") == true and rebuilt == 1 and reloaded == 0 and page.retype == true,
+    "changed from a story: the story is set again; the paper behind waits, so it doesn't go back to page 1 under it")
+Paper.story = nil
 Paper.instance = { closed = true, reload = function() reloaded = reloaded + 100 end }
-Paper.setFrontFont(plugin, "size", "small")
-check(reloaded < 100 and Paper.frontFont(plugin).scale < 1, "no paper open: none is laid out again")
+Paper.setStoryFont(plugin, "size", 12)
+check(reloaded < 100, "no paper open: none is laid out again")
 Paper.instance = nil
-local prows = Paper.frontRows(plugin)
-local sizes_t = {}
-for _i, b in ipairs(prows[1]) do sizes_t[#sizes_t + 1] = (b.on and "*" or "") .. b.text end
-check(table.concat(sizes_t, ",") == "*Small,Normal,Large,Larger" and #prows[2] == 4 and prows[2][1].on == true, "the pages' Aa box: four sizes, the typefaces, the chosen ones marked")
-check(prows[1][4].run() == true and Paper.frontFont(plugin).size.id == "larger", "a size's button chooses it")
+plugin.store.daily.front = { face = "typewriter", size = "large" }
+plugin.store.daily.font = nil
+check(Paper.storyFont(plugin).face.id == "typewriter" and Paper.storyFont(plugin).size == 14 and plugin.store.daily.front == nil,
+    "the pages' own setting from before: it becomes the one setting (Large: 14)")
+plugin.store.daily.front = { face = "classic", size = "small" }
+check(Paper.storyFont(plugin).face.id == "typewriter" and plugin.store.daily.front == nil, "…but a story's type chosen already wins")
+plugin.store.daily.font = nil
+plugin.store.daily.front = "gone"
+check(Paper.storyFont(plugin).face.id == "serif" and Paper.storyFont(plugin).size == 12, "kept values that make no sense: as it comes")
+check(Paper.frontDialog == nil and Paper.frontRows == nil and Paper.setFrontFont == nil and Paper.frontItems == nil, "no second Aa box or setting for the pages")
+check(Paper.weatherDays(0.85) == 4 and Paper.weatherDays(1) == 4 and Paper.weatherDays(1.17) == 3 and Paper.weatherDays(1.45) == 2, "bigger type: fewer days in the weather box, so each still fits")
 rows = Paper.settingsItems(plugin)
-local prs = Paper.frontItems(plugin)
-check(row("The paper's pages") and #prs == 2 and prs[1].text_func() == "Typeface: Serif" and prs[2].text_func() == "Size: Larger", "Settings → Daily paper → The paper's pages: typeface, size")
-prs[2].sub_item_table[2].callback()
-prs[1].sub_item_table[4].callback()
-check(Paper.frontFont(plugin).size.id == "normal" and Paper.frontFont(plugin).face.id == "typewriter" and prs[2].sub_item_table[2].checked_func() == true, "picked there")
-check(Paper.weatherDays(0.85) == 4 and Paper.weatherDays(1) == 4 and Paper.weatherDays(1.2) == 3 and Paper.weatherDays(1.45) == 2, "bigger type: fewer days in the weather box, so each still fits")
-check(row("The paper's pages").help_text:find("fewer stories on a page", 1, true), "the setting says bigger type means more pages")
+check(row("Type").help_text:find("fewer stories on a page", 1, true) and row("Type").help_text:find("top left of the paper's pages", 1, true),
+    "the setting says it's both, and that bigger type means more pages")
 local fsrc = read(PLUGIN .. "/gzreader_dailyscreen.lua")
 check(fsrc:find("local head_face = face(ff.face.bold, fz(lead and 17 or feature and 15 or 12)", 1, true) and fsrc:find("local body_face = face(ff.face.regular, fz(feature and 11 or 10)", 1, true)
     and fsrc:find("self.key_events.GzType = { { k.type } }", 1, true) and fsrc:find('for _i, id in ipairs({ "fetch", "type" }) do', 1, true), "headlines and stories' beginnings are set in it; Aa at the top left and a key open the box")
+check(fsrc:find('if what == "type" then Paper.typeDialog(self.plugin); return true end', 1, true) and fsrc:find("function PaperPage:onGzType() Paper.typeDialog(self.plugin); return true end", 1, true)
+    and fsrc:find("ArticleView:onShowType()\n            Paper.typeDialog(self.plugin)", 1, true) and fsrc:find('title = _("Type")', 1, true),
+    "Aa on the paper's pages and Aa in a story open the same box, \"Type\"")
+check(fsrc:find("if Paper.instance and Paper.instance.retype", 1, true) == nil and fsrc:find("if page and not page.closed and page.retype then", 1, true), "a story closing lays out the paper behind it again when its type changed")
+
+print("== the paper's ✕: boxed like a story's")
+check(fsrc:find('local frame = Paper.boxButton("\\u{2715}")', 1, true) and fsrc:find("local w = Paper.boxButton(text)", 1, true) and fsrc:find("close_w", 1, true) == nil,
+    "the paper's ✕ and a story's buttons are made the same way (no bare cross)")
 
 print("== a story rests where the finger leaves it")
 local LS = require("gzreader_livescroll")

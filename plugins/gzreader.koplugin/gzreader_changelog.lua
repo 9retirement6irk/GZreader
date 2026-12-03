@@ -7,6 +7,13 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "Daily paper: one Aa menu and one type setting for the paper's pages and its stories", text = "Daily paper: Aa on the paper's pages now opens the same menu as Aa in a story (size, typeface, line spacing), and both use one setting, so a change in either place shows in both. The paper's pages follow the size within limits that keep the columns working. Settings → Daily paper has one Type item in place of The paper's pages and Story text; a size or typeface chosen for the pages before is kept." },
+            { short = "Daily paper: the ✕ at the top of the paper is in a box, like a story's", text = "Daily paper: the close button at the top right of the paper's pages is now a boxed ✕, the same as the one at the top of a story, level with Refresh and Aa." },
+        },
+    },
+    {
         version = "2026.12.02",
         changes = {
             { short = "Home as a desk: your book, the paper, notes, calendar and more laid out to tap, the whole screen", text = "Quick panel → View → Desk on the Home tab makes Home a desk you tap your way around: the book you're reading, the daily paper with a story, a pen tray (Write, Draw, Journal), a flip clock and an AA battery cell, your latest sticky notes and the pad of all your notes, the calendar, the game board, the recipe box, the house as it is now, a shelf of the books you read lately and the Catalog's drawers. While Home is a desk the tab bar and the status bar are hidden, and every other page has an X at the top right that brings you back. Hold the desk to choose what's on it." },

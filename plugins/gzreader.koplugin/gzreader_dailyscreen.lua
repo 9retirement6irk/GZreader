@@ -1041,7 +1041,14 @@ local function pageClass()
         probe:free()
         local foot_y = H - foot_h
         self.foot = { y = foot_y, h = foot_h }
-        self.close_w = Device:isTouchDevice() and S(48) or 0
+        -- ✕ at the top right, boxed like a story's (touch only; Back closes it on keys)
+        self.close = nil
+        if Device:isTouchDevice() then
+            local frame = Paper.boxButton("\u{2715}")
+            local sz = frame:getSize()
+            self.widgets[#self.widgets + 1] = frame
+            self.close = { widget = frame, x = W - margin - sz.w, y = self.top.fetch.y + math.floor((self.top.fetch.h - sz.h) / 2), w = sz.w, h = sz.h }
+        end
 
         self.blocks, self.col_rules = {}, {}
         self.message = nil
@@ -1171,14 +1178,7 @@ local function pageClass()
             if r.color and bb.paintRectRGB32 then bb:paintRectRGB32(x + margin, y + r.y, W - margin * 2, r.h, r.color)
             else bb:paintRect(x + margin, y + r.y, W - margin * 2, r.h, Blitbuffer.COLOR_BLACK) end
         end
-        if self.close_w > 0 then
-            -- a cross in the corner
-            local cx, cy, arm = x + W - math.floor(self.close_w / 2), y + math.floor(self.close_w / 2), S(7)
-            for d = -arm, arm do
-                bb:paintRect(cx + d, cy + d, 2, 2, Blitbuffer.COLOR_BLACK)
-                bb:paintRect(cx + d, cy - d, 2, 2, Blitbuffer.COLOR_BLACK)
-            end
-        end
+        if self.close then self.close.widget:paintTo(bb, x + self.close.x, y + self.close.y) end
         if self.weather then
             local wx = self.weather
             bb:paintBorder(x + wx.x, y + wx.y, wx.w, wx.h, 1, Blitbuffer.COLOR_BLACK)
@@ -1275,7 +1275,7 @@ local function pageClass()
     --- Do one of the page's own things: "fetch", "type", "diary".
     function PaperPage:act(what)
         if what == "fetch" then Paper.refresh(self.plugin, self); return true end
-        if what == "type" then Paper.frontDialog(self.plugin); return true end
+        if what == "type" then Paper.typeDialog(self.plugin); return true end
         if what == "diary" then
             if not self.diary then return true end
             -- (the Calendar tab, for the day's events in full)
@@ -1286,7 +1286,7 @@ local function pageClass()
         return false
     end
 
-    function PaperPage:onGzType() Paper.frontDialog(self.plugin); return true end
+    function PaperPage:onGzType() Paper.typeDialog(self.plugin); return true end
     function PaperPage:onGzPanel() return Paper.openPanel(self.plugin, "Menu") end
     function PaperPage:onGzNextPage() return self:turn(1) end
     function PaperPage:onGzPrevPage() return self:turn(-1) end
@@ -1321,7 +1321,8 @@ local function pageClass()
     --- What's at a point of the page: "close", "fetch", "next", "prev", or a story's number.
     function PaperPage:at(px, py)
         local W = self.dimen.w
-        if self.close_w > 0 and px >= W - self.close_w and py <= self.close_w then return "close" end
+        local c = self.close
+        if c and px >= c.x - S(6) and py >= c.y - S(6) and py < c.y + c.h + S(6) then return "close" end
         for _i, id in ipairs({ "fetch", "type" }) do
             local b = self.top[id]
             if px >= b.x - S(4) and px < b.x + b.w + S(4) and py >= b.y - S(6) and py < b.y + b.h + S(6) then return id end
@@ -1508,26 +1509,16 @@ end
 
 ---------------------------------------------------------------- a story's type
 
-Paper.FRONT_SIZES = { { id = "small", scale = 0.85 }, { id = "normal", scale = 1 }, { id = "large", scale = 1.2 }, { id = "larger", scale = 1.45 } }
-
-function Paper.frontSizeLabel(id)
-    if id == "small" then return _("Small") end
-    if id == "large" then return _("Large") end
-    if id == "larger" then return _("Larger") end
-    return _("Normal")
-end
-
 --- How the paper's own pages are set (headlines, how stories begin, the
---- weather and TODAY boxes; the paper's name keeps its own face): { face =
---- one of FACES, size = one of FRONT_SIZES, scale }.
+--- weather and TODAY boxes; the paper's name keeps its own face). They follow
+--- the one type setting a story uses (Paper.storyFont): its typeface, and its
+--- size as a scale (size 12 is 1), held between FRONT_MIN and FRONT_MAX so the
+--- columns still work. { face = one of FACES, size, scale }.
+Paper.FRONT_MIN, Paper.FRONT_MAX = 0.85, 1.45
 function Paper.frontFont(plugin)
-    local st = Daily().store(plugin)
-    local f = type(st.front) == "table" and st.front or {}
-    local out = { face = Paper.FACES[1], size = Paper.FRONT_SIZES[2] }
-    for _i, c in ipairs(Paper.FACES) do if c.id == f.face then out.face = c end end
-    for _i, c in ipairs(Paper.FRONT_SIZES) do if c.id == f.size then out.size = c end end
-    out.scale = out.size.scale
-    return out
+    local f = Paper.storyFont(plugin)
+    local scale = math.max(Paper.FRONT_MIN, math.min(Paper.FRONT_MAX, f.size / Paper.SIZE_DEFAULT))
+    return { face = f.face, size = f.size, scale = math.floor(scale * 100 + 0.5) / 100 }
 end
 
 --- How many days the weather box shows at a size of type.
@@ -1535,76 +1526,6 @@ function Paper.weatherDays(scale)
     if scale > 1.3 then return 2 end
     if scale > 1 then return 3 end
     return 4
-end
-
---- Change the pages' "face" or "size" and keep it; the open paper is laid
---- out again from its first page. Returns true when something changed.
-function Paper.setFrontFont(plugin, what, value)
-    if what ~= "face" and what ~= "size" then return false end
-    local st = Daily().store(plugin)
-    st.front = type(st.front) == "table" and st.front or {}
-    local now = Paper.frontFont(plugin)
-    local known = false
-    for _i, c in ipairs(what == "face" and Paper.FACES or Paper.FRONT_SIZES) do if c.id == value then known = true end end
-    if not known or value == (what == "face" and now.face.id or now.size.id) then return false end
-    st.front[what] = value
-    plugin:save()
-    if Paper.instance and not Paper.instance.closed then Paper.instance:reload() end
-    return true
-end
-
---- The rows of the pages' Aa box.
-function Paper.frontRows(plugin)
-    local font = Paper.frontFont(plugin)
-    local rows = { {}, {} }
-    for _i, c in ipairs(Paper.FRONT_SIZES) do
-        rows[1][#rows[1] + 1] = { text = Paper.frontSizeLabel(c.id), on = c.id == font.size.id, run = function() return Paper.setFrontFont(plugin, "size", c.id) end }
-    end
-    for _i, c in ipairs(Paper.FACES) do
-        rows[2][#rows[2] + 1] = { text = Paper.faceLabel(c.id), on = c.id == font.face.id, run = function() return Paper.setFrontFont(plugin, "face", c.id) end }
-    end
-    return rows
-end
-
---- The Aa box over the paper's pages (it stays up while you try them).
-function Paper.frontDialog(plugin)
-    local ButtonDialog = require("ui/widget/buttondialog")
-    if Paper.front_dialog then UIManager:close(Paper.front_dialog) end
-    local buttons = {}
-    for r, row in ipairs(Paper.frontRows(plugin)) do
-        buttons[r] = {}
-        for _i, b in ipairs(row) do
-            buttons[r][#buttons[r] + 1] = { text = (b.on and "\u{2713} " or "") .. b.text, callback = function()
-                if b.run() then Paper.frontDialog(plugin) end
-            end }
-        end
-    end
-    buttons[#buttons + 1] = { { text = _("Done"), id = "close", callback = function()
-        UIManager:close(Paper.front_dialog)
-        Paper.front_dialog = nil
-    end } }
-    Paper.front_dialog = ButtonDialog:new{ title = _("The paper's pages"), title_align = "center", buttons = buttons,
-        tap_close_callback = function() Paper.front_dialog = nil end }
-    UIManager:show(Paper.front_dialog)
-    return Paper.front_dialog
-end
-
---- Settings → … → Daily paper → The paper's pages.
-function Paper.frontItems(plugin)
-    local function font() return Paper.frontFont(plugin) end
-    local faces, sizes = {}, {}
-    for _i, c in ipairs(Paper.FACES) do
-        faces[#faces + 1] = { text = Paper.faceLabel(c.id), radio = true, checked_func = function() return font().face.id == c.id end,
-            callback = function() Paper.setFrontFont(plugin, "face", c.id) end }
-    end
-    for _i, c in ipairs(Paper.FRONT_SIZES) do
-        sizes[#sizes + 1] = { text = Paper.frontSizeLabel(c.id), radio = true, checked_func = function() return font().size.id == c.id end,
-            callback = function() Paper.setFrontFont(plugin, "size", c.id) end }
-    end
-    return {
-        { text_func = function() return T(_("Typeface: %1"), Paper.faceLabel(font().face.id)) end, sub_item_table = faces },
-        { text_func = function() return T(_("Size: %1"), Paper.frontSizeLabel(font().size.id)) end, sub_item_table = sizes },
-    }
 end
 
 Paper.FACES = {
@@ -1630,10 +1551,26 @@ function Paper.spacingLabel(id)
     return _("Normal")
 end
 
---- How a story is set: { face = one of FACES, size, spacing = one of
---- SPACINGS } (Serif 12, Normal, until changed).
+--- How the paper is set, in its stories and (Paper.frontFont) on its pages:
+--- { face = one of FACES, size, spacing = one of SPACINGS } (Serif 12,
+--- Normal, until changed).
+--- (The pages had a setting of their own until 2026.12: one kept from then
+--- becomes the one setting, unless a story's type was chosen too.)
+Paper.OLD_FRONT_SIZES = { small = 10, normal = 12, large = 14, larger = 17 }
+local function carryFront(st)
+    local old = st.front
+    if old == nil then return end
+    st.front = nil
+    if type(old) ~= "table" then return end
+    if type(st.font) == "table" and (st.font.face or st.font.size or st.font.spacing) then return end
+    st.font = {}
+    for _i, c in ipairs(Paper.FACES) do if c.id == old.face then st.font.face = old.face end end
+    st.font.size = Paper.OLD_FRONT_SIZES[old.size]
+end
+
 function Paper.storyFont(plugin)
     local st = Daily().store(plugin)
+    carryFront(st)
     local f = type(st.font) == "table" and st.font or {}
     local out = { face = Paper.FACES[1], spacing = Paper.SPACINGS[2] }
     for _i, c in ipairs(Paper.FACES) do if c.id == f.face then out.face = c end end
@@ -1662,8 +1599,26 @@ function Paper.setStoryFont(plugin, what, value)
         return false
     end
     plugin:save()
-    if Paper.story and not Paper.story.closed then Paper.story:rebuild() end
+    local story_open = Paper.story and not Paper.story.closed
+    if story_open then Paper.story:rebuild() end
+    -- the paper's pages too: now, or (under an open story) when it closes,
+    -- so the paper doesn't go back to its first page behind the story
+    local page = Paper.instance
+    if page and not page.closed then
+        if story_open then page.retype = true else page:reload() end
+    end
     return true
+end
+
+--- A button in a story's top bar: its words in a box with round corners. The
+--- paper's ✕ is one too, so the two screens' ✕ look the same.
+function Paper.boxButton(text)
+    local FrameContainer = require("ui/widget/container/framecontainer")
+    local Size = require("ui/size")
+    local TextWidget = require("ui/widget/textwidget")
+    local S = function(n) return Device.screen:scaleBySize(n) end
+    return FrameContainer:new{ padding = S(6), padding_left = S(14), padding_right = S(14), margin = 0, radius = S(6),
+        bordersize = Size.border.thick, TextWidget:new{ text = text, face = Font:getFace("cfont", 16), bold = true } }
 end
 
 --- A story's buttons at the top: its type (Aa), its link as a QR code (when it has one), and ✕.
@@ -1731,8 +1686,7 @@ function Paper.article(plugin, item)
             local bar_h = S(52)
             local it = self.item
             local function button(text, fn)
-                local w = FrameContainer:new{ padding = S(6), padding_left = S(14), padding_right = S(14), margin = 0, radius = S(6),
-                    bordersize = Size.border.thick, TextWidget:new{ text = text, face = Font:getFace("cfont", 16), bold = true } }
+                local w = Paper.boxButton(text)
                 local box = InputContainer:new{ dimen = Geom:new{ w = w:getSize().w, h = w:getSize().h }, w }
                 box.ges_events = { TapButton = { GestureRange:new{ ges = "tap", range = function() return box.dimen end } } }
                 function box:onTapButton() fn(); return true end
@@ -1809,6 +1763,12 @@ function Paper.article(plugin, item)
         function ArticleView:onCloseWidget()
             self.closed = true
             if Paper.story == self then Paper.story = nil end
+            -- (the type changed while it was open: the paper's pages too)
+            local page = Paper.instance
+            if page and not page.closed and page.retype then
+                page.retype = nil
+                page:reload()
+            end
         end
         function ArticleView:scroll(dir)
             local LiveScroll = require("gzreader_livescroll")
@@ -1873,13 +1833,13 @@ function Paper.typeDialog(plugin)
         UIManager:close(Paper.type_dialog)
         Paper.type_dialog = nil
     end } }
-    Paper.type_dialog = ButtonDialog:new{ title = _("Story text"), title_align = "center", buttons = buttons,
+    Paper.type_dialog = ButtonDialog:new{ title = _("Type"), title_align = "center", buttons = buttons,
         tap_close_callback = function() Paper.type_dialog = nil end }
     UIManager:show(Paper.type_dialog)
     return Paper.type_dialog
 end
 
---- Settings → … → Daily paper → Story text.
+--- Settings → … → Daily paper → Type.
 function Paper.fontItems(plugin)
     local function font() return Paper.storyFont(plugin) end
     local faces, sizes, spacings = {}, {}, {}
@@ -2235,14 +2195,8 @@ function Paper.settingsItems(plugin)
             end,
         },
         {
-            text = _("The paper's pages"),
-            help_text = _("The type of the paper's own pages: the headlines, how each story begins, the weather and TODAY boxes. A typeface and four sizes; bigger type means fewer stories on a page and more pages, and fewer days in the weather box. The same can be changed on the paper itself, with Aa at its foot (on a Kindle with a keyboard: the Aa key; on a Kindle 4: Menu). The paper's name keeps its own face."),
-            enabled_func = on,
-            sub_item_table_func = function() return Paper.frontItems(plugin) end,
-        },
-        {
-            text = _("Story text"),
-            help_text = _("How an opened story is set: its typeface, size and line spacing. The same can be changed while reading a story, with Aa at its top (on a Kindle with a keyboard: the Aa key; on a Kindle 4: Menu)."),
+            text = _("Type"),
+            help_text = _("How the paper is set, on its pages and in its stories: a typeface, a size and (in stories) the line spacing. The paper's pages follow the size too: bigger type means fewer stories on a page and more pages, and fewer days in the weather box. The paper's name keeps its own face. The same can be changed with Aa, at the top left of the paper's pages or at the top of a story (on a Kindle with a keyboard: the Aa key; on a Kindle 4: Menu)."),
             enabled_func = on,
             sub_item_table_func = function() return Paper.fontItems(plugin) end,
         },
