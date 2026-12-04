@@ -313,6 +313,8 @@ function Grimmory:init()
         -- GZreader's own parts still its own (ZenPM could replace ZenOS), ZenPM's tile: gzreader_addons.lua
         pcall(function() require("gzreader_addons").keepIcon() end) -- (question boxes keep GZreader's icon with ZenPM installed)
         UIManager:scheduleIn(6, function() pcall(function() require("gzreader_addons").check(self) end) end)
+        -- (Wi-Fi on already at the start: the colour emoji now, on a colour screen without them)
+        UIManager:scheduleIn(12, function() pcall(require("gzreader_assets").colourEmojiSoon) end)
         if self.api:isPaired() then
             UIManager:scheduleIn(8, function()
                 if not NetworkMgr:isConnected() then return end
@@ -2121,6 +2123,8 @@ function Grimmory:onNetworkConnected()
     UIManager:scheduleIn(10, function() pcall(self.matchLibraryFiles, self) end)
     -- downloads copied over from another GZreader, still waiting (gzreader_copymore.lua)
     if self.store.copy_pending then UIManager:scheduleIn(16, function() pcall(require("gzreader_copymore").resume, self) end) end
+    -- a colour screen: the colour emoji, when not downloaded yet (they aren't in GZreader's packages)
+    UIManager:scheduleIn(18, function() pcall(require("gzreader_assets").colourEmojiSoon) end)
 end
 
 ---------------------------------------------------------------- reader integration

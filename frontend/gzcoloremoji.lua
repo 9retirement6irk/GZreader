@@ -12,12 +12,28 @@
 -- through RenderText's cache). Called from RenderText:renderUtf8Text and
 -- TextBoxWidget (the two places KOReader draws text).
 --
--- The fonts: plugins/gzreader.koplugin/fonts/, OpenMoji (CC BY-SA 4.0), see
--- plugins/gzreader.koplugin/THIRD_PARTY_NOTICES.md.
+-- The fonts: OpenMoji (CC BY-SA 4.0), see
+-- plugins/gzreader.koplugin/THIRD_PARTY_NOTICES.md. The black one is in
+-- plugins/gzreader.koplugin/fonts/; the colour one (2.8 MB) isn't in GZreader's
+-- packages: a colour screen downloads it from GZreader's site into
+-- <data>/data/gzreader-assets/colour-emoji/ (gzreader_assets.lua). Until it's
+-- there, emoji are drawn in black. (A tree with it still in the plugin uses that.)
 
 local M = {
-    FILE = "plugins/gzreader.koplugin/fonts/OpenMoji-color-glyf_colr_0.ttf",
+    NAME = "OpenMoji-color-glyf_colr_0.ttf",
+    OLD = "plugins/gzreader.koplugin/fonts/OpenMoji-color-glyf_colr_0.ttf",
 }
+
+--- The colour font's file (M.FILE: tests), or nil when it isn't on this device.
+function M.file()
+    if M.FILE then return M.FILE end
+    local okd, DataStorage = pcall(require, "datastorage")
+    local got = okd and DataStorage:getDataDir() .. "/data/gzreader-assets/colour-emoji/" .. M.NAME
+    local lfs = require("libs/libkoreader-lfs")
+    if got and lfs.attributes(got, "mode") == "file" then return got end
+    if lfs.attributes(M.OLD, "mode") == "file" then return M.OLD end
+    return nil
+end
 
 local tables -- false: the colour font couldn't be read
 local base_cache = {} -- gid -> list of { gid, colour } (false: not a colour glyph)
@@ -35,8 +51,10 @@ function M.load(data)
     tables = false
     local f
     if not data then
-        f = io.open(M.FILE, "rb")
+        local path = M.file()
+        f = path and io.open(path, "rb")
         if not f then return nil end
+        M.path = path
     end
     -- (`len` bytes from `off`; nil when the file is shorter)
     local function at(off, len)
@@ -66,7 +84,7 @@ local Screen -- the device's screen, once there is one
 local grey   -- true: a screen that can't show colour (asked once: it never changes)
 
 --- Forget what was read, and the screen (tests).
-function M.reset() tables, base_cache, char_cache, Screen, grey = nil, {}, {}, nil, nil end
+function M.reset() tables, base_cache, char_cache, Screen, grey, M.path = nil, {}, {}, nil, nil, nil end
 
 --- The palette's colour `i` (palette 0) as r, g, b, a; nil for the text's own colour.
 local function paletteColour(t, i)
@@ -178,10 +196,21 @@ function M.isEmojiFace(face)
     return name ~= nil and face.realname == name
 end
 
+--- The colour font's name for Font:getFace: KOReader opens a font as
+--- <fontdir>/<name>, so a path relative to KOReader's folder is named from the
+--- fonts folder ("../data/…" from ./fonts); an absolute one as it is (ui/font.lua).
+function M.faceName(path, fontdir)
+    if not path then return nil end
+    if path:sub(1, 1) == "/" or fontdir:sub(1, 1) == "/" then return path end
+    local depth = select(2, fontdir:gsub("^%./", ""):gsub("[^/]+", ""))
+    return string.rep("../", depth) .. path:gsub("^%./", "")
+end
+
 --- The colour font at `face`'s size.
 local function colourFace(face)
     local Font = require("ui/font")
-    local name = Font.EMOJI_FALLBACK and Font.EMOJI_FALLBACK:gsub("OpenMoji%-black%-glyf%.ttf$", "OpenMoji-color-glyf_colr_0.ttf")
+    local FontList = package.loaded["fontlist"] -- (ui/font has loaded it)
+    local name = M.faceName(M.path or M.file(), FontList and FontList.fontdir or "./fonts")
     return name and Font:getFace(name, face.orig_size)
 end
 
