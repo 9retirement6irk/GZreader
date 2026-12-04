@@ -219,14 +219,14 @@ if os.getenv("GZ_EMU_MODEL") == "k3" or not os.getenv("GZ_EMU_MODEL") then
     add({ key = "AA", after = 4 })
     add({ fn = function(E)
         local Paper = require("gzreader_dailyscreen")
-        check(E, Paper.front_dialog ~= nil and require("gzreader_panel").open == nil, "the Aa key on the paper: the pages' type box, not the quick panel")
-        if Paper.front_dialog then require("ui/uimanager"):close(Paper.front_dialog); Paper.front_dialog = nil end
+        check(E, Paper.type_dialog ~= nil and require("gzreader_panel").open == nil, "the Aa key on the paper: the type box, not the quick panel")
+        if Paper.type_dialog then require("ui/uimanager"):close(Paper.type_dialog); Paper.type_dialog = nil end
     end, after = 3 })
     add({ key = "Menu", after = 4 })
     add({ shot = "daily-3a-menu-panel" })
     add({ fn = function(E)
         local Paper = require("gzreader_dailyscreen")
-        check(E, require("gzreader_panel").open ~= nil and Paper.front_dialog == nil, "the Menu key on the paper: the quick panel")
+        check(E, require("gzreader_panel").open ~= nil and Paper.type_dialog == nil, "the Menu key on the paper: the quick panel")
     end, after = 2 })
     add({ key = "Menu", after = 4 })
     add({ fn = function(E)
@@ -323,19 +323,26 @@ add({ fn = function(E)
     local t = page.top
     check(E, page:at(t.type.x + 4, t.type.y + 4) == "type" and page:at(t.fetch.x + 4, t.fetch.y + 4) == "fetch" and t.fetch.x < t.type.x and t.type.x + t.type.w < page.dimen.w * 0.3,
         "Fetch (refresh) and Aa at the top left of the paper")
+    local c = page.close
+    if c then
+        local fr = page.top.fetch
+        check(E, page:at(c.x + 4, c.y + 4) == "close" and c.x + c.w < page.dimen.w and math.abs((c.y + c.h / 2) - (fr.y + fr.h / 2)) <= 1,
+            "✕ boxed at the top right, level with Fetch and Aa (" .. c.w .. "x" .. c.h .. ")")
+    end
     page:onGzTap(nil, { pos = { x = t.type.x + 4, y = t.type.y + 4 } })
-    check(E, Paper.front_dialog ~= nil, "…opens the pages' type box")
-    Paper.frontRows(plugin())[1][3].run()
-    Paper.frontRows(plugin())[2][2].run()
-    Paper.frontDialog(plugin())
+    check(E, Paper.type_dialog ~= nil and Paper.type_dialog.title == "Type", "…opens the type box, the same one a story has")
+    -- A+ twice (12 → 14), Sans
+    Paper.typeRows(plugin())[1][3].run(); Paper.typeRows(plugin())[1][3].run()
+    Paper.typeRows(plugin())[2][2].run()
+    Paper.typeDialog(plugin())
 end, after = 6 })
 add({ shot = "daily-3b-front-type" })
 add({ fn = function(E)
     local Paper = require("gzreader_dailyscreen")
     local UIManager = require("ui/uimanager")
-    if Paper.front_dialog then UIManager:close(Paper.front_dialog); Paper.front_dialog = nil end
+    if Paper.type_dialog then UIManager:close(Paper.type_dialog); Paper.type_dialog = nil end
     local page = Paper.instance
-    check(E, page.page == 1 and page.blocks[2] and page.blocks[2].h > E.front_h, "Large, Sans: the page is laid out again with bigger type (a story's block " .. tostring(page.blocks[2] and page.blocks[2].h) .. " > " .. tostring(E.front_h) .. " px)")
+    check(E, page.page == 1 and page.blocks[2] and page.blocks[2].h > E.front_h, "14, Sans: the page is laid out again with bigger type (a story's block " .. tostring(page.blocks[2] and page.blocks[2].h) .. " > " .. tostring(E.front_h) .. " px)")
     local inside = true
     for _i, b in ipairs(page.blocks) do
         if b.x < 0 or b.x + b.w > page.dimen.w or b.y + math.min(b.h, b.clip or b.h) > page.foot.y then inside = false end
@@ -346,8 +353,8 @@ end, after = 6 })
 add({ shot = "daily-3c-front-large" })
 add({ fn = function()
     local Paper = require("gzreader_dailyscreen")
-    Paper.setFrontFont(plugin(), "size", "normal")
-    Paper.setFrontFont(plugin(), "face", "serif")
+    Paper.setStoryFont(plugin(), "size", 12)
+    Paper.setStoryFont(plugin(), "face", "serif")
     Paper.instance:turn(1)
 end, after = 4 })
 add({ shot = "daily-3-page2" })
@@ -441,10 +448,12 @@ end, after = 4 })
 add({ shot = "daily-4c-story-big" })
 add({ fn = function(E)
     local UIManager = require("ui/uimanager")
-    if E.story then UIManager:close(E.story) end
     local Paper = require("gzreader_dailyscreen")
+    check(E, Paper.instance and Paper.instance.retype == true, "the type changed in a story: the paper behind waits for it to close")
+    if E.story then UIManager:close(E.story) end
     -- …and from the top of the paper itself
     local page = Paper.instance
+    check(E, page and page.retype == nil and page.page == 1, "the story closed: the paper is laid out again in its new type")
     local opened = page and page:onGzSwipe(nil, { direction = "south", pos = { x = 100, y = 10 } })
     local Panel = require("gzreader_panel")
     check(E, opened and Panel.open ~= nil, "a swipe down from the top of the paper: the quick panel")

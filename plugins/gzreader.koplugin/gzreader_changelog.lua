@@ -10,6 +10,8 @@ return {
         version = "next",
         changes = {
             { short = "The dictionary downloads from GZreader's website, or from your device hub", text = "The English dictionary now comes from GZreader's website, where the sticker and paper packs are, with the updates branch as a fallback. A Kindle joined to a device hub gets it from the hub, which fetches it from the website once and keeps it for all its Kindles. Wherever it comes from, it's checked against its listed size and SHA-256 before it's added. The sync page takes it from the website too." },
+            { short = "Daily paper: one Aa menu and one type setting for the paper's pages and its stories", text = "Daily paper: Aa on the paper's pages now opens the same menu as Aa in a story (size, typeface, line spacing), and both use one setting, so a change in either place shows in both. The paper's pages follow the size within limits that keep the columns working. Settings → Daily paper has one Type item in place of The paper's pages and Story text; a size or typeface chosen for the pages before is kept." },
+            { short = "Daily paper: the ✕ at the top of the paper is in a box, like a story's", text = "Daily paper: the close button at the top right of the paper's pages is now a boxed ✕, the same as the one at the top of a story, level with Refresh and Aa." },
         },
     },
     {
