@@ -110,6 +110,7 @@ function Screen_.gameName(kind)
     if kind == "mancala" then return _("Mancala") end
     if kind == "wordtiles" then return _("Word Tiles") end
     if kind == "mahjong" then return _("Mahjong") end
+    if kind == "challenge" then return _("Challenge") end
     return PzScreen().tabLabel(kind)
 end
 
@@ -444,6 +445,8 @@ Screen_.HUB_GAMES = {
     mancala = { room = "gzreader_mancalaroom", screen = "gzreader_mancalascreen", title = _("Mancala") },
     wordtiles = { room = "gzreader_wordtilesroom", screen = "gzreader_wordtilesscreen", title = _("Word Tiles") },
     mosaic = { room = "gzreader_mosaicroom", screen = "gzreader_mosaicscreen", title = _("Mosaic") },
+    -- (the same puzzle for friends, each on their own Kindle: gzreader_challenge.lua; no card of its own)
+    challenge = { room = "gzreader_challenge", screen = "gzreader_challenge", title = _("Challenge") },
 }
 
 --- What a game's "on your own" new game says: against the computer, or just a new one.
@@ -478,6 +481,14 @@ function Screen_.gameMenu(plugin, kind, h)
             function() require("gzreader_gamefriends").showGames(plugin, kind) end)
     end
     if h.pick then buttons[#buttons + 1] = row(h.theme and T(_("Theme: %1…"), h.theme) or _("Theme…"), h.pick) end
+    -- (a one-player puzzle with friends: the same one for each, fastest wins: gzreader_challenge.lua)
+    local Ch = require("gzreader_challenge")
+    local hub_on = HG.available(plugin)
+    if hub_on and Ch.GAMES[kind] then
+        buttons[#buttons + 1] = row(_("Challenge friends…"), function() Ch.ask(plugin, kind, h.after_challenge) end)
+        buttons[#buttons + 1] = row(_("Your challenges"), function() require("gzreader_gamefriends").showGames(plugin, "challenge") end)
+    end
+    if hub_on then buttons[#buttons + 1] = row(_("Leaderboard"), function() require("gzreader_leaderboard").show(plugin, kind) end) end
     local guest = online and HG.guest(plugin) or nil
     if online then
         buttons[#buttons + 1] = row(_("New game with friends…"), function() require("gzreader_gamefriends").newGame(plugin, kind, nil, h.room) end)
@@ -797,19 +808,27 @@ local function pageClass()
         ach.tro, ach.streak = tro, streak
         -- Friends, a strip under the panel, on a device joined to a hub (gzreader_gamefriends.lua)
         local friends
+        self.leader = nil
         if on_hub then
             local c = require("gzreader_gamefriends").counts(plugin)
-            friends = { row = rows + 2, x = margin, y = y + ph + gap, w = room, h = strip_h - gap, waiting = c.waiting, invites = c.invites,
+            -- (the strip's right end: the hub's leaderboard: gzreader_leaderboard.lua)
+            local lb_w = math.max(S(150), math.floor(room * 0.3))
+            local lb = { row = rows + 2, x = margin + room - lb_w, y = y + ph + gap, w = lb_w, h = strip_h - gap,
+                run = function() require("gzreader_leaderboard").show(plugin, nil, function() if not self.closed then self:rebuild() end end); return true end }
+            lb.label = self:text(_("Leaderboard") .. " \u{203A}", face("NotoSerif-Bold.ttf", 11, "smallinfofontbold"), lb_w - S(20))
+            self.leader = lb
+            friends = { row = rows + 2, x = margin, y = y + ph + gap, w = room - lb_w - gap, h = strip_h - gap, waiting = c.waiting, invites = c.invites,
                 run = function() require("gzreader_gamefriends").show(plugin, function() self:rebuild() end); return true end }
             friends.title = self:text(_("Friends"), head_face, S(120))
             local said = (c.waiting == 1 and _("1 game waiting on you") or T(_("%1 games waiting on you"), c.waiting))
                 .. " · " .. (c.invites > 0 and (c.invites == 1 and _("1 invite to you") or T(_("%1 invites to you"), c.invites)) or _("Invite someone on your hub"))
-            friends.note = self:text(said, (c.waiting > 0 or c.invites > 0) and card_face or note_face, room - friends.title:getSize().w - S(40))
+            friends.note = self:text(said, (c.waiting > 0 or c.invites > 0) and card_face or note_face, friends.w - friends.title:getSize().w - S(40))
         end
         self.ach, self.friends = ach, friends
         self.items[#self.items + 1] = tro
         self.items[#self.items + 1] = streak
         if friends then self.items[#self.items + 1] = friends end
+        if friends and self.leader then self.items[#self.items + 1] = self.leader end
         if self.focus > #self.items then self.focus = #self.items end
     end
 
@@ -1160,6 +1179,11 @@ local function pageClass()
             local fy = y + fr.y + math.floor((fr.h - fr.title:getSize().h) / 2)
             fr.title:paintTo(bb, x + fr.x + S(10), fy)
             fr.note:paintTo(bb, x + fr.x + S(24) + fr.title:getSize().w, y + fr.y + math.floor((fr.h - fr.note:getSize().h) / 2))
+            local lb = self.leader
+            if lb then
+                cardBox(bb, x + lb.x, y + lb.y, lb.w, lb.h, S(8))
+                lb.label:paintTo(bb, x + lb.x + math.floor((lb.w - lb.label:getSize().w) / 2), y + lb.y + math.floor((lb.h - lb.label:getSize().h) / 2))
+            end
         end
         -- the frame round what Press would open
         if self.keys then
@@ -1330,6 +1354,16 @@ function Screen_.settingsItems(plugin)
             callback = function()
                 B.setEnabled(plugin, not B.enabled(plugin))
                 Screen_.redrawHome()
+            end,
+        },
+        {
+            text = _("Show me on the hub's leaderboard"),
+            help_text = _("On a Kindle joined to a Device hub: how many puzzles and games you finish (this week, this month, all told), your best times and your days running go to the hub's leaderboard, which everyone on your hub can see. Off: you aren't on it (the numbers still keep your achievements here)."),
+            checked_func = function() return not B.store(plugin).leaderboard_off end,
+            callback = function()
+                local st = B.store(plugin)
+                st.leaderboard_off = not st.leaderboard_off or nil
+                plugin:save()
             end,
         },
         { text = _("Open the game board"), keep_menu_open = true, callback = function() Screen_.show(plugin) end },

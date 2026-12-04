@@ -57,6 +57,20 @@ devices of one person can't both move); what a move *means* it doesn't
 look at. A device waiting in a live game asks for events "after number N"
 and may ask the hub to hold the request until there is one (`wait`).
 
+- challenges (kind `challenge`): the same puzzle for everyone asked (a
+  crossword, a word search, a scramble, a maze or Mahjong: `setup.game`,
+  and `setup.spec`, what each device needs to make it the same), played by
+  each on their own. Each player puts one `result` event ({done, d: seconds,
+  h: help taken}); a second is refused (`done_already`). The hub ends it
+  (`settle`) once every player has one and nobody's still asked, or
+  CHALLENGE_DAYS after it began, with a `settled` event and its ranking as
+  the result ({winner, ranking: [{who, done, d, h, place}]}): finished
+  first, then the time with CHALLENGE_HELP seconds added for each help.
+- a leaderboard (`leaderboard`): from the totals the devices send (each
+  game's count all told, this week's and this month's, its best time; days
+  running), for everyone who hasn't said to leave them off it, and the
+  challenges each has won.
+
 Message texts and game events are kept readable in the database (the hub
 has to hand them out) and never logged.
 """
@@ -78,14 +92,19 @@ MAX_WAITERS = 64          # held requests at once (each is a thread)
 KEEP_OVER = 14 * 86400    # a finished game is listed this long
 MAX_DECK = 500            # items in a game's deck
 DRAW_WHO = ("any", "creator", "turn")  # who may ask the hub to draw (setup.draw; "any" unless set)
-RESERVED = ("draw", "join", "decline", "uninvite", "skip", "lobby", "settings", "closed")  # event kinds only the hub puts on a list
-KINDS = ("bingo", "mancala", "wordtiles", "mosaic")  # the games GZreader plays online (the household's settings turn each on or off)
+RESERVED = ("draw", "join", "decline", "uninvite", "skip", "lobby", "settings", "closed", "settled")  # event kinds only the hub puts on a list
+KINDS = ("bingo", "mancala", "wordtiles", "mosaic", "challenge")  # the games GZreader plays online (the household's settings turn each on or off)
 EVERY = (3, 120)  # seconds between the hub's own draws (setup.every), at least and at most
 GLANCE_LIMIT = 2048  # a game's glance, bytes of JSON
 PACE_DAYS = (1, 14)  # setup.pace: days a turn may take, at least and at most
 MAX_REFILL = 20  # items an event may draw for its player (`draw: n`)
 STAT_GAMES = 60
 STAT_FIELDS = 16
+CHALLENGE = "challenge"
+CHALLENGE_GAMES = ("cross", "words", "scramble", "maze", "mahjong")
+CHALLENGE_DAYS = 7  # a challenge ends this long after it began, with the results there are
+CHALLENGE_HELP = 30  # seconds a help (a hint, a check) adds to a challenge's time
+PERIODS = ("week", "month", "all")
 
 
 def packed(value, limit):
@@ -562,6 +581,11 @@ class Games:
         out = []
         for row in rows:
             game = self.game(row["id"])
+            if game["kind"] == CHALLENGE:
+                game = self.settle(game["id"]) or game
+                setup = game["setup"]
+                game["challenge"] = {"game": setup.get("game"), "title": clean_text(setup.get("title"), 80),
+                                     "results": sorted(self.results_of(game["id"]))}
             del game["setup"]
             out.append(game)
         return out
@@ -590,7 +614,7 @@ class Games:
             self.db.run("DELETE FROM game_invites WHERE game_id = ? AND user_id = ?", (game_id, user_id))
             # (the event is the maker's: someone who said no isn't a player)
             self.add_event(game_id, game["by"], None, "decline", {"who": user_id}, hub=True)
-            return self.game(game_id), None
+            return self.settle(game_id), None
 
     def uninvite(self, game_id, user_id, who):
         """A game's maker takes an invite back."""
@@ -602,7 +626,7 @@ class Games:
                 return None, "not_found"
             self.db.run("DELETE FROM game_invites WHERE game_id = ? AND user_id = ?", (game_id, who))
             self.add_event(game_id, user_id, None, "uninvite", {"who": who}, hub=True)
-            return self.game(game_id), None
+            return self.settle(game_id), None
 
     def add_event(self, game_id, user_id, after, kind, body, turn=None, over=None, set_turn=False, hub=False,
                   private=None, spend=None, secret=False, back=False, refill=0, drawn=None, anyone=False):
@@ -630,6 +654,9 @@ class Games:
                 return None, "over"
             if game["seq"] >= MAX_EVENTS:
                 return None, "full"
+            if game["kind"] == CHALLENGE and kind == "result" and self.db.one(
+                    "SELECT 1 FROM game_events WHERE game_id = ? AND user_id = ? AND kind = 'result'", (game_id, user_id)):
+                return None, "done_already"
             if kind == "move":
                 if game["turn"] is not None and game["turn"] != user_id:
                     return None, "not_your_turn"
@@ -721,6 +748,132 @@ class Games:
         finally:
             with self.news:
                 self.waiting -= 1
+
+    # ------------------------------------------------------------ challenges
+    def results_of(self, game_id):
+        """A challenge's results: {person: the body of their `result`}."""
+        out = {}
+        for row in self.db.all("SELECT user_id, body FROM game_events WHERE game_id = ? AND kind = 'result' ORDER BY seq", (game_id,)):
+            out.setdefault(row["user_id"], json.loads(row["body"]))
+        return out
+
+    @staticmethod
+    def ranking(results):
+        """The results best first: [{who, done, d, h, place}]. Finished before not; then the time, with
+        CHALLENGE_HELP seconds for each help; the same time and help, the same place."""
+        rows = []
+        for who, r in results.items():
+            r = r if isinstance(r, dict) else {}
+            def count(v):
+                return v if isinstance(v, int) and not isinstance(v, bool) and 0 <= v < 10 ** 7 else None
+            done = r.get("done") is True
+            d, h = count(r.get("d")), count(r.get("h")) or 0
+            rows.append({"who": who, "done": done, "d": d, "h": h,
+                         "score": (d if d is not None else 10 ** 7) + CHALLENGE_HELP * h if done else 10 ** 9})
+        rows.sort(key=lambda r: (r["score"], r["who"]))
+        last = None
+        for i, r in enumerate(rows):
+            if r["score"] != last:
+                place, last = i + 1, r["score"]
+            r["place"] = place
+            del r["score"]
+        return rows
+
+    def settle(self, game_id, now=None):
+        """End a challenge that's done: every player with a result and nobody still asked, or CHALLENGE_DAYS
+        gone. Its result: {winner (the first, when they finished alone in first place and someone else
+        played; else 0), ranking}. Returns the game (as it is now), or None."""
+        with self.db.lock:
+            game = self.game(game_id)
+            if not game or game["kind"] != CHALLENGE or game["state"] == "over":
+                return game
+            results = self.results_of(game_id)
+            everyone = all(p in results for p in game["players"]) and not game["invited"]
+            expired = (now or time.time()) - game["created"] >= CHALLENGE_DAYS * 86400
+            if not (everyone or expired):
+                return game
+            rank = self.ranking(results)
+            alone = rank and rank[0]["done"] and (len(rank) < 2 or rank[1]["place"] != 1)
+            winner = rank[0]["who"] if alone and len(game["players"]) > 1 else 0
+            self.db.run("DELETE FROM game_invites WHERE game_id = ?", (game_id,))
+            self.add_event(game_id, game["by"], None, "settled", {"expired": not everyone}, hub=True,
+                           over={"winner": winner, "ranking": rank})
+            return self.game(game_id)
+
+    # ------------------------------------------------------------ the leaderboard
+    @staticmethod
+    def week_of(t):
+        """The Monday a time's week began on, as YYYY-MM-DD (the hub's own clock)."""
+        lt = time.localtime(t)
+        return time.strftime("%Y-%m-%d", time.localtime(t - lt.tm_wday * 86400))
+
+    def leaderboard(self, period="week", now=None):
+        """Who's finished the most, for `period` (week, month, all): {period, week, month, people: [{id, name}],
+        total: [{id, n}], games: {game: [{id, n, best}]}, running: [{id, n, best}], challenges: [{id, n}]},
+        each list most first. The counts are the devices' (Board's history and counts): this week's and this
+        month's count only while the device said which week or month they're of."""
+        if period not in PERIODS:
+            period = "week"
+        now = now or time.time()
+        week, month = self.week_of(now), time.strftime("%Y-%m", time.localtime(now))
+        stats = {}
+        for row in self.db.all("SELECT user_id, game, stats FROM game_stats"):
+            stats.setdefault(row["user_id"], {})[row["game"]] = json.loads(row["stats"])
+        names = {row["id"]: row["display_name"] or row["username"] for row in self.db.all("SELECT id, username, display_name FROM users")}
+        hidden = {uid for uid, games in stats.items() if isinstance(games.get("all"), dict) and games["all"].get("hide")}
+
+        def count(fields):
+            if not isinstance(fields, dict):
+                return 0
+            if period == "week":
+                n = fields.get("wk") if fields.get("week") == week else 0
+            elif period == "month":
+                n = fields.get("mo") if fields.get("month") == month else 0
+            else:
+                n = fields.get("played")
+            return n if isinstance(n, (int, float)) and not isinstance(n, bool) and n > 0 else 0
+
+        out = {"period": period, "week": week, "month": month, "total": [], "games": {}, "running": [], "challenges": []}
+        people = set()
+        for uid, games in stats.items():
+            if uid in hidden or uid not in names:
+                continue
+            total = count(games.get("all"))
+            if total:
+                out["total"].append({"id": uid, "n": total})
+                people.add(uid)
+            for game, fields in games.items():
+                if game == "all":
+                    continue
+                n = count(fields)
+                if n:
+                    best = fields.get("best") if isinstance(fields.get("best"), int) and not isinstance(fields.get("best"), bool) else None
+                    out["games"].setdefault(game, []).append({"id": uid, "n": n, "best": best})
+                    people.add(uid)
+            run = games.get("all", {}).get("run") if isinstance(games.get("all"), dict) else None
+            if isinstance(run, int) and not isinstance(run, bool) and run > 0:
+                best_run = games["all"].get("best_run")
+                out["running"].append({"id": uid, "n": run, "best": best_run if isinstance(best_run, int) and not isinstance(best_run, bool) else None})
+                people.add(uid)
+        since = {"week": now - 7 * 86400 - 86400, "month": now - 31 * 86400, "all": 0}[period]
+        wins = {}
+        for row in self.db.all("SELECT id, result, updated_at FROM games WHERE kind = ? AND state = 'over' AND updated_at >= ?", (CHALLENGE, since)):
+            if period == "week" and self.week_of(row["updated_at"]) != week:
+                continue
+            if period == "month" and time.strftime("%Y-%m", time.localtime(row["updated_at"])) != month:
+                continue
+            result = json.loads(row["result"]) if row["result"] else {}
+            who = result.get("winner") if isinstance(result, dict) else None
+            if isinstance(who, int) and not isinstance(who, bool) and who and who in names and who not in hidden:
+                wins[who] = wins.get(who, 0) + 1
+        out["challenges"] = [{"id": uid, "n": n} for uid, n in wins.items()]
+        people |= set(wins)
+        for key in ("total", "running", "challenges"):
+            out[key].sort(key=lambda r: (-r["n"], names.get(r["id"], "").lower()))
+        for rows in out["games"].values():
+            rows.sort(key=lambda r: (-r["n"], r["best"] if r["best"] is not None else 10 ** 9, names.get(r["id"], "").lower()))
+        out["people"] = [{"id": uid, "name": names[uid]} for uid in sorted(people, key=lambda u: names[u].lower())]
+        return out
 
     def summary(self, user_id):
         """What a check-in tells a device: unread messages, and games waiting for this person's move."""

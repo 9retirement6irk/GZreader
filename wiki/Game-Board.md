@@ -102,6 +102,25 @@ The rest:
 
 The board needs Wi‑Fi while it's open. Both devices need a GZreader with the same game rules; if one is older, it says which to update.
 
+## Challenges
+
+On a device joined to a hub, the menu of the **Crossword**, **Word search**, **Scramble**, **Maze** and **Mahjong** has **Challenge friends…**: you and the friends you tick (up to 7) get exactly the same puzzle. That's the same words and clues for a word game (choose its theme first), the same maze, or the same Mahjong deal. Each of you plays it on your own Kindle, whenever you like.
+
+- **Your time** starts at your first move and goes to the hub when you finish, with how much help you took (Hint, Check, or Mahjong's Undo and Shuffle). If the Kindle can't reach the hub just then, it sends it later.
+- **Who wins**: once everyone has finished or said no, or after a week, the hub ranks you: finished first, then the fastest. Each help adds 30 seconds. The results say everyone's time; a finished challenge stays in **Your challenges** (in the same menu) for two weeks.
+- **An invite** to a challenge shows with your other invites (Friends on the board): **Play** opens the puzzle, **Not now** says no.
+- A finished challenge counts in your history and achievements like any other puzzle.
+
+## Leaderboard
+
+On a device joined to a hub, **Leaderboard** (at the end of the Friends strip on the board, or in any game's menu) shows everyone on your hub, **This week**, **This month** or **All time**:
+
+- **Finished**: who has finished the most puzzles and games;
+- **Challenges won**;
+- **Days running**: the most days on end with something finished (and each person's best run).
+
+**Game: All games ▾** picks one game instead: who has finished it most, and each person's best time. The numbers come from each Kindle's check-in (counts and times only). To leave yourself off it, turn off Settings → Home and tabs → Game board → **Show me on the hub's leaderboard**. The hub's **Games** page shows the same leaderboard.
+
 ## Word Tiles
 
 A crossword game with letter tiles, against the computer or people on your hub. Each player has a rack of seven tiles; the bag holds 100, two of them blank tiles that can be any letter.

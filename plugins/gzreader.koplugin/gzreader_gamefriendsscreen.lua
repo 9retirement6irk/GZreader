@@ -127,7 +127,8 @@ local function screenClass()
         local mid = Font:getFace("smallinfofont", 9)
         -- the bar on top: black, the title, how many
         local bar_h = math.max(S(44), self:text("Ag", title_face):getSize().h + S(16))
-        local title = self.mode == "friends" and _("Friends") or (self.kind and Board().gameName(self.kind):upper() or _("YOUR GAMES"))
+        local title = self.mode == "friends" and _("Friends") or (self.kind == "challenge" and _("YOUR CHALLENGES"))
+            or (self.kind and Board().gameName(self.kind):upper() or _("YOUR GAMES"))
         local count = self.mode == "friends" and _("on your hub")
             or T(_("%1 games · %2 invites"), #self.sorted.yours + #self.sorted.theirs, #self.sorted.invites)
         add({ kind = "bar", h = bar_h, title = self:text(title, title_face, W - m * 4 - S(120), white), right = self:text(count, small, S(160), white) })
@@ -156,7 +157,8 @@ local function screenClass()
                 defs = { { _("Your games"), function() return self:switch("games") end, false }, { _("Close"), function() return self:onFcClose() end, false } }
             else
                 defs = { { _("Friends"), function() return self:switch("friends") end, false } }
-                if self.kind then defs[#defs + 1] = { _("New game with friends"), function() return self:newGame() end, true } end
+                -- (a challenge is started from its puzzle's menu: Challenge friends…)
+                if self.kind and self.kind ~= "challenge" then defs[#defs + 1] = { _("New game with friends"), function() return self:newGame() end, true } end
                 defs[#defs + 1] = { _("Close"), function() return self:onFcClose() end, false }
             end
             local gap = S(8)
@@ -208,8 +210,11 @@ local function screenClass()
             elseif r.kind == "invite" then
                 local g = r.g
                 d.initial = self:text(HG().name(g.by):sub(1, 1):upper(), name_face, nil, white)
-                d.name = self:text(T(_("%1 invites you to %2"), HG().name(g.by), Board().gameName(g.kind)), name_face, d.w - S(200))
+                local said = g.challenge and T(_("%1 challenges you: %2"), HG().name(g.by), Board().gameName(g.challenge.game))
+                    or T(_("%1 invites you to %2"), HG().name(g.by), Board().gameName(g.kind))
+                d.name = self:text(said, name_face, d.w - S(200))
                 local bits = { T(_("%1 players"), #g.players + #g.invited) }
+                if g.challenge then bits[1] = tostring(g.challenge.title or "") .. " · " .. _("fastest wins") end
                 if g.pace then bits[#bits + 1] = T(_("a turn within %1"), GF().paceText(g.pace)) end
                 bits[#bits + 1] = GF().ago(g.updated)
                 d.line = self:text(table.concat(bits, " · "), small, d.w - S(200))
@@ -253,7 +258,8 @@ local function screenClass()
                 d.board = GF().board(g)
                 local others = HG().namesOf(g.players, me)
                 if others == "" and #g.invited > 0 then others = HG().namesOf(g.invited) end
-                local who = self.kind and (others ~= "" and others or _("Nobody yet")) or (Board().gameName(g.kind) .. (others ~= "" and (" · " .. others) or ""))
+                local kind_name = g.challenge and T(_("%1 challenge"), Board().gameName(g.challenge.game)) or Board().gameName(g.kind)
+                local who = self.kind and self.kind ~= "challenge" and (others ~= "" and others or _("Nobody yet")) or (kind_name .. (others ~= "" and (" · " .. others) or ""))
                 d.name = self:text(who, name_face, d.w - S(200))
                 local state
                 if g.state == "over" then
@@ -263,10 +269,19 @@ local function screenClass()
                 elseif g.turn == me and #g.players >= 2 then state = _("Your turn")
                 elseif #g.players < 2 then state = _("Waiting")
                 elseif g.turn then state = T(_("%1's turn"), HG().name(g.turn)) end
+                if g.challenge and g.state ~= "over" then
+                    -- (no turns: your go till your time's in)
+                    local c = g.challenge
+                    local sent = false
+                    for _j, w in ipairs(type(c.results) == "table" and c.results or {}) do if tonumber(w) == me then sent = true end end
+                    state = sent and T(_("%1 of %2 done"), #c.results, #g.players + #g.invited) or _("Your go")
+                    d.mine = not sent
+                end
                 if g.late and g.state ~= "over" then state = (state or "") .. " · " .. _("late") end
                 d.pill_dark = d.mine or (g.state == "over" and GF().outcome(g, me) == "won")
                 d.pill = state and self:text(state:upper(), small, S(160), d.pill_dark and white or nil) or nil
                 local score = GF().scoresText(g, me)
+                if g.challenge and not score then score = tostring(g.challenge.title or "") end
                 if not score and #g.invited > 0 then score = T(_("waiting for %1 to say yes"), HG().namesOf(g.invited)) end
                 d.score = self:text(score or (#g.players < 2 and _("waiting for someone to join") or " "), mid, d.w - S(120))
                 local tail = GF().ago(g.updated)

@@ -277,15 +277,54 @@ function Sync.apply(plugin, st, answer)
 end
 
 --- The board's totals for the hub's Games page: { [game] = { played = n } }.
-function Sync.gameStats(plugin)
+--- The Monday of time t's week, YYYY-MM-DD (the weeks the hub's leaderboard counts by).
+function Sync.weekOf(t)
+    local d = os.date("*t", t)
+    local back = (d.wday + 5) % 7
+    return os.date("%Y-%m-%d", os.time({ year = d.year, month = d.month, day = d.day - back, hour = 12 }))
+end
+
+--- The game totals a check-in sends, for the hub's leaderboard: for each game,
+--- { played (all told), week (its Monday) and wk (finished that week), month
+--- and mo, best (the fastest, in seconds) }; and "all": the same for every
+--- game, with run (days running), best_run, trophies, and hide = 1 when
+--- you'd rather not be on the leaderboard (Settings → Game board). Numbers
+--- only, from the board's history and counts. nil before any game.
+function Sync.gameStats(plugin, now)
     local games = type(plugin.store.games) == "table" and plugin.store.games or nil
-    local counts = games and type(games.stats) == "table" and games.stats.counts or nil
+    local stats = games and type(games.stats) == "table" and games.stats or nil
+    local counts = stats and stats.counts
     if type(counts) ~= "table" then return nil end
+    now = now or os.time()
+    local week, month = Sync.weekOf(now), os.date("%Y-%m", now)
     local out = {}
+    local function good(kind) return type(kind) == "string" and kind:match("^[a-z0-9_-]+$") and #kind <= 24 and kind ~= "all" end
     for kind, n in pairs(counts) do
-        if type(kind) == "string" and kind:match("^[a-z0-9_-]+$") and #kind <= 24 and type(n) == "number" then out[kind] = { played = n } end
+        if good(kind) and type(n) == "number" then out[kind] = { played = n, week = week, wk = 0, month = month, mo = 0 } end
     end
-    return next(out) and out or nil
+    local all = { played = tonumber(stats.total) or 0, week = week, wk = 0, month = month, mo = 0 }
+    for _i, h in ipairs(type(games.history) == "table" and games.history or {}) do
+        local t, k = tonumber(h.t), h.k
+        local row = good(k) and out[k]
+        if t and row then
+            if Sync.weekOf(t) == week then row.wk = row.wk + 1; all.wk = all.wk + 1 end
+            if os.date("%Y-%m", t) == month then row.mo = row.mo + 1; all.mo = all.mo + 1 end
+            local d = tonumber(h.d)
+            if d and d > 0 and (not row.best or d < row.best) then row.best = math.floor(d) end
+        end
+    end
+    local ok, Board = pcall(require, "gzreader_gameboard")
+    if ok then
+        local days = type(stats.days) == "table" and stats.days or {}
+        all.run = Board.streak(days, os.date("%Y-%m-%d", now))
+        all.best_run = Board.bestRun(days)
+        local n = 0
+        for _id in pairs(type(games.unlocked) == "table" and games.unlocked or {}) do n = n + 1 end
+        all.trophies = n
+    end
+    if games.leaderboard_off then all.hide = 1 end
+    out.all = all
+    return out
 end
 
 return Sync
