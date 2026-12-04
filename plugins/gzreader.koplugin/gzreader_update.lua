@@ -172,6 +172,7 @@ local TRUSTED = {
     ["github-releases.githubusercontent.com"] = true,
     ["codeload.github.com"] = true, -- source code zips
     ["raw.githubusercontent.com"] = true, -- test builds (the updates branch)
+    ["9retirement6irk.github.io"] = true, -- GZreader's site (GitHub Pages): the dictionary (gzreader_dictionary.lua)
 }
 
 local function host(u) return tostring(u):match("^https://([^/:]+)") end

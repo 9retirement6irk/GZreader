@@ -31,7 +31,7 @@ from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
-from . import auth, backups, dbbackup, games, pages, paper, pictures, stickers
+from . import auth, backups, dbbackup, dictionary, games, pages, paper, pictures, stickers
 from .config import Config
 from .db import Database
 
@@ -159,6 +159,7 @@ class Hub:
         self.papers = pictures.Library(self.db, "papers")
         self.wallpapers = pictures.Library(self.db, "wallpapers")
         self.ornaments = pictures.Library(self.db, "ornaments")
+        self.dictionary = dictionary.Dictionary(self.config.data_dir, self.config.dictionary_site, lambda line: self.log(line))
         self.backups = backups.Backups(self.db, self.config)
         self.dbbackups = dbbackup.DbBackups(self.db, self.config, lambda line: self.log(line))
         paper.scrub(self.db)
@@ -1209,6 +1210,18 @@ class RequestHandler(BaseHTTPRequestHandler):
             return self.json(404, {"error": "not_found"})
         return self.reply(200, found[0], found[1])
 
+    def api_dictionary(self, path):
+        """A device reads GZreader's English dictionary, shaped as GZreader's site serves it (gzhub/dictionary.py)."""
+        if path == "/api/v1/dictionary/index.json":
+            info = self.hub.dictionary.index()
+            return self.json(200, info) if info else self.json(503, {"error": "not_available"})
+        if path == "/api/v1/dictionary/" + dictionary.FILE:
+            body = self.hub.dictionary.file()
+            if body is None:
+                return self.json(503, {"error": "not_available"})
+            return self.reply(200, body, "application/zip")
+        return self.json(404, {"error": "not_found"})
+
     def api_stickers(self, path):
         """A device reads the hub's sticker packs, shaped as GZreader's site serves its own (gzhub/stickers.py)."""
         library = self.hub.stickers
@@ -1292,6 +1305,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                 return self.api_pictures("wallpapers", path)
             if path.startswith("/api/v1/ornaments/"):
                 return self.api_pictures("ornaments", path)
+            if path.startswith("/api/v1/dictionary/"):
+                return self.api_dictionary(path)
             if path.startswith("/api/v1/backups"):
                 return self.api_backups(dev, path, True, {})
             return self.api_games(dev, path, True, {})

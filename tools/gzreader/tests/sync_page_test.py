@@ -610,6 +610,14 @@ with sync_playwright() as pw:
         delete GZSync.K.out.dictionary; GZSync.Dictionary.render(); out.push(GZSync.Dictionary.missing());
         GZSync.K.out.dictionary = keep; GZSync.Dictionary.render(); out.push(GZSync.Dictionary.missing()); return out; }""")
     check(shown == [False, False, True], "…not offered to a Kindle with one, nor to an older GZreader (it has one inside) %r" % (shown,))
+    # where it comes from: GZreader's site (beside this page) first, the updates branch if that fails
+    places = page.evaluate("""async () => { const p = await GZSync.Dictionary.places(); const out = [p.map(x => x.name + ' ' + x.list)];
+        const got = await GZSync.Dictionary.get(p[1]); out.push(got.meta.version, got.blob.size);
+        try { await GZSync.Dictionary.get({ base: location.origin + '/nowhere/', list: 'index.json' }); out.push('fetched'); } catch (e) { out.push('failed'); }
+        try { await GZSync.Dictionary.get(p[1], 10); out.push('fetched'); } catch (e) { out.push(e.final ? 'no room' : 'failed'); }
+        return out; }""")
+    check(places == [["GZreader's site index.json", "the updates branch dictionary.json"], "oewn-2025-abc", len(DICT), "failed", "no room"],
+          "dictionary: from GZreader's site first, then the updates branch (each checked); a Kindle without room told so at once %r" % (places,))
     # Grimmory has places for the books the sync brings (they open there on the Kindle)
     urllib.request.urlopen("http://127.0.0.1:%d/webprogress?book=3&pct=30&cfi=epubcfi(/6/6!/4/2)&href=Text/ch1.xhtml" % (GP + 1)).read()
     urllib.request.urlopen("http://127.0.0.1:%d/webprogress?book=32&pct=60&cfi=50000&href=1" % (GP + 1)).read()
@@ -828,8 +836,12 @@ state = json.loads(urllib.request.urlopen("http://127.0.0.1:%d/" % (GP + 1)).rea
 check(inbox.get("update", {}).get("version") == "1.30.0" and files.get(G + inbox["update"]["file"]) == UPD
       and inbox["update"]["size"] == len(UPD), "update: brought (checked against its size and SHA-256), for GZreader to install")
 dic = inbox.get("dictionary") or {}
-check(dic.get("version") == "oewn-2025-abc" and dic.get("file") == "in/gzreader-dictionary.zip" and files.get(G + "in/gzreader-dictionary.zip") == DICT
-      and dic.get("size") == len(DICT), "dictionary: brought from the updates branch (checked against its size and SHA-256), for GZreader to add")
+SITE_DICT = json.load(open(os.path.join(REPO, "docs", "dictionary", "index.json")))
+with open(os.path.join(REPO, "docs", "dictionary", "gzreader-dictionary.zip"), "rb") as f:
+    SITE_ZIP = f.read()
+check(dic.get("version") == SITE_DICT["version"] and dic.get("file") == "in/gzreader-dictionary.zip"
+      and files.get(G + "in/gzreader-dictionary.zip") == SITE_ZIP and dic.get("size") == len(SITE_ZIP),
+      "dictionary: brought from GZreader's site (docs/dictionary, checked against its size and SHA-256), for GZreader to add")
 check(inbox.get("test_builds") is False and inbox["update"].get("beta") is False,
       "test builds switched off on the page: the Kindle is told (it remembers it in its update settings)")
 check(any(b["id"] == 5 for b in inbox.get("books", [])) and any(a["id"] == 33 for a in inbox.get("audiobooks", [])),

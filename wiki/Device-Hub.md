@@ -192,6 +192,12 @@ People on the same hub can play [Bingo, Mosaic, Mancala and Word Tiles](Game-Boa
   Games going on keep theirs; change one on its own page.
 - Each change is in the Activity log.
 
+## The dictionary
+
+A Kindle joined to the hub downloads GZreader's English dictionary (9 MB, Open English WordNet) from the hub, not from GZreader's website. The first time a Kindle asks, the hub fetches it from the website, checks it against the website's list (its size and SHA‑256), and keeps it in its data folder (`dictionary/`). After that every Kindle gets the hub's copy. The hub checks the website's list again at most every six hours and takes a new edition when there is one, removing the old one. If the website can't be reached, the copy it has is served. If the hub can't give it to a Kindle at all, the Kindle downloads it from the website itself.
+
+`HUB_DICTIONARY_SITE` changes where the hub fetches it from (set it empty for none).
+
 ## Stickers: the packs Kindles download
 
 Managers have a **Notes** tab at the top, with two sub-tabs: **Stickers** and **Paper**. **Stickers** shows the Kindle's own [Stickers window](Notes): a sheet with a tab for each sticker pack, to edit. A Kindle joined to the hub gets its sticker packs from here, not from GZreader's site: the Stickers window's **+ Packs** tab lists the hub's packs, and each Kindle downloads only the ones wanted there. A downloaded pack is then kept as the hub has it: after you change it here, the Kindle brings it up to date by itself at its next check-in (about every half hour with Wi‑Fi on), and a pack you remove here is taken off the Kindles that had it. A pack new here isn't downloaded by itself; it shows in + Packs.

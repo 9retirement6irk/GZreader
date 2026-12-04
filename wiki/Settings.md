@@ -16,7 +16,7 @@ Open Settings from the quick panel's **Settings** tile. Each thing has one place
 
 ## Dictionary
 
-The English dictionary (Open English WordNet) doesn't come with GZreader: it's a 9 MB download. Look up a word with none on the device and GZreader offers it (**Download** or **Not now**), then looks the word up as soon as it's in. Or go to **Reader → Highlight / Lookup → Dictionary** to download or remove it. Kindles without Wi‑Fi get it from the [sync page](Sync-with-a-Computer#the-dictionary). A dictionary you added yourself works as before.
+The English dictionary (Open English WordNet) doesn't come with GZreader: it's a 9 MB download. Look up a word with none on the device and GZreader offers it (**Download** or **Not now**), then looks the word up as soon as it's in. Or go to **Reader → Highlight / Lookup → Dictionary** to download or remove it. It comes from GZreader's website, where the sticker and paper packs are, or from your [device hub](Device-Hub#the-dictionary) if the Kindle is joined to one, and is checked before it's added. Kindles without Wi‑Fi get it from the [sync page](Sync-with-a-Computer#the-dictionary). A dictionary you added yourself works as before.
 
 ## Accounts and services
 

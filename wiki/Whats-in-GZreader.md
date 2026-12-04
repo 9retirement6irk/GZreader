@@ -19,12 +19,12 @@ These aren't in the packages, to keep them small. A device downloads only the on
 
 | What | Where you get it | Where it comes from |
 | --- | --- | --- |
-| **The English dictionary** (Open English WordNet, 9 MB) | Look up a word and press **Download**, or Settings → Reader → Highlight / Lookup → **Dictionary**. Without Wi‑Fi: the [sync page](Sync-with-a-Computer#the-dictionary) | the `updates` branch of GZreader's repository on GitHub |
+| **The English dictionary** (Open English WordNet, 9 MB) | Look up a word and press **Download**, or Settings → Reader → Highlight / Lookup → **Dictionary**. Without Wi‑Fi: the [sync page](Sync-with-a-Computer#the-dictionary) | GZreader's website (GitHub Pages): `…/GZreader/dictionary/`, else the `updates` branch of GZreader's repository |
 | **Sticker packs** | the Stickers window's **+ Packs** tab | GZreader's website (GitHub Pages): `9retirement6irk.github.io/GZreader/stickers/` |
 | **Paper packs** (Music, Games) | the Paper window's **+ Packs** tab | the same site: `…/GZreader/papers/` |
 | **Wallpaper packs** | Settings → Sleep and wallpaper → Home background → Choose a wallpaper → **+ Packs** | the same site: `…/GZreader/wallpapers/` |
 
-Each pack is a list (`index.json`) and its pictures, each named by its SHA‑256 so the device can check it got the right file. On a test build, packs come from the test builds' branch instead, so new packs can be tried before a release. A device joined to a [device hub](Device-Hub) gets its sticker, paper and wallpaper packs from the hub instead, and never from the website.
+Each pack is a list (`index.json`) and its pictures, each named by its SHA‑256 so the device can check it got the right file. On a test build, packs come from the test builds' branch instead, so new packs can be tried before a release. A device joined to a [device hub](Device-Hub) gets its sticker, paper and wallpaper packs from the hub instead, and never from the website. It gets the dictionary from the hub too; the hub fetches it from the website once and keeps it. Whichever place it comes from, the dictionary is checked against its listed size and SHA‑256 before it's added.
 
 Kindles that had the dictionary inside an earlier package keep it.
 
