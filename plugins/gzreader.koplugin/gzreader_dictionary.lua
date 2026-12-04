@@ -4,13 +4,13 @@ packages (the owner, 2026-12-01). Open English WordNet as StarDict, in
 gzreader-dictionary.zip (tools/gzreader/make-dictionary.sh). Unpacked into
 KOReader's data/dict/oewn it's a dictionary like any other.
 
-Where it's downloaded from, the first that has it (the owner, 2026-12-02: "put
-it there too", where the paper and sticker packs are):
+Where it's downloaded from, served as the paper and sticker packs are (the
+owner, 2026-12-02 and 2026-12-04: not a release download, not the "updates"
+branch), the first that has it:
 1. the device hub this Kindle is joined to (/api/v1/dictionary/: the hub
    fetches it from GZreader's site once and keeps it, hub/gzhub/dictionary.py);
 2. GZreader's site, beside the packs: docs/dictionary/ (index.json and the zip;
-   a test build reads the beta branch's copy, as packs do: gzreader_packs.lua);
-3. the "updates" branch (dictionary.json and the zip, publish-dictionary.sh).
+   a test build reads the beta branch's copy, as packs do: gzreader_packs.lua).
 Whichever it comes from, its size and SHA-256 must be what the list says
 (the hash through the Kindle's own libcrypto: quick even on a Kindle 3).
 
@@ -34,7 +34,6 @@ local T = require("ffi/util").template
 local Dict = {
     FOLDER = "oewn",
     FILE = "gzreader-dictionary.zip",
-    JSON = "dictionary.json",
     MAX_ZIP = 40 * 1024 * 1024,
     -- (the files there may be: the zip's, and an uncompressed .dict a package of old had)
     NAMES = { ["oewn.ifo"] = true, ["oewn.idx"] = true, ["oewn.syn"] = true, ["oewn.dict.dz"] = true, ["README.txt"] = true },
@@ -89,30 +88,13 @@ function Dict.anyHere()
     return false
 end
 
---- Its version (dictionary.json's, kept beside it), or nil.
+--- Its version (the list's, kept beside it), or nil.
 function Dict.version()
     local fh = io.open(Dict.dir() .. "/.version", "rb")
     if not fh then return nil end
     local v = fh:read("*l")
     fh:close()
     return v and v:match("^[%w._-]+$") or nil
-end
-
---- dictionary.json, from the updates branch (at its commit now, as the updater
---- reads it): { version, size, file } or nil, err.
-function Dict.info()
-    local Update = require("gzreader_update")
-    local ref = Update.betaRef()
-    local code, body, err = Update.get(Update.betaUrl(Dict.JSON, ref), nil, "application/json")
-    if type(code) ~= "number" then return nil, "unreachable", err end
-    if code ~= 200 then return nil, "http_" .. code end
-    local ok, j = pcall(require("gzreader_json").decode, body or "")
-    if not ok or type(j) ~= "table" or type(j.version) ~= "string" or not j.version:match("^[%w._-]+$")
-            or type(j.size) ~= "number" or j.size <= 0 or j.size > Dict.MAX_ZIP or j.file ~= Dict.FILE then
-        return nil, "bad_info"
-    end
-    local sha = type(j.sha256) == "string" and #j.sha256 == 64 and j.sha256:match("^[0-9a-f]+$") and j.sha256 or nil
-    return { version = j.version, size = j.size, file = j.file, sha256 = sha, url = Update.betaUrl(j.file, ref) }
 end
 
 --- The site's folder for this build (GZ_DICT_SITE: tests and the emulator).
@@ -185,14 +167,6 @@ function Dict.sources(plugin)
         end,
         fetch = function(info, path)
             local code, _, err = Update.get(site .. "/" .. info.file, path)
-            if type(code) ~= "number" then return nil, "unreachable", err end
-            if code ~= 200 then return nil, "http_" .. code end
-            return true
-        end }
-    out[#out + 1] = { name = "updates branch",
-        info = function() return Dict.info() end,
-        fetch = function(info, path)
-            local code, _, err = Update.get(info.url, path)
             if type(code) ~= "number" then return nil, "unreachable", err end
             if code ~= 200 then return nil, "http_" .. code end
             return true
