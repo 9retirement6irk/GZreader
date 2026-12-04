@@ -18801,6 +18801,38 @@ print("Fit pictures: bigger when the bars are hidden, and its options")
         PB.checkFitLater = nil
         fitted = false
     end)()
+    -- the bars hidden while a fitted picture book is open, when chosen (the owner, 2026-12-03)
+    ;(function()
+        local hide_was = gsettings.gzreader_pb_hide_bars
+        local ison_was = PB.isOn
+        PB.isOn = function() return fitted end
+        local taps = 0
+        local foot = { mode_list = { off = 0 }, mode = 1 }
+        function foot:TapFooter() taps = taps + 1; self.mode = (self.mode == 0) and 1 or 0; return true end
+        local book = { document = {}, view = { footer = foot } }
+        PB.BARS_SETTLE = 0
+        fitted = true
+        gsettings.gzreader_pb_hide_bars = nil
+        check(not PB.hideBarsOn() and not PB.autoHideBars(book) and taps == 0, "Hide the bars in picture books: off unless chosen")
+        gsettings.gzreader_pb_hide_bars = true
+        check(PB.autoHideBars(book) and taps == 1 and foot.mode == 0 and book._gz_pb_hid and PB.barsHidden(book), "on: a fitted book opens, its bars hidden as a tap would")
+        check(not PB.autoHideBars(book) and taps == 1, "…once")
+        check(PB.restoreBars(book) and taps == 2 and foot.mode == 1 and not book._gz_pb_hid, "it closes: the bars shown again")
+        -- shown by hand meanwhile: left as they are
+        book._gz_pb_hid = nil
+        PB.autoHideBars(book)
+        foot:TapFooter()
+        check(not PB.restoreBars(book) and taps == 4 and foot.mode == 1, "the bars shown by hand while reading: left shown when it closes")
+        -- hidden already, or not fitted: nothing
+        foot.mode = 0
+        local b2 = { document = {}, view = { footer = foot } }
+        check(not PB.autoHideBars(b2) and taps == 4 and not b2._gz_pb_hid, "the bars hidden already: nothing to do (and nothing to show again later)")
+        foot.mode = 1
+        fitted = false
+        check(not PB.autoHideBars({ document = {}, view = { footer = foot } }) and taps == 4, "not a fitted book: the bars stay")
+        gsettings.gzreader_pb_hide_bars = hide_was
+        PB.isOn = ison_was
+    end)()
     PB.BARS_SETTLE = settle_was
     gsettings.zen_top_bar_tap_hidden = top_was
     PB.fillsHiddenBars = orig_fills
@@ -18827,6 +18859,8 @@ print("Fit pictures: bigger when the bars are hidden, and its options")
     local mainf = io.open(PLUGIN .. "/main.lua")
     local main_src = mainf and mainf:read("*a") or ""
     if mainf then mainf:close() end
+    check(main_src:find('require("gzreader_picturebook").autoHideBars(ui)', 1, true) and main_src:find('require("gzreader_picturebook").restoreBars(self.ui)', 1, true),
+        "a book opening hides a fitted picture book's bars (when chosen), closing shows them again")
     check(main_src:find("function Grimmory:onReaderFooterVisibilityChange()", 1, true) ~= nil,
         "the status bar hidden or shown: GZreader lays a fitted book out again")
     -- the options, from Fit pictures while a book is fitted

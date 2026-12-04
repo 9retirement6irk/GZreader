@@ -7,6 +7,12 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "Fit pictures: an option to hide the status bar and title bar while a picture book is open", text = "Fit pictures has a new option, Hide the bars in picture books: when a fitted book (a picture book, or a magazine made from a PDF) opens, its status bar and title bar are hidden as a tap would hide them, so the pages fill more of the screen. A tap shows them again; closing the book brings them back for your other books." },
+        },
+    },
+    {
         version = "2026.12.02",
         changes = {
             { short = "Home as a desk: your book, the paper, notes, calendar and more laid out to tap, the whole screen", text = "Quick panel → View → Desk on the Home tab makes Home a desk you tap your way around: the book you're reading, the daily paper with a story, a pen tray (Write, Draw, Journal), a flip clock and an AA battery cell, your latest sticky notes and the pad of all your notes, the calendar, the game board, the recipe box, the house as it is now, a shelf of the books you read lately and the Catalog's drawers. While Home is a desk the tab bar and the status bar are hidden, and every other page has an X at the top right that brings you back. Hold the desk to choose what's on it." },

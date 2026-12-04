@@ -2240,6 +2240,9 @@ function Grimmory:onReaderReady()
     nookChange()
     pcall(self.setupReader, self)
     pcall(function() require("gzreader_picturebook").onOpen(self.ui) end)
+    -- (a fitted picture book's bars hidden, when that's chosen: once the status bar is set up)
+    local ui = self.ui
+    UIManager:scheduleIn(0.5, function() pcall(function() require("gzreader_picturebook").autoHideBars(ui) end) end)
     pcall(function() require("gzreader_explain").register(self, self.ui) end) -- (the selection menu's question mark)
     local book_id, entry = self:entryForPath(self.ui.document.file)
     if not book_id then return end
@@ -2400,6 +2403,8 @@ function Grimmory:onReaderFooterVisibilityChange()
 end
 
 function Grimmory:onCloseDocument()
+    -- (the bars a picture book hid shown again, for the next book)
+    pcall(function() require("gzreader_picturebook").restoreBars(self.ui) end)
     -- memory as the book closes, and again once Home is back (gzreader_opentiming.lua)
     pcall(function() require("gzreader_opentiming").closed() end)
     nookChange()

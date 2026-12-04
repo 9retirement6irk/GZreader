@@ -785,6 +785,60 @@ function PB.fillsHiddenBars(ui)
         and css:find(MARK_BEGIN, 1, true) ~= nil
 end
 
+--- Hide the bars while a picture book is fitted (the owner, 2026-12-03: "auto
+--- hide the footer and status bar when fit pictures is on"). Off unless
+--- chosen (Fit pictures' options). When a fitted book opens, the bars are
+--- hidden as a tap on them would (ZenOS's Hide on tap: both, the status bar,
+--- or the title bar), so the pages take their room ("Bigger when the bars are
+--- hidden"); when it closes they're shown again, unless you showed them
+--- yourself meanwhile. A tap shows them while reading, as always.
+function PB.hideBarsOn()
+    return G_reader_settings:isTrue("gzreader_pb_hide_bars")
+end
+
+--- What a tap on the bars hides ("both", "bottom", "top"), or false when it doesn't (the status bar locked).
+function PB.tapTarget(ui)
+    local footer = ui and ui.view and ui.view.footer
+    local ok, RSB = pcall(require, "common/reader_status_bar")
+    if not ok or type(RSB.getTapHide) ~= "function" then return "both" end
+    return RSB.getTapHide(rawget(_G, "__ZEN_UI_PLUGIN"), footer)
+end
+
+--- Are the bars a tap hides hidden now?
+function PB.barsHidden(ui)
+    local target = PB.tapTarget(ui)
+    if target == "top" then return G_reader_settings:isTrue("zen_top_bar_tap_hidden") end
+    local footer = ui and ui.view and ui.view.footer
+    return footer ~= nil and footer.mode_list ~= nil and footer.mode == footer.mode_list.off
+end
+
+--- Hide (`hide`) or show the bars as a tap would, unless they're that way already. True when they changed.
+function PB.tapBars(ui, hide)
+    local footer = ui and ui.view and ui.view.footer
+    if not (footer and type(footer.TapFooter) == "function") or not PB.tapTarget(ui) then return false end
+    if PB.barsHidden(ui) == (hide and true or false) then return false end
+    local ok = pcall(footer.TapFooter, footer)
+    return ok and PB.barsHidden(ui) == (hide and true or false)
+end
+
+--- A fitted book has opened: its bars hidden, when that's chosen. True when they were.
+function PB.autoHideBars(ui)
+    if not (ui and ui.document and PB.hideBarsOn() and PB.isOn(ui)) or ui._gz_pb_hid then return false end
+    if not PB.tapBars(ui, true) then return false end
+    ui._gz_pb_hid = true
+    Log.info("picture book: the bars hidden while it's open")
+    return true
+end
+
+--- The book closes (or the option's turned off): the bars it hid shown again. True when they were.
+function PB.restoreBars(ui)
+    if not (ui and ui._gz_pb_hid) then return false end
+    ui._gz_pb_hid = nil
+    local shown = PB.tapBars(ui, false)
+    if shown then Log.info("picture book: the bars shown again") end
+    return shown
+end
+
 --- Which of the open book's bars are hidden with a tap: "status bar title bar",
 --- as "1 0" (the status bar hidden, the title bar shown).
 function PB.barsState(ui)
@@ -879,6 +933,12 @@ function PB.showOptions(ui)
                     ui:handleEvent(Event:new("SetPageBottomMargin", ui.document.configurable.b_page_margin))
                     UIManager:scheduleIn(0.3, function() pcall(PB.checkFit, ui) end) -- (the room changed: which side the pages fill)
                 end
+                again()
+            end } },
+            { { text = tick(PB.hideBarsOn(), _("Hide the bars in picture books")), callback = function()
+                G_reader_settings:saveSetting("gzreader_pb_hide_bars", not PB.hideBarsOn())
+                Log.info("picture book: hide the bars", PB.hideBarsOn() and "on" or "off")
+                if PB.hideBarsOn() then PB.autoHideBars(ui) else PB.restoreBars(ui) end
                 again()
             end } },
             { { text = tick(not G_reader_settings:isFalse("gzreader_picture_book_auto"), _("Fit picture books when they're opened")),

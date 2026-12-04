@@ -5,6 +5,7 @@ Books whose pages are pictures (scanned pages, comics as EPUB) are fitted to the
 GZreader recognizes picture books when you open or download them and fits them by itself. To change it, in a book: reader controls → **Layout** → **Fit pictures** (swipe up from the bottom, or the quick panel's Reader tools). Hold it for its options:
 
 - **Bigger when the bars are hidden**: pages grow when you hide the status bars with a tap.
+- **Hide the bars in picture books**: when a fitted book opens, the status bar and the title bar are hidden for you (as a tap on them would), so the pages take their room. Tap where they were to see them again. They come back when you close the book. Off unless you turn it on.
 - **Fit picture books when they're opened**: on by default.
 - **Turn off for this book.**
 
