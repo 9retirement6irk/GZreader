@@ -191,6 +191,10 @@ label.switch input { width: 22px; height: 22px; margin: 0; accent-color: var(--g
 .games { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 22px; }
 .gamesplit { display: flex; flex-wrap: wrap; gap: 26px; align-items: flex-start; } .gamesmain { flex: 3 1 520px; min-width: 0; }
 aside.feed { flex: 1 1 280px; margin: 0; } ul.feed { list-style: none; margin: 0; padding: 0; }
+.leaderboard .period h3 { margin: 18px 0 8px; } .leaderboard .boards { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 14px 22px; }
+.leaderboard h4 { margin: 0 0 6px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted, #6b6b6b); }
+ol.board { list-style: none; margin: 0; padding: 0; } ol.board li { display: flex; gap: 8px; align-items: baseline; padding: 4px 0; border-bottom: 1px solid var(--rule); }
+ol.board li b { margin-left: auto; } ol.board li.me { font-weight: 600; } ol.board .place { width: 1.4em; color: var(--terra); font-weight: 700; }
 /* (the activity scrolls inside its card, not down the whole page) */
 aside.feed ul.feed { max-height: min(560px, 70vh); overflow-y: auto; overscroll-behavior: contain; padding-right: 8px; scrollbar-width: thin; }
 ul.feed li { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; padding: 8px 0; border-bottom: 1px solid var(--rule); font-size: 15px; }
@@ -749,8 +753,9 @@ def users_page(config, user, csrf, entries, view=None, section=None, notice=None
     return page(config, title, body, user, csrf, "users", lock=manager)
 
 
-GAME_NAMES = {"bingo": "Bingo", "mancala": "Mancala", "wordtiles": "Word Tiles", "mosaic": "Mosaic"}
-GAME_KINDS = ("bingo", "mancala", "wordtiles", "mosaic")
+GAME_NAMES = {"bingo": "Bingo", "mancala": "Mancala", "wordtiles": "Word Tiles", "mosaic": "Mosaic", "challenge": "Challenge",
+              "cross": "Crossword", "words": "Word search", "scramble": "Word scramble", "maze": "Maze", "mahjong": "Mahjong"}
+GAME_KINDS = ("bingo", "mancala", "wordtiles", "mosaic", "challenge")
 # each game's little picture on its card: one stroked path (24x24), like the icons
 GAME_ICONS = {
     "bingo": "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8v8M9 9.5h4.5a1.75 1.75 0 0 1 0 3.5H9h5a1.75 1.75 0 0 1 0 3.5H9",
@@ -873,7 +878,30 @@ def event_words(event, names, kind=None):
     return "%s: %s." % (who, k)
 
 
-def games_page(config, user, csrf, people, games, recent=None, household=None, notice=None, error=None):
+def leaderboard_html(boards, names, me):
+    """The leaderboard: for each period (this week, all time), who's finished the most, won the most challenges and
+    has the longest run of days, then each game's top three."""
+    def ranked(rows, unit=None, best=False):
+        if not rows:
+            return '<p class="note">Nobody yet.</p>'
+        items = []
+        for i, r in enumerate(rows[:10]):
+            extra = (' <span class="note">best %d</span>' % r["best"]) if best and r.get("best") else ""
+            items.append('<li%s><span class="place">%d</span>%s<b>%s</b>%s</li>'
+                         % (' class="me"' if r["id"] == me else "", i + 1, escape(names.get(r["id"], "Someone")),
+                            escape(str(r["n"]) + (" " + unit if unit else "")), extra))
+        return '<ol class="board">%s</ol>' % "".join(items)
+    parts = []
+    for label, b in boards:
+        games = "".join('<div><h4>%s</h4>%s</div>' % (escape(game_name(kind)), ranked(rows[:3]))
+                        for kind, rows in sorted(b["games"].items(), key=lambda kv: game_name(kv[0])))
+        parts.append('<section class="period"><h3>%s</h3><div class="boards">'
+                     '<div><h4>Finished</h4>%s</div><div><h4>Challenges won</h4>%s</div><div><h4>Days running</h4>%s</div>%s</div></section>'
+                     % (escape(label), ranked(b["total"]), ranked(b["challenges"]), ranked(b["running"], "days", best=True), games))
+    return "".join(parts)
+
+
+def games_page(config, user, csrf, people, games, recent=None, household=None, notice=None, error=None, boards=None):
     """The Games tab: games by what they want (your turn, open rooms, going on, finished), what happened lately, everyone's
     totals, and (a manager) the household's game settings. A manager sees every game; anyone else theirs and open rooms."""
     names = {person["id"]: person["name"] for person in people}
@@ -890,11 +918,7 @@ def games_page(config, user, csrf, people, games, recent=None, household=None, n
     feed = "".join('<li><a href="%s/games/%d">%s</a><span>%s</span><time title="%s">%s</time></li>'
                    % (escape(config.prefix), e["game"], game_icon(e["game_kind"], 18) + escape(game_name(e["game_kind"])), escape(event_words(e, names, e["game_kind"])),
                       escape(stamp(e["at"])), escape(ago(e["at"]))) for e in (recent or []))
-    rows = []
-    for person in people:
-        for game, fields in sorted(person["stats"].items()):
-            facts = " · ".join("%s %s" % (escape(name.replace("_", " ")), escape(str(value))) for name, value in sorted(fields.items()))
-            rows.append("<tr><td>%s</td><td>%s</td><td class=\"note\">%s</td></tr>" % (escape(person["name"]), escape(game_name(game)), facts))
+    board = leaderboard_html(boards or [], names, me)
     settings = ""
     if household is not None:
         ticks = "".join('<label class="tick"><input type="checkbox" name="on_%s" value="1"%s>%s%s</label>'
@@ -911,10 +935,11 @@ def games_page(config, user, csrf, people, games, recent=None, household=None, n
     body = ('%s<div class="userhead"><h1>Games</h1></div>'
             '<div class="gamesplit"><div class="gamesmain">%s</div>'
             '<aside class="card pad feed"><h2 style="display:flex;align-items:center;gap:8px">%sActivity</h2>%s</aside></div>'
-            '<div class="card pad" style="margin-top:24px"><h2 style="display:flex;align-items:center;gap:8px">%sTotals</h2>%s</div>%s'
-            '<p class="note">Games are played on the Kindles; the hub passes the moves along, draws the luck and keeps the totals they send.</p>'
+            '<div class="card pad leaderboard" style="margin-top:24px"><h2 style="display:flex;align-items:center;gap:8px">%sLeaderboard</h2>%s</div>%s'
+            '<p class="note">Games are played on the Kindles; the hub passes the moves along, draws the luck and keeps the totals they send. '
+            'Someone who turns off "Show me on the hub\'s leaderboard" on their Kindle isn\'t on it.</p>'
             % (flash, shelves, icon("activity", 20), ('<ul class="feed">%s</ul>' % feed) if feed else '<p class="note">Nothing yet.</p>',
-               icon("trophy", 20), ('<table>%s</table>' % "".join(rows)) if rows else '<p class="note">No device has sent any yet.</p>', settings))
+               icon("trophy", 20), board or '<p class="note">No device has sent any yet.</p>', settings))
     return page(config, "Games", body, user, csrf, "games")
 
 

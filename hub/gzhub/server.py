@@ -630,7 +630,7 @@ class RequestHandler(BaseHTTPRequestHandler):
         return self.reply(status, page, scripted=bool(user["is_admin"]))
 
     # ------------------------------------------------------------ games (the portal)
-    GAME_NAMES = {"bingo": "Bingo", "mancala": "Mancala", "wordtiles": "Word Tiles", "mosaic": "Mosaic"}
+    GAME_NAMES = {"bingo": "Bingo", "mancala": "Mancala", "wordtiles": "Word Tiles", "mosaic": "Mosaic", "challenge": "Challenge"}
 
     def games_page(self, user, session, status=200, notice=None, error=None):
         """The Games tab: the games (a manager: everyone's), what happened in them lately, everyone's totals, and for a
@@ -638,9 +638,10 @@ class RequestHandler(BaseHTTPRequestHandler):
         g = self.hub.games
         manager = bool(user["is_admin"])
         games = g.all_games() if manager else g.mine(user["id"])
+        boards = [("This week", g.leaderboard("week")), ("All time", g.leaderboard("all"))]
         return self.reply(status, pages.games_page(self.hub.config, user, session["csrf"], g.people(), games,
                                                    recent=g.recent(None if manager else user["id"]), household=g.household() if manager else None,
-                                                   notice=notice, error=error))
+                                                   notice=notice, error=error, boards=boards))
 
     def may_change(self, user, game):
         return bool(game) and (user["is_admin"] or game["by"] == user["id"])
@@ -1369,10 +1370,12 @@ class RequestHandler(BaseHTTPRequestHandler):
             return value if isinstance(value, int) and not isinstance(value, bool) else (int(value) if isinstance(value, str) and value.isdigit() else default)
 
         def refuse(why):
-            return self.json(404 if why == "not_found" else 409 if why in ("over", "not_your_turn", "stale", "full", "too_many", "not_yours", "empty", "not_in_hand", "auto", "not_late", "your_turn", "kind_off") else 400, {"error": why})
+            return self.json(404 if why == "not_found" else 409 if why in ("over", "not_your_turn", "stale", "full", "too_many", "not_yours", "empty", "not_in_hand", "auto", "not_late", "your_turn", "kind_off", "done_already") else 400, {"error": why})
 
         if path == "/api/v1/people" and get:
             return self.json(200, {"me": me, "people": g.people(me)})
+        if path == "/api/v1/leaderboard" and get:
+            return self.json(200, dict(g.leaderboard(self.query.get("period") or "week"), me=me))
         if path == "/api/v1/messages":
             if get:
                 return self.json(200, {"messages": g.messages(me, number(self.query.get("after")))})
@@ -1397,6 +1400,8 @@ class RequestHandler(BaseHTTPRequestHandler):
         if game["state"] != "over" and game["setup"].get("every"):
             g.auto(game_id)  # (a ball the hub owes, before what's asked)
             game = g.game(game_id)
+        if game["kind"] == "challenge" and game["state"] != "over":
+            game = g.settle(game_id) or game  # (one that's run its time ends when looked at)
         if part is None and get:
             return self.json(200, {"me": me, "game": game})
         if part == "/join" and not get:
@@ -1442,6 +1447,9 @@ class RequestHandler(BaseHTTPRequestHandler):
                 if why == "stale":
                     return self.json(409, {"error": "stale", "seq": g.seq(game_id)})
                 return refuse(why)
+            if game["kind"] == "challenge" and data.get("kind") == "result":
+                settled = g.settle(game_id)
+                return self.json(200, {"seq": seq, "state": settled["state"], "result": settled["result"]})
             return self.json(200, {"seq": seq, "items": drawn} if data.get("draw") else {"seq": seq})
         return self.json(404, {"error": "not_found"})
 

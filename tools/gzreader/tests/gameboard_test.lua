@@ -572,7 +572,7 @@ do
     local _st, g = Ma.state(plugin)
     Ma.play(plugin, Ma.moves(g)[1])
     GS.cardMenu(plugin, "mancala", page)
-    check(rows() == "Continue | Your online games | New game with friends… | Open game (anyone on your hub can join) | Hand this Kindle to a friend… | New game vs computer | Cancel",
+    check(rows() == "Continue | Your online games | Leaderboard | New game with friends… | Open game (anyone on your hub can join) | Hand this Kindle to a friend… | New game vs computer | Cancel",
         "Mancala going, on a hub: Continue, Your online games, New game with friends, an open game, a friend, New game vs computer, Cancel (" .. rows() .. ")")
     plugin.store.hub = { games = { your_turn = 2, invites = 1 } }
     GS.cardMenu(plugin, "mancala", page)
@@ -580,9 +580,154 @@ do
     plugin.store.hub = nil
     press("Open game (anyone on your hub can join)")
     check(type(chose) == "function", "an open game: the hub's rooms to choose from")
+    GS.cardMenu(plugin, "cross", page)
+    check(rows() == "Continue | Theme: Space… | Challenge friends… | Your challenges | Leaderboard | New game | Cancel",
+        "a puzzle on a hub: Challenge friends…, Your challenges, Leaderboard (" .. rows() .. ")")
+    GS.cardMenu(plugin, "mahjong", page)
+    check(rows():find("Challenge friends…", 1, true) ~= nil and rows():find("New game with friends", 1, true) == nil, "Mahjong too: a challenge, not a game with turns")
     UIM.show, UIM.close = saved.show, saved.close
     package.loaded["ui/widget/buttondialog"], package.loaded["gzreader_hubgames"] = saved.bd, saved.hg
     package.loaded["gzreader_mancalaroom"], package.loaded["gzreader_puzzlescreen"] = saved.room, saved.pzs
+end
+
+print("== challenges and the leaderboard")
+do
+    local saved_hg = package.loaded["gzreader_hubgames"]
+    local UIM = package.loaded["ui/uimanager"]
+    local saved_show = UIM.show
+    local shown = {}
+    UIM.show = function(_s, w) shown[#shown + 1] = w end
+    local saved_im, saved_tv = package.loaded["ui/widget/infomessage"], package.loaded["ui/widget/textviewer"]
+    package.loaded["ui/widget/infomessage"] = { new = function(_s, o) return o end }
+    package.loaded["ui/widget/textviewer"] = { new = function(_s, o) return o end }
+    local names = { [1] = "Will", [2] = "Maya", [3] = "Sam" }
+    local requests = {}
+    local answer = {}
+    local fake = {
+        name = function(id) return names[tonumber(id)] or "Someone" end,
+        namesOf = function(ids, except)
+            local l = {}
+            for _i, id in ipairs(ids or {}) do if id ~= except then l[#l + 1] = names[id] end end
+            if #l <= 1 then return l[1] or "" end
+            return table.concat(l, ", ", 1, #l - 1) .. " and " .. l[#l]
+        end,
+        whyText = function(why) return "why: " .. tostring(why) end,
+        roomStore = function(p) return B.store(p) end,
+        request = function(_p, method, path, body, cb)
+            requests[#requests + 1] = { method = method, path = path, body = body }
+            local a = answer[path] or { 200, {} }
+            cb(a[1], a[2])
+        end,
+    }
+    package.loaded["gzreader_hubgames"] = fake
+    package.loaded["gzreader_challenge"] = nil
+    local Ch = require("gzreader_challenge")
+    local saved_games = plugin.store.games
+    plugin.store.games = { enabled = true, play = {} }
+    -- what makes the puzzle: a word game needs its theme; the same spec makes the same puzzle everywhere
+    check(select(2, Ch.spec(plugin, "words", 100, 1)) == "no_theme", "a word game with no theme yet: choose one first")
+    local set = B.makeSet({ kind = "category", id = "animals" }, "Animals", {
+        { word = "OTTER", clue = "River swimmer" }, { word = "BADGER", clue = string.rep("long clue ", 30) }, { word = "HERON" }, { word = "STOAT" },
+        { word = "VOLE" }, { word = "WEASEL" }, { word = "MOLE" }, { word = "HARE" }, { word = "TOAD" } }, 100)
+    B.start(plugin, "words", set)
+    local spec = Ch.spec(plugin, "words", 100, 1)
+    check(spec.seed == "100:1" and spec.title == "Animals" and #spec.entries == 9 and #spec.entries[2].clue <= Ch.CLUE + 3 or #spec.entries[1].clue <= Ch.CLUE + 3,
+        "a word game's challenge: its words and clues (clues cut short), a seed")
+    local setup = Ch.setup("words", spec, 2)
+    check(setup.game == "words" and setup.v == Ch.V and setup.seats == 3 and setup.title == "Animals", "the hub's setup: which game, its spec, how it's made, seats for everyone asked")
+    local a1, a2 = Ch.make(9, setup), Ch.make(9, setup)
+    local P = require("gzreader_puzzles")
+    local ws1 = P.dayWords(P.forSet(plugin, a1.set))
+    local ws2 = P.dayWords(P.forSet(plugin, a2.set))
+    check(a1.set.challenge == 9 and a1.set.src.kind == "challenge" and type(ws1) == "table" and type(ws1.grid) == "string" and ws1.grid == ws2.grid,
+        "the same spec, the same word search on every Kindle")
+    local mz = Ch.make(4, Ch.setup("maze", Ch.spec(plugin, "maze", 100, 2), 1))
+    check(mz.set.maze_size.cols == Ch.MAZE.cols and mz.set.maze_size.rows == Ch.MAZE.rows, "a maze's challenge: the same size on every screen")
+    local mjs = Ch.spec(plugin, "mahjong", 100, 3)
+    local m1, m2 = Ch.make(5, Ch.setup("mahjong", mjs, 1)), Ch.make(5, Ch.setup("mahjong", mjs, 1))
+    local same = #m1.mj.tiles == #m2.mj.tiles
+    for i, t in ipairs(m1.mj.tiles) do if t.s ~= m2.mj.tiles[i].s or t.n ~= m2.mj.tiles[i].n then same = false end end
+    check(same and #m1.mj.tiles > 0 and m1.mj.plan ~= nil, "Mahjong's challenge: the same deal from the same seed")
+    check(select(2, Ch.make(1, { game = "words", spec = spec, v = Ch.V + 1 })) == "rules_newer" and select(2, Ch.make(1, { game = "bingo", spec = {} })) == "bad",
+        "made by a newer GZreader: update; not a puzzle: no")
+    -- finishing: the result kept, sent, and said
+    local game = { id = 9, setup = setup, players = { 1, 2, 3 }, invited = {}, state = "playing" }
+    local kept = Ch.mine(plugin, game)
+    check(kept and kept.kind == "words" and Ch.mine(plugin, game) == kept, "kept on this Kindle, made once")
+    answer["/api/v1/games/9/events"] = { 200, { seq = 5, state = "playing" } }
+    kept.set.began = { words = os.time() - 125 }
+    kept.set.helped = { words = true }
+    Ch.solved(plugin, kept.set, "words")
+    local req = requests[#requests]
+    check(req.path == "/api/v1/games/9/events" and req.body.kind == "result" and req.body.body.done and math.abs(req.body.body.d - 125) <= 1 and req.body.body.h == 1 and kept.sent,
+        "a challenge's puzzle finished: your time and help to the hub")
+    check(shown[#shown].text:find("You'll see who won", 1, true) ~= nil, "…and it says so")
+    -- the hub couldn't be reached: kept, and sent with the next fetch
+    local game2 = { id = 10, setup = Ch.setup("maze", Ch.spec(plugin, "maze", 100, 4), 1), players = { 1, 2 }, invited = {}, state = "playing" }
+    local k2 = Ch.mine(plugin, game2)
+    answer["/api/v1/games/10/events"] = { nil, "unreachable" }
+    Ch.finish(plugin, 10, 61, 0)
+    check(k2.result and not k2.sent and shown[#shown].text:find("1:01", 1, true) ~= nil, "not reached: kept, your time said")
+    answer["/api/v1/games/10/events"] = { 200, { seq = 2, state = "over" } }
+    answer["/api/v1/games/10"] = { 200, { me = 1, game = { id = 10, setup = game2.setup, players = { 1, 2 }, invited = {}, state = "over",
+        result = { winner = 2, ranking = { { who = 2, done = true, d = 50, h = 0, place = 1 }, { who = 1, done = true, d = 61, h = 0, place = 2 } } } } } }
+    answer["/api/v1/games/10/events?after=0"] = { 200, { events = {} } }
+    Ch.flush(plugin)
+    check(k2.sent, "sent with the next look at your games")
+    Ch.showResults(plugin, 10)
+    check(shown[#shown].text:find("1.  Maya · 0:50", 1, true) and shown[#shown].text:find("2.  You · 1:01", 1, true) and shown[#shown].text:find("Maya won.", 1, true),
+        "the results: the hub's ranking, who won (" .. tostring(shown[#shown].text) .. ")")
+    -- results so far, from the events
+    local rows, waiting = Ch.standings({ players = { 1, 2, 3 }, invited = { 4 } }, {
+        { by = 2, kind = "result", body = { done = true, d = 90, h = 1 } }, { by = 1, kind = "result", body = { done = true, d = 100, h = 0 } },
+        { by = 2, kind = "result", body = { done = true, d = 10 } } })
+    check(#rows == 2 and rows[1].who == 1 and rows[2].who == 2 and rows[2].place == 2 and table.concat(waiting, ",") == "3,4",
+        "results so far: 100 s beats 90 s with a help (120); one each; who's still to finish")
+    check(Ch.rowText({ who = 2, done = true, d = 3725, h = 2, place = 1 }, 1) == "1.  Maya · 1:02:05 · 2 helps" and Ch.rowText({ who = 1, done = false, place = 3 }, 1) == "3.  You · didn't finish",
+        "a standing in words")
+    -- in Your games: yours till your time's in; its line
+    package.loaded["gzreader_gamefriends"] = nil
+    local GF = require("gzreader_gamefriends")
+    local list = {
+        { id = 20, kind = "challenge", by = 2, players = { 2 }, invited = { 1 }, updated = 1000, state = "playing", challenge = { game = "cross", title = "Space", results = {} } },
+        { id = 21, kind = "challenge", by = 1, players = { 1, 2 }, invited = {}, updated = 1000, state = "playing", challenge = { game = "maze", title = "Maze", results = {} } },
+        { id = 22, kind = "challenge", by = 1, players = { 1, 2 }, invited = {}, updated = 1000, state = "playing", challenge = { game = "words", title = "Animals", results = { 1 } } },
+    }
+    local so = GF.sort(list, 1)
+    check(#so.invites == 1 and so.invites[1].id == 20 and #so.yours == 1 and so.yours[1].id == 21 and #so.theirs == 1 and so.theirs[1].id == 22,
+        "challenges: asked to one (an invite), yours to play, one waiting on the others")
+    check(GF.gameLine(so.yours[1], 1, 1000) == "Maze challenge: Maze with Maya · your go · just now"
+        and GF.gameLine(so.theirs[1], 1, 1000) == "Word search challenge: Animals with Maya · 1 of 2 finished · just now", "a challenge's line: " .. GF.gameLine(so.theirs[1], 1, 1000))
+    local GSc = require("gzreader_gameboardscreen")
+    check(GSc.HUB_GAMES.challenge and GSc.HUB_GAMES.challenge.room == "gzreader_challenge" and Ch.new({ id = 3, setup = { v = Ch.V } }, 1).id == 3
+        and select(2, Ch.new({ id = 3, setup = { v = Ch.V + 1 } }, 1)) == "rules_newer", "opened like a game with friends")
+    -- the totals a check-in sends
+    local Sync = require("gzreader_hubsync")
+    plugin.store.games = { enabled = true, play = {}, unlocked = { first = 1, ten = 2 } }
+    local now5 = os.time({ year = 2026, month = 12, day = 3, hour = 15 })  -- a Thursday
+    B.record(plugin, { kind = "words", began = now5 - 86400 - 200 }, now5 - 86400 * 1)
+    B.record(plugin, { kind = "words", began = now5 - 300 }, now5)
+    B.record(plugin, { kind = "maze" }, now5 - 86400 * 10)
+    local gs = Sync.gameStats(plugin, now5)
+    check(Sync.weekOf(now5) == "2026-11-30" and gs.words.played == 2 and gs.words.wk == 2 and gs.words.mo == 2 and gs.words.best == 200 and gs.words.week == "2026-11-30"
+        and gs.maze.wk == 0 and gs.maze.mo == 0 and gs.maze.played == 1, "each game: all told, this week's, this month's, the best time (" .. tostring(gs.words.best) .. ")")
+    check(gs.all.played == 3 and gs.all.wk == 2 and gs.all.run == 2 and gs.all.trophies >= 2 and gs.all.hide == nil, "all games: the same, days running, trophies")
+    B.store(plugin).leaderboard_off = true
+    check(Sync.gameStats(plugin, now5).all.hide == 1, "Show me on the hub's leaderboard off: it says so, and the hub leaves you off")
+    -- the leaderboard page's rows
+    local LB = require("gzreader_leaderboard")
+    local secs = LB.sections({ people = { { id = 1, name = "Will" }, { id = 2, name = "Maya" } }, total = { { id = 2, n = 6 }, { id = 1, n = 6 } },
+        challenges = { { id = 1, n = 1 } }, running = {}, games = { words = { { id = 1, n = 3, best = 95 } } } }, nil, 1)
+    check(#secs == 3 and secs[1].rows[1].name == "Maya" and secs[1].rows[2].place == 1 and secs[1].rows[2].me and #secs[3].rows == 0,
+        "the leaderboard: finished (a tie shares the place), challenges won, days running; you marked")
+    local one = LB.sections({ people = { { id = 1, name = "Will" } }, games = { words = { { id = 1, n = 3, best = 95 } } } }, "words", 1)
+    check(#one == 1 and one[1].rows[1].extra == "best 1:35" and one[1].title == "Word search: finished", "one game's: its count and best time")
+    plugin.store.games = saved_games
+    UIM.show = saved_show
+    package.loaded["ui/widget/infomessage"], package.loaded["ui/widget/textviewer"] = saved_im, saved_tv
+    package.loaded["gzreader_hubgames"] = saved_hg
+    package.loaded["gzreader_gamefriends"] = nil
+    package.loaded["gzreader_challenge"] = nil
 end
 
 print("== discs, a row at a time")

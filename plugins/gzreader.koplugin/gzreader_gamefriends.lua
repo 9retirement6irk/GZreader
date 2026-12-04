@@ -80,11 +80,16 @@ function Friends.sort(games, me, kind)
             local item = { id = tonumber(g.id), kind = g.kind, by = tonumber(g.by), players = g.players or {}, invited = g.invited or {},
                 turn = tonumber(g.turn), updated = tonumber(g.updated) or 0, state = g.state,
                 glance = type(g.glance) == "table" and g.glance or nil, pace = tonumber(g.pace), late = g.late == true,
-                result = type(g.result) == "table" and g.result or nil }
+                result = type(g.result) == "table" and g.result or nil,
+                challenge = type(g.challenge) == "table" and g.challenge or nil }
             if g.state == "over" then
                 if mine then out.done[#out.done + 1] = item end
             elseif asked and not mine then
                 out.invites[#out.invites + 1] = item
+            elseif mine and item.challenge then
+                -- (a challenge: yours to play till your time's in, then it waits on the others)
+                if has(item.challenge.results, me) then out.theirs[#out.theirs + 1] = item else out.yours[#out.yours + 1] = item end
+                if item.by == me and #item.invited > 0 then out.sent[#out.sent + 1] = item end
             elseif mine then
                 -- (yours to play once someone's there: nobody's joined yet, it waits on them)
                 local alone = #item.players < 2
@@ -175,6 +180,17 @@ function Friends.gameLine(g, me, now)
     local Sc = Screen()
     local others = HG().namesOf(g.players, me)
     local name = Sc.gameName(g.kind)
+    if g.challenge then
+        -- "Crossword challenge: Animals with Mara · 1 of 2 finished · 2 h ago"
+        local c = g.challenge
+        local parts = { T(_("%1 challenge: %2"), Sc.gameName(c.game), tostring(c.title or "")) .. (others ~= "" and (" " .. T(_("with %1"), others)) or "") }
+        local done = #(type(c.results) == "table" and c.results or {})
+        if g.state == "over" then parts[#parts + 1] = _("finished")
+        elseif has(c.results, me) then parts[#parts + 1] = T(_("%1 of %2 finished"), done, #g.players + #g.invited)
+        else parts[#parts + 1] = _("your go") end
+        parts[#parts + 1] = Friends.ago(g.updated, now)
+        return table.concat(parts, " · ")
+    end
     local who
     if g.state == "over" then who = others ~= "" and T(_("with %1"), others) or ""
     elseif #g.invited > 0 and g.by == me then
@@ -226,6 +242,8 @@ function Friends.fetch(plugin, kind, cb)
                 local st = plugin.store.hub
                 if type(st) == "table" then st.games = { your_turn = #all.yours, invites = #all.invites } end
                 Friends.note(plugin, nil, Friends.most(all, rows))
+                -- (a challenge's time kept while the hub couldn't be reached: sent now)
+                pcall(function() require("gzreader_challenge").flush(plugin) end)
                 cb(sorted, rows, me)
             end)
         end)
@@ -247,7 +265,9 @@ function Friends.answer(plugin, g, after)
     local ButtonDialog = require("ui/widget/buttondialog")
     local d
     d = ButtonDialog:new{
-        title = T(_("%1 invites you to %2"), HG().name(g.by), Screen().gameName(g.kind))
+        title = (g.challenge and T(_("%1 challenges you: %2 (%3)\nThe same puzzle for each of you. Fastest wins."), HG().name(g.by),
+                Screen().gameName(g.challenge.game), tostring(g.challenge.title or ""))
+            or T(_("%1 invites you to %2"), HG().name(g.by), Screen().gameName(g.kind)))
             .. (#g.players + #g.invited > 2 and ("\n" .. T(_("with %1"), HG().namesOf(g.players, g.by))) or ""),
         title_align = "center",
         buttons = {

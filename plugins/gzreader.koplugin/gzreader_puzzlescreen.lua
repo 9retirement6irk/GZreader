@@ -567,6 +567,9 @@ local function pageClass()
             info = { done = Pz.scrambleDone(sc), at = sc.at, of = #sc.words, right = right }
         else
             local cols, rows = Screen_.mazeSize(room_w, room_h, S(self.touch and 40 or 30))
+            -- (a challenge's maze is the same size on every screen: gzreader_challenge.lua)
+            local fixed = self.set and type(self.set.maze_size) == "table" and self.set.maze_size
+            if fixed then cols, rows = fixed.cols, fixed.rows end
             local cell = math.floor(math.min(room_w / cols, room_h / rows))
             self.board = { x = math.floor((W - cell * cols) / 2), y = y, w = cell * cols, h = cell * rows, cell = cell, n = cols, rows = rows }
             self.mz, self.at, self.seen = Pz.dayMaze(self.pz, cols, rows)
@@ -856,6 +859,11 @@ local function pageClass()
             -- (into the game board's history; an achievement unlocked is shown)
             local ok, new = pcall(function() return require("gzreader_gameboard").solved(self.pz, self.kind) end)
             if ok and type(new) == "table" and #new > 0 then Screen_.unlocked(new) end
+            -- (a challenge's: your time to the hub: gzreader_challenge.lua)
+            if self.set and self.set.challenge then
+                local cok, err = pcall(function() require("gzreader_challenge").solved(self.plugin, self.set, self.kind) end)
+                if not cok then Log.warn("challenge: the result couldn't be kept:", tostring(err)) end
+            end
             local Board = package.loaded["gzreader_gameboardscreen"]
             if Board and Board.instance and not Board.instance.closed then pcall(function() Board.instance:rebuild() end) end
         end

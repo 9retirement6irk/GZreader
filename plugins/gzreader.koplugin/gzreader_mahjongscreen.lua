@@ -278,13 +278,31 @@ local function pageClass()
         end
         self.widgets = {}
         self:relayout()
-        local g = select(2, M().state(self.plugin))
+        local g = select(2, self:state())
         self.note = M().begun(g) and "" or (self.touch and _("Tap a free tile, then the one that matches it.")
             or _("Choose a free tile and press, then the one that matches it."))
     end
 
+    --- The kept game and its game: the board's own, or a challenge's (self.challenge: gzreader_challenge.lua).
+    function Page:state()
+        if self.challenge then return self.challenge, self.challenge.game end
+        return M().state(self.plugin)
+    end
+
+    --- Take a pair: the board's game (Mahjong.play) or a challenge's (its time to the hub once it's clear).
+    function Page:take(a, b)
+        if not self.challenge then return M().play(self.plugin, a, b) end
+        local g = self.challenge.game
+        g.began = g.began or os.time()
+        local ok, why = M().take(g, a, b)
+        if not ok then return nil, why end
+        if self.plugin.saveSoon then self.plugin:saveSoon() else self.plugin:save() end
+        if g.over then pcall(function() require("gzreader_challenge").mahjongDone(self.plugin, self.challenge.id, g) end) end
+        return { over = g.over }
+    end
+
     function Page:relayout()
-        local g = select(2, M().state(self.plugin))
+        local g = select(2, self:state())
         self.L = Screen_.layout(self.dimen.w, self.dimen.h, S, self.keys, M().layout(g.layout))
         self.selected, self.hinted = nil, nil
         self.focus = nil
@@ -318,11 +336,11 @@ local function pageClass()
     function Page:focused()
         local f = self.focus
         if f and f.tile then
-            local g = select(2, M().state(self.plugin))
+            local g = select(2, self:state())
             if not M().free(g.tiles, f.tile) then f = nil end
         end
         if not f then
-            local g = select(2, M().state(self.plugin))
+            local g = select(2, self:state())
             local free = M().freeTiles(g.tiles)
             f = free[1] and { tile = free[1] } or { button = "new" }
             self.focus = f
@@ -334,7 +352,7 @@ local function pageClass()
         self.dimen.x, self.dimen.y = x, y
         self:freeWidgets()
         local Mj = M()
-        local m, g = Mj.state(self.plugin)
+        local m, g = self:state()
         local L = self.L
         local W = self.dimen.w
         bb:paintRect(x, y, W, self.dimen.h, white)
@@ -343,7 +361,9 @@ local function pageClass()
         local title = self:text(_("MAHJONG"), Font:getFace("smallinfofontbold", 16), W - S(80), white)
         title:paintTo(bb, x + L.margin, y + math.floor((L.banner_h - title:getSize().h) / 2))
         local left = Mj.left(g.tiles)
-        local sub = self:text(T(_("%1 · %2 tiles left · cleared %3"), Mj.layoutName(g.layout), left, m.wins or 0),
+        local said = self.challenge and T(_("Challenge · %1 · %2 tiles left"), Mj.layoutName(g.layout), left)
+            or T(_("%1 · %2 tiles left · cleared %3"), Mj.layoutName(g.layout), left, m.wins or 0)
+        local sub = self:text(said,
             Font:getFace("smallinfofont", 12), W - S(120) - title:getSize().w, white)
         sub:paintTo(bb, x + L.margin + title:getSize().w + S(14), y + math.floor((L.banner_h - sub:getSize().h) / 2))
         if self.touch then
@@ -423,7 +443,7 @@ local function pageClass()
     --- A tile picked (tapped, or Press on it).
     function Page:pick(i)
         local Mj = M()
-        local g = select(2, Mj.state(self.plugin))
+        local g = select(2, self:state())
         if g.over then
             self.note = _("The table is clear. New game deals another.")
             return self:redraw()
@@ -444,7 +464,7 @@ local function pageClass()
             return self:redraw()
         end
         local a = self.selected
-        local out, why = Mj.play(self.plugin, a, i)
+        local out, why = self:take(a, i)
         if not out then
             if why == "different" then
                 -- (the new one picked instead)
@@ -458,7 +478,7 @@ local function pageClass()
         end
         self.selected = nil
         if out.over then
-            self.note = _("The table is clear. Well done!")
+            self.note = self.challenge and _("The table is clear! Your time goes to the hub.") or _("The table is clear. Well done!")
         elseif Mj.stuck(g) then
             self.note = Mj.clearable(g.tiles) and _("No pairs to take. Shuffle mixes up the tiles left.")
                 or _("No pairs to take, and the tiles left can't all come off now. Undo, or New game.")
@@ -471,10 +491,17 @@ local function pageClass()
     end
 
     function Page:hint()
-        local a, b = M().giveHint(self.plugin)
+        local a, b
+        if self.challenge then
+            local g = self.challenge.game
+            a, b = M().hint(g.tiles, nil, g.plan)
+            if a then g.hints = (g.hints or 0) + 1 end
+        else
+            a, b = M().giveHint(self.plugin)
+        end
         self.selected = nil
         if not a then
-            local g = select(2, M().state(self.plugin))
+            local g = select(2, self:state())
             self.note = g.over and _("The table is clear.") or _("No pairs to take. Shuffle mixes up the tiles left.")
         else
             self.hinted = { a, b }
@@ -485,7 +512,7 @@ local function pageClass()
     end
 
     function Page:undo()
-        local g = select(2, M().state(self.plugin))
+        local g = select(2, self:state())
         self.selected, self.hinted = nil, nil
         if M().undo(g) then
             -- (a board cleared stays counted once: m.recorded isn't undone)
@@ -498,7 +525,7 @@ local function pageClass()
     end
 
     function Page:shuffle()
-        local g = select(2, M().state(self.plugin))
+        local g = select(2, self:state())
         self.selected, self.hinted = nil, nil
         if g.over then self.note = _("The table is clear.")
         elseif M().shuffle(g) then
@@ -511,8 +538,12 @@ local function pageClass()
     end
 
     function Page:newGame(asked)
+        if self.challenge then
+            self.note = _("This is a challenge: everyone plays this same table. Close it to stop; Undo and Shuffle help.")
+            return self:redraw()
+        end
         if not asked then
-            local g = select(2, M().state(self.plugin))
+            local g = select(2, self:state())
             if M().begun(g) and not g.over then
                 local ButtonDialog = require("ui/widget/buttondialog")
                 local dialog
@@ -526,7 +557,7 @@ local function pageClass()
         end
         M().deal(self.plugin)
         self:relayout()
-        local g = select(2, M().state(self.plugin))
+        local g = select(2, self:state())
         self.note = T(_("A new game: %1."), M().layoutName(g.layout))
         return self:redraw(true)
     end
@@ -552,7 +583,7 @@ local function pageClass()
         for id, b in pairs(self.L.buttons) do
             if px >= b.x and px < b.x + b.w and py >= b.y and py < b.y + b.h then return self:button(id) end
         end
-        local g = select(2, M().state(self.plugin))
+        local g = select(2, self:state())
         local i = Screen_.tileUnder(self.L, g.tiles, px, py)
         if i then return self:pick(i) end
         return true
@@ -560,7 +591,7 @@ local function pageClass()
 
     function Page:onMjMove(side)
         local f = self:focused()
-        local g = select(2, M().state(self.plugin))
+        local g = select(2, self:state())
         local order = self.L.order
         if f.button then
             local k = 1
@@ -608,7 +639,7 @@ end
 --- Open the mahjong table. opts.on_close: called when it closes (the game board draws itself again).
 function Screen_.show(plugin, opts)
     if Screen_.instance and not Screen_.instance.closed then return Screen_.instance end
-    local self = pageClass():new{ plugin = plugin, on_close = opts and opts.on_close }
+    local self = pageClass():new{ plugin = plugin, on_close = opts and opts.on_close, challenge = opts and opts.challenge }
     Screen_.instance = self
     UIManager:show(self, "full")
     require("gzreader_log").info("game board: mahjong opened")

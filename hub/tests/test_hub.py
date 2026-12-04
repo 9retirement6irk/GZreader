@@ -1641,7 +1641,7 @@ class GameServer(HubCase):
         csrf = self.web.csrf()
         status, text, _h = self.web.post("/games/settings", {"csrf": csrf, "on_bingo": "1", "on_mancala": "1", "bingo_every": "12", "pace": "3"})
         self.assertEqual(status, 200)
-        self.assertEqual(self.hub.games.household(), {"off": ["wordtiles", "mosaic"], "bingo_every": 12, "pace": 3})
+        self.assertEqual(self.hub.games.household(), {"off": ["wordtiles", "mosaic", "challenge"], "bingo_every": 12, "pace": 3})
         self.assertEqual(self.call("maya", "/api/v1/games", {"kind": "wordtiles", "setup": {"rules": 1}}), (409, {"error": "kind_off"}))
         room = self.call("maya", "/api/v1/games", {"kind": "bingo", "open": True, "setup": {"rules": 1, "deck": {"size": 75}, "every": 8}})[1]["game"]
         self.assertEqual(self.hub.games.game(room["id"])["setup"]["every"], 12)
@@ -1650,7 +1650,8 @@ class GameServer(HubCase):
         # a member can't change them; nonsense is ignored
         member = self.maya_web()
         self.assertNotEqual(member.post("/games/settings", {"csrf": member.csrf(), "on_bingo": "1"})[0], 200)
-        self.web.post("/games/settings", {"csrf": csrf, "on_bingo": "1", "on_mancala": "1", "on_wordtiles": "1", "on_mosaic": "1", "bingo_every": "1", "pace": "x"})
+        self.web.post("/games/settings", {"csrf": csrf, "on_bingo": "1", "on_mancala": "1", "on_wordtiles": "1", "on_mosaic": "1", "on_challenge": "1",
+                                          "bingo_every": "1", "pace": "x"})
         self.assertEqual(self.hub.games.household(), {"off": [], "bingo_every": None, "pace": None})
 
     def test_totals_at_check_in(self):
@@ -1668,8 +1669,10 @@ class GameServer(HubCase):
         text = self.web.get("/games")[1]
         self.assertIn('<a class="tab" href="/games" title="Games">', self.web.get("/")[1])
         self.assertIn('<a class="tab on" href="/games" title="Games">', text)
-        self.assertIn("<td>will</td><td>Mancala</td>", text)
-        self.assertIn("played 7", text)
+        # (the Games page's leaderboard: all time, Mancala's top three)
+        self.assertIn("Leaderboard</h2>", text)
+        self.assertIn("<h4>Mancala</h4>", text)
+        self.assertRegex(text, r"<h3>All time</h3>.*<h4>Mancala</h4><ol class=\"board\"><li class=\"me\"><span class=\"place\">1</span>will<b>7</b></li><li><span class=\"place\">2</span>Maya<b>2</b>")
 
     def guest(self, who, name, path, data=None):
         """A request from `who`'s device, played by their guest `name`."""
@@ -1773,7 +1776,7 @@ class GameServer(HubCase):
         self.assertEqual((got["state"], got["turn"], got["result"]), ("over", None, {"scores": [120, 98], "winner": will}))
         self.assertEqual(self.call("maya", path + "/events", {"kind": "chat", "body": {}}), (409, {"error": "over"}))
         self.assertEqual(self.call("will", "/api/v1/checkin", {})[1]["games"]["your_turn"], 0)
-        self.assertIn("<b>Words</b>", self.web.get("/games")[1])  # (a kind GZreader doesn't name: its own, capitalised)
+        self.assertIn("<b>Word search</b>", self.web.get("/games")[1])  # (a one-player game's name, as challenges and the leaderboard show it)
         text = "\n".join(self.log)
         for secret in ("HELLO", "your go"):
             self.assertNotIn(secret, text)
@@ -2071,6 +2074,96 @@ class GameServer(HubCase):
         self.assertEqual(sorted(hands[str(will)]), sorted(mine["items"][2:] + played["items"]))
         self.assertEqual(sorted(hands[str(maya)]), sorted(maya_draw["items"][2:] + swapped["items"]))
         self.assertEqual(self.call("maya", path + "/events?after=999")[1]["hands"], hands)
+
+    def test_challenges(self):
+        """The same puzzle for everyone asked: a result each (once), and the hub ranks them when everyone's done."""
+        will, maya, sam = self.ids["will"], self.ids["maya"], self.ids["sam"]
+        spec = {"seed": "abc", "title": "Animals", "entries": [{"word": "OTTER", "clue": "River swimmer"}]}
+        status, data = self.call("will", "/api/v1/games", {"kind": "challenge", "invite": [maya, sam],
+                                                           "setup": {"game": "words", "title": "Animals", "spec": spec, "v": 1, "seats": 3}})
+        self.assertEqual(status, 200)
+        game = data["game"]
+        path = "/api/v1/games/%d" % game["id"]
+        # on the lists: which game, and who's done
+        listed = next(g for g in self.call("maya", "/api/v1/games")[1]["games"] if g["id"] == game["id"])
+        self.assertEqual(listed["challenge"], {"game": "words", "title": "Animals", "results": []})
+        self.assertNotIn("setup", listed)
+        self.assertEqual(self.call("maya", path)[1]["game"]["setup"]["spec"], spec)
+        self.call("maya", path + "/join", {"join": True})
+        self.call("sam", path + "/join", {"join": True})
+        # a result each: will finishes in 300 s with one help (330), maya in 320 s (320); a second is refused
+        got = self.call("will", path + "/events", {"kind": "result", "body": {"done": True, "d": 300, "h": 1}})
+        self.assertEqual((got[0], got[1]["state"]), (200, "playing"))
+        self.assertEqual(self.call("will", path + "/events", {"kind": "result", "body": {"done": True, "d": 1}}), (409, {"error": "done_already"}))
+        self.call("maya", path + "/events", {"kind": "result", "body": {"done": True, "d": 320, "h": 0}})
+        self.assertEqual(self.call("sam", path + "/events", {"kind": "settled", "body": {}}), (400, {"error": "bad_kind"}))
+        status, got = self.call("sam", path + "/events", {"kind": "result", "body": {"done": False}})
+        self.assertEqual((status, got["state"]), (200, "over"))
+        result = got["result"]
+        self.assertEqual(result["winner"], maya)
+        self.assertEqual([(r["who"], r["place"], r["done"]) for r in result["ranking"]], [(maya, 1, True), (will, 2, True), (sam, 3, False)])
+        events = self.call("will", path + "/events?after=0")[1]["events"]
+        self.assertEqual(events[-1]["kind"], "settled")
+        # the same time and help: no single winner
+        g2 = self.call("will", "/api/v1/games", {"kind": "challenge", "invite": [maya], "setup": {"game": "maze", "spec": {"seed": "x"}, "seats": 2}})[1]["game"]
+        p2 = "/api/v1/games/%d" % g2["id"]
+        self.call("maya", p2 + "/join", {"join": True})
+        self.call("will", p2 + "/events", {"kind": "result", "body": {"done": True, "d": 100, "h": 0}})
+        got = self.call("maya", p2 + "/events", {"kind": "result", "body": {"done": True, "d": 100, "h": 0}})[1]
+        self.assertEqual((got["result"]["winner"], [r["place"] for r in got["result"]["ranking"]]), (0, [1, 1]))
+        # asked but not answered: it waits; saying no ends it
+        g3 = self.call("will", "/api/v1/games", {"kind": "challenge", "invite": [sam], "setup": {"game": "mahjong", "spec": {"seed": "y"}, "seats": 2}})[1]["game"]
+        p3 = "/api/v1/games/%d" % g3["id"]
+        self.assertEqual(self.call("will", p3 + "/events", {"kind": "result", "body": {"done": True, "d": 50}})[1]["state"], "playing")
+        self.call("sam", p3 + "/decline", {"no": True})
+        over = self.call("will", p3)[1]["game"]
+        self.assertEqual((over["state"], over["result"]["winner"]), ("over", 0))
+        # a week on, one nobody finished ends with what there is
+        g4 = self.call("will", "/api/v1/games", {"kind": "challenge", "invite": [maya], "setup": {"game": "cross", "spec": {"seed": "z"}, "seats": 2}})[1]["game"]
+        self.hub.db.run("UPDATE games SET created_at = created_at - ? WHERE id = ?", (8 * 86400, g4["id"]))
+        listed = next(g for g in self.call("will", "/api/v1/games")[1]["games"] if g["id"] == g4["id"])
+        self.assertEqual((listed["state"], listed["result"]["winner"], listed["result"]["ranking"]), ("over", 0, []))
+        # a household can turn challenges off
+        self.web.post("/games/settings", {"csrf": self.web.csrf(), "on_bingo": "1", "on_mancala": "1", "on_wordtiles": "1", "on_mosaic": "1"})
+        self.assertEqual(self.call("will", "/api/v1/games", {"kind": "challenge", "invite": [maya], "setup": {"game": "maze", "seats": 2}}), (409, {"error": "kind_off"}))
+
+    def test_leaderboard(self):
+        """Who's finished the most this week, this month and all told; challenges won; days running; not those who said no."""
+        will, maya, sam = self.ids["will"], self.ids["maya"], self.ids["sam"]
+        g = self.hub.games
+        now = time.time()
+        week, month = g.week_of(now), time.strftime("%Y-%m", time.localtime(now))
+        self.call("will", "/api/v1/checkin", {"game_stats": {
+            "words": {"played": 40, "week": week, "wk": 3, "month": month, "mo": 9, "best": 95},
+            "all": {"played": 60, "week": week, "wk": 5, "month": month, "mo": 12, "run": 4, "best_run": 9}}})
+        self.call("maya", "/api/v1/checkin", {"game_stats": {
+            "words": {"played": 10, "week": week, "wk": 6, "month": month, "mo": 6, "best": 80},
+            "all": {"played": 10, "week": week, "wk": 6, "month": month, "mo": 6, "run": 2}}})
+        # sam's numbers are an old week's, and he'd rather not be on it at all
+        self.call("sam", "/api/v1/checkin", {"game_stats": {"words": {"played": 99, "week": "2020-01-06", "wk": 50}, "all": {"played": 99, "hide": 1}}})
+        status, b = self.call("will", "/api/v1/leaderboard?period=week")
+        self.assertEqual((status, b["period"], b["me"]), (200, "week", will))
+        self.assertEqual(b["total"], [{"id": maya, "n": 6}, {"id": will, "n": 5}])
+        self.assertEqual(b["games"]["words"], [{"id": maya, "n": 6, "best": 80}, {"id": will, "n": 3, "best": 95}])
+        self.assertEqual(b["running"], [{"id": will, "n": 4, "best": 9}, {"id": maya, "n": 2, "best": None}])
+        self.assertEqual(sorted(p["name"] for p in b["people"]), ["Maya", "will"])
+        b = self.call("maya", "/api/v1/leaderboard?period=all")[1]
+        self.assertEqual(b["total"], [{"id": will, "n": 60}, {"id": maya, "n": 10}])
+        self.assertEqual(self.call("maya", "/api/v1/leaderboard?period=nonsense")[1]["period"], "week")
+        # a challenge won counts
+        c = self.call("will", "/api/v1/games", {"kind": "challenge", "invite": [maya], "setup": {"game": "maze", "spec": {"seed": "q"}, "seats": 2}})[1]["game"]
+        path = "/api/v1/games/%d" % c["id"]
+        self.call("maya", path + "/join", {"join": True})
+        self.call("will", path + "/events", {"kind": "result", "body": {"done": True, "d": 60}})
+        self.call("maya", path + "/events", {"kind": "result", "body": {"done": True, "d": 90}})
+        for period in ("week", "month", "all"):
+            self.assertEqual(self.call("sam", "/api/v1/leaderboard?period=" + period)[1]["challenges"], [{"id": will, "n": 1}], period)
+        self.assertEqual(Client(self.port).request("GET", "/api/v1/leaderboard")[0], 401)
+        # on the Games page: this week and all time
+        text = html.unescape(self.web.get("/games")[1])
+        self.assertIn("<h3>This week</h3>", text)
+        self.assertRegex(text, r"<h3>This week</h3>.*<h4>Finished</h4><ol class=\"board\"><li><span class=\"place\">1</span>Maya<b>6</b>")
+        self.assertNotIn("Sam<b>", text)
 
     def test_gone_with_the_person(self):
         will, maya = self.ids["will"], self.ids["maya"]
