@@ -65,5 +65,38 @@ with tempfile.TemporaryDirectory() as tmp:
           and os.path.exists(os.path.join(ko, "plugins/zenos.koplugin/modules/global/patches/menu_font.lua")),
           "…and leaves the files beside them")
 
+# downloads of their own (the owner, 2026-12-04: smaller updates) and the Chinese keyboards
+out = subprocess.run(["bash", "-c", '. "$0"; echo "$GZ_DOWNLOADED"; echo "$GZ_NO_KEYBOARDS"', COMMON], capture_output=True, text=True)
+lines = out.stdout.splitlines()
+downloaded, keyboards = lines[0].split(), lines[1].split()
+check(len(downloaded) == 4 and len(keyboards) == 4 and all(os.path.isfile(os.path.join(REPO, f)) for f in downloaded + keyboards),
+      "the game word lists, the colour emoji font and the Chinese keyboards are listed, and in the repo")
+with tempfile.TemporaryDirectory() as tmp:
+    ko = os.path.join(tmp, "koreader")
+    keep = ["plugins/gzreader.koplugin/data/games/NOTICE.md", "plugins/gzreader.koplugin/fonts/OpenMoji-black-glyf.ttf",
+            "frontend/ui/data/keyboardlayouts/en_keyboard.lua", "frontend/ui/data/keyboardlayouts/ja_keyboard.lua"]
+    for f in downloaded + keyboards + keep:
+        p = os.path.join(ko, f)
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        open(p, "w").close()
+    os.makedirs(os.path.join(ko, "l10n"))
+    r = subprocess.run(["bash", "-c", 'set -e; . "$0"; gz_trim "$1"', COMMON, ko], capture_output=True, text=True)
+    left = [f for f in downloaded + keyboards if os.path.exists(os.path.join(ko, f))]
+    check(r.returncode == 0 and not left and all(os.path.exists(os.path.join(ko, f)) for f in keep),
+          "gz_trim takes them out of every package, and leaves the black emoji font, the notice and the other keyboards %s" % (left or ""))
+upd = open(os.path.join(REPO, "plugins", "gzreader.koplugin", "gzreader_update.lua")).read()
+block = upd[upd.index("Update.NOT_PACKAGED = {"):upd.index("}", upd.index("Update.NOT_PACKAGED = {"))]
+check(sorted(re.findall(r'\["([^"]+)"\] = true', block)) == sorted(downloaded + keyboards),
+      "a source code zip update leaves out the same files (Update.NOT_PACKAGED)")
+vk = open(os.path.join(REPO, "frontend", "ui", "widget", "virtualkeyboard.lua")).read()
+zh = [f for f in keyboards if f.endswith("_keyboard.lua")]
+check("VirtualKeyboard.dropMissingLayouts()" in vk and all(('= "%s"' % os.path.basename(f)[:-4]) in vk for f in zh),
+      "the keyboard list drops a layout whose file isn't there (zh, zh_CN fall back to English)")
+for f in zh:
+    src = open(os.path.join(REPO, f)).read()
+    check(any(os.path.basename(d) in src for d in keyboards if d.endswith("_data.lua")), "%s's data file is left out with it" % os.path.basename(f))
+r = subprocess.run([sys.executable, "-I", os.path.join(REPO, "tools", "gzreader", "make_site_assets.py"), "--check"], capture_output=True, text=True)
+check(r.returncode == 0, "GZreader's site has them, up to date (docs/games, docs/fonts: make_site_assets.py) %s" % r.stdout.strip())
+
 print("package trim: %d passed, %d failed" % (passed, failed))
 sys.exit(1 if failed else 0)

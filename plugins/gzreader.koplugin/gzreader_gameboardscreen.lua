@@ -341,8 +341,9 @@ function Screen_.chooseTheme(plugin, kind, after)
     end
     local function dictionary()
         list(_("Words from the dictionary"), {
-            { text = _("Everyday words"), callback = function() put(B.dictionarySet("easy")) end },
-            { text = _("Harder words"), callback = function() put(B.dictionarySet("hard")) end },
+            -- (its word lists aren't in GZreader's packages: downloaded the first time)
+            { text = _("Everyday words"), callback = function() require("gzreader_assets").ensure("game-words", function() put(B.dictionarySet("easy")) end) end },
+            { text = _("Harder words"), callback = function() require("gzreader_assets").ensure("game-words", function() put(B.dictionarySet("hard")) end) end },
         })
     end
     local function flashcards()

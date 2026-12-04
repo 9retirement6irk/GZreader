@@ -10591,40 +10591,13 @@ check(rf(KO .. "/plugins/gzreader.koplugin/main.lua") == "new main" and Update.c
 check(rf(KO .. "/settings/settings.reader.lua") == "mine" and rf(KO .. "/plugins/notaplugin/x.lua") == nil, "settings never touched; unexpected paths ignored")
 local leftovers = io.popen("ls -a '" .. KO .. "' '" .. KO .. "/plugins' | grep -c 'gz-old\\|gzreader-update'"):read("*a")
 check(tonumber(leftovers) == 0, "no backup or staging folders left behind")
--- the colour emoji font (2.8 MB) only where there's a colour screen
+-- the colour emoji font and the games' word lists aren't in the packages (downloads of their own,
+-- gzreader_assets.lua): a source code zip leaves them out too, and the Chinese keyboards
 do
-    local real_colour = Update.colourScreen
-    local fonts = "plugins/gzreader.koplugin/fonts/"
-    local colour_font, black_font = fonts .. "OpenMoji-color-glyf_colr_0.ttf", fonts .. "OpenMoji-black-glyf.ttf"
-    local function emojiPkg()
-        return { ["koreader/frontend/new.lua"] = "new", ["koreader/plugins/gzreader.koplugin/main.lua"] = "new main",
-            ["koreader/gzreader-version"] = "1.1.0\n", ["koreader/" .. colour_font] = "COLR", ["koreader/" .. black_font] = "black" }
-    end
-    Update.colourScreen = function() return false end
-    PKG = emojiPkg()
-    local g_ok, g_err = Update.apply("pkg.zip")
-    check(g_ok and rf(KO .. "/" .. black_font) == "black" and rf(KO .. "/" .. colour_font) == nil
-        and rf(KO .. "/plugins/gzreader.koplugin/main.lua") == "new main",
-        "a grey screen: an update leaves the colour emoji font out, the black one in " .. tostring(g_err))
-    Update.colourScreen = function() return true end
-    PKG = emojiPkg()
-    check(Update.apply("pkg.zip") and rf(KO .. "/" .. colour_font) == "COLR" and rf(KO .. "/" .. black_font) == "black",
-        "a colour screen: both emoji fonts")
-    Update.colourScreen = function() return false end
-    PKG = emojiPkg()
-    check(Update.apply("pkg.zip") and rf(KO .. "/" .. colour_font) == nil and rf(KO .. "/" .. black_font) == "black",
-        "…and on a grey screen one already there goes, with the plugin folder it was in")
-    Update.colourScreen = real_colour
-    local real_device = package.loaded["device"]
-    package.loaded["device"] = { hasColorScreen = function() return false end }
-    local said_grey = Update.colourScreen()
-    package.loaded["device"] = { hasColorScreen = function() return true end }
-    local said_colour = Update.colourScreen()
-    package.loaded["device"] = {}
-    local said_unsure = Update.colourScreen()
-    package.loaded["device"] = real_device
-    check(said_grey == false and said_colour == true and said_unsure == true,
-        "Update.colourScreen: the device's hasColorScreen; unsure is colour (the update whole)")
+    check(Update.NOT_PACKAGED["plugins/gzreader.koplugin/fonts/OpenMoji-color-glyf_colr_0.ttf"]
+        and Update.NOT_PACKAGED["plugins/gzreader.koplugin/data/games/words_en.txt"]
+        and Update.NOT_PACKAGED["frontend/ui/data/keyboardlayouts/zh_pinyin_data.lua"],
+        "the updater knows what the packages leave out (a source code zip leaves it out too)")
 end
 PKG = { ["koreader/frontend/x.lua"] = "bad" }
 local bad_ok = Update.apply("pkg.zip")
@@ -27764,6 +27737,167 @@ print("The English dictionary, a download of its own (gzreader_dictionary.lua)")
     package.preload["ffi/archiver"], package.loaded["ffi/archiver"] = keep_pre, keep_loaded
     Dict.DATA = nil
     Dict.hooked = nil
+end)()
+
+print("Downloads of their own: the games' word lists, colour emoji (gzreader_assets.lua)")
+;(function()
+    local Assets = require("gzreader_assets")
+    local Update = require("gzreader_update")
+    local UIManager = require("ui/uimanager")
+    local S = require("gzreader_spake")
+    local lfs = require("libs/libkoreader-lfs")
+    local function wf(p, c) local f = io.open(p, "wb"); f:write(c); f:close() end
+    local function isFile(p) return lfs.attributes(p, "mode") == "file" end
+    local ROOT = WORK .. "/assets"
+    os.execute("rm -rf '" .. ROOT .. "' && mkdir -p '" .. ROOT .. "'")
+    Assets.BASE = ROOT .. "/data/gzreader-assets"
+    local ZIP
+    local keep_pre, keep_loaded = package.preload["ffi/archiver"], package.loaded["ffi/archiver"]
+    package.loaded["ffi/archiver"] = nil
+    package.preload["ffi/archiver"] = function()
+        local Reader = {}
+        function Reader:new() return setmetatable({}, { __index = self }) end
+        function Reader:open() return ZIP ~= nil end
+        function Reader:iterate()
+            local list = {}
+            for p in pairs(ZIP) do list[#list + 1] = p end
+            table.sort(list)
+            local i = 0
+            return function() i = i + 1; return list[i] and { path = list[i], mode = "file" } end
+        end
+        function Reader:extractToPath(p, dest) wf(dest, ZIP[p]); return true end
+        function Reader:close() end
+        return { Reader = Reader }
+    end
+    local WORDS = { ["words_en.txt"] = "aa\naah\ncat\ndog\n", ["dictionary_easy_en.txt"] = "CAT\tA small pet\n", ["dictionary_hard_en.txt"] = "LYNX\tA wild cat\n",
+        ["NOTICE.md"] = "notice" }
+    -- the plugin's own copies (the repository, the emulator): used while nothing's downloaded
+    local own = Assets.path("game-words", "words_en.txt")
+    check(own:find("/plugins/gzreader.koplugin/data/games/words_en.txt", 1, true) ~= nil and Assets.usable("game-words") and not Assets.here("game-words"),
+        "a tree with the word lists in the plugin uses those; none downloaded yet")
+    -- the site: index.json and the zip, checked against its size and SHA-256
+    local SITE = "https://9retirement6irk.github.io/GZreader/games"
+    local zipbytes = "PK the game words zip"
+    local function listed(extra)
+        local t = { version = "game-words-abc", size = #zipbytes, sha256 = S.hex(S.sha256(zipbytes)), file = "gzreader-game-words.zip" }
+        for k, v in pairs(extra or {}) do t[k] = v end
+        return json.encode(t)
+    end
+    local served, list, asked = zipbytes, nil, {}
+    local keep_req = Update.request
+    Update.request = function(u, path)
+        asked[#asked + 1] = u
+        if u == SITE .. "/index.json" then return 200, list or listed() end
+        if u == SITE .. "/gzreader-game-words.zip" and path then wf(path, served); return 200 end
+        return 404
+    end
+    ZIP = { ["words_en.txt"] = WORDS["words_en.txt"], ["dictionary_easy_en.txt"] = WORDS["dictionary_easy_en.txt"],
+        ["dictionary_hard_en.txt"] = WORDS["dictionary_hard_en.txt"], ["NOTICE.md"] = "notice", ["../evil.lua"] = "x", ["run.sh"] = "x" }
+    local ok, err = Assets.download("game-words")
+    local dir = Assets.dir("game-words")
+    check(ok and Assets.here("game-words") and #asked == 2 and asked[1] == SITE .. "/index.json" and asked[2] == SITE .. "/gzreader-game-words.zip"
+        and isFile(dir .. "/words_en.txt") and not isFile(dir .. "/run.sh") and not isFile(ROOT .. "/data/evil.lua") and not isFile(Assets.BASE .. "/.game-words.zip"),
+        "game words: from GZreader's site (index.json, then the zip), only their own files unpacked, the zip not kept " .. tostring(err))
+    check(Assets.path("game-words", "words_en.txt") == dir .. "/words_en.txt" and require("gzreader_wordtiles").wordsPath() == dir .. "/words_en.txt"
+        and require("gzreader_gamewords").dictionaryPath("hard") == dir .. "/dictionary_hard_en.txt",
+        "…Word Tiles and the dictionary themes read the downloaded ones")
+    os.execute("rm -rf '" .. dir .. "'")
+    served = string.rep("y", #zipbytes) -- (the same size: the hash decides)
+    ok, err = Assets.download("game-words")
+    check(not ok and err == "not_intact" and not Assets.here("game-words"), "…a zip not the one listed (its SHA-256): not taken")
+    served = "short"
+    ok, err = Assets.download("game-words")
+    check(not ok and err == "incomplete", "…one that came short: not taken")
+    served, list = zipbytes, listed({ file = "other.zip" })
+    ok, err = Assets.download("game-words")
+    check(not ok and err == "bad_info", "…a list naming another file: nothing fetched")
+    local nosha = json.decode(listed()); nosha.sha256 = nil
+    check(Assets.parseList("game-words", json.encode(nosha)) == nil and Assets.parseList("game-words", listed({ size = 50 * 1024 * 1024 })) == nil
+        and Assets.parseList("colour-emoji", listed()) == nil and Assets.parseList("game-words", listed()) ~= nil,
+        "…the list must have its file, a size under the limit and a SHA-256")
+    list = nil
+    ZIP = { ["words_en.txt"] = "only one" }
+    ok, err = Assets.download("game-words")
+    check(not ok and err == "not_complete" and not Assets.here("game-words"), "…a zip without all of its files: nothing added")
+    Update.request = function() return nil, nil, "timeout" end
+    ok, err = Assets.download("game-words")
+    check(not ok and err == "unreachable" and Assets.why("game-words", err):find("Wi%-Fi") ~= nil, "…the site not reached: said so")
+    -- a test build reads the beta branch's copy, as the packs do
+    local keep_cv = Update.currentVersion
+    Update.currentVersion = function() return "2026.12.04-beta.abc1234" end
+    local beta = Assets.site()
+    Update.currentVersion = function() return "2026.12.04" end
+    local rel = Assets.site()
+    Update.currentVersion = keep_cv
+    check(beta == "https://raw.githubusercontent.com/9retirement6irk/GZreader/beta/docs" and rel == "https://9retirement6irk.github.io/GZreader",
+        "a test build downloads from the beta branch's docs, a release from GZreader's site")
+
+    -- not usable: Word Tiles and the dictionary themes download first (a window says so), then go on
+    local keep_usable, keep_dl = Assets.usable, Assets.download
+    local downloads, opened = 0, 0
+    Assets.usable = function() return downloads > 0 end
+    Assets.download = function(id) downloads = downloads + 1; return id == "game-words" end
+    local IMa = require("ui/widget/infomessage") -- (a stand-in since the Notes section: its messages noted)
+    local keep_new = rawget(IMa, "new")
+    IMa.new = function(_c, o) captured.info = o.text; return o end
+    UI.shown = {}
+    captured.info = nil
+    Assets.ensure("game-words", function() opened = opened + 1 end)
+    check(downloads == 1 and opened == 1 and tostring(captured.info):find("Downloading the games' word lists (0.6 MB)", 1, true) ~= nil,
+        "game words not here: downloaded first (\"Downloading the games' word lists (0.6 MB)…\"), then the game opens")
+    Assets.ensure("game-words", function() opened = opened + 1 end)
+    check(downloads == 1 and opened == 2, "…here: opened at once, nothing downloaded")
+    Assets.usable = function() return false end
+    Assets.download = function() return nil, "unreachable" end
+    opened = 0
+    Assets.ensure("game-words", function() opened = opened + 1 end)
+    check(opened == 0 and tostring(captured.info):find("Couldn't reach GZreader's website", 1, true) ~= nil, "…it can't be had: said so, nothing opened")
+    Assets.usable, Assets.download = keep_usable, keep_dl
+    IMa.new = keep_new
+    local wsrc = io.open(PLUGIN .. "/gzreader_wordtilesscreen.lua"):read("*a")
+    local gsrc = io.open(PLUGIN .. "/gzreader_gameboardscreen.lua"):read("*a")
+    check(wsrc:find('return Assets.ensure("game-words", function() Screen_.show(plugin, opts) end)', 1, true) ~= nil
+        and select(2, gsrc:gsub('require%("gzreader_assets"%)%.ensure%("game%-words", function%(%) put%(B%.dictionarySet%(', "")) == 2,
+        "Word Tiles (any way it's opened) and the board's dictionary themes ask for them first")
+
+    -- colour emoji: only a colour screen, only online, in the background
+    local keep_dev, keep_nm, keep_async = package.loaded["device"], package.loaded["ui/network/manager"], package.loaded["gzreader_async"]
+    local runs = 0
+    package.loaded["gzreader_async"] = { run = function(_a, fn, cb) runs = runs + 1; cb(fn()) end }
+    local online = true
+    package.loaded["ui/network/manager"] = { isConnected = function() return online end }
+    Assets.download = function(id) return id == "colour-emoji" end
+    Assets.usable = function() return false end -- (the repository's own font: not downloaded)
+    package.loaded["device"] = { hasColorScreen = function() return false end }
+    local grey = Assets.colourEmojiSoon()
+    package.loaded["device"] = { hasColorScreen = function() return true end }
+    online = false
+    local offline = Assets.colourEmojiSoon()
+    online = true
+    local E = package.loaded["gzcoloremoji"] or {}
+    package.loaded["gzcoloremoji"] = E
+    local keep_reset, reset = E.reset, 0
+    E.reset = function() reset = reset + 1 end
+    local colour = Assets.colourEmojiSoon()
+    E.reset = keep_reset
+    check(grey == false and offline == false and colour == true and runs == 1 and reset == 1 and not Assets.busy,
+        "colour emoji: a grey screen never downloads them; a colour one does in the background once online, and then draws them")
+    Assets.download, Assets.usable = keep_dl, keep_usable
+    package.loaded["device"], package.loaded["ui/network/manager"], package.loaded["gzreader_async"] = keep_dev, keep_nm, keep_async
+    local msrc = io.open(PLUGIN .. "/main.lua"):read("*a")
+    check(select(2, msrc:gsub('pcall%(require%("gzreader_assets"%)%.colourEmojiSoon%)', "")) == 2,
+        "…asked at the start and whenever Wi-Fi connects (main.lua)")
+    local Ereal = dofile(PLUGIN .. "/../../frontend/gzcoloremoji.lua")
+    check(Ereal.faceName("./data/gzreader-assets/colour-emoji/x.ttf", "./fonts") == "../data/gzreader-assets/colour-emoji/x.ttf"
+        and Ereal.faceName("/mnt/us/x.ttf", "./fonts") == "/mnt/us/x.ttf" and Ereal.faceName("plugins/a.ttf", "./fonts") == "../plugins/a.ttf",
+        "…the font named for KOReader from its fonts folder (an absolute path as it is)")
+    local fsrc = io.open(PLUGIN .. "/../../frontend/ui/font.lua"):read("*a")
+    check(fsrc:find('realname:sub(1, 1) == "/" and realname or FontList.fontdir.."/"..realname', 1, true) ~= nil,
+        "…and KOReader opens a font named by its absolute path there")
+
+    Update.request = keep_req
+    package.preload["ffi/archiver"], package.loaded["ffi/archiver"] = keep_pre, keep_loaded
+    Assets.BASE = nil
 end)()
 
 print(string.format("\n%d passed, %d failed", pass, fail))

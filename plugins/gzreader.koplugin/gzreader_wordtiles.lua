@@ -112,7 +112,8 @@ local function pluginDir()
     return (src:gsub("^@", ""):match("^(.*)/[^/]*$")) or "."
 end
 
-function WT.wordsPath() return WT.words_path or (pluginDir() .. "/data/games/words_en.txt") end
+--- (not in GZreader's packages: downloaded from its site before the first game, gzreader_assets.lua)
+function WT.wordsPath() return WT.words_path or require("gzreader_assets").path("game-words", "words_en.txt") end
 
 --- (the word list, read once: the text, and where each line starts)
 local function words()
