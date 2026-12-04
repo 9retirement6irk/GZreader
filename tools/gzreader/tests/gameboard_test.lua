@@ -980,6 +980,12 @@ do
     end
     check(table.concat(desc, " | ") == "1-7 1-4 | 5-6 1-2", "the cabinet's pages: shelves split where a page is full (" .. table.concat(desc, " | ") .. ")")
     check(#Tr.pages({}, 4, 3) == 1, "no trophies to show: one empty page")
+    check(Tr.size(10, false) == 10 and Tr.size(10, true) == 13 and Tr.size(8, true) == 11 and Tr.size(16, true) == 21,
+        "Achievements' text: a third bigger on a big screen (the Scribe)")
+    local trsrc = io.open(PLUGIN .. "/gzreader_trophyscreen.lua"):read("*a")
+    local fixed = 0
+    for _n in trsrc:gmatch('getFace%("[%w%-%.]+", %d+') do fixed = fixed + 1 end
+    check(fixed == 0 and not trsrc:find("hand(%d"), "…every size on it goes through Trophies.size")
 end
 
 print("== friends and games on the hub")
@@ -1710,6 +1716,7 @@ do
     m, kg = Mj.state(plugin)
     local unlocked = {}
     local guard = 0
+    kg.began = now - 300 -- (begun five minutes before: its time goes in the history)
     while not kg.over and guard < 200 do
         guard = guard + 1
         local a, b = Mj.hint(kg.tiles, rand, kg.plan)
@@ -1722,6 +1729,7 @@ do
     local st = B.store(plugin)
     check(kg.over and m.wins == 1 and st.history[1].k == "mahjong" and st.history[1].s == "Towers" and st.stats.counts.mahjong == 1 and m.layouts.towers,
         "cleared: in the history (Towers), counted")
+    check(st.history[1].d == 300 and st.history[1].h == nil, "…with its time (5 min) and no help taken, so the score card has a best time")
     check(st.unlocked.mahjong ~= nil and st.unlocked.mahjong_clean ~= nil and (kg.shuffles or 0) == 0 and st.unlocked.mahjong_both == nil,
         "…Clear table and Steady hand won (the plan's pairs need no shuffle); not Both tables yet")
     check(Mj.play(plugin, 1, 2, now) == nil and m.wins == 1, "a cleared table: nothing more to take, counted once")
