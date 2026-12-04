@@ -7,6 +7,12 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "The dictionary comes only from GZreader's website (or your hub), as the sticker and paper packs do", text = "The English dictionary now comes only from GZreader's website, where the sticker and paper packs are, or from your device hub, which fetches it from there. It's no longer attached to releases or kept on the updates branch, and GZreader and the sync page no longer look for it there." },
+        },
+    },
+    {
         version = "2026.12.03",
         changes = {
             { short = "The dictionary downloads from GZreader's website, or from your device hub", text = "The English dictionary now comes from GZreader's website, where the sticker and paper packs are, with the updates branch as a fallback. A Kindle joined to a device hub gets it from the hub, which fetches it from the website once and keeps it for all its Kindles. Wherever it comes from, it's checked against its listed size and SHA-256 before it's added. The sync page takes it from the website too." },

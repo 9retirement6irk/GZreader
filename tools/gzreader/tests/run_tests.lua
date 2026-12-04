@@ -27357,57 +27357,23 @@ print("The English dictionary, a download of its own (gzreader_dictionary.lua)")
     check(Dict.anyHere() and not Dict.here(), "…a dictionary of your own counts as one (no offer), not as GZreader's")
     os.execute("rm -rf '" .. DATA .. "/mine'")
 
-    -- the site not reached: downloaded from the updates branch (at its commit), its size checked
-    local asked, body = {}, "ZIPBYTES"
+    -- GZreader's site only (docs/dictionary, beside the packs: the owner, 2026-12-04, not the
+    -- updates branch or a release), its size and SHA-256 checked
+    local S = require("gzreader_spake")
     local keep_req = Update.request
     local SITE = "https://9retirement6irk.github.io/GZreader/dictionary"
-    Update.request = function(u, path)
-        asked[#asked + 1] = u
-        if u:find(SITE, 1, true) then return 404 end
-        if u:find("api.github.com", 1, true) then return 200, string.rep("c", 40) end
-        if u:find("dictionary.json", 1, true) then
-            return 200, json.encode({ version = "oewn-2025-def", size = #"ZIPBYTES", file = "gzreader-dictionary.zip", sha256 = "x" })
-        end
-        if u:find("gzreader-dictionary.zip", 1, true) and path then wf(path, body); return 200 end
-        return 404
-    end
-    ZIP = with()
-    ok, err = Dict.download()
-    local C = string.rep("c", 40)
-    check(ok and Dict.here() and Dict.version() == "oewn-2025-def"
-        and asked[1] == SITE .. "/index.json"
-        and asked[3] == "https://raw.githubusercontent.com/9retirement6irk/GZreader/" .. C .. "/dictionary.json"
-        and asked[4] == "https://raw.githubusercontent.com/9retirement6irk/GZreader/" .. C .. "/gzreader-dictionary.zip"
-        and not isFile(DATA .. "/.gzreader-dictionary.zip"),
-        "dictionary: the site not there, Download fetches dictionary.json and the zip from the updates branch, at its commit; the zip not kept " .. tostring(err))
-    Dict.remove()
-    body = "SHORT"
-    ok, err = Dict.download()
-    check(not ok and err == "incomplete" and not Dict.here() and not isFile(DATA .. "/.gzreader-dictionary.zip"), "…a download that came short: not added")
-    Update.request = function() return nil, nil, "timeout" end
-    ok, err = Dict.download()
-    check(not ok and err == "unreachable" and Dict.why(err):find("Wi%-Fi") ~= nil, "…GitHub not reached: said so")
-    Update.request = function(u)
-        if u:find("dictionary.json", 1, true) then return 200, json.encode({ version = "../x", size = 5, file = "evil.zip" }) end
-        return 404
-    end
-    ok, err = Dict.download()
-    check(not ok and err == "bad_info", "…dictionary.json naming another file or a strange version: nothing fetched")
-
-    -- GZreader's site first (docs/dictionary, beside the packs), its size and SHA-256 checked
-    local S = require("gzreader_spake")
     local GOODZIP = "PK the dictionary's zip"
     local function listed(bytes, extra)
         local t = { version = "oewn-2025-site", size = #bytes, sha256 = S.hex(S.sha256(bytes)), file = "gzreader-dictionary.zip" }
         for k, v in pairs(extra or {}) do t[k] = v end
         return json.encode(t)
     end
-    local served = GOODZIP
-    asked = {}
-    Update.request = function(u, path)
+    local served, list, asked = GOODZIP, nil, {}
+    local function siteReq(u, path)
         asked[#asked + 1] = u
-        if u == SITE .. "/index.json" then return 200, listed(GOODZIP) end
+        if u == SITE .. "/index.json" then return 200, list or listed(GOODZIP) end
         if u == SITE .. "/gzreader-dictionary.zip" and path then wf(path, served); return 200 end
+        -- (the updates branch's old copy: never asked now)
         if u:find("api.github.com", 1, true) then return 200, string.rep("c", 40) end
         if u:find("dictionary.json", 1, true) then
             return 200, json.encode({ version = "oewn-2025-upd", size = #"ZIPBYTES", file = "gzreader-dictionary.zip" })
@@ -27415,18 +27381,38 @@ print("The English dictionary, a download of its own (gzreader_dictionary.lua)")
         if u:find("gzreader-dictionary.zip", 1, true) and path then wf(path, "ZIPBYTES"); return 200 end
         return 404
     end
+    Update.request = siteReq
+    ZIP = with()
+    local ok2, err2 = Dict.download()
+    check(ok2 and Dict.version() == "oewn-2025-site" and #asked == 2 and asked[1] == SITE .. "/index.json" and asked[2] == SITE .. "/gzreader-dictionary.zip"
+        and not isFile(DATA .. "/.gzreader-dictionary.zip"),
+        "dictionary: from GZreader's site (index.json, then the zip), nothing else asked; the zip not kept " .. tostring(err2))
     Dict.remove()
+    served = "SHORT"
     ok, err = Dict.download()
-    check(ok and Dict.version() == "oewn-2025-site" and #asked == 2 and asked[2] == SITE .. "/gzreader-dictionary.zip",
-        "dictionary: from GZreader's site first (index.json, then the zip), nothing else asked " .. tostring(err))
+    check(not ok and err == "incomplete" and not Dict.here() and not isFile(DATA .. "/.gzreader-dictionary.zip"), "…a download that came short: not added")
     served = "PK not the dictionary's" -- (the same size or not: the hash decides)
     served = served .. string.rep("x", #GOODZIP - #served)
     asked = {}
-    Dict.remove()
     ok, err = Dict.download()
-    check(ok and Dict.version() == "oewn-2025-upd" and asked[2] == SITE .. "/gzreader-dictionary.zip" and asked[#asked]:find("raw.githubusercontent", 1, true)
-        and not isFile(DATA .. "/.gzreader-dictionary.zip"),
-        "…the site's zip not the one its list names (its SHA-256): not taken, the updates branch's instead " .. tostring(err))
+    local other = false
+    for _i, u in ipairs(asked) do if not u:find(SITE, 1, true) then other = true end end
+    check(not ok and err == "not_intact" and not Dict.here() and not other and not isFile(DATA .. "/.gzreader-dictionary.zip"),
+        "…the site's zip not the one its list names (its SHA-256): not taken, and no other place asked (not the updates branch) " .. tostring(err))
+    served, list, asked = GOODZIP, json.encode({ version = "../x", size = 5, file = "evil.zip" }), {}
+    ok, err = Dict.download()
+    check(not ok and err == "bad_info" and #asked == 1, "…a list naming another file or a strange version: nothing fetched")
+    list = nil
+    Update.request = function(u) asked[#asked + 1] = u; if u:find(SITE, 1, true) then return 404 end; return 200, "{}" end
+    asked = {}
+    ok, err = Dict.download()
+    check(not ok and err == "http_404" and #asked == 1, "…the site without it: not looked for anywhere else")
+    Update.request = function() return nil, nil, "timeout" end
+    ok, err = Dict.download()
+    check(not ok and err == "unreachable" and Dict.why(err):find("Wi%-Fi") ~= nil, "…the site not reached: said so")
+    local dsrc = io.open(PLUGIN .. "/gzreader_dictionary.lua"):read("*a")
+    check(not dsrc:find("betaUrl", 1, true) and not dsrc:find("dictionary.json", 1, true), "…the Kindle has no updates-branch copy to fall back on")
+    Update.request = siteReq
     check(Dict.matches ~= nil and select(2, (function() wf(ROOT .. "/z", "abc"); return Dict.matches(ROOT .. "/z", { size = 3, sha256 = string.rep("0", 64) }) end)()) == "not_intact"
         and Dict.matches(ROOT .. "/z", { size = 3, sha256 = S.hex(S.sha256("abc")) }) == true and select(2, Dict.matches(ROOT .. "/z", { size = 4 })) == "incomplete",
         "…a zip is taken only at its listed size and SHA-256")
