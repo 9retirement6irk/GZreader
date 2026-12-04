@@ -22957,8 +22957,8 @@ print("The device hub: joining with a code, checking in, the name and the update
         check(hs.sync.games.rev == g0 + 1 and hs.sync.paper_settings.rev == ps0 + 1 and r1 == g0 + 1 and theirs.play.maze.maze.cells[7] == 2 and theirs.play.maze.maze.cells[4] == nil
             and theirs.history[1].t == 100 and theirs.books == nil and atHub("paper_settings").weather.place.name == "Springfield",
             "the hub keeps them, and gives them back as they were")
-        check(Hub.report(plugin).state.games.value == nil and portal(SERVER .. "/games"):find("<td>will</td><td>Maze</td>", 1, true),
-            "…nothing is sent again until it changes, and the hub's Games page has this person's totals")
+        check(Hub.report(plugin).state.games.value == nil and portal(SERVER .. "/games"):find("<h4>Maze</h4>", 1, true) and portal(SERVER .. "/games"):find("will<b>1</b>", 1, true),
+            "…nothing is sent again until it changes, and the hub's Games page has this person on its leaderboard")
 
         -- the other device played on: this one, with nothing changed here, picks the game up where it was left
         local moved = Sync.copy(theirs)
@@ -24161,7 +24161,7 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
         local offline = { store = { games = { stats = {}, history = {} } } }
         local before_n = alone_n
         GS.newGameAsk(offline, "wordtiles", page, function() alone_n = alone_n + 1 end)
-        check(asked_rows == "Your online games|New game with friends…|Open game (anyone on your hub can join)|Hand this Kindle to a friend…|New game vs computer|Cancel"
+        check(asked_rows == "Your online games|Leaderboard|New game with friends…|Open game (anyone on your hub can join)|Hand this Kindle to a friend…|New game vs computer|Cancel"
             and before_n == 1 and alone_n == 2 and not closed,
             "New game in a game on your own: joined to a hub, it asks again (your online games, with friends, an open game, or New game vs computer; no Continue: you're in it); not joined, straight to a new game (" .. asked_rows .. ")")
         package.loaded["ui/widget/inputdialog"], package.loaded["ui/widget/buttondialog"] = saved_id, saved_bd
