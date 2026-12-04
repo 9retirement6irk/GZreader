@@ -1313,8 +1313,11 @@ a.b{display:inline-block;padding:.8em 1.4em;background:#000;color:#fff;border-ra
 <p><a class="b" href="%s/%s" download="%s">Download the log</a></p>
 <p>Then attach the downloaded file wherever you need it, for example in your chat with Claude.</p></body></html>]],
         filename, math.ceil(#content / 1024), base, filename, filename)
+    local reached
     server = Mod.PairServer:new{
         handler = function(method, path, _headers, body)
+            -- (so a log says whether the phone got through at all)
+            if not reached then reached = true; Log.info("log page: a phone reached it") end
             if path == "/" or path == "/pin" then return pinPage(method, body) end
             if method ~= "GET" then return 405, "text/plain", "Method not allowed" end
             if path == base then return 200, "text/html", page end
@@ -1360,7 +1363,8 @@ a.b{display:inline-block;padding:.8em 1.4em;background:#000;color:#fff;border-ra
         address = address,
         pin = pin,
         title = _("Send the diagnostic log"),
-        instructions = _("Scan this code with your phone and tap \"Download the log\". (It isn't kept on the Kindle: use Save to the Kindle for a copy here.)"),
+        instructions = _("Scan this code with your phone and tap \"Download the log\". (It isn't kept on the Kindle: use Save to the Kindle for a copy here.)")
+            .. "\n\n" .. Grimmory.CANT_REACH,
         footer = _("Press Back when you're done."),
         button_text = _("Done"),
         on_cancel = function() screen = nil; finish() end,
@@ -1369,6 +1373,9 @@ a.b{display:inline-block;padding:.8em 1.4em;background:#000;color:#fff;border-ra
     timeout_task = function() finish() end
     UIManager:scheduleIn(PAIR_TIMEOUT_S, timeout_task)
 end
+
+--- Said on the log's sharing screen: what to check when the phone can't open the page.
+Grimmory.CANT_REACH = _("Page won't open? The phone must be on the same Wi-Fi as this Kindle. On an iPhone, also let the browser use the local network: Settings → the browser → Local Network.")
 
 function Grimmory:showError(err)
     Log.warn("shown to user:", tostring(err), "|", self:describeError(err))

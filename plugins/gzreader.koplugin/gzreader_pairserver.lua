@@ -53,7 +53,8 @@ end
 
 -- The Kindle firewall drops inbound connections; open (and later close) a hole
 -- for our port only. Plain rules (no conntrack/state match) so it also works
--- with the old iptables on Kindle 2/3/DX.
+-- with the old iptables on Kindle 2/3/DX. The hole goes first in each chain
+-- (-I): added at the end (-A), a rule before it that drops would win.
 local function firewall(action, port)
     if not Device:isKindle() then return end
     os.execute(string.format("iptables %s INPUT -p tcp --dport %d -j ACCEPT 2>/dev/null", action, port))
@@ -75,7 +76,7 @@ function PairServer:start()
     end
     server:settimeout(0)
     self.server = server
-    firewall("-A", self.port)
+    firewall("-I", self.port)
     if self.keep_wifi then
         pcall(function() require("gzreader_net").hold("pairserver") end) -- keep Wi-Fi up while the QR page is open
     end

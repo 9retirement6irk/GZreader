@@ -11269,13 +11269,25 @@ local function savedLogs()
     return count
 end
 local saved_before = savedLogs()
+local share_log = { lines = {}, Log = require("gzreader_log") }
+share_log.orig = share_log.Log.info
+share_log.Log.info = function(...) share_log.lines[#share_log.lines + 1] = table.concat({ ... }, " "); return share_log.orig(...) end
+share_log.count = function(s)
+    local n = 0
+    for _i, l in ipairs(share_log.lines) do if l:find(s, 1, true) then n = n + 1 end end
+    return n
+end
 plugin:shareLog()
+check(share_log.count("a phone reached it") == 0, "sharing started: no phone yet")
+check(screen.instructions:find(plugin.CANT_REACH, 1, true) and plugin.CANT_REACH:find("same Wi-Fi", 1, true) and plugin.CANT_REACH:find("Local Network", 1, true),
+    "the sharing screen says what to check when the phone can't open the page")
 check(savedLogs() <= math.min(saved_before, 3), "sharing leaves no log file behind (" .. saved_before .. " -> " .. savedLogs() .. ")")
 check(screen and screen.url:match("^http://%d+%.%d+%.%d+%.%d+:%d+/log/%x+$") and screen.title:match("diagnostic log"), "QR screen with a one-off log address")
 local lbase = "http://127.0.0.1:" .. UI.zmqs[1].port
 local lpath = screen.url:match("(/log/%x+)$")
 code, body = phone("'" .. lbase .. lpath .. "'")
 check(code == 200 and body:match("Download the log"), "phone gets a page with a download button")
+check(share_log.count("a phone reached it") == 1, "the log says a phone got through (once)")
 local fname = body:match('download="([^"]+)"')
 local hdr_file = WORK .. "/log_headers.txt"
 code, body = phone("-D '" .. hdr_file .. "' '" .. lbase .. lpath .. "/" .. fname .. "'")
@@ -11285,7 +11297,13 @@ code, body = phone("'" .. lbase .. "/log/deadbeef'")
 check(code == 404, "wrong address -> 404")
 screen.on_cancel()
 check(#UI.zmqs == 0 and not plugin.pairing, "Back stops sharing")
+share_log.Log.info = share_log.orig
 PS.new = orig_new
+do
+    local psrc = io.open(PLUGIN .. "/gzreader_pairserver.lua"):read("*a")
+    check(psrc:find('firewall("-I", self.port)', 1, true) and not psrc:find('firewall("-A", self.port)', 1, true) and psrc:find('firewall("-D", self.port)', 1, true),
+        "the firewall hole for a phone goes first in the chain (a drop rule before it can't win), and is taken out after")
+end
 
 
 print("A line in the log for each start: how long until Home is on screen")

@@ -400,6 +400,16 @@ function Screen_.askWish(plugin, kind, after)
     return box
 end
 
+--- What's shown when the AI sent no theme: `name` (the AI's), `why`, what it
+--- `said` instead (Board.aiSaid), whether something was typed (`wish`). Pure.
+function Screen_.noThemeText(name, why, said, wish)
+    if why == "no books" then return _("No books to find a theme in yet. Type what theme you'd like instead.") end
+    local text = T(_("%1 didn't send a theme: %2"), name, tostring(why or _("no answer")))
+    if said then text = text .. "\n\n" .. T(_("It said: %1"), said) end
+    if wish then text = text .. "\n\n" .. _("Try again, or try other words in Generate a theme.") end
+    return text
+end
+
 --- Ask the AI for a theme (`wish`, or one your books share), start `kind` on it, then after().
 function Screen_.generate(plugin, kind, wish, after)
     local B = Board()
@@ -407,12 +417,10 @@ function Screen_.generate(plugin, kind, wish, after)
     local name = require("gzreader_ai").name(require("gzreader_ai").provider(plugin))
     local waiting = InfoMessage:new{ text = wish and T(_("Asking %1 for a theme: %2…"), name, wish) or T(_("Asking %1 for a theme your books share…"), name) }
     UIManager:show(waiting)
-    B.askAI(plugin, function(set, why)
+    B.askAI(plugin, function(set, why, said)
         UIManager:close(waiting)
         if not set then
-            local text = why == "no books" and _("No books to find a theme in yet. Type what theme you'd like instead.")
-                or T(_("%1 didn't send a theme: %2"), name, tostring(why or _("no answer")))
-            UIManager:show(InfoMessage:new{ text = text })
+            UIManager:show(InfoMessage:new{ text = Screen_.noThemeText(name, why, said, wish) })
             return
         end
         B.start(plugin, kind, set)
