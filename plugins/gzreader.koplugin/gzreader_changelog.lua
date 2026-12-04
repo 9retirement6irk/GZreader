@@ -7,6 +7,13 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "Game board: bigger text in Achievements, most of all on a Scribe", text = "Game board: the Achievements screen (the trophies and the score card) has bigger text, and a third bigger again on a big screen such as the Kindle Scribe. The calendar's days are in bold." },
+            { short = "Mahjong: a cleared table counts its time, so the score card shows a best time", text = "Mahjong: clearing a table now records how long it took (from your first pair) and whether you used Hint, Undo or Shuffle, so the score card and Lately show its time and best time, as for the other puzzles. Tables cleared before this have no time." },
+        },
+    },
+    {
         version = "2026.12.03",
         changes = {
             { short = "The dictionary downloads from GZreader's website, or from your device hub", text = "The English dictionary now comes from GZreader's website, where the sticker and paper packs are, with the updates branch as a fallback. A Kindle joined to a device hub gets it from the hub, which fetches it from the website once and keeps it for all its Kindles. Wherever it comes from, it's checked against its listed size and SHA-256 before it's added. The sync page takes it from the website too." },
