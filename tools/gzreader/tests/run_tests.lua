@@ -12680,7 +12680,8 @@ print("Notes (Memos v0.31)")
         Notes.setFilter(plugin, { kind = "search", value = "ghosts" })
         check(#Notes.visible() == 1 and Notes.from_cache == true
             and logtxt():find("notes: filter shown from the kept notes: unreachable", 1, true) ~= nil
-            and fsrc and select(2, fsrc:gsub("[^.]info%(", "")) == 1 and fsrc:find('elseif err == "unauthorized" then\n                info(describe(err), 3)', 1, true),
+            and fsrc and select(2, fsrc:gsub("[^.]info%(", "")) == 2 and fsrc:find('elseif err == "unauthorized" then\n                info(describe(err), 3)', 1, true)
+            and fsrc:find('elseif f.kind == "meaning" then', 1, true),
             "Memos not reachable: the kept notes with the words, and no “Couldn't reach Memos” over them")
         Notes.refresh = function(_p, cb) cb(false, "unauthorized") end
         Notes.setFilter(plugin, { kind = "pinned" })
@@ -12900,6 +12901,222 @@ print("Notes (Memos v0.31)")
     check(r26b and select(2, mctl("GET", "/__state"):gsub("/api/v1/", "")) == before, "Memos 26.10: next refresh goes straight to /api")
     local c404, _d, e404 = Memos:new(plugin.store.memos):request("PATCH", "/memos/999", { content = "x" }, { updateMask = "content" })
     check(c404 == 404 and e404 == "http_404", "Memos 26.10: a note that isn't there is still 'not found' (not 410)")
+
+    -- Memos' AI (26.11+): search by meaning, Ask your notes, suggested tags (the owner, 2026-12-03)
+    do
+        local Net = require("gzreader_net")
+        local AIm = require("gzreader_ai")
+        local NEa = require("gzreader_noteeditor")
+        local function restart(flags)
+            os.execute("kill $(cat " .. WORK .. "/memos.pid) 2>/dev/null")
+            socket.sleep(0.3)
+            os.execute("python3 -I " .. PLUGIN .. "/../../tools/gzreader/emulator/demo/mock_memos.py " .. MPORT .. " --sample --memos26 " .. flags
+                .. " > " .. WORK .. "/memos.log 2>&1 & echo $! > " .. WORK .. "/memos.pid")
+            runLoop(function() return mctl("GET", "/__state"):match("memos") ~= nil end, 10)
+        end
+        local function refreshed()
+            local r
+            Notes.refresh(plugin, function(ok, e) r = { ok, e } end)
+            runLoop(function() return r ~= nil end, 20)
+            return r[1], r[2]
+        end
+        local saved = { run = Net.run, provider = AIm.provider, ask = AIm.ask, filter = Notes.filter,
+            input = package.loaded["ui/widget/inputdialog"], usb = Net.usb }
+        -- (the dialogs as plain tables, to look at)
+        local BDm, IMm = require("ui/widget/buttondialog"), require("ui/widget/infomessage")
+        BDm.new = function(_c, o) return o end
+        IMm.new = function(_c, o) captured.info = o.text; return o end
+        Net.run = function(fn) fn() end
+        Net.usb = nil
+        restart("--ai --ai-limit 6")
+        plugin.store.memos.ai_features = nil
+        Notes.filter = { kind = "all" }
+        refreshed()
+        local ai = Notes.ai(plugin)
+        check(ai.semantic_search == true and ai.tag_suggestions == true, "Memos AI: its profile says search by meaning and tag suggestions are on")
+
+        -- the filter that carries a search by meaning
+        local Mm = require("gzreader_memos")
+        local mf = Mm.meaning('a "trip": soon', ' && tag in ["reading"]')
+        local q1, rest1 = Mm.splitMeaning(mf)
+        local q2, rest2 = Mm.splitMeaning('tag in ["x"]')
+        check(q1 == 'a "trip": soon' and rest1 == ' && tag in ["reading"]' and q2 == nil and rest2 == 'tag in ["x"]'
+            and select(2, Mm.splitMeaning(Mm.meaning("x"))) == nil,
+            "Memos AI: a search by meaning goes in the filter and comes out whole (with or without the rest of it)")
+        check(Notes.query(plugin, { kind = "meaning", value = "trip" }):sub(1, #Mm.MEANING_MARK) == Mm.MEANING_MARK,
+            "Memos AI: the Notes tab's meaning filter asks Memos' AI search")
+
+        -- Memos' AI search: closest first (holiday: the trip and travel notes, no shared word)
+        local cl = Notes.client(plugin)
+        local found = cl:searchMeaning("holiday", 5)
+        local first = found and found[1] and tostring(found[1].content) or ""
+        check(found and #found >= 1 and (first:find("trip", 1, true) or first:find("travel", 1, true)) and mstate().ai_searches == 1,
+            "Memos AI: search by meaning finds notes about it without its words (" .. tostring(found and #found) .. ")")
+
+        -- the board's filter: About "…", only the notes about it
+        UI.shown = {}
+        Notes.setFilter(plugin, { kind = "meaning", value = "holiday" })
+        runLoop(function() return Notes.from_cache ~= true end, 10)
+        local vis = Notes.visible()
+        local all_about = #vis > 0
+        for _i, m in ipairs(vis) do
+            local t = tostring(m.content):lower()
+            if not (t:find("trip", 1, true) or t:find("travel", 1, true) or t:find("flight", 1, true) or t:find("beach", 1, true)) then all_about = false end
+        end
+        check(Notes.filterLabel() == "About \u{201C}holiday\u{201D}", "Memos AI: the board says About “…”")
+        check(all_about, "Memos AI: the board shows only the notes Memos' AI search gave (" .. #vis .. ")")
+        -- kept notes meanwhile: any of its longer words
+        check(Notes.roughlyAbout({ content = "Call the dentist on Monday" }, "dentist visit") and not Notes.roughlyAbout({ content = "a cat" }, "the cat"),
+            "Memos AI: until it answers, the kept notes with its longer words are shown")
+
+        -- a word search that finds nothing: offered by meaning
+        UI.shown, Notes.meaning_offer = {}, nil
+        Notes.setFilter(plugin, { kind = "search", value = "zzqxj holiday" })
+        runLoop(function() return Notes.meaning_offer ~= nil end, 10)
+        local offer = Notes.meaning_offer
+        check(offer and tostring(offer.title):find("Search by meaning instead?", 1, true) and offer.buttons[1][1].text == "Search by meaning",
+            "Memos AI: a word search with no notes offers a search by meaning")
+        if offer then offer.buttons[1][1].callback() end
+        check(Notes.filter.kind == "meaning" and Notes.filter.value == "zzqxj holiday", "…which searches the same words by meaning")
+        runLoop(function() return Notes.from_cache ~= true end, 10)
+
+        -- the search box: By meaning (and Ask your notes with an AI key)
+        local input_text = "trip"
+        package.loaded["ui/widget/inputdialog"] = { new = function(_c, o)
+            o.getInputText = function() return input_text end
+            o.onShowKeyboard = function() end
+            return o
+        end }
+        AIm.provider = function() return "claude" end
+        local d = Notes.showSearch(plugin)
+        local top = d.buttons[1]
+        check(#d.buttons == 2 and top[1].text == "By meaning" and top[2] and top[2].text == "Ask your notes" and d.description ~= nil,
+            "Memos AI: the search box has By meaning and Ask your notes")
+        top[1].callback()
+        check(Notes.filter.kind == "meaning" and Notes.filter.value == "trip", "…By meaning sets the filter")
+        runLoop(function() return Notes.from_cache ~= true end, 10)
+        AIm.provider = function() return nil end
+        d = Notes.showSearch(plugin)
+        check(#d.buttons[1] == 1 and d.buttons[1][1].text == "By meaning" and d.input == "trip", "…without an AI key: By meaning only")
+
+        -- Ask your notes: the closest notes go to your AI with the question
+        local asked
+        AIm.ask = function(_p, q, cb) asked = q; cb("You booked the permit.") end
+        Notes.answer_view = nil
+        Notes.askNotes(plugin, "What about the trail permit?")
+        runLoop(function() return Notes.answer_view ~= nil end, 10)
+        local av = Notes.answer_view
+        check(asked and asked.what == "ask your notes" and asked.text:find("Question: What about the trail permit?", 1, true)
+            and asked.text:find('<note n="1" date="', 1, true),
+            "Ask your notes: the question and the notes Memos' AI search found go to the AI")
+        check(av and av.title == "What about the trail permit?" and tostring(av.text):find("^You booked the permit.") and tostring(av.text):find("From these notes:", 1, true),
+            "Ask your notes: the answer shows with the notes it came from")
+        if av then av.buttons_table[1][1].callback() end
+        check(Notes.filter.kind == "meaning" and Notes.filter.value == "What about the trail permit?", "…Show these notes: the same by meaning on the board")
+        runLoop(function() return Notes.from_cache ~= true end, 10)
+
+        -- the question, cut to size; the answer's notes
+        local long = {}
+        for i = 1, 12 do long[i] = { content = string.rep("word ", 400), created = "2026-11-0" .. (i % 9 + 1) .. "T10:00:00Z" } end
+        local qq, used = Notes.askQuestion("why?", long)
+        check(used >= 1 and used < 12 and #qq.text < Notes.ASK_CHARS + 2000 and qq.text:find('date="2026-11-02"', 1, true) and qq.text:find("…", 1, true) and qq.max_tokens == 900,
+            "Ask your notes: each note cut short and all of them kept under a size (" .. used .. " notes)")
+        local at = Notes.answerText("Yes.", { { content = "First line\nsecond", created = "2026-10-05T00:00:00Z" }, { content = "Other" } }, 1)
+        check(at == "Yes.\n\nFrom these notes:\n\u{2022} 2026-10-05  First line", "Ask your notes: the notes listed by date and first line")
+
+        -- too many searches this hour: said so
+        UI.shown = {}
+        for _i = 1, 8 do cl:searchMeaning("trip", 2) end
+        local _n429, e429 = cl:searchMeaning("trip", 2)
+        captured.info = nil
+        Notes.askNotes(plugin, "anything?")
+        runLoop(function() return captured.info ~= nil and captured.info ~= "Looking through your notes…" end, 10)
+        check(e429 == "http_429" and tostring(captured.info):find("too often this hour", 1, true), "Memos AI: past its hourly limit, it says to try later")
+
+        -- suggested tags
+        local tags = cl:suggestTags("Buy wool socks and a headlamp for travel", { "shopping", "travel", "reading" })
+        check(type(tags) == "table" and #tags >= 1 and #tags <= 3 and #mstate().ai_tag_asks == 1 and tags[1] == "travel" and not tostring(tags[1]):find("#", 1, true),
+            "Suggest tags: Memos' AI gives up to three, your own tags first (" .. table.concat(tags or {}, ",") .. ")")
+        local sug = Notes.tagSuggester(plugin)
+        local got
+        if sug then sug("Shopping list: wool socks for the trip", function(t) got = t end) end
+        runLoop(function() return got ~= nil end, 10)
+        check(sug and type(got) == "table", "Suggest tags: the editor gets the Kindle's way to ask")
+        local prefs = Notes.prefs(plugin)
+        prefs.suggest_tags = false
+        local off = Notes.tagSuggester(plugin)
+        prefs.suggest_tags = nil
+        NET.connected = false
+        local offline = Notes.tagSuggester(plugin)
+        NET.connected = true
+        check(off == nil and offline == nil, "Suggest tags: not when turned off in Settings, nor offline")
+
+        -- the settings row, when Memos suggests tags
+        local function settingsRow()
+            for _i, it in ipairs(require("gzreader_notesettings")._items(plugin)) do
+                if it and it.text == "Suggest tags when saving" then return it end
+            end
+        end
+        local row = settingsRow()
+        check(row and row.checked_func() == true, "Suggest tags: Settings → Notes has it, on")
+        if row then row.callback() end
+        check(prefs.suggest_tags == false and row and row.checked_func() == false, "…and it turns off")
+        prefs.suggest_tags = nil
+
+        -- the editor: a note without tags asks; ticked tags are added
+        check(NEa.wantsTags("Buy wool socks and batteries") and not NEa.wantsTags("Buy socks #shopping") and not NEa.wantsTags("ok then"),
+            "Suggest tags: only for a note with some words and no #tag")
+        check(NEa.withTags("Note", { "a", "b/c" }) == "Note\n\n#a #b/c" and NEa.withTags("Note", {}) == "Note", "Suggest tags: added on a line of their own")
+        local Ed = NEa.Editor
+        local saved_text, answer_cb
+        local fake = { suggest_tags = function(_t, cb) answer_cb = cb end, text = function() return "Buy wool socks and batteries" end,
+            hasDrawing = function() return false end, saveText = function(_s, t) saved_text = t end, askTags = Ed.askTags, photos = {}, sent = {} }
+        UI.scheduled = {}
+        Ed.save(fake)
+        check(answer_cb ~= nil and saved_text == nil and next(UI.scheduled) ~= nil, "Suggest tags: Save asks Memos first (and gives up after a while)")
+        NEa.tags_dialog = nil
+        answer_cb({ "shopping", "travel" })
+        local td = NEa.tags_dialog
+        check(td and td.buttons[1][1].text == "\u{2611} #shopping" and td.buttons[3][2].text == "Save with #shopping #travel" and next(UI.scheduled) == nil,
+            "Suggest tags: the suggestions, ticked, with Save with …")
+        td.buttons[2][1].callback()
+        td = NEa.tags_dialog
+        check(td.buttons[2][1].text == "\u{2610} #travel" and td.buttons[3][2].text == "Save with #shopping", "…a tap unticks one")
+        td.buttons[3][2].callback()
+        check(saved_text == "Buy wool socks and batteries\n\n#shopping", "…and Save adds the ticked tags")
+        -- no answer in time, or leaving with Back: saved as it is
+        saved_text, answer_cb, fake.tags_asked = nil, nil, nil
+        UI.scheduled = {}
+        Ed.save(fake)
+        local give_up = next(UI.scheduled)
+        if give_up then give_up() end
+        answer_cb({ "late" })
+        check(saved_text == "Buy wool socks and batteries", "Suggest tags: no answer in time saves it as it is (a late answer is ignored)")
+        saved_text, answer_cb, fake.tags_asked = nil, nil, nil
+        Ed.save(fake, true)
+        check(saved_text == "Buy wool socks and batteries" and answer_cb == nil, "Suggest tags: leaving with Back saves without asking")
+
+        -- a Memos without AI (or older): nothing changes
+        restart("")
+        Notes.filter = { kind = "all" }
+        local okr, er = refreshed()
+        check(okr, "Memos without AI: notes load " .. tostring(er))
+        local ai2 = Notes.ai(plugin)
+        AIm.provider = function() return "claude" end
+        d = Notes.showSearch(plugin)
+        check(ai2.semantic_search == false and ai2.tag_suggestions == false, "Memos without AI: its profile says so")
+        check(#d.buttons == 1 and d.description == nil and Notes.offerMeaning(plugin, "x") == nil, "Memos without AI: no By meaning in the search box, no offer")
+        check(Notes.tagSuggester(plugin) == nil and settingsRow() == nil, "Memos without AI: no tag suggestions, no setting")
+        Net.usb = true
+        plugin.store.memos.ai_features = { semantic_search = true }
+        check(Notes.ai(plugin).semantic_search == nil, "Memos AI: not through a computer (USB)")
+        plugin.store.memos.ai_features = nil
+
+        Net.run, AIm.provider, AIm.ask, Net.usb = saved.run, saved.provider, saved.ask, saved.usb
+        package.loaded["ui/widget/inputdialog"] = saved.input
+        BDm.new, IMm.new = nil, nil
+        Notes.filter = saved.filter
+    end
 
     -- the quick panel's Quick note (from a book: the board never loaded)
     do
@@ -16049,7 +16266,7 @@ print("Notes (Memos v0.31)")
         -- saving (saving_test.lua has the drafts; emulator/note_autosave.lua the screens)
         local dsrc_s = io.open(PLUGIN .. "/gzreader_drawscreen.lua"):read("*a")
         check(esrc:find("local box = Saving.show()\n    UIManager:close(self, \"full\")", 1, true) ~= nil
-            and esrc:find("Log.info(\"notes: left the editor with changes: saved\")\n        self:save()", 1, true) ~= nil
+            and esrc:find("Log.info(\"notes: left the editor with changes: saved\")\n        self:save(true)", 1, true) ~= nil
             and esrc:find('rows[#rows + 1] = { { text = _("Discard changes"), align = "left", callback = run(function() self:discard() end) } }', 1, true) ~= nil
             and esrc:find("self:keepDrafts()", 1, true) ~= nil,
             "editor: Saving… at once; Back saves the full page; ⋮ → Discard changes; drafts kept while writing")
