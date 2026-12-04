@@ -54,6 +54,16 @@ attached files, Kindles use the release's source code zip instead (~9 MB),
 taking only `frontend/`, `reader.lua`, `koreader.sh` and the installed
 plugins from it.
 
+## What the packages leave out
+
+To keep updates small, some files are left out of every package (`tools/gzreader/package-common.sh`) and downloaded by the device when it needs them:
+
+- The sticker, paper, ornament and wallpaper packs, and the English dictionary: from GZreader's website (`docs/stickers`, `docs/papers`, `docs/ornaments`, `docs/wallpapers`, `docs/dictionary`).
+- The games' word lists (`plugins/gzreader.koplugin/data/games/*.txt`, 0.6 MB zipped) and the colour emoji font (1.5 MB, colour screens only): from `docs/games` and `docs/fonts` (`GZ_DOWNLOADED`; `gzreader_assets.lua`). They stay in the repository. After changing one, run `python3 tools/gzreader/make_site_assets.py` to rebuild the website's copy; `package_trim_test.py` fails until you do.
+- KOReader's Chinese keyboards (1.6 MB of data, `GZ_NO_KEYBOARDS`): the keyboard list leaves out a layout whose file isn't there.
+
+A test build reads `docs/` from the `beta` branch, as it does the packs.
+
 ## The dictionary
 
 The English dictionary isn't in the packages. `tools/gzreader/make-dictionary.sh out.zip` builds `gzreader-dictionary.zip` from Open English WordNet (needs `dictzip`); the same version always gives the same bytes. It's in two places. `docs/dictionary/` holds the zip and its `index.json` (version, size, SHA-256) on GZreader's website, beside the packs: Kindles, hubs and the sync page fetch it from there first. `tools/gzreader/publish-dictionary.sh --site` rebuilds that copy, and `dictionary_site_test.py` fails until you do after changing the converter or WordNet's edition. `tools/gzreader/publish-dictionary.sh` puts it on the `updates` branch with `dictionary.json` too, only when that version isn't there yet; that copy is the fallback. The release and test-build workflows both run it, and each release also has the zip attached.

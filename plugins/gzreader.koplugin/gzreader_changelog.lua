@@ -7,6 +7,12 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "Smaller updates: the games' word lists and the colour emoji font are downloaded when first needed", text = "Updates are about 2.8 MB smaller. Word Tiles' word list and the game board's dictionary themes (0.6 MB) are downloaded from GZreader's website the first time you open Word Tiles or choose The dictionary…, then kept. On a colour Kindle or Kobo, the colour emoji font (1.5 MB) downloads in the background once Wi-Fi is on; emoji show in black until then. KOReader's Chinese keyboards are no longer included." },
+        },
+    },
+    {
         version = "2026.12.03",
         changes = {
             { short = "The dictionary downloads from GZreader's website, or from your device hub", text = "The English dictionary now comes from GZreader's website, where the sticker and paper packs are, with the updates branch as a fallback. A Kindle joined to a device hub gets it from the hub, which fetches it from the website once and keeps it for all its Kindles. Wherever it comes from, it's checked against its listed size and SHA-256 before it's added. The sync page takes it from the website too." },
