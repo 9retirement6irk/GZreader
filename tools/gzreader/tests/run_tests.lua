@@ -18881,18 +18881,25 @@ print("Fit pictures: bigger when the bars are hidden, and its options")
     PB.set = function(_u, on) set_to = on; return true end
     PB.menuItem(fui).callback()
     local dlg = shown[#shown]
-    check(dlg and dlg.title == "Fit pictures to the screen" and #dlg.buttons == 4
+    check(dlg and dlg.title == "Fit pictures to the screen" and #dlg.buttons == 5
         and dlg.buttons[1][1].text == "☑ Bigger when the bars are hidden"
-        and dlg.buttons[2][1].text == "☑ Fit picture books when they're opened"
-        and dlg.buttons[3][1].text == "Turn off for this book" and set_to == nil,
+        and dlg.buttons[2][1].text == "☐ Hide the bars in picture books"
+        and dlg.buttons[3][1].text == "☑ Fit picture books when they're opened"
+        and dlg.buttons[4][1].text == "Turn off for this book" and set_to == nil,
         "Fit pictures while it's on: its options (not turned off at once)")
     dlg.buttons[1][1].callback()
     check(gsettings.gzreader_pb_fill_hidden == false and margins == 1 and shown[#shown].buttons[1][1].text == "☐ Bigger when the bars are hidden",
         "Bigger when the bars are hidden: off (saved, the book laid out for it, shown unticked)")
+    local hide_was = gsettings.gzreader_pb_hide_bars
     shown[#shown].buttons[2][1].callback()
-    check(gsettings.gzreader_picture_book_auto == false and shown[#shown].buttons[2][1].text == "☐ Fit picture books when they're opened",
-        "Fit picture books when they're opened: off")
+    check(gsettings.gzreader_pb_hide_bars == true and shown[#shown].buttons[2][1].text == "☑ Hide the bars in picture books", "Hide the bars in picture books: on")
+    shown[#shown].buttons[2][1].callback()
+    check(gsettings.gzreader_pb_hide_bars == false, "…and off again")
+    gsettings.gzreader_pb_hide_bars = hide_was
     shown[#shown].buttons[3][1].callback()
+    check(gsettings.gzreader_picture_book_auto == false and shown[#shown].buttons[3][1].text == "☐ Fit picture books when they're opened",
+        "Fit picture books when they're opened: off")
+    shown[#shown].buttons[4][1].callback()
     check(set_to == false, "Turn off for this book")
     fui.styletweak = {}
     local before_n = #shown

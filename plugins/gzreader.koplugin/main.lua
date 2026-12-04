@@ -2403,10 +2403,10 @@ function Grimmory:onReaderFooterVisibilityChange()
 end
 
 function Grimmory:onCloseDocument()
-    -- (the bars a picture book hid shown again, for the next book)
-    pcall(function() require("gzreader_picturebook").restoreBars(self.ui) end)
     -- memory as the book closes, and again once Home is back (gzreader_opentiming.lua)
     pcall(function() require("gzreader_opentiming").closed() end)
+    -- (the bars a picture book hid shown again, for the next book)
+    pcall(function() require("gzreader_picturebook").restoreBars(self.ui) end)
     nookChange()
     pcall(function() require("gzreader_peneraser").uninstall() end)
     if self.tts then self.tts:stop(); self.tts = nil end
