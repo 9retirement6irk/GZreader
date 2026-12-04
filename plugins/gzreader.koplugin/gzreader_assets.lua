@@ -21,7 +21,8 @@ emulator) uses those.
 ]]
 
 local Log = require("gzreader_log")
-local lfs = require("libs/libkoreader-lfs")
+-- (loaded when first needed: the game board's tests read the word lists without KOReader's lfs)
+local lfs = setmetatable({}, { __index = function(_t, k) return require("libs/libkoreader-lfs")[k] end })
 local _ = require("gettext")
 local T = require("ffi/util").template
 
@@ -45,7 +46,13 @@ Assets.ITEMS = {
         what = _("colour emoji") },
 }
 
-local function isFile(p) return lfs.attributes(p, "mode") == "file" end
+local function isFile(p)
+    local f = io.open(p, "rb")
+    if not f then return false end
+    local ok = f:read(0) ~= nil or f:seek("end") == 0 -- (a folder opens on some systems, but can't be read)
+    f:close()
+    return ok
+end
 local function isDir(p) return lfs.attributes(p, "mode") == "directory" end
 local function rmTree(p)
     if isDir(p) then
@@ -74,7 +81,8 @@ end
 --- Where they're all kept (Assets.BASE: tests).
 function Assets.base()
     if Assets.BASE then return Assets.BASE end
-    return require("datastorage"):getDataDir() .. "/data/gzreader-assets"
+    local ok, DataStorage = pcall(require, "datastorage")
+    return (ok and DataStorage:getDataDir() or ".") .. "/data/gzreader-assets"
 end
 
 function Assets.dir(id) return Assets.base() .. "/" .. id end
