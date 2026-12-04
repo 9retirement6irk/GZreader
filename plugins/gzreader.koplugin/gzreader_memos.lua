@@ -9,6 +9,12 @@ Sign-in: a personal access token (Memos → Settings → Access Tokens), sent as
 "Authorization: Bearer". It's kept in GZreader's settings like the Grimmory
 login token and never written to the log.
 
+AI (Memos 26.11 and later, when its admin turned them on in Memos' Settings
+→ AI): search by meaning (GET /api/memos:semanticSearch, Memos 26.12: the
+notes closest in meaning first) and tag suggestions (POST
+/api/ai:suggestTags). Whether this Memos offers them is in its instance
+profile (`ai_features`), asked with each refresh (Memos:aiFeatures).
+
 Offline: the last list of notes is kept on the Kindle (gzreader-notes.json),
 and new notes, edits and checklist ticks made without Wi-Fi wait in a queue
 (store.memos.queue) until the next time GZreader can reach Memos.
@@ -22,6 +28,7 @@ local ltn12 = require("ltn12")
 local Memos = {
     PAGE_SIZE = 50,
     PREFIXES = { "/api/v1", "/api" },
+    MEANING_MAX = 20, -- notes a search by meaning shows (the closest first)
 }
 Memos.__index = Memos
 
@@ -237,13 +244,23 @@ end
 --- filter: Memos' CEL filter (tags, created_ts, pinned, has_task_list…).
 --- order: Memos' order_by (pinned, create_time, update_time; pinned first, newest first by default).
 function Memos:list(filter, page_token, page_size, order)
+    -- (a search by meaning: a filter Memos.meaning(…) made, asked of Memos' AI search, closest first)
+    local meaning
+    meaning, filter = Memos.splitMeaning(filter)
     -- (the archived notes: a filter Memos.archived(…) made asks for them, with Memos' `state`)
     local state
     filter, state = Memos.splitState(filter)
-    local _, data, err = self:request("GET", "/memos", nil, {
-        pageSize = page_size or Memos.PAGE_SIZE, pageToken = page_token, filter = filter,
-        orderBy = order or "pinned desc, create_time desc", state = state,
-    })
+    local _, data, err
+    if meaning then
+        _, data, err = self:request("GET", "/memos:semanticSearch", nil, {
+            query = meaning, pageSize = page_size or Memos.MEANING_MAX, pageToken = page_token, filter = filter, state = state,
+        }, { here_only = true })
+    else
+        _, data, err = self:request("GET", "/memos", nil, {
+            pageSize = page_size or Memos.PAGE_SIZE, pageToken = page_token, filter = filter,
+            orderBy = order or "pinned desc, create_time desc", state = state,
+        })
+    end
     if err then return nil, err end
     data = type(data) == "table" and data or {}
     local out = {}
@@ -254,6 +271,69 @@ function Memos:list(filter, page_token, page_size, order)
         if not n.parent then out[#out + 1] = n end
     end
     return { memos = out, next = data.nextPageToken ~= "" and data.nextPageToken or nil }
+end
+
+--- A search by meaning: the words `q` and the rest of the filter (CEL, or
+--- nil), as one filter the Notes tab hands to Memos:list / listAll like any
+--- other. `Memos.splitMeaning` takes it apart again.
+Memos.MEANING_MARK = "meaning="
+function Memos.meaning(q, cel)
+    q = tostring(q or ""):gsub("[%c]", " ")
+    return Memos.MEANING_MARK .. #q .. ":" .. q .. (cel or "")
+end
+
+--- The words of a search by meaning (nil: not one) and the rest of the filter.
+function Memos.splitMeaning(filter)
+    local mark = Memos.MEANING_MARK
+    if type(filter) ~= "string" or filter:sub(1, #mark) ~= mark then return nil, filter end
+    local n, at = filter:match("^(%d+):()", #mark + 1)
+    n, at = tonumber(n), tonumber(at)
+    if not n then return nil, filter end
+    local q = filter:sub(at, at + n - 1)
+    local rest = filter:sub(at + n)
+    return q, rest ~= "" and rest or nil
+end
+
+--- What this Memos' AI does for its users (its instance profile's
+--- ai_features): { semantic_search, tag_suggestions }, both false for a Memos
+--- without them (older Memos, or AI not set up there); nil when it couldn't
+--- be asked.
+function Memos:aiFeatures()
+    local code, data, err = self:request("GET", "/instance/profile", nil, nil, { here_only = true })
+    if err and code ~= 404 and code ~= 410 then return nil end
+    local f = type(data) == "table" and (data.aiFeatures or data.ai_features) or nil
+    f = type(f) == "table" and f or {}
+    return { semantic_search = (f.semanticSearch or f.semantic_search) == true, tag_suggestions = (f.tagSuggestions or f.tag_suggestions) == true }
+end
+
+--- The notes closest in meaning to `q` (Memos 26.12's AI search): a list of
+--- notes (Memos.slim), at most `n` (MEANING_MAX), or nil, err.
+function Memos:searchMeaning(q, n)
+    local page, err = self:list(Memos.meaning(q), nil, n or Memos.MEANING_MAX)
+    if not page then return nil, err end
+    return page.memos
+end
+
+--- Tags Memos' AI suggests for a note's text (Memos 26.11.3+): up to three,
+--- without their #, preferring `candidates` (your tags, the most used first;
+--- at most 64 sent). A list, or nil, err.
+function Memos:suggestTags(content, candidates)
+    local list = {}
+    for _i, t in ipairs(candidates or {}) do
+        if #list >= 64 then break end
+        if type(t) == "string" and t ~= "" and #t <= 256 then list[#list + 1] = t end
+    end
+    local _, data, err = self:request("POST", "/ai:suggestTags", { content = tostring(content or ""):sub(1, 65536), candidateTags = list },
+        nil, { here_only = true, timeouts = { 10, 25 } })
+    if err then return nil, err end
+    local out = {}
+    for _i, t in ipairs(type(data) == "table" and type(data.tags) == "table" and data.tags or {}) do
+        if type(t) == "string" then
+            t = t:gsub("^#", "")
+            if t:match("^[%w_%-/]+$") then out[#out + 1] = t end
+        end
+    end
+    return out
 end
 
 --- The archived notes are listed by Memos' `state` (ARCHIVED), not by its
@@ -277,6 +357,8 @@ end
 --- { memos = {…}, tags = { tag = count } } or nil, err.
 function Memos:listAll(filter, max, order)
     max = max or 100
+    -- (a search by meaning: the closest few, one page)
+    if Memos.splitMeaning(filter) then max = math.min(max, Memos.MEANING_MAX) end
     local out, token = {}, nil
     repeat
         local page, err = self:list(filter, token, math.min(200, max - #out), order)
@@ -289,6 +371,7 @@ function Memos:listAll(filter, max, order)
     res.tag_colors = self:tagColors() -- nil: no answer (kept as they were)
     res.spaces = self:spaces() -- nil: a Memos without spaces (before v0.31)
     res.journal = self:journalSettings() -- false: a Memos without journaling mode (stock Memos)
+    res.ai = self:aiFeatures() -- nil: no answer (kept as they were)
     -- (run in a background process: the API address it found goes back with the notes)
     res.prefix = self.store.prefix
     return res
