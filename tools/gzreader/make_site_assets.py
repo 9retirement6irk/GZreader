@@ -10,9 +10,9 @@ downloads one when it first needs it (gzreader_assets.lua):
   docs/fonts/   gzreader-colour-emoji.zip  OpenMoji's colour font, for colour
                                            screens only (plugins/gzreader.koplugin/fonts)
 
-Each folder has index.json: { version, size, sha256, file }. The zips are
-built the same way every time (sorted names, fixed dates), so the version (the
-files' SHA-256) only changes when the files do.
+Each folder has index.json: { version, size, sha256, file }. The version is
+the files' SHA-256, so it only changes when they do (the zip's own bytes can
+differ between machines' zlib; --check looks at what's in it).
 
     python3 tools/gzreader/make_site_assets.py           # (re)build them into docs/
     python3 tools/gzreader/make_site_assets.py --check   # are docs/ up to date? (the test suite)
@@ -71,9 +71,18 @@ def main():
         here = os.path.join(REPO, "docs", asset["folder"])
         zpath, ipath = os.path.join(here, asset["file"]), os.path.join(here, "index.json")
         if check:
+            # (zlib differs between machines, so the zip's bytes may too: what's
+            # checked is that it holds these files exactly, and that its list
+            # names it by its own size and SHA-256 at this version)
             try:
-                same = open(zpath, "rb").read() == data and open(ipath).read() == index_text(index)
-            except OSError:
+                have = open(zpath, "rb").read()
+                with zipfile.ZipFile(io.BytesIO(have)) as z:
+                    inside = {n: z.read(n) for n in z.namelist()}
+                listed = json.load(open(ipath))
+                want = {n: open(os.path.join(asset["from"], n), "rb").read() for n in asset["names"]}
+                same = (inside == want and listed == {"version": index["version"], "size": len(have),
+                        "sha256": hashlib.sha256(have).hexdigest(), "file": asset["file"]})
+            except (OSError, ValueError, zipfile.BadZipFile):
                 same = False
             if not same:
                 stale.append(asset["folder"])
