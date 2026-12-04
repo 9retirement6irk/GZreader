@@ -483,9 +483,9 @@ local has_sudoku_award = false
 for _i, a in ipairs(B.ACHIEVEMENTS) do if a.id == "sudoku" or a.text:lower():find("sudoku", 1, true) then has_sudoku_award = true end end
 local hist_before = #plugin.store.games.history
 local none = B.solved(plugin, "sudoku", now + 30)
-check(kinds_text == "words cross maze" and not has_sudoku_award and #B.ACHIEVEMENTS == 33
+check(kinds_text == "words cross maze" and not has_sudoku_award and #B.ACHIEVEMENTS == 36
     and #none == 0 and #plugin.store.games.history == hist_before and Pz.state(plugin).recorded.sudoku,
-    "no sudoku on the board: three paper puzzles, 33 achievements (two each for bingo, mosaic, mancala and word tiles; four with friends), a sudoku done in the paper stays the paper's")
+    "no sudoku on the board: three paper puzzles, 36 achievements (two each for bingo, mosaic, mancala and word tiles, three for mahjong; four with friends), a sudoku done in the paper stays the paper's")
 local GS = require("gzreader_gameboardscreen")
 do
     local t = GS.noThemeText("Claude", "no theme in the answer", "What kind of theme would you like?", "sea")
@@ -498,10 +498,21 @@ do
     -- how each game stands, and what its card says
     plugin.store.games.play = nil
     plugin.store.games.bingo, plugin.store.games.mosaic, plugin.store.games.mancala, plugin.store.games.wordtiles = nil, nil, nil, nil
+    plugin.store.games.mahjong = nil
     local stand = {}
     for _i, k in ipairs(GS.GAMES) do stand[#stand + 1] = GS.standing(plugin, k) end
-    check(table.concat(GS.GAMES, " ") == "cross words scramble maze bingo mosaic mancala wordtiles" and table.concat(stand, " ") == "none none none none none none none none" and GS.inPlay(plugin) == 0,
-        "the board's eight games; none begun")
+    check(table.concat(GS.GAMES, " ") == "cross words scramble maze bingo mosaic mancala wordtiles mahjong" and table.concat(stand, " ") == "none none none none none none none none none"
+        and GS.inPlay(plugin) == 0 and GS.COLUMNS == 3, "the board's nine games, three rows of three; none begun")
+    check(GS.TABLES.mahjong[1] == "gzreader_mahjong" and GS.gameName("mahjong") == "Mahjong" and B.kindName("mahjong") == "Mahjong", "Mahjong: a table game of its own")
+    -- the achievements panel (the owner, 2026-12-03: the trophy cabinet was mostly empty room)
+    local parts = GS.panelParts(1000)
+    check(parts.trophies.x == 0 and parts.streak.x == parts.trophies.w and parts.latest.x == parts.streak.x + parts.streak.w
+        and parts.latest.x + parts.latest.w == 1000 and parts.trophies.w > parts.streak.w, "Achievements: trophies, this week and the latest side by side, across the whole panel")
+    local won = GS.wonNewestFirst({ { a = { id = "a" }, at = 10 }, { a = { id = "b" } }, { a = { id = "c" }, at = 30 }, { a = { id = "d" }, at = 20 } })
+    check(#won == 3 and won[1].a.id == "c" and won[2].a.id == "d" and won[3].a.id == "a", "the trophies on its shelf: the ones won, the newest first")
+    local bsrc = assert(io.open(PLUGIN .. "/gzreader_gameboardscreen.lua", "rb")):read("*a")
+    check(bsrc:find('label(_("ACHIEVEMENTS")', 1, true) and not bsrc:find("Trophy cabinet", 1, true) and not bsrc:find('_("Score card")', 1, true),
+        "the board has one ACHIEVEMENTS section, no separate cabinet and score card")
     local sp = B.categorySet("space", now)
     B.start(plugin, "cross", sp)
     local how, theme = GS.standing(plugin, "cross")
@@ -562,7 +573,7 @@ do
     package.loaded["ui/widget/inputdialog"], package.loaded["ui/widget/infomessage"] = nil, nil
     Pz.edition = real_edition
     local lid = GS.lidLines(plugin)
-    check(lid[1] == "2 games going" and lid[2]:find("finished", 1, true) and lid[3]:find("/33", 1, true), "the box's lid: games going, puzzles finished, achievements")
+    check(lid[1] == "2 games going" and lid[2]:find("finished", 1, true) and lid[3]:find("/36", 1, true), "the box's lid: games going, puzzles finished, achievements")
     -- a game's card pressed: one menu (Continue, Your online games, Theme…, New game with friends…, Open game, New game vs computer, Cancel)
     local UIM = package.loaded["ui/uimanager"]
     local saved = { show = UIM.show, close = UIM.close, bd = package.loaded["ui/widget/buttondialog"], hg = package.loaded["gzreader_hubgames"],
@@ -1471,11 +1482,126 @@ do
     B.flashcardDecks = was
 end
 
+print("== mahjong")
+do
+    local Mj = require("gzreader_mahjong")
+    -- a fixed sequence for "random", so the deal is the same each run
+    local seed = 12345
+    local function rand(n) seed = (seed * 1103515245 + 12345) % 2147483648; return seed % n + 1 end
+    for _i, l in ipairs(Mj.LAYOUTS) do
+        local places = Mj.places(l)
+        local cols, rows = Mj.size(l)
+        check(#places % 4 == 0 and cols == 8 and rows == 7, l.id .. ": " .. #places .. " tiles, 8 × 7 places")
+    end
+    -- free: nothing on top, a side open
+    local tiles = { { x = 0, y = 0, z = 0, s = "dots", n = 1 }, { x = 1, y = 0, z = 0, s = "dots", n = 1 }, { x = 2, y = 0, z = 0, s = "dots", n = 2 },
+        { x = 1, y = 0, z = 1, s = "dots", n = 2 } }
+    check(Mj.free(tiles, 1) and not Mj.free(tiles, 2) and Mj.free(tiles, 3) and Mj.free(tiles, 4), "free: the ends of a row and the tile on top; not the one under it")
+    check(Mj.take({ tiles = tiles, moves = {} }, 1, 2) == nil and select(2, Mj.take({ tiles = tiles, moves = {} }, 1, 2)) == "blocked", "a tile under another can't be taken")
+    check(select(2, Mj.take({ tiles = tiles, moves = {} }, 1, 3)) == "different", "two that don't match can't")
+    local g0 = { tiles = tiles, moves = {} }
+    check(Mj.take(g0, 3, 4) == true and tiles[3].gone and tiles[4].gone and #g0.moves == 1, "a matching pair of free tiles comes off")
+    check(Mj.free(tiles, 2) and Mj.take(g0, 1, 2) == true and g0.over, "…which frees the one under (its right side open now): the last pair, the table clear")
+    check(Mj.match({ s = "flower", n = 1 }, { s = "flower", n = 3 }) and Mj.match({ s = "season", n = 2 }, { s = "season", n = 4 })
+        and not Mj.match({ s = "flower", n = 1 }, { s = "season", n = 1 }) and not Mj.match({ s = "dots", n = 1 }, { s = "bamboo", n = 1 }),
+        "any flower matches any flower, any season any season; a face only its own")
+    -- every deal can be cleared: taking the pairs the hints give clears it
+    local cleared, dealt = 0, 0
+    for _k = 1, 6 do
+        for _i, l in ipairs(Mj.LAYOUTS) do
+            local g = Mj.new(l.id, rand)
+            dealt = dealt + 1
+            local by = {}
+            for _j, t in ipairs(g.tiles) do
+                local c = (t.s == "flower" or t.s == "season") and t.s or (t.s .. t.n)
+                by[c] = (by[c] or 0) + 1
+            end
+            local even = true
+            for _c, n in pairs(by) do if n % 2 == 1 then even = false end end
+            local guard = 0
+            while not g.over and guard < 200 do
+                guard = guard + 1
+                local a, b = Mj.hint(g.tiles, rand, g.plan)
+                if a then Mj.take(g, a, b) elseif not Mj.shuffle(g, rand) then break end
+            end
+            if g.over and even then cleared = cleared + 1 end
+        end
+    end
+    check(cleared == dealt, "every deal has the faces in pairs and is cleared by following the hints (" .. cleared .. " of " .. dealt .. ")")
+    -- …even after going your own way: a shuffle makes a new plan
+    local own = Mj.new("towers", rand)
+    for _k = 1, 6 do
+        local list = Mj.pairsNow(own.tiles)
+        local p = list[#list]
+        if p then Mj.take(own, p[1], p[2]) end
+    end
+    local guard2 = 0
+    while not own.over and guard2 < 200 do
+        guard2 = guard2 + 1
+        local a, b = Mj.hint(own.tiles, rand, own.plan)
+        if a then Mj.take(own, a, b) elseif not Mj.shuffle(own, rand) then break end
+    end
+    check(own.over or Mj.clearable(own.tiles, rand) == false, "your own moves first, then the hints: cleared, or truly stuck (only Undo helps)")
+    -- shuffle: the same faces, and the tiles left can still all come off
+    local g = Mj.new("pyramid", rand)
+    for _k = 1, 10 do local a, b = Mj.hint(g.tiles, rand, g.plan); Mj.take(g, a, b) end
+    local before = {}
+    for _j, t in ipairs(g.tiles) do if not t.gone then before[#before + 1] = t.s .. (t.n or "") end end
+    check(Mj.shuffle(g, rand) and g.shuffles == 1, "Shuffle mixes the tiles left")
+    local after = {}
+    for _j, t in ipairs(g.tiles) do if not t.gone then after[#after + 1] = t.s .. (t.n or "") end end
+    table.sort(before); table.sort(after)
+    check(table.concat(before, ",") == table.concat(after, ",") and Mj.left(g.tiles) == 76 and Mj.clearable(g.tiles, rand), "…the same faces, all still able to come off")
+    check(Mj.undo(g) and Mj.left(g.tiles) == 78 and g.undos == 1 and Mj.undo({ tiles = {}, moves = {} }) == false, "Undo puts the last pair back")
+    -- a stack with nothing beside it: can't all come off
+    check(not Mj.clearable({ { x = 0, y = 0, z = 0 }, { x = 0, y = 0, z = 1 } }) and Mj.clearable({ { x = 0, y = 0, z = 0 }, { x = 1, y = 0, z = 0 } }),
+        "two tiles stacked can't both come off; side by side they can")
+    -- the kept game, a board cleared: the history, the counts, the achievements
+    plugin.store.games.mahjong = nil
+    local m, kg = Mj.state(plugin)
+    check(m.played == 1 and kg.layout == "pyramid" and #kg.tiles == 96 and not Mj.begun(kg), "the first game: the Pyramid, dealt")
+    Mj.deal(plugin)
+    check(B.store(plugin).mahjong.game.layout == "towers" and B.store(plugin).mahjong.played == 2, "New game: the other layout")
+    m, kg = Mj.state(plugin)
+    local unlocked = {}
+    local guard = 0
+    while not kg.over and guard < 200 do
+        guard = guard + 1
+        local a, b = Mj.hint(kg.tiles, rand, kg.plan)
+        if not a then Mj.shuffle(kg, rand)
+        else
+            local out = Mj.play(plugin, a, b, now)
+            for _j, u in ipairs(out.unlocked or {}) do unlocked[#unlocked + 1] = u.id or (u.a and u.a.id) or tostring(u) end
+        end
+    end
+    local st = B.store(plugin)
+    check(kg.over and m.wins == 1 and st.history[1].k == "mahjong" and st.history[1].s == "Towers" and st.stats.counts.mahjong == 1 and m.layouts.towers,
+        "cleared: in the history (Towers), counted")
+    check(st.unlocked.mahjong ~= nil and st.unlocked.mahjong_clean ~= nil and (kg.shuffles or 0) == 0 and st.unlocked.mahjong_both == nil,
+        "…Clear table and Steady hand won (the plan's pairs need no shuffle); not Both tables yet")
+    check(Mj.play(plugin, 1, 2, now) == nil and m.wins == 1, "a cleared table: nothing more to take, counted once")
+    local GSj = require("gzreader_gameboardscreen")
+    check(GSj.standing(plugin, "mahjong") == "done", "its card: Done")
+    -- the screen's sums
+    local MS = require("gzreader_mahjongscreen")
+    local L = MS.layout(600, 800, function(n) return n end, false, Mj.layout("pyramid"))
+    local bw = L.tw * 8 + L.depth * 5
+    check(L.tw >= 40 and L.th > L.tw and L.area.x >= 0 and L.area.x + bw <= 600 and L.area.y + L.area.h <= L.notes.y and L.notes.y + L.notes.h <= L.buttons.hint.y,
+        "on a Kindle 3's screen: tiles " .. L.tw .. " × " .. L.th .. ", the heap, the notes and the buttons apart")
+    local t = { x = 3, y = 3, z = 3 }
+    local tx, ty = MS.tileAt(L, t)
+    check(MS.tileUnder(L, { { x = 3, y = 3, z = 2 }, t }, tx + 2, ty + 2) == 2, "a tap on a heap: the tile on top")
+    local free = { 1, 2, 3 }
+    local ts = { { x = 2, y = 2, z = 0 }, { x = 5, y = 2, z = 0 }, { x = 2, y = 5, z = 0 } }
+    check(MS.nearest(ts, free, 1, "e") == 2 and MS.nearest(ts, free, 1, "s") == 3 and MS.nearest(ts, free, 1, "w") == nil, "the 5-way: to the nearest free tile that way")
+    check(#MS.DOTS == 9 and #MS.DOTS[7] == 7 and #MS.DOTS[9] == 9, "dots drawn 1 to 9")
+end
+
 print("== the games' text is big enough to read")
 do
     -- (the owner, 2026-12-01: text on the game board and in the games was too small. Sizes
     -- are scaled to the screen's width, so 9 was 9 px tall on a Kindle 3.)
-    for _i, name in ipairs({ "gameboard", "puzzle", "bingo", "mancala", "mosaic", "wordtiles" }) do
+    for _i, name in ipairs({ "gameboard", "puzzle", "bingo", "mancala", "mosaic", "wordtiles", "mahjong" }) do
         local f = assert(io.open(PLUGIN .. "/gzreader_" .. name .. "screen.lua", "rb"))
         local src = f:read("*a")
         f:close()
@@ -1496,7 +1622,7 @@ print("== a game's page asks for its own refresh when it opens")
 do
     -- (opened from a menu, only where the menu was got refreshed: the rest of the page
     -- showed what was under it until something was tapped)
-    for _i, name in ipairs({ "puzzle", "gameboard", "daily", "bingo", "mancala", "mosaic", "wordtiles" }) do
+    for _i, name in ipairs({ "puzzle", "gameboard", "daily", "bingo", "mancala", "mosaic", "wordtiles", "mahjong" }) do
         local f = assert(io.open(PLUGIN .. "/gzreader_" .. name .. "screen.lua", "rb"))
         local src = f:read("*a")
         f:close()

@@ -106,8 +106,9 @@ add({ fn = function(E)
     E.board = b
     local kinds = {}
     for _i, c in ipairs(b and b.cards or {}) do kinds[#kinds + 1] = c.kind end
-    check(E, b ~= nil and #b.items == 10 and table.concat(kinds, " ") == "cross words scramble maze bingo mosaic mancala wordtiles" and b.cab and b.score,
-        "opened: a game table: eight game cards (crossword, word search, scramble, maze, bingo, mosaic, mancala, word tiles), the trophy cabinet and the score card: " .. (b and #b.items or 0))
+    check(E, b ~= nil and #b.items == 11 and table.concat(kinds, " ") == "cross words scramble maze bingo mosaic mancala wordtiles mahjong" and b.ach and b.ach.tro and b.ach.streak,
+        "opened: a game table: nine game cards (… word tiles, mahjong) in three rows of three, and one Achievements panel (trophies, this week, latest): " .. (b and #b.items or 0))
+    check(E, b.cards[9].kind == "mahjong" and b.cards[9].y > b.cards[6].y and b.cards[9].x == b.cards[3].x, "Mahjong: the last card, bottom right")
     local note = b and cardOf(b, "words").note
     check(E, note ~= nil and note.text:find("hoose a theme", 1, true) ~= nil, "a word game not played yet: its card says to choose a theme")
     local inside, apart = true, true
@@ -119,7 +120,7 @@ add({ fn = function(E)
         end
     end
     check(E, inside and apart, "every part inside the board's frame, none over another")
-    local spare = b.dimen.h - b.frame - (b.score.y + b.score.h)
+    local spare = b.dimen.h - b.frame - (b.ach.y + b.ach.h)
     check(E, spare < b.dimen.h * 0.08, "the board fills the screen (" .. spare .. " px spare at the bottom)")
     check(E, b.cards[1].h >= b.dimen.h * 0.12, "the cards are big (" .. b.cards[1].w .. " × " .. b.cards[1].h .. " px)")
     -- the word search: it asks for a theme
@@ -306,11 +307,11 @@ add({ fn = function(E)
 end, after = 5 })
 add({ shot = "games-9-board-after" })
 add({ fn = function(E)
-    local item = E.board.score
+    local item = E.board.ach.streak
     local card
     for _i, c in ipairs(E.board.cards) do if c.kind == "scramble" then card = c end end
-    check(E, card and card.done and E.board.cab.trophies[1].at ~= nil and #item.lines == 1 and item.sum.text:find("1 finished", 1, true),
-        "on the board: the scramble's card stamped done, a trophy won, the score card's first line")
+    check(E, card and card.done and E.board.ach.tro.won[1] ~= nil and #item.lines == 1 and item.total.text:find("1 finished", 1, true),
+        "on the board: the scramble's card stamped done, a trophy won on the shelf, the first of the latest finishes")
     item.run()
 end, after = 4 })
 add({ shot = "games-10-history" })

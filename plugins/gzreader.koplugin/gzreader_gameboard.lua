@@ -7,7 +7,8 @@ themselves are gzreader_puzzles.lua's, on gzreader_puzzlescreen.lua's page.
 On it:
 - the games: a crossword, a word search, a word scramble, a maze, bingo
   (gzreader_bingo.lua), mosaic (gzreader_mosaic.lua) and mancala
-  (gzreader_mancala.lua), word tiles (gzreader_wordtiles.lua);
+  (gzreader_mancala.lua), word tiles (gzreader_wordtiles.lua), mahjong
+  (gzreader_mahjong.lua);
 - each word game is played on a theme asked for when you start it: today's
   paper, the book you're reading, several of your books, the season, a
   category (gzreader_gamewords.lua), the dictionary, or a theme the AI
@@ -691,6 +692,9 @@ Board.ACHIEVEMENTS = {
     { id = "mosaic_high", group = "boards", title = _("Master tiler"), text = _("Win at Mosaic with 70 points or more."), test = function(s) return (s.mosaic_high or 0) >= 1 end },
     { id = "mancala", group = "boards", title = _("Sower"), text = _("Win a game of Mancala."), test = function(s) return (s.counts.mancala or 0) >= 1 end },
     { id = "mancala_big", group = "boards", title = _("Full store"), text = _("Win at Mancala with 30 stones or more in your store."), test = function(s) return (s.mancala_big or 0) >= 1 end },
+    { id = "mahjong", group = "boards", title = _("Clear table"), text = _("Clear a Mahjong table."), test = function(s) return (s.counts.mahjong or 0) >= 1 end },
+    { id = "mahjong_clean", group = "boards", title = _("Steady hand"), text = _("Clear a Mahjong table without a hint, a shuffle or an undo."), test = function(s) return (s.mahjong_clean or 0) >= 1 end },
+    { id = "mahjong_both", group = "boards", need = 2, have = "mahjong_layouts", title = _("Both tables"), text = _("Clear the Pyramid and the Towers at Mahjong."), test = function(s) return (s.mahjong_layouts or 0) >= 2 end },
     { id = "wordtiles", group = "words", title = _("Wordsmith"), text = _("Win a game of Word Tiles."), test = function(s) return (s.counts.wordtiles or 0) >= 1 end },
     { id = "wordtiles_all", group = "words", title = _("All seven"), text = _("Lay all seven of your tiles in one turn of Word Tiles."), test = function(s) return (s.wordtiles_all or 0) >= 1 end },
     { id = "paper", group = "puzzles", title = _("The whole paper"), text = _("Finish a crossword, a word search and a scramble of the same day's paper."), test = function(s) return (s.paper or 0) >= 1 end },
@@ -968,6 +972,7 @@ function Board.kindName(kind)
     if kind == "mosaic" then return _("Mosaic") end
     if kind == "mancala" then return _("Mancala") end
     if kind == "wordtiles" then return _("Word Tiles") end
+    if kind == "mahjong" then return _("Mahjong") end
     return require("gzreader_puzzlescreen").tabLabel(kind)
 end
 
