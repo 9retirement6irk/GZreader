@@ -325,6 +325,12 @@ do
     rhythm.load()
     check(#rendered >= 1 and rendered[1] == "/covers/9.jpg" and rhythm.covers and rhythm.covers[1].w <= 300 and rhythm.covers[1].h <= 400,
         "covers from the server's pictures, at most half the screen")
+    -- a year read only on other devices: no "0 pages turned"
+    local none = kindle_data()
+    none.pages, none.duration, none.top_books, none.most_annotated = 0, 0, {}, nil
+    W.merge(plugin, none, groups)
+    local t0 = texts(Wrapped.buildPages(none, none.finished))
+    check(find(t0, "pages turned") == nil and find(t0, "2 books read") ~= nil, "nothing read on this Kindle: no pages-turned slide, the server's year still there")
 end
 
 print("opening: the server first, then the slides")

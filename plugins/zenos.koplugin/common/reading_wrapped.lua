@@ -413,10 +413,13 @@ function M.buildPages(data, finished)
     end
     local top_pages = most_pages and clean(most_pages.title) and T(_("Top: %1"), clean(most_pages.title)) or nil
     if kindle_note then top_pages = top_pages and (kindle_note .. " · " .. top_pages) or kindle_note end
-    add(with_covers({ icon = icon("book_open"),
-        stat = data.pages == 1 and _("1 page turned") or T(_("%1 pages turned"), data.pages),
-        stat_label = top_pages,
-        description = T(pick(PAGE_QUIPS, data.pages), data.pages) }, { most_pages }, 1))
+    -- (GZreader: a year read on other devices only has no pages to show here)
+    if data.pages > 0 or not data.server then
+        add(with_covers({ icon = icon("book_open"),
+            stat = data.pages == 1 and _("1 page turned") or T(_("%1 pages turned"), data.pages),
+            stat_label = top_pages,
+            description = T(pick(PAGE_QUIPS, data.pages), data.pages) }, { most_pages }, 1))
+    end
 
     local top = data.top_books[1]
     if top and clean(top.title) then
