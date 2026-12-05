@@ -7,6 +7,13 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "Reading Wrapped counts every device's year from BookOrbit or Grimmory; open it from the reading stats page", text = "Reading Wrapped, the slides of your year in reading, now counts what you read on every device when you're signed in to BookOrbit or Grimmory, not only this Kindle: time spent, books read and the top book, favourite author and genre, the biggest day, best month, longest streak, reading rhythm and recently finished, with covers. Pages turned and the most highlighted book are still this Kindle's. Open it from the bottom of the reading stats page (tap the widget on Home), or Settings → Extras → Reading Wrapped. With BookOrbit, its API key adds your books and reading hours; Grimmory needs permission to see statistics. With Wi-Fi off it uses the numbers it last got, or this Kindle's." },
+            { short = "ZenOS 4.4.0: a Wi-Fi crash after waking fixed, a faster library and stats, comics' details, Hide connection alerts", text = "ZenOS, GZreader's interface, is updated to 4.4.0. A Kindle no longer crashes when it scans for Wi-Fi right after waking. The library keeps its list when you switch tabs, and the stats page opens faster. Comics (CBZ) show their title, series and authors from the file. You can delete several highlights at once, and Set as default applies to every book. Settings → Privacy and diagnostics → Advanced has Hide connection alerts. Text sizes are as before; ZenOS's new setup pages and automatic scaling aren't used, and Reading Wrapped doesn't open by itself." },
+        },
+    },
+    {
         version = "2026.12.03",
         changes = {
             { short = "The dictionary downloads from GZreader's website, or from your device hub", text = "The English dictionary now comes from GZreader's website, where the sticker and paper packs are, with the updates branch as a fallback. A Kindle joined to a device hub gets it from the hub, which fetches it from the website once and keeps it for all its Kindles. Wherever it comes from, it's checked against its listed size and SHA-256 before it's added. The sync page takes it from the website too." },
