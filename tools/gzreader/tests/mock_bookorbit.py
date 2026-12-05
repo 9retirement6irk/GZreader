@@ -866,7 +866,7 @@ class Handler(BaseHTTPRequestHandler):
             if STATE.get("sessions_refused"):
                 return self.error(403, "API keys cannot use this route", "API_KEY_ROUTE_FORBIDDEN")
             import datetime
-            y, w = int((q.get("year") or ["2026"])[0]), int((q.get("week") or ["1"])[0])
+            y, w = int(q.get("year") or 2026), int(q.get("week") or 1)
             monday = datetime.date.fromisocalendar(y, w, 1)
             items = []
             # (every fourth week: a session of 30, 60 or 90 minutes with one of the first three books, Monday 21:00 UTC)
