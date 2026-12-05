@@ -858,6 +858,25 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, buf.getvalue(), "application/zip", {"Cache-Control": "no-store"})
             return self.error(404, "Not Found")
         # book requests: ask for a book the server doesn't have; your own listed, newest first
+        # the reader's own reading sessions, a week at a time (UserStatisticsController: session-timeline)
+        if p == "user-statistics/session-timeline":
+            if not self.api_key():
+                return
+            STATE["seen"].append([method, p])
+            if STATE.get("sessions_refused"):
+                return self.error(403, "API keys cannot use this route", "API_KEY_ROUTE_FORBIDDEN")
+            import datetime
+            y, w = int((q.get("year") or ["2026"])[0]), int((q.get("week") or ["1"])[0])
+            monday = datetime.date.fromisocalendar(y, w, 1)
+            items = []
+            # (every fourth week: a session of 30, 60 or 90 minutes with one of the first three books, Monday 21:00 UTC)
+            if w % 4 == 1:
+                b = BOOKS[w % 3]
+                items.append({"sessionId": y * 100 + w, "bookId": b["id"], "bookTitle": b["title"], "bookFormat": "EPUB", "bookSource": "koreader",
+                              "startedAt": monday.isoformat() + "T21:00:00.000Z", "endedAt": monday.isoformat() + "T22:00:00.000Z",
+                              "durationSeconds": 1800 * (1 + w % 3)})
+            sunday = monday + datetime.timedelta(days=6)
+            return self.send(200, {"year": y, "week": w, "weekStart": monday.isoformat(), "weekEnd": sunday.isoformat(), "items": items})
         if p == "book-requests" or p.startswith("book-requests/"):
             if not self.api_key(write=method != "GET"):
                 return
