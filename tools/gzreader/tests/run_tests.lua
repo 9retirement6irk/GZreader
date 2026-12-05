@@ -26890,7 +26890,7 @@ print("Stickers in drawings (gzreader_stickers.lua): the Memos fork's Kid Pix st
                     { id = grids.items[5].id, name = "D", type = "png", w = 10, h = 10, group = "Nope" } } } } })
             local mine = list.packs[1]
             check(table.concat(mine.groups, ",") == "Lines,Dots, Empty" and mine.items[1].group == "Dots" and mine.items[2].group == nil
-                and mine.items[3].group == "Lines" and mine.items[4].group == nil and PK.MAX_GROUPS == 20,
+                and mine.items[3].group == "Lines" and mine.items[4].group == nil and PK.MAX_GROUPS == 100,
                 "a pack's sub-packs read from its list: names each once (not numbers), control characters made spaces; an unknown one is none")
             -- a sub-pack inside another (the hub names it with the one it's in, within 60 bytes): a group of its own here
             local deep = store:parse({ version = 1, packs = { { slug = "deep", name = "Deep", groups = { "Lines", "Lines › Wide", "Lines › Wide › Extra" },

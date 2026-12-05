@@ -3452,12 +3452,12 @@ class Stickers(HubCase):
         pack = [p for p in self.call("/stickers/data")[1]["packs"] if p["id"] == garden][0]
         self.assertEqual(([g["name"] for g in pack["groups"]], len(pack["items"]), {item["group"] for item in pack["items"]}), (["Flowers"], 4, {None}))
         self.assertEqual(self.call("/stickers/group/remove", {"group": trees})[0], 400)
-        # a pack removed takes its sub-packs; at most 20 in a pack
+        # a pack removed takes its sub-packs; at most 100 in a pack
         self.call("/stickers/pack/remove", {"pack": other})
         self.assertIsNone(self.hub.db.one("SELECT 1 FROM sticker_groups WHERE id = ?", (fish,)))
-        for n in range(19):
-            self.call("/stickers/group/add", {"pack": garden, "name": "G%d" % n})
-        self.assertEqual(self.call("/stickers/group/add", {"pack": garden, "name": "One more"})[1]["why"], "That's as many sub-packs as a pack holds (20).")
+        for n in range(99):
+            self.assertEqual(self.call("/stickers/group/add", {"pack": garden, "name": "G%d" % n})[0], 200)
+        self.assertEqual(self.call("/stickers/group/add", {"pack": garden, "name": "One more"})[1]["why"], "That's as many sub-packs as a pack holds (100).")
         # managers only, with the page's token
         self.assertEqual(self.call("/stickers/group/add", {"pack": garden, "name": "Z"}, csrf="wrong")[0], 403)
 

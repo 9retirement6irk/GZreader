@@ -213,7 +213,7 @@ Managers have a **Notes** tab at the top, with two sub-tabs: **Stickers** and **
   - **▾** folds a section away (with what's inside it); **▸** opens it again. The page remembers this in your browser.
   - Its cross takes the sub-pack away. Its stickers and sub-packs stay where it was.
 
-  On the Kindle, a pack's Stickers tab shows a heading for each sub-pack; one inside another is named with the ones it's in, “Animals › Farm”. A pack can have up to 20, counting every depth.
+  On the Kindle, a pack's Stickers tab shows a heading for each sub-pack; one inside another is named with the ones it's in, “Animals › Farm”. A pack can have up to 100, counting every depth.
 - The cross on a sticker removes it.
 - **Kid Pix** has a tab that can't be changed. Those stickers aren't on the hub: a Kindle gets them from its Memos server, and only when that Memos has them (the Memos fork).
 
