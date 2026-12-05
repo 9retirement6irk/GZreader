@@ -194,8 +194,8 @@ if okb then
         hid_applied = true
         local adv2 = texts(require("modules/settings/sections/advanced_settings").build({ config = {}, plugin = plugin }))
         hid_applied = false
-        check(adv2 == "|Hide connection alerts|Disable Bluetooth HID passthrough|",
-            "…and Disable Bluetooth HID passthrough while a remote's system changes are in place (ZenOS's only way back) " .. adv2)
+        check(adv2 == "|Hide connection alerts|",
+            "…not the undo of the remotes and controllers setup, even once it's done: that's on Bluetooth's own page " .. adv2)
     end
     -- Reset GZreader: last, under a line, asks GZreader's reset (gzreader_reset.lua)
     local reset = advanced.sub_item_table[#advanced.sub_item_table]

@@ -42,11 +42,36 @@ local function open(on_changed, settings_subpage, plugin)
     local menu, render, show_actions, start, offer_mapping, offer_unmapping
     IconItem.installMenuPatch()
 
-    local function status_items(message)
+    -- GZreader: the undo of the remotes and controllers setup, at the foot of this page
+    -- (was in Advanced), only while its changes to this Kindle's system files are there
+    local function hid_undo_rows()
+        local Hid = package.loaded["modules/menu/bluetooth_adapters/kindle_hid"]
+            or require("modules/menu/bluetooth_adapters/kindle_hid")
+        if not (Hid.isSupported() and Hid.isApplied()) then return {} end
+        local label = _("Undo remote and controller setup")
         return {{
+            text = label, _zen_settings_row = true, _zen_display_text = label,
+            _zen_settings_breadcrumb = _("Removes the changes to this Kindle's system files; it restarts"),
+            gz_hid_undo = true,
+            callback = function()
+                UIManager:show(ConfirmBox:new{
+                    text = _("Undo the changes to this Kindle's system files for remotes and controllers? The Kindle restarts to finish."),
+                    ok_text = _("Undo and restart"),
+                    ok_callback = function()
+                        if Hid.teardown() then return Hid.reboot() end
+                        UIManager:show(InfoMessage:new{ text = _("Could not undo all system file changes.") })
+                    end,
+                })
+            end,
+        }}
+    end
+    local function status_items(message)
+        local rows = {{
             text = message, _zen_settings_row = true,
             _zen_display_text = message, select_enabled = false,
         }}
+        for _i, row in ipairs(hid_undo_rows()) do rows[#rows + 1] = row end
+        return rows
     end
     local function show_status(message)
         if closed then return end
@@ -298,6 +323,7 @@ local function open(on_changed, settings_subpage, plugin)
             if device.address == selected_address then selected_index = #rows end
         end
         if note then rows[#rows + 1] = status_items(note)[1] end
+        for _i, row in ipairs(hid_undo_rows()) do rows[#rows + 1] = row end
         menu:switchItemTable(nil, rows, selected_index)
     end
 

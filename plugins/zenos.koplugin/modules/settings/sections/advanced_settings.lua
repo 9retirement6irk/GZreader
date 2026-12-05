@@ -9,7 +9,6 @@ local M = {}
 function M.build(ctx)
     local items = {}
     local config, plugin = ctx.config, ctx.plugin
-    local UIManager = require("ui/uimanager")
 
     -- GZreader: no Extract metadata (CoverBrowser reads a book's details and
     -- cover by itself when it shows the book; GZreader's Catalog has its own)
@@ -45,31 +44,8 @@ function M.build(ctx)
         end,
     })
 
-    -- Kindle only: undoes the root filesystem changes of the Bluetooth switcher's HID setup
-    -- (GZreader: kept, as it's the only way back once a remote or controller was set up;
-    -- shown only while those changes are there)
-    local Hid = require("modules/menu/bluetooth_adapters/kindle_hid")
-    if Hid.isSupported() and Hid.isApplied() then
-        table.insert(items, {
-            text = _("Disable Bluetooth HID passthrough"),
-            help_text = _("Undo the changes to this Kindle's system files that let Bluetooth remotes and controllers work."),
-            enabled_func = Hid.isApplied,
-            callback = function()
-                UIManager:show(require("ui/widget/confirmbox"):new{
-                    text = _("Undo the changes to this Kindle's system files for remotes and controllers? The Kindle restarts to finish."),
-                    ok_text = _("Undo and restart"),
-                    ok_callback = function()
-                        if Hid.teardown() then return Hid.reboot() end
-                        UIManager:show(require("ui/widget/infomessage"):new{
-                            text = _("Could not undo all system file changes."),
-                        })
-                    end,
-                })
-            end,
-            keep_menu_open = true,
-        })
-    end
-
+    -- (GZreader: the undo of ZenOS's remotes and controllers setup is on Bluetooth's own page,
+    -- modules/menu/bluetooth_switcher.lua, while its changes are there)
 
     return items
 end
