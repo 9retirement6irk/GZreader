@@ -7,6 +7,12 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "Journal: goals met and the weather are saved as tags, and your own causes are offered, as in the Memos fork", text = "Journal entries are written as the Memos fork now writes them: each goal you met is a tag (#goals/worked-out) and the weather a tag (#weather/clear/37f), instead of a checklist and a line of text, so the fork can filter by them. The causes are your own list from the fork's journal settings, including ones you added. The state of mind panel shows the goals and the weather, and your own causes by their names." },
+        },
+    },
+    {
         version = "2026.12.03",
         changes = {
             { short = "The dictionary downloads from GZreader's website, or from your device hub", text = "The English dictionary now comes from GZreader's website, where the sticker and paper packs are, with the updates branch as a fallback. A Kindle joined to a device hub gets it from the hub, which fetches it from the website once and keeps it for all its Kindles. Wherever it comes from, it's checked against its listed size and SHA-256 before it's added. The sync page takes it from the website too." },
