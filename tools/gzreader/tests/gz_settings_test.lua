@@ -144,6 +144,10 @@ end
 
 local config = { features = {}, lockdown = {}, custom_icons = { active_pack = "" }, navbar = { show_tabs = {} }, _meta = {} }
 local plugin = { config = config, saveConfig = function() end, version = "4.3.0" }
+-- (ZenOS 4.4's Kindle HID setup: supported here, its system changes not made; its undo row shows only once they are)
+local hid_applied = false
+package.loaded["modules/menu/bluetooth_adapters/kindle_hid"] = { isSupported = function() return true end,
+    isApplied = function() return hid_applied end, teardown = function() return true end, reboot = function() end }
 local okb, root = pcall(require("modules/settings/zen_settings").build, plugin)
 check(okb and type(root) == "table", "Settings build " .. tostring(not okb and root or ""))
 if okb then
@@ -184,14 +188,22 @@ if okb then
     local advanced = find(privacy, "Advanced")
     local adv = texts(advanced and advanced.sub_item_table)
     print("    Advanced: " .. adv)
-    check(adv == "|KOReader settings|Reset GZreader|", "Privacy and diagnostics → Advanced: KOReader settings, then Reset GZreader " .. adv)
+    check(adv == "|Hide connection alerts|KOReader settings|Reset GZreader|",
+        "Privacy and diagnostics → Advanced: Hide connection alerts (ZenOS 4.4), KOReader settings, then Reset GZreader " .. adv)
+    do
+        hid_applied = true
+        local adv2 = texts(require("modules/settings/sections/advanced_settings").build({ config = {}, plugin = plugin }))
+        hid_applied = false
+        check(adv2 == "|Hide connection alerts|Disable Bluetooth HID passthrough|",
+            "…and Disable Bluetooth HID passthrough while a remote's system changes are in place (ZenOS's only way back) " .. adv2)
+    end
     -- Reset GZreader: last, under a line, asks GZreader's reset (gzreader_reset.lua)
-    local reset = advanced.sub_item_table[2]
+    local reset = advanced.sub_item_table[#advanced.sub_item_table]
     local asked_reset, menu_closed
     package.loaded["gzreader_reset"] = { confirm = function(g) asked_reset = g end }
     pcall(reset.callback, { closeMenu = function() menu_closed = true end })
     package.loaded["gzreader_reset"] = nil
-    check(advanced.sub_item_table[1].separator == true and reset.icon_glyph ~= nil and asked_reset == gz and menu_closed,
+    check(advanced.sub_item_table[#advanced.sub_item_table - 1].separator == true and reset.icon_glyph ~= nil and asked_reset == gz and menu_closed,
         "Reset GZreader: last, under a line, with an icon; it closes Settings and asks first (gzreader_reset.confirm)")
     check(find(items, "About") == nil, "no About on the first page (General → About)")
     local about_rows = find(general, "About").sub_item_table
@@ -224,7 +236,7 @@ if okb then
         "a service the device hub manages says Managed by hub on the right; the others their service")
     package.loaded["gzreader_hub"] = was_hub
     -- KOReader settings: KOReader's whole menu, nothing left out
-    local ko = advanced.sub_item_table[1]
+    local ko = find(advanced.sub_item_table, "KOReader settings")
     local asked
     package.loaded["modules/menu/app_launcher/native_menu"] = { settingsItems = function(scope, id, opts)
         asked = { scope = scope, id = id, unfiltered = type(opts) == "table" and opts.unfiltered }

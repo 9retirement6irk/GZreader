@@ -19,6 +19,9 @@ package.loaded["ui/uimanager"] = {
     forceRePaint = function() end,
 }
 package.loaded["ui/event"] = { new = function(_self, name) return { name = name } end }
+package.loaded["gettext"] = package.loaded["gettext"] or function(t) return t end
+-- (ZenOS 4.4's Kindle adapter loads its HID setup, which looks at files: none here)
+package.loaded["libs/libkoreader-lfs"] = package.loaded["libs/libkoreader-lfs"] or { attributes = function() return nil end, dir = function() return function() end end }
 local logged = {}
 package.loaded["common/zen_logger"] = { new = function()
     local function log(...) logged[#logged + 1] = table.concat({ ... }, " ") end
@@ -136,13 +139,13 @@ print("== the Kindle adapter: devices, pair, connect")
     check(devices[2].name == "Car Radio" and devices[2].paired and not devices[2].connected, "a paired one, not connected")
     local ok
     a.pair(devices[1], function(r) ok = r end)
-    check(ok == true and set[1] == "com.lab126.btfd Bond aa:bb:cc:00:00:01", "Pair: Bond with its address, then it's paired")
+    check(ok == true and set[1] == "com.lab126.btfd Bond AA:BB:CC:00:00:01", "Pair: Bond with its address (upper case since ZenOS 4.4), then it's paired")
     a.connect(devices[2], function(r) ok = r end)
-    check(ok == true and set[2] == "com.lab126.btfd Connect aa:bb:cc:00:00:02", "Connect: Connect with its address")
+    check(ok == true and set[2] == "com.lab126.btfd Connect AA:BB:CC:00:00:02", "Connect: Connect with its address")
     a.connect({ address = "not an address" }, function(r) ok = r end)
     check(ok == false and #set == 2, "a bad address isn't sent")
     for _i, line in ipairs(logged) do
-        if line:find("Desk Speaker", 1, true) or line:find("aa:bb:cc", 1, true) then
+        if line:find("Desk Speaker", 1, true) or line:lower():find("aa:bb:cc", 1, true) then
             check(false, "a device's name or address in the log: " .. line)
         end
     end

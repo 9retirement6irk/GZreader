@@ -46,9 +46,10 @@ function M.build(ctx)
     })
 
     -- Kindle only: undoes the root filesystem changes of the Bluetooth switcher's HID setup
-    -- (GZreader: kept, as it's the only way back once a remote or controller was set up).
+    -- (GZreader: kept, as it's the only way back once a remote or controller was set up;
+    -- shown only while those changes are there)
     local Hid = require("modules/menu/bluetooth_adapters/kindle_hid")
-    if Hid.isSupported() then
+    if Hid.isSupported() and Hid.isApplied() then
         table.insert(items, {
             text = _("Disable Bluetooth HID passthrough"),
             help_text = _("Undo the changes to this Kindle's system files that let Bluetooth remotes and controllers work."),
