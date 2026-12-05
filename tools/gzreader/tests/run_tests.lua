@@ -25466,8 +25466,13 @@ print("BookOrbit as the book server: sign in, browse, covers, download")
         local week_now = GS.isoWeekOfYear(os.time())
         check(wk and wk.sessions_error == nil and (week_now < 2 or (wk.books_count >= 1 and wk.books[1].duration >= 1800 and wk.books[1].authors
             and #wk.books[1].authors >= 1)), "…the sessions of the year (the API key's), with each book's authors")
-        local seen = bctl("/_mock/state")
-        check(seen:find("user%-statistics/session%-timeline") ~= nil or week_now < 1, "…asked a week at a time")
+        local today_t = os.date("*t")
+        local weeks_due = (today_t.month == 12 and today_t.day >= 29) and Wrap.isoWeeks(wyear) + 1 or week_now
+        local weeks_asked = 0
+        for _i, r in ipairs(bctl("/_mock/state").seen or {}) do
+            if r[2] == "user-statistics/session-timeline" then weeks_asked = weeks_asked + 1 end
+        end
+        check(weeks_asked == weeks_due, "…asked a week at a time, each week of the year so far once (" .. weeks_asked .. " of " .. weeks_due .. ")")
         local wdata = { year = wyear, pages = 10, duration = 60, books = 0, top_books = {}, authors = {}, series = {}, genres = {}, days = {}, hours = {},
             hour_books = {}, longest_streak = 0, reading_days = 0 }
         check(Wrap.merge(plugin, wdata, nil) and wdata.server == "BookOrbit" and wdata.duration == wk.duration and wdata.days_from_server
