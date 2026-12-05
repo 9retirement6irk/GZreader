@@ -58,7 +58,9 @@ A planner (a note that is only its name, tags and one PDF) opens straight on its
 
 ## Journal
 
-**Journal** makes an entry like the journaling mode of the [Memos fork](https://github.com/9retirement6irk/memos): how you feel (a face and seven steps from very unpleasant to very pleasant), the words for the feeling, what's behind it, and what you did. An entry shows it all as a state of mind panel after the text.
+**Journal** makes an entry like the journaling mode of the [Memos fork](https://github.com/9retirement6irk/memos): how you feel (a face and seven steps from very unpleasant to very pleasant), the words for the feeling, what's behind it, what you did, the goals you met and the weather. An entry shows it all as a state of mind panel after the text.
+
+As the fork does, everything you choose is saved as tags on the entry's last line, so you can filter by any of it: `#goals/worked-out` for each goal you met and `#weather/clear/37f` for the weather, using the prefixes in the fork's journal settings. The causes are your own list from those settings, including any you added yourself. Entries from before December 2026 keep their goals checklist and weather line as text.
 
 Each new entry offers one of the fork's 20 prompts, such as "What was the best part of your day?" or "What would you tell your future self?". **Another prompt** shows the next one.
 

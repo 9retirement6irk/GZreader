@@ -2,8 +2,9 @@
 The state of mind panel at the foot of a journal entry, as the owner's Memos
 fork draws it (web components/Journal/JournalStatePanel.tsx): the mood on its
 seven-step scale, the feelings, what they were because of, and what the day
-held. It stands for the entry's journal tags (#mood/…, #felt/…, #impact/…,
-#did/…), which stay in the note as written; the note page leaves out the
+held, the goals met and the weather. It stands for the entry's journal tags
+(#mood/…, #felt/…, #impact/…, #did/…, #goals/…, #weather/clear/37f), which
+stay in the note as written; the note page leaves out the
 tags it shows (`shown`), and a tap on an item shows the notes with its tag.
 
 On a grey screen the scale's steps carry −3 … +3 and the chosen one is
@@ -28,11 +29,19 @@ State.IMPACT_ICONS = {
     tasks = "list-checks", travel = "plane", weather = "cloud-sun", work = "briefcase",
 }
 
+--- An icon for each sky (the fork's WEATHER_ICONS).
+State.WEATHER_ICONS = {
+    clear = "sun", ["mostly-clear"] = "sun", ["partly-cloudy"] = "cloud-sun", cloudy = "cloud", fog = "cloud-fog",
+    drizzle = "cloud-drizzle", rain = "cloud-rain", snow = "snowflake", thunderstorm = "cloud-lightning",
+}
+
 local _ = require("gettext")
 State.TITLES = {
     feelings = _("Feelings"),
     impacts = _("Because of"),
     activities = _("Did"),
+    goals = _("Daily goals"),
+    weather = _("Weather"),
 }
 
 -- the tag's value after `prefix` (lowercased), when it's one segment; else nil
@@ -45,21 +54,17 @@ local function after(tag, prefix)
     return rest
 end
 
-local function isImpact(id)
-    for _i, v in ipairs(Journal.IMPACTS) do if v == id then return true end end
-    return false
-end
-
 --- What a note's tags (without "#") say, as the panel shows it, or nil when
 --- there's nothing it can draw:
 --- { valence, kind = "today"|"now", mood_tag, feelings = { { id, tag, label } },
 ---   impacts = { { id, tag, label, icon } }, activities = { { id, tag, label, icon } },
+---   goals = { { id, tag, label } }, weather = { tag, kind, temperature, unit, text } or nil,
 ---   shown = { [lowercased tag] = true } }
 function State.of(tags, settings)
     settings = settings or Journal.defaults()
     tags = tags or {}
     local shown = {}
-    local st = { feelings = {}, impacts = {}, activities = {}, shown = shown }
+    local st = { feelings = {}, impacts = {}, activities = {}, goals = {}, shown = shown }
     st.valence = Journal.valenceFromTags(tags, settings.moodTagPrefix)
     if st.valence then
         st.kind = "today"
@@ -91,8 +96,9 @@ function State.of(tags, settings)
     end
     gather(st.feelings, settings.feelingTagPrefix, function(id) return Journal.FEELINGS[id] ~= nil end,
         function(it) it.label = Journal.words(it.id) end)
-    gather(st.impacts, settings.impactTagPrefix, isImpact,
-        function(it) it.label = Journal.words(it.id); it.icon = State.IMPACT_ICONS[it.id] or "sparkles" end)
+    -- (a cause of the user's own too, by its name: the fork's causes list, 2026-12-04)
+    gather(st.impacts, settings.impactTagPrefix, function() return true end,
+        function(it) it.label = Journal.impactLabel(settings, it.id); it.icon = State.IMPACT_ICONS[it.id] or "sparkles" end)
     gather(st.activities, settings.activityTagPrefix, function() return true end, function(it)
         for _i, a in ipairs(settings.activities or {}) do
             if tostring(a.id):lower() == it.id then it.label, it.icon = a.label, a.icon end
@@ -100,7 +106,32 @@ function State.of(tags, settings)
         it.label = it.label or Journal.words(it.id)
         it.icon = it.icon or "star"
     end)
-    if not st.valence and #st.feelings == 0 and #st.impacts == 0 and #st.activities == 0 then return nil end
+    -- goals met: the goal as the user wrote it (one renamed since shows by its tag)
+    if Journal.normalizePrefix(settings.goalTagPrefix or "") ~= "" then
+        gather(st.goals, settings.goalTagPrefix, function() return true end, function(it)
+            for _i, g in ipairs(settings.goals or {}) do
+                if Journal.tagSegment(g) == it.id then it.label = g end
+            end
+            it.label = it.label or it.id
+        end)
+    end
+    -- the weather: the first tag that's a sky and a temperature
+    local wp = Journal.normalizePrefix(settings.weatherTagPrefix or ""):lower()
+    for _i, t in ipairs(wp ~= "" and tags or {}) do
+        local low = tostring(t):lower()
+        if not st.weather and low:sub(1, #wp) == wp then
+            local kind, temp, unit = low:sub(#wp + 1):match("^([a-z%-]+)/(%-?%d%d?%d?)([fc])$")
+            local known = false
+            for _j, k in ipairs(Journal.WEATHER_KINDS) do if k == kind then known = true end end
+            if known then
+                local w = { tag = t, kind = kind, temperature = tonumber(temp), unit = unit == "f" and "fahrenheit" or "celsius" }
+                w.text = require("gzreader_journalplace").weatherLine(w)
+                st.weather = w
+                shown[low] = true
+            end
+        end
+    end
+    if not st.valence and #st.feelings == 0 and #st.impacts == 0 and #st.activities == 0 and #st.goals == 0 and not st.weather then return nil end
     return st
 end
 
@@ -269,6 +300,17 @@ function State.widget(st, width, opts)
                 TextWidget:new{ text = it.label, face = face(13), max_width = tw } },
         }
     end, S(10))
+    local function iconChip(icon, text)
+        return chip(HorizontalGroup:new{ align = "center",
+            IconWidget:new{ file = State.iconPath(icon), width = S(18), height = S(18), alpha = true },
+            HorizontalSpan:new{ width = S(6) },
+            TextWidget:new{ text = text, face = face(16), max_width = inner - S(50) } })
+    end
+    section("goals", st.goals, function(it) return iconChip("square-check", it.label) end, S(8))
+    if st.weather then
+        local w = st.weather
+        section("weather", { { tag = w.tag, label = w.text } }, function(it) return iconChip(State.WEATHER_ICONS[w.kind] or "cloud", it.label) end, S(8))
+    end
 
     return FrameContainer:new{ background = Blitbuffer.Color8(0xEE), color = Blitbuffer.Color8(0xCC),
         bordersize = Size.border.thin, radius = S(10), margin = 0, padding = pad, width = width,
