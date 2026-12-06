@@ -7,6 +7,12 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "Fit pictures: magazines with pages of different sizes are no longer stretched wide when the bars are hidden", text = "Fit pictures: in a fixed-layout magazine whose pages are different sizes (for example one whose white borders were trimmed), every page was fitted the way one page needed. With the bars hidden, the narrower pages came out stretched wide. Now each page fills the screen's width or height, whichever it reaches first, and keeps its shape. Books fitted before are fitted again once when they open." },
+        },
+    },
+    {
         version = "2026.12.03",
         changes = {
             { short = "The dictionary downloads from GZreader's website, or from your device hub", text = "The English dictionary now comes from GZreader's website, where the sticker and paper packs are, with the updates branch as a fallback. A Kindle joined to a device hub gets it from the hub, which fetches it from the website once and keeps it for all its Kindles. Wherever it comes from, it's checked against its listed size and SHA-256 before it's added. The sync page takes it from the website too." },
