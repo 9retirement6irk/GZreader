@@ -9,6 +9,8 @@ GZreader recognizes picture books when you open or download them and fits them b
 - **Fit picture books when they're opened**: on by default.
 - **Turn off for this book.**
 
+Each page keeps its own shape. In a magazine whose pages are different sizes (one whose white borders were trimmed, say), each page fills the screen's width or height, whichever it reaches first. A narrow page then has white at its sides rather than being stretched.
+
 Small scans are enlarged to fill the screen, so they can look a little soft. An EPUB made from a PDF, with its text separate from its pictures, isn't treated as a picture book.
 
 Books brought by the [sync page](Sync-with-a-Computer) have their big pictures made the screen's size first, so they open faster on older Kindles.
