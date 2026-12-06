@@ -16,6 +16,7 @@ Images: `ghcr.io/<owner>/gzreader-hub:latest` from main and a release's name wit
 - `gzhub/db.py`: the SQLite database.
 - `gzhub/pages.py`: the portal's HTML.
 - `gzhub/config.py`: settings from the environment.
+- `gzhub/packfile.py`: packs written out as a file and read back in (below).
 - `gzhub/pictures.py` also keeps the wallpaper packs (kind `wallpapers`: the Wallpapers page, `/wallpapers/…`, `/api/v1/wallpapers/…`, `checkin` answering `wallpapers: {rev}`; JPEG or PNG, 1000 kB and 4096 px a side at most; `gzhub/wallpaper_packs/` from `tools/gzreader/make_wallpapers.py`).
 - `gzhub/builtin_papers/`: GZreader's own papers (Paper, Planners, Health, Money) as the paper library's first packs, slugs `gzreader-paper`, `gzreader-planners`, `gzreader-health`, `gzreader-money`, origin `gzreader-builtin`, put in once (`meta.papers_builtin_seeded`, older hubs too). An item is `type: "builtin"` with `ref` (the page's id on the Kindle; its `data` column holds the ref, never served) and a tile for the page; devices get `{id, name, type: "builtin", ref, w, h, group?}` and fetch nothing for it. A ref `planner:<id>` is a planner book (the state marks it `book`; a Kindle offers it only for a new drawing). A site pack may carry builtin items too (Music's `music`). `state()` gives each of the four packs `left_out` (GZreader's pages in no pack; `POST /papers/put-back {pack, ref}` puts one back in its own sub-pack), and a page GZreader adds later is put in once (`meta.papers_builtin_known`). Written by `tools/gzreader/emulator/export_builtin_papers.lua` then `tools/gzreader/make_builtin_papers.py`; the plugin suite checks the list matches `Notepaper.TABS`.
 - `gzhub/subpacks.py`: sub-packs for both libraries (tables `sticker_groups` and `picture_groups`; a column `grp` on `stickers` and `pictures`, added on start), and `static/subpacks.js`, the pages' sections for them.
@@ -74,6 +75,15 @@ A device of the hub downloads sticker packs from the hub in the site's place: on
 - `GET /api/v1/stickers/files/<id>.<type>` (the device) → the picture. A device keeps it only when its SHA-256 starts with `<id>`.
 
 The portal's side (managers only; JSON with `X-CSRF-Token`, each answering the library as `GET /stickers/data` gives it): `POST /stickers/pack/add {name}`, `/pack/rename {pack, name}`, `/pack/remove {pack}`, `/pack/order {packs: [ids]}`, `/stickers/order {pack, stickers: [ids]}`, `/stickers/rename {sticker, name}`, `/stickers/remove {sticker}`, `/stickers/move {sticker, pack, group?, before?}` (into another pack and/or one of its sub-packs, before sticker `before` or at the end of the sub-pack), `/stickers/group/add {pack, name}` (answers `made_group`), `/group/rename {group, name}`, `/group/remove {group}` (its stickers stay, in none), `/group/order {pack, groups: [ids]}`, `/stickers/restore {}`, and `POST /stickers/upload?pack=<id>&file=<name>` with the file as the body. A refusal is `400 {error: "refused", why}`. Uploads are checked (`stickers.inspect`): a PNG by its header; an SVG as XML without a DOCTYPE, scripts, event handlers, animation, foreign content or links out. Pictures are in the database (`stickers.data`), and served with `default-src 'none'`.
+
+## Packs as a file
+
+`gzhub/packfile.py` (managers only; the controls are `static/packfile.js`):
+
+- `GET /packs/export` → every pack of the hub as one ZIP; `?kind=stickers|papers|wallpapers|ornaments` → that kind's packs; `&pack=<id>` → one pack. Written to a temporary file in the data folder and sent in pieces.
+- `POST /packs/import` (the ZIP as the body, `X-CSRF-Token`; `?replace=1` puts a pack in the place of the one with its slug, else it's added under another slug) → `{packs: {kind: n}, items, replaced, left, left_packs, why, words}`. 1 GB at most.
+
+The file: `packs.json` (`{format: "gzreader-packs", version: 1, made, libraries: {<kind>: [{slug, name, tint, edge, own, groups: [{name, in}], items: [{name, file, tile, group, ref, meta}]}]}}`; `in` and `group` are places in the pack's `groups` list), `files/<kind>/<id>.<type>` and `tiles/<kind>/<id>.png`. Reading one in goes through the same checks and limits as the pages' uploads (`stickers.inspect`, `pictures.Library.inspect`); members are read by the names the list gives (16 hex digits and a type), never unpacked to disk, and never more of one than a picture may be.
 
 ## Shared state: what a person's devices keep the same
 

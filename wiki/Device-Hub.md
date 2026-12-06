@@ -213,11 +213,22 @@ Managers have a **Notes** tab at the top, with two sub-tabs: **Stickers** and **
   - **▾** folds a section away (with what's inside it); **▸** opens it again. The page remembers this in your browser.
   - Its cross takes the sub-pack away. Its stickers and sub-packs stay where it was.
 
-  On the Kindle, a pack's Stickers tab shows a heading for each sub-pack; one inside another is named with the ones it's in, “Animals › Farm”. A pack can have up to 20, counting every depth.
+  On the Kindle, a pack's Stickers tab shows a heading for each sub-pack; one inside another is named with the ones it's in, “Animals › Farm”. A pack can have up to 100, counting every depth.
 - The cross on a sticker removes it.
 - **Kid Pix** has a tab that can't be changed. Those stickers aren't on the hub: a Kindle gets them from its Memos server, and only when that Memos has them (the Memos fork).
 
-A hub keeps up to 40 packs of up to 200 stickers each. On a Kindle the packs show in colour on colour screens; SVGs are drawn by KOReader's SVG reader, which knows shapes, paths and gradients but not text or filters, so a fancy SVG may look different there (a PNG always looks the same).
+A hub keeps up to 40 packs of up to 1,000 stickers each (512 MB of stickers in all). On a Kindle the packs show in colour on colour screens; SVGs are drawn by KOReader's SVG reader, which knows shapes, paths and gradients but not text or filters, so a fancy SVG may look different there (a PNG always looks the same).
+
+### Packs as a file: export and import
+
+Under the sheet on the Stickers, Paper, Wallpapers and Ornaments pages there's a row **Export as a file** and a button **Import a file…**.
+
+- **This pack** downloads the pack shown as one ZIP file: its pictures as you uploaded them, their names and order, and its sub-packs.
+- **All sticker packs** (or paper, wallpaper, ornament packs) downloads every pack on that page.
+- **Everything** downloads every pack of the hub, of all four kinds: your whole set-up of packs in one file. Keep it as a copy, or import it on another hub to set that one up the same.
+- **Import a file…** reads such a file back in, into whichever kinds it holds. For a pack that's on the hub already it asks there: **Replace it** puts the file's pack in its place (the Kindles that downloaded it follow at their next check-in), **Keep both** adds the file's as a second pack.
+
+What a file holds is only packs: nothing about people, Kindles or sign-ins. GZreader's own paper pages are named in it, not carried (a Kindle draws them itself). When a file is read in, every picture is checked as an upload is, with the same limits; one that fails is left out and the page says how many. A file can be 1 GB at most. Behind a reverse proxy, a big import also needs the proxy to allow an upload that size.
 
 
 ## Papers: paper packs and your own backgrounds

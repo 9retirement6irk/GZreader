@@ -3452,12 +3452,12 @@ class Stickers(HubCase):
         pack = [p for p in self.call("/stickers/data")[1]["packs"] if p["id"] == garden][0]
         self.assertEqual(([g["name"] for g in pack["groups"]], len(pack["items"]), {item["group"] for item in pack["items"]}), (["Flowers"], 4, {None}))
         self.assertEqual(self.call("/stickers/group/remove", {"group": trees})[0], 400)
-        # a pack removed takes its sub-packs; at most 20 in a pack
+        # a pack removed takes its sub-packs; at most 100 in a pack
         self.call("/stickers/pack/remove", {"pack": other})
         self.assertIsNone(self.hub.db.one("SELECT 1 FROM sticker_groups WHERE id = ?", (fish,)))
-        for n in range(19):
-            self.call("/stickers/group/add", {"pack": garden, "name": "G%d" % n})
-        self.assertEqual(self.call("/stickers/group/add", {"pack": garden, "name": "One more"})[1]["why"], "That's as many sub-packs as a pack holds (20).")
+        for n in range(99):
+            self.assertEqual(self.call("/stickers/group/add", {"pack": garden, "name": "G%d" % n})[0], 200)
+        self.assertEqual(self.call("/stickers/group/add", {"pack": garden, "name": "One more"})[1]["why"], "That's as many sub-packs as a pack holds (100).")
         # managers only, with the page's token
         self.assertEqual(self.call("/stickers/group/add", {"pack": garden, "name": "Z"}, csrf="wrong")[0], 403)
 
@@ -3649,7 +3649,9 @@ class Stickers(HubCase):
         self.assertEqual([item["name"] for item in state["packs"][3]["items"]], ["Inside"])
         self.assertEqual(self.call("/stickers/remove", {"sticker": ids[1]})[0], 400)
         self.assertEqual(self.fetch("/api/v1/stickers/files/%s.png" % served[1]["id"], {"Authorization": "Bearer " + self.token})[0], 404)
-        # a pack holds so many stickers
+        # a pack holds so many stickers (1,000; the hub 512 MB of them in all)
+        self.assertEqual((stickers.MAX_STICKERS, stickers.MAX_TOTAL), (1000, 512 * 1024 * 1024))
+        self.assertEqual(self.call("/stickers/data")[1]["limits"]["stickers"], 1000)
         was = stickers.MAX_STICKERS
         stickers.MAX_STICKERS = 1
         try:
@@ -3684,6 +3686,278 @@ class Stickers(HubCase):
             self.assertEqual(a.read(), b.read())
         self.assertEqual(sorted(os.listdir(os.path.join(mine, "files"))), sorted(os.listdir(os.path.join(site, "files"))))
         self.assertEqual(os.path.realpath(stickers.default_dir()), os.path.realpath(mine))
+
+
+class PackFiles(HubCase):
+    """Packs as a file (gzhub/packfile.py): one pack, a kind's packs or everything written out, and read back in."""
+
+    SVG = b'<svg xmlns="http://www.w3.org/2000/svg" width="200" height="50"><rect width="200" height="50" fill="#123456"/></svg>'
+
+    def setUp(self):
+        super().setUp()
+        self.make_admin()
+
+    def call(self, path, body=None, raw=None, client=None, csrf=None, ctype="application/json"):
+        client = client or self.web
+        if body is None and raw is None:
+            status, text, _h = client.get(path)
+        else:
+            headers = {"Content-Type": ctype, "X-CSRF-Token": client.csrf() if csrf is None else csrf}
+            status, text, _h = client.request("POST", path, body=raw if raw is not None else body, headers=headers)
+        return status, (json.loads(text) if text.startswith("{") else text)
+
+    def download(self, path, client=None):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=30)
+        conn.request("GET", path, headers={"Cookie": "gzhub_session=" + (client or self.web).cookie})
+        resp = conn.getresponse()
+        data = resp.read()
+        conn.close()
+        return resp.status, data, resp.headers
+
+    @staticmethod
+    def png(width, height, grey=0x30):
+        import struct
+        import zlib
+
+        def chunk(kind, data):
+            return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+        rows = b"".join(b"\x00" + bytes([grey]) * width for _ in range(height))
+        return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 0, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
+
+    @staticmethod
+    def unzip(data):
+        import io
+        import zipfile
+        archive = zipfile.ZipFile(io.BytesIO(data))
+        return archive, json.loads(archive.read("packs.json"))
+
+    @staticmethod
+    def zipped(manifest, files=None):
+        import io
+        import zipfile
+        out = io.BytesIO()
+        with zipfile.ZipFile(out, "w") as archive:
+            if manifest is not None:
+                archive.writestr("packs.json", manifest if isinstance(manifest, (str, bytes)) else json.dumps(manifest))
+            for name, data in (files or {}).items():
+                archive.writestr(name, data)
+        return out.getvalue()
+
+    def own_pack(self):
+        """A sticker pack of the manager's own: two sub-packs (one inside the other), three stickers. Its id."""
+        made = self.call("/stickers/pack/add", {"name": "Our garden"})[1]["made"]
+        trees = self.call("/stickers/group/add", {"pack": made, "name": "Trees"})[1]["made_group"]
+        oaks = self.call("/stickers/group/add", {"pack": made, "name": "Oaks", "parent": trees})[1]["made_group"]
+        for n, name in enumerate(("leaf.svg", "oak.png", "acorn.png")):
+            data = self.SVG if name.endswith(".svg") else self.png(20 + n, 40)
+            self.assertEqual(self.call("/stickers/upload?pack=%d&file=%s" % (made, name), raw=data, ctype="application/octet-stream")[0], 200)
+        pack = [p for p in self.call("/stickers/data")[1]["packs"] if p["id"] == made][0]
+        ids = [item["id"] for item in pack["items"]]
+        self.assertEqual(self.call("/stickers/move", {"sticker": ids[1], "pack": made, "group": trees})[0], 200)
+        self.assertEqual(self.call("/stickers/move", {"sticker": ids[2], "pack": made, "group": oaks})[0], 200)
+        return made
+
+    def served(self, kind, slug):
+        """A pack as devices are served it (without the library's rev)."""
+        index = getattr(self.hub, kind).index()
+        return next((pack for pack in index["packs"] if pack["slug"] == slug), None)
+
+    def test_one_pack_out_and_in_again(self):
+        made = self.own_pack()
+        before = self.served("stickers", "our-garden")
+        status, data, headers = self.download("/packs/export?kind=stickers&pack=%d" % made)
+        self.assertEqual((status, headers["Content-Type"]), (200, "application/zip"))
+        self.assertEqual(headers["Content-Disposition"], 'attachment; filename="gzreader-sticker-our-garden.zip"')
+        self.assertEqual(int(headers["Content-Length"]), len(data))
+        archive, manifest = self.unzip(data)
+        self.assertEqual((manifest["format"], manifest["version"], list(manifest["libraries"])), ("gzreader-packs", 1, ["stickers"]))
+        pack = manifest["libraries"]["stickers"][0]
+        self.assertEqual((pack["slug"], pack["name"], pack["own"]), ("our-garden", "Our garden", False))
+        self.assertEqual(pack["groups"], [{"name": "Trees", "in": None}, {"name": "Oaks", "in": 0}])
+        self.assertEqual([(item["name"], item["group"]) for item in pack["items"]], [("Leaf", None), ("Oak", 0), ("Acorn", 1)])
+        # each picture is in the file once, as it was uploaded, under the name its SHA-256 starts
+        self.assertEqual(sorted(archive.namelist()), sorted(["packs.json"] + ["files/stickers/" + item["file"] for item in pack["items"]]))
+        self.assertEqual(archive.read("files/stickers/" + pack["items"][0]["file"]), self.SVG)
+        self.assertEqual(hashlib.sha256(archive.read("files/stickers/" + pack["items"][1]["file"])).hexdigest()[:16], pack["items"][1]["file"][:16])
+        self.assertNotIn(b"will", data.lower())  # (nothing about people in it)
+        # read in beside the pack that's here: a second pack, another slug, the same stickers and sub-packs
+        status, result = self.call("/packs/import", raw=data, ctype="application/zip")
+        self.assertEqual(status, 200)
+        self.assertEqual((result["packs"], result["items"], result["replaced"], result["left"]), ({"stickers": 1}, 3, 0, 0))
+        self.assertEqual(result["words"], "Imported 1 pack (1 sticker), 3 pictures.")
+        copy = self.served("stickers", "our-garden-2")
+        self.assertEqual((copy["name"], copy["groups"], copy["items"]), (before["name"], before["groups"], before["items"]))
+        self.assertEqual(copy["groups"], ["Trees", "Trees › Oaks"])
+        # read in to replace: the same slug (a Kindle that downloaded it follows), in its old place among the packs
+        self.call("/stickers/pack/rename", {"pack": made, "name": "Changed since"})
+        order = [pack["slug"] for pack in self.hub.stickers.index()["packs"]]
+        status, result = self.call("/packs/import?replace=1", raw=data, ctype="application/zip")
+        self.assertEqual((status, result["replaced"], result["packs"]), (200, 1, {"stickers": 1}))
+        self.assertIn("1 replaced the pack that was here.", result["words"])
+        after = self.served("stickers", "our-garden")
+        self.assertEqual((after["name"], after["groups"], after["items"]), (before["name"], before["groups"], before["items"]))
+        self.assertEqual([pack["slug"] for pack in self.hub.stickers.index()["packs"]], order)
+        self.assertIsNone(self.hub.stickers.pack(made))
+        # the activity log says who did it, with no pack or file names
+        logged = " ".join(row["text"] for row in self.hub.db.activity(None, None, 20))
+        self.assertIn("exported a pack as a file", logged)
+        self.assertIn("imported a packs file: 1 packs, 3 pictures", logged)
+        self.assertNotIn("garden", logged.lower())
+
+    def test_everything_out_and_into_another_hub(self):
+        self.own_pack()
+        paper = self.call("/papers/pack/add", {"name": "My pages"})[1]["made"]
+        page = self.call("/papers/upload?pack=%d&file=lined.png" % paper, raw=self.png(60, 80), ctype="application/octet-stream")[1]["made"]
+        self.assertEqual(self.call("/papers/tile?picture=%d" % page, raw=self.png(30, 40, 0x80), ctype="application/octet-stream")[0], 200)
+        # a kind's packs; everything
+        status, data, headers = self.download("/packs/export?kind=papers")
+        archive, manifest = self.unzip(data)
+        self.assertEqual(list(manifest["libraries"]), ["papers"])
+        self.assertRegex(headers["Content-Disposition"], r'filename="gzreader-paper-packs-\d{4}-\d\d-\d\d\.zip"')
+        status, everything, headers = self.download("/packs/export")
+        self.assertRegex(headers["Content-Disposition"], r'filename="gzreader-packs-\d{4}-\d\d-\d\d\.zip"')
+        archive, manifest = self.unzip(everything)
+        self.assertEqual(list(manifest["libraries"]), ["stickers", "papers", "wallpapers", "ornaments"])
+        mine = [pack for pack in manifest["libraries"]["papers"] if pack["slug"] == "my-pages"][0]
+        self.assertEqual(archive.read("files/papers/" + mine["items"][0]["file"]), self.png(60, 80))
+        self.assertEqual(archive.read("tiles/papers/" + mine["items"][0]["tile"]), self.png(30, 40, 0x80))
+        builtin = [item for pack in manifest["libraries"]["papers"] for item in pack["items"] if item.get("ref")]
+        self.assertTrue(builtin and all("file" not in item for item in builtin))  # (GZreader's own pages: named, not carried)
+        self.assertTrue(any(pack["own"] for pack in manifest["libraries"]["stickers"]))
+        before = {kind: getattr(self.hub, kind).index()["packs"] for kind in ("stickers", "papers", "wallpapers", "ornaments")}
+        # into a new hub, replacing what it starts with: the same packs, in the same order, served the same
+        import tempfile
+        other_dir = tempfile.TemporaryDirectory()
+        other, server, _log = start_hub(other_dir.name)
+        try:
+            web = Client(server.server_address[1])
+            web.post("/setup", {"username": "ada", "password": "a long password", "password2": "a long password"})
+            port, self.port = self.port, server.server_address[1]
+            try:
+                status, result = self.call("/packs/import?replace=1", raw=everything, client=web, ctype="application/zip")
+            finally:
+                self.port = port
+            self.assertEqual(status, 200)
+            self.assertEqual(result["left"], 0, result)
+            self.assertEqual(result["left_packs"], 0, result)
+            self.assertEqual(sum(result["packs"].values()), sum(len(packs) for packs in before.values()))
+            for kind, packs in before.items():
+                self.assertEqual(getattr(other, kind).index()["packs"], packs, kind)
+            # GZreader's own are still GZreader's own there (nothing "missing" to put back)
+            state = other.stickers.state()
+            self.assertEqual(state["missing"], [])
+            self.assertTrue([pack for pack in state["packs"] if pack["slug"] == "whimsy"][0]["own"])
+            self.assertFalse([pack for pack in state["packs"] if pack["slug"] == "our-garden"][0]["own"])
+        finally:
+            server.shutdown()
+            server.server_close()
+            other_dir.cleanup()
+
+    def test_what_is_read_in_is_checked(self):
+        from gzhub import packfile, stickers
+        count = len(self.hub.stickers.index()["packs"])
+
+        def refused(raw, words, code=400):
+            status, answer = self.call("/packs/import", raw=raw, ctype="application/zip")
+            self.assertEqual((status, answer.get("error")), (code, "refused"), answer)
+            self.assertIn(words, answer["why"])
+
+        refused(b"this is not a zip file", "isn't a GZreader packs file")
+        refused(self.zipped(None, {"readme.txt": b"hello"}), "isn't a GZreader packs file")
+        refused(self.zipped("{not json"), "isn't a GZreader packs file")
+        refused(self.zipped({"format": "something-else", "version": 1, "libraries": {}}), "isn't a GZreader packs file")
+        refused(self.zipped({"format": "gzreader-packs", "version": 2, "libraries": {}}), "newer GZreader hub")
+        refused(self.zipped({"format": "gzreader-packs", "version": 1, "libraries": {"stickers": []}}), "no packs in it")
+        refused(self.zipped({"format": "gzreader-packs", "version": 1, "libraries": {"people": [{"name": "x", "items": []}]}}), "no packs in it")
+        self.assertEqual(len(self.hub.stickers.index()["packs"]), count)
+        good = hashlib.sha256(self.SVG).hexdigest()[:16] + ".svg"
+        script = b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><script>alert(1)</script></svg>'
+        bad = hashlib.sha256(script).hexdigest()[:16] + ".svg"
+        big = b"\x89PNG\r\n\x1a\n" + b"0" * (stickers.MAX_PNG + 10)
+        manifest = {"format": "gzreader-packs", "version": 1, "libraries": {"stickers": [
+            {"slug": "../../Etc Passwd", "name": "  Odd\tone  ", "tint": "red", "edge": "#12345", "own": True,
+             "groups": [{"name": "A", "in": None}, {"name": "B", "in": 5}, "nonsense", {"name": "A", "in": None}, {"name": "C", "in": 0}],
+             "items": [
+                 {"name": "Fine", "file": good, "group": 4},
+                 {"name": "Script", "file": bad},
+                 {"name": "Not there", "file": "0" * 16 + ".svg"},
+                 {"name": "Up", "file": "../../../hub.sqlite3"},
+                 {"name": "Big", "file": "1" * 16 + ".png"},
+                 {"name": "A ref", "ref": "ruled"},
+                 "nonsense",
+                 {"name": "Fine again", "file": good, "group": 99}]},
+            {"name": "", "items": []}, {"name": "No items"}, "nonsense"]}}
+        raw = self.zipped(manifest, {"files/stickers/" + good: self.SVG, "files/stickers/" + bad: script, "files/stickers/" + "1" * 16 + ".png": big,
+                                     "files/stickers/../../evil.svg": self.SVG})
+        status, result = self.call("/packs/import", raw=raw, ctype="application/zip")
+        self.assertEqual(status, 200, result)
+        self.assertEqual((result["packs"], result["items"], result["left"], result["left_packs"]), ({"stickers": 1}, 2, 6, 3))
+        self.assertIn("6 pictures were left out", result["words"])
+        self.assertIn("3 packs couldn't be added", result["words"])
+        pack = self.served("stickers", "etc-passwd")
+        self.assertEqual((pack["name"], pack["groups"]), ("Odd one", ["A", "A › C", "B"]))
+        self.assertEqual([(item["name"], item.get("group")) for item in pack["items"]], [("Fine", "A › C"), ("Fine again", None)])
+        self.assertRegex(pack["tint"], r"^#[0-9A-F]{6}$")  # (not a colour in the file: the hub's own)
+        state = [p for p in self.hub.stickers.state()["packs"] if p["slug"] == "etc-passwd"][0]
+        self.assertFalse(state["own"])  # (marked GZreader's own, but it isn't one of GZreader's)
+        # the limits of a page's uploads hold for a file's pictures too
+        was = stickers.MAX_STICKERS
+        stickers.MAX_STICKERS = 1
+        try:
+            status, result = self.call("/packs/import", raw=raw, ctype="application/zip")
+            self.assertEqual((result["items"], result["packs"]), (1, {"stickers": 1}))
+        finally:
+            stickers.MAX_STICKERS = was
+        # too big to be read at all; nothing sent
+        self.assertEqual(packfile.MAX_IMPORT, 1024 * 1024 * 1024)
+        was = packfile.MAX_IMPORT
+        packfile.MAX_IMPORT = 100
+        try:
+            conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+            conn.putrequest("POST", "/packs/import")
+            conn.putheader("Cookie", "gzhub_session=" + self.web.cookie)
+            conn.putheader("X-CSRF-Token", self.web.csrf())
+            conn.putheader("Content-Length", "101")
+            conn.endheaders()
+            resp = conn.getresponse()
+            answer = json.loads(resp.read())
+            conn.close()
+            self.assertEqual((resp.status, answer["why"]), (413, "A packs file can be 1 GB at most."))
+        finally:
+            packfile.MAX_IMPORT = was
+        self.assertEqual(self.call("/packs/import", raw=b"", ctype="application/zip")[0], 400)
+
+    def test_managers_only(self):
+        made = self.own_pack()
+        _s, data, _h = self.download("/packs/export?kind=stickers&pack=%d" % made)
+        count = len(self.hub.stickers.index()["packs"])
+        # the page's token is needed to read a file in
+        self.assertEqual(self.call("/packs/import", raw=data, csrf="wrong", ctype="application/zip")[0], 403)
+        # someone who isn't a manager: nothing out, nothing in
+        self.web.post("/people/add", {"csrf": self.web.csrf(), "username": "maya", "display_name": "Maya", "password": "another long one", "password2": "another long one"})
+        maya = Client(self.port)
+        maya.post("/login", {"username": "maya", "password": "another long one"})
+        self.assertEqual(self.download("/packs/export", client=maya)[0], 404)
+        self.assertEqual(self.call("/packs/import", raw=data, client=maya, ctype="application/zip")[0], 404)
+        # signed out: to the sign-in page
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        conn.request("GET", "/packs/export")
+        resp = conn.getresponse()
+        resp.read()
+        conn.close()
+        self.assertEqual(resp.status, 303)
+        self.assertEqual(len(self.hub.stickers.index()["packs"]), count)
+        # what can't be asked for
+        self.assertEqual(self.download("/packs/export?kind=people")[0], 400)
+        self.assertEqual(self.download("/packs/export?kind=stickers&pack=9999")[0], 400)
+        self.assertEqual(self.download("/packs/export?pack=%d" % made)[0], 400)
+        self.assertEqual(self.download("/packs/nothing")[0], 404)
+        # the pages carry the controls' script
+        for path in ("/stickers", "/papers", "/wallpapers", "/ornaments"):
+            self.assertIn('/static/packfile.js"></script>', self.web.get(path)[1], path)
+        status, text, headers = self.web.get("/static/packfile.js")
+        self.assertEqual((status, headers["Content-Type"]), (200, "text/javascript; charset=utf-8"))
+        self.assertNotIn("innerHTML", text)
 
 
 if __name__ == "__main__":
