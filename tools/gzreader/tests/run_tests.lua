@@ -7759,7 +7759,7 @@ print("Story guide: BookOrbit's story guide files (letters, spots, what's shown 
     local tail = F.letters("…and the boats lay on their sides. " .. plain_words)
     local at = facts.spot_letters[facts.ivo + 1] -- (the paragraph where Ivo Brand is named)
     local where, matched = F.locate(g, at + #F.letters(plain_words) + 40, tail)
-    check(matched and where == sp.pos[facts.ivo + 1] + #F.letters(plain_words) and F.spotAt(g, where) == facts.ivo,
+    check(matched and where == sp.pos[facts.ivo + 1] + #F.letters(plain_words) and F.spotAt(g, where) == facts.ivo + 1,
         "a copy 40 letters off: found again from the letters just before your place")
     local far, m2 = F.locate(g, 99999, tail)
     check(not m2 and far == 99999, "…but not from a match far from where the count says (kept as counted)")
