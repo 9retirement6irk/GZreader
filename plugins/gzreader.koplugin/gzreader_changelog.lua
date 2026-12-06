@@ -7,6 +7,12 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "Story guide is BookOrbit's: who's who, how they're tied and the chapters so far, up to your page, offline", text = "Story guide now shows BookOrbit's own story guide of the book: the people, places, groups, events and terms with what's known about them so far, how they're tied, and a summary of each chapter you've read. It shows nothing past your page and names nobody before the book does. It's downloaded when you open a book from BookOrbit with Wi-Fi on, and then works offline. The tile shows only in books that have a guide in BookOrbit, while you're signed in with an API key that has BookOrbit's Build story guides permission. GZreader no longer makes its own guide with your AI key." },
+        },
+    },
+    {
         version = "2026.12.03",
         changes = {
             { short = "The dictionary downloads from GZreader's website, or from your device hub", text = "The English dictionary now comes from GZreader's website, where the sticker and paper packs are, with the updates branch as a fallback. A Kindle joined to a device hub gets it from the hub, which fetches it from the website once and keeps it for all its Kindles. Wherever it comes from, it's checked against its listed size and SHA-256 before it's added. The sync page takes it from the website too." },
