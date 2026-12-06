@@ -299,7 +299,8 @@ end
 --- A Mahjong challenge's table cleared (`g`, the kept game).
 function Ch.mahjongDone(plugin, id, g)
     local h = (tonumber(g.hints) or 0) + (tonumber(g.shuffles) or 0) + (tonumber(g.undos) or 0)
-    Board().record(plugin, { kind = "mahjong", set = { title = g.title or require("gzreader_mahjong").layoutName(g.layout), src = { kind = "challenge" } } })
+    Board().record(plugin, { kind = "mahjong", set = { title = g.title or require("gzreader_mahjong").layoutName(g.layout), src = { kind = "challenge" } },
+        began = g.began, helped = h > 0 or nil })
     Ch.finish(plugin, id, g.began and (os.time() - g.began) or 0, h)
 end
 
