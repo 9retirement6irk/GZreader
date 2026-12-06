@@ -20500,7 +20500,9 @@ print("Narrated EPUBs (gzreader_narration.lua): EPUB 3 media overlays, the sente
         local messages = {}
         local UIM = require("ui/uimanager")
         local was_show = UIM.show
-        UIM.show = function(_s, w) messages[#messages + 1] = w.text or "?" end
+        UIM.show = function(_s, w) messages[#messages + 1] = type(w.text) == "string" and w.text or "?" end
+        local was_info = package.loaded["ui/widget/infomessage"]
+        package.loaded["ui/widget/infomessage"] = { new = function(_c, o) return o end }
         check(N.needsConversion(adir .. "/narration.m4a") and not N.needsConversion(adir .. "/narration.mp3")
             and N.convertedSource(adir .. "/narration.m4a", 0) == nil, "Narration: an M4A on a Kindle with players for MP3 and AAC only: to be converted first")
         local on = N.toggle(ui)
@@ -20536,6 +20538,7 @@ print("Narrated EPUBs (gzreader_narration.lua): EPUB 3 media overlays, the sente
             "…a Kindle that plays M4A itself: played as it is")
         N.stop("test")
         UIM.show = was_show
+        package.loaded["ui/widget/infomessage"] = was_info
         N.audioFile, Audiobook.prepare, Engine.chosen, Engine.play = saved_n.audioFile, saved_n.prepare, saved_n.chosen, saved_n.play
     end)()
     -- Read aloud in a narrated book: the narration (tap again: stopped); the Kindle's voice when chosen
