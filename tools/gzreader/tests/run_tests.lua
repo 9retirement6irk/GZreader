@@ -20428,6 +20428,59 @@ print("Narrated EPUBs (gzreader_narration.lua): EPUB 3 media overlays, the sente
     local gone = N.prune()
     check(gone == 1 and lfs.attributes(old, "mode") == nil and lfs.attributes(file, "mode") == "file",
         "Narration: audio not played for 60 days removed; the book just played kept")
+    -- the sentences read out of a book are kept, so the next open doesn't read them again
+    -- (5,560 of them froze a Kindle 3 for half a minute at every open)
+    ;(function()
+        local GJ = require("gzreader_json")
+        local kept_file = N.CACHE_DIR .. "/" .. require("ffi/sha2").md5(epub) .. "/" .. N.KEPT
+        os.remove(kept_file)
+        N.books[epub] = nil
+        local first = N.load(epub)
+        check(first and #first.pars == 8 and lfs.attributes(kept_file, "mode") == "file", "Narration: a book's sentences kept once read out of it")
+        local saved_parse = N.parseSmil
+        local parsed = 0
+        N.parseSmil = function(...) parsed = parsed + 1; return saved_parse(...) end
+        N.books[epub] = nil
+        local again = N.load(epub)
+        local same = again and #again.pars == #first.pars and again.path == epub and #again.spine == #first.spine
+        for i, p in ipairs(first.pars) do
+            local q = again and again.pars[i] or {}
+            if q.file ~= p.file or q.id ~= p.id or q.audio ~= p.audio or q.b ~= p.b or q.e ~= p.e or q.index ~= p.index then same = false end
+        end
+        check(same and parsed == 0 and again.duration[first.pars[1].audio] == first.duration[first.pars[1].audio]
+            and again.spine[1].href == first.spine[1].href and again.spine[1].smil == first.spine[1].smil and again.spine[2].title == first.spine[2].title,
+            "…the next open: the same sentences, chapters and lengths, without reading the book's narration files")
+        -- the book replaced (another size or date): read again
+        local raw = GJ.decode(io.open(kept_file):read("*a"))
+        raw.key = "1|2"
+        local f = io.open(kept_file, "w"); f:write(GJ.encode(raw)); f:close()
+        N.books[epub] = nil
+        N.load(epub)
+        check(parsed == 2 and GJ.decode(io.open(kept_file):read("*a")).key ~= "1|2", "…a book that changed since: read again, and kept again")
+        f = io.open(kept_file, "w"); f:write("{broken"); f:close()
+        N.books[epub] = nil
+        check(N.load(epub) and parsed == 4, "…what's kept unreadable: read from the book")
+        N.parseSmil = saved_parse
+        check(N.unpack(N.pack(first, "k"), "other") == nil and N.unpack({ v = 99, key = "k", pars = { {} }, names = {} }, "k") == nil
+            and N.unpack(N.pack(first, "k"), "k").pars[8].id == first.pars[8].id, "…kept for one file and one version of what's kept")
+        -- the audio's copy removed (the book made into an audiobook): the sentences stay
+        local other = epub .. ".other.epub"
+        local adir = N.CACHE_DIR .. "/" .. require("ffi/sha2").md5(other)
+        lfs.mkdir(adir)
+        f = io.open(adir .. "/a.mp3", "w"); f:write("x"); f:close()
+        f = io.open(adir .. "/" .. N.KEPT, "w"); f:write("{}"); f:close()
+        N.forgetCopy(other)
+        check(lfs.attributes(adir .. "/a.mp3", "mode") == nil and lfs.attributes(adir .. "/" .. N.KEPT, "mode") == "file", "…the audio's copy removed: the sentences stay")
+        os.remove(adir .. "/" .. N.KEPT)
+        lfs.rmdir(adir)
+        -- a SMIL written the other ways: single quotes, clip-begin, &amp; in a name
+        local odd = N.parseSmil("<smil><body><par><text src='../text/a&amp;b.xhtml#s1'/><audio src='../audio/x.mp3' clip-begin='1s' clip-end='2.5s'/></par>"
+            .. '<par><text id="t" src="../text/a&amp;b.xhtml#s2"/><audio clipEnd="0:00:05" src="../audio/x.mp3" clipBegin="0:00:03"/></par></body></smil>', "OEBPS/smil/a.smil")
+        check(#odd == 2 and odd[1].file == "OEBPS/text/a&b.xhtml" and odd[1].id == "s1" and odd[1].audio == "OEBPS/audio/x.mp3" and odd[1].b == 1000 and odd[1].e == 2500
+            and odd[2].id == "s2" and odd[2].b == 3000 and odd[2].e == 5000, "Narration: SMIL attributes in single quotes, clip-begin, any order, &amp; in a name")
+        os.remove(kept_file)
+        N.books[epub] = nil
+    end)()
     local saved_max = N.MAX_BYTES
     N.MAX_BYTES = 10
     check(N.prune() == 1 and lfs.attributes(dir, "mode") == nil, "Narration: over the cache's limit: the oldest removed")

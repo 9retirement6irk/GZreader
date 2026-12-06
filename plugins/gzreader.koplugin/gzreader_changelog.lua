@@ -7,6 +7,12 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "Narrated books open sooner: their sentences are read once and kept (it froze a Kindle 3 for half a minute at each open)", text = "A narrated (read-along) book's sentences were read out of the book again at every open. With a long book that froze a Kindle 3 for about half a minute, just after its first page appeared. They're now read once and kept, so later opens skip that, and the first read is about three times quicker." },
+        },
+    },
+    {
         version = "2026.12.03",
         changes = {
             { short = "The dictionary downloads from GZreader's website, or from your device hub", text = "The English dictionary now comes from GZreader's website, where the sticker and paper packs are, with the updates branch as a fallback. A Kindle joined to a device hub gets it from the hub, which fetches it from the website once and keeps it for all its Kindles. Wherever it comes from, it's checked against its listed size and SHA-256 before it's added. The sync page takes it from the website too." },
