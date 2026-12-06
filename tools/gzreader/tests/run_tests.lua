@@ -20420,6 +20420,14 @@ print("Narrated EPUBs (gzreader_narration.lua): EPUB 3 media overlays, the sente
     local size = file and lfs.attributes(file, "size")
     check(file and size == lfs.attributes(PLUGIN .. "/../../tools/gzreader/tests/media/narration.mp3", "size"),
         "Narration: the MP3 copied out of the book into the cache, whole")
+    -- (a Kindle 3 converts an M4A into AAC chunks and deletes the file: not copied out again)
+    os.rename(file, file .. ".away")
+    os.execute("mkdir -p '" .. file .. ".chunks'")
+    local cf = io.open(file .. ".chunks/index.json", "w"); cf:write('{"starts":[0]}'); cf:close()
+    check(N.audioFile(book, pars[1].audio) == file and lfs.attributes(file, "mode") == nil,
+        "…converted for a Kindle 3 (its chunks there, the file gone): not copied out of the book again")
+    os.execute("rm -rf '" .. file .. ".chunks'")
+    os.rename(file .. ".away", file)
     local dir = file:match("^(.*)/[^/]*$")
     local old = N.CACHE_DIR .. "/oldbook"
     lfs.mkdir(old)

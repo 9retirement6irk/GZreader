@@ -308,7 +308,9 @@ function Narration.audioFile(book, audio)
     local dir = bookDir(book.path)
     local name = audio:gsub("[^%w%._%-]", "_")
     local out = dir .. "/" .. name
-    if lfs.attributes(out, "mode") ~= "file" then
+    -- (converted for a Kindle 3, the file itself is gone and its AAC chunks are beside where it
+    -- was: that's there too, or the whole M4A was copied out of the book again at every start)
+    if lfs.attributes(out, "mode") ~= "file" and lfs.attributes(out .. ".chunks/index.json", "mode") ~= "file" then
         lfs.mkdir(Narration.cacheDir())
         lfs.mkdir(dir)
         local ok, done = pcall(function()
