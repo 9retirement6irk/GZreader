@@ -486,7 +486,7 @@ function Open.install()
                 if how == "narration" then
                     UIManager():scheduleIn(1, function()
                         local ok, why, fmt = require("gzreader_narration").play(ui)
-                        if not ok then require("gzreader_narration").couldnt(why, fmt) end
+                        if not ok and why ~= "converting" then require("gzreader_narration").couldnt(why, fmt) end
                     end)
                 end
                 if cb then return cb(ui, ...) end

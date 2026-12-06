@@ -20483,6 +20483,61 @@ print("Narrated EPUBs (gzreader_narration.lua): EPUB 3 media overlays, the sente
     check(cur.paused_at == nil and cur.i == 5 and played[#played] == 12000, "Narration: resumed from the sentence it was on")
     N.stop("test")
     check(N.current == nil and not cur.playing, "Narration: stopped")
+    -- M4A narration (BookOrbit's read-along books) on a Kindle 3: it has players for MP3 and AAC only, so
+    -- the audio is converted once, then played (it said "No player has been found for M4A audio")
+    ;(function()
+        local Audiobook = require("gzreader_audiobook")
+        local saved_n = { audioFile = N.audioFile, prepare = Audiobook.prepare, chosen = Engine.chosen, play = Engine.play }
+        local adir = WORK .. "/narr-m4a"
+        os.execute("rm -rf '" .. adir .. "' && mkdir -p '" .. adir .. "'")
+        local f = io.open(adir .. "/narration.m4a", "w"); f:write("mp4"); f:close()
+        N.audioFile = function() return adir .. "/narration.m4a" end
+        Engine.chosen = function(fmt) return (fmt == "mp3" or fmt == "aac") and { id = "test-" .. fmt } or nil end
+        local srcs, players = {}, {}
+        Engine.play = function(p, src) srcs[#srcs + 1] = src; players[#players + 1] = p.id; return true, src.offset_ms end
+        local prepared, finish
+        Audiobook.prepare = function(dir, tracks, title, on_done) prepared = { dir = dir, tracks = tracks, title = title }; finish = on_done end
+        local messages = {}
+        local UIM = require("ui/uimanager")
+        local was_show = UIM.show
+        UIM.show = function(_s, w) messages[#messages + 1] = w.text or "?" end
+        check(N.needsConversion(adir .. "/narration.m4a") and not N.needsConversion(adir .. "/narration.mp3")
+            and N.convertedSource(adir .. "/narration.m4a", 0) == nil, "Narration: an M4A on a Kindle with players for MP3 and AAC only: to be converted first")
+        local on = N.toggle(ui)
+        check(on == false and N.current == nil and prepared and prepared.dir == adir and #prepared.tracks == 1 and prepared.tracks[1].file == "narration.m4a"
+            and #messages == 0 and #srcs == 0, "…Read aloud: its audio is converted first (once, with the audiobook player's window), no \"No player\" message")
+        N.toggle(ui)
+        check(N.converting == true and prepared.tracks[1].file == "narration.m4a", "…a second tap meanwhile: nothing more started")
+        -- converted: it plays by itself, from the page, through the AAC player
+        os.execute("mkdir -p '" .. adir .. "/narration.m4a.chunks'")
+        f = io.open(adir .. "/narration.m4a.chunks/index.json", "w"); f:write('{"starts":[0,600000]}'); f:close()
+        finish(true)
+        check(N.current and N.current.playing and #srcs == 1 and srcs[1].kind == "chunks" and srcs[1].dir == adir .. "/narration.m4a.chunks"
+            and srcs[1].offset_ms == 0 and players[1] == "test-aac" and N.converting == nil,
+            "…converted: the narration plays from this page, its AAC through the AAC player")
+        N.stop("test")
+        prepared = nil
+        check(N.toggle(ui) == true and prepared == nil and #srcs == 2, "…the next time: played at once (converted once per book)")
+        N.stop("test")
+        -- the conversion failing: said so; no AAC player found yet: the audio test asked for, as before
+        os.remove(adir .. "/narration.m4a.chunks/index.json")
+        N.toggle(ui)
+        finish(false, "no progress")
+        check(#messages == 1 and messages[1]:find("couldn't be prepared for this Kindle", 1, true) and N.current == nil and N.converting == nil,
+            "…the conversion failing: said so")
+        Engine.chosen = function(fmt) return fmt == "mp3" and { id = "test-mp3" } or nil end
+        prepared = nil
+        N.toggle(ui)
+        check(prepared == nil and #messages == 2 and messages[2]:find("No player has been found for AAC audio", 1, true),
+            "…no AAC player found yet: the audio test asked for (AAC, the one this Kindle needs)")
+        -- a Kindle with Bluetooth sound plays M4A as it is
+        Engine.chosen = function(fmt) return { id = "bt-" .. fmt } end
+        check(not N.needsConversion(adir .. "/narration.m4a") and N.toggle(ui) == true and srcs[#srcs].kind == "file" and players[#players] == "bt-m4a",
+            "…a Kindle that plays M4A itself: played as it is")
+        N.stop("test")
+        UIM.show = was_show
+        N.audioFile, Audiobook.prepare, Engine.chosen, Engine.play = saved_n.audioFile, saved_n.prepare, saved_n.chosen, saved_n.play
+    end)()
     -- Read aloud in a narrated book: the narration (tap again: stopped); the Kindle's voice when chosen
     local Touch = require("gzreader_touch")
     local saved_player = Touch.player

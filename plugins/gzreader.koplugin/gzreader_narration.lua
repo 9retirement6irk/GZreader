@@ -454,6 +454,25 @@ function Player:clearHighlight()
 end
 
 --- Start the audio at sentence i. False when it can't play.
+--- Whether this Kindle plays `file` only once it's converted: an M4A/M4B/MP4
+--- (as BookOrbit's read-along books have) on a Kindle with no player for
+--- those (a Kindle 3 or DX: they decode AAC but can't open MP4 files; the
+--- audio test finds players for "mp3" and "aac" only).
+function Narration.needsConversion(file)
+    local E = Engine()
+    return E.format(file) == "m4a" and E.chosen("m4a") == nil
+end
+
+--- The converted audio of `file` (gzreader_audiobook.lua's chunks beside it),
+--- as a source for the player; nil while it isn't converted.
+function Narration.convertedSource(file, offset_ms)
+    local dir, name = tostring(file):match("^(.*)/([^/]+)$")
+    if not dir then return nil end
+    local ok, chunks = pcall(function() return require("gzreader_audiobook").readChunks(dir, { file = name }) end)
+    if not ok or not chunks then return nil end
+    return { kind = "chunks", dir = dir .. "/" .. chunks.dir, starts = chunks.starts, offset_ms = offset_ms }
+end
+
 function Player:startAt(i)
     local p = self.book.pars[i]
     if not p then return false end
@@ -461,13 +480,23 @@ function Player:startAt(i)
     if not file then return false end
     local E = Engine()
     local fmt = E.format(file)
+    local src
+    if Narration.needsConversion(file) then
+        -- (an MP4 file on a Kindle 3: its AAC, converted once, as the audiobook player does)
+        fmt = "aac"
+        src = Narration.convertedSource(file, p.b)
+        if not src and E.chosen(fmt) then
+            self.unconverted = true
+            return false
+        end
+    end
     local pl = E.chosen(fmt)
     if not pl then
         self.missing = fmt
         return false
     end
     local lfs = require("libs/libkoreader-lfs")
-    local src = { kind = "file", path = file, offset_ms = p.b, size = lfs.attributes(file, "size"),
+    src = src or { kind = "file", path = file, offset_ms = p.b, size = lfs.attributes(file, "size"),
         duration_ms = self.book.duration[p.audio] }
     local Music = package.loaded["gzreader_music"]
     if Music then pcall(Music.pauseAll) end
@@ -545,6 +574,11 @@ function Narration.play(ui)
     local i = self:firstOnPage()
     if not self:startAt(i) then
         self.playing = false
+        if self.unconverted then
+            -- (once per book: then it plays, from this page)
+            Narration.convert(ui, book)
+            return false, "converting"
+        end
         return false, self.missing and "player" or "audio", self.missing
     end
     Narration.current = self
@@ -557,6 +591,47 @@ function Narration.play(ui)
 end
 
 function Narration.stop(why) if Narration.current then Narration.current:stop(why) end end
+
+--- The book's narration converted for this Kindle (its M4A files into AAC,
+--- with the audiobook player's progress window: "Preparing … for the
+--- Kindle…", once per book), then played from the page shown. A Kindle 3
+--- said "No player has been found for M4A audio" instead, whatever the
+--- audio test had found.
+function Narration.convert(ui, book)
+    if Narration.converting then return false end
+    local Audiobook = require("gzreader_audiobook")
+    local dir, tracks, seen = nil, {}, {}
+    for _i, p in ipairs(book.pars) do
+        if not seen[p.audio] then
+            seen[p.audio] = true
+            local file = Narration.audioFile(book, p.audio)
+            local d, name = tostring(file or ""):match("^(.*)/([^/]+)$")
+            if d and Narration.needsConversion(file) and (dir == nil or d == dir) then
+                dir = d
+                tracks[#tracks + 1] = { file = name }
+            end
+        end
+    end
+    if not dir then return false end
+    local title = ui and ui.doc_props and ui.doc_props.display_title or (book.path or ""):match("([^/]+)%.[^.]+$") or ""
+    Narration.converting = true
+    Log.info("narration: converting", #tracks, "audio file(s) for this Kindle")
+    Audiobook.prepare(dir, tracks, title, function(ok, err)
+        Narration.converting = nil
+        if not ok then
+            Log.warn("narration: the audio couldn't be converted:", tostring(err))
+            local _ = require("gettext")
+            UIManager():show(require("ui/widget/infomessage"):new{ text = _("The narration couldn't be prepared for this Kindle. Send the diagnostic log (Settings → Privacy and diagnostics) so this can be fixed.") })
+            return
+        end
+        -- (still in that book: play, from the page shown now)
+        if ui and ui.document then
+            local played, why, fmt = Narration.play(ui)
+            if not played and why ~= "converting" then Narration.couldnt(why, fmt) end
+        end
+    end)
+    return true
+end
 
 ---------------------------------------------------------------- read aloud
 
@@ -594,7 +669,8 @@ function Narration.toggle(ui)
         return false
     end
     local ok, why, fmt = Narration.play(ui)
-    if not ok then couldnt(why, fmt) end
+    -- ("converting": its own window says so, and it plays when that's done)
+    if not ok and why ~= "converting" then couldnt(why, fmt) end
     return ok
 end
 
