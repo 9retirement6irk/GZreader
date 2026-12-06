@@ -9,7 +9,7 @@ return {
     {
         version = "next",
         changes = {
-            { short = "Kindle 3: narrated books (read-along EPUBs) play; they said \"No player has been found for M4A audio\"", text = "On a Kindle 3 or DX, Read with narration in a read-along book (such as BookOrbit's) said \"No player has been found for M4A audio\", even after the audio test had passed. The narration's audio is now converted for the Kindle the first time (once per book, with a \"Preparing…\" window), and then it plays by itself from your page." },
+            { short = "Kindle 3: narrated books (read-along EPUBs) play; they said \"No player has been found for M4A audio\"", text = "On a Kindle 3 or DX, Read with narration in a read-along book (such as BookOrbit's) said \"No player has been found for M4A audio\", even after the audio test had passed. The narration's audio is now converted for the Kindle the first time it's needed (each of the book's audio files once, with a \"Preparing…\" window), and then it plays by itself from your page." },
         },
     },
     {

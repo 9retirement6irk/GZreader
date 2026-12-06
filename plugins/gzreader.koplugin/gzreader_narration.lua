@@ -520,7 +520,13 @@ function Player:tick()
         if i ~= self.i then self.i = i; self:highlight(self.book.pars[i]) end
     elseif next_i and self.book.pars[next_i] then
         -- another audio file, or a jump in the audio: start again there
-        if not self:startAt(next_i) then return self:stop("the next audio couldn't be played") end
+        if not self:startAt(next_i) then
+            local unconverted = self.unconverted
+            self:stop(unconverted and "the next audio is converted first" or "the next audio couldn't be played")
+            -- (a Kindle 3 and the next chapter's M4A: converted, then on from that sentence)
+            if unconverted then Narration.convert(self.ui, self.book, self.book.pars[next_i].audio, next_i) end
+            return
+        end
     else
         return self:stop("the end of the narration")
     end
@@ -563,20 +569,21 @@ function Player:stop(why)
     Log.info("narration: stopped", why and ("(" .. why .. ")") or "")
 end
 
---- Play the narration of the book open in `ui` from the page shown.
-function Narration.play(ui)
+--- Play the narration of the book open in `ui` from the page shown (or from
+--- sentence `from`).
+function Narration.play(ui, from)
     local book = Narration.load(ui and ui.document and ui.document.file)
     if not book then return false, "none" end
     if Narration.current then Narration.current:stop("started again") end
     pcall(Narration.prune)
     local self = setmetatable({ ui = ui, book = book, playing = true }, Player)
     self.ticker = function() self:tick() end
-    local i = self:firstOnPage()
+    local i = from or self:firstOnPage()
     if not self:startAt(i) then
         self.playing = false
         if self.unconverted then
-            -- (once per book: then it plays, from this page)
-            Narration.convert(ui, book)
+            -- (once per audio file: then it plays, from here)
+            Narration.convert(ui, book, book.pars[i].audio, from)
             return false, "converting"
         end
         return false, self.missing and "player" or "audio", self.missing
@@ -592,30 +599,23 @@ end
 
 function Narration.stop(why) if Narration.current then Narration.current:stop(why) end end
 
---- The book's narration converted for this Kindle (its M4A files into AAC,
+--- One of the book's audio files converted for this Kindle (an M4A into AAC,
 --- with the audiobook player's progress window: "Preparing … for the
---- Kindle…", once per book), then played from the page shown. A Kindle 3
---- said "No player has been found for M4A audio" instead, whatever the
---- audio test had found.
-function Narration.convert(ui, book)
+--- Kindle…", once per file: a book's chapters are converted as the narration
+--- comes to them, not the whole book before it starts), then the narration
+--- played: from sentence `from`, or the page shown. A Kindle 3 said "No
+--- player has been found for M4A audio" instead, whatever the audio test had
+--- found.
+function Narration.convert(ui, book, audio, from)
     if Narration.converting then return false end
     local Audiobook = require("gzreader_audiobook")
-    local dir, tracks, seen = nil, {}, {}
-    for _i, p in ipairs(book.pars) do
-        if not seen[p.audio] then
-            seen[p.audio] = true
-            local file = Narration.audioFile(book, p.audio)
-            local d, name = tostring(file or ""):match("^(.*)/([^/]+)$")
-            if d and Narration.needsConversion(file) and (dir == nil or d == dir) then
-                dir = d
-                tracks[#tracks + 1] = { file = name }
-            end
-        end
-    end
-    if not dir then return false end
+    local file = Narration.audioFile(book, audio)
+    local dir, name = tostring(file or ""):match("^(.*)/([^/]+)$")
+    if not dir or not Narration.needsConversion(file) then return false end
+    local tracks = { { file = name } }
     local title = ui and ui.doc_props and ui.doc_props.display_title or (book.path or ""):match("([^/]+)%.[^.]+$") or ""
     Narration.converting = true
-    Log.info("narration: converting", #tracks, "audio file(s) for this Kindle")
+    Log.info("narration: converting an audio file for this Kindle,", require("libs/libkoreader-lfs").attributes(file, "size") or "?", "bytes")
     Audiobook.prepare(dir, tracks, title, function(ok, err)
         Narration.converting = nil
         if not ok then
@@ -626,7 +626,7 @@ function Narration.convert(ui, book)
         end
         -- (still in that book: play, from the page shown now)
         if ui and ui.document then
-            local played, why, fmt = Narration.play(ui)
+            local played, why, fmt = Narration.play(ui, from)
             if not played and why ~= "converting" then Narration.couldnt(why, fmt) end
         end
     end)

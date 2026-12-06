@@ -20519,8 +20519,26 @@ print("Narrated EPUBs (gzreader_narration.lua): EPUB 3 media overlays, the sente
             "…converted: the narration plays from this page, its AAC through the AAC player")
         N.stop("test")
         prepared = nil
-        check(N.toggle(ui) == true and prepared == nil and #srcs == 2, "…the next time: played at once (converted once per book)")
+        check(N.toggle(ui) == true and prepared == nil and #srcs == 2, "…the next time: played at once (converted once)")
+        -- the next chapter's audio is another file: converted when the narration comes to it, then on from there
+        local npars, saved_audio = N.current.book.pars, {}
+        for k = 5, #npars do saved_audio[k] = npars[k].audio; npars[k].audio = "OEBPS/audio/second.m4a" end
+        f = io.open(adir .. "/second.m4a", "w"); f:write("mp4"); f:close()
+        N.audioFile = function(_b, audio) return adir .. "/" .. audio:match("([^/]+)$"):gsub("%.mp3$", ".m4a") end
+        local ncur = N.current
+        ncur.t0 = ncur.t0 - 12.5 -- (past the first file's last sentence)
+        ncur:tick()
+        check(N.current == nil and prepared and prepared.tracks[1].file == "second.m4a" and #prepared.tracks == 1 and #srcs == 2,
+            "…the next chapter's audio file: converted when the narration comes to it (not the whole book before it starts)")
+        os.execute("mkdir -p '" .. adir .. "/second.m4a.chunks'")
+        f = io.open(adir .. "/second.m4a.chunks/index.json", "w"); f:write('{"starts":[0]}'); f:close()
+        finish(true)
+        check(N.current and N.current.i == 5 and srcs[3].dir == adir .. "/second.m4a.chunks" and srcs[3].offset_ms == npars[5].b,
+            "…then it carries on from that sentence")
+        for k, a in pairs(saved_audio) do npars[k].audio = a end
+        N.audioFile = function() return adir .. "/narration.m4a" end
         N.stop("test")
+        prepared = nil
         -- the conversion failing: said so; no AAC player found yet: the audio test asked for, as before
         os.remove(adir .. "/narration.m4a.chunks/index.json")
         N.toggle(ui)
