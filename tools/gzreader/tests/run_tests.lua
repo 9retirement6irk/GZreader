@@ -26758,6 +26758,15 @@ print("Stickers in drawings (gzreader_stickers.lua): the Memos fork's Kid Pix st
     check(parsed and #parsed.packs == 1 and #parsed.packs[1].items == 1 and parsed.packs[1].items[1].type == "png" and parsed.packs[1].tint == "#12AB34"
         and parsed.packs[1].edge == nil and Stickers.parsePacks({ version = 2, packs = {} }) == nil and Stickers.parsePacks("x") == nil,
         "stickers: a list of packs checked: only 16-hex ids and svg or png, no strange folder names, a pack once")
+    -- a hub's pack can hold 1,000 stickers: all of them read here, and no more
+    ;(function()
+        local big = {}
+        for i = 1, 1005 do big[i] = { id = string.format("%016x", i), name = "s" .. i, type = "png", w = 72, h = 72 } end
+        local read = Stickers.parsePacks({ version = 1, packs = { { slug = "big", name = "Big", items = big } } })
+        check(Stickers.MAX_PACK_ITEMS == 1000 and read and #read.packs[1].items == 1000 and read.packs[1].items[1000].name == "s1000"
+            and Stickers.MAX_CATALOGUE_BYTES == 4 * 1024 * 1024,
+            "stickers: a pack of 1,000 stickers (the hub's limit) is read whole; a longer list is cut there")
+    end)()
     -- sub-packs: read from the list, kept with the stickers; the window shows them under a heading each, those in none first
     do
         local sp = Stickers.parsePacks({ version = 1, packs = { { slug = "garden", name = "Garden", groups = { "Trees", "Flowers" },
@@ -26890,7 +26899,7 @@ print("Stickers in drawings (gzreader_stickers.lua): the Memos fork's Kid Pix st
                     { id = grids.items[5].id, name = "D", type = "png", w = 10, h = 10, group = "Nope" } } } } })
             local mine = list.packs[1]
             check(table.concat(mine.groups, ",") == "Lines,Dots, Empty" and mine.items[1].group == "Dots" and mine.items[2].group == nil
-                and mine.items[3].group == "Lines" and mine.items[4].group == nil and PK.MAX_GROUPS == 20,
+                and mine.items[3].group == "Lines" and mine.items[4].group == nil and PK.MAX_GROUPS == 100,
                 "a pack's sub-packs read from its list: names each once (not numbers), control characters made spaces; an unknown one is none")
             -- a sub-pack inside another (the hub names it with the one it's in, within 60 bytes): a group of its own here
             local deep = store:parse({ version = 1, packs = { { slug = "deep", name = "Deep", groups = { "Lines", "Lines › Wide", "Lines › Wide › Extra" },

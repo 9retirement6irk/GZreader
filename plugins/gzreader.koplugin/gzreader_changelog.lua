@@ -7,6 +7,13 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "Device hub: a pack can have up to 100 sub-packs", text = "A sticker, paper, wallpaper or ornament pack on the hub can now have up to 100 sub-packs, counting every depth (it was 20). Kindles read as many." },
+            { short = "Device hub: a sticker pack can hold up to 1,000 stickers", text = "A sticker pack on the hub can now hold up to 1,000 stickers (it was 200), and the hub keeps up to 512 MB of stickers in all (it was 96 MB). Kindles read packs that big; before, a Kindle read a pack's first 300 stickers." },
+        },
+    },
+    {
         version = "2026.12.03",
         changes = {
             { short = "The dictionary downloads from GZreader's website, or from your device hub", text = "The English dictionary now comes from GZreader's website, where the sticker and paper packs are, with the updates branch as a fallback. A Kindle joined to a device hub gets it from the hub, which fetches it from the website once and keeps it for all its Kindles. Wherever it comes from, it's checked against its listed size and SHA-256 before it's added. The sync page takes it from the website too." },
