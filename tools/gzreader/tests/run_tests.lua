@@ -18693,7 +18693,7 @@ print("Fit pictures: a fixed-layout page's own size dropped, and fitted by the s
     check(PB.fitBy(nil, 1860, 2470) == "height" and PB.fitBy(false, 1860, 2470) == "height" and PB.fitBy(0.8, nil, nil) == "height",
         "a shape that isn't known: by its height, as before")
     -- the page's shape, from a fixed-layout book
-    local function book(head, body)
+    local function book(head, body, other_view)
         local files = {
             ["META-INF/container.xml"] = '<container><rootfiles><rootfile full-path="OEBPS/content.opf"/></rootfiles></container>',
             ["OEBPS/content.opf"] = '<package version="3.0"><metadata><meta property="rendition:layout">pre-paginated</meta></metadata><manifest>'
@@ -18702,14 +18702,32 @@ print("Fit pictures: a fixed-layout page's own size dropped, and fitted by the s
             ["OEBPS/images/p3.png"] = "\137PNG\r\n\26\n\0\0\0\13IHDR" .. "\0\0\3\232" .. "\0\0\5\220" .. "\8\2\0\0\0", -- 1000 x 1500
         }
         for i = 1, 3 do
-            files["OEBPS/p" .. i .. ".xhtml"] = "<html><head>" .. (i == 3 and head or '<meta name="viewport" content="width=600, height=600"/>')
-                .. "</head><body>" .. body .. "</body></html>"
+            files["OEBPS/p" .. i .. ".xhtml"] = "<html><head>" .. (i == 3 and head or other_view or '<meta name="viewport" content="width=1700, height=2200"/>')
+                .. "</head><body>" .. body:gsub("p3%.png", "p" .. i .. ".png") .. "</body></html>"
         end
         return function(path) return files[path] end
     end
     local shape = PB.pageShape(book('<meta name="viewport" content="width=1700, height=2200"/>', '<div class="page"><img src="images/p3.png" alt=""/></div>'))
-    check(shape and math.abs(shape - 1700 / 2200) < 0.0001, "a fixed-layout page's shape: its viewport (1700 x 2200), from a page inside the book, not the cover")
-    shape = PB.pageShape(book("<title>3</title>", '<div class="page"><img src="images/p3.png" alt=""/></div>'))
+    check(shape and math.abs(shape - 1700 / 2200) < 0.0001, "a fixed-layout page's shape: its pages' viewports (1700 x 2200), one shape for all")
+    shape = PB.pageShape(book('<meta name="viewport" content="width=1702, height=2200"/>', '<div class="page"><img src="images/p3.png" alt=""/></div>'))
+    check(type(shape) == "number", "…within 1% of each other: still one shape")
+    -- a magazine whose white borders were trimmed: each page its own shape
+    local shapes = PB.pageShape(book('<meta name="viewport" content="width=1295, height=1938"/>', '<div class="page"><img src="images/p3.png" alt=""/></div>',
+        '<meta name="viewport" content="width=1654, height=2092"/>'))
+    check(type(shapes) == "table" and math.abs(shapes["p3.png"] - 1295 / 1938) < 0.0001 and math.abs(shapes["p1.png"] - 1654 / 2092) < 0.0001
+        and math.abs(shapes["p2.png"] - 1654 / 2092) < 0.0001, "pages of different shapes (a trimmed magazine): each page's picture its own shape")
+    -- on a Paperwhite (1072 x 1448) with the bars hidden: the wide pages by their width, the narrow one by its height
+    local by = PB.fitBy(shapes, 1072, 1448, 100)
+    check(type(by) == "table" and by.base == "width" and #by.others == 1 and by.others[1] == "p3.png",
+        "…fitted page by page: most by their width with the bars hidden, the narrow one by its height (it was stretched wide)")
+    local mcss = PB.css(100, {}, { ".tx" }, by)
+    check(mcss:find("width: 100vw !important; height: auto !important;", 1, true)
+        and mcss:find('img[src$="p3.png"] { height: 100.0vh !important; width: auto !important; max-height: none !important; max-width: 100vw !important; }', 1, true)
+        and mcss:find(".tx { display: none !important; }", 1, true), "…the style: the pages by their width, the narrow one's own rule by its height")
+    check(PB.fitBy(shapes, 1072, 1300, 100) == "height" and PB.fitBy(shapes, 2000, 1448, 100) == "width",
+        "…all of them filling one side: one rule, as before")
+    check(PB.byText(by) == "width, 1 by height: p3.png" and PB.byText(nil) == "height" and PB.byText("width") == "width", "the side as text (logged, compared)")
+    shape = PB.pageShape(book("<title>3</title>", '<div class="page"><img src="images/p3.png" alt=""/></div>', "<title>no viewport</title>"))
     check(shape and math.abs(shape - 1000 / 1500) < 0.0001, "…no viewport: the page's picture (1000 x 1500)")
     check(PB.pageShape(book("", "<p>words</p>")) == nil and PB.pageShape(function() return nil end) == nil, "…neither: not known")
     -- the bars hidden or shown: the room's shape changes, and the side with it
@@ -18733,6 +18751,18 @@ print("Fit pictures: a fixed-layout page's own size dropped, and fitted by the s
     d.gzreader_pb_shape = false
     room_h = 2470
     check(PB.checkFit(ui) == false, "a book whose page shape isn't known: left as it is")
+    -- pages of more than one shape: fitted again page by page when the bars hide or show
+    d.gzreader_pb_shape = { ["a.jpg"] = 1654 / 2092, ["b.jpg"] = 1295 / 1938, ["c.jpg"] = 1654 / 2088 }
+    d.gzreader_pb_by = "height"
+    room_h = 2384
+    local before = applied
+    check(PB.checkFit(ui) == true and type(d.gzreader_pb_by) == "table" and d.gzreader_pb_by.base == "height" and #d.gzreader_pb_by.others == 2
+        and applied == before + 1, "a trimmed magazine, bars shown: the two wider pages by their width")
+    room_h = 2470
+    check(PB.checkFit(ui) == true and d.gzreader_pb_by.base == "width" and d.gzreader_pb_by.others[1] == "b.jpg"
+        and ui.styletweak.book_style_tweak:find('img[src$="b.jpg"] { height: 99.0vh !important;', 1, true),
+        "…bars hidden: by their width, but the narrow page by its height, not stretched")
+    check(PB.checkFit(ui) == false, "…once")
     PB.layout = was_layout
 end)()
 
