@@ -9780,8 +9780,8 @@ do
     check(reopened == 4 and ui.styletweak.book_style_tweak:find("/* v" .. PB.VERSION .. " */", 1, true), "fitted by an older version: fitted again once")
     ui.styletweak.book_style_tweak = "/* GZreader picture book: begin */ /* v5 */ img{} /* GZreader picture book: end */"
     PB.onOpen(ui)
-    check(reopened == 5 and PB.VERSION == 9 and ui.styletweak.book_style_tweak:find("/* v9 */", 1, true),
-        "fitted by an earlier build (v5 to v8: text layers still showing, a page's own px size kept, 99% of the room): fitted again once")
+    check(reopened == 5 and PB.VERSION == 10 and ui.styletweak.book_style_tweak:find("/* v10 */", 1, true),
+        "fitted by an earlier build (v5 to v9: text layers still showing, a page's own px size kept, 99% of the room, one side for pages of every shape): fitted again once")
     PB.onOpen(ui)
     check(reopened == 5, "…and not again")
 
@@ -18724,7 +18724,7 @@ print("Fit pictures: a fixed-layout page's own size dropped, and fitted by the s
     check(mcss:find("width: 100vw !important; height: auto !important;", 1, true)
         and mcss:find('img[src$="p3.png"] { height: 100.0vh !important; width: auto !important; max-height: none !important; max-width: 100vw !important; }', 1, true)
         and mcss:find(".tx { display: none !important; }", 1, true), "…the style: the pages by their width, the narrow one's own rule by its height")
-    check(PB.fitBy(shapes, 1072, 1300, 100) == "height" and PB.fitBy(shapes, 2000, 1448, 100) == "width",
+    check(PB.fitBy(shapes, 1072, 1300, 100) == "height" and PB.fitBy(shapes, 900, 1448, 100) == "width",
         "…all of them filling one side: one rule, as before")
     check(PB.byText(by) == "width, 1 by height: p3.png" and PB.byText(nil) == "height" and PB.byText("width") == "width", "the side as text (logged, compared)")
     shape = PB.pageShape(book("<title>3</title>", '<div class="page"><img src="images/p3.png" alt=""/></div>', "<title>no viewport</title>"))
@@ -18752,16 +18752,17 @@ print("Fit pictures: a fixed-layout page's own size dropped, and fitted by the s
     room_h = 2470
     check(PB.checkFit(ui) == false, "a book whose page shape isn't known: left as it is")
     -- pages of more than one shape: fitted again page by page when the bars hide or show
-    d.gzreader_pb_shape = { ["a.jpg"] = 1654 / 2092, ["b.jpg"] = 1295 / 1938, ["c.jpg"] = 1654 / 2088 }
-    d.gzreader_pb_by = "height"
+    d.gzreader_pb_shape = { ["a.jpg"] = 1654 / 2162, ["b.jpg"] = 1295 / 1938, ["c.jpg"] = 1278 / 2087 }
+    d.gzreader_pb_by = "width"
     room_h = 2384
     local before = applied
-    check(PB.checkFit(ui) == true and type(d.gzreader_pb_by) == "table" and d.gzreader_pb_by.base == "height" and #d.gzreader_pb_by.others == 2
-        and applied == before + 1, "a trimmed magazine, bars shown: the two wider pages by their width")
+    check(PB.checkFit(ui) == true and d.gzreader_pb_by == "height" and applied == before + 1,
+        "a trimmed magazine, bars shown: every page narrower than the room, all by their height")
     room_h = 2470
-    check(PB.checkFit(ui) == true and d.gzreader_pb_by.base == "width" and d.gzreader_pb_by.others[1] == "b.jpg"
-        and ui.styletweak.book_style_tweak:find('img[src$="b.jpg"] { height: 99.0vh !important;', 1, true),
-        "…bars hidden: by their width, but the narrow page by its height, not stretched")
+    check(PB.checkFit(ui) == true and type(d.gzreader_pb_by) == "table" and d.gzreader_pb_by.base == "height" and d.gzreader_pb_by.others[1] == "a.jpg"
+        and #d.gzreader_pb_by.others == 1 and ui.styletweak.book_style_tweak:find('img[src$="a.jpg"] { width: 100vw !important;', 1, true)
+        and ui.styletweak.book_style_tweak:find("height: 99.0vh !important; width: auto", 1, true),
+        "…bars hidden: the wider page by its width, the narrower ones still by their height (one side for all stretched them wide)")
     check(PB.checkFit(ui) == false, "…once")
     PB.layout = was_layout
 end)()
