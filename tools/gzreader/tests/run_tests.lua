@@ -26758,6 +26758,15 @@ print("Stickers in drawings (gzreader_stickers.lua): the Memos fork's Kid Pix st
     check(parsed and #parsed.packs == 1 and #parsed.packs[1].items == 1 and parsed.packs[1].items[1].type == "png" and parsed.packs[1].tint == "#12AB34"
         and parsed.packs[1].edge == nil and Stickers.parsePacks({ version = 2, packs = {} }) == nil and Stickers.parsePacks("x") == nil,
         "stickers: a list of packs checked: only 16-hex ids and svg or png, no strange folder names, a pack once")
+    -- a hub's pack can hold 1,000 stickers: all of them read here, and no more
+    ;(function()
+        local big = {}
+        for i = 1, 1005 do big[i] = { id = string.format("%016x", i), name = "s" .. i, type = "png", w = 72, h = 72 } end
+        local read = Stickers.parsePacks({ version = 1, packs = { { slug = "big", name = "Big", items = big } } })
+        check(Stickers.MAX_PACK_ITEMS == 1000 and read and #read.packs[1].items == 1000 and read.packs[1].items[1000].name == "s1000"
+            and Stickers.MAX_CATALOGUE_BYTES == 4 * 1024 * 1024,
+            "stickers: a pack of 1,000 stickers (the hub's limit) is read whole; a longer list is cut there")
+    end)()
     -- sub-packs: read from the list, kept with the stickers; the window shows them under a heading each, those in none first
     do
         local sp = Stickers.parsePacks({ version = 1, packs = { { slug = "garden", name = "Garden", groups = { "Trees", "Flowers" },

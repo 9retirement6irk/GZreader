@@ -3649,7 +3649,9 @@ class Stickers(HubCase):
         self.assertEqual([item["name"] for item in state["packs"][3]["items"]], ["Inside"])
         self.assertEqual(self.call("/stickers/remove", {"sticker": ids[1]})[0], 400)
         self.assertEqual(self.fetch("/api/v1/stickers/files/%s.png" % served[1]["id"], {"Authorization": "Bearer " + self.token})[0], 404)
-        # a pack holds so many stickers
+        # a pack holds so many stickers (1,000; the hub 512 MB of them in all)
+        self.assertEqual((stickers.MAX_STICKERS, stickers.MAX_TOTAL), (1000, 512 * 1024 * 1024))
+        self.assertEqual(self.call("/stickers/data")[1]["limits"]["stickers"], 1000)
         was = stickers.MAX_STICKERS
         stickers.MAX_STICKERS = 1
         try:
