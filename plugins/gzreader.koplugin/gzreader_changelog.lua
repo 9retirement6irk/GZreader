@@ -10,6 +10,7 @@ return {
         version = "next",
         changes = {
             { short = "Device hub: a pack can have up to 100 sub-packs", text = "A sticker, paper, wallpaper or ornament pack on the hub can now have up to 100 sub-packs, counting every depth (it was 20). Kindles read as many." },
+            { short = "Device hub: export packs as a file, and import them", text = "The hub's Stickers, Paper, Wallpapers and Ornaments pages can write packs out as one file: the pack shown, all of that page's packs, or every pack of the hub (your whole set-up of packs). Import a file reads one back in, on this hub or another, and asks whether a pack that's there already is replaced or kept beside the file's. Every picture read in is checked as an upload is." },
             { short = "Device hub: a sticker pack can hold up to 1,000 stickers", text = "A sticker pack on the hub can now hold up to 1,000 stickers (it was 200), and the hub keeps up to 512 MB of stickers in all (it was 96 MB). Kindles read packs that big; before, a Kindle read a pack's first 300 stickers." },
         },
     },

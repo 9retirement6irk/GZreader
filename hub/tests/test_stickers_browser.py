@@ -276,6 +276,57 @@ def main():
         page.wait_for_selector("#stickers .sheet > .grid")
         check(page.locator("#stickers .sub").count() == 0 and names() == [two[0]],
               "the last one taken away (after asking): its sticker stays in the pack, and the pack is one grid again")
+        # packs as a file: the pack shown exported (a download), then imported twice: kept beside the one here, then in its place
+        import io
+        import zipfile
+        page.click("#stickers .tabx[data-pack='1']")
+        page.wait_for_selector("#stickers .cell")
+        row = page.inner_text("#stickers .files")
+        check("This pack" in row and "All sticker packs" in row and "Everything" in row and "Import a file" in row,
+              "under the sheet: Export as a file (This pack, All sticker packs, Everything) and Import a file…")
+        with page.expect_download() as got:
+            page.click("#stickers .files a[data-export='pack']")
+        saved = os.path.join(tmp.name, got.value.suggested_filename)
+        got.value.save_as(saved)
+        with open(saved, "rb") as handle:
+            exported = handle.read()
+        listed = json.loads(zipfile.ZipFile(io.BytesIO(exported)).read("packs.json"))
+        def whimsies():
+            """Every pack called Whimsy as a device is served it, in order, and where the first is among the packs."""
+            packs = served()[0]
+            return [pack for pack in packs if pack[0] == "Whimsy"], [name for name, _i in packs].index("Whimsy")
+        whimsy_now, whimsy_at = whimsies()[0][0], whimsies()[1]
+        check(got.value.suggested_filename == "gzreader-sticker-whimsy.zip" and list(listed["libraries"]) == ["stickers"]
+              and [item["name"] for item in listed["libraries"]["stickers"][0]["items"]] == whimsy_now[1],
+              "This pack downloads one file (%s): the pack with its stickers in their order" % got.value.suggested_filename)
+        with page.expect_download() as got_all:
+            page.click("#stickers .files a[data-export='all']")
+        check(re.fullmatch(r"gzreader-packs-\d{4}-\d\d-\d\d\.zip", got_all.value.suggested_filename) is not None, "Everything downloads the hub's packs of every kind as one file")
+        before = [name for name, _i in served()[0]]
+        page.set_input_files("#pack-file", saved)
+        page.wait_for_selector("#stickers .files .inline-ask")
+        check("on the hub already" in page.inner_text("#stickers .files .inline-ask"), "Import a file: asked there (no pop-up) what to do with a pack that's here already")
+        page.click("#stickers .files .inline-ask >> text=Keep both")
+        says("Imported 1 pack (1 sticker)")
+        after = served()[0]
+        check([name for name, _i in after] == before + ["Whimsy"] and after[-1][1] == whimsy_now[1] and tabs().count("Whimsy") == 2,
+              "Keep both: the file's pack is added as a second Whimsy, with the same stickers")
+        page.click("#stickers .tabx[data-pack='1']")
+        page.wait_for_selector("#stickers .cell")
+        page.hover("#stickers .cell:nth-child(1)")
+        page.click("#stickers .cell:nth-child(1) .x")
+        says("removed")
+        check(len(whimsies()[0][0][1]) == len(whimsy_now[1]) - 1, "(a sticker removed from the first Whimsy)")
+        page.set_input_files("#pack-file", saved)
+        page.click("#stickers .files .inline-ask >> text=Replace it")
+        says("replaced the pack that was here")
+        again = served()[0]
+        check(whimsies()[0][0] == whimsy_now and whimsies()[1] == whimsy_at and len(whimsies()[0]) == 2 and len(again) == len(after), "Replace it: the first Whimsy is as the file has it again, in its place; no third pack")
+        page.set_input_files("#pack-file", {"name": "holiday.zip", "mimeType": "application/zip", "buffer": b"not a zip at all"})
+        page.click("#stickers .files .inline-ask >> text=Keep both")
+        says("isn't a GZreader packs file")
+        check(len(served()[0]) == len(again), "a file that isn't a packs file: said so, nothing changed")
+        shot("6-files")
         # (what the browser itself reports: the two refused uploads' 400s, and pictures of a pack removed while they loaded)
         others = [line for line in problems if "Failed to load resource" not in line]
         check(others == [], "no script errors on the page %r" % others)
