@@ -8,6 +8,8 @@ the top of the screen. Square tiles, in two groups:
              Search, History, View, Sort, Music, Audiobook
   This book  Sync with Grimmory, Reader tools, Bookmark, Read aloud, Story
              guide, Flashcards, Mark up, Music, Audiobook
+  (Cards)    with the Cards menu style, in a book: a card above the tiles with the book's name, how far
+             through it you are, the chapter and what's left of it; a tap opens the table of contents
   Your tiles Notes and Quick note to begin with; House, Calendar and Recipes
              when those are connected (gzreader_panelcustom.lua: Custom.seed)
 
@@ -644,6 +646,57 @@ function Panel.showLayout(ui)
     ui:handleEvent(Event:new("ShowConfigMenu"))
 end
 
+---------------------------------------------------------------- this book's card (the Cards menu style)
+
+--- What the panel's card says of the book being read (the Cards menu style: common/gz_cards.lua):
+--- { title, authors, percent (0 to 100), page, pages, chapter, left (pages left in the chapter) };
+--- nil when there's no book. Each part is there only when the book says it.
+function Panel.bookInfo(ui)
+    if not (type(ui) == "table" and ui.document) then return nil end
+    local info = {}
+    local function try(fn) local ok, v = pcall(fn); return ok and v or nil end
+    local props = type(ui.doc_props) == "table" and ui.doc_props or {}
+    local title = props.display_title or props.title
+    if type(title) ~= "string" or title == "" then
+        title = tostring(ui.document.file or ""):match("([^/]+)%.[^./]*$")
+    end
+    info.title = title
+    info.authors = type(props.authors) == "string" and props.authors ~= "" and (props.authors:gsub("%s*\n%s*", ", ")) or nil
+    local page = tonumber(try(function() return ui:getCurrentPage() end))
+    local pages = tonumber(try(function() return ui.document:getPageCount() end))
+    if page and pages and pages > 0 then
+        info.page, info.pages = page, pages
+        info.percent = math.max(0, math.min(100, math.floor(page * 100 / pages + 0.5)))
+    end
+    if page and ui.toc then
+        local chapter = try(function() return ui.toc:getTocTitleByPage(page) end)
+        if type(chapter) == "string" and chapter ~= "" then info.chapter = chapter end
+        local left = tonumber(try(function() return ui.toc:getChapterPagesLeft(page) end))
+        if left and left >= 0 then info.left = left end
+    end
+    return info
+end
+
+--- The card's second and third lines: "38% · Page 120 of 320" and "Chapter 4 · 6 pages left in chapter". Pure.
+function Panel.bookLines(info)
+    local where, chapter = {}, {}
+    if info.percent then where[#where + 1] = info.percent .. "%" end
+    if info.page and info.pages then where[#where + 1] = T(_("Page %1 of %2"), info.page, info.pages) end
+    if info.chapter then chapter[#chapter + 1] = info.chapter end
+    if info.left then
+        chapter[#chapter + 1] = info.left == 0 and _("last page of the chapter") or info.left == 1 and _("1 page left in chapter")
+            or T(_("%1 pages left in chapter"), info.left)
+    end
+    return table.concat(where, " \u{00B7} "), table.concat(chapter, " \u{00B7} ")
+end
+
+--- Whether the panel shows the book's card: the Cards menu style, in a book.
+function Panel.bookCard(ui)
+    local ok, Cards = pcall(require, "common/gz_cards")
+    if not (ok and Cards.enabled()) then return nil end
+    return Panel.bookInfo(ui)
+end
+
 ---------------------------------------------------------------- the panel
 
 local PanelWidget = FocusManager:extend{ name = "gzreader quick panel", modal = true }
@@ -671,7 +724,8 @@ function PanelWidget:init()
     -- (fit the screen: smaller tiles on a short one)
     local rows = 0
     for _i, g in ipairs(groups) do rows = rows + math.ceil(#g.tiles / cols) end
-    local fixed = S(40) + (light and S(52) or 0) + (warmth and S(52) or 0) + (volume and S(52) or 0) + #groups * S(30) + S(30)
+    local book_h = self.book and S(108) or 0 -- (this book's card: the Cards menu style, in a book)
+    local fixed = S(40) + (light and S(52) or 0) + (warmth and S(52) or 0) + (volume and S(52) or 0) + #groups * S(30) + S(30) + book_h
     local max_th = math.floor((sh * 0.86 - fixed - (rows - 1) * gap) / math.max(1, rows))
     th = math.max(S(60), math.min(th, max_th))
     self.layout = {}
@@ -688,6 +742,10 @@ function PanelWidget:init()
     if volume then
         self.volume_y = y
         y = y + S(52)
+    end
+    if self.book then
+        self.book_y, self.book_h = y, book_h - S(10)
+        y = y + book_h
     end
     self.titles = {}
     for _i, g in ipairs(groups) do
@@ -899,6 +957,7 @@ function PanelWidget:paintTo(bb, x, y)
     if self.light_y then self:paintLight(bb, x, y + self.light_y) end
     if self.warmth_y then self:paintWarmth(bb, x, y + self.warmth_y) end
     if self.volume_y then self:paintVolume(bb, x, y + self.volume_y) end
+    if self.book_y then self:paintBook(bb, x + S(16), y + self.book_y, w - S(32), self.book_h) end
     for _i, t in ipairs(self.titles) do
         local tw = TextWidget:new{ text = tostring(t.text):upper(), face = Font:getFace("cfont", 12), bold = true,
             fgcolor = Blitbuffer.COLOR_DARK_GRAY }
@@ -913,6 +972,47 @@ function PanelWidget:paintTo(bb, x, y)
     local ht = TextWidget:new{ text = hint, face = Font:getFace("cfont", 12), fgcolor = Blitbuffer.COLOR_DARK_GRAY, max_width = w - S(32) }
     ht:paintTo(bb, x + math.floor((w - ht:getSize().w) / 2), y + self.hint_y)
     ht:free()
+end
+
+--- This book's card: its name and who wrote it, how far through (a bar), the chapter and what's left of it.
+function PanelWidget:paintBook(bb, x, y, w, h)
+    local Cards = require("common/gz_cards")
+    local info = self.book
+    Cards.paint(bb, x, y, w, h)
+    local pad = S(12)
+    local ix, iw = x + pad, w - 2 * pad
+    local where, chapter = Panel.bookLines(info)
+    local ty = y + S(8)
+    local function line(text, size, opts)
+        if not text or text == "" then return end
+        opts = opts or {}
+        local t = TextWidget:new{ text = text, face = Font:getFace("cfont", size), bold = opts.bold, max_width = opts.width or iw, fgcolor = opts.color }
+        t:paintTo(bb, opts.x or ix, ty)
+        local sz = t:getSize()
+        t:free()
+        return sz
+    end
+    -- the name, and who wrote it after it in grey when there's room
+    local name = line(info.title, 17, { bold = true, width = iw })
+    if name and info.authors and name.w + S(12) < iw * 0.7 then
+        line(info.authors, 14, { x = ix + name.w + S(10), width = iw - name.w - S(10), color = Blitbuffer.COLOR_DARK_GRAY })
+    end
+    ty = ty + (name and name.h or S(20)) + S(3)
+    -- how far through: a bar, the figures after it
+    if info.percent then
+        local figures = TextWidget:new{ text = where, face = Font:getFace("cfont", 14) }
+        local fsz = figures:getSize()
+        local bar_w = math.max(S(40), iw - fsz.w - S(10))
+        local bar_h = math.max(3, S(5))
+        local by = ty + math.floor((fsz.h - bar_h) / 2)
+        bb:paintRoundedRect(ix, by, bar_w, bar_h, Blitbuffer.COLOR_LIGHT_GRAY, math.floor(bar_h / 2))
+        local done = math.floor(bar_w * info.percent / 100)
+        if done > 0 then bb:paintRoundedRect(ix, by, math.max(bar_h, done), bar_h, Blitbuffer.COLOR_BLACK, math.floor(bar_h / 2)) end
+        figures:paintTo(bb, ix + bar_w + S(10), ty)
+        figures:free()
+        ty = ty + fsz.h + S(3)
+    end
+    line(chapter, 14, { color = Blitbuffer.COLOR_DARK_GRAY })
 end
 
 ---------------------------------------------------------------- the light (touch Kindles)
@@ -1070,6 +1170,13 @@ function PanelWidget:onTapPanel(_arg, ges)
     local pos = ges and ges.pos
     if not pos then return true end
     if pos.y > self.h then UIManager:close(self); return true end
+    -- (this book's card: the table of contents, where the chapter it names is)
+    if self.book_y and pos.y >= self.book_y and pos.y <= self.book_y + self.book_h then
+        UIManager:close(self)
+        local ui = reader()
+        if ui then UIManager:nextTick(function() pcall(function() ui:handleEvent(Event:new("ShowToc")) end) end) end
+        return true
+    end
     for _i, s in ipairs(self:sliders()) do
         if pos.y >= s.y and pos.y <= s.y + S(44) then
             local min, max, cur = select(2, self:sliderInfo(s.kind))
@@ -1160,7 +1267,7 @@ function Panel.show(plugin)
     local Custom = require("gzreader_panelcustom")
     pcall(Custom.seed, plugin)
     local w = PanelWidget:new{ controls = Panel.controls(plugin), section = section, section_title = title, section_id = id,
-        own = Custom.tiles() }
+        own = Custom.tiles(), book = Panel.bookCard(ui) }
     Panel.open = w
     UIManager:show(w)
     return true

@@ -19426,6 +19426,61 @@ print("Kindles without REAGL: flash when the screen changes")
         "the note editor: typing doesn't flash the screen at every key (only its opening and closing do)")
 end)()
 
+print("Quick panel: this book's card (the Cards menu style)")
+;(function()
+    local Panel = require("gzreader_panel")
+    -- (ZenOS's folder isn't on the path here: its file, as GZreader would find it)
+    local was_cards = package.loaded["common/gz_cards"]
+    local Cards = was_cards or dofile(PLUGIN .. "/../zenos.koplugin/common/gz_cards.lua")
+    package.loaded["common/gz_cards"] = Cards
+    local was_style = G_reader_settings:readSetting(Cards.SETTING)
+    local ui = { document = { file = "/b/Persuasion - Austen.epub", getPageCount = function() return 320 end },
+        doc_props = { display_title = "Persuasion", authors = "Jane Austen\nA. N. Editor" },
+        getCurrentPage = function() return 120 end,
+        toc = { getTocTitleByPage = function(_s, page) return page == 120 and "Chapter 4" or "" end, getChapterPagesLeft = function() return 6 end } }
+    local info = Panel.bookInfo(ui)
+    check(info.title == "Persuasion" and info.authors == "Jane Austen, A. N. Editor" and info.percent == 38 and info.page == 120 and info.pages == 320
+        and info.chapter == "Chapter 4" and info.left == 6, "the book being read: its name, who wrote it, how far through, the chapter and what's left of it")
+    local where, chapter = Panel.bookLines(info)
+    check(where == "38% \u{00B7} Page 120 of 320" and chapter == "Chapter 4 \u{00B7} 6 pages left in chapter", "its lines (" .. where .. " / " .. chapter .. ")")
+    check(select(2, Panel.bookLines({ left = 1 })) == "1 page left in chapter" and select(2, Panel.bookLines({ chapter = "End", left = 0 })) == "End \u{00B7} last page of the chapter"
+        and Panel.bookLines({}) == "", "…one page left; the chapter's last page; a book that says nothing: nothing")
+    local bare = Panel.bookInfo({ document = { file = "/b/Some File.pdf", getPageCount = function() error("no pages") end }, getCurrentPage = function() return 3 end })
+    check(bare.title == "Some File" and bare.authors == nil and bare.percent == nil and bare.chapter == nil and Panel.bookInfo(nil) == nil and Panel.bookInfo({}) == nil,
+        "a book with no details: its file's name, and only what it can say; no book: no card")
+    Cards.set("classic")
+    check(Panel.bookCard(ui) == nil, "the Classic menu style: no card (the panel as it was)")
+    Cards.set("cards")
+    check(Panel.bookCard(ui).title == "Persuasion" and Panel.bookCard(nil) == nil, "the Cards menu style, in a book: the card; at Home: none")
+    -- where it goes: above the tiles' groups; a tap on it opens the table of contents
+    local PW = Panel._Widget
+    local Screen = require("device").screen
+    local was_scale = rawget(Screen, "scaleBySize")
+    Screen.scaleBySize = function(_s, px) return px end
+    local psrc = io.open(PLUGIN .. "/gzreader_panel.lua"):read("*a")
+    check(psrc:find("local book_h = self.book and S(108) or 0", 1, true) ~= nil and psrc:find("self.book_y, self.book_h = y, book_h - S(10)", 1, true) ~= nil
+        and psrc:find("+ #groups * S(30) + S(30) + book_h", 1, true) ~= nil and psrc:find("own = Custom.tiles(), book = Panel.bookCard(ui) }", 1, true) ~= nil
+        and psrc:find("if self.book_y then self:paintBook(bb, x + S(16), y + self.book_y, w - S(32), self.book_h) end", 1, true) ~= nil,
+        "the card is above the tiles' groups, which move down by its height and still fit the screen (the panel without it is as it was)")
+    local with = setmetatable({ book = info, book_y = 92, book_h = 98, h = 700, w = 600 }, { __index = PW })
+    with.sliders = function() return {} end
+    local UIM = require("ui/uimanager")
+    local saved_close, saved_tick, saved_reader = UIM.close, UIM.nextTick, package.loaded["apps/reader/readerui"]
+    local closed, events = 0, {}
+    UIM.close = function(_s, widget) if widget == with then closed = closed + 1 end end
+    UIM.nextTick = function(_s, fn) fn() end
+    package.loaded["apps/reader/readerui"] = { instance = { document = {}, handleEvent = function(_s, ev) events[#events + 1] = ev.handler or ev.name end } }
+    local handled = with:onTapPanel(nil, { pos = { x = 100, y = with.book_y + 10 } })
+    check(handled == true and closed == 1 and #events == 1 and tostring(events[1]):find("ShowToc", 1, true) ~= nil, "a tap on the card: the panel closes and the table of contents opens")
+    events = {}
+    with:onTapPanel(nil, { pos = { x = 100, y = with.book_y + with.book_h + 4 } })
+    check(#events == 0, "…a tap just under it doesn't")
+    UIM.close, UIM.nextTick, package.loaded["apps/reader/readerui"] = saved_close, saved_tick, saved_reader
+    Screen.scaleBySize = was_scale
+    G_reader_settings:saveSetting(Cards.SETTING, was_style)
+    package.loaded["common/gz_cards"] = was_cards
+end)()
+
 print("Quick panel's light: the swipe that opens it doesn't move the light")
 ;(function()
     local Panel = require("gzreader_panel")
