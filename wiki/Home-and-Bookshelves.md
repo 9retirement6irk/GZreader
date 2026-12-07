@@ -40,24 +40,32 @@ Grimmory needs your user to be allowed to see statistics (Grimmory → user sett
 
 ## Home as a widget board
 
-Home can be a board of cards with your day on it, in place of the shelves. It's one of Home's views: on the Home tab open the quick panel → **View** → **Widget board** (it's listed after Bookshelf, and only on the Home tab). Choosing Bookshelf, a list or Tiles there gives Home its shelves back.
+Home can be a desk with your day laid out on it, in place of the shelves. It's one of Home's views: on the Home tab open the quick panel → **View** → **Widget board** (it's listed after Bookshelf, and only on the Home tab). Choosing Bookshelf, a list or Tiles there gives Home its shelves back.
 
-The cards:
+Each thing on the desk says one thing and opens what it is:
 
-- **The book you're reading**, the large dark card: its cover, how far through, and **Resume**.
-- **Calendar**: today, and what's coming up.
-- **Daily paper**: the front page's headline and how its story starts.
-- **Notes**: your latest notes and how many there are, with **Write**, **Draw** and **Journal** along the foot. Tap a note to open it, the card to open Notes.
-- **House**: the thermostat's temperature and target, what's unlocked or open, the lights, what's playing. It's asked again every two minutes while the board is shown and Wi‑Fi is already on.
-- **Recipes**: the first few recipes of your box.
-- **Game board**: the games you've begun, with a tick on one that's finished.
-- **Read lately**: the other books you've been reading, each with how far through. Tap one to open it.
+| On the desk | What it shows | A tap opens |
+|---|---|---|
+| **An open book** | the book you're reading: its cover or name, and how far through | the book |
+| **A tear-off calendar** | today, with a dot for each thing coming up (up to three) | the calendar |
+| **The folded paper** | the daily paper's headline | the paper |
+| **A sticky note and a pencil** | your latest note, and how many notes there are | Notes; the pencil starts a new note |
+| **A thermostat** | the house's temperature; under it Heating, Cooling, or what's unlocked or open | the House page |
+| **A recipe tin** | how many recipes are in your box | Recipes |
+| **A game board and a die** | how many games are in play | the game board |
+| **A parcel** (Discover) | a book from your BookOrbit library, another each day | that book's page |
+| **A candle** | your reading streak, in days (lit while you have one) | the reading stats |
+| **A wall chart** | this week: a bar for each day so far, and the week's reading time | the reading stats |
+| **A jar** | the year's goal: books finished out of the goal | the reading stats |
+| **Books along the front edge** | the books you read lately, each with how far through | that book |
 
-A card for something you haven't set up (no Memos, no Home Assistant…) isn't there, and the rest take its room. Home keeps its status bar and the tab bar.
+A thing for something you haven't set up isn't there, and the rest take its room. The streak and the week need a book server (BookOrbit or Grimmory); the goal and Discover are BookOrbit's. The house is asked again every two minutes while the board is shown and Wi‑Fi is already on; nothing else is fetched for the board.
 
-**Hold the board** to choose its cards: **On the board** lists every card this Kindle's board can show, with ✓ on what's there. Tap one to take it off or put it back, then **Done**.
+**Pages in place of tabs.** While Home is the widget board, the tab bar is a slim strip of pages: Home, Downloads, Catalog and your other tabs by name, the one you're on marked, with an arrow at each end to the page before and the page after. Tap a name or an arrow; on keys, Z X C V B go to the first five pages as before.
 
-Tap a card to open it; on keys, move to it with the 5-way and press, or use its letter.
+**Hold the board** to choose what's on it: **On the board** lists everything this Kindle's desk can show, with ✓ on what's there. Tap one to take it off or put it back, then **Done**. With everything on, things are small on a 6-inch screen; take off what you don't use.
+
+Tap a thing to open it; on keys, move to it with the 5-way and press, or use its letter.
 
 The widget board took the place of the **Desk** view. If your Home was a desk, it's the widget board now, with the same things on it.
 

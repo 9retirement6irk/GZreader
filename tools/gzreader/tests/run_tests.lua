@@ -16452,36 +16452,42 @@ print("Calendar tab")
     print("Home as a widget board (gzreader_homeboard.lua), in the Desk view's place")
     do
         local HB = require("gzreader_homeboard")
-        -- where cards go: bands down the board, shared by what's there
-        local all = { "book", "calendar", "paper", "notes", "house", "recipes", "games", "books" }
+        -- where the desk's things go: bands down the board, shared by what's there
+        local all = { "book", "calendar", "paper", "notes", "house", "recipes", "games", "discover", "streak", "week", "goal", "books" }
         local L = HB.layout(all, 600, 700, 1)
         local places = 0
         for _k in pairs(L) do places = places + 1 end
         local inside, apart = true, true
         for a, p in pairs(L) do
-            if p.x < 10 or p.y < 10 or p.x + p.w > 590 or p.y + p.h > 690 or p.w < 100 or p.h < 80 then inside = false end
+            if a ~= "books" and (p.x < 12 or p.y < 12 or p.x + p.w > 588 or p.w < 100 or p.h < 80) then inside = false end
+            if p.y + p.h > 700 then inside = false end
             for beside, q in pairs(L) do
                 if a ~= beside and p.x < q.x + q.w and q.x < p.x + p.w and p.y < q.y + q.h and q.y < p.y + p.h then apart = false end
             end
         end
-        check(places == 8 and inside and apart, "the board's 8 cards each have a place on it, none over another, a margin all round")
+        check(places == 12 and inside and apart, "the desk's 12 things each have a place on it, none over another, a margin all round")
         check(L.book.y == L.calendar.y and L.book.x < L.calendar.x and L.book.w > L.calendar.w and L.paper.y > L.book.y + L.book.h
-            and L.paper.y == L.notes.y and L.paper.x < L.notes.x and L.house.y == L.recipes.y and L.recipes.y == L.games.y and L.house.y > L.paper.y
-            and L.books.y > L.house.y and L.books.w == 580 and L.calendar.x + L.calendar.w == 590,
-            "the book (the big card) with the calendar; the paper and the notes; the house, recipes and game board; the books read lately along the foot")
-        check(L.book.row == 1 and L.calendar.col == 2 and L.notes.row == 2 and L.notes.col == 2 and L.games.row == 3 and L.games.col == 3 and L.books.row == 4,
-            "each has its row and column for the 5-way")
-        -- cards that aren't set up aren't there: the rest close up
+            and L.paper.y == L.notes.y and L.paper.x < L.notes.x and L.house.y == L.recipes.y and L.recipes.y == L.games.y and L.games.y == L.discover.y
+            and L.house.y > L.paper.y and L.streak.y > L.house.y and L.streak.y == L.week.y and L.week.y == L.goal.y,
+            "the book (the big thing) with the calendar; the paper and the notes; the house, recipes, game board and Discover; the streak, the week and the goal")
+        check(L.books.x == 0 and L.books.w == 600 and L.books.y + L.books.h == 700 and L.books.h >= 44 and L.books.y > L.goal.y + L.goal.h,
+            "the books read lately lie along the desk's front edge, across the whole board")
+        check(L.book.row == 1 and L.calendar.col == 2 and L.notes.row == 2 and L.notes.col == 2 and L.discover.row == 3 and L.discover.col == 4
+            and L.goal.row == 4 and L.goal.col == 3 and L.books.row == 5, "each has its row and column for the 5-way")
+        -- things that aren't set up aren't there: the rest close up
         local few = HB.layout({ "book", "books" }, 600, 700, 1)
-        check(few.paper == nil and few.book.w == 580 and few.book.y == 10 and few.books.row == 2 and few.book.h <= 294 and few.books.y == few.book.y + few.book.h + 10,
-            "with only a book and the books read lately: each across the board, no taller than two fifths of it")
+        check(few.paper == nil and few.book.w == 576 and few.book.y == 12 and few.books.row == 2 and few.book.h <= 280 and few.books.y + few.books.h == 700,
+            "with only a book and the books read lately: the book across the desk, no taller than two fifths of it")
         local no_cal = HB.layout({ "book", "paper", "notes" }, 600, 700, 1)
-        check(no_cal.paper.y == no_cal.book.y and no_cal.paper.x > no_cal.book.x and no_cal.notes.row == 2 and no_cal.notes.w == 580,
+        check(no_cal.paper.y == no_cal.book.y and no_cal.paper.x > no_cal.book.x and no_cal.notes.row == 2 and no_cal.notes.w == 576,
             "no calendar: the paper is beside the book, the notes have their row")
+        local joined = HB.layout({ "book", "house", "recipes", "streak", "goal" }, 600, 700, 1)
+        check(joined.streak.y == joined.house.y and joined.goal.col == 4 and joined.goal.row == 2,
+            "a few things and a few reading numbers share one band (no band of one or two with the screen to itself)")
         check(next(HB.layout({}, 600, 700, 1)) == nil and next(HB.layout(nil, 600, 700)) == nil, "nothing: nowhere")
         local big = HB.layout(all, 1072, 1233, 2)
-        check(big.book.x == 20 and big.books.y + big.books.h <= 1213 and big.books.h >= 200, "on a Paperwhite's screen: in its own measure, all on the one page")
-        -- what cards say
+        check(big.book.x == 24 and big.books.y + big.books.h == 1233 and big.goal.y + big.goal.h < big.books.y, "on a Paperwhite's screen: in its own measure, all on the one page")
+        -- what things say
         check(HB.percent(0.38) == "38%" and HB.percent(38) == "38%" and HB.percent(1) == "100%" and HB.percent(0) == "0%"
             and HB.percent(nil) == nil and HB.percent(250) == "100%", "how far through a book, from a share or a number")
         check(HB.noteText({ content = "# Trail notes\n\n#travel #hiking\n- [ ] headlamp\n- [x] **water** filter\n![map](a.png)\nSee [the plan](https://example.com/p)." })
@@ -16585,6 +16591,48 @@ print("Calendar tab")
         local gl = HB.gameLines({}, { GAMES = { "cross", "words", "scramble", "maze" }, progress = function(_p, kind) return states[kind][1], states[kind][2] end })
         check(table.concat(gl, "|") == "Crossword: Winter|\u{2713} Word search: Winter|Maze" and #HB.gameLines({}, { GAMES = {}, progress = function() end }) == 0,
             "the game board's card: the games begun, on what, a tick on one that's finished (" .. table.concat(gl, "|") .. ")")
+        -- your reading as the book server keeps it: the streak, this week, the year's goal; Discover
+        do
+            local GSt = require("gzreader_grimstats")
+            local kept_all = GSt.all
+            local shown_stats = 0
+            local SPt = require("gzreader_statspage")
+            local kept_show = SPt.show
+            SPt.show = function() shown_stats = shown_stats + 1 end
+            local disc = { { id = 7, title = "The Dispossessed", author = "Ursula K. Le Guin" }, { id = 8, title = "Piranesi", author = "Susanna Clarke" } }
+            GSt.all = function() return { values = { streak = 12, week_time = 15000 }, detail = { goal = { done = 18, books = 30, year = 2026 },
+                days = { minutes = { 9, 9, 9, 30, 52, 0, 44, 70 } }, discover = disc } } end
+            local paired = { store = {}, api = { isPaired = function() return true end } }
+            local got = {}
+            for _i, t in ipairs(HB.things(paired, { data = { getFeaturedBook = function() return nil end } })) do got[t.id] = t end
+            got.streak.open()
+            local pick = disc[(tonumber(os.date("%j")) or 0) % 2 + 1]
+            check(got.streak and got.streak.days == 12 and got.week.seconds == 15000 and got.goal.done == 18 and got.goal.of == 30 and got.goal.year == 2026
+                and shown_stats == 1 and got.discover.title == pick.title and got.discover.by == pick.author,
+                "signed in to a book server: a candle for the streak, a chart of the week, a jar for the goal (each opens the reading stats), and Discover: a book of the library, another each day")
+            GSt.all = function() return { values = { streak = 3, week_time = 600 }, detail = {} } end
+            got = {}
+            for _i, t in ipairs(HB.things(paired, { data = { getFeaturedBook = function() return nil end } })) do got[t.id] = t end
+            check(got.streak and got.week and got.week.days == nil and got.goal == nil and got.discover == nil,
+                "a server with no goal and no Discover (Grimmory): the streak and the week only")
+            got = {}
+            for _i, t in ipairs(HB.things({ store = {}, api = { isPaired = function() return false end } }, { data = { getFeaturedBook = function() return nil end } })) do got[t.id] = t end
+            check(got.streak == nil and got.week == nil, "not signed in: none of them")
+            GSt.all, SPt.show = kept_all, kept_show
+            -- this week's days, Monday first, up to today
+            local wed = os.time({ year = 2026, month = 12, day = 9, hour = 12 })
+            local wd = HB.weekDays({ minutes = { 5, 5, 5, 5, 30, 0, 44 } }, wed)
+            check(table.concat(wd, ",") == "30,0,44" and HB.weekDays({ minutes = { 7 } }, os.time({ year = 2026, month = 12, day = 7, hour = 12 }))[1] == 7
+                and HB.weekDays(nil, wed) == nil and HB.weekDays({ minutes = {} }, wed) == nil, "this week's bars: Monday to today (a Wednesday: three), none when the server keeps no days")
+            check(HB.shortTime(15000) == "4 h 10" and HB.shortTime(2700) == "45 min" and HB.shortTime(3600) == "1 h 00" and HB.shortTime(nil) == "0 min", "the week's time, short")
+            -- BookOrbit's dashboard carries Discover: kept as the catalog lists a book (not audiobooks), six at most
+            local items = {}
+            for i = 1, 9 do items[i] = { id = i, title = "Book " .. i, authors = { "Author " .. i }, formats = { i == 2 and "m4b" or "epub" } } end
+            local dash = GSt.fromDashboard({ discover = items })
+            local dd = dash.detail.discover
+            check(#dd == 6 and dd[1].id == 1 and dd[1].author == "Author 1" and dd[2].id == 3 and dd[1].primaryFileType == "EPUB"
+                and GSt.fromDashboard({}).detail.discover == nil, "Discover's books are kept with the reading numbers: six, as the catalog lists a book, no audiobooks")
+        end
         -- the house
         do
             local dsrc4 = io.open(PLUGIN .. "/gzreader_homeboard.lua"):read("*a")
@@ -16665,7 +16713,10 @@ print("Calendar tab")
             local parts = HB.partsOf(cards)
             local labels = {}
             for i, part in ipairs(parts) do labels[i] = part.label end
-            check(table.concat(labels, "|") == "The book you're reading|Daily paper|Notes|Read lately", "On the board lists the cards this Kindle's board has (" .. table.concat(labels, "|") .. ")")
+            check(table.concat(labels, "|") == "The book you're reading|Daily paper|Notes|Read lately", "On the board lists the things this Kindle's desk has (" .. table.concat(labels, "|") .. ")")
+            local every = {}
+            for i, part in ipairs(HB.PARTS) do every[i] = part.id end
+            check(table.concat(every, " ") == "book calendar paper notes house recipes games discover streak week goal books", "…of these twelve, in the desk's order")
             HB.setHidden("notes", true)
             HB.setHidden("paper", true)
             HB.setHidden("paper", false)
@@ -16689,9 +16740,27 @@ print("Calendar tab")
             and zh:find('if rows[1] and rows[1].id == "gz_board" then reasons[#reasons + 1] = "board" end', 1, true) ~= nil,
             "Home builds the board as its one row, with Home's own status bar; a hold is the board's; drawn again each time Home is shown")
         local bsrc = io.open(PLUGIN .. "/gzreader_homeboard.lua"):read("*a")
-        check(bsrc:find('require("common/gz_cards")', 1, true) ~= nil and bsrc:find("HB.editMenu(all)", 1, true) ~= nil and bsrc:find("local things = HB.shown(all)", 1, true) ~= nil
+        local painters = true
+        for _i, part in ipairs(HB.PARTS) do
+            local fn = HB.Page.PAINT[part.id]
+            if not (fn and type(HB.Page[fn]) == "function") then painters = false end
+        end
+        check(painters and bsrc:find("HB.editMenu(all)", 1, true) ~= nil and bsrc:find("local things = HB.shown(all)", 1, true) ~= nil
             and bsrc:find('t.target = { key = "gz:board:" .. t.id, subrow = pl.row, col = pl.col', 1, true) ~= nil,
-            "its cards are drawn as the Cards menu style's; a hold lists them; each is a stop for the 5-way and has its letter")
+            "each of the twelve is drawn as a thing on the desk; a hold lists them; each is a stop for the 5-way and has its letter")
+        -- pages in the tab bar's place while Home is the board
+        local nav_fn, nav_err = loadfile(zen .. "navbar.lua")
+        check(nav_fn ~= nil, "ZenOS's tab bar still loads (its one function is at Lua's limit of 200 locals) " .. tostring(nav_err or ""))
+        check(zn:find("local gz_strip = navbar_layout_cache.gzPageStrip()", 1, true) ~= nil
+            and zn:find('navbar_layout_cache.gzStripArrow("\\u{2039}", gz_arrow_w, h, (gz_active_idx or 1) > 1)', 1, true) ~= nil
+            and zn:find("if pos.x < navbar_h_padding + gz_arrow_w then return at > 1 and visible_tabs[at - 1].id or nil end", 1, true) ~= nil
+            and zn:find("if pos.x >= screen_w - navbar_h_padding - gz_arrow_w then return at < num_tabs and visible_tabs[at + 1].id or nil end", 1, true) ~= nil
+            and zn:find("shared_font_size = getSharedFontSize(names, label_max_w)", 1, true) ~= nil
+            and zn:find("tostring(navbar_layout_cache.gzPageStrip()),", 1, true) ~= nil,
+            "while Home is the board the tab bar is a strip of pages: their names (at a size they all fit), the one shown marked, an arrow at each end to the page before and after")
+        check(bsrc:find('local reinject, open = rawget(_G, "__ZEN_UI_REINJECT_FM_NAVBAR"), rawget(_G, "__ZEN_UI_NAVBAR_OPEN_TAB")', 1, true) ~= nil
+            and bsrc:find("if type(reinject) == \"function\" then reinject() end", 1, true) ~= nil,
+            "turning the board on or off puts the bar in again (a strip, or tabs) and opens Home at its new height")
     end
 
     print("Calendar: your notes on the days they were written")
