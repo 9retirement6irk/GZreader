@@ -7,6 +7,12 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "Kindle 3: narrated books (read-along EPUBs) play; they said \"No player has been found for M4A audio\"", text = "On a Kindle 3 or DX, Read with narration in a read-along book (such as BookOrbit's) said \"No player has been found for M4A audio\", even after the audio test had passed. The narration's audio is now converted for the Kindle the first time it's needed (each of the book's audio files once, with a \"Preparing…\" window), and then it plays by itself from your page." },
+        },
+    },
+    {
         version = "2026.12.03",
         changes = {
             { short = "The dictionary downloads from GZreader's website, or from your device hub", text = "The English dictionary now comes from GZreader's website, where the sticker and paper packs are, with the updates branch as a fallback. A Kindle joined to a device hub gets it from the hub, which fetches it from the website once and keeps it for all its Kindles. Wherever it comes from, it's checked against its listed size and SHA-256 before it's added. The sync page takes it from the website too." },
