@@ -7,6 +7,12 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "BookOrbit: upload the books it doesn't have to its Library Dock", text = "With BookOrbit as the book server, the books on this Kindle that BookOrbit doesn't have (copied over USB, sent from a browser, or from another server) can be uploaded to its Library Dock, where they wait to be filed into a library. A book's Manage menu has Upload to BookOrbit…; Settings → Accounts and services → Books → the account row → Upload books to BookOrbit… lists them all, with Upload all. It asks which library's dock (or Unsorted), sends each book in the background in small pieces (an upload that stopped carries on where it was), skips a book BookOrbit has already, and says what was sent. Needs the BookOrbit API key with Read and write access and the “Library Dock” permission, on the key and on your BookOrbit account. Once BookOrbit has filed a book, the copy on the Kindle is tied to it like a download (progress sync)." },
+        },
+    },
+    {
         version = "2026.12.03",
         changes = {
             { short = "The dictionary downloads from GZreader's website, or from your device hub", text = "The English dictionary now comes from GZreader's website, where the sticker and paper packs are, with the updates branch as a fallback. A Kindle joined to a device hub gets it from the hub, which fetches it from the website once and keeps it for all its Kindles. Wherever it comes from, it's checked against its listed size and SHA-256 before it's added. The sync page takes it from the website too." },

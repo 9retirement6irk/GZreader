@@ -25226,6 +25226,200 @@ print("BookOrbit as the book server: sign in, browse, covers, download")
         NetQ.run, NetQ.usb = was_run, was_usb
         package.loaded["ui/widget/infomessage"], package.loaded["ui/widget/confirmbox"] = IM_was, CB_was
     end)()
+    -- uploading to BookOrbit's Library Dock: the books on the Kindle it doesn't have
+    ;(function()
+        local Up = require("gzreader_bo_upload")
+        local BO = require("gzreader_bookorbit")
+        local sha256 = require("ffi/sha2").sha256
+        local NetQ = require("gzreader_net")
+        local was_run, was_usb = NetQ.run, NetQ.usb
+        NetQ.run = function(fn) fn() end
+        NetQ.usb = false
+        local saved = { info = package.loaded["ui/widget/infomessage"], dialog = package.loaded["ui/widget/buttondialog"],
+            progress = package.loaded["gzreader_progress"], chunk = BO.UPLOAD_CHUNK, dir = plugin.store.library_dir,
+            sent = plugin.store.bookorbit_sent, progress_file = Up.PROGRESS, unmatched = plugin.store.bookorbit_unmatched }
+        local dialog, bars = nil, {}
+        package.loaded["ui/widget/infomessage"] = { new = function(_, o) captured.info = o.text; return o end }
+        package.loaded["ui/widget/buttondialog"] = { new = function(_, o) dialog = o; return o end }
+        package.loaded["gzreader_progress"] = { size = saved.progress and saved.progress.size or function(n) return tostring(n) end,
+            new = function(_, o) bars[#bars + 1] = o; o.show = function() end; o.reportProgress = function() end; return o end }
+        Up.PROGRESS = WORK .. "/bo-upload.progress"
+        local dir = WORK .. "/dockbooks"
+        os.execute("rm -rf '" .. dir .. "' && mkdir -p '" .. dir .. "/Shelf/deep.sdr' '" .. dir .. "/Audiobooks' '" .. dir .. "/.hidden'")
+        local function write(path, data) local f = assert(io.open(path, "wb")); f:write(data); f:close() end
+        local body = "PK" .. string.rep("0123456789abcdef", 160) -- 2,562 bytes: three pieces of 1,000
+        write(dir .. "/Mine.epub", body)
+        write(dir .. "/Shelf/Deep One.pdf", "%PDF-1.4 " .. string.rep("x", 300))
+        write(dir .. "/notes.txt", "not a book")
+        write(dir .. "/Audiobooks/skip.epub", "PK")
+        write(dir .. "/.hidden/skip.epub", "PK")
+        write(dir .. "/Theirs.epub", "PK-bookorbit's")
+        plugin.store.library_dir = dir
+        plugin.store.bookorbit_sent = nil
+        plugin.store.downloads["77001"] = { path = dir .. "/Theirs.epub", title = "Theirs" }
+        BO.UPLOAD_CHUNK = 1000
+        local function state() return bctl("/_mock/state") end
+        -- the docks
+        local docks = plugin.api:docks()
+        check(type(docks) == "table" and #docks == 2 and docks[1].name == "Novels" and docks[1].library_id == 1 and docks[1].formats == nil
+            and docks[2].name == "Comics" and docks[2].formats.cbz == true, "upload: BookOrbit's library docks, and what each takes")
+        bctl("/_mock/set", '{"dock_permission": false}')
+        local none, why = plugin.api:docks()
+        check(none == nil and why == "bookorbit_dock_refused" and plugin:describeError(why):find("“Library Dock” permission", 1, true) ~= nil,
+            "upload: an account without the Library Dock permission: said so")
+        bctl("/_mock/set", '{"dock_permission": true, "library_docks": false}')
+        local old, old_why = plugin.api:docks()
+        check(type(old) == "table" and #old == 0 and old_why == "old", "upload: a BookOrbit without library docks: none, not an error")
+        bctl("/_mock/set", '{"library_docks": true}')
+        -- one file, in pieces
+        local steps = {}
+        local res, err = plugin.api:uploadToDock(dir .. "/Mine.epub", 1, function(done, total) steps[#steps + 1] = done .. "/" .. total end)
+        local st = state()
+        local landed = st.dock_files[#st.dock_files]
+        check(type(res) == "table" and res.dock_file == landed.id and res.resumed == 0 and err == nil and landed.filename == "Mine.epub"
+            and landed.sizeBytes == #body and landed.sha256 == sha256(body) and landed.libraryId == 1
+            and table.concat(steps, " ") == "0/2562 1000/2562 2000/2562 2562/2562",
+            "upload: a book sent in pieces to the library's dock, whole (the same bytes)")
+        local n_files = #st.dock_files
+        res = plugin.api:uploadToDock(dir .. "/Mine.epub", 1)
+        check(type(res) == "table" and res.resumed == #body and #state().dock_files == n_files, "upload: the same book again: BookOrbit has that upload, nothing sent twice")
+        -- a piece's answer lost on the way: on from where BookOrbit is
+        local body2 = "PK" .. string.rep("z9", 1700)
+        write(dir .. "/Lost.epub", body2)
+        bctl("/_mock/set", '{"upload_drop_reply": 2}')
+        res, err = plugin.api:uploadToDock(dir .. "/Lost.epub", nil)
+        st = state()
+        landed = st.dock_files[#st.dock_files]
+        check(type(res) == "table" and err == nil and landed.filename == "Lost.epub" and landed.sha256 == sha256(body2) and landed.libraryId == nil,
+            "upload: answers lost on the way: it carries on from where BookOrbit is (the file whole, in Unsorted)")
+        os.remove(dir .. "/Lost.epub")
+        -- refused
+        res = plugin.api:uploadToDock(dir .. "/Mine.epub", 1, nil, true)
+        check(type(res) == "table" and res.resumed == 0 and #state().dock_files == n_files + 2, "upload: asked to send it again: sent once more")
+        res, err = plugin.api:uploadToDock(dir .. "/Mine.epub", 2)
+        check(res == nil and err == "bookorbit_upload_format", "upload: a library that doesn't take EPUBs: said so")
+        write(dir .. "/Broken.epub", "this is not a zip at all")
+        res, err = plugin.api:uploadToDock(dir .. "/Broken.epub", 1)
+        check(res == nil and err == "bookorbit_upload_unreadable", "upload: a file BookOrbit can't read as a book: said so")
+        os.remove(dir .. "/Broken.epub")
+        bctl("/_mock/set", '{"upload_max": 100}')
+        res, err = plugin.api:uploadToDock(dir .. "/Shelf/Deep One.pdf", 1)
+        check(res == nil and err == "bookorbit_upload_too_large", "upload: bigger than BookOrbit's limit: said so")
+        bctl("/_mock/set", '{"upload_max": 524288000, "api_key_write": false}')
+        res, err = plugin.api:uploadToDock(dir .. "/Shelf/Deep One.pdf", 1)
+        check(res == nil and err == "bookorbit_api_key_read_only", "upload: a read-only key can't")
+        bctl("/_mock/set", '{"api_key_write": true}')
+        res, err = plugin.api:uploadToDock(dir .. "/nothere.epub", 1)
+        check(res == nil and err == "bookorbit_upload_unreadable", "upload: a file that's gone")
+        -- which books
+        local ok_e, why_e = Up.eligible(plugin, dir .. "/Theirs.epub")
+        local ok_t, why_t = Up.eligible(plugin, dir .. "/notes.txt")
+        check(Up.eligible(plugin, dir .. "/Mine.epub") == true and ok_e == false and why_e == "bookorbit" and ok_t == false and why_t == "format"
+            and Up.eligible(plugin, dir .. "/nothere.epub") == false, "upload: a book file that isn't BookOrbit's can be sent; BookOrbit's own and other files not")
+        local list = Up.candidates(plugin)
+        check(#list == 2 and list[1].title == "Deep One" and list[1].path == dir .. "/Shelf/Deep One.pdf" and list[2].title == "Mine"
+            and list[2].bytes == #body and list[2].sent == nil, "upload: the books BookOrbit doesn't have, from the GZreader folder and its shelves")
+        -- from a book's Manage menu: the dock asked, then sent
+        local row = Up.manageRow(plugin, dir .. "/Mine.epub", "My Book")
+        check(row and row.text == "Upload to BookOrbit…" and Up.manageRow(plugin, dir .. "/Theirs.epub") == nil and Up.manageRow(plugin, dir .. "/notes.txt") == nil,
+            "upload: Manage has Upload to BookOrbit… for such a book only")
+        os.remove(dir .. "/Mine.epub")
+        write(dir .. "/Mine.epub", "PK" .. string.rep("new book ", 200))
+        dialog, captured.info = nil, nil
+        row.callback()
+        local labels = {}
+        for _i, r in ipairs(dialog and dialog.buttons or {}) do labels[#labels + 1] = r[1].text end
+        check(dialog and dialog.title:find("Upload “My Book”", 1, true) and dialog.title:find("Which library is it for?", 1, true)
+            and table.concat(labels, "|") == "Novels|Comics|Unsorted (choose the library in BookOrbit)|Cancel" and captured.info == nil,
+            "upload: asks which library's dock (or Unsorted)")
+        n_files = #state().dock_files
+        dialog.buttons[1][1].callback()
+        st = state()
+        landed = st.dock_files[#st.dock_files]
+        check(#st.dock_files == n_files + 1 and landed.filename == "Mine.epub" and landed.libraryId == 1 and Up.running == nil
+            and captured.info:find("“My Book” was sent to BookOrbit's Library Dock (Novels).", 1, true) and captured.info:find("filed into the library", 1, true)
+            and #bars == 1 and bars[1].title == "Uploading “My Book” to BookOrbit…",
+            "upload: sent, with a progress window, and what happens next")
+        local rec = plugin.store.bookorbit_sent["Mine.epub"]
+        list = Up.candidates(plugin)
+        check(type(rec) == "table" and rec.to == "Novels" and type(rec.at) == "number" and list[2].sent == rec.at
+            and Up.manageRow(plugin, dir .. "/Mine.epub").text == "Upload to BookOrbit again…", "upload: remembered as sent (not a password or an address: the file's name and when)")
+        -- the list in Settings: all at once, the sent one apart
+        write(dir .. "/Another.epub", "PK" .. string.rep("another ", 90))
+        local items = Up.menuItems(plugin)
+        local texts_ = {}
+        for _i, it in ipairs(items) do texts_[#texts_ + 1] = it.text end
+        check(#items == 4 and texts_[1]:find("^Upload all 2 %(") and texts_[2]:find("^Another %(") and texts_[3]:find("^Deep One %(")
+            and texts_[4]:find("^Mine %(sent ") ~= nil, "upload: Settings lists them: Upload all (the ones not sent yet), then each")
+        -- all: one BookOrbit has already, one it refuses; a BookOrbit without library docks: Unsorted, not asked
+        bctl("/_mock/set", '{"library_docks": false, "upload_max": 1000}')
+        local was_match = plugin.api.matchCheck
+        local h_deep = BO.hashFile(dir .. "/Shelf/Deep One.pdf")
+        plugin.api.matchCheck = function(_s, hashes) return hashes[1] == h_deep and { [h_deep] = { book_id = 4242 } } or {} end
+        plugin.store.bookorbit_unmatched = { ["Deep One.pdf"] = "1:2" }
+        write(dir .. "/Big.epub", "PK" .. string.rep("big ", 400))
+        dialog, captured.info, bars = nil, nil, {}
+        n_files = #state().dock_files
+        items = Up.menuItems(plugin)
+        items[1].callback()
+        st = state()
+        check(dialog == nil and #st.dock_files == n_files + 1 and st.dock_files[#st.dock_files].filename == "Another.epub"
+            and st.dock_files[#st.dock_files].libraryId == nil and #bars == 3 and bars[2].title:find("(2 of 3)", 1, true)
+            and captured.info:find("“Another” was sent to BookOrbit's Library Dock (Unsorted).", 1, true)
+            and captured.info:find("BookOrbit has “Deep One” already, so it wasn't sent.", 1, true)
+            and captured.info:find("“Big” wasn't sent: the file is bigger than BookOrbit accepts", 1, true)
+            and plugin.store.bookorbit_unmatched["Deep One.pdf"] == nil and plugin.store.bookorbit_sent["Big.epub"] == nil,
+            "upload: all of them: one sent (Unsorted), one BookOrbit had already, one refused, each said")
+        plugin.api.matchCheck = was_match
+        -- no permission: the rest of a batch isn't tried
+        bctl("/_mock/set", '{"library_docks": true, "upload_max": 524288000}')
+        local was_docks = plugin.api.docks
+        plugin.api.docks = function() return {} end
+        bctl("/_mock/set", '{"dock_permission": false}')
+        captured.info = nil
+        Up.offer(plugin, { { path = dir .. "/Big.epub", title = "Big", bytes = 1602 }, { path = dir .. "/Shelf/Deep One.pdf", title = "Deep One", bytes = 309 } })
+        check(captured.info and captured.info:find("“Library Dock” permission", 1, true) and captured.info:find("1 not tried.", 1, true) and Up.running == nil,
+            "upload: not allowed: stopped there, the rest not tried")
+        plugin.api.docks = was_docks
+        captured.info = nil
+        Up.offer(plugin, { { path = dir .. "/Big.epub", title = "Big", bytes = 1602 } })
+        check(captured.info and captured.info:find("“Library Dock” permission", 1, true) ~= nil, "…and asking for the docks says so too")
+        bctl("/_mock/set", '{"dock_permission": true}')
+        -- without the API key; on Grimmory
+        local key_was = plugin.store.bookorbit.api_key
+        plugin.store.bookorbit.api_key = nil
+        captured.info, dialog = nil, nil
+        Up.offer(plugin, { { path = dir .. "/Big.epub", title = "Big", bytes = 1602 } })
+        check(dialog == nil and captured.info and captured.info:find("needs its API key", 1, true) and Up.can(plugin) == true and Up.can(plugin, true) == false,
+            "upload: without the API key, where to enter it")
+        plugin.store.bookorbit.api_key = key_was
+        local was_backend = plugin.backend
+        plugin.backend = function() return "grimmory" end
+        check(Up.can(plugin) == false and Up.manageRow(plugin, dir .. "/Big.epub") == nil, "upload: not offered with Grimmory as the server")
+        plugin.backend = was_backend
+        -- filed into the library by BookOrbit: the sent book is asked about again, and tied to BookOrbit's book
+        local h_mine = BO.hashFile(dir .. "/Mine.epub")
+        plugin.store.bookorbit_unmatched = { ["Mine.epub"] = tostring(lfs.attributes(dir .. "/Mine.epub", "size")) .. ":" .. tostring(lfs.attributes(dir .. "/Mine.epub", "modification")),
+            ["Big.epub"] = tostring(lfs.attributes(dir .. "/Big.epub", "size")) .. ":" .. tostring(lfs.attributes(dir .. "/Big.epub", "modification")) }
+        local asked
+        plugin.api.matchCheck = function(_s, hashes) asked = #hashes; return { [h_mine] = { book_id = 77002, file_id = 9 } } end
+        plugin:matchLibraryFiles()
+        runLoop(function() return plugin.matching == nil end, 20)
+        plugin.api.matchCheck = was_match
+        local tied = plugin.store.downloads["77002"]
+        check(tied and tied.path == dir .. "/Mine.epub" and plugin.store.bookorbit_sent["Mine.epub"] == nil and Up.eligible(plugin, dir .. "/Mine.epub") == false,
+            "upload: once BookOrbit has filed a sent book, the copy here is tied to it (asked again although it was asked before; a book not sent isn't)")
+        plugin.store.downloads["77002"] = nil
+        plugin.store.bookorbit_sent["Mine.epub"] = { at = os.time(), to = "Novels" }
+        -- old records go
+        plugin.store.bookorbit_sent["Old.epub"] = { at = os.time() - 40 * 86400, to = "Novels" }
+        check(Up.sent(plugin)["Old.epub"] == nil and Up.sent(plugin)["Mine.epub"] ~= nil, "upload: a sent book is remembered for 30 days")
+        plugin.store.downloads["77001"] = nil
+        plugin.store.library_dir, plugin.store.bookorbit_sent, plugin.store.bookorbit_unmatched = saved.dir, saved.sent, saved.unmatched
+        BO.UPLOAD_CHUNK, Up.PROGRESS = saved.chunk, saved.progress_file
+        package.loaded["ui/widget/infomessage"], package.loaded["ui/widget/buttondialog"], package.loaded["gzreader_progress"] = saved.info, saved.dialog, saved.progress
+        NetQ.run, NetQ.usb = was_run, was_usb
+    end)()
     -- signing in with only the API key: the key gets (or makes) the e-reader sign-in
     ;(function()
         local md5 = require("ffi/sha2").md5
@@ -25747,9 +25941,9 @@ print("BookOrbit as the book server: sign in, browse, covers, download")
         end
         for _i, it in ipairs(plugin:menuItems()) do rows[it.text or (it.text_func and it.text_func()) or "?"] = it end
         local g = "|" .. table.concat(t, "|") .. "|"
-        check(g:match("^|Reconnect from your browser %(QR code%)|BookOrbit API key[^|]*|Connect to BookOrbit by typing|Connect to Grimmory by typing|Disconnect|About BookOrbit|$")
+        check(g:match("^|Reconnect from your browser %(QR code%)|BookOrbit API key[^|]*|Upload books to BookOrbit…|Connect to BookOrbit by typing|Connect to Grimmory by typing|Disconnect|About BookOrbit|$")
                 and not g:match("Single sign%-on") and not g:match("Storage on this Kindle"),
-            "Books (BookOrbit): the API key, then BookOrbit's typing row, Grimmory's to switch; no single sign-on (BookOrbit has none) " .. g)
+            "Books (BookOrbit): the API key, uploading to it, then BookOrbit's typing row, Grimmory's to switch; no single sign-on (BookOrbit has none) " .. g)
         check(rows["Sync reading progress"].help_text:find("BookOrbit", 1, true) and not rows["Sync reading progress"].help_text:find("Grimmory", 1, true)
                 and rows["Sync bookmarks"].help_text:find("BookOrbit", 1, true) and rows["Sync highlights and notes"].help_text:find("BookOrbit", 1, true),
             "Books (BookOrbit): the sync switches' help names BookOrbit")

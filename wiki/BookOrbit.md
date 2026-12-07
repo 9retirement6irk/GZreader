@@ -11,6 +11,7 @@ Both give you the Catalog, downloads, an auto-download shelf, your place, highli
 | Signing in | its password, or single sign-on | an API key (or its KOReader sync user) |
 | Shelves | shelves and magic shelves | collections and SmartScopes |
 | Request books it doesn't have | no | yes |
+| Upload books from the Kindle to it | no | yes (to its Library Dock) |
 | Friends' reading stats | no | yes |
 | Kindles without Wi‑Fi (the sync page) | yes | not yet |
 
@@ -38,7 +39,7 @@ Switching from Grimmory? The books you already have stay, and GZreader matches t
 | Access | **Read and write** |
 | Libraries | **All my libraries** |
 | Administrator access | off |
-| Extra permissions | **KOReader sync** (to sign in with the key alone), **Request books** (for requests), **View user activity** (for friends' reading). Leave the rest off. |
+| Extra permissions | **KOReader sync** (to sign in with the key alone), **Request books** (for requests), **Library Dock** (to upload books), **View user activity** (for friends' reading). Leave the rest off. |
 
 The key is kept on the device and never shown again. When it expires, make a new one and enter it.
 
@@ -56,6 +57,19 @@ Each can be switched off in Settings → Accounts and services → Books.
 With the API key, the Catalog's **Audiobooks** page lists BookOrbit's audiobooks. They download, play by chapter and keep your place. → [Audiobooks and read aloud](Audiobooks-and-Read-Aloud)
 
 The key also lets you add books to your **collections** and take them off, from a book's menu.
+
+## Uploading books to BookOrbit
+
+Books on the Kindle that BookOrbit doesn't have (copied over USB, sent from a browser, or downloaded from another server) can be uploaded to BookOrbit's **Library Dock**, where uploads wait to be checked and filed into a library.
+
+- **One book**: hold it on Home or in Downloads (or the quick panel's **Manage**) → **Upload to BookOrbit…**
+- **Several**: **Settings → Accounts and services → Books → Connected to BookOrbit as … → Upload books to BookOrbit…** lists every book BookOrbit doesn't have. **Upload all** sends the ones not sent yet; tap one to send just that.
+
+It asks which library the books are for (the libraries with a dock turned on in BookOrbit), or **Unsorted** to choose in BookOrbit. Books are sent in the background, one after another; press any key to hide the progress window. A book BookOrbit already has isn't sent, and an upload that stopped (Wi-Fi dropped) carries on where it was the next time.
+
+Afterwards the books wait in BookOrbit's Library Dock: BookOrbit files them by itself if it's set to, or you do it on its Library Dock page. Once a book is filed, the copy on the Kindle is tied to it like a download, so its progress syncs. A sent book is marked *sent* in the list for 30 days; **Upload to BookOrbit again…** sends it once more.
+
+It needs the API key with **Read and write** access and the **Library Dock** permission, on the key and on your BookOrbit account (an admin gives it). EPUB, KEPUB, PDF, DjVu, MOBI, AZW, AZW3, CBZ, CBR, CB7 and FB2 files can be sent, up to BookOrbit's upload size limit.
 
 ## Read-along books
 
