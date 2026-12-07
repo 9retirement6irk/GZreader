@@ -7,6 +7,12 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "Settings can be drawn as cards (Display and light → Menu style)", text = "Settings → Display and light → Menu style: Classic (as before) or Cards. In Cards, a page's rows sit inside a rounded card, and each row says in small type under its name what it's set to, or the names of the rows inside it. A Cards page shows as many rows as a Classic one; the letter keys and the 5-way work the same." },
+        },
+    },
+    {
         version = "2026.12.03",
         changes = {
             { short = "The dictionary downloads from GZreader's website, or from your device hub", text = "The English dictionary now comes from GZreader's website, where the sticker and paper packs are, with the updates branch as a fallback. A Kindle joined to a device hub gets it from the hub, which fetches it from the website once and keeps it for all its Kindles. Wherever it comes from, it's checked against its listed size and SHA-256 before it's added. The sync page takes it from the website too." },
