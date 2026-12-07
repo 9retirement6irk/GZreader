@@ -980,11 +980,11 @@ local function ensure_home_cfg()
 end
 
 local function resolve_rows(dcfg)
-    -- GZreader: Home as a desk (gzreader_desk.lua): the one thing on the page
+    -- GZreader: Home as a widget board (gzreader_homeboard.lua): the one thing on the page
     do
-        local ok_desk, Desk = pcall(require, "gzreader_desk")
-        if ok_desk and type(Desk) == "table" and Desk.enabled() then
-            return { { id = Desk.ID, label = "Desk", size = "xl", build = Desk.build,
+        local ok_board, HB = pcall(require, "gzreader_homeboard")
+        if ok_board and type(HB) == "table" and HB.enabled() then
+            return { { id = HB.ID, label = "Widget board", size = "xl", build = HB.build,
                 _home_units = Registry.CAPACITY_UNITS } }
         end
     end
@@ -3751,7 +3751,7 @@ local function build_home_content(menu, zen_config, dcfg, rows, data_provider)
         local final_widget = widget
         if comp.id ~= "featured" and comp.id ~= "strip"
                 and comp.id ~= "quotes" and comp.id ~= "reading_goals"
-                and comp.id ~= "gz_desk" then -- (GZreader: a hold on the desk is the desk's own: gzreader_desk.lua)
+                and comp.id ~= "gz_board" then -- (GZreader: a hold on the widget board is its own: gzreader_homeboard.lua)
             final_widget = add_widget_settings_hold(final_widget, comp.id, content_w, h)
         end
         -- The whole row is one 5-way stop, unless the row has its own
@@ -3938,7 +3938,7 @@ end
 local function rows_have_clock_refreshers(rows, dcfg)
     local modules = type(dcfg) == "table" and type(dcfg.modules) == "table" and dcfg.modules or {}
     for _i, comp in ipairs(rows or {}) do
-        if comp.id == "datetime" or comp.id == "gz_desk" then -- (GZreader: the desk's clock and battery)
+        if comp.id == "datetime" or comp.id == "gz_board" then -- (GZreader: the widget board's house card, kept current)
             return true
         end
         if comp.id == "featured" then
@@ -3973,8 +3973,8 @@ end
 -- GZreader: Home's status bar also when the book widget's own isn't drawn
 -- (no book to show): common/gz_home_status.lua
 local function home_status_bar_wanted(dcfg, rows, data_provider)
-    -- GZreader: Home as a desk has its own clock and battery on it, and no bar (gzreader_desk.lua)
-    if rows and rows[1] and rows[1].build ~= nil and rows[1].id == "gz_desk" then return false end
+    -- GZreader: Home as a widget board has no book widget of ZenOS's to carry the bar: always Home's own
+    if rows and rows[1] and rows[1].build ~= nil and rows[1].id == "gz_board" then return true end
     local has_book
     if data_provider and type(data_provider.getFeaturedBook) == "function" then
         has_book = function()
@@ -4083,10 +4083,10 @@ function M.showHomeView(injectNavbar, initial_refresh_type)
 
     local function rebuild(refresh_stats, refresh_type)
         local started_at = os.clock()
-        -- GZreader: Home as a desk turned on or off (gzreader_desk.lua): its rows again
+        -- GZreader: Home as a widget board turned on or off (gzreader_homeboard.lua): its rows again
         do
             local next_rows = resolve_rows(dcfg)
-            if ((next_rows[1] or {}).id == "gz_desk") ~= ((rows[1] or {}).id == "gz_desk") then rows = next_rows end
+            if ((next_rows[1] or {}).id == "gz_board") ~= ((rows[1] or {}).id == "gz_board") then rows = next_rows end
         end
         local stats_started_at = started_at
         if data_provider and type(data_provider.resetPerformanceStats) == "function" then
@@ -4352,8 +4352,8 @@ function M.showHomeView(injectNavbar, initial_refresh_type)
         if reload_config then reasons[#reasons + 1] = "config" end
         if covers_stale then reasons[#reasons + 1] = "covers" end
         if self._zen_home_needs_rebuild == true then reasons[#reasons + 1] = "stale" end
-        -- GZreader: the desk shows the day (notes, the calendar, the paper): drawn again each time Home is shown
-        if rows[1] and rows[1].id == "gz_desk" then reasons[#reasons + 1] = "desk" end
+        -- GZreader: the widget board shows the day (notes, the calendar, the paper): drawn again each time Home is shown
+        if rows[1] and rows[1].id == "gz_board" then reasons[#reasons + 1] = "board" end
         if last_read_changed then reasons[#reasons + 1] = "last_read" end
         if dataset_expired then reasons[#reasons + 1] = "dataset" end
         if stats_expired then reasons[#reasons + 1] = "stats" end

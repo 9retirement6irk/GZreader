@@ -9,6 +9,7 @@ return {
     {
         version = "next",
         changes = {
+            { short = "Home as a widget board, in the Desk view's place: your day as cards to tap", text = "Home's View (quick panel → View, on the Home tab) has Widget board where it had Desk: cards for the book you're reading, the calendar, the daily paper, your notes (with Write, Draw and Journal), the house, recipes, the game board and the books read lately. Tap a card to open it, or a note or a book on a card to open that; the 5-way and the letter keys reach each card. Hold the board to choose its cards. Home keeps its status bar and the tab bar. The Desk view is gone: a Home that was a desk is a widget board now, with the same things on it." },
             { short = "Settings can be drawn as cards (Display and light → Menu style)", text = "Settings → Display and light → Menu style: Classic (as before) or Cards. In Cards, a page's rows sit inside a rounded card, and each row says in small type under its name what it's set to, or the names of the rows inside it. A Cards page shows as many rows as a Classic one; the letter keys and the 5-way work the same." },
         },
     },
