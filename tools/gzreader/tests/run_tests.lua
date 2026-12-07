@@ -20614,6 +20614,34 @@ print("Narrated EPUBs (gzreader_narration.lua): EPUB 3 media overlays, the sente
         "Listen as audiobook: the narration made into one (the audio copied out), starting where the narration was")
     check(Open.copiedAudio(epub, book.pars[1].audio) == copy and N.audioFile(book, book.pars[1].audio) == copy,
         "…and the narration plays from that copy (not a second one)")
+    -- (a Kindle that can't open MP4 files converts that copy into AAC chunks, and the file goes: still that copy.
+    -- A Kindle Scribe converted it, copied the audio out of the book a second time, and waited for ever on a
+    -- conversion of that with nowhere to write)
+    os.rename(copy, copy .. ".away")
+    check(Open.copiedAudio(epub, book.pars[1].audio) == nil, "the audiobook's track gone: not there")
+    os.execute("mkdir -p '" .. copy .. ".chunks'")
+    do local cf = io.open(copy .. ".chunks/index.json", "w"); cf:write('{"starts":[0]}'); cf:close() end
+    check(Open.copiedAudio(epub, book.pars[1].audio) == copy and N.audioFile(book, book.pars[1].audio) == copy and Open.trackThere(copy)
+        and lfs.attributes(copy, "mode") == nil, "…converted (its chunks beside where it was): still that copy, nothing copied out of the book again")
+    os.execute("rm -rf '" .. copy .. ".chunks'")
+    os.rename(copy .. ".away", copy)
+    -- the converted audio's folder is made where it's asked for: also from the folder KOReader runs in ("./cache/…")
+    do
+        local was_dir = lfs.currentdir()
+        os.execute("mkdir -p '" .. WORK .. "/relbase'")
+        lfs.chdir(WORK .. "/relbase")
+        AB.mkdirp("./cache/gz-narration/abc/ch1.m4a.chunks")
+        AB.mkdirp("plain/deep")
+        local rel = lfs.attributes(WORK .. "/relbase/cache/gz-narration/abc/ch1.m4a.chunks", "mode") == "directory"
+            and lfs.attributes(WORK .. "/relbase/plain/deep", "mode") == "directory"
+        lfs.chdir(was_dir)
+        AB.mkdirp(WORK .. "/relbase/abs/deep")
+        check(rel and lfs.attributes(WORK .. "/relbase/abs/deep", "mode") == "directory" and lfs.attributes("/cache/gz-narration/abc", "mode") == nil,
+            "a folder for converted audio is made from the folder KOReader runs in when its path starts there (not from /), and from / when it's a full path")
+        local asrc = io.open(PLUGIN .. "/gzreader_audiobook.lua"):read("*a")
+        check(asrc:find('if not text and secs() - last_change > Audiobook.START_SECONDS then return finish(false, "the conversion didn\'t start") end', 1, true) ~= nil
+            and AB.START_SECONDS == 30, "a conversion that writes nothing in 30 seconds is given up (it said nothing and waited)")
+    end
     -- the server's audiobook of the book, downloaded: that one
     plugin.store.downloads["777"] = { path = epub }
     local saved_load = AB.load

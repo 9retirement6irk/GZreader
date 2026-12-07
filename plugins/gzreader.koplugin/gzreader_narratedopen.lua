@@ -137,6 +137,13 @@ local function readJson(path)
     return ok and type(data) == "table" and data or nil
 end
 
+--- Whether an audiobook's track is there: the file, or (a Kindle that can't open MP4 files converts
+--- a track once into AAC chunks beside where it was, and the file goes) its chunks.
+function Open.trackThere(file)
+    local lfs = require("libs/libkoreader-lfs")
+    return lfs.attributes(file, "mode") == "file" or lfs.attributes(file .. ".chunks/index.json", "mode") == "file"
+end
+
 --- The copy of `audio` (a path in the EPUB at `epub`) made for its audiobook, or nil.
 function Open.copiedAudio(epub, audio)
     local p = plugin()
@@ -147,8 +154,7 @@ function Open.copiedAudio(epub, audio)
     local name = data and type(data.epub_audio) == "table" and data.epub_audio[audio]
     if not name then return nil end
     local file = dir .. "/" .. name
-    local lfs = require("libs/libkoreader-lfs")
-    return lfs.attributes(file, "mode") == "file" and file or nil
+    return Open.trackThere(file) and file or nil
 end
 
 --- The audiobook made from the EPUB at `path`, made now if it isn't yet (its
