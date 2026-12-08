@@ -1273,7 +1273,7 @@ function Screen:refreshTime()
     local region = spot and spot.dimen
     if not (region and region.x and live.key == v.key) then
         -- (the chapter, the sleep timer's minutes, the reels…: the whole screen, as before)
-        self:build(); UIManager:setDirty(self, "fast")
+        self:build(); UIManager:setDirty(self, require("gzreader_touch").liveRefresh())
         return
     end
     if v.left == live.left and v.right == live.right then return end -- (nothing shown moved)
@@ -1282,12 +1282,12 @@ function Screen:refreshTime()
     local strip = self:liveStrip(v)
     local was, now_size = spot[1]:getSize(), strip:getSize()
     if was.w ~= now_size.w or was.h ~= now_size.h then
-        self:build(); UIManager:setDirty(self, "fast")
+        self:build(); UIManager:setDirty(self, require("gzreader_touch").liveRefresh())
         return
     end
     spot[1] = strip
     live.left, live.right = v.left, v.right
-    UIManager:setDirty(self, "fast", region)
+    UIManager:setDirty(self, require("gzreader_touch").liveRefresh(), region)
     if not live.logged then
         live.logged = true
         Log.info("audiobook: the time redrawn on its own,", region.w, "x", region.h, "px (not the whole screen)")
@@ -1308,7 +1308,7 @@ function Screen:onFocusMove(_arg, key)
         -- redrew the whole screen at each press)
         if not (self:ringOn(was, false) and self:ringOn(nf, true)) then
             self:build()
-            UIManager:setDirty(self, "fast")
+            UIManager:setDirty(self, require("gzreader_touch").liveRefresh())
         end
     end
     return true
@@ -1324,12 +1324,12 @@ function Screen:ringOn(f, on)
     if f[1] == 3 then
         -- the volume dial: the ring round its − or + (inside it)
         w.focused = on and (f[2] == 1 and "minus" or "plus") or nil
-        UIManager:setDirty(self, "fast", d)
+        UIManager:setDirty(self, require("gzreader_touch").liveRefresh(), d)
     else
         w.focused = on
         -- (a key's ring is drawn just outside it)
         local o = Device.screen:scaleBySize(4)
-        UIManager:setDirty(self, "fast", Geom:new{ x = d.x - o, y = d.y - o, w = d.w + 2 * o, h = d.h + 2 * o })
+        UIManager:setDirty(self, require("gzreader_touch").liveRefresh(), Geom:new{ x = d.x - o, y = d.y - o, w = d.w + 2 * o, h = d.h + 2 * o })
     end
     return true
 end
@@ -1359,7 +1359,7 @@ function Screen:queueSkip(delta)
     UIManager:scheduleIn(Screen.SKIP_GATHER, self.skip_apply)
     -- (the time shown moves at once)
     self:build()
-    UIManager:setDirty(self, "fast")
+    UIManager:setDirty(self, require("gzreader_touch").liveRefresh())
     return true
 end
 function Screen:onBack30() return self:queueSkip(-Audiobook.SKIP_MS) end
@@ -1410,7 +1410,7 @@ function Screen:onVolDown() Engine.setVolume(Engine.volume() - 1); self:refreshV
 --- After a volume change: a quick redraw (no flash).
 function Screen:refreshVolume()
     self:build()
-    UIManager:setDirty(self, "fast")
+    UIManager:setDirty(self, require("gzreader_touch").liveRefresh())
 end
 
 --- Close: back to where the player was opened from (Home…), fully redrawn.
