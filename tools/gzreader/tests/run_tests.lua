@@ -7719,86 +7719,70 @@ print("Keep-alive inside a background process (one connection for several reques
     if pf then os.execute("kill " .. (pf:read("*l") or "") .. " 2>/dev/null"); pf:close(); os.remove(WORK .. "/keepalive.pid") end
 end)()
 
-print("Story guide: people, places, terms and what's happened, from the book's own text")
+print("Story guide: BookOrbit's story guide files (letters, spots, what's shown up to your place)")
 ;(function()
-    local G = require("gzreader_storyguide")
-    local AI = require("gzreader_ai")
-    -- the parts: the contents' top chapters up to your page; the one you're in up to where you are
-    local toc = { { title = "Part One", depth = 1, page = 1, xpointer = "/p1" }, { title = "Ch 1", depth = 2, page = 2, xpointer = "/c1" },
-        { title = "Part Two", depth = 1, page = 40, xpointer = "/p2" }, { title = "Part Three", depth = 1, page = 90, xpointer = "/p3" } }
-    local parts = G.parts(toc, 55, "/here")
-    check(#parts == 2 and parts[1].title == "Part One" and parts[1].from == "/p1" and parts[1].to == "/p2" and not parts[1].partial
-        and parts[2].title == "Part Two" and parts[2].to == "/here" and parts[2].partial and #G.parts(toc, 1, "/x") == 1,
-        "the parts: each top chapter read, then the one you're in, up to your place")
-    -- the question: the part's text, cut; only that text; JSON back
-    local long = string.rep("word ", G.MAX_WORDS + 50)
-    local q = G.question("Moby-Dick", "Herman Melville", parts[2], long)
-    check(q.text:find('Book: "Moby-Dick" by Herman Melville.', 1, true) and q.text:find("Part: Part Two (read up to here so far)", 1, true)
-        and q.text:find("(its start)", 1, true) and G.words(q.text) < G.MAX_WORDS + 200 and q.system:find("Use only the text you are given", 1, true)
-        and q.what == "story guide", "the question: the book, the part and its text (cut at " .. G.MAX_WORDS .. " words), only that text, JSON back")
-    local a1 = G.parse('Here: {"summary":"Ishmael goes to sea.","people":[{"name":"Ishmael","about":"the narrator"},{"name":"Queequeg","about":"a harpooner"}],'
-        .. '"places":[{"name":"New Bedford","about":"a port"}],"terms":[]}')
-    local a2 = G.parse('{"summary":"They sail.","people":[{"name":"ishmael","about":"a sailor now"},{"name":"Ahab","about":"the captain"}],"places":[],"terms":[{"name":"Pequod","about":"the ship"}]}')
-    check(a1 and a1.summary == "Ishmael goes to sea." and #a1.people == 2 and a2 and G.parse("no json") == nil, "an answer read from the AI's text")
-    a1.title, a2.title = "Part One", "Part Two"
-    local m = G.merge({ a1, a2 })
-    check(#m.people == 3 and m.people[1].name == "Ishmael" and m.people[1].count == 2 and m.people[1].about == "a sailor now"
-        and #m.terms == 1 and #m.parts == 2, "put together: each name once, what the latest part said, how many parts it came up in, the most first")
-    local r = G.render(m, "Up to 28% \u{00B7} Part Two", "Claude")
-    check(r:find("People\n\u{2022} Ishmael \u{2014} a sailor now  (2)", 1, true) and r:find("Places", 1, true) and r:find("Terms", 1, true)
-        and r:find("So far\nPart One: Ishmael goes to sea.", 1, true) and r:find("Made by Claude from the book's own text", 1, true),
-        "the window: People, Places, Terms, then what happened part by part, who made it")
-    -- the tile: an AI key, a book that reflows
-    local doc = { info = { has_pages = false }, getCurrentPage = function() return 55 end, getPageCount = function() return 200 end,
-        getXPointer = function() return "/here" end,
-        getTextFromXPointers = function(_d, a, b) return "text of " .. a .. " to " .. b .. " " .. string.rep("w ", 100) end }
-    local ui = { document = doc, toc = { toc = toc, fillToc = function() end, getTocTitleByPage = function() return "Part Two" end },
-        doc_props = { display_title = "Moby-Dick", authors = "Herman Melville" } }
-    local was_hw, was_ai = plugin.store.handwriting, plugin.store.ai
-    plugin.store.handwriting, plugin.store.ai = nil, nil
-    check(G.tile(plugin, ui) == nil, "no AI key: no tile")
-    AI.settings(plugin).claude.key = "sk-example"
-    local tile = G.tile(plugin, ui)
-    check(tile and tile.id == "storyguide" and tile.label == "Story guide" and io.open(PLUGIN .. "/icons/panel/storyguide.svg") ~= nil, "an AI key: Story guide, with its icon")
-    check(G.tile(plugin, { document = { info = { has_pages = true } } }) == nil, "…not for a PDF (no text a part at a time)")
-    -- tapped: asks first, then each part, kept; later only the new
-    local store = {}
-    ui.doc_settings = { readSetting = function(_s, k) return store[k] end, saveSetting = function(_s, k, v) store[k] = v end }
-    local UIM = require("ui/uimanager")
-    local was_show, was_close, was_ask, was_tick = UIM.show, UIM.close, AI.ask, UIM.nextTick
-    local saved_im, saved_tv, saved_cb = package.loaded["ui/widget/infomessage"], package.loaded["ui/widget/textviewer"], package.loaded["ui/widget/confirmbox"]
-    package.loaded["ui/widget/infomessage"] = { new = function(_c, o) o.kind = "info"; return o end }
-    package.loaded["ui/widget/textviewer"] = { new = function(_c, o) o.kind = "viewer"; return o end }
-    package.loaded["ui/widget/confirmbox"] = { new = function(_c, o) o.kind = "confirm"; return o end }
-    local shown, asked = {}, {}
-    UIM.show = function(_s, w) shown[#shown + 1] = w end
-    UIM.close = function(_s, w) if w then w.closed = true end end
-    UIM.nextTick = function(_s, f) f() end
-    AI.ask = function(_p, question, c) asked[#asked + 1] = question; c(#asked == 1 and '{"summary":"One.","people":[{"name":"Ishmael","about":"x"}]}' or '{"summary":"Two.","people":[]}') end
-    tile.run()
-    local box = shown[#shown]
-    check(box.kind == "confirm" and box.text:find("sends the text you've read so far", 1, true) and #asked == 0, "the first time: asked before the book's text is sent")
-    box.ok_callback()
-    local w = shown[#shown]
-    check(#asked == 2 and asked[1].text:find("text of /p1 to /p2", 1, true) and asked[2].text:find("text of /p2 to /here", 1, true)
-        and w.kind == "viewer" and w.title == "Story guide" and w.text:find("Ishmael", 1, true) and w.text:find("Up to 28% \u{00B7} Part Two", 1, true),
-        "…each part asked about, the guide shown")
-    check(store.gzreader_story_guide and store.gzreader_story_guide.parts["/p1|/p2"] and store.gzreader_story_guide.parts["/p2|/here"].partial,
-        "…kept with the book (the part you're in marked as unfinished)")
-    tile.run()
-    check(#asked == 2 and shown[#shown].kind == "viewer", "opened again in the same place: shown at once, nothing asked")
-    doc.getXPointer = function() return "/further" end
-    tile.run()
-    check(#asked == 3 and asked[3].text:find("text of /p2 to /further", 1, true) and not store.gzreader_story_guide.parts["/p2|/here"],
-        "read on: only the part you're in asked about again (no question first: the book's text has gone before)")
-    UIM.show, UIM.close, AI.ask, UIM.nextTick = was_show, was_close, was_ask, was_tick
-    package.loaded["ui/widget/infomessage"], package.loaded["ui/widget/textviewer"], package.loaded["ui/widget/confirmbox"] = saved_im, saved_tv, saved_cb
-    plugin.store.handwriting, plugin.store.ai = was_hw, was_ai
-    local found = false
-    for _i, g in ipairs(require("gzreader_panel").catalog()) do
-        if g.id == "book" then for _j, t in ipairs(g.tiles) do if t.id == "storyguide" then found = true end end end
+    local F = require("gzreader_guidefile")
+    local json = require("gzreader_json")
+    local tools = PLUGIN .. "/../../tools/gzreader/tests/make_storyguide.py"
+    os.execute("python3 -I " .. tools .. " --vectors " .. WORK .. "/guide-vectors.json")
+    os.execute("python3 -I " .. tools .. " " .. WORK .. "/tide.epub " .. WORK .. "/tide.storyguide")
+    local function read(path) local f = io.open(path, "rb"); local d = f and f:read("*a"); if f then f:close() end; return d end
+    -- letters and spot hashes as the format counts them (Python's Unicode tables made the expected ones)
+    local vec = json.decode(read(WORK .. "/guide-vectors.json"))
+    local bad = {}
+    for _i, t in ipairs(vec.texts) do
+        local L = F.letters(t.text)
+        local same = #L == #t.letters and F.count(t.text) == #t.letters
+        for k = 1, #L do if L[k] ~= t.letters[k] then same = false end end
+        for k, h in ipairs(t.spots) do if F.spotHash(L, k) ~= h then same = false end end
+        if not same then bad[#bad + 1] = t.text end
     end
-    check(found, "Settings → Quick panel lists Story guide under This book")
+    check(#vec.texts == 7 and #bad == 0, "letters counted as the format says (accents, ligatures, ß, Greek, Cyrillic, Hangul, CJK, full width) and their spot hashes: "
+        .. (#bad == 0 and "all match" or table.concat(bad, " | ")))
+    check(F.count("Hello, World! 42") == 12 and F.count("") == 0 and F.count("\255\254abc") == 3, "a count: letters and numbers only; broken bytes skipped")
+    -- the guide read
+    local raw = read(WORK .. "/tide.storyguide")
+    local facts = json.decode(read(WORK .. "/tide.storyguide.facts.json"))
+    local g = F.decode(raw)
+    check(g and g.book.title == "The Tide Book" and #F.spots(g).pos == facts.spots and F.spots(g).pos[2] == facts.spot_letters[2],
+        "a gzipped guide read: its spots unpacked")
+    check(F.decode(raw:sub(3)) == nil and select(2, F.decode('{"format":"bookorbit-story-guide","minReader":2,"guide":{},"text":{"spots":""}}')) == "a newer kind of guide"
+        and select(2, F.decode('{"format":"other"}')) == "not a story guide" and F.decode(json.encode({ format = "bookorbit-story-guide", guide = {}, text = { spots = "" } })) ~= nil,
+        "refused: broken, a newer kind, not a guide; plain JSON read too")
+    check(F.spotAt(g, 0) == 0 and F.spotAt(g, facts.spot_letters[6]) == 5 and F.spotAt(g, facts.spot_letters[6] + 1) == 5 and F.spotAt(g, 10 ^ 9) == facts.spots - 1,
+        "a letter's spot: the last one at or before it")
+    -- your place: counted the same; a copy that differs a little found again by the hashes
+    local exact = F.locate(g, 500, {})
+    check(exact == 500, "too few letters to match: as counted")
+    local sp = F.spots(g)
+    local plain_words = "the second morning the captain took off his coat and said his name was ivo brand"
+    local tail = F.letters("…and the boats lay on their sides. " .. plain_words)
+    local at = facts.spot_letters[facts.ivo + 1] -- (the paragraph where Ivo Brand is named)
+    local where, matched = F.locate(g, at + #F.letters(plain_words) + 40, tail)
+    check(matched and where == sp.pos[facts.ivo + 1] + #F.letters(plain_words) and F.spotAt(g, where) == facts.ivo + 1,
+        "a copy 40 letters off: found again from the letters just before your place")
+    local far, m2 = F.locate(g, 99999, tail)
+    check(not m2 and far == 99999, "…but not from a match far from where the count says (kept as counted)")
+    -- what's shown, and when
+    local function text_at(spot) return F.render(F.view(g, spot), "Up to here", "From the test.") end
+    local before = text_at(facts.captain - 1)
+    check(before:find("Mara Quill \u{2014} A clerk who comes to Saltmarsh", 1, true) and not before:find("Captain", 1, true)
+        and not before:find("Ivo", 1, true), "before the Captain comes in: Mara, not him")
+    local captain = text_at(facts.captain)
+    check(captain:find("the Captain \u{2014} A man in a blue coat whose name nobody knows", 1, true) and not captain:find("Ivo Brand", 1, true),
+        "the Captain on his own until the book says who he is")
+    local ivo = text_at(facts.ivo)
+    check(ivo:find("Ivo Brand \u{2014} A sailor back for one more voyage", 1, true) and not ivo:find("the Captain \u{2014}", 1, true),
+        "once named, the Captain is Ivo Brand")
+    check(not ivo:find("sails with", 1, true) and text_at(facts.sail):find("Mara Quill sails with Ivo Brand", 1, true),
+        "a tie from its first quote on")
+    check(text_at(facts.chapter_ends[1] - 1):find("So far", 1, true) == nil and text_at(facts.chapter_ends[1]):find("Chapter One: Mara arrives in Saltmarsh", 1, true)
+        and not text_at(facts.chapter_ends[1]):find("Ivo", 1, true), "a chapter's summary once it's read, with its title")
+    local all = text_at(facts.spots - 1)
+    check(all:find("Saltmarsh harbour \u{2014} A harbour town", 1, true) and not all:find("lighthouse", 1, true) and all:find("Also: Café Élan", 1, true)
+        and all:find("Mara \u{2014} Keeps the harbour master's book", 1, true) == nil and all:find("Mara Quill \u{2014} Keeps the harbour master's book", 1, true),
+        "the fixes for everyone: a rename, a hidden entry; names without a line under Also; the latest line")
+    check(F.view(g, facts.spots - 1).fixes.applied == 2 and text_at(-1):find("Nothing in the guide yet", 1, true), "both fixes applied; before the first spot, nothing")
 end)()
 
 print("The request helper (opt-in): connections kept between background processes")
@@ -8671,11 +8655,51 @@ do
         "times in words")
     check(Page.footer({ name = "Grimmory", at = 1000 }, 1000 + 600):find("from Grimmory, as of 10 minutes ago", 1, true) ~= nil
         and Page.footer({ name = "BookOrbit" }, 5):find("Nothing from BookOrbit yet", 1, true) ~= nil, "the page says whose numbers and how old")
+    -- the way to Reading Wrapped at the bottom of the page
+    check(Page.wrappedLine(2026) == "Reading Wrapped: your 2026 ›", "the page offers Reading Wrapped for the year")
+    local was_wrapped = package.loaded["common/reading_wrapped"]
+    local opened = 0
+    package.loaded["common/reading_wrapped"] = { show = function() opened = opened + 1 end }
+    check(Page.wrapped() == true and opened == 1, "…and opens it")
+    package.loaded["common/reading_wrapped"] = was_wrapped
+    local Device = require("device")
+    local was_touch = Device.isTouchDevice
+    Device.isTouchDevice = function() return false end
+    check(Page.footer({ name = "Grimmory", at = 1000 }, 1600):find("Down: Reading Wrapped. Any other key closes.", 1, true) ~= nil,
+        "…with keys, Down opens it (the footer says so)")
+    Device.isTouchDevice = was_touch
     -- numbers kept from the other server aren't shown as this one's
     rplugin.store.grimmory_stats.server = "bookorbit"
     check(GS.kept(rplugin) == nil and next(GS.all(rplugin).values) == nil or GS.all(rplugin).values.week_books ~= nil,
         "numbers kept from another server aren't this one's (asked again)")
     check(rplugin.store.grimmory_stats.server == "grimmory", "…and Grimmory's are back after asking")
+    -- Reading Wrapped from Grimmory: every device's year (gzreader_wrapsrv.lua, with the real client)
+    local Wrap = require("gzreader_wrapsrv")
+    local wyear = tonumber(os.date("%Y"))
+    ctl("/addsession?book=2&start=" .. wyear .. "-03-04T21:15:00Z&secs=3600")
+    ctl("/addsession?book=2&start=" .. wyear .. "-03-05T21:15:00Z&secs=1800")
+    ctl("/addsession?book=3&start=" .. wyear .. "-03-06T07:00:00Z&secs=600")
+    ctl("/addsession?book=3&start=" .. (wyear - 1) .. "-12-30T07:00:00Z&secs=99999")
+    rplugin.store.wrapped_server = nil
+    local wdone = 0
+    Wrap.refresh(rplugin, wyear, function() wdone = wdone + 1 end)
+    local wk = Wrap.kept(rplugin, wyear)
+    local b2
+    for _i, b in ipairs(wk and wk.books or {}) do if b.id == "2" then b2 = b end end
+    check(wdone == 1 and wk and wk.server == "grimmory" and b2 and b2.duration >= 5400 and b2.title == "Book 02" and b2.authors and b2.authors[1] == "Author 2",
+        "Reading Wrapped from Grimmory: the year's time per book, with its authors (last year's session left out)")
+    check(wk and wk.duration < 99999 and #wk.day_list >= 3 and wk.hours and wk.hours[1] ~= nil, "…the days read and the time per hour")
+    local wdata = { year = wyear, pages = 10, duration = 60, books = 0, top_books = {}, authors = {}, series = {}, genres = {}, days = {}, hours = {},
+        hour_books = {}, longest_streak = 0, reading_days = 0 }
+    check(Wrap.merge(rplugin, wdata, nil) and wdata.server == "Grimmory" and wdata.duration == wk.duration and wdata.reading_days >= 3
+        and wdata.longest_streak >= 3, "…merged into this Kindle's numbers")
+    ctl("/set?stats_perm=false")
+    rplugin.store.wrapped_server.at = 0
+    Wrap.refresh(rplugin, wyear, function() wdone = wdone + 1 end)
+    check(wdone == 2 and Wrap.kept(rplugin, wyear) and Wrap.kept(rplugin, wyear).duration == wk.duration,
+        "…Grimmory says no: the year asked for before stays, the slides go on")
+    ctl("/set?stats_perm=true")
+    rplugin.store.wrapped_server = nil
 end
 
 print("Home's recently read from the server (an option: also what isn't on this Kindle)")
@@ -20420,6 +20444,14 @@ print("Narrated EPUBs (gzreader_narration.lua): EPUB 3 media overlays, the sente
     local size = file and lfs.attributes(file, "size")
     check(file and size == lfs.attributes(PLUGIN .. "/../../tools/gzreader/tests/media/narration.mp3", "size"),
         "Narration: the MP3 copied out of the book into the cache, whole")
+    -- (a Kindle 3 converts an M4A into AAC chunks and deletes the file: not copied out again)
+    os.rename(file, file .. ".away")
+    os.execute("mkdir -p '" .. file .. ".chunks'")
+    local cf = io.open(file .. ".chunks/index.json", "w"); cf:write('{"starts":[0]}'); cf:close()
+    check(N.audioFile(book, pars[1].audio) == file and lfs.attributes(file, "mode") == nil,
+        "…converted for a Kindle 3 (its chunks there, the file gone): not copied out of the book again")
+    os.execute("rm -rf '" .. file .. ".chunks'")
+    os.rename(file .. ".away", file)
     local dir = file:match("^(.*)/[^/]*$")
     local old = N.CACHE_DIR .. "/oldbook"
     lfs.mkdir(old)
@@ -20428,6 +20460,59 @@ print("Narrated EPUBs (gzreader_narration.lua): EPUB 3 media overlays, the sente
     local gone = N.prune()
     check(gone == 1 and lfs.attributes(old, "mode") == nil and lfs.attributes(file, "mode") == "file",
         "Narration: audio not played for 60 days removed; the book just played kept")
+    -- the sentences read out of a book are kept, so the next open doesn't read them again
+    -- (5,560 of them froze a Kindle 3 for half a minute at every open)
+    ;(function()
+        local GJ = require("gzreader_json")
+        local kept_file = N.CACHE_DIR .. "/" .. require("ffi/sha2").md5(epub) .. "/" .. N.KEPT
+        os.remove(kept_file)
+        N.books[epub] = nil
+        local first = N.load(epub)
+        check(first and #first.pars == 8 and lfs.attributes(kept_file, "mode") == "file", "Narration: a book's sentences kept once read out of it")
+        local saved_parse = N.parseSmil
+        local parsed = 0
+        N.parseSmil = function(...) parsed = parsed + 1; return saved_parse(...) end
+        N.books[epub] = nil
+        local again = N.load(epub)
+        local same = again and #again.pars == #first.pars and again.path == epub and #again.spine == #first.spine
+        for i, p in ipairs(first.pars) do
+            local q = again and again.pars[i] or {}
+            if q.file ~= p.file or q.id ~= p.id or q.audio ~= p.audio or q.b ~= p.b or q.e ~= p.e or q.index ~= p.index then same = false end
+        end
+        check(same and parsed == 0 and again.duration[first.pars[1].audio] == first.duration[first.pars[1].audio]
+            and again.spine[1].href == first.spine[1].href and again.spine[1].smil == first.spine[1].smil and again.spine[2].title == first.spine[2].title,
+            "…the next open: the same sentences, chapters and lengths, without reading the book's narration files")
+        -- the book replaced (another size or date): read again
+        local raw = GJ.decode(io.open(kept_file):read("*a"))
+        raw.key = "1|2"
+        local f = io.open(kept_file, "w"); f:write(GJ.encode(raw)); f:close()
+        N.books[epub] = nil
+        N.load(epub)
+        check(parsed == 2 and GJ.decode(io.open(kept_file):read("*a")).key ~= "1|2", "…a book that changed since: read again, and kept again")
+        f = io.open(kept_file, "w"); f:write("{broken"); f:close()
+        N.books[epub] = nil
+        check(N.load(epub) and parsed == 4, "…what's kept unreadable: read from the book")
+        N.parseSmil = saved_parse
+        check(N.unpack(N.pack(first, "k"), "other") == nil and N.unpack({ v = 99, key = "k", pars = { {} }, names = {} }, "k") == nil
+            and N.unpack(N.pack(first, "k"), "k").pars[8].id == first.pars[8].id, "…kept for one file and one version of what's kept")
+        -- the audio's copy removed (the book made into an audiobook): the sentences stay
+        local other = epub .. ".other.epub"
+        local adir = N.CACHE_DIR .. "/" .. require("ffi/sha2").md5(other)
+        lfs.mkdir(adir)
+        f = io.open(adir .. "/a.mp3", "w"); f:write("x"); f:close()
+        f = io.open(adir .. "/" .. N.KEPT, "w"); f:write("{}"); f:close()
+        N.forgetCopy(other)
+        check(lfs.attributes(adir .. "/a.mp3", "mode") == nil and lfs.attributes(adir .. "/" .. N.KEPT, "mode") == "file", "…the audio's copy removed: the sentences stay")
+        os.remove(adir .. "/" .. N.KEPT)
+        lfs.rmdir(adir)
+        -- a SMIL written the other ways: single quotes, clip-begin, &amp; in a name
+        local odd = N.parseSmil("<smil><body><par><text src='../text/a&amp;b.xhtml#s1'/><audio src='../audio/x.mp3' clip-begin='1s' clip-end='2.5s'/></par>"
+            .. '<par><text id="t" src="../text/a&amp;b.xhtml#s2"/><audio clipEnd="0:00:05" src="../audio/x.mp3" clipBegin="0:00:03"/></par></body></smil>', "OEBPS/smil/a.smil")
+        check(#odd == 2 and odd[1].file == "OEBPS/text/a&b.xhtml" and odd[1].id == "s1" and odd[1].audio == "OEBPS/audio/x.mp3" and odd[1].b == 1000 and odd[1].e == 2500
+            and odd[2].id == "s2" and odd[2].b == 3000 and odd[2].e == 5000, "Narration: SMIL attributes in single quotes, clip-begin, any order, &amp; in a name")
+        os.remove(kept_file)
+        N.books[epub] = nil
+    end)()
     local saved_max = N.MAX_BYTES
     N.MAX_BYTES = 10
     check(N.prune() == 1 and lfs.attributes(dir, "mode") == nil, "Narration: over the cache's limit: the oldest removed")
@@ -20483,6 +20568,82 @@ print("Narrated EPUBs (gzreader_narration.lua): EPUB 3 media overlays, the sente
     check(cur.paused_at == nil and cur.i == 5 and played[#played] == 12000, "Narration: resumed from the sentence it was on")
     N.stop("test")
     check(N.current == nil and not cur.playing, "Narration: stopped")
+    -- M4A narration (BookOrbit's read-along books) on a Kindle 3: it has players for MP3 and AAC only, so
+    -- the audio is converted once, then played (it said "No player has been found for M4A audio")
+    ;(function()
+        local Audiobook = require("gzreader_audiobook")
+        local saved_n = { audioFile = N.audioFile, prepare = Audiobook.prepare, chosen = Engine.chosen, play = Engine.play }
+        local adir = WORK .. "/narr-m4a"
+        os.execute("rm -rf '" .. adir .. "' && mkdir -p '" .. adir .. "'")
+        local f = io.open(adir .. "/narration.m4a", "w"); f:write("mp4"); f:close()
+        N.audioFile = function() return adir .. "/narration.m4a" end
+        Engine.chosen = function(fmt) return (fmt == "mp3" or fmt == "aac") and { id = "test-" .. fmt } or nil end
+        local srcs, players = {}, {}
+        Engine.play = function(p, src) srcs[#srcs + 1] = src; players[#players + 1] = p.id; return true, src.offset_ms end
+        local prepared, finish
+        Audiobook.prepare = function(dir, tracks, title, on_done) prepared = { dir = dir, tracks = tracks, title = title }; finish = on_done end
+        local messages = {}
+        local UIM = require("ui/uimanager")
+        local was_show = UIM.show
+        UIM.show = function(_s, w) messages[#messages + 1] = type(w.text) == "string" and w.text or "?" end
+        local was_info = package.loaded["ui/widget/infomessage"]
+        package.loaded["ui/widget/infomessage"] = { new = function(_c, o) return o end }
+        check(N.needsConversion(adir .. "/narration.m4a") and not N.needsConversion(adir .. "/narration.mp3")
+            and N.convertedSource(adir .. "/narration.m4a", 0) == nil, "Narration: an M4A on a Kindle with players for MP3 and AAC only: to be converted first")
+        local on = N.toggle(ui)
+        check(on == false and N.current == nil and prepared and prepared.dir == adir and #prepared.tracks == 1 and prepared.tracks[1].file == "narration.m4a"
+            and #messages == 0 and #srcs == 0, "…Read aloud: its audio is converted first (once, with the audiobook player's window), no \"No player\" message")
+        N.toggle(ui)
+        check(N.converting == true and prepared.tracks[1].file == "narration.m4a", "…a second tap meanwhile: nothing more started")
+        -- converted: it plays by itself, from the page, through the AAC player
+        os.execute("mkdir -p '" .. adir .. "/narration.m4a.chunks'")
+        f = io.open(adir .. "/narration.m4a.chunks/index.json", "w"); f:write('{"starts":[0,600000]}'); f:close()
+        finish(true)
+        check(N.current and N.current.playing and #srcs == 1 and srcs[1].kind == "chunks" and srcs[1].dir == adir .. "/narration.m4a.chunks"
+            and srcs[1].offset_ms == 0 and players[1] == "test-aac" and N.converting == nil,
+            "…converted: the narration plays from this page, its AAC through the AAC player")
+        N.stop("test")
+        prepared = nil
+        check(N.toggle(ui) == true and prepared == nil and #srcs == 2, "…the next time: played at once (converted once)")
+        -- the next chapter's audio is another file: converted when the narration comes to it, then on from there
+        local npars, saved_audio = N.current.book.pars, {}
+        for k = 5, #npars do saved_audio[k] = npars[k].audio; npars[k].audio = "OEBPS/audio/second.m4a" end
+        f = io.open(adir .. "/second.m4a", "w"); f:write("mp4"); f:close()
+        N.audioFile = function(_b, audio) return adir .. "/" .. audio:match("([^/]+)$"):gsub("%.mp3$", ".m4a") end
+        local ncur = N.current
+        ncur.t0 = ncur.t0 - 12.5 -- (past the first file's last sentence)
+        ncur:tick()
+        check(N.current == nil and prepared and prepared.tracks[1].file == "second.m4a" and #prepared.tracks == 1 and #srcs == 2,
+            "…the next chapter's audio file: converted when the narration comes to it (not the whole book before it starts)")
+        os.execute("mkdir -p '" .. adir .. "/second.m4a.chunks'")
+        f = io.open(adir .. "/second.m4a.chunks/index.json", "w"); f:write('{"starts":[0]}'); f:close()
+        finish(true)
+        check(N.current and N.current.i == 5 and srcs[3].dir == adir .. "/second.m4a.chunks" and srcs[3].offset_ms == npars[5].b,
+            "…then it carries on from that sentence")
+        for k, a in pairs(saved_audio) do npars[k].audio = a end
+        N.audioFile = function() return adir .. "/narration.m4a" end
+        N.stop("test")
+        prepared = nil
+        -- the conversion failing: said so; no AAC player found yet: the audio test asked for, as before
+        os.remove(adir .. "/narration.m4a.chunks/index.json")
+        N.toggle(ui)
+        finish(false, "no progress")
+        check(#messages == 1 and messages[1]:find("couldn't be prepared for this Kindle", 1, true) and N.current == nil and N.converting == nil,
+            "…the conversion failing: said so")
+        Engine.chosen = function(fmt) return fmt == "mp3" and { id = "test-mp3" } or nil end
+        prepared = nil
+        N.toggle(ui)
+        check(prepared == nil and #messages == 2 and messages[2]:find("No player has been found for AAC audio", 1, true),
+            "…no AAC player found yet: the audio test asked for (AAC, the one this Kindle needs)")
+        -- a Kindle with Bluetooth sound plays M4A as it is
+        Engine.chosen = function(fmt) return { id = "bt-" .. fmt } end
+        check(not N.needsConversion(adir .. "/narration.m4a") and N.toggle(ui) == true and srcs[#srcs].kind == "file" and players[#players] == "bt-m4a",
+            "…a Kindle that plays M4A itself: played as it is")
+        N.stop("test")
+        UIM.show = was_show
+        package.loaded["ui/widget/infomessage"] = was_info
+        N.audioFile, Audiobook.prepare, Engine.chosen, Engine.play = saved_n.audioFile, saved_n.prepare, saved_n.chosen, saved_n.play
+    end)()
     -- Read aloud in a narrated book: the narration (tap again: stopped); the Kindle's voice when chosen
     local Touch = require("gzreader_touch")
     local saved_player = Touch.player
@@ -20530,6 +20691,173 @@ print("Narrated EPUBs (gzreader_narration.lua): EPUB 3 media overlays, the sente
         "Listen as audiobook: the narration made into one (the audio copied out), starting where the narration was")
     check(Open.copiedAudio(epub, book.pars[1].audio) == copy and N.audioFile(book, book.pars[1].audio) == copy,
         "…and the narration plays from that copy (not a second one)")
+    -- a lot of narration inside a book: moved beside it, so the book opens quickly (KOReader reads
+    -- a whole book file at every open: a 268 MB one took a Kindle 3 a minute and a half each time)
+    ;(function()
+        local GJ = require("gzreader_json")
+        local function read(path) local f = io.open(path, "rb"); local d = f and f:read("*a"); if f then f:close() end; return d end
+        local function write(path, data) local f = assert(io.open(path, "wb")); f:write(data); f:close() end
+        local media = PLUGIN .. "/../../tools/gzreader/tests/media/narration.mp3"
+        local mp3 = lfs.attributes(media, "size")
+        local epub2 = WORK .. "/slimbook.epub"
+        os.execute("cp '" .. epub .. "' '" .. epub2 .. "'")
+        local audio = "OEBPS/audio/narration.mp3"
+        local names = N.zipNames(epub2)
+        check(names and names[audio] == mp3 and names["mimetype"] == 20 and N.zipNames(WORK .. "/nothere.epub") == nil and N.quickCheck(epub2) == true,
+            "a book's files and their sizes from its list alone")
+        local Touch = require("gzreader_touch")
+        local was_player, was_min, was_free = Touch.player, Open.SLIM_MIN, Open.freeBytes
+        Touch.player = function() return true end
+        check(Open.audioBytes(epub2) == mp3 and Open.audioBytes(WORK .. "/plain.epub") == 0, "how much audio a narrated book has inside it; a plain book: none")
+        check(Open.shouldOfferSlim(epub2) == false, "a little narration inside (under 20 MB): the book is left as it is")
+        Open.SLIM_MIN = 1000
+        Open.declined = {}
+        check(Open.shouldOfferSlim(epub2) == true and Open.shouldOfferSlim(WORK .. "/plain.epub") == false, "a lot inside: opening it offers to move it beside the book")
+        Touch.player = function() return false end
+        check(Open.shouldOfferSlim(epub2) == false, "…not on a Kindle without sound")
+        Touch.player = function() return true end
+        -- the plan
+        local b2 = N.load(epub2)
+        local lay = Open.layout(b2, "T", "A")
+        local lines, bytes = Open.slimPlan(b2, lay, "/d", { [audio] = mp3 }, function() return false end)
+        local lines2, bytes2 = Open.slimPlan(b2, lay, "/d", { [audio] = mp3 }, function() return true end)
+        check(#lines == 1 and lines[1] == audio .. "\t/d/track-001.mp3" and bytes == mp3 and lines2[1] == audio .. "\t-" and bytes2 == 0,
+            "the plan: each audio file and where it goes; one that's there already isn't copied")
+        -- started: its own process, the book untouched meanwhile
+        local UIM = require("ui/uimanager")
+        local saved_exec, saved_sched, saved_show = os.execute, UIM.scheduleIn, UIM.show
+        local ran, tasks, shown = {}, {}, {}
+        local function launch(cmd) -- (folders are made; the move itself is only noted)
+            if cmd:find("^mkdir ") then return saved_exec(cmd) end
+            ran[#ran + 1] = cmd
+            return 0
+        end
+        os.execute = launch
+        UIM.scheduleIn = function(_s, _t, fn) tasks[#tasks + 1] = fn end
+        UIM.show = function(_s, w) shown[#shown + 1] = w end
+        Open.freeBytes = function() return 100 end
+        local s0, why0, need0 = Open.startSlim(plugin, epub2, {})
+        check(s0 == false and why0 == "full" and need0 > mp3 and Open.slimming == nil, "no room for the copy: not started (it needs the audio's size free)")
+        Open.freeBytes = function() return 10 ^ 10 end
+        local over
+        local dir = AB.dir(plugin, Open.idFor(epub2))
+        local started = Open.startSlim(plugin, epub2, { on_done = function(ok, err) over = { ok, err } end })
+        local plan = read(dir .. "/slim.plan") or ""
+        check(started == true and Open.slimming and Open.slimming.path == epub2 and ran[#ran]:find("gzreader_slimepub.lua", 1, true)
+            and ran[#ran]:find(dir .. "/slim.plan", 1, true) and ran[#ran]:find("nice -n 19", 1, true)
+            and plan == epub2 .. "\n" .. epub2 .. ".gz-slim\n" .. dir .. "/slim.progress\n" .. audio .. "\t" .. dir .. "/track-001.mp3\n",
+            "started as its own low-priority process, with its plan")
+        check(Open.startSlim(plugin, epub2, {}) == false and Open.shouldOfferSlim(epub2) == false, "one at a time; no offer while one runs")
+        tasks[#tasks]()
+        check(over == nil and lfs.attributes(epub2, "size") == lfs.attributes(epub, "size"), "still going: the book as it was")
+        -- the process is done while the book is being read: swapped in once it's closed
+        os.execute = saved_exec
+        os.execute("cp '" .. media .. "' '" .. dir .. "/track-001.mp3'")
+        write(epub2 .. ".gz-slim", "THE SMALL BOOK")
+        write(dir .. "/slim.progress", "done 7 1\n")
+        local RUI = require("apps/reader/readerui")
+        local was_inst = rawget(RUI, "instance")
+        rawset(RUI, "instance", { document = { file = epub2 } })
+        tasks[#tasks]()
+        check(over == nil and Open.slimming and Open.slimming.waiting and read(epub2) ~= "THE SMALL BOOK", "done while the book is open: it waits for the book to close")
+        rawset(RUI, "instance", was_inst)
+        tasks[#tasks]()
+        local abj = GJ.decode(read(dir .. "/audiobook.json") or "{}")
+        check(over and over[1] == true and Open.slimming == nil and read(epub2) == "THE SMALL BOOK" and abj.beside == true and abj.narrated_from == epub2
+            and abj.epub_audio[audio] == "track-001.mp3" and read(dir .. "/slim.json") == nil and read(epub2 .. ".gz-slim") == nil,
+            "then the small book takes the book's place, and its narration is the audiobook beside it")
+        check(Open.copiedAudio(epub2, audio) == dir .. "/track-001.mp3" and Open.narrationOf(plugin, Open.idFor(epub2)) == epub2
+            and Open.narrationOf(plugin, Open.idFor(epub)) == nil and Open.narrationOf(plugin, "a12") == nil,
+            "the narration plays from there; that audiobook is the book's narration (one made from a book that still has its audio isn't)")
+        -- a Kindle 3 keeps a converted track as its AAC chunks: still there
+        os.rename(dir .. "/track-001.mp3", dir .. "/track-001.keep")
+        check(Open.copiedAudio(epub2, audio) == nil, "its track gone: not there")
+        os.execute("mkdir -p '" .. dir .. "/track-001.mp3.chunks'")
+        write(dir .. "/track-001.mp3.chunks/index.json", '{"starts":[0]}')
+        check(Open.copiedAudio(epub2, audio) == dir .. "/track-001.mp3", "…converted for a Kindle 3 (its chunks beside): there")
+        os.execute("rm -rf '" .. dir .. "/track-001.mp3.chunks'")
+        os.rename(dir .. "/track-001.keep", dir .. "/track-001.mp3")
+        -- deleting: the narration can't be deleted on its own; it goes with the book
+        local HomeMenu = require("gzreader_homemenu")
+        local Folder = require("gzreader_abfolder")
+        local saved_idfor = Folder.idForPath
+        Folder.idForPath = function() return Open.idFor(epub2) end
+        shown = {}
+        local was_info = package.loaded["ui/widget/infomessage"]
+        package.loaded["ui/widget/infomessage"] = { new = function(_s, t) return t end }
+        HomeMenu.deleteBook(plugin, "/stub/of/the/audiobook")
+        package.loaded["ui/widget/infomessage"] = was_info
+        check(#shown == 1 and tostring(shown[1].text):find("kept beside it so the book opens quickly", 1, true) and shown[1].ok_callback == nil
+            and lfs.attributes(dir .. "/track-001.mp3", "mode") == "file", "the narration beside a book can't be deleted on its own: the message says to delete the book")
+        Folder.idForPath = saved_idfor
+        check(Open.bookDeleted(plugin, epub2) == true and lfs.attributes(dir .. "/track-001.mp3", "mode") == nil and Open.bookDeleted(plugin, epub) == false
+            and lfs.attributes(copy, "mode") == "file", "the book deleted: its narration beside it goes too (an audiobook made from a whole book stays)")
+        -- left from before (GZreader closed meanwhile): finished if it was done, cleared if it had stopped
+        os.execute("cp '" .. epub .. "' '" .. epub2 .. "'")
+        N.books[epub2] = nil
+        os.execute = launch
+        Open.startSlim(plugin, epub2, {})
+        os.execute = saved_exec
+        Open.slimming = nil
+        write(dir .. "/slim.progress", "120 300\n")
+        check(Open.finishPending(plugin, epub2) == false and read(dir .. "/slim.json") ~= nil, "a move still being written by its process: left to it")
+        os.execute("touch -d '10 minutes ago' '" .. dir .. "/slim.progress'")
+        write(epub2 .. ".gz-slim", "HALF")
+        check(Open.finishPending(plugin, epub2) == false and read(dir .. "/slim.json") == nil and read(epub2 .. ".gz-slim") == nil
+            and lfs.attributes(epub2, "size") == lfs.attributes(epub, "size"), "one that stopped part-way: cleared away, the book as it was")
+        os.execute = launch
+        Open.startSlim(plugin, epub2, {})
+        os.execute = saved_exec
+        Open.slimming = nil
+        os.execute("cp '" .. media .. "' '" .. dir .. "/track-001.mp3'")
+        write(epub2 .. ".gz-slim", "THE SMALL BOOK")
+        write(dir .. "/slim.progress", "done 7 1\n")
+        check(Open.finishPending(plugin, epub2) == true and read(epub2) == "THE SMALL BOOK", "one that had finished: taken into use at the next start or open")
+        -- the offer's answers
+        os.execute("cp '" .. epub .. "' '" .. epub2 .. "'")
+        N.books[epub2], N.checked, N.listed = nil, nil, nil
+        Open.declined = {}
+        shown = {}
+        local went = 0
+        Open.offerSlim(plugin, epub2, function() went = went + 1 end)
+        check(#shown == 1 and tostring(shown[1].text):find("has its narration inside it", 1, true) and shown[1].ok_text == "Move it" and shown[1].cancel_text == "Not now",
+            "the offer says why, and what it takes")
+        shown[1].cancel_callback()
+        check(went == 1 and Open.declined[epub2] == true and Open.shouldOfferSlim(epub2) == false and Open.slimming == nil, "Not now: the book opens as it is, not asked again this run")
+        Open.bookDeleted(plugin, epub2)
+        os.remove(epub2)
+        os.execute, UIM.scheduleIn, UIM.show = saved_exec, saved_sched, saved_show
+        Touch.player, Open.SLIM_MIN, Open.freeBytes = was_player, was_min, was_free
+        Open.declined = {}
+    end)()
+    -- (a Kindle that can't open MP4 files converts that copy into AAC chunks, and the file goes: still that copy.
+    -- A Kindle Scribe converted it, copied the audio out of the book a second time, and waited for ever on a
+    -- conversion of that with nowhere to write)
+    os.rename(copy, copy .. ".away")
+    check(Open.copiedAudio(epub, book.pars[1].audio) == nil, "the audiobook's track gone: not there")
+    os.execute("mkdir -p '" .. copy .. ".chunks'")
+    do local cf = io.open(copy .. ".chunks/index.json", "w"); cf:write('{"starts":[0]}'); cf:close() end
+    check(Open.copiedAudio(epub, book.pars[1].audio) == copy and N.audioFile(book, book.pars[1].audio) == copy and Open.trackThere(copy)
+        and lfs.attributes(copy, "mode") == nil, "…converted (its chunks beside where it was): still that copy, nothing copied out of the book again")
+    os.execute("rm -rf '" .. copy .. ".chunks'")
+    os.rename(copy .. ".away", copy)
+    -- the converted audio's folder is made where it's asked for: also from the folder KOReader runs in ("./cache/…")
+    do
+        local was_dir = lfs.currentdir()
+        os.execute("mkdir -p '" .. WORK .. "/relbase'")
+        lfs.chdir(WORK .. "/relbase")
+        AB.mkdirp("./cache/gz-narration/abc/ch1.m4a.chunks")
+        AB.mkdirp("plain/deep")
+        local rel = lfs.attributes(WORK .. "/relbase/cache/gz-narration/abc/ch1.m4a.chunks", "mode") == "directory"
+            and lfs.attributes(WORK .. "/relbase/plain/deep", "mode") == "directory"
+        lfs.chdir(was_dir)
+        AB.mkdirp(WORK .. "/relbase/abs/deep")
+        check(rel and lfs.attributes(WORK .. "/relbase/abs/deep", "mode") == "directory" and lfs.attributes("/cache/gz-narration/abc", "mode") == nil,
+            "a folder for converted audio is made from the folder KOReader runs in when its path starts there (not from /), and from / when it's a full path")
+        local asrc = io.open(PLUGIN .. "/gzreader_audiobook.lua"):read("*a")
+        check(asrc:find('if not text and secs() - last_change > Audiobook.START_SECONDS then return finish(false, "the conversion didn\'t start") end', 1, true) ~= nil
+            and AB.START_SECONDS == 30, "a conversion that writes nothing in 30 seconds is given up (it said nothing and waited)")
+    end
     -- the server's audiobook of the book, downloaded: that one
     plugin.store.downloads["777"] = { path = epub }
     local saved_load = AB.load
@@ -25414,6 +25742,142 @@ print("BookOrbit as the book server: sign in, browse, covers, download")
         for _i, it in ipairs(Browser.grimmoryItems({ plugin = plugin, api = plugin.api, push = function() end })) do rows[#rows + 1] = it.text end
         check(not table.concat(rows, "|"):find("Reading stats", 1, true), "the server's card has no Reading stats row " .. table.concat(rows, "|"))
         plugin.store.grimmory_stats = nil
+        -- Reading Wrapped from BookOrbit: the dashboard with the e-reader sign-in, the sessions with the API key
+        local Wrap = require("gzreader_wrapsrv")
+        local wyear = tonumber(os.date("%Y"))
+        plugin.store.wrapped_server = nil
+        local wdone = 0
+        Wrap.refresh(plugin, wyear, function() wdone = wdone + 1 end)
+        local wk = Wrap.kept(plugin, wyear)
+        check(wdone == 1 and wk and wk.server == "bookorbit" and #wk.days > 0 and wk.duration > 0 and wk.finished_count == 3 and wk.finished[1].title,
+            "Reading Wrapped from BookOrbit: the days and the finished books from the dashboard")
+        local week_now = GS.isoWeekOfYear(os.time())
+        check(wk and wk.sessions_error == nil and (week_now < 2 or (wk.books_count >= 1 and wk.books[1].duration >= 1800 and wk.books[1].authors
+            and #wk.books[1].authors >= 1)), "…the sessions of the year (the API key's), with each book's authors")
+        local today_t = os.date("*t")
+        local weeks_due = (today_t.month == 12 and today_t.day >= 29) and Wrap.isoWeeks(wyear) + 1 or week_now
+        local weeks_asked = 0
+        for _i, r in ipairs(bctl("/_mock/state").seen or {}) do
+            if r[2] == "user-statistics/session-timeline" then weeks_asked = weeks_asked + 1 end
+        end
+        check(weeks_asked == weeks_due, "…asked a week at a time, each week of the year so far once (" .. weeks_asked .. " of " .. weeks_due .. ")")
+        local wdata = { year = wyear, pages = 10, duration = 60, books = 0, top_books = {}, authors = {}, series = {}, genres = {}, days = {}, hours = {},
+            hour_books = {}, longest_streak = 0, reading_days = 0 }
+        check(Wrap.merge(plugin, wdata, nil) and wdata.server == "BookOrbit" and wdata.duration == wk.duration and wdata.days_from_server
+            and #wdata.finished == 3, "…merged into this Kindle's numbers")
+        bctl("/_mock/set", '{"sessions_refused": true}')
+        plugin.store.wrapped_server = nil
+        Wrap.refresh(plugin, wyear, function() wdone = wdone + 1 end)
+        wk = Wrap.kept(plugin, wyear)
+        check(wdone == 2 and wk and wk.books == nil and wk.sessions_error and wk.duration > 0,
+            "…the sessions refused: every device's days anyway, the books then this Kindle's")
+        bctl("/_mock/set", '{"sessions_refused": false}')
+        plugin.store.wrapped_server = nil
+    end)()
+    -- the story guide: BookOrbit's, for a book from it that has one (and only then)
+    ;(function()
+        local Guide = require("gzreader_storyguide")
+        local GJ = require("gzreader_json")
+        local lfs = require("libs/libkoreader-lfs")
+        local Net = require("gzreader_net")
+        local was_conn = Net.connected
+        Net.connected = function() return true end
+        local function read(path) local f = io.open(path, "rb"); local d = f and f:read("*a"); if f then f:close() end; return d end
+        local facts = GJ.decode(read(WORK .. "/tide.storyguide.facts.json"))
+        local book = WORK .. "/tide.epub"
+        local kept_file = Guide.filePath(book)
+        os.remove(kept_file)
+        local was_dl = plugin.store.downloads["101"]
+        plugin.store.downloads["101"] = { path = book, file_id = 1001, title = "The Tide Book" }
+        local upto = facts.ivo + 2 -- (read to the paragraph after the one where the Captain says who he is)
+        local store = {}
+        local doc = { file = book, info = { has_pages = false },
+            getPageXPointer = function() return "/body/DocFragment[1]" end, getXPointer = function() return "/here" end,
+            getTextFromXPointers = function() return table.concat(facts.texts, "\n", 1, upto) end,
+            getCurrentPage = function() return 12 end, getPageCount = function() return 40 end }
+        local ui = { document = doc, doc_settings = { readSetting = function(_s, k) return store[k] end, saveSetting = function(_s, k, v) store[k] = v end },
+            toc = { getTocTitleByPage = function() return "Chapter Two" end } }
+        local function asked(what)
+            local n = 0
+            for _i, r in ipairs(bctl("/_mock/state").seen or {}) do if r[2]:find(what, 1, true) then n = n + 1 end end
+            return n
+        end
+        bctl("/_mock/set", '{"story_guides": {}}')
+        Guide.check(plugin, ui)
+        check(Guide.tile(plugin, ui) == nil and store.gzreader_story_guide.has == false and asked("books/101/story-guide?fileId=1001") == 1,
+            "Story guide: BookOrbit asked about the book's guide (its own file); none there: no tile")
+        Guide.check(plugin, ui)
+        check(asked("books/101/story-guide?fileId=1001") == 1, "…not asked again the same day")
+        bctl("/_mock/set", GJ.encode({ story_guides = { ["101"] = { built = "2026-12-01T10:00:00.000Z", path = WORK .. "/tide.storyguide" } } }))
+        Guide.check(plugin, ui, true)
+        check(lfs.attributes(kept_file, "mode") == "file" and store.gzreader_story_guide.has == true and store.gzreader_story_guide.built == "2026-12-01T10:00:00.000Z"
+            and asked("books/101/story-guide/file?fileId=1001&fixes=include") == 1 and Guide.tile(plugin, ui) ~= nil,
+            "…BookOrbit has one: downloaded beside the book (with its fixes), and the tile shows")
+        -- shown, up to your place
+        local UIM = require("ui/uimanager")
+        local was_show, was_close = UIM.show, UIM.close
+        local saved_tv = package.loaded["ui/widget/textviewer"]
+        package.loaded["ui/widget/textviewer"] = { new = function(_c, o) o.kind = "viewer"; return o end }
+        local shown = {}
+        UIM.show = function(_s, w) shown[#shown + 1] = w end
+        UIM.close = function(_s, w) if w then w.closed = true end end
+        Guide.tile(plugin, ui).run()
+        local w = shown[#shown]
+        check(w and w.kind == "viewer" and w.title == "Story guide" and w.text:find("Up to 30% \u{00B7} Chapter Two", 1, true)
+            and w.text:find("Ivo Brand \u{2014} A sailor back for one more voyage", 1, true) and not w.text:find("sails with", 1, true)
+            and w.text:find("Chapter One: Mara arrives in Saltmarsh", 1, true) and not w.text:find("The Captain says", 1, true)
+            and w.text:find("BookOrbit's story guide (built 2026-12-01), up to your page", 1, true),
+            "…shown up to your page: who the Captain is by now, the first chapter's summary, nothing after")
+        check(shown[1].text and shown[1].closed, "…a note while it finds your place")
+        UIM.show, UIM.close = was_show, was_close
+        package.loaded["ui/widget/textviewer"] = saved_tv
+        -- the same guide: not downloaded again; a newer one: downloaded
+        Guide.check(plugin, ui, true)
+        check(asked("story-guide/file") == 1, "…the same guide on BookOrbit: not downloaded again")
+        bctl("/_mock/set", GJ.encode({ story_guides = { ["101"] = { built = "2026-12-04T10:00:00.000Z", path = WORK .. "/tide.storyguide" } } }))
+        Guide.check(plugin, ui, true)
+        check(asked("story-guide/file") == 2 and store.gzreader_story_guide.built == "2026-12-04T10:00:00.000Z", "…a newer one: downloaded")
+        -- no permission to download guides: said in the log, no tile
+        os.remove(kept_file)
+        store.gzreader_story_guide = nil
+        bctl("/_mock/set", '{"story_guide_permission": false}')
+        Guide.check(plugin, ui, true)
+        local log = read(WORK .. "/gzreader.log") or ""
+        check(Guide.tile(plugin, ui) == nil and lfs.attributes(kept_file, "mode") == nil and lfs.attributes(kept_file .. ".part", "mode") == nil
+            and log:find("need BookOrbit's Build story guides permission", 1, true), "…without BookOrbit's Build story guides permission: no tile, and the log says why")
+        bctl("/_mock/set", '{"story_guide_permission": true}')
+        Guide.check(plugin, ui, true)
+        check(Guide.tile(plugin, ui) ~= nil, "…with it: the tile")
+        -- BookOrbit deleted it: the kept one goes too
+        bctl("/_mock/set", '{"story_guides": {}}')
+        Guide.check(plugin, ui, true)
+        check(Guide.tile(plugin, ui) == nil and lfs.attributes(kept_file, "mode") == nil, "…deleted on BookOrbit: gone here too")
+        -- only with BookOrbit's API key, only for its books, never a PDF
+        bctl("/_mock/set", GJ.encode({ story_guides = { ["101"] = { built = "2026-12-04T10:00:00.000Z", path = WORK .. "/tide.storyguide" } } }))
+        Guide.check(plugin, ui, true)
+        local was_key = plugin.api.hasApiKey
+        plugin.api.hasApiKey = function() return false end
+        check(Guide.tile(plugin, ui) == nil, "…signed in without the API key: no tile")
+        plugin.api.hasApiKey = was_key
+        plugin.store.downloads["101"] = nil
+        check(Guide.tile(plugin, ui) == nil, "…a book that isn't from BookOrbit: no tile")
+        plugin.store.downloads["101"] = { path = book, file_id = 1001 }
+        doc.info.has_pages = true
+        check(Guide.tile(plugin, ui) == nil, "…a PDF: no tile")
+        doc.info.has_pages = false
+        local was_backend = plugin.backend
+        plugin.backend = function() return "grimmory" end
+        check(Guide.tile(plugin, ui) == nil, "…signed in to Grimmory: no tile")
+        plugin.backend = was_backend
+        -- what an older GZreader kept for its own AI-made guide is dropped
+        store.gzreader_story_guide = { v = 1, parts = { ["/a|/b"] = { summary = "old" } } }
+        os.remove(kept_file)
+        Guide.check(plugin, ui)
+        check(store.gzreader_story_guide.v == 2 and store.gzreader_story_guide.parts == nil and store.gzreader_story_guide.has == true,
+            "…an older GZreader's own guide kept with the book: replaced by BookOrbit's")
+        os.remove(kept_file)
+        plugin.store.downloads["101"] = was_dl
+        Net.connected = was_conn
     end)()
     -- with BookOrbit, nothing of Grimmory's runs or is loaded
     ;(function()

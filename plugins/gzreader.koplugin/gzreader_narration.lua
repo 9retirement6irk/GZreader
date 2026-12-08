@@ -72,7 +72,14 @@ local function attrs(tag)
     return a
 end
 
+-- One attribute of a tag (`name` as a pattern): much quicker than all of them
+-- (attrs) for a book's thousands of sentences.
+local function tagAttr(tag, name)
+    return tag:match("[%s\"']" .. name .. '%s*=%s*"([^"]*)"') or tag:match("[%s\"']" .. name .. "%s*=%s*'([^']*)'")
+end
+
 local function unescape(s)
+    if not s:find("&", 1, true) then return s end
     return (s:gsub("&amp;", "&"):gsub("&apos;", "'"):gsub("&quot;", '"'):gsub("&lt;", "<"):gsub("&gt;", ">"))
 end
 
@@ -128,17 +135,27 @@ end
 --- (path), b, e (ms) }. Nested <seq>s are read through.
 function Narration.parseSmil(xml, smil_path)
     local pars = {}
+    -- (a chapter's sentences name the same two files: each worked out once)
+    local resolved = {}
+    local function resolve(src)
+        local file = src:match("^[^#]*")
+        local r = resolved[file]
+        if not r then
+            r = Narration.resolve(smil_path, unescape(file))
+            resolved[file] = r
+        end
+        return r
+    end
     for par in (xml or ""):gmatch("<[%w:]*par[%s>].-</[%w:]*par>") do
         local text = par:match("<[%w:]*text%s[^>]*>")
         local audio = par:match("<[%w:]*audio%s[^>]*>")
-        local ta, aa = text and attrs(text), audio and attrs(audio)
-        if ta and aa and ta.src and aa.src then
-            local id = ta.src:match("#(.+)$")
-            local b = Narration.clock(aa.clipBegin or aa["clip-begin"] or "0") or 0
-            local e = Narration.clock(aa.clipEnd or aa["clip-end"] or "")
+        local tsrc, asrc = text and tagAttr(text, "src"), audio and tagAttr(audio, "src")
+        if tsrc and asrc then
+            local id = tsrc:match("#(.+)$")
+            local b = Narration.clock(tagAttr(audio, "clipBegin") or tagAttr(audio, "clip%-begin") or "0") or 0
+            local e = Narration.clock(tagAttr(audio, "clipEnd") or tagAttr(audio, "clip%-end") or "")
             if id then
-                pars[#pars + 1] = { file = Narration.resolve(smil_path, unescape(ta.src)), id = unescape(id),
-                    audio = Narration.resolve(smil_path, unescape(aa.src)), b = b, e = e }
+                pars[#pars + 1] = { file = resolve(tsrc), id = unescape(id), audio = resolve(asrc), b = b, e = e }
             end
         end
     end
@@ -156,13 +173,15 @@ end
 function Narration.build(spine, smils)
     local pars, duration = {}, {}
     local seen = {}
+    local by_href = {}
+    for _m, t in ipairs(spine) do if by_href[t.href] == nil then by_href[t.href] = t.index end end
     for _i, s in ipairs(spine) do
         if s.smil and smils[s.smil] and not seen[s.smil] then
             seen[s.smil] = true
             for _k, p in ipairs(smils[s.smil]) do
                 -- (the spine item the sentence is in: usually this one)
-                local index = s.index
-                for _m, t in ipairs(spine) do if t.href == p.file then index = t.index; break end end
+                local index = by_href[p.file]
+                if index == nil then index = s.index end
                 p.index = index
                 pars[#pars + 1] = p
                 if p.e then duration[p.audio] = math.max(duration[p.audio] or 0, p.e) end
@@ -197,11 +216,115 @@ end
 
 local function Archiver() return require("ffi/archiver") end
 
+local function cacheDirOf(path)
+    local dir = Narration.CACHE_DIR or (require("datastorage"):getDataDir() .. "/cache/gz-narration")
+    return dir, dir .. "/" .. require("ffi/sha2").md5(path)
+end
+
+--- A book's sentences kept on the Kindle once read (sentences.json in the
+--- book's folder of the narration cache), so opening it again doesn't read
+--- them out of the book again: 5,560 sentences took a Kindle 3 half a minute,
+--- its screen frozen, at every open. Kept small: each file's and audio's name
+--- once, a sentence as { file, id, audio, begin, end, index }.
+Narration.KEPT = "sentences.json"
+Narration.KEPT_VERSION = 1
+
+local function bookKey(path)
+    local a = require("libs/libkoreader-lfs").attributes(path)
+    return a and (tostring(a.size) .. "|" .. tostring(a.modification)) or nil
+end
+
+--- `book` as what's kept (a plain table for JSON). Pure.
+function Narration.pack(book, key)
+    local names, list = {}, {}
+    local function n(name)
+        if not names[name] then
+            list[#list + 1] = name
+            names[name] = #list
+        end
+        return names[name]
+    end
+    local pars = {}
+    for i, p in ipairs(book.pars) do pars[i] = { n(p.file), p.id, n(p.audio), p.b, p.e, p.index } end
+    local spine = {}
+    for i, sp in ipairs(book.spine or {}) do spine[i] = { sp.href, sp.smil or false, sp.index, sp.title or false } end
+    local duration = {}
+    for audio, ms in pairs(book.duration or {}) do duration[#duration + 1] = { n(audio), ms } end
+    return { v = Narration.KEPT_VERSION, key = key, names = list, pars = pars, spine = spine, nav = book.spine and book.spine.nav or false,
+        duration = duration }
+end
+
+--- The book from what was kept; nil when it's another version's, another
+--- file's (`key`), or not whole. Pure.
+function Narration.unpack(kept, key)
+    if type(kept) ~= "table" or kept.v ~= Narration.KEPT_VERSION or kept.key ~= key or type(kept.pars) ~= "table"
+            or type(kept.names) ~= "table" or #kept.pars == 0 then
+        return nil
+    end
+    local names = kept.names
+    local pars = {}
+    for i, p in ipairs(kept.pars) do
+        local file, audio = names[p[1]], names[p[3]]
+        if not (file and audio and type(p[2]) == "string" and tonumber(p[4]) and tonumber(p[5])) then return nil end
+        pars[i] = { file = file, id = p[2], audio = audio, b = p[4], e = p[5], index = p[6] }
+    end
+    local spine = {}
+    for i, sp in ipairs(type(kept.spine) == "table" and kept.spine or {}) do
+        spine[i] = { href = sp[1], smil = sp[2] or nil, index = sp[3], title = sp[4] or nil }
+    end
+    spine.nav = kept.nav or nil
+    local duration = {}
+    for _i, d in ipairs(type(kept.duration) == "table" and kept.duration or {}) do
+        if names[d[1]] then duration[names[d[1]]] = d[2] end
+    end
+    return { pars = pars, duration = duration, spine = spine }
+end
+
+local function readKept(path)
+    local key = bookKey(path)
+    if not key then return nil end
+    local book_dir = select(2, cacheDirOf(path))
+    local f = io.open(book_dir .. "/" .. Narration.KEPT, "rb")
+    if not f then return nil, key end
+    local raw = f:read("*a")
+    f:close()
+    local ok, kept = pcall(require("gzreader_json").decode, raw)
+    local book = ok and Narration.unpack(kept, key) or nil
+    if book then book.path = path end
+    return book, key
+end
+
+local function writeKept(book, key)
+    if not key then return end
+    local lfs = require("libs/libkoreader-lfs")
+    local dir, book_dir = cacheDirOf(book.path)
+    lfs.mkdir(dir)
+    lfs.mkdir(book_dir)
+    local ok, raw = pcall(require("gzreader_json").encode, Narration.pack(book, key))
+    if not ok or type(raw) ~= "string" then return end
+    local tmp = book_dir .. "/" .. Narration.KEPT .. ".part"
+    local f = io.open(tmp, "wb")
+    if not f then return end
+    f:write(raw)
+    f:close()
+    os.rename(tmp, book_dir .. "/" .. Narration.KEPT)
+end
+
 --- The narration of the EPUB at `path`: { pars, duration, path }, or nil.
 function Narration.load(path)
     if type(path) ~= "string" or not path:lower():match("%.epub$") then return nil end
     local cached = Narration.books[path]
     if cached ~= nil then return cached or nil end
+    -- (read out of this book before: its sentences as kept then)
+    local started = os.clock()
+    local okk, kept, key = pcall(readKept, path)
+    if okk and kept then
+        Narration.books[path] = kept
+        Log.info("narration: the book has", #kept.pars, "narrated sentences (kept from before, read in",
+            string.format("%.1f s)", os.clock() - started))
+        return kept
+    end
+    key = okk and key or nil
     local ok, book = pcall(function()
         local r = Archiver().Reader:new()
         if not r:open(path) then return nil end
@@ -228,24 +351,26 @@ function Narration.load(path)
     if not ok then Log.warn("narration: the book couldn't be read:", tostring(book)) end
     book = ok and book or nil
     Narration.books[path] = book or false
-    if book then Log.info("narration: the book has", #book.pars, "narrated sentences") end
+    if book then
+        Log.info("narration: the book has", #book.pars, "narrated sentences (read out of the book in", string.format("%.1f s CPU)", os.clock() - started))
+        pcall(writeKept, book, key)
+    end
     return book
 end
 
---- Whether the EPUB at `path` has narration, from its zip's list of files
---- alone (a .smil file in it): a few KB read, whatever the book's size. nil
---- when it can't be told.
-function Narration.quickCheck(path)
-    if type(path) ~= "string" or not path:lower():match("%.epub$") then return false end
+--- The files in the zip at `path`: { [name] = its size unpacked }, from the
+--- zip's list of files alone (a few KB read, whatever the book's size); nil
+--- when it can't be read. Kept while the file's size and date stay.
+function Narration.zipNames(path)
     local lfs = require("libs/libkoreader-lfs")
-    local attr = lfs.attributes(path)
-    if not attr or attr.mode ~= "file" then return false end
+    local attr = type(path) == "string" and lfs.attributes(path) or nil
+    if not attr or attr.mode ~= "file" then return nil end
     local key = path .. "|" .. tostring(attr.size) .. "|" .. tostring(attr.modification)
-    Narration.checked = Narration.checked or {}
-    if Narration.checked[key] ~= nil then return Narration.checked[key] end
+    Narration.listed = Narration.listed or {}
+    if Narration.listed.key == key then return Narration.listed.names end
     local f = io.open(path, "rb")
     if not f then return nil end
-    local yes = nil
+    local names = nil
     pcall(function()
         local size = attr.size
         local tail = math.min(size, 66000)
@@ -265,16 +390,38 @@ function Narration.quickCheck(path)
         f:seek("set", cd_at)
         local cd = f:read(cd_size) or ""
         local o = 1
-        yes = false
+        names = {}
         for _n = 1, count do
             if cd:sub(o, o + 3) ~= "PK\1\2" then break end
             local nlen, elen, clen = u16(cd, o + 28), u16(cd, o + 30), u16(cd, o + 32)
-            local name = cd:sub(o + 46, o + 45 + nlen)
-            if name:lower():match("%.smil$") then yes = true; break end
+            names[cd:sub(o + 46, o + 45 + nlen)] = u32(cd, o + 24)
             o = o + 46 + nlen + elen + clen
         end
     end)
     f:close()
+    Narration.listed = { key = key, names = names } -- (the last book's: one at a time)
+    return names
+end
+
+--- Whether the EPUB at `path` has narration, from its zip's list of files
+--- alone (a .smil file in it): a few KB read, whatever the book's size. nil
+--- when it can't be told.
+function Narration.quickCheck(path)
+    if type(path) ~= "string" or not path:lower():match("%.epub$") then return false end
+    local lfs = require("libs/libkoreader-lfs")
+    local attr = lfs.attributes(path)
+    if not attr or attr.mode ~= "file" then return false end
+    local key = path .. "|" .. tostring(attr.size) .. "|" .. tostring(attr.modification)
+    Narration.checked = Narration.checked or {}
+    if Narration.checked[key] ~= nil then return Narration.checked[key] end
+    local names = Narration.zipNames(path)
+    local yes = nil
+    if names then
+        yes = false
+        for name in pairs(names) do
+            if name:lower():match("%.smil$") then yes = true; break end
+        end
+    end
     Narration.checked[key] = yes
     return yes
 end
@@ -308,7 +455,9 @@ function Narration.audioFile(book, audio)
     local dir = bookDir(book.path)
     local name = audio:gsub("[^%w%._%-]", "_")
     local out = dir .. "/" .. name
-    if lfs.attributes(out, "mode") ~= "file" then
+    -- (converted for a Kindle 3, the file itself is gone and its AAC chunks are beside where it
+    -- was: that's there too, or the whole M4A was copied out of the book again at every start)
+    if lfs.attributes(out, "mode") ~= "file" and lfs.attributes(out .. ".chunks/index.json", "mode") ~= "file" then
         lfs.mkdir(Narration.cacheDir())
         lfs.mkdir(dir)
         local ok, done = pcall(function()
@@ -339,7 +488,8 @@ function Narration.forgetCopy(path)
     local dir = bookDir(path)
     if lfs.attributes(dir, "mode") ~= "directory" then return false end
     for file in lfs.dir(dir) do
-        if file ~= "." and file ~= ".." then os.remove(dir .. "/" .. file) end
+        -- (its sentences stay: they're the book's, not the audio's)
+        if file ~= "." and file ~= ".." and file ~= Narration.KEPT then os.remove(dir .. "/" .. file) end
     end
     lfs.rmdir(dir)
     return true
@@ -454,6 +604,25 @@ function Player:clearHighlight()
 end
 
 --- Start the audio at sentence i. False when it can't play.
+--- Whether this Kindle plays `file` only once it's converted: an M4A/M4B/MP4
+--- (as BookOrbit's read-along books have) on a Kindle with no player for
+--- those (a Kindle 3 or DX: they decode AAC but can't open MP4 files; the
+--- audio test finds players for "mp3" and "aac" only).
+function Narration.needsConversion(file)
+    local E = Engine()
+    return E.format(file) == "m4a" and E.chosen("m4a") == nil
+end
+
+--- The converted audio of `file` (gzreader_audiobook.lua's chunks beside it),
+--- as a source for the player; nil while it isn't converted.
+function Narration.convertedSource(file, offset_ms)
+    local dir, name = tostring(file):match("^(.*)/([^/]+)$")
+    if not dir then return nil end
+    local ok, chunks = pcall(function() return require("gzreader_audiobook").readChunks(dir, { file = name }) end)
+    if not ok or not chunks then return nil end
+    return { kind = "chunks", dir = dir .. "/" .. chunks.dir, starts = chunks.starts, offset_ms = offset_ms }
+end
+
 function Player:startAt(i)
     local p = self.book.pars[i]
     if not p then return false end
@@ -461,13 +630,23 @@ function Player:startAt(i)
     if not file then return false end
     local E = Engine()
     local fmt = E.format(file)
+    local src
+    if Narration.needsConversion(file) then
+        -- (an MP4 file on a Kindle 3: its AAC, converted once, as the audiobook player does)
+        fmt = "aac"
+        src = Narration.convertedSource(file, p.b)
+        if not src and E.chosen(fmt) then
+            self.unconverted = true
+            return false
+        end
+    end
     local pl = E.chosen(fmt)
     if not pl then
         self.missing = fmt
         return false
     end
     local lfs = require("libs/libkoreader-lfs")
-    local src = { kind = "file", path = file, offset_ms = p.b, size = lfs.attributes(file, "size"),
+    src = src or { kind = "file", path = file, offset_ms = p.b, size = lfs.attributes(file, "size"),
         duration_ms = self.book.duration[p.audio] }
     local Music = package.loaded["gzreader_music"]
     if Music then pcall(Music.pauseAll) end
@@ -491,7 +670,13 @@ function Player:tick()
         if i ~= self.i then self.i = i; self:highlight(self.book.pars[i]) end
     elseif next_i and self.book.pars[next_i] then
         -- another audio file, or a jump in the audio: start again there
-        if not self:startAt(next_i) then return self:stop("the next audio couldn't be played") end
+        if not self:startAt(next_i) then
+            local unconverted = self.unconverted
+            self:stop(unconverted and "the next audio is converted first" or "the next audio couldn't be played")
+            -- (a Kindle 3 and the next chapter's M4A: converted, then on from that sentence)
+            if unconverted then Narration.convert(self.ui, self.book, self.book.pars[next_i].audio, next_i) end
+            return
+        end
     else
         return self:stop("the end of the narration")
     end
@@ -534,17 +719,23 @@ function Player:stop(why)
     Log.info("narration: stopped", why and ("(" .. why .. ")") or "")
 end
 
---- Play the narration of the book open in `ui` from the page shown.
-function Narration.play(ui)
+--- Play the narration of the book open in `ui` from the page shown (or from
+--- sentence `from`).
+function Narration.play(ui, from)
     local book = Narration.load(ui and ui.document and ui.document.file)
     if not book then return false, "none" end
     if Narration.current then Narration.current:stop("started again") end
     pcall(Narration.prune)
     local self = setmetatable({ ui = ui, book = book, playing = true }, Player)
     self.ticker = function() self:tick() end
-    local i = self:firstOnPage()
+    local i = from or self:firstOnPage()
     if not self:startAt(i) then
         self.playing = false
+        if self.unconverted then
+            -- (once per audio file: then it plays, from here)
+            Narration.convert(ui, book, book.pars[i].audio, from)
+            return false, "converting"
+        end
         return false, self.missing and "player" or "audio", self.missing
     end
     Narration.current = self
@@ -557,6 +748,40 @@ function Narration.play(ui)
 end
 
 function Narration.stop(why) if Narration.current then Narration.current:stop(why) end end
+
+--- One of the book's audio files converted for this Kindle (an M4A into AAC,
+--- with the audiobook player's progress window: "Preparing … for the
+--- Kindle…", once per file: a book's chapters are converted as the narration
+--- comes to them, not the whole book before it starts), then the narration
+--- played: from sentence `from`, or the page shown. A Kindle 3 said "No
+--- player has been found for M4A audio" instead, whatever the audio test had
+--- found.
+function Narration.convert(ui, book, audio, from)
+    if Narration.converting then return false end
+    local Audiobook = require("gzreader_audiobook")
+    local file = Narration.audioFile(book, audio)
+    local dir, name = tostring(file or ""):match("^(.*)/([^/]+)$")
+    if not dir or not Narration.needsConversion(file) then return false end
+    local tracks = { { file = name } }
+    local title = ui and ui.doc_props and ui.doc_props.display_title or (book.path or ""):match("([^/]+)%.[^.]+$") or ""
+    Narration.converting = true
+    Log.info("narration: converting an audio file for this Kindle,", require("libs/libkoreader-lfs").attributes(file, "size") or "?", "bytes")
+    Audiobook.prepare(dir, tracks, title, function(ok, err)
+        Narration.converting = nil
+        if not ok then
+            Log.warn("narration: the audio couldn't be converted:", tostring(err))
+            local _ = require("gettext")
+            UIManager():show(require("ui/widget/infomessage"):new{ text = _("The narration couldn't be prepared for this Kindle. Send the diagnostic log (Settings → Privacy and diagnostics) so this can be fixed.") })
+            return
+        end
+        -- (still in that book: play, from the page shown now)
+        if ui and ui.document then
+            local played, why, fmt = Narration.play(ui, from)
+            if not played and why ~= "converting" then Narration.couldnt(why, fmt) end
+        end
+    end)
+    return true
+end
 
 ---------------------------------------------------------------- read aloud
 
@@ -594,7 +819,8 @@ function Narration.toggle(ui)
         return false
     end
     local ok, why, fmt = Narration.play(ui)
-    if not ok then couldnt(why, fmt) end
+    -- ("converting": its own window says so, and it plays when that's done)
+    if not ok and why ~= "converting" then couldnt(why, fmt) end
     return ok
 end
 

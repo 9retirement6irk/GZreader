@@ -12,6 +12,7 @@ Both give you the Catalog, downloads, an auto-download shelf, your place, highli
 | Shelves | shelves and magic shelves | collections and SmartScopes |
 | Request books it doesn't have | no | yes |
 | Friends' reading stats | no | yes |
+| Story guide of a book (who's who, up to your page) | no | yes |
 | Kindles without Wi‑Fi (the sync page) | yes | not yet |
 
 Grimmory has its own pages: [Library and Catalog](Grimmory-Library) and [Grimmory sync](Grimmory-Sync).
@@ -38,7 +39,7 @@ Switching from Grimmory? The books you already have stay, and GZreader matches t
 | Access | **Read and write** |
 | Libraries | **All my libraries** |
 | Administrator access | off |
-| Extra permissions | **KOReader sync** (to sign in with the key alone), **Request books** (for requests), **View user activity** (for friends' reading). Leave the rest off. |
+| Extra permissions | **KOReader sync** (to sign in with the key alone), **Request books** (for requests), **View user activity** (for friends' reading), **Build story guides** (for [story guides](#story-guide)). Leave the rest off. |
 
 The key is kept on the device and never shown again. When it expires, make a new one and enter it.
 
@@ -61,11 +62,30 @@ The key also lets you add books to your **collections** and take them off, from 
 
 Some EPUBs come with narration. When you download one, choose **With narration** or **Book only**. Opening it asks: **Read**, **Read with narration** (the sentence highlighted as it's read) or **Listen as audiobook**. Narrated books also show on the cassette walkman.
 
+**Big narrated books.** The reader reads a whole book file every time it opens, so a book with hundreds of megabytes of narration inside is slow to open (a minute or more on a Kindle 3). When a book has 20 MB or more of narration inside, opening it offers **Move it**: the narration is moved beside the book, once, in the background (a few minutes on an old Kindle; it needs free space for one more copy of the audio while it runs). A book you download is moved without asking. Afterwards the book is a small text-only file that opens in seconds, and its narration is its audiobook in Audiobooks; reading with narration, the walkman and progress sync work as before. Deleting the book removes its narration too; the narration can't be deleted on its own. If you copy the book file somewhere else afterwards, the copy has no narration.
+
+On a Kindle 3 or DX, the first **Read with narration** in a book shows "Preparing … for the Kindle…" while that part's audio is converted, then the narration starts by itself. Each of the book's audio files (usually one per chapter) is converted once, the first time the narration reaches it, so there's a short pause the first time it moves into a new one. These Kindles need Settings → Audio → **Test audiobook playback** run once first.
+
 For this, set BookOrbit's **Read-aloud EPUB delivery** (Settings → Devices → KOReader) to *Original EPUB with narration* on a device with sound.
 
 ## Book requests
 
 Ask for a book or audiobook your BookOrbit doesn't have: Catalog → **Requests** → **Request a book…**. Type the title, choose Book or Audiobook, and follow it on the order desk until it arrives. Tap a request for its details, or to cancel it.
+
+## Story guide
+
+In a book from BookOrbit that has a story guide, the quick panel has **Story guide**: BookOrbit's guide to the book, shown only up to your page:
+- the people, places, groups, events and terms, each with what's known about them so far;
+- how they're tied to each other;
+- a summary of each chapter you've read.
+
+The guide never names anyone before the book does. Someone who turns out to be someone else (a nickname, a disguise) stays separate until the book says so.
+
+- **Which books:** books that have a guide in BookOrbit, built there or imported (BookOrbit → the book → Story guide). The tile shows only for those, and only while GZreader is signed in to BookOrbit with an API key. Without a guide there's no Story guide tile.
+- **What it needs:** your BookOrbit account and the API key both need the **Build story guides** permission; an admin gives it to the account, and you tick it on the key ([The API key: what to tick](#the-api-key-what-to-tick)).
+- **When it downloads:** when you open the book with Wi-Fi on, at most once a day. If BookOrbit has a newer guide, the new one is downloaded. If the guide was deleted in BookOrbit, it's removed here too. It's kept with the book, so it works offline.
+- **What's sent:** nothing about your reading. GZreader finds your place in the guide on the Kindle.
+- Corrections people made to the guide in BookOrbit are applied.
 
 ## Friends' reading
 

@@ -9,7 +9,7 @@ Everything GZreader does, in short. Each server connection is optional, and not 
 - **Bookshelves** on Home: books stand spines out, magazines on their side, audiobooks as cassettes. → [Home and bookshelves](Home-and-Bookshelves)
 - **Reading stats**, yours and (with BookOrbit) your friends'. → [Home and bookshelves](Home-and-Bookshelves#reading-stats-on-home)
 - **Picture books** fill the screen. → [Picture books](Picture-Books)
-- **AI while reading** (with your own AI key): explain a passage, a dictionary that reads the sentence, a story guide, and flashcards. → [Flashcards](Flashcards)
+- **AI while reading** (with your own AI key): explain a passage, a dictionary that reads the sentence, and flashcards. → [Flashcards](Flashcards)
 - **Mark up** a page with the pen or your finger.
 - **Read-along books**: EPUBs with narration, read with the sentence highlighted.
 
