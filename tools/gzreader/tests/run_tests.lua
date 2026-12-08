@@ -16454,6 +16454,36 @@ print("Calendar tab")
         local HB = require("gzreader_homeboard")
         -- where the cards go: the greeting, the book with small tiles beside it, wide cards two to a row, more tiles at the foot
         local all = { "book", "calendar", "paper", "notes", "house", "recipes", "games", "discover", "streak", "week", "goal", "books" }
+        -- (with music too: six wide cards, three rows of two)
+        local LM = HB.layout({ "book", "calendar", "paper", "notes", "discover", "books", "music" }, 600, 700, 1)
+        check(LM.music.y == LM.books.y and LM.music.x > LM.books.x and LM.calendar.y > LM.music.y and LM.paper.y == LM.calendar.y
+            and LM.discover.y == LM.notes.y and LM.discover.x > LM.notes.x, "Music lies beside Also reading; the other wide cards follow, two to a row")
+        do
+            local Mm, Tm = require("gzreader_music"), require("gzreader_touch")
+            local kept_cur, kept_player = Mm.current, Tm.player
+            local MT = require("gzreader_musictab")
+            local kept_open, opened = MT.open, 0
+            MT.open = function() opened = opened + 1 end
+            local kept_again, again = HB.again, 0
+            HB.again = function() again = again + 1 end
+            local stepped, toggled = 0, 0
+            Tm.player = function() return true end
+            Mm.current = { playing = true, c = { title = "Stranger Things, Vol. 1", artist = "Kyle Dixon" }, track = function() return { title = "Kids" } end,
+                step = function(_p, d) stepped = stepped + d end, toggle = function() toggled = toggled + 1 end }
+            local function music_of(plugin)
+                for _i, t in ipairs(HB.things(plugin, { data = { getFeaturedBook = function() return nil end } })) do if t.id == "music" then return t end end
+            end
+            local mt = music_of({ store = {} })
+            mt.actions.next(); mt.actions.prev(); mt.actions.prev(); mt.actions.toggle(); mt.open()
+            check(mt.title == "Kids" and mt.by == "Kyle Dixon" and mt.playing == true and stepped == -1 and toggled == 1 and again == 3 and opened == 1,
+                "music playing: its card says what and who by; previous, play / pause and next work from the card (which is drawn again); a tap opens the player")
+            Mm.current = nil
+            local idle = music_of({ store = { plex = { token = "x" } } })
+            check(idle and idle.title == nil and idle.actions == nil and music_of({ store = {} }) == nil, "signed in to music with nothing playing: the card says so; no music set up: no card")
+            Tm.player = function() return false end
+            check(music_of({ store = { plex = { token = "x" } } }) == nil, "a Kindle that can't play: no card")
+            Mm.current, Tm.player, MT.open, HB.again = kept_cur, kept_player, kept_open, kept_again
+        end
         local L = HB.layout(all, 600, 700, 1)
         local places = 0
         for _k in pairs(L) do places = places + 1 end
@@ -16723,7 +16753,7 @@ print("Calendar tab")
             check(table.concat(labels, "|") == "The book you're reading|Daily paper|Notes|Also reading", "On the board lists the cards this Kindle's board has (" .. table.concat(labels, "|") .. ")")
             local every = {}
             for i, part in ipairs(HB.PARTS) do every[i] = part.id end
-            check(table.concat(every, " ") == "book calendar paper notes house recipes games discover streak week goal books", "…of these twelve, in the desk's order")
+            check(table.concat(every, " ") == "book calendar paper notes music house recipes games discover streak week goal books", "…of these thirteen, in the board's order")
             HB.setHidden("notes", true)
             HB.setHidden("paper", true)
             HB.setHidden("paper", false)
@@ -16754,7 +16784,7 @@ print("Calendar tab")
         end
         check(painters and bsrc:find("HB.editMenu(all)", 1, true) ~= nil and bsrc:find("local things = HB.shown(all)", 1, true) ~= nil
             and bsrc:find('t.target = { key = "gz:board:" .. t.id, subrow = pl.row, col = pl.col', 1, true) ~= nil,
-            "each of the twelve is drawn as a card; a hold lists them; each is a stop for the 5-way and has its letter")
+            "each of the thirteen is drawn as a card; a hold lists them; each is a stop for the 5-way and has its letter")
         -- pages in the tab bar's place while Home is the board
         local nav_fn, nav_err = loadfile(zen .. "navbar.lua")
         check(nav_fn ~= nil, "ZenOS's tab bar still loads (its one function is at Lua's limit of 200 locals) " .. tostring(nav_err or ""))

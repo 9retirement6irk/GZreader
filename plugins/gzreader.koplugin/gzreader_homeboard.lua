@@ -290,6 +290,20 @@ function HB.things(plugin, ctx)
             open = function() require("gzreader_gameboardscreen").show(plugin) end })
     end
 
+    -- music: what plays, with previous, play / pause and next; nothing playing: the way to its library
+    local Touch = try(require, "gzreader_touch")
+    local M = try(require, "gzreader_music")
+    if M and Touch and try(Touch.player) and (M.current or (type(plugin.store.plex) == "table" and plugin.store.plex.token)) then
+        local p = M.current
+        local track = p and try(function() return p:track() end) or nil
+        local function player() require("gzreader_musictab").open(plugin) end
+        local function act(fn) return function() if M.current then pcall(fn, M.current) end; HB.again() end end
+        add({ id = "music", label = _("Music"), title = track and track.title or nil,
+            by = track and (track.artist or (p.c and (p.c.artist or p.c.title))) or nil, playing = p and p.playing == true or false,
+            actions = p and { prev = act(function(pl) pl:step(-1) end), toggle = act(function(pl) pl:toggle() end), next = act(function(pl) pl:step(1) end) } or nil,
+            open = player })
+    end
+
     -- your reading, as the book server keeps it (the reading stats page's numbers): streak, this week, the year's goal
     local GS = try(require, "gzreader_grimstats")
     if GS and plugin.api and try(function() return plugin.api:isPaired() end) then
@@ -320,6 +334,18 @@ function HB.things(plugin, ctx)
 
     books_card()
     return out
+end
+
+--- Home asked to draw the board again (what a card shows changed: the music's play / pause, another track).
+function HB.again()
+    if HB.asked_again then return end
+    HB.asked_again = true
+    require("ui/uimanager"):nextTick(function()
+        HB.asked_again = nil
+        if not HB.atHome() then return end
+        local ok, res = pcall(function() local Home = home_api(); return Home and Home.rebuildActive() end)
+        if not ok or res ~= true then Log.warn("home board: not drawn again:", tostring(res)) end
+    end)
 end
 
 --- This week's minutes a day, Monday first, up to today ({ 30, 52, 0, 44 }), from the days the
@@ -471,6 +497,7 @@ HB.PARTS = {
     { id = "calendar", label = _("Calendar") },
     { id = "paper", label = _("Daily paper") },
     { id = "notes", label = _("Notes") },
+    { id = "music", label = _("Music") },
     { id = "house", label = _("House") },
     { id = "recipes", label = _("Recipes") },
     { id = "games", label = _("Game board") },
@@ -577,7 +604,7 @@ end
 
 --- The small tiles (a name and a figure) and the wide cards, in the order they lie.
 HB.SMALL = { "streak", "week", "goal", "house", "recipes", "games" }
-HB.WIDE = { "books", "calendar", "paper", "notes", "discover" }
+HB.WIDE = { "books", "music", "calendar", "paper", "notes", "discover" }
 HB.TOP_TILES = 4 -- small tiles beside the book (two by two); more lie in a row at the board's foot
 
 --- Where the cards go on a w x h board (pure). `ids`: the cards there are (HB.things' ids,
@@ -1040,7 +1067,68 @@ function Page:paintDiscover(bb, x, y, w, h, t)
     end
 end
 
-Page.PAINT = { book = "paintBook", calendar = "paintCalendar", paper = "paintPaper", notes = "paintNotes", house = "paintHouse",
+--- Music: what plays and who by, with previous, play / pause and next; nothing playing: says so (a tap: its library).
+function Page:paintMusic(bb, x, y, w, h, t)
+    t.hits = nil
+    card(bb, x, y, w, h)
+    local p = pad()
+    local ty = y + heading(bb, x, y, w, t.label, t.title and (t.playing and _("Playing") or _("Paused")) or nil)
+    if not t.title then
+        words(bb, _("Nothing playing"), face(13), x + p, ty, w - 2 * p, { color = SOFT })
+        return
+    end
+    -- its keys along the card's foot: previous, play / pause (the black one), next; a card too short
+    -- for them under its words: play / pause alone, at the right of the words
+    local below = y + h - p - ty - S(40)
+    local r = math.min(S(19), math.floor(below / 2))
+    local beside = t.actions and r < S(11)
+    local tw = w - 2 * p - (beside and S(46) or 0)
+    local th = words(bb, t.title, face(14), x + p, ty, tw, { bold = true })
+    if t.by then words(bb, t.by, face(12), x + p, ty + th, tw, { color = SOFT }) end
+    if not t.actions then return end
+    local function tri(cx, cy, dir, size, color) -- (a triangle pointing right (1) or left (-1), a line at a time)
+        for i = -size, size do
+            local len = math.floor((size - math.abs(i)) * 1.1)
+            if len > 0 then bb:paintRect(dir > 0 and (cx - math.floor(size / 2)) or (cx + math.floor(size / 2) - len), cy + i, len, 1, color) end
+        end
+    end
+    local function toggle(cx, cy, rr)
+        local g = math.max(3, math.floor(rr * 0.42))
+        local bw = math.max(2, math.floor(g * 0.6))
+        bb:paintCircle(cx, cy, rr, BLACK)
+        if t.playing then
+            bb:paintRect(cx - g, cy - g, bw, 2 * g, WHITE)
+            bb:paintRect(cx + g - bw, cy - g, bw, 2 * g, WHITE)
+        else
+            tri(cx + 1, cy, 1, g, WHITE)
+        end
+    end
+    if beside then
+        local rr = S(18)
+        local cx, cy = x + w - p - rr, math.min(y + h - p - rr, ty + rr)
+        toggle(cx, cy, rr)
+        hit(t, cx - rr - S(8), cy - rr - S(8), 2 * rr + S(16) + p, 2 * rr + S(16), t.actions.toggle)
+        return
+    end
+    local cy = y + h - p - r
+    local step = math.min(math.floor((w - 2 * p) / 3), 2 * r + S(22))
+    local mid = x + math.floor(w / 2)
+    local g = math.max(3, math.floor(r * 0.42))
+    for i, key in ipairs({ "prev", "toggle", "next" }) do
+        local cx = mid + (i - 2) * step
+        if key == "toggle" then
+            toggle(cx, cy, r)
+        else
+            bb:paintCircle(cx, cy, r, EDGE, line_w())
+            local dir = key == "next" and 1 or -1
+            tri(cx - dir * 2, cy, dir, g, BLACK)
+            bb:paintRect(cx + dir * (math.floor(g / 2) + 1) - 1, cy - g, math.max(2, S(2)), 2 * g, BLACK)
+        end
+        hit(t, cx - math.floor(step / 2), cy - r - S(6), step, 2 * r + S(12), t.actions[key])
+    end
+end
+
+Page.PAINT = { music = "paintMusic", book = "paintBook", calendar = "paintCalendar", paper = "paintPaper", notes = "paintNotes", house = "paintHouse",
     recipes = "paintRecipes", games = "paintGames", discover = "paintDiscover", streak = "paintStreak", week = "paintWeek",
     goal = "paintGoal", books = "paintBooks" }
 
@@ -1169,6 +1257,13 @@ function HB.build(ctx)
         require("ui/uimanager"):nextTick(function() HB.houseTick(plugin, os.time()) end)
     end
     page.open_book = ctx.openBook
+    -- the music's card kept current: another track, play or pause from anywhere
+    local okm, Mus = pcall(require, "gzreader_music")
+    if okm and type(Mus) == "table" and type(Mus.listeners) == "table" then
+        local has_music = false
+        for _i, t in ipairs(things) do if t.id == "music" then has_music = true end end
+        Mus.listeners["home board"] = has_music and function() HB.again() end or nil
+    end
     if Device:isTouchDevice() then
         page.ges_events = { TapBoard = { GestureRange:new{ ges = "tap", range = function() return page.dimen end } },
             HoldBoard = { GestureRange:new{ ges = "hold", range = function() return page.dimen end } } }
