@@ -4,16 +4,16 @@ View → Widget board, beside Bookshelf, the lists and Tiles; gzreader_homemenu.
 It took the place of the Desk view (2026-12): a Kindle whose Home was a desk has
 the board.
 
-The shelf Home shows your books; the board shows your day, as things on a desk:
-an open book (the one you're reading), a tear-off calendar, the folded paper, a
-sticky note with a pencil, a thermostat, a recipe tin, a game board with a die,
-a candle (your streak), a wall chart (this week), a jar (the year's goal), a
-parcel (Discover: a book from your BookOrbit library) and, along the desk's
-front edge, the books you read lately. Few words: each thing says one thing.
-Each is something to tap (or reach with the 5-way, or its letter) and opens what
-it is. A thing whose service isn't set up isn't on the desk; the rest close up.
-Home keeps its status bar; the tab bar is drawn as a strip of pages while Home is
-the board (ZenOS's navbar.lua: Home, Downloads, … with arrows to the next one).
+The shelf Home shows your books; the board shows your day as cards, the way BookOrbit's
+own KOReader plugin lays out its Home (its look only: none of its code): a greeting and
+the day; the book you're reading on a black card (cover, how far, Resume) with small
+tiles beside it (Streak, This week, the year's goal, the house); then wide cards two to a
+row (Also reading, Calendar, the Daily paper on grey, Notes, Discover); any more small
+tiles (Recipes, Games) in a row at the foot. White cards, rounded, a thin line round each.
+Each card opens what it is (tap, the 5-way, or its letter); a book of a list, a note and
+＋ open their own. A card whose service isn't set up isn't there; the rest close up.
+Home keeps its status bar; the tab bar is drawn as pages while Home is the board
+(ZenOS's navbar.lua: ‹ a dot a page, the page's name ›).
 
 - HB.things(plugin, ctx): what's on the board, with what each says and opens.
 - HB.layout(ids, w, h, s): where each goes (pure: tested in run_tests.lua).
@@ -48,17 +48,10 @@ local HB = {
     OLD_HIDDEN = "gzreader_desk_hidden",
     NOTES = 3,          -- notes on the Notes card (as many as fit)
     CHECK = 5,          -- seconds between looks at whether the day's files changed (Page:paintTo)
+    DISCOVER = 6,       -- books on Discover's card (as many as fit)
     EVENTS = 3,         -- events on the calendar's card
     BOOKS = 4,          -- books read lately on the last card (as many as fit)
     HOUSE_EVERY = 120,  -- seconds between asking Home Assistant while the board is shown (and Wi-Fi is on)
-    -- how tall each band of the board is, of what's there (HB.layout)
-    BANDS = {
-        { id = "top", weight = 27 },     -- the book you're reading, the calendar
-        { id = "mid", weight = 22 },     -- the paper, the notes
-        { id = "things", weight = 19 },  -- house, recipe tin, game board, Discover
-        { id = "reading", weight = 19 }, -- streak, this week, the goal
-        { id = "books", weight = 11 },   -- read lately, along the desk's front edge
-    },
 }
 
 --- ZenOS's Home (its page's functions), or nil.
@@ -314,8 +307,14 @@ function HB.things(plugin, ctx)
         local found = type(d.discover) == "table" and d.discover or {}
         if #found > 0 then
             local pick = found[(tonumber(os.date("%j")) or 0) % #found + 1]
-            add({ id = "discover", label = _("Discover"), title = pick.title, by = pick.author,
-                open = function() require("gzreader_bookpage").show(require("gzreader_browser"):new(plugin), pick) end })
+            local function page_of(found_book) return function() require("gzreader_bookpage").show(require("gzreader_browser"):new(plugin), found_book) end end
+            -- (and the ones after it beside it, as many as the card has room for)
+            local picks = {}
+            for i = 0, math.min(#found, HB.DISCOVER) - 1 do
+                local b = found[((tonumber(os.date("%j")) or 0) + i) % #found + 1]
+                picks[#picks + 1] = { title = b.title, by = b.author, open = page_of(b) }
+            end
+            add({ id = "discover", label = _("Discover"), title = pick.title, by = pick.author, picks = picks, open = page_of(pick) })
         end
     end
 
@@ -476,10 +475,10 @@ HB.PARTS = {
     { id = "recipes", label = _("Recipes") },
     { id = "games", label = _("Game board") },
     { id = "discover", label = _("Discover") },
-    { id = "streak", label = _("Day streak") },
+    { id = "streak", label = _("Streak") },
     { id = "week", label = _("This week") },
     { id = "goal", label = _("Goal") },
-    { id = "books", label = _("Read lately") },
+    { id = "books", label = _("Also reading") },
 }
 
 --- The cards taken off the board: { [id] = true }.
@@ -576,66 +575,87 @@ end
 
 ---------------------------------------------------------------- where each goes
 
---- Where the desk's things go on a w x h board (pure). `ids`: the things there are
---- (HB.things' ids, in any order); `s`: one scaled pixel's worth (S(1); 1 in tests).
---- → { [id] = { x, y, w, h, row, col } }: bands down the board (HB.BANDS), each
---- shared by what's in it; a band with nothing in it gives its room to the others.
+--- The small tiles (a name and a figure) and the wide cards, in the order they lie.
+HB.SMALL = { "streak", "week", "goal", "house", "recipes", "games" }
+HB.WIDE = { "books", "calendar", "paper", "notes", "discover" }
+HB.TOP_TILES = 4 -- small tiles beside the book (two by two); more lie in a row at the board's foot
+
+--- Where the cards go on a w x h board (pure). `ids`: the cards there are (HB.things' ids,
+--- in any order); `s`: one scaled pixel's worth (S(1); 1 in tests).
+--- → { [id] = { x, y, w, h, row, col }, greet = the greeting's place }: the greeting; the book
+--- with up to four small tiles beside it; the wide cards two to a row; any more small tiles in
+--- a row at the foot. A card that isn't there leaves no hole: the rest close up.
 function HB.layout(ids, w, h, s)
     s = s or 1
     local has = {}
     for _i, id in ipairs(ids or {}) do has[id] = true end
-    local m, gap = math.floor(12 * s), math.floor(12 * s)
-    local rows = { top = {}, mid = {}, things = {}, reading = {}, books = {} }
-    -- (who shares each band, left to right, and how much of its width each takes)
-    -- the book is the big thing; beside it the calendar, or the paper when there's no calendar
-    local beside = has.calendar and "calendar" or has.paper and "paper" or nil
-    if has.book then rows.top[#rows.top + 1] = { "book", beside and 0.62 or 1 } end
-    if beside then rows.top[#rows.top + 1] = { beside, has.book and 0.38 or 1 } end
-    if has.paper and beside ~= "paper" then rows.mid[#rows.mid + 1] = { "paper", 1.25 } end
-    if has.notes then rows.mid[#rows.mid + 1] = { "notes", 1 } end
-    for _i, id in ipairs({ "house", "recipes", "games", "discover" }) do if has[id] then rows.things[#rows.things + 1] = { id, 1 } end end
-    for _i, id in ipairs({ "streak", "week", "goal" }) do if has[id] then rows.reading[#rows.reading + 1] = { id, 1 } end end
-    -- (one thing alone in either of those bands sits with the other band's)
-    if #rows.things + #rows.reading <= 4 and #rows.things > 0 and #rows.reading > 0 then
-        for _i, part in ipairs(rows.reading) do rows.things[#rows.things + 1] = part end
-        rows.reading = {}
-    end
-    if has.books then rows.books[#rows.books + 1] = { "books", 1 } end
-    local bands, total = {}, 0
-    for _i, b in ipairs(HB.BANDS) do
-        if #rows[b.id] > 0 then
-            bands[#bands + 1] = b
-            total = total + b.weight
-        end
-    end
     local out = {}
-    if #bands == 0 then return out end
-    -- (the books read lately lie along the desk's front edge: across the whole board, at its foot)
-    local edge = has.books and math.max(math.floor(44 * s), math.floor(h * 0.1)) or 0
-    local upper = has.books and #bands - 1 or #bands
-    local upper_total = has.books and total - HB.BANDS[#HB.BANDS].weight or total
-    local room = h - edge - 2 * m - math.max(0, upper - 1) * gap
-    -- (a desk with little on it doesn't stretch its things down the whole screen)
-    local tallest = math.floor(h * 0.4)
-    local y = m
-    for r, b in ipairs(bands) do
-        if b.id == "books" then
-            out.books = { x = 0, y = h - edge, w = w, h = edge, row = r, col = 1 }
-        else
-            local bh = math.min(tallest, math.floor(room * b.weight / upper_total))
-            local parts, sum = rows[b.id], 0
-            for _i, p in ipairs(parts) do sum = sum + p[2] end
-            local inner = w - 2 * m - (#parts - 1) * gap
-            local x = m
-            for c, p in ipairs(parts) do
-                local pw = c == #parts and (w - m - x) or math.floor(inner * p[2] / sum)
-                out[p[1]] = { x = x, y = y, w = pw, h = bh, row = r, col = c }
-                x = x + pw + gap
+    if next(has) == nil then return out end
+    local m, gap = math.floor(12 * s), math.floor(10 * s)
+    local small, wide = {}, {}
+    for _i, id in ipairs(HB.SMALL) do if has[id] then small[#small + 1] = id end end
+    for _i, id in ipairs(HB.WIDE) do if has[id] then wide[#wide + 1] = id end end
+    local beside = has.book and math.min(HB.TOP_TILES, #small) or 0
+    local foot = #small - beside
+    local wide_rows = math.ceil(#wide / 2)
+    local greet = math.floor(52 * s)
+    out.greet = { x = m, y = math.floor(m / 2), w = w - 2 * m, h = greet }
+    -- how tall each band is: by weight, none taller than its share of the screen
+    local top_w, wide_w, foot_w = has.book and 1.6 or 0, 1, 0.42
+    local bands = (has.book and 1 or 0) + wide_rows + (foot > 0 and 1 or 0)
+    local total = top_w + wide_rows * wide_w + (foot > 0 and foot_w or 0)
+    local room = h - out.greet.y - greet - m - bands * gap
+    local function tall(weight, cap) return math.min(math.floor(h * cap), math.floor(room * weight / total)) end
+    local y = out.greet.y + greet + gap
+    local half = math.floor((w - 2 * m - gap) / 2)
+    local row = 0
+    if has.book then
+        local bh = tall(top_w, 0.36)
+        row = row + 1
+        out.book = { x = m, y = y, w = beside > 0 and half or w - 2 * m, h = bh, row = row, col = 1 }
+        if beside > 0 then
+            local tx, tw = m + half + gap, w - m - (m + half + gap)
+            local cols = beside > 2 and 2 or 1
+            local rows = beside > 1 and 2 or 1
+            local cw, ch = math.floor((tw - (cols - 1) * gap) / cols), math.floor((bh - (rows - 1) * gap) / rows)
+            for i = 1, beside do
+                local r, c = cols == 1 and i or math.ceil(i / 2), cols == 1 and 1 or (i - 1) % 2 + 1
+                local last_alone = beside == 3 and i == 3 -- (three: the third across both columns)
+                out[small[i]] = { x = tx + (c - 1) * (cw + gap), y = y + (r - 1) * (ch + gap),
+                    w = (last_alone or c == cols) and (last_alone and tw or (tx + tw - (tx + (c - 1) * (cw + gap)))) or cw,
+                    h = r == rows and (bh - (r - 1) * (ch + gap)) or ch, row = row + r - 1, col = c + 1 }
             end
-            y = y + bh + gap
+            row = row + rows - 1
+        end
+        y = y + bh + gap
+    end
+    for r = 1, wide_rows do
+        local bh = tall(wide_w, 0.3)
+        row = row + 1
+        local a, b = wide[2 * r - 1], wide[2 * r]
+        out[a] = { x = m, y = y, w = b and half or w - 2 * m, h = bh, row = row, col = 1 }
+        if b then out[b] = { x = m + half + gap, y = y, w = w - m - (m + half + gap), h = bh, row = row, col = 2 } end
+        y = y + bh + gap
+    end
+    if foot > 0 then
+        local bh = tall(foot_w, 0.12)
+        row = row + 1
+        local cw = math.floor((w - 2 * m - (foot - 1) * gap) / foot)
+        for i = 1, foot do
+            local x = m + (i - 1) * (cw + gap)
+            out[small[beside + i]] = { x = x, y = y, w = i == foot and (w - m - x) or cw, h = bh, row = row, col = i }
         end
     end
     return out
+end
+
+--- The greeting for the hour ("Good morning"…). Pure.
+function HB.greeting(hour)
+    hour = tonumber(hour) or 12
+    if hour < 5 then return _("Good night") end
+    if hour < 12 then return _("Good morning") end
+    if hour < 18 then return _("Good afternoon") end
+    return _("Good evening")
 end
 
 ---------------------------------------------------------------- the drawing
@@ -646,7 +666,7 @@ function Page:getSize() return Geom:new{ w = self.w, h = self.h } end
 
 local WHITE, BLACK = Blitbuffer.COLOR_WHITE, Blitbuffer.COLOR_BLACK
 local function grey(v) return Blitbuffer.gray(v) end
-local DESK, GRAIN, SHADOW, PAPER, MID = grey(0.2), grey(0.27), grey(0.5), grey(0.07), grey(0.42)
+local EDGE, SOFT, TRACK, FAINT = grey(0.55), grey(0.65), grey(0.25), grey(0.08)
 
 --- One line of words at (x, y), no wider than `max_w`; → its height, its width.
 local function words(bb, str, face, x, y, max_w, opts)
@@ -683,52 +703,51 @@ end
 
 local function face(size, serif) return Font:getFace(serif and "infofont" or "cfont", size) end
 
-local function line_w() return math.max(2, S(2)) end
+local function line_w() return math.max(1, S(1.5)) end
 
---- A flat thing lying on the desk: its shadow down and to the right, its face, a black line round it.
-local function slab(bb, x, y, w, h, fill, r)
-    local d = S(4)
-    if r and r > 0 then
-        bb:paintRoundedRect(x + d, y + d, w, h, SHADOW, r)
-        bb:paintRoundedRect(x, y, w, h, fill or WHITE, r)
-        bb:paintBorder(x, y, w, h, line_w(), BLACK, r)
+local function radius() return S(12) end
+
+local function pad() return S(11) end
+
+--- A card: white, rounded, a thin line round it (or filled: the book's black one, the paper's grey one).
+local function card(bb, x, y, w, h, fill)
+    if fill then
+        bb:paintRoundedRect(x, y, w, h, fill, radius())
     else
-        bb:paintRect(x + d, y + d, w, h, SHADOW)
-        bb:paintRect(x, y, w, h, fill or WHITE)
-        bb:paintBorder(x, y, w, h, line_w(), BLACK)
+        bb:paintRoundedRect(x, y, w, h, WHITE, radius())
+        bb:paintBorder(x, y, w, h, line_w(), EDGE, radius())
     end
 end
 
---- Lines of print: grey rules down a column (the last one short).
-local function print_lines(bb, x, y, w, h, color)
-    local step = S(9)
-    local n = math.floor(h / step)
-    for i = 0, n - 1 do
-        bb:paintRect(x, y + i * step, i == n - 1 and math.floor(w * 0.6) or w, math.max(1, S(2)), color or MID)
+--- A card's heading: its name in bold at the top left, a few quiet words at the top right; → its height.
+local function heading(bb, x, y, w, name, right, color)
+    local p = pad()
+    local used = 0
+    if right and right ~= "" then
+        local _h, rw = words(bb, right, face(12), x + p, y + p + S(1), w - 2 * p, { right = true, color = color or SOFT }) -- luacheck: ignore
+        used = (rw or 0) + S(8)
     end
+    local hh = words(bb, name, face(14), x + p, y + p - S(1), w - 2 * p - used, { bold = true, color = color })
+    return p + hh + S(4)
 end
 
---- A small label on a white plate, centred at (cx, y): what a thing is, or its one figure.
-local function plate(bb, cx, y, str, max_w, size)
-    if not str or str == "" then return 0 end
-    local TextWidget = require("ui/widget/textwidget")
-    local t = TextWidget:new{ text = str, face = face(size or 13), bold = true, max_width = max_w - S(14) }
-    local sz = t:getSize()
-    local pw, ph = sz.w + S(14), sz.h + S(6)
-    local px = cx - math.floor(pw / 2)
-    bb:paintRoundedRect(px, y, pw, ph, WHITE, math.floor(ph / 2))
-    bb:paintBorder(px, y, pw, ph, math.max(1, S(1)), BLACK, math.floor(ph / 2))
-    t:paintTo(bb, px + S(7), y + S(3))
-    t:free()
-    return ph
+--- How far: a rounded track, its done part dark (`on`/`off`: its colours).
+local function bar(bb, x, y, w, share, on, off)
+    local bh = math.max(3, S(5))
+    bb:paintRoundedRect(x, y, w, bh, off or TRACK, math.floor(bh / 2))
+    local done = math.floor(w * math.max(0, math.min(1, share or 0)))
+    if done >= bh then bb:paintRoundedRect(x, y, done, bh, on or BLACK, math.floor(bh / 2)) end
+    return bh
 end
+
+local function share_of(percent) return (tonumber(tostring(percent or ""):match("%d+")) or 0) / 100 end
 
 local function key_hints()
     local gs = rawget(_G, "G_reader_settings")
     return Device:hasKeyboard() and not Device:isTouchDevice() and gs and gs:nilOrTrue("gzreader_tab_key_hints")
 end
 
---- A thing's letter key (Kindle Keyboard) in a square at its place's top left.
+--- A card's letter key (Kindle Keyboard) in a square at its place's top left.
 function Page:badge(bb, x, y, t)
     local tg = t and t.target
     if not (tg and tg.shortcut and key_hints()) then return end
@@ -764,322 +783,260 @@ end
 function Page:onCloseWidget() self:freeCover() end
 function Page:free() self:freeCover() end
 
---- A part of a thing that opens something of its own (the pencil: a new note; a book on the edge): remembered for the tap.
+--- A part of a card that opens something of its own (a book of the list, a note, ＋): remembered for the tap.
 local function hit(t, x, y, w, h, open)
     t.hits = t.hits or {}
     t.hits[#t.hits + 1] = { x = x, y = y, w = w, h = h, open = open }
 end
 
---- The book you're reading, lying open: its cover (or its name) on the left page, how far through on the right,
---- a ribbon down the fold.
+--- The greeting over the board: "Good afternoon", the day under it.
+function Page:paintGreeting(bb, x, y, w, h)
+    local now = os.time()
+    local gh = words(bb, HB.greeting(tonumber(os.date("%H", now))), face(21), x, y, w, { bold = true })
+    if h - gh > S(12) then
+        words(bb, os.date("%A, ", now) .. tostring(tonumber(os.date("%d", now))) .. os.date(" %B", now), face(13), x, y + gh - S(2), w, { color = SOFT })
+    end
+end
+
+--- The book you're reading: the black card. Its cover, "Continue reading", its name, how far, Resume.
 function Page:paintBook(bb, x, y, w, h, t)
-    local bw, bh = w - S(6), h - S(10)
-    slab(bb, x, y + S(4), bw, bh, BLACK, S(5))
-    local px, py, pw, ph = x + S(6), y + S(9), math.floor((bw - S(12)) / 2), bh - S(10)
-    bb:paintRect(px, py, pw, ph, WHITE)
-    bb:paintRect(px + pw + 1, py, pw, ph, WHITE)
-    bb:paintRect(px + pw, py, math.max(1, S(1)), ph, MID)
-    -- the left page
-    local pad = S(10)
-    local cover = self:coverFor(t, pw - 2 * pad, ph - 2 * pad)
+    card(bb, x, y, w, h, BLACK)
+    local p = S(13)
+    local tx, tw = x + p, w - 2 * p
+    local cover = self:coverFor(t, math.floor(w * 0.36), h - 2 * p)
     if cover then
-        local cx, cy = px + math.floor((pw - cover:getWidth()) / 2), py + math.floor((ph - cover:getHeight()) / 2)
-        bb:blitFrom(cover, cx, cy, 0, 0, cover:getWidth(), cover:getHeight())
-        bb:paintBorder(cx, cy, cover:getWidth(), cover:getHeight(), math.max(1, S(1)), BLACK)
-    else
-        local ty = py + pad
-        ty = ty + para(bb, t.title, face(17, true), px + pad, ty, pw - 2 * pad, math.floor(ph * 0.55), { bold = true }) + S(4)
-        ty = ty + para(bb, t.by, face(13, true), px + pad, ty, pw - 2 * pad, math.floor(ph * 0.25), { color = grey(0.7) }) + S(8)
-        if py + ph - ty > S(20) then print_lines(bb, px + pad, ty, pw - 2 * pad, py + ph - pad - ty) end
+        local cy = y + math.floor((h - cover:getHeight()) / 2)
+        bb:blitFrom(cover, x + p, cy, 0, 0, cover:getWidth(), cover:getHeight())
+        tx = x + p + cover:getWidth() + S(11)
+        tw = x + w - p - tx
     end
-    -- the right page: print, and how far through at its foot (with its cover on the left: its name above)
-    local rx, rw = px + pw + 1 + pad, pw - 2 * pad
-    local ry = py + pad
-    if cover then ry = ry + para(bb, t.title, face(16, true), rx, ry, rw, math.floor(ph * 0.45), { bold = true }) + S(8) end
-    local figure = t.percent or "\u{2192}"
-    local fh = S(40)
-    if py + ph - pad - fh - ry > S(18) then print_lines(bb, rx, ry, rw, py + ph - pad - fh - ry) end
-    words(bb, figure, face(math.max(22, math.min(34, math.floor(ph / S(4.6)))), true), rx, py + ph - pad - fh + S(2), rw, { bold = true, right = true })
-    -- the ribbon
-    local rbw = S(12)
-    bb:paintRect(px + pw - math.floor(rbw / 2), y, rbw, bh + S(10), MID)
-    bb:paintBorder(px + pw - math.floor(rbw / 2), y, rbw, bh + S(10), math.max(1, S(1)), BLACK)
-end
-
---- A tear-off calendar: the month on its black head, the day large, the weekday, a dot for each thing coming up.
-function Page:paintCalendar(bb, x, y, w, h, t)
-    local cw, ch = math.min(w - S(8), math.floor(h * 0.95)), h - S(12)
-    local cx = x + math.floor((w - cw) / 2)
-    local top = y + S(8)
-    slab(bb, cx, top, cw, ch, WHITE, S(5))
-    local head = math.max(S(24), math.floor(ch * 0.17))
-    bb:paintRect(cx + line_w(), top + line_w(), cw - 2 * line_w(), head, BLACK)
-    words(bb, tostring(t.month):upper(), face(13), cx, top + math.floor((head - S(16)) / 2) + line_w(), cw, { bold = true, centre = true, color = WHITE })
-    -- its two rings
-    for _i, rx in ipairs({ cx + math.floor(cw * 0.25), cx + math.floor(cw * 0.75) }) do
-        bb:paintRoundedRect(rx - S(5), y, S(10), S(18), DESK, S(5))
-        bb:paintBorder(rx - S(5), y, S(10), S(18), line_w(), BLACK, S(5))
+    local reading = t.percent ~= nil
+    -- Resume, at the card's foot
+    local pill_h = math.min(S(32), math.floor(h * 0.22))
+    local pill_y = y + h - p - pill_h
+    local label = reading and _("Resume") or _("Books")
+    local TextWidget = require("ui/widget/textwidget")
+    local lw = TextWidget:new{ text = "\u{25B6}  " .. label, face = face(14), bold = true, max_width = tw - S(24) }
+    local lsz = lw:getSize()
+    local pill_w = math.min(tw, lsz.w + S(26))
+    bb:paintRoundedRect(tx, pill_y, pill_w, pill_h, WHITE, math.floor(pill_h / 2))
+    lw:paintTo(bb, tx + math.floor((pill_w - lsz.w) / 2), pill_y + math.floor((pill_h - lsz.h) / 2))
+    lw:free()
+    -- over it: what this is, the book's name, who wrote it, how far
+    local ty = y + p - S(2)
+    ty = ty + words(bb, reading and _("Continue reading") or _("Start reading"), face(12), tx, ty, tw, { bold = true, color = grey(0.3) }) + S(2)
+    local below = reading and S(26) or 0
+    local left = pill_y - S(8) - below - ty
+    local th = para(bb, t.title, face(16), tx, ty, tw, math.min(left, S(46)), { bold = true, color = WHITE, bg = BLACK })
+    ty = ty + th
+    if t.by and pill_y - S(8) - below - ty >= S(18) then
+        words(bb, t.by, face(13), tx, ty, tw, { color = grey(0.3) })
     end
-    local dots = math.min(3, #t.lines)
-    local foot = S(16) + (dots > 0 and S(14) or 0)
-    local size = math.max(26, math.min(64, math.floor((ch - head - foot) / S(1.25))))
-    local dh = words(bb, t.day, face(size, true), cx, top + head + S(2), cw, { bold = true, centre = true })
-    local wy = math.min(top + ch - foot - S(4), top + head + dh + S(2))
-    words(bb, tostring(t.weekday):upper(), face(12), cx, wy, cw, { bold = true, centre = true })
-    for i = 1, dots do
-        bb:paintCircle(cx + math.floor(cw / 2) + (i - (dots + 1) / 2) * S(16), top + ch - S(11), S(4), BLACK)
+    if reading then
+        local by = pill_y - S(8) - S(20)
+        bar(bb, tx, by, tw, share_of(t.percent), WHITE, grey(0.7))
+        words(bb, t.percent, face(12), tx, by + S(6), tw, { bold = true, color = WHITE })
     end
 end
 
---- The paper, folded: its name over a double rule, the headline, print and a picture.
-function Page:paintPaper(bb, x, y, w, h, t)
-    local pw, ph = w - S(8), h - S(10)
-    slab(bb, x, y + S(2), pw, ph, PAPER)
-    local pad = S(10)
-    local ix, iw = x + pad, pw - 2 * pad
-    local ty = y + S(2) + S(6)
-    ty = ty + words(bb, _("The Daily Paper"), face(18, true), ix, ty, iw, { bold = true, centre = true }) + S(2)
-    bb:paintRect(ix, ty, iw, math.max(1, S(1)), BLACK)
-    bb:paintRect(ix, ty + S(3), iw, math.max(1, S(1)), BLACK)
-    ty = ty + S(8)
-    local room = y + S(2) + ph - pad - ty
-    local pic = room > S(50) and iw > S(170) and math.min(math.floor(iw * 0.32), room) or 0
-    local tw = iw - (pic > 0 and pic + S(10) or 0)
-    local hh = para(bb, t.headline, face(15, true), ix, ty, tw, math.floor(room * 0.72), { bold = true, bg = PAPER })
-    if room - hh - S(6) > S(16) then print_lines(bb, ix, ty + hh + S(6), tw, room - hh - S(6)) end
-    if pic > 0 then
-        bb:paintRect(ix + tw + S(10), ty, pic, pic, MID)
-        bb:paintBorder(ix + tw + S(10), ty, pic, pic, math.max(1, S(1)), BLACK)
+--- A small tile: its name, its figure large, a few quiet words; `more(bx, by, bw, bh)` draws in what room is left
+--- (dots, bars, a track). A short tile (the board's foot): its name and its figure on one line.
+local function tile(bb, x, y, w, h, name, figure, under, more)
+    card(bb, x, y, w, h)
+    local p = pad()
+    if h < S(58) then
+        local _h, fw = words(bb, figure, face(15), x + p, y + math.floor((h - S(20)) / 2), w - 2 * p, { bold = true, right = true }) -- luacheck: ignore
+        words(bb, name, face(13), x + p, y + math.floor((h - S(18)) / 2), w - 2 * p - (fw or 0) - S(8), { bold = true })
+        return
     end
+    local ty = y + p - S(2)
+    ty = ty + words(bb, name, face(13), x + p, ty, w - 2 * p, { bold = true })
+    local big = h >= S(84) and 20 or 17
+    local fh, fw = words(bb, figure, face(big), x + p, ty, w - 2 * p, { bold = true })
+    if under and under ~= "" and w - 2 * p - fw > S(34) then
+        words(bb, under, face(12), x + p + fw + S(5), ty + fh - S(19), w - 2 * p - fw - S(5), { color = SOFT })
+    end
+    ty = ty + fh + S(3)
+    local left = y + h - p - ty
+    if more and left >= S(8) then more(x + p, ty, w - 2 * p, left) end
 end
 
---- Sticky notes, the latest on top in your hand, how many on a plate; beside them a pencil (a tap on it: a new note).
-function Page:paintNotes(bb, x, y, w, h, t)
-    t.hits = nil
-    local pencil_w = S(26)
-    local nw, nh = math.min(w - pencil_w - S(10), math.floor(h * 1.15)), h - S(14)
-    local nx, ny = x + S(2), y + S(4)
-    bb:paintRect(nx + S(8), ny + S(8), nw, nh, MID)
-    bb:paintBorder(nx + S(8), ny + S(8), nw, nh, line_w(), BLACK)
-    slab(bb, nx, ny, nw, nh, grey(0.1))
-    local pad = S(10)
-    local latest = t.notes[1] and t.notes[1].text or _("Your notes")
-    para(bb, latest, face(15, true), nx + pad, ny + pad, nw - 2 * pad, nh - 2 * pad - S(20), { bold = true, bg = grey(0.1) })
-    if t.foot then plate(bb, nx + nw - S(34), ny + nh - S(26), (t.foot:match("%d+") or ""), S(60)) end
-    -- the pencil, point down
-    local px, ph = x + w - pencil_w, h - S(26)
-    local bw = S(12)
-    local bx = px + math.floor((pencil_w - bw) / 2)
-    bb:paintRect(bx, y + S(2), bw, ph, MID)
-    bb:paintBorder(bx, y + S(2), bw, ph, line_w(), BLACK)
-    bb:paintRect(bx, y + S(2), bw, S(10), BLACK)
-    for i = 0, S(14) - 1 do -- (its point: a triangle, a line at a time)
-        local lw = math.max(1, math.floor(bw * (1 - i / S(14))))
-        bb:paintRect(bx + math.floor((bw - lw) / 2), y + S(2) + ph + i, lw, 1, i > S(8) and BLACK or MID)
-    end
-    local write = t.actions and t.actions[1]
-    if write then hit(t, px - S(6), y, pencil_w + S(6), h, write.open) end
+--- The streak: its days, and a dot for each of the last seven (filled: read).
+function Page:paintStreak(bb, x, y, w, h, t)
+    local days = t.days or 0
+    tile(bb, x, y, w, h, _("Streak"), tostring(days), days == 1 and _("day") or _("days"), function(bx, by, bw, bh)
+        local r = math.max(2, math.min(S(4), math.floor(bw / 28)))
+        local step = math.floor(bw / 7)
+        local cy = by + bh - r - 1
+        for i = 1, 7 do
+            local cx = bx + (i - 1) * step + r
+            if i <= days then bb:paintCircle(cx, cy, r, BLACK) else bb:paintCircle(cx, cy, r, EDGE, math.max(1, S(1.5))) end
+        end
+    end)
 end
 
---- The thermostat: a dial with its temperature on a dark face, ticks round it; under it, what the house says.
+--- This week: its time, and a bar for each day so far.
+function Page:paintWeek(bb, x, y, w, h, t)
+    tile(bb, x, y, w, h, t.label, HB.shortTime(t.seconds), nil, function(bx, by, bw, bh)
+        local days = t.days or {}
+        local most = 1
+        for _i, mins in ipairs(days) do most = math.max(most, mins) end
+        local slot = math.floor(bw / 7)
+        local base = by + bh - math.max(1, S(1))
+        for i = 1, 7 do
+            local mins = days[i]
+            local cx, cw = bx + (i - 1) * slot, math.max(2, math.floor(slot * 0.62))
+            if mins and mins > 0 then
+                local hgt = math.max(S(2), math.floor((bh - S(2)) * mins / most))
+                bb:paintRect(cx, base - hgt, cw, hgt, BLACK)
+            else
+                bb:paintRect(cx, base - math.max(1, S(1)), cw, math.max(1, S(2)), mins and BLACK or TRACK)
+            end
+        end
+    end)
+end
+
+--- The year's goal: books finished of how many, a track.
+function Page:paintGoal(bb, x, y, w, h, t)
+    local name = t.year and T(_("%1 goal"), t.year) or t.label
+    tile(bb, x, y, w, h, name, tostring(t.done or 0), T(_("of %1 books"), tostring(t.of or "?")), function(bx, by, bw, bh)
+        bar(bb, bx, by + bh - S(6), bw, t.of and t.of > 0 and (t.done or 0) / t.of or 0)
+    end)
+end
+
+--- The house: its temperature, and what it says (a door open, heating…).
 function Page:paintHouse(bb, x, y, w, h, t)
     local st = t.status
     local says = HB.houseLines(st, os.time())[1]
-    if st and #st.open == 0 then says = st.action == "heating" and _("Heating") or st.action == "cooling" and _("Cooling") or st.off and _("Off") or nil end
-    local plate_h = says and S(24) or 0
-    local r = math.floor(math.min(w - S(10), h - plate_h - S(8)) / 2)
-    local cx, cy = x + math.floor(w / 2), y + r + S(2)
-    bb:paintCircle(cx + S(4), cy + S(4), r, SHADOW)
-    bb:paintCircle(cx, cy, r, WHITE)
-    bb:paintCircle(cx, cy, r, BLACK, line_w())
-    for i = 0, 23 do -- (ticks: three quarters of the way round, the bottom left open)
-        local a = math.rad(135 + i * 270 / 23)
-        local tr = r - S(9)
-        bb:paintCircle(cx + math.floor(math.cos(a) * tr + 0.5), cy + math.floor(math.sin(a) * tr + 0.5), math.max(1, S(2)), BLACK)
-    end
-    local inner = math.floor(r * 0.62)
-    bb:paintCircle(cx, cy, inner, BLACK)
+    if st and #st.open == 0 then says = st.action == "heating" and _("Heating") or st.action == "cooling" and _("Cooling") or st.off and _("Off") or says end
     local temp = st and st.temp and (require("gzreader_homeassistant").fmt(st.temp) .. "\u{00B0}") or "\u{2302}"
-    local size = math.max(14, math.min(28, math.floor(inner / S(1.7))))
-    local TextWidget = require("ui/widget/textwidget")
-    local tw = TextWidget:new{ text = temp, face = face(size), bold = true, fgcolor = WHITE, max_width = inner * 2 - S(6) }
-    local sz = tw:getSize()
-    tw:paintTo(bb, cx - math.floor(sz.w / 2), cy - math.floor(sz.h / 2))
-    tw:free()
-    if says then plate(bb, cx, y + h - plate_h, says, w) end
+    tile(bb, x, y, w, h, t.label, temp, nil, function(bx, by, bw, bh)
+        if says and bh >= S(14) then words(bb, says, face(12), bx, by + bh - S(16), bw, { color = SOFT }) end
+    end)
 end
 
---- The recipe tin: index cards standing in it, its label and how many recipes.
+--- The recipe box: how many recipes.
 function Page:paintRecipes(bb, x, y, w, h, t)
-    local tw, th = math.min(w - S(10), math.floor(h * 1.1)), math.floor(h * 0.68)
-    local tx, ty = x + math.floor((w - tw) / 2), y + h - th - S(8)
-    -- two cards' tabs above its rim
-    local cw = math.floor(tw * 0.34)
-    bb:paintRoundedRect(tx + S(10), ty - S(18), cw, S(24), WHITE, S(4))
-    bb:paintBorder(tx + S(10), ty - S(18), cw, S(24), line_w(), BLACK, S(4))
-    bb:paintRoundedRect(tx + tw - cw - S(10), ty - S(26), cw, S(32), PAPER, S(4))
-    bb:paintBorder(tx + tw - cw - S(10), ty - S(26), cw, S(32), line_w(), BLACK, S(4))
-    slab(bb, tx, ty, tw, th, MID, S(5))
     local count = t.foot and t.foot:match("%d+") or nil
-    local lw, lh = math.min(tw - S(16), S(96)), math.min(th - S(14), count and S(48) or S(28))
-    local lx, ly = tx + math.floor((tw - lw) / 2), ty + math.floor((th - lh) / 2)
-    bb:paintRect(lx, ly, lw, lh, WHITE)
-    bb:paintBorder(lx, ly, lw, lh, math.max(1, S(1)), BLACK)
-    local used = words(bb, t.label, face(13, true), lx, ly + S(3), lw, { bold = true, centre = true })
-    if count and lh > used + S(18) then words(bb, count, face(17), lx, ly + used + S(2), lw, { bold = true, centre = true }) end
+    tile(bb, x, y, w, h, t.label, count or "\u{203A}", count and _("recipes") or nil, function(bx, by, bw, bh)
+        if t.names and t.names[1] and bh >= S(14) then words(bb, t.names[1], face(12), bx, by + bh - S(16), bw, { color = SOFT }) end
+    end)
 end
 
---- The game board: a chequered board with a die on its corner; a plate when games are in play.
+--- The game board: how many games are in play.
 function Page:paintGames(bb, x, y, w, h, t)
-    local says = #(t.lines or {}) > 0 and (#t.lines == 1 and _("1 in play") or T(_("%1 in play"), #t.lines)) or nil
-    local plate_h = says and S(24) or 0
-    local side = math.min(w - S(12), h - plate_h - S(10))
-    local cell = math.floor(side / 4)
-    side = cell * 4
-    local bx, by = x + math.floor((w - side) / 2), y + S(2)
-    slab(bb, bx, by, side, side, WHITE)
-    for r = 0, 3 do
-        for c = 0, 3 do
-            if (r + c) % 2 == 1 then bb:paintRect(bx + c * cell, by + r * cell, cell, cell, MID) end
-        end
-    end
-    bb:paintBorder(bx, by, side, side, line_w(), BLACK)
-    -- the die
-    local ds = math.max(S(26), math.floor(side * 0.42))
-    local dx, dy = bx + side - math.floor(ds * 0.8), by + side - math.floor(ds * 0.8)
-    slab(bb, dx, dy, ds, ds, WHITE, S(6))
-    local pip, q = math.max(2, math.floor(ds / 11)), math.floor(ds / 4)
-    for _i, at in ipairs({ { q, q }, { ds - q, q }, { math.floor(ds / 2), math.floor(ds / 2) }, { q, ds - q }, { ds - q, ds - q } }) do
-        bb:paintCircle(dx + at[1], dy + at[2], pip, BLACK)
-    end
-    if says then plate(bb, x + math.floor(w / 2), y + h - plate_h, says, w) end
+    local n = #(t.lines or {})
+    tile(bb, x, y, w, h, _("Games"), n > 0 and tostring(n) or "\u{203A}", n > 0 and _("in play") or nil, function(bx, by, bw, bh)
+        if t.lines and t.lines[1] and bh >= S(14) then words(bb, t.lines[1], face(12), bx, by + bh - S(16), bw, { color = SOFT }) end
+    end)
 end
 
---- Discover: a parcel tied with string, a tag with the book inside.
-function Page:paintDiscover(bb, x, y, w, h, t)
-    local pw, ph = w - S(10), h - S(12)
-    local px, py = x + S(2), y + S(4)
-    slab(bb, px, py, pw, ph, PAPER, S(3))
-    -- the string, across and down
-    local sw = math.max(2, S(3))
-    bb:paintRect(px, py + math.floor(ph * 0.24), pw, sw, BLACK)
-    bb:paintRect(px + math.floor(pw * 0.14), py, sw, ph, BLACK)
-    -- its tag
-    local tx, ty = px + math.floor(pw * 0.14) + S(8), py + math.floor(ph * 0.24) + S(8)
-    local tw, th = px + pw - S(8) - tx, py + ph - S(8) - ty
-    if tw > S(40) and th > S(24) then
-        bb:paintRect(tx, ty, tw, th, WHITE)
-        bb:paintBorder(tx, ty, tw, th, math.max(1, S(1)), BLACK)
-        local used = para(bb, t.title, face(13, true), tx + S(5), ty + S(3), tw - S(10), th - S(6), { bold = true })
-        if th - used - S(8) > S(14) then words(bb, t.by, face(11, true), tx + S(5), ty + S(4) + used, tw - S(10), { color = grey(0.7) }) end
-    end
-    words(bb, t.label, face(12), px + math.floor(pw * 0.14) + S(8), py + S(3), pw - math.floor(pw * 0.14) - S(14), { bold = true })
-end
-
---- The streak: a candle, its days on it, lit while there's a streak.
-function Page:paintStreak(bb, x, y, w, h, t)
-    local plate_h = S(24)
-    local cw = math.min(S(56), math.floor(w * 0.5))
-    local ch = math.floor((h - plate_h) * 0.56)
-    local cx = x + math.floor((w - cw) / 2)
-    local base_y = y + h - plate_h - S(12)
-    local cy = base_y - ch
-    slab(bb, cx, cy, cw, ch, WHITE, S(4))
-    bb:paintRoundedRect(cx - S(12), base_y, cw + S(24), S(8), BLACK, S(3))
-    local mid = cx + math.floor(cw / 2)
-    bb:paintRect(mid - 1, cy - S(6), math.max(2, S(2)), S(6), BLACK)
-    if (t.days or 0) > 0 then -- (the flame: a drop)
-        local fr = math.max(S(7), math.floor((cy - y - S(8)) / 3))
-        bb:paintCircle(mid, cy - S(6) - fr, fr, BLACK)
-        for i = 0, fr * 2 do
-            local lw = math.max(1, math.floor(fr * 2 * (1 - i / (fr * 2))))
-            bb:paintRect(mid - math.floor(lw / 2), cy - S(6) - fr - i, lw, 1, BLACK)
-        end
-        bb:paintCircle(mid, cy - S(6) - fr + math.floor(fr / 3), math.floor(fr / 2), WHITE)
-    end
-    words(bb, tostring(t.days or 0), face(math.max(16, math.min(26, math.floor(ch / S(2.4)))), true), cx, cy + math.floor(ch / 2) - S(14), cw, { bold = true, centre = true })
-    plate(bb, x + math.floor(w / 2), y + h - plate_h, t.label, w)
-end
-
---- This week: a chart pinned up, a bar for each day so far, the week's time under it.
-function Page:paintWeek(bb, x, y, w, h, t)
-    local plate_h = S(24)
-    local pw, ph = math.min(w - S(10), math.floor(h * 1.3)), h - plate_h - S(10)
-    local px, py = x + math.floor((w - pw) / 2), y + S(2)
-    slab(bb, px, py, pw, ph, WHITE)
-    local pad = S(8)
-    local th = S(22)
-    local bx, by, bw, bh = px + pad, py + pad, pw - 2 * pad, ph - 2 * pad - th
-    bb:paintRect(bx, by + bh, bw, math.max(1, S(2)), BLACK)
-    local days = t.days or {}
-    local most = 1
-    for _i, m in ipairs(days) do most = math.max(most, m) end
-    local slot = math.floor(bw / 7)
-    for i = 1, 7 do
-        local m = days[i]
-        local cx = bx + (i - 1) * slot + math.floor(slot * 0.15)
-        local cw = math.floor(slot * 0.7)
-        if m and m > 0 then
-            local hgt = math.max(S(3), math.floor(bh * m / most))
-            bb:paintRect(cx, by + bh - hgt, cw, hgt, BLACK)
-        elseif m then
-            bb:paintRect(cx, by + bh - S(3), cw, S(3), MID)
-        end
-    end
-    words(bb, HB.shortTime(t.seconds), face(15), px, py + ph - pad - th + S(4), pw, { bold = true, centre = true })
-    plate(bb, x + math.floor(w / 2), y + h - plate_h, t.label, w)
-end
-
---- The year's goal: a jar, a stripe for each book finished, filling to its lid.
-function Page:paintGoal(bb, x, y, w, h, t)
-    local plate_h = S(24)
-    local jw, jh = math.min(S(96), w - S(12)), h - plate_h - S(12)
-    local jx, jy = x + math.floor((w - jw) / 2), y + S(4)
-    slab(bb, jx, jy, jw, jh, WHITE, S(10))
-    bb:paintRect(jx - S(3), jy - S(2), jw + S(6), S(9), BLACK)
-    local inner_h = jh - S(14)
-    local frac = t.of and t.of > 0 and math.max(0, math.min(1, (t.done or 0) / t.of)) or 0
-    local fill = math.floor(inner_h * frac)
-    if fill > 0 then
-        local fy = jy + jh - S(4) - fill
-        bb:paintRect(jx + S(4), fy, jw - S(8), fill, MID)
-        local step = math.max(S(5), math.floor(inner_h / math.max(1, t.of)))
-        for ly = jy + jh - S(4) - step, fy, -step do bb:paintRect(jx + S(4), ly, jw - S(8), math.max(1, S(2)), BLACK) end
-    end
-    local figure = tostring(t.done or 0) .. " / " .. tostring(t.of or "?")
-    local TextWidget = require("ui/widget/textwidget")
-    local tw = TextWidget:new{ text = figure, face = face(15), bold = true, max_width = jw - S(12) }
-    local sz = tw:getSize()
-    local tx, ty = jx + math.floor((jw - sz.w) / 2), jy + S(14)
-    bb:paintRect(tx - S(4), ty - S(1), sz.w + S(8), sz.h + S(2), WHITE)
-    tw:paintTo(bb, tx, ty)
-    tw:free()
-    plate(bb, x + math.floor(w / 2), y + h - plate_h, t.year and (t.label .. " " .. tostring(t.year)) or t.label, w)
-end
-
---- Read lately: the desk's front edge, the books lying along it, each its name and how far through; a tap opens one.
+--- Also reading: the books read lately, each its name and how far; a tap on one opens it.
 function Page:paintBooks(bb, x, y, w, h, t)
     t.hits = nil
-    bb:paintRect(x, y, w, h, grey(0.8))
-    bb:paintRect(x, y, w, line_w(), BLACK)
-    local n = math.min(#t.books, w >= S(520) and 3 or 2)
-    local gap, m = S(8), S(12)
-    local bw = math.floor((w - 2 * m - (n - 1) * gap) / n)
-    local fills = { PAPER, grey(0.3), WHITE }
+    card(bb, x, y, w, h)
+    local p = pad()
+    local ty = y + heading(bb, x, y, w, _("Also reading"), _("All") .. " \u{203A}", nil)
+    local row_h = S(36)
+    local n = math.min(#t.books, math.max(1, math.floor((y + h - S(6) - ty) / row_h)))
     for i = 1, n do
         local b = t.books[i]
-        local bh = h - S(14) - ((i % 2 == 0) and 0 or S(4))
-        local bx, by = x + m + (i - 1) * (bw + gap), y + h - bh - S(5)
-        bb:paintRect(bx, by, bw, bh, fills[(i - 1) % #fills + 1])
-        bb:paintBorder(bx, by, bw, bh, line_w(), BLACK)
+        local ry = ty + (i - 1) * row_h
+        words(bb, b.title, face(13), x + p, ry, w - 2 * p, { bold = true })
         local pct_w = 0
         if b.percent then
-            local _ph, used = words(bb, b.percent, face(13), bx + S(6), by + math.floor((bh - S(18)) / 2), bw - S(12), { bold = true, right = true }) -- luacheck: ignore
+            local _h, used = words(bb, b.percent, face(11), x + p, ry + S(18), w - 2 * p, { right = true, color = SOFT }) -- luacheck: ignore
             pct_w = (used or 0) + S(8)
         end
-        words(bb, b.title, face(13, true), bx + S(8), by + math.floor((bh - S(18)) / 2), bw - S(16) - pct_w, { bold = true })
+        bar(bb, x + p, ry + S(23), w - 2 * p - pct_w, share_of(b.percent))
         local path = b.path
-        hit(t, bx, y, bw, h, function() if self.open_book then self.open_book(path) end end)
+        hit(t, x, ry, w, row_h, function() if self.open_book then self.open_book(path) end end)
+    end
+end
+
+--- The calendar: the day, and what's coming up.
+function Page:paintCalendar(bb, x, y, w, h, t)
+    card(bb, x, y, w, h)
+    local p = pad()
+    local ty = y + heading(bb, x, y, w, t.label, tostring(t.weekday):sub(1, 3) .. " " .. tostring(t.day) .. " " .. tostring(t.month):sub(1, 3))
+    local row_h = S(22)
+    if #t.lines == 0 then
+        words(bb, _("Nothing coming up"), face(13), x + p, ty, w - 2 * p, { color = SOFT })
+        return
+    end
+    for i = 1, math.min(#t.lines, math.max(1, math.floor((y + h - S(6) - ty) / row_h))) do
+        local ry = ty + (i - 1) * row_h
+        bb:paintCircle(x + p + S(4), ry + S(10), S(3), i == 1 and BLACK or EDGE)
+        words(bb, t.lines[i], face(13), x + p + S(14), ry, w - 2 * p - S(14), { bold = i == 1 })
+    end
+end
+
+--- The paper: the grey card. Its headline in the paper's own letters, how many stories.
+function Page:paintPaper(bb, x, y, w, h, t)
+    card(bb, x, y, w, h, FAINT)
+    local p = pad()
+    local ty = y + heading(bb, x, y, w, t.label, t.foot, nil)
+    para(bb, t.headline, face(15, true), x + p, ty, w - 2 * p, y + h - p - ty, { bold = true, bg = FAINT })
+end
+
+--- Notes: the latest, a line each (a tap opens one); ＋ at the top right writes a new one.
+function Page:paintNotes(bb, x, y, w, h, t)
+    t.hits = nil
+    card(bb, x, y, w, h)
+    local p = pad()
+    local write = t.actions and t.actions[1]
+    local plus = write and S(24) or 0
+    local count = t.foot and t.foot:match("%d+") or nil
+    local ty = y + heading(bb, x, y, w - plus - (plus > 0 and S(4) or 0), t.label, count)
+    if write then
+        local cx, cy = x + w - p - math.floor(plus / 2), y + p + math.floor(plus / 2) - S(3)
+        bb:paintCircle(cx, cy, math.floor(plus / 2), BLACK)
+        local arm, thick = S(6), math.max(2, S(2))
+        bb:paintRect(cx - arm, cy - math.floor(thick / 2), 2 * arm, thick, WHITE)
+        bb:paintRect(cx - math.floor(thick / 2), cy - arm, thick, 2 * arm, WHITE)
+        hit(t, x + w - p - plus - S(10), y, plus + p + S(10), plus + p + S(8), write.open)
+    end
+    local row_h = S(22)
+    if #t.notes == 0 then
+        words(bb, _("Your notes show up here."), face(13), x + p, ty, w - 2 * p, { color = SOFT })
+        return
+    end
+    for i = 1, math.min(#t.notes, math.max(1, math.floor((y + h - S(6) - ty) / row_h))) do
+        local ry = ty + (i - 1) * row_h
+        if i > 1 then bb:paintRect(x + p, ry - S(2), w - 2 * p, 1, TRACK) end
+        words(bb, t.notes[i].text, face(13), x + p, ry, w - 2 * p)
+        hit(t, x, ry, w, row_h, t.notes[i].open)
+    end
+end
+
+--- Discover: books of your BookOrbit library side by side, each a small cover with its name; a tap opens its page.
+function Page:paintDiscover(bb, x, y, w, h, t)
+    t.hits = nil
+    card(bb, x, y, w, h)
+    local p = pad()
+    local ty = y + heading(bb, x, y, w, t.label, nil)
+    local ch = y + h - p - ty
+    if ch < S(34) then
+        words(bb, t.title, face(13), x + p, ty - S(2), w - 2 * p)
+        return
+    end
+    local picks = t.picks or { { title = t.title, by = t.by, open = t.open } }
+    local cw = math.max(S(48), math.floor(ch * 0.68))
+    local gap = S(8)
+    local n = math.max(1, math.min(#picks, math.floor((w - 2 * p + gap) / (cw + gap))))
+    cw = math.min(math.floor((w - 2 * p - (n - 1) * gap) / n), math.floor(ch * 1.6))
+    local fills = { FAINT, WHITE, grey(0.16), WHITE }
+    for i = 1, n do
+        local cx = x + p + (i - 1) * (cw + gap)
+        local fill = fills[(i - 1) % #fills + 1]
+        bb:paintRect(cx, ty, cw, ch, fill)
+        bb:paintBorder(cx, ty, cw, ch, math.max(1, S(1)), EDGE)
+        bb:paintRect(cx + S(4), ty, math.max(1, S(1)), ch, EDGE) -- (its spine)
+        local used = para(bb, picks[i].title, face(12, true), cx + S(9), ty + S(5), cw - S(13), ch - S(10), { bold = true, bg = fill })
+        if picks[i].by and ch - used - S(12) >= S(15) then
+            words(bb, picks[i].by, face(10), cx + S(9), ty + ch - S(17), cw - S(13), { color = grey(0.7) })
+        end
+        hit(t, cx - math.floor(gap / 2), ty, cw + gap, ch, picks[i].open)
     end
 end
 
@@ -1094,17 +1051,6 @@ function Page:paintOne(bb, x, y, t)
     if not ok and not self.warned then
         self.warned = true
         Log.warn("home board: drawing", t.id, tostring(err))
-    end
-end
-
---- The desk's top: grey, with the grain of its wood down it.
-function Page:paintDesk(bb, x, y, w, h)
-    bb:paintRect(x, y, w, h, DESK)
-    local step = S(26)
-    local i = 0
-    for gx = x + S(9), x + w - 1, step do
-        i = i + 1
-        bb:paintRect(gx + (i % 3) * S(4), y, 1, h, GRAIN)
     end
 end
 
@@ -1124,7 +1070,11 @@ function Page:paintTo(bb, x, y)
             end)
         end
     end
-    self:paintDesk(bb, x, y, self.w, self.h)
+    bb:paintRect(x, y, self.w, self.h, WHITE)
+    if self.places.greet then
+        local g = self.places.greet
+        self:paintGreeting(bb, x + g.x, y + g.y, g.w, g.h)
+    end
     if self.house_bits then
         local hp = self.places.house
         self.house_bits.dimen = hp and Geom:new{ x = x + hp.x, y = y + hp.y, w = hp.w, h = hp.h } or nil
@@ -1137,23 +1087,22 @@ function Page:paintTo(bb, x, y)
             if tg then
                 tg._focus_rect = { x = x + pl.x, y = y + pl.y, w = pl.w, h = pl.h }
                 if self.menu and self.menu._zen_home_focus_id == tg.id then
-                    -- (the thing the 5-way is on: a heavy line round its place, white inside it so it shows on the desk)
-                    local fw = math.max(3, S(4))
-                    local o = S(4)
-                    bb:paintBorder(x + pl.x - o, y + pl.y - o, pl.w + 2 * o, pl.h + 2 * o, fw, BLACK, S(6))
-                    bb:paintBorder(x + pl.x - o + fw, y + pl.y - o + fw, pl.w + 2 * (o - fw), pl.h + 2 * (o - fw), math.max(1, S(1)), WHITE, S(4))
+                    -- (the card the 5-way is on: a heavy line round it, white inside that so it shows on the book's black card)
+                    local fw = math.max(3, S(3))
+                    bb:paintBorder(x + pl.x - fw, y + pl.y - fw, pl.w + 2 * fw, pl.h + 2 * fw, fw, BLACK, radius() + fw)
+                    bb:paintBorder(x + pl.x, y + pl.y, pl.w, pl.h, math.max(1, S(1)), WHITE, radius())
                 end
-                self:badge(bb, x + pl.x - S(7), y + pl.y - S(7), t) -- (on the desk at the thing's corner, not over its words)
+                self:badge(bb, x + pl.x - S(5), y + pl.y - S(5), t) -- (at the card's corner, not over its words)
             end
         end
     end
 end
 
---- The house again (its refresher: a new answer from Home Assistant): the desk under it, then the thermostat.
+--- The house again (its refresher: a new answer from Home Assistant): its tile drawn over.
 function Page:paintHouseBits(bb)
     if not (self.dimen and self.house_bits and self.house_bits.dimen) then return end
     local d = self.house_bits.dimen
-    bb:paintRect(d.x, d.y, d.w, d.h, DESK)
+    bb:paintRect(d.x, d.y, d.w, d.h, WHITE)
     for _i, t in ipairs(self.things) do
         if t.id == "house" then self:paintOne(bb, self.dimen.x, self.dimen.y, t) end
     end
@@ -1165,7 +1114,7 @@ local function open_thing(t, what)
     if not ok then Log.warn("home board: opening", what or t.id, tostring(err)) end
 end
 
---- A tap: what's under it opens (a thing's own part first: the pencil, a book on the edge).
+--- A tap: what's under it opens (a card's own part first: a book of the list, a note, ＋).
 function Page:onTapBoard(_arg, ges)
     local pos = ges and ges.pos
     if not (pos and self.dimen and self.dimen:contains(pos)) then return false end

@@ -40,34 +40,34 @@ Grimmory needs your user to be allowed to see statistics (Grimmory → user sett
 
 ## Home as a widget board
 
-Home can be a desk with your day laid out on it, in place of the shelves. It's one of Home's views: on the Home tab open the quick panel → **View** → **Widget board** (it's listed after Bookshelf, and only on the Home tab). Choosing Bookshelf, a list or Tiles there gives Home its shelves back.
+Home can show your day as cards, in place of the shelves, laid out like the Home of BookOrbit's own KOReader plugin. It's one of Home's views: on the Home tab open the quick panel → **View** → **Widget board** (it's listed after Bookshelf, and only on the Home tab). Choosing Bookshelf, a list or Tiles there gives Home its shelves back.
 
-Each thing on the desk says one thing and opens what it is:
+Under a greeting and the day, each card says one thing and opens what it is:
 
-| On the desk | What it shows | A tap opens |
+| Card | What it shows | A tap opens |
 |---|---|---|
-| **An open book** | the book you're reading: its cover or name, and how far through | the book |
-| **A tear-off calendar** | today, with a dot for each thing coming up (up to three) | the calendar |
-| **The folded paper** | the daily paper's headline | the paper |
-| **A sticky note and a pencil** | your latest note, and how many notes there are | Notes; the pencil starts a new note |
-| **A thermostat** | the house's temperature; under it Heating, Cooling, or what's unlocked or open | the House page |
-| **A recipe tin** | how many recipes are in your box | Recipes |
-| **A game board and a die** | how many games are in play | the game board |
-| **A parcel** (Discover) | a book from your BookOrbit library, another each day | that book's page |
-| **A candle** | your reading streak, in days (lit while you have one) | the reading stats |
-| **A wall chart** | this week: a bar for each day so far, and the week's reading time | the reading stats |
-| **A jar** | the year's goal: books finished out of the goal | the reading stats |
-| **Books along the front edge** | the books you read lately, each with how far through | that book |
+| **Continue reading** (the black card) | the book you're reading: its cover, name, how far through, and **Resume** | the book |
+| **Streak** | your reading streak in days, with a dot for each of the last seven | the reading stats |
+| **This week** | the week's reading time, with a bar for each day so far | the reading stats |
+| **Goal** | the year's goal: books finished out of the goal | the reading stats |
+| **House** | the house's temperature, and Heating, Cooling, or what's unlocked or open | the House page |
+| **Also reading** | the books you read lately, each with how far through | that book; elsewhere on the card, Downloads |
+| **Calendar** | the day, and the next things coming up (up to three) | the calendar |
+| **Daily paper** (the grey card) | the paper's headline and how many stories | the paper |
+| **Notes** | your latest notes, a line each, and how many there are | that note; **＋** starts a new one; elsewhere, Notes |
+| **Discover** | books from your BookOrbit library side by side, another first each day | that book's page |
+| **Recipes** | how many recipes are in your box | Recipes |
+| **Games** | how many games are in play | the game board |
 
-A thing for something you haven't set up isn't there, and the rest take its room. The streak and the week need a book server (BookOrbit or Grimmory); the goal and Discover are BookOrbit's. The house is asked again every two minutes while the board is shown and Wi‑Fi is already on; nothing else is fetched for the board.
+The book has up to four small tiles beside it; the wide cards go two to a row; any more small tiles sit in a row at the foot. A card for something you haven't set up isn't there, and the rest take its room. The streak and the week need a book server (BookOrbit or Grimmory); the goal and Discover are BookOrbit's. The house is asked again every two minutes while the board is shown and Wi‑Fi is already on; nothing else is fetched for the board.
 
-**Pages in place of tabs.** While Home is the widget board, the tab bar is a slim strip of pages: Home, Downloads, Catalog and your other tabs by name, the one you're on marked, with an arrow at each end to the page before and the page after. Tap a name or an arrow; on keys, Z X C V B go to the first five pages as before.
+**Pages in place of tabs.** While Home is the widget board, the tab bar is pages: in the middle a dot for each page (the one you're on filled) and that page's name, with an arrow each side. Tap anywhere left of the dots for the page before, anywhere right of the name for the page after, or a dot for its page; on keys, Z X C V B go to the first five pages as before.
 
-**Hold the board** to choose what's on it: **On the board** lists everything this Kindle's desk can show, with ✓ on what's there. Tap one to take it off or put it back, then **Done**. With everything on, things are small on a 6-inch screen; take off what you don't use.
+**Hold the board** to choose what's on it: **On the board** lists every card this Kindle's board can show, with ✓ on what's there. Tap one to take it off or put it back, then **Done**. With everything on, cards are small on a 6-inch screen; take off what you don't use.
 
-Tap a thing to open it; on keys, move to it with the 5-way and press, or use its letter.
+Tap a card to open it; on keys, move to it with the 5-way and press, or use its letter.
 
-The widget board took the place of the **Desk** view. If your Home was a desk, it's the widget board now, with the same things on it.
+The widget board took the place of the **Desk** view. If your Home was a desk, it's the widget board now.
 
 ## The daily paper on Home
 
