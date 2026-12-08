@@ -242,6 +242,10 @@ sec "a narrated EPUB's audio moved out of it (gzreader_slimepub.lua, as its own 
 (cd "$T" && luajit slim_epub_test.lua "$REPO/plugins/gzreader.koplugin" "$WORK/slimepub") 2>&1 | grep -E "FAIL|passed"
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail
 
+sec "Reading Wrapped from the book server (every device's year, merged with this Kindle's)"
+(cd "$T" && luajit wrapped_server_test.lua "$REPO/plugins/zenos.koplugin" "$REPO/plugins/gzreader.koplugin") 2>&1 | grep -E "FAIL|passed"
+[ "${PIPESTATUS[0]}" -eq 0 ] || fail
+
 sec "the shelves' look"
 (cd "$T" && luajit shelf_look_test.lua "$REPO" "$KOBASE") 2>&1 | grep -E "FAIL|passed"
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail
@@ -297,6 +301,9 @@ sec "the updater checks GitHub's certificate (real TLS servers, test certificate
 sec "the package leaves out ZenOS files GZreader never loads"
 (cd "$T" && python3 package_trim_test.py) 2>&1 | grep -E "FAIL|passed"
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail
+
+sec "the story guide's letter table (tools/gzreader/make_guide_fold.py)"
+python3 -I "$REPO/tools/gzreader/make_guide_fold.py" --check || fail
 
 sec "release notes from the changelog"
 timeout 60 python3 "$T/release_notes_test.py" 2>&1 | grep -E "FAIL|passed"
