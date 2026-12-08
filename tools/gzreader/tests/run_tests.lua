@@ -16475,7 +16475,7 @@ print("Calendar tab")
             end
             local mt = music_of({ store = {} })
             mt.actions.next(); mt.actions.prev(); mt.actions.prev(); mt.actions.toggle(); mt.open()
-            check(mt.title == "Kids" and mt.by == "Kyle Dixon" and mt.playing == true and stepped == -1 and toggled == 1 and again == 3 and opened == 1,
+            check(mt.title == "Kids" and mt.by == "Kyle Dixon" and mt.playing == true and stepped == -1 and toggled == 1 and again == 4 and opened == 1,
                 "music playing: its card says what and who by; previous, play / pause and next work from the card (which is drawn again); a tap opens the player")
             Mm.current = nil
             local idle = music_of({ store = { plex = { token = "x" } } })
