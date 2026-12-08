@@ -816,6 +816,7 @@ function Narration.toggle(ui)
     local cur = Narration.current
     if cur and cur.playing and cur.ui == ui then
         cur:stop("stopped by you")
+        pcall(function() require("gzreader_readsleep").stoppedByYou() end) -- (its sleep timer goes with it)
         return false
     end
     local ok, why, fmt = Narration.play(ui)

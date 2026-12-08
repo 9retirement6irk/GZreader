@@ -1246,7 +1246,12 @@ function Reader:stop()
 end
 
 function Reader:toggle()
-    if self.active then self:stop() else self:start() end
+    if self.active then
+        self:stop()
+        pcall(function() require("gzreader_readsleep").stoppedByYou() end) -- (its sleep timer goes with it)
+    else
+        self:start()
+    end
 end
 
 --- A page turned by the reader (not by us): continue from the new page.
