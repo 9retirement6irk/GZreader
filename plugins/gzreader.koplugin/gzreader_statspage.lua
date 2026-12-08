@@ -13,7 +13,9 @@ The charts are GZreader's own drawings from the numbers (Page.sections decides
 what is shown; the painters below draw it): grey on grey screens, in colour on
 colour ones. Nothing here is taken from BookOrbit's or Grimmory's programs.
 
-A tap or any key closes it. Signed in to BookOrbit with its API key, the page has two tabs at
+A tap or any key closes it. "Reading Wrapped: your year ›" at the bottom (a tap on it, or Down)
+opens ZenOS's Reading Wrapped, counted from the same server (gzreader_wrapsrv.lua).
+Signed in to BookOrbit with its API key, the page has two tabs at
 the top: You (this page) and Friends (gzreader_friendsscreen.lua: friends who share their
 reading on BookOrbit); a tap on Friends, or Right, goes there.
 ]]
@@ -207,11 +209,27 @@ function Page.sections(stats)
     return out
 end
 
+--- The line that opens Reading Wrapped (Page.wrapped: how).
+function Page.wrappedLine(year)
+    return T(_("Reading Wrapped: your %1 ›"), year or os.date("%Y"))
+end
+
+--- Reading Wrapped, for the year so far (ZenOS's, with the server's numbers: gzreader_wrapsrv.lua).
+function Page.wrapped()
+    local ok, Wrapped = pcall(require, "common/reading_wrapped")
+    if ok and Wrapped and Wrapped.show then
+        Wrapped.show()
+        return true
+    end
+    require("gzreader_log").warn("reading stats page: Reading Wrapped isn't here:", tostring(Wrapped))
+    return false
+end
+
 --- The line under the page: where the numbers are from and how old.
 function Page.footer(stats, now)
     stats = type(stats) == "table" and stats or {}
     local name = stats.name or "Grimmory"
-    local how = require("device"):isTouchDevice() and _("Tap to close.") or _("Press any key to close.")
+    local how = require("device"):isTouchDevice() and _("Tap to close.") or _("Down: Reading Wrapped. Any other key closes.")
     if not stats.at or stats.at <= 0 then
         return T(_("Nothing from %1 yet: the numbers come when Wi-Fi is on."), name) .. " " .. how
     end
@@ -409,7 +427,16 @@ function Page.show(plugin, stats)
     local title = TextWidget:new{ text = T(_("Reading stats · %1"), stats.name or "Grimmory"), face = Font:getFace("tfont", 22), bold = true, max_width = W }
     local span = Screen:scaleBySize(10)
     local group = VerticalGroup:new{ align = "left", title, VerticalSpan:new{ width = span } }
-    local room = sh - pad * 2 - title:getSize().h - span - footer:getSize().h - span
+    -- the way to Reading Wrapped, above the footer
+    local year_now
+    pcall(function() year_now = require("common/db_stats").readingYear() end)
+    local wrapped_text = TextWidget:new{ text = Page.wrappedLine(year_now), face = head, bold = true, max_width = W }
+    local wrapped_at
+    local wrapped_row = Canvas:new{ w = W, h = wrapped_text:getSize().h + Screen:scaleBySize(8), draw = function(bb, x, y, w, h)
+        wrapped_text:paintTo(bb, x + math.floor((w - wrapped_text:getSize().w) / 2), y + Screen:scaleBySize(4))
+        wrapped_at = { x = x, y = y, w = w, h = h }
+    end }
+    local room = sh - pad * 2 - title:getSize().h - span - footer:getSize().h - span - wrapped_row.h - span
     -- the tabs: You and Friends (signed in to BookOrbit with its API key)
     local tabs_at
     local friends = require("gzreader_friends").available(plugin)
@@ -452,6 +479,8 @@ function Page.show(plugin, stats)
         end
     end
     if room > 0 then group[#group + 1] = VerticalSpan:new{ width = room } end
+    group[#group + 1] = wrapped_row
+    group[#group + 1] = VerticalSpan:new{ width = span }
     group[#group + 1] = footer
 
     local StatsPage = InputContainer:extend{ name = "reading stats page", modal = true }
@@ -464,6 +493,14 @@ function Page.show(plugin, stats)
         UIManager:close(page)
         return true
     end
+    local function toWrapped()
+        UIManager:close(page)
+        Page.wrapped()
+        return true
+    end
+    page.toWrapped = toWrapped
+    --- Where the Reading Wrapped line is on the screen (nil: not drawn yet).
+    function page.wrappedLine() return wrapped_at end
     local function toFriends()
         page.switching = true
         UIManager:close(page)
@@ -475,9 +512,14 @@ function Page.show(plugin, stats)
     function page.friendsTab() return tabs_at end
     function page:onAnyKeyPressed(_args, key)
         if friends and key and (key.key == "Right") then return toFriends() end
+        if key and key.key == "Down" then return toWrapped() end
         return close()
     end
     function page:onTapClose(_args, ges)
+        local r = wrapped_at
+        if r and ges and ges.pos and ges.pos.x >= r.x and ges.pos.x < r.x + r.w and ges.pos.y >= r.y and ges.pos.y < r.y + r.h then
+            return toWrapped()
+        end
         local t = tabs_at
         if friends and t and ges and ges.pos and ges.pos.x >= t.x and ges.pos.x < t.x + t.w and ges.pos.y >= t.y and ges.pos.y < t.y + t.h then
             return toFriends()
@@ -487,6 +529,7 @@ function Page.show(plugin, stats)
     function page:onShow() UIManager:setDirty(self, function() return "full", self.dimen end) end
     function page:onCloseWidget()
         UIManager:setDirty(nil, "full")
+        wrapped_text:free()
         -- (looks at friends' reading live only while these pages are open)
         if not self.switching then pcall(function() require("gzreader_friends").forget() end) end
     end

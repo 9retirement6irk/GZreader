@@ -13,6 +13,7 @@ Both give you the Catalog, downloads, an auto-download shelf, your place, highli
 | Request books it doesn't have | no | yes |
 | Upload books from the Kindle to it | no | yes (to its Library Dock) |
 | Friends' reading stats | no | yes |
+| Story guide of a book (who's who, up to your page) | no | yes |
 | Kindles without Wi‑Fi (the sync page) | yes | not yet |
 
 Grimmory has its own pages: [Library and Catalog](Grimmory-Library) and [Grimmory sync](Grimmory-Sync).
@@ -39,7 +40,7 @@ Switching from Grimmory? The books you already have stay, and GZreader matches t
 | Access | **Read and write** |
 | Libraries | **All my libraries** |
 | Administrator access | off |
-| Extra permissions | **KOReader sync** (to sign in with the key alone), **Request books** (for requests), **Library Dock** (to upload books), **View user activity** (for friends' reading). Leave the rest off. |
+| Extra permissions | **KOReader sync** (to sign in with the key alone), **Request books** (for requests), **Library Dock** (to upload books), **View user activity** (for friends' reading), **Build story guides** (for [story guides](#story-guide)). Leave the rest off. |
 
 The key is kept on the device and never shown again. When it expires, make a new one and enter it.
 
@@ -80,6 +81,21 @@ For this, set BookOrbit's **Read-aloud EPUB delivery** (Settings → Devices →
 ## Book requests
 
 Ask for a book or audiobook your BookOrbit doesn't have: Catalog → **Requests** → **Request a book…**. Type the title, choose Book or Audiobook, and follow it on the order desk until it arrives. Tap a request for its details, or to cancel it.
+
+## Story guide
+
+In a book from BookOrbit that has a story guide, the quick panel has **Story guide**: BookOrbit's guide to the book, shown only up to your page:
+- the people, places, groups, events and terms, each with what's known about them so far;
+- how they're tied to each other;
+- a summary of each chapter you've read.
+
+The guide never names anyone before the book does. Someone who turns out to be someone else (a nickname, a disguise) stays separate until the book says so.
+
+- **Which books:** books that have a guide in BookOrbit, built there or imported (BookOrbit → the book → Story guide). The tile shows only for those, and only while GZreader is signed in to BookOrbit with an API key. Without a guide there's no Story guide tile.
+- **What it needs:** your BookOrbit account and the API key both need the **Build story guides** permission; an admin gives it to the account, and you tick it on the key ([The API key: what to tick](#the-api-key-what-to-tick)).
+- **When it downloads:** when you open the book with Wi-Fi on, at most once a day. If BookOrbit has a newer guide, the new one is downloaded. If the guide was deleted in BookOrbit, it's removed here too. It's kept with the book, so it works offline.
+- **What's sent:** nothing about your reading. GZreader finds your place in the guide on the Kindle.
+- Corrections people made to the guide in BookOrbit are applied.
 
 ## Friends' reading
 
