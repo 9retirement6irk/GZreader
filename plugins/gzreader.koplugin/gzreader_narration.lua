@@ -72,7 +72,14 @@ local function attrs(tag)
     return a
 end
 
+-- One attribute of a tag (`name` as a pattern): much quicker than all of them
+-- (attrs) for a book's thousands of sentences.
+local function tagAttr(tag, name)
+    return tag:match("[%s\"']" .. name .. '%s*=%s*"([^"]*)"') or tag:match("[%s\"']" .. name .. "%s*=%s*'([^']*)'")
+end
+
 local function unescape(s)
+    if not s:find("&", 1, true) then return s end
     return (s:gsub("&amp;", "&"):gsub("&apos;", "'"):gsub("&quot;", '"'):gsub("&lt;", "<"):gsub("&gt;", ">"))
 end
 
@@ -128,17 +135,27 @@ end
 --- (path), b, e (ms) }. Nested <seq>s are read through.
 function Narration.parseSmil(xml, smil_path)
     local pars = {}
+    -- (a chapter's sentences name the same two files: each worked out once)
+    local resolved = {}
+    local function resolve(src)
+        local file = src:match("^[^#]*")
+        local r = resolved[file]
+        if not r then
+            r = Narration.resolve(smil_path, unescape(file))
+            resolved[file] = r
+        end
+        return r
+    end
     for par in (xml or ""):gmatch("<[%w:]*par[%s>].-</[%w:]*par>") do
         local text = par:match("<[%w:]*text%s[^>]*>")
         local audio = par:match("<[%w:]*audio%s[^>]*>")
-        local ta, aa = text and attrs(text), audio and attrs(audio)
-        if ta and aa and ta.src and aa.src then
-            local id = ta.src:match("#(.+)$")
-            local b = Narration.clock(aa.clipBegin or aa["clip-begin"] or "0") or 0
-            local e = Narration.clock(aa.clipEnd or aa["clip-end"] or "")
+        local tsrc, asrc = text and tagAttr(text, "src"), audio and tagAttr(audio, "src")
+        if tsrc and asrc then
+            local id = tsrc:match("#(.+)$")
+            local b = Narration.clock(tagAttr(audio, "clipBegin") or tagAttr(audio, "clip%-begin") or "0") or 0
+            local e = Narration.clock(tagAttr(audio, "clipEnd") or tagAttr(audio, "clip%-end") or "")
             if id then
-                pars[#pars + 1] = { file = Narration.resolve(smil_path, unescape(ta.src)), id = unescape(id),
-                    audio = Narration.resolve(smil_path, unescape(aa.src)), b = b, e = e }
+                pars[#pars + 1] = { file = resolve(tsrc), id = unescape(id), audio = resolve(asrc), b = b, e = e }
             end
         end
     end
@@ -156,13 +173,15 @@ end
 function Narration.build(spine, smils)
     local pars, duration = {}, {}
     local seen = {}
+    local by_href = {}
+    for _m, t in ipairs(spine) do if by_href[t.href] == nil then by_href[t.href] = t.index end end
     for _i, s in ipairs(spine) do
         if s.smil and smils[s.smil] and not seen[s.smil] then
             seen[s.smil] = true
             for _k, p in ipairs(smils[s.smil]) do
                 -- (the spine item the sentence is in: usually this one)
-                local index = s.index
-                for _m, t in ipairs(spine) do if t.href == p.file then index = t.index; break end end
+                local index = by_href[p.file]
+                if index == nil then index = s.index end
                 p.index = index
                 pars[#pars + 1] = p
                 if p.e then duration[p.audio] = math.max(duration[p.audio] or 0, p.e) end
@@ -197,11 +216,115 @@ end
 
 local function Archiver() return require("ffi/archiver") end
 
+local function cacheDirOf(path)
+    local dir = Narration.CACHE_DIR or (require("datastorage"):getDataDir() .. "/cache/gz-narration")
+    return dir, dir .. "/" .. require("ffi/sha2").md5(path)
+end
+
+--- A book's sentences kept on the Kindle once read (sentences.json in the
+--- book's folder of the narration cache), so opening it again doesn't read
+--- them out of the book again: 5,560 sentences took a Kindle 3 half a minute,
+--- its screen frozen, at every open. Kept small: each file's and audio's name
+--- once, a sentence as { file, id, audio, begin, end, index }.
+Narration.KEPT = "sentences.json"
+Narration.KEPT_VERSION = 1
+
+local function bookKey(path)
+    local a = require("libs/libkoreader-lfs").attributes(path)
+    return a and (tostring(a.size) .. "|" .. tostring(a.modification)) or nil
+end
+
+--- `book` as what's kept (a plain table for JSON). Pure.
+function Narration.pack(book, key)
+    local names, list = {}, {}
+    local function n(name)
+        if not names[name] then
+            list[#list + 1] = name
+            names[name] = #list
+        end
+        return names[name]
+    end
+    local pars = {}
+    for i, p in ipairs(book.pars) do pars[i] = { n(p.file), p.id, n(p.audio), p.b, p.e, p.index } end
+    local spine = {}
+    for i, sp in ipairs(book.spine or {}) do spine[i] = { sp.href, sp.smil or false, sp.index, sp.title or false } end
+    local duration = {}
+    for audio, ms in pairs(book.duration or {}) do duration[#duration + 1] = { n(audio), ms } end
+    return { v = Narration.KEPT_VERSION, key = key, names = list, pars = pars, spine = spine, nav = book.spine and book.spine.nav or false,
+        duration = duration }
+end
+
+--- The book from what was kept; nil when it's another version's, another
+--- file's (`key`), or not whole. Pure.
+function Narration.unpack(kept, key)
+    if type(kept) ~= "table" or kept.v ~= Narration.KEPT_VERSION or kept.key ~= key or type(kept.pars) ~= "table"
+            or type(kept.names) ~= "table" or #kept.pars == 0 then
+        return nil
+    end
+    local names = kept.names
+    local pars = {}
+    for i, p in ipairs(kept.pars) do
+        local file, audio = names[p[1]], names[p[3]]
+        if not (file and audio and type(p[2]) == "string" and tonumber(p[4]) and tonumber(p[5])) then return nil end
+        pars[i] = { file = file, id = p[2], audio = audio, b = p[4], e = p[5], index = p[6] }
+    end
+    local spine = {}
+    for i, sp in ipairs(type(kept.spine) == "table" and kept.spine or {}) do
+        spine[i] = { href = sp[1], smil = sp[2] or nil, index = sp[3], title = sp[4] or nil }
+    end
+    spine.nav = kept.nav or nil
+    local duration = {}
+    for _i, d in ipairs(type(kept.duration) == "table" and kept.duration or {}) do
+        if names[d[1]] then duration[names[d[1]]] = d[2] end
+    end
+    return { pars = pars, duration = duration, spine = spine }
+end
+
+local function readKept(path)
+    local key = bookKey(path)
+    if not key then return nil end
+    local book_dir = select(2, cacheDirOf(path))
+    local f = io.open(book_dir .. "/" .. Narration.KEPT, "rb")
+    if not f then return nil, key end
+    local raw = f:read("*a")
+    f:close()
+    local ok, kept = pcall(require("gzreader_json").decode, raw)
+    local book = ok and Narration.unpack(kept, key) or nil
+    if book then book.path = path end
+    return book, key
+end
+
+local function writeKept(book, key)
+    if not key then return end
+    local lfs = require("libs/libkoreader-lfs")
+    local dir, book_dir = cacheDirOf(book.path)
+    lfs.mkdir(dir)
+    lfs.mkdir(book_dir)
+    local ok, raw = pcall(require("gzreader_json").encode, Narration.pack(book, key))
+    if not ok or type(raw) ~= "string" then return end
+    local tmp = book_dir .. "/" .. Narration.KEPT .. ".part"
+    local f = io.open(tmp, "wb")
+    if not f then return end
+    f:write(raw)
+    f:close()
+    os.rename(tmp, book_dir .. "/" .. Narration.KEPT)
+end
+
 --- The narration of the EPUB at `path`: { pars, duration, path }, or nil.
 function Narration.load(path)
     if type(path) ~= "string" or not path:lower():match("%.epub$") then return nil end
     local cached = Narration.books[path]
     if cached ~= nil then return cached or nil end
+    -- (read out of this book before: its sentences as kept then)
+    local started = os.clock()
+    local okk, kept, key = pcall(readKept, path)
+    if okk and kept then
+        Narration.books[path] = kept
+        Log.info("narration: the book has", #kept.pars, "narrated sentences (kept from before, read in",
+            string.format("%.1f s)", os.clock() - started))
+        return kept
+    end
+    key = okk and key or nil
     local ok, book = pcall(function()
         local r = Archiver().Reader:new()
         if not r:open(path) then return nil end
@@ -228,7 +351,10 @@ function Narration.load(path)
     if not ok then Log.warn("narration: the book couldn't be read:", tostring(book)) end
     book = ok and book or nil
     Narration.books[path] = book or false
-    if book then Log.info("narration: the book has", #book.pars, "narrated sentences") end
+    if book then
+        Log.info("narration: the book has", #book.pars, "narrated sentences (read out of the book in", string.format("%.1f s CPU)", os.clock() - started))
+        pcall(writeKept, book, key)
+    end
     return book
 end
 
@@ -362,7 +488,8 @@ function Narration.forgetCopy(path)
     local dir = bookDir(path)
     if lfs.attributes(dir, "mode") ~= "directory" then return false end
     for file in lfs.dir(dir) do
-        if file ~= "." and file ~= ".." then os.remove(dir .. "/" .. file) end
+        -- (its sentences stay: they're the book's, not the audio's)
+        if file ~= "." and file ~= ".." and file ~= Narration.KEPT then os.remove(dir .. "/" .. file) end
     end
     lfs.rmdir(dir)
     return true
