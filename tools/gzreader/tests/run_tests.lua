@@ -16720,7 +16720,7 @@ print("Calendar tab")
             local parts = HB.partsOf(cards)
             local labels = {}
             for i, part in ipairs(parts) do labels[i] = part.label end
-            check(table.concat(labels, "|") == "The book you're reading|Daily paper|Notes|Read lately", "On the board lists the things this Kindle's desk has (" .. table.concat(labels, "|") .. ")")
+            check(table.concat(labels, "|") == "The book you're reading|Daily paper|Notes|Also reading", "On the board lists the cards this Kindle's board has (" .. table.concat(labels, "|") .. ")")
             local every = {}
             for i, part in ipairs(HB.PARTS) do every[i] = part.id end
             check(table.concat(every, " ") == "book calendar paper notes house recipes games discover streak week goal books", "…of these twelve, in the desk's order")
