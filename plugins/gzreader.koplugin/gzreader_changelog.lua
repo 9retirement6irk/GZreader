@@ -9,6 +9,7 @@ return {
     {
         version = "next",
         changes = {
+            { short = "Music: the queue is under the player, and outside the Bookshelf view the library is a wall of covers", text = "The music player has two tabs. Now playing shows the CD player with the track, Shuffle, Repeat and the volume beside it, and the queue under it (tap a track to play it); the Queue tab is gone. In the Bookshelf view the Library is as before. In every other view the Music tab opens on the Library as covers: what's on this Kindle first, albums and playlists as a wall, and what plays on a black bar along the foot with previous, play / pause and next (tap it for Now playing). This uses a big screen's room; a Kindle 3 gets the same pages, smaller." },
             { short = "Music and audiobooks on touch Kindles: the play bar and the time redraw cleanly as they play", text = "On touch Kindles (a Paperwhite, a Scribe) the music player's play bar could keep a piece of the old knob at its start, and the CD player's display could stay at 0:00, as the time moved on. The bar, the time and the display are now redrawn the clean way there (the audiobook player's too). A Kindle with keys keeps its quicker redraw." },
         },
     },
