@@ -704,26 +704,26 @@ function CDScreen:refreshTime()
     local v = live and self:liveView(p)
     local region = live and live.spot.dimen
     if not (v and region and region.x and v.key == live.key) then
-        self:build(); UIManager:setDirty(self, "fast") -- (build schedules the next one)
+        self:build(); UIManager:setDirty(self, require("gzreader_touch").liveRefresh()) -- (build schedules the next one)
         return
     end
     if v.text ~= live.text then
         local row = live.make(v)
         local was, now_size = live.spot[1]:getSize(), row:getSize()
         if was.w ~= now_size.w or was.h ~= now_size.h then
-            self:build(); UIManager:setDirty(self, "fast")
+            self:build(); UIManager:setDirty(self, require("gzreader_touch").liveRefresh())
             return
         end
         live.spot[1] = row
         live.text = v.text
-        UIManager:setDirty(self, "fast", region)
+        UIManager:setDirty(self, require("gzreader_touch").liveRefresh(), region)
         local deck = live.deck
         if deck then
             deck.state.time = v.text
             local d = deck.dimen
             if d and d.x then
                 local lx, ly, lw, lh = require("gzreader_deck").CD.display(d.x, d.y, deck.w)
-                UIManager:setDirty(self, "fast", Geom:new{ x = lx, y = ly, w = lw, h = lh })
+                UIManager:setDirty(self, require("gzreader_touch").liveRefresh(), Geom:new{ x = lx, y = ly, w = lw, h = lh })
             end
         end
         if not live.logged then
@@ -842,7 +842,7 @@ function CDScreen:queueSeek(delta)
     -- (the time shown moves at once)
     if not self.closed then
         self:build()
-        UIManager:setDirty(self, "fast")
+        UIManager:setDirty(self, require("gzreader_touch").liveRefresh())
     end
     return true
 end
@@ -885,7 +885,7 @@ end
 function CDScreen:refreshVolume()
     if self.closed then return end
     self:build()
-    UIManager:setDirty(self, "fast")
+    UIManager:setDirty(self, require("gzreader_touch").liveRefresh())
 end
 
 function CDScreen:onHome()
