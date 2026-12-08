@@ -66,10 +66,32 @@ CDScreen.VOLUME_MAX = 15
 
 --- The tabs: what each shows, its key, its name.
 CDScreen.TABS = {
-    { mode = "now", key = "Z", label = _("Now playing") },
-    { mode = "queue", key = "X", label = _("Queue") },
+    { mode = "now", key = "Z", label = _("Now playing") }, -- (with the queue under the player: it was a tab of its own)
     { mode = "library", key = "C", label = _("Library") },
 }
+
+--- Which library the player has: "A" in the Bookshelf view (the lists on the back of a CD case, what
+--- plays on a strip over them), "B" in every other view (albums and playlists as a wall of covers,
+--- what plays on a black bar along the foot). Now playing is the same in both.
+function CDScreen.look()
+    local ok, on = pcall(function() return require("common/gz_view").isBookshelf() end)
+    return (ok and on == true) and "A" or "B"
+end
+
+--- How many covers across and down fit a wall `w` x `h` (pure): 3 across on a narrow screen, 4 on a
+--- wider one (`wide_from`), or one more across when that shows more covers (smaller ones, another row);
+--- as many rows as fit (one at least); → cols, rows, the cover's side.
+function CDScreen.wallFor(w, h, gap, caption, wide_from)
+    local function fit(cols)
+        local side = math.floor((w - (cols - 1) * gap) / cols)
+        return math.max(1, math.floor((h + gap) / (side + caption + gap))), side
+    end
+    local cols = w >= wide_from and 4 or 3
+    local rows, side = fit(cols)
+    local rows2, side2 = fit(cols + 1)
+    if (cols + 1) * rows2 > cols * rows then return cols + 1, rows2, side2 end
+    return cols, rows, side
+end
 
 --- How many rows of `row` (+ a gap of `gap`) fit in `h` (at least 3).
 function CDScreen.rowsFor(h, row, gap)
@@ -164,7 +186,7 @@ end
 
 --- Show tab `mode` ("now", "queue", "library").
 function CDScreen:setMode(mode)
-    self.mode = mode
+    self.mode = mode == "library" and "library" or "now" -- (the queue is under Now playing)
     self.picked = nil
     if mode == "library" then self:ensureLibrary() end
     self:refresh()
@@ -307,11 +329,9 @@ function CDScreen:topRow(inner)
         self:key{ w = close_w, h = h, label = keys and (up and _("Home") or _("Back")) or "\u{00D7}", font_size = keys and 15 or 26,
             callback = function() self:onClose(true) end },
     }
-    local w = math.floor((inner - close_w - 3 * gap) / 3)
-    local p = self:player()
+    local w = math.floor((inner - close_w - #CDScreen.TABS * gap) / #CDScreen.TABS)
     for _i, t in ipairs(CDScreen.TABS) do
         local label = t.label
-        if t.mode == "queue" and p and #p.order > 0 then label = T("%1 · %2", label, #p.order) end
         row[#row + 1] = HorizontalSpan:new{ width = gap }
         row[#row + 1] = self:key{ w = w, h = h, label = label, letter = t.key, down = self.mode == t.mode, font_size = 16,
             callback = function() self:setMode(t.mode) end }
@@ -415,124 +435,98 @@ end
 --- Now playing: the CD player, the track, the strip, the keys.
 function CDScreen:nowBody(inner, avail, p)
     local SZ = CDScreen.SIZE
-    local below = VerticalGroup:new{ align = "center" }
-    local function add(w) if w then below[#below + 1] = w end end
-    local function gap(px) add(VerticalSpan:new{ width = S(px) }) end
-    local t = p and p:track() or {}
-    local dur = tonumber(t.duration) or 0
-    local live = p and self:liveView(p)
-    if not p then
-        add(text(_("Nothing playing."), 22, true, inner))
-        gap(6)
-        add(text(_("Choose an album or a playlist in the Library."), 16, false, inner))
-    else
-        add(text(t.title or "?", 24, true, inner))
-        add(text(((t.artist or p.c.artist) and ((t.artist or p.c.artist) .. " — ") or "") .. (p.c.title or ""), 16, false, inner))
-        gap(10)
-        local tw = S(52)
-        -- the time, the strip, the length (every 30 s only they are drawn again, refreshTime)
-        local function seekRow(v)
-            return HorizontalGroup:new{ align = "center",
-                CenterContainer:new{ dimen = Geom:new{ w = tw, h = S(SZ.seek) },
-                    text(v.text, 15) },
-                HorizontalSpan:new{ width = S(8) },
-                SeekBar:new{ w = inner - 2 * tw - 2 * S(8), h = S(SZ.seek), frac = dur > 0 and v.pos / dur or 0, screen = self },
-                HorizontalSpan:new{ width = S(8) },
-                CenterContainer:new{ dimen = Geom:new{ w = tw, h = S(SZ.seek) }, text(fmtTime(dur), 15) },
-            }
-        end
-        local spot = Spot:new{ seekRow(live) }
-        add(spot)
-        self.live = { key = live.key, text = live.text, spot = spot, make = seekRow }
-    end
-    gap(16)
-    -- previous · play / pause · next: play the biggest
-    local th, kg = S(SZ.transport), S(16)
-    local mid = math.floor(inner * 0.38)
-    local side = math.floor((inner - mid - 2 * kg) / 2)
-    local playing = p and p.playing
-    add(HorizontalGroup:new{ align = "center",
-        self:key{ shape = "pill", w = side, h = th, icon = "prev", letter = "Q", callback = function() self:onPrev() end },
-        HorizontalSpan:new{ width = kg },
-        self:key{ shape = "pill", w = mid, h = th, icon = playing and "pause" or "play", label = playing and _("Pause") or _("Play"),
-            letter = "W", down = playing, font_size = 19, callback = function() self:onToggle() end },
-        HorizontalSpan:new{ width = kg },
-        self:key{ shape = "pill", w = side, h = th, icon = "next", letter = "E", callback = function() self:onNext() end },
-    })
-    gap(20)
-    -- shuffle · repeat · the volume (− + on touch Kindles; the volume keys on the others)
-    local mh, mg = S(SZ.modes), S(12)
-    local vol = Engine().volume()
-    local vol_w, volw
-    if Touch.keys() then
-        vol_w = math.floor(inner * 0.3)
-        volw = FrameContainer:new{ width = vol_w, height = mh - S(5), padding = 0, bordersize = S(2), radius = S(12),
-            CenterContainer:new{ dimen = Geom:new{ w = vol_w - S(4), h = mh - S(9) }, VerticalGroup:new{ align = "center",
-                text(T(_("Volume %1"), vol), 16, true), text(_("the volume keys"), 13, false, vol_w - S(8)) } } }
-    else
-        local kw = S(64)
-        vol_w = 2 * kw + S(80)
-        volw = HorizontalGroup:new{ align = "center",
-            self:key{ w = kw, h = mh, label = "\u{2212}", font_size = 24, callback = function() self:stepVolume(-1) end },
-            CenterContainer:new{ dimen = Geom:new{ w = S(80), h = mh }, VerticalGroup:new{ align = "center",
-                text(_("Volume"), 13), text(tostring(vol), 18, true) } },
-            self:key{ w = kw, h = mh, label = "+", font_size = 24, callback = function() self:stepVolume(1) end },
-        }
-    end
-    local mw = math.floor((inner - vol_w - 2 * mg) / 2)
-    local rep = p and p["repeat"] or "off"
-    add(HorizontalGroup:new{ align = "center",
-        self:key{ w = mw, h = mh, label = (p and p.shuffle) and _("Shuffle on") or _("Shuffle"), letter = "A", down = p and p.shuffle,
-            callback = function() self:onShuffle() end },
-        HorizontalSpan:new{ width = mg },
-        self:key{ w = mw, h = mh, label = ({ off = _("Repeat"), all = _("Repeat all"), one = _("Repeat one") })[rep] or _("Repeat"),
-            letter = "S", down = rep ~= "off", callback = function() self:onRepeat() end },
-        HorizontalSpan:new{ width = mg },
-        volw,
-    })
-    local h = hint(_("◀ ▶ 10 s back / ahead  ·  D stop  ·  Back: close (the music keeps playing)"), inner)
-    if h then gap(14); add(h) end
-    -- the CD player gets the room left (the drawing is 360 × 300)
-    local room = avail - below:getSize().h - S(12)
-    local deck_w = math.min(math.floor(room * 360 / 300), math.floor(inner * 0.86))
-    local body = VerticalGroup:new{ align = "center" }
-    local extra = math.max(0, room - math.floor(deck_w * 300 / 360))
-    body[#body + 1] = VerticalSpan:new{ width = math.floor(extra / 3) }
-    if deck_w >= S(120) then
-        local deck = require("gzreader_deck").CD:new{ w = deck_w, state = {
-            cover_bb = self:cover(p), track = p and p.order[p.at] or nil,
-            time = live and live.text or "", playing = p and p.playing,
-        } }
-        body[#body + 1] = deck
-        if self.live then self.live.deck = deck end
-    end
-    body[#body + 1] = VerticalSpan:new{ width = S(12) + math.floor(extra / 3) }
-    body[#body + 1] = below
-    return body
-end
-
---- Queue: the strip, the queue in big rows, the pages, Shuffle and Stop.
-function CDScreen:queueBody(inner, avail, p)
     local body = VerticalGroup:new{ align = "center" }
     local function add(w) if w then body[#body + 1] = w end end
     local function gap(px) add(VerticalSpan:new{ width = S(px) }) end
     if not p then
         gap(60)
-        add(text(_("Nothing in the queue."), 20, true, inner))
-        gap(8)
+        add(text(_("Nothing playing."), 22, true, inner))
+        gap(6)
         add(text(_("Choose an album or a playlist in the Library."), 16, false, inner))
         gap(24)
-        add(self:key{ w = S(220), h = S(CDScreen.SIZE.pager), label = _("Library"), letter = "C", callback = function() self:setMode("library") end })
+        add(self:key{ w = S(220), h = S(SZ.pager), label = _("Library"), letter = "C", callback = function() self:setMode("library") end })
         return body
     end
-    local SZ = CDScreen.SIZE
-    local h = hint(_("▲ ▼ choose  ·  Press plays it  ·  ◀ ▶ pages"), inner)
-    local fixed = S(SZ.mini) + S(14) + S(14) + S(SZ.pager) + S(14) + S(SZ.modes) + (h and (S(10) + h:getSize().h) or 0)
-    local rows = CDScreen.rowsFor(avail - fixed - S(6), S(SZ.row), S(4))
+    local t = p:track() or {}
+    local dur = tonumber(t.duration) or 0
+    local live = self:liveView(p)
+    -- the CD player at the left; beside it what plays, Shuffle and Repeat, the volume
+    local deck_w = math.max(S(150), math.min(math.floor(inner * 0.44), math.floor(avail * 0.36 * 360 / 300)))
+    local deck_h = math.floor(deck_w * 300 / 360)
+    local deck = require("gzreader_deck").CD:new{ w = deck_w, state = {
+        cover_bb = self:cover(p), track = p.order[p.at], time = live.text, playing = p.playing } }
+    local col_w = inner - deck_w - S(16)
+    local col = VerticalGroup:new{ align = "left" }
+    col[#col + 1] = text(T(_("Track %1 of %2"), p.at, #p.order), 13, false, col_w, Blitbuffer.COLOR_DARK_GRAY)
+    col[#col + 1] = text(t.title or "?", 22, true, col_w)
+    local by = t.artist or p.c.artist
+    if by and by ~= "" then col[#col + 1] = text(by, 16, false, col_w) end
+    if p.c.title and p.c.title ~= "" then col[#col + 1] = text(p.c.title, 14, false, col_w, Blitbuffer.COLOR_DARK_GRAY) end
+    local mh, mg = S(50), S(8)
+    local mw = math.floor((col_w - mg) / 2)
+    local rep_mode = p["repeat"] or "off"
+    col[#col + 1] = VerticalSpan:new{ width = S(10) }
+    col[#col + 1] = HorizontalGroup:new{ align = "center",
+        self:key{ w = mw, h = mh, label = p.shuffle and _("Shuffle on") or _("Shuffle"), letter = "A", down = p.shuffle, font_size = 14,
+            callback = function() self:onShuffle() end },
+        HorizontalSpan:new{ width = mg },
+        self:key{ w = mw, h = mh, label = ({ off = _("Repeat"), all = _("Repeat all"), one = _("Repeat one") })[rep_mode] or _("Repeat"),
+            letter = "S", down = rep_mode ~= "off", font_size = 14, callback = function() self:onRepeat() end },
+    }
+    col[#col + 1] = VerticalSpan:new{ width = S(8) }
+    local vol = Engine().volume()
+    if Touch.keys() then
+        col[#col + 1] = text(T(_("Volume %1 (the volume keys)"), vol), 13, false, col_w, Blitbuffer.COLOR_DARK_GRAY)
+    else
+        local kw = S(56)
+        col[#col + 1] = HorizontalGroup:new{ align = "center",
+            self:key{ w = kw, h = mh, label = "\u{2212}", font_size = 22, callback = function() self:stepVolume(-1) end },
+            CenterContainer:new{ dimen = Geom:new{ w = col_w - 2 * kw, h = mh }, text(T(_("Volume %1"), vol), 15, true) },
+            self:key{ w = kw, h = mh, label = "+", font_size = 22, callback = function() self:stepVolume(1) end },
+        }
+    end
+    add(HorizontalGroup:new{ align = "center", deck, HorizontalSpan:new{ width = S(16) },
+        LeftContainer:new{ dimen = Geom:new{ w = col_w, h = math.max(deck_h, col:getSize().h) }, col } })
+    gap(6)
+    -- the time, the strip, the length (every 30 s only they are drawn again, refreshTime)
+    local tw = S(52)
+    local function seekRow(v)
+        return HorizontalGroup:new{ align = "center",
+            CenterContainer:new{ dimen = Geom:new{ w = tw, h = S(SZ.seek) }, text(v.text, 15) },
+            HorizontalSpan:new{ width = S(8) },
+            SeekBar:new{ w = inner - 2 * tw - 2 * S(8), h = S(SZ.seek), frac = dur > 0 and v.pos / dur or 0, screen = self },
+            HorizontalSpan:new{ width = S(8) },
+            CenterContainer:new{ dimen = Geom:new{ w = tw, h = S(SZ.seek) }, text(fmtTime(dur), 15) },
+        }
+    end
+    local spot = Spot:new{ seekRow(live) }
+    add(spot)
+    self.live = { key = live.key, text = live.text, spot = spot, make = seekRow, deck = deck }
+    gap(6)
+    -- previous · play / pause · next: play the biggest
+    local th, kg = S(80), S(16)
+    local mid = math.floor(inner * 0.38)
+    local side = math.floor((inner - mid - 2 * kg) / 2)
+    add(HorizontalGroup:new{ align = "center",
+        self:key{ shape = "pill", w = side, h = th, icon = "prev", letter = "Q", callback = function() self:onPrev() end },
+        HorizontalSpan:new{ width = kg },
+        self:key{ shape = "pill", w = mid, h = th, icon = p.playing and "pause" or "play", label = p.playing and _("Pause") or _("Play"),
+            letter = "W", down = p.playing, font_size = 19, callback = function() self:onToggle() end },
+        HorizontalSpan:new{ width = kg },
+        self:key{ shape = "pill", w = side, h = th, icon = "next", letter = "E", callback = function() self:onNext() end },
+    })
+    gap(12)
+    -- the queue under it, on the back of the CD's case: tap a track to play it
+    local h = hint(_("▲ ▼ choose a track  ·  Press plays it  ·  ◀ ▶ 10 s  ·  D stop  ·  Back: close (the music keeps playing)"), inner)
+    local left = avail - body:getSize().h - (h and (S(8) + h:getSize().h) or 0) - S(8)
+    body:resetLayout()
+    local rows = CDScreen.rowsFor(left, S(SZ.row), S(4))
+    if #p.order > rows then rows = math.max(2, CDScreen.rowsFor(left - S(SZ.pager) - S(10), S(SZ.row), S(4))) end
+    -- (a small screen: two lines at least, the page's keys under them)
+    while rows > 2 and rows * (S(SZ.row) + S(4)) + S(12) + (#p.order > rows and (S(SZ.pager) + S(10)) or 0) > left do rows = rows - 1 end
     self.rows = rows
     local first = CDScreen.pageOf(self.picked or p.at, rows, #p.order)
     self.case_first = first
-    local pages = math.max(1, math.ceil(#p.order / rows))
     local lines = {}
     for n = first, math.min(#p.order, first + rows - 1) do
         local tr = p.c.tracks[p.order[n]] or {}
@@ -546,24 +540,109 @@ function CDScreen:queueBody(inner, avail, p)
                 self:refresh()
             end }
     end
-    local mini = Spot:new{ self:miniBar(inner, p) }
-    add(mini)
-    self:liveMini(mini, inner, p)
-    gap(14)
-    add(self:case(inner, lines, rows, (p.c.title or "") .. ((p.c.artist and p.c.artist ~= "") and ("  ·  " .. p.c.artist) or "")))
-    gap(14)
-    add(self:pager(inner, pages > 1 and T(_("tracks %1–%2 of %3"), first, math.min(#p.order, first + rows - 1), #p.order)
-        or T(_("%1 tracks"), #p.order)))
-    gap(14)
-    local kw = math.floor((inner - S(12)) / 2)
-    add(HorizontalGroup:new{ align = "center",
-        self:key{ w = kw, h = S(SZ.modes), label = p.shuffle and _("Shuffle on") or _("Shuffle"), letter = "A", down = p.shuffle,
-            callback = function() self:onShuffle() end },
-        HorizontalSpan:new{ width = S(12) },
-        self:key{ w = kw, h = S(SZ.modes), icon = "stop", label = _("Stop"), letter = "D", callback = function() self:onStop() end },
-    })
-    if h then gap(10); add(h) end
+    add(self:case(inner, lines, math.min(rows, math.max(2, #p.order)), _("Up next")))
+    if #p.order > rows then
+        gap(10)
+        add(self:pager(inner, T(_("tracks %1–%2 of %3"), first, math.min(#p.order, first + rows - 1), #p.order)))
+    end
+    if h then gap(8); add(h) end
     return body
+end
+
+--- What plays, on a black bar along the library's foot (look B): how far on a line over it, the cover,
+--- the track and its time (a tap: Now playing), previous, play / pause, next.
+function CDScreen:playerBar(inner, p)
+    local t = p:track() or {}
+    local dur = tonumber(t.duration) or 0
+    local v = self:liveView(p)
+    local pad, side, kw, kh = S(12), S(52), S(58), S(54)
+    local cover = self:cover(p)
+    local thumb
+    if cover then
+        local ImageWidget = require("ui/widget/imagewidget")
+        thumb = ImageWidget:new{ image = cover, image_disposable = false, width = side, height = side, scale_factor = 0 }
+    else
+        thumb = FrameContainer:new{ padding = 0, bordersize = S(2), color = Blitbuffer.COLOR_WHITE, background = Blitbuffer.gray(0.6),
+            CenterContainer:new{ dimen = Geom:new{ w = side - 2 * S(2), h = side - 2 * S(2) }, VerticalSpan:new{ width = 0 } } }
+    end
+    local text_w = inner - 2 * pad - side - pad - 3 * kw - 3 * S(8)
+    local info = VerticalGroup:new{ align = "left",
+        text(t.title or "?", 17, true, text_w, Blitbuffer.COLOR_WHITE),
+        text(v.text, 13, false, text_w, Blitbuffer.COLOR_WHITE),
+    }
+    local area = Tap:new{ w = side + pad + text_w, h = kh, callback = function() self:setMode("now") end }
+    area[1] = HorizontalGroup:new{ align = "center", thumb, HorizontalSpan:new{ width = pad }, LeftContainer:new{ dimen = Geom:new{ w = text_w, h = kh }, info } }
+    local line_w = inner - 2 * pad
+    local done = math.floor(line_w * (dur > 0 and math.max(0, math.min(1, v.pos / dur)) or 0))
+    local LineWidget = require("ui/widget/linewidget")
+    local line = HorizontalGroup:new{
+        LineWidget:new{ dimen = Geom:new{ w = done, h = S(5) }, background = Blitbuffer.COLOR_WHITE },
+        LineWidget:new{ dimen = Geom:new{ w = line_w - done, h = S(5) }, background = Blitbuffer.gray(0.6) },
+    }
+    return FrameContainer:new{ width = inner, padding = pad, bordersize = 0, radius = S(14), background = Blitbuffer.COLOR_BLACK,
+        VerticalGroup:new{ align = "left",
+            line,
+            VerticalSpan:new{ width = S(10) },
+            HorizontalGroup:new{ align = "center",
+                area,
+                HorizontalSpan:new{ width = S(8) },
+                self:key{ w = kw, h = kh, icon = "prev", letter = "Q", callback = function() self:onPrev() end },
+                HorizontalSpan:new{ width = S(8) },
+                self:key{ w = kw, h = kh, icon = p.playing and "pause" or "play", letter = "W", down = p.playing, callback = function() self:onToggle() end },
+                HorizontalSpan:new{ width = S(8) },
+                self:key{ w = kw, h = kh, icon = "next", letter = "E", callback = function() self:onNext() end },
+            },
+        } }
+end
+
+--- What's on this Kindle, as the wall's covers (look B's first page): each opens its tracks.
+function CDScreen:kindleWall()
+    local ok, list = pcall(function() return Music().downloaded(self.plugin) end)
+    if not ok or type(list) ~= "table" then return {} end
+    local out = {}
+    for _i, c in ipairs(list) do
+        out[#out + 1] = { text = c.title, gz_music = { type = c.kind, key = c.key, title = c.title, artist = c.artist, count = c.tracks and #c.tracks or nil },
+            callback = function() if self.tab then self.tab:showCollection(c) end end }
+    end
+    return out
+end
+
+--- Is this list a wall of covers in look B? (Albums and playlists: most of its lines are.)
+function CDScreen.isWall(items)
+    local n, music = 0, 0
+    for _i, it in ipairs(items or {}) do
+        n = n + 1
+        local m = it.gz_music
+        if type(m) == "table" and (m.type == "album" or m.type == "playlist") then music = music + 1 end
+    end
+    return music > 0 and music * 2 >= n
+end
+
+--- One cover of the wall: the album's or playlist's picture (its name on grey until it's here), its
+--- name and who by under it; the one the 5-way is on in a heavy line.
+function CDScreen:wallCell(it, side, caption, selected, callback)
+    local m = type(it.gz_music) == "table" and it.gz_music or nil
+    local img = m and require("gzreader_musiccovers").image(self.plugin, m, side - S(4), side - S(4))
+    local face_w
+    if img then
+        local ImageWidget = require("ui/widget/imagewidget")
+        face_w = CenterContainer:new{ dimen = Geom:new{ w = side - S(4), h = side - S(4) }, ImageWidget:new{ image = img, image_disposable = false } }
+    else
+        face_w = CenterContainer:new{ dimen = Geom:new{ w = side - S(4), h = side - S(4) },
+            require("ui/widget/textboxwidget"):new{ text = m and (m.title or "?") or (it.text or ""), face = face(13, true), bold = true,
+                width = side - S(20), alignment = "center", bgcolor = Blitbuffer.gray(m and 0.2 or 0.05) } }
+    end
+    local b = selected and S(4) or S(2)
+    local frame = FrameContainer:new{ width = side, height = side, padding = S(2) - (b - S(2)), bordersize = b, margin = 0,
+        background = Blitbuffer.gray((m and not img) and 0.2 or 0.05), face_w }
+    local cell = Tap:new{ w = side, h = side + caption, callback = callback }
+    cell[1] = VerticalGroup:new{ align = "left",
+        frame,
+        VerticalSpan:new{ width = S(4) },
+        text(m and (m.title or "?") or "", 14, true, side),
+        text(m and (m.artist or (m.count and T(_("%1 tracks"), m.count)) or "") or "", 12, false, side, Blitbuffer.COLOR_DARK_GRAY),
+    }
+    return cell
 end
 
 --- Library: the strip, the lists (Search above, Shuffle all and the
@@ -577,7 +656,13 @@ function CDScreen:libraryBody(inner, avail, p)
     local body = VerticalGroup:new{ align = "center" }
     local parts = {}
     local function part(w) parts[#parts + 1] = w end
-    if p then
+    local look_b = CDScreen.look() == "B"
+    local bar -- (look B: what plays on a black bar along the foot; look A: on a strip at the top)
+    if p and look_b then
+        bar = Spot:new{ self:playerBar(inner, p) }
+        local v = self:liveView(p)
+        self.live = { key = v.key, text = v.text, spot = bar, make = function() return self:playerBar(inner, p) end }
+    elseif p then
         local mini = Spot:new{ self:miniBar(inner, p) }
         part(mini)
         self:liveMini(mini, inner, p)
@@ -617,10 +702,110 @@ function CDScreen:libraryBody(inner, avail, p)
     end
     local h = hint(depth > 0 and _("▲ ▼ choose  ·  Press opens  ·  ◀ ▶ pages  ·  Back: up a level")
         or _("▲ ▼ choose  ·  Press opens  ·  ◀ ▶ pages  ·  Back: close (the music keeps playing)"), inner)
-    local fixed = S(6)
+    local fixed = S(6) + (bar and (bar:getSize().h + S(14)) or 0)
     for _i, w in ipairs(parts) do fixed = fixed + w:getSize().h + S(14) end
     for _i, w in ipairs(after) do fixed = fixed + w:getSize().h + S(14) end
     if h then fixed = fixed + S(10) + h:getSize().h end
+    self.root_wall_pages = nil
+    local on_kindle = look_b and depth == 0 and touch and not Touch.keys() and self:kindleWall() or nil
+    if on_kindle and #on_kindle > 0 then
+        -- look B, the library's first page on a touch Kindle: its lists as keys, then what's on this Kindle as a wall of covers
+        local kg, kh = S(10), S(50)
+        local per_row = inner >= S(700) and 4 or 3
+        local kw = math.floor((inner - (per_row - 1) * kg) / per_row)
+        local keys = VerticalGroup:new{ align = "left" }
+        local krow
+        local n_keys = 0
+        for i, it in ipairs(items) do
+            if it.callback and it.select_enabled ~= false then
+                if n_keys % per_row == 0 then
+                    if krow then keys[#keys + 1] = VerticalSpan:new{ width = kg } end
+                    krow = HorizontalGroup:new{ align = "center" }
+                    keys[#keys + 1] = krow
+                else
+                    krow[#krow + 1] = HorizontalSpan:new{ width = kg }
+                end
+                krow[#krow + 1] = self:key{ w = kw, h = kh, label = it.text or "", font_size = 14, callback = function() self:selectLine(i) end }
+                n_keys = n_keys + 1
+            end
+        end
+        local wgap, caption = S(14), S(44)
+        local head = text(_("On this Kindle"), 17, true, inner)
+        local used = fixed + keys:getSize().h + S(14) + head:getSize().h + S(8)
+        local cols, wrows, side = CDScreen.wallFor(inner, avail - used - S(SZ.pager) - S(14), wgap, caption, S(700))
+        local per = cols * wrows
+        local pages = math.max(1, math.ceil(#on_kindle / per))
+        self.wall_page = math.max(1, math.min(pages, self.wall_page or 1))
+        self.root_wall_pages = pages
+        self.case_taps = {}
+        local first = (self.wall_page - 1) * per + 1
+        local wall = VerticalGroup:new{ align = "left" }
+        local row
+        for i = first, math.min(#on_kindle, first + per - 1) do
+            if (i - first) % cols == 0 then
+                if row then wall[#wall + 1] = VerticalSpan:new{ width = wgap } end
+                row = HorizontalGroup:new{ align = "top" }
+                wall[#wall + 1] = row
+            else
+                row[#row + 1] = HorizontalSpan:new{ width = wgap }
+            end
+            row[#row + 1] = self:wallCell(on_kindle[i], side, caption, false, on_kindle[i].callback)
+        end
+        for _i, w in ipairs(parts) do body[#body + 1] = w; body[#body + 1] = VerticalSpan:new{ width = S(14) } end
+        body[#body + 1] = keys
+        body[#body + 1] = VerticalSpan:new{ width = S(14) }
+        body[#body + 1] = LeftContainer:new{ dimen = Geom:new{ w = inner, h = head:getSize().h }, head }
+        body[#body + 1] = VerticalSpan:new{ width = S(8) }
+        local wall_h = wrows * (side + caption) + (wrows - 1) * wgap
+        body[#body + 1] = require("ui/widget/container/topcontainer"):new{ dimen = Geom:new{ w = inner, h = wall_h }, wall }
+        if pages > 1 then
+            body[#body + 1] = VerticalSpan:new{ width = S(14) }
+            body[#body + 1] = self:pager(inner, T(_("%1 of %2"), self.wall_page, pages))
+        end
+        for _i, w in ipairs(after) do body[#body + 1] = VerticalSpan:new{ width = S(14) }; body[#body + 1] = w end
+        if bar then body[#body + 1] = VerticalSpan:new{ width = S(14) }; body[#body + 1] = bar end
+        return body
+    end
+    if look_b and CDScreen.isWall(items) then
+        -- look B: albums and playlists as a wall of covers
+        local wgap, caption = S(14), S(44)
+        local cols, wrows, side = CDScreen.wallFor(inner, avail - fixed - S(SZ.pager) - S(14), wgap, caption, S(700))
+        local per = cols * wrows
+        self.rows = per
+        self.case_taps = {} -- (the 5-way's outline moves: the wall is drawn again)
+        local sel = math.max(1, math.min(self.sel or 1, #items))
+        local first, page, pages = CDScreen.pageOf(sel, per, #items)
+        self.case_first = first
+        local wall = VerticalGroup:new{ align = "left" }
+        local shown = {}
+        local row
+        for i = first, math.min(#items, first + per - 1) do
+            if (i - first) % cols == 0 then
+                if row then wall[#wall + 1] = VerticalSpan:new{ width = wgap } end
+                row = HorizontalGroup:new{ align = "top" }
+                wall[#wall + 1] = row
+            else
+                row[#row + 1] = HorizontalSpan:new{ width = wgap }
+            end
+            row[#row + 1] = self:wallCell(items[i], side, caption, self:isPicked(i), function() self:selectLine(i) end)
+            if type(items[i].gz_music) == "table" then shown[#shown + 1] = items[i].gz_music end
+        end
+        for _i, w in ipairs(parts) do body[#body + 1] = w; body[#body + 1] = VerticalSpan:new{ width = S(14) } end
+        local wall_h = wrows * (side + caption) + (wrows - 1) * wgap
+        body[#body + 1] = require("ui/widget/container/topcontainer"):new{ dimen = Geom:new{ w = inner, h = wall_h }, wall }
+        body[#body + 1] = VerticalSpan:new{ width = S(14) }
+        body[#body + 1] = self:pager(inner, pages > 1 and T(_("%1 of %2"), page, pages) or T(_("%1 in all"), #items))
+        if bar then body[#body + 1] = VerticalSpan:new{ width = S(14) }; body[#body + 1] = bar end
+        if h then body[#body + 1] = VerticalSpan:new{ width = S(10) }; body[#body + 1] = h end
+        -- the covers not here yet: fetched, then the wall drawn again
+        local items_then = items
+        pcall(function()
+            require("gzreader_musiccovers").fetch(self.plugin, shown, function(got)
+                if got > 0 and not self.closed and self.mode == "library" and self.nav and self.nav.item_table == items_then then self:refresh() end
+            end)
+        end)
+        return body
+    end
     -- the pages: when they're needed, or inside a list (where you'd look for them)
     local rows = CDScreen.rowsFor(avail - fixed, S(SZ.row), S(4))
     local needs_pager = depth > 0 or #items > rows
@@ -648,6 +833,7 @@ function CDScreen:libraryBody(inner, avail, p)
             or T(_("%1 in all"), #items))
     end
     for _i, w in ipairs(after) do body[#body + 1] = VerticalSpan:new{ width = S(14) }; body[#body + 1] = w end
+    if bar then body[#body + 1] = VerticalSpan:new{ width = S(14) }; body[#body + 1] = bar end
     if h then body[#body + 1] = VerticalSpan:new{ width = S(10) }; body[#body + 1] = h end
     return body
 end
@@ -665,9 +851,8 @@ function CDScreen:build()
     local avail = sh - top - group:getSize().h - S(16)
     group:resetLayout()
     local body
-    if self.mode == "now" then body = self:nowBody(inner, avail, p)
-    elseif self.mode == "queue" then body = self:queueBody(inner, avail, p)
-    else body = self:libraryBody(inner, avail, p) end
+    if self.mode == "library" then body = self:libraryBody(inner, avail, p)
+    else body = self:nowBody(inner, avail, p) end
     group[#group + 1] = body
     self[1] = FrameContainer:new{ background = Blitbuffer.COLOR_WHITE, bordersize = 0, padding = 0, padding_top = top,
         padding_left = margin, width = sw, height = sh, group }
@@ -704,26 +889,26 @@ function CDScreen:refreshTime()
     local v = live and self:liveView(p)
     local region = live and live.spot.dimen
     if not (v and region and region.x and v.key == live.key) then
-        self:build(); UIManager:setDirty(self, "fast") -- (build schedules the next one)
+        self:build(); UIManager:setDirty(self, require("gzreader_touch").liveRefresh()) -- (build schedules the next one)
         return
     end
     if v.text ~= live.text then
         local row = live.make(v)
         local was, now_size = live.spot[1]:getSize(), row:getSize()
         if was.w ~= now_size.w or was.h ~= now_size.h then
-            self:build(); UIManager:setDirty(self, "fast")
+            self:build(); UIManager:setDirty(self, require("gzreader_touch").liveRefresh())
             return
         end
         live.spot[1] = row
         live.text = v.text
-        UIManager:setDirty(self, "fast", region)
+        UIManager:setDirty(self, require("gzreader_touch").liveRefresh(), region)
         local deck = live.deck
         if deck then
             deck.state.time = v.text
             local d = deck.dimen
             if d and d.x then
                 local lx, ly, lw, lh = require("gzreader_deck").CD.display(d.x, d.y, deck.w)
-                UIManager:setDirty(self, "fast", Geom:new{ x = lx, y = ly, w = lw, h = lh })
+                UIManager:setDirty(self, require("gzreader_touch").liveRefresh(), Geom:new{ x = lx, y = ly, w = lw, h = lh })
             end
         end
         if not live.logged then
@@ -753,11 +938,9 @@ function CDScreen:pageFirst()
     if self.mode == "library" and self.nav then
         local n = #self.nav.item_table
         return (CDScreen.pageOf(math.max(1, math.min(self.sel or 1, n)), rows, n))
-    elseif self.mode == "queue" then
-        local p = self:player()
-        return p and (CDScreen.pageOf(self.picked or p.at, rows, #p.order)) or nil
     end
-    return nil
+    local p = self:player()
+    return p and (CDScreen.pageOf(self.picked or p.at, rows, #p.order)) or nil
 end
 
 --- ▲ ▼ moved the outline: on the same page only the lines whose outline
@@ -809,7 +992,7 @@ function CDScreen:onTabQueue() return self:setMode("queue") end
 function CDScreen:onTabLibrary() return self:setMode("library") end
 --- F (as before the tabs): between the queue and the library.
 function CDScreen:onLibrary()
-    if self.mode == "library" then return self:setMode(self:player() and "queue" or "library") end
+    if self.mode == "library" then return self:setMode(self:player() and "now" or "library") end
     return self:setMode("library")
 end
 
@@ -842,29 +1025,32 @@ function CDScreen:queueSeek(delta)
     -- (the time shown moves at once)
     if not self.closed then
         self:build()
-        UIManager:setDirty(self, "fast")
+        UIManager:setDirty(self, require("gzreader_touch").liveRefresh())
     end
     return true
 end
 
 function CDScreen:onPrevKey()
-    if self.mode == "now" then return self:queueSeek(-CDScreen.SEEK_MS) end
+    if self.mode ~= "library" then return self:queueSeek(-CDScreen.SEEK_MS) end
     return self:pageBy(-1)
 end
 function CDScreen:onNextKey()
-    if self.mode == "now" then return self:queueSeek(CDScreen.SEEK_MS) end
+    if self.mode ~= "library" then return self:queueSeek(CDScreen.SEEK_MS) end
     return self:pageBy(1)
 end
 
 --- A page up or down the queue or the library's list.
 function CDScreen:pageBy(dir)
     local rows = self.rows or 6
-    if self.mode == "queue" then
+    if self.mode ~= "library" then
         local p = self:player()
         if not p then return true end
         local first = CDScreen.pageOf(self.picked or p.at, rows, #p.order)
         self.picked = math.max(1, math.min(#p.order, first + dir * rows))
-    elseif self.mode == "library" and self.nav then
+    elseif self.root_wall_pages then
+        -- (the wall of what's on this Kindle, on the library's first page)
+        self.wall_page = math.max(1, math.min(self.root_wall_pages, (self.wall_page or 1) + dir))
+    elseif self.nav then
         local n = #self.nav.item_table
         local first = CDScreen.pageOf(self.sel or 1, rows, n)
         self.sel = math.max(1, math.min(n, first + dir * rows))
@@ -885,7 +1071,7 @@ end
 function CDScreen:refreshVolume()
     if self.closed then return end
     self:build()
-    UIManager:setDirty(self, "fast")
+    UIManager:setDirty(self, require("gzreader_touch").liveRefresh())
 end
 
 function CDScreen:onHome()
@@ -894,11 +1080,10 @@ end
 function CDScreen:onUp()
     if self.mode == "library" then
         self.sel = math.max(1, (self.sel or 1) - 1)
-    elseif self.mode == "queue" then
-        local p = self:player()
-        if p then self.picked = math.max(1, (self.picked or p.at) - 1) end
     else
-        return true
+        local p = self:player()
+        if not p then return true end
+        self.picked = math.max(1, (self.picked or p.at) - 1)
     end
     self:moveSelection()
     return true
@@ -906,11 +1091,10 @@ end
 function CDScreen:onDown()
     if self.mode == "library" then
         self.sel = math.min(#self.nav.item_table, (self.sel or 1) + 1)
-    elseif self.mode == "queue" then
-        local p = self:player()
-        if p then self.picked = math.min(#p.order, (self.picked or p.at) + 1) end
     else
-        return true
+        local p = self:player()
+        if not p then return true end
+        self.picked = math.min(#p.order, (self.picked or p.at) + 1)
     end
     self:moveSelection()
     return true
@@ -921,7 +1105,7 @@ function CDScreen:onPlay()
         return true
     end
     local p = self:player()
-    if self.mode == "queue" and p and self.picked and self.picked ~= p.at then p:jump(self.picked) elseif p then p:toggle() end
+    if p and self.picked and self.picked ~= p.at then p:jump(self.picked) elseif p then p:toggle() end
     self.picked = nil
     self:refresh()
     return true

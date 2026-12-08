@@ -19110,7 +19110,7 @@ print("Audiobook player: every 30 s only the times are drawn again; the 5-way mo
         pos = 3630000
         fake.last_time_redraw = 0
         fake:refreshTime()
-        check(builds == 0 and strips == 1 and #dirty == 1 and dirty[1].w == fake and dirty[1].how == "fast" and dirty[1].region == spot.dimen
+        check(builds == 0 and strips == 1 and #dirty == 1 and dirty[1].w == fake and dirty[1].how == require("gzreader_touch").liveRefresh() and dirty[1].region == spot.dimen
             and spot[1].v.left == "1:00:30 of 1:01:40" and spot[1].v.right == "1:00:30 / 10:00:00 · 10%" and fake.live.left == "1:00:30 of 1:01:40",
             "30 s on: only the times and the book's strip, drawn again where they are (it rebuilt the whole screen)")
         pos = 3660000
@@ -19119,7 +19119,7 @@ print("Audiobook player: every 30 s only the times are drawn again; the 5-way mo
         pos = 3720000
         fake.last_time_redraw = 0
         fake:refreshTime()
-        check(builds == 1 and #dirty == 2 and dirty[2].region == nil and dirty[2].how == "fast",
+        check(builds == 1 and #dirty == 2 and dirty[2].region == nil and dirty[2].how == require("gzreader_touch").liveRefresh(),
             "a new chapter (its title, the reels…): the whole screen, as before")
 
         -- the 5-way (Kindle 3): the ring off one key and onto the next, nothing else
@@ -19134,7 +19134,7 @@ print("Audiobook player: every 30 s only the times are drawn again; the 5-way mo
         local r1, r2 = dirty[1] and dirty[1].region or {}, dirty[2] and dirty[2].region or {}
         -- (the ring's margin: 4 px scaled by the screen the player sees, which other tests may have swapped)
         local o = r1.w and (r1.w - 100) / 2 or -1
-        check(builds == 0 and #dirty == 2 and row1[3].focused == false and row1[4].focused == true and dirty[1].how == "fast"
+        check(builds == 0 and #dirty == 2 and row1[3].focused == false and row1[4].focused == true and dirty[1].how == require("gzreader_touch").liveRefresh()
             and o > 0 and r1.x == 230 - o and r1.y == 600 - o and r2.x == 340 - o and r2.w == 100 + 2 * o and r2.h == 50 + 2 * o,
             "the 5-way: only the two keys are drawn again, with their rings (it rebuilt the whole screen): builds " .. builds
                 .. ", " .. #dirty .. " drawn, rings " .. tostring(r1.x) .. "," .. tostring(r1.y) .. " " .. tostring(r1.w) .. "x" .. tostring(r1.h)
@@ -19171,7 +19171,36 @@ print("Music's player: three tabs, big keys, a strip to seek on (layout A)")
         "every target 56 or more at the mockup's size (about 8.5 mm on a Kindle Touch); the progress strip 48, all of it a target")
     local tabs = {}
     for _i, t in ipairs(CD.TABS) do tabs[#tabs + 1] = t.mode .. "=" .. t.key end
-    check(table.concat(tabs, ",") == "now=Z,queue=X,library=C", "three tabs: Now playing (Z), Queue (X), Library (C)")
+    check(table.concat(tabs, ",") == "now=Z,library=C", "two tabs: Now playing (Z), with the queue under the player, and Library (C)")
+    -- which library: the CD case's lists in the Bookshelf view, a wall of covers in the others
+    do
+        local GV = package.loaded["common/gz_view"]
+        local kept = GV
+        package.loaded["common/gz_view"] = { isBookshelf = function() return true end }
+        local a = CD.look()
+        package.loaded["common/gz_view"] = { isBookshelf = function() return false end }
+        local b = CD.look()
+        package.loaded["common/gz_view"] = { isBookshelf = function() error("no view") end }
+        local c = CD.look()
+        package.loaded["common/gz_view"] = kept
+        check(a == "A" and b == "B" and c == "B", "the Bookshelf view: look A; every other view (or none known): look B")
+        local c3, r3, s3 = CD.wallFor(552, 438, 14, 44, 700)
+        local c4, r4, s4 = CD.wallFor(1000, 900, 14, 44, 700)
+        local c1, r1 = CD.wallFor(552, 60, 14, 44, 700)
+        check(c3 == 4 and r3 == 2 and s3 == 127 and c4 == 5 and r4 == 3 and s4 == 188 and c1 == 4 and r1 == 1,
+            "the wall: 3 covers across on a small screen and 4 on a wide one, or one more across when that shows more covers; one row at least")
+        local function m(t) return { gz_music = { type = t } } end
+        check(CD.isWall({ m("album"), m("playlist"), { text = "More…" } }) and not CD.isWall({ m("artist"), m("artist") })
+            and not CD.isWall({ { text = "Albums" }, { text = "Artists" } }) and not CD.isWall({}) and not CD.isWall({ m("album"), {}, {} }),
+            "a list of albums or playlists is a wall of covers; artists, the first list and tracks stay lines")
+        local cs = io.open(PLUGIN .. "/gzreader_cdscreen.lua"):read("*a")
+        local ts = io.open(PLUGIN .. "/gzreader_musictab.lua"):read("*a")
+        check(cs:find('local look_b = CDScreen.look() == "B"', 1, true) and cs:find("bar = Spot:new{ self:playerBar(inner, p) }", 1, true)
+            and cs:find("if look_b and CDScreen.isWall(items) then", 1, true) and not cs:find("function CDScreen:queueBody", 1, true)
+            and cs:find('self.mode = mode == "library" and "library" or "now"', 1, true)
+            and ts:find('on_library = on_library or require("gzreader_cdscreen").look() == "B"', 1, true),
+            "look B: the wall, what plays on a black bar along the foot, and the Music tab opens on the library; the queue is under Now playing in both")
+    end
     local ke = CD.keyEvents()
     check(ke.Prev[1][1] == "Q" and ke.Toggle[1][1] == "W" and ke.Next[1][1] == "E" and ke.Shuffle[1][1] == "A"
         and ke.Repeat[1][1] == "S" and ke.Stop[1][1] == "D" and ke.TabNow[1][1] == "Z" and ke.TabQueue[1][1] == "X"
@@ -19208,29 +19237,28 @@ print("Music's player: three tabs, big keys, a strip to seek on (layout A)")
         "the strip: where the tap was, from its left end (0) to its right (1)")
     scr:onPlay()
     check(jumped == "toggle", "Now playing: Press plays / pauses")
+    -- the queue under the player: its keys
+    scr.moveSelection = function() end
     scr:onUp()
-    check(scr.picked == nil, "Now playing: ▲ ▼ do nothing (the queue is a tab of its own)")
-
-    -- the queue's keys
+    check(scr.picked == 1, "Now playing: ▲ picks the track before the one playing")
     scr:onTabQueue()
-    check(scr.mode == "queue", "X: the Queue tab")
+    check(scr.mode == "now" and scr.picked == nil, "X (the Queue's key, as before): Now playing, where the queue is")
     scr.rows = 6
-    seeks = {}
-    scr:onNextKey()
-    check(scr.picked == 7 and #seeks == 0, "Queue: ▶ the next page (no seeking there)")
-    scr:onPrevKey()
-    check(scr.picked == 1, "Queue: ◀ the page before")
+    scr:pageBy(1)
+    check(scr.picked == 7, "the queue's Down key: its next page")
+    scr:pageBy(-1)
+    check(scr.picked == 1, "…and Up: the page before")
     scr:onDown(); scr:onDown(); scr:onDown()
-    check(scr.picked == 4, "Queue: ▲ ▼ move the outline")
+    check(scr.picked == 4, "▲ ▼ move the outline down the queue")
     scr:onPlay()
-    check(jumped == 4 and scr.picked == nil, "Queue: Press plays the track picked")
+    check(jumped == 4 and scr.picked == nil, "Press plays the track picked")
 
     -- the library: tabs, F, Back
     scr.ensureLibrary = function(s) s.nav = s.nav or { item_table = { {}, {}, {} }, item_table_stack = {}, onClose = function() end } end
     scr:onTabLibrary()
     check(scr.mode == "library" and scr.nav, "C: the Library tab")
     scr:onLibrary()
-    check(scr.mode == "queue", "F: from the library to the queue, as before")
+    check(scr.mode == "now", "F: from the library to Now playing and its queue")
     scr:onLibrary()
     check(scr.mode == "library", "F: and back")
     local up = 0
@@ -19352,7 +19380,18 @@ print("Music's player: every 30 s only the time is drawn again; ▲ ▼ redraw o
         pos = 90000
         scr.tick()
         local r2 = dirty[2] and dirty[2].region or {}
-        check(builds == 0 and made == 1 and #dirty == 2 and dirty[1].how == "fast" and dirty[1].region == spot.dimen
+        local TouchM = require("gzreader_touch")
+        local kept_keys = TouchM.keys
+        TouchM.keys = function() return true end
+        local with_keys = TouchM.liveRefresh()
+        TouchM.keys = function() return false end
+        local on_touch = TouchM.liveRefresh()
+        TouchM.keys = kept_keys
+        local cdsrc = io.open(PLUGIN .. "/gzreader_cdscreen.lua"):read("*a")
+        local absrc = io.open(PLUGIN .. "/gzreader_audiobook.lua"):read("*a")
+        check(with_keys == "fast" and on_touch == "ui" and not cdsrc:find('setDirty(self, "fast"', 1, true) and not absrc:find('setDirty(self, "fast"', 1, true),
+            "the play bar and the time drawn again: the quick way on a Kindle with keys, the clean way on touch Kindles (the quick way left bits of the old knob on a Scribe)")
+        check(builds == 0 and made == 1 and #dirty == 2 and dirty[1].how == TouchM.liveRefresh() and dirty[1].region == spot.dimen
             and spot[1].text == "1:30" and deck.state.time == "1:30" and r2.x == 266 and r2.y == 286 and r2.w == 68 and r2.h == 22,
             "30 s on: only the time with its strip, and the CD player's display, drawn again (it rebuilt the whole screen)")
         pl.at = 2

@@ -108,7 +108,11 @@ end
 
 function Tab.show(plugin)
     pcall(function() require("gzreader_tabs").closeOthers(Tab.TAB_ID) end)
-    local w = Tab.player(plugin, { library = not Music().current })
+    -- (in every view but the Bookshelf the tab opens on its covers, what plays on the bar at the foot:
+    -- gzreader_cdscreen.lua's look B)
+    local on_library = not Music().current
+    pcall(function() on_library = on_library or require("gzreader_cdscreen").look() == "B" end)
+    local w = Tab.player(plugin, { library = on_library })
     if w then return w end
     return Tab.showList(plugin)
 end
