@@ -339,6 +339,7 @@ function M.build(p)
     endGroup(display)
     local font = M.take(interface, _("Font"))
     if font then display[#display + 1] = font end
+    display[#display + 1] = icon(require("common/gz_cards").settingsItem(), "settings_interface")
     for _i, item in ipairs(interface) do display[#display + 1] = item end -- size of menus, Accent color, Custom icons, Blur…
     for _i, item in ipairs(gz.interface or {}) do display[#display + 1] = item end -- (Nook) Colour screen, Touch orientation
 
