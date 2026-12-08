@@ -60,6 +60,7 @@ function RS.check(now)
         return false
     end
     local stop = RS.stop
+    if RS.task then UIManager():unschedule(RS.task) end -- (looked at when the Kindle woke: its task isn't left waiting)
     RS.at, RS.stop, RS.task = nil, nil, nil
     local ok, was_reading = pcall(function() return stop and stop() end)
     if not ok then Log.warn("read aloud: sleep timer:", tostring(was_reading)) end
