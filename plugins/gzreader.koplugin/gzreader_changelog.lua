@@ -10,6 +10,7 @@ return {
         version = "next",
         changes = {
             { short = "Settings can be drawn as cards (Display and light → Menu style)", text = "Settings → Display and light → Menu style: Classic (as before) or Cards. In Cards, a page's rows sit inside a rounded card, and each row says in small type under its name what it's set to, or the names of the rows inside it. A Cards page shows as many rows as a Classic one; the letter keys and the 5-way work the same." },
+            { short = "ZenOS 4.4.0: a Wi-Fi crash after waking fixed, a faster library and stats, comics' details, Hide connection alerts", text = "ZenOS, GZreader's interface, is updated to 4.4.0. A Kindle no longer crashes when it scans for Wi-Fi right after waking. The library keeps its list when you switch tabs, and the stats page opens faster. Comics (CBZ) show their title, series and authors from the file. You can delete several highlights at once, and Set as default applies to every book. Settings → Privacy and diagnostics → Advanced has Hide connection alerts. Text sizes are as before; ZenOS's new setup pages, automatic scaling and Reading Wrapped aren't used." },
         },
     },
     {

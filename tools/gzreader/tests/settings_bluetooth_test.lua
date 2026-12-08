@@ -19,6 +19,9 @@ package.loaded["ui/uimanager"] = {
     forceRePaint = function() end,
 }
 package.loaded["ui/event"] = { new = function(_self, name) return { name = name } end }
+package.loaded["gettext"] = package.loaded["gettext"] or function(t) return t end
+-- (ZenOS 4.4's Kindle adapter loads its HID setup, which looks at files: none here)
+package.loaded["libs/libkoreader-lfs"] = package.loaded["libs/libkoreader-lfs"] or { attributes = function() return nil end, dir = function() return function() end end }
 local logged = {}
 package.loaded["common/zen_logger"] = { new = function()
     local function log(...) logged[#logged + 1] = table.concat({ ... }, " ") end
@@ -136,13 +139,13 @@ print("== the Kindle adapter: devices, pair, connect")
     check(devices[2].name == "Car Radio" and devices[2].paired and not devices[2].connected, "a paired one, not connected")
     local ok
     a.pair(devices[1], function(r) ok = r end)
-    check(ok == true and set[1] == "com.lab126.btfd Bond aa:bb:cc:00:00:01", "Pair: Bond with its address, then it's paired")
+    check(ok == true and set[1] == "com.lab126.btfd Bond AA:BB:CC:00:00:01", "Pair: Bond with its address (upper case since ZenOS 4.4), then it's paired")
     a.connect(devices[2], function(r) ok = r end)
-    check(ok == true and set[2] == "com.lab126.btfd Connect aa:bb:cc:00:00:02", "Connect: Connect with its address")
+    check(ok == true and set[2] == "com.lab126.btfd Connect AA:BB:CC:00:00:02", "Connect: Connect with its address")
     a.connect({ address = "not an address" }, function(r) ok = r end)
     check(ok == false and #set == 2, "a bad address isn't sent")
     for _i, line in ipairs(logged) do
-        if line:find("Desk Speaker", 1, true) or line:find("aa:bb:cc", 1, true) then
+        if line:find("Desk Speaker", 1, true) or line:lower():find("aa:bb:cc", 1, true) then
             check(false, "a device's name or address in the log: " .. line)
         end
     end
@@ -155,6 +158,29 @@ print("== the device list screen and the Settings row")
     check(not sw:find("bluetooth_adapters/kobo", 1, true) and not sw:find("bluetooth_adapters/pocketbook", 1, true),
         "the switcher loads only the Kindle adapter (GZreader has no Kobo/PocketBook ones)")
     check(sw:find("Bluetooth.isAvailable() and Kindle", 1, true) ~= nil, "…and only on a Kindle with Bluetooth")
+    -- the undo of ZenOS 4.4's remotes and controllers setup: here, not in Advanced (the owner, 2026-12-05)
+    local a1 = sw:find("local function hid_undo_rows()", 1, true)
+    local a2 = sw:find("local function status_items(message)", 1, true)
+    local rows_fn = a1 and a2 and sw:sub(a1, a2 - 1) or ""
+    local env = { package = { loaded = {} }, require = function() end, ipairs = ipairs, _ = function(t) return t end }
+    local applied = false
+    env.package.loaded["modules/menu/bluetooth_adapters/kindle_hid"] = { isSupported = function() return true end,
+        isApplied = function() return applied end }
+    local shown = {}
+    env.UIManager = { show = function(_s, w) shown[#shown + 1] = w end }
+    env.ConfirmBox = { new = function(_c, o) return o end }
+    env.InfoMessage = { new = function(_c, o) return o end }
+    local chunk = load(rows_fn .. "\nreturn hid_undo_rows", "rows", "t", env)
+    local hid_undo_rows = chunk and chunk()
+    local before = hid_undo_rows and #hid_undo_rows()
+    applied = true
+    local after = hid_undo_rows and hid_undo_rows()
+    if after and after[1] then after[1].callback() end
+    check(before == 0 and after and #after == 1 and after[1].text == "Undo remote and controller setup"
+        and shown[1] and shown[1].ok_text == "Undo and restart",
+        "Bluetooth devices: \"Undo remote and controller setup\" at the foot only while its system changes are there; it asks first")
+    check(select(2, sw:gsub("for _i, row in ipairs%(hid_undo_rows%(%)%) do rows%[#rows %+ 1%] = row end", "")) == 2,
+        "…under the device list and under a status (searching, none found, off)")
     local gen = assert(io.open(ZEN .. "/modules/settings/sections/general_settings.lua")):read("*a")
     check(gen:find("if Bluetooth.isAvailable() then", 1, true) and gen:find('require("modules/menu/bluetooth_switcher").open', 1, true),
         "Settings → General has the Bluetooth row (tick: on/off; tap: the devices) where Bluetooth is available")
