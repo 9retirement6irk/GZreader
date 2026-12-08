@@ -137,6 +137,13 @@ local function readJson(path)
     return ok and type(data) == "table" and data or nil
 end
 
+--- Whether an audiobook's track is there: the file, or (a Kindle that can't open MP4 files converts
+--- a track once into AAC chunks beside where it was, and the file goes) its chunks.
+function Open.trackThere(file)
+    local lfs = require("libs/libkoreader-lfs")
+    return lfs.attributes(file, "mode") == "file" or lfs.attributes(file .. ".chunks/index.json", "mode") == "file"
+end
+
 --- The copy of `audio` (a path in the EPUB at `epub`) made for its audiobook, or nil.
 function Open.copiedAudio(epub, audio)
     local p = plugin()
@@ -148,13 +155,6 @@ function Open.copiedAudio(epub, audio)
     if not name then return nil end
     local file = dir .. "/" .. name
     return Open.trackThere(file) and file or nil
-end
-
---- Whether an audiobook's track is on the Kindle: the file itself, or what a
---- Kindle 3 keeps of it once converted (its AAC chunks beside where it was).
-function Open.trackThere(file)
-    local lfs = require("libs/libkoreader-lfs")
-    return lfs.attributes(file, "mode") == "file" or lfs.attributes(file .. ".chunks/index.json", "mode") == "file"
 end
 
 --- The audiobook made from the EPUB at `path`, made now if it isn't yet (its
@@ -839,7 +839,7 @@ function Open.install()
                 if how == "narration" then
                     UIManager():scheduleIn(1, function()
                         local ok, why, fmt = require("gzreader_narration").play(ui)
-                        if not ok then require("gzreader_narration").couldnt(why, fmt) end
+                        if not ok and why ~= "converting" then require("gzreader_narration").couldnt(why, fmt) end
                     end)
                 end
                 if cb then return cb(ui, ...) end

@@ -20420,6 +20420,14 @@ print("Narrated EPUBs (gzreader_narration.lua): EPUB 3 media overlays, the sente
     local size = file and lfs.attributes(file, "size")
     check(file and size == lfs.attributes(PLUGIN .. "/../../tools/gzreader/tests/media/narration.mp3", "size"),
         "Narration: the MP3 copied out of the book into the cache, whole")
+    -- (a Kindle 3 converts an M4A into AAC chunks and deletes the file: not copied out again)
+    os.rename(file, file .. ".away")
+    os.execute("mkdir -p '" .. file .. ".chunks'")
+    local cf = io.open(file .. ".chunks/index.json", "w"); cf:write('{"starts":[0]}'); cf:close()
+    check(N.audioFile(book, pars[1].audio) == file and lfs.attributes(file, "mode") == nil,
+        "…converted for a Kindle 3 (its chunks there, the file gone): not copied out of the book again")
+    os.execute("rm -rf '" .. file .. ".chunks'")
+    os.rename(file .. ".away", file)
     local dir = file:match("^(.*)/[^/]*$")
     local old = N.CACHE_DIR .. "/oldbook"
     lfs.mkdir(old)
@@ -20483,6 +20491,82 @@ print("Narrated EPUBs (gzreader_narration.lua): EPUB 3 media overlays, the sente
     check(cur.paused_at == nil and cur.i == 5 and played[#played] == 12000, "Narration: resumed from the sentence it was on")
     N.stop("test")
     check(N.current == nil and not cur.playing, "Narration: stopped")
+    -- M4A narration (BookOrbit's read-along books) on a Kindle 3: it has players for MP3 and AAC only, so
+    -- the audio is converted once, then played (it said "No player has been found for M4A audio")
+    ;(function()
+        local Audiobook = require("gzreader_audiobook")
+        local saved_n = { audioFile = N.audioFile, prepare = Audiobook.prepare, chosen = Engine.chosen, play = Engine.play }
+        local adir = WORK .. "/narr-m4a"
+        os.execute("rm -rf '" .. adir .. "' && mkdir -p '" .. adir .. "'")
+        local f = io.open(adir .. "/narration.m4a", "w"); f:write("mp4"); f:close()
+        N.audioFile = function() return adir .. "/narration.m4a" end
+        Engine.chosen = function(fmt) return (fmt == "mp3" or fmt == "aac") and { id = "test-" .. fmt } or nil end
+        local srcs, players = {}, {}
+        Engine.play = function(p, src) srcs[#srcs + 1] = src; players[#players + 1] = p.id; return true, src.offset_ms end
+        local prepared, finish
+        Audiobook.prepare = function(dir, tracks, title, on_done) prepared = { dir = dir, tracks = tracks, title = title }; finish = on_done end
+        local messages = {}
+        local UIM = require("ui/uimanager")
+        local was_show = UIM.show
+        UIM.show = function(_s, w) messages[#messages + 1] = type(w.text) == "string" and w.text or "?" end
+        local was_info = package.loaded["ui/widget/infomessage"]
+        package.loaded["ui/widget/infomessage"] = { new = function(_c, o) return o end }
+        check(N.needsConversion(adir .. "/narration.m4a") and not N.needsConversion(adir .. "/narration.mp3")
+            and N.convertedSource(adir .. "/narration.m4a", 0) == nil, "Narration: an M4A on a Kindle with players for MP3 and AAC only: to be converted first")
+        local on = N.toggle(ui)
+        check(on == false and N.current == nil and prepared and prepared.dir == adir and #prepared.tracks == 1 and prepared.tracks[1].file == "narration.m4a"
+            and #messages == 0 and #srcs == 0, "…Read aloud: its audio is converted first (once, with the audiobook player's window), no \"No player\" message")
+        N.toggle(ui)
+        check(N.converting == true and prepared.tracks[1].file == "narration.m4a", "…a second tap meanwhile: nothing more started")
+        -- converted: it plays by itself, from the page, through the AAC player
+        os.execute("mkdir -p '" .. adir .. "/narration.m4a.chunks'")
+        f = io.open(adir .. "/narration.m4a.chunks/index.json", "w"); f:write('{"starts":[0,600000]}'); f:close()
+        finish(true)
+        check(N.current and N.current.playing and #srcs == 1 and srcs[1].kind == "chunks" and srcs[1].dir == adir .. "/narration.m4a.chunks"
+            and srcs[1].offset_ms == 0 and players[1] == "test-aac" and N.converting == nil,
+            "…converted: the narration plays from this page, its AAC through the AAC player")
+        N.stop("test")
+        prepared = nil
+        check(N.toggle(ui) == true and prepared == nil and #srcs == 2, "…the next time: played at once (converted once)")
+        -- the next chapter's audio is another file: converted when the narration comes to it, then on from there
+        local npars, saved_audio = N.current.book.pars, {}
+        for k = 5, #npars do saved_audio[k] = npars[k].audio; npars[k].audio = "OEBPS/audio/second.m4a" end
+        f = io.open(adir .. "/second.m4a", "w"); f:write("mp4"); f:close()
+        N.audioFile = function(_b, audio) return adir .. "/" .. audio:match("([^/]+)$"):gsub("%.mp3$", ".m4a") end
+        local ncur = N.current
+        ncur.t0 = ncur.t0 - 12.5 -- (past the first file's last sentence)
+        ncur:tick()
+        check(N.current == nil and prepared and prepared.tracks[1].file == "second.m4a" and #prepared.tracks == 1 and #srcs == 2,
+            "…the next chapter's audio file: converted when the narration comes to it (not the whole book before it starts)")
+        os.execute("mkdir -p '" .. adir .. "/second.m4a.chunks'")
+        f = io.open(adir .. "/second.m4a.chunks/index.json", "w"); f:write('{"starts":[0]}'); f:close()
+        finish(true)
+        check(N.current and N.current.i == 5 and srcs[3].dir == adir .. "/second.m4a.chunks" and srcs[3].offset_ms == npars[5].b,
+            "…then it carries on from that sentence")
+        for k, a in pairs(saved_audio) do npars[k].audio = a end
+        N.audioFile = function() return adir .. "/narration.m4a" end
+        N.stop("test")
+        prepared = nil
+        -- the conversion failing: said so; no AAC player found yet: the audio test asked for, as before
+        os.remove(adir .. "/narration.m4a.chunks/index.json")
+        N.toggle(ui)
+        finish(false, "no progress")
+        check(#messages == 1 and messages[1]:find("couldn't be prepared for this Kindle", 1, true) and N.current == nil and N.converting == nil,
+            "…the conversion failing: said so")
+        Engine.chosen = function(fmt) return fmt == "mp3" and { id = "test-mp3" } or nil end
+        prepared = nil
+        N.toggle(ui)
+        check(prepared == nil and #messages == 2 and messages[2]:find("No player has been found for AAC audio", 1, true),
+            "…no AAC player found yet: the audio test asked for (AAC, the one this Kindle needs)")
+        -- a Kindle with Bluetooth sound plays M4A as it is
+        Engine.chosen = function(fmt) return { id = "bt-" .. fmt } end
+        check(not N.needsConversion(adir .. "/narration.m4a") and N.toggle(ui) == true and srcs[#srcs].kind == "file" and players[#players] == "bt-m4a",
+            "…a Kindle that plays M4A itself: played as it is")
+        N.stop("test")
+        UIM.show = was_show
+        package.loaded["ui/widget/infomessage"] = was_info
+        N.audioFile, Audiobook.prepare, Engine.chosen, Engine.play = saved_n.audioFile, saved_n.prepare, saved_n.chosen, saved_n.play
+    end)()
     -- Read aloud in a narrated book: the narration (tap again: stopped); the Kindle's voice when chosen
     local Touch = require("gzreader_touch")
     local saved_player = Touch.player
@@ -20669,6 +20753,34 @@ print("Narrated EPUBs (gzreader_narration.lua): EPUB 3 media overlays, the sente
         Touch.player, Open.SLIM_MIN, Open.freeBytes = was_player, was_min, was_free
         Open.declined = {}
     end)()
+    -- (a Kindle that can't open MP4 files converts that copy into AAC chunks, and the file goes: still that copy.
+    -- A Kindle Scribe converted it, copied the audio out of the book a second time, and waited for ever on a
+    -- conversion of that with nowhere to write)
+    os.rename(copy, copy .. ".away")
+    check(Open.copiedAudio(epub, book.pars[1].audio) == nil, "the audiobook's track gone: not there")
+    os.execute("mkdir -p '" .. copy .. ".chunks'")
+    do local cf = io.open(copy .. ".chunks/index.json", "w"); cf:write('{"starts":[0]}'); cf:close() end
+    check(Open.copiedAudio(epub, book.pars[1].audio) == copy and N.audioFile(book, book.pars[1].audio) == copy and Open.trackThere(copy)
+        and lfs.attributes(copy, "mode") == nil, "…converted (its chunks beside where it was): still that copy, nothing copied out of the book again")
+    os.execute("rm -rf '" .. copy .. ".chunks'")
+    os.rename(copy .. ".away", copy)
+    -- the converted audio's folder is made where it's asked for: also from the folder KOReader runs in ("./cache/…")
+    do
+        local was_dir = lfs.currentdir()
+        os.execute("mkdir -p '" .. WORK .. "/relbase'")
+        lfs.chdir(WORK .. "/relbase")
+        AB.mkdirp("./cache/gz-narration/abc/ch1.m4a.chunks")
+        AB.mkdirp("plain/deep")
+        local rel = lfs.attributes(WORK .. "/relbase/cache/gz-narration/abc/ch1.m4a.chunks", "mode") == "directory"
+            and lfs.attributes(WORK .. "/relbase/plain/deep", "mode") == "directory"
+        lfs.chdir(was_dir)
+        AB.mkdirp(WORK .. "/relbase/abs/deep")
+        check(rel and lfs.attributes(WORK .. "/relbase/abs/deep", "mode") == "directory" and lfs.attributes("/cache/gz-narration/abc", "mode") == nil,
+            "a folder for converted audio is made from the folder KOReader runs in when its path starts there (not from /), and from / when it's a full path")
+        local asrc = io.open(PLUGIN .. "/gzreader_audiobook.lua"):read("*a")
+        check(asrc:find('if not text and secs() - last_change > Audiobook.START_SECONDS then return finish(false, "the conversion didn\'t start") end', 1, true) ~= nil
+            and AB.START_SECONDS == 30, "a conversion that writes nothing in 30 seconds is given up (it said nothing and waited)")
+    end
     -- the server's audiobook of the book, downloaded: that one
     plugin.store.downloads["777"] = { path = epub }
     local saved_load = AB.load
