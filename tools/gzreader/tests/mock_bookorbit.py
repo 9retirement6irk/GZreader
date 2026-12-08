@@ -125,6 +125,10 @@ def readers():
     ]
 
 
+UPLOAD_FORMATS = ("epub", "kepub", "pdf", "djvu", "mobi", "azw", "azw3", "cbz", "cbr", "cb7", "fb2", "m4b", "m4a", "mp3", "opus", "ogg", "flac")
+UPLOAD_DATA = {}  # upload session id -> the bytes so far
+
+
 def fresh():
     return {
         "capabilities": list(CAPABILITIES),
@@ -146,6 +150,15 @@ def fresh():
         "cors_origin": None,      # a site a reverse proxy in front lets in (BookOrbit itself sends no CORS headers)
         "requests": [],           # book requests: {id, userId, title, authors, mediaKind, status, ...}
         "request_permission": True,  # the "Request books" permission (False: 403)
+        # the Library Dock and upload sessions (UploadSessionService, LibraryDockController)
+        "dock_permission": True,  # the "Library Dock" permission (False: 403)
+        "library_docks": True,    # False: a BookOrbit without library docks (GET book-dock/docks answers 404)
+        "docks": [{"dockId": 1, "libraryId": 1, "libraryName": "Novels", "allowedFormats": []},
+                  {"dockId": 2, "libraryId": 2, "libraryName": "Comics", "allowedFormats": ["cbz", "cbr"]}],
+        "uploads": {},            # id -> the session; its bytes under "data" (hex of nothing: kept as bytes in UPLOAD_DATA)
+        "dock_files": [],         # what reached the dock: {id, filename, sizeBytes, libraryId, sha256}
+        "upload_max": 500 * 1024 * 1024,
+        "upload_drop_reply": 0,   # this many chunks are stored but answered 502 (the reply lost on the way)
         "request_status": "pending",  # what a new request starts as ("approved" with auto-approve)
         "progress": {},           # hash -> {percentage, progress, device, device_id, timestamp}
         "playback": {},           # book id -> state
@@ -857,7 +870,64 @@ class Handler(BaseHTTPRequestHandler):
                     z.writestr("bookorbit.koplugin/main.lua", "-- (the plugin itself: not GZreader's to read)\n" * 400)
                 return self.send(200, buf.getvalue(), "application/zip", {"Cache-Control": "no-store"})
             return self.error(404, "Not Found")
+        # the Library Dock: the docks to upload into, and upload sessions (in pieces)
+        if p == "book-dock/docks" and method == "GET":
+            if not self.api_key():
+                return
+            STATE["seen"].append([method, p])
+            if not STATE["library_docks"]:
+                return self.error(404, "Cannot GET /api/v1/book-dock/docks")
+            if not STATE["dock_permission"]:
+                return self.error(403, "Forbidden resource")
+            return self.send(200, {"docks": STATE["docks"]})
+        if p == "uploads" or p.startswith("uploads/"):
+            if not self.api_key(write=method not in ("GET", "HEAD")):
+                return
+            STATE["seen"].append([method, p])
+            return self.uploads(method, p[len("uploads"):].lstrip("/"))
         # book requests: ask for a book the server doesn't have; your own listed, newest first
+        # a book's story guide: its status (anyone who can see the book), its file ("Build story guides")
+        m = re.match(r"^books/(\d+)/story-guide(/file)?$", p)
+        if m:
+            if not self.api_key():
+                return
+            STATE["seen"].append([method, p + ("?" + "&".join("%s=%s" % kv for kv in sorted(q.items())) if q else "")])
+            bid, file = int(m.group(1)), m.group(2)
+            guide = STATE.get("story_guides", {}).get(str(bid))
+            if not file:
+                return self.send(200, {"fileId": int(q.get("fileId") or 0) or None, "textKey": "k", "canManage": False, "build": {},
+                                       "guide": {"builtAt": guide["built"], "coverage": 1, "format": 1, "outdated": False, "modelsChanged": False} if guide else None,
+                                       "job": None})
+            if not STATE.get("story_guide_permission", True):
+                return self.error(403, "Forbidden resource")
+            if not guide:
+                return self.error(404, "This book has no story guide")
+            data = open(guide["path"], "rb").read()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
+        # the reader's own reading sessions, a week at a time (UserStatisticsController: session-timeline)
+        if p == "user-statistics/session-timeline":
+            if not self.api_key():
+                return
+            STATE["seen"].append([method, p])
+            if STATE.get("sessions_refused"):
+                return self.error(403, "API keys cannot use this route", "API_KEY_ROUTE_FORBIDDEN")
+            import datetime
+            y, w = int(q.get("year") or 2026), int(q.get("week") or 1)
+            monday = datetime.date.fromisocalendar(y, w, 1)
+            items = []
+            # (every fourth week: a session of 30, 60 or 90 minutes with one of the first three books, Monday 21:00 UTC)
+            if w % 4 == 1:
+                b = BOOKS[w % 3]
+                items.append({"sessionId": y * 100 + w, "bookId": b["id"], "bookTitle": b["title"], "bookFormat": "EPUB", "bookSource": "koreader",
+                              "startedAt": monday.isoformat() + "T21:00:00.000Z", "endedAt": monday.isoformat() + "T22:00:00.000Z",
+                              "durationSeconds": 1800 * (1 + w % 3)})
+            sunday = monday + datetime.timedelta(days=6)
+            return self.send(200, {"year": y, "week": w, "weekStart": monday.isoformat(), "weekEnd": sunday.isoformat(), "items": items})
         if p == "book-requests" or p.startswith("book-requests/"):
             if not self.api_key(write=method != "GET"):
                 return
@@ -878,6 +948,102 @@ class Handler(BaseHTTPRequestHandler):
                 return
             STATE["seen"].append([method, p])
             return self.audiobooks(method, p[len("audiobooks/"):])
+        return self.error(404, "Not Found")
+
+    # upload sessions -----------------------------------------------------------
+    def upload_view(self, u):
+        return {k: u[k] for k in ("id", "filename", "sizeBytes", "receivedBytes", "chunkSizeBytes", "status", "target",
+                                  "errorCode", "errorMessage", "bookId", "bookDockFileId")}
+
+    def uploads(self, method, rest):
+        ups = STATE["uploads"]
+        if rest == "" and method == "POST":
+            d = self.body()
+            if not isinstance(d, dict) or not isinstance(d.get("filename"), str) or not isinstance(d.get("sizeBytes"), int) \
+                    or d["sizeBytes"] < 1 or not re.match(r"^[A-Za-z0-9._:-]{8,100}$", str(d.get("idempotencyKey") or "")) \
+                    or not isinstance(d.get("target"), dict):
+                return self.error(400, "Bad upload session")
+            target = d["target"]
+            if target.get("kind") != "book_dock":
+                return self.error(400, "the mock only has the dock", "UPLOAD_TARGET_INVALID")
+            for u in ups.values():
+                if u["key"] == d["idempotencyKey"] and u["status"] in ("receiving", "processing", "completed"):
+                    if u["filename"] != d["filename"] or u["sizeBytes"] != d["sizeBytes"] or u["target"] != target:
+                        return self.error(409, "Idempotency key is already used by a different upload", "UPLOAD_SESSION_STATE_INVALID")
+                    return self.send(201, self.upload_view(u))
+            if not STATE["dock_permission"]:
+                return self.error(403, "Library Dock access is required")
+            if d["sizeBytes"] > STATE["upload_max"]:
+                return self.error(413, "File exceeds the upload limit", "UPLOAD_TOO_LARGE")
+            ext = d["filename"].rsplit(".", 1)[-1].lower() if "." in d["filename"] else ""
+            if ext not in UPLOAD_FORMATS:
+                return self.error(400, "Unsupported format", "UPLOAD_FORMAT_UNSUPPORTED")
+            if target.get("libraryId") is not None:
+                dock = next((k for k in STATE["docks"] if k["libraryId"] == target["libraryId"]), None)
+                if not dock:
+                    return self.error(400, "This library has no Library Dock turned on", "UPLOAD_TARGET_INVALID")
+                if dock["allowedFormats"] and ext not in dock["allowedFormats"]:
+                    return self.error(400, "Format not allowed in this library", "UPLOAD_FORMAT_NOT_ALLOWED")
+            uid = "%08d-0000-4000-8000-%012d" % (len(ups) + 1, len(ups) + 1)
+            u = {"id": uid, "key": d["idempotencyKey"], "filename": d["filename"], "sizeBytes": d["sizeBytes"], "receivedBytes": 0,
+                 "chunkSizeBytes": 16 * 1024 * 1024, "status": "receiving", "target": target, "errorCode": None, "errorMessage": None,
+                 "bookId": None, "bookDockFileId": None, "chunks": 0}
+            ups[uid] = u
+            UPLOAD_DATA[uid] = b""
+            return self.send(201, self.upload_view(u))
+        m = re.match(r"^([0-9a-f-]{36})(?:/(chunks|complete))?$", rest)
+        u = m and ups.get(m.group(1))
+        if not u:
+            return self.error(404, "Upload session not found")
+        if not m.group(2) and method == "GET":
+            return self.send(200, self.upload_view(u))
+        if m.group(2) == "chunks" and method == "POST":
+            n = int(self.headers.get("Content-Length") or 0)
+            raw = self.rfile.read(n) if n else b""
+            offset = self.headers.get("Upload-Offset")
+            if not offset or not offset.isdigit():
+                return self.error(400, "Upload-Offset must be a non-negative integer")
+            if u["status"] != "receiving":
+                return self.error(409, "Upload is not receiving", "UPLOAD_SESSION_STATE_INVALID")
+            if int(offset) != u["receivedBytes"]:
+                body = {"statusCode": 409, "errorCode": "UPLOAD_OFFSET_MISMATCH", "expectedOffset": u["receivedBytes"],
+                        "message": "Expected upload offset %d, received %s" % (u["receivedBytes"], offset)}
+                return self.send(409, body)
+            ctype = self.headers.get("Content-Type") or ""
+            bm = re.match(r"^multipart/form-data;\s*boundary=(\S+)$", ctype)
+            if not bm:
+                return self.error(400, "No chunk provided")
+            sep = b"--" + bm.group(1).encode()
+            part = raw.split(sep)[1] if sep in raw else b""
+            head, _, data = part.partition(b"\r\n\r\n")
+            if b"filename=" not in head:
+                return self.error(400, "No chunk provided")
+            data = data[:-2] if data.endswith(b"\r\n") else data
+            if len(data) == 0:
+                return self.error(400, "File must not be empty", "UPLOAD_EMPTY")
+            if len(data) > u["sizeBytes"] - u["receivedBytes"]:
+                return self.error(413, "Chunk exceeds the remaining upload size", "UPLOAD_TOO_LARGE")
+            UPLOAD_DATA[u["id"]] += data
+            u["receivedBytes"] += len(data)
+            u["chunks"] += 1
+            if STATE["upload_drop_reply"] > 0:
+                STATE["upload_drop_reply"] -= 1
+                return self.error(502, "Bad Gateway")
+            return self.send(201, self.upload_view(u))
+        if m.group(2) == "complete" and method == "POST":
+            if u["status"] == "completed":
+                return self.send(202, self.upload_view(u))
+            if u["receivedBytes"] != u["sizeBytes"]:
+                return self.error(409, "Upload is incomplete", "UPLOAD_SESSION_STATE_INVALID")
+            data = UPLOAD_DATA.pop(u["id"], b"")
+            if u["filename"].lower().endswith(".epub") and not data.startswith(b"PK"):
+                u["status"], u["errorCode"] = "failed", "UPLOAD_CONTENT_INVALID"
+                return self.error(400, "The file is not a readable EPUB", "UPLOAD_CONTENT_INVALID")
+            f = {"id": 900 + len(STATE["dock_files"]) + 1, "filename": u["filename"], "sizeBytes": len(data),
+                 "libraryId": u["target"].get("libraryId"), "sha256": hashlib.sha256(data).hexdigest()}
+            STATE["dock_files"].append(f)
+            u["status"], u["bookDockFileId"] = "completed", f["id"]
+            return self.send(202, self.upload_view(u))
         return self.error(404, "Not Found")
 
     # KOReader API ------------------------------------------------------------

@@ -6,8 +6,9 @@ local _ = require("gettext")
 
 local M = {}
 
-function M.build(_ctx)
+function M.build(ctx)
     local items = {}
+    local config, plugin = ctx.config, ctx.plugin
 
     -- GZreader: no Extract metadata (CoverBrowser reads a book's details and
     -- cover by itself when it shows the book; GZreader's Catalog has its own)
@@ -28,6 +29,23 @@ function M.build(_ctx)
     -- gestures plugin isn't in GZreader, nothing reads gestures.lua), no
     -- Plugin management or Patch management (turning off gzreader, zenos or
     -- coverbrowser breaks GZreader; patches are untested code).
+
+    table.insert(items, {
+        text = _("Hide connection alerts"),
+        help_text = _("Hide the notices shown when Wi-Fi turns on, connects or turns off, and when a Bluetooth keyboard or remote connects or disconnects. Connection problems are still shown."),
+        checked_func = function()
+            return type(config.developer) == "table"
+                and config.developer.hide_connection_alerts == true
+        end,
+        callback = function()
+            if type(config.developer) ~= "table" then config.developer = {} end
+            config.developer.hide_connection_alerts = config.developer.hide_connection_alerts ~= true
+            plugin:saveConfig()
+        end,
+    })
+
+    -- (GZreader: the undo of ZenOS's remotes and controllers setup is on Bluetooth's own page,
+    -- modules/menu/bluetooth_switcher.lua, while its changes are there)
 
     return items
 end

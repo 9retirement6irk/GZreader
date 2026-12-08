@@ -273,6 +273,12 @@ function Grimmory:init()
         -- (which server they're from, for the widget's choices; and the page a tap on it opens)
         rawset(_G, "__GZ_BOOK_SERVER", function() return plugin_ref:backend() end)
         rawset(_G, "__GZ_SERVER_STATS_PAGE", function() return require("gzreader_statspage").show(plugin_ref) end)
+        -- ZenOS's Reading Wrapped counted from the book server: every device's year (gzreader_wrapsrv.lua)
+        local wrapped_hooks
+        rawset(_G, "__GZ_WRAPPED", function()
+            wrapped_hooks = wrapped_hooks or require("gzreader_wrapsrv").hooks(plugin_ref)
+            return wrapped_hooks
+        end)
         -- Home's recently read with the server's books in progress (an option of the Recent strip)
         rawset(_G, "__GZ_SERVER_RECENT", require("gzreader_serverrecent").hook(plugin_ref))
         -- book spines in their cover's colour on colour screens (shelf.lua asks)
@@ -767,6 +773,12 @@ function Grimmory:accountItems()
             keep_menu_open = true,
             callback = function(touchmenu) self:askBookOrbitApiKey(touchmenu) end,
         } or nil,
+        orbit and {
+            text = _("Upload books to BookOrbit…"),
+            enabled_func = function() return require("gzreader_bo_upload").can(self) end,
+            help_text = _("The books on this Kindle that BookOrbit doesn't have (copied over USB, sent from a browser, or from another server) can be uploaded to BookOrbit's Library Dock, where they wait to be filed into a library. Needs the BookOrbit API key with Read and write access, and the “Library Dock” permission on your BookOrbit account. A book's Manage menu has Upload to BookOrbit… too."),
+            sub_item_table_func = function() return require("gzreader_bo_upload").menuItems(self) end,
+        } or nil,
         {
             text = _("Connect to BookOrbit by typing"),
             help_text_func = function()
@@ -1029,6 +1041,13 @@ local ERRORS = {
     bookorbit_key_no_signin = T(_("BookOrbit accepted the API key but didn't hand over the %1 sync sign-in. Sign in with the %1 sync user name and password instead (BookOrbit: Settings → Devices → %1)."), "KOReader"),
     bookorbit_delivery_original = T(_("BookOrbit is set to send this sign-in's read-aloud EPUBs with their narration. This Kindle has no sound to play it, and the files are much bigger. In BookOrbit: Settings → Devices → %1 → Read-aloud EPUB delivery → Automatic."), "KOReader"),
     bookorbit_requests_refused = _("BookOrbit didn't allow that. The API key needs “Request books” ticked when you make it, and your BookOrbit account has to be allowed to request books."),
+    bookorbit_dock_refused = _("BookOrbit didn't allow the upload. Your BookOrbit account needs the “Library Dock” permission (an admin gives it: Settings → Users), and the API key has to include it."),
+    bookorbit_upload_too_large = _("the file is bigger than BookOrbit accepts (its upload size limit)."),
+    bookorbit_upload_format = _("BookOrbit, or that library, doesn't take this kind of file."),
+    bookorbit_upload_unreadable = _("BookOrbit couldn't read the file as a book."),
+    bookorbit_upload_duplicate = _("BookOrbit has it already."),
+    bookorbit_upload_server_full = _("BookOrbit's server is out of storage."),
+    bookorbit_upload_no_dock = _("that library has no Library Dock turned on in BookOrbit (or it's read-only)."),
     bookorbit_friends_no_permission = _("BookOrbit didn't let this account see other people's reading. It needs “View user activity”: an admin gives it to your account in BookOrbit (Settings → Users), and your API key must have it ticked too (make a new key if it doesn't)."),
     bookorbit_friend_private = _("They keep their reading private now."),
     bookorbit_friend_summary_only = _("They share a summary only now."),
@@ -2266,6 +2285,8 @@ function Grimmory:onReaderReady()
         if entry.hash then self:save() end
     end
     Log.info("opened Grimmory book", book_id, "file_id", tostring(entry.file_id), "format", tostring(entry.format))
+    -- (BookOrbit's story guide for it, when it has one: the quick panel's Story guide)
+    pcall(function() require("gzreader_storyguide").check(self, self.ui) end)
     -- (Grimmory's copy replaced since this one was downloaded: offered again, once)
     pcall(function() require("gzreader_newcopy").check(self, self.ui, book_id, entry) end)
     pcall(function() require("gzreader_layout").opened(self.ui.document, entry, book_id) end)
@@ -2664,6 +2685,8 @@ function Grimmory:matchLibraryFiles(index)
     local linked = {}
     for _id, e in pairs(self.store.downloads) do if type(e) == "table" and e.path then linked[e.path] = true end end
     local tried = self.store.bookorbit_unmatched or {}
+    local oks, sent = pcall(function() return require("gzreader_bo_upload").sent(self) end)
+    if not oks or type(sent) ~= "table" then sent = {} end
     local paths = {}
     for name in lfs.dir(dir) do
         local path = dir .. "/" .. name
@@ -2672,7 +2695,8 @@ function Grimmory:matchLibraryFiles(index)
             and lfs.attributes(path, "mode") == "file" then
             -- (asked before and not BookOrbit's: again only when the file changed)
             local stamp = tostring(lfs.attributes(path, "size")) .. ":" .. tostring(lfs.attributes(path, "modification"))
-            if tried[name] ~= stamp then paths[#paths + 1] = { path = path, name = name, stamp = stamp } end
+            -- (uploaded to BookOrbit's Library Dock: asked again until it's filed there, gzreader_bo_upload.lua)
+            if tried[name] ~= stamp or sent[name] then paths[#paths + 1] = { path = path, name = name, stamp = stamp } end
         end
         if #paths >= 400 then break end
     end
@@ -2707,6 +2731,7 @@ function Grimmory:matchLibraryFiles(index)
                 self.store.downloads[id] = { path = f.path, title = titles[id] or f.name:gsub("%.[%w]+$", ""),
                     format = (f.name:match("%.([%w]+)$") or ""):upper(), file_id = tonumber(m.file_id), hash = f.hash }
                 self.store.bookorbit_unmatched[f.name] = nil
+                if type(self.store.bookorbit_sent) == "table" then self.store.bookorbit_sent[f.name] = nil end
                 n_linked = n_linked + 1
             elseif not id then
                 self.store.bookorbit_unmatched[f.name] = f.stamp

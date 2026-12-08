@@ -7719,86 +7719,70 @@ print("Keep-alive inside a background process (one connection for several reques
     if pf then os.execute("kill " .. (pf:read("*l") or "") .. " 2>/dev/null"); pf:close(); os.remove(WORK .. "/keepalive.pid") end
 end)()
 
-print("Story guide: people, places, terms and what's happened, from the book's own text")
+print("Story guide: BookOrbit's story guide files (letters, spots, what's shown up to your place)")
 ;(function()
-    local G = require("gzreader_storyguide")
-    local AI = require("gzreader_ai")
-    -- the parts: the contents' top chapters up to your page; the one you're in up to where you are
-    local toc = { { title = "Part One", depth = 1, page = 1, xpointer = "/p1" }, { title = "Ch 1", depth = 2, page = 2, xpointer = "/c1" },
-        { title = "Part Two", depth = 1, page = 40, xpointer = "/p2" }, { title = "Part Three", depth = 1, page = 90, xpointer = "/p3" } }
-    local parts = G.parts(toc, 55, "/here")
-    check(#parts == 2 and parts[1].title == "Part One" and parts[1].from == "/p1" and parts[1].to == "/p2" and not parts[1].partial
-        and parts[2].title == "Part Two" and parts[2].to == "/here" and parts[2].partial and #G.parts(toc, 1, "/x") == 1,
-        "the parts: each top chapter read, then the one you're in, up to your place")
-    -- the question: the part's text, cut; only that text; JSON back
-    local long = string.rep("word ", G.MAX_WORDS + 50)
-    local q = G.question("Moby-Dick", "Herman Melville", parts[2], long)
-    check(q.text:find('Book: "Moby-Dick" by Herman Melville.', 1, true) and q.text:find("Part: Part Two (read up to here so far)", 1, true)
-        and q.text:find("(its start)", 1, true) and G.words(q.text) < G.MAX_WORDS + 200 and q.system:find("Use only the text you are given", 1, true)
-        and q.what == "story guide", "the question: the book, the part and its text (cut at " .. G.MAX_WORDS .. " words), only that text, JSON back")
-    local a1 = G.parse('Here: {"summary":"Ishmael goes to sea.","people":[{"name":"Ishmael","about":"the narrator"},{"name":"Queequeg","about":"a harpooner"}],'
-        .. '"places":[{"name":"New Bedford","about":"a port"}],"terms":[]}')
-    local a2 = G.parse('{"summary":"They sail.","people":[{"name":"ishmael","about":"a sailor now"},{"name":"Ahab","about":"the captain"}],"places":[],"terms":[{"name":"Pequod","about":"the ship"}]}')
-    check(a1 and a1.summary == "Ishmael goes to sea." and #a1.people == 2 and a2 and G.parse("no json") == nil, "an answer read from the AI's text")
-    a1.title, a2.title = "Part One", "Part Two"
-    local m = G.merge({ a1, a2 })
-    check(#m.people == 3 and m.people[1].name == "Ishmael" and m.people[1].count == 2 and m.people[1].about == "a sailor now"
-        and #m.terms == 1 and #m.parts == 2, "put together: each name once, what the latest part said, how many parts it came up in, the most first")
-    local r = G.render(m, "Up to 28% \u{00B7} Part Two", "Claude")
-    check(r:find("People\n\u{2022} Ishmael \u{2014} a sailor now  (2)", 1, true) and r:find("Places", 1, true) and r:find("Terms", 1, true)
-        and r:find("So far\nPart One: Ishmael goes to sea.", 1, true) and r:find("Made by Claude from the book's own text", 1, true),
-        "the window: People, Places, Terms, then what happened part by part, who made it")
-    -- the tile: an AI key, a book that reflows
-    local doc = { info = { has_pages = false }, getCurrentPage = function() return 55 end, getPageCount = function() return 200 end,
-        getXPointer = function() return "/here" end,
-        getTextFromXPointers = function(_d, a, b) return "text of " .. a .. " to " .. b .. " " .. string.rep("w ", 100) end }
-    local ui = { document = doc, toc = { toc = toc, fillToc = function() end, getTocTitleByPage = function() return "Part Two" end },
-        doc_props = { display_title = "Moby-Dick", authors = "Herman Melville" } }
-    local was_hw, was_ai = plugin.store.handwriting, plugin.store.ai
-    plugin.store.handwriting, plugin.store.ai = nil, nil
-    check(G.tile(plugin, ui) == nil, "no AI key: no tile")
-    AI.settings(plugin).claude.key = "sk-example"
-    local tile = G.tile(plugin, ui)
-    check(tile and tile.id == "storyguide" and tile.label == "Story guide" and io.open(PLUGIN .. "/icons/panel/storyguide.svg") ~= nil, "an AI key: Story guide, with its icon")
-    check(G.tile(plugin, { document = { info = { has_pages = true } } }) == nil, "…not for a PDF (no text a part at a time)")
-    -- tapped: asks first, then each part, kept; later only the new
-    local store = {}
-    ui.doc_settings = { readSetting = function(_s, k) return store[k] end, saveSetting = function(_s, k, v) store[k] = v end }
-    local UIM = require("ui/uimanager")
-    local was_show, was_close, was_ask, was_tick = UIM.show, UIM.close, AI.ask, UIM.nextTick
-    local saved_im, saved_tv, saved_cb = package.loaded["ui/widget/infomessage"], package.loaded["ui/widget/textviewer"], package.loaded["ui/widget/confirmbox"]
-    package.loaded["ui/widget/infomessage"] = { new = function(_c, o) o.kind = "info"; return o end }
-    package.loaded["ui/widget/textviewer"] = { new = function(_c, o) o.kind = "viewer"; return o end }
-    package.loaded["ui/widget/confirmbox"] = { new = function(_c, o) o.kind = "confirm"; return o end }
-    local shown, asked = {}, {}
-    UIM.show = function(_s, w) shown[#shown + 1] = w end
-    UIM.close = function(_s, w) if w then w.closed = true end end
-    UIM.nextTick = function(_s, f) f() end
-    AI.ask = function(_p, question, c) asked[#asked + 1] = question; c(#asked == 1 and '{"summary":"One.","people":[{"name":"Ishmael","about":"x"}]}' or '{"summary":"Two.","people":[]}') end
-    tile.run()
-    local box = shown[#shown]
-    check(box.kind == "confirm" and box.text:find("sends the text you've read so far", 1, true) and #asked == 0, "the first time: asked before the book's text is sent")
-    box.ok_callback()
-    local w = shown[#shown]
-    check(#asked == 2 and asked[1].text:find("text of /p1 to /p2", 1, true) and asked[2].text:find("text of /p2 to /here", 1, true)
-        and w.kind == "viewer" and w.title == "Story guide" and w.text:find("Ishmael", 1, true) and w.text:find("Up to 28% \u{00B7} Part Two", 1, true),
-        "…each part asked about, the guide shown")
-    check(store.gzreader_story_guide and store.gzreader_story_guide.parts["/p1|/p2"] and store.gzreader_story_guide.parts["/p2|/here"].partial,
-        "…kept with the book (the part you're in marked as unfinished)")
-    tile.run()
-    check(#asked == 2 and shown[#shown].kind == "viewer", "opened again in the same place: shown at once, nothing asked")
-    doc.getXPointer = function() return "/further" end
-    tile.run()
-    check(#asked == 3 and asked[3].text:find("text of /p2 to /further", 1, true) and not store.gzreader_story_guide.parts["/p2|/here"],
-        "read on: only the part you're in asked about again (no question first: the book's text has gone before)")
-    UIM.show, UIM.close, AI.ask, UIM.nextTick = was_show, was_close, was_ask, was_tick
-    package.loaded["ui/widget/infomessage"], package.loaded["ui/widget/textviewer"], package.loaded["ui/widget/confirmbox"] = saved_im, saved_tv, saved_cb
-    plugin.store.handwriting, plugin.store.ai = was_hw, was_ai
-    local found = false
-    for _i, g in ipairs(require("gzreader_panel").catalog()) do
-        if g.id == "book" then for _j, t in ipairs(g.tiles) do if t.id == "storyguide" then found = true end end end
+    local F = require("gzreader_guidefile")
+    local json = require("gzreader_json")
+    local tools = PLUGIN .. "/../../tools/gzreader/tests/make_storyguide.py"
+    os.execute("python3 -I " .. tools .. " --vectors " .. WORK .. "/guide-vectors.json")
+    os.execute("python3 -I " .. tools .. " " .. WORK .. "/tide.epub " .. WORK .. "/tide.storyguide")
+    local function read(path) local f = io.open(path, "rb"); local d = f and f:read("*a"); if f then f:close() end; return d end
+    -- letters and spot hashes as the format counts them (Python's Unicode tables made the expected ones)
+    local vec = json.decode(read(WORK .. "/guide-vectors.json"))
+    local bad = {}
+    for _i, t in ipairs(vec.texts) do
+        local L = F.letters(t.text)
+        local same = #L == #t.letters and F.count(t.text) == #t.letters
+        for k = 1, #L do if L[k] ~= t.letters[k] then same = false end end
+        for k, h in ipairs(t.spots) do if F.spotHash(L, k) ~= h then same = false end end
+        if not same then bad[#bad + 1] = t.text end
     end
-    check(found, "Settings → Quick panel lists Story guide under This book")
+    check(#vec.texts == 7 and #bad == 0, "letters counted as the format says (accents, ligatures, ß, Greek, Cyrillic, Hangul, CJK, full width) and their spot hashes: "
+        .. (#bad == 0 and "all match" or table.concat(bad, " | ")))
+    check(F.count("Hello, World! 42") == 12 and F.count("") == 0 and F.count("\255\254abc") == 3, "a count: letters and numbers only; broken bytes skipped")
+    -- the guide read
+    local raw = read(WORK .. "/tide.storyguide")
+    local facts = json.decode(read(WORK .. "/tide.storyguide.facts.json"))
+    local g = F.decode(raw)
+    check(g and g.book.title == "The Tide Book" and #F.spots(g).pos == facts.spots and F.spots(g).pos[2] == facts.spot_letters[2],
+        "a gzipped guide read: its spots unpacked")
+    check(F.decode(raw:sub(3)) == nil and select(2, F.decode('{"format":"bookorbit-story-guide","minReader":2,"guide":{},"text":{"spots":""}}')) == "a newer kind of guide"
+        and select(2, F.decode('{"format":"other"}')) == "not a story guide" and F.decode(json.encode({ format = "bookorbit-story-guide", guide = {}, text = { spots = "" } })) ~= nil,
+        "refused: broken, a newer kind, not a guide; plain JSON read too")
+    check(F.spotAt(g, 0) == 0 and F.spotAt(g, facts.spot_letters[6]) == 5 and F.spotAt(g, facts.spot_letters[6] + 1) == 5 and F.spotAt(g, 10 ^ 9) == facts.spots - 1,
+        "a letter's spot: the last one at or before it")
+    -- your place: counted the same; a copy that differs a little found again by the hashes
+    local exact = F.locate(g, 500, {})
+    check(exact == 500, "too few letters to match: as counted")
+    local sp = F.spots(g)
+    local plain_words = "the second morning the captain took off his coat and said his name was ivo brand"
+    local tail = F.letters("…and the boats lay on their sides. " .. plain_words)
+    local at = facts.spot_letters[facts.ivo + 1] -- (the paragraph where Ivo Brand is named)
+    local where, matched = F.locate(g, at + #F.letters(plain_words) + 40, tail)
+    check(matched and where == sp.pos[facts.ivo + 1] + #F.letters(plain_words) and F.spotAt(g, where) == facts.ivo + 1,
+        "a copy 40 letters off: found again from the letters just before your place")
+    local far, m2 = F.locate(g, 99999, tail)
+    check(not m2 and far == 99999, "…but not from a match far from where the count says (kept as counted)")
+    -- what's shown, and when
+    local function text_at(spot) return F.render(F.view(g, spot), "Up to here", "From the test.") end
+    local before = text_at(facts.captain - 1)
+    check(before:find("Mara Quill \u{2014} A clerk who comes to Saltmarsh", 1, true) and not before:find("Captain", 1, true)
+        and not before:find("Ivo", 1, true), "before the Captain comes in: Mara, not him")
+    local captain = text_at(facts.captain)
+    check(captain:find("the Captain \u{2014} A man in a blue coat whose name nobody knows", 1, true) and not captain:find("Ivo Brand", 1, true),
+        "the Captain on his own until the book says who he is")
+    local ivo = text_at(facts.ivo)
+    check(ivo:find("Ivo Brand \u{2014} A sailor back for one more voyage", 1, true) and not ivo:find("the Captain \u{2014}", 1, true),
+        "once named, the Captain is Ivo Brand")
+    check(not ivo:find("sails with", 1, true) and text_at(facts.sail):find("Mara Quill sails with Ivo Brand", 1, true),
+        "a tie from its first quote on")
+    check(text_at(facts.chapter_ends[1] - 1):find("So far", 1, true) == nil and text_at(facts.chapter_ends[1]):find("Chapter One: Mara arrives in Saltmarsh", 1, true)
+        and not text_at(facts.chapter_ends[1]):find("Ivo", 1, true), "a chapter's summary once it's read, with its title")
+    local all = text_at(facts.spots - 1)
+    check(all:find("Saltmarsh harbour \u{2014} A harbour town", 1, true) and not all:find("lighthouse", 1, true) and all:find("Also: Café Élan", 1, true)
+        and all:find("Mara \u{2014} Keeps the harbour master's book", 1, true) == nil and all:find("Mara Quill \u{2014} Keeps the harbour master's book", 1, true),
+        "the fixes for everyone: a rename, a hidden entry; names without a line under Also; the latest line")
+    check(F.view(g, facts.spots - 1).fixes.applied == 2 and text_at(-1):find("Nothing in the guide yet", 1, true), "both fixes applied; before the first spot, nothing")
 end)()
 
 print("The request helper (opt-in): connections kept between background processes")
@@ -8671,11 +8655,51 @@ do
         "times in words")
     check(Page.footer({ name = "Grimmory", at = 1000 }, 1000 + 600):find("from Grimmory, as of 10 minutes ago", 1, true) ~= nil
         and Page.footer({ name = "BookOrbit" }, 5):find("Nothing from BookOrbit yet", 1, true) ~= nil, "the page says whose numbers and how old")
+    -- the way to Reading Wrapped at the bottom of the page
+    check(Page.wrappedLine(2026) == "Reading Wrapped: your 2026 ›", "the page offers Reading Wrapped for the year")
+    local was_wrapped = package.loaded["common/reading_wrapped"]
+    local opened = 0
+    package.loaded["common/reading_wrapped"] = { show = function() opened = opened + 1 end }
+    check(Page.wrapped() == true and opened == 1, "…and opens it")
+    package.loaded["common/reading_wrapped"] = was_wrapped
+    local Device = require("device")
+    local was_touch = Device.isTouchDevice
+    Device.isTouchDevice = function() return false end
+    check(Page.footer({ name = "Grimmory", at = 1000 }, 1600):find("Down: Reading Wrapped. Any other key closes.", 1, true) ~= nil,
+        "…with keys, Down opens it (the footer says so)")
+    Device.isTouchDevice = was_touch
     -- numbers kept from the other server aren't shown as this one's
     rplugin.store.grimmory_stats.server = "bookorbit"
     check(GS.kept(rplugin) == nil and next(GS.all(rplugin).values) == nil or GS.all(rplugin).values.week_books ~= nil,
         "numbers kept from another server aren't this one's (asked again)")
     check(rplugin.store.grimmory_stats.server == "grimmory", "…and Grimmory's are back after asking")
+    -- Reading Wrapped from Grimmory: every device's year (gzreader_wrapsrv.lua, with the real client)
+    local Wrap = require("gzreader_wrapsrv")
+    local wyear = tonumber(os.date("%Y"))
+    ctl("/addsession?book=2&start=" .. wyear .. "-03-04T21:15:00Z&secs=3600")
+    ctl("/addsession?book=2&start=" .. wyear .. "-03-05T21:15:00Z&secs=1800")
+    ctl("/addsession?book=3&start=" .. wyear .. "-03-06T07:00:00Z&secs=600")
+    ctl("/addsession?book=3&start=" .. (wyear - 1) .. "-12-30T07:00:00Z&secs=99999")
+    rplugin.store.wrapped_server = nil
+    local wdone = 0
+    Wrap.refresh(rplugin, wyear, function() wdone = wdone + 1 end)
+    local wk = Wrap.kept(rplugin, wyear)
+    local b2
+    for _i, b in ipairs(wk and wk.books or {}) do if b.id == "2" then b2 = b end end
+    check(wdone == 1 and wk and wk.server == "grimmory" and b2 and b2.duration >= 5400 and b2.title == "Book 02" and b2.authors and b2.authors[1] == "Author 2",
+        "Reading Wrapped from Grimmory: the year's time per book, with its authors (last year's session left out)")
+    check(wk and wk.duration < 99999 and #wk.day_list >= 3 and wk.hours and wk.hours[1] ~= nil, "…the days read and the time per hour")
+    local wdata = { year = wyear, pages = 10, duration = 60, books = 0, top_books = {}, authors = {}, series = {}, genres = {}, days = {}, hours = {},
+        hour_books = {}, longest_streak = 0, reading_days = 0 }
+    check(Wrap.merge(rplugin, wdata, nil) and wdata.server == "Grimmory" and wdata.duration == wk.duration and wdata.reading_days >= 3
+        and wdata.longest_streak >= 3, "…merged into this Kindle's numbers")
+    ctl("/set?stats_perm=false")
+    rplugin.store.wrapped_server.at = 0
+    Wrap.refresh(rplugin, wyear, function() wdone = wdone + 1 end)
+    check(wdone == 2 and Wrap.kept(rplugin, wyear) and Wrap.kept(rplugin, wyear).duration == wk.duration,
+        "…Grimmory says no: the year asked for before stays, the slides go on")
+    ctl("/set?stats_perm=true")
+    rplugin.store.wrapped_server = nil
 end
 
 print("Home's recently read from the server (an option: also what isn't on this Kindle)")
@@ -25226,6 +25250,200 @@ print("BookOrbit as the book server: sign in, browse, covers, download")
         NetQ.run, NetQ.usb = was_run, was_usb
         package.loaded["ui/widget/infomessage"], package.loaded["ui/widget/confirmbox"] = IM_was, CB_was
     end)()
+    -- uploading to BookOrbit's Library Dock: the books on the Kindle it doesn't have
+    ;(function()
+        local Up = require("gzreader_bo_upload")
+        local BO = require("gzreader_bookorbit")
+        local sha256 = require("ffi/sha2").sha256
+        local NetQ = require("gzreader_net")
+        local was_run, was_usb = NetQ.run, NetQ.usb
+        NetQ.run = function(fn) fn() end
+        NetQ.usb = false
+        local saved = { info = package.loaded["ui/widget/infomessage"], dialog = package.loaded["ui/widget/buttondialog"],
+            progress = package.loaded["gzreader_progress"], chunk = BO.UPLOAD_CHUNK, dir = plugin.store.library_dir,
+            sent = plugin.store.bookorbit_sent, progress_file = Up.PROGRESS, unmatched = plugin.store.bookorbit_unmatched }
+        local dialog, bars = nil, {}
+        package.loaded["ui/widget/infomessage"] = { new = function(_, o) captured.info = o.text; return o end }
+        package.loaded["ui/widget/buttondialog"] = { new = function(_, o) dialog = o; return o end }
+        package.loaded["gzreader_progress"] = { size = saved.progress and saved.progress.size or function(n) return tostring(n) end,
+            new = function(_, o) bars[#bars + 1] = o; o.show = function() end; o.reportProgress = function() end; return o end }
+        Up.PROGRESS = WORK .. "/bo-upload.progress"
+        local dir = WORK .. "/dockbooks"
+        os.execute("rm -rf '" .. dir .. "' && mkdir -p '" .. dir .. "/Shelf/deep.sdr' '" .. dir .. "/Audiobooks' '" .. dir .. "/.hidden'")
+        local function write(path, data) local f = assert(io.open(path, "wb")); f:write(data); f:close() end
+        local body = "PK" .. string.rep("0123456789abcdef", 160) -- 2,562 bytes: three pieces of 1,000
+        write(dir .. "/Mine.epub", body)
+        write(dir .. "/Shelf/Deep One.pdf", "%PDF-1.4 " .. string.rep("x", 300))
+        write(dir .. "/notes.txt", "not a book")
+        write(dir .. "/Audiobooks/skip.epub", "PK")
+        write(dir .. "/.hidden/skip.epub", "PK")
+        write(dir .. "/Theirs.epub", "PK-bookorbit's")
+        plugin.store.library_dir = dir
+        plugin.store.bookorbit_sent = nil
+        plugin.store.downloads["77001"] = { path = dir .. "/Theirs.epub", title = "Theirs" }
+        BO.UPLOAD_CHUNK = 1000
+        local function state() return bctl("/_mock/state") end
+        -- the docks
+        local docks = plugin.api:docks()
+        check(type(docks) == "table" and #docks == 2 and docks[1].name == "Novels" and docks[1].library_id == 1 and docks[1].formats == nil
+            and docks[2].name == "Comics" and docks[2].formats.cbz == true, "upload: BookOrbit's library docks, and what each takes")
+        bctl("/_mock/set", '{"dock_permission": false}')
+        local none, why = plugin.api:docks()
+        check(none == nil and why == "bookorbit_dock_refused" and plugin:describeError(why):find("“Library Dock” permission", 1, true) ~= nil,
+            "upload: an account without the Library Dock permission: said so")
+        bctl("/_mock/set", '{"dock_permission": true, "library_docks": false}')
+        local old, old_why = plugin.api:docks()
+        check(type(old) == "table" and #old == 0 and old_why == "old", "upload: a BookOrbit without library docks: none, not an error")
+        bctl("/_mock/set", '{"library_docks": true}')
+        -- one file, in pieces
+        local steps = {}
+        local res, err = plugin.api:uploadToDock(dir .. "/Mine.epub", 1, function(done, total) steps[#steps + 1] = done .. "/" .. total end)
+        local st = state()
+        local landed = st.dock_files[#st.dock_files]
+        check(type(res) == "table" and res.dock_file == landed.id and res.resumed == 0 and err == nil and landed.filename == "Mine.epub"
+            and landed.sizeBytes == #body and landed.sha256 == sha256(body) and landed.libraryId == 1
+            and table.concat(steps, " ") == "0/2562 1000/2562 2000/2562 2562/2562",
+            "upload: a book sent in pieces to the library's dock, whole (the same bytes)")
+        local n_files = #st.dock_files
+        res = plugin.api:uploadToDock(dir .. "/Mine.epub", 1)
+        check(type(res) == "table" and res.resumed == #body and #state().dock_files == n_files, "upload: the same book again: BookOrbit has that upload, nothing sent twice")
+        -- a piece's answer lost on the way: on from where BookOrbit is
+        local body2 = "PK" .. string.rep("z9", 1700)
+        write(dir .. "/Lost.epub", body2)
+        bctl("/_mock/set", '{"upload_drop_reply": 2}')
+        res, err = plugin.api:uploadToDock(dir .. "/Lost.epub", nil)
+        st = state()
+        landed = st.dock_files[#st.dock_files]
+        check(type(res) == "table" and err == nil and landed.filename == "Lost.epub" and landed.sha256 == sha256(body2) and landed.libraryId == nil,
+            "upload: answers lost on the way: it carries on from where BookOrbit is (the file whole, in Unsorted)")
+        os.remove(dir .. "/Lost.epub")
+        -- refused
+        res = plugin.api:uploadToDock(dir .. "/Mine.epub", 1, nil, true)
+        check(type(res) == "table" and res.resumed == 0 and #state().dock_files == n_files + 2, "upload: asked to send it again: sent once more")
+        res, err = plugin.api:uploadToDock(dir .. "/Mine.epub", 2)
+        check(res == nil and err == "bookorbit_upload_format", "upload: a library that doesn't take EPUBs: said so")
+        write(dir .. "/Broken.epub", "this is not a zip at all")
+        res, err = plugin.api:uploadToDock(dir .. "/Broken.epub", 1)
+        check(res == nil and err == "bookorbit_upload_unreadable", "upload: a file BookOrbit can't read as a book: said so")
+        os.remove(dir .. "/Broken.epub")
+        bctl("/_mock/set", '{"upload_max": 100}')
+        res, err = plugin.api:uploadToDock(dir .. "/Shelf/Deep One.pdf", 1)
+        check(res == nil and err == "bookorbit_upload_too_large", "upload: bigger than BookOrbit's limit: said so")
+        bctl("/_mock/set", '{"upload_max": 524288000, "api_key_write": false}')
+        res, err = plugin.api:uploadToDock(dir .. "/Shelf/Deep One.pdf", 1)
+        check(res == nil and err == "bookorbit_api_key_read_only", "upload: a read-only key can't")
+        bctl("/_mock/set", '{"api_key_write": true}')
+        res, err = plugin.api:uploadToDock(dir .. "/nothere.epub", 1)
+        check(res == nil and err == "bookorbit_upload_unreadable", "upload: a file that's gone")
+        -- which books
+        local ok_e, why_e = Up.eligible(plugin, dir .. "/Theirs.epub")
+        local ok_t, why_t = Up.eligible(plugin, dir .. "/notes.txt")
+        check(Up.eligible(plugin, dir .. "/Mine.epub") == true and ok_e == false and why_e == "bookorbit" and ok_t == false and why_t == "format"
+            and Up.eligible(plugin, dir .. "/nothere.epub") == false, "upload: a book file that isn't BookOrbit's can be sent; BookOrbit's own and other files not")
+        local list = Up.candidates(plugin)
+        check(#list == 2 and list[1].title == "Deep One" and list[1].path == dir .. "/Shelf/Deep One.pdf" and list[2].title == "Mine"
+            and list[2].bytes == #body and list[2].sent == nil, "upload: the books BookOrbit doesn't have, from the GZreader folder and its shelves")
+        -- from a book's Manage menu: the dock asked, then sent
+        local row = Up.manageRow(plugin, dir .. "/Mine.epub", "My Book")
+        check(row and row.text == "Upload to BookOrbit…" and Up.manageRow(plugin, dir .. "/Theirs.epub") == nil and Up.manageRow(plugin, dir .. "/notes.txt") == nil,
+            "upload: Manage has Upload to BookOrbit… for such a book only")
+        os.remove(dir .. "/Mine.epub")
+        write(dir .. "/Mine.epub", "PK" .. string.rep("new book ", 200))
+        dialog, captured.info = nil, nil
+        row.callback()
+        local labels = {}
+        for _i, r in ipairs(dialog and dialog.buttons or {}) do labels[#labels + 1] = r[1].text end
+        check(dialog and dialog.title:find("Upload “My Book”", 1, true) and dialog.title:find("Which library is it for?", 1, true)
+            and table.concat(labels, "|") == "Novels|Comics|Unsorted (choose the library in BookOrbit)|Cancel" and captured.info == nil,
+            "upload: asks which library's dock (or Unsorted)")
+        n_files = #state().dock_files
+        dialog.buttons[1][1].callback()
+        st = state()
+        landed = st.dock_files[#st.dock_files]
+        check(#st.dock_files == n_files + 1 and landed.filename == "Mine.epub" and landed.libraryId == 1 and Up.running == nil
+            and captured.info:find("“My Book” was sent to BookOrbit's Library Dock (Novels).", 1, true) and captured.info:find("filed into the library", 1, true)
+            and #bars == 1 and bars[1].title == "Uploading “My Book” to BookOrbit…",
+            "upload: sent, with a progress window, and what happens next")
+        local rec = plugin.store.bookorbit_sent["Mine.epub"]
+        list = Up.candidates(plugin)
+        check(type(rec) == "table" and rec.to == "Novels" and type(rec.at) == "number" and list[2].sent == rec.at
+            and Up.manageRow(plugin, dir .. "/Mine.epub").text == "Upload to BookOrbit again…", "upload: remembered as sent (not a password or an address: the file's name and when)")
+        -- the list in Settings: all at once, the sent one apart
+        write(dir .. "/Another.epub", "PK" .. string.rep("another ", 90))
+        local items = Up.menuItems(plugin)
+        local texts_ = {}
+        for _i, it in ipairs(items) do texts_[#texts_ + 1] = it.text end
+        check(#items == 4 and texts_[1]:find("^Upload all 2 %(") and texts_[2]:find("^Another %(") and texts_[3]:find("^Deep One %(")
+            and texts_[4]:find("^Mine %(sent ") ~= nil, "upload: Settings lists them: Upload all (the ones not sent yet), then each")
+        -- all: one BookOrbit has already, one it refuses; a BookOrbit without library docks: Unsorted, not asked
+        bctl("/_mock/set", '{"library_docks": false, "upload_max": 1000}')
+        local was_match = plugin.api.matchCheck
+        local h_deep = BO.hashFile(dir .. "/Shelf/Deep One.pdf")
+        plugin.api.matchCheck = function(_s, hashes) return hashes[1] == h_deep and { [h_deep] = { book_id = 4242 } } or {} end
+        plugin.store.bookorbit_unmatched = { ["Deep One.pdf"] = "1:2" }
+        write(dir .. "/Big.epub", "PK" .. string.rep("big ", 400))
+        dialog, captured.info, bars = nil, nil, {}
+        n_files = #state().dock_files
+        items = Up.menuItems(plugin)
+        items[1].callback()
+        st = state()
+        check(dialog == nil and #st.dock_files == n_files + 1 and st.dock_files[#st.dock_files].filename == "Another.epub"
+            and st.dock_files[#st.dock_files].libraryId == nil and #bars == 3 and bars[2].title:find("(2 of 3)", 1, true)
+            and captured.info:find("“Another” was sent to BookOrbit's Library Dock (Unsorted).", 1, true)
+            and captured.info:find("BookOrbit has “Deep One” already, so it wasn't sent.", 1, true)
+            and captured.info:find("“Big” wasn't sent: the file is bigger than BookOrbit accepts", 1, true)
+            and plugin.store.bookorbit_unmatched["Deep One.pdf"] == nil and plugin.store.bookorbit_sent["Big.epub"] == nil,
+            "upload: all of them: one sent (Unsorted), one BookOrbit had already, one refused, each said")
+        plugin.api.matchCheck = was_match
+        -- no permission: the rest of a batch isn't tried
+        bctl("/_mock/set", '{"library_docks": true, "upload_max": 524288000}')
+        local was_docks = plugin.api.docks
+        plugin.api.docks = function() return {} end
+        bctl("/_mock/set", '{"dock_permission": false}')
+        captured.info = nil
+        Up.offer(plugin, { { path = dir .. "/Big.epub", title = "Big", bytes = 1602 }, { path = dir .. "/Shelf/Deep One.pdf", title = "Deep One", bytes = 309 } })
+        check(captured.info and captured.info:find("“Library Dock” permission", 1, true) and captured.info:find("1 not tried.", 1, true) and Up.running == nil,
+            "upload: not allowed: stopped there, the rest not tried")
+        plugin.api.docks = was_docks
+        captured.info = nil
+        Up.offer(plugin, { { path = dir .. "/Big.epub", title = "Big", bytes = 1602 } })
+        check(captured.info and captured.info:find("“Library Dock” permission", 1, true) ~= nil, "…and asking for the docks says so too")
+        bctl("/_mock/set", '{"dock_permission": true}')
+        -- without the API key; on Grimmory
+        local key_was = plugin.store.bookorbit.api_key
+        plugin.store.bookorbit.api_key = nil
+        captured.info, dialog = nil, nil
+        Up.offer(plugin, { { path = dir .. "/Big.epub", title = "Big", bytes = 1602 } })
+        check(dialog == nil and captured.info and captured.info:find("needs its API key", 1, true) and Up.can(plugin) == true and Up.can(plugin, true) == false,
+            "upload: without the API key, where to enter it")
+        plugin.store.bookorbit.api_key = key_was
+        local was_backend = plugin.backend
+        plugin.backend = function() return "grimmory" end
+        check(Up.can(plugin) == false and Up.manageRow(plugin, dir .. "/Big.epub") == nil, "upload: not offered with Grimmory as the server")
+        plugin.backend = was_backend
+        -- filed into the library by BookOrbit: the sent book is asked about again, and tied to BookOrbit's book
+        local h_mine = BO.hashFile(dir .. "/Mine.epub")
+        plugin.store.bookorbit_unmatched = { ["Mine.epub"] = tostring(lfs.attributes(dir .. "/Mine.epub", "size")) .. ":" .. tostring(lfs.attributes(dir .. "/Mine.epub", "modification")),
+            ["Big.epub"] = tostring(lfs.attributes(dir .. "/Big.epub", "size")) .. ":" .. tostring(lfs.attributes(dir .. "/Big.epub", "modification")) }
+        local asked
+        plugin.api.matchCheck = function(_s, hashes) asked = #hashes; return { [h_mine] = { book_id = 77002, file_id = 9 } } end
+        plugin:matchLibraryFiles()
+        runLoop(function() return plugin.matching == nil end, 20)
+        plugin.api.matchCheck = was_match
+        local tied = plugin.store.downloads["77002"]
+        check(tied and tied.path == dir .. "/Mine.epub" and plugin.store.bookorbit_sent["Mine.epub"] == nil and Up.eligible(plugin, dir .. "/Mine.epub") == false,
+            "upload: once BookOrbit has filed a sent book, the copy here is tied to it (asked again although it was asked before; a book not sent isn't)")
+        plugin.store.downloads["77002"] = nil
+        plugin.store.bookorbit_sent["Mine.epub"] = { at = os.time(), to = "Novels" }
+        -- old records go
+        plugin.store.bookorbit_sent["Old.epub"] = { at = os.time() - 40 * 86400, to = "Novels" }
+        check(Up.sent(plugin)["Old.epub"] == nil and Up.sent(plugin)["Mine.epub"] ~= nil, "upload: a sent book is remembered for 30 days")
+        plugin.store.downloads["77001"] = nil
+        plugin.store.library_dir, plugin.store.bookorbit_sent, plugin.store.bookorbit_unmatched = saved.dir, saved.sent, saved.unmatched
+        BO.UPLOAD_CHUNK, Up.PROGRESS = saved.chunk, saved.progress_file
+        package.loaded["ui/widget/infomessage"], package.loaded["ui/widget/buttondialog"], package.loaded["gzreader_progress"] = saved.info, saved.dialog, saved.progress
+        NetQ.run, NetQ.usb = was_run, was_usb
+    end)()
     -- signing in with only the API key: the key gets (or makes) the e-reader sign-in
     ;(function()
         local md5 = require("ffi/sha2").md5
@@ -25414,6 +25632,142 @@ print("BookOrbit as the book server: sign in, browse, covers, download")
         for _i, it in ipairs(Browser.grimmoryItems({ plugin = plugin, api = plugin.api, push = function() end })) do rows[#rows + 1] = it.text end
         check(not table.concat(rows, "|"):find("Reading stats", 1, true), "the server's card has no Reading stats row " .. table.concat(rows, "|"))
         plugin.store.grimmory_stats = nil
+        -- Reading Wrapped from BookOrbit: the dashboard with the e-reader sign-in, the sessions with the API key
+        local Wrap = require("gzreader_wrapsrv")
+        local wyear = tonumber(os.date("%Y"))
+        plugin.store.wrapped_server = nil
+        local wdone = 0
+        Wrap.refresh(plugin, wyear, function() wdone = wdone + 1 end)
+        local wk = Wrap.kept(plugin, wyear)
+        check(wdone == 1 and wk and wk.server == "bookorbit" and #wk.days > 0 and wk.duration > 0 and wk.finished_count == 3 and wk.finished[1].title,
+            "Reading Wrapped from BookOrbit: the days and the finished books from the dashboard")
+        local week_now = GS.isoWeekOfYear(os.time())
+        check(wk and wk.sessions_error == nil and (week_now < 2 or (wk.books_count >= 1 and wk.books[1].duration >= 1800 and wk.books[1].authors
+            and #wk.books[1].authors >= 1)), "…the sessions of the year (the API key's), with each book's authors")
+        local today_t = os.date("*t")
+        local weeks_due = (today_t.month == 12 and today_t.day >= 29) and Wrap.isoWeeks(wyear) + 1 or week_now
+        local weeks_asked = 0
+        for _i, r in ipairs(bctl("/_mock/state").seen or {}) do
+            if r[2] == "user-statistics/session-timeline" then weeks_asked = weeks_asked + 1 end
+        end
+        check(weeks_asked == weeks_due, "…asked a week at a time, each week of the year so far once (" .. weeks_asked .. " of " .. weeks_due .. ")")
+        local wdata = { year = wyear, pages = 10, duration = 60, books = 0, top_books = {}, authors = {}, series = {}, genres = {}, days = {}, hours = {},
+            hour_books = {}, longest_streak = 0, reading_days = 0 }
+        check(Wrap.merge(plugin, wdata, nil) and wdata.server == "BookOrbit" and wdata.duration == wk.duration and wdata.days_from_server
+            and #wdata.finished == 3, "…merged into this Kindle's numbers")
+        bctl("/_mock/set", '{"sessions_refused": true}')
+        plugin.store.wrapped_server = nil
+        Wrap.refresh(plugin, wyear, function() wdone = wdone + 1 end)
+        wk = Wrap.kept(plugin, wyear)
+        check(wdone == 2 and wk and wk.books == nil and wk.sessions_error and wk.duration > 0,
+            "…the sessions refused: every device's days anyway, the books then this Kindle's")
+        bctl("/_mock/set", '{"sessions_refused": false}')
+        plugin.store.wrapped_server = nil
+    end)()
+    -- the story guide: BookOrbit's, for a book from it that has one (and only then)
+    ;(function()
+        local Guide = require("gzreader_storyguide")
+        local GJ = require("gzreader_json")
+        local lfs = require("libs/libkoreader-lfs")
+        local Net = require("gzreader_net")
+        local was_conn = Net.connected
+        Net.connected = function() return true end
+        local function read(path) local f = io.open(path, "rb"); local d = f and f:read("*a"); if f then f:close() end; return d end
+        local facts = GJ.decode(read(WORK .. "/tide.storyguide.facts.json"))
+        local book = WORK .. "/tide.epub"
+        local kept_file = Guide.filePath(book)
+        os.remove(kept_file)
+        local was_dl = plugin.store.downloads["101"]
+        plugin.store.downloads["101"] = { path = book, file_id = 1001, title = "The Tide Book" }
+        local upto = facts.ivo + 2 -- (read to the paragraph after the one where the Captain says who he is)
+        local store = {}
+        local doc = { file = book, info = { has_pages = false },
+            getPageXPointer = function() return "/body/DocFragment[1]" end, getXPointer = function() return "/here" end,
+            getTextFromXPointers = function() return table.concat(facts.texts, "\n", 1, upto) end,
+            getCurrentPage = function() return 12 end, getPageCount = function() return 40 end }
+        local ui = { document = doc, doc_settings = { readSetting = function(_s, k) return store[k] end, saveSetting = function(_s, k, v) store[k] = v end },
+            toc = { getTocTitleByPage = function() return "Chapter Two" end } }
+        local function asked(what)
+            local n = 0
+            for _i, r in ipairs(bctl("/_mock/state").seen or {}) do if r[2]:find(what, 1, true) then n = n + 1 end end
+            return n
+        end
+        bctl("/_mock/set", '{"story_guides": {}}')
+        Guide.check(plugin, ui)
+        check(Guide.tile(plugin, ui) == nil and store.gzreader_story_guide.has == false and asked("books/101/story-guide?fileId=1001") == 1,
+            "Story guide: BookOrbit asked about the book's guide (its own file); none there: no tile")
+        Guide.check(plugin, ui)
+        check(asked("books/101/story-guide?fileId=1001") == 1, "…not asked again the same day")
+        bctl("/_mock/set", GJ.encode({ story_guides = { ["101"] = { built = "2026-12-01T10:00:00.000Z", path = WORK .. "/tide.storyguide" } } }))
+        Guide.check(plugin, ui, true)
+        check(lfs.attributes(kept_file, "mode") == "file" and store.gzreader_story_guide.has == true and store.gzreader_story_guide.built == "2026-12-01T10:00:00.000Z"
+            and asked("books/101/story-guide/file?fileId=1001&fixes=include") == 1 and Guide.tile(plugin, ui) ~= nil,
+            "…BookOrbit has one: downloaded beside the book (with its fixes), and the tile shows")
+        -- shown, up to your place
+        local UIM = require("ui/uimanager")
+        local was_show, was_close = UIM.show, UIM.close
+        local saved_tv = package.loaded["ui/widget/textviewer"]
+        package.loaded["ui/widget/textviewer"] = { new = function(_c, o) o.kind = "viewer"; return o end }
+        local shown = {}
+        UIM.show = function(_s, w) shown[#shown + 1] = w end
+        UIM.close = function(_s, w) if w then w.closed = true end end
+        Guide.tile(plugin, ui).run()
+        local w = shown[#shown]
+        check(w and w.kind == "viewer" and w.title == "Story guide" and w.text:find("Up to 30% \u{00B7} Chapter Two", 1, true)
+            and w.text:find("Ivo Brand \u{2014} A sailor back for one more voyage", 1, true) and not w.text:find("sails with", 1, true)
+            and w.text:find("Chapter One: Mara arrives in Saltmarsh", 1, true) and not w.text:find("The Captain says", 1, true)
+            and w.text:find("BookOrbit's story guide (built 2026-12-01), up to your page", 1, true),
+            "…shown up to your page: who the Captain is by now, the first chapter's summary, nothing after")
+        check(shown[1].text and shown[1].closed, "…a note while it finds your place")
+        UIM.show, UIM.close = was_show, was_close
+        package.loaded["ui/widget/textviewer"] = saved_tv
+        -- the same guide: not downloaded again; a newer one: downloaded
+        Guide.check(plugin, ui, true)
+        check(asked("story-guide/file") == 1, "…the same guide on BookOrbit: not downloaded again")
+        bctl("/_mock/set", GJ.encode({ story_guides = { ["101"] = { built = "2026-12-04T10:00:00.000Z", path = WORK .. "/tide.storyguide" } } }))
+        Guide.check(plugin, ui, true)
+        check(asked("story-guide/file") == 2 and store.gzreader_story_guide.built == "2026-12-04T10:00:00.000Z", "…a newer one: downloaded")
+        -- no permission to download guides: said in the log, no tile
+        os.remove(kept_file)
+        store.gzreader_story_guide = nil
+        bctl("/_mock/set", '{"story_guide_permission": false}')
+        Guide.check(plugin, ui, true)
+        local log = read(WORK .. "/gzreader.log") or ""
+        check(Guide.tile(plugin, ui) == nil and lfs.attributes(kept_file, "mode") == nil and lfs.attributes(kept_file .. ".part", "mode") == nil
+            and log:find("need BookOrbit's Build story guides permission", 1, true), "…without BookOrbit's Build story guides permission: no tile, and the log says why")
+        bctl("/_mock/set", '{"story_guide_permission": true}')
+        Guide.check(plugin, ui, true)
+        check(Guide.tile(plugin, ui) ~= nil, "…with it: the tile")
+        -- BookOrbit deleted it: the kept one goes too
+        bctl("/_mock/set", '{"story_guides": {}}')
+        Guide.check(plugin, ui, true)
+        check(Guide.tile(plugin, ui) == nil and lfs.attributes(kept_file, "mode") == nil, "…deleted on BookOrbit: gone here too")
+        -- only with BookOrbit's API key, only for its books, never a PDF
+        bctl("/_mock/set", GJ.encode({ story_guides = { ["101"] = { built = "2026-12-04T10:00:00.000Z", path = WORK .. "/tide.storyguide" } } }))
+        Guide.check(plugin, ui, true)
+        local was_key = plugin.api.hasApiKey
+        plugin.api.hasApiKey = function() return false end
+        check(Guide.tile(plugin, ui) == nil, "…signed in without the API key: no tile")
+        plugin.api.hasApiKey = was_key
+        plugin.store.downloads["101"] = nil
+        check(Guide.tile(plugin, ui) == nil, "…a book that isn't from BookOrbit: no tile")
+        plugin.store.downloads["101"] = { path = book, file_id = 1001 }
+        doc.info.has_pages = true
+        check(Guide.tile(plugin, ui) == nil, "…a PDF: no tile")
+        doc.info.has_pages = false
+        local was_backend = plugin.backend
+        plugin.backend = function() return "grimmory" end
+        check(Guide.tile(plugin, ui) == nil, "…signed in to Grimmory: no tile")
+        plugin.backend = was_backend
+        -- what an older GZreader kept for its own AI-made guide is dropped
+        store.gzreader_story_guide = { v = 1, parts = { ["/a|/b"] = { summary = "old" } } }
+        os.remove(kept_file)
+        Guide.check(plugin, ui)
+        check(store.gzreader_story_guide.v == 2 and store.gzreader_story_guide.parts == nil and store.gzreader_story_guide.has == true,
+            "…an older GZreader's own guide kept with the book: replaced by BookOrbit's")
+        os.remove(kept_file)
+        plugin.store.downloads["101"] = was_dl
+        Net.connected = was_conn
     end)()
     -- with BookOrbit, nothing of Grimmory's runs or is loaded
     ;(function()
@@ -25747,9 +26101,9 @@ print("BookOrbit as the book server: sign in, browse, covers, download")
         end
         for _i, it in ipairs(plugin:menuItems()) do rows[it.text or (it.text_func and it.text_func()) or "?"] = it end
         local g = "|" .. table.concat(t, "|") .. "|"
-        check(g:match("^|Reconnect from your browser %(QR code%)|BookOrbit API key[^|]*|Connect to BookOrbit by typing|Connect to Grimmory by typing|Disconnect|About BookOrbit|$")
+        check(g:match("^|Reconnect from your browser %(QR code%)|BookOrbit API key[^|]*|Upload books to BookOrbit…|Connect to BookOrbit by typing|Connect to Grimmory by typing|Disconnect|About BookOrbit|$")
                 and not g:match("Single sign%-on") and not g:match("Storage on this Kindle"),
-            "Books (BookOrbit): the API key, then BookOrbit's typing row, Grimmory's to switch; no single sign-on (BookOrbit has none) " .. g)
+            "Books (BookOrbit): the API key, uploading to it, then BookOrbit's typing row, Grimmory's to switch; no single sign-on (BookOrbit has none) " .. g)
         check(rows["Sync reading progress"].help_text:find("BookOrbit", 1, true) and not rows["Sync reading progress"].help_text:find("Grimmory", 1, true)
                 and rows["Sync bookmarks"].help_text:find("BookOrbit", 1, true) and rows["Sync highlights and notes"].help_text:find("BookOrbit", 1, true),
             "Books (BookOrbit): the sync switches' help names BookOrbit")
