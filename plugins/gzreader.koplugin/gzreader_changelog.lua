@@ -7,6 +7,12 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "A book's page before download fills the screen: cover, stars, a big Download button, facts and genres", text = "The page a book in the Catalog opens (before it's downloaded) now fills the screen: ‹ Back at the top; the cover beside the title, author, the rating as stars and the server's name; Not on this device with the format and size over a black Download button and Download & open; a row of facts (published, language, pages, file); the description; and the genres as pills. A swipe to the right, ‹ Back or the Back key closes it." },
+        },
+    },
+    {
         version = "2026.12.03",
         changes = {
             { short = "The dictionary downloads from GZreader's website, or from your device hub", text = "The English dictionary now comes from GZreader's website, where the sticker and paper packs are, with the updates branch as a fallback. A Kindle joined to a device hub gets it from the hub, which fetches it from the website once and keeps it for all its Kindles. Wherever it comes from, it's checked against its listed size and SHA-256 before it's added. The sync page takes it from the website too." },
