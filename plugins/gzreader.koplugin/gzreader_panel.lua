@@ -249,7 +249,8 @@ function Panel.catalog()
             { id = "controls", label = _("Reader tools"), note = _("what a swipe up from the bottom of the page opens: font, layout, search, bookmarks, highlights") },
             { id = "bookmark", label = _("Bookmark") },
             { id = "readaloud", label = _("Read aloud"), available = Touch.tts },
-            { id = "storyguide", label = _("Story guide"), note = _("people, places, terms and what's happened, made from the book's text by your AI service; with an AI key") },
+            { id = "readsleep", label = _("Sleep timer"), note = _("stops reading aloud after 15 to 60 minutes"), available = Touch.tts },
+            { id = "storyguide", label = _("Story guide"), note = _("BookOrbit's story guide of the book, up to your page; for books from BookOrbit that have one (with its API key)") },
             { id = "markup", label = _("Mark up"), note = _("draw on the page, kept in Memos with the book and chapter; touch Kindles, while Memos is connected") },
             { id = "music", label = _("Music"), note = _("while it plays"), available = Touch.player },
             { id = "audiobook", label = _("Audiobook"), note = _("while one plays"), available = Touch.player },
@@ -600,7 +601,12 @@ function Panel.bookTiles(plugin, ui)
     elseif tts and tts:supported() then
         list[#list + 1] = { id = "readaloud", icon = "readaloud", label = _("Read aloud"), on = tts.active == true, run = function() tts:toggle() end }
     end
-    -- (people, places, terms and what's happened so far, from the book's text: gzreader_storyguide.lua)
+    -- (a sleep timer for either: gzreader_readsleep.lua)
+    if list[#list].id == "readaloud" then
+        local okr, RS = pcall(require, "gzreader_readsleep")
+        if okr then list[#list + 1] = RS.tile(plugin, ui) end
+    end
+    -- (BookOrbit's story guide of the book, up to your page: gzreader_storyguide.lua)
     local oks, Story = pcall(require, "gzreader_storyguide")
     if oks then list[#list + 1] = Story.tile(plugin, ui) end
     -- (the page as a drawing's background, the markup kept in Memos: gzreader_bookmarkup.lua)
@@ -1172,7 +1178,7 @@ Panel._Widget = PanelWidget -- (for the tests)
 --- own tools, then what's made from it (Story guide, Flashcards), notes, and
 --- what plays. A tile not listed goes at the end. (Quick note is one of your tiles.)
 Panel.BOOK_ORDER = { "sync", "controls", "contents", "bookmark", "bookmarks", "gotopage", "font", "layout",
-    "fitpictures", "readaloud", "storyguide", "storysofar", "flashcards", "markup", "music", "audiobook" }
+    "fitpictures", "readaloud", "readsleep", "storyguide", "storysofar", "flashcards", "markup", "music", "audiobook" }
 
 --- `list` in Panel.BOOK_ORDER (a copy; tiles with the same place keep theirs). Pure.
 function Panel.inBookOrder(list)

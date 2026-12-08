@@ -82,6 +82,11 @@ function HomeMenu.deleteBook(plugin, path, after)
     local ab_id = ok_f and Folder.idForPath(plugin, path)
     if ab_id then
         local e = plugin.store.audiobooks[ab_id] or {}
+        -- (the narration moved beside a book: it goes with the book)
+        local ok_n, of = pcall(function() return require("gzreader_narratedopen").narrationOf(plugin, ab_id) end)
+        if ok_n and of then
+            return UIManager:show(InfoMessage:new{ text = T(_("This is the narration of the book “%1”, kept beside it so the book opens quickly. Delete the book to remove both."), e.title or bookTitle(of)) })
+        end
         return UIManager:show(ConfirmBox:new{
             text = T(_("Delete the audiobook “%1” from this Kindle?\n\nGrimmory keeps it and your listening position."), e.title or bookTitle(path)),
             ok_text = _("Delete"),
@@ -117,6 +122,7 @@ function HomeMenu.deleteBook(plugin, path, after)
                 if type(e) == "table" and e.path == path then plugin.store.downloads[id] = nil; changed = true end
             end
             if changed then plugin:save(); pcall(plugin.writeManifest, plugin) end
+            pcall(function() require("gzreader_narratedopen").bookDeleted(plugin, path) end)
             require("gzreader_log").info("deleted from the Kindle:", path)
             refreshViews(path)
             if after then after() end

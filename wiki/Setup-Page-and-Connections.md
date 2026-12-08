@@ -67,7 +67,6 @@ What it's used for:
 - **Explain**: select text in a book and tap **?**. Ask more, make it simpler, summarize or translate, and save the answer as a note.
 - **Dictionary with AI**: the meaning of a word in its sentence.
 - **Translate with AI**.
-- **Story guide** (quick panel, in a book): people, places, terms and what's happened so far, from the parts you've read only.
 - [Flashcards](Flashcards), [handwriting to text](Notes#handwriting-to-text), the daily paper's [AI edition](Daily-Paper#the-ai-edition) and the [pen pal](Notes#drawing).
 
 Answers come from an AI and can be wrong. Kindles without Wi‑Fi don't have AI.
