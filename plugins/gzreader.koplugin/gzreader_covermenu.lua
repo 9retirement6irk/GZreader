@@ -42,6 +42,9 @@ local CoverMenu = {
 }
 
 function CoverMenu.mode()
+    -- (the Library has its own choice of Covers or List: gzreader_library.lua)
+    local okl, Lib = pcall(require, "gzreader_library")
+    if okl and Lib.enabled() then return Lib.view() end
     local ok, HM = pcall(require, "gzreader_homemenu")
     local mode = ok and HM.displayMode() or "list_image_meta"
     return mode == "bookshelf" and "mosaic_image" or mode -- (no shelves here yet: tiles)

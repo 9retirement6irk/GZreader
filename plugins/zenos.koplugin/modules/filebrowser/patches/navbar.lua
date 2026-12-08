@@ -2141,9 +2141,17 @@ local function apply_navbar()
 
     local function getVisibleTabs()
         local visible = {}
+        -- GZreader: while Home is the widget board, Downloads and the Catalog are one page, the Library
+        -- (gzreader_library.lua): Downloads isn't among the pages, and the Catalog's is named Library.
+        local gz_ok, gz_lib = pcall(require, "gzreader_library")
+        local gz_library = gz_ok and type(gz_lib) == "table" and gz_lib.enabled() and is_tab_enabled("ct_grimmory") and tabs_by_id["ct_grimmory"] ~= nil
         for _i, id in ipairs(config.tab_order) do
-            if is_tab_enabled(id) and tabs_by_id[id] then
-                table.insert(visible, tabs_by_id[id])
+            if is_tab_enabled(id) and tabs_by_id[id] and not (gz_library and id == "books") then
+                local tab = tabs_by_id[id]
+                if gz_library and id == "ct_grimmory" then
+                    tab = setmetatable({ label = _("Library") }, { __index = tab })
+                end
+                table.insert(visible, tab)
                 if #visible >= 7 then break end -- max tabs
             end
         end

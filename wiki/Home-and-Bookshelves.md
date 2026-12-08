@@ -64,6 +64,14 @@ The book has up to four small tiles beside it; the wide cards go two to a row; a
 
 **Pages in place of tabs.** While Home is the widget board, the tab bar is pages: in the middle a dot for each page (the one you're on filled) and that page's name, with an arrow each side. Tap anywhere left of the dots for the page before, anywhere right of the name for the page after, or a dot for its page; on keys, Z X C V B go to the first five pages as before.
 
+**Library: Downloads and the Catalog as one page.** While Home is the widget board there is no Downloads page; the Catalog's page is named **Library** and opens on your server's books as covers. Its first two tiles are **Search** and a line that says how the books are sorted and shown ("Title · All books"). Tap that line to choose:
+
+- **All books**, **On this Kindle** (the books you downloaded, and books in the folder that didn't come from the server) or **Not on this Kindle**;
+- **Covers** or **List**;
+- the order (Title, Date added, Last read, Series…), or **Reverse order**.
+
+Tap a book that's on the Kindle to open it; tap another for its page with **Download**. **Hold** a book to download it, or every book on the page that isn't here yet. The back arrow at the top goes to the Catalog's list (Libraries, Authors, Series, Genres, Audiobooks…). Without a book server, Library shows what's on the Kindle.
+
 **Hold the board** to choose what's on it: **On the board** lists every card this Kindle's board can show, with ✓ on what's there. Tap one to take it off or put it back, then **Done**. With everything on, cards are small on a 6-inch screen; take off what you don't use.
 
 Tap a card to open it; on keys, move to it with the 5-way and press, or use its letter.
