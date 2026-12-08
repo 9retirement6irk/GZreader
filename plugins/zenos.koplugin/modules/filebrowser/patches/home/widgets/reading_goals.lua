@@ -1,4 +1,5 @@
 local Background = require("common/ui/background")
+local Scale = require("common/ui/scale")
 local Blitbuffer = require("ffi/blitbuffer")
 local Geom = require("ui/geometry")
 local HorizontalGroup = require("ui/widget/horizontalgroup")
@@ -67,6 +68,10 @@ local function goal_color(done)
     if not (ok and Colour and Colour.enabled() and Blitbuffer.ColorRGB32) then return nil end
     local hex = done and GOAL_COLORS.done or GOAL_COLORS.going
     return Blitbuffer.ColorRGB32(tonumber(hex:sub(2, 3), 16), tonumber(hex:sub(4, 5), 16), tonumber(hex:sub(6, 7), 16), 0xFF)
+end
+
+local function bar_height(line_h)
+    return math.max(Scale.px(6), math.min(Scale.px(12), math.floor(line_h * 0.65)))
 end
 
 local function progress_bar(width, current, target, bar_h)
@@ -356,8 +361,7 @@ return {
             local line_probe = TextWidget:new{ text = "A", face = face }
             local candidate_line_h = line_probe:getSize().h or math.max(10, min_px)
             WidgetResources.free(line_probe)
-            local candidate_bar_h = math.max(6,
-                math.min(12, math.floor(candidate_line_h * 0.65)))
+            local candidate_bar_h = bar_height(candidate_line_h)
             local candidate_offset = math.floor((row_h - candidate_line_h) / 2)
             if candidate_ink_top + candidate_offset >= 0
                     and candidate_ink_bottom + candidate_offset <= row_h
@@ -397,8 +401,7 @@ return {
             local line_probe = TextWidget:new{ text = "A", face = chosen_face }
             chosen_line_h = line_probe:getSize().h or math.max(10, min_px)
             WidgetResources.free(line_probe)
-            chosen_bar_h = math.max(6,
-                math.min(12, math.floor(chosen_line_h * 0.65)))
+            chosen_bar_h = bar_height(chosen_line_h)
         end
         local line_h = chosen_line_h
         local bar_h = chosen_bar_h
