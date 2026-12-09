@@ -2159,8 +2159,41 @@ print("House tab (Home Assistant): connecting, rooms, switching, Settings, the p
     c, b = post("/house/disconnect", {})
     check(c == 200 and not plugin.store.homeassistant.token and plugin.store.homeassistant.ask == false and not HA.loadCache(),
         "phone page: House: disconnected (address, token and the kept list gone)")
+    -- Music Assistant's speakers: a part of the Music tab, on Kindles whose sound goes out over Bluetooth
+    do
+        local TouchM, ApiM = require("gzreader_touch"), require("gzreader_api")
+        local k_player, k_bt, k_raw = TouchM.player, TouchM.btAudio, ApiM.rawRequest
+        TouchM.player = function() return true end
+        TouchM.btAudio = function() return false end
+        c, b = phone("'" .. P .. "'")
+        check(c == 200 and b:find('<section id="music" class="tab">', 1, true) and not b:find("Speakers (Music Assistant)", 1, true)
+            and not b:find('/speakers"', 1, true), "phone page: Music without Bluetooth sound: no Music Assistant part")
+        TouchM.btAudio = function() return true end
+        ApiM.rawRequest = function(method, url, opts)
+            if method == "GET" and url:match("/info$") then return 200, { server_version = "2.11.0", server_id = "abc" } end
+            if ((opts or {}).headers or {})["Authorization"] ~= "Bearer ma-test-token" then return 401, nil end
+            return 200, {}
+        end
+        plugin.store.musicassistant = nil
+        c, b = phone("'" .. P .. "'")
+        check(c == 200 and b:find('id="speakers"', 1, true) and b:find("Speakers (Music Assistant)", 1, true) and b:find('/speakers"', 1, true)
+            and b:find('name="token" type="password"', 1, true), "phone page: Music has Speakers (Music Assistant): an address and a token box")
+        c, b = post("/speakers", { "server=mass.local", "token=nope" })
+        check(c == 200 and b:find("token", 1, true) and b:find('class="err"', 1, true) and b:find('value="mass.local"', 1, true)
+            and not b:find("nope", 1, true) and plugin.store.musicassistant == nil,
+            "phone page: Speakers: a wrong token -> the page says so, the address kept in the box, the token not sent back")
+        c, b = post("/speakers", { "server=mass.local", "token=ma-test-token" })
+        local ms = plugin.store.musicassistant or {}
+        check(c == 200 and b:find("Connected to Music Assistant.", 1, true) and ms.token == "ma-test-token" and ms.server == "http://mass.local:8095"
+            and b:find("Connected to <b>Music Assistant</b> · mass.local:8095", 1, true) and not b:find("ma-test-token", 1, true),
+            "phone page: Speakers: connected, the page says to what and never shows the token")
+        c, b = post("/speakers/disconnect", {})
+        check(c == 200 and plugin.store.musicassistant == nil and b:find("Disconnected from Music Assistant.", 1, true),
+            "phone page: Speakers: disconnected (address and token gone)")
+        TouchM.player, TouchM.btAudio, ApiM.rawRequest = k_player, k_bt, k_raw
+    end
     scr.on_cancel()
-    check(closed and closed.house and Phone.session == nil and #UI.zmqs == 0, "phone page: closed, the caller hears House changed")
+    check(closed and closed.house and closed.speakers and Phone.session == nil and #UI.zmqs == 0, "phone page: closed, the caller hears House and Speakers changed")
     PS.new = orig_ps
 
 

@@ -193,6 +193,13 @@ local function state(S, flash)
         end
         st.plex = { connected = ps.token ~= nil and ps.server ~= nil, username = ps.username, server = (ps.server or {}).name,
             servers = servers, error = sec == "music" and flash.error or nil }
+        -- Music Assistant's speakers, on Kindles whose sound goes out over Bluetooth (gzreader_musicassistant.lua):
+        -- a part of the Music tab. The token is never sent back to the page.
+        if require("gzreader_touch").btAudio() then
+            local ms = type(store.musicassistant) == "table" and store.musicassistant or {}
+            st.speakers = { connected = ms.server ~= nil and ms.token ~= nil, host = host(ms.server), input = ms.input_name,
+                form = sec == "speakers" and flash.form or { server = ms.server }, error = sec == "speakers" and flash.error or nil }
+        end
     end
     -- Immich: the album's pictures for the sleep screen and the wallpaper
     local im = store.immich or {}
@@ -906,6 +913,24 @@ function Phone.open(plugin, opts)
         S.changes.house = true
         toast(_("House: disconnected from Home Assistant."))
         return back({ ok = true, text = _("Disconnected from Home Assistant."), section = "house" })
+    end
+    -- Music Assistant (gzreader_musicassistant.lua): address and long-lived token, for the quick panel's Output
+    routes["/speakers"] = function(form)
+        local MA = require("gzreader_musicassistant")
+        local ok, err = MA.connect(plugin, form.server or "", form.token or "")
+        if not ok then
+            if failedLogin() then return 200, "text/html", PairPage.gone() end
+            return back({ section = "speakers", error = err, form = { server = form.server } }, "music")
+        end
+        S.changes.speakers = true
+        toast(_("Speakers: connected to Music Assistant."))
+        return back({ ok = true, text = _("Connected to Music Assistant. While this Kindle plays over Bluetooth, its quick panel has Output."), section = "speakers" }, "music")
+    end
+    routes["/speakers/disconnect"] = function()
+        require("gzreader_musicassistant").disconnect(plugin)
+        S.changes.speakers = true
+        toast(_("Speakers: disconnected from Music Assistant."))
+        return back({ ok = true, text = _("Disconnected from Music Assistant."), section = "speakers" }, "music")
     end
     -- Mealie (gzreader_mealie.lua): single sign-on through the same hand-off
     -- as Grimmory's. Mealie's sign-on for apps gives what the browser needs;
@@ -1664,6 +1689,10 @@ function Phone.afterClose(S)
         if ch.handwriting or e ~= "kindle" then
             lines[#lines + 1] = e == "kindle" and _("Handwriting to text: read on the Kindle.") or T(_("Handwriting to text: read with AI (%1)."), require("gzreader_ai").name(e))
         end
+    end
+    if ch.speakers then
+        local ms = type(plugin.store.musicassistant) == "table" and plugin.store.musicassistant or {}
+        lines[#lines + 1] = ms.token and _("Speakers: connected to Music Assistant.") or _("Speakers: disconnected from Music Assistant.")
     end
     if ch.house then
         local hs = plugin.store.homeassistant or {}
