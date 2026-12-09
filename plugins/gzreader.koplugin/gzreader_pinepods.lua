@@ -128,7 +128,7 @@ end
 
 --- A description's text without its HTML, on one line, at most `limit` bytes (cut at a word).
 function PP.plain(html, limit)
-    local s = tostring(html or ""):gsub("<[^>]*>", " "):gsub("&nbsp;", " "):gsub("&amp;", "&"):gsub("&lt;", "<"):gsub("&gt;", ">")
+    local s = (type(html) == "string" and html or ""):gsub("<[^>]*>", " "):gsub("&nbsp;", " "):gsub("&amp;", "&"):gsub("&lt;", "<"):gsub("&gt;", ">")
         :gsub("&quot;", '"'):gsub("&#39;", "'"):gsub("&#x27;", "'"):gsub("%s+", " "):gsub("^ ", ""):gsub(" $", "")
     limit = limit or 400
     if #s <= limit then return s end

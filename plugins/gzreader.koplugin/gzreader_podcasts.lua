@@ -138,7 +138,7 @@ function Pod.kept(plugin, id)
 end
 
 --- Is it coming just now?
-function Pod.fetching(plugin, id) return Music().downloads[Pod.dirFor(plugin, id)] ~= nil end
+function Pod.coming(plugin, id) return Music().downloads[Pod.dirFor(plugin, id)] ~= nil end
 
 --- The episodes on the Kindle, newest download first.
 function Pod.downloaded(plugin)
@@ -387,7 +387,7 @@ end
 --- first (Wi-Fi turned on for it) and started when it has come.
 function Pod.play(plugin, ep, from_start)
     if ep.video then return info(_("This episode is a video: GZreader plays audio only."), 4) end
-    if Pod.kept(plugin, ep.id) or Pod.fetching(plugin, ep.id) then return Pod.start(plugin, ep, from_start) end
+    if Pod.kept(plugin, ep.id) or Pod.coming(plugin, ep.id) then return Pod.start(plugin, ep, from_start) end
     if Pod.noWifi() then return info(_("This episode isn't on the Kindle, and there's no Wi-Fi here to fetch it with."), 4) end
     if not PP():new(plugin.store.pinepods):audio(ep) then return info(PP().why("no_audio"), 4) end
     Net().run(function()
@@ -402,7 +402,7 @@ end
 --- Download without playing.
 function Pod.download(plugin, ep)
     if ep.video then return info(_("This episode is a video: GZreader plays audio only."), 4) end
-    if Pod.kept(plugin, ep.id) or Pod.fetching(plugin, ep.id) then return end
+    if Pod.kept(plugin, ep.id) or Pod.coming(plugin, ep.id) then return end
     Net().run(function()
         Pod.fetch(plugin, ep, { on_done = function(ok, why)
             if not ok and why ~= "stopped" then info(PP().why(tostring(why))) end
@@ -482,7 +482,7 @@ function Pod:episodeNote(ep)
     local plugin = self.plugin
     local p, cur = Pod.current()
     if p and cur.id == ep.id then return p.waiting and _("downloading…") or (p.playing and _("playing") or _("paused")) end
-    if Pod.fetching(plugin, ep.id) then return _("downloading…") end
+    if Pod.coming(plugin, ep.id) then return _("downloading…") end
     if Pod.isDone(plugin, ep) then return _("played") end
     local s = Pod.place(plugin, ep)
     if s > 0 and ep.length then return Pod.leftText(ep, s) end
@@ -700,7 +700,7 @@ function Pod:openEpisode(ep)
     local function close() UIManager:close(d) end
     local function after() if not self.closed then self:redraw(true) end end
     local kept = Pod.kept(plugin, ep.id) ~= nil
-    local coming = Pod.fetching(plugin, ep.id)
+    local coming = Pod.coming(plugin, ep.id)
     local s = Pod.place(plugin, ep)
     local p, cur = Pod.current()
     local is_cur = p and cur.id == ep.id

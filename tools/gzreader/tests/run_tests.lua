@@ -715,8 +715,8 @@ print("Setup on this device: the services to tick, and the list after the guide"
     local Setup = require("gzreader_setupdevice")
     local ids = {}
     for _i, s in ipairs(Setup.SERVICES) do ids[#ids + 1] = s.id end
-    check(table.concat(ids, ",") == "grimmory,bookorbit,plex,memos,house,immich,mealie,calendar,hub",
-        "the services, in the order asked: Grimmory, BookOrbit, Plex, Memos, Home Assistant, Immich, Mealie, Calendar, the device hub")
+    check(table.concat(ids, ",") == "grimmory,bookorbit,plex,memos,house,immich,mealie,pinepods,calendar,hub",
+        "the services, in the order asked: Grimmory, BookOrbit, Plex, Memos, Home Assistant, Immich, Mealie, PinePods, Calendar, the device hub")
     local sel = Setup.exclusive({ grimmory = true, bookorbit = true, plex = true }, "bookorbit")
     check(sel.bookorbit and sel.grimmory == nil and sel.plex, "one book server: ticking BookOrbit unticks Grimmory, nothing else")
     sel = Setup.exclusive({ grimmory = true, bookorbit = true }, "grimmory")
@@ -3053,7 +3053,7 @@ print("Podcasts (PinePods): the sign-in, the lists, an episode's audio, your pla
     local low = PP.episode({ episodeid = 8, episodetitle = "Eight", podcastname = "Show", podcastid = 3, episodeduration = 0, completed = true, is_video = true })
     check(cap and cap.id == 7 and cap.title == "Seven" and cap.show == "Show" and cap.length == 1800 and cap.heard == 600 and cap.done == false and cap.queued == true
         and cap.about == "About" and cap.url:find("7.mp3", 1, true) and low.id == 8 and low.show_id == 3 and low.length == nil and low.done == true and low.video == true
-        and PP.episode({ episodeid = 0 }) == nil and PP.episode("x") == nil,
+        and low.about == "" and PP.episode({ episodeid = 0 }) == nil and PP.episode("x") == nil,
         "an episode from a show's list (its fields spelt with a capital) and from the other lists; episode 0 isn't one")
     check(PP.kindOf("ID3\4\0\0\0\0\0\0") == "mp3" and PP.kindOf("\255\251\144\0") == "mp3" and PP.kindOf("\255\241\80\128") == "aac"
         and PP.kindOf("\0\0\0\32ftypM4A ") == "m4a" and PP.kindOf("OggS\0") == nil and PP.kindOf("<html>") == nil,
@@ -3282,7 +3282,7 @@ print("Podcasts (PinePods): the sign-in, the lists, an episode's audio, your pla
     pl = Pod.play(P, three)
     local wait_p = Pod.current()
     check(dl and dl.col.kind == "podcast" and dl.col.key == "16" and dl.col.tracks[1].duration == 900000 and dl.opts.dir == Pod.dirFor(P, 16)
-        and type(dl.opts.fetch) == "function" and dl.opts.ext() == "m4a" and wait_p and wait_p.waiting == true and Pod.fetching(P, 16)
+        and type(dl.opts.fetch) == "function" and dl.opts.ext() == "m4a" and wait_p and wait_p.waiting == true and Pod.coming(P, 16)
         and lfs.attributes(Pod.dirFor(P, 16) .. "/episode.json", "mode") == "file" and lfs.attributes(Pod.dirFor(P, 16) .. "/cover.jpg", "size") == 10,
         "an episode that isn't on the Kindle: downloaded into its own folder with its picture, the player waiting for it")
     if wait_p then wait_p:stop() end
