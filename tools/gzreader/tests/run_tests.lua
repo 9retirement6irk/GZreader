@@ -3375,6 +3375,10 @@ print("Podcasts (PinePods): the sign-in, the lists, an episode's audio, your pla
         "the Podcasts tab: an action, off by default, with its icon; Settings → Accounts and services has Podcasts")
     if icon_f then icon_f:close() end
     -- the widget board's card
+    -- (the board asks every part of GZreader what it has: what it loads here for the first time is unloaded
+    -- again, so the blocks further down load those modules as they always did)
+    local loaded_before = {}
+    for k in pairs(package.loaded) do loaded_before[k] = true end
     local HB = require("gzreader_homeboard")
     local function card()
         for _i, t in ipairs(HB.things(P, { data = { getFeaturedBook = function() return nil end } })) do if t.id == "podcasts" then return t end end
@@ -3409,6 +3413,7 @@ print("Podcasts (PinePods): the sign-in, the lists, an episode's audio, your pla
     PP.disconnect(P)
     check(P.store.pinepods.key == nil and P.store.podcasts == nil and Pod.loadLists() == nil, "Disconnect forgets the address, the key, the places and the lists")
     -- as it was
+    for k in pairs(package.loaded) do if not loaded_before[k] then package.loaded[k] = nil end end
     for f, _d in pairs(UI.scheduled) do UI.scheduled[f] = nil end
     Mus.listeners.podcasts = nil
     Mus.current = T0.current
