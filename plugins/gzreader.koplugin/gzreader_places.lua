@@ -33,6 +33,7 @@ local Places = {
     BOOKS = "books",
     MUSIC = "music",
     AUDIOBOOKS = "audiobooks",
+    PODCASTS = "podcasts",
     NOTES = "notes",
     app_dir = nil, -- (tests: the app's folder)
 }
@@ -92,6 +93,8 @@ function Places.books(legacy) return sub(Places.BOOKS, legacy) end
 function Places.music(legacy) return sub(Places.MUSIC, legacy) end
 --- Downloaded audiobooks. `legacy`: the old place (GZreader/.audiobooks).
 function Places.audiobooks(legacy) return sub(Places.AUDIOBOOKS, legacy) end
+--- Downloaded podcast episodes (PinePods: gzreader_podcasts.lua).
+function Places.podcasts(legacy) return sub(Places.PODCASTS, legacy) end
 
 --- A file or folder of the Notes kept on the device: `name` in GZreader/notes,
 --- or `legacy` (its old place in the app's settings or cache).

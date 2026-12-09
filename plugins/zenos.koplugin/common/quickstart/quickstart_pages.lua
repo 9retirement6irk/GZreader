@@ -1104,6 +1104,7 @@ function M.build_install_pages(ctx)
                 -- (Kindles with audio only)
                 gz_audio() and { "ct_music", _("Music"), "tab_music" } or false,
                 gz_audio() and { "ct_audiobooks", _("Audiobooks"), "tab_audiobooks" } or false,
+                gz_audio() and { "ct_podcasts", _("Podcasts"), "tab_podcasts" } or false,
                 { "continue",      _("Continue"),    "tab_continue" },
                 { "history",       _("History"),     "tab_history" },
                 { "favorites",     _("Favorites"),   "tab_favorites" },

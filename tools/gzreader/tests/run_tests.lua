@@ -3022,6 +3022,398 @@ print("Catalog: not signed in to Grimmory (it opens all the same)")
     require("gzreader_touch").audio = saved_audio
 end)()
 
+print("Podcasts (PinePods): the sign-in, the lists, an episode's audio, your place, playing, the tab, the widget board's card")
+;(function()
+    local PP = require("gzreader_pinepods")
+    local Pod = require("gzreader_podcasts")
+    local Mus = require("gzreader_music")
+    local Api = require("gzreader_api")
+    local NetM = require("gzreader_net")
+    local Engine = require("gzreader_audioengine")
+    local TouchM = require("gzreader_touch")
+    local T0 = { raw = Api.rawRequest, sync = AsyncMod.sync, usb = NetM.usb, run = NetM.run, connected = NetM.connected, player = TouchM.player,
+        chosen = Engine.chosen, play = Engine.play, running = Engine.running, stop = Engine.stop, position = Engine.position, played = Engine.played,
+        cache = Pod.cacheDir, current = Mus.current, multi = package.loaded["ui/widget/multiinputdialog"] }
+    AsyncMod.sync = true
+    NetM.usb = nil
+    NetM.run = function(fn) fn() end
+    TouchM.player = function() return true end
+    Pod.cacheDir = function() return WORK .. "/podcache" end
+    os.execute("rm -rf '" .. WORK .. "/podcache' '" .. WORK .. "/podlib' && mkdir -p '" .. WORK .. "/podcache' '" .. WORK .. "/podlib'")
+    -- what PinePods says, made plain
+    local now = os.time({ year = 2026, month = 6, day = 1, hour = 12 })
+    check(PP.dateText("2026-05-01T08:30:00", now) == "1 May" and PP.dateText("2024-12-24 00:00:00", now) == "24 Dec 2024" and PP.dateText("soon", now) == nil
+        and PP.lengthText(45 * 60) == "45 min" and PP.lengthText(3900) == "1 h 05" and PP.lengthText(20) == "under a minute" and PP.lengthText(0) == nil,
+        "a date and a length as the lists show them")
+    check(PP.plain("<p>Hello &amp; <b>welcome</b></p>\n<p>to&nbsp;it</p>") == "Hello & welcome to it" and #PP.plain(string.rep("word ", 200), 50) <= 54
+        and PP.plain(string.rep("word ", 200), 50):sub(-3) == "…", "a description without its HTML, cut at a word")
+    local cap = PP.episode({ Episodeid = 7, Episodetitle = "Seven", podcastname = "Show", Episodepubdate = "2026-05-01T00:00:00", Episodedescription = "<i>About</i>",
+        Episodeartwork = "https://img.example.com/a.jpg", Episodeurl = "https://cdn.example.com/s/7.mp3?token=abc", Episodeduration = 1800, Listenduration = 600,
+        Completed = false, queued = true, downloaded = false, is_youtube = false, is_video = false })
+    local low = PP.episode({ episodeid = 8, episodetitle = "Eight", podcastname = "Show", podcastid = 3, episodeduration = 0, completed = true, is_video = true })
+    check(cap and cap.id == 7 and cap.title == "Seven" and cap.show == "Show" and cap.length == 1800 and cap.heard == 600 and cap.done == false and cap.queued == true
+        and cap.about == "About" and cap.url:find("7.mp3", 1, true) and low.id == 8 and low.show_id == 3 and low.length == nil and low.done == true and low.video == true
+        and PP.episode({ episodeid = 0 }) == nil and PP.episode("x") == nil,
+        "an episode from a show's list (its fields spelt with a capital) and from the other lists; episode 0 isn't one")
+    check(PP.kindOf("ID3\4\0\0\0\0\0\0") == "mp3" and PP.kindOf("\255\251\144\0") == "mp3" and PP.kindOf("\255\241\80\128") == "aac"
+        and PP.kindOf("\0\0\0\32ftypM4A ") == "m4a" and PP.kindOf("OggS\0") == nil and PP.kindOf("<html>") == nil,
+        "what a file is by how it starts: MP3, AAC, AAC in MP4; a web page or Ogg isn't playable")
+    local e1, s1 = PP.extOf("https://cdn.example.com/a/ep.M4A?x=1")
+    local e2, s2 = PP.extOf("https://cdn.example.com/play/123")
+    check(e1 == "m4a" and s1 == true and e2 == "mp3" and s2 == false and PP.extOf("https://cdn.example.com/e.mp3#t") == "mp3", "the extension an address ends in")
+    local c0 = PP:new({ server = "https://pods.example.com", key = "key 1+", user_id = 4 })
+    local a1, shown1 = c0:audio(cap)
+    local a2, shown2 = c0:audio({ id = 9, url = "local://shows/x/9.mp3" })
+    check(a1 == cap.url and shown1 == "https://cdn.example.com/s/7.mp3" and a2 == "https://pods.example.com/api/data/stream/9?api_key=key%201%2B&user_id=4"
+        and shown2 == "https://pods.example.com/api/data/stream/9" and c0:audio({ id = 1, url = "ftp://x" }) == nil and c0:audio({ id = 1 }) == nil,
+        "an episode's audio: the feed's address, or PinePods' own for one it keeps; the log's copy has no query and no key")
+    -- requests
+    local calls, answer = {}, nil
+    Api.rawRequest = function(method, url, opts)
+        calls[#calls + 1] = { method = method, url = url, opts = opts or {} }
+        return answer(method, url, opts or {})
+    end
+    local function route(method, url, opts)
+        if url:match("/api/pinepods_check$") then return 200, { status_code = 200, pinepods_instance = true } end
+        if (opts.headers or {})["Api-Key"] ~= "good-key" then return 401, { error = "Invalid API key" } end
+        if url:match("/api/data/get_user$") then return 200, { status = "success", retrieved_id = 4 } end
+        if url:match("/api/data/return_pods/4$") then
+            return 200, { pods = { { podcastid = 2, podcastname = "zebra talk", episodecount = 10, unplayed_count = 3, is_video = false, feedurl = "x" },
+                { podcastid = 1, podcastname = "Apple hour", author = "A. Host", episodecount = 5, unplayed_count = 0, is_video = false, feedurl = "y" } } }
+        end
+        if url:match("/api/data/home_overview%?user_id=4$") then
+            return 200, { in_progress_episodes = { { episodeid = 11, episodetitle = "Half heard", podcastname = "Apple hour", podcastid = 1, episodeduration = 1200,
+                    listenduration = 300, episodeurl = "https://cdn.example.com/11.mp3", completed = false } },
+                recent_episodes = { { episodeid = 12, episodetitle = "Brand new", podcastname = "zebra talk", podcastid = 2, episodeduration = 600,
+                    episodeurl = "https://cdn.example.com/12.mp3", completed = false },
+                    { episodeid = 13, episodetitle = "A film", podcastname = "zebra talk", podcastid = 2, is_video = true, completed = false } },
+                queue_preview = { { episodeid = 14, episodetitle = "Queued first", podcastname = "zebra talk" } }, queue_count = 2 }
+        end
+        if url:match("/api/data/get_queued_episodes%?user_id=4$") then
+            return 200, { data = { { episodeid = 15, episodetitle = "Second", podcastname = "zebra talk", queueposition = 2, episodeduration = 60 },
+                { episodeid = 14, episodetitle = "Queued first", podcastname = "zebra talk", queueposition = 1, episodeduration = 60 } } }
+        end
+        if url:match("/api/data/podcast_episodes%?") then
+            local off = tonumber(url:match("offset=(%d+)"))
+            local eps = {}
+            for i = off + 1, math.min(off + 30, 40) do
+                eps[#eps + 1] = { Episodeid = 100 + i, Episodetitle = "Episode " .. i, podcastname = "Apple hour", Episodeduration = 900, Completed = false }
+            end
+            return 200, { episodes = eps, total = 40 }
+        end
+        if method == "POST" then return 200, { detail = "ok" } end
+        return 404, nil
+    end
+    answer = route
+    local c = PP:new({ server = "https://pods.example.com", key = "good-key", user_id = 4 })
+    local shows = c:shows()
+    check(shows and #shows == 2 and shows[1].name == "Apple hour" and shows[1].by == "A. Host" and shows[2].unheard == 3
+        and calls[#calls].opts.headers["Api-Key"] == "good-key" and calls[#calls].url == "https://pods.example.com/api/data/return_pods/4",
+        "your shows, by name, asked for with the key in the Api-Key header")
+    local page = c:showEpisodes(shows[1], 30)
+    check(page and #page.items == 10 and page.total == 40 and page.items[1].id == 131 and page.items[1].show_id == 1
+        and calls[#calls].url:find("user_id=4&podcast_id=1&limit=30&offset=30&sort_by=date&sort_order=desc", 1, true)
+        and calls[#calls].opts.log_url == "https://pods.example.com/api/data/podcast_episodes", "a show's episodes, a page at a time (the log's copy without what was asked)")
+    local all = c:everything()
+    check(all and #all.shows == 2 and #all.continue == 1 and all.continue[1].heard == 300 and #all.latest == 2 and all.latest[2].video == true
+        and #all.queue == 2 and all.queue[1].id == 14 and all.queue[2].id == 15, "everything for the first page: shows, in progress, latest, and the whole queue in its order")
+    calls = {}
+    check(c:heard(11, 312.7, 1200) and calls[1].url:match("/api/data/record_listen_duration$") and calls[1].opts.body.listen_duration == 312
+        and calls[1].opts.body.episode_id == 11 and calls[1].opts.body.user_id == 4 and calls[1].opts.body.is_youtube == false and calls[1].opts.body.episode_duration == 1200
+        and c:finished(11) and calls[2].url:match("/api/data/mark_episode_completed$") and calls[2].opts.body.episode_id == 11
+        and c:started(11, 300) and calls[3].url:match("/api/data/record_podcast_history$") and calls[3].opts.body.episode_pos == 300,
+        "your place, an episode played and an episode started, told to PinePods in seconds")
+    local bad = PP:new({ server = "https://pods.example.com", key = "old", user_id = 4 })
+    local none, why = bad:shows()
+    answer = function() return nil end
+    local none2, why2 = c:shows()
+    check(none == nil and why == "unauthorized" and none2 == nil and why2 == "unreachable" and PP:new({}):isConnected() == false
+        and select(2, PP:new({}):ask("GET", "/x")) == "not_connected" and PP.why("unauthorized"):find("API key", 1, true) and PP.why("http_502"):find("502", 1, true),
+        "a key PinePods refuses, a server that can't be reached, not connected: said in words")
+    -- an episode's audio fetched: by what the file is, not what the address says
+    local function body(data, code)
+        return function(_m, _u, opts)
+            if opts.sink then opts.sink(data); opts.sink(nil) end
+            return code or 200, nil
+        end
+    end
+    answer = body("ID3\4\0\0\0\0\0\0mp3 data")
+    local path, kind = c:fetchAudio({ id = 21, url = "https://cdn.example.com/play/21?k=secret" }, WORK .. "/podlib/a21")
+    answer = body("\0\0\0\32ftypM4A \0\0")
+    local path2, kind2 = c:fetchAudio({ id = 22, url = "https://cdn.example.com/22.mp3" }, WORK .. "/podlib/a22")
+    answer = body("<html>Sign in</html>")
+    local path3, kind3 = c:fetchAudio({ id = 23, url = "https://cdn.example.com/play/23" }, WORK .. "/podlib/a23")
+    answer = body("", 404)
+    local path4, kind4 = c:fetchAudio({ id = 24, url = "https://cdn.example.com/24.mp3" }, WORK .. "/podlib/a24")
+    check(path == WORK .. "/podlib/a21.mp3" and kind == "mp3" and lfs.attributes(path, "size") == 18 and calls[#calls - 3].opts.log_url == "https://cdn.example.com/play/21"
+        and path2 == WORK .. "/podlib/a22.m4a" and kind2 == "m4a" and path3 == nil and kind3 == "not_playable" and path4 == nil and kind4 == "http_404"
+        and lfs.attributes(WORK .. "/podlib/a23.mp3.part", "mode") == nil and lfs.attributes(WORK .. "/podlib/a24.mp3.part", "mode") == nil,
+        "an episode's audio fetched: named for what it is (MP3, AAC in MP4), a web page refused, nothing half-written left")
+    -- connecting
+    local saved = 0
+    local P = { store = {}, save = function() saved = saved + 1 end, libraryDir = function() return WORK .. "/podlib" end }
+    answer = route
+    local ok1, err1 = PP.connect(P, "https://pods.example.com/home", " good-key ")
+    check(ok1 == true and err1 == nil and P.store.pinepods.server == "https://pods.example.com" and P.store.pinepods.key == "good-key"
+        and P.store.pinepods.user_id == 4 and saved == 1 and Pod.client(P):isConnected(), "connecting keeps the address, the key and whose it is")
+    P.store.podcasts = { pos = { ["11"] = { s = 5, at = 1 } } }
+    PP.connect(P, "https://pods.example.com", "good-key")
+    local kept_places = P.store.podcasts ~= nil
+    local ok2, err2 = PP.connect(P, "https://pods.example.com", "wrong")
+    answer = function(_m, url) if url:match("pinepods_check") then return 200, { hello = "world" } end return 200, {} end
+    local ok3, err3 = PP.connect(P, "https://other.example.com", "good-key")
+    local ok4, err4 = PP.connect(P, "https://pods.example.com", "  ")
+    check(kept_places and ok2 == false and err2:find("API key", 1, true) and ok3 == false and err3:find("doesn't look like PinePods", 1, true)
+        and ok4 == false and err4:find("API key", 1, true) and PP.connect(P, "ftp://x", "k") == false and P.store.pinepods.key == "good-key",
+        "the same server again keeps your places; a wrong key, another program at the address, no key: said, nothing changed")
+    local Secrets = require("gzreader_secrets")
+    local has_path = false
+    for _i, pth in ipairs(Secrets.PATHS) do if pth[1] == "pinepods" and pth[2] == "key" then has_path = true end end
+    local ppsrc = io.open(PLUGIN .. "/gzreader_pinepods.lua"):read("*a")
+    local podsrc = io.open(PLUGIN .. "/gzreader_podcasts.lua"):read("*a")
+    check(has_path and not ppsrc:find("Log%.[a-z]+%([^\n]*key") and not podsrc:find("Log%.[a-z]+%([^\n]*key") and not podsrc:find("Log%.[a-z]+%([^\n]*%.url"),
+        "the API key is one of the secrets and is never logged, nor an episode's address")
+    -- your place
+    answer = route
+    P.store.podcasts = nil
+    local half = { id = 11, title = "Half heard", show = "Apple hour", length = 1200, heard = 300, url = "https://cdn.example.com/11.mp3" }
+    check(Pod.place(P, half) == 300 and Pod.place(P, { id = 30, length = 600, heard = 590 }) == 0 and Pod.place(P, { id = 31, done = true, heard = 100 }) == 0
+        and Pod.isDone(P, half) == false and Pod.leftText(half, 300) == "15 min left" and Pod.leftText(half, 0) == "20 min" and Pod.leftText({}, 5) == nil
+        and Pod.leftText(half, 1190) == "under a minute left",
+        "where an episode starts: where PinePods says you are (from the start when that's its end or it's played), and how much is left")
+    Pod.keepPlace(P, 11, 420.9, 1200)
+    check(Pod.place(P, half) == 420 and P.store.podcasts.pos["11"].sent == nil and Pod.reachedEnd(half, 1150) and not Pod.reachedEnd(half, 420)
+        and Pod.reachedEnd({}, 61) and not Pod.reachedEnd({}, 0), "the Kindle's own place wins; the end is the last minute")
+    -- told to PinePods only with Wi-Fi on already, unless asked
+    calls = {}
+    NetM.connected = function() return false end
+    local f1 = Pod.flush(P)
+    local n1 = #calls
+    NetM.connected = function() return true end
+    local f2 = Pod.flush(P)
+    check(f1 == false and n1 == 0 and f2 == true and #calls == 1 and calls[1].opts.body.listen_duration == 420 and P.store.podcasts.pos["11"].sent == true
+        and Pod.flush(P) == false, "your place is told to PinePods when Wi-Fi is on already, once")
+    local old_places = Pod.PLACES
+    Pod.PLACES = 3
+    for i = 1, 5 do
+        Pod.keepPlace(P, 500 + i, 10, 100)
+        P.store.podcasts.pos[tostring(500 + i)].at = i
+        P.store.podcasts.pos[tostring(500 + i)].sent = i ~= 1 -- (the oldest hasn't been told yet)
+    end
+    Pod.keepPlace(P, 600, 10, 100)
+    local left_n = 0
+    for _k in pairs(P.store.podcasts.pos) do left_n = left_n + 1 end
+    check(P.store.podcasts.pos["501"] ~= nil and P.store.podcasts.pos["502"] == nil and P.store.podcasts.pos["600"] ~= nil and left_n <= 5,
+        "old places go, never one PinePods hasn't been told")
+    Pod.PLACES = old_places
+    P.store.podcasts = nil
+    -- playing: an episode on the Kindle, through the music player
+    local pos_ms, started_at, stopped = 0, nil, 0
+    Engine.chosen = function() return { id = "test" } end
+    Engine.play = function(_p, src) started_at = src.offset_ms; pos_ms = src.offset_ms or 0; return true, src.offset_ms end
+    Engine.running = function() return true end
+    Engine.stop = function() stopped = stopped + 1 end
+    Engine.position = function() return pos_ms end
+    Engine.played = function() return 60000 end
+    local function onKindle(ep)
+        local dir = Pod.dirFor(P, ep.id)
+        os.execute("mkdir -p '" .. dir .. "'")
+        local f = io.open(dir .. "/01.mp3", "wb"); f:write("ID3 audio"); f:close()
+        Mus.save({ dir = dir, kind = "podcast", key = tostring(ep.id), title = ep.title, artist = ep.show,
+            tracks = { { key = tostring(ep.id), title = ep.title, artist = ep.show, duration = ep.length * 1000, file = "01.mp3", base = "01" } } })
+        local ef = io.open(dir .. "/episode.json", "wb"); ef:write(require("gzreader_json").encode(ep)); ef:close()
+    end
+    check(Pod.kept(P, 11) == nil and #Pod.downloaded(P) == 0, "nothing on the Kindle yet")
+    onKindle(half)
+    check(Pod.kept(P, 11) ~= nil and #Pod.downloaded(P) == 1 and Pod.downloaded(P)[1].title == "Half heard", "an episode on the Kindle is listed with what it is")
+    calls = {}
+    local pl = Pod.play(P, half)
+    local cur_p, cur_ep = Pod.current()
+    check(pl and pl.playing and started_at == 300000 and cur_p == pl and cur_ep.id == 11 and pl["repeat"] == "off" and Mus.current == pl
+        and calls[1] and calls[1].url:match("record_podcast_history$") and calls[1].opts.body.episode_pos == 300,
+        "Play: from where PinePods says you are, in the music player (never on repeat); PinePods' history told")
+    pos_ms = 360000
+    pl:tick()
+    check(P.store.podcasts.pos["11"].s == 360, "while it plays the place is kept")
+    pos_ms = 400000
+    calls = {}
+    pl:pause()
+    check(P.store.podcasts.pos["11"].s == 400 and #calls == 1 and calls[1].opts.body.listen_duration == 400 and P.store.podcasts.pos["11"].sent == true,
+        "Pause: the place written down and told to PinePods (Wi-Fi was on)")
+    local now_card = Pod.now(P)
+    check(now_card and now_card.now and now_card.ep.id == 11 and now_card.paused and not now_card.playing, "the card's episode: the one in the player")
+    -- a player that gives up before the end hasn't finished the episode
+    pl:finish()
+    check(P.store.podcasts.pos["11"].done == nil and Pod.kept(P, 11) ~= nil and Mus.current == nil, "stopped short of its end: not played, still on the Kindle")
+    local again = Pod.now(P)
+    check(again and not again.now and again.ep.id == 11 and again.s == 400, "nothing in the player: the card offers the episode last listened to, where it was left")
+    -- heard to its end: played, told, and off the Kindle
+    pl = Pod.play(P, half)
+    check(started_at == 400000, "Play again: from where the Kindle left it")
+    pos_ms = 1195000
+    pl:tick()
+    calls = {}
+    pl:finish()
+    check(P.store.podcasts.pos["11"].done == true and Pod.isDone(P, half) and Pod.kept(P, 11) == nil and #calls == 1
+        and calls[1].url:match("mark_episode_completed$") and Pod.place(P, half) == 0,
+        "heard to its end: marked as played at PinePods and deleted from the Kindle")
+    P.store.pinepods.keep = true
+    local two = { id = 12, title = "Brand new", show = "zebra talk", length = 600, url = "https://cdn.example.com/12.mp3" }
+    onKindle(two)
+    pl = Pod.play(P, two, true)
+    pos_ms = 599000
+    pl:tick()
+    pl:finish()
+    check(started_at == 0 and Pod.isDone(P, two) and Pod.kept(P, 12) ~= nil, "Keep played episodes: it stays on the Kindle")
+    check(Pod.delete(P, 12) == true and Pod.kept(P, 12) == nil and Pod.delete(P, 12) == false, "Delete from this Kindle")
+    P.store.pinepods.keep = nil
+    -- not on the Kindle: fetched first (the music player's download, with PinePods' fetch), started when it's here
+    local dl
+    local real_download = Mus.download
+    Mus.download = function(_plugin, col, opts)
+        dl = { col = col, opts = opts }
+        os.execute("mkdir -p '" .. opts.dir .. "'")
+        Mus.save({ dir = opts.dir, kind = col.kind, key = col.key, title = col.title, artist = col.artist, tracks = { { key = col.key, title = col.title, base = "01" } } })
+        Mus.downloads[opts.dir] = { dir = opts.dir, listeners = {} }
+        return Mus.downloads[opts.dir]
+    end
+    local three = { id = 16, title = "To fetch", show = "zebra talk", length = 900, url = "https://cdn.example.com/16.m4a", art = "https://img.example.com/16.jpg" }
+    answer = body("jpeg bytes")
+    pl = Pod.play(P, three)
+    local wait_p = Pod.current()
+    check(dl and dl.col.kind == "podcast" and dl.col.key == "16" and dl.col.tracks[1].duration == 900000 and dl.opts.dir == Pod.dirFor(P, 16)
+        and type(dl.opts.fetch) == "function" and dl.opts.ext() == "m4a" and wait_p and wait_p.waiting == true and Pod.fetching(P, 16)
+        and lfs.attributes(Pod.dirFor(P, 16) .. "/episode.json", "mode") == "file" and lfs.attributes(Pod.dirFor(P, 16) .. "/cover.jpg", "size") == 10,
+        "an episode that isn't on the Kindle: downloaded into its own folder with its picture, the player waiting for it")
+    if wait_p then wait_p:stop() end
+    Mus.downloads[Pod.dirFor(P, 16)] = nil
+    Mus.download = real_download
+    local shown_info
+    local IM = package.loaded["ui/widget/infomessage"]
+    local im_new = IM.new
+    IM.new = function(s, o) shown_info = o.text; return im_new(s, o) end
+    Pod.play(P, { id = 13, title = "A film", video = true })
+    check(shown_info and shown_info:find("video", 1, true) and Pod.current() == nil, "a video episode: said, not played")
+    IM.new = im_new
+    local msrc = io.open(PLUGIN .. "/gzreader_music.lua"):read("*a")
+    check(msrc:find("opts.dir or Music.dirFor(plugin, c.kind, c.key)", 1, true) and msrc:find("if opts.fetch then path, kind = opts.fetch(t, dir .. \"/\" .. t.base)", 1, true)
+        and msrc:find("if self.c.on_finish then pcall(self.c.on_finish, self) end", 1, true) and msrc:find("if self.c.on_tick then pcall(self.c.on_tick, self, pos) end", 1, true),
+        "the music player's download takes another folder and fetch, and tells what plays of each tick and of its end")
+    -- the tab
+    answer = route
+    local tab = Pod.show(P)
+    local function texts() local out = {} for _i, it in ipairs(tab:items()) do out[#out + 1] = it.text end return table.concat(out, "|") end
+    check(tab and tab.menu._gz_navbar_tab_id == "ct_podcasts" and tab.lists and #tab.lists.shows == 2
+        and texts() == "Refresh|Continue listening|Queue|Latest episodes|On this Kindle|Apple hour|zebra talk" and Pod.loadLists() and #Pod.loadLists().queue == 2,
+        "the Podcasts tab: Refresh, what's waiting, what's on the Kindle, your shows; the lists kept for next time (" .. texts() .. ")")
+    local rows = tab:items()
+    check(rows[2].mandatory == "1" and rows[3].mandatory == "2" and rows[7].mandatory == "3 new" and rows[6].mandatory == "5", "each row with its count; a show with how many are new")
+    rows[4].callback()
+    local latest = tab:items()
+    check(tab:title() == "Latest episodes" and latest[1].text == "‹ Back" and latest[2].text == "Brand new — zebra talk" and latest[2].mandatory == "played"
+        and latest[3].dim == true, "Latest episodes: each with its show; one heard here says played; a video greyed")
+    latest[1].callback()
+    tab:items()[6].callback()
+    local eps = tab:items()
+    check(tab:title() == "Apple hour" and #eps == 32 and eps[2].text == "Episode 1" and eps[2].mandatory == "15 min" and eps[32].text == "More episodes"
+        and eps[32].mandatory == "30 of 40", "a show: its episodes, and More episodes while there are more")
+    eps[32].callback()
+    check(#tab:items() == 41 and tab:items()[41].text == "Episode 40", "More episodes: the rest, and no more to ask for")
+    local BD = package.loaded["ui/widget/buttondialog"]
+    local bd_new = BD and BD.new
+    local box
+    package.loaded["ui/widget/buttondialog"] = { new = function(_s, o) box = o; return o end }
+    tab:openEpisode(half)
+    local labels = {}
+    for _i, r in ipairs(box.buttons) do labels[#labels + 1] = r[1].text end
+    check(table.concat(labels, "|") == "Play|Download|Close" and box.title:find("Half heard", 1, true) and box.title:find("Apple hour · 20 min", 1, true),
+        "an episode's box (played, not on the Kindle): Play, Download (" .. table.concat(labels, "|") .. ")")
+    tab:openEpisode({ id = 15, title = "Second", show = "zebra talk", length = 60, heard = 20, url = "https://cdn.example.com/15.mp3" })
+    labels = {}
+    for _i, r in ipairs(box.buttons) do labels[#labels + 1] = r[1].text end
+    check(table.concat(labels, "|") == "Play from 0:20|Play from the start|Download|Mark as played|Close", "an episode begun: Play from where it was, or from the start (" .. table.concat(labels, "|") .. ")")
+    box.buttons[4][1].callback()
+    check(Pod.isDone(P, { id = 15 }), "Mark as played")
+    package.loaded["ui/widget/buttondialog"] = BD
+    if BD then BD.new = bd_new end
+    -- not connected: how to connect, and what's on the Kindle still
+    onKindle(two)
+    local keep_store = P.store.pinepods
+    P.store.pinepods = {}
+    tab:reload()
+    check(texts() == "On this Kindle|Connect with QR code|Connect by typing|About PinePods", "not connected: the episodes on the Kindle, and how to connect (" .. texts() .. ")")
+    P.store.pinepods = keep_store
+    TouchM.player = function() return false end
+    check(texts() == "No sound on this Kindle" and Pod.available() == false, "a Kindle without sound: said")
+    TouchM.player = function() return true end
+    require("ui/uimanager"):close(tab.menu)
+    if tab.menu.onCloseWidget then tab.menu:onCloseWidget() end
+    -- Settings and the tab bar
+    local zen = { config = { navbar = { show_tabs = {}, tab_order = { "home" }, custom_tabs = {} } }, saveConfig = function() end }
+    rawset(_G, "__ZEN_UI_PLUGIN", zen)
+    local items = Pod.settingsItems(P)
+    local names = {}
+    for _i, it in ipairs(items) do names[#names + 1] = it.text or it.text_func() end
+    check(table.concat(names, "|") == "Connected: pods.example.com|Podcasts tab|Keep played episodes|Disconnect", "Settings → Podcasts (" .. table.concat(names, "|") .. ")")
+    check(items[2].checked_func() == false and Pod.setTabShown(true) and zen.config.navbar.show_tabs.ct_podcasts == true
+        and zen.config.navbar.custom_tabs[1].action.gzreader_podcasts and zen.config.navbar.custom_tabs[1].icon == "tab_podcasts" and items[2].checked_func() == true,
+        "Settings: the Podcasts tab put in the tab bar")
+    items[3].callback()
+    check(P.store.pinepods.keep == true and items[3].checked_func() == true, "Settings: Keep played episodes")
+    rawset(_G, "__ZEN_UI_PLUGIN", nil)
+    local main_src = io.open(PLUGIN .. "/main.lua"):read("*a")
+    local zdef = io.open(PLUGIN .. "/../zenos.koplugin/config/defaults.lua"):read("*a")
+    local tree = io.open(PLUGIN .. "/../zenos.koplugin/common/gz_settings_tree.lua"):read("*a")
+    local icon_f = io.open(PLUGIN .. "/../zenos.koplugin/icons/tab_podcasts.svg", "rb")
+    check(main_src:find('event = "ShowGzPodcasts"', 1, true) and main_src:find("function Grimmory:onShowGzPodcasts()", 1, true)
+        and main_src:find("function Grimmory:podcastsSettingsItems()", 1, true) and require("gzreader_tabs").IDS.ct_podcasts == true
+        and zdef:find("ct_podcasts = false", 1, true) and zdef:find("action = { gzreader_podcasts = true }", 1, true)
+        and tree:find('page("podcastsSettingsItems")', 1, true) and icon_f ~= nil and lfs.attributes(Pod.ICON, "mode") == "file",
+        "the Podcasts tab: an action, off by default, with its icon; Settings → Accounts and services has Podcasts")
+    if icon_f then icon_f:close() end
+    -- the widget board's card
+    local HB = require("gzreader_homeboard")
+    local function card()
+        for _i, t in ipairs(HB.things(P, { data = { getFeaturedBook = function() return nil end } })) do if t.id == "podcasts" then return t end end
+    end
+    P.store.podcasts = nil
+    local idle = card()
+    check(idle and idle.title == "Half heard" and idle.by == "Apple hour" and idle.playing == false and idle.left == "15 min left" and math.abs(idle.share - 0.25) < 0.001
+        and idle.actions.toggle and idle.actions.prev == nil and idle.actions.next == nil,
+        "the board's Podcasts card: the episode to go on with, how much is left, one key to play it")
+    onKindle(half)
+    idle.actions.toggle()
+    local live = card()
+    local music_card
+    for _i, t in ipairs(HB.things(P, { data = { getFeaturedBook = function() return nil end } })) do if t.id == "music" then music_card = t end end
+    check(started_at == 300000 and live.playing == true and live.actions.prev and live.actions.next and music_card == nil,
+        "its key plays it; playing: back and on keys too, and it isn't the Music card's")
+    pos_ms = 500000
+    live.actions.next()
+    local fwd = started_at
+    pos_ms = 100000
+    live.actions.prev()
+    check(fwd == 530000 and started_at == 85000, "on 30 s, back 15 s")
+    live.actions.toggle()
+    check(card().playing == false and Pod.current().paused == true, "the key pauses it")
+    Pod.current():stop()
+    local wide = false
+    for _i, id in ipairs(HB.WIDE) do if id == "podcasts" then wide = true end end
+    local part = false
+    for _i, pt in ipairs(HB.PARTS) do if pt.id == "podcasts" then part = true end end
+    P.store.pinepods = {}
+    check(wide and part and card() == nil, "a wide card that can be taken off the board; not connected: no card")
+    PP.disconnect(P)
+    check(P.store.pinepods.key == nil and P.store.podcasts == nil and Pod.loadLists() == nil, "Disconnect forgets the address, the key, the places and the lists")
+    -- as it was
+    for f, _d in pairs(UI.scheduled) do UI.scheduled[f] = nil end
+    Mus.listeners.podcasts = nil
+    Mus.current = T0.current
+    Api.rawRequest, AsyncMod.sync, NetM.usb, NetM.run, NetM.connected, TouchM.player = T0.raw, T0.sync, T0.usb, T0.run, T0.connected, T0.player
+    Engine.chosen, Engine.play, Engine.running, Engine.stop, Engine.position, Engine.played = T0.chosen, T0.play, T0.running, T0.stop, T0.position, T0.played
+    Pod.cacheDir = T0.cache
+end)()
+
 print("Recipes tab (Mealie): connecting, the list, a recipe, Settings, the phone page, single sign-on")
 ;(function()
     local Mealie = require("gzreader_mealie")

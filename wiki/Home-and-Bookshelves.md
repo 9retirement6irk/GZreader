@@ -58,6 +58,7 @@ Under a greeting and the day, each card says one thing and opens what it is:
 | **Notes** | your latest notes, a line each, and how many there are | that note; **＋** starts a new one; elsewhere, Notes |
 | **Discover** | books from your BookOrbit library side by side, another first each day | that book's page |
 | **Recipes** | how many recipes are in your box | Recipes |
+| **Podcasts** | the episode playing or to go on with, and how much is left | the Podcasts tab; **⏯** on the card plays it from Home (with back 15 s and on 30 s while it plays) |
 | **Games** | how many games are in play | the game board |
 
 The book has up to four small tiles beside it; the wide cards go two to a row; any more small tiles sit in a row at the foot. A card for something you haven't set up isn't there, and the rest take its room. The streak and the week need a book server (BookOrbit or Grimmory); the goal and Discover are BookOrbit's. The house is asked again every two minutes while the board is shown and Wi‑Fi is already on; nothing else is fetched for the board.
