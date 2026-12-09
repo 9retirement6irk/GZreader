@@ -17153,7 +17153,7 @@ print("Calendar tab")
             check(table.concat(labels, "|") == "The book you're reading|Daily paper|Notes|Also reading", "On the board lists the cards this Kindle's board has (" .. table.concat(labels, "|") .. ")")
             local every = {}
             for i, part in ipairs(HB.PARTS) do every[i] = part.id end
-            check(table.concat(every, " ") == "book calendar paper notes music house recipes games discover streak week goal books", "…of these thirteen, in the board's order")
+            check(table.concat(every, " ") == "book calendar paper notes music podcasts house recipes games discover streak week goal books", "…of these fourteen, in the board's order")
             HB.setHidden("notes", true)
             HB.setHidden("paper", true)
             HB.setHidden("paper", false)
