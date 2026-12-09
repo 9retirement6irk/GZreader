@@ -804,7 +804,7 @@ function CDScreen:radioBody(inner, avail, p)
         end
         gap(6)
         local keys_h = S(SZ.key) + S(10)
-        local dial_h = math.max(S(90), math.min(S(190), avail - body:getSize().h - foot - keys_h - S(8)))
+        local dial_h = math.max(S(90), math.min(math.max(S(190), math.floor(avail * 0.3)), avail - body:getSize().h - foot - keys_h - S(8)))
         body:resetLayout()
         add(self:dial(inner, dial_h, st, stations))
         gap(10)
