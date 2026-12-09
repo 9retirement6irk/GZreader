@@ -606,6 +606,10 @@ function Grimmory:onDispatcherRegisterActions()
         category = "none", event = "ShowGzRecipes", title = _("Recipes (Mealie)"),
         general = true,
     })
+    Dispatcher:registerAction("gzreader_podcasts", {
+        category = "none", event = "ShowGzPodcasts", title = _("Podcasts (PinePods)"),
+        general = true,
+    })
     Dispatcher:registerAction("grimmory_pair", {
         category = "none", event = "GrimmoryPair", title = _("Grimmory: connect with QR code"),
         general = true,
@@ -1748,6 +1752,18 @@ function Grimmory:onShowGzRecipes()
     if self.ui and self.ui.document then return end -- (file manager's instance)
     require("gzreader_recipes").show(self)
     return true
+end
+
+--- The Podcasts tab: PinePods (ZenOS's tab bar; gzreader_podcasts.lua).
+function Grimmory:onShowGzPodcasts()
+    if self.ui and self.ui.document then return end -- (file manager's instance)
+    require("gzreader_podcasts").show(self)
+    return true
+end
+
+--- Settings → Accounts and services → Podcasts (the Podcasts tab).
+function Grimmory:podcastsSettingsItems()
+    return require("gzreader_podcasts").settingsItems(self)
 end
 
 --- The daily paper (Home's widget opens it; gzreader_dailyscreen.lua).

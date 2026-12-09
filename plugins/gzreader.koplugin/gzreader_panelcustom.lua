@@ -103,6 +103,8 @@ Custom.PAGES = {
     { id = "calendar", label = _("Calendar"), icon = "tab_calendar", book = true, open = tab("gzreader_calendar") },
     { id = "recipes", label = _("Recipes"), icon = "tab_recipes", book = true, open = tab("gzreader_recipes") },
     { id = "house", label = _("House"), icon = "tab_house", book = true, open = tab("gzreader_house") },
+    { id = "podcasts", label = _("Podcasts"), icon = "tab_podcasts", book = true, open = tab("gzreader_podcasts"),
+        offered = function() return require("gzreader_touch").player() end },
     { id = "music", label = _("Music"), icon = "tab_music", book = true, open = tab("gzreader_musictab"),
         offered = function() return require("gzreader_touch").player() end },
     { id = "audiobooks", label = _("Audiobooks"), icon = "tab_audiobooks", book = true, open = event("ShowGzAudiobooks"),

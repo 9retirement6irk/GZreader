@@ -1,5 +1,6 @@
 local BD = require("ui/bidi")
 local Device = require("device")
+local Event = require("ui/event")
 local InfoMessage = require("ui/widget/infomessage")
 local Menu = require("ui/widget/menu")
 local UIManager = require("ui/uimanager")
@@ -22,6 +23,20 @@ local pending_arrange_resume
 local restoring_arrange_resume
 local arrange_open_context
 local RESUME_TTL_SECONDS = 6
+
+-- Settings page a standalone page is stacked on, while it is still open
+local function open_parent(page)
+    local parent = page._zen_parent_page
+    return parent and not parent._closed and parent or nil
+end
+
+local function release_active(page)
+    local parent = open_parent(page)
+    if active_page == page then active_page = parent end
+    if rawget(_G, "__ZEN_UI_SETTINGS_PAGE") == page then
+        _G.__ZEN_UI_SETTINGS_PAGE = parent
+    end
+end
 
 IconItem.installMenuPatch()
 
@@ -335,6 +350,19 @@ function ZenSettingsPage:init()
     _G.__ZEN_UI_SETTINGS_PAGE = self
 end
 
+-- GZreader: the Cards menu style (common/gz_cards.lua): a rounded card around the page's rows.
+function ZenSettingsPage:paintTo(bb, x, y)
+    Menu.paintTo(self, bb, x, y)
+    local ok, Cards = pcall(require, "common/gz_cards")
+    if not (ok and Cards.enabled()) then return end
+    local group = self.item_group
+    local first, last = group and group[1], group and group[#group]
+    local a = first and first[1] and first[1].dimen
+    local z = last and last[1] and last[1].dimen
+    if not (a and z and a.w and a.w > 0) then return end
+    Cards.paint(bb, a.x + Cards.inset(), a.y, a.w - 2 * Cards.inset(), z.y + z.h - a.y)
+end
+
 function ZenSettingsPage:onZenSettingsHome()
     self:closeMenu()
     -- at once, so closing Settings and showing Home make one screen refresh
@@ -440,6 +468,16 @@ function ZenSettingsPage:_recalculateDimen(no_recalculate_dimen)
     if not (self.available_height and self.item_dimen) then return end
 
     local row_height = IconItem.getSettingsRowHeight()
+    -- GZreader: the Cards style's taller rows never cost a page a row (the first page's rows fit
+    -- one screen on every Kindle: common/gz_settings_tree.lua): as many as Classic shows, as tall
+    -- as that leaves.
+    local classic = IconItem.SETTINGS_ROW_HEIGHT
+    if row_height > classic then
+        local rows = math.max(1, math.floor(self.available_height / classic))
+        if math.floor(self.available_height / row_height) < rows then
+            row_height = math.max(classic, math.floor(self.available_height / rows))
+        end
+    end
     self.perpage = math.max(1, math.floor(self.available_height / row_height))
     self.font_size = IconItem.getSettingsFontSize()
     self.item_dimen.h = row_height
@@ -625,7 +663,13 @@ function ZenSettingsPage:_leaveNativeViews()
     end
 end
 
+-- Screens stacked over the page (Wi-Fi, Bluetooth, button mapping) close on this.
+local function close_subpages()
+    UIManager:broadcastEvent(Event:new("CloseZenSettingsSubpages"))
+end
+
 function ZenSettingsPage:backToRootMenu()
+    close_subpages()
     self:_leaveNativeViews()
     self:_leaveSearch(false)
     if self.title_bar and self.title_bar.collapseSearch then
@@ -712,7 +756,8 @@ function ZenSettingsPage:_rememberResume()
 end
 
 function ZenSettingsPage:_flushDeferredSettingsApplies()
-    if self._deferred_settings_applies_flushed then return end
+    -- Settings still open underneath flushes on its own close
+    if self._deferred_settings_applies_flushed or open_parent(self) then return end
     self._deferred_settings_applies_flushed = true
     local ok, settings_apply = pcall(require, "modules/settings/zen_settings_apply")
     if ok and type(settings_apply.flush_deferred_on_settings_close) == "function" then
@@ -727,6 +772,7 @@ function ZenSettingsPage:closeMenu()
     if self._closed then return true end
     self:_rememberResume()
     self._closed = true
+    close_subpages()
     self:_leaveNativeViews()
     if self._deferred_arrange_parent then
         self._deferred_arrange_parent = nil
@@ -738,10 +784,7 @@ function ZenSettingsPage:closeMenu()
     if self.title_bar and self.title_bar.clearStatusRefresh then
         self.title_bar:clearStatusRefresh()
     end
-    if active_page == self then active_page = nil end
-    if rawget(_G, "__ZEN_UI_SETTINGS_PAGE") == self then
-        _G.__ZEN_UI_SETTINGS_PAGE = nil
-    end
+    release_active(self)
     UIManager:close(self)
     self:_flushDeferredSettingsApplies()
     local refresh = self._close_refresh
@@ -767,10 +810,7 @@ function ZenSettingsPage:onCloseWidget()
     if self.title_bar and self.title_bar.clearStatusRefresh then
         self.title_bar:clearStatusRefresh()
     end
-    if active_page == self then active_page = nil end
-    if rawget(_G, "__ZEN_UI_SETTINGS_PAGE") == self then
-        _G.__ZEN_UI_SETTINGS_PAGE = nil
-    end
+    release_active(self)
     self:_flushDeferredSettingsApplies()
     self._close_refresh = function()
         self._close_refresh = nil
@@ -1046,12 +1086,14 @@ end
 function M.show(plugin, opts)
     opts = opts or {}
     local standalone = type(opts.root_items) == "table"
-    if active_page and not active_page._closed then
-        if not standalone and not active_page._zen_standalone then
-            schedule_open_path(active_page, opts.path, true)
-            return active_page
-        end
+    if active_page and not active_page._closed and active_page._zen_standalone then
         active_page:closeMenu()
+    end
+    -- A standalone page stacks over Settings; closing it hands Settings back.
+    local parent = active_page and not active_page._closed and active_page or nil
+    if parent and not standalone then
+        schedule_open_path(parent, opts.path, true)
+        return parent
     end
     install_modal_keyboard_dismissal()
     local resume
@@ -1080,6 +1122,7 @@ function M.show(plugin, opts)
         _root_items = root_items,
         _initial_resume_path = resume and resume.path or nil,
         _zen_standalone = standalone,
+        _zen_parent_page = parent,
         search_visible = not standalone,
         plugin = plugin,
     }
@@ -1108,6 +1151,12 @@ function M.show(plugin, opts)
         schedule_open_path(page, opts.path, false)
     end
     return page
+end
+
+-- Hold-on-back from a screen stacked over the page; false when no page is open.
+function M.backToRoot()
+    local page = rawget(_G, "__ZEN_UI_SETTINGS_PAGE")
+    return page ~= nil and page:backToRootMenu()
 end
 
 function M.closeActive()

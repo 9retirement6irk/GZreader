@@ -258,7 +258,10 @@ end
 --- as each track arrives, opts.on_done(ok, err). Returns the state.
 function Music.download(plugin, c, opts)
     opts = opts or {}
-    local dir = Music.dirFor(plugin, c.kind, c.key)
+    -- (opts.dir, opts.fetch, opts.ext: something that isn't Plex's, kept in a folder of its own: a podcast's
+    -- episode, gzreader_podcasts.lua. fetch(track, path without extension) -> the file's path and kind, or nil, why;
+    -- ext(track): the extension its half-written file has)
+    local dir = opts.dir or Music.dirFor(plugin, c.kind, c.key)
     if Music.downloads[dir] then
         local st = Music.downloads[dir]
         if opts.on_track then st.listeners[#st.listeners + 1] = opts.on_track end
@@ -306,7 +309,9 @@ function Music.download(plugin, c, opts)
         local out = io.open(report, "ab")
         for _n, i in ipairs(todo) do
             local t = col.tracks[i]
-            local path, kind = plex:downloadTrack(t, dir .. "/" .. t.base, bitrate)
+            local path, kind
+            if opts.fetch then path, kind = opts.fetch(t, dir .. "/" .. t.base)
+            else path, kind = plex:downloadTrack(t, dir .. "/" .. t.base, bitrate) end
             if path and kind == "m4a" then
                 -- AAC in MP4: ADTS chunks the Kindle can play (as for audiobooks)
                 local q = function(s) return "'" .. tostring(s):gsub("'", "'\\''") .. "'" end
@@ -364,7 +369,7 @@ function Music.download(plugin, c, opts)
             local i = todo[seen + 1]
             local t = i and col.tracks[i]
             if t then
-                local ext = select(2, require("gzreader_plex").how(t))
+                local ext = opts.ext and opts.ext(t) or select(2, require("gzreader_plex").how(t))
                 local size = lfs.attributes(dir .. "/" .. t.base .. "." .. ext .. ".part", "size")
                 local want = Music.trackSize(t, bitrate)
                 state.current_frac = size and want and want > 0 and math.min(0.99, size / want)
@@ -392,12 +397,12 @@ function Music.download(plugin, c, opts)
             state.cancelled and "(stopped)" or "")
         state.finished = true
         notify(state)
-        pcall(function() require("gzreader_musicfolder").sync(plugin) end)
+        if not opts.dir then pcall(function() require("gzreader_musicfolder").sync(plugin) end) end
         if opts.on_done then opts.on_done(#errors == 0 and not state.cancelled, state.cancelled and "stopped" or errors[1], state) end
     end
     UIManager:scheduleIn(1, poll)
     -- the cover, in the background too (small)
-    if c.thumb and lfs.attributes(dir .. "/cover.jpg", "mode") ~= "file" then
+    if c.thumb and not opts.fetch and lfs.attributes(dir .. "/cover.jpg", "mode") ~= "file" then
         require("gzreader_async").run(nil, function() return plex:downloadThumb(c.thumb, dir .. "/cover.jpg", 300) end, function() end, "music cover")
     end
     return state
@@ -632,6 +637,8 @@ function Player:cycleRepeat()
 end
 
 function Player:finish()
+    -- (what plays may want to know it was heard to its end: a podcast's episode)
+    if self.c.on_finish then pcall(self.c.on_finish, self) end
     self.at, self.pos = 1, 0
     self:stop()
     UIManager:show(InfoMessage:new{ text = T(_("The end of “%1”."), self.c.title or ""), timeout = 3 })
@@ -690,6 +697,7 @@ function Player:tick()
         end
         return self:step(1)
     end
+    if self.c.on_tick then pcall(self.c.on_tick, self, pos) end -- (how far it is, for what keeps its place)
     -- KOReader's autosuspend counts input; playing music counts as activity
     if os.time() - (self.last_activity or 0) >= 50 then
         self.last_activity = os.time()
