@@ -196,9 +196,9 @@ local function state(S, flash)
         -- Music Assistant's speakers, on Kindles whose sound goes out over Bluetooth (gzreader_musicassistant.lua):
         -- a part of the Music tab. The token is never sent back to the page.
         if require("gzreader_touch").btAudio() then
-            local ms = type(store.musicassistant) == "table" and store.musicassistant or {}
-            st.speakers = { connected = ms.server ~= nil and ms.token ~= nil, host = host(ms.server), input = ms.input_name,
-                form = sec == "speakers" and flash.form or { server = ms.server }, error = sec == "speakers" and flash.error or nil }
+            local mas = type(store.musicassistant) == "table" and store.musicassistant or {}
+            st.speakers = { connected = mas.server ~= nil and mas.token ~= nil, host = host(mas.server), input = mas.input_name,
+                form = sec == "speakers" and flash.form or { server = mas.server }, error = sec == "speakers" and flash.error or nil }
         end
     end
     -- Immich: the album's pictures for the sleep screen and the wallpaper
