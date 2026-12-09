@@ -3328,7 +3328,7 @@ print("Podcasts (PinePods): the sign-in, the lists, an episode's audio, your pla
     for _i, r in ipairs(box.buttons) do labels[#labels + 1] = r[1].text end
     check(table.concat(labels, "|") == "Play|Download|Close" and box.title:find("Half heard", 1, true) and box.title:find("Apple hour · 20 min", 1, true),
         "an episode's box (played, not on the Kindle): Play, Download (" .. table.concat(labels, "|") .. ")")
-    tab:openEpisode({ id = 15, title = "Second", show = "zebra talk", length = 60, heard = 20, url = "https://cdn.example.com/15.mp3" })
+    tab:openEpisode({ id = 15, title = "Second", show = "zebra talk", length = 600, heard = 20, url = "https://cdn.example.com/15.mp3" })
     labels = {}
     for _i, r in ipairs(box.buttons) do labels[#labels + 1] = r[1].text end
     check(table.concat(labels, "|") == "Play from 0:20|Play from the start|Download|Mark as played|Close", "an episode begun: Play from where it was, or from the start (" .. table.concat(labels, "|") .. ")")
@@ -3350,7 +3350,9 @@ print("Podcasts (PinePods): the sign-in, the lists, an episode's audio, your pla
     if tab.menu.onCloseWidget then tab.menu:onCloseWidget() end
     -- Settings and the tab bar
     local zen = { config = { navbar = { show_tabs = {}, tab_order = { "home" }, custom_tabs = {} } }, saveConfig = function() end }
+    local was_zen, was_fm = rawget(_G, "__ZEN_UI_PLUGIN"), package.loaded["apps/filemanager/filemanager"]
     rawset(_G, "__ZEN_UI_PLUGIN", zen)
+    package.loaded["apps/filemanager/filemanager"] = { instance = nil }
     local items = Pod.settingsItems(P)
     local names = {}
     for _i, it in ipairs(items) do names[#names + 1] = it.text or it.text_func() end
@@ -3360,7 +3362,8 @@ print("Podcasts (PinePods): the sign-in, the lists, an episode's audio, your pla
         "Settings: the Podcasts tab put in the tab bar")
     items[3].callback()
     check(P.store.pinepods.keep == true and items[3].checked_func() == true, "Settings: Keep played episodes")
-    rawset(_G, "__ZEN_UI_PLUGIN", nil)
+    rawset(_G, "__ZEN_UI_PLUGIN", was_zen)
+    package.loaded["apps/filemanager/filemanager"] = was_fm
     local main_src = io.open(PLUGIN .. "/main.lua"):read("*a")
     local zdef = io.open(PLUGIN .. "/../zenos.koplugin/config/defaults.lua"):read("*a")
     local tree = io.open(PLUGIN .. "/../zenos.koplugin/common/gz_settings_tree.lua"):read("*a")
