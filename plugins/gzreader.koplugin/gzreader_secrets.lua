@@ -40,6 +40,7 @@ local Secrets = {
         { "memos", "token" },
         { "plex", "token" }, { "plex", "server", "token" },
         { "homeassistant", "token" },
+        { "musicassistant", "token" },
         { "mealie", "token" },
         { "immich", "key" },
         { "hub", "token" },

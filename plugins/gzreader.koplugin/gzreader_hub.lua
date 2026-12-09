@@ -69,11 +69,11 @@ local Hub = {
     NAME_LIMIT = 60,
     VAULT_RETRY = 60, -- a book is open: look again this often (seconds)
     -- Sign-ins this device can send to the hub (Books with Grimmory isn't one: its password isn't kept here).
-    SENDABLE = { "bookorbit", "memos", "immich", "mealie", "homeassistant", "caldav", "calendar_links", "ai_claude", "ai_openai", "plex" },
+    SENDABLE = { "bookorbit", "memos", "immich", "mealie", "homeassistant", "caldav", "calendar_links", "ai_claude", "ai_openai", "plex", "musicassistant" },
     -- A sign-in's service at the hub -> what it's called here.
     SERVICE_NAMES = { grimmory = _("Books"), bookorbit = _("Books"), memos = _("Notes"), immich = _("Photos"),
         mealie = _("Recipes"), homeassistant = _("House"), caldav = _("Calendar"),
-        ai_claude = _("AI (Claude)"), ai_openai = _("AI (online service)"), calendar_links = _("Calendar links"), plex = _("Music (Plex)") },
+        ai_claude = _("AI (Claude)"), ai_openai = _("AI (online service)"), calendar_links = _("Calendar links"), plex = _("Music (Plex)"), musicassistant = _("Speakers (Music Assistant)") },
     -- Which part of GZreader a sign-in kept at the hub looks after (for "Managed by your hub").
     AREAS = { grimmory = "books", bookorbit = "books", memos = "notes", immich = "photos", mealie = "recipes", homeassistant = "house",
         caldav = "calendar", ai_claude = "ai", ai_openai = "ai", plex = "music" },
@@ -646,6 +646,7 @@ local function sameAsNow(plugin, d)
     if d.service == "memos" then return at(s.memos, d.server, "token", d.token) end
     if d.service == "mealie" then return at(s.mealie, d.server, "token", d.token) end
     if d.service == "homeassistant" then return at(s.homeassistant, d.server, "token", d.token) end
+    if d.service == "musicassistant" then return at(s.musicassistant, d.server, "token", d.token) end
     if d.service == "bookorbit" then
         return type(s.bookorbit) == "table" and type(d.api_key) == "string" and s.bookorbit.api_key == d.api_key
             and type(s.server) == "string" and type(d.server) == "string" and host(s.server):gsub("/+$", "") == host(d.server):gsub("/+$", "")
@@ -800,6 +801,7 @@ function Hub.signIn(plugin, d)
         if d.service == "memos" then return require("gzreader_notes").connect(plugin, d.server, text(d.token)) end
         if d.service == "mealie" then return require("gzreader_mealie").connect(plugin, d.server, text(d.token)) end
         if d.service == "homeassistant" then return require("gzreader_homeassistant").connect(plugin, d.server, text(d.token)) end
+        if d.service == "musicassistant" then return require("gzreader_musicassistant").connect(plugin, d.server, text(d.token)) end
         if d.service == "caldav" then return require("gzreader_calendar").connect(plugin, d.server, text(d.username), text(d.password)) end
         if d.service == "grimmory" then return plugin:connect(d.server, text(d.username), text(d.password), "grimmory") end
         if d.service == "bookorbit" then return plugin:connectWithApiKey(d.server, text(d.api_key)) end
@@ -918,6 +920,7 @@ function Hub.ownSignIn(plugin, service)
     if service == "memos" then return of(s.memos, "token") end
     if service == "mealie" then return of(s.mealie, "token") end
     if service == "homeassistant" then return of(s.homeassistant, "token") end
+    if service == "musicassistant" then return of(s.musicassistant, "token") end
     if service == "caldav" then
         local c = s.caldav
         if type(c) ~= "table" or not str(c.server) or not str(c.username) or not str(c.password) then return nil end
