@@ -515,7 +515,7 @@ function Pod:items()
     local connected = Pod.client(plugin):isConnected()
     local view = self.view
     local items = {}
-    local function back() items[#items + 1] = { text = _("‹ Back"), gz_back = true, keep_menu_open = true, callback = function() self:go({ kind = "root" }) end } end
+    local function back() items[#items + 1] = { text = _("‹ Back"), gz_back = true, gz_no_arrow = true, keep_menu_open = true, callback = function() self:go({ kind = "root" }) end } end
     local function list(eps, with_show, empty)
         for _i, e in ipairs(eps) do items[#items + 1] = self:episodeRow(e, with_show) end
         if #eps == 0 then items[#items + 1] = { text = empty, select_enabled = false, dim = true } end
