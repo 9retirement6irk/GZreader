@@ -19110,7 +19110,7 @@ print("Audiobook player: every 30 s only the times are drawn again; the 5-way mo
         pos = 3630000
         fake.last_time_redraw = 0
         fake:refreshTime()
-        check(builds == 0 and strips == 1 and #dirty == 1 and dirty[1].w == fake and dirty[1].how == "fast" and dirty[1].region == spot.dimen
+        check(builds == 0 and strips == 1 and #dirty == 1 and dirty[1].w == fake and dirty[1].how == require("gzreader_touch").liveRefresh() and dirty[1].region == spot.dimen
             and spot[1].v.left == "1:00:30 of 1:01:40" and spot[1].v.right == "1:00:30 / 10:00:00 · 10%" and fake.live.left == "1:00:30 of 1:01:40",
             "30 s on: only the times and the book's strip, drawn again where they are (it rebuilt the whole screen)")
         pos = 3660000
@@ -19119,7 +19119,7 @@ print("Audiobook player: every 30 s only the times are drawn again; the 5-way mo
         pos = 3720000
         fake.last_time_redraw = 0
         fake:refreshTime()
-        check(builds == 1 and #dirty == 2 and dirty[2].region == nil and dirty[2].how == "fast",
+        check(builds == 1 and #dirty == 2 and dirty[2].region == nil and dirty[2].how == require("gzreader_touch").liveRefresh(),
             "a new chapter (its title, the reels…): the whole screen, as before")
 
         -- the 5-way (Kindle 3): the ring off one key and onto the next, nothing else
@@ -19134,7 +19134,7 @@ print("Audiobook player: every 30 s only the times are drawn again; the 5-way mo
         local r1, r2 = dirty[1] and dirty[1].region or {}, dirty[2] and dirty[2].region or {}
         -- (the ring's margin: 4 px scaled by the screen the player sees, which other tests may have swapped)
         local o = r1.w and (r1.w - 100) / 2 or -1
-        check(builds == 0 and #dirty == 2 and row1[3].focused == false and row1[4].focused == true and dirty[1].how == "fast"
+        check(builds == 0 and #dirty == 2 and row1[3].focused == false and row1[4].focused == true and dirty[1].how == require("gzreader_touch").liveRefresh()
             and o > 0 and r1.x == 230 - o and r1.y == 600 - o and r2.x == 340 - o and r2.w == 100 + 2 * o and r2.h == 50 + 2 * o,
             "the 5-way: only the two keys are drawn again, with their rings (it rebuilt the whole screen): builds " .. builds
                 .. ", " .. #dirty .. " drawn, rings " .. tostring(r1.x) .. "," .. tostring(r1.y) .. " " .. tostring(r1.w) .. "x" .. tostring(r1.h)
@@ -19152,7 +19152,7 @@ print("Audiobook player: every 30 s only the times are drawn again; the 5-way mo
     if not ok then check(false, "the audiobook player's redraws: " .. tostring(err)) end
 end)()
 
-print("Music's player: three tabs, big keys, a strip to seek on (layout A)")
+print("Music's player: four pages, flat keys, a strip to seek on")
 ;(function()
     -- (every widget class here is one stand-in: keep what's on it, put it back after)
     local IC = require("ui/widget/container/inputcontainer")
@@ -19166,17 +19166,42 @@ print("Music's player: three tabs, big keys, a strip to seek on (layout A)")
     local saved = { current = Music.current, plex = Music.plex, downloaded = Music.downloaded, instance = CD.instance,
         top = LUI.getTopmostVisibleWidget }
     local SZ = CD.SIZE
-    check(SZ.top >= 56 and SZ.close >= 56 and SZ.transport >= 88 and SZ.modes >= 56 and SZ.row >= 56 and SZ.pager >= 56
-        and SZ.mini >= 56 and SZ.seek >= 48,
-        "every target 56 or more at the mockup's size (about 8.5 mm on a Kindle Touch); the progress strip 48, all of it a target")
+    check(SZ.tabs >= 56 and SZ.key >= 56 and SZ.transport >= 56 and SZ.row >= 56 and SZ.pager >= 56 and SZ.mini >= 56 and SZ.seek >= 48,
+        "every target 56 or more at 600 x 800 (about 8.5 mm on a Kindle Touch); the progress strip 48, all of it a target")
     local tabs = {}
     for _i, t in ipairs(CD.TABS) do tabs[#tabs + 1] = t.mode .. "=" .. t.key end
-    check(table.concat(tabs, ",") == "now=Z,queue=X,library=C", "three tabs: Now playing (Z), Queue (X), Library (C)")
+    check(table.concat(tabs, ",") == "library=C,radio=X,tapes=V,now=Z", "four pages along the foot: Collection (C), Radio (X), Mixtapes (V), Playing (Z)")
+    do
+        local c3, r3, s3 = CD.wallFor(552, 438, 14, 44, 700)
+        local c4, r4, s4 = CD.wallFor(1000, 900, 14, 44, 700)
+        local c1, r1 = CD.wallFor(552, 60, 14, 44, 700)
+        check(c3 == 4 and r3 == 2 and s3 == 127 and c4 == 5 and r4 == 3 and s4 == 188 and c1 == 4 and r1 == 1,
+            "Browse's wall: 3 covers across on a small screen and 4 on a wide one, or one more across when that shows more covers; one row at least")
+        local function m(t) return { gz_music = { type = t } } end
+        check(CD.isWall({ m("album"), m("playlist"), { text = "More…" } }) and not CD.isWall({ m("artist"), m("artist") })
+            and not CD.isWall({ { text = "Albums" }, { text = "Artists" } }) and not CD.isWall({}) and not CD.isWall({ m("album"), {}, {} }),
+            "a list of albums or playlists is a wall of covers; artists, the first list and tracks stay lines")
+        local cs = io.open(PLUGIN .. "/gzreader_cdscreen.lua"):read("*a")
+        local ts = io.open(PLUGIN .. "/gzreader_musictab.lua"):read("*a")
+        local sk = io.open(PLUGIN .. "/gzreader_skeuo.lua"):read("*a")
+        check(not cs:find("CDScreen.look", 1, true) and not cs:find("gz_view", 1, true) and not ts:find("look()", 1, true)
+            and cs:find('Skeuo.Key:new{ shape = "flat"', 1, true) and sk:find('local flat = self.shape == "flat"', 1, true)
+            and not cs:find('require("gzreader_deck")', 1, true),
+            "one look in every view (no Bookshelf-view difference): flat keys, no CD player or case")
+        check(CD.around(1, -1, 5) == 5 and CD.around(5, 1, 5) == 1 and CD.around(2, 1, 5) == 3 and CD.around(1, 1, 0) == 1 and CD.around(nil, 1, 3) == 2,
+            "the stack, the dial and the mixtapes go round")
+        check(CD.stackSide(552, 400, 120, 54) == 346 and CD.stackSide(552, 900, 120, 54) == 364 and CD.stackSide(552, 100, 120, 54) == 120,
+            "the stack's front cover: as big as the room allows, never tiny, never wider than two thirds")
+        check(CD.dialX(94.5, 94.5, 550, 11) == 275 and CD.dialX(95.5, 94.5, 550, 11) == 325 and CD.dialX(89, 94.5, 550, 11) == 0,
+            "the dial: the station under the needle in the middle, 11 MHz across")
+        check(CD.sideName(1) == "A" and CD.sideName(2) == "B" and CD.sideName(0) == "A", "a mixtape's sides: A, B, …")
+    end
     local ke = CD.keyEvents()
     check(ke.Prev[1][1] == "Q" and ke.Toggle[1][1] == "W" and ke.Next[1][1] == "E" and ke.Shuffle[1][1] == "A"
-        and ke.Repeat[1][1] == "S" and ke.Stop[1][1] == "D" and ke.TabNow[1][1] == "Z" and ke.TabQueue[1][1] == "X"
-        and ke.TabLibrary[1][1] == "C" and ke.Library[1][1] == "F" and ke.PrevKey[1][1] == "Left" and ke.NextKey[1][1] == "Right",
-        "keys: Q W E, A S D, Z X C for the tabs, F still between the queue and the library, ◀ ▶")
+        and ke.Repeat[1][1] == "S" and ke.Stop[1][1] == "D" and ke.TabNow[1][1] == "Z" and ke.TabRadio[1][1] == "X"
+        and ke.TabLibrary[1][1] == "C" and ke.TabTapes[1][1] == "V" and ke.Library[1][1] == "F" and ke.Heart[1][1] == "H"
+        and ke.AddToTape[1][1] == "M" and ke.UpNext[1][1] == "U" and ke.PrevKey[1][1] == "Left" and ke.NextKey[1][1] == "Right",
+        "keys: Q W E, A S D, Z X C V for the pages, F Browse, H the heart, M + Mixtape, U Up next, ◀ ▶")
     check(CD.rowsFor(444, 62, 4) == 6 and CD.rowsFor(100, 62, 4) == 3, "the lists: as many big rows as fit, 3 at least")
     local pf, pg, pn = CD.pageOf(8, 6, 12)
     check(pf == 7 and pg == 2 and pn == 2 and CD.pageOf(1, 6, 0) == 1 and select(3, CD.pageOf(1, 6, 0)) == 1,
@@ -19208,31 +19233,35 @@ print("Music's player: three tabs, big keys, a strip to seek on (layout A)")
         "the strip: where the tap was, from its left end (0) to its right (1)")
     scr:onPlay()
     check(jumped == "toggle", "Now playing: Press plays / pauses")
+    -- Up next: the queue in the disc's place, its keys
+    scr.moveSelection = function() end
+    scr:onUpNext()
+    check(scr.mode == "now" and scr.queue_open == true and scr:listKind() == "queue", "U: Up next, the queue in the disc's place")
     scr:onUp()
-    check(scr.picked == nil, "Now playing: ▲ ▼ do nothing (the queue is a tab of its own)")
-
-    -- the queue's keys
-    scr:onTabQueue()
-    check(scr.mode == "queue", "X: the Queue tab")
+    check(scr.picked == 1, "Up next: ▲ picks the song before the one playing")
+    scr.picked = nil
     scr.rows = 6
-    seeks = {}
-    scr:onNextKey()
-    check(scr.picked == 7 and #seeks == 0, "Queue: ▶ the next page (no seeking there)")
-    scr:onPrevKey()
-    check(scr.picked == 1, "Queue: ◀ the page before")
+    scr:pageBy(1)
+    check(scr.picked == 7, "the queue's Down key: its next page")
+    scr:pageBy(-1)
+    check(scr.picked == 1, "…and Up: the page before")
     scr:onDown(); scr:onDown(); scr:onDown()
-    check(scr.picked == 4, "Queue: ▲ ▼ move the outline")
+    check(scr.picked == 4, "▲ ▼ move the outline down the queue")
     scr:onPlay()
-    check(jumped == 4 and scr.picked == nil, "Queue: Press plays the track picked")
+    check(jumped == 4 and scr.picked == nil, "Press plays the track picked")
+    UI.closed = nil
+    scr:onClose()
+    check(scr.queue_open == nil and UI.closed == nil, "Back with Up next open: the disc again, the player stays open")
 
-    -- the library: tabs, F, Back
-    scr.ensureLibrary = function(s) s.nav = s.nav or { item_table = { {}, {}, {} }, item_table_stack = {}, onClose = function() end } end
+    -- the Collection: its page, F for Browse, Back
+    scr.ensureLibrary = function(s)
+        s.nav = s.nav or { item_table = { {}, {}, {} }, item_table_stack = {}, onClose = function() end }
+        s.tab = s.tab or { playerRootItems = function() return { {}, {}, {} } end }
+    end
     scr:onTabLibrary()
-    check(scr.mode == "library" and scr.nav, "C: the Library tab")
+    check(scr.mode == "library" and scr.nav and not scr.browse and scr:listKind() == nil, "C: the Collection (its stack)")
     scr:onLibrary()
-    check(scr.mode == "queue", "F: from the library to the queue, as before")
-    scr:onLibrary()
-    check(scr.mode == "library", "F: and back")
+    check(scr.mode == "library" and scr.browse == true and scr:listKind() == "browse", "F: Browse, the Music tab's lists")
     local up = 0
     scr.nav.item_table_stack = { {} }
     scr.nav.onClose = function() up = up + 1 end
@@ -19241,13 +19270,22 @@ print("Music's player: three tabs, big keys, a strip to seek on (layout A)")
     check(up == 1 and UI.closed == nil, "Back inside a list: up a level, the player stays open")
     scr.nav.item_table_stack = {}
     scr:onClose()
-    check(UI.closed == scr, "Back at the first list: the player closes (the music plays on)")
+    check(scr.browse == false and UI.closed == nil, "Back at Browse's first list: the stack again")
+    scr:onClose()
+    check(UI.closed == scr, "Back on the stack: the player closes (the music plays on)")
+    scr.browse = true
     scr.nav.item_table_stack = { {} }
     UI.closed = nil
     scr:onClose(true)
     check(UI.closed == scr and up == 1, "the close key closes from anywhere")
     scr:onTabNow()
-    check(scr.mode == "now", "Z: Now playing")
+    check(scr.mode == "now", "Z: Playing")
+    scr:onTabRadio()
+    local was_radio = scr.mode
+    scr:onTabTapes()
+    check(was_radio == "radio" and scr.mode == "tapes" and scr:listKind() == "tape", "X: Radio; V: Mixtapes")
+    scr:setMode("nonsense")
+    check(scr.mode == "now", "a page that doesn't exist: Playing")
 
     -- the volume: − + here on touch Kindles, the volume keys show it here too
     local vols = 0
@@ -19315,6 +19353,213 @@ print("Music's player: three tabs, big keys, a strip to seek on (layout A)")
     package.loaded["gzreader_cdscreen"] = nil
 end)()
 
+print("Music's collection, favourites, mixtapes and radio (what's on the Kindle), and their pages' keys")
+;(function()
+    local IC = require("ui/widget/container/inputcontainer")
+    local kept = {}
+    for k, v in pairs(IC) do kept[k] = v end
+    package.loaded["gzreader_cdscreen"] = nil
+    local CD = require("gzreader_cdscreen")
+    local Music = require("gzreader_music")
+    local Mix = require("gzreader_mixtape")
+    local saved = { current = Music.current, downloaded = Music.downloaded, ready = Music.trackReady, root = Music.root, save = Music.save,
+        play = Music.Player.play, shuffle = Music.shuffleAll }
+    local function album(n, kind, title, artist, year, added, songs)
+        local c = { dir = "/music/" .. kind .. "-" .. n, kind = kind, key = tostring(n), title = title, artist = artist, year = year, added = added, tracks = {} }
+        for i, s in ipairs(songs) do c.tracks[i] = { key = tostring(n * 100 + i), title = s, duration = 200000, file = string.format("%02d.mp3", i) } end
+        c.have = #c.tracks
+        return c
+    end
+    local albums = {
+        album(1, "album", "Low Tide", "Marrow & Kite", 2019, 300, { "Harbour", "Window", "Greenhouse" }),
+        album(2, "album", "Paper Lanterns", "The Quiet Eleven", 1994, 100, { "Lanterns", "Umbrella" }),
+        album(3, "album", "Small Hours", "Brindle Coast", 1997, 200, { "Salt", "Waltz" }),
+        album(4, "playlist", "Sunday Kitchen", nil, nil, 400, { "Kettle", "Second Cup" }),
+        { dir = "/music/all", kind = "all", tracks = { {} }, have = 1 },
+    }
+    albums[4].tracks[1].artist = "Guest"
+    Music.downloaded = function() return albums end
+    Music.trackReady = function() return true end
+    Music.root = function() return "/music" end
+    local plex_saves = 0
+    Music.save = function() plex_saves = plex_saves + 1 end
+    local started = {}
+    Music.Player.play = function(self) started[#started + 1] = self; self.playing = true; Music.current = self; return true end
+    local saves = 0
+    local P = { store = {}, save = function() saves = saves + 1 end }
+    -- the collection
+    local list = Mix.albums(P)
+    local counts = Mix.counts(list)
+    check(#list == 4 and counts.albums == 3 and counts.songs == 9 and counts.artists == 4,
+        "the collection: the albums and playlists on the Kindle; 3 albums, 9 songs, 4 artists (a guest on a playlist counts)")
+    local function titles(l) local t = {} for i, c in ipairs(l) do t[i] = c.title end return table.concat(t, "|") end
+    check(titles(Mix.sorted(list, "added")) == "Sunday Kitchen|Low Tide|Small Hours|Paper Lanterns" and titles(Mix.sorted(list, "title")) == "Low Tide|Paper Lanterns|Small Hours|Sunday Kitchen"
+        and titles(Mix.sorted(list, "artist")) == "Sunday Kitchen|Small Hours|Low Tide|Paper Lanterns" and titles(list) == "Low Tide|Paper Lanterns|Small Hours|Sunday Kitchen"
+        and Mix.nextSort("added") == "title" and Mix.nextSort("artist") == "added" and Mix.nextSort(nil) == "title",
+        "sorted newest first, by title, by artist (a copy); Sort goes round the three")
+    local day1 = os.time({ year = 2026, month = 12, day = 9, hour = 8 })
+    local d1, d1b, d2 = Mix.ofTheDay(4, day1), Mix.ofTheDay(4, day1 + 6 * 3600), Mix.ofTheDay(4, day1 + 86400)
+    check(d1 >= 1 and d1 <= 4 and d1 == d1b and d2 ~= d1 and Mix.ofTheDay(0, day1) == 0, "the album of the day: the same all day, another tomorrow")
+    -- songs by name
+    local r1 = Mix.ref(list[1], list[1].tracks[2])
+    local songs = Mix.songs(list, { r1, { src = "album-9", key = "1" }, Mix.ref(list[4], list[4].tracks[1]) })
+    check(r1.src == "album-1" and r1.key == "102" and #songs == 2 and songs[1].file == "album-1/02.mp3" and songs[1].artist == "Marrow & Kite"
+        and songs[1].album == "Low Tide" and songs[1].src == "album-1" and songs[2].artist == "Guest" and list[1].tracks[2].file == "02.mp3"
+        and Mix.refId(Mix.ref(nil, songs[1])) == "album-1/102",
+        "a song is named by its album's folder and its key; ready to play its path is from the music folder; one whose album isn't here is left out")
+    -- favourites
+    check(Mix.toggleFav(P, r1) == true and Mix.isFav(P, r1) and saves == 1 and #Mix.favRefs(P) == 1 and Mix.toggleFav(P, r1) == false
+        and not Mix.isFav(P, r1) and Mix.toggleFav(P, nil) == false, "the heart: a favourite, and not any more")
+    Mix.toggleFav(P, r1)
+    -- mixtapes
+    local id = Mix.create(P, "  Saturday mix ")
+    local id2 = Mix.create(P, "")
+    check(id == "mix1" and id2 == "mix2" and P.store.mixtapes[1].name == "Saturday mix" and P.store.mixtapes[2].name == "Mixtape", "a new mixtape, named (or just Mixtape)")
+    check(Mix.add(P, id, r1) and not Mix.add(P, id, r1) and Mix.add(P, id, Mix.ref(list[2], list[2].tracks[1])) and Mix.add(P, id, Mix.ref(list[3], list[3].tracks[2]))
+        and not Mix.add(P, "plex:4", r1) and #P.store.mixtapes[1].refs == 3, "a song put on a mixtape, once; only on your own")
+    local tapes = Mix.tapes(P, list)
+    local kinds = {}
+    for i, m in ipairs(tapes) do kinds[i] = m.kind .. ":" .. m.name end
+    check(table.concat(kinds, "|"):find("own:Saturday mix", 1, true) and table.concat(kinds, "|"):find("favs:Favourites|plex:Sunday Kitchen", 1, true) and #tapes == 4,
+        "the mixtapes: yours, Favourites, the Plex playlists on the Kindle (" .. table.concat(kinds, "|") .. ")")
+    local tape = Mix.tape(P, id, list)
+    local function names(m) local t = {} for i, x in ipairs(Mix.tapeSongs(P, m, list)) do t[i] = x.title end return table.concat(t, "|") end
+    check(names(tape) == "Window|Lanterns|Waltz" and Mix.lengthText(Mix.tapeSongs(P, tape, list)) == "3 songs · 10 min", "a mixtape's songs in its order, and how long it is")
+    check(Mix.move(P, tape, 3, 1, list) and names(Mix.tape(P, id, list)) == "Waltz|Window|Lanterns" and not Mix.move(P, tape, 1, 9, list)
+        and Mix.move(P, Mix.tape(P, id, list), 2, nil, list) and names(Mix.tape(P, id, list)) == "Waltz|Lanterns",
+        "Order: a song moved up, and one taken off")
+    local plex_tape = Mix.tape(P, "plex:4", list)
+    check(Mix.move(P, plex_tape, 2, 1, list) and albums[4].tracks[1].title == "Second Cup" and plex_saves == 1, "a Plex playlist's order changed in its copy here")
+    local fav_tape = Mix.tape(P, Mix.FAVS, list)
+    check(not Mix.move(P, fav_tape, 1, 1, list) and Mix.move(P, fav_tape, 1, nil, list) and not Mix.isFav(P, r1), "Favourites: only taking off")
+    Mix.toggleFav(P, r1)
+    check(Mix.rename(P, id, "Sunday mix") and not Mix.rename(P, id, " ") and Mix.tape(P, id, list).name == "Sunday mix" and Mix.delete(P, id2)
+        and not Mix.delete(P, "plex:4") and #P.store.mixtapes == 1, "Rename and Delete: your own mixtapes only")
+    local pl = Mix.play(P, Mix.tape(P, id, list), 2, list)
+    check(pl and pl.c.kind == "mixtape" and pl.c.dir == "/music" and pl:track().title == "Lanterns" and pl:track().file == "album-2/01.mp3"
+        and CD.coverDir(pl) == "/music/album-2", "a mixtape plays from the song chosen; the cover is the song's own album's")
+    -- radio
+    local d90, n90 = Mix.decade(1994)
+    local d19 = select(2, Mix.decade(1925))
+    check(d90 == 1990 and n90 == "The nineties" and select(2, Mix.decade(2019)) == "The tens" and d19 == "The 1920s" and Mix.decade("x") == nil,
+        "a decade's name")
+    check(Mix.freq(1, 6) == 88.1 and Mix.freq(2, 6) == 90.1 and Mix.freq(6, 6) == 98.1 and Mix.freq(50, 50) == 97.9 and Mix.freqText(90.1) == "90.1",
+        "places on the dial: odd tenths from 88.1, spread out")
+    local stations = Mix.stations(P, list)
+    local ids = {}
+    for i, st in ipairs(stations) do ids[i] = st.id end
+    check(table.concat(ids, "|") == "all|fresh|favourites|d1990|d2010|tape:mix1|tape:plex:4" and #stations[1].refs == 9 and #stations[2].refs == 7
+        and stations[4].name == "The nineties" and #stations[4].refs == 4 and stations[1].freq == 88.1 and stations[2].freq > stations[1].freq,
+        "the stations: everything, the newest, favourites, each decade, each mixtape (" .. table.concat(ids, "|") .. ")")
+    local o1, o2, o3 = Mix.dayOrder(9, 1234), Mix.dayOrder(9, 1234), Mix.dayOrder(9, 99)
+    local seen = {}
+    for _i, v in ipairs(o1) do seen[v] = true end
+    local all_there = true
+    for i = 1, 9 do all_there = all_there and seen[i] == true end
+    check(table.concat(o1, ",") == table.concat(o2, ",") and table.concat(o1, ",") ~= table.concat(o3, ",") and all_there and #Mix.dayOrder(0, 5) == 0,
+        "a station's order for the day: every song once, the same all day, another for another station")
+    local noon = os.time({ year = 2026, month = 12, day = 9, hour = 0, min = 5, sec = 30 })
+    local at, into = Mix.onAir({ 200000, 200000, 200000 }, noon)
+    local at2, into2 = Mix.onAir({ 200000, 200000, 200000 }, noon + 200)
+    check(at == 2 and into == 130000 and at2 == 3 and into2 == 130000 and Mix.onAir({}, noon) == 1,
+        "always on: the clock says which song is on air and how far in (5 min 30 after midnight: 2 min 10 into the second)")
+    started = {}
+    local rp = Mix.tune(P, stations[4], list, noon)
+    local tuned = Mix.tuned()
+    check(rp and rp.c.kind == "radio" and rp["repeat"] == "all" and rp.at == 2 and rp.pos == 130000 and tuned and tuned.id == "d1990" and tuned.name == "The nineties"
+        and #started == 1 and P.store.plex == nil, "Tune in: the station plays what's on air, from where it has got to, without end")
+    local rp2 = Mix.tune(P, stations[4], list, noon + 200)
+    check(rp2.at == 3 and rp2:track().title ~= rp:track().title, "tune in a few minutes later: it has moved on")
+    -- the pages' keys (a screen standing in: no drawing)
+    local refreshes = 0
+    local scr = setmetatable({ mode = "library", plugin = P, build = function() end, refresh = function() refreshes = refreshes + 1 end, covers = {}, n_covers = 0 },
+        { __index = function(_t, k) return rawget(CD, k) end })
+    check(titles(scr:collection()) == "Sunday Kitchen|Low Tide|Small Hours|Paper Lanterns", "Collection: the stack, newest first")
+    scr:onNextKey()
+    scr:onPrevKey(); scr:onPrevKey()
+    check(scr.at == 4, "◀ ▶ go through the stack, and round")
+    scr:onRepeat()
+    check(P.store.music_sort == "title" and titles(scr:collection()) == "Low Tide|Paper Lanterns|Small Hours|Sunday Kitchen" and scr.at == 2,
+        "S on the Collection: sorted by title, the album at the front still at the front")
+    scr:onStop()
+    check(scr.at == Mix.ofTheDay(4), "D on the Collection: the album of the day to the front")
+    scr.at = 3
+    started = {}
+    scr:onPlay()
+    check(#started == 1 and started[1].c.title == "Small Hours" and scr.mode == "now", "Press on the Collection: the album at the front plays, on the Playing page")
+    local shuffled = 0
+    Music.shuffleAll = function() shuffled = shuffled + 1; return {} end
+    scr.mode = "library"
+    scr:onShuffle()
+    check(shuffled == 1 and scr.mode == "now", "A on the Collection: everything on the Kindle, shuffled")
+    -- Radio
+    scr.mode = "radio"
+    local sts, st1 = scr:stations()
+    check(#sts == 7 and st1.id == "all" and scr.station_at == 1, "Radio: the dial starts at the first station (nothing tuned)")
+    started = {}
+    Music.current = nil
+    scr:onNextKey()
+    check(scr.station_at == 2 and #started == 0, "◀ ▶ tune along the dial; nothing plays until you tune in")
+    scr:onPlay()
+    check(#started == 1 and Mix.tuned().id == "fresh", "Press: tuned in")
+    scr:onNextKey()
+    check(#started == 2 and Mix.tuned().id == "favourites" and scr.station_at == 3, "tuning while the radio plays: the next station at once")
+    local toggled = 0
+    Music.current.toggle = function() toggled = toggled + 1 end
+    scr:onPlay()
+    check(toggled == 1 and #started == 2, "Press on the station that plays: pause")
+    scr:onPrevKey(); scr:onPrevKey(); scr:onPrevKey()
+    check(scr.station_at == 7, "…and the dial goes round")
+    local was_fav = Mix.isFav(P, Mix.ref(nil, (scr:onAir(scr.sts[7]))))
+    scr:onHeart()
+    check(Mix.isFav(P, Mix.ref(nil, (scr:onAir(select(2, scr:stations()))))) == not was_fav, "H on Radio: the song on air hearted")
+    scr:onRepeat()
+    scr.mode = "now"
+    local cycles = 0
+    Music.current.cycleRepeat = function() cycles = cycles + 1 end
+    scr:onRepeat()
+    check(cycles == 0 and Music.current["repeat"] == "all", "Repeat does nothing to a station (it never ends)")
+    -- Mixtapes
+    scr.mode = "tapes"
+    scr.isPicked = function() return false end
+    local tps, tp, tsongs = scr:tapes()
+    check(#tps >= 3 and tp.name == "Sunday mix" and #tsongs == 2, "Mixtapes: yours first")
+    scr.rows = 6
+    started = {}
+    scr:onDown(); scr:onDown()
+    scr:onPlay()
+    check(scr.tape_sel == nil and #started == 1 and started[1].c.kind == "mixtape" and started[1]:track().title == "Lanterns", "▲ ▼ pick a song, Press plays the mixtape from it")
+    scr.tape_edit, scr.tape_pick = true, 2
+    scr:moveSong(-1)
+    check(names(Mix.tape(P, id, list)) == "Lanterns|Waltz" and scr.tape_pick == 1, "Order: ▲ Up moves the song picked")
+    scr:moveSong(nil)
+    check(names(Mix.tape(P, id, list)) == "Waltz", "Order: Take off")
+    UI.closed = nil
+    scr:onClose()
+    check(scr.tape_edit == nil and UI.closed == nil, "Back in Order: done, the player stays open")
+    scr:onNextKey()
+    local _tp2, tape2 = scr:tapes()
+    check(scr.tape_at == 2 and tape2.id ~= id and scr.tape_page == 1, "◀ ▶: the next mixtape")
+    scr.tape_at = #tps
+    scr.tape_songs = nil
+    started = {}
+    scr:playTape(1)
+    check(#started == 1 and started[1].c.kind == "playlist" and started[1].c.title == "Sunday Kitchen", "a Plex playlist plays as itself")
+    scr.rows = 1
+    scr.tape_page = 1
+    scr:flipTape()
+    local side2 = scr.tape_page
+    scr:flipTape()
+    check(side2 == 2 and scr.tape_page == 1, "the card's sides go round")
+
+    Music.current, Music.downloaded, Music.trackReady, Music.root, Music.save = saved.current, saved.downloaded, saved.ready, saved.root, saved.save
+    Music.Player.play, Music.shuffleAll = saved.play, saved.shuffle
+    for fn in pairs(UI.scheduled) do UI.scheduled[fn] = nil end
+    for k in pairs(IC) do IC[k] = nil end
+    for k, v in pairs(kept) do IC[k] = v end
+    package.loaded["gzreader_cdscreen"] = nil
+end)()
+
 print("Music's player: every 30 s only the time is drawn again; ▲ ▼ redraw only the two lines")
 ;(function()
     local IC = require("ui/widget/container/inputcontainer")
@@ -19341,8 +19586,7 @@ print("Music's player: every 30 s only the time is drawn again; ▲ ▼ redraw o
             { __index = function(_t, k) return rawget(CD, k) end })
         local v = scr:liveView(pl)
         local spot = { dimen = { x = 24, y = 400, w = 552, h = 48 }, { getSize = function() return { w = 552, h = 48 } end } }
-        local deck = { w = 360, dimen = { x = 120, y = 60, w = 360, h = 300 }, state = { time = v.text } }
-        scr.live = { key = v.key, text = v.text, spot = spot, deck = deck,
+        scr.live = { key = v.key, text = v.text, spot = spot,
             make = function(nv) made = made + 1; return { text = nv.text, getSize = function() return { w = 552, h = 48 } end } end }
         for fn in pairs(UI.scheduled) do UI.scheduled[fn] = nil end
         scr:schedule()
@@ -19351,13 +19595,23 @@ print("Music's player: every 30 s only the time is drawn again; ▲ ▼ redraw o
             "a tick with the same time shown: nothing is drawn again (the next one is still on its way)")
         pos = 90000
         scr.tick()
-        local r2 = dirty[2] and dirty[2].region or {}
-        check(builds == 0 and made == 1 and #dirty == 2 and dirty[1].how == "fast" and dirty[1].region == spot.dimen
-            and spot[1].text == "1:30" and deck.state.time == "1:30" and r2.x == 266 and r2.y == 286 and r2.w == 68 and r2.h == 22,
-            "30 s on: only the time with its strip, and the CD player's display, drawn again (it rebuilt the whole screen)")
+        local TouchM = require("gzreader_touch")
+        local kept_keys = TouchM.keys
+        TouchM.keys = function() return true end
+        local with_keys = TouchM.liveRefresh()
+        TouchM.keys = function() return false end
+        local on_touch = TouchM.liveRefresh()
+        TouchM.keys = kept_keys
+        local cdsrc = io.open(PLUGIN .. "/gzreader_cdscreen.lua"):read("*a")
+        local absrc = io.open(PLUGIN .. "/gzreader_audiobook.lua"):read("*a")
+        check(with_keys == "fast" and on_touch == "ui" and not cdsrc:find('setDirty(self, "fast"', 1, true) and not absrc:find('setDirty(self, "fast"', 1, true),
+            "the play bar and the time drawn again: the quick way on a Kindle with keys, the clean way on touch Kindles (the quick way left bits of the old knob on a Scribe)")
+        check(builds == 0 and made == 1 and #dirty == 1 and dirty[1].how == TouchM.liveRefresh() and dirty[1].region == spot.dimen
+            and spot[1].text == "1:30",
+            "30 s on: only the time with its strip drawn again (it rebuilt the whole screen)")
         pl.at = 2
         scr.tick()
-        check(builds == 1 and #dirty == 3 and dirty[3].region == nil, "another track: the whole screen, as before")
+        check(builds == 1 and #dirty == 2 and dirty[2].region == nil, "another track: the whole screen, as before")
 
         -- ▲ ▼ in the library (Kindle 3): the outline off one line and onto the next
         dirty, builds = {}, 0
@@ -19366,7 +19620,7 @@ print("Music's player: every 30 s only the time is drawn again; ▲ ▼ redraw o
         scr.caseLine = function(_s, l) lines = lines + 1; return { selected = l.selected } end
         local items = {}
         for i = 1, 10 do items[i] = { text = "Item " .. i } end
-        scr.mode, scr.nav, scr.sel, scr.rows = "library", { item_table = items, item_table_stack = {} }, 2, 6
+        scr.mode, scr.browse, scr.nav, scr.sel, scr.rows = "library", true, { item_table = items, item_table_stack = {} }, 2, 6
         scr.case_mode, scr.case_first, scr.case_taps = "library", 1, {}
         for i = 1, 6 do
             scr.case_taps[i] = { tap = { dimen = { x = 60, y = 100 + 66 * i, w = 400, h = 62 } }, l = { selected = i == 2 }, w = 400 }

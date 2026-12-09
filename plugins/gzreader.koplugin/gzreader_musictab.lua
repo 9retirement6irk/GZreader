@@ -108,6 +108,7 @@ end
 
 function Tab.show(plugin)
     pcall(function() require("gzreader_tabs").closeOthers(Tab.TAB_ID) end)
+    -- (the same in every view: the Collection, or what plays when something does)
     local w = Tab.player(plugin, { library = not Music().current })
     if w then return w end
     return Tab.showList(plugin)

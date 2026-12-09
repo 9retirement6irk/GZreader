@@ -7,6 +7,14 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "Music has a new look in every view: a stack of covers, a disc you can tap, a radio made from your music, and mixtapes", text = "The music player is drawn anew and looks the same in every view. Four pages along the foot: Collection (the albums on the Kindle as a stack of covers, with Of the day, Shuffle, the order and Browse for Plex's lists), Radio (stations made from the music on the Kindle, each on a dial: everything, the newest, favourites, each decade, each mixtape; always on, no Wi-Fi needed), Mixtapes (your own, Favourites and downloaded Plex playlists on a cassette's card: play, change the order, make it a station) and Playing (the cover as a disc, a wheel for 10 seconds back or on, + Mixtape and a heart, Up next for the queue). The CD player and CD case are gone from the player." },
+            { short = "Music: the queue is under the player, and outside the Bookshelf view the library is a wall of covers", text = "The music player has two tabs. Now playing shows the CD player with the track, Shuffle, Repeat and the volume beside it, and the queue under it (tap a track to play it); the Queue tab is gone. In the Bookshelf view the Library is as before. In every other view the Music tab opens on the Library as covers: what's on this Kindle first, albums and playlists as a wall, and what plays on a black bar along the foot with previous, play / pause and next (tap it for Now playing). This uses a big screen's room; a Kindle 3 gets the same pages, smaller." },
+            { short = "Music and audiobooks on touch Kindles: the play bar and the time redraw cleanly as they play", text = "On touch Kindles (a Paperwhite, a Scribe) the music player's play bar could keep a piece of the old knob at its start, and the CD player's display could stay at 0:00, as the time moved on. The bar, the time and the display are now redrawn the clean way there (the audiobook player's too). A Kindle with keys keeps its quicker redraw." },
+        },
+    },
+    {
         version = "2026.12.03",
         changes = {
             { short = "The dictionary downloads from GZreader's website, or from your device hub", text = "The English dictionary now comes from GZreader's website, where the sticker and paper packs are, with the updates branch as a fallback. A Kindle joined to a device hub gets it from the hub, which fetches it from the website once and keeps it for all its Kindles. Wherever it comes from, it's checked against its listed size and SHA-256 before it's added. The sync page takes it from the website too." },
