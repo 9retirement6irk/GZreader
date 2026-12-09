@@ -1588,7 +1588,15 @@ end
 
 --- Settings → Accounts and services → Music, on the Kindles with audio.
 function Grimmory:plexSettingsItems()
-    return require("gzreader_hub").markManaged(self, "music", require("gzreader_musictab").settingsItems(self))
+    local items = require("gzreader_hub").markManaged(self, "music", require("gzreader_musictab").settingsItems(self))
+    -- Music Assistant's speakers for what this Kindle plays over Bluetooth (gzreader_musicassistant.lua)
+    if require("gzreader_touch").btAudio() then
+        local MA = require("gzreader_musicassistant")
+        items[#items + 1] = { text = _("Speakers (Music Assistant)"),
+            mandatory_func = function() return MA.client(self):isConnected() and _("Connected") or _("Not connected") end,
+            sub_item_table_func = function() return MA.settingsItems(self) end }
+    end
+    return items
 end
 
 --- Settings → General → Transfer or reset → Copy to or from another GZreader.

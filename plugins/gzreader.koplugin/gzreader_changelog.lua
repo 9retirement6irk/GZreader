@@ -7,6 +7,12 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "Music Assistant: play a Bluetooth Kindle on your house's speakers (an Output tile, with ToothSpin)", text = "A Kindle with Bluetooth audio can connect to Music Assistant (Settings → Accounts and services → Music → Speakers (Music Assistant): its address and a long-lived token; the device hub can send the sign-in too). With the Kindle's Bluetooth connected to ToothSpin, the quick panel has an Output tile while music, an audiobook or read aloud plays: choose one of Music Assistant's speakers and it plays this Kindle's sound there; Stop on the speakers ends it. The first time, it asks which of Music Assistant's inputs is this Kindle if it can't tell." },
+        },
+    },
+    {
         version = "2026.12.03",
         changes = {
             { short = "The dictionary downloads from GZreader's website, or from your device hub", text = "The English dictionary now comes from GZreader's website, where the sticker and paper packs are, with the updates branch as a fallback. A Kindle joined to a device hub gets it from the hub, which fetches it from the website once and keeps it for all its Kindles. Wherever it comes from, it's checked against its listed size and SHA-256 before it's added. The sync page takes it from the website too." },
