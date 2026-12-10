@@ -9,6 +9,7 @@ return {
     {
         version = "next",
         changes = {
+            { short = "A book's page: More in series, By author and Similar at its foot, as rows of covers you can tap", text = "A book's page before download now ends with the books that go with it, as BookOrbit's book page does: More in series (in the series' order), By author and Similar (what the server recommends). Each is offered only when the server has some. Tap a name for its row of covers, › for more, and a cover to go to that book: its page, or the book itself if it's already on the device (marked with a tick). It works with BookOrbit and with Grimmory; a Kindle that syncs through a computer has the series and the author. Also, books from BookOrbit now show their number in a series in the lists." },
             { short = "A book's page before download fills the screen: cover, stars, a big Download button, facts and genres", text = "The page a book in the Catalog opens (before it's downloaded) now fills the screen: ‹ Back at the top; the cover beside the title, author, the rating as stars and the server's name; Not on this device with the format and size over a black Download button and Download & open; a row of facts (published, language, pages, file); the description; and the genres as pills. A swipe to the right, ‹ Back or the Back key closes it." },
         },
     },

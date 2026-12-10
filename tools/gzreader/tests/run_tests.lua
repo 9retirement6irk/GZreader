@@ -7396,6 +7396,120 @@ do
     end
 end
 
+print("A book's page: More in series, By author, Similar at its foot")
+;(function()
+    local Rel = require("gzreader_related")
+    local function ids(sec) local t = {} for i, b in ipairs(sec and sec.books or {}) do t[i] = tostring(b.id) end return table.concat(t, ",") end
+    local function names(secs) local t = {} for i, sec in ipairs(secs) do t[i] = sec.id end return table.concat(t, ",") end
+    local secs = Rel.sections({
+        series = { { id = 3, seriesNumber = 3 }, { id = 9 }, { id = 1, seriesNumber = 1 }, { id = 5, seriesNumber = 5 }, { id = 2, seriesNumber = 2.5 } },
+        author = { { id = 1 }, { id = 5 }, { id = 40 }, { id = 41 } },
+        similar = { { id = 40 }, { id = 3 }, { id = 77 }, { id = 5 } },
+    }, { id = 5 })
+    check(names(secs) == "series,author,similar" and secs[1].label == "More in series" and secs[2].label == "By author" and secs[3].label == "Similar",
+        "three sections, in BookOrbit's order and by its names")
+    check(ids(secs[1]) == "1,2,3,9", "More in series: in the series' order, without the book itself, one with no number last (" .. ids(secs[1]) .. ")")
+    check(ids(secs[2]) == "40,41", "By author: not the series' books again, nor the book itself")
+    check(ids(secs[3]) == "77", "Similar: only what the other two don't show")
+    check(names(Rel.sections({ series = { { id = 5 } }, author = {}, similar = { { id = 8 } } }, { id = 5 })) == "similar",
+        "a section with nothing in it isn't offered (the book alone in its series, no other by the author)")
+    check(#Rel.sections(nil, { id = 5 }) == 0 and #Rel.sections({ series = "x" }, { id = 5 }) == 0, "nothing from the server: no sections")
+    local many = {}
+    for i = 1, 20 do many[i] = { id = 100 + i } end
+    check(#Rel.sections({ similar = many }, { id = 5 })[1].books == 8, "8 books at most in a section")
+    check(Rel.caption("series", { title = "The Second", seriesNumber = 2 }) == "2. The Second" and Rel.caption("series", { title = "Half", seriesNumber = 2.5 }) == "2.5. Half"
+        and Rel.caption("author", { title = "Other", seriesNumber = 2 }) == "Other" and Rel.caption("similar", {}) == "?",
+        "under a cover: its title, with its number in the series' row")
+    local f1, l1, pages, pg = Rel.window(8, 5, 1)
+    local f2, l2 = Rel.window(8, 5, 2)
+    local f3 = Rel.window(8, 5, 3)
+    check(f1 == 1 and l1 == 5 and pages == 2 and pg == 1 and f2 == 6 and l2 == 8 and f3 == 1 and select(3, Rel.window(4, 5, 1)) == 1,
+        "more than fit across: › shows the next ones, and comes round to the first")
+
+    -- Grimmory's recommendations, as list books
+    local ApiM = require("gzreader_api")
+    local rec = ApiM.recommended({
+        { id = 6, primaryFile = { bookType = "epub", fileSizeKb = 300, fileName = "six.epub" }, metadata = { title = "Six", authors = { "A", "B" }, seriesName = "Saga", seriesNumber = 1.0 } },
+        { id = 31, primaryFile = { bookType = "AUDIOBOOK" }, metadata = { title = "Listen" } },
+        { book = { id = 9, primaryFile = { bookType = "PDF" }, metadata = { title = "Nine" } }, similarityScore = 0.5 },
+        { id = 10, metadata = { title = "No file" } }, "junk",
+    })
+    check(#rec == 2 and rec[1].id == 6 and rec[1].title == "Six" and rec[1].authors[2] == "B" and rec[1].primaryFileType == "EPUB"
+        and rec[1].seriesNumber == 1 and rec[1].fileSizeKb == 300 and rec[1].primaryFileName == "six.epub" and rec[2].id == 9 and rec[2].primaryFileType == "PDF",
+        "Grimmory's recommended books as the lists' books: the ones a Kindle opens (no audiobook, none without a file)")
+    local got, err = plugin.api:recommendations(5, 10)
+    check(type(got) == "table" and #got == 4 and got[1].id == 6 and got[1].seriesName == "Saga / Part One", "…asked from the server: "
+        .. tostring(got and #got or err))
+
+    -- BookOrbit: its page's relatedSections
+    local BO = require("gzreader_bookorbit")
+    local lists = BO.relatedLists({ seriesName = "Harry Potter", relatedSections = {
+        { id = "series", title = "More in series", books = { { id = 1, title = "Stone", authors = { "J" }, seriesIndex = "1", hasCover = true },
+            { id = 2, title = "Chamber", seriesIndex = "2" }, { id = 3, title = "Heard", isAudiobook = true } } },
+        { id = "author", title = "By author", books = { { id = 20, title = nil } } },
+        { id = "similar", title = "Similar books", books = {} }, { id = "other", books = { { id = 99 } } } } }, { id = 5 })
+    check(#lists.series == 2 and lists.series[1].seriesNumber == 1 and lists.series[1].seriesName == "Harry Potter" and lists.series[1].hasCover == true
+        and lists.series[2].id == 2 and #lists.author == 1 and lists.author[1].title == "Book 20" and lists.author[1].seriesName == nil
+        and #lists.similar == 0 and lists.other == nil,
+        "BookOrbit's related books: its three sections, the series' number read from its text, no audiobooks")
+    check(BO.toBook({ id = 4, title = "Goblet", seriesName = "Harry Potter", seriesIndex = "4", formats = { "epub" } }).seriesNumber == 4
+        and BO.toBook({ id = 4, title = "Goblet", seriesIndex = 4.5, formats = { "epub" } }).seriesNumber == 4.5,
+        "BookOrbit's lists: a book's number in its series is read (it's sent as text; it was dropped)")
+    check(names(Rel.sections(lists, { id = 5 })) == "series,author", "…and an empty Similar isn't offered")
+    local asked
+    local fake_api = { related = function(_a, about) asked = about; return { similar = { { id = 8 } } } end, listBooks = function() error("not asked") end }
+    check(Rel.gather(fake_api, { id = 5 }).similar[1].id == 8 and asked.id == 5, "a server that gives them all at once (BookOrbit) is asked once")
+
+    -- Grimmory: the series and the author from its book list
+    local g = Rel.gather(plugin.api, { id = 5, seriesName = "Saga / Part One", authors = { "Author 2", "Someone" } })
+    local gs = Rel.sections(g, { id = 5 })
+    check(names(gs) == "series,author,similar" and ids(gs[1]) == "6,7", "Grimmory: More in series from its book list, in order, no audiobook of the series ("
+        .. names(gs) .. " / " .. ids(gs[1]) .. ")")
+    local all_by = true
+    for _i, b in ipairs(gs[2].books) do if not (type(b.authors) == "table" and b.authors[1] == "Author 2") then all_by = false end end
+    check(#gs[2].books > 0 and all_by and not ids(gs[2]):find("%f[%d]5%f[%D]"), "By author: others by its first author (" .. ids(gs[2]) .. ")")
+    check(#gs[3].books > 0 and not ids(gs[3]):find("%f[%d]6%f[%D]") and not ids(gs[3]):find("31", 1, true), "Similar: the server's, without what's shown already (" .. ids(gs[3]) .. ")")
+    local only = Rel.gather(plugin.api, { id = 12 })
+    check(only.series == nil and only.author == nil and type(only.similar) == "table", "a book with no series and no author known: Similar alone is asked")
+    local no_rec = Rel.gather({ READABLE_TYPES = plugin.api.READABLE_TYPES, listBooks = function(_a, p) return { content = { { id = 6, seriesNumber = 1 }, p.series and { id = 7 } or nil } } end },
+        { id = 5, seriesName = "S", authors = { "A" } })
+    check(#no_rec.series == 2 and #no_rec.author == 1 and no_rec.similar == nil, "a Kindle without Wi-Fi (the copy from the sync page): the series and the author, no Similar")
+
+    -- the page asks after its details, once, and draws itself again
+    if type(package.loaded["gzreader_bookpage"]) ~= "table" then package.loaded["gzreader_bookpage"] = nil end
+    local BP = require("gzreader_bookpage")
+    local Covers = require("gzreader_covers")
+    local was_fetch, wanted = Covers.fetch, nil
+    Covers.fetch = function(_p, w, done) wanted = w; done(2) end
+    local refreshes = 0
+    local page = { detail = { seriesName = "Saga / Part One", authors = { "Author 2" } }, refresh = function() refreshes = refreshes + 1 end }
+    BP.fetchRelated(page, { api = plugin.api, plugin = plugin }, { id = 5, title = "Book 05" })
+    check(type(page.related) == "table" and names(page.related) == "series,author,similar" and refreshes == 2 and wanted and #wanted >= 3,
+        "the page: its related books after its details (the series and author from them), drawn, then again with their covers")
+    BP.fetchRelated(page, { api = plugin.api, plugin = plugin }, { id = 5 })
+    check(refreshes == 2, "…asked once")
+    local closed_page = { closed = true }
+    BP.fetchRelated(closed_page, { api = plugin.api, plugin = plugin }, { id = 5 })
+    check(closed_page.related == nil, "a page already closed asks nothing")
+    Covers.fetch = was_fetch
+
+    -- a cover tapped
+    local LUI = require("ui/uimanager")
+    local was_close, closes = LUI.close, 0
+    LUI.close = function() closes = closes + 1 end
+    local opened = {}
+    local browser = { plugin = { localPathFor = function(_p, id) return id == 6 and "/books/six.epub" or nil end },
+        onBook = function(_b, book) opened[#opened + 1] = book.id end }
+    BP.openRelated({ browser = browser, rel_tab = "series" }, { id = 7 })
+    check(closes == 0 and opened[1] == 7, "a cover tapped, the book not on the device: its page over this one (Back comes back)")
+    BP.openRelated({ browser = browser, rel_tab = "series" }, { id = 6 })
+    check(closes == 1 and opened[2] == 6, "…on the device: the page closes and the book opens")
+    LUI.close = was_close
+    local src = io.open(PLUGIN .. "/gzreader_bookpage.lua"):read("*a")
+    check(src:find("BookPage.fetchRelated(page, browser, book)", 1, true) and src:find("self:relatedStrip(inner, false)", 1, true)
+        and src:find("self:relatedStrip(inner, true)", 1, true), "the page asks for them and draws the strip (smaller when the screen is short of room)")
+end)()
+
 print("The Grimmory tab's selection stays where it is (keys)")
 do
     local F = require("gzreader_focus")

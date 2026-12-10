@@ -525,7 +525,7 @@ function BookOrbit.toBook(item)
         title = title,
         authors = authors,
         seriesName = s(item.seriesName),
-        seriesNumber = n(item.seriesIndex),
+        seriesNumber = tonumber(item.seriesIndex), -- (BookOrbit sends it as text: "5")
         primaryFileType = format and format:upper() or (audio and "AUDIOBOOK" or nil),
         primaryFileName = format and fileName(title, format) or nil,
         readProgress = n(item.progressPercentage), -- (0–100, as Grimmory's)
@@ -729,6 +729,37 @@ function BookOrbit:getBook(book_id)
         publishedDate = s(d.publishedDate), pageCount = n(d.pageCount), seriesName = book.seriesName, seriesNumber = book.seriesNumber,
         categories = names(d.genres), authors = book.authors, language = s(d.language) }
     return book
+end
+
+--- The books that go with a book (gzreader_related.lua), from its page in the e-reader catalog
+--- (relatedSections: series, author, similar; 8 each at most): { series = { books }, … }.
+function BookOrbit:related(book)
+    local d, err = detail(self, book.id)
+    if not d then return nil, err end
+    return BookOrbit.relatedLists(d, book)
+end
+
+--- Pure (run_tests.lua): the catalog page's relatedSections as lists of books (the ones to
+--- read: an audiobook isn't a book's page).
+function BookOrbit.relatedLists(d, book)
+    local out = {}
+    for _i, sec in ipairs(list(type(d) == "table" and d.relatedSections)) do
+        local id = type(sec) == "table" and s(sec.id)
+        if id == "series" or id == "author" or id == "similar" then
+            local books = {}
+            for _j, item in ipairs(list(sec.books)) do
+                if type(item) == "table" and n(item.id) and item.isAudiobook ~= true then
+                    local authors = {}
+                    for _k, a in ipairs(list(item.authors)) do if s(a) then authors[#authors + 1] = a end end
+                    books[#books + 1] = { id = item.id, title = s(item.title) or ("Book " .. tostring(item.id)), authors = authors,
+                        seriesName = id == "series" and (s(d.seriesName) or (book and book.seriesName)) or nil,
+                        seriesNumber = tonumber(item.seriesIndex), hasCover = item.hasCover == true }
+                end
+            end
+            out[id] = books
+        end
+    end
+    return out
 end
 
 --- A book's page (description, publisher…), as Grimmory's app detail.
@@ -968,7 +999,7 @@ local function audioCard(card)
     return {
         id = BookOrbit.AUDIO_PREFIX .. tostring(card.id), title = s(card.title) or ("Audiobook " .. tostring(card.id)),
         authors = names(card.authors), narrators = names(card.narrators), primaryFileType = "AUDIOBOOK",
-        seriesName = s(card.seriesName), seriesNumber = n(card.seriesIndex), readProgress = n(card.readingProgress),
+        seriesName = s(card.seriesName), seriesNumber = tonumber(card.seriesIndex), readProgress = n(card.readingProgress),
         hasCover = card.hasCover == true, categories = names(card.genres),
     }
 end
