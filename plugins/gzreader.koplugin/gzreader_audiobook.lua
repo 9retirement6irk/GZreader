@@ -25,8 +25,9 @@ Keys on the player screen (Kindle Keyboard):
   5-way press or Space   play / pause
   Left / Right           back / forward 30 seconds
   Up / Down              previous / next chapter
-  Menu                   chapters, sleep timer, volume, stop
-  Back                   close the screen (playback continues)
+  Menu                   about, chapters, sleep timer, stop, close
+  Back                   Listening again, then close the screen (playback continues)
+(the whole list is over Screen, below)
 ]]
 
 local Blitbuffer = require("ffi/blitbuffer")
@@ -41,7 +42,6 @@ local Geom = require("ui/geometry")
 local InfoMessage = require("ui/widget/infomessage")
 local InputContainer = require("ui/widget/container/inputcontainer")
 local JSON = require("gzreader_json")
-local Menu = require("ui/widget/menu")
 local NetworkMgr = require("ui/network/manager")
 local Awake = require("gzreader_awake")
 local ProgressbarDialog = require("gzreader_progress")
@@ -963,39 +963,60 @@ function Player:cancelSleep() self.sleep_at, self.sleep_end_of_chapter = nil, ni
 ---------------------------------------------------------------- screen
 
 -- widgets only the screen needs: loaded when it is drawn
-local HorizontalGroup, HorizontalSpan, Size, TextWidget
+local HorizontalGroup, HorizontalSpan, TextWidget, LeftContainer, CD
 local function screenWidgets()
     HorizontalGroup = HorizontalGroup or require("ui/widget/horizontalgroup")
     HorizontalSpan = HorizontalSpan or require("ui/widget/horizontalspan")
-    Size = Size or require("ui/size")
     TextWidget = TextWidget or require("ui/widget/textwidget")
+    LeftContainer = LeftContainer or require("ui/widget/container/leftcontainer")
+    -- (the music player's pieces: something tapped, something drawn by hand, the strip to seek on)
+    CD = CD or require("gzreader_cdscreen")
 end
 
 local Screen = InputContainer:extend{ player = nil, covers_fullscreen = true,
     gz_player = true } -- (no flashes inside it on a Kindle 3, gzreader_eink)
 Audiobook.Screen = Screen
 
---[[ The player screen (Kindle Keyboard first):
+--[[ The player, in the music player's look (gzreader_cdscreen.lua): flat
+keys in a black line, serif names, four pages named along the foot.
 
-    cover
-    title / author
-    Chapter n of N · chapter title
-    ───────────── book progress
-    0:12:30 of 0:25:00 in this chapter        1:23:45 / 9:52:00 · 14%
-    ▶ Playing · Sleep in 25:00
+- Listening: the book's cover on a cassette running off the screen's edge
+  (a tap: play / pause; its reels show how far through the book you are),
+  the book, who wrote and reads it and the chapter in big letters, how much
+  is left; a wheel at the left edge (its top half 30 s back, its bottom
+  half 30 s on); Chapters · Sleep · Go to · Stop; the chapter's strip (tap
+  it to jump) over a thin one for the whole book; quieter · previous
+  chapter · play / pause · next chapter · louder.
+- Chapters: the list, the one playing black, the ones heard grey; a tap
+  plays from there.
+- Timer: the sleep timer on a dial, off to 60 minutes; End of this chapter;
+  Turn it off.
+- Shelf: the audiobooks on this Kindle as a stack of covers, how far
+  through the front one you are; ‹ › through them, Resume, the order, and
+  Browse (the Catalog's Audiobooks page).
 
-    [Q Chapters] [W Sleep: off]  [E Stop]
-    [A Quieter]  Volume 10 / 15  [S Louder]
-
-    5-way: from key to key (it starts on play / pause) · Press: that key
-    · D: about this book · Back: close (keeps playing)
-    (Kindles with a 5-way and no touch screen; on the others ◀ ▶ skip 30 s
-    and ▲ ▼ change chapter)
+Keys (Kindles with a keyboard), each on its button: Z C B previous chapter,
+play / pause, next chapter; X V 30 s back / on; A S quieter / louder; Q
+Chapters, W Timer, F Shelf, G Listening; R go to, E stop, D about this
+book. On Listening the 5-way goes from key to key and Press uses it (Kindle
+2, 3, 4, DX); on the other pages ▲ ▼ ◀ ▶ choose and Press plays or sets (Timer: ◀ ▶ minutes,
+▲ ▼ the end of this chapter; Shelf: ◀ ▶ books, ▲ the order, ▼ Browse).
+Back: Listening again, then close (it keeps playing).
 ]]
 
 --- The 5-way moves between the keys (Kindle 2, 3, 4, DX: no touch screen).
 local function fiveWay() return Device:hasDPad() and not Device:isTouchDevice() end
-Screen.ROWS = { 5, 4, 2 }   -- transport · chapters / sleep / stop / go to · volume − +
+Screen.ROWS = { 5, 4 }   -- quieter · previous · play / pause · next · louder; chapters / sleep / go to / stop
+
+--- The pages: what each shows, its key, its name.
+Screen.TABS = {
+    { mode = "shelf", key = "F", label = _("Shelf") },
+    { mode = "chapters", key = "Q", label = _("Chapters") },
+    { mode = "timer", key = "W", label = _("Timer") },
+    { mode = "now", key = "G", label = _("Listening") },
+}
+Screen.TIMER_MAX = 60
+Screen.TIMER_STEP = 5
 
 --- The focus after an arrow (pure: run_tests.lua): rows of different
 --- lengths keep it where it was across the screen.
@@ -1014,24 +1035,47 @@ function Screen.move(focus, dir, rows)
     return { r, c }
 end
 
+--- The sleep timer after a step of `d` minutes from `cur` minutes left (pure): on the dial's marks
+--- (every 5), between off (0) and an hour.
+function Screen.timerNext(cur, d)
+    cur = math.max(0, tonumber(cur) or 0)
+    local step = Screen.TIMER_STEP
+    local on_mark = d > 0 and math.floor(cur / step) * step or math.ceil(cur / step) * step
+    return math.max(0, math.min(Screen.TIMER_MAX, on_mark + d))
+end
+
+--- What's on the shelf (pure): how many books, how many started and not finished, the hours still to
+--- hear. `list`: { { total, pos } }.
+function Screen.shelfCounts(list)
+    local started, left = 0, 0
+    for _i, e in ipairs(list or {}) do
+        local total, pos = tonumber(e.total) or 0, tonumber(e.pos) or 0
+        if pos > 0 and pos < total - 60000 then started = started + 1 end
+        left = left + math.max(0, total - pos)
+    end
+    return { books = #(list or {}), started = started, hours = math.floor(left / 3600000 + 0.5) }
+end
+
 function Screen:init()
     screenWidgets()
     local sw, sh = Device.screen:getWidth(), Device.screen:getHeight()
     self.dimen = Geom:new{ x = 0, y = 0, w = sw, h = sh }
+    self.mode = self.mode or "now"
+    self.covers = {}
     self.key_events = {
-        Toggle = { { { "Press", " " } } },
-        Back30 = { { "Left" } },
-        Fwd30 = { { "Right" } },
-        PrevChapter = { { "Up" } },
-        NextChapter = { { "Down" } },
+        Toggle = { { " " } },
+        FocusMove = { { { "Left", "Right", "Up", "Down" } } },
+        FocusPress = { { "Press" } },
         Chapters = { { "Q" } },
+        Sleep = { { "W" } },
+        TabShelf = { { "F" } },
+        TabNow = { { "G" } },
         PrevChapterKey = { { "Z" } },
         Back30Key = { { "X" } },
         ToggleKey = { { "C" } },
         Fwd30Key = { { "V" } },
         NextChapterKey = { { "B" } },
         GoTo = { { "R" } },
-        Sleep = { { "W" } },
         StopClose = { { "E" } },
         VolDown = { { "A" } },
         VolUp = { { "S" } },
@@ -1040,44 +1084,72 @@ function Screen:init()
         Description = { { "D" } },
         Close = { { Device.input and Device.input.group and Device.input.group.Back or "Back" } },
     }
-    if fiveWay() then
-        -- the 5-way goes from key to key; Press uses the one it's on (play / pause to start)
-        self.key_events.Back30, self.key_events.Fwd30, self.key_events.PrevChapter, self.key_events.NextChapter = nil, nil, nil, nil
-        self.key_events.Toggle = { { " " } }
-        self.key_events.FocusMove = { { { "Left", "Right", "Up", "Down" } } }
-        self.key_events.FocusPress = { { "Press" } }
-        self.focus = self.focus or { 1, 3 }
-    end
+    -- (Kindles with a 5-way and no touch screen: on Listening it goes from key to key, play / pause to start)
+    if fiveWay() then self.focus = self.focus or { 1, 3 } end
     self.player.screen = self
-    self:loadCover()
+    -- its cover: fetched when it isn't here yet (with Wi-Fi up), then drawn
+    local book = self.player.book
+    if book.dir and lfs.attributes(book.dir .. "/cover.jpg", "mode") ~= "file" then
+        pcall(Folder.fetchCover, self.player.plugin, book.id, function()
+            if self.player.screen == self then self:freeCovers(); self:refresh() end
+        end)
+    end
     self:build()
 end
 
---- The audiobook's cover (Grimmory's), shrunk to fit the top of the screen.
-function Screen:loadCover()
-    local book = self.player.book
-    local path = book.dir and (book.dir .. "/cover.jpg")
-    local f = path and io.open(path, "rb")
-    if not f then
-        -- not here yet: fetch it (when Wi-Fi is up) and redraw
-        pcall(Folder.fetchCover, self.player.plugin, book.id, function()
-            if self.player.screen == self then self:loadCover(); self:refresh() end
-        end)
-        return
+--- A cover filling `w` x `h` (cut to fit, kept while the player is open; nil when the book has none).
+function Screen:coverAt(dir, w, h)
+    if not dir or dir == "" then return nil end
+    local key = dir .. "|" .. w .. "x" .. h
+    local got = self.covers[key]
+    if got ~= nil then return got or nil end
+    local out = false
+    local path = dir .. "/cover.jpg"
+    if lfs.attributes(path, "mode") == "file" then
+        local RenderImage = require("ui/renderimage")
+        local ok, bb = pcall(RenderImage.renderImageFile, RenderImage, path, false)
+        if ok and bb then
+            local scale = math.max(w / bb:getWidth(), h / bb:getHeight())
+            local ok2, scaled = pcall(RenderImage.scaleBlitBuffer, RenderImage, bb, math.max(w, math.floor(bb:getWidth() * scale + 0.5)),
+                math.max(h, math.floor(bb:getHeight() * scale + 0.5)), true)
+            if ok2 and scaled then
+                out = { bb = scaled, x = math.floor((scaled:getWidth() - w) / 2), y = math.floor((scaled:getHeight() - h) / 2) }
+            end
+        end
     end
-    local data = f:read("*a")
-    f:close()
-    local RenderImage = require("ui/renderimage")
-    local ok, bb = pcall(RenderImage.renderImageData, RenderImage, data, #data, false)
-    if not ok or not bb then return end
-    local sw, sh = self.dimen.w, self.dimen.h
-    local max_w, max_h = math.floor(sw * 0.66), math.floor(sh * 0.40)
-    local scale = math.min(max_w / bb:getWidth(), max_h / bb:getHeight())
-    if self.cover_bb then self.cover_bb:free() end
-    self.cover_bb = RenderImage:scaleBlitBuffer(bb, math.floor(bb:getWidth() * scale), math.floor(bb:getHeight() * scale), true)
+    self.covers[key] = out
+    return out or nil
+end
+
+function Screen:freeCovers()
+    for _k, c in pairs(self.covers or {}) do if c and c.bb and c.bb.free then c.bb:free() end end
+    self.covers = {}
 end
 
 local function face(size, bold) return Font:getFace(bold and "smalltfont" or "cfont", size) end
+local function other(file, size, bold)
+    local ok, f = pcall(Font.getFace, Font, file, size)
+    if ok and f then return f end
+    return face(size, bold)
+end
+local function serif(size) return other("NotoSerif-Regular.ttf", size) end
+local function mono(size) return other("droid/DroidSansMono.ttf", size) end
+local function S(px) return Device.screen:scaleBySize(px) end
+local BLACK, WHITE, GREY = Blitbuffer.COLOR_BLACK, Blitbuffer.COLOR_WHITE, Blitbuffer.COLOR_DARK_GRAY
+Screen.SIZE = { tabs = 56, key = 56, transport = 64, row = 56, mini = 60, seek = 48, margin = 24 }
+
+local function text(str, size, bold, max_width, color, f)
+    return TextWidget:new{ text = str, face = f or face(size, bold), bold = bold, max_width = max_width, fgcolor = color }
+end
+
+--- Text drawn at x, y: its width and height.
+local function draw(bb, str, f, x, y, max_width, color, bold)
+    local t = TextWidget:new{ text = str, face = f, bold = bold, max_width = max_width, fgcolor = color }
+    local s = t:getSize()
+    t:paintTo(bb, x, y)
+    t:free()
+    return s.w, s.h
+end
 
 --- What it holds, and where it was last drawn (its dimen): the times are
 --- drawn again there alone as the book plays.
@@ -1090,13 +1162,13 @@ function Spot:paintTo(bb, x, y)
 end
 
 --- What the screen shows that moves as the book plays: the two times and
---- where the book's strip is; `key` is the rest that moves with it (the
---- chapter, the sleep timer's minutes, play / pause, the cassette's reels),
---- for which the whole screen is drawn again.
+--- where the strips are; `key` is the rest that moves with it (the page,
+--- the chapter, the sleep timer's minutes, play / pause, the cassette's
+--- reels), for which the whole screen is drawn again.
 function Screen:liveView()
     local p, book = self.player, self.player.book
-    local sw, sh = self.dimen.w, self.dimen.h
-    local inner = math.floor(sw * 0.88)
+    local sw = self.dimen.w
+    local inner = sw - 2 * S(Screen.SIZE.margin)
     local g = self.skip_target or p:globalPos()   -- (skips still being gathered: where they'll land)
     local total = Audiobook.total(book)
     local ch_idx, ch = Audiobook.chapterAt(book, g)
@@ -1105,156 +1177,771 @@ function Screen:liveView()
     local nxt = chapters[ch_idx + 1]
     local ch_end = nxt and nxt.startTimeMs or total
     local ch_len = math.max(1, ch_end - ch_start)
-    local Deck = require("gzreader_deck")
-    local tape_w = math.min(inner, math.floor(sh * 0.36 / Deck.Cassette.RATIO))
-    local r1, r2 = Deck.Cassette.reels(tape_w, total > 0 and g / total or 0)
     local sleep_label = p.sleep_end_of_chapter and _("Sleep: chapter")
         or (p.sleep_at and T(_("Sleep: %1 min"), math.max(1, math.ceil((p.sleep_at - os.time()) / 60))))
         or _("Sleep: off")
     return {
-        g = g, total = total, ch_idx = ch_idx, ch = ch, chapters = chapters, inner = inner, tape_w = tape_w,
+        g = g, total = total, ch_idx = ch_idx, ch = ch, chapters = chapters, inner = inner,
+        ch_start = ch_start, ch_len = ch_len, ch_pos = math.max(0, g - ch_start),
         sleep_label = sleep_label,
         left = T(_("%1 of %2"), Audiobook.fmt(g - ch_start), Audiobook.fmt(ch_len)),
         right = T("%1 / %2 · %3%", Audiobook.fmt(g), Audiobook.fmt(total), total > 0 and math.floor(g / total * 100) or 0),
-        key = table.concat({ ch_idx, #chapters, sleep_label, tostring(p.playing), r1, r2 }, "|"),
+        key = table.concat({ tostring(self.mode), ch_idx, #chapters, sleep_label, tostring(p.playing),
+            total > 0 and math.floor(g / total * 24) or 0 }, "|"),
     }
 end
 
---- The book's strip and the two times under it (`v`: liveView's).
+--- The chapter's strip between its two times (a tap jumps there), and the whole book's thin one under it (`v`: liveView's).
 function Screen:liveStrip(v)
-    local g, total, inner = v.g, v.total, v.inner
-    local strip = VerticalGroup:new{ align = "center" }
-    -- the whole book: its page edges, a ribbon where you are (as on Home)
-    local okp, BookProgress = pcall(require, "common/ui/book_progress")
-    if okp and BookProgress.edges then
-        strip[#strip + 1] = BookProgress.edges(total > 0 and g / total or 0, inner, Device.screen:scaleBySize(14))
-    else
-        strip[#strip + 1] = require("ui/widget/progresswidget"):new{ width = inner, height = Device.screen:scaleBySize(10),
-            percentage = total > 0 and math.min(1, g / total) or 0, ticks = nil }
-    end
-    strip[#strip + 1] = VerticalSpan:new{ width = Device.screen:scaleBySize(4) }
-    local left = TextWidget:new{ text = v.left, face = face(14) }
-    local right = TextWidget:new{ text = v.right, face = face(14) }
-    strip[#strip + 1] = HorizontalGroup:new{ left, HorizontalSpan:new{ width = math.max(0, inner - left:getSize().w - right:getSize().w) }, right }
-    return strip
-end
-
---- A control: its letter key in a square, and the label in a box (tap works too).
-function Screen:control(key, label, callback, width)
-    local Button = require("ui/widget/button")
-    -- (the letter only where there's a keyboard; on the Kindle Touch: just the button)
-    local side = Touch.keys() and Device.screen:scaleBySize(26) or 0
-    local btn = Button:new{
-        text = label, callback = callback, width = width - side - (side > 0 and Size.padding.default or 0),
-        bordersize = Size.border.thin, radius = Size.radius.button, text_font_size = 16,
-        text_font_bold = false, show_parent = self,
-    }
-    if side == 0 then return btn end
-    local sc = Menu.getItemShortCutIcon(nil, Geom:new{ w = side, h = side }, key, "square")
-    return HorizontalGroup:new{ align = "center", sc, HorizontalSpan:new{ width = Size.padding.default }, btn }
-end
-
-function Screen:build()
-    local p, book = self.player, self.player.book
-    local sw, sh = self.dimen.w, self.dimen.h
-    local v = self:liveView()
     local inner = v.inner
-    local g, total = v.g, v.total
-    local ch_idx, ch = v.ch_idx, v.ch
-    local chapters = v.chapters
-    local group = VerticalGroup:new{ align = "center" }
-    local function add(w) group[#group + 1] = w end
-    local function gap(px) add(VerticalSpan:new{ width = Device.screen:scaleBySize(px) }) end
+    local tw = S(64)
+    local frac = v.ch_len > 0 and math.min(1, v.ch_pos / v.ch_len) or 0
+    local book_w = inner - 2 * tw - 2 * S(8)
+    local book_frac = v.total > 0 and math.min(1, v.g / v.total) or 0
+    local bar = CD.Paint:new{ w = book_w, h = S(14), paint = function(bb, x, y, w, h)
+        local by = y + math.floor((h - S(4)) / 2)
+        bb:paintRect(x, by, w, S(4), Blitbuffer.gray(0.25))
+        bb:paintRect(x, by, math.floor(w * book_frac), S(4), BLACK)
+    end }
+    return VerticalGroup:new{ align = "left",
+        HorizontalGroup:new{ align = "center",
+            CenterContainer:new{ dimen = Geom:new{ w = tw, h = S(Screen.SIZE.seek) }, text(Audiobook.fmt(v.ch_pos), 13, false, tw, nil, mono(13)) },
+            HorizontalSpan:new{ width = S(8) },
+            CD.SeekBar:new{ w = book_w, h = S(Screen.SIZE.seek), frac = frac, screen = self },
+            HorizontalSpan:new{ width = S(8) },
+            CenterContainer:new{ dimen = Geom:new{ w = tw, h = S(Screen.SIZE.seek) }, text(Audiobook.fmt(v.ch_len), 13, false, tw, nil, mono(13)) },
+        },
+        HorizontalGroup:new{ align = "center",
+            CenterContainer:new{ dimen = Geom:new{ w = tw, h = S(14) }, text(_("book"), 11, false, tw, GREY, mono(11)) },
+            HorizontalSpan:new{ width = S(8) },
+            bar,
+            HorizontalSpan:new{ width = S(8) },
+            CenterContainer:new{ dimen = Geom:new{ w = tw, h = S(14) }, text(Audiobook.fmt(v.total), 11, false, tw, GREY, mono(11)) },
+        },
+    }
+end
 
-    -- the audiobook as a cassette tape: its title, author and running time
-    -- on the label, the tape going from reel to reel through the book
-    -- (gzreader_deck.lua; 1.23.6: was the walkman, which stays on the shelf)
-    local Deck = require("gzreader_deck")
-    add(Deck.Cassette:new{ w = v.tape_w, state = {
-        title = book.title,
-        author = book.author,
-        runtime = total > 0 and Audiobook.runtime(total) or nil,
-        progress = total > 0 and g / total or 0,
-        cover_bb = self.cover_bb,
-    } })
-    gap(10)
-    if ch then
-        -- "Chapter 4: On the Trail · 4 of 12" (titles often say "Chapter" already)
-        local count = #chapters > 1 and T(_("%1 of %2"), ch_idx, #chapters) or nil
-        local title = ch.title and ch.title ~= "" and ch.title or (count and T(_("Chapter %1"), ch_idx))
-        add(TextWidget:new{ text = (count and title) and (title .. "  ·  " .. count) or (title or ""),
-            face = face(17, true), max_width = inner })
-    end
-    gap(8)
-    -- the book's strip and the times (every 30 s only they are drawn again, refreshTime)
-    local spot = Spot:new{ self:liveStrip(v) }
-    add(spot)
-    self.live = { key = v.key, left = v.left, right = v.right, spot = spot }
-    -- (playing or paused: the walkman's ▶ / ❚❚ and its play key, down while playing)
-    gap(14)
-    -- the walkman's keys (gzreader_skeuo.lua): transport, then the rest
+--- A tap on the chapter's strip: that point of the chapter.
+function Screen:seekToFrac(frac)
+    local v = self:liveView()
+    self.player:seekTo(v.ch_start + math.floor(math.max(0, math.min(1, frac)) * v.ch_len))
+    self:refresh()
+end
+
+--- A key: a white pill in a black line (`dark`: black); its letter on it on Kindles with a keyboard;
+--- `at` = { row, column }: one the 5-way goes to on Listening.
+function Screen:key(o)
     local Skeuo = require("gzreader_skeuo")
-    local function keys(defs, h)
-        local n = #defs
-        local gapw = Device.screen:scaleBySize(6)
-        local kw = math.floor((inner - (n - 1) * gapw) / n)
-        local rowg = HorizontalGroup:new{ align = "center" }
-        for k, d in ipairs(defs) do
-            if k > 1 then rowg[#rowg + 1] = HorizontalSpan:new{ width = gapw } end
-            local key = Skeuo.Key:new{ w = kw, h = h, label = d[1], letter = d[2] and Touch.keys() and d[2] or nil,
-                down = d[4] and true or false, callback = d[3], font_size = d[5] or 15, icon = d.icon, icon_after = d.after,
-                focused = self.focus ~= nil and self.focus[1] == d.row and self.focus[2] == k }
-            rowg[#rowg + 1] = key
-            if d.row then
-                self.actions[d.row] = self.actions[d.row] or {}; self.actions[d.row][k] = d[3]
-                self.key_widgets[d.row] = self.key_widgets[d.row] or {}; self.key_widgets[d.row][k] = key
+    local at = o.at
+    local key = Skeuo.Key:new{ shape = "flat", w = o.w, h = o.h or S(Screen.SIZE.key), label = o.label or "", icon = o.icon,
+        letter = Touch.keys() and o.letter or nil, callback = o.callback, down = (o.dark or o.down) and true or false,
+        font_size = o.font_size or 15,
+        focused = at ~= nil and self.mode == "now" and self.focus ~= nil and self.focus[1] == at[1] and self.focus[2] == at[2] }
+    if at then
+        self.actions[at[1]] = self.actions[at[1]] or {}; self.actions[at[1]][at[2]] = o.callback
+        self.key_widgets[at[1]] = self.key_widgets[at[1]] or {}; self.key_widgets[at[1]][at[2]] = key
+    end
+    return key
+end
+
+--- `n` keys in a row `inner` wide, the same size.
+function Screen:keyRow(inner, specs, h)
+    local gap = S(10)
+    local w = math.floor((inner - (#specs - 1) * gap) / #specs)
+    local row = HorizontalGroup:new{ align = "center" }
+    for i, o in ipairs(specs) do
+        if i > 1 then row[#row + 1] = HorizontalSpan:new{ width = gap } end
+        o.w, o.h = o.w or w, h or o.h
+        row[#row + 1] = self:key(o)
+    end
+    return row
+end
+
+--- A page's name in big serif letters, something at its right.
+function Screen:heading(inner, name, right)
+    local title = text(name, 34, false, inner - (right and (right:getSize().w + S(12)) or 0), nil, serif(34))
+    local h = math.max(title:getSize().h, right and right:getSize().h or 0)
+    local row = HorizontalGroup:new{ align = "bottom", title }
+    if right then
+        row[#row + 1] = HorizontalSpan:new{ width = math.max(S(12), inner - title:getSize().w - right:getSize().w) }
+        row[#row + 1] = right
+    end
+    return LeftContainer:new{ dimen = Geom:new{ w = inner, h = h }, row }
+end
+
+--- The pages' names along the foot: a line over them, the page that's showing under a heavy bar.
+function Screen:tabBar(sw)
+    local h = S(Screen.SIZE.tabs)
+    local n = #Screen.TABS
+    local cw = math.floor(sw / n)
+    local keys = Touch.keys()
+    return CD.Paint:new{ w = sw, h = h,
+        paint = function(bb, x, y)
+            bb:paintRect(x, y, sw, h, WHITE)
+            bb:paintRect(x, y, sw, math.max(2, S(2)), BLACK)
+            for i, t in ipairs(Screen.TABS) do
+                local on = t.mode == self.mode
+                local cx = x + (i - 1) * cw
+                if on then bb:paintRect(cx + S(10), y, cw - S(20), S(6), BLACK) end
+                local label = keys and (t.key .. "  " .. t.label) or t.label
+                local probe = TextWidget:new{ text = label, face = face(15, on), bold = on, max_width = cw - S(8) }
+                local tw, th = probe:getSize().w, probe:getSize().h
+                probe:paintTo(bb, cx + math.floor((cw - tw) / 2), y + math.floor((h - th) / 2) + S(2))
+                probe:free()
+            end
+        end,
+        tap = function(x)
+            local t = Screen.TABS[math.max(1, math.min(n, math.floor(x / cw) + 1))]
+            self:setMode(t.mode)
+        end }
+end
+
+--- Show page `mode` ("shelf", "chapters", "timer", "now").
+function Screen:setMode(mode)
+    local known = false
+    for _i, t in ipairs(Screen.TABS) do if t.mode == mode then known = true end end
+    self.mode = known and mode or "now"
+    self.ch_sel, self.shelf = nil, nil
+    self:refresh()
+    return true
+end
+
+--- What plays, on a strip over the pages' names (`v`: liveView's): a cassette, the chapter and its
+--- time (a tap: Listening), its pause key.
+function Screen:miniBar(inner, v)
+    local p = self.player
+    local h = S(Screen.SIZE.mini)
+    local key_w = S(Touch.keys() and 96 or 64)
+    local pad, iw, ih = S(10), S(44), S(30)
+    local icon = CD.Paint:new{ w = iw, h = ih, paint = function(bb, x, y)
+        bb:paintRect(x, y, iw, ih, BLACK)
+        bb:paintRect(x + S(2), y + S(2), iw - S(4), ih - S(4), Blitbuffer.gray(0.85))
+        bb:paintCircle(x + math.floor(iw * 0.3), y + math.floor(ih / 2), math.max(3, S(5)), WHITE)
+        bb:paintCircle(x + math.floor(iw * 0.7), y + math.floor(ih / 2), math.max(3, S(5)), WHITE)
+    end }
+    local text_w = inner - 2 * S(2) - pad - iw - pad - key_w - S(6) - S(6)
+    local title = v.ch and v.ch.title and v.ch.title ~= "" and v.ch.title or (p.book.title or "?")
+    local info = VerticalGroup:new{ align = "left",
+        text(title, 16, true, text_w),
+        text(v.left .. "  ·  " .. (p.book.title or ""), 13, false, text_w, GREY),
+    }
+    local area = CD.Tap:new{ w = iw + pad + text_w, h = h - 2 * S(2), callback = function() self:setMode("now") end }
+    area[1] = HorizontalGroup:new{ align = "center", icon, HorizontalSpan:new{ width = pad },
+        LeftContainer:new{ dimen = Geom:new{ w = text_w, h = h - 2 * S(2) }, info } }
+    return FrameContainer:new{ width = inner, height = h, padding = 0, padding_left = pad, bordersize = S(2), radius = math.floor(h / 2),
+        background = WHITE,
+        HorizontalGroup:new{ align = "center",
+            area,
+            HorizontalSpan:new{ width = S(6) },
+            self:key{ w = key_w, h = h - S(12), icon = p.playing and "pause" or "play", letter = "C", dark = p.playing,
+                callback = function() self:onToggle() end },
+        } }
+end
+
+--- The keys' hints under a page (Kindles with a keyboard). Nothing on touch Kindles.
+local function hint(str, inner)
+    if not Touch.keys() then return nil end
+    return text(str, 13, false, inner, GREY)
+end
+
+---------------------------------------------------------------- Listening
+
+--- The art: the book in big letters at the left; its cover on a cassette running off the right edge
+--- (a tap: play / pause; the reels show how far through the book); a wheel at the left edge (its top
+--- half 30 s back, its bottom half 30 s on).
+function Screen:art(inner, h, v, margin)
+    local book = self.player.book
+    local full = inner + 2 * margin
+    local cw = math.floor(full * 0.55)
+    local ch = math.max(S(110), math.min(h - S(8), math.floor(cw * 0.97)))
+    local cx0, cy0 = full - cw + math.floor(cw * 0.18), math.max(0, math.floor((h - ch) / 2))
+    local wr = S(60)
+    local wheel = h >= S(250)
+    local wy = h - wr - S(14)
+    local text_w = math.max(S(120), cx0 - margin - S(14))
+    local lx, ly, lh = S(16), S(14), math.floor(ch * 0.56)
+    local lw = cw - lx
+    local rr = math.max(S(14), math.floor(ch * 0.13))
+    local ry = math.floor(ch * 0.79)
+    local prog = v.total > 0 and math.min(1, v.g / v.total) or 0
+    local keys = Touch.keys()
+    return CD.Paint:new{ w = inner, h = h,
+        paint = function(bb, x0, y)
+            local x = x0 - margin
+            local limit = x + full
+            -- the cassette
+            local kx, ky = x + cx0, y + cy0
+            bb:paintRoundedRect(kx, ky, cw, ch, BLACK, S(14))
+            bb:paintRoundedRect(kx + S(3), ky + S(3), cw - S(6), ch - S(6), Blitbuffer.gray(0.85), S(12))
+            bb:paintRect(kx + lx, ky + ly, lw, lh, BLACK)
+            local vis = math.min(lw - S(4), limit - (kx + lx + S(2)))
+            local img = self:coverAt(book.dir, lw - S(4), lh - S(4))
+            if img and vis > 0 then
+                bb:blitFrom(img.bb, kx + lx + S(2), ky + ly + S(2), img.x, img.y, vis, lh - S(4))
+            elseif vis > 0 then
+                bb:paintRect(kx + lx + S(2), ky + ly + S(2), vis, lh - S(4), Blitbuffer.gray(0.3))
+                local tb = TextBoxWidget:new{ text = book.title or "", face = serif(18), width = math.max(S(60), limit - (kx + lx) - S(24)),
+                    bgcolor = Blitbuffer.gray(0.3) }
+                tb:paintTo(bb, kx + lx + S(12), ky + ly + S(10))
+                tb:free()
+            end
+            -- the reels: the tape goes from the left one to the right one through the book
+            local extra = math.floor(rr * 0.55)
+            local function reel(rx, tape)
+                bb:paintCircle(rx, ky + ry, rr + tape, Blitbuffer.gray(0.45))
+                bb:paintCircle(rx, ky + ry, rr, WHITE)
+                bb:paintCircle(rx, ky + ry, rr, BLACK, math.max(2, S(2)))
+                bb:paintCircle(rx, ky + ry, math.max(3, math.floor(rr * 0.3)), BLACK, math.max(2, S(3)))
+            end
+            local r1x, r2x = kx + math.floor(cw * 0.26), kx + math.floor(cw * 0.72)
+            bb:paintRect(r1x, ky + ry - S(4), r2x - r1x, S(8), Blitbuffer.gray(0.45))
+            reel(r1x, math.floor(extra * (1 - prog)))
+            reel(r2x, math.floor(extra * prog))
+            -- the book
+            local tb = TextBoxWidget:new{ text = book.title or "?", face = serif(24), width = text_w, height_adjust = true,
+                height = S(100), height_overflow_show_ellipsis = true }
+            tb:paintTo(bb, x + margin, y)
+            local ty = y + tb:getSize().h + S(4)
+            tb:free()
+            if book.author and book.author ~= "" then ty = ty + select(2, draw(bb, book.author, face(16, true), x + margin, ty, text_w, nil, true)) end
+            if book.narrator and book.narrator ~= "" then
+                ty = ty + select(2, draw(bb, T(_("read by %1"), book.narrator), face(13), x + margin, ty, text_w, GREY))
+            end
+            if v.ch then
+                local name = v.ch.title and v.ch.title ~= "" and v.ch.title or T(_("Chapter %1"), v.ch_idx)
+                local cb = TextBoxWidget:new{ text = name, face = serif(17), width = text_w, height_adjust = true, height = S(52),
+                    height_overflow_show_ellipsis = true }
+                cb:paintTo(bb, x + margin, ty + S(6))
+                ty = ty + S(6) + cb:getSize().h
+                cb:free()
+            end
+            if v.total > 0 then
+                local left = T(_("%1 left · %2%"), Audiobook.runtime(math.max(0, v.total - v.g)), math.floor(prog * 100))
+                local lw2, lh2 = draw(bb, left, mono(11), x + margin + S(6), ty + S(9), text_w - S(12), nil)
+                bb:paintBorder(x + margin, ty + S(6), lw2 + S(12), lh2 + S(6), math.max(1, S(1)), GREY, S(4))
+            end
+            -- the wheel
+            if wheel then
+                local wx, wcy = x, y + wy
+                bb:paintCircle(wx, wcy, wr, BLACK, math.max(2, S(2)))
+                for a = -75, 75, 15 do
+                    local rad = math.rad(a)
+                    bb:paintCircle(wx + math.floor(math.cos(rad) * (wr + S(12))), wcy + math.floor(math.sin(rad) * (wr + S(12))), math.max(2, S(3)), Blitbuffer.gray(0.6))
+                end
+                bb:paintRect(wx, wcy, wr - S(4), math.max(1, S(1)), Blitbuffer.gray(0.6))
+                draw(bb, keys and _("X −30") or _("−30 s"), face(12, true), wx + S(6), wcy - S(26), wr - S(8), nil, true)
+                draw(bb, keys and _("V +30") or _("+30 s"), face(12, true), wx + S(6), wcy + S(8), wr - S(8), nil, true)
+            end
+        end,
+        tap = function(tx, ty)
+            local ax = tx + margin -- (from the screen's left edge)
+            if wheel and ax <= wr + S(20) and math.abs(ty - wy) <= wr + S(8) then
+                self:queueSkip(ty < wy and -Audiobook.SKIP_MS or Audiobook.SKIP_MS)
+                return true
+            end
+            if ax >= cx0 and ty >= cy0 and ty <= cy0 + ch then self:onToggle() return true end
+            return false
+        end }
+end
+
+function Screen:nowBody(inner, avail, v, margin)
+    local SZ = Screen.SIZE
+    local p = self.player
+    local body = VerticalGroup:new{ align = "left" }
+    local function add(w) if w then body[#body + 1] = w end end
+    local function gap(px) add(VerticalSpan:new{ width = S(px) }) end
+    local about_w = S(Touch.keys() and 190 or 170)
+    local where = (#v.chapters > 1 and T(_("Chapter %1 of %2"), v.ch_idx, #v.chapters) .. "  ·  " or "") .. T(_("volume %1"), Engine.volume())
+    add(HorizontalGroup:new{ align = "center",
+        LeftContainer:new{ dimen = Geom:new{ w = inner - about_w, h = S(SZ.key) }, text(where, 14, false, inner - about_w - S(8), GREY) },
+        self:key{ w = about_w, label = _("About this book"), letter = "D", font_size = 14, callback = function() self:onDescription() end } })
+    gap(8)
+    -- under the art: the keys, the strips, the transport
+    local modes = self:keyRow(inner, {
+        { label = _("Chapters"), letter = "Q", font_size = 14, at = { 2, 1 }, callback = function() self:onChapters() end },
+        { label = v.sleep_label, letter = "W", font_size = 13, at = { 2, 2 }, down = p.sleep_at ~= nil or p.sleep_end_of_chapter ~= nil,
+            callback = function() self:onSleep() end },
+        { label = _("Go to"), letter = "R", font_size = 14, at = { 2, 3 }, callback = function() self:onGoTo() end },
+        { label = _("Stop"), letter = "E", font_size = 14, icon = "stop", at = { 2, 4 }, callback = function() self:onStopClose() end },
+    })
+    local spot = Spot:new{ self:liveStrip(v) }
+    self.live = { key = v.key, left = v.left, right = v.right, spot = spot, make = function(nv) return self:liveStrip(nv) end }
+    local th, kg = S(SZ.transport), S(10)
+    local vol_w = S(Touch.keys() and 72 or 56)
+    local side_w = math.floor((inner - 2 * vol_w - 4 * kg) * 0.29)
+    local mid_w = inner - 2 * vol_w - 4 * kg - 2 * side_w
+    local transport = HorizontalGroup:new{ align = "center",
+        self:key{ w = vol_w, h = th, label = "\u{2212}", letter = "A", font_size = 22, at = { 1, 1 }, callback = function() self:onVolDown() end },
+        HorizontalSpan:new{ width = kg },
+        self:key{ w = side_w, h = th, icon = "prev", letter = "Z", at = { 1, 2 }, callback = function() self:onPrevChapter() end },
+        HorizontalSpan:new{ width = kg },
+        self:key{ w = mid_w, h = th, icon = p.playing and "pause" or "play", label = p.playing and _("Pause") or _("Play"), letter = "C",
+            dark = true, font_size = 18, at = { 1, 3 }, callback = function() self:onToggle() end },
+        HorizontalSpan:new{ width = kg },
+        self:key{ w = side_w, h = th, icon = "next", letter = "B", at = { 1, 4 }, callback = function() self:onNextChapter() end },
+        HorizontalSpan:new{ width = kg },
+        self:key{ w = vol_w, h = th, label = "+", letter = "S", font_size = 22, at = { 1, 5 }, callback = function() self:onVolUp() end },
+    }
+    local h = hint(fiveWay() and _("5-way: choose a key  ·  Press: use it  ·  X V 30 s  ·  Back: close (keeps playing)")
+        or _("◀ ▶ 30 s  ·  ▲ ▼ chapter  ·  Press: play / pause  ·  Back: close (keeps playing)"), inner)
+    local under = S(8) + modes:getSize().h + S(4) + spot:getSize().h + S(6) + th + (h and (S(6) + h:getSize().h) or 0) + S(10)
+    local room = avail - body:getSize().h - under
+    body:resetLayout()
+    add(self:art(inner, math.max(S(140), room), v, margin))
+    gap(8)
+    add(modes)
+    gap(4)
+    add(spot)
+    gap(6)
+    add(transport)
+    if h then gap(6); add(h) end
+    return body
+end
+
+---------------------------------------------------------------- Chapters
+
+--- How long chapter `i` is.
+function Screen:chapterLen(i, v)
+    local c, nxt = v.chapters[i], v.chapters[i + 1]
+    return math.max(0, (nxt and nxt.startTimeMs or v.total) - (c and c.startTimeMs or 0))
+end
+
+function Screen:chaptersBody(inner, avail, v)
+    local SZ = Screen.SIZE
+    local p = self.player
+    local body = VerticalGroup:new{ align = "left" }
+    local function add(w) if w then body[#body + 1] = w end end
+    local function gap(px) add(VerticalSpan:new{ width = S(px) }) end
+    local n = #v.chapters
+    add(self:heading(inner, _("Chapters"), VerticalGroup:new{ align = "right",
+        text(n > 0 and T(_("%1 of %2"), v.ch_idx, n) or "", 16, false, S(200), nil, serif(16)),
+        text(p.book.title or "", 12, false, math.floor(inner * 0.5), GREY) }))
+    gap(8)
+    local mini = Spot:new{ self:miniBar(inner, v) }
+    self.live = { key = v.key, left = v.left, right = v.right, spot = mini, make = function(nv) return self:miniBar(inner, nv) end }
+    local h = hint(_("▲ ▼ choose  ·  Press plays from there  ·  ◀ ▶ pages  ·  Back: Listening"), inner)
+    local foot = mini:getSize().h + S(8) + (h and (h:getSize().h + S(6)) or 0)
+    local rh = S(SZ.row)
+    local rows = math.max(2, math.floor((avail - body:getSize().h - foot - S(SZ.key) - S(10) - S(8)) / rh))
+    body:resetLayout()
+    self.rows = rows
+    local first, page, pages = CD.pageOf(self.ch_sel or v.ch_idx, rows, n)
+    local rule = math.max(1, S(1))
+    local list = VerticalGroup:new{ align = "left" }
+    for i = first, math.min(n, first + rows - 1) do
+        local c = v.chapters[i]
+        local cur = i == v.ch_idx
+        local sel = fiveWay() and self.ch_sel == i and not cur
+        local heard = i < v.ch_idx
+        local right = cur and (Audiobook.fmt(v.ch_pos) .. " / " .. Audiobook.fmt(v.ch_len)) or (heard and _("heard") or Audiobook.fmt(self:chapterLen(i, v)))
+        local rt = text(right, 13, false, math.floor(inner * 0.4), cur and WHITE or GREY, mono(13))
+        local num = text(i .. ".", 15, false, S(40), cur and WHITE or GREY, serif(15))
+        local b = sel and S(3) or 0
+        local name = text(c.title and c.title ~= "" and c.title or T(_("Chapter %1"), i), 16, cur,
+            inner - S(20) - S(44) - rt:getSize().w - S(12) - 2 * b, cur and WHITE or (heard and GREY or nil))
+        local line = CD.Tap:new{ w = inner, h = rh, callback = function() self:playChapter(i) end }
+        line[1] = VerticalGroup:new{ align = "left",
+            FrameContainer:new{ width = inner, height = rh - rule, padding = 0, padding_left = S(10) - b, bordersize = b, color = BLACK,
+                radius = (cur or sel) and S(8) or 0, background = cur and BLACK or WHITE,
+                LeftContainer:new{ dimen = Geom:new{ w = inner - S(10), h = rh - rule - 2 * b },
+                    HorizontalGroup:new{ align = "center",
+                        LeftContainer:new{ dimen = Geom:new{ w = S(44), h = rh - rule - 2 * b }, num },
+                        name,
+                        HorizontalSpan:new{ width = math.max(S(6), inner - S(20) - S(44) - name:getSize().w - rt:getSize().w - 2 * b) },
+                        rt } } },
+            require("ui/widget/linewidget"):new{ dimen = Geom:new{ w = inner, h = rule }, background = Blitbuffer.gray(0.4) },
+        }
+        list[#list + 1] = line
+    end
+    if n == 0 then
+        list[1] = CenterContainer:new{ dimen = Geom:new{ w = inner, h = S(80) }, text(_("This audiobook has no chapters."), 18, false, inner, nil, serif(18)) }
+    end
+    add(list)
+    gap(10)
+    if n > 0 then
+        local kw = S(72)
+        add(HorizontalGroup:new{ align = "center",
+            self:key{ w = kw, icon = "left", callback = function() self:chapterPage(-1) end },
+            CenterContainer:new{ dimen = Geom:new{ w = inner - 2 * kw, h = S(SZ.key) },
+                text(pages > 1 and T(_("chapters %1–%2 of %3 · page %4 of %5"), first, math.min(n, first + rows - 1), n, page, pages) or T(_("%1 in all"), n),
+                    14, false, inner - 2 * kw - S(8), GREY) },
+            self:key{ w = kw, icon = "play", callback = function() self:chapterPage(1) end },
+        })
+    end
+    local left = avail - body:getSize().h - foot
+    body:resetLayout()
+    if left > 0 then add(VerticalSpan:new{ width = left }) end
+    if h then add(h); gap(6) end
+    add(mini); gap(8)
+    return body
+end
+
+--- Play from the start of chapter `i` (the one playing: play / pause).
+function Screen:playChapter(i)
+    local p = self.player
+    local c = (p.book.chapters or {})[i]
+    if not c then return true end
+    if i == Audiobook.chapterAt(p.book, p:globalPos()) then
+        p:toggle()
+    else
+        p:seekTo(c.startTimeMs or 0)
+        if not p.playing then p:play() end
+    end
+    self.ch_sel = nil
+    self:refresh()
+    return true
+end
+
+--- A page of chapters back or on.
+function Screen:chapterPage(dir)
+    screenWidgets()
+    local n = #(self.player.book.chapters or {})
+    local rows = self.rows or 6
+    local cur = Audiobook.chapterAt(self.player.book, self.player:globalPos())
+    local first = CD.pageOf(self.ch_sel or cur, rows, n)
+    self.ch_sel = math.max(1, math.min(n, first + dir * rows))
+    self:refresh()
+    return true
+end
+
+---------------------------------------------------------------- Timer
+
+--- The minutes the sleep timer has left (0: off or at the chapter's end).
+function Screen:timerMinutes()
+    local p = self.player
+    return p.sleep_at and math.max(1, math.ceil((p.sleep_at - os.time()) / 60)) or 0
+end
+
+--- The timer's dial: off to an hour, a mark every 5 minutes, the minutes left under the needle.
+function Screen:timerDial(inner, h, minutes)
+    local span = 44 -- (minutes across the dial)
+    return CD.Paint:new{ w = inner, h = h, paint = function(bb, x, y)
+        local R = math.floor(inner * 1.3)
+        local top = y + S(34)
+        local function arcY(px)
+            local dx = px - inner / 2
+            return top + math.floor(R - math.sqrt(math.max(0, R * R - dx * dx)) + 0.5)
+        end
+        for px = 0, inner - 1 do bb:paintRect(x + px, arcY(px), 1, math.max(2, S(2)), BLACK) end
+        for m = 0, Screen.TIMER_MAX, Screen.TIMER_STEP do
+            local px = CD.dialX(m, minutes, inner, span)
+            if px >= S(8) and px <= inner - S(8) then
+                local big = m % 15 == 0
+                local ay = arcY(px)
+                bb:paintRect(x + px, ay, math.max(1, S(big and 2 or 1)), S(big and 20 or 10), big and BLACK or Blitbuffer.gray(0.6))
+                if big and math.abs(px - inner / 2) > S(18) then
+                    local tw = TextWidget:new{ text = m == 0 and _("off") or tostring(m), face = face(13, true), bold = true }
+                    local ts = tw:getSize()
+                    tw:paintTo(bb, x + px - math.floor(ts.w / 2), ay - ts.h - S(3))
+                    tw:free()
+                end
             end
         end
-        return rowg
+        local nx = x + math.floor(inner / 2)
+        bb:paintRect(nx - math.floor(S(4) / 2), y + S(6), S(4), top - y + S(34), BLACK)
+        bb:paintCircle(nx, y + S(6), math.max(4, S(5)), BLACK)
+    end }
+end
+
+function Screen:timerBody(inner, avail, v)
+    local SZ = Screen.SIZE
+    local p = self.player
+    local body = VerticalGroup:new{ align = "left" }
+    local function add(w) if w then body[#body + 1] = w end end
+    local function gap(px) add(VerticalSpan:new{ width = S(px) }) end
+    local function mid(w, h) return CenterContainer:new{ dimen = Geom:new{ w = inner, h = h or w:getSize().h }, w } end
+    local minutes = self:timerMinutes()
+    local chapter = p.sleep_end_of_chapter ~= nil
+    local set = minutes > 0 or chapter
+    add(self:heading(inner, _("Sleep timer"), text(set and _("● SET") or _("○ OFF"), 12, set, S(90), nil, mono(12))))
+    gap(14)
+    local head, big, sub
+    if chapter then
+        head, big = _("S T O P S   A T   T H E   E N D   O F"), T(_("ch. %1"), v.ch_idx)
+        sub = T(_("this chapter · in %1"), Audiobook.runtime(math.max(60000, v.ch_len - v.ch_pos)))
+    elseif minutes > 0 then
+        head, big = _("S T O P S   I N"), tostring(minutes)
+        sub = T(minutes == 1 and _("minute · at %1") or _("minutes · at %1"), os.date("%H:%M", p.sleep_at))
+    else
+        head, big, sub = _("O F F"), "\u{2013}", _("the book plays until you stop it")
     end
-    local kh = Device.screen:scaleBySize(50)
+    add(mid(text(head, 18, true, inner, nil, mono(18))))
+    add(mid(text(big, 64, false, inner), S(96)))
+    add(mid(text(sub, 12, false, inner, GREY, mono(12))))
+    gap(6)
+    local mini = Spot:new{ self:miniBar(inner, v) }
+    self.live = { key = v.key, left = v.left, right = v.right, spot = mini, make = function(nv) return self:miniBar(inner, nv) end }
+    local h = hint(_("◀ ▶ 5 minutes less or more  ·  ▲ ▼ end of this chapter  ·  Press: off, or 30 minutes"), inner)
+    local foot = mini:getSize().h + S(8) + (h and (h:getSize().h + S(6)) or 0)
+    local note = text(_("The book pauses when the time is up, and your place is kept."), 13, false, inner, GREY)
+    local keys_h = S(SZ.key) + S(10) + note:getSize().h + S(8)
+    local dial_h = math.max(S(90), math.min(math.max(S(190), math.floor(avail * 0.3)), avail - body:getSize().h - foot - keys_h - S(8)))
+    body:resetLayout()
+    add(self:timerDial(inner, dial_h, minutes))
+    gap(10)
+    local kw = S(72)
+    local half = math.floor((inner - 2 * kw - 3 * S(10)) / 2)
+    add(HorizontalGroup:new{ align = "center",
+        self:key{ w = kw, icon = "left", callback = function() self:timerStep(-Screen.TIMER_STEP) end },
+        HorizontalSpan:new{ width = S(10) },
+        self:key{ w = half, label = _("End of this chapter"), font_size = 13, down = chapter, callback = function() self:timerChapter() end },
+        HorizontalSpan:new{ width = S(10) },
+        self:key{ w = inner - 2 * kw - 3 * S(10) - half, label = _("Turn it off"), font_size = 14, dark = set, callback = function() self:timerOff() end },
+        HorizontalSpan:new{ width = S(10) },
+        self:key{ w = kw, icon = "play", callback = function() self:timerStep(Screen.TIMER_STEP) end },
+    })
+    gap(8)
+    add(mid(note))
+    local left = avail - body:getSize().h - foot
+    body:resetLayout()
+    if left > 0 then add(VerticalSpan:new{ width = left }) end
+    if h then add(h); gap(6) end
+    add(mini); gap(8)
+    return body
+end
+
+--- ‹ ›: 5 minutes less or more on the timer (down to off, up to an hour).
+function Screen:timerStep(d)
+    local p = self.player
+    local m = Screen.timerNext(self:timerMinutes(), d)
+    if m <= 0 then p:cancelSleep() else p:setSleep(m) end
+    Log.info("audiobook: sleep timer", m > 0 and ("set, " .. m .. " min") or "off")
+    self:refresh()
+    return true
+end
+function Screen:timerChapter()
+    self.player:setSleep("chapter")
+    self:refresh()
+    return true
+end
+function Screen:timerOff()
+    self.player:cancelSleep()
+    self:refresh()
+    return true
+end
+
+---------------------------------------------------------------- Shelf
+
+--- The audiobooks on this Kindle in the order chosen ("recent": the last listened to first; "title"),
+--- kept until the page changes: { book, pos, total, updated }.
+function Screen:shelfList()
+    if not self.shelf then
+        local plugin = self.player.plugin
+        local list = Audiobook.downloaded(plugin)
+        for _i, e in ipairs(list) do
+            e.total = Audiobook.total(e.book)
+            e.pos = tonumber(e.pos) or 0
+        end
+        -- (the one playing: where it is now)
+        for _i, e in ipairs(list) do
+            if tostring(e.book.id) == tostring(self.player.book.id) then e.pos = self.player:globalPos() end
+        end
+        if plugin.store.audiobook_sort == "title" then
+            table.sort(list, function(a, b) return tostring(a.book.title or ""):lower() < tostring(b.book.title or ""):lower() end)
+        end
+        self.shelf = list
+        if not self.shelf_at then
+            self.shelf_at = 1
+            for i, e in ipairs(list) do if tostring(e.book.id) == tostring(self.player.book.id) then self.shelf_at = i end end
+        end
+    end
+    self.shelf_at = math.max(1, math.min(math.max(1, #self.shelf), self.shelf_at or 1))
+    return self.shelf
+end
+
+--- The stack: the covers after the one at the front as strips behind it, then the front cover with
+--- how far through it you are along its foot. A tap opens it.
+function Screen:stack(inner, side, list, at)
+    local strip, n_strips = S(18), math.min(3, math.max(0, #list - 1))
+    local b = math.max(2, S(2))
+    local e = list[at]
+    return CD.Paint:new{ w = inner, h = n_strips * strip + side,
+        paint = function(bb, x, y)
+            for i = n_strips, 1, -1 do
+                local sw = side - i * S(26)
+                local sx = x + math.floor((inner - sw) / 2)
+                local sy = y + (n_strips - i) * strip
+                local behind = list[CD.around(at, i, #list)]
+                bb:paintRect(sx, sy, sw, strip + b, BLACK)
+                local img = behind and self:coverAt(behind.book.dir, side - 2 * b, side - 2 * b)
+                if img then
+                    bb:blitFrom(img.bb, sx + b, sy + b, img.x + math.floor((side - sw) / 2), img.y, sw - 2 * b, strip)
+                else
+                    bb:paintRect(sx + b, sy + b, sw - 2 * b, strip, Blitbuffer.gray(0.2 + 0.18 * i))
+                end
+            end
+            local fx, fy = x + math.floor((inner - side) / 2), y + n_strips * strip
+            bb:paintRect(fx, fy, side, side, BLACK)
+            local img = e and self:coverAt(e.book.dir, side - 2 * b, side - 2 * b)
+            if img then
+                bb:blitFrom(img.bb, fx + b, fy + b, img.x, img.y, side - 2 * b, side - 2 * b)
+            else
+                bb:paintRect(fx + b, fy + b, side - 2 * b, side - 2 * b, Blitbuffer.gray(0.25))
+                local tb = TextBoxWidget:new{ text = e and (e.book.title or "?") or "", face = serif(22), width = side - S(40),
+                    alignment = "center", bgcolor = Blitbuffer.gray(0.25) }
+                tb:paintTo(bb, fx + S(20), fy + math.floor((side - tb:getSize().h) / 2))
+                tb:free()
+            end
+            -- how far through it
+            local frac = e and e.total > 0 and math.min(1, e.pos / e.total) or 0
+            local ph = S(10)
+            bb:paintRect(fx, fy + side - ph - b, side, ph + b, BLACK)
+            bb:paintRect(fx + b, fy + side - ph, side - 2 * b, ph - b, WHITE)
+            bb:paintRect(fx + b, fy + side - ph, math.floor((side - 2 * b) * frac), ph - b, BLACK)
+        end,
+        tap = function() self:openShelf() end }
+end
+
+function Screen:shelfBody(inner, avail, v)
+    local SZ = Screen.SIZE
+    local plugin = self.player.plugin
+    local list = self:shelfList()
+    local body = VerticalGroup:new{ align = "left" }
+    local function add(w) if w then body[#body + 1] = w end end
+    local function gap(px) add(VerticalSpan:new{ width = S(px) }) end
+    local counts = Screen.shelfCounts(list)
+    local function count(n, label)
+        return VerticalGroup:new{ align = "center", text(tostring(n), 18, false, S(80), nil, serif(18)), text(label, 11, false, S(80), GREY) }
+    end
+    add(self:heading(inner, _("Shelf"), HorizontalGroup:new{ align = "bottom",
+        count(counts.books, _("books")), HorizontalSpan:new{ width = S(14) },
+        count(counts.started, _("started")), HorizontalSpan:new{ width = S(14) },
+        count(T(_("%1 h"), counts.hours), _("to hear")) }))
+    gap(8)
+    local by_title = plugin.store.audiobook_sort == "title"
+    add(self:keyRow(inner, {
+        { label = _("Continue"), font_size = 14, callback = function() self:shelfContinue() end },
+        { label = by_title and _("By title") or _("Recent first"), font_size = 14, callback = function() self:shelfSort() end },
+        { label = _("Browse"), font_size = 14, callback = function() self:shelfBrowse() end },
+    }))
+    gap(10)
+    local mini = Spot:new{ self:miniBar(inner, v) }
+    self.live = { key = v.key, left = v.left, right = v.right, spot = mini, make = function(nv) return self:miniBar(inner, nv) end }
+    local h = hint(_("◀ ▶ through the shelf  ·  Press: listen  ·  ▲ the order  ·  ▼ Browse"), inner)
+    local foot = mini:getSize().h + S(8) + (h and (h:getSize().h + S(6)) or 0)
+    local e = list[self.shelf_at]
+    if e then
+        local cap_h, strips = S(50), math.min(3, #list - 1) * S(18)
+        local room = avail - body:getSize().h - foot - cap_h - S(SZ.key) - S(8) - S(10) - S(8)
+        body:resetLayout()
+        local side = CD.stackSide(inner, room, S(120), strips)
+        add(self:stack(inner, side, list, self.shelf_at))
+        gap(8)
+        local sub = {}
+        sub[#sub + 1] = e.book.author
+        local chs = e.book.chapters or {}
+        if #chs > 1 then sub[#sub + 1] = T(_("chapter %1 of %2"), (Audiobook.chapterAt(e.book, e.pos)), #chs) end
+        if e.total > 0 then sub[#sub + 1] = T(_("%1 left"), Audiobook.runtime(math.max(0, e.total - e.pos))) end
+        add(CenterContainer:new{ dimen = Geom:new{ w = inner, h = cap_h }, VerticalGroup:new{ align = "center",
+            text(e.book.title or "?", 18, true, inner), text(table.concat(sub, " · "), 14, false, inner, GREY) } })
+        gap(8)
+        local kw = S(72)
+        local mid = inner - 2 * kw - S(84) - 3 * S(10)
+        local is_cur = tostring(e.book.id) == tostring(self.player.book.id)
+        add(HorizontalGroup:new{ align = "center",
+            self:key{ w = kw, icon = "left", callback = function() self:stepShelf(-1) end },
+            HorizontalSpan:new{ width = S(10) },
+            self:key{ w = mid, icon = "play", dark = true,
+                label = is_cur and _("Listening") or (e.pos > 0 and T(_("Resume at %1"), Audiobook.fmt(e.pos)) or _("Listen")),
+                callback = function() self:openShelf() end },
+            HorizontalSpan:new{ width = S(10) },
+            CenterContainer:new{ dimen = Geom:new{ w = S(84), h = S(SZ.key) }, text(T(_("%1 of %2"), self.shelf_at, #list), 14, false, S(84), GREY) },
+            HorizontalSpan:new{ width = S(10) },
+            self:key{ w = kw, icon = "play", callback = function() self:stepShelf(1) end },
+        })
+    end
+    local left = avail - body:getSize().h - foot
+    body:resetLayout()
+    if left > 0 then add(VerticalSpan:new{ width = left }) end
+    if h then add(h); gap(6) end
+    add(mini); gap(8)
+    return body
+end
+
+function Screen:stepShelf(dir)
+    screenWidgets()
+    self.shelf_at = CD.around(self.shelf_at or 1, dir, #self:shelfList())
+    self:refresh()
+    return true
+end
+
+--- Continue: the book last listened to, to the front.
+function Screen:shelfContinue()
+    local list = self:shelfList()
+    local best
+    for i, e in ipairs(list) do if not best or (e.updated or 0) > (list[best].updated or 0) then best = i end end
+    self.shelf_at = best or 1
+    self:refresh()
+    return true
+end
+
+--- The order: the last listened to first, or by title (the book at the front stays there).
+function Screen:shelfSort()
+    local store = self.player.plugin.store
+    local front = self:shelfList()[self.shelf_at]
+    store.audiobook_sort = store.audiobook_sort ~= "title" and "title" or nil
+    pcall(self.player.plugin.save, self.player.plugin)
+    self.shelf = nil
+    for i, e in ipairs(self:shelfList()) do if front and tostring(e.book.id) == tostring(front.book.id) then self.shelf_at = i end end
+    self:refresh()
+    return true
+end
+
+--- Listen to the book at the front: this one (Listening, playing), or another (this player closes, that one opens).
+function Screen:openShelf()
+    local e = self:shelfList()[self.shelf_at or 1]
+    if not e then return true end
+    local p = self.player
+    if tostring(e.book.id) == tostring(p.book.id) then
+        if not p.playing then p:toggle() end
+        return self:setMode("now")
+    end
+    local plugin = p.plugin
+    pcall(p.save, p)
+    pcall(p.push, p)
+    UIManager:close(self)
+    Log.info("audiobook: another book chosen from the shelf")
+    Audiobook.open(plugin, e.book)
+    return true
+end
+
+--- Browse: the Catalog's Audiobooks page (the player closes; the book keeps playing).
+function Screen:shelfBrowse()
+    local plugin = self.player.plugin
+    self:closeKeep()
+    pcall(function() plugin:onShowGzAudiobooks() end)
+    return true
+end
+
+---------------------------------------------------------------- the whole screen
+
+function Screen:build()
+    local sw, sh = self.dimen.w, self.dimen.h
+    local margin = S(Screen.SIZE.margin)
+    local v = self:liveView()
+    local inner = v.inner
     self.actions = {}
     self.key_widgets = {} -- (the 5-way's ring moves from one to another: onFocusMove)
-    -- (letters: the keyboard's bottom row, Z to B, as the keys are laid out)
-    add(keys({
-        { "", "Z", function() self:onPrevChapter() end, icon = "prev", row = 1 },
-        { "30 s", "X", function() self:onBack30() end, false, 14, icon = "rew", row = 1 },
-        { "", "C", function() self:onToggle() end, p.playing, icon = p.playing and "pause" or "play", row = 1 },
-        { "30 s", "V", function() self:onFwd30() end, false, 14, icon = "ffwd", after = true, row = 1 },
-        { "", "B", function() self:onNextChapter() end, icon = "next", row = 1 },
-    }, kh))
-    gap(10)
-    local sleep_label = v.sleep_label
-    add(keys({
-        { _("Chapters"), "Q", function() self:onChapters() end, row = 2 },
-        { sleep_label, "W", function() self:onSleep() end, p.sleep_at ~= nil or p.sleep_end_of_chapter, row = 2 },
-        { _("Stop"), "E", function() self:onStopClose() end, icon = "stop", row = 2 },
-        { _("Go to"), "R", function() self:onGoTo() end, row = 2 },
-    }, kh))
-    self.actions[3] = { function() self:onVolDown() end, function() self:onVolUp() end }
-    gap(10)
-    local dial = Skeuo.Dial:new{ w = inner, h = Device.screen:scaleBySize(56), value = Engine.volume(), max = Engine.volumeMax(),
-        value_text = T("%1 / %2", Engine.volume(), Engine.volumeMax()), label = _("volume"),
-        letters = Touch.keys() and { "A", "S" } or nil,
-        focused = self.focus and self.focus[1] == 3 and (self.focus[2] == 1 and "minus" or "plus") or nil,
-        minus = function() self:onVolDown() end, plus = function() self:onVolUp() end }
-    add(dial)
-    self.key_widgets[3] = { dial, dial }
-    gap(12)
-    if Touch.on() then
-        add(Touch.chips(inner, {
-            { _("About this book"), function() self:onDescription() end },
-            { _("Close (keeps playing)"), function() self:onClose() end },
-        }, self))
-    else
-        add(TextBoxWidget:new{ text = fiveWay() and _("5-way: choose a key   Press: use it   (or its letter)\nD: about this book   Back: close (keeps playing)")
-            or _("◀ ▶ 30 s   ▲ ▼ chapter   Press: play / pause\nD: about this book   Back: close (keeps playing)"),
-            face = face(14), width = inner, alignment = "center", fgcolor = Blitbuffer.COLOR_DARK_GRAY })
-    end
-    self.content = group
+    self.live = nil
+    local top = S(14)
+    local tabs = self:tabBar(sw)
+    local avail = sh - top - tabs:getSize().h
+    local body
+    if self.mode == "chapters" then body = self:chaptersBody(inner, avail, v)
+    elseif self.mode == "timer" then body = self:timerBody(inner, avail, v)
+    elseif self.mode == "shelf" then body = self:shelfBody(inner, avail, v)
+    else body = self:nowBody(inner, avail, v, margin) end
+    self.content = body
+    -- (the pages' names stay at the foot whatever the page holds)
+    local spare = math.max(0, avail - body:getSize().h)
     self[1] = FrameContainer:new{
-        background = Blitbuffer.COLOR_WHITE, bordersize = 0, padding = 0, width = sw, height = sh,
-        CenterContainer:new{ dimen = Geom:new{ w = sw, h = sh }, group },
+        background = WHITE, bordersize = 0, padding = 0, width = sw, height = sh,
+        VerticalGroup:new{ align = "left",
+            VerticalSpan:new{ width = top },
+            FrameContainer:new{ bordersize = 0, padding = 0, padding_left = margin, background = WHITE, body },
+            VerticalSpan:new{ width = spare },
+            tabs,
+        },
     }
 end
 
@@ -1273,21 +1960,21 @@ function Screen:refreshTime()
     local region = spot and spot.dimen
     if not (region and region.x and live.key == v.key) then
         -- (the chapter, the sleep timer's minutes, the reels…: the whole screen, as before)
-        self:build(); UIManager:setDirty(self, "fast")
+        self:build(); UIManager:setDirty(self, require("gzreader_touch").liveRefresh())
         return
     end
     if v.left == live.left and v.right == live.right then return end -- (nothing shown moved)
-    -- only the times and the book's strip, drawn again where they are (the
-    -- whole screen was built and refreshed every 30 s)
-    local strip = self:liveStrip(v)
+    -- only the times and the strips (or the strip of what plays, on the other
+    -- pages), drawn again where they are
+    local strip = live.make and live.make(v) or self:liveStrip(v)
     local was, now_size = spot[1]:getSize(), strip:getSize()
     if was.w ~= now_size.w or was.h ~= now_size.h then
-        self:build(); UIManager:setDirty(self, "fast")
+        self:build(); UIManager:setDirty(self, require("gzreader_touch").liveRefresh())
         return
     end
     spot[1] = strip
     live.left, live.right = v.left, v.right
-    UIManager:setDirty(self, "fast", region)
+    UIManager:setDirty(self, require("gzreader_touch").liveRefresh(), region)
     if not live.logged then
         live.logged = true
         Log.info("audiobook: the time redrawn on its own,", region.w, "x", region.h, "px (not the whole screen)")
@@ -1296,10 +1983,42 @@ end
 
 function Screen:onToggle() self.player:toggle(); self:refresh(); return true end
 
---- The 5-way: to the next key that way (a quick redraw).
+--- An arrow on a page other than Listening: the chapter, the timer's minutes, the book on the shelf.
+function Screen:arrow(dir)
+    local back = dir == "Left" or dir == "Up"
+    if self.mode == "chapters" then
+        if dir == "Left" or dir == "Right" then return self:chapterPage(back and -1 or 1) end
+        local n = #(self.player.book.chapters or {})
+        local cur = Audiobook.chapterAt(self.player.book, self.player:globalPos())
+        self.ch_sel = math.max(1, math.min(n, (self.ch_sel or cur) + (back and -1 or 1)))
+        self:refresh()
+    elseif self.mode == "timer" then
+        -- (▲ ▼: at the end of this chapter, or not)
+        if dir == "Up" or dir == "Down" then
+            if self.player.sleep_end_of_chapter then return self:timerOff() end
+            return self:timerChapter()
+        end
+        return self:timerStep(back and -Screen.TIMER_STEP or Screen.TIMER_STEP)
+    elseif self.mode == "shelf" then
+        if dir == "Up" then return self:shelfSort() end
+        if dir == "Down" then return self:shelfBrowse() end
+        return self:stepShelf(back and -1 or 1)
+    end
+    return true
+end
+
+--- An arrow: on Listening the 5-way goes to the next key that way (a quick redraw), or without a
+--- 5-way of keys ◀ ▶ are 30 s and ▲ ▼ the chapters; on the other pages it chooses.
 function Screen:onFocusMove(_arg, key)
     local dir = type(key) == "table" and key.key or nil
-    if not (dir and self.focus) then return true end
+    if not dir then return true end
+    if self.mode and self.mode ~= "now" then return self:arrow(dir) end
+    if not self.focus then
+        if dir == "Left" then return self:onBack30() end
+        if dir == "Right" then return self:onFwd30() end
+        if dir == "Up" then return self:onPrevChapter() end
+        return self:onNextChapter()
+    end
     local nf = Screen.move(self.focus, dir)
     if nf[1] ~= self.focus[1] or nf[2] ~= self.focus[2] then
         local was = self.focus
@@ -1308,7 +2027,7 @@ function Screen:onFocusMove(_arg, key)
         -- redrew the whole screen at each press)
         if not (self:ringOn(was, false) and self:ringOn(nf, true)) then
             self:build()
-            UIManager:setDirty(self, "fast")
+            UIManager:setDirty(self, require("gzreader_touch").liveRefresh())
         end
     end
     return true
@@ -1321,21 +2040,27 @@ function Screen:ringOn(f, on)
     local w = row and row[f[2]]
     local d = w and w.dimen
     if not (d and d.x) then return false end
-    if f[1] == 3 then
-        -- the volume dial: the ring round its − or + (inside it)
-        w.focused = on and (f[2] == 1 and "minus" or "plus") or nil
-        UIManager:setDirty(self, "fast", d)
-    else
-        w.focused = on
-        -- (a key's ring is drawn just outside it)
-        local o = Device.screen:scaleBySize(4)
-        UIManager:setDirty(self, "fast", Geom:new{ x = d.x - o, y = d.y - o, w = d.w + 2 * o, h = d.h + 2 * o })
-    end
+    w.focused = on
+    -- (a key's ring is drawn just outside it)
+    local o = Device.screen:scaleBySize(4)
+    UIManager:setDirty(self, require("gzreader_touch").liveRefresh(), Geom:new{ x = d.x - o, y = d.y - o, w = d.w + 2 * o, h = d.h + 2 * o })
     return true
 end
 
---- Press: the key the 5-way is on.
+--- Press: on Listening the key the 5-way is on (play / pause without one); on Chapters the chapter
+--- chosen; on Timer off, or 30 minutes; on the Shelf the book at the front.
 function Screen:onFocusPress()
+    if self.mode == "chapters" then
+        return self:playChapter(self.ch_sel or Audiobook.chapterAt(self.player.book, self.player:globalPos()))
+    elseif self.mode == "timer" then
+        local p = self.player
+        if p.sleep_at or p.sleep_end_of_chapter then return self:timerOff() end
+        p:setSleep(30)
+        self:refresh()
+        return true
+    elseif self.mode == "shelf" then
+        return self:openShelf()
+    end
     local row = self.focus and self.actions and self.actions[self.focus[1]]
     local act = row and row[self.focus[2]]
     if act then act() else self:onToggle() end
@@ -1359,7 +2084,7 @@ function Screen:queueSkip(delta)
     UIManager:scheduleIn(Screen.SKIP_GATHER, self.skip_apply)
     -- (the time shown moves at once)
     self:build()
-    UIManager:setDirty(self, "fast")
+    UIManager:setDirty(self, require("gzreader_touch").liveRefresh())
     return true
 end
 function Screen:onBack30() return self:queueSkip(-Audiobook.SKIP_MS) end
@@ -1369,6 +2094,8 @@ function Screen:onNextChapterKey() return self:onNextChapter() end
 function Screen:onBack30Key() return self:onBack30() end
 function Screen:onFwd30Key() return self:onFwd30() end
 function Screen:onToggleKey() return self:onToggle() end
+function Screen:onTabShelf() return self:setMode("shelf") end
+function Screen:onTabNow() return self:setMode("now") end
 
 --- Go to a time: "1:23:45", "23:45", the same digits without colons
 --- ("12345", "2345"), or a percentage.
@@ -1410,7 +2137,7 @@ function Screen:onVolDown() Engine.setVolume(Engine.volume() - 1); self:refreshV
 --- After a volume change: a quick redraw (no flash).
 function Screen:refreshVolume()
     self:build()
-    UIManager:setDirty(self, "fast")
+    UIManager:setDirty(self, require("gzreader_touch").liveRefresh())
 end
 
 --- Close: back to where the player was opened from (Home…), fully redrawn.
@@ -1420,7 +2147,14 @@ local function closeScreen(self)
     return true
 end
 
+--- Back: Listening again from another page, then close.
 function Screen:onClose()
+    if self.mode and self.mode ~= "now" then return self:setMode("now") end
+    return self:closeKeep()
+end
+
+--- Close the player; the book keeps playing.
+function Screen:closeKeep()
     pcall(self.player.save, self.player) -- Home shows where you are
     pcall(self.player.push, self.player) -- and so does Grimmory
     return closeScreen(self)
@@ -1448,7 +2182,7 @@ function Screen:onCloseWidget()
     end
     self.closed = true
     if self.player.screen == self then self.player.screen = nil end
-    if self.cover_bb then self.cover_bb:free(); self.cover_bb = nil end
+    self:freeCovers()
 end
 
 --- A dialog with Q, W, E… keys, as in the book menus.
@@ -1460,26 +2194,8 @@ local function keyedDialog(title, rows)
     return dialog
 end
 
-function Screen:onSleep()
-    local p = self.player
-    local dialog
-    local function pick(v)
-        return function()
-            UIManager:close(dialog)
-            if v == "off" then p:cancelSleep() else p:setSleep(v) end
-            self:refresh()
-        end
-    end
-    dialog = keyedDialog(_("Sleep timer"), {
-        { { text = _("15 minutes"), align = "left", callback = pick(15) } },
-        { { text = _("30 minutes"), align = "left", callback = pick(30) } },
-        { { text = _("45 minutes"), align = "left", callback = pick(45) } },
-        { { text = _("60 minutes"), align = "left", callback = pick(60) } },
-        { { text = _("At the end of this chapter"), align = "left", callback = pick("chapter") } },
-        { { text = _("Off"), align = "left", callback = pick("off") } },
-    })
-    return true
-end
+--- The sleep timer: its page (W).
+function Screen:onSleep() return self:setMode("timer") end
 
 --- What the book is about (Grimmory's description), its narrator and length.
 function Screen:onDescription()
@@ -1491,10 +2207,10 @@ function Screen:onDescription()
     if total > 0 then facts[#facts + 1] = T(_("Length %1"), Audiobook.fmt(total)) end
     local n = #(book.chapters or {})
     if n > 1 then facts[#facts + 1] = T(_("%1 chapters"), n) end
-    local text = table.concat(facts, "\n")
-    text = text .. (text ~= "" and "\n\n" or "") .. (book.description
+    local about = table.concat(facts, "\n")
+    about = about .. (about ~= "" and "\n\n" or "") .. (book.description
         or _("Grimmory has no description of this book (or it hasn't been fetched yet: it is, the next time the player opens with Wi-Fi on)."))
-    UIManager:show(require("ui/widget/textviewer"):new{ title = book.title or _("Audiobook"), text = text })
+    UIManager:show(require("ui/widget/textviewer"):new{ title = book.title or _("Audiobook"), text = about })
     return true
 end
 
@@ -1506,46 +2222,13 @@ function Screen:onOptions()
         { { text = _("Chapters"), align = "left", callback = run(function() self:onChapters() end) } },
         { { text = _("Sleep timer"), align = "left", callback = run(function() self:onSleep() end) } },
         { { text = _("Stop and close"), align = "left", callback = run(function() self:onStopClose() end) } },
-        { { text = _("Close (keeps playing)"), align = "left", callback = run(function() self:onClose() end) } },
+        { { text = _("Close (keeps playing)"), align = "left", callback = run(function() self:closeKeep() end) } },
     })
     return true
 end
 
---- Chapter list: the current one marked, its start time and length.
-function Screen:onChapters()
-    local p = self.player
-    local chapters = p.book.chapters or {}
-    local items = {}
-    local cur = Audiobook.chapterAt(p.book, p:globalPos())
-    local total = Audiobook.total(p.book)
-    for i, c in ipairs(chapters) do
-        local nxt = chapters[i + 1]
-        local len = (nxt and nxt.startTimeMs or total) - (c.startTimeMs or 0)
-        items[#items + 1] = {
-            text = (i == cur and "▶ " or "") .. (c.title or T(_("Chapter %1"), i)),
-            bold = i == cur,
-            mandatory = Audiobook.fmt(c.startTimeMs) .. " · " .. Audiobook.fmt(len),
-            callback = function() p:seekTo(c.startTimeMs or 0); self:refresh() end,
-        }
-    end
-    if #items == 0 then items[1] = { text = _("This audiobook has no chapters."), select_enabled = false } end
-    local menu
-    menu = Menu:new{
-        title = T(_("Chapters · %1"), p.book.title or ""), item_table = items, is_borderless = true, is_popout = false,
-        covers_fullscreen = true, title_bar_fm_style = true,
-        onMenuChoice = function(_m, item)
-            UIManager:close(menu, "ui")
-            if item.callback then item.callback() end
-            return true
-        end,
-    }
-    menu.key_events.LeftButtonTap = nil -- the Menu key closes it
-    menu.key_events.GzClose = { { "Menu" } }
-    menu.onGzClose = function() UIManager:close(menu, "ui"); return true end
-    menu:onGotoPage(menu:getPageNumber(cur))
-    UIManager:show(menu)
-    return true
-end
+--- The chapters: their page (Q).
+function Screen:onChapters() return self:setMode("chapters") end
 
 --- Open (or bring back) the player for a downloaded audiobook.
 function Audiobook.open(plugin, book)
