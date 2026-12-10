@@ -91,6 +91,7 @@
 18 plugins/zenos.koplugin/modules/filebrowser/patches/home/widgets/strip_common.lua
 1 plugins/zenos.koplugin/modules/filebrowser/patches/home/widgets/strip_controls.lua
 100 plugins/zenos.koplugin/modules/filebrowser/patches/home_page.lua
+3 plugins/zenos.koplugin/modules/filebrowser/patches/incompatible_plugins_check.lua
 4 plugins/zenos.koplugin/modules/filebrowser/patches/metadata_editor.lua
 20 plugins/zenos.koplugin/modules/filebrowser/patches/navbar.lua
 21 plugins/zenos.koplugin/modules/filebrowser/patches/status_bar.lua
@@ -100,6 +101,7 @@
 15 plugins/zenos.koplugin/modules/global/patches/responsive_keyboard.lua
 4 plugins/zenos.koplugin/modules/menu/app_launcher/native_menu.lua
 10 plugins/zenos.koplugin/modules/menu/bluetooth/bluetooth.lua
+1 plugins/zenos.koplugin/modules/menu/bluetooth_adapters/kindle.lua
 1 plugins/zenos.koplugin/modules/menu/bluetooth_switcher.lua
 2 plugins/zenos.koplugin/modules/menu/network_adapters/kindle.lua
 1 plugins/zenos.koplugin/modules/menu/network_adapters/kobo.lua

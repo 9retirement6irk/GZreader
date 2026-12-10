@@ -1,4 +1,4 @@
-GZreader is KOReader `v2026.07.1` with ZenOS `4.4.0` and GZreader's own plugin, trimmed down to reading.
+GZreader is KOReader `v2026.07.1` with ZenOS `4.4.1` and GZreader's own plugin, trimmed down to reading.
 
 ## What's in it
 

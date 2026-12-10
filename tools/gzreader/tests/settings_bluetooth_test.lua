@@ -189,5 +189,53 @@ print("== the device list screen and the Settings row")
     if f then f:close() end
 end)()
 
+print("== ZenOS 4.4.1: the light slider, and Kindle HID Passthrough")
+;(function()
+    local function src(rel) local f = assert(io.open(ZEN .. "/" .. rel)); local s = f:read("*a"); f:close(); return s end
+    local g = src("modules/global/global.lua")
+    check(g:find('frontlight_bar         = "modules/global/patches/frontlight_bar"', 1, true) and g:find('load_patch("frontlight_bar")', 1, true),
+        "the light and warmth slider (frontlight_bar) is loaded")
+    check(not g:find('load_patch("opds")', 1, true) and not g:find('load_patch("cloud_storage_home")', 1, true),
+        "…and still no OPDS or cloud storage patches (GZreader ships neither)")
+    local f = io.open(ZEN .. "/modules/global/patches/frontlight_bar.lua")
+    check(f ~= nil, "frontlight_bar.lua is there")
+    if f then f:close() end
+    check(src("modules/menu/bluetooth_adapters/kindle.lua"):find("Settings > Audio > Bluetooth", 1, true) ~= nil
+        and not src("modules/menu/bluetooth_adapters/kindle.lua"):find("Zen Settings", 1, true),
+        "after the passthrough is uninstalled: GZreader's own Settings path")
+    local inc = src("modules/filebrowser/patches/incompatible_plugins_check.lua")
+    check(inc:find('ok_text = _("GZreader\'s Bluetooth")', 1, true) and not inc:find('_("Zen Bluetooth', 1, true),
+        "the choice at start names GZreader's Bluetooth")
+
+    -- the real kindle_hid: installed or not by the files on the Kindle
+    local files = {}
+    local saved_lfs = package.loaded["libs/libkoreader-lfs"]
+    package.loaded["libs/libkoreader-lfs"] = { attributes = function(p) return files[p] and "file" or nil end }
+    local Hid = reload("modules/menu/bluetooth_adapters/kindle_hid")
+    check(Hid.passthroughInstalled() == false and Hid.passthrough() == false, "no trace of Kindle HID Passthrough: not installed")
+    files["/etc/upstart/hid-passthrough.conf"] = true
+    check(Hid.passthroughInstalled() == true and Hid.passthrough() == false,
+        "a trace of it on a Kindle without ZenOS's remote support: installed, but nothing to choose (no question at start)")
+    files["/usr/bin/ace_bt_cli"], files["/dev/uhid"] = true, true
+    check(Hid.passthrough() == true, "…on a Kindle that has it: the two conflict (the question is asked)")
+
+    -- hid_keys leaves the buttons to the passthrough
+    local saved = {}
+    for _i, n in ipairs({ "device", "common/hid_pads", "common/hid_keys" }) do saved[n] = package.loaded[n] end
+    package.loaded["device"] = { isKindle = function() return true end, input = { registerEventAdjustHook = function() end } }
+    package.loaded["common/hid_pads"] = {}
+    local ok, Keys = pcall(reload, "common/hid_keys")
+    check(ok and Keys.supported() == false, "with it installed, GZreader maps no remote buttons itself: " .. tostring(ok and "" or Keys))
+    files = {}
+    ok, Keys = pcall(reload, "common/hid_keys")
+    check(ok and Keys.supported() == true, "without it: as before")
+    for n, v in pairs(saved) do package.loaded[n] = v end
+    package.loaded["common/hid_pads"] = saved["common/hid_pads"]
+    package.loaded["device"] = saved["device"]
+    package.loaded["common/hid_keys"] = saved["common/hid_keys"]
+    package.loaded["libs/libkoreader-lfs"] = saved_lfs
+    package.loaded["modules/menu/bluetooth_adapters/kindle_hid"] = nil
+end)()
+
 print(string.format("%d passed, %d failed", pass, fail))
 os.exit(fail == 0 and 0 or 1)

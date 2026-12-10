@@ -1,4 +1,4 @@
-GZreader is built on [KOReader](https://github.com/koreader/koreader) `v2026.07.1` with [ZenOS](https://github.com/xZenLabs/zen-os) `4.4.0` as its look. If you know either of them, here's what's different.
+GZreader is built on [KOReader](https://github.com/koreader/koreader) `v2026.07.1` with [ZenOS](https://github.com/xZenLabs/zen-os) `4.4.1` as its look. If you know either of them, here's what's different.
 
 ## Compared with KOReader
 
@@ -23,4 +23,5 @@ GZreader is built on [KOReader](https://github.com/koreader/koreader) `v2026.07.
 - **The setup guide** is shorter and starts by asking whether to set up with your phone or on the device.
 - **Zen mode is always on**, and ZenOS's own updater is replaced by GZreader's.
 - **Text sizes stay GZreader's.** ZenOS 4.4's automatic scaling and its setup pages for the interface and reading fonts aren't used, so text is the size it was before 4.4 on every Kindle.
+- **No OPDS or cloud storage pages** (ZenOS 4.4's patches for them aren't included: GZreader ships neither).
 - **Reading Wrapped** (ZenOS 4.4's year in reading) doesn't open by itself after an update or in December.
