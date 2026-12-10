@@ -20,8 +20,8 @@ GZreader is built on [KOReader](https://github.com/koreader/koreader) `v2026.07.
 - **Home** has bookshelves, reading stats from your book server, and optional boxes for the daily paper and the game board.
 - **Tabs:** Catalog, Notes and Calendar, and Music, Audiobooks, House and Recipes if you want them.
 - **Settings** are rearranged, one place for each thing, like on a phone.
+- **No OPDS or cloud storage pages** (ZenOS 4.4's patches for them aren't included: GZreader ships neither).
 - **The setup guide** is shorter and starts by asking whether to set up with your phone or on the device.
 - **Zen mode is always on**, and ZenOS's own updater is replaced by GZreader's.
 - **Text sizes stay GZreader's.** ZenOS 4.4's automatic scaling and its setup pages for the interface and reading fonts aren't used, so text is the size it was before 4.4 on every Kindle.
-- **No OPDS or cloud storage pages** (ZenOS 4.4's patches for them aren't included: GZreader ships neither).
 - **Reading Wrapped** (ZenOS 4.4's year in reading) doesn't open by itself after an update or in December.
