@@ -8,11 +8,13 @@ local PATCH_MODULES = {
     warmth_schedule        = "modules/global/patches/warmth_schedule",
     brightness_schedule    = "modules/global/patches/brightness_schedule",
     menu_top_swipe         = "modules/global/patches/menu_top_swipe",
+    frontlight_bar         = "modules/global/patches/frontlight_bar",
     kindle_autosuspend_resume = "modules/global/patches/kindle_autosuspend_resume",
     kindle_battery_capacity = "modules/global/patches/kindle_battery_capacity",
     kindle_exit_message    = "modules/global/patches/kindle_exit_message",
     kindle_network_profile_guard = "modules/global/patches/kindle_network_profile_guard",
     kindle_wakeup_recovery = "modules/global/patches/kindle_wakeup_recovery",
+    connection_alerts      = "modules/global/patches/connection_alerts",
     nonblocking_wifi       = "modules/global/patches/nonblocking_wifi",
     lockdown_mode          = "modules/global/patches/lockdown_mode",
     incognito_mode         = "modules/global/patches/incognito_mode",
@@ -77,6 +79,11 @@ function M.init(logger, plugin)
     local menu_top_swipe_fn = load_patch("menu_top_swipe")
     if menu_top_swipe_fn then
         run_patch(logger, plugin, "menu_top_swipe", menu_top_swipe_fn)
+    end
+
+    local frontlight_bar_fn = load_patch("frontlight_bar")
+    if frontlight_bar_fn then
+        run_patch(logger, plugin, "frontlight_bar", frontlight_bar_fn)
     end
 
     -- GZreader: no OPDS plugin and no cloud storage in the package, so
@@ -153,6 +160,10 @@ function M.init(logger, plugin)
     local getFullRefreshMode = require("common/ui/refresh")
     if Device.isKobo and Device:isKobo() then
         require("modules/menu/network_adapters/kobo").install(require("ui/network/manager"))
+    end
+    local connection_alerts_fn = load_patch("connection_alerts")
+    if connection_alerts_fn then
+        run_patch(logger, plugin, "connection_alerts", connection_alerts_fn)
     end
     local nonblocking_wifi_fn = load_patch("nonblocking_wifi")
     if nonblocking_wifi_fn then

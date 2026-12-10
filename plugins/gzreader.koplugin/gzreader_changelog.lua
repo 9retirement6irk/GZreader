@@ -7,6 +7,13 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "ZenOS 4.4.1: light and warmth gestures show a slider you can drag; a choice if Kindle HID Passthrough is installed", text = "ZenOS, GZreader's interface, is updated to 4.4.1. A gesture that changes the light or the warmth now shows a small slider at the top of the screen for three seconds, which you can tap or drag, instead of a line of text. On a Kindle with Kindle HID Passthrough installed, GZreader asks once at start whether GZreader's Bluetooth or the passthrough should handle remotes and controllers: the first uninstalls the passthrough and restarts the Kindle, the second keeps it and GZreader leaves remotes to it." },
+            { short = "ZenOS 4.4.0: a Wi-Fi crash after waking fixed, a faster library and stats, comics' details, Hide connection alerts", text = "ZenOS, GZreader's interface, is updated to 4.4.0. A Kindle no longer crashes when it scans for Wi-Fi right after waking. The library keeps its list when you switch tabs, and the stats page opens faster. Comics (CBZ) show their title, series and authors from the file. You can delete several highlights at once, and Set as default applies to every book. Settings → Privacy and diagnostics → Advanced has Hide connection alerts. Text sizes are as before; ZenOS's new setup pages, automatic scaling and Reading Wrapped aren't used." },
+        },
+    },
+    {
         version = "2026.12.03",
         changes = {
             { short = "The dictionary downloads from GZreader's website, or from your device hub", text = "The English dictionary now comes from GZreader's website, where the sticker and paper packs are, with the updates branch as a fallback. A Kindle joined to a device hub gets it from the hub, which fetches it from the website once and keeps it for all its Kindles. Wherever it comes from, it's checked against its listed size and SHA-256 before it's added. The sync page takes it from the website too." },

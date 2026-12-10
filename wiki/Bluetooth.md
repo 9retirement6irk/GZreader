@@ -8,6 +8,14 @@ Bluetooth headphones and speakers, on the Kindles that have Bluetooth: the Kindl
 
 Devices paired here are paired in Amazon's own settings too. Like Amazon's settings, it pairs audio devices; a device that asks you to type a code may not pair.
 
+## Remotes and controllers (page turners, game pads, keyboards)
+
+Pairing one of these the first time asks to make a one-time change to the Kindle's system files (it's what lets their buttons reach GZreader), then to restart. After that, a remote that connects offers **Map buttons** to give its buttons actions.
+
+While that change is in place, **Undo remote and controller setup** is at the foot of Bluetooth devices: it takes the change out and restarts the Kindle. (Remotes and controllers then need setting up again.)
+
+If **Kindle HID Passthrough** is installed on the Kindle, it and GZreader's Bluetooth can't both handle remotes. GZreader asks once at start which to keep: **GZreader's Bluetooth** uninstalls the passthrough and restarts the Kindle (pair your remotes again afterwards); **HID Passthrough** keeps it, and GZreader then leaves remotes and their buttons to it.
+
 ## The quick panel's Bluetooth tile
 
 Tap it to turn Bluetooth on or off; hold it to open Bluetooth devices. While headphones or a speaker are connected, the quick panel also has a volume slider.
