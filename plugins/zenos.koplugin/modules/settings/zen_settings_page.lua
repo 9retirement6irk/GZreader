@@ -350,6 +350,19 @@ function ZenSettingsPage:init()
     _G.__ZEN_UI_SETTINGS_PAGE = self
 end
 
+-- GZreader: the Cards menu style (common/gz_cards.lua): a rounded card around the page's rows.
+function ZenSettingsPage:paintTo(bb, x, y)
+    Menu.paintTo(self, bb, x, y)
+    local ok, Cards = pcall(require, "common/gz_cards")
+    if not (ok and Cards.enabled()) then return end
+    local group = self.item_group
+    local first, last = group and group[1], group and group[#group]
+    local a = first and first[1] and first[1].dimen
+    local z = last and last[1] and last[1].dimen
+    if not (a and z and a.w and a.w > 0) then return end
+    Cards.paint(bb, a.x + Cards.inset(), a.y, a.w - 2 * Cards.inset(), z.y + z.h - a.y)
+end
+
 function ZenSettingsPage:onZenSettingsHome()
     self:closeMenu()
     -- at once, so closing Settings and showing Home make one screen refresh
@@ -455,6 +468,16 @@ function ZenSettingsPage:_recalculateDimen(no_recalculate_dimen)
     if not (self.available_height and self.item_dimen) then return end
 
     local row_height = IconItem.getSettingsRowHeight()
+    -- GZreader: the Cards style's taller rows never cost a page a row (the first page's rows fit
+    -- one screen on every Kindle: common/gz_settings_tree.lua): as many as Classic shows, as tall
+    -- as that leaves.
+    local classic = IconItem.SETTINGS_ROW_HEIGHT
+    if row_height > classic then
+        local rows = math.max(1, math.floor(self.available_height / classic))
+        if math.floor(self.available_height / row_height) < rows then
+            row_height = math.max(classic, math.floor(self.available_height / rows))
+        end
+    end
     self.perpage = math.max(1, math.floor(self.available_height / row_height))
     self.font_size = IconItem.getSettingsFontSize()
     self.item_dimen.h = row_height
