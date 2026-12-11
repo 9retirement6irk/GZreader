@@ -7,6 +7,9 @@ look like a change in GZreader. A phase that costs more than the baseline by
 WARN (25%) is flagged; by FAIL (50%), the check fails. Phases under
 MIN_CPU s are only shown (too short to time reliably).
 
+A machine faster than the baseline's (a smaller calibration) is held to the
+baseline's own CPU seconds as well: the lower of the two comparisons counts.
+
 The phases in SOFT never fail the check, they are only flagged: the quick
 panel and moving around Home are mostly waiting, under a second of CPU, and
 on CI their time swings past +50% from one machine to the next with no change
@@ -55,6 +58,13 @@ def compare(run, base):
             continue
         bc = float(b.get("cpu") or 0)
         ratio = (c / cal) / (bc / float(base["calibration"])) if bc > 0 else 1.0
+        # A machine that calibrates faster than the baseline's doesn't run the emulated Kindle
+        # faster by as much (the emulator's cost doesn't follow the calibration's Lua), so dividing
+        # by its calibration made every phase read about +40% with the same CPU seconds as the
+        # baseline (five runs of 2026-12-07, calibration 0.31 s against 0.437 s). On such a machine
+        # a phase is over only when its plain CPU seconds are over too.
+        if bc > 0 and cal < float(base["calibration"]):
+            ratio = min(ratio, c / bc)
         pct = (ratio - 1) * 100
         mark = "✅"
         note = ""
