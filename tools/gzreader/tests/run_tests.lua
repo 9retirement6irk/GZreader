@@ -17641,14 +17641,14 @@ print("Calendar tab")
         local things = HB.things({ store = {} }, ctx)
         local ids = {}
         for i, t in ipairs(things) do ids[i] = t.id end
-        check(things[1].id == "book" and things[1].title == "Persuasion" and things[1].percent == "38%" and table.concat(ids, " ") == "book books",
-            "nothing connected: the book you're reading and the books read lately (" .. table.concat(ids, " ") .. ")")
+        check(things[1].id == "book" and things[1].title == "Persuasion" and things[1].percent == "38%" and table.concat(ids, " ") == "book books quick",
+            "nothing connected: the book you're reading, the books read lately and the quick keys (" .. table.concat(ids, " ") .. ")")
         things[1].open()
         local rb = things[2].books
         check(opened[1] == "/b/p.epub" and #rb == 2 and rb[1].title == "Emma" and rb[1].percent == "50%" and rb[1].by == "Jane Austen" and rb[2].title == "untitled"
             and things[2].label == "Read lately", "the book opens the book; read lately: the others, each with how far through (a file with no title by its name)")
         local none = HB.things({ store = {} }, { data = { getFeaturedBook = function() return nil end } })
-        check(#none == 1 and none[1].title == "No book open yet" and none[1].percent == nil, "no book yet: one card that says so (and no empty Read lately)")
+        check(#none == 2 and none[1].title == "No book open yet" and none[1].percent == nil and none[2].id == "quick", "no book yet: one card that says so (and no empty Read lately)")
         check(#HB.things(nil, ctx) == 2, "GZreader not there: the book cards still")
         -- Memos: one Notes card: the latest notes, how many, and Write, Draw, Journal
         do
@@ -17665,7 +17665,7 @@ print("Calendar tab")
             local full = HB.things({ store = {} }, { data = { getFeaturedBook = function() return nil end } })
             local card = full[2]
             card.open(); card.actions[1].open(); card.actions[2].open(); card.notes[2].open()
-            check(#full == 2 and card.id == "notes" and card.label == "Notes" and card.foot == "4 notes" and #card.notes == 3 and card.notes[1].text == "one" and card.notes[3].text == "four"
+            check(#full == 3 and full[3].id == "quick" and card.id == "notes" and card.label == "Notes" and card.foot == "4 notes" and #card.notes == 3 and card.notes[1].text == "one" and card.notes[3].text == "four"
                 and #card.actions == 2 and card.actions[1].label == "Write" and card.actions[2].label == "Journal" and shown == 1 and #edits == 1 and edits[1].memo == nil
                 and journal == 1 and read[1] == "three" and HB.NOTES == 3,
                 "with Memos: the Notes card: the three latest notes (not archived ones or comments), how many there are, Write and Journal; each opens its own")
@@ -17807,7 +17807,7 @@ print("Calendar tab")
             check(table.concat(labels, "|") == "The book you're reading|Daily paper|Notes|Also reading", "On the board lists the cards this Kindle's board has (" .. table.concat(labels, "|") .. ")")
             local every = {}
             for i, part in ipairs(HB.PARTS) do every[i] = part.id end
-            check(table.concat(every, " ") == "book calendar paper notes music podcasts house recipes games discover streak week goal books", "…of these fourteen, in the board's order")
+            check(table.concat(every, " ") == "book calendar paper notes music podcasts house recipes games discover streak week goal books year quick", "…of these sixteen, in the board's order")
             HB.setHidden("notes", true)
             HB.setHidden("paper", true)
             HB.setHidden("paper", false)
@@ -20096,6 +20096,127 @@ print("Home's status bar with no book to show (as on the other tabs)")
         "Home: built with it, built again when a book appears or goes, no second bar in the book widget")
     package.loaded["common/gz_home_status"] = nil
     package.path = saved_path
+end)()
+
+print("Widget board: a picture on every card, the year in reading, quick keys")
+;(function()
+    local HB = require("gzreader_homeboard")
+    -- every card has its picture, and the file is there
+    local missing = {}
+    for _i, part in ipairs(HB.PARTS) do
+        if part.id ~= "book" then
+            local name = HB.ICONS[part.id]
+            local svg = name and io.open(PLUGIN .. "/icons/board/" .. name .. ".svg")
+            if svg then svg:close() else missing[#missing + 1] = part.id end
+        end
+    end
+    check(#missing == 0, "each card but the book's has a picture in icons/board (missing: " .. table.concat(missing, " ") .. ")")
+    local wide, small = {}, {}
+    for _i, id in ipairs(HB.WIDE) do wide[id] = true end
+    for _i, id in ipairs(HB.SMALL) do small[id] = true end
+    check(wide.year and small.quick and HB.SMALL[#HB.SMALL] == "quick", "the year is a wide card; the quick keys a small one, after the others")
+
+    -- the year's squares
+    check(HB.yearGrid(nil) == nil and HB.yearGrid({ minutes = {} }) == nil and HB.yearGrid({ start = "2026-01-01" }) == nil, "no days kept by the server: no year card")
+    -- (1 January 2026 is a Thursday: row 4 of the first week)
+    local g = HB.yearGrid({ start = "2026-01-01", minutes = { 10, 0, 40, 20, 5, 0, 0, 30, 0, 0, 0 } }, os.time())
+    check(g and g.cols == 2 and #g.cells == 11 and g.cells[1].col == 1 and g.cells[1].row == 4 and g.cells[4].row == 7 and g.cells[5].col == 2 and g.cells[5].row == 1,
+        "a square a day in weeks side by side, Monday at the top (1 January 2026, a Thursday, is the fourth down)")
+    check(g.cells[1].level == 1 and g.cells[2].level == 0 and g.cells[3].level == 4 and g.cells[4].level == 2 and g.cells[5].level == 1 and g.cells[8].level == 3,
+        "darker the more was read that day: four shades by the year's longest day, none for a day not read")
+    check(g.minutes == 105 and g.read_days == 5 and g.best == 3 and g.per_day == 21, "its figures: the minutes, the days read, the longest run of days, the minutes on a day read ("
+        .. g.minutes .. ", " .. g.read_days .. ", " .. g.best .. ", " .. g.per_day .. ")")
+    check(#g.months == 1 and g.months[1].col == 1 and g.months[1].name == os.date("%b", os.time({ year = 2026, month = 1, day = 1, hour = 12 })), "the month's name where it begins")
+    local long = {}
+    for i = 1, 70 do long[i] = i % 3 end
+    local g2 = HB.yearGrid({ start = "2026-01-20", minutes = long }, os.time())
+    check(#g2.months == 2 and g2.months[1].col > 1 and g2.cols == math.ceil((1 + 70) / 7),
+        "a year that begins mid-month: that month isn't named (its name would run into the next), the ones after are; a Tuesday start leaves Monday empty")
+    local g3 = HB.yearGrid({ minutes = { 0, 5, "x", -4 } }, os.time({ year = 2026, month = 12, day = 10, hour = 12 }))
+    check(g3 and #g3.cells == 4 and g3.read_days == 1 and g3.cells[3].level == 0 and g3.cells[4].level == 0, "no start date: the days end today; junk and negatives count as nothing read")
+
+    -- the quick keys
+    local q = HB.quickTiles({ { id = "home", run = function() end }, { id = "sleep", run = function() end }, { id = "night", run = function() end, on = true },
+        { id = "wifi", run = function() end }, { id = "rotate", run = function() end }, { id = "autolight", run = function() end }, { id = "bluetooth" }, { id = "exit", run = function() end } })
+    local qids = {}
+    for i, tl in ipairs(q) do qids[i] = tl.id end
+    check(table.concat(qids, " ") == "wifi night autolight rotate", "the quick panel's switches, four at most, in the board's order, none that can't be run (" .. table.concat(qids, " ") .. ")")
+    check(#HB.quickTiles(nil) == 0 and #HB.quickTiles({ { id = "home", run = function() end } }) == 0, "none of them on this Kindle: no card")
+
+    -- on the board: the keys run the panel's tiles and the board is drawn again
+    local Panel = require("gzreader_panel")
+    local was_controls, was_show, was_again = Panel.controls, Panel.show, HB.again
+    local runs, shown, again = {}, 0, 0
+    Panel.controls = function() return { { id = "wifi", icon = "wifi_off", label = "Wi-Fi", on = false, run = function() runs[#runs + 1] = "wifi" end },
+        { id = "night", icon = "night", label = "Night mode", on = true, run = function() runs[#runs + 1] = "night" end } } end
+    Panel.show = function() shown = shown + 1 end
+    HB.again = function() again = again + 1 end
+    local card
+    for _i, t in ipairs(HB.things({ store = {} }, { data = { getFeaturedBook = function() return nil end } })) do if t.id == "quick" then card = t end end
+    check(card and #card.keys == 2 and card.keys[1].icon == "wifi_off" and card.keys[1].on == false and card.keys[2].on == true and card.keys[2].label == "Night mode",
+        "the Quick keys card: each switch with the panel's picture, its name, and whether it's on")
+    if card then
+        card.keys[2].open()
+        card.open()
+    end
+    check(runs[1] == "night" and again == 1 and shown == 1, "a key tapped: the switch, and the board drawn again; the card itself: the quick panel")
+    Panel.controls = function() return {} end
+    local absent = true
+    for _i, t in ipairs(HB.things({ store = {} }, { data = { getFeaturedBook = function() return nil end } })) do if t.id == "quick" then absent = false end end
+    check(absent, "every switch hidden in Settings: no card")
+    Panel.controls, Panel.show, HB.again = was_controls, was_show, was_again
+
+    -- the year card and Discover's covers, from the server's numbers
+    local GS = require("gzreader_grimstats")
+    local Covers = require("gzreader_covers")
+    local was_all, was_fetch = GS.all, Covers.fetch
+    local wanted
+    Covers.fetch = function(_p, w, done) wanted = w; done(0) end
+    GS.all = function() return { values = { longest_streak = 9 }, detail = { days = { start = "2026-01-01", minutes = { 10, 0, 40 } },
+        discover = { { id = 71, title = "One", author = "A" }, { id = 72, title = "Two", author = "B" } } } } end
+    local got = {}
+    for _i, t in ipairs(HB.things({ store = {}, api = { isPaired = function() return true end } }, { data = { getFeaturedBook = function() return nil end } })) do got[t.id] = t end
+    check(got.year and got.year.label == "Year in reading" and got.year.read_days == 2 and got.year.streak_best == 9 and type(got.year.open) == "function",
+        "with the server's reading year: the Year in reading card (it opens the reading stats)")
+    check(got.discover and got.discover.picks[1].id ~= nil and wanted and #wanted == #got.discover.picks and again == 1,
+        "Discover's books carry their ids and their covers are asked for (nothing new fetched: the board isn't drawn again)")
+    GS.all = function() return { values = {}, detail = {} } end
+    got = {}
+    for _i, t in ipairs(HB.things({ store = {}, api = { isPaired = function() return true end } }, { data = { getFeaturedBook = function() return nil end } })) do got[t.id] = t end
+    check(got.year == nil, "no reading year from the server: no year card")
+    GS.all, Covers.fetch = was_all, was_fetch
+    -- colour screens: each card's own colour; grey screens as before
+    local Colour = require("gzreader_colour")
+    local BBm = require("ffi/blitbuffer")
+    local was_on, was_rgb = Colour.enabled, rawget(BBm, "ColorRGB32")
+    BBm.ColorRGB32 = function(rr, gg, bl) return { gz_rgb = true, r = rr, g = gg, b = bl } end
+    local untinted, bad_hex = {}, {}
+    for _i, part in ipairs(HB.PARTS) do
+        if part.id ~= "book" then
+            if not HB.TINTS[part.id] then untinted[#untinted + 1] = part.id
+            elseif not HB.TINTS[part.id]:match("^#%x%x%x%x%x%x$") then bad_hex[#bad_hex + 1] = part.id end
+        end
+    end
+    check(#untinted == 0 and #bad_hex == 0 and #HB.HEAT == 4, "each card but the book's has a colour of its own, and the year has four shades ("
+        .. table.concat(untinted, " ") .. table.concat(bad_hex, " ") .. ")")
+    Colour.enabled = function() return false end
+    check(HB.tint("streak") == nil and HB.heat(3) == nil, "a grey screen: no colours, everything drawn as before")
+    Colour.enabled = function() return true end
+    local orange, green = HB.tint("streak"), HB.heat(4)
+    check(type(orange) == "table" and orange.gz_rgb and orange.r == 0xD9 and orange.g == 0x54 and orange.b == 0x1E, "a colour screen: the streak's flame and dots in its orange")
+    check(type(green) == "table" and green.g > green.r and green.g > green.b and HB.heat(1).g > HB.heat(4).g and HB.heat(0) == nil and HB.heat(5) == nil,
+        "the year's squares in greens, darker the more was read; a day not read stays grey")
+    check(HB.tint("book") == nil and HB.tint("nothing") == nil, "the book's black card has no colour of its own")
+    Colour.enabled, BBm.ColorRGB32 = was_on, was_rgb
+    local csrc = io.open(PLUGIN .. "/gzreader_homeboard.lua"):read("*a")
+    check(csrc:find('HB.tint("streak") or BLACK', 1, true) and csrc:find('HB.tint("week"))', 1, true) and csrc:find('HB.tint("goal"))', 1, true)
+        and csrc:find('HB.tint("calendar"))', 1, true) and csrc:find("HB.heat(c.level))", 1, true) and csrc:find('HB.tint("quick") or BLACK', 1, true)
+        and csrc:find("false, nil, HB.tint(ic))", 1, true) and csrc:find("bb:colorblitFromRGB32(mask, x, y, 0, 0, size, size", 1, true)
+        and csrc:find("bb:paintRoundedRectRGB32(x, y, w, h, rgb, r or 0)", 1, true),
+        "the dots, bars, tracks, the calendar's band, the year's squares, a quick key that's on and the cards' pictures are painted in them")
+    local src = io.open(PLUGIN .. "/gzreader_homeboard.lua"):read("*a")
+    check(src:find('year = "paintYear", quick = "paintQuick"', 1, true) and src:find("function Page:paintYear", 1, true) and src:find("function Page:paintQuick", 1, true)
+        and src:find("HB.ICONS.calendar", 1, true) and src:find("HB.ICONS[t.id]", 1, true), "both are drawn, and the cards' headings take their pictures")
 end)()
 
 print("Audiobook player: go to a time, skips gathered, the cassette")
