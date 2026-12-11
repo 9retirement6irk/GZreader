@@ -19540,7 +19540,36 @@ print("Music's player: three tabs, big keys, a strip to seek on (layout A)")
         "every target 56 or more at the mockup's size (about 8.5 mm on a Kindle Touch); the progress strip 48, all of it a target")
     local tabs = {}
     for _i, t in ipairs(CD.TABS) do tabs[#tabs + 1] = t.mode .. "=" .. t.key end
-    check(table.concat(tabs, ",") == "now=Z,queue=X,library=C", "three tabs: Now playing (Z), Queue (X), Library (C)")
+    check(table.concat(tabs, ",") == "now=Z,library=C", "two tabs: Now playing (Z), with the queue under the player, and Library (C)")
+    -- which library: the CD case's lists in the Bookshelf view, a wall of covers in the others
+    do
+        local GV = package.loaded["common/gz_view"]
+        local kept = GV
+        package.loaded["common/gz_view"] = { isBookshelf = function() return true end }
+        local a = CD.look()
+        package.loaded["common/gz_view"] = { isBookshelf = function() return false end }
+        local b = CD.look()
+        package.loaded["common/gz_view"] = { isBookshelf = function() error("no view") end }
+        local c = CD.look()
+        package.loaded["common/gz_view"] = kept
+        check(a == "A" and b == "B" and c == "B", "the Bookshelf view: look A; every other view (or none known): look B")
+        local c3, r3, s3 = CD.wallFor(552, 438, 14, 44, 700)
+        local c4, r4, s4 = CD.wallFor(1000, 900, 14, 44, 700)
+        local c1, r1 = CD.wallFor(552, 60, 14, 44, 700)
+        check(c3 == 4 and r3 == 2 and s3 == 127 and c4 == 5 and r4 == 3 and s4 == 188 and c1 == 4 and r1 == 1,
+            "the wall: 3 covers across on a small screen and 4 on a wide one, or one more across when that shows more covers; one row at least")
+        local function m(t) return { gz_music = { type = t } } end
+        check(CD.isWall({ m("album"), m("playlist"), { text = "More…" } }) and not CD.isWall({ m("artist"), m("artist") })
+            and not CD.isWall({ { text = "Albums" }, { text = "Artists" } }) and not CD.isWall({}) and not CD.isWall({ m("album"), {}, {} }),
+            "a list of albums or playlists is a wall of covers; artists, the first list and tracks stay lines")
+        local cs = io.open(PLUGIN .. "/gzreader_cdscreen.lua"):read("*a")
+        local ts = io.open(PLUGIN .. "/gzreader_musictab.lua"):read("*a")
+        check(cs:find('local look_b = CDScreen.look() == "B"', 1, true) and cs:find("bar = Spot:new{ self:playerBar(inner, p) }", 1, true)
+            and cs:find("if look_b and CDScreen.isWall(items) then", 1, true) and not cs:find("function CDScreen:queueBody", 1, true)
+            and cs:find('self.mode = mode == "library" and "library" or "now"', 1, true)
+            and ts:find('on_library = on_library or require("gzreader_cdscreen").look() == "B"', 1, true),
+            "look B: the wall, what plays on a black bar along the foot, and the Music tab opens on the library; the queue is under Now playing in both")
+    end
     local ke = CD.keyEvents()
     check(ke.Prev[1][1] == "Q" and ke.Toggle[1][1] == "W" and ke.Next[1][1] == "E" and ke.Shuffle[1][1] == "A"
         and ke.Repeat[1][1] == "S" and ke.Stop[1][1] == "D" and ke.TabNow[1][1] == "Z" and ke.TabQueue[1][1] == "X"
@@ -19577,29 +19606,28 @@ print("Music's player: three tabs, big keys, a strip to seek on (layout A)")
         "the strip: where the tap was, from its left end (0) to its right (1)")
     scr:onPlay()
     check(jumped == "toggle", "Now playing: Press plays / pauses")
+    -- the queue under the player: its keys
+    scr.moveSelection = function() end
     scr:onUp()
-    check(scr.picked == nil, "Now playing: ▲ ▼ do nothing (the queue is a tab of its own)")
-
-    -- the queue's keys
+    check(scr.picked == 1, "Now playing: ▲ picks the track before the one playing")
     scr:onTabQueue()
-    check(scr.mode == "queue", "X: the Queue tab")
+    check(scr.mode == "now" and scr.picked == nil, "X (the Queue's key, as before): Now playing, where the queue is")
     scr.rows = 6
-    seeks = {}
-    scr:onNextKey()
-    check(scr.picked == 7 and #seeks == 0, "Queue: ▶ the next page (no seeking there)")
-    scr:onPrevKey()
-    check(scr.picked == 1, "Queue: ◀ the page before")
+    scr:pageBy(1)
+    check(scr.picked == 7, "the queue's Down key: its next page")
+    scr:pageBy(-1)
+    check(scr.picked == 1, "…and Up: the page before")
     scr:onDown(); scr:onDown(); scr:onDown()
-    check(scr.picked == 4, "Queue: ▲ ▼ move the outline")
+    check(scr.picked == 4, "▲ ▼ move the outline down the queue")
     scr:onPlay()
-    check(jumped == 4 and scr.picked == nil, "Queue: Press plays the track picked")
+    check(jumped == 4 and scr.picked == nil, "Press plays the track picked")
 
     -- the library: tabs, F, Back
     scr.ensureLibrary = function(s) s.nav = s.nav or { item_table = { {}, {}, {} }, item_table_stack = {}, onClose = function() end } end
     scr:onTabLibrary()
     check(scr.mode == "library" and scr.nav, "C: the Library tab")
     scr:onLibrary()
-    check(scr.mode == "queue", "F: from the library to the queue, as before")
+    check(scr.mode == "now", "F: from the library to Now playing and its queue")
     scr:onLibrary()
     check(scr.mode == "library", "F: and back")
     local up = 0
