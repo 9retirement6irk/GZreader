@@ -15,7 +15,10 @@ The Notes tab: your Memos notes as sticky notes.
 - A note: the whole text, checklist items you tick with their letter key
   (saved to Memos), pictures, tags, place, attachments (PDFs open in the
   reader, pictures in the image viewer). Alt+E edit, Alt+P pin.
-- Filters: tag, date, place, with attachments, pinned, search.
+- Filters: tag, date, place, with attachments, pinned, search, and search
+  by meaning (Memos' AI search, when the Memos has it: Notes.ai).
+- Ask your notes: a question answered by your AI key from the notes Memos'
+  AI search finds for it (Notes.askNotes).
 - Offline: the last notes are kept on the Kindle; changes wait for Wi-Fi.
 
 The board is a KOReader Menu so ZenOS puts its tab bar under it (Notes
@@ -329,6 +332,10 @@ function Notes.query(plugin, f)
     end
     local cel = Notes.cel(f)
     local archived = (f or Notes.filter).kind == "archived"
+    -- (a search by meaning: Memos' AI search, with the notes synced as its filter)
+    if (f or Notes.filter).kind == "meaning" then
+        return Memos.meaning((f or Notes.filter).value, #parts > 0 and parts[1] or nil)
+    end
     if cel and not archived then parts[#parts + 1] = cel end
     local q
     if #parts == 1 then q = parts[1]
@@ -354,6 +361,8 @@ function Notes.cel(f)
     if f.kind == "archived" then return Memos.ARCHIVED_MARK end
     if f.kind == "date" then return string.format('created_ts > now - duration("%dh")', f.value * 24) end
     if f.kind == "search" then return string.format("content.contains(%q)", f.value) end
+    -- (asked of Memos' AI search, Notes.query: a mark, so the kept notes aren't replaced by its few)
+    if f.kind == "meaning" then return Memos.MEANING_MARK end
     if f.kind == "space" then -- ("" for notes in no space)
         return f.value == "" and "space == null" or string.format("space == %q", f.value)
     end
@@ -394,6 +403,7 @@ function Notes.keepHere(m, f)
         return t > os.time() - (tonumber(f.value) or 0) * 86400 - 86400
     end
     if f.kind == "search" then return tostring(m.content or ""):lower():find(tostring(f.value):lower(), 1, true) ~= nil end
+    if f.kind == "meaning" then return Notes.roughlyAbout(m, f.value) end
     if f.kind == "place" then return m.place == f.value end
     if f.kind == "attachments" then return #(m.attachments or {}) > 0 end
     if f.kind == "drawings" then return Notes.hasDrawing(m) end
@@ -425,8 +435,28 @@ function Notes.filterLabel(f)
     if f.kind == "pinned" then return _("Pinned") end
     if f.kind == "archived" then return _("Archived") end
     if f.kind == "search" then return "\u{201C}" .. f.value .. "\u{201D}" end
+    if f.kind == "meaning" then return T(_("About \u{201C}%1\u{201D}"), f.value) end
     if f.kind == "space" then return f.value == "" and _("No space") or (f.label or f.value) end
     return _("All notes")
+end
+
+--- Until Memos' AI search answers (or when it can't be reached), a search by
+--- meaning shows the kept notes with any of its longer words in them.
+function Notes.roughlyAbout(m, q)
+    local text = tostring(m.content or ""):lower()
+    for w in tostring(q or ""):lower():gmatch("[%w\128-\255]+") do
+        if #w >= 4 and text:find(w, 1, true) then return true end
+    end
+    return false
+end
+
+--- What Memos' AI does here (its instance profile, from the last refresh):
+--- { semantic_search, tag_suggestions }; all false before Memos has said,
+--- or syncing through a computer.
+function Notes.ai(plugin)
+    if require("gzreader_net").usb then return {} end
+    local a = plugin and plugin.store.memos and plugin.store.memos.ai_features
+    return type(a) == "table" and a or {}
 end
 
 --- Notes from the cache (shown at once), with queued changes applied.
@@ -926,6 +956,14 @@ function Notes.refresh(plugin, on_done, opts)
             if type(res.tag_colors) == "table" then store.tag_colors = res.tag_colors; Notes.tag_colors = res.tag_colors; plugin:save() end
             -- (false: this Memos has no journaling mode, the defaults again; nil: no answer, as it was)
             if res.journal ~= nil and (res.journal or nil) ~= store.journal then store.journal = res.journal or nil; plugin:save() end
+            if type(res.ai) == "table" then
+                local was = store.ai_features or {}
+                if was.semantic_search ~= res.ai.semantic_search or was.tag_suggestions ~= res.ai.tag_suggestions then
+                    store.ai_features = res.ai
+                    plugin:save()
+                    Log.info("notes: Memos' AI search", res.ai.semantic_search and "on" or "off", "· tag suggestions", res.ai.tag_suggestions and "on" or "off")
+                end
+            end
             if stale then
                 -- (the filter changed while Memos answered: these aren't its notes)
                 Log.info("notes: an answer for another filter, asking again")
@@ -3643,6 +3681,8 @@ function Notes.edit(plugin, memo, opts)
         plugin = plugin,
         memo = memo,
         tags = Notes.allTags(plugin),
+        -- (a note without tags: Memos' AI suggests some as it's saved, when it can and it's wanted)
+        suggest_tags = Notes.tagSuggester(plugin),
         spaces = Notes.spaces(plugin),
         space = (memo == nil) and Notes.newNoteSpace(plugin) or nil, -- (an edit: the note's own)
         space_title = function(name) return Notes.spaceTitle(plugin, name) end,
@@ -3894,8 +3934,14 @@ function Notes.setFilter(plugin, f)
             if Notes.filter ~= asked then return end -- (another filter since: its own answer comes)
             if ok then
                 Notes.reloadBoard(false)
+                -- (words found nowhere: the same by meaning, when Memos can)
+                if f.kind == "search" and #Notes.visible() == 0 then Notes.offerMeaning(plugin, f.value) end
             elseif err == "unauthorized" then
                 info(describe(err), 3)
+            elseif f.kind == "meaning" then
+                -- (shown meanwhile: the kept notes with its words)
+                info(err == "http_429" and _("Memos' AI search has been asked too often this hour. Try again later.")
+                    or T(_("Memos' AI search didn't answer (%1). These are the kept notes with its words."), describe(err)), 4)
             else
                 Log.info("notes: filter shown from the kept notes:", tostring(err))
             end
@@ -4010,21 +4056,153 @@ function Notes.showTags(plugin)
     return listPicker(_("Filter by tag"), entries, function(e) Notes.setFilter(plugin, { kind = "tag", value = e.tag }) end)
 end
 
---- Search (a button; K): the notes with these words.
+--- Search (a button; K): the notes with these words. When Memos' AI search
+--- is on, also By meaning (the notes closest in meaning, Memos 26.12) and,
+--- with an AI key too, Ask your notes (Notes.askNotes).
 function Notes.showSearch(plugin)
     local InputDialog = require("ui/widget/inputdialog")
+    local ai = Notes.ai(plugin)
     local d
-    d = InputDialog:new{ title = _("Search notes"), input = Notes.filter.kind == "search" and Notes.filter.value or "",
-        buttons = { { { text = _("Cancel"), id = "close", callback = function() UIManager:close(d) end },
-            { text = _("Search"), is_enter_default = true, callback = function()
+    local f = Notes.filter
+    local buttons = { { { text = _("Cancel"), id = "close", callback = function() UIManager:close(d) end },
+        { text = _("Search"), is_enter_default = true, callback = function()
+            local q = d:getInputText()
+            UIManager:close(d)
+            if q ~= "" then Notes.setFilter(plugin, { kind = "search", value = q })
+            elseif f.kind == "search" or f.kind == "meaning" then Notes.setFilter(plugin, { kind = "all" }) end
+        end } } }
+    if ai.semantic_search then
+        local row = { { text = _("By meaning"), callback = function()
+            local q = d:getInputText()
+            UIManager:close(d)
+            if q ~= "" then Notes.setFilter(plugin, { kind = "meaning", value = q }) end
+        end } }
+        if require("gzreader_ai").provider(plugin) then
+            row[2] = { text = _("Ask your notes"), callback = function()
                 local q = d:getInputText()
                 UIManager:close(d)
-                if q ~= "" then Notes.setFilter(plugin, { kind = "search", value = q })
-                elseif Notes.filter.kind == "search" then Notes.setFilter(plugin, { kind = "all" }) end
-            end } } } }
+                if q ~= "" then Notes.askNotes(plugin, q) end
+            end }
+        end
+        table.insert(buttons, 1, row)
+    end
+    d = InputDialog:new{ title = _("Search notes"),
+        description = ai.semantic_search and _("Search finds these words. By meaning finds notes about it (Memos' AI search).") or nil,
+        input = (f.kind == "search" or f.kind == "meaning") and f.value or "", buttons = buttons }
     UIManager:show(d)
     d:onShowKeyboard()
+    Notes.search_dialog = d
     return d
+end
+
+--- A word search found nothing: offer the same words by meaning (when Memos' AI search is on).
+function Notes.offerMeaning(plugin, q)
+    if not Notes.ai(plugin).semantic_search then return nil end
+    local d
+    d = ButtonDialog:new{ title = T(_("No notes with \u{201C}%1\u{201D}.\nSearch by meaning instead?"), q), title_align = "center", buttons = {
+        { { text = _("Search by meaning"), callback = function() UIManager:close(d); Notes.setFilter(plugin, { kind = "meaning", value = q }) end } },
+        { { text = _("Cancel"), callback = function() UIManager:close(d) end } },
+    } }
+    UIManager:show(d)
+    Notes.meaning_offer = d
+    return d
+end
+
+--- suggest(text, cb(tags or nil)) for the editor, when Memos' AI suggests tags,
+--- Settings → Notes → Suggest tags is on and Memos can be reached now (no
+--- Wi-Fi: the note's saved as it is, at once); else nil.
+function Notes.tagSuggester(plugin)
+    if not Notes.ai(plugin).tag_suggestions or Notes.prefs(plugin).suggest_tags == false then return nil end
+    local client = Notes.client(plugin)
+    if not client:isConnected() or not require("ui/network/manager"):isConnected() then return nil end
+    return function(text, cb)
+        local known = {}
+        for _i, t in ipairs(Notes.allTags(plugin)) do known[#known + 1] = t.tag end
+        require("gzreader_async").run(client, function(c) return c:suggestTags(text, known) end, function(tags, err)
+            if not tags then Log.info("notes: no tags suggested:", tostring(err)) end
+            cb(tags)
+        end, "notes: suggest tags")
+    end
+end
+
+Notes.ASK_NOTES = 8        -- notes Memos' AI search gives the question
+Notes.ASK_NOTE_CHARS = 1500 -- of each note's text
+Notes.ASK_CHARS = 9000      -- of all of them
+
+--- The question for the AI: the notes (the closest first, each cut short) and what's asked. Pure.
+function Notes.askQuestion(question, notes)
+    local parts, total = {}, 0
+    for i, m in ipairs(notes or {}) do
+        local text = tostring(m.content or ""):gsub("%s+$", "")
+        if #text > Notes.ASK_NOTE_CHARS then text = text:sub(1, Notes.ASK_NOTE_CHARS):gsub("[\128-\191]*$", ""):gsub("[\192-\255]$", "") .. "…" end
+        if total + #text > Notes.ASK_CHARS then break end
+        total = total + #text
+        local when = tostring(m.created or ""):match("^(%d+%-%d+%-%d+)") or "?"
+        parts[#parts + 1] = string.format("<note n=\"%d\" date=\"%s\">\n%s\n</note>", i, when, text)
+    end
+    return {
+        what = "ask your notes",
+        system = "You answer questions about the person's own notes. Use only the notes given. When they don't say, say so plainly. "
+            .. "Be brief: a few sentences or a short list, plain text without Markdown. Mention which notes you used by their dates.",
+        text = table.concat(parts, "\n\n") .. "\n\nQuestion: " .. question,
+        max_tokens = 900,
+    }, #parts
+end
+
+--- Ask your notes: Memos' AI search finds the notes about the question, then
+--- your AI key answers it from them. The answer shows with the notes it used
+--- (Show these notes: the search by meaning on the board).
+function Notes.askNotes(plugin, question)
+    local client = Notes.client(plugin)
+    local wait = InfoMessage:new{ text = _("Looking through your notes…") }
+    UIManager:show(wait)
+    require("gzreader_net").run(function()
+        require("gzreader_async").run(client, function(c) return c:searchMeaning(question, Notes.ASK_NOTES) end, function(notes, err)
+            if not notes then
+                UIManager:close(wait)
+                return info(err == "http_429" and _("Memos' AI search has been asked too often this hour. Try again later.") or describe(err), 4)
+            end
+            if #notes == 0 then
+                UIManager:close(wait)
+                return info(_("Memos found no notes about that."), 3)
+            end
+            local q, used = Notes.askQuestion(question, notes)
+            Log.info("notes: ask your notes,", used, "note(s)")
+            require("gzreader_ai").ask(plugin, q, function(answer, why)
+                UIManager:close(wait)
+                if not answer then return info(T(_("The AI couldn't answer: %1"), tostring(why)), 4) end
+                Notes.showAnswer(plugin, question, answer, notes, used)
+            end)
+        end, "notes: ask")
+    end, { reason = "ask your notes" })
+end
+
+--- The answer, with the notes it came from.
+function Notes.answerText(answer, notes, used)
+    local lines = { answer, "", _("From these notes:") }
+    for i = 1, math.min(used or #notes, #notes) do
+        local m = notes[i]
+        local first = tostring(m.content or ""):match("[^\n]+") or ""
+        if #first > 70 then first = first:sub(1, 70):gsub("[\128-\191]*$", ""):gsub("[\192-\255]$", "") .. "…" end
+        lines[#lines + 1] = "\u{2022} " .. (tostring(m.created or ""):match("^(%d+%-%d+%-%d+)") or "") .. "  " .. first
+    end
+    return table.concat(lines, "\n")
+end
+
+function Notes.showAnswer(plugin, question, answer, notes, used)
+    local TextViewer = require("ui/widget/textviewer")
+    local v
+    v = TextViewer:new{ title = question, text = Notes.answerText(answer, notes, used), justified = false,
+        buttons_table = { {
+            { text = _("Show these notes"), callback = function()
+                UIManager:close(v)
+                Notes.setFilter(plugin, { kind = "meaning", value = question })
+            end },
+            { text = _("Close"), callback = function() UIManager:close(v) end },
+        } } }
+    UIManager:show(v)
+    Notes.answer_view = v
+    return v
 end
 
 --- Everything the touch buttons do, as a list: Menu on the Kindle 4 (it has
