@@ -886,6 +886,40 @@ function Api:getBookDetail(book_id)
         seriesName = m.seriesName, seriesNumber = m.seriesNumber }
 end
 
+--- The books Grimmory recommends beside a book (GET /api/v1/books/{id}/recommendations: the web
+--- app's "Similar books"), as the app's lists give a book, the ones a Kindle can open only.
+function Api:recommendations(book_id, limit)
+    local code, data, err = self:call("GET", "/api/v1/books/" .. tostring(book_id) .. "/recommendations"
+        .. query{ limit = math.max(1, math.min(25, tonumber(limit) or 12)) }, { timeouts = { 8, 20 } })
+    if code ~= 200 or type(data) ~= "table" then return nil, err or ("http_" .. tostring(code)) end
+    return Api.recommended(data)
+end
+
+--- Pure (run_tests.lua): Grimmory's recommended books ([ Book ] or [ { book, similarityScore } ])
+--- as list books.
+function Api.recommended(data)
+    local readable = {}
+    for _i, t in ipairs(Api.READABLE_TYPES) do readable[t] = true end
+    local out = {}
+    for _i, item in ipairs(type(data) == "table" and data or {}) do
+        local b = type(item) == "table" and (type(item.book) == "table" and item.book or item) or {}
+        local m = type(b.metadata) == "table" and b.metadata or {}
+        local pf = type(b.primaryFile) == "table" and b.primaryFile or {}
+        local kind = type(pf.bookType) == "string" and pf.bookType:upper() or (type(b.primaryFileType) == "string" and b.primaryFileType:upper()) or nil
+        local authors = {}
+        for _j, a in ipairs(type(m.authors) == "table" and m.authors or (type(b.authors) == "table" and b.authors) or {}) do
+            if type(a) == "string" then authors[#authors + 1] = a end
+        end
+        if b.id ~= nil and kind and readable[kind] then
+            out[#out + 1] = { id = b.id, title = m.title or b.title, authors = authors,
+                seriesName = type(m.seriesName) == "string" and m.seriesName or nil, seriesNumber = tonumber(m.seriesNumber),
+                primaryFileType = kind, fileSizeKb = tonumber(pf.fileSizeKb) or tonumber(b.fileSizeKb),
+                primaryFileName = type(pf.fileName) == "string" and pf.fileName or nil }
+        end
+    end
+    return out
+end
+
 --- PUT /api/v1/app/books/{id}/progress with { fileProgress = {...} }.
 function Api:putProgress(book_id, body)
     local clean = {}

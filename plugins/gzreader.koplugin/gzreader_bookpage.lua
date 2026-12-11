@@ -6,7 +6,11 @@ this device" with its format and size over a black Download button and
 Download & open; a row of facts (published, language, pages, file) between two
 rules; its description (scrolls: page keys, a swipe); its genres as pills. A
 BookOrbit book with its own narration has a choice over the buttons: With
-narration or Book only, each with its size (gzreader_narratedopen.lua).
+narration or Book only, each with its size (gzreader_narratedopen.lua). At the
+foot, the books that go with it (gzreader_related.lua): More in series, By
+author, Similar, each offered only when the server has some; a row of covers
+under the one chosen; a tap on a cover opens that book (its page, or the book
+when it's on the device).
 
 What the list already has shows at once; the rest (description, genres,
 rating…) comes from Grimmory's book page (/api/v1/app/books/{id}) in the
@@ -23,6 +27,7 @@ local Font = require("ui/font")
 local FrameContainer = require("ui/widget/container/framecontainer")
 local Geom = require("ui/geometry")
 local GestureRange = require("ui/gesturerange")
+local InputContainer = require("ui/widget/container/inputcontainer")
 local HorizontalGroup = require("ui/widget/horizontalgroup")
 local HorizontalSpan = require("ui/widget/horizontalspan")
 local ScrollTextWidget = require("ui/widget/scrolltextwidget")
@@ -262,6 +267,136 @@ function BookPage:pill(text, width, dark, callback)
     return ring, btn
 end
 
+--- Something in the foot's row that's tapped (or pressed with the 5-way on it): a ring round it
+--- that's black while the 5-way is there.
+local Cell = InputContainer:extend{ callback = nil, page = nil }
+function Cell:init()
+    self.ring = FrameContainer:new{ padding = S(2), bordersize = S(2), margin = 0, radius = self.radius or S(6), color = Blitbuffer.COLOR_WHITE, self.inner }
+    self[1] = self.ring
+    self.dimen = Geom:new{ x = 0, y = 0, w = 0, h = 0 }
+    self.ges_events = { TapCell = { GestureRange:new{ ges = "tap", range = function() return self.dimen end } } }
+end
+function Cell:getSize() return self.ring:getSize() end
+function Cell:paintTo(bb, x, y)
+    local s = self.ring:getSize()
+    self.dimen = Geom:new{ x = x, y = y, w = s.w, h = s.h }
+    self.ring:paintTo(bb, x, y)
+end
+function Cell:onTapCell()
+    if self.callback then self.callback() end
+    return true
+end
+function Cell:mark(on)
+    self.ring.color = on and Blitbuffer.COLOR_BLACK or Blitbuffer.COLOR_WHITE
+    UIManager:setDirty(self.page, function() return "fast", self.dimen end)
+    return true
+end
+--- (the 5-way's mark is the ring: what's inside isn't told, or a button there would turn itself inside out)
+function Cell:handleEvent(event)
+    if event.handler == "onFocus" then return self:mark(true) end
+    if event.handler == "onUnfocus" then return self:mark(false) end
+    return InputContainer.handleEvent(self, event)
+end
+BookPage.Cell = Cell
+
+--- The foot: the sections' names as pills (the one showing black), and under them a row of that
+--- section's covers with their titles (`compact`: smaller covers, no titles), › for the next ones
+--- when they don't all fit. → the widget and its rows for the 5-way, or nil with nothing to offer.
+function BookPage:relatedStrip(inner, compact)
+    local sections = self.related
+    if type(sections) ~= "table" or #sections == 0 then return nil end
+    local Related = require("gzreader_related")
+    local TextWidget = require("ui/widget/textwidget")
+    local Button = require("ui/widget/button")
+    local cur = sections[1]
+    for _i, sec in ipairs(sections) do if sec.id == self.rel_tab then cur = sec end end
+    self.rel_tab = cur.id
+    -- the names
+    local tabs = HorizontalGroup:new{ align = "center" }
+    local tab_row = {}
+    for i, sec in ipairs(sections) do
+        local on = sec.id == cur.id
+        local btn = Button:new{ text = sec.label, radius = S(15), padding_v = S(4), padding_h = S(12), text_font_size = 14, text_font_bold = on,
+            bordersize = on and 0 or S(2), background = on and Blitbuffer.COLOR_BLACK or nil, show_parent = self,
+            callback = function()
+                if self.rel_tab == sec.id then return end
+                self.rel_tab, self.rel_page = sec.id, 1
+                self.focus_want = { i, "tabs" }
+                self:refresh()
+            end }
+        if on and btn.label_widget then btn.label_widget.fgcolor = Blitbuffer.COLOR_WHITE end
+        local cell = Cell:new{ inner = btn, page = self, callback = btn.callback, radius = S(19) }
+        if i > 1 then tabs[#tabs + 1] = HorizontalSpan:new{ width = S(4) } end
+        tabs[#tabs + 1] = cell
+        tab_row[#tab_row + 1] = cell
+    end
+    -- its covers
+    local cw = compact and S(56) or S(78)
+    local ch = math.floor(cw * 1.5)
+    local gap = S(6)
+    local cell_w = cw + 2 * S(4)
+    local more_w = S(40)
+    local fit = math.max(1, math.floor((inner + gap) / (cell_w + gap)))
+    if #cur.books > fit then fit = math.max(1, math.floor((inner - more_w) / (cell_w + gap))) end
+    local first, last, pages, page = Related.window(#cur.books, fit, self.rel_page)
+    self.rel_page = page
+    local row = HorizontalGroup:new{ align = "top" }
+    local cover_row = {}
+    local plugin = self.browser and self.browser.plugin
+    for i = first, last do
+        local b = cur.books[i]
+        local art
+        local ok, bb = pcall(function()
+            local Covers = require("gzreader_covers")
+            return Covers.state(b.id) == "have" and Covers.image(b.id, nil, cw, ch) or nil
+        end)
+        if ok and bb then
+            art = CenterContainer:new{ dimen = Geom:new{ w = cw, h = ch },
+                require("ui/widget/imagewidget"):new{ image = bb:copy(), image_disposable = true } }
+        else
+            art = FrameContainer:new{ width = cw, height = ch, padding = 0, bordersize = 1, background = Blitbuffer.COLOR_LIGHT_GRAY,
+                CenterContainer:new{ dimen = Geom:new{ w = cw - 2, h = ch - 2 },
+                    TextBoxWidget:new{ text = b.title or "?", face = Font:getFace("cfont", 10), width = cw - S(8), alignment = "center",
+                        height = ch - S(10), height_adjust = true, height_overflow_show_ellipsis = true, bgcolor = Blitbuffer.COLOR_LIGHT_GRAY } } }
+        end
+        local col = VerticalGroup:new{ align = "left", art }
+        if not compact then
+            local here = plugin and plugin.localPathFor and plugin:localPathFor(b.id)
+            col[#col + 1] = TextWidget:new{ text = (here and "\u{2713} " or "") .. Related.caption(cur.id, b), face = Font:getFace("cfont", 11),
+                max_width = cw, fgcolor = Blitbuffer.COLOR_DARK_GRAY }
+        end
+        local cell = Cell:new{ inner = col, page = self, callback = function() self:openRelated(b) end }
+        if #row > 0 then row[#row + 1] = HorizontalSpan:new{ width = gap } end
+        row[#row + 1] = cell
+        cover_row[#cover_row + 1] = cell
+    end
+    if pages > 1 then
+        local nxt = Button:new{ text = "\u{203A}", width = more_w - S(12), radius = S(15), padding_v = S(10), text_font_size = 18, bordersize = S(2),
+            show_parent = self, callback = function()
+                self.rel_page = page % pages + 1
+                self.focus_want = { "last", "covers" }
+                self:refresh()
+            end }
+        local cell = Cell:new{ inner = nxt, page = self, callback = nxt.callback, radius = S(19) }
+        row[#row + 1] = HorizontalSpan:new{ width = gap }
+        row[#row + 1] = CenterContainer:new{ dimen = Geom:new{ w = cell:getSize().w, h = ch }, cell }
+        cover_row[#cover_row + 1] = cell
+    end
+    return VerticalGroup:new{ align = "left", tabs, VerticalSpan:new{ width = S(6) }, row }, { tab_row, cover_row }
+end
+
+--- A cover at the foot tapped: that book. On the device: this page closes and the book opens; not
+--- yet: its own page over this one (Back comes back here).
+function BookPage:openRelated(b)
+    local browser = self.browser
+    if not (browser and browser.onBook) then return true end
+    local plugin = browser.plugin
+    if plugin and plugin.localPathFor and plugin:localPathFor(b.id) then UIManager:close(self) end
+    require("gzreader_log").info("book page: a related book opened from", tostring(self.rel_tab))
+    browser:onBook(b)
+    return true
+end
+
 function BookPage:build()
     local book = self.book
     local sw, sh = Screen:getWidth(), Screen:getHeight()
@@ -407,13 +542,26 @@ function BookPage:build()
         end
         if shown < #tags then tag_row[#tag_row + 1] = tag("+" .. (#tags - shown), true) end
     end
+    -- the books that go with it, at the foot (small when the screen is short of room)
+    local fixed = 2 * pad + back:getSize().h + S(6) + head:getSize().h + S(14)
+        + (facts_row and facts_row:getSize().h + S(12) or 0) + (tag_row and tag_row:getSize().h + S(12) or 0)
+    local dl_row = math.max(1, #layout - ((not usb and not busy) and 1 or 0))
+    local strip, strip_rows = self:relatedStrip(inner, false)
+    if strip and sh - fixed - strip:getSize().h - S(12) < S(110) then
+        if strip.free then pcall(strip.free, strip) end
+        strip, strip_rows = self:relatedStrip(inner, true)
+    end
+    local tabs_at, covers_at
+    if strip then
+        layout[#layout + 1] = strip_rows[1]; tabs_at = #layout
+        layout[#layout + 1] = strip_rows[2]; covers_at = #layout
+    end
     -- the description takes the rest
     local desc = BookPage.description(self.detail)
     if not desc then
         desc = require("gzreader_servername").fix(self.detail and _("No description in Grimmory.") or (self.failed and _("Couldn't get the description from Grimmory.") or _("Getting the description…")))
     end
-    local used = 2 * pad + back:getSize().h + S(6) + head:getSize().h + S(14)
-        + (facts_row and facts_row:getSize().h + S(12) or 0) + (tag_row and tag_row:getSize().h + S(12) or 0)
+    local used = fixed + (strip and strip:getSize().h + S(12) or 0)
     local dh = math.max(S(60), sh - used)
     -- (a short description is as tall as it is: its genres come right under it)
     local probe = TextBoxWidget:new{ text = desc, face = Font:getFace("cfont", 15), width = inner - S(20) }
@@ -431,11 +579,24 @@ function BookPage:build()
         body[#body + 1] = VerticalSpan:new{ width = S(12) }
         body[#body + 1] = tag_row
     end
+    if strip then
+        body[#body + 1] = VerticalSpan:new{ width = S(12) }
+        body[#body + 1] = strip
+    end
     self.frame = FrameContainer:new{ width = sw, height = sh, padding = pad, bordersize = 0, background = Blitbuffer.COLOR_WHITE, body }
     self[1] = self.frame
     self.layout = layout
     -- (the 5-way starts on Download, under any choice of copy)
-    self:moveFocusTo(1, math.max(1, #layout - ((not usb and not busy) and 1 or 0)), FocusManager.FOCUS_ONLY_ON_NT)
+    -- (…or stays on the foot's row when one of its keys drew the page again)
+    local want = self.focus_want
+    self.focus_want = nil
+    if want and want[2] == "tabs" and tabs_at then
+        self:moveFocusTo(math.min(tonumber(want[1]) or 1, #layout[tabs_at]), tabs_at, FocusManager.FOCUS_ONLY_ON_NT)
+    elseif want and want[2] == "covers" and covers_at then
+        self:moveFocusTo(#layout[covers_at], covers_at, FocusManager.FOCUS_ONLY_ON_NT)
+    else
+        self:moveFocusTo(1, dl_row, FocusManager.FOCUS_ONLY_ON_NT)
+    end
 end
 
 function BookPage:refresh()
@@ -515,6 +676,7 @@ function BookPage.fetch(page, browser, book)
         if type(detail) == "table" then page.detail = detail else page.failed = true end
         if type(detail) == "table" and detail.has_ebook ~= nil then page.has_ebook = detail.has_ebook end
         page:refresh()
+        BookPage.fetchRelated(page, browser, book)
     end)
     -- its audiobook: how big, how long, who reads it
     if page.audio and browser.api.audiobookInfo and not page.audio.plex then
@@ -536,11 +698,40 @@ function BookPage.fetch(page, browser, book)
     -- not on the Kindle yet: into the list's cover cache (the list then
     -- has it too)
     local Covers = require("gzreader_covers")
+    if not book.id then return end
     if Covers.state(book.id) == "missing" and not lfs.attributes(require("gzreader_browser").thumbPath(book), "size") then
         Async.call(browser.api, "downloadThumbnail", { book.id, Covers.path(book.id) }, function(ok)
             if ok and not page.closed then page:refresh() end
         end)
     end
+end
+
+--- The books that go with it (after its details: they can name its series and authors), then
+--- the covers of those that aren't on the Kindle yet.
+function BookPage.fetchRelated(page, browser, book)
+    if page.closed or page.related_asked or not (browser.api and book.id) then return end
+    page.related_asked = true
+    local Related = require("gzreader_related")
+    local d = type(page.detail) == "table" and page.detail or {}
+    local about = { id = book.id, seriesName = book.seriesName or d.seriesName,
+        authors = (type(book.authors) == "table" and #book.authors > 0) and book.authors or d.authors }
+    require("gzreader_async").run(browser.api, function(api) return Related.gather(api, about) end, function(lists)
+        if page.closed or type(lists) ~= "table" then return end
+        page.related = Related.sections(lists, book)
+        local count, wanted = 0, {}
+        for _i, sec in ipairs(page.related) do
+            count = count + #sec.books
+            for _j, b in ipairs(sec.books) do wanted[#wanted + 1] = { id = b.id } end
+        end
+        require("gzreader_log").info("book page: related books,", #page.related, "sections,", count, "books")
+        if #page.related == 0 then return end
+        page:refresh()
+        pcall(function()
+            require("gzreader_covers").fetch(browser.plugin, wanted, function(got)
+                if (tonumber(got) or 0) > 0 and not page.closed then page:refresh() end
+            end)
+        end)
+    end, "related books")
 end
 
 return BookPage
