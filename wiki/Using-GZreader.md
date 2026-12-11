@@ -13,6 +13,8 @@ Music and Audiobook tiles appear while something plays, and Downloads while some
 
 ![The quick panel at Home](https://raw.githubusercontent.com/9retirement6irk/GZreader/main/docs/screenshots/home-menu.png)
 
+With the **Cards** menu style (Settings → Display and light → Menu style), the quick panel in a book has a card above its tiles: the book's name, a bar of how far through it you are with the page, and the chapter with the pages left in it. Tap the card for the table of contents.
+
 ### Choosing the tiles
 
 **Settings → Home and tabs → Quick panel** lets you:
