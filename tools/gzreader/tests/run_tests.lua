@@ -16849,6 +16849,58 @@ print("Calendar tab")
         Cal.plugin, Cal.events = nil, nil
     end
 
+    print("The Library: Downloads and the Catalog as one page, while Home is the widget board (gzreader_library.lua)")
+    do
+        local Lib = require("gzreader_library")
+        check(Lib.keep("all", true) and Lib.keep("all", false) and Lib.keep("device", true) and not Lib.keep("device", false)
+            and Lib.keep("server", false) and not Lib.keep("server", true) and Lib.keep(nil, false),
+            "Show: all books; on this Kindle; not on this Kindle")
+        local kept_f, kept_v = G_reader_settings:readSetting(Lib.FILTER), G_reader_settings:readSetting(Lib.VIEW)
+        G_reader_settings:saveSetting(Lib.FILTER, nil); G_reader_settings:saveSetting(Lib.VIEW, nil)
+        local f0, v0 = Lib.filter(), Lib.view()
+        G_reader_settings:saveSetting(Lib.FILTER, "device"); G_reader_settings:saveSetting(Lib.VIEW, "list_image_meta")
+        local f1, v1 = Lib.filter(), Lib.view()
+        G_reader_settings:saveSetting(Lib.FILTER, "nonsense"); G_reader_settings:saveSetting(Lib.VIEW, 7)
+        check(f0 == "all" and v0 == "mosaic_image" and f1 == "device" and v1 == "list_image_meta" and Lib.filter() == "all" and Lib.view() == "mosaic_image"
+            and Lib.filterLabel("server") == "Not on this Kindle" and Lib.viewLabel("list_image_meta") == "List" and Lib.summary("Title", "device") == "Title \u{00B7} On this Kindle",
+            "it opens on all books as covers; the choices are kept; a setting it doesn't know is the first choice")
+        G_reader_settings:saveSetting(Lib.FILTER, kept_f); G_reader_settings:saveSetting(Lib.VIEW, kept_v)
+        local lb = Lib.localBooks({ ["12"] = { path = "/b/Zebra.epub", title = "Zebra", format = "epub" }, ["7"] = { path = "/b/gone.epub", title = "Gone" },
+            x9 = { path = "/b/apple.pdf" }, bad = "no" },
+            { { path = "/b/Zebra.epub", name = "Zebra.epub" }, { path = "/b/sub/My Own.mobi", name = "My Own.mobi" }, { path = "/b/sub/My Own.mobi" }, {} },
+            function(p) return p ~= "/b/gone.epub" end)
+        check(#lb == 3 and lb[1].title == "apple" and lb[1].id == "x9" and lb[2].title == "My Own" and lb[2].gz_only_here == true and lb[2].primaryFileType == "MOBI"
+            and lb[2].id == nil and lb[3].title == "Zebra" and lb[3].id == 12 and lb[3].primaryFileType == "EPUB" and lb[3].gz_only_here == nil
+            and #Lib.localBooks(nil, nil, function() return true end) == 0,
+            "on this Kindle: the server's books whose file is still here, then the folder's other books (none twice), by title")
+        local dir = WORK .. "/library-files"
+        os.execute("mkdir -p '" .. dir .. "/a/b/c' '" .. dir .. "/x.sdr'")
+        for _i, n in ipairs({ "/one.epub", "/a/two.PDF", "/a/b/three.mobi", "/a/b/c/too-deep.epub", "/notes.txt.bak", "/.hidden.epub", "/x.sdr/meta.epub" }) do
+            local fh = io.open(dir .. n, "wb"); fh:write("x"); fh:close()
+        end
+        local names = {}
+        for _i, f in ipairs(Lib.files(dir)) do names[#names + 1] = f.name end
+        table.sort(names)
+        check(table.concat(names, "|") == "one.epub|three.mobi|two.PDF" and #Lib.files(nil) == 0 and #Lib.files(dir .. "/nowhere") == 0,
+            "the books folder's files: books only, two folders deep, not a book's own settings folder or hidden files")
+        local page_items = { { text = "Search" }, { book = { id = 1 } }, { book = { id = 2 } }, { book = { id = 3, gz_path = "/b/x" } }, { book = { title = "mine" } }, { book = { id = 5 } } }
+        local to_get = Lib.pageToGet(page_items, 1, 5, function(b) return b.id == 2 end)
+        check(#to_get == 1 and to_get[1].id == 1 and #Lib.pageToGet(page_items, 2, 5, function() return false end) == 1 and #Lib.pageToGet({}, 1, 9, function() end) == 0,
+            "a hold offers the page's books that aren't here: not ones on the Kindle or queued, not the Kindle's own, not another page's")
+        local brs = io.open(PLUGIN .. "/gzreader_browser.lua"):read("*a")
+        local cms = io.open(PLUGIN .. "/gzreader_covermenu.lua"):read("*a")
+        local shs = io.open(PLUGIN .. "/gzreader_bookshop.lua"):read("*a")
+        local nvs = io.open(PLUGIN .. "/../zenos.koplugin/modules/filebrowser/patches/navbar.lua"):read("*a")
+        check(brs:find('if okl and self.section == "books" and not (opts and (opts.section or opts.only)) and Lib.enabled() then', 1, true)
+            and brs:find("if opts.keep and not opts.keep(book) then return nil end", 1, true) and brs:find("items.gz_library = spec.library", 1, true)
+            and brs:find("reopen = opts.reopen or function()", 1, true) and cms:find("if okl and Lib.enabled() then return Lib.view() end", 1, true)
+            and shs:find('not (type(menu.item_table) == "table" and menu.item_table.gz_library)', 1, true),
+            "while Home is the board the Catalog tab opens on the Library: its filter, its own Covers or List (not the bookshop's shelves)")
+        check(nvs:find('if is_tab_enabled(id) and tabs_by_id[id] and not (gz_library and id == "books") then', 1, true)
+            and nvs:find('tab = setmetatable({ label = _("Library") }, { __index = tab })', 1, true) and loadfile(PLUGIN .. "/../zenos.koplugin/modules/filebrowser/patches/navbar.lua") ~= nil,
+            "…Downloads isn't among the pages, and the Catalog's page is named Library")
+    end
+
     print("Home as a widget board (gzreader_homeboard.lua), in the Desk view's place")
     do
         local HB = require("gzreader_homeboard")
