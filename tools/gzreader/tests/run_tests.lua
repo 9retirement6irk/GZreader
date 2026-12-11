@@ -7317,6 +7317,28 @@ do
             "what it shows: authors, series, Goodreads rating, genres, the facts")
         check(BP.description({ description = "<p>A <b>bold</b> start.</p>" }):match("A bold start") and BP.description({}) == nil,
             "its description as text")
+        -- the page's look: stars, the row of facts, genres one by one, the file's line
+        local st = BP.stars(detail)
+        local st2 = BP.stars({ communityRating = { provider = "Hardcover", rating = 2.4, count = 0 } })
+        check(st.stars == "\u{2605}\u{2605}\u{2605}\u{2605}\u{2606}" and st.says == "4.12 · 1,234 ratings" and st2.stars == "\u{2605}\u{2605}\u{2606}\u{2606}\u{2606}" and st2.says == "2.40"
+            and BP.stars({}) == nil and BP.stars(nil) == nil and BP.stars({ goodreadsRating = 0 }) == nil and BP.stars({ goodreadsRating = 9 }).stars == string.rep("\u{2605}", 5),
+            "the rating as five stars (rounded) with its figure and how many gave it; none with no rating")
+        local cl = BP.cells({ primaryFileType = "epub", fileSizeKb = 4300 }, { publishedDate = "2012-11-01", language = "en", pageCount = 288, publisher = "Example House" })
+        local cl2 = BP.cells({ primaryFileType = "PDF" }, { language = "xx-YY" })
+        check(#cl == 4 and cl[1].value == "2012" and cl[1].label == "Published" and cl[2].value == "English" and cl[2].label == "Language" and cl[3].value == "288"
+            and cl[3].label == "Pages" and cl[4].value == "EPUB · 4.2 MB" and cl[4].label == "Example House"
+            and #cl2 == 2 and cl2[1].value == "xx-YY" and cl2[2].value == "PDF" and cl2[2].label == "File" and #BP.cells({ title = "x" }, nil) == 0
+            and BP.cells({}, { language = "EN-gb" })[1].value == "English",
+            "the row of facts: published, language (by name when known), pages, the file under its publisher; only what's known")
+        check(table.concat(BP.tags({ categories = { "Audiobook;Nonfiction;Technology", "nonfiction", " Art " } }), "|") == "Art|Audiobook|Nonfiction|Technology"
+            and #BP.tags(nil) == 0 and #BP.tags({}) == 0 and BP.fileLine({ fileSizeKb = 512 }) == "512 KB" and BP.fileLine({}) == nil,
+            "its genres one by one for the pills; the file's line")
+        local psrc = io.open(PLUGIN .. "/gzreader_bookpage.lua"):read("*a")
+        check(psrc:find("covers_fullscreen = true", 1, true) and psrc:find('if not (ges and ges.direction == "east") then return false end', 1, true)
+            and psrc:find("if dark and btn.label_widget then btn.label_widget.fgcolor = Blitbuffer.COLOR_WHITE end", 1, true)
+            and psrc:find("layout[#layout + 1] = { main_btn }", 1, true) and psrc:find("function btn:onFocus() return mark(true) end", 1, true)
+            and not psrc:find("onTapOutside", 1, true),
+            "the page fills the screen: a swipe to the right goes back; Download is a black pill the 5-way stops on (a ring round it, not turned white)")
         local bare = BP.facts({ title = "x" }, nil)
         check(bare.rating == nil and bare.genres == nil and bare.facts == nil, "nothing known: nothing made up")
         -- the 5-way's keys (FocusManager's, set before init) are kept
@@ -25086,7 +25108,8 @@ print("BookOrbit as the book server: sign in, browse, covers, download")
     check(full and full.primaryFile.id == 5101 and full.primaryFileId == 5101 and full.metadata.description == "About The Long Way Round."
         and full.libraryId == 1 and full.fileSizeKb == 2 and #full.primaryFile.fileHash == 32, "a book's record: its file and metadata")
     local d = plugin.api:getBookDetail(101)
-    check(d and d.publisher == "Example House" and d.pageCount == 240 and d.seriesName == "Waymarks" and d.seriesNumber == 1, "a book's page")
+    check(d and d.publisher == "Example House" and d.pageCount == 240 and d.seriesName == "Waymarks" and d.seriesNumber == 1 and d.language == "en"
+        and require("gzreader_bookpage").cells(full, d)[2].value == "English", "a book's page, with its language for the page's row of facts")
     local none, nerr = plugin.api:getBook(999)
     check(none == nil and nerr == "http_404" and plugin:describeError(nerr) == "BookOrbit returned an error (404).", "a missing book: BookOrbit's error, by name")
     -- the library index (authors and series come from it) builds from these pages
