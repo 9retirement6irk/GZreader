@@ -70,9 +70,9 @@ local Stickers = {
     -- GZreader's own packs: where they're downloaded from (tests and the emulator: GZ_STICKER_SITE)
     SITE = "https://9retirement6irk.github.io/GZreader/stickers",
     TEST_SITE = "https://raw.githubusercontent.com/9retirement6irk/GZreader/beta/docs/stickers",
-    MAX_CATALOGUE_BYTES = 512 * 1024,
+    MAX_CATALOGUE_BYTES = 4 * 1024 * 1024, -- (the list of packs: a hub's pack of 1000 stickers is about 150 kB of it)
     MAX_PACKS = 60,
-    MAX_PACK_ITEMS = 300,
+    MAX_PACK_ITEMS = 1000, -- (a pack's stickers: the hub's limit)
     MAX_FILE_BYTES = 1024 * 1024, -- (a pack's sticker: GZreader's own are 1 to 6 kB each)
     KIDPIX_ASK_AGAIN = 24 * 3600, -- (a Memos without Kid Pix stickers: asked again after a day, in case it's the fork by now)
 }
