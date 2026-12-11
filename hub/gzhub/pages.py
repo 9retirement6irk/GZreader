@@ -962,6 +962,11 @@ STICKERS_STYLE = """
 .stk .bar .gap { flex: 1; }
 .stk button.b { font: 15px var(--serif); color: #111; background: #fff; border: 1.5px solid #111; border-radius: 9px; padding: 6px 12px; cursor: pointer; }
 .stk button.b:hover { background: #f1f1f1; }
+.stk a.b { font: 15px var(--serif); color: #111; background: #fff; border: 1.5px solid #111; border-radius: 9px; padding: 6px 12px; text-decoration: none; display: inline-block; }
+.stk a.b:hover { background: #f1f1f1; }
+.stk .files { margin-top: 26px; padding-top: 14px; border-top: 1px solid var(--line, #d8d2c4); display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.stk .files .lead { color: var(--soft); margin-right: 4px; }
+.stk .files .gap { flex: 1; min-width: 12px; }
 .stk button.b.warn { color: #9b2c1f; border-color: #9b2c1f; }
 .stk .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 6px; }
 .stk .cell .gz { position: absolute; top: 4px; left: 4px; font: 700 10px/1 var(--sans, sans-serif); letter-spacing: .04em; color: #fff; background: #555; border-radius: 6px; padding: 3px 5px; }
@@ -1086,10 +1091,10 @@ def pictures_page(config, user, csrf, kind):
             '<p class="note">%s</p>'
             '<div id="pictures" class="stk pages" data-prefix="%s" data-csrf="%s" data-kind="%s" data-title="%s" data-noun="%s" data-nouns="%s" data-fit="%s" data-format="%s">'
             '<p class="note">This page needs JavaScript.</p></div>'
-            '<script src="%s/static/inline.js"></script><script src="%s/static/subpacks.js"></script><script src="%s/static/pictures.js"></script>'
+            '<script src="%s/static/inline.js"></script><script src="%s/static/subpacks.js"></script><script src="%s/static/packfile.js"></script><script src="%s/static/pictures.js"></script>'
             % (STICKERS_STYLE, PICTURES_STYLE, NOTES_STYLE, head, escape(words["note"]), escape(config.prefix), escape(csrf or ""), escape(kind),
                escape(words["title"]), escape(words["noun"]), escape(words["nouns"]), escape(words["fit"]), escape(words["format"]), escape(config.prefix),
-               escape(config.prefix), escape(config.prefix)))
+               escape(config.prefix), escape(config.prefix), escape(config.prefix)))
     return page(config, words["title"], body, user, csrf, kind)
 
 
@@ -1098,9 +1103,9 @@ def stickers_page(config, user, csrf):
     body = ('<style>%s%s</style><div class="userhead"><h1>Notes</h1></div>%s'
             '<p class="note">The sticker packs Kindles joined to this hub can download (their Stickers window, + Packs). A Kindle keeps the packs it downloaded as they are here, from its next check-in.</p>'
             '<div id="stickers" class="stk" data-prefix="%s" data-csrf="%s"><p class="note">This page needs JavaScript.</p></div>'
-            '<script src="%s/static/inline.js"></script><script src="%s/static/subpacks.js"></script><script src="%s/static/stickers.js"></script>'
+            '<script src="%s/static/inline.js"></script><script src="%s/static/subpacks.js"></script><script src="%s/static/packfile.js"></script><script src="%s/static/stickers.js"></script>'
             % (STICKERS_STYLE, NOTES_STYLE, notes_tabs(config, "stickers"), escape(config.prefix), escape(csrf or ""), escape(config.prefix),
-               escape(config.prefix), escape(config.prefix)))
+               escape(config.prefix), escape(config.prefix), escape(config.prefix)))
     return page(config, "Stickers", body, user, csrf, "stickers")
 def game_page(config, user, csrf, game, events, names, may_change, notice=None, error=None):
     """One game: who plays and how it stands, what happened in it, and (its maker or a manager) its room and settings."""
@@ -1146,6 +1151,7 @@ ACTIVITY_MARKS = {
     "device_renamed": ("Kindles", ""), "device_moved": ("Kindles", ""), "device_removed": ("Kindles", ""), "device_auto_update": ("Kindles", ""),
     "game_open": ("Games", ""), "game_shut": ("Games", ""), "game_settings": ("Games", ""), "game_close": ("Games", "warn"), "games_settings": ("Games", ""),
     "hub_backup": ("Hub", ""), "hub_backup_downloaded": ("Hub", "warn"),
+    "packs_exported": ("Packs", ""), "packs_imported": ("Packs", ""),
     "backup_made": ("Backups", ""), "backup_taken": ("Backups", "warn"), "backup_deleted": ("Backups", ""), "backup_every": ("Backups", ""),
     "action_asked": ("Kindles", ""), "action_cancelled": ("Kindles", ""), "action_done": ("Kindles", ""), "action_failed": ("Kindles", "warn"),
     "vault_started": ("Vault", ""), "person_key": ("Vault", ""), "key_handed": ("Vault", "warn"), "person_rekey": ("Vault", "warn"),
