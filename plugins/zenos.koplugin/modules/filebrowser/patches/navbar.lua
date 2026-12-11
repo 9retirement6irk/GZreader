@@ -2153,16 +2153,61 @@ local function apply_navbar()
     -- Bounded memo of shared label sizes + last measured navbar height.
     local navbar_layout_cache = { font_sizes = {}, font_count = 0 }
 
+    -- GZreader: Home as a widget board (gzreader_homeboard.lua): pages in the tab bar's place.
+    -- (kept on the layout cache: this function is at Lua's limit of 200 locals)
+    navbar_layout_cache.gzPageStrip = function()
+        local ok, HB = pcall(require, "gzreader_homeboard")
+        return ok and type(HB) == "table" and HB.enabled() == true
+    end
+
+    -- One page's dot on the strip: the page shown filled, the others rings; the one the keys are on in a square.
+    navbar_layout_cache.gzStripDot = function(is_active, is_focused)
+        local S = function(px) return Screen:scaleBySize(px) end
+        local side = S(22)
+        local dot = require("ui/widget/widget"):new{ dimen = Geom:new{ w = side, h = side } }
+        function dot:getSize() return self.dimen end
+        function dot:paintTo(bb, x, y)
+            local cx, cy, r = x + math.floor(side / 2), y + math.floor(side / 2), S(5)
+            if is_active then
+                bb:paintCircle(cx, cy, r, Blitbuffer.COLOR_BLACK)
+            else
+                bb:paintCircle(cx, cy, r, Blitbuffer.COLOR_DARK_GRAY, math.max(2, S(2)))
+            end
+            if is_focused and not is_active then bb:paintBorder(x, y, side, side, math.max(1, S(1)), Blitbuffer.COLOR_BLACK, S(4)) end
+        end
+        return dot
+    end
+
+    -- The name of the page shown, after its dots.
+    navbar_layout_cache.gzStripName = function(name, max_w, font_size)
+        local S = function(px) return Screen:scaleBySize(px) end
+        return HorizontalGroup:new{
+            HorizontalSpan:new{ width = S(12) },
+            VerticalGroup:new{ VerticalSpan:new{ width = S(9) },
+                TextWidget:new{ text = tostring(name or ""), face = library_font.getFace(font_size or navbar_font_size_steps[1] or 14), bold = true,
+                    max_width = math.max(S(40), max_w) },
+                VerticalSpan:new{ width = S(9) } },
+        }
+    end
+
+    -- One side of the strip (w wide), its arrow by the dots: grey when there's no page that way.
+    navbar_layout_cache.gzStripArrow = function(glyph, w, h, there, left)
+        local CenterContainer = require("ui/widget/container/centercontainer")
+        local aw = math.min(w, Screen:scaleBySize(44))
+        local arrow = CenterContainer:new{
+            dimen = Geom:new{ w = aw, h = h },
+            TextWidget:new{ text = glyph, face = require("ui/font"):getFace("cfont", 26), bold = true,
+                fgcolor = there and Blitbuffer.COLOR_BLACK or Blitbuffer.COLOR_LIGHT_GRAY },
+        }
+        local rest = HorizontalSpan:new{ width = math.max(0, w - aw) }
+        return left and HorizontalGroup:new{ rest, arrow } or HorizontalGroup:new{ arrow, rest }
+    end
+
+
     -- Syncs config/tabs and computes the shared layout inputs (no widgets).
     local function prepareNavBar()
         if not is_navbar_enabled() then
             return nil
-        end
-        -- GZreader: Home as a desk (gzreader_desk.lua) is the way to everything: no tab bar on any page
-        -- while it's on (each page other than Home has a close button in its status row: status_bar.lua)
-        do
-            local ok_desk, Desk = pcall(require, "gzreader_desk")
-            if ok_desk and type(Desk) == "table" and type(Desk.fullScreen) == "function" and Desk.fullScreen() then return nil end
         end
         config = loadConfig()
 
@@ -2325,6 +2370,18 @@ local function apply_navbar()
         local num_tabs, label_max_w = layout.num_tabs, layout.label_max_w
         local shared_font_size = layout.shared_font_size
 
+        -- GZreader: while Home is the widget board (gzreader_homeboard.lua) there are pages, not tabs:
+        -- in the middle a dot for each page (the one shown filled) and that page's name, an arrow each
+        -- side to the page before and the page after. The same tabs, keys and callbacks under it.
+        local gz_strip = navbar_layout_cache.gzPageStrip()
+        local gz_arrow_w = 0 -- (with the strip: how wide each side of the dots is, set once they're built)
+        local gz_active_idx
+        if gz_strip then
+            for i, tab in ipairs(visible_tabs) do
+                if tab.id == active_tab then gz_active_idx = i end
+            end
+        end
+
         -- Build tab content widgets and measure their natural widths
         local tab_widgets = {}
         local total_content_w = 0
@@ -2334,8 +2391,8 @@ local function apply_navbar()
         for i, tab in ipairs(visible_tabs) do
             -- GZreader: Z, X, C, V, B for the first five; Alt + the top row for more
             local hint = hints and (GZ_TAB_ROW_KEYS[i] or (HINT_KEYS[i] and ("Alt+" .. HINT_KEYS[i]))) or nil
-            local widget = createTabWidget(tab, label_max_w, tab.id == active_tab, shared_font_size, i == _navbar_focused_idx,
-                hint)
+            local widget = gz_strip and navbar_layout_cache.gzStripDot(tab.id == active_tab, i == _navbar_focused_idx)
+                or createTabWidget(tab, label_max_w, tab.id == active_tab, shared_font_size, i == _navbar_focused_idx, hint)
             tab_widgets[i] = widget
             total_content_w = total_content_w + widget:getSize().w
         end
@@ -2345,6 +2402,7 @@ local function apply_navbar()
         local gap_count = num_tabs + 1
         local base_gap = math.max(0, math.floor(remaining / gap_count))
         local extra_pixels = remaining - base_gap * gap_count
+        if gz_strip then base_gap, extra_pixels = 0, 0 end -- (the dots sit together)
 
         -- Build row with even spacing and track tab center positions for tap detection
         local row = HorizontalGroup:new{}
@@ -2366,6 +2424,23 @@ local function apply_navbar()
             row,
             HorizontalSpan:new{ width = navbar_h_padding },
         }
+        if gz_strip then
+            -- the dots, then the name of the page shown; what's left of the bar is the two sides, an arrow in each
+            navbar_layout_cache.gz_dots_w = x_pos
+            local shown = visible_tabs[gz_active_idx or 1]
+            local name_max = math.floor((screen_w - 2 * navbar_h_padding) * 0.5)
+            local name = shown and tostring(shown.label or shown.id) or ""
+            table.insert(row, navbar_layout_cache.gzStripName(name, name_max, getSharedFontSize({ name }, name_max)))
+            local h = row:getSize().h
+            gz_arrow_w = math.max(0, math.floor((screen_w - 2 * navbar_h_padding - row:getSize().w) / 2))
+            row_with_padding = HorizontalGroup:new{
+                HorizontalSpan:new{ width = navbar_h_padding },
+                navbar_layout_cache.gzStripArrow("\u{2039}", gz_arrow_w, h, (gz_active_idx or 1) > 1, true),
+                row,
+                navbar_layout_cache.gzStripArrow("\u{203A}", gz_arrow_w, h, (gz_active_idx or 1) < num_tabs, false),
+                HorizontalSpan:new{ width = navbar_h_padding },
+            }
+        end
 
         local visual_children = {}
 
@@ -2409,11 +2484,18 @@ local function apply_navbar()
 
         navbar.getTappedTabId = function(self, pos)
             if not self.dimen or not self.dimen:contains(pos) then return nil end
-            if pos.x < corner_dead_zone or pos.x > screen_w - corner_dead_zone then
+            if gz_strip then
+                -- GZreader: the strip's two sides: the page before, the page after (none that way: nothing);
+                -- a dot: its page; the name of the page shown: nothing
+                local at = gz_active_idx or 1
+                if pos.x < navbar_h_padding + gz_arrow_w then return at > 1 and visible_tabs[at - 1].id or nil end
+                if pos.x >= screen_w - navbar_h_padding - gz_arrow_w then return at < num_tabs and visible_tabs[at + 1].id or nil end
+                if pos.x - navbar_h_padding - gz_arrow_w >= (navbar_layout_cache.gz_dots_w or 0) then return nil end
+            elseif pos.x < corner_dead_zone or pos.x > screen_w - corner_dead_zone then
                 return nil
             end
             -- Find nearest tab by comparing tap position to midpoints between tab centers
-            local tap_x = pos.x - navbar_h_padding
+            local tap_x = pos.x - navbar_h_padding - gz_arrow_w
             local idx = 1
             for i = 1, num_tabs - 1 do
                 local boundary = (tab_centers[i] + tab_centers[i + 1]) / 2
@@ -2482,7 +2564,7 @@ local function apply_navbar()
                 layout.screen_w, navbar_icon_size, navbar_v_padding, layout.shared_font_size,
                 library_font.getFontName(), tostring(config.show_icons), tostring(config.show_labels),
                 tostring(config.active_tab_filled), tostring(config.active_tab_outlined),
-                tostring(config.show_top_border), tostring(Screen:isColorScreen()),
+                tostring(config.show_top_border), tostring(Screen:isColorScreen()), tostring(navbar_layout_cache.gzPageStrip()),
             }, "|")
             if sig ~= cache.height_sig then
                 local nb = createNavBar(layout)

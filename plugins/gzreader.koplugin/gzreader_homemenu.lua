@@ -316,43 +316,43 @@ function HomeMenu.setDisplayMode(mode)
     require("gzreader_log").info("display mode", mode)
 end
 
---- Home as a desk (gzreader_desk.lua): a view of the Home tab only, offered after Bookshelf when View is opened there.
-HomeMenu.DESK = { mode = "desk", label = _("Desk"), icon = "widgets" }
+--- Home as a widget board (gzreader_homeboard.lua): a view of the Home tab only, offered after Bookshelf when View is opened there.
+HomeMenu.BOARD = { mode = "board", label = _("Widget board"), icon = "widgets" }
 
---- The views View offers: on the Home tab, Desk too (`at_home`: nil asks whether Home is the tab shown).
+--- The views View offers: on the Home tab, the widget board too (`at_home`: nil asks whether Home is the tab shown).
 function HomeMenu.displayChoices(at_home)
-    local okd, Desk = pcall(require, "gzreader_desk")
-    if at_home == nil then at_home = okd and Desk.atHome() end
+    local okb, HB = pcall(require, "gzreader_homeboard")
+    if at_home == nil then at_home = okb and HB.atHome() end
     local out = {}
     for _i, d in ipairs(HomeMenu.DISPLAY_MODES) do
         out[#out + 1] = d
-        if d.mode == "bookshelf" and at_home and okd then out[#out + 1] = HomeMenu.DESK end
+        if d.mode == "bookshelf" and at_home and okb then out[#out + 1] = HomeMenu.BOARD end
     end
-    return out, at_home and okd and Desk.enabled() or false
+    return out, at_home and okb and HB.enabled() or false
 end
 
---- View `mode` chosen (one of displayChoices'): the desk on Home, or the books shown that way. Chosen on the
---- Home tab (`at_home`) while it is a desk, Home has its shelves again; chosen elsewhere, Home stays a desk.
+--- View `mode` chosen (one of displayChoices'): the board on Home, or the books shown that way. Chosen on the
+--- Home tab (`at_home`) while it is a board, Home has its shelves again; chosen elsewhere, Home stays a board.
 function HomeMenu.chooseDisplay(mode, at_home)
-    local okd, Desk = pcall(require, "gzreader_desk")
-    if mode == "desk" then
-        if okd then Desk.set(true) end
+    local okb, HB = pcall(require, "gzreader_homeboard")
+    if mode == "board" then
+        if okb then HB.set(true) end
         return
     end
-    local was_desk = okd and at_home and Desk.enabled()
+    local was_board = okb and at_home and HB.enabled()
     if mode ~= HomeMenu.displayMode() then HomeMenu.setDisplayMode(mode) end
-    if was_desk then Desk.set(false) end
+    if was_board then HB.set(false) end
 end
 
 --- Tiles or a list, for Downloads, the other book folders and the Grimmory
---- tab; on the Home tab, the desk too. on_changed() runs after a change (the Grimmory tab redraws).
+--- tab; on the Home tab, the widget board too. on_changed() runs after a change (the Grimmory tab redraws).
 function HomeMenu.showDisplay(on_changed)
     local ButtonDialog = require("ui/widget/buttondialog")
     local okc, icons = pcall(require, "common/inline_icon_map")
-    local okd, Desk = pcall(require, "gzreader_desk")
-    local at_home = okd and Desk.atHome() or false
-    local choices, desk_on = HomeMenu.displayChoices(at_home)
-    local cur = desk_on and "desk" or HomeMenu.displayMode()
+    local okb, HB = pcall(require, "gzreader_homeboard")
+    local at_home = okb and HB.atHome() or false
+    local choices, board_on = HomeMenu.displayChoices(at_home)
+    local cur = board_on and "board" or HomeMenu.displayMode()
     local dialog
     local buttons = {}
     for _i, d in ipairs(choices) do
