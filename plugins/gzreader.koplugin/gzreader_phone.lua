@@ -262,6 +262,12 @@ local function state(S, flash)
             sso = ml.sso == true, redirect_uri = redirect_uri, sso_relay = relay,
             form = sec == "recipes" and flash.form or { server = ml.server }, error = sec == "recipes" and flash.error or nil }
     end
+    -- PinePods (the Podcasts tab): on Kindles with Wi-Fi that can play sound. The key is never sent back to the page.
+    if not require("gzreader_usbsync").noWifi() and require("gzreader_touch").player() then
+        local pp = type(store.pinepods) == "table" and store.pinepods or {}
+        st.podcasts = { connected = pp.server ~= nil and pp.key ~= nil, host = host(pp.server),
+            form = sec == "podcasts" and flash.form or { server = pp.server }, error = sec == "podcasts" and flash.error or nil }
+    end
     -- the device hub (gzreader_hub.lua): not on the Kindles without Wi-Fi
     if not require("gzreader_usbsync").noWifi() then
         local Hub = require("gzreader_hub")
@@ -1028,6 +1034,23 @@ function Phone.open(plugin, opts)
         toast(_("Recipes: disconnected from Mealie."))
         return back({ ok = true, text = _("Disconnected from Mealie."), section = "recipes" })
     end
+    -- PinePods (gzreader_pinepods.lua): address and API key
+    routes["/podcasts"] = function(form)
+        local ok, err = require("gzreader_pinepods").connect(plugin, form.server or "", form.key or "")
+        if not ok then
+            if failedLogin() then return 200, "text/html", PairPage.gone() end
+            return back({ section = "podcasts", error = err, form = { server = form.server } })
+        end
+        S.changes.podcasts = true
+        toast(_("Podcasts: connected to PinePods."))
+        return back({ ok = true, text = _("Connected to PinePods. Turn the Podcasts tab on in Settings → Accounts and services → Podcasts."), section = "podcasts" })
+    end
+    routes["/podcasts/disconnect"] = function()
+        require("gzreader_pinepods").disconnect(plugin)
+        S.changes.podcasts = true
+        toast(_("Podcasts: disconnected from PinePods."))
+        return back({ ok = true, text = _("Disconnected from PinePods."), section = "podcasts" })
+    end
     -- the daily paper: its switches and feeds (addresses are never logged)
     routes["/paper"] = function(form)
         require("gzreader_daily").pageSave(plugin, form)
@@ -1705,6 +1728,10 @@ function Phone.afterClose(S)
     if ch.recipes then
         local ms = plugin.store.mealie or {}
         lines[#lines + 1] = ms.token and T(_("Recipes: connected to Mealie as %1."), ms.name or "?") or _("Recipes: disconnected.")
+    end
+    if ch.podcasts then
+        local pp = type(plugin.store.pinepods) == "table" and plugin.store.pinepods or {}
+        lines[#lines + 1] = pp.key and _("Podcasts: connected to PinePods.") or _("Podcasts: disconnected.")
     end
     if ch.books then
         lines[#lines + 1] = T(_("%1 books received (the Downloads tab shows them)."), ch.books)

@@ -424,6 +424,7 @@ function M.connected(text, g)
         [_("Photos")] = function() return require("gzreader_immich"):new(st.immich or {}):isConnected() end,
         [_("House")] = function() return require("gzreader_house").client(g):isConnected() end,
         [_("Recipes")] = function() return require("gzreader_recipes").client(g):isConnected() end,
+        [_("Podcasts")] = function() return require("gzreader_podcasts").client(g):isConnected() end,
         [_("AI")] = function() return require("gzreader_ai").ready(g) end,
     }
     local f = checks[text]

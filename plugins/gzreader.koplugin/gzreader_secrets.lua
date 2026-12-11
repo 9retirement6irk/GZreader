@@ -45,6 +45,7 @@ local Secrets = {
         { "immich", "key" },
         { "hub", "token" },
         { "hub", "priv" },
+        { "pinepods", "key" },
         { "access", "key" }, { "access", "cf_id" }, { "access", "cf_secret" },
         { "handwriting", "claude", "key" }, { "handwriting", "openai", "key" },
     },
