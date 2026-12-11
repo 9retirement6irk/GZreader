@@ -244,6 +244,7 @@ function Panel.catalog()
             { id = "sort", label = _("Sort") },
             { id = "music", label = _("Music"), note = _("while it plays"), available = Touch.player },
             { id = "audiobook", label = _("Audiobook"), note = _("while one plays"), available = Touch.player },
+            { id = "output", label = _("Output"), note = _("with Music Assistant, while this Kindle plays over Bluetooth"), available = Touch.btAudio },
             { id = "tasks", label = _("Background tasks"), note = _("while one is running") },
         } },
         { id = "book", title = _("This book"), tiles = {
@@ -256,6 +257,7 @@ function Panel.catalog()
             { id = "markup", label = _("Mark up"), note = _("draw on the page, kept in Memos with the book and chapter; touch Kindles, while Memos is connected") },
             { id = "music", label = _("Music"), note = _("while it plays"), available = Touch.player },
             { id = "audiobook", label = _("Audiobook"), note = _("while one plays"), available = Touch.player },
+            { id = "output", label = _("Output"), note = _("with Music Assistant, while this Kindle plays over Bluetooth"), available = Touch.btAudio },
             { id = "flashcards", label = _("Flashcards"), note = _("make cards with your AI service, and quiz yourself") },
         } },
     }
@@ -533,6 +535,12 @@ local function audiobookTile(plugin)
 end
 Panel.audiobookTile = audiobookTile
 
+--- The Output tile: this Kindle's sound on one of Music Assistant's speakers (gzreader_musicassistant.lua).
+function Panel.outputTile(plugin, ui)
+    local ok, MA = pcall(require, "gzreader_musicassistant")
+    return ok and MA.tile(plugin, ui) or nil
+end
+
 --- gzreader_notes when the Notes tab (its board) is open on the screen, else nil.
 function Panel.notesOpen()
     local Notes = package.loaded["gzreader_notes"]
@@ -573,6 +581,7 @@ function Panel.homeTiles(plugin, book)
     end }
     list[#list + 1] = musicTile(plugin)
     list[#list + 1] = audiobookTile(plugin)
+    list[#list + 1] = Panel.outputTile(plugin)
     local Tasks = require("gzreader_tasks")
     if Tasks.count() > 0 then
         local item = Tasks.menuItem()
@@ -616,6 +625,7 @@ function Panel.bookTiles(plugin, ui)
     if okm then list[#list + 1] = BookMarkup.tile(plugin, ui) end
     list[#list + 1] = musicTile(plugin)
     list[#list + 1] = audiobookTile(plugin)
+    list[#list + 1] = Panel.outputTile(plugin, ui)
     -- (cards made from what you read, and a quiz: gzreader_flashcards.lua)
     local okf, Cards = pcall(require, "gzreader_flashcards")
     if okf then list[#list + 1] = Cards.tile(plugin, ui) end

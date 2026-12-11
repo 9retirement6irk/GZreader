@@ -1457,6 +1457,166 @@ print("House tab in the Bookshelf view: choosing music (the shelves' keys) and M
     Shop.bookshelf = was_shelf
 end)()
 
+print("Music Assistant (gzreader_musicassistant.lua): the sign-in, this Kindle's input, the speakers, the Output tile, the hub")
+;(function()
+    local MA = require("gzreader_musicassistant")
+    local Api = require("gzreader_api")
+    local kept_raw = Api.rawRequest
+    check(MA.normalizeServer("mass.local") == "http://mass.local:8095" and MA.normalizeServer(" https://ma.example.com/#/home ") == "https://ma.example.com"
+        and MA.normalizeServer("192.168.1.5:8097/api") == "http://192.168.1.5:8097" and MA.normalizeServer("ftp://x") == nil and MA.normalizeServer("") == nil
+        and MA.normalizeServer("user@host") == nil and MA.normalizeServer(nil) == nil,
+        "the address: Music Assistant's own port when none is typed, https and a port kept, a page's path dropped")
+    -- what's there
+    local players = {
+        { player_id = "sp-bed", name = "Bedroom speakers", type = "player", available = true, playback_state = "idle", can_group_with = { "sp-kit" } },
+        { player_id = "sp-kit", name = "Kitchen", type = "player", available = true, playback_state = "playing", active_source = "sendspin_source://audio_source/in-kindle" },
+        { player_id = "sp-liv", name = "Living room", type = "group", available = true, playback_state = "playing", active_source = "sp-liv", group_members = { "sp-liv", "sp-off" } },
+        { player_id = "sp-off", name = "Office", type = "player", available = true, playback_state = "playing", active_source = "sp-liv", synced_to = "sp-liv" },
+        { player_id = "sp-gone", name = "Attic", type = "player", available = false },
+        { player_id = "in-phone", name = "Pixel (Bluetooth)", type = "source", available = true },
+        { player_id = "in-kindle", name = "Will's Kindle Scribe (Bluetooth)", type = "source", available = true },
+        { player_id = "disp", name = "Hall display", type = "display", available = true },
+        "junk",
+    }
+    local inputs, speakers = MA.inputs(players), MA.speakers(players)
+    local names = {}
+    for i, sp in ipairs(speakers) do names[i] = sp.name end
+    check(#inputs == 2 and inputs[1].id == "in-phone" and inputs[2].name == "Will's Kindle Scribe (Bluetooth)" and #MA.inputs(nil) == 0,
+        "Music Assistant's inputs: its players of type source (one per device ToothSpin paired), by name")
+    check(table.concat(names, "|") == "Bedroom speakers|Kitchen|Living room|Office" and speakers[2].playing == "sendspin_source://audio_source/in-kindle"
+        and speakers[1].playing == nil and speakers[3].playing == nil and speakers[4].synced_to == "sp-liv" and #speakers[3].members == 2,
+        "the speakers to choose from: players and groups that are there (not inputs, displays or ones that are away), with what each plays")
+    check(MA.guess(inputs, "in-phone").id == "in-phone" and MA.guess(inputs, nil).id == "in-kindle" and MA.guess(inputs, "gone").id == "in-kindle"
+        and MA.guess({ inputs[1] }, nil).id == "in-phone" and MA.guess({}, nil) == nil
+        and MA.guess({ { id = "a", name = "Kindle one" }, { id = "b", name = "Kindle two" } }, nil) == nil,
+        "this Kindle's input: the one kept; else the only one; else the only one named Kindle; two Kindles: asked")
+    local uri = MA.uri("in-kindle")
+    local function show(plan)
+        local out = {}
+        for i, st in ipairs(plan) do out[i] = st[1] .. ":" .. tostring(st[2].queue_id or st[2].player_id or st[2].target_player) end
+        return table.concat(out, " ")
+    end
+    check(uri == "sendspin_source://audio_source/in-kindle" and show(MA.plan(speakers, uri, "sp-bed")) == "player_queues/play_media:sp-bed players/cmd/stop:sp-kit"
+        and MA.plan(speakers, uri, "sp-bed")[1][2].media == uri,
+        "another speaker chosen: the Kindle's input starts there, then stops where it was")
+    check(#MA.plan(speakers, uri, "sp-kit") == 0 and show(MA.plan(speakers, uri, nil)) == "players/cmd/stop:sp-kit" and #MA.plan(speakers, MA.uri("in-phone"), nil) == 0,
+        "the speaker it already plays on: nothing to do; Stop on the speakers: stopped there; not playing anywhere: nothing")
+    local off_plan = MA.plan(speakers, uri, "sp-off")
+    check(show(off_plan) == "players/cmd/set_members:sp-liv player_queues/play_media:sp-off players/cmd/stop:sp-kit" and off_plan[1][2].player_ids_to_remove[1] == "sp-off"
+        and select(2, MA.plan(speakers, uri, "sp-nowhere")) == "gone",
+        "a speaker that follows a group is taken out of it first; a speaker that's gone: said so")
+    check(MA.label(nil) == "Output" and MA.label({ "Bedroom speakers" }) == "Output: Bedroom speakers" and MA.label({ "a", "b" }) == "Output: 2 speakers", "the tile says where it plays")
+    -- one command: POST /api with the token, Music Assistant's own refusals told apart
+    local calls, answer = {}, nil
+    Api.rawRequest = function(method, url, opts)
+        calls[#calls + 1] = { method = method, url = url, opts = opts }
+        return answer(method, url, opts)
+    end
+    local c = MA:new({ server = "http://mass.local:8095", token = "tok-123" })
+    answer = function() return 200, players end
+    local got = c:command("players/all")
+    local first = calls[1]
+    check(got == players and first.method == "POST" and first.url == "http://mass.local:8095/api" and first.opts.headers["Authorization"] == "Bearer tok-123"
+        and first.opts.body.command == "players/all" and first.opts.body.args == nil and type(first.opts.body.message_id) == "string",
+        "a command: POST /api with the token; no args, no args key (an empty one would be sent as a list)")
+    answer = function() return 200, nil end
+    local done = c:command("players/cmd/stop", { player_id = "sp-kit" })
+    check(done == true and calls[2].opts.body.args.player_id == "sp-kit", "a command with nothing to answer: done")
+    answer = function() return 401, nil end
+    local _r1, e1 = c:command("players/all")
+    answer = function() return nil end
+    local _r2, e2 = c:command("players/all")
+    answer = function() return 400, { error_code = 3, details = "Player sp-x is not available" } end
+    local _r3, e3, more3 = c:command("players/cmd/stop", { player_id = "sp-x" })
+    answer = function() return 404, nil end
+    local _r4, e4 = c:command("players/all")
+    answer = function() return 502, nil end
+    local _r5, e5 = c:command("players/all")
+    check(e1 == "unauthorized" and e2 == "unreachable" and e3 == "refused" and more3 == "Player sp-x is not available" and e4 == "not_found" and e5 == "http_502"
+        and select(2, MA:new({}):command("players/all")) == "not_connected" and MA.why("refused", "x"):find("x", 1, true) ~= nil and MA.why("unauthorized"):find("token", 1, true) ~= nil,
+        "why a command failed: no answer, the token refused, Music Assistant's own words, no API there")
+    -- a plan run stops at the first step that fails
+    local ran = {}
+    answer = function(_m, _u, opts)
+        ran[#ran + 1] = opts.body.command
+        if opts.body.command == "player_queues/play_media" then return 400, { error_code = 9, details = "no" } end
+        return 200, nil
+    end
+    local ok_run, why_run = c:run(off_plan)
+    check(ok_run == nil and why_run == "refused" and table.concat(ran, " ") == "players/cmd/set_members player_queues/play_media", "a plan stops at the step Music Assistant refuses")
+    -- connecting: /info says it's Music Assistant, players/all that the token works
+    local saved = 0
+    local plugin = { store = {}, save = function() saved = saved + 1 end }
+    answer = function(method, url)
+        if method == "GET" and url:match("/info$") then return 200, { server_version = "2.11.0", server_id = "abc" } end
+        return 200, players
+    end
+    local ok_c, err_c = MA.connect(plugin, "mass.local", " tok-123 ")
+    check(ok_c == true and err_c == nil and plugin.store.musicassistant.server == "http://mass.local:8095" and plugin.store.musicassistant.token == "tok-123"
+        and plugin.store.musicassistant.version == "2.11.0" and saved == 1 and MA.client(plugin):isConnected(),
+        "connecting keeps the address and the token once Music Assistant has answered with them")
+    plugin.store.musicassistant.input, plugin.store.musicassistant.input_name = "in-kindle", "Kindle"
+    MA.connect(plugin, "http://mass.local:8095", "tok-456")
+    local kept_input = plugin.store.musicassistant.input
+    answer = function(method, url) if url:match("/info$") then return 200, { message = "hello" } end return 200, players end
+    local ok_n, err_n = MA.connect(plugin, "other.local", "tok")
+    answer = function(method, url) if url:match("/info$") then return 200, { server_version = "2.11.0" } end return 401, nil end
+    local ok_t, err_t = MA.connect(plugin, "mass.local", "bad")
+    local ok_e, err_e = MA.connect(plugin, "mass.local", "  ")
+    check(kept_input == "in-kindle" and plugin.store.musicassistant.token == "tok-456" and ok_n == false and err_n:find("doesn't look like Music Assistant", 1, true) ~= nil
+        and ok_t == false and err_t:find("token", 1, true) ~= nil and ok_e == false and err_e:find("long-lived token", 1, true) ~= nil
+        and MA.connect(plugin, "ftp://x", "t") == false,
+        "the same server again keeps which input is this Kindle's; another program at the address, a wrong token, no token: said, nothing kept")
+    -- the token is a secret, and the hub can send and receive the sign-in
+    local Secrets = require("gzreader_secrets")
+    local has_path = false
+    for _i, path in ipairs(Secrets.PATHS) do if path[1] == "musicassistant" and path[2] == "token" then has_path = true end end
+    local Hub = require("gzreader_hub")
+    local own = Hub.ownSignIn(plugin, "musicassistant")
+    local sendable = false
+    for _i, svc in ipairs(Hub.SENDABLE) do if svc == "musicassistant" then sendable = true end end
+    check(has_path and sendable and own.service == "musicassistant" and own.server == "http://mass.local:8095" and own.token == "tok-456"
+        and Hub.SERVICE_NAMES.musicassistant == "Speakers (Music Assistant)" and Hub.AREAS.musicassistant == nil
+        and Hub.ownSignIn({ store = {} }, "musicassistant") == nil,
+        "its token is kept with the secrets; the device hub can be sent this sign-in (it doesn't make the Music page the hub's)")
+    -- the Output tile: a Bluetooth Kindle, signed in, a Bluetooth speaker connected, something playing
+    local Touch, TTS = require("gzreader_touch"), require("gzreader_tts")
+    local k_bt, k_conn = Touch.btAudio, TTS.bluetoothAudio
+    local Mus = require("gzreader_music")
+    local k_cur = Mus.current
+    local bt, conn = true, true
+    Touch.btAudio = function() return bt end
+    TTS.bluetoothAudio = function() return conn end
+    Mus.current = { playing = true }
+    local tile = MA.tile(plugin, nil)
+    Mus.current = nil
+    local silent = MA.tile(plugin, nil)
+    plugin.tts = { active = true }
+    local reading = MA.tile(plugin, nil)
+    conn = false
+    local no_speaker = MA.tile(plugin, nil)
+    conn, bt = true, false
+    local no_bt = MA.tile(plugin, nil)
+    bt = true
+    local signed_out = MA.tile({ store = {}, tts = { active = true } }, nil)
+    plugin.store.musicassistant.playing_on = { "Bedroom speakers" }
+    local lit = MA.tile(plugin, nil)
+    check(tile and tile.id == "output" and tile.label == "Output" and tile.on == false and type(tile.run) == "function" and silent == nil and reading ~= nil
+        and no_speaker == nil and no_bt == nil and signed_out == nil and lit.label == "Output: Bedroom speakers" and lit.on == true,
+        "the Output tile: while music, an audiobook or read aloud plays on a Kindle whose Bluetooth speaker is connected and Music Assistant is signed in; it says where it plays")
+    Touch.btAudio, TTS.bluetoothAudio, Mus.current = k_bt, k_conn, k_cur
+    MA.disconnect(plugin)
+    check(plugin.store.musicassistant == nil and MA.client(plugin):isConnected() == false, "Disconnect forgets the address and the token")
+    Api.rawRequest = kept_raw
+    local psrc = io.open(PLUGIN .. "/gzreader_panel.lua"):read("*a")
+    local msrc = io.open(PLUGIN .. "/main.lua"):read("*a")
+    local masrc = io.open(PLUGIN .. "/gzreader_musicassistant.lua"):read("*a")
+    check(select(2, psrc:gsub("list%[#list %+ 1%] = Panel%.outputTile%(plugin", "")) == 2 and select(2, psrc:gsub('{ id = "output", label = _%("Output"%)', "")) == 2
+        and msrc:find('sub_item_table_func = function() return MA.settingsItems(self) end', 1, true)
+        and not masrc:find("Log%.[a-z]+%([^\n]*token") and not masrc:find("Log%.[a-z]+%([^\n]*st%.server"),
+        "Output is among the quick panel's tiles at Home and in a book; Settings → Music has Speakers (Music Assistant); the token is never logged")
+end)()
+
 print("House tab (Home Assistant): connecting, rooms, switching, Settings, the phone page")
 ;(function()
     local HA = require("gzreader_homeassistant")
@@ -1999,8 +2159,41 @@ print("House tab (Home Assistant): connecting, rooms, switching, Settings, the p
     c, b = post("/house/disconnect", {})
     check(c == 200 and not plugin.store.homeassistant.token and plugin.store.homeassistant.ask == false and not HA.loadCache(),
         "phone page: House: disconnected (address, token and the kept list gone)")
+    -- Music Assistant's speakers: a part of the Music tab, on Kindles whose sound goes out over Bluetooth
+    do
+        local TouchM, ApiM = require("gzreader_touch"), require("gzreader_api")
+        local k_player, k_bt, k_raw = TouchM.player, TouchM.btAudio, ApiM.rawRequest
+        TouchM.player = function() return true end
+        TouchM.btAudio = function() return false end
+        c, b = phone("'" .. P .. "'")
+        check(c == 200 and b:find('<section id="music" class="tab">', 1, true) and not b:find("Speakers (Music Assistant)", 1, true)
+            and not b:find('/speakers"', 1, true), "phone page: Music without Bluetooth sound: no Music Assistant part")
+        TouchM.btAudio = function() return true end
+        ApiM.rawRequest = function(method, url, opts)
+            if method == "GET" and url:match("/info$") then return 200, { server_version = "2.11.0", server_id = "abc" } end
+            if ((opts or {}).headers or {})["Authorization"] ~= "Bearer ma-test-token" then return 401, nil end
+            return 200, {}
+        end
+        plugin.store.musicassistant = nil
+        c, b = phone("'" .. P .. "'")
+        check(c == 200 and b:find('id="speakers"', 1, true) and b:find("Speakers (Music Assistant)", 1, true) and b:find('/speakers"', 1, true)
+            and b:find('name="token" type="password"', 1, true), "phone page: Music has Speakers (Music Assistant): an address and a token box")
+        c, b = post("/speakers", { "server=mass.local", "token=nope" })
+        check(c == 200 and b:find("token", 1, true) and b:find('class="err"', 1, true) and b:find('value="mass.local"', 1, true)
+            and not b:find("nope", 1, true) and plugin.store.musicassistant == nil,
+            "phone page: Speakers: a wrong token -> the page says so, the address kept in the box, the token not sent back")
+        c, b = post("/speakers", { "server=mass.local", "token=ma-test-token" })
+        local ms = plugin.store.musicassistant or {}
+        check(c == 200 and b:find("Connected to Music Assistant.", 1, true) and ms.token == "ma-test-token" and ms.server == "http://mass.local:8095"
+            and b:find("Connected to <b>Music Assistant</b> · mass.local:8095", 1, true) and not b:find("ma-test-token", 1, true),
+            "phone page: Speakers: connected, the page says to what and never shows the token")
+        c, b = post("/speakers/disconnect", {})
+        check(c == 200 and plugin.store.musicassistant == nil and b:find("Disconnected from Music Assistant.", 1, true),
+            "phone page: Speakers: disconnected (address and token gone)")
+        TouchM.player, TouchM.btAudio, ApiM.rawRequest = k_player, k_bt, k_raw
+    end
     scr.on_cancel()
-    check(closed and closed.house and Phone.session == nil and #UI.zmqs == 0, "phone page: closed, the caller hears House changed")
+    check(closed and closed.house and closed.speakers and Phone.session == nil and #UI.zmqs == 0, "phone page: closed, the caller hears House and Speakers changed")
     PS.new = orig_ps
 
 
