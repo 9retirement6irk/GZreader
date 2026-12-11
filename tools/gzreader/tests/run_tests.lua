@@ -8671,11 +8671,51 @@ do
         "times in words")
     check(Page.footer({ name = "Grimmory", at = 1000 }, 1000 + 600):find("from Grimmory, as of 10 minutes ago", 1, true) ~= nil
         and Page.footer({ name = "BookOrbit" }, 5):find("Nothing from BookOrbit yet", 1, true) ~= nil, "the page says whose numbers and how old")
+    -- the way to Reading Wrapped at the bottom of the page
+    check(Page.wrappedLine(2026) == "Reading Wrapped: your 2026 ›", "the page offers Reading Wrapped for the year")
+    local was_wrapped = package.loaded["common/reading_wrapped"]
+    local opened = 0
+    package.loaded["common/reading_wrapped"] = { show = function() opened = opened + 1 end }
+    check(Page.wrapped() == true and opened == 1, "…and opens it")
+    package.loaded["common/reading_wrapped"] = was_wrapped
+    local Device = require("device")
+    local was_touch = Device.isTouchDevice
+    Device.isTouchDevice = function() return false end
+    check(Page.footer({ name = "Grimmory", at = 1000 }, 1600):find("Down: Reading Wrapped. Any other key closes.", 1, true) ~= nil,
+        "…with keys, Down opens it (the footer says so)")
+    Device.isTouchDevice = was_touch
     -- numbers kept from the other server aren't shown as this one's
     rplugin.store.grimmory_stats.server = "bookorbit"
     check(GS.kept(rplugin) == nil and next(GS.all(rplugin).values) == nil or GS.all(rplugin).values.week_books ~= nil,
         "numbers kept from another server aren't this one's (asked again)")
     check(rplugin.store.grimmory_stats.server == "grimmory", "…and Grimmory's are back after asking")
+    -- Reading Wrapped from Grimmory: every device's year (gzreader_wrapsrv.lua, with the real client)
+    local Wrap = require("gzreader_wrapsrv")
+    local wyear = tonumber(os.date("%Y"))
+    ctl("/addsession?book=2&start=" .. wyear .. "-03-04T21:15:00Z&secs=3600")
+    ctl("/addsession?book=2&start=" .. wyear .. "-03-05T21:15:00Z&secs=1800")
+    ctl("/addsession?book=3&start=" .. wyear .. "-03-06T07:00:00Z&secs=600")
+    ctl("/addsession?book=3&start=" .. (wyear - 1) .. "-12-30T07:00:00Z&secs=99999")
+    rplugin.store.wrapped_server = nil
+    local wdone = 0
+    Wrap.refresh(rplugin, wyear, function() wdone = wdone + 1 end)
+    local wk = Wrap.kept(rplugin, wyear)
+    local b2
+    for _i, b in ipairs(wk and wk.books or {}) do if b.id == "2" then b2 = b end end
+    check(wdone == 1 and wk and wk.server == "grimmory" and b2 and b2.duration >= 5400 and b2.title == "Book 02" and b2.authors and b2.authors[1] == "Author 2",
+        "Reading Wrapped from Grimmory: the year's time per book, with its authors (last year's session left out)")
+    check(wk and wk.duration < 99999 and #wk.day_list >= 3 and wk.hours and wk.hours[1] ~= nil, "…the days read and the time per hour")
+    local wdata = { year = wyear, pages = 10, duration = 60, books = 0, top_books = {}, authors = {}, series = {}, genres = {}, days = {}, hours = {},
+        hour_books = {}, longest_streak = 0, reading_days = 0 }
+    check(Wrap.merge(rplugin, wdata, nil) and wdata.server == "Grimmory" and wdata.duration == wk.duration and wdata.reading_days >= 3
+        and wdata.longest_streak >= 3, "…merged into this Kindle's numbers")
+    ctl("/set?stats_perm=false")
+    rplugin.store.wrapped_server.at = 0
+    Wrap.refresh(rplugin, wyear, function() wdone = wdone + 1 end)
+    check(wdone == 2 and Wrap.kept(rplugin, wyear) and Wrap.kept(rplugin, wyear).duration == wk.duration,
+        "…Grimmory says no: the year asked for before stays, the slides go on")
+    ctl("/set?stats_perm=true")
+    rplugin.store.wrapped_server = nil
 end
 
 print("Home's recently read from the server (an option: also what isn't on this Kindle)")
@@ -25605,6 +25645,37 @@ print("BookOrbit as the book server: sign in, browse, covers, download")
         for _i, it in ipairs(Browser.grimmoryItems({ plugin = plugin, api = plugin.api, push = function() end })) do rows[#rows + 1] = it.text end
         check(not table.concat(rows, "|"):find("Reading stats", 1, true), "the server's card has no Reading stats row " .. table.concat(rows, "|"))
         plugin.store.grimmory_stats = nil
+        -- Reading Wrapped from BookOrbit: the dashboard with the e-reader sign-in, the sessions with the API key
+        local Wrap = require("gzreader_wrapsrv")
+        local wyear = tonumber(os.date("%Y"))
+        plugin.store.wrapped_server = nil
+        local wdone = 0
+        Wrap.refresh(plugin, wyear, function() wdone = wdone + 1 end)
+        local wk = Wrap.kept(plugin, wyear)
+        check(wdone == 1 and wk and wk.server == "bookorbit" and #wk.days > 0 and wk.duration > 0 and wk.finished_count == 3 and wk.finished[1].title,
+            "Reading Wrapped from BookOrbit: the days and the finished books from the dashboard")
+        local week_now = GS.isoWeekOfYear(os.time())
+        check(wk and wk.sessions_error == nil and (week_now < 2 or (wk.books_count >= 1 and wk.books[1].duration >= 1800 and wk.books[1].authors
+            and #wk.books[1].authors >= 1)), "…the sessions of the year (the API key's), with each book's authors")
+        local today_t = os.date("*t")
+        local weeks_due = (today_t.month == 12 and today_t.day >= 29) and Wrap.isoWeeks(wyear) + 1 or week_now
+        local weeks_asked = 0
+        for _i, r in ipairs(bctl("/_mock/state").seen or {}) do
+            if r[2] == "user-statistics/session-timeline" then weeks_asked = weeks_asked + 1 end
+        end
+        check(weeks_asked == weeks_due, "…asked a week at a time, each week of the year so far once (" .. weeks_asked .. " of " .. weeks_due .. ")")
+        local wdata = { year = wyear, pages = 10, duration = 60, books = 0, top_books = {}, authors = {}, series = {}, genres = {}, days = {}, hours = {},
+            hour_books = {}, longest_streak = 0, reading_days = 0 }
+        check(Wrap.merge(plugin, wdata, nil) and wdata.server == "BookOrbit" and wdata.duration == wk.duration and wdata.days_from_server
+            and #wdata.finished == 3, "…merged into this Kindle's numbers")
+        bctl("/_mock/set", '{"sessions_refused": true}')
+        plugin.store.wrapped_server = nil
+        Wrap.refresh(plugin, wyear, function() wdone = wdone + 1 end)
+        wk = Wrap.kept(plugin, wyear)
+        check(wdone == 2 and wk and wk.books == nil and wk.sessions_error and wk.duration > 0,
+            "…the sessions refused: every device's days anyway, the books then this Kindle's")
+        bctl("/_mock/set", '{"sessions_refused": false}')
+        plugin.store.wrapped_server = nil
     end)()
     -- with BookOrbit, nothing of Grimmory's runs or is loaded
     ;(function()
