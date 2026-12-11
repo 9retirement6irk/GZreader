@@ -715,8 +715,8 @@ print("Setup on this device: the services to tick, and the list after the guide"
     local Setup = require("gzreader_setupdevice")
     local ids = {}
     for _i, s in ipairs(Setup.SERVICES) do ids[#ids + 1] = s.id end
-    check(table.concat(ids, ",") == "grimmory,bookorbit,plex,memos,house,immich,mealie,calendar,hub",
-        "the services, in the order asked: Grimmory, BookOrbit, Plex, Memos, Home Assistant, Immich, Mealie, Calendar, the device hub")
+    check(table.concat(ids, ",") == "grimmory,bookorbit,plex,memos,house,immich,mealie,pinepods,calendar,hub",
+        "the services, in the order asked: Grimmory, BookOrbit, Plex, Memos, Home Assistant, Immich, Mealie, PinePods, Calendar, the device hub")
     local sel = Setup.exclusive({ grimmory = true, bookorbit = true, plex = true }, "bookorbit")
     check(sel.bookorbit and sel.grimmory == nil and sel.plex, "one book server: ticking BookOrbit unticks Grimmory, nothing else")
     sel = Setup.exclusive({ grimmory = true, bookorbit = true }, "grimmory")
@@ -3020,6 +3020,406 @@ print("Catalog: not signed in to Grimmory (it opens all the same)")
     check(bsrc:find("by.search or by.ab_search or by.mu_search", 1, true),
         "the Bookshelf view's slip is each page's own search line (the Audiobooks and Music slips did nothing)")
     require("gzreader_touch").audio = saved_audio
+end)()
+
+print("Podcasts (PinePods): the sign-in, the lists, an episode's audio, your place, playing, the tab, the widget board's card")
+;(function()
+    local PP = require("gzreader_pinepods")
+    local Pod = require("gzreader_podcasts")
+    local Mus = require("gzreader_music")
+    local Api = require("gzreader_api")
+    local NetM = require("gzreader_net")
+    local Engine = require("gzreader_audioengine")
+    local TouchM = require("gzreader_touch")
+    local T0 = { raw = Api.rawRequest, sync = AsyncMod.sync, usb = NetM.usb, run = NetM.run, connected = NetM.connected, player = TouchM.player,
+        chosen = Engine.chosen, play = Engine.play, running = Engine.running, stop = Engine.stop, position = Engine.position, played = Engine.played,
+        cache = Pod.cacheDir, current = Mus.current, multi = package.loaded["ui/widget/multiinputdialog"] }
+    AsyncMod.sync = true
+    NetM.usb = nil
+    NetM.run = function(fn) fn() end
+    TouchM.player = function() return true end
+    Pod.cacheDir = function() return WORK .. "/podcache" end
+    os.execute("rm -rf '" .. WORK .. "/podcache' '" .. WORK .. "/podlib' && mkdir -p '" .. WORK .. "/podcache' '" .. WORK .. "/podlib'")
+    -- what PinePods says, made plain
+    local now = os.time({ year = 2026, month = 6, day = 1, hour = 12 })
+    check(PP.dateText("2026-05-01T08:30:00", now) == "1 May" and PP.dateText("2024-12-24 00:00:00", now) == "24 Dec 2024" and PP.dateText("soon", now) == nil
+        and PP.lengthText(45 * 60) == "45 min" and PP.lengthText(3900) == "1 h 05" and PP.lengthText(20) == "under a minute" and PP.lengthText(0) == nil,
+        "a date and a length as the lists show them")
+    check(PP.plain("<p>Hello &amp; <b>welcome</b></p>\n<p>to&nbsp;it</p>") == "Hello & welcome to it" and #PP.plain(string.rep("word ", 200), 50) <= 54
+        and PP.plain(string.rep("word ", 200), 50):sub(-3) == "…", "a description without its HTML, cut at a word")
+    local cap = PP.episode({ Episodeid = 7, Episodetitle = "Seven", podcastname = "Show", Episodepubdate = "2026-05-01T00:00:00", Episodedescription = "<i>About</i>",
+        Episodeartwork = "https://img.example.com/a.jpg", Episodeurl = "https://cdn.example.com/s/7.mp3?token=abc", Episodeduration = 1800, Listenduration = 600,
+        Completed = false, queued = true, downloaded = false, is_youtube = false, is_video = false })
+    local low = PP.episode({ episodeid = 8, episodetitle = "Eight", podcastname = "Show", podcastid = 3, episodeduration = 0, completed = true, is_video = true })
+    check(cap and cap.id == 7 and cap.title == "Seven" and cap.show == "Show" and cap.length == 1800 and cap.heard == 600 and cap.done == false and cap.queued == true
+        and cap.about == "About" and cap.url:find("7.mp3", 1, true) and low.id == 8 and low.show_id == 3 and low.length == nil and low.done == true and low.video == true
+        and low.about == "" and PP.episode({ episodeid = 0 }) == nil and PP.episode("x") == nil,
+        "an episode from a show's list (its fields spelt with a capital) and from the other lists; episode 0 isn't one")
+    check(PP.kindOf("ID3\4\0\0\0\0\0\0") == "mp3" and PP.kindOf("\255\251\144\0") == "mp3" and PP.kindOf("\255\241\80\128") == "aac"
+        and PP.kindOf("\0\0\0\32ftypM4A ") == "m4a" and PP.kindOf("OggS\0") == nil and PP.kindOf("<html>") == nil,
+        "what a file is by how it starts: MP3, AAC, AAC in MP4; a web page or Ogg isn't playable")
+    local e1, s1 = PP.extOf("https://cdn.example.com/a/ep.M4A?x=1")
+    local e2, s2 = PP.extOf("https://cdn.example.com/play/123")
+    check(e1 == "m4a" and s1 == true and e2 == "mp3" and s2 == false and PP.extOf("https://cdn.example.com/e.mp3#t") == "mp3", "the extension an address ends in")
+    local c0 = PP:new({ server = "https://pods.example.com", key = "key 1+", user_id = 4 })
+    local a1, shown1 = c0:audio(cap)
+    local a2, shown2 = c0:audio({ id = 9, url = "local://shows/x/9.mp3" })
+    check(a1 == cap.url and shown1 == "https://cdn.example.com/s/7.mp3" and a2 == "https://pods.example.com/api/data/stream/9?api_key=key%201%2B&user_id=4"
+        and shown2 == "https://pods.example.com/api/data/stream/9" and c0:audio({ id = 1, url = "ftp://x" }) == nil and c0:audio({ id = 1 }) == nil,
+        "an episode's audio: the feed's address, or PinePods' own for one it keeps; the log's copy has no query and no key")
+    -- requests
+    local calls, answer = {}, nil
+    Api.rawRequest = function(method, url, opts)
+        calls[#calls + 1] = { method = method, url = url, opts = opts or {} }
+        return answer(method, url, opts or {})
+    end
+    local function route(method, url, opts)
+        if url:match("/api/pinepods_check$") then return 200, { status_code = 200, pinepods_instance = true } end
+        if (opts.headers or {})["Api-Key"] ~= "good-key" then return 401, { error = "Invalid API key" } end
+        if url:match("/api/data/get_user$") then return 200, { status = "success", retrieved_id = 4 } end
+        if url:match("/api/data/return_pods/4$") then
+            return 200, { pods = { { podcastid = 2, podcastname = "zebra talk", episodecount = 10, unplayed_count = 3, is_video = false, feedurl = "x" },
+                { podcastid = 1, podcastname = "Apple hour", author = "A. Host", episodecount = 5, unplayed_count = 0, is_video = false, feedurl = "y" } } }
+        end
+        if url:match("/api/data/home_overview%?user_id=4$") then
+            return 200, { in_progress_episodes = { { episodeid = 11, episodetitle = "Half heard", podcastname = "Apple hour", podcastid = 1, episodeduration = 1200,
+                    listenduration = 300, episodeurl = "https://cdn.example.com/11.mp3", completed = false } },
+                recent_episodes = { { episodeid = 12, episodetitle = "Brand new", podcastname = "zebra talk", podcastid = 2, episodeduration = 600,
+                    episodeurl = "https://cdn.example.com/12.mp3", completed = false },
+                    { episodeid = 13, episodetitle = "A film", podcastname = "zebra talk", podcastid = 2, is_video = true, completed = false } },
+                queue_preview = { { episodeid = 14, episodetitle = "Queued first", podcastname = "zebra talk" } }, queue_count = 2 }
+        end
+        if url:match("/api/data/get_queued_episodes%?user_id=4$") then
+            return 200, { data = { { episodeid = 15, episodetitle = "Second", podcastname = "zebra talk", queueposition = 2, episodeduration = 60 },
+                { episodeid = 14, episodetitle = "Queued first", podcastname = "zebra talk", queueposition = 1, episodeduration = 60 } } }
+        end
+        if url:match("/api/data/podcast_episodes%?") then
+            local off = tonumber(url:match("offset=(%d+)"))
+            local eps = {}
+            for i = off + 1, math.min(off + 30, 40) do
+                eps[#eps + 1] = { Episodeid = 100 + i, Episodetitle = "Episode " .. i, podcastname = "Apple hour", Episodeduration = 900, Completed = false }
+            end
+            return 200, { episodes = eps, total = 40 }
+        end
+        if method == "POST" then return 200, { detail = "ok" } end
+        return 404, nil
+    end
+    answer = route
+    local c = PP:new({ server = "https://pods.example.com", key = "good-key", user_id = 4 })
+    local shows = c:shows()
+    check(shows and #shows == 2 and shows[1].name == "Apple hour" and shows[1].by == "A. Host" and shows[2].unheard == 3
+        and calls[#calls].opts.headers["Api-Key"] == "good-key" and calls[#calls].url == "https://pods.example.com/api/data/return_pods/4",
+        "your shows, by name, asked for with the key in the Api-Key header")
+    local page = c:showEpisodes(shows[1], 30)
+    check(page and #page.items == 10 and page.total == 40 and page.items[1].id == 131 and page.items[1].show_id == 1
+        and calls[#calls].url:find("user_id=4&podcast_id=1&limit=30&offset=30&sort_by=date&sort_order=desc", 1, true)
+        and calls[#calls].opts.log_url == "https://pods.example.com/api/data/podcast_episodes", "a show's episodes, a page at a time (the log's copy without what was asked)")
+    local all = c:everything()
+    check(all and #all.shows == 2 and #all.continue == 1 and all.continue[1].heard == 300 and #all.latest == 2 and all.latest[2].video == true
+        and #all.queue == 2 and all.queue[1].id == 14 and all.queue[2].id == 15, "everything for the first page: shows, in progress, latest, and the whole queue in its order")
+    calls = {}
+    check(c:heard(11, 312.7, 1200) and calls[1].url:match("/api/data/record_listen_duration$") and calls[1].opts.body.listen_duration == 312
+        and calls[1].opts.body.episode_id == 11 and calls[1].opts.body.user_id == 4 and calls[1].opts.body.is_youtube == false and calls[1].opts.body.episode_duration == 1200
+        and c:finished(11) and calls[2].url:match("/api/data/mark_episode_completed$") and calls[2].opts.body.episode_id == 11
+        and c:started(11, 300) and calls[3].url:match("/api/data/record_podcast_history$") and calls[3].opts.body.episode_pos == 300,
+        "your place, an episode played and an episode started, told to PinePods in seconds")
+    local bad = PP:new({ server = "https://pods.example.com", key = "old", user_id = 4 })
+    local none, why = bad:shows()
+    answer = function() return nil end
+    local none2, why2 = c:shows()
+    check(none == nil and why == "unauthorized" and none2 == nil and why2 == "unreachable" and PP:new({}):isConnected() == false
+        and select(2, PP:new({}):ask("GET", "/x")) == "not_connected" and PP.why("unauthorized"):find("API key", 1, true) and PP.why("http_502"):find("502", 1, true),
+        "a key PinePods refuses, a server that can't be reached, not connected: said in words")
+    -- an episode's audio fetched: by what the file is, not what the address says
+    local function body(data, code)
+        return function(_m, _u, opts)
+            if opts.sink then opts.sink(data); opts.sink(nil) end
+            return code or 200, nil
+        end
+    end
+    answer = body("ID3\4\0\0\0\0\0\0mp3 data")
+    local path, kind = c:fetchAudio({ id = 21, url = "https://cdn.example.com/play/21?k=secret" }, WORK .. "/podlib/a21")
+    answer = body("\0\0\0\32ftypM4A \0\0")
+    local path2, kind2 = c:fetchAudio({ id = 22, url = "https://cdn.example.com/22.mp3" }, WORK .. "/podlib/a22")
+    answer = body("<html>Sign in</html>")
+    local path3, kind3 = c:fetchAudio({ id = 23, url = "https://cdn.example.com/play/23" }, WORK .. "/podlib/a23")
+    answer = body("", 404)
+    local path4, kind4 = c:fetchAudio({ id = 24, url = "https://cdn.example.com/24.mp3" }, WORK .. "/podlib/a24")
+    check(path == WORK .. "/podlib/a21.mp3" and kind == "mp3" and lfs.attributes(path, "size") == 18 and calls[#calls - 3].opts.log_url == "https://cdn.example.com/play/21"
+        and path2 == WORK .. "/podlib/a22.m4a" and kind2 == "m4a" and path3 == nil and kind3 == "not_playable" and path4 == nil and kind4 == "http_404"
+        and lfs.attributes(WORK .. "/podlib/a23.mp3.part", "mode") == nil and lfs.attributes(WORK .. "/podlib/a24.mp3.part", "mode") == nil,
+        "an episode's audio fetched: named for what it is (MP3, AAC in MP4), a web page refused, nothing half-written left")
+    -- connecting
+    local saved = 0
+    local P = { store = {}, save = function() saved = saved + 1 end, libraryDir = function() return WORK .. "/podlib" end }
+    answer = route
+    local ok1, err1 = PP.connect(P, "https://pods.example.com/home", " good-key ")
+    check(ok1 == true and err1 == nil and P.store.pinepods.server == "https://pods.example.com" and P.store.pinepods.key == "good-key"
+        and P.store.pinepods.user_id == 4 and saved == 1 and Pod.client(P):isConnected(), "connecting keeps the address, the key and whose it is")
+    P.store.podcasts = { pos = { ["11"] = { s = 5, at = 1 } } }
+    PP.connect(P, "https://pods.example.com", "good-key")
+    local kept_places = P.store.podcasts ~= nil
+    local ok2, err2 = PP.connect(P, "https://pods.example.com", "wrong")
+    answer = function(_m, url) if url:match("pinepods_check") then return 200, { hello = "world" } end return 200, {} end
+    local ok3, err3 = PP.connect(P, "https://other.example.com", "good-key")
+    local ok4, err4 = PP.connect(P, "https://pods.example.com", "  ")
+    check(kept_places and ok2 == false and err2:find("API key", 1, true) and ok3 == false and err3:find("doesn't look like PinePods", 1, true)
+        and ok4 == false and err4:find("API key", 1, true) and PP.connect(P, "ftp://x", "k") == false and P.store.pinepods.key == "good-key",
+        "the same server again keeps your places; a wrong key, another program at the address, no key: said, nothing changed")
+    local Secrets = require("gzreader_secrets")
+    local has_path = false
+    for _i, pth in ipairs(Secrets.PATHS) do if pth[1] == "pinepods" and pth[2] == "key" then has_path = true end end
+    local ppsrc = io.open(PLUGIN .. "/gzreader_pinepods.lua"):read("*a")
+    local podsrc = io.open(PLUGIN .. "/gzreader_podcasts.lua"):read("*a")
+    check(has_path and not ppsrc:find("Log%.[a-z]+%([^\n]*key") and not podsrc:find("Log%.[a-z]+%([^\n]*key") and not podsrc:find("Log%.[a-z]+%([^\n]*%.url"),
+        "the API key is one of the secrets and is never logged, nor an episode's address")
+    -- your place
+    answer = route
+    P.store.podcasts = nil
+    local half = { id = 11, title = "Half heard", show = "Apple hour", length = 1200, heard = 300, url = "https://cdn.example.com/11.mp3" }
+    check(Pod.place(P, half) == 300 and Pod.place(P, { id = 30, length = 600, heard = 590 }) == 0 and Pod.place(P, { id = 31, done = true, heard = 100 }) == 0
+        and Pod.isDone(P, half) == false and Pod.leftText(half, 300) == "15 min left" and Pod.leftText(half, 0) == "20 min" and Pod.leftText({}, 5) == nil
+        and Pod.leftText(half, 1190) == "under a minute left",
+        "where an episode starts: where PinePods says you are (from the start when that's its end or it's played), and how much is left")
+    Pod.keepPlace(P, 11, 420.9, 1200)
+    check(Pod.place(P, half) == 420 and P.store.podcasts.pos["11"].sent == nil and Pod.reachedEnd(half, 1150) and not Pod.reachedEnd(half, 420)
+        and Pod.reachedEnd({}, 61) and not Pod.reachedEnd({}, 0), "the Kindle's own place wins; the end is the last minute")
+    -- told to PinePods only with Wi-Fi on already, unless asked
+    calls = {}
+    NetM.connected = function() return false end
+    local f1 = Pod.flush(P)
+    local n1 = #calls
+    NetM.connected = function() return true end
+    local f2 = Pod.flush(P)
+    check(f1 == false and n1 == 0 and f2 == true and #calls == 1 and calls[1].opts.body.listen_duration == 420 and P.store.podcasts.pos["11"].sent == true
+        and Pod.flush(P) == false, "your place is told to PinePods when Wi-Fi is on already, once")
+    local old_places = Pod.PLACES
+    Pod.PLACES = 3
+    for i = 1, 5 do
+        Pod.keepPlace(P, 500 + i, 10, 100)
+        P.store.podcasts.pos[tostring(500 + i)].at = i
+        P.store.podcasts.pos[tostring(500 + i)].sent = i ~= 1 -- (the oldest hasn't been told yet)
+    end
+    Pod.keepPlace(P, 600, 10, 100)
+    local left_n = 0
+    for _k in pairs(P.store.podcasts.pos) do left_n = left_n + 1 end
+    check(P.store.podcasts.pos["501"] ~= nil and P.store.podcasts.pos["502"] == nil and P.store.podcasts.pos["600"] ~= nil and left_n <= 5,
+        "old places go, never one PinePods hasn't been told")
+    Pod.PLACES = old_places
+    P.store.podcasts = nil
+    -- playing: an episode on the Kindle, through the music player
+    local pos_ms, started_at, stopped = 0, nil, 0
+    Engine.chosen = function() return { id = "test" } end
+    Engine.play = function(_p, src) started_at = src.offset_ms; pos_ms = src.offset_ms or 0; return true, src.offset_ms end
+    Engine.running = function() return true end
+    Engine.stop = function() stopped = stopped + 1 end
+    Engine.position = function() return pos_ms end
+    Engine.played = function() return 60000 end
+    local function onKindle(ep)
+        local dir = Pod.dirFor(P, ep.id)
+        os.execute("mkdir -p '" .. dir .. "'")
+        local f = io.open(dir .. "/01.mp3", "wb"); f:write("ID3 audio"); f:close()
+        Mus.save({ dir = dir, kind = "podcast", key = tostring(ep.id), title = ep.title, artist = ep.show,
+            tracks = { { key = tostring(ep.id), title = ep.title, artist = ep.show, duration = ep.length * 1000, file = "01.mp3", base = "01" } } })
+        local ef = io.open(dir .. "/episode.json", "wb"); ef:write(require("gzreader_json").encode(ep)); ef:close()
+    end
+    check(Pod.kept(P, 11) == nil and #Pod.downloaded(P) == 0, "nothing on the Kindle yet")
+    onKindle(half)
+    check(Pod.kept(P, 11) ~= nil and #Pod.downloaded(P) == 1 and Pod.downloaded(P)[1].title == "Half heard", "an episode on the Kindle is listed with what it is")
+    calls = {}
+    local pl = Pod.play(P, half)
+    local cur_p, cur_ep = Pod.current()
+    check(pl and pl.playing and started_at == 300000 and cur_p == pl and cur_ep.id == 11 and pl["repeat"] == "off" and Mus.current == pl
+        and calls[1] and calls[1].url:match("record_podcast_history$") and calls[1].opts.body.episode_pos == 300,
+        "Play: from where PinePods says you are, in the music player (never on repeat); PinePods' history told")
+    pos_ms = 360000
+    pl:tick()
+    check(P.store.podcasts.pos["11"].s == 360, "while it plays the place is kept")
+    pos_ms = 400000
+    calls = {}
+    pl:pause()
+    check(P.store.podcasts.pos["11"].s == 400 and #calls == 1 and calls[1].opts.body.listen_duration == 400 and P.store.podcasts.pos["11"].sent == true,
+        "Pause: the place written down and told to PinePods (Wi-Fi was on)")
+    local now_card = Pod.now(P)
+    check(now_card and now_card.now and now_card.ep.id == 11 and now_card.paused and not now_card.playing, "the card's episode: the one in the player")
+    -- a player that gives up before the end hasn't finished the episode
+    pl:finish()
+    check(P.store.podcasts.pos["11"].done == nil and Pod.kept(P, 11) ~= nil and Mus.current == nil, "stopped short of its end: not played, still on the Kindle")
+    local again = Pod.now(P)
+    check(again and not again.now and again.ep.id == 11 and again.s == 400, "nothing in the player: the card offers the episode last listened to, where it was left")
+    -- heard to its end: played, told, and off the Kindle
+    pl = Pod.play(P, half)
+    check(started_at == 400000, "Play again: from where the Kindle left it")
+    pos_ms = 1195000
+    pl:tick()
+    calls = {}
+    pl:finish()
+    check(P.store.podcasts.pos["11"].done == true and Pod.isDone(P, half) and Pod.kept(P, 11) == nil and #calls == 1
+        and calls[1].url:match("mark_episode_completed$") and Pod.place(P, half) == 0,
+        "heard to its end: marked as played at PinePods and deleted from the Kindle")
+    P.store.pinepods.keep = true
+    local two = { id = 12, title = "Brand new", show = "zebra talk", length = 600, url = "https://cdn.example.com/12.mp3" }
+    onKindle(two)
+    pl = Pod.play(P, two, true)
+    pos_ms = 599000
+    pl:tick()
+    pl:finish()
+    check(started_at == 0 and Pod.isDone(P, two) and Pod.kept(P, 12) ~= nil, "Keep played episodes: it stays on the Kindle")
+    check(Pod.delete(P, 12) == true and Pod.kept(P, 12) == nil and Pod.delete(P, 12) == false, "Delete from this Kindle")
+    P.store.pinepods.keep = nil
+    -- not on the Kindle: fetched first (the music player's download, with PinePods' fetch), started when it's here
+    local dl
+    local real_download = Mus.download
+    Mus.download = function(_plugin, col, opts)
+        dl = { col = col, opts = opts }
+        os.execute("mkdir -p '" .. opts.dir .. "'")
+        Mus.save({ dir = opts.dir, kind = col.kind, key = col.key, title = col.title, artist = col.artist, tracks = { { key = col.key, title = col.title, base = "01" } } })
+        Mus.downloads[opts.dir] = { dir = opts.dir, listeners = {} }
+        return Mus.downloads[opts.dir]
+    end
+    local three = { id = 16, title = "To fetch", show = "zebra talk", length = 900, url = "https://cdn.example.com/16.m4a", art = "https://img.example.com/16.jpg" }
+    answer = body("jpeg bytes")
+    pl = Pod.play(P, three)
+    local wait_p = Pod.current()
+    check(dl and dl.col.kind == "podcast" and dl.col.key == "16" and dl.col.tracks[1].duration == 900000 and dl.opts.dir == Pod.dirFor(P, 16)
+        and type(dl.opts.fetch) == "function" and dl.opts.ext() == "m4a" and wait_p and wait_p.waiting == true and Pod.coming(P, 16)
+        and lfs.attributes(Pod.dirFor(P, 16) .. "/episode.json", "mode") == "file" and lfs.attributes(Pod.dirFor(P, 16) .. "/cover.jpg", "size") == 10,
+        "an episode that isn't on the Kindle: downloaded into its own folder with its picture, the player waiting for it")
+    if wait_p then wait_p:stop() end
+    Mus.downloads[Pod.dirFor(P, 16)] = nil
+    Mus.download = real_download
+    local shown_info
+    local IM = package.loaded["ui/widget/infomessage"]
+    local im_new = IM.new
+    IM.new = function(s, o) shown_info = o.text; return im_new(s, o) end
+    Pod.play(P, { id = 13, title = "A film", video = true })
+    check(shown_info and shown_info:find("video", 1, true) and Pod.current() == nil, "a video episode: said, not played")
+    IM.new = im_new
+    local msrc = io.open(PLUGIN .. "/gzreader_music.lua"):read("*a")
+    check(msrc:find("opts.dir or Music.dirFor(plugin, c.kind, c.key)", 1, true) and msrc:find("if opts.fetch then path, kind = opts.fetch(t, dir .. \"/\" .. t.base)", 1, true)
+        and msrc:find("if self.c.on_finish then pcall(self.c.on_finish, self) end", 1, true) and msrc:find("if self.c.on_tick then pcall(self.c.on_tick, self, pos) end", 1, true),
+        "the music player's download takes another folder and fetch, and tells what plays of each tick and of its end")
+    -- the tab
+    answer = route
+    local tab = Pod.show(P)
+    local function texts() local out = {} for _i, it in ipairs(tab:items()) do out[#out + 1] = it.text end return table.concat(out, "|") end
+    check(tab and tab.menu._gz_navbar_tab_id == "ct_podcasts" and tab.lists and #tab.lists.shows == 2
+        and texts() == "Refresh|Continue listening|Queue|Latest episodes|On this Kindle|Apple hour|zebra talk" and Pod.loadLists() and #Pod.loadLists().queue == 2,
+        "the Podcasts tab: Refresh, what's waiting, what's on the Kindle, your shows; the lists kept for next time (" .. texts() .. ")")
+    local rows = tab:items()
+    check(rows[2].mandatory == "1" and rows[3].mandatory == "2" and rows[7].mandatory == "3 new" and rows[6].mandatory == "5", "each row with its count; a show with how many are new")
+    rows[4].callback()
+    local latest = tab:items()
+    check(tab:title() == "Latest episodes" and latest[1].text == "‹ Back" and latest[2].text == "Brand new — zebra talk" and latest[2].mandatory == "played"
+        and latest[3].dim == true, "Latest episodes: each with its show; one heard here says played; a video greyed")
+    latest[1].callback()
+    tab:items()[6].callback()
+    local eps = tab:items()
+    check(tab:title() == "Apple hour" and #eps == 32 and eps[2].text == "Episode 1" and eps[2].mandatory == "15 min" and eps[32].text == "More episodes"
+        and eps[32].mandatory == "30 of 40", "a show: its episodes, and More episodes while there are more")
+    eps[32].callback()
+    check(#tab:items() == 41 and tab:items()[41].text == "Episode 40", "More episodes: the rest, and no more to ask for")
+    local BD = package.loaded["ui/widget/buttondialog"]
+    local bd_new = BD and BD.new
+    local box
+    package.loaded["ui/widget/buttondialog"] = { new = function(_s, o) box = o; return o end }
+    tab:openEpisode(half)
+    local labels = {}
+    for _i, r in ipairs(box.buttons) do labels[#labels + 1] = r[1].text end
+    check(table.concat(labels, "|") == "Play|Download|Close" and box.title:find("Half heard", 1, true) and box.title:find("Apple hour · 20 min", 1, true),
+        "an episode's box (played, not on the Kindle): Play, Download (" .. table.concat(labels, "|") .. ")")
+    tab:openEpisode({ id = 15, title = "Second", show = "zebra talk", length = 600, heard = 20, url = "https://cdn.example.com/15.mp3" })
+    labels = {}
+    for _i, r in ipairs(box.buttons) do labels[#labels + 1] = r[1].text end
+    check(table.concat(labels, "|") == "Play from 0:20|Play from the start|Download|Mark as played|Close", "an episode begun: Play from where it was, or from the start (" .. table.concat(labels, "|") .. ")")
+    box.buttons[4][1].callback()
+    check(Pod.isDone(P, { id = 15 }), "Mark as played")
+    package.loaded["ui/widget/buttondialog"] = BD
+    if BD then BD.new = bd_new end
+    -- not connected: how to connect, and what's on the Kindle still
+    onKindle(two)
+    local keep_store = P.store.pinepods
+    P.store.pinepods = {}
+    tab:reload()
+    check(texts() == "On this Kindle|Connect with QR code|Connect by typing|About PinePods", "not connected: the episodes on the Kindle, and how to connect (" .. texts() .. ")")
+    P.store.pinepods = keep_store
+    TouchM.player = function() return false end
+    check(texts() == "No sound on this Kindle" and Pod.available() == false, "a Kindle without sound: said")
+    TouchM.player = function() return true end
+    require("ui/uimanager"):close(tab.menu)
+    if tab.menu.onCloseWidget then tab.menu:onCloseWidget() end
+    -- Settings and the tab bar
+    local zen = { config = { navbar = { show_tabs = {}, tab_order = { "home" }, custom_tabs = {} } }, saveConfig = function() end }
+    local was_zen, was_fm = rawget(_G, "__ZEN_UI_PLUGIN"), package.loaded["apps/filemanager/filemanager"]
+    rawset(_G, "__ZEN_UI_PLUGIN", zen)
+    package.loaded["apps/filemanager/filemanager"] = { instance = nil }
+    local items = Pod.settingsItems(P)
+    local names = {}
+    for _i, it in ipairs(items) do names[#names + 1] = it.text or it.text_func() end
+    check(table.concat(names, "|") == "Connected: pods.example.com|Podcasts tab|Keep played episodes|Disconnect", "Settings → Podcasts (" .. table.concat(names, "|") .. ")")
+    check(items[2].checked_func() == false and Pod.setTabShown(true) and zen.config.navbar.show_tabs.ct_podcasts == true
+        and zen.config.navbar.custom_tabs[1].action.gzreader_podcasts and zen.config.navbar.custom_tabs[1].icon == "tab_podcasts" and items[2].checked_func() == true,
+        "Settings: the Podcasts tab put in the tab bar")
+    items[3].callback()
+    check(P.store.pinepods.keep == true and items[3].checked_func() == true, "Settings: Keep played episodes")
+    rawset(_G, "__ZEN_UI_PLUGIN", was_zen)
+    package.loaded["apps/filemanager/filemanager"] = was_fm
+    local main_src = io.open(PLUGIN .. "/main.lua"):read("*a")
+    local zdef = io.open(PLUGIN .. "/../zenos.koplugin/config/defaults.lua"):read("*a")
+    local tree = io.open(PLUGIN .. "/../zenos.koplugin/common/gz_settings_tree.lua"):read("*a")
+    local icon_f = io.open(PLUGIN .. "/../zenos.koplugin/icons/tab_podcasts.svg", "rb")
+    check(main_src:find('event = "ShowGzPodcasts"', 1, true) and main_src:find("function Grimmory:onShowGzPodcasts()", 1, true)
+        and main_src:find("function Grimmory:podcastsSettingsItems()", 1, true) and require("gzreader_tabs").IDS.ct_podcasts == true
+        and zdef:find("ct_podcasts = false", 1, true) and zdef:find("action = { gzreader_podcasts = true }", 1, true)
+        and tree:find('page("podcastsSettingsItems")', 1, true) and icon_f ~= nil and lfs.attributes(Pod.ICON, "mode") == "file",
+        "the Podcasts tab: an action, off by default, with its icon; Settings → Accounts and services has Podcasts")
+    if icon_f then icon_f:close() end
+    -- the widget board's card
+    -- (the board asks every part of GZreader what it has: what it loads here for the first time is unloaded
+    -- again, so the blocks further down load those modules as they always did)
+    local loaded_before = {}
+    for k in pairs(package.loaded) do loaded_before[k] = true end
+    local HB = require("gzreader_homeboard")
+    local function card()
+        for _i, t in ipairs(HB.things(P, { data = { getFeaturedBook = function() return nil end } })) do if t.id == "podcasts" then return t end end
+    end
+    P.store.podcasts = nil
+    local idle = card()
+    check(idle and idle.title == "Half heard" and idle.by == "Apple hour" and idle.playing == false and idle.left == "15 min left" and math.abs(idle.share - 0.25) < 0.001
+        and idle.actions.toggle and idle.actions.prev == nil and idle.actions.next == nil,
+        "the board's Podcasts card: the episode to go on with, how much is left, one key to play it")
+    onKindle(half)
+    idle.actions.toggle()
+    local live = card()
+    local music_card
+    for _i, t in ipairs(HB.things(P, { data = { getFeaturedBook = function() return nil end } })) do if t.id == "music" then music_card = t end end
+    check(started_at == 300000 and live.playing == true and live.actions.prev and live.actions.next and music_card == nil,
+        "its key plays it; playing: back and on keys too, and it isn't the Music card's")
+    pos_ms = 500000
+    live.actions.next()
+    local fwd = started_at
+    pos_ms = 100000
+    live.actions.prev()
+    check(fwd == 530000 and started_at == 85000, "on 30 s, back 15 s")
+    live.actions.toggle()
+    check(card().playing == false and Pod.current().paused == true, "the key pauses it")
+    Pod.current():stop()
+    local wide = false
+    for _i, id in ipairs(HB.WIDE) do if id == "podcasts" then wide = true end end
+    local part = false
+    for _i, pt in ipairs(HB.PARTS) do if pt.id == "podcasts" then part = true end end
+    P.store.pinepods = {}
+    check(wide and part and card() == nil, "a wide card that can be taken off the board; not connected: no card")
+    PP.disconnect(P)
+    check(P.store.pinepods.key == nil and P.store.podcasts == nil and Pod.loadLists() == nil, "Disconnect forgets the address, the key, the places and the lists")
+    -- as it was
+    for k in pairs(package.loaded) do if not loaded_before[k] then package.loaded[k] = nil end end
+    for f, _d in pairs(UI.scheduled) do UI.scheduled[f] = nil end
+    Mus.listeners.podcasts = nil
+    Mus.current = T0.current
+    Api.rawRequest, AsyncMod.sync, NetM.usb, NetM.run, NetM.connected, TouchM.player = T0.raw, T0.sync, T0.usb, T0.run, T0.connected, T0.player
+    Engine.chosen, Engine.play, Engine.running, Engine.stop, Engine.position, Engine.played = T0.chosen, T0.play, T0.running, T0.stop, T0.position, T0.played
+    Pod.cacheDir = T0.cache
 end)()
 
 print("Recipes tab (Mealie): connecting, the list, a recipe, Settings, the phone page, single sign-on")
@@ -16449,48 +16849,141 @@ print("Calendar tab")
         Cal.plugin, Cal.events = nil, nil
     end
 
-    print("Home as a desk (gzreader_desk.lua)")
+    print("The Library: Downloads and the Catalog as one page, while Home is the widget board (gzreader_library.lua)")
     do
-        local Desk = require("gzreader_desk")
-        -- where things go: bands down the desk, shared by what's there
-        local all = { "book", "paper", "quick", "draw", "journal", "note1", "note2", "note3", "calendar", "games", "recipes", "house", "shelf", "catalog" }
-        local L = Desk.layout(all, 600, 700, 1)
+        local Lib = require("gzreader_library")
+        check(Lib.keep("all", true) and Lib.keep("all", false) and Lib.keep("device", true) and not Lib.keep("device", false)
+            and Lib.keep("server", false) and not Lib.keep("server", true) and Lib.keep(nil, false),
+            "Show: all books; on this Kindle; not on this Kindle")
+        local kept_f, kept_v = G_reader_settings:readSetting(Lib.FILTER), G_reader_settings:readSetting(Lib.VIEW)
+        G_reader_settings:saveSetting(Lib.FILTER, nil); G_reader_settings:saveSetting(Lib.VIEW, nil)
+        local f0, v0 = Lib.filter(), Lib.view()
+        G_reader_settings:saveSetting(Lib.FILTER, "device"); G_reader_settings:saveSetting(Lib.VIEW, "list_image_meta")
+        local f1, v1 = Lib.filter(), Lib.view()
+        G_reader_settings:saveSetting(Lib.FILTER, "nonsense"); G_reader_settings:saveSetting(Lib.VIEW, 7)
+        check(f0 == "all" and v0 == "mosaic_image" and f1 == "device" and v1 == "list_image_meta" and Lib.filter() == "all" and Lib.view() == "mosaic_image"
+            and Lib.filterLabel("server") == "Not on this Kindle" and Lib.viewLabel("list_image_meta") == "List" and Lib.summary("Title", "device") == "Title \u{00B7} On this Kindle",
+            "it opens on all books as covers; the choices are kept; a setting it doesn't know is the first choice")
+        G_reader_settings:saveSetting(Lib.FILTER, kept_f); G_reader_settings:saveSetting(Lib.VIEW, kept_v)
+        local lb = Lib.localBooks({ ["12"] = { path = "/b/Zebra.epub", title = "Zebra", format = "epub" }, ["7"] = { path = "/b/gone.epub", title = "Gone" },
+            x9 = { path = "/b/apple.pdf" }, bad = "no" },
+            { { path = "/b/Zebra.epub", name = "Zebra.epub" }, { path = "/b/sub/My Own.mobi", name = "My Own.mobi" }, { path = "/b/sub/My Own.mobi" }, {} },
+            function(p) return p ~= "/b/gone.epub" end)
+        check(#lb == 3 and lb[1].title == "apple" and lb[1].id == "x9" and lb[2].title == "My Own" and lb[2].gz_only_here == true and lb[2].primaryFileType == "MOBI"
+            and lb[2].id == nil and lb[3].title == "Zebra" and lb[3].id == 12 and lb[3].primaryFileType == "EPUB" and lb[3].gz_only_here == nil
+            and #Lib.localBooks(nil, nil, function() return true end) == 0,
+            "on this Kindle: the server's books whose file is still here, then the folder's other books (none twice), by title")
+        local dir = WORK .. "/library-files"
+        os.execute("mkdir -p '" .. dir .. "/a/b/c' '" .. dir .. "/x.sdr'")
+        for _i, n in ipairs({ "/one.epub", "/a/two.PDF", "/a/b/three.mobi", "/a/b/c/too-deep.epub", "/notes.txt.bak", "/.hidden.epub", "/x.sdr/meta.epub" }) do
+            local fh = io.open(dir .. n, "wb"); fh:write("x"); fh:close()
+        end
+        local names = {}
+        for _i, f in ipairs(Lib.files(dir)) do names[#names + 1] = f.name end
+        table.sort(names)
+        check(table.concat(names, "|") == "one.epub|three.mobi|two.PDF" and #Lib.files(nil) == 0 and #Lib.files(dir .. "/nowhere") == 0,
+            "the books folder's files: books only, two folders deep, not a book's own settings folder or hidden files")
+        local page_items = { { text = "Search" }, { book = { id = 1 } }, { book = { id = 2 } }, { book = { id = 3, gz_path = "/b/x" } }, { book = { title = "mine" } }, { book = { id = 5 } } }
+        local to_get = Lib.pageToGet(page_items, 1, 5, function(b) return b.id == 2 end)
+        check(#to_get == 1 and to_get[1].id == 1 and #Lib.pageToGet(page_items, 2, 5, function() return false end) == 1 and #Lib.pageToGet({}, 1, 9, function() end) == 0,
+            "a hold offers the page's books that aren't here: not ones on the Kindle or queued, not the Kindle's own, not another page's")
+        local brs = io.open(PLUGIN .. "/gzreader_browser.lua"):read("*a")
+        local cms = io.open(PLUGIN .. "/gzreader_covermenu.lua"):read("*a")
+        local shs = io.open(PLUGIN .. "/gzreader_bookshop.lua"):read("*a")
+        local nvs = io.open(PLUGIN .. "/../zenos.koplugin/modules/filebrowser/patches/navbar.lua"):read("*a")
+        check(brs:find('if okl and self.section == "books" and not (opts and (opts.section or opts.only)) and Lib.enabled() then', 1, true)
+            and brs:find("if opts.keep and not opts.keep(book) then return nil end", 1, true) and brs:find("items.gz_library = spec.library", 1, true)
+            and brs:find("reopen = opts.reopen or function()", 1, true) and cms:find("if okl and Lib.enabled() then return Lib.view() end", 1, true)
+            and shs:find('not (type(menu.item_table) == "table" and menu.item_table.gz_library)', 1, true),
+            "while Home is the board the Catalog tab opens on the Library: its filter, its own Covers or List (not the bookshop's shelves)")
+        check(nvs:find('if is_tab_enabled(id) and tabs_by_id[id] and not (gz_library and id == "books") then', 1, true)
+            and nvs:find('tab = setmetatable({ label = _("Library") }, { __index = tab })', 1, true) and loadfile(PLUGIN .. "/../zenos.koplugin/modules/filebrowser/patches/navbar.lua") ~= nil,
+            "…Downloads isn't among the pages, and the Catalog's page is named Library")
+    end
+
+    print("Home as a widget board (gzreader_homeboard.lua), in the Desk view's place")
+    do
+        local HB = require("gzreader_homeboard")
+        -- where the cards go: the greeting, the book with small tiles beside it, wide cards two to a row, more tiles at the foot
+        local all = { "book", "calendar", "paper", "notes", "house", "recipes", "games", "discover", "streak", "week", "goal", "books" }
+        -- (with music too: six wide cards, three rows of two)
+        local LM = HB.layout({ "book", "calendar", "paper", "notes", "discover", "books", "music" }, 600, 700, 1)
+        check(LM.music.y == LM.books.y and LM.music.x > LM.books.x and LM.calendar.y > LM.music.y and LM.paper.y == LM.calendar.y
+            and LM.discover.y == LM.notes.y and LM.discover.x > LM.notes.x, "Music lies beside Also reading; the other wide cards follow, two to a row")
+        do
+            local Mm, Tm = require("gzreader_music"), require("gzreader_touch")
+            local kept_cur, kept_player = Mm.current, Tm.player
+            local MT = require("gzreader_musictab")
+            local kept_open, opened = MT.open, 0
+            MT.open = function() opened = opened + 1 end
+            local kept_again, again = HB.again, 0
+            HB.again = function() again = again + 1 end
+            local stepped, toggled = 0, 0
+            Tm.player = function() return true end
+            Mm.current = { playing = true, c = { title = "Stranger Things, Vol. 1", artist = "Kyle Dixon" }, track = function() return { title = "Kids" } end,
+                step = function(_p, d) stepped = stepped + d end, toggle = function() toggled = toggled + 1 end }
+            local function music_of(plugin)
+                for _i, t in ipairs(HB.things(plugin, { data = { getFeaturedBook = function() return nil end } })) do if t.id == "music" then return t end end
+            end
+            local mt = music_of({ store = {} })
+            mt.actions.next(); mt.actions.prev(); mt.actions.prev(); mt.actions.toggle(); mt.open()
+            check(mt.title == "Kids" and mt.by == "Kyle Dixon" and mt.playing == true and stepped == -1 and toggled == 1 and again == 4 and opened == 1,
+                "music playing: its card says what and who by; previous, play / pause and next work from the card (which is drawn again); a tap opens the player")
+            Mm.current = nil
+            local idle = music_of({ store = { plex = { token = "x" } } })
+            check(idle and idle.title == nil and idle.actions == nil and music_of({ store = {} }) == nil, "signed in to music with nothing playing: the card says so; no music set up: no card")
+            Tm.player = function() return false end
+            check(music_of({ store = { plex = { token = "x" } } }) == nil, "a Kindle that can't play: no card")
+            Mm.current, Tm.player, MT.open, HB.again = kept_cur, kept_player, kept_open, kept_again
+        end
+        local L = HB.layout(all, 600, 700, 1)
         local places = 0
         for _k in pairs(L) do places = places + 1 end
         local inside, apart = true, true
         for a, p in pairs(L) do
-            if p.x < 12 or p.y < 12 or p.x + p.w > 588 or p.y + p.h > 688 or p.w < 60 or p.h < 40 then inside = false end
+            if p.x < 12 or p.y < 6 or p.x + p.w > 588 or p.y + p.h > 700 - 12 or p.w < 100 or p.h < 40 then inside = false end
             for beside, q in pairs(L) do
                 if a ~= beside and p.x < q.x + q.w and q.x < p.x + p.w and p.y < q.y + q.h and q.y < p.y + p.h then apart = false end
             end
         end
-        check(places == 14 and inside and apart, "the desk's 14 things each have a place on it, none over another, a margin all round")
-        check(L.book.y == L.paper.y and L.book.x < L.paper.x and L.book.w > L.paper.w and L.quick.y > L.book.y + L.book.h - 1
-            and L.quick.y == L.draw.y and L.draw.y == L.journal.y and L.note1.y == L.calendar.y and L.calendar.x > L.note3.x
-            and L.games.y == L.recipes.y and L.recipes.y == L.house.y and L.shelf.y > L.games.y and L.shelf.w + L.catalog.w == 564 and L.shelf.x == 12 and L.catalog.y == L.shelf.y and L.catalog.x > L.shelf.x and L.catalog.w < L.shelf.w
-            and L.catalog.x + L.catalog.w == 588
-            and L.shelf.y + L.shelf.h == 688 and L.paper.x + L.paper.w == 588,
-            "the open book and the paper at the top, the pen tray, the notes with the calendar, the game board, recipe box and house, the shelf and the Catalog's drawers along the foot; filled to the edge")
-        check(L.book.row == 1 and L.paper.col == 2 and L.quick.row == 2 and L.journal.col == 3 and L.calendar.row == 3 and L.calendar.col == 4
-            and L.house.row == 4 and L.shelf.row == 5, "each has its row and column for the 5-way")
-        -- things that aren't set up aren't there: the rest close up
-        local few = Desk.layout({ "book", "shelf" }, 600, 700, 1)
-        check(few.paper == nil and few.quick == nil and few.book.w == 576 and few.book.y == 12 and few.book.h > 400 and few.shelf.row == 2
-            and few.shelf.y + few.shelf.h == 688, "with only a book and the shelf: the book across the desk and most of the way down")
-        local no_draw = Desk.layout({ "book", "paper", "quick", "journal", "note1", "shelf" }, 600, 700, 1)
-        check(no_draw.draw == nil and no_draw.journal.col == 2 and no_draw.quick.w > 250 and no_draw.note1.w == 576,
-            "a Kindle that can't draw: Note and Journal share the tray; one note has its row")
-        check(next(Desk.layout({}, 600, 700, 1)) == nil and next(Desk.layout(nil, 600, 700)) == nil, "nothing: nowhere")
+        check(places == 13 and inside and apart and L.greet.y < L.book.y and L.greet.w == 576,
+            "the board's 12 cards and the greeting each have a place, none over another, a margin all round")
+        check(L.book.x == 12 and L.streak.y == L.book.y and L.week.y == L.book.y and L.streak.x > L.book.x + L.book.w and L.week.x > L.streak.x
+            and L.goal.x == L.streak.x and L.goal.y > L.streak.y and L.house.x == L.week.x and L.house.y == L.goal.y
+            and L.goal.y + L.goal.h == L.book.y + L.book.h and L.week.x + L.week.w == 588,
+            "the book you're reading with four small tiles beside it, two by two: Streak, This week, the goal, the house")
+        check(L.books.y > L.book.y + L.book.h and L.calendar.y == L.books.y and L.calendar.x > L.books.x and L.paper.y > L.books.y and L.notes.y == L.paper.y
+            and L.discover.y > L.paper.y and L.discover.w == 576, "the wide cards two to a row (Also reading, Calendar; the paper, Notes); the odd one (Discover) across the board")
+        check(L.recipes.y > L.discover.y + L.discover.h and L.games.y == L.recipes.y and L.games.x > L.recipes.x and L.recipes.h < L.streak.h + 20
+            and L.games.x + L.games.w == 588, "more small tiles than four: the rest (Recipes, Games) in a row at the foot")
+        check(L.book.row == 1 and L.book.col == 1 and L.streak.row == 1 and L.streak.col == 2 and L.week.col == 3 and L.goal.row == 2 and L.house.col == 3
+            and L.books.row == 3 and L.calendar.col == 2 and L.notes.row == 4 and L.discover.row == 5 and L.games.row == 6 and L.games.col == 2,
+            "each has its row and column for the 5-way")
+        -- cards that aren't set up aren't there: the rest close up
+        local few = HB.layout({ "book", "books" }, 600, 700, 1)
+        check(few.paper == nil and few.book.w == 576 and few.book.h <= 252 and few.books.w == 576 and few.books.y > few.book.y + few.book.h and few.books.h <= 210,
+            "with only a book and Also reading: each across the board, neither stretched down the screen")
+        local three = HB.layout({ "book", "streak", "week", "goal" }, 600, 700, 1)
+        local two = HB.layout({ "book", "house", "recipes" }, 600, 700, 1)
+        check(three.goal.w > three.streak.w * 2 and three.goal.x == three.streak.x and three.goal.y > three.streak.y
+            and two.recipes.x == two.house.x and two.recipes.y > two.house.y and two.house.w == two.recipes.w
+            and HB.layout({ "book", "games" }, 600, 700, 1).games.h == HB.layout({ "book", "games" }, 600, 700, 1).book.h,
+            "three tiles: the third across both columns; two: one over the other; one: as tall as the book")
+        check(next(HB.layout({}, 600, 700, 1)) == nil and next(HB.layout(nil, 600, 700)) == nil, "nothing: nowhere")
+        local big = HB.layout(all, 1072, 1233, 2)
+        check(big.book.x == 24 and big.games.y + big.games.h <= 1233 - 24 and big.greet.h == 104, "on a Paperwhite's screen: in its own measure, all on the one page")
+        check(HB.greeting(3) == "Good night" and HB.greeting(8) == "Good morning" and HB.greeting(13) == "Good afternoon" and HB.greeting(21) == "Good evening"
+            and HB.greeting(nil) == "Good afternoon", "the greeting over the board, by the hour")
         -- what things say
-        check(Desk.percent(0.38) == "38%" and Desk.percent(38) == "38%" and Desk.percent(1) == "100%" and Desk.percent(0) == "0%"
-            and Desk.percent(nil) == nil and Desk.percent(250) == "100%", "how far through a book, from a share or a number")
-        check(Desk.noteText({ content = "# Trail notes\n\n#travel #hiking\n- [ ] headlamp\n- [x] **water** filter\n![map](a.png)\nSee [the plan](https://example.com/p)." })
-            == "Trail notes headlamp water filter See the plan.", "a note's words for its sticky: no heading marks, boxes, tags-only lines, pictures or links' addresses ("
-            .. Desk.noteText({ content = "# Trail notes\n\n#travel #hiking\n- [ ] headlamp\n- [x] **water** filter\n![map](a.png)\nSee [the plan](https://example.com/p)." }) .. ")")
-        check(Desk.noteText({ content = "#only #tags" }) == "" and Desk.noteText({}) == "", "a note of only tags, or of nothing, says nothing")
-        -- a view of the Home tab: the quick panel's View offers Desk there, after Bookshelf
-        local was = G_reader_settings:readSetting(Desk.SETTING)
-        G_reader_settings:saveSetting(Desk.SETTING, nil)
+        check(HB.percent(0.38) == "38%" and HB.percent(38) == "38%" and HB.percent(1) == "100%" and HB.percent(0) == "0%"
+            and HB.percent(nil) == nil and HB.percent(250) == "100%", "how far through a book, from a share or a number")
+        check(HB.noteText({ content = "# Trail notes\n\n#travel #hiking\n- [ ] headlamp\n- [x] **water** filter\n![map](a.png)\nSee [the plan](https://example.com/p)." })
+            == "Trail notes headlamp water filter See the plan.", "a note's words for its card: no heading marks, boxes, tags-only lines, pictures or links' addresses")
+        check(HB.noteText({ content = "#only #tags" }) == "" and HB.noteText({}) == "", "a note of only tags, or of nothing, says nothing")
+        -- a view of the Home tab: the quick panel's View offers it there, after Bookshelf
+        local was = G_reader_settings:readSetting(HB.SETTING)
+        G_reader_settings:saveSetting(HB.SETTING, nil)
+        HB.migrated = true
         local HMd = require("gzreader_homemenu")
         local function modes(at_home)
             local list, on = HMd.displayChoices(at_home)
@@ -16498,159 +16991,140 @@ print("Calendar tab")
             for _i, choice in ipairs(list) do out[#out + 1] = choice.mode end
             return table.concat(out, ","), on
         end
-        local at_home_modes, desk_on = modes(true)
-        check(not Desk.enabled() and Desk.settingsItem == nil and at_home_modes == "bookshelf,desk,list_image_meta,list_image_filename,mosaic_image" and desk_on == false
-            and HMd.DESK.label == "Desk",
-            "off until chosen; on the Home tab, View's choices: Bookshelf, Desk, the lists, Tiles (" .. at_home_modes .. ")")
-        check(modes(false) == "bookshelf,list_image_meta,list_image_filename,mosaic_image", "on Downloads and the other tabs View has no Desk")
+        local at_home_modes, board_on = modes(true)
+        check(not HB.enabled() and at_home_modes == "bookshelf,board,list_image_meta,list_image_filename,mosaic_image" and board_on == false
+            and HMd.BOARD.label == "Widget board" and HMd.DESK == nil,
+            "off until chosen; on the Home tab, View's choices: Bookshelf, Widget board, the lists, Tiles; no Desk (" .. at_home_modes .. ")")
+        check(modes(false) == "bookshelf,list_image_meta,list_image_filename,mosaic_image", "on Downloads and the other tabs View has no Widget board")
         local kept_mode, kept_set, set_to = HMd.displayMode, HMd.setDisplayMode, {}
         HMd.displayMode = function() return "bookshelf" end
         HMd.setDisplayMode = function(m) set_to[#set_to + 1] = m end
-        HMd.chooseDisplay("desk", true)
+        HMd.chooseDisplay("board", true)
         local on1 = select(2, HMd.displayChoices(true))
-        check(Desk.enabled() and on1 == true and #set_to == 0, "Desk chosen: Home is a desk; how books are shown elsewhere is as it was")
+        check(HB.enabled() and on1 == true and #set_to == 0, "Widget board chosen: Home is a board; how books are shown elsewhere is as it was")
         HMd.chooseDisplay("mosaic_image", false)
-        check(Desk.enabled() and set_to[1] == "mosaic_image", "another view chosen on Downloads: the books there change, Home stays a desk")
+        check(HB.enabled() and set_to[1] == "mosaic_image", "another view chosen on Downloads: the books there change, Home stays a board")
         HMd.chooseDisplay("bookshelf", true)
-        check(not Desk.enabled() and #set_to == 1, "Bookshelf chosen on Home: its shelves again (the books' view was the bookshelf already: not set again)")
-        HMd.chooseDisplay("desk", true)
+        check(not HB.enabled() and #set_to == 1, "Bookshelf chosen on Home: its shelves again (the books' view was the bookshelf already: not set again)")
+        HMd.chooseDisplay("board", true)
         HMd.chooseDisplay("list_image_meta", true)
-        check(not Desk.enabled() and set_to[2] == "list_image_meta", "a list chosen on Home: the desk off, books as that list")
+        check(not HB.enabled() and set_to[2] == "list_image_meta", "a list chosen on Home: the board off, books as that list")
         HMd.displayMode, HMd.setDisplayMode = kept_mode, kept_set
-        check(Desk.atHome() == false, "Home not the tab shown (none here): not at Home")
+        check(HB.atHome() == false, "Home not the tab shown (none here): not at Home")
         local vsrc = io.open(PLUGIN .. "/gzreader_homemenu.lua"):read("*a")
-        check(vsrc:find('local cur = desk_on and "desk" or HomeMenu.displayMode()', 1, true) ~= nil and vsrc:find("HomeMenu.chooseDisplay(d.mode, at_home)", 1, true) ~= nil,
-            "the View window ticks Desk while Home is one")
-        G_reader_settings:saveSetting(Desk.SETTING, was)
-        -- what's on it: only what's set up (a plugin with nothing connected: the book and the shelf)
+        check(vsrc:find('local cur = board_on and "board" or HomeMenu.displayMode()', 1, true) ~= nil and vsrc:find("HomeMenu.chooseDisplay(d.mode, at_home)", 1, true) ~= nil,
+            "the View window ticks Widget board while Home is one")
+        -- a Kindle whose Home was a desk has the board; what was off the desk stays off
+        G_reader_settings:saveSetting(HB.SETTING, nil)
+        G_reader_settings:saveSetting(HB.OLD_SETTING, true)
+        G_reader_settings:saveSetting(HB.OLD_HIDDEN, { paper = true, clock = true, battery = true, house = true })
+        G_reader_settings:saveSetting(HB.HIDDEN, nil)
+        HB.migrated = nil
+        local hid = HB.enabled() and HB.hidden() or {}
+        check(HB.enabled() and G_reader_settings:readSetting(HB.OLD_SETTING) == nil and G_reader_settings:readSetting(HB.OLD_HIDDEN) == nil
+            and hid.paper == true and hid.house == true and hid.clock == nil and hid.battery == nil and HB.migrate() == false,
+            "Home was a desk: it's a widget board now, the same cards off it (the desk's clock and battery are no cards); moved once")
+        G_reader_settings:saveSetting(HB.SETTING, false)
+        G_reader_settings:saveSetting(HB.OLD_SETTING, true)
+        HB.migrate()
+        check(not HB.enabled() and G_reader_settings:readSetting(HB.OLD_SETTING) == nil, "…a choice made since isn't undone by the old setting")
+        G_reader_settings:saveSetting(HB.HIDDEN, nil)
+        G_reader_settings:saveSetting(HB.SETTING, was)
+        -- what's on it: only what's set up
         local opened = {}
-        local things = Desk.things({ store = {} }, { data = { getFeaturedBook = function() return { path = "/b/p.epub", title = "Persuasion", authors = "Jane Austen", percent_finished = 0.38 } end },
-            openBook = function(book_path) opened[#opened + 1] = book_path end })
+        local recent = { { path = "/b/p.epub", title = "Persuasion" }, { path = "/b/e.epub", title = "Emma", authors = "Jane Austen", percent_finished = 0.5 }, { path = "/b/untitled.epub" } }
+        local ctx = { data = { getFeaturedBook = function() return { path = "/b/p.epub", title = "Persuasion", authors = "Jane Austen", percent_finished = 0.38 } end,
+            getBooksForStripPage = function(_s, kind, n) return kind == "recently_read" and n == HB.BOOKS + 1 and recent or {} end },
+            openBook = function(book_path) opened[#opened + 1] = book_path end }
+        local things = HB.things({ store = {} }, ctx)
         local ids = {}
         for i, t in ipairs(things) do ids[i] = t.id end
-        check(things[1].id == "book" and things[1].title == "Persuasion" and things[1].percent == "38%" and table.concat(ids, " ") == "book clock battery shelf",
-            "nothing connected: the book you're reading, the clock and battery, and the shelf (" .. table.concat(ids, " ") .. ")")
+        check(things[1].id == "book" and things[1].title == "Persuasion" and things[1].percent == "38%" and table.concat(ids, " ") == "book books quick",
+            "nothing connected: the book you're reading, the books read lately and the quick keys (" .. table.concat(ids, " ") .. ")")
         things[1].open()
-        check(opened[1] == "/b/p.epub", "the book opens the book")
-        check(things[4].label == "Downloads", "the shelf is named for where it goes: Downloads")
-        local catalog_opened = 0
-        local with_catalog = Desk.things({ store = {}, onShowGrimmoryLibrary = function() catalog_opened = catalog_opened + 1 end },
-            { data = { getFeaturedBook = function() return nil end } })
-        local last = with_catalog[5]
-        last.open()
-        check(last.id == "catalog" and last.label == "Catalog" and with_catalog[4].id == "shelf" and catalog_opened == 1,
-            "the Catalog is on the desk, after the shelf, and opens the Catalog")
-        -- the desk is the whole of Home (no tab bar): the pad of all the notes is beside the sticky notes
+        local rb = things[2].books
+        check(opened[1] == "/b/p.epub" and #rb == 2 and rb[1].title == "Emma" and rb[1].percent == "50%" and rb[1].by == "Jane Austen" and rb[2].title == "untitled"
+            and things[2].label == "Read lately", "the book opens the book; read lately: the others, each with how far through (a file with no title by its name)")
+        local none = HB.things({ store = {} }, { data = { getFeaturedBook = function() return nil end } })
+        check(#none == 2 and none[1].title == "No book open yet" and none[1].percent == nil and none[2].id == "quick", "no book yet: one card that says so (and no empty Read lately)")
+        check(#HB.things(nil, ctx) == 2, "GZreader not there: the book cards still")
+        -- Memos: one Notes card: the latest notes, how many, and Write, Draw, Journal
         do
             local NotesT = require("gzreader_notes")
-            local kept_client, kept_notes, kept_show, kept_draw, kept_edit = NotesT.client, NotesT.notes, NotesT.show, NotesT.canDraw, NotesT.edit
-            local shown, edits = 0, {}
+            local kept_client, kept_notes, kept_show, kept_draw, kept_edit, kept_note, kept_journal = NotesT.client, NotesT.notes, NotesT.show, NotesT.canDraw, NotesT.edit, NotesT.showNote, NotesT.journal
+            local shown, edits, read, journal = 0, {}, {}, 0
             NotesT.edit = function(_plugin, memo, opts) edits[#edits + 1] = { memo = memo, opts = opts } end
             NotesT.client = function() return { isConnected = function() return true end } end
             NotesT.canDraw = function() return false end
             NotesT.show = function() shown = shown + 1 end
-            NotesT.notes = { { content = "one" }, { content = "two", archived = true }, { content = "three" }, { content = "four" }, { content = "five", parent = "memos/1" } }
-            local full = Desk.things({ store = {} }, { data = { getFeaturedBook = function() return nil end } })
-            local fids, pad = {}, nil
-            for i, t in ipairs(full) do fids[i] = t.id; if t.id == "allnotes" then pad = t end end
-            if pad then pad.open() end
-            full[2].open()
-            check(full[2].id == "quick" and full[2].label == "Write" and #edits == 1 and edits[1].memo == nil and edits[1].opts == nil,
-                "the tray's first is Write: a new note on a page of its own (not the sticky note over the screen)")
-            check(table.concat(fids, " ") == "book quick journal clock battery note1 note2 allnotes shelf" and pad and pad.label == "All notes" and pad.foot == "3 notes" and shown == 1
-                and Desk.NOTES == 2,
-                "with Memos: two sticky notes and, beside them, the pad of all of them (how many; opens Notes) (" .. table.concat(fids, " ") .. ")")
+            NotesT.showNote = function(_p, m) read[#read + 1] = m.content end
+            NotesT.journal = function() journal = journal + 1 end
+            NotesT.notes = { { content = "one" }, { content = "two", archived = true }, { content = "three" }, { content = "four" }, { content = "five", parent = "memos/1" }, { content = "six" } }
+            local full = HB.things({ store = {} }, { data = { getFeaturedBook = function() return nil end } })
+            local card = full[2]
+            card.open(); card.actions[1].open(); card.actions[2].open(); card.notes[2].open()
+            check(#full == 3 and full[3].id == "quick" and card.id == "notes" and card.label == "Notes" and card.foot == "4 notes" and #card.notes == 3 and card.notes[1].text == "one" and card.notes[3].text == "four"
+                and #card.actions == 2 and card.actions[1].label == "Write" and card.actions[2].label == "Journal" and shown == 1 and #edits == 1 and edits[1].memo == nil
+                and journal == 1 and read[1] == "three" and HB.NOTES == 3,
+                "with Memos: the Notes card: the three latest notes (not archived ones or comments), how many there are, Write and Journal; each opens its own")
+            NotesT.canDraw = function() return true end
             NotesT.notes = { { content = "one" } }
-            local one = Desk.things({ store = {} }, { data = { getFeaturedBook = function() return nil end } })
-            local opad
-            for _i, t in ipairs(one) do if t.id == "allnotes" then opad = t end end
-            check(opad and opad.foot == "1 note", "…one note is 1 note")
-            NotesT.client, NotesT.notes, NotesT.show, NotesT.canDraw, NotesT.edit = kept_client, kept_notes, kept_show, kept_draw, kept_edit
-            local with_cat = Desk.things({ store = {}, onShowGrimmoryLibrary = function() end, onShowGzAudiobooks = function() end }, { data = { getFeaturedBook = function() return nil end } })
-            check(#with_cat == 5 and with_cat[5].id == "catalog" and Desk.openSettings == nil,
-                "no labels for Audiobooks or Settings: audiobooks are in Downloads and the Catalog, settings in the quick panel")
-            local FL = Desk.layout({ "book", "paper", "quick", "draw", "journal", "note1", "note2", "allnotes", "calendar", "games", "recipes", "house", "shelf", "catalog" }, 1072, 1408, 2)
-            local n, ok_in = 0, true
-            for a, pl in pairs(FL) do
-                n = n + 1
-                if pl.x < 24 or pl.y < 24 or pl.x + pl.w > 1048 or pl.y + pl.h > 1384 or pl.h < 60 then ok_in = false end
-                for b, q in pairs(FL) do
-                    if a ~= b and pl.x < q.x + q.w and q.x < pl.x + pl.w and pl.y < q.y + q.h and q.y < pl.y + pl.h then ok_in = false end
-                end
-            end
-            check(n == 14 and ok_in and FL.allnotes.y == FL.note1.y and FL.allnotes.h == FL.note1.h and FL.note2.x < FL.allnotes.x and FL.allnotes.x < FL.calendar.x
-                and FL.allnotes.col == 3 and FL.calendar.col == 4 and FL.shelf.y + FL.shelf.h == 1384 and FL.shelf.row == 5,
-                "all on one page of a Scribe's screen: the pad between the sticky notes and the calendar, the shelf and the Catalog along the foot")
-            -- no status bar on the desk: a clock and a battery stand at the tray's right
-            local at = os.time({ year = 2026, month = 12, day = 1, hour = 17, min = 7 })
-            local midnight = os.time({ year = 2026, month = 12, day = 1, hour = 0, min = 5 })
-            check(Desk.timeText(at, true) == "5:07 PM" and Desk.timeText(at, false) == "17:07" and Desk.timeText(midnight, true) == "12:05 AM" and Desk.timeText(midnight, false) == "0:05",
-                "the desk's clock is digital: its figures, 12- or 24-hour")
-            local csrc = io.open(PLUGIN .. "/gzreader_desk.lua"):read("*a")
-            local fh, fm, fhalf = Desk.flipCards("5:07 PM")
-            local gh, gm, ghalf = Desk.flipCards("17:07")
-            check(fh == "5" and fm == "07" and fhalf == "PM" and gh == "17" and gm == "07" and ghalf == "" and select(1, Desk.flipCards("x")) == "x",
-                "the desk's clock is a flip clock: the hour and the minutes on their own cards, AM or PM beside them on a 12-hour clock")
-            check(Desk.hands == nil and Desk.PAL.lcd == nil and csrc:find("local hour, minute, half = Desk.flipCards(text)", 1, true) ~= nil
-                and csrc:find("rounded(kx, cy + m, kw, card_h, math.max(S(3), math.floor(r / 2)), P.flipcard)", 1, true) ~= nil
-                and csrc:find("self:fill(bb, kx, hy - math.max(1, S(1)), kw, math.max(2, S(2)), P.flipcase)", 1, true) ~= nil,
-                "…a dark case on two feet, two cards with pale figures, the hinge across each (no hands, no LCD)")
-            check(csrc:find("cylinder(bx, body, { P.cell2, P.cell1, P.cell2, P.cell3, P.cell3, P.cell4 })", 1, true) ~= nil
-                and csrc:find("cylinder(bx + body, cop, { P.copper2, P.copper1, P.copper2, P.copper3, P.copper3, P.copper4 })", 1, true) ~= nil
-                and csrc:find("(level or 0) <= 15 and P.ribbon or P.charge", 1, true) ~= nil
-                and csrc:find('fgcolor = Blitbuffer.COLOR_WHITE }', 1, true) ~= nil and Desk.PAL.copper1[1] == "#e8b07a",
-                "the battery is an AA cell lying on the desk: shaded wrapper, copper top, the charge in a window (red at 15% and under), the percent printed on it")
-            local Scr = require("device").screen
-            local kept_scale = Scr.scaleBySize
-            Scr.scaleBySize = function(_s, px) return px end
-            local cc, cf = Desk.clockCase(300, 200)
-            local TL2 = Desk.layout({ "quick", "draw", "journal", "clock", "battery" }, 1822, 2400, 2)
-            local c2 = Desk.clockCase(TL2.clock.w, TL2.clock.h)
-            Scr.scaleBySize = kept_scale
-            check(cc == math.min(200 - cf - 6, math.floor(294 * 0.56)) and TL2.battery.w - 30 >= math.floor(c2 * 1.8) and TL2.battery.w > TL2.clock.w
-                and csrc:find("local bh = cpl and ch or", 1, true) ~= nil,
-                "the cell is as tall as the clock's case beside it, its top level with the case's; the tray gives it the length for that")
-            local Device = require("device")
-            local kept_power = Device.getPowerDevice
-            Device.getPowerDevice = function() return { getCapacity = function() return 77.6 end, isCharging = function() return true end } end
-            local lv, ch = Desk.battery()
-            Device.getPowerDevice = function() return { getCapacity = function() return 140 end, isCharging = function() return false end } end
-            local lv2, ch2 = Desk.battery()
-            Device.getPowerDevice = function() error("no battery") end
-            local lv3, ch3 = Desk.battery()
-            Device.getPowerDevice = kept_power
-            check(lv == 78 and ch == true and lv2 == 100 and ch2 == false and lv3 == nil and ch3 == false, "the battery: how full, whether it's charging; a device that doesn't say is shown without a figure")
-            local TL = Desk.layout({ "book", "quick", "draw", "journal", "clock", "battery", "note1", "shelf" }, 1072, 1448, 2)
-            check(TL.clock.y == TL.quick.y and TL.battery.y == TL.quick.y and TL.journal.x < TL.clock.x and TL.clock.x < TL.battery.x and TL.battery.x + TL.battery.w == 1048
-                and TL.clock.w < TL.quick.w and TL.battery.w > TL.clock.w and TL.clock.col == 4 and TL.battery.col == 5 and TL.quick.w > 180,
-                "they share the tray's row, at its right; the clock narrower than the tray's three, the cell longer than the clock")
-            local zhome = io.open(PLUGIN .. "/../zenos.koplugin/modules/filebrowser/patches/home_page.lua"):read("*a")
-            check(zhome:find('if rows and rows[1] and rows[1].build ~= nil and rows[1].id == "gz_desk" then return false end', 1, true) ~= nil
-                and zhome:find('if comp.id == "datetime" or comp.id == "gz_desk" then', 1, true) ~= nil and Desk.ID == "gz_desk",
-                "Home has no status bar while it's a desk, and ticks the desk's clock each minute")
-            -- the shelf: the books read lately, from Home's own list (not the one open on the desk)
-            local asked
-            local shelf_data = { getBooksForStripPage = function(_self, src, n, order, comp, page)
-                asked = { src, n, order, comp, page }
-                return { { path = "/b/a.epub", title = "Emma", authors = "Jane Austen" }, { path = "/b/open.epub", title = "Open" },
-                    { path = "/b/no-title.epub" }, "not a book" }
-            end }
-            local sb = Desk.shelfBooks({ data = shelf_data }, "/b/open.epub")
-            check(asked and asked[1] == "recently_read" and asked[2] == Desk.SHELF_BOOKS + 1 and asked[4] == "gz_desk"
-                and #sb == 2 and sb[1].title == "Emma" and sb[1].by == "Jane Austen" and sb[2].title == "no-title" and sb[2].path == "/b/no-title.epub",
-                "the shelf's books: Home's books read lately, newest first, without the one open on the desk (a file's name for one with no title)")
-            check(#Desk.shelfBooks({}, nil) == 0 and #Desk.shelfBooks({ data = { getBooksForStripPage = function() error("no") end } }) == 0,
-                "…none when Home can't say")
-            local with_books = Desk.things(nil, { data = { getFeaturedBook = function() return nil end, getBooksForStripPage = shelf_data.getBooksForStripPage } })
-            check(with_books[#with_books].id == "shelf" and #with_books[#with_books].books == 3, "…given to the shelf")
-            local dsrc4 = io.open(PLUGIN .. "/gzreader_desk.lua"):read("*a")
-            check(dsrc4:find("if #books > 0 and not book then break end -- (only the books read: no blank ones beside them)", 1, true) ~= nil
-                and dsrc4:find("Page.spineTitle(bb, book.title, sx, base - sh, sw, sh, pal[2] >= 0.5)", 1, true) ~= nil
-                and dsrc4:find('t.hits[#t.hits + 1] = { x = sx, y = base - sh, w = sw, h = sh, path = book.path }', 1, true) ~= nil
-                and dsrc4:find("if self.open_book then pcall(self.open_book, hit.path) end", 1, true) ~= nil
-                and dsrc4:find("page.open_book = ctx.openBook", 1, true) ~= nil,
-                "…each a spine with its title down it (white on a dark one), no blank spines beside them; a tap on one opens that book")
-            -- the house: how it is, from Home Assistant's list as kept
+            local one = HB.things({ store = {} }, { data = { getFeaturedBook = function() return nil end } })[2]
+            check(one.foot == "1 note" and #one.actions == 3 and one.actions[2].label == "Draw", "…one note is 1 note; a Kindle that can draw has Draw")
+            NotesT.client, NotesT.notes, NotesT.show, NotesT.canDraw, NotesT.edit, NotesT.showNote, NotesT.journal = kept_client, kept_notes, kept_show, kept_draw, kept_edit, kept_note, kept_journal
+        end
+        -- the game board's card: what's in play
+        local states = { cross = { "started", { title = "Winter" } }, words = { "done", { title = "Winter" } }, scramble = { "chosen", {} }, maze = { "started", { title = "Maze" } } }
+        local gl = HB.gameLines({}, { GAMES = { "cross", "words", "scramble", "maze" }, progress = function(_p, kind) return states[kind][1], states[kind][2] end })
+        check(table.concat(gl, "|") == "Crossword: Winter|\u{2713} Word search: Winter|Maze" and #HB.gameLines({}, { GAMES = {}, progress = function() end }) == 0,
+            "the game board's card: the games begun, on what, a tick on one that's finished (" .. table.concat(gl, "|") .. ")")
+        -- your reading as the book server keeps it: the streak, this week, the year's goal; Discover
+        do
+            local GSt = require("gzreader_grimstats")
+            local kept_all = GSt.all
+            local shown_stats = 0
+            local SPt = require("gzreader_statspage")
+            local kept_show = SPt.show
+            SPt.show = function() shown_stats = shown_stats + 1 end
+            local disc = { { id = 7, title = "The Dispossessed", author = "Ursula K. Le Guin" }, { id = 8, title = "Piranesi", author = "Susanna Clarke" } }
+            GSt.all = function() return { values = { streak = 12, week_time = 15000 }, detail = { goal = { done = 18, books = 30, year = 2026 },
+                days = { minutes = { 9, 9, 9, 30, 52, 0, 44, 70 } }, discover = disc } } end
+            local paired = { store = {}, api = { isPaired = function() return true end } }
+            local got = {}
+            for _i, t in ipairs(HB.things(paired, { data = { getFeaturedBook = function() return nil end } })) do got[t.id] = t end
+            got.streak.open()
+            local pick = disc[(tonumber(os.date("%j")) or 0) % 2 + 1]
+            check(got.streak and got.streak.days == 12 and got.week.seconds == 15000 and got.goal.done == 18 and got.goal.of == 30 and got.goal.year == 2026
+                and shown_stats == 1 and got.discover.title == pick.title and got.discover.by == pick.author
+                and #got.discover.picks == 2 and got.discover.picks[1].title == pick.title and got.discover.picks[2].title ~= pick.title
+                and type(got.discover.picks[2].open) == "function",
+                "signed in to a book server: tiles for the streak, the week and the goal (each opens the reading stats), and Discover: books of the library side by side, another first each day")
+            GSt.all = function() return { values = { streak = 3, week_time = 600 }, detail = {} } end
+            got = {}
+            for _i, t in ipairs(HB.things(paired, { data = { getFeaturedBook = function() return nil end } })) do got[t.id] = t end
+            check(got.streak and got.week and got.week.days == nil and got.goal == nil and got.discover == nil,
+                "a server with no goal and no Discover (Grimmory): the streak and the week only")
+            got = {}
+            for _i, t in ipairs(HB.things({ store = {}, api = { isPaired = function() return false end } }, { data = { getFeaturedBook = function() return nil end } })) do got[t.id] = t end
+            check(got.streak == nil and got.week == nil, "not signed in: none of them")
+            GSt.all, SPt.show = kept_all, kept_show
+            -- this week's days, Monday first, up to today
+            local wed = os.time({ year = 2026, month = 12, day = 9, hour = 12 })
+            local wd = HB.weekDays({ minutes = { 5, 5, 5, 5, 30, 0, 44 } }, wed)
+            check(table.concat(wd, ",") == "30,0,44" and HB.weekDays({ minutes = { 7 } }, os.time({ year = 2026, month = 12, day = 7, hour = 12 }))[1] == 7
+                and HB.weekDays(nil, wed) == nil and HB.weekDays({ minutes = {} }, wed) == nil, "this week's bars: Monday to today (a Wednesday: three), none when the server keeps no days")
+            check(HB.shortTime(15000) == "4 h 10" and HB.shortTime(2700) == "45 min" and HB.shortTime(3600) == "1 h 00" and HB.shortTime(nil) == "0 min", "the week's time, short")
+            -- BookOrbit's dashboard carries Discover: kept as the catalog lists a book (not audiobooks), six at most
+            local items = {}
+            for i = 1, 9 do items[i] = { id = i, title = "Book " .. i, authors = { "Author " .. i }, formats = { i == 2 and "m4b" or "epub" } } end
+            local dash = GSt.fromDashboard({ discover = items })
+            local dd = dash.detail.discover
+            check(#dd == 6 and dd[1].id == 1 and dd[1].author == "Author 1" and dd[2].id == 3 and dd[1].primaryFileType == "EPUB"
+                and GSt.fromDashboard({}).detail.discover == nil, "Discover's books are kept with the reading numbers: six, as the catalog lists a book, no audiobooks")
+        end
+        -- the house
+        do
+            local dsrc4 = io.open(PLUGIN .. "/gzreader_homeboard.lua"):read("*a")
             local house = { at = 1000, rooms = {
                 { name = "Living room", entities = {
                     { id = "climate.hall", domain = "climate", state = "heat", name = "Living room Thermostat", cur = 20.5, target = 21, action = "heating" },
@@ -16662,154 +17136,123 @@ print("Calendar tab")
                     { id = "lock.back", domain = "lock", state = "locked", name = "Back door" },
                     { id = "binary_sensor.w", domain = "binary_sensor", dc = "window", state = "on", name = "Kitchen window" },
                     { id = "cover.g", domain = "cover", dc = "garage", state = "closed", name = "Garage" } } } } }
-            local hs = Desk.houseStatus(house)
+            local hs = HB.houseStatus(house)
             check(hs and hs.temp == 20.5 and hs.target == 21 and hs.action == "heating" and hs.lit == 2 and hs.lights == 3 and hs.locks == 2
                 and hs.open[1] == "Front door unlocked" and hs.open[2] == "Kitchen window open" and #hs.open == 2 and hs.playing == "Blue in Green" and hs.at == 1000,
                 "the house: the thermostat (now, the target, heating), lights on, what's unlocked or open (by its own name), what's playing")
-            local hl = Desk.houseLines(hs, 1000 + 60)
+            local hl = HB.houseLines(hs, 1000 + 60)
             check(table.concat(hl, "|") == "Front door unlocked|Kitchen window open|2 lights on|\u{266A} Blue in Green",
-                "…the lines under its dial, what's open first (" .. table.concat(hl, "|") .. ")")
+                "…the lines on its card, what's open first (" .. table.concat(hl, "|") .. ")")
             house.rooms[2].entities[1].state = "locked"
             house.rooms[2].entities[3].state = "off"
             house.rooms[2].entities[4].state = "open"
             house.rooms[1].entities[2].state = "off"
             house.rooms[1].entities[4].state = "off"
             house.rooms[1].entities[5].state = "paused"
-            local hs2 = Desk.houseStatus(house)
-            check(table.concat(Desk.houseLines(hs2, 1000 + 20 * 60), "|") == "Garage open|Lights off|20 min ago",
+            local hs2 = HB.houseStatus(house)
+            check(table.concat(HB.houseLines(hs2, 1000 + 20 * 60), "|") == "Garage open|Lights off|20 min ago",
                 "…a garage open; lights off; kept 20 minutes ago, said so")
             house.rooms[2].entities[4].state = "closed"
-            check(table.concat(Desk.houseLines(Desk.houseStatus(house), 1000 + 3 * 3600), "|") == "All locked|Lights off|3 h ago", "…all locked")
-            check(Desk.houseSig(hs) ~= Desk.houseSig(hs2) and Desk.houseSig(hs2) == Desk.houseSig(Desk.houseStatus({ at = 5, rooms = { { name = "Living room", entities = {
+            check(table.concat(HB.houseLines(HB.houseStatus(house), 1000 + 3 * 3600), "|") == "All locked|Lights off|3 h ago", "…all locked")
+            check(HB.houseSig(hs) ~= HB.houseSig(hs2) and HB.houseSig(hs2) == HB.houseSig(HB.houseStatus({ at = 5, rooms = { { name = "Living room", entities = {
                     { id = "climate.hall", domain = "climate", state = "heat", cur = 20.5, target = 21, action = "heating" },
                     { id = "light.a", domain = "light", state = "off" }, { id = "light.b", domain = "light", state = "off" }, { id = "light.c", domain = "light", state = "off" } } },
                 { name = "Outside", entities = { { id = "lock.front", domain = "lock", state = "locked" }, { id = "lock.back", domain = "lock", state = "locked" },
                     { id = "cover.g", domain = "cover", dc = "garage", state = "open", name = "Garage" } } } } })),
                 "…drawn again only when what it shows changed (not when it was only asked again)")
-            local sensor_only = Desk.houseStatus({ rooms = { { name = "Den", entities = { { id = "sensor.t", domain = "sensor", dc = "temperature", state = "19.5" } } } } })
-            check(sensor_only.temp == 19.5 and sensor_only.target == nil and #Desk.houseLines(sensor_only, nil) == 0 and Desk.houseStatus(nil) == nil
-                and Desk.houseStatus({}) == nil,
+            local sensor_only = HB.houseStatus({ rooms = { { name = "Den", entities = { { id = "sensor.t", domain = "sensor", dc = "temperature", state = "19.5" } } } } })
+            check(sensor_only.temp == 19.5 and sensor_only.target == nil and #HB.houseLines(sensor_only, nil) == 0 and HB.houseStatus(nil) == nil
+                and HB.houseStatus({}) == nil,
                 "…no thermostat: a temperature sensor's reading; nothing kept: nothing")
-            -- asked again while the desk is shown: every HOUSE_EVERY s, only with Wi-Fi on already, in the background
+            -- asked again while the board is shown: every HOUSE_EVERY s, only with Wi-Fi on already, in the background
             local Hs, Ns, As = package.loaded["gzreader_house"], package.loaded["gzreader_net"], package.loaded["gzreader_async"]
             local fetched, ran, online = 0, 0, false
             package.loaded["gzreader_house"] = { client = function() return { isConnected = function() return true end, fetch = function() fetched = fetched + 1 end } end,
                 noWifi = function() return false end }
             package.loaded["gzreader_net"] = { connected = function() return online end }
             package.loaded["gzreader_async"] = { run = function(_a, fn, cb) ran = ran + 1; fn(); cb(nil, "test") end }
-            Desk.house_asked, Desk.house_fetching = nil, nil
-            local t1 = Desk.houseTick({}, 5000)
+            HB.house_asked, HB.house_fetching = nil, nil
+            local t1 = HB.houseTick({}, 5000)
             online = true
-            local t2 = Desk.houseTick({}, 5000)
-            local t3 = Desk.houseTick({}, 5000 + Desk.HOUSE_EVERY - 1)
-            local t4 = Desk.houseTick({}, 5000 + Desk.HOUSE_EVERY)
+            local t2 = HB.houseTick({}, 5000)
+            local t3 = HB.houseTick({}, 5000 + HB.HOUSE_EVERY - 1)
+            local t4 = HB.houseTick({}, 5000 + HB.HOUSE_EVERY)
             package.loaded["gzreader_house"], package.loaded["gzreader_net"], package.loaded["gzreader_async"] = Hs, Ns, As
-            Desk.house_asked, Desk.house_fetching = nil, nil
-            check(t1 == false and t2 == true and t3 == false and t4 == true and ran == 2 and fetched == 2 and Desk.houseTick(nil, 1) == false,
-                "the house asked again: not with Wi-Fi off (the desk never turns it on), then every " .. Desk.HOUSE_EVERY .. " s")
+            HB.house_asked, HB.house_fetching = nil, nil
+            check(t1 == false and t2 == true and t3 == false and t4 == true and ran == 2 and fetched == 2 and HB.houseTick(nil, 1) == false,
+                "the house asked again: not with Wi-Fi off (the board never turns it on), then every " .. HB.HOUSE_EVERY .. " s")
             check(dsrc4:find('end, page.house_bits, { "time", "gz_house" })', 1, true) ~= nil
                 and dsrc4:find('pcall(menu._zen_home_refresh_clock_widgets, menu, false, { "gz_house" })', 1, true) ~= nil
                 and dsrc4:find("if not st or sig == shown then return false end", 1, true) ~= nil,
-                "…its answer drawn at once, the house's card only, when it changed")
-            -- a hold on the desk: what's on it, each taken off or put back (not Home's widget list)
-            do
-                local kept_hidden = G_reader_settings:readSetting(Desk.HIDDEN)
-                G_reader_settings:saveSetting(Desk.HIDDEN, nil)
-                local all = { { id = "book" }, { id = "paper" }, { id = "quick" }, { id = "clock" }, { id = "note1" }, { id = "note2" },
-                    { id = "house" }, { id = "shelf" }, { id = "catalog" } }
-                local parts = Desk.partsOf(all)
-                local pids = {}
-                for i, p in ipairs(parts) do pids[i] = p.id end
-                check(table.concat(pids, " ") == "book paper quick clock notes house" and parts[3].label == "Write" and parts[5].label == "Sticky notes",
-                    "a hold on the desk lists what this desk has, in its order; the sticky notes as one; not Downloads or the Catalog (" .. table.concat(pids, " ") .. ")")
-                Desk.setHidden("notes", true)
-                Desk.setHidden("paper", true)
-                Desk.setHidden("paper", false)
-                local shown_ids = {}
-                for i, t in ipairs(Desk.shown(all)) do shown_ids[i] = t.id end
-                check(table.concat(shown_ids, " ") == "book paper quick clock house shelf catalog" and Desk.hidden().notes == true and Desk.hidden().paper == nil,
-                    "…taken off: not on the desk (both sticky notes); put back: there again; kept in the settings")
-                local ShownL = Desk.layout(shown_ids, 1072, 1408, 2)
-                check(ShownL.note1 == nil and ShownL.house and ShownL.shelf and ShownL.shelf.y + ShownL.shelf.h == 1384, "…the rest laid out to fill the desk")
-                Desk.setHidden("shelf", true)
-                check(#Desk.shown({ { id = "shelf" }, { id = "catalog" } }) == 2, "…Downloads and the Catalog always stay (the way to your books with no tab bar)")
-                G_reader_settings:saveSetting(Desk.HIDDEN, kept_hidden)
-                local zh = io.open(PLUGIN .. "/../zenos.koplugin/modules/filebrowser/patches/home_page.lua"):read("*a")
-                local ds5 = io.open(PLUGIN .. "/gzreader_desk.lua"):read("*a")
-                check(zh:find('and comp.id ~= "gz_desk" then -- (GZreader: a hold on the desk is the desk\'s own: gzreader_desk.lua)', 1, true) ~= nil
-                    and ds5:find('HoldDesk = { GestureRange:new{ ges = "hold", range = function() return page.dimen end } } }', 1, true) ~= nil
-                    and ds5:find("Desk.editMenu(all)", 1, true) ~= nil and ds5:find("local things = Desk.shown(all)", 1, true) ~= nil
-                    and ds5:find('dialog = ButtonDialog:new{ title = _("On the desk")', 1, true) ~= nil,
-                    "…the desk's own hold, not Home's widget settings; the desk built without what's taken off")
-            end
-            local dsrc3 = io.open(PLUGIN .. "/gzreader_desk.lua"):read("*a")
-            check(dsrc3:find('ctx.registerClockRefresh(function() return true end, page.clock_bits, { "time", "battery" })', 1, true) ~= nil
-                and dsrc3:find('add({ id = "clock", open = function() Desk.openMenu() end })', 1, true) ~= nil and Desk.openMenu() == false,
-                "…only the clock and the battery are drawn again; a tap on either opens the menu (none here)")
-            check(dsrc3:find('allnotes = "paintPad",', 1, true) ~= nil and dsrc3:find("function Page:paintPad(bb, x, y, w, h, t)", 1, true) ~= nil
-                and dsrc3:find('id = "more"', 1, true) == nil, "…drawn as a pad bound down its left; no row of labels under the shelf")
-            -- on or off with the desk; the X goes back to Home
-            local was_on = G_reader_settings:readSetting(Desk.SETTING)
-            G_reader_settings:saveSetting(Desk.SETTING, true)
-            local full_on = Desk.fullScreen()
-            G_reader_settings:saveSetting(Desk.SETTING, nil)
-            local full_off = Desk.fullScreen()
-            G_reader_settings:saveSetting(Desk.SETTING, was_on)
-            local kept_open, to = rawget(_G, "__ZEN_UI_NAVBAR_OPEN_TAB"), {}
-            rawset(_G, "__ZEN_UI_NAVBAR_OPEN_TAB", function(id) to[#to + 1] = id end)
-            local back = Desk.backToDesk()
-            rawset(_G, "__ZEN_UI_NAVBAR_OPEN_TAB", function() error("no tabs") end)
-            local back2 = Desk.backToDesk()
-            rawset(_G, "__ZEN_UI_NAVBAR_OPEN_TAB", kept_open)
-            check(full_on == true and full_off == false and back == true and to[1] == "home" and #to == 1 and back2 == true,
-                "the desk as the whole of Home goes with the desk; a page's X opens Home (and a failure there is only logged)")
-            local zen = PLUGIN .. "/../zenos.koplugin/modules/filebrowser/patches/"
-            local nsrc, ssrc = io.open(zen .. "navbar.lua"):read("*a"), io.open(zen .. "status_bar.lua"):read("*a")
-            check(nsrc:find('if ok_desk and type(Desk) == "table" and type(Desk.fullScreen) == "function" and Desk.fullScreen() then return nil end', 1, true) ~= nil,
-                "ZenOS builds no tab bar while the desk is on")
-            check(ssrc:find("local gz_named = nav_title ~= nil or path ~= nil", 1, true) ~= nil
-                and ssrc:find('gz_close = Button:new{ icon = "close"', 1, true) ~= nil and ssrc:find("callback = function() Desk.backToDesk() end }", 1, true) ~= nil
-                and ssrc:find("local right_w = h_padding + gz_close_w", 1, true) ~= nil
-                and ssrc:find("screen_w - h_padding - gz_close_w - (right_content and right_content:getSize().w or 0))", 1, true) ~= nil
-                and ssrc:find("function close_zone:onTapGzClose() return gz_close:onTapSelectButton() end", 1, true) ~= nil,
-                "…and every page but Home has an X at the right of its top row, back to the desk (the status items move left of it)")
+                "…its card alone is drawn again when the answer changed what it shows")
         end
-        -- the paper shows how its front story starts; the recipe box names its first recipes
         local long = string.rep("word ", 200)
-        local cut = Desk.storyText({ text = "  Cabbies\n\nvolunteer   to drive. " .. long })
-        check(Desk.storyText({ text = " A short\n story. " }) == "A short story." and Desk.storyText({}) == nil and Desk.storyText({ text = "  " }) == nil
-            and cut:sub(1, 28) == "Cabbies volunteer to drive. " and #cut <= Desk.STORY + 3 and cut:sub(-3) == "…" and cut:sub(-7, -4) == "word"
-            and Desk.storyText({ text = string.rep("é", 400) }):sub(-3) == "…",
+        local cut = HB.storyText({ text = "  Cabbies\n\nvolunteer   to drive. " .. long })
+        check(HB.storyText({ text = " A short\n story. " }) == "A short story." and HB.storyText({}) == nil and HB.storyText({ text = "  " }) == nil
+            and cut:sub(1, 28) == "Cabbies volunteer to drive. " and #cut <= HB.STORY + 3 and cut:sub(-3) == "…" and cut:sub(-7, -4) == "word"
+            and HB.storyText({ text = string.rep("é", 400) }):sub(-3) == "…",
             "the paper's story: its first words on one line, cut at a whole word (never through a letter)")
-        local rn = Desk.recipeNames({ items = { { name = "Lentil soup" }, { name = "  " }, { name = "Flatbread\n" }, {}, { name = "A" }, { name = "B" }, { name = "C" }, { name = "D" }, { name = "E" } } })
-        check(table.concat(rn, "|") == "Lentil soup|Flatbread|A|B|C|D" and #Desk.recipeNames(nil) == 0, "the recipe box: its first six recipes by name")
-        local dsrc2 = io.open(PLUGIN .. "/gzreader_desk.lua"):read("*a")
-        check(dsrc2:find("para(bb, t.story, face(13, true), x + pad, ty, w - 2 * pad, left, bg)", 1, true) ~= nil
-            and dsrc2:find("if name then words(bb, name, face(13), x + pad, ly - S(19), w - 2 * pad) end", 1, true) ~= nil
-            and dsrc2:find('catalog = "paintCatalog",', 1, true) ~= nil,
-            "…both are drawn on their things; the Catalog as a card catalogue's drawers")
-        check(dsrc2:find("function Page:paintTrayThing(bb, id, ox, oy, a)", 1, true) ~= nil and dsrc2:find('if id == "quick" then', 1, true) ~= nil
-            and dsrc2:find('elseif id == "draw" then', 1, true) ~= nil and dsrc2:find("self:paintTrayThing(bb, t.id, x + pad + S(2), y + math.floor((h - a) / 2), a)", 1, true) ~= nil,
-            "the tray's three are drawn as what they are: Note a sticky note, Draw a pen, Journal a journal")
-        check(require("gzreader_homemenu").DESK.icon == "widgets" and dofile(PLUGIN .. "/../zenos.koplugin/common/inline_icon_map.lua").widgets ~= nil, "Desk has its icon in View's list")
-        local bare = Desk.things(nil, { data = { getFeaturedBook = function() return nil end } })
-        check(bare[1].id == "book" and bare[1].percent == nil and bare[1].title == "No book open yet" and bare[4].id == "shelf" and #bare == 4, "no book yet: a way to the books")
-        -- Home asks for it as its only row, and draws it again when the day's files change
-        local hf = assert(io.open(PLUGIN .. "/../zenos.koplugin/modules/filebrowser/patches/home_page.lua", "rb"))
-        local hsrc = hf:read("*a")
-        hf:close()
-        check(hsrc:find('return { { id = Desk.ID, label = "Desk", size = "xl", build = Desk.build,', 1, true)
-            and hsrc:find('if ((next_rows[1] or {}).id == "gz_desk") ~= ((rows[1] or {}).id == "gz_desk") then rows = next_rows end', 1, true),
-            "Home: the desk is its only row when the setting is on; turned on or off, Home's rows are chosen again")
-        local df = assert(io.open(PLUGIN .. "/gzreader_desk.lua", "rb"))
-        local dsrc = df:read("*a")
-        df:close()
-        check(dsrc:find("if Desk.signature() ~= self.sig then", 1, true) and type(Desk.signature()) == "string",
-            "seen again after the notes, the calendar or the paper changed: drawn again")
-        local tidy_f = assert(io.open(PLUGIN .. "/../zenos.koplugin/common/gz_settings_tidy.lua", "rb"))
-        local tsrc = tidy_f:read("*a")
-        tidy_f:close()
-        check(tsrc:find("deskHome", 1, true) == nil and tsrc:find("Home as a desk", 1, true) == nil, "Settings has no tick for it: it is one of View's choices")
+        local rn = HB.recipeNames({ items = { { name = "Lentil soup" }, { name = "  " }, { name = "Flatbread\n" }, {}, { name = "A" }, { name = "B" }, { name = "C" }, { name = "D" }, { name = "E" } } })
+        check(table.concat(rn, "|") == "Lentil soup|Flatbread|A|B|C|D" and #HB.recipeNames(nil) == 0, "the recipe box: its first six recipes by name")
+        -- a hold on the board: which cards are on it
+        do
+            local was_hidden = G_reader_settings:readSetting(HB.HIDDEN)
+            G_reader_settings:saveSetting(HB.HIDDEN, nil)
+            local cards = { { id = "book" }, { id = "paper" }, { id = "notes" }, { id = "books" } }
+            local parts = HB.partsOf(cards)
+            local labels = {}
+            for i, part in ipairs(parts) do labels[i] = part.label end
+            check(table.concat(labels, "|") == "The book you're reading|Daily paper|Notes|Also reading", "On the board lists the cards this Kindle's board has (" .. table.concat(labels, "|") .. ")")
+            local every = {}
+            for i, part in ipairs(HB.PARTS) do every[i] = part.id end
+            check(table.concat(every, " ") == "book calendar paper notes music podcasts house recipes games discover streak week goal books year quick", "…of these sixteen, in the board's order")
+            HB.setHidden("notes", true)
+            HB.setHidden("paper", true)
+            HB.setHidden("paper", false)
+            local shown_ids = {}
+            for i, t in ipairs(HB.shown(cards)) do shown_ids[i] = t.id end
+            check(table.concat(shown_ids, " ") == "book paper books" and HB.hidden().notes == true and HB.hidden().paper == nil, "a card taken off isn't drawn; one put back is")
+            for _i, c in ipairs(cards) do HB.setHidden(c.id, true) end
+            check(#HB.shown(cards) == 1 and HB.shown(cards)[1].id == "book", "every card taken off: the book's stays (the board is never bare)")
+            G_reader_settings:saveSetting(HB.HIDDEN, was_hidden)
+        end
+        -- in the Desk view's place: nothing of the desk left
+        local zen = PLUGIN .. "/../zenos.koplugin/modules/filebrowser/patches/"
+        local zh = io.open(zen .. "home_page.lua"):read("*a")
+        local zn = io.open(zen .. "navbar.lua"):read("*a")
+        local zs = io.open(zen .. "status_bar.lua"):read("*a")
+        check(lfs.attributes(PLUGIN .. "/gzreader_desk.lua", "mode") == nil and not zh:find("gz_desk", 1, true) and not zh:find("gzreader_desk", 1, true)
+            and not zn:find("gzreader_desk", 1, true) and not zs:find("gzreader_desk", 1, true), "the Desk view is gone: its file, and ZenOS's Home, tab bar and status bar no longer ask for it")
+        check(zh:find('return { { id = HB.ID, label = "Widget board", size = "xl", build = HB.build,', 1, true) ~= nil
+            and zh:find('and comp.id ~= "gz_board" then', 1, true) ~= nil
+            and zh:find('if rows and rows[1] and rows[1].build ~= nil and rows[1].id == "gz_board" then return true end', 1, true) ~= nil
+            and zh:find('if rows[1] and rows[1].id == "gz_board" then reasons[#reasons + 1] = "board" end', 1, true) ~= nil,
+            "Home builds the board as its one row, with Home's own status bar; a hold is the board's; drawn again each time Home is shown")
+        local bsrc = io.open(PLUGIN .. "/gzreader_homeboard.lua"):read("*a")
+        local painters = true
+        for _i, part in ipairs(HB.PARTS) do
+            local fn = HB.Page.PAINT[part.id]
+            if not (fn and type(HB.Page[fn]) == "function") then painters = false end
+        end
+        check(painters and bsrc:find("HB.editMenu(all)", 1, true) ~= nil and bsrc:find("local things = HB.shown(all)", 1, true) ~= nil
+            and bsrc:find('t.target = { key = "gz:board:" .. t.id, subrow = pl.row, col = pl.col', 1, true) ~= nil,
+            "each of the thirteen is drawn as a card; a hold lists them; each is a stop for the 5-way and has its letter")
+        -- pages in the tab bar's place while Home is the board
+        local nav_fn, nav_err = loadfile(zen .. "navbar.lua")
+        check(nav_fn ~= nil, "ZenOS's tab bar still loads (its one function is at Lua's limit of 200 locals) " .. tostring(nav_err or ""))
+        check(zn:find("local gz_strip = navbar_layout_cache.gzPageStrip()", 1, true) ~= nil
+            and zn:find('navbar_layout_cache.gzStripArrow("\\u{2039}", gz_arrow_w, h, (gz_active_idx or 1) > 1, true)', 1, true) ~= nil
+            and zn:find("navbar_layout_cache.gzStripDot(tab.id == active_tab, i == _navbar_focused_idx)", 1, true) ~= nil
+            and zn:find("if gz_strip then base_gap, extra_pixels = 0, 0 end", 1, true) ~= nil
+            and zn:find("if pos.x - navbar_h_padding - gz_arrow_w >= (navbar_layout_cache.gz_dots_w or 0) then return nil end", 1, true) ~= nil
+            and zn:find("if pos.x < navbar_h_padding + gz_arrow_w then return at > 1 and visible_tabs[at - 1].id or nil end", 1, true) ~= nil
+            and zn:find("if pos.x >= screen_w - navbar_h_padding - gz_arrow_w then return at < num_tabs and visible_tabs[at + 1].id or nil end", 1, true) ~= nil
+            and zn:find("table.insert(row, navbar_layout_cache.gzStripName(name, name_max, getSharedFontSize({ name }, name_max)))", 1, true) ~= nil
+            and zn:find("tostring(navbar_layout_cache.gzPageStrip()),", 1, true) ~= nil,
+            "while Home is the board the tab bar is pages: a dot for each (a tap goes to it), the name of the one shown, and each side of them goes to the page before or after")
+        check(bsrc:find('local reinject, open = rawget(_G, "__ZEN_UI_REINJECT_FM_NAVBAR"), rawget(_G, "__ZEN_UI_NAVBAR_OPEN_TAB")', 1, true) ~= nil
+            and bsrc:find("if type(reinject) == \"function\" then reinject() end", 1, true) ~= nil,
+            "turning the board on or off puts the bar in again (a strip, or tabs) and opens Home at its new height")
     end
 
     print("Calendar: your notes on the days they were written")
@@ -19020,6 +19463,127 @@ print("Home's status bar with no book to show (as on the other tabs)")
         "Home: built with it, built again when a book appears or goes, no second bar in the book widget")
     package.loaded["common/gz_home_status"] = nil
     package.path = saved_path
+end)()
+
+print("Widget board: a picture on every card, the year in reading, quick keys")
+;(function()
+    local HB = require("gzreader_homeboard")
+    -- every card has its picture, and the file is there
+    local missing = {}
+    for _i, part in ipairs(HB.PARTS) do
+        if part.id ~= "book" then
+            local name = HB.ICONS[part.id]
+            local svg = name and io.open(PLUGIN .. "/icons/board/" .. name .. ".svg")
+            if svg then svg:close() else missing[#missing + 1] = part.id end
+        end
+    end
+    check(#missing == 0, "each card but the book's has a picture in icons/board (missing: " .. table.concat(missing, " ") .. ")")
+    local wide, small = {}, {}
+    for _i, id in ipairs(HB.WIDE) do wide[id] = true end
+    for _i, id in ipairs(HB.SMALL) do small[id] = true end
+    check(wide.year and small.quick and HB.SMALL[#HB.SMALL] == "quick", "the year is a wide card; the quick keys a small one, after the others")
+
+    -- the year's squares
+    check(HB.yearGrid(nil) == nil and HB.yearGrid({ minutes = {} }) == nil and HB.yearGrid({ start = "2026-01-01" }) == nil, "no days kept by the server: no year card")
+    -- (1 January 2026 is a Thursday: row 4 of the first week)
+    local g = HB.yearGrid({ start = "2026-01-01", minutes = { 10, 0, 40, 20, 5, 0, 0, 30, 0, 0, 0 } }, os.time())
+    check(g and g.cols == 2 and #g.cells == 11 and g.cells[1].col == 1 and g.cells[1].row == 4 and g.cells[4].row == 7 and g.cells[5].col == 2 and g.cells[5].row == 1,
+        "a square a day in weeks side by side, Monday at the top (1 January 2026, a Thursday, is the fourth down)")
+    check(g.cells[1].level == 1 and g.cells[2].level == 0 and g.cells[3].level == 4 and g.cells[4].level == 2 and g.cells[5].level == 1 and g.cells[8].level == 3,
+        "darker the more was read that day: four shades by the year's longest day, none for a day not read")
+    check(g.minutes == 105 and g.read_days == 5 and g.best == 3 and g.per_day == 21, "its figures: the minutes, the days read, the longest run of days, the minutes on a day read ("
+        .. g.minutes .. ", " .. g.read_days .. ", " .. g.best .. ", " .. g.per_day .. ")")
+    check(#g.months == 1 and g.months[1].col == 1 and g.months[1].name == os.date("%b", os.time({ year = 2026, month = 1, day = 1, hour = 12 })), "the month's name where it begins")
+    local long = {}
+    for i = 1, 70 do long[i] = i % 3 end
+    local g2 = HB.yearGrid({ start = "2026-01-20", minutes = long }, os.time())
+    check(#g2.months == 2 and g2.months[1].col > 1 and g2.cols == math.ceil((1 + 70) / 7),
+        "a year that begins mid-month: that month isn't named (its name would run into the next), the ones after are; a Tuesday start leaves Monday empty")
+    local g3 = HB.yearGrid({ minutes = { 0, 5, "x", -4 } }, os.time({ year = 2026, month = 12, day = 10, hour = 12 }))
+    check(g3 and #g3.cells == 4 and g3.read_days == 1 and g3.cells[3].level == 0 and g3.cells[4].level == 0, "no start date: the days end today; junk and negatives count as nothing read")
+
+    -- the quick keys
+    local q = HB.quickTiles({ { id = "home", run = function() end }, { id = "sleep", run = function() end }, { id = "night", run = function() end, on = true },
+        { id = "wifi", run = function() end }, { id = "rotate", run = function() end }, { id = "autolight", run = function() end }, { id = "bluetooth" }, { id = "exit", run = function() end } })
+    local qids = {}
+    for i, tl in ipairs(q) do qids[i] = tl.id end
+    check(table.concat(qids, " ") == "wifi night autolight rotate", "the quick panel's switches, four at most, in the board's order, none that can't be run (" .. table.concat(qids, " ") .. ")")
+    check(#HB.quickTiles(nil) == 0 and #HB.quickTiles({ { id = "home", run = function() end } }) == 0, "none of them on this Kindle: no card")
+
+    -- on the board: the keys run the panel's tiles and the board is drawn again
+    local Panel = require("gzreader_panel")
+    local was_controls, was_show, was_again = Panel.controls, Panel.show, HB.again
+    local runs, shown, again = {}, 0, 0
+    Panel.controls = function() return { { id = "wifi", icon = "wifi_off", label = "Wi-Fi", on = false, run = function() runs[#runs + 1] = "wifi" end },
+        { id = "night", icon = "night", label = "Night mode", on = true, run = function() runs[#runs + 1] = "night" end } } end
+    Panel.show = function() shown = shown + 1 end
+    HB.again = function() again = again + 1 end
+    local card
+    for _i, t in ipairs(HB.things({ store = {} }, { data = { getFeaturedBook = function() return nil end } })) do if t.id == "quick" then card = t end end
+    check(card and #card.keys == 2 and card.keys[1].icon == "wifi_off" and card.keys[1].on == false and card.keys[2].on == true and card.keys[2].label == "Night mode",
+        "the Quick keys card: each switch with the panel's picture, its name, and whether it's on")
+    if card then
+        card.keys[2].open()
+        card.open()
+    end
+    check(runs[1] == "night" and again == 1 and shown == 1, "a key tapped: the switch, and the board drawn again; the card itself: the quick panel")
+    Panel.controls = function() return {} end
+    local absent = true
+    for _i, t in ipairs(HB.things({ store = {} }, { data = { getFeaturedBook = function() return nil end } })) do if t.id == "quick" then absent = false end end
+    check(absent, "every switch hidden in Settings: no card")
+    Panel.controls, Panel.show, HB.again = was_controls, was_show, was_again
+
+    -- the year card and Discover's covers, from the server's numbers
+    local GS = require("gzreader_grimstats")
+    local Covers = require("gzreader_covers")
+    local was_all, was_fetch = GS.all, Covers.fetch
+    local wanted
+    Covers.fetch = function(_p, w, done) wanted = w; done(0) end
+    GS.all = function() return { values = { longest_streak = 9 }, detail = { days = { start = "2026-01-01", minutes = { 10, 0, 40 } },
+        discover = { { id = 71, title = "One", author = "A" }, { id = 72, title = "Two", author = "B" } } } } end
+    local got = {}
+    for _i, t in ipairs(HB.things({ store = {}, api = { isPaired = function() return true end } }, { data = { getFeaturedBook = function() return nil end } })) do got[t.id] = t end
+    check(got.year and got.year.label == "Year in reading" and got.year.read_days == 2 and got.year.streak_best == 9 and type(got.year.open) == "function",
+        "with the server's reading year: the Year in reading card (it opens the reading stats)")
+    check(got.discover and got.discover.picks[1].id ~= nil and wanted and #wanted == #got.discover.picks and again == 1,
+        "Discover's books carry their ids and their covers are asked for (nothing new fetched: the board isn't drawn again)")
+    GS.all = function() return { values = {}, detail = {} } end
+    got = {}
+    for _i, t in ipairs(HB.things({ store = {}, api = { isPaired = function() return true end } }, { data = { getFeaturedBook = function() return nil end } })) do got[t.id] = t end
+    check(got.year == nil, "no reading year from the server: no year card")
+    GS.all, Covers.fetch = was_all, was_fetch
+    -- colour screens: each card's own colour; grey screens as before
+    local Colour = require("gzreader_colour")
+    local BBm = require("ffi/blitbuffer")
+    local was_on, was_rgb = Colour.enabled, rawget(BBm, "ColorRGB32")
+    BBm.ColorRGB32 = function(rr, gg, bl) return { gz_rgb = true, r = rr, g = gg, b = bl } end
+    local untinted, bad_hex = {}, {}
+    for _i, part in ipairs(HB.PARTS) do
+        if part.id ~= "book" then
+            if not HB.TINTS[part.id] then untinted[#untinted + 1] = part.id
+            elseif not HB.TINTS[part.id]:match("^#%x%x%x%x%x%x$") then bad_hex[#bad_hex + 1] = part.id end
+        end
+    end
+    check(#untinted == 0 and #bad_hex == 0 and #HB.HEAT == 4, "each card but the book's has a colour of its own, and the year has four shades ("
+        .. table.concat(untinted, " ") .. table.concat(bad_hex, " ") .. ")")
+    Colour.enabled = function() return false end
+    check(HB.tint("streak") == nil and HB.heat(3) == nil, "a grey screen: no colours, everything drawn as before")
+    Colour.enabled = function() return true end
+    local orange, green = HB.tint("streak"), HB.heat(4)
+    check(type(orange) == "table" and orange.gz_rgb and orange.r == 0xD9 and orange.g == 0x54 and orange.b == 0x1E, "a colour screen: the streak's flame and dots in its orange")
+    check(type(green) == "table" and green.g > green.r and green.g > green.b and HB.heat(1).g > HB.heat(4).g and HB.heat(0) == nil and HB.heat(5) == nil,
+        "the year's squares in greens, darker the more was read; a day not read stays grey")
+    check(HB.tint("book") == nil and HB.tint("nothing") == nil, "the book's black card has no colour of its own")
+    Colour.enabled, BBm.ColorRGB32 = was_on, was_rgb
+    local csrc = io.open(PLUGIN .. "/gzreader_homeboard.lua"):read("*a")
+    check(csrc:find('HB.tint("streak") or BLACK', 1, true) and csrc:find('HB.tint("week"))', 1, true) and csrc:find('HB.tint("goal"))', 1, true)
+        and csrc:find('HB.tint("calendar"))', 1, true) and csrc:find("HB.heat(c.level))", 1, true) and csrc:find('HB.tint("quick") or BLACK', 1, true)
+        and csrc:find("false, nil, HB.tint(ic))", 1, true) and csrc:find("bb:colorblitFromRGB32(mask, x, y, 0, 0, size, size", 1, true)
+        and csrc:find("bb:paintRoundedRectRGB32(x, y, w, h, rgb, r or 0)", 1, true),
+        "the dots, bars, tracks, the calendar's band, the year's squares, a quick key that's on and the cards' pictures are painted in them")
+    local src = io.open(PLUGIN .. "/gzreader_homeboard.lua"):read("*a")
+    check(src:find('year = "paintYear", quick = "paintQuick"', 1, true) and src:find("function Page:paintYear", 1, true) and src:find("function Page:paintQuick", 1, true)
+        and src:find("HB.ICONS.calendar", 1, true) and src:find("HB.ICONS[t.id]", 1, true), "both are drawn, and the cards' headings take their pictures")
 end)()
 
 print("Audiobook player: go to a time, skips gathered, the cassette")

@@ -386,6 +386,34 @@ local function houseSection(st, base)
 end
 
 -- Mealie (the Recipes tab): an API token, or single sign-on.
+-- PinePods (the Podcasts tab): its address and an API key, typed here and never shown again.
+local function podcastsSection(st, base)
+    local p = st.podcasts
+    if not p then return "" end
+    local parts = { '<section id="podcasts" class="tab"><h2>Podcasts (PinePods)</h2>',
+        '<p class="what">The Podcasts tab plays the shows of your <a href="https://www.pinepods.online">PinePods</a>: what you were listening to, your queue, the latest episodes and each show. Episodes are downloaded to the Kindle, and PinePods is told how far you got. Turn the tab on in Settings → Accounts and services → Podcasts.</p>' }
+    if p.connected then
+        parts[#parts + 1] = status(true, "Connected to <b>PinePods</b> · " .. esc(p.host))
+        parts[#parts + 1] = form(base .. "/podcasts/disconnect",
+            '<button class="danger" type="submit"' .. confirmJs("Disconnect from PinePods? The address and API key are removed from the Kindle (delete the key in PinePods too). Episodes on the Kindle stay.")
+            .. ">Disconnect</button>", "Disconnecting…")
+        parts[#parts + 1] = "<details><summary>Change the address or key</summary><div style=\"margin-top:12px\">"
+    else
+        parts[#parts + 1] = status(false, "Not connected")
+    end
+    if p.error then parts[#parts + 1] = '<p class="err">' .. esc(p.error) .. "</p>" end
+    parts[#parts + 1] = form(base .. "/podcasts",
+        input("pp_server", "server", "PinePods address", (p.form or {}).server, 'required placeholder="pinepods.example.com" ' .. URL_ATTRS)
+        .. '<label for="pp_key">API key</label><input id="pp_key" name="key" type="password" required ' .. NAME_ATTRS .. ">"
+        .. '<button type="submit">Connect</button>'
+        .. '<details><summary>Where do I get an API key?</summary><p class="note">In PinePods: Settings → API keys → create one, and copy it here.</p></details>'
+        .. '<details><summary>Which address?</summary><p class="note">The one you open PinePods with, e.g. <code>pinepods.example.com</code> or, at home, <code>192.168.1.20:8040</code>.</p></details>',
+        "Connecting…")
+    if p.connected then parts[#parts + 1] = "</div></details>" end
+    parts[#parts + 1] = "</section>"
+    return table.concat(parts)
+end
+
 -- The device hub (gzreader_hub.lua; the wiki's Device hub page).
 local function deviceHubSection(st, base)
     local h = st.devicehub
@@ -1015,6 +1043,7 @@ local ICONS = {
     house = "M3 10l9-7 9 7v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM9 22V12h6v10",
     recipes = "M3 2v7a2 2 0 0 0 2 2h4a2 2 0 0 0 2-2V2M7 2v20M21 15V2a5 5 0 0 0-5 5v6a2 2 0 0 0 2 2h3zm0 0v7",
     devicehub = "M12 2l9 5v10l-9 5-9-5V7zM12 12l9-5M12 12v10M12 12L3 7",
+    podcasts = "M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3zM19 10v2a7 7 0 0 1-14 0v-2M12 19v3M8 22h8",
     paper = "M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-4 0v-9h4M18 14h-8M15 18h-5M10 6h8v4h-8z",
     ai = "M12 3l1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2z",
     music = "M9 18V5l12-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z",
@@ -1045,6 +1074,7 @@ function PairPage.hub(st)
         { "calendar", "Calendar", ((st.caldav or {}).connected or #((st.links or {}).list or {}) > 0 or (st.holidays or {}).enabled) or false } }
     if st.house then tabs[#tabs + 1] = { "house", "House", st.house.connected or false } end
     if st.recipes then tabs[#tabs + 1] = { "recipes", "Recipes", st.recipes.connected or false } end
+    if st.podcasts then tabs[#tabs + 1] = { "podcasts", "Podcasts", st.podcasts.connected or false } end
     if st.devicehub then tabs[#tabs + 1] = { "devicehub", "Hub", st.devicehub.connected or false } end
     if st.paper then tabs[#tabs + 1] = { "paper", "Daily paper", st.paper.enabled or false } end
     if st.ai then tabs[#tabs + 1] = { "ai", "AI", st.ai.provider ~= nil } end
@@ -1087,6 +1117,7 @@ function PairPage.hub(st)
         '<p class="note">This page works while setup is open on the Kindle\'s screen; press Back (or Done) there when you\'re done.</p>',
         houseSection(st, base), -- (after the note: one tab at a time with JavaScript; below the rest without)
         recipesSection(st, base),
+        podcastsSection(st, base),
         deviceHubSection(st, base),
         paperSection(st, base),
         aiSection(st, base),

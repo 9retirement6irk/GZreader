@@ -176,6 +176,12 @@ function Browser:show(opts)
         return true
     end
     UIManager:show(self.menu)
+    -- Home as a widget board: the Catalog is the Library, open on its books (‹ goes back to the Catalog's list)
+    local okl, Lib = pcall(require, "gzreader_library")
+    if okl and self.section == "books" and not (opts and (opts.section or opts.only)) and Lib.enabled() then
+        local okd, err = pcall(Lib.open, self)
+        if not okd then require("gzreader_log").warn("library:", tostring(err)) end
+    end
 end
 
 Browser.TAB_ID = "ct_grimmory"
@@ -966,6 +972,7 @@ function Browser:pagedItems(st)
         items[#items + 1] = { text = spec.empty_text or _("Nothing here yet."), select_enabled = false, gz_kind = spec.empty_kind }
     end
     items.gz_reopen = spec.reopen -- (a new sort order: opened again with it)
+    items.gz_library = spec.library
     return items
 end
 
@@ -1149,7 +1156,8 @@ function Browser:openPaged(title, params, with_series_number, opts)
         header = header,
         empty_text = opts.empty_text,
         empty_kind = opts.search and "nothing_found" or nil,
-        reopen = function() self:openPaged(title, base_params, with_series_number, opts) end,
+        library = opts.library, -- (the Library's list: gzreader_library.lua)
+        reopen = opts.reopen or function() self:openPaged(title, base_params, with_series_number, opts) end,
         fetch = function(page)
             local p = { page = page, size = PAGE_SIZE, fileType = opts.audio and Browser.AUDIO_TYPES or self.api.READABLE_TYPES }
             for k, v in pairs(params) do p[k] = v end
@@ -1166,6 +1174,7 @@ function Browser:openPaged(title, params, with_series_number, opts)
             -- (a book list, a search: not the magazines, unless it's the magazine library's own)
             if hide == nil then hide = require("gzreader_magazines").hider(self.plugin, params) or false end
             if hide and hide(book) then return nil end
+            if opts.keep and not opts.keep(book) then return nil end -- (the Library showing only what is, or isn't, on the Kindle)
             if isReadable(book) then return self:bookItem(book, with_series_number) end
         end,
     }

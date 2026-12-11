@@ -1,0 +1,51 @@
+# Podcasts (PinePods)
+
+The **Podcasts** tab plays the shows of your [PinePods](https://www.pinepods.online), a podcast server you host yourself. It lists what you were listening to, your queue, the latest episodes and each of your shows; an episode is downloaded to the Kindle and played from there, and PinePods is told how far you got, so its other apps carry on from the same place.
+
+It needs a Kindle that can play sound (a speaker, a headphone jack, or Bluetooth audio) and Wi‑Fi.
+
+## Connecting
+
+1. In PinePods, make an API key: **Settings → API keys**.
+2. On the Kindle: **Settings → Accounts and services → Podcasts** → **Connect by typing** (PinePods' address and the key), or **Connect with QR code** to type them on your phone (the setup page's **Podcasts** tab).
+3. Turn on **Podcasts tab** on the same Settings page. It can also be turned on or moved in Settings → Home and tabs → Tab bar → Tabs, and added to the quick panel as a tile.
+
+The key is kept with GZreader's other sign-ins and never written to the log. **Disconnect** removes the address and the key from the Kindle; delete the key in PinePods too.
+
+## The tab
+
+| Row | What it lists |
+|---|---|
+| **Refresh** | fetches the lists again (they're kept on the Kindle between visits) |
+| **Now playing** | the episode in the player, when there is one; a tap opens the player |
+| **Continue listening** | episodes you've started and not finished |
+| **Queue** | your PinePods queue, in its order |
+| **Latest episodes** | the newest episodes of your shows |
+| **On this Kindle** | the episodes downloaded here (this row works without Wi‑Fi) |
+| your shows | each show's episodes, newest first, with **More episodes** at the end |
+
+An episode's row says how long it is and when it came out, how much is left once you've started it, or **played**. Tap an episode for its box:
+
+- **Play** downloads the episode if it isn't on the Kindle (Wi‑Fi is turned on for it) and starts it when it has come. You can read meanwhile. It starts where you left off, on the Kindle or in PinePods; **Play from the start** is there too.
+- **Download** fetches it without playing, for later.
+- **Mark as played**, **Delete from this Kindle**, **Stop downloading**.
+
+## Playing
+
+An episode plays in the same player as music, so everything that works for music works here: the player's screen with its seek strip, the quick panel's Music tile, the sleep timer, headphones unplugged pausing it, and one thing playing at a time (starting an audiobook or read aloud pauses the episode).
+
+- Your place is kept on the Kindle as it plays, and sent to PinePods when you pause or stop **if Wi‑Fi is on**. Pausing doesn't turn Wi‑Fi on; what couldn't be sent goes the next time you tap Refresh.
+- An episode heard to its end is marked as played in PinePods and deleted from the Kindle. Turn on **Keep played episodes** (Settings → Accounts and services → Podcasts) to keep them until you delete them.
+- Episodes are kept in `GZreader/podcasts` on the Kindle.
+
+## On the widget board
+
+With [Home as a widget board](Home-and-Bookshelves#home-as-a-widget-board), a **Podcasts** card shows the episode that's playing, or the one to go on with, and how much of it is left. Its key plays or pauses it from Home; while it plays there are keys for back 15 seconds and on 30 seconds. A tap elsewhere on the card opens the Podcasts tab.
+
+## Good to know
+
+- Audio only: video episodes and YouTube channels are listed greyed and don't play.
+- The Kindle plays MP3 and AAC. An episode in another format (Ogg, Opus) says so and isn't kept.
+- An episode is fetched whole before it plays (the Kindle doesn't stream), so a long one takes a while on a slow connection.
+- Subscribing to shows and changing the queue are done in PinePods.
+- Episodes come from the address in the show's feed, as in any podcast app; only episodes PinePods keeps itself (local shows) come from your server.
