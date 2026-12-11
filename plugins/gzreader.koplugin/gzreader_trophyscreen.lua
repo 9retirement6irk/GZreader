@@ -40,6 +40,17 @@ local function face(file, size, fallback)
     return Font:getFace(fallback or "smallinfofont", size)
 end
 
+--- A text size for this screen: `pt` (sized for a 6" Kindle), a third
+--- bigger on a big screen (the Scribe), where held further away. Pure but
+--- for the screen's size (`big` given: tests).
+function Trophies.size(pt, big)
+    if big == nil then
+        local ok, b = pcall(function() return require("common/gz_view").bigScreen(require("device")) end)
+        big = ok and b == true
+    end
+    return big and math.floor(pt * 4 / 3 + 0.5) or pt
+end
+
 --- "3 Nov": a day, short.
 function Trophies.dayText(t) return (os.date("%d %b", t):gsub("^0", "")) end
 
@@ -147,10 +158,10 @@ local function screenClass()
         self.draw, self.hits = {}, {}
         local function add(d) self.draw[#self.draw + 1] = d; return d end
         local function hit(x, y, w, h, run) self.hits[#self.hits + 1] = { x = x, y = y, w = w, h = h, run = run } end
-        local title_face = face("NotoSerif-Bold.ttf", 15, "smallinfofontbold")
-        local bold = Font:getFace("smallinfofontbold", 10)
-        local small = Font:getFace("smallinfofont", 8)
-        local label = face("NotoSerif-Bold.ttf", 9, "smallinfofontbold")
+        local title_face = face("NotoSerif-Bold.ttf", Trophies.size(17), "smallinfofontbold")
+        local bold = Font:getFace("smallinfofontbold", Trophies.size(12))
+        local small = Font:getFace("smallinfofont", Trophies.size(10))
+        local label = face("NotoSerif-Bold.ttf", Trophies.size(11), "smallinfofontbold")
         -- the bar on top
         local bar_h = math.max(S(44), self:text("Ag", title_face):getSize().h + S(16))
         local title = self:text(_("Achievements"), title_face, W - bar_h * 2 - m * 2)
@@ -181,8 +192,8 @@ local function screenClass()
         local chip_h = math.max(S(34), self:text("Ag", bold):getSize().h + S(14))
         if self.side == "trophies" then
             local list, n = B.achievements(self.plugin)
-            local big = self:text(tostring(n), Font:getFace("smallinfofontbold", 22))
-            local of = self:text(T(_(" of %1"), #list), Font:getFace("smallinfofont", 12))
+            local big = self:text(tostring(n), Font:getFace("smallinfofontbold", Trophies.size(24)))
+            local of = self:text(T(_(" of %1"), #list), Font:getFace("smallinfofont", Trophies.size(13)))
             local nu = B.nextUp(self.plugin)
             local near = self:text(nu and T(_("Closest: %1 (%2 of %3)"), nu.a.title, nu.have, nu.need) or _("Finish puzzles and games to win them."), small,
                 W - m * 2 - big:getSize().w - of:getSize().w - S(16))
@@ -212,7 +223,7 @@ local function screenClass()
         local cols = Trophies.COLUMNS
         local gap = S(8)
         local tw = math.floor((W - m * 2 - gap * (cols - 1)) / cols)
-        local name_face = Font:getFace("smallinfofontbold", 8)
+        local name_face = Font:getFace("smallinfofontbold", Trophies.size(10))
         local probe_h = self:text("Ag", small):getSize().h
         local th = math.floor(tw * 0.42) + self:text("Ag", name_face):getSize().h + probe_h * 3 + S(26)
         local lh = self:text("Ag", label):getSize().h + S(10)
@@ -259,7 +270,7 @@ local function screenClass()
         local card = B.scoreCard(self.plugin, self.span)
         local gap = S(8)
         local bw = math.floor((W - m * 2 - gap * 3) / 4)
-        local num = Font:getFace("smallinfofontbold", 16)
+        local num = Font:getFace("smallinfofontbold", Trophies.size(20))
         local stats = {
             { tostring(card.finished), self.span == "week" and _("finished this week") or self.span == "month" and _("finished this month") or _("finished in all") },
             { tostring(card.run), card.run == 1 and _("day running") or _("days running") },
@@ -284,7 +295,7 @@ local function screenClass()
         local month_d = { kind = "month", x = m, y = y, w = W - m * 2, h = mh, cell = cell, ch = ch, first = first, len = len, played = played, gap = gap,
             title = self:text(os.date("%B"), bold), heads = {}, nums = {}, today = tonumber(os.date("%d")) }
         for i, d in ipairs({ _("M"), _("T"), _("W"), _("T"), _("F"), _("S"), _("S") }) do month_d.heads[i] = self:text(d, small) end
-        for d = 1, len do month_d.nums[d] = self:text(tostring(d), small, cell, (played[d] and played[d] >= 1) and white or nil) end
+        for d = 1, len do month_d.nums[d] = self:text(tostring(d), bold, cell, (played[d] and played[d] >= 1) and white or nil) end
         add(month_d)
         y = y + mh + S(12)
         -- each game
@@ -296,15 +307,15 @@ local function screenClass()
         local room_rows = math.max(1, math.floor((bottom - y - row_h * 3) / row_h) - 3)
         for i = 1, math.min(#card.games, room_rows) do
             local g = card.games[i]
-            tbl.rows[i] = { self:text(B.kindName(g.k), bold, c1 - S(8)), self:text(tostring(g.played), Font:getFace("smallinfofont", 10)),
-                self:text(g.best_d and B.tookText(g.best_d) or "–", Font:getFace("smallinfofont", 10)) }
+            tbl.rows[i] = { self:text(B.kindName(g.k), bold, c1 - S(8)), self:text(tostring(g.played), Font:getFace("smallinfofont", Trophies.size(12))),
+                self:text(g.best_d and B.tookText(g.best_d) or "–", Font:getFace("smallinfofont", Trophies.size(12))) }
         end
-        if #card.games == 0 then tbl.rows[1] = { self:text(_("Nothing finished yet."), Font:getFace("smallinfofont", 10), tbl.w) } end
+        if #card.games == 0 then tbl.rows[1] = { self:text(_("Nothing finished yet."), Font:getFace("smallinfofont", Trophies.size(12)), tbl.w) } end
         tbl.h = row_h * (#tbl.rows + 1) + S(8)
         add(tbl)
         y = y + tbl.h + S(12)
         -- lately
-        local lf = require("gzreader_sticky").hand(12)
+        local lf = require("gzreader_sticky").hand(Trophies.size(14))
         local line_h = self:text("Ag", lf):getSize().h + S(2)
         if y + line_h * 2 < bottom then
             add({ kind = "shelf", y = y, title = self:text(_("LATELY"), label) })
