@@ -7719,86 +7719,70 @@ print("Keep-alive inside a background process (one connection for several reques
     if pf then os.execute("kill " .. (pf:read("*l") or "") .. " 2>/dev/null"); pf:close(); os.remove(WORK .. "/keepalive.pid") end
 end)()
 
-print("Story guide: people, places, terms and what's happened, from the book's own text")
+print("Story guide: BookOrbit's story guide files (letters, spots, what's shown up to your place)")
 ;(function()
-    local G = require("gzreader_storyguide")
-    local AI = require("gzreader_ai")
-    -- the parts: the contents' top chapters up to your page; the one you're in up to where you are
-    local toc = { { title = "Part One", depth = 1, page = 1, xpointer = "/p1" }, { title = "Ch 1", depth = 2, page = 2, xpointer = "/c1" },
-        { title = "Part Two", depth = 1, page = 40, xpointer = "/p2" }, { title = "Part Three", depth = 1, page = 90, xpointer = "/p3" } }
-    local parts = G.parts(toc, 55, "/here")
-    check(#parts == 2 and parts[1].title == "Part One" and parts[1].from == "/p1" and parts[1].to == "/p2" and not parts[1].partial
-        and parts[2].title == "Part Two" and parts[2].to == "/here" and parts[2].partial and #G.parts(toc, 1, "/x") == 1,
-        "the parts: each top chapter read, then the one you're in, up to your place")
-    -- the question: the part's text, cut; only that text; JSON back
-    local long = string.rep("word ", G.MAX_WORDS + 50)
-    local q = G.question("Moby-Dick", "Herman Melville", parts[2], long)
-    check(q.text:find('Book: "Moby-Dick" by Herman Melville.', 1, true) and q.text:find("Part: Part Two (read up to here so far)", 1, true)
-        and q.text:find("(its start)", 1, true) and G.words(q.text) < G.MAX_WORDS + 200 and q.system:find("Use only the text you are given", 1, true)
-        and q.what == "story guide", "the question: the book, the part and its text (cut at " .. G.MAX_WORDS .. " words), only that text, JSON back")
-    local a1 = G.parse('Here: {"summary":"Ishmael goes to sea.","people":[{"name":"Ishmael","about":"the narrator"},{"name":"Queequeg","about":"a harpooner"}],'
-        .. '"places":[{"name":"New Bedford","about":"a port"}],"terms":[]}')
-    local a2 = G.parse('{"summary":"They sail.","people":[{"name":"ishmael","about":"a sailor now"},{"name":"Ahab","about":"the captain"}],"places":[],"terms":[{"name":"Pequod","about":"the ship"}]}')
-    check(a1 and a1.summary == "Ishmael goes to sea." and #a1.people == 2 and a2 and G.parse("no json") == nil, "an answer read from the AI's text")
-    a1.title, a2.title = "Part One", "Part Two"
-    local m = G.merge({ a1, a2 })
-    check(#m.people == 3 and m.people[1].name == "Ishmael" and m.people[1].count == 2 and m.people[1].about == "a sailor now"
-        and #m.terms == 1 and #m.parts == 2, "put together: each name once, what the latest part said, how many parts it came up in, the most first")
-    local r = G.render(m, "Up to 28% \u{00B7} Part Two", "Claude")
-    check(r:find("People\n\u{2022} Ishmael \u{2014} a sailor now  (2)", 1, true) and r:find("Places", 1, true) and r:find("Terms", 1, true)
-        and r:find("So far\nPart One: Ishmael goes to sea.", 1, true) and r:find("Made by Claude from the book's own text", 1, true),
-        "the window: People, Places, Terms, then what happened part by part, who made it")
-    -- the tile: an AI key, a book that reflows
-    local doc = { info = { has_pages = false }, getCurrentPage = function() return 55 end, getPageCount = function() return 200 end,
-        getXPointer = function() return "/here" end,
-        getTextFromXPointers = function(_d, a, b) return "text of " .. a .. " to " .. b .. " " .. string.rep("w ", 100) end }
-    local ui = { document = doc, toc = { toc = toc, fillToc = function() end, getTocTitleByPage = function() return "Part Two" end },
-        doc_props = { display_title = "Moby-Dick", authors = "Herman Melville" } }
-    local was_hw, was_ai = plugin.store.handwriting, plugin.store.ai
-    plugin.store.handwriting, plugin.store.ai = nil, nil
-    check(G.tile(plugin, ui) == nil, "no AI key: no tile")
-    AI.settings(plugin).claude.key = "sk-example"
-    local tile = G.tile(plugin, ui)
-    check(tile and tile.id == "storyguide" and tile.label == "Story guide" and io.open(PLUGIN .. "/icons/panel/storyguide.svg") ~= nil, "an AI key: Story guide, with its icon")
-    check(G.tile(plugin, { document = { info = { has_pages = true } } }) == nil, "…not for a PDF (no text a part at a time)")
-    -- tapped: asks first, then each part, kept; later only the new
-    local store = {}
-    ui.doc_settings = { readSetting = function(_s, k) return store[k] end, saveSetting = function(_s, k, v) store[k] = v end }
-    local UIM = require("ui/uimanager")
-    local was_show, was_close, was_ask, was_tick = UIM.show, UIM.close, AI.ask, UIM.nextTick
-    local saved_im, saved_tv, saved_cb = package.loaded["ui/widget/infomessage"], package.loaded["ui/widget/textviewer"], package.loaded["ui/widget/confirmbox"]
-    package.loaded["ui/widget/infomessage"] = { new = function(_c, o) o.kind = "info"; return o end }
-    package.loaded["ui/widget/textviewer"] = { new = function(_c, o) o.kind = "viewer"; return o end }
-    package.loaded["ui/widget/confirmbox"] = { new = function(_c, o) o.kind = "confirm"; return o end }
-    local shown, asked = {}, {}
-    UIM.show = function(_s, w) shown[#shown + 1] = w end
-    UIM.close = function(_s, w) if w then w.closed = true end end
-    UIM.nextTick = function(_s, f) f() end
-    AI.ask = function(_p, question, c) asked[#asked + 1] = question; c(#asked == 1 and '{"summary":"One.","people":[{"name":"Ishmael","about":"x"}]}' or '{"summary":"Two.","people":[]}') end
-    tile.run()
-    local box = shown[#shown]
-    check(box.kind == "confirm" and box.text:find("sends the text you've read so far", 1, true) and #asked == 0, "the first time: asked before the book's text is sent")
-    box.ok_callback()
-    local w = shown[#shown]
-    check(#asked == 2 and asked[1].text:find("text of /p1 to /p2", 1, true) and asked[2].text:find("text of /p2 to /here", 1, true)
-        and w.kind == "viewer" and w.title == "Story guide" and w.text:find("Ishmael", 1, true) and w.text:find("Up to 28% \u{00B7} Part Two", 1, true),
-        "…each part asked about, the guide shown")
-    check(store.gzreader_story_guide and store.gzreader_story_guide.parts["/p1|/p2"] and store.gzreader_story_guide.parts["/p2|/here"].partial,
-        "…kept with the book (the part you're in marked as unfinished)")
-    tile.run()
-    check(#asked == 2 and shown[#shown].kind == "viewer", "opened again in the same place: shown at once, nothing asked")
-    doc.getXPointer = function() return "/further" end
-    tile.run()
-    check(#asked == 3 and asked[3].text:find("text of /p2 to /further", 1, true) and not store.gzreader_story_guide.parts["/p2|/here"],
-        "read on: only the part you're in asked about again (no question first: the book's text has gone before)")
-    UIM.show, UIM.close, AI.ask, UIM.nextTick = was_show, was_close, was_ask, was_tick
-    package.loaded["ui/widget/infomessage"], package.loaded["ui/widget/textviewer"], package.loaded["ui/widget/confirmbox"] = saved_im, saved_tv, saved_cb
-    plugin.store.handwriting, plugin.store.ai = was_hw, was_ai
-    local found = false
-    for _i, g in ipairs(require("gzreader_panel").catalog()) do
-        if g.id == "book" then for _j, t in ipairs(g.tiles) do if t.id == "storyguide" then found = true end end end
+    local F = require("gzreader_guidefile")
+    local json = require("gzreader_json")
+    local tools = PLUGIN .. "/../../tools/gzreader/tests/make_storyguide.py"
+    os.execute("python3 -I " .. tools .. " --vectors " .. WORK .. "/guide-vectors.json")
+    os.execute("python3 -I " .. tools .. " " .. WORK .. "/tide.epub " .. WORK .. "/tide.storyguide")
+    local function read(path) local f = io.open(path, "rb"); local d = f and f:read("*a"); if f then f:close() end; return d end
+    -- letters and spot hashes as the format counts them (Python's Unicode tables made the expected ones)
+    local vec = json.decode(read(WORK .. "/guide-vectors.json"))
+    local bad = {}
+    for _i, t in ipairs(vec.texts) do
+        local L = F.letters(t.text)
+        local same = #L == #t.letters and F.count(t.text) == #t.letters
+        for k = 1, #L do if L[k] ~= t.letters[k] then same = false end end
+        for k, h in ipairs(t.spots) do if F.spotHash(L, k) ~= h then same = false end end
+        if not same then bad[#bad + 1] = t.text end
     end
-    check(found, "Settings → Quick panel lists Story guide under This book")
+    check(#vec.texts == 7 and #bad == 0, "letters counted as the format says (accents, ligatures, ß, Greek, Cyrillic, Hangul, CJK, full width) and their spot hashes: "
+        .. (#bad == 0 and "all match" or table.concat(bad, " | ")))
+    check(F.count("Hello, World! 42") == 12 and F.count("") == 0 and F.count("\255\254abc") == 3, "a count: letters and numbers only; broken bytes skipped")
+    -- the guide read
+    local raw = read(WORK .. "/tide.storyguide")
+    local facts = json.decode(read(WORK .. "/tide.storyguide.facts.json"))
+    local g = F.decode(raw)
+    check(g and g.book.title == "The Tide Book" and #F.spots(g).pos == facts.spots and F.spots(g).pos[2] == facts.spot_letters[2],
+        "a gzipped guide read: its spots unpacked")
+    check(F.decode(raw:sub(3)) == nil and select(2, F.decode('{"format":"bookorbit-story-guide","minReader":2,"guide":{},"text":{"spots":""}}')) == "a newer kind of guide"
+        and select(2, F.decode('{"format":"other"}')) == "not a story guide" and F.decode(json.encode({ format = "bookorbit-story-guide", guide = {}, text = { spots = "" } })) ~= nil,
+        "refused: broken, a newer kind, not a guide; plain JSON read too")
+    check(F.spotAt(g, 0) == 0 and F.spotAt(g, facts.spot_letters[6]) == 5 and F.spotAt(g, facts.spot_letters[6] + 1) == 5 and F.spotAt(g, 10 ^ 9) == facts.spots - 1,
+        "a letter's spot: the last one at or before it")
+    -- your place: counted the same; a copy that differs a little found again by the hashes
+    local exact = F.locate(g, 500, {})
+    check(exact == 500, "too few letters to match: as counted")
+    local sp = F.spots(g)
+    local plain_words = "the second morning the captain took off his coat and said his name was ivo brand"
+    local tail = F.letters("…and the boats lay on their sides. " .. plain_words)
+    local at = facts.spot_letters[facts.ivo + 1] -- (the paragraph where Ivo Brand is named)
+    local where, matched = F.locate(g, at + #F.letters(plain_words) + 40, tail)
+    check(matched and where == sp.pos[facts.ivo + 1] + #F.letters(plain_words) and F.spotAt(g, where) == facts.ivo + 1,
+        "a copy 40 letters off: found again from the letters just before your place")
+    local far, m2 = F.locate(g, 99999, tail)
+    check(not m2 and far == 99999, "…but not from a match far from where the count says (kept as counted)")
+    -- what's shown, and when
+    local function text_at(spot) return F.render(F.view(g, spot), "Up to here", "From the test.") end
+    local before = text_at(facts.captain - 1)
+    check(before:find("Mara Quill \u{2014} A clerk who comes to Saltmarsh", 1, true) and not before:find("Captain", 1, true)
+        and not before:find("Ivo", 1, true), "before the Captain comes in: Mara, not him")
+    local captain = text_at(facts.captain)
+    check(captain:find("the Captain \u{2014} A man in a blue coat whose name nobody knows", 1, true) and not captain:find("Ivo Brand", 1, true),
+        "the Captain on his own until the book says who he is")
+    local ivo = text_at(facts.ivo)
+    check(ivo:find("Ivo Brand \u{2014} A sailor back for one more voyage", 1, true) and not ivo:find("the Captain \u{2014}", 1, true),
+        "once named, the Captain is Ivo Brand")
+    check(not ivo:find("sails with", 1, true) and text_at(facts.sail):find("Mara Quill sails with Ivo Brand", 1, true),
+        "a tie from its first quote on")
+    check(text_at(facts.chapter_ends[1] - 1):find("So far", 1, true) == nil and text_at(facts.chapter_ends[1]):find("Chapter One: Mara arrives in Saltmarsh", 1, true)
+        and not text_at(facts.chapter_ends[1]):find("Ivo", 1, true), "a chapter's summary once it's read, with its title")
+    local all = text_at(facts.spots - 1)
+    check(all:find("Saltmarsh harbour \u{2014} A harbour town", 1, true) and not all:find("lighthouse", 1, true) and all:find("Also: Café Élan", 1, true)
+        and all:find("Mara \u{2014} Keeps the harbour master's book", 1, true) == nil and all:find("Mara Quill \u{2014} Keeps the harbour master's book", 1, true),
+        "the fixes for everyone: a rename, a hidden entry; names without a line under Also; the latest line")
+    check(F.view(g, facts.spots - 1).fixes.applied == 2 and text_at(-1):find("Nothing in the guide yet", 1, true), "both fixes applied; before the first spot, nothing")
 end)()
 
 print("The request helper (opt-in): connections kept between background processes")
@@ -25676,6 +25660,111 @@ print("BookOrbit as the book server: sign in, browse, covers, download")
             "…the sessions refused: every device's days anyway, the books then this Kindle's")
         bctl("/_mock/set", '{"sessions_refused": false}')
         plugin.store.wrapped_server = nil
+    end)()
+    -- the story guide: BookOrbit's, for a book from it that has one (and only then)
+    ;(function()
+        local Guide = require("gzreader_storyguide")
+        local GJ = require("gzreader_json")
+        local lfs = require("libs/libkoreader-lfs")
+        local Net = require("gzreader_net")
+        local was_conn = Net.connected
+        Net.connected = function() return true end
+        local function read(path) local f = io.open(path, "rb"); local d = f and f:read("*a"); if f then f:close() end; return d end
+        local facts = GJ.decode(read(WORK .. "/tide.storyguide.facts.json"))
+        local book = WORK .. "/tide.epub"
+        local kept_file = Guide.filePath(book)
+        os.remove(kept_file)
+        local was_dl = plugin.store.downloads["101"]
+        plugin.store.downloads["101"] = { path = book, file_id = 1001, title = "The Tide Book" }
+        local upto = facts.ivo + 2 -- (read to the paragraph after the one where the Captain says who he is)
+        local store = {}
+        local doc = { file = book, info = { has_pages = false },
+            getPageXPointer = function() return "/body/DocFragment[1]" end, getXPointer = function() return "/here" end,
+            getTextFromXPointers = function() return table.concat(facts.texts, "\n", 1, upto) end,
+            getCurrentPage = function() return 12 end, getPageCount = function() return 40 end }
+        local ui = { document = doc, doc_settings = { readSetting = function(_s, k) return store[k] end, saveSetting = function(_s, k, v) store[k] = v end },
+            toc = { getTocTitleByPage = function() return "Chapter Two" end } }
+        local function asked(what)
+            local n = 0
+            for _i, r in ipairs(bctl("/_mock/state").seen or {}) do if r[2]:find(what, 1, true) then n = n + 1 end end
+            return n
+        end
+        bctl("/_mock/set", '{"story_guides": {}}')
+        Guide.check(plugin, ui)
+        check(Guide.tile(plugin, ui) == nil and store.gzreader_story_guide.has == false and asked("books/101/story-guide?fileId=1001") == 1,
+            "Story guide: BookOrbit asked about the book's guide (its own file); none there: no tile")
+        Guide.check(plugin, ui)
+        check(asked("books/101/story-guide?fileId=1001") == 1, "…not asked again the same day")
+        bctl("/_mock/set", GJ.encode({ story_guides = { ["101"] = { built = "2026-12-01T10:00:00.000Z", path = WORK .. "/tide.storyguide" } } }))
+        Guide.check(plugin, ui, true)
+        check(lfs.attributes(kept_file, "mode") == "file" and store.gzreader_story_guide.has == true and store.gzreader_story_guide.built == "2026-12-01T10:00:00.000Z"
+            and asked("books/101/story-guide/file?fileId=1001&fixes=include") == 1 and Guide.tile(plugin, ui) ~= nil,
+            "…BookOrbit has one: downloaded beside the book (with its fixes), and the tile shows")
+        -- shown, up to your place
+        local UIM = require("ui/uimanager")
+        local was_show, was_close = UIM.show, UIM.close
+        local saved_tv = package.loaded["ui/widget/textviewer"]
+        package.loaded["ui/widget/textviewer"] = { new = function(_c, o) o.kind = "viewer"; return o end }
+        local shown = {}
+        UIM.show = function(_s, w) shown[#shown + 1] = w end
+        UIM.close = function(_s, w) if w then w.closed = true end end
+        Guide.tile(plugin, ui).run()
+        local w = shown[#shown]
+        check(w and w.kind == "viewer" and w.title == "Story guide" and w.text:find("Up to 30% \u{00B7} Chapter Two", 1, true)
+            and w.text:find("Ivo Brand \u{2014} A sailor back for one more voyage", 1, true) and not w.text:find("sails with", 1, true)
+            and w.text:find("Chapter One: Mara arrives in Saltmarsh", 1, true) and not w.text:find("The Captain says", 1, true)
+            and w.text:find("BookOrbit's story guide (built 2026-12-01), up to your page", 1, true),
+            "…shown up to your page: who the Captain is by now, the first chapter's summary, nothing after")
+        check(shown[1].text and shown[1].closed, "…a note while it finds your place")
+        UIM.show, UIM.close = was_show, was_close
+        package.loaded["ui/widget/textviewer"] = saved_tv
+        -- the same guide: not downloaded again; a newer one: downloaded
+        Guide.check(plugin, ui, true)
+        check(asked("story-guide/file") == 1, "…the same guide on BookOrbit: not downloaded again")
+        bctl("/_mock/set", GJ.encode({ story_guides = { ["101"] = { built = "2026-12-04T10:00:00.000Z", path = WORK .. "/tide.storyguide" } } }))
+        Guide.check(plugin, ui, true)
+        check(asked("story-guide/file") == 2 and store.gzreader_story_guide.built == "2026-12-04T10:00:00.000Z", "…a newer one: downloaded")
+        -- no permission to download guides: said in the log, no tile
+        os.remove(kept_file)
+        store.gzreader_story_guide = nil
+        bctl("/_mock/set", '{"story_guide_permission": false}')
+        Guide.check(plugin, ui, true)
+        local log = read(WORK .. "/gzreader.log") or ""
+        check(Guide.tile(plugin, ui) == nil and lfs.attributes(kept_file, "mode") == nil and lfs.attributes(kept_file .. ".part", "mode") == nil
+            and log:find("need BookOrbit's Build story guides permission", 1, true), "…without BookOrbit's Build story guides permission: no tile, and the log says why")
+        bctl("/_mock/set", '{"story_guide_permission": true}')
+        Guide.check(plugin, ui, true)
+        check(Guide.tile(plugin, ui) ~= nil, "…with it: the tile")
+        -- BookOrbit deleted it: the kept one goes too
+        bctl("/_mock/set", '{"story_guides": {}}')
+        Guide.check(plugin, ui, true)
+        check(Guide.tile(plugin, ui) == nil and lfs.attributes(kept_file, "mode") == nil, "…deleted on BookOrbit: gone here too")
+        -- only with BookOrbit's API key, only for its books, never a PDF
+        bctl("/_mock/set", GJ.encode({ story_guides = { ["101"] = { built = "2026-12-04T10:00:00.000Z", path = WORK .. "/tide.storyguide" } } }))
+        Guide.check(plugin, ui, true)
+        local was_key = plugin.api.hasApiKey
+        plugin.api.hasApiKey = function() return false end
+        check(Guide.tile(plugin, ui) == nil, "…signed in without the API key: no tile")
+        plugin.api.hasApiKey = was_key
+        plugin.store.downloads["101"] = nil
+        check(Guide.tile(plugin, ui) == nil, "…a book that isn't from BookOrbit: no tile")
+        plugin.store.downloads["101"] = { path = book, file_id = 1001 }
+        doc.info.has_pages = true
+        check(Guide.tile(plugin, ui) == nil, "…a PDF: no tile")
+        doc.info.has_pages = false
+        local was_backend = plugin.backend
+        plugin.backend = function() return "grimmory" end
+        check(Guide.tile(plugin, ui) == nil, "…signed in to Grimmory: no tile")
+        plugin.backend = was_backend
+        -- what an older GZreader kept for its own AI-made guide is dropped
+        store.gzreader_story_guide = { v = 1, parts = { ["/a|/b"] = { summary = "old" } } }
+        os.remove(kept_file)
+        Guide.check(plugin, ui)
+        check(store.gzreader_story_guide.v == 2 and store.gzreader_story_guide.parts == nil and store.gzreader_story_guide.has == true,
+            "…an older GZreader's own guide kept with the book: replaced by BookOrbit's")
+        os.remove(kept_file)
+        plugin.store.downloads["101"] = was_dl
+        Net.connected = was_conn
     end)()
     -- with BookOrbit, nothing of Grimmory's runs or is loaded
     ;(function()

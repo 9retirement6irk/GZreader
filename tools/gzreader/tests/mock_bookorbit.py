@@ -858,6 +858,29 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, buf.getvalue(), "application/zip", {"Cache-Control": "no-store"})
             return self.error(404, "Not Found")
         # book requests: ask for a book the server doesn't have; your own listed, newest first
+        # a book's story guide: its status (anyone who can see the book), its file ("Build story guides")
+        m = re.match(r"^books/(\d+)/story-guide(/file)?$", p)
+        if m:
+            if not self.api_key():
+                return
+            STATE["seen"].append([method, p + ("?" + "&".join("%s=%s" % kv for kv in sorted(q.items())) if q else "")])
+            bid, file = int(m.group(1)), m.group(2)
+            guide = STATE.get("story_guides", {}).get(str(bid))
+            if not file:
+                return self.send(200, {"fileId": int(q.get("fileId") or 0) or None, "textKey": "k", "canManage": False, "build": {},
+                                       "guide": {"builtAt": guide["built"], "coverage": 1, "format": 1, "outdated": False, "modelsChanged": False} if guide else None,
+                                       "job": None})
+            if not STATE.get("story_guide_permission", True):
+                return self.error(403, "Forbidden resource")
+            if not guide:
+                return self.error(404, "This book has no story guide")
+            data = open(guide["path"], "rb").read()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
         # the reader's own reading sessions, a week at a time (UserStatisticsController: session-timeline)
         if p == "user-statistics/session-timeline":
             if not self.api_key():
