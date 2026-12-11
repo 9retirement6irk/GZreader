@@ -65,7 +65,7 @@ Under a greeting and the day, each card says one thing and opens what it is:
 
 The book has up to four small tiles beside it; the wide cards go two to a row; any more small tiles sit in a row at the foot. A card for something you haven't set up isn't there, and the rest take its room. The streak and the week need a book server (BookOrbit or Grimmory); the goal and Discover are BookOrbit's. The house is asked again every two minutes while the board is shown and Wi‑Fi is already on; nothing else is fetched for the board.
 
-Every card has a small picture by its name. The book's card has a round play key and a track for how far you are; the Calendar shows the day as a leaf of a tear-off calendar; Discover shows the books' covers once the Library has fetched them (their names on plain books until then).
+Every card has a small picture by its name. On a colour Kindle each card has its own colour: its picture, the streak's dots in orange, the week's bars and Also reading's tracks in blue, the goal's track in green, the calendar's leaf in red, the year's squares in greens, and a quick key that's on in blue; grey Kindles draw the same in black and greys. The book's card has a round play key and a track for how far you are; the Calendar shows the day as a leaf of a tear-off calendar; Discover shows the books' covers once the Library has fetched them (their names on plain books until then).
 
 **Pages in place of tabs.** While Home is the widget board, the tab bar is pages: in the middle a dot for each page (the one you're on filled) and that page's name, with an arrow each side. Tap anywhere left of the dots for the page before, anywhere right of the name for the page after, or a dot for its page; on keys, Z X C V B go to the first five pages as before.
 

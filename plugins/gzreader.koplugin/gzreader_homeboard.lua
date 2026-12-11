@@ -812,6 +812,37 @@ local WHITE, BLACK = Blitbuffer.COLOR_WHITE, Blitbuffer.COLOR_BLACK
 local function grey(v) return Blitbuffer.gray(v) end
 local EDGE, SOFT, TRACK, FAINT = grey(0.55), grey(0.65), grey(0.25), grey(0.08)
 
+--- Colour screens (Kindle Colorsoft, Scribe Colorsoft): each card's own colour, for its picture and
+--- its drawing (the streak's dots, the week's bars, a track's done part, the calendar's band, a
+--- quick key that's on). Strong ones: colour e-ink is pale. Grey screens draw as they always did.
+HB.TINTS = { streak = "#D9541E", week = "#2A66B0", goal = "#2E8B57", house = "#B07A12", recipes = "#C2452D", games = "#7B4FB3",
+    books = "#2A66B0", calendar = "#C62828", paper = "#5B6770", notes = "#B07A12", discover = "#12808A", music = "#B03A8C",
+    podcasts = "#7B4FB3", year = "#2E7D32", quick = "#2A66B0" }
+--- The year's squares, lightest to darkest (a day not read stays the faint grey).
+HB.HEAT = { "#BFE3BF", "#7CC47F", "#3C9A43", "#17591C" }
+
+--- Card `id`'s colour to paint with (Blitbuffer.ColorRGB32), or nil on a grey screen.
+function HB.tint(id)
+    local hex = HB.TINTS[id]
+    return hex and require("gzreader_colour").of(hex) or nil
+end
+--- The colour of a square of the year at `level` (1-4); nil on a grey screen or for a day not read.
+function HB.heat(level)
+    local hex = HB.HEAT[level]
+    return hex and require("gzreader_colour").of(hex) or nil
+end
+
+--- A filled rounded box: in colour `rgb` where the screen has colour, else in the grey `fill`.
+local function box(bb, x, y, w, h, fill, r, rgb)
+    if rgb and bb.paintRoundedRectRGB32 then
+        bb:paintRoundedRectRGB32(x, y, w, h, rgb, r or 0)
+    elseif rgb and (r or 0) == 0 and bb.paintRectRGB32 then
+        bb:paintRectRGB32(x, y, w, h, rgb)
+    else
+        bb:paintRoundedRect(x, y, w, h, fill, r or 0)
+    end
+end
+
 --- One line of words at (x, y), no wider than `max_w`; → its height, its width.
 local function words(bb, str, face, x, y, max_w, opts)
     if max_w < S(8) or not str or str == "" then return 0, 0 end
@@ -869,16 +900,27 @@ HB.ICONS = { streak = "streak", week = "week", goal = "goal", house = "house", r
     year = "year", quick = "quick" }
 
 --- A card's little picture (icons/board/<name>.svg; a quick key's: icons/panel/), `size` square at
---- (x, y); `white`: white on black (on a black disc). Nothing when it can't be drawn.
-local function icon(bb, name, x, y, size, white, dir)
+--- (x, y); `white`: white on black (on a filled disc); `rgb`: in that colour (a colour screen).
+--- Nothing when it can't be drawn.
+local function icon(bb, name, x, y, size, white, dir, rgb)
     if not name or size < S(8) then return false end
     return (pcall(function()
         local file = root .. "/icons/" .. (dir or "board") .. "/" .. tostring(name) .. ".svg"
-        if white then bb:paintRect(x, y, size, size, WHITE) end
         local w = require("ui/widget/iconwidget"):new{ file = file, width = size, height = size, alpha = true }
-        w:paintTo(bb, x, y)
+        if (rgb or (white and require("gzreader_colour").enabled())) and bb.colorblitFromRGB32 then
+            -- (the picture as a mask, white where it's drawn, then laid down in the colour)
+            local mask = Blitbuffer.new(size, size, Blitbuffer.TYPE_BB8)
+            mask:fill(WHITE)
+            w:paintTo(mask, 0, 0)
+            mask:invertRect(0, 0, size, size)
+            bb:colorblitFromRGB32(mask, x, y, 0, 0, size, size, white and Blitbuffer.ColorRGB32(0xFF, 0xFF, 0xFF, 0xFF) or rgb)
+            mask:free()
+        else
+            if white then bb:paintRect(x, y, size, size, WHITE) end
+            w:paintTo(bb, x, y)
+            if white then bb:invertRect(x, y, size, size) end
+        end
         w:free()
-        if white then bb:invertRect(x, y, size, size) end
     end))
 end
 
@@ -892,17 +934,17 @@ local function heading(bb, x, y, w, name, right, color, ic)
         used = (rw or 0) + S(8)
     end
     local lead = 0
-    if ic and w - 2 * p - used > S(90) and icon(bb, ic, x + p - S(1), y + p - S(1), S(18)) then lead = S(23) end
+    if ic and w - 2 * p - used > S(90) and icon(bb, ic, x + p - S(1), y + p - S(1), S(18), false, nil, HB.tint(ic)) then lead = S(23) end
     local hh = words(bb, name, face(14), x + p + lead, y + p - S(1), w - 2 * p - used - lead, { bold = true, color = color })
     return p + hh + S(4)
 end
 
 --- How far: a rounded track, its done part dark (`on`/`off`: its colours).
-local function bar(bb, x, y, w, share, on, off)
+local function bar(bb, x, y, w, share, on, off, rgb)
     local bh = math.max(3, S(5))
     bb:paintRoundedRect(x, y, w, bh, off or TRACK, math.floor(bh / 2))
     local done = math.floor(w * math.max(0, math.min(1, share or 0)))
-    if done >= bh then bb:paintRoundedRect(x, y, done, bh, on or BLACK, math.floor(bh / 2)) end
+    if done >= bh then box(bb, x, y, done, bh, on or BLACK, math.floor(bh / 2), rgb) end
     return bh
 end
 
@@ -1011,13 +1053,13 @@ local function tile(bb, x, y, w, h, name, figure, under, more, ic)
     local p = pad()
     if h < S(58) then
         -- (its picture before its name)
-        local lead = (ic and w > S(120) and icon(bb, ic, x + p, y + math.floor((h - S(18)) / 2), S(18))) and S(24) or 0
+        local lead = (ic and w > S(120) and icon(bb, ic, x + p, y + math.floor((h - S(18)) / 2), S(18), false, nil, HB.tint(ic))) and S(24) or 0
         local _h, fw = words(bb, figure, face(15), x + p, y + math.floor((h - S(20)) / 2), w - 2 * p, { bold = true, right = true }) -- luacheck: ignore
         words(bb, name, face(13), x + p + lead, y + math.floor((h - S(18)) / 2), w - 2 * p - lead - (fw or 0) - S(8), { bold = true })
         return
     end
     -- (its picture at the top right)
-    local side = (ic and w > S(96) and icon(bb, ic, x + w - p - S(18), y + p - S(2), S(18))) and S(22) or 0
+    local side = (ic and w > S(96) and icon(bb, ic, x + w - p - S(18), y + p - S(2), S(18), false, nil, HB.tint(ic))) and S(22) or 0
     local ty = y + p - S(2)
     ty = ty + words(bb, name, face(13), x + p, ty, w - 2 * p - side, { bold = true })
     local big = h >= S(84) and 20 or 17
@@ -1047,7 +1089,7 @@ function Page:paintStreak(bb, x, y, w, h, t)
         local cy = by + bh - r - 1
         for i = 1, 7 do
             local cx = bx + (i - 1) * step + r
-            if i <= days then bb:paintCircle(cx, cy, r, BLACK) else bb:paintCircle(cx, cy, r, EDGE, math.max(1, S(1.5))) end
+            if i <= days then bb:paintCircle(cx, cy, r, HB.tint("streak") or BLACK) else bb:paintCircle(cx, cy, r, EDGE, math.max(1, S(1.5))) end
         end
     end, HB.ICONS.streak)
 end
@@ -1065,7 +1107,7 @@ function Page:paintWeek(bb, x, y, w, h, t)
             local cx, cw = bx + (i - 1) * slot, math.max(2, math.floor(slot * 0.62))
             if mins and mins > 0 then
                 local hgt = math.max(S(2), math.floor((bh - S(2)) * mins / most))
-                bb:paintRect(cx, base - hgt, cw, hgt, BLACK)
+                box(bb, cx, base - hgt, cw, hgt, BLACK, 0, HB.tint("week"))
             else
                 bb:paintRect(cx, base - math.max(1, S(1)), cw, math.max(1, S(2)), mins and BLACK or TRACK)
             end
@@ -1077,7 +1119,7 @@ end
 function Page:paintGoal(bb, x, y, w, h, t)
     local name = t.year and T(_("%1 goal"), t.year) or t.label
     tile(bb, x, y, w, h, name, tostring(t.done or 0), T(_("of %1 books"), tostring(t.of or "?")), function(bx, by, bw, bh)
-        bar(bb, bx, by + bh - S(6), bw, t.of and t.of > 0 and (t.done or 0) / t.of or 0)
+        bar(bb, bx, by + bh - S(6), bw, t.of and t.of > 0 and (t.done or 0) / t.of or 0, nil, nil, HB.tint("goal"))
     end, HB.ICONS.goal)
 end
 
@@ -1125,7 +1167,7 @@ function Page:paintBooks(bb, x, y, w, h, t)
             local _h, used = words(bb, b.percent, face(11), x + p, ry + S(18), w - 2 * p, { right = true, color = SOFT }) -- luacheck: ignore
             pct_w = (used or 0) + S(8)
         end
-        bar(bb, x + p, ry + S(23), w - 2 * p - pct_w, share_of(b.percent))
+        bar(bb, x + p, ry + S(23), w - 2 * p - pct_w, share_of(b.percent), nil, nil, HB.tint("books"))
         local path = b.path
         hit(t, x, ry, w, row_h, function() if self.open_book then self.open_book(path) end end)
     end
@@ -1142,7 +1184,7 @@ function Page:paintCalendar(bb, x, y, w, h, t)
     if room >= S(38) and w >= S(190) then
         local side = math.min(S(64), room)
         local band = math.floor(side * 0.32)
-        bb:paintRoundedRect(lx, ty, side, side, BLACK, S(7))
+        box(bb, lx, ty, side, side, BLACK, S(7), HB.tint("calendar")) -- (the band, and the leaf's edge)
         bb:paintRoundedRect(lx + line_w(), ty + band, side - 2 * line_w(), side - band - line_w(), WHITE, S(5))
         bb:paintRect(lx + line_w(), ty + band, side - 2 * line_w(), S(5), WHITE) -- (square where the band meets the leaf)
         words(bb, tostring(t.weekday):sub(1, 3):upper(), face(10), lx, ty + math.floor((band - S(13)) / 2), side, { bold = true, color = WHITE, centre = true })
@@ -1157,7 +1199,7 @@ function Page:paintCalendar(bb, x, y, w, h, t)
     end
     for i = 1, math.min(#t.lines, math.max(1, math.floor((y + h - S(6) - ty) / row_h))) do
         local ry = ty + (i - 1) * row_h
-        bb:paintCircle(lx + S(4), ry + S(10), S(3), i == 1 and BLACK or EDGE)
+        bb:paintCircle(lx + S(4), ry + S(10), S(3), i == 1 and (HB.tint("calendar") or BLACK) or EDGE)
         words(bb, t.lines[i], face(13), lx + S(14), ry, lw - S(14), { bold = i == 1 })
     end
 end
@@ -1279,7 +1321,7 @@ function Page:paintYear(bb, x, y, w, h, t)
     for _i, c in ipairs(t.cells or {}) do
         local col = c.col - from
         if col >= 1 then
-            bb:paintRoundedRect(gx + (col - 1) * cell, gy + (c.row - 1) * cell, sq, sq, shades[c.level] or shades[0], math.max(1, math.floor(sq / 4)))
+            box(bb, gx + (col - 1) * cell, gy + (c.row - 1) * cell, sq, sq, shades[c.level] or shades[0], math.max(1, math.floor(sq / 4)), HB.heat(c.level))
         end
     end
     local best = math.max(t.best or 0, t.streak_best or 0)
@@ -1321,7 +1363,7 @@ function Page:paintQuick(bb, x, y, w, h, t)
     local cy = y + S(5) + math.floor((room - (named and S(18) or 0)) / 2)
     for i, k in ipairs(t.keys) do
         local cx = x + p + (i - 1) * slot + math.floor(slot / 2)
-        if k.on then bb:paintCircle(cx, cy, r, BLACK) else bb:paintCircle(cx, cy, r, BLACK, line_w()) end
+        if k.on then bb:paintCircle(cx, cy, r, HB.tint("quick") or BLACK) else bb:paintCircle(cx, cy, r, BLACK, line_w()) end
         local isz = math.floor(r * 1.15)
         icon(bb, k.icon, cx - math.floor(isz / 2), cy - math.floor(isz / 2), isz, k.on, "panel")
         if named then words(bb, k.label, face(11), x + p + (i - 1) * slot, cy + r + S(2), slot, { centre = true, bold = k.on, color = k.on and BLACK or SOFT }) end
@@ -1352,7 +1394,7 @@ function Page:paintMusic(bb, x, y, w, h, t)
     if t.by then words(bb, t.by, face(12), x + p, ty + th, tw, { color = SOFT }) end
     -- (how far into the episode, when there's room over the keys)
     if t.share and not beside and y + h - p - 2 * r - S(14) > ty + th + (t.by and S(18) or 0) + S(4) then
-        bar(bb, x + p, y + h - p - 2 * r - S(14), w - 2 * p, t.share)
+        bar(bb, x + p, y + h - p - 2 * r - S(14), w - 2 * p, t.share, nil, nil, HB.tint(t.id))
     end
     if not t.actions then return end
     local function tri(cx, cy, dir, size, color) -- (a triangle pointing right (1) or left (-1), a line at a time)

@@ -19552,6 +19552,35 @@ print("Widget board: a picture on every card, the year in reading, quick keys")
     for _i, t in ipairs(HB.things({ store = {}, api = { isPaired = function() return true end } }, { data = { getFeaturedBook = function() return nil end } })) do got[t.id] = t end
     check(got.year == nil, "no reading year from the server: no year card")
     GS.all, Covers.fetch = was_all, was_fetch
+    -- colour screens: each card's own colour; grey screens as before
+    local Colour = require("gzreader_colour")
+    local BBm = require("ffi/blitbuffer")
+    local was_on, was_rgb = Colour.enabled, rawget(BBm, "ColorRGB32")
+    BBm.ColorRGB32 = function(rr, gg, bl) return { gz_rgb = true, r = rr, g = gg, b = bl } end
+    local untinted, bad_hex = {}, {}
+    for _i, part in ipairs(HB.PARTS) do
+        if part.id ~= "book" then
+            if not HB.TINTS[part.id] then untinted[#untinted + 1] = part.id
+            elseif not HB.TINTS[part.id]:match("^#%x%x%x%x%x%x$") then bad_hex[#bad_hex + 1] = part.id end
+        end
+    end
+    check(#untinted == 0 and #bad_hex == 0 and #HB.HEAT == 4, "each card but the book's has a colour of its own, and the year has four shades ("
+        .. table.concat(untinted, " ") .. table.concat(bad_hex, " ") .. ")")
+    Colour.enabled = function() return false end
+    check(HB.tint("streak") == nil and HB.heat(3) == nil, "a grey screen: no colours, everything drawn as before")
+    Colour.enabled = function() return true end
+    local orange, green = HB.tint("streak"), HB.heat(4)
+    check(type(orange) == "table" and orange.gz_rgb and orange.r == 0xD9 and orange.g == 0x54 and orange.b == 0x1E, "a colour screen: the streak's flame and dots in its orange")
+    check(type(green) == "table" and green.g > green.r and green.g > green.b and HB.heat(1).g > HB.heat(4).g and HB.heat(0) == nil and HB.heat(5) == nil,
+        "the year's squares in greens, darker the more was read; a day not read stays grey")
+    check(HB.tint("book") == nil and HB.tint("nothing") == nil, "the book's black card has no colour of its own")
+    Colour.enabled, BBm.ColorRGB32 = was_on, was_rgb
+    local csrc = io.open(PLUGIN .. "/gzreader_homeboard.lua"):read("*a")
+    check(csrc:find('HB.tint("streak") or BLACK', 1, true) and csrc:find('HB.tint("week"))', 1, true) and csrc:find('HB.tint("goal"))', 1, true)
+        and csrc:find('HB.tint("calendar"))', 1, true) and csrc:find("HB.heat(c.level))", 1, true) and csrc:find('HB.tint("quick") or BLACK', 1, true)
+        and csrc:find("false, nil, HB.tint(ic))", 1, true) and csrc:find("bb:colorblitFromRGB32(mask, x, y, 0, 0, size, size", 1, true)
+        and csrc:find("bb:paintRoundedRectRGB32(x, y, w, h, rgb, r or 0)", 1, true),
+        "the dots, bars, tracks, the calendar's band, the year's squares, a quick key that's on and the cards' pictures are painted in them")
     local src = io.open(PLUGIN .. "/gzreader_homeboard.lua"):read("*a")
     check(src:find('year = "paintYear", quick = "paintQuick"', 1, true) and src:find("function Page:paintYear", 1, true) and src:find("function Page:paintQuick", 1, true)
         and src:find("HB.ICONS.calendar", 1, true) and src:find("HB.ICONS[t.id]", 1, true), "both are drawn, and the cards' headings take their pictures")
