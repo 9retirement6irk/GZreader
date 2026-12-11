@@ -2402,6 +2402,7 @@ Grimmory.WAKE_SYNC_AFTER = 15 * 60 -- Wi-Fi only when needed: sync on wake after
 function Grimmory:onResume()
     pcall(function() require("gzreader_autolight").onResume() end) -- (the light set for the room at once)
     pcall(function() require("gzreader_darktext").onResume() end) -- (darker text again, in a book)
+    pcall(function() require("gzreader_readsleep").check() end) -- (read aloud's sleep timer, slept through)
     pcall(function() require("gzreader_remote").onResume() end)
     Net.onResume()
     UIManager:scheduleIn(5, function() self:flushPending() end)

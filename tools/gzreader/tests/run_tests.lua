@@ -5922,10 +5922,68 @@ do
         local pnsrc = io.open(PLUGIN .. "/gzreader_panel.lua"):read("*a")
         check(pnsrc:find("pcall(Custom.seed, plugin)", 1, true) ~= nil and pnsrc:find('if group == "book" then list = Panel.inBookOrder(list) end', 1, true) ~= nil,
             "the panel puts them in as it opens")
+        -- read aloud's sleep timer (gzreader_readsleep.lua): the narration's and the Kindle voice's
+        do
+            local RS = require("gzreader_readsleep")
+            local UIr = require("ui/uimanager")
+            local k_in, k_un, k_show = UIr.scheduleIn, UIr.unschedule, UIr.show
+            local due, shown = {}, {}
+            UIr.scheduleIn = function(_u, secs, fn) due[fn] = secs end
+            UIr.unschedule = function(_u, fn) due[fn] = nil end
+            UIr.show = function(_u, w) shown[#shown + 1] = w end
+            local function count() local n = 0; for _k in pairs(due) do n = n + 1 end; return n end
+            local okr, rerr = pcall(function()
+                RS.cancel()
+                check(RS.left(1000) == nil and RS.label(1000) == "Sleep timer" and RS.check(1000) == false and RS.set(0, function() end) == false
+                    and RS.set(nil, function() end) == false, "no timer: its tile says Sleep timer; no minutes: none set")
+                local stops, reading = 0, true
+                local function stop() stops = stops + 1; return reading end
+                check(RS.set(30, stop, 1000) == true and RS.left(1000) == 30 and RS.left(1000 + 29 * 60 + 1) == 1 and RS.label(1000 + 18 * 60) == "Sleep: 12 min"
+                    and count() == 1 and due[RS.task] == 1800, "30 minutes: the tile counts down in minutes, one task waits for it")
+                check(RS.check(1000 + 600) == false and stops == 0 and due[RS.task] == 1200 and RS.at ~= nil, "woken early: nothing stops, it waits for the rest")
+                check(RS.check(1000 + 1800) == true and stops == 1 and RS.at == nil and RS.left() == nil and #shown == 1,
+                    "time's up: the reading stops, a note says so, the timer is gone")
+                check(RS.check(1000 + 1900) == false and stops == 1, "…once")
+                RS.set(15, stop, 2000)
+                RS.set(45, stop, 2000)
+                check(count() == 1 and RS.left(2000) == 45, "set again: the new time only")
+                reading = false
+                check(RS.check(2000 + 45 * 60) == false and stops == 2 and #shown == 1 and RS.at == nil, "up with nothing reading: no note")
+                RS.set(15, stop, 3000)
+                RS.stoppedByYou()
+                check(RS.at == nil and count() == 0 and stops == 2, "Read aloud stopped by you: the timer goes with it (the next reading isn't cut short)")
+                -- what it stops: the narration playing in this book, the Kindle's voice
+                local N = require("gzreader_narration")
+                local kept_cur, kept_stop = N.current, N.stop
+                local n_stopped, t_stopped = nil, 0
+                N.stop = function(why) n_stopped = why end
+                local ui_a, ui_b = {}, {}
+                N.current = { playing = true, ui = ui_a }
+                local tts = { active = true, stop = function(t) t.active = false; t_stopped = t_stopped + 1 end }
+                local was_other = RS.stopper({}, ui_b)()
+                local was = RS.stopper({ tts = tts }, ui_a)()
+                N.current = nil
+                check(was_other == false and was == true and n_stopped == "the sleep timer" and t_stopped == 1 and RS.stopper({ tts = tts }, ui_a)() == false,
+                    "it stops the narration of the book that's open and the Kindle's voice; neither reading: nothing")
+                N.current, N.stop = kept_cur, kept_stop
+                local tile = RS.tile({}, ui_a)
+                check(tile.id == "readsleep" and tile.icon == "sleep" and tile.on == false and tile.label == "Sleep timer", "its tile in the quick panel")
+            end)
+            RS.cancel()
+            UIr.scheduleIn, UIr.unschedule, UIr.show = k_in, k_un, k_show
+            check(okr, "read aloud's sleep timer " .. tostring(rerr or ""))
+            local nsrc, tsrc = io.open(PLUGIN .. "/gzreader_narration.lua"):read("*a"), io.open(PLUGIN .. "/gzreader_tts.lua"):read("*a")
+            local msrc9 = io.open(PLUGIN .. "/main.lua"):read("*a")
+            check(pnsrc:find('if list[#list].id == "readaloud" then', 1, true) and pnsrc:find("if okr then list[#list + 1] = RS.tile(plugin, ui) end", 1, true)
+                and nsrc:find('pcall(function() require("gzreader_readsleep").stoppedByYou() end)', 1, true)
+                and tsrc:find('pcall(function() require("gzreader_readsleep").stoppedByYou() end)', 1, true)
+                and msrc9:find('pcall(function() require("gzreader_readsleep").check() end)', 1, true),
+                "Sleep timer sits beside Read aloud in a book's quick panel; stopping either yourself ends it; it's looked at when the Kindle wakes")
+        end
         local function ids(list) local o = {} for _i, t in ipairs(list) do o[#o + 1] = t.id end return table.concat(o, " ") end
-        local mixed = { { id = "sync" }, { id = "controls" }, { id = "readaloud" }, { id = "storyguide" },
+        local mixed = { { id = "sync" }, { id = "controls" }, { id = "readsleep" }, { id = "readaloud" }, { id = "storyguide" },
             { id = "markup" }, { id = "newtile" }, { id = "flashcards" } }
-        check(ids(Panel.inBookOrder(mixed)) == "sync controls readaloud storyguide flashcards markup newtile",
+        check(ids(Panel.inBookOrder(mixed)) == "sync controls readaloud readsleep storyguide flashcards markup newtile",
             "a book's tiles: Flashcards next to Story guide, a new tile at the end (" .. ids(Panel.inBookOrder(mixed)) .. ")")
         package.loaded["gzreader_notes"] = saved_notes
         hplug.store.memos = saved_memos
