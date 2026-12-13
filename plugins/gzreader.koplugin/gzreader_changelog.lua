@@ -7,6 +7,12 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "A guard on Kindles: nothing running in GZreader can write to or change the system (root filesystem)", text = "Newer Kindles check their system files at every start (dm-verity), so a changed one can keep the Kindle from starting. From the moment GZreader starts on a Kindle, a guard refuses any attempt by code running in it (GZreader, ZenOS, KOReader, or a plugin or patch you added) to write, remove, rename or create a file on the root filesystem (/etc, /usr, /opt, /lib, /bin, /sbin, /app…), also through a link, and doesn't run commands that remount it writable (mntroot rw) or that target a system file (rm, mv, cp, mkdir, chmod, sed -i, a redirection). Each refusal is in the log with its path. Reading system files and running the Kindle's own programs are unchanged. It covers Lua code, not what a native library or a shell script does once started." },
+        },
+    },
+    {
         version = "2026.12.03",
         changes = {
             { short = "The dictionary downloads from GZreader's website, or from your device hub", text = "The English dictionary now comes from GZreader's website, where the sticker and paper packs are, with the updates branch as a fallback. A Kindle joined to a device hub gets it from the hub, which fetches it from the website once and keeps it for all its Kindles. Wherever it comes from, it's checked against its listed size and SHA-256 before it's added. The sync page takes it from the website too." },

@@ -24,6 +24,9 @@ require("setupkoenv")
 -- GZreader: load Lua modules from compiled bytecode (cached on first use)
 pcall(function() require("gzbytecode").install() end)
 
+-- GZreader: on a Kindle, nothing run from here on may change the root filesystem (gzrootguard.lua)
+pcall(function() require("gzrootguard").install() end)
+
 -- Apply startup user patches and execute startup user scripts
 local userpatch = require("userpatch")
 userpatch.applyPatches(userpatch.early_once)

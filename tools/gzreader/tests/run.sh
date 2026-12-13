@@ -198,6 +198,11 @@ sec "Settings → General → Bluetooth (Kindles with Bluetooth)"
 (cd "$T" && luajit settings_bluetooth_test.lua "$REPO/plugins/zenos.koplugin") 2>&1 | grep -E "FAIL|passed"
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail
 
+sec "the root filesystem guard (Kindles)"
+mkdir -p "$WORK/rootguard"
+(cd "$T" && luajit root_guard_test.lua "$REPO" "$WORK/rootguard") 2>&1 | grep -E "FAIL|passed"
+[ "${PIPESTATUS[0]}" -eq 0 ] || fail
+
 sec "ZenOS settings (sections)"
 (cd "$T" && luajit zen_settings_test.lua "$REPO/plugins/zenos.koplugin") 2>&1 | grep -E "FAIL|passed"
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail
