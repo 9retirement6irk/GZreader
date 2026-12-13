@@ -76,7 +76,7 @@ check(calls[#calls][2] == 4 and calls[#calls][7] == true, "Off: as KOReader aske
 local sec = assert(io.open(REPO .. "/plugins/zenos.koplugin/modules/settings/sections/gz_screen_refresh.lua")):read("*a")
 check(sec:find('text = _("Colour refresh")', 1, true) and sec:find('choice("all", _("Everything")', 1, true) and sec:find('choice("pictures", _("Pictures only")', 1, true)
     and sec:find('choice("plain", _("Everything, without dithering")', 1, true) and sec:find('choice("off", _("Off")', 1, true)
-    and sec:find("Device.screen._gz_colour_refresh", 1, true), "Settings offers the four, on colour Kindles only")
+    and sec:find("Device.screen._gz_colour_refresh == true", 1, true), "Settings offers the four, on colour Kindles only")
 check(R.install(nil, C) == false and R.install({}, C) == false, "no screen, or one without this kind of refresh: nothing done")
 
 local dev = assert(io.open(REPO .. "/frontend/device/kindle/device.lua")):read("*a")

@@ -53,7 +53,8 @@ function M.build(ctx)
     -- Colour Kindles: which refreshes use the waveform that shows colour (frontend/device/kindle/gzcolourrefresh.lua)
     local ok_cr, ColourRefresh = pcall(require, "device/kindle/gzcolourrefresh")
     local okd, Device = pcall(require, "device")
-    if ok_cr and type(ColourRefresh) == "table" and okd and Device.screen and Device.screen._gz_colour_refresh then
+    if ok_cr and type(ColourRefresh) == "table" and okd and type(Device) == "table" and type(Device.screen) == "table"
+            and Device.screen._gz_colour_refresh == true then
         local function choice(id, text, help)
             return {
                 text = text, help_text = help, radio = true,
