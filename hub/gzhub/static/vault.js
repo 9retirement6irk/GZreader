@@ -58,6 +58,11 @@
     calendar_links: { name: "Calendar links", list: true, fields: [] },
     // (Plex's own sign-in in a window of Plex's, plexForm; or a token pasted)
     plex: { name: "Music (Plex)", fields: [["token", "Plex token", true]] },
+    // (Music Assistant: a Kindle that plays over Bluetooth through ToothSpin chooses one of its speakers)
+    musicassistant: { name: "Speakers (Music Assistant)", fields: [["server", "Address"], ["token", "Long-lived token", true]],
+      needs: { where: "In Music Assistant: Settings → your profile → Long-lived access tokens → create one.", rows: [
+        ["Address", "the one you open Music Assistant with, e.g. homeassistant.local:8095"],
+        ["Also needed", "ToothSpin, with the Kindle's Bluetooth connected to it: the Kindle then shows in Music Assistant as an input"]] } },
     ai_openai: { name: "AI (OpenAI-compatible service)", fields: [["server", "Address (https://api.openai.com/v1, or your own)"], ["key", "API key", true], ["model", "Model"]] }
   };
 
@@ -839,8 +844,8 @@
     { id: "house", name: "House", services: ["homeassistant"], what: "Home Assistant, for the House tab." },
     { id: "calendar", name: "Calendar", services: ["caldav", "calendar_links"],
       what: "For the Calendar tab: calendar links (a calendar's secret address, from Google, iCloud, Proton, Outlook…) and a CalDAV account. A device can send its links here too: Device hub → Send sign-ins to the hub." },
-    { id: "music", name: "Music", services: ["plex"],
-      what: "A Plex account, for the Music tab (and audiobooks from Plex). Sign in at Plex: the hub never sees the password, and the token Plex gives is sealed here like any sign-in." },
+    { id: "music", name: "Music", services: ["plex", "musicassistant"],
+      what: "A Plex account, for the Music tab (and audiobooks from Plex). Sign in at Plex: the hub never sees the password, and the token Plex gives is sealed here like any sign-in. Music Assistant, so a Kindle playing over Bluetooth (through ToothSpin) can choose one of its speakers." },
     { id: "ai", name: "AI", services: ["ai_claude", "ai_openai"], what: "The AI connection's keys: Claude, or a service that speaks OpenAI's API." },
     { id: "paper", name: "Daily paper", feeds: true, what: "This person's own news feeds." }
   ];
@@ -919,7 +924,8 @@
         free.map(function (id) { return el("option", { value: id, text: SERVICES[id].name }); }));
       var draw = function () {
         while (holder.firstChild) { holder.removeChild(holder.firstChild); }
-        holder.appendChild(itemForm(person, select.value, null));
+        // (Plex has its own sign-in, in a window of Plex's)
+        holder.appendChild(select.value === "plex" ? plexForm(person) : itemForm(person, select.value, null));
       };
       select.addEventListener("change", draw);
       panel.appendChild(el("div", { class: "tools" }, [el("label", { text: "Kind", for: "kind-" + person.id + "-" + category.id }), select]));

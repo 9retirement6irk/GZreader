@@ -54,12 +54,12 @@ STATE_KEY = re.compile(r"[a-z0-9_.-]{1,40}")
 STATE_LIMIT = 384 * 1024  # bytes of one shared document, as JSON
 STATE_KEYS = 24           # documents a person
 NAME_LIMIT = 60
-VAULT_SERVICES = ("grimmory", "bookorbit", "memos", "immich", "mealie", "homeassistant", "caldav", "ai_claude", "ai_openai", "calendar_links", "plex")
+VAULT_SERVICES = ("grimmory", "bookorbit", "memos", "immich", "mealie", "homeassistant", "caldav", "ai_claude", "ai_openai", "calendar_links", "plex", "musicassistant")
 # Sign-ins a person has only one of at a time (a device reads from one library).
 ONE_OF = {"grimmory": ("bookorbit",), "bookorbit": ("grimmory",)}
 SERVICE_NAMES = {"grimmory": "Grimmory", "bookorbit": "BookOrbit", "memos": "Memos", "immich": "Immich", "mealie": "Mealie",
                  "homeassistant": "Home Assistant", "caldav": "a CalDAV calendar", "ai_claude": "Claude", "ai_openai": "an OpenAI-style AI",
-                 "calendar_links": "calendar links", "plex": "Plex"}
+                 "calendar_links": "calendar links", "plex": "Plex", "musicassistant": "Music Assistant"}
 HEX = re.compile(r"[0-9a-f]+")
 
 
