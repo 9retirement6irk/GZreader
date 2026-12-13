@@ -59,7 +59,7 @@ The key also lets you add books to your **collections** and take them off, from 
 
 ## Read-along books
 
-Some EPUBs come with narration. When you download one, choose **With narration** or **Book only**. Opening it asks: **Read**, **Read with narration** (the sentence highlighted as it's read) or **Listen as audiobook**. Narrated books also show on the cassette walkman.
+Some EPUBs come with narration. When you download one, choose **With narration** or **Book only**. Opening it asks: **Read**, **Read with narration** (the sentence highlighted as it's read) or **Listen as audiobook**. Narrated books are also on the audiobook player's Shelf (the cassette walkman opens it).
 
 For this, set BookOrbit's **Read-aloud EPUB delivery** (Settings → Devices → KOReader) to *Original EPUB with narration* on a device with sound.
 

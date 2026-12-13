@@ -17923,25 +17923,27 @@ print("Music (Plex): the server, downloads, the player")
             "Music: the progress line updates")
         Music.delete(plugin, sc)
     end
-    do -- Downloads → Music: a stand-in per album (the bookshelf's CD player)
+    do -- Downloads → Music: the CD player's place on the shelf (no stand-in books any more)
         local MF = require("gzreader_musicfolder")
         local mdir = MF.entryDir(plugin)
-        local saved_arch = package.loaded["ffi/archiver"]
-        package.loaded["ffi/archiver"] = { Writer = { new = function()
-            local w = {}
-            function w:open(path) self.path = path; return true end
-            function w:setZipCompression() return true end
-            function w:addFileFromMemory() return true end
-            function w:close() local f = io.open(self.path, "wb"); f:write("PK"); f:close() end
-            return w
-        end } }
-        MF.sync(plugin)
-        package.loaded["ffi/archiver"] = saved_arch
-        local n = 0
-        for name in lfs.dir(mdir) do if name:match("%.epub$") then n = n + 1 end end
+        local fs = require("libs/libkoreader-lfs")
+        -- (stand-ins an older GZreader left: taken away, with their record; the music itself stays)
+        fs.mkdir(mdir)
         local stub = mdir .. "/AAC Album.epub"
-        check(n == 3 and lfs.attributes(stub, "mode") == "file" and MF.folderForPath(plugin, stub) == "album-202",
-            "Music: Downloads → Music holds a stand-in for each album (" .. n .. ")")
+        local sf = io.open(stub, "wb"); sf:write("PK"); sf:close()
+        local own_file = mdir .. "/My own.epub"
+        sf = io.open(own_file, "wb"); sf:write("PK"); sf:close()
+        plugin.store.music_stubs = { ["AAC Album.epub"] = "album-202", ["Gone already.epub"] = "album-9" }
+        check(MF.folderForPath(plugin, stub) == "album-202" and MF.folderForPath(plugin, own_file) == nil, "Music: a stand-in from before is known by its record")
+        local n_music = #Music.downloaded(plugin, { any = true })
+        local went = MF.sync(plugin)
+        check(went == 2 and fs.attributes(stub, "mode") == nil and plugin.store.music_stubs == nil and #Music.downloaded(plugin, { any = true }) == n_music and n_music == 3,
+            "Music: the stand-in books made before are taken away (" .. tostring(went) .. "); the music stays (" .. n_music .. ")")
+        check(fs.attributes(own_file, "mode") == "file" and fs.attributes(mdir, "mode") == "directory", "…a file that wasn't GZreader's stand-in is left, and the Music folder with it")
+        os.remove(own_file)
+        check(MF.sync(plugin) == 0 and fs.attributes(mdir, "mode") == "directory", "with music on the Kindle the (empty) Music folder stays: the CD player's place on the shelf")
+        check(MF.place(plugin, false) == false and fs.attributes(mdir, "mode") == nil and MF.place(plugin, true) == true and fs.attributes(mdir, "mode") == "directory",
+            "no music: no Music folder (no CD player); music again: it's back")
         local SV = require("gzreader_shelforder")
         local saved_home = G_reader_settings:readSetting("home_dir")
         G_reader_settings:saveSetting("home_dir", plugin:libraryDir())
@@ -17962,6 +17964,64 @@ print("Music (Plex): the server, downloads, the player")
             "Audiobooks and Music come first, whatever the sort")
         check(SV.SPECIAL.Audiobooks.height == 1 and SV.SPECIAL.Music.height < 0.85,
             "the walkman and the CD player drawn to one scale (the CD player lower)")
+        do -- the walkman and the CD player open their players (they were folders of stand-in books)
+            check(SV.hasMusic(plugin) == true and SV.hasMusic({ libraryDir = function() return WORK .. "/nowhere" end }) == false,
+                "music on the Kindle: a folder in GZreader's music folder")
+            local CDm = require("gzreader_cdscreen")
+            local ABm = require("gzreader_audiobook")
+            local was_show, was_shelf = CDm.show, ABm.openShelf
+            local calls = {}
+            CDm.show = function(p, o) calls[#calls + 1] = { "music", p, o } end
+            ABm.openShelf = function(p) calls[#calls + 1] = { "audiobooks", p } end
+            check(SV.open(plugin, "Music") == true and calls[1][1] == "music" and calls[1][2] == plugin and calls[1][3] == nil,
+                "the CD player chosen: the music player (what plays, or the Collection)")
+            check(SV.open(plugin, "Audiobooks") == true and calls[2][1] == "audiobooks" and calls[2][2] == plugin, "the walkman chosen: the audiobook player")
+            CDm.show, ABm.openShelf = was_show, was_shelf
+            -- the audiobook player from the shelf
+            local was_cur, was_dl, was_open = ABm.current, ABm.downloaded, ABm.open
+            local opened, catalog = {}, 0
+            ABm.open = function(p, book, o) opened[#opened + 1] = { book = book, opts = o } return "screen" end
+            local fake_plugin = { onShowGzAudiobooks = function() catalog = catalog + 1 end }
+            ABm.current = { book = { id = 5, title = "Playing" } }
+            ABm.downloaded = function() return { { book = { id = 7, title = "Last listened" } }, { book = { id = 8 } } } end
+            check(ABm.openShelf(fake_plugin) == "screen" and opened[1].book.id == 5 and opened[1].opts == nil, "…a book that's playing: its player")
+            ABm.current = nil
+            check(ABm.openShelf(fake_plugin) == "screen" and opened[2].book.id == 7 and opened[2].opts.mode == "shelf" and opened[2].opts.quiet == true,
+                "…nothing playing: the last one listened to, on its Shelf page, without starting it")
+            ABm.downloaded = function() return {} end
+            check(ABm.openShelf(fake_plugin) == nil and #opened == 2 and catalog == 1, "…no audiobook on the Kindle: the Catalog's Audiobooks page")
+            -- (narrated books not listened to yet aren't audiobooks yet: their cassettes are in the folder)
+            local nbook = WORK .. "/narrated-shelf.epub"
+            local nf = io.open(nbook, "wb"); nf:write("PK"); nf:close()
+            local np = { store = { audiobooks = { ["n-1"] = { narrated = nbook, title = "Told", author = "A. Teller" }, ["n-2"] = { narrated = WORK .. "/gone.epub", title = "Gone" },
+                ["12"] = { title = "An audiobook" } } }, libraryDir = function() return plugin:libraryDir() end, onShowGzAudiobooks = function() catalog = catalog + 1 end }
+            local only = ABm.narratedOnly(np)
+            check(#only == 1 and only[1].book.id == "n-1" and only[1].book.title == "Told" and only[1].narrated == nbook and only[1].total == 0,
+                "a narrated book on the Kindle that hasn't been listened to: on the player's Shelf too (its book gone: not)")
+            check(ABm.openShelf(np) == false and catalog == 1, "…with only such books, the walkman opens its folder of cassettes as before")
+            ABm.open = was_open
+            local was_cd_show = CDm.show
+            CDm.show = function() end
+            local was_shelf2 = ABm.openShelf
+            ABm.openShelf = function() return false end
+            check(SV.open(plugin, "Audiobooks") == false and SV.open(plugin, "Music") == true, "…(the shelf then lets the folder open)")
+            ABm.openShelf, CDm.show = was_shelf2, was_cd_show
+            os.remove(nbook)
+            ABm.current, ABm.downloaded, ABm.open = was_cur, was_dl, was_open
+            local vsrc2 = io.open(PLUGIN .. "/gzreader_shelfview.lua"):read("*a")
+            local asrc2 = io.open(PLUGIN .. "/gzreader_audiobook.lua"):read("*a")
+            check(vsrc2:find('local name = fc.name == "filemanager" and View.specialOf(item)', 1, true)
+                and vsrc2:find("if name and View.plugin and Order.open(View.plugin, name) then return true end", 1, true)
+                and vsrc2:find("if Order.open(View.plugin, name) then return true end", 1, true) and vsrc2:find("pcall(View.hookPlayers, fc)", 1, true)
+                and vsrc2:find('if fc.name == "filemanager" and View.specialOf(item) then return true end', 1, true),
+                "in Downloads, in every view, choosing either opens its player; a hold on one does nothing")
+            check(asrc2:find("local screen = Screen:new{ player = p, mode = opts.mode }", 1, true)
+                and asrc2:find("if not p.playing and not p.paused and not opts.quiet then", 1, true)
+                and asrc2:find("if not opts.quiet then pcall(Folder.recordPlay, plugin, book.id, p.pos, Audiobook.total(book)) end", 1, true),
+                "opened from the shelf the player doesn't start the book, nor count it as just listened to")
+            local msrc = io.open(PLUGIN .. "/gzreader_musicfolder.lua"):read("*a")
+            check(not msrc:find("writeStub", 1, true) and not msrc:find("showReader", 1, true), "no music stand-in is written any more, and none is opened")
+        end
         do -- the walkman wears its headphones, as the CD player does
             local fh = io.open(PLUGIN .. "/icons/shelf/walkman.svg", "rb")
             local svg = fh and fh:read("*a") or ""
@@ -18063,8 +18123,8 @@ print("Music (Plex): the server, downloads, the player")
     Engine.exec, Engine.alive = saved_exec, saved_alive
     Music.delete(plugin, Music.find(plugin, "album", "202"))
     check(Music.find(plugin, "album", "202") == nil and #Music.downloaded(plugin) == 2, "Music: a download deleted")
-    check(lfs.attributes(require("gzreader_musicfolder").entryDir(plugin) .. "/AAC Album.epub", "mode") == nil,
-        "and its stand-in in Downloads → Music is gone")
+    check(lfs.attributes(require("gzreader_musicfolder").entryDir(plugin), "mode") == "directory" and require("gzreader_shelforder").hasMusic(plugin),
+        "with other music still here the CD player keeps its place")
     -- Settings → Accounts and services → Music
     local function texts(list)
         local out = {}
@@ -21234,15 +21294,10 @@ print("1.23.7 fixes and speed-ups")
         for _i, e in ipairs(RH.hist) do names[#names + 1] = e.file:match("[^/]+$") end
         check(gone == 2 and #RH.hist == 2 and flushed == 1 and names[1] == "Book.epub" and names[2] == "Not Ours.epub",
             "music stand-ins taken out of the reading history at start (here, or by another spelling of the path); others kept (" .. table.concat(names, ", ") .. ")")
-        RH:addItem(edir .. "/Road Trip.epub")
-        RH:addItem("/mnt/base-us/GZreader/Music/Road Trip.epub")
-        check(#RH.hist == 2, "…and kept out whatever opens one")
-        RH:addItem(WORK .. "/Another.epub")
-        check(#RH.hist == 3 and RH.hist[1].file:match("Another"), "…books still go in")
         check(MF.folderForPath(plugin, "/mnt/base-us/GZreader/Music/Road Trip.epub") == "playlist-7"
             and MF.folderForPath(plugin, WORK .. "/Road Trip.epub") == nil,
-            "a stand-in by another spelling of its path still plays (not opened as a book)")
-        plugin.store.music_stubs["Road Trip.epub"] = nil
+            "a stand-in is known by another spelling of its path too")
+        plugin.store.music_stubs = nil
         package.loaded["readhistory"] = saved_rh
     end
 
