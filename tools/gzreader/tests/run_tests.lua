@@ -16643,7 +16643,7 @@ print("Calendar tab")
         local cms = io.open(PLUGIN .. "/gzreader_covermenu.lua"):read("*a")
         local shs = io.open(PLUGIN .. "/gzreader_bookshop.lua"):read("*a")
         local nvs = io.open(PLUGIN .. "/../zenos.koplugin/modules/filebrowser/patches/navbar.lua"):read("*a")
-        check(brs:find('if okl and self.section == "books" and not (opts and (opts.section or opts.only)) and Lib.enabled() then', 1, true)
+        check(brs:find('self.library_root = okl and self.section == "books" and not (opts and (opts.section or opts.only)) and Lib.enabled() or nil', 1, true)
             and brs:find("if opts.keep and not opts.keep(book) then return nil end", 1, true) and brs:find("items.gz_library = spec.library", 1, true)
             and brs:find("reopen = opts.reopen or function()", 1, true) and cms:find("if okl and Lib.enabled() then return Lib.view() end", 1, true)
             and shs:find('not (type(menu.item_table) == "table" and menu.item_table.gz_library)', 1, true),
