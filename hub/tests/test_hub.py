@@ -1160,6 +1160,20 @@ class Vault(HubCase):
             self.assertNotIn(absent, text)
         self.assertIn('data-panel="%d:paper"' % self.hub.db.user_by_name("sam")["id"], text)
 
+    def test_every_kind_of_sign_in_has_its_place(self):
+        # each kind the vault keeps sits under one heading of a person's page, and each heading has its icon
+        # (a heading without one broke every page: PinePods' Podcasts)
+        from gzhub import server
+        placed = [service for _c, _n, services, _w in pages.CATEGORIES for service in services]
+        self.assertEqual(sorted(placed), sorted(server.VAULT_SERVICES))
+        for cat, _name, _services, _what in pages.CATEGORIES:
+            self.assertIn(cat, pages.ICONS)
+        for service in server.VAULT_SERVICES:
+            self.assertIn(service, server.SERVICE_NAMES)
+        text = self.web.get("/")[1]
+        self.assertIn('data-go="%d:podcasts"' % self.me, text)
+        self.assertIn("PinePods, for the Podcasts tab.", text)
+
     def test_start_keys_items(self):
         status, state = self.call("/credentials/data")
         self.assertEqual((status, state["vault"]), (200, None))
