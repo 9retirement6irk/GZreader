@@ -25,13 +25,12 @@ Keys on the player screen (Kindle Keyboard):
   5-way press or Space   play / pause
   Left / Right           back / forward 30 seconds
   Up / Down              previous / next chapter
-  Menu                   about, chapters, sleep timer, stop, close
+  Menu                   the quick panel (touch: pull down from the top edge; ✕ in the corner closes)
   Back                   Listening again, then close the screen (playback continues)
 (the whole list is over Screen, below)
 ]]
 
 local Blitbuffer = require("ffi/blitbuffer")
-local ButtonDialog = require("ui/widget/buttondialog")
 local CenterContainer = require("ui/widget/container/centercontainer")
 local ConfirmBox = require("ui/widget/confirmbox")
 local Device = require("device")
@@ -1079,13 +1078,15 @@ function Screen:init()
         StopClose = { { "E" } },
         VolDown = { { "A" } },
         VolUp = { { "S" } },
-        Options = { { "Menu" } },
+        Panel = { { "Menu" } },
         Home = { { "Home" } },
         Description = { { "D" } },
         Close = { { Device.input and Device.input.group and Device.input.group.Back or "Back" } },
     }
     -- (Kindles with a 5-way and no touch screen: on Listening it goes from key to key, play / pause to start)
     if fiveWay() then self.focus = self.focus or { 1, 3 } end
+    -- (touch: a pull down from the top edge is the quick panel, as on the music player)
+    self.ges_events = CD.cornerGestures(self)
     self.player.screen = self
     -- its cover: fetched when it isn't here yet (with Wi-Fi up), then drawn
     local book = self.player.book
@@ -1923,7 +1924,7 @@ function Screen:build()
     self.actions = {}
     self.key_widgets = {} -- (the 5-way's ring moves from one to another: onFocusMove)
     self.live = nil
-    local top = S(14)
+    local top = CD.topRoom(Device:isTouchDevice(), S(1000) / 1000)
     local tabs = self:tabBar(sw)
     local avail = sh - top - tabs:getSize().h
     local body
@@ -1934,7 +1935,8 @@ function Screen:build()
     self.content = body
     -- (the pages' names stay at the foot whatever the page holds)
     local spare = math.max(0, avail - body:getSize().h)
-    self[1] = FrameContainer:new{
+    -- (✕ in the corner on touch Kindles: close from any page, the book plays on)
+    self[1] = CD.withCorner(FrameContainer:new{
         background = WHITE, bordersize = 0, padding = 0, width = sw, height = sh,
         VerticalGroup:new{ align = "left",
             VerticalSpan:new{ width = top },
@@ -1942,7 +1944,7 @@ function Screen:build()
             VerticalSpan:new{ width = spare },
             tabs,
         },
-    }
+    }, sw, margin, function() self:closeKeep() end)
 end
 
 function Screen:refresh()
@@ -2185,15 +2187,6 @@ function Screen:onCloseWidget()
     self:freeCovers()
 end
 
---- A dialog with Q, W, E… keys, as in the book menus.
-local function keyedDialog(title, rows)
-    local dialog = ButtonDialog:new{ title = title, buttons = rows }
-    local add = rawget(_G, "__ZEN_DIALOG_SHORTCUTS")
-    if add then pcall(add, dialog) end
-    UIManager:show(dialog)
-    return dialog
-end
-
 --- The sleep timer: its page (W).
 function Screen:onSleep() return self:setMode("timer") end
 
@@ -2214,17 +2207,12 @@ function Screen:onDescription()
     return true
 end
 
-function Screen:onOptions()
-    local dialog
-    local function run(fn) return function() UIManager:close(dialog); fn() end end
-    dialog = keyedDialog(self.player.book.title, {
-        { { text = _("About this book"), align = "left", callback = run(function() self:onDescription() end) } },
-        { { text = _("Chapters"), align = "left", callback = run(function() self:onChapters() end) } },
-        { { text = _("Sleep timer"), align = "left", callback = run(function() self:onSleep() end) } },
-        { { text = _("Stop and close"), align = "left", callback = run(function() self:onStopClose() end) } },
-        { { text = _("Close (keeps playing)"), align = "left", callback = run(function() self:closeKeep() end) } },
-    })
-    return true
+--- Menu: the quick panel (the list it opened is all on the pages now).
+function Screen:onPanel() return CD.openPanel(self.player.plugin, "Menu") end
+--- A pull down from the top edge: the quick panel.
+function Screen:onPlayerSwipe(_arg, ges)
+    if CD.pulledDown(ges, self.dimen.h) then return CD.openPanel(self.player.plugin, "pulled down") end
+    return false
 end
 
 --- The chapters: their page (Q).

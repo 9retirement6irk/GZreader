@@ -27,7 +27,7 @@ Mixtapes and favourites are kept on the Kindle and made of the songs that are on
 
 On Kindles with keys each key shows its letter: Q W E previous, play / pause, next; Z X C V the pages; H the heart, M + Mixtape, U Up next; on Playing A shuffle, S repeat, D stop and ◀ ▶ 10 seconds; on the Collection A shuffle all, S the order, D of the day, F Browse, ◀ ▶ through the stack and Press to play; on Radio ◀ ▶ tune and Press tunes in; on Mixtapes ◀ ▶ the tapes, ▲ ▼ a song, Press plays it.
 
-While music plays, the quick panel has a **Music** tile to come back to it.
+On a touch Kindle the **✕** in the top right corner closes the player (the music plays on), and a pull down from the top edge opens the quick panel; with keys, **Menu** opens the quick panel and Back closes. While music plays, the quick panel has a **Music** tile to come back to it.
 
 ## Good to know
 
