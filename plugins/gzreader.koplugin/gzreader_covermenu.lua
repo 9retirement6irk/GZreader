@@ -106,6 +106,76 @@ local function coverWidget(entry, w, h)
     return placeholder(w, h, title)
 end
 
+--- Something small drawn by hand (the Library's device mark, a track, the Covers / List key's pictures).
+local Paint = require("ui/widget/widget"):extend{ w = 0, h = 0, paint = nil }
+function Paint:getSize() return Geom:new{ w = self.w, h = self.h } end
+function Paint:paintTo(bb, x, y)
+    self.dimen = Geom:new{ x = x, y = y, w = self.w, h = self.h }
+    self.paint(bb, x, y, self.w, self.h)
+end
+
+local function S(px) return Screen:scaleBySize(px) end
+
+--- A book of the Library (gzreader_library.lua): its cover, a track for how far you are, its name,
+--- then "4% · Oct 25" or "Read · Oct 2026" (or who wrote it) and a small device when it's here.
+local function libraryCell(entry, w, h, plugin)
+    local Lib = require("gzreader_library")
+    local book = entry.book or {}
+    local pad = S(6)
+    local name_h, cap_h, track_h = S(22), S(19), S(4)
+    local cw, ch = w - 2 * pad, h - name_h - cap_h - track_h - 3 * pad
+    local cover = coverOf(entry) and coverWidget(entry, cw, ch) or placeholder(cw, ch, book.title or entry.text)
+    local path = book.gz_path or (book.id and plugin and plugin.localPathFor and plugin:localPathFor(book.id)) or nil
+    local queued = not path and book.id and require("gzreader_download").isQueued(book.id)
+    local cap = Lib.caption(book, Lib.stateOf(book, path and Lib.localState(path) or nil), os.time())
+    local share = cap.share
+    local track = Paint:new{ w = cw, h = track_h, paint = function(bb, x, y, tw, th)
+        if not share then return end
+        bb:paintRect(x, y, tw, th, Blitbuffer.gray(0.2))
+        bb:paintRect(x, y, math.max(th, math.floor(tw * share)), th, Blitbuffer.COLOR_BLACK)
+    end }
+    local mark_w = (path or queued) and S(16) or 0
+    local line = HorizontalGroup:new{ align = "center" }
+    local used = 0
+    if cap.bold then
+        local t = TextWidget:new{ text = cap.bold, face = Font:getFace("cfont", 12), bold = true, max_width = cw - mark_w }
+        line[#line + 1] = t
+        used = t:getSize().w
+    end
+    if cap.rest and cw - mark_w - used > S(30) then
+        local t = TextWidget:new{ text = (cap.bold and " \u{00B7} " or "") .. cap.rest, face = Font:getFace("cfont", 12),
+            fgcolor = Blitbuffer.COLOR_DARK_GRAY, max_width = cw - mark_w - used }
+        line[#line + 1] = t
+        used = used + t:getSize().w
+    end
+    if mark_w > 0 then
+        line[#line + 1] = HorizontalSpan:new{ width = math.max(0, cw - used - mark_w) }
+        line[#line + 1] = Paint:new{ w = mark_w, h = cap_h, paint = function(bb, x, y, mw, mh)
+            -- a small device (on this Kindle), or an arrow down (waiting to come)
+            local dw, dh = S(9), S(13)
+            local dx, dy = x + mw - dw, y + math.floor((mh - dh) / 2)
+            if queued then
+                bb:paintRect(dx + math.floor(dw / 2) - 1, dy, 2, dh - S(4), Blitbuffer.COLOR_BLACK)
+                for i = 0, S(4) do bb:paintRect(dx + math.floor(dw / 2) - i, dy + dh - S(4) - i + S(4) - 1, 2 * i + 1, 1, Blitbuffer.COLOR_BLACK) end
+            else
+                bb:paintBorder(dx, dy, dw, dh, math.max(1, S(1.5)), Blitbuffer.COLOR_BLACK, S(2))
+                bb:paintRect(dx + S(3), dy + dh - S(4), dw - 2 * S(3), math.max(1, S(1)), Blitbuffer.COLOR_BLACK)
+            end
+        end }
+    end
+    return VerticalGroup:new{
+        align = "left",
+        VerticalSpan:new{ width = pad },
+        cover,
+        track,
+        VerticalSpan:new{ width = pad - S(2) },
+        LeftContainer:new{ dimen = Geom:new{ w = cw, h = name_h },
+            TextWidget:new{ text = book.title or entry.text or "", face = Font:getFace("cfont", 14), bold = true, max_width = cw } },
+        LeftContainer:new{ dimen = Geom:new{ w = cw, h = cap_h }, line },
+    }
+end
+CoverMenu.libraryCell = libraryCell
+
 function Item:init()
     self.ges_events = {
         TapSelect = { GestureRange:new{ ges = "tap", range = self.dimen } },
@@ -118,7 +188,18 @@ function Item:init()
         Geom:new{ w = sc_side, h = sc_side }, self.shortcut, self.shortcut_style)
     local entry = self.entry
     local content
-    if self.mosaic and not coverOf(entry) then
+    if self.mosaic and self.library and type(entry.book) == "table" then
+        content = OverlapGroup:new{
+            dimen = Geom:new{ w = w, h = h - Size.line.thick },
+            CenterContainer:new{ dimen = Geom:new{ w = w, h = h - Size.line.thick }, libraryCell(entry, w, h - Size.line.thick, self.plugin) },
+        }
+        if shortcut then
+            table.insert(content, LeftContainer:new{
+                dimen = Geom:new{ w = sc_side + pad, h = sc_side + pad },
+                HorizontalGroup:new{ HorizontalSpan:new{ width = pad }, shortcut },
+            })
+        end
+    elseif self.mosaic and not coverOf(entry) then
         -- a line that isn't a book (Search…, Load more…): a framed label
         -- where a cover would be, cover-sized
         local title_h = Screen:scaleBySize(20)
@@ -244,6 +325,110 @@ end
 
 ---------------------------------------------------------------- the page
 
+--- A key of the Library's row that the 5-way can be on: a line under it then.
+local BarKey = InputContainer:extend{ callback = nil }
+function BarKey:init()
+    self.under = UnderlineContainer:new{ vertical_align = "center", linesize = Size.line.thick, color = Blitbuffer.COLOR_WHITE, self.inner }
+    self[1] = self.under
+    self.dimen = Geom:new{ x = 0, y = 0, w = 0, h = 0 }
+    self.ges_events = { TapKey = { GestureRange:new{ ges = "tap", range = function() return self.dimen end } } }
+end
+function BarKey:getSize() return self.under:getSize() end
+function BarKey:paintTo(bb, x, y)
+    local s = self.under:getSize()
+    self.dimen = Geom:new{ x = x, y = y, w = s.w, h = s.h }
+    self.under:paintTo(bb, x, y)
+end
+function BarKey:onTapKey()
+    if self.callback then self.callback(self.dimen) end
+    return true
+end
+function BarKey:onTapSelect() return self:onTapKey() end
+function BarKey:handleEvent(event)
+    if event.handler == "onFocus" or event.handler == "onUnfocus" then
+        self.under.color = event.handler == "onFocus" and Blitbuffer.COLOR_BLACK or Blitbuffer.COLOR_WHITE
+        UIManager:setDirty(self.show_parent, function() return "fast", self.dimen end)
+        return true
+    end
+    return InputContainer.handleEvent(self, event)
+end
+
+--- The Library's row over its books: the order, what's shown and Browse as drop-downs; at the
+--- right a search key and Covers / List. → the row, and its keys for the 5-way.
+function CoverMenu.libraryBar(m, plugin, width)
+    local Lib = require("gzreader_library")
+    local Browser = require("gzreader_browser")
+    local browser = Browser.current
+    local h = S(Lib.BAR)
+    local labels = Lib.barLabels()
+    local keys = {}
+    local function key(inner, callback)
+        local k = BarKey:new{ inner = inner, callback = callback, show_parent = m.show_parent }
+        keys[#keys + 1] = k
+        return k
+    end
+    local seg_w, find_w, gap = S(84), S(40), S(14)
+    local room = width - 2 * Size.padding.fullscreen - seg_w - find_w - 4 * gap
+    local each = math.floor(room / 3)
+    local function drop(text, rows_of)
+        local t = TextWidget:new{ text = text .. " \u{25BE}", face = Font:getFace("cfont", 17), bold = true, max_width = each }
+        return key(CenterContainer:new{ dimen = Geom:new{ w = math.min(each, t:getSize().w + S(4)), h = h - Size.line.thick }, t },
+            function(at) if browser then Lib.drop(browser, at, rows_of(browser)) end end)
+    end
+    local sort = drop(labels.sort, Lib.sortRows)
+    local show = drop(labels.filter, Lib.filterRows)
+    local browse = drop(labels.browse, Lib.browseRows)
+    -- the search key: a ring and its handle
+    local find = key(Paint:new{ w = find_w, h = h - Size.line.thick, paint = function(bb, x, y, pw, ph)
+        local r = S(8)
+        local cx, cy = x + math.floor(pw / 2) - S(2), y + math.floor(ph / 2) - S(2)
+        bb:paintCircle(cx, cy, r, Blitbuffer.COLOR_BLACK, math.max(2, S(2)))
+        for i = 0, S(6) do bb:paintRect(cx + math.floor(r * 0.7) + i, cy + math.floor(r * 0.7) + i, math.max(2, S(2)), math.max(2, S(2)), Blitbuffer.COLOR_BLACK) end
+    end }, function() if browser then browser:promptSearch() end end)
+    -- Covers / List: two halves, the one showing black
+    local covers = Lib.view() == "mosaic_image"
+    local seg = key(Paint:new{ w = seg_w, h = h - Size.line.thick, paint = function(bb, x, y, pw, ph)
+        local bh = math.min(ph - S(8), S(34))
+        local by = y + math.floor((ph - bh) / 2)
+        local half = math.floor(pw / 2)
+        bb:paintRoundedRect(x, by, pw, bh, Blitbuffer.COLOR_BLACK, S(8))
+        bb:paintRoundedRect(x + S(2), by + S(2), pw - S(4), bh - S(4), Blitbuffer.COLOR_WHITE, S(6))
+        local on_x = covers and (x + half) or x
+        bb:paintRoundedRect(on_x, by, half, bh, Blitbuffer.COLOR_BLACK, S(8))
+        local function ink(on) return on and Blitbuffer.COLOR_WHITE or Blitbuffer.COLOR_BLACK end
+        -- a list: three lines, a dot before each
+        local lx, lc = x + math.floor(half / 2) - S(9), ink(not covers)
+        for i = 0, 2 do
+            local ly = by + math.floor(bh / 2) - S(6) + i * S(6)
+            bb:paintRect(lx, ly, S(2), S(2), lc)
+            bb:paintRect(lx + S(5), ly, S(13), S(2), lc)
+        end
+        -- covers: four squares
+        local gx, gc = x + half + math.floor(half / 2) - S(8), ink(covers)
+        for i = 0, 3 do
+            local sx, sy = gx + (i % 2) * S(9), by + math.floor(bh / 2) - S(8) + math.floor(i / 2) * S(9)
+            bb:paintBorder(sx, sy, S(7), S(7), math.max(1, S(1.5)), gc)
+        end
+    end }, function()
+        -- (a tap, or Press with the 5-way on it: the other one)
+        if browser then Lib.setView(browser, covers and "list_image_meta" or "mosaic_image") end
+    end)
+    local left = HorizontalGroup:new{ align = "center", HorizontalSpan:new{ width = Size.padding.fullscreen }, sort, HorizontalSpan:new{ width = gap },
+        show, HorizontalSpan:new{ width = gap }, browse }
+    local spare = width - left:getSize().w - find_w - gap - seg_w - Size.padding.fullscreen
+    local row = HorizontalGroup:new{ align = "center", left, HorizontalSpan:new{ width = math.max(0, spare) }, find, HorizontalSpan:new{ width = gap }, seg }
+    local LineWidget = require("ui/widget/linewidget")
+    return VerticalGroup:new{ align = "left",
+        CenterContainer:new{ dimen = Geom:new{ w = width, h = h - Size.line.thick }, LeftContainer:new{ dimen = Geom:new{ w = width, h = h - Size.line.thick }, row } },
+        LineWidget:new{ dimen = Geom:new{ w = width, h = Size.line.thick }, background = Blitbuffer.COLOR_BLACK },
+    }, keys
+end
+
+--- Covers across in the Library: four, three on a narrow screen.
+function CoverMenu.libraryCols()
+    return require("gzreader_library").cols(Screen:getWidth(), Screen:scaleBySize(1000) / 1000)
+end
+
 --- Draw the current page of `m` (a book list) as cover rows or tiles.
 function CoverMenu.build(m, plugin, mode, select_number, no_recalculate_dimen)
     local old_dimen = m.dimen and m.dimen:copy()
@@ -269,10 +454,23 @@ function CoverMenu.build(m, plugin, mode, select_number, no_recalculate_dimen)
         return m.item_shortcuts[i], (i < 11 or i > 20) and "square" or "grey_square"
     end
     local wanted = {}
+    -- the Library: its row of drop-downs over the books, four covers across
+    local library = m.item_table.gz_library == true
+    local bar_h = 0
+    if library then
+        local bar, keys = CoverMenu.libraryBar(m, plugin, m.item_dimen.w)
+        bar_h = bar:getSize().h
+        table.insert(m.item_group, bar)
+        table.insert(m.layout, keys)
+        if #entries == 0 then
+            table.insert(m.item_group, CenterContainer:new{ dimen = Geom:new{ w = m.item_dimen.w, h = math.max(0, m.available_height - bar_h) },
+                TextWidget:new{ text = require("gettext")("No books here."), face = Font:getFace("cfont", 18), fgcolor = Blitbuffer.COLOR_DARK_GRAY } })
+        end
+    end
     if mode == "mosaic_image" then
-        local cols = CoverMenu.COLS
+        local cols = library and CoverMenu.libraryCols() or CoverMenu.COLS
         local cell_w = math.floor(m.item_dimen.w / cols)
-        local cell_h = math.floor(m.available_height / CoverMenu.ROWS)
+        local cell_h = math.floor((m.available_height - bar_h) / CoverMenu.ROWS)
         local row, layout_row
         for i, e in ipairs(entries) do
             if (i - 1) % cols == 0 then
@@ -282,18 +480,24 @@ function CoverMenu.build(m, plugin, mode, select_number, no_recalculate_dimen)
                 table.insert(m.layout, layout_row)
             end
             local sc, style = shortcutFor(i)
-            local item = Item:new{ entry = e, menu = m, mosaic = true, shortcut = sc, shortcut_style = style,
+            local item = Item:new{ entry = e, menu = m, mosaic = true, shortcut = sc, shortcut_style = style, library = library, plugin = plugin,
                 dimen = Geom:new{ w = cell_w, h = cell_h }, show_parent = m.show_parent }
             table.insert(row, item)
             table.insert(layout_row, item)
             local id, kind = coverOf(e)
             if id then wanted[#wanted + 1] = { id = id, kind = kind } end
         end
+        -- (the Library's last row starts at the left, under the others)
+        if library and row and #layout_row < cols then
+            table.insert(row, HorizontalSpan:new{ width = (cols - #layout_row) * cell_w })
+        end
     else
         for i, e in ipairs(entries) do
             local sc, style = shortcutFor(i)
+            local dimen = m.item_dimen:copy()
+            if bar_h > 0 then dimen.h = math.floor((m.available_height - bar_h) / per) end -- (room for the Library's row)
             local item = Item:new{ entry = e, menu = m, shortcut = sc, shortcut_style = style,
-                dimen = m.item_dimen:copy(), show_parent = m.show_parent }
+                dimen = dimen, show_parent = m.show_parent }
             table.insert(m.item_group, item)
             table.insert(m.layout, { item })
             local id, kind = coverOf(e)
@@ -309,8 +513,10 @@ function CoverMenu.build(m, plugin, mode, select_number, no_recalculate_dimen)
     local page, items = m.page, m.item_table
     Covers.fetch(plugin, wanted, function(got)
         if got > 0 and m.page == page and m.item_table == items and not m._gz_closed then
-            local sel = m.selected and m.layout[m.selected.y]
-                and ((m.selected.y - 1) * #m.layout[1] + m.selected.x) or nil
+            -- (the Library's row of keys isn't a row of books)
+            local rows_before = library and 1 or 0
+            local sel = m.selected and m.selected.y > rows_before and m.layout[m.selected.y]
+                and ((m.selected.y - 1 - rows_before) * #m.layout[1 + rows_before] + m.selected.x) or nil
             m.itemnumber = sel and (offset + sel) or nil
             m:updateItems()
         end
@@ -334,8 +540,9 @@ function CoverMenu.apply(menu, plugin)
     local orig_update = menu.updateItems
     menu.updateItems = function(m, select_number, no_recalculate_dimen)
         local mode = CoverMenu.mode()
-        if (mode == "list_image_meta" or mode == "mosaic_image") and CoverMenu.hasBooks(m.item_table) then
-            local per = mode == "mosaic_image" and CoverMenu.COLS * CoverMenu.ROWS or CoverMenu.LIST_PER_PAGE
+        local library = type(m.item_table) == "table" and m.item_table.gz_library == true
+        if (mode == "list_image_meta" or mode == "mosaic_image") and (library or CoverMenu.hasBooks(m.item_table)) then
+            local per = mode == "mosaic_image" and (library and CoverMenu.libraryCols() or CoverMenu.COLS) * CoverMenu.ROWS or CoverMenu.LIST_PER_PAGE
             if m.items_per_page ~= per then
                 m.items_per_page = per
                 no_recalculate_dimen = false

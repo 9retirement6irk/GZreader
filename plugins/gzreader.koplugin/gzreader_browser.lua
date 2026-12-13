@@ -27,7 +27,8 @@ Browser.__index = Browser
 
 -- what GZreader uses of a book (Grimmory sends ~40 fields: ratings, tags…)
 local BOOK_FIELDS = { "id", "title", "authors", "primaryFileType", "primaryFileName", "primaryFileId",
-    "fileSizeKb", "readProgress", "seriesName", "seriesNumber", "coverUpdatedOn", "libraryId", "isPhysical", "personalRating" }
+    "fileSizeKb", "readProgress", "seriesName", "seriesNumber", "coverUpdatedOn", "libraryId", "isPhysical", "personalRating",
+    "lastReadTime", "readStatus" } -- (the last two: the Library says "Read" and when under a cover)
 local function slim(book)
     local out = {}
     for _i, k in ipairs(BOOK_FIELDS) do out[k] = book[k] end
