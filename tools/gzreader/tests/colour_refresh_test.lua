@@ -7,6 +7,8 @@ local pass, fail = 0, 0
 local function check(cond, msg)
     if cond then pass = pass + 1; print("  ok   " .. msg) else fail = fail + 1; print("  FAIL " .. msg) end
 end
+local said = {}
+package.loaded["logger"] = { info = function(...) local t = {} for i = 1, select("#", ...) do t[i] = tostring((select(i, ...))) end said[#said + 1] = table.concat(t, " ") end }
 local R = dofile(REPO .. "/frontend/device/kindle/gzcolourrefresh.lua")
 -- the Kindle's numbers (ffi/mxcfb_kindle_h.lua)
 local C = { WAVEFORM_MODE_AUTO = 257, MTK_WAVEFORM_MODE_DU = 1, MTK_WAVEFORM_MODE_GC16 = 2, MTK_WAVEFORM_MODE_GLR16 = 4, MTK_WAVEFORM_MODE_GLD16 = 5,
@@ -37,6 +39,18 @@ screen:mech_refresh(false, C.MTK_WAVEFORM_MODE_GLR16, 0, 0, 10, 10, true)
 check(calls[#calls][2] == 4, "colour switched off in KOReader's settings: REAGL")
 screen.isColorEnabled = function() error("no") end
 check(pcall(screen.mech_refresh, screen, false, C.MTK_WAVEFORM_MODE_GLR16, 0, 0, 1, 1, true) and calls[#calls][2] == 4, "a screen that can't say: as before, no error")
+-- what a log shows afterwards
+local all = table.concat(said, "\n")
+check(said[1]:find("colour refresh: on", 1, true) ~= nil, "crash.log says it's on, at start")
+check(all:find("waveform 4 -> 257 pictures true colour true flash false part", 1, true) ~= nil
+    and all:find("waveform 4 -> 4 pictures nil colour true", 1, true) ~= nil and all:find("waveform 4 -> 4 pictures true colour false", 1, true) ~= nil,
+    "…and each kind of refresh once: the waveform asked for and used, pictures or not, colour or not")
+screen:mech_refresh(false, C.MTK_WAVEFORM_MODE_GLR16, 0, 0, 10, 10, nil)
+local before = #said
+for _i = 1, 5 do screen:mech_refresh(false, C.MTK_WAVEFORM_MODE_GLR16, 0, 0, 10, 10, nil) end
+check(#said == before, "the same kind again: not said again")
+for i = 1, 40 do screen:mech_refresh(false, 1000 + i, 0, 0, 10, 10, nil) end
+check(#said <= 17, "at most 16 kinds a start")
 check(R.install(nil, C) == false and R.install({}, C) == false, "no screen, or one without this kind of refresh: nothing done")
 
 local dev = assert(io.open(REPO .. "/frontend/device/kindle/device.lua")):read("*a")
