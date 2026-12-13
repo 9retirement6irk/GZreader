@@ -287,11 +287,21 @@ end
 --- Where to go for a letter in a list in name order (pure): the index of the first book filed at
 --- or after it (`reverse`: at or before it, the list running Z to A); with none, the last book.
 --- nil for a list with no books. `items`: the menu's rows (a book's has `book`).
+--- The name an entry is filed under: a book's title; a group's name (an author, a series, a magazine:
+--- lists Browse opens); nil for a line that is neither (Search…, Load more…, a message).
+function Lib.nameOf(it)
+    if type(it) ~= "table" then return nil end
+    if type(it.book) == "table" then return it.gz_title or it.book.title or it.text end
+    if it.callback and it.gz_action == nil and it.select_enabled ~= false and type(it.text) == "string" then return it.text end
+    return nil
+end
+
 function Lib.letterIndex(items, letter, reverse)
     local want, last = rank(letter), nil
     for i, it in ipairs(items or {}) do
-        if type(it) == "table" and type(it.book) == "table" then
-            local r = rank(Lib.letterOf(it.gz_title or it.book.title or it.text))
+        local name = Lib.nameOf(it)
+        if name then
+            local r = rank(Lib.letterOf(name))
             if (not reverse and r >= want) or (reverse and r <= want) then return i end
             last = i
         end
@@ -437,9 +447,16 @@ local function sort_label()
 end
 
 --- The list on screen let go and the Library opened again (another order, filter or view).
-function Lib.again(browser)
+function Lib.again(browser, what)
     local m = browser.menu
     if not m then return end
+    local items = m.item_table
+    if type(items) == "table" and items.gz_library_sub then
+        -- a list Browse opened: fetched again in the new order where it's a server's book list, else drawn again
+        if what ~= "view" and items.gz_reopen and #(m.item_table_stack or {}) > 0 then return browser:resort() end
+        m._gz_top = nil
+        return m:switchItemTable(m._gz_status_title or m.title, items)
+    end
     if type(m.item_table) == "table" and m.item_table.gz_library and #(m.item_table_stack or {}) > 0 then
         local prev = table.remove(m.item_table_stack)
         m.item_table = prev
@@ -510,7 +527,7 @@ end
 
 local function set(browser, key, value)
     gs():saveSetting(key, value)
-    Lib.again(browser)
+    Lib.again(browser, key == Lib.VIEW and "view" or nil)
 end
 
 --- The order's choices (the Catalog's own, then Reverse order).
@@ -552,13 +569,37 @@ function Lib.browseRows(browser)
         rows[#rows + 1] = { text = T(_("Search %1…"), Browser.serverName(browser)), callback = function() browser:promptSearch() end }
         rows[#rows + 1] = "-"
     end
+    -- (back at the whole Library from a list Browse opened)
+    local m = browser.menu
+    if m and type(m.item_table) == "table" and m.item_table.gz_library_sub then
+        rows[#rows + 1] = { text = _("Library"), callback = function() Lib.home(browser) end }
+    end
     local ok, root = pcall(browser.rootItems, browser)
     for _i, it in ipairs(ok and type(root) == "table" and root or {}) do
         if type(it) == "table" and it.callback and it.text and it.gz_action ~= "search" and it.select_enabled ~= false and #rows < 12 then
-            rows[#rows + 1] = { text = it.text, callback = it.callback }
+            local callback = it.callback
+            -- (the Catalog's other pages are whole pages of their own, bookshops in the Bookshelf view:
+            -- here the magazines open as a list in the Library, and audiobooks are a format to show)
+            if it.gz_id == "magazines" then callback = function() browser:openMagazineTitles() end end
+            if it.gz_id ~= "audiobooks" then
+                rows[#rows + 1] = { text = it.text, callback = function()
+                    -- (it takes the place of a list Browse opened before: one step back is the Library)
+                    browser.gz_browse_over = browser.menu and browser.menu.item_table or nil
+                    callback()
+                end }
+            end
         end
     end
     return rows
+end
+
+--- Back at the Library's own list from a list Browse opened.
+function Lib.home(browser)
+    local m = browser.menu
+    if not m or #(m.item_table_stack or {}) == 0 then return end
+    local first = m.item_table_stack[1]
+    m.item_table_stack = {}
+    m:switchItemTable(first.title or _("Library"), first)
 end
 
 --- Covers or List.

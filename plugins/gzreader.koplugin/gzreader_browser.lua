@@ -150,6 +150,10 @@ function Browser:show(opts)
             local ok, fresh = pcall(self.rootItems, self)
             if ok and type(fresh) == "table" then items = fresh end
         end
+        -- The Library tab (Home as a widget board): what opens over the Library (Browse's lists, a
+        -- search, an author's books) is shown in the Library's own look, as covers or a list under
+        -- its row of keys (gzreader_covermenu.lua draws a gz_library list that way)
+        if Browser.librarySub(self, m, items) then items.gz_library, items.gz_library_sub = true, true end
         local r = orig_switch(m, title, items, ...)
         if title then pcall(self.decorate, self, title) end
         return r
@@ -868,15 +872,28 @@ function Browser:push(title, items)
         self.menu.item_table_stack = {}
         return self.menu:switchItemTable(title, items)
     end
+    local over = self.gz_browse_over
+    self.gz_browse_over = nil
+    if self.library_root and over ~= nil and over == self.menu.item_table and #self.menu.item_table_stack > 0 then
+        -- (picked from Browse while a list of Browse's was showing: in its place, over the Library)
+        self.menu.item_table_stack = { self.menu.item_table_stack[1] }
+        return self.menu:switchItemTable(title, items)
+    end
     self.menu.item_table.title = self.menu.title
     table.insert(self.menu.item_table_stack, self.menu.item_table)
     self.menu:switchItemTable(title, items)
 end
 
+--- A list opening over the Library's own, in a tab that is the Library?
+function Browser.librarySub(self, m, items)
+    return self.library_root == true and type(items) == "table" and #(m.item_table_stack or {}) > 0
+        and (items.gz_library ~= true or items.gz_library_sub == true)
+end
+
 --- Is `items` the Library's list in a tab that is the Library (Home as a widget board)? It takes the
 --- place of the tab's first list; anything else opens over it.
 function Browser.libraryFirst(self, items)
-    return self.library_root == true and type(items) == "table" and items.gz_library == true
+    return self.library_root == true and type(items) == "table" and items.gz_library == true and not items.gz_library_sub
 end
 
 function Browser:replace(title, items)

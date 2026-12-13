@@ -428,8 +428,10 @@ function CoverMenu.libraryBar(m, plugin, width)
         return key(CenterContainer:new{ dimen = Geom:new{ w = math.min(each, t:getSize().w + S(4)), h = h - Size.line.thick }, t },
             function(at) if browser then Lib.drop(browser, at, rows_of(browser)) end end)
     end
-    local sort = drop(labels.sort, Lib.sortRows)
-    local show = drop(labels.filter, Lib.filterRows)
+    -- (a list Browse opened: the order where it's a server's book list; what's shown is the Library's own)
+    local sub = type(m.item_table) == "table" and m.item_table.gz_library_sub == true
+    local sort = (not sub or m.item_table.gz_reopen) and drop(labels.sort, Lib.sortRows) or nil
+    local show = not sub and drop(labels.filter, Lib.filterRows) or nil
     local browse = drop(labels.browse, Lib.browseRows)
     -- the search key: a ring and its handle
     local find = key(Paint:new{ w = find_w, h = h - Size.line.thick, paint = function(bb, x, y, pw, ph)
@@ -466,8 +468,13 @@ function CoverMenu.libraryBar(m, plugin, width)
         -- (a tap, or Press with the 5-way on it: the other one)
         if browser then Lib.setView(browser, covers and "list_image_meta" or "mosaic_image") end
     end)
-    local left = HorizontalGroup:new{ align = "center", HorizontalSpan:new{ width = Size.padding.fullscreen }, sort, HorizontalSpan:new{ width = gap },
-        show, HorizontalSpan:new{ width = gap }, browse }
+    local left = HorizontalGroup:new{ align = "center", HorizontalSpan:new{ width = Size.padding.fullscreen } }
+    for _i, k in ipairs({ sort or false, show or false, browse }) do
+        if k then
+            if #left > 1 then left[#left + 1] = HorizontalSpan:new{ width = gap } end
+            left[#left + 1] = k
+        end
+    end
     local spare = width - left:getSize().w - find_w - gap - seg_w - Size.padding.fullscreen
     local row = HorizontalGroup:new{ align = "center", left, HorizontalSpan:new{ width = math.max(0, spare) }, find, HorizontalSpan:new{ width = gap }, seg }
     local LineWidget = require("ui/widget/linewidget")
@@ -543,7 +550,7 @@ function CoverMenu.withStrip(m, rows, entries, strip_w, strip_h)
     local Lib = require("gzreader_library")
     local current
     for _i, e in ipairs(entries) do
-        if not current and type(e.book) == "table" then current = Lib.letterOf(e.gz_title or e.book.title or e.text) end
+        if not current and Lib.nameOf(e) then current = Lib.letterOf(Lib.nameOf(e)) end
     end
     -- (over covers, the letter just asked for, until the covers are scrolled)
     if m._gz_letter and m._gz_letter_top == nil then m._gz_letter_top = m._gz_top end

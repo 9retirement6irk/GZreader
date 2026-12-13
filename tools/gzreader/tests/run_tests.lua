@@ -16568,9 +16568,54 @@ print("Calendar tab")
                     and Lib.fromTop({ direction = "north", pos = { x = 300, y = 10 } }, 1000) == false
                     and Lib.fromTop({ direction = "south" }, 1000) == false and Lib.fromTop(nil, 1000) == false,
                     "a swipe down from the top of the screen is the quick panel's, any other scrolls the Library")
+                -- …and what Browse opens is the Library's view with other entries in it, not another kind of page
+                local sub_t = tab(true)
+                sub_t.menu.switchItemTable = function(mm, title, its)
+                    if Br.librarySub(sub_t, mm, its) then its.gz_library, its.gz_library_sub = true, true end
+                    mm.title, mm.item_table = title or mm.title, its
+                end
+                Br.push(sub_t, "Library", { { text = "A" }, gz_library = true })
+                local home = sub_t.menu.item_table
+                check(home.gz_library_sub == nil, "the Library's own list isn't marked as one opened over it")
+                Br.push(sub_t, "Authors", { { text = "Ada", callback = function() end } })
+                local authors = sub_t.menu.item_table
+                check(authors.gz_library == true and authors.gz_library_sub == true and #sub_t.menu.item_table_stack == 1,
+                    "a list from Browse is drawn as the Library is (its row of keys, covers or a list), over the Library")
+                Br.push(sub_t, "Ada", { { text = "Book" } })
+                check(#sub_t.menu.item_table_stack == 2 and sub_t.menu.item_table.gz_library_sub == true, "a list opened from it (an author's books) too, one step further")
+                sub_t.gz_browse_over = sub_t.menu.item_table
+                Br.push(sub_t, "Series", { { text = "S" } })
+                check(#sub_t.menu.item_table_stack == 1 and sub_t.menu.item_table_stack[1] == home and sub_t.menu.item_table[1].text == "S" and sub_t.gz_browse_over == nil,
+                    "another pick from Browse takes that list's place: one step back is the Library")
+                sub_t.gz_browse_over = { "another list" }
+                Br.push(sub_t, "Deeper", { { text = "D" } })
+                check(#sub_t.menu.item_table_stack == 2, "a pick that was made from a list no longer showing doesn't take the showing one's place")
+                Lib.home(sub_t)
+                check(#sub_t.menu.item_table_stack == 0 and sub_t.menu.item_table == home, "Browse → Library: the Library's own list again")
+                check(Lib.nameOf({ text = "Ada", callback = function() end }) == "Ada" and Lib.nameOf({ text = "Search…", gz_action = "search", callback = function() end }) == nil
+                    and Lib.nameOf({ text = "Nothing here yet.", select_enabled = false }) == nil and Lib.nameOf({ text = "x", gz_title = "T", book = { title = "B" } }) == "T"
+                    and Lib.letterIndex({ { text = "Search…", gz_action = "search", callback = function() end }, { text = "Ada", callback = function() end },
+                        { text = "Clara", callback = function() end } }, "C") == 3,
+                    "the A–Z strip finds authors, series and magazines by name too (not Search or a message)")
+                local fakeb = { menu = { item_table = { gz_library = true, gz_library_sub = true }, item_table_stack = { home } }, api = {},
+                    rootItems = function() return { { gz_id = "all", text = "All books", callback = function() end }, { gz_id = "magazines", text = "Magazines", callback = function() error("the Magazines page") end },
+                        { gz_id = "audiobooks", text = "Audiobooks", callback = function() error("the Audiobooks page") end } } end,
+                    openMagazineTitles = function(bb) bb.opened = "magazine titles" end }
+                local brows = Lib.browseRows(fakeb)
+                local function row(text) for _i, r in ipairs(brows) do if type(r) == "table" and r.text == text then return r end end end
+                local okm = row("Magazines") and pcall(row("Magazines").callback)
+                check(okm and fakeb.opened == "magazine titles" and fakeb.gz_browse_over == fakeb.menu.item_table,
+                    "Browse → Magazines lists the magazines in the Library (not the Catalog's Magazines page, a magazine stand in the Bookshelf view)")
+                check(row("Audiobooks") == nil and row("Library") ~= nil and row("All books") ~= nil, "…no Audiobooks page there (a format to show instead); Library leads back from a list")
+                local lbs = io.open(PLUGIN .. "/gzreader_library.lua"):read("*a")
+                check(lbs:find('if what ~= "view" and items.gz_reopen and #(m.item_table_stack or {}) > 0 then return browser:resort() end', 1, true)
+                    and cms2:find("local sub = type(m.item_table) == \"table\" and m.item_table.gz_library_sub == true", 1, true)
+                    and cms2:find("local show = not sub and drop(labels.filter, Lib.filterRows) or nil", 1, true),
+                    "in such a list Covers / List redraws it, a new order fetches it again; what's shown (and formats) is the Library's own drop-down")
                 local brs = io.open(PLUGIN .. "/gzreader_browser.lua"):read("*a")
                 local shs = io.open(PLUGIN .. "/gzreader_bookshop.lua"):read("*a")
-                check(cms2:find('and not require("gzreader_library").fromTop(ges, Screen:getHeight()) then', 1, true)
+                check(brs:find("if Browser.librarySub(self, m, items) then items.gz_library, items.gz_library_sub = true, true end", 1, true)
+                    and cms2:find('and not require("gzreader_library").fromTop(ges, Screen:getHeight()) then', 1, true)
                     and shs:find("and not menu._gz_library_mode", 1, true)
                     and brs:find("self.menu._gz_library_mode = self.library_root", 1, true)
                     and brs:find("item_table = first_items or self:rootItems(),", 1, true),
