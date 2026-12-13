@@ -118,6 +118,8 @@ function M.build(plugin)
         -- not on the Kindles without Wi-Fi, 2 and DX)
         audio = okt and type(Touch) == "table" and type(Touch.audio) == "function" and Touch.audio() and true or false,
         wifi = not (okn and no_wifi),
+        -- (GZreader: Podcasts: wherever sound can be played, Bluetooth too)
+        player = okt and type(Touch) == "table" and type(Touch.player) == "function" and Touch.player() and true or false,
     })
     -- GZreader: each thing in one place, as few taps as it takes (common/gz_settings_tidy.lua)
     root_items = require("common/gz_settings_tidy").apply(root_items, { gzreader = gzreader })

@@ -195,7 +195,7 @@ do
     check(cfg.navbar.show_tabs.favorites == true and cfg.navbar.show_tabs.ct_notes == false and cfg.navbar.show_tabs.ct_grimmory == true
         and cfg.navbar.show_tabs.ct_house == true and cfg.navbar.show_tabs.ct_recipes == false and cfg.navbar.show_tabs.books == true,
         "setup tabs: Favorites and House on, Notes off, the Catalog and Downloads as ticked")
-    check(order == "home,books,ct_grimmory,ct_notes,ct_calendar,continue,favorites,ct_music,ct_audiobooks,ct_house,ct_recipes,history", "setup tabs: a tab turned on is added to the list (" .. order .. ")")
+    check(order == "home,books,ct_grimmory,ct_notes,ct_calendar,continue,favorites,ct_music,ct_audiobooks,ct_house,ct_recipes,ct_podcasts,history", "setup tabs: a tab turned on is added to the list (" .. order .. ")")
     local house_tab
     for _, t in ipairs(defaults.navbar.custom_tabs) do if t.id == "ct_house" then house_tab = t end end
     check(house_tab and house_tab.action.gzreader_house and house_tab.icon == "tab_house" and house_tab.label == "House"

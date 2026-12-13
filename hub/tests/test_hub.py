@@ -1160,6 +1160,20 @@ class Vault(HubCase):
             self.assertNotIn(absent, text)
         self.assertIn('data-panel="%d:paper"' % self.hub.db.user_by_name("sam")["id"], text)
 
+    def test_every_kind_of_sign_in_has_its_place(self):
+        # each kind the vault keeps sits under one heading of a person's page, and each heading has its icon
+        # (a heading without one broke every page: PinePods' Podcasts)
+        from gzhub import server
+        placed = [service for _c, _n, services, _w in pages.CATEGORIES for service in services]
+        self.assertEqual(sorted(placed), sorted(server.VAULT_SERVICES))
+        for cat, _name, _services, _what in pages.CATEGORIES:
+            self.assertIn(cat, pages.ICONS)
+        for service in server.VAULT_SERVICES:
+            self.assertIn(service, server.SERVICE_NAMES)
+        text = self.web.get("/")[1]
+        self.assertIn('data-go="%d:podcasts"' % self.me, text)
+        self.assertIn("PinePods, for the Podcasts tab.", text)
+
     def test_music_assistant_is_under_house(self):
         from gzhub import pages
         cats = {cat: services for cat, _name, services, _what in pages.CATEGORIES}
@@ -1169,7 +1183,7 @@ class Vault(HubCase):
     def test_start_keys_items(self):
         status, state = self.call("/credentials/data")
         self.assertEqual((status, state["vault"]), (200, None))
-        self.assertEqual(state["services"], ["grimmory", "bookorbit", "memos", "immich", "mealie", "homeassistant", "caldav", "ai_claude", "ai_openai", "calendar_links", "plex", "musicassistant"])
+        self.assertEqual(state["services"], ["grimmory", "bookorbit", "memos", "immich", "mealie", "homeassistant", "caldav", "ai_claude", "ai_openai", "calendar_links", "plex", "musicassistant", "pinepods"])
         self.assertEqual(self.call("/credentials/item", {"person": self.me, "service": "immich", "label": "x", "sealed": SEALED})[0], 409)  # (no vault yet)
         self.assertEqual(self.start()[0], 200)
         self.assertEqual(self.start(), (409, {"error": "already_started"}))

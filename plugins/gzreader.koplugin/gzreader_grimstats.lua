@@ -36,7 +36,7 @@ log says why.
 
 local Log = require("gzreader_log")
 
-local GS = { TTL = 15 * 60 }
+local GS = { DISCOVER = 6, --[[ books kept of BookOrbit's Discover ]] TTL = 15 * 60 }
 
 --- Which values each server has (the widget offers these; the first three are its defaults).
 GS.FIELDS = {
@@ -200,6 +200,19 @@ function GS.fromDashboard(dash)
         end
         detail.finished = done
         detail.finished_count = #dash.finishedThisYear
+    end
+    -- Discover: a shuffle of the library (the widget board's card: gzreader_homeboard.lua), as the catalog lists a book
+    if type(dash.discover) == "table" then
+        local found = {}
+        local okb, BO = pcall(require, "gzreader_bookorbit")
+        for _i, item in ipairs(dash.discover) do
+            local book = okb and BO.toBook(item) or nil
+            if book and book.primaryFileType ~= "AUDIOBOOK" and #found < GS.DISCOVER then
+                book.author = text(book.authors[1], 60)
+                found[#found + 1] = book
+            end
+        end
+        if #found > 0 then detail.discover = found end
     end
     local hl = type(dash.highlightOfTheDay) == "table" and dash.highlightOfTheDay or nil
     if hl and text(hl.text) then

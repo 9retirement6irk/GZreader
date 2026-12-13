@@ -541,8 +541,6 @@ local function apply_status_bar()
 
     local function createStatusRow(path, file_manager, nav_title)
         local CenterContainer = require("ui/widget/container/centercontainer")
-        -- GZreader: a page with a name or a folder (any page but Home), for the desk's close button below
-        local gz_named = nav_title ~= nil or path ~= nil
 
         -- Detect whether we are inside a subfolder of, or at, the home directory
         local in_subfolder = false
@@ -660,21 +658,9 @@ local function apply_status_bar()
             table.insert(left_group, left_content)
         end
 
-        -- GZreader: Home as a desk has no tab bar, so every other page has a close button at the
-        -- top right (as the daily paper and the game board have), back to the desk (gzreader_desk.lua)
+        -- GZreader: a close button at a page's top right (nil: none. The Desk view, which had no
+        -- tab bar, put one on every page; the widget board that took its place keeps the tab bar)
         local gz_close, gz_close_w = nil, 0
-        do
-            local ok_desk, Desk = pcall(require, "gzreader_desk")
-            if gz_named and ok_desk and type(Desk) == "table" and type(Desk.fullScreen) == "function" and Desk.fullScreen() then
-                local Button = require("ui/widget/button")
-                gz_close = Button:new{ icon = "close", icon_width = icon_size, icon_height = icon_size, bordersize = 0, padding = 0,
-                    callback = function() Desk.backToDesk() end }
-                if gz_close.label_widget then gz_close.label_widget.alpha = true; gz_close.label_widget:free() end
-                if gz_close.frame then gz_close.frame.background = nil end
-                updateRowHeight(gz_close)
-                gz_close_w = gz_close:getSize().w + Screen:scaleBySize(10)
-            end
-        end
 
         -- Right zone width: right_content + h_padding
         local right_w = h_padding + gz_close_w
