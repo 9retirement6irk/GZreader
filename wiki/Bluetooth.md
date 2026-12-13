@@ -10,9 +10,7 @@ Devices paired here are paired in Amazon's own settings too. Like Amazon's setti
 
 ## Remotes and controllers (page turners, game pads, keyboards)
 
-Pairing one of these the first time asks to make a one-time change to the Kindle's system files (it's what lets their buttons reach GZreader), then to restart. After that, a remote that connects offers **Map buttons** to give its buttons actions.
-
-While that change is in place, **Undo remote and controller setup** is at the foot of Bluetooth devices: it takes the change out and restarts the Kindle. (Remotes and controllers then need setting up again.)
+These aren't supported in GZreader. Making their buttons reach a reading app needs changes to the Kindle's system files, and GZreader never changes the Kindle's root filesystem: newer Kindles check it at every start (dm-verity), and a changed system file can keep the Kindle from starting. So GZreader doesn't offer the setup ZenOS has for them, and it doesn't run other programs' installers or uninstallers either. Everything GZreader writes is on the Kindle's drive, in `/var/local` and in `/tmp`. Bluetooth audio (headphones and speakers) is unaffected.
 
 ## The quick panel's Bluetooth tile
 

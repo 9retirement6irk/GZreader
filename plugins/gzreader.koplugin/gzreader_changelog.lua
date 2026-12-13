@@ -9,6 +9,7 @@ return {
     {
         version = "next",
         changes = {
+            { short = "GZreader never changes the Kindle's system files: the remotes and controllers setup is not offered", text = "Newer Kindles check their root filesystem at every start (dm-verity), so a changed system file can keep one from starting. ZenOS 4.4's setup for Bluetooth remotes, game pads and keyboards remounted the root filesystem to add a udev rule and a script and to edit a system script. GZreader no longer offers that setup or its undo, never remounts the root filesystem, and doesn't run Kindle HID Passthrough's uninstaller. Bluetooth audio is unchanged. Everything GZreader writes stays on the Kindle's drive, in /var/local and in /tmp; a test now fails if code that remounts the root filesystem is added." },
             { short = "ZenOS 4.4.0: a Wi-Fi crash after waking fixed, a faster library and stats, comics' details, Hide connection alerts", text = "ZenOS, GZreader's interface, is updated to 4.4.0. A Kindle no longer crashes when it scans for Wi-Fi right after waking. The library keeps its list when you switch tabs, and the stats page opens faster. Comics (CBZ) show their title, series and authors from the file. You can delete several highlights at once, and Set as default applies to every book. Settings → Privacy and diagnostics → Advanced has Hide connection alerts. Text sizes are as before; ZenOS's new setup pages, automatic scaling and Reading Wrapped aren't used." },
         },
     },
