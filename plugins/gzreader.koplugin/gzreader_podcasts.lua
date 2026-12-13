@@ -24,7 +24,6 @@ where the Kindle left it, or else where PinePods says you are.
 local InfoMessage = require("ui/widget/infomessage")
 local JSON = require("gzreader_json")
 local Log = require("gzreader_log")
-local Menu = require("ui/widget/menu")
 local UIManager = require("ui/uimanager")
 local ffiutil = require("ffi/util")
 local lfs = require("libs/libkoreader-lfs")
@@ -283,6 +282,9 @@ local function hooks(plugin, c, ep)
         local s = math.floor((tonumber(ms) or 0) / 1000)
         if s <= 0 then return end
         Pod.keepPlace(plugin, ep.id, s, ep.length)
+        -- (the Podcasts player, when it's showing: its times and strip)
+        local inst = Pod.instance
+        if inst and not inst.closed and inst.screen then pcall(inst.screen.refreshTime, inst.screen) end
         if os.time() - last_save >= Pod.SAVE_EVERY then
             last_save = os.time()
             pcall(plugin.save, plugin)
@@ -562,7 +564,7 @@ function Pod:items()
     local p, cur = Pod.current()
     if p then
         items[#items + 1] = { text = T(_("Now playing: %1"), cur.title), mandatory = self:episodeNote(cur), gz_icon = Rows.FILE.music, gz_podcasts = "now",
-            keep_menu_open = true, callback = function() require("gzreader_musictab").open(plugin) end }
+            keep_menu_open = true, callback = function() Pod.show(plugin, { mode = "now" }) end }
     end
     if not lists then
         items[#items + 1] = { text = self.err and PP().why(self.err) or (Pod.noWifi() and _("No Wi-Fi here: only the episodes on this Kindle.") or _("Loading…")),
@@ -709,7 +711,7 @@ function Pod:openEpisode(ep)
         buttons[#buttons + 1] = { { text = _("A video: GZreader plays audio only"), enabled = false } }
     elseif is_cur then
         buttons[#buttons + 1] = { { text = p.playing and _("Pause") or _("Play"), callback = function() close(); p:toggle(); after() end } }
-        buttons[#buttons + 1] = { { text = _("Now playing"), callback = function() close(); require("gzreader_musictab").open(plugin) end } }
+        buttons[#buttons + 1] = { { text = _("Now playing"), callback = function() close(); Pod.show(plugin, { mode = "now" }) end } }
     else
         buttons[#buttons + 1] = { { text = s > 0 and T(_("Play from %1"), require("gzreader_audiobook").fmt(s * 1000)) or _("Play"),
             callback = function() close(); Pod.play(plugin, ep); after() end } }
@@ -743,49 +745,11 @@ end
 
 ---------------------------------------------------------------- the tab
 
---- The Podcasts tab (ZenOS's tab bar).
-function Pod.show(plugin)
-    pcall(function() require("gzreader_tabs").closeOthers(Pod.TAB_ID) end)
-    local self = Pod.new(plugin)
-    local connected = Pod.client(plugin):isConnected()
-    self.lists = connected and Pod.loadLists() or nil
-    Music().listeners.podcasts = Pod.onPlayer
-    local over_name, nav_id = require("gzreader_tabs").frame(Pod.TAB_ID)
-    self.menu = Menu:new{
-        title = _("Podcasts"), item_table = self:items(), covers_fullscreen = true, is_borderless = true,
-        is_popout = false, title_bar_fm_style = true,
-        name = over_name, _gz_navbar_tab_id = nav_id,
-        onMenuSelect = function(_m, item) if item.callback then item.callback() end return true end,
-    }
-    self.menu._gz_navbar_tab_id = Pod.TAB_ID
-    self.menu.key_events = self.menu.key_events or {}
-    self.menu.key_events.LeftButtonTap = nil
-    pcall(require("gzreader_tabs").decorate, self.menu, _("Podcasts"))
-    require("gzreader_rows").apply(self.menu)
-    -- Alt + Q, W, E… switch the bottom tabs (as in the other tabs)
-    local digits = { "1", "2", "3", "4", "5", "6", "7", "8", "9" }
-    local row = { "Q", "W", "E", "R", "T", "Y", "U", "I", "O" }
-    self.menu.key_events.GzTabKey = { { digits }, { "Alt", digits }, { "Alt", row } }
-    self.menu.onGzTabKey = function(menu, _args, key)
-        UIManager:close(menu)
-        UIManager:nextTick(function()
-            local FileManager = require("apps/filemanager/filemanager")
-            local fc = FileManager.instance and FileManager.instance.file_chooser
-            if fc and fc.onKeyPress then fc:onKeyPress(key) end
-        end)
-        return true
-    end
-    local orig_close = self.menu.onCloseWidget
-    self.menu.onCloseWidget = function(m, ...)
-        self.closed = true
-        if Pod.instance == self then Pod.instance = nil end
-        if orig_close then return orig_close(m, ...) end
-    end
-    Pod.instance = self
-    UIManager:show(self.menu)
-    -- (nothing kept yet: fetched now, Wi-Fi turned on for it; otherwise only when Wi-Fi is on)
-    if connected and Pod.available() and not Pod.noWifi() then self:refresh(self.lists == nil) end
-    return self
+--- The Podcasts tab (ZenOS's tab bar), the widget board's card, the quick panel: the Podcasts player
+--- (gzreader_podscreen.lua), in the music and audiobook players' look. Its lists are this object's
+--- rows (items()); its `menu` is the player's stand-in. opts.mode = "now": on Listening.
+function Pod.show(plugin, opts)
+    return require("gzreader_podscreen").show(plugin, opts)
 end
 
 ---------------------------------------------------------------- connecting

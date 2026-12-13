@@ -3299,8 +3299,16 @@ print("Podcasts (PinePods): the sign-in, the lists, an episode's audio, your pla
     check(msrc:find("opts.dir or Music.dirFor(plugin, c.kind, c.key)", 1, true) and msrc:find("if opts.fetch then path, kind = opts.fetch(t, dir .. \"/\" .. t.base)", 1, true)
         and msrc:find("if self.c.on_finish then pcall(self.c.on_finish, self) end", 1, true) and msrc:find("if self.c.on_tick then pcall(self.c.on_tick, self, pos) end", 1, true),
         "the music player's download takes another folder and fetch, and tells what plays of each tick and of its end")
-    -- the tab
+    -- the tab: the Podcasts player (gzreader_podscreen.lua), its lists this object's rows. (Nothing is
+    -- drawn here: the widgets are stand-ins.)
     answer = route
+    local PodScreen = require("gzreader_podscreen")
+    local ps_keep = { build = PodScreen.build, refresh = PodScreen.refresh, init = PodScreen.init, scale = require("device").screen.scaleBySize }
+    local ps_drawn = 0
+    require("device").screen.scaleBySize = function(_s, px) return px end
+    PodScreen.init = function(self) self.dimen = { x = 0, y = 0, w = 600, h = 800 }; self.mode = self.mode or "list"; self.built = true end
+    PodScreen.build = function() end
+    PodScreen.refresh = function() ps_drawn = ps_drawn + 1 end
     local tab = Pod.show(P)
     local function texts() local out = {} for _i, it in ipairs(tab:items()) do out[#out + 1] = it.text end return table.concat(out, "|") end
     check(tab and tab.menu._gz_navbar_tab_id == "ct_podcasts" and tab.lists and #tab.lists.shows == 2
@@ -3346,8 +3354,84 @@ print("Podcasts (PinePods): the sign-in, the lists, an episode's audio, your pla
     TouchM.player = function() return false end
     check(texts() == "No sound on this Kindle" and Pod.available() == false, "a Kindle without sound: said")
     TouchM.player = function() return true end
-    require("ui/uimanager"):close(tab.menu)
-    if tab.menu.onCloseWidget then tab.menu:onCloseWidget() end
+    -- the player itself
+    ;(function()
+        local sc = tab.screen
+        tab:reload()
+        check(sc ~= nil and tab.menu == sc.nav and sc.mode == "list" and Pod.instance == tab and Pod.show(P) == tab,
+            "the Podcasts tab opens the player, on Podcasts; opening it again is the same one")
+        local all = tab.menu.item_table
+        local drawn = PodScreen.rows(all)
+        check(#drawn >= 5 and drawn[1].text == "Refresh", "its lines are the tab's rows")
+        tab:go({ kind = "latest" })
+        local with_back, without = tab.menu.item_table, PodScreen.rows(tab.menu.item_table)
+        check(with_back[1].gz_back and #without == #with_back - 1 and not without[1].gz_back, "a list's own ‹ Back row isn't drawn (the page has a Back key)")
+        local n1, u1, r1 = PodScreen.line(without[1])
+        check(n1 == "Brand new" and u1 == "zebra talk" and r1 == without[1].mandatory, "an episode: its name over its show, the note at the right")
+        local n2, u2 = PodScreen.line({ text = "Queue", mandatory = "2" })
+        check(n2 == "Queue" and u2 == nil and PodScreen.line(nil) == "", "another line as it is")
+        check(sc.mode == "list" and tab.menu.sel == 1, "a list opened: from its first line")
+        sc:step(1); tab:redraw(true)
+        check(tab.menu.sel == 2, "drawn again where it was (a download finishing, play / pause)")
+        sc:onClose()
+        check(tab.view.kind == "root" and Pod.instance == tab, "Back in a list: the first page")
+        sc:onTabKept()
+        check(sc.mode == "kept" and tab.view.kind == "downloaded" and PodScreen.modeOf(tab.view) == "kept", "On this Kindle: the episodes kept here")
+        sc:onTabList()
+        check(sc.mode == "list" and tab.view.kind == "root", "Podcasts again: the first page")
+        sc:onTabNow()
+        check(sc.mode == "now", "Listening")
+        -- an episode in the player (stood in for)
+        local pos = 100000
+        local epn = { id = 77, title = "On air", show = "zebra talk", length = 600 }
+        local fake = { c = { kind = "podcast", podcast = epn }, playing = true, plugin = P, stopped = false }
+        function fake:position() return pos end
+        function fake:toggle() self.playing = not self.playing end
+        function fake:seekTo(ms) pos = ms end
+        function fake:stop() self.stopped = true end
+        local MusicP = require("gzreader_music")
+        local keep_cur = MusicP.current
+        MusicP.current = fake
+        sc:onAheadKey()
+        check(pos == 130000, "V / +30: thirty seconds on")
+        sc:onBackKey()
+        check(pos == 115000, "X / −15: fifteen back")
+        pos = 595000; sc:onAheadKey()
+        check(pos == 599000, "…never past the end")
+        pos = 5000; sc:onBackKey()
+        check(pos == 0, "…nor before the start")
+        sc:seekToFrac(0.5)
+        check(pos == 300000, "a tap on the strip: that point of the episode")
+        sc:onToggle()
+        check(fake.playing == false, "C: pause")
+        local v = sc:liveView()
+        check(v.ep == epn and v.frac == 0.5 and v.left == "5:00" and v.right == "10:00", "what's shown: how far through, the two times")
+        local now_row
+        for i, it in ipairs(PodScreen.rows(tab:items())) do if it.gz_podcasts == "now" then now_row = i end end
+        sc.mode = "list"; tab.menu.item_table = tab:items()
+        sc:choose(now_row)
+        check(now_row ~= nil and sc.mode == "now", "the list's Now playing line: this player's Listening page (not the music player)")
+        sc:onStopKey()
+        check(fake.stopped == true, "E: stop")
+        MusicP.current = keep_cur
+        local f0, l0, r0 = PodScreen.progress(90, nil)
+        local f1 = PodScreen.progress(700, 600)
+        check(f0 == 0 and l0 == "1:30" and r0 == nil and f1 == 1, "a length that isn't known: the time alone; past the end: the end")
+        sc:onClose()
+        check(sc.mode == "list" and not sc.closed, "Back on Listening: the lists")
+        local closed_with
+        local UIMp = require("ui/uimanager")
+        local keep_close = UIMp.close
+        UIMp.close = function(_s, w) closed_with = w end
+        sc:onClose()
+        UIMp.close = keep_close
+        check(closed_with == sc, "Back on the first page: the player closes (what plays keeps playing)")
+        check(ps_drawn > 0, "each change draws the page again")
+    end)()
+    tab.screen:onCloseWidget()
+    check(tab.closed == true and Pod.instance == nil and PodScreen.shown == nil, "closed: the lists stop, nothing left behind")
+    PodScreen.build, PodScreen.refresh, PodScreen.init = ps_keep.build, ps_keep.refresh, ps_keep.init
+    require("device").screen.scaleBySize = ps_keep.scale
     -- Settings and the tab bar
     local zen = { config = { navbar = { show_tabs = {}, tab_order = { "home" }, custom_tabs = {} } }, saveConfig = function() end }
     local was_zen, was_fm = rawget(_G, "__ZEN_UI_PLUGIN"), package.loaded["apps/filemanager/filemanager"]
