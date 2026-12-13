@@ -105,11 +105,21 @@ function Browser:show(opts)
     self.section = (section and Catalog.step(self:sections(), section, 0)) or "books"
     -- (the Audiobooks tab: that page alone, nothing to turn to)
     self.only = opts and opts.only and self.section or nil
+    -- Home as a widget board: this tab is the Library (gzreader_library.lua). Its list is the tab's
+    -- first one: the Catalog's page (a bookshop in the Bookshelf view) is never under it
+    local okl, Lib = pcall(require, "gzreader_library")
+    self.library_root = okl and self.section == "books" and not (opts and (opts.section or opts.only)) and Lib.enabled() or nil
+    local first_items
+    if self.library_root then
+        first_items = { { text = _("Loading…"), select_enabled = false }, gz_library = true, gz_waiting = true }
+    end
+    -- (one page alone, or the Library: no strip, so no empty line under the title)
+    local subtitle = Catalog.titleSubtitle(self:sections())
+    if self.library_root then subtitle = false end
     self.menu = Menu:new{
-        title = Catalog.title(self.section),
-        -- (one page alone: no strip, so no empty line under the title)
-        subtitle = Catalog.titleSubtitle(self:sections()),
-        item_table = self:rootItems(),
+        title = self.library_root and _("Library") or Catalog.title(self.section),
+        subtitle = subtitle,
+        item_table = first_items or self:rootItems(),
         covers_fullscreen = true,
         is_borderless = true,
         is_popout = false,
@@ -118,8 +128,9 @@ function Browser:show(opts)
         name = over_name, _gz_navbar_tab_id = nav_id,
     }
     self.menu._gz_navbar_tab_id = tab_id
+    self.menu._gz_library_mode = self.library_root
     -- ZenOS's status bar (clock, battery, Wi-Fi) in the title, like other tabs
-    pcall(self.decorate, self, Catalog.title(self.section))
+    pcall(self.decorate, self, self.library_root and _("Library") or Catalog.title(self.section))
     -- the pages: the strip under the title, turning at a page's ends
     pcall(Catalog.apply, self)
     -- book lists with covers (Menu → Display, as in Downloads)
@@ -183,9 +194,7 @@ function Browser:show(opts)
         return true
     end
     UIManager:show(self.menu)
-    -- Home as a widget board: the Catalog is the Library, open on its books (‹ goes back to the Catalog's list)
-    local okl, Lib = pcall(require, "gzreader_library")
-    if okl and self.section == "books" and not (opts and (opts.section or opts.only)) and Lib.enabled() then
+    if self.library_root then
         local okd, err = pcall(Lib.open, self)
         if not okd then require("gzreader_log").warn("library:", tostring(err)) end
     end
@@ -854,9 +863,20 @@ function Browser:push(title, items)
     if #items == 0 then
         items = { { text = _("Nothing here yet."), select_enabled = false } }
     end
+    if Browser.libraryFirst(self, items) then
+        -- (the Library tab's own list: nothing under it, so no ‹ to go back with)
+        self.menu.item_table_stack = {}
+        return self.menu:switchItemTable(title, items)
+    end
     self.menu.item_table.title = self.menu.title
     table.insert(self.menu.item_table_stack, self.menu.item_table)
     self.menu:switchItemTable(title, items)
+end
+
+--- Is `items` the Library's list in a tab that is the Library (Home as a widget board)? It takes the
+--- place of the tab's first list; anything else opens over it.
+function Browser.libraryFirst(self, items)
+    return self.library_root == true and type(items) == "table" and items.gz_library == true
 end
 
 function Browser:replace(title, items)
@@ -911,6 +931,11 @@ function Browser:openCached(opts)
     end
     local function apply(data, err)
         if data == nil then
+            local m = self.menu
+            if not shown and not self.closed and m and type(m.item_table) == "table" and m.item_table.gz_waiting then
+                -- (the Library tab with nothing to show yet: say so in the list, where "Loading…" was)
+                m:switchItemTable(nil, { { text = _("Couldn't load your books. Is Wi-Fi on?"), select_enabled = false }, gz_library = true })
+            end
             if not shown then return self.plugin:showError(err) end
             return -- keep the saved list
         end

@@ -311,6 +311,13 @@ function Lib.scrollTop(top, by, n, per, across)
     return math.floor((want - 1) / across) * across + 1
 end
 
+--- A swipe down that starts at the top of the screen opens the quick panel (ZenOS's
+--- menu_top_swipe: the top 14%): the Library's list leaves it alone.
+function Lib.fromTop(ges, screen_h)
+    return type(ges) == "table" and ges.direction == "south" and type(ges.pos) == "table"
+        and type(ges.pos.y) == "number" and ges.pos.y < (screen_h or 0) * 0.14
+end
+
 --- How many rows a swipe of `distance` pixels moves a list of rows `row_h` high (pure): at least one.
 function Lib.rowsOf(distance, row_h)
     return math.max(1, math.floor((tonumber(distance) or 0) / math.max(1, row_h) + 0.5))

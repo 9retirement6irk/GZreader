@@ -16542,6 +16542,40 @@ print("Calendar tab")
                 and cms2:find("m.available_height = m.available_height + h", 1, true)
                 and cms2:find("local top = Lib.scrollTop(m._gz_top, rows * across, #m.item_table, m.perpage or 1, across)", 1, true),
                 "the Library has no page numbers at its foot (their room goes to the books), in the list and over covers; other lists keep theirs")
+            -- the Library tab is the Library: nothing under it to go back to, Browse's lists open over it
+            -- in its look, and a swipe down from the top still opens the quick panel (the owner, 2026-12-13)
+            ;(function()
+                local Br = require("gzreader_browser")
+                local function tab(is_lib)
+                    local t = { library_root = is_lib, menu = { title = "Catalog", item_table = { gz_catalog = "books" }, item_table_stack = {} } }
+                    t.menu.switchItemTable = function(mm, title, its) mm.title, mm.item_table = title or mm.title, its end
+                    return t
+                end
+                local lt = tab(true)
+                Br.push(lt, "Library", { { text = "A" }, gz_library = true })
+                check(#lt.menu.item_table_stack == 0 and lt.menu.item_table.gz_library == true and lt.menu.title == "Library",
+                    "the Library tab's list is its first: the Catalog's page isn't kept under it (no back arrow)")
+                Br.push(lt, "Magazines", { { text = "Issue 1" } })
+                check(#lt.menu.item_table_stack == 1 and lt.menu.item_table_stack[1].gz_library == true and lt.menu.item_table[1].text == "Issue 1",
+                    "a list from Browse opens over the Library (back goes to the Library)")
+                Br.push(lt, "Library", { { text = "B" }, gz_library = true })
+                check(#lt.menu.item_table_stack == 0 and lt.menu.item_table[1].text == "B", "the Library opened again is the first list again")
+                local ct = tab(nil)
+                Br.push(ct, "Library", { { text = "A" }, gz_library = true })
+                check(#ct.menu.item_table_stack == 1 and ct.menu.item_table_stack[1].gz_catalog == "books", "without the widget board a list opens over the Catalog's page as before")
+                check(Lib.fromTop({ direction = "south", pos = { x = 300, y = 100 } }, 1000) == true
+                    and Lib.fromTop({ direction = "south", pos = { x = 300, y = 140 } }, 1000) == false
+                    and Lib.fromTop({ direction = "north", pos = { x = 300, y = 10 } }, 1000) == false
+                    and Lib.fromTop({ direction = "south" }, 1000) == false and Lib.fromTop(nil, 1000) == false,
+                    "a swipe down from the top of the screen is the quick panel's, any other scrolls the Library")
+                local brs = io.open(PLUGIN .. "/gzreader_browser.lua"):read("*a")
+                local shs = io.open(PLUGIN .. "/gzreader_bookshop.lua"):read("*a")
+                check(cms2:find('and not require("gzreader_library").fromTop(ges, Screen:getHeight()) then', 1, true)
+                    and shs:find("and not menu._gz_library_mode", 1, true)
+                    and brs:find("self.menu._gz_library_mode = self.library_root", 1, true)
+                    and brs:find("item_table = first_items or self:rootItems(),", 1, true),
+                    "the Library's scrolling leaves that swipe alone; lists in the Library tab aren't drawn as the Bookshelf view; the tab opens on the Library, not the Catalog's page")
+            end)()
             -- formats: a filter, and every format on a book's line (the owner, 2026-12-13)
             check(Lib.formatsText({ primaryFileType = "EPUB", formats = { "EPUB", "M4B" } }) == "EPUB \u{00B7} M4B"
                 and Lib.formatsText({ primaryFileType = "EPUB", formats = { "epub", "m4b" } }, true) == "Narrated EPUB \u{00B7} M4B"

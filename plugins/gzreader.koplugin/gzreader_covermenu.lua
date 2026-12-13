@@ -766,7 +766,8 @@ function CoverMenu.apply(menu, plugin)
     local orig_swipe = menu.onSwipe
     menu.onSwipe = function(m, arg, ges)
         local dir = ges and ges.direction
-        if m._gz_top and (dir == "north" or dir == "south") and type(m.item_table) == "table" and m.item_table.gz_library then
+        if m._gz_top and (dir == "north" or dir == "south") and type(m.item_table) == "table" and m.item_table.gz_library
+            and not require("gzreader_library").fromTop(ges, Screen:getHeight()) then
             local Lib = require("gzreader_library")
             local across = m._gz_across or 1
             local rows = Lib.rowsOf(ges.distance, m._gz_row_h or 1) * (dir == "north" and 1 or -1)
