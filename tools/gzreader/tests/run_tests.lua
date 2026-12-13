@@ -27322,7 +27322,7 @@ print("Voice notes (gzreader_voicenote.lua, gzreader_recorder.lua): recorded wit
     end
     local function stop() os.execute("kill $(cat " .. WORK .. "/voice.pid) 2>/dev/null"); socket.sleep(0.3) end
     local function heardAll()
-        local state = json.decode(io.popen("curl -s http://127.0.0.1:" .. VP .. "/__state"):read("*a"))
+        local state = json.decode(io.popen("curl -s http://127.0.0.1:" .. VP .. "/__transcribed"):read("*a"))
         return state.transcribed or {}
     end
 

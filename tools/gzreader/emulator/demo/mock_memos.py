@@ -35,6 +35,10 @@ filter has `parent == null`; `parent == "memos/…"` lists a note's comments. Be
 --stickers: the fork's Kid Pix stickers as gzipped SVG pictures (public files, no sign-in; without it: 404, as a stock Memos):
   GET   /kidpix/sticker-svg/index.json       two small categories (STICKER_INDEX)
   GET   /kidpix/sticker-svg/<slug>/<n>.svgz  a coloured disc on a clear ground, gzipped
+--transcribe: the fork's AI transcription (without it: 404, as a stock Memos; --transcribe-off: there, but no provider set up):
+  POST  /api/ai:transcribe  {audio: {content (base64), filename, contentType}} -> {text}
+                            GET /__transcribed: what was sent (name, type, bytes, whether it's a WAV, its rate, channels, seconds).
+                            POST /__transcript?text=…&busy=1|0 sets what it "hears" and whether it answers 429.
 Sign-in: "Authorization: Bearer <token>" (TOKEN below).
 --sso (with --prefix /api or --memos26: Memos 26.10+ and the fork): an identity provider set up, with a stand-in at /idp:
   GET   /api/identity-providers  (no sign-in) {identityProviders: [{name, type, title, config: {oauth2Config}}]}; without --sso: none
@@ -54,10 +58,6 @@ Memos 26.10+: /api, with /api/v1 answering 410 Gone, and user stats' tagCounts.
 --spaces: Memos v0.31's Spaces (Family and Book club; with --sample two notes
 in them). Without it the server is older: no /spaces, and a note with a
 `space` field is refused (400, an unknown field) as gRPC-gateway does.
---transcribe: the fork's AI transcription (without it: 404, as a stock Memos; --transcribe-off: there, but no provider set up):
-  POST  /api/ai:transcribe  {audio: {content (base64), filename, contentType}} -> {text}
-                            /__state's "transcribed": what was sent (name, type, bytes, whether it's a WAV, its rate, channels, seconds).
-                            POST /__transcript?text=…&busy=1|0 sets what it "hears" and whether it answers 429.
 Test helpers: GET /__state (all notes), POST /__reset, POST /__offline?on=1.
 """
 import os
@@ -466,10 +466,12 @@ class H(BaseHTTPRequestHandler):
 
     def do_GET(self):
         u = urlparse(self.path)
+        if u.path == "/__transcribed":  # (test helper: the recordings sent to be transcribed)
+            return self.send(200, {"transcribed": STATE.get("transcribed", [])})
         self.note(u)
         if u.path == "/__state":
             return self.send(200, {"memos": STATE["memos"], "log": STATE["log"], "immich_fetched": STATE.get("immich_fetched", []), "stickers_fetched": STATE.get("stickers_fetched", []), "meteo": STATE.get("meteo", []),
-                                   "loose": sorted(STATE["loose"].keys()), "flashcard_choices": STATE.get("flashcard_choices", []), "transcribed": STATE.get("transcribed", []),
+                                   "loose": sorted(STATE["loose"].keys()), "flashcard_choices": STATE.get("flashcard_choices", []),
                                    "sso": {"made": SSO_STATE["made"], "open": SSO_STATE["open"], "ended": SSO_STATE["ended"]}})
         if u.path == "/idp/authorize" and SSO:
             # the identity provider: Memos' client, a registered redirect address, a PKCE challenge
