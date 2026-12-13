@@ -19199,7 +19199,7 @@ print("The music and audiobook players: ✕ in the corner, the quick panel")
     check(kev.Panel and kev.Panel[1][1] == "Menu" and kev.CloseMenu == nil and kev.Close ~= nil, "the music player: Menu is the quick panel (it closed the player); Back still closes")
     local Panel = require("gzreader_panel")
     local was_show, shown = Panel.show, {}
-    Panel.show = function(plugin) shown[#shown + 1] = plugin end
+    Panel.show = function(pl) shown[#shown + 1] = pl end
     local plugin_a, plugin_b = { name = "a" }, { name = "b" }
     check(CD.onPanel({ plugin = plugin_a }) == true and shown[1] == plugin_a, "Menu on the music player: the quick panel opens over it")
     check(CD.onPlayerSwipe({ plugin = plugin_a, dimen = { h = 800 } }, nil, { direction = "south", pos = { x = 10, y = 30 } }) == true and #shown == 2
