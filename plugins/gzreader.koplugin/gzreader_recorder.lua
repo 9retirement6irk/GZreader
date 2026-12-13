@@ -1,0 +1,333 @@
+--[[--
+Recording from a Kindle's microphone (the 2025 Kindle Scribes and the Scribe
+Colorsoft have one; no Kindle before them does), for voice notes
+(gzreader_voicenote.lua).
+
+Nothing about how those Kindles expose their microphone is documented, so
+this doesn't assume one way. It looks at what the Kindle has and makes a list
+of ways to try (Recorder.candidates):
+
+  * arecord, on each ALSA capture device (/proc/asound/pcm) and on "default";
+  * GStreamer 1.0's alsasrc on the same devices;
+  * any other audio source GStreamer has that isn't one of its standard ones
+    (Amazon's own sink is "mixersink": a source of theirs would be found here).
+
+Recorder.find tries them one after the other for a little over a second each
+and keeps the first that gives sound data (kept with the firmware's version,
+so it's looked for once). A Kindle where none works has no microphone as far
+as GZreader can tell, and the voice note button isn't offered.
+
+A recording is 16 kHz, one channel, 16 bits: written raw by the recording
+program, then given its WAV header here (a program stopped with a signal
+doesn't always finish its own). The program is started when the user presses
+Record and stopped at Stop, Cancel, sleep, or MAX_SECONDS: the microphone is
+never open otherwise. Nothing is recorded anywhere but the file asked for,
+and nothing about what was said is logged.
+
+GZreader changes nothing on the Kindle to record: no mixer switches, no
+system files (see the guide: never the root filesystem).
+]]
+
+local Log = require("gzreader_log")
+local lfs = require("libs/libkoreader-lfs")
+
+local Recorder = {
+    RATE = 16000,
+    MAX_SECONDS = 600,     -- ten minutes (19 MB): Memos reads recordings up to 25 MiB
+    TRIAL_SECONDS = 1.3,   -- how long each way is tried
+    TRIAL_BYTES = 8000,    -- a quarter second of sound data: the way works
+    SILENCE_PEAK = 120,    -- (of 32767) nothing louder than this in a whole recording: nothing was heard
+    -- GStreamer's own sources, which aren't a Kindle's microphone
+    STANDARD_SOURCES = { alsasrc = true, audiotestsrc = true, filesrc = true, fdsrc = true, appsrc = true, fakesrc = true,
+        multifilesrc = true, giosrc = true, giostreamsrc = true, souphttpsrc = true, udpsrc = true, tcpclientsrc = true,
+        tcpserversrc = true, videotestsrc = true, interaudiosrc = true, intervideosrc = true, intersubsrc = true,
+        dataurisrc = true, pushfilesrc = true,
+        rtspsrc = true, rtpsrc = true, shmsrc = true, ximagesrc = true, v4l2src = true, dvbsrc = true, curlhttpsrc = true },
+}
+
+local function run(cmd)
+    local p = io.popen(cmd .. " 2>/dev/null")
+    if not p then return "" end
+    local out = p:read("*a") or ""
+    p:close()
+    return out
+end
+Recorder.run = run
+
+local function has(program) return run("which " .. program):match("%S") ~= nil end
+
+local function quote(s) return "'" .. tostring(s):gsub("'", "'\\''") .. "'" end
+
+--- The ALSA devices that record, from /proc/asound/pcm's text
+--- ("00-01: … : capture 1" → { card = 0, device = 1 }).
+function Recorder.captureDevices(text)
+    local out = {}
+    for line in tostring(text or ""):gmatch("[^\n]+") do
+        local card, device = line:match("^(%d+)%-(%d+):")
+        if card and line:find("capture", 1, true) then out[#out + 1] = { card = tonumber(card), device = tonumber(device) } end
+    end
+    return out
+end
+
+--- The audio sources GStreamer has that aren't its standard ones, from
+--- `gst-inspect-1.0`'s list ("plugin:  element: description").
+function Recorder.otherSources(text)
+    local out, seen = {}, {}
+    for line in tostring(text or ""):gmatch("[^\n]+") do
+        local element, about = line:match("^[%w_%-]+:%s+([%w_%-]+):%s*(.*)$")
+        if element and element:match("src$") and Recorder.STANDARD_SOURCES[element] == nil and not seen[element] then
+            local words = (element .. " " .. about):lower()
+            if words:find("audio", 1, true) or words:find("mic", 1, true) or words:find("mixer", 1, true) or words:find("record", 1, true)
+                or words:find("capture", 1, true) or words:find("voice", 1, true) or words:find("pulse", 1, true) or words:find("oss", 1, true) then
+                seen[element] = true
+                out[#out + 1] = element
+            end
+        end
+    end
+    return out
+end
+
+--- The ways to try on this Kindle, best first: { { name, cmd } }, where `cmd`
+--- is a shell command with %s where the file goes (raw 16 kHz mono S16LE).
+--- `facts` (for tests): { arecord, gst (booleans), pcm, elements (texts) }.
+function Recorder.candidates(facts)
+    facts = facts or {
+        arecord = has("arecord"),
+        gst = has("gst-launch-1.0"),
+        pcm = run("cat /proc/asound/pcm"),
+    }
+    if facts.gst and facts.elements == nil then facts.elements = run("gst-inspect-1.0") end
+    local out = {}
+    local devices = Recorder.captureDevices(facts.pcm)
+    local caps = "audioconvert ! audioresample ! audio/x-raw,format=S16LE,rate=" .. Recorder.RATE .. ",channels=1 ! filesink location=%s"
+    if facts.arecord then
+        for _i, d in ipairs(devices) do
+            out[#out + 1] = { name = string.format("arecord plughw:%d,%d", d.card, d.device),
+                cmd = string.format("arecord -q -D plughw:%d,%d -t raw -f S16_LE -r %d -c 1 %%s", d.card, d.device, Recorder.RATE) }
+        end
+        if #devices > 0 then
+            out[#out + 1] = { name = "arecord default", cmd = string.format("arecord -q -t raw -f S16_LE -r %d -c 1 %%s", Recorder.RATE) }
+        end
+    end
+    if facts.gst then
+        local elements = tostring(facts.elements or "")
+        if elements:find("alsasrc", 1, true) then
+            for _i, d in ipairs(devices) do
+                out[#out + 1] = { name = string.format("gst alsasrc plughw:%d,%d", d.card, d.device),
+                    cmd = string.format("gst-launch-1.0 -q alsasrc device=plughw:%d,%d ! ", d.card, d.device) .. caps }
+            end
+        end
+        for _i, element in ipairs(Recorder.otherSources(elements)) do
+            out[#out + 1] = { name = "gst " .. element, cmd = "gst-launch-1.0 -q " .. element .. " ! " .. caps }
+        end
+    end
+    return out
+end
+
+---------------------------------------------------------------- the way that works, kept
+
+--- What the kept answer depends on: the firmware.
+function Recorder.key()
+    local f = io.open("/etc/prettyversion.txt", "r")
+    local v = f and f:read("*l") or ""
+    if f then f:close() end
+    return v
+end
+
+--- The way found before on this firmware: { name, cmd }; false: looked, none
+--- works; nil: not looked yet.
+function Recorder.kept()
+    local k = G_reader_settings and G_reader_settings:readSetting("gzreader_mic")
+    if type(k) ~= "table" or k.key ~= Recorder.key() then return nil end
+    if k.none then return false end
+    if type(k.cmd) == "string" and k.cmd:find("%s", 1, true) then return { name = tostring(k.name), cmd = k.cmd } end
+    return nil
+end
+
+function Recorder.keep(route)
+    if not G_reader_settings then return end
+    G_reader_settings:saveSetting("gzreader_mic", route and { key = Recorder.key(), name = route.name, cmd = route.cmd }
+        or { key = Recorder.key(), none = true })
+end
+
+--- Forget what was found (Settings: Look for the microphone again).
+function Recorder.forget()
+    if G_reader_settings then G_reader_settings:delSetting("gzreader_mic") end
+end
+
+--- Whether this device could have a microphone GZreader can try: a Kindle
+--- with a pen or touch screen and something to record with. (Cheap: asked
+--- when a note's bar is drawn. False once it was looked for and not found.)
+function Recorder.maybe()
+    if Recorder.forced ~= nil then return Recorder.forced end
+    local kept = Recorder.kept()
+    if kept then return true end
+    if kept == false then return false end
+    if Recorder._maybe == nil then
+        local ok, Device = pcall(require, "device")
+        Recorder._maybe = ok and Device:isKindle() and Device:isTouchDevice() and #Recorder.candidates() > 0 or false
+    end
+    return Recorder._maybe
+end
+
+---------------------------------------------------------------- the recording program
+
+local function size(path) return lfs.attributes(path, "size") or 0 end
+
+--- Starts `route` writing to `raw`. Returns the program's process id, or nil.
+function Recorder.spawn(route, raw)
+    os.remove(raw)
+    local pidfile = raw .. ".pid"
+    os.remove(pidfile)
+    -- (in its own shell, its output thrown away: it keeps running when this returns)
+    os.execute(string.format("(exec %s >/dev/null 2>&1 & echo $! > %s) >/dev/null 2>&1", string.format(route.cmd, quote(raw)), quote(pidfile)))
+    local f = io.open(pidfile, "r")
+    local pid = f and tonumber(f:read("*l") or "")
+    if f then f:close() end
+    os.remove(pidfile)
+    return pid
+end
+
+--- Stops the recording program: asked to end, then made to.
+function Recorder.kill(pid)
+    if not pid then return end
+    -- (TERM, not INT: a program started in the background has INT ignored)
+    os.execute(string.format("kill -TERM %d >/dev/null 2>&1; i=0; while kill -0 %d 2>/dev/null && [ $i -lt 10 ]; do sleep 0.1; i=$((i+1)); done; kill -KILL %d >/dev/null 2>&1",
+        pid, pid, pid))
+end
+
+--- The loudest sample (0 to 32767) in raw 16-bit sound `data`.
+function Recorder.peak(data)
+    local peak = 0
+    for i = 1, #data - 1, 2 do
+        local lo, hi = data:byte(i, i + 1)
+        local v = lo + hi * 256
+        if v >= 32768 then v = 65536 - v end
+        if v > peak then peak = v end
+    end
+    return peak
+end
+
+--- The loudest sample in the last `seconds` of the raw file at `path` (the level shown while recording).
+function Recorder.level(path, seconds)
+    local f = io.open(path, "rb")
+    if not f then return 0 end
+    local want = math.floor((seconds or 0.25) * Recorder.RATE) * 2
+    local total = f:seek("end") or 0
+    local from = math.max(0, total - want)
+    f:seek("set", from - from % 2)
+    local data = f:read(want) or ""
+    f:close()
+    return Recorder.peak(data)
+end
+
+--- A WAV file's 44-byte header for `bytes` of 16 kHz mono 16-bit sound.
+function Recorder.wavHeader(bytes)
+    local function u32(n) return string.char(n % 256, math.floor(n / 256) % 256, math.floor(n / 65536) % 256, math.floor(n / 16777216) % 256) end
+    local function u16(n) return string.char(n % 256, math.floor(n / 256) % 256) end
+    local rate = Recorder.RATE
+    return "RIFF" .. u32(36 + bytes) .. "WAVE" .. "fmt " .. u32(16) .. u16(1) .. u16(1) .. u32(rate) .. u32(rate * 2) .. u16(2) .. u16(16)
+        .. "data" .. u32(bytes)
+end
+
+--- The raw recording at `raw` made a WAV file at `wav` (the raw one removed).
+--- Returns its seconds and its loudest sample, or nil when there's nothing in it.
+function Recorder.finish(raw, wav)
+    local bytes = size(raw)
+    bytes = bytes - bytes % 2
+    if bytes < 2 then os.remove(raw); return nil end
+    local src, dst = io.open(raw, "rb"), io.open(wav, "wb")
+    if not src or not dst then
+        if src then src:close() end
+        if dst then dst:close() end
+        os.remove(raw)
+        return nil
+    end
+    dst:write(Recorder.wavHeader(bytes))
+    local left, peak = bytes, 0
+    while left > 0 do
+        local chunk = src:read(math.min(65536, left))
+        if not chunk or #chunk == 0 then break end
+        dst:write(chunk)
+        -- (loudness from a sample of each piece: the whole of a ten-minute recording would take seconds)
+        local p = Recorder.peak(chunk:sub(1, 4096))
+        if p > peak then peak = p end
+        left = left - #chunk
+    end
+    src:close()
+    dst:close()
+    os.remove(raw)
+    return bytes / 2 / Recorder.RATE, peak
+end
+
+---------------------------------------------------------------- finding the way that works
+
+--- Tries each way in turn (a little over a second each, on the screen's
+--- thread between timers) and calls on_done(route or nil). The first that
+--- writes sound data is kept; none: that's kept too, so it isn't tried again
+--- on this firmware.
+function Recorder.find(on_done, opts)
+    opts = opts or {}
+    local UIManager = require("ui/uimanager")
+    local list = opts.candidates or Recorder.candidates()
+    local tmp = (opts.dir or "/tmp") .. "/gz-mic-trial.raw"
+    local tried = {}
+    local function finish(route)
+        os.remove(tmp)
+        Recorder.keep(route)
+        Recorder._maybe = nil
+        -- (which ways were there and which gave sound: no sound itself is kept or logged)
+        Log.info("voice: microphone:", route and ("found, " .. route.name) or "no way to record found", "; tried:", table.concat(tried, " | "))
+        if on_done then on_done(route) end
+    end
+    local function try(i)
+        local route = list[i]
+        if not route then return finish(nil) end
+        local pid = Recorder.spawn(route, tmp)
+        UIManager:scheduleIn(opts.trial or Recorder.TRIAL_SECONDS, function()
+            Recorder.kill(pid)
+            local got = size(tmp)
+            tried[#tried + 1] = route.name .. (got >= Recorder.TRIAL_BYTES and " ok" or (" " .. got .. " bytes"))
+            if got >= Recorder.TRIAL_BYTES then return finish(route) end
+            return try(i + 1)
+        end)
+    end
+    if #list == 0 then return finish(nil) end
+    return try(1)
+end
+
+---------------------------------------------------------------- one recording
+
+--- Starts recording to `wav` (made when it's stopped) with `route` (the kept
+--- one by default). Returns the recording ({ raw, wav, pid, route }), or nil.
+function Recorder.start(wav, route)
+    route = route or Recorder.kept()
+    if not route then return nil end
+    local raw = wav .. ".raw"
+    local pid = Recorder.spawn(route, raw)
+    if not pid then return nil end
+    Recorder.current = { raw = raw, wav = wav, pid = pid, route = route }
+    return Recorder.current
+end
+
+--- Stops recording `rec`. Returns the WAV file's path, its seconds and its
+--- loudest sample; or nil when nothing was recorded.
+function Recorder.stop(rec)
+    if not rec then return nil end
+    if Recorder.current == rec then Recorder.current = nil end
+    Recorder.kill(rec.pid)
+    local seconds, peak = Recorder.finish(rec.raw, rec.wav)
+    if not seconds then return nil end
+    return rec.wav, seconds, peak
+end
+
+--- Stops recording `rec` and throws it away.
+function Recorder.cancel(rec)
+    if not rec then return end
+    if Recorder.current == rec then Recorder.current = nil end
+    Recorder.kill(rec.pid)
+    os.remove(rec.raw)
+    os.remove(rec.wav)
+end
+
+return Recorder

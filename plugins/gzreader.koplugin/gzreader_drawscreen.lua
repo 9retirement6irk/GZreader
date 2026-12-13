@@ -798,7 +798,7 @@ function DrawScreen:topIcons()
         local list = NoteBar.noteIcons(note)
         for i = #list, 1, -1 do
             local ic = list[i]
-            local labels = { photos = _("Picture from Immich…"), tag = _("Tags"), space = _("Space"), visibility = _("Who can see it") }
+            local labels = { voice = _("Record a voice note"), photos = _("Picture from Immich…"), tag = _("Tags"), space = _("Space"), visibility = _("Who can see it") }
             icons[#icons + 1] = { id = "note-" .. ic[1], icon = ic[2], label = labels[ic[1]], fn = ic[3] }
         end
         -- (a new drawing: its tags in the panel, as before)

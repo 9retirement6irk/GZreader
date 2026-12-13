@@ -941,6 +941,9 @@ function Editor:barOptions()
     if self:canDraw() then
         rows[#rows + 1] = { { text = self:hasDrawing() and self:drawingLabel() or _("Draw"), align = "left", callback = run(function() self:openDrawing() end) } }
     end
+    if self.plugin and require("gzreader_voicenote").available(self.plugin) then
+        rows[#rows + 1] = { { text = _("Record a voice note"), align = "left", callback = run(function() self:recordVoice() end) } }
+    end
     if self:changed() then
         -- (Back saves: this leaves without it)
         rows[#rows + 1] = { { text = _("Discard changes"), align = "left", callback = run(function() self:discard() end) } }
@@ -1044,6 +1047,16 @@ function Editor:sheetStrip(width)
         for i, ph in ipairs(photos) do
             if i > NoteEditor.STRIP_PHOTOS then break end
             local here = ph.path and lfs.attributes(ph.path, "mode") == "file"
+            local voice = ph.file and ph.file.voice
+            if voice then
+                -- (a voice note: no picture; a chip with how long it is)
+                local chip_w = FrameContainer:new{ padding = S(6), radius = S(6), bordersize = Size.border.thin, background = Blitbuffer.COLOR_WHITE,
+                    label("\u{266A} " .. require("gzreader_voicenote").clock(ph.file.seconds), true) }
+                row[#row + 1] = tapTarget(chip_w, function() self:photoActions(ph) end)
+                row[#row + 1] = HorizontalSpan:new{ width = S(6) }
+                self.strip.voice_notes = (self.strip.voice_notes or 0) + 1
+                goto next_photo
+            end
             if not here and ph.att and self.immich then
                 -- (not on the Kindle yet: fetched, then drawn)
                 require("gzreader_notes").fetchFile(self.immich, ph.att, function() if not self.closed then self:redraw() end end)
@@ -1057,6 +1070,7 @@ function Editor:sheetStrip(width)
             row[#row + 1] = tapTarget(cell, function() self:photoActions(ph) end)
             row[#row + 1] = HorizontalSpan:new{ width = S(6) }
             self.strip.photo_thumbs = self.strip.photo_thumbs + 1
+            ::next_photo::
         end
         if #photos > NoteEditor.STRIP_PHOTOS then
             row[#row + 1] = tapTarget(label("+" .. (#photos - NoteEditor.STRIP_PHOTOS), true, true), function() self:photosMenu() end)
@@ -1341,7 +1355,78 @@ end
 function Editor:changed()
     return self:text() ~= self.original or self.visibility ~= self.original_vis or self.space ~= self.original_space
         or #self:drawingChanges() > 0 or self.pages_reordered == true or #(self.photos or {}) > 0
-        or #(self.sent or {}) > 0 or #(self.dropped or {}) > 0 or #(self.unsent or {}) > 0
+        or #(self.sent or {}) > 0 or #(self.dropped or {}) > 0 or #(self.unsent or {}) > 0 or self.voice_text ~= nil
+end
+
+-- ------------------------------------------------------------------ voice notes
+
+--- Records a voice note (gzreader_voicenote.lua): the recording goes with
+--- the note as an attachment, and Memos' transcription of it is added to
+--- the note's text. `screen`: the drawing screen it was asked from (the
+--- editor is under it).
+function Editor:recordVoice(screen)
+    local Voice = require("gzreader_voicenote")
+    local plugin = self.plugin
+    if self.vk and self.input and self.input.onCloseKeyboard then pcall(self.input.onCloseKeyboard, self.input) end
+    local function shown()
+        if screen and not screen._closed then screen:barChanged() elseif not self.closed and not self.popup_only then self:redraw() end
+    end
+    Voice.record(plugin, { on_done = function(file)
+        if self.closed or self.saved then os.remove(file.path); return end
+        self.photos = self.photos or {}
+        self.photos[#self.photos + 1] = file
+        Log.info("notes: editor: a voice note to go with the note,", math.floor(file.seconds + 0.5), "s")
+        shown()
+        if not Voice.transcribes(plugin) then return end
+        Voice.transcribe(plugin, file, function(text)
+            if not text then return end
+            if self.closed or self.saved then
+                -- (the note was saved meanwhile: the recording went with it)
+                Log.info("notes: editor: a transcript came after the note was saved; not added")
+                return
+            end
+            if not Voice.keepsRecording(plugin) then
+                for i, f in ipairs(self.photos or {}) do if f == file then table.remove(self.photos, i); break end end
+                os.remove(file.path)
+            end
+            self:addTranscript(text, screen)
+            shown()
+        end)
+    end })
+end
+
+--- A recording's transcript added to the note's text (at its end, before a
+--- last line of tags). Under the drawing screen, or a note that is only its
+--- drawing: kept, and added when the text shows again or the note is saved.
+function Editor:addTranscript(text, screen)
+    local Voice = require("gzreader_voicenote")
+    if (screen and not screen._closed) or self.popup_only or not (self.input or self.rich_input) then
+        self.voice_text = Voice.appendTranscript(self.voice_text or "", text)
+        return
+    end
+    local new = Voice.appendTranscript(self:text(), text)
+    if self.rich then
+        local ok, doc = pcall(require("gzreader_blocks").parse, new)
+        if not ok then
+            self.voice_text = Voice.appendTranscript(self.voice_text or "", text)
+            return
+        end
+        self.doc = doc
+        self:gzRelayout() -- (the page laid out again with it)
+        UIManager:setDirty(self, "ui")
+    else
+        self.input:setText(new, true)
+        self.input.is_text_edited = true
+        UIManager:setDirty(self, function() return "ui", self:area() end)
+    end
+end
+
+--- Transcripts that came while the text wasn't showing: into the text now.
+function Editor:flushVoice()
+    local text = self.voice_text
+    if not text or self.popup_only or self.closed then return end
+    self.voice_text = nil
+    self:addTranscript(text)
 end
 
 -- ------------------------------------------------------------------ photos
@@ -1501,6 +1586,21 @@ function Editor:photoActions(ph)
     local dialog
     local rows = {}
     local function close() UIManager:close(dialog) end
+    if ph.file and ph.file.voice then
+        -- (a voice note recorded here: only taken off; Memos plays it once the note is saved)
+        local file = ph.file
+        dialog = ButtonDialog:new{ title = T(_("Voice note, %1"), require("gzreader_voicenote").clock(file.seconds)), buttons = {
+            { { text = _("Take it off (not attached)"), align = "left", callback = function()
+                close()
+                for i, f in ipairs(self.photos or {}) do if f == file then table.remove(self.photos, i); break end end
+                os.remove(file.path)
+                self:redraw()
+            end } },
+            { { text = _("Keep it"), align = "left", callback = close } },
+        } }
+        self:keyboardAside(dialog)
+        return UIManager:show(dialog)
+    end
     if ph.kind == "new" then
         rows[#rows + 1] = { { text = _("Put it in the text, at the cursor"), align = "left", callback = function()
             close()
@@ -1668,6 +1768,7 @@ end
 function Editor:openDrawing(page)
     if self.input and self.input.onCloseKeyboard then pcall(self.input.onCloseKeyboard, self.input) end
     local function back()
+        self:flushVoice() -- (a voice note recorded while drawing: its transcript into the text)
         self.drawing_closed_at = Editor.now()
         if self.drawing_rect then
             -- (the sticky drawing closed: the text's window again, the screen cleaned of the drawing's)
@@ -1791,6 +1892,8 @@ end
 function Editor:noteIconActions(screen)
     local function after() if screen and not screen._closed then screen:barChanged() end end
     return {
+        -- (a voice note: a Kindle with a microphone; over the drawing screen too)
+        voice = self.plugin and require("gzreader_voicenote").available(self.plugin) and function() self:recordVoice(screen) end or nil,
         photos = self.immich and function()
             if screen then return screen:pickPictures() end
             self:addPhotos()
@@ -1943,6 +2046,11 @@ end
 
 --- Saves the note as `text` with its drawings (Save, and the New drawing window's Save).
 function Editor:saveText(text)
+    -- (a voice note's transcript that isn't in the text yet: a note that is only its drawing, or one saved from the drawing screen)
+    if self.voice_text then
+        text = require("gzreader_voicenote").appendTranscript(text, self.voice_text):gsub("%s+$", "")
+        self.voice_text = nil
+    end
     self.saved = true
     -- "Saving…" on the screen at once: what follows (the note queued, the Notes tab drawn
     -- again with it) takes a moment on a Kindle, and nothing else would show meanwhile

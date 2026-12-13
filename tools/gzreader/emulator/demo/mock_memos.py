@@ -54,6 +54,10 @@ Memos 26.10+: /api, with /api/v1 answering 410 Gone, and user stats' tagCounts.
 --spaces: Memos v0.31's Spaces (Family and Book club; with --sample two notes
 in them). Without it the server is older: no /spaces, and a note with a
 `space` field is refused (400, an unknown field) as gRPC-gateway does.
+--transcribe: the fork's AI transcription (without it: 404, as a stock Memos; --transcribe-off: there, but no provider set up):
+  POST  /api/ai:transcribe  {audio: {content (base64), filename, contentType}} -> {text}
+                            /__state's "transcribed": what was sent (name, type, bytes, whether it's a WAV, its rate, channels, seconds).
+                            POST /__transcript?text=…&busy=1|0 sets what it "hears" and whether it answers 429.
 Test helpers: GET /__state (all notes), POST /__reset, POST /__offline?on=1.
 """
 import os
@@ -465,7 +469,7 @@ class H(BaseHTTPRequestHandler):
         self.note(u)
         if u.path == "/__state":
             return self.send(200, {"memos": STATE["memos"], "log": STATE["log"], "immich_fetched": STATE.get("immich_fetched", []), "stickers_fetched": STATE.get("stickers_fetched", []), "meteo": STATE.get("meteo", []),
-                                   "loose": sorted(STATE["loose"].keys()), "flashcard_choices": STATE.get("flashcard_choices", []),
+                                   "loose": sorted(STATE["loose"].keys()), "flashcard_choices": STATE.get("flashcard_choices", []), "transcribed": STATE.get("transcribed", []),
                                    "sso": {"made": SSO_STATE["made"], "open": SSO_STATE["open"], "ended": SSO_STATE["ended"]}})
         if u.path == "/idp/authorize" and SSO:
             # the identity provider: Memos' client, a registered redirect address, a PKCE challenge
@@ -667,6 +671,39 @@ class H(BaseHTTPRequestHandler):
         if STATE["offline"]:
             self.close_connection = True
             return
+        if u.path == "/__transcript":
+            q = parse_qs(u.query, keep_blank_values=True)
+            if "text" in q:
+                STATE["transcript"] = q["text"][0]
+            if "busy" in q:
+                STATE["transcribe_busy"] = q["busy"][0] == "1"
+            return self.send(200, {})
+        if u.path == "/api/ai:transcribe":
+            if "--transcribe" not in sys.argv and "--transcribe-off" not in sys.argv:  # (stock Memos: no such address)
+                return self.send(404, raw=b"404 page not found", ctype="text/plain")
+            if not self.authed():
+                return
+            audio = (self.body() or {}).get("audio") or {}
+            try:
+                data = base64.b64decode(audio.get("content") or "", validate=True)
+            except ValueError:
+                return self.send(400, {"code": 3, "message": "audio content is required"})
+            wav = data[:4] == b"RIFF" and data[8:12] == b"WAVE" and len(data) >= 44
+            rate = struct.unpack("<I", data[24:28])[0] if wav else 0
+            channels = struct.unpack("<H", data[22:24])[0] if wav else 0
+            declared = struct.unpack("<I", data[40:44])[0] if wav else 0
+            STATE.setdefault("transcribed", []).append({
+                "filename": audio.get("filename"), "type": audio.get("contentType"), "bytes": len(data), "wav": wav, "rate": rate,
+                "channels": channels, "data_bytes": declared, "seconds": round(declared / 2 / rate, 2) if rate else 0})
+            if not data:
+                return self.send(400, {"code": 3, "message": "audio content is required"})
+            if "--transcribe-off" in sys.argv:
+                return self.send(400, {"code": 9, "message": "transcription is not configured"})
+            if STATE.get("transcribe_busy"):
+                return self.send(429, {"code": 8, "message": "too many requests"})
+            if audio.get("contentType") not in ("audio/wav", "audio/x-wav", "audio/webm", "audio/mp4", "audio/ogg", "audio/mpeg"):
+                return self.send(400, {"code": 3, "message": 'audio content type "%s" is not supported' % audio.get("contentType")})
+            return self.send(200, {"text": STATE.get("transcript", "Buy oat milk, and call the vet about Biscuit.")})
         if u.path == "/api/flashcards/choices":
             if not FLASHCARDS:  # (stock Memos: no such address)
                 return self.send(404, raw=b"404 page not found", ctype="text/plain")

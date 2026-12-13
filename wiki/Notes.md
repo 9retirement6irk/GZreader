@@ -77,6 +77,20 @@ With an [AI key](Setup-Page-and-Connections#ai), a drawing's top bar has **✦**
 
 Notes and drawings are saved as you go, a few seconds after each pause. **Saving…** shows while one is sent to Memos. Drawing keeps the device awake.
 
+## Voice notes
+
+On a Kindle with a microphone (the 2025 Kindle Scribes, the Scribe Colorsoft among them), a note's top bar has a **microphone**, in the text editor and on the drawing screen (also under ⋮ → Record a voice note). Tap it and speak: a small window shows the time and how loud it hears you. **Stop and keep** ends it; **Cancel** throws it away. A recording stops by itself after ten minutes, and when the Kindle goes to sleep.
+
+- The recording goes with the note as an attachment (`voice-note-<date>-<time>.wav`), like the ones Memos' own **Record audio** makes, so Memos plays it back in the note.
+- Your Memos then **turns it into text**, with the transcription service set up in its Settings → AI, and the text is added at the end of the note (before a last line of tags). While you are drawing, the text is added when you go back to the note's text, or when the note is saved. **Skip** keeps the recording alone.
+- Settings → Notes → **Voice notes**: turn transcription off (recordings are only attached), choose not to keep the recording once it is text, and look for the microphone again.
+
+Things to know:
+
+- Turning a recording into text needs the [Memos fork](https://github.com/9retirement6irk/memos) with a transcription provider set up, and Wi-Fi at that moment. With upstream Memos, or offline, the recording is still attached to the note.
+- The recording is sent to your Memos, and your Memos sends it to the transcription service its administrator chose. Nothing is sent anywhere else, and nothing that was said is written to GZreader's log.
+- GZreader looks once for a way to record on your Kindle and remembers it. Where it finds none, the microphone isn't shown. If your Kindle has a microphone and the button is missing, or recordings are silent, send a debug report (Settings → Privacy and diagnostics): it lists what the Kindle has to record with.
+
 ## Handwriting to text
 
 Settings → Notes → **Handwriting to text** chooses how your writing is read:

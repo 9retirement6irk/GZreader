@@ -7,6 +7,12 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "Voice notes on Kindles with a microphone: record while you write or draw, and Memos turns it into text", text = "On a Kindle with a microphone (the 2025 Kindle Scribes, the Scribe Colorsoft among them), a note's top bar has a microphone, in the text editor and on the drawing screen. Tap it and speak: the recording goes with the note as an attachment, as Memos' own Record audio does, and your Memos (the fork, with a transcription provider set up under AI) turns it into text that is added at the end of the note. Settings → Notes → Voice notes turns transcription off, or keeps only the text. GZreader looks once for a way to record on your Kindle; where it finds none the button isn't shown, and a debug report now lists what the Kindle has to record with." },
+        },
+    },
+    {
         version = "2026.12.03",
         changes = {
             { short = "The dictionary downloads from GZreader's website, or from your device hub", text = "The English dictionary now comes from GZreader's website, where the sticker and paper packs are, with the updates branch as a fallback. A Kindle joined to a device hub gets it from the hub, which fetches it from the website once and keeps it for all its Kindles. Wherever it comes from, it's checked against its listed size and SHA-256 before it's added. The sync page takes it from the website too." },

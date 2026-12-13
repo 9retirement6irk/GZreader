@@ -642,6 +642,42 @@ function Memos:uploadAttachment(path, filename, memo_name, mime)
     return { name = att.name, filename = att.filename, type = att.type }
 end
 
+Memos.TRANSCRIBE_MAX = 25 * 1024 * 1024 -- (the fork's limit for a recording)
+
+--- Asks Memos to transcribe the recording at `path` (the fork's AI service:
+--- POST /api/ai:transcribe, the transcription provider its administrator set
+--- up). Returns the text it heard ("" when none); or nil, err: "missing_file",
+--- "too_big", "not_configured" (no provider set up), "no_such" (a Memos
+--- without the service), "busy" (its limit for a user), "unauthorized",
+--- "unreachable" or "http_<code>".
+Memos.TRANSCRIBE_TIMEOUTS = { 60, 300 } -- (a long recording takes the service a while)
+
+function Memos:transcribe(path, filename, mime)
+    if not self:isConnected() then return nil, "not_connected" end
+    local f = path and io.open(path, "rb")
+    if not f then return nil, "missing_file" end
+    local data = f:read("*a")
+    f:close()
+    if #data > Memos.TRANSCRIBE_MAX then return nil, "too_big" end
+    local body = { audio = { content = require("gzreader_b64").encode(data), filename = filename or "voice-note.wav", contentType = mime or "audio/wav" } }
+    data = nil -- luacheck: ignore
+    -- (the AI service is at /api/ai:…, whichever address the notes' own API answers at: asked there directly)
+    local code, answer = require("gzreader_api").rawRequest("POST", self.store.server .. "/api/ai:transcribe", {
+        headers = { ["Authorization"] = "Bearer " .. self.store.token },
+        body = body,
+        timeouts = Memos.TRANSCRIBE_TIMEOUTS,
+    })
+    if not code then return nil, "unreachable" end
+    if code == 200 then return type(answer) == "table" and type(answer.text) == "string" and answer.text or "" end
+    local message = type(answer) == "table" and type(answer.message) == "string" and answer.message:lower() or ""
+    if code == 401 or code == 403 then return nil, "unauthorized" end
+    if code == 404 or code == 405 or code == 501 then return nil, "no_such" end
+    if code == 429 then return nil, "busy" end
+    if message:find("not configured", 1, true) then return nil, "not_configured" end
+    if message:find("too large", 1, true) or code == 413 then return nil, "too_big" end
+    return nil, "http_" .. code
+end
+
 Memos.UPLOAD_CHUNK = 1024 * 1024 -- bytes a call (Memos takes up to 2 MiB)
 
 --- Replace attachment `att_name`'s file with the file at `path` (an edited

@@ -102,12 +102,14 @@ end
 
 --- The note's own icons, the same in the note editor's bar and the drawing
 --- screen's (the owner, 2026-11-19): a photo from Immich, a tag, the note's
---- space and who can see it. `o`: photos, tag, space (fns; nil: not offered),
+--- space and who can see it; and a voice note where the Kindle has a
+--- microphone (gzreader_voicenote.lua). `o`: voice, photos, tag, space (fns; nil: not offered),
 --- visibility (PRIVATE, PROTECTED, PUBLIC or SPACE), pick_visibility (fn).
 --- → { { id, icon, fn }, … } in that order.
 NoteBar.VIS_ICON = { PRIVATE = "vis-private", PROTECTED = "vis-protected", PUBLIC = "vis-public", SPACE = "vis-space" }
 function NoteBar.noteIcons(o)
     local out = {}
+    if o.voice then out[#out + 1] = { "voice", "mic", o.voice, true } end
     if o.photos then out[#out + 1] = { "photos", "photos", o.photos, true } end
     if o.tag then out[#out + 1] = { "tag", "tag", o.tag, true } end
     if o.space then out[#out + 1] = { "space", "space", o.space, true } end

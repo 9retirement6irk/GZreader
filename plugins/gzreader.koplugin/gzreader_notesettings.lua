@@ -371,6 +371,7 @@ function NoteSettings._items(plugin)
         NoteSettings.shortcutItem(icon) or false,
         NoteSettings.eraserItem(icon) or false,
         NoteSettings.handwritingItem(plugin, icon) or false,
+        NoteSettings.voiceItem(plugin, icon) or false,
         -- (last, as on every service's page: what's kept on the Kindle; a tap
         -- opens Settings → General → Storage → Notes, with the Free up space
         -- rows that were here: NoteSettings.storageItems, gzreader_storage)
@@ -434,6 +435,65 @@ function NoteSettings.eraserItem(icon, device)
         end,
     }
     return icon and icon("delete", item) or item
+end
+
+--- Voice notes (gzreader_voicenote.lua): on a Kindle that may have a
+--- microphone, or where it was looked for and not found (to look again).
+function NoteSettings.voiceItem(plugin, icon)
+    local Recorder = require("gzreader_recorder")
+    local Voice = require("gzreader_voicenote")
+    if not Voice.available(plugin) and Recorder.kept() ~= false then return nil end
+    local prefs = require("gzreader_notes").prefs(plugin)
+    local function found()
+        local kept = Recorder.kept()
+        if kept == false then return _("no microphone found") end
+        return kept and _("microphone found") or _("not tried yet")
+    end
+    local item = {
+        text_func = function() return T(_("Voice notes: %1"), found()) end,
+        help_text = _("On a Kindle with a microphone (the 2025 Kindle Scribes), the microphone in a note's top bar records a voice note while you write or draw. The recording goes with the note, and your Memos turns it into text that is added to the note."),
+        sub_item_table = {
+            {
+                text = _("Turn recordings into text"),
+                help_text = _("After a recording, your Memos transcribes it (with the transcription service its administrator set up under AI) and the text is added at the end of the note. The recording is sent to your Memos, which sends it to that service. Off: the recording is only attached."),
+                checked_func = function() return Voice.transcribes(plugin) end,
+                callback = function()
+                    prefs.voice_transcribe = not Voice.transcribes(plugin)
+                    plugin:saveSoon()
+                    Log.info("voice: turn recordings into text:", tostring(prefs.voice_transcribe))
+                end,
+            },
+            {
+                text = _("Keep the recording with the note"),
+                help_text = _("On: the recording stays attached to the note beside its text. Off: once it was turned into text, the recording is thrown away (one that couldn't be transcribed is kept)."),
+                checked_func = function() return Voice.keepsRecording(plugin) end,
+                callback = function()
+                    prefs.voice_keep = not Voice.keepsRecording(plugin)
+                    plugin:saveSoon()
+                    Log.info("voice: keep the recording:", tostring(prefs.voice_keep))
+                end,
+                separator = true,
+            },
+            {
+                text = _("Look for the microphone again"),
+                help_text = _("GZreader looks once for a way to record on this Kindle and remembers what it found. Tap to look again, for instance after a Kindle software update."),
+                keep_menu_open = true,
+                callback = function(menu)
+                    local InfoMessage = require("ui/widget/infomessage")
+                    local busy = InfoMessage:new{ text = _("Looking for the microphone…"), timeout = 0 }
+                    UIManager:show(busy)
+                    Recorder.forget()
+                    Recorder.find(function(route)
+                        UIManager:close(busy)
+                        UIManager:show(InfoMessage:new{ timeout = 6, text = route and _("Found a way to record. The microphone is in a note's top bar.")
+                            or _("No way to record was found on this Kindle. If it has a microphone, send a debug report from Settings → Privacy and diagnostics.") })
+                        if menu and menu.updateItems then menu:updateItems() end
+                    end)
+                end,
+            },
+        },
+    }
+    return icon and icon("audio", item) or item
 end
 
 --- Handwriting to text (gzreader_handwriting.lua): read on the Kindle, or by
