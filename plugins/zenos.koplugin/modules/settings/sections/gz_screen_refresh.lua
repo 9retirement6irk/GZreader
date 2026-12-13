@@ -50,7 +50,7 @@ function M.build(ctx)
         and DarkText.available() == true and DarkText.menuItem()
     if dark then items[#items + 1] = IconItem.decorate(dark, icons.display) end
 
-    -- Colour Kindles: which refreshes use the waveform that shows colour (frontend/device/kindle/gzcolourrefresh.lua)
+    -- Colour Kindles: how refreshes are sent so that colour shows (frontend/device/kindle/gzcolourrefresh.lua)
     local ok_cr, ColourRefresh = pcall(require, "device/kindle/gzcolourrefresh")
     local okd, Device = pcall(require, "device")
     if ok_cr and type(ColourRefresh) == "table" and okd and type(Device) == "table" and type(Device.screen) == "table"
@@ -67,12 +67,12 @@ function M.build(ctx)
         end
         items[#items + 1] = IconItem.decorate({
             text = _("Colour refresh"),
-            help_text = _("This Kindle's usual page-turn refresh shows greys only. Choose which parts of GZreader use the refresh that shows colour."),
+            help_text = _("How this Kindle's screen is refreshed so that pictures, covers, wallpapers and the sleep screen show their colours."),
             sub_item_table = {
-                choice("all", _("Everything"), _("Book pages, Home and its wallpaper and the sleep screen show their colours. Page turns in text books are a little less crisp.")),
-                choice("pictures", _("Pictures only"), _("Pages that are largely pictures and colour highlights show their colours; pages of text keep the usual page turn.")),
-                choice("plain", _("Everything, without dithering"), _("As Everything, without the screen's own 16-grey dithering. Try this if colours look washed out or banded.")),
-                choice("off", _("Off"), _("The usual refreshes: greys, except under menus.")),
+                choice("colour", _("Pictures and highlights"), _("Pages with pictures, colour highlights, covers, wallpapers and the sleep screen are refreshed for colour; pages of text keep the usual page turn.")),
+                choice("every", _("Every page"), _("Every page is refreshed for colour, pages of text too. Try this if something that should be in colour stays grey.")),
+                choice("nodither", _("Usual refreshes, colour kept"), _("The usual refreshes, without the screen's own grey dithering (which removes colour). Colours can look paler.")),
+                choice("off", _("Off"), _("The usual refreshes: pictures in greys, except under menus.")),
             },
         }, icons.display)
     end
