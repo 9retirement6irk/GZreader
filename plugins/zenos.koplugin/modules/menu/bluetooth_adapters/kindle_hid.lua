@@ -4,6 +4,11 @@ local lfs = require("libs/libkoreader-lfs")
 local logger = require("common/zen_logger").new("bluetooth_kindle_hid")
 
 local M = {}
+-- GZreader: nothing here may change the Kindle's root filesystem. Newer Kindles check it (dm-verity):
+-- a changed system file can keep the Kindle from starting. ZenOS's remotes and controllers setup
+-- needs such changes (a udev rule, a script in /usr/local/bin, dmcc.sh), so in GZreader it isn't
+-- offered (isSupported is false), with_root refuses, and no other program's uninstaller is run.
+M.GZ_ROOT_READ_ONLY = true
 local CLI = "/usr/bin/ace_bt_cli"
 local SNOOP = "/mnt/us/bt_snoop_log" -- BtSnoopFileName in bt_stack.conf
 local BT_CONFIG = "/var/local/zbluetooth/bt_config.conf"
@@ -97,6 +102,10 @@ end
 
 -- Runs change() with root writable, undo() if it fails; root goes back read-only either way.
 local function with_root(what, change, undo)
+    if M.GZ_ROOT_READ_ONLY then -- GZreader: the root filesystem is never remounted or written
+        logger.warn(what, "left alone: GZreader doesn't change the Kindle's system files")
+        return false
+    end
     if not run("mntroot rw") then
         logger.warn(what, "could not remount root read-write")
         return false
@@ -113,6 +122,7 @@ end
 
 -- ACE stack + uhid only: the system changes white-screen older (BSA) Kindles.
 function M.isSupported()
+    if M.GZ_ROOT_READ_ONLY then return false end -- GZreader: the setup can't be done without root changes
     return exists(CLI) and exists("/dev/uhid")
 end
 
@@ -199,6 +209,7 @@ function M.passthrough() return M.isSupported() and M.passthroughInstalled() end
 -- record goes too. It deletes our dev_is_keyboard.sh as well: a finished setup is redone.
 -- Its exit status says nothing, so the traces decide. The stock stack is back after a restart.
 function M.removePassthrough()
+    if M.GZ_ROOT_READ_ONLY then return false end -- GZreader: its uninstaller changes system files too
     local set_up = M.isSetUp()
     if exists(KPM) and exists(KPM_PACKAGE) then run(KPM .. " -y uninstall kindle-hid-passthrough </dev/null") end
     local uninstaller = PASSTHROUGH .. "/scripts/install.sh"

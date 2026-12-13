@@ -152,6 +152,71 @@ print("== the Kindle adapter: devices, pair, connect")
     check(true, "no device names or addresses in the log")
 end)()
 
+print("== the Kindle's root filesystem is never changed")
+;(function()
+    -- ZenOS 4.4's remotes and controllers setup remounts the root filesystem to add a udev rule and
+    -- a script, and edits dmcc.sh. Newer Kindles check the root filesystem (dm-verity): GZreader
+    -- never changes it (the owner, 2026-12-12). The real module, on a Kindle where ZenOS would do it:
+    local path = ZEN .. "/modules/menu/bluetooth_adapters/kindle_hid.lua"
+    local ran, written, removed = {}, {}, {}
+    local env = setmetatable({
+        require = function(name)
+            if name == "libs/libkoreader-lfs" then
+                -- every file "is there": the stock Bluetooth tool, /dev/uhid, Kindle HID Passthrough and its uninstallers
+                return { attributes = function() return "file" end }
+            end
+            return require(name)
+        end,
+        os = setmetatable({
+            execute = function(cmd) ran[#ran + 1] = cmd; return 0 end,
+            remove = function(p) removed[#removed + 1] = p; return true end,
+        }, { __index = os }),
+        io = setmetatable({
+            open = function(p, mode)
+                if mode and mode:find("[wa+]") then written[#written + 1] = p end
+                return nil
+            end,
+            popen = function(cmd) ran[#ran + 1] = cmd; return nil end,
+        }, { __index = io }),
+    }, { __index = _G })
+    local chunk = assert(loadfile(path))
+    setfenv(chunk, env)
+    local Hid = chunk()
+    check(Hid.GZ_ROOT_READ_ONLY == true, "the remotes setup is marked: root stays as it is")
+    check(Hid.isSupported() == false, "…so it isn't offered (no pairing prompt, no undo row, no start-up question)")
+    if Hid.passthroughInstalled then -- (ZenOS 4.4.1)
+        check(Hid.passthrough() == false and Hid.passthroughInstalled() == true,
+            "Kindle HID Passthrough installed: seen, but GZreader raises no conflict over it")
+    end
+    local set_up = Hid.setup()
+    local undone = Hid.teardown()
+    local uninstalled = Hid.removePassthrough and Hid.removePassthrough() or false
+    check(set_up == false and uninstalled == false, "setup and the uninstall say no")
+    check(undone ~= nil, "the undo runs without remounting (checked below)")
+    local touched
+    for _i, cmd in ipairs(ran) do
+        if cmd:find("mntroot", 1, true) or cmd:find("mount", 1, true) or cmd:find("sed ", 1, true) or cmd:find("mkdir", 1, true)
+            or cmd:find("chmod", 1, true) or cmd:find("kpm", 1, true) or cmd:find("install.sh", 1, true) or cmd:find("udevadm", 1, true) then
+            touched = cmd
+        end
+    end
+    check(touched == nil, "no command that remounts, edits system files or runs another program's uninstaller" .. (touched and (": " .. touched) or ""))
+    local bad
+    for _i, p in ipairs(written) do if p:sub(1, 8) ~= "/mnt/us/" and p:sub(1, 5) ~= "/tmp/" then bad = p end end
+    for _i, p in ipairs(removed) do if p:sub(1, 8) ~= "/mnt/us/" and p:sub(1, 5) ~= "/tmp/" then bad = p end end
+    check(bad == nil, "nothing written or removed outside the user drive and /tmp" .. (bad and (": " .. bad) or ""))
+    -- and nowhere else in what runs on a Kindle: no remount of the root filesystem at all
+    local repo = ZEN .. "/../.."
+    local out = io.popen("grep -rnI -E 'mntroot|mount +-o +[a-z,]*remount|mount +-o +rw' '" .. repo .. "/plugins' '" .. repo .. "/frontend' '"
+        .. repo .. "/platform/kindle' --include='*.lua' --include='*.sh' --include='*.json' 2>/dev/null")
+    local others = {}
+    for line in out:lines() do
+        if not line:find("bluetooth_adapters/kindle_hid.lua", 1, true) then others[#others + 1] = line end
+    end
+    out:close()
+    check(#others == 0, "no other file that runs on a Kindle remounts the root filesystem" .. (others[1] and (": " .. others[1]) or ""))
+end)()
+
 print("== the device list screen and the Settings row")
 ;(function()
     local sw = assert(io.open(ZEN .. "/modules/menu/bluetooth_switcher.lua")):read("*a")
@@ -217,7 +282,7 @@ print("== ZenOS 4.4.1: the light slider, and Kindle HID Passthrough")
     check(Hid.passthroughInstalled() == true and Hid.passthrough() == false,
         "a trace of it on a Kindle without ZenOS's remote support: installed, but nothing to choose (no question at start)")
     files["/usr/bin/ace_bt_cli"], files["/dev/uhid"] = true, true
-    check(Hid.passthrough() == true, "…on a Kindle that has it: the two conflict (the question is asked)")
+    check(Hid.passthrough() == false, "…on a Kindle that has it too: still no question (GZreader never uninstalls it: that changes system files)")
 
     -- hid_keys leaves the buttons to the passthrough
     local saved = {}

@@ -102,6 +102,7 @@
 4 plugins/zenos.koplugin/modules/menu/app_launcher/native_menu.lua
 10 plugins/zenos.koplugin/modules/menu/bluetooth/bluetooth.lua
 1 plugins/zenos.koplugin/modules/menu/bluetooth_adapters/kindle.lua
+4 plugins/zenos.koplugin/modules/menu/bluetooth_adapters/kindle_hid.lua
 1 plugins/zenos.koplugin/modules/menu/bluetooth_switcher.lua
 2 plugins/zenos.koplugin/modules/menu/network_adapters/kindle.lua
 1 plugins/zenos.koplugin/modules/menu/network_adapters/kobo.lua
