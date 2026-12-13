@@ -20,14 +20,14 @@ Device names and addresses are never written to the log.
 
 ## Playing on your house's speakers (Music Assistant and ToothSpin)
 
-With [Music Assistant](https://music-assistant.io) and [ToothSpin](https://github.com/eknoes/toothspin) (a Bluetooth receiver for it) in your house, a Kindle that plays over Bluetooth can play on any of Music Assistant's speakers.
+With [Music Assistant](https://music-assistant.io) and [ToothSpin](https://github.com/eknoes/toothspin) (a Bluetooth receiver for it) in your house, a Kindle that plays over Bluetooth can play on any of Music Assistant's speakers. Music Assistant is used only for that here: it isn't where the Music tab's music comes from (that's Plex), and the House tab's switches come from Home Assistant. That's why it sits under House, as a sign-in of its own beside Home Assistant's.
 
 1. **Pair the Kindle with ToothSpin** as you would with headphones (Settings → Audio → Bluetooth). ToothSpin then gives the Kindle an input in Music Assistant, named after the Kindle and ending "(Bluetooth)".
-2. **Connect GZreader to Music Assistant:** Settings → Accounts and services → Music → **Speakers (Music Assistant)** → Connect by typing, or on the phone setup page's **Music** tab, under Speakers (Music Assistant). It asks for Music Assistant's address (for example `homeassistant.local:8095`) and a long-lived token (in Music Assistant: Settings → your profile → Long-lived access tokens). The token is long: the [device hub](Device-Hub) can send it to the Kindle instead (a person's page → Music → Speakers (Music Assistant)).
+2. **Connect GZreader to Music Assistant:** Settings → Accounts and services → House → **Speakers (Music Assistant)** → Connect by typing, or on the phone setup page's **House** tab, under Speakers (Music Assistant). It asks for Music Assistant's address (for example `homeassistant.local:8095`) and a long-lived token (in Music Assistant: Settings → your profile → Long-lived access tokens). The token is long: the [device hub](Device-Hub) can send it to the Kindle instead (a person's page → House → Speakers (Music Assistant)).
 3. **Play something** (music, an audiobook, read aloud or a narrated book) with the Kindle's Bluetooth connected to ToothSpin. The quick panel now has an **Output** tile.
 4. **Tap Output** and choose a speaker. Music Assistant plays the Kindle's sound there; the tile then says where ("Output: Bedroom"). Choosing another speaker moves it; **Stop on the speakers** ends it.
 
-The first time, if Music Assistant has several Bluetooth inputs and GZreader can't tell which is this Kindle (one with "Kindle" in its name is taken), it asks. Change it later in the same box (**This Kindle is: …**) or in Settings → Music → Speakers (Music Assistant).
+The first time, if Music Assistant has several Bluetooth inputs and GZreader can't tell which is this Kindle (one with "Kindle" in its name is taken), it asks. Change it later in the same box (**This Kindle is: …**) or in Settings → House → Speakers (Music Assistant).
 
 Good to know:
 

@@ -1588,15 +1588,17 @@ end
 
 --- Settings → Accounts and services → Music, on the Kindles with audio.
 function Grimmory:plexSettingsItems()
-    local items = require("gzreader_hub").markManaged(self, "music", require("gzreader_musictab").settingsItems(self))
-    -- Music Assistant's speakers for what this Kindle plays over Bluetooth (gzreader_musicassistant.lua)
-    if require("gzreader_touch").btAudio() then
-        local MA = require("gzreader_musicassistant")
-        items[#items + 1] = { text = _("Speakers (Music Assistant)"),
-            mandatory_func = function() return MA.client(self):isConnected() and _("Connected") or _("Not connected") end,
-            sub_item_table_func = function() return MA.settingsItems(self) end }
-    end
-    return items
+    return require("gzreader_hub").markManaged(self, "music", require("gzreader_musictab").settingsItems(self))
+end
+
+--- Settings → Accounts and services → House: Music Assistant's speakers, for what this Kindle plays over Bluetooth
+--- (gzreader_musicassistant.lua). Under House, not Music: it doesn't bring music, it sends this Kindle's sound to a speaker.
+function Grimmory:speakersItem()
+    local MA = require("gzreader_musicassistant")
+    return { text = _("Speakers (Music Assistant)"),
+        help_text = _("Music Assistant isn't a music library here: with it, what this Kindle plays over Bluetooth (music, an audiobook, read aloud) can go to one of Music Assistant's speakers, from the quick panel's Output tile. It needs ToothSpin, with this Kindle's Bluetooth connected to it."),
+        mandatory_func = function() return MA.client(self):isConnected() and _("Connected") or _("Not connected") end,
+        sub_item_table_func = function() return MA.settingsItems(self) end }
 end
 
 --- Settings → General → Transfer or reset → Copy to or from another GZreader.
@@ -1766,7 +1768,13 @@ end
 
 --- Settings → Accounts and services → House (the House tab).
 function Grimmory:houseSettingsItems()
-    return require("gzreader_hub").markManaged(self, "house", require("gzreader_house").settingsItems(self))
+    local items = require("gzreader_hub").markManaged(self, "house", require("gzreader_house").settingsItems(self))
+    -- (and Music Assistant's speakers, on the Kindles whose sound goes out over Bluetooth)
+    if require("gzreader_touch").btAudio() then
+        if items[#items] then items[#items].separator = true end
+        items[#items + 1] = self:speakersItem()
+    end
+    return items
 end
 
 --- Settings → Accounts and services → Recipes (the Recipes tab).

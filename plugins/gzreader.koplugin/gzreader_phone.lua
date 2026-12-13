@@ -194,7 +194,7 @@ local function state(S, flash)
         st.plex = { connected = ps.token ~= nil and ps.server ~= nil, username = ps.username, server = (ps.server or {}).name,
             servers = servers, error = sec == "music" and flash.error or nil }
         -- Music Assistant's speakers, on Kindles whose sound goes out over Bluetooth (gzreader_musicassistant.lua):
-        -- a part of the Music tab. The token is never sent back to the page.
+        -- a part of the House tab. The token is never sent back to the page.
         if require("gzreader_touch").btAudio() then
             local mas = type(store.musicassistant) == "table" and store.musicassistant or {}
             st.speakers = { connected = mas.server ~= nil and mas.token ~= nil, host = host(mas.server), input = mas.input_name,
@@ -920,17 +920,17 @@ function Phone.open(plugin, opts)
         local ok, err = MA.connect(plugin, form.server or "", form.token or "")
         if not ok then
             if failedLogin() then return 200, "text/html", PairPage.gone() end
-            return back({ section = "speakers", error = err, form = { server = form.server } }, "music")
+            return back({ section = "speakers", error = err, form = { server = form.server } }, "house")
         end
         S.changes.speakers = true
         toast(_("Speakers: connected to Music Assistant."))
-        return back({ ok = true, text = _("Connected to Music Assistant. While this Kindle plays over Bluetooth, its quick panel has Output."), section = "speakers" }, "music")
+        return back({ ok = true, text = _("Connected to Music Assistant. While this Kindle plays over Bluetooth, its quick panel has Output."), section = "speakers" }, "house")
     end
     routes["/speakers/disconnect"] = function()
         require("gzreader_musicassistant").disconnect(plugin)
         S.changes.speakers = true
         toast(_("Speakers: disconnected from Music Assistant."))
-        return back({ ok = true, text = _("Disconnected from Music Assistant."), section = "speakers" }, "music")
+        return back({ ok = true, text = _("Disconnected from Music Assistant."), section = "speakers" }, "house")
     end
     -- Mealie (gzreader_mealie.lua): single sign-on through the same hand-off
     -- as Grimmory's. Mealie's sign-on for apps gives what the browser needs;

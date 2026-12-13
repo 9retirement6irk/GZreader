@@ -1160,6 +1160,12 @@ class Vault(HubCase):
             self.assertNotIn(absent, text)
         self.assertIn('data-panel="%d:paper"' % self.hub.db.user_by_name("sam")["id"], text)
 
+    def test_music_assistant_is_under_house(self):
+        from gzhub import pages
+        cats = {cat: services for cat, _name, services, _what in pages.CATEGORIES}
+        self.assertEqual(cats["house"], ("homeassistant", "musicassistant"))
+        self.assertEqual(cats["music"], ("plex",))
+
     def test_start_keys_items(self):
         status, state = self.call("/credentials/data")
         self.assertEqual((status, state["vault"]), (200, None))

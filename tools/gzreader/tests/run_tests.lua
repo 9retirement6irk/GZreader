@@ -1613,8 +1613,10 @@ print("Music Assistant (gzreader_musicassistant.lua): the sign-in, this Kindle's
     local masrc = io.open(PLUGIN .. "/gzreader_musicassistant.lua"):read("*a")
     check(select(2, psrc:gsub("list%[#list %+ 1%] = Panel%.outputTile%(plugin", "")) == 2 and select(2, psrc:gsub('{ id = "output", label = _%("Output"%)', "")) == 2
         and msrc:find('sub_item_table_func = function() return MA.settingsItems(self) end', 1, true)
+        and (msrc:match("function Grimmory:plexSettingsItems%(%)(.-)\nend\n") or ""):find("musicassistant", 1, true) == nil
+        and (msrc:match('markManaged%(self, "house".-\nend\n') or ""):find("self:speakersItem()", 1, true) ~= nil
         and not masrc:find("Log%.[a-z]+%([^\n]*token") and not masrc:find("Log%.[a-z]+%([^\n]*st%.server"),
-        "Output is among the quick panel's tiles at Home and in a book; Settings → Music has Speakers (Music Assistant); the token is never logged")
+        "Output is among the quick panel's tiles at Home and in a book; Settings → House (not Music) has Speakers (Music Assistant); the token is never logged")
 end)()
 
 print("House tab (Home Assistant): connecting, rooms, switching, Settings, the phone page")
@@ -2159,15 +2161,15 @@ print("House tab (Home Assistant): connecting, rooms, switching, Settings, the p
     c, b = post("/house/disconnect", {})
     check(c == 200 and not plugin.store.homeassistant.token and plugin.store.homeassistant.ask == false and not HA.loadCache(),
         "phone page: House: disconnected (address, token and the kept list gone)")
-    -- Music Assistant's speakers: a part of the Music tab, on Kindles whose sound goes out over Bluetooth
+    -- Music Assistant's speakers: a part of the House tab (under Home Assistant), on Kindles whose sound goes out over Bluetooth
     do
         local TouchM, ApiM = require("gzreader_touch"), require("gzreader_api")
         local k_player, k_bt, k_raw = TouchM.player, TouchM.btAudio, ApiM.rawRequest
         TouchM.player = function() return true end
         TouchM.btAudio = function() return false end
         c, b = phone("'" .. P .. "'")
-        check(c == 200 and b:find('<section id="music" class="tab">', 1, true) and not b:find("Speakers (Music Assistant)", 1, true)
-            and not b:find('/speakers"', 1, true), "phone page: Music without Bluetooth sound: no Music Assistant part")
+        check(c == 200 and b:find('<section id="house" class="tab">', 1, true) and not b:find("Speakers (Music Assistant)", 1, true)
+            and not b:find('/speakers"', 1, true), "phone page: House without Bluetooth sound: no Music Assistant part")
         TouchM.btAudio = function() return true end
         ApiM.rawRequest = function(method, url, opts)
             if method == "GET" and url:match("/info$") then return 200, { server_version = "2.11.0", server_id = "abc" } end
@@ -2176,8 +2178,16 @@ print("House tab (Home Assistant): connecting, rooms, switching, Settings, the p
         end
         plugin.store.musicassistant = nil
         c, b = phone("'" .. P .. "'")
-        check(c == 200 and b:find('id="speakers"', 1, true) and b:find("Speakers (Music Assistant)", 1, true) and b:find('/speakers"', 1, true)
-            and b:find('name="token" type="password"', 1, true), "phone page: Music has Speakers (Music Assistant): an address and a token box")
+        local house_at = b:find('<section id="house" class="tab">', 1, true)
+        local house_end = house_at and b:find("</section>", house_at, true)
+        local sp_at = b:find('id="speakers"', 1, true)
+        local music_at = b:find('<section id="music" class="tab">', 1, true)
+        local music_end = music_at and b:find("</section>", music_at, true)
+        check(c == 200 and sp_at and house_at and house_at < sp_at and sp_at < house_end
+            and not (music_at and sp_at > music_at and sp_at < music_end)
+            and b:find("the House tab doesn't use it", 1, true)
+            and b:find('/speakers"', 1, true) and b:find('name="token" type="password"', 1, true),
+            "phone page: House has Speakers (Music Assistant), under Home Assistant and not under Music: what it's for, an address and a token box")
         c, b = post("/speakers", { "server=mass.local", "token=nope" })
         check(c == 200 and b:find("token", 1, true) and b:find('class="err"', 1, true) and b:find('value="mass.local"', 1, true)
             and not b:find("nope", 1, true) and plugin.store.musicassistant == nil,

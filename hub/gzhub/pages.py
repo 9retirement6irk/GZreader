@@ -155,6 +155,7 @@ nav.side a.on { margin-right: 0; background: var(--paper) !important; color: var
 .panel .card { background: var(--card); border-radius: 3px; }
 .panel .locked { background: transparent; border: 2px dashed var(--edge); }
 .tools { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 12px 0; }
+.kind { margin: 14px 0 0; padding: 12px 0 0; border-top: 1px dashed var(--edge); } .kind:first-of-type { border-top: 0; padding-top: 0; } .kind h4 { margin: 0 0 4px; font-size: 16px; }
 .tools form { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; align-items: center; }
 .device h3 { display: flex; align-items: center; gap: 10px; margin: 0; font-family: var(--hand); font-weight: 400; font-size: 22px; }
 .device .facts { color: var(--soft); font-size: 14px; margin-top: 4px; }
@@ -261,9 +262,9 @@ CATEGORIES = [
     ("notes", "Notes", ("memos",), "Memos, for the Notes tab."),
     ("photos", "Photos", ("immich",), "Immich, for sleep-screen pictures."),
     ("recipes", "Recipes", ("mealie",), "Mealie, for the Recipes tab."),
-    ("house", "House", ("homeassistant",), "Home Assistant, for the House tab."),
+    ("house", "House", ("homeassistant", "musicassistant"), "Home Assistant, for the House tab; Music Assistant, so a Bluetooth Kindle can play on the house's speakers."),
     ("calendar", "Calendar", ("caldav", "calendar_links"), "Calendar links and a CalDAV account."),
-    ("music", "Music", ("plex", "musicassistant"), "Plex, for the Music tab; Music Assistant, to play a Kindle on your speakers."),
+    ("music", "Music", ("plex",), "Plex, for the Music tab."),
     ("ai", "AI", ("ai_claude", "ai_openai"), "Claude, or a service that speaks OpenAI's API."),
 ]
 TONES = [("#cfe0ff", "#1d4fa8"), ("#ffe1bf", "#8a4b00"), ("#d9f2e4", "#145c3c"), ("#f7d6e6", "#8a1f52"), ("#e6defd", "#4b2fa3"),
