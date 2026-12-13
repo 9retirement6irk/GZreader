@@ -33,7 +33,10 @@ local Lib = {
         { "device", _("On this Kindle") },
         { "server", _("Not on this Kindle") },
     },
-    VIEWS = { { "mosaic_image", _("Covers") }, { "list_image_meta", _("List") } },
+    -- (the list first: what the Library opens as until Covers is chosen)
+    VIEWS = { { "list_image_meta", _("List") }, { "mosaic_image", _("Covers") } },
+    LETTERS = { "#", "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N", "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z" },
+    STRIP = 30, -- the A–Z strip's width (before scaling)
     EXT = { epub = true, pdf = true, mobi = true, azw3 = true, azw = true, fb2 = true, cbz = true, cbr = true, txt = true, djvu = true, kepub = true },
     MAX_FILES = 2000, -- other files looked at in the books folder
     ROWS = 3,
@@ -204,6 +207,151 @@ function Lib.pageToGet(items, page, per, here)
         if type(b) == "table" and b.id and not b.gz_path and not here(b) then out[#out + 1] = b end
     end
     return out
+end
+
+---------------------------------------------------------------- the list that scrolls, and A–Z
+
+--- The letter a name is filed under (pure): its first letter or digit, "#" for anything but A–Z.
+function Lib.letterOf(name)
+    name = tostring(name or "")
+    -- (spaces, punctuation and curly quotes before it don't count)
+    local before
+    repeat
+        before = #name
+        name = name:gsub("^[%s%p]+", ""):gsub("^\226\128[\128-\191]", "")
+    until #name == before
+    local c = name:sub(1, 1):upper()
+    return c:match("^[A-Z]$") and c or "#"
+end
+
+local function rank(letter)
+    if letter == "#" then return 0 end
+    return letter:byte() - 64
+end
+
+--- Where to go for a letter in a list in name order (pure): the index of the first book filed at
+--- or after it (`reverse`: at or before it, the list running Z to A); with none, the last book.
+--- nil for a list with no books. `items`: the menu's rows (a book's has `book`).
+function Lib.letterIndex(items, letter, reverse)
+    local want, last = rank(letter), nil
+    for i, it in ipairs(items or {}) do
+        if type(it) == "table" and type(it.book) == "table" then
+            local r = rank(Lib.letterOf(it.gz_title or it.book.title or it.text))
+            if (not reverse and r >= want) or (reverse and r <= want) then return i end
+            last = i
+        end
+    end
+    return last
+end
+
+--- The first row to show after scrolling `rows` (down the list when positive), kept inside a list
+--- of `n` rows of which `per` fit (pure).
+function Lib.scrollTop(top, rows, n, per)
+    return math.max(1, math.min(math.max(1, n - per + 1), (top or 1) + rows))
+end
+
+--- How many rows a swipe of `distance` pixels moves a list of rows `row_h` high (pure): at least one.
+function Lib.rowsOf(distance, row_h)
+    return math.max(1, math.floor((tonumber(distance) or 0) / math.max(1, row_h) + 0.5))
+end
+
+--- The first and last letters of a server page's books (pure): of the names in `content`.
+function Lib.pageLetters(content)
+    local first, last
+    for _i, b in ipairs(type(content) == "table" and content or {}) do
+        if type(b) == "table" and b.title then
+            local l = Lib.letterOf(b.title)
+            first = first or l
+            last = l
+        end
+    end
+    return first, last
+end
+
+--- The server's page that holds the first book filed at or after `letter`, found by halving:
+--- ask(page, function(first, last) end) answers a page's first and last letters (nil, nil when it
+--- can't be read); done(page or nil, how many pages were asked). The list is in name order
+--- (`reverse`: Z to A). At most a handful of pages are asked for (log2 of the library's).
+function Lib.findLetterPage(ask, pages, letter, reverse, done)
+    local want = rank(letter)
+    local lo, hi, asked = 0, math.max(0, (tonumber(pages) or 1) - 1), 0
+    local function before(l) -- is everything up to a page's last book still short of the letter?
+        local r = rank(l)
+        if reverse then return r > want end
+        return r < want
+    end
+    local function step()
+        if lo >= hi then return done(lo, asked) end
+        local mid = math.floor((lo + hi) / 2)
+        asked = asked + 1
+        ask(mid, function(_first, last)
+            if not last then return done(nil, asked) end
+            if before(last) then lo = mid + 1 else hi = mid end
+            step()
+        end)
+    end
+    step()
+end
+
+--- Is the A–Z strip shown? In the list, in name order (the only order letters mean anything in).
+function Lib.hasLetters()
+    local ok, id = pcall(function() return select(3, require("gzreader_browser").sortParams()) end)
+    return Lib.view() == "list_image_meta" and ok and id == "title"
+end
+
+--- A letter of the strip chosen: the list goes to the first book filed there. What's on this Kindle
+--- is all in the list; the server's list is looked through by halves (a few requests), then shown
+--- from the page that holds it.
+function Lib.jump(browser, letter)
+    local m = browser.menu
+    local items = m and m.item_table
+    if type(items) ~= "table" or not items.gz_library then return end
+    local reverse = gs():isTrue("gzreader_grimmory_sort_reverse")
+    local st = items.gz_paged
+    local function show(list)
+        local at = Lib.letterIndex(list, letter, reverse)
+        if not at then return end
+        m._gz_top = at
+        m.page = math.floor((at - 1) / (m.perpage or 6)) + 1
+        m:updateItems(1, true)
+    end
+    if type(st) ~= "table" or (tonumber(st.total) or 1) <= 1 then return show(items) end
+    local Log = require("gzreader_log")
+    local InfoMessage = require("ui/widget/infomessage")
+    local msg = InfoMessage:new{ text = T(_("Looking for %1…"), letter) }
+    UIManager:show(msg)
+    local Async = require("gzreader_async")
+    local kept = {} -- (a page asked for is kept: the one it ends on is shown without asking again)
+    Lib.findLetterPage(function(page, answer)
+        Async.run(browser.api, function() return st.spec.fetch(page) end, function(data)
+            if type(data) ~= "table" then return answer(nil, nil) end
+            kept[page] = data
+            answer(Lib.pageLetters(data.content))
+        end, "library letter")
+    end, st.total, letter, reverse, function(page, asked)
+        local function finish(data)
+            UIManager:close(msg)
+            if browser.closed or browser.menu ~= m or m.item_table ~= items then return end
+            if type(data) ~= "table" then return browser.plugin:showError(_("Couldn't look that letter up. Is Wi-Fi on?")) end
+            local list = {}
+            for _i, entry in ipairs(type(data.content) == "table" and data.content or {}) do
+                local item = type(entry) == "table" and st.spec.to_item(entry) or nil
+                if item then list[#list + 1] = item end
+            end
+            st.pages, st.first, st.last = { [page] = list }, page, page
+            st.next_of = { [page] = data.hasNext == true }
+            st.total = tonumber(data.totalPages) or st.total
+            local fresh = browser:pagedItems(st)
+            Log.info("library: jumped to a letter, server page", page + 1, "of", st.total, "after asking for", asked)
+            m._gz_top = nil
+            browser:replace(st.spec.title, fresh)
+            items = fresh
+            show(fresh)
+        end
+        if not page then return finish(nil) end
+        if kept[page] then return finish(kept[page]) end
+        Async.run(browser.api, function() return st.spec.fetch(page) end, finish, "library letter")
+    end)
 end
 
 ---------------------------------------------------------------- the page

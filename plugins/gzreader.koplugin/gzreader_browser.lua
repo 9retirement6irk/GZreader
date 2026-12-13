@@ -974,6 +974,7 @@ function Browser:pagedItems(st)
     end
     items.gz_reopen = spec.reopen -- (a new sort order: opened again with it)
     items.gz_library = spec.library
+    items.gz_paged = st -- (the Library's A–Z strip goes to another page of it: gzreader_library.lua)
     return items
 end
 

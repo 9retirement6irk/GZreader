@@ -16461,9 +16461,75 @@ print("Calendar tab")
         G_reader_settings:saveSetting(Lib.FILTER, "device"); G_reader_settings:saveSetting(Lib.VIEW, "list_image_meta")
         local f1, v1 = Lib.filter(), Lib.view()
         G_reader_settings:saveSetting(Lib.FILTER, "nonsense"); G_reader_settings:saveSetting(Lib.VIEW, 7)
-        check(f0 == "all" and v0 == "mosaic_image" and f1 == "device" and v1 == "list_image_meta" and Lib.filter() == "all" and Lib.view() == "mosaic_image"
+        G_reader_settings:saveSetting(Lib.VIEW, "mosaic_image")
+        local v2 = Lib.view()
+        G_reader_settings:saveSetting(Lib.VIEW, 7)
+        check(f0 == "all" and v0 == "list_image_meta" and f1 == "device" and v1 == "list_image_meta" and v2 == "mosaic_image" and Lib.filter() == "all" and Lib.view() == "list_image_meta"
             and Lib.filterLabel("server") == "Not on this Kindle" and Lib.viewLabel("list_image_meta") == "List" and Lib.summary("Title", "device") == "Title \u{00B7} On this Kindle",
-            "it opens on all books as covers; the choices are kept; a setting it doesn't know is the first choice")
+            "it opens on all books as a list (the owner, 2026-12-13; it was covers); the choices are kept; a setting it doesn't know is the first choice")
+        -- the list scrolls by rows, and an A–Z strip jumps (the owner, 2026-12-13)
+        ;(function()
+            check(Lib.letterOf("Emma") == "E" and Lib.letterOf("emma") == "E" and Lib.letterOf("  “Quoted”") == "Q" and Lib.letterOf("1984") == "#"
+                and Lib.letterOf("Émile") == "#" and Lib.letterOf("") == "#" and Lib.letterOf(nil) == "#" and #Lib.LETTERS == 27 and Lib.LETTERS[1] == "#",
+                "the letter a name is filed under: its first letter; digits and anything else under #")
+            local function bk(t) return { text = t, book = { title = t } } end
+            local list = { { text = "Earlier books…", gz_action = "earlier" }, bk("1984"), bk("Atonement"), bk("Beloved"), bk("Dune"), bk("Emma"), bk("Emma (2)"),
+                bk("Ulysses"), { text = "Load more…", gz_action = "more" } }
+            check(Lib.letterIndex(list, "#") == 2 and Lib.letterIndex(list, "A") == 3 and Lib.letterIndex(list, "E") == 6 and Lib.letterIndex(list, "C") == 5
+                and Lib.letterIndex(list, "Z") == 8 and Lib.letterIndex({}, "A") == nil and Lib.letterIndex({ { text = "x" } }, "A") == nil,
+                "a letter: the first book filed there; none there: the next after; past the end: the last book; rows that aren't books don't count")
+            local back = { bk("Ulysses"), bk("Emma"), bk("Dune"), bk("Atonement"), bk("1984") }
+            check(Lib.letterIndex(back, "E", true) == 2 and Lib.letterIndex(back, "Z", true) == 1 and Lib.letterIndex(back, "F", true) == 2
+                and Lib.letterIndex(back, "#", true) == 5 and Lib.letterIndex(back, "B", true) == 4, "…in reverse order too")
+            check(Lib.scrollTop(1, 3, 20, 6) == 4 and Lib.scrollTop(4, -10, 20, 6) == 1 and Lib.scrollTop(10, 50, 20, 6) == 15 and Lib.scrollTop(1, 5, 4, 6) == 1
+                and Lib.scrollTop(nil, 0, 20, 6) == 1, "scrolling by rows stays inside the list (the last rows fill the screen)")
+            check(Lib.rowsOf(10, 100) == 1 and Lib.rowsOf(260, 100) == 3 and Lib.rowsOf(nil, 100) == 1 and Lib.rowsOf(149, 100) == 1 and Lib.rowsOf(150, 100) == 2,
+                "a swipe moves as many rows as the finger went, one at least")
+            local fl_, ll_ = Lib.pageLetters({ { title = "Dune" }, { title = "Emma" }, { nothing = true }, { title = "Fingersmith" } })
+            check(fl_ == "D" and ll_ == "F" and Lib.pageLetters({}) == nil and Lib.pageLetters(nil) == nil, "a server pg_'s first and last letters")
+            -- the server's pages looked through by halves: 40 pages, 26 letters spread over them
+            local function serverLetter(pg_) return Lib.LETTERS[math.min(27, math.floor(pg_ * 27 / 40) + 1)] end
+            local asked_pages = {}
+            local function ask(pg_, answer) asked_pages[#asked_pages + 1] = pg_; answer(serverLetter(pg_), serverLetter(pg_)) end
+            local found, n_asked
+            Lib.findLetterPage(ask, 40, "M", false, function(pg_, cnt) found, n_asked = pg_, cnt end)
+            local first_m
+            for pg = 0, 39 do if not first_m and serverLetter(pg) == "M" then first_m = pg end end
+            check(found == first_m and n_asked <= 6 and #asked_pages == n_asked, "a letter's pg_ among 40: found in at most 6 requests (" .. tostring(n_asked) .. ")")
+            Lib.findLetterPage(ask, 40, "#", false, function(pg_) found = pg_ end)
+            check(found == 0, "#: the first pg_")
+            Lib.findLetterPage(ask, 40, "Z", false, function(pg_) found = pg_ end)
+            check(serverLetter(found) == "Z" and (found == 0 or serverLetter(found - 1) ~= "Z"), "Z: the first pg_ that has it")
+            local function revLetter(pg_) return serverLetter(39 - pg_) end
+            Lib.findLetterPage(function(pg_, answer) answer(revLetter(pg_), revLetter(pg_)) end, 40, "M", true, function(pg_) found = pg_ end)
+            check(revLetter(found) == "M" and (found == 0 or revLetter(found - 1) ~= "M"), "in reverse order: the first pg_ that reaches the letter")
+            Lib.findLetterPage(function(_page, answer) answer(nil, nil) end, 40, "M", false, function(pg_) found = pg_ end)
+            check(found == nil, "a pg_ that can't be read: said (no pg_)")
+            Lib.findLetterPage(ask, 1, "M", false, function(pg_, cnt) found, n_asked = pg_, cnt end)
+            check(found == 0 and n_asked == 0, "a library of one pg_: that pg_, nothing asked")
+            -- the strip shows only in the list in name order
+            local was_sort2, was_view2 = G_reader_settings:readSetting("gzreader_grimmory_sort"), G_reader_settings:readSetting(Lib.VIEW)
+            G_reader_settings:saveSetting(Lib.VIEW, "list_image_meta"); G_reader_settings:saveSetting("gzreader_grimmory_sort", "title")
+            local on1 = Lib.hasLetters()
+            G_reader_settings:saveSetting("gzreader_grimmory_sort", "added")
+            local on2 = Lib.hasLetters()
+            G_reader_settings:saveSetting("gzreader_grimmory_sort", "title"); G_reader_settings:saveSetting(Lib.VIEW, "mosaic_image")
+            local on3 = Lib.hasLetters()
+            G_reader_settings:saveSetting("gzreader_grimmory_sort", was_sort2); G_reader_settings:saveSetting(Lib.VIEW, was_view2)
+            check(on1 == true and on2 == false and on3 == false, "A–Z: in the list in name order; not by date added, not over covers")
+            -- a letter chosen on what's on this Kindle: the list goes there
+            local menu = { item_table = list, perpage = 3, page = 1, updateItems = function(mm) mm.drawn = (mm.drawn or 0) + 1 end }
+            list.gz_library = true
+            Lib.jump({ menu = menu }, "E")
+            check(menu._gz_top == 6 and menu.page == 2 and menu.drawn == 1, "a letter chosen: the list starts at its first book")
+            local cms2 = io.open(PLUGIN .. "/gzreader_covermenu.lua"):read("*a")
+            check(cms2:find("Strip:new{ w = strip_w, h = strip_h, letters = Lib.LETTERS, current = current", 1, true)
+                and cms2:find('local rows = Lib.rowsOf(ges.distance, m._gz_row_h or 1) * (dir == "north" and 1 or -1)', 1, true)
+                and cms2:find('if e.gz_action == "more" and e.callback then', 1, true) and cms2:find("offset = m._gz_top - 1", 1, true),
+                "the list draws the strip, scrolls with a swipe up or down, starts at any row, and fetches more books when their row comes into view")
+            local brs2 = io.open(PLUGIN .. "/gzreader_browser.lua"):read("*a")
+            check(brs2:find("items.gz_paged = st", 1, true) ~= nil, "the server's list says which pages it holds")
+        end)()
         G_reader_settings:saveSetting(Lib.FILTER, kept_f); G_reader_settings:saveSetting(Lib.VIEW, kept_v)
         local lb = Lib.localBooks({ ["12"] = { path = "/b/Zebra.epub", title = "Zebra", format = "epub" }, ["7"] = { path = "/b/gone.epub", title = "Gone" },
             x9 = { path = "/b/apple.pdf" }, bad = "no" },

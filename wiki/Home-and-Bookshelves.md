@@ -64,14 +64,16 @@ The book has up to four small tiles beside it; the wide cards go two to a row; a
 
 **Pages in place of tabs.** While Home is the widget board, the tab bar is pages: in the middle a dot for each page (the one you're on filled) and that page's name, with an arrow each side. Tap anywhere left of the dots for the page before, anywhere right of the name for the page after, or a dot for its page; on keys, Z X C V B go to the first five pages as before.
 
-**Library: Downloads and the Catalog as one page.** While Home is the widget board there is no Downloads page; the Catalog's page is named **Library** and opens on your server's books as covers, four across (three on a narrow screen). Over the books is a row of drop-downs and keys:
+**Library: Downloads and the Catalog as one page.** While Home is the widget board there is no Downloads page; the Catalog's page is named **Library** and opens on your server's books as a **list that scrolls** (covers, four across, are one key away). Over the books is a row of drop-downs and keys:
 
 - **the order** (it says the one in use, such as "Last read"): title, date added, last read, series, your rating, Goodreads rating, publication date, page count, or **Reverse order**;
 - **what's shown**: **All books**, **On this Kindle** (the downloaded books, and any book in the books folder that didn't come from the server) or **Not on this Kindle**;
 - **Browse**: Search, and the Catalog's lists (Libraries, Authors, Series, Genres…);
 - a **search** key, and **List / Covers**.
 
-Under each cover is its name, then how far you are ("4%") or **Read** and when you last read it (a book not begun shows its author), with a track under the cover while you're reading it. A small device at the right of that line means the book is on this Kindle; an arrow down means it's waiting to download. On this Kindle can be ordered by title, date added (the newest file first) or last read; the other orders show it by title.
+In Covers, under each cover is its name, then how far you are ("4%") or **Read** and when you last read it (a book not begun shows its author), with a track under the cover while you're reading it. A small device at the right of that line means the book is on this Kindle; an arrow down means it's waiting to download. On this Kindle can be ordered by title, date added (the newest file first) or last read; the other orders show it by title.
+
+**The list scrolls**: swipe up or down and it moves by as many rows as your finger went, starting at any row; swipe left or right (or use ‹ › at the foot) for a whole screen. As you reach the end, the next books are fetched by themselves. In **Title** order an **A–Z strip** runs down the right edge: tap a letter, or run a finger along the strip and lift, and the list goes to the first book filed there (**#** is for names that start with a digit or another sign). The letter of the book at the top is marked. With a big library on the server the strip finds the letter in a few requests and shows the list from there. The strip isn't shown in the other orders, or over covers.
 
 Tap a book that's on the Kindle to open it; tap another for its page with **Download**. **Hold** a book to download it, or every book on the page that isn't here yet. The back arrow at the top goes to the Catalog's list (Libraries, Authors, Series, Genres, Audiobooks…). Without a book server, Library shows what's on the Kindle.
 
