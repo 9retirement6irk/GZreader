@@ -13,7 +13,7 @@ Pick one to download it. Then the player opens. It looks like the [music player]
 - **Listening**: the book's cover on a cassette (tap it to play or pause; its reels show how far through the book you are), the book, its author and reader, the chapter and how much is left. The wheel at the left edge goes 30 seconds back (its top half) or on (its bottom half). Under it: **Chapters**, **Sleep**, **Go to** (a time or a percentage) and **Stop**, then the chapter's strip (tap it to jump) over a thin one for the whole book, then quieter, previous chapter, play / pause, next chapter and louder.
 - **Chapters**: the list, the chapter that plays in black, the ones you've heard in grey. Tap a chapter to play from its start.
 - **Timer**: the sleep timer on a dial. ‹ and › take 5 minutes off or add 5 (up to an hour) and it's set as you go; **End of this chapter**; **Turn it off**. The page shows when it will stop.
-- **Shelf**: the audiobooks on this device as a stack of covers, with how far through the front one you are. ‹ › go through them, **Resume** opens the one at the front, the middle key changes the order (the last listened to first, or by title), and **Browse** opens the Catalog's Audiobooks page.
+- **Shelf**: the audiobooks on this device as a stack of covers, with how far through the front one you are. ‹ › go through them, **Resume** opens the one at the front, the middle key changes the order (the last listened to first, or by title), and **Browse** shows your server's audiobooks right there in the player, as the music player's Browse shows Plex's music: Search, Continue listening, Recently added, All audiobooks, Authors, Shelves, Series and Genres (from Grimmory or BookOrbit, or your Plex audiobook library when that's where they come from). Tap a list to open it and an audiobook to listen (if it's on the device) or see its page and download it; **Back** goes up a list, then back to the Shelf. What's playing keeps playing, on the strip at the bottom.
 
 | Key (keyboard Kindles) | Does |
 | --- | --- |
@@ -26,6 +26,7 @@ Pick one to download it. Then the player opens. It looks like the [music player]
 | 5-way on Chapters | ▲ ▼ choose, ◀ ▶ pages, Press plays from there |
 | 5-way on Timer | ◀ ▶ 5 minutes less or more, ▲ ▼ the end of this chapter, Press off or 30 minutes |
 | 5-way on Shelf | ◀ ▶ through the books, Press listens, ▲ the order, ▼ Browse |
+| 5-way in Browse | ▲ ▼ choose, Press opens, ◀ ▶ pages, Back up a list |
 | Menu | the quick panel |
 | Back | Listening again, then close (it keeps playing) |
 

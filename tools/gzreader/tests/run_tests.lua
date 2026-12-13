@@ -19236,8 +19236,88 @@ print("Audiobook player: four pages (Shelf, Chapters, Timer, Listening), the tim
         local browsed = 0
         player.plugin.onShowGzAudiobooks = function() browsed = browsed + 1 end
         closed = 0
+        -- Browse: the server's audiobooks in the player (gzreader_abbrowse.lua), through the Catalog's own lists
+        local Br = require("gzreader_browser")
+        local Browse = require("gzreader_abbrowse")
+        local saved_items, chosen = Br.audiobookItems, {}
+        local function bookLine(id, title, author, at_right)
+            return { text = title .. " — " .. author, book = { id = id, title = title, authors = { author } }, cover_kind = "audiobook",
+                mandatory = at_right, callback = function() chosen[#chosen + 1] = id end }
+        end
+        Br.audiobookItems = function(brw)
+            return {
+                { text = "Search audiobooks…", callback = function() chosen[#chosen + 1] = "search" end },
+                { text = "All audiobooks", mandatory = "12", callback = function()
+                    local lines = {}
+                    for i = 1, 12 do lines[i] = bookLine(100 + i, "Book " .. i, "Writer " .. i, i == 2 and "on Kindle" or nil) end
+                    brw:push("All audiobooks", lines)
+                end },
+                { text = "Authors", callback = function()
+                    brw:push("Authors", { { text = "Ann Author", mandatory = "2", callback = function()
+                        brw:push("Ann Author", { bookLine(201, "First", "Ann Author"), bookLine(202, "Second", "Ann Author") })
+                    end } })
+                end },
+                { text = "Not for choosing", select_enabled = false, callback = function() chosen[#chosen + 1] = "off" end },
+            }
+        end
+        refreshes = 0
         fake:onFocusMove(nil, { key = "Down" })
-        check(browsed == 1 and closed == 1, "▼: the Catalog's Audiobooks page, the player closed (the book keeps playing)")
+        local nav = fake.nav
+        check(browsed == 0 and closed == 0 and fake.browse == true and nav and #nav.item_table == 4 and fake.browser.section == "audiobooks"
+            and refreshes >= 1, "▼: Browse opens in the player: the Catalog's Audiobooks lists, the player still here (it closed for the Catalog)")
+        check(nav.item_table.gz_catalog == "audiobooks", "they are the Audiobooks page's own first lines")
+        fake:onFocusMove(nil, { key = "Down" })
+        check(nav.sel == 2 and fake.shelf_at == 2, "▼ while browsing: the next line (the Shelf's books stay put)")
+        fake:onFocusPress()
+        check(nav.title == "All audiobooks" and #nav.item_table == 12 and #nav.item_table_stack == 1 and nav.sel == 1, "Press on a list: it opens, from its first line")
+        nav.perpage = 5
+        fake:onFocusMove(nil, { key = "Right" })
+        check(nav.sel == 6, "▶: the next page")
+        fake:onFocusMove(nil, { key = "Right" }); fake:onFocusMove(nil, { key = "Right" })
+        check(nav.sel == 12, "▶ at the last page: its last line, no further")
+        fake:onFocusMove(nil, { key = "Left" })
+        check(nav.sel == 6, "◀: a page back")
+        fake:onFocusMove(nil, { key = "Up" })
+        fake:onFocusPress()
+        check(#chosen == 1 and chosen[1] == 105, "Press on an audiobook: what the Catalog does with it (opens it, or offers the download)")
+        fake:onClose()
+        check(fake.browse == true and #nav.item_table == 4 and nav.sel == 2 and nav.title == "Audiobooks",
+            "Back: up to the list it came from, on the line it was opened from")
+        nav.sel = 3
+        fake:onFocusPress(); fake:onFocusPress()
+        check(nav.title == "Ann Author" and #nav.item_table_stack == 2 and #nav.item_table == 2, "a list in a list (an author's audiobooks)")
+        check(Browse.where(#nav.item_table_stack, nav.title, nav.item_table_stack[2].title) == "… › Authors › Ann Author", "where you are, over the list")
+        fake:onClose(); fake:onClose()
+        check(fake.browse == true and #nav.item_table_stack == 0 and nav.sel == 3, "Back twice: the first lists again")
+        nav.sel = 4
+        fake:onFocusPress()
+        check(chosen[#chosen] ~= "off", "a line that isn't for choosing does nothing")
+        fake:onClose()
+        check(fake.browse == false and fake.mode == "shelf", "Back at the first lists: the Shelf's own page")
+        fake:onClose()
+        check(fake.mode == "now", "Back again: Listening, as before")
+        fake:onTabShelf()
+        fake:shelfBrowse()
+        check(fake.nav == nav and fake.browse == true, "Browse again: the same lists, where they were left")
+        fake:onChapters(); fake:onTabShelf()
+        check(fake.browse == true, "to another page and back: still browsing")
+        fake:onTabShelf()
+        check(fake.browse == false, "Shelf pressed while browsing: the Shelf itself")
+        -- what the Browser does to its menu, on the stand-in
+        nav:switchItemTable("Audiobooks", { { text = "a" }, { text = "b" }, { text = "c" } }, 3)
+        check(nav.sel == 3 and nav.title == "Audiobooks", "a list put back where it was (the saved place)")
+        nav.perpage = 2
+        nav:onGotoPage(2)
+        check(nav.sel == 3 and nav.page == 2, "the page holding what just loaded")
+        check(nav:onClose() == false, "nothing above the first lists")
+        Browse.close(fake)
+        check(fake.browser.closed == true, "the player closed: its Browser asks nothing more")
+        local n1, by1, r1 = Browse.line(bookLine(1, "A Title", "Someone", "on Kindle"))
+        local n2, by2 = Browse.line({ text = "Authors", mandatory = "4" })
+        check(n1 == "A Title" and by1 == "Someone" and r1 == "on Kindle" and n2 == "Authors" and by2 == nil and Browse.line(nil) == "",
+            "a line: an audiobook's name over who wrote it, a list's name alone")
+        check(Browse.where(0) == "Browse" and Browse.where(1, "Series") == "Series", "the first lists are Browse; a list has its name")
+        Br.audiobookItems = saved_items
     end)
     AB.downloaded, AB.open = saved_dl, saved_open
     check(ok, "the shelf's checks ran: " .. tostring(err))

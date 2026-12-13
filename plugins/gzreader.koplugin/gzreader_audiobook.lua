@@ -1155,6 +1155,7 @@ end
 --- What it holds, and where it was last drawn (its dimen): the times are
 --- drawn again there alone as the book plays.
 local Spot = WidgetContainer:extend{}
+Screen.Spot = Spot
 function Spot:getSize() return self[1]:getSize() end
 function Spot:paintTo(bb, x, y)
     local s = self[1]:getSize()
@@ -1301,6 +1302,8 @@ end
 function Screen:setMode(mode)
     local known = false
     for _i, t in ipairs(Screen.TABS) do if t.mode == mode then known = true end end
+    -- (Shelf pressed on the Shelf's Browse: the Shelf itself; from another page: Browse where it was left)
+    if mode == "shelf" and self.mode == "shelf" then self.browse = false end
     self.mode = known and mode or "now"
     self.ch_sel, self.shelf = nil, nil
     self:refresh()
@@ -1796,6 +1799,7 @@ function Screen:stack(inner, side, list, at)
 end
 
 function Screen:shelfBody(inner, avail, v)
+    if self.browse then return require("gzreader_abbrowse").body(self, inner, avail, v) end
     local SZ = Screen.SIZE
     local plugin = self.player.plugin
     local list = self:shelfList()
@@ -1914,11 +1918,12 @@ function Screen:openShelf()
     return true
 end
 
---- Browse: the Catalog's Audiobooks page (the player closes; the book keeps playing).
+--- Browse: the server's audiobooks, in the player (gzreader_abbrowse.lua), as the music player's
+--- Browse has Plex's music. (It closed the player and opened the Catalog's Audiobooks page.)
 function Screen:shelfBrowse()
-    local plugin = self.player.plugin
-    self:closeKeep()
-    pcall(function() plugin:onShowGzAudiobooks() end)
+    self.browse = true
+    require("gzreader_abbrowse").ensure(self)
+    self:refresh()
     return true
 end
 
@@ -2009,6 +2014,10 @@ function Screen:arrow(dir)
             return self:timerChapter()
         end
         return self:timerStep(back and -Screen.TIMER_STEP or Screen.TIMER_STEP)
+    elseif self.mode == "shelf" and self.browse then
+        local Browse = require("gzreader_abbrowse")
+        if dir == "Up" or dir == "Down" then return Browse.step(self, back and -1 or 1) end
+        return Browse.turn(self, back and -1 or 1)
     elseif self.mode == "shelf" then
         if dir == "Up" then return self:shelfSort() end
         if dir == "Down" then return self:shelfBrowse() end
@@ -2068,6 +2077,8 @@ function Screen:onFocusPress()
         p:setSleep(30)
         self:refresh()
         return true
+    elseif self.mode == "shelf" and self.browse then
+        return require("gzreader_abbrowse").choose(self)
     elseif self.mode == "shelf" then
         return self:openShelf()
     end
@@ -2159,6 +2170,8 @@ end
 
 --- Back: Listening again from another page, then close.
 function Screen:onClose()
+    -- (browsing the catalog: up a list, then the Shelf)
+    if self.mode == "shelf" and self.browse then return require("gzreader_abbrowse").back(self) end
     if self.mode and self.mode ~= "now" then return self:setMode("now") end
     return self:closeKeep()
 end
@@ -2192,6 +2205,8 @@ function Screen:onCloseWidget()
     end
     self.closed = true
     if self.player.screen == self then self.player.screen = nil end
+    if Audiobook.shown == self then Audiobook.shown = nil end
+    require("gzreader_abbrowse").close(self)
     self:freeCovers()
 end
 
@@ -2270,7 +2285,11 @@ function Audiobook.open(plugin, book, opts)
     end
     -- into Recent / history like a book, with its progress on the tile
     if not opts.quiet then pcall(Folder.recordPlay, plugin, book.id, p.pos, Audiobook.total(book)) end
+    -- (chosen in the player's own Browse: that player's page goes, this book's takes its place)
+    local shown = Audiobook.shown
+    if shown and not shown.closed then UIManager:close(shown) end
     local screen = Screen:new{ player = p, mode = opts.mode }
+    Audiobook.shown = screen
     UIManager:show(screen)
     if not p.playing and not p.paused and not opts.quiet then
         -- (only if nothing happened meanwhile: the Kindle went to sleep, the
