@@ -9,7 +9,7 @@ return {
     {
         version = "next",
         changes = {
-            { short = "Colour Kindles: picture books and magazines show in colour while you read, not only with a menu open", text = "On a Colorsoft or Scribe Colorsoft, a page of pictures (a picture book, a magazine, a comic) came up in greys, banded, and only showed its colours while the reading menu was open over it. The page was being refreshed with the Kindle's grey page-turn waveforms; menus use the one that drives the colour layer. Pages that are largely pictures, and pages with a colour highlight, are now refreshed that way too. Pages of text keep the usual crisp page turn, and nothing changes with colour rendering switched off or on grey Kindles." },
+            { short = "Colour Kindles: books, Home's wallpaper and the sleep screen show their colours (Colour refresh)", text = "On a Colorsoft or Scribe Colorsoft, pages came up in greys and only showed colour while a menu was open: the Kindle's usual page-turn refresh is grey-only, and menus use the one that shows colour. GZreader now uses that one. Settings → Display and light → Screen → E-ink settings → Colour refresh chooses how widely: Everything (to begin with: book pages, Home and its wallpaper, the sleep screen), Pictures only (pages of pictures and colour highlights; text keeps the usual crisp page turn), Everything without dithering, or Off. Each kind of refresh is noted once in the log so a problem can be told from it. Nothing changes on grey Kindles or with colour rendering off." },
         },
     },
     {

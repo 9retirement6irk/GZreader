@@ -4,6 +4,7 @@
 --   Flash on every page turn       (the Kindles' page turns; gzreader_eink)
 --   Flash when the screen changes  (Kindles without REAGL only; gzreader_eink)
 --   Darker text (experimental)     (Kindles, while reading; gzreader_darktext)
+--   Colour refresh                 (colour Kindles: which refreshes show colour; gzcolourrefresh)
 --   Partial pages refresh          (ZenOS: a library page that isn't full)
 -- ZenOS's "Flash on every CBZ page turn" isn't offered: KOReader's "Always
 -- flash on pages with images" covers comics too (reader_flash_cbz.lua).
@@ -48,6 +49,32 @@ function M.build(ctx)
     local dark = ok_dark and type(DarkText) == "table" and type(DarkText.available) == "function"
         and DarkText.available() == true and DarkText.menuItem()
     if dark then items[#items + 1] = IconItem.decorate(dark, icons.display) end
+
+    -- Colour Kindles: which refreshes use the waveform that shows colour (frontend/device/kindle/gzcolourrefresh.lua)
+    local ok_cr, ColourRefresh = pcall(require, "device/kindle/gzcolourrefresh")
+    local okd, Device = pcall(require, "device")
+    if ok_cr and type(ColourRefresh) == "table" and okd and Device.screen and Device.screen._gz_colour_refresh then
+        local function choice(id, text, help)
+            return {
+                text = text, help_text = help, radio = true,
+                checked_func = function() return ColourRefresh.mode() == id end,
+                callback = function()
+                    G_reader_settings:saveSetting(ColourRefresh.SETTING, id)
+                    require("ui/uimanager"):setDirty("all", "full")
+                end,
+            }
+        end
+        items[#items + 1] = IconItem.decorate({
+            text = _("Colour refresh"),
+            help_text = _("This Kindle's usual page-turn refresh shows greys only. Choose which parts of GZreader use the refresh that shows colour."),
+            sub_item_table = {
+                choice("all", _("Everything"), _("Book pages, Home and its wallpaper and the sleep screen show their colours. Page turns in text books are a little less crisp.")),
+                choice("pictures", _("Pictures only"), _("Pages that are largely pictures and colour highlights show their colours; pages of text keep the usual page turn.")),
+                choice("plain", _("Everything, without dithering"), _("As Everything, without the screen's own 16-grey dithering. Try this if colours look washed out or banded.")),
+                choice("off", _("Off"), _("The usual refreshes: greys, except under menus.")),
+            },
+        }, icons.display)
+    end
 
     items[#items + 1] = IconItem.decorate({
         text = _("Partial pages refresh"),

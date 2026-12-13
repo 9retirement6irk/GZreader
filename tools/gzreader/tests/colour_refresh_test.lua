@@ -21,6 +21,18 @@ check(R.waveform(4, true, false, modes) == 4, "colour rendering off: as before")
 check(R.waveform(1, true, true, modes) == 1 and R.waveform(6, true, true, modes) == 6 and R.waveform(9, true, true, modes) == 9 and R.waveform(257, true, true, modes) == 257,
     "the fast ones, night mode's and AUTO itself: left alone")
 
+-- how widely: the setting
+check(R.waveform(4, nil, true, modes, "all") == 257 and R.waveform(2, nil, true, modes, "all") == 257 and R.waveform(4, nil, false, modes, "all") == 4
+    and R.waveform(1, nil, true, modes, "all") == 1, "Everything: text pages, Home and the sleep screen too (the fast waveforms left alone; nothing with colour off)")
+check(R.waveform(4, nil, true, modes, "pictures") == 4 and R.waveform(4, true, true, modes, "pictures") == 257, "Pictures only: as above")
+check(R.waveform(4, true, true, modes, "off") == 4 and R.waveform(2, true, true, modes, "off") == 2, "Off: KOReader's own")
+check(R.waveform(4, nil, true, modes, "plain") == 257, "Everything, without dithering: the same waveforms")
+local kept = {}
+_G.G_reader_settings = { readSetting = function(_s, k) return kept[k] end, saveSetting = function(_s, k, v) kept[k] = v end }
+check(R.mode() == "all", "Everything to begin with")
+kept[R.SETTING] = "nonsense"; check(R.mode() == "all", "a setting it doesn't know: Everything")
+kept[R.SETTING] = "pictures" -- (the checks below are of Pictures only)
+
 local calls = {}
 local colour_on = true
 local screen = { mech_refresh = function(_fb, flashing, wf, x, y, w, h, dither) calls[#calls + 1] = { flashing, wf, x, y, w, h, dither }; return "done" end,
@@ -41,8 +53,8 @@ screen.isColorEnabled = function() error("no") end
 check(pcall(screen.mech_refresh, screen, false, C.MTK_WAVEFORM_MODE_GLR16, 0, 0, 1, 1, true) and calls[#calls][2] == 4, "a screen that can't say: as before, no error")
 -- what a log shows afterwards
 local all = table.concat(said, "\n")
-check(said[1]:find("colour refresh: on", 1, true) ~= nil, "crash.log says it's on, at start")
-check(all:find("waveform 4 -> 257 pictures true colour true flash false part", 1, true) ~= nil
+check(said[1]:find("colour refresh: on, mode pictures", 1, true) ~= nil, "crash.log says it's on and how, at start")
+check(all:find("pictures waveform 4 -> 257 pictures true colour true flash false part", 1, true) ~= nil
     and all:find("waveform 4 -> 4 pictures nil colour true", 1, true) ~= nil and all:find("waveform 4 -> 4 pictures true colour false", 1, true) ~= nil,
     "…and each kind of refresh once: the waveform asked for and used, pictures or not, colour or not")
 screen:mech_refresh(false, C.MTK_WAVEFORM_MODE_GLR16, 0, 0, 10, 10, nil)
@@ -51,6 +63,20 @@ for _i = 1, 5 do screen:mech_refresh(false, C.MTK_WAVEFORM_MODE_GLR16, 0, 0, 10,
 check(#said == before, "the same kind again: not said again")
 for i = 1, 40 do screen:mech_refresh(false, 1000 + i, 0, 0, 10, 10, nil) end
 check(#said <= 17, "at most 16 kinds a start")
+screen.isColorEnabled = function() return true end
+kept[R.SETTING] = "all"
+screen:mech_refresh(false, C.MTK_WAVEFORM_MODE_GLR16, 0, 0, 10, 10, nil)
+check(calls[#calls][2] == 257 and calls[#calls][7] == nil, "set to Everything: a text page's refresh shows colour")
+kept[R.SETTING] = "plain"
+screen:mech_refresh(false, C.MTK_WAVEFORM_MODE_GLR16, 0, 0, 10, 10, true)
+check(calls[#calls][2] == 257 and calls[#calls][7] == nil, "…without dithering: the driver isn't asked to dither")
+kept[R.SETTING] = "off"
+screen:mech_refresh(false, C.MTK_WAVEFORM_MODE_GLR16, 0, 0, 10, 10, true)
+check(calls[#calls][2] == 4 and calls[#calls][7] == true, "Off: as KOReader asked")
+local sec = assert(io.open(REPO .. "/plugins/zenos.koplugin/modules/settings/sections/gz_screen_refresh.lua")):read("*a")
+check(sec:find('text = _("Colour refresh")', 1, true) and sec:find('choice("all", _("Everything")', 1, true) and sec:find('choice("pictures", _("Pictures only")', 1, true)
+    and sec:find('choice("plain", _("Everything, without dithering")', 1, true) and sec:find('choice("off", _("Off")', 1, true)
+    and sec:find("Device.screen._gz_colour_refresh", 1, true), "Settings offers the four, on colour Kindles only")
 check(R.install(nil, C) == false and R.install({}, C) == false, "no screen, or one without this kind of refresh: nothing done")
 
 local dev = assert(io.open(REPO .. "/frontend/device/kindle/device.lua")):read("*a")

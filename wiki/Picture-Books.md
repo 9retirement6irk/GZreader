@@ -15,5 +15,11 @@ Books brought by the [sync page](Sync-with-a-Computer) have their big pictures m
 
 ## On colour Kindles
 
-On a Colorsoft or Scribe Colorsoft, pages that are largely pictures show in colour as you read, and so do colour highlights. (The Kindle's usual page-turn refresh is grey-only; GZreader uses the colour one for these pages. Pages of text keep the usual page turn.) Colour rendering can be turned off in KOReader's settings; pages are then grey as on other Kindles.
+On a Colorsoft or Scribe Colorsoft the Kindle's usual page-turn refresh shows greys only, so GZreader uses the refresh that shows colour instead. **Settings → Display and light → Screen → E-ink settings → Colour refresh** chooses how widely:
 
+- **Everything** (to begin with): book pages, Home and its wallpaper and the sleep screen show their colours. Page turns in text books are a little less crisp.
+- **Pictures only**: pages that are largely pictures, and colour highlights; pages of text keep the usual page turn.
+- **Everything, without dithering**: as Everything, without the screen's own 16-grey dithering. Try it if colours look washed out or banded.
+- **Off**: the usual refreshes (greys, except under menus).
+
+Colour rendering itself can be turned off in KOReader's settings; pages are then grey as on other Kindles.

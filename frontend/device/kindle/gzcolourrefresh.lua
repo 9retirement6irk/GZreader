@@ -9,18 +9,36 @@ while a menu was open over it, because menus refresh with the driver's own choic
 refreshed the page with REAGL again: grey again. (The owner's Scribe Colorsoft,
 2026-12-13.)
 
-So: when colour is on and the refresh is of picture content (KOReader's `dither`
-hint: a page a good part of which is pictures, a colour highlight, a cover view),
-the grey waveforms are swapped for AUTO. Text pages keep REAGL (crisper, no
-flash), and so does everything with colour rendering turned off.
+So, with colour on, the grey waveforms are swapped for AUTO. How widely is a
+setting (Settings → Display and light → Screen → E-ink settings → Colour refresh;
+`gzreader_colour_refresh`), because what looks best can only be judged on the
+Kindle itself:
+
+- "all" (the default): every refresh, so book pages, Home and its wallpaper and
+  the sleep screen all get their colours; text pages lose the REAGL page turn.
+- "pictures": only refreshes KOReader flags as picture content (its `dither`
+  hint: a page a good part of which is pictures, a colour highlight, a cover).
+- "plain": as "all", and without the driver's 16-grey dithering on those.
+- "off": KOReader's own waveforms.
+
+Nothing changes with colour rendering turned off.
 ]]
 
-local Refresh = {}
+local Refresh = { SETTING = "gzreader_colour_refresh", MODES = { all = true, pictures = true, plain = true, off = true } }
+
+--- The setting: "all" unless one of the others was chosen.
+function Refresh.mode()
+    local gs = rawget(_G, "G_reader_settings")
+    local m = gs and gs:readSetting(Refresh.SETTING)
+    return Refresh.MODES[m] and m or "all"
+end
 
 --- The waveform to use (pure): `wf` as KOReader chose it; `dither`: its picture-content hint;
---- `colour`: colour rendering is on; `modes`: { grey = { [waveform] = true }, auto = waveform }.
-function Refresh.waveform(wf, dither, colour, modes)
-    if dither and colour and modes.grey[wf] then return modes.auto end
+--- `colour`: colour rendering is on; `modes`: { grey = { [waveform] = true }, auto = waveform };
+--- `mode`: the setting ("pictures" when not given).
+function Refresh.waveform(wf, dither, colour, modes, mode)
+    if mode == "off" or not colour or not modes.grey[wf] then return wf end
+    if mode == "all" or mode == "plain" or dither then return modes.auto end
     return wf
 end
 
@@ -43,7 +61,7 @@ function Refresh.install(screen, C)
         Refresh.seen[key] = true
         Refresh.said = Refresh.said + 1
         pcall(function()
-            require("logger").info("GZreader: colour refresh: waveform", asked, "->", used, "pictures", tostring(dither), "colour", tostring(colour),
+            require("logger").info("GZreader: colour refresh:", Refresh.mode(), "waveform", asked, "->", used, "pictures", tostring(dither), "colour", tostring(colour),
                 "flash", tostring(flashing), big and "page" or "part")
         end)
     end
@@ -53,13 +71,16 @@ function Refresh.install(screen, C)
             local ok, on = pcall(fb.isColorEnabled, fb)
             colour = ok and on == true
         end
-        local used = Refresh.waveform(waveform_mode, dither, colour, modes)
+        local mode = Refresh.mode()
+        local used = Refresh.waveform(waveform_mode, dither, colour, modes, mode)
         local big = false
         pcall(function() big = (w or 0) * (h or 0) >= 0.5 * fb:getWidth() * fb:getHeight() end)
-        note(waveform_mode, used, dither, colour, is_flashing, big)
-        return mech(fb, is_flashing, used, x, y, w, h, dither)
+        local hint = dither
+        if mode == "plain" and colour then hint = nil end -- (no 16-grey dithering by the driver)
+        note(waveform_mode, used, hint, colour, is_flashing, big)
+        return mech(fb, is_flashing, used, x, y, w, h, hint)
     end
-    pcall(function() require("logger").info("GZreader: colour refresh: on (grey page waveforms become AUTO for picture pages)") end)
+    pcall(function() require("logger").info("GZreader: colour refresh: on, mode " .. Refresh.mode()) end)
     return true
 end
 
