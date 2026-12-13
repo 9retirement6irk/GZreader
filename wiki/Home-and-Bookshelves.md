@@ -55,7 +55,7 @@ Under a greeting and the day, each card says one thing and opens what it is:
 | **Music** | what's playing and who by, or Nothing playing | the music player; **⏮ ⏯ ⏭** on the card work from Home |
 | **Calendar** | the day, and the next things coming up (up to three) | the calendar |
 | **Daily paper** (the grey card) | the paper's headline and how many stories | the paper |
-| **Notes** | your latest notes, a line each, and how many there are | that note; **＋** starts a new one; elsewhere, Notes |
+| **Notes** | your latest notes, a line each, and how many there are | that note; the **T** key starts a new note to type, the **pencil** key a new drawing (where the Kindle can draw); elsewhere, Notes |
 | **Discover** | books from your BookOrbit library side by side, another first each day | that book's page |
 | **Recipes** | how many recipes are in your box | Recipes |
 | **Podcasts** | the episode playing or to go on with, and how much is left | the Podcasts tab; **⏯** on the card plays it from Home (with back 15 s and on 30 s while it plays) |

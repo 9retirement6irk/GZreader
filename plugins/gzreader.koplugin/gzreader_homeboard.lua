@@ -262,9 +262,9 @@ function HB.things(plugin, ctx)
             end
         end
         -- (a new note on a page of its own: its words typed; the sticky note to scribble on is the quick panel's)
-        local actions = { { label = _("Write"), open = function() Notes.edit(plugin, nil) end } }
-        if try(Notes.canDraw, plugin) then actions[#actions + 1] = { label = _("Draw"), open = function() Notes.draw(plugin) end } end
-        actions[#actions + 1] = { label = _("Journal"), open = function() Notes.journal(plugin) end }
+        local actions = { { id = "write", label = _("Write"), open = function() Notes.edit(plugin, nil) end } }
+        if try(Notes.canDraw, plugin) then actions[#actions + 1] = { id = "draw", label = _("Draw"), open = function() Notes.draw(plugin) end } end
+        actions[#actions + 1] = { id = "journal", label = _("Journal"), open = function() Notes.journal(plugin) end }
         add({ id = "notes", label = _("Notes"), notes = notes, actions = actions,
             foot = count == 1 and _("1 note") or count > 1 and T(_("%1 notes"), count) or nil,
             open = function() Notes.show(plugin) end })
@@ -1212,22 +1212,40 @@ function Page:paintPaper(bb, x, y, w, h, t)
     para(bb, t.headline, face(15, true), x + p, ty, w - 2 * p, y + h - p - ty, { bold = true, bg = FAINT })
 end
 
---- Notes: the latest, a line each (a tap opens one); ＋ at the top right writes a new one.
+--- The round keys at the Notes card's top right (pure): a letter T writes a new note, a pencil
+--- starts a new drawing (where the Kindle can draw). Left to right.
+function HB.noteKeys(actions)
+    local keys = {}
+    for _i, a in ipairs(actions or {}) do
+        if a.id == "write" then keys[#keys + 1] = { id = "write", icon = "text", open = a.open }
+        elseif a.id == "draw" then keys[#keys + 1] = { id = "draw", icon = "draw", open = a.open } end
+    end
+    return keys
+end
+
+--- Notes: the latest, a line each (a tap opens one); at the top right a T writes a new note and a
+--- pencil starts a new drawing (was one ＋ that wrote a note).
 function Page:paintNotes(bb, x, y, w, h, t)
     t.hits = nil
     card(bb, x, y, w, h)
     local p = pad()
-    local write = t.actions and t.actions[1]
-    local plus = write and S(24) or 0
+    local keys = HB.noteKeys(t.actions)
+    local side, gap = S(26), S(8)
+    local keys_w = #keys > 0 and (#keys * side + (#keys - 1) * gap) or 0
     local count = t.foot and t.foot:match("%d+") or nil
-    local ty = y + heading(bb, x, y, w - plus - (plus > 0 and S(4) or 0), t.label, count, nil, HB.ICONS.notes)
-    if write then
-        local cx, cy = x + w - p - math.floor(plus / 2), y + p + math.floor(plus / 2) - S(3)
-        bb:paintCircle(cx, cy, math.floor(plus / 2), BLACK)
-        local arm, thick = S(6), math.max(2, S(2))
-        bb:paintRect(cx - arm, cy - math.floor(thick / 2), 2 * arm, thick, WHITE)
-        bb:paintRect(cx - math.floor(thick / 2), cy - arm, thick, 2 * arm, WHITE)
-        hit(t, x + w - p - plus - S(10), y, plus + p + S(10), plus + p + S(8), write.open)
+    local ty = y + heading(bb, x, y, w - keys_w - (keys_w > 0 and S(4) or 0), t.label, count, nil, HB.ICONS.notes)
+    local kx = x + w - p - keys_w
+    for i, key in ipairs(keys) do
+        local r = math.floor(side / 2)
+        local cx, cy = kx + (i - 1) * (side + gap) + r, y + p + r - S(4)
+        bb:paintCircle(cx, cy, r, BLACK)
+        local ic = S(14)
+        if not icon(bb, key.icon, cx - math.floor(ic / 2), cy - math.floor(ic / 2), ic, true) then
+            -- (the picture couldn't be drawn: a plain white bar, so the key still shows)
+            bb:paintRect(cx - S(5), cy - 1, S(10), math.max(2, S(2)), WHITE)
+        end
+        -- each key's own touch area: half the gap on each side, down to the first line
+        hit(t, cx - r - math.floor(gap / 2), y, side + gap, side + p + S(6), key.open)
     end
     local row_h = S(22)
     if #t.notes == 0 then

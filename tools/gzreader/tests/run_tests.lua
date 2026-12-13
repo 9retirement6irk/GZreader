@@ -17070,7 +17070,8 @@ print("Calendar tab")
             NotesT.canDraw = function() return true end
             NotesT.notes = { { content = "one" } }
             local one = HB.things({ store = {} }, { data = { getFeaturedBook = function() return nil end } })[2]
-            check(one.foot == "1 note" and #one.actions == 3 and one.actions[2].label == "Draw", "…one note is 1 note; a Kindle that can draw has Draw")
+            check(one.foot == "1 note" and #one.actions == 3 and one.actions[2].label == "Draw" and one.actions[1].id == "write" and one.actions[2].id == "draw",
+                "…one note is 1 note; a Kindle that can draw has Draw")
             NotesT.client, NotesT.notes, NotesT.show, NotesT.canDraw, NotesT.edit, NotesT.showNote, NotesT.journal = kept_client, kept_notes, kept_show, kept_draw, kept_edit, kept_note, kept_journal
         end
         -- the game board's card: what's in play
@@ -19478,6 +19479,26 @@ print("Widget board: a picture on every card, the year in reading, quick keys")
         end
     end
     check(#missing == 0, "each card but the book's has a picture in icons/board (missing: " .. table.concat(missing, " ") .. ")")
+    -- the Notes card's keys: a T writes a note, a pencil starts a drawing (was one ＋; the owner, 2026-12-12)
+    ;(function()
+        local did = {}
+        local acts = { { id = "write", open = function() did[#did + 1] = "write" end }, { id = "draw", open = function() did[#did + 1] = "draw" end },
+            { id = "journal", open = function() did[#did + 1] = "journal" end } }
+        local nk = HB.noteKeys(acts)
+        for _i, k in ipairs(nk) do k.open() end
+        check(#nk == 2 and nk[1].icon == "text" and nk[2].icon == "draw" and did[1] == "write" and did[2] == "draw",
+            "the Notes card: a text key that writes a new note, then a pencil key that starts a new drawing (Journal has no key)")
+        local only = HB.noteKeys({ acts[1], acts[3] })
+        check(#only == 1 and only[1].icon == "text" and #HB.noteKeys(nil) == 0, "a Kindle that can't draw: the text key alone; no Memos: none")
+        for _i, name in ipairs({ "text", "draw" }) do
+            local svg = io.open(PLUGIN .. "/icons/board/" .. name .. ".svg")
+            check(svg ~= nil, "…its picture is there: icons/board/" .. name .. ".svg")
+            if svg then svg:close() end
+        end
+        local hsrc = io.open(PLUGIN .. "/gzreader_homeboard.lua"):read("*a")
+        check(hsrc:find("local keys = HB.noteKeys(t.actions)", 1, true) and hsrc:find("hit(t, cx - r - math.floor(gap / 2), y, side + gap, side + p + S(6), key.open)", 1, true),
+            "the card draws those keys, each with its own place to tap")
+    end)()
     local wide, small = {}, {}
     for _i, id in ipairs(HB.WIDE) do wide[id] = true end
     for _i, id in ipairs(HB.SMALL) do small[id] = true end
