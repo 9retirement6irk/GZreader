@@ -293,10 +293,11 @@ function Lib.findLetterPage(ask, pages, letter, reverse, done)
     step()
 end
 
---- Is the A–Z strip shown? In the list, in name order (the only order letters mean anything in).
+--- Is the A–Z strip shown? In name order (the only order letters mean anything in), over the list
+--- and over the covers alike.
 function Lib.hasLetters()
     local ok, id = pcall(function() return select(3, require("gzreader_browser").sortParams()) end)
-    return Lib.view() == "list_image_meta" and ok and id == "title"
+    return ok and id == "title"
 end
 
 --- A letter of the strip chosen: the list goes to the first book filed there. What's on this Kindle
@@ -311,8 +312,11 @@ function Lib.jump(browser, letter)
     local function show(list)
         local at = Lib.letterIndex(list, letter, reverse)
         if not at then return end
-        m._gz_top = at
+        -- (the list starts at that book; the covers show the page that holds it)
+        m._gz_top = Lib.view() == "list_image_meta" and at or nil
         m.page = math.floor((at - 1) / (m.perpage or 6)) + 1
+        -- (over covers the book may be anywhere on its page: the strip marks the letter asked for)
+        m._gz_letter, m._gz_letter_page = not m._gz_top and letter or nil, m.page
         m:updateItems(1, true)
     end
     if type(st) ~= "table" or (tonumber(st.total) or 1) <= 1 then return show(items) end

@@ -16516,14 +16516,21 @@ print("Calendar tab")
             G_reader_settings:saveSetting("gzreader_grimmory_sort", "title"); G_reader_settings:saveSetting(Lib.VIEW, "mosaic_image")
             local on3 = Lib.hasLetters()
             G_reader_settings:saveSetting("gzreader_grimmory_sort", was_sort2); G_reader_settings:saveSetting(Lib.VIEW, was_view2)
-            check(on1 == true and on2 == false and on3 == false, "A–Z: in the list in name order; not by date added, not over covers")
+            check(on1 == true and on2 == false and on3 == true, "A–Z: in name order, over the list and over the covers; not by date added")
             -- a letter chosen on what's on this Kindle: the list goes there
             local menu = { item_table = list, perpage = 3, page = 1, updateItems = function(mm) mm.drawn = (mm.drawn or 0) + 1 end }
             list.gz_library = true
+            G_reader_settings:saveSetting(Lib.VIEW, "list_image_meta")
             Lib.jump({ menu = menu }, "E")
             check(menu._gz_top == 6 and menu.page == 2 and menu.drawn == 1, "a letter chosen: the list starts at its first book")
+            G_reader_settings:saveSetting(Lib.VIEW, "mosaic_image")
+            menu.perpage, menu.drawn = 4, 0
+            Lib.jump({ menu = menu }, "U")
+            G_reader_settings:saveSetting(Lib.VIEW, was_view2)
+            check(menu._gz_top == nil and menu.page == 2 and menu.drawn == 1, "…over covers: the page of covers that holds it")
             local cms2 = io.open(PLUGIN .. "/gzreader_covermenu.lua"):read("*a")
             check(cms2:find("Strip:new{ w = strip_w, h = strip_h, letters = Lib.LETTERS, current = current", 1, true)
+                and select(2, cms2:gsub("CoverMenu%.withStrip%(m, rows_group, entries, strip_w", "")) == 2
                 and cms2:find('local rows = Lib.rowsOf(ges.distance, m._gz_row_h or 1) * (dir == "north" and 1 or -1)', 1, true)
                 and cms2:find('if e.gz_action == "more" and e.callback then', 1, true) and cms2:find("offset = m._gz_top - 1", 1, true),
                 "the list draws the strip, scrolls with a swipe up or down, starts at any row, and fetches more books when their row comes into view")

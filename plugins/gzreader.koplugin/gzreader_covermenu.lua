@@ -483,6 +483,23 @@ function CoverMenu.libraryCols()
 end
 
 --- Draw the current page of `m` (a book list) as cover rows or tiles.
+--- The Library's books (`rows`: the list's rows or the covers' rows) with the A–Z strip at their
+--- right; the letter of the first book showing is the black one.
+function CoverMenu.withStrip(m, rows, entries, strip_w, strip_h)
+    local Lib = require("gzreader_library")
+    local current
+    for _i, e in ipairs(entries) do
+        if not current and type(e.book) == "table" then current = Lib.letterOf(e.gz_title or e.book.title or e.text) end
+    end
+    if m._gz_letter and m._gz_letter_page == m.page then current = m._gz_letter else m._gz_letter = nil end
+    local browser = require("gzreader_browser").current
+    return HorizontalGroup:new{ align = "top",
+        TopContainer:new{ dimen = Geom:new{ w = m.item_dimen.w - strip_w, h = strip_h }, rows },
+        Strip:new{ w = strip_w, h = strip_h, letters = Lib.LETTERS, current = current, show_parent = m.show_parent,
+            callback = function(letter) if browser then Lib.jump(browser, letter) end end },
+    }
+end
+
 function CoverMenu.build(m, plugin, mode, select_number, no_recalculate_dimen)
     local old_dimen = m.dimen and m.dimen:copy()
     m.layout = {}
@@ -542,14 +559,18 @@ function CoverMenu.build(m, plugin, mode, select_number, no_recalculate_dimen)
     end
     if mode == "mosaic_image" then
         local cols = library and CoverMenu.libraryCols() or CoverMenu.COLS
-        local cell_w = math.floor(m.item_dimen.w / cols)
+        -- the Library's covers in name order: the A–Z strip down their right side too
+        local LibM = library and require("gzreader_library") or nil
+        local strip_w = LibM and LibM.hasLetters() and #entries > 0 and S(LibM.STRIP) or 0
+        local rows_group = strip_w > 0 and VerticalGroup:new{ align = "left" } or m.item_group
+        local cell_w = math.floor((m.item_dimen.w - strip_w) / cols)
         local cell_h = math.floor((m.available_height - bar_h) / CoverMenu.ROWS)
         local row, layout_row
         for i, e in ipairs(entries) do
             if (i - 1) % cols == 0 then
                 row = HorizontalGroup:new{ align = "top" }
                 layout_row = {}
-                table.insert(m.item_group, row)
+                table.insert(rows_group, row)
                 table.insert(m.layout, layout_row)
             end
             local sc, style = shortcutFor(i)
@@ -563,6 +584,9 @@ function CoverMenu.build(m, plugin, mode, select_number, no_recalculate_dimen)
         -- (the Library's last row starts at the left, under the others)
         if library and row and #layout_row < cols then
             table.insert(row, HorizontalSpan:new{ width = (cols - #layout_row) * cell_w })
+        end
+        if strip_w > 0 then
+            table.insert(m.item_group, CoverMenu.withStrip(m, rows_group, entries, strip_w, math.max(0, m.available_height - bar_h)))
         end
     else
         -- the Library's list in name order: an A–Z strip down its right side
@@ -585,18 +609,7 @@ function CoverMenu.build(m, plugin, mode, select_number, no_recalculate_dimen)
         end
         m._gz_row_h = row_h
         if strip_w > 0 then
-            -- (the letter of the first book showing is the black one)
-            local current
-            for _i, e in ipairs(entries) do
-                if not current and type(e.book) == "table" then current = Lib.letterOf(e.gz_title or e.book.title or e.text) end
-            end
-            local strip_h = math.max(0, m.available_height - bar_h)
-            local browser = require("gzreader_browser").current
-            table.insert(m.item_group, HorizontalGroup:new{ align = "top",
-                TopContainer:new{ dimen = Geom:new{ w = m.item_dimen.w - strip_w, h = strip_h }, rows_group },
-                Strip:new{ w = strip_w, h = strip_h, letters = Lib.LETTERS, current = current, show_parent = m.show_parent,
-                    callback = function(letter) if browser then Lib.jump(browser, letter) end end },
-            })
+            table.insert(m.item_group, CoverMenu.withStrip(m, rows_group, entries, strip_w, math.max(0, m.available_height - bar_h)))
         end
         -- "Load more" come into view: the next books are fetched by themselves, the list staying where it is
         if scrolls and not m._gz_loading then
