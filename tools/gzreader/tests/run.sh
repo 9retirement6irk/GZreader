@@ -210,6 +210,10 @@ sec "Kindles with Bluetooth: Wi-Fi off keeps Bluetooth on"
 (cd "$T" && luajit kindle_bt_test.lua "$REPO") 2>&1 | grep -E "FAIL|passed"
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail
 
+sec "the Cards menu style (common/gz_cards.lua)"
+(cd "$T" && luajit gz_cards_test.lua "$REPO/plugins/zenos.koplugin") 2>&1 | grep -E "FAIL|passed"
+[ "${PIPESTATUS[0]}" -eq 0 ] || fail
+
 sec "Settings as GZreader trims it (Advanced, About, KOReader, tabs)"
 (cd "$T" && luajit gz_settings_test.lua "$REPO/plugins/zenos.koplugin" "$REPO/plugins/gzreader.koplugin") 2>&1 | grep -E "FAIL|passed"
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail

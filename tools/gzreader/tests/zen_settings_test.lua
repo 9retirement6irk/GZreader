@@ -19,6 +19,7 @@ local real = {
     ["modules/settings/zen_settings"] = true,
     ["common/gz_settings_tree"] = true,
     ["common/gz_settings"] = true,
+    ["common/gz_cards"] = true,
     ["modules/settings/sections/extras_settings"] = true,
     ["modules/settings/sections/global_settings"] = true,
     ["modules/settings/sections/general_settings"] = true,
@@ -107,7 +108,7 @@ if okb then
     check(texts(srows) == "|Show on Home|Bold text|" and srows[1].separator == true and texts(sub(tht, "Home")) == "|Widgets|"
             and not sub(tht, "Home")[1].separator,
         "Status bar: Show on Home (Home's Show top status bar) first, then a line; Home keeps its own rows " .. texts(srows))
-    check(texts(sub(t, "Display and light")) == "|Font|Blur menu background|", "Display and light: Interface's other rows, Font first " .. texts(sub(t, "Display and light")))
+    check(texts(sub(t, "Display and light")) == "|Font|Menu style|Blur menu background|", "Display and light: Interface's other rows, Font first, then Menu style " .. texts(sub(t, "Display and light")))
     check(texts(t):find("|Wi-Fi|", 1, true) == nil and texts(sub(t, "General")) == "|Software update|Transfer|Add-ons|",
         "nothing to move: no empty rows, sections or Wi-Fi " .. texts(t) .. texts(sub(t, "General")))
     local dl = sub(ht, "Downloads tab")
@@ -171,6 +172,15 @@ do
     check(con:find("|Photos|House|Recipes|Daily paper|Device hub|$") ~= nil, "Accounts and services: House (Home Assistant), Recipes (Mealie), the daily paper, then the device hub, last " .. con)
     check(not con:find("Copy to or from another GZreader", 1, true) and not con:find("Sync through a computer", 1, true),
         "Accounts and services: no Copy or Sync through a computer (General → Transfer) " .. con)
+    -- Podcasts (PinePods): where sound can be played (Bluetooth too), with Wi-Fi
+    local touch_was = package.loaded["gzreader_touch"]
+    package.loaded["gzreader_touch"] = { audio = function() return false end, player = function() return true end }
+    local pods = accounts()
+    check(pods:find("|Recipes|Podcasts|Daily paper|Device hub|$") ~= nil and not con:find("Podcasts", 1, true),
+        "Accounts and services: Podcasts (PinePods) after Recipes on a Kindle that plays sound, not on one that doesn't " .. pods)
+    view.no_wifi = true
+    check(not accounts():find("Podcasts", 1, true), "Accounts and services: no Podcasts on a Kindle without Wi-Fi")
+    package.loaded["gzreader_touch"] = touch_was
     view.no_wifi = true
     con = accounts()
     check(con ~= "" and not con:find("House", 1, true) and not con:find("Recipes", 1, true), "Accounts and services: no House or Recipes on a Kindle without Wi-Fi " .. con)

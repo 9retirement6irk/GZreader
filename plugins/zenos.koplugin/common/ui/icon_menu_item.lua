@@ -61,6 +61,9 @@ function M.getSettingsFontSize()
 end
 
 function M.getSettingsRowHeight()
+    -- GZreader: the Cards menu style's rows have two lines (common/gz_cards.lua)
+    local ok, Cards = pcall(require, "common/gz_cards")
+    if ok and Cards.enabled() then return math.floor(M.SETTINGS_ROW_HEIGHT * Cards.ROW_SCALE + 0.5) end
     return M.SETTINGS_ROW_HEIGHT
 end
 
@@ -257,7 +260,8 @@ local function settings_control_widget(item, enabled)
     end
 end
 
-local function settings_icon_widget(item, height, face)
+-- Settings row icon: mapped glyphs render as their themable SVG.
+function M.makeSettingsIcon(item, height, face)
     -- GZreader: every Settings row has an icon (common/gz_settings_icons.lua)
     if not (item.icon_glyph or item.icon_file or item.icon_name) then
         local ok, glyph = pcall(function() return require("common/gz_settings_icons").glyphFor(item) end)
@@ -288,7 +292,20 @@ local function rebuild_settings_menu_item(row)
     local face = M.getItemFace(item, row.face)
     local left_padding = M.getSettingsLeftPadding()
     local right_padding = Size.padding.large + Size.padding.default
-    local icon_widget = settings_icon_widget(item, row.dimen.h, face)
+    -- GZreader: the Cards menu style (common/gz_cards.lua): the row is drawn inside the page's
+    -- card (zen_settings_page.lua paints its outline), so narrower by the card's inset on both
+    -- sides, with what it's set to on a second line under its name. `full_w` is the row's own width.
+    local ok_cards, Cards = pcall(require, "common/gz_cards")
+    local cards = ok_cards and Cards.enabled() and not item._zen_settings_content_func
+    local full_w = row.dimen.w
+    local card_inset = cards and (Cards.inset() + Cards.border()) or 0
+    local row_w = full_w - 2 * card_inset
+    if cards then
+        left_padding = Size.padding.large
+        right_padding = Size.padding.large
+    end
+    local card_summary = cards and Cards.summary(item) or nil
+    local icon_widget = M.makeSettingsIcon(item, row.dimen.h, face)
     local control_widget = settings_control_widget(item, visual_enabled)
     local icon_gap = M.getSettingsIconGap()
     local left_icon_w = M.SETTINGS_ICON_WIDTH + icon_gap
@@ -299,10 +316,11 @@ local function rebuild_settings_menu_item(row)
     end
     local mandatory = type(item.mandatory_func) == "function"
         and item.mandatory_func() or item.mandatory
+    if cards then mandatory = nil end -- (it's the row's second line)
     if mandatory then
         table.insert(right_controls, TextWidget:new{
             text = tostring(mandatory),
-            max_width = math.floor(row.dimen.w * 0.4),
+            max_width = math.floor(row_w * 0.4),
             face = face,
             fgcolor = visual_enabled and Blitbuffer.COLOR_BLACK or Blitbuffer.COLOR_DARK_GRAY,
         })
@@ -331,13 +349,13 @@ local function rebuild_settings_menu_item(row)
     local right_controls_w = right_controls:getSize().w
     if control_widget then
         local control_w = control_widget:getSize().w
-        local control_right = row.dimen.w - right_padding
+        local control_right = row_w - right_padding
         if item._zen_has_submenu then
             control_right = control_right - M.SETTINGS_CARET_SIZE - Size.padding.large
         end
         item._zen_settings_control_bounds = {
-            left = (control_right - control_w) / row.dimen.w,
-            right = control_right / row.dimen.w,
+            left = (card_inset + control_right - control_w) / full_w,
+            right = (card_inset + control_right) / full_w,
         }
     else
         item._zen_settings_control_bounds = nil
@@ -350,13 +368,15 @@ local function rebuild_settings_menu_item(row)
             Geom:new{ w = side, h = side }, row.shortcut, row.shortcut_style)
         shortcut_w = side + Size.padding.default
     end
-    local text_w = math.max(1, row.dimen.w - left_padding - left_icon_w
+    local text_w = math.max(1, row_w - left_padding - left_icon_w
         - right_controls_w - icon_gap - (shortcut_w or 0))
     local text = item._zen_display_text
         or (type(item.text_func) == "function" and item.text_func() or item.text)
         or ""
     local has_breadcrumb = type(item._zen_settings_breadcrumb) == "string"
         and item._zen_settings_breadcrumb ~= ""
+    local second_line = has_breadcrumb and item._zen_settings_breadcrumb or card_summary
+    has_breadcrumb = second_line ~= nil
     local text_widget = TextWidget:new{
         text = text,
         max_width = text_w,
@@ -382,7 +402,7 @@ local function rebuild_settings_menu_item(row)
     }
     if has_breadcrumb then
         table.insert(text_group, TextWidget:new{
-            text = item._zen_settings_breadcrumb,
+            text = second_line,
             max_width = text_w,
             fgcolor = visual_enabled and item._zen_value_black == true
                 and Blitbuffer.COLOR_BLACK or Blitbuffer.COLOR_DARK_GRAY,
@@ -404,25 +424,25 @@ local function rebuild_settings_menu_item(row)
     table.insert(left_items, text_group)
     local custom_content = type(item._zen_settings_content_func) == "function"
         and item._zen_settings_content_func(
-            row.dimen.w - right_controls_w, row.dimen.h, face, visual_enabled)
+            row_w - right_controls_w, row.dimen.h, face, visual_enabled)
     if custom_content and type(text_group.free) == "function" then text_group:free() end
     local left = LeftContainer:new{
-        dimen = Geom:new{ w = row.dimen.w, h = row.dimen.h },
+        dimen = Geom:new{ w = row_w, h = row.dimen.h },
         custom_content or HorizontalGroup:new(left_items),
     }
     local content = OverlapGroup:new{
-        dimen = Geom:new{ w = row.dimen.w, h = row.dimen.h },
+        dimen = Geom:new{ w = row_w, h = row.dimen.h },
         left,
     }
     if control_widget or item._zen_has_submenu or mandatory then
         table.insert(content, RightContainer:new{
-            dimen = Geom:new{ w = row.dimen.w, h = row.dimen.h },
+            dimen = Geom:new{ w = row_w, h = row.dimen.h },
             right_controls,
         })
     end
 
     row.item_frame = FrameContainer:new{
-        width = row.dimen.w,
+        width = row_w,
         padding = 0,
         margin = 0,
         bordersize = 0,
@@ -434,8 +454,14 @@ local function rebuild_settings_menu_item(row)
     if item._zen_focus_border_only ~= true then
         M.enableFullRowFocus(row.item_frame)
     end
+    -- (in a card: the line between two rows starts under the text, and the last row of a page has none)
+    local divider_w = row_w
+    if cards then
+        local last = row.menu and row.idx and (row.idx == #(row.menu.item_table or {}) or row.idx % (row.menu.perpage or 1) == 0)
+        divider_w = last and 0 or (row_w - 2 * Cards.pad())
+    end
     row._zen_settings_divider = LineWidget:new{
-        dimen = Geom:new{ w = row.dimen.w, h = Size.line.thin },
+        dimen = Geom:new{ w = math.max(0, divider_w), h = divider_w > 0 and Size.line.thin or 0 },
         background = Blitbuffer.COLOR_LIGHT_GRAY,
     }
     -- MenuItem uses this container's painted coordinates for tap feedback.
@@ -445,10 +471,11 @@ local function rebuild_settings_menu_item(row)
         padding = 0,
         OverlapGroup:new{
             dimen = row.dimen:copy(),
-            row.item_frame,
+            cards and CenterContainer:new{ dimen = row.dimen:copy(), row.item_frame } or row.item_frame,
             BottomContainer:new{
                 dimen = row.dimen:copy(),
-                row._zen_settings_divider,
+                cards and CenterContainer:new{ dimen = Geom:new{ w = full_w, h = Size.line.thin }, row._zen_settings_divider }
+                    or row._zen_settings_divider,
             },
         },
     }
