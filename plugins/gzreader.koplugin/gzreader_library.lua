@@ -35,6 +35,9 @@ local Lib = {
     },
     -- (the list first: what the Library opens as until Covers is chosen)
     VIEWS = { { "list_image_meta", _("List") }, { "mosaic_image", _("Covers") } },
+    FORMAT = "gzreader_library_format",
+    -- (which kind of book: every format, e-books as EPUB, EPUBs with their own narration, audiobooks)
+    FORMATS = { { "all", _("All formats") }, { "epub", _("EPUB") }, { "narrated", _("Narrated EPUB") }, { "audio", _("Audiobooks (M4B)") } },
     LETTERS = { "#", "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N", "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z" },
     STRIP = 30, -- the A–Z strip's width (before scaling)
     EXT = { epub = true, pdf = true, mobi = true, azw3 = true, azw = true, fb2 = true, cbz = true, cbr = true, txt = true, djvu = true, kepub = true },
@@ -60,6 +63,58 @@ function Lib.filter() return one_of(Lib.FILTERS, gs() and gs():readSetting(Lib.F
 function Lib.filterLabel(id) return one_of(Lib.FILTERS, id or Lib.filter())[2] end
 function Lib.view() return one_of(Lib.VIEWS, gs() and gs():readSetting(Lib.VIEW))[1] end
 function Lib.viewLabel(id) return one_of(Lib.VIEWS, id or Lib.view())[2] end
+
+function Lib.format() return one_of(Lib.FORMATS, gs() and gs():readSetting(Lib.FORMAT))[1] end
+function Lib.formatLabel(id) return one_of(Lib.FORMATS, id or Lib.format())[2] end
+
+--- The formats a book comes in, for its line in the list (pure): every one the server names
+--- ("EPUB · M4B"), an EPUB known to carry its own narration as "Narrated EPUB"; an audiobook's
+--- files as they are (M4B, MP3…), "Audiobook" when the server doesn't say.
+function Lib.formatsText(book, narrated)
+    if type(book) ~= "table" then return "" end
+    local out, seen = {}, {}
+    local function add(f)
+        f = tostring(f or ""):upper()
+        if f == "" or seen[f] then return end
+        seen[f] = true
+        if f == "EPUB" and narrated then f = _("Narrated EPUB")
+        elseif f == "AUDIOBOOK" then f = _("Audiobook") end
+        out[#out + 1] = f
+    end
+    add(book.primaryFileType)
+    for _i, f in ipairs(type(book.formats) == "table" and book.formats or {}) do add(f) end
+    -- (an audiobook whose files are named: those, not the word)
+    if #out > 1 and seen.AUDIOBOOK then
+        for i, f in ipairs(out) do if f == _("Audiobook") then table.remove(out, i); break end end
+    end
+    return table.concat(out, " \u{00B7} ")
+end
+
+--- Is a book of this format? (pure) `narrated`: true, false, or nil when it isn't known.
+function Lib.keepFormat(format, book, narrated)
+    local t = type(book) == "table" and tostring(book.primaryFileType or ""):upper() or ""
+    if format == "epub" then return t == "EPUB" end
+    if format == "narrated" then return t == "EPUB" and narrated == true end
+    if format == "audio" then return t == "AUDIOBOOK" end
+    return true
+end
+
+--- What the Kindle knows of narration: store.narrated_known[id] = true / false (asked of BookOrbit
+--- once a book), and the narrated EPUBs that are on the Kindle.
+function Lib.narratedKnown(plugin, book)
+    local store = plugin and plugin.store or {}
+    local id = type(book) == "table" and book.id
+    if type(book) == "table" and book.gz_narrated ~= nil then return book.gz_narrated == true end
+    local known = type(store.narrated_known) == "table" and store.narrated_known[tostring(id)]
+    if known ~= nil then return known end
+    local path = type(book) == "table" and book.gz_path or (plugin and id and plugin.localPathFor and plugin:localPathFor(id))
+    if path then
+        for _k, e in pairs(type(store.audiobooks) == "table" and store.audiobooks or {}) do
+            if type(e) == "table" and e.narrated == path then return true end
+        end
+    end
+    return nil
+end
 
 --- Is a book shown under `filter`? `here`: it's on this Kindle. Pure.
 function Lib.keep(filter, here)
@@ -244,10 +299,16 @@ function Lib.letterIndex(items, letter, reverse)
     return last
 end
 
---- The first row to show after scrolling `rows` (down the list when positive), kept inside a list
---- of `n` rows of which `per` fit (pure).
-function Lib.scrollTop(top, rows, n, per)
-    return math.max(1, math.min(math.max(1, n - per + 1), (top or 1) + rows))
+--- The first book to show after moving `by` books on (back when negative), kept inside a list of
+--- `n` of which `per` fit (pure). `across` (covers): how many are in a row; the first shown is
+--- then always a row's first, and the last row of covers can come up to the top row's place only
+--- as far as the screen stays full.
+function Lib.scrollTop(top, by, n, per, across)
+    across = across or 1
+    local rows_all, rows_fit = math.ceil(n / across), math.max(1, math.floor(per / across))
+    local last_top = math.max(0, rows_all - rows_fit) * across + 1
+    local want = math.max(1, math.min(last_top, (top or 1) + by))
+    return math.floor((want - 1) / across) * across + 1
 end
 
 --- How many rows a swipe of `distance` pixels moves a list of rows `row_h` high (pure): at least one.
@@ -313,10 +374,11 @@ function Lib.jump(browser, letter)
         local at = Lib.letterIndex(list, letter, reverse)
         if not at then return end
         -- (the list starts at that book; the covers show the page that holds it)
-        m._gz_top = Lib.view() == "list_image_meta" and at or nil
+        -- (the list starts at that book; the covers at the row that holds it, the strip marking the letter asked for)
+        m._gz_top = at
         m.page = math.floor((at - 1) / (m.perpage or 6)) + 1
-        -- (over covers the book may be anywhere on its page: the strip marks the letter asked for)
-        m._gz_letter, m._gz_letter_page = not m._gz_top and letter or nil, m.page
+        m._gz_letter = Lib.view() ~= "list_image_meta" and letter or nil
+        m._gz_letter_top = nil
         m:updateItems(1, true)
     end
     if type(st) ~= "table" or (tonumber(st.total) or 1) <= 1 then return show(items) end
@@ -464,6 +526,14 @@ function Lib.filterRows(browser)
     for _i, d in ipairs(Lib.FILTERS) do
         rows[#rows + 1] = { text = d[2], on = d[1] == Lib.filter(), callback = function() set(browser, Lib.FILTER, d[1]) end }
     end
+    -- …and which format (Narrated EPUB where the server can say: BookOrbit)
+    rows[#rows + 1] = "-"
+    local can_narrated = browser and browser.api and type(browser.api.readAloudChoices) == "function"
+    for _i, d in ipairs(Lib.FORMATS) do
+        if d[1] ~= "narrated" or can_narrated or Lib.format() == "narrated" then
+            rows[#rows + 1] = { text = d[2], on = d[1] == Lib.format(), callback = function() set(browser, Lib.FORMAT, d[1]) end }
+        end
+    end
     return rows
 end
 
@@ -492,7 +562,10 @@ end
 
 --- What the row over the books shows (pure but for the settings): the three drop-downs' names.
 function Lib.barLabels()
-    return { sort = sort_label(), filter = Lib.filterLabel(), browse = _("Browse") }
+    -- ("All books", or with a format chosen "All books · EPUB")
+    local filter = Lib.filterLabel()
+    if Lib.format() ~= "all" then filter = filter .. " \u{00B7} " .. Lib.formatLabel() end
+    return { sort = sort_label(), filter = filter, browse = _("Browse") }
 end
 
 --- The lines over the books: none now (the row of drop-downs has Search and the rest).
@@ -562,6 +635,23 @@ function Lib.open(browser)
         end)
         local items = {}
         for _i, h in ipairs(header) do items[#items + 1] = h end
+        local format = Lib.format()
+        local shown = {}
+        for _i, b in ipairs(books) do
+            if not b.primaryFileType and b.gz_path then b.primaryFileType = (b.gz_path:match("%.(%w+)$") or ""):upper() end
+            if Lib.keepFormat(format, b, Lib.narratedKnown(plugin, b)) then shown[#shown + 1] = b end
+        end
+        if format == "audio" then
+            -- (the audiobooks on this Kindle: the player's own list; a tap listens)
+            local okd, kept = pcall(function() return require("gzreader_audiobook").downloaded(plugin) end)
+            for _i, e in ipairs(okd and kept or {}) do
+                local ab = e.book
+                items[#items + 1] = { text = ab.title or "?", gz_title = ab.title, mandatory = _("Audiobook") .. " \u{00B7} " .. _("on Kindle"),
+                    book = { title = ab.title, authors = { ab.author }, primaryFileType = "AUDIOBOOK" },
+                    callback = function() require("gzreader_audiobook").open(plugin, ab) end }
+            end
+        end
+        books = shown
         for _i, b in ipairs(books) do
             local item
             if b.gz_only_here then
@@ -572,16 +662,46 @@ function Lib.open(browser)
             end
             items[#items + 1] = item
         end
-        if #books == 0 then items[#items + 1] = { text = _("No books on this Kindle yet."), select_enabled = false } end
+        if #items == #header then items[#items + 1] = { text = format == "all" and _("No books on this Kindle yet.") or _("None of these on this Kindle."), select_enabled = false } end
         items.gz_library = true
         browser:push(_("Library"), items)
         return
     end
-    browser:openPaged(_("Library"), {}, nil, {
-        header = header, library = true,
-        keep = function(book) return Lib.keep(filter, plugin:localPathFor(book.id) ~= nil) end,
+    local format = Lib.format()
+    local params = {}
+    if format == "epub" or format == "narrated" then params.fileType = { "EPUB" } end
+    if format == "all" then
+        -- (books and audiobooks in one list, where the server lists them together)
+        params.fileType = {}
+        for _i, t in ipairs(browser.api.READABLE_TYPES or {}) do params.fileType[#params.fileType + 1] = t end
+        params.fileType[#params.fileType + 1] = "AUDIOBOOK"
+    end
+    local known = type(plugin.store.narrated_known) == "table" and plugin.store.narrated_known or {}
+    browser:openPaged(_("Library"), params, nil, {
+        header = header, library = true, audio = format == "audio", mixed = format == "all",
+        keep = function(book)
+            if book.gz_narrated ~= nil then
+                -- (what BookOrbit said of this book's narration is kept: it isn't asked again)
+                plugin.store.narrated_known = plugin.store.narrated_known or {}
+                plugin.store.narrated_known[tostring(book.id)] = book.gz_narrated == true
+            end
+            return Lib.keep(filter, plugin:localPathFor(book.id) ~= nil) and Lib.keepFormat(format, book, Lib.narratedKnown(plugin, book))
+        end,
+        -- Narrated EPUB: the list doesn't say which EPUBs carry narration, so each EPUB of a page not
+        -- asked about before is asked (in the background process that fetched the page)
+        after_fetch = format == "narrated" and type(browser.api.readAloudChoices) == "function" and function(data)
+            for _i, b in ipairs(type(data) == "table" and type(data.content) == "table" and data.content or {}) do
+                if type(b) == "table" and b.id and known[tostring(b.id)] == nil and tostring(b.primaryFileType or ""):upper() == "EPUB" then
+                    local ok, info = pcall(browser.api.readAloudChoices, browser.api, b.id)
+                    if ok then b.gz_narrated = type(info) == "table" and info.has == true end
+                elseif type(b) == "table" and b.id and known[tostring(b.id)] ~= nil then
+                    b.gz_narrated = known[tostring(b.id)]
+                end
+            end
+            return data
+        end or nil,
         reopen = function() Lib.open(browser) end,
-        empty_text = filter == "server" and _("Every book of this page is on this Kindle.") or nil,
+        empty_text = (filter == "server" and format == "all") and _("Every book of this page is on this Kindle.") or (format ~= "all" and _("None of these on this page.") or nil),
     })
 end
 

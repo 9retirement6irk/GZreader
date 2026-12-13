@@ -509,6 +509,18 @@ local function fileName(title, format)
 end
 BookOrbit.fileName = fileName
 
+--- A book's formats as the lists say them (pure): upper case, each once, in the server's order.
+function BookOrbit.formatNames(formats)
+    local out, seen = {}, {}
+    for _i, f in ipairs(list(formats)) do
+        if type(f) == "string" and f ~= "" and not seen[f:upper()] then
+            seen[f:upper()] = true
+            out[#out + 1] = f:upper()
+        end
+    end
+    return out
+end
+
 --- A catalog list item as the app's book lists give one.
 function BookOrbit.toBook(item)
     if type(item) ~= "table" or n(item.id) == nil then return nil end
@@ -528,6 +540,7 @@ function BookOrbit.toBook(item)
         seriesNumber = n(item.seriesIndex),
         primaryFileType = format and format:upper() or (audio and "AUDIOBOOK" or nil),
         primaryFileName = format and fileName(title, format) or nil,
+        formats = BookOrbit.formatNames(item.formats), -- (every format it comes in: the Library's lists say them)
         readProgress = n(item.progressPercentage), -- (0–100, as Grimmory's)
         lastReadTime = s(item.lastReadAt),
         readStatus = STATUS[item.readStatus],
@@ -545,6 +558,13 @@ local function wantsOnlyAudio(types)
         if tostring(t):upper() ~= "AUDIOBOOK" then return false end
     end
     return true
+end
+
+local function wantsAudioToo(types)
+    for _i, t in ipairs(type(types) == "table" and types or {}) do
+        if tostring(t):upper() == "AUDIOBOOK" then return true end
+    end
+    return false
 end
 
 local function emptyPage(page, size)
@@ -568,8 +588,9 @@ function BookOrbit:listBooks(params)
     local content = {}
     for _i, item in ipairs(list(data.items)) do
         local book = BookOrbit.toBook(item)
-        -- (a book with nothing KOReader opens, an audiobook say, isn't listed among the books)
-        if book and book.primaryFileType and book.primaryFileType ~= "AUDIOBOOK" then content[#content + 1] = book end
+        -- (a book with nothing KOReader opens, an audiobook say, isn't listed among the books;
+        --  it is when audiobooks were asked for along with them: the Library's All formats)
+        if book and book.primaryFileType and (book.primaryFileType ~= "AUDIOBOOK" or wantsAudioToo(params.fileType)) then content[#content + 1] = book end
     end
     local total = n(data.total) or #content
     return { content = content, page = page, size = size, totalElements = total,

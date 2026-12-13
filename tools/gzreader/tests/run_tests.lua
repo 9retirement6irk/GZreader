@@ -16527,13 +16527,58 @@ print("Calendar tab")
             menu.perpage, menu.drawn = 4, 0
             Lib.jump({ menu = menu }, "U")
             G_reader_settings:saveSetting(Lib.VIEW, was_view2)
-            check(menu._gz_top == nil and menu.page == 2 and menu.drawn == 1, "…over covers: the page of covers that holds it")
+            check(menu._gz_top == 8 and menu._gz_letter == "U" and menu.drawn == 1, "…over covers: from that book's row (the page settles on the row's first), the letter marked")
             local cms2 = io.open(PLUGIN .. "/gzreader_covermenu.lua"):read("*a")
             check(cms2:find("Strip:new{ w = strip_w, h = strip_h, letters = Lib.LETTERS, current = current", 1, true)
                 and select(2, cms2:gsub("CoverMenu%.withStrip%(m, rows_group, entries, strip_w", "")) == 2
                 and cms2:find('local rows = Lib.rowsOf(ges.distance, m._gz_row_h or 1) * (dir == "north" and 1 or -1)', 1, true)
                 and cms2:find('if e.gz_action == "more" and e.callback then', 1, true) and cms2:find("offset = m._gz_top - 1", 1, true),
                 "the list draws the strip, scrolls with a swipe up or down, starts at any row, and fetches more books when their row comes into view")
+            -- covers scroll by rows of covers; no page numbers at the foot (the owner, 2026-12-13)
+            check(Lib.scrollTop(1, 4, 40, 12, 4) == 5 and Lib.scrollTop(5, -4, 40, 12, 4) == 1 and Lib.scrollTop(1, 400, 40, 12, 4) == 29
+                and Lib.scrollTop(1, 400, 38, 12, 4) == 29 and Lib.scrollTop(7, 0, 40, 12, 4) == 5 and Lib.scrollTop(1, 4, 6, 12, 4) == 1,
+                "covers scroll a row of covers at a time: the first shown is always a row's first, and the end fills the screen")
+            check(cms2:find("CoverMenu.footer(m, not scrolls)", 1, true) and cms2:find("CoverMenu.hideFooter(m)", 1, true)
+                and cms2:find("m.available_height = m.available_height + h", 1, true)
+                and cms2:find("local top = Lib.scrollTop(m._gz_top, rows * across, #m.item_table, m.perpage or 1, across)", 1, true),
+                "the Library has no page numbers at its foot (their room goes to the books), in the list and over covers; other lists keep theirs")
+            -- formats: a filter, and every format on a book's line (the owner, 2026-12-13)
+            check(Lib.formatsText({ primaryFileType = "EPUB", formats = { "EPUB", "M4B" } }) == "EPUB \u{00B7} M4B"
+                and Lib.formatsText({ primaryFileType = "EPUB", formats = { "epub", "m4b" } }, true) == "Narrated EPUB \u{00B7} M4B"
+                and Lib.formatsText({ primaryFileType = "PDF" }) == "PDF" and Lib.formatsText({ primaryFileType = "AUDIOBOOK" }) == "Audiobook"
+                and Lib.formatsText({ primaryFileType = "AUDIOBOOK", formats = { "M4B", "MP3" } }) == "M4B \u{00B7} MP3" and Lib.formatsText(nil) == ""
+                and Lib.formatsText({}) == "", "a book's line names every format it comes in; an EPUB with narration is a Narrated EPUB; an audiobook's files by name")
+            local ep_, a2, pd = { primaryFileType = "EPUB" }, { primaryFileType = "AUDIOBOOK" }, { primaryFileType = "PDF" }
+            check(Lib.keepFormat("all", ep_) and Lib.keepFormat("all", a2) and Lib.keepFormat("epub", ep_) and not Lib.keepFormat("epub", pd) and not Lib.keepFormat("epub", a2)
+                and Lib.keepFormat("narrated", ep_, true) and not Lib.keepFormat("narrated", ep_, false) and not Lib.keepFormat("narrated", ep_, nil)
+                and not Lib.keepFormat("narrated", pd, true) and Lib.keepFormat("audio", a2) and not Lib.keepFormat("audio", ep_),
+                "the format filter: all, EPUB, Narrated EPUB (only ones known to be), audiobooks")
+            local fakep = { store = { narrated_known = { ["5"] = true, ["6"] = false }, audiobooks = { x = { narrated = "/books/n.epub" } } },
+                localPathFor = function(_s, id) return id == 7 and "/books/n.epub" or nil end }
+            check(Lib.narratedKnown(fakep, { id = 5 }) == true and Lib.narratedKnown(fakep, { id = 6 }) == false and Lib.narratedKnown(fakep, { id = 7 }) == true
+                and Lib.narratedKnown(fakep, { id = 8 }) == nil and Lib.narratedKnown(fakep, { id = 6, gz_narrated = true }) == true
+                and Lib.narratedKnown(fakep, { gz_path = "/books/n.epub" }) == true,
+                "narration is known from what the server said (kept), or from the narrated book being on the Kindle; else not known")
+            local was_format = G_reader_settings:readSetting(Lib.FORMAT)
+            G_reader_settings:saveSetting(Lib.FORMAT, nil)
+            local f_def, lbl_def = Lib.format(), Lib.barLabels().filter
+            G_reader_settings:saveSetting(Lib.FORMAT, "epub")
+            local lbl_epub = Lib.barLabels().filter
+            local rows_g = Lib.filterRows({ api = {} })
+            local rows_b = Lib.filterRows({ api = { readAloudChoices = function() end } })
+            G_reader_settings:saveSetting(Lib.FORMAT, was_format)
+            local function has(rows, text) for _i, r in ipairs(rows) do if type(r) == "table" and r.text == text then return r end end end
+            check(f_def == "all" and not lbl_def:find("EPUB", 1, true) and lbl_epub:find("\u{00B7} EPUB", 1, true) ~= nil, "All formats to begin with; a format chosen shows beside what's shown")
+            check(has(rows_g, "All formats") and has(rows_g, "EPUB").on == true and has(rows_g, "Audiobooks (M4B)") and not has(rows_g, "Narrated EPUB")
+                and has(rows_b, "Narrated EPUB") ~= nil, "the drop-down offers the formats under what's shown; Narrated EPUB where the server can say (BookOrbit)")
+            local BO2 = require("gzreader_bookorbit")
+            local fnames = BO2.formatNames({ "epub", "m4b", "EPUB", "", 5 })
+            check(#fnames == 2 and fnames[1] == "EPUB" and fnames[2] == "M4B" and #BO2.formatNames(nil) == 0
+                and BO2.toBook({ id = 3, title = "T", formats = { "epub", "m4b" } }).formats[2] == "M4B", "BookOrbit's books carry every format they come in")
+            local brs3 = io.open(PLUGIN .. "/gzreader_browser.lua"):read("*a")
+            check(brs3:find("if data and opts.after_fetch then data = opts.after_fetch(data) or data end", 1, true)
+                and brs3:find("if opts.mixed and Browser.isAudiobook(book) then return self:audiobookItem(book) end", 1, true)
+                and brs3:find('"formats", "gz_narrated"', 1, true), "a page's EPUBs can be asked about narration as it's fetched; All formats lists audiobooks among the books")
             local brs2 = io.open(PLUGIN .. "/gzreader_browser.lua"):read("*a")
             check(brs2:find("items.gz_paged = st", 1, true) ~= nil, "the server's list says which pages it holds")
         end)()
@@ -16635,7 +16680,8 @@ print("Calendar tab")
         rows[#rows].callback()
         check(G_reader_settings:isTrue("gzreader_grimmory_sort_reverse") and again == 2, "Reverse order: turned round")
         rows = Lib.filterRows(fake)
-        check(#rows == 3 and rows[2].on and rows[2].text == "On this Kindle", "what's shown: All books, On this Kindle, Not on this Kindle")
+        check(rows[4] == "-" and rows[2].on and rows[2].text == "On this Kindle" and rows[3].text == "Not on this Kindle" and rows[5].text == "All formats",
+            "what's shown: All books, On this Kindle, Not on this Kindle; then the formats")
         rows[3].callback()
         check(Lib.filter() == "server" and again == 3, "…chosen: kept, and the Library opened again")
         local BrowserM = require("gzreader_browser")

@@ -26,7 +26,7 @@ local Browser = {
 Browser.__index = Browser
 
 -- what GZreader uses of a book (Grimmory sends ~40 fields: ratings, tags…)
-local BOOK_FIELDS = { "id", "title", "authors", "primaryFileType", "primaryFileName", "primaryFileId",
+local BOOK_FIELDS = { "id", "title", "authors", "primaryFileType", "primaryFileName", "primaryFileId", "formats", "gz_narrated",
     "fileSizeKb", "readProgress", "seriesName", "seriesNumber", "coverUpdatedOn", "libraryId", "isPhysical", "personalRating",
     "lastReadTime", "readStatus" } -- (the last two: the Library says "Read" and when under a cover)
 local function slim(book)
@@ -65,6 +65,12 @@ function Browser:bookItem(book, with_series_number)
     if num then title = "#" .. num .. "  " .. title end
     local local_path = self.plugin:localPathFor(book.id)
     local fmt = type(book.primaryFileType) == "string" and book.primaryFileType or ""
+    -- (every format the book comes in, an EPUB with its own narration named as such: gzreader_library.lua)
+    local okf, all = pcall(function()
+        local Lib = require("gzreader_library")
+        return Lib.formatsText(book, Lib.narratedKnown(self.plugin, book))
+    end)
+    if okf and all and all ~= "" then fmt = all end
     local progress = tonumber(book.readProgress)
     local tag = fmt
     if progress and progress > 0 then
@@ -1164,6 +1170,7 @@ function Browser:openPaged(title, params, with_series_number, opts)
             local p = { page = page, size = PAGE_SIZE, fileType = opts.audio and Browser.AUDIO_TYPES or self.api.READABLE_TYPES }
             for k, v in pairs(params) do p[k] = v end
             local data, err = self.api:listBooks(p)
+            if data and opts.after_fetch then data = opts.after_fetch(data) or data end
             if data and opts.search and not matchesSearch(data, opts.search) then
                 -- an older Grimmory that ignores search= in its book list:
                 -- its own search instead (the whole library, newest first)
@@ -1177,6 +1184,7 @@ function Browser:openPaged(title, params, with_series_number, opts)
             if hide == nil then hide = require("gzreader_magazines").hider(self.plugin, params) or false end
             if hide and hide(book) then return nil end
             if opts.keep and not opts.keep(book) then return nil end -- (the Library showing only what is, or isn't, on the Kindle)
+            if opts.mixed and Browser.isAudiobook(book) then return self:audiobookItem(book) end -- (the Library's All formats)
             if isReadable(book) then return self:bookItem(book, with_series_number) end
         end,
     }
