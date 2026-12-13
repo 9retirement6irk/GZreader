@@ -1579,6 +1579,34 @@ print("Music Assistant (gzreader_musicassistant.lua): the sign-in, this Kindle's
         and Hub.SERVICE_NAMES.musicassistant == "Speakers (Music Assistant)" and Hub.AREAS.musicassistant == nil
         and Hub.ownSignIn({ store = {} }, "musicassistant") == nil,
         "its token is kept with the secrets; the device hub can be sent this sign-in (it doesn't make the Music page the hub's)")
+    -- PinePods through the hub too: the Podcasts sign-in sent, taken, and looked after by it
+    do
+        local PPm = require("gzreader_pinepods")
+        local pods = { store = { pinepods = { server = "https://pods.example.com", key = "pp-key-1", user_id = 3 } } }
+        local sent = Hub.ownSignIn(pods, "pinepods")
+        local can = false
+        for _i, svc in ipairs(Hub.SENDABLE) do if svc == "pinepods" then can = true end end
+        check(can and sent and sent.service == "pinepods" and sent.server == "https://pods.example.com" and sent.key == "pp-key-1" and sent.user_id == nil
+            and Hub.ownSignIn({ store = {} }, "pinepods") == nil and Hub.ownSignIn({ store = { pinepods = { server = "https://pods.example.com" } } }, "pinepods") == nil,
+            "PinePods: this device's sign-in can be sent to the hub (its address and API key); none without a key")
+        check(Hub.SERVICE_NAMES.pinepods == "Podcasts (PinePods)" and Hub.AREAS.pinepods == "podcasts", "…named Podcasts (PinePods) there, and the Podcasts sign-in is the hub's to look after")
+        local was_connect, asked = PPm.connect, nil
+        PPm.connect = function(p, server, key) asked = { p, server, key } return true end
+        local okh = Hub.signIn(pods, { v = 1, service = "pinepods", server = "https://pods.example.com", key = "pp-key-2" })
+        check(okh == true and asked and asked[1] == pods and asked[2] == "https://pods.example.com" and asked[3] == "pp-key-2",
+            "a PinePods sign-in from the hub: this device signs in to PinePods with it")
+        PPm.connect = was_connect
+        local Phone = require("gzreader_phone")
+        check(Phone.MANAGED_ROUTES["/podcasts"][1] == "podcasts" and Phone.MANAGED_ROUTES["/podcasts/disconnect"][2] == "podcasts",
+            "the phone setup page's Podcasts forms are the hub's when it looks after the sign-in")
+        local function read(rel) local f = assert(io.open(PLUGIN .. "/../../hub/gzhub/" .. rel)); local t = f:read("*a"); f:close(); return t end
+        local srv, pgs, vjs = read("server.py"), read("pages.py"), read("static/vault.js")
+        check(srv:find('"musicassistant", "pinepods")', 1, true) and srv:find('"pinepods": "PinePods"', 1, true)
+            and pgs:find('("podcasts", "Podcasts", ("pinepods",), "PinePods, for the Podcasts tab."),', 1, true)
+            and vjs:find('pinepods: { name: "Podcasts (PinePods)", fields: [["server", "Address"], ["key", "API key", true]]', 1, true)
+            and vjs:find('{ id: "podcasts", name: "Podcasts", services: ["pinepods"]', 1, true),
+            "the hub keeps a PinePods sign-in: its own Podcasts category on a person's page, an address and an API key (sealed like the others)")
+    end
     -- the Output tile: a Bluetooth Kindle, signed in, a Bluetooth speaker connected, something playing
     local Touch, TTS = require("gzreader_touch"), require("gzreader_tts")
     local k_bt, k_conn = Touch.btAudio, TTS.bluetoothAudio

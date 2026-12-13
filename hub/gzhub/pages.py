@@ -264,6 +264,7 @@ CATEGORIES = [
     ("house", "House", ("homeassistant",), "Home Assistant, for the House tab."),
     ("calendar", "Calendar", ("caldav", "calendar_links"), "Calendar links and a CalDAV account."),
     ("music", "Music", ("plex", "musicassistant"), "Plex, for the Music tab; Music Assistant, to play a Kindle on your speakers."),
+    ("podcasts", "Podcasts", ("pinepods",), "PinePods, for the Podcasts tab."),
     ("ai", "AI", ("ai_claude", "ai_openai"), "Claude, or a service that speaks OpenAI's API."),
 ]
 TONES = [("#cfe0ff", "#1d4fa8"), ("#ffe1bf", "#8a4b00"), ("#d9f2e4", "#145c3c"), ("#f7d6e6", "#8a1f52"), ("#e6defd", "#4b2fa3"),
