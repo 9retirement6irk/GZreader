@@ -2144,5 +2144,30 @@ check(cl:find("Daily paper", 1, true) or cl:find("daily paper", 1, true), "the c
         "the paper, a story from it and its puzzles each answer the Home key")
 end)()
 
+print("== a colour is never compared with nil (it stops GZreader on a colour Kindle)")
+;(function()
+    -- The word search stopped GZreader on a Scribe Colorsoft (2026-12-12): `Paper.ink("#000000") ~= nil`.
+    -- With colour on, ink() is a Blitbuffer colour, and LuaJIT asks the colour's own == for cdata ~= nil,
+    -- which reads nil as a colour ("attempt to index local 'color'"). Grey Kindles get nil and never see it.
+    local pz = read(PLUGIN .. "/gzreader_puzzlescreen.lua")
+    check(pz:find('local colour = require("gzreader_colour").enabled() == true', 1, true) ~= nil and not pz:find('ink("#000000") ~= nil', 1, true),
+        "the word search asks whether the screen is colour, not whether a colour is nil")
+    local bad = {}
+    local ls = io.popen("ls '" .. PLUGIN .. "'/*.lua 2>/dev/null")
+    for file in ls:lines() do
+        local n = 0
+        for line in io.lines(file) do
+            n = n + 1
+            local code = line:gsub("%-%-.*$", "")
+            if code:find("[iI]nk%b()%s*[~=]=%s*nil") or code:find("ColorRGB32%b()%s*[~=]=%s*nil") or code:find("Colour%.of%b()%s*[~=]=%s*nil")
+                or code:find("nil%s*[~=]=%s*[%w_%.]*[iI]nk%b()") then
+                bad[#bad + 1] = file:match("[^/]+$") .. ":" .. n
+            end
+        end
+    end
+    ls:close()
+    check(#bad == 0, "no file compares a colour call with nil (" .. table.concat(bad, " ") .. ")")
+end)()
+
 print(string.format("%d passed, %d failed", pass, fail))
 os.exit(fail == 0 and 0 or 1)

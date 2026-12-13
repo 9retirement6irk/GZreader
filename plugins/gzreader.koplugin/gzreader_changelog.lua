@@ -7,6 +7,12 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "Game board: the word search no longer stops GZreader on a colour Kindle", text = "Opening a word search on a colour Kindle (Colorsoft, Scribe Colorsoft) closed GZreader: the page asked whether a colour was there in a way that fails once colour is on. It now asks whether the screen is colour. Grey Kindles were never affected." },
+        },
+    },
+    {
         version = "2026.12.03",
         changes = {
             { short = "The dictionary downloads from GZreader's website, or from your device hub", text = "The English dictionary now comes from GZreader's website, where the sticker and paper packs are, with the updates branch as a fallback. A Kindle joined to a device hub gets it from the hub, which fetches it from the website once and keeps it for all its Kindles. Wherever it comes from, it's checked against its listed size and SHA-256 before it's added. The sync page takes it from the website too." },
