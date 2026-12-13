@@ -12,3 +12,8 @@ GZreader recognizes picture books when you open or download them and fits them b
 Small scans are enlarged to fill the screen, so they can look a little soft. An EPUB made from a PDF, with its text separate from its pictures, isn't treated as a picture book.
 
 Books brought by the [sync page](Sync-with-a-Computer) have their big pictures made the screen's size first, so they open faster on older Kindles.
+
+## On colour Kindles
+
+On a Colorsoft or Scribe Colorsoft, pages that are largely pictures show in colour as you read, and so do colour highlights. (The Kindle's usual page-turn refresh is grey-only; GZreader uses the colour one for these pages. Pages of text keep the usual page turn.) Colour rendering can be turned off in KOReader's settings; pages are then grey as on other Kindles.
+

@@ -2049,6 +2049,8 @@ function KindleScribeColorSoft:init()
 
     -- Enable the so-called "fast" mode, so as to prevent the driver from silently promoting refreshes to REAGL.
     self.screen:_MTK_ToggleFastMode(true)
+    -- GZreader: picture pages in colour (the grey page waveforms swapped for AUTO; gzcolourrefresh.lua)
+    pcall(function() require("device/kindle/gzcolourrefresh").install(self.screen) end)
 
     Kindle.init(self)
 
@@ -2107,6 +2109,8 @@ function KindleColorSoft:init()
 
     -- Enable the so-called "fast" mode, so as to prevent the driver from silently promoting refreshes to REAGL.
     self.screen:_MTK_ToggleFastMode(true)
+    -- GZreader: picture pages in colour (the grey page waveforms swapped for AUTO; gzcolourrefresh.lua)
+    pcall(function() require("device/kindle/gzcolourrefresh").install(self.screen) end)
 
     Kindle.init(self)
 end

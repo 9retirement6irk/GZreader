@@ -371,6 +371,10 @@ sec "the English dictionary on GZreader's site (docs/dictionary: its list, its z
 timeout 60 python3 "$T/dictionary_site_test.py" 2>&1 | grep -E "FAIL|passed"
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail
 
+sec "colour pages on colour Kindles (the page's waveform)"
+(cd "$T" && luajit colour_refresh_test.lua "$REPO" "$KOBASE") 2>&1 | grep -E "FAIL|passed"
+[ "${PIPESTATUS[0]}" -eq 0 ] || fail
+
 sec "the wiki's links"
 timeout 60 python3 "$T/wiki_test.py" 2>&1 | grep -E "FAIL|passed"
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail

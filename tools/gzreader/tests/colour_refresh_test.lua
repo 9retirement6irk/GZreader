@@ -1,0 +1,56 @@
+-- Colour pages on colour Kindles (frontend/device/kindle/gzcolourrefresh.lua): a picture page is
+-- refreshed with the driver's AUTO waveform, not the grey REAGL / GC16 ones (the owner's Scribe
+-- Colorsoft showed picture books in greys until a menu was opened, 2026-12-13).
+--   luajit colour_refresh_test.lua <repo>
+local REPO = arg[1]
+local pass, fail = 0, 0
+local function check(cond, msg)
+    if cond then pass = pass + 1; print("  ok   " .. msg) else fail = fail + 1; print("  FAIL " .. msg) end
+end
+local R = dofile(REPO .. "/frontend/device/kindle/gzcolourrefresh.lua")
+-- the Kindle's numbers (ffi/mxcfb_kindle_h.lua)
+local C = { WAVEFORM_MODE_AUTO = 257, MTK_WAVEFORM_MODE_DU = 1, MTK_WAVEFORM_MODE_GC16 = 2, MTK_WAVEFORM_MODE_GLR16 = 4, MTK_WAVEFORM_MODE_GLD16 = 5,
+    MTK_WAVEFORM_MODE_A2 = 6, MTK_WAVEFORM_MODE_GLKW16 = 9 }
+local modes = { auto = 257, grey = { [4] = true, [5] = true, [2] = true } }
+check(R.waveform(4, true, true, modes) == 257, "a picture page turned (REAGL), colour on: AUTO")
+check(R.waveform(2, true, true, modes) == 257, "…its full refresh (GC16): AUTO")
+check(R.waveform(4, nil, true, modes) == 4 and R.waveform(4, false, true, modes) == 4, "a page of text: REAGL as before")
+check(R.waveform(4, true, false, modes) == 4, "colour rendering off: as before")
+check(R.waveform(1, true, true, modes) == 1 and R.waveform(6, true, true, modes) == 6 and R.waveform(9, true, true, modes) == 9 and R.waveform(257, true, true, modes) == 257,
+    "the fast ones, night mode's and AUTO itself: left alone")
+
+local calls = {}
+local colour_on = true
+local screen = { mech_refresh = function(_fb, flashing, wf, x, y, w, h, dither) calls[#calls + 1] = { flashing, wf, x, y, w, h, dither }; return "done" end,
+    isColorEnabled = function() return colour_on end }
+check(R.install(screen, C) == true and R.install(screen, C) == false, "put in once")
+local ret = screen:mech_refresh(false, C.MTK_WAVEFORM_MODE_GLR16, 1, 2, 3, 4, true)
+local c = calls[#calls]
+check(ret == "done" and c[1] == false and c[2] == 257 and c[3] == 1 and c[4] == 2 and c[5] == 3 and c[6] == 4 and c[7] == true,
+    "the screen's refresh: the same call with the waveform swapped (the region, the flash and the dither hint untouched)")
+screen:mech_refresh(true, C.MTK_WAVEFORM_MODE_GC16, 0, 0, 10, 10, true)
+check(calls[#calls][1] == true and calls[#calls][2] == 257, "a flashing refresh stays flashing")
+screen:mech_refresh(false, C.MTK_WAVEFORM_MODE_GLR16, 0, 0, 10, 10, nil)
+check(calls[#calls][2] == 4, "no picture hint: REAGL")
+colour_on = false
+screen:mech_refresh(false, C.MTK_WAVEFORM_MODE_GLR16, 0, 0, 10, 10, true)
+check(calls[#calls][2] == 4, "colour switched off in KOReader's settings: REAGL")
+screen.isColorEnabled = function() error("no") end
+check(pcall(screen.mech_refresh, screen, false, C.MTK_WAVEFORM_MODE_GLR16, 0, 0, 1, 1, true) and calls[#calls][2] == 4, "a screen that can't say: as before, no error")
+check(R.install(nil, C) == false and R.install({}, C) == false, "no screen, or one without this kind of refresh: nothing done")
+
+local dev = assert(io.open(REPO .. "/frontend/device/kindle/device.lua")):read("*a")
+local n = select(2, dev:gsub('require%("device/kindle/gzcolourrefresh"%)%.install%(self%.screen%)', ""))
+local a1 = dev:find("function KindleScribeColorSoft:init()", 1, true)
+local a2 = dev:find("function KindleColorSoft:init()", 1, true)
+local i1 = dev:find('gzcolourrefresh").install', a1, true)
+local i2 = dev:find('gzcolourrefresh").install', a2, true)
+check(n == 2 and i1 and i1 - a1 < 1600 and i2 and i2 - a2 < 1600, "the two colour Kindles put it in at start (and no other Kindle)")
+local hdr = io.open((arg[2] or "") .. "/ffi/mxcfb_kindle_h.lua")
+if hdr then
+    local h = hdr:read("*a"); hdr:close()
+    check(h:find("WAVEFORM_MODE_AUTO = 257;", 1, true) and h:find("MTK_WAVEFORM_MODE_GLR16 = 4;", 1, true) and h:find("MTK_WAVEFORM_MODE_GLD16 = 5;", 1, true)
+        and h:find("MTK_WAVEFORM_MODE_GC16 = 2;", 1, true), "KOReader's Kindle header has the waveforms by these names")
+end
+print(string.format("%d passed, %d failed", pass, fail))
+os.exit(fail == 0 and 0 or 1)

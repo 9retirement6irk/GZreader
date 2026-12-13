@@ -7,6 +7,12 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "Colour Kindles: picture books and magazines show in colour while you read, not only with a menu open", text = "On a Colorsoft or Scribe Colorsoft, a page of pictures (a picture book, a magazine, a comic) came up in greys, banded, and only showed its colours while the reading menu was open over it. The page was being refreshed with the Kindle's grey page-turn waveforms; menus use the one that drives the colour layer. Pages that are largely pictures, and pages with a colour highlight, are now refreshed that way too. Pages of text keep the usual crisp page turn, and nothing changes with colour rendering switched off or on grey Kindles." },
+        },
+    },
+    {
         version = "2026.12.03",
         changes = {
             { short = "The dictionary downloads from GZreader's website, or from your device hub", text = "The English dictionary now comes from GZreader's website, where the sticker and paper packs are, with the updates branch as a fallback. A Kindle joined to a device hub gets it from the hub, which fetches it from the website once and keeps it for all its Kindles. Wherever it comes from, it's checked against its listed size and SHA-256 before it's added. The sync page takes it from the website too." },
