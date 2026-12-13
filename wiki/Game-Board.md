@@ -47,7 +47,7 @@ In the **word search**, find a word by drawing along it, by drawing a loop round
 - **Word search**: draw along a word with your finger or the pen, or tap its first and last letters.
 - **Crossword**: tap a square, then a letter. Tap the square again to switch between across and down. **✓?** checks your answers.
 - **Scramble**: tap two letters to swap them until the word is right. **Hint** fixes one letter.
-- **Maze**: tap or swipe the way to go, from the top left to the bottom right.
+- **Maze**: from the top left to the bottom right. **Draw the way with the pen** (or drag a finger): start at the dot and trace along the passages, round as many corners as you like; when you lift, you walk the line as far as it stays between the walls. You can also tap or swipe the way to go. The way you've come is drawn as a line.
 - **Bingo**: **Call the next ball**, then tap the square to mark it. Five in a line is BINGO.
 
 With keys, the 5-way moves and Press chooses. On a keyboard Kindle, **N** starts again and **H** gives a hint.

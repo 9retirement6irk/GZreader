@@ -1529,6 +1529,51 @@ pl.store.daily.puzzles.maze = { cols = 12, rows = 14, at = 168, seen = "1,168" }
 check(Pz.finished(pl).maze == true and #Pz.mazeMove(pl, 12, 14, "n") == 0 and select(2, Pz.finished(pl)) == 2, "at the way out: solved, and it stays there")
 Pz.mazeClear(pl)
 check(select(2, Pz.dayMaze(pl, 12, 14)) == 1, "Start again: back at the start")
+-- a line drawn through the maze (the pen): the way you go
+;(function()
+    -- a small maze by hand, 3 across and 2 down:   1 - 2   3
+    --                                              |       |
+    --                                              4 - 5 - 6   (open sides: n 1, e 2, s 4, w 8)
+    local hm = { cols = 3, rows = 2, cells = { 2 + 4, 8, 4, 1 + 2, 8 + 2, 8 + 1 } }
+    local function eq_list(a, b)
+        if #a ~= #b then return false end
+        for i = 1, #a do if a[i] ~= b[i] then return false end end
+        return true
+    end
+    check(Pz.mazeSide(hm, 1, 2) == "e" and Pz.mazeSide(hm, 1, 4) == "s" and Pz.mazeSide(hm, 4, 1) == "n" and Pz.mazeSide(hm, 2, 1) == "w"
+        and Pz.mazeSide(hm, 3, 4) == nil and Pz.mazeSide(hm, 1, 5) == nil and Pz.mazeSide(hm, 4, 7) == nil, "which side a square is on (not round a row's end)")
+    check(eq_list(Pz.mazeTrace(hm, 1, { 1, 4, 5, 6 }), { 4, 5, 6 }), "a line from where you are, along the open way: walked square by square to the way out")
+    check(eq_list(Pz.mazeTrace(hm, 1, { 1, 2, 3 }), { 2 }), "a line that crosses a wall: as far as the wall")
+    check(eq_list(Pz.mazeTrace(hm, 1, { 1, 2, 5 }), { 2 }), "…a wall underfoot too")
+    check(eq_list(Pz.mazeTrace(hm, 1, { 4, 5 }), { 4, 5 }), "a line begun in the next square: taken up there")
+    check(eq_list(Pz.mazeTrace(hm, 1, { 3, 6, 5, 4, 1, 4, 5 }), { 4, 1, 4, 5 }), "a line begun elsewhere: nothing until it reaches a square you can step into, then followed")
+    check(eq_list(Pz.mazeTrace(hm, 4, { 4, 6 }), { 5, 6 }), "a square the pen jumped along an open run is walked too")
+    check(eq_list(Pz.mazeTrace(hm, 1, { 1, 3 }), {}), "…not through a wall")
+    check(eq_list(Pz.mazeTrace(hm, 1, { 1, 4, 1, 4, 5 }), { 4, 1, 4, 5 }), "back and on again: each step")
+    check(eq_list(Pz.mazeTrace(hm, 1, { 1, 4, 5, 6, 3 }), { 4, 5, 6 }), "at the way out it stops")
+    check(eq_list(Pz.mazeTrace(hm, 1, {}), {}) and eq_list(Pz.mazeTrace(hm, 1, { 1, 1, 99, 0 }), {}), "no line, or one that goes nowhere: nowhere")
+    check(eq_list(Pz.mazeRoute(hm, 1, 6), { 1, 4, 5, 6 }) and eq_list(Pz.mazeRoute(hm, 1, 1), { 1 }) and eq_list(Pz.mazeRoute(hm, 1, 3), { 1, 4, 5, 6, 3 }),
+        "the one way from the way in to a square (drawn as your line)")
+    -- the page's part: the squares under a line's points
+    local Scr_ = require("gzreader_puzzlescreen")
+    local b = { x = 100, y = 50, cell = 40, n = 3, rows = 2 }
+    local under = Scr_.mazeCells({ { 110, 60 }, { 110, 110 }, { 230, 115 } }, b, 3, 2)
+    check(eq_list(under, { 1, 4, 5, 6 }), "the squares a line passes, in order: a long stretch between two points misses none")
+    check(eq_list(Scr_.mazeCells({ { 10, 10 }, { 110, 60 }, { 110, 62 }, { 60, 60 } }, b, 3, 2), { 1 }), "points off the maze are left out; a square isn't listed twice running")
+    -- kept, as a move is
+    local dm2, at0 = Pz.dayMaze(pl, 12, 14)
+    local step1 = Pz.mazeOpen(dm2, 1, "e") and 2 or 13
+    local walked = Pz.mazeFollow(pl, 12, 14, { 1, step1 })
+    local at_now, seen_now = select(2, Pz.dayMaze(pl, 12, 14))
+    check(at0 == 1 and #walked == 1 and at_now == step1 and seen_now[step1] and seen_now[1], "a line's walk is kept, with where you've been")
+    check(#Pz.mazeFollow(pl, 12, 14, { 100, 101 }) == 0 and select(2, Pz.dayMaze(pl, 12, 14)) == step1, "a line nowhere near you changes nothing")
+    Pz.mazeClear(pl)
+    local psrc_ = read(PLUGIN .. "/gzreader_puzzlescreen.lua")
+    check(psrc_:find('if (self.kind ~= "words" and self.kind ~= "maze") or not ges.start_pos then return false end', 1, true)
+        and psrc_:find("if self:trace(d.path) then return true end", 1, true) and psrc_:find("if self:trace(drawn.path) then return true end", 1, true)
+        and psrc_:find("local route = Pz.mazeRoute(mz, 1, self.at)", 1, true),
+        "the page keeps the line as it's drawn (slow or fast), walks it on release, and draws your way as a line")
+end)()
 
 -- the next day: new puzzles, nothing carried over; the switch
 local st_p = Pz.state(pl, "2031-05-05")

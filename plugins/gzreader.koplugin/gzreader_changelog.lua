@@ -7,6 +7,12 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "Maze: draw your way with the pen (or drag a finger); the way you've come is drawn as a line", text = "In the maze (game board, daily paper), a line drawn through the passages with the pen, or a finger dragged along them, is now the way you go: start at your dot, trace round as many corners as you like, and when you lift you walk the line as far as it stays between the walls (it stops at the first wall it crosses). A line begun a little way off is taken up where it reaches you. Tapping and swiping the way to go work as before. The way you've come from the start is now drawn as a line instead of dots along it." },
+        },
+    },
+    {
         version = "2026.12.03",
         changes = {
             { short = "The dictionary downloads from GZreader's website, or from your device hub", text = "The English dictionary now comes from GZreader's website, where the sticker and paper packs are, with the updates branch as a fallback. A Kindle joined to a device hub gets it from the hub, which fetches it from the website once and keeps it for all its Kindles. Wherever it comes from, it's checked against its listed size and SHA-256 before it's added. The sync page takes it from the website too." },
