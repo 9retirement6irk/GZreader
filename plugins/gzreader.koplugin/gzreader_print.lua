@@ -109,14 +109,17 @@ end
 --- the sheet on its side. The picture is kept as it is where it can be
 --- (between MIN_DPI and MAX_DPI; one within 2% of fitting isn't resampled,
 --- which can take a sliver off the margin).
-function Print.place(w, h, paper)
+function Print.place(w, h, paper, span)
     local pw, ph = paper.w, paper.h
-    if w > h then pw, ph = ph, pw end
+    -- (`span`: the pixels that fill the sheet's width, for a picture that is a piece of a page —
+    -- a drawing saved as just its ink — so it prints at the size it was drawn, not blown up to fill the sheet)
+    local full = (span and span > w) and span or w
+    if w > h and full == w then pw, ph = ph, pw end
     local inner_w, inner_h = (pw - 2 * Print.MARGIN) / 72, (ph - 2 * Print.MARGIN) / 72 -- inches
-    local dpi = math.max(w / inner_w, h / inner_h)
+    local dpi = math.max(full / inner_w, h / inner_h)
     dpi = math.min(Print.MAX_DPI, math.max(Print.MIN_DPI, dpi))
     local sheet_w, sheet_h = math.floor(pw / 72 * dpi + 0.5), math.floor(ph / 72 * dpi + 0.5)
-    local scale = math.min(inner_w * dpi / w, inner_h * dpi / h)
+    local scale = math.min(inner_w * dpi / full, inner_h * dpi / h)
     if scale > 0.98 and scale < 1.02 then scale = 1 end -- (as drawn: no resampling for a pixel or two)
     local iw, ih = math.max(1, math.floor(w * scale + 0.5)), math.max(1, math.floor(h * scale + 0.5))
     iw, ih = math.min(iw, sheet_w), math.min(ih, sheet_h)
@@ -127,10 +130,10 @@ end
 --- A page's picture (a Blitbuffer) put on its sheet and saved as a JPEG:
 --- { path, w, h, pw, ph, grey }, or nil, why. Tests replace this (no real
 --- pictures there).
-function Print.writePage(bb, path, paper, grey)
+function Print.writePage(bb, path, paper, grey, span)
     local BB = require("ffi/blitbuffer")
     local ffi = require("ffi")
-    local at = Print.place(bb:getWidth(), bb:getHeight(), paper)
+    local at = Print.place(bb:getWidth(), bb:getHeight(), paper, span)
     if bb:getType() == BB.TYPE_BB8 or bb:getType() == BB.TYPE_BB4 or bb:getType() == BB.TYPE_BB8A then grey = true end
     local sheet = BB.new(at.w, at.h, BB.TYPE_BBRGB24)
     sheet:fill(BB.COLOR_WHITE)
@@ -356,7 +359,7 @@ local function sleep(s) require("socket").sleep(s) end
 --- wait a little for the printer to say how it went.
 --- `job`: address, paper, grey, copies, title, dir (work files, removed
 --- after), produce(add): calls add(bb) for each page's picture (add
---- returns false to stop).
+--- returns false to stop; add(bb, span): a piece of a page, see Print.place).
 --- Returns { ok, pages, format, jobs, state ("completed"…), err, reasons }.
 function Print.run(job)
     local addr = Ipp.address(job.address)
@@ -379,12 +382,12 @@ function Print.run(job)
     end
     local grey = job.grey or not caps.color
     local pages, failed = {}, nil
-    local ok_p, perr = pcall(job.produce, function(bb)
+    local ok_p, perr = pcall(job.produce, function(bb, span)
         if cancelled(job) then return false end
         if #pages >= Print.MAX_PAGES then return false end
         local n = #pages + 1
         progress(job, "page " .. n)
-        local page, werr = Print.writePage(bb, string.format("%s/page-%03d.jpg", job.dir, n), job.paper, grey)
+        local page, werr = Print.writePage(bb, string.format("%s/page-%03d.jpg", job.dir, n), job.paper, grey, span)
         if not page then failed = werr; return false end
         pages[n] = page
         return true
@@ -625,6 +628,8 @@ function Print.note(plugin, memo)
     local paper = Print.paper(plugin)
     local colour = Print.colour() and Print.store(plugin).grey ~= true
     local Memos = require("gzreader_memos")
+    local Notes = require("gzreader_notes")
+    local span = Device.screen:getWidth()
     local first = tostring(memo.content or ""):match("([^\n]+)") or ""
     first = first:gsub("^[#%s>*-]+", ""):sub(1, 50)
     Print.start(plugin, { title = first ~= "" and first or "Note", produce = function(add)
@@ -642,7 +647,8 @@ function Print.note(plugin, memo)
             if fileSize(path) then
                 local okr, bb = pcall(function() return require("ui/renderimage"):renderImageFile(path, false) end)
                 if okr and bb then
-                    local more = add(bb)
+                    -- (a drawing is saved as just its ink: on paper at the size it was drawn on the screen)
+                    local more = add(bb, Notes.isDrawing(a) and span or nil)
                     bb:free()
                     if more == false then return end
                 else

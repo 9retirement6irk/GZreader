@@ -741,6 +741,11 @@ function DrawScreen:flyoutRows(which)
         if self.sketch and self.sketch.zoomed then rows[#rows + 1] = { id = "whole", row = true, label = _("Whole page") } end
         -- (writing on a PDF: its page's links, listed; where a finger draws, a tap on one would be ink)
         if self.sheet and #self:pageLinks() > 0 then rows[#rows + 1] = { id = "links", row = true, label = _("Links on this page…") } end
+        -- (on paper, on a printer on the Wi-Fi: gzreader_print.lua)
+        if self:canPrint() then
+            rows[#rows + 1] = { id = "print-page", row = true, label = #(self.pages or {}) > 1 and _("Print this page") or _("Print") }
+            if #(self.pages or {}) > 1 then rows[#rows + 1] = { id = "print-all", row = true, label = _("Print all pages") } end
+        end
         -- (the page: emptied, Undo brings it back; or taken out, when there are others)
         rows[#rows + 1] = { id = "clear", row = true, label = _("Erase page") }
         if #(self.pages or {}) > 1 then rows[#rows + 1] = { id = "delete-page", row = true, label = _("Delete page…") } end
@@ -3417,6 +3422,7 @@ function DrawScreen:use(t)
         self.flyout = nil; self.after = "entry"; self:done()
     elseif t.id == "cancel" then self.flyout = nil; self:layoutBar(); self:cancel()
     elseif t.id == "links" then self:setFlyout(nil); self:showLinks()
+    elseif t.id == "print-page" or t.id == "print-all" then self:setFlyout(nil); self:printPages(t.id == "print-all")
     elseif t.id == "typing" then
         -- a journal entry's drawing, or the quick note's: back to typing (the drawing kept)
         Log.info("drawing:", self.sticky and "quick note" or "journal", "back to typing")
@@ -3529,6 +3535,70 @@ function DrawScreen:deletePage(i)
     self:showPage(math.max(1, math.min(self.index > i and self.index - 1 or self.index, #self.pages)), true)
     Log.info("drawing: page", i, "deleted,", #self.pages, "left")
     return true
+end
+
+-- ------------------------------------------------------------ printing
+
+--- Printing is offered: a printer can be reached (Wi-Fi Kindles), and this isn't the quick note's small drawing.
+function DrawScreen:canPrint()
+    if self.sticky or not self.plugin then return false end
+    local ok, Print = pcall(require, "gzreader_print")
+    return ok and Print.available(self.plugin) == true
+end
+
+--- The page showing as a picture for the paper: its own paper where it has
+--- one (a template, a planner's page), else the whole page; ink, pictures
+--- and what it's written on, none of the tools. A copy: the caller frees it.
+function DrawScreen:pagePicture()
+    local c = self.canvas
+    local r = self.sketch:pageRect()
+    local x0, y0, cw, ch = 0, 0, c.w, c.h
+    if r then
+        x0, y0 = math.max(0, math.floor(r.x)), math.max(0, math.floor(r.y))
+        cw, ch = math.min(c.w - x0, math.floor(r.w)), math.min(c.h - y0, math.floor(r.h))
+    end
+    if cw < 1 or ch < 1 then x0, y0, cw, ch = 0, 0, c.w, c.h end
+    local part = Blitbuffer.new(cw, ch, self.canvas_bb:getType())
+    part:blitFrom(self.canvas_bb, 0, 0, x0, y0, cw, ch)
+    return part
+end
+
+--- The pages to print: this one, or all of them in order (of all, one with
+--- nothing on it and no paper of its own is left out when they're made).
+function DrawScreen:printList(all)
+    if not all then return { self.index } end
+    local list = {}
+    for i = 1, #self.pages do list[#list + 1] = i end
+    return list
+end
+
+--- Prints this page, or all of them, as they are now (saved or not). The
+--- pages are made into pictures in the background process: it turns the
+--- pages there, this screen stays on the page it's on.
+function DrawScreen:printPages(all)
+    local Print = require("gzreader_print")
+    local list = self:printList(all)
+    local function go()
+        Print.start(self.plugin, { title = self.title and self.title ~= "" and self.title or "Drawing", total = #list, produce = function(add)
+            self._saving = true -- (pages shown only to be pictured: nothing written down on the way)
+            for _i, i in ipairs(list) do
+                if self.index ~= i then self:showPage(i, true)
+                elseif self.sketch:unzoom() then self:repaintCanvas() end
+                -- (of all pages, one with nothing on it and no paper of its own is left out)
+                if #list == 1 or not self.sketch:isEmpty() or self.sketch:pageRect() then
+                    local bb = self:pagePicture()
+                    local more = add(bb)
+                    bb:free()
+                    if more == false then return end
+                end
+            end
+        end })
+    end
+    if #list > Print.ASK_ABOVE then
+        local ConfirmBox = require("ui/widget/confirmbox")
+        return UIManager:show(ConfirmBox:new{ text = T(_("Print %1 pages?"), math.min(#list, Print.MAX_PAGES)), ok_text = _("Print"), ok_callback = go })
+    end
+    go()
 end
 
 --- Page `i` as a small picture at most w x h (kept until the page changes):

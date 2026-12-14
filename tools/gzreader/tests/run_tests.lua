@@ -14538,8 +14538,8 @@ print("Notes (Memos v0.31)")
                 local opts = o1 and o2 and dsrc3:sub(o1, o2) or ""
                 local order = {}
                 for id in opts:gmatch('rows%[#rows %+ 1%] = { id = "([%w-]+)"') do order[#order + 1] = id end
-                check(table.concat(order, ",") == "immich,whole,links,clear,delete-page,show-note,cancel,archive-note,delete-note",
-                    "its ⋮: (Picture from Immich, Whole page when zoomed, a PDF page's links,) Erase page, Delete page (with other pages), (a planner's Show as a note,) Close without saving, a note's Archive and Delete; no New page " .. table.concat(order, ","))
+                check(table.concat(order, ",") == "immich,whole,links,print-page,print-all,clear,delete-page,show-note,cancel,archive-note,delete-note",
+                    "its ⋮: (Picture from Immich, Whole page when zoomed, a PDF page's links,) Print this page, Print all pages, Erase page, Delete page (with other pages), (a planner's Show as a note,) Close without saving, a note's Archive and Delete; no New page " .. table.concat(order, ","))
                 check(opts:find('if #(self.pages or {}) > 1 then rows[#rows + 1] = { id = "delete-page"', 1, true) ~= nil
                     and dsrc3:find('elseif t.id == "delete-page" then', 1, true) ~= nil and dsrc3:find("self:askDeletePage(self.index)", 1, true) ~= nil,
                     "…Delete page only when the note has other pages, and it asks first")
@@ -30844,6 +30844,15 @@ print("Printing (gzreader_print.lua, gzreader_ipp.lua): a book's pages and notes
         and same.scale == 1 and same.iw == 1155 and same.ih == 1530 and same.w == 1275 and same.h == 1650,
         "print: a small screen's page is enlarged to the paper; a wide picture turns the sheet; a page drawn for the paper isn't resampled")
 
+    -- a drawing saved as just its ink (a piece of the page): on paper at the size it was drawn
+    local doodle = Print.place(465, 310, L, 1860)
+    local whole = Print.place(1860, 2480, L, 1860)
+    local banner = Print.place(1800, 400, L, 1860)
+    check(doodle.pw == 612 and doodle.iw / doodle.w > 0.2 and doodle.iw / doodle.w < 0.25 and math.abs(doodle.iw / doodle.ih - 1.5) < 0.02
+        and math.abs(doodle.x + doodle.iw / 2 - doodle.w / 2) <= 1 and whole.iw == scribe.iw and whole.w == scribe.w
+        and banner.pw == 612 and banner.iw / banner.w > 0.8 and Print.place(465, 310, L).pw == 792,
+        "print: a small drawing (a quarter of the screen wide) is a quarter of the sheet wide, not blown up to fill it; the sheet stays upright")
+
     -- pages as one PDF
     local pg1, pg2 = dir .. "/p1.jpg", dir .. "/p2.jpg"
     fakeJpeg(pg1, 1275, 1650, 1)
@@ -30879,9 +30888,9 @@ print("Printing (gzreader_print.lua, gzreader_ipp.lua): a book's pages and notes
     -- the job: ask the printer, make the pages, send, hear how it went
     local written = {}
     local write_was = Print.writePage
-    Print.writePage = function(bb, to, paper, grey)
+    Print.writePage = function(bb, to, paper, grey, span)
         fakeJpeg(to, bb.w, bb.h, grey and 1 or 3)
-        written[#written + 1] = { paper = paper.id, grey = grey }
+        written[#written + 1] = { paper = paper.id, grey = grey, span = span }
         return { path = to, w = bb.w, h = bb.h, pw = paper.w, ph = paper.h, grey = grey }
     end
     local function newJob(count, extra)
@@ -31023,6 +31032,58 @@ print("Printing (gzreader_print.lua, gzreader_ipp.lua): a book's pages and notes
     Print.note(plugin, { content = "", attachments = {} })
     check(#jobs() == 0 and said[#said] == "There is nothing in this note to print.", "print: an empty note: said so")
     Print.htmlPages = html_was
+    -- drawings: from the drawing screen (the page as it is, with its paper), and a note's (its ink, at its size)
+    reset(); written = {}
+    Print.run(newJob(0, { produce = function(add) add({ w = 400, h = 300 }, 1860); add({ w = 1860, h = 2480 }) end }))
+    check(#jobs() == 1 and jobs()[1].pdf.pages == 2 and written[1].span == 1860 and written[2].span == nil,
+        "print: a page that is a piece of one says how wide the whole is; the others don't")
+    local psrc = io.open(PLUGIN .. "/gzreader_print.lua"):read("*a")
+    check(psrc:find("local more = add(bb, Notes.isDrawing(a) and span or nil)", 1, true) ~= nil and psrc:find("local span = Device.screen:getWidth()", 1, true) ~= nil,
+        "print: a note's drawings go on paper at the size they were drawn; its photos fill the sheet")
+    local dsrc = io.open(PLUGIN .. "/gzreader_drawscreen.lua"):read("*a")
+    check(dsrc:find('rows[#rows + 1] = { id = "print-page", row = true, label = #(self.pages or {}) > 1 and _("Print this page") or _("Print") }', 1, true) ~= nil
+        and dsrc:find('if #(self.pages or {}) > 1 then rows[#rows + 1] = { id = "print-all", row = true, label = _("Print all pages") } end', 1, true) ~= nil
+        and dsrc:find('elseif t.id == "print-page" or t.id == "print-all" then self:setFlyout(nil); self:printPages(t.id == "print-all")', 1, true) ~= nil,
+        "the drawing screen's Options: Print (Print this page and Print all pages when there are several)")
+    -- (the screen's own steps, cut from its source and run on a stand-in screen)
+    local function cut(name, args)
+        local fsrc = dsrc:match("\n(function DrawScreen:" .. name .. "%(" .. args .. "%).-\nend)\n")
+        return load("local Blitbuffer, UIManager, T, _ = ...\n" .. fsrc:gsub("function DrawScreen:" .. name .. "%(" .. args, "local function f(self" .. (args ~= "" and ", " .. args or ""), 1) .. "\nreturn f")
+    end
+    local canPrint = cut("canPrint", "")()
+    local pagePicture = cut("pagePicture", "")({ new = function(w, h, kind) return { w = w, h = h, kind = kind, blitFrom = function(self, _src, dx, dy, sx, sy, sw, sh) self.from = { dx, dy, sx, sy, sw, sh } end } end })
+    local printPages = cut("printPages", "all")(nil, { show = function() end }, function(str, num) return (str:gsub("%%1", tostring(num))) end, function(str) return str end)
+    check(canPrint({ plugin = plugin }) == true and canPrint({ plugin = plugin, sticky = true }) == false and canPrint({}) == false,
+        "the drawing screen offers printing (not the quick note's small drawing)")
+    NetP.usb = true
+    check(canPrint({ plugin = plugin }) == false, "…nor on a Kindle that syncs through a computer")
+    NetP.usb = false
+    local canvas_bb = { getType = function() return "RGB32" end }
+    local with_paper = pagePicture({ canvas = { w = 1072, h = 1300 }, canvas_bb = canvas_bb, sketch = { pageRect = function() return { x = 86.4, y = 20, w = 900, h = 1200 } end } })
+    local no_paper = pagePicture({ canvas = { w = 1072, h = 1300 }, canvas_bb = canvas_bb, sketch = { pageRect = function() return nil end } })
+    check(with_paper.w == 900 and with_paper.h == 1200 and with_paper.kind == "RGB32" and with_paper.from[3] == 86 and with_paper.from[4] == 20
+        and no_paper.w == 1072 and no_paper.h == 1300 and no_paper.from[3] == 0,
+        "a drawing's page as a picture: its paper where it has one, else the whole page; in the page's own colours, none of the tools")
+    -- a stand-in screen of three pages (the second with nothing on it and no paper), on page 3
+    reset(); written = {}
+    local shown_pages, freed = {}, 0
+    local fake_screen
+    local function pageSketch(i) return { unzoom = function() return false end, isEmpty = function() return i == 2 end, pageRect = function() return nil end } end
+    fake_screen = { plugin = plugin, title = "Garden plan", index = 3, pages = { {}, {}, {} }, sketch = pageSketch(3),
+        printList = function(self, all) if not all then return { self.index } end; return { 1, 2, 3 } end,
+        showPage = function(self, i) self.index = i; self.sketch = pageSketch(i); shown_pages[#shown_pages + 1] = i end,
+        repaintCanvas = function() end,
+        pagePicture = function(self) return { w = 1072, h = 1300, page = self.index, free = function() freed = freed + 1 end } end }
+    printPages(fake_screen, true)
+    outs = jobs()
+    check(#outs == 1 and outs[1].name == "Garden plan" and outs[1].pdf.pages == 2 and table.concat(shown_pages, " ") == "1 2 3" and freed == 2 and fake_screen._saving == true
+        and said[#said] == "Printed: 2 pages.",
+        "Print all pages: each page with something on it, in order, as one job under the drawing's name (an empty page left out; nothing written down on the way)")
+    reset(); shown_pages = {}
+    fake_screen.index, fake_screen.sketch = 2, pageSketch(2)
+    printPages(fake_screen, false)
+    check(#jobs() == 1 and jobs()[1].pdf.pages == 1 and #shown_pages == 0, "Print this page: the page showing, even an empty one (its paper)")
+
     -- Settings → General → Printing
     local pitems = Print.settingsItems(plugin)
     local ptexts = {}

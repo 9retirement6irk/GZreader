@@ -30,6 +30,12 @@ The Print tile can be hidden in Settings → Home and tabs → Quick panel.
 
 Open a note, then its options → **Print…**. The note's text is laid out for the paper: headings, lists, checkboxes and code. Each drawing or picture attached to the note gets a page of its own after the text.
 
+## Print a drawing
+
+In the drawing screen, open **⋮** (Options) → **Print**. A drawing with several pages (a notebook, a planner) has **Print this page** and **Print all pages**. Each page prints as it is on the screen, with its paper (lines, a template, the PDF page you're writing on) and without the tools. It doesn't need saving first, and the screen stays on your page while it prints.
+
+Printing a note also prints its drawings, each on a page of its own at the size it was drawn. There a drawing is only its ink: for the page with its paper, print from the drawing screen.
+
 ## Things to know
 
 - A window shows where the job is (making pages ready, sending, waiting for the printer) and has **Cancel**. Cancelling stops before anything is sent; what the printer already has, it prints.
