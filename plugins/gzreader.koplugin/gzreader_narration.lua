@@ -358,20 +358,19 @@ function Narration.load(path)
     return book
 end
 
---- Whether the EPUB at `path` has narration, from its zip's list of files
---- alone (a .smil file in it): a few KB read, whatever the book's size. nil
---- when it can't be told.
-function Narration.quickCheck(path)
-    if type(path) ~= "string" or not path:lower():match("%.epub$") then return false end
+--- The files in the zip at `path`: { [name] = its size unpacked }, from the
+--- zip's list of files alone (a few KB read, whatever the book's size); nil
+--- when it can't be read. Kept while the file's size and date stay.
+function Narration.zipNames(path)
     local lfs = require("libs/libkoreader-lfs")
-    local attr = lfs.attributes(path)
-    if not attr or attr.mode ~= "file" then return false end
+    local attr = type(path) == "string" and lfs.attributes(path) or nil
+    if not attr or attr.mode ~= "file" then return nil end
     local key = path .. "|" .. tostring(attr.size) .. "|" .. tostring(attr.modification)
-    Narration.checked = Narration.checked or {}
-    if Narration.checked[key] ~= nil then return Narration.checked[key] end
+    Narration.listed = Narration.listed or {}
+    if Narration.listed.key == key then return Narration.listed.names end
     local f = io.open(path, "rb")
     if not f then return nil end
-    local yes = nil
+    local names = nil
     pcall(function()
         local size = attr.size
         local tail = math.min(size, 66000)
@@ -391,16 +390,38 @@ function Narration.quickCheck(path)
         f:seek("set", cd_at)
         local cd = f:read(cd_size) or ""
         local o = 1
-        yes = false
+        names = {}
         for _n = 1, count do
             if cd:sub(o, o + 3) ~= "PK\1\2" then break end
             local nlen, elen, clen = u16(cd, o + 28), u16(cd, o + 30), u16(cd, o + 32)
-            local name = cd:sub(o + 46, o + 45 + nlen)
-            if name:lower():match("%.smil$") then yes = true; break end
+            names[cd:sub(o + 46, o + 45 + nlen)] = u32(cd, o + 24)
             o = o + 46 + nlen + elen + clen
         end
     end)
     f:close()
+    Narration.listed = { key = key, names = names } -- (the last book's: one at a time)
+    return names
+end
+
+--- Whether the EPUB at `path` has narration, from its zip's list of files
+--- alone (a .smil file in it): a few KB read, whatever the book's size. nil
+--- when it can't be told.
+function Narration.quickCheck(path)
+    if type(path) ~= "string" or not path:lower():match("%.epub$") then return false end
+    local lfs = require("libs/libkoreader-lfs")
+    local attr = lfs.attributes(path)
+    if not attr or attr.mode ~= "file" then return false end
+    local key = path .. "|" .. tostring(attr.size) .. "|" .. tostring(attr.modification)
+    Narration.checked = Narration.checked or {}
+    if Narration.checked[key] ~= nil then return Narration.checked[key] end
+    local names = Narration.zipNames(path)
+    local yes = nil
+    if names then
+        yes = false
+        for name in pairs(names) do
+            if name:lower():match("%.smil$") then yes = true; break end
+        end
+    end
     Narration.checked[key] = yes
     return yes
 end

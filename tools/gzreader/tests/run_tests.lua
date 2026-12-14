@@ -20913,6 +20913,145 @@ print("Narrated EPUBs (gzreader_narration.lua): EPUB 3 media overlays, the sente
         "Listen as audiobook: the narration made into one (the audio copied out), starting where the narration was")
     check(Open.copiedAudio(epub, book.pars[1].audio) == copy and N.audioFile(book, book.pars[1].audio) == copy,
         "…and the narration plays from that copy (not a second one)")
+    -- a lot of narration inside a book: moved beside it, so the book opens quickly (KOReader reads
+    -- a whole book file at every open: a 268 MB one took a Kindle 3 a minute and a half each time)
+    ;(function()
+        local GJ = require("gzreader_json")
+        local function read(path) local f = io.open(path, "rb"); local d = f and f:read("*a"); if f then f:close() end; return d end
+        local function write(path, data) local f = assert(io.open(path, "wb")); f:write(data); f:close() end
+        local media = PLUGIN .. "/../../tools/gzreader/tests/media/narration.mp3"
+        local mp3 = lfs.attributes(media, "size")
+        local epub2 = WORK .. "/slimbook.epub"
+        os.execute("cp '" .. epub .. "' '" .. epub2 .. "'")
+        local audio = "OEBPS/audio/narration.mp3"
+        local names = N.zipNames(epub2)
+        check(names and names[audio] == mp3 and names["mimetype"] == 20 and N.zipNames(WORK .. "/nothere.epub") == nil and N.quickCheck(epub2) == true,
+            "a book's files and their sizes from its list alone")
+        local Touch = require("gzreader_touch")
+        local was_player, was_min, was_free = Touch.player, Open.SLIM_MIN, Open.freeBytes
+        Touch.player = function() return true end
+        check(Open.audioBytes(epub2) == mp3 and Open.audioBytes(WORK .. "/plain.epub") == 0, "how much audio a narrated book has inside it; a plain book: none")
+        check(Open.shouldOfferSlim(epub2) == false, "a little narration inside (under 20 MB): the book is left as it is")
+        Open.SLIM_MIN = 1000
+        Open.declined = {}
+        check(Open.shouldOfferSlim(epub2) == true and Open.shouldOfferSlim(WORK .. "/plain.epub") == false, "a lot inside: opening it offers to move it beside the book")
+        Touch.player = function() return false end
+        check(Open.shouldOfferSlim(epub2) == false, "…not on a Kindle without sound")
+        Touch.player = function() return true end
+        -- the plan
+        local b2 = N.load(epub2)
+        local lay = Open.layout(b2, "T", "A")
+        local lines, bytes = Open.slimPlan(b2, lay, "/d", { [audio] = mp3 }, function() return false end)
+        local lines2, bytes2 = Open.slimPlan(b2, lay, "/d", { [audio] = mp3 }, function() return true end)
+        check(#lines == 1 and lines[1] == audio .. "\t/d/track-001.mp3" and bytes == mp3 and lines2[1] == audio .. "\t-" and bytes2 == 0,
+            "the plan: each audio file and where it goes; one that's there already isn't copied")
+        -- started: its own process, the book untouched meanwhile
+        local UIM = require("ui/uimanager")
+        local saved_exec, saved_sched, saved_show = os.execute, UIM.scheduleIn, UIM.show
+        local ran, tasks, shown = {}, {}, {}
+        local function launch(cmd) -- (folders are made; the move itself is only noted)
+            if cmd:find("^mkdir ") then return saved_exec(cmd) end
+            ran[#ran + 1] = cmd
+            return 0
+        end
+        os.execute = launch
+        UIM.scheduleIn = function(_s, _t, fn) tasks[#tasks + 1] = fn end
+        UIM.show = function(_s, w) shown[#shown + 1] = w end
+        Open.freeBytes = function() return 100 end
+        local s0, why0, need0 = Open.startSlim(plugin, epub2, {})
+        check(s0 == false and why0 == "full" and need0 > mp3 and Open.slimming == nil, "no room for the copy: not started (it needs the audio's size free)")
+        Open.freeBytes = function() return 10 ^ 10 end
+        local over
+        local dir = AB.dir(plugin, Open.idFor(epub2))
+        local started = Open.startSlim(plugin, epub2, { on_done = function(ok, err) over = { ok, err } end })
+        local plan = read(dir .. "/slim.plan") or ""
+        check(started == true and Open.slimming and Open.slimming.path == epub2 and ran[#ran]:find("gzreader_slimepub.lua", 1, true)
+            and ran[#ran]:find(dir .. "/slim.plan", 1, true) and ran[#ran]:find("nice -n 19", 1, true)
+            and plan == epub2 .. "\n" .. epub2 .. ".gz-slim\n" .. dir .. "/slim.progress\n" .. audio .. "\t" .. dir .. "/track-001.mp3\n",
+            "started as its own low-priority process, with its plan")
+        check(Open.startSlim(plugin, epub2, {}) == false and Open.shouldOfferSlim(epub2) == false, "one at a time; no offer while one runs")
+        tasks[#tasks]()
+        check(over == nil and lfs.attributes(epub2, "size") == lfs.attributes(epub, "size"), "still going: the book as it was")
+        -- the process is done while the book is being read: swapped in once it's closed
+        os.execute = saved_exec
+        os.execute("cp '" .. media .. "' '" .. dir .. "/track-001.mp3'")
+        write(epub2 .. ".gz-slim", "THE SMALL BOOK")
+        write(dir .. "/slim.progress", "done 7 1\n")
+        local RUI = require("apps/reader/readerui")
+        local was_inst = rawget(RUI, "instance")
+        rawset(RUI, "instance", { document = { file = epub2 } })
+        tasks[#tasks]()
+        check(over == nil and Open.slimming and Open.slimming.waiting and read(epub2) ~= "THE SMALL BOOK", "done while the book is open: it waits for the book to close")
+        rawset(RUI, "instance", was_inst)
+        tasks[#tasks]()
+        local abj = GJ.decode(read(dir .. "/audiobook.json") or "{}")
+        check(over and over[1] == true and Open.slimming == nil and read(epub2) == "THE SMALL BOOK" and abj.beside == true and abj.narrated_from == epub2
+            and abj.epub_audio[audio] == "track-001.mp3" and read(dir .. "/slim.json") == nil and read(epub2 .. ".gz-slim") == nil,
+            "then the small book takes the book's place, and its narration is the audiobook beside it")
+        check(Open.copiedAudio(epub2, audio) == dir .. "/track-001.mp3" and Open.narrationOf(plugin, Open.idFor(epub2)) == epub2
+            and Open.narrationOf(plugin, Open.idFor(epub)) == nil and Open.narrationOf(plugin, "a12") == nil,
+            "the narration plays from there; that audiobook is the book's narration (one made from a book that still has its audio isn't)")
+        -- a Kindle 3 keeps a converted track as its AAC chunks: still there
+        os.rename(dir .. "/track-001.mp3", dir .. "/track-001.keep")
+        check(Open.copiedAudio(epub2, audio) == nil, "its track gone: not there")
+        os.execute("mkdir -p '" .. dir .. "/track-001.mp3.chunks'")
+        write(dir .. "/track-001.mp3.chunks/index.json", '{"starts":[0]}')
+        check(Open.copiedAudio(epub2, audio) == dir .. "/track-001.mp3", "…converted for a Kindle 3 (its chunks beside): there")
+        os.execute("rm -rf '" .. dir .. "/track-001.mp3.chunks'")
+        os.rename(dir .. "/track-001.keep", dir .. "/track-001.mp3")
+        -- deleting: the narration can't be deleted on its own; it goes with the book
+        local HomeMenu = require("gzreader_homemenu")
+        local Folder = require("gzreader_abfolder")
+        local saved_idfor = Folder.idForPath
+        Folder.idForPath = function() return Open.idFor(epub2) end
+        shown = {}
+        local was_info = package.loaded["ui/widget/infomessage"]
+        package.loaded["ui/widget/infomessage"] = { new = function(_s, t) return t end }
+        HomeMenu.deleteBook(plugin, "/stub/of/the/audiobook")
+        package.loaded["ui/widget/infomessage"] = was_info
+        check(#shown == 1 and tostring(shown[1].text):find("kept beside it so the book opens quickly", 1, true) and shown[1].ok_callback == nil
+            and lfs.attributes(dir .. "/track-001.mp3", "mode") == "file", "the narration beside a book can't be deleted on its own: the message says to delete the book")
+        Folder.idForPath = saved_idfor
+        check(Open.bookDeleted(plugin, epub2) == true and lfs.attributes(dir .. "/track-001.mp3", "mode") == nil and Open.bookDeleted(plugin, epub) == false
+            and lfs.attributes(copy, "mode") == "file", "the book deleted: its narration beside it goes too (an audiobook made from a whole book stays)")
+        -- left from before (GZreader closed meanwhile): finished if it was done, cleared if it had stopped
+        os.execute("cp '" .. epub .. "' '" .. epub2 .. "'")
+        N.books[epub2] = nil
+        os.execute = launch
+        Open.startSlim(plugin, epub2, {})
+        os.execute = saved_exec
+        Open.slimming = nil
+        write(dir .. "/slim.progress", "120 300\n")
+        check(Open.finishPending(plugin, epub2) == false and read(dir .. "/slim.json") ~= nil, "a move still being written by its process: left to it")
+        os.execute("touch -d '10 minutes ago' '" .. dir .. "/slim.progress'")
+        write(epub2 .. ".gz-slim", "HALF")
+        check(Open.finishPending(plugin, epub2) == false and read(dir .. "/slim.json") == nil and read(epub2 .. ".gz-slim") == nil
+            and lfs.attributes(epub2, "size") == lfs.attributes(epub, "size"), "one that stopped part-way: cleared away, the book as it was")
+        os.execute = launch
+        Open.startSlim(plugin, epub2, {})
+        os.execute = saved_exec
+        Open.slimming = nil
+        os.execute("cp '" .. media .. "' '" .. dir .. "/track-001.mp3'")
+        write(epub2 .. ".gz-slim", "THE SMALL BOOK")
+        write(dir .. "/slim.progress", "done 7 1\n")
+        check(Open.finishPending(plugin, epub2) == true and read(epub2) == "THE SMALL BOOK", "one that had finished: taken into use at the next start or open")
+        -- the offer's answers
+        os.execute("cp '" .. epub .. "' '" .. epub2 .. "'")
+        N.books[epub2], N.checked, N.listed = nil, nil, nil
+        Open.declined = {}
+        shown = {}
+        local went = 0
+        Open.offerSlim(plugin, epub2, function() went = went + 1 end)
+        check(#shown == 1 and tostring(shown[1].text):find("has its narration inside it", 1, true) and shown[1].ok_text == "Move it" and shown[1].cancel_text == "Not now",
+            "the offer says why, and what it takes")
+        shown[1].cancel_callback()
+        check(went == 1 and Open.declined[epub2] == true and Open.shouldOfferSlim(epub2) == false and Open.slimming == nil, "Not now: the book opens as it is, not asked again this run")
+        Open.bookDeleted(plugin, epub2)
+        os.remove(epub2)
+        os.execute, UIM.scheduleIn, UIM.show = saved_exec, saved_sched, saved_show
+        Touch.player, Open.SLIM_MIN, Open.freeBytes = was_player, was_min, was_free
+        Open.declined = {}
+    end)()
     -- (a Kindle that can't open MP4 files converts that copy into AAC chunks, and the file goes: still that copy.
     -- A Kindle Scribe converted it, copied the audio out of the book a second time, and waited for ever on a
     -- conversion of that with nowhere to write)

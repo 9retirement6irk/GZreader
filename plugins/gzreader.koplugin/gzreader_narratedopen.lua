@@ -259,6 +259,339 @@ function Open.listen(path)
     return true
 end
 
+---------------------------------------------------------------- the narration beside the book
+
+-- KOReader's engine reads a whole book file every time it opens it, to name
+-- its cache: a 268 MB narrated EPUB took a Kindle 3 a minute and a half, at
+-- every open (the Kindle reads about 3 MB a second). So a book with a lot of
+-- narration inside is split, once: its audio moved out, as the audiobook made
+-- from the book (the "narr-…" one: Open.make's tracks, where the narration
+-- already plays from when there is one), and the EPUB written again without
+-- it (gzreader_slimepub.lua, its own small process). The book then opens like
+-- any other; Read with narration and Listen as audiobook work as before.
+--
+-- The book keeps its path, its settings beside it, and its place in
+-- store.downloads (with the hash BookOrbit knows it by, taken at download: the
+-- new file's own isn't asked for). While it's being done: <dir>/slim.json (what
+-- for), slim.plan, slim.progress, and <book>.gz-slim (the new EPUB), in the
+-- audiobook's folder <dir>.
+
+Open.SLIM_MIN = 20 * 1024 * 1024 -- (less narration than this inside: left as it is)
+Open.SLIM_OUT = ".gz-slim"
+Open.declined = {} -- [path] = true: asked this run, not now
+
+local AUDIO_EXT = { mp3 = true, m4a = true, m4b = true, mp4 = true, aac = true, ogg = true, opus = true, oga = true, wav = true, flac = true }
+
+--- How much audio the narrated EPUB at `path` has inside it (bytes), from its
+--- list of files alone; 0 when it isn't narrated or has none inside.
+function Open.audioBytes(path)
+    local N = require("gzreader_narration")
+    if N.quickCheck(path) ~= true then return 0 end
+    local n = 0
+    for name, size in pairs(N.zipNames(path) or {}) do
+        local ext = name:match("%.(%w+)$")
+        if ext and AUDIO_EXT[ext:lower()] then n = n + size end
+    end
+    return n
+end
+
+function Open.freeBytes(dir)
+    local ok, du = pcall(function() return require("util").diskUsage(dir) end)
+    return ok and type(du) == "table" and tonumber(du.available) or nil
+end
+
+local function slimFiles(p, path)
+    local dir = require("gzreader_audiobook").dir(p, Open.idFor(path))
+    return dir, dir .. "/slim.json", dir .. "/slim.plan", dir .. "/slim.progress"
+end
+
+local function progressOf(prog)
+    local f = io.open(prog, "rb")
+    local text = f and f:read("*l")
+    if f then f:close() end
+    return text
+end
+
+local function bookOpen(path)
+    local RUI = package.loaded["apps/reader/readerui"]
+    local ui = type(RUI) == "table" and rawget(RUI, "instance") or nil
+    return type(ui) == "table" and type(ui.document) == "table" and ui.document.file == path or false
+end
+
+--- What the split of `book` (gzreader_narration's) needs: the audiobook's
+--- layout, and the plan's lines (each audio file in the EPUB and where it
+--- goes; "-" when it's there already). Pure but for `there(file)`.
+function Open.slimPlan(book, layout, dir, inside, there)
+    local lines, copy_bytes = {}, 0
+    local seen = {}
+    for _i, par in ipairs(book.pars) do
+        local audio = par.audio
+        if not seen[audio] and inside[audio] then
+            seen[audio] = true
+            local dest = dir .. "/" .. layout.epub_audio[audio]
+            if there(dest) then dest = "-" else copy_bytes = copy_bytes + inside[audio] end
+            lines[#lines + 1] = audio .. "\t" .. dest
+        end
+    end
+    return lines, copy_bytes
+end
+
+--- Take the new EPUB into use, once the split has finished: the audiobook's
+--- layout written, the book replaced. true; false, "open" while the book is
+--- being read (it's done when it closes); false, why otherwise.
+function Open.finishSlim(p, path)
+    local lfs = require("libs/libkoreader-lfs")
+    local Narration = require("gzreader_narration")
+    local dir, record, plan, prog = slimFiles(p, path)
+    local rec = readJson(record)
+    if not rec or rec.path ~= path then return false, "nothing to finish" end
+    local out = path .. Open.SLIM_OUT
+    local text = progressOf(prog) or ""
+    if not text:match("^done") or lfs.attributes(out, "mode") ~= "file" then return false, "not done" end
+    if bookOpen(path) then return false, "open" end
+    for _audio, name in pairs(rec.layout.epub_audio or {}) do
+        if not Open.trackThere(dir .. "/" .. name) then return false, "an audio file is missing" end
+    end
+    local before = lfs.attributes(path, "size") or 0
+    -- (an audiobook made from the book before: its file kept, marked)
+    local layout = readJson(dir .. "/audiobook.json") or rec.layout
+    layout.beside = true
+    local f = io.open(dir .. "/audiobook.json.part", "wb")
+    if not f then return false, "couldn't write" end
+    f:write(require("gzreader_json").encode(layout))
+    f:close()
+    os.rename(dir .. "/audiobook.json.part", dir .. "/audiobook.json")
+    if not os.rename(out, path) then return false, "the book couldn't be replaced" end
+    os.remove(record); os.remove(plan); os.remove(prog); os.remove(prog .. ".exit")
+    -- (what was known of the file as it was)
+    Narration.books[path] = nil
+    Narration.checked = nil
+    Narration.listed = nil
+    if p.store.narration_no then p.store.narration_no[path] = nil end
+    pcall(Narration.forgetCopy, path)
+    pcall(Open.onWalkman, p, path)
+    if p.save then p:save() end
+    Log.info("narration: moved beside the book:", math.floor(before / 1048576), "MB book now", math.floor((lfs.attributes(path, "size") or 0) / 1024), "KB")
+    return true
+end
+
+--- A split left from before (GZreader closed meanwhile, or the book was open
+--- when it finished): finished now if it was done; cleared away if it stopped.
+function Open.finishPending(p, path)
+    local lfs = require("libs/libkoreader-lfs")
+    if not (p and p.store and p.libraryDir) then return false end
+    local record, plan, prog = select(2, slimFiles(p, path))
+    if lfs.attributes(record, "mode") ~= "file" then return false end
+    if Open.slimming and Open.slimming.path == path then return false end
+    local text = progressOf(prog) or ""
+    if text:match("^done") then return Open.finishSlim(p, path) end
+    -- (still being written by a process started before GZreader last closed: left to it)
+    local touched = lfs.attributes(prog, "modification")
+    if touched and os.time() - touched < 120 and not text:match("^failed") and lfs.attributes(prog .. ".exit", "mode") ~= "file" then return false end
+    os.remove(path .. Open.SLIM_OUT)
+    os.remove(record); os.remove(plan); os.remove(prog); os.remove(prog .. ".exit")
+    Log.info("narration: a move beside the book that stopped part-way was cleared away")
+    return false
+end
+
+--- Move the narration of the EPUB at `path` beside it, in the background.
+--- opts.dialog: with a progress window (hidden with any key; it carries on);
+--- opts.on_done(ok, why): when it's over (ok: the book is the small one now).
+--- Returns true when started; false, why.
+function Open.startSlim(p, path, opts)
+    opts = opts or {}
+    local lfs = require("libs/libkoreader-lfs")
+    local Narration = require("gzreader_narration")
+    local AB = require("gzreader_audiobook")
+    if Open.slimming then return false, "busy" end
+    local book = Narration.load(path)
+    if not book then return false, "no narration" end
+    local names = Narration.zipNames(path) or {}
+    local inside, inside_bytes = {}, 0
+    for _i, par in ipairs(book.pars) do
+        if names[par.audio] and not inside[par.audio] then
+            inside[par.audio] = names[par.audio]
+            inside_bytes = inside_bytes + names[par.audio]
+        end
+    end
+    if inside_bytes <= 0 then return false, "none inside" end
+    local dir, record, plan, prog = slimFiles(p, path)
+    require("util").makePath(dir)
+    local title, author = about(path)
+    local layout = Open.layout(book, title, author)
+    layout.id = Open.idFor(path)
+    local lines, copy_bytes = Open.slimPlan(book, layout, dir, inside, Open.trackThere)
+    -- room for the audio's copy and the new book, while the old one is still there
+    local size = lfs.attributes(path, "size") or 0
+    local need = copy_bytes + math.max(0, size - inside_bytes) + 10 * 1024 * 1024
+    local free = Open.freeBytes(dir)
+    if free and free < need then
+        Log.warn("narration: not moved beside the book: needs", math.floor(need / 1048576), "MB free, has", math.floor(free / 1048576))
+        return false, "full", need
+    end
+    local out = path .. Open.SLIM_OUT
+    os.remove(out); os.remove(prog); os.remove(prog .. ".exit")
+    local f = io.open(record, "wb")
+    if not f then return false, "couldn't write" end
+    f:write(require("gzreader_json").encode({ path = path, layout = layout, inside = inside_bytes, at = os.time() }))
+    f:close()
+    f = io.open(plan, "wb")
+    if not f then return false, "couldn't write" end
+    f:write(path, "\n", out, "\n", prog, "\n", table.concat(lines, "\n"), "\n")
+    f:close()
+    local function q(s) return "'" .. tostring(s):gsub("'", "'\\''") .. "'" end
+    local script = (require("gzreader_audioengine").root or "plugins/gzreader.koplugin") .. "/gzreader_slimepub.lua"
+    local nice = os.execute("nice -n 19 true >/dev/null 2>&1") == 0 and "nice -n 19 " or ""
+    local cmd = string.format("%s%s %s %s", nice, AB.luajit(), q(script), q(plan))
+    os.execute(string.format("(%s >/dev/null 2>&1; echo $? > %s) >/dev/null 2>&1 &", cmd, q(prog .. ".exit")))
+    local time = require("ui/time")
+    local function secs() return time.to_s(time.now()) end
+    local state = { path = path, title = title, started = secs(), total = size, done = 0 }
+    Open.slimming = state
+    Log.info("narration: moving", math.floor(inside_bytes / 1048576), "MB of narration beside the book (", #lines, "audio files,",
+        math.floor(copy_bytes / 1048576), "MB to copy )")
+    local Awake = require("gzreader_awake")
+    pcall(Awake.hold, "narration-beside", { what = "a book's narration being moved beside it", still = function() return Open.slimming == state end })
+    local dialog
+    if opts.dialog then
+        dialog = require("gzreader_progress"):new{
+            title = T(_("Moving the narration of “%1” beside the book…"), title or ""),
+            subtitle = _("Done once per book: it opens quickly after this. Press any key to hide; it carries on."),
+            progress_max = size > 0 and size or nil, refresh_time_seconds = 2,
+        }
+        dialog.dismiss_callback = function() dialog = nil; state.hidden = true end
+        dialog:show()
+    end
+    local last_text, last_change = nil, secs()
+    local function over(ok, why)
+        if dialog then dialog.dismiss_callback = nil; UIManager():close(dialog); dialog = nil end
+        Open.slimming = nil
+        pcall(Awake.release, "narration-beside")
+        if ok then
+            Log.info("narration: beside the book after", math.floor(secs() - state.started + 0.5) .. " s")
+        else
+            Log.warn("narration: couldn't be moved beside the book:", tostring(why))
+            os.remove(out); os.remove(record); os.remove(plan); os.remove(prog); os.remove(prog .. ".exit")
+        end
+        if opts.on_done then opts.on_done(ok, why, state.hidden) end
+    end
+    local poll
+    local function finish()
+        local ok, why = Open.finishSlim(p, path)
+        if ok then return over(true) end
+        if why == "open" then
+            -- (being read: swapped in once it's closed)
+            if dialog then dialog.dismiss_callback = nil; UIManager():close(dialog); dialog = nil end
+            state.waiting = true
+            return UIManager():scheduleIn(10, finish)
+        end
+        over(false, why)
+    end
+    poll = function()
+        if Open.slimming ~= state then return end
+        local text = progressOf(prog)
+        if text and text ~= last_text then last_text, last_change = text, secs() end
+        local d = text and tonumber(text:match("^(%d+) %d+$"))
+        if d then
+            state.done = d
+            if dialog then dialog:reportProgress(math.min(d, size)) end
+        end
+        if text and text:match("^done") then return finish() end
+        local failed = text and text:match("^failed: (.*)$")
+        if failed then return over(false, failed) end
+        if lfs.attributes(prog .. ".exit", "mode") == "file" then
+            -- (its last word may have come with it)
+            text = progressOf(prog) or ""
+            if text:match("^done") then return finish() end
+            return over(false, text:match("^failed: (.*)$") or "it stopped")
+        end
+        if secs() - last_change > 300 then return over(false, "no progress for 5 minutes") end
+        UIManager():scheduleIn(2, poll)
+    end
+    UIManager():scheduleIn(2, poll)
+    return true
+end
+
+--- Whether opening `path` should offer the move first: a narrated EPUB with
+--- enough audio inside, on a Kindle with sound, not said no to this run.
+function Open.shouldOfferSlim(path)
+    if Open.declined[path] or Open.slimming or not Open.sound() then return false end
+    return Open.audioBytes(path) >= Open.SLIM_MIN
+end
+
+--- The offer, before a book with its narration inside opens: go() opens it
+--- (now when it's "not now"; after the move otherwise, if its window is
+--- still up: hidden, a message says when it's ready).
+function Open.offerSlim(p, path, go)
+    local ConfirmBox = require("ui/widget/confirmbox")
+    local InfoMessage = require("ui/widget/infomessage")
+    local title = about(path)
+    local size = Open.audioBytes(path)
+    UIManager():show(ConfirmBox:new{
+        text = T(_("“%1” has its narration inside it (%2 MB), so it takes a long time to open, every time.\n\nGZreader can move the narration beside the book: it then opens in seconds, and the narration plays as before. This takes a few minutes, once."),
+            title, math.floor(size / 1048576 + 0.5)),
+        ok_text = _("Move it"),
+        cancel_text = _("Not now"),
+        ok_callback = function()
+            local started, why, need = Open.startSlim(p, path, { dialog = true, on_done = function(ok, err, hidden)
+                Open.declined[path] = true -- (not asked again this run, whatever came of it)
+                if not ok then
+                    UIManager():show(InfoMessage:new{ text = T(_("The narration couldn't be moved beside the book (%1). The book is as it was."), tostring(err)) })
+                    return
+                end
+                if hidden then
+                    UIManager():show(InfoMessage:new{ text = T(_("“%1” is ready: it opens quickly now."), title), timeout = 4 })
+                else
+                    go()
+                end
+            end })
+            if not started then
+                Open.declined[path] = true
+                if why == "full" then
+                    UIManager():show(InfoMessage:new{ text = T(_("There isn't room to do that: it needs %1 MB free. The book opens as it is."), math.ceil((need or 0) / 1048576)) })
+                end
+                go()
+            end
+        end,
+        cancel_callback = function()
+            Open.declined[path] = true
+            go()
+        end,
+    })
+end
+
+--- After a download (gzreader_download.lua): a book that came with a lot of
+--- narration inside has it moved beside it straight away, quietly.
+function Open.afterDownload(p, path)
+    if not Open.sound() or Open.slimming or Open.audioBytes(path) < Open.SLIM_MIN then return false end
+    Open.declined[path] = true
+    return Open.startSlim(p, path, {})
+end
+
+--- The book whose narration the audiobook `id` is, when that narration is
+--- only there (moved beside the book): its path. Deleting such an audiobook
+--- would leave the book without its narration.
+function Open.narrationOf(p, id)
+    if not tostring(id):match("^" .. Open.PREFIX:gsub("%-", "%%-")) then return nil end
+    local lfs = require("libs/libkoreader-lfs")
+    local data = readJson(require("gzreader_audiobook").dir(p, id) .. "/audiobook.json")
+    local path = data and data.beside and data.narrated_from
+    if type(path) == "string" and lfs.attributes(path, "mode") == "file" then return path end
+    return nil
+end
+
+--- A book deleted (gzreader_homemenu.lua): the narration moved beside it goes too.
+function Open.bookDeleted(p, path)
+    local id = Open.idFor(path)
+    local data = readJson(require("gzreader_audiobook").dir(p, id) .. "/audiobook.json")
+    if data and data.beside then
+        require("gzreader_audiobook").delete(p, id)
+        Log.info("narration: the narration beside a deleted book removed too")
+        return true
+    end
+    return false
+end
+
 ---------------------------------------------------------------- on the walkman
 
 local function unescape(s)
@@ -392,6 +725,8 @@ function Open.scan(p, done)
                 return
             end
             i = i + 1
+            -- (its narration's move beside it, left to finish when GZreader last closed)
+            pcall(Open.finishPending, p, path)
             if no[path] ~= key(path) then
                 if Open.onWalkman(p, path) then n = n + 1; no[path] = nil else no[path] = key(path) end
             end
@@ -469,6 +804,18 @@ function Open.install()
     local orig = ReaderUI.showReader
     function ReaderUI:showReader(file, provider, seamless, forced, after_open, ...)
         local reloading = rawget(self, "reloading")
+        if not reloading and not seamless and type(file) == "string" and file:lower():match("%.epub$") then
+            -- (the narration moved beside the book: what was left to finish; and the offer to)
+            local p = plugin()
+            if p then pcall(Open.finishPending, p, file) end
+            local okw, offer = pcall(Open.shouldOfferSlim, file)
+            if p and okw and offer then
+                local rest0, me0 = { ... }, self
+                return Open.offerSlim(p, file, function()
+                    return ReaderUI.showReader(me0, file, provider, seamless, forced, after_open, unpack(rest0))
+                end)
+            end
+        end
         if reloading or seamless or Open.skip or not Open.wants(file) then
             Open.skip = nil
             if not reloading and not seamless and Open.sound() and require("gzreader_narration").quickCheck(file) then

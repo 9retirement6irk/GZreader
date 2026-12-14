@@ -323,6 +323,10 @@ function Storage.confirmDelete(key, it)
     end
     local text
     if key == "audiobooks" then
+        local ok_n, of = pcall(function() return require("gzreader_narratedopen").narrationOf(plugin, it.id) end)
+        if ok_n and of then
+            return UIManager:show(require("ui/widget/infomessage"):new{ text = T(_("This is the narration of the book “%1”, kept beside it so the book opens quickly. Delete the book to remove both."), it.name) })
+        end
         text = T(_("Delete the audiobook “%1” from this Kindle? (%2)\n\nGrimmory keeps it and your listening position."), it.name, Storage.size(it.bytes))
     else
         text = T(_("Delete “%1” from this Kindle? (%2)\n\nIt stays on your server, to download again."), it.name, Storage.size(it.bytes))
