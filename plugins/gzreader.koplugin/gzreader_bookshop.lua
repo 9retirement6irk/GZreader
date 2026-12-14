@@ -1645,7 +1645,9 @@ function Shop.apply(browser)
         end
         menu._gz_shop = nil
         -- the lists: in the bookshop's style too (gzreader_shopviews.lua)
-        local kind = Shop.bookshelf() and not menu._gz_view_failed and require("gzreader_shopviews").kindOf(menu.item_table)
+        -- (not the Library: its own Covers or List, gzreader_library.lua)
+        local kind = Shop.bookshelf() and not menu._gz_view_failed and not (type(menu.item_table) == "table" and menu.item_table.gz_library)
+            and require("gzreader_shopviews").kindOf(menu.item_table)
         if kind then
             local ok, res = pcall(require("gzreader_shopviews").build, menu, browser, kind, select_number, no_recalculate_dimen)
             if ok and res then return end

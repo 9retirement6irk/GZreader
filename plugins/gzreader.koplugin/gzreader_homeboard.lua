@@ -195,7 +195,8 @@ end
 function HB.things(plugin, ctx)
     local out = {}
     local function add(t) out[#out + 1] = t end
-    local function tab(id) return function() local open = rawget(_G, "__ZEN_UI_NAVBAR_OPEN_TAB"); if open then open(id) end end end
+    -- (the books' page: the Library, which Downloads and the Catalog are while Home is the board)
+    local function tab(id) return function() local open = rawget(_G, "__ZEN_UI_NAVBAR_OPEN_TAB"); if open then open(id == "books" and "ct_grimmory" or id) end end end
 
     -- the book you're reading (or a way to the books, with none yet)
     local book = ctx and ctx.data and type(ctx.data.getFeaturedBook) == "function"
