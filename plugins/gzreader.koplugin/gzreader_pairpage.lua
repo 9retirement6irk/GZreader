@@ -618,6 +618,35 @@ local function calendarSection(st, base)
     return table.concat(parts)
 end
 
+-- Music Assistant's speakers (gzreader_musicassistant.lua), under Plex in the Music tab: on Kindles whose sound
+-- goes out over Bluetooth. The token is typed here and never shown again.
+local function speakersPart(st, base)
+    local m = st.speakers
+    if not m then return "" end
+    local parts = { '<h2 id="speakers" style="margin-top:28px">Speakers (Music Assistant)</h2>',
+        '<p class="what">With <a href="https://music-assistant.io">Music Assistant</a> and <a href="https://github.com/eknoes/toothspin">ToothSpin</a> in your house, this Kindle can play on any of Music Assistant\'s speakers: connect its Bluetooth to ToothSpin, play something, and choose a speaker with the quick panel\'s Output tile.</p>' }
+    if m.connected then
+        parts[#parts + 1] = status(true, "Connected to <b>Music Assistant</b> · " .. esc(m.host)
+            .. (m.input and (" · this Kindle is <b>" .. esc(m.input) .. "</b>") or ""))
+        parts[#parts + 1] = form(base .. "/speakers/disconnect",
+            '<button class="danger" type="submit"' .. confirmJs("Disconnect from Music Assistant? The address and token are removed from the Kindle (delete the token in Music Assistant too).")
+            .. ">Disconnect</button>", "Disconnecting…")
+        parts[#parts + 1] = "<details><summary>Change the address or token</summary><div style=\"margin-top:12px\">"
+    else
+        parts[#parts + 1] = status(false, "Not connected")
+    end
+    if m.error then parts[#parts + 1] = '<p class="err">' .. esc(m.error) .. "</p>" end
+    parts[#parts + 1] = form(base .. "/speakers",
+        input("s_server", "server", "Music Assistant address", (m.form or {}).server, 'required placeholder="homeassistant.local:8095" ' .. URL_ATTRS)
+        .. '<label for="s_token">Long-lived token</label><input id="s_token" name="token" type="password" required ' .. NAME_ATTRS .. ">"
+        .. '<button type="submit">Connect</button>'
+        .. '<details><summary>Where do I get a token?</summary><p class="note">In Music Assistant: Settings → your profile → Long-lived access tokens → create one, and copy it here.</p></details>'
+        .. '<details><summary>Which address?</summary><p class="note">The one you open Music Assistant with on this Wi‑Fi, e.g. <code>homeassistant.local:8095</code> or <code>192.168.1.20:8095</code> (port 8095 is added when there\'s none).</p></details>',
+        "Connecting…")
+    if m.connected then parts[#parts + 1] = "</div></details>" end
+    return table.concat(parts)
+end
+
 local function musicSection(st, base)
     local m = st.plex
     if not m then return "" end
@@ -641,6 +670,7 @@ local function musicSection(st, base)
         parts[#parts + 1] = form(base .. "/plex/oauth", '<button type="submit">Sign in with Plex</button>', "Opening Plex…")
         parts[#parts + 1] = '<p class="note">Plex\'s own sign-in page opens, then brings you back here. Or on the Kindle: Music tab → Sign in with a code (plex.tv/link).</p>'
     end
+    parts[#parts + 1] = speakersPart(st, base)
     parts[#parts + 1] = "</section>"
     return table.concat(parts)
 end
