@@ -512,6 +512,16 @@
       foot.appendChild(el("span", "note", "Removed: " + state.missing.join(", ") + ". This adds them again as they come with GZreader."));
       root.appendChild(foot);
     }
+    // packs as a file: export this pack, these packs or everything; import one (static/packfile.js)
+    if (window.gzPackFile) {
+      var shown = pack(current);
+      root.appendChild(window.gzPackFile({ prefix: PREFIX, csrf: CSRF, kind: BASE.slice(1), nouns: (BASE === "/papers" ? "paper" : NOUN) + " packs", pack: shown ? { id: shown.id, name: shown.name } : null,
+        say: say, reload: function (words, bad) {
+          ask(BASE + "/data", { credentials: "same-origin" }).then(function (data) {
+            if (data) { state = data; said = { text: words || "", bad: !!bad }; draw(); }
+          });
+        } }));
+    }
   }
 
   ask(BASE + "/data", { credentials: "same-origin" }).then(function (data) {

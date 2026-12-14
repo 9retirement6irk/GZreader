@@ -25,13 +25,14 @@ import os
 import re
 import secrets
 import sys
+import tempfile
 import threading
 import time
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
-from . import auth, backups, dbbackup, dictionary, games, pages, paper, pictures, stickers
+from . import auth, backups, dbbackup, dictionary, games, packfile, pages, paper, pictures, stickers
 from .config import Config
 from .db import Database
 
@@ -399,7 +400,9 @@ class RequestHandler(BaseHTTPRequestHandler):
             return self.credentials(path, get, user, session)
         if path == "/notes" and get:  # (the Notes tab: its first sub-tab)
             return self.redirect("/stickers")
-        if path.startswith("/stickers") or path in ("/static/stickers.js", "/static/subpacks.js", "/static/inline.js"):
+        if path.startswith("/packs/"):
+            return self.packs_portal(path, get, user, session)
+        if path.startswith("/stickers") or path in ("/static/stickers.js", "/static/subpacks.js", "/static/inline.js", "/static/packfile.js"):
             return self.stickers_portal(path, get, user, session)
         if path == "/papers" or path.startswith("/papers/") or path == "/static/pictures.js":
             return self.pictures_portal("papers", path, get, user, session)
@@ -1023,7 +1026,7 @@ class RequestHandler(BaseHTTPRequestHandler):
         if get:
             if path == "/stickers":
                 return self.reply(200, pages.stickers_page(config, user, session["csrf"]), scripted=True, pictures=True)
-            if path in ("/static/stickers.js", "/static/subpacks.js", "/static/inline.js"):
+            if path in ("/static/stickers.js", "/static/subpacks.js", "/static/inline.js", "/static/packfile.js"):
                 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", path.rsplit("/", 1)[1]), "rb") as handle:
                     return self.reply(200, handle.read(), "text/javascript; charset=utf-8")
             if path == "/stickers/data":
@@ -1106,6 +1109,81 @@ class RequestHandler(BaseHTTPRequestHandler):
         return self.json(200, library.state())
 
     # ------------------------------------------------------------ paper packs (managers, from the Papers page's script)
+    # ------------------------------------------------------------ packs as a file (managers)
+    def packs_portal(self, path, get, user, session):
+        """Packs written out as a file and read back in (gzhub/packfile.py): GET /packs/export (everything; `?kind=` a
+        kind's packs; `&pack=` one pack), POST /packs/import (the file as the body; `?replace=1` puts a pack in the
+        place of the one with its slug)."""
+        config = self.hub.config
+        if not user["is_admin"]:
+            return self.reply(404, pages.message(config, "Not found", "There's nothing at this address.", user, session["csrf"]))
+        os.makedirs(config.data_dir, exist_ok=True)
+        if get:
+            if path != "/packs/export":
+                return self.json(404, {"error": "not_found"})
+            kind = self.query.get("kind") or None
+            wanted = self.query.get("pack") or ""
+            if wanted and (not kind or not wanted.isdigit()):
+                return self.json(400, {"error": "refused", "why": "That pack is gone."})
+            # (written beside the database, not in memory: every pack together can be hundreds of megabytes)
+            with tempfile.TemporaryFile(dir=config.data_dir) as out:
+                try:
+                    count, name = packfile.export(self.hub, out, kind, int(wanted) if wanted else None)
+                except stickers.Refused as err:
+                    return self.json(400, {"error": "refused", "why": str(err.args[0])})
+                length = out.tell()
+                out.seek(0)
+                self.note("packs_exported", "%s exported %s as a file." % (self.who(user), "a pack" if wanted else "%d packs" % count), user["id"])
+                return self.reply_file(out, length, "application/zip", name)
+        if path != "/packs/import":
+            return self.json(404, {"error": "not_found"})
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = 0
+        if length <= 0 or length > packfile.MAX_IMPORT:
+            self.close_connection = True  # (not read)
+            return self.json(413 if length > 0 else 400, {"error": "refused", "why": "A packs file can be 1 GB at most." if length > 0 else "Nothing arrived."})
+        with tempfile.TemporaryFile(dir=config.data_dir) as kept:
+            left = length
+            while left > 0:
+                chunk = self.rfile.read(min(1024 * 1024, left))
+                if not chunk:
+                    break
+                kept.write(chunk)
+                left -= len(chunk)
+            if not secrets.compare_digest(self.headers.get("X-CSRF-Token") or "", session["csrf"]):
+                return self.json(403, {"error": "out_of_date"})
+            if left:
+                return self.json(400, {"error": "refused", "why": "The file didn't arrive whole. Try again."})
+            kept.seek(0)
+            try:
+                result = packfile.load(self.hub, kept, self.query.get("replace") == "1")
+            except stickers.Refused as err:
+                return self.json(400, {"error": "refused", "why": str(err.args[0])})
+        self.note("packs_imported", "%s imported a packs file: %d packs, %d pictures." % (self.who(user), sum(result["packs"].values()), result["items"]), user["id"])
+        return self.json(200, result)
+
+    def reply_file(self, handle, length, ctype, name):
+        """A file sent as a download, a piece at a time (the reply's headers as every answer's)."""
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(length))
+        self.send_header("Content-Disposition", 'attachment; filename="%s"' % re.sub(r"[^A-Za-z0-9._-]", "-", name))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Content-Security-Policy", "default-src 'none'; base-uri 'none'; frame-ancestors 'none'")
+        self.end_headers()
+        self.finish_log(200)
+        if self.command != "HEAD":
+            while True:
+                chunk = handle.read(1024 * 1024)
+                if not chunk:
+                    break
+                self.wfile.write(chunk)
+
     def pictures_portal(self, kind, path, get, user, session):
         """The Papers page and what its script asks for (gzhub/pictures.py). Every change answers with the library as it is now."""
         config, library = self.hub.config, getattr(self.hub, kind)
