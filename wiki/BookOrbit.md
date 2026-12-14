@@ -62,6 +62,8 @@ The key also lets you add books to your **collections** and take them off, from 
 
 Some EPUBs come with narration. When you download one, choose **With narration** or **Book only**. Opening it asks: **Read**, **Read with narration** (the sentence highlighted as it's read) or **Listen as audiobook**. Narrated books also show on the cassette walkman.
 
+On a Kindle 3 or DX, the first **Read with narration** in a book shows "Preparing … for the Kindle…" while that part's audio is converted, then the narration starts by itself. Each of the book's audio files (usually one per chapter) is converted once, the first time the narration reaches it, so there's a short pause the first time it moves into a new one. These Kindles need Settings → Audio → **Test audiobook playback** run once first.
+
 For this, set BookOrbit's **Read-aloud EPUB delivery** (Settings → Devices → KOReader) to *Original EPUB with narration* on a device with sound.
 
 ## Book requests

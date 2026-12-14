@@ -109,13 +109,16 @@ function Audiobook.fmt(ms)
     return string.format("%d:%02d", m, s % 60)
 end
 
+-- (a path from the folder KOReader runs in, "./cache/…", is made there: KOReader's own data
+-- folder on a Kindle is ".", and made from "/" the narration's converted audio had nowhere to go)
 local function mkdirp(path)
-    local acc = ""
+    local acc = path:sub(1, 1) == "/" and "" or nil
     for part in path:gmatch("[^/]+") do
-        acc = acc .. "/" .. part
+        acc = acc and (acc .. "/" .. part) or part
         if lfs.attributes(acc, "mode") == nil then lfs.mkdir(acc) end
     end
 end
+Audiobook.mkdirp = mkdirp
 
 local Folder = require("gzreader_abfolder")
 Audiobook.STORE = Folder.STORE -- hidden; see the note at the top
@@ -254,6 +257,8 @@ local function readChunks(dir, t)
 end
 Audiobook.readChunks = readChunks
 
+Audiobook.START_SECONDS = 30 -- a conversion that has written nothing by then isn't running
+
 local function shellQuote(s) return "'" .. tostring(s):gsub("'", "'\\''") .. "'" end
 
 function Audiobook.luajit()
@@ -363,6 +368,8 @@ function Audiobook.prepare(dir, tracks, title, on_done)
             local code = ef:read("*l"); ef:close()
             return finish(false, "the conversion stopped (exit " .. tostring(code) .. ")")
         end
+        -- (nothing written at all: the conversion never started, or has nowhere to write)
+        if not text and secs() - last_change > Audiobook.START_SECONDS then return finish(false, "the conversion didn't start") end
         if secs() - last_change > 300 then return finish(false, "no progress for 5 minutes") end
         UIManager:scheduleIn(1, poll)
     end
