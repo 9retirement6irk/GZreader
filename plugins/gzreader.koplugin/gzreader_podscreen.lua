@@ -432,7 +432,7 @@ function Screen:set(inner, h, v)
         local dy = y + hh - S(4)
         bb:paintRect(x, dy - S(18), w, S(18), WHITE)
         bb:paintRect(x, dy - S(8), w, math.max(1, S(1)), BLACK)
-        bb:paintRect(x + math.floor((w - S(4)) * (v.frac or 0)), dy - S(16), S(4), S(16), BLACK)
+        require("gzreader_tint").box(bb, x + math.floor((w - S(4)) * (v.frac or 0)), dy - S(16), S(4), S(16), require("gzreader_tint").named("red"), BLACK)
     end }
     local picture = cover and CenterContainer:new{ dimen = Geom:new{ w = side, h = side }, cover }
         or FrameContainer:new{ width = side, height = side, padding = S(10), bordersize = 0, background = Blitbuffer.gray(0.2),

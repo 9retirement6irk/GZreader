@@ -129,7 +129,13 @@ function Key:paintTo(bb, x, y)
     local ink = (flat and self.down) and Blitbuffer.COLOR_WHITE or Blitbuffer.COLOR_BLACK
     if flat then
         local b = math.max(2, S(2))
-        fillRounded(bb, x, by, w, h, r, function() return 1 end)
+        -- (a colour screen: the key that's down, the tab chosen or a switch that's on, is in the accent)
+        local accent = self.down and require("gzreader_tint").accent() or nil
+        if accent and bb.paintRoundedRectRGB32 then
+            bb:paintRoundedRectRGB32(x, by, w, h, accent, r)
+        else
+            fillRounded(bb, x, by, w, h, r, function() return 1 end)
+        end
         if not self.down then fillRounded(bb, x + b, by + b, w - 2 * b, h - 2 * b, math.max(1, r - b), function() return 0 end) end
     else
         -- the edge it stands on (hidden when it's down)
@@ -226,8 +232,11 @@ function Dial:paintTo(bb, x, y)
     bb:paintCircle(cx, cy, math.floor(r * 0.62), Blitbuffer.gray(0.16))
     local f = self.max > 0 and math.max(0, math.min(1, self.value / self.max)) or 0
     local a = math.rad(-225 + 270 * f)
+    -- (the pointer: in the accent on a colour screen while the dial is set to something)
+    local Tint = require("gzreader_tint")
+    local pointer = f > 0 and Tint.accent() or nil
     for i = 0, math.floor(r * 0.85) do
-        bb:paintRect(cx + math.floor(math.cos(a) * i) - 1, cy + math.floor(math.sin(a) * i) - 1, math.max(2, S(3)), math.max(2, S(3)), Blitbuffer.COLOR_BLACK)
+        Tint.box(bb, cx + math.floor(math.cos(a) * i) - 1, cy + math.floor(math.sin(a) * i) - 1, math.max(2, S(3)), math.max(2, S(3)), pointer, Blitbuffer.COLOR_BLACK)
     end
     -- its value and what it is; − and + (or their letters) at the ends
     local tx = cx + r + S(10)

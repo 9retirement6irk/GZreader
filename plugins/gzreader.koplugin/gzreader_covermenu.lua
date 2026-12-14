@@ -132,8 +132,10 @@ local function libraryCell(entry, w, h, plugin)
     local share = cap.share
     local track = Paint:new{ w = cw, h = track_h, paint = function(bb, x, y, tw, th)
         if not share then return end
+        -- (a colour screen: how far in the accent, a finished book's whole line in the "here" green)
+        local Tint = require("gzreader_tint")
         bb:paintRect(x, y, tw, th, Blitbuffer.gray(0.2))
-        bb:paintRect(x, y, math.max(th, math.floor(tw * share)), th, Blitbuffer.COLOR_BLACK)
+        Tint.box(bb, x, y, math.max(th, math.floor(tw * share)), th, share >= 0.995 and Tint.named("here") or Tint.accent(), Blitbuffer.COLOR_BLACK)
     end }
     local mark_w = (path or queued) and S(16) or 0
     local line = HorizontalGroup:new{ align = "center" }
@@ -159,8 +161,15 @@ local function libraryCell(entry, w, h, plugin)
                 bb:paintRect(dx + math.floor(dw / 2) - 1, dy, 2, dh - S(4), Blitbuffer.COLOR_BLACK)
                 for i = 0, S(4) do bb:paintRect(dx + math.floor(dw / 2) - i, dy + dh - S(4) - i + S(4) - 1, 2 * i + 1, 1, Blitbuffer.COLOR_BLACK) end
             else
-                bb:paintBorder(dx, dy, dw, dh, math.max(1, S(1.5)), Blitbuffer.COLOR_BLACK, S(2))
-                bb:paintRect(dx + S(3), dy + dh - S(4), dw - 2 * S(3), math.max(1, S(1)), Blitbuffer.COLOR_BLACK)
+                local here = require("gzreader_tint").named("here")
+                if here then
+                    -- (a colour screen: the little device filled green, its key white)
+                    require("gzreader_tint").box(bb, dx, dy, dw, dh, here, nil, S(2))
+                    bb:paintRect(dx + S(3), dy + dh - S(4), dw - 2 * S(3), math.max(1, S(1)), Blitbuffer.COLOR_WHITE)
+                else
+                    bb:paintBorder(dx, dy, dw, dh, math.max(1, S(1.5)), Blitbuffer.COLOR_BLACK, S(2))
+                    bb:paintRect(dx + S(3), dy + dh - S(4), dw - 2 * S(3), math.max(1, S(1)), Blitbuffer.COLOR_BLACK)
+                end
             end
         end }
     end
@@ -384,7 +393,7 @@ function Strip:paintTo(bb, x, y)
         local on = letter == self.current
         local cy = y + math.floor((i - 1) * cell)
         local ch = math.floor(i * cell) - math.floor((i - 1) * cell)
-        if on then bb:paintRoundedRect(x + S(3), cy, self.w - S(6), ch, Blitbuffer.COLOR_BLACK, S(4)) end
+        if on then require("gzreader_tint").box(bb, x + S(3), cy, self.w - S(6), ch, require("gzreader_tint").accent(), Blitbuffer.COLOR_BLACK, S(4)) end
         local t = TextWidget:new{ text = letter, face = Font:getFace("cfont", size), bold = on,
             fgcolor = on and Blitbuffer.COLOR_WHITE or Blitbuffer.COLOR_BLACK }
         local ts = t:getSize()
@@ -432,7 +441,7 @@ function ScrollBar:paintTo(bb, x, y)
     bb:paintRoundedRect(cx, y + pad, tw, track, Blitbuffer.COLOR_LIGHT_GRAY, math.floor(tw / 2))
     local at, len = Lib.barThumb(self.top, self.shown, self.n, track, S(36), self.across)
     local bw = math.max(tw, S(10))
-    bb:paintRoundedRect(x + math.floor((self.w - bw) / 2), y + pad + at, bw, len, Blitbuffer.COLOR_BLACK, math.floor(bw / 2))
+    require("gzreader_tint").box(bb, x + math.floor((self.w - bw) / 2), y + pad + at, bw, len, require("gzreader_tint").accent(), Blitbuffer.COLOR_BLACK, math.floor(bw / 2))
 end
 function ScrollBar:pick(ges)
     local pos = ges and (ges.end_pos or ges.pos)
@@ -492,7 +501,7 @@ function CoverMenu.libraryBar(m, plugin, width)
         bb:paintRoundedRect(x, by, pw, bh, Blitbuffer.COLOR_BLACK, S(8))
         bb:paintRoundedRect(x + S(2), by + S(2), pw - S(4), bh - S(4), Blitbuffer.COLOR_WHITE, S(6))
         local on_x = covers and (x + half) or x
-        bb:paintRoundedRect(on_x, by, half, bh, Blitbuffer.COLOR_BLACK, S(8))
+        require("gzreader_tint").box(bb, on_x, by, half, bh, require("gzreader_tint").accent(), Blitbuffer.COLOR_BLACK, S(8))
         local function ink(on) return on and Blitbuffer.COLOR_WHITE or Blitbuffer.COLOR_BLACK end
         -- a list: three lines, a dot before each
         local lx, lc = x + math.floor(half / 2) - S(9), ink(not covers)

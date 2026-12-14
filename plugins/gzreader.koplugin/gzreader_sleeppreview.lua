@@ -264,6 +264,13 @@ function Tile:paintTo(bb, x, y)
     if not self.enabled then bb:lightenRect(x, y, w, ph, 0.6) end
     -- the frame: thick for the choice in use
     bb:paintBorder(x, y, w, ph, self.on and math.max(4, S(4)) or math.max(1, S(1)), Blitbuffer.COLOR_BLACK)
+    local accent = self.on and require("gzreader_tint").accent() or nil
+    if accent then
+        -- (a colour screen: the choice in use framed in the accent)
+        local Tint, t = require("gzreader_tint"), math.max(4, S(4))
+        Tint.box(bb, x, y, w, t, accent); Tint.box(bb, x, y + ph - t, w, t, accent)
+        Tint.box(bb, x, y, t, ph, accent); Tint.box(bb, x + w - t, y, t, ph, accent)
+    end
     -- the label; white on black for the choice in use
     local fg = self.on and Blitbuffer.COLOR_WHITE or (self.enabled and Blitbuffer.COLOR_BLACK or Blitbuffer.COLOR_DARK_GRAY)
     local bg = self.on and Blitbuffer.COLOR_BLACK or Blitbuffer.COLOR_WHITE

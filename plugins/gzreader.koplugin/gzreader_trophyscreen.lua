@@ -407,7 +407,8 @@ local function screenClass()
                     local bw, bh = d.w - S(16), math.max(S(6), 5)
                     local bx, by = x + d.x + S(8), fy - bh - S(4)
                     bb:paintRect(bx, by, bw, bh, white)
-                    if d.frac > 0 then bb:paintRect(bx, by, math.max(2, math.floor(bw * d.frac)), bh, black) end
+                    -- (a colour screen: how near a trophy is, in its gold)
+                    if d.frac > 0 then require("gzreader_tint").box(bb, bx, by, math.max(2, math.floor(bw * d.frac)), bh, require("gzreader_tint").named("gold"), black) end
                     bb:paintBorder(bx, by, bw, bh, line, black)
                 end
                 d.foot:paintTo(bb, x + d.x + math.floor((d.w - d.foot:getSize().w) / 2), fy)

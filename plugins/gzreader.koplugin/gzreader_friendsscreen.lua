@@ -40,7 +40,8 @@ function Screen_.drawTabs(bb, x, y, w, h, which, face)
     local rects = { you = { x = 0, y = 0, w = half, h = h }, friends = { x = half, y = 0, w = w - half, h = h } }
     for id, r in pairs(rects) do
         local on = id == which
-        bb:paintRect(x + r.x, y + r.y, r.w, r.h, on and black or white)
+        -- (a colour screen: the tab chosen in the accent)
+        require("gzreader_tint").box(bb, x + r.x, y + r.y, r.w, r.h, on and require("gzreader_tint").accent() or nil, on and black or white)
         bb:paintBorder(x + r.x, y + r.y, r.w, r.h, math.max(1, Device.screen:scaleBySize(1)), black)
         local tw = TextWidget:new{ text = id == "you" and _("You") or _("Friends"), face = face, bold = true, fgcolor = on and white or black }
         local sz = tw:getSize()
@@ -208,7 +209,7 @@ local function pageClass()
 
     --- A button: a rounded box with a label. `on`: filled.
     function Page:button(bb, x, y, r, label, on, focused, f)
-        bb:paintRoundedRect(x + r.x, y + r.y, r.w, r.h, on and black or white, S(8))
+        require("gzreader_tint").box(bb, x + r.x, y + r.y, r.w, r.h, on and require("gzreader_tint").accent() or nil, on and black or white, S(8))
         bb:paintBorder(x + r.x, y + r.y, r.w, r.h, math.max(1, S(1)), black, S(8))
         if focused then bb:paintBorder(x + r.x + S(3), y + r.y + S(3), r.w - S(6), r.h - S(6), math.max(2, S(2)), on and white or black, S(6)) end
         local t = self:text(label, f or face("smallinfofontbold", 12), r.w - S(12), on and white or nil, true)

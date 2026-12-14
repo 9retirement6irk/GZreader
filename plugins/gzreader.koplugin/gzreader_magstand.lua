@@ -176,13 +176,15 @@ local function paintAwning(bb, r, name)
         local sw = math.min(stripe, r.x + r.w - sx)
         local c = (k % 2 == 0) and dark or light
         local is_light = k % 2 == 1
-        bb:paintRect(sx, r.y, sw, r.h, c)
+        -- (a colour screen: the awning's dark stripes are red)
+        local red = not is_light and require("gzreader_tint").named("red") or nil
+        require("gzreader_tint").box(bb, sx, r.y, sw, r.h, red, c)
         -- its scallop: a half disc under the stripe
         local rad = math.floor(stripe / 2)
         local cx = sx + rad
         for dy = 0, r.scallop - 1 do
             local half = math.floor(math.sqrt(math.max(0, rad * rad - (dy * rad / r.scallop) ^ 2)))
-            bb:paintRect(math.max(r.x, cx - half), r.y + r.h + dy, math.min(2 * half, r.x + r.w - (cx - half)), 1, c)
+            require("gzreader_tint").box(bb, math.max(r.x, cx - half), r.y + r.h + dy, math.min(2 * half, r.x + r.w - (cx - half)), 1, red, c)
         end
         -- (the light stripes' edge, so they show on the white wall)
         if is_light then

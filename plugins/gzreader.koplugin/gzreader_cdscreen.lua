@@ -404,11 +404,14 @@ function SeekBar:paintTo(bb, x, y)
     bb:paintRect(x + b, ty + b, w - 2 * b, th - 2 * b, WHITE)
     local frac = math.max(0, math.min(1, self.frac or 0))
     local fw = math.floor((w - 2 * b) * frac)
-    if fw > 0 then bb:paintRect(x + b, ty + b, fw, th - 2 * b, BLACK) end
+    -- (how far along, and its knob: the accent on a colour screen)
+    local Tint = require("gzreader_tint")
+    local accent = Tint.accent()
+    if fw > 0 then Tint.box(bb, x + b, ty + b, fw, th - 2 * b, accent, BLACK) end
     local r = S(11)
     local cx = x + math.max(r, math.min(w - r, math.floor(w * frac)))
     local cy = y + math.floor(self.h / 2)
-    bb:paintCircle(cx, cy, r, BLACK)
+    bb:paintCircle(cx, cy, r, accent or BLACK)
     bb:paintCircle(cx, cy, r - S(3), WHITE)
 end
 --- Where the tap was, as a fraction of the strip.

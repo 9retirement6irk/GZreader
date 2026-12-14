@@ -17224,6 +17224,71 @@ print("Calendar tab")
                 and cms2:find("m.available_height = m.available_height + h", 1, true)
                 and cms2:find("local top = Lib.scrollTop(m._gz_top, rows * across, #m.item_table, m.perpage or 1, across)", 1, true),
                 "the Library has no page numbers at its foot (their room goes to the books), in the list and over covers; other lists keep theirs")
+            -- colour for GZreader's own screens (gzreader_tint.lua): an accent and a few named colours on a
+            -- colour screen, exactly the greys of before on a grey one (the owner, 2026-12-13)
+            ;(function()
+                local Tint = require("gzreader_tint")
+                local Colour = require("gzreader_colour")
+                local kept_enabled, kept_of = Colour.enabled, Colour.of
+                Colour.enabled = function() return false end
+                check(Tint.on() == false and Tint.accent() == nil and Tint.named("gold") == nil, "a grey screen: no accent, no named colours")
+                local calls = {}
+                local fb = { paintRect = function(_b, ...) calls[#calls + 1] = { "grey", ... } end, paintRoundedRect = function(_b, ...) calls[#calls + 1] = { "greyround", ... } end,
+                    paintRectRGB32 = function(_b, ...) calls[#calls + 1] = { "rgb", ... } end, paintRoundedRectRGB32 = function(_b, ...) calls[#calls + 1] = { "rgbround", ... } end }
+                Tint.box(fb, 1, 2, 30, 40, nil, "G")
+                Tint.box(fb, 1, 2, 30, 40, nil, "G", 5)
+                Tint.box(fb, 1, 2, 30, 40, nil, nil)
+                Tint.box(fb, 1, 2, 0, 40, "C", "G")
+                check(#calls == 2 and calls[1][1] == "grey" and calls[1][6] == "G" and calls[2][1] == "greyround" and calls[2][7] == 5,
+                    "…and a box is painted in its grey as before (nothing with no grey, nothing for an empty box)")
+                Colour.enabled = function() return true end
+                Colour.of = function(hex) return "rgb:" .. tostring(hex) end
+                check(Tint.accentHex({}) == Tint.DEFAULT and Tint.accentHex({ accent_color = "#000000" }) == Tint.DEFAULT and Tint.accentHex({ accent_color = "#B5179E" }) == "#B5179E"
+                    and Tint.accentHex({ accent_color = "red" }) == Tint.DEFAULT,
+                    "the accent: ZenOS's accent colour when one was chosen (black, its default, isn't one), else GZreader's blue")
+                check(Tint.named("gold") == "rgb:" .. Tint.PAL.gold and Tint.named("no such") == nil and Tint.accent() ~= nil, "a colour screen: the accent and the named colours to paint with")
+                calls = {}
+                Tint.box(fb, 1, 2, 30, 40, "C", "G")
+                Tint.box(fb, 1, 2, 30, 40, "C", "G", 5)
+                check(#calls == 2 and calls[1][1] == "rgb" and calls[1][6] == "C" and calls[2][1] == "rgbround", "…a box in its colour, through the painters that keep colour")
+                check(Tint.mix("#000000", "#ffffff", 0) == "#000000" and Tint.mix("#000000", "#ffffff", 1) == "#ffffff" and Tint.mix("#000000", "#ffffff", 0.5) == "#808080"
+                    and Tint.mix(Tint.PAL.cool, Tint.PAL.warm, 2) == Tint.PAL.warm, "a colour between two (the warmth's bar, from cool to warm)")
+                check(Tint.recolour('<svg stroke="#000"><path fill="#000000"/><g fill="currentColor"/><p fill="none"/></svg>', "#123456")
+                    == '<svg stroke="#123456"><path fill="#123456"/><g fill="#123456"/><p fill="none"/></svg>', "an icon's ink replaced by a colour (what isn't ink is left)")
+                local plain = { text = "x" }
+                check(Tint.inked(plain, nil) == plain, "text with no colour is the widget itself")
+                Colour.enabled = function() return false end
+                check(Tint.icon("/x/icons/panel/night.svg", "#123456") == "/x/icons/panel/night.svg", "a grey screen: an icon is its own file")
+                Colour.enabled, Colour.of = kept_enabled, kept_of
+                local Wx = require("gzreader_weather")
+                check(Wx.inks("clear").ring == "sun" and Wx.inks("partly").line == "sun" and Wx.inks("rain").line == "sky" and Wx.inks("snow").flake == "snow"
+                    and Wx.inks("storm").bold == "sun" and next(Wx.inks("cloudy")) == nil, "the weather: the sun yellow, rain blue, snow pale blue, lightning yellow; a cloud stays ink")
+                local function src(name) return io.open(PLUGIN .. "/" .. name):read("*a") end
+                local function has(name, text) return src(name):find(text, 1, true) ~= nil end
+                check(has("gzreader_skeuo.lua", 'local accent = self.down and require("gzreader_tint").accent() or nil')
+                    and has("gzreader_cdscreen.lua", "Tint.box(bb, x + b, ty + b, fw, th - 2 * b, accent, BLACK)"),
+                    "the players (music, audiobooks, podcasts): the key that's down and how far along, in the accent")
+                check(has("gzreader_covermenu.lua", 'share >= 0.995 and Tint.named("here") or Tint.accent()') and has("gzreader_covermenu.lua", 'local here = require("gzreader_tint").named("here")'),
+                    "the Library: progress in the accent, a finished book and the on-Kindle mark green; the letter, the bar's thumb and Covers / List in the accent")
+                check(has("gzreader_panel.lua", 'rgb = require("gzreader_colour").of(Tint.mix(Tint.PAL.cool, Tint.PAL.warm, f))') and has("gzreader_panel.lua", "elseif self.on then")
+                    and has("gzreader_panel.lua", "Panel.ICON_COLOURS = {"),
+                    "the quick panel: the warmth's bar from cool to warm, the light's yellow; a tile that's on wears the accent (grey screens: white on black as before)")
+                check(has("gzreader_leaderboard.lua", '({ "gold", "silver", "bronze" })[r.place]') and has("gzreader_trophyscreen.lua", 'require("gzreader_tint").named("gold"), black)'),
+                    "the leaderboard: gold, silver and bronze places; a trophy's progress in gold")
+                check(has("gzreader_magstand.lua", 'named("red") or nil') and has("gzreader_shopviews.lua", "Views.TAPE_COLOURS = {"), "the Catalog's Bookshelf view: a red awning, cassettes in colours")
+                check(has("gzreader_bookpage.lua", 'require("gzreader_tint").named("star"))') and has("gzreader_homeboard.lua", "dots[#lines + 1] = try(Cal.colorOf, plugin, ev) or false"),
+                    "a book's page: gold stars, genres in the accent; the board's calendar: each event's dot in its calendar's colour")
+                -- and nowhere is a colour compared with nil (LuaJIT stops there on a colour screen)
+                local bad = {}
+                for _i, name in ipairs({ "gzreader_tint.lua", "gzreader_skeuo.lua", "gzreader_cdscreen.lua", "gzreader_podscreen.lua", "gzreader_covermenu.lua", "gzreader_panel.lua",
+                    "gzreader_leaderboard.lua", "gzreader_trophyscreen.lua", "gzreader_friendsscreen.lua", "gzreader_magstand.lua", "gzreader_shopviews.lua", "gzreader_bookpage.lua",
+                    "gzreader_weather.lua", "gzreader_sleeppreview.lua" }) do
+                    for l in src(name):gmatch("[^\n]+") do
+                        if (l:find("accent%(%)%s*[~=]=%s*nil") or l:find("named%([^)]*%)%s*[~=]=%s*nil")) and not l:find("^%s*%-%-") then bad[#bad + 1] = name end
+                    end
+                end
+                check(#bad == 0, "no colour is compared with nil in those files (" .. table.concat(bad, ", ") .. ")")
+            end)()
             -- the Library tab is the Library: nothing under it to go back to, Browse's lists open over it
             -- in its look, and a swipe down from the top still opens the quick panel (the owner, 2026-12-13)
             ;(function()
