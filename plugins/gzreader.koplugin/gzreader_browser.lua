@@ -887,7 +887,7 @@ end
 --- A list opening over the Library's own, in a tab that is the Library?
 function Browser.librarySub(self, m, items)
     return self.library_root == true and type(items) == "table" and #(m.item_table_stack or {}) > 0
-        and (items.gz_library ~= true or items.gz_library_sub == true)
+        and not items.gz_plain and (items.gz_library ~= true or items.gz_library_sub == true)
 end
 
 --- Is `items` the Library's list in a tab that is the Library (Home as a widget board)? It takes the

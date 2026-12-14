@@ -17884,6 +17884,42 @@ print("Calendar tab")
                     and cms2:find("local sub = type(m.item_table) == \"table\" and m.item_table.gz_library_sub == true", 1, true)
                     and cms2:find("local show = not sub and drop(labels.filter, Lib.filterRows) or nil", 1, true),
                     "in such a list Covers / List redraws it, a new order fetches it again; what's shown (and formats) is the Library's own drop-down")
+                -- a key to ask BookOrbit for a book (the owner, 2026-12-14)
+                local BrR = require("gzreader_browser")
+                local ReqM = require("gzreader_bo_requests")
+                local kept_has, kept_ask, kept_open = BrR.hasRequests, ReqM.ask, ReqM.open
+                local can = true
+                BrR.hasRequests = function() return can end
+                local asked, opened = nil, {}
+                ReqM.ask = function(_p, on_done) asked = on_done end
+                ReqM.open = function(_b, replace) opened[#opened + 1] = replace and "in place" or "over" end
+                local rb = { plugin = {}, menu = { item_table = { { text = "A book", book = {} }, gz_library = true }, item_table_stack = {} }, rootItems = function() return {} end }
+                check(Lib.canRequest(rb) == true and Lib.onRequests(rb) == false, "signed in to BookOrbit over Wi-Fi: a book can be asked for from the Library")
+                Lib.request(rb)
+                check(type(asked) == "function" and #opened == 0, "the request key opens the form")
+                asked(false)
+                check(#opened == 0, "nothing sent (no title, or the server refused): the Library stays")
+                asked(true)
+                check(#opened == 1 and opened[1] == "over", "once sent: your requests, over the Library")
+                rb.menu.item_table = { { text = "Request a book…", gz_action = "request" } }
+                Lib.request(rb); asked(true)
+                check(Lib.onRequests(rb) == true and opened[2] == "in place", "…asked from your requests: the list made again in its place")
+                local rrows = Lib.browseRows(rb)
+                check(type(rrows[#rrows]) == "table" and rrows[#rrows].text == "Book requests" and rrows[#rrows - 1] == "-", "Browse ends with Book requests")
+                can = false
+                local nrows = Lib.browseRows(rb)
+                local absent = true
+                for _i, r in ipairs(nrows) do if type(r) == "table" and r.text == "Book requests" then absent = false end end
+                check(Lib.canRequest(rb) == false and absent, "Grimmory, signed out or without Wi-Fi: no request key, no Book requests")
+                BrR.hasRequests = function() error("no") end
+                check(Lib.canRequest(rb) == false, "(a server that can't say: none)")
+                BrR.hasRequests, ReqM.ask, ReqM.open = kept_has, kept_ask, kept_open
+                local reqrows = ReqM.rows({}, {}, function() end)
+                check(reqrows.gz_plain == true and Br.librarySub({ library_root = true }, { item_table_stack = { {} } }, reqrows) == false
+                    and Br.librarySub({ library_root = true }, { item_table_stack = { {} } }, { { text = "Ada" } }) == true,
+                    "your requests stay a plain list in the Library tab (each one's state beside its title), not covers")
+                check(cms2:find("local ask_w = browser and Lib.canRequest(browser) and S(40) or 0", 1, true) and cms2:find("function() if browser then Lib.request(browser) end end) or nil", 1, true),
+                    "the Library's row of keys has the request key, before search, only where a book can be asked for")
                 local brs = io.open(PLUGIN .. "/gzreader_browser.lua"):read("*a")
                 local shs = io.open(PLUGIN .. "/gzreader_bookshop.lua"):read("*a")
                 check(brs:find("if Browser.librarySub(self, m, items) then items.gz_library, items.gz_library_sub = true, true end", 1, true)

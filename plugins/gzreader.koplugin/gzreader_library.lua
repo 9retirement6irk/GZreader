@@ -710,6 +710,32 @@ function Lib.filterRows(browser)
 end
 
 --- Browse: Search, then the Catalog's own lists (what ‹ shows), each opened over the Library.
+--- Can a book be asked for from here? BookOrbit, signed in, over Wi-Fi (its Requests page;
+--- gzreader_bo_requests.lua says what the API key must allow when it comes to sending one).
+function Lib.canRequest(browser)
+    local ok, yes = pcall(function() return require("gzreader_browser").hasRequests(browser) end)
+    return ok and yes == true
+end
+
+--- Is the list showing the one of your requests?
+function Lib.onRequests(browser)
+    local items = browser and browser.menu and browser.menu.item_table
+    return type(items) == "table" and type(items[1]) == "table" and items[1].gz_action == "request"
+end
+
+--- "Book requests": what you asked BookOrbit for, as a list in the Library (over it; in its own
+--- place when it is already showing).
+function Lib.openRequests(browser)
+    if not browser or browser.closed then return end
+    require("gzreader_bo_requests").open(browser, Lib.onRequests(browser))
+end
+
+--- The Library's request key: the form (title, author, Book or Audiobook); once sent, your requests.
+function Lib.request(browser)
+    if not browser then return end
+    require("gzreader_bo_requests").ask(browser.plugin, function(sent) if sent ~= false then Lib.openRequests(browser) end end)
+end
+
 function Lib.browseRows(browser)
     local Browser = require("gzreader_browser")
     local rows = {}
@@ -737,6 +763,13 @@ function Lib.browseRows(browser)
                 end }
             end
         end
+    end
+    if Lib.canRequest(browser) and #rows < 13 then
+        rows[#rows + 1] = "-"
+        rows[#rows + 1] = { text = _("Book requests"), callback = function()
+            browser.gz_browse_over = browser.menu and browser.menu.item_table or nil
+            Lib.openRequests(browser)
+        end }
     end
     return rows
 end
