@@ -32,10 +32,10 @@ import xml.etree.ElementTree as ElementTree
 
 UNIT = 72              # a sticker's longer side on the page at 1x, in the drawing's units
 MAX_PACKS = 40
-MAX_STICKERS = 200     # in a pack
+MAX_STICKERS = 1000    # in a pack (200 until 2026-12-05: the owner's pack was full)
 MAX_SVG = 512 * 1024
 MAX_PNG = 1024 * 1024
-MAX_TOTAL = 96 * 1024 * 1024
+MAX_TOTAL = 512 * 1024 * 1024  # every sticker of the hub together (96 MB while a pack held 200)
 MAX_SIDE = 8192
 NAME_LIMIT = 40
 TYPES = {"svg": "image/svg+xml", "png": "image/png"}

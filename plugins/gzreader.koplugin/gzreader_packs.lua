@@ -31,7 +31,7 @@ local Packs = {
     MAX_LIST_BYTES = 512 * 1024,
     MAX_PACKS = 60,
     MAX_ITEMS = 120,
-    MAX_GROUPS = 20, -- a pack's sub-packs (the hub's limit)
+    MAX_GROUPS = 100, -- a pack's sub-packs (the hub's limit)
     MAX_TILE_BYTES = 200 * 1024,
     MAGIC = { png = "\137PNG\r\n\26\n", jpg = "\255\216\255" },
 }

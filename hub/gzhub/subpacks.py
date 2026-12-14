@@ -16,7 +16,7 @@ its own as it is. A Kindle that doesn't know sub-packs reads the pack as before.
 """
 from .stickers import Refused, clean
 
-MAX_GROUPS = 20  # in a pack, at every depth
+MAX_GROUPS = 100  # in a pack, at every depth (20 until 2026-12-05: the owner's pack of 109 stickers needed more)
 MAX_DEPTH = 3  # a sub-pack, one inside it, and one inside that
 SEP = " › "
 MAX_NAME_BYTES = 60  # (a Kindle keeps a sub-pack's name to 60 bytes: gzreader_packs.lua groupsOf)
