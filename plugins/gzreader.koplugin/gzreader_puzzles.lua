@@ -1007,6 +1007,103 @@ function Puzzles.mazeMove(plugin, cols, rows, side)
     return path
 end
 
+--- The side of `to` from `at` when they're next to each other ("n", "e", "s", "w"), else nil (pure).
+function Puzzles.mazeSide(mz, at, to)
+    local cols = mz.cols
+    if to == at - cols then return "n" end
+    if to == at + cols and to <= cols * mz.rows then return "s" end
+    if to == at + 1 and at % cols ~= 0 then return "e" end
+    if to == at - 1 and at % cols ~= 1 then return "w" end
+    return nil
+end
+
+--- A line drawn through the maze (the pen, or a finger): `cells` are the squares it passed, in
+--- order; `at` is where you are. The squares you walk (pure): the line is taken up from where it
+--- first meets your square or one you can step into, then followed square by square while the way
+--- is open; it stops at the first wall it crosses, and at the way out. A square the line jumped
+--- over in a straight open run is walked too.
+function Puzzles.mazeTrace(mz, at, cells)
+    local path = {}
+    local last = mz.cols * mz.rows
+    local started = false
+    for _i, c in ipairs(cells or {}) do
+        if at == last then break end
+        if c ~= at and c >= 1 and c <= last then
+            local side = Puzzles.mazeSide(mz, at, c)
+            if side then
+                if Puzzles.mazeOpen(mz, at, side) then
+                    at = c
+                    path[#path + 1] = at
+                    started = true
+                elseif started then
+                    break -- (through a wall: the line counts as far as here)
+                end
+            else
+                -- not next to you: a square or two skipped along a row or a column, with the way open?
+                local step
+                local ax, ay = (at - 1) % mz.cols, math.floor((at - 1) / mz.cols)
+                local cx, cy = (c - 1) % mz.cols, math.floor((c - 1) / mz.cols)
+                if ay == cy and math.abs(cx - ax) <= 3 then step = cx > ax and "e" or "w"
+                elseif ax == cx and math.abs(cy - ay) <= 3 then step = cy > ay and "s" or "n" end
+                local run, here = {}, at
+                while step and here ~= c do
+                    if not Puzzles.mazeOpen(mz, here, step) then run = nil; break end
+                    here = here + Puzzles.SIDES[step][3] * mz.cols + Puzzles.SIDES[step][2]
+                    run[#run + 1] = here
+                end
+                if step and run then
+                    for _j, r in ipairs(run) do
+                        path[#path + 1] = r
+                        if r == last then break end
+                    end
+                    at = path[#path]
+                    started = true
+                elseif started then
+                    break
+                end
+            end
+        elseif c == at then
+            started = true
+        end
+    end
+    return path
+end
+
+--- Walk the way a line was drawn (mazeTrace) and keep it. The squares walked.
+function Puzzles.mazeFollow(plugin, cols, rows, cells)
+    local mz, at, seen = Puzzles.dayMaze(plugin, cols, rows)
+    if at == cols * rows then return {} end
+    local path = Puzzles.mazeTrace(mz, at, cells)
+    if #path == 0 then return path end
+    for _i, c in ipairs(path) do seen[c] = true end
+    local list = {}
+    for i = 1, cols * rows do if seen[i] then list[#list + 1] = i end end
+    local m = Puzzles.state(plugin).maze
+    m.at, m.seen = path[#path], table.concat(list, ",")
+    keep(plugin)
+    return path
+end
+
+--- The one way from a square to another (there are no loops): the squares, both ends included (pure).
+function Puzzles.mazeRoute(mz, from, to)
+    local prev, queue = { [from] = 0 }, { from }
+    local qi = 1
+    while queue[qi] and not prev[to] do
+        local at = queue[qi]; qi = qi + 1
+        for name, d in pairs(Puzzles.SIDES) do
+            if Puzzles.mazeOpen(mz, at, name) then
+                local n = at + d[3] * mz.cols + d[2]
+                if n >= 1 and n <= mz.cols * mz.rows and prev[n] == nil then prev[n] = at; queue[#queue + 1] = n end
+            end
+        end
+    end
+    if not prev[to] then return { from } end
+    local route = {}
+    local at = to
+    while at ~= 0 do table.insert(route, 1, at); at = prev[at] end
+    return route
+end
+
 function Puzzles.mazeClear(plugin)
     Puzzles.state(plugin).maze = nil
     keep(plugin)

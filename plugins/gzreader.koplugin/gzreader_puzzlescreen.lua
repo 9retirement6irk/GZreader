@@ -48,6 +48,29 @@ function Screen_.tabLabel(kind)
     return _("Maze")
 end
 
+--- The maze's squares under a line drawn on the page (pure but for the board's place): `path` is
+--- the line's points; each stretch between two is looked at every half square, so a fast pen
+--- doesn't jump one. Points off the maze are left out. The squares in order, none twice running.
+function Screen_.mazeCells(path, b, cols, rows)
+    local cells = {}
+    local function add(px, py)
+        if px < b.x or py < b.y or px >= b.x + cols * b.cell or py >= b.y + rows * b.cell then return end
+        local c = math.floor((py - b.y) / b.cell) * cols + math.floor((px - b.x) / b.cell) + 1
+        if cells[#cells] ~= c then cells[#cells + 1] = c end
+    end
+    local step = math.max(1, b.cell / 2)
+    for i, pt in ipairs(path or {}) do
+        if i > 1 then
+            local from = path[i - 1]
+            local dx, dy = pt[1] - from[1], pt[2] - from[2]
+            local n = math.floor(math.max(math.abs(dx), math.abs(dy)) / step)
+            for k = 1, n do add(from[1] + dx * k / (n + 1), from[2] + dy * k / (n + 1)) end
+        end
+        add(pt[1], pt[2])
+    end
+    return cells
+end
+
 --- The maze's size for a board of w × h pixels with squares about `cell` wide.
 function Screen_.mazeSize(w, h, cell)
     local cols = math.max(6, math.min(22, math.floor(w / cell)))
@@ -109,7 +132,7 @@ function Screen_.helpText(kind, touch, keyboard)
         if touch then return _("Draw along a word to circle it, or draw a loop round it, or tap its first letter, then its last.") end
         return _("5-way: move · Press on a word's first letter, then on its last")
     end
-    if touch then return _("Tap or swipe the way to go.") end
+    if touch then return _("Draw the way with the pen or a finger, or tap or swipe the way to go.") end
     return keyboard and _("5-way: go that way · N: start again") or _("5-way: go that way")
 end
 
@@ -790,6 +813,16 @@ local function pageClass()
         -- the outer wall, open above the first square (the last one's floor is open)
         hline(bb, x + b.x + b.cell, y + b.y - math.floor(t / 2), b.w - b.cell, t)
         vline(bb, x + b.x - math.floor(t / 2), y + b.y, b.h, t)
+        -- the way you've come, from the way in to where you are: a line (as a pen draws it)
+        local route = Pz.mazeRoute(mz, 1, self.at)
+        local lw = math.max(2, math.floor(b.cell / 7))
+        local half = math.floor(b.cell / 2)
+        for i = 2, #route do
+            local ax, ay = self:cellXY(route[i - 1])
+            local bx, by = self:cellXY(route[i])
+            local x1, y1 = x + math.min(ax, bx) + half - math.floor(lw / 2), y + math.min(ay, by) + half - math.floor(lw / 2)
+            tint(bb, x1, y1, math.abs(bx - ax) + lw, math.abs(by - ay) + lw, "#1c7ed6", Blitbuffer.COLOR_DARK_GRAY)
+        end
         -- the way out: an arrow under the last square
         local gx, gy = self:cellXY(mz.cols * mz.rows)
         local a = math.floor(b.cell / 4)
@@ -1200,6 +1233,18 @@ local function pageClass()
         return self:go(dy > 0 and "s" or "n")
     end
 
+    --- The maze: a line drawn through it (the pen, or a finger dragged) is the way you go. True when
+    --- it took you anywhere.
+    function Page:trace(path)
+        if self.kind ~= "maze" or not self.board or self.info.done or type(path) ~= "table" or #path < 2 then return false end
+        local cells = Screen_.mazeCells(path, self.board, self.board.n, self.board.rows)
+        local walked = P().mazeFollow(self.pz, self.board.n, self.board.rows, cells)
+        if #walked == 0 then return false end
+        Log.info("puzzles: the maze walked along a line drawn,", #walked, "squares")
+        self:changed()
+        return true
+    end
+
     --- The word search's square at a point of the page: col, row (from 1), or nil off the letters.
     function Page:letterAt(px, py)
         local b = self.board
@@ -1239,7 +1284,7 @@ local function pageClass()
     --- The most points kept of a stroke over the letters (a loop round a word is a few dozen).
     Page.PATH_MAX = 600
     function Page:onPzPan(_arg, ges)
-        if self.kind ~= "words" or not ges.start_pos then return false end
+        if (self.kind ~= "words" and self.kind ~= "maze") or not ges.start_pos then return false end
         local x1, y1 = ges.start_pos.x - self.dimen.x, ges.start_pos.y - self.dimen.y
         local x2, y2 = ges.pos.x - self.dimen.x, ges.pos.y - self.dimen.y
         -- (the way the finger or pen went, kept: a loop round a word finds it too)
@@ -1248,6 +1293,9 @@ local function pageClass()
         self.drag = { x1 = x1, y1 = y1, x2 = x2, y2 = y2, path = path }
         -- (a loop may begin beside the letters: the board and a letter's width around it)
         local b = self.board
+        if self.kind == "maze" then
+            return b ~= nil and x1 >= b.x - b.cell and x1 < b.x + b.w + b.cell and y1 >= b.y - b.cell and y1 < b.y + b.h + b.cell
+        end
         return self:letterAt(x1, y1) ~= nil
             or (b ~= nil and x1 >= b.x - b.cell and x1 < b.x + b.w + b.cell and y1 >= b.y - b.cell and y1 < b.y + b.h + b.cell)
     end
@@ -1256,8 +1304,14 @@ local function pageClass()
     function Page:onPzPanRelease(_arg, ges)
         local d = self.drag
         self.drag = nil
-        if self.kind ~= "words" or not d then return false end
+        if (self.kind ~= "words" and self.kind ~= "maze") or not d then return false end
         local x2, y2 = ges.pos and (ges.pos.x - self.dimen.x) or d.x2, ges.pos and (ges.pos.y - self.dimen.y) or d.y2
+        if self.kind == "maze" then
+            -- (the line drawn is the way; one that led nowhere: towards where it ended, as a tap there)
+            if d.path then d.path[#d.path + 1] = { x2, y2 } end
+            if self:trace(d.path) then return true end
+            return self:toward(x2, y2)
+        end
         if d.path then
             d.path[#d.path + 1] = { x2, y2 }
             if self:looped(d.path) then return true end
@@ -1287,7 +1341,13 @@ local function pageClass()
     function Page:onPzSwipe(_arg, ges)
         local Paper = require("gzreader_dailyscreen")
         if Paper.pulledDown(ges) then return Paper.openPanel(self.plugin) end
+        -- (the maze: a line drawn quickly ends as a swipe; the way it went was kept while it was drawn)
+        local drawn = self.drag
         self.drag = nil
+        if self.kind == "maze" and drawn and drawn.path then
+            if ges.end_pos then drawn.path[#drawn.path + 1] = { ges.end_pos.x - self.dimen.x, ges.end_pos.y - self.dimen.y } end
+            if self:trace(drawn.path) then return true end
+        end
         if self.kind == "words" and ges.end_pos
             and self:circle(ges.pos.x - self.dimen.x, ges.pos.y - self.dimen.y, ges.end_pos.x - self.dimen.x, ges.end_pos.y - self.dimen.y) then
             return true
