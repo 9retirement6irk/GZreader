@@ -26,7 +26,7 @@ When there's a new GZreader, the page offers it and brings it with the sync. If 
 
 ## The dictionary
 
-The English dictionary isn't part of GZreader's packages. If the Kindle has none, the Sync tab shows **Add the English dictionary (9 MB)**, ticked. The page downloads it from GZreader's website (or, if that fails, from the `updates` branch), checks it, and puts it on the Kindle with the sync; GZreader adds it when it starts. You can also download `gzreader-dictionary.zip` from the latest release and unzip it into `GZreader/app/data/dict` on the Kindle.
+The English dictionary isn't part of GZreader's packages. If the Kindle has none, the Sync tab shows **Add the English dictionary (9 MB)**, ticked. The page downloads it from GZreader's website, where the sticker and paper packs are, checks it, and puts it on the Kindle with the sync; GZreader adds it when it starts. You can also download `gzreader-dictionary.zip` from the website's [dictionary folder](https://9retirement6irk.github.io/GZreader/dictionary/gzreader-dictionary.zip) and unzip it into `GZreader/app/data/dict` on the Kindle.
 
 ## Sending diagnostics to the developer
 

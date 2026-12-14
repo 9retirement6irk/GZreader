@@ -96,13 +96,10 @@ with zipfile.ZipFile(upd, "w", zipfile.ZIP_DEFLATED) as z:
 UPD = open(upd, "rb").read()
 with open(os.path.join(web, "updates", "latest.json"), "w") as f:
     json.dump({"version": "1.30.0", "file": "gzreader-update.zip", "size": len(UPD), "sha256": hashlib.sha256(UPD).hexdigest()}, f)
-# the English dictionary (a download of its own, on the updates branch: make-dictionary.sh)
-dz = os.path.join(web, "updates", "gzreader-dictionary.zip")
-with zipfile.ZipFile(dz, "w", zipfile.ZIP_DEFLATED) as z:
-    z.writestr("oewn/oewn.ifo", "StarDict's dict ifo file\nversion=3.0.0\nbookname=Open English WordNet\n")
-DICT = open(dz, "rb").read()
+# (the English dictionary: from GZreader's site only, docs/dictionary beside this page; an old
+# copy on the updates branch is never read)
 with open(os.path.join(web, "updates", "dictionary.json"), "w") as f:
-    json.dump({"version": "oewn-2025-abc", "file": "gzreader-dictionary.zip", "size": len(DICT), "sha256": hashlib.sha256(DICT).hexdigest()}, f)
+    json.dump({"version": "oewn-from-updates", "file": "gzreader-dictionary.zip", "size": 3, "sha256": "00"}, f)
 # test builds (next to the release's on the updates branch)
 with open(os.path.join(web, "updates", "latest-beta.json"), "w") as f:
     json.dump({"version": "1.29.0-beta.abc1234", "file": "gzreader-beta-update.zip", "size": 1, "sha256": "00"}, f)
@@ -610,14 +607,13 @@ with sync_playwright() as pw:
         delete GZSync.K.out.dictionary; GZSync.Dictionary.render(); out.push(GZSync.Dictionary.missing());
         GZSync.K.out.dictionary = keep; GZSync.Dictionary.render(); out.push(GZSync.Dictionary.missing()); return out; }""")
     check(shown == [False, False, True], "…not offered to a Kindle with one, nor to an older GZreader (it has one inside) %r" % (shown,))
-    # where it comes from: GZreader's site (beside this page) first, the updates branch if that fails
+    # where it comes from: GZreader's site (beside this page) only
     places = page.evaluate("""async () => { const p = await GZSync.Dictionary.places(); const out = [p.map(x => x.name + ' ' + x.list)];
-        const got = await GZSync.Dictionary.get(p[1]); out.push(got.meta.version, got.blob.size);
         try { await GZSync.Dictionary.get({ base: location.origin + '/nowhere/', list: 'index.json' }); out.push('fetched'); } catch (e) { out.push('failed'); }
-        try { await GZSync.Dictionary.get(p[1], 10); out.push('fetched'); } catch (e) { out.push(e.final ? 'no room' : 'failed'); }
+        try { await GZSync.Dictionary.get(p[0], 10); out.push('fetched'); } catch (e) { out.push(e.final ? 'no room' : 'failed'); }
         return out; }""")
-    check(places == [["GZreader's site index.json", "the updates branch dictionary.json"], "oewn-2025-abc", len(DICT), "failed", "no room"],
-          "dictionary: from GZreader's site first, then the updates branch (each checked); a Kindle without room told so at once %r" % (places,))
+    check(places == [["GZreader's site index.json"], "failed", "no room"],
+          "dictionary: from GZreader's site only (checked; not the updates branch); a Kindle without room told so at once %r" % (places,))
     # Grimmory has places for the books the sync brings (they open there on the Kindle)
     urllib.request.urlopen("http://127.0.0.1:%d/webprogress?book=3&pct=30&cfi=epubcfi(/6/6!/4/2)&href=Text/ch1.xhtml" % (GP + 1)).read()
     urllib.request.urlopen("http://127.0.0.1:%d/webprogress?book=32&pct=60&cfi=50000&href=1" % (GP + 1)).read()

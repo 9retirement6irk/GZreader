@@ -34,7 +34,7 @@ add({ fn = function()
     check(box ~= nil and tostring(box.text):find("isn't on this device", 1, true) ~= nil, "a word looked up: GZreader's offer, Download or Not now")
     check(find(function(w) return w.results ~= nil end) == nil, "…not KOReader's No dictionaries installed window")
     local Dict = require("gzreader_dictionary")
-    -- (the network: the real zip, as if it came from the updates branch)
+    -- (the network: the real zip, as if it came from GZreader's site)
     Dict.download = function() return Dict.install(os.getenv("GZ_DICT_ZIP"), "emulator") end
     require("ui/network/manager").runWhenOnline = function(_self, fn) fn() end
     if box then UIM():close(box); box.ok_callback() end

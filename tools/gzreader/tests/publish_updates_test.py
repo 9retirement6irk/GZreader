@@ -94,18 +94,21 @@ def main():
         r = publish_ko("something.zip", b"X", "v1")
         check(r.returncode != 0, "nook-koreader takes only koreader-kindle-legacy-<tag>.zip")
 
-        print("the English dictionary: a download of its own, beside them")
+        print("the English dictionary: on GZreader's site only, not here (the owner, 2026-12-04)")
         r = publish("dictionary", b"DICT-1", "oewn-2025-aaaa")
-        f, n = files("updates")
-        meta = json.loads(f.get("dictionary.json", b"{}"))
-        check(r.returncode == 0 and f.get("gzreader-dictionary.zip") == b"DICT-1" and meta.get("version") == "oewn-2025-aaaa"
-              and meta.get("size") == 6 and meta.get("file") == "gzreader-dictionary.zip" and len(meta.get("sha256", "")) == 64
-              and f.get("gzreader-update.zip") == b"RELEASE3" and f.get("gzreader-beta-update.zip") == b"BETA-3",
-              "gzreader-dictionary.zip and dictionary.json (version, size, SHA-256), the updates kept")
+        check(r.returncode != 0, "dictionary isn't a kind it publishes any more")
+        # a copy left from before is dropped at the next publish
+        seed = os.path.join(w, "seed")
+        git(w, "clone", "-q", "-b", "updates", remote, seed)
+        open(os.path.join(seed, "gzreader-dictionary.zip"), "wb").write(b"DICT-OLD")
+        open(os.path.join(seed, "dictionary.json"), "w").write('{"version":"oewn-old"}\n')
+        git(seed, "add", "-A")
+        git(seed, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "old dictionary")
+        git(seed, "push", "-q", "origin", "updates")
         publish("beta", b"BETA-3b", "1.26.7-beta.ddd")
-        publish("release", b"RELEASE4", "1.26.8")
         f, n = files("updates")
-        check(f.get("gzreader-dictionary.zip") == b"DICT-1" and "dictionary.json" in f, "…and the next test build and release keep it")
+        check("gzreader-dictionary.zip" not in f and "dictionary.json" not in f and f.get("gzreader-update.zip") == b"RELEASE3"
+              and f.get("gzreader-beta-update.zip") == b"BETA-3b", "…an old copy on the branch is dropped by the next publish, the rest kept")
 
         root = os.path.dirname(os.path.dirname(TOOL))
         root = os.path.dirname(root)
@@ -114,9 +117,8 @@ def main():
         pk = "".join(open(os.path.join(root, "tools/gzreader", n)).read() for n in ("package-common.sh", "package-kindle.sh", "package-kobo.sh", "package-nook.sh"))
         wf = {n: open(os.path.join(root, ".github/workflows", n)).read() for n in ("gzreader-release.yml", "gzreader-beta.yml")}
         check(re.fullmatch(r"oewn-2025-[0-9a-f]{10}", v) is not None and "gz_dictionary" not in pk and "build-wordnet-stardict" not in pk
-              and "publish-dictionary.sh out/gzreader-dictionary.zip" in wf["gzreader-release.yml"] and "out/gzreader-dictionary.zip --clobber" in wf["gzreader-release.yml"]
-              and "publish-dictionary.sh" in wf["gzreader-beta.yml"] and "dictzip" in wf["gzreader-beta.yml"],
-              "the packages carry no dictionary; the release attaches gzreader-dictionary.zip, and it and the test builds publish it when it changed (%s)" % v)
+              and "dictionary" not in wf["gzreader-release.yml"].replace("dictzip", "") and "publish-dictionary" not in wf["gzreader-beta.yml"],
+              "the packages carry no dictionary, and neither the release nor the test builds publish one: it's on GZreader's site (%s)" % v)
 
         print("two publishes at once")
         # (a pre-receive hook refuses the first push once)

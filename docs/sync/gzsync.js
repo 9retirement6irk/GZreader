@@ -937,8 +937,8 @@ gets a password or token.
   // the owner 2026-12-01). A Kindle without one (outbox.dictionary.here false)
   // is offered it here. It's fetched from GZreader's own site, the folder beside
   // this page (docs/dictionary: index.json and gzreader-dictionary.zip, the owner
-  // 2026-12-02), or else from the updates branch as the update is (dictionary.json:
-  // tools/gzreader/make-dictionary.sh), checked against its size and SHA-256, and
+  // 2026-12-02 and 2026-12-04: only there, as the packs are; tools/gzreader/make-dictionary.sh),
+  // checked against its size and SHA-256, and
   // left in in/ for GZreader to unpack when it starts (gzreader_usbsync.lua takeDictionary).
   var Dictionary = {
     chosen: true,
@@ -955,8 +955,7 @@ gets a password or token.
     },
     // where it can come from, in order: { base, list } (the list's file name there)
     places: async function () {
-      return [{ base: new URL("../dictionary/", location.href).href, list: "index.json", name: "GZreader's site" },
-        { base: await Update.base(), list: "dictionary.json", name: "the updates branch" }];
+      return [{ base: new URL("../dictionary/", location.href).href, list: "index.json", name: "GZreader's site" }];
     },
     get: async function (place, room) {
       var meta = await (await fetch(place.base + place.list, { cache: "no-store" })).json();

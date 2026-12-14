@@ -14,6 +14,7 @@ return {
             { short = "Notes: Memos' AI suggests up to three tags when you save a note that has none", text = "Notes: saving a note with no tags, a Memos with AI tag suggestions offers up to three, your own tags first. Untick any you don't want and save, or save without. Only while online; Settings → Notes → Suggest tags when saving turns it off." },
             { short = "Game board: bigger text in Achievements, most of all on a Scribe", text = "Game board: the Achievements screen (the trophies and the score card) has bigger text, and a third bigger again on a big screen such as the Kindle Scribe. The calendar's days are in bold." },
             { short = "Mahjong: a cleared table counts its time, so the score card shows a best time", text = "Mahjong: clearing a table now records how long it took (from your first pair) and whether you used Hint, Undo or Shuffle, so the score card and Lately show its time and best time, as for the other puzzles. Tables cleared before this have no time." },
+            { short = "The dictionary comes only from GZreader's website (or your hub), as the sticker and paper packs do", text = "The English dictionary now comes only from GZreader's website, where the sticker and paper packs are, or from your device hub, which fetches it from there. It's no longer attached to releases or kept on the updates branch, and GZreader and the sync page no longer look for it there." },
         },
     },
     {

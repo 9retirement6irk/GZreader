@@ -19,7 +19,7 @@ These aren't in the packages, to keep them small. A device downloads only the on
 
 | What | Where you get it | Where it comes from |
 | --- | --- | --- |
-| **The English dictionary** (Open English WordNet, 9 MB) | Look up a word and press **Download**, or Settings → Reader → Highlight / Lookup → **Dictionary**. Without Wi‑Fi: the [sync page](Sync-with-a-Computer#the-dictionary) | GZreader's website (GitHub Pages): `…/GZreader/dictionary/`, else the `updates` branch of GZreader's repository |
+| **The English dictionary** (Open English WordNet, 9 MB) | Look up a word and press **Download**, or Settings → Reader → Highlight / Lookup → **Dictionary**. Without Wi‑Fi: the [sync page](Sync-with-a-Computer#the-dictionary) | GZreader's website (GitHub Pages): `…/GZreader/dictionary/`, beside the packs |
 | **Sticker packs** | the Stickers window's **+ Packs** tab | GZreader's website (GitHub Pages): `9retirement6irk.github.io/GZreader/stickers/` |
 | **Paper packs** (Music, Games) | the Paper window's **+ Packs** tab | the same site: `…/GZreader/papers/` |
 | **Wallpaper packs** | Settings → Sleep and wallpaper → Home background → Choose a wallpaper → **+ Packs** | the same site: `…/GZreader/wallpapers/` |
