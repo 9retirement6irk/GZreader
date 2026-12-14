@@ -327,18 +327,16 @@ end
 -- Two lists of English words, each with a definition for its clue, in
 -- data/games/ (built by tools/gzreader/build-game-dictionary.py from Open
 -- English WordNet; see data/games/NOTICE.md): "easy" everyday words, "hard"
--- less common ones. A line is "WORD<tab>Clue". They are never loaded whole:
+-- less common ones. Not in GZreader's packages: downloaded from its site the
+-- first time they're wanted (gzreader_assets.lua "game-words"). A line is "WORD<tab>Clue". They are never loaded whole:
 -- a set's words are read from places in the file its seed chooses.
 W.LEVELS = { "easy", "hard" }
 
-local function pluginDir()
-    local src = debug.getinfo(1, "S").source or ""
-    return (src:gsub("^@", ""):match("^(.*)/[^/]*$")) or "."
-end
-
 function W.dictionaryPath(level)
     if level ~= "easy" and level ~= "hard" then return nil end
-    return (W.dir or (pluginDir() .. "/data/games")) .. "/dictionary_" .. level .. "_en.txt"
+    local name = "dictionary_" .. level .. "_en.txt"
+    if W.dir then return W.dir .. "/" .. name end
+    return require("gzreader_assets").path("game-words", name)
 end
 
 --- `count` different words from a level's list, chosen by `pick` (pick(n)

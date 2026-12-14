@@ -23,7 +23,18 @@ gz_overlay() {
 }
 
 # (The English dictionary isn't in the packages: a download of its own,
-# tools/gzreader/make-dictionary.sh, the owner 2026-12-01.)
+# tools/gzreader/make-dictionary.sh, the owner 2026-12-01. Nor are the sticker,
+# paper, ornament and wallpaper packs: those are downloaded from GZreader's
+# site, docs/.)
+
+# Downloads of their own from GZreader's site (the owner, 2026-12-04: smaller
+# updates; tools/gzreader/make_site_assets.py, gzreader_assets.lua): the games'
+# word lists (0.6 MB zipped) and the colour emoji font (1.5 MB, colour screens
+# only). And KOReader's Chinese keyboards (1.6 MB of data; the UI is English
+# only): frontend/ui/widget/virtualkeyboard.lua offers a keyboard only when
+# its file is there.
+GZ_DOWNLOADED="plugins/gzreader.koplugin/data/games/words_en.txt plugins/gzreader.koplugin/data/games/dictionary_easy_en.txt plugins/gzreader.koplugin/data/games/dictionary_hard_en.txt plugins/gzreader.koplugin/fonts/OpenMoji-color-glyf_colr_0.ttf"
+GZ_NO_KEYBOARDS="frontend/ui/data/keyboardlayouts/zh_keyboard.lua frontend/ui/data/keyboardlayouts/zh_CN_keyboard.lua frontend/ui/data/keyboardlayouts/zh_pinyin_data.lua frontend/ui/data/keyboardlayouts/zh_stroke_data.lua"
 
 # ZenOS's OPDS patch (the OPDS plugin isn't in the package), its own updater
 # (gz_updater.lua stands in), its Controls settings page (the quick panel
@@ -50,6 +61,9 @@ gz_trim() {
     local f
     for f in $GZ_UNUSED_ZENOS; do
         rm -f "$KO/plugins/zenos.koplugin/$f"
+    done
+    for f in $GZ_DOWNLOADED $GZ_NO_KEYBOARDS; do
+        rm -f "$KO/$f"
     done
 }
 

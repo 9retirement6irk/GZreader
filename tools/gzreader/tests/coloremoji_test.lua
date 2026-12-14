@@ -162,12 +162,13 @@ check(notices:find("All emojis designed by [OpenMoji](https://openmoji.org/)", 1
     and lic ~= nil and lic:read("*l"):find("Attribution%-ShareAlike 4.0") ~= nil,
     "OpenMoji credited as its licence asks, the licence beside the fonts")
 if lic then lic:close() end
-local pk = read("tools/gzreader/package-kindle.sh")
-local cut = pk:find('rm -f "$STAGE/full/GZreader/app/plugins/gzreader.koplugin/fonts/OpenMoji-color-glyf_colr_0.ttf"', 1, true)
-check(cut ~= nil and pk:find('[ "$PLATFORM" = "kindle-legacy" ] || [ "$PLATFORM" = "kindle" ]', 1, true) ~= nil
-    and pk:find('cp -a "$KO" "$STAGE/full/GZreader/app"', 1, true) < cut
-    and pk:find('rm -f "$KO/plugins/gzreader.koplugin/fonts/OpenMoji', 1, true) == nil,
-    "package-kindle.sh: the Kindle 2/3/DX and Kindle 4/Touch full installs go without the colour font; the update package keeps it")
+local pk, common = read("tools/gzreader/package-kindle.sh"), read("tools/gzreader/package-common.sh")
+check(common:find("plugins/gzreader.koplugin/fonts/OpenMoji-color-glyf_colr_0.ttf", 1, true) ~= nil and common:find('for f in $GZ_DOWNLOADED $GZ_NO_KEYBOARDS; do', 1, true) ~= nil
+    and pk:find("OpenMoji-color", 1, true) == nil,
+    "the colour font isn't in any package (package-common.sh: a download of its own, colour screens only)")
+local esrc = read("frontend/gzcoloremoji.lua")
+check(esrc:find('"/data/gzreader-assets/colour-emoji/" .. M.NAME', 1, true) ~= nil and read("plugins/gzreader.koplugin/gzreader_assets.lua"):find('["colour-emoji"] = { folder = "fonts"', 1, true) ~= nil,
+    "…it's read from where gzreader_assets.lua downloads it (else the plugin's own, in the repository)")
 local black_ttf = io.open(REPO .. "/plugins/gzreader.koplugin/fonts/OpenMoji-black-glyf.ttf", "rb")
 check(black_ttf ~= nil and black_ttf:read(4) == "\0\1\0\0", "the black font is there (TrueType)")
 if black_ttf then black_ttf:close() end

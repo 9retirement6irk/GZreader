@@ -60,7 +60,7 @@ function Screen_.whyText(why, word)
     if why == "short" then return _("A word needs two letters or more.") end
     if why == "alone" then return _("Join your tiles to the ones on the board.") end
     if why == "word" then return T(_("%1 isn't in the word list."), word or "?") end
-    if why == "nolist" then return _("The word list is missing. Install GZreader again.") end
+    if why == "nolist" then return _("The word list isn't on this device yet. Close Word Tiles and open it again with Wi-Fi on to download it.") end
     if why == "bag" then return T(_("You can swap only while the bag has %1 tiles or more."), WT().RACK) end
     if why == "over" then return _("The game is over. New game starts another.") end
     if why == "not your turn" then return _("It's not your turn.") end
@@ -798,6 +798,11 @@ end
 --- Open the table. opts.on_close: called when it closes; opts.room: a game on the hub.
 function Screen_.show(plugin, opts)
     if Screen_.instance and not Screen_.instance.closed then return Screen_.instance end
+    -- (the word list isn't in GZreader's packages: downloaded first, the table opened after)
+    local Assets = require("gzreader_assets")
+    if not Assets.usable("game-words") then
+        return Assets.ensure("game-words", function() Screen_.show(plugin, opts) end)
+    end
     local room = opts and opts.room
     if room then Room().reset(room) end -- (the game played again from its first event)
     local self = pageClass():new{ plugin = plugin, on_close = opts and opts.on_close, room = room }

@@ -845,6 +845,21 @@ local VirtualKeyboard = FocusManager:extend{
     },
 }
 
+-- GZreader: the Chinese keyboards' data (1.6 MB) isn't in GZreader's packages
+-- (tools/gzreader/package-common.sh, GZ_NO_KEYBOARDS): a keyboard is offered
+-- only when its file is there (a layout chosen before falls back to English).
+function VirtualKeyboard.dropMissingLayouts(dir)
+    local lfs = require("libs/libkoreader-lfs")
+    dir = dir or "frontend/ui/data/keyboardlayouts"
+    for lang, layout in pairs(VirtualKeyboard.lang_to_keyboard_layout) do
+        if lfs.attributes(dir, "mode") == "directory" and lfs.attributes(dir .. "/" .. layout .. ".lua", "mode") ~= "file" then
+            VirtualKeyboard.lang_to_keyboard_layout[lang] = nil
+            VirtualKeyboard.lang_has_submenu[lang] = nil
+        end
+    end
+end
+VirtualKeyboard.dropMissingLayouts()
+
 function VirtualKeyboard:init()
     if self.uwrap_func then
         self.uwrap_func()

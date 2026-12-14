@@ -46,6 +46,6 @@ Each release has one package per kind of device. [Installing](Installing) tells 
 
 ## Emoji
 
-Emoji show in notes, events and titles: as black line drawings on every device, and in colour on colour Kindles and Kobos. All emojis designed by [OpenMoji](https://openmoji.org/) – the open-source emoji and icon project. License: [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+Emoji show in notes, events and titles: as black line drawings on every device, and in colour on colour Kindles and Kobos. The colour font (1.5 MB) isn't part of GZreader's updates: a colour device downloads it from GZreader's website in the background the first time it's online, and shows emoji in black until then. All emojis designed by [OpenMoji](https://openmoji.org/) – the open-source emoji and icon project. License: [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
 
 On touch Kindles the keyboard has a ☺ key for typing emoji.

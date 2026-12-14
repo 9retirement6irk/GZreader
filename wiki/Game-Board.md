@@ -1,4 +1,4 @@
-The **game board** is a box of games on Home's bookshelf: a crossword, a word search, a word scramble, a maze, Bingo, Mosaic, Mancala, Word Tiles and Mahjong, with achievements and a history. Everything is made on the device; only the AI's theme needs Wi‑Fi. It's off until you turn it on.
+The **game board** is a box of games on Home's bookshelf: a crossword, a word search, a word scramble, a maze, Bingo, Mosaic, Mancala, Word Tiles and Mahjong, with achievements and a history. Everything is made on the device; only the AI's theme needs Wi‑Fi. Word Tiles' word list and the dictionary themes' words (0.6 MB) aren't part of GZreader's updates: the first time you open Word Tiles or choose **The dictionary…**, they're downloaded from GZreader's website (a message says so) and kept for playing offline. It's off until you turn it on.
 
 <img src="https://raw.githubusercontent.com/9retirement6irk/GZreader/main/docs/screenshots/models/pw3/games.png" alt="The game board on a Paperwhite" width="300">
 

@@ -352,7 +352,8 @@ function Font:getFace(font, size, faceindex)
         end
     else
         -- Build face size if not found
-        local builtin_font_location = FontList.fontdir.."/"..realname
+        -- GZreader: a font named by its absolute path is opened there (the colour emoji, frontend/gzcoloremoji.lua)
+        local builtin_font_location = realname:sub(1, 1) == "/" and realname or FontList.fontdir.."/"..realname
         local ok, ftsize = pcall(Freetype.newFaceSize, builtin_font_location, size, faceindex)
 
         -- Not all fonts are bundled on all platforms because they come with the system.
