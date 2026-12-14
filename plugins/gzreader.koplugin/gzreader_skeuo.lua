@@ -60,34 +60,59 @@ local function fillRounded(bb, x, y, w, h, r, shade)
 end
 
 --- The transport symbols, drawn (fonts don't all have them).
+local INK = Blitbuffer.COLOR_BLACK -- (white on a flat key that's down)
 local function tri(bb, x, y, h, dir)
     for i = 0, h - 1 do
         local half = math.abs(i - (h - 1) / 2)
         local w = math.floor(((h - 1) / 2 - half) * 1.6) + 1
-        bb:paintRect(dir > 0 and x or (x - w + 1), y + i, w, 1, Blitbuffer.COLOR_BLACK)
+        bb:paintRect(dir > 0 and x or (x - w + 1), y + i, w, 1, INK)
     end
 end
-local function symbol(bb, name, cx, cy, size)
+local function symbol(bb, name, cx, cy, size, ink)
+    local was = INK
+    INK = ink or Blitbuffer.COLOR_BLACK
+    local ok, w = pcall(Skeuo.symbolIn, bb, name, cx, cy, size)
+    INK = was
+    return ok and w or 0
+end
+function Skeuo.symbolIn(bb, name, cx, cy, size)
     local h = size
     local y = cy - math.floor(h / 2)
     local tw = math.floor((h - 1) / 2 * 1.6) + 1
     local bar = math.max(2, math.floor(h / 5))
     if name == "play" then tri(bb, cx - math.floor(tw / 2), y, h, 1)
     elseif name == "pause" then
-        bb:paintRect(cx - bar - math.max(1, math.floor(bar / 2)), y, bar, h, Blitbuffer.COLOR_BLACK)
-        bb:paintRect(cx + math.max(1, math.floor(bar / 2)), y, bar, h, Blitbuffer.COLOR_BLACK)
+        bb:paintRect(cx - bar - math.max(1, math.floor(bar / 2)), y, bar, h, INK)
+        bb:paintRect(cx + math.max(1, math.floor(bar / 2)), y, bar, h, INK)
     elseif name == "next" then
         tri(bb, cx - tw + math.floor(tw / 4), y, h, 1)
-        bb:paintRect(cx + math.floor(tw / 4) + 1, y, bar, h, Blitbuffer.COLOR_BLACK)
+        bb:paintRect(cx + math.floor(tw / 4) + 1, y, bar, h, INK)
     elseif name == "prev" then
         tri(bb, cx + tw - math.floor(tw / 4), y, h, -1)
-        bb:paintRect(cx - math.floor(tw / 4) - bar - 1, y, bar, h, Blitbuffer.COLOR_BLACK)
+        bb:paintRect(cx - math.floor(tw / 4) - bar - 1, y, bar, h, INK)
+    elseif name == "left" then tri(bb, cx + math.floor(tw / 2), y, h, -1)
+    elseif name == "heart" or name == "heart_on" then
+        -- two rounds over a point; "heart" is its outline
+        local r = math.max(2, math.floor(h / 4))
+        local function shape(c, grow)
+            bb:paintCircle(cx - r, y + r, r + grow, c)
+            bb:paintCircle(cx + r, y + r, r + grow, c)
+            for i = 0, h - r - 1 + grow do
+                local half = math.floor((2 * r + grow) * (1 - i / math.max(1, h - r - 1 + grow)))
+                bb:paintRect(cx - half, y + r + i, 2 * half + 1, 1, c)
+            end
+        end
+        shape(INK, 0)
+        if name == "heart" then
+            local was = INK
+            shape(was == Blitbuffer.COLOR_BLACK and Blitbuffer.COLOR_WHITE or Blitbuffer.COLOR_BLACK, -math.max(2, S(2)))
+        end
     elseif name == "ffwd" then
         tri(bb, cx - tw, y, h, 1); tri(bb, cx, y, h, 1)
     elseif name == "rew" then
         tri(bb, cx + tw, y, h, -1); tri(bb, cx, y, h, -1)
     elseif name == "stop" then
-        bb:paintRect(cx - math.floor(h * 0.4), y + math.floor(h * 0.1), math.floor(h * 0.8), math.floor(h * 0.8), Blitbuffer.COLOR_BLACK)
+        bb:paintRect(cx - math.floor(h * 0.4), y + math.floor(h * 0.1), math.floor(h * 0.8), math.floor(h * 0.8), INK)
     end
     return tw * ((name == "ffwd" or name == "rew") and 2 or 1)
 end
@@ -95,21 +120,30 @@ Skeuo.symbol = symbol
 
 function Key:paintTo(bb, x, y)
     self.dimen = Geom:new{ x = x, y = y, w = self.w, h = self.h }
-    local depth = math.max(3, S(5))
+    -- (shape "flat": the music player's keys, a white pill in a black line; down, black with white on it)
+    local flat = self.shape == "flat"
+    local depth = flat and 0 or math.max(3, S(5))
     local w, h = self.w, self.h - depth
-    local r = self.shape == "pill" and math.floor(h / 2) or math.max(3, S(6))
-    local by = self.down and (y + depth - math.max(1, S(1))) or y
-    -- the edge it stands on (hidden when it's down)
-    if not self.down then
-        fillRounded(bb, x, y + depth, w, h, r, function() return 0.62 end)
-    end
-    -- the top: light above, a little darker below (pressed: darker all over)
-    if self.down then
-        fillRounded(bb, x, by, w, h, r, function(t) return 0.30 + 0.08 * t end)
+    local r = (self.shape == "pill" or flat) and math.floor(h / 2) or math.max(3, S(6))
+    local by = (self.down and not flat) and (y + depth - math.max(1, S(1))) or y
+    local ink = (flat and self.down) and Blitbuffer.COLOR_WHITE or Blitbuffer.COLOR_BLACK
+    if flat then
+        local b = math.max(2, S(2))
+        fillRounded(bb, x, by, w, h, r, function() return 1 end)
+        if not self.down then fillRounded(bb, x + b, by + b, w - 2 * b, h - 2 * b, math.max(1, r - b), function() return 0 end) end
     else
-        fillRounded(bb, x, by, w, h, r, function(t) return 0.03 + 0.30 * t * t end)
+        -- the edge it stands on (hidden when it's down)
+        if not self.down then
+            fillRounded(bb, x, y + depth, w, h, r, function() return 0.62 end)
+        end
+        -- the top: light above, a little darker below (pressed: darker all over)
+        if self.down then
+            fillRounded(bb, x, by, w, h, r, function(t) return 0.30 + 0.08 * t end)
+        else
+            fillRounded(bb, x, by, w, h, r, function(t) return 0.03 + 0.30 * t * t end)
+        end
+        bb:paintBorder(x, by, w, h, math.max(1, S(2)), Blitbuffer.gray(0.85), r)
     end
-    bb:paintBorder(x, by, w, h, math.max(1, S(2)), Blitbuffer.gray(0.85), r)
     if self.focused then
         local o = math.max(2, S(3))
         bb:paintBorder(x - o, by - o, w + 2 * o, h + 2 * o + (self.down and 0 or depth), math.max(2, S(3)), Blitbuffer.COLOR_BLACK, r + o)
@@ -139,20 +173,20 @@ function Key:paintTo(bb, x, y)
     local t
     if self.label and self.label ~= "" then
         t = TextWidget:new{ text = self.label, face = Font:getFace("cfont", self.font_size), bold = true,
-            max_width = room - (sym_w > 0 and sym_w + S(6) or 0) }
+            max_width = room - (sym_w > 0 and sym_w + S(6) or 0), fgcolor = ink }
     end
     local tw = t and t:getSize().w or 0
     local total = sym_w + (sym_w > 0 and t and S(6) or 0) + tw
     local cx0 = left + math.floor((room - total) / 2)
     local cy = by + math.floor(h / 2)
     local before = self.icon_after ~= true
-    if self.icon and before then symbol(bb, self.icon, cx0 + math.floor(sym_w / 2), cy, sym_h) end
+    if self.icon and before then symbol(bb, self.icon, cx0 + math.floor(sym_w / 2), cy, sym_h, ink) end
     if t then
         local tx = cx0 + (before and sym_w > 0 and (sym_w + S(6)) or 0)
         t:paintTo(bb, tx, cy - math.floor(t:getSize().h / 2))
         t:free()
     end
-    if self.icon and not before then symbol(bb, self.icon, cx0 + tw + S(6) + math.floor(sym_w / 2), cy, sym_h) end
+    if self.icon and not before then symbol(bb, self.icon, cx0 + tw + S(6) + math.floor(sym_w / 2), cy, sym_h, ink) end
 end
 
 ---------------------------------------------------------------- a dial

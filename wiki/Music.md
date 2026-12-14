@@ -16,14 +16,18 @@ Open an album or playlist to **Play**, **Shuffle** or **Download for offline**. 
 
 ## The player
 
-The player has two tabs:
+The player looks the same in every view. It has four pages, named along the foot; what plays shows on a strip above them with its pause key (tap it for Playing).
 
-- **Now playing**: a CD player with the album's cover and the time; beside it the track, **Shuffle**, **Repeat** and the volume; under it the progress strip (tap it to jump), previous, play / pause and next; and under those the queue. Tap a track in the queue to play it. On keys, ▲ ▼ pick a track and Press plays it; ◀ ▶ move 10 seconds.
-- **Library**: browse while you listen. How it looks follows Home's view:
-  - **Bookshelf view**: the lists on the back of a CD case, with what plays on a strip at the top.
-  - **Every other view**: the Music tab opens here. Albums and playlists are a wall of covers, and on a touch Kindle the first page shows what's on this Kindle as covers under keys for Recently played, Recently added, Playlists, Albums and Artists. What plays is on a black bar along the foot with previous, play / pause and next; tap its title for Now playing.
+- **Collection**: the albums and playlists on this Kindle as a stack of covers, with how many artists, albums and songs you have here. **‹ ›** go through the stack, **Play album** plays the one at the front, and a tap on the cover opens its songs. **Of the day** brings the album of the day to the front, **Shuffle** plays everything on the Kindle shuffled, the third key changes the order (newest, by title, by artist), and **Browse** opens Plex's lists (Recently played, Recently added, Playlists, Albums, Artists, Search and your Plex account), where albums are found and downloaded. Albums and playlists there are a wall of covers.
+- **Radio**: stations made from the music on this Kindle, each at its place on a dial: Everything, Fresh in (the newest albums), Favourites, one for each decade, and one for each mixtape. **‹ ›** tune along the dial, **Tune in** plays what's on air, and **Stations** lists them. A station never ends, and it's "always on": its songs are put in an order for the day and the clock says which one is on air, so when you tune away and come back it has moved on. It needs no Wi‑Fi.
+- **Mixtapes**: your own mixtapes, **Favourites** (the songs you hearted) and the Plex playlists you've downloaded, each on a cassette's card. **Play** plays it (or tap a song to start there), the second key turns the card to its next side, **Order** lets you pick a song and move it up or down or take it off, and **More** has Make it a station, New mixtape, Rename and Delete. A Plex playlist's order changes only on the Kindle; Plex keeps its own.
+- **Playing**: the album's cover as a disc running off the edge of the screen (tap it to play or pause), the song in big letters, and a wheel at the left edge: its top half goes 10 seconds back, its bottom half 10 seconds on. Under them **Shuffle**, **Repeat**, **+ Mixtape** (put this song on one of your mixtapes, or a new one) and the heart (a favourite); the progress strip (tap it to jump); previous, play / pause, next and the volume. **Up next** shows the queue in the disc's place: tap a song to play it.
 
-While music plays, the quick panel has a **Music** tile to come back to it. On keyboard Kindles each button has a letter.
+Mixtapes and favourites are kept on the Kindle and made of the songs that are on it: a song whose album you delete from the Kindle drops out until the album is back.
+
+On Kindles with keys each key shows its letter: Q W E previous, play / pause, next; Z X C V the pages; H the heart, M + Mixtape, U Up next; on Playing A shuffle, S repeat, D stop and ◀ ▶ 10 seconds; on the Collection A shuffle all, S the order, D of the day, F Browse, ◀ ▶ through the stack and Press to play; on Radio ◀ ▶ tune and Press tunes in; on Mixtapes ◀ ▶ the tapes, ▲ ▼ a song, Press plays it.
+
+While music plays, the quick panel has a **Music** tile to come back to it.
 
 ## Good to know
 
