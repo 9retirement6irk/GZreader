@@ -26,7 +26,7 @@ local Browser = {
 Browser.__index = Browser
 
 -- what GZreader uses of a book (Grimmory sends ~40 fields: ratings, tags…)
-local BOOK_FIELDS = { "id", "title", "authors", "primaryFileType", "primaryFileName", "primaryFileId",
+local BOOK_FIELDS = { "id", "title", "authors", "primaryFileType", "primaryFileName", "primaryFileId", "formats", "gz_narrated",
     "fileSizeKb", "readProgress", "seriesName", "seriesNumber", "coverUpdatedOn", "libraryId", "isPhysical", "personalRating",
     "lastReadTime", "readStatus" } -- (the last two: the Library says "Read" and when under a cover)
 local function slim(book)
@@ -65,6 +65,12 @@ function Browser:bookItem(book, with_series_number)
     if num then title = "#" .. num .. "  " .. title end
     local local_path = self.plugin:localPathFor(book.id)
     local fmt = type(book.primaryFileType) == "string" and book.primaryFileType or ""
+    -- (every format the book comes in, an EPUB with its own narration named as such: gzreader_library.lua)
+    local okf, all = pcall(function()
+        local Lib = require("gzreader_library")
+        return Lib.formatsText(book, Lib.narratedKnown(self.plugin, book))
+    end)
+    if okf and all and all ~= "" then fmt = all end
     local progress = tonumber(book.readProgress)
     local tag = fmt
     if progress and progress > 0 then
@@ -99,11 +105,21 @@ function Browser:show(opts)
     self.section = (section and Catalog.step(self:sections(), section, 0)) or "books"
     -- (the Audiobooks tab: that page alone, nothing to turn to)
     self.only = opts and opts.only and self.section or nil
+    -- Home as a widget board: this tab is the Library (gzreader_library.lua). Its list is the tab's
+    -- first one: the Catalog's page (a bookshop in the Bookshelf view) is never under it
+    local okl, Lib = pcall(require, "gzreader_library")
+    self.library_root = okl and self.section == "books" and not (opts and (opts.section or opts.only)) and Lib.enabled() or nil
+    local first_items
+    if self.library_root then
+        first_items = { { text = _("Loading…"), select_enabled = false }, gz_library = true, gz_waiting = true }
+    end
+    -- (one page alone, or the Library: no strip, so no empty line under the title)
+    local subtitle = Catalog.titleSubtitle(self:sections())
+    if self.library_root then subtitle = false end
     self.menu = Menu:new{
-        title = Catalog.title(self.section),
-        -- (one page alone: no strip, so no empty line under the title)
-        subtitle = Catalog.titleSubtitle(self:sections()),
-        item_table = self:rootItems(),
+        title = self.library_root and _("Library") or Catalog.title(self.section),
+        subtitle = subtitle,
+        item_table = first_items or self:rootItems(),
         covers_fullscreen = true,
         is_borderless = true,
         is_popout = false,
@@ -112,8 +128,9 @@ function Browser:show(opts)
         name = over_name, _gz_navbar_tab_id = nav_id,
     }
     self.menu._gz_navbar_tab_id = tab_id
+    self.menu._gz_library_mode = self.library_root
     -- ZenOS's status bar (clock, battery, Wi-Fi) in the title, like other tabs
-    pcall(self.decorate, self, Catalog.title(self.section))
+    pcall(self.decorate, self, self.library_root and _("Library") or Catalog.title(self.section))
     -- the pages: the strip under the title, turning at a page's ends
     pcall(Catalog.apply, self)
     -- book lists with covers (Menu → Display, as in Downloads)
@@ -133,6 +150,10 @@ function Browser:show(opts)
             local ok, fresh = pcall(self.rootItems, self)
             if ok and type(fresh) == "table" then items = fresh end
         end
+        -- The Library tab (Home as a widget board): what opens over the Library (Browse's lists, a
+        -- search, an author's books) is shown in the Library's own look, as covers or a list under
+        -- its row of keys (gzreader_covermenu.lua draws a gz_library list that way)
+        if Browser.librarySub(self, m, items) then items.gz_library, items.gz_library_sub = true, true end
         local r = orig_switch(m, title, items, ...)
         if title then pcall(self.decorate, self, title) end
         return r
@@ -177,9 +198,7 @@ function Browser:show(opts)
         return true
     end
     UIManager:show(self.menu)
-    -- Home as a widget board: the Catalog is the Library, open on its books (‹ goes back to the Catalog's list)
-    local okl, Lib = pcall(require, "gzreader_library")
-    if okl and self.section == "books" and not (opts and (opts.section or opts.only)) and Lib.enabled() then
+    if self.library_root then
         local okd, err = pcall(Lib.open, self)
         if not okd then require("gzreader_log").warn("library:", tostring(err)) end
     end
@@ -848,9 +867,33 @@ function Browser:push(title, items)
     if #items == 0 then
         items = { { text = _("Nothing here yet."), select_enabled = false } }
     end
+    if Browser.libraryFirst(self, items) then
+        -- (the Library tab's own list: nothing under it, so no ‹ to go back with)
+        self.menu.item_table_stack = {}
+        return self.menu:switchItemTable(title, items)
+    end
+    local over = self.gz_browse_over
+    self.gz_browse_over = nil
+    if self.library_root and over ~= nil and over == self.menu.item_table and #self.menu.item_table_stack > 0 then
+        -- (picked from Browse while a list of Browse's was showing: in its place, over the Library)
+        self.menu.item_table_stack = { self.menu.item_table_stack[1] }
+        return self.menu:switchItemTable(title, items)
+    end
     self.menu.item_table.title = self.menu.title
     table.insert(self.menu.item_table_stack, self.menu.item_table)
     self.menu:switchItemTable(title, items)
+end
+
+--- A list opening over the Library's own, in a tab that is the Library?
+function Browser.librarySub(self, m, items)
+    return self.library_root == true and type(items) == "table" and #(m.item_table_stack or {}) > 0
+        and (items.gz_library ~= true or items.gz_library_sub == true)
+end
+
+--- Is `items` the Library's list in a tab that is the Library (Home as a widget board)? It takes the
+--- place of the tab's first list; anything else opens over it.
+function Browser.libraryFirst(self, items)
+    return self.library_root == true and type(items) == "table" and items.gz_library == true and not items.gz_library_sub
 end
 
 function Browser:replace(title, items)
@@ -905,6 +948,11 @@ function Browser:openCached(opts)
     end
     local function apply(data, err)
         if data == nil then
+            local m = self.menu
+            if not shown and not self.closed and m and type(m.item_table) == "table" and m.item_table.gz_waiting then
+                -- (the Library tab with nothing to show yet: say so in the list, where "Loading…" was)
+                m:switchItemTable(nil, { { text = _("Couldn't load your books. Is Wi-Fi on?"), select_enabled = false }, gz_library = true })
+            end
             if not shown then return self.plugin:showError(err) end
             return -- keep the saved list
         end
@@ -974,6 +1022,7 @@ function Browser:pagedItems(st)
     end
     items.gz_reopen = spec.reopen -- (a new sort order: opened again with it)
     items.gz_library = spec.library
+    items.gz_paged = st -- (the Library's A–Z strip goes to another page of it: gzreader_library.lua)
     return items
 end
 
@@ -1163,6 +1212,7 @@ function Browser:openPaged(title, params, with_series_number, opts)
             local p = { page = page, size = PAGE_SIZE, fileType = opts.audio and Browser.AUDIO_TYPES or self.api.READABLE_TYPES }
             for k, v in pairs(params) do p[k] = v end
             local data, err = self.api:listBooks(p)
+            if data and opts.after_fetch then data = opts.after_fetch(data) or data end
             if data and opts.search and not matchesSearch(data, opts.search) then
                 -- an older Grimmory that ignores search= in its book list:
                 -- its own search instead (the whole library, newest first)
@@ -1176,6 +1226,7 @@ function Browser:openPaged(title, params, with_series_number, opts)
             if hide == nil then hide = require("gzreader_magazines").hider(self.plugin, params) or false end
             if hide and hide(book) then return nil end
             if opts.keep and not opts.keep(book) then return nil end -- (the Library showing only what is, or isn't, on the Kindle)
+            if opts.mixed and Browser.isAudiobook(book) then return self:audiobookItem(book) end -- (the Library's All formats)
             if isReadable(book) then return self:bookItem(book, with_series_number) end
         end,
     }

@@ -24,6 +24,7 @@ local ImageWidget = require("ui/widget/imagewidget")
 local InputContainer = require("ui/widget/container/inputcontainer")
 local LeftContainer = require("ui/widget/container/leftcontainer")
 local OverlapGroup = require("ui/widget/overlapgroup")
+local TopContainer = require("ui/widget/container/topcontainer")
 local Size = require("ui/size")
 local TextBoxWidget = require("ui/widget/textboxwidget")
 local TextWidget = require("ui/widget/textwidget")
@@ -353,6 +354,101 @@ function BarKey:handleEvent(event)
     return InputContainer.handleEvent(self, event)
 end
 
+--- The Library's A–Z strip down the right of its list: a tap, or a finger run along it, picks a
+--- letter (the one under the finger when it lifts); `current` is drawn black.
+local Strip = InputContainer:extend{ w = 0, h = 0, letters = nil, current = nil, callback = nil }
+function Strip:init()
+    self.dimen = Geom:new{ x = 0, y = 0, w = self.w, h = self.h }
+    local range = function() return self.dimen end
+    self.ges_events = {
+        TapStrip = { GestureRange:new{ ges = "tap", range = range } },
+        PanStrip = { GestureRange:new{ ges = "pan", range = range } },
+        PanStripEnd = { GestureRange:new{ ges = "pan_release", range = range } },
+        SwipeStrip = { GestureRange:new{ ges = "swipe", range = range } },
+        HoldStrip = { GestureRange:new{ ges = "hold_release", range = range } },
+    }
+end
+function Strip:getSize() return Geom:new{ w = self.w, h = self.h } end
+--- The letter at a height of the strip (pure): `y` from its top, `h` its height.
+function CoverMenu.stripLetter(letters, y, h)
+    local n = #letters
+    return letters[math.max(1, math.min(n, math.floor(y / math.max(1, h) * n) + 1))]
+end
+function Strip:paintTo(bb, x, y)
+    self.dimen = Geom:new{ x = x, y = y, w = self.w, h = self.h }
+    local n = #self.letters
+    local cell = self.h / n
+    local size = math.max(8, math.min(15, math.floor(cell * 0.62 * 160 / Screen:getDPI() + 0.5)))
+    bb:paintRect(x, y, 1, self.h, Blitbuffer.COLOR_LIGHT_GRAY)
+    for i, letter in ipairs(self.letters) do
+        local on = letter == self.current
+        local cy = y + math.floor((i - 1) * cell)
+        local ch = math.floor(i * cell) - math.floor((i - 1) * cell)
+        if on then bb:paintRoundedRect(x + S(3), cy, self.w - S(6), ch, Blitbuffer.COLOR_BLACK, S(4)) end
+        local t = TextWidget:new{ text = letter, face = Font:getFace("cfont", size), bold = on,
+            fgcolor = on and Blitbuffer.COLOR_WHITE or Blitbuffer.COLOR_BLACK }
+        local ts = t:getSize()
+        t:paintTo(bb, x + math.floor((self.w - ts.w) / 2), cy + math.floor((ch - ts.h) / 2))
+        t:free()
+    end
+end
+function Strip:pick(ges)
+    local pos = ges and (ges.end_pos or ges.pos)
+    if not pos then return true end
+    local letter = CoverMenu.stripLetter(self.letters, pos.y - self.dimen.y, self.dimen.h)
+    if letter and self.callback then self.callback(letter) end
+    return true
+end
+function Strip:onTapStrip(_arg, ges) return self:pick(ges) end
+function Strip:onPanStrip() return true end -- (held while the finger runs along it: the list doesn't scroll)
+function Strip:onPanStripEnd(_arg, ges) return self:pick(ges) end
+function Strip:onSwipeStrip(_arg, ges) return self:pick(ges) end
+function Strip:onHoldStrip(_arg, ges) return self:pick(ges) end
+CoverMenu.Strip = Strip
+
+--- The Library's scroll bar, in the strip's place where the list doesn't run by name (by date,
+--- rating…): a track with a thumb for the part on screen; a tap, or a finger run along it, puts the
+--- list there (where the finger lifts).
+local ScrollBar = InputContainer:extend{ w = 0, h = 0, top = 1, shown = 1, n = 1, across = 1, callback = nil }
+function ScrollBar:init()
+    self.dimen = Geom:new{ x = 0, y = 0, w = self.w, h = self.h }
+    local range = function() return self.dimen end
+    self.ges_events = {
+        TapBar = { GestureRange:new{ ges = "tap", range = range } },
+        PanBar = { GestureRange:new{ ges = "pan", range = range } },
+        PanBarEnd = { GestureRange:new{ ges = "pan_release", range = range } },
+        SwipeBar = { GestureRange:new{ ges = "swipe", range = range } },
+        HoldBar = { GestureRange:new{ ges = "hold_release", range = range } },
+    }
+end
+function ScrollBar:getSize() return Geom:new{ w = self.w, h = self.h } end
+function ScrollBar:room() return S(6), math.max(1, self.h - 2 * S(6)) end -- (the track: a little in from both ends)
+function ScrollBar:paintTo(bb, x, y)
+    self.dimen = Geom:new{ x = x, y = y, w = self.w, h = self.h }
+    local Lib = require("gzreader_library")
+    local pad, track = self:room()
+    local tw = math.max(2, S(4))
+    local cx = x + math.floor((self.w - tw) / 2)
+    bb:paintRoundedRect(cx, y + pad, tw, track, Blitbuffer.COLOR_LIGHT_GRAY, math.floor(tw / 2))
+    local at, len = Lib.barThumb(self.top, self.shown, self.n, track, S(36), self.across)
+    local bw = math.max(tw, S(10))
+    bb:paintRoundedRect(x + math.floor((self.w - bw) / 2), y + pad + at, bw, len, Blitbuffer.COLOR_BLACK, math.floor(bw / 2))
+end
+function ScrollBar:pick(ges)
+    local pos = ges and (ges.end_pos or ges.pos)
+    if not pos then return true end
+    local pad, track = self:room()
+    local top = require("gzreader_library").barTop(pos.y - self.dimen.y - pad, track, self.n, self.shown, self.across, S(36))
+    if self.callback then self.callback(top) end
+    return true
+end
+function ScrollBar:onTapBar(_arg, ges) return self:pick(ges) end
+function ScrollBar:onPanBar() return true end -- (held while the finger runs along it)
+function ScrollBar:onPanBarEnd(_arg, ges) return self:pick(ges) end
+function ScrollBar:onSwipeBar(_arg, ges) return self:pick(ges) end
+function ScrollBar:onHoldBar(_arg, ges) return self:pick(ges) end
+CoverMenu.ScrollBar = ScrollBar
+
 --- The Library's row over its books: the order, what's shown and Browse as drop-downs; at the
 --- right a search key and Covers / List. → the row, and its keys for the 5-way.
 function CoverMenu.libraryBar(m, plugin, width)
@@ -375,8 +471,10 @@ function CoverMenu.libraryBar(m, plugin, width)
         return key(CenterContainer:new{ dimen = Geom:new{ w = math.min(each, t:getSize().w + S(4)), h = h - Size.line.thick }, t },
             function(at) if browser then Lib.drop(browser, at, rows_of(browser)) end end)
     end
-    local sort = drop(labels.sort, Lib.sortRows)
-    local show = drop(labels.filter, Lib.filterRows)
+    -- (a list Browse opened: the order where it's a server's book list; what's shown is the Library's own)
+    local sub = type(m.item_table) == "table" and m.item_table.gz_library_sub == true
+    local sort = (not sub or m.item_table.gz_reopen) and drop(labels.sort, Lib.sortRows) or nil
+    local show = not sub and drop(labels.filter, Lib.filterRows) or nil
     local browse = drop(labels.browse, Lib.browseRows)
     -- the search key: a ring and its handle
     local find = key(Paint:new{ w = find_w, h = h - Size.line.thick, paint = function(bb, x, y, pw, ph)
@@ -413,8 +511,13 @@ function CoverMenu.libraryBar(m, plugin, width)
         -- (a tap, or Press with the 5-way on it: the other one)
         if browser then Lib.setView(browser, covers and "list_image_meta" or "mosaic_image") end
     end)
-    local left = HorizontalGroup:new{ align = "center", HorizontalSpan:new{ width = Size.padding.fullscreen }, sort, HorizontalSpan:new{ width = gap },
-        show, HorizontalSpan:new{ width = gap }, browse }
+    local left = HorizontalGroup:new{ align = "center", HorizontalSpan:new{ width = Size.padding.fullscreen } }
+    for _i, k in ipairs({ sort or false, show or false, browse }) do
+        if k then
+            if #left > 1 then left[#left + 1] = HorizontalSpan:new{ width = gap } end
+            left[#left + 1] = k
+        end
+    end
     local spare = width - left:getSize().w - find_w - gap - seg_w - Size.padding.fullscreen
     local row = HorizontalGroup:new{ align = "center", left, HorizontalSpan:new{ width = math.max(0, spare) }, find, HorizontalSpan:new{ width = gap }, seg }
     local LineWidget = require("ui/widget/linewidget")
@@ -430,6 +533,89 @@ function CoverMenu.libraryCols()
 end
 
 --- Draw the current page of `m` (a book list) as cover rows or tiles.
+--- The foot of a list (‹ Page 1 of 7 ›): there for every list but the Library, which scrolls. Its
+--- room is given to the Library's books (after the menu has worked out its sizes).
+function CoverMenu.footer(m, show)
+    local parts = { m.page_info_left_chev, m.page_info_right_chev, m.page_info_first_chev, m.page_info_last_chev, m.page_info_text, m.page_return_arrow }
+    -- (ZenOS draws its own pager in the foot's place, with touch zones for its arrows: neither while
+    --  the Library shows)
+    local zones = m._zen_page_number_zones
+    if show then
+        if m._gz_no_footer then
+            m._gz_no_footer = nil
+            for _i, b in ipairs(parts) do b.enabled = true end -- (the menu shows and greys them itself from here)
+            if zones and m._gz_zones_off then pcall(m.registerTouchZones, m, zones) end
+            m._gz_zones_off = nil
+        end
+        return
+    end
+    if zones and not m._gz_zones_off then
+        pcall(m.unRegisterTouchZones, m, zones)
+        m._gz_zones_off = true
+    end
+    if m.page_info and not m._gz_footer_wrapped then
+        m._gz_footer_wrapped = true
+        local paint = m.page_info.paintTo
+        m.page_info.paintTo = function(w, bb, x, y)
+            if m._gz_no_footer then return end
+            return paint(w, bb, x, y)
+        end
+    end
+    m._gz_no_footer = true
+    if m.page_return_arrow and m.page_info_text then
+        local h = math.max(m.page_return_arrow:getSize().h, m.page_info_text:getSize().h) + Size.padding.button
+        if not m._gz_footer_room or m._gz_footer_room ~= m.available_height then
+            m.available_height = m.available_height + h
+            m._gz_footer_room = m.available_height
+            m.item_dimen.h = math.floor(m.available_height / m.perpage)
+        end
+    end
+end
+
+--- …hidden once the menu has filled it in.
+function CoverMenu.hideFooter(m)
+    if not m._gz_no_footer then return end
+    for _i, b in ipairs({ m.page_info_left_chev, m.page_info_right_chev, m.page_info_first_chev, m.page_info_last_chev, m.page_return_arrow }) do
+        if b then
+            pcall(b.hide, b)
+            b.enabled = false
+        end
+    end
+    if m.page_info_text then
+        pcall(m.page_info_text.setText, m.page_info_text, "")
+        m.page_info_text.enabled = false
+    end
+end
+
+--- The Library's books (`rows`: the list's rows or the covers' rows) with the A–Z strip at their
+--- right; the letter of the first book showing is the black one.
+function CoverMenu.withStrip(m, rows, entries, strip_w, strip_h)
+    local Lib = require("gzreader_library")
+    -- (over covers, the letter just asked for, until the covers are scrolled)
+    if m._gz_letter and m._gz_letter_top == nil then m._gz_letter_top = m._gz_top end
+    if not (m._gz_letter and m._gz_letter_top == m._gz_top) then m._gz_letter, m._gz_letter_top = nil, nil end
+    local browser = require("gzreader_browser").current
+    if Lib.stripKind(Lib.order(), Lib.hasBooks(m.item_table)) == "bar" then
+        -- (by date, rating, pages…: a scroll bar, the part on screen its thumb)
+        return HorizontalGroup:new{ align = "top",
+            TopContainer:new{ dimen = Geom:new{ w = m.item_dimen.w - strip_w, h = strip_h }, rows },
+            ScrollBar:new{ w = strip_w, h = strip_h, top = m._gz_top or 1, shown = math.max(1, m.perpage or #entries), n = #m.item_table, across = m._gz_across or 1,
+                show_parent = m.show_parent, callback = function(top) if browser then Lib.scrollTo(browser, top) end end },
+        }
+    end
+    local by_series = Lib.order() == "series" and Lib.hasBooks(m.item_table)
+    local current
+    for _i, e in ipairs(entries) do
+        if not current and Lib.nameOf(e, by_series) then current = Lib.letterOf(Lib.nameOf(e, by_series)) end
+    end
+    if m._gz_letter then current = m._gz_letter end
+    return HorizontalGroup:new{ align = "top",
+        TopContainer:new{ dimen = Geom:new{ w = m.item_dimen.w - strip_w, h = strip_h }, rows },
+        Strip:new{ w = strip_w, h = strip_h, letters = Lib.LETTERS, current = current, show_parent = m.show_parent,
+            callback = function(letter) if browser then Lib.jump(browser, letter) end end },
+    }
+end
+
 function CoverMenu.build(m, plugin, mode, select_number, no_recalculate_dimen)
     local old_dimen = m.dimen and m.dimen:copy()
     m.layout = {}
@@ -440,6 +626,30 @@ function CoverMenu.build(m, plugin, mode, select_number, no_recalculate_dimen)
     m:_recalculateDimen(no_recalculate_dimen)
     local per = m.perpage
     local offset = (m.page - 1) * per
+    -- the Library scrolls by rows (of books, or of covers): it starts at any row (m._gz_top), not
+    -- only at a page's first, and has no page numbers at its foot (their room goes to the books)
+    local scrolls = type(m.item_table) == "table" and m.item_table.gz_library == true
+    local across = mode == "mosaic_image" and CoverMenu.libraryCols() or 1
+    CoverMenu.footer(m, not scrolls)
+    if scrolls then
+        local Lib = require("gzreader_library")
+        if m._gz_top_for ~= m.item_table then
+            -- another list (a new order, more books fetched): from the page asked for, or, after
+            -- books were fetched by themselves, from the row that was at the top
+            m._gz_top_for, m._gz_top = m.item_table, nil
+            if m._gz_anchor then
+                for i, it in ipairs(m.item_table) do
+                    if it == m._gz_anchor then m._gz_top = i; break end
+                end
+            end
+        end
+        m._gz_top = Lib.scrollTop(m._gz_top or (offset + 1), 0, #m.item_table, per, across)
+        m._gz_across = across
+        offset = m._gz_top - 1
+        m.page = math.floor(offset / per) + 1
+    else
+        m._gz_top = nil
+    end
     Covers.beginPage()
     local entries = {}
     for i = 1, per do
@@ -469,14 +679,19 @@ function CoverMenu.build(m, plugin, mode, select_number, no_recalculate_dimen)
     end
     if mode == "mosaic_image" then
         local cols = library and CoverMenu.libraryCols() or CoverMenu.COLS
-        local cell_w = math.floor(m.item_dimen.w / cols)
+        -- the Library's covers in name order: the A–Z strip down their right side too
+        local LibM = library and require("gzreader_library") or nil
+        local strip_w = LibM and LibM.hasLetters() and #entries > 0 and S(LibM.STRIP) or 0
+        local rows_group = strip_w > 0 and VerticalGroup:new{ align = "left" } or m.item_group
+        local cell_w = math.floor((m.item_dimen.w - strip_w) / cols)
         local cell_h = math.floor((m.available_height - bar_h) / CoverMenu.ROWS)
+        m._gz_row_h = cell_h
         local row, layout_row
         for i, e in ipairs(entries) do
             if (i - 1) % cols == 0 then
                 row = HorizontalGroup:new{ align = "top" }
                 layout_row = {}
-                table.insert(m.item_group, row)
+                table.insert(rows_group, row)
                 table.insert(m.layout, layout_row)
             end
             local sc, style = shortcutFor(i)
@@ -491,20 +706,49 @@ function CoverMenu.build(m, plugin, mode, select_number, no_recalculate_dimen)
         if library and row and #layout_row < cols then
             table.insert(row, HorizontalSpan:new{ width = (cols - #layout_row) * cell_w })
         end
+        if strip_w > 0 then
+            table.insert(m.item_group, CoverMenu.withStrip(m, rows_group, entries, strip_w, math.max(0, m.available_height - bar_h)))
+        end
     else
+        -- the Library's list in name order: an A–Z strip down its right side
+        local Lib = library and require("gzreader_library") or nil
+        local strip_w = Lib and Lib.hasLetters() and #entries > 0 and S(Lib.STRIP) or 0
+        local rows_group = strip_w > 0 and VerticalGroup:new{ align = "left" } or m.item_group
+        local row_h
         for i, e in ipairs(entries) do
             local sc, style = shortcutFor(i)
             local dimen = m.item_dimen:copy()
             if bar_h > 0 then dimen.h = math.floor((m.available_height - bar_h) / per) end -- (room for the Library's row)
+            dimen.w = dimen.w - strip_w
+            row_h = dimen.h
             local item = Item:new{ entry = e, menu = m, shortcut = sc, shortcut_style = style,
                 dimen = dimen, show_parent = m.show_parent }
-            table.insert(m.item_group, item)
+            table.insert(rows_group, item)
             table.insert(m.layout, { item })
             local id, kind = coverOf(e)
             if id then wanted[#wanted + 1] = { id = id, kind = kind } end
         end
+        m._gz_row_h = row_h
+        if strip_w > 0 then
+            table.insert(m.item_group, CoverMenu.withStrip(m, rows_group, entries, strip_w, math.max(0, m.available_height - bar_h)))
+        end
+    end
+    -- "Load more" come into view: the next books are fetched by themselves, the list staying where it is
+    if scrolls and not m._gz_loading then
+        for _i, e in ipairs(entries) do
+            if e.gz_action == "more" and e.callback then
+                m._gz_loading, m._gz_anchor = true, entries[1]
+                UIManager:nextTick(function()
+                    if m._gz_closed then return end
+                    local ok = pcall(e.callback)
+                    if not ok then m._gz_loading, m._gz_anchor = nil, nil end
+                end)
+                break
+            end
+        end
     end
     m:updatePageInfo(select_number)
+    CoverMenu.hideFooter(m)
     m:mergeTitleBarIntoLayout()
     UIManager:setDirty(m.show_parent, function()
         return "ui", old_dimen and old_dimen:combine(m.dimen) or m.dimen
@@ -553,7 +797,56 @@ function CoverMenu.apply(menu, plugin)
             m.items_per_page = nil
             no_recalculate_dimen = false
         end
+        if m._gz_no_footer then
+            CoverMenu.footer(m, true) -- (another list: its foot is back)
+            m._gz_footer_room = nil
+            no_recalculate_dimen = false
+        end
         return orig_update(m, select_number, no_recalculate_dimen)
+    end
+    -- the Library's list: a page turned starts at that page's first row; after more books were
+    -- fetched by themselves it stays on the row it was on
+    local orig_goto = menu.onGotoPage
+    menu.onGotoPage = function(m, page)
+        if (m._gz_top or m._gz_anchor) and type(m.item_table) == "table" and m.item_table.gz_library then
+            local anchor = m._gz_anchor
+            m._gz_loading, m._gz_anchor = nil, nil
+            local top = ((tonumber(page) or 1) - 1) * (m.perpage or 1) + 1
+            if anchor then
+                for i, it in ipairs(m.item_table) do
+                    if it == anchor then top = i; break end
+                end
+            end
+            m._gz_top = top
+        end
+        return orig_goto(m, page)
+    end
+    -- …and a swipe up or down scrolls it by as many rows as the finger went (a swipe left or right
+    -- still turns a page)
+    local orig_swipe = menu.onSwipe
+    menu.onSwipe = function(m, arg, ges)
+        local dir = ges and ges.direction
+        if m._gz_top and (dir == "north" or dir == "south") and type(m.item_table) == "table" and m.item_table.gz_library
+            and not require("gzreader_library").fromTop(ges, Screen:getHeight()) then
+            local Lib = require("gzreader_library")
+            local across = m._gz_across or 1
+            local rows = Lib.rowsOf(ges.distance, m._gz_row_h or 1) * (dir == "north" and 1 or -1)
+            local top = Lib.scrollTop(m._gz_top, rows * across, #m.item_table, m.perpage or 1, across)
+            if top ~= m._gz_top then
+                m._gz_top = top
+                m.page = math.floor((top - 1) / (m.perpage or 1)) + 1
+                m:updateItems(1, true)
+            end
+            return true
+        end
+        return orig_swipe(m, arg, ges)
+    end
+    -- (whoever fills the foot in, and whenever: the Library's stays empty)
+    local orig_info = menu.updatePageInfo
+    menu.updatePageInfo = function(m, ...)
+        local r = orig_info(m, ...)
+        CoverMenu.hideFooter(m)
+        return r
     end
     local orig_close = menu.onCloseWidget
     menu.onCloseWidget = function(m, ...)

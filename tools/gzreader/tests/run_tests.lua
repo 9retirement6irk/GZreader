@@ -17575,9 +17575,268 @@ print("Calendar tab")
         G_reader_settings:saveSetting(Lib.FILTER, "device"); G_reader_settings:saveSetting(Lib.VIEW, "list_image_meta")
         local f1, v1 = Lib.filter(), Lib.view()
         G_reader_settings:saveSetting(Lib.FILTER, "nonsense"); G_reader_settings:saveSetting(Lib.VIEW, 7)
-        check(f0 == "all" and v0 == "mosaic_image" and f1 == "device" and v1 == "list_image_meta" and Lib.filter() == "all" and Lib.view() == "mosaic_image"
+        G_reader_settings:saveSetting(Lib.VIEW, "mosaic_image")
+        local v2 = Lib.view()
+        G_reader_settings:saveSetting(Lib.VIEW, 7)
+        check(f0 == "all" and v0 == "list_image_meta" and f1 == "device" and v1 == "list_image_meta" and v2 == "mosaic_image" and Lib.filter() == "all" and Lib.view() == "list_image_meta"
             and Lib.filterLabel("server") == "Not on this Kindle" and Lib.viewLabel("list_image_meta") == "List" and Lib.summary("Title", "device") == "Title \u{00B7} On this Kindle",
-            "it opens on all books as covers; the choices are kept; a setting it doesn't know is the first choice")
+            "it opens on all books as a list (the owner, 2026-12-13; it was covers); the choices are kept; a setting it doesn't know is the first choice")
+        -- the list scrolls by rows, and an A–Z strip jumps (the owner, 2026-12-13)
+        ;(function()
+            check(Lib.letterOf("Emma") == "E" and Lib.letterOf("emma") == "E" and Lib.letterOf("  “Quoted”") == "Q" and Lib.letterOf("1984") == "#"
+                and Lib.letterOf("Émile") == "#" and Lib.letterOf("") == "#" and Lib.letterOf(nil) == "#" and #Lib.LETTERS == 27 and Lib.LETTERS[1] == "#",
+                "the letter a name is filed under: its first letter; digits and anything else under #")
+            local function bk(t) return { text = t, book = { title = t } } end
+            local list = { { text = "Earlier books…", gz_action = "earlier" }, bk("1984"), bk("Atonement"), bk("Beloved"), bk("Dune"), bk("Emma"), bk("Emma (2)"),
+                bk("Ulysses"), { text = "Load more…", gz_action = "more" } }
+            check(Lib.letterIndex(list, "#") == 2 and Lib.letterIndex(list, "A") == 3 and Lib.letterIndex(list, "E") == 6 and Lib.letterIndex(list, "C") == 5
+                and Lib.letterIndex(list, "Z") == 8 and Lib.letterIndex({}, "A") == nil and Lib.letterIndex({ { text = "x" } }, "A") == nil,
+                "a letter: the first book filed there; none there: the next after; past the end: the last book; rows that aren't books don't count")
+            local back = { bk("Ulysses"), bk("Emma"), bk("Dune"), bk("Atonement"), bk("1984") }
+            check(Lib.letterIndex(back, "E", true) == 2 and Lib.letterIndex(back, "Z", true) == 1 and Lib.letterIndex(back, "F", true) == 2
+                and Lib.letterIndex(back, "#", true) == 5 and Lib.letterIndex(back, "B", true) == 4, "…in reverse order too")
+            check(Lib.scrollTop(1, 3, 20, 6) == 4 and Lib.scrollTop(4, -10, 20, 6) == 1 and Lib.scrollTop(10, 50, 20, 6) == 15 and Lib.scrollTop(1, 5, 4, 6) == 1
+                and Lib.scrollTop(nil, 0, 20, 6) == 1, "scrolling by rows stays inside the list (the last rows fill the screen)")
+            check(Lib.rowsOf(10, 100) == 1 and Lib.rowsOf(260, 100) == 3 and Lib.rowsOf(nil, 100) == 1 and Lib.rowsOf(149, 100) == 1 and Lib.rowsOf(150, 100) == 2,
+                "a swipe moves as many rows as the finger went, one at least")
+            local fl_, ll_ = Lib.pageLetters({ { title = "Dune" }, { title = "Emma" }, { nothing = true }, { title = "Fingersmith" } })
+            check(fl_ == "D" and ll_ == "F" and Lib.pageLetters({}) == nil and Lib.pageLetters(nil) == nil, "a server pg_'s first and last letters")
+            -- the server's pages looked through by halves: 40 pages, 26 letters spread over them
+            local function serverLetter(pg_) return Lib.LETTERS[math.min(27, math.floor(pg_ * 27 / 40) + 1)] end
+            local asked_pages = {}
+            local function ask(pg_, answer) asked_pages[#asked_pages + 1] = pg_; answer(serverLetter(pg_), serverLetter(pg_)) end
+            local found, n_asked
+            Lib.findLetterPage(ask, 40, "M", false, function(pg_, cnt) found, n_asked = pg_, cnt end)
+            local first_m
+            for pg = 0, 39 do if not first_m and serverLetter(pg) == "M" then first_m = pg end end
+            check(found == first_m and n_asked <= 6 and #asked_pages == n_asked, "a letter's pg_ among 40: found in at most 6 requests (" .. tostring(n_asked) .. ")")
+            Lib.findLetterPage(ask, 40, "#", false, function(pg_) found = pg_ end)
+            check(found == 0, "#: the first pg_")
+            Lib.findLetterPage(ask, 40, "Z", false, function(pg_) found = pg_ end)
+            check(serverLetter(found) == "Z" and (found == 0 or serverLetter(found - 1) ~= "Z"), "Z: the first pg_ that has it")
+            local function revLetter(pg_) return serverLetter(39 - pg_) end
+            Lib.findLetterPage(function(pg_, answer) answer(revLetter(pg_), revLetter(pg_)) end, 40, "M", true, function(pg_) found = pg_ end)
+            check(revLetter(found) == "M" and (found == 0 or revLetter(found - 1) ~= "M"), "in reverse order: the first pg_ that reaches the letter")
+            Lib.findLetterPage(function(_page, answer) answer(nil, nil) end, 40, "M", false, function(pg_) found = pg_ end)
+            check(found == nil, "a pg_ that can't be read: said (no pg_)")
+            Lib.findLetterPage(ask, 1, "M", false, function(pg_, cnt) found, n_asked = pg_, cnt end)
+            check(found == 0 and n_asked == 0, "a library of one pg_: that pg_, nothing asked")
+            -- the strip shows only in the list in name order
+            local was_sort2, was_view2 = G_reader_settings:readSetting("gzreader_grimmory_sort"), G_reader_settings:readSetting(Lib.VIEW)
+            G_reader_settings:saveSetting(Lib.VIEW, "list_image_meta"); G_reader_settings:saveSetting("gzreader_grimmory_sort", "title")
+            local on1 = Lib.hasLetters()
+            G_reader_settings:saveSetting("gzreader_grimmory_sort", "added")
+            local on2 = Lib.hasLetters()
+            G_reader_settings:saveSetting("gzreader_grimmory_sort", "title"); G_reader_settings:saveSetting(Lib.VIEW, "mosaic_image")
+            local on3 = Lib.hasLetters()
+            G_reader_settings:saveSetting("gzreader_grimmory_sort", was_sort2); G_reader_settings:saveSetting(Lib.VIEW, was_view2)
+            check(on1 == true and on2 == true and on3 == true, "A–Z: beside every list of the Library, over the list and over the covers, whatever the order")
+            -- …and in an order that isn't by title a letter goes to the first book under it among those loaded
+            ;(function()
+                local function abook(t) return { text = t, book = { title = t } } end
+                local mixed = { { text = "Search…", gz_action = "search", callback = function() end }, abook("Zebra"), abook("Apple"), abook("Kites"), abook("Amber") }
+                check(Lib.letterFind(mixed, "A") == 3 and Lib.letterFind(mixed, "K") == 4 and Lib.letterFind(mixed, "M") == nil and Lib.letterFind(mixed, "S") == nil,
+                    "a letter in a list in any order: the first book filed under it; none: nothing (Search isn't a book)")
+                local az = { abook("Apple"), abook("Kites"), abook("Zebra") }
+                check(Lib.letterPlace(az, "K", true) == 2 and Lib.letterPlace(az, "M", true) == 3 and Lib.letterPlace(mixed, "M", false) == nil,
+                    "…in a list that runs A to Z a letter with no book leads to the next one along; in another order it leads nowhere")
+                local ls = io.open(PLUGIN .. "/gzreader_library.lua"):read("*a")
+                check(ls:find("or not Lib.titleOrder() then return show(items) end", 1, true), "the server's list is searched by halves only in Title order (else: what's loaded)")
+                -- where the list doesn't run by name, a scroll bar in the strip's place (the owner, 2026-12-13)
+                check(Lib.stripKind("title", true) == "letters" and Lib.stripKind("series", true) == "letters" and Lib.stripKind("added", true) == "bar"
+                    and Lib.stripKind("lastread", true) == "bar" and Lib.stripKind("rating", true) == "bar" and Lib.stripKind("added", false) == "letters",
+                    "A–Z in Title and Series order and beside a list of names (authors, series); a scroll bar by date, rating, pages…")
+                check(Lib.hasBooks({ { text = "Search" }, abook("A") }) == true and Lib.hasBooks({ { text = "Ada", callback = function() end } }) == false and Lib.hasBooks(nil) == false,
+                    "(a list has books, or only names to open)")
+                local at1, len1 = Lib.barThumb(1, 6, 60, 600, 0)
+                local at2, len2 = Lib.barThumb(55, 6, 60, 600, 0)
+                local at3, len3 = Lib.barThumb(1, 6, 4, 600, 0)
+                local _at4, len4 = Lib.barThumb(1, 6, 6000, 600, 36)
+                check(at1 == 0 and len1 == 60 and at2 == 540 and len2 == 60 and at3 == 0 and len3 == 600 and len4 == 36 and Lib.barThumb(53, 12, 61, 600, 0, 4) == 600 - select(2, Lib.barThumb(53, 12, 61, 600, 0, 4)),
+                    "the bar's thumb: as long as the part on screen is of the whole, at the top at the start, at the foot at the end; the whole bar when all fits; never too short to touch")
+                check(Lib.barTop(0, 600, 60, 6, 1, 0) == 1 and Lib.barTop(600, 600, 60, 6, 1, 0) == 55 and Lib.barTop(300, 600, 60, 6, 1, 0) == 28
+                    and Lib.barTop(600, 600, 4, 6, 1, 0) == 1 and (Lib.barTop(300, 600, 61, 12, 4, 0) - 1) % 4 == 0 and Lib.barTop(600, 600, 61, 12, 4, 0) == 53,
+                    "a touch on the bar: the top at its top, the last screenful at its foot, the middle between; covers by whole rows")
+                local sm = { item_table = { gz_library = true }, perpage = 6, updateItems = function(mm) mm.drawn = (mm.drawn or 0) + 1 end, _gz_letter = "K", _gz_letter_top = 3 }
+                Lib.scrollTo({ menu = sm }, 13)
+                Lib.scrollTo({ menu = sm }, 13)
+                check(sm._gz_top == 13 and sm.page == 3 and sm.drawn == 1 and sm._gz_letter == nil, "the list goes there, drawn once (the same place again: not drawn again)")
+                check(Lib.nameOf({ book = { title = "Zed", seriesName = "Alpha" } }, true) == "Alpha" and Lib.nameOf({ book = { title = "Zed", seriesName = "Alpha" } }) == "Zed"
+                    and Lib.nameOf({ book = { title = "Zed" } }, true) == "Zed"
+                    and Lib.letterFind({ { book = { title = "Zed", seriesName = "Alpha" } }, { book = { title = "Art", seriesName = "Moon" } } }, "A", true) == 1,
+                    "in Series order a book is filed under its series (one in no series under its title): the letters follow the list")
+                local cvs = io.open(PLUGIN .. "/gzreader_covermenu.lua"):read("*a")
+                check(cvs:find('if Lib.stripKind(Lib.order(), Lib.hasBooks(m.item_table)) == "bar" then', 1, true) and cvs:find("ScrollBar:new{ w = strip_w, h = strip_h", 1, true),
+                    "the Library draws the bar where the strip would be")
+                -- a narrated book's audiobook stand-in isn't a second book
+                local lroot = arg[3] .. "/libfiles"
+                os.execute("mkdir -p '" .. lroot .. "/Audiobooks' '" .. lroot .. "/Sub'")
+                for _i, fname in ipairs({ "/Twilight.epub", "/Audiobooks/Twilight.epub", "/Sub/Other.epub" }) do local fh = io.open(lroot .. fname, "wb"); fh:write("x"); fh:close() end
+                local function paths(found) local o = {} for _i, fe in ipairs(found) do o[#o + 1] = fe.path:sub(#lroot + 2) end table.sort(o) return table.concat(o, ",") end
+                check(paths(Lib.files(lroot)) == "Audiobooks/Twilight.epub,Sub/Other.epub,Twilight.epub" and paths(Lib.files(lroot, lroot .. "/Audiobooks")) == "Sub/Other.epub,Twilight.epub",
+                    "the audiobooks' stand-in files aren't among the Library's books (a narrated book showed twice)")
+                check(ls:find('Lib.files(plugin:libraryDir(), oka and stand_ins or nil)', 1, true), "…the Library leaves that folder out")
+                -- a hold on a book that's on the Kindle: the book's menu
+                check(Lib.pathOf({ localPathFor = function(_p, id) return id == 7 and "/b/seven.epub" or nil end }, { id = 7 }) == "/b/seven.epub"
+                    and Lib.pathOf({ localPathFor = function() return nil end }, { id = 8 }) == nil and Lib.pathOf({}, { gz_path = "/b/own.epub" }) == "/b/own.epub",
+                    "a book's file on this Kindle: its own path, or where its download is")
+                local HMh = require("gzreader_homemenu")
+                local kept_manage, kept_book = HMh.manage, HMh.manageBook
+                local managed
+                HMh.manageBook = function(_p, bm) managed = bm.path end
+                HMh.manage = function(bm) managed = bm.path end
+                local held = lroot .. "/Twilight.epub"
+                Lib.hold({ plugin = { localPathFor = function() return nil end }, menu = { item_table = {} } }, { book = { title = "Twilight", gz_path = held } })
+                check(managed == held, "a hold on a book that's on the Kindle opens its menu (Open, Delete, shelves…), as a hold in Downloads does")
+                managed = nil
+                Lib.hold({ plugin = { localPathFor = function(_p, id) return id == 3 and held or nil end }, menu = { item_table = {} } }, { book = { id = 3, title = "Twilight" } })
+                check(managed == held, "…a server's book that's been downloaded too")
+                HMh.manage, HMh.manageBook = kept_manage, kept_book
+            end)()
+            -- a letter chosen on what's on this Kindle: the list goes there
+            local menu = { item_table = list, perpage = 3, page = 1, updateItems = function(mm) mm.drawn = (mm.drawn or 0) + 1 end }
+            list.gz_library = true
+            G_reader_settings:saveSetting(Lib.VIEW, "list_image_meta")
+            Lib.jump({ menu = menu }, "E")
+            check(menu._gz_top == 6 and menu.page == 2 and menu.drawn == 1, "a letter chosen: the list starts at its first book")
+            G_reader_settings:saveSetting(Lib.VIEW, "mosaic_image")
+            menu.perpage, menu.drawn = 4, 0
+            Lib.jump({ menu = menu }, "U")
+            G_reader_settings:saveSetting(Lib.VIEW, was_view2)
+            check(menu._gz_top == 8 and menu._gz_letter == "U" and menu.drawn == 1, "…over covers: from that book's row (the page settles on the row's first), the letter marked")
+            local cms2 = io.open(PLUGIN .. "/gzreader_covermenu.lua"):read("*a")
+            check(cms2:find("Strip:new{ w = strip_w, h = strip_h, letters = Lib.LETTERS, current = current", 1, true)
+                and select(2, cms2:gsub("CoverMenu%.withStrip%(m, rows_group, entries, strip_w", "")) == 2
+                and cms2:find('local rows = Lib.rowsOf(ges.distance, m._gz_row_h or 1) * (dir == "north" and 1 or -1)', 1, true)
+                and cms2:find('if e.gz_action == "more" and e.callback then', 1, true) and cms2:find("offset = m._gz_top - 1", 1, true),
+                "the list draws the strip, scrolls with a swipe up or down, starts at any row, and fetches more books when their row comes into view")
+            -- covers scroll by rows of covers; no page numbers at the foot (the owner, 2026-12-13)
+            check(Lib.scrollTop(1, 4, 40, 12, 4) == 5 and Lib.scrollTop(5, -4, 40, 12, 4) == 1 and Lib.scrollTop(1, 400, 40, 12, 4) == 29
+                and Lib.scrollTop(1, 400, 38, 12, 4) == 29 and Lib.scrollTop(7, 0, 40, 12, 4) == 5 and Lib.scrollTop(1, 4, 6, 12, 4) == 1,
+                "covers scroll a row of covers at a time: the first shown is always a row's first, and the end fills the screen")
+            check(cms2:find("CoverMenu.footer(m, not scrolls)", 1, true) and cms2:find("CoverMenu.hideFooter(m)", 1, true)
+                and cms2:find("m.available_height = m.available_height + h", 1, true)
+                and cms2:find("local top = Lib.scrollTop(m._gz_top, rows * across, #m.item_table, m.perpage or 1, across)", 1, true),
+                "the Library has no page numbers at its foot (their room goes to the books), in the list and over covers; other lists keep theirs")
+            -- the Library tab is the Library: nothing under it to go back to, Browse's lists open over it
+            -- in its look, and a swipe down from the top still opens the quick panel (the owner, 2026-12-13)
+            ;(function()
+                local Br = require("gzreader_browser")
+                local function tab(is_lib)
+                    local t = { library_root = is_lib, menu = { title = "Catalog", item_table = { gz_catalog = "books" }, item_table_stack = {} } }
+                    t.menu.switchItemTable = function(mm, title, its) mm.title, mm.item_table = title or mm.title, its end
+                    return t
+                end
+                local lt = tab(true)
+                Br.push(lt, "Library", { { text = "A" }, gz_library = true })
+                check(#lt.menu.item_table_stack == 0 and lt.menu.item_table.gz_library == true and lt.menu.title == "Library",
+                    "the Library tab's list is its first: the Catalog's page isn't kept under it (no back arrow)")
+                Br.push(lt, "Magazines", { { text = "Issue 1" } })
+                check(#lt.menu.item_table_stack == 1 and lt.menu.item_table_stack[1].gz_library == true and lt.menu.item_table[1].text == "Issue 1",
+                    "a list from Browse opens over the Library (back goes to the Library)")
+                Br.push(lt, "Library", { { text = "B" }, gz_library = true })
+                check(#lt.menu.item_table_stack == 0 and lt.menu.item_table[1].text == "B", "the Library opened again is the first list again")
+                local ct = tab(nil)
+                Br.push(ct, "Library", { { text = "A" }, gz_library = true })
+                check(#ct.menu.item_table_stack == 1 and ct.menu.item_table_stack[1].gz_catalog == "books", "without the widget board a list opens over the Catalog's page as before")
+                check(Lib.fromTop({ direction = "south", pos = { x = 300, y = 100 } }, 1000) == true
+                    and Lib.fromTop({ direction = "south", pos = { x = 300, y = 140 } }, 1000) == false
+                    and Lib.fromTop({ direction = "north", pos = { x = 300, y = 10 } }, 1000) == false
+                    and Lib.fromTop({ direction = "south" }, 1000) == false and Lib.fromTop(nil, 1000) == false,
+                    "a swipe down from the top of the screen is the quick panel's, any other scrolls the Library")
+                -- …and what Browse opens is the Library's view with other entries in it, not another kind of page
+                local sub_t = tab(true)
+                sub_t.menu.switchItemTable = function(mm, title, its)
+                    if Br.librarySub(sub_t, mm, its) then its.gz_library, its.gz_library_sub = true, true end
+                    mm.title, mm.item_table = title or mm.title, its
+                end
+                Br.push(sub_t, "Library", { { text = "A" }, gz_library = true })
+                local home = sub_t.menu.item_table
+                check(home.gz_library_sub == nil, "the Library's own list isn't marked as one opened over it")
+                Br.push(sub_t, "Authors", { { text = "Ada", callback = function() end } })
+                local authors = sub_t.menu.item_table
+                check(authors.gz_library == true and authors.gz_library_sub == true and #sub_t.menu.item_table_stack == 1,
+                    "a list from Browse is drawn as the Library is (its row of keys, covers or a list), over the Library")
+                Br.push(sub_t, "Ada", { { text = "Book" } })
+                check(#sub_t.menu.item_table_stack == 2 and sub_t.menu.item_table.gz_library_sub == true, "a list opened from it (an author's books) too, one step further")
+                sub_t.gz_browse_over = sub_t.menu.item_table
+                Br.push(sub_t, "Series", { { text = "S" } })
+                check(#sub_t.menu.item_table_stack == 1 and sub_t.menu.item_table_stack[1] == home and sub_t.menu.item_table[1].text == "S" and sub_t.gz_browse_over == nil,
+                    "another pick from Browse takes that list's place: one step back is the Library")
+                sub_t.gz_browse_over = { "another list" }
+                Br.push(sub_t, "Deeper", { { text = "D" } })
+                check(#sub_t.menu.item_table_stack == 2, "a pick that was made from a list no longer showing doesn't take the showing one's place")
+                Lib.home(sub_t)
+                check(#sub_t.menu.item_table_stack == 0 and sub_t.menu.item_table == home, "Browse → Library: the Library's own list again")
+                check(Lib.nameOf({ text = "Ada", callback = function() end }) == "Ada" and Lib.nameOf({ text = "Search…", gz_action = "search", callback = function() end }) == nil
+                    and Lib.nameOf({ text = "Nothing here yet.", select_enabled = false }) == nil and Lib.nameOf({ text = "x", gz_title = "T", book = { title = "B" } }) == "T"
+                    and Lib.letterIndex({ { text = "Search…", gz_action = "search", callback = function() end }, { text = "Ada", callback = function() end },
+                        { text = "Clara", callback = function() end } }, "C") == 3,
+                    "the A–Z strip finds authors, series and magazines by name too (not Search or a message)")
+                local fakeb = { menu = { item_table = { gz_library = true, gz_library_sub = true }, item_table_stack = { home } }, api = {},
+                    rootItems = function() return { { gz_id = "all", text = "All books", callback = function() end }, { gz_id = "magazines", text = "Magazines", callback = function() error("the Magazines page") end },
+                        { gz_id = "audiobooks", text = "Audiobooks", callback = function() error("the Audiobooks page") end } } end,
+                    openMagazineTitles = function(bb) bb.opened = "magazine titles" end }
+                local brows = Lib.browseRows(fakeb)
+                local function row(text) for _i, r in ipairs(brows) do if type(r) == "table" and r.text == text then return r end end end
+                local okm = row("Magazines") and pcall(row("Magazines").callback)
+                check(okm and fakeb.opened == "magazine titles" and fakeb.gz_browse_over == fakeb.menu.item_table,
+                    "Browse → Magazines lists the magazines in the Library (not the Catalog's Magazines page, a magazine stand in the Bookshelf view)")
+                check(row("Audiobooks") == nil and row("Library") ~= nil and row("All books") ~= nil, "…no Audiobooks page there (a format to show instead); Library leads back from a list")
+                local lbs = io.open(PLUGIN .. "/gzreader_library.lua"):read("*a")
+                check(lbs:find('if what ~= "view" and items.gz_reopen and #(m.item_table_stack or {}) > 0 then return browser:resort() end', 1, true)
+                    and cms2:find("local sub = type(m.item_table) == \"table\" and m.item_table.gz_library_sub == true", 1, true)
+                    and cms2:find("local show = not sub and drop(labels.filter, Lib.filterRows) or nil", 1, true),
+                    "in such a list Covers / List redraws it, a new order fetches it again; what's shown (and formats) is the Library's own drop-down")
+                local brs = io.open(PLUGIN .. "/gzreader_browser.lua"):read("*a")
+                local shs = io.open(PLUGIN .. "/gzreader_bookshop.lua"):read("*a")
+                check(brs:find("if Browser.librarySub(self, m, items) then items.gz_library, items.gz_library_sub = true, true end", 1, true)
+                    and cms2:find('and not require("gzreader_library").fromTop(ges, Screen:getHeight()) then', 1, true)
+                    and shs:find("and not menu._gz_library_mode", 1, true)
+                    and brs:find("self.menu._gz_library_mode = self.library_root", 1, true)
+                    and brs:find("item_table = first_items or self:rootItems(),", 1, true),
+                    "the Library's scrolling leaves that swipe alone; lists in the Library tab aren't drawn as the Bookshelf view; the tab opens on the Library, not the Catalog's page")
+            end)()
+            -- formats: a filter, and every format on a book's line (the owner, 2026-12-13)
+            check(Lib.formatsText({ primaryFileType = "EPUB", formats = { "EPUB", "M4B" } }) == "EPUB \u{00B7} M4B"
+                and Lib.formatsText({ primaryFileType = "EPUB", formats = { "epub", "m4b" } }, true) == "Narrated EPUB \u{00B7} M4B"
+                and Lib.formatsText({ primaryFileType = "PDF" }) == "PDF" and Lib.formatsText({ primaryFileType = "AUDIOBOOK" }) == "Audiobook"
+                and Lib.formatsText({ primaryFileType = "AUDIOBOOK", formats = { "M4B", "MP3" } }) == "M4B \u{00B7} MP3" and Lib.formatsText(nil) == ""
+                and Lib.formatsText({}) == "", "a book's line names every format it comes in; an EPUB with narration is a Narrated EPUB; an audiobook's files by name")
+            local ep_, a2, pd = { primaryFileType = "EPUB" }, { primaryFileType = "AUDIOBOOK" }, { primaryFileType = "PDF" }
+            check(Lib.keepFormat("all", ep_) and Lib.keepFormat("all", a2) and Lib.keepFormat("epub", ep_) and not Lib.keepFormat("epub", pd) and not Lib.keepFormat("epub", a2)
+                and Lib.keepFormat("narrated", ep_, true) and not Lib.keepFormat("narrated", ep_, false) and not Lib.keepFormat("narrated", ep_, nil)
+                and not Lib.keepFormat("narrated", pd, true) and Lib.keepFormat("audio", a2) and not Lib.keepFormat("audio", ep_),
+                "the format filter: all, EPUB, Narrated EPUB (only ones known to be), audiobooks")
+            local fakep = { store = { narrated_known = { ["5"] = true, ["6"] = false }, audiobooks = { x = { narrated = "/books/n.epub" } } },
+                localPathFor = function(_s, id) return id == 7 and "/books/n.epub" or nil end }
+            check(Lib.narratedKnown(fakep, { id = 5 }) == true and Lib.narratedKnown(fakep, { id = 6 }) == false and Lib.narratedKnown(fakep, { id = 7 }) == true
+                and Lib.narratedKnown(fakep, { id = 8 }) == nil and Lib.narratedKnown(fakep, { id = 6, gz_narrated = true }) == true
+                and Lib.narratedKnown(fakep, { gz_path = "/books/n.epub" }) == true,
+                "narration is known from what the server said (kept), or from the narrated book being on the Kindle; else not known")
+            local was_format = G_reader_settings:readSetting(Lib.FORMAT)
+            G_reader_settings:saveSetting(Lib.FORMAT, nil)
+            local f_def, lbl_def = Lib.format(), Lib.barLabels().filter
+            G_reader_settings:saveSetting(Lib.FORMAT, "epub")
+            local lbl_epub = Lib.barLabels().filter
+            local rows_g = Lib.filterRows({ api = {} })
+            local rows_b = Lib.filterRows({ api = { readAloudChoices = function() end } })
+            G_reader_settings:saveSetting(Lib.FORMAT, was_format)
+            local function has(rows, text) for _i, r in ipairs(rows) do if type(r) == "table" and r.text == text then return r end end end
+            check(f_def == "all" and not lbl_def:find("EPUB", 1, true) and lbl_epub:find("\u{00B7} EPUB", 1, true) ~= nil, "All formats to begin with; a format chosen shows beside what's shown")
+            check(has(rows_g, "All formats") and has(rows_g, "EPUB").on == true and has(rows_g, "Audiobooks (M4B)") and not has(rows_g, "Narrated EPUB")
+                and has(rows_b, "Narrated EPUB") ~= nil, "the drop-down offers the formats under what's shown; Narrated EPUB where the server can say (BookOrbit)")
+            local BO2 = require("gzreader_bookorbit")
+            local fnames = BO2.formatNames({ "epub", "m4b", "EPUB", "", 5 })
+            check(#fnames == 2 and fnames[1] == "EPUB" and fnames[2] == "M4B" and #BO2.formatNames(nil) == 0
+                and BO2.toBook({ id = 3, title = "T", formats = { "epub", "m4b" } }).formats[2] == "M4B", "BookOrbit's books carry every format they come in")
+            local brs3 = io.open(PLUGIN .. "/gzreader_browser.lua"):read("*a")
+            check(brs3:find("if data and opts.after_fetch then data = opts.after_fetch(data) or data end", 1, true)
+                and brs3:find("if opts.mixed and Browser.isAudiobook(book) then return self:audiobookItem(book) end", 1, true)
+                and brs3:find('"formats", "gz_narrated"', 1, true), "a page's EPUBs can be asked about narration as it's fetched; All formats lists audiobooks among the books")
+            local brs2 = io.open(PLUGIN .. "/gzreader_browser.lua"):read("*a")
+            check(brs2:find("items.gz_paged = st", 1, true) ~= nil, "the server's list says which pages it holds")
+        end)()
         G_reader_settings:saveSetting(Lib.FILTER, kept_f); G_reader_settings:saveSetting(Lib.VIEW, kept_v)
         local lb = Lib.localBooks({ ["12"] = { path = "/b/Zebra.epub", title = "Zebra", format = "epub" }, ["7"] = { path = "/b/gone.epub", title = "Gone" },
             x9 = { path = "/b/apple.pdf" }, bad = "no" },
@@ -17605,7 +17864,7 @@ print("Calendar tab")
         local cms = io.open(PLUGIN .. "/gzreader_covermenu.lua"):read("*a")
         local shs = io.open(PLUGIN .. "/gzreader_bookshop.lua"):read("*a")
         local nvs = io.open(PLUGIN .. "/../zenos.koplugin/modules/filebrowser/patches/navbar.lua"):read("*a")
-        check(brs:find('if okl and self.section == "books" and not (opts and (opts.section or opts.only)) and Lib.enabled() then', 1, true)
+        check(brs:find('self.library_root = okl and self.section == "books" and not (opts and (opts.section or opts.only)) and Lib.enabled() or nil', 1, true)
             and brs:find("if opts.keep and not opts.keep(book) then return nil end", 1, true) and brs:find("items.gz_library = spec.library", 1, true)
             and brs:find("reopen = opts.reopen or function()", 1, true) and cms:find("if okl and Lib.enabled() then return Lib.view() end", 1, true)
             and shs:find('not (type(menu.item_table) == "table" and menu.item_table.gz_library)', 1, true),
@@ -17676,7 +17935,8 @@ print("Calendar tab")
         rows[#rows].callback()
         check(G_reader_settings:isTrue("gzreader_grimmory_sort_reverse") and again == 2, "Reverse order: turned round")
         rows = Lib.filterRows(fake)
-        check(#rows == 3 and rows[2].on and rows[2].text == "On this Kindle", "what's shown: All books, On this Kindle, Not on this Kindle")
+        check(rows[4] == "-" and rows[2].on and rows[2].text == "On this Kindle" and rows[3].text == "Not on this Kindle" and rows[5].text == "All formats",
+            "what's shown: All books, On this Kindle, Not on this Kindle; then the formats")
         rows[3].callback()
         check(Lib.filter() == "server" and again == 3, "…chosen: kept, and the Library opened again")
         local BrowserM = require("gzreader_browser")
@@ -17799,10 +18059,11 @@ print("Calendar tab")
             return table.concat(out, ","), on
         end
         local at_home_modes, board_on = modes(true)
-        check(not HB.enabled() and at_home_modes == "bookshelf,board,list_image_meta,list_image_filename,mosaic_image" and board_on == false
+        check(not HB.enabled() and at_home_modes == "bookshelf,board,unified,list_image_meta,list_image_filename,mosaic_image" and board_on == false
             and HMd.BOARD.label == "Widget board" and HMd.DESK == nil,
-            "off until chosen; on the Home tab, View's choices: Bookshelf, Widget board, the lists, Tiles; no Desk (" .. at_home_modes .. ")")
-        check(modes(false) == "bookshelf,list_image_meta,list_image_filename,mosaic_image", "on Downloads and the other tabs View has no Widget board")
+            "off until chosen; on the Home tab, View's choices: Bookshelf, Widget board, Unified, the lists, Tiles; no Desk (" .. at_home_modes .. ")")
+        check(modes(false) == "bookshelf,unified,list_image_meta,list_image_filename,mosaic_image" and HMd.UNIFIED.label == "Unified",
+            "on Downloads and the other tabs View has no Widget board: Bookshelf, Unified, List with details, Simple list, Tiles")
         local kept_mode, kept_set, set_to = HMd.displayMode, HMd.setDisplayMode, {}
         HMd.displayMode = function() return "bookshelf" end
         HMd.setDisplayMode = function(m) set_to[#set_to + 1] = m end
@@ -17816,10 +18077,33 @@ print("Calendar tab")
         HMd.chooseDisplay("board", true)
         HMd.chooseDisplay("list_image_meta", true)
         check(not HB.enabled() and set_to[2] == "list_image_meta", "a list chosen on Home: the board off, books as that list")
+        -- Unified: Downloads and the Catalog as the Library tab, without the board
+        ;(function()
+            local LibU = require("gzreader_library")
+            local was_u = G_reader_settings:readSetting(LibU.UNIFIED)
+            G_reader_settings:delSetting(LibU.UNIFIED)
+            local kept_show = LibU.tabShowing
+            local n0 = #set_to
+            LibU.tabShowing = function() return nil end
+            check(LibU.unified() == false and LibU.enabled() == false, "Unified: off until chosen (and no Library tab without it or the board)")
+            HMd.chooseDisplay("unified", false)
+            local uni = select(3, HMd.displayChoices(false))
+            check(LibU.unified() == true and LibU.enabled() == true and uni == true and #set_to == n0, "Unified chosen: the Library tab; how the other book lists look isn't touched")
+            check(LibU.setUnified(true) == false, "…chosen again: nothing to do")
+            HMd.chooseDisplay("mosaic_image", false)
+            check(LibU.unified() == false and LibU.enabled() == false and set_to[#set_to] == "mosaic_image", "Tiles chosen after it: Downloads and the Catalog are two tabs again, as tiles")
+            HMd.chooseDisplay("unified", false)
+            HB.set(true)
+            HMd.chooseDisplay("bookshelf", false)
+            check(LibU.unified() == false and LibU.enabled() == true, "(while Home is the widget board the Library tab is there either way)")
+            HB.set(false)
+            LibU.tabShowing = kept_show
+            G_reader_settings:saveSetting(LibU.UNIFIED, was_u)
+        end)()
         HMd.displayMode, HMd.setDisplayMode = kept_mode, kept_set
         check(HB.atHome() == false, "Home not the tab shown (none here): not at Home")
         local vsrc = io.open(PLUGIN .. "/gzreader_homemenu.lua"):read("*a")
-        check(vsrc:find('local cur = board_on and "board" or HomeMenu.displayMode()', 1, true) ~= nil and vsrc:find("HomeMenu.chooseDisplay(d.mode, at_home)", 1, true) ~= nil,
+        check(vsrc:find('local cur = board_on and "board" or unified and "unified" or HomeMenu.displayMode()', 1, true) ~= nil and vsrc:find("HomeMenu.chooseDisplay(d.mode, at_home)", 1, true) ~= nil,
             "the View window ticks Widget board while Home is one")
         -- a Kindle whose Home was a desk has the board; what was off the desk stays off
         G_reader_settings:saveSetting(HB.SETTING, nil)
