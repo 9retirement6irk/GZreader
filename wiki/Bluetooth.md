@@ -12,6 +12,8 @@ Devices paired here are paired in Amazon's own settings too. Like Amazon's setti
 
 These aren't supported in GZreader. Making their buttons reach a reading app needs changes to the Kindle's system files, and GZreader never changes the Kindle's root filesystem: newer Kindles check it at every start (dm-verity), and a changed system file can keep the Kindle from starting. So GZreader doesn't offer the setup ZenOS has for them, and it doesn't run other programs' installers or uninstallers either. Everything GZreader writes is on the Kindle's drive, in `/var/local` and in `/tmp`. Bluetooth audio (headphones and speakers) is unaffected.
 
+If **Kindle HID Passthrough** is installed on the Kindle, GZreader leaves it alone: it doesn't ask about it and doesn't uninstall it (ZenOS offers to; its uninstaller changes system files).
+
 ## The quick panel's Bluetooth tile
 
 Tap it to turn Bluetooth on or off; hold it to open Bluetooth devices. While headphones or a speaker are connected, the quick panel also has a volume slider.
