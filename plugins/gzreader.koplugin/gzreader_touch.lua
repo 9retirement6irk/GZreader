@@ -56,6 +56,11 @@ function Touch._forgetBtAudio() bt_audio = nil end
 --- or Bluetooth)?
 function Touch.player() return Touch.audio() or Touch.btAudio() end
 
+--- How a player's time and play bar are drawn again as it plays: "fast" (quick, no flash) on a Kindle
+--- with keys, whose screen does that cleanly; "ui" on touch Kindles (a Paperwhite, a Scribe), where
+--- the quick way left bits of the old knob on the bar and the old time on the display.
+function Touch.liveRefresh() return Touch.keys() and "fast" or "ui" end
+
 --- The DX or DX Graphite: the 9.7" 824 × 1200 screen (KOReader's Kindle 2
 --- class runs the DX, so by its size).
 function Touch.dx()
