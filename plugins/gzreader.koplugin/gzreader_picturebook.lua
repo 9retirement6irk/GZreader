@@ -43,7 +43,7 @@ local PB = {}
 
 local MARK_BEGIN = "/* GZreader picture book: begin */"
 local MARK_END = "/* GZreader picture book: end */"
-PB.VERSION = 9
+PB.VERSION = 10
 PB.INLINE_PAGES = 4 -- pages whose own <style> blocks are read for a fixed-layout book's text layer
 
 --- The style tweak, with pictures `vh` tall. In crengine 1vh is 1% of the
@@ -58,15 +58,32 @@ PB.INLINE_PAGES = 4 -- pages whose own <style> blocks are read for a fixed-layou
 --- as wide as the screen, their height following. crengine keeps a
 --- picture's shape for one given side only; held by max-width or
 --- max-height it's squeezed.
-function PB.css(vh, wide, layers, by)
-    local size = by == "width"
+--- by = { base = "height" or "width", others = { file names } }: pages of
+--- more than one shape (a magazine whose white borders were trimmed): most
+--- by `base`, the others (named) by the other side. One side for all of them
+--- stretched the narrower pages wide when the bars were hidden: as wide as
+--- the screen, they'd be taller than it, and max-height squeezed them.
+local function sized(by, vh)
+    return by == "width"
         and string.format("width: 100vw !important; height: auto !important;\n      max-width: none !important; max-height: %.1fvh !important;", vh)
         or string.format("height: %.1fvh !important; width: auto !important;\n      max-height: none !important; max-width: 100vw !important;", vh)
+end
+
+function PB.css(vh, wide, layers, by)
+    local base = type(by) == "table" and by.base or by
+    local size = sized(base, vh)
     local out = { MARK_BEGIN .. string.format([[ /* v%d */
 body, p, div, section, h1, h2, h3, h4, h5, h6, figure, blockquote, center { margin: 0 !important; padding: 0 !important; text-indent: 0 !important; }
 html, body, div, section, figure, p, center, blockquote { width: auto !important; height: auto !important; max-width: none !important; min-height: 0 !important; }
 img { display: block !important; margin: 0 auto !important; padding: 0 !important;
       %s }]], PB.VERSION, size) }
+    -- the pages of another shape: by the other side
+    if type(by) == "table" then
+        local other = base == "width" and "height" or "width"
+        for _i, name in ipairs(by.others or {}) do
+            out[#out + 1] = string.format('img[src$="%s"] { %s }', (tostring(name):gsub('[\\"]', "")), (sized(other, vh):gsub("\n%s+", " ")))
+        end
+    end
     -- pictures wider than the page's shape (a publisher's logo): their own
     -- size, never wider than the screen, so they keep their shape
     for _i, name in ipairs(wide or {}) do
@@ -211,33 +228,78 @@ function PB.imageSize(data)
 end
 
 --- A fixed-layout book's page shape, width / height (0.773 for a letter
---- page): from a page's viewport (<meta name="viewport" content="width=1700,
---- height=2200">), else that page's first picture. nil when it can't be
---- told. read(path) -> a file in the EPUB.
+--- page), from its pages' viewports (<meta name="viewport" content="width=1700,
+--- height=2200">): one number when they're all one shape (within 1%), else
+--- { [picture file name] = shape } for each page's picture (a magazine whose
+--- white borders were trimmed: every page its own size). Pages without a
+--- viewport: the third page's picture. nil when it can't be told.
+--- read(path) -> a file in the EPUB.
+PB.SHAPES = 2 -- (the version of what's kept as gzreader_pb_shape: 2, a page's own shape)
 function PB.pageShape(read)
     local ok_s, Sync = pcall(require, "gzreader_sync")
     if not ok_s or type(read) ~= "function" then return nil end
     local ok, spine = pcall(Sync.parseSpine, read)
     if not ok or not spine or #spine.frag < 1 then return nil end
-    -- (not the cover: the third page when there are that many)
-    local href = spine.frag[math.min(3, #spine.frag)]
-    local html = read(href) or ""
-    local view = html:match("<meta[^>]-name%s*=%s*[\"']viewport[\"'][^>]*>") or ""
-    local w, h = tonumber(view:match("width%s*=%s*([%d.]+)")), tonumber(view:match("height%s*=%s*([%d.]+)"))
-    if not (w and h and w > 0 and h > 0) then
+    local shapes, lo, hi, n = {}, nil, nil, 0
+    local third
+    for i, href in ipairs(spine.frag) do
+        local html = read(href) or ""
+        local view = html:match("<meta[^>]-name%s*=%s*[\"']viewport[\"'][^>]*>") or ""
+        local w, h = tonumber(view:match("width%s*=%s*([%d.]+)")), tonumber(view:match("height%s*=%s*([%d.]+)"))
         local src = html:match("<[%w:]*img[^>]-src%s*=%s*[\"']([^\"']+)[\"']")
-        if src then w, h = PB.imageSize(read(Sync.normalizeHref((href:match("^(.*/)") or "") .. src))) end
+        if i == math.min(3, #spine.frag) then
+            -- (not the cover: the third page when there are that many)
+            if not (w and h and w > 0 and h > 0) and src then
+                local iw, ih = PB.imageSize(read(Sync.normalizeHref((href:match("^(.*/)") or "") .. src)))
+                if iw and ih and iw > 0 and ih > 0 then third = iw / ih end
+            elseif w and h and w > 0 and h > 0 then
+                third = w / h
+            end
+        end
+        local name = src and src:match("([^/]+)$")
+        if name and w and h and w > 0 and h > 0 then
+            local a = w / h
+            if shapes[name] == nil then n = n + 1 end
+            shapes[name] = a
+            lo, hi = math.min(lo or a, a), math.max(hi or a, a)
+        end
     end
-    if w and h and w > 0 and h > 0 then return w / h end
-    return nil
+    if n > 1 and hi / lo > 1.01 then return shapes end
+    return third or lo
 end
 
 --- Which side of the room a page of this shape fills: "width" when a
 --- picture `vh` percent of the room's height would be wider than the room,
 --- else "height" (also when the shape isn't known). Pure.
+--- With a page shape per picture (PB.pageShape's table): "width" or "height"
+--- when all of them fill the same side, else { base = the side most fill,
+--- others = the names of those that fill the other one (sorted) }.
 function PB.fitBy(shape, room_w, room_h, vh)
-    if type(shape) ~= "number" or shape <= 0 or not (tonumber(room_w) and tonumber(room_h)) or room_h <= 0 then return "height" end
+    if not (tonumber(room_w) and tonumber(room_h)) or room_h <= 0 then return "height" end
+    if type(shape) == "table" then
+        local by_width, by_height = {}, {}
+        for name, a in pairs(shape) do
+            if type(a) == "number" and a > 0 then
+                local list = PB.fitBy(a, room_w, room_h, vh) == "width" and by_width or by_height
+                list[#list + 1] = name
+            end
+        end
+        if #by_width == 0 then return "height" end
+        if #by_height == 0 then return "width" end
+        local base, others = "height", by_width
+        if #by_width > #by_height then base, others = "width", by_height end
+        table.sort(others)
+        return { base = base, others = others }
+    end
+    if type(shape) ~= "number" or shape <= 0 then return "height" end
     return shape * room_h * (vh or PB.VH) / 100 > room_w and "width" or "height"
+end
+
+--- `by` as text, to compare and to log ("height", "width", or "height, 3 by width").
+function PB.byText(by)
+    if type(by) ~= "table" then return tostring(by or "height") end
+    return string.format("%s, %d by %s: %s", tostring(by.base), #(by.others or {}), by.base == "width" and "height" or "width",
+        table.concat(by.others or {}, ","))
 end
 
 --- File names of the book's pictures that are wider than w:h.
@@ -525,11 +587,13 @@ function PB.set(ui, on, opts)
         ui.doc_settings:saveSetting("gzreader_pb_layers", layers)
         -- a fixed-layout book's pages are all one shape: which side of the room they fill
         local shape = ui.doc_settings:readSetting("gzreader_pb_shape")
-        if shape == nil then
+        -- (an older GZreader kept one shape for every page: looked at again, page by page)
+        if shape == nil or (shape and ui.doc_settings:readSetting("gzreader_pb_shapes") ~= PB.SHAPES) then
             local read = PB.reader(ui.document)
             local oks, a = pcall(function() return PB.isFixedLayout(read) and PB.pageShape(read) or false end)
             shape = oks and a or false
             ui.doc_settings:saveSetting("gzreader_pb_shape", shape)
+            ui.doc_settings:saveSetting("gzreader_pb_shapes", PB.SHAPES)
         end
         local by = PB.fitBy(shape, lay.avail_w, lay.avail_h, lay.vh)
         ui.doc_settings:saveSetting("gzreader_pb_by", by)
@@ -555,7 +619,8 @@ function PB.set(ui, on, opts)
         ui.doc_settings:saveSetting("gzreader_pb_fit", { top = lay.top, bottom = lay.bottom })
         Log.info("picture book layout: screen", lay.screen, "title bar", lay.header, "footer", lay.footer,
             "margins top", lay.top, "bottom", lay.bottom, "pictures", lay.vh .. "vh", "wide ones kept as they are", #wide,
-            "room", lay.avail_w .. "x" .. lay.avail_h, "page shape", shape and string.format("%.3f", shape) or "?", "fitted by", by)
+            "room", lay.avail_w .. "x" .. lay.avail_h, "page shape", type(shape) == "number" and string.format("%.3f", shape)
+                or type(shape) == "table" and "one per page" or "?", "fitted by", PB.byText(by))
     else
         st.book_style_tweak = rest
         if not rest then st.book_style_tweak_enabled = nil end
@@ -709,8 +774,9 @@ function PB.prepareNext()
         if err == "busy" then return UIManager:scheduleIn(30, PB.safeNext) end -- (another job: later)
         table.remove(PB.queue, 1)
         if type(res) == "table" then
+            local shape = (type(res.shape) == "table" or type(res.shape) == "number") and res.shape or false
             local ok, e = pcall(PB.prefit, file, res.yes == true, type(res.wide) == "table" and res.wide or {},
-                type(res.layers) == "table" and res.layers or {}, tonumber(res.shape) or false)
+                type(res.layers) == "table" and res.layers or {}, shape)
             if not ok then Log.warn("picture book: couldn't prepare", tostring(e)) end
         else
             Log.info("picture book: not checked before opening:", tostring(err))
@@ -751,7 +817,10 @@ function PB.prefit(file, yes, wide, layers, shape)
             ds:saveSetting("copt_sync_t_b_page_margins", 0)
             ds:saveSetting("copt_smooth_scaling", 1)
             local by = PB.fitBy(shape, lay.avail_w, lay.avail_h, vh)
-            if shape ~= nil then ds:saveSetting("gzreader_pb_shape", shape) end
+            if shape ~= nil then
+                ds:saveSetting("gzreader_pb_shape", shape)
+                ds:saveSetting("gzreader_pb_shapes", PB.SHAPES)
+            end
             ds:saveSetting("gzreader_pb_by", by)
             ds:saveSetting("book_style_tweak", PB.css(vh, wide, layers, by))
             ds:saveSetting("book_style_tweak_enabled", true)
@@ -901,16 +970,16 @@ function PB.checkFit(ui)
     if not (ui and ui.document and not ui.tearing_down) then return false end
     local ds, st = ui.doc_settings, ui.styletweak
     local shape = ds and ds:readSetting("gzreader_pb_shape")
-    if type(shape) ~= "number" or not st or not PB.isOn(ui) then return false end
+    if (type(shape) ~= "number" and type(shape) ~= "table") or not st or not PB.isOn(ui) then return false end
     local lay = PB.layout(ui)
     local by = PB.fitBy(shape, lay.avail_w, lay.avail_h, lay.vh)
-    if by == (ds:readSetting("gzreader_pb_by") or "height") then return false end
+    if PB.byText(by) == PB.byText(ds:readSetting("gzreader_pb_by")) then return false end
     local wide, layers = ds:readSetting("gzreader_pb_wide"), ds:readSetting("gzreader_pb_layers")
     local rest = stripOurs(st.book_style_tweak)
     st.book_style_tweak = (rest and (rest .. "\n") or "")
         .. PB.css(lay.vh, type(wide) == "table" and wide or {}, type(layers) == "table" and layers or {}, by)
     ds:saveSetting("gzreader_pb_by", by)
-    Log.info("picture book: pages now fitted by", by, "(room", lay.avail_w .. "x" .. lay.avail_h .. ")")
+    Log.info("picture book: pages now fitted by", PB.byText(by), "(room", lay.avail_w .. "x" .. lay.avail_h .. ")")
     if type(st.updateCssText) == "function" then pcall(st.updateCssText, st, true) end
     return true
 end
