@@ -294,8 +294,11 @@ function HB.things(plugin, ctx)
     -- music: what plays, with previous, play / pause and next; nothing playing: the way to its library
     local Touch = try(require, "gzreader_touch")
     local M = try(require, "gzreader_music")
-    if M and Touch and try(Touch.player) and (M.current or (type(plugin.store.plex) == "table" and plugin.store.plex.token)) then
-        local p = M.current
+    -- (a podcast's episode in the player is the Podcasts card's)
+    local music_now = M and M.current
+    if music_now and type(music_now.c) == "table" and music_now.c.kind == "podcast" then music_now = nil end
+    if M and Touch and try(Touch.player) and (music_now or (type(plugin.store.plex) == "table" and plugin.store.plex.token)) then
+        local p = music_now
         local track = p and try(function() return p:track() end) or nil
         local function player() require("gzreader_musictab").open(plugin) end
         local function act(fn) return function() if M.current then pcall(fn, M.current) end; HB.again() end end
@@ -303,6 +306,35 @@ function HB.things(plugin, ctx)
             by = track and (track.artist or (p.c and (p.c.artist or p.c.title))) or nil, playing = p and p.playing == true or false,
             actions = p and { prev = act(function(pl) pl:step(-1) end), toggle = act(function(pl) pl:toggle() end), next = act(function(pl) pl:step(1) end) } or nil,
             open = player })
+    end
+
+    -- podcasts (PinePods): the episode playing or to go on with, with back 15 s, play / pause and on 30 s
+    local Pod = try(require, "gzreader_podcasts")
+    if Pod and M and try(Pod.available) and try(function() return Pod.client(plugin):isConnected() end) then
+        local now = try(Pod.now, plugin)
+        local ep = now and now.ep or nil
+        local function open_tab() Pod.show(plugin) end
+        local function skip(by)
+            return function()
+                local pl = Pod.current()
+                if pl then pcall(pl.seekTo, pl, math.max(0, (pl:position() or 0) + by * 1000)) end
+                HB.again()
+            end
+        end
+        add({ id = "podcasts", label = _("Podcasts"), title = ep and ep.title or nil, by = ep and ep.show or nil,
+            playing = now and now.playing or false, started = now and (now.now or now.s > 0) or false,
+            share = ep and ep.length and now.s > 0 and math.min(1, now.s / ep.length) or nil,
+            left = ep and try(Pod.leftText, ep, now.s) or nil,
+            actions = ep and {
+                prev = now.now and skip(-Pod.BACK) or nil,
+                toggle = function()
+                    local pl = Pod.current()
+                    if pl then pcall(pl.toggle, pl) else Pod.play(plugin, ep) end
+                    HB.again()
+                end,
+                next = now.now and skip(Pod.AHEAD) or nil,
+            } or nil,
+            open = open_tab })
     end
 
     -- your reading, as the book server keeps it (the reading stats page's numbers): streak, this week, the year's goal
@@ -499,6 +531,7 @@ HB.PARTS = {
     { id = "paper", label = _("Daily paper") },
     { id = "notes", label = _("Notes") },
     { id = "music", label = _("Music") },
+    { id = "podcasts", label = _("Podcasts") },
     { id = "house", label = _("House") },
     { id = "recipes", label = _("Recipes") },
     { id = "games", label = _("Game board") },
@@ -605,7 +638,7 @@ end
 
 --- The small tiles (a name and a figure) and the wide cards, in the order they lie.
 HB.SMALL = { "streak", "week", "goal", "house", "recipes", "games" }
-HB.WIDE = { "books", "music", "calendar", "paper", "notes", "discover" }
+HB.WIDE = { "books", "music", "podcasts", "calendar", "paper", "notes", "discover" }
 HB.TOP_TILES = 4 -- small tiles beside the book (two by two); more lie in a row at the board's foot
 
 --- Where the cards go on a w x h board (pure). `ids`: the cards there are (HB.things' ids,
@@ -1073,9 +1106,12 @@ function Page:paintMusic(bb, x, y, w, h, t)
     t.hits = nil
     card(bb, x, y, w, h)
     local p = pad()
-    local ty = y + heading(bb, x, y, w, t.label, t.title and (t.playing and _("Playing") or _("Paused")) or nil)
+    -- (a podcast's card: how much of the episode is left instead, and "Nothing new" with none to offer)
+    local state = t.title and (t.playing and _("Playing") or _("Paused")) or nil
+    if t.id == "podcasts" and t.title then state = t.playing and _("Playing") or (t.left or (t.started and _("Paused") or nil)) end
+    local ty = y + heading(bb, x, y, w, t.label, state)
     if not t.title then
-        words(bb, _("Nothing playing"), face(13), x + p, ty, w - 2 * p, { color = SOFT })
+        words(bb, t.id == "podcasts" and _("Nothing new") or _("Nothing playing"), face(13), x + p, ty, w - 2 * p, { color = SOFT })
         return
     end
     -- its keys along the card's foot: previous, play / pause (the black one), next; a card too short
@@ -1086,6 +1122,10 @@ function Page:paintMusic(bb, x, y, w, h, t)
     local tw = w - 2 * p - (beside and S(46) or 0)
     local th = words(bb, t.title, face(14), x + p, ty, tw, { bold = true })
     if t.by then words(bb, t.by, face(12), x + p, ty + th, tw, { color = SOFT }) end
+    -- (how far into the episode, when there's room over the keys)
+    if t.share and not beside and y + h - p - 2 * r - S(14) > ty + th + (t.by and S(18) or 0) + S(4) then
+        bar(bb, x + p, y + h - p - 2 * r - S(14), w - 2 * p, t.share)
+    end
     if not t.actions then return end
     local function tri(cx, cy, dir, size, color) -- (a triangle pointing right (1) or left (-1), a line at a time)
         for i = -size, size do
@@ -1119,17 +1159,17 @@ function Page:paintMusic(bb, x, y, w, h, t)
         local cx = mid + (i - 2) * step
         if key == "toggle" then
             toggle(cx, cy, r)
-        else
+        elseif t.actions[key] then
             bb:paintCircle(cx, cy, r, EDGE, line_w())
             local dir = key == "next" and 1 or -1
             tri(cx - dir * 2, cy, dir, g, BLACK)
             bb:paintRect(cx + dir * (math.floor(g / 2) + 1) - 1, cy - g, math.max(2, S(2)), 2 * g, BLACK)
         end
-        hit(t, cx - math.floor(step / 2), cy - r - S(6), step, 2 * r + S(12), t.actions[key])
+        if t.actions[key] then hit(t, cx - math.floor(step / 2), cy - r - S(6), step, 2 * r + S(12), t.actions[key]) end
     end
 end
 
-Page.PAINT = { music = "paintMusic", book = "paintBook", calendar = "paintCalendar", paper = "paintPaper", notes = "paintNotes", house = "paintHouse",
+Page.PAINT = { music = "paintMusic", podcasts = "paintMusic", book = "paintBook", calendar = "paintCalendar", paper = "paintPaper", notes = "paintNotes", house = "paintHouse",
     recipes = "paintRecipes", games = "paintGames", discover = "paintDiscover", streak = "paintStreak", week = "paintWeek",
     goal = "paintGoal", books = "paintBooks" }
 
@@ -1262,7 +1302,7 @@ function HB.build(ctx)
     local okm, Mus = pcall(require, "gzreader_music")
     if okm and type(Mus) == "table" and type(Mus.listeners) == "table" then
         local has_music = false
-        for _i, t in ipairs(things) do if t.id == "music" then has_music = true end end
+        for _i, t in ipairs(things) do if t.id == "music" or t.id == "podcasts" then has_music = true end end
         Mus.listeners["home board"] = has_music and function() HB.again() end or nil
     end
     if Device:isTouchDevice() then

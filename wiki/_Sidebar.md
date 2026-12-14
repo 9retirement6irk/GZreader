@@ -43,6 +43,7 @@
 - [House (Home Assistant)](House)
 - [Scents (in the House tab)](Scents)
 - [Recipes (Mealie)](Recipes)
+- [Podcasts (PinePods)](Podcasts)
 - [Daily paper](Daily-Paper)
 - [Game board](Game-Board)
 

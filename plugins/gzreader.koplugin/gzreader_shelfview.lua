@@ -951,8 +951,46 @@ function View.install()
     -- bookshelf puts them on the right); outermost, after ZenOS's sorting
     local switch = FileChooser.switchItemTable
     FileChooser.switchItemTable = function(fc, title, items, ...)
-        if type(items) == "table" and fc.name == "filemanager" then pcall(View.specialsFirst, items) end
+        if type(items) == "table" and fc.name == "filemanager" then
+            pcall(View.specialsFirst, items)
+            pcall(View.hookPlayers, fc)
+        end
         return switch(fc, title, items, ...)
+    end
+    -- the walkman and the CD player open their players (in every view: they were folders of
+    -- stand-in books); a hold on one does nothing (it isn't a folder to rename or delete)
+    local select = FileChooser.onMenuSelect
+    FileChooser.onMenuSelect = function(fc, item, ...)
+        local name = fc.name == "filemanager" and View.specialOf(item)
+        if name and View.plugin and Order.open(View.plugin, name) then return true end
+        return select(fc, item, ...)
+    end
+    local hold = FileChooser.onMenuHold
+    FileChooser.onMenuHold = function(fc, item, ...)
+        if fc.name == "filemanager" and View.specialOf(item) then return true end
+        if hold then return hold(fc, item, ...) end
+        return true
+    end
+    View.hookPlayers = function(fc)
+        -- (the file browser's own list has its own onMenuSelect / onMenuHold, set on it by ZenOS's
+        -- tab bar and the file manager: those are asked first, so the players are caught there too)
+        local mine = rawget(fc, "_gz_players") or {}
+        rawset(fc, "_gz_players", mine)
+        for _i, key in ipairs({ "onMenuSelect", "onMenuHold" }) do
+            local own = rawget(fc, key)
+            -- (set again by its owner since: wrapped again)
+            if own and own ~= mine[key] then
+                mine[key] = function(self, item, ...)
+                    local name = View.specialOf(item)
+                    if name and View.plugin then
+                        if key == "onMenuHold" then return true end
+                        if Order.open(View.plugin, name) then return true end
+                    end
+                    return own(self, item, ...)
+                end
+                rawset(fc, key, mine[key])
+            end
+        end
     end
     -- already showing tiles: show the shelves instead
     local okf, FM = pcall(require, "apps/filemanager/filemanager")

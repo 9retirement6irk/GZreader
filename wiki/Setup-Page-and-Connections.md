@@ -17,6 +17,7 @@ The page has a tab for each thing:
 - **Calendar**: calendar links and a CalDAV account. → [Calendar](Calendar)
 - **House**: your Home Assistant address and a token. → [House](House)
 - **Recipes**: your Mealie address and a token, or single sign-on. → [Recipes](Recipes)
+- **Podcasts**: your PinePods address and an API key (on Kindles that can play sound). → [Podcasts](Podcasts)
 - **Music**: Sign in with Plex. → [Music](Music)
 - **Immich**: your photos for the sleep screen (below).
 - **AI**: your AI key (below).

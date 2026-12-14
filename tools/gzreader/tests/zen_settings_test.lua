@@ -172,6 +172,15 @@ do
     check(con:find("|Photos|House|Recipes|Daily paper|Device hub|$") ~= nil, "Accounts and services: House (Home Assistant), Recipes (Mealie), the daily paper, then the device hub, last " .. con)
     check(not con:find("Copy to or from another GZreader", 1, true) and not con:find("Sync through a computer", 1, true),
         "Accounts and services: no Copy or Sync through a computer (General → Transfer) " .. con)
+    -- Podcasts (PinePods): where sound can be played (Bluetooth too), with Wi-Fi
+    local touch_was = package.loaded["gzreader_touch"]
+    package.loaded["gzreader_touch"] = { audio = function() return false end, player = function() return true end }
+    local pods = accounts()
+    check(pods:find("|Recipes|Podcasts|Daily paper|Device hub|$") ~= nil and not con:find("Podcasts", 1, true),
+        "Accounts and services: Podcasts (PinePods) after Recipes on a Kindle that plays sound, not on one that doesn't " .. pods)
+    view.no_wifi = true
+    check(not accounts():find("Podcasts", 1, true), "Accounts and services: no Podcasts on a Kindle without Wi-Fi")
+    package.loaded["gzreader_touch"] = touch_was
     view.no_wifi = true
     con = accounts()
     check(con ~= "" and not con:find("House", 1, true) and not con:find("Recipes", 1, true), "Accounts and services: no House or Recipes on a Kindle without Wi-Fi " .. con)

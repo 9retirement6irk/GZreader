@@ -715,8 +715,8 @@ print("Setup on this device: the services to tick, and the list after the guide"
     local Setup = require("gzreader_setupdevice")
     local ids = {}
     for _i, s in ipairs(Setup.SERVICES) do ids[#ids + 1] = s.id end
-    check(table.concat(ids, ",") == "grimmory,bookorbit,plex,memos,house,immich,mealie,calendar,hub",
-        "the services, in the order asked: Grimmory, BookOrbit, Plex, Memos, Home Assistant, Immich, Mealie, Calendar, the device hub")
+    check(table.concat(ids, ",") == "grimmory,bookorbit,plex,memos,house,immich,mealie,pinepods,calendar,hub",
+        "the services, in the order asked: Grimmory, BookOrbit, Plex, Memos, Home Assistant, Immich, Mealie, PinePods, Calendar, the device hub")
     local sel = Setup.exclusive({ grimmory = true, bookorbit = true, plex = true }, "bookorbit")
     check(sel.bookorbit and sel.grimmory == nil and sel.plex, "one book server: ticking BookOrbit unticks Grimmory, nothing else")
     sel = Setup.exclusive({ grimmory = true, bookorbit = true }, "grimmory")
@@ -3020,6 +3020,490 @@ print("Catalog: not signed in to Grimmory (it opens all the same)")
     check(bsrc:find("by.search or by.ab_search or by.mu_search", 1, true),
         "the Bookshelf view's slip is each page's own search line (the Audiobooks and Music slips did nothing)")
     require("gzreader_touch").audio = saved_audio
+end)()
+
+print("Podcasts (PinePods): the sign-in, the lists, an episode's audio, your place, playing, the tab, the widget board's card")
+;(function()
+    local PP = require("gzreader_pinepods")
+    local Pod = require("gzreader_podcasts")
+    local Mus = require("gzreader_music")
+    local Api = require("gzreader_api")
+    local NetM = require("gzreader_net")
+    local Engine = require("gzreader_audioengine")
+    local TouchM = require("gzreader_touch")
+    local T0 = { raw = Api.rawRequest, sync = AsyncMod.sync, usb = NetM.usb, run = NetM.run, connected = NetM.connected, player = TouchM.player,
+        chosen = Engine.chosen, play = Engine.play, running = Engine.running, stop = Engine.stop, position = Engine.position, played = Engine.played,
+        cache = Pod.cacheDir, current = Mus.current, multi = package.loaded["ui/widget/multiinputdialog"] }
+    AsyncMod.sync = true
+    NetM.usb = nil
+    NetM.run = function(fn) fn() end
+    TouchM.player = function() return true end
+    Pod.cacheDir = function() return WORK .. "/podcache" end
+    os.execute("rm -rf '" .. WORK .. "/podcache' '" .. WORK .. "/podlib' && mkdir -p '" .. WORK .. "/podcache' '" .. WORK .. "/podlib'")
+    -- what PinePods says, made plain
+    local now = os.time({ year = 2026, month = 6, day = 1, hour = 12 })
+    check(PP.dateText("2026-05-01T08:30:00", now) == "1 May" and PP.dateText("2024-12-24 00:00:00", now) == "24 Dec 2024" and PP.dateText("soon", now) == nil
+        and PP.lengthText(45 * 60) == "45 min" and PP.lengthText(3900) == "1 h 05" and PP.lengthText(20) == "under a minute" and PP.lengthText(0) == nil,
+        "a date and a length as the lists show them")
+    check(PP.plain("<p>Hello &amp; <b>welcome</b></p>\n<p>to&nbsp;it</p>") == "Hello & welcome to it" and #PP.plain(string.rep("word ", 200), 50) <= 54
+        and PP.plain(string.rep("word ", 200), 50):sub(-3) == "…", "a description without its HTML, cut at a word")
+    local cap = PP.episode({ Episodeid = 7, Episodetitle = "Seven", podcastname = "Show", Episodepubdate = "2026-05-01T00:00:00", Episodedescription = "<i>About</i>",
+        Episodeartwork = "https://img.example.com/a.jpg", Episodeurl = "https://cdn.example.com/s/7.mp3?token=abc", Episodeduration = 1800, Listenduration = 600,
+        Completed = false, queued = true, downloaded = false, is_youtube = false, is_video = false })
+    local low = PP.episode({ episodeid = 8, episodetitle = "Eight", podcastname = "Show", podcastid = 3, episodeduration = 0, completed = true, is_video = true })
+    check(cap and cap.id == 7 and cap.title == "Seven" and cap.show == "Show" and cap.length == 1800 and cap.heard == 600 and cap.done == false and cap.queued == true
+        and cap.about == "About" and cap.url:find("7.mp3", 1, true) and low.id == 8 and low.show_id == 3 and low.length == nil and low.done == true and low.video == true
+        and low.about == "" and PP.episode({ episodeid = 0 }) == nil and PP.episode("x") == nil,
+        "an episode from a show's list (its fields spelt with a capital) and from the other lists; episode 0 isn't one")
+    check(PP.kindOf("ID3\4\0\0\0\0\0\0") == "mp3" and PP.kindOf("\255\251\144\0") == "mp3" and PP.kindOf("\255\241\80\128") == "aac"
+        and PP.kindOf("\0\0\0\32ftypM4A ") == "m4a" and PP.kindOf("OggS\0") == nil and PP.kindOf("<html>") == nil,
+        "what a file is by how it starts: MP3, AAC, AAC in MP4; a web page or Ogg isn't playable")
+    local e1, s1 = PP.extOf("https://cdn.example.com/a/ep.M4A?x=1")
+    local e2, s2 = PP.extOf("https://cdn.example.com/play/123")
+    check(e1 == "m4a" and s1 == true and e2 == "mp3" and s2 == false and PP.extOf("https://cdn.example.com/e.mp3#t") == "mp3", "the extension an address ends in")
+    local c0 = PP:new({ server = "https://pods.example.com", key = "key 1+", user_id = 4 })
+    local a1, shown1 = c0:audio(cap)
+    local a2, shown2 = c0:audio({ id = 9, url = "local://shows/x/9.mp3" })
+    check(a1 == cap.url and shown1 == "https://cdn.example.com/s/7.mp3" and a2 == "https://pods.example.com/api/data/stream/9?api_key=key%201%2B&user_id=4"
+        and shown2 == "https://pods.example.com/api/data/stream/9" and c0:audio({ id = 1, url = "ftp://x" }) == nil and c0:audio({ id = 1 }) == nil,
+        "an episode's audio: the feed's address, or PinePods' own for one it keeps; the log's copy has no query and no key")
+    -- requests
+    local calls, answer = {}, nil
+    Api.rawRequest = function(method, url, opts)
+        calls[#calls + 1] = { method = method, url = url, opts = opts or {} }
+        return answer(method, url, opts or {})
+    end
+    local function route(method, url, opts)
+        if url:match("/api/pinepods_check$") then return 200, { status_code = 200, pinepods_instance = true } end
+        if (opts.headers or {})["Api-Key"] ~= "good-key" then return 401, { error = "Invalid API key" } end
+        if url:match("/api/data/get_user$") then return 200, { status = "success", retrieved_id = 4 } end
+        if url:match("/api/data/return_pods/4$") then
+            return 200, { pods = { { podcastid = 2, podcastname = "zebra talk", episodecount = 10, unplayed_count = 3, is_video = false, feedurl = "x" },
+                { podcastid = 1, podcastname = "Apple hour", author = "A. Host", episodecount = 5, unplayed_count = 0, is_video = false, feedurl = "y" } } }
+        end
+        if url:match("/api/data/home_overview%?user_id=4$") then
+            return 200, { in_progress_episodes = { { episodeid = 11, episodetitle = "Half heard", podcastname = "Apple hour", podcastid = 1, episodeduration = 1200,
+                    listenduration = 300, episodeurl = "https://cdn.example.com/11.mp3", completed = false } },
+                recent_episodes = { { episodeid = 12, episodetitle = "Brand new", podcastname = "zebra talk", podcastid = 2, episodeduration = 600,
+                    episodeurl = "https://cdn.example.com/12.mp3", completed = false },
+                    { episodeid = 13, episodetitle = "A film", podcastname = "zebra talk", podcastid = 2, is_video = true, completed = false } },
+                queue_preview = { { episodeid = 14, episodetitle = "Queued first", podcastname = "zebra talk" } }, queue_count = 2 }
+        end
+        if url:match("/api/data/get_queued_episodes%?user_id=4$") then
+            return 200, { data = { { episodeid = 15, episodetitle = "Second", podcastname = "zebra talk", queueposition = 2, episodeduration = 60 },
+                { episodeid = 14, episodetitle = "Queued first", podcastname = "zebra talk", queueposition = 1, episodeduration = 60 } } }
+        end
+        if url:match("/api/data/podcast_episodes%?") then
+            local off = tonumber(url:match("offset=(%d+)"))
+            local eps = {}
+            for i = off + 1, math.min(off + 30, 40) do
+                eps[#eps + 1] = { Episodeid = 100 + i, Episodetitle = "Episode " .. i, podcastname = "Apple hour", Episodeduration = 900, Completed = false }
+            end
+            return 200, { episodes = eps, total = 40 }
+        end
+        if method == "POST" then return 200, { detail = "ok" } end
+        return 404, nil
+    end
+    answer = route
+    local c = PP:new({ server = "https://pods.example.com", key = "good-key", user_id = 4 })
+    local shows = c:shows()
+    check(shows and #shows == 2 and shows[1].name == "Apple hour" and shows[1].by == "A. Host" and shows[2].unheard == 3
+        and calls[#calls].opts.headers["Api-Key"] == "good-key" and calls[#calls].url == "https://pods.example.com/api/data/return_pods/4",
+        "your shows, by name, asked for with the key in the Api-Key header")
+    local page = c:showEpisodes(shows[1], 30)
+    check(page and #page.items == 10 and page.total == 40 and page.items[1].id == 131 and page.items[1].show_id == 1
+        and calls[#calls].url:find("user_id=4&podcast_id=1&limit=30&offset=30&sort_by=date&sort_order=desc", 1, true)
+        and calls[#calls].opts.log_url == "https://pods.example.com/api/data/podcast_episodes", "a show's episodes, a page at a time (the log's copy without what was asked)")
+    local all = c:everything()
+    check(all and #all.shows == 2 and #all.continue == 1 and all.continue[1].heard == 300 and #all.latest == 2 and all.latest[2].video == true
+        and #all.queue == 2 and all.queue[1].id == 14 and all.queue[2].id == 15, "everything for the first page: shows, in progress, latest, and the whole queue in its order")
+    calls = {}
+    check(c:heard(11, 312.7, 1200) and calls[1].url:match("/api/data/record_listen_duration$") and calls[1].opts.body.listen_duration == 312
+        and calls[1].opts.body.episode_id == 11 and calls[1].opts.body.user_id == 4 and calls[1].opts.body.is_youtube == false and calls[1].opts.body.episode_duration == 1200
+        and c:finished(11) and calls[2].url:match("/api/data/mark_episode_completed$") and calls[2].opts.body.episode_id == 11
+        and c:started(11, 300) and calls[3].url:match("/api/data/record_podcast_history$") and calls[3].opts.body.episode_pos == 300,
+        "your place, an episode played and an episode started, told to PinePods in seconds")
+    local bad = PP:new({ server = "https://pods.example.com", key = "old", user_id = 4 })
+    local none, why = bad:shows()
+    answer = function() return nil end
+    local none2, why2 = c:shows()
+    check(none == nil and why == "unauthorized" and none2 == nil and why2 == "unreachable" and PP:new({}):isConnected() == false
+        and select(2, PP:new({}):ask("GET", "/x")) == "not_connected" and PP.why("unauthorized"):find("API key", 1, true) and PP.why("http_502"):find("502", 1, true),
+        "a key PinePods refuses, a server that can't be reached, not connected: said in words")
+    -- an episode's audio fetched: by what the file is, not what the address says
+    local function body(data, code)
+        return function(_m, _u, opts)
+            if opts.sink then opts.sink(data); opts.sink(nil) end
+            return code or 200, nil
+        end
+    end
+    answer = body("ID3\4\0\0\0\0\0\0mp3 data")
+    local path, kind = c:fetchAudio({ id = 21, url = "https://cdn.example.com/play/21?k=secret" }, WORK .. "/podlib/a21")
+    answer = body("\0\0\0\32ftypM4A \0\0")
+    local path2, kind2 = c:fetchAudio({ id = 22, url = "https://cdn.example.com/22.mp3" }, WORK .. "/podlib/a22")
+    answer = body("<html>Sign in</html>")
+    local path3, kind3 = c:fetchAudio({ id = 23, url = "https://cdn.example.com/play/23" }, WORK .. "/podlib/a23")
+    answer = body("", 404)
+    local path4, kind4 = c:fetchAudio({ id = 24, url = "https://cdn.example.com/24.mp3" }, WORK .. "/podlib/a24")
+    check(path == WORK .. "/podlib/a21.mp3" and kind == "mp3" and lfs.attributes(path, "size") == 18 and calls[#calls - 3].opts.log_url == "https://cdn.example.com/play/21"
+        and path2 == WORK .. "/podlib/a22.m4a" and kind2 == "m4a" and path3 == nil and kind3 == "not_playable" and path4 == nil and kind4 == "http_404"
+        and lfs.attributes(WORK .. "/podlib/a23.mp3.part", "mode") == nil and lfs.attributes(WORK .. "/podlib/a24.mp3.part", "mode") == nil,
+        "an episode's audio fetched: named for what it is (MP3, AAC in MP4), a web page refused, nothing half-written left")
+    -- connecting
+    local saved = 0
+    local P = { store = {}, save = function() saved = saved + 1 end, libraryDir = function() return WORK .. "/podlib" end }
+    answer = route
+    local ok1, err1 = PP.connect(P, "https://pods.example.com/home", " good-key ")
+    check(ok1 == true and err1 == nil and P.store.pinepods.server == "https://pods.example.com" and P.store.pinepods.key == "good-key"
+        and P.store.pinepods.user_id == 4 and saved == 1 and Pod.client(P):isConnected(), "connecting keeps the address, the key and whose it is")
+    P.store.podcasts = { pos = { ["11"] = { s = 5, at = 1 } } }
+    PP.connect(P, "https://pods.example.com", "good-key")
+    local kept_places = P.store.podcasts ~= nil
+    local ok2, err2 = PP.connect(P, "https://pods.example.com", "wrong")
+    answer = function(_m, url) if url:match("pinepods_check") then return 200, { hello = "world" } end return 200, {} end
+    local ok3, err3 = PP.connect(P, "https://other.example.com", "good-key")
+    local ok4, err4 = PP.connect(P, "https://pods.example.com", "  ")
+    check(kept_places and ok2 == false and err2:find("API key", 1, true) and ok3 == false and err3:find("doesn't look like PinePods", 1, true)
+        and ok4 == false and err4:find("API key", 1, true) and PP.connect(P, "ftp://x", "k") == false and P.store.pinepods.key == "good-key",
+        "the same server again keeps your places; a wrong key, another program at the address, no key: said, nothing changed")
+    local Secrets = require("gzreader_secrets")
+    local has_path = false
+    for _i, pth in ipairs(Secrets.PATHS) do if pth[1] == "pinepods" and pth[2] == "key" then has_path = true end end
+    local ppsrc = io.open(PLUGIN .. "/gzreader_pinepods.lua"):read("*a")
+    local podsrc = io.open(PLUGIN .. "/gzreader_podcasts.lua"):read("*a")
+    check(has_path and not ppsrc:find("Log%.[a-z]+%([^\n]*key") and not podsrc:find("Log%.[a-z]+%([^\n]*key") and not podsrc:find("Log%.[a-z]+%([^\n]*%.url"),
+        "the API key is one of the secrets and is never logged, nor an episode's address")
+    -- your place
+    answer = route
+    P.store.podcasts = nil
+    local half = { id = 11, title = "Half heard", show = "Apple hour", length = 1200, heard = 300, url = "https://cdn.example.com/11.mp3" }
+    check(Pod.place(P, half) == 300 and Pod.place(P, { id = 30, length = 600, heard = 590 }) == 0 and Pod.place(P, { id = 31, done = true, heard = 100 }) == 0
+        and Pod.isDone(P, half) == false and Pod.leftText(half, 300) == "15 min left" and Pod.leftText(half, 0) == "20 min" and Pod.leftText({}, 5) == nil
+        and Pod.leftText(half, 1190) == "under a minute left",
+        "where an episode starts: where PinePods says you are (from the start when that's its end or it's played), and how much is left")
+    Pod.keepPlace(P, 11, 420.9, 1200)
+    check(Pod.place(P, half) == 420 and P.store.podcasts.pos["11"].sent == nil and Pod.reachedEnd(half, 1150) and not Pod.reachedEnd(half, 420)
+        and Pod.reachedEnd({}, 61) and not Pod.reachedEnd({}, 0), "the Kindle's own place wins; the end is the last minute")
+    -- told to PinePods only with Wi-Fi on already, unless asked
+    calls = {}
+    NetM.connected = function() return false end
+    local f1 = Pod.flush(P)
+    local n1 = #calls
+    NetM.connected = function() return true end
+    local f2 = Pod.flush(P)
+    check(f1 == false and n1 == 0 and f2 == true and #calls == 1 and calls[1].opts.body.listen_duration == 420 and P.store.podcasts.pos["11"].sent == true
+        and Pod.flush(P) == false, "your place is told to PinePods when Wi-Fi is on already, once")
+    local old_places = Pod.PLACES
+    Pod.PLACES = 3
+    for i = 1, 5 do
+        Pod.keepPlace(P, 500 + i, 10, 100)
+        P.store.podcasts.pos[tostring(500 + i)].at = i
+        P.store.podcasts.pos[tostring(500 + i)].sent = i ~= 1 -- (the oldest hasn't been told yet)
+    end
+    Pod.keepPlace(P, 600, 10, 100)
+    local left_n = 0
+    for _k in pairs(P.store.podcasts.pos) do left_n = left_n + 1 end
+    check(P.store.podcasts.pos["501"] ~= nil and P.store.podcasts.pos["502"] == nil and P.store.podcasts.pos["600"] ~= nil and left_n <= 5,
+        "old places go, never one PinePods hasn't been told")
+    Pod.PLACES = old_places
+    P.store.podcasts = nil
+    -- playing: an episode on the Kindle, through the music player
+    local pos_ms, started_at, stopped = 0, nil, 0
+    Engine.chosen = function() return { id = "test" } end
+    Engine.play = function(_p, src) started_at = src.offset_ms; pos_ms = src.offset_ms or 0; return true, src.offset_ms end
+    Engine.running = function() return true end
+    Engine.stop = function() stopped = stopped + 1 end
+    Engine.position = function() return pos_ms end
+    Engine.played = function() return 60000 end
+    local function onKindle(ep)
+        local dir = Pod.dirFor(P, ep.id)
+        os.execute("mkdir -p '" .. dir .. "'")
+        local f = io.open(dir .. "/01.mp3", "wb"); f:write("ID3 audio"); f:close()
+        Mus.save({ dir = dir, kind = "podcast", key = tostring(ep.id), title = ep.title, artist = ep.show,
+            tracks = { { key = tostring(ep.id), title = ep.title, artist = ep.show, duration = ep.length * 1000, file = "01.mp3", base = "01" } } })
+        local ef = io.open(dir .. "/episode.json", "wb"); ef:write(require("gzreader_json").encode(ep)); ef:close()
+    end
+    check(Pod.kept(P, 11) == nil and #Pod.downloaded(P) == 0, "nothing on the Kindle yet")
+    onKindle(half)
+    check(Pod.kept(P, 11) ~= nil and #Pod.downloaded(P) == 1 and Pod.downloaded(P)[1].title == "Half heard", "an episode on the Kindle is listed with what it is")
+    calls = {}
+    local pl = Pod.play(P, half)
+    local cur_p, cur_ep = Pod.current()
+    check(pl and pl.playing and started_at == 300000 and cur_p == pl and cur_ep.id == 11 and pl["repeat"] == "off" and Mus.current == pl
+        and calls[1] and calls[1].url:match("record_podcast_history$") and calls[1].opts.body.episode_pos == 300,
+        "Play: from where PinePods says you are, in the music player (never on repeat); PinePods' history told")
+    pos_ms = 360000
+    pl:tick()
+    check(P.store.podcasts.pos["11"].s == 360, "while it plays the place is kept")
+    pos_ms = 400000
+    calls = {}
+    pl:pause()
+    check(P.store.podcasts.pos["11"].s == 400 and #calls == 1 and calls[1].opts.body.listen_duration == 400 and P.store.podcasts.pos["11"].sent == true,
+        "Pause: the place written down and told to PinePods (Wi-Fi was on)")
+    local now_card = Pod.now(P)
+    check(now_card and now_card.now and now_card.ep.id == 11 and now_card.paused and not now_card.playing, "the card's episode: the one in the player")
+    -- a player that gives up before the end hasn't finished the episode
+    pl:finish()
+    check(P.store.podcasts.pos["11"].done == nil and Pod.kept(P, 11) ~= nil and Mus.current == nil, "stopped short of its end: not played, still on the Kindle")
+    local again = Pod.now(P)
+    check(again and not again.now and again.ep.id == 11 and again.s == 400, "nothing in the player: the card offers the episode last listened to, where it was left")
+    -- heard to its end: played, told, and off the Kindle
+    pl = Pod.play(P, half)
+    check(started_at == 400000, "Play again: from where the Kindle left it")
+    pos_ms = 1195000
+    pl:tick()
+    calls = {}
+    pl:finish()
+    check(P.store.podcasts.pos["11"].done == true and Pod.isDone(P, half) and Pod.kept(P, 11) == nil and #calls == 1
+        and calls[1].url:match("mark_episode_completed$") and Pod.place(P, half) == 0,
+        "heard to its end: marked as played at PinePods and deleted from the Kindle")
+    P.store.pinepods.keep = true
+    local two = { id = 12, title = "Brand new", show = "zebra talk", length = 600, url = "https://cdn.example.com/12.mp3" }
+    onKindle(two)
+    pl = Pod.play(P, two, true)
+    pos_ms = 599000
+    pl:tick()
+    pl:finish()
+    check(started_at == 0 and Pod.isDone(P, two) and Pod.kept(P, 12) ~= nil, "Keep played episodes: it stays on the Kindle")
+    check(Pod.delete(P, 12) == true and Pod.kept(P, 12) == nil and Pod.delete(P, 12) == false, "Delete from this Kindle")
+    P.store.pinepods.keep = nil
+    -- not on the Kindle: fetched first (the music player's download, with PinePods' fetch), started when it's here
+    local dl
+    local real_download = Mus.download
+    Mus.download = function(_plugin, col, opts)
+        dl = { col = col, opts = opts }
+        os.execute("mkdir -p '" .. opts.dir .. "'")
+        Mus.save({ dir = opts.dir, kind = col.kind, key = col.key, title = col.title, artist = col.artist, tracks = { { key = col.key, title = col.title, base = "01" } } })
+        Mus.downloads[opts.dir] = { dir = opts.dir, listeners = {} }
+        return Mus.downloads[opts.dir]
+    end
+    local three = { id = 16, title = "To fetch", show = "zebra talk", length = 900, url = "https://cdn.example.com/16.m4a", art = "https://img.example.com/16.jpg" }
+    answer = body("jpeg bytes")
+    pl = Pod.play(P, three)
+    local wait_p = Pod.current()
+    check(dl and dl.col.kind == "podcast" and dl.col.key == "16" and dl.col.tracks[1].duration == 900000 and dl.opts.dir == Pod.dirFor(P, 16)
+        and type(dl.opts.fetch) == "function" and dl.opts.ext() == "m4a" and wait_p and wait_p.waiting == true and Pod.coming(P, 16)
+        and lfs.attributes(Pod.dirFor(P, 16) .. "/episode.json", "mode") == "file" and lfs.attributes(Pod.dirFor(P, 16) .. "/cover.jpg", "size") == 10,
+        "an episode that isn't on the Kindle: downloaded into its own folder with its picture, the player waiting for it")
+    if wait_p then wait_p:stop() end
+    Mus.downloads[Pod.dirFor(P, 16)] = nil
+    Mus.download = real_download
+    local shown_info
+    local IM = package.loaded["ui/widget/infomessage"]
+    local im_new = IM.new
+    IM.new = function(s, o) shown_info = o.text; return im_new(s, o) end
+    Pod.play(P, { id = 13, title = "A film", video = true })
+    check(shown_info and shown_info:find("video", 1, true) and Pod.current() == nil, "a video episode: said, not played")
+    IM.new = im_new
+    local msrc = io.open(PLUGIN .. "/gzreader_music.lua"):read("*a")
+    check(msrc:find("opts.dir or Music.dirFor(plugin, c.kind, c.key)", 1, true) and msrc:find("if opts.fetch then path, kind = opts.fetch(t, dir .. \"/\" .. t.base)", 1, true)
+        and msrc:find("if self.c.on_finish then pcall(self.c.on_finish, self) end", 1, true) and msrc:find("if self.c.on_tick then pcall(self.c.on_tick, self, pos) end", 1, true),
+        "the music player's download takes another folder and fetch, and tells what plays of each tick and of its end")
+    -- the tab: the Podcasts player (gzreader_podscreen.lua), its lists this object's rows. (Nothing is
+    -- drawn here: the widgets are stand-ins.)
+    answer = route
+    local PodScreen = require("gzreader_podscreen")
+    local ps_keep = { build = PodScreen.build, refresh = PodScreen.refresh, init = PodScreen.init, scale = require("device").screen.scaleBySize }
+    local ps_drawn = 0
+    require("device").screen.scaleBySize = function(_s, px) return px end
+    PodScreen.init = function(self) self.dimen = { x = 0, y = 0, w = 600, h = 800 }; self.mode = self.mode or "list"; self.built = true end
+    PodScreen.build = function() end
+    PodScreen.refresh = function() ps_drawn = ps_drawn + 1 end
+    local tab = Pod.show(P)
+    local function texts() local out = {} for _i, it in ipairs(tab:items()) do out[#out + 1] = it.text end return table.concat(out, "|") end
+    check(tab and tab.menu._gz_navbar_tab_id == "ct_podcasts" and tab.lists and #tab.lists.shows == 2
+        and texts() == "Refresh|Continue listening|Queue|Latest episodes|On this Kindle|Apple hour|zebra talk" and Pod.loadLists() and #Pod.loadLists().queue == 2,
+        "the Podcasts tab: Refresh, what's waiting, what's on the Kindle, your shows; the lists kept for next time (" .. texts() .. ")")
+    local rows = tab:items()
+    check(rows[2].mandatory == "1" and rows[3].mandatory == "2" and rows[7].mandatory == "3 new" and rows[6].mandatory == "5", "each row with its count; a show with how many are new")
+    rows[4].callback()
+    local latest = tab:items()
+    check(tab:title() == "Latest episodes" and latest[1].text == "‹ Back" and latest[2].text == "Brand new — zebra talk" and latest[2].mandatory == "played"
+        and latest[3].dim == true, "Latest episodes: each with its show; one heard here says played; a video greyed")
+    latest[1].callback()
+    tab:items()[6].callback()
+    local eps = tab:items()
+    check(tab:title() == "Apple hour" and #eps == 32 and eps[2].text == "Episode 1" and eps[2].mandatory == "15 min" and eps[32].text == "More episodes"
+        and eps[32].mandatory == "30 of 40", "a show: its episodes, and More episodes while there are more")
+    eps[32].callback()
+    check(#tab:items() == 41 and tab:items()[41].text == "Episode 40", "More episodes: the rest, and no more to ask for")
+    local BD = package.loaded["ui/widget/buttondialog"]
+    local bd_new = BD and BD.new
+    local box
+    package.loaded["ui/widget/buttondialog"] = { new = function(_s, o) box = o; return o end }
+    tab:openEpisode(half)
+    local labels = {}
+    for _i, r in ipairs(box.buttons) do labels[#labels + 1] = r[1].text end
+    check(table.concat(labels, "|") == "Play|Download|Close" and box.title:find("Half heard", 1, true) and box.title:find("Apple hour · 20 min", 1, true),
+        "an episode's box (played, not on the Kindle): Play, Download (" .. table.concat(labels, "|") .. ")")
+    tab:openEpisode({ id = 15, title = "Second", show = "zebra talk", length = 600, heard = 20, url = "https://cdn.example.com/15.mp3" })
+    labels = {}
+    for _i, r in ipairs(box.buttons) do labels[#labels + 1] = r[1].text end
+    check(table.concat(labels, "|") == "Play from 0:20|Play from the start|Download|Mark as played|Close", "an episode begun: Play from where it was, or from the start (" .. table.concat(labels, "|") .. ")")
+    box.buttons[4][1].callback()
+    check(Pod.isDone(P, { id = 15 }), "Mark as played")
+    package.loaded["ui/widget/buttondialog"] = BD
+    if BD then BD.new = bd_new end
+    -- not connected: how to connect, and what's on the Kindle still
+    onKindle(two)
+    local keep_store = P.store.pinepods
+    P.store.pinepods = {}
+    tab:reload()
+    check(texts() == "On this Kindle|Connect with QR code|Connect by typing|About PinePods", "not connected: the episodes on the Kindle, and how to connect (" .. texts() .. ")")
+    P.store.pinepods = keep_store
+    TouchM.player = function() return false end
+    check(texts() == "No sound on this Kindle" and Pod.available() == false, "a Kindle without sound: said")
+    TouchM.player = function() return true end
+    -- the player itself
+    ;(function()
+        local sc = tab.screen
+        tab:reload()
+        check(sc ~= nil and tab.menu == sc.nav and sc.mode == "list" and Pod.instance == tab and Pod.show(P) == tab,
+            "the Podcasts tab opens the player, on Podcasts; opening it again is the same one")
+        local all = tab.menu.item_table
+        local drawn = PodScreen.rows(all)
+        check(#drawn >= 5 and drawn[1].text == "Refresh", "its lines are the tab's rows")
+        tab:go({ kind = "latest" })
+        local with_back, without = tab.menu.item_table, PodScreen.rows(tab.menu.item_table)
+        check(with_back[1].gz_back and #without == #with_back - 1 and not without[1].gz_back, "a list's own ‹ Back row isn't drawn (the page has a Back key)")
+        local n1, u1, r1 = PodScreen.line(without[1])
+        check(n1 == "Brand new" and u1 == "zebra talk" and r1 == without[1].mandatory, "an episode: its name over its show, the note at the right")
+        local n2, u2 = PodScreen.line({ text = "Queue", mandatory = "2" })
+        check(n2 == "Queue" and u2 == nil and PodScreen.line(nil) == "", "another line as it is")
+        check(sc.mode == "list" and tab.menu.sel == 1, "a list opened: from its first line")
+        sc:step(1); tab:redraw(true)
+        check(tab.menu.sel == 2, "drawn again where it was (a download finishing, play / pause)")
+        sc:onClose()
+        check(tab.view.kind == "root" and Pod.instance == tab, "Back in a list: the first page")
+        sc:onTabKept()
+        check(sc.mode == "kept" and tab.view.kind == "downloaded" and PodScreen.modeOf(tab.view) == "kept", "On this Kindle: the episodes kept here")
+        sc:onTabList()
+        check(sc.mode == "list" and tab.view.kind == "root", "Podcasts again: the first page")
+        sc:onTabNow()
+        check(sc.mode == "now", "Listening")
+        -- an episode in the player (stood in for)
+        local pos = 100000
+        local epn = { id = 77, title = "On air", show = "zebra talk", length = 600 }
+        local fake = { c = { kind = "podcast", podcast = epn }, playing = true, plugin = P, stopped = false }
+        function fake:position() return pos end
+        function fake:toggle() self.playing = not self.playing end
+        function fake:seekTo(ms) pos = ms end
+        function fake:stop() self.stopped = true end
+        local MusicP = require("gzreader_music")
+        local keep_cur = MusicP.current
+        MusicP.current = fake
+        sc:onAheadKey()
+        check(pos == 130000, "V / +30: thirty seconds on")
+        sc:onBackKey()
+        check(pos == 115000, "X / −15: fifteen back")
+        pos = 595000; sc:onAheadKey()
+        check(pos == 599000, "…never past the end")
+        pos = 5000; sc:onBackKey()
+        check(pos == 0, "…nor before the start")
+        sc:seekToFrac(0.5)
+        check(pos == 300000, "a tap on the strip: that point of the episode")
+        sc:onToggle()
+        check(fake.playing == false, "C: pause")
+        local v = sc:liveView()
+        check(v.ep == epn and v.frac == 0.5 and v.left == "5:00" and v.right == "10:00", "what's shown: how far through, the two times")
+        local now_row
+        for i, it in ipairs(PodScreen.rows(tab:items())) do if it.gz_podcasts == "now" then now_row = i end end
+        sc.mode = "list"; tab.menu.item_table = tab:items()
+        sc:choose(now_row)
+        check(now_row ~= nil and sc.mode == "now", "the list's Now playing line: this player's Listening page (not the music player)")
+        sc:onStopKey()
+        check(fake.stopped == true, "E: stop")
+        MusicP.current = keep_cur
+        local f0, l0, r0 = PodScreen.progress(90, nil)
+        local f1 = PodScreen.progress(700, 600)
+        check(f0 == 0 and l0 == "1:30" and r0 == nil and f1 == 1, "a length that isn't known: the time alone; past the end: the end")
+        sc:onClose()
+        check(sc.mode == "list" and not sc.closed, "Back on Listening: the lists")
+        local closed_with
+        local UIMp = require("ui/uimanager")
+        local keep_close = UIMp.close
+        UIMp.close = function(_s, w) closed_with = w end
+        sc:onClose()
+        UIMp.close = keep_close
+        check(closed_with == sc, "Back on the first page: the player closes (what plays keeps playing)")
+        check(ps_drawn > 0, "each change draws the page again")
+    end)()
+    tab.screen:onCloseWidget()
+    check(tab.closed == true and Pod.instance == nil and PodScreen.shown == nil, "closed: the lists stop, nothing left behind")
+    PodScreen.build, PodScreen.refresh, PodScreen.init = ps_keep.build, ps_keep.refresh, ps_keep.init
+    require("device").screen.scaleBySize = ps_keep.scale
+    -- Settings and the tab bar
+    local zen = { config = { navbar = { show_tabs = {}, tab_order = { "home" }, custom_tabs = {} } }, saveConfig = function() end }
+    local was_zen, was_fm = rawget(_G, "__ZEN_UI_PLUGIN"), package.loaded["apps/filemanager/filemanager"]
+    rawset(_G, "__ZEN_UI_PLUGIN", zen)
+    package.loaded["apps/filemanager/filemanager"] = { instance = nil }
+    local items = Pod.settingsItems(P)
+    local names = {}
+    for _i, it in ipairs(items) do names[#names + 1] = it.text or it.text_func() end
+    check(table.concat(names, "|") == "Connected: pods.example.com|Podcasts tab|Keep played episodes|Disconnect", "Settings → Podcasts (" .. table.concat(names, "|") .. ")")
+    check(items[2].checked_func() == false and Pod.setTabShown(true) and zen.config.navbar.show_tabs.ct_podcasts == true
+        and zen.config.navbar.custom_tabs[1].action.gzreader_podcasts and zen.config.navbar.custom_tabs[1].icon == "tab_podcasts" and items[2].checked_func() == true,
+        "Settings: the Podcasts tab put in the tab bar")
+    items[3].callback()
+    check(P.store.pinepods.keep == true and items[3].checked_func() == true, "Settings: Keep played episodes")
+    rawset(_G, "__ZEN_UI_PLUGIN", was_zen)
+    package.loaded["apps/filemanager/filemanager"] = was_fm
+    local main_src = io.open(PLUGIN .. "/main.lua"):read("*a")
+    local zdef = io.open(PLUGIN .. "/../zenos.koplugin/config/defaults.lua"):read("*a")
+    local tree = io.open(PLUGIN .. "/../zenos.koplugin/common/gz_settings_tree.lua"):read("*a")
+    local icon_f = io.open(PLUGIN .. "/../zenos.koplugin/icons/tab_podcasts.svg", "rb")
+    check(main_src:find('event = "ShowGzPodcasts"', 1, true) and main_src:find("function Grimmory:onShowGzPodcasts()", 1, true)
+        and main_src:find("function Grimmory:podcastsSettingsItems()", 1, true) and require("gzreader_tabs").IDS.ct_podcasts == true
+        and zdef:find("ct_podcasts = false", 1, true) and zdef:find("action = { gzreader_podcasts = true }", 1, true)
+        and tree:find('page("podcastsSettingsItems")', 1, true) and icon_f ~= nil and lfs.attributes(Pod.ICON, "mode") == "file",
+        "the Podcasts tab: an action, off by default, with its icon; Settings → Accounts and services has Podcasts")
+    if icon_f then icon_f:close() end
+    -- the widget board's card
+    -- (the board asks every part of GZreader what it has: what it loads here for the first time is unloaded
+    -- again, so the blocks further down load those modules as they always did)
+    local loaded_before = {}
+    for k in pairs(package.loaded) do loaded_before[k] = true end
+    local HB = require("gzreader_homeboard")
+    local function card()
+        for _i, t in ipairs(HB.things(P, { data = { getFeaturedBook = function() return nil end } })) do if t.id == "podcasts" then return t end end
+    end
+    P.store.podcasts = nil
+    local idle = card()
+    check(idle and idle.title == "Half heard" and idle.by == "Apple hour" and idle.playing == false and idle.left == "15 min left" and math.abs(idle.share - 0.25) < 0.001
+        and idle.actions.toggle and idle.actions.prev == nil and idle.actions.next == nil,
+        "the board's Podcasts card: the episode to go on with, how much is left, one key to play it")
+    onKindle(half)
+    idle.actions.toggle()
+    local live = card()
+    local music_card
+    for _i, t in ipairs(HB.things(P, { data = { getFeaturedBook = function() return nil end } })) do if t.id == "music" then music_card = t end end
+    check(started_at == 300000 and live.playing == true and live.actions.prev and live.actions.next and music_card == nil,
+        "its key plays it; playing: back and on keys too, and it isn't the Music card's")
+    pos_ms = 500000
+    live.actions.next()
+    local fwd = started_at
+    pos_ms = 100000
+    live.actions.prev()
+    check(fwd == 530000 and started_at == 85000, "on 30 s, back 15 s")
+    live.actions.toggle()
+    check(card().playing == false and Pod.current().paused == true, "the key pauses it")
+    Pod.current():stop()
+    local wide = false
+    for _i, id in ipairs(HB.WIDE) do if id == "podcasts" then wide = true end end
+    local part = false
+    for _i, pt in ipairs(HB.PARTS) do if pt.id == "podcasts" then part = true end end
+    P.store.pinepods = {}
+    check(wide and part and card() == nil, "a wide card that can be taken off the board; not connected: no card")
+    PP.disconnect(P)
+    check(P.store.pinepods.key == nil and P.store.podcasts == nil and Pod.loadLists() == nil, "Disconnect forgets the address, the key, the places and the lists")
+    -- as it was
+    for k in pairs(package.loaded) do if not loaded_before[k] then package.loaded[k] = nil end end
+    for f, _d in pairs(UI.scheduled) do UI.scheduled[f] = nil end
+    Mus.listeners.podcasts = nil
+    Mus.current = T0.current
+    Api.rawRequest, AsyncMod.sync, NetM.usb, NetM.run, NetM.connected, TouchM.player = T0.raw, T0.sync, T0.usb, T0.run, T0.connected, T0.player
+    Engine.chosen, Engine.play, Engine.running, Engine.stop, Engine.position, Engine.played = T0.chosen, T0.play, T0.running, T0.stop, T0.position, T0.played
+    Pod.cacheDir = T0.cache
 end)()
 
 print("Recipes tab (Mealie): connecting, the list, a recipe, Settings, the phone page, single sign-on")
@@ -17182,7 +17666,7 @@ print("Calendar tab")
             check(table.concat(labels, "|") == "The book you're reading|Daily paper|Notes|Also reading", "On the board lists the cards this Kindle's board has (" .. table.concat(labels, "|") .. ")")
             local every = {}
             for i, part in ipairs(HB.PARTS) do every[i] = part.id end
-            check(table.concat(every, " ") == "book calendar paper notes music house recipes games discover streak week goal books", "…of these thirteen, in the board's order")
+            check(table.concat(every, " ") == "book calendar paper notes music podcasts house recipes games discover streak week goal books", "…of these fourteen, in the board's order")
             HB.setHidden("notes", true)
             HB.setHidden("paper", true)
             HB.setHidden("paper", false)
@@ -18343,25 +18827,27 @@ print("Music (Plex): the server, downloads, the player")
             "Music: the progress line updates")
         Music.delete(plugin, sc)
     end
-    do -- Downloads → Music: a stand-in per album (the bookshelf's CD player)
+    do -- Downloads → Music: the CD player's place on the shelf (no stand-in books any more)
         local MF = require("gzreader_musicfolder")
         local mdir = MF.entryDir(plugin)
-        local saved_arch = package.loaded["ffi/archiver"]
-        package.loaded["ffi/archiver"] = { Writer = { new = function()
-            local w = {}
-            function w:open(path) self.path = path; return true end
-            function w:setZipCompression() return true end
-            function w:addFileFromMemory() return true end
-            function w:close() local f = io.open(self.path, "wb"); f:write("PK"); f:close() end
-            return w
-        end } }
-        MF.sync(plugin)
-        package.loaded["ffi/archiver"] = saved_arch
-        local n = 0
-        for name in lfs.dir(mdir) do if name:match("%.epub$") then n = n + 1 end end
+        local fs = require("libs/libkoreader-lfs")
+        -- (stand-ins an older GZreader left: taken away, with their record; the music itself stays)
+        fs.mkdir(mdir)
         local stub = mdir .. "/AAC Album.epub"
-        check(n == 3 and lfs.attributes(stub, "mode") == "file" and MF.folderForPath(plugin, stub) == "album-202",
-            "Music: Downloads → Music holds a stand-in for each album (" .. n .. ")")
+        local sf = io.open(stub, "wb"); sf:write("PK"); sf:close()
+        local own_file = mdir .. "/My own.epub"
+        sf = io.open(own_file, "wb"); sf:write("PK"); sf:close()
+        plugin.store.music_stubs = { ["AAC Album.epub"] = "album-202", ["Gone already.epub"] = "album-9" }
+        check(MF.folderForPath(plugin, stub) == "album-202" and MF.folderForPath(plugin, own_file) == nil, "Music: a stand-in from before is known by its record")
+        local n_music = #Music.downloaded(plugin, { any = true })
+        local went = MF.sync(plugin)
+        check(went == 2 and fs.attributes(stub, "mode") == nil and plugin.store.music_stubs == nil and #Music.downloaded(plugin, { any = true }) == n_music and n_music == 3,
+            "Music: the stand-in books made before are taken away (" .. tostring(went) .. "); the music stays (" .. n_music .. ")")
+        check(fs.attributes(own_file, "mode") == "file" and fs.attributes(mdir, "mode") == "directory", "…a file that wasn't GZreader's stand-in is left, and the Music folder with it")
+        os.remove(own_file)
+        check(MF.sync(plugin) == 0 and fs.attributes(mdir, "mode") == "directory", "with music on the Kindle the (empty) Music folder stays: the CD player's place on the shelf")
+        check(MF.place(plugin, false) == false and fs.attributes(mdir, "mode") == nil and MF.place(plugin, true) == true and fs.attributes(mdir, "mode") == "directory",
+            "no music: no Music folder (no CD player); music again: it's back")
         local SV = require("gzreader_shelforder")
         local saved_home = G_reader_settings:readSetting("home_dir")
         G_reader_settings:saveSetting("home_dir", plugin:libraryDir())
@@ -18382,6 +18868,64 @@ print("Music (Plex): the server, downloads, the player")
             "Audiobooks and Music come first, whatever the sort")
         check(SV.SPECIAL.Audiobooks.height == 1 and SV.SPECIAL.Music.height < 0.85,
             "the walkman and the CD player drawn to one scale (the CD player lower)")
+        do -- the walkman and the CD player open their players (they were folders of stand-in books)
+            check(SV.hasMusic(plugin) == true and SV.hasMusic({ libraryDir = function() return WORK .. "/nowhere" end }) == false,
+                "music on the Kindle: a folder in GZreader's music folder")
+            local CDm = require("gzreader_cdscreen")
+            local ABm = require("gzreader_audiobook")
+            local was_show, was_shelf = CDm.show, ABm.openShelf
+            local calls = {}
+            CDm.show = function(p, o) calls[#calls + 1] = { "music", p, o } end
+            ABm.openShelf = function(p) calls[#calls + 1] = { "audiobooks", p } end
+            check(SV.open(plugin, "Music") == true and calls[1][1] == "music" and calls[1][2] == plugin and calls[1][3] == nil,
+                "the CD player chosen: the music player (what plays, or the Collection)")
+            check(SV.open(plugin, "Audiobooks") == true and calls[2][1] == "audiobooks" and calls[2][2] == plugin, "the walkman chosen: the audiobook player")
+            CDm.show, ABm.openShelf = was_show, was_shelf
+            -- the audiobook player from the shelf
+            local was_cur, was_dl, was_open = ABm.current, ABm.downloaded, ABm.open
+            local opened, catalog = {}, 0
+            ABm.open = function(p, book, o) opened[#opened + 1] = { book = book, opts = o } return "screen" end
+            local fake_plugin = { onShowGzAudiobooks = function() catalog = catalog + 1 end }
+            ABm.current = { book = { id = 5, title = "Playing" } }
+            ABm.downloaded = function() return { { book = { id = 7, title = "Last listened" } }, { book = { id = 8 } } } end
+            check(ABm.openShelf(fake_plugin) == "screen" and opened[1].book.id == 5 and opened[1].opts == nil, "…a book that's playing: its player")
+            ABm.current = nil
+            check(ABm.openShelf(fake_plugin) == "screen" and opened[2].book.id == 7 and opened[2].opts.mode == "shelf" and opened[2].opts.quiet == true,
+                "…nothing playing: the last one listened to, on its Shelf page, without starting it")
+            ABm.downloaded = function() return {} end
+            check(ABm.openShelf(fake_plugin) == nil and #opened == 2 and catalog == 1, "…no audiobook on the Kindle: the Catalog's Audiobooks page")
+            -- (narrated books not listened to yet aren't audiobooks yet: their cassettes are in the folder)
+            local nbook = WORK .. "/narrated-shelf.epub"
+            local nf = io.open(nbook, "wb"); nf:write("PK"); nf:close()
+            local np = { store = { audiobooks = { ["n-1"] = { narrated = nbook, title = "Told", author = "A. Teller" }, ["n-2"] = { narrated = WORK .. "/gone.epub", title = "Gone" },
+                ["12"] = { title = "An audiobook" } } }, libraryDir = function() return plugin:libraryDir() end, onShowGzAudiobooks = function() catalog = catalog + 1 end }
+            local only = ABm.narratedOnly(np)
+            check(#only == 1 and only[1].book.id == "n-1" and only[1].book.title == "Told" and only[1].narrated == nbook and only[1].total == 0,
+                "a narrated book on the Kindle that hasn't been listened to: on the player's Shelf too (its book gone: not)")
+            check(ABm.openShelf(np) == false and catalog == 1, "…with only such books, the walkman opens its folder of cassettes as before")
+            ABm.open = was_open
+            local was_cd_show = CDm.show
+            CDm.show = function() end
+            local was_shelf2 = ABm.openShelf
+            ABm.openShelf = function() return false end
+            check(SV.open(plugin, "Audiobooks") == false and SV.open(plugin, "Music") == true, "…(the shelf then lets the folder open)")
+            ABm.openShelf, CDm.show = was_shelf2, was_cd_show
+            os.remove(nbook)
+            ABm.current, ABm.downloaded, ABm.open = was_cur, was_dl, was_open
+            local vsrc2 = io.open(PLUGIN .. "/gzreader_shelfview.lua"):read("*a")
+            local asrc2 = io.open(PLUGIN .. "/gzreader_audiobook.lua"):read("*a")
+            check(vsrc2:find('local name = fc.name == "filemanager" and View.specialOf(item)', 1, true)
+                and vsrc2:find("if name and View.plugin and Order.open(View.plugin, name) then return true end", 1, true)
+                and vsrc2:find("if Order.open(View.plugin, name) then return true end", 1, true) and vsrc2:find("pcall(View.hookPlayers, fc)", 1, true)
+                and vsrc2:find('if fc.name == "filemanager" and View.specialOf(item) then return true end', 1, true),
+                "in Downloads, in every view, choosing either opens its player; a hold on one does nothing")
+            check(asrc2:find("local screen = Screen:new{ player = p, mode = opts.mode }", 1, true)
+                and asrc2:find("if not p.playing and not p.paused and not opts.quiet then", 1, true)
+                and asrc2:find("if not opts.quiet then pcall(Folder.recordPlay, plugin, book.id, p.pos, Audiobook.total(book)) end", 1, true),
+                "opened from the shelf the player doesn't start the book, nor count it as just listened to")
+            local msrc = io.open(PLUGIN .. "/gzreader_musicfolder.lua"):read("*a")
+            check(not msrc:find("writeStub", 1, true) and not msrc:find("showReader", 1, true), "no music stand-in is written any more, and none is opened")
+        end
         do -- the walkman wears its headphones, as the CD player does
             local fh = io.open(PLUGIN .. "/icons/shelf/walkman.svg", "rb")
             local svg = fh and fh:read("*a") or ""
@@ -18483,8 +19027,8 @@ print("Music (Plex): the server, downloads, the player")
     Engine.exec, Engine.alive = saved_exec, saved_alive
     Music.delete(plugin, Music.find(plugin, "album", "202"))
     check(Music.find(plugin, "album", "202") == nil and #Music.downloaded(plugin) == 2, "Music: a download deleted")
-    check(lfs.attributes(require("gzreader_musicfolder").entryDir(plugin) .. "/AAC Album.epub", "mode") == nil,
-        "and its stand-in in Downloads → Music is gone")
+    check(lfs.attributes(require("gzreader_musicfolder").entryDir(plugin), "mode") == "directory" and require("gzreader_shelforder").hasMusic(plugin),
+        "with other music still here the CD player keeps its place")
     -- Settings → Accounts and services → Music
     local function texts(list)
         local out = {}
@@ -19482,15 +20026,263 @@ print("Audiobook player: go to a time, skips gathered, the cassette")
     check(cmd:find("|| break", 1, true), "the chunks' feeder stops when the player does (it went on through every chunk)")
 end)()
 
+print("Audiobook player: four pages (Shelf, Chapters, Timer, Listening), the timer's dial, the shelf")
+;(function()
+    local AB = require("gzreader_audiobook")
+    local S = AB.Screen
+    local modes = {}
+    for i, t in ipairs(S.TABS) do modes[i] = t.mode .. "=" .. t.key end
+    check(table.concat(modes, " ") == "shelf=F chapters=Q timer=W now=G", "the pages along the foot and their keys: " .. table.concat(modes, " "))
+    check(S.timerNext(0, 5) == 5 and S.timerNext(5, -5) == 0 and S.timerNext(0, -5) == 0 and S.timerNext(60, 5) == 60 and S.timerNext(55, 5) == 60,
+        "the timer: 5 minutes at a time, between off and an hour")
+    check(S.timerNext(28, 5) == 30 and S.timerNext(28, -5) == 25 and S.timerNext(30, -5) == 25 and S.timerNext(nil, 5) == 5,
+        "…from between two marks (28 minutes left): to the next mark that way")
+    local H = 3600000
+    local c = S.shelfCounts({ { total = 10 * H, pos = 4 * H }, { total = 6 * H, pos = 0 }, { total = 2 * H, pos = 2 * H - 5000 }, { total = 3 * H, pos = 1 } })
+    check(c.books == 4 and c.started == 2 and c.hours == 15, "the shelf's counts: books, the ones started and not finished, the hours still to hear ("
+        .. c.books .. ", " .. c.started .. ", " .. c.hours .. ")")
+    check(S.shelfCounts(nil).books == 0 and S.shelfCounts({}).hours == 0, "an empty shelf counts nothing")
+
+    -- the pages' keys and arrows, on a player that only notes what it's asked
+    local pos, seeks, sleeps, plays = 0, {}, {}, 0
+    local chapters = {}
+    for i = 1, 20 do chapters[i] = { title = "Chapter " .. i, startTimeMs = (i - 1) * 600000 } end
+    local player = { playing = true, book = { id = "7", title = "A book", chapters = chapters, tracks = { { start = 0, durationMs = 20 * 600000 } } },
+        plugin = { store = {}, save = function() end },
+        globalPos = function() return pos end,
+        seekTo = function(_p, g) seeks[#seeks + 1] = g; pos = g end,
+        toggle = function(p) p.playing = not p.playing end,
+        play = function(p) plays = plays + 1; p.playing = true end,
+        setSleep = function(p, v) sleeps[#sleeps + 1] = tostring(v)
+            if v == "chapter" then p.sleep_at, p.sleep_end_of_chapter = nil, 1 else p.sleep_end_of_chapter, p.sleep_at = nil, os.time() + v * 60 end end,
+        cancelSleep = function(p) sleeps[#sleeps + 1] = "off"; p.sleep_at, p.sleep_end_of_chapter = nil, nil end,
+        save = function() end, push = function() end }
+    local refreshes, closed = 0, 0
+    local fake = setmetatable({ player = player, mode = "now", rows = 6, refresh = function() refreshes = refreshes + 1 end,
+        closeKeep = function() closed = closed + 1; return true end }, { __index = S })
+    pos = 2 * 600000 + 5000 -- (in chapter 3)
+    fake:onChapters()
+    check(fake.mode == "chapters" and refreshes == 1, "Q: the Chapters page (it was a list over the player)")
+    fake:onFocusMove(nil, { key = "Down" }); fake:onFocusMove(nil, { key = "Down" })
+    check(fake.ch_sel == 5 and #seeks == 0, "▼ ▼: two chapters on chosen, nothing played yet")
+    fake:onFocusMove(nil, { key = "Right" })
+    check(fake.ch_sel == 7, "▶: the next page of chapters (6 a page: chapter 7)")
+    fake:onFocusMove(nil, { key = "Left" }); fake:onFocusMove(nil, { key = "Left" })
+    check(fake.ch_sel == 1, "◀: back a page, stopping at the first")
+    fake.ch_sel = 5
+    fake:onFocusPress()
+    check(#seeks == 1 and seeks[1] == 4 * 600000 and fake.ch_sel == nil and player.playing, "Press: that chapter plays from its start")
+    fake:onFocusPress()
+    check(#seeks == 1 and not player.playing, "Press on the chapter that plays: pause")
+    player.playing = false
+    fake:playChapter(9)
+    check(seeks[2] == 8 * 600000 and plays == 1, "a chapter tapped while paused: it plays from there")
+    fake:onClose()
+    check(fake.mode == "now" and closed == 0, "Back on Chapters: Listening again")
+    fake:onClose()
+    check(closed == 1, "Back on Listening: the player closes (the book keeps playing)")
+
+    fake:onSleep()
+    check(fake.mode == "timer" and fake:timerMinutes() == 0, "W: the Timer page (it was a list over the player), off")
+    for _i = 1, 3 do fake:onFocusMove(nil, { key = "Right" }) end
+    check(table.concat(sleeps, " ") == "5 10 15" and fake:timerMinutes() == 15, "▶ three times: 15 minutes, set at each press")
+    fake:onFocusMove(nil, { key = "Left" })
+    check(sleeps[#sleeps] == "10", "◀: 5 minutes less")
+    fake:onFocusMove(nil, { key = "Down" })
+    check(sleeps[#sleeps] == "chapter" and player.sleep_end_of_chapter and fake:timerMinutes() == 0, "▼: at the end of this chapter")
+    fake:onFocusMove(nil, { key = "Up" })
+    check(sleeps[#sleeps] == "off" and not player.sleep_end_of_chapter, "▲ again: off")
+    fake:onFocusPress()
+    check(sleeps[#sleeps] == "30", "Press with the timer off: 30 minutes")
+    fake:onFocusPress()
+    check(sleeps[#sleeps] == "off" and not player.sleep_at, "Press with it set: off")
+    fake:timerStep(-5)
+    check(sleeps[#sleeps] == "off", "◀ at off stays off")
+
+    -- the shelf
+    local saved_dl, saved_open = AB.downloaded, AB.open
+    local opened
+    AB.open = function(_p, b) opened = b end
+    AB.downloaded = function()
+        return { { book = { id = "7", title = "Zebra crossing", tracks = { { start = 0, durationMs = 2 * H } } }, pos = 5, updated = 30 },
+            { book = { id = "8", title = "apple orchard", tracks = { { start = 0, durationMs = 4 * H } } }, pos = H, updated = 20 },
+            { book = { id = "9", title = "Middlemarch", tracks = { { start = 0, durationMs = 30 * H } } }, pos = 0, updated = 10 } }
+    end
+    local ok, err = pcall(function()
+        pos = 90000
+        fake:onTabShelf()
+        local list = fake:shelfList()
+        check(fake.mode == "shelf" and #list == 3 and fake.shelf_at == 1 and list[1].pos == 90000 and list[2].total == 4 * H,
+            "F: the Shelf, the book that plays at the front with where it is now")
+        fake:onFocusMove(nil, { key = "Left" })
+        check(fake.shelf_at == 3, "◀ from the first: round to the last")
+        fake:onFocusMove(nil, { key = "Up" })
+        list = fake:shelfList()
+        check(player.plugin.store.audiobook_sort == "title" and list[1].book.id == "8" and list[2].book.id == "9" and list[3].book.id == "7"
+            and list[fake.shelf_at].book.id == "9", "▲: by title (capitals or not), the book at the front still at the front")
+        fake:shelfContinue()
+        check(fake:shelfList()[fake.shelf_at].book.id == "7", "Continue: the one last listened to, to the front")
+        player.playing = false
+        fake:onFocusPress()
+        check(fake.mode == "now" and player.playing and opened == nil, "Press on the book that plays: Listening, playing")
+        fake:onTabShelf()
+        fake:onFocusMove(nil, { key = "Up" }) -- (recent first again)
+        check(player.plugin.store.audiobook_sort == nil, "▲ again: the last listened to first")
+        fake.shelf_at = 2
+        local closes = 0
+        local LUI = require("ui/uimanager")
+        local saved_close = LUI.close
+        LUI.close = function(_um, w) if w == fake then closes = closes + 1 end end
+        fake:onFocusPress()
+        LUI.close = saved_close
+        check(opened and opened.id == "8" and closes == 1, "Press on another book: this player closes and that book's opens")
+        fake.mode = "shelf"
+        local browsed = 0
+        player.plugin.onShowGzAudiobooks = function() browsed = browsed + 1 end
+        closed = 0
+        -- Browse: the server's audiobooks in the player (gzreader_abbrowse.lua), through the Catalog's own lists
+        local Br = require("gzreader_browser")
+        local Browse = require("gzreader_abbrowse")
+        local saved_items, chosen = Br.audiobookItems, {}
+        local function bookLine(id, title, author, at_right)
+            return { text = title .. " — " .. author, book = { id = id, title = title, authors = { author } }, cover_kind = "audiobook",
+                mandatory = at_right, callback = function() chosen[#chosen + 1] = id end }
+        end
+        Br.audiobookItems = function(brw)
+            return {
+                { text = "Search audiobooks…", callback = function() chosen[#chosen + 1] = "search" end },
+                { text = "All audiobooks", mandatory = "12", callback = function()
+                    local lines = {}
+                    for i = 1, 12 do lines[i] = bookLine(100 + i, "Book " .. i, "Writer " .. i, i == 2 and "on Kindle" or nil) end
+                    brw:push("All audiobooks", lines)
+                end },
+                { text = "Authors", callback = function()
+                    brw:push("Authors", { { text = "Ann Author", mandatory = "2", callback = function()
+                        brw:push("Ann Author", { bookLine(201, "First", "Ann Author"), bookLine(202, "Second", "Ann Author") })
+                    end } })
+                end },
+                { text = "Not for choosing", select_enabled = false, callback = function() chosen[#chosen + 1] = "off" end },
+            }
+        end
+        refreshes = 0
+        fake:onFocusMove(nil, { key = "Down" })
+        local nav = fake.nav
+        check(browsed == 0 and closed == 0 and fake.browse == true and nav and #nav.item_table == 4 and fake.browser.section == "audiobooks"
+            and refreshes >= 1, "▼: Browse opens in the player: the Catalog's Audiobooks lists, the player still here (it closed for the Catalog)")
+        check(nav.item_table.gz_catalog == "audiobooks", "they are the Audiobooks page's own first lines")
+        fake:onFocusMove(nil, { key = "Down" })
+        check(nav.sel == 2 and fake.shelf_at == 2, "▼ while browsing: the next line (the Shelf's books stay put)")
+        fake:onFocusPress()
+        check(nav.title == "All audiobooks" and #nav.item_table == 12 and #nav.item_table_stack == 1 and nav.sel == 1, "Press on a list: it opens, from its first line")
+        nav.perpage = 5
+        fake:onFocusMove(nil, { key = "Right" })
+        check(nav.sel == 6, "▶: the next page")
+        fake:onFocusMove(nil, { key = "Right" }); fake:onFocusMove(nil, { key = "Right" })
+        check(nav.sel == 12, "▶ at the last page: its last line, no further")
+        fake:onFocusMove(nil, { key = "Left" })
+        check(nav.sel == 6, "◀: a page back")
+        fake:onFocusMove(nil, { key = "Up" })
+        fake:onFocusPress()
+        check(#chosen == 1 and chosen[1] == 105, "Press on an audiobook: what the Catalog does with it (opens it, or offers the download)")
+        fake:onClose()
+        check(fake.browse == true and #nav.item_table == 4 and nav.sel == 2 and nav.title == "Audiobooks",
+            "Back: up to the list it came from, on the line it was opened from")
+        nav.sel = 3
+        fake:onFocusPress(); fake:onFocusPress()
+        check(nav.title == "Ann Author" and #nav.item_table_stack == 2 and #nav.item_table == 2, "a list in a list (an author's audiobooks)")
+        check(Browse.where(#nav.item_table_stack, nav.title, nav.item_table_stack[2].title) == "… › Authors › Ann Author", "where you are, over the list")
+        fake:onClose(); fake:onClose()
+        check(fake.browse == true and #nav.item_table_stack == 0 and nav.sel == 3, "Back twice: the first lists again")
+        nav.sel = 4
+        fake:onFocusPress()
+        check(chosen[#chosen] ~= "off", "a line that isn't for choosing does nothing")
+        fake:onClose()
+        check(fake.browse == false and fake.mode == "shelf", "Back at the first lists: the Shelf's own page")
+        fake:onClose()
+        check(fake.mode == "now", "Back again: Listening, as before")
+        fake:onTabShelf()
+        fake:shelfBrowse()
+        check(fake.nav == nav and fake.browse == true, "Browse again: the same lists, where they were left")
+        fake:onChapters(); fake:onTabShelf()
+        check(fake.browse == true, "to another page and back: still browsing")
+        fake:onTabShelf()
+        check(fake.browse == false, "Shelf pressed while browsing: the Shelf itself")
+        -- what the Browser does to its menu, on the stand-in
+        nav:switchItemTable("Audiobooks", { { text = "a" }, { text = "b" }, { text = "c" } }, 3)
+        check(nav.sel == 3 and nav.title == "Audiobooks", "a list put back where it was (the saved place)")
+        nav.perpage = 2
+        nav:onGotoPage(2)
+        check(nav.sel == 3 and nav.page == 2, "the page holding what just loaded")
+        check(nav:onClose() == false, "nothing above the first lists")
+        Browse.close(fake)
+        check(fake.browser.closed == true, "the player closed: its Browser asks nothing more")
+        local n1, by1, r1 = Browse.line(bookLine(1, "A Title", "Someone", "on Kindle"))
+        local n2, by2 = Browse.line({ text = "Authors", mandatory = "4" })
+        check(n1 == "A Title" and by1 == "Someone" and r1 == "on Kindle" and n2 == "Authors" and by2 == nil and Browse.line(nil) == "",
+            "a line: an audiobook's name over who wrote it, a list's name alone")
+        check(Browse.where(0) == "Browse" and Browse.where(1, "Series") == "Series", "the first lists are Browse; a list has its name")
+        Br.audiobookItems = saved_items
+    end)
+    AB.downloaded, AB.open = saved_dl, saved_open
+    check(ok, "the shelf's checks ran: " .. tostring(err))
+    fake.mode = "nonsense"
+    fake:setMode("somewhere")
+    check(fake.mode == "now", "a page that doesn't exist: Listening")
+end)()
+
+print("The music and audiobook players: ✕ in the corner, the quick panel")
+;(function()
+    local CD = require("gzreader_cdscreen")
+    local AB = require("gzreader_audiobook")
+    check(CD.topRoom(true, 1) == CD.CLOSE + 12 and CD.topRoom(false, 1) == 14 and CD.topRoom(true, 2) == 2 * (CD.CLOSE + 12),
+        "room over a page for the ✕ on touch Kindles; the thin margin as before with keys alone")
+    check(CD.pulledDown({ direction = "south", pos = { x = 300, y = 40 } }, 800) and not CD.pulledDown({ direction = "south", pos = { x = 300, y = 200 } }, 800)
+        and not CD.pulledDown({ direction = "north", pos = { x = 300, y = 40 } }, 800) and not CD.pulledDown({ direction = "south" }, 800) and not CD.pulledDown(nil, 800),
+        "a pull down: a swipe down that begins at the top edge (not one lower down, nor a swipe up)")
+    local kev = CD.keyEvents()
+    check(kev.Panel and kev.Panel[1][1] == "Menu" and kev.CloseMenu == nil and kev.Close ~= nil, "the music player: Menu is the quick panel (it closed the player); Back still closes")
+    local Panel = require("gzreader_panel")
+    local was_show, shown = Panel.show, {}
+    Panel.show = function(pl) shown[#shown + 1] = pl end
+    local plugin_a, plugin_b = { name = "a" }, { name = "b" }
+    check(CD.onPanel({ plugin = plugin_a }) == true and shown[1] == plugin_a, "Menu on the music player: the quick panel opens over it")
+    check(CD.onPlayerSwipe({ plugin = plugin_a, dimen = { h = 800 } }, nil, { direction = "south", pos = { x = 10, y = 30 } }) == true and #shown == 2
+        and CD.onPlayerSwipe({ plugin = plugin_a, dimen = { h = 800 } }, nil, { direction = "west", pos = { x = 10, y = 30 } }) == false and #shown == 2,
+        "…a pull down from its top edge too; another swipe does nothing")
+    local ABS = AB.Screen
+    check(ABS.onPanel({ player = { plugin = plugin_b } }) == true and shown[3] == plugin_b, "Menu on the audiobook player: the quick panel (it opened a list of what's on the pages now)")
+    check(ABS.onPlayerSwipe({ player = { plugin = plugin_b }, dimen = { h = 800 } }, nil, { direction = "south", pos = { x = 10, y = 90 } }) == true and #shown == 4
+        and ABS.onPlayerSwipe({ player = { plugin = plugin_b }, dimen = { h = 800 } }, nil, { direction = "south", pos = { x = 10, y = 400 } }) == false,
+        "…and a pull down from its top edge")
+    Panel.show = was_show
+    check(ABS.onOptions == nil, "the audiobook player's Menu list is gone")
+    -- the ✕: on touch Kindles only
+    local Dev = require("device")
+    local was_touch = Dev.isTouchDevice
+    Dev.isTouchDevice = function() return false end
+    local frame = { getSize = function() return { w = 600, h = 800 } end }
+    check(CD.withCorner(frame, 600, 24, function() end) == frame and CD.cornerGestures({}) == nil, "a Kindle with keys alone: no ✕ and no gestures (Back closes, Menu is the panel)")
+    Dev.isTouchDevice = was_touch
+    local csrc = io.open(PLUGIN .. "/gzreader_cdscreen.lua"):read("*a")
+    local asrc = io.open(PLUGIN .. "/gzreader_audiobook.lua"):read("*a")
+    check(csrc:find("sw, margin, function() self:onClose(true) end)", 1, true) and csrc:find("self.ges_events = CDScreen.cornerGestures(self)", 1, true)
+        and csrc:find("local top = CDScreen.topRoom(Device:isTouchDevice(), S(1000) / 1000)", 1, true),
+        "the music player draws the ✕ over its top right corner (a tap closes it outright, the music plays on) and takes the pull down")
+    check(asrc:find("sw, margin, function() self:closeKeep() end)", 1, true) and asrc:find("self.ges_events = CD.cornerGestures(self)", 1, true)
+        and asrc:find('Panel = { { "Menu" } },', 1, true) and asrc:find("local top = CD.topRoom(Device:isTouchDevice(), S(1000) / 1000)", 1, true),
+        "the audiobook player too (its ✕ closes from any page, the book plays on)")
+end)()
+
 print("Audiobook player: the 5-way goes from key to key (Kindle 3)")
 ;(function()
     local S = require("gzreader_audiobook").Screen
     local function m(f, ...) for _i, d in ipairs({ ... }) do f = S.move(f, d) end return f[1] .. "," .. f[2] end
     check(m({ 1, 3 }, "Right", "Right", "Right") == "1,5" and m({ 1, 3 }, "Left", "Left", "Left") == "1,1",
         "along a row, stopping at its ends")
-    check(m({ 1, 3 }, "Down") == "2,3" and m({ 1, 5 }, "Down") == "2,4" and m({ 1, 1 }, "Down") == "2,1" and m({ 2, 3 }, "Down") == "3,2"
-        and m({ 3, 1 }, "Up") == "2,2" and m({ 1, 3 }, "Up") == "1,3" and m({ 3, 2 }, "Down") == "3,2",
-        "up and down keep to the same part of the screen (play → Stop → volume +)")
+    check(#S.ROWS == 2 and S.ROWS[1] == 5 and S.ROWS[2] == 4, "two rows of keys: quieter · previous · play · next · louder, and Chapters · Sleep · Go to · Stop")
+    check(m({ 1, 3 }, "Down") == "2,3" and m({ 1, 5 }, "Down") == "2,4" and m({ 1, 1 }, "Down") == "2,1" and m({ 2, 3 }, "Down") == "2,3"
+        and m({ 2, 1 }, "Up") == "1,1" and m({ 2, 4 }, "Up") == "1,5" and m({ 1, 3 }, "Up") == "1,3",
+        "up and down keep to the same part of the screen (louder → Stop → louder)")
 end)()
 
 print("Audiobook player: every 30 s only the times are drawn again; the 5-way moves only its ring")
@@ -19530,7 +20322,7 @@ print("Audiobook player: every 30 s only the times are drawn again; the 5-way mo
         pos = 3630000
         fake.last_time_redraw = 0
         fake:refreshTime()
-        check(builds == 0 and strips == 1 and #dirty == 1 and dirty[1].w == fake and dirty[1].how == "fast" and dirty[1].region == spot.dimen
+        check(builds == 0 and strips == 1 and #dirty == 1 and dirty[1].w == fake and dirty[1].how == require("gzreader_touch").liveRefresh() and dirty[1].region == spot.dimen
             and spot[1].v.left == "1:00:30 of 1:01:40" and spot[1].v.right == "1:00:30 / 10:00:00 · 10%" and fake.live.left == "1:00:30 of 1:01:40",
             "30 s on: only the times and the book's strip, drawn again where they are (it rebuilt the whole screen)")
         pos = 3660000
@@ -19539,7 +20331,7 @@ print("Audiobook player: every 30 s only the times are drawn again; the 5-way mo
         pos = 3720000
         fake.last_time_redraw = 0
         fake:refreshTime()
-        check(builds == 1 and #dirty == 2 and dirty[2].region == nil and dirty[2].how == "fast",
+        check(builds == 1 and #dirty == 2 and dirty[2].region == nil and dirty[2].how == require("gzreader_touch").liveRefresh(),
             "a new chapter (its title, the reels…): the whole screen, as before")
 
         -- the 5-way (Kindle 3): the ring off one key and onto the next, nothing else
@@ -19547,24 +20339,24 @@ print("Audiobook player: every 30 s only the times are drawn again; the 5-way mo
         local function key(x) return { dimen = { x = x, y = 600, w = 100, h = 50 }, focused = false } end
         local row1 = { key(10), key(120), key(230), key(340), key(450) }
         row1[3].focused = true
-        local dial = { dimen = { x = 36, y = 760, w = 528, h = 56 } }
-        fake.key_widgets = { row1, { key(10), key(140), key(270), key(400) }, { dial, dial } }
+        local row2 = { key(10), key(140), key(270), key(400) }
+        fake.key_widgets = { row1, row2 }
         fake.focus = { 1, 3 }
         fake:onFocusMove(nil, { key = "Right" })
         local r1, r2 = dirty[1] and dirty[1].region or {}, dirty[2] and dirty[2].region or {}
         -- (the ring's margin: 4 px scaled by the screen the player sees, which other tests may have swapped)
         local o = r1.w and (r1.w - 100) / 2 or -1
-        check(builds == 0 and #dirty == 2 and row1[3].focused == false and row1[4].focused == true and dirty[1].how == "fast"
+        check(builds == 0 and #dirty == 2 and row1[3].focused == false and row1[4].focused == true and dirty[1].how == require("gzreader_touch").liveRefresh()
             and o > 0 and r1.x == 230 - o and r1.y == 600 - o and r2.x == 340 - o and r2.w == 100 + 2 * o and r2.h == 50 + 2 * o,
             "the 5-way: only the two keys are drawn again, with their rings (it rebuilt the whole screen): builds " .. builds
                 .. ", " .. #dirty .. " drawn, rings " .. tostring(r1.x) .. "," .. tostring(r1.y) .. " " .. tostring(r1.w) .. "x" .. tostring(r1.h)
                 .. " and " .. tostring(r2.x) .. "," .. tostring(r2.y) .. " " .. tostring(r2.w) .. "x" .. tostring(r2.h))
         fake:onFocusMove(nil, { key = "Down" }); fake:onFocusMove(nil, { key = "Down" })
-        check(builds == 0 and #dirty == 6 and dial.focused == "plus" and dirty[6].region == dial.dimen
-            and fake.focus[1] == 3 and fake.focus[2] == 2, "…down to the volume's +: its dial alone")
+        check(builds == 0 and #dirty == 4 and row1[4].focused == false and row2[3].focused == true
+            and fake.focus[1] == 2 and fake.focus[2] == 3, "…down to Go to: those two keys alone, and nothing at the last row's end")
         fake.key_widgets = nil
         fake:onFocusMove(nil, { key = "Left" })
-        check(builds == 1 and fake.focus[2] == 1, "keys not drawn yet: the whole screen, as before")
+        check(builds == 1 and fake.focus[2] == 2, "keys not drawn yet: the whole screen, as before")
     end)
     LUI.setDirty = saved.dirty
     scr.scaleBySize = saved.scale
@@ -19572,7 +20364,7 @@ print("Audiobook player: every 30 s only the times are drawn again; the 5-way mo
     if not ok then check(false, "the audiobook player's redraws: " .. tostring(err)) end
 end)()
 
-print("Music's player: three tabs, big keys, a strip to seek on (layout A)")
+print("Music's player: four pages, flat keys, a strip to seek on")
 ;(function()
     -- (every widget class here is one stand-in: keep what's on it, put it back after)
     local IC = require("ui/widget/container/inputcontainer")
@@ -19586,17 +20378,42 @@ print("Music's player: three tabs, big keys, a strip to seek on (layout A)")
     local saved = { current = Music.current, plex = Music.plex, downloaded = Music.downloaded, instance = CD.instance,
         top = LUI.getTopmostVisibleWidget }
     local SZ = CD.SIZE
-    check(SZ.top >= 56 and SZ.close >= 56 and SZ.transport >= 88 and SZ.modes >= 56 and SZ.row >= 56 and SZ.pager >= 56
-        and SZ.mini >= 56 and SZ.seek >= 48,
-        "every target 56 or more at the mockup's size (about 8.5 mm on a Kindle Touch); the progress strip 48, all of it a target")
+    check(SZ.tabs >= 56 and SZ.key >= 56 and SZ.transport >= 56 and SZ.row >= 56 and SZ.pager >= 56 and SZ.mini >= 56 and SZ.seek >= 48,
+        "every target 56 or more at 600 x 800 (about 8.5 mm on a Kindle Touch); the progress strip 48, all of it a target")
     local tabs = {}
     for _i, t in ipairs(CD.TABS) do tabs[#tabs + 1] = t.mode .. "=" .. t.key end
-    check(table.concat(tabs, ",") == "now=Z,queue=X,library=C", "three tabs: Now playing (Z), Queue (X), Library (C)")
+    check(table.concat(tabs, ",") == "library=C,radio=X,tapes=V,now=Z", "four pages along the foot: Collection (C), Radio (X), Mixtapes (V), Playing (Z)")
+    do
+        local c3, r3, s3 = CD.wallFor(552, 438, 14, 44, 700)
+        local c4, r4, s4 = CD.wallFor(1000, 900, 14, 44, 700)
+        local c1, r1 = CD.wallFor(552, 60, 14, 44, 700)
+        check(c3 == 4 and r3 == 2 and s3 == 127 and c4 == 5 and r4 == 3 and s4 == 188 and c1 == 4 and r1 == 1,
+            "Browse's wall: 3 covers across on a small screen and 4 on a wide one, or one more across when that shows more covers; one row at least")
+        local function m(t) return { gz_music = { type = t } } end
+        check(CD.isWall({ m("album"), m("playlist"), { text = "More…" } }) and not CD.isWall({ m("artist"), m("artist") })
+            and not CD.isWall({ { text = "Albums" }, { text = "Artists" } }) and not CD.isWall({}) and not CD.isWall({ m("album"), {}, {} }),
+            "a list of albums or playlists is a wall of covers; artists, the first list and tracks stay lines")
+        local cs = io.open(PLUGIN .. "/gzreader_cdscreen.lua"):read("*a")
+        local ts = io.open(PLUGIN .. "/gzreader_musictab.lua"):read("*a")
+        local sk = io.open(PLUGIN .. "/gzreader_skeuo.lua"):read("*a")
+        check(not cs:find("CDScreen.look", 1, true) and not cs:find("gz_view", 1, true) and not ts:find("look()", 1, true)
+            and cs:find('Skeuo.Key:new{ shape = "flat"', 1, true) and sk:find('local flat = self.shape == "flat"', 1, true)
+            and not cs:find('require("gzreader_deck")', 1, true),
+            "one look in every view (no Bookshelf-view difference): flat keys, no CD player or case")
+        check(CD.around(1, -1, 5) == 5 and CD.around(5, 1, 5) == 1 and CD.around(2, 1, 5) == 3 and CD.around(1, 1, 0) == 1 and CD.around(nil, 1, 3) == 2,
+            "the stack, the dial and the mixtapes go round")
+        check(CD.stackSide(552, 400, 120, 54) == 346 and CD.stackSide(552, 900, 120, 54) == 364 and CD.stackSide(552, 100, 120, 54) == 120,
+            "the stack's front cover: as big as the room allows, never tiny, never wider than two thirds")
+        check(CD.dialX(94.5, 94.5, 550, 11) == 275 and CD.dialX(95.5, 94.5, 550, 11) == 325 and CD.dialX(89, 94.5, 550, 11) == 0,
+            "the dial: the station under the needle in the middle, 11 MHz across")
+        check(CD.sideName(1) == "A" and CD.sideName(2) == "B" and CD.sideName(0) == "A", "a mixtape's sides: A, B, …")
+    end
     local ke = CD.keyEvents()
     check(ke.Prev[1][1] == "Q" and ke.Toggle[1][1] == "W" and ke.Next[1][1] == "E" and ke.Shuffle[1][1] == "A"
-        and ke.Repeat[1][1] == "S" and ke.Stop[1][1] == "D" and ke.TabNow[1][1] == "Z" and ke.TabQueue[1][1] == "X"
-        and ke.TabLibrary[1][1] == "C" and ke.Library[1][1] == "F" and ke.PrevKey[1][1] == "Left" and ke.NextKey[1][1] == "Right",
-        "keys: Q W E, A S D, Z X C for the tabs, F still between the queue and the library, ◀ ▶")
+        and ke.Repeat[1][1] == "S" and ke.Stop[1][1] == "D" and ke.TabNow[1][1] == "Z" and ke.TabRadio[1][1] == "X"
+        and ke.TabLibrary[1][1] == "C" and ke.TabTapes[1][1] == "V" and ke.Library[1][1] == "F" and ke.Heart[1][1] == "H"
+        and ke.AddToTape[1][1] == "M" and ke.UpNext[1][1] == "U" and ke.PrevKey[1][1] == "Left" and ke.NextKey[1][1] == "Right",
+        "keys: Q W E, A S D, Z X C V for the pages, F Browse, H the heart, M + Mixtape, U Up next, ◀ ▶")
     check(CD.rowsFor(444, 62, 4) == 6 and CD.rowsFor(100, 62, 4) == 3, "the lists: as many big rows as fit, 3 at least")
     local pf, pg, pn = CD.pageOf(8, 6, 12)
     check(pf == 7 and pg == 2 and pn == 2 and CD.pageOf(1, 6, 0) == 1 and select(3, CD.pageOf(1, 6, 0)) == 1,
@@ -19628,31 +20445,35 @@ print("Music's player: three tabs, big keys, a strip to seek on (layout A)")
         "the strip: where the tap was, from its left end (0) to its right (1)")
     scr:onPlay()
     check(jumped == "toggle", "Now playing: Press plays / pauses")
+    -- Up next: the queue in the disc's place, its keys
+    scr.moveSelection = function() end
+    scr:onUpNext()
+    check(scr.mode == "now" and scr.queue_open == true and scr:listKind() == "queue", "U: Up next, the queue in the disc's place")
     scr:onUp()
-    check(scr.picked == nil, "Now playing: ▲ ▼ do nothing (the queue is a tab of its own)")
-
-    -- the queue's keys
-    scr:onTabQueue()
-    check(scr.mode == "queue", "X: the Queue tab")
+    check(scr.picked == 1, "Up next: ▲ picks the song before the one playing")
+    scr.picked = nil
     scr.rows = 6
-    seeks = {}
-    scr:onNextKey()
-    check(scr.picked == 7 and #seeks == 0, "Queue: ▶ the next page (no seeking there)")
-    scr:onPrevKey()
-    check(scr.picked == 1, "Queue: ◀ the page before")
+    scr:pageBy(1)
+    check(scr.picked == 7, "the queue's Down key: its next page")
+    scr:pageBy(-1)
+    check(scr.picked == 1, "…and Up: the page before")
     scr:onDown(); scr:onDown(); scr:onDown()
-    check(scr.picked == 4, "Queue: ▲ ▼ move the outline")
+    check(scr.picked == 4, "▲ ▼ move the outline down the queue")
     scr:onPlay()
-    check(jumped == 4 and scr.picked == nil, "Queue: Press plays the track picked")
+    check(jumped == 4 and scr.picked == nil, "Press plays the track picked")
+    UI.closed = nil
+    scr:onClose()
+    check(scr.queue_open == nil and UI.closed == nil, "Back with Up next open: the disc again, the player stays open")
 
-    -- the library: tabs, F, Back
-    scr.ensureLibrary = function(s) s.nav = s.nav or { item_table = { {}, {}, {} }, item_table_stack = {}, onClose = function() end } end
+    -- the Collection: its page, F for Browse, Back
+    scr.ensureLibrary = function(s)
+        s.nav = s.nav or { item_table = { {}, {}, {} }, item_table_stack = {}, onClose = function() end }
+        s.tab = s.tab or { playerRootItems = function() return { {}, {}, {} } end }
+    end
     scr:onTabLibrary()
-    check(scr.mode == "library" and scr.nav, "C: the Library tab")
+    check(scr.mode == "library" and scr.nav and not scr.browse and scr:listKind() == nil, "C: the Collection (its stack)")
     scr:onLibrary()
-    check(scr.mode == "queue", "F: from the library to the queue, as before")
-    scr:onLibrary()
-    check(scr.mode == "library", "F: and back")
+    check(scr.mode == "library" and scr.browse == true and scr:listKind() == "browse", "F: Browse, the Music tab's lists")
     local up = 0
     scr.nav.item_table_stack = { {} }
     scr.nav.onClose = function() up = up + 1 end
@@ -19661,13 +20482,22 @@ print("Music's player: three tabs, big keys, a strip to seek on (layout A)")
     check(up == 1 and UI.closed == nil, "Back inside a list: up a level, the player stays open")
     scr.nav.item_table_stack = {}
     scr:onClose()
-    check(UI.closed == scr, "Back at the first list: the player closes (the music plays on)")
+    check(scr.browse == false and UI.closed == nil, "Back at Browse's first list: the stack again")
+    scr:onClose()
+    check(UI.closed == scr, "Back on the stack: the player closes (the music plays on)")
+    scr.browse = true
     scr.nav.item_table_stack = { {} }
     UI.closed = nil
     scr:onClose(true)
     check(UI.closed == scr and up == 1, "the close key closes from anywhere")
     scr:onTabNow()
-    check(scr.mode == "now", "Z: Now playing")
+    check(scr.mode == "now", "Z: Playing")
+    scr:onTabRadio()
+    local was_radio = scr.mode
+    scr:onTabTapes()
+    check(was_radio == "radio" and scr.mode == "tapes" and scr:listKind() == "tape", "X: Radio; V: Mixtapes")
+    scr:setMode("nonsense")
+    check(scr.mode == "now", "a page that doesn't exist: Playing")
 
     -- the volume: − + here on touch Kindles, the volume keys show it here too
     local vols = 0
@@ -19735,6 +20565,213 @@ print("Music's player: three tabs, big keys, a strip to seek on (layout A)")
     package.loaded["gzreader_cdscreen"] = nil
 end)()
 
+print("Music's collection, favourites, mixtapes and radio (what's on the Kindle), and their pages' keys")
+;(function()
+    local IC = require("ui/widget/container/inputcontainer")
+    local kept = {}
+    for k, v in pairs(IC) do kept[k] = v end
+    package.loaded["gzreader_cdscreen"] = nil
+    local CD = require("gzreader_cdscreen")
+    local Music = require("gzreader_music")
+    local Mix = require("gzreader_mixtape")
+    local saved = { current = Music.current, downloaded = Music.downloaded, ready = Music.trackReady, root = Music.root, save = Music.save,
+        play = Music.Player.play, shuffle = Music.shuffleAll }
+    local function album(n, kind, title, artist, year, added, songs)
+        local c = { dir = "/music/" .. kind .. "-" .. n, kind = kind, key = tostring(n), title = title, artist = artist, year = year, added = added, tracks = {} }
+        for i, s in ipairs(songs) do c.tracks[i] = { key = tostring(n * 100 + i), title = s, duration = 200000, file = string.format("%02d.mp3", i) } end
+        c.have = #c.tracks
+        return c
+    end
+    local albums = {
+        album(1, "album", "Low Tide", "Marrow & Kite", 2019, 300, { "Harbour", "Window", "Greenhouse" }),
+        album(2, "album", "Paper Lanterns", "The Quiet Eleven", 1994, 100, { "Lanterns", "Umbrella" }),
+        album(3, "album", "Small Hours", "Brindle Coast", 1997, 200, { "Salt", "Waltz" }),
+        album(4, "playlist", "Sunday Kitchen", nil, nil, 400, { "Kettle", "Second Cup" }),
+        { dir = "/music/all", kind = "all", tracks = { {} }, have = 1 },
+    }
+    albums[4].tracks[1].artist = "Guest"
+    Music.downloaded = function() return albums end
+    Music.trackReady = function() return true end
+    Music.root = function() return "/music" end
+    local plex_saves = 0
+    Music.save = function() plex_saves = plex_saves + 1 end
+    local started = {}
+    Music.Player.play = function(self) started[#started + 1] = self; self.playing = true; Music.current = self; return true end
+    local saves = 0
+    local P = { store = {}, save = function() saves = saves + 1 end }
+    -- the collection
+    local list = Mix.albums(P)
+    local counts = Mix.counts(list)
+    check(#list == 4 and counts.albums == 3 and counts.songs == 9 and counts.artists == 4,
+        "the collection: the albums and playlists on the Kindle; 3 albums, 9 songs, 4 artists (a guest on a playlist counts)")
+    local function titles(l) local t = {} for i, c in ipairs(l) do t[i] = c.title end return table.concat(t, "|") end
+    check(titles(Mix.sorted(list, "added")) == "Sunday Kitchen|Low Tide|Small Hours|Paper Lanterns" and titles(Mix.sorted(list, "title")) == "Low Tide|Paper Lanterns|Small Hours|Sunday Kitchen"
+        and titles(Mix.sorted(list, "artist")) == "Sunday Kitchen|Small Hours|Low Tide|Paper Lanterns" and titles(list) == "Low Tide|Paper Lanterns|Small Hours|Sunday Kitchen"
+        and Mix.nextSort("added") == "title" and Mix.nextSort("artist") == "added" and Mix.nextSort(nil) == "title",
+        "sorted newest first, by title, by artist (a copy); Sort goes round the three")
+    local day1 = os.time({ year = 2026, month = 12, day = 9, hour = 8 })
+    local d1, d1b, d2 = Mix.ofTheDay(4, day1), Mix.ofTheDay(4, day1 + 6 * 3600), Mix.ofTheDay(4, day1 + 86400)
+    check(d1 >= 1 and d1 <= 4 and d1 == d1b and d2 ~= d1 and Mix.ofTheDay(0, day1) == 0, "the album of the day: the same all day, another tomorrow")
+    -- songs by name
+    local r1 = Mix.ref(list[1], list[1].tracks[2])
+    local songs = Mix.songs(list, { r1, { src = "album-9", key = "1" }, Mix.ref(list[4], list[4].tracks[1]) })
+    check(r1.src == "album-1" and r1.key == "102" and #songs == 2 and songs[1].file == "album-1/02.mp3" and songs[1].artist == "Marrow & Kite"
+        and songs[1].album == "Low Tide" and songs[1].src == "album-1" and songs[2].artist == "Guest" and list[1].tracks[2].file == "02.mp3"
+        and Mix.refId(Mix.ref(nil, songs[1])) == "album-1/102",
+        "a song is named by its album's folder and its key; ready to play its path is from the music folder; one whose album isn't here is left out")
+    -- favourites
+    check(Mix.toggleFav(P, r1) == true and Mix.isFav(P, r1) and saves == 1 and #Mix.favRefs(P) == 1 and Mix.toggleFav(P, r1) == false
+        and not Mix.isFav(P, r1) and Mix.toggleFav(P, nil) == false, "the heart: a favourite, and not any more")
+    Mix.toggleFav(P, r1)
+    -- mixtapes
+    local id = Mix.create(P, "  Saturday mix ")
+    local id2 = Mix.create(P, "")
+    check(id == "mix1" and id2 == "mix2" and P.store.mixtapes[1].name == "Saturday mix" and P.store.mixtapes[2].name == "Mixtape", "a new mixtape, named (or just Mixtape)")
+    check(Mix.add(P, id, r1) and not Mix.add(P, id, r1) and Mix.add(P, id, Mix.ref(list[2], list[2].tracks[1])) and Mix.add(P, id, Mix.ref(list[3], list[3].tracks[2]))
+        and not Mix.add(P, "plex:4", r1) and #P.store.mixtapes[1].refs == 3, "a song put on a mixtape, once; only on your own")
+    local tapes = Mix.tapes(P, list)
+    local kinds = {}
+    for i, m in ipairs(tapes) do kinds[i] = m.kind .. ":" .. m.name end
+    check(table.concat(kinds, "|"):find("own:Saturday mix", 1, true) and table.concat(kinds, "|"):find("favs:Favourites|plex:Sunday Kitchen", 1, true) and #tapes == 4,
+        "the mixtapes: yours, Favourites, the Plex playlists on the Kindle (" .. table.concat(kinds, "|") .. ")")
+    local tape = Mix.tape(P, id, list)
+    local function names(m) local t = {} for i, x in ipairs(Mix.tapeSongs(P, m, list)) do t[i] = x.title end return table.concat(t, "|") end
+    check(names(tape) == "Window|Lanterns|Waltz" and Mix.lengthText(Mix.tapeSongs(P, tape, list)) == "3 songs · 10 min", "a mixtape's songs in its order, and how long it is")
+    check(Mix.move(P, tape, 3, 1, list) and names(Mix.tape(P, id, list)) == "Waltz|Window|Lanterns" and not Mix.move(P, tape, 1, 9, list)
+        and Mix.move(P, Mix.tape(P, id, list), 2, nil, list) and names(Mix.tape(P, id, list)) == "Waltz|Lanterns",
+        "Order: a song moved up, and one taken off")
+    local plex_tape = Mix.tape(P, "plex:4", list)
+    check(Mix.move(P, plex_tape, 2, 1, list) and albums[4].tracks[1].title == "Second Cup" and plex_saves == 1, "a Plex playlist's order changed in its copy here")
+    local fav_tape = Mix.tape(P, Mix.FAVS, list)
+    check(not Mix.move(P, fav_tape, 1, 1, list) and Mix.move(P, fav_tape, 1, nil, list) and not Mix.isFav(P, r1), "Favourites: only taking off")
+    Mix.toggleFav(P, r1)
+    check(Mix.rename(P, id, "Sunday mix") and not Mix.rename(P, id, " ") and Mix.tape(P, id, list).name == "Sunday mix" and Mix.delete(P, id2)
+        and not Mix.delete(P, "plex:4") and #P.store.mixtapes == 1, "Rename and Delete: your own mixtapes only")
+    local pl = Mix.play(P, Mix.tape(P, id, list), 2, list)
+    check(pl and pl.c.kind == "mixtape" and pl.c.dir == "/music" and pl:track().title == "Lanterns" and pl:track().file == "album-2/01.mp3"
+        and CD.coverDir(pl) == "/music/album-2", "a mixtape plays from the song chosen; the cover is the song's own album's")
+    -- radio
+    local d90, n90 = Mix.decade(1994)
+    local d19 = select(2, Mix.decade(1925))
+    check(d90 == 1990 and n90 == "The nineties" and select(2, Mix.decade(2019)) == "The tens" and d19 == "The 1920s" and Mix.decade("x") == nil,
+        "a decade's name")
+    check(Mix.freq(1, 6) == 88.1 and Mix.freq(2, 6) == 90.1 and Mix.freq(6, 6) == 98.1 and Mix.freq(50, 50) == 97.9 and Mix.freqText(90.1) == "90.1",
+        "places on the dial: odd tenths from 88.1, spread out")
+    local stations = Mix.stations(P, list)
+    local ids = {}
+    for i, st in ipairs(stations) do ids[i] = st.id end
+    check(table.concat(ids, "|") == "all|fresh|favourites|d1990|d2010|tape:mix1|tape:plex:4" and #stations[1].refs == 9 and #stations[2].refs == 7
+        and stations[4].name == "The nineties" and #stations[4].refs == 4 and stations[1].freq == 88.1 and stations[2].freq > stations[1].freq,
+        "the stations: everything, the newest, favourites, each decade, each mixtape (" .. table.concat(ids, "|") .. ")")
+    local o1, o2, o3 = Mix.dayOrder(9, 1234), Mix.dayOrder(9, 1234), Mix.dayOrder(9, 99)
+    local seen = {}
+    for _i, v in ipairs(o1) do seen[v] = true end
+    local all_there = true
+    for i = 1, 9 do all_there = all_there and seen[i] == true end
+    check(table.concat(o1, ",") == table.concat(o2, ",") and table.concat(o1, ",") ~= table.concat(o3, ",") and all_there and #Mix.dayOrder(0, 5) == 0,
+        "a station's order for the day: every song once, the same all day, another for another station")
+    local noon = os.time({ year = 2026, month = 12, day = 9, hour = 0, min = 5, sec = 30 })
+    local at, into = Mix.onAir({ 200000, 200000, 200000 }, noon)
+    local at2, into2 = Mix.onAir({ 200000, 200000, 200000 }, noon + 200)
+    check(at == 2 and into == 130000 and at2 == 3 and into2 == 130000 and Mix.onAir({}, noon) == 1,
+        "always on: the clock says which song is on air and how far in (5 min 30 after midnight: 2 min 10 into the second)")
+    started = {}
+    local rp = Mix.tune(P, stations[4], list, noon)
+    local tuned = Mix.tuned()
+    check(rp and rp.c.kind == "radio" and rp["repeat"] == "all" and rp.at == 2 and rp.pos == 130000 and tuned and tuned.id == "d1990" and tuned.name == "The nineties"
+        and #started == 1 and P.store.plex == nil, "Tune in: the station plays what's on air, from where it has got to, without end")
+    local rp2 = Mix.tune(P, stations[4], list, noon + 200)
+    check(rp2.at == 3 and rp2:track().title ~= rp:track().title, "tune in a few minutes later: it has moved on")
+    -- the pages' keys (a screen standing in: no drawing)
+    local refreshes = 0
+    local scr = setmetatable({ mode = "library", plugin = P, build = function() end, refresh = function() refreshes = refreshes + 1 end, covers = {}, n_covers = 0 },
+        { __index = function(_t, k) return rawget(CD, k) end })
+    check(titles(scr:collection()) == "Sunday Kitchen|Low Tide|Small Hours|Paper Lanterns", "Collection: the stack, newest first")
+    scr:onNextKey()
+    scr:onPrevKey(); scr:onPrevKey()
+    check(scr.at == 4, "◀ ▶ go through the stack, and round")
+    scr:onRepeat()
+    check(P.store.music_sort == "title" and titles(scr:collection()) == "Low Tide|Paper Lanterns|Small Hours|Sunday Kitchen" and scr.at == 2,
+        "S on the Collection: sorted by title, the album at the front still at the front")
+    scr:onStop()
+    check(scr.at == Mix.ofTheDay(4), "D on the Collection: the album of the day to the front")
+    scr.at = 3
+    started = {}
+    scr:onPlay()
+    check(#started == 1 and started[1].c.title == "Small Hours" and scr.mode == "now", "Press on the Collection: the album at the front plays, on the Playing page")
+    local shuffled = 0
+    Music.shuffleAll = function() shuffled = shuffled + 1; return {} end
+    scr.mode = "library"
+    scr:onShuffle()
+    check(shuffled == 1 and scr.mode == "now", "A on the Collection: everything on the Kindle, shuffled")
+    -- Radio
+    scr.mode = "radio"
+    local sts, st1 = scr:stations()
+    check(#sts == 7 and st1.id == "all" and scr.station_at == 1, "Radio: the dial starts at the first station (nothing tuned)")
+    started = {}
+    Music.current = nil
+    scr:onNextKey()
+    check(scr.station_at == 2 and #started == 0, "◀ ▶ tune along the dial; nothing plays until you tune in")
+    scr:onPlay()
+    check(#started == 1 and Mix.tuned().id == "fresh", "Press: tuned in")
+    scr:onNextKey()
+    check(#started == 2 and Mix.tuned().id == "favourites" and scr.station_at == 3, "tuning while the radio plays: the next station at once")
+    local toggled = 0
+    Music.current.toggle = function() toggled = toggled + 1 end
+    scr:onPlay()
+    check(toggled == 1 and #started == 2, "Press on the station that plays: pause")
+    scr:onPrevKey(); scr:onPrevKey(); scr:onPrevKey()
+    check(scr.station_at == 7, "…and the dial goes round")
+    local was_fav = Mix.isFav(P, Mix.ref(nil, (scr:onAir(scr.sts[7]))))
+    scr:onHeart()
+    check(Mix.isFav(P, Mix.ref(nil, (scr:onAir(select(2, scr:stations()))))) == not was_fav, "H on Radio: the song on air hearted")
+    scr:onRepeat()
+    scr.mode = "now"
+    local cycles = 0
+    Music.current.cycleRepeat = function() cycles = cycles + 1 end
+    scr:onRepeat()
+    check(cycles == 0 and Music.current["repeat"] == "all", "Repeat does nothing to a station (it never ends)")
+    -- Mixtapes
+    scr.mode = "tapes"
+    scr.isPicked = function() return false end
+    local tps, tp, tsongs = scr:tapes()
+    check(#tps >= 3 and tp.name == "Sunday mix" and #tsongs == 2, "Mixtapes: yours first")
+    scr.rows = 6
+    started = {}
+    scr:onDown(); scr:onDown()
+    scr:onPlay()
+    check(scr.tape_sel == nil and #started == 1 and started[1].c.kind == "mixtape" and started[1]:track().title == "Lanterns", "▲ ▼ pick a song, Press plays the mixtape from it")
+    scr.tape_edit, scr.tape_pick = true, 2
+    scr:moveSong(-1)
+    check(names(Mix.tape(P, id, list)) == "Lanterns|Waltz" and scr.tape_pick == 1, "Order: ▲ Up moves the song picked")
+    scr:moveSong(nil)
+    check(names(Mix.tape(P, id, list)) == "Waltz", "Order: Take off")
+    UI.closed = nil
+    scr:onClose()
+    check(scr.tape_edit == nil and UI.closed == nil, "Back in Order: done, the player stays open")
+    scr:onNextKey()
+    local _tp2, tape2 = scr:tapes()
+    check(scr.tape_at == 2 and tape2.id ~= id and scr.tape_page == 1, "◀ ▶: the next mixtape")
+    scr.tape_at = #tps
+    scr.tape_songs = nil
+    started = {}
+    scr:playTape(1)
+    check(#started == 1 and started[1].c.kind == "playlist" and started[1].c.title == "Sunday Kitchen", "a Plex playlist plays as itself")
+    scr.rows = 1
+    scr.tape_page = 1
+    scr:flipTape()
+    local side2 = scr.tape_page
+    scr:flipTape()
+    check(side2 == 2 and scr.tape_page == 1, "the card's sides go round")
+
+    Music.current, Music.downloaded, Music.trackReady, Music.root, Music.save = saved.current, saved.downloaded, saved.ready, saved.root, saved.save
+    Music.Player.play, Music.shuffleAll = saved.play, saved.shuffle
+    for fn in pairs(UI.scheduled) do UI.scheduled[fn] = nil end
+    for k in pairs(IC) do IC[k] = nil end
+    for k, v in pairs(kept) do IC[k] = v end
+    package.loaded["gzreader_cdscreen"] = nil
+end)()
+
 print("Music's player: every 30 s only the time is drawn again; ▲ ▼ redraw only the two lines")
 ;(function()
     local IC = require("ui/widget/container/inputcontainer")
@@ -19761,8 +20798,7 @@ print("Music's player: every 30 s only the time is drawn again; ▲ ▼ redraw o
             { __index = function(_t, k) return rawget(CD, k) end })
         local v = scr:liveView(pl)
         local spot = { dimen = { x = 24, y = 400, w = 552, h = 48 }, { getSize = function() return { w = 552, h = 48 } end } }
-        local deck = { w = 360, dimen = { x = 120, y = 60, w = 360, h = 300 }, state = { time = v.text } }
-        scr.live = { key = v.key, text = v.text, spot = spot, deck = deck,
+        scr.live = { key = v.key, text = v.text, spot = spot,
             make = function(nv) made = made + 1; return { text = nv.text, getSize = function() return { w = 552, h = 48 } end } end }
         for fn in pairs(UI.scheduled) do UI.scheduled[fn] = nil end
         scr:schedule()
@@ -19771,13 +20807,23 @@ print("Music's player: every 30 s only the time is drawn again; ▲ ▼ redraw o
             "a tick with the same time shown: nothing is drawn again (the next one is still on its way)")
         pos = 90000
         scr.tick()
-        local r2 = dirty[2] and dirty[2].region or {}
-        check(builds == 0 and made == 1 and #dirty == 2 and dirty[1].how == "fast" and dirty[1].region == spot.dimen
-            and spot[1].text == "1:30" and deck.state.time == "1:30" and r2.x == 266 and r2.y == 286 and r2.w == 68 and r2.h == 22,
-            "30 s on: only the time with its strip, and the CD player's display, drawn again (it rebuilt the whole screen)")
+        local TouchM = require("gzreader_touch")
+        local kept_keys = TouchM.keys
+        TouchM.keys = function() return true end
+        local with_keys = TouchM.liveRefresh()
+        TouchM.keys = function() return false end
+        local on_touch = TouchM.liveRefresh()
+        TouchM.keys = kept_keys
+        local cdsrc = io.open(PLUGIN .. "/gzreader_cdscreen.lua"):read("*a")
+        local absrc = io.open(PLUGIN .. "/gzreader_audiobook.lua"):read("*a")
+        check(with_keys == "fast" and on_touch == "ui" and not cdsrc:find('setDirty(self, "fast"', 1, true) and not absrc:find('setDirty(self, "fast"', 1, true),
+            "the play bar and the time drawn again: the quick way on a Kindle with keys, the clean way on touch Kindles (the quick way left bits of the old knob on a Scribe)")
+        check(builds == 0 and made == 1 and #dirty == 1 and dirty[1].how == TouchM.liveRefresh() and dirty[1].region == spot.dimen
+            and spot[1].text == "1:30",
+            "30 s on: only the time with its strip drawn again (it rebuilt the whole screen)")
         pl.at = 2
         scr.tick()
-        check(builds == 1 and #dirty == 3 and dirty[3].region == nil, "another track: the whole screen, as before")
+        check(builds == 1 and #dirty == 2 and dirty[2].region == nil, "another track: the whole screen, as before")
 
         -- ▲ ▼ in the library (Kindle 3): the outline off one line and onto the next
         dirty, builds = {}, 0
@@ -19786,7 +20832,7 @@ print("Music's player: every 30 s only the time is drawn again; ▲ ▼ redraw o
         scr.caseLine = function(_s, l) lines = lines + 1; return { selected = l.selected } end
         local items = {}
         for i = 1, 10 do items[i] = { text = "Item " .. i } end
-        scr.mode, scr.nav, scr.sel, scr.rows = "library", { item_table = items, item_table_stack = {} }, 2, 6
+        scr.mode, scr.browse, scr.nav, scr.sel, scr.rows = "library", true, { item_table = items, item_table_stack = {} }, 2, 6
         scr.case_mode, scr.case_first, scr.case_taps = "library", 1, {}
         for i = 1, 6 do
             scr.case_taps[i] = { tap = { dimen = { x = 60, y = 100 + 66 * i, w = 400, h = 62 } }, l = { selected = i == 2 }, w = 400 }
@@ -21232,15 +22278,10 @@ print("1.23.7 fixes and speed-ups")
         for _i, e in ipairs(RH.hist) do names[#names + 1] = e.file:match("[^/]+$") end
         check(gone == 2 and #RH.hist == 2 and flushed == 1 and names[1] == "Book.epub" and names[2] == "Not Ours.epub",
             "music stand-ins taken out of the reading history at start (here, or by another spelling of the path); others kept (" .. table.concat(names, ", ") .. ")")
-        RH:addItem(edir .. "/Road Trip.epub")
-        RH:addItem("/mnt/base-us/GZreader/Music/Road Trip.epub")
-        check(#RH.hist == 2, "…and kept out whatever opens one")
-        RH:addItem(WORK .. "/Another.epub")
-        check(#RH.hist == 3 and RH.hist[1].file:match("Another"), "…books still go in")
         check(MF.folderForPath(plugin, "/mnt/base-us/GZreader/Music/Road Trip.epub") == "playlist-7"
             and MF.folderForPath(plugin, WORK .. "/Road Trip.epub") == nil,
-            "a stand-in by another spelling of its path still plays (not opened as a book)")
-        plugin.store.music_stubs["Road Trip.epub"] = nil
+            "a stand-in is known by another spelling of its path too")
+        plugin.store.music_stubs = nil
         package.loaded["readhistory"] = saved_rh
     end
 

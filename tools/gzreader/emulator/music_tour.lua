@@ -19,6 +19,8 @@ local function menuTitled(pat)
     -- (1.22: the Music tab is the CD player's library: its lists on the insert)
     local CD = package.loaded["gzreader_cdscreen"]
     local cd = CD and CD.instance
+    -- (the Collection page opens on its stack: its lists are behind Browse)
+    if cd and cd.mode == "library" and not cd.browse then cd:onLibrary() end
     if cd and cd.nav and cd.mode == "library" and tostring(cd.nav.title):match(pat) then return cd.nav end
     for i = #stack(), 1, -1 do
         local w = stack()[i].widget

@@ -30,7 +30,10 @@ s[#s + 1] = { fn = function()
         local dir = lib .. "/.audiobooks/" .. id
         os.execute("mkdir -p '" .. dir .. "'")
         local f = io.open(dir .. "/audiobook.json", "wb")
-        f:write(Json.encode({ id = id, title = b[1], durationMs = 3600000 * i })); f:close()
+        f:write(Json.encode({ id = id, title = b[1], author = b[2], durationMs = 3600000 * i, files = { "audiobook.mp3" },
+            tracks = { { file = "audiobook.mp3", start = 0, durationMs = 3600000 * i } },
+            chapters = { { title = "One", startTimeMs = 0 }, { title = "Two", startTimeMs = 1800000 * i } } })); f:close()
+        f = io.open(dir .. "/audiobook.mp3", "wb"); f:write("ID3"); f:close()
         copy(COVERS .. "/c" .. i .. ".jpg", dir .. "/cover.jpg")
         plugin.store.audiobooks[id] = { title = b[1], author = b[2] }
         require("gzreader_abfolder").writeStub(plugin, id)
@@ -39,9 +42,11 @@ s[#s + 1] = { fn = function()
         local dir = lib .. "/.music/album-" .. i
         os.execute("mkdir -p '" .. dir .. "'")
         copy(COVERS .. "/c" .. (10 - i) .. ".jpg", dir .. "/cover.jpg")
-        require("gzreader_musicfolder").writeStub(plugin, { dir = dir, title = a[1], artist = a[2], kind = "album",
-            tracks = { {}, {}, {} } })
+        local f = io.open(dir .. "/collection.json", "wb")
+        f:write(Json.encode({ kind = "album", key = tostring(i), title = a[1], artist = a[2], tracks = {} })); f:close()
     end
+    -- (music has no stand-in books any more: an empty Music folder is the CD player's place on the shelf)
+    require("gzreader_musicfolder").sync(plugin)
     print("[emu] stand-ins written")
 end, after = 2 }
 s[#s + 1] = { combo = { "Alt", "W" }, after = 8 } -- the Downloads tab
@@ -68,6 +73,34 @@ end, after = 1 }
 s[#s + 1] = { shot = "audiobooks" }
 s[#s + 1] = { key = "Down", after = 3 } -- the 5-way onto a tape: a frame
 s[#s + 1] = { shot = "audiobooks-focus" }
-s[#s + 1] = go("Music")
-s[#s + 1] = { shot = "music" }
+-- the CD player chosen: the music player (it was a folder of stand-in books)
+s[#s + 1] = { fn = function()
+    local fm = require("apps/filemanager/filemanager").instance
+    fm.file_chooser:changeToPath(fm.gzreader:libraryDir())
+end, after = 10 }
+s[#s + 1] = { fn = function()
+    local fc = require("apps/filemanager/filemanager").instance.file_chooser
+    local View = require("gzreader_shelfview")
+    for _i, it in ipairs(fc.item_table) do
+        if View.specialOf(it) == "Music" then fc:onMenuSelect(it) end
+    end
+    local top = require("ui/uimanager")._window_stack
+    print("[emu] the CD player chosen: on top is " .. tostring(top[#top].widget.name))
+end, after = 8 }
+s[#s + 1] = { shot = "music-player" }
+-- the walkman chosen: the audiobook player on its Shelf page
+s[#s + 1] = { fn = function()
+    local UIManager = require("ui/uimanager")
+    local top = UIManager._window_stack
+    if top[#top].widget.name == "gzreader cd player" then UIManager:close(top[#top].widget) end
+    local fc = require("apps/filemanager/filemanager").instance.file_chooser
+    local View = require("gzreader_shelfview")
+    for _i, it in ipairs(fc.item_table) do
+        if View.specialOf(it) == "Audiobooks" then fc:onMenuSelect(it) end
+    end
+    local w = top[#top].widget
+    print("[emu] the walkman chosen: on top is the audiobook player " .. tostring(w.gz_player) .. ", page " .. tostring(w.mode)
+        .. ", playing " .. tostring(w.player and w.player.playing))
+end, after = 8 }
+s[#s + 1] = { shot = "audiobook-player" }
 return s

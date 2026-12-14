@@ -183,6 +183,7 @@ local defaults = {
             ct_audiobooks = false, -- GZreader: the Catalog's Audiobooks page, off until turned on
             ct_house = false, -- GZreader: Home Assistant (the House tab), off until turned on
             ct_recipes = false, -- GZreader: Mealie (the Recipes tab), off until turned on
+            ct_podcasts = false, -- GZreader: PinePods (the Podcasts tab), off until turned on
         },
         -- Grimmory build: a navbar tab that opens the Grimmory library
         -- (GZreader: the Catalog: books, audiobooks, music; id kept).
@@ -242,10 +243,18 @@ local defaults = {
                 label = "Recipes",
                 icon = "tab_recipes",
             },
+            -- GZreader: PinePods' shows (the Podcasts tab)
+            {
+                id = "ct_podcasts",
+                type = "action",
+                action = { gzreader_podcasts = true },
+                label = "Podcasts",
+                icon = "tab_podcasts",
+            },
         },
         tab_order = {
             "home", "books", "ct_grimmory", "ct_notes", "ct_calendar",
-            "continue", "favorites", "ct_music", "ct_audiobooks", "ct_house", "ct_recipes", -- listed (off) so they can be turned on in Settings
+            "continue", "favorites", "ct_music", "ct_audiobooks", "ct_house", "ct_recipes", "ct_podcasts", -- listed (off) so they can be turned on in Settings
         },
         -- the tab list format the tab bar expects: tab_order lists every tab
         -- in Settings → Navbar → Tabs, show_tabs says which are on. Without
