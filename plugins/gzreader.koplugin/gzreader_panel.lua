@@ -279,6 +279,7 @@ function Panel.catalog()
             { id = "audiobook", label = _("Audiobook"), note = _("while one plays"), available = Touch.player },
             { id = "output", label = _("Output"), note = _("with Music Assistant, while this Kindle plays over Bluetooth"), available = Touch.btAudio },
             { id = "flashcards", label = _("Flashcards"), note = _("make cards with your AI service, and quiz yourself") },
+            { id = "print", label = _("Print"), note = _("this page or pages you choose, on a printer on your Wi-Fi"), available = function() return not usbOnly() end },
         } },
     }
 end
@@ -649,6 +650,9 @@ function Panel.bookTiles(plugin, ui)
     -- (cards made from what you read, and a quiz: gzreader_flashcards.lua)
     local okf, Cards = pcall(require, "gzreader_flashcards")
     if okf then list[#list + 1] = Cards.tile(plugin, ui) end
+    -- (pages of the book on a network printer: gzreader_print.lua)
+    local okp, Print = pcall(require, "gzreader_print")
+    if okp then list[#list + 1] = Print.tile(plugin, ui) end
     return shown("book", list)
 end
 

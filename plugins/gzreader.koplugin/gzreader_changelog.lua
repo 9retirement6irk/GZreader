@@ -7,6 +7,12 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "Printing: a book's pages and your notes on a printer on your Wi-Fi", text = "GZreader prints on a network printer (IPP: AirPrint and IPP Everywhere printers). Set one up in Settings → General → Printing: GZreader looks for printers on your Wi-Fi, or takes an address. In a book, the quick panel's Print tile prints this page or pages you choose (3-5, or 2, 7-9), as you see them, highlights included. An open note's options have Print…: its text is laid out for the paper, and each drawing or picture gets a page. Pages are made on the Kindle, so no computer is needed; the printer has to take PDF or JPEG. Letter or A4, one side." },
+        },
+    },
+    {
         version = "2026.12.14",
         changes = {
             { short = "The Library: Downloads and the Catalog as one tab, with an A–Z strip (View → Unified, or the widget board)", text = "The Library puts what's on the Kindle and what's on your server in one tab. Choose it with View → Unified in the quick panel, or with Home as a widget board. It's a list or covers that scroll by rows, with drop-downs for the order, what's shown (all books, on this Kindle, by format: EPUB, narrated EPUB, audiobooks) and Browse (authors, series, libraries, magazines… shown in the Library itself). An A–Z strip runs down the side in Title and Series order, a scroll bar in any other. A hold on a book that's on the Kindle opens its menu; a narrated book shows once." },

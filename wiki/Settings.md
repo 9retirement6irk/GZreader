@@ -5,7 +5,7 @@ Open Settings from the quick panel's **Settings** tile. Each thing has one place
 | Row | What's in it |
 |---|---|
 | **Wi‑Fi** | On, Off or Auto ([Wi‑Fi](Wi-Fi)), and your networks |
-| **General** | About, Software update, Storage, Battery, Time and date, Transfer or reset, Add-ons, Setup Guide |
+| **General** | About, Software update, Storage, Battery, Time and date, Transfer or reset, Add-ons, [Printing](Printing), Setup Guide |
 | **Display and light** | the screen's flashing, brightness and warmth, Dark mode, the menu text's size and font, the menu style |
 | **Sleep and wallpaper** | the sleep screen, the Home background, when it sleeps |
 | **Audio** | [Bluetooth](Bluetooth), read aloud, the headphone jack (devices with sound) |

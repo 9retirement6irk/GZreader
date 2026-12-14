@@ -3217,6 +3217,11 @@ function NoteView:onOptions()
         rows[#rows + 1] = { { text = m.pinned and _("Unpin") or _("Pin"), align = "left", callback = run(function() self:onPin() end) } }
         rows[#rows + 1] = { { text = _("Archive"), align = "left", callback = run(function() self:onArchive(true) end) } }
     end
+    -- (the note on paper, on a printer on the Wi-Fi: gzreader_print.lua)
+    local okp, Print = pcall(require, "gzreader_print")
+    if okp and Print.available(self.plugin) then
+        rows[#rows + 1] = { { text = _("Print…"), align = "left", callback = run(function() Print.note(self.plugin, m) end) } }
+    end
     rows[#rows + 1] = { { text = _("Delete…"), align = "left", callback = run(function() self:onDelete() end) } }
     rows[#rows + 1] = { { text = _("Back to the board"), align = "left", callback = run(function() self:onClose() end) } }
     dialog = Notes.keyedDialog(_("Note"), rows)
