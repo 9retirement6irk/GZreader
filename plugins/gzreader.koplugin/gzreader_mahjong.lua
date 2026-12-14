@@ -428,7 +428,7 @@ function Mahjong.play(plugin, a, b, now)
         local n = 0
         for _id in pairs(m.layouts) do n = n + 1 end
         stats.mahjong_layouts = n
-        out.unlocked = Board().record(plugin, { kind = "mahjong", set = { title = Mahjong.layoutName(g.layout) } }, now)
+        out.unlocked = Board().record(plugin, { kind = "mahjong", set = { title = Mahjong.layoutName(g.layout) }, began = g.began, helped = not clean or nil }, now)
         plugin:save()
     elseif plugin.saveSoon then plugin:saveSoon() else plugin:save() end
     return out
