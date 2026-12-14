@@ -14,12 +14,16 @@ With a [device hub](Device-Hub), you can keep the PinePods sign-in there instead
 
 The key is kept with GZreader's other sign-ins and never written to the log. **Disconnect** removes the address and the key from the Kindle; delete the key in PinePods too.
 
-## The tab
+## The tab: the Podcasts player
+
+The tab opens a player of its own, in the look of the [music](Music) and audiobook players: big serif names, flat keys, its pages named along the foot (**Podcasts**, **On this Kindle**, **Listening**), **✕** in the corner on touch Kindles, and the quick panel by a pull down from the top or Menu. What's playing rides on a strip above the pages' names; tap it for Listening.
+
+The **Podcasts** page lists:
 
 | Row | What it lists |
 |---|---|
 | **Refresh** | fetches the lists again (they're kept on the Kindle between visits) |
-| **Now playing** | the episode in the player, when there is one; a tap opens the player |
+| **Now playing** | the episode in the player, when there is one; a tap opens the Listening page |
 | **Continue listening** | episodes you've started and not finished |
 | **Queue** | your PinePods queue, in its order |
 | **Latest episodes** | the newest episodes of your shows |
@@ -34,7 +38,16 @@ An episode's row says how long it is and when it came out, how much is left once
 
 ## Playing
 
-An episode plays in the same player as music, so everything that works for music works here: the player's screen with its seek strip, the quick panel's Music tile, the sleep timer, headphones unplugged pausing it, and one thing playing at a time (starting an audiobook or read aloud pauses the episode).
+The **Listening** page shows the episode in the player, or the one to go on with: its picture in a radio's frame (tap it to play or pause), its name and show, how much is left, a strip you can tap to jump, and **−15** · play / pause · **+30**, with **Episode…** (its box) and **Stop** under them.
+
+| Keys (Kindles with a keyboard) | |
+|---|---|
+| F / Q / G | Podcasts / On this Kindle / Listening |
+| C, X, V, E | play or pause, 15 s back, 30 s on, stop |
+| ▲ ▼, ◀ ▶, Press | choose a line, turn the page, open it (on Listening: ◀ ▶ skip, Press plays or pauses) |
+| Back | up a list, then from Listening to the lists, then close (it keeps playing) |
+
+Underneath, an episode is played by the same engine as music, so the quick panel's Music tile, the sleep timer, headphones unplugged pausing it, and one thing playing at a time (starting an audiobook or read aloud pauses the episode) all work as for music.
 
 - Your place is kept on the Kindle as it plays, and sent to PinePods when you pause or stop **if Wi‑Fi is on**. Pausing doesn't turn Wi‑Fi on; what couldn't be sent goes the next time you tap Refresh.
 - An episode heard to its end is marked as played in PinePods and deleted from the Kindle. Turn on **Keep played episodes** (Settings → Accounts and services → Podcasts) to keep them until you delete them.
