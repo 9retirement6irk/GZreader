@@ -50,6 +50,17 @@ check(perf_check.SOFT == {"quick panel x3", "10 moves on Home"}, "only those two
 lines, bad = perf_check.compare(run_of(1.0, **{"20 page turns": 11.0}), base)
 check(not bad and "-8%" in "\n".join(lines), "a machine twice as slow (calibration 1.0 s): compared as such, no failure")
 
+# a machine that calibrates faster than the baseline's: the emulator isn't faster by as much
+fast_base = {"calibration": 0.437, "phases": {"open a book": {"cpu": 0.87}, "close the book": {"cpu": 0.87}, "20 page turns": {"cpu": 2.15}}}
+lines, bad = perf_check.compare(run_of(0.315, **{"open a book": 1.02, "close the book": 1.10, "20 page turns": 1.61}), fast_base)
+text = "\n".join(lines)
+check(not bad and "open a book: 1.02 s, +17%" in text and "⚠️ close the book: 1.10 s, +26%" in text and "❌" not in text,
+      "a faster machine with the baseline's CPU seconds: not a failure (it read +63% and +76% by its calibration alone)")
+lines, bad = perf_check.compare(run_of(0.315, **{"open a book": 1.40}), fast_base)
+check(bad and "❌ open a book: 1.40 s, +61%" in "\n".join(lines), "…a faster machine and half as many CPU seconds again: still fails")
+lines, bad = perf_check.compare(run_of(0.6, **{"open a book": 1.9}), fast_base)
+check(bad and "❌ open a book" in "\n".join(lines), "a slower machine is still compared by its calibration (+59%)")
+
 lines, bad = perf_check.compare(run_of(0.5, startup=0.29), base)
 check(not bad, "under 0.3 s of CPU: too short to judge (+45%, shown only)")
 
