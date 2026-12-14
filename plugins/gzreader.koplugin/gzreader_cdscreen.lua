@@ -153,14 +153,76 @@ function CDScreen.keyEvents()
         Up = { { "Up" } }, Down = { { "Down" } }, Play = { { "Press" } },
         Home = { { "Home" } },
         Close = { { Device.input and Device.input.group and Device.input.group.Back or "Back" } },
-        CloseMenu = { { "Menu" } },
+        Panel = { { "Menu" } },
     }
+end
+
+---------------------------------------------------------------- the corner (this player's and the audiobook player's)
+
+--[[ As the daily paper and the game board have it: on touch Kindles a ✕ in the top right corner
+closes the player (what plays keeps playing), and a pull down from the top edge opens the quick
+panel; with keys, Menu opens the quick panel (Back closes). ]]
+
+CDScreen.PULL_ZONE = 0.12 -- (of the screen's height: a swipe down that begins there is a pull down)
+CDScreen.CLOSE = 38       -- the ✕'s size, before scaling
+
+--- The room over a page: with the ✕ on touch Kindles, a thin margin with keys alone. Pure but for `touch`.
+function CDScreen.topRoom(touch, scale)
+    return math.floor(((touch and (CDScreen.CLOSE + 12) or 14)) * (scale or 1))
+end
+
+--- Was `ges` a pull down from the top edge of a screen `h` high? Pure.
+function CDScreen.pulledDown(ges, h)
+    if not (type(ges) == "table" and ges.direction == "south" and type(ges.pos) == "table" and ges.pos.y) then return false end
+    return ges.pos.y < (h or Device.screen:getHeight()) * CDScreen.PULL_ZONE
+end
+
+--- The quick panel over a player (`how`: "Menu" or "pulled down", for the log).
+function CDScreen.openPanel(plugin, how)
+    local ok, Panel = pcall(require, "gzreader_panel")
+    if not ok then return false end
+    Log.info("player: the quick panel opened (" .. tostring(how or "pulled down") .. ")")
+    Panel.show(plugin)
+    return true
+end
+
+--- `frame` (a player's whole screen, `sw` wide) with the ✕ over its top right corner on a touch
+--- Kindle; a tap on it: `close()`. Kindles with keys alone: `frame` as it is.
+function CDScreen.withCorner(frame, sw, margin, close)
+    if not Device:isTouchDevice() then return frame end
+    local d = S(CDScreen.CLOSE)
+    local x = CDScreen.Paint:new{ w = d, h = d,
+        paint = function(bb, px, py)
+            local r = math.floor(d / 2)
+            local cx, cy = px + r, py + r
+            bb:paintCircle(cx, cy, r, WHITE)
+            bb:paintCircle(cx, cy, r, BLACK, math.max(2, S(2)))
+            local arm, t = math.floor(r * 0.42), math.max(2, S(2))
+            for i = -arm, arm do
+                bb:paintRect(cx + i - math.floor(t / 2), cy + i - math.floor(t / 2), t, t, BLACK)
+                bb:paintRect(cx + i - math.floor(t / 2), cy - i - math.floor(t / 2), t, t, BLACK)
+            end
+        end,
+        tap = function() close() return true end }
+    local OverlapGroup = require("ui/widget/overlapgroup")
+    return OverlapGroup:new{ dimen = Geom:new{ w = sw, h = frame:getSize().h }, allow_mirroring = false,
+        frame,
+        VerticalGroup:new{ align = "left", VerticalSpan:new{ width = S(6) },
+            HorizontalGroup:new{ HorizontalSpan:new{ width = sw - margin - d }, x } },
+    }
+end
+
+--- A player's gestures on a touch Kindle: a swipe (a pull down from the top edge is the quick panel).
+function CDScreen.cornerGestures(screen)
+    if not Device:isTouchDevice() then return nil end
+    return { PlayerSwipe = { GestureRange:new{ ges = "swipe", range = function() return screen.dimen end } } }
 end
 
 function CDScreen:init()
     local sw, sh = Device.screen:getWidth(), Device.screen:getHeight()
     self.dimen = Geom:new{ x = 0, y = 0, w = sw, h = sh }
     self.key_events = CDScreen.keyEvents()
+    self.ges_events = CDScreen.cornerGestures(self)
     self.picked = nil
     self.covers, self.n_covers = {}, 0
     self.mode = (self.library or not Music().current) and "library" or "now"
@@ -1540,7 +1602,7 @@ function CDScreen:build()
     if self.mode == "library" then self:ensureLibrary() end
     -- (what can be drawn again on its own: the time, the lines of a list)
     self.live, self.case_taps, self.case_first, self.case_mode = nil, {}, nil, self.mode
-    local top = S(14)
+    local top = CDScreen.topRoom(Device:isTouchDevice(), S(1000) / 1000)
     local tabs = self:tabBar(sw)
     local avail = sh - top - tabs:getSize().h
     local body
@@ -1551,13 +1613,14 @@ function CDScreen:build()
     else body = self:nowBody(inner, avail, p, margin) end
     -- (the pages' names stay at the foot whatever the page holds)
     local spare = math.max(0, avail - body:getSize().h)
-    self[1] = FrameContainer:new{ background = WHITE, bordersize = 0, padding = 0, width = sw, height = sh,
+    -- (✕ in the corner on touch Kindles: close, the music plays on)
+    self[1] = CDScreen.withCorner(FrameContainer:new{ background = WHITE, bordersize = 0, padding = 0, width = sw, height = sh,
         VerticalGroup:new{ align = "left",
             VerticalSpan:new{ width = top },
             FrameContainer:new{ bordersize = 0, padding = 0, padding_left = margin, background = WHITE, body },
             VerticalSpan:new{ width = spare },
             tabs,
-        } }
+        } }, sw, margin, function() self:onClose(true) end)
     self:schedule()
 end
 
@@ -1911,7 +1974,13 @@ function CDScreen:onClose(really)
     UIManager:close(self, "full")
     return true
 end
-function CDScreen:onCloseMenu() return self:onClose() end
+--- Menu: the quick panel (it was another way to close).
+function CDScreen:onPanel() return CDScreen.openPanel(self.plugin, "Menu") end
+--- A pull down from the top edge: the quick panel.
+function CDScreen:onPlayerSwipe(_arg, ges)
+    if CDScreen.pulledDown(ges, self.dimen.h) then return CDScreen.openPanel(self.plugin, "pulled down") end
+    return false
+end
 
 function CDScreen:onShow() UIManager:setDirty(self, "full") end
 

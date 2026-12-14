@@ -26,8 +26,10 @@ Pick one to download it. Then the player opens. It looks like the [music player]
 | 5-way on Chapters | ▲ ▼ choose, ◀ ▶ pages, Press plays from there |
 | 5-way on Timer | ◀ ▶ 5 minutes less or more, ▲ ▼ the end of this chapter, Press off or 30 minutes |
 | 5-way on Shelf | ◀ ▶ through the books, Press listens, ▲ the order, ▼ Browse |
-| Menu | about, chapters, sleep timer, stop, close |
+| Menu | the quick panel |
 | Back | Listening again, then close (it keeps playing) |
+
+On a touch Kindle the **✕** in the top right corner closes the player from any page (the book plays on), and a pull down from the top edge opens the quick panel.
 
 Your downloaded audiobooks are also in Downloads → **Audiobooks**, the walkman on the shelf. Your place is kept in sync with your server, and the quick panel's **Audiobook** tile brings the player back while it plays.
 

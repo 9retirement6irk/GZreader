@@ -20497,6 +20497,49 @@ print("Audiobook player: four pages (Shelf, Chapters, Timer, Listening), the tim
     check(fake.mode == "now", "a page that doesn't exist: Listening")
 end)()
 
+print("The music and audiobook players: ✕ in the corner, the quick panel")
+;(function()
+    local CD = require("gzreader_cdscreen")
+    local AB = require("gzreader_audiobook")
+    check(CD.topRoom(true, 1) == CD.CLOSE + 12 and CD.topRoom(false, 1) == 14 and CD.topRoom(true, 2) == 2 * (CD.CLOSE + 12),
+        "room over a page for the ✕ on touch Kindles; the thin margin as before with keys alone")
+    check(CD.pulledDown({ direction = "south", pos = { x = 300, y = 40 } }, 800) and not CD.pulledDown({ direction = "south", pos = { x = 300, y = 200 } }, 800)
+        and not CD.pulledDown({ direction = "north", pos = { x = 300, y = 40 } }, 800) and not CD.pulledDown({ direction = "south" }, 800) and not CD.pulledDown(nil, 800),
+        "a pull down: a swipe down that begins at the top edge (not one lower down, nor a swipe up)")
+    local kev = CD.keyEvents()
+    check(kev.Panel and kev.Panel[1][1] == "Menu" and kev.CloseMenu == nil and kev.Close ~= nil, "the music player: Menu is the quick panel (it closed the player); Back still closes")
+    local Panel = require("gzreader_panel")
+    local was_show, shown = Panel.show, {}
+    Panel.show = function(pl) shown[#shown + 1] = pl end
+    local plugin_a, plugin_b = { name = "a" }, { name = "b" }
+    check(CD.onPanel({ plugin = plugin_a }) == true and shown[1] == plugin_a, "Menu on the music player: the quick panel opens over it")
+    check(CD.onPlayerSwipe({ plugin = plugin_a, dimen = { h = 800 } }, nil, { direction = "south", pos = { x = 10, y = 30 } }) == true and #shown == 2
+        and CD.onPlayerSwipe({ plugin = plugin_a, dimen = { h = 800 } }, nil, { direction = "west", pos = { x = 10, y = 30 } }) == false and #shown == 2,
+        "…a pull down from its top edge too; another swipe does nothing")
+    local ABS = AB.Screen
+    check(ABS.onPanel({ player = { plugin = plugin_b } }) == true and shown[3] == plugin_b, "Menu on the audiobook player: the quick panel (it opened a list of what's on the pages now)")
+    check(ABS.onPlayerSwipe({ player = { plugin = plugin_b }, dimen = { h = 800 } }, nil, { direction = "south", pos = { x = 10, y = 90 } }) == true and #shown == 4
+        and ABS.onPlayerSwipe({ player = { plugin = plugin_b }, dimen = { h = 800 } }, nil, { direction = "south", pos = { x = 10, y = 400 } }) == false,
+        "…and a pull down from its top edge")
+    Panel.show = was_show
+    check(ABS.onOptions == nil, "the audiobook player's Menu list is gone")
+    -- the ✕: on touch Kindles only
+    local Dev = require("device")
+    local was_touch = Dev.isTouchDevice
+    Dev.isTouchDevice = function() return false end
+    local frame = { getSize = function() return { w = 600, h = 800 } end }
+    check(CD.withCorner(frame, 600, 24, function() end) == frame and CD.cornerGestures({}) == nil, "a Kindle with keys alone: no ✕ and no gestures (Back closes, Menu is the panel)")
+    Dev.isTouchDevice = was_touch
+    local csrc = io.open(PLUGIN .. "/gzreader_cdscreen.lua"):read("*a")
+    local asrc = io.open(PLUGIN .. "/gzreader_audiobook.lua"):read("*a")
+    check(csrc:find("sw, margin, function() self:onClose(true) end)", 1, true) and csrc:find("self.ges_events = CDScreen.cornerGestures(self)", 1, true)
+        and csrc:find("local top = CDScreen.topRoom(Device:isTouchDevice(), S(1000) / 1000)", 1, true),
+        "the music player draws the ✕ over its top right corner (a tap closes it outright, the music plays on) and takes the pull down")
+    check(asrc:find("sw, margin, function() self:closeKeep() end)", 1, true) and asrc:find("self.ges_events = CD.cornerGestures(self)", 1, true)
+        and asrc:find('Panel = { { "Menu" } },', 1, true) and asrc:find("local top = CD.topRoom(Device:isTouchDevice(), S(1000) / 1000)", 1, true),
+        "the audiobook player too (its ✕ closes from any page, the book plays on)")
+end)()
+
 print("Audiobook player: the 5-way goes from key to key (Kindle 3)")
 ;(function()
     local S = require("gzreader_audiobook").Screen
