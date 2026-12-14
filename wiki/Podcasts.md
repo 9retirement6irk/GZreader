@@ -10,6 +10,8 @@ It needs a Kindle that can play sound (a speaker, a headphone jack, or Bluetooth
 2. On the Kindle: **Settings → Accounts and services → Podcasts** → **Connect by typing** (PinePods' address and the key), or **Connect with QR code** to type them on your phone (the setup page's **Podcasts** tab).
 3. Turn on **Podcasts tab** on the same Settings page. It can also be turned on or moved in Settings → Home and tabs → Tab bar → Tabs, and added to the quick panel as a tile.
 
+With a [device hub](Device-Hub), you can keep the PinePods sign-in there instead (a person's page → **Podcasts**): each of their devices is then signed in by the hub. A device already signed in can send its sign-in to the hub (Settings → Accounts and services → Device hub → **Send sign-ins to the hub**).
+
 The key is kept with GZreader's other sign-ins and never written to the log. **Disconnect** removes the address and the key from the Kindle; delete the key in PinePods too.
 
 ## The tab

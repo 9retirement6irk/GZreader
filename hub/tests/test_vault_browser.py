@@ -198,7 +198,7 @@ def main():
         go(me, "books")
         check(page.locator("[data-view]:visible").count() == 1 and page.url.endswith("/users/%d?s=books" % me)
               and [c.inner_text().strip() for c in page.locator('[data-view="%d"] nav.side a' % me).all()]
-              == ["Kindles", "Books", "Notes", "Photos", "Recipes", "House", "Calendar", "Music", "AI", "Daily paper", "Account"],
+              == ["Kindles", "Books", "Notes", "Photos", "Recipes", "House", "Calendar", "Music", "Podcasts", "AI", "Daily paper", "Account"],
               "a person's page, moved to within the page: their Kindles, sign-ins by category (as on the Kindle's own setup page), paper and account")
         page.go_back()
         page.locator('[data-panel="%d:kindles"]' % me).wait_for(state="visible")
