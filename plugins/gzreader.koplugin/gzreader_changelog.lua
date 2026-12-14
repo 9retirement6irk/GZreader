@@ -12,6 +12,8 @@ return {
             { short = "Notes: search by meaning, when your Memos has its AI search turned on", text = "Notes: when your Memos has its AI turned on (Memos 26.12 or later), Search has By meaning, which finds notes about what you typed even without those words, the closest first. A word search that finds nothing offers it too. Without Memos' AI nothing changes." },
             { short = "Notes: Ask your notes, a question answered by your AI from the notes Memos finds about it", text = "Notes: with Memos' AI search and an AI key, the search box has Ask your notes. Memos picks the notes closest to your question, your AI answers from them alone, and the answer lists the notes it used; Show these notes puts them on the board." },
             { short = "Notes: Memos' AI suggests up to three tags when you save a note that has none", text = "Notes: saving a note with no tags, a Memos with AI tag suggestions offers up to three, your own tags first. Untick any you don't want and save, or save without. Only while online; Settings → Notes → Suggest tags when saving turns it off." },
+            { short = "Game board: bigger text in Achievements, most of all on a Scribe", text = "Game board: the Achievements screen (the trophies and the score card) has bigger text, and a third bigger again on a big screen such as the Kindle Scribe. The calendar's days are in bold." },
+            { short = "Mahjong: a cleared table counts its time, so the score card shows a best time", text = "Mahjong: clearing a table now records how long it took (from your first pair) and whether you used Hint, Undo or Shuffle, so the score card and Lately show its time and best time, as for the other puzzles. Tables cleared before this have no time." },
         },
     },
     {
