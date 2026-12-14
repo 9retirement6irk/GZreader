@@ -17241,6 +17241,27 @@ print("Calendar tab")
                 Tint.box(fb, 1, 2, 0, 40, "C", "G")
                 check(#calls == 2 and calls[1][1] == "grey" and calls[1][6] == "G" and calls[2][1] == "greyround" and calls[2][7] == 5,
                     "…and a box is painted in its grey as before (nothing with no grey, nothing for an empty box)")
+                -- (a real colour is cdata whose comparison indexes both sides: compared with nil it stops
+                -- LuaJIT, "attempt to index local 'color'". The quick panel's sliders did, through here.)
+                local okc, shade = pcall(function()
+                    local ffi = require("ffi")
+                    local ct = ffi.metatype(ffi.typeof("struct { int a; }"), { __eq = function(x, y) return x.a == y.a end })
+                    return ct(7)
+                end)
+                if okc then
+                    calls = {}
+                    local okb, errb = pcall(function()
+                        Tint.box(fb, 1, 2, 30, 40, nil, shade)
+                        Tint.box(fb, 1, 2, 30, 40, nil, shade, 4)
+                    end)
+                    check(okb and #calls == 2 and calls[1][6] == shade, "a grey given as a real colour is painted, never compared with nil (" .. tostring(errb) .. ")")
+                end
+                local tsrc = io.open(PLUGIN .. "/gzreader_tint.lua"):read("*a")
+                local cmp = 0
+                for l in tsrc:gmatch("[^\n]+") do
+                    if (l:find("[%w_]%s*[~=]=%s*nil") and not l:find("^%s*%-%-") and not l:find("config == nil")) then cmp = cmp + 1 end
+                end
+                check(cmp == 0, "gzreader_tint.lua compares nothing with nil but its config (" .. cmp .. ")")
                 Colour.enabled = function() return true end
                 Colour.of = function(hex) return "rgb:" .. tostring(hex) end
                 check(Tint.accentHex({}) == Tint.DEFAULT and Tint.accentHex({ accent_color = "#000000" }) == Tint.DEFAULT and Tint.accentHex({ accent_color = "#B5179E" }) == "#B5179E"

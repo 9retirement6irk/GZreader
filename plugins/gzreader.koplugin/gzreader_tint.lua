@@ -87,7 +87,7 @@ function Tint.box(bb, x, y, w, h, col, grey, r)
     r = r or 0
     if col and r > 0 and bb.paintRoundedRectRGB32 then return bb:paintRoundedRectRGB32(x, y, w, h, col, r) end
     if col and bb.paintRectRGB32 then return bb:paintRectRGB32(x, y, w, h, col) end
-    if grey == nil then return end
+    if not grey then return end -- (not an equality test: a colour compared with nothing stops LuaJIT)
     if r > 0 then return bb:paintRoundedRect(x, y, w, h, grey, r) end
     return bb:paintRect(x, y, w, h, grey)
 end
