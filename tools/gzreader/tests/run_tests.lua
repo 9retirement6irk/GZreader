@@ -16664,48 +16664,89 @@ print("Calendar tab")
         Cal.plugin, Cal.events = nil, nil
     end
 
-    print("Home as a desk (gzreader_desk.lua)")
+    print("Home as a widget board (gzreader_homeboard.lua), in the Desk view's place")
     do
-        local Desk = require("gzreader_desk")
-        -- where things go: bands down the desk, shared by what's there
-        local all = { "book", "paper", "quick", "draw", "journal", "note1", "note2", "note3", "calendar", "games", "recipes", "house", "shelf", "catalog" }
-        local L = Desk.layout(all, 600, 700, 1)
+        local HB = require("gzreader_homeboard")
+        -- where the cards go: the greeting, the book with small tiles beside it, wide cards two to a row, more tiles at the foot
+        local all = { "book", "calendar", "paper", "notes", "house", "recipes", "games", "discover", "streak", "week", "goal", "books" }
+        -- (with music too: six wide cards, three rows of two)
+        local LM = HB.layout({ "book", "calendar", "paper", "notes", "discover", "books", "music" }, 600, 700, 1)
+        check(LM.music.y == LM.books.y and LM.music.x > LM.books.x and LM.calendar.y > LM.music.y and LM.paper.y == LM.calendar.y
+            and LM.discover.y == LM.notes.y and LM.discover.x > LM.notes.x, "Music lies beside Also reading; the other wide cards follow, two to a row")
+        do
+            local Mm, Tm = require("gzreader_music"), require("gzreader_touch")
+            local kept_cur, kept_player = Mm.current, Tm.player
+            local MT = require("gzreader_musictab")
+            local kept_open, opened = MT.open, 0
+            MT.open = function() opened = opened + 1 end
+            local kept_again, again = HB.again, 0
+            HB.again = function() again = again + 1 end
+            local stepped, toggled = 0, 0
+            Tm.player = function() return true end
+            Mm.current = { playing = true, c = { title = "Stranger Things, Vol. 1", artist = "Kyle Dixon" }, track = function() return { title = "Kids" } end,
+                step = function(_p, d) stepped = stepped + d end, toggle = function() toggled = toggled + 1 end }
+            local function music_of(plugin)
+                for _i, t in ipairs(HB.things(plugin, { data = { getFeaturedBook = function() return nil end } })) do if t.id == "music" then return t end end
+            end
+            local mt = music_of({ store = {} })
+            mt.actions.next(); mt.actions.prev(); mt.actions.prev(); mt.actions.toggle(); mt.open()
+            check(mt.title == "Kids" and mt.by == "Kyle Dixon" and mt.playing == true and stepped == -1 and toggled == 1 and again == 4 and opened == 1,
+                "music playing: its card says what and who by; previous, play / pause and next work from the card (which is drawn again); a tap opens the player")
+            Mm.current = nil
+            local idle = music_of({ store = { plex = { token = "x" } } })
+            check(idle and idle.title == nil and idle.actions == nil and music_of({ store = {} }) == nil, "signed in to music with nothing playing: the card says so; no music set up: no card")
+            Tm.player = function() return false end
+            check(music_of({ store = { plex = { token = "x" } } }) == nil, "a Kindle that can't play: no card")
+            Mm.current, Tm.player, MT.open, HB.again = kept_cur, kept_player, kept_open, kept_again
+        end
+        local L = HB.layout(all, 600, 700, 1)
         local places = 0
         for _k in pairs(L) do places = places + 1 end
         local inside, apart = true, true
         for a, p in pairs(L) do
-            if p.x < 12 or p.y < 12 or p.x + p.w > 588 or p.y + p.h > 688 or p.w < 60 or p.h < 40 then inside = false end
+            if p.x < 12 or p.y < 6 or p.x + p.w > 588 or p.y + p.h > 700 - 12 or p.w < 100 or p.h < 40 then inside = false end
             for beside, q in pairs(L) do
                 if a ~= beside and p.x < q.x + q.w and q.x < p.x + p.w and p.y < q.y + q.h and q.y < p.y + p.h then apart = false end
             end
         end
-        check(places == 14 and inside and apart, "the desk's 14 things each have a place on it, none over another, a margin all round")
-        check(L.book.y == L.paper.y and L.book.x < L.paper.x and L.book.w > L.paper.w and L.quick.y > L.book.y + L.book.h - 1
-            and L.quick.y == L.draw.y and L.draw.y == L.journal.y and L.note1.y == L.calendar.y and L.calendar.x > L.note3.x
-            and L.games.y == L.recipes.y and L.recipes.y == L.house.y and L.shelf.y > L.games.y and L.shelf.w + L.catalog.w == 564 and L.shelf.x == 12 and L.catalog.y == L.shelf.y and L.catalog.x > L.shelf.x and L.catalog.w < L.shelf.w
-            and L.catalog.x + L.catalog.w == 588
-            and L.shelf.y + L.shelf.h == 688 and L.paper.x + L.paper.w == 588,
-            "the open book and the paper at the top, the pen tray, the notes with the calendar, the game board, recipe box and house, the shelf and the Catalog's drawers along the foot; filled to the edge")
-        check(L.book.row == 1 and L.paper.col == 2 and L.quick.row == 2 and L.journal.col == 3 and L.calendar.row == 3 and L.calendar.col == 4
-            and L.house.row == 4 and L.shelf.row == 5, "each has its row and column for the 5-way")
-        -- things that aren't set up aren't there: the rest close up
-        local few = Desk.layout({ "book", "shelf" }, 600, 700, 1)
-        check(few.paper == nil and few.quick == nil and few.book.w == 576 and few.book.y == 12 and few.book.h > 400 and few.shelf.row == 2
-            and few.shelf.y + few.shelf.h == 688, "with only a book and the shelf: the book across the desk and most of the way down")
-        local no_draw = Desk.layout({ "book", "paper", "quick", "journal", "note1", "shelf" }, 600, 700, 1)
-        check(no_draw.draw == nil and no_draw.journal.col == 2 and no_draw.quick.w > 250 and no_draw.note1.w == 576,
-            "a Kindle that can't draw: Note and Journal share the tray; one note has its row")
-        check(next(Desk.layout({}, 600, 700, 1)) == nil and next(Desk.layout(nil, 600, 700)) == nil, "nothing: nowhere")
+        check(places == 13 and inside and apart and L.greet.y < L.book.y and L.greet.w == 576,
+            "the board's 12 cards and the greeting each have a place, none over another, a margin all round")
+        check(L.book.x == 12 and L.streak.y == L.book.y and L.week.y == L.book.y and L.streak.x > L.book.x + L.book.w and L.week.x > L.streak.x
+            and L.goal.x == L.streak.x and L.goal.y > L.streak.y and L.house.x == L.week.x and L.house.y == L.goal.y
+            and L.goal.y + L.goal.h == L.book.y + L.book.h and L.week.x + L.week.w == 588,
+            "the book you're reading with four small tiles beside it, two by two: Streak, This week, the goal, the house")
+        check(L.books.y > L.book.y + L.book.h and L.calendar.y == L.books.y and L.calendar.x > L.books.x and L.paper.y > L.books.y and L.notes.y == L.paper.y
+            and L.discover.y > L.paper.y and L.discover.w == 576, "the wide cards two to a row (Also reading, Calendar; the paper, Notes); the odd one (Discover) across the board")
+        check(L.recipes.y > L.discover.y + L.discover.h and L.games.y == L.recipes.y and L.games.x > L.recipes.x and L.recipes.h < L.streak.h + 20
+            and L.games.x + L.games.w == 588, "more small tiles than four: the rest (Recipes, Games) in a row at the foot")
+        check(L.book.row == 1 and L.book.col == 1 and L.streak.row == 1 and L.streak.col == 2 and L.week.col == 3 and L.goal.row == 2 and L.house.col == 3
+            and L.books.row == 3 and L.calendar.col == 2 and L.notes.row == 4 and L.discover.row == 5 and L.games.row == 6 and L.games.col == 2,
+            "each has its row and column for the 5-way")
+        -- cards that aren't set up aren't there: the rest close up
+        local few = HB.layout({ "book", "books" }, 600, 700, 1)
+        check(few.paper == nil and few.book.w == 576 and few.book.h <= 252 and few.books.w == 576 and few.books.y > few.book.y + few.book.h and few.books.h <= 210,
+            "with only a book and Also reading: each across the board, neither stretched down the screen")
+        local three = HB.layout({ "book", "streak", "week", "goal" }, 600, 700, 1)
+        local two = HB.layout({ "book", "house", "recipes" }, 600, 700, 1)
+        check(three.goal.w > three.streak.w * 2 and three.goal.x == three.streak.x and three.goal.y > three.streak.y
+            and two.recipes.x == two.house.x and two.recipes.y > two.house.y and two.house.w == two.recipes.w
+            and HB.layout({ "book", "games" }, 600, 700, 1).games.h == HB.layout({ "book", "games" }, 600, 700, 1).book.h,
+            "three tiles: the third across both columns; two: one over the other; one: as tall as the book")
+        check(next(HB.layout({}, 600, 700, 1)) == nil and next(HB.layout(nil, 600, 700)) == nil, "nothing: nowhere")
+        local big = HB.layout(all, 1072, 1233, 2)
+        check(big.book.x == 24 and big.games.y + big.games.h <= 1233 - 24 and big.greet.h == 104, "on a Paperwhite's screen: in its own measure, all on the one page")
+        check(HB.greeting(3) == "Good night" and HB.greeting(8) == "Good morning" and HB.greeting(13) == "Good afternoon" and HB.greeting(21) == "Good evening"
+            and HB.greeting(nil) == "Good afternoon", "the greeting over the board, by the hour")
         -- what things say
-        check(Desk.percent(0.38) == "38%" and Desk.percent(38) == "38%" and Desk.percent(1) == "100%" and Desk.percent(0) == "0%"
-            and Desk.percent(nil) == nil and Desk.percent(250) == "100%", "how far through a book, from a share or a number")
-        check(Desk.noteText({ content = "# Trail notes\n\n#travel #hiking\n- [ ] headlamp\n- [x] **water** filter\n![map](a.png)\nSee [the plan](https://example.com/p)." })
-            == "Trail notes headlamp water filter See the plan.", "a note's words for its sticky: no heading marks, boxes, tags-only lines, pictures or links' addresses ("
-            .. Desk.noteText({ content = "# Trail notes\n\n#travel #hiking\n- [ ] headlamp\n- [x] **water** filter\n![map](a.png)\nSee [the plan](https://example.com/p)." }) .. ")")
-        check(Desk.noteText({ content = "#only #tags" }) == "" and Desk.noteText({}) == "", "a note of only tags, or of nothing, says nothing")
-        -- a view of the Home tab: the quick panel's View offers Desk there, after Bookshelf
-        local was = G_reader_settings:readSetting(Desk.SETTING)
-        G_reader_settings:saveSetting(Desk.SETTING, nil)
+        check(HB.percent(0.38) == "38%" and HB.percent(38) == "38%" and HB.percent(1) == "100%" and HB.percent(0) == "0%"
+            and HB.percent(nil) == nil and HB.percent(250) == "100%", "how far through a book, from a share or a number")
+        check(HB.noteText({ content = "# Trail notes\n\n#travel #hiking\n- [ ] headlamp\n- [x] **water** filter\n![map](a.png)\nSee [the plan](https://example.com/p)." })
+            == "Trail notes headlamp water filter See the plan.", "a note's words for its card: no heading marks, boxes, tags-only lines, pictures or links' addresses")
+        check(HB.noteText({ content = "#only #tags" }) == "" and HB.noteText({}) == "", "a note of only tags, or of nothing, says nothing")
+        -- a view of the Home tab: the quick panel's View offers it there, after Bookshelf
+        local was = G_reader_settings:readSetting(HB.SETTING)
+        G_reader_settings:saveSetting(HB.SETTING, nil)
+        HB.migrated = true
         local HMd = require("gzreader_homemenu")
         local function modes(at_home)
             local list, on = HMd.displayChoices(at_home)
@@ -16713,159 +16754,140 @@ print("Calendar tab")
             for _i, choice in ipairs(list) do out[#out + 1] = choice.mode end
             return table.concat(out, ","), on
         end
-        local at_home_modes, desk_on = modes(true)
-        check(not Desk.enabled() and Desk.settingsItem == nil and at_home_modes == "bookshelf,desk,list_image_meta,list_image_filename,mosaic_image" and desk_on == false
-            and HMd.DESK.label == "Desk",
-            "off until chosen; on the Home tab, View's choices: Bookshelf, Desk, the lists, Tiles (" .. at_home_modes .. ")")
-        check(modes(false) == "bookshelf,list_image_meta,list_image_filename,mosaic_image", "on Downloads and the other tabs View has no Desk")
+        local at_home_modes, board_on = modes(true)
+        check(not HB.enabled() and at_home_modes == "bookshelf,board,list_image_meta,list_image_filename,mosaic_image" and board_on == false
+            and HMd.BOARD.label == "Widget board" and HMd.DESK == nil,
+            "off until chosen; on the Home tab, View's choices: Bookshelf, Widget board, the lists, Tiles; no Desk (" .. at_home_modes .. ")")
+        check(modes(false) == "bookshelf,list_image_meta,list_image_filename,mosaic_image", "on Downloads and the other tabs View has no Widget board")
         local kept_mode, kept_set, set_to = HMd.displayMode, HMd.setDisplayMode, {}
         HMd.displayMode = function() return "bookshelf" end
         HMd.setDisplayMode = function(m) set_to[#set_to + 1] = m end
-        HMd.chooseDisplay("desk", true)
+        HMd.chooseDisplay("board", true)
         local on1 = select(2, HMd.displayChoices(true))
-        check(Desk.enabled() and on1 == true and #set_to == 0, "Desk chosen: Home is a desk; how books are shown elsewhere is as it was")
+        check(HB.enabled() and on1 == true and #set_to == 0, "Widget board chosen: Home is a board; how books are shown elsewhere is as it was")
         HMd.chooseDisplay("mosaic_image", false)
-        check(Desk.enabled() and set_to[1] == "mosaic_image", "another view chosen on Downloads: the books there change, Home stays a desk")
+        check(HB.enabled() and set_to[1] == "mosaic_image", "another view chosen on Downloads: the books there change, Home stays a board")
         HMd.chooseDisplay("bookshelf", true)
-        check(not Desk.enabled() and #set_to == 1, "Bookshelf chosen on Home: its shelves again (the books' view was the bookshelf already: not set again)")
-        HMd.chooseDisplay("desk", true)
+        check(not HB.enabled() and #set_to == 1, "Bookshelf chosen on Home: its shelves again (the books' view was the bookshelf already: not set again)")
+        HMd.chooseDisplay("board", true)
         HMd.chooseDisplay("list_image_meta", true)
-        check(not Desk.enabled() and set_to[2] == "list_image_meta", "a list chosen on Home: the desk off, books as that list")
+        check(not HB.enabled() and set_to[2] == "list_image_meta", "a list chosen on Home: the board off, books as that list")
         HMd.displayMode, HMd.setDisplayMode = kept_mode, kept_set
-        check(Desk.atHome() == false, "Home not the tab shown (none here): not at Home")
+        check(HB.atHome() == false, "Home not the tab shown (none here): not at Home")
         local vsrc = io.open(PLUGIN .. "/gzreader_homemenu.lua"):read("*a")
-        check(vsrc:find('local cur = desk_on and "desk" or HomeMenu.displayMode()', 1, true) ~= nil and vsrc:find("HomeMenu.chooseDisplay(d.mode, at_home)", 1, true) ~= nil,
-            "the View window ticks Desk while Home is one")
-        G_reader_settings:saveSetting(Desk.SETTING, was)
-        -- what's on it: only what's set up (a plugin with nothing connected: the book and the shelf)
+        check(vsrc:find('local cur = board_on and "board" or HomeMenu.displayMode()', 1, true) ~= nil and vsrc:find("HomeMenu.chooseDisplay(d.mode, at_home)", 1, true) ~= nil,
+            "the View window ticks Widget board while Home is one")
+        -- a Kindle whose Home was a desk has the board; what was off the desk stays off
+        G_reader_settings:saveSetting(HB.SETTING, nil)
+        G_reader_settings:saveSetting(HB.OLD_SETTING, true)
+        G_reader_settings:saveSetting(HB.OLD_HIDDEN, { paper = true, clock = true, battery = true, house = true })
+        G_reader_settings:saveSetting(HB.HIDDEN, nil)
+        HB.migrated = nil
+        local hid = HB.enabled() and HB.hidden() or {}
+        check(HB.enabled() and G_reader_settings:readSetting(HB.OLD_SETTING) == nil and G_reader_settings:readSetting(HB.OLD_HIDDEN) == nil
+            and hid.paper == true and hid.house == true and hid.clock == nil and hid.battery == nil and HB.migrate() == false,
+            "Home was a desk: it's a widget board now, the same cards off it (the desk's clock and battery are no cards); moved once")
+        G_reader_settings:saveSetting(HB.SETTING, false)
+        G_reader_settings:saveSetting(HB.OLD_SETTING, true)
+        HB.migrate()
+        check(not HB.enabled() and G_reader_settings:readSetting(HB.OLD_SETTING) == nil, "…a choice made since isn't undone by the old setting")
+        G_reader_settings:saveSetting(HB.HIDDEN, nil)
+        G_reader_settings:saveSetting(HB.SETTING, was)
+        -- what's on it: only what's set up
         local opened = {}
-        local things = Desk.things({ store = {} }, { data = { getFeaturedBook = function() return { path = "/b/p.epub", title = "Persuasion", authors = "Jane Austen", percent_finished = 0.38 } end },
-            openBook = function(book_path) opened[#opened + 1] = book_path end })
+        local recent = { { path = "/b/p.epub", title = "Persuasion" }, { path = "/b/e.epub", title = "Emma", authors = "Jane Austen", percent_finished = 0.5 }, { path = "/b/untitled.epub" } }
+        local ctx = { data = { getFeaturedBook = function() return { path = "/b/p.epub", title = "Persuasion", authors = "Jane Austen", percent_finished = 0.38 } end,
+            getBooksForStripPage = function(_s, kind, n) return kind == "recently_read" and n == HB.BOOKS + 1 and recent or {} end },
+            openBook = function(book_path) opened[#opened + 1] = book_path end }
+        local things = HB.things({ store = {} }, ctx)
         local ids = {}
         for i, t in ipairs(things) do ids[i] = t.id end
-        check(things[1].id == "book" and things[1].title == "Persuasion" and things[1].percent == "38%" and table.concat(ids, " ") == "book clock battery shelf",
-            "nothing connected: the book you're reading, the clock and battery, and the shelf (" .. table.concat(ids, " ") .. ")")
+        check(things[1].id == "book" and things[1].title == "Persuasion" and things[1].percent == "38%" and table.concat(ids, " ") == "book books",
+            "nothing connected: the book you're reading and the books read lately (" .. table.concat(ids, " ") .. ")")
         things[1].open()
-        check(opened[1] == "/b/p.epub", "the book opens the book")
-        check(things[4].label == "Downloads", "the shelf is named for where it goes: Downloads")
-        local catalog_opened = 0
-        local with_catalog = Desk.things({ store = {}, onShowGrimmoryLibrary = function() catalog_opened = catalog_opened + 1 end },
-            { data = { getFeaturedBook = function() return nil end } })
-        local last = with_catalog[5]
-        last.open()
-        check(last.id == "catalog" and last.label == "Catalog" and with_catalog[4].id == "shelf" and catalog_opened == 1,
-            "the Catalog is on the desk, after the shelf, and opens the Catalog")
-        -- the desk is the whole of Home (no tab bar): the pad of all the notes is beside the sticky notes
+        local rb = things[2].books
+        check(opened[1] == "/b/p.epub" and #rb == 2 and rb[1].title == "Emma" and rb[1].percent == "50%" and rb[1].by == "Jane Austen" and rb[2].title == "untitled"
+            and things[2].label == "Read lately", "the book opens the book; read lately: the others, each with how far through (a file with no title by its name)")
+        local none = HB.things({ store = {} }, { data = { getFeaturedBook = function() return nil end } })
+        check(#none == 1 and none[1].title == "No book open yet" and none[1].percent == nil, "no book yet: one card that says so (and no empty Read lately)")
+        check(#HB.things(nil, ctx) == 2, "GZreader not there: the book cards still")
+        -- Memos: one Notes card: the latest notes, how many, and Write, Draw, Journal
         do
             local NotesT = require("gzreader_notes")
-            local kept_client, kept_notes, kept_show, kept_draw, kept_edit = NotesT.client, NotesT.notes, NotesT.show, NotesT.canDraw, NotesT.edit
-            local shown, edits = 0, {}
+            local kept_client, kept_notes, kept_show, kept_draw, kept_edit, kept_note, kept_journal = NotesT.client, NotesT.notes, NotesT.show, NotesT.canDraw, NotesT.edit, NotesT.showNote, NotesT.journal
+            local shown, edits, read, journal = 0, {}, {}, 0
             NotesT.edit = function(_plugin, memo, opts) edits[#edits + 1] = { memo = memo, opts = opts } end
             NotesT.client = function() return { isConnected = function() return true end } end
             NotesT.canDraw = function() return false end
             NotesT.show = function() shown = shown + 1 end
-            NotesT.notes = { { content = "one" }, { content = "two", archived = true }, { content = "three" }, { content = "four" }, { content = "five", parent = "memos/1" } }
-            local full = Desk.things({ store = {} }, { data = { getFeaturedBook = function() return nil end } })
-            local fids, pad = {}, nil
-            for i, t in ipairs(full) do fids[i] = t.id; if t.id == "allnotes" then pad = t end end
-            if pad then pad.open() end
-            full[2].open()
-            check(full[2].id == "quick" and full[2].label == "Write" and #edits == 1 and edits[1].memo == nil and edits[1].opts == nil,
-                "the tray's first is Write: a new note on a page of its own (not the sticky note over the screen)")
-            check(table.concat(fids, " ") == "book quick journal clock battery note1 note2 allnotes shelf" and pad and pad.label == "All notes" and pad.foot == "3 notes" and shown == 1
-                and Desk.NOTES == 2,
-                "with Memos: two sticky notes and, beside them, the pad of all of them (how many; opens Notes) (" .. table.concat(fids, " ") .. ")")
+            NotesT.showNote = function(_p, m) read[#read + 1] = m.content end
+            NotesT.journal = function() journal = journal + 1 end
+            NotesT.notes = { { content = "one" }, { content = "two", archived = true }, { content = "three" }, { content = "four" }, { content = "five", parent = "memos/1" }, { content = "six" } }
+            local full = HB.things({ store = {} }, { data = { getFeaturedBook = function() return nil end } })
+            local card = full[2]
+            card.open(); card.actions[1].open(); card.actions[2].open(); card.notes[2].open()
+            check(#full == 2 and card.id == "notes" and card.label == "Notes" and card.foot == "4 notes" and #card.notes == 3 and card.notes[1].text == "one" and card.notes[3].text == "four"
+                and #card.actions == 2 and card.actions[1].label == "Write" and card.actions[2].label == "Journal" and shown == 1 and #edits == 1 and edits[1].memo == nil
+                and journal == 1 and read[1] == "three" and HB.NOTES == 3,
+                "with Memos: the Notes card: the three latest notes (not archived ones or comments), how many there are, Write and Journal; each opens its own")
+            NotesT.canDraw = function() return true end
             NotesT.notes = { { content = "one" } }
-            local one = Desk.things({ store = {} }, { data = { getFeaturedBook = function() return nil end } })
-            local opad
-            for _i, t in ipairs(one) do if t.id == "allnotes" then opad = t end end
-            check(opad and opad.foot == "1 note", "…one note is 1 note")
-            NotesT.client, NotesT.notes, NotesT.show, NotesT.canDraw, NotesT.edit = kept_client, kept_notes, kept_show, kept_draw, kept_edit
-            local with_cat = Desk.things({ store = {}, onShowGrimmoryLibrary = function() end, onShowGzAudiobooks = function() end }, { data = { getFeaturedBook = function() return nil end } })
-            check(#with_cat == 5 and with_cat[5].id == "catalog" and Desk.openSettings == nil,
-                "no labels for Audiobooks or Settings: audiobooks are in Downloads and the Catalog, settings in the quick panel")
-            local FL = Desk.layout({ "book", "paper", "quick", "draw", "journal", "note1", "note2", "allnotes", "calendar", "games", "recipes", "house", "shelf", "catalog" }, 1072, 1408, 2)
-            local n, ok_in = 0, true
-            for a, pl in pairs(FL) do
-                n = n + 1
-                if pl.x < 24 or pl.y < 24 or pl.x + pl.w > 1048 or pl.y + pl.h > 1384 or pl.h < 60 then ok_in = false end
-                for b, q in pairs(FL) do
-                    if a ~= b and pl.x < q.x + q.w and q.x < pl.x + pl.w and pl.y < q.y + q.h and q.y < pl.y + pl.h then ok_in = false end
-                end
-            end
-            check(n == 14 and ok_in and FL.allnotes.y == FL.note1.y and FL.allnotes.h == FL.note1.h and FL.note2.x < FL.allnotes.x and FL.allnotes.x < FL.calendar.x
-                and FL.allnotes.col == 3 and FL.calendar.col == 4 and FL.shelf.y + FL.shelf.h == 1384 and FL.shelf.row == 5,
-                "all on one page of a Scribe's screen: the pad between the sticky notes and the calendar, the shelf and the Catalog along the foot")
-            -- no status bar on the desk: a clock and a battery stand at the tray's right
-            local at = os.time({ year = 2026, month = 12, day = 1, hour = 17, min = 7 })
-            local midnight = os.time({ year = 2026, month = 12, day = 1, hour = 0, min = 5 })
-            check(Desk.timeText(at, true) == "5:07 PM" and Desk.timeText(at, false) == "17:07" and Desk.timeText(midnight, true) == "12:05 AM" and Desk.timeText(midnight, false) == "0:05",
-                "the desk's clock is digital: its figures, 12- or 24-hour")
-            local csrc = io.open(PLUGIN .. "/gzreader_desk.lua"):read("*a")
-            local fh, fm, fhalf = Desk.flipCards("5:07 PM")
-            local gh, gm, ghalf = Desk.flipCards("17:07")
-            check(fh == "5" and fm == "07" and fhalf == "PM" and gh == "17" and gm == "07" and ghalf == "" and select(1, Desk.flipCards("x")) == "x",
-                "the desk's clock is a flip clock: the hour and the minutes on their own cards, AM or PM beside them on a 12-hour clock")
-            check(Desk.hands == nil and Desk.PAL.lcd == nil and csrc:find("local hour, minute, half = Desk.flipCards(text)", 1, true) ~= nil
-                and csrc:find("rounded(kx, cy + m, kw, card_h, math.max(S(3), math.floor(r / 2)), P.flipcard)", 1, true) ~= nil
-                and csrc:find("self:fill(bb, kx, hy - math.max(1, S(1)), kw, math.max(2, S(2)), P.flipcase)", 1, true) ~= nil,
-                "…a dark case on two feet, two cards with pale figures, the hinge across each (no hands, no LCD)")
-            check(csrc:find("cylinder(bx, body, { P.cell2, P.cell1, P.cell2, P.cell3, P.cell3, P.cell4 })", 1, true) ~= nil
-                and csrc:find("cylinder(bx + body, cop, { P.copper2, P.copper1, P.copper2, P.copper3, P.copper3, P.copper4 })", 1, true) ~= nil
-                and csrc:find("(level or 0) <= 15 and P.ribbon or P.charge", 1, true) ~= nil
-                and csrc:find('fgcolor = Blitbuffer.COLOR_WHITE }', 1, true) ~= nil and Desk.PAL.copper1[1] == "#e8b07a",
-                "the battery is an AA cell lying on the desk: shaded wrapper, copper top, the charge in a window (red at 15% and under), the percent printed on it")
-            local Scr = require("device").screen
-            local kept_scale = Scr.scaleBySize
-            Scr.scaleBySize = function(_s, px) return px end
-            local cc, cf = Desk.clockCase(300, 200)
-            local TL2 = Desk.layout({ "quick", "draw", "journal", "clock", "battery" }, 1822, 2400, 2)
-            local c2 = Desk.clockCase(TL2.clock.w, TL2.clock.h)
-            Scr.scaleBySize = kept_scale
-            check(cc == math.min(200 - cf - 6, math.floor(294 * 0.56)) and TL2.battery.w - 30 >= math.floor(c2 * 1.8) and TL2.battery.w > TL2.clock.w
-                and csrc:find("local bh = cpl and ch or", 1, true) ~= nil,
-                "the cell is as tall as the clock's case beside it, its top level with the case's; the tray gives it the length for that")
-            local Device = require("device")
-            local kept_power = Device.getPowerDevice
-            Device.getPowerDevice = function() return { getCapacity = function() return 77.6 end, isCharging = function() return true end } end
-            local lv, ch = Desk.battery()
-            Device.getPowerDevice = function() return { getCapacity = function() return 140 end, isCharging = function() return false end } end
-            local lv2, ch2 = Desk.battery()
-            Device.getPowerDevice = function() error("no battery") end
-            local lv3, ch3 = Desk.battery()
-            Device.getPowerDevice = kept_power
-            check(lv == 78 and ch == true and lv2 == 100 and ch2 == false and lv3 == nil and ch3 == false, "the battery: how full, whether it's charging; a device that doesn't say is shown without a figure")
-            local TL = Desk.layout({ "book", "quick", "draw", "journal", "clock", "battery", "note1", "shelf" }, 1072, 1448, 2)
-            check(TL.clock.y == TL.quick.y and TL.battery.y == TL.quick.y and TL.journal.x < TL.clock.x and TL.clock.x < TL.battery.x and TL.battery.x + TL.battery.w == 1048
-                and TL.clock.w < TL.quick.w and TL.battery.w > TL.clock.w and TL.clock.col == 4 and TL.battery.col == 5 and TL.quick.w > 180,
-                "they share the tray's row, at its right; the clock narrower than the tray's three, the cell longer than the clock")
-            local zhome = io.open(PLUGIN .. "/../zenos.koplugin/modules/filebrowser/patches/home_page.lua"):read("*a")
-            check(zhome:find('if rows and rows[1] and rows[1].build ~= nil and rows[1].id == "gz_desk" then return false end', 1, true) ~= nil
-                and zhome:find('if comp.id == "datetime" or comp.id == "gz_desk" then', 1, true) ~= nil and Desk.ID == "gz_desk",
-                "Home has no status bar while it's a desk, and ticks the desk's clock each minute")
-            -- the shelf: the books read lately, from Home's own list (not the one open on the desk)
-            local asked
-            local shelf_data = { getBooksForStripPage = function(_self, src, n, order, comp, page)
-                asked = { src, n, order, comp, page }
-                return { { path = "/b/a.epub", title = "Emma", authors = "Jane Austen" }, { path = "/b/open.epub", title = "Open" },
-                    { path = "/b/no-title.epub" }, "not a book" }
-            end }
-            local sb = Desk.shelfBooks({ data = shelf_data }, "/b/open.epub")
-            check(asked and asked[1] == "recently_read" and asked[2] == Desk.SHELF_BOOKS + 1 and asked[4] == "gz_desk"
-                and #sb == 2 and sb[1].title == "Emma" and sb[1].by == "Jane Austen" and sb[2].title == "no-title" and sb[2].path == "/b/no-title.epub",
-                "the shelf's books: Home's books read lately, newest first, without the one open on the desk (a file's name for one with no title)")
-            check(#Desk.shelfBooks({}, nil) == 0 and #Desk.shelfBooks({ data = { getBooksForStripPage = function() error("no") end } }) == 0,
-                "…none when Home can't say")
-            local with_books = Desk.things(nil, { data = { getFeaturedBook = function() return nil end, getBooksForStripPage = shelf_data.getBooksForStripPage } })
-            check(with_books[#with_books].id == "shelf" and #with_books[#with_books].books == 3, "…given to the shelf")
-            local dsrc4 = io.open(PLUGIN .. "/gzreader_desk.lua"):read("*a")
-            check(dsrc4:find("if #books > 0 and not book then break end -- (only the books read: no blank ones beside them)", 1, true) ~= nil
-                and dsrc4:find("Page.spineTitle(bb, book.title, sx, base - sh, sw, sh, pal[2] >= 0.5)", 1, true) ~= nil
-                and dsrc4:find('t.hits[#t.hits + 1] = { x = sx, y = base - sh, w = sw, h = sh, path = book.path }', 1, true) ~= nil
-                and dsrc4:find("if self.open_book then pcall(self.open_book, hit.path) end", 1, true) ~= nil
-                and dsrc4:find("page.open_book = ctx.openBook", 1, true) ~= nil,
-                "…each a spine with its title down it (white on a dark one), no blank spines beside them; a tap on one opens that book")
-            -- the house: how it is, from Home Assistant's list as kept
+            local one = HB.things({ store = {} }, { data = { getFeaturedBook = function() return nil end } })[2]
+            check(one.foot == "1 note" and #one.actions == 3 and one.actions[2].label == "Draw", "…one note is 1 note; a Kindle that can draw has Draw")
+            NotesT.client, NotesT.notes, NotesT.show, NotesT.canDraw, NotesT.edit, NotesT.showNote, NotesT.journal = kept_client, kept_notes, kept_show, kept_draw, kept_edit, kept_note, kept_journal
+        end
+        -- the game board's card: what's in play
+        local states = { cross = { "started", { title = "Winter" } }, words = { "done", { title = "Winter" } }, scramble = { "chosen", {} }, maze = { "started", { title = "Maze" } } }
+        local gl = HB.gameLines({}, { GAMES = { "cross", "words", "scramble", "maze" }, progress = function(_p, kind) return states[kind][1], states[kind][2] end })
+        check(table.concat(gl, "|") == "Crossword: Winter|\u{2713} Word search: Winter|Maze" and #HB.gameLines({}, { GAMES = {}, progress = function() end }) == 0,
+            "the game board's card: the games begun, on what, a tick on one that's finished (" .. table.concat(gl, "|") .. ")")
+        -- your reading as the book server keeps it: the streak, this week, the year's goal; Discover
+        do
+            local GSt = require("gzreader_grimstats")
+            local kept_all = GSt.all
+            local shown_stats = 0
+            local SPt = require("gzreader_statspage")
+            local kept_show = SPt.show
+            SPt.show = function() shown_stats = shown_stats + 1 end
+            local disc = { { id = 7, title = "The Dispossessed", author = "Ursula K. Le Guin" }, { id = 8, title = "Piranesi", author = "Susanna Clarke" } }
+            GSt.all = function() return { values = { streak = 12, week_time = 15000 }, detail = { goal = { done = 18, books = 30, year = 2026 },
+                days = { minutes = { 9, 9, 9, 30, 52, 0, 44, 70 } }, discover = disc } } end
+            local paired = { store = {}, api = { isPaired = function() return true end } }
+            local got = {}
+            for _i, t in ipairs(HB.things(paired, { data = { getFeaturedBook = function() return nil end } })) do got[t.id] = t end
+            got.streak.open()
+            local pick = disc[(tonumber(os.date("%j")) or 0) % 2 + 1]
+            check(got.streak and got.streak.days == 12 and got.week.seconds == 15000 and got.goal.done == 18 and got.goal.of == 30 and got.goal.year == 2026
+                and shown_stats == 1 and got.discover.title == pick.title and got.discover.by == pick.author
+                and #got.discover.picks == 2 and got.discover.picks[1].title == pick.title and got.discover.picks[2].title ~= pick.title
+                and type(got.discover.picks[2].open) == "function",
+                "signed in to a book server: tiles for the streak, the week and the goal (each opens the reading stats), and Discover: books of the library side by side, another first each day")
+            GSt.all = function() return { values = { streak = 3, week_time = 600 }, detail = {} } end
+            got = {}
+            for _i, t in ipairs(HB.things(paired, { data = { getFeaturedBook = function() return nil end } })) do got[t.id] = t end
+            check(got.streak and got.week and got.week.days == nil and got.goal == nil and got.discover == nil,
+                "a server with no goal and no Discover (Grimmory): the streak and the week only")
+            got = {}
+            for _i, t in ipairs(HB.things({ store = {}, api = { isPaired = function() return false end } }, { data = { getFeaturedBook = function() return nil end } })) do got[t.id] = t end
+            check(got.streak == nil and got.week == nil, "not signed in: none of them")
+            GSt.all, SPt.show = kept_all, kept_show
+            -- this week's days, Monday first, up to today
+            local wed = os.time({ year = 2026, month = 12, day = 9, hour = 12 })
+            local wd = HB.weekDays({ minutes = { 5, 5, 5, 5, 30, 0, 44 } }, wed)
+            check(table.concat(wd, ",") == "30,0,44" and HB.weekDays({ minutes = { 7 } }, os.time({ year = 2026, month = 12, day = 7, hour = 12 }))[1] == 7
+                and HB.weekDays(nil, wed) == nil and HB.weekDays({ minutes = {} }, wed) == nil, "this week's bars: Monday to today (a Wednesday: three), none when the server keeps no days")
+            check(HB.shortTime(15000) == "4 h 10" and HB.shortTime(2700) == "45 min" and HB.shortTime(3600) == "1 h 00" and HB.shortTime(nil) == "0 min", "the week's time, short")
+            -- BookOrbit's dashboard carries Discover: kept as the catalog lists a book (not audiobooks), six at most
+            local items = {}
+            for i = 1, 9 do items[i] = { id = i, title = "Book " .. i, authors = { "Author " .. i }, formats = { i == 2 and "m4b" or "epub" } } end
+            local dash = GSt.fromDashboard({ discover = items })
+            local dd = dash.detail.discover
+            check(#dd == 6 and dd[1].id == 1 and dd[1].author == "Author 1" and dd[2].id == 3 and dd[1].primaryFileType == "EPUB"
+                and GSt.fromDashboard({}).detail.discover == nil, "Discover's books are kept with the reading numbers: six, as the catalog lists a book, no audiobooks")
+        end
+        -- the house
+        do
+            local dsrc4 = io.open(PLUGIN .. "/gzreader_homeboard.lua"):read("*a")
             local house = { at = 1000, rooms = {
                 { name = "Living room", entities = {
                     { id = "climate.hall", domain = "climate", state = "heat", name = "Living room Thermostat", cur = 20.5, target = 21, action = "heating" },
@@ -16877,154 +16899,123 @@ print("Calendar tab")
                     { id = "lock.back", domain = "lock", state = "locked", name = "Back door" },
                     { id = "binary_sensor.w", domain = "binary_sensor", dc = "window", state = "on", name = "Kitchen window" },
                     { id = "cover.g", domain = "cover", dc = "garage", state = "closed", name = "Garage" } } } } }
-            local hs = Desk.houseStatus(house)
+            local hs = HB.houseStatus(house)
             check(hs and hs.temp == 20.5 and hs.target == 21 and hs.action == "heating" and hs.lit == 2 and hs.lights == 3 and hs.locks == 2
                 and hs.open[1] == "Front door unlocked" and hs.open[2] == "Kitchen window open" and #hs.open == 2 and hs.playing == "Blue in Green" and hs.at == 1000,
                 "the house: the thermostat (now, the target, heating), lights on, what's unlocked or open (by its own name), what's playing")
-            local hl = Desk.houseLines(hs, 1000 + 60)
+            local hl = HB.houseLines(hs, 1000 + 60)
             check(table.concat(hl, "|") == "Front door unlocked|Kitchen window open|2 lights on|\u{266A} Blue in Green",
-                "…the lines under its dial, what's open first (" .. table.concat(hl, "|") .. ")")
+                "…the lines on its card, what's open first (" .. table.concat(hl, "|") .. ")")
             house.rooms[2].entities[1].state = "locked"
             house.rooms[2].entities[3].state = "off"
             house.rooms[2].entities[4].state = "open"
             house.rooms[1].entities[2].state = "off"
             house.rooms[1].entities[4].state = "off"
             house.rooms[1].entities[5].state = "paused"
-            local hs2 = Desk.houseStatus(house)
-            check(table.concat(Desk.houseLines(hs2, 1000 + 20 * 60), "|") == "Garage open|Lights off|20 min ago",
+            local hs2 = HB.houseStatus(house)
+            check(table.concat(HB.houseLines(hs2, 1000 + 20 * 60), "|") == "Garage open|Lights off|20 min ago",
                 "…a garage open; lights off; kept 20 minutes ago, said so")
             house.rooms[2].entities[4].state = "closed"
-            check(table.concat(Desk.houseLines(Desk.houseStatus(house), 1000 + 3 * 3600), "|") == "All locked|Lights off|3 h ago", "…all locked")
-            check(Desk.houseSig(hs) ~= Desk.houseSig(hs2) and Desk.houseSig(hs2) == Desk.houseSig(Desk.houseStatus({ at = 5, rooms = { { name = "Living room", entities = {
+            check(table.concat(HB.houseLines(HB.houseStatus(house), 1000 + 3 * 3600), "|") == "All locked|Lights off|3 h ago", "…all locked")
+            check(HB.houseSig(hs) ~= HB.houseSig(hs2) and HB.houseSig(hs2) == HB.houseSig(HB.houseStatus({ at = 5, rooms = { { name = "Living room", entities = {
                     { id = "climate.hall", domain = "climate", state = "heat", cur = 20.5, target = 21, action = "heating" },
                     { id = "light.a", domain = "light", state = "off" }, { id = "light.b", domain = "light", state = "off" }, { id = "light.c", domain = "light", state = "off" } } },
                 { name = "Outside", entities = { { id = "lock.front", domain = "lock", state = "locked" }, { id = "lock.back", domain = "lock", state = "locked" },
                     { id = "cover.g", domain = "cover", dc = "garage", state = "open", name = "Garage" } } } } })),
                 "…drawn again only when what it shows changed (not when it was only asked again)")
-            local sensor_only = Desk.houseStatus({ rooms = { { name = "Den", entities = { { id = "sensor.t", domain = "sensor", dc = "temperature", state = "19.5" } } } } })
-            check(sensor_only.temp == 19.5 and sensor_only.target == nil and #Desk.houseLines(sensor_only, nil) == 0 and Desk.houseStatus(nil) == nil
-                and Desk.houseStatus({}) == nil,
+            local sensor_only = HB.houseStatus({ rooms = { { name = "Den", entities = { { id = "sensor.t", domain = "sensor", dc = "temperature", state = "19.5" } } } } })
+            check(sensor_only.temp == 19.5 and sensor_only.target == nil and #HB.houseLines(sensor_only, nil) == 0 and HB.houseStatus(nil) == nil
+                and HB.houseStatus({}) == nil,
                 "…no thermostat: a temperature sensor's reading; nothing kept: nothing")
-            -- asked again while the desk is shown: every HOUSE_EVERY s, only with Wi-Fi on already, in the background
+            -- asked again while the board is shown: every HOUSE_EVERY s, only with Wi-Fi on already, in the background
             local Hs, Ns, As = package.loaded["gzreader_house"], package.loaded["gzreader_net"], package.loaded["gzreader_async"]
             local fetched, ran, online = 0, 0, false
             package.loaded["gzreader_house"] = { client = function() return { isConnected = function() return true end, fetch = function() fetched = fetched + 1 end } end,
                 noWifi = function() return false end }
             package.loaded["gzreader_net"] = { connected = function() return online end }
             package.loaded["gzreader_async"] = { run = function(_a, fn, cb) ran = ran + 1; fn(); cb(nil, "test") end }
-            Desk.house_asked, Desk.house_fetching = nil, nil
-            local t1 = Desk.houseTick({}, 5000)
+            HB.house_asked, HB.house_fetching = nil, nil
+            local t1 = HB.houseTick({}, 5000)
             online = true
-            local t2 = Desk.houseTick({}, 5000)
-            local t3 = Desk.houseTick({}, 5000 + Desk.HOUSE_EVERY - 1)
-            local t4 = Desk.houseTick({}, 5000 + Desk.HOUSE_EVERY)
+            local t2 = HB.houseTick({}, 5000)
+            local t3 = HB.houseTick({}, 5000 + HB.HOUSE_EVERY - 1)
+            local t4 = HB.houseTick({}, 5000 + HB.HOUSE_EVERY)
             package.loaded["gzreader_house"], package.loaded["gzreader_net"], package.loaded["gzreader_async"] = Hs, Ns, As
-            Desk.house_asked, Desk.house_fetching = nil, nil
-            check(t1 == false and t2 == true and t3 == false and t4 == true and ran == 2 and fetched == 2 and Desk.houseTick(nil, 1) == false,
-                "the house asked again: not with Wi-Fi off (the desk never turns it on), then every " .. Desk.HOUSE_EVERY .. " s")
+            HB.house_asked, HB.house_fetching = nil, nil
+            check(t1 == false and t2 == true and t3 == false and t4 == true and ran == 2 and fetched == 2 and HB.houseTick(nil, 1) == false,
+                "the house asked again: not with Wi-Fi off (the board never turns it on), then every " .. HB.HOUSE_EVERY .. " s")
             check(dsrc4:find('end, page.house_bits, { "time", "gz_house" })', 1, true) ~= nil
                 and dsrc4:find('pcall(menu._zen_home_refresh_clock_widgets, menu, false, { "gz_house" })', 1, true) ~= nil
                 and dsrc4:find("if not st or sig == shown then return false end", 1, true) ~= nil,
-                "…its answer drawn at once, the house's card only, when it changed")
-            -- a hold on the desk: what's on it, each taken off or put back (not Home's widget list)
-            do
-                local kept_hidden = G_reader_settings:readSetting(Desk.HIDDEN)
-                G_reader_settings:saveSetting(Desk.HIDDEN, nil)
-                local all = { { id = "book" }, { id = "paper" }, { id = "quick" }, { id = "clock" }, { id = "note1" }, { id = "note2" },
-                    { id = "house" }, { id = "shelf" }, { id = "catalog" } }
-                local parts = Desk.partsOf(all)
-                local pids = {}
-                for i, p in ipairs(parts) do pids[i] = p.id end
-                check(table.concat(pids, " ") == "book paper quick clock notes house" and parts[3].label == "Write" and parts[5].label == "Sticky notes",
-                    "a hold on the desk lists what this desk has, in its order; the sticky notes as one; not Downloads or the Catalog (" .. table.concat(pids, " ") .. ")")
-                Desk.setHidden("notes", true)
-                Desk.setHidden("paper", true)
-                Desk.setHidden("paper", false)
-                local shown_ids = {}
-                for i, t in ipairs(Desk.shown(all)) do shown_ids[i] = t.id end
-                check(table.concat(shown_ids, " ") == "book paper quick clock house shelf catalog" and Desk.hidden().notes == true and Desk.hidden().paper == nil,
-                    "…taken off: not on the desk (both sticky notes); put back: there again; kept in the settings")
-                local ShownL = Desk.layout(shown_ids, 1072, 1408, 2)
-                check(ShownL.note1 == nil and ShownL.house and ShownL.shelf and ShownL.shelf.y + ShownL.shelf.h == 1384, "…the rest laid out to fill the desk")
-                Desk.setHidden("shelf", true)
-                check(#Desk.shown({ { id = "shelf" }, { id = "catalog" } }) == 2, "…Downloads and the Catalog always stay (the way to your books with no tab bar)")
-                G_reader_settings:saveSetting(Desk.HIDDEN, kept_hidden)
-                local zh = io.open(PLUGIN .. "/../zenos.koplugin/modules/filebrowser/patches/home_page.lua"):read("*a")
-                local ds5 = io.open(PLUGIN .. "/gzreader_desk.lua"):read("*a")
-                check(zh:find('and comp.id ~= "gz_desk" then -- (GZreader: a hold on the desk is the desk\'s own: gzreader_desk.lua)', 1, true) ~= nil
-                    and ds5:find('HoldDesk = { GestureRange:new{ ges = "hold", range = function() return page.dimen end } } }', 1, true) ~= nil
-                    and ds5:find("Desk.editMenu(all)", 1, true) ~= nil and ds5:find("local things = Desk.shown(all)", 1, true) ~= nil
-                    and ds5:find('dialog = ButtonDialog:new{ title = _("On the desk")', 1, true) ~= nil,
-                    "…the desk's own hold, not Home's widget settings; the desk built without what's taken off")
-            end
-            local dsrc3 = io.open(PLUGIN .. "/gzreader_desk.lua"):read("*a")
-            check(dsrc3:find('ctx.registerClockRefresh(function() return true end, page.clock_bits, { "time", "battery" })', 1, true) ~= nil
-                and dsrc3:find('add({ id = "clock", open = function() Desk.openMenu() end })', 1, true) ~= nil and Desk.openMenu() == false,
-                "…only the clock and the battery are drawn again; a tap on either opens the menu (none here)")
-            check(dsrc3:find('allnotes = "paintPad",', 1, true) ~= nil and dsrc3:find("function Page:paintPad(bb, x, y, w, h, t)", 1, true) ~= nil
-                and dsrc3:find('id = "more"', 1, true) == nil, "…drawn as a pad bound down its left; no row of labels under the shelf")
-            -- on or off with the desk; the X goes back to Home
-            local was_on = G_reader_settings:readSetting(Desk.SETTING)
-            G_reader_settings:saveSetting(Desk.SETTING, true)
-            local full_on = Desk.fullScreen()
-            G_reader_settings:saveSetting(Desk.SETTING, nil)
-            local full_off = Desk.fullScreen()
-            G_reader_settings:saveSetting(Desk.SETTING, was_on)
-            local kept_open, to = rawget(_G, "__ZEN_UI_NAVBAR_OPEN_TAB"), {}
-            rawset(_G, "__ZEN_UI_NAVBAR_OPEN_TAB", function(id) to[#to + 1] = id end)
-            local back = Desk.backToDesk()
-            rawset(_G, "__ZEN_UI_NAVBAR_OPEN_TAB", function() error("no tabs") end)
-            local back2 = Desk.backToDesk()
-            rawset(_G, "__ZEN_UI_NAVBAR_OPEN_TAB", kept_open)
-            check(full_on == true and full_off == false and back == true and to[1] == "home" and #to == 1 and back2 == true,
-                "the desk as the whole of Home goes with the desk; a page's X opens Home (and a failure there is only logged)")
-            local zen = PLUGIN .. "/../zenos.koplugin/modules/filebrowser/patches/"
-            local nsrc, ssrc = io.open(zen .. "navbar.lua"):read("*a"), io.open(zen .. "status_bar.lua"):read("*a")
-            check(nsrc:find('if ok_desk and type(Desk) == "table" and type(Desk.fullScreen) == "function" and Desk.fullScreen() then return nil end', 1, true) ~= nil,
-                "ZenOS builds no tab bar while the desk is on")
-            check(ssrc:find("local gz_named = nav_title ~= nil or path ~= nil", 1, true) ~= nil
-                and ssrc:find('gz_close = Button:new{ icon = "close"', 1, true) ~= nil and ssrc:find("callback = function() Desk.backToDesk() end }", 1, true) ~= nil
-                and ssrc:find("local right_w = h_padding + gz_close_w", 1, true) ~= nil
-                and ssrc:find("screen_w - h_padding - gz_close_w - (right_content and right_content:getSize().w or 0))", 1, true) ~= nil
-                and ssrc:find("function close_zone:onTapGzClose() return gz_close:onTapSelectButton() end", 1, true) ~= nil,
-                "…and every page but Home has an X at the right of its top row, back to the desk (the status items move left of it)")
+                "…its card alone is drawn again when the answer changed what it shows")
         end
-        -- the paper shows how its front story starts; the recipe box names its first recipes
         local long = string.rep("word ", 200)
-        local cut = Desk.storyText({ text = "  Cabbies\n\nvolunteer   to drive. " .. long })
-        check(Desk.storyText({ text = " A short\n story. " }) == "A short story." and Desk.storyText({}) == nil and Desk.storyText({ text = "  " }) == nil
-            and cut:sub(1, 28) == "Cabbies volunteer to drive. " and #cut <= Desk.STORY + 3 and cut:sub(-3) == "…" and cut:sub(-7, -4) == "word"
-            and Desk.storyText({ text = string.rep("é", 400) }):sub(-3) == "…",
+        local cut = HB.storyText({ text = "  Cabbies\n\nvolunteer   to drive. " .. long })
+        check(HB.storyText({ text = " A short\n story. " }) == "A short story." and HB.storyText({}) == nil and HB.storyText({ text = "  " }) == nil
+            and cut:sub(1, 28) == "Cabbies volunteer to drive. " and #cut <= HB.STORY + 3 and cut:sub(-3) == "…" and cut:sub(-7, -4) == "word"
+            and HB.storyText({ text = string.rep("é", 400) }):sub(-3) == "…",
             "the paper's story: its first words on one line, cut at a whole word (never through a letter)")
-        local rn = Desk.recipeNames({ items = { { name = "Lentil soup" }, { name = "  " }, { name = "Flatbread\n" }, {}, { name = "A" }, { name = "B" }, { name = "C" }, { name = "D" }, { name = "E" } } })
-        check(table.concat(rn, "|") == "Lentil soup|Flatbread|A|B|C|D" and #Desk.recipeNames(nil) == 0, "the recipe box: its first six recipes by name")
-        local dsrc2 = io.open(PLUGIN .. "/gzreader_desk.lua"):read("*a")
-        check(dsrc2:find("para(bb, t.story, face(13, true), x + pad, ty, w - 2 * pad, left, bg)", 1, true) ~= nil
-            and dsrc2:find("if name then words(bb, name, face(13), x + pad, ly - S(19), w - 2 * pad) end", 1, true) ~= nil
-            and dsrc2:find('catalog = "paintCatalog",', 1, true) ~= nil,
-            "…both are drawn on their things; the Catalog as a card catalogue's drawers")
-        check(dsrc2:find("function Page:paintTrayThing(bb, id, ox, oy, a)", 1, true) ~= nil and dsrc2:find('if id == "quick" then', 1, true) ~= nil
-            and dsrc2:find('elseif id == "draw" then', 1, true) ~= nil and dsrc2:find("self:paintTrayThing(bb, t.id, x + pad + S(2), y + math.floor((h - a) / 2), a)", 1, true) ~= nil,
-            "the tray's three are drawn as what they are: Note a sticky note, Draw a pen, Journal a journal")
-        check(require("gzreader_homemenu").DESK.icon == "widgets" and dofile(PLUGIN .. "/../zenos.koplugin/common/inline_icon_map.lua").widgets ~= nil, "Desk has its icon in View's list")
-        local bare = Desk.things(nil, { data = { getFeaturedBook = function() return nil end } })
-        check(bare[1].id == "book" and bare[1].percent == nil and bare[1].title == "No book open yet" and bare[4].id == "shelf" and #bare == 4, "no book yet: a way to the books")
-        -- Home asks for it as its only row, and draws it again when the day's files change
-        local hf = assert(io.open(PLUGIN .. "/../zenos.koplugin/modules/filebrowser/patches/home_page.lua", "rb"))
-        local hsrc = hf:read("*a")
-        hf:close()
-        check(hsrc:find('return { { id = Desk.ID, label = "Desk", size = "xl", build = Desk.build,', 1, true)
-            and hsrc:find('if ((next_rows[1] or {}).id == "gz_desk") ~= ((rows[1] or {}).id == "gz_desk") then rows = next_rows end', 1, true),
-            "Home: the desk is its only row when the setting is on; turned on or off, Home's rows are chosen again")
-        local df = assert(io.open(PLUGIN .. "/gzreader_desk.lua", "rb"))
-        local dsrc = df:read("*a")
-        df:close()
-        check(dsrc:find("if Desk.signature() ~= self.sig then", 1, true) and type(Desk.signature()) == "string",
-            "seen again after the notes, the calendar or the paper changed: drawn again")
-        local tidy_f = assert(io.open(PLUGIN .. "/../zenos.koplugin/common/gz_settings_tidy.lua", "rb"))
-        local tsrc = tidy_f:read("*a")
-        tidy_f:close()
-        check(tsrc:find("deskHome", 1, true) == nil and tsrc:find("Home as a desk", 1, true) == nil, "Settings has no tick for it: it is one of View's choices")
+        local rn = HB.recipeNames({ items = { { name = "Lentil soup" }, { name = "  " }, { name = "Flatbread\n" }, {}, { name = "A" }, { name = "B" }, { name = "C" }, { name = "D" }, { name = "E" } } })
+        check(table.concat(rn, "|") == "Lentil soup|Flatbread|A|B|C|D" and #HB.recipeNames(nil) == 0, "the recipe box: its first six recipes by name")
+        -- a hold on the board: which cards are on it
+        do
+            local was_hidden = G_reader_settings:readSetting(HB.HIDDEN)
+            G_reader_settings:saveSetting(HB.HIDDEN, nil)
+            local cards = { { id = "book" }, { id = "paper" }, { id = "notes" }, { id = "books" } }
+            local parts = HB.partsOf(cards)
+            local labels = {}
+            for i, part in ipairs(parts) do labels[i] = part.label end
+            check(table.concat(labels, "|") == "The book you're reading|Daily paper|Notes|Also reading", "On the board lists the cards this Kindle's board has (" .. table.concat(labels, "|") .. ")")
+            local every = {}
+            for i, part in ipairs(HB.PARTS) do every[i] = part.id end
+            check(table.concat(every, " ") == "book calendar paper notes music house recipes games discover streak week goal books", "…of these thirteen, in the board's order")
+            HB.setHidden("notes", true)
+            HB.setHidden("paper", true)
+            HB.setHidden("paper", false)
+            local shown_ids = {}
+            for i, t in ipairs(HB.shown(cards)) do shown_ids[i] = t.id end
+            check(table.concat(shown_ids, " ") == "book paper books" and HB.hidden().notes == true and HB.hidden().paper == nil, "a card taken off isn't drawn; one put back is")
+            for _i, c in ipairs(cards) do HB.setHidden(c.id, true) end
+            check(#HB.shown(cards) == 1 and HB.shown(cards)[1].id == "book", "every card taken off: the book's stays (the board is never bare)")
+            G_reader_settings:saveSetting(HB.HIDDEN, was_hidden)
+        end
+        -- in the Desk view's place: nothing of the desk left
+        local zen = PLUGIN .. "/../zenos.koplugin/modules/filebrowser/patches/"
+        local zh = io.open(zen .. "home_page.lua"):read("*a")
+        local zn = io.open(zen .. "navbar.lua"):read("*a")
+        local zs = io.open(zen .. "status_bar.lua"):read("*a")
+        check(lfs.attributes(PLUGIN .. "/gzreader_desk.lua", "mode") == nil and not zh:find("gz_desk", 1, true) and not zh:find("gzreader_desk", 1, true)
+            and not zn:find("gzreader_desk", 1, true) and not zs:find("gzreader_desk", 1, true), "the Desk view is gone: its file, and ZenOS's Home, tab bar and status bar no longer ask for it")
+        check(zh:find('return { { id = HB.ID, label = "Widget board", size = "xl", build = HB.build,', 1, true) ~= nil
+            and zh:find('and comp.id ~= "gz_board" then', 1, true) ~= nil
+            and zh:find('if rows and rows[1] and rows[1].build ~= nil and rows[1].id == "gz_board" then return true end', 1, true) ~= nil
+            and zh:find('if rows[1] and rows[1].id == "gz_board" then reasons[#reasons + 1] = "board" end', 1, true) ~= nil,
+            "Home builds the board as its one row, with Home's own status bar; a hold is the board's; drawn again each time Home is shown")
+        local bsrc = io.open(PLUGIN .. "/gzreader_homeboard.lua"):read("*a")
+        local painters = true
+        for _i, part in ipairs(HB.PARTS) do
+            local fn = HB.Page.PAINT[part.id]
+            if not (fn and type(HB.Page[fn]) == "function") then painters = false end
+        end
+        check(painters and bsrc:find("HB.editMenu(all)", 1, true) ~= nil and bsrc:find("local things = HB.shown(all)", 1, true) ~= nil
+            and bsrc:find('t.target = { key = "gz:board:" .. t.id, subrow = pl.row, col = pl.col', 1, true) ~= nil,
+            "each of the thirteen is drawn as a card; a hold lists them; each is a stop for the 5-way and has its letter")
+        -- pages in the tab bar's place while Home is the board
+        local nav_fn, nav_err = loadfile(zen .. "navbar.lua")
+        check(nav_fn ~= nil, "ZenOS's tab bar still loads (its one function is at Lua's limit of 200 locals) " .. tostring(nav_err or ""))
+        check(zn:find("local gz_strip = navbar_layout_cache.gzPageStrip()", 1, true) ~= nil
+            and zn:find('navbar_layout_cache.gzStripArrow("\\u{2039}", gz_arrow_w, h, (gz_active_idx or 1) > 1, true)', 1, true) ~= nil
+            and zn:find("navbar_layout_cache.gzStripDot(tab.id == active_tab, i == _navbar_focused_idx)", 1, true) ~= nil
+            and zn:find("if gz_strip then base_gap, extra_pixels = 0, 0 end", 1, true) ~= nil
+            and zn:find("if pos.x - navbar_h_padding - gz_arrow_w >= (navbar_layout_cache.gz_dots_w or 0) then return nil end", 1, true) ~= nil
+            and zn:find("if pos.x < navbar_h_padding + gz_arrow_w then return at > 1 and visible_tabs[at - 1].id or nil end", 1, true) ~= nil
+            and zn:find("if pos.x >= screen_w - navbar_h_padding - gz_arrow_w then return at < num_tabs and visible_tabs[at + 1].id or nil end", 1, true) ~= nil
+            and zn:find("table.insert(row, navbar_layout_cache.gzStripName(name, name_max, getSharedFontSize({ name }, name_max)))", 1, true) ~= nil
+            and zn:find("tostring(navbar_layout_cache.gzPageStrip()),", 1, true) ~= nil,
+            "while Home is the board the tab bar is pages: a dot for each (a tap goes to it), the name of the one shown, and each side of them goes to the page before or after")
+        check(bsrc:find('local reinject, open = rawget(_G, "__ZEN_UI_REINJECT_FM_NAVBAR"), rawget(_G, "__ZEN_UI_NAVBAR_OPEN_TAB")', 1, true) ~= nil
+            and bsrc:find("if type(reinject) == \"function\" then reinject() end", 1, true) ~= nil,
+            "turning the board on or off puts the bar in again (a strip, or tabs) and opens Home at its new height")
     end
 
     print("Calendar: your notes on the days they were written")
