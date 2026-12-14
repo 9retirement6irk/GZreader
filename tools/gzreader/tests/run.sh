@@ -298,6 +298,9 @@ sec "the package leaves out ZenOS files GZreader never loads"
 (cd "$T" && python3 package_trim_test.py) 2>&1 | grep -E "FAIL|passed"
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail
 
+sec "the story guide's letter table (tools/gzreader/make_guide_fold.py)"
+python3 -I "$REPO/tools/gzreader/make_guide_fold.py" --check || fail
+
 sec "release notes from the changelog"
 timeout 60 python3 "$T/release_notes_test.py" 2>&1 | grep -E "FAIL|passed"
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail

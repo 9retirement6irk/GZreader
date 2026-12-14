@@ -61,7 +61,7 @@ and the Nook Simple Touch: which ones have been tried is in
 - 📚 **The Catalog:** your books, audiobooks, magazines and Plex music, laid out like a shop. Pick something and it downloads in the background. With BookOrbit, ask for books it doesn't have yet.
 - 🗄️ **Bookshelves:** books stand on shelves, spines out, with ornaments on the free ends; audiobooks are a cassette walkman, music a CD player, magazines lie on their side.
 - 📊 **Reading stats** from your book server, across every device, and with BookOrbit your **friends' reading** too.
-- ✨ **AI while reading** *(your own AI key)*: explain a passage, a dictionary that reads the sentence, a story guide of who's who so far, and flashcards with a quiz.
+- ✨ **AI while reading** *(your own AI key)*: explain a passage, a dictionary that reads the sentence, and flashcards with a quiz.
 - 📝 **Notes:** your Memos notes as sticky notes, a rich text editor, checklists and a journal. **Drawing** with a finger or the Scribe's pen, handwriting to text, and an AI pen pal that writes back.
 - 📰 **Daily paper:** the news from feeds you choose, as a newspaper on Home each morning, with an optional AI edition.
 - 🎲 **Game board:** crossword, word search, scramble, maze, Bingo, Mosaic, Mancala and Word Tiles (a crossword tile game), on themes from your books, the season or today's paper, with achievements. Play people on your hub, too.

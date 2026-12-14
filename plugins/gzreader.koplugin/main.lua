@@ -2276,6 +2276,8 @@ function Grimmory:onReaderReady()
         if entry.hash then self:save() end
     end
     Log.info("opened Grimmory book", book_id, "file_id", tostring(entry.file_id), "format", tostring(entry.format))
+    -- (BookOrbit's story guide for it, when it has one: the quick panel's Story guide)
+    pcall(function() require("gzreader_storyguide").check(self, self.ui) end)
     -- (Grimmory's copy replaced since this one was downloaded: offered again, once)
     pcall(function() require("gzreader_newcopy").check(self, self.ui, book_id, entry) end)
     pcall(function() require("gzreader_layout").opened(self.ui.document, entry, book_id) end)
