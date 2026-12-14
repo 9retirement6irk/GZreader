@@ -24,7 +24,9 @@ If a list looks out of date: **Refresh list from Grimmory** at the top of Author
 
 ## Downloading
 
-Pick a book and press **Download** (or **Download & open**). Books download in the background with a progress bar; pick more and they wait in a queue. While anything downloads, the quick panel has a **Downloads** tile listing them, and the status bar shows the progress.
+Pick a book and its page fills the screen: the cover beside its title, author, the rating others gave it as stars, and the server it's on; **Not on this device** with its format and size; a row of facts (published, language, pages, file); the description (page keys or a swipe scroll it); and its genres. Press **Download** (or **Download & open**); **‹ Back**, a swipe to the right or the Back key leaves the page. Books download in the background with a progress bar; pick more and they wait in a queue. While anything downloads, the quick panel has a **Downloads** tile listing them, and the status bar shows the progress.
+
+At the foot of the page are the books that go with it, as on BookOrbit's book page: **More in series**, **By author** and **Similar**, each shown only when the server has some (Similar is what the server recommends; a Kindle syncing through a computer has the first two). Tap a name to see its row of covers, **›** for more of them, and a cover to go to that book: its own page, or the book itself when it's already on the device (marked ✓). With the 5-way, go down past the Download buttons to reach them.
 
 If a download is cut off (the battery ran out, the device restarted), GZreader asks at the next start whether to **Continue** it.
 
