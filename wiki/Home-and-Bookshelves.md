@@ -6,7 +6,7 @@ Your books stand on shelves, spines out, on Home and in the Downloads tab. Tap a
 
 ![Downloads as bookshelves](https://raw.githubusercontent.com/9retirement6irk/GZreader/main/docs/screenshots/downloads-shelf.png)
 
-- **Audiobooks** stand on the shelf as a cassette walkman, and **music** as a CD player. Inside, each audiobook is a cassette and each album a CD.
+- **Audiobooks** stand on the shelf as a cassette walkman, and **music** as a CD player. Choose one and its player opens: the audiobook player on its Shelf of your audiobooks, the music player on what's playing or its Collection.
 - **Magazines** lie on their side among the books, a little taller.
 - **Sort** and **View** are in the quick panel. Besides the bookshelf you can choose lists or tiles. On the Notes tab they open the notes' own **Sort notes by** and **Layout**.
 

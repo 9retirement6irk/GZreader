@@ -1740,6 +1740,8 @@ function Screen:shelfList()
             e.total = Audiobook.total(e.book)
             e.pos = tonumber(e.pos) or 0
         end
+        -- (narrated books not listened to yet, after the audiobooks: Listen makes one an audiobook)
+        for _i, e in ipairs(Audiobook.narratedOnly(plugin)) do list[#list + 1] = e end
         -- (the one playing: where it is now)
         for _i, e in ipairs(list) do
             if tostring(e.book.id) == tostring(self.player.book.id) then e.pos = self.player:globalPos() end
@@ -1840,6 +1842,7 @@ function Screen:shelfBody(inner, avail, v)
         local chs = e.book.chapters or {}
         if #chs > 1 then sub[#sub + 1] = T(_("chapter %1 of %2"), (Audiobook.chapterAt(e.book, e.pos)), #chs) end
         if e.total > 0 then sub[#sub + 1] = T(_("%1 left"), Audiobook.runtime(math.max(0, e.total - e.pos))) end
+        if e.narrated then sub[#sub + 1] = _("narrated book: Listen makes it an audiobook") end
         add(CenterContainer:new{ dimen = Geom:new{ w = inner, h = cap_h }, VerticalGroup:new{ align = "center",
             text(e.book.title or "?", 18, true, inner), text(table.concat(sub, " · "), 14, false, inner, GREY) } })
         gap(8)
@@ -1908,6 +1911,11 @@ function Screen:openShelf()
     pcall(p.save, p)
     pcall(p.push, p)
     UIManager:close(self)
+    if e.narrated then
+        Log.info("audiobook: a narrated book chosen from the shelf")
+        pcall(function() require("gzreader_narratedopen").listen(e.narrated) end)
+        return true
+    end
     Log.info("audiobook: another book chosen from the shelf")
     Audiobook.open(plugin, e.book)
     return true
@@ -2226,17 +2234,52 @@ end
 function Screen:onChapters() return self:setMode("chapters") end
 
 --- Open (or bring back) the player for a downloaded audiobook.
-function Audiobook.open(plugin, book)
+--- The narrated books on the Kindle that haven't been made into audiobooks yet (a first listen
+--- does that: gzreader_narratedopen.lua), as the Shelf's entries: { book = { id, title, author },
+--- narrated = the book's path, pos = 0, total = 0, updated }.
+function Audiobook.narratedOnly(plugin)
+    local out = {}
+    for id, e in pairs(plugin.store and plugin.store.audiobooks or {}) do
+        if type(e) == "table" and type(e.narrated) == "string" and lfs.attributes(e.narrated, "mode") == "file"
+            and not Audiobook.load(plugin, id) then
+            out[#out + 1] = { book = { id = id, title = e.title or "?", author = e.author, dir = Audiobook.dir(plugin, id), chapters = {} },
+                narrated = e.narrated, pos = 0, total = 0, updated = tonumber(e.updated) or 0 }
+        end
+    end
+    table.sort(out, function(a, b) return tostring(a.book.title):lower() < tostring(b.book.title):lower() end)
+    return out
+end
+
+--- The walkman on the shelf (gzreader_shelforder.lua): the audiobook player. The book that plays:
+--- its player; else the last one listened to, on its Shelf page (nothing starts by itself); with
+--- no audiobook on the Kindle, the Catalog's Audiobooks page.
+function Audiobook.openShelf(plugin)
+    local p = Audiobook.current
+    if p then return Audiobook.open(plugin, p.book) end
+    local list = Audiobook.downloaded(plugin)
+    if #list == 0 then
+        -- (only narrated books not listened to yet: their cassettes in the Audiobooks folder, as before)
+        if #Audiobook.narratedOnly(plugin) > 0 then return false end
+        Log.info("audiobook: none on the Kindle, the Catalog's Audiobooks page instead")
+        pcall(function() plugin:onShowGzAudiobooks() end)
+        return nil
+    end
+    return Audiobook.open(plugin, list[1].book, { mode = "shelf", quiet = true })
+end
+
+--- `opts.mode`: the page to open on ("shelf"…); `opts.quiet`: don't start playing.
+function Audiobook.open(plugin, book, opts)
+    opts = opts or {}
     local p = Audiobook.current
     if not (p and p.book.id == book.id) then
         if p then p:stop() end
         p = Player:new(plugin, book)
     end
     -- into Recent / history like a book, with its progress on the tile
-    pcall(Folder.recordPlay, plugin, book.id, p.pos, Audiobook.total(book))
-    local screen = Screen:new{ player = p }
+    if not opts.quiet then pcall(Folder.recordPlay, plugin, book.id, p.pos, Audiobook.total(book)) end
+    local screen = Screen:new{ player = p, mode = opts.mode }
     UIManager:show(screen)
-    if not p.playing and not p.paused then
+    if not p.playing and not p.paused and not opts.quiet then
         -- (only if nothing happened meanwhile: the Kindle went to sleep, the
         -- player was closed, Play was pressed; 1.21.0 started an audiobook
         -- on a Kindle 3 while it slept)

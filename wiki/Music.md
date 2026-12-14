@@ -12,7 +12,7 @@ Music is a page of the **Catalog** tab (swipe from Books). Albums and playlists 
 
 ![The Catalog's Music page](https://raw.githubusercontent.com/9retirement6irk/GZreader/main/docs/screenshots/catalog-music.png)
 
-Open an album or playlist to **Play**, **Shuffle** or **Download for offline**. Playing one that isn't downloaded starts as soon as the first track is in. Downloaded music is in Downloads → **Music**, the CD player on the shelf.
+Open an album or playlist to **Play**, **Shuffle** or **Download for offline**. Playing one that isn't downloaded starts as soon as the first track is in. In Downloads, the **CD player** on the shelf (the Music folder in the other views) opens the music player; its Collection page has your downloaded music.
 
 ## The player
 

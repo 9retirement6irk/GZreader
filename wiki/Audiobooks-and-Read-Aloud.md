@@ -31,11 +31,11 @@ Pick one to download it. Then the player opens. It looks like the [music player]
 
 On a touch Kindle the **✕** in the top right corner closes the player from any page (the book plays on), and a pull down from the top edge opens the quick panel.
 
-Your downloaded audiobooks are also in Downloads → **Audiobooks**, the walkman on the shelf. Your place is kept in sync with your server, and the quick panel's **Audiobook** tile brings the player back while it plays.
+In Downloads, the **walkman** on the shelf (the Audiobooks folder in the other views) opens the audiobook player: the book that's playing, or the last one you listened to on its **Shelf** page, where your downloaded audiobooks are. With none downloaded it opens the Catalog's Audiobooks page. Your place is kept in sync with your server, and the quick panel's **Audiobook** tile brings the player back while it plays.
 
 - **Sleep timer**: 5 to 60 minutes, or the end of the chapter. The book pauses and your place is kept.
 - **Pressing power** pauses. The device stays awake while audio plays.
-- **Narrated EPUBs** (read-along books) also show on the walkman. → [BookOrbit](BookOrbit#read-along-books)
+- **Narrated EPUBs** (read-along books) are on the player's Shelf too; **Listen** makes one an audiobook the first time. → [BookOrbit](BookOrbit#read-along-books)
 
 ### On Kindles with Bluetooth (Scribe, Paperwhite 5 and newer…)
 
