@@ -107,9 +107,17 @@ end
 
 local root = (debug.getinfo(1, "S").source or ""):match("^@(.*)/[^/]+$") or "plugins/gzreader.koplugin"
 -- (a name: the panel's own icons; a path to an .svg: as it is, e.g. a tab's icon for a page tile)
-local function iconFile(name)
+--- Icons with a colour of their own on a colour screen (names of gzreader_tint's colours): the
+--- light's suns, the warmth's snowflake and flame, the night's moon.
+Panel.ICON_COLOURS = { light_low = "sun", light_high = "sun", sun = "sun", warmth_low = "snow", warmth_high = "warm", night = "storm" }
+
+local function iconFile(name, on)
     if type(name) == "string" and name:match("%.svg$") then return name end
-    return root .. "/icons/panel/" .. tostring(name) .. ".svg"
+    local file = root .. "/icons/panel/" .. tostring(name) .. ".svg"
+    -- (a colour screen: an icon in its own colour, or in the accent on a tile that's on)
+    local Tint = require("gzreader_tint")
+    local hex = Panel.ICON_COLOURS[name] and Tint.PAL[Panel.ICON_COLOURS[name]] or (on and Tint.accentHex()) or nil
+    return hex and Tint.icon(file, hex) or file
 end
 
 local function dispatch(action)
@@ -162,7 +170,7 @@ function Tile:paintTo(bb, x, y)
     local gap = self.side and S(2) or S(6)
     local top = y + math.max(S(2), math.floor((mh - isz - gap - lh - subh) / 2)) + (self.key and S(6) or 0)
     if self.icon and isz > 0 then
-        local icon = IconWidget:new{ file = iconFile(self.icon), width = isz, height = isz, alpha = true }
+        local icon = IconWidget:new{ file = iconFile(self.icon, self.on), width = isz, height = isz, alpha = true }
         icon:paintTo(bb, x + math.floor((w - isz) / 2), top)
         icon:free()
     end
@@ -182,7 +190,19 @@ function Tile:paintTo(bb, x, y)
         local badge = Menu.getItemShortCutIcon(nil, Geom:new{ w = side, h = side }, self.key, "square")
         if badge then badge:paintTo(bb, x + S(5), y + S(5)); if badge.free then badge:free() end end
     end
-    if self.on then bb:invertRect(x + S(3), y + S(3), w - 2 * S(3), h - 2 * S(3)) end
+    local accent = self.on and require("gzreader_tint").accent() or nil
+    if accent then
+        -- (a colour screen: a tile that's on wears the accent, a band along its foot and a frame inside
+        -- its border, in place of being turned white on black)
+        local Tint = require("gzreader_tint")
+        local t, band = math.max(3, S(4)), S(10)
+        Tint.box(bb, x + r, y + S(2), w - 2 * r, t, accent)
+        Tint.box(bb, x + S(2), y + r, t, h - 2 * r, accent)
+        Tint.box(bb, x + w - S(2) - t, y + r, t, h - 2 * r, accent)
+        Tint.box(bb, x + r, y + h - S(2) - band, w - 2 * r, band, accent)
+    elseif self.on then
+        bb:invertRect(x + S(3), y + S(3), w - 2 * S(3), h - 2 * S(3))
+    end
     bb:paintBorder(x, y, w, h, math.max(2, S(2)), Blitbuffer.COLOR_BLACK, r)
     if self.focused then
         -- the 5-way's place: a thick ring just outside
@@ -1098,7 +1118,16 @@ function PanelWidget:paintSlider(bb, x, y, kind, min, max, cur, fill)
     bb:paintBorder(bar.x, cy - math.floor(bh / 2), bar.w, bh, math.max(2, S(2)), Blitbuffer.COLOR_BLACK, math.floor(bh / 2))
     local f = (max > min) and (cur - min) / (max - min) or 0
     local fw = math.floor(bar.w * f)
-    if fw > 0 then bb:paintRoundedRect(bar.x, cy - math.floor(bh / 2), fw, bh, fill, math.floor(bh / 2)) end
+    -- (a colour screen: the light's bar is the sun's yellow, the warmth's runs from cool to warm as it's
+    -- turned up, the volume's is the accent)
+    local Tint = require("gzreader_tint")
+    local rgb
+    if Tint.on() then
+        if kind == "light" then rgb = Tint.named("sun")
+        elseif kind == "warmth" then rgb = require("gzreader_colour").of(Tint.mix(Tint.PAL.cool, Tint.PAL.warm, f))
+        else rgb = Tint.accent() end
+    end
+    if fw > 0 then Tint.box(bb, bar.x, cy - math.floor(bh / 2), fw, bh, rgb, fill, math.floor(bh / 2)) end
     local knob = S(20)
     local kx = bar.x + fw - math.floor(knob / 2)
     bb:paintRoundedRect(kx, cy - math.floor(knob / 2), knob, knob, Blitbuffer.COLOR_WHITE, math.floor(knob / 2))

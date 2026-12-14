@@ -41,7 +41,10 @@ Your Kindle's firmware version is in its Settings → Device Options → Device 
 | Kobo | yes | no | no |
 | Nooks | yes | no | no |
 
-Colour Kindles and Kobos show covers, games and emoji in colour.
+Colour Kindles and Kobos show covers, games and emoji in colour. GZreader's own screens use colour there too, and look exactly as before on grey screens:
+
+- **One accent colour for what's on or chosen**: the key that's down and how far along in the music, audiobook and podcast players; in the Library, a book's progress, the letter chosen on the A–Z strip, the scroll bar and Covers / List; a quick panel tile that's on; tabs and buttons on the Friends pages. It is ZenOS's accent colour when you've chosen one, else a deep blue.
+- **Things with a colour of their own**: the quick panel's light bar is yellow and its warmth bar runs from cool blue to warm orange; a finished book's line and the on-this-Kindle mark are green; rating stars on a book's page are gold; first, second and third on the leaderboard are gold, silver and bronze; the weather's sun is yellow and its rain blue; each event on the widget board's calendar card has its calendar's colour; the magazine stand's awning is red and the Catalog's cassettes come in colours.
 
 ## Tips
 

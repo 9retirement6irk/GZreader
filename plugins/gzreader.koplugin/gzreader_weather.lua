@@ -257,12 +257,27 @@ end
 
 ---------------------------------------------------------------- the engravings
 
-local function line(bb, x0, y0, x1, y1, t, c)
+local function line(bb, x0, y0, x1, y1, t, c, rgb)
     local dx, dy = x1 - x0, y1 - y0
     local n = math.max(math.abs(dx), math.abs(dy), 1)
     for i = 0, n do
-        bb:paintRect(math.floor(x0 + dx * i / n + 0.5), math.floor(y0 + dy * i / n + 0.5), t, t, c)
+        if rgb and bb.paintRectRGB32 then
+            bb:paintRectRGB32(math.floor(x0 + dx * i / n + 0.5), math.floor(y0 + dy * i / n + 0.5), t, t, rgb)
+        else
+            bb:paintRect(math.floor(x0 + dx * i / n + 0.5), math.floor(y0 + dy * i / n + 0.5), t, t, c)
+        end
     end
+end
+
+--- The colours of a sky's engraving on a colour screen (names of gzreader_tint's): its sun and rays,
+--- what falls from its cloud, its lightning. Pure.
+function Weather.inks(kind)
+    if kind == "clear" or kind == "partly" then return { ring = "sun", line = "sun" } end
+    if kind == "rain" then return { line = "sky" } end
+    if kind == "snow" then return { flake = "snow" } end
+    if kind == "storm" then return { bold = "sun" } end
+    if kind == "fog" then return { line = "cloud" } end
+    return {}
 end
 
 --- The shapes of a sky `s` px square, as { { "disc"|"ring"|"line"|"rect",
@@ -327,21 +342,25 @@ function Weather.icon(bb, kind, x, y, s)
             end
         end
     end
+    -- (a colour screen: the sun yellow, rain blue, snow pale blue, lightning yellow; the cloud stays ink)
+    local Tint = require("gzreader_tint")
+    local inks = Weather.inks(kind)
+    local function ink(part) return inks[part] and Tint.named(inks[part]) or nil end
     for _i, sh in ipairs(shapes) do
         if sh[1] == "ring" then
-            bb:paintCircle(x + px(sh[2]), y + px(sh[3]), px(sh[4]), black, t)
+            bb:paintCircle(x + px(sh[2]), y + px(sh[3]), px(sh[4]), ink("ring") or black, t)
         elseif sh[1] == "line" then
-            line(bb, x + px(sh[2]), y + px(sh[3]), x + px(sh[4]), y + px(sh[5]), t, black)
+            line(bb, x + px(sh[2]), y + px(sh[3]), x + px(sh[4]), y + px(sh[5]), t, black, ink("line"))
         elseif sh[1] == "bold" then
-            line(bb, x + px(sh[2]), y + px(sh[3]), x + px(sh[4]), y + px(sh[5]), t * 2, black)
+            line(bb, x + px(sh[2]), y + px(sh[3]), x + px(sh[4]), y + px(sh[5]), t * 2, black, ink("bold"))
         elseif sh[1] == "hatch" then
             bb:paintRect(x + px(sh[2]), y + px(sh[3]), px(sh[4]), 1, Blitbuffer.COLOR_DARK_GRAY)
         elseif sh[1] == "flake" then
             local cx, cy, r = x + px(sh[2]), y + px(sh[3]), math.max(2, px(45))
-            line(bb, cx - r, cy, cx + r, cy, 1, black)
-            line(bb, cx, cy - r, cx, cy + r, 1, black)
-            line(bb, cx - r + 1, cy - r + 1, cx + r - 1, cy + r - 1, 1, black)
-            line(bb, cx - r + 1, cy + r - 1, cx + r - 1, cy - r + 1, 1, black)
+            line(bb, cx - r, cy, cx + r, cy, 1, black, ink("flake"))
+            line(bb, cx, cy - r, cx, cy + r, 1, black, ink("flake"))
+            line(bb, cx - r + 1, cy - r + 1, cx + r - 1, cy + r - 1, 1, black, ink("flake"))
+            line(bb, cx - r + 1, cy + r - 1, cx + r - 1, cy - r + 1, 1, black, ink("flake"))
         end
     end
 end

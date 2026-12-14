@@ -449,7 +449,8 @@ function BookPage:build()
     local row_w = 0 -- (kept by hand: a group asked its size before it's whole keeps the wrong one)
     if stars then
         local sw_ = TextWidget:new{ text = stars.stars, face = Font:getFace("cfont", 17) }
-        row[#row + 1] = sw_
+        -- (a colour screen: the stars in their gold)
+        row[#row + 1] = require("gzreader_tint").inked(sw_, require("gzreader_tint").named("star"))
         row_w = sw_:getSize().w
         local room = rw - row_w - plate:getSize().w - S(14)
         if room > S(50) then
@@ -530,7 +531,9 @@ function BookPage:build()
         local used_w, shown = 0, 0
         local function tag(text, plain)
             return FrameContainer:new{ bordersize = plain and 0 or S(2), radius = S(15), padding = S(5), padding_left = S(12), padding_right = S(12), margin = 0,
-                TextWidget:new{ text = text, face = Font:getFace("cfont", 13), fgcolor = plain and Blitbuffer.COLOR_DARK_GRAY or nil, max_width = math.floor(inner * 0.5) } }
+                -- (a colour screen: a genre's name in the accent)
+                require("gzreader_tint").inked(TextWidget:new{ text = text, face = Font:getFace("cfont", 13), fgcolor = plain and Blitbuffer.COLOR_DARK_GRAY or nil, max_width = math.floor(inner * 0.5) },
+                    not plain and require("gzreader_tint").accent() or nil) }
         end
         for i, name in ipairs(tags) do
             local w = tag(name)

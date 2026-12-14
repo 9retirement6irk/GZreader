@@ -204,8 +204,13 @@ local function pageClass()
                 local name = self:text(r.name .. (r.me and ("  \u{25C0} " .. _("you")) or ""), f, W - m * 2 - S(40) - right - S(10))
                 local rh = math.max(name:getSize().h, n:getSize().h) + S(6)
                 if cy + rh > foot_y - S(6) then break end
-                if r.me then bb:paintRect(x + m - S(4), y + cy - S(2), W - m * 2 + S(8), rh, Blitbuffer.gray(0.12)) end
-                place:paintTo(bb, x + m, y + cy)
+                if r.me then
+                    require("gzreader_tint").box(bb, x + m - S(4), y + cy - S(2), W - m * 2 + S(8), rh,
+                        require("gzreader_tint").named("tag"), Blitbuffer.gray(0.12))
+                end
+                -- (a colour screen: first, second and third in gold, silver and bronze)
+                local Tint = require("gzreader_tint")
+                Tint.text(bb, place, x + m, y + cy, Tint.named(({ "gold", "silver", "bronze" })[r.place] or ""))
                 name:paintTo(bb, x + m + S(40), y + cy)
                 n:paintTo(bb, x + W - m - n:getSize().w, y + cy)
                 if extra then extra:paintTo(bb, x + W - m - right, y + cy + math.floor((n:getSize().h - extra:getSize().h) / 2)) end

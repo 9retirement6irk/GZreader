@@ -496,6 +496,9 @@ function Page:paintPiles(bb, x, y)
     end
 end
 
+--- Cassette cases' colours on a colour screen (strong ones: white letters go on them).
+Views.TAPE_COLOURS = { "#c2255c", "#1864ab", "#2b8a3e", "#d9480f", "#5f3dc4", "#0b7285" }
+
 function Page:paintTapes(bb, x, y)
     local D = Shop().draw
     local L = self.L
@@ -515,8 +518,16 @@ function Page:paintTapes(bb, x, y)
         local shade = e.book and looks[(D.hash(e.book.id) % #looks) + 1] or 0
         local ink = shade >= 0.5 and Blitbuffer.COLOR_WHITE or Blitbuffer.COLOR_BLACK
         bb:paintRect(sx + S(2), sy + S(3), sw, sh, D.gray(0.4))
-        D.cloth(bb, sx, sy, sw, sh, shade, e.book and e.book.id or k)
-        bb:lightenRect(sx, sy, sw, math.floor(sh * 0.35), 0.25)
+        -- (a colour screen: each cassette's case in one of a few colours, the same one every time for a book)
+        local Tint = require("gzreader_tint")
+        local case_rgb = e.book and Tint.on() and require("gzreader_colour").of(Views.TAPE_COLOURS[(D.hash(e.book.id) % #Views.TAPE_COLOURS) + 1]) or nil
+        if case_rgb then
+            Tint.box(bb, sx, sy, sw, sh, case_rgb)
+            ink = Blitbuffer.COLOR_WHITE
+        else
+            D.cloth(bb, sx, sy, sw, sh, shade, e.book and e.book.id or k)
+            bb:lightenRect(sx, sy, sw, math.floor(sh * 0.35), 0.25)
+        end
         bb:paintBorder(sx, sy, sw, sh, math.max(1, S(1)), Blitbuffer.COLOR_BLACK)
         bb:paintRect(sx + S(4), sy + S(3), math.max(1, S(2)), sh - S(6), D.gray(0.5))
         local tx = sx + S(10)

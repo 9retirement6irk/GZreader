@@ -224,12 +224,14 @@ function HB.things(plugin, ctx)
         Cal.plugin = plugin
         if not Cal.events then pcall(Cal.loadCache) end
         local now = os.time()
-        local lines = {}
+        local lines, dots = {}, {}
         for _i, ev in ipairs(try(Cal.upcoming, Cal.events or {}, now, HB.EVENTS, 2) or {}) do
+            -- (each event's dot in its calendar's colour, on a colour screen)
+            dots[#lines + 1] = try(Cal.colorOf, plugin, ev) or false
             lines[#lines + 1] = (try(Cal.cardWhen, ev, now) or "") .. "  " .. tostring(ev.title or "")
         end
         add({ id = "calendar", label = _("Calendar"), month = os.date("%B", now), day = tostring(tonumber(os.date("%d", now))), weekday = os.date("%A", now),
-            lines = lines, open = function() Cal.show(plugin) end })
+            lines = lines, dots = dots, open = function() Cal.show(plugin) end })
     end
 
     -- today's paper
@@ -1199,7 +1201,8 @@ function Page:paintCalendar(bb, x, y, w, h, t)
     end
     for i = 1, math.min(#t.lines, math.max(1, math.floor((y + h - S(6) - ty) / row_h))) do
         local ry = ty + (i - 1) * row_h
-        bb:paintCircle(lx + S(4), ry + S(10), S(3), i == 1 and (HB.tint("calendar") or BLACK) or EDGE)
+        local own = type(t.dots) == "table" and type(t.dots[i]) == "string" and require("gzreader_colour").of(t.dots[i]) or nil
+        bb:paintCircle(lx + S(4), ry + S(10), own and S(4) or S(3), own or (i == 1 and (HB.tint("calendar") or BLACK) or EDGE))
         words(bb, t.lines[i], face(13), lx + S(14), ry, lw - S(14), { bold = i == 1 })
     end
 end
