@@ -120,6 +120,28 @@ add({ fn = function()
         "the Music tab: listed in Settings, off by default")
 end, after = 1 })
 add({ fn = function()
+    -- the root filesystem guard (gzrootguard.lua) with the device's own LuaJIT and C library:
+    -- a system file can't be written, removed or reached through a link; the program's own folder can
+    local Guard = require("gzrootguard")
+    Guard.uninstall()
+    check(Guard.install({ force = true }) == true, "root guard: put in")
+    local f = io.open("/etc/gz-keeps-guard", "w")
+    if f then f:close() end
+    local made = Guard.orig.io_open("/etc/gz-keeps-guard", "r")
+    if made then made:close(); Guard.orig.os_remove("/etc/gz-keeps-guard") end
+    check(f == nil and made == nil, "root guard: a file in /etc can't be made")
+    os.execute("ln -sfn /etc ./gz-keeps-link")
+    local g = io.open("./gz-keeps-link/gz-keeps-guard", "w")
+    if g then g:close(); Guard.orig.os_remove("/etc/gz-keeps-guard") end
+    Guard.orig.os_remove("./gz-keeps-link")
+    check(g == nil, "root guard: nor through a link from GZreader's folder")
+    check(os.execute("mntroot rw") ~= 0 and Guard.commandProblem("mkdir -p /usr/local/bin") ~= nil, "root guard: a remount and a system mkdir are refused")
+    local h = io.open("./gz-keeps-guard.txt", "w")
+    if h then h:write("x"); h:close(); os.remove("./gz-keeps-guard.txt") end
+    check(h ~= nil and Guard.denied >= 3, "root guard: GZreader's own folder is written as ever")
+    Guard.uninstall()
+end, after = 1 })
+add({ fn = function()
     -- JSON through KOReader's rapidjson (gzreader_json.lua), with LuaJSON's results
     local Json = require("gzreader_json")
     local okd, d = pcall(Json.decode, '{"a":null,"b":[1,null,3],"c":{"d":null,"e":"x"},"id":12,"f":0.42}')

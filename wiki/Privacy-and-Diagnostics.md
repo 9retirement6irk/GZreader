@@ -30,3 +30,14 @@ With the [daily paper](Daily-Paper) on, the device fetches the feeds you chose s
 ## Remote debugging
 
 Debug reports go to the developer's report feed (releases and test builds separately). Off by default, and Kindles without Wi‑Fi never send them by themselves.
+
+## The Kindle's system files are never changed
+
+Newer Kindles check their system (the root filesystem) at every start, so a changed system file can keep one from starting. GZreader keeps everything of its own on the Kindle's drive, in `/var/local` and in temporary folders, and it has a guard for anything that runs inside it, including plugins and patches you add yourself:
+
+- From the moment GZreader starts on a Kindle, an attempt to write, remove, rename or create something in the system (`/etc`, `/usr`, `/opt`, `/lib`, `/bin`, `/sbin`, `/app`, and anything else on the root filesystem) is refused, also through a link that points there.
+- Commands that would make the system writable (`mntroot rw`, `mount -o remount,rw /`) or that name a system file as their target (`rm`, `mv`, `cp`, `mkdir`, `chmod`, `sed -i`, `>` and the like) aren't run.
+- Each refusal is written to the log (`root filesystem guard: refused …`, with the path), so Diagnostics shows what tried. If something outside GZreader has made the system writable, the log says that too; GZreader doesn't remount it.
+
+Reading system files and running the Kindle's own programs work as before. The guard covers what Lua code does; it can't see inside a native library or a shell script once that runs, so it catches mistakes rather than determined code.
+
