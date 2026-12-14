@@ -55,6 +55,12 @@ Memos 26.10+: /api, with /api/v1 answering 410 Gone, and user stats' tagCounts.
 in them). Without it the server is older: no /spaces, and a note with a
 `space` field is refused (400, an unknown field) as gRPC-gateway does.
 Test helpers: GET /__state (all notes), POST /__reset, POST /__offline?on=1.
+--ai (Memos 26.12, its AI set up): GET /api/instance/profile says so (aiFeatures: semanticSearch,
+tagSuggestions); GET /api/memos:semanticSearch?query= ranks the notes by the words (and a few
+look-alikes, AI_NEAR) they share with the question, closest first; POST /api/ai:suggestTags
+{content, candidateTags} gives up to three of the candidates found in the text, else one new tag.
+Without --ai the profile says neither, and the two answer 400 (FAILED_PRECONDITION).
+--ai-limit N: after N AI searches, 429 (Memos' hourly limit).
 """
 import os
 import base64, hashlib, html, json, re, secrets, sys, time, threading, zlib, struct
@@ -128,6 +134,25 @@ SSO_TOKENS = set() # access tokens made over a session
 # the fork (journaling mode or its Immich): a picture in a note's text must be one of the note's
 # attachments, as its UpdateMemo / CreateMemo check ("managed image attachment … must be bound to the memo")
 FORK = "--journal" in sys.argv or "--immich" in sys.argv
+AI = "--ai" in sys.argv
+AI_LIMIT = int(sys.argv[sys.argv.index("--ai-limit") + 1]) if "--ai-limit" in sys.argv else None
+# (what "by meaning" finds beyond the same words: a question's word, and words that mean much the same)
+AI_NEAR = {"dentist": ["tooth", "teeth", "root", "canal", "filling"], "holiday": ["trip", "travel", "beach", "flight"],
+           "money": ["budget", "bank", "pay", "rent"], "food": ["recipe", "dinner", "lunch", "cook"]}
+
+
+def ai_words(text):
+    return set(re.findall(r"[a-z]{3,}", (text or "").lower()))
+
+
+def ai_score(question, content):
+    have = ai_words(content)
+    score = 0
+    for w in ai_words(question):
+        if w in have:
+            score += 2
+        score += sum(1 for n in AI_NEAR.get(w, []) if n in have)
+    return score
 
 
 def unbound_picture(content, attachments):
@@ -466,7 +491,8 @@ class H(BaseHTTPRequestHandler):
         if u.path == "/__state":
             return self.send(200, {"memos": STATE["memos"], "log": STATE["log"], "immich_fetched": STATE.get("immich_fetched", []), "stickers_fetched": STATE.get("stickers_fetched", []), "meteo": STATE.get("meteo", []),
                                    "loose": sorted(STATE["loose"].keys()), "flashcard_choices": STATE.get("flashcard_choices", []),
-                                   "sso": {"made": SSO_STATE["made"], "open": SSO_STATE["open"], "ended": SSO_STATE["ended"]}})
+                                   "sso": {"made": SSO_STATE["made"], "open": SSO_STATE["open"], "ended": SSO_STATE["ended"]},
+                                   "ai_searches": STATE.get("ai_searches", 0), "ai_tag_asks": STATE.get("ai_tag_asks", [])})
         if u.path == "/idp/authorize" and SSO:
             # the identity provider: Memos' client, a registered redirect address, a PKCE challenge
             q = parse_qs(u.query)
@@ -596,9 +622,31 @@ class H(BaseHTTPRequestHandler):
         p = self.api(u.path)
         if p is None:
             return self.missing(u)
+        if p == "/instance/profile":
+            # (public, as Memos' is: what its AI does for users)
+            return self.send(200, {"version": "26.12.0", "aiFeatures": {"transcription": False, "tagSuggestions": AI, "semanticSearch": AI}})
         if not self.authed():
             return
         q = {k: v[0] for k, v in parse_qs(u.query).items()}
+        if p == "/memos:semanticSearch":
+            if not AI:
+                return self.send(400, {"code": 9, "message": "semantic search is not enabled"})
+            STATE["ai_searches"] = STATE.get("ai_searches", 0) + 1
+            if AI_LIMIT is not None and STATE["ai_searches"] > AI_LIMIT:
+                return self.send(429, {"code": 8, "message": "rate limit exceeded"})
+            question = q.get("query") or ""
+            if not 1 <= len(question) <= 1024:
+                return self.send(400, {"code": 3, "message": "query must be 1 to 1024 characters"})
+            ok = matcher(q.get("filter"))
+            if ok is None:
+                return self.send(400, {"code": 3, "message": "invalid filter"})
+            want = q.get("state") or "NORMAL"
+            scored = [(ai_score(question, m["content"]), m) for m in STATE["memos"] if m["state"] == want and ok(m) and not m.get("parent")]
+            items = [m for sc, m in sorted(scored, key=lambda x: -x[0]) if sc > 0]
+            size = min(int(q.get("pageSize") or 50), 1000)
+            start = int(q.get("pageToken") or 0)
+            nxt = str(start + size) if start + size < len(items) else ""
+            return self.send(200, {"memos": items[start:start + size], "nextPageToken": nxt})
         if p == "/auth/me":
             return self.send(200, {"user": {"name": "users/1", "username": "will", "displayName": "Will", "role": "HOST"}})
         if p == "/users/1/settings/TAGS":
@@ -697,6 +745,19 @@ class H(BaseHTTPRequestHandler):
             return self.sso(p, self.body())
         if not self.authed():
             return
+        if p == "/ai:suggestTags":
+            if not AI:
+                return self.send(400, {"code": 9, "message": "tag suggestions are not enabled"})
+            b = self.body()
+            content = b.get("content") or ""
+            have = ai_words(content)
+            already = set(re.findall(r"#([\w/-]+)", content))
+            tags = [t for t in (b.get("candidateTags") or []) if t.lower() in have and t not in already][:3]
+            if not tags:
+                longest = sorted(have, key=lambda w: (-len(w), w))
+                tags = longest[:1]
+            STATE.setdefault("ai_tag_asks", []).append(len(content))
+            return self.send(200, {"tags": tags})
         if p == "/memos":
             b = self.body()
             # (Memos checks only the length: a note can be just its attachments)

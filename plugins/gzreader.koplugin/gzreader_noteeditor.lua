@@ -63,6 +63,7 @@ local Screen = Device.screen
 local S = function(px) return Screen:scaleBySize(px) end
 
 local NoteEditor = {}
+NoteEditor.TAGS_WAIT = 15 -- (s) Memos' tag suggestions waited for, at most; then the note's saved as it is
 
 NoteEditor.TOOLS = {
     { id = "list", label = "\u{2022} " .. _("List"), key = "L", prefix = "- ", help = _("bulleted list") },
@@ -1860,7 +1861,7 @@ function Editor:pickSpace(o)
     return dialog
 end
 
-function Editor:save()
+function Editor:save(no_tags)
     local text = self:text():gsub("%s+$", "")
     local has_photos = #(self.photos or {}) > 0 or #(self.sent or {}) > 0 -- (a note can be just photos from Immich, too)
     if text == "" and not self:hasDrawing() then
@@ -1869,7 +1870,78 @@ function Editor:save()
             return
         end
     end
+    -- a note without tags: Memos' AI suggests some first, when it can (not when leaving with Back: saved as it is)
+    if not no_tags and self.suggest_tags and not self.tags_asked and NoteEditor.wantsTags(text) then
+        self.tags_asked = true
+        return self:askTags(text)
+    end
     return self:saveText(text)
+end
+
+--- Is it a note to suggest tags for: some words, and no #tag yet? Pure.
+function NoteEditor.wantsTags(text)
+    text = tostring(text or "")
+    if (" " .. text):find("[%s%(]#[%w_%-/]") then return false end
+    local words = 0
+    for _w in text:gmatch("%a%a%a+") do words = words + 1 end
+    return words >= 3
+end
+
+--- The note with `tags` added: on a line of their own at its end. Pure.
+function NoteEditor.withTags(text, tags)
+    if #tags == 0 then return text end
+    local list = {}
+    for _i, t in ipairs(tags) do list[#list + 1] = "#" .. t end
+    return text .. "\n\n" .. table.concat(list, " ")
+end
+
+--- Suggested tags (Memos' AI, Notes.edit's suggest_tags): ticked to add, then Save; or saved as it is.
+function Editor:askTags(text)
+    local wait = require("ui/widget/infomessage"):new{ text = _("Asking Memos for tags…") }
+    UIManager:show(wait)
+    local done = false
+    -- (no answer in a while: saved as it is)
+    local function give_up()
+        if done then return end
+        done = true
+        UIManager:close(wait)
+        Log.info("notes: no tags suggested in time")
+        self:saveText(text)
+    end
+    UIManager:scheduleIn(NoteEditor.TAGS_WAIT, give_up)
+    self.suggest_tags(text, function(tags)
+        if done then return end
+        done = true
+        UIManager:unschedule(give_up)
+        UIManager:close(wait)
+        if type(tags) ~= "table" or #tags == 0 then return self:saveText(text) end
+        local chosen = {}
+        for i = 1, #tags do chosen[i] = true end
+        local d
+        local function show()
+            if d then UIManager:close(d) end
+            local rows = {}
+            for i, t in ipairs(tags) do
+                rows[#rows + 1] = { { text = (chosen[i] and "\u{2611} #" or "\u{2610} #") .. t, align = "left", callback = function()
+                    chosen[i] = not chosen[i]; show()
+                end } }
+            end
+            local picked = {}
+            for i, t in ipairs(tags) do if chosen[i] then picked[#picked + 1] = t end end
+            rows[#rows + 1] = {
+                { text = _("Save without"), callback = function() UIManager:close(d); self:saveText(text) end },
+                { text = #picked > 0 and T(_("Save with %1"), "#" .. table.concat(picked, " #")) or _("Save"), callback = function()
+                    UIManager:close(d)
+                    Log.info("notes: saved with", #picked, "suggested tag(s)")
+                    self:saveText(NoteEditor.withTags(text, picked))
+                end },
+            }
+            d = ButtonDialog:new{ title = _("Add tags?\nMemos' AI suggests these."), title_align = "center", buttons = rows }
+            UIManager:show(d)
+            NoteEditor.tags_dialog = d
+        end
+        show()
+    end)
 end
 
 --- A new drawing (the Notes tab's Draw) after Done: the New drawing window
@@ -1980,7 +2052,7 @@ function Editor:onCloseDialog(ask)
         -- ⋮ → Discard changes leaves without it. (The quick note's window, closed by a tap
         -- outside it as often by chance, still asks.)
         Log.info("notes: left the editor with changes: saved")
-        self:save()
+        self:save(true)
         return true
     end
     local dialog
@@ -2010,7 +2082,7 @@ end
 --- sent), { att, removed = true } } or nil when they're as they were.
 function NoteEditor.show(opts)
     local atts = opts.drawing_atts or (opts.drawing_att and { opts.drawing_att }) or {}
-    local e = Editor:new{ memo = opts.memo, tags = opts.tags, on_save = opts.on_save, plugin = opts.plugin,
+    local e = Editor:new{ memo = opts.memo, tags = opts.tags, on_save = opts.on_save, plugin = opts.plugin, suggest_tags = opts.suggest_tags,
         spaces = opts.spaces, space = opts.space, space_title = opts.space_title, can_draw = opts.can_draw,
         immich = opts.immich, photo_atts = opts.photo_atts, -- (the Photos chip; the note's photos)
         drawing_atts = atts, pictures = opts.pictures }

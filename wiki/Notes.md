@@ -17,6 +17,15 @@ Your notes show as sticky notes, pinned ones first. On a colour screen they're a
 
 On keyboard Kindles each note has a letter; Menu has the options on a Kindle 4.
 
+## Memos' AI: search by meaning, Ask your notes, tags
+
+These show only when your Memos has its AI turned on (Memos → Settings → AI; search by meaning needs Memos 26.12 or later). A Memos without it, an older Memos, or syncing through a computer, shows the Notes tab as before.
+
+- **Search by meaning**: **Search** has a second choice, **By meaning**. It finds notes about what you typed even when they don't use those words ("holiday" finds the trip notes). The closest notes show first, and the board's filter says **About "…"**. If a word search finds nothing, GZreader offers the same words by meaning.
+- **Ask your notes**: with an [AI key](Setup-Page-and-Connections#ai) as well, the search box has **Ask your notes**. Type a question. Memos' AI search picks the notes closest to it (up to 8), then your AI answers from those notes alone. The answer lists the notes it came from by date. **Show these notes** puts them on the board.
+- **Suggested tags**: saving a note with no tags yet, Memos' AI suggests up to three, your own tags first. They're ticked: untick any you don't want, then **Save with…**, or **Save without**. Only while the Kindle is online; with no answer in 15 seconds the note is saved as it is. Leaving with **Back** saves without asking. Settings → Notes → **Suggest tags when saving** turns it off.
+- Memos limits how often its AI can be asked each hour. Past that, GZreader says so; try again later.
+
 ## Writing a note
 
 On touch Kindles the editor formats as you type, like Memos' web editor. A bar above the text has headings, bold, italic, lists, checklists and tags. Tap who can see the note (Private, Signed-in users, Public) in the title.

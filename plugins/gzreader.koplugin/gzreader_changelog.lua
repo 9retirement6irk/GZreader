@@ -7,6 +7,14 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "Notes: search by meaning, when your Memos has its AI search turned on", text = "Notes: when your Memos has its AI turned on (Memos 26.12 or later), Search has By meaning, which finds notes about what you typed even without those words, the closest first. A word search that finds nothing offers it too. Without Memos' AI nothing changes." },
+            { short = "Notes: Ask your notes, a question answered by your AI from the notes Memos finds about it", text = "Notes: with Memos' AI search and an AI key, the search box has Ask your notes. Memos picks the notes closest to your question, your AI answers from them alone, and the answer lists the notes it used; Show these notes puts them on the board." },
+            { short = "Notes: Memos' AI suggests up to three tags when you save a note that has none", text = "Notes: saving a note with no tags, a Memos with AI tag suggestions offers up to three, your own tags first. Untick any you don't want and save, or save without. Only while online; Settings → Notes → Suggest tags when saving turns it off." },
+        },
+    },
+    {
         version = "2026.12.03",
         changes = {
             { short = "The dictionary downloads from GZreader's website, or from your device hub", text = "The English dictionary now comes from GZreader's website, where the sticker and paper packs are, with the updates branch as a fallback. A Kindle joined to a device hub gets it from the hub, which fetches it from the website once and keeps it for all its Kindles. Wherever it comes from, it's checked against its listed size and SHA-256 before it's added. The sync page takes it from the website too." },

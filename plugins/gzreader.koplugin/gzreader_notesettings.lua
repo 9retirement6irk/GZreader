@@ -368,6 +368,16 @@ function NoteSettings._items(plugin)
             help_text = _("Attachments and pictures you open are downloaded once and kept. Past this limit, the ones used longest ago are removed (they stay in Memos)."),
             sub_item_table = files_items,
         }),
+        -- (Memos 26.11.3 and later, with its AI set up there)
+        Notes.ai(plugin).tag_suggestions and icon("label", {
+            text = _("Suggest tags when saving"),
+            help_text = _("Saving a note that has no tags yet, Memos' AI suggests up to three (your own tags first): tick the ones to add, or save without. Only when your Memos has AI tag suggestions turned on (Memos → Settings → AI), and only while the Kindle is online."),
+            checked_func = function() return prefs.suggest_tags ~= false end,
+            callback = function()
+                prefs.suggest_tags = prefs.suggest_tags == false and nil or false
+                plugin:save()
+            end,
+        }) or false,
         NoteSettings.shortcutItem(icon) or false,
         NoteSettings.eraserItem(icon) or false,
         NoteSettings.handwritingItem(plugin, icon) or false,
