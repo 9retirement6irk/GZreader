@@ -58,8 +58,11 @@
     calendar_links: { name: "Calendar links", list: true, fields: [] },
     // (Plex's own sign-in in a window of Plex's, plexForm; or a token pasted)
     plex: { name: "Music (Plex)", fields: [["token", "Plex token", true]] },
-    // (Music Assistant: a Kindle that plays over Bluetooth through ToothSpin chooses one of its speakers)
+    // (Music Assistant, under House: a Kindle that plays over Bluetooth through ToothSpin chooses one of its speakers;
+    // it isn't a music library: the Music tab's music comes from Plex)
     musicassistant: { name: "Speakers (Music Assistant)", fields: [["server", "Address"], ["token", "Long-lived token", true]],
+      what: "Not for the House tab's own switches, and not a music library: with it, a Kindle that plays over Bluetooth (music, an audiobook, read aloud) "
+        + "can send that sound to one of Music Assistant's speakers, from the quick panel's Output tile. It needs ToothSpin, with the Kindle's Bluetooth connected to it.",
       needs: { where: "In Music Assistant: Settings → your profile → Long-lived access tokens → create one.", rows: [
         ["Address", "the one you open Music Assistant with, e.g. homeassistant.local:8095"],
         ["Also needed", "ToothSpin, with the Kindle's Bluetooth connected to it: the Kindle then shows in Music Assistant as an input"]] } },
@@ -845,11 +848,12 @@
     { id: "notes", name: "Notes", services: ["memos"], what: "Memos, for the Notes tab." },
     { id: "photos", name: "Photos", services: ["immich"], what: "Immich, for sleep-screen pictures." },
     { id: "recipes", name: "Recipes", services: ["mealie"], what: "Mealie, for the Recipes tab." },
-    { id: "house", name: "House", services: ["homeassistant"], what: "Home Assistant, for the House tab." },
+    { id: "house", name: "House", services: ["homeassistant", "musicassistant"],
+      what: "Home Assistant, for the House tab; and Music Assistant, so a Bluetooth Kindle can play on the house's speakers. Each has its own sign-in: keep one or both." },
     { id: "calendar", name: "Calendar", services: ["caldav", "calendar_links"],
       what: "For the Calendar tab: calendar links (a calendar's secret address, from Google, iCloud, Proton, Outlook…) and a CalDAV account. A device can send its links here too: Device hub → Send sign-ins to the hub." },
-    { id: "music", name: "Music", services: ["plex", "musicassistant"],
-      what: "A Plex account, for the Music tab (and audiobooks from Plex). Sign in at Plex: the hub never sees the password, and the token Plex gives is sealed here like any sign-in. Music Assistant, so a Kindle playing over Bluetooth (through ToothSpin) can choose one of its speakers." },
+    { id: "music", name: "Music", services: ["plex"],
+      what: "A Plex account, for the Music tab (and audiobooks from Plex). Sign in at Plex: the hub never sees the password, and the token Plex gives is sealed here like any sign-in." },
     { id: "podcasts", name: "Podcasts", services: ["pinepods"], what: "PinePods, for the Podcasts tab: its address and an API key." },
     { id: "ai", name: "AI", services: ["ai_claude", "ai_openai"], what: "The AI connection's keys: Claude, or a service that speaks OpenAI's API." },
     { id: "paper", name: "Daily paper", feeds: true, what: "This person's own news feeds." }
@@ -918,10 +922,17 @@
       panel.appendChild(el("p", { class: "note", text: "One library at a time: to use the other kind, remove this one first." }));
       return panel;
     }
-    if (free.length === 1 && free[0] === "plex") {
-      panel.appendChild(plexForm(person));
+    var formFor = function (service) { return service === "plex" ? plexForm(person) : itemForm(person, service, null); };
+    if (!category.one && category.services.length > 1) {
+      // (sign-ins kept side by side, e.g. House: Home Assistant and Music Assistant: each in its own part, with what it's for)
+      free.forEach(function (service) {
+        var part = el("div", { class: "kind", "data-service": service }, [el("h4", { text: SERVICES[service].name })]);
+        if (SERVICES[service].what) { part.appendChild(el("p", { class: "note", text: SERVICES[service].what })); }
+        part.appendChild(formFor(service));
+        panel.appendChild(part);
+      });
     } else if (free.length === 1) {
-      panel.appendChild(itemForm(person, free[0], null));
+      panel.appendChild(formFor(free[0]));
     } else if (free.length > 1) {
       // (which kind: a choice first, then that kind's form)
       var holder = el("div", {}, []);

@@ -560,6 +560,20 @@ def main():
             check(opened_list == [{"url": feed, "on": False, "name": "Town Crier", "topic": "Local"}],
                   "GZreader's own code opens the list the browser sealed " + (out.stdout + out.stderr)[:160])
 
+        # House: Home Assistant's and Music Assistant's sign-ins side by side, each with what it's for (not one kind at a time)
+        go(me, "house")
+        panel = page.locator('[data-panel="%d:house"]' % me)
+        parts = panel.locator(".kind")
+        check(parts.count() == 2 and panel.locator('select').count() == 0
+              and [parts.nth(i).get_attribute("data-service") for i in range(2)] == ["homeassistant", "musicassistant"]
+              and parts.nth(0).locator("form").count() == 1 and parts.nth(1).locator("form").count() == 1,
+              "House: Home Assistant and Music Assistant each with its own sign-in form, no Kind to choose between them")
+        ma_text = parts.nth(1).inner_text()
+        check("Speakers (Music Assistant)" in ma_text and "Bluetooth" in ma_text and "ToothSpin" in ma_text and "Not for the House tab" in ma_text,
+              "House: Music Assistant says it's for a Bluetooth Kindle playing on a speaker (through ToothSpin), not the House tab")
+        go(me, "music")
+        check("Music Assistant" not in page.locator('[data-panel="%d:music"]' % me).inner_text(), "Music: Plex only, no Music Assistant")
+
         # Music: Plex's own sign-in, all in this browser (plex.tv and Plex's sign-in page are stood in for here)
         plex_seen = []
 
