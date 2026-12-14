@@ -1,9 +1,10 @@
--- Music's player and its three tabs (Now playing, Queue, Library) on any
+-- Music's player and its two tabs (Now playing with the queue under it, Library) on any
 -- model with audio (kt for touch, k3/dx for keys): an album "plays" (the
 -- player is stood in for: the emulator has no sound) and Plex is stood in
 -- for, so no servers are needed. Screenshots of each tab and of a list
 -- inside the library; <out>/player-tabs.txt (ok / FAIL lines).
---   GZ_EMU_MODEL=kt [GZ_PLAYER_COVER=cover.jpg] run.sh music_player_tabs.lua <out>
+-- GZ_PLAYER_LOOK=A or B: the library as in the Bookshelf view (A) or the other views (B); unset: as the view is.
+--   GZ_EMU_MODEL=kt [GZ_PLAYER_COVER=cover.jpg] [GZ_PLAYER_LOOK=B] [GZ_PLAYER_ANY=1] run.sh music_player_tabs.lua <out>
 local s = { start = 16 }
 local function add(t) s[#s + 1] = t end
 local lines = {}
@@ -27,7 +28,18 @@ add({ fn = function()
     local p = plugin()
     p.store.plex = { username = "reader", server = { name = "Home Server" } }
     Music.plex = function() return { isConnected = function() return true end } end
-    Music.downloaded = function() return { {}, {}, {} } end
+    local on_kindle = {}
+    for i, n in ipairs({ "Low Tide", "Harbour Lights", "Night Trains", "Nocturnes", "Paper Boats" }) do
+        on_kindle[i] = { kind = "album", key = "k" .. i, title = n, artist = "The Gullwings", have = 3, tracks = { {}, {}, {} } }
+    end
+    Music.downloaded = function() return on_kindle end
+    Music.load = function() return nil end
+    -- (a model the emulator gives no sound, a Scribe say: GZ_PLAYER_ANY=1 has it play all the same)
+    if os.getenv("GZ_PLAYER_ANY") then require("gzreader_touch").player = function() return true end end
+    if os.getenv("GZ_PLAYER_LOOK") then
+        local look = os.getenv("GZ_PLAYER_LOOK")
+        require("gzreader_cdscreen").look = function() return look end
+    end
     local c = { dir = "/tmp/gz-player-tabs", title = "Low Tide", artist = "The Gullwings", kind = "album", key = "1", tracks = {} }
     -- (a cover for the disc: GZ_PLAYER_COVER, a JPEG, if given)
     os.execute("rm -rf " .. c.dir .. " && mkdir -p " .. c.dir)
@@ -56,7 +68,7 @@ end, after = 4 })
 add({ shot = "2-queue" })
 add({ fn = function()
     local w = cd()
-    check(w.mode == "queue" and w.rows and w.rows >= 5, "the queue: " .. tostring(w.rows) .. " rows a page")
+    check(w.mode == "now" and w.rows and w.rows >= 2, "X: Now playing, the queue under the player: " .. tostring(w.rows) .. " rows a page")
     w:onDown(); w:onDown()
 end, after = 3 })
 add({ shot = "3-queue-picked" })
@@ -74,7 +86,8 @@ add({ fn = function()
         "the library's first list: " .. table.concat(texts, "|"))
     local items = {}
     for i, n in ipairs({ "Harbour Lights", "Low Tide", "Night Trains", "Nocturnes", "Paper Boats", "Pier Songs", "Quiet Hours", "Small Rooms" }) do
-        items[i] = { text = n, mandatory = tostring(2014 + i), callback = function() end }
+        items[i] = require("gzreader_musictab").entry({ text = n, mandatory = tostring(2014 + i), callback = function() end },
+            { type = "album", key = "a" .. i, title = n, artist = "The Gullwings", year = 2014 + i })
     end
     w.tab:push("Albums", items)
 end, after = 4 })

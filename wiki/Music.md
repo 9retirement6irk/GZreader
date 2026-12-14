@@ -16,15 +16,14 @@ Open an album or playlist to **Play**, **Shuffle** or **Download for offline**. 
 
 ## The player
 
-The player has three tabs:
+The player has two tabs:
 
-- **Now playing**: a CD player with the album's cover, the time, and the play, previous, next, shuffle, repeat and volume buttons.
-- **Queue**: the tracks; tap one to play it.
-- **Library**: browse while you listen.
+- **Now playing**: a CD player with the album's cover and the time; beside it the track, **Shuffle**, **Repeat** and the volume; under it the progress strip (tap it to jump), previous, play / pause and next; and under those the queue. Tap a track in the queue to play it. On keys, ▲ ▼ pick a track and Press plays it; ◀ ▶ move 10 seconds.
+- **Library**: browse while you listen. How it looks follows Home's view:
+  - **Bookshelf view**: the lists on the back of a CD case, with what plays on a strip at the top.
+  - **Every other view**: the Music tab opens here. Albums and playlists are a wall of covers, and on a touch Kindle the first page shows what's on this Kindle as covers under keys for Recently played, Recently added, Playlists, Albums and Artists. What plays is on a black bar along the foot with previous, play / pause and next; tap its title for Now playing.
 
 While music plays, the quick panel has a **Music** tile to come back to it. On keyboard Kindles each button has a letter.
-
-![The Queue tab](https://raw.githubusercontent.com/9retirement6irk/GZreader/main/docs/screenshots/music-queue.png)
 
 ## Good to know
 
