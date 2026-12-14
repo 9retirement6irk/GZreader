@@ -642,7 +642,9 @@ local function pageClass()
         local b, ws = self.board, self.ws
         local size = math.max(8, math.floor(b.cell * 0.48 * 160 / Screen:getDPI() + 0.5))
         -- found words on a colour screen: their squares tinted, each word its own colour
-        local colour = require("gzreader_dailyscreen").ink("#000000") ~= nil
+        -- (asked of gzreader_colour itself: comparing a colour with nil, as this did, stops GZreader on a
+        --  colour Kindle; a Blitbuffer colour's == reads the other side as a colour)
+        local colour = require("gzreader_colour").enabled() == true
         for n, w in ipairs(ws.words) do
             if self.found[n] and colour then
                 for i = 0, #w.word - 1 do
