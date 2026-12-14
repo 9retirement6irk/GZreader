@@ -28,7 +28,7 @@ Each service's page starts with what it's connected to, or **Not connected**. Ta
 
 ## Menu style
 
-**Display and light → Menu style** chooses how Settings' pages are drawn. **Classic**: rows from edge to edge with a line between them. **Cards**: the rows sit inside a rounded card, and each row says in small type under its name what it's set to, or what's inside it ("About, Software update, Storage…"). A Cards page shows as many rows as a Classic one, and letters and the 5-way work the same.
+**Display and light → Menu style** chooses how Settings' pages are drawn. **Classic**: rows from edge to edge with a line between them. **Cards**: the rows sit inside a rounded card, and each row says in small type under its name what it's set to, or what's inside it ("About, Software update, Storage…"). A Cards page shows as many rows as a Classic one, and letters and the 5-way work the same. Cards also adds a card for the book you're reading to the quick panel ([Using GZreader](Using-GZreader)).
 
 ## Dark mode
 
