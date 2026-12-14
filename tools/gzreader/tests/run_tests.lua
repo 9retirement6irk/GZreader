@@ -16516,7 +16516,43 @@ print("Calendar tab")
             G_reader_settings:saveSetting("gzreader_grimmory_sort", "title"); G_reader_settings:saveSetting(Lib.VIEW, "mosaic_image")
             local on3 = Lib.hasLetters()
             G_reader_settings:saveSetting("gzreader_grimmory_sort", was_sort2); G_reader_settings:saveSetting(Lib.VIEW, was_view2)
-            check(on1 == true and on2 == false and on3 == true, "A–Z: in name order, over the list and over the covers; not by date added")
+            check(on1 == true and on2 == true and on3 == true, "A–Z: beside every list of the Library, over the list and over the covers, whatever the order")
+            -- …and in an order that isn't by title a letter goes to the first book under it among those loaded
+            ;(function()
+                local function abook(t) return { text = t, book = { title = t } } end
+                local mixed = { { text = "Search…", gz_action = "search", callback = function() end }, abook("Zebra"), abook("Apple"), abook("Kites"), abook("Amber") }
+                check(Lib.letterFind(mixed, "A") == 3 and Lib.letterFind(mixed, "K") == 4 and Lib.letterFind(mixed, "M") == nil and Lib.letterFind(mixed, "S") == nil,
+                    "a letter in a list in any order: the first book filed under it; none: nothing (Search isn't a book)")
+                local az = { abook("Apple"), abook("Kites"), abook("Zebra") }
+                check(Lib.letterPlace(az, "K", true) == 2 and Lib.letterPlace(az, "M", true) == 3 and Lib.letterPlace(mixed, "M", false) == nil,
+                    "…in a list that runs A to Z a letter with no book leads to the next one along; in another order it leads nowhere")
+                local ls = io.open(PLUGIN .. "/gzreader_library.lua"):read("*a")
+                check(ls:find("or not Lib.titleOrder() then return show(items) end", 1, true), "the server's list is searched by halves only in Title order (else: what's loaded)")
+                -- a narrated book's audiobook stand-in isn't a second book
+                local lroot = arg[3] .. "/libfiles"
+                os.execute("mkdir -p '" .. lroot .. "/Audiobooks' '" .. lroot .. "/Sub'")
+                for _i, fname in ipairs({ "/Twilight.epub", "/Audiobooks/Twilight.epub", "/Sub/Other.epub" }) do local fh = io.open(lroot .. fname, "wb"); fh:write("x"); fh:close() end
+                local function paths(found) local o = {} for _i, fe in ipairs(found) do o[#o + 1] = fe.path:sub(#lroot + 2) end table.sort(o) return table.concat(o, ",") end
+                check(paths(Lib.files(lroot)) == "Audiobooks/Twilight.epub,Sub/Other.epub,Twilight.epub" and paths(Lib.files(lroot, lroot .. "/Audiobooks")) == "Sub/Other.epub,Twilight.epub",
+                    "the audiobooks' stand-in files aren't among the Library's books (a narrated book showed twice)")
+                check(ls:find('Lib.files(plugin:libraryDir(), oka and stand_ins or nil)', 1, true), "…the Library leaves that folder out")
+                -- a hold on a book that's on the Kindle: the book's menu
+                check(Lib.pathOf({ localPathFor = function(_p, id) return id == 7 and "/b/seven.epub" or nil end }, { id = 7 }) == "/b/seven.epub"
+                    and Lib.pathOf({ localPathFor = function() return nil end }, { id = 8 }) == nil and Lib.pathOf({}, { gz_path = "/b/own.epub" }) == "/b/own.epub",
+                    "a book's file on this Kindle: its own path, or where its download is")
+                local HMh = require("gzreader_homemenu")
+                local kept_manage, kept_book = HMh.manage, HMh.manageBook
+                local managed
+                HMh.manageBook = function(_p, bm) managed = bm.path end
+                HMh.manage = function(bm) managed = bm.path end
+                local held = lroot .. "/Twilight.epub"
+                Lib.hold({ plugin = { localPathFor = function() return nil end }, menu = { item_table = {} } }, { book = { title = "Twilight", gz_path = held } })
+                check(managed == held, "a hold on a book that's on the Kindle opens its menu (Open, Delete, shelves…), as a hold in Downloads does")
+                managed = nil
+                Lib.hold({ plugin = { localPathFor = function(_p, id) return id == 3 and held or nil end }, menu = { item_table = {} } }, { book = { id = 3, title = "Twilight" } })
+                check(managed == held, "…a server's book that's been downloaded too")
+                HMh.manage, HMh.manageBook = kept_manage, kept_book
+            end)()
             -- a letter chosen on what's on this Kindle: the list goes there
             local menu = { item_table = list, perpage = 3, page = 1, updateItems = function(mm) mm.drawn = (mm.drawn or 0) + 1 end }
             list.gz_library = true
@@ -16883,10 +16919,11 @@ print("Calendar tab")
             return table.concat(out, ","), on
         end
         local at_home_modes, board_on = modes(true)
-        check(not HB.enabled() and at_home_modes == "bookshelf,board,list_image_meta,list_image_filename,mosaic_image" and board_on == false
+        check(not HB.enabled() and at_home_modes == "bookshelf,board,unified,list_image_meta,list_image_filename,mosaic_image" and board_on == false
             and HMd.BOARD.label == "Widget board" and HMd.DESK == nil,
-            "off until chosen; on the Home tab, View's choices: Bookshelf, Widget board, the lists, Tiles; no Desk (" .. at_home_modes .. ")")
-        check(modes(false) == "bookshelf,list_image_meta,list_image_filename,mosaic_image", "on Downloads and the other tabs View has no Widget board")
+            "off until chosen; on the Home tab, View's choices: Bookshelf, Widget board, Unified, the lists, Tiles; no Desk (" .. at_home_modes .. ")")
+        check(modes(false) == "bookshelf,unified,list_image_meta,list_image_filename,mosaic_image" and HMd.UNIFIED.label == "Unified",
+            "on Downloads and the other tabs View has no Widget board: Bookshelf, Unified, List with details, Simple list, Tiles")
         local kept_mode, kept_set, set_to = HMd.displayMode, HMd.setDisplayMode, {}
         HMd.displayMode = function() return "bookshelf" end
         HMd.setDisplayMode = function(m) set_to[#set_to + 1] = m end
@@ -16900,10 +16937,33 @@ print("Calendar tab")
         HMd.chooseDisplay("board", true)
         HMd.chooseDisplay("list_image_meta", true)
         check(not HB.enabled() and set_to[2] == "list_image_meta", "a list chosen on Home: the board off, books as that list")
+        -- Unified: Downloads and the Catalog as the Library tab, without the board
+        ;(function()
+            local LibU = require("gzreader_library")
+            local was_u = G_reader_settings:readSetting(LibU.UNIFIED)
+            G_reader_settings:delSetting(LibU.UNIFIED)
+            local kept_show = LibU.tabShowing
+            local n0 = #set_to
+            LibU.tabShowing = function() return nil end
+            check(LibU.unified() == false and LibU.enabled() == false, "Unified: off until chosen (and no Library tab without it or the board)")
+            HMd.chooseDisplay("unified", false)
+            local uni = select(3, HMd.displayChoices(false))
+            check(LibU.unified() == true and LibU.enabled() == true and uni == true and #set_to == n0, "Unified chosen: the Library tab; how the other book lists look isn't touched")
+            check(LibU.setUnified(true) == false, "…chosen again: nothing to do")
+            HMd.chooseDisplay("mosaic_image", false)
+            check(LibU.unified() == false and LibU.enabled() == false and set_to[#set_to] == "mosaic_image", "Tiles chosen after it: Downloads and the Catalog are two tabs again, as tiles")
+            HMd.chooseDisplay("unified", false)
+            HB.set(true)
+            HMd.chooseDisplay("bookshelf", false)
+            check(LibU.unified() == false and LibU.enabled() == true, "(while Home is the widget board the Library tab is there either way)")
+            HB.set(false)
+            LibU.tabShowing = kept_show
+            G_reader_settings:saveSetting(LibU.UNIFIED, was_u)
+        end)()
         HMd.displayMode, HMd.setDisplayMode = kept_mode, kept_set
         check(HB.atHome() == false, "Home not the tab shown (none here): not at Home")
         local vsrc = io.open(PLUGIN .. "/gzreader_homemenu.lua"):read("*a")
-        check(vsrc:find('local cur = board_on and "board" or HomeMenu.displayMode()', 1, true) ~= nil and vsrc:find("HomeMenu.chooseDisplay(d.mode, at_home)", 1, true) ~= nil,
+        check(vsrc:find('local cur = board_on and "board" or unified and "unified" or HomeMenu.displayMode()', 1, true) ~= nil and vsrc:find("HomeMenu.chooseDisplay(d.mode, at_home)", 1, true) ~= nil,
             "the View window ticks Widget board while Home is one")
         -- a Kindle whose Home was a desk has the board; what was off the desk stays off
         G_reader_settings:saveSetting(HB.SETTING, nil)

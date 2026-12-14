@@ -28,6 +28,7 @@ local T = require("ffi/util").template
 local Lib = {
     FILTER = "gzreader_library_filter",
     VIEW = "gzreader_library_view",
+    UNIFIED = "gzreader_library_unified", -- the Unified view (the quick panel's View): Downloads and the Catalog as the Library tab
     FILTERS = {
         { "all", _("All books") },
         { "device", _("On this Kindle") },
@@ -49,9 +50,65 @@ local Lib = {
 local function gs() return rawget(_G, "G_reader_settings") end
 
 --- Is the Library in the Catalog's place? (While Home is the widget board.)
+--- Downloads and the Catalog as one Library tab: while Home is the widget board, or with the
+--- Unified view chosen (the quick panel's View).
 function Lib.enabled()
+    if Lib.unified() then return true end
     local ok, HB = pcall(require, "gzreader_homeboard")
     return ok and type(HB) == "table" and HB.enabled() == true
+end
+
+--- The Unified view: chosen?
+function Lib.unified()
+    local s = gs()
+    return s ~= nil and s:isTrue(Lib.UNIFIED)
+end
+
+--- Which tab is on screen, as far as the Library cares: "library" (the Catalog's tab, as itself or as
+--- the Library), "downloads" (the file manager's own list), or nil (Home, another tab, a book).
+function Lib.tabShowing()
+    local ok, where = pcall(function()
+        local Browser = require("gzreader_browser")
+        local stack = UIManager._window_stack or {}
+        local top = stack[#stack] and stack[#stack].widget
+        local b = Browser.current
+        if b and not b.closed and b.menu and top == b.menu and (b.section or "books") == "books" then return "library" end
+        local FileManager = require("apps/filemanager/filemanager")
+        if FileManager.instance and top == FileManager.instance then
+            local okh, HB = pcall(require, "gzreader_homeboard")
+            if okh and HB.atHome() then return nil end
+            return "downloads"
+        end
+        return nil
+    end)
+    return ok and where or nil
+end
+
+--- Choose (or leave) the Unified view. The tab bar is made again (Downloads leaves it, the Catalog's
+--- tab is named Library; or the other way round), and from Downloads or the Catalog's tab the
+--- Library (or the Catalog) is opened in its place. True when it changed.
+function Lib.setUnified(on)
+    local s = gs()
+    if not s then return false end
+    on = on and true or false
+    if Lib.unified() == on then return false end
+    local was_enabled = Lib.enabled()
+    local where = Lib.tabShowing()
+    if on then s:makeTrue(Lib.UNIFIED) else s:makeFalse(Lib.UNIFIED) end
+    require("gzreader_log").info("library: the Unified view", on and "on" or "off")
+    if Lib.enabled() == was_enabled then return true end -- (Home is the widget board: the Library is there either way)
+    local ok, err = pcall(function()
+        local reinject, open = rawget(_G, "__ZEN_UI_REINJECT_FM_NAVBAR"), rawget(_G, "__ZEN_UI_NAVBAR_OPEN_TAB")
+        if type(reinject) == "function" then reinject() end
+        if where and type(open) == "function" then
+            local b = require("gzreader_browser").current
+            -- (the tab's page is made for one or the other when it opens: closed, and opened again)
+            if where == "library" and b and not b.closed and b.menu then UIManager:close(b.menu) end
+            open("ct_grimmory")
+        end
+    end)
+    if not ok then require("gzreader_log").warn("library: the tabs not made again:", tostring(err)) end
+    return true
 end
 
 local function one_of(list, id)
@@ -231,9 +288,10 @@ function Lib.localBooks(downloads, files, exists)
 end
 
 --- The book files under `dir` (two folders deep), { { path, name } }, Lib.MAX_FILES at most.
-function Lib.files(dir)
+function Lib.files(dir, skip)
     local out = {}
     local function walk(d, depth)
+        if skip and d == skip then return end -- (the audiobooks' stand-in files: not books)
         local ok, iter, state = pcall(lfs.dir, d)
         if not ok then return end
         for name in iter, state do
@@ -373,9 +431,29 @@ end
 
 --- Is the A–Z strip shown? In name order (the only order letters mean anything in), over the list
 --- and over the covers alike.
-function Lib.hasLetters()
+--- The A–Z strip: beside every list of the Library, whatever its order.
+function Lib.hasLetters() return true end
+
+--- Is the order by title (a list of books then runs A to Z, and a server's can be searched by halves)?
+function Lib.titleOrder()
     local ok, id = pcall(function() return select(3, require("gzreader_browser").sortParams()) end)
     return ok and id == "title"
+end
+
+--- The first entry filed under exactly `letter`, in a list in any order (pure); nil when there is none.
+function Lib.letterFind(items, letter)
+    local want = rank(letter)
+    for i, it in ipairs(items or {}) do
+        local name = Lib.nameOf(it)
+        if name and rank(Lib.letterOf(name)) == want then return i end
+    end
+    return nil
+end
+
+--- Where a letter leads in the list as loaded (pure): the first entry under it; in a list that runs
+--- A to Z (`sorted`), with none under it, the next one along.
+function Lib.letterPlace(items, letter, sorted, reverse)
+    return Lib.letterFind(items, letter) or (sorted and Lib.letterIndex(items, letter, reverse)) or nil
 end
 
 --- A letter of the strip chosen: the list goes to the first book filed there. What's on this Kindle
@@ -387,9 +465,17 @@ function Lib.jump(browser, letter)
     if type(items) ~= "table" or not items.gz_library then return end
     local reverse = gs():isTrue("gzreader_grimmory_sort_reverse")
     local st = items.gz_paged
+    -- (a list of names, authors or series, runs A to Z; a list of books does in Title order)
+    local books = false
+    for _i, it in ipairs(items) do if type(it) == "table" and type(it.book) == "table" then books = true break end end
+    local sorted = Lib.titleOrder() or not books
     local function show(list)
-        local at = Lib.letterIndex(list, letter, reverse)
-        if not at then return end
+        local at = Lib.letterPlace(list, letter, sorted, reverse)
+        if not at then
+            return UIManager:show(require("ui/widget/infomessage"):new{ timeout = 3, text = (books and not sorted and type(st) == "table" and (tonumber(st.total) or 1) > 1)
+                and T(_("Nothing loaded here starts with %1. In Title order the letters look through the whole list."), letter)
+                or T(_("Nothing here starts with %1."), letter) })
+        end
         -- (the list starts at that book; the covers show the page that holds it)
         -- (the list starts at that book; the covers at the row that holds it, the strip marking the letter asked for)
         m._gz_top = at
@@ -398,7 +484,7 @@ function Lib.jump(browser, letter)
         m._gz_letter_top = nil
         m:updateItems(1, true)
     end
-    if type(st) ~= "table" or (tonumber(st.total) or 1) <= 1 then return show(items) end
+    if type(st) ~= "table" or (tonumber(st.total) or 1) <= 1 or not Lib.titleOrder() then return show(items) end
     local Log = require("gzreader_log")
     local InfoMessage = require("ui/widget/infomessage")
     local msg = InfoMessage:new{ text = T(_("Looking for %1…"), letter) }
@@ -622,10 +708,38 @@ function Lib.header()
 end
 
 --- A hold on a book of the Library: download it, or every book of this page that isn't here yet.
+--- The path of a list's book on this Kindle, or nil.
+function Lib.pathOf(plugin, book)
+    if type(book) ~= "table" then return nil end
+    if type(book.gz_path) == "string" then return book.gz_path end
+    local ok, path = pcall(function() return book.id ~= nil and plugin:localPathFor(book.id) or nil end)
+    return ok and type(path) == "string" and path or nil
+end
+
+--- A hold on a book. One that's on this Kindle: the book's menu, as a hold in Downloads gives (Open,
+--- Delete from this Kindle, shelves, read or unread…; gzreader_homemenu.lua's Manage). One that
+--- isn't: Download, it or every book of the page that isn't here.
 function Lib.hold(browser, entry)
     local book = entry and entry.book
-    if type(book) ~= "table" or book.gz_path then return end
+    if type(book) ~= "table" then return end
     local plugin, m = browser.plugin, browser.menu
+    local path = Lib.pathOf(plugin, book)
+    if path and lfs.attributes(path, "mode") == "file" then
+        local HomeMenu = require("gzreader_homemenu")
+        local okf, FileManager = pcall(require, "apps/filemanager/filemanager")
+        local fc = okf and FileManager.instance and FileManager.instance.file_chooser
+        -- (deleted: the Library's list made again, a list of Browse's drawn again)
+        local function again() if not browser.closed and browser.menu == m then pcall(Lib.again, browser, "view") end end
+        local b = { path = path, context = fc and type(fc.showFileDialog) == "function" and function() fc:showFileDialog({ path = path, is_file = true }) end or nil }
+        local ok = pcall(function()
+            if b.context then
+                return HomeMenu.manage(b, function() plugin:openBook(path, nil) end, function() HomeMenu.deleteBook(plugin, path, again) end)
+            end
+            return HomeMenu.manageBook(plugin, b)
+        end)
+        if ok then return end
+    end
+    if book.gz_path then return end
     local Download = require("gzreader_download")
     local function here(b) return plugin:localPathFor(b.id) ~= nil or Download.isQueued(b.id) end
     local rest = Lib.pageToGet(m.item_table, m.page or 1, m.perpage or 9, here)
@@ -674,7 +788,10 @@ function Lib.open(browser)
     local header = Lib.header(browser, filter)
     Lib.forget()
     if filter == "device" then
-        local books = Lib.localBooks(plugin.store and plugin.store.downloads, Lib.files(plugin:libraryDir()),
+        -- (a narrated book is on the walkman too, as a stand-in file in the Audiobooks folder: here it is
+        -- one book, and opening it asks Read / Read with narration / Listen, gzreader_narratedopen.lua)
+        local oka, stand_ins = pcall(function() return require("gzreader_abfolder").entryDir(plugin) end)
+        local books = Lib.localBooks(plugin.store and plugin.store.downloads, Lib.files(plugin:libraryDir(), oka and stand_ins or nil),
             function(p) return lfs.attributes(p, "mode") == "file" end)
         -- (in the order chosen, where a Kindle can tell: by name, the newest file, the last opened)
         books = Lib.sortLocal(books, select(3, Browser.sortParams()), gs():isTrue("gzreader_grimmory_sort_reverse"), function(b)

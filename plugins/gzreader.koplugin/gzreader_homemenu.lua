@@ -306,16 +306,23 @@ end
 --- Home as a widget board (gzreader_homeboard.lua): a view of the Home tab only, offered after Bookshelf when View is opened there.
 HomeMenu.BOARD = { mode = "board", label = _("Widget board"), icon = "widgets" }
 
---- The views View offers: on the Home tab, the widget board too (`at_home`: nil asks whether Home is the tab shown).
+--- Unified (gzreader_library.lua): Downloads and the Catalog as one tab, the Library; after Bookshelf.
+HomeMenu.UNIFIED = { mode = "unified", label = _("Unified"), icon = "view_list" }
+
+--- The views View offers: Bookshelf, Unified, List with details, Simple list, Tiles; on the Home tab, the
+--- widget board too (`at_home`: nil asks whether Home is the tab shown). Then whether Home is the board
+--- (asked there), and whether Unified is the view.
 function HomeMenu.displayChoices(at_home)
     local okb, HB = pcall(require, "gzreader_homeboard")
+    local okl, Lib = pcall(require, "gzreader_library")
     if at_home == nil then at_home = okb and HB.atHome() end
     local out = {}
     for _i, d in ipairs(HomeMenu.DISPLAY_MODES) do
         out[#out + 1] = d
         if d.mode == "bookshelf" and at_home and okb then out[#out + 1] = HomeMenu.BOARD end
+        if d.mode == "bookshelf" and okl then out[#out + 1] = HomeMenu.UNIFIED end
     end
-    return out, at_home and okb and HB.enabled() or false
+    return out, at_home and okb and HB.enabled() or false, okl and Lib.unified() or false
 end
 
 --- View `mode` chosen (one of displayChoices'): the board on Home, or the books shown that way. Chosen on the
@@ -327,8 +334,17 @@ function HomeMenu.chooseDisplay(mode, at_home)
         return
     end
     local was_board = okb and at_home and HB.enabled()
+    local okl, Lib = pcall(require, "gzreader_library")
+    if mode == "unified" then
+        -- (how the other book lists look, Home's strip and other folders, stays as it was)
+        if was_board then HB.set(false) end
+        if okl then Lib.setUnified(true) end
+        return
+    end
     if mode ~= HomeMenu.displayMode() then HomeMenu.setDisplayMode(mode) end
     if was_board then HB.set(false) end
+    -- (Bookshelf, a list or tiles chosen: Downloads and the Catalog are two tabs again, shown that way)
+    if okl then Lib.setUnified(false) end
 end
 
 --- Tiles or a list, for Downloads, the other book folders and the Grimmory
@@ -338,8 +354,8 @@ function HomeMenu.showDisplay(on_changed)
     local okc, icons = pcall(require, "common/inline_icon_map")
     local okb, HB = pcall(require, "gzreader_homeboard")
     local at_home = okb and HB.atHome() or false
-    local choices, board_on = HomeMenu.displayChoices(at_home)
-    local cur = board_on and "board" or HomeMenu.displayMode()
+    local choices, board_on, unified = HomeMenu.displayChoices(at_home)
+    local cur = board_on and "board" or unified and "unified" or HomeMenu.displayMode()
     local dialog
     local buttons = {}
     for _i, d in ipairs(choices) do
