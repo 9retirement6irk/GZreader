@@ -491,6 +491,19 @@ class H(BaseHTTPRequestHandler):
             return self._json(200, {"content": [{"id": b["id"], "metadata": {"title": b["title"], "subtitle": SUBTITLES.get(b["id"])}} for b in chunk],
                                     "page": {"number": page, "size": size, "totalElements": len(BOOKS), "totalPages": -(-len(BOOKS) // size)}})
         parts = u.path.split("/")
+        if len(parts) == 6 and u.path.startswith("/api/v1/books/") and parts[4].isdigit() and parts[5] == "recommendations":
+            # BookController.getRecommendations: the web app's Books (metadata, primaryFile), most alike first
+            bid = int(parts[4])
+            limit = int(q.get("limit", ["25"])[0])
+            if limit < 1 or limit > 25:
+                return self._json(400)
+            if not any(b["id"] == bid for b in BOOKS):
+                return self._json(404)
+            picks = [b for b in BOOKS if b["id"] in ((bid + 1), 31, (bid + 4), (bid + 3), (bid + 7))][:limit]
+            return self._json(200, [{"id": b["id"], "primaryFile": {"id": b["primaryFileId"], "bookType": b["primaryFileType"],
+                                                                  "fileSizeKb": b["fileSizeKb"], "fileName": b["primaryFileName"]},
+                                     "metadata": {"title": b["title"], "authors": b["authors"], "seriesName": b.get("seriesName"),
+                                                  "seriesNumber": b.get("seriesNumber")}} for b in picks])
         if len(parts) == 5 and u.path.startswith("/api/v1/books/") and parts[4].isdigit():
             if STATE["offline"]:
                 return self._json(503)
