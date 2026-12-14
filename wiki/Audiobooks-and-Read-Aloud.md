@@ -41,6 +41,7 @@ The Kindle reads your book in its own voice, highlighting each sentence and turn
 - **Start or stop**: Shift + Sym, or the quick panel's **Read aloud** in a book (**Listen** on a Kindle Touch).
 - **The first time**, Settings → Audio → Read aloud → **Find the Kindle voice** sets it up.
 - **Slower / Faster**: Settings → Audio → Read aloud.
+- **Sleep timer**: in a book, the quick panel's **Sleep timer** (beside Read aloud) stops the reading in 15, 30, 45 or 60 minutes; its tile shows the minutes left, and **Off** cancels it. It works for the Kindle's voice and for a narrated book's own narration. Stopping Read aloud yourself turns the timer off.
 
 ### Read aloud on Kindles with Bluetooth (Scribe, Paperwhite 5 and newer…)
 
