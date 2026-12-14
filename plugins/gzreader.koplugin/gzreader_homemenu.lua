@@ -188,7 +188,7 @@ function HomeMenu.manageBook(plugin, book)
         ReaderUI:showReader(book.path)
     end
     local function delete() HomeMenu.deleteBook(plugin, book.path) end
-    if book.context then return HomeMenu.manage(book, open, delete) end
+    if book.context then return HomeMenu.manage(book, open, delete, plugin) end
     local ButtonDialog = require("ui/widget/buttondialog")
     local d
     local buttons = {
@@ -199,6 +199,11 @@ function HomeMenu.manageBook(plugin, book)
     local okn, narr = pcall(function() return require("gzreader_narratedopen").manageRow(book.path) end)
     if okn and narr then
         buttons[#buttons + 1] = { { text = narr.text, callback = function() UIManager:close(d); narr.callback() end } }
+    end
+    -- (a book BookOrbit doesn't have: Upload to BookOrbit…, gzreader_bo_upload.lua)
+    local oku, up = pcall(function() return require("gzreader_bo_upload").manageRow(plugin, book.path, bookTitle(book.path)) end)
+    if oku and up then
+        buttons[#buttons + 1] = { { text = up.text, callback = function() UIManager:close(d); up.callback() end } }
     end
     d = ButtonDialog:new{ title = bookTitle(book.path), buttons = buttons }
     UIManager:show(d)
@@ -255,7 +260,7 @@ end
 
 --- ZenOS's menu for the highlighted book, with Open and Delete at the top
 --- and without its Edit submenu.
-function HomeMenu.manage(book, open, delete)
+function HomeMenu.manage(book, open, delete, plugin)
     local ok, icons = pcall(require, "common/inline_icon_map")
     local function label(icon, text) return (ok and icon) and (icon .. "  " .. text) or text end
     local rows = {
@@ -266,6 +271,8 @@ function HomeMenu.manage(book, open, delete)
     -- (a BookOrbit book whose copy has no narration: Download with narration, gzreader_narratedopen.lua)
     local okn, narr = pcall(function() return book.path and require("gzreader_narratedopen").manageRow(book.path) end)
     if okn and narr then rows[#rows + 1] = { text = label(icons and icons.download, narr.text), callback = narr.callback } end
+    local oku, up = pcall(function() return book.path and require("gzreader_bo_upload").manageRow(plugin, book.path, bookTitle(book.path)) end)
+    if oku and up then rows[#rows + 1] = { text = label(icons and icons.upload, up.text), callback = up.callback } end
     rawset(_G, "__GZ_CONTEXT_PREPEND", rows)
     local okc, err = pcall(book.context)
     if not okc then Log.warn("book menu:", err) end

@@ -890,9 +890,10 @@ end
 ---   Libraries                 the ones with your books and audiobooks
 ---   "KOReader sync"           signing in with only the key
 ---   "Request books"           requesting books
+---   "Library Dock"            uploading books to it (gzreader_bo_upload.lua)
 --- Nothing else: not "Download books" (audiobook files need no extra permission) and not
 --- "Administrator access".
-BookOrbit.KEY_NEEDS = "Access: Read and write. Libraries: all (or the ones with your books). Extra permissions: “KOReader sync” to sign in with the key, “Request books” to request books. Nothing else, and not Administrator access."
+BookOrbit.KEY_NEEDS = "Access: Read and write. Libraries: all (or the ones with your books). Extra permissions: “KOReader sync” to sign in with the key, “Request books” to request books, “Library Dock” to upload books. Nothing else, and not Administrator access."
 
 --- How BookOrbit is set to deliver this sync sign-in's read-aloud EPUBs (nil: Automatic,
 --- text-only when it can; "audioless_epub"; "original": with the narration, which a
@@ -1318,6 +1319,149 @@ function BookOrbit:cancelRequest(id)
     local code, _, err = self:keyCall("POST", "/api/v1/book-requests/" .. tostring(id) .. "/cancel", { body = {}, timeouts = { 10, 30 } })
     if code == 200 or code == 201 or code == 204 then return true end
     return false, requestError(code, err), code
+end
+
+---------------------------------------------------------------- uploading a book (the Library Dock)
+-- A book on the Kindle that BookOrbit doesn't have, sent to its Library Dock (the place
+-- uploads wait to be checked and filed into a library; gzreader_bo_upload.lua). On the main
+-- API, so with the API key (Read and write), and the account needs BookOrbit's "Library
+-- Dock" permission. Checked against BookOrbit's source, v3.12.0:
+--   GET  /api/v1/book-dock/docks        the libraries' own docks you may upload into
+--                                       (404: a BookOrbit without them; 403: no permission)
+--   POST /api/v1/uploads                an upload session { filename, sizeBytes, idempotencyKey,
+--                                       target = { kind = "book_dock", libraryId? } }
+--   POST /api/v1/uploads/{id}/chunks    multipart, one file part, header Upload-Offset
+--   POST /api/v1/uploads/{id}/complete  the file checked and put in the dock
+-- In pieces (UPLOAD_CHUNK, well under BookOrbit's 16 MB a piece), so a Kindle 3 never holds
+-- more than one piece in memory, and an upload that stopped carries on where it was: the
+-- session is found again by its idempotency key (the file's fingerprint and size).
+
+BookOrbit.UPLOAD_CHUNK = 1024 * 1024
+BookOrbit.UPLOAD_TRIES = 4
+BookOrbit.UPLOAD_EXT = { epub = true, kepub = true, pdf = true, djvu = true, mobi = true, azw = true, azw3 = true,
+    cbz = true, cbr = true, cb7 = true, fb2 = true }
+
+local UPLOAD_ERRORS = {
+    UPLOAD_TOO_LARGE = "bookorbit_upload_too_large",
+    UPLOAD_EMPTY = "bookorbit_upload_unreadable",
+    UPLOAD_FORMAT_UNSUPPORTED = "bookorbit_upload_format",
+    UPLOAD_FORMAT_NOT_ALLOWED = "bookorbit_upload_format",
+    UPLOAD_CONTENT_INVALID = "bookorbit_upload_unreadable",
+    UPLOAD_DUPLICATE = "bookorbit_upload_duplicate",
+    UPLOAD_STORAGE_FULL = "bookorbit_upload_server_full",
+    UPLOAD_TARGET_INVALID = "bookorbit_upload_no_dock",
+}
+
+local function uploadError(code, data, err)
+    if err then return err end
+    local coded = type(data) == "table" and UPLOAD_ERRORS[data.errorCode or ""]
+    if coded then return coded end
+    if code == 403 then return "bookorbit_dock_refused" end
+    return "http_" .. tostring(code)
+end
+
+function BookOrbit:canUpload() return self:hasApiKey() end
+
+--- The library docks you may upload into: { { library_id, name, formats = set or nil } },
+--- or nil, err ("bookorbit_dock_refused": no Library Dock permission). A BookOrbit
+--- without library docks: {} and "old" (uploads go to the dock's Unsorted).
+function BookOrbit:docks()
+    local code, data, err = self:keyCall("GET", "/api/v1/book-dock/docks", { timeouts = { 10, 30 }, expected = { [404] = true } })
+    if code == 404 then return {}, "old" end
+    if code ~= 200 or type(data) ~= "table" then return nil, uploadError(code, data, err), code end
+    local out = {}
+    for _i, d in ipairs(list(data.docks)) do
+        if type(d) == "table" and n(d.libraryId) then
+            local formats
+            for _j, f in ipairs(list(d.allowedFormats)) do
+                if s(f) then formats = formats or {}; formats[f:lower()] = true end
+            end
+            out[#out + 1] = { library_id = d.libraryId, name = s(d.libraryName) or ("#" .. tostring(d.libraryId)), formats = formats }
+        end
+    end
+    return out
+end
+
+local function chunkBody(data)
+    local boundary = "gzreader" .. tostring(os.time()) .. tostring(math.random(100000, 999999))
+    return table.concat({ "--", boundary, "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"chunk\"\r\n",
+        "Content-Type: application/octet-stream\r\n\r\n", data, "\r\n--", boundary, "--\r\n" }),
+        "multipart/form-data; boundary=" .. boundary
+end
+
+--- Send the file at `path` to the Library Dock: `library_id`'s own dock, or (nil) the
+--- dock's Unsorted. on_progress(sent, total) after each piece. Returns
+--- { dock_file = BookOrbit's id for it there, resumed = bytes it already had }, or nil, err.
+--- `again`: a book sent before is sent once more (not answered with the upload BookOrbit
+--- remembers).
+function BookOrbit:uploadToDock(path, library_id, on_progress, again)
+    local f = io.open(path, "rb")
+    local size = f and f:seek("end")
+    if not f or not size or size <= 0 then
+        if f then f:close() end
+        return nil, "bookorbit_upload_unreadable"
+    end
+    local name = path:match("([^/]+)$") or "book"
+    local hash = BookOrbit.hashFile(path) or tostring(os.time())
+    local target = { kind = "book_dock" }
+    if library_id then target.libraryId = library_id end
+    -- (the key names this file going to this dock: an upload that stopped is found again by it)
+    local key = "gz-" .. hash .. "-" .. tostring(size) .. "-" .. tostring(library_id or 0)
+    local function create(k)
+        return self:keyCall("POST", "/api/v1/uploads", { body = { filename = name, sizeBytes = size, idempotencyKey = k, target = target },
+            timeouts = { 15, 60 }, direct = true })
+    end
+    local code, session, err = create(key)
+    if again and (code == 200 or code == 201) and type(session) == "table" and session.status == "completed" then
+        code, session, err = create(key .. "-" .. tostring(os.time()))
+    end
+    if not (code == 200 or code == 201) or type(session) ~= "table" or not s(session.id) then
+        f:close()
+        return nil, uploadError(code, session, err), code
+    end
+    local base = "/api/v1/uploads/" .. session.id
+    local sent = n(session.receivedBytes) or 0
+    local resumed = sent
+    local status = session.status
+    local tries = 0
+    if on_progress then on_progress(sent, size) end
+    while status == "receiving" and sent < size do
+        f:seek("set", sent)
+        local data = f:read(math.min(BookOrbit.UPLOAD_CHUNK, size - sent))
+        if not data or #data == 0 then
+            f:close()
+            return nil, "bookorbit_upload_unreadable"
+        end
+        local body, ctype = chunkBody(data)
+        local ccode, cdata, cerr = self:keyCall("POST", base .. "/chunks", { raw_body = body, direct = true, timeouts = { 60, 600 },
+            headers = { ["Content-Type"] = ctype, ["Upload-Offset"] = tostring(sent) }, expected = { [409] = true } })
+        body, data = nil, nil -- luacheck: ignore
+        if (ccode == 200 or ccode == 201) and type(cdata) == "table" and n(cdata.receivedBytes) then
+            sent, status, tries = cdata.receivedBytes, cdata.status or status, 0
+            if on_progress then on_progress(sent, size) end
+        elseif ccode == 409 and type(cdata) == "table" and n(cdata.expectedOffset) and tries < BookOrbit.UPLOAD_TRIES then
+            -- (a piece that arrived although its answer didn't: on from where BookOrbit is)
+            sent, tries = cdata.expectedOffset, tries + 1
+        elseif (not ccode or ccode >= 500) and tries < BookOrbit.UPLOAD_TRIES then
+            -- (the connection dropped: BookOrbit asked how far it got, then on from there)
+            tries = tries + 1
+            local gcode, got = self:keyCall("GET", base, { timeouts = { 15, 60 }, direct = true })
+            if gcode == 200 and type(got) == "table" and n(got.receivedBytes) then sent, status = got.receivedBytes, got.status or status end
+        else
+            f:close()
+            return nil, uploadError(ccode, cdata, cerr), ccode
+        end
+    end
+    f:close()
+    if status == "receiving" then
+        local dcode, done, derr = self:keyCall("POST", base .. "/complete", { body = {}, direct = true, timeouts = { 120, 900 } })
+        if not (dcode == 200 or dcode == 201 or dcode == 202) or type(done) ~= "table" then return nil, uploadError(dcode, done, derr), dcode end
+        session, status = done, done.status
+    end
+    if status ~= "completed" and status ~= "processing" then
+        return nil, type(session) == "table" and UPLOAD_ERRORS[session.errorCode or ""] or ("bookorbit_upload_" .. tostring(status))
+    end
+    return { dock_file = n(session.bookDockFileId), resumed = resumed }
 end
 
 ---------------------------------------------------------------- friends' reading (shared reading insights)
