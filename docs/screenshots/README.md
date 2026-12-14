@@ -10,6 +10,23 @@ phone-sized browser talking to the emulated Kindle.</sub>
 paper, the game board, reading, the quick panel, the Catalog, Notes, Settings and a drawing,
 for each emulated Kindle, Kobo and Nook), made by `tools/gzreader/emulator/model_shots.sh`.</sub>
 
+<sub>`colour/` holds the pictures the main README, the wiki and the landing page's top show: the
+same kinds of screens as a colour Kindle (Colorsoft, Scribe Colorsoft) shows them, from
+`tools/gzreader/emulator/colour_shots.lua`. The emulator's screen is grey, so each is everything on
+screen painted again onto a colour canvas with colour switched on: the colours are as GZreader
+paints them, stronger than a colour e-ink panel shows. `models/colorsoft/` is the same set under
+the model picker's names.</sub>
+
+## In colour
+
+<table>
+<tr><td align="center" valign="top" width="25%"><img src="colour/home.png" alt="Home" width="200"><br><sub>Home</sub></td><td align="center" valign="top" width="25%"><img src="colour/board.png" alt="Home as a widget board" width="200"><br><sub>Home as a widget board</sub></td><td align="center" valign="top" width="25%"><img src="colour/library.png" alt="The Library" width="200"><br><sub>The Library</sub></td><td align="center" valign="top" width="25%"><img src="colour/downloads-shelf.png" alt="Downloads on shelves" width="200"><br><sub>Downloads on shelves</sub></td></tr>
+<tr><td align="center" valign="top" width="25%"><img src="colour/catalog-books.png" alt="The Catalog: books" width="200"><br><sub>The Catalog: books</sub></td><td align="center" valign="top" width="25%"><img src="colour/catalog-audiobooks.png" alt="The Catalog: audiobooks" width="200"><br><sub>The Catalog: audiobooks</sub></td><td align="center" valign="top" width="25%"><img src="colour/catalog-music.png" alt="The Catalog: music" width="200"><br><sub>The Catalog: music</sub></td><td align="center" valign="top" width="25%"><img src="colour/download-confirm.png" alt="A book's page" width="200"><br><sub>A book's page</sub></td></tr>
+<tr><td align="center" valign="top" width="25%"><img src="colour/cd-player.png" alt="Music playing" width="200"><br><sub>Music playing</sub></td><td align="center" valign="top" width="25%"><img src="colour/audiobook-player.png" alt="The audiobook player" width="200"><br><sub>The audiobook player</sub></td><td align="center" valign="top" width="25%"><img src="colour/home-menu.png" alt="The quick panel" width="200"><br><sub>The quick panel</sub></td><td align="center" valign="top" width="25%"><img src="colour/notes-board.png" alt="Notes" width="200"><br><sub>Notes</sub></td></tr>
+<tr><td align="center" valign="top" width="25%"><img src="colour/paper.png" alt="The daily paper" width="200"><br><sub>The daily paper</sub></td><td align="center" valign="top" width="25%"><img src="colour/games.png" alt="The game board" width="200"><br><sub>The game board</sub></td><td align="center" valign="top" width="25%"><img src="colour/word-tiles.png" alt="Word Tiles" width="200"><br><sub>Word Tiles</sub></td><td align="center" valign="top" width="25%"><img src="colour/house.png" alt="The House tab" width="200"><br><sub>The House tab</sub></td></tr>
+<tr><td align="center" valign="top" width="25%"><img src="colour/bookshelf-theme.png" alt="The Bookshelf theme screen" width="200"><br><sub>Bookshelf theme</sub></td><td align="center" valign="top" width="25%"><img src="colour/drawing.png" alt="A drawing" width="200"><br><sub>A drawing</sub></td></tr>
+</table>
+
 ## Setup
 
 <table>

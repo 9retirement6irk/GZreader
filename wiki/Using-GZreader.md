@@ -11,7 +11,7 @@ Press **Menu**, or on a touch screen tap the top or swipe down from the top. The
 
 Music and Audiobook tiles appear while something plays, and Downloads while something downloads. Touch Kindles also get light, warmth and volume sliders.
 
-![The quick panel at Home](https://raw.githubusercontent.com/9retirement6irk/GZreader/main/docs/screenshots/home-menu.png)
+![The quick panel at Home](https://raw.githubusercontent.com/9retirement6irk/GZreader/main/docs/screenshots/colour/home-menu.png)
 
 ### Choosing the tiles
 

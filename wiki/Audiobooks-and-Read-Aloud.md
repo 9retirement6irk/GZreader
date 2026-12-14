@@ -6,7 +6,7 @@ Audiobooks come from your book server (Grimmory, or BookOrbit with an API key) o
 
 Open the Catalog's **Audiobooks** page (swipe left from Books): **Search audiobooks…**, **Continue listening**, **Recently added**, and **All audiobooks**, **Authors**, **Shelves**, **Series** and **Genres**. Each audiobook stands as a cassette.
 
-![The Catalog's Audiobooks page](https://raw.githubusercontent.com/9retirement6irk/GZreader/main/docs/screenshots/catalog-audiobooks.png)
+![The Catalog's Audiobooks page](https://raw.githubusercontent.com/9retirement6irk/GZreader/main/docs/screenshots/colour/catalog-audiobooks.png)
 
 Pick one to download it. Then the player opens: a cassette walkman with the book's cover on the label.
 

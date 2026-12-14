@@ -10,7 +10,7 @@ Albums and playlists from your Plex server, played while you read. On Kindles wi
 
 Music is a page of the **Catalog** tab (swipe from Books). Albums and playlists stand on shelves as CD cases: **Recently played**, **Recently added**, then **Playlists**, **Albums** and **Artists**, and **Search music…** at the top. There's also an optional **Music tab** (Settings → Home and tabs → Tab bar → Tabs).
 
-![The Catalog's Music page](https://raw.githubusercontent.com/9retirement6irk/GZreader/main/docs/screenshots/catalog-music.png)
+![The Catalog's Music page](https://raw.githubusercontent.com/9retirement6irk/GZreader/main/docs/screenshots/colour/catalog-music.png)
 
 Open an album or playlist to **Play**, **Shuffle** or **Download for offline**. Playing one that isn't downloaded starts as soon as the first track is in. Downloaded music is in Downloads → **Music**, the CD player on the shelf.
 
