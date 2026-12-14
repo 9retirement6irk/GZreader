@@ -4,10 +4,14 @@ The Library: Downloads and the Catalog as one page, while Home is the widget boa
 book of the server as covers (or a list), with what's on this Kindle marked; the
 Downloads tab isn't among the pages.
 
-- Show: All books, On this Kindle (also books that didn't come from the server),
-  Not on this Kindle.
-- Sort: the Catalog's own orders (Browser.SORTS).
-- View: Covers or List.
+Over the books, a row of drop-downs and keys (gzreader_covermenu.lua draws it and the books):
+- the order (the Catalog's own, Browser.SORTS, and Reverse order);
+- what's shown: All books, On this Kindle (also books that didn't come from the server),
+  Not on this Kindle;
+- Browse: Search, and the Catalog's lists (Libraries, Authors, Series, Genres…);
+- a search key; Covers or List.
+Covers are four across (three on a narrow screen), three rows; under each its name, how far
+you are or "Read" and when you last read it, and a small device when it's on this Kindle.
 - A tap: a book on the Kindle opens; another opens its page (gzreader_bookpage.lua).
 - A hold on a book: download it, or every book of the page that isn't here yet.
 - ‹ (back): the Catalog's list (Search, Libraries, Authors, Series, Genres…).
@@ -32,6 +36,8 @@ local Lib = {
     VIEWS = { { "mosaic_image", _("Covers") }, { "list_image_meta", _("List") } },
     EXT = { epub = true, pdf = true, mobi = true, azw3 = true, azw = true, fb2 = true, cbz = true, cbr = true, txt = true, djvu = true, kepub = true },
     MAX_FILES = 2000, -- other files looked at in the books folder
+    ROWS = 3,
+    BAR = 46, -- the row of drop-downs' height (before scaling)
 }
 
 local function gs() return rawget(_G, "G_reader_settings") end
@@ -62,6 +68,80 @@ end
 --- What the page's one line of settings says: "Title · All books". Pure.
 function Lib.summary(sort_label, filter)
     return tostring(sort_label or "") .. " \u{00B7} " .. Lib.filterLabel(filter)
+end
+
+--- Covers across (pure): four, three on a screen too narrow for four.
+function Lib.cols(width, scale)
+    return (tonumber(width) or 0) >= 560 * (scale or 1) and 4 or 3
+end
+
+--- A time as the servers send it ("2026-10-25T14:03:00Z", or seconds) → seconds, or nil. Pure.
+function Lib.timeOf(v)
+    if type(v) == "number" then return v > 0 and v or nil end
+    local y, mo, d = tostring(v or ""):match("^(%d%d%d%d)-(%d%d)-(%d%d)")
+    if not y then return nil end
+    return os.time({ year = tonumber(y), month = tonumber(mo), day = tonumber(d), hour = 12 })
+end
+
+--- When a book was last read, short (pure): "Oct 25" this year, "Oct 2025" before.
+function Lib.dateText(at, now)
+    at = Lib.timeOf(at)
+    if not at then return nil end
+    if os.date("%Y", at) == os.date("%Y", now or os.time()) then
+        return os.date("%b ", at) .. tostring(tonumber(os.date("%d", at)))
+    end
+    return os.date("%b %Y", at)
+end
+
+--- What's under a cover (pure): `bold` ("4%", "<1%", "Read", or nil for a book not begun), `rest`
+--- (when it was last read; a book not begun: who wrote it), `share` (0-1 for its track, nil when
+--- there's none to draw). `st` = { percent = 0-100, read = true/false, last = time }.
+function Lib.caption(book, st, now)
+    st = st or {}
+    local pct = tonumber(st.percent) or 0
+    local when = Lib.dateText(st.last, now)
+    if st.read or pct >= 99.5 then return { bold = _("Read"), rest = when } end
+    if pct > 0 then
+        return { bold = pct < 1 and "<1%" or (math.floor(pct + 0.5) .. "%"), rest = when, share = pct / 100 }
+    end
+    local authors = type(book) == "table" and type(book.authors) == "table" and book.authors[1] or nil
+    return { rest = when or authors }
+end
+
+--- How far a book is (for Lib.caption): the server's numbers, or this Kindle's own when the book
+--- is here and has been opened (`here` = { percent, read, last } from Lib.localState, or nil).
+function Lib.stateOf(book, here)
+    local st = { percent = tonumber(book.readProgress), read = book.readStatus == "READ", last = Lib.timeOf(book.lastReadTime) }
+    if type(here) == "table" then
+        if here.percent and here.percent > (st.percent or 0) then st.percent = here.percent end
+        if here.read then st.read = true end
+        if here.last and here.last > (st.last or 0) then st.last = here.last end
+    end
+    return st
+end
+
+--- The books on this Kindle in the order chosen (pure): "title" as they came (Lib.localBooks'),
+--- "added" the newest file first, "lastread" the last opened first (never opened: after, by title);
+--- any other order: by title. `info(book)` → { added = time, last = time }. `reverse` turns it round.
+function Lib.sortLocal(books, sort_id, reverse, info)
+    local out = {}
+    for i, b in ipairs(books or {}) do out[i] = b end
+    if sort_id == "added" or sort_id == "lastread" then
+        local key, at = sort_id == "added" and "added" or "last", {}
+        for i, b in ipairs(out) do
+            local inf = info and info(b) or {}
+            at[b] = { tonumber(inf[key]) or 0, i }
+        end
+        table.sort(out, function(a, b)
+            if at[a][1] ~= at[b][1] then return at[a][1] > at[b][1] end
+            return at[a][2] < at[b][2]
+        end)
+    end
+    if reverse then
+        local n = #out
+        for i = 1, math.floor(n / 2) do out[i], out[n + 1 - i] = out[n + 1 - i], out[i] end
+    end
+    return out
 end
 
 --- The books on this Kindle as the lists' books ({ id, title, primaryFileType, gz_path }), by title:
@@ -147,52 +227,125 @@ function Lib.again(browser)
     Lib.open(browser)
 end
 
---- Sort, Show and View, in one box.
-function Lib.choose(browser)
+--- A book file's own record on this Kindle: { percent = 0-100, read, last = when last opened },
+--- kept while the Library is open (a page of covers asks for its books only).
+local states, history
+function Lib.localState(path)
+    if type(path) ~= "string" then return nil end
+    if states == nil then states = {} end
+    if states[path] ~= nil then return states[path] or nil end
+    local st = false
+    pcall(function()
+        local DocSettings = require("docsettings")
+        if not DocSettings:hasSidecarFile(path) then return end
+        local ds = DocSettings:open(path)
+        local pct = tonumber(ds:readSetting("percent_finished"))
+        local summary = ds:readSetting("summary")
+        st = { percent = pct and pct * 100 or nil, read = type(summary) == "table" and summary.status == "complete" }
+    end)
+    if history == nil then
+        history = {}
+        pcall(function()
+            for _i, h in ipairs(require("readhistory").hist or {}) do
+                if h.file and h.time then history[h.file] = h.time end
+            end
+        end)
+    end
+    if history[path] then
+        st = st or {}
+        st.last = history[path]
+    end
+    states[path] = st
+    return st or nil
+end
+--- (a book read since: asked again the next time the Library is drawn from the start)
+function Lib.forget() states, history = nil, nil end
+
+--- One of the drop-downs: `rows` = { { text, on, callback } … } in a box that drops from `anchor`
+--- (the key's place on screen).
+function Lib.drop(browser, anchor, rows)
     local ButtonDialog = require("ui/widget/buttondialog")
-    local Browser = require("gzreader_browser")
     local dialog
-    local function set(key, value)
-        UIManager:close(dialog)
-        gs():saveSetting(key, value)
-        Lib.again(browser)
-    end
-    local function mark(on, text) return (on and "\u{2713} " or "") .. text end
     local buttons = {}
-    local row = {}
-    for _i, d in ipairs(Lib.FILTERS) do
-        row[#row + 1] = { text = mark(d[1] == Lib.filter(), d[2]), callback = function() set(Lib.FILTER, d[1]) end }
+    for _i, r in ipairs(rows) do
+        if r == "-" then
+            buttons[#buttons + 1] = {}
+        else
+            buttons[#buttons + 1] = { { text = (r.on and "\u{2713} " or "") .. r.text, align = "left", font_bold = r.on == true,
+                callback = function()
+                    UIManager:close(dialog)
+                    r.callback()
+                end } }
+        end
     end
-    buttons[#buttons + 1] = row
-    row = {}
-    for _i, d in ipairs(Lib.VIEWS) do
-        row[#row + 1] = { text = mark(d[1] == Lib.view(), d[2]), callback = function() set(Lib.VIEW, d[1]) end }
-    end
-    buttons[#buttons + 1] = row
-    local cur = select(3, Browser.sortParams())
-    row = {}
-    for _i, d in ipairs(Browser.SORTS) do
-        row[#row + 1] = { text = mark(d[1] == cur, d[2]), callback = function() set("gzreader_grimmory_sort", d[1]) end }
-        if #row == 2 then buttons[#buttons + 1] = row; row = {} end
-    end
-    if #row > 0 then buttons[#buttons + 1] = row end
-    local reverse = gs():isTrue("gzreader_grimmory_sort_reverse")
-    buttons[#buttons + 1] = { { text = mark(reverse, _("Reverse order")), callback = function() set("gzreader_grimmory_sort_reverse", not reverse or nil) end } }
-    dialog = ButtonDialog:new{ title = _("Library: show, view and sort"), buttons = buttons }
+    local Screen = require("device").screen
+    dialog = ButtonDialog:new{ buttons = buttons, width = math.min(math.floor(Screen:getWidth() * 0.62), Screen:scaleBySize(330)),
+        anchor = anchor and function() return anchor, true end or nil }
     local add = rawget(_G, "__ZEN_DIALOG_SHORTCUTS")
     if add then pcall(add, dialog) end
     UIManager:show(dialog)
+    return dialog
 end
 
---- The lines over the books: Search, and the one that says how they're sorted and shown (a tap changes it).
-function Lib.header(browser, filter)
+local function set(browser, key, value)
+    gs():saveSetting(key, value)
+    Lib.again(browser)
+end
+
+--- The order's choices (the Catalog's own, then Reverse order).
+function Lib.sortRows(browser)
     local Browser = require("gzreader_browser")
-    local header = {}
-    if Browser.signedIn(browser) then
-        header[#header + 1] = { gz_action = "search", text = T(_("Search %1…"), Browser.serverName(browser)), callback = function() browser:promptSearch() end }
+    local cur = select(3, Browser.sortParams())
+    local rows = {}
+    for _i, d in ipairs(Browser.SORTS) do
+        rows[#rows + 1] = { text = d[2], on = d[1] == cur, callback = function() set(browser, "gzreader_grimmory_sort", d[1]) end }
     end
-    header[#header + 1] = { gz_action = "library_options", text = Lib.summary(sort_label(), filter), callback = function() Lib.choose(browser) end }
-    return header
+    local reverse = gs():isTrue("gzreader_grimmory_sort_reverse")
+    rows[#rows + 1] = "-"
+    rows[#rows + 1] = { text = _("Reverse order"), on = reverse, callback = function() set(browser, "gzreader_grimmory_sort_reverse", not reverse or nil) end }
+    return rows
+end
+
+--- What's shown: all, what's here, what isn't.
+function Lib.filterRows(browser)
+    local rows = {}
+    for _i, d in ipairs(Lib.FILTERS) do
+        rows[#rows + 1] = { text = d[2], on = d[1] == Lib.filter(), callback = function() set(browser, Lib.FILTER, d[1]) end }
+    end
+    return rows
+end
+
+--- Browse: Search, then the Catalog's own lists (what ‹ shows), each opened over the Library.
+function Lib.browseRows(browser)
+    local Browser = require("gzreader_browser")
+    local rows = {}
+    if Browser.signedIn(browser) then
+        rows[#rows + 1] = { text = T(_("Search %1…"), Browser.serverName(browser)), callback = function() browser:promptSearch() end }
+        rows[#rows + 1] = "-"
+    end
+    local ok, root = pcall(browser.rootItems, browser)
+    for _i, it in ipairs(ok and type(root) == "table" and root or {}) do
+        if type(it) == "table" and it.callback and it.text and it.gz_action ~= "search" and it.select_enabled ~= false and #rows < 12 then
+            rows[#rows + 1] = { text = it.text, callback = it.callback }
+        end
+    end
+    return rows
+end
+
+--- Covers or List.
+function Lib.setView(browser, view)
+    if Lib.view() == view then return end
+    set(browser, Lib.VIEW, view)
+end
+
+--- What the row over the books shows (pure but for the settings): the three drop-downs' names.
+function Lib.barLabels()
+    return { sort = sort_label(), filter = Lib.filterLabel(), browse = _("Browse") }
+end
+
+--- The lines over the books: none now (the row of drop-downs has Search and the rest).
+function Lib.header()
+    return {}
 end
 
 --- A hold on a book of the Library: download it, or every book of this page that isn't here yet.
@@ -246,9 +399,15 @@ function Lib.open(browser)
         end
     end
     local header = Lib.header(browser, filter)
+    Lib.forget()
     if filter == "device" then
         local books = Lib.localBooks(plugin.store and plugin.store.downloads, Lib.files(plugin:libraryDir()),
             function(p) return lfs.attributes(p, "mode") == "file" end)
+        -- (in the order chosen, where a Kindle can tell: by name, the newest file, the last opened)
+        books = Lib.sortLocal(books, select(3, Browser.sortParams()), gs():isTrue("gzreader_grimmory_sort_reverse"), function(b)
+            local st = Lib.localState(b.gz_path)
+            return { added = lfs.attributes(b.gz_path, "modification"), last = st and st.last }
+        end)
         local items = {}
         for _i, h in ipairs(header) do items[#items + 1] = h end
         for _i, b in ipairs(books) do

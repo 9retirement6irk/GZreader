@@ -17503,6 +17503,99 @@ print("Calendar tab")
             "…Downloads isn't among the pages, and the Catalog's page is named Library")
     end
 
+    print("The Library: drop-downs over a grid of covers, what's under each cover")
+    do
+        local Lib = require("gzreader_library")
+        check(Lib.cols(600, 1) == 4 and Lib.cols(1072, 1.9) == 4 and Lib.cols(1860, 2.4) == 4 and Lib.cols(540, 1) == 3 and Lib.cols(nil) == 3 and Lib.ROWS == 3,
+            "four covers across, three rows (three across on a screen too narrow for four)")
+        local today = os.time({ year = 2026, month = 12, day = 12, hour = 12 })
+        check(Lib.dateText("2026-10-25T14:03:00Z", today) == "Oct 25" and Lib.dateText("2025-10-05T01:00:00Z", today) == "Oct 2025"
+            and Lib.dateText(os.time({ year = 2026, month = 3, day = 2, hour = 9 }), today) == "Mar 2" and Lib.dateText(nil, today) == nil and Lib.dateText("soon", today) == nil and Lib.dateText(0, today) == nil,
+            "when a book was last read: the day this year, the month and year before; nothing for no date")
+        local c = Lib.caption({ authors = { "Ada Marsh", "B" } }, { percent = 4.4, last = "2026-10-25T10:00:00Z" }, today)
+        check(c.bold == "4%" and c.rest == "Oct 25" and math.abs(c.share - 0.044) < 0.001, "under a cover, a book begun: how far, when, and a track (" .. tostring(c.bold) .. " · " .. tostring(c.rest) .. ")")
+        c = Lib.caption({}, { percent = 0.4 }, today)
+        check(c.bold == "<1%" and c.rest == nil and c.share ~= nil, "…barely begun: <1%")
+        c = Lib.caption({ authors = { "Ada Marsh" } }, { percent = 100, last = "2026-10-01T10:00:00Z" }, today)
+        local c2 = Lib.caption({}, { read = true, percent = 12 }, today)
+        check(c.bold == "Read" and c.rest == "Oct 1" and c.share == nil and c2.bold == "Read" and c2.share == nil, "…finished (by its percentage, or marked read): Read, and no track")
+        c = Lib.caption({ authors = { "Ada Marsh", "B" } }, {}, today)
+        check(c.bold == nil and c.rest == "Ada Marsh" and c.share == nil and Lib.caption({}, nil, today).rest == nil, "…not begun: who wrote it")
+        local state = Lib.stateOf({ readProgress = 20, readStatus = "READING", lastReadTime = "2026-10-01T10:00:00Z" }, nil)
+        check(state.percent == 20 and state.read == false and state.last == Lib.timeOf("2026-10-01T10:00:00Z"), "a book's state from the server's numbers")
+        state = Lib.stateOf({ readProgress = 20, lastReadTime = "2026-10-01T10:00:00Z" }, { percent = 35, last = today, read = false })
+        local state2 = Lib.stateOf({ readProgress = 60, readStatus = "READ" }, { percent = 35 })
+        check(state.percent == 35 and state.last == today and state2.percent == 60 and state2.read == true and Lib.stateOf({}, { read = true }).read == true,
+            "…and this Kindle's own where the book is here and it's further or later")
+
+        -- the books on the Kindle, in the order chosen
+        local books = { { title = "Alpha" }, { title = "Beta" }, { title = "Gamma" }, { title = "Delta" } }
+        local when = { Alpha = { added = 10, last = 0 }, Beta = { added = 40, last = 300 }, Gamma = { added = 30 }, Delta = { added = 20, last = 500 } }
+        local function order(sort_id, reverse)
+            local t = {}
+            for i, bk in ipairs(Lib.sortLocal(books, sort_id, reverse, function(x) return when[x.title] end)) do t[i] = bk.title end
+            return table.concat(t, " ")
+        end
+        check(order("title") == "Alpha Beta Gamma Delta" and order("pages") == "Alpha Beta Gamma Delta" and order("title", true) == "Delta Gamma Beta Alpha",
+            "On this Kindle by title (and for an order a Kindle can't tell), or reversed")
+        check(order("added") == "Beta Gamma Delta Alpha" and order("added", true) == "Alpha Delta Gamma Beta", "…by date added: the newest file first (" .. order("added") .. ")")
+        check(order("lastread") == "Delta Beta Alpha Gamma", "…by last read: the last opened first, the ones never opened after, as they were (" .. order("lastread") .. ")")
+        check(#books == 4 and books[1].title == "Alpha" and #Lib.sortLocal(nil, "added") == 0, "the list given isn't changed")
+
+        -- the row over the books
+        local was_sort, was_rev, was_filter = G_reader_settings:readSetting("gzreader_grimmory_sort"), G_reader_settings:readSetting("gzreader_grimmory_sort_reverse"),
+            G_reader_settings:readSetting(Lib.FILTER)
+        G_reader_settings:saveSetting("gzreader_grimmory_sort", "lastread")
+        G_reader_settings:saveSetting(Lib.FILTER, "device")
+        local labels = Lib.barLabels()
+        check(labels.sort == "Last read" and labels.filter == "On this Kindle" and labels.browse == "Browse", "the row's three drop-downs say the order, what's shown, and Browse")
+        local again = 0
+        local was_again = Lib.again
+        Lib.again = function() again = again + 1 end
+        local fake = { rootItems = function() return { { text = "Search…", gz_action = "search", callback = function() end }, { text = "Libraries", callback = function() end },
+            { text = "No server", select_enabled = false, callback = function() end }, { text = "Authors", callback = function() end }, { text = "just a line" } } end }
+        local rows = Lib.sortRows(fake)
+        local on = {}
+        for _i, r in ipairs(rows) do if type(r) == "table" and r.on then on[#on + 1] = r.text end end
+        check(#rows == #require("gzreader_browser").SORTS + 2 and rows[#rows - 1] == "-" and rows[#rows].text == "Reverse order" and table.concat(on, ",") == "Last read",
+            "the order's drop-down: the Catalog's orders, the one chosen ticked, then Reverse order")
+        rows[1].callback()
+        check(G_reader_settings:readSetting("gzreader_grimmory_sort") == "title" and again == 1, "an order chosen: kept, and the Library opened again in it")
+        rows[#rows].callback()
+        check(G_reader_settings:isTrue("gzreader_grimmory_sort_reverse") and again == 2, "Reverse order: turned round")
+        rows = Lib.filterRows(fake)
+        check(#rows == 3 and rows[2].on and rows[2].text == "On this Kindle", "what's shown: All books, On this Kindle, Not on this Kindle")
+        rows[3].callback()
+        check(Lib.filter() == "server" and again == 3, "…chosen: kept, and the Library opened again")
+        local BrowserM = require("gzreader_browser")
+        local was_signed = BrowserM.signedIn
+        BrowserM.signedIn = function() return false end
+        rows = Lib.browseRows(fake)
+        check(#rows == 2 and rows[1].text == "Libraries" and rows[2].text == "Authors", "Browse: the Catalog's lists (not its search line, nor lines that open nothing)")
+        BrowserM.signedIn = was_signed
+        local was_view = G_reader_settings:readSetting(Lib.VIEW)
+        G_reader_settings:saveSetting(Lib.VIEW, "mosaic_image")
+        Lib.setView(fake, "mosaic_image")
+        check(again == 3, "Covers chosen while it shows covers: nothing")
+        Lib.setView(fake, "list_image_meta")
+        check(Lib.view() == "list_image_meta" and again == 4, "List: kept, and the Library drawn as a list")
+        Lib.again = was_again
+        G_reader_settings:saveSetting("gzreader_grimmory_sort", was_sort)
+        G_reader_settings:saveSetting("gzreader_grimmory_sort_reverse", was_rev)
+        G_reader_settings:saveSetting(Lib.FILTER, was_filter)
+        G_reader_settings:saveSetting(Lib.VIEW, was_view)
+        check(#Lib.header() == 0, "no tiles for Search and the settings among the books today (the row has them)")
+        local cms = io.open(PLUGIN .. "/gzreader_covermenu.lua"):read("*a")
+        local brs = io.open(PLUGIN .. "/gzreader_browser.lua"):read("*a")
+        check(cms:find("local bar, keys = CoverMenu.libraryBar(m, plugin, m.item_dimen.w)", 1, true) and cms:find("table.insert(m.layout, keys)", 1, true)
+            and cms:find("local cols = library and CoverMenu.libraryCols() or CoverMenu.COLS", 1, true)
+            and cms:find("local cell_h = math.floor((m.available_height - bar_h) / CoverMenu.ROWS)", 1, true)
+            and cms:find("(library and CoverMenu.libraryCols() or CoverMenu.COLS) * CoverMenu.ROWS", 1, true)
+            and cms:find("if self.mosaic and self.library and type(entry.book) == \"table\" then", 1, true),
+            "the Library's lists are drawn with the row over them, its keys a row for the 5-way, the covers four across with their own cell")
+        check(brs:find('"lastReadTime", "readStatus" }', 1, true) ~= nil, "a list's books keep when they were last read and whether they're read")
+    end
+
     print("Home as a widget board (gzreader_homeboard.lua), in the Desk view's place")
     do
         local HB = require("gzreader_homeboard")

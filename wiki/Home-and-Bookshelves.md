@@ -81,11 +81,14 @@ Every card has a small picture by its name. On a colour Kindle each card has its
 
 **Pages in place of tabs.** While Home is the widget board, the tab bar is pages: in the middle a dot for each page (the one you're on filled) and that page's name, with an arrow each side. Tap anywhere left of the dots for the page before, anywhere right of the name for the page after, or a dot for its page; on keys, Z X C V B go to the first five pages as before.
 
-**Library: Downloads and the Catalog as one page.** While Home is the widget board there is no Downloads page; the Catalog's page is named **Library** and opens on your server's books as covers. Its first two tiles are **Search** and a line that says how the books are sorted and shown ("Title · All books"). Tap that line to choose:
+**Library: Downloads and the Catalog as one page.** While Home is the widget board there is no Downloads page; the Catalog's page is named **Library** and opens on your server's books as covers, four across (three on a narrow screen). Over the books is a row of drop-downs and keys:
 
-- **All books**, **On this Kindle** (the books you downloaded, and books in the folder that didn't come from the server) or **Not on this Kindle**;
-- **Covers** or **List**;
-- the order (Title, Date added, Last read, Series…), or **Reverse order**.
+- **the order** (it says the one in use, such as "Last read"): title, date added, last read, series, your rating, Goodreads rating, publication date, page count, or **Reverse order**;
+- **what's shown**: **All books**, **On this Kindle** (the downloaded books, and any book in the books folder that didn't come from the server) or **Not on this Kindle**;
+- **Browse**: Search, and the Catalog's lists (Libraries, Authors, Series, Genres…);
+- a **search** key, and **List / Covers**.
+
+Under each cover is its name, then how far you are ("4%") or **Read** and when you last read it (a book not begun shows its author), with a track under the cover while you're reading it. A small device at the right of that line means the book is on this Kindle; an arrow down means it's waiting to download. On this Kindle can be ordered by title, date added (the newest file first) or last read; the other orders show it by title.
 
 Tap a book that's on the Kindle to open it; tap another for its page with **Download**. **Hold** a book to download it, or every book on the page that isn't here yet. The back arrow at the top goes to the Catalog's list (Libraries, Authors, Series, Genres, Audiobooks…). Without a book server, Library shows what's on the Kindle.
 
