@@ -171,6 +171,9 @@ function M.accountsItems(opts)
             sub_item_table_func = page("houseSettingsItems") }, "tab_house", opts.plugin_root) or nil,
         opts.wifi and iconFile({ text = _("Recipes"), mandatory = "Mealie", mandatory_func = managedOr("recipes", "Mealie"),
             sub_item_table_func = page("recipesSettingsItems") }, "tab_recipes", opts.plugin_root) or nil,
+        -- GZreader: podcasts from PinePods, where there's sound to play them with
+        (opts.wifi and opts.player) and iconFile({ text = _("Podcasts"), mandatory = "PinePods",
+            sub_item_table_func = page("podcastsSettingsItems") }, "tab_podcasts", opts.plugin_root) or nil,
         -- GZreader: the daily paper (its feeds, fetched once a day; read on Home: the owner, 2026-11-18)
         row(_("Daily paper"), _("Feeds"), "dailySettingsItems", "history"),
         -- GZreader: the device hub (a server of the owner's own the household's GZreaders check in to)
@@ -187,7 +190,7 @@ function M.accountsItems(opts)
             end
             return hub
         end)() or nil,
-    }, 10)
+    }, 11)
 end
 
 --- Software update's value: the version waiting, if one is known.

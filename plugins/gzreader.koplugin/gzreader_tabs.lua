@@ -7,7 +7,8 @@ Wi-Fi, battery) as their title.
 local UIManager = require("ui/uimanager")
 
 local Tabs = {
-    IDS = { ct_grimmory = true, ct_notes = true, ct_calendar = true, ct_music = true, ct_audiobooks = true, ct_house = true, ct_recipes = true },
+    IDS = { ct_grimmory = true, ct_notes = true, ct_calendar = true, ct_music = true, ct_audiobooks = true, ct_house = true, ct_recipes = true,
+        ct_podcasts = true },
 }
 
 --- Close GZreader's other tab views. ZenOS opens an action tab on top of the

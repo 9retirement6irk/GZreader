@@ -15,6 +15,7 @@ It runs on the Kindle 2, Keyboard, DX, 4, Touch, Paperwhites and Scribe, and as 
 | Calendar links or CalDAV | your calendars |
 | [Home Assistant](https://www.home-assistant.io) | lights, switches and the weather |
 | [Mealie](https://mealie.io) | your recipes |
+| [PinePods](https://www.pinepods.online) | your podcasts |
 | A [GZreader hub](Device-Hub) | sign-ins, the daily paper and games shared by all your devices |
 
 Every connection is optional. Without any of them it's still a good reader you can send books to from your phone.
