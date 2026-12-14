@@ -2411,6 +2411,9 @@ end
 function Grimmory:onSuspend()
     pcall(function() require("gzreader_autolight").onSuspend() end) -- (no looks at the sensor while asleep)
     pcall(function() require("gzreader_darktext").onSuspend() end) -- (the screen's own temperature while asleep)
+    -- (a voice note being recorded: stopped and kept; the microphone isn't left open asleep)
+    local Voice = package.loaded["gzreader_voicenote"]
+    if Voice then pcall(Voice.onSuspend) end
     if Grimmory.save_soon or Grimmory.recent_written then pcall(self.saveFull, self) end
     local Music = package.loaded["gzreader_music"]
     if Music then pcall(Music.pauseAll) end

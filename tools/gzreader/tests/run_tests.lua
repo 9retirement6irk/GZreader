@@ -30273,6 +30273,360 @@ print("Stickers in drawings (gzreader_stickers.lua): the Memos fork's Kid Pix st
     plugin.store.memos = saved_memos
 end)()
 
+print("Voice notes (gzreader_voicenote.lua, gzreader_recorder.lua): recorded with the Kindle's microphone, transcribed by Memos")
+;(function()
+    local Recorder = require("gzreader_recorder")
+    local Voice = require("gzreader_voicenote")
+    local Memos = require("gzreader_memos")
+    local NoteBar = require("gzreader_notebar")
+    local UIm = require("ui/uimanager")
+    local lfs = require("libs/libkoreader-lfs")
+    local VP = PORT + 90
+    local dir = WORK .. "/voice"
+    os.execute("rm -rf '" .. dir .. "' && mkdir -p '" .. dir .. "'")
+    local function start(flags)
+        os.execute("python3 -I " .. PLUGIN .. "/../../tools/gzreader/emulator/demo/mock_memos.py " .. VP .. " " .. flags
+            .. " > " .. WORK .. "/voice.log 2>&1 & echo $! > " .. WORK .. "/voice.pid")
+        for _try = 1, 50 do
+            local pp = io.popen("curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:" .. VP .. "/__state"); local cc = pp:read("*a"); pp:close()
+            if cc == "200" then break end
+            socket.sleep(0.2)
+        end
+    end
+    local function stop() os.execute("kill $(cat " .. WORK .. "/voice.pid) 2>/dev/null"); socket.sleep(0.3) end
+    local function heardAll()
+        local state = json.decode(io.popen("curl -s http://127.0.0.1:" .. VP .. "/__transcribed"):read("*a"))
+        return state.transcribed or {}
+    end
+
+    -- what a Kindle has to record with, read from what it says about itself
+    local pcm = "00-00: MT6358 playback : : playback 1\n00-01: MT6358 capture dmic : : capture 1\n01-00: btsco : : playback 1 : capture 1\n"
+    local devs = Recorder.captureDevices(pcm)
+    check(#devs == 2 and devs[1].card == 0 and devs[1].device == 1 and devs[2].card == 1 and devs[2].device == 0 and #Recorder.captureDevices("no soundcards") == 0
+        and #Recorder.captureDevices(nil) == 0, "voice: the devices that record, from the Kindle's list of sound devices (none on a Kindle without a microphone)")
+    local elements = "alsa:  alsasrc: Audio source (ALSA)\nalsa:  alsasink: Audio sink (ALSA)\ncoreelements:  filesrc: File Source\naudiotestsrc:  audiotestsrc: Audio test source\n"
+        .. "amzn:  mixersink: Amazon mixer sink\namzn:  mixersrc: Amazon audio capture\nvideo:  camerasrc: Camera source\npulse:  pulsesrc: PulseAudio Audio Source\n"
+    local others = Recorder.otherSources(elements)
+    check(#others == 2 and others[1] == "mixersrc" and others[2] == "pulsesrc",
+        "voice: GStreamer's audio sources that aren't its standard ones (a source of Amazon's would be one): " .. table.concat(others, ","))
+    local function routeNames(list) local o = {}; for _i, r in ipairs(list) do o[#o + 1] = r.name end; return table.concat(o, " | ") end
+    local all = Recorder.candidates({ arecord = true, gst = true, pcm = pcm, elements = elements })
+    check(routeNames(all) == "arecord plughw:0,1 | arecord plughw:1,0 | arecord default | gst alsasrc plughw:0,1 | gst alsasrc plughw:1,0 | gst mixersrc | gst pulsesrc",
+        "voice: the ways to try, best first: " .. routeNames(all))
+    check(all[1].cmd == "arecord -q -D plughw:0,1 -t raw -f S16_LE -r 16000 -c 1 %s"
+        and all[4].cmd == "gst-launch-1.0 -q alsasrc device=plughw:0,1 ! audioconvert ! audioresample ! audio/x-raw,format=S16LE,rate=16000,channels=1 ! filesink location=%s",
+        "…each a program writing 16 kHz, one channel, 16 bits to the file asked for")
+    check(#Recorder.candidates({ arecord = true, gst = true, pcm = "", elements = "alsa:  alsasrc: Audio source\namzn:  mixersink: Amazon mixer sink\n" }) == 0
+        and #Recorder.candidates({ arecord = false, gst = false, pcm = pcm }) == 0,
+        "voice: a Kindle with nothing that records (the 2022 Scribe: no sound card, only Amazon's sink), or nothing to record with: no way to try")
+    local all_src = ""
+    for _i, r in ipairs(all) do all_src = all_src .. r.cmd end
+    check(not all_src:find("amixer", 1, true) and not all_src:find("mntroot", 1, true) and not all_src:find("/etc/", 1, true) and not all_src:find("/usr/", 1, true),
+        "…and none of them changes a switch or a system file")
+
+    -- the sound itself: loudness, the WAV file
+    local function pcm16(samples) local o = {}; for i, v in ipairs(samples) do if v < 0 then v = v + 65536 end; o[i] = string.char(v % 256, math.floor(v / 256)) end; return table.concat(o) end
+    check(Recorder.peak(pcm16({ 0, 100, -2000, 1500 })) == 2000 and Recorder.peak("") == 0 and Recorder.peak(pcm16({ -32768 })) == 32768 and Recorder.peak("\1") == 0,
+        "voice: the loudest sample of a piece of sound")
+    local head = Recorder.wavHeader(32000)
+    check(#head == 44 and head:sub(1, 4) == "RIFF" and head:sub(9, 16) == "WAVEfmt " and head:byte(5) + head:byte(6) * 256 == (36 + 32000) % 65536
+        and head:byte(23) == 1 and head:byte(25) + head:byte(26) * 256 == 16000 and head:byte(35) == 16 and head:sub(37, 40) == "data"
+        and head:byte(41) + head:byte(42) * 256 == 32000, "voice: a WAV header: 16 kHz, one channel, 16 bits, the sound's length")
+    local raw = dir .. "/a.wav.raw"
+    local fh = io.open(raw, "wb"); fh:write(string.rep(pcm16({ 0, 3000, -3000, 12 }), 8000) .. "\7"); fh:close() -- (2 s, and a stray byte)
+    local secs, peak = Recorder.finish(raw, dir .. "/a.wav")
+    local wav_size = lfs.attributes(dir .. "/a.wav", "size")
+    check(secs == 2 and peak == 3000 and wav_size == 44 + 64000 and lfs.attributes(raw, "mode") == nil,
+        "voice: the raw recording made a WAV file (2 s, its loudest sample known), the raw one gone")
+    fh = io.open(raw, "wb"); fh:close()
+    check(Recorder.finish(raw, dir .. "/b.wav") == nil and lfs.attributes(dir .. "/b.wav", "mode") == nil and lfs.attributes(raw, "mode") == nil,
+        "voice: a recording with nothing in it: no file")
+
+    -- recording with a program that stands in for the Kindle's (it writes sound until it's stopped)
+    local tone = dir .. "/tone.sh"
+    fh = io.open(tone, "w")
+    fh:write("#!/bin/sh\n# 0.1 s of a loud square wave at a time, until stopped\nwhile :; do awk 'BEGIN { for (i = 0; i < 1600; i++) printf \"%c%c\", 0, (i % 40 < 20) ? 48 : 208 }' >> \"$1\"; sleep 0.1; done\n")
+    fh:close()
+    local silent = dir .. "/silent.sh"
+    fh = io.open(silent, "w"); fh:write("#!/bin/sh\nwhile :; do head -c 3200 /dev/zero >> \"$1\"; sleep 0.1; done\n"); fh:close()
+    local good = { name = "stand-in", cmd = "sh " .. tone .. " %s" }
+    local quiet = { name = "silent stand-in", cmd = "sh " .. silent .. " %s" }
+    local broken = { name = "broken", cmd = "sh -c 'exit 3' %s" }
+    -- (timers: run when asked, after really waiting)
+    local sched_was, unsched_was = UIm.scheduleIn, UIm.unschedule
+    local timers = {}
+    UIm.scheduleIn = function(_s, t, fn) timers[#timers + 1] = { t = t, fn = fn } end
+    UIm.unschedule = function(_s, fn) for i = #timers, 1, -1 do if timers[i].fn == fn then table.remove(timers, i) end end end
+    local function runTimers(wait)
+        local guard = 0
+        while #timers > 0 and guard < 50 do
+            guard = guard + 1
+            local t = table.remove(timers, 1)
+            socket.sleep(wait or t.t)
+            t.fn()
+        end
+    end
+    local key_was = Recorder.key
+    Recorder.key = function() return "Kindle 5.99 (test)" end
+    G_reader_settings:saveSetting("gzreader_mic", nil)
+    check(Recorder.kept() == nil, "voice: not looked for a microphone yet: nothing kept")
+    local found
+    Recorder.find(function(r) found = r or false end, { candidates = { broken, good, quiet }, dir = dir, trial = 0.6 })
+    runTimers()
+    local kept = Recorder.kept()
+    check(found and found.name == "stand-in" and kept and kept.name == "stand-in" and kept.cmd == good.cmd and lfs.attributes(dir .. "/gz-mic-trial.raw", "mode") == nil,
+        "voice: looking for the microphone: each way tried in turn, the first that gives sound kept (the trial's sound thrown away)")
+    Recorder.key = function() return "Kindle 6.0 (test)" end
+    check(Recorder.kept() == nil, "…another firmware: looked for again")
+    Recorder.key = function() return "Kindle 5.99 (test)" end
+    found = nil
+    Recorder.find(function(r) found = r or false end, { candidates = { broken }, dir = dir, trial = 0.3 })
+    runTimers()
+    check(found == false and Recorder.kept() == false, "voice: no way gives sound: remembered, so it isn't tried at every note")
+    Recorder.forced = nil
+    Recorder._maybe = nil
+    check(Recorder.maybe() == false and Voice.available(plugin) == false, "…and the voice note button isn't offered")
+    Recorder.forget()
+    check(Recorder.kept() == nil, "voice: Look for the microphone again forgets that")
+    Recorder.keep(good)
+
+    local rec = Recorder.start(dir .. "/one.wav")
+    socket.sleep(1.0)
+    local level = Recorder.level(rec.raw, 0.25)
+    local wav, seconds, loudest = Recorder.stop(rec)
+    -- (stopped: gone, or ended and not yet collected by the test machine's init)
+    local function ended(pid)
+        local sf = io.open("/proc/" .. pid .. "/stat", "r")
+        if not sf then return true end
+        local stat = sf:read("*a") or ""; sf:close()
+        return stat:match("%) (%a)") == "Z"
+    end
+    local grew = lfs.attributes(dir .. "/one.wav.raw", "mode") == nil
+    check(rec and wav == dir .. "/one.wav" and seconds > 0.5 and seconds < 2.5 and level > 10000 and loudest > 10000 and ended(rec.pid) and grew
+        and Recorder.current == nil and lfs.attributes(wav, "size") == 44 + math.floor(seconds * 32000 + 0.5),
+        "voice: a recording started and stopped: a WAV file of about a second, the program stopped (" .. string.format("%.1f s", seconds or 0) .. ")")
+    rec = Recorder.start(dir .. "/two.wav")
+    socket.sleep(0.4)
+    Recorder.cancel(rec)
+    socket.sleep(0.3) -- (a program still running would write its file again)
+    check(lfs.attributes(dir .. "/two.wav", "mode") == nil and lfs.attributes(dir .. "/two.wav.raw", "mode") == nil and ended(rec.pid),
+        "voice: a recording cancelled: nothing kept, the program stopped")
+
+    -- the window: a clock, a level, Stop and Cancel
+    check(Voice.clock(7) == "0:07" and Voice.clock(760.4) == "12:40" and Voice.clock(nil) == "0:00", "voice: the clock: 0:07, 12:40")
+    local full, nothing = Voice.bar(32767), Voice.bar(0)
+    local function blocks(s) local _, cnt = s:gsub("\226\150\174", ""); return cnt end
+    check(blocks(full) == Voice.LEVEL_STEPS and blocks(nothing) == 0 and blocks(Voice.bar(3000)) > 3 and blocks(Voice.bar(3000)) < blocks(Voice.bar(20000))
+        and blocks(Voice.bar(30)) == 0, "voice: the level as a bar: none in silence, more for louder, quiet speech shows too")
+    check(Voice.filename(os.time{ year = 2026, month = 12, day = 13, hour = 10, min = 54, sec = 32 }) == "voice-note-20261213-105432.wav",
+        "voice: a recording is named as the Memos fork names its own: voice-note-<date>-<time>.wav")
+    local BD, IM = package.loaded["ui/widget/buttondialog"], package.loaded["ui/widget/infomessage"]
+    local bd_new, im_new = rawget(BD, "new"), rawget(IM, "new")
+    local dialogs, said = {}, {}
+    BD.new = function(_s, o) o.setTitle = function(dl, t) dl.title = t end; dialogs[#dialogs + 1] = o; return o end
+    IM.new = function(_s, o) said[#said + 1] = o.text; return o end
+    local dir_was = Voice.dir
+    Voice.dir = function() return dir end
+    local function button(dl, text) for _i, bt in ipairs(dl.buttons[1]) do if bt.text == text then return bt.callback end end end
+    local got, cancelled
+    timers = {}
+    Voice.record(plugin, { on_done = function(recfile) got = recfile end, on_cancel = function() cancelled = true end })
+    local dlg = dialogs[#dialogs]
+    check(dlg and dlg.dismissable == false and dlg.title:find("Recording  0:00", 1, true) ~= nil and button(dlg, "Stop and keep") and button(dlg, "Cancel") and Voice.recording ~= nil,
+        "voice: Record opens a window that can't be tapped away: Recording, its clock and level, Stop and keep, Cancel")
+    socket.sleep(1.2)
+    timers[1].fn() -- (a second on)
+    check(dlg.title:find("Recording  0:01", 1, true) ~= nil and blocks(dlg.title) > 6, "…a second on: the clock moved, the level shows the sound")
+    button(dlg, "Stop and keep")()
+    check(got and got.type == "audio/wav" and got.voice == true and got.filename:match("^voice%-note%-%d+%-%d+%.wav$") and got.seconds > 1 and got.path == dir .. "/" .. got.filename
+        and lfs.attributes(got.path, "size") > 30000 and Voice.recording == nil and not cancelled and #timers == 0,
+        "voice: Stop and keep: the recording handed over as a file to go with the note (audio/wav, its seconds)")
+    local first = got
+    got, cancelled, timers = nil, nil, {}
+    Voice.record(plugin, { on_done = function(recfile) got = recfile end, on_cancel = function() cancelled = true end })
+    socket.sleep(0.3)
+    button(dialogs[#dialogs], "Cancel")()
+    local left = 0
+    for name in lfs.dir(dir) do if name:match("^voice%-note") and name ~= first.filename then left = left + 1 end end
+    check(cancelled and got == nil and left == 0, "voice: Cancel: nothing kept")
+    -- going to sleep while recording: stopped and kept
+    got, timers = nil, {}
+    socket.sleep(1.1) -- (another second: another name)
+    Voice.record(plugin, { on_done = function(recfile) got = recfile end })
+    socket.sleep(0.5)
+    Voice.onSuspend()
+    check(got and got.seconds > 0.2 and Voice.recording == nil, "voice: the Kindle going to sleep while recording: stopped and kept (the microphone isn't left open)")
+    if got then os.remove(got.path) end
+    -- as long as a recording may be
+    got, timers = nil, {}
+    local max_was = Recorder.MAX_SECONDS
+    Recorder.MAX_SECONDS = 1
+    socket.sleep(1.1)
+    Voice.record(plugin, { on_done = function(recfile) got = recfile end })
+    socket.sleep(1.2)
+    timers[1].fn()
+    Recorder.MAX_SECONDS = max_was
+    check(got ~= nil and Voice.recording == nil and max_was == 600, "voice: a recording stops by itself at its longest (ten minutes), kept")
+    if got then os.remove(got.path) end
+    -- a microphone that gives only silence
+    Recorder.keep(quiet)
+    got, cancelled, timers, said = nil, nil, {}, {}
+    socket.sleep(1.1)
+    Voice.record(plugin, { on_done = function(recfile) got = recfile end, on_cancel = function() cancelled = true end })
+    socket.sleep(0.5)
+    button(dialogs[#dialogs], "Stop and keep")()
+    left = 0
+    for name in lfs.dir(dir) do if name:match("^voice%-note") and name ~= first.filename then left = left + 1 end end
+    check(cancelled and got == nil and left == 0 and said[#said]:find("No sound was picked up", 1, true) ~= nil,
+        "voice: only silence recorded: not kept, and said so")
+    -- not looked for yet: looked for first, then recording; none found: said, with what to do
+    Recorder.forget()
+    local cand_was = Recorder.candidates
+    Recorder.candidates = function() return { broken } end
+    got, cancelled, timers, said = nil, nil, {}, {}
+    Voice.record(plugin, { on_done = function(recfile) got = recfile end, on_cancel = function() cancelled = true end })
+    check(said[1] == "Looking for the microphone…", "voice: the first time: Looking for the microphone…")
+    runTimers(0.3)
+    check(cancelled and got == nil and Recorder.kept() == false and said[#said]:find("found no way to record", 1, true) ~= nil and said[#said]:find("debug report", 1, true) ~= nil,
+        "voice: no microphone found: said so, with how to send what the Kindle has; not asked again")
+    Recorder.candidates = cand_was
+    Recorder.keep(good)
+
+    -- the transcript's place in the note (as the Memos fork's appendTranscript)
+    check(Voice.appendTranscript("", " Hello there. ") == "Hello there.\n" and Voice.appendTranscript("Shopping\n", "Oat milk.") == "Shopping\n\nOat milk.\n"
+        and Voice.appendTranscript("Shopping", "") == "Shopping" and Voice.appendTranscript(nil, "x") == "x\n",
+        "voice: a transcript goes at the note's end, after a blank line")
+    check(Voice.appendTranscript("Today was fine.\n\n#journal #mood/good\n", "Walked the dog.") == "Today was fine.\n\nWalked the dog.\n\n#journal #mood/good\n"
+        and Voice.appendTranscript("#todo", "Call the vet.") == "Call the vet.\n\n#todo\n"
+        and Voice.appendTranscript("Buy things\n#todo", "Milk.") == "Buy things\n#todo\n\nMilk.\n"
+        and Voice.appendTranscript("# Heading", "Milk.") == "# Heading\n\nMilk.\n",
+        "…before a last line of tags (a journal entry's), so the tags stay last; a heading or a tag line that isn't apart is text")
+
+    -- Memos' transcription
+    plugin.store.memos = { server = "http://127.0.0.1:" .. VP, token = "memos-test-token", prefix = "/api/v1" }
+    local client = Memos:new(plugin.store.memos)
+    start("--transcribe")
+    local text, terr = client:transcribe(first.path, first.filename)
+    local heard = heardAll()[1] or {}
+    check(text == "Buy oat milk, and call the vet about Biscuit." and terr == nil, "voice: Memos transcribes the recording: its text comes back")
+    check(heard.filename == first.filename and heard.type == "audio/wav" and heard.wav == true and heard.rate == 16000 and heard.channels == 1
+        and heard.bytes == lfs.attributes(first.path, "size") and math.abs(heard.seconds - first.seconds) < 0.01,
+        "…it was sent whole to the fork's AI service as a WAV (16 kHz, one channel), under its name")
+    check(plugin.store.memos.prefix == "/api/v1", "…the notes' own API address is left as it was")
+    os.execute("curl -s -X POST 'http://127.0.0.1:" .. VP .. "/__transcript?busy=1' >/dev/null")
+    local busy = select(2, client:transcribe(first.path, first.filename))
+    os.execute("curl -s -X POST 'http://127.0.0.1:" .. VP .. "/__transcript?busy=0&text=' >/dev/null")
+    local empty = client:transcribe(first.path, first.filename)
+    local missing = select(2, client:transcribe(dir .. "/nothing.wav", "nothing.wav"))
+    local bad_client = Memos:new({ server = "http://127.0.0.1:" .. VP, token = "wrong" })
+    local unauth = select(2, bad_client:transcribe(first.path, first.filename))
+    local big_was = Memos.TRANSCRIBE_MAX
+    Memos.TRANSCRIBE_MAX = 100
+    local too_big = select(2, client:transcribe(first.path, first.filename))
+    Memos.TRANSCRIBE_MAX = big_was
+    check(busy == "busy" and empty == "" and missing == "missing_file" and unauth == "unauthorized" and too_big == "too_big" and big_was == 25 * 1024 * 1024,
+        "voice: Memos busy, nothing heard, the file gone, a sign-in refused, a recording over 25 MB: each told apart")
+    -- the window while Memos listens; what's said when it can't
+    local NetV, AsyncV = require("gzreader_net"), require("gzreader_async")
+    local run_was, arun_was = NetV.run, AsyncV.run
+    NetV.run = function(fn) return fn() end
+    local async_opts
+    AsyncV.run = function(api, fn, done, _name, o) async_opts = o; done(fn(api)) end
+    os.execute("curl -s -X POST 'http://127.0.0.1:" .. VP .. "/__transcript?text=Remember%20the%20library%20books.' >/dev/null")
+    local t_text, t_err
+    said = {}
+    Voice.transcribe(plugin, first, function(tt, te) t_text, t_err = tt, te end)
+    dlg = dialogs[#dialogs]
+    check(t_text == "Remember the library books." and t_err == nil and dlg.title:find("Transcribing the recording", 1, true) ~= nil and dlg.dismissable == false
+        and dlg.buttons[1][1].text == "Skip (keep the recording only)" and async_opts.aside == true and #said == 0,
+        "voice: Transcribing… (with Skip) while Memos listens, beside the notes' own sync; the text handed over")
+    os.execute("curl -s -X POST 'http://127.0.0.1:" .. VP .. "/__transcript?text=' >/dev/null")
+    Voice.transcribe(plugin, first, function(tt, te) t_text, t_err = tt, te end)
+    check(t_text == nil and t_err == "no_speech" and said[#said]:find("No speech was heard", 1, true) ~= nil and said[#said]:find("attached to the note", 1, true) ~= nil,
+        "voice: no speech heard: said so; the recording stays attached")
+    stop()
+    start("--transcribe-off")
+    local off = select(2, client:transcribe(first.path, first.filename))
+    Voice.transcribe(plugin, first, function(_tt, te) t_err = te end)
+    check(off == "not_configured" and t_err == "not_configured" and said[#said]:find("no transcription set up", 1, true) ~= nil,
+        "voice: a Memos with no transcription provider set up: said so")
+    stop()
+    start("")
+    local stock = select(2, client:transcribe(first.path, first.filename))
+    stop()
+    local down = select(2, client:transcribe(first.path, first.filename))
+    Voice.transcribe(plugin, first, function(_tt, te) t_err = te end)
+    check(stock == "no_such" and down == "unreachable" and t_err == "unreachable" and said[#said]:find("couldn't be reached", 1, true) ~= nil
+        and Voice.why("no_such"):find("Memos fork", 1, true) ~= nil,
+        "voice: upstream Memos (no such service), or Memos not reached: told apart, said in words")
+    NetV.run, AsyncV.run = run_was, arun_was
+
+    -- the settings: transcribe by itself and keep the recording, unless turned off
+    local np = require("gzreader_notes").prefs(plugin)
+    np.voice_transcribe, np.voice_keep = nil, nil
+    local on1, keep1 = Voice.transcribes(plugin), Voice.keepsRecording(plugin)
+    np.voice_transcribe, np.voice_keep = false, false
+    check(on1 and keep1 and not Voice.transcribes(plugin) and not Voice.keepsRecording(plugin), "voice: recordings are turned into text and kept with the note unless turned off (Settings → Notes → Voice notes)")
+    np.voice_transcribe, np.voice_keep = nil, nil
+    Recorder.forced = true
+    check(Voice.available(plugin) == true, "voice: a Kindle with a microphone: the button is offered")
+    local NetU = require("gzreader_net")
+    local usb_was = NetU.usb
+    NetU.usb = true
+    check(Voice.available(plugin) == false, "…not while syncing through a computer (no Memos to send it to)")
+    NetU.usb = usb_was
+    Recorder.forced = nil
+
+    -- the button: in a note's bar (the editor's and the drawing screen's), before Photos
+    local icons = NoteBar.noteIcons({ voice = function() end, photos = function() end, tag = function() end })
+    local without = NoteBar.noteIcons({ photos = function() end, tag = function() end })
+    check(icons[1][1] == "voice" and icons[1][2] == "mic" and icons[2][1] == "photos" and without[1][1] == "photos"
+        and lfs.attributes(PLUGIN .. "/icons/draw/mic.svg", "mode") == "file",
+        "voice: the microphone is the first of a note's own icons, in the editor's bar and the drawing screen's; not there without one")
+    local esrc = io.open(PLUGIN .. "/gzreader_noteeditor.lua"):read("*a")
+    local dsrc = io.open(PLUGIN .. "/gzreader_drawscreen.lua"):read("*a")
+    local msrc = io.open(PLUGIN .. "/main.lua"):read("*a")
+    check(esrc:find('voice = self.plugin and require("gzreader_voicenote").available(self.plugin) and function() self:recordVoice(screen) end or nil', 1, true) ~= nil
+        and esrc:find("self.photos[#self.photos + 1] = file", 1, true) ~= nil
+        and esrc:find("self:addTranscript(text, screen)", 1, true) ~= nil
+        and esrc:find('text = require("gzreader_voicenote").appendTranscript(text, self.voice_text):gsub("%s+$", "")', 1, true) ~= nil
+        and esrc:find("self:flushVoice() -- (a voice note recorded while drawing: its transcript into the text)", 1, true) ~= nil
+        and dsrc:find('voice = _("Record a voice note")', 1, true) ~= nil
+        and msrc:find('if Voice then pcall(Voice.onSuspend) end', 1, true) ~= nil,
+        "the editor: the recording goes with the note as an attachment, its transcript into the text (while drawing: when the text shows again, or at Save)")
+    -- the editor's own steps, run on a stand-in editor
+    local addT = load("local UIManager, Log = ...\n" .. esrc:match("\n(function Editor:addTranscript%(text, screen%).-\nend)\n"):gsub("function Editor:addTranscript", "local function addTranscript", 1):gsub("%(text, screen%)", "(self, text, screen)", 1)
+        .. "\nreturn addTranscript")({ setDirty = function() end }, { info = function() end })
+    local plain = { input = { text = "Shopping", setText = function(i, t) i.text = t end }, text = function(ed) return ed.input.text end, area = function() end }
+    addT(plain, "Oat milk.")
+    local drawing = { input = plain.input, text = plain.text }
+    addT(drawing, "First.", { _closed = false })
+    addT(drawing, "Second.", { _closed = false })
+    local only_drawing = { popup_only = true }
+    addT(only_drawing, "A sketch of the garden.")
+    check(plain.input.text == "Shopping\n\nOat milk.\n" and plain.input.is_text_edited == true and drawing.voice_text == "First.\n\nSecond.\n"
+        and only_drawing.voice_text == "A sketch of the garden.\n",
+        "the editor: a transcript goes into the text at once; under the drawing screen, or for a note that is only its drawing, it's kept until the text shows or the note is saved")
+    -- the device probe lists what the Kindle has to record with
+    local probe = table.concat(require("gzreader_log").PROBE_COMMANDS, "\n")
+    check(probe:find("cat /proc/asound/pcm", 1, true) ~= nil and probe:find("arecord -l", 1, true) ~= nil and probe:find("gst-inspect-1.0 2>&1 | awk 'tolower($0) ~ /src|source/'", 1, true) ~= nil
+        and probe:find("asr|dictat|voice|mic", 1, true) ~= nil,
+        "the debug report's device probe lists what the Kindle has to record with (sound devices, their switches, GStreamer's sources, Amazon's dictation services)")
+    -- nothing of what was said in the log
+    local vlog = io.open(WORK .. "/gzreader.log", "rb"):read("*a")
+    check(vlog:find("voice: recorded", 1, true) ~= nil and vlog:find("voice: transcribed, 27 characters", 1, true) ~= nil and not vlog:find("library books", 1, true)
+        and not vlog:find("oat milk", 1, true) and not vlog:find("memos-test-token", 1, true),
+        "the log says a recording was made and transcribed (how long, how many characters): never what was said, never the sign-in")
+
+    BD.new, IM.new = bd_new, im_new
+    UIm.scheduleIn, UIm.unschedule = sched_was, unsched_was
+    Voice.dir = dir_was
+    Recorder.key = key_was
+    G_reader_settings:saveSetting("gzreader_mic", nil)
+    Recorder._maybe = nil
+    os.execute("rm -rf '" .. dir .. "'")
+end)()
+
 print("The English dictionary, a download of its own (gzreader_dictionary.lua)")
 ;(function()
     local Dict = require("gzreader_dictionary")

@@ -209,7 +209,7 @@ function Log.exportTo(dir, crash_log_path)
     if Log.probe_device then
         local text
         text, probe = Log.deviceProbe()
-        out:write("\n\n===== device probe (text-to-speech, audio, Wi-Fi, handwriting) =====\n", text)
+        out:write("\n\n===== device probe (text-to-speech, audio, Wi-Fi, handwriting, microphone) =====\n", text)
     end
     out:close()
     Log.info(string.format("log built in %.1f s", now() - started),
@@ -304,6 +304,18 @@ Log.PROBE_COMMANDS = {
     "lipc-probe -a 2>&1 | awk 'tolower($0) ~ /ink|hwr|handwrit|recogn|note|scribe|stylus|pen|keyboard|kb/' | head -40",
     "ls /usr/bin /usr/sbin /app/bin 2>/dev/null | awk 'tolower($0) ~ /^ink|hwr|recogn|notebook|scribe|stylus|keyboard|myscript|iink/'",
     "ps 2>/dev/null | awk 'tolower($0) ~ /hwr[^n]|recogn|notebook|scribe|keyboard|stylus|myscript|iink/' | grep -v awk",
+    -- voice notes (gzreader_recorder.lua): what the Kindle has to record with. A microphone (the 2025 Scribes):
+    -- its ALSA capture devices and their switches, GStreamer 1.0's sources, and Amazon's own dictation services
+    "cat /proc/asound/pcm 2>&1; ls /proc/asound 2>&1",
+    "for b in arecord amixer tinycap tinymix gst-launch-1.0 gst-inspect-1.0 parec pactl; do p=$(which $b 2>/dev/null); echo \"$b: ${p:-missing}\"; done",
+    "arecord -l 2>&1 | head -20; arecord -L 2>&1 | head -30",
+    "amixer 2>&1 | awk 'tolower($0) ~ /simple mixer|capture|mic|adc|pga/' | head -60",
+    "gst-inspect-1.0 2>&1 | awk 'tolower($0) ~ /src|source/' | head -60",
+    "ls /usr/lib/gstreamer-1.0 2>&1 | head -80",
+    "lipc-probe -a 2>&1 | awk 'tolower($0) ~ /asr|dictat|voice|mic|speech|audio|record|alexa/' | head -40",
+    "ls /usr/bin /usr/sbin /app/bin /usr/lib /app/lib 2>/dev/null | awk 'tolower($0) ~ /asr|dictat|voice|mic[^r]|speech|record|alexa/' | head -60",
+    "initctl list 2>/dev/null | awk 'tolower($0) ~ /asr|dictat|voice|mic|speech|audio|record|tts/' | head -30",
+    "ps 2>/dev/null | awk 'tolower($0) ~ /asr|dictat|voice|speech|audiomgr|record/' | grep -v awk",
 }
 
 --- What keeps the Kindle from sleeping, as the log is sent: GZreader's
