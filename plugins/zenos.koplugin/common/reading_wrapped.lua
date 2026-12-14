@@ -6,6 +6,10 @@
 -- release that added it and once per December; always available from Zen Settings > Extras.
 -- The deck opens on its title slide and reads the year behind it; covers load a slide
 -- ahead, so nothing waits on a book file.
+-- GZreader: signed in to BookOrbit or Grimmory, the year is counted from what the server has
+-- from every device (gzreader_wrapsrv.lua, through the _G.__GZ_WRAPPED hooks): it's asked for
+-- before the slides open, and merged into this Kindle's numbers; pages turned and the most
+-- highlighted book stay this Kindle's.
 
 local _ = require("gettext")
 local T = require("ffi/util").template
@@ -221,11 +225,39 @@ local function file_cover(path)
     return { bb = bb, w = w, h = h }
 end
 
+-- GZreader: a cover the book server sent (a book not on this Kindle), scaled like file_cover's.
+local function picture_cover(file)
+    local RenderImage = require("ui/renderimage")
+    local ok, bb = pcall(RenderImage.renderImageFile, RenderImage, file, false)
+    if not ok or not bb then return nil end
+    local Screen = require("device").screen
+    local w, h = bb:getWidth(), bb:getHeight()
+    local scale = math.min(Screen:getWidth() / 2 / w, Screen:getHeight() / 2 / h)
+    if scale ~= 1 then
+        local nw, nh = math.max(1, math.floor(w * scale)), math.max(1, math.floor(h * scale))
+        local scaled = RenderImage:scaleBlitBuffer(bb, nw, nh, true)
+        if scaled then bb, w, h = scaled, nw, nh end
+    end
+    return { bb = bb, w = w, h = h }
+end
+
 -- Covers come from the CoverBrowser cache, else the book file; one blitbuffer per path,
 -- all freed on close.
 local function cover_loader()
     local cache, owned = {}, {}
     local loader = { owned = owned }
+    -- GZreader: a book with no file here, but a cover from the book server
+    function loader.from_book(book)
+        if book.path then return loader.from_path(book.path) end
+        local file = book.cover_file
+        if not file then return nil end
+        if cache[file] == nil then
+            local ok, cover = pcall(picture_cover, file)
+            cache[file] = ok and cover or false
+            if cache[file] then owned[#owned + 1] = cache[file].bb end
+        end
+        return cache[file] or nil
+    end
     function loader.from_path(path)
         if not path then return nil end
         if cache[path] == nil then
@@ -244,17 +276,23 @@ local function cover_loader()
         return cache[path] or nil
     end
     -- Title and authors from the CoverBrowser cache; the file name without a title.
-    function loader.named(path)
+    -- (GZreader: a book from the server comes with them)
+    function loader.named(path, book)
+        if book and clean(book.title) and not path then return clean(book.title), byline(book.authors) end
+        if not path then return nil end
         local ok, info = pcall(function() return require("bookinfomanager"):getBookInfo(path, false) end)
         info = ok and info or {}
-        return clean(info.title) or clean(path:match("([^/]+)%.[^./]+$") or path), byline(info.authors)
+        -- (GZreader: before the file's name, the title the book server gave)
+        local given = book and book.server_title or nil
+        return clean(info.title) or clean(given) or clean(path:match("([^/]+)%.[^./]+$") or path),
+            byline(info.authors) or (given and byline(book.authors))
     end
     -- Also returns the book behind the first cover.
     function loader.covers(books, limit)
         local covers, lead = {}, nil
         for _i, book in ipairs(books) do
             if #covers >= limit then break end
-            local cover = loader.from_path(book.path)
+            local cover = loader.from_book(book)
             if cover then
                 covers[#covers + 1] = cover
                 lead = lead or book
@@ -308,9 +346,18 @@ local function span_books(data, first, last)
     return books_read(data, maps)
 end
 
-local function title_page(year)
-    return { title = _("Reading Wrapped"), icon = icon("zen_ui"), stat = tostring(year), stat_label = _("Your year in books") }
+local function title_page(year, server)
+    return { title = _("Reading Wrapped"), icon = icon("zen_ui"), stat = tostring(year), stat_label = _("Your year in books"),
+        -- GZreader: where the numbers are from
+        description = server and T(_("Every device's reading, from %1."), server) or nil }
 end
+
+-- GZreader: the book server's part (gzreader_wrapsrv.lua), when GZreader is signed in to one.
+local function server_hooks()
+    local hooks = rawget(_G, "__GZ_WRAPPED")
+    return type(hooks) == "function" and hooks() or nil
+end
+M.server_hooks = server_hooks
 
 -- Returns pages and the cover blitbuffers they borrow (owned by the caller); the list
 -- fills as each page's load() runs. finished: this year's finished books, newest first.
@@ -319,21 +366,24 @@ function M.buildPages(data, finished)
     local pages = {}
     local year = tostring(data.year)
     local function add(page) pages[#pages + 1] = page end
+    -- (GZreader: a share of the time the books were counted in: the server's, or this Kindle's)
+    local share_of = data.share_of or data.duration
     local function percent(secs)
-        return data.duration > 0 and math.floor(secs / data.duration * 100 + 0.5) or 0
+        return share_of > 0 and math.floor(secs / share_of * 100 + 0.5) or 0
     end
+    local kindle_note = data.server and _("On this Kindle") or nil
     -- books: a list, or a function returning one for slides that need a query. name_lead
     -- names the book behind the first cover on the slide.
     local function with_covers(page, books, limit, name_lead)
         page.load = function()
             local covers, lead = loader.covers(type(books) == "function" and books() or books, limit or M.MAX_FLOW)
             if #covers > 0 then page.covers = covers end
-            if lead and name_lead then page.name, page.byline = loader.named(lead.path) end
+            if lead and name_lead then page.name, page.byline = loader.named(lead.path, lead) end
         end
         return page
     end
 
-    add(title_page(year))
+    add(title_page(year, data.server))
 
     add(with_covers({ icon = icon("bookshelf"),
         stat = data.books == 1 and _("1 book read") or T(_("%1 books read"), data.books),
@@ -341,10 +391,13 @@ function M.buildPages(data, finished)
 
     if finished and finished[1] then
         local recent = {}
-        for index = 1, math.min(M.MAX_FLOW, #finished) do recent[index] = { path = finished[index].file } end
+        for index = 1, math.min(M.MAX_FLOW, #finished) do
+            local f = finished[index]
+            recent[index] = { path = f.file, cover_file = f.cover_file, title = f.title, authors = f.authors, server_title = f.title }
+        end
         -- Names the newest one; once loaded, the newest one that has a cover.
         local page = { title = _("Recently finished"), icon = icon("settings_book_check"), description = any(FINISHED_QUIPS) }
-        if recent[1] then page.name, page.byline = loader.named(recent[1].path) end
+        if recent[1] then page.name, page.byline = loader.named(recent[1].path, recent[1]) end
         add(with_covers(page, recent, nil, true))
     end
 
@@ -354,13 +407,19 @@ function M.buildPages(data, finished)
             math.floor(hours / LOTR_HOURS), math.floor(hours / FLIGHT_HOURS)) }, data.top_books))
 
     local most_pages
-    for _i, book in ipairs(data.top_books) do
+    -- (GZreader: pages are only ever counted on this Kindle)
+    for _i, book in ipairs(data.kindle and data.kindle.top_books or data.top_books) do
         if book.pages > 0 and (not most_pages or book.pages > most_pages.pages) then most_pages = book end
     end
-    add(with_covers({ icon = icon("book_open"),
-        stat = data.pages == 1 and _("1 page turned") or T(_("%1 pages turned"), data.pages),
-        stat_label = most_pages and clean(most_pages.title) and T(_("Top: %1"), clean(most_pages.title)) or nil,
-        description = T(pick(PAGE_QUIPS, data.pages), data.pages) }, { most_pages }, 1))
+    local top_pages = most_pages and clean(most_pages.title) and T(_("Top: %1"), clean(most_pages.title)) or nil
+    if kindle_note then top_pages = top_pages and (kindle_note .. " · " .. top_pages) or kindle_note end
+    -- (GZreader: a year read on other devices only has no pages to show here)
+    if data.pages > 0 or not data.server then
+        add(with_covers({ icon = icon("book_open"),
+            stat = data.pages == 1 and _("1 page turned") or T(_("%1 pages turned"), data.pages),
+            stat_label = top_pages,
+            description = T(pick(PAGE_QUIPS, data.pages), data.pages) }, { most_pages }, 1))
+    end
 
     local top = data.top_books[1]
     if top and clean(top.title) then
@@ -405,8 +464,8 @@ function M.buildPages(data, finished)
     local noted = data.most_annotated
     if noted and clean(noted.title) then
         add(with_covers({ title = _("Most highlighted"), icon = icon("annotations"), name = clean(noted.title), byline = byline(noted.authors),
-            stat_label = noted.annotations == 1 and _("1 highlight or note")
-                or T(_("%1 highlights and notes"), noted.annotations),
+            stat_label = (noted.annotations == 1 and _("1 highlight or note")
+                or T(_("%1 highlights and notes"), noted.annotations)) .. (kindle_note and (" · " .. kindle_note) or ""),
             description = pick(ANNOTATION_QUIPS, noted.annotations) }, { noted }, 1))
     end
 
@@ -420,20 +479,32 @@ function M.buildPages(data, finished)
     local best = data.best_day
     if best and best.duration > 0 then
         local ts = date_ts(best.date)
+        -- (GZreader: the server counts time a day, not pages; Grimmory neither: then it's this Kindle's)
+        local when
+        if best.pages then
+            when = ts and T(_("%1 %2, %3 pages"), month_name(ts), os.date("*t", ts).day, best.pages) or T(_("%1 pages"), best.pages)
+            if kindle_note and not data.days_from_server then when = when .. " · " .. kindle_note end
+        else
+            when = ts and T(_("%1 %2"), month_name(ts), os.date("*t", ts).day) or nil
+        end
+        local quip = any(BEST_DAY_QUIPS)
+        if not best.pages and quip:find("%1", 1, true) then quip = BEST_DAY_QUIPS[1] end
         add(with_covers({ title = _("Biggest day"), icon = icon("lightning"), stat = fmt_time(best.duration),
-            stat_label = ts and T(_("%1 %2, %3 pages"), month_name(ts), os.date("*t", ts).day, best.pages)
-                or T(_("%1 pages"), best.pages),
-            description = T(any(BEST_DAY_QUIPS), best.pages) }, function()
-                return books_read(data, { best.books })
+            stat_label = when, description = T(quip, best.pages or 0) }, function()
+                return books_read(data, { best.books or {} })
             end))
     end
 
     local month = data.best_month
-    if month and month.pages > 0 then
+    if month and ((month.pages or 0) > 0 or (month.duration or 0) > 0 or (month.days or 0) > 0) then
         local ts = date_ts(month.month .. "-15")
         local name = ts and month_name(ts, true) or month.month
+        -- (GZreader: from the server, the time; from Grimmory, the days read)
+        local how = (month.pages or 0) > 0 and T(_("%1 pages, %2"), month.pages, fmt_time(month.duration))
+            or (month.duration or 0) > 0 and fmt_time(month.duration)
+            or (month.days == 1 and _("1 day read") or T(_("%1 days read"), month.days))
         add(with_covers({ title = _("Best month"), icon = icon("calendar"), stat = name,
-            stat_label = T(_("%1 pages, %2"), month.pages, fmt_time(month.duration)),
+            stat_label = how,
             description = T(any(MONTH_QUIPS), name) }, function()
                 return span_books(data, month.month .. "-01", month.month .. "-31")
             end))
@@ -443,7 +514,7 @@ function M.buildPages(data, finished)
     if band then
         -- The books read in the winning hours; an all-day reader gets the year's top books.
         add(with_covers({ title = _("Reading rhythm"), icon = icon(band.icon), stat = band.label,
-            stat_label = band.range, description = any(band.quips) }, band.first_hour and function()
+            stat_label = band.range, description = any(band.quips) }, band.first_hour and data.hour_books and function()
                 local maps = {}
                 for hour = band.first_hour, band.last_hour do maps[#maps + 1] = data.hour_books[hour] end
                 return books_read(data, maps)
@@ -469,19 +540,54 @@ end
 
 -- The whole deck and the covers it borrows: the year's statistics and finished books.
 function M.loadPages()
-    local data = require("common/db_stats").queryWrapped()
+    local StatsDB = require("common/db_stats")
+    local data = StatsDB.queryWrapped()
+    -- GZreader: what the book server has from every device (asked for before the slides opened)
+    local hooks = server_hooks()
+    if hooks and hooks.merge then
+        local ok, err = pcall(hooks.merge, data, StatsDB.wrappedGroups)
+        if not ok then require("logger").warn("reading wrapped: server year not merged:", err) end
+    end
     if data.duration <= 0 then return M.emptyPages(data.year) end
-    local ok, finished = pcall(function() return require("common/db_library").finishedIn(data.year) end)
-    return M.buildPages(data, ok and finished or nil)
+    local finished = data.finished
+    if not finished then
+        local ok, list = pcall(function() return require("common/db_library").finishedIn(data.year) end)
+        finished = ok and list or nil
+    end
+    return M.buildPages(data, finished)
 end
 
 -- Opens on the title slide, which needs no statistics; the screen swaps in the rest of
 -- the deck while that slide is up.
-function M.show(on_close)
+local function open(on_close)
+    local hooks = server_hooks()
     require("ui/uimanager"):show(require("common/ui/wrapped_screen"):new{
-        pages = { title_page(require("common/db_stats").readingYear()) }, fill = M.loadPages,
-        rounded_covers = rounded_covers(), on_close = on_close,
+        pages = { title_page(require("common/db_stats").readingYear(), hooks and hooks.signed_in() and hooks.name() or nil) },
+        fill = M.loadPages, rounded_covers = rounded_covers(), on_close = on_close,
     })
+end
+
+-- GZreader: signed in to a book server, the year is asked for first (only with Wi-Fi on, and
+-- at most once an hour; a message says so while it comes), then the slides open.
+function M.show(on_close)
+    local hooks = server_hooks()
+    if not (hooks and hooks.prepare and hooks.signed_in()) then return open(on_close) end
+    local UIManager = require("ui/uimanager")
+    local note = require("ui/widget/infomessage"):new{ text = T(_("Getting your year from %1…"), hooks.name()) }
+    local shown = false
+    -- (only when it takes a moment)
+    UIManager:scheduleIn(0.4, function()
+        if note then
+            shown = true
+            UIManager:show(note)
+        end
+    end)
+    hooks.prepare(require("common/db_stats").readingYear(), function()
+        local was = note
+        note = nil
+        if shown and was then UIManager:close(was) end
+        open(on_close)
+    end)
 end
 
 -- Once after the release that added Wrapped (shown_for still false), then once per December.

@@ -499,7 +499,9 @@ class H(BaseHTTPRequestHandler):
             if not book:
                 return self._json(404)
             out = {"id": bid, "title": book["title"], "primaryFile": {"id": book["primaryFileId"]},
-                   "metadata": {"title": book["title"], "subtitle": SUBTITLES.get(bid), "description": DESCRIPTIONS.get(bid)},
+                   "metadata": {"title": book["title"], "subtitle": SUBTITLES.get(bid), "description": DESCRIPTIONS.get(bid),
+                                "authors": list(book["authors"]), "categories": list(book.get("categories") or []),
+                                "seriesName": book.get("seriesName"), "seriesNumber": book.get("seriesNumber")},
                    "personalRating": STATE["ratings"].get(bid), "shelves": shelves_of(bid)}
             fp = STATE["progress"].get(bid)
             if fp:  # ReadingProgressService.setBookProgressFromFileProgress (EPUB)
@@ -534,6 +536,33 @@ class H(BaseHTTPRequestHandler):
                 return self._json(200, [{"bookId": b, "bookTitle": "?", "totalSessions": 1, "totalDurationSeconds": d} for b, d in by_book.items()])
             if what == "heatmap/monthly":
                 return self._json(200, [{"date": d, "count": sum(1 for s in STATE["sessions"] if s["startTime"][:10] == d)} for d in days])
+            # Reading Wrapped's year: time per book, sessions per day, time per hour (by the year asked)
+            year = (q.get("year") or [""])[0]
+            in_year = [s for s in STATE["sessions"] if s["startTime"][:4] == year]
+            if what == "book-timeline":
+                rows = {}
+                for s in in_year:
+                    r = rows.setdefault(s["bookId"], {"bookId": s["bookId"], "title": next((b["title"] for b in BOOKS if b["id"] == s["bookId"]), "Unknown"),
+                                                      "pageCount": 300, "firstSessionDate": s["startTime"][:10], "lastSessionDate": s["startTime"][:10],
+                                                      "totalSessions": 0, "totalDurationSeconds": 0, "maxProgress": 0.5, "readStatus": "READING"})
+                    r["totalSessions"] += 1
+                    r["totalDurationSeconds"] += int(s["durationSeconds"])
+                    r["firstSessionDate"] = min(r["firstSessionDate"], s["startTime"][:10])
+                    r["lastSessionDate"] = max(r["lastSessionDate"], s["startTime"][:10])
+                    if STATE["read_status"].get(s["bookId"]) == "READ":
+                        r["readStatus"], r["maxProgress"] = "READ", 1.0
+                return self._json(200, sorted(rows.values(), key=lambda r: r["firstSessionDate"]))
+            if what == "heatmap":
+                dates = sorted({s["startTime"][:10] for s in in_year})
+                return self._json(200, [{"date": d, "count": sum(1 for s in in_year if s["startTime"][:10] == d)} for d in dates])
+            if what == "peak-hours":
+                hours = {}
+                for s in in_year:
+                    h = int(s["startTime"][11:13])
+                    hours.setdefault(h, [0, 0])
+                    hours[h][0] += 1
+                    hours[h][1] += int(s["durationSeconds"])
+                return self._json(200, [{"hourOfDay": h, "sessionCount": c, "totalDurationSeconds": d} for h, (c, d) in sorted(hours.items())])
             if what == "completion-timeline":
                 return self._json(200, [{"year": 2026, "month": 10, "totalBooks": 3, "finishedBooks": 2}, {"year": 2026, "month": 11, "totalBooks": 1, "finishedBooks": 1}])
             return self._json(404)
@@ -751,6 +780,8 @@ if __name__ == "__main__":
             if u.path == "/set":
                 for k, v in q.items():
                     STATE[k] = int(v[0]) if v[0].isdigit() else v[0] == "true"
+            if u.path == "/addsession":   # read on another device (a phone, the web reader): a session
+                STATE["sessions"].append({"bookId": int(q["book"][0]), "startTime": q["start"][0], "durationSeconds": int(q["secs"][0])})
             if u.path == "/lastread":   # read on another device at that time (clear=1: none were)
                 if "clear" in q:
                     STATE["last_read"] = {}

@@ -917,6 +917,9 @@ local function wrapped_scan(conn, starts, data)
     end)
 end
 
+-- GZreader: the same adding up for books from the book server (gzreader_wrapsrv.lua).
+StatsDB.wrappedGroups = wrapped_groups
+
 -- The calendar year the current reading day falls in.
 function StatsDB.readingYear(shift)
     return tonumber(os.date("%Y", os.time() - (shift or StatsDB.dayShift())))

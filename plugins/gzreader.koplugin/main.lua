@@ -273,6 +273,12 @@ function Grimmory:init()
         -- (which server they're from, for the widget's choices; and the page a tap on it opens)
         rawset(_G, "__GZ_BOOK_SERVER", function() return plugin_ref:backend() end)
         rawset(_G, "__GZ_SERVER_STATS_PAGE", function() return require("gzreader_statspage").show(plugin_ref) end)
+        -- ZenOS's Reading Wrapped counted from the book server: every device's year (gzreader_wrapsrv.lua)
+        local wrapped_hooks
+        rawset(_G, "__GZ_WRAPPED", function()
+            wrapped_hooks = wrapped_hooks or require("gzreader_wrapsrv").hooks(plugin_ref)
+            return wrapped_hooks
+        end)
         -- Home's recently read with the server's books in progress (an option of the Recent strip)
         rawset(_G, "__GZ_SERVER_RECENT", require("gzreader_serverrecent").hook(plugin_ref))
         -- book spines in their cover's colour on colour screens (shelf.lua asks)

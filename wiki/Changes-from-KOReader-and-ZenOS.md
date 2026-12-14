@@ -23,4 +23,4 @@ GZreader is built on [KOReader](https://github.com/koreader/koreader) `v2026.07.
 - **The setup guide** is shorter and starts by asking whether to set up with your phone or on the device.
 - **Zen mode is always on**, and ZenOS's own updater is replaced by GZreader's.
 - **Text sizes stay GZreader's.** ZenOS 4.4's automatic scaling and its setup pages for the interface and reading fonts aren't used, so text is the size it was before 4.4 on every Kindle.
-- **Reading Wrapped** (ZenOS 4.4's year in reading) doesn't open by itself after an update or in December.
+- **Reading Wrapped** (ZenOS 4.4's year in reading) doesn't open by itself after an update or in December. It opens from the reading stats page, and signed in to BookOrbit or Grimmory it counts every device's year, not only this Kindle's. → [Home and bookshelves](Home-and-Bookshelves#reading-stats-on-home)
