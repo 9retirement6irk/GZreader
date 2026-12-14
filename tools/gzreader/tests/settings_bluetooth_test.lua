@@ -211,7 +211,10 @@ print("== the Kindle's root filesystem is never changed")
         .. repo .. "/platform/kindle' --include='*.lua' --include='*.sh' --include='*.json' 2>/dev/null")
     local others = {}
     for line in out:lines() do
-        if not line:find("bluetooth_adapters/kindle_hid.lua", 1, true) then others[#others + 1] = line end
+        -- (not the guard that names these commands in order to refuse them, frontend/gzrootguard.lua,
+        -- nor the changelog's sentence about it)
+        if not line:find("bluetooth_adapters/kindle_hid.lua", 1, true) and not line:find("frontend/gzrootguard.lua", 1, true)
+            and not line:find("gzreader_changelog.lua", 1, true) then others[#others + 1] = line end
     end
     out:close()
     check(#others == 0, "no other file that runs on a Kindle remounts the root filesystem" .. (others[1] and (": " .. others[1]) or ""))
