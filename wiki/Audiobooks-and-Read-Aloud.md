@@ -8,21 +8,30 @@ Open the Catalog's **Audiobooks** page (swipe left from Books): **Search audiobo
 
 ![The Catalog's Audiobooks page](https://raw.githubusercontent.com/9retirement6irk/GZreader/main/docs/screenshots/catalog-audiobooks.png)
 
-Pick one to download it. Then the player opens: a cassette walkman with the book's cover on the label.
+Pick one to download it. Then the player opens. It looks like the [music player](Music#the-player) and has four pages, named along the foot; away from Listening, what plays shows on a strip above them with its pause key (tap it for Listening).
+
+- **Listening**: the book's cover on a cassette (tap it to play or pause; its reels show how far through the book you are), the book, its author and reader, the chapter and how much is left. The wheel at the left edge goes 30 seconds back (its top half) or on (its bottom half). Under it: **Chapters**, **Sleep**, **Go to** (a time or a percentage) and **Stop**, then the chapter's strip (tap it to jump) over a thin one for the whole book, then quieter, previous chapter, play / pause, next chapter and louder.
+- **Chapters**: the list, the chapter that plays in black, the ones you've heard in grey. Tap a chapter to play from its start.
+- **Timer**: the sleep timer on a dial. ‹ and › take 5 minutes off or add 5 (up to an hour) and it's set as you go; **End of this chapter**; **Turn it off**. The page shows when it will stop.
+- **Shelf**: the audiobooks on this device as a stack of covers, with how far through the front one you are. ‹ › go through them, **Resume** opens the one at the front, the middle key changes the order (the last listened to first, or by title), and **Browse** opens the Catalog's Audiobooks page.
 
 | Key (keyboard Kindles) | Does |
 | --- | --- |
-| Press / Space | play or pause |
-| Left / Right | back or forward 30 seconds |
-| Up / Down | previous or next chapter |
-| Q / W / E | chapters, sleep timer, stop |
+| Q / W / F / G | Chapters, Timer, Shelf, Listening |
+| Z / C / B | previous chapter, play or pause, next chapter |
+| X / V | back or forward 30 seconds |
 | A / S | quieter, louder |
-| D | about this book |
-| Back | close (it keeps playing) |
+| R / E / D | go to a time, stop, about this book |
+| 5-way on Listening | goes from key to key; Press uses the key (Kindles with a keyboard and no 5-way of keys: ◀ ▶ 30 seconds, ▲ ▼ chapters, Press play or pause) |
+| 5-way on Chapters | ▲ ▼ choose, ◀ ▶ pages, Press plays from there |
+| 5-way on Timer | ◀ ▶ 5 minutes less or more, ▲ ▼ the end of this chapter, Press off or 30 minutes |
+| 5-way on Shelf | ◀ ▶ through the books, Press listens, ▲ the order, ▼ Browse |
+| Menu | about, chapters, sleep timer, stop, close |
+| Back | Listening again, then close (it keeps playing) |
 
-Touch Kindles have the same as buttons. Your downloaded audiobooks are in Downloads → **Audiobooks**, the walkman on the shelf. Your place is kept in sync with your server, and the quick panel's **Audiobook** tile brings the player back while it plays.
+Your downloaded audiobooks are also in Downloads → **Audiobooks**, the walkman on the shelf. Your place is kept in sync with your server, and the quick panel's **Audiobook** tile brings the player back while it plays.
 
-- **Sleep timer**: 15 to 60 minutes, or the end of the chapter.
+- **Sleep timer**: 5 to 60 minutes, or the end of the chapter. The book pauses and your place is kept.
 - **Pressing power** pauses. The device stays awake while audio plays.
 - **Narrated EPUBs** (read-along books) also show on the walkman. → [BookOrbit](BookOrbit#read-along-books)
 

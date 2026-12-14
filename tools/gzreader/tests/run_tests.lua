@@ -20024,15 +20024,140 @@ print("Audiobook player: go to a time, skips gathered, the cassette")
     check(cmd:find("|| break", 1, true), "the chunks' feeder stops when the player does (it went on through every chunk)")
 end)()
 
+print("Audiobook player: four pages (Shelf, Chapters, Timer, Listening), the timer's dial, the shelf")
+;(function()
+    local AB = require("gzreader_audiobook")
+    local S = AB.Screen
+    local modes = {}
+    for i, t in ipairs(S.TABS) do modes[i] = t.mode .. "=" .. t.key end
+    check(table.concat(modes, " ") == "shelf=F chapters=Q timer=W now=G", "the pages along the foot and their keys: " .. table.concat(modes, " "))
+    check(S.timerNext(0, 5) == 5 and S.timerNext(5, -5) == 0 and S.timerNext(0, -5) == 0 and S.timerNext(60, 5) == 60 and S.timerNext(55, 5) == 60,
+        "the timer: 5 minutes at a time, between off and an hour")
+    check(S.timerNext(28, 5) == 30 and S.timerNext(28, -5) == 25 and S.timerNext(30, -5) == 25 and S.timerNext(nil, 5) == 5,
+        "…from between two marks (28 minutes left): to the next mark that way")
+    local H = 3600000
+    local c = S.shelfCounts({ { total = 10 * H, pos = 4 * H }, { total = 6 * H, pos = 0 }, { total = 2 * H, pos = 2 * H - 5000 }, { total = 3 * H, pos = 1 } })
+    check(c.books == 4 and c.started == 2 and c.hours == 15, "the shelf's counts: books, the ones started and not finished, the hours still to hear ("
+        .. c.books .. ", " .. c.started .. ", " .. c.hours .. ")")
+    check(S.shelfCounts(nil).books == 0 and S.shelfCounts({}).hours == 0, "an empty shelf counts nothing")
+
+    -- the pages' keys and arrows, on a player that only notes what it's asked
+    local pos, seeks, sleeps, plays = 0, {}, {}, 0
+    local chapters = {}
+    for i = 1, 20 do chapters[i] = { title = "Chapter " .. i, startTimeMs = (i - 1) * 600000 } end
+    local player = { playing = true, book = { id = "7", title = "A book", chapters = chapters, tracks = { { start = 0, durationMs = 20 * 600000 } } },
+        plugin = { store = {}, save = function() end },
+        globalPos = function() return pos end,
+        seekTo = function(_p, g) seeks[#seeks + 1] = g; pos = g end,
+        toggle = function(p) p.playing = not p.playing end,
+        play = function(p) plays = plays + 1; p.playing = true end,
+        setSleep = function(p, v) sleeps[#sleeps + 1] = tostring(v)
+            if v == "chapter" then p.sleep_at, p.sleep_end_of_chapter = nil, 1 else p.sleep_end_of_chapter, p.sleep_at = nil, os.time() + v * 60 end end,
+        cancelSleep = function(p) sleeps[#sleeps + 1] = "off"; p.sleep_at, p.sleep_end_of_chapter = nil, nil end,
+        save = function() end, push = function() end }
+    local refreshes, closed = 0, 0
+    local fake = setmetatable({ player = player, mode = "now", rows = 6, refresh = function() refreshes = refreshes + 1 end,
+        closeKeep = function() closed = closed + 1; return true end }, { __index = S })
+    pos = 2 * 600000 + 5000 -- (in chapter 3)
+    fake:onChapters()
+    check(fake.mode == "chapters" and refreshes == 1, "Q: the Chapters page (it was a list over the player)")
+    fake:onFocusMove(nil, { key = "Down" }); fake:onFocusMove(nil, { key = "Down" })
+    check(fake.ch_sel == 5 and #seeks == 0, "▼ ▼: two chapters on chosen, nothing played yet")
+    fake:onFocusMove(nil, { key = "Right" })
+    check(fake.ch_sel == 7, "▶: the next page of chapters (6 a page: chapter 7)")
+    fake:onFocusMove(nil, { key = "Left" }); fake:onFocusMove(nil, { key = "Left" })
+    check(fake.ch_sel == 1, "◀: back a page, stopping at the first")
+    fake.ch_sel = 5
+    fake:onFocusPress()
+    check(#seeks == 1 and seeks[1] == 4 * 600000 and fake.ch_sel == nil and player.playing, "Press: that chapter plays from its start")
+    fake:onFocusPress()
+    check(#seeks == 1 and not player.playing, "Press on the chapter that plays: pause")
+    player.playing = false
+    fake:playChapter(9)
+    check(seeks[2] == 8 * 600000 and plays == 1, "a chapter tapped while paused: it plays from there")
+    fake:onClose()
+    check(fake.mode == "now" and closed == 0, "Back on Chapters: Listening again")
+    fake:onClose()
+    check(closed == 1, "Back on Listening: the player closes (the book keeps playing)")
+
+    fake:onSleep()
+    check(fake.mode == "timer" and fake:timerMinutes() == 0, "W: the Timer page (it was a list over the player), off")
+    for _i = 1, 3 do fake:onFocusMove(nil, { key = "Right" }) end
+    check(table.concat(sleeps, " ") == "5 10 15" and fake:timerMinutes() == 15, "▶ three times: 15 minutes, set at each press")
+    fake:onFocusMove(nil, { key = "Left" })
+    check(sleeps[#sleeps] == "10", "◀: 5 minutes less")
+    fake:onFocusMove(nil, { key = "Down" })
+    check(sleeps[#sleeps] == "chapter" and player.sleep_end_of_chapter and fake:timerMinutes() == 0, "▼: at the end of this chapter")
+    fake:onFocusMove(nil, { key = "Up" })
+    check(sleeps[#sleeps] == "off" and not player.sleep_end_of_chapter, "▲ again: off")
+    fake:onFocusPress()
+    check(sleeps[#sleeps] == "30", "Press with the timer off: 30 minutes")
+    fake:onFocusPress()
+    check(sleeps[#sleeps] == "off" and not player.sleep_at, "Press with it set: off")
+    fake:timerStep(-5)
+    check(sleeps[#sleeps] == "off", "◀ at off stays off")
+
+    -- the shelf
+    local saved_dl, saved_open = AB.downloaded, AB.open
+    local opened
+    AB.open = function(_p, b) opened = b end
+    AB.downloaded = function()
+        return { { book = { id = "7", title = "Zebra crossing", tracks = { { start = 0, durationMs = 2 * H } } }, pos = 5, updated = 30 },
+            { book = { id = "8", title = "apple orchard", tracks = { { start = 0, durationMs = 4 * H } } }, pos = H, updated = 20 },
+            { book = { id = "9", title = "Middlemarch", tracks = { { start = 0, durationMs = 30 * H } } }, pos = 0, updated = 10 } }
+    end
+    local ok, err = pcall(function()
+        pos = 90000
+        fake:onTabShelf()
+        local list = fake:shelfList()
+        check(fake.mode == "shelf" and #list == 3 and fake.shelf_at == 1 and list[1].pos == 90000 and list[2].total == 4 * H,
+            "F: the Shelf, the book that plays at the front with where it is now")
+        fake:onFocusMove(nil, { key = "Left" })
+        check(fake.shelf_at == 3, "◀ from the first: round to the last")
+        fake:onFocusMove(nil, { key = "Up" })
+        list = fake:shelfList()
+        check(player.plugin.store.audiobook_sort == "title" and list[1].book.id == "8" and list[2].book.id == "9" and list[3].book.id == "7"
+            and list[fake.shelf_at].book.id == "9", "▲: by title (capitals or not), the book at the front still at the front")
+        fake:shelfContinue()
+        check(fake:shelfList()[fake.shelf_at].book.id == "7", "Continue: the one last listened to, to the front")
+        player.playing = false
+        fake:onFocusPress()
+        check(fake.mode == "now" and player.playing and opened == nil, "Press on the book that plays: Listening, playing")
+        fake:onTabShelf()
+        fake:onFocusMove(nil, { key = "Up" }) -- (recent first again)
+        check(player.plugin.store.audiobook_sort == nil, "▲ again: the last listened to first")
+        fake.shelf_at = 2
+        local closes = 0
+        local LUI = require("ui/uimanager")
+        local saved_close = LUI.close
+        LUI.close = function(_um, w) if w == fake then closes = closes + 1 end end
+        fake:onFocusPress()
+        LUI.close = saved_close
+        check(opened and opened.id == "8" and closes == 1, "Press on another book: this player closes and that book's opens")
+        fake.mode = "shelf"
+        local browsed = 0
+        player.plugin.onShowGzAudiobooks = function() browsed = browsed + 1 end
+        closed = 0
+        fake:onFocusMove(nil, { key = "Down" })
+        check(browsed == 1 and closed == 1, "▼: the Catalog's Audiobooks page, the player closed (the book keeps playing)")
+    end)
+    AB.downloaded, AB.open = saved_dl, saved_open
+    check(ok, "the shelf's checks ran: " .. tostring(err))
+    fake.mode = "nonsense"
+    fake:setMode("somewhere")
+    check(fake.mode == "now", "a page that doesn't exist: Listening")
+end)()
+
 print("Audiobook player: the 5-way goes from key to key (Kindle 3)")
 ;(function()
     local S = require("gzreader_audiobook").Screen
     local function m(f, ...) for _i, d in ipairs({ ... }) do f = S.move(f, d) end return f[1] .. "," .. f[2] end
     check(m({ 1, 3 }, "Right", "Right", "Right") == "1,5" and m({ 1, 3 }, "Left", "Left", "Left") == "1,1",
         "along a row, stopping at its ends")
-    check(m({ 1, 3 }, "Down") == "2,3" and m({ 1, 5 }, "Down") == "2,4" and m({ 1, 1 }, "Down") == "2,1" and m({ 2, 3 }, "Down") == "3,2"
-        and m({ 3, 1 }, "Up") == "2,2" and m({ 1, 3 }, "Up") == "1,3" and m({ 3, 2 }, "Down") == "3,2",
-        "up and down keep to the same part of the screen (play → Stop → volume +)")
+    check(#S.ROWS == 2 and S.ROWS[1] == 5 and S.ROWS[2] == 4, "two rows of keys: quieter · previous · play · next · louder, and Chapters · Sleep · Go to · Stop")
+    check(m({ 1, 3 }, "Down") == "2,3" and m({ 1, 5 }, "Down") == "2,4" and m({ 1, 1 }, "Down") == "2,1" and m({ 2, 3 }, "Down") == "2,3"
+        and m({ 2, 1 }, "Up") == "1,1" and m({ 2, 4 }, "Up") == "1,5" and m({ 1, 3 }, "Up") == "1,3",
+        "up and down keep to the same part of the screen (louder → Stop → louder)")
 end)()
 
 print("Audiobook player: every 30 s only the times are drawn again; the 5-way moves only its ring")
@@ -20089,8 +20214,8 @@ print("Audiobook player: every 30 s only the times are drawn again; the 5-way mo
         local function key(x) return { dimen = { x = x, y = 600, w = 100, h = 50 }, focused = false } end
         local row1 = { key(10), key(120), key(230), key(340), key(450) }
         row1[3].focused = true
-        local dial = { dimen = { x = 36, y = 760, w = 528, h = 56 } }
-        fake.key_widgets = { row1, { key(10), key(140), key(270), key(400) }, { dial, dial } }
+        local row2 = { key(10), key(140), key(270), key(400) }
+        fake.key_widgets = { row1, row2 }
         fake.focus = { 1, 3 }
         fake:onFocusMove(nil, { key = "Right" })
         local r1, r2 = dirty[1] and dirty[1].region or {}, dirty[2] and dirty[2].region or {}
@@ -20102,11 +20227,11 @@ print("Audiobook player: every 30 s only the times are drawn again; the 5-way mo
                 .. ", " .. #dirty .. " drawn, rings " .. tostring(r1.x) .. "," .. tostring(r1.y) .. " " .. tostring(r1.w) .. "x" .. tostring(r1.h)
                 .. " and " .. tostring(r2.x) .. "," .. tostring(r2.y) .. " " .. tostring(r2.w) .. "x" .. tostring(r2.h))
         fake:onFocusMove(nil, { key = "Down" }); fake:onFocusMove(nil, { key = "Down" })
-        check(builds == 0 and #dirty == 6 and dial.focused == "plus" and dirty[6].region == dial.dimen
-            and fake.focus[1] == 3 and fake.focus[2] == 2, "…down to the volume's +: its dial alone")
+        check(builds == 0 and #dirty == 4 and row1[4].focused == false and row2[3].focused == true
+            and fake.focus[1] == 2 and fake.focus[2] == 3, "…down to Go to: those two keys alone, and nothing at the last row's end")
         fake.key_widgets = nil
         fake:onFocusMove(nil, { key = "Left" })
-        check(builds == 1 and fake.focus[2] == 1, "keys not drawn yet: the whole screen, as before")
+        check(builds == 1 and fake.focus[2] == 2, "keys not drawn yet: the whole screen, as before")
     end)
     LUI.setDirty = saved.dirty
     scr.scaleBySize = saved.scale
