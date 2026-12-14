@@ -13,6 +13,7 @@ local PATCH_MODULES = {
     kindle_exit_message    = "modules/global/patches/kindle_exit_message",
     kindle_network_profile_guard = "modules/global/patches/kindle_network_profile_guard",
     kindle_wakeup_recovery = "modules/global/patches/kindle_wakeup_recovery",
+    connection_alerts      = "modules/global/patches/connection_alerts",
     nonblocking_wifi       = "modules/global/patches/nonblocking_wifi",
     lockdown_mode          = "modules/global/patches/lockdown_mode",
     incognito_mode         = "modules/global/patches/incognito_mode",
@@ -153,6 +154,10 @@ function M.init(logger, plugin)
     local getFullRefreshMode = require("common/ui/refresh")
     if Device.isKobo and Device:isKobo() then
         require("modules/menu/network_adapters/kobo").install(require("ui/network/manager"))
+    end
+    local connection_alerts_fn = load_patch("connection_alerts")
+    if connection_alerts_fn then
+        run_patch(logger, plugin, "connection_alerts", connection_alerts_fn)
     end
     local nonblocking_wifi_fn = load_patch("nonblocking_wifi")
     if nonblocking_wifi_fn then
