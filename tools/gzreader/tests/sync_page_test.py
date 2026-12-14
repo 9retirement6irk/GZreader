@@ -790,7 +790,13 @@ with sync_playwright() as pw:
     check(at_start == [True, False] and lp.evaluate("() => !document.getElementById('strip-prev').disabled"),
           "landing page: the snapshots scroll sideways; Next moves them on and Previous comes alive %r" % (at_start,))
     groups = lp.evaluate("() => [...document.querySelectorAll('#model-picker .pgroup')].map(g => g.querySelectorAll('button').length)")
-    check(groups == [6, 2, 2], "landing page: the devices grouped by maker: 6 Kindles, 2 Kobos, 2 Nooks %r" % (groups,))
+    check(groups == [7, 2, 2], "landing page: the devices grouped by maker: 7 Kindles (the Colorsoft among them), 2 Kobos, 2 Nooks %r" % (groups,))
+    lp.click('#model-picker button[data-model="colorsoft"]')
+    lp.wait_for_timeout(300)
+    check(lp.locator("#model-shots img").count() == 7
+          and lp.locator("#model-shots img").first.get_attribute("src") == "screenshots/models/colorsoft/home.png"
+          and lp.evaluate("Array.from(document.querySelectorAll('#model-shots img')).every(i => i.complete ? i.naturalWidth > 0 : true)"),
+          "landing page: the Colorsoft's snapshots are its colour ones")
     on_disk = all(os.path.exists(os.path.join(REPO, "docs", "screenshots", "models", m["id"], s + ".png"))
                   for m in models for s in m["shots"])
     check(on_disk, "landing page: every model's screenshots are in docs/screenshots/models/")

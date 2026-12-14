@@ -1,0 +1,7 @@
+home
+paper
+games
+catalog
+panel
+notes
+drawing

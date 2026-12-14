@@ -244,7 +244,7 @@
         <div class="book" style="left: 30px; bottom: 28px; width: 250px; height: 34px; background: #7d9a7e"></div>
         <div class="book" style="left: 40px; bottom: 62px; width: 226px; height: 28px; background: #c46a3f"></div>
         <div class="book" style="left: 34px; bottom: 90px; width: 240px; height: 30px; background: #e3c48c"></div>
-        <figure><img src="screenshots/models/k3/home.png" alt="" width="600" height="800"></figure>
+        <figure><img src="screenshots/colour/home.png" alt="" width="600" height="811"></figure>
         <svg width="150" height="190" viewBox="0 0 150 190" fill="none">
           <path d="M52 70c-6-14 8-20 2-34M76 64c-6-14 8-20 2-34M100 70c-6-14 8-20 2-34" stroke="#f2e2c6" stroke-width="3" stroke-linecap="round" opacity=".7"/>
           <path d="M30 88h100v62c0 18-14 30-30 30H60c-16 0-30-12-30-30z" fill="#fbf0dc"/>
@@ -271,10 +271,10 @@
         </button>
         <div class="strip" id="model-shots" tabindex="0" role="region" aria-label="Snapshots" aria-live="polite">
           <noscript>
-            <figure><img src="screenshots/models/k3/home.png" alt="Home on a Kindle Keyboard" width="600" height="800" loading="lazy"><figcaption>Home</figcaption></figure>
-            <figure><img src="screenshots/models/k3/paper.png" alt="The daily paper on a Kindle Keyboard" width="600" height="800" loading="lazy"><figcaption>The daily paper</figcaption></figure>
-            <figure><img src="screenshots/models/k3/games.png" alt="The game board on a Kindle Keyboard" width="600" height="800" loading="lazy"><figcaption>The game board</figcaption></figure>
-            <figure><img src="screenshots/models/k3/catalog.png" alt="The Catalog on a Kindle Keyboard" width="600" height="800" loading="lazy"><figcaption>The Catalog</figcaption></figure>
+            <figure><img src="screenshots/colour/home.png" alt="Home on a colour Kindle" width="600" height="811" loading="lazy"><figcaption>Home</figcaption></figure>
+            <figure><img src="screenshots/colour/paper.png" alt="The daily paper on a colour Kindle" width="600" height="811" loading="lazy"><figcaption>The daily paper</figcaption></figure>
+            <figure><img src="screenshots/colour/games.png" alt="The game board on a colour Kindle" width="600" height="811" loading="lazy"><figcaption>The game board</figcaption></figure>
+            <figure><img src="screenshots/colour/catalog-books.png" alt="The Catalog on a colour Kindle" width="600" height="811" loading="lazy"><figcaption>The Catalog</figcaption></figure>
           </noscript>
         </div>
         <button class="nudge next" type="button" id="strip-next" aria-label="More snapshots">
@@ -459,6 +459,12 @@
       use: "Touch and the pen: pressure, the side button erases, your hand can rest on the screen", screen: "1860 × 2480, 300 dpi", wifi: "Yes",
       audio: "Audiobooks and music, through Bluetooth headphones or a speaker", aloud: "Yes, Amazon's voice through Bluetooth",
       draw: "With the pen", pkg: "kindlehf", page: "Install-Kindle-HF", tested: "On a real Scribe and in the emulator" },
+    { id: "colorsoft", name: "Kindle Colorsoft", year: "2024", also: "and the Scribe Colorsoft", w: 1072, h: 1448,
+      shots: ["home", "paper", "games", "catalog", "panel", "notes", "drawing"],
+      captions: { panel: "The quick panel at Home" },
+      use: "Touch (the Scribe Colorsoft: and the pen)", screen: "Colour e-ink: covers, shelves, notes and games in colour", wifi: "Yes",
+      audio: "Audiobooks and music, through Bluetooth headphones or a speaker", aloud: "Yes, Amazon's voice through Bluetooth",
+      draw: "With a finger (the Scribe Colorsoft: with the pen)", pkg: "kindlehf", page: "Install-Kindle-HF", tested: "On a real Scribe Colorsoft; these pictures are from the emulator, drawn in colour" },
     { id: "libra", name: "Kobo Libra 2", year: "2021", test: true, also: "and other Kobos", w: 1264, h: 1680,
       shots: ["home", "paper", "games", "catalog", "reading", "panel", "notes", "drawing", "settings"],
       use: "Touch and page keys", screen: "1264 × 1680, 300 dpi, light and warmth", wifi: "Yes",
@@ -542,7 +548,7 @@
   }
   // grouped by maker, with short names (the card under the snapshots gives the full one)
   var GROUPS = [
-    { name: "Kindle", ids: { k3: "Keyboard", dx: "DX", k4: "Kindle 4", kt: "Touch", pw3: "Paperwhite 3", scribe: "Scribe" } },
+    { name: "Kindle", ids: { k3: "Keyboard", dx: "DX", k4: "Kindle 4", kt: "Touch", pw3: "Paperwhite 3", scribe: "Scribe", colorsoft: "Colorsoft" } },
     { name: "Kobo", test: true, ids: { libra: "Libra 2", condor: "Elipsa 2E" } },
     { name: "Nook", test: true, ids: { nook: "1st Edition", nst: "Simple Touch" } }
   ];

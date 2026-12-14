@@ -42,6 +42,11 @@ doesn't run this tour (it needs the demo servers); it runs `keeps.lua` on the
 Scribe, as on every model (`tools/gzreader/ci-test.sh`), which takes under
 three minutes there.
 
+`colour_shots.lua` (pw3): the screenshots in colour (`docs/screenshots/colour/`,
+`docs/screenshots/models/colorsoft/`), as a colour Kindle shows GZreader. The emulator's
+screen is grey, so each shot is the screen painted again onto a colour canvas with colour
+switched on; its header says which demo servers it needs.
+
 `model_shots.lua` (any model): the landing page's screenshots for its model
 picker (`docs/index.html` #devices): Home, a page of a book, the quick panel
 in it, the Catalog's Books page, the Notes tab (not on the Kindle 2 or DX,
