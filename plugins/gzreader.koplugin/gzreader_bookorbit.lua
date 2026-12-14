@@ -727,7 +727,7 @@ function BookOrbit:getBook(book_id)
     end
     book.metadata = { title = book.title, subtitle = s(d.subtitle), description = s(d.description), publisher = s(d.publisher),
         publishedDate = s(d.publishedDate), pageCount = n(d.pageCount), seriesName = book.seriesName, seriesNumber = book.seriesNumber,
-        categories = names(d.genres), authors = book.authors }
+        categories = names(d.genres), authors = book.authors, language = s(d.language) }
     return book
 end
 
@@ -737,7 +737,7 @@ function BookOrbit:getBookDetail(book_id)
     if not book then return nil, err end
     local m = book.metadata
     return { id = book.id, title = book.title, subtitle = m.subtitle, description = m.description, categories = m.categories,
-        pageCount = m.pageCount, publisher = m.publisher, publishedDate = m.publishedDate,
+        pageCount = m.pageCount, publisher = m.publisher, publishedDate = m.publishedDate, language = m.language,
         seriesName = m.seriesName, seriesNumber = m.seriesNumber, authors = book.authors,
         -- (an audiobook's page offers its ebook only when there is one; the rating others gave it)
         has_ebook = book.primaryFile ~= nil, communityRating = self:communityRating(book.id) }
