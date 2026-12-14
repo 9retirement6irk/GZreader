@@ -16528,6 +16528,32 @@ print("Calendar tab")
                     "…in a list that runs A to Z a letter with no book leads to the next one along; in another order it leads nowhere")
                 local ls = io.open(PLUGIN .. "/gzreader_library.lua"):read("*a")
                 check(ls:find("or not Lib.titleOrder() then return show(items) end", 1, true), "the server's list is searched by halves only in Title order (else: what's loaded)")
+                -- where the list doesn't run by name, a scroll bar in the strip's place (the owner, 2026-12-13)
+                check(Lib.stripKind("title", true) == "letters" and Lib.stripKind("series", true) == "letters" and Lib.stripKind("added", true) == "bar"
+                    and Lib.stripKind("lastread", true) == "bar" and Lib.stripKind("rating", true) == "bar" and Lib.stripKind("added", false) == "letters",
+                    "A–Z in Title and Series order and beside a list of names (authors, series); a scroll bar by date, rating, pages…")
+                check(Lib.hasBooks({ { text = "Search" }, abook("A") }) == true and Lib.hasBooks({ { text = "Ada", callback = function() end } }) == false and Lib.hasBooks(nil) == false,
+                    "(a list has books, or only names to open)")
+                local at1, len1 = Lib.barThumb(1, 6, 60, 600, 0)
+                local at2, len2 = Lib.barThumb(55, 6, 60, 600, 0)
+                local at3, len3 = Lib.barThumb(1, 6, 4, 600, 0)
+                local _at4, len4 = Lib.barThumb(1, 6, 6000, 600, 36)
+                check(at1 == 0 and len1 == 60 and at2 == 540 and len2 == 60 and at3 == 0 and len3 == 600 and len4 == 36 and Lib.barThumb(53, 12, 61, 600, 0, 4) == 600 - select(2, Lib.barThumb(53, 12, 61, 600, 0, 4)),
+                    "the bar's thumb: as long as the part on screen is of the whole, at the top at the start, at the foot at the end; the whole bar when all fits; never too short to touch")
+                check(Lib.barTop(0, 600, 60, 6, 1, 0) == 1 and Lib.barTop(600, 600, 60, 6, 1, 0) == 55 and Lib.barTop(300, 600, 60, 6, 1, 0) == 28
+                    and Lib.barTop(600, 600, 4, 6, 1, 0) == 1 and (Lib.barTop(300, 600, 61, 12, 4, 0) - 1) % 4 == 0 and Lib.barTop(600, 600, 61, 12, 4, 0) == 53,
+                    "a touch on the bar: the top at its top, the last screenful at its foot, the middle between; covers by whole rows")
+                local sm = { item_table = { gz_library = true }, perpage = 6, updateItems = function(mm) mm.drawn = (mm.drawn or 0) + 1 end, _gz_letter = "K", _gz_letter_top = 3 }
+                Lib.scrollTo({ menu = sm }, 13)
+                Lib.scrollTo({ menu = sm }, 13)
+                check(sm._gz_top == 13 and sm.page == 3 and sm.drawn == 1 and sm._gz_letter == nil, "the list goes there, drawn once (the same place again: not drawn again)")
+                check(Lib.nameOf({ book = { title = "Zed", seriesName = "Alpha" } }, true) == "Alpha" and Lib.nameOf({ book = { title = "Zed", seriesName = "Alpha" } }) == "Zed"
+                    and Lib.nameOf({ book = { title = "Zed" } }, true) == "Zed"
+                    and Lib.letterFind({ { book = { title = "Zed", seriesName = "Alpha" } }, { book = { title = "Art", seriesName = "Moon" } } }, "A", true) == 1,
+                    "in Series order a book is filed under its series (one in no series under its title): the letters follow the list")
+                local cvs = io.open(PLUGIN .. "/gzreader_covermenu.lua"):read("*a")
+                check(cvs:find('if Lib.stripKind(Lib.order(), Lib.hasBooks(m.item_table)) == "bar" then', 1, true) and cvs:find("ScrollBar:new{ w = strip_w, h = strip_h", 1, true),
+                    "the Library draws the bar where the strip would be")
                 -- a narrated book's audiobook stand-in isn't a second book
                 local lroot = arg[3] .. "/libfiles"
                 os.execute("mkdir -p '" .. lroot .. "/Audiobooks' '" .. lroot .. "/Sub'")

@@ -347,9 +347,13 @@ end
 --- nil for a list with no books. `items`: the menu's rows (a book's has `book`).
 --- The name an entry is filed under: a book's title; a group's name (an author, a series, a magazine:
 --- lists Browse opens); nil for a line that is neither (Search…, Load more…, a message).
-function Lib.nameOf(it)
+function Lib.nameOf(it, by_series)
     if type(it) ~= "table" then return nil end
-    if type(it.book) == "table" then return it.gz_title or it.book.title or it.text end
+    if type(it.book) == "table" then
+        -- (in Series order a book is filed under its series, as the list runs; one in no series under its title)
+        if by_series and type(it.book.seriesName) == "string" and it.book.seriesName ~= "" then return it.book.seriesName end
+        return it.gz_title or it.book.title or it.text
+    end
     if it.callback and it.gz_action == nil and it.select_enabled ~= false and type(it.text) == "string" then return it.text end
     return nil
 end
@@ -434,6 +438,64 @@ end
 --- The A–Z strip: beside every list of the Library, whatever its order.
 function Lib.hasLetters() return true end
 
+--- The order chosen: its id ("title", "series", "added"…).
+function Lib.order()
+    local ok, id = pcall(function() return select(3, require("gzreader_browser").sortParams()) end)
+    return ok and id or "title"
+end
+
+--- What runs down the right of a list (pure): "letters" (A–Z) where the list runs by name, in Title
+--- or Series order, or a list of names (authors, series, magazines); "bar" (a scroll bar) in any
+--- other order (by date, rating, pages…), where a letter would lead nowhere in particular.
+function Lib.stripKind(order, has_books)
+    if not has_books or order == "title" or order == "series" then return "letters" end
+    return "bar"
+end
+
+--- Does a list have books in it (not only names to open)?
+function Lib.hasBooks(items)
+    for _i, it in ipairs(type(items) == "table" and items or {}) do
+        if type(it) == "table" and type(it.book) == "table" then return true end
+    end
+    return false
+end
+
+--- The scroll bar's thumb (pure): where it starts and how long it is, in a track `h` px tall, with
+--- entries `top`…`top + shown - 1` of `n` on screen. At least `least` px long.
+function Lib.barThumb(top, shown, n, h, least, across)
+    n = math.max(1, n or 1)
+    shown = math.max(1, math.min(n, shown or 1))
+    local len = math.max(math.min(h, least or 0), math.floor(h * shown / n + 0.5))
+    -- (the last place the list can start at: its last screenful, of whole rows)
+    local last = Lib.scrollTop(n, 0, n, shown, across or 1)
+    if n <= shown or last <= 1 then return 0, h end
+    local at = math.floor((h - len) * ((top or 1) - 1) / (last - 1) + 0.5)
+    return math.max(0, math.min(h - len, at)), len
+end
+
+--- The entry to put first for a touch `y` px down the bar (pure): the thumb's middle goes under the
+--- finger; a whole row of `across`, and never past the last screenful.
+function Lib.barTop(y, h, n, shown, across, least)
+    n = math.max(1, n or 1)
+    shown = math.max(1, math.min(n, shown or 1))
+    if n <= shown then return 1 end
+    local len = select(2, Lib.barThumb(1, shown, n, h, least, across))
+    local f = math.max(0, math.min(1, (y - len / 2) / math.max(1, h - len)))
+    local last = Lib.scrollTop(n, 0, n, shown, across or 1)
+    return Lib.scrollTop(math.floor(f * (last - 1) + 0.5) + 1, 0, n, shown, across or 1)
+end
+
+--- The bar touched: the list goes there.
+function Lib.scrollTo(browser, top)
+    local m = browser and browser.menu
+    if not m or type(m.item_table) ~= "table" or not m.item_table.gz_library then return end
+    if m._gz_top == top then return end
+    m._gz_top = top
+    m.page = math.floor((top - 1) / (m.perpage or 6)) + 1
+    m._gz_letter, m._gz_letter_top = nil, nil
+    m:updateItems(1, true)
+end
+
 --- Is the order by title (a list of books then runs A to Z, and a server's can be searched by halves)?
 function Lib.titleOrder()
     local ok, id = pcall(function() return select(3, require("gzreader_browser").sortParams()) end)
@@ -441,10 +503,10 @@ function Lib.titleOrder()
 end
 
 --- The first entry filed under exactly `letter`, in a list in any order (pure); nil when there is none.
-function Lib.letterFind(items, letter)
+function Lib.letterFind(items, letter, by_series)
     local want = rank(letter)
     for i, it in ipairs(items or {}) do
-        local name = Lib.nameOf(it)
+        local name = Lib.nameOf(it, by_series)
         if name and rank(Lib.letterOf(name)) == want then return i end
     end
     return nil
@@ -452,8 +514,8 @@ end
 
 --- Where a letter leads in the list as loaded (pure): the first entry under it; in a list that runs
 --- A to Z (`sorted`), with none under it, the next one along.
-function Lib.letterPlace(items, letter, sorted, reverse)
-    return Lib.letterFind(items, letter) or (sorted and Lib.letterIndex(items, letter, reverse)) or nil
+function Lib.letterPlace(items, letter, sorted, reverse, by_series)
+    return Lib.letterFind(items, letter, by_series) or (sorted and not by_series and Lib.letterIndex(items, letter, reverse)) or nil
 end
 
 --- A letter of the strip chosen: the list goes to the first book filed there. What's on this Kindle
@@ -470,7 +532,7 @@ function Lib.jump(browser, letter)
     for _i, it in ipairs(items) do if type(it) == "table" and type(it.book) == "table" then books = true break end end
     local sorted = Lib.titleOrder() or not books
     local function show(list)
-        local at = Lib.letterPlace(list, letter, sorted, reverse)
+        local at = Lib.letterPlace(list, letter, sorted, reverse, books and Lib.order() == "series")
         if not at then
             return UIManager:show(require("ui/widget/infomessage"):new{ timeout = 3, text = (books and not sorted and type(st) == "table" and (tonumber(st.total) or 1) > 1)
                 and T(_("Nothing loaded here starts with %1. In Title order the letters look through the whole list."), letter)

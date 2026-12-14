@@ -406,6 +406,49 @@ function Strip:onSwipeStrip(_arg, ges) return self:pick(ges) end
 function Strip:onHoldStrip(_arg, ges) return self:pick(ges) end
 CoverMenu.Strip = Strip
 
+--- The Library's scroll bar, in the strip's place where the list doesn't run by name (by date,
+--- rating…): a track with a thumb for the part on screen; a tap, or a finger run along it, puts the
+--- list there (where the finger lifts).
+local ScrollBar = InputContainer:extend{ w = 0, h = 0, top = 1, shown = 1, n = 1, across = 1, callback = nil }
+function ScrollBar:init()
+    self.dimen = Geom:new{ x = 0, y = 0, w = self.w, h = self.h }
+    local range = function() return self.dimen end
+    self.ges_events = {
+        TapBar = { GestureRange:new{ ges = "tap", range = range } },
+        PanBar = { GestureRange:new{ ges = "pan", range = range } },
+        PanBarEnd = { GestureRange:new{ ges = "pan_release", range = range } },
+        SwipeBar = { GestureRange:new{ ges = "swipe", range = range } },
+        HoldBar = { GestureRange:new{ ges = "hold_release", range = range } },
+    }
+end
+function ScrollBar:getSize() return Geom:new{ w = self.w, h = self.h } end
+function ScrollBar:room() return S(6), math.max(1, self.h - 2 * S(6)) end -- (the track: a little in from both ends)
+function ScrollBar:paintTo(bb, x, y)
+    self.dimen = Geom:new{ x = x, y = y, w = self.w, h = self.h }
+    local Lib = require("gzreader_library")
+    local pad, track = self:room()
+    local tw = math.max(2, S(4))
+    local cx = x + math.floor((self.w - tw) / 2)
+    bb:paintRoundedRect(cx, y + pad, tw, track, Blitbuffer.COLOR_LIGHT_GRAY, math.floor(tw / 2))
+    local at, len = Lib.barThumb(self.top, self.shown, self.n, track, S(36), self.across)
+    local bw = math.max(tw, S(10))
+    bb:paintRoundedRect(x + math.floor((self.w - bw) / 2), y + pad + at, bw, len, Blitbuffer.COLOR_BLACK, math.floor(bw / 2))
+end
+function ScrollBar:pick(ges)
+    local pos = ges and (ges.end_pos or ges.pos)
+    if not pos then return true end
+    local pad, track = self:room()
+    local top = require("gzreader_library").barTop(pos.y - self.dimen.y - pad, track, self.n, self.shown, self.across, S(36))
+    if self.callback then self.callback(top) end
+    return true
+end
+function ScrollBar:onTapBar(_arg, ges) return self:pick(ges) end
+function ScrollBar:onPanBar() return true end -- (held while the finger runs along it)
+function ScrollBar:onPanBarEnd(_arg, ges) return self:pick(ges) end
+function ScrollBar:onSwipeBar(_arg, ges) return self:pick(ges) end
+function ScrollBar:onHoldBar(_arg, ges) return self:pick(ges) end
+CoverMenu.ScrollBar = ScrollBar
+
 --- The Library's row over its books: the order, what's shown and Browse as drop-downs; at the
 --- right a search key and Covers / List. → the row, and its keys for the 5-way.
 function CoverMenu.libraryBar(m, plugin, width)
@@ -548,14 +591,24 @@ end
 --- right; the letter of the first book showing is the black one.
 function CoverMenu.withStrip(m, rows, entries, strip_w, strip_h)
     local Lib = require("gzreader_library")
-    local current
-    for _i, e in ipairs(entries) do
-        if not current and Lib.nameOf(e) then current = Lib.letterOf(Lib.nameOf(e)) end
-    end
     -- (over covers, the letter just asked for, until the covers are scrolled)
     if m._gz_letter and m._gz_letter_top == nil then m._gz_letter_top = m._gz_top end
-    if m._gz_letter and m._gz_letter_top == m._gz_top then current = m._gz_letter else m._gz_letter, m._gz_letter_top = nil, nil end
+    if not (m._gz_letter and m._gz_letter_top == m._gz_top) then m._gz_letter, m._gz_letter_top = nil, nil end
     local browser = require("gzreader_browser").current
+    if Lib.stripKind(Lib.order(), Lib.hasBooks(m.item_table)) == "bar" then
+        -- (by date, rating, pages…: a scroll bar, the part on screen its thumb)
+        return HorizontalGroup:new{ align = "top",
+            TopContainer:new{ dimen = Geom:new{ w = m.item_dimen.w - strip_w, h = strip_h }, rows },
+            ScrollBar:new{ w = strip_w, h = strip_h, top = m._gz_top or 1, shown = math.max(1, m.perpage or #entries), n = #m.item_table, across = m._gz_across or 1,
+                show_parent = m.show_parent, callback = function(top) if browser then Lib.scrollTo(browser, top) end end },
+        }
+    end
+    local by_series = Lib.order() == "series" and Lib.hasBooks(m.item_table)
+    local current
+    for _i, e in ipairs(entries) do
+        if not current and Lib.nameOf(e, by_series) then current = Lib.letterOf(Lib.nameOf(e, by_series)) end
+    end
+    if m._gz_letter then current = m._gz_letter end
     return HorizontalGroup:new{ align = "top",
         TopContainer:new{ dimen = Geom:new{ w = m.item_dimen.w - strip_w, h = strip_h }, rows },
         Strip:new{ w = strip_w, h = strip_h, letters = Lib.LETTERS, current = current, show_parent = m.show_parent,
