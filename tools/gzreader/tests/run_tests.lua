@@ -13781,7 +13781,8 @@ print("Notes (Memos v0.31)")
         Notes.notes, Notes.filter = nil, { kind = "all" }
         local js = Memos:new(plugin.store.memos):journalSettings()
         check(js and js.space == "spaces/family" and #js.activities == 4 and js.activities[3].id == "walk" and js.activities[3].label == "A walk"
-            and #js.goals == 2 and js.hiddenImpacts[1] == "dating" and js.reminderToken == nil,
+            and #js.goals == 2 and #js.impacts == 17 and not table.concat(require("gzreader_journal").impacts(js), ","):find("dating", 1, true)
+            and js.reminderToken == nil,
             "journal: a Memos with journaling mode: your settings from /api/journal/settings (only what a Kindle uses: no tokens)")
         check(sync() and plugin.store.memos.journal and plugin.store.memos.journal.space == "spaces/family"
             and Notes.journalSpace(plugin) == "spaces/family" and Notes.journalSettings(plugin).goals[2] == "Stretch",
@@ -13798,10 +13799,10 @@ print("Notes (Memos v0.31)")
         jshown.on_save(entry)
         local jq = plugin.store.memos.queue[#plugin.store.memos.queue]
         check(jq and jq.op == "create" and jq.visibility == "PRIVATE" and jq.space == "spaces/family"
-            and jq.content == "> What made you smile?\n\nA good day.\n\n- [x] Read 20 pages\n- [ ] Stretch\n\n#mood/pleasant #mood/today #felt/grateful #impact/family #did/walk\n",
+            and jq.content == "> What made you smile?\n\nA good day.\n\n#mood/pleasant #mood/today #felt/grateful #impact/family #did/walk #goals/read-20-pages\n",
             "Save: queued as a private note in your journal space (not the default space for notes), written as the web editor writes an entry")
         plugin.store.memos.default_space = nil
-        check(Notes.notes[1].local_id == jq.id and Notes.notes[1].pending and table.concat(Notes.notes[1].tags, ",") == "mood/pleasant,mood/today,felt/grateful,impact/family,did/walk",
+        check(Notes.notes[1].local_id == jq.id and Notes.notes[1].pending and table.concat(Notes.notes[1].tags, ",") == "mood/pleasant,mood/today,felt/grateful,impact/family,did/walk,goals/read-20-pages",
             "…on the board at once, its mood and activities as tags")
         check(sync(), "…sent")
         local jm

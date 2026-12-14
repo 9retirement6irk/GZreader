@@ -3,7 +3,8 @@
 -- web/src/lib/journal): its Insights read an entry from a Kindle like one of
 -- its own. journal_reference.json is what the fork's own code gives for the
 -- same input (composeEntry, feelingsNear, tagSegment, normalizePrefix,
--- mindTags at abb0857; made with Node from its entry.ts, mood.ts, tags.ts).
+-- mindTags at efc83d2b, 2026-12-05: goals met and the weather as tags; made
+-- with Node, esbuild bundling its entry.ts, mood.ts, tags.ts and en.json).
 --   luajit journal_test.lua <gzreader.koplugin> <tests lib>
 local PLUGIN, LIB = arg[1], arg[2]
 package.path = PLUGIN .. "/?.lua;" .. LIB .. "/?.lua;" .. package.path
@@ -22,13 +23,14 @@ local f = assert(io.open(HERE .. "/journal_reference.json"))
 local REF = dkjson.decode(f:read("*a"))
 f:close()
 
-local P = { moodTagPrefix = "mood/", feelingTagPrefix = "felt/", impactTagPrefix = "impact/", activityTagPrefix = "did/" }
+local P = { moodTagPrefix = "mood/", feelingTagPrefix = "felt/", impactTagPrefix = "impact/", activityTagPrefix = "did/",
+    goalTagPrefix = "goals/", weatherTagPrefix = "weather/" }
 local function with(t) for k, v in pairs(P) do if t[k] == nil then t[k] = v end end return t end
 local function same(name, got) check(got == REF[name], name .. ": as the fork writes it … " .. show(got)) end
 
 print("== an entry, as Memos' journaling mode writes it")
 same("full", Journal.compose(with{ heading = "Sunday, November 15, 2026", prompt = "What made you smile?", body = "  A long walk.\n\nThen tea.  ",
-    goals = { { label = "Read 20 pages", done = true }, { label = "Stretch", done = false } }, weather = "",
+    goals = { { label = "Read 20 pages", done = true }, { label = "Stretch", done = false } }, weather = { temperature = 37, unit = "fahrenheit", kind = "clear" },
     mind = { valence = "pleasant", kind = "today", feelings = { "grateful", "calm" }, impacts = { "work", "family" } }, mindKind = "today",
     activities = { "reading", "walk" } }))
 same("moodOnly", Journal.compose(with{ body = "", goals = {}, mind = { valence = "very-unpleasant", kind = "now", feelings = {}, impacts = {} },
@@ -36,10 +38,20 @@ same("moodOnly", Journal.compose(with{ body = "", goals = {}, mind = { valence =
 same("bodyOnly", Journal.compose(with{ prompt = "What did you learn?", body = "Lua patterns.", goals = {},
     mind = { feelings = { "happy" }, impacts = { "work" } }, mindKind = "today", activities = {} }))
 same("promptNoBody", Journal.compose(with{ prompt = "What did you learn?", body = "   ", goals = {},
-    mind = { valence = "neutral", feelings = { "nope", "indifferent" }, impacts = { "nope", "weather" } }, mindKind = "now", activities = { "music" } }))
+    mind = { valence = "neutral", feelings = { "nope", "indifferent" }, impacts = { "night-shifts", "weather", "a/b", "" } }, mindKind = "now", activities = { "music" } }))
 same("prefixes", Journal.compose{ moodTagPrefix = " My Mood //x ", feelingTagPrefix = "", impactTagPrefix = "Why", activityTagPrefix = "Did It/Today/",
-    body = "", goals = {}, mind = { valence = "slightly-pleasant", feelings = { "proud" }, impacts = { "self-care" } }, mindKind = "today",
+    goalTagPrefix = " Met/Goals ", weatherTagPrefix = "Sky", body = "",
+    goals = { { label = "Worked out!", done = true }, { label = "worked  out", done = true }, { label = "Read", done = false }, { label = "???", done = true } },
+    weather = { temperature = -3.5, unit = "celsius", kind = "snow" },
+    mind = { valence = "slightly-pleasant", feelings = { "proud" }, impacts = { "self-care" } }, mindKind = "today",
     activities = { "a-walk" } })
+same("noPrefixes", Journal.compose(with{ body = "Quiet.", goals = { { label = "Read", done = true } }, goalTagPrefix = "", weatherTagPrefix = "",
+    weather = { temperature = 51.4, unit = "fahrenheit", kind = "partly-cloudy" }, mindKind = "today", activities = {} }))
+same("goalsWeather", Journal.compose(with{ body = "", goals = { { label = "Read 20 pages", done = true }, { label = "Stretch", done = true } },
+    weather = { temperature = 50.5, unit = "fahrenheit", kind = "thunderstorm" }, mindKind = "today", activities = {} }))
+check(Journal.weatherTag({ temperature = 20, unit = "celsius", kind = "sleet" }, "weather/") == nil
+    and Journal.weatherTag({ unit = "celsius", kind = "rain" }, "weather/") == nil,
+    "a sky the fork doesn't know, or no temperature: no weather tag")
 same("empty", Journal.compose(with{ body = "", goals = {}, mindKind = "today", activities = {} }))
 check(table.concat(Journal.mindTags({ valence = "pleasant", feelings = {}, impacts = {} }, "now", P), " ") == table.concat(REF.mind, " "),
     "a mood without its kind said: the kind given (" .. table.concat(REF.mind, " ") .. ")")
@@ -62,7 +74,7 @@ end
 check(table.concat(Journal.feelingsNear(nil), ",") == table.concat(REF.near_none, ","), "no step: all of them, the nearest to neutral first")
 local n = 0
 for _ in pairs(Journal.FEELINGS) do n = n + 1 end
-check(n == 38 and #Journal.IMPACTS == 18 and #Journal.VALENCES == 7 and #Journal.PROMPTS == 20 and Journal.SUGGESTED_FEELINGS == 10,
+check(n == 38 and #Journal.IMPACTS == 18 and #Journal.WEATHER_KINDS == 9 and #Journal.VALENCES == 7 and #Journal.PROMPTS == 20 and Journal.SUGGESTED_FEELINGS == 10,
     "38 feeling words, 18 causes, 7 steps, 20 prompts; 10 words offered")
 check(table.concat(Journal.PROMPTS, "\n") == table.concat(REF.prompts, "\n"),
     "the prompts: the fork's twenty (journal.prompt.p1 to p20), word for word and in its order")
@@ -88,7 +100,14 @@ check(s.reminderToken == nil and s.view == nil and s.defaultCity == "Boston, MA"
 check(Journal.settings{ space = "spaces/a b\" || true" }.space == "" and Journal.settings{ space = 5 }.space == "", "a space name that isn't one: none")
 local imp = Journal.impacts(s)
 check(#imp == 16 and imp[1] == "community" and not table.concat(imp, ","):find("dating") and not table.concat(imp, ","):find("money"),
-    "the causes offered: all but the ones you've hidden")
+    "settings from before the causes could be edited: all but the ones you'd hidden")
+local mine_c = Journal.settings{ impacts = { { id = "work" }, { id = "night-shifts", label = "Night shifts" }, { id = "work" }, { id = "a/b" }, { label = "x" }, "junk" },
+    hiddenImpacts = { "work" }, goalTagPrefix = "met/", weatherTagPrefix = "" }
+check(table.concat(Journal.impacts(mine_c), ",") == "work,night-shifts" and Journal.impactLabel(mine_c, "night-shifts") == "Night shifts"
+    and Journal.impactLabel(mine_c, "work") == "Work" and Journal.impactLabel(mine_c, "gone-now") == "gone-now",
+    "your list of causes (the fork, 2026-12-04): in your order, your own by your name; it wins over the old hidden list")
+check(mine_c.goalTagPrefix == "met/" and mine_c.weatherTagPrefix == "" and d.goalTagPrefix == "goals/" and d.weatherTagPrefix == "weather/"
+    and #Journal.impacts(d) == 18, "the goal and weather prefixes: yours (an empty one writes none), else goals/ and weather/")
 
 print("== an entry from the journal screen")
 local st = { valence = "pleasant", kind = "now", feelings = {}, impacts = {}, activities = {}, goals = {}, body = "", prompt = Journal.PROMPTS[2] }
@@ -104,8 +123,16 @@ Journal.toggle(st.activities, "walk")
 st.goals[1] = true
 st.body = "Sun on the porch."
 local t = os.time{ year = 2026, month = 11, day = 5, hour = 9 }
-check(Journal.entry(st, s, t) == "## Thursday, November 5, 2026\n\nSun on the porch.\n\n- [x] Read\n\n#m/pleasant #m/now #felt/grateful #felt/proud #impact/work #did/walk\n",
-    "with your settings (a date heading, no prompt, your prefix and goals): " .. show(Journal.entry(st, s, t)))
+check(Journal.entry(st, s, t) == "## Thursday, November 5, 2026\n\nSun on the porch.\n\n#m/pleasant #m/now #felt/grateful #felt/proud #impact/work #did/walk #goals/read\n",
+    "with your settings (a date heading, no prompt, your prefix, the goal met as a tag): " .. show(Journal.entry(st, s, t)))
+st.weather = { temperature = 56.4, unit = "fahrenheit", kind = "partly-cloudy" }
+local tail = "#did/walk #goals/read #weather/partly-cloudy/56f\n"
+check(Journal.entry(st, s, t):sub(-#tail) == tail,
+    "…the weather a tag too, last (the fork's #weather/<sky>/<temperature>): " .. show(Journal.entry(st, s, t)))
+s.addWeather = false
+check(not Journal.entry(st, s, t):find("weather/", 1, true), "…none when you've turned the weather off")
+s.addWeather = true
+st.weather = nil
 check(Journal.entry(st, Journal.settings(nil), t) == "> What made you smile?\n\nSun on the porch.\n\n#mood/pleasant #mood/now #felt/grateful #felt/proud #impact/work #did/walk\n",
     "with the defaults: the prompt quoted above the words, no heading: " .. show(Journal.entry(st, Journal.settings(nil), t)))
 check(Journal.heading(t) == "Thursday, November 5, 2026", "the date heading: " .. Journal.heading(t))
@@ -297,8 +324,8 @@ do
     local st = { valence = "pleasant", feelings = {}, impacts = {}, activities = {}, goals = {}, body = "Dinner at the deli.",
         prompt = "What are you grateful for right now?", weather = { temperature = 56, unit = "fahrenheit", kind = "clear" } }
     local e = Journal.entry(st, Journal.settings({ showPrompt = true }), os.time())
-    check(e:find("> What are you grateful for right now?\n\nDinner at the deli.\n\n56\u{00B0}F, clear\n\n#mood/", 1, true) ~= nil,
-        "the weather line after the words, before the tags, as the web writes it … " .. show(e))
+    check(e == "> What are you grateful for right now?\n\nDinner at the deli.\n\n#mood/pleasant #mood/today #weather/clear/56f\n",
+        "the weather a tag after the rest, as the web writes it (no weather line since 2026-12-04) … " .. show(e))
     local off = Journal.entry(st, Journal.settings({ addWeather = false }), os.time())
     check(not off:find("56", 1, true), "weather turned off in the journal settings: no line")
 end
@@ -362,13 +389,14 @@ check(mind and mind.valence == "pleasant" and mind.kind == "today" and mind.mood
     "its mood: the step, the kind (a day's when none), the tag that records it (as written, to filter by)")
 check(idsOf(mind.feelings) == "grateful calm" and mind.feelings[1].label == "Grateful" and mind.feelings[1].tag == "felt/grateful",
     "feelings: the fork's words only, each once, in the note's order")
-check(idsOf(mind.impacts) == "self-care" and mind.impacts[1].icon == "bath" and mind.impacts[1].label == "Self care",
-    "because of: the fork's causes only, each with its icon")
+check(idsOf(mind.impacts) == "self-care nope" and mind.impacts[1].icon == "bath" and mind.impacts[1].label == "Self care"
+    and mind.impacts[2].label == "nope" and mind.impacts[2].icon == "sparkles",
+    "because of: the fork's causes with their icons, and one of your own (by its tag when it isn't in your list)")
 check(idsOf(mind.activities) == "reading walk" and mind.activities[1].icon == "book-open" and mind.activities[1].label == "Reading"
     and mind.activities[2].icon == "star" and mind.activities[2].label == "Walk" and mind.activities[2].tag == "did/Walk",
     "did: any one-segment activity; the settings' label and icon, else its words and a star")
 check(State.isShown(mind, "mood/pleasant") and State.isShown(mind, "MOOD/TODAY") and State.isShown(mind, "felt/calm")
-    and State.isShown(mind, "did/walk") and not State.isShown(mind, "felt/nope") and not State.isShown(mind, "impact/nope")
+    and State.isShown(mind, "did/walk") and not State.isShown(mind, "felt/nope") and State.isShown(mind, "impact/nope")
     and not State.isShown(mind, "did/a/b") and not State.isShown(mind, "trip") and not State.isShown(nil, "felt/calm"),
     "the tags it draws are left out of the note's tag line; the rest (unknown words, deeper tags, other tags) stay")
 local now = State.of({ "mood/good", "mood/now" }, Journal.defaults())
@@ -381,6 +409,19 @@ local own = State.of({ "feel/happy", "why/work", "done/gym" }, Journal.settings(
 check(own and own.valence == nil and idsOf(own.feelings) == "happy" and idsOf(own.impacts) == "work"
     and own.activities[1].label == "The gym" and own.activities[1].icon == "dumbbell",
     "the user's own prefixes and activities (Memos' journal settings)")
+local gw = State.of({ "goals/read-20-pages", "Goals/Stretch", "goals/a/b", "weather/partly-cloudy/-4c", "weather/rain/50f", "weather/sleet/3c",
+    "impact/night-shifts" }, Journal.settings({ goals = { "Read 20 pages", "Walk" }, impacts = { { id = "night-shifts", label = "Night shifts" } } }))
+check(gw and gw.valence == nil and idsOf(gw.goals) == "read-20-pages stretch" and gw.goals[1].label == "Read 20 pages" and gw.goals[2].label == "stretch"
+    and gw.goals[2].tag == "Goals/Stretch",
+    "goals met (the fork, 2026-12-04): each as you wrote it in your goals, one since renamed by its tag")
+check(gw.weather and gw.weather.kind == "partly-cloudy" and gw.weather.temperature == -4 and gw.weather.unit == "celsius"
+    and gw.weather.text == "-4\u{00B0}C, partly cloudy" and gw.weather.tag == "weather/partly-cloudy/-4c"
+    and State.isShown(gw, "weather/partly-cloudy/-4c") and not State.isShown(gw, "weather/rain/50f") and not State.isShown(gw, "weather/sleet/3c"),
+    "the weather: the first tag that's a sky and a temperature, as the weather line reads (the rest stay tags)")
+check(gw.impacts[1].label == "Night shifts" and State.isShown(gw, "goals/read-20-pages") and not State.isShown(gw, "goals/a/b"),
+    "a cause of your own by your name; the goals' tags left out of the tag line")
+check(State.of({ "goals/read" }, Journal.settings({ goalTagPrefix = "" })) == nil and State.of({ "weather/clear/40f" }, Journal.settings({ weatherTagPrefix = "" })) == nil,
+    "without a goal or weather prefix, those tags are ordinary tags")
 local grey, colour = State.steps("pleasant", false), State.steps("pleasant", true)
 check(#grey == 7 and grey[1].label == "\u{2212}3" and grey[7].label == "+3" and grey[6].chosen and not grey[5].chosen and grey[6].fill == nil,
     "grey screens: the seven steps carry −3 … +3, the chosen one marked")
@@ -394,7 +435,11 @@ end
 for _i, icon in ipairs(Journal.ACTIVITY_ICONS) do
     if not exists(PLUGIN .. "/icons/journal/" .. icon .. ".svg") then missing[#missing + 1] = icon end
 end
-check(#missing == 0, "an icon for every cause and every activity icon (" .. table.concat(missing, " ") .. ")")
+for _i, kind in ipairs(Journal.WEATHER_KINDS) do
+    if not exists(PLUGIN .. "/icons/journal/" .. State.WEATHER_ICONS[kind] .. ".svg") then missing[#missing + 1] = kind end
+end
+if not exists(PLUGIN .. "/icons/journal/square-check.svg") then missing[#missing + 1] = "square-check" end
+check(#missing == 0, "an icon for every cause, activity icon, sky and goal (" .. table.concat(missing, " ") .. ")")
 
 print(("journal: %d passed, %d failed"):format(pass, fail))
 os.exit(fail == 0 and 0 or 1)

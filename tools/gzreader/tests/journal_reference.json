@@ -1,9 +1,11 @@
 {
- "full": "## Sunday, November 15, 2026\n\n> What made you smile?\n\nA long walk.\n\nThen tea.\n\n- [x] Read 20 pages\n- [ ] Stretch\n\n#mood/pleasant #mood/today #felt/grateful #felt/calm #impact/work #impact/family #did/reading #did/walk\n",
+ "full": "## Sunday, November 15, 2026\n\n> What made you smile?\n\nA long walk.\n\nThen tea.\n\n#mood/pleasant #mood/today #felt/grateful #felt/calm #impact/work #impact/family #did/reading #did/walk #goals/read-20-pages #weather/clear/37f\n",
  "moodOnly": "#mood/very-unpleasant #mood/now\n",
  "bodyOnly": "> What did you learn?\n\nLua patterns.\n",
- "promptNoBody": "#mood/neutral #mood/now #felt/indifferent #impact/weather #did/music\n",
- "prefixes": "#my-mood/x/slightly-pleasant #my-mood/x/today #proud #why/self-care #did-it/today/a-walk\n",
+ "promptNoBody": "#mood/neutral #mood/now #felt/indifferent #impact/night-shifts #impact/weather #did/music\n",
+ "prefixes": "#my-mood/x/slightly-pleasant #my-mood/x/today #proud #why/self-care #did-it/today/a-walk #met/goals/worked-out #sky/snow/-3c\n",
+ "noPrefixes": "Quiet.\n",
+ "goalsWeather": "#goals/read-20-pages #goals/stretch #weather/thunderstorm/51f\n",
  "empty": "\n",
  "near": {
   "very-unpleasant": [

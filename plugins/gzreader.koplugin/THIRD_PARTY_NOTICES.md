@@ -69,3 +69,12 @@ colour screens by `frontend/gzcoloremoji.lua`) are OpenMoji 18.0's fonts from
 `3e01de5`), © HfG Schwäbisch Gmünd, unchanged. Licensed under the Creative
 Commons Attribution-ShareAlike 4.0 International licence: see
 `fonts/OpenMoji-LICENSE.txt`.
+
+## Lucide (journal icons)
+
+The icons in `icons/journal/` are [Lucide](https://lucide.dev/)'s (the Memos
+fork's journal uses the same ones), redrawn with a black stroke at 24 × 24,
+© Lucide Contributors (and Cole Bemis for those from Feather). Licensed under
+the ISC licence: permission to use, copy, modify and distribute with or
+without fee, provided the copyright notice and permission notice appear in
+all copies. See https://lucide.dev/license.

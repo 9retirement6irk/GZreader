@@ -343,7 +343,7 @@ end
 
 function JournalScreen:pickImpacts()
     local items = {}
-    for _i, id in ipairs(Journal.impacts(self.settings)) do items[#items + 1] = { id = id, label = Journal.words(id) } end
+    for _i, id in ipairs(Journal.impacts(self.settings)) do items[#items + 1] = { id = id, label = Journal.impactLabel(self.settings, id) } end
     return self:pickMany(_("What's having the biggest impact?"), items,
         function(id) return Journal.has(self.state.impacts, id) end,
         function(id) Journal.toggle(self.state.impacts, id) end, "impact")
@@ -1243,7 +1243,7 @@ function JournalScreen:buildWindow(sw, sh, scrolls)
         label(_("What's behind it?"))
         local causes = {}
         for _i, id in ipairs(Journal.impacts(set)) do
-            causes[#causes + 1] = { id = "impact-" .. id, text = Journal.words(id), on = Journal.has(st.impacts, id), size = 14,
+            causes[#causes + 1] = { id = "impact-" .. id, text = Journal.impactLabel(set, id), on = Journal.has(st.impacts, id), size = 14,
                 callback = function() Journal.toggle(st.impacts, id); self:rebuild("impact-" .. id) end }
         end
         if #causes > 8 then

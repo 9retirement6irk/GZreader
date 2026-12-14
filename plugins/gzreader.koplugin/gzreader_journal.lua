@@ -2,9 +2,12 @@
 Journal entries, as the Memos fork's journaling mode writes them
 (github.com/9retirement6irk/memos, web/src/lib/journal).
 
-A journal entry is an ordinary note. How you felt and what you did are tags
-(#mood/pleasant #mood/today #felt/grateful #impact/work #did/reading), goals
-are a checklist, so any Memos shows and searches it whole. This module is the
+A journal entry is an ordinary note. How you felt, what you did, the goals you
+met and the weather are tags on its last line (#mood/pleasant #mood/today
+#felt/grateful #impact/work #did/reading #goals/worked-out #weather/clear/37f),
+so any Memos shows, searches and filters by them (the fork, 2026-12-04: goals
+and weather were a checklist and a line of text before; older entries keep
+those). This module is the
 words and the writing (no screen: gzreader_journalscreen.lua); it must write
 an entry exactly as the web editor does, so the fork's Insights read entries
 from a Kindle like its own.
@@ -132,13 +135,21 @@ function Journal.feelingsNear(valence)
     return ids
 end
 
+--- The built-in causes, as the settings' list holds them: { { id } }.
+function Journal.builtInImpacts()
+    local out = {}
+    for i, id in ipairs(Journal.IMPACTS) do out[i] = { id = id } end
+    return out
+end
+
 --- The settings a user starts with (the fork's defaultJournalSettings; only what a Kindle uses).
 function Journal.defaults()
     local acts = {}
     for i, id in ipairs(Journal.DEFAULT_ACTIVITIES) do acts[i] = { id = id, label = words(id), icon = Journal.DEFAULT_ICONS[id] } end
     return {
-        space = "", moodTagPrefix = "mood/", feelingTagPrefix = "felt/", impactTagPrefix = "impact/", hiddenImpacts = {},
+        space = "", moodTagPrefix = "mood/", feelingTagPrefix = "felt/", impactTagPrefix = "impact/", impacts = Journal.builtInImpacts(),
         activityTagPrefix = "did/", activities = acts, goals = {}, showPrompt = true, dateHeading = false,
+        goalTagPrefix = "goals/", weatherTagPrefix = "weather/",
         -- (place and weather: gzreader_journalplace.lua)
         addLocation = true, addWeather = true, defaultCity = "", temperatureUnit = "fahrenheit",
     }
@@ -157,7 +168,7 @@ end
 function Journal.settings(stored)
     local s = Journal.defaults()
     if type(stored) ~= "table" then return s end
-    for _i, k in ipairs({ "space", "moodTagPrefix", "feelingTagPrefix", "impactTagPrefix", "activityTagPrefix" }) do
+    for _i, k in ipairs({ "space", "moodTagPrefix", "feelingTagPrefix", "impactTagPrefix", "activityTagPrefix", "goalTagPrefix", "weatherTagPrefix" }) do
         if type(stored[k]) == "string" then s[k] = stored[k] end
     end
     for _i, k in ipairs({ "showPrompt", "dateHeading", "addLocation", "addWeather" }) do
@@ -166,7 +177,24 @@ function Journal.settings(stored)
     if type(stored.defaultCity) == "string" then s.defaultCity = stored.defaultCity:sub(1, 120) end
     if stored.temperatureUnit == "celsius" or stored.temperatureUnit == "fahrenheit" then s.temperatureUnit = stored.temperatureUnit end
     if not s.space:match("^spaces/[A-Za-z0-9_-]+$") then s.space = "" end
-    if type(stored.hiddenImpacts) == "table" then s.hiddenImpacts = strings(stored.hiddenImpacts) end
+    -- the causes: the user's list (built-in ones and their own, the fork since 2026-12-04), or
+    -- from before it could be edited, the built-in ones less those left out
+    if type(stored.impacts) == "table" then
+        local list, seen = {}, {}
+        for _i, it in ipairs(stored.impacts) do
+            if type(it) == "table" and type(it.id) == "string" and it.id ~= "" and not it.id:find("/", 1, true) and not seen[it.id] then
+                seen[it.id] = true
+                list[#list + 1] = { id = it.id, label = (type(it.label) == "string" and it.label ~= "") and it.label or nil }
+            end
+        end
+        s.impacts = list
+    elseif type(stored.hiddenImpacts) == "table" then
+        local hidden = {}
+        for _i, id in ipairs(strings(stored.hiddenImpacts)) do hidden[id] = true end
+        local list = {}
+        for _i, id in ipairs(Journal.IMPACTS) do if not hidden[id] then list[#list + 1] = { id = id } end end
+        s.impacts = list
+    end
     if type(stored.goals) == "table" then s.goals = strings(stored.goals) end
     if type(stored.activities) == "table" then
         local acts = {}
@@ -181,13 +209,36 @@ function Journal.settings(stored)
     return s
 end
 
---- The causes offered (the user's hidden ones left out).
+--- The causes offered, in the user's order: their ids.
 function Journal.impacts(settings)
-    local hidden = {}
-    for _i, id in ipairs(settings and settings.hiddenImpacts or {}) do hidden[id] = true end
     local out = {}
-    for _i, id in ipairs(Journal.IMPACTS) do if not hidden[id] then out[#out + 1] = id end end
+    for _i, it in ipairs(settings and settings.impacts or Journal.builtInImpacts()) do out[#out + 1] = it.id end
     return out
+end
+
+function Journal.isBuiltInImpact(id)
+    for _i, v in ipairs(Journal.IMPACTS) do if v == id then return true end end
+    return false
+end
+
+--- A cause's name: the user's own for it, else a built-in one's words, else its id (the fork's impactLabel).
+function Journal.impactLabel(settings, id)
+    for _i, it in ipairs(settings and settings.impacts or {}) do
+        if it.id == id and it.label then return it.label end
+    end
+    return Journal.isBuiltInImpact(id) and words(id) or tostring(id)
+end
+
+--- The skies the weather can be (the fork's WEATHER_KINDS).
+Journal.WEATHER_KINDS = { "clear", "mostly-clear", "partly-cloudy", "cloudy", "fog", "drizzle", "rain", "snow", "thunderstorm" }
+
+--- The weather's tag, like "#weather/partly-cloudy/51f"; nil without a prefix (the fork's weatherTag).
+function Journal.weatherTag(w, prefix)
+    local p = Journal.normalizePrefix(prefix or "")
+    if p == "" or type(w) ~= "table" or not tonumber(w.temperature) or not indexOf(Journal.WEATHER_KINDS, w.kind) then return nil end
+    local t = tonumber(w.temperature)
+    t = math.floor(t + 0.5) -- (as JavaScript's Math.round: halves go up, -3.5 → -3)
+    return "#" .. p .. w.kind .. "/" .. t .. (w.unit == "celsius" and "c" or "f")
 end
 
 --- The tags that record a state of mind, in the order they're written. Nothing without a step.
@@ -218,8 +269,11 @@ function Journal.mindTags(mind, kind, prefixes)
     for _i, id in ipairs(mind.feelings or {}) do
         if Journal.FEELINGS[id] then out[#out + 1] = "#" .. Journal.normalizePrefix(prefixes.feelingTagPrefix) .. id end
     end
+    -- (a cause of the user's own too: any one-segment id, as the fork writes it)
     for _i, id in ipairs(mind.impacts or {}) do
-        if indexOf(Journal.IMPACTS, id) then out[#out + 1] = "#" .. Journal.normalizePrefix(prefixes.impactTagPrefix) .. id end
+        if type(id) == "string" and id ~= "" and not id:find("/", 1, true) then
+            out[#out + 1] = "#" .. Journal.normalizePrefix(prefixes.impactTagPrefix) .. id
+        end
     end
     return out
 end
@@ -227,8 +281,9 @@ end
 local function trim(s) return (tostring(s or ""):gsub("^%s+", ""):gsub("%s+$", "")) end
 
 --- The entry as Markdown (the fork's composeEntry).
---- parts: heading, prompt, body, goals = { { label, done } }, weather, mind,
---- mindKind, activities = { ids }, and the settings' tag prefixes; drawn:
+--- parts: heading, prompt, body, goals = { { label, done } }, weather ({ temperature,
+--- unit, kind }), mind, mindKind, activities = { ids }, and the settings' tag
+--- prefixes (goals met and the weather are tags too, after the rest); drawn:
 --- the prompt was answered with a drawing (no words): kept, as the web keeps
 --- it when there are words (the owner, 2026-11-19: an entry drawn on the
 --- Kindle lost its prompt).
@@ -238,16 +293,20 @@ function Journal.compose(parts)
     if parts.heading and parts.heading ~= "" then blocks[#blocks + 1] = "## " .. parts.heading end
     if parts.prompt and parts.prompt ~= "" and (body ~= "" or parts.drawn) then blocks[#blocks + 1] = "> " .. parts.prompt end
     if body ~= "" then blocks[#blocks + 1] = body end
-    if parts.goals and #parts.goals > 0 then
-        local lines = {}
-        for i, g in ipairs(parts.goals) do lines[i] = "- [" .. (g.done and "x" or " ") .. "] " .. g.label end
-        blocks[#blocks + 1] = table.concat(lines, "\n")
-    end
-    if parts.weather and parts.weather ~= "" then blocks[#blocks + 1] = parts.weather end
     local tags = parts.mind and Journal.mindTags(parts.mind, parts.mindKind, parts) or {}
     for _i, id in ipairs(parts.activities or {}) do
         tags[#tags + 1] = "#" .. Journal.normalizePrefix(parts.activityTagPrefix) .. id
     end
+    local goal = Journal.normalizePrefix(parts.goalTagPrefix or "")
+    if goal ~= "" then
+        local seen = {}
+        for _i, g in ipairs(parts.goals or {}) do
+            local id = g.done and Journal.tagSegment(g.label) or ""
+            if id ~= "" and not seen[id] then seen[id] = true; tags[#tags + 1] = "#" .. goal .. id end
+        end
+    end
+    local sky = parts.weather and Journal.weatherTag(parts.weather, parts.weatherTagPrefix)
+    if sky then tags[#tags + 1] = sky end
     if #tags > 0 then blocks[#blocks + 1] = table.concat(tags, " ") end
     return table.concat(blocks, "\n\n") .. "\n"
 end
@@ -282,12 +341,13 @@ function Journal.entry(state, settings, time, opts)
         body = state.body or "",
         drawn = opts and opts.drawn or nil,
         goals = goals,
-        weather = settings.addWeather ~= false and state.weather and require("gzreader_journalplace").weatherLine(state.weather) or nil,
+        weather = settings.addWeather ~= false and state.weather or nil,
         mind = { valence = state.valence, kind = state.kind, feelings = state.feelings or {}, impacts = state.impacts or {} },
         mindKind = "today",
         activities = state.activities or {},
         moodTagPrefix = settings.moodTagPrefix, feelingTagPrefix = settings.feelingTagPrefix,
         impactTagPrefix = settings.impactTagPrefix, activityTagPrefix = settings.activityTagPrefix,
+        goalTagPrefix = settings.goalTagPrefix, weatherTagPrefix = settings.weatherTagPrefix,
     }
 end
 
