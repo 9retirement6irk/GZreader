@@ -66,7 +66,7 @@ Add a client at your provider (Authentik, Pocket ID, Authelia, Keycloak…) with
 
 Already have an account with a password? Sign in with the password, then on the **Devices** page press **Link …** to use single sign-on for the same account.
 
-A first sign-in with single sign-on takes your name from the provider. Change it on the hub (People → your page → rename) and the hub keeps yours: later sign-ins don't put the provider's name back. Your email still follows the provider.
+A first sign-in with single sign-on takes your name from the provider. When a manager renames you on the hub (Users → the person's page → Account → Rename), the hub keeps that name: later sign-ins don't put the provider's name back. Your email still follows the provider.
 
 If sign-in fails, the page gives the provider's reason. Usually the client secret is wrong, or the redirect address isn't exactly `<HUB_BASE_URL>/oidc/callback`.
 
