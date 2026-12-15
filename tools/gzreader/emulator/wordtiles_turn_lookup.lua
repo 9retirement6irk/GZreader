@@ -16,7 +16,7 @@ add({ fn = function(E)
     end
     local p = plugin()
     require("gzreader_gameboard").applySetup(p, { gz_paper = true, gz_games = true })
-    local _m, g = WT().state(p)
+    local g = select(2, WT().state(p))
     local cells = {}
     for i = 1, 225 do cells[i] = g.board:sub(i, i) end
     local function put(word, r, c, down) for k = 1, #word do cells[down and WT().at(r + k - 1, c) or WT().at(r, c + k - 1)] = word:sub(k, k) end end
