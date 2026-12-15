@@ -12,7 +12,7 @@ Your notes show as sticky notes, pinned ones first. On a colour screen they're a
 - **Note**, **Draw** and **Journal** at the top make a new one.
 - **Sort**, **Filter** (by tag, date, pinned, drawings), **Layout** and **Search** are beside them. Your tags show as a row under them.
 - **Layouts**: sticky notes, a list, or side by side, compact or whole. The quick panel's **View** and **Sort** open Layout and Sort notes by too.
-- **Scrolling**: drag or flick up and down. Like a daily paper story, the notes move in a few big steps rather than many small ones, a flick moves a screenful, and the screen flashes once where they stop to clear any ghosting. An opened note scrolls the same way.
+- **Scrolling** (Layout → **Scroll up and down**, compact notes): swipe or drag up and down and the notes move by as many rows as your finger went, whole rows at a time as in the Library, shown once where your finger lifts (no rows cut off, no page number). A scroll bar down the right edge shows where you are, with the dates the notes run through beside it (months, and a year where it changes; by date created or date edited, whichever the notes are sorted by): tap it, or run a finger along it, to go there. A swipe sideways moves a screenful. An opened note still follows your finger as you drag.
 - **Offline**: your notes are kept on the device. Changes go to Memos when Wi‑Fi comes on.
 
 On keyboard Kindles each note has a letter; Menu has the options on a Kindle 4.

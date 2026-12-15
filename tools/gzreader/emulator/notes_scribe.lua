@@ -90,16 +90,18 @@ add({ fn = function(E)
     local W, H = require("device").screen:getWidth(), require("device").screen:getHeight()
     local sc = b._gz_scroll
     check(sc ~= nil and b._gz_y == 0 and #b.page_info == 0 and b.page_num == 1, "Layout → Scroll up and down: one long page, no page number or arrows under it")
-    local rows = b.item_group[1][1]
-    check(#rows == sc.rows + 1 and sc.cell_h * (sc.rows + 1) > sc.view_h, "…a part of the next row of notes shows at the bottom (" .. #rows .. " rows drawn, " .. sc.rows .. " fit)")
+    local rows = sc.port[1]
+    check(#rows == sc.rows and sc.cell_h * sc.rows <= sc.view_h and sc.shift == 0, "…whole rows of notes, none cut off (" .. #rows .. " rows drawn, " .. sc.rows .. " fit)")
+    check(sc.bar ~= nil and #(sc.bar.marks or {}) >= 1, "…with a scroll bar beside them that has the notes' dates (" .. #(sc.bar and sc.bar.marks or {}) .. " marks)")
     E.finger({ { W * 0.5, H * 0.75 }, { W * 0.5, H * 0.75 - 130 }, { W * 0.5, H * 0.75 - 260 } }, 0.15)
 end, after = 4 })
 shot("02b-home-scrolled")
 add({ fn = function(E)
     local b = N().board
-    check(b._gz_y > 200 and b._gz_y < 330 and b._gz_scroll.shift == b._gz_y, "a swipe up of 260 px: the notes moved up as far (" .. b._gz_y .. " px), the first row cut off at the top")
+    local sc = b._gz_scroll
+    check(b._gz_y >= sc.cell_h and b._gz_y % sc.cell_h == 0 and sc.shift == 0, "a swipe up of 260 px: the notes moved up by whole rows (" .. b._gz_y .. " px, rows of " .. sc.cell_h .. ")")
     -- a note still opens by a tap where it's drawn
-    local item = b.item_group[1][1][2][1]
+    local item = sc.port[1][2][1]
     E.tap({ item.dimen.x + math.floor(item.dimen.w / 2), item.dimen.y + math.floor(item.dimen.h / 2) })
 end, after = 5 })
 add({ fn = function(E)
@@ -124,7 +126,7 @@ add({ fn = function(E)
         "scrolling: a swipe down from the top of the screen opens the quick panel (" .. tostring(t.name) .. ")")
     if t ~= N().board then UIM():close(t) end
 end, after = 3 })
--- the tab bar under the notes: its first tab (Home), under the row cut off at the bottom
+-- the tab bar under the notes: its first tab (Home)
 add({ fn = function(E)
     local W, H = require("device").screen:getWidth(), require("device").screen:getHeight()
     local b = N().board
@@ -136,7 +138,7 @@ add({ fn = function(E)
     local v = top()
     local fm = require("apps/filemanager/filemanager").instance
     check(E.under_port and v ~= N().board and v.memo == nil and N().onTop() == false and fm ~= nil,
-        "scrolling: a tap on the tab bar under the notes goes to its tab (Home), not to the note cut off there")
+        "scrolling: a tap on the tab bar under the notes goes to its tab (Home), not to a note")
     N().show(plugin())
 end, after = 4 })
 add({ fn = function(E) N().setScrolling(plugin(), false) end, after = 4 })
