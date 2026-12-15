@@ -8122,6 +8122,24 @@ do
     end
 end
 
+print("A book's page redraws the whole screen (gzreader_bookpage.lua)")
+;(function()
+    local src = io.open(PLUGIN .. "/gzreader_bookpage.lua"):read("*a")
+    -- KOReader's FrameContainer paints its width and height but its dimen is its content's size:
+    -- a refresh of frame.dimen stopped under the page's last row (the Scribe Colorsoft, 2026-12-15)
+    check(not src:find("frame.dimen", 1, true), "no refresh of the page's frame alone (a FrameContainer's dimen is only its content)")
+    check(src:find('UIManager:setDirty(self, function() return "ui", self.dimen end)', 1, true)
+        and src:find('UIManager:setDirty(nil, function() return "ui", self.dimen end)', 1, true)
+        and src:find('self.dimen = Geom:new{ x = 0, y = 0, w = Screen:getWidth(), h = Screen:getHeight() }', 1, true),
+        "drawn again and closed over the whole screen (the page's own dimen)")
+    check(src:find('UIManager:show(page, "ui")', 1, true), "shown with a refresh of its own, not left to the next one")
+    local fc = io.open(arg[5] .. "/frontend/ui/widget/container/framecontainer.lua")
+    local fsrc = fc and fc:read("*a") or ""
+    if fc then fc:close() end
+    check(fsrc:find("w = my_size.w, h = my_size.h", 1, true) and fsrc:find("local container_height = self.height or my_size.h", 1, true),
+        "(why: KOReader's FrameContainer keeps its content's size as its dimen while painting its own height)")
+end)()
+
 print("A book's page: the cover the list shows")
 do
     if type(package.loaded["gzreader_bookpage"]) ~= "table" then package.loaded["gzreader_bookpage"] = nil end
@@ -31121,24 +31139,6 @@ print("Downloads of their own: the games' word lists, colour emoji (gzreader_ass
     Update.request = keep_req
     package.preload["ffi/archiver"], package.loaded["ffi/archiver"] = keep_pre, keep_loaded
     Assets.BASE = nil
-end)()
-
-print("A book's page redraws the whole screen (gzreader_bookpage.lua)")
-;(function()
-    local src = io.open(PLUGIN .. "/gzreader_bookpage.lua"):read("*a")
-    -- KOReader's FrameContainer paints its width and height but its dimen is its content's size:
-    -- a refresh of frame.dimen stopped under the page's last row (the Scribe Colorsoft, 2026-12-15)
-    check(not src:find("frame.dimen", 1, true), "no refresh of the page's frame alone (a FrameContainer's dimen is only its content)")
-    check(src:find('UIManager:setDirty(self, function() return "ui", self.dimen end)', 1, true)
-        and src:find('UIManager:setDirty(nil, function() return "ui", self.dimen end)', 1, true)
-        and src:find('self.dimen = Geom:new{ x = 0, y = 0, w = Screen:getWidth(), h = Screen:getHeight() }', 1, true),
-        "drawn again and closed over the whole screen (the page's own dimen)")
-    check(src:find('UIManager:show(page, "ui")', 1, true), "shown with a refresh of its own, not left to the next one")
-    local fc = io.open(arg[5] .. "/frontend/ui/widget/container/framecontainer.lua")
-    local fsrc = fc and fc:read("*a") or ""
-    if fc then fc:close() end
-    check(fsrc:find("w = my_size.w, h = my_size.h", 1, true) and fsrc:find("local container_height = self.height or my_size.h", 1, true),
-        "(why: KOReader's FrameContainer keeps its content's size as its dimen while painting its own height)")
 end)()
 
 print(string.format("\n%d passed, %d failed", pass, fail))
