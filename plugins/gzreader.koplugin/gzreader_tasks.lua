@@ -86,6 +86,8 @@ local ticking
 local function tick()
     ticking = nil
     UIManager:broadcastEvent(Event:new("GzDownloadsChanged"))
+    -- (the bar across the top of a touch screen: gzreader_downloadbanner.lua)
+    pcall(function() require("gzreader_downloadbanner").update() end)
     if Tasks.count() > 0 then
         ticking = tick
         UIManager:scheduleIn(Tasks.REFRESH, tick)

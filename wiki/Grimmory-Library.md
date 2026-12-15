@@ -28,6 +28,15 @@ Pick a book and its page fills the screen: the cover beside its title, author, t
 
 At the foot of the page are the books that go with it, as on BookOrbit's book page: **More in series**, **By author** and **Similar**, each shown only when the server has some (Similar is what the server recommends; a Kindle syncing through a computer has the first two). Tap a name to see its row of covers, **›** for more of them, and a cover to go to that book: its own page, or the book itself when it's already on the device (marked ✓). With the 5-way, go down past the Download buttons to reach them.
 
+**While it downloads, on a touch screen,** a thin bar across the top of the screen says what's coming and how far it is, with how many more wait: "Dune · 41% of 8.1 MB · 2 more waiting". You can go on reading or browsing under it.
+
+- **Stop** on the bar stops that download. A tap anywhere else on the bar gives **Stop this download**, **Hide the bar** (the downloads go on; it stays away until they're all done), **All downloads** and, with books waiting, **Empty the book queue**.
+- When a book is here the bar says **Downloaded** for a few seconds, with **Open**. It isn't opened by itself.
+- Audiobooks, music and an audiobook being prepared show on the same bar. One that can't be stopped from the bar has **Hide** instead of Stop.
+- A page under the bar is drawn a little lower while it's up; a book being read stays where it is.
+
+On a Kindle with keys a download shows its progress window as before; any key gives its options.
+
 If a download is cut off (the battery ran out, the device restarted), GZreader asks at the next start whether to **Continue** it.
 
 Downloaded books are in `GZreader/books` and show in the **Downloads** tab. If a book is replaced on Grimmory with a new copy, GZreader offers to download the new one when you open it.

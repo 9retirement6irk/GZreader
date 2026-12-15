@@ -317,7 +317,8 @@ function Audiobook.prepare(dir, tracks, title, on_done)
     end
     Audiobook.active_prepare = state
     pcall(function() require("gzreader_tasks").changed() end)
-    state.open_dialog()
+    -- (a touch screen: the bar across the top says how far it is, gzreader_downloadbanner.lua; the window is on the Downloads screen)
+    if not select(2, pcall(function() return require("gzreader_downloadbanner").on() end)) then state.open_dialog() end
     Log.info("audiobook: preparing", #todo, "file(s) for the Kindle,", total, "bytes")
     -- (durations on a clock that only goes forward: a clock set by the first
     -- HTTPS answer, gzreader_clock.lua, made it "no progress for 5 minutes")
@@ -458,7 +459,8 @@ function Audiobook.download(plugin, summary, on_done, attempt, info)
     end
     Audiobook.active_download = state
     pcall(function() require("gzreader_tasks").changed() end)
-    state.open_dialog()
+    -- (a touch screen: the bar across the top says how far it is, gzreader_downloadbanner.lua; the window is on the Downloads screen)
+    if not select(2, pcall(function() return require("gzreader_downloadbanner").on() end)) then state.open_dialog() end
     local function poll()
         local have = 0
         for _i, t in ipairs(book.tracks) do

@@ -16,6 +16,11 @@ drawing screen moved: it reads the pen itself, by where things are on the screen
 
 When the print is done the banner says so for a few seconds and goes; when
 it didn't print, it stays until it's tapped.
+
+Downloads use the same strip (gzreader_downloadbanner.lua): `button` names
+its key ("Stop", "Hide", "Open"), `on_tap` is a tap anywhere else on it,
+`cancel_text` what it says once its key is tapped, and a finished banner's
+key runs `on_button` (Open) before it goes.
 ]]
 
 local Blitbuffer = require("ffi/blitbuffer")
@@ -30,7 +35,8 @@ local _ = require("gettext")
 local function S(n) return Device.screen:scaleBySize(n) end
 
 -- (`modal`: a page opened while it prints goes under the banner, not over it)
-local Banner = InputContainer:extend{ name = "print banner", text = "", frac = nil, on_cancel = nil, done = false, modal = true }
+local Banner = InputContainer:extend{ name = "print banner", text = "", frac = nil, on_cancel = nil, done = false, modal = true,
+    button = nil, on_tap = nil, on_button = nil, cancel_text = nil }
 
 Banner.HEIGHT = 38 -- (thin: what's under it is drawn this much lower, and loses as much at its foot)
 Banner.KEPT = { tap = true, hold = true, double_tap = true, hold_release = true } -- (a swipe from the top still opens the quick panel)
@@ -140,30 +146,38 @@ end
 
 function Banner:tapped(ges)
     if ges.ges ~= "tap" then return true end
-    if self.done then UIManager:close(self); return true end
     local x, y, w, h = self:cancelBox()
-    if ges.pos.x >= x - S(10) and ges.pos.x < x + w + S(10) and ges.pos.y >= y - S(8) and ges.pos.y < y + h + S(8) and self.on_cancel and not self.cancelling then
+    local on_key = ges.pos.x >= x - S(10) and ges.pos.x < x + w + S(10) and ges.pos.y >= y - S(8) and ges.pos.y < y + h + S(8)
+    if self.done then
+        local run = on_key and self.on_button or nil
+        UIManager:close(self)
+        if run then run() end
+        return true
+    end
+    if on_key and self.on_cancel and not self.cancelling then
         self.cancelling = true
         self.on_cancel()
-        self:set(_("Cancelling…"), self.frac)
+        if not self.closed then self:set(self.cancel_text or _("Cancelling…"), self.frac) end
+    elseif not on_key and self.on_tap then
+        self.on_tap()
     end
     return true
 end
 
 --- What the banner says now (and how far: 0 to 1, or nil).
 function Banner:set(text, frac)
-    if text == self.text and frac == self.frac then return end
+    if self.closed or (text == self.text and frac == self.frac) then return end
     self.text, self.frac = text, frac
     UIManager:setDirty(self, "ui", self.dimen)
 end
 
 --- The print ended: `text` says how; `ok`: gone by itself in a few seconds, else when tapped.
-function Banner:finish(text, ok)
+function Banner:finish(text, ok, after)
     self.done, self.ok = true, ok
     self.text, self.frac = text, nil
     UIManager:setDirty(self, "ui", self.dimen)
     if ok then
-        UIManager:scheduleIn(Banner.GONE_AFTER, function()
+        UIManager:scheduleIn(after or Banner.GONE_AFTER, function()
             if not self.closed then UIManager:close(self) end
         end)
     end
@@ -183,7 +197,7 @@ function Banner:paintTo(bb, x, y)
     local col = self.done and not self.ok and Tint.named("warn") or nil
     Tint.box(bb, x, y, d.w, d.h, col, black)
     local bx, by, bw, bh = self:cancelBox()
-    local label = TextWidget:new{ text = self.done and _("OK") or _("Cancel"), face = Font:getFace("smallinfofontbold", 12), fgcolor = white }
+    local label = TextWidget:new{ text = self.button or (self.done and _("OK") or _("Cancel")), face = Font:getFace("smallinfofontbold", 12), fgcolor = white }
     local words = TextWidget:new{ text = tostring(self.text or ""), face = Font:getFace("smallinfofontbold", 13), fgcolor = white,
         max_width = d.w - bw - S(10) - S(14) - S(14) }
     -- (how far it is: a line along the banner's foot, the whole width)
