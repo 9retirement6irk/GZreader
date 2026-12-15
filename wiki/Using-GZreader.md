@@ -2,7 +2,7 @@ How to get around GZreader. The quick panel is the same on every device. After t
 
 ## The quick panel
 
-Press **Menu**, or on a touch screen tap the top or swipe down from the top. The panel has these groups of tiles:
+Press **Menu**, or on a touch screen tap the top or swipe down from the top. It opens from everywhere: Home, the tabs, a book, and every full-screen page (a game, a player, a recipe, a preview: swipe down from the top edge, or press Menu). On the drawing screen, pull down from its top with a finger. The panel has these groups of tiles:
 
 - **Controls**: Home, Wi‑Fi, Bluetooth, night mode, rotate, auto light, sleep, updates, settings, and exit.
 - **Home**: the highlighted book, Continue, Send books, search, history, view and sort.

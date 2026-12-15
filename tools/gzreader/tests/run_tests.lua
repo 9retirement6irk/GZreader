@@ -6408,6 +6408,64 @@ do
     end
     local Panel = require("gzreader_panel")
     for _i, m in ipairs(widget_mods) do package.loaded[m] = kept[m] end
+    ;(function() -- the quick panel from every full-screen page (gzreader_panelgate.lua)
+        local Gate = require("gzreader_panelgate")
+        check(Gate.fromTop({ ges = "swipe", direction = "south", pos = { x = 300, y = 40 } }, 800)
+            and not Gate.fromTop({ ges = "swipe", direction = "south", pos = { x = 300, y = 200 } }, 800)
+            and not Gate.fromTop({ ges = "swipe", direction = "north", pos = { x = 300, y = 40 } }, 800)
+            and not Gate.fromTop({ ges = "tap", direction = "south", pos = { x = 300, y = 40 } }, 800) and not Gate.fromTop(nil, 800),
+            "panel gate: a swipe down that starts in the top of the screen, nothing else")
+        check(Gate.menuKey({ key = "Menu", modifiers = {} }) and not Gate.menuKey({ key = "Menu", modifiers = { Alt = true } })
+            and not Gate.menuKey({ key = "Home", modifiers = {} }), "panel gate: Menu alone")
+        check(Gate.ours("@plugins/gzreader.koplugin/gzreader_mahjongscreen.lua") == true and Gate.ours("@plugins/zenos.koplugin/modules/x.lua") == false
+            and Gate.ours("@plugins/gzreader.koplugin/gzreader_eink.lua") == nil and Gate.ours("@plugins/gzreader.koplugin/gzreader_panelgate.lua") == nil
+            and Gate.ours("=[C]") == nil and Gate.ours("@frontend/ui/uimanager.lua") == nil,
+            "panel gate: GZreader's own files, not the ones that only pass UIManager.show on")
+        local page = { covers_fullscreen = true, name = "a game" }
+        check(Gate.wants(page, true) and not Gate.wants(page, false) and not Gate.wants({ covers_fullscreen = true, gz_no_panel = true }, true)
+            and not Gate.wants({ name = "a window" }, true) and Gate.wants({ gz_panel = true }, false)
+            and not Gate.wants({ covers_fullscreen = true, name = "ReaderUI" }, true) and not Gate.wants({ covers_fullscreen = true, name = "gzreader quick panel" }, true)
+            and not Gate.wants({ covers_fullscreen = true, item_table = {}, onMenuSelect = function() end }, true),
+            "panel gate: every full-screen page GZreader shows; not a window, a list, the reader, the panel itself or a page that opts out")
+        local shown, real_show = {}, Panel.show
+        Panel.show = function(p) shown[#shown + 1] = p; return true end
+        local seen = {}
+        local w = { covers_fullscreen = true, name = "a game", plugin = plugin,
+            handleEvent = function(_self, ev) seen[#seen + 1] = ev.handler; return ev.eats end }
+        Gate.guard(w)
+        local first = w.handleEvent
+        Gate.guard(w)
+        local kept_h = require("device").screen.getHeight
+        require("device").screen.getHeight = function() return 800 end
+        local pulled = w:handleEvent({ handler = "onGesture", args = { { ges = "swipe", direction = "south", pos = { x = 10, y = 20 } } }, eats = true })
+        check(w.handleEvent == first and pulled == true and #shown == 1 and shown[1] == plugin and #seen == 0,
+            "panel gate: a pull down from the top opens the quick panel before the page sees the swipe (a game that takes every swipe can't keep it)")
+        local mid = w:handleEvent({ handler = "onGesture", args = { { ges = "swipe", direction = "south", pos = { x = 10, y = 400 } } }, eats = true })
+        check(mid == true and #shown == 1 and #seen == 1, "…a swipe anywhere else is the page's")
+        local menu_own = w:handleEvent({ handler = "onKeyPress", args = { { key = "Menu", modifiers = {} } }, eats = true })
+        local menu_free = w:handleEvent({ handler = "onKeyPress", args = { { key = "Menu", modifiers = {} } } })
+        local other = w:handleEvent({ handler = "onKeyPress", args = { { key = "Q", modifiers = {} } } })
+        check(menu_own == true and menu_free == true and not other and #shown == 2 and #seen == 4,
+            "panel gate: Menu opens the quick panel when the page did nothing with the key; a page's own Menu stays its own")
+        Gate.off = true
+        w:handleEvent({ handler = "onGesture", args = { { ges = "swipe", direction = "south", pos = { x = 10, y = 20 } } } })
+        Gate.off = nil
+        check(#shown == 2, "panel gate: off for the emulator's survey")
+        require("device").screen.getHeight = kept_h
+        Panel.show = real_show
+        -- installed at start; a page that opts out says why, and only the drawing screen does
+        local msrc = io.open(PLUGIN .. "/main.lua"):read("*a")
+        check(msrc:find('require("gzreader_panelgate").install()', 1, true) ~= nil, "panel gate: installed when GZreader starts")
+        local out_of = {}
+        local pf = io.popen("grep -l 'gz_no_panel = true' '" .. PLUGIN .. "'/gzreader_*.lua 2>/dev/null")
+        for line in pf:lines() do
+            local name = line:match("([^/]+)$")
+            if name ~= "gzreader_panelgate.lua" then out_of[#out_of + 1] = name end
+        end
+        pf:close()
+        check(#out_of == 1 and out_of[1] == "gzreader_drawscreen.lua",
+            "panel gate: only the drawing screen keeps its own way to the quick panel (a new page that opts out is a decision: add it here with its reason) (" .. table.concat(out_of, " ") .. ")")
+    end)()
     local panel_shown, panel_show = 0, Panel.show
     Panel.show = function() panel_shown = panel_shown + 1; return true end
     hui.menu:onShowMenu() -- what ZenOS's Home page calls for the Menu key
