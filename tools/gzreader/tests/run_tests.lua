@@ -31003,7 +31003,7 @@ print("Voice notes (gzreader_voicenote.lua, gzreader_recorder.lua): recorded wit
             local fake = { STEP = 10, current = { seconds = 100 }, position = function() return 20 end, paused = function() return false end,
                 seek = function(t) calls[#calls + 1] = "seek " .. t end, step = function(by) calls[#calls + 1] = "step " .. by end,
                 toggle = function() calls[#calls + 1] = "toggle" end, stop = function() calls[#calls + 1] = "stop" end }
-            local w = { L = L, play = fake, update = function() end }
+            local w = { L = L, play = fake, sliding = false, update = function() end }
             local function at(r) return { x = r.x + math.floor(r.w / 2), y = r.y + math.floor(r.h / 2) } end
             Player.onPlayerTap(setmetatable(w, { __index = Player }), nil, { pos = { x = L.bar.x + L.bar.w / 2, y = L.touch.y + 3 } })
             w:onPlayerTap(nil, { pos = at(L.keys.back) }); w:onPlayerTap(nil, { pos = at(L.keys.on) }); w:onPlayerTap(nil, { pos = at(L.keys.toggle) })
@@ -31014,7 +31014,7 @@ print("Voice notes (gzreader_voicenote.lua, gzreader_recorder.lua): recorded wit
             w:onPlayerPan(nil, { pos = { x = L.bar.x + 40, y = L.keys.back.y + 5 }, relative = { x = 30, y = 0 } })
             w:onPlayerPanRelease(nil, { pos = { x = L.bar.x + 40, y = L.keys.back.y + 5 } })
             w:onPlayerBack(); w:onPlayerOn(); w:onPlayerToggle(); w:onPlayerClose(); w:onPlayerTap(nil, { pos = at(L.keys.close) })
-            check(table.concat(calls, ", ") == "seek 50, step -10, step 10, toggle, seek 75, step -10, step 10, toggle, stop, stop" and dragging == 1 and w.sliding == nil,
+            check(table.concat(calls, ", ") == "seek 50, step -10, step 10, toggle, seek 75, step -10, step 10, toggle, stop, stop" and dragging == 1 and w.sliding == false,
                 "voice, the player: a tap on the bar moves there; a finger dragged along it moves on letting go (a drag elsewhere doesn't); the keys, and a keyboard's Left, Right, Press and Back, do the same as the window's own: " .. table.concat(calls, ", "))
         end
         -- MP3 and M4A go through the Kindle's music player
