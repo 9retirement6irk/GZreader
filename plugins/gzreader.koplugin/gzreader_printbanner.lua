@@ -11,7 +11,8 @@ tab, a note), so those go on working. A page turned under it paints it again.
 What's under the banner is drawn lower by the banner's height while it's up, so
 a toolbar at the top of a page stays in reach (the foot of the page is off
 the screen meanwhile). A book being read stays where it is: its lines would
-otherwise be cut at the bottom, and nothing at its top is tapped.
+otherwise be cut at the bottom, and nothing at its top is tapped. Nor is the
+drawing screen moved: it reads the pen itself, by where things are on the screen.
 
 When the print is done the banner says so for a few seconds and goes; when
 it didn't print, it stays until it's tapped.
@@ -64,7 +65,9 @@ function Banner.toShift(stack, banner)
     local out = {}
     for i = 1, (at or 1) - 1 do
         local w = stack[i].widget
-        if type(w) == "table" and not w.toast and w.name ~= "ReaderUI" and not stack[i].gz_print_shift then out[#out + 1] = stack[i] end
+        -- (not the drawing screen either, `gz_no_panel`: it reads the pen and fingers itself, by where things are
+        -- on the screen; drawn lower, its toolbar was missed and fingers landed on the page as a pinch)
+        if type(w) == "table" and not w.toast and w.name ~= "ReaderUI" and not w.gz_no_panel and not stack[i].gz_print_shift then out[#out + 1] = stack[i] end
     end
     return out
 end

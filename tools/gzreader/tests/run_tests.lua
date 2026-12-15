@@ -31047,7 +31047,8 @@ print("Printing (gzreader_print.lua, gzreader_ipp.lua): a book's pages and notes
     check(#lower == 2 and lower[1] == wins[1] and lower[2] == wins[3], "print banner: the pages under it are drawn lower (not a passing message, not what's opened over it)")
     lower[1].gz_print_shift, lower[1].y = 60, 60
     check(#Banner.toShift(wins, the_banner) == 1 and #Banner.toShift({ { widget = { name = "ReaderUI" }, x = 0, y = 0 }, { widget = the_banner } }, the_banner) == 0
-        and #Banner.toShift(wins, {}) == 0, "… once each; a book being read stays where it is; nothing without the banner")
+        and #Banner.toShift({ { widget = { name = "drawing", gz_no_panel = true }, x = 0, y = 0 }, { widget = the_banner } }, the_banner) == 0
+        and #Banner.toShift(wins, {}) == 0, "… once each; a book being read and the drawing screen stay where they are; nothing without the banner")
     check(Banner.unshift(wins) == 1 and wins[1].y == 0 and wins[1].gz_print_shift == nil and Banner.unshift(wins) == 0, "… and back where they were when the banner goes")
     check(bnsrc:find("function Banner:onShow()", 1, true) ~= nil and bnsrc:find("if Banner.unshift(UIManager._window_stack) > 0 then", 1, true) ~= nil,
         "… done as the banner is shown, undone as it closes")
