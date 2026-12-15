@@ -25650,6 +25650,13 @@ print("The device hub: joining with a code, checking in, the name and the update
         Hub.apply(plugin, { device = {}, games = { unread = 0, your_turn = 2, invites = "x" } }, {})
         check(hs.games and hs.games.your_turn == 2 and hs.games.invites == 0 and require("gzreader_gamefriends").counts(plugin).waiting == 2,
             "a check-in's games (your turn, invites) are kept for the board's Friends card, as numbers")
+        do -- Friends and Your games are drawn in type that can be read (they were at 8 to 11: tiny on a Scribe)
+            local fsrc = io.open(PLUGIN .. "/gzreader_gamefriendsscreen.lua"):read("*a")
+            local sizes = {}
+            for k, v in fsrc:match("Screen%.FONT = (%b{})"):gmatch("(%a+) = (%d+)") do sizes[k] = tonumber(v) end
+            check(sizes.name >= 15 and sizes.mid >= 12 and sizes.bold >= 12 and sizes.small >= 11 and sizes.title >= 18
+                and not fsrc:find('getFace%("smallinfofont[a-z]*", %d'), "Friends and Your games: names at 15 or more, nothing under 11, every size from the one table")
+        end
 
         -- what the hub sends is kept to what a paper can be; readable feeds, if a hub ever sent any, aren't taken
         Hub.report(plugin)
