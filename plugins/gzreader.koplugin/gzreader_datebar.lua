@@ -122,7 +122,7 @@ function DateBar:paintTo(bb, x, y)
     local marks = self.marks or {}
     if #marks == 0 then return end
     local TextWidget = require("ui/widget/textwidget")
-    local face = require("ui/font"):getFace("cfont", 11)
+    local face = require("ui/font"):getFace("cfont", 13)
     local probe = TextWidget:new{ text = "2026", face = face }
     local lh = probe:getSize().h
     probe:free()
