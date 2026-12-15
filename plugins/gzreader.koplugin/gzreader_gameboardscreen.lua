@@ -123,6 +123,26 @@ function Screen_.inPlay(plugin)
     return n
 end
 
+--- The mark on a game's card: "open" while a game is going; none before it's
+--- begun and none once it's finished.
+function Screen_.cardMark(how)
+    return how == "started" and "open" or nil
+end
+
+--- The "play" mark's rows, round (0, 0): a triangle pointing right, `size`
+--- high, as { x, y, w } (one pixel row each).
+function Screen_.playMark(size)
+    local half = math.max(2, math.floor(size / 2))
+    local wide = math.max(2, math.floor(half * 1.6))
+    local left = -math.floor(wide * 0.4)
+    local rows = {}
+    for dy = -half, half do
+        local w = math.floor(wide * (half - math.abs(dy)) / half + 0.5)
+        if w > 0 then rows[#rows + 1] = { x = left, y = dy, w = w } end
+    end
+    return rows
+end
+
 --- The line under a game's name on its card.
 function Screen_.cardNote(how, theme)
     if how == "started" then return theme and T(_("%1 · started"), theme) or _("Started") end
@@ -1081,16 +1101,16 @@ local function pageClass()
             local ny = y + c.y + c.h - name_h + S(2)
             c.name:paintTo(bb, x + c.x + math.floor((c.w - c.name:getSize().w) / 2), ny)
             if c.note then c.note:paintTo(bb, x + c.x + math.floor((c.w - c.note:getSize().w) / 2), ny + c.name:getSize().h) end
-            if c.done then
-                -- a stamp: a ringed tick over the card's corner
-                local sr = math.max(S(12), math.floor(c.w / 7))
+            if Screen_.cardMark(c.how) == "open" then
+                -- a game going: a ringed "play" mark over the card's corner (a finished game has no mark)
+                local sr = math.max(S(10), math.floor(c.w / 10))
                 local sx, sy = x + c.x + c.w - sr - S(4), y + c.y + sr + S(4)
                 local GC = require("gzreader_gamecolour")
                 GC.circle(bb, sx, sy, sr, GC.GREEN, black)
                 fillDisc(bb, sx, sy, sr - math.max(2, S(2)), Blitbuffer.COLOR_WHITE)
-                local tick = self:glyph("\u{2713}", math.floor(sr * 1.2))
-                tick:paintTo(bb, sx - math.floor(tick:getSize().w / 2), sy - math.floor(tick:getSize().h / 2))
-                bb:lightenRect(x + c.x + S(6), y + c.y + S(6), c.w - sr * 2 - S(14), c.h - name_h - S(12), 0.5)
+                for _j, row in ipairs(Screen_.playMark(math.floor(sr * 0.9))) do
+                    bb:paintRect(sx + row.x, sy + row.y, row.w, 1, black)
+                end
             end
         end
         -- achievements: one panel, three parts side by side
