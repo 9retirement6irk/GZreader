@@ -92,6 +92,15 @@ function Screen_.standing(plugin, kind)
         if k.g.over then return "done" end
         return require("gzreader_hangman").begun(k) and "started" or "none"
     end
+    if kind == "hive" or kind == "square" then
+        -- (made from the word lists, which may not be on the device yet: nothing is made just to draw the card)
+        local kept = Board().store(plugin)[kind]
+        local k = type(kept) == "table" and kept.game or nil
+        if type(k) ~= "table" then return "none" end
+        if k.over then return "done" end
+        local n = kind == "hive" and k.found or k.words
+        return (type(n) == "table" and #n > 0) and "started" or "none"
+    end
     if kind == "wordguess" or kind == "groups" then
         local Mod = require(kind == "wordguess" and "gzreader_wordguess" or "gzreader_groups")
         local ok, k = pcall(function() return select(2, Mod.state(plugin)) end)
@@ -120,12 +129,37 @@ Screen_.TABLES = {
     battleship = { "gzreader_battleship", "gzreader_battleshipscreen" },
     wordguess = { "gzreader_wordguess", "gzreader_wordguessscreen" },
     groups = { "gzreader_groups", "gzreader_groupsscreen" },
+    hive = { "gzreader_hive", "gzreader_hivescreen" },
+    square = { "gzreader_lettersquare", "gzreader_lettersquarescreen" },
 }
 
 --- Every game on the board, in its order.
-Screen_.GAMES = { "cross", "words", "scramble", "maze", "sudoku", "bingo", "mosaic", "mancala", "wordtiles", "mahjong", "hangman", "battleship", "wordguess", "groups" }
--- (fourteen: four rows of four, the last two places free)
+Screen_.GAMES = { "cross", "words", "scramble", "maze", "sudoku", "bingo", "mosaic", "mancala", "wordtiles", "mahjong", "hangman", "battleship", "wordguess", "groups",
+    "hive", "square" }
+-- (sixteen, over two pages of twelve: Screen_.onPage)
 Screen_.COLUMNS = 4
+-- The games are dealt out over pages of three rows of four (the owner asked for more games than one page holds, 2026-12-15;
+-- a fifth row doesn't fit a Kindle 3). A swipe, the arrows beside GAMES or the page keys turn the page.
+Screen_.ROWS = 3
+Screen_.page_no = 1 -- (the page showing: kept while GZreader runs, so coming back from a game shows the same one)
+
+function Screen_.perPage() return Screen_.COLUMNS * Screen_.ROWS end
+function Screen_.pages() return math.max(1, math.ceil(#Screen_.GAMES / Screen_.perPage())) end
+
+--- The games on page `n` (1-based; out of range: the nearest page), and that page's number.
+function Screen_.onPage(n)
+    n = math.max(1, math.min(Screen_.pages(), tonumber(n) or 1))
+    local out = {}
+    for i = (n - 1) * Screen_.perPage() + 1, math.min(#Screen_.GAMES, n * Screen_.perPage()) do out[#out + 1] = Screen_.GAMES[i] end
+    return out, n
+end
+
+--- The page a game is on (nil: not a game on the board).
+function Screen_.pageOf(kind)
+    for i, k in ipairs(Screen_.GAMES) do
+        if k == kind then return math.floor((i - 1) / Screen_.perPage()) + 1 end
+    end
+end
 
 function Screen_.gameName(kind)
     if kind == "bingo" then return _("Bingo") end
@@ -137,6 +171,8 @@ function Screen_.gameName(kind)
     if kind == "battleship" then return _("Battleship") end
     if kind == "wordguess" then return _("Five Letters") end
     if kind == "groups" then return _("Groups of Four") end
+    if kind == "hive" then return _("Spelling Hive") end
+    if kind == "square" then return _("Letter Square") end
     if kind == "challenge" then return _("Challenge") end
     return PzScreen().tabLabel(kind)
 end
@@ -688,6 +724,8 @@ local function pageClass()
                 GbRight = { { "Right" }, event = "GbMove", args = "e" },
                 GbPress = { { "Press" } },
             }
+            self.key_events.GbNextPage = { { g.PgFwd }, event = "GbTurn", args = 1 }
+            self.key_events.GbLastPage = { { g.PgBack }, event = "GbTurn", args = -1 }
             if Device:hasKeyboard() then self.key_events.GbPanel = { { "Menu" } } end
         end
         if self.touch then
@@ -745,7 +783,7 @@ local function pageClass()
         local label_face = face("NotoSerif-Bold.ttf", 10, "smallinfofontbold")
         local card_face = Font:getFace("smallinfofontbold", 14)
         local note_face = Font:getFace("smallinfofont", 12)
-        local keys_hint = (not self.touch) and self:text(_("5-way: move · Press: open · Back: close"), Font:getFace("smallinfofont", 12), room) or nil
+        local keys_hint = (not self.touch) and self:text(_("5-way: move · Press: open · Page keys: more games · Back: close"), Font:getFace("smallinfofont", 12), room) or nil
         local bottom = H - frame - S(8) - (keys_hint and keys_hint:getSize().h + S(6) or 0)
         self.hint = keys_hint and { widget = keys_hint, y = bottom + S(4) } or nil
         -- how tall each part can be
@@ -755,7 +793,10 @@ local function pageClass()
         local label_h = self:text("Ag", label_face):getSize().h + S(10)
         local fixed = label_h * 2 + gap * 4
         local avail = bottom - y - fixed
-        local rows = math.ceil(#Screen_.GAMES / cols)
+        local shown, page_no = Screen_.onPage(Screen_.page_no)
+        Screen_.page_no = page_no
+        local pages = Screen_.pages()
+        local rows = Screen_.ROWS
         -- (the achievements under the games: a panel about a quarter of the room, a strip for friends on a hub)
         local okh, HGm = pcall(require, "gzreader_hubgames")
         local on_hub = okh and HGm.available(plugin)
@@ -769,10 +810,19 @@ local function pageClass()
             self.labels[#self.labels + 1] = { widget = l, right = r, y = y }
             y = y + label_h
         end
-        -- the games: four rows of four (the last places free), each card with what it's on and how far
+        -- the games: this page's three rows of four, each card with what it's on and how far
         local going = Screen_.inPlay(plugin)
-        label(_("GAMES"), going == 1 and _("1 going") or T(_("%1 going"), going))
-        for i, kind in ipairs(Screen_.GAMES) do
+        local going_said = going == 1 and _("1 going") or T(_("%1 going"), going)
+        -- (more than one page: its number, and an arrow each way at the label's right end)
+        self.pager = nil
+        if pages > 1 then
+            going_said = going_said .. " \u{00B7} " .. T(_("page %1 of %2"), page_no, pages)
+            local d = label_h - S(4)
+            self.pager = { y = y - S(2), d = d, prev = { x = margin + room - d * 2 - S(10) }, next = { x = margin + room - d }, page = page_no, pages = pages }
+        end
+        label(_("GAMES"), going_said)
+        if self.pager then self.labels[#self.labels].right_inset = self.pager.d * 2 + S(20) end
+        for i, kind in ipairs(shown) do
             local col, row = (i - 1) % cols, math.floor((i - 1) / cols)
             local how, theme = Screen_.standing(plugin, kind)
             local c = { kind = kind, how = how, done = how == "done", began = how == "started", row = row + 1,
@@ -1042,6 +1092,50 @@ local function pageClass()
                     bb:paintRect(cx + math.floor(c * 0.2), cy + math.floor(rh / 2) - thin, math.floor(c * 0.45), math.max(2, thin * 2), picked and Blitbuffer.COLOR_WHITE or shade(0.5))
                 end
             end
+        elseif kind == "hive" then
+            -- the honeycomb: seven cells, the middle one dark (gold in colour)
+            local HS = require("gzreader_hivescreen")
+            local GC = require("gzreader_gamecolour")
+            local r = math.floor(d / 5.4)
+            local cx, cy = x + math.floor(d / 2), y + math.floor(d / 2)
+            local dx, dy = math.floor(r * 1.6), math.floor(r * 1.85)
+            for i, p in ipairs({ { 0, 0 }, { 0, -dy }, { dx, -math.floor(dy / 2) }, { dx, math.floor(dy / 2) }, { 0, dy }, { -dx, math.floor(dy / 2) }, { -dx, -math.floor(dy / 2) } }) do
+                HS.cell(bb, cx + p[1], cy + p[2], r, nil, black)
+                if i == 1 then HS.cell(bb, cx + p[1], cy + p[2], r - math.max(1, thin), GC.GOLD, black)
+                else HS.cell(bb, cx + p[1], cy + p[2], r - math.max(1, thin), GC.PALE, Blitbuffer.COLOR_WHITE) end
+            end
+        elseif kind == "square" then
+            -- the square, a dot for each letter, and a word's line across it
+            local LQ = require("gzreader_lettersquarescreen")
+            local GC = require("gzreader_gamecolour")
+            local pad = math.floor(d * 0.14)
+            local s2 = d - pad * 2
+            local sx, sy = x + pad, y + pad
+            bb:paintRect(sx, sy, s2, s2, Blitbuffer.COLOR_WHITE)
+            GC.rect(bb, sx, sy, s2, s2, GC.PALE, nil)
+            bb:paintBorder(sx, sy, s2, s2, math.max(1, thin * 2), black)
+            local function spot(side, at)
+                local along = math.floor(s2 * at / 4)
+                if side == 1 then return sx + along, sy elseif side == 2 then return sx + s2, sy + along
+                elseif side == 3 then return sx + along, sy + s2 end
+                return sx, sy + along
+            end
+            local path = { { 1, 1 }, { 3, 2 }, { 2, 1 }, { 4, 3 }, { 1, 3 } }
+            for i = 2, #path do
+                local ax, ay = spot(path[i - 1][1], path[i - 1][2])
+                local bx, by2 = spot(path[i][1], path[i][2])
+                LQ.line(bb, ax, ay, bx, by2, math.max(2, thin * 3), GC.BLUE, black)
+            end
+            local dot = math.max(2, math.floor(d * 0.045))
+            for side = 1, 4 do
+                for at = 1, 3 do
+                    local px, py = spot(side, at)
+                    GC.disc(bb, px, py, dot + math.max(1, thin), black)
+                    local on_path = false
+                    for _i, p in ipairs(path) do if p[1] == side and p[2] == at then on_path = true end end
+                    if not on_path then GC.disc(bb, px, py, dot - math.max(0, thin - 1), Blitbuffer.COLOR_WHITE) end
+                end
+            end
         elseif kind == "battleship" then
             -- a corner of the sea: a ship with one square hit, and a miss beside it
             local GC = require("gzreader_gamecolour")
@@ -1168,8 +1262,26 @@ local function pageClass()
         local margin = self.banner.x
         for _i, l in ipairs(self.labels) do
             l.widget:paintTo(bb, x + margin, y + l.y)
-            if l.right then l.right:paintTo(bb, x + self.dimen.w - margin - l.right:getSize().w, y + l.y + l.widget:getSize().h - l.right:getSize().h) end
+            if l.right then l.right:paintTo(bb, x + self.dimen.w - margin - (l.right_inset or 0) - l.right:getSize().w, y + l.y + l.widget:getSize().h - l.right:getSize().h) end
             bb:paintRect(x + margin, y + l.y + l.widget:getSize().h + S(3), self.dimen.w - margin * 2, 1, shade(0.5))
+        end
+        -- the pages' arrows (a black token each; grey at an end)
+        if self.pager then
+            local pg = self.pager
+            for _i, side in ipairs({ "prev", "next" }) do
+                local a = pg[side]
+                local live = (side == "prev" and pg.page > 1) or (side == "next" and pg.page < pg.pages)
+                local ax, ay, d = x + a.x, y + pg.y, pg.d
+                bb:paintRoundedRect(ax, ay, d, d, live and black or shade(0.35), S(4))
+                -- (a triangle, drawn as rows)
+                local half = math.floor(d * 0.22)
+                local cx, cy = ax + math.floor(d / 2), ay + math.floor(d / 2)
+                for k = -half, half do
+                    local len = half - math.abs(k) + 1
+                    if side == "next" then bb:paintRect(cx - math.floor(half / 2), cy + k, len, 1, Blitbuffer.COLOR_WHITE)
+                    else bb:paintRect(cx + math.floor(half / 2) - len + 1, cy + k, len, 1, Blitbuffer.COLOR_WHITE) end
+                end
+            end
         end
         -- the cards
         for _i, c in ipairs(self.cards) do
@@ -1364,6 +1476,11 @@ local function pageClass()
     function Page:at_(px, py)
         local c = self.close
         if c and px >= c.x - S(8) and px < c.x + c.d + S(8) and py >= c.y - S(8) and py < c.y + c.d + S(8) then return "close" end
+        local pg = self.pager
+        if pg and py >= pg.y - S(10) and py < pg.y + pg.d + S(10) then
+            if px >= pg.prev.x - S(10) and px < pg.prev.x + pg.d + S(5) then return "prev" end
+            if px >= pg.next.x - S(5) and px < pg.next.x + pg.d + S(10) then return "next" end
+        end
         for i, t in ipairs(self.items) do
             if px >= t.x and px < t.x + t.w and py >= t.y and py < t.y + t.h then return i end
         end
@@ -1372,6 +1489,8 @@ local function pageClass()
     function Page:onGbTap(_arg, ges)
         local what = self:at_(ges.pos.x - self.dimen.x, ges.pos.y - self.dimen.y)
         if what == "close" then return self:onGbClose() end
+        if what == "prev" then return self:turn(-1) end
+        if what == "next" then return self:turn(1) end
         if what then return self.items[what].run() end
         return true
     end
@@ -1379,8 +1498,24 @@ local function pageClass()
     function Page:onGbSwipe(_arg, ges)
         local Paper = require("gzreader_dailyscreen")
         if Paper.pulledDown(ges) then return Paper.openPanel(self.plugin) end
+        -- (sideways: the games' next or last page)
+        if ges.direction == "west" then return self:turn(1) end
+        if ges.direction == "east" then return self:turn(-1) end
         return false
     end
+
+    --- Turn to the games' next (`by` 1) or last (-1) page; nothing at an end. With keys the mark goes to the page's first game.
+    function Page:turn(by)
+        local to = Screen_.page_no + by
+        if to < 1 or to > Screen_.pages() then return true end
+        Screen_.page_no = to
+        self.focus = 1
+        self:build()
+        UIManager:setDirty(self, "ui")
+        return true
+    end
+
+    function Page:onGbTurn(by) return self:turn(by) end
 
     function Page:onGbMove(side)
         local cur = self.items[self.focus]
@@ -1402,6 +1537,9 @@ local function pageClass()
         if best then
             self.focus = best
             UIManager:setDirty(self, "ui")
+        elseif cur.kind and (side == "e" or side == "w") then
+            -- (off the end of a row of games: the next or the last page)
+            return self:turn(side == "e" and 1 or -1)
         end
         return true
     end

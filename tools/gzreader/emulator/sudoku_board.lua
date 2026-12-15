@@ -1,5 +1,5 @@
 -- Sudoku on the game board (gzreader_gameboard.lua's sudokuSet; the puzzles' page, gzreader_puzzlescreen.lua):
--- the board with fourteen cards; the Sudoku card's New game opens a new sudoku with no theme asked; numbers
+-- the board's first page; the Sudoku card's New game opens a new sudoku with no theme asked; numbers
 -- written; the last one finishes it into the board's history.
 --   GZ_EMU_MODEL=pw3|k3 GZ_EMU_TREE=<tree>/koreader ./run.sh sudoku_board.lua <out>
 -- Checks in <out>/sudoku-checks.txt.
@@ -24,7 +24,7 @@ add({ fn = function(E)
     local b = E.board
     local card
     for _i, c in ipairs(b.cards) do if c.kind == "sudoku" then card = c end end
-    check(E, #b.cards == 14 and card ~= nil and b.cards[5].kind == "sudoku" and card.name:getSize().w <= card.w, "the board: fourteen cards, Sudoku the fifth (after the Maze)")
+    check(E, #b.cards == 12 and card ~= nil and b.cards[5].kind == "sudoku" and card.name:getSize().w <= card.w, "the board's first page: twelve cards, Sudoku the fifth (after the Maze)")
     b:newGame("sudoku")
 end, after = 5 })
 add({ shot = "sudoku-2-new" })

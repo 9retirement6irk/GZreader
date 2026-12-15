@@ -483,9 +483,9 @@ local has_sudoku_award = false
 for _i, a in ipairs(B.ACHIEVEMENTS) do if a.id == "sudoku" or a.text:lower():find("sudoku", 1, true) then has_sudoku_award = true end end
 local hist_before = #plugin.store.games.history
 local none = B.solved(plugin, "sudoku", now + 30)
-check(kinds_text == "words cross maze" and has_sudoku_award and #B.ACHIEVEMENTS == 46
+check(kinds_text == "words cross maze" and has_sudoku_award and #B.ACHIEVEMENTS == 50
     and #none == 0 and #plugin.store.games.history == hist_before and Pz.state(plugin).recorded.sudoku,
-    "three paper puzzles (no sudoku among them), 46 achievements (two each for the sudoku, bingo, mosaic, mancala, word tiles, hangman, battleship, five letters and groups of four, three for mahjong; four with friends); a sudoku with no set of the board's isn't the board's")
+    "three paper puzzles (no sudoku among them), 50 achievements (two each for the sudoku, bingo, mosaic, mancala, word tiles, hangman, battleship, five letters, groups of four, spelling hive and letter square, three for mahjong; four with friends); a sudoku with no set of the board's isn't the board's")
 -- Sudoku on the board: a set of its own each game (no theme), a new puzzle each time, finished into the history
 do
     local GSs = require("gzreader_gameboardscreen")
@@ -539,11 +539,32 @@ do
     plugin.store.games.bingo, plugin.store.games.mosaic, plugin.store.games.mancala, plugin.store.games.wordtiles = nil, nil, nil, nil
     plugin.store.games.mahjong, plugin.store.games.hangman, plugin.store.games.battleship = nil, nil, nil
     plugin.store.games.wordguess, plugin.store.games.groups = nil, nil
+    plugin.store.games.hive, plugin.store.games.square = nil, nil
     local stand = {}
     for _i, k in ipairs(GS.GAMES) do stand[#stand + 1] = GS.standing(plugin, k) end
-    check(table.concat(GS.GAMES, " ") == "cross words scramble maze sudoku bingo mosaic mancala wordtiles mahjong hangman battleship wordguess groups"
-        and table.concat(stand, " ") == "none none none none none none none none none none none none none none"
-        and GS.inPlay(plugin) == 0 and GS.COLUMNS == 4, "the board's fourteen games, four rows of four; none begun")
+    check(table.concat(GS.GAMES, " ") == "cross words scramble maze sudoku bingo mosaic mancala wordtiles mahjong hangman battleship wordguess groups hive square"
+        and table.concat(stand, " ") == "none none none none none none none none none none none none none none none none"
+        and GS.inPlay(plugin) == 0 and GS.COLUMNS == 4 and GS.ROWS == 3, "the board's sixteen games, in rows of four; none begun")
+    -- the games are dealt over pages of three rows of four
+    local p1, n1 = GS.onPage(1)
+    local p2, n2 = GS.onPage(2)
+    local p9, n9 = GS.onPage(9)
+    local p0, n0 = GS.onPage(0)
+    check(GS.perPage() == 12 and GS.pages() == 2 and #p1 == 12 and n1 == 1 and p1[1] == "cross" and p1[12] == "battleship"
+        and #p2 == 4 and n2 == 2 and p2[1] == "wordguess" and p2[4] == "square", "two pages: twelve games on the first, the rest on the second")
+    check(n9 == 2 and p9[1] == "wordguess" and n0 == 1 and p0[1] == "cross" and select(2, GS.onPage("x")) == 1, "a page that isn't there: the nearest one")
+    check(GS.pageOf("cross") == 1 and GS.pageOf("battleship") == 1 and GS.pageOf("wordguess") == 2 and GS.pageOf("square") == 2 and GS.pageOf("nope") == nil,
+        "the page each game is on")
+    local all_games = GS.GAMES
+    GS.GAMES = { "cross", "words" }
+    local few = GS.pages() == 1 and #GS.onPage(1) == 2
+    GS.GAMES = {}
+    few = few and GS.pages() == 1 and #GS.onPage(1) == 0
+    GS.GAMES = all_games
+    check(few, "a board with few games (or none) has one page")
+    check(GS.TABLES.hive[1] == "gzreader_hive" and GS.TABLES.hive[2] == "gzreader_hivescreen" and GS.TABLES.square[1] == "gzreader_lettersquare"
+        and GS.TABLES.square[2] == "gzreader_lettersquarescreen" and GS.gameName("hive") == "Spelling Hive" and B.kindName("square") == "Letter Square"
+        and GS.HUB_GAMES.hive == nil and GS.aloneText("square") == "New game", "Spelling Hive and Letter Square: table games of their own (on your own)")
     check(GS.TABLES.wordguess[2] == "gzreader_wordguessscreen" and GS.TABLES.groups[1] == "gzreader_groups" and GS.gameName("wordguess") == "Five Letters"
         and B.kindName("groups") == "Groups of Four" and GS.HUB_GAMES.wordguess == nil and GS.aloneText("groups") == "New game",
         "Five Letters and Groups of Four: table games of their own (on your own)")
@@ -621,7 +642,7 @@ do
     package.loaded["ui/widget/inputdialog"], package.loaded["ui/widget/infomessage"] = nil, nil
     Pz.edition = real_edition
     local lid = GS.lidLines(plugin)
-    check(lid[1] == "2 games going" and lid[2]:find("finished", 1, true) and lid[3]:find("/46", 1, true), "the box's lid: games going, puzzles finished, achievements")
+    check(lid[1] == "2 games going" and lid[2]:find("finished", 1, true) and lid[3]:find("/50", 1, true), "the box's lid: games going, puzzles finished, achievements")
     -- a game's card pressed: one menu (Continue, Your online games, Theme…, New game with friends…, Open game, New game vs computer, Cancel)
     local UIM = package.loaded["ui/uimanager"]
     local saved = { show = UIM.show, close = UIM.close, bd = package.loaded["ui/widget/buttondialog"], hg = package.loaded["gzreader_hubgames"],
@@ -2095,11 +2116,247 @@ do
     check(bsrc:find('note = _("Choose a theme") end', 1, true) ~= nil, "a word game's card not played yet: Choose a theme (short enough for a narrow card)")
 end
 
+print("== spelling hive")
+do
+    local Hv = require("gzreader_hive")
+    local WTm = require("gzreader_wordtiles")
+    local W = require("gzreader_gamewords")
+    -- a small list of its own: every word of a, c, e, l, n, r, t and a few that aren't
+    local wl = os.tmpname()
+    local f = assert(io.open(wl, "wb"))
+    f:write(table.concat({ "ace", "acre", "cant", "career", "caret", "cart", "cater", "central", "clean", "cleaner", "crate", "dog", "earl", "lace", "lance",
+        "lean", "learn", "neat", "race", "rant", "react", "real", "rental", "tale", "teal", "tear", "trace", "trance", "zebra" }, "\n") .. "\n")
+    f:close()
+    local real_path = WTm.wordsPath
+    WTm.wordsPath = function() return wl end
+    WTm.forgetWords()
+    local text = WTm.wordText()
+    check(Hv.lettersOf("central") == "acelnrt" and Hv.lettersOf("banana") == "abn", "a word's different letters, in order")
+    local all = Hv.scan(text, "acelnrt")
+    local has = {}
+    for _i, w in ipairs(all) do has[w] = true end
+    check(#all == 26 and has.central and has.career and has.lean and not has.ace and not has.dog and not has.zebra,
+        "every word of four letters or more made only of the hive's letters (three letters, or another letter: not one)")
+    check(Hv.points("lean", "acelnrt") == 1 and Hv.points("learn", "acelnrt") == 5 and Hv.points("central", "acelnrt") == 14 and Hv.isPangram("central", "acelnrt")
+        and not Hv.isPangram("cleaner", "acelnrt"), "four letters 1 point, longer a point a letter, all seven letters 7 more")
+    local k = Hv.build("acelnrt", "e", all, Pz.rng("b"))
+    local with_e, total = 0, 0
+    for _i, w in ipairs(all) do if w:find("e", 1, true) then with_e = with_e + 1; total = total + Hv.points(w, "acelnrt") end end
+    check(k.letters:sub(1, 1) == "e" and #k.letters == 7 and Hv.lettersOf(k.letters) == "acelnrt" and #k.words == with_e and k.total == total and k.score == 0
+        and Hv.build("acelnrt", "z", all) == nil, "a hive: the middle letter first, every word with it, all their points; none without a word of all seven")
+    check(select(2, Hv.check(k, "ace")) == "short" and select(2, Hv.check(k, "zebra")) == "letters" and select(2, Hv.check(k, "cart")) == "centre"
+        and select(2, Hv.check(k, "leer")) == "word" and Hv.check(k, "lean") == true, "a word: four letters, the hive's letters, the middle one, in the list")
+    local out = Hv.submit(k, "LEAN")
+    check(out.points == 1 and not out.pangram and k.score == 1 and #k.found == 1 and select(2, Hv.submit(k, "lean")) == "found", "a word played scores once")
+    out = Hv.submit(k, "central")
+    check(out.points == 14 and out.pangram and k.score == 15 and out.up ~= nil, "the word with all seven letters: 14 points, and a new name reached")
+    local name, at, next_at = Hv.rank(0, 100)
+    local name2, at2, next2 = Hv.rank(70, 100)
+    local name3, at3, next3 = Hv.rank(100, 100)
+    check(name == "Beginner" and at == 1 and next_at == 4 and name2 == "Brilliant" and at2 == 8 and next2 == 100 and name3 == "Full hive" and at3 == 9 and next3 == nil
+        and Hv.goal({ total = 100 }) == 70 and Hv.goal({ total = 33 }) == 24, "the share's names: Beginner from nothing, Brilliant at 70 in 100, Full hive at all of them")
+    local before = k.letters
+    Hv.shuffle(k, Pz.rng("s1"))
+    check(k.letters:sub(1, 1) == "e" and Hv.lettersOf(k.letters) == "acelnrt" and #k.letters == 7 and before:sub(1, 1) == "e", "Shuffle moves the outer letters; the middle one stays")
+    local reached, full
+    for _i, w in ipairs(k.words) do
+        local o = Hv.submit(k, w)
+        if o and o.goal then reached = k.score end
+        if o and o.full then full = true end
+    end
+    check(reached and reached >= Hv.goal(k) and k.over and full and k.full and k.score == k.total and #k.found == #k.words, "Brilliant ends the game for the board; every word: a full hive")
+    -- made from seeds: a seed with an S or without seven letters is passed over
+    local made = Hv.make(Pz.rng("m"), text, { "class", "cats", "learn", "central" })
+    check(made and Hv.lettersOf(made.letters) == "acelnrt" and #made.words >= 1 and made.total > 0 and Hv.make(Pz.rng("m"), text, { "cats", "dog" }) == nil,
+        "a hive is made from a word with seven different letters and no S; none when no seed has them")
+    -- the real lists: every hive has a word with all seven letters, a fair number of words, no S
+    WTm.wordsPath = function() return PLUGIN .. "/data/games/words_en.txt" end
+    WTm.forgetWords()
+    local dir = W.dir
+    W.dir = PLUGIN .. "/data/games"
+    local fine = true
+    for n = 1, 12 do
+        local g = Hv.fresh("real " .. n)
+        local pang = false
+        if not g then fine = false; break end
+        for _i, w in ipairs(g.words) do
+            if Hv.isPangram(w, g.letters) then pang = true end
+            if #w < 4 or not w:find(g.letters:sub(1, 1), 1, true) or w:find("[^" .. g.letters .. "]") or not WTm.isWord(w) then fine = false end
+        end
+        if not pang or g.letters:find("s", 1, true) or #g.words < Hv.FEW or #g.words > 90 then fine = false end
+    end
+    check(fine, "twelve hives from the real lists: a word with all seven letters in each, every answer a word with the middle letter, no S, enough words")
+    -- the game kept, and the board
+    plugin.store.games.hive = nil
+    check(GS.standing(plugin, "hive") == "none" and plugin.store.games.hive == nil, "the board's card makes no hive just to draw itself")
+    local m, kept = Hv.state(plugin)
+    check(m.played == 1 and kept and #kept.found == 0 and select(1, Hv.state(plugin)).played == 1 and GS.standing(plugin, "hive") == "none", "a hive is made once and kept")
+    local pangram
+    for _i, w in ipairs(kept.words) do if Hv.isPangram(w, kept.letters) then pangram = w; break end end
+    local hist = #plugin.store.games.history
+    plugin.store.games.unlocked.hive, plugin.store.games.unlocked.hive_pangram = nil, nil
+    local o = Hv.play(plugin, pangram, now + 4000)
+    check(o.pangram and plugin.store.games.stats.hive_pangrams >= 1 and plugin.store.games.unlocked.hive_pangram and GS.standing(plugin, "hive") == "started"
+        and select(2, Hv.play(plugin, "zzzz")) == "letters", "a word with all seven letters: the All seven trophy; the game has begun")
+    for _i, w in ipairs(kept.words) do
+        if not kept.over then Hv.play(plugin, w, now + 4100) end
+    end
+    local h = plugin.store.games.history[1]
+    check(kept.over and m.wins == 1 and #plugin.store.games.history == hist + 1 and h.k == "hive" and h.s == kept.score .. " points" and plugin.store.games.unlocked.hive
+        and GS.standing(plugin, "hive") == "done", "Brilliant reached: in the history with its points, the Busy bee trophy, the card says finished")
+    local more
+    for _i, w in ipairs(kept.words) do
+        local r = Hv.play(plugin, w, now + 4200)
+        if r then more = true end
+    end
+    check(more and #plugin.store.games.history == hist + 1 and m.wins == 1, "words found after Brilliant count for the hive, not as another finish")
+    local m2, k2 = Hv.deal(plugin, now + 5000)
+    check(m2.played == 2 and k2 and #k2.found == 0 and not k2.over, "New game: another hive")
+    check(dkjson.decode(dkjson.encode(plugin.store.games.hive)).game.letters == k2.letters, "the game kept goes through JSON as it is")
+    -- no lists on the device: no game, and nothing breaks
+    WTm.wordsPath = function() return "/nonexistent/words.txt" end
+    WTm.forgetWords()
+    plugin.store.games.hive = nil
+    local m3, k3 = Hv.state(plugin)
+    check(m3.played == 0 and k3 == nil and select(2, Hv.play(plugin, "lean")) == "lists" and GS.standing(plugin, "hive") == "none", "without the word lists: no hive yet")
+    W.dir = dir
+    WTm.wordsPath = real_path
+    WTm.forgetWords()
+    os.remove(wl)
+    local HS = require("gzreader_hivescreen")
+    for _i, sz in ipairs({ { 600, 800 }, { 758, 1024 }, { 1860, 2480 }, { 800, 600 } }) do
+        for _j, keys in ipairs({ false, true }) do
+            local L = HS.layout(sz[1], sz[2], function(n) return math.floor(n * math.min(sz[1], sz[2]) / 600) end, keys)
+            local ok = L.fits and L.bar.y >= L.banner_h and L.bar.y + L.bar.h <= L.word.y
+            for _k, c in ipairs(L.cells) do
+                if c.y < L.word.y + L.word.h or c.y + c.h > L.actions.del.y or c.x < 0 or c.x + c.w > sz[1] then ok = false end
+            end
+            ok = ok and L.actions.del.y + L.actions.del.h <= L.found.y and L.found.y + L.found.h <= L.buttons.rules.y and L.actions.enter.x + L.actions.enter.w <= sz[1]
+                and L.buttons.new.x + L.buttons.new.w <= sz[1] and #L.cells == 7
+            check(ok, sz[1] .. " × " .. sz[2] .. (keys and " with keys" or "") .. ": the bar, the word, seven cells, the keys, the words found and the buttons, none over another")
+        end
+    end
+    check(HS.whyText("centre") == "It needs the middle letter." and HS.playedText({ points = 14, pangram = true }) == "All seven letters! +14"
+        and HS.playedText({ points = 5, up = "Solid" }) == "+5 \u{00B7} Solid" and HS.playedText({ points = 5, goal = true }):find("Brilliant", 1, true),
+        "what the board says for a word")
+    local shown = HS.wordsText({ letters = "eaclnrt", words = { "central", "clean", "lean", "learn" }, found = { "lean", "central" }, score = 15, total = 25 })
+    check(shown:find("2 of 4 words \u{00B7} 15 of 25 points", 1, true) and shown:find("\u{2605} CENTRAL  14", 1, true) and shown:find("LEAN  1", 1, true)
+        and shown:find("C \u{00D7}1   L \u{00D7}1", 1, true) and not shown:find("LEARN", 1, true), "Words: yours with their points, and how many are left by first letter (not the words)")
+    check(HS.standingText({ score = 0, total = 100 }) == "Beginner \u{00B7} 0 points \u{00B7} 4 to Good start" and HS.standingText({ score = 100, total = 100 }) == "Full hive \u{00B7} 100 points",
+        "how far: the name, the points, and the points to the next name")
+end
+
+print("== letter square")
+do
+    local Sq = require("gzreader_lettersquare")
+    local WTm = require("gzreader_wordtiles")
+    local W = require("gzreader_gamewords")
+    local real_path = WTm.wordsPath
+    WTm.wordsPath = function() return PLUGIN .. "/data/games/words_en.txt" end
+    WTm.forgetWords()
+    local dir = W.dir
+    W.dir = PLUGIN .. "/data/games"
+    check(Sq.traceable("source") and not Sq.traceable("letter"), "a word with a letter twice in a row can't be traced")
+    local sides = Sq.lay("source", "emulation", Pz.rng("lay"))
+    local function sideOf(ss, ch) for i, sd in ipairs(ss) do if sd:find(ch, 1, true) then return i end end end
+    local laid = sides and #sides == 4
+    for _i, word in ipairs({ "source", "emulation" }) do
+        for i = 2, #word do if laid and sideOf(sides, word:sub(i, i)) == sideOf(sides, word:sub(i - 1, i - 1)) then laid = false end end
+    end
+    check(laid and #table.concat(sides) == 12 and Sq.lay("cat", "tree") == nil, "two words' twelve letters on four sides of three, no two that follow each other on one side")
+    local seeds = Sq.seeds()
+    local fine = #seeds > 1000
+    for n = 1, 25 do
+        local g = Sq.make(Pz.rng("sq " .. n), seeds)
+        if not g then fine = false; break end
+        local a, b = g.answer[1], g.answer[2]
+        if a:sub(-1) ~= b:sub(1, 1) or not (WTm.isWord(a) and WTm.isWord(b)) then fine = false end
+        local trial = { sides = g.sides, words = {}, answer = g.answer }
+        local o1 = Sq.submit(trial, a)
+        local o2 = o1 and Sq.submit(trial, b)
+        if not (o1 and o2 and o2.won and trial.over and #table.concat(g.sides) == 12) then fine = false end
+    end
+    check(fine, "twenty-five squares from the real lists: each made from two everyday words that chain, and playing those two solves it")
+    local k = { sides = { "rol", "uin", "tmc", "ase" }, words = {}, answer = { "source", "emulation" } }
+    check(Sq.sideOf(k, "o") == 1 and Sq.sideOf(k, "e") == 4 and Sq.sideOf(k, "z") == nil and Sq.mustStart(k) == nil, "which side a letter is on")
+    check(select(2, Sq.check(k, "at")) == "short" and select(2, Sq.check(k, "zoo")) == "letters" and select(2, Sq.check(k, "role")) == "side"
+        and select(2, Sq.check(k, "mcr")) == "side" and select(2, Sq.check(k, "tuto")) == "word" and Sq.check(k, "source") == true,
+        "a word: three letters, the square's letters, never two in a row from one side, in the list")
+    check(Sq.canAdd(k, "", "s") == true and select(2, Sq.canAdd(k, "s", "a")) == "side" and Sq.canAdd(k, "s", "o") == true and select(2, Sq.canAdd(k, "s", "q")) == "letters",
+        "a letter can follow one from another side")
+    local out = Sq.submit(k, "SOURCE")
+    local used, n = Sq.used(k)
+    check(out and out.left == 6 and not out.won and n == 6 and used.s and not used.m and Sq.mustStart(k) == "e" and select(2, Sq.used(k, "em")) == 7,
+        "a word played: its letters are used; the next starts with its last letter")
+    check(select(2, Sq.check(k, "main")) == "start" and select(2, Sq.canAdd(k, "", "m")) == "start" and Sq.canAdd(k, "", "e") == true and select(2, Sq.check(k, "source")) == "start",
+        "the next word must start with the last one's last letter")
+    check(Sq.undo(k) and #k.words == 0 and Sq.mustStart(k) == nil and not Sq.undo(k), "the last word taken back")
+    Sq.submit(k, "source")
+    out = Sq.submit(k, "emulation")
+    check(out.won and out.left == 0 and k.over and k.won and select(2, Sq.check(k, "nail")) == "over" and not Sq.undo(k) and not Sq.giveUp(k), "every letter used: solved, and the game is over")
+    local g = { sides = { "rol", "uin", "tmc", "ase" }, words = { "source" }, answer = { "source", "emulation" } }
+    check(Sq.giveUp(g) and g.over and g.won == false and g.shown and Sq.result(1) == "in 1 word" and Sq.result(3) == "in 3 words", "Solution ends the game unsolved")
+    -- the game kept, and the board
+    plugin.store.games.square = nil
+    check(GS.standing(plugin, "square") == "none" and plugin.store.games.square == nil, "the board's card makes no square just to draw itself")
+    local m, kept = Sq.state(plugin)
+    check(m.played == 1 and kept and #kept.words == 0 and select(1, Sq.state(plugin)).played == 1, "a square is made once and kept")
+    local hist = #plugin.store.games.history
+    plugin.store.games.unlocked.square, plugin.store.games.unlocked.square_two = nil, nil
+    local o1 = Sq.play(plugin, kept.answer[1], now + 6000)
+    check(o1 and not o1.won and GS.standing(plugin, "square") == "started" and select(2, Sq.play(plugin, "zzz")) == "letters", "a word played: the game has begun")
+    local o2 = Sq.play(plugin, kept.answer[2], now + 6100)
+    local h = plugin.store.games.history[1]
+    check(o2.won and m.wins == 1 and #plugin.store.games.history == hist + 1 and h.k == "square" and h.s == "in 2 words" and plugin.store.games.unlocked.square
+        and plugin.store.games.unlocked.square_two and GS.standing(plugin, "square") == "done", "solved in two words: in the history, the Squared away and Two is plenty trophies")
+    local m2, k2 = Sq.deal(plugin, now + 7000)
+    check(m2.played == 2 and k2 and #k2.words == 0 and not k2.over, "New game: another square")
+    check(dkjson.decode(dkjson.encode(plugin.store.games.square)).game.sides[4] == k2.sides[4], "the game kept goes through JSON as it is")
+    WTm.wordsPath = function() return "/nonexistent/words.txt" end
+    WTm.forgetWords()
+    plugin.store.games.square = nil
+    local m3, k3 = Sq.state(plugin)
+    check(m3.played == 0 and k3 == nil and select(2, Sq.play(plugin, "source")) == "lists" and GS.standing(plugin, "square") == "none", "without the word lists: no square yet")
+    W.dir = dir
+    WTm.wordsPath = real_path
+    WTm.forgetWords()
+    local QS = require("gzreader_lettersquarescreen")
+    for _i, sz in ipairs({ { 600, 800 }, { 758, 1024 }, { 1860, 2480 }, { 800, 600 } }) do
+        for _j, keys in ipairs({ false, true }) do
+            local L = QS.layout(sz[1], sz[2], function(v) return math.floor(v * math.min(sz[1], sz[2]) / 600) end, keys)
+            local ok = L.fits and #L.spots == 12 and L.status.y >= L.banner_h and L.status.y + L.status.h <= L.word.y
+            for _k, sp in ipairs(L.spots) do
+                if sp.cy - L.chip < L.word.y + L.word.h or sp.cy + L.chip > L.actions.del.y or sp.cx - L.chip < 0 or sp.cx + L.chip > sz[1] then ok = false end
+            end
+            -- (no two chips over each other)
+            for a = 1, 12 do
+                for b = a + 1, 12 do
+                    local dx, dy = L.spots[a].cx - L.spots[b].cx, L.spots[a].cy - L.spots[b].cy
+                    if dx * dx + dy * dy < (L.chip * 2) * (L.chip * 2) then ok = false end
+                end
+            end
+            ok = ok and L.actions.del.y + L.actions.del.h <= L.played.y and L.played.y + L.played.h <= L.buttons.rules.y and L.buttons.new.x + L.buttons.new.w <= sz[1]
+            check(ok, sz[1] .. " × " .. sz[2] .. (keys and " with keys" or "") .. ": the word, the square with twelve chips apart, the keys, the words played and the buttons")
+        end
+    end
+    check(QS.whyText("start", { sides = k.sides, words = { "source" } }) == "The word must start with E." and QS.whyText("side") == "Two letters in a row can't be from the same side."
+        and QS.overText({ won = true, words = { "a", "b", "c" }, answer = {} }) == "Solved in 3 words!"
+        and QS.overText({ won = false, words = {}, answer = { "source", "emulation" } }) == "One way: SOURCE, then EMULATION.", "what the board says")
+    check(QS.standingText({ sides = k.sides, words = { "source" } }, "em") == "7 of 12 letters used \u{00B7} word 2"
+        and QS.standingText({ sides = k.sides, words = { "source", "emulation" }, over = true }, "") == "12 of 12 letters used", "how far: the letters used and which word you're on")
+    -- the 5-way's mark over things that aren't in rows
+    local Fc = require("gzreader_gamefocus")
+    local items = { { x = 100, y = 100, w = 20, h = 20 }, { x = 200, y = 100, w = 20, h = 20 }, { x = 100, y = 200, w = 20, h = 20 }, { x = 210, y = 220, w = 20, h = 20 } }
+    check(Fc.move(items, 1, "e") == 2 and Fc.move(items, 1, "s") == 3 and Fc.move(items, 1, "w") == nil and Fc.move(items, 1, "n") == nil and Fc.move(items, 3, "e") == 4
+        and Fc.move(items, 4, "n") == 2 and Fc.move(items, 9, "e") == 1 and Fc.at(items, 205, 105) == 2 and Fc.at(items, 5, 5) == nil,
+        "the mark goes to the nearest thing that way; nothing that way: it stays")
+end
+
 print("== a game's page asks for its own refresh when it opens")
 do
     -- (opened from a menu, only where the menu was got refreshed: the rest of the page
     -- showed what was under it until something was tapped)
-    for _i, name in ipairs({ "puzzle", "gameboard", "daily", "bingo", "mancala", "mosaic", "wordtiles", "mahjong", "hangman", "battleship", "wordguess", "groups" }) do
+    for _i, name in ipairs({ "puzzle", "gameboard", "daily", "bingo", "mancala", "mosaic", "wordtiles", "mahjong", "hangman", "battleship", "wordguess", "groups", "hive", "lettersquare" }) do
         local f = assert(io.open(PLUGIN .. "/gzreader_" .. name .. "screen.lua", "rb"))
         local src = f:read("*a")
         f:close()

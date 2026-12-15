@@ -713,6 +713,10 @@ Board.ACHIEVEMENTS = {
     { id = "wordguess_quick", group = "words", title = _("In three"), text = _("Guess the word at Five Letters within three tries."), test = function(s) return (s.wordguess_quick or 0) >= 1 end },
     { id = "groups", group = "words", title = _("Sorted"), text = _("Find all four groups at Groups of Four."), test = function(s) return (s.counts.groups or 0) >= 1 end },
     { id = "groups_clean", group = "words", title = _("Sure of it"), text = _("Win at Groups of Four without a mistake."), test = function(s) return (s.groups_clean or 0) >= 1 end },
+    { id = "hive", group = "words", title = _("Busy bee"), text = _("Reach Brilliant at Spelling Hive."), test = function(s) return (s.counts.hive or 0) >= 1 end },
+    { id = "hive_pangram", group = "words", title = _("All seven"), text = _("Find a word with all seven letters at Spelling Hive."), test = function(s) return (s.hive_pangrams or 0) >= 1 end },
+    { id = "square", group = "words", title = _("Squared away"), text = _("Solve a Letter Square."), test = function(s) return (s.counts.square or 0) >= 1 end },
+    { id = "square_two", group = "words", title = _("Two is plenty"), text = _("Solve a Letter Square in two words."), test = function(s) return (s.square_two or 0) >= 1 end },
     { id = "paper", group = "puzzles", title = _("The whole paper"), text = _("Finish a crossword, a word search and a scramble of the same day's paper."), test = function(s) return (s.paper or 0) >= 1 end },
     { id = "unaided", group = "words", title = _("No help needed"), text = _("Fill in a crossword without Check."), test = function(s) return (s.unaided or 0) >= 1 end },
     { id = "quick", group = "puzzles", title = _("Quick thinker"), text = _("Finish a puzzle within three minutes of starting it."), test = function(s) return (s.quick or 0) >= 1 end },
@@ -993,6 +997,8 @@ function Board.kindName(kind)
     if kind == "battleship" then return _("Battleship") end
     if kind == "wordguess" then return _("Five Letters") end
     if kind == "groups" then return _("Groups of Four") end
+    if kind == "hive" then return _("Spelling Hive") end
+    if kind == "square" then return _("Letter Square") end
     return require("gzreader_puzzlescreen").tabLabel(kind)
 end
 
