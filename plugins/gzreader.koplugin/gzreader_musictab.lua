@@ -1097,6 +1097,13 @@ end
 --- Now playing: what plays, the controls, the queue.
 function Tab.nowPlaying(plugin)
     local M = Music()
+    -- (a podcast's episode plays through the music player, but its screen is the podcast player's:
+    -- the music player's own drew the episode's picture as an album's)
+    local okp, shown = pcall(function()
+        local Pod = require("gzreader_podcasts")
+        if Pod.current() then return Pod.show(plugin, { mode = "now" }) or true end
+    end)
+    if okp and shown then return shown end
     -- the CD player (gzreader_cdscreen.lua): what plays, or its library
     local w = Tab.player(plugin)
     if w then return w end

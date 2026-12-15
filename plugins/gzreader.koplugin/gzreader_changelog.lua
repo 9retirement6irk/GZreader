@@ -10,6 +10,10 @@ return {
         version = "next",
         changes = {
             { short = "The quick panel opens from every full-screen page: games, the leaderboard, previews", text = "A swipe down from the top of the screen (or Menu on a Kindle with keys) now opens the quick panel on every full-screen page. It didn't in Mahjong, Mancala, Mosaic, Bingo, Word Tiles, the leaderboard, the sleep screen and bookshelf previews and a few more: each page had to do it itself and some never did. It's now done in one place for every page, new ones included." },
+            { short = "Podcasts: your shows as tiles with their pictures", text = "The Podcasts page shows your shows as a grid of tiles with each show's artwork (its name in a frame until the picture has arrived), under the lines for Refresh, Continue listening, Queue, Latest episodes and On this Kindle. Pictures are fetched in the background and kept small." },
+            { short = "Podcasts: the Kindle no longer freezes on an episode with a very large picture", text = "An episode's artwork was drawn as its feed sent it: one that was a 20 MB photograph took over 20 seconds to draw, each time the player was drawn, and the Kindle seemed frozen. Pictures are now made small in the background before they're ever drawn (ones already on the Kindle too)." },
+            { short = "The quick panel's tile says Podcast while a podcast plays, and opens the podcast player", text = "While an episode played, the quick panel's now-playing tile said Music and opened the music player. It says Podcast and opens the podcast player's Listening page; so does Now playing anywhere else." },
+            { short = "Narrated books can be listened to as audiobooks again after their narration was moved beside the book", text = "Listen as audiobook said “its audio couldn't be copied out of the book” for a narrated book whose narration had been moved beside it, once Read with narration had converted part of its audio for the Kindle. The converted audio is used." },
         },
     },
     {

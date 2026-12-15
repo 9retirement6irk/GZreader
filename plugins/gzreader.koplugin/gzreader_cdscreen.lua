@@ -329,7 +329,14 @@ function CDScreen:coverAt(dir, side)
     if self.n_covers >= 14 then self:freeCovers() end
     local bb = false
     local path = dir .. "/cover.jpg"
-    if lfs.attributes(path, "mode") == "file" then
+    -- (a podcast episode's picture is drawn only once it's been made small: as its feed sent it,
+    -- one took 22 s to draw, each time: gzreader_podart.lua)
+    local there = lfs.attributes(path, "mode") == "file"
+    if there and lfs.attributes(dir .. "/episode.json", "mode") == "file" then
+        local oka, ready = pcall(function() return require("gzreader_podart").ready(path) end)
+        there = oka and ready or false
+    end
+    if there then
         local RenderImage = require("ui/renderimage")
         local ok, img = pcall(RenderImage.renderImageFile, RenderImage, path, false, side, side)
         if ok and img then bb = img end
