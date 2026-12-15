@@ -43,7 +43,10 @@ Print.POLL_EVERY, Print.POLL_FOR = 2, 16
 Print.PAPERS = {
     letter = { id = "letter", w = 612, h = 792, media = "na_letter_8.5x11in" },
     a4 = { id = "a4", w = 595, h = 842, media = "iso_a4_210x297mm" },
+    legal = { id = "legal", w = 612, h = 1008, media = "na_legal_8.5x14in" },
+    a5 = { id = "a5", w = 420, h = 595, media = "iso_a5_148x210mm" },
 }
+Print.PAPER_ORDER = { "letter", "a4", "legal", "a5" }
 
 local function info(text, timeout)
     local InfoMessage = require("ui/widget/infomessage")
@@ -57,7 +60,24 @@ function Print.store(plugin)
     return plugin.store.print
 end
 
-function Print.paperName(id) return id == "a4" and _("A4") or _("Letter") end
+function Print.paperName(id)
+    if id == "a4" then return _("A4") end
+    if id == "legal" then return _("Legal") end
+    if id == "a5" then return _("A5") end
+    return _("Letter")
+end
+
+--- Both sides of the paper: chosen, and the printer can (pure but for the store).
+function Print.twoSided(plugin)
+    local s = Print.store(plugin)
+    return s.sides == "two" and s.printer_duplex == true
+end
+
+--- How many copies the next print makes (1 to COPIES_MAX).
+Print.COPIES_MAX = 9
+function Print.copies(plugin)
+    return math.max(1, math.min(Print.COPIES_MAX, math.floor(tonumber(Print.store(plugin).copies) or 1)))
+end
 
 --- The paper printed on: what was chosen, else the printer's own default
 --- when it's A4, else Letter.
@@ -399,7 +419,9 @@ function Print.run(job)
     if cancelled(job) then return { ok = false, err = "cancelled" } end
     if failed or #pages == 0 then return { ok = false, err = failed and "draw" or "nothing" } end
 
-    local base = { user = "GZreader", copies = job.copies, media = job.paper.media, scaling = "fit", sides = "one-sided" }
+    -- (both sides: turned on the long edge, as a book's pages are; asked for only where the printer lists it)
+    local base = { user = "GZreader", copies = job.copies, media = job.paper.media, scaling = "fit",
+        sides = job.two_sided and "two-sided-long-edge" or "one-sided" }
     if caps.color then base.color = not grey end
     local docs = {}
     if format == "pdf" then
@@ -521,56 +543,57 @@ local function firewall(action, addr)
     os.execute(string.format("iptables %s OUTPUT -p tcp --dport %d -j ACCEPT 2>/dev/null", action, addr.port))
 end
 
---- Print with a window that says where it is and can cancel.
+--- The banner a print shows (tests put a stand-in here).
+function Print.banner(o) return require("gzreader_printbanner"):new(o) end
+
+--- Print, with a banner across the top of the screen that says where it is and can cancel
+--- (gzreader_printbanner.lua): the Kindle is free meanwhile. One print at a time.
 --- `spec`: title, total (pages, when known), produce(add), copies, on_done(res).
 function Print.start(plugin, spec)
     if not Print.hasPrinter(plugin) then
         return Print.setup(plugin, function() Print.start(plugin, spec) end)
     end
+    if Print.running then return info(_("A print is already under way. Wait for it, or cancel it from its banner."), 4) end
     local Net = require("gzreader_net")
     local Async = require("gzreader_async")
     Net.run(function()
         local s = Print.store(plugin)
         local addr = Ipp.address(s.address)
         local dir = workDir()
-        local job = { address = s.address, paper = Print.paper(plugin), grey = s.grey == true or not Print.colour(), copies = spec.copies,
+        local job = { address = s.address, paper = Print.paper(plugin), grey = s.grey == true or not Print.colour(),
+            copies = spec.copies or Print.copies(plugin), two_sided = Print.twoSided(plugin),
             title = tostring(spec.title or "GZreader"):sub(1, 80), dir = dir, produce = spec.produce }
-        local ButtonDialog = require("ui/widget/buttondialog")
-        local dialog, finished
+        s.copies = nil -- (the next print is one copy again)
+        local Banner = require("gzreader_printbanner")
+        local banner, finished
+        local function cancel()
+            local fh = io.open(dir .. "/cancel", "w")
+            if fh then fh:write("1"); fh:close() end
+        end
         local function tick()
             if finished then return end
             local fh = io.open(dir .. "/progress", "r")
             local raw = fh and fh:read("*a")
             if fh then fh:close() end
-            if dialog and dialog.setTitle then
-                local text = progressText(raw, spec.total)
-                if dialog._gz_text ~= text then
-                    dialog._gz_text = text
-                    dialog:setTitle(text)
-                end
-            end
+            if banner and not banner.cancelling then banner:set(progressText(raw, spec.total), Banner.fraction(raw, spec.total)) end
             UIManager:scheduleIn(1, tick)
         end
-        dialog = ButtonDialog:new{
-            title = progressText(nil, spec.total), dismissable = false,
-            buttons = { { { text = _("Cancel"), callback = function()
-                local fh = io.open(dir .. "/cancel", "w")
-                if fh then fh:write("1"); fh:close() end
-                dialog:setTitle(_("Cancelling…"))
-            end } } },
-        }
-        UIManager:show(dialog)
+        banner = Print.banner({ text = progressText(nil, spec.total), on_cancel = cancel })
+        Print.running = { banner = banner, cancel = cancel }
+        UIManager:show(banner)
         firewall("-A", addr)
-        Log.info("print: started,", tostring(spec.total or "?"), "page(s),", job.paper.id, job.grey and "grey" or "colour")
+        Log.info("print: started,", tostring(spec.total or "?"), "page(s),", job.paper.id, job.grey and "grey" or "colour",
+            job.two_sided and "both sides" or "one side", job.copies, "copies")
         Async.background(function() return Print.run(job) end, function(res, err)
             finished = true
+            Print.running = nil
             UIManager:unschedule(tick)
             firewall("-D", addr)
-            UIManager:close(dialog)
             os.execute("rm -rf '" .. dir .. "'")
             if type(res) ~= "table" then res = { ok = false, err = err == "busy" and "busy_here" or tostring(err or "failed") } end
             if not res.ok then Log.warn("print: didn't print:", tostring(res.err)) end
-            info(Print.resultText(res), (res.ok or res.err == "cancelled") and 5 or nil)
+            -- (printed, or cancelled: said for a few seconds; a problem stays until it's tapped)
+            banner:finish(Print.resultText(res), res.ok or res.err == "cancelled")
             if spec.on_done then spec.on_done(res) end
         end, "print", { timeout = 1800 })
         UIManager:scheduleIn(1, tick)
@@ -696,6 +719,7 @@ function Print.connect(plugin, typed, after)
             end
             if not caps then return nil, err end
             return { name = caps.name, model = caps.model, format = Print.format(caps), color = caps.color,
+                duplex = type(caps.sides) == "table" and caps.sides["two-sided-long-edge"] == true,
                 a4 = tostring(caps.media_default or ""):match("^iso_a4_") ~= nil, uri = used.uri }
         end, function(found, err)
             firewall("-D", addr)
@@ -709,6 +733,7 @@ function Print.connect(plugin, typed, after)
             s.address, s.name, s.model = found.uri, found.name or found.model or addr.host, found.model
             s.printer_paper = found.a4 and "a4" or "letter"
             s.printer_color = found.color == true
+            s.printer_duplex = found.duplex == true
             plugin:saveSoon()
             Log.info("print: a printer was set up; it takes", tostring(found.format or "neither PDF nor JPEG"), found.color and "(colour)" or "(black and white)")
             if not found.format then
@@ -821,31 +846,110 @@ end
 
 -- ------------------------------------------------------------------ the book's window and tile
 
---- Print, from a book: this page, or pages chosen; the printer under them.
-function Print.bookDialog(plugin, ui)
-    local total, cur = Print.bookPages(ui)
-    if total < 1 then return info(_("This book has no pages to print."), 3) end
-    if not Print.hasPrinter(plugin) then
-        return Print.setup(plugin, function() Print.bookDialog(plugin, ui) end)
+--- The rows of choices every print window has (pure but for the store): paper size, sides, colour
+--- (a colour Kindle), copies. `redo()` shows the window again after a choice.
+function Print.optionRows(plugin, redo)
+    local s = Print.store(plugin)
+    local function pick(fn) return function() fn(); plugin:saveSoon(); redo() end end
+    local function mark(on, text) return on and ("\u{2713} " .. text) or text end
+    local rows = {}
+    local paper = Print.paper(plugin).id
+    local sizes = {}
+    for _i, id in ipairs(Print.PAPER_ORDER) do
+        sizes[#sizes + 1] = { text = mark(paper == id, Print.paperName(id)), callback = pick(function() s.paper = id end) }
     end
+    rows[#rows + 1] = sizes
+    local two = Print.twoSided(plugin)
+    rows[#rows + 1] = {
+        { text = mark(not two, _("One side")), callback = pick(function() s.sides = nil end) },
+        -- (a printer that can't turn the paper over: said, not offered)
+        { text = s.printer_duplex and mark(two, _("Both sides")) or _("Both sides (this printer can't)"), enabled = s.printer_duplex == true,
+            callback = pick(function() s.sides = "two" end) },
+    }
+    if Print.colour() then
+        local can = s.printer_color ~= false
+        local grey = s.grey == true or not can
+        rows[#rows + 1] = {
+            { text = can and mark(not grey, _("Colour")) or _("Colour (this printer can't)"), enabled = can, callback = pick(function() s.grey = nil end) },
+            { text = mark(grey, _("Black and white")), callback = pick(function() s.grey = true end) },
+        }
+    end
+    local n = Print.copies(plugin)
+    rows[#rows + 1] = {
+        { text = "\u{2212}", enabled = n > 1, callback = pick(function() s.copies = n - 1 end) },
+        { text = n == 1 and _("1 copy") or T(_("%1 copies"), n), enabled = false },
+        { text = "+", enabled = n < Print.COPIES_MAX, callback = pick(function() s.copies = n + 1 end) },
+    }
+    return rows
+end
+
+--- The print window: what's printed (`o.what`: rows of its own, or nil), the choices, the printer, Print.
+--- `o.title` (what it is), `o.count` (pages, when known), `o.print()` starts it, `o.again()` shows this window again.
+function Print.window(plugin, o)
+    if not Print.hasPrinter(plugin) then return Print.setup(plugin, o.again) end
     local ButtonDialog = require("ui/widget/buttondialog")
     local s = Print.store(plugin)
     local d
     local function run(fn) return function() UIManager:close(d); fn() end end
-    local rows = {
-        { { text = T(_("This page (%1)"), cur), align = "left", callback = run(function() Print.book(plugin, ui, { cur }) end) } },
-        { { text = _("Pages…"), align = "left", callback = run(function() Print.askPages(plugin, ui, total, cur) end) } },
-        { { text = T(_("Printer: %1"), tostring(s.name or "?")), align = "left", callback = run(function()
-            Print.find(plugin, function() Print.bookDialog(plugin, ui) end)
-        end) } },
-        { { text = _("Cancel"), align = "left", callback = run(function() end) } },
+    local rows = {}
+    for _i, r in ipairs(o.what or {}) do
+        local row = {}
+        for k, b in ipairs(r) do row[k] = { text = b.text, callback = run(b.callback) } end
+        rows[#rows + 1] = row
+    end
+    for _i, r in ipairs(Print.optionRows(plugin, function() UIManager:close(d); o.again() end)) do rows[#rows + 1] = r end
+    rows[#rows + 1] = { { text = T(_("Printer: %1"), tostring(s.name or "?")), callback = run(function() Print.find(plugin, o.again) end) } }
+    local go = o.count and (o.count == 1 and _("Print 1 page") or T(_("Print %1 pages"), o.count)) or _("Print")
+    rows[#rows + 1] = {
+        { text = _("Cancel"), callback = run(function() end) },
+        { text = go, callback = run(o.print) },
     }
-    d = ButtonDialog:new{ title = T(_("Print on %1 paper"), Print.paperName(Print.paper(plugin).id)), buttons = rows }
+    d = ButtonDialog:new{ title = T(_("Print: %1"), tostring(o.title or "")), title_align = "center", buttons = rows }
     UIManager:show(d)
     return d
 end
 
-function Print.askPages(plugin, ui, total, cur)
+--- Print something that isn't a book's pages (a note, a drawing, the test page): the window, then `go()`.
+function Print.ask(plugin, title, count, go)
+    local function again() return Print.ask(plugin, title, count, go) end
+    return Print.window(plugin, { title = title, count = count, again = again, print = go })
+end
+
+--- "3-5, 9" for a list of pages (pure).
+function Print.rangeText(pages)
+    local parts, i = {}, 1
+    while i <= #pages do
+        local j = i
+        while pages[j + 1] == pages[j] + 1 do j = j + 1 end
+        parts[#parts + 1] = j > i and (pages[i] .. "-" .. pages[j]) or tostring(pages[i])
+        i = j + 1
+    end
+    return table.concat(parts, ", ")
+end
+
+--- Print, from a book: this page or pages chosen, the paper, sides, colour and copies, the printer.
+--- `pages`: what's chosen (this page to begin with).
+function Print.bookDialog(plugin, ui, pages)
+    local total, cur = Print.bookPages(ui)
+    if total < 1 then return info(_("This book has no pages to print."), 3) end
+    local function again() return Print.bookDialog(plugin, ui, pages) end
+    local this = not pages or (#pages == 1 and pages[1] == cur)
+    local chosen = this and { cur } or pages
+    local props = type(ui.doc_props) == "table" and ui.doc_props or {}
+    local title = props.display_title or props.title
+    if type(title) ~= "string" or title == "" then title = tostring(ui.document.file or ""):match("([^/]+)%.[^./]*$") or "Book" end
+    return Print.window(plugin, {
+        title = title, count = #chosen, again = again,
+        what = { {
+            { text = (this and "\u{2713} " or "") .. T(_("This page (%1)"), cur), callback = function() Print.bookDialog(plugin, ui, nil) end },
+            { text = this and _("Pages…") or ("\u{2713} " .. T(_("Pages %1…"), Print.rangeText(chosen))),
+                callback = function() Print.askPages(plugin, ui, total, cur, function(list) Print.bookDialog(plugin, ui, list or pages) end) end },
+        } },
+        print = function() Print.book(plugin, ui, chosen) end,
+    })
+end
+
+function Print.askPages(plugin, ui, total, cur, chosen)
     local InputDialog = require("ui/widget/inputdialog")
     local d
     d = InputDialog:new{
@@ -853,12 +957,13 @@ function Print.askPages(plugin, ui, total, cur)
         description = T(_("Pages 1 to %1, as the book is laid out now. For example: %2-%3, or 3, 7-9. Up to %4 pages at a time."), total, cur, math.min(total, cur + 2), Print.MAX_PAGES),
         input = tostring(cur),
         buttons = { {
-            { text = _("Cancel"), id = "close", callback = function() UIManager:close(d) end },
-            { text = _("Print"), is_enter_default = true, callback = function()
+            { text = _("Cancel"), id = "close", callback = function() UIManager:close(d); if chosen then chosen(nil) end end },
+            { text = chosen and _("Choose") or _("Print"), is_enter_default = true, callback = function()
                 local pages = Print.ranges(d:getInputText(), total)
                 if not pages then return info(T(_("Give pages between 1 and %1, such as 3-5 or 2, 9."), total), 4) end
                 if #pages > Print.MAX_PAGES then return info(T(_("That is %1 pages. Print up to %2 at a time."), #pages, Print.MAX_PAGES), 4) end
                 UIManager:close(d)
+                if chosen then return chosen(pages) end
                 Print.book(plugin, ui, pages)
             end },
         } },
@@ -888,12 +993,14 @@ function Print.settingsItems(plugin)
         },
         {
             text_func = function() return T(_("Paper: %1"), Print.paperName(Print.paper(plugin).id)) end,
-            sub_item_table = {
-                { text = _("Letter"), checked_func = function() return Print.paper(plugin).id == "letter" end, radio = true,
-                    callback = function() s.paper = "letter"; plugin:saveSoon() end },
-                { text = _("A4"), checked_func = function() return Print.paper(plugin).id == "a4" end, radio = true,
-                    callback = function() s.paper = "a4"; plugin:saveSoon() end },
-            },
+            sub_item_table = (function()
+                local list = {}
+                for _i, id in ipairs(Print.PAPER_ORDER) do
+                    list[#list + 1] = { text = Print.paperName(id), checked_func = function() return Print.paper(plugin).id == id end, radio = true,
+                        callback = function() s.paper = id; plugin:saveSoon() end }
+                end
+                return list
+            end)(),
         },
     }
     if Print.colour() then

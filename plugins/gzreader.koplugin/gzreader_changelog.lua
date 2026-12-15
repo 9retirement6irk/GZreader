@@ -9,6 +9,8 @@ return {
     {
         version = "next",
         changes = {
+            { short = "Printing: a banner at the top while it prints, so you can keep using the Kindle", text = "A print used to put up a window that had to be waited out. Now a banner across the top of the screen says where the print is and has Cancel, and the Kindle is yours meanwhile: keep reading, turn pages, write a note. It says when it's done and goes; a problem stays until tapped." },
+            { short = "Printing: both sides, colour or black and white, Legal and A5 paper, copies", text = "Printing opens with a window of choices: the paper size (Letter, A4, Legal, A5), one side or both sides (on a printer that can), colour or black and white (on a colour Kindle), and how many copies. In a book it has This page and Pages… too. The choices are kept for next time." },
             { short = "Printing: a book's pages and your notes on a printer on your Wi-Fi", text = "GZreader prints on a network printer (IPP: AirPrint and IPP Everywhere printers). Set one up in Settings → General → Printing: GZreader looks for printers on your Wi-Fi, or takes an address. In a book, the quick panel's Print tile prints this page or pages you choose (3-5, or 2, 7-9), as you see them, highlights included. An open note's options have Print…: its text is laid out for the paper, and each drawing or picture gets a page. The drawing screen's ⋮ has Print (this page, or all pages): each page as it is, with its paper. Pages are made on the Kindle, so no computer is needed; the printer has to take PDF or JPEG. Letter or A4, one side." },
         },
     },

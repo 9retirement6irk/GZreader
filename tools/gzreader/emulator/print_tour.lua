@@ -90,14 +90,15 @@ add({ fn = function()
     local tile = Print.tile(plugin(), ui)
     check(tile and tile.id == "print" and tile.label == "Print", "the quick panel has a Print tile in a book")
     local d = Print.bookDialog(plugin(), ui)
-    check(d and d.buttons and d.buttons[1][1].text == "This page (" .. cur .. ")" and d.buttons[2][1].text == "Pages…" and d.buttons[3][1].text == "Printer: Mock Printer",
-        "Print: This page, Pages…, the printer")
+    check(d and d.buttons and d.buttons[1][1].text == "\u{2713} This page (" .. cur .. ")" and d.buttons[1][2].text == "Pages…"
+        and d.buttons[2][1].text:find("Letter", 1, true) and d.buttons[#d.buttons][2].text == "Print 1 page",
+        "Print: this page or pages, the paper size, sides, copies, the printer, Print")
 end, after = 2 })
 add({ shot = "print-3-book-dialog" })
 add({ fn = function()
     for i = #UIM()._window_stack, 1, -1 do
         local w = UIM()._window_stack[i].widget
-        if w.buttons and tostring(w.title or ""):find("Print on", 1, true) then UIM():close(w) end
+        if w.buttons and tostring(w.title or ""):find("Print: ", 1, true) then UIM():close(w) end
     end
     printing("epub", function(Print) Print.book(plugin(), reader(), { 1, 2 }) end)
 end, after = 2 })

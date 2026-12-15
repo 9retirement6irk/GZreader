@@ -8,7 +8,7 @@ GZreader prints pages of the book you're reading, and your notes, on a printer o
 
 The same page has:
 
-- **Paper**: Letter or A4. It starts as what the printer says it is loaded with.
+- **Paper**: Letter, A4, Legal or A5. It starts as what the printer says it is loaded with.
 - **Print in black and white** (colour Kindles): off, colour pages print in colour on a colour printer.
 - **Print a test page**: one page that says the Kindle and the printer talk.
 - **Forget this printer**.
@@ -38,9 +38,9 @@ Printing a note also prints its drawings, each on a page of its own at the size 
 
 ## Things to know
 
-- A window shows where the job is (making pages ready, sending, waiting for the printer) and has **Cancel**. Cancelling stops before anything is sent; what the printer already has, it prints.
+- A banner across the top of the screen shows where the job is (making pages ready, sending, waiting for the printer) and has **Cancel**. The Kindle is yours meanwhile: keep reading, turn pages, write a note. Cancelling stops before anything is sent; what the printer already has, it prints. When it's done the banner says so for a few seconds and goes; if it didn't print, the banner stays until you tap it. One print at a time.
 - The printer has to take **PDF or JPEG**. Nearly all network printers from the last ten years take at least one. A printer that takes PDF gets all the pages as one job. One that only takes JPEG gets a job for each page, so its pages can mix with someone else's on a shared printer.
-- One side of the paper only, for now.
+- **The print window** comes first, wherever you print from: the paper size (Letter, A4, Legal, A5), **One side** or **Both sides** (turned on the long edge; only on a printer that can), **Colour** or **Black and white** (on a colour Kindle), the number of copies (up to 9), the printer, and **Print**. In a book it also has **This page** and **Pages…**. Your choices are kept for next time, except copies.
 - Printers that ask for a password aren't supported.
 - Not on Kindles that sync through a computer (no Wi-Fi).
 - GZreader's log never holds the printer's address or name, only that pages were sent and what the printer answered.
