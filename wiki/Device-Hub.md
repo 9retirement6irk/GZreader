@@ -70,11 +70,23 @@ If sign-in fails, the page gives the provider's reason. Usually the client secre
 
 ## The hub's page
 
-Three tabs at the top, **Users**, **Games** and **Activity**, then the **padlock** (managers) and Sign out. The page is dressed like a reading nook, as the GZreader website is: your services are notes pinned on a cork board, everyone else is a library card, a person's page is a card file with a notepad, and the padlock is a brass one. It follows your computer's dark mode.
+Four tabs at the top, **Users**, **Devices**, **Games** and **Activity**, then the **padlock** (managers) and Sign out. The page is dressed like a reading nook, as the GZreader website is: your services are notes pinned on a cork board, everyone else is a library card, a person's page is a card file with a notepad, and the padlock is a brass one. It follows your computer's dark mode.
 
 - **Users** has a card for each person. Yours shows your Kindles (green dot: has its key; orange: waiting; grey: hasn't sent one) and a tile for each service: ✓ kept at the hub, + not set.
 - Tap a card or a tile for that person's page: **Kindles**, the services, **Daily paper** and **Account** down the side.
 - The **padlock** locks and unlocks the sign-ins. Tap it for the passphrase (or **Lock**), every Kindle and whether it has its key, and **Look for new Kindles**. It stays unlocked while you move around; saving a form locks it again.
+
+## Devices: every Kindle at a glance
+
+The **Devices** tab lists every Kindle that's joined the hub, one card each. A manager sees everyone's (with whose it is); a member sees their own.
+
+- **When it was last seen.** A green dot and **On now** if it checked in within the last 10 minutes; otherwise "Seen 5 hours ago", **Not seen for 9 days** (three days or more), or **Never checked in** for one that joined and hasn't come back. A Kindle checks in when its Wi-Fi comes up and while it's in use, so one that's asleep or has Wi-Fi off isn't "on".
+- **Battery and storage** as bars (red when low), its **model**, **GZreader version** and **firmware**.
+- **Behind** marks a Kindle whose GZreader is older than the newest one among the hub's Kindles. Test builds count as the version they're built on.
+- Whether updates are automatic, its last backup, whether it has its key, and anything it's been asked to do that hasn't happened yet.
+- The same marks as its card (low battery, nearly full, not seen for), and **error in its log** or **warning in its log** with how long ago; hover for the line.
+
+At the top: how many Kindles, how many are on now, seen today, want a look, and behind. **Want a look** and **Not seen today** filter the list; the ones that want a look always come first. Tap a Kindle for its card on its person's page, where you rename it, ask it to update, restart or back up, or remove it. The page doesn't refresh on its own: tap **Refresh**.
 
 ## How each Kindle is
 

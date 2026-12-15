@@ -253,6 +253,25 @@ class Units(unittest.TestCase):
         self.assertEqual((ok.problems(), ok.oidc_issuer, ok.oidc), ([], "https://auth.example.com", True))
 
 
+    def test_device_status_and_versions(self):
+        from gzhub import pages
+        now = 1_000_000_000
+        self.assertEqual(pages.device_status({"last_seen": None}, now), ("never", "Never checked in"))
+        self.assertEqual(pages.device_status({"last_seen": now - 60}, now)[0], "on")
+        self.assertEqual(pages.device_status({"last_seen": now - 3 * 3600}, now), ("today", "Seen 3 hours ago"))
+        self.assertEqual(pages.device_status({"last_seen": now - 2 * 86400}, now)[0], "lately")
+        self.assertEqual(pages.device_status({"last_seen": now - 5 * 86400}, now), ("quiet", "Not seen for 5 days"))
+        self.assertEqual(pages.version_key("2026.12.14-beta.1a2b3c"), (2026, 12, 14))
+        self.assertLess(pages.version_key("2026.12.9"), pages.version_key("2026.12.14"))
+        self.assertEqual(pages.version_key(None), ())
+        fine = {"last_seen": now - 60, "battery": 80, "charging": 0, "version": "2026.12.14", "health": "{}"}
+        broke = dict(fine, health=json.dumps({"problem": {"level": "error", "text": "x", "at": now - 5}}))
+        warned = dict(fine, version="2026.12.1", health=json.dumps({"problem": {"level": "warning", "text": "x", "at": now - 5}}))
+        self.assertEqual(pages.devices_summary([fine, broke, warned], now),
+                         {"total": 3, "on": 3, "today": 3, "look": 1, "behind": 1, "newest": "2026.12.14"})
+        self.assertEqual(pages.devices_summary([], now), {"total": 0, "on": 0, "today": 0, "look": 0, "behind": 0, "newest": ""})
+
+
 class FirstRunAndPasswords(HubCase):
     def test_setup_then_sign_in(self):
         status, _t, headers = self.web.get("/")
@@ -963,6 +982,74 @@ class FamilyManager(HubCase):
         self.assertEqual(Client(self.port).api("/api/v1/checkin", {"battery": 70}, got["token"])[0], 200)
         self.web.post("/devices/%d/move" % dev_id, {"csrf": self.web.csrf(), "person": "999"})
         self.assertEqual(self.hub.db.device(dev_id)["user_id"], me["id"])
+
+    def test_the_devices_tab_shows_every_kindle_and_how_it_is(self):
+        self.add_person(username="maya", display_name="Maya", password="another long password")
+        maya = self.hub.db.user_by_name("maya")
+        _s, mine = self.enrol(name="Will's Kindle", version="2026.12.14")
+        _s, hers = self.enrol(self.new_code_for(maya["id"]), name="Maya's Kindle", version="2026.12.1")
+        _s, quiet = self.enrol(name="Attic Kindle", version="2026.12.14")
+        api = Client(self.port)
+        gb = 1024 * 1024 * 1024
+        self.assertEqual(api.api("/api/v1/checkin", {"battery": 82, "charging": True, "version": "2026.12.14",
+                                                     "health": {"free": 2 * gb, "total": 4 * gb, "firmware": "5.16.2"}}, mine["token"])[0], 200)
+        self.assertEqual(api.api("/api/v1/checkin", {"battery": 9, "version": "2026.12.1",
+                                                     "health": {"free": 50 * 1024 * 1024, "total": 4 * gb}}, hers["token"])[0], 200)
+        self.hub.db.update_device(quiet["device"]["id"], last_seen=time.time() - 6 * 86400)
+        self.web.post("/devices/%d/do" % mine["device"]["id"], {"csrf": self.web.csrf(), "action": "restart"})
+        status, text, _h = self.web.get("/devices")
+        self.assertEqual(status, 200)
+        self.assertIn('href="/devices"', self.web.get("/")[1])
+        for name in ("Will&#x27;s Kindle", "Maya&#x27;s Kindle", "Attic Kindle"):
+            self.assertIn(name, text)
+
+        def card(dev):
+            return re.search(r'<a class="card devline"[^>]*data-device="%d".*?</a>' % dev["device"]["id"], text, re.S).group(0)
+
+        def stat(name):
+            return int(re.search(r'data-stat="%s"><b>(\d+)</b>' % name, text).group(1))
+        self.assertEqual((stat("kindles"), stat("on-now"), stat("seen-today"), stat("want-a-look"), stat("behind")), (3, 2, 2, 2, 1))
+        own = card(mine)
+        self.assertIn('data-status="on"', own)
+        self.assertIn("On now", own)
+        self.assertIn("82% · charging", own)
+        self.assertIn("2 GB free", own)
+        self.assertIn("GZreader 2026.12.14", own)
+        self.assertIn("firmware 5.16.2", own)
+        self.assertIn("Asked: Restart GZreader", own)
+        self.assertNotIn("behind", own)
+        self.assertIn('href="/users/%d?s=kindles#device-%d"' % (self.hub.db.user_by_name("will")["id"], mine["device"]["id"]), own)
+        other = card(hers)
+        self.assertIn("<small>Maya</small>", other)
+        self.assertIn(">low battery<", other)
+        self.assertIn(">nearly full<", other)
+        self.assertIn(">behind<", other)
+        attic = card(quiet)
+        self.assertIn('data-status="quiet"', attic)
+        self.assertIn("Not seen for 6 days", attic)
+        # those that want a look come first; the one that's fine last
+        order = [int(n) for n in re.findall(r'class="card devline"[^>]*data-device="(\d+)"', text)]
+        self.assertEqual(order[-1], mine["device"]["id"])
+        # the filters
+        look = self.web.get("/devices?show=look")[1]
+        self.assertEqual(sorted(int(n) for n in re.findall(r'data-device="(\d+)"', look)), sorted([hers["device"]["id"], quiet["device"]["id"]]))
+        away = self.web.get("/devices?show=quiet")[1]
+        self.assertEqual([int(n) for n in re.findall(r'data-device="(\d+)"', away)], [quiet["device"]["id"]])
+        # a member sees only their own, with no owner line
+        maya_web = Client(self.port)
+        maya_web.post("/login", {"username": "maya", "password": "another long password"})
+        status, theirs, _h = maya_web.get("/devices")
+        self.assertEqual(status, 200)
+        self.assertIn("Maya&#x27;s Kindle", theirs)
+        self.assertNotIn("Attic Kindle", theirs)
+        self.assertNotIn("<small>Maya</small>", theirs)
+        # nobody signed in is sent to sign in
+        self.assertEqual(Client(self.port).get("/devices")[0], 303)
+
+    def test_the_devices_tab_with_no_kindles(self):
+        status, text, _h = self.web.get("/devices")
+        self.assertEqual(status, 200)
+        self.assertIn("No Kindle has joined yet", text)
 
     def test_members_cannot_manage(self):
         self.add_person(username="sam", display_name="Sam", password="another long password")

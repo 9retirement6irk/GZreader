@@ -40,6 +40,13 @@ Standard library only (Python 3.9 or newer): there is nothing to install.
 `HUB_NAME` (optional) is the household's name for the hub, shown at the top of every page. The pages' fonts, Lora and Patrick Hand (SIL Open Font License, `gzhub/static/fonts/`), are served by the hub itself at `/static/fonts/` (also before signing in; the pages' policy allows fonts only from the hub).
     python3 tests/test_hub.py
 
+## The Devices tab
+
+`GET /devices` (`pages.devices_page`, `server.devices_page`): every device a person may see (`db.devices`), from what
+check-ins already record: nothing new is stored and devices send nothing new. `pages.device_status` words the last
+check-in ("on" within `AWAKE`, 10 minutes); `pages.devices_summary` counts; `pages.version_key` compares versions
+("behind" is against the newest version among the listed devices, not against a release feed).
+
 ## The device API (version 1)
 
 JSON over HTTPS, under the hub's address.
