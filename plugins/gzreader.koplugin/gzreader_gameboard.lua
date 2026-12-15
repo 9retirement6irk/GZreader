@@ -702,6 +702,10 @@ Board.ACHIEVEMENTS = {
     { id = "wordtiles_all", group = "words", title = _("All seven"), text = _("Lay all seven of your tiles in one turn of Word Tiles."), test = function(s) return (s.wordtiles_all or 0) >= 1 end },
     { id = "hangman", group = "words", title = _("Off the hook"), text = _("Win a game of Hangman."), test = function(s) return (s.counts.hangman or 0) >= 1 end },
     { id = "hangman_clean", group = "words", title = _("Not one wrong"), text = _("Win at Hangman on your own without a wrong letter."), test = function(s) return (s.hangman_clean or 0) >= 1 end },
+    { id = "wordguess", group = "words", title = _("Got it"), text = _("Guess the word at Five Letters."), test = function(s) return (s.counts.wordguess or 0) >= 1 end },
+    { id = "wordguess_quick", group = "words", title = _("In three"), text = _("Guess the word at Five Letters within three tries."), test = function(s) return (s.wordguess_quick or 0) >= 1 end },
+    { id = "groups", group = "words", title = _("Sorted"), text = _("Find all four groups at Groups of Four."), test = function(s) return (s.counts.groups or 0) >= 1 end },
+    { id = "groups_clean", group = "words", title = _("Sure of it"), text = _("Win at Groups of Four without a mistake."), test = function(s) return (s.groups_clean or 0) >= 1 end },
     { id = "paper", group = "puzzles", title = _("The whole paper"), text = _("Finish a crossword, a word search and a scramble of the same day's paper."), test = function(s) return (s.paper or 0) >= 1 end },
     { id = "unaided", group = "words", title = _("No help needed"), text = _("Fill in a crossword without Check."), test = function(s) return (s.unaided or 0) >= 1 end },
     { id = "quick", group = "puzzles", title = _("Quick thinker"), text = _("Finish a puzzle within three minutes of starting it."), test = function(s) return (s.quick or 0) >= 1 end },
@@ -980,6 +984,8 @@ function Board.kindName(kind)
     if kind == "mahjong" then return _("Mahjong") end
     if kind == "hangman" then return _("Hangman") end
     if kind == "battleship" then return _("Battleship") end
+    if kind == "wordguess" then return _("Five Letters") end
+    if kind == "groups" then return _("Groups of Four") end
     return require("gzreader_puzzlescreen").tabLabel(kind)
 end
 

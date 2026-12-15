@@ -106,8 +106,8 @@ add({ fn = function(E)
     E.board = b
     local kinds = {}
     for _i, c in ipairs(b and b.cards or {}) do kinds[#kinds + 1] = c.kind end
-    check(E, b ~= nil and #b.items == 13 and table.concat(kinds, " ") == "cross words scramble maze bingo mosaic mancala wordtiles mahjong hangman battleship" and b.ach and b.ach.tro and b.ach.streak,
-        "opened: a game table: eleven game cards (… mahjong, hangman, battleship) in three rows of four, and one Achievements panel (trophies, this week, latest): " .. (b and #b.items or 0))
+    check(E, b ~= nil and #b.items == 15 and table.concat(kinds, " ") == "cross words scramble maze bingo mosaic mancala wordtiles mahjong hangman battleship wordguess groups" and b.ach and b.ach.tro and b.ach.streak,
+        "opened: a game table: thirteen game cards (… battleship, five letters, groups of four) in four rows of four, and one Achievements panel (trophies, this week, latest): " .. (b and #b.items or 0))
     check(E, b.cards[9].kind == "mahjong" and b.cards[9].y > b.cards[6].y and b.cards[9].x == b.cards[1].x and b.cards[11].kind == "battleship" and b.cards[11].y == b.cards[9].y,
         "Mahjong, Hangman and Battleship: the third row")
     local note = b and cardOf(b, "words").note
