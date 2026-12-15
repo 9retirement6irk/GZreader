@@ -26966,7 +26966,7 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
             check(GM.opens("A category…") and not GM.opens("Today's paper") and not GM.opens(""), "an answer ending in … opens another list")
             local c1, h1 = GM.columns(10, 800, 54, 40, false)
             local c2, h2 = GM.columns(17, 800, 54, 40, false)
-            local c3, h3 = GM.columns(17, 500, 54, 40, false)
+            local c3, h3 = GM.columns(17, 450, 54, 40, false)
             local c5, h5 = GM.columns(13, 560, 54, 40, false)
             check(c1 == 1 and h1 == 54 and c2 == 2 and h2 == 54 and c3 == 2 and h3 == 40 and c5 == 2 and h5 == 54 and GM.columns(40, 500, 54, 40, false) == nil
                 and GM.columns(0, 500, 54, 40, false) == nil,
