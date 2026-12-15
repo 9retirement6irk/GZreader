@@ -16974,6 +16974,42 @@ print("Notes (Memos v0.31)")
                 check(all_same and before ~= snapshot(b) and changed.page > 0 and changed.tint > 0 and changed.screen > 0,
                     "drawing, colour screen: the highlighter, pencil and shader written directly give exactly the pixels getPixel/setPixel gave (page "
                         .. changed.page .. ", ink colours " .. changed.tint .. ", screen " .. changed.screen .. " changed)")
+                -- a wide flat line paints only what its last disc left: the same pixels, far fewer gone over
+                local function line(d, kind, style, hex)
+                    local stroke = { kind = kind }
+                    local pts = { { 6, 10 }, { 9, 11 }, { 12, 12 }, { 15, 14 }, { 18, 15 }, { 22, 15 }, { 22, 15 }, { 27, 19 }, { 44, 26 } }
+                    d._gray_visited, d._gray_prev = 0, nil
+                    for i = 1, #pts - 1 do draw(d, { pts[i][1], pts[i][2], pts[i + 1][1], pts[i + 1][2], 5, hex, style.gray, nil, stroke }) end
+                    return d._gray_visited
+                end
+                local lean, whole = drawing(true), drawing(true)
+                whole.gray_whole_discs = true
+                local n_lean, n_whole = line(lean, "highlighter", HL, "#ffd43b"), line(whole, "highlighter", HL, "#ffd43b")
+                local same_hl = snapshot(lean) == snapshot(whole)
+                local s_lean, s_whole = line(lean, "shader", SH, "#1971c2"), line(whole, "shader", SH, "#1971c2")
+                check(same_hl and snapshot(lean) == snapshot(whole) and n_lean * 3 < n_whole and s_lean * 3 < s_whole,
+                    "drawing: a highlighter's or shader's line paints only what its last disc left: exactly the same pixels, a third of the work or less ("
+                        .. n_lean .. " of " .. n_whole .. " pixels gone over)")
+                -- (not from a disc that isn't there: a piece that starts elsewhere, or on another page, is painted whole)
+                local apart = drawing(true)
+                local st_a = { kind = "highlighter" }
+                draw(apart, { 6, 10, 9, 11, 5, "#ffd43b", HL.gray, nil, st_a })
+                local v0 = apart._gray_visited
+                draw(apart, { 20, 20, 23, 21, 5, "#ffd43b", HL.gray, nil, st_a })
+                local v1 = apart._gray_visited - v0
+                apart._gray_prev.page = {} -- (as after the page was changed)
+                draw(apart, { 23, 21, 26, 22, 5, "#ffd43b", HL.gray, nil, st_a })
+                local v2 = apart._gray_visited - v0 - v1
+                draw(apart, { 26, 22, 29, 23, 5, "#ffd43b", HL.gray, nil, st_a })
+                local v3 = apart._gray_visited - v0 - v1 - v2
+                check(DS.toolCounts({ { kind = "shader" }, {}, { kind = "shader" }, { kind = "pencil" } }) == "shader 2, pen 1, pencil 1" and DS.toolCounts({}) == ""
+                    and DS.SLOW_REDRAW == 2, "drawing: a slow redraw's log line counts its strokes by tool")
+                local pencil = drawing(true)
+                draw(pencil, { 4, 20, 26, 24, 3, "#e03131", PE.gray, SketchC.grainDensity("pencil", 0.6, 0.3), { kind = "pencil" } })
+                check(v1 == v0 and v2 == v0 and v3 * 2 < v0 and pencil._gray_prev == nil
+                    and dsrc:find("self._gray_prev = nil -- (a stroke drawn again from its start", 1, true) ~= nil
+                    and dsrc:find("self._gray_prev = nil -- (the area was cleared", 1, true) ~= nil,
+                    "…a piece that doesn't go on from the last one, or a page changed since, is painted whole; the pencil always; a stroke drawn again starts whole")
                 -- the shader: a pixel a step deeper once in a stroke, however often its discs pass over it
                 local mask = b._shade_mask
                 local once = snapshot(b)

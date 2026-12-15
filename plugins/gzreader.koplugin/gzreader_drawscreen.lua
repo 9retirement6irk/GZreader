@@ -1424,12 +1424,46 @@ function DrawScreen:inkGray(seg, screen_bb, rows, tint)
         end
     end
     -- (the pencil's specks hide the scallops of discs set a little further apart: fewer to paint)
-    for _i, p in ipairs(Sketch.stamps(seg[1], seg[2], seg[3], seg[4], grain and 1.4 * r or r)) do
-        local under = screen_bb and self:underControls(p[1], p[2], r)
+    -- A flat grey tool (the highlighter, the shader) paints the same thing on a pixel however
+    -- often its discs pass over it, and its discs overlap almost wholly: a wide line touched
+    -- every pixel under it dozens of times (a coloured-in page of 222 strokes took 12 s to open
+    -- and 30 to 50 s zoomed in; the owner's log, 2026-12-15). So a disc paints only what the
+    -- disc before it in the same stroke left: `self._gray_prev`, that disc, when it was painted
+    -- on this page with this radius and tone, and this piece of line goes on from it. The pencil
+    -- is left as it was (a speck depends on which disc reaches it).
+    local stroke = seg[9]
+    local can_skip = stroke ~= nil and not grain and not self.gray_whole_discs
+    local prev = can_skip and self._gray_prev or nil
+    if prev and not (prev.stroke == stroke and prev.r == r and prev.gray == gray and prev.page == self.canvas_bb and prev.screen == screen_bb
+            and prev.cx == c.x and prev.cy == c.y) then
+        prev = nil
+    end
+    local visited = 0
+    for n, p in ipairs(Sketch.stamps(seg[1], seg[2], seg[3], seg[4], grain and 1.4 * r or r)) do
+        local under = screen_bb and self:underControls(p[1], p[2], r) or false
+        -- (the first disc of this piece: only when the piece starts where the last one ended)
+        local q = prev
+        if q and ((n == 1 and (q.x ~= p[1] or q.y ~= p[2])) or q.under ~= under) then q = nil end
         for dy = -r, r do
             local dx = rows[dy]
             local px, py = p[1] - dx - c.x, p[2] + dy - c.y
-            for k = 0, 2 * dx do
+            -- (this row of the disc, less what the disc before covered of it: a piece to its left, a piece to its right)
+            local a1, b1, a2, b2 = 0, 2 * dx, 1, 0
+            if q then
+                local qdy = p[2] + dy - q.y
+                if qdy >= -r and qdy <= r then
+                    local qdx = rows[qdy]
+                    local kl, kr = q.x - qdx - (p[1] - dx), q.x + qdx - (p[1] - dx)
+                    if kl <= b1 and kr >= a1 then
+                        b1, a2, b2 = math.min(b1, kl - 1), math.max(a1, kr + 1), 2 * dx
+                    end
+                end
+            end
+            visited = visited + math.max(0, b1 - a1 + 1) + math.max(0, b2 - a2 + 1)
+            for part = 1, 2 do
+            local ka, kb = a1, b1
+            if part == 2 then ka, kb = a2, b2 end
+            for k = ka, kb do
                 -- (the grain goes by the page's pixel: the same wherever the stroke is drawn from)
                 local x = px + k
                 local hit = not grain or grainHit(x, py, grain, (k - dx) * (k - dx) + dy * dy, r)
@@ -1494,8 +1528,15 @@ function DrawScreen:inkGray(seg, screen_bb, rows, tint)
                     end
                 end
             end
+            end
+        end
+        if can_skip then
+            prev = { stroke = stroke, r = r, gray = gray, page = self.canvas_bb, screen = screen_bb, cx = c.x, cy = c.y, x = p[1], y = p[2], under = under }
         end
     end
+    self._gray_prev = can_skip and prev or nil
+    -- (how many pixels were gone over: a test counts them)
+    self._gray_visited = (self._gray_visited or 0) + visited
 end
 
 --- True when a disc of radius `r` at screen (x, y) touches something laid over the page.
@@ -1803,6 +1844,7 @@ function DrawScreen:repaintCanvas()
     for _i, st in ipairs(list) do
         if not sk.zoomed or (st.color and not self.tint_bb) or DrawScreen.strokeOnCanvas(sk, st) then
             local before = segs_inked
+            self._gray_prev = nil -- (a stroke drawn again from its start: nothing of it is on the page yet)
             strokeSegments(sk, st, ink)
             if segs_inked > before then inked = inked + 1 end
         end
@@ -1813,9 +1855,29 @@ function DrawScreen:repaintCanvas()
         v.n, v.cpu, v.inked, v.strokes = v.n + 1, v.cpu + os.clock() - cpu, v.inked + inked, v.strokes + #list
         self._view_paints = v
     end
-    if t0 then self:noteRedraw(DrawScreen.clock() - t0, #list) end
+    if t0 then
+        local took = DrawScreen.clock() - t0
+        self:noteRedraw(took, #list)
+        -- (a slow one: which tools its strokes are, to see what the time went on)
+        if took >= DrawScreen.SLOW_REDRAW then Log.info("drawing: a slow redraw's strokes: " .. DrawScreen.toolCounts(list)) end
+    end
     self._painted_view = DrawScreen.viewOf(sk)
     if self._view_base then self._view_base.bb:free(); self._view_base = nil end
+end
+
+DrawScreen.SLOW_REDRAW = 2 -- seconds
+
+--- "highlighter 180, pen 40, shader 2": how many strokes of each tool (the most first).
+function DrawScreen.toolCounts(list)
+    local n, kinds = {}, {}
+    for _i, st in ipairs(list or {}) do
+        local k = type(st) == "table" and st.kind or "pen"
+        if not n[k] then n[k] = 0; kinds[#kinds + 1] = k end
+        n[k] = n[k] + 1
+    end
+    table.sort(kinds, function(a, b) if n[a] ~= n[b] then return n[a] > n[b] end return a < b end)
+    for i, k in ipairs(kinds) do kinds[i] = k .. " " .. n[k] end
+    return table.concat(kinds, ", ")
 end
 
 --- The view a sketch shows (to tell whether a page drawn for it still is).
@@ -1990,6 +2052,7 @@ function DrawScreen:repaintArea(area, quiet)
             if (st.kind == "highlighter") == (pass == 1) then
                 local b = sk:strokeBox(st)
                 if b and crosses(b.x0, b.y0, b.x1, b.y1) then
+                    self._gray_prev = nil -- (the area was cleared: nothing of this stroke is on it yet)
                     for _j, seg in ipairs(strokeSegments(sk, st)) do
                         local r = seg[5] + 2
                         if crosses(math.min(seg[1], seg[3]) - c.x - r, math.min(seg[2], seg[4]) - c.y - r,
