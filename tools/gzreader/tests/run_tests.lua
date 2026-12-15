@@ -4434,7 +4434,8 @@ print("Recipes tab in the Bookshelf view: the cookbook binder, a recipe's page, 
         local L = Binder.layout(kinds, size[1], size[2], one)
         local P = L.page
         local fine = L.fits and #L.flow == 21 and L.per_page >= 3
-            and L.cover.x >= 0 and L.cover.y >= L.sign.y + L.sign.h and L.cover.y + L.cover.h <= size[2]
+            and L.cover.x >= 0 and L.cover.y > 0 and L.cover.y <= 8 and L.cover.y + L.cover.h <= size[2] and size[2] - L.cover.y - L.cover.h <= 8
+            and L.refresh.y == L.search.y and L.refresh.x > L.search.x + L.search.w and L.refresh.x + L.refresh.w == L.text.x + L.text.w
             and P.x > L.cover.x and P.x + P.w == L.cover.x + L.cover.w and P.y + P.h < L.cover.y + L.cover.h
             and L.search.x >= L.text.x and L.search.x + L.search.w <= P.x + P.w and L.search.y > P.y and L.search.y + L.search.h <= L.head.y
             and L.list.y >= L.head.y + L.head.h and L.list.y + L.per_page * L.row_h <= L.foot.y and L.foot.y + L.foot.h <= P.y + P.h
@@ -4449,10 +4450,10 @@ print("Recipes tab in the Bookshelf view: the cookbook binder, a recipe's page, 
         fine = fine and next_k == 22
         if not fine then all_ok = false; print("  (the binder doesn't work out at " .. size[1] .. "x" .. size[2] .. ")") end
     end
-    check(all_ok, "the binder: at every screen size the page sits in the cover, the tape, contents, foot and corner inside it, the dividers down its right edge, every line once, in order")
+    check(all_ok, "the binder: at every screen size the cover fills the tab (from under the status bar), the tape and Refresh across its top, contents, foot and corner inside the page, the dividers down its right edge, every line once, in order")
     local Lk = Binder.layout(kinds, 600, 574, one)
-    check(Lk.per_page == 7 and #Lk.pages == 3 and Lk.tabs == 5 and not Binder.layout(kinds, 600, 330, one).fits and not Binder.layout(kinds, 240, 600, one).fits,
-        "the binder: a Kindle 3's page holds 7 lines and 5 dividers; a page too short or narrow gets the box or the list (" .. Lk.per_page .. ", " .. Lk.tabs .. ")")
+    check(Lk.per_page == 8 and #Lk.pages == 3 and Lk.tabs == 6 and not Binder.layout(kinds, 600, 330, one).fits and not Binder.layout(kinds, 240, 600, one).fits,
+        "the binder: a Kindle 3's page holds 8 lines and 6 dividers; a page too short or narrow gets the box or the list (" .. Lk.per_page .. ", " .. Lk.tabs .. ")")
 
     -- what's on a page
     local cats = {}
@@ -4463,17 +4464,17 @@ print("Recipes tab in the Bookshelf view: the cookbook binder, a recipe's page, 
         askCategory = function() picked[#picked + 1] = "window" end }
     local drawn = {}
     local m = { page = 1, page_num = 3, updateItems = function(mm) drawn[#drawn + 1] = mm.page end }
-    local letters = { "Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P", "A", "S", "D", "F", "G", "H", "J", "K" }
+    local letters = { "Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P", "A", "S", "D", "F", "G", "H", "J", "K", "L", "Z" }
     local places = Binder.fill(Lk, 1, b_items, kinds, tab, letters, m, function(label) return 40 + 8 * #label end)
     local desc = {}
     for _i, pl in ipairs(places) do desc[#desc + 1] = pl.kind .. ":" .. tostring(pl.letter) .. (pl.kind == "tab" and ("=" .. pl.label .. (pl.chosen and "*" or "")) or "") end
-    check(table.concat(desc, " ") == "refresh:Q search:W line:E line:R line:T line:Y line:U line:I line:O order:P new:A more:S corner:D tab:F=All tab:G=Baking tab:H=Breakfast* tab:J=Dinner tab:K=More…",
+    check(table.concat(desc, " ") == "search:Q refresh:W line:E line:R line:T line:Y line:U line:I line:O line:P order:A new:S more:D corner:F tab:G=All tab:H=Baking tab:J=Breakfast* tab:K=Dinner tab:L=Drinks tab:Z=More…",
         "the binder: a page's places and their letters, in order (" .. table.concat(desc, " ") .. ")")
-    check(places[1].entry == b_items[1] and places[2].entry == b_items[2] and places[3].entry == b_items[6] and places[10].entry == b_items[4]
-        and places[11].entry == b_items[5] and places[12].entry == b_items[26] and places[11].label == "+ New" and places[12].label == "More ›",
+    check(places[1].entry == b_items[2] and places[2].entry == b_items[1] and places[2].label == "Refresh" and places[3].entry == b_items[6] and places[11].entry == b_items[4]
+        and places[12].entry == b_items[5] and places[13].entry == b_items[26] and places[12].label == "+ New" and places[13].label == "More ›",
         "the binder: Refresh, Search, the contents' lines, the order, New recipe and More recipes are the list's own rows (short labels when the long ones don't fit)")
     local roomy = Binder.fill(Lk, 1, b_items, kinds, tab, nil, m, function() return 30 end)
-    check(roomy[10].label == "A to Z" and roomy[11].label == "+ New recipe" and roomy[12].label == "More recipes · 20 of 60",
+    check(roomy[11].label == "A to Z" and roomy[12].label == "+ New recipe" and roomy[13].label == "More recipes · 20 of 60",
         "the binder: the foot's tags say it in full when they fit")
     local tabs, tabs_ok = {}, true
     for _i, pl in ipairs(places) do if pl.kind == "tab" then tabs[#tabs + 1] = pl end end
@@ -4481,10 +4482,10 @@ print("Recipes tab in the Bookshelf view: the cookbook binder, a recipe's page, 
         tabs_ok = tabs_ok and t.x == Lk.tab.x and t.h == Lk.tab.h and (k == 1 or t.y == tabs[k - 1].y + Lk.tab.h + Lk.tab.gap)
             and t.w == (t.chosen and Lk.tab.out or Lk.tab.w)
     end
-    check(tabs_ok and #tabs == 5, "the binder: the dividers one under another down the page's edge, the chosen one sticking out further")
-    tabs[1].entry.callback(); tabs[2].entry.callback(); tabs[5].entry.callback()
+    check(tabs_ok and #tabs == 6, "the binder: the dividers one under another down the page's edge, the chosen one sticking out further")
+    tabs[1].entry.callback(); tabs[2].entry.callback(); tabs[6].entry.callback()
     check(table.concat(picked, ",") == "all,c1,window", "the binder: a divider sets the category (All clears it; More… opens the Category window)")
-    local corner = places[13]
+    local corner = places[14]
     local foot_ok = corner.label == "1/3 ›" and corner.x == Lk.corner.x
     for _i, pl in ipairs(places) do
         if pl.kind == "order" or pl.kind == "new" or pl.kind == "more" then
@@ -4506,7 +4507,14 @@ print("Recipes tab in the Bookshelf view: the cookbook binder, a recipe's page, 
     for _i, pl in ipairs(last) do if pl.kind == "note" and pl.acts then note_ok = false end end
     check(not has_corner and note_ok, "the binder: one page: no corner; a note (why it couldn't update) is a line that does nothing")
     check(Binder.section(tab) == "Breakfast · 60" and Binder.section({ filter = { search = "pie" }, list = { items = { 1, 2 } } }) == "“pie” · 2"
-        and Binder.section({ filter = {} }) == "Everything", "the binder: beside Contents, the category or the words searched for, and how many")
+        and Binder.section({ filter = {} }) == "Everything" and Binder.section(tab, "60 recipes · just now") == "Breakfast · 60 · just now",
+        "the binder: beside Contents, the category or the words searched for, how many, and when the list was fetched")
+    local bsrc0 = io.open(PLUGIN .. "/gzreader_recipebinder.lua", "rb"):read("*a")
+    check(bsrc0:find("foot.footer(m, false)", 1, true) and bsrc0:find("foot.hideFooter(m)", 1, true) and bsrc0:find("foot.footer(menu, true)", 1, true),
+        "the binder: no ‹ 1/2 › pager under it (its room is the binder's, as the Library's); the box or the list get theirs back")
+    local rsrc0 = io.open(PLUGIN .. "/gzreader_recipes.lua", "rb"):read("*a")
+    check(rsrc0:find("title_bar_fm_style = true,", 1, true) and rsrc0:find("subtitle = false,", 1, true),
+        "the Recipes tab: no empty subtitle line under the status row (the binder starts right under it)")
 
     -- when
     Shop.bookshelf = function() return true end

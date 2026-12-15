@@ -18,7 +18,12 @@ the list (gzreader_recipes.lua).
 - at the foot: the order and New recipe as paper tags, More recipes while
   Mealie has more, and the page's dog-eared corner: which page, and a tap
   turns it (from the last page back to the first);
-- Refresh (with how many recipes and when) on the counter above the binder.
+- Refresh as a paper tag beside the tape; when the list was fetched beside
+  "Contents".
+
+The binder fills the tab from under the status bar to the tab bar: the
+list's own foot (‹ 1/2 ›, ZenOS's pager) isn't drawn, and its room is the
+binder's (gzreader_covermenu.lua's CoverMenu.footer, as the Library).
 
 On a colour screen the cover is green cloth, the paper cream with blue
 lines and a pink margin, the tape blue and the dividers in five colours;
@@ -99,25 +104,26 @@ end
 
 --- Where everything goes in a w x h page (px; s = the screen's scale
 --- function). `kinds`: the box's kinds (gzreader_recipebox.lua View.kinds).
---- Pure: tested in run_tests.lua. { fits, per_page, row_h, sign, cover,
---- page, holes = { y… }, margin_x, text = { x, w }, search, head, list,
+--- Pure: tested in run_tests.lua. { fits, per_page, row_h, cover, page,
+--- holes = { y… }, margin_x, text = { x, w }, search, refresh, head, list,
 --- foot = { y, h }, corner, tabs (how many fit), tab = { x, y, w, h, gap,
 --- out }, pages = { { first, last } }, flow }.
 function Binder.layout(kinds, w, h, s)
     s = s or S
     local L = { w = w, h = h, fits = true, pages = {}, flow = {}, row_h = s(Binder.ROW_H) }
-    local pad, sign_h = s(14), s(30)
+    local pad = s(14)
     local tabs_w = s(46)
-    L.sign = { x = pad, y = s(6), w = w - 2 * pad, h = sign_h }
-    local top = L.sign.y + sign_h + s(6)
-    L.cover = { x = pad, y = top, w = w - 2 * pad - tabs_w, h = h - top - s(12) }
+    local top = s(8)
+    L.cover = { x = pad, y = top, w = w - 2 * pad - tabs_w, h = h - top - s(8) }
     L.page = { x = L.cover.x + s(34), y = L.cover.y + s(10), w = L.cover.w - s(34), h = L.cover.h - s(20) }
     local P = L.page
     L.holes = { P.y + math.floor(P.h * 0.17), P.y + math.floor(P.h * 0.5), P.y + math.floor(P.h * 0.83) }
     L.hole_x = P.x + s(15)
     L.margin_x = P.x + s(32)
     L.text = { x = P.x + s(44), w = P.w - s(44) - s(16) }
-    L.search = { x = L.text.x, y = P.y + s(14), w = math.min(L.text.w, s(340)), h = s(42) }
+    local refresh_w = s(112)
+    L.search = { x = L.text.x, y = P.y + s(14), w = math.min(L.text.w - refresh_w - s(12), s(340)), h = s(42) }
+    L.refresh = { x = L.text.x + L.text.w - refresh_w, y = L.search.y, w = refresh_w, h = L.search.h }
     L.head = { y = L.search.y + L.search.h + s(10), h = s(46) }
     L.foot = { y = P.y + P.h - s(12) - s(44), h = s(44) }
     L.corner = { x = P.x + P.w - s(84), y = L.foot.y, w = s(84), h = s(44) }
@@ -175,15 +181,15 @@ function Binder.fill(L, n, items, kinds, tab, shortcuts, m, width_of)
         for i, kk in ipairs(kinds) do if kk == kind then return items[i], i end end
     end
     local function acts(e) return type(e) == "table" and type(e.callback) == "function" and e.select_enabled ~= false end
-    -- Refresh, on the counter
-    local e, i = rowOf("refresh")
-    if e then
-        out[#out + 1] = { kind = "refresh", x = L.sign.x, y = L.sign.y, w = L.sign.w, h = L.sign.h, entry = e, i = i, acts = acts(e), letter = acts(e) and letter() or nil }
-    end
-    -- Search, the tape
-    e, i = rowOf("search")
+    -- Search, the tape; Refresh, a tag beside it
+    local e, i = rowOf("search")
     if e then
         out[#out + 1] = { kind = "search", x = L.search.x, y = L.search.y, w = L.search.w, h = L.search.h, entry = e, i = i, acts = acts(e), letter = acts(e) and letter() or nil }
+    end
+    e, i = rowOf("refresh")
+    if e then
+        out[#out + 1] = { kind = "refresh", label = _("Refresh"), x = L.refresh.x, y = L.refresh.y, w = L.refresh.w, h = L.refresh.h, entry = e, i = i,
+            acts = acts(e), letter = acts(e) and letter() or nil }
     end
     -- the contents
     local page = L.pages[n] or { first = 1, last = 0 }
@@ -258,13 +264,17 @@ function Binder.fill(L, n, items, kinds, tab, shortcuts, m, width_of)
     return out
 end
 
---- What the heading says beside "Contents": the category and how many.
-function Binder.section(tab)
+--- What the heading says beside "Contents": the category, how many, and
+--- when the list was fetched (`fetched`: Refresh's row's "18 recipes · just
+--- now": its part after the dot).
+function Binder.section(tab, fetched)
     local f = tab and tab.filter or {}
     local name = f.category and f.category.name or (f.search and T(_("“%1”"), f.search)) or _("Everything")
     local list = tab and tab.list
-    if not list then return name end
-    return name .. " · " .. tostring(list.total or #(list.items or {}))
+    if list then name = name .. " · " .. tostring(list.total or #(list.items or {})) end
+    local when = type(fetched) == "string" and fetched:match("·%s*(.-)%s*$")
+    if when and when ~= "" then name = name .. " · " .. when end
+    return name
 end
 
 ---------------------------------------------------------------- painting bits
@@ -306,20 +316,6 @@ local function ring(bb, pl, r, inset)
     if pl.hot.focused then
         local o = inset or 0
         Shop().draw.focusRing(bb, { x = r.x + o, y = r.y + o, w = r.w - 2 * o, h = r.h - 2 * o })
-    end
-end
-
-function Page:paintSign(bb, x, y, pl)
-    local D = Shop().draw
-    local r = D.sign(bb, self.menu, { x = x + pl.x, y = y + pl.y + S(3), h = pl.h - S(6) }, pl.entry.text or "", nil, pl.letter)
-    ring(bb, pl, r)
-    if pl.entry.mandatory and pl.entry.mandatory ~= "" then
-        local TextWidget = require("ui/widget/textwidget")
-        local t = TextWidget:new{ text = pl.entry.mandatory, face = Font:getFace("cfont", 13), fgcolor = D.gray(0.85),
-            max_width = pl.w - r.w - S(12) }
-        local sz = t:getSize()
-        t:paintTo(bb, x + pl.x + pl.w - sz.w, y + pl.y + math.floor((pl.h - sz.h) / 2))
-        t:free()
     end
 end
 
@@ -448,7 +444,6 @@ function Page:paintTo(bb, x, y)
         table.insert(by[pl.kind], pl)
     end
     local function each(kind, fn) for _i, pl in ipairs(by[kind] or {}) do fn(self, bb, x, y, pl) end end
-    each("refresh", self.paintSign)
     -- the dividers first: the page lies over their roots
     each("tab", self.paintTab)
     -- the cover and the page
@@ -483,12 +478,15 @@ function Page:paintTo(bb, x, y)
     local hw = D.text(bb, _("Contents"), D.hand(36), x + L.text.x, hy, { middle = true }).w
     do
         local TextWidget = require("ui/widget/textwidget")
-        local t = TextWidget:new{ text = Binder.section(self.tab), face = Font:getFace("cfont", 13), max_width = L.text.w - hw - S(16) }
+        local fetched
+        for _i, pl in ipairs(self.places) do if pl.kind == "refresh" then fetched = pl.entry.mandatory end end
+        local t = TextWidget:new{ text = Binder.section(self.tab, fetched), face = Font:getFace("cfont", 13), max_width = L.text.w - hw - S(16) }
         local sz = t:getSize()
         t:paintTo(bb, x + L.text.x + L.text.w - sz.w, hy - math.floor(sz.h / 2))
         t:free()
     end
     each("search", self.paintSearch)
+    each("refresh", self.paintTag)
     each("line", self.paintLine)
     each("note", self.paintLine)
     each("order", self.paintTag)
@@ -501,12 +499,22 @@ Binder.Page = Page
 
 ---------------------------------------------------------------- building it
 
+--- The Library's way of hiding a list's foot (gzreader_covermenu.lua), or
+--- nil where it can't be loaded (the foot then stays).
+function Binder.footer()
+    local ok, CM = pcall(require, "gzreader_covermenu")
+    if ok and type(CM) == "table" and CM.footer and CM.hideFooter then return CM end
+end
+
 --- Draw the page of `m` (the Recipes tab's list) as the binder. False: it
 --- doesn't fit (the box's or the list's turn).
 function Binder.build(m, tab, select_number, no_recalculate_dimen)
     local old_dimen = m.dimen and m.dimen:copy()
     local wanted = m.page or 1
     m:_recalculateDimen(no_recalculate_dimen)
+    -- (no ‹ 1/2 › under the binder: its room is the binder's; the corner turns the page)
+    local foot = Binder.footer()
+    if foot then foot.footer(m, false) end
     local W, H = m.item_dimen.w, m.available_height
     local kinds = Box().kinds(m.item_table)
     local L = Binder.layout(kinds, W, H)
@@ -567,6 +575,7 @@ function Binder.build(m, tab, select_number, no_recalculate_dimen)
         end
     end
     m:updatePageInfo(select_number or 1)
+    if foot then foot.hideFooter(m) end
     if (fx > 1 or fy > 1) and Device:hasDPad() and m.layout[fy] then
         local FocusManager = require("ui/widget/focusmanager")
         m:moveFocusTo(fx, fy, FocusManager.FOCUS_ONLY_ON_NT)
@@ -596,6 +605,12 @@ function Binder.apply(tab)
             end
         end
         menu._gz_binder = nil
+        -- (the box or the list: the foot is back)
+        if menu._gz_no_footer then
+            local foot = Binder.footer()
+            if foot then foot.footer(menu, true) end
+            menu._gz_footer_room = nil
+        end
         return prev_update(menu, select_number, no_recalculate_dimen)
     end
     local prev_key = m.onSelectByShortCut

@@ -945,6 +945,9 @@ function Recipes.show(plugin)
     self.menu = Menu:new{
         title = _("Recipes"), item_table = self:rootItems(), covers_fullscreen = true, is_borderless = true,
         is_popout = false, title_bar_fm_style = true,
+        -- (no empty subtitle line under the status row: Menu.init adds one with the fm style;
+        --  false keeps it from doing so and the title bar from drawing it, as ZenOS's OPDS browser)
+        subtitle = false,
         -- (over a book: full screen, no tab bar: gzreader_tabs.lua's Tabs.frame)
         name = over_name, _gz_navbar_tab_id = nav_id,
         onMenuSelect = function(_m, item) if item.callback then item.callback() end return true end,
