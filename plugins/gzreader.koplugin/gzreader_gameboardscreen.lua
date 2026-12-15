@@ -463,57 +463,89 @@ end
 ---   Hand this Kindle to a friend… / Play as <you> again, New game vs computer (`h.alone`), Cancel.
 --- `h.how`/`h.theme`: how the game stands and what it's on (for the title).
 function Screen_.gameMenu(plugin, kind, h)
-    local ButtonDialog = require("ui/widget/buttondialog")
     local HG = require("gzreader_hubgames")
     local spec = Screen_.HUB_GAMES[kind]
     local online = spec and h.room and HG.available(plugin)
     local dialog
-    local function row(text, fn)
-        return { { text = text, callback = function() UIManager:close(dialog); if fn then fn() end end } }
+    -- (`more`: where the row goes on a touch screen's sheet, and what it says there: gzreader_gamemenu.lua)
+    local function row(text, fn, more)
+        local b = { text = text, callback = function() UIManager:close(dialog); if fn then fn() end end }
+        for k, v in pairs(more or {}) do b[k] = v end
+        return { b }
     end
     local buttons = {}
-    if h.continue then buttons[#buttons + 1] = row(_("Continue"), h.continue) end
+    if h.continue then buttons[#buttons + 1] = row(_("Continue"), h.continue, { group = "main" }) end
     local Room = online and require(spec.room) or nil
     -- (several games of a kind on the hub at once, and invites: gzreader_gamefriends.lua)
     if online then
         local c = require("gzreader_gamefriends").counts(plugin)
         local waiting = c.waiting + c.invites
         buttons[#buttons + 1] = row(waiting > 0 and T(_("Your online games (%1 waiting on you)"), waiting) or _("Your online games"),
-            function() require("gzreader_gamefriends").showGames(plugin, kind) end)
+            function() require("gzreader_gamefriends").showGames(plugin, kind) end,
+            { group = "hub", label = _("Your online games"), badge = waiting > 0 and T(_("%1 waiting on you"), waiting) or nil })
     end
-    if h.pick then buttons[#buttons + 1] = row(h.theme and T(_("Theme: %1…"), h.theme) or _("Theme…"), h.pick) end
+    if h.pick then buttons[#buttons + 1] = row(h.theme and T(_("Theme: %1…"), h.theme) or _("Theme…"), h.pick, { group = "extra" }) end
     -- (a one-player puzzle with friends: the same one for each, fastest wins: gzreader_challenge.lua)
     local Ch = require("gzreader_challenge")
     local hub_on = HG.available(plugin)
     if hub_on and Ch.GAMES[kind] then
-        buttons[#buttons + 1] = row(_("Challenge friends…"), function() Ch.ask(plugin, kind, h.after_challenge) end)
-        buttons[#buttons + 1] = row(_("Your challenges"), function() require("gzreader_gamefriends").showGames(plugin, "challenge") end)
+        buttons[#buttons + 1] = row(_("Challenge friends…"), function() Ch.ask(plugin, kind, h.after_challenge) end,
+            { group = "new", id = "challenge", label = _("Challenge friends"), note = _("The same puzzle, fastest wins") })
+        buttons[#buttons + 1] = row(_("Your challenges"), function() require("gzreader_gamefriends").showGames(plugin, "challenge") end, { group = "hub" })
     end
-    if hub_on then buttons[#buttons + 1] = row(_("Leaderboard"), function() require("gzreader_leaderboard").show(plugin, kind) end) end
+    if hub_on then buttons[#buttons + 1] = row(_("Leaderboard"), function() require("gzreader_leaderboard").show(plugin, kind) end, { group = "hub" }) end
     local guest = online and HG.guest(plugin) or nil
     if online then
-        buttons[#buttons + 1] = row(_("New game with friends…"), function() require("gzreader_gamefriends").newGame(plugin, kind, nil, h.room) end)
-        buttons[#buttons + 1] = row(_("Open game (anyone on your hub can join)"), function() Room.choose(plugin, h.room) end)
+        buttons[#buttons + 1] = row(_("New game with friends…"), function() require("gzreader_gamefriends").newGame(plugin, kind, nil, h.room) end,
+            { group = "new", id = "friends", label = _("With friends"), note = _("Invite people on your hub") })
+        buttons[#buttons + 1] = row(_("Open game (anyone on your hub can join)"), function() Room.choose(plugin, h.room) end,
+            { group = "new", id = "open", label = _("Open game"), note = _("Anyone on your hub can join") })
         -- (two devices of one person: hand one to a friend, who plays on the hub as a guest of their own)
         if guest then
             local owner = type(plugin.store.hub) == "table" and plugin.store.hub.owner or nil
             buttons[#buttons + 1] = row(owner and T(_("Play as %1 again"), owner) or _("Stop playing as a guest"), function()
                 HG.setGuest(plugin, nil)
                 Screen_.gameMenu(plugin, kind, h)
-            end)
+            end, { group = "extra" })
         else
-            buttons[#buttons + 1] = row(_("Hand this Kindle to a friend…"), function() Screen_.askGuest(plugin, kind, h) end)
+            buttons[#buttons + 1] = row(_("Hand this Kindle to a friend…"), function() Screen_.askGuest(plugin, kind, h) end, { group = "extra" })
         end
     end
-    if h.alone then buttons[#buttons + 1] = row(Screen_.aloneText(kind), h.alone) end
-    buttons[#buttons + 1] = row(_("Cancel"))
-    local title = Screen_.gameName(kind)
+    if h.alone then
+        buttons[#buttons + 1] = row(Screen_.aloneText(kind), h.alone, { group = "new", id = "alone", label = Screen_.aloneLabel(kind), note = _("Starts now, on this Kindle") })
+    end
+    buttons[#buttons + 1] = row(_("Cancel"), nil, { group = "cancel" })
+    local name = Screen_.gameName(kind)
+    local title = name
     if h.theme then title = title .. " · " .. h.theme end
     if guest then title = T(_("%1 · %2 plays as a guest"), title, guest) end
+    -- a touch screen: the sheet (the game, how it stands, one main key, tiles); keys: the list
+    if require("gzreader_touch").on() then
+        local standing = {}
+        if h.how == "started" then standing[#standing + 1] = _("You have a game going") end
+        if h.theme then standing[#standing + 1] = T(_("theme: %1"), h.theme) end
+        if guest then standing[#standing + 1] = T(_("%1 plays as a guest"), guest) end
+        local oks, sheet = pcall(function()
+            return require("gzreader_gamemenu").new{ title = name, standing = #standing > 0 and table.concat(standing, " · ") or nil, buttons = buttons }
+        end)
+        if oks and sheet then
+            dialog = sheet
+            UIManager:show(dialog)
+            return dialog
+        end
+        require("gzreader_log").warn("game board: the game's menu as a sheet failed, the list instead:", tostring(sheet))
+    end
     if h.how == "started" then title = title .. "\n" .. _("You have a game going.") end
-    dialog = ButtonDialog:new{ title = title, title_align = "center", buttons = buttons }
+    dialog = require("ui/widget/buttondialog"):new{ title = title, title_align = "center", buttons = buttons }
     UIManager:show(dialog)
     return dialog
+end
+
+--- A game's "on your own" tile on the sheet.
+function Screen_.aloneLabel(kind)
+    if kind == "mancala" or kind == "wordtiles" or kind == "mosaic" then return _("Vs computer") end
+    if kind == "bingo" then return _("On my own") end
+    return _("New game")
 end
 
 --- A game's card pressed on the board (`page`: its continue, newGame, pickTheme and rebuild): its menu.

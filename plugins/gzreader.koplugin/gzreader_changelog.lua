@@ -7,6 +7,12 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "Games: the menu before a game is a sheet with one large key, tiles and your hub's rows (touch Kindles)", text = "A game's menu (its card on the game board, or New game inside it) was nine choices one under another. On a touch screen it's now a sheet: the game and how it stands, one large key (Continue, or the new game on your own), the other ways to start as tiles with a line on what each does, your hub's rows as a list with a badge for games waiting on you, and Theme… and Hand this Kindle to a friend… as small keys. On a colour Kindle the large key is in your accent colour. Kindles with keys keep the list." },
+        },
+    },
+    {
         version = "2026.12.14",
         changes = {
             { short = "The Library: Downloads and the Catalog as one tab, with an A–Z strip (View → Unified, or the widget board)", text = "The Library puts what's on the Kindle and what's on your server in one tab. Choose it with View → Unified in the quick panel, or with Home as a widget board. It's a list or covers that scroll by rows, with drop-downs for the order, what's shown (all books, on this Kindle, by format: EPUB, narrated EPUB, audiobooks) and Browse (authors, series, libraries, magazines… shown in the Library itself). An A–Z strip runs down the side in Title and Series order, a scroll bar in any other. A hold on a book that's on the Kindle opens its menu; a narrated book shows once." },
