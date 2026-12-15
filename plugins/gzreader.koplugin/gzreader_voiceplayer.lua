@@ -24,7 +24,7 @@ local _ = require("gettext")
 
 local function S(n) return Device.screen:scaleBySize(n) end
 
-local Player = InputContainer:extend{ name = "gz_voiceplayer", title = "", play = nil, modal = true }
+local Player = InputContainer:extend{ name = "gz_voiceplayer", title = "", play = nil, modal = true, sliding = false }
 
 --- Seconds as a clock: 0:07, 12:40, 1:02:03 (pure).
 function Player.clock(s)
@@ -122,7 +122,7 @@ end
 function Player:act(what, pos)
     local P = self.play
     if what == "bar" then
-        self.sliding = nil
+        self.sliding = false
         P.seek(Player.fraction(self.L.bar, pos.x) * (P.current and P.current.seconds or 0))
     elseif what == "back" then P.step(-P.STEP)
     elseif what == "on" then P.step(P.STEP)
