@@ -539,7 +539,7 @@ do
     check(#mark >= 15 and top.w < widest and bottom.w < widest and top.y == -bottom.y and mark[math.ceil(#mark / 2)].w == widest and mark[1].x == mark[#mark].x,
         "the play mark: a triangle pointing right (widest in the middle, the same above and below)")
     local gsrc = io.open(PLUGIN .. "/gzreader_gameboardscreen.lua"):read("*a")
-    check(gsrc:find("\\u{2713}", 1, true) == nil and gsrc:find('Screen_.cardMark(c.how) == "open"', 1, true) ~= nil, "the board draws no tick on a finished game's card")
+    check(gsrc:find('self:glyph("\\u{2713}"', 1, true) == nil and gsrc:find("a ringed tick", 1, true) == nil and gsrc:find('Screen_.cardMark(c.how) == "open"', 1, true) ~= nil, "the board draws no tick on a finished game's card")
     -- the themes asked for
     local real_edition = Pz.edition
     Pz.edition = function() return nil end
