@@ -30909,10 +30909,10 @@ print("Voice notes (gzreader_voicenote.lua, gzreader_recorder.lua): recorded wit
         -- (the command really run, with a stand-in for the player that counts what reaches it)
         local bin = dir .. "/bin"
         os.execute("mkdir -p '" .. bin .. "'")
-        for _i, prog in ipairs({ "gst-launch-1.0", "gst-launch-0.10" }) do
-            local gf = io.open(bin .. "/" .. prog, "w")
+        for _i, prog_name in ipairs({ "gst-launch-1.0", "gst-launch-0.10" }) do
+            local gf = io.open(bin .. "/" .. prog_name, "w")
             gf:write("#!/bin/sh\nwc -c > '" .. dir .. "/heard.txt'\nexec sleep 30\n"); gf:close()
-            os.execute("chmod 755 '" .. bin .. "/" .. prog .. "'")
+            os.execute("chmod 755 '" .. bin .. "/" .. prog_name .. "'")
         end
         local wavp = dir .. "/play.wav"
         fh = io.open(wavp, "wb"); fh:write(wav_head .. string.rep(pcm16({ 0, 900, -900, 0 }), 8000)); fh:close()
@@ -30931,8 +30931,8 @@ print("Voice notes (gzreader_voicenote.lua, gzreader_recorder.lua): recorded wit
         EngineV.applyVolume = function() end
         local exec_was, clock_was, window_was = Play.exec, Play.clock, Play.makeWindow
         Play.exec = function(c) return os.execute("PATH='" .. bin .. "':\"$PATH\"; " .. c) end
-        local now = 1000
-        Play.clock = function() return now end
+        local clock_now = 1000
+        Play.clock = function() return clock_now end
         local windows = {}
         Play.makeWindow = function(o) o.updates = 0; o.update = function(w) w.updates = w.updates + 1 end; windows[#windows + 1] = o; return o end
         local function heardBytes()
@@ -30944,9 +30944,9 @@ print("Voice notes (gzreader_voicenote.lua, gzreader_recorder.lua): recorded wit
         end
         local function state(pid)
             local pst = pid and io.open("/proc/" .. pid .. "/stat")
-            local st = pst and (pst:read("*l") or ""):match("^%d+ %b() (%a)")
+            local letter = pst and (pst:read("*l") or ""):match("^%d+ %b() (%a)")
             if pst then pst:close() end
-            return st
+            return letter
         end
         said, dialogs = {}, {}
         timers = {}
@@ -30958,15 +30958,15 @@ print("Voice notes (gzreader_voicenote.lua, gzreader_recorder.lua): recorded wit
         local reached = heardBytes()
         local ppid = Play.pid()
         check(reached == 64000 and ppid and lfs.attributes("/proc/" .. ppid, "mode") == "directory", "…the player got the sound and nothing else (" .. tostring(reached) .. " bytes), and is the process the file names")
-        now = 1000.5
+        clock_now = 1000.5
         local at1 = Play.position()
         Play.toggle()
         socket.sleep(0.2)
-        now = 1030
+        clock_now = 1030
         check(at1 == 0.5 and Play.paused() and Play.position() == 0.5 and state(ppid) == "T" and not Play.over(), "voice, listening back: Pause holds the player where it is (its process stopped, its clock too, however long)")
         Play.toggle()
         socket.sleep(0.2)
-        now = 1030.5
+        clock_now = 1030.5
         check(not Play.paused() and Play.position() == 1 and state(ppid) ~= "T" and Play.pid() == ppid, "…Play carries on from there, the same player")
         Play.seek(1.25)
         socket.sleep(0.8)
@@ -30986,7 +30986,7 @@ print("Voice notes (gzreader_voicenote.lua, gzreader_recorder.lua): recorded wit
         socket.sleep(0.5)
         check(not Play.paused() and state(Play.pid()) ~= "T" and heardBytes() == 48000, "…moving while paused plays from the new place")
         -- its end: it stays, paused there; Play starts it over
-        now = now + 3.2
+        clock_now = clock_now + 3.2
         timers[#timers].fn()
         check(Play.current ~= nil and Play.paused() and Play.position() == 2 and windows[1].updates >= 1, "voice, listening back: at its end it stops there, the window staying, the bar full")
         Play.toggle()
@@ -30996,7 +30996,7 @@ print("Voice notes (gzreader_voicenote.lua, gzreader_recorder.lua): recorded wit
         Play.stop()
         socket.sleep(0.3)
         local gone = state(last_pid)
-        check(Play.current == nil and play_ended and (gone == nil or gone == "Z") and lfs.attributes(Play.PID_FILE, "mode") == nil, "…Close ends the player; nothing is left running")
+        check(Play.current == nil and play_ended and (gone == nil or gone == "Z") and lfs.attributes(Play.PID_FILE, "mode") == nil, "…Close ends the player; nothing is leftover running")
         -- the window's keys and touches call the same things
         do
             local calls = {}
@@ -31050,7 +31050,7 @@ print("Voice notes (gzreader_voicenote.lua, gzreader_recorder.lua): recorded wit
         local o2 = Play.source(dir .. "/other.m4a")
         local n_pieces = 0
         for name in lfs.dir(pd) do if name:match("%.aac$") then n_pieces = n_pieces + 1 end end
-        check(o2 and converted == 2 and n_pieces == 2 and lfs.attributes(m4p, "mode") == "file", "…the next M4A takes the pieces' place: one sound's worth is kept, never more, and the files themselves are left alone")
+        check(o2 and converted == 2 and n_pieces == 2 and lfs.attributes(m4p, "mode") == "file", "…the next M4A takes the pieces' place: one sound's worth is kept, never more, and the files themselves are leftover alone")
         fh = io.open(dir .. "/broken.m4a", "wb"); fh:write("\0\0\0\32ftypM4A "); fh:close()
         local bsrc, bwhy = Play.source(dir .. "/broken.m4a")
         local osrc, owhy = Play.source(dir .. "/play.wav.none")
@@ -31094,7 +31094,7 @@ print("Voice notes (gzreader_voicenote.lua, gzreader_recorder.lua): recorded wit
             "voice, listening back: said why when it can't: nothing connected, music playing, a Kindle with no sound, another kind of file, no file")
         os.execute("rm -rf '" .. pd .. "'")
         Play.pieces_dir = pdir_was
-        for _i, left in ipairs({ "/memo.m4a", "/other.m4a", "/broken.m4a", "/clip.webm", "/talk.mp3", "/play.wav", "/heard.txt", "/play.log", "/bin/gst-launch-1.0", "/bin/gst-launch-0.10", "/bin" }) do os.remove(dir .. left) end
+        for _i, leftover in ipairs({ "/memo.m4a", "/other.m4a", "/broken.m4a", "/clip.webm", "/talk.mp3", "/play.wav", "/heard.txt", "/play.log", "/bin/gst-launch-1.0", "/bin/gst-launch-0.10", "/bin" }) do os.remove(dir .. leftover) end
         Mp4v.convert = conv_was
         Play.PID_FILE, Play.LOG_FILE, Play.exec, Play.clock, Play.makeWindow = pid_was, log_was, exec_was, clock_was, window_was
         EngineV.bluetooth, EngineV.active, EngineV.applyVolume, TTSv.bluetoothAudio, TouchV.audio = bt_was, active_was, vol_was, bta_was, ta_was
