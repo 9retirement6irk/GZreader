@@ -1,6 +1,5 @@
 -- Spelling Hive and Letter Square on the game board (gzreader_hive.lua, gzreader_lettersquare.lua and their
--- screens), and the board's pages: the first page (twelve cards in three rows of four), the second (the newer
--- games); Spelling Hive: words played, one with all seven letters, Brilliant reached; Letter Square: a word,
+-- screens): the board's Words tab with their cards; Spelling Hive: words played, one with all seven letters, Brilliant reached; Letter Square: a word,
 -- one refused, solved in two.
 --   GZ_EMU_MODEL=pw3|k3 GZ_EMU_TREE=<tree>/koreader ./run.sh hive_square.lua <out>
 -- Checks in <out>/hs-checks.txt.
@@ -23,36 +22,19 @@ add({ fn = function(E)
     end
     require("gzreader_gameboard").applySetup(plugin(), { gz_paper = true, gz_games = true })
     require("gzreader_daily").fetch = function() return nil, "offline" end
-    require("gzreader_gameboardscreen").page_no = 1
+    require("gzreader_gameboardscreen").tab_at = 1
     E.board = require("gzreader_gameboardscreen").show(plugin())
 end, after = 5 })
-add({ shot = "hs-1-board-page-1" })
+add({ shot = "hs-1-board-words" })
 add({ fn = function(E)
     local b = E.board
-    local GS = require("gzreader_gameboardscreen")
     local inside, named = true, true
     for _i, c in ipairs(b.cards) do
         if c.x < 0 or c.x + c.w > b.dimen.w or c.h < 60 then inside = false end
         if c.name:getSize().w > c.w then named = false end
     end
-    check(E, #b.cards == 12 and inside and named and b.cards[1].kind == "cross" and b.cards[12].y > b.cards[5].y and b.pager and b.pager.pages == 2,
-        "the board's first page: twelve cards in three rows of four, every name fits (a card " .. b.cards[1].h .. " high), arrows for two pages")
-    -- the next page: a tap on the arrow (touch) or the page key's event (keys)
-    if b.touch then b:onGbTap(nil, { pos = { x = b.dimen.x + b.pager.next.x + 4, y = b.dimen.y + b.pager.y + 4 } }) else b:onGbTurn(1) end
-    check(E, GS.page_no == 2 and #b.cards >= 4 and b.cards[1].kind == "wordguess" and b.cards[3].kind == "hive" and b.cards[4].kind == "square",
-        "the second page: Five Letters, Groups of Four, Spelling Hive, Letter Square")
-end, after = 4 })
-add({ shot = "hs-2-board-page-2" })
-add({ fn = function(E)
-    local b = E.board
-    local GS = require("gzreader_gameboardscreen")
-    b:turn(1)
-    local stayed = GS.page_no == 2
-    b:turn(-1)
-    local back = GS.page_no == 1 and #b.cards == 12
-    b:turn(-1)
-    check(E, stayed and back and GS.page_no == 1, "the pages stop at each end")
-    b:turn(1)
+    check(E, #b.cards == 9 and inside and named and b.cards[8].kind == "hive" and b.cards[9].kind == "square" and b.cards[8].y == b.cards[9].y,
+        "the board's Words tab: nine cards, Spelling Hive and Letter Square in its last row, every name fits (a card " .. b.cards[1].h .. " high)")
     E.page = require("gzreader_hivescreen").show(plugin(), {})
 end, after = 4 })
 add({ fn = function(E)
@@ -171,7 +153,7 @@ add({ fn = function(E)
     b:rebuild() -- (opened from its card, the game's on_close does this)
     local done = 0
     for _i, c in ipairs(b.cards) do if (c.kind == "hive" or c.kind == "square") and c.done then done = done + 1 end end
-    check(E, require("gzreader_gameboardscreen").page_no == 2 and done == 2, "back on the board's second page: both cards say finished")
+    check(E, require("gzreader_gameboardscreen").tab_at == 1 and done == 2, "back on the board's Words tab: both cards say finished")
 end, after = 2 })
 add({ shot = "hs-8-board-after" })
 add({ fn = function(E)

@@ -18,9 +18,7 @@ local function plugin() return require("apps/filemanager/filemanager").instance.
 local function WT() return require("gzreader_wordtiles") end
 local function game() return select(2, WT().state(plugin())) end
 local function tbl() return require("gzreader_wordtilesscreen").instance end
-local function cardOf(board, kind)
-    for _i, c in ipairs(board.cards) do if c.kind == kind then return c end end
-end
+local function cardOf(board, kind) return board:cardOf(kind) end -- (its tab is shown first)
 -- (the rack tile with letter l, not yet laid)
 local function rackIndex(h, l)
     local used = h:usedTray()

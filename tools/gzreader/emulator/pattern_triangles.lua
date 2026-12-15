@@ -47,10 +47,10 @@ add({ fn = function(E)
     end
     require("gzreader_gameboard").applySetup(plugin(), { gz_paper = true, gz_games = true })
     require("gzreader_daily").fetch = function() return nil, "offline" end
-    require("gzreader_gameboardscreen").page_no = 2
+    require("gzreader_gameboardscreen").tab_at = 2
     E.board = require("gzreader_gameboardscreen").show(plugin())
 end, after = 5 })
-shot("pt-1-board-page-2")
+shot("pt-1-board-puzzles")
 add({ fn = function(E)
     local b = E.board
     local inside, named = true, true
@@ -59,7 +59,7 @@ add({ fn = function(E)
         if c.name:getSize().w > c.w then named = false end
     end
     check(E, #b.cards == 6 and inside and named and b.cards[5].kind == "pattern" and b.cards[6].kind == "triangles" and b.cards[5].y > b.cards[1].y,
-        "the board's second page: six cards, Pattern Tiles and Triangles in its second row, every name fits")
+        "the board's Puzzles tab: six cards, Pattern Tiles and Triangles in its second row, every name fits")
     E.page = require("gzreader_patterntilesscreen").show(plugin(), {})
 end, after = 4 })
 add({ fn = function(E)

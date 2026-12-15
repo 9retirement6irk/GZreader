@@ -22,9 +22,8 @@ end, after = 5 })
 add({ shot = "sudoku-1-board" })
 add({ fn = function(E)
     local b = E.board
-    local card
-    for _i, c in ipairs(b.cards) do if c.kind == "sudoku" then card = c end end
-    check(E, #b.cards == 12 and card ~= nil and b.cards[5].kind == "sudoku" and card.name:getSize().w <= card.w, "the board's first page: twelve cards, Sudoku the fifth (after the Maze)")
+    local card = b:cardOf("sudoku")
+    check(E, card ~= nil and #b.cards == 6 and b.cards[2].kind == "sudoku" and card.name:getSize().w <= card.w, "the board's Puzzles tab: six cards, Sudoku the second (after the Maze)")
     b:newGame("sudoku")
 end, after = 5 })
 add({ shot = "sudoku-2-new" })

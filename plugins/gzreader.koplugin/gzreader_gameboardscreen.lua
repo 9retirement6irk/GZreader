@@ -145,29 +145,59 @@ Screen_.TABLES = {
 --- Every game on the board, in its order.
 Screen_.GAMES = { "cross", "words", "scramble", "maze", "sudoku", "bingo", "mosaic", "mancala", "wordtiles", "mahjong", "hangman", "battleship", "wordguess", "groups",
     "hive", "square", "pattern", "triangles" }
--- (eighteen, over two pages of twelve: Screen_.onPage)
-Screen_.COLUMNS = 4
--- The games are dealt out over pages of three rows of four (the owner asked for more games than one page holds, 2026-12-15;
--- a fifth row doesn't fit a Kindle 3). A swipe, the arrows beside GAMES or the page keys turn the page.
-Screen_.ROWS = 3
-Screen_.page_no = 1 -- (the page showing: kept while GZreader runs, so coming back from a game shows the same one)
+-- (eighteen, under three tabs: Screen_.inTab)
+-- The games are shown a kind at a time, under three tabs (the owner chose this over pages, 2026-12-15): Words,
+-- Puzzles, Tables. A tab's games lie three across. Over the tabs, "Keep playing": the games that are going.
+-- A swipe, a tap on a tab, the page keys or the 5-way off the end of a row change the tab.
+Screen_.COLUMNS = 3
+Screen_.TABS = {
+    { id = "words", title = _("Words"), colour = "#1c7ed6" },
+    { id = "puzzles", title = _("Puzzles"), colour = "#2b8a3e" },
+    { id = "tables", title = _("Tables"), colour = "#e8590c" },
+}
+-- (which tab each game is under)
+Screen_.TAB_OF = {
+    cross = "words", words = "words", scramble = "words", wordtiles = "words", hangman = "words", wordguess = "words", groups = "words",
+    hive = "words", square = "words",
+    maze = "puzzles", sudoku = "puzzles", mosaic = "puzzles", mahjong = "puzzles", pattern = "puzzles", triangles = "puzzles",
+    bingo = "tables", mancala = "tables", battleship = "tables",
+}
+Screen_.KEEP = 2 -- (how many games "Keep playing" shows)
+Screen_.tab_at = 1 -- (the tab showing: kept while GZreader runs, so coming back from a game shows the same one)
 
-function Screen_.perPage() return Screen_.COLUMNS * Screen_.ROWS end
-function Screen_.pages() return math.max(1, math.ceil(#Screen_.GAMES / Screen_.perPage())) end
-
---- The games on page `n` (1-based; out of range: the nearest page), and that page's number.
-function Screen_.onPage(n)
-    n = math.max(1, math.min(Screen_.pages(), tonumber(n) or 1))
-    local out = {}
-    for i = (n - 1) * Screen_.perPage() + 1, math.min(#Screen_.GAMES, n * Screen_.perPage()) do out[#out + 1] = Screen_.GAMES[i] end
+--- The games under tab `n` (1-based; out of range: the nearest), in the board's order, and that tab's number.
+function Screen_.inTab(n)
+    n = math.max(1, math.min(#Screen_.TABS, tonumber(n) or 1))
+    local id, out = Screen_.TABS[n].id, {}
+    for _i, kind in ipairs(Screen_.GAMES) do
+        if (Screen_.TAB_OF[kind] or Screen_.TABS[1].id) == id then out[#out + 1] = kind end
+    end
     return out, n
 end
 
---- The page a game is on (nil: not a game on the board).
-function Screen_.pageOf(kind)
-    for i, k in ipairs(Screen_.GAMES) do
-        if k == kind then return math.floor((i - 1) / Screen_.perPage()) + 1 end
+--- The tab a game is under (its number), or nil for something that isn't a game on the board.
+function Screen_.tabOf(kind)
+    local known = false
+    for _i, k in ipairs(Screen_.GAMES) do if k == kind then known = true end end
+    if not known then return nil end
+    local id = Screen_.TAB_OF[kind] or Screen_.TABS[1].id
+    for n, t in ipairs(Screen_.TABS) do if t.id == id then return n end end
+end
+
+--- The most games any tab holds (the rows of cards are laid out for it, so a card is the same size under every tab).
+function Screen_.mostInTab()
+    local most = 0
+    for n = 1, #Screen_.TABS do most = math.max(most, #Screen_.inTab(n)) end
+    return most
+end
+
+--- The games that are going, in the board's order: { kind }.
+function Screen_.going(plugin)
+    local out = {}
+    for _i, kind in ipairs(Screen_.GAMES) do
+        if Screen_.standing(plugin, kind) == "started" then out[#out + 1] = kind end
     end
+    return out
 end
 
 function Screen_.gameName(kind)
@@ -693,15 +723,20 @@ function Screen_.trophy(bb, x, y, w, h, won)
     bar(y + bowl_h + math.floor(h * 0.32), math.floor(w * 0.6), math.max(2, math.floor(h * 0.12)))
 end
 
---- The achievements panel's three parts across a width `w`: { trophies,
---- streak, latest = { x (from the panel's left), w } }. Pure.
-function Screen_.panelParts(w)
-    local tw = math.floor(w * 0.42)
-    local sw = math.floor(w * 0.27)
-    return { trophies = { x = 0, w = tw }, streak = { x = tw, w = sw }, latest = { x = tw + sw, w = w - tw - sw } }
+--- The footer's tiles across a width `w`, `gap` apart: { trophies, week, friends (only `with_friends`) = { x (from
+--- the left), w } }. Trophies is the widest. Pure.
+function Screen_.footParts(w, with_friends, gap)
+    gap = gap or 0
+    if not with_friends then
+        local tw = math.floor((w - gap) * 0.56)
+        return { trophies = { x = 0, w = tw }, week = { x = tw + gap, w = w - tw - gap } }
+    end
+    local inner = w - gap * 2
+    local tw, ww = math.floor(inner * 0.38), math.floor(inner * 0.3)
+    return { trophies = { x = 0, w = tw }, week = { x = tw + gap, w = ww }, friends = { x = tw + ww + gap * 2, w = inner - tw - ww } }
 end
 
---- The trophies won, the newest first: a list of the achievements' entries.
+--- (the newest trophies won first)
 function Screen_.wonNewestFirst(list)
     local won = {}
     for _i, t in ipairs(list) do if t.at then won[#won + 1] = t end end
@@ -754,8 +789,8 @@ local function pageClass()
         self.widgets = {}
     end
 
-    function Page:text(str, f, max_w)
-        local w = TextWidget:new{ text = str, face = f, max_width = max_w }
+    function Page:text(str, f, max_w, colour)
+        local w = TextWidget:new{ text = str, face = f, max_width = max_w, fgcolor = colour }
         self.widgets[#self.widgets + 1] = w
         return w
     end
@@ -794,50 +829,69 @@ local function pageClass()
         local label_face = face("NotoSerif-Bold.ttf", 10, "smallinfofontbold")
         local card_face = Font:getFace("smallinfofontbold", 14)
         local note_face = Font:getFace("smallinfofont", 12)
-        local keys_hint = (not self.touch) and self:text(_("5-way: move · Press: open · Page keys: more games · Back: close"), Font:getFace("smallinfofont", 12), room) or nil
+        local keys_hint = (not self.touch) and self:text(_("5-way: move · Press: open · Page keys: Words, Puzzles, Tables · Back: close"), Font:getFace("smallinfofont", 12), room) or nil
         local bottom = H - frame - S(8) - (keys_hint and keys_hint:getSize().h + S(6) or 0)
         self.hint = keys_hint and { widget = keys_hint, y = bottom + S(4) } or nil
-        -- how tall each part can be
         local gap = S(10)
-        local cols = Screen_.COLUMNS
-        local cw = math.floor((room - gap * (cols - 1)) / cols)
-        local label_h = self:text("Ag", label_face):getSize().h + S(10)
-        local fixed = label_h * 2 + gap * 4
-        local avail = bottom - y - fixed
-        local shown, page_no = Screen_.onPage(Screen_.page_no)
-        Screen_.page_no = page_no
-        local pages = Screen_.pages()
-        local rows = Screen_.ROWS
-        -- (the achievements under the games: a panel about a quarter of the room, a strip for friends on a hub)
+        local head_face = face("NotoSerif-Bold.ttf", 11, "smallinfofontbold")
         local okh, HGm = pcall(require, "gzreader_hubgames")
         local on_hub = okh and HGm.available(plugin)
-        local strip_h = on_hub and (S(40) + gap) or 0
-        local panel_min = math.max(S(130), math.floor(avail * 0.24))
-        local ch = math.floor(math.min(cw * 1.05, (avail - panel_min - strip_h - gap * (rows - 1)) / rows))
         self.labels, self.cards = {}, {}
-        local function label(str, right)
-            local l = self:text(str, label_face, room)
-            local r = right and self:text(right, note_face, room - l:getSize().w - S(20)) or nil
-            self.labels[#self.labels + 1] = { widget = l, right = r, y = y }
-            y = y + label_h
+        -- Keep playing: the games that are going (up to Screen_.KEEP of them), each one tap from its game
+        local going = Screen_.going(plugin)
+        self.keep = {}
+        if #going > 0 then
+            local l = self:text(_("KEEP PLAYING"), label_face, room)
+            local said = #going == 1 and _("1 going") or T(_("%1 going"), #going)
+            if #going > Screen_.KEEP then said = said .. " \u{00B7} " .. T(_("%1 more under the tabs"), #going - Screen_.KEEP) end
+            local r = self:text(said, note_face, room - l:getSize().w - S(20))
+            self.labels[1] = { widget = l, right = r, y = y }
+            y = y + l:getSize().h + S(8)
+            local kh = math.max(S(56), math.floor(H * 0.085))
+            local shown = math.min(#going, Screen_.KEEP)
+            local kw = math.floor((room - gap * (Screen_.KEEP - 1)) / Screen_.KEEP)
+            for i = 1, shown do
+                local kind = going[i]
+                local how, theme = Screen_.standing(plugin, kind)
+                local k = { kind = kind, keep = true, x = margin + (i - 1) * (kw + gap), y = y, w = kw, h = kh, run = function() return self:play(kind) end }
+                local text_w = kw - kh - S(46)
+                k.name = self:text(Screen_.gameName(kind), card_face, text_w)
+                k.note = self:text(Screen_.cardNote(how, theme) or _("Going"), note_face, text_w)
+                self.keep[i] = k
+                self.items[#self.items + 1] = k
+            end
+            y = y + kh + gap
         end
-        -- the games: this page's three rows of four, each card with what it's on and how far
-        local going = Screen_.inPlay(plugin)
-        local going_said = going == 1 and _("1 going") or T(_("%1 going"), going)
-        -- (more than one page: its number, and an arrow each way at the label's right end)
-        self.pager = nil
-        if pages > 1 then
-            going_said = going_said .. " \u{00B7} " .. T(_("page %1 of %2"), page_no, pages)
-            local d = label_h - S(4)
-            self.pager = { y = y - S(2), d = d, prev = { x = margin + room - d * 2 - S(10) }, next = { x = margin + room - d }, page = page_no, pages = pages }
+        -- the tabs: a kind of game each, with how many it holds
+        local shown, tab_at = Screen_.inTab(Screen_.tab_at)
+        Screen_.tab_at = tab_at
+        self.tabs = {}
+        local tab_h = math.max(S(36), math.floor(H * 0.05))
+        local tab_gap = S(6)
+        local tab_w = math.floor((room - tab_gap * (#Screen_.TABS - 1)) / #Screen_.TABS)
+        for n, t in ipairs(Screen_.TABS) do
+            local tab = { tab = n, on = n == tab_at, colour = t.colour, x = margin + (n - 1) * (tab_w + tab_gap), y = y, w = tab_w, h = tab_h,
+                run = function() return self:show(n) end }
+            tab.name = self:text(t.title, card_face, tab_w - S(40), n == tab_at and white or nil)
+            tab.count = self:text(tostring(#Screen_.inTab(n)), note_face, S(30), n == tab_at and white or nil)
+            self.tabs[n] = tab
+            self.items[#self.items + 1] = tab
         end
-        label(_("GAMES"), going_said)
-        if self.pager then self.labels[#self.labels].right_inset = self.pager.d * 2 + S(20) end
+        y = y + tab_h + S(8)
+        -- the footer: Trophies, This week, and Friends on a device joined to a hub
+        local foot_h = math.max(S(126), math.floor(H * 0.17))
+        local foot_y = bottom - foot_h
+        -- this tab's games: three across, the rows laid out for the fullest tab so a card is one size under every tab
+        local cols = Screen_.COLUMNS
+        local rows = math.max(1, math.ceil(Screen_.mostInTab() / cols))
+        local cgap = S(8)
+        local cw = math.floor((room - cgap * (cols - 1)) / cols)
+        local ch = math.floor(math.min(cw * 0.95, (foot_y - gap - y - cgap * (rows - 1)) / rows))
         for i, kind in ipairs(shown) do
             local col, row = (i - 1) % cols, math.floor((i - 1) / cols)
             local how, theme = Screen_.standing(plugin, kind)
             local c = { kind = kind, how = how, done = how == "done", began = how == "started", row = row + 1,
-                x = margin + col * (cw + gap), y = y + row * (ch + gap), w = cw, h = ch, run = function() return self:play(kind) end }
+                x = margin + col * (cw + cgap), y = y + row * (ch + cgap), w = cw, h = ch, run = function() return self:play(kind) end }
             c.name = self:text(Screen_.gameName(kind), card_face, cw - S(12))
             local note = Screen_.cardNote(how, theme)
             if not note and B.WORD_GAMES[kind] then note = _("Choose a theme") end -- (short: it must fit a narrow card at a size that reads)
@@ -845,36 +899,34 @@ local function pageClass()
             self.cards[#self.cards + 1] = c
             self.items[#self.items + 1] = c
         end
-        y = y + (ch + gap) * rows
-        -- achievements: the trophies won, the days running and the latest finishes, in one panel
-        -- (the owner, 2026-12-03: the trophy cabinet and the score card were mostly empty room)
+        -- the footer's tiles
         local list, an = B.achievements(plugin)
         local stats = B.store(plugin).stats
         local run_days = B.streak(stats.days, os.date("%Y-%m-%d"))
-        label(_("ACHIEVEMENTS"), T(_("%1 of %2 won"), an, #list))
         local function open(side) return function()
             require("gzreader_trophyscreen").show(plugin, side, function() self:rebuild() end)
             return true
         end end
-        local head_face = face("NotoSerif-Bold.ttf", 11, "smallinfofontbold")
-        local ph = math.max(S(100), bottom - y - strip_h)
-        local ach = { x = margin, y = y, w = room, h = ph, parts = Screen_.panelParts(room) }
-        local pt, ps, pr = ach.parts.trophies, ach.parts.streak, ach.parts.latest
-        -- the trophies: the cups won (the newest first), the next one and how far
-        local tro = { row = rows + 1, x = margin + pt.x, y = y, w = pt.w, h = ph, run = open("trophies") }
-        tro.title = self:text(_("Trophies"), head_face, pt.w - S(70))
-        tro.count = self:text(T(_("%1 of %2"), an, #list), note_face, S(70))
-        tro.won = Screen_.wonNewestFirst(list)
+        local parts = Screen_.footParts(room, on_hub, S(8))
+        local pt, ps, pf = parts.trophies, parts.week, parts.friends
+        local tro = { foot = "trophies", x = margin + pt.x, y = foot_y, w = pt.w, h = foot_h, run = open("trophies") }
+        tro.title = self:text(_("Trophies"), head_face, pt.w - S(90))
+        tro.all = self:text(T(_("all %1"), #list) .. " \u{203A}", note_face, S(80))
+        tro.big = self:text(tostring(an), Font:getFace("smallinfofontbold", 20))
+        tro.of = self:text(T(_("of %1 won"), #list), note_face, pt.w - S(70) - tro.big:getSize().w)
+        local won = Screen_.wonNewestFirst(list)
+        tro.latest = won[1] and self:text(T(_("Latest: %1"), won[1].a.title), note_face, pt.w - S(70)) or self:text(_("None yet"), note_face, pt.w - S(70))
         local nu = B.nextUp(plugin)
-        tro.next = self:text(nu and T(_("Next up: %1"), nu.a.title) or (an == #list and _("Every trophy won!") or _("Next up: finish a puzzle")), card_face, pt.w - S(20))
         tro.next_frac = nu and nu.have / nu.need or nil
-        tro.next_note = nu and self:text(T(_("%1 of %2"), nu.have, nu.need), note_face, pt.w - S(20)) or nil
+        tro.next_note = nu and self:text(T(_("%1 of %2"), nu.have, nu.need), note_face, S(70)) or nil
+        tro.next = self:text(nu and T(_("Next: %1"), nu.a.title) or (an == #list and _("Every trophy won!") or _("Next: finish a puzzle")), note_face,
+            pt.w - S(24) - (tro.next_note and tro.next_note:getSize().w or 0))
         -- the days running, big, and this week as a square a day (Monday first)
-        local streak = { row = rows + 1, x = margin + ps.x, y = y, w = ps.w + pr.w, h = ph, run = open("scores") }
+        local streak = { foot = "week", x = margin + ps.x, y = foot_y, w = ps.w, h = foot_h, run = open("scores") }
         streak.title = self:text(_("This week"), head_face, ps.w - S(20))
-        streak.big = self:text(tostring(run_days), Font:getFace("smallinfofontbold", 18))
+        streak.big = self:text(tostring(run_days), Font:getFace("smallinfofontbold", 20))
         streak.sum = self:text(run_days == 1 and _("day running") or _("days running"), note_face, ps.w - S(30) - streak.big:getSize().w)
-        streak.total = self:text(T(_("%1 finished"), stats.total or 0), note_face, ps.w - S(20))
+        streak.total = self:text(T(_("%1 finished in all"), stats.total or 0), note_face, ps.w - S(20))
         streak.week = {}
         local tm = os.date("*t")
         local wd = (tm.wday + 5) % 7
@@ -884,43 +936,36 @@ local function pageClass()
             local t = os.time({ year = tm.year, month = tm.month, day = tm.day - wd + i, hour = 12 })
             streak.week[i + 1] = { n = days[os.date("%Y-%m-%d", t)], future = i > wd, letter = self:text(letters[i + 1], note_face) }
         end
-        -- the latest finishes (as many as fit, when painted)
-        streak.latest_title = self:text(_("Latest"), head_face, pr.w - S(20))
-        streak.lines = {}
-        local history = B.store(plugin).history
-        local line_face = Font:getFace("smallinfofont", 11)
-        for i = 1, math.min(#history, 8) do
-            local h = history[i]
-            streak.lines[i] = {
-                day = self:text(require("gzreader_trophyscreen").dayText(h.t), line_face, pr.w - S(20)),
-                what = self:text(B.kindName(h.k) .. (h.s and (" · " .. h.s) or ""), line_face, pr.w - S(20)),
-            }
-        end
-        if #streak.lines == 0 then streak.none = self:text(_("Nothing finished yet."), note_face, pr.w - S(20)) end
-        ach.tro, ach.streak = tro, streak
-        -- Friends, a strip under the panel, on a device joined to a hub (gzreader_gamefriends.lua)
+        -- Friends, on a device joined to a hub (gzreader_gamefriends.lua): what waits on you, and the leaderboard's key
         local friends
         self.leader = nil
-        if on_hub then
+        if pf then
             local c = require("gzreader_gamefriends").counts(plugin)
-            -- (the strip's right end: the hub's leaderboard: gzreader_leaderboard.lua)
-            local lb_w = math.max(S(150), math.floor(room * 0.3))
-            local lb = { row = rows + 2, x = margin + room - lb_w, y = y + ph + gap, w = lb_w, h = strip_h - gap,
-                run = function() require("gzreader_leaderboard").show(plugin, nil, function() if not self.closed then self:rebuild() end end); return true end }
-            lb.label = self:text(_("Leaderboard") .. " \u{203A}", face("NotoSerif-Bold.ttf", 11, "smallinfofontbold"), lb_w - S(20))
-            self.leader = lb
-            friends = { row = rows + 2, x = margin, y = y + ph + gap, w = room - lb_w - gap, h = strip_h - gap, waiting = c.waiting, invites = c.invites,
+            friends = { foot = "friends", x = margin + pf.x, y = foot_y, w = pf.w, h = foot_h, waiting = c.waiting, invites = c.invites,
                 run = function() require("gzreader_gamefriends").show(plugin, function() self:rebuild() end); return true end }
-            friends.title = self:text(_("Friends"), head_face, S(120))
-            local said = (c.waiting == 1 and _("1 game waiting on you") or T(_("%1 games waiting on you"), c.waiting))
-                .. " · " .. (c.invites > 0 and (c.invites == 1 and _("1 invite to you") or T(_("%1 invites to you"), c.invites)) or _("Invite someone on your hub"))
-            friends.note = self:text(said, (c.waiting > 0 or c.invites > 0) and card_face or note_face, friends.w - friends.title:getSize().w - S(40))
+            friends.title = self:text(_("Friends"), head_face, pf.w - S(40))
+            friends.more = self:text("\u{203A}", note_face, S(20))
+            friends.waits = self:text(c.waiting == 0 and _("No games waiting") or (c.waiting == 1 and _("1 game waiting on you") or T(_("%1 games waiting on you"), c.waiting)),
+                c.waiting > 0 and Font:getFace("smallinfofontbold", 12) or note_face, pf.w - S(20))
+            friends.asks = self:text(c.invites == 0 and _("Invite someone on your hub") or (c.invites == 1 and _("1 invite to you") or T(_("%1 invites to you"), c.invites)), note_face, pf.w - S(20))
+            -- (the tile's foot: the hub's leaderboard: gzreader_leaderboard.lua)
+            local lb_h = math.max(S(28), math.floor(foot_h * 0.24))
+            local lb = { foot = "leaderboard", x = friends.x + S(8), y = foot_y + foot_h - lb_h - S(8), w = pf.w - S(16), h = lb_h,
+                run = function() require("gzreader_leaderboard").show(plugin, nil, function() if not self.closed then self:rebuild() end end); return true end }
+            lb.label = self:text(_("Leaderboard") .. " \u{203A}", head_face, lb.w - S(12))
+            self.leader = lb
         end
-        self.ach, self.friends = ach, friends
+        self.foot = { tro = tro, streak = streak, friends = friends }
         self.items[#self.items + 1] = tro
         self.items[#self.items + 1] = streak
+        -- (the leaderboard's key before its tile: a tap on the key is the key's)
+        if self.leader then self.items[#self.items + 1] = self.leader end
         if friends then self.items[#self.items + 1] = friends end
-        if friends and self.leader then self.items[#self.items + 1] = self.leader end
+        -- (with keys the mark starts on this tab's first game, not on a tab)
+        if not self.focused then
+            self.focused = true
+            for i, t in ipairs(self.items) do if t.kind and not t.keep then self.focus = i; break end end
+        end
         if self.focus > #self.items then self.focus = #self.items end
     end
 
@@ -1311,26 +1356,47 @@ local function pageClass()
         local margin = self.banner.x
         for _i, l in ipairs(self.labels) do
             l.widget:paintTo(bb, x + margin, y + l.y)
-            if l.right then l.right:paintTo(bb, x + self.dimen.w - margin - (l.right_inset or 0) - l.right:getSize().w, y + l.y + l.widget:getSize().h - l.right:getSize().h) end
+            if l.right then l.right:paintTo(bb, x + self.dimen.w - margin - l.right:getSize().w, y + l.y + l.widget:getSize().h - l.right:getSize().h) end
             bb:paintRect(x + margin, y + l.y + l.widget:getSize().h + S(3), self.dimen.w - margin * 2, 1, shade(0.5))
         end
-        -- the pages' arrows (a black token each; grey at an end)
-        if self.pager then
-            local pg = self.pager
-            for _i, side in ipairs({ "prev", "next" }) do
-                local a = pg[side]
-                local live = (side == "prev" and pg.page > 1) or (side == "next" and pg.page < pg.pages)
-                local ax, ay, d = x + a.x, y + pg.y, pg.d
-                bb:paintRoundedRect(ax, ay, d, d, live and black or shade(0.35), S(4))
-                -- (a triangle, drawn as rows)
-                local half = math.floor(d * 0.22)
-                local cx, cy = ax + math.floor(d / 2), ay + math.floor(d / 2)
-                for k = -half, half do
-                    local len = half - math.abs(k) + 1
-                    if side == "next" then bb:paintRect(cx - math.floor(half / 2), cy + k, len, 1, Blitbuffer.COLOR_WHITE)
-                    else bb:paintRect(cx + math.floor(half / 2) - len + 1, cy + k, len, 1, Blitbuffer.COLOR_WHITE) end
-                end
+        local GCm = require("gzreader_gamecolour")
+        -- Keep playing: a small picture, the game and how it stands, and a play mark (blue in colour)
+        for _i, k in ipairs(self.keep) do
+            cardBox(bb, x + k.x, y + k.y, k.w, k.h, S(8))
+            bb:paintBorder(x + k.x, y + k.y, k.w, k.h, math.max(2, S(2)), black, S(8))
+            local d = k.h - S(16)
+            self:picture(bb, k.kind, x + k.x + S(10), y + k.y + S(8), d)
+            local tx = x + k.x + d + S(20)
+            local th = k.name:getSize().h + k.note:getSize().h
+            k.name:paintTo(bb, tx, y + k.y + math.floor((k.h - th) / 2))
+            k.note:paintTo(bb, tx, y + k.y + math.floor((k.h - th) / 2) + k.name:getSize().h)
+            local bw, bh = S(34), S(22)
+            local bx, by = x + k.x + k.w - bw - S(10), y + k.y + math.floor((k.h - bh) / 2)
+            bb:paintRoundedRect(bx, by, bw, bh, black, math.floor(bh / 2))
+            GCm.rounded(bb, bx, by, bw, bh, GCm.BLUE, nil, math.floor(bh / 2))
+            local half = math.floor(bh * 0.26)
+            for n = -half, half do
+                bb:paintRect(bx + math.floor(bw / 2) - math.floor(half * 0.7), by + math.floor(bh / 2) + n, (half - math.abs(n)) * 2 + 1, 1, Blitbuffer.COLOR_WHITE)
             end
+        end
+        -- the tabs: the one showing is dark (its own colour on a colour screen), with a foot joining it to its games
+        for _i, t in ipairs(self.tabs) do
+            local r = S(8)
+            if t.on then
+                bb:paintRoundedRect(x + t.x, y + t.y, t.w, t.h, black, r)
+                GCm.rounded(bb, x + t.x, y + t.y, t.w, t.h, t.colour, nil, r)
+                bb:paintRect(x + t.x, y + t.y + t.h - r, t.w, r, black)
+                GCm.rect(bb, x + t.x, y + t.y + t.h - r, t.w, r, t.colour, nil)
+            else
+                bb:paintRoundedRect(x + t.x, y + t.y, t.w, t.h, Blitbuffer.COLOR_WHITE, r)
+                bb:paintBorder(x + t.x, y + t.y, t.w, t.h, math.max(1, S(1)), black, r)
+                -- (its colour as a bar along its foot, on a colour screen)
+                GCm.rect(bb, x + t.x + r, y + t.y + t.h - math.max(3, S(4)), t.w - r * 2, math.max(3, S(4)), t.colour, nil)
+            end
+            local tw = t.name:getSize().w + S(6) + t.count:getSize().w
+            local tx = x + t.x + math.floor((t.w - tw) / 2)
+            t.name:paintTo(bb, tx, y + t.y + math.floor((t.h - t.name:getSize().h) / 2))
+            t.count:paintTo(bb, tx + t.name:getSize().w + S(6), y + t.y + math.floor((t.h - t.count:getSize().h) / 2) + S(1))
         end
         -- the cards
         for _i, c in ipairs(self.cards) do
@@ -1355,96 +1421,94 @@ local function pageClass()
                 bb:lightenRect(x + c.x + S(6), y + c.y + S(6), c.w - sr * 2 - S(14), c.h - name_h - S(12), 0.5)
             end
         end
-        -- achievements: one panel, three parts side by side
-        local ach = self.ach
-        local ax, ay = x + ach.x, y + ach.y
-        cardBox(bb, ax, ay, ach.w, ach.h, S(8))
-        for _i, part in ipairs({ ach.parts.streak, ach.parts.latest }) do
-            bb:paintRect(ax + part.x, ay + S(10), 1, ach.h - S(20), shade(0.35))
-        end
-        local bottom_y = ay + ach.h - S(8)
-        -- the trophies: the cups won, newest first, standing on a shelf; the next one and how far
-        local tro = ach.tro
-        local tx0, ty0 = ax + S(10), ay + S(8)
-        local tw = ach.parts.trophies.w - S(20)
+        -- the footer: Trophies
+        local ft = self.foot
+        local tro = ft.tro
+        local pad = S(10)
+        cardBox(bb, x + tro.x, y + tro.y, tro.w, tro.h, S(8))
+        local tx0, ty0, tw = x + tro.x + pad, y + tro.y + S(8), tro.w - pad * 2
         tro.title:paintTo(bb, tx0, ty0)
-        tro.count:paintTo(bb, tx0 + tw - tro.count:getSize().w, ty0 + tro.title:getSize().h - tro.count:getSize().h)
-        local below = tro.next:getSize().h + (tro.next_note and tro.next_note:getSize().h + S(12) or 0) + S(10)
-        local shelf_y = ty0 + tro.title:getSize().h + S(6)
-        local shelf_h = math.max(S(24), bottom_y - shelf_y - below)
-        -- (every cup won on the shelf, up to twelve: smaller as there are more)
-        local across = math.max(5, math.min(#tro.won + 1, 12))
-        local cup = math.max(S(14), math.min(shelf_h - S(8), math.floor(tw / across) - S(4)))
-        local fit = math.max(1, math.floor(tw / (cup + S(4))))
-        local shown = math.min(#tro.won, fit)
-        -- (room left on the shelf: the next cup to win, as an outline)
-        for i = 1, math.min(fit, shown + 1) do
-            local t = tro.won[i]
-            trophy(bb, tx0 + (i - 1) * (cup + S(4)), shelf_y + shelf_h - cup - math.max(4, S(5)), cup, cup, t ~= nil)
-        end
-        bb:paintRect(tx0 - S(4), shelf_y + shelf_h - math.max(4, S(5)), tw + S(8), math.max(4, S(5)), shade(0.65))
-        local ny = shelf_y + shelf_h + S(6)
-        tro.next:paintTo(bb, tx0, ny)
-        ny = ny + tro.next:getSize().h + S(4)
+        tro.all:paintTo(bb, tx0 + tw - tro.all:getSize().w, ty0 + tro.title:getSize().h - tro.all:getSize().h)
+        -- (along the tile's foot: the next trophy and how far)
+        local bar_h = math.max(S(8), 6)
+        local next_h = tro.next:getSize().h + S(4) + bar_h
+        local next_y = y + tro.y + tro.h - S(8) - next_h
+        bb:paintRect(tx0, next_y - S(5), tw, 1, shade(0.4))
+        tro.next:paintTo(bb, tx0, next_y)
+        if tro.next_note then tro.next_note:paintTo(bb, tx0 + tw - tro.next_note:getSize().w, next_y) end
+        local by0 = next_y + tro.next:getSize().h + S(4)
         if tro.next_frac then
-            local bh = math.max(S(8), 6)
-            bb:paintRoundedRect(tx0, ny, tw, bh, Blitbuffer.COLOR_WHITE, math.floor(bh / 2))
-            if tro.next_frac > 0 then bb:paintRoundedRect(tx0, ny, math.max(bh, math.floor(tw * tro.next_frac)), bh, black, math.floor(bh / 2)) end
-            bb:paintBorder(tx0, ny, tw, bh, math.max(1, S(1)), black, math.floor(bh / 2))
-            ny = ny + bh + S(3)
-            if tro.next_note and ny + tro.next_note:getSize().h <= bottom_y + S(4) then tro.next_note:paintTo(bb, tx0, ny) end
+            bb:paintRoundedRect(tx0, by0, tw, bar_h, Blitbuffer.COLOR_WHITE, math.floor(bar_h / 2))
+            if tro.next_frac > 0 then
+                local fw = math.max(bar_h, math.floor(tw * math.min(1, tro.next_frac)))
+                bb:paintRoundedRect(tx0, by0, fw, bar_h, black, math.floor(bar_h / 2))
+                GCm.rounded(bb, tx0, by0, fw, bar_h, GCm.GOLD, nil, math.floor(bar_h / 2))
+            end
+            bb:paintBorder(tx0, by0, tw, bar_h, math.max(1, S(1)), black, math.floor(bar_h / 2))
         end
-        -- this week: the days running, big; a square a day
-        local st = ach.streak
-        local sx0 = ax + ach.parts.streak.x + S(10)
-        local sw = ach.parts.streak.w - S(20)
-        local ly = ay + S(8)
+        -- (between: a medallion with a cup, how many are won, and the latest one's name)
+        local mid_y = ty0 + tro.title:getSize().h + S(4)
+        local mid_h = next_y - S(8) - mid_y
+        local md = math.max(S(30), math.min(mid_h, S(60)))
+        local mr = math.floor(md / 2)
+        local mcx, mcy = tx0 + mr, mid_y + math.floor(mid_h / 2)
+        fillDisc(bb, mcx, mcy, mr, black)
+        fillDisc(bb, mcx, mcy, mr - math.max(2, S(3)), Blitbuffer.COLOR_WHITE)
+        GCm.circle(bb, mcx, mcy, mr - math.max(2, S(3)), GCm.PALE, nil)
+        local cup = math.floor(md * 0.56)
+        trophy(bb, mcx - math.floor(cup / 2), mcy - math.floor(cup / 2), cup, cup, true)
+        local nx = tx0 + md + S(10)
+        local text_h = tro.big:getSize().h + tro.latest:getSize().h
+        local ny0 = mid_y + math.max(0, math.floor((mid_h - text_h) / 2))
+        tro.big:paintTo(bb, nx, ny0)
+        tro.of:paintTo(bb, nx + tro.big:getSize().w + S(6), ny0 + tro.big:getSize().h - tro.of:getSize().h - S(3))
+        if ny0 + text_h <= next_y - S(4) then tro.latest:paintTo(bb, nx, ny0 + tro.big:getSize().h) end
+        -- This week: the days running, big; a square a day (green in colour for a day played)
+        local st = ft.streak
+        cardBox(bb, x + st.x, y + st.y, st.w, st.h, S(8))
+        local sx0, sw = x + st.x + pad, st.w - pad * 2
+        local ly = y + st.y + S(8)
+        local bottom_y = y + st.y + st.h - S(8)
         st.title:paintTo(bb, sx0, ly)
-        ly = ly + st.title:getSize().h + S(6)
+        ly = ly + st.title:getSize().h + S(4)
         st.big:paintTo(bb, sx0, ly)
-        st.sum:paintTo(bb, sx0 + st.big:getSize().w + S(6), ly + st.big:getSize().h - st.sum:getSize().h - S(2))
-        ly = ly + st.big:getSize().h + S(2)
-        st.total:paintTo(bb, sx0, ly)
-        ly = ly + st.total:getSize().h + S(8)
+        st.sum:paintTo(bb, sx0 + st.big:getSize().w + S(6), ly + st.big:getSize().h - st.sum:getSize().h - S(3))
+        ly = ly + st.big:getSize().h + S(4)
         local sg = math.max(2, S(3))
         local wsq = math.floor((sw - sg * 6) / 7)
         local letter_h = st.week[1].letter:getSize().h
-        local sh = math.max(S(10), math.min(wsq, bottom_y - ly - letter_h - S(3)))
+        local total_h = st.total:getSize().h
+        local sh = math.max(S(10), math.min(wsq, bottom_y - total_h - S(4) - ly - letter_h - S(3)))
         for i, d in ipairs(st.week) do
             local qx = sx0 + (i - 1) * (wsq + sg)
-            if d.n and d.n > 0 then bb:paintRoundedRect(qx, ly, wsq, sh, black, S(3))
+            if d.n and d.n > 0 then
+                bb:paintRoundedRect(qx, ly, wsq, sh, black, S(3))
+                GCm.rounded(bb, qx, ly, wsq, sh, GCm.GREEN, nil, S(3))
             elseif d.future then bb:paintBorder(qx, ly, wsq, sh, math.max(1, S(1)), shade(0.25), S(3))
             else bb:paintBorder(qx, ly, wsq, sh, math.max(1, S(2)), shade(0.45), S(3)) end
-            if ly + sh + S(2) + letter_h <= bottom_y + S(6) then
-                d.letter:paintTo(bb, qx + math.floor((wsq - d.letter:getSize().w) / 2), ly + sh + S(2))
-            end
+            d.letter:paintTo(bb, qx + math.floor((wsq - d.letter:getSize().w) / 2), ly + sh + S(2))
         end
-        -- the latest finishes: when, then what, as many as fit
-        local lx0 = ax + ach.parts.latest.x + S(10)
-        local lw = ach.parts.latest.w - S(20)
-        ly = ay + S(8)
-        st.latest_title:paintTo(bb, lx0, ly)
-        ly = ly + st.latest_title:getSize().h + S(6)
-        if st.none then st.none:paintTo(bb, lx0, ly) end
-        for _i, l in ipairs(st.lines) do
-            local lh = l.day:getSize().h + l.what:getSize().h
-            if ly + lh > bottom_y then break end
-            l.day:paintTo(bb, lx0, ly)
-            l.what:paintTo(bb, lx0, ly + l.day:getSize().h)
-            ly = ly + lh + S(3)
-            bb:paintRect(lx0, ly - S(2), lw, 1, shade(0.3))
-            ly = ly + S(2)
-        end
-        -- friends: a strip under the panel
-        local fr = self.friends
+        st.total:paintTo(bb, sx0, bottom_y - total_h)
+        -- Friends: what waits on you (a red dot in colour when something does), and the leaderboard's key
+        local fr = ft.friends
         if fr then
             cardBox(bb, x + fr.x, y + fr.y, fr.w, fr.h, S(8))
-            local fy = y + fr.y + math.floor((fr.h - fr.title:getSize().h) / 2)
-            fr.title:paintTo(bb, x + fr.x + S(10), fy)
-            fr.note:paintTo(bb, x + fr.x + S(24) + fr.title:getSize().w, y + fr.y + math.floor((fr.h - fr.note:getSize().h) / 2))
+            local fx0, fw = x + fr.x + pad, fr.w - pad * 2
+            local fy = y + fr.y + S(8)
+            fr.title:paintTo(bb, fx0, fy)
+            fr.more:paintTo(bb, fx0 + fw - fr.more:getSize().w, fy + fr.title:getSize().h - fr.more:getSize().h)
+            if (fr.waiting or 0) > 0 or (fr.invites or 0) > 0 then
+                local dot = math.max(3, S(4))
+                GCm.circle(bb, fx0 + fr.title:getSize().w + S(8) + dot, fy + math.floor(fr.title:getSize().h / 2), dot, GCm.RED, black)
+            end
+            fy = fy + fr.title:getSize().h + S(6)
+            fr.waits:paintTo(bb, fx0, fy)
+            fy = fy + fr.waits:getSize().h + S(2)
             local lb = self.leader
+            if not lb or fy + fr.asks:getSize().h <= y + lb.y - S(2) then fr.asks:paintTo(bb, fx0, fy) end
             if lb then
-                cardBox(bb, x + lb.x, y + lb.y, lb.w, lb.h, S(8))
+                bb:paintRoundedRect(x + lb.x, y + lb.y, lb.w, lb.h, Blitbuffer.COLOR_WHITE, S(6))
+                bb:paintBorder(x + lb.x, y + lb.y, lb.w, lb.h, math.max(1, S(2)), black, S(6))
                 lb.label:paintTo(bb, x + lb.x + math.floor((lb.w - lb.label:getSize().w) / 2), y + lb.y + math.floor((lb.h - lb.label:getSize().h) / 2))
             end
         end
@@ -1456,9 +1520,20 @@ local function pageClass()
         if self.hint then self.hint.widget:paintTo(bb, x + margin, y + self.hint.y) end
     end
 
+    --- (what an item is, so the 5-way's mark stays on it when the board is laid out again: Keep playing coming or
+    --- going moves everything after it)
+    local function nameOf(t)
+        if not t then return nil end
+        return (t.keep and "keep:" or "") .. tostring(t.kind or (t.tab and ("tab:" .. t.tab)) or t.foot or "")
+    end
+
     function Page:rebuild()
         if self.closed then return end
+        local was = nameOf(self.items[self.focus])
         self:build()
+        for i, t in ipairs(self.items) do
+            if nameOf(t) == was then self.focus = i; break end
+        end
         UIManager:setDirty(self, "ui")
     end
 
@@ -1525,11 +1600,6 @@ local function pageClass()
     function Page:at_(px, py)
         local c = self.close
         if c and px >= c.x - S(8) and px < c.x + c.d + S(8) and py >= c.y - S(8) and py < c.y + c.d + S(8) then return "close" end
-        local pg = self.pager
-        if pg and py >= pg.y - S(10) and py < pg.y + pg.d + S(10) then
-            if px >= pg.prev.x - S(10) and px < pg.prev.x + pg.d + S(5) then return "prev" end
-            if px >= pg.next.x - S(5) and px < pg.next.x + pg.d + S(10) then return "next" end
-        end
         for i, t in ipairs(self.items) do
             if px >= t.x and px < t.x + t.w and py >= t.y and py < t.y + t.h then return i end
         end
@@ -1538,8 +1608,6 @@ local function pageClass()
     function Page:onGbTap(_arg, ges)
         local what = self:at_(ges.pos.x - self.dimen.x, ges.pos.y - self.dimen.y)
         if what == "close" then return self:onGbClose() end
-        if what == "prev" then return self:turn(-1) end
-        if what == "next" then return self:turn(1) end
         if what then return self.items[what].run() end
         return true
     end
@@ -1547,47 +1615,47 @@ local function pageClass()
     function Page:onGbSwipe(_arg, ges)
         local Paper = require("gzreader_dailyscreen")
         if Paper.pulledDown(ges) then return Paper.openPanel(self.plugin) end
-        -- (sideways: the games' next or last page)
+        -- (sideways: the next or the last tab)
         if ges.direction == "west" then return self:turn(1) end
         if ges.direction == "east" then return self:turn(-1) end
         return false
     end
 
-    --- Turn to the games' next (`by` 1) or last (-1) page; nothing at an end. With keys the mark goes to the page's first game.
-    function Page:turn(by)
-        local to = Screen_.page_no + by
-        if to < 1 or to > Screen_.pages() then return true end
-        Screen_.page_no = to
-        self.focus = 1
+    --- Show tab `n`. With keys the mark goes to its first game (or stays on the tab when it was chosen there).
+    function Page:show(n)
+        if n < 1 or n > #Screen_.TABS then return true end
+        local on_tab = self.items[self.focus] and self.items[self.focus].tab
+        Screen_.tab_at = n
         self:build()
+        for i, t in ipairs(self.items) do
+            if (on_tab and t.tab == n) or (not on_tab and t.kind and not t.keep) then self.focus = i; break end
+        end
         UIManager:setDirty(self, "ui")
         return true
     end
+
+    --- A game's card, its tab shown first when it's under another (nil: not a game on the board).
+    function Page:cardOf(kind)
+        local n = Screen_.tabOf(kind)
+        if not n then return nil end
+        if n ~= Screen_.tab_at then self:show(n) end
+        for _i, c in ipairs(self.cards) do if c.kind == kind then return c end end
+    end
+
+    --- The next (`by` 1) or the last (-1) tab; nothing at an end.
+    function Page:turn(by) return self:show(Screen_.tab_at + by) end
 
     function Page:onGbTurn(by) return self:turn(by) end
 
     function Page:onGbMove(side)
         local cur = self.items[self.focus]
         if not cur then return true end
-        local best, best_d
-        for i, t in ipairs(self.items) do
-            if i ~= self.focus then
-                local ok
-                if side == "e" then ok = t.row == cur.row and t.x > cur.x
-                elseif side == "w" then ok = t.row == cur.row and t.x < cur.x
-                elseif side == "s" then ok = t.row == cur.row + 1
-                else ok = t.row == cur.row - 1 end
-                if ok then
-                    local d = math.abs(t.x + t.w / 2 - (cur.x + cur.w / 2)) + math.abs(t.y - cur.y)
-                    if not best_d or d < best_d then best, best_d = i, d end
-                end
-            end
-        end
-        if best then
-            self.focus = best
+        local to = require("gzreader_gamefocus").move(self.items, self.focus, side)
+        if to then
+            self.focus = to
             UIManager:setDirty(self, "ui")
-        elseif cur.kind and (side == "e" or side == "w") then
-            -- (off the end of a row of games: the next or the last page)
+        elseif cur.kind and not cur.keep and (side == "e" or side == "w") then
+            -- (off the end of a row of games: the next or the last tab)
             return self:turn(side == "e" and 1 or -1)
         end
         return true
