@@ -15,6 +15,11 @@ and, for the sheet, a shorter `label`, a `note` and a `badge`. `sheet.buttons`
 is the list as the list has it, so whatever picked a row by its text still can.
 On a colour screen the main key is the accent colour, the tiles' pictures and
 the badge are in colour.
+
+The same sheet also asks one question (GameMenu.pick: a game's theme, how
+hard it is): the question as its title, a line under it, and the answers as
+a list, each with a line on what it means, a tick on the one that holds, and
+a › on one that opens another list. Many answers go in two columns.
 ]]
 
 local Blitbuffer = require("ffi/blitbuffer")
@@ -75,6 +80,37 @@ function GameMenu.wrap(widths, inner, gap)
     return out
 end
 
+--- An answer's words for the sheet (pure): its name and the line under it. "A deck (make one first)" that can't be
+--- chosen is "A deck" with "make one first" under it; "Easy: six words" given as { text, note } stays as it is.
+function GameMenu.answer(item)
+    local text, note = tostring(item.text or ""), item.note
+    if not note and item.enabled == false then
+        local head, rest = text:match("^(.-) %((.+)%)$")
+        if head and #head > 0 then text, note = head, rest end
+    end
+    return text, note
+end
+
+--- Does an answer open another list (pure)? Its words end with "…".
+function GameMenu.opens(text) return tostring(text or ""):sub(-3) == "\u{2026}" end
+
+--- How `n` answers are set out in `room` of height (pure): columns, a row's height; nil when they don't fit at all
+--- (the caller shows a plain list). `tall`, `short`: a row's height at its best and at its least; `noted`: some
+--- answer has a line under it (those stay in one column).
+function GameMenu.columns(n, room, tall, short, noted)
+    if n <= 0 then return nil end
+    if n * tall <= room then return 1, tall end
+    if noted then
+        if n * short <= room then return 1, short end
+        return nil
+    end
+    local half = math.ceil(n / 2)
+    if half * tall <= room then return 2, tall end
+    if n * short <= room then return 1, short end
+    if half * short <= room then return 2, short end
+    return nil
+end
+
 local Sheet = InputContainer:extend{ name = "game menu", modal = true, title = "", standing = nil, buttons = nil }
 
 function Sheet:init()
@@ -112,6 +148,11 @@ function Sheet:build()
     local oks, serif = pcall(Font.getFace, Font, "NotoSerif-Regular.ttf", F.title)
     local title = self:text(self.title, oks and serif or Font:getFace("smallinfofontbold", F.title), inner - cd - S(12), nil, true)
     local standing = self.standing and self:text(self.standing, Font:getFace("smallinfofont", F.standing), inner - cd - S(12)) or nil
+    if standing and self.choices then
+        -- (a question's line can be a sentence or two: on as many lines as it needs)
+        standing = require("ui/widget/textboxwidget"):new{ text = tostring(self.standing), face = Font:getFace("smallinfofont", F.standing), width = inner - cd - S(12) }
+        self.widgets[#self.widgets + 1] = standing
+    end
     local head_h = math.max(cd, title:getSize().h + (standing and standing:getSize().h + S(2) or 0))
     part({ kind = "head", y = y, h = head_h, title = title, standing = standing, cd = cd })
     self.close_at = { x = sw - pad - cd, y = y, w = cd, h = cd }
@@ -158,6 +199,40 @@ function Sheet:build()
         end
         y = y + list.h + gap
     end
+    -- a question's answers: a list (two columns when there are many), a tick on the one that holds
+    self.fits = true
+    if self.choices then
+        local f_row, f_note = Font:getFace("smallinfofontbold", F.row), Font:getFace("smallinfofont", F.note)
+        local noted = false
+        local rows = {}
+        for i, item in ipairs(self.choices) do
+            local text, note = GameMenu.answer(item)
+            if note then noted = true end
+            rows[i] = { item = item, text = text, note = note }
+        end
+        local line_h, note_h = self:text("Ag", f_row):getSize().h, self:text("Ag", f_note):getSize().h
+        local tall = noted and (line_h + note_h + S(20)) or S(54)
+        local short = noted and (line_h + note_h + S(6)) or math.max(S(40), line_h + S(12))
+        local cols, rh = GameMenu.columns(#rows, H - S(16) - y - pad, tall, short, noted)
+        if not cols then
+            self.fits = false
+            cols, rh = 1, tall
+        end
+        local per = math.ceil(#rows / cols)
+        local cg = S(10)
+        local cw = math.floor((inner - cg * (cols - 1)) / cols)
+        local list = part({ kind = "choices", y = y, h = rh * per, rh = rh, cols = cols, per = per, cw = cw, cg = cg, rows = rows })
+        for i, r in ipairs(rows) do
+            local col, row = math.floor((i - 1) / per), (i - 1) % per
+            local off = r.item.enabled == false
+            local mark = (r.item.checked or GameMenu.opens(r.text)) and S(40) or S(8)
+            r.label = self:text(r.text, f_row, cw - S(22) - mark, off and Blitbuffer.gray(0.5) or nil)
+            r.sub = r.note and self:text(r.note, f_note, cw - S(22) - mark, off and Blitbuffer.gray(0.5) or nil) or nil
+            r.x, r.row, r.off = pad + col * (cw + cg), row, off
+            if not off then hit(r.x, y + row * rh, cw, rh, r.item) end
+        end
+        y = y + list.h + gap
+    end
     -- the rest: small keys
     if #g.extra > 0 then
         local f_extra = Font:getFace("smallinfofont", F.extra)
@@ -192,24 +267,35 @@ end
 local function picture(bb, id, x, y, u, ink, tint)
     local Tint = require("gzreader_tint")
     local t = math.max(2, math.floor(u * 2.5))
+    -- (whole pixels only: a rounded box given fractions left stray marks beside the picture on a colour screen)
+    local function px(v) return math.floor(v * u + 0.5) end
     local function box(bx, by, bw, bh, r, fill)
-        if fill then Tint.box(bb, x + bx * u, y + by * u, bw * u, bh * u, tint, ink, r and r * u or 0)
-        else bb:paintBorder(x + bx * u, y + by * u, bw * u, bh * u, t, ink, r and r * u or 0) end
+        if fill then Tint.box(bb, x + px(bx), y + px(by), px(bw), px(bh), tint, ink, r and px(r) or 0)
+        else bb:paintBorder(x + px(bx), y + px(by), px(bw), px(bh), t, ink, r and px(r) or 0) end
     end
     local function dot(cx, cy, r) bb:paintCircle(math.floor(x + cx * u), math.floor(y + cy * u), math.floor(r * u), ink) end
     if id == "friends" then
-        Tint.box(bb, x + 3 * u, y + 20 * u, 18 * u, 11 * u, tint, ink, 5 * u)
-        Tint.box(bb, x + 19 * u, y + 21 * u, 12 * u, 10 * u, tint, ink, 5 * u)
+        box(3, 20, 18, 11, 5, true)
+        box(19, 21, 12, 10, 4, true)
         dot(12, 12, 6); dot(25, 14, 5)
     elseif id == "open" then
         box(8, 4, 18, 27, 2, true)
         bb:paintRect(math.floor(x + 12 * u), math.floor(y + 8 * u), math.floor(10 * u), math.floor(23 * u), white)
         dot(19, 20, 2)
     elseif id == "challenge" then
-        box(13, 2, 8, 4, 1, true)
-        Tint.box(bb, x + 5 * u, y + 7 * u, 24 * u, 24 * u, tint, ink, 12 * u)
-        bb:paintCircle(math.floor(x + 17 * u), math.floor(y + 19 * u), math.floor(8.5 * u), white)
-        bb:paintRect(math.floor(x + 16 * u), math.floor(y + 12 * u), t, math.floor(8 * u), ink)
+        -- a stopwatch: its crown and stem, a round body with a white face, the hand at twelve and a short one at three.
+        -- (The body is discs filled a row at a time: a rounded box as round as it is wide came out as one arc on the
+        -- Scribe Colorsoft, the owner's photo of 2026-12-15.)
+        local GC = require("gzreader_gamecolour")
+        local cx, cy = math.floor(x + 17 * u), math.floor(y + 19 * u)
+        local r = math.floor(12 * u)
+        bb:paintRect(math.floor(x + 13 * u), math.floor(y + 1 * u), math.floor(8 * u), math.max(2, math.floor(3 * u)), ink)
+        bb:paintRect(cx - math.floor(t / 2), math.floor(y + 3 * u), t, math.floor(5 * u), ink)
+        GC.disc(bb, cx, cy, r, ink)
+        if tint then GC.disc(bb, cx, cy, r - t, tint) end
+        GC.disc(bb, cx, cy, math.floor(8 * u), white)
+        bb:paintRect(cx - math.floor(t / 2), cy - math.floor(6.5 * u), t, math.floor(6.5 * u) + math.floor(t / 2), ink)
+        bb:paintRect(cx, cy - math.floor(t / 2), math.floor(4.5 * u), t, ink)
     else -- on your own: against this Kindle
         box(5, 8, 24, 19, 4, true)
         bb:paintRect(math.floor(x + 8 * u), math.floor(y + 11 * u), math.floor(18 * u), math.floor(13 * u), white)
@@ -287,6 +373,37 @@ function Sheet:paintTo(bb, x, y)
                     r.badge:paintTo(bb, bx + S(10), ry + math.floor((p.rh - r.badge:getSize().h) / 2))
                 end
             end
+        elseif p.kind == "choices" then
+            local GC = require("gzreader_gamecolour")
+            for c = 0, p.cols - 1 do
+                local n = math.min(p.per, #p.rows - c * p.per)
+                if n > 0 then bb:paintBorder(px + c * (p.cw + p.cg), py, p.cw, p.rh * n, math.max(2, S(2)), black, S(12)) end
+            end
+            for _j, r in ipairs(p.rows) do
+                local rx, ry = sx + r.x, py + r.row * p.rh
+                if r.row > 0 then bb:paintRect(rx + S(2), ry, p.cw - S(4), line, black) end
+                local th = r.label:getSize().h + (r.sub and r.sub:getSize().h + S(2) or 0)
+                local ty = ry + math.floor((p.rh - th) / 2)
+                r.label:paintTo(bb, rx + S(14), ty)
+                if r.sub then r.sub:paintTo(bb, rx + S(14), ty + r.label:getSize().h + S(2)) end
+                local mx, my = rx + p.cw - S(24), ry + math.floor(p.rh / 2)
+                if r.item.checked then
+                    -- the one that holds: a tick on a dark disc (the accent colour on a colour screen)
+                    local d = math.min(S(13), math.floor(p.rh * 0.3))
+                    GC.disc(bb, mx, my, d, black)
+                    if accent then GC.disc(bb, mx, my, d, accent) end
+                    local w2 = math.max(2, S(2))
+                    for k = 0, math.floor(d * 0.35) do bb:paintRect(mx - math.floor(d * 0.5) + k, my + k - 1, w2, w2, white) end
+                    for k = 0, math.floor(d * 0.7) do bb:paintRect(mx - math.floor(d * 0.15) + k, my + math.floor(d * 0.35) - k - 1, w2, w2, white) end
+                elseif GameMenu.opens(r.text) and not r.off then
+                    -- (›: it opens another list)
+                    local a = S(6)
+                    for k = 0, a do
+                        bb:paintRect(mx + k - a + S(4), my - (a - k), math.max(2, S(2)), math.max(2, S(2)), black)
+                        bb:paintRect(mx + k - a + S(4), my + (a - k), math.max(2, S(2)), math.max(2, S(2)), black)
+                    end
+                end
+            end
         elseif p.kind == "extra" then
             local ex = sx + p.x
             bb:paintRoundedRect(ex, py, p.w, p.h, white, math.floor(p.h / 2))
@@ -296,8 +413,10 @@ function Sheet:paintTo(bb, x, y)
     end
 end
 
+--- Put away without choosing (✕, a tap beside it, Back): `on_cancel` after, when the asker gave one.
 function Sheet:close()
     UIManager:close(self)
+    if self.on_cancel then self.on_cancel() end
     return true
 end
 
@@ -325,9 +444,13 @@ function Sheet:onShow()
     return true
 end
 
-function Sheet:onCloseWidget()
+function Sheet:onCloseWidget_free()
     for _i, w in ipairs(self.widgets or {}) do if w.free then w:free() end end
     self.widgets = {}
+end
+
+function Sheet:onCloseWidget()
+    self:onCloseWidget_free()
     UIManager:setDirty(nil, function() return "ui", Geom:new{ x = self.sheet.x, y = self.sheet.y, w = self.sheet.w + S(6), h = self.sheet.h + S(6) } end)
 end
 
@@ -336,6 +459,18 @@ GameMenu.Sheet = Sheet
 --- The sheet for a game: `o.title`, `o.standing` (a line under it, or nil), `o.buttons` (the list's rows).
 function GameMenu.new(o)
     return Sheet:new(o)
+end
+
+--- The sheet asking one question: `o.title`, `o.standing` (a line or two under it, or nil), `o.items` = { { text,
+--- note (a line on what it means), checked (the one that holds), enabled, callback } }, `o.on_cancel` (after ✕).
+--- nil when the answers don't fit the screen even in two columns: the caller shows a plain list.
+function GameMenu.pick(o)
+    local sheet = Sheet:new{ title = o.title, standing = o.standing, buttons = {}, choices = o.items or {}, on_cancel = o.on_cancel }
+    if not sheet.fits then
+        sheet:onCloseWidget_free()
+        return nil
+    end
+    return sheet
 end
 
 return GameMenu
