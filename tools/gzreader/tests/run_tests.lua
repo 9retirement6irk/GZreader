@@ -31123,5 +31123,83 @@ print("Downloads of their own: the games' word lists, colour emoji (gzreader_ass
     Assets.BASE = nil
 end)()
 
+print("End of a book as the widget board (gzreader_endboard.lua), while Home is the board")
+;(function()
+    local EB = require("gzreader_endboard")
+    -- the small tiles: the book's numbers the settings chose, then the year's goal
+    local tl = EB.tiles({ book_days = "9", book_duration = "6h 12m", book_daily_minutes = "41m", book_page_minutes = "1m" },
+        { "book_days", "book_duration", "book_daily_minutes" }, { done = 13, of = 24, year = 2026 })
+    check(#tl == 4 and tl[1].id == "book_days" and tl[1].figure == "9" and tl[1].under == "days" and tl[2].figure == "6h 12m"
+        and tl[3].id == "book_daily_minutes" and tl[4].id == "goal" and tl[4].figure == "13" and tl[4].under == "of 24"
+        and math.abs(tl[4].share - 13 / 24) < 1e-9 and tl[4].label == "2026 goal",
+        "the tiles: days, time and a day (as the end-of-book settings choose), then the year's goal with its share")
+    local one = EB.tiles({ book_days = "1" }, { "book_days", "book_duration", "unknown" }, nil)
+    check(#one == 1 and one[1].under == "day" and #EB.tiles(nil, nil, nil) == 0 and #EB.tiles({}, {}, { done = 1, of = 0 }) == 0,
+        "a number the book has no figure for, one the board doesn't know, and a goal of nothing: no tile")
+    -- What's next's choices
+    local recs = { next_series = { "/b/2.epub" }, author = { "/b/a.epub", "/b/b.epub" }, other_series = { { series = "S", files = { "/b/s1.epub" } } },
+        continue = { "/b/c.epub" } }
+    local src = EB.sources(recs, { next_series = true, author = true, other_series = false }, "Jane Austen\nSomeone")
+    check(#src == 2 and src[1].id == "next_series" and src[2].id == "author" and src[2].label == "More by Jane Austen" and #src[2].paths == 2,
+        "What's next: the next in the series, more by the (first) author; other series only when chosen; the books read on aren't here (Also reading's)")
+    local all3 = EB.sources(recs, { other_series = true, next_series = false }, "")
+    check(#all3 == 2 and all3[1].id == "author" and all3[1].label == "Same author" and all3[2].id == "other_series" and all3[2].paths[1] == "/b/s1.epub"
+        and #EB.sources({}, {}, "x") == 0, "a choice switched off isn't offered; other series by their first book; nothing to recommend: nothing")
+    -- where the parts go
+    local ids = { "book", "book_days", "book_duration", "book_daily_minutes", "goal", "quote", "reading", "next", "nav" }
+    local L = EB.layout(ids, 600, 760, 1)
+    local inside, apart = true, true
+    for a, p in pairs(L) do
+        if p.x < 12 or p.y < 6 or p.x + p.w > 588 or p.y + p.h > 760 - 12 or p.h < 30 then inside = false end
+        for b, q in pairs(L) do
+            if a ~= b and p.x < q.x + q.w and q.x < p.x + p.w and p.y < q.y + q.h and q.y < p.y + p.h then apart = false end
+        end
+    end
+    check(inside and apart, "every part has a place on the page, a margin all round, none over another")
+    check(L.book.y == L.book_days.y and L.book_duration.x > L.book_days.x and L.goal.y > L.book_days.y and L.goal.x == L.book_duration.x
+        and L.goal.y + L.goal.h == L.book.y + L.book.h and L.book_days.x > L.book.x + L.book.w,
+        "the book on the left, its four tiles two by two beside it")
+    check(L.quote.y > L.book.y + L.book.h and L.reading.y == L.quote.y and L.reading.x > L.quote.x and L.next.y > L.quote.y + L.quote.h
+        and L.next.w == 576 and L.nav.y > L.next.y + L.next.h and L.nav.w == 576 and L.nav.h < L.quote.h,
+        "the highlight and Also reading side by side; What's next across the page; the keys a low row at the foot")
+    check(L.book.row == 1 and L.goal.row == 2 and L.quote.row == 3 and L.reading.col == 2 and L.next.row == 4 and L.nav.row == 5,
+        "rows and columns for the 5-way")
+    local few = EB.layout({ "book", "nav" }, 600, 760, 1)
+    check(few.book.w == 576 and few.book.h <= math.floor(760 * 0.42) and few.quote == nil and few.nav.y > few.book.y + few.book.h,
+        "with the other rows switched off: the book across the page, not stretched down it; the rest close up")
+    local mid = EB.layout({ "book", "book_days", "quote", "reading", "nav" }, 600, 760, 1)
+    check(mid.nav.y + mid.nav.h >= 760 - 12 - 10 * 5 - 2 and mid.quote.h <= math.floor(760 * 0.34),
+        "a page with no What's next: the room it leaves goes to the cards (no empty foot), none past its bigger share")
+    local noBook = EB.layout({ "book_days", "book_duration", "next" }, 600, 760, 1)
+    check(noBook.book == nil and noBook.book_days.y == noBook.book_duration.y and noBook.book_duration.x > noBook.book_days.x
+        and noBook.next.y > noBook.book_days.y, "no book card: the tiles in a row of their own")
+    local three = EB.layout({ "book", "book_days", "book_duration", "book_daily_minutes" }, 600, 760, 1)
+    check(three.book_daily_minutes.w > three.book_days.w * 2 and three.book_daily_minutes.y > three.book_days.y, "three tiles: the third across both columns")
+    check(EB.layout({}, 600, 760, 1).book == nil, "nothing: nowhere")
+    local big = EB.layout(ids, 1072, 1300, 2)
+    check(big.book.x == 24 and big.nav.y + big.nav.h <= 1300 - 24, "a Paperwhite-sized page: all on it, in its own measure")
+    local n, cw = EB.coverFit(560, 150, 8, 1)
+    check(n == 5 and cw == 99 and select(1, EB.coverFit(560, 150, 2, 1)) == 2 and select(1, EB.coverFit(10, 150, 8, 1)) == 0,
+        "What's next: as many covers as fit (no more than there are)")
+    -- colours: the board's, only on a colour screen
+    local C = require("gzreader_colour")
+    local keep_of = C.of
+    C.of = function(hex) return "rgb:" .. hex end
+    check(EB.tint("series") == "rgb:#7B4FB3" and EB.tint("star") == "rgb:#E0A100" and EB.tint("quote") == "rgb:#5B6770",
+        "on a colour screen: each key and card its own colour (the stars gold, the highlight the board's grey-blue)")
+    C.of = function() return nil end
+    check(EB.tint("series") == nil and EB.tint("star") == nil, "on a grey screen: no colour")
+    C.of = keep_of
+    -- ZenOS's page asks it first; the board's own drawing is shared
+    local esrc = io.open(PLUGIN .. "/../zenos.koplugin/modules/reader/end_book.lua"):read("*a")
+    check(esrc:find('pcall(require, "gzreader_endboard")', 1, true) and esrc:find("GzEndBoard.active()", 1, true)
+        and esrc:find("pcall(GzEndBoard.rebuild, self,", 1, true), "ZenOS's end-of-book page is drawn as the board while Home is the board (else as before)")
+    local bsrc = io.open(PLUGIN .. "/gzreader_endboard.lua"):read("*a")
+    check(bsrc:find("return ok and on == true", 1, true) and bsrc:find("HB().enabled()", 1, true), "…which is Home's own setting (the board's)")
+    check(require("gzreader_homeboard").draw and type(require("gzreader_homeboard").draw.tile) == "function"
+        and io.open(PLUGIN .. "/icons/board/quote.svg") ~= nil, "it draws with the board's own cards, tiles and pictures")
+    check(not bsrc:find("~= nil", 1, true) or not bsrc:find("ink(", 1, true), "no colour compared with nil")
+end)()
+
 print(string.format("\n%d passed, %d failed", pass, fail))
 os.exit(fail == 0 and 0 or 1)

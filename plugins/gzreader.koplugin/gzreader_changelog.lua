@@ -7,6 +7,12 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "The end of a book looks like the widget board while Home is the board, in colour on colour Kindles", text = "While Home is the widget board, the page at the end of a book is cards in the board's style: the book you finished on the black card (its cover, how far, your stars if the rating is on), small tiles beside it with the days, the time and the time a day it took and the year's goal, a highlight of the book on the grey card (› for the next one, a tap opens its page), Also reading, What's next (more by the author, the next in the series, other series, as covers to open) and the page's keys (Library, Series, To Be Read, Home…) as a row of tiles at the foot. Each follows Settings → Reader → End of book: a part switched off there isn't shown, and a hold on a card opens its settings. Colour Kindles show each card's own colour, as on the board. With Home in any other view the end of a book is the page it was." },
+        },
+    },
+    {
         version = "2026.12.14",
         changes = {
             { short = "The Library: Downloads and the Catalog as one tab, with an A–Z strip (View → Unified, or the widget board)", text = "The Library puts what's on the Kindle and what's on your server in one tab. Choose it with View → Unified in the quick panel, or with Home as a widget board. It's a list or covers that scroll by rows, with drop-downs for the order, what's shown (all books, on this Kindle, by format: EPUB, narrated EPUB, audiobooks) and Browse (authors, series, libraries, magazines… shown in the Library itself). An A–Z strip runs down the side in Title and Series order, a scroll bar in any other. A hold on a book that's on the Kindle opens its menu; a narrated book shows once." },

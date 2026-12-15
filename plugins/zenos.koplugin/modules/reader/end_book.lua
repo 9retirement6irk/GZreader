@@ -423,6 +423,16 @@ function EndBook:rebuild()
         MenuSwipe = { GestureRange:new{ ges = "swipe", range = Geom:new{ x = 0, y = 0, w = width, h = height * 0.14 } } },
         HoldWidgetSettings = { GestureRange:new{ ges = "hold", range = Geom:new{ x = 0, y = 0, w = width, h = height } } },
     }
+    -- GZreader: while Home is the widget board, the end of a book is drawn as the board (gzreader_endboard.lua)
+    local gz_board_ok, GzEndBoard = pcall(require, "gzreader_endboard")
+    if gz_board_ok and type(GzEndBoard) == "table" and GzEndBoard.active() then
+        local ok_board, err = pcall(GzEndBoard.rebuild, self, { width = width, height = height, margin = margin, gap = gap,
+            header_h = header_h, config = config })
+        if ok_board then return end
+        require("logger").warn("GZreader: end of book board:", err)
+        self.layout = { self.layout[1] }
+        self.ges_events.TapEndBoard = nil
+    end
     local recommendations = self.data:getRecommendations()
     local strip_config
     strip_config, self.source = Data.stripConfig(recommendations, self.source, config, self.data.authors)
