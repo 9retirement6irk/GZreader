@@ -173,6 +173,14 @@ CREATE TABLE IF NOT EXISTS game_hands (
     items TEXT NOT NULL,
     PRIMARY KEY (game_id, user_id)
 );
+-- what a player has the hub keep for a game, unseen by the others until it's over (Battleship's fleet, Hangman's word):
+-- a small table of keys and values; another player's move can look one key up (`probe`)
+CREATE TABLE IF NOT EXISTS game_keeps (
+    game_id INTEGER NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    data TEXT NOT NULL,
+    PRIMARY KEY (game_id, user_id)
+);
 -- what goes with an event: the items it spent from a hand (for everyone), and what only its player sees (a private draw's items, a secret spend)
 CREATE TABLE IF NOT EXISTS game_event_extra (
     game_id INTEGER NOT NULL REFERENCES games(id) ON DELETE CASCADE,

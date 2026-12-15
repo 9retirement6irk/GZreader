@@ -634,7 +634,8 @@ class RequestHandler(BaseHTTPRequestHandler):
         return self.reply(status, page, scripted=bool(user["is_admin"]))
 
     # ------------------------------------------------------------ games (the portal)
-    GAME_NAMES = {"bingo": "Bingo", "mancala": "Mancala", "wordtiles": "Word Tiles", "mosaic": "Mosaic", "challenge": "Challenge"}
+    GAME_NAMES = {"bingo": "Bingo", "mancala": "Mancala", "wordtiles": "Word Tiles", "mosaic": "Mosaic", "hangman": "Hangman",
+                  "battleship": "Battleship", "challenge": "Challenge"}
 
     def games_page(self, user, session, status=200, notice=None, error=None):
         """The Games tab: the games (a manager: everyone's), what happened in them lately, everyone's totals, and for a
@@ -1463,7 +1464,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             return value if isinstance(value, int) and not isinstance(value, bool) else (int(value) if isinstance(value, str) and value.isdigit() else default)
 
         def refuse(why):
-            return self.json(404 if why == "not_found" else 409 if why in ("over", "not_your_turn", "stale", "full", "too_many", "not_yours", "empty", "not_in_hand", "auto", "not_late", "your_turn", "kind_off", "done_already") else 400, {"error": why})
+            return self.json(404 if why == "not_found" else 409 if why in ("over", "not_your_turn", "stale", "full", "too_many", "not_yours", "empty", "not_in_hand", "auto", "not_late", "your_turn", "kind_off", "done_already", "kept_already", "no_keep") else 400, {"error": why})
 
         if path == "/api/v1/people" and get:
             return self.json(200, {"me": me, "people": g.people(me)})
@@ -1496,7 +1497,7 @@ class RequestHandler(BaseHTTPRequestHandler):
         if game["kind"] == "challenge" and game["state"] != "over":
             game = g.settle(game_id) or game  # (one that's run its time ends when looked at)
         if part is None and get:
-            return self.json(200, {"me": me, "game": game})
+            return self.json(200, {"me": me, "game": dict(game, my_keep=g.keep_of(game_id, me))})
         if part == "/join" and not get:
             game, why = g.join(game_id, me)
             return self.json(200, {"game": game}) if game else refuse(why)
@@ -1519,7 +1520,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                 g.wait(game_id, after, wait)
                 game = g.game(game_id)
             return self.json(200, {"seq": game["seq"], "turn": game["turn"], "state": game["state"], "result": game["result"],
-                                   "players": game["players"], "hands": game["hands"], "events": g.events(game_id, after, me)})
+                                   "players": game["players"], "hands": game["hands"], "events": g.events(game_id, after, me),
+                                   "keepers": game["keepers"], "kept": game["kept"]})
         if part == "/draw" and not get:
             after = data.get("after")
             drawn = g.draw(game_id, me, number(data.get("count"), 1) if "count" in data else 1,
@@ -1535,7 +1537,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             seq, why = g.add_event(game_id, me, data.get("after"), data.get("kind"), data.get("body"),
                                    turn=data.get("turn"), over=data.get("over"), set_turn="turn" in data,
                                    spend=data.get("spend"), secret=data.get("secret") is True, back=data.get("back") is True,
-                                   refill=data.get("draw", 0), drawn=drawn)
+                                   refill=data.get("draw", 0), drawn=drawn, keep=data.get("keep"), probe=data.get("probe"))
             if seq is None:
                 if why == "stale":
                     return self.json(409, {"error": "stale", "seq": g.seq(game_id)})

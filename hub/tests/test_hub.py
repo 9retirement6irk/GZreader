@@ -1656,12 +1656,73 @@ class GameServer(HubCase):
         self.assertIn("will closed a game of Bingo (game %d)." % rid, said)
         self.assertIn("Maya closed the Bingo room to new players (game %d)." % rid, said)
 
+    def test_keeps_and_probes(self):
+        """What a player has the hub keep (Battleship's fleet, Hangman's word): unseen by the others until the game is over;
+        a move may look one key up, and only the hub says what it found."""
+        will, maya, sam = self.ids["will"], self.ids["maya"], self.ids["sam"]
+        game = self.call("will", "/api/v1/games", {"kind": "battleship", "players": [maya], "turn": will, "setup": {"rules": 1, "seats": 2}})[1]["game"]
+        gid = game["id"]
+        events = "/api/v1/games/%d/events" % gid
+        self.assertEqual((game["keeps"], game["keepers"], game["kept"], game["my_keep"] if "my_keep" in game else None), (True, [], None, None))
+        # a move can't ask before there's a keep; a keep must be a small table with plain keys
+        self.assertEqual(self.call("will", events, {"kind": "move", "after": 0, "body": {"at": 1}, "probe": {"of": maya, "key": "1"}, "turn": maya}),
+                         (409, {"error": "no_keep"}))
+        for bad in ({}, [1], "x", {"a b": 1}, {"k" * 17: 1}, {str(i): 1 for i in range(129)}, {"a": "x" * 3000}):
+            self.assertEqual(self.call("maya", events, {"kind": "fleet", "body": {}, "keep": bad})[0], 400, bad)
+        self.assertEqual(self.call("maya", events, {"kind": "fleet", "body": {}, "keep": {"34": 2, "35": 2, "9": 5}})[0], 200)
+        self.assertEqual(self.call("maya", events, {"kind": "fleet", "body": {}, "keep": {"1": 1}}), (409, {"error": "kept_already"}))
+        self.assertEqual(self.call("will", events, {"kind": "fleet", "body": {}, "keep": {"50": 1}})[0], 200)
+        # each is given their own, nobody the other's; the events carry nothing of it
+        mine = self.call("maya", "/api/v1/games/%d" % gid)[1]["game"]
+        theirs = self.call("will", "/api/v1/games/%d" % gid)[1]["game"]
+        self.assertEqual((mine["my_keep"], theirs["my_keep"], mine["kept"], theirs["keepers"]), ({"34": 2, "35": 2, "9": 5}, {"50": 1}, None, sorted([will, maya])))
+        listed = self.call("will", events + "?after=0")[1]
+        self.assertEqual(listed["kept"], None)
+        self.assertNotIn("34", json.dumps(listed["events"]))
+        self.assertNotIn("34", json.dumps(self.call("will", "/api/v1/games")[1]["games"][0]["keepers"]))
+        self.assertEqual(self.call("will", "/api/v1/games")[1]["games"][0]["kept"], None)
+        # a probe: only on a move, of another player's keep; the hub writes what it found, for everyone
+        self.assertEqual(self.call("will", events, {"kind": "chat", "body": {"text": "?"}, "probe": {"of": maya, "key": "34"}})[0], 400)
+        self.assertEqual(self.call("will", events, {"kind": "move", "after": 2, "body": {"at": 50}, "probe": {"of": will, "key": "50"}, "turn": maya}),
+                         (409, {"error": "no_keep"}))
+        self.assertEqual(self.call("will", events, {"kind": "move", "after": 2, "body": {"at": 50}, "probe": {"of": sam, "key": "50"}, "turn": maya}),
+                         (409, {"error": "no_keep"}))
+        self.assertEqual(self.call("will", events, {"kind": "move", "after": 2, "body": {"at": 34}, "probe": {"of": maya, "key": "a b"}, "turn": maya})[0], 400)
+        self.assertEqual(self.call("will", events, {"kind": "move", "after": 2, "body": {"at": 34, "found": 9}, "probe": {"of": maya, "key": "34"}, "turn": maya})[0], 200)
+        self.assertEqual(self.call("maya", events, {"kind": "move", "after": 3, "body": {"at": 7}, "probe": {"of": will, "key": "7"}, "turn": will})[0], 200)
+        # ...and a body's own `found` is never taken
+        self.assertEqual(self.call("will", events, {"kind": "move", "after": 4, "body": {"at": 35, "found": 5}, "turn": maya})[0], 200)
+        bodies = [e["body"] for e in self.call("maya", events + "?after=2")[1]["events"]]
+        self.assertEqual(bodies, [{"at": 34, "found": 2}, {"at": 7, "found": None}, {"at": 35}])
+        # over: every keep is shown
+        self.assertEqual(self.call("maya", events, {"kind": "end", "body": {}, "over": {"winner": will}})[0], 200)
+        ended = self.call("maya", events + "?after=99")[1]
+        self.assertEqual(ended["kept"], {str(will): {"50": 1}, str(maya): {"34": 2, "35": 2, "9": 5}})
+        self.assertEqual(self.call("will", "/api/v1/games/%d" % gid)[1]["game"]["kept"][str(maya)], {"34": 2, "35": 2, "9": 5})
+        # the Games page says a shot in words (the square and what the hub found), and never what's kept
+        text = html.unescape(self.web.get("/games/%d" % gid)[1])
+        self.assertIn("will fired at D4: a hit.", text)
+        self.assertIn("maya fired at G1: a miss.", text.replace("Maya", "maya"))
+        self.assertIn("placed their fleet.", text)
+        # Hangman's: letters and where they stand
+        word = self.call("will", "/api/v1/games", {"kind": "hangman", "players": [maya], "setup": {"rules": 1, "seats": 4}})[1]["game"]
+        wev = "/api/v1/games/%d/events" % word["id"]
+        self.assertEqual(word["turn"], None)
+        self.assertEqual(self.call("will", wev, {"kind": "word", "body": {"len": 3, "gaps": []}, "keep": {"C": [1], "A": [2], "T": [3]}})[0], 200)
+        self.assertEqual(self.call("maya", wev, {"kind": "move", "after": 1, "body": {"l": "A"}, "probe": {"of": will, "key": "A"}, "turn": maya})[0], 200)
+        self.assertEqual(self.call("maya", wev, {"kind": "move", "after": 2, "body": {"l": "Z"}, "probe": {"of": will, "key": "Z"}, "turn": maya})[0], 200)
+        self.assertEqual([e["body"] for e in self.call("maya", wev + "?after=1")[1]["events"]], [{"l": "A", "found": [2]}, {"l": "Z", "found": None}])
+        text = html.unescape(self.web.get("/games/%d" % word["id"])[1]).replace("Maya", "maya")
+        self.assertIn("maya guessed A: it's in the word.", text)
+        self.assertIn("maya guessed Z: not in the word.", text)
+        self.assertIn("will chose the word.", text)
+
     def test_the_households_game_settings(self):
         will, maya = self.ids["will"], self.ids["maya"]
         csrf = self.web.csrf()
         status, text, _h = self.web.post("/games/settings", {"csrf": csrf, "on_bingo": "1", "on_mancala": "1", "bingo_every": "12", "pace": "3"})
         self.assertEqual(status, 200)
-        self.assertEqual(self.hub.games.household(), {"off": ["wordtiles", "mosaic", "challenge"], "bingo_every": 12, "pace": 3})
+        self.assertEqual(self.hub.games.household(), {"off": ["wordtiles", "mosaic", "hangman", "battleship", "challenge"], "bingo_every": 12, "pace": 3})
         self.assertEqual(self.call("maya", "/api/v1/games", {"kind": "wordtiles", "setup": {"rules": 1}}), (409, {"error": "kind_off"}))
         room = self.call("maya", "/api/v1/games", {"kind": "bingo", "open": True, "setup": {"rules": 1, "deck": {"size": 75}, "every": 8}})[1]["game"]
         self.assertEqual(self.hub.games.game(room["id"])["setup"]["every"], 12)
@@ -1671,7 +1732,7 @@ class GameServer(HubCase):
         member = self.maya_web()
         self.assertNotEqual(member.post("/games/settings", {"csrf": member.csrf(), "on_bingo": "1"})[0], 200)
         self.web.post("/games/settings", {"csrf": csrf, "on_bingo": "1", "on_mancala": "1", "on_wordtiles": "1", "on_mosaic": "1", "on_challenge": "1",
-                                          "bingo_every": "1", "pace": "x"})
+                                          "on_hangman": "1", "on_battleship": "1", "bingo_every": "1", "pace": "x"})
         self.assertEqual(self.hub.games.household(), {"off": [], "bingo_every": None, "pace": None})
 
     def test_totals_at_check_in(self):

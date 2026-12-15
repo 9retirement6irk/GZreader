@@ -27080,6 +27080,202 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
     check(three.resigned[me] and three.turn == maya_id and not three.over, "three playing, one gives up on their turn: the next plays on")
     WR.apply(three, { events = { { seq = 2, kind = "resign", by = 555 } } })
     check(three.over and three.final and three.winner == maya_id, "…and when one is left, they win")
+    -- Battleship with someone on the hub: the hub keeps each fleet and says what a shot found (gzhub/games.py's keeps)
+    do
+        local BR, Bs = require("gzreader_battleshiproom"), require("gzreader_battleship")
+        local bw
+        BR.start(will, function(r) bw = r end)
+        local function sea(dev, room)
+            local t = { room = room, lines = {}, note = "" }
+            function t:fetch() BR.fetch(dev, room, function(d) if d then local l = BR.take(dev, room, d); if #l > 0 then self.lines = l end end end) end
+            function t:fire(c) BR.fire(dev, room, c, function(n) if n then self.note = n end; self:fetch() end) end
+            function t:place() BR.place(dev, room, function(n) if n then self.note = n end; self:fetch() end) end
+            BR.reset(room)
+            t:fetch()
+            return t
+        end
+        local sw = sea(will, bw)
+        local kept_w = will.store.games.battleship_room
+        check(bw and BR.mine(bw) == 1 and Bs.valid(bw.fleet) and not bw.placed and kept_w.id == bw.id and Bs.valid(kept_w.fleet),
+            "Battleship with someone: Will starts a game for two; a fleet placed by chance, kept on his Kindle until the hub has it")
+        local before = Bs.keep(bw.fleet)
+        local moved, same = BR.shuffle(will, bw), true
+        for key, id in pairs(Bs.keep(bw.fleet)) do if before[key] ~= id then same = false end end
+        sw:fire(1)
+        check(moved and not same and sw.note == "Wait for someone to join." and BR.labels(bw).top == "WAITING FOR SOMEONE TO JOIN", "Move my fleet: another arrangement; no shot before someone joins")
+        local _cb, bl = HG.raw(SERVER, maya.store.hub.token, "GET", "/api/v1/games")
+        local bc = BR.choices(bl.games, maya_id)
+        local bm
+        BR.open(maya, bc[1] and bc[1].id or 0, true, function(r) bm = r end)
+        local sm = sea(maya, bm)
+        sw:fetch()
+        sw:fire(1)
+        check(bm and BR.mine(bm) == 2 and bc[1].text == "Join will's game · 1 playing" and sw.note == "Place your fleet first.", "Maya joins from her list of Battleship games; no shot before your fleet is placed")
+        sw:place()
+        sw:fire(1)
+        check(bw.placed and will.store.games.battleship_room.fleet == nil and sw.note == "Maya is still placing their fleet."
+            and BR.labels(bw).top == "MAYA IS PLACING THEIR FLEET", "Will places his fleet: the hub keeps it (his Kindle no longer does); Maya's isn't placed yet")
+        sm:place()
+        sw:fetch()
+        local _c1, gw = HG.raw(SERVER, will.store.hub.token, "GET", "/api/v1/games/" .. bw.id)
+        local _c2, ew = HG.raw(SERVER, will.store.hub.token, "GET", "/api/v1/games/" .. bw.id .. "/events?after=0")
+        local mine_back, leaked = Bs.fromKeep(gw.game.my_keep), false
+        for _i, e in ipairs(ew.events) do if e.kind == "fleet" and (e.body.ships ~= 5 or e.mine or e.kept or e.keep) then leaked = true end end
+        local same_fleet = mine_back ~= nil
+        for key, id in pairs(Bs.keep(bw.fleet)) do if not mine_back or Bs.keep(mine_back)[key] ~= id then same_fleet = false end end
+        check(gw.game.keeps == true and #gw.game.keepers == 2 and gw.game.kept == nil and ew.kept == nil and same_fleet and not leaked
+            and BR.view(bw).their_ready and BR.myTurn(bw) and not BR.myTurn(bm),
+            "both fleets with the hub: Will is given his own back and nothing of Maya's; he fires first")
+        local c3, e3 = HG.raw(SERVER, will.store.hub.token, "POST", "/api/v1/games/" .. bw.id .. "/events", { kind = "fleet", body = { ships = 5 }, keep = Bs.keep(Bs.random(require("gzreader_puzzles").rng("again"))) })
+        check(c3 == 409 and e3.error == "kept_already", "a fleet can't be placed twice: the hub keeps the first")
+        local again
+        BR.open(will, bw.id, false, function(r) again = r end)
+        local same2 = again ~= nil and again.placed
+        for key, id in pairs(Bs.keep(bw.fleet)) do if not again or Bs.keep(again.fleet)[key] ~= id then same2 = false end end
+        check(same2, "the game opened again (or on Will's other Kindle): the same fleet, from the hub")
+        sm:fire(1)
+        check(sm.note == "It's will's turn.", "not Maya's turn: she can't fire")
+        local mf, wf = Bs.lookup(bm.fleet), Bs.lookup(bw.fleet)
+        local hit
+        for c = 1, 100 do if mf[c] then hit = c; break end end
+        sw:fire(hit)
+        sm:fetch()
+        check(Bs.shot(BR.view(bw).out, hit) == "hit" and Bs.shot(BR.view(bm).back, hit) == "hit" and sw.lines[1] == Bs.name(hit) .. ": a hit!"
+            and sm.lines[1] == "will fired at " .. Bs.name(hit) .. ": a hit." and BR.myTurn(bm) and not BR.myTurn(bw),
+            "Will fires at " .. Bs.name(hit) .. ": the hub says it's a hit, on both Kindles at once; Maya's turn")
+        -- a device that writes its own answer: the hub takes it out
+        local wwater, wship
+        for c = 1, 100 do if not wf[c] and not wwater then wwater = c end; if wf[c] and not wship then wship = c end end
+        local c4 = HG.raw(SERVER, maya.store.hub.token, "POST", "/api/v1/games/" .. bm.id .. "/events",
+            { kind = "move", after = bm.seq, body = { at = wwater, found = 1 }, turn = me })
+        sw:fetch(); sm:fetch()
+        check(c4 == 200 and Bs.shot(BR.view(bm).out, wwater) == "miss" and Bs.shot(BR.view(bw).back, wwater) == "miss",
+            "a shot that says itself what it found: the hub takes that out (a miss, as a shot that didn't ask is)")
+        local c5, e5 = HG.raw(SERVER, will.store.hub.token, "POST", "/api/v1/games/" .. bw.id .. "/events",
+            { kind = "move", after = bw.seq, body = { at = 2 }, probe = { of = me, key = "2" }, turn = maya_id })
+        check(c5 == 409 and e5.error == "no_keep", "a shot can't ask about your own fleet")
+        -- to the end: Will fires at every square of Maya's ships, Maya at water
+        local targets, waters = {}, {}
+        for c = 1, 100 do
+            if mf[c] and c ~= hit then targets[#targets + 1] = c end
+            if not wf[c] and c ~= wwater then waters[#waters + 1] = c end
+        end
+        local guard, sunk_line = 0, nil
+        while not BR.view(bw).over and guard < 80 do
+            guard = guard + 1
+            if BR.myTurn(bw) then
+                sw:fire(table.remove(targets))
+                if sw.lines[1] and sw.lines[1]:find("You sank their", 1, true) then sunk_line = sw.lines[1] end
+            else
+                sw:fetch()
+                sm:fetch()
+                if BR.myTurn(bm) then sm:fire(table.remove(waters)) end
+            end
+        end
+        sw:fetch(); sm:fetch()
+        local _c6, ended = HG.raw(SERVER, maya.store.hub.token, "GET", "/api/v1/games/" .. bw.id)
+        local shown = BR.view(bm).revealed
+        local shown_ok = shown ~= nil
+        for key, id in pairs(Bs.keep(bw.fleet)) do if not shown or Bs.keep(shown)[key] ~= id then shown_ok = false end end
+        check(BR.view(bw).over and BR.view(bm).over and BR.view(bw).winner == 1 and BR.view(bm).winner == 2 and ended.game.state == "over"
+            and ended.game.result.winner == me and ended.game.result.shots == 17 and sunk_line ~= nil,
+            "Will sinks Maya's whole fleet in 17 shots: over on both Kindles, and the hub's result the same (" .. tostring(sunk_line) .. ")")
+        local wh = will.store.games.history[1]
+        check(shown_ok and BR.view(bw).revealed ~= nil and wh and wh.k == "battleship" and wh.s == "in 17 shots, against Maya" and will.store.games.stats.battleship_hub_wins == 1
+            and will.store.games.battleship_room == nil and maya.store.games.battleship_room == nil
+            and BR.overText(bm) == "will sank your whole fleet. will wins." and BR.glance(bw).scores[tostring(me)] == 17,
+            "over: the hub shows each the other's fleet; in Will's history (" .. tostring(wh and wh.s) .. "); neither Kindle keeps the game")
+        local older, why_old = BR.new({ id = 9, by = me, players = { me }, setup = BR.setup(), state = "playing" }, me)
+        check(older == nil and why_old == "hub_older" and HG.whyText(why_old):find("hub needs updating", 1, true), "a hub from before keeps: the game isn't opened, and it says to update the hub")
+    end
+    -- Hangman with people on the hub: one chooses the word (the hub keeps it), the others guess in turns
+    do
+        local HR, Hm = require("gzreader_hangmanroom"), require("gzreader_hangman")
+        local hw
+        HR.start(will, function(r) hw = r end)
+        local function gallows(dev, room)
+            local t = { room = room, lines = {}, note = "" }
+            function t:fetch() HR.fetch(dev, room, function(d) if d then local l = HR.take(dev, room, d); if #l > 0 then self.lines = l end end end) end
+            function t:guess(l) HR.guess(dev, room, l, function(n) if n then self.note = n end; self:fetch() end) end
+            function t:word(w) HR.setWord(dev, room, w, function(n) if n then self.note = n end; self:fetch() end) end
+            HR.reset(room)
+            t:fetch()
+            return t
+        end
+        local gw = gallows(will, hw)
+        local _ch, hg = HG.raw(SERVER, will.store.hub.token, "GET", "/api/v1/games/" .. (hw and hw.id or 0))
+        check(hw and HR.chooser(hw) and hg.game.seats == 4 and hg.game.turn == nil and HR.labels(hw).status == "Choose the word for the others to guess.",
+            "Hangman with people: Will starts a game for up to four; he's to choose the word")
+        gw:word("ab")
+        local short = gw.note
+        gw:word("it's")
+        check(short == "At least 3 letters." and gw.note == "Only the letters A to Z, and spaces between words." and hw.g == nil, "a word too short, or with something that isn't a letter: not taken")
+        gw:word("Ice cream")
+        check(hw.g and hw.g.show == "___ _____" and HR.word(hw) == "ICE CREAM" and HR.labels(hw).status == "Waiting for someone to join and guess.",
+            "Ice cream: the hub keeps it; Will's Kindle shows the dashes (and, being his, the word)")
+        local _cl, hl = HG.raw(SERVER, maya.store.hub.token, "GET", "/api/v1/games")
+        local hc = HR.choices(hl.games, maya_id)
+        local hm
+        HR.open(maya, hc[1] and hc[1].id or 0, true, function(r) hm = r end)
+        local gm = gallows(maya, hm)
+        gw:fetch()
+        local _ce, he = HG.raw(SERVER, maya.store.hub.token, "GET", "/api/v1/games/" .. hw.id .. "/events?after=0")
+        local _cg, hgm = HG.raw(SERVER, maya.store.hub.token, "GET", "/api/v1/games/" .. hw.id)
+        local word_event
+        for _i, e in ipairs(he.events) do if e.kind == "word" then word_event = e end end
+        check(hm and hm.g and hm.g.show == "___ _____" and HR.word(hm) == nil and hgm.game.my_keep == nil and hgm.game.kept == nil and he.kept == nil
+            and word_event and word_event.body.len == 9 and word_event.body.gaps[1] == 4 and word_event.mine == nil
+            and HR.myTurn(hm) and HR.labels(hm).status == "Your turn: guess a letter." and HR.labels(hw).status == "Your word. Maya guesses.",
+            "Maya joins: her Kindle has the dashes and the gap, and nothing of the word; she guesses, Will watches")
+        gm:fetch()
+        local _ct, turned = HG.raw(SERVER, maya.store.hub.token, "GET", "/api/v1/games/" .. hw.id)
+        check(turned.game.turn == maya_id and hm.turn == maya_id and hm.g.tried == "" and hm.g.misses == 0,
+            "Will's Kindle tells the hub the first turn is Maya's (her list of games says it's her turn); it isn't a guess")
+        gw:guess("E")
+        check(gw.note == "It's your word: the others guess.", "whoever chose the word doesn't guess")
+        gm:guess("E")
+        gw:fetch()
+        check(hm.g.show == "__E __E__" and hw.g.show == "__E __E__" and gm.lines[1] == "E: yes, 2 of them." and gw.lines[1] == "Maya guessed E: yes, 2 of them.",
+            "Maya guesses E: the hub says where it stands, on both Kindles at once")
+        gm:guess("Z")
+        gw:fetch()
+        check(hm.g.misses == 1 and gm.lines[1] == "Z: not in the word. 5 wrong letters left." and Hm.wrong(hw.g) == "Z", "Z: not in the word: a part of the figure, on both")
+        gm:guess("E")
+        check(gm.note == "E has been guessed already.", "a letter guessed already isn't sent")
+        gm:fetch()
+        local c7 = HG.raw(SERVER, maya.store.hub.token, "POST", "/api/v1/games/" .. hm.id .. "/events",
+            { kind = "move", after = hm.seq, body = { l = "Q", found = { 1, 2 } }, turn = maya_id })
+        gm:fetch(); gw:fetch()
+        check(c7 == 200 and hm.g.show == "__E __E__" and hm.g.misses == 2 and hw.g.misses == 2, "a guess that says itself where its letter stands: the hub takes that out (it counts as wrong)")
+        -- the turns of three guessers
+        local three = HR.new({ id = 5, by = 1, players = { 1, 2, 3, 4 }, setup = HR.setup(4), keeps = true, state = "playing", turn = 3 }, 2)
+        local first = HR.new({ id = 6, by = 1, players = { 1, 2, 3 }, setup = HR.setup(3), keeps = true, state = "playing" }, 2)
+        check(#HR.guessers(three) == 3 and HR.next(three) == 3 and HR.after(three, 3) == 4 and HR.after(three, 4) == 2 and HR.next(first) == 2
+            and HR.setup(3).seats == 3 and HR.setup().seats == 4 and HR.setup(9).seats == 4,
+            "several guessers take turns in the order they sat down, whoever chose the word left out; the first guess is the first guesser's")
+        for l in ("ICRA"):gmatch(".") do gm:guess(l) end
+        gw:fetch()
+        check(hm.g.show == "ICE CREA_" and not HR.over(hm) and HR.mayResign(hm) and HR.mayResign(hw) and not HR.mayResign(three), "…letter by letter (a lone guesser, or the chooser, may give up; one of several just leaves)")
+        gm:guess("M")
+        gm:fetch(); gw:fetch()
+        local _c8, hend = HG.raw(SERVER, will.store.hub.token, "GET", "/api/v1/games/" .. hw.id)
+        check(HR.over(hm) and HR.over(hw) and hm.winner == maya_id and hw.winner == maya_id and hend.game.state == "over" and hend.game.result.winner == maya_id
+            and hend.game.result.misses == 2 and HR.word(hm) == "ICE CREAM"
+            and HR.overText(hm) == "You finished the word. You win! The word was ICE CREAM." and HR.overText(hw) == "Maya finished the word and wins. The word was ICE CREAM.",
+            "M finishes the word: Maya wins, on both Kindles and at the hub; the hub shows the word now")
+        local mh = maya.store.games.history[1]
+        check(mh and mh.k == "hangman" and mh.s == "ICE CREAM, chosen by will" and maya.store.games.stats.hangman_hub_wins == 1
+            and maya.store.games.hangman_room == nil and will.store.games.hangman_room == nil and HR.glance(hm).winner == maya_id,
+            "in Maya's history (" .. tostring(mh and mh.s) .. "); neither Kindle keeps the game")
+        -- six wrong letters: whoever chose the word wins
+        local lost = HR.new({ id = 7, by = me, players = { me, maya_id }, setup = HR.setup(2), keeps = true, state = "playing", my_keep = Hm.keep("CAT") }, me)
+        local ev = { { seq = 1, kind = "word", by = me, body = { len = 3, gaps = {} } } }
+        for i, l in ipairs({ "Q", "W", "X", "Y", "Z", "V" }) do ev[#ev + 1] = { seq = i + 1, kind = "move", by = maya_id, body = { l = l } } end
+        local said = HR.apply(lost, { events = ev })
+        check(lost.winner == me and HR.over(lost) and said[#said] == "Six wrong letters: nobody guessed your word. You win! The word was CAT.", "six wrong letters between the guessers: whoever chose the word wins")
+        local older, why_old = HR.new({ id = 9, by = me, players = { me }, setup = HR.setup(), state = "playing" }, me)
+        check(older == nil and why_old == "hub_older", "a hub from before keeps: the game isn't opened")
+    end
     -- the log: rooms by number, never a name or a ball
     require("gzreader_log").flush()
     local lf = io.open(WORK .. "/gzreader.log", "rb"); local logged = lf and lf:read("*a") or ""; if lf then lf:close() end

@@ -7,7 +7,7 @@ gzreader_gameboard.lua).
   picked, it turns to show its lid (a grid, the name, how far you are);
   a second tap or Press opens it.
 - The board: a card for each game (crossword, word search, scramble, maze,
-  bingo, mosaic, mancala, word tiles), Achievements and History. A card pressed:
+  bingo, mosaic, mancala, word tiles, mahjong, hangman, battleship), Achievements and History. A card pressed:
   its menu (Continue, Your online games, Theme…, New game with friends…, Open game, New game vs computer, Cancel:
   Screen_.gameMenu); a word game's theme can be today's paper. Touch: tap. Keys: the 5-way moves, Press
   opens, Back closes, Menu: the quick panel.
@@ -86,6 +86,18 @@ function Screen_.standing(plugin, kind)
         if g.over then return "done" end
         return require("gzreader_mahjong").begun(g) and "started" or "none"
     end
+    if kind == "hangman" then
+        local ok, k = pcall(function() return select(2, require("gzreader_hangman").state(plugin)) end)
+        if not ok then return "none" end
+        if k.g.over then return "done" end
+        return require("gzreader_hangman").begun(k) and "started" or "none"
+    end
+    if kind == "battleship" then
+        local ok, g = pcall(function() return select(2, require("gzreader_battleship").state(plugin)) end)
+        if not ok then return "none" end
+        if g.over then return "done" end
+        return require("gzreader_battleship").begun(g) and "started" or "none"
+    end
     local how, set = B.progress(plugin, kind)
     return how, set and B.WORD_GAMES[kind] and tostring(set.title or "") or nil
 end
@@ -97,12 +109,14 @@ Screen_.TABLES = {
     mancala = { "gzreader_mancala", "gzreader_mancalascreen" },
     wordtiles = { "gzreader_wordtiles", "gzreader_wordtilesscreen" },
     mahjong = { "gzreader_mahjong", "gzreader_mahjongscreen" },
+    hangman = { "gzreader_hangman", "gzreader_hangmanscreen" },
+    battleship = { "gzreader_battleship", "gzreader_battleshipscreen" },
 }
 
 --- Every game on the board, in its order.
-Screen_.GAMES = { "cross", "words", "scramble", "maze", "bingo", "mosaic", "mancala", "wordtiles", "mahjong" }
--- (nine: three rows of three)
-Screen_.COLUMNS = 3
+Screen_.GAMES = { "cross", "words", "scramble", "maze", "bingo", "mosaic", "mancala", "wordtiles", "mahjong", "hangman", "battleship" }
+-- (eleven: three rows of four, the last place free)
+Screen_.COLUMNS = 4
 
 function Screen_.gameName(kind)
     if kind == "bingo" then return _("Bingo") end
@@ -110,6 +124,8 @@ function Screen_.gameName(kind)
     if kind == "mancala" then return _("Mancala") end
     if kind == "wordtiles" then return _("Word Tiles") end
     if kind == "mahjong" then return _("Mahjong") end
+    if kind == "hangman" then return _("Hangman") end
+    if kind == "battleship" then return _("Battleship") end
     if kind == "challenge" then return _("Challenge") end
     return PzScreen().tabLabel(kind)
 end
@@ -446,13 +462,16 @@ Screen_.HUB_GAMES = {
     mancala = { room = "gzreader_mancalaroom", screen = "gzreader_mancalascreen", title = _("Mancala") },
     wordtiles = { room = "gzreader_wordtilesroom", screen = "gzreader_wordtilesscreen", title = _("Word Tiles") },
     mosaic = { room = "gzreader_mosaicroom", screen = "gzreader_mosaicscreen", title = _("Mosaic") },
+    hangman = { room = "gzreader_hangmanroom", screen = "gzreader_hangmanscreen", title = _("Hangman") },
+    battleship = { room = "gzreader_battleshiproom", screen = "gzreader_battleshipscreen", title = _("Battleship") },
     -- (the same puzzle for friends, each on their own Kindle: gzreader_challenge.lua; no card of its own)
     challenge = { room = "gzreader_challenge", screen = "gzreader_challenge", title = _("Challenge") },
 }
 
 --- What a game's "on your own" new game says: against the computer, or just a new one.
 function Screen_.aloneText(kind)
-    if kind == "mancala" or kind == "wordtiles" or kind == "mosaic" then return _("New game vs computer") end
+    if kind == "mancala" or kind == "wordtiles" or kind == "mosaic" or kind == "battleship" then return _("New game vs computer") end
+    if kind == "hangman" then return _("New game on my own") end
     if kind == "bingo" then return _("New game on my own") end
     return _("New game")
 end
@@ -739,7 +758,7 @@ local function pageClass()
             self.labels[#self.labels + 1] = { widget = l, right = r, y = y }
             y = y + label_h
         end
-        -- the games: two rows of four (the eighth place is free), each card with what it's on and how far
+        -- the games: three rows of four (the last place is free), each card with what it's on and how far
         local going = Screen_.inPlay(plugin)
         label(_("GAMES"), going == 1 and _("1 going") or T(_("%1 going"), going))
         for i, kind in ipairs(Screen_.GAMES) do
@@ -960,6 +979,35 @@ local function pageClass()
                     self.widgets[#self.widgets + 1] = t
                     return t
                 end)
+            end
+        elseif kind == "hangman" then
+            -- the gallows with half a figure, and a word begun under it
+            local gh = math.floor(d * 0.74)
+            require("gzreader_hangmanscreen").drawGallows(bb, x + math.floor(d * 0.12), y, gh, gh, 4)
+            local n = 5
+            local c = math.floor(d / n)
+            for i = 0, n - 1 do
+                bb:paintRect(x + i * c + math.floor(c * 0.15), y + d - math.max(2, thin * 2), c - math.floor(c * 0.3), math.max(2, thin * 2), black)
+            end
+        elseif kind == "battleship" then
+            -- a corner of the sea: a ship with one square hit, and a miss beside it
+            local GC = require("gzreader_gamecolour")
+            local n = 5
+            local c = math.floor(d / n)
+            GC.rect(bb, x, y, c * n, c * n, "#d0ebff", nil)
+            for i = 0, n do
+                bb:paintRect(x + i * c, y, thin, c * n + thin, i % n == 0 and black or shade(0.45))
+                bb:paintRect(x, y + i * c, c * n + thin, thin, i % n == 0 and black or shade(0.45))
+            end
+            for i = 1, 3 do bb:paintRect(x + i * c + thin, y + 2 * c + thin, c - thin, c - thin, shade(0.35)) end
+            GC.rect(bb, x + 2 * c + thin, y + 2 * c + thin, c - thin, c - thin, GC.RED, nil)
+            local arm = math.floor(c * 0.28)
+            for k = -arm, arm do
+                bb:paintRect(x + 2 * c + math.floor(c / 2) + k - 1, y + 2 * c + math.floor(c / 2) + k - 1, 3, 3, black)
+                bb:paintRect(x + 2 * c + math.floor(c / 2) + k - 1, y + 2 * c + math.floor(c / 2) - k - 1, 3, 3, black)
+            end
+            for _i, at in ipairs({ { 0, 0 }, { 3, 1 }, { 1, 4 } }) do
+                GC.circle(bb, x + at[1] * c + math.floor(c / 2), y + at[2] * c + math.floor(c / 2), math.max(2, math.floor(c * 0.2)), GC.BLUE, black, math.max(2, thin))
             end
         elseif kind == "mancala" then
             -- a little board: two rows of pits between two stores, a few stones

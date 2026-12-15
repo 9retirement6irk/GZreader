@@ -7,6 +7,12 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "Game board: Hangman and Battleship, on your own or live with people on your hub", text = "Two new games on the game board, which now has eleven in three rows of four. Hangman: guess a hidden word a letter at a time before the figure on the gallows is finished (six wrong letters); on your own the word comes from the board's themes, with the theme as your hint; on a Kindle with a keyboard, press the letter. Battleship: sink the computer's five ships on a ten by ten sea before it sinks yours; Move my fleet rearranges your ships before the first shot. With people on your device hub: in Hangman whoever starts the game chooses the word (typed, or picked for them) and up to three others guess it in turns; Battleship is for two, each placing a fleet and firing a shot a turn. The hub keeps the word and both fleets, so no other Kindle has them, and it answers each guess or shot at once, even when the other person's Kindle is asleep; they're shown when the game is over. Both have invites, Your online games and open games like the other hub games, and two trophies each. The hub needs updating to this version to play them with people." },
+        },
+    },
+    {
         version = "2026.12.14",
         changes = {
             { short = "The Library: Downloads and the Catalog as one tab, with an A–Z strip (View → Unified, or the widget board)", text = "The Library puts what's on the Kindle and what's on your server in one tab. Choose it with View → Unified in the quick panel, or with Home as a widget board. It's a list or covers that scroll by rows, with drop-downs for the order, what's shown (all books, on this Kindle, by format: EPUB, narrated EPUB, audiobooks) and Browse (authors, series, libraries, magazines… shown in the Library itself). An A–Z strip runs down the side in Title and Series order, a scroll bar in any other. A hold on a book that's on the Kindle opens its menu; a narrated book shows once." },

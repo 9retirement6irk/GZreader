@@ -34,8 +34,8 @@ end, after = 8 })
 add({ shot = "mahjong-1-board" })
 add({ fn = function(E)
     local b = find("game board")
-    local last = b and b.cards[#b.cards]
-    check(E, last and last.kind == "mahjong" and #b.cards == 9, "the board: nine cards, Mahjong the last")
+    local last = b and b.cards[9]
+    check(E, last and last.kind == "mahjong" and #b.cards == 11, "the board: eleven cards, Mahjong the ninth")
     check(E, b.ach and b.ach.tro and #b.ach.tro.won >= 1 and #b.ach.streak.lines >= 1, "one Achievements panel: trophies won on its shelf, the latest finishes")
     local a = b.ach
     check(E, a.y + a.h <= b.dimen.h - b.frame and a.h >= b.dimen.h * 0.12, "the panel fits under the cards (" .. a.h .. " px tall)")

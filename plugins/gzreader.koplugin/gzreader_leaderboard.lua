@@ -31,7 +31,7 @@ local function Board() return require("gzreader_gameboardscreen") end
 
 local LB = {
     PERIODS = { "week", "month", "all" },
-    GAMES = { "cross", "words", "scramble", "maze", "mahjong", "bingo", "mosaic", "mancala", "wordtiles" },
+    GAMES = { "cross", "words", "scramble", "maze", "mahjong", "bingo", "mosaic", "mancala", "wordtiles", "hangman", "battleship" },
     instance = nil,
 }
 

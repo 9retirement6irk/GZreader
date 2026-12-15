@@ -483,9 +483,9 @@ local has_sudoku_award = false
 for _i, a in ipairs(B.ACHIEVEMENTS) do if a.id == "sudoku" or a.text:lower():find("sudoku", 1, true) then has_sudoku_award = true end end
 local hist_before = #plugin.store.games.history
 local none = B.solved(plugin, "sudoku", now + 30)
-check(kinds_text == "words cross maze" and not has_sudoku_award and #B.ACHIEVEMENTS == 36
+check(kinds_text == "words cross maze" and not has_sudoku_award and #B.ACHIEVEMENTS == 40
     and #none == 0 and #plugin.store.games.history == hist_before and Pz.state(plugin).recorded.sudoku,
-    "no sudoku on the board: three paper puzzles, 36 achievements (two each for bingo, mosaic, mancala and word tiles, three for mahjong; four with friends), a sudoku done in the paper stays the paper's")
+    "no sudoku on the board: three paper puzzles, 40 achievements (two each for bingo, mosaic, mancala, word tiles, hangman and battleship, three for mahjong; four with friends), a sudoku done in the paper stays the paper's")
 local GS = require("gzreader_gameboardscreen")
 do
     local t = GS.noThemeText("Claude", "no theme in the answer", "What kind of theme would you like?", "sea")
@@ -498,11 +498,16 @@ do
     -- how each game stands, and what its card says
     plugin.store.games.play = nil
     plugin.store.games.bingo, plugin.store.games.mosaic, plugin.store.games.mancala, plugin.store.games.wordtiles = nil, nil, nil, nil
-    plugin.store.games.mahjong = nil
+    plugin.store.games.mahjong, plugin.store.games.hangman, plugin.store.games.battleship = nil, nil, nil
     local stand = {}
     for _i, k in ipairs(GS.GAMES) do stand[#stand + 1] = GS.standing(plugin, k) end
-    check(table.concat(GS.GAMES, " ") == "cross words scramble maze bingo mosaic mancala wordtiles mahjong" and table.concat(stand, " ") == "none none none none none none none none none"
-        and GS.inPlay(plugin) == 0 and GS.COLUMNS == 3, "the board's nine games, three rows of three; none begun")
+    check(table.concat(GS.GAMES, " ") == "cross words scramble maze bingo mosaic mancala wordtiles mahjong hangman battleship"
+        and table.concat(stand, " ") == "none none none none none none none none none none none"
+        and GS.inPlay(plugin) == 0 and GS.COLUMNS == 4, "the board's eleven games, three rows of four; none begun")
+    check(GS.TABLES.hangman[1] == "gzreader_hangman" and GS.TABLES.battleship[2] == "gzreader_battleshipscreen" and GS.gameName("hangman") == "Hangman"
+        and B.kindName("battleship") == "Battleship" and GS.HUB_GAMES.hangman.room == "gzreader_hangmanroom" and GS.HUB_GAMES.battleship.room == "gzreader_battleshiproom"
+        and GS.aloneText("battleship") == "New game vs computer" and GS.aloneText("hangman") == "New game on my own",
+        "Hangman and Battleship: table games of their own, each with a room on the hub")
     check(GS.TABLES.mahjong[1] == "gzreader_mahjong" and GS.gameName("mahjong") == "Mahjong" and B.kindName("mahjong") == "Mahjong", "Mahjong: a table game of its own")
     -- the achievements panel (the owner, 2026-12-03: the trophy cabinet was mostly empty room)
     local parts = GS.panelParts(1000)
@@ -573,7 +578,7 @@ do
     package.loaded["ui/widget/inputdialog"], package.loaded["ui/widget/infomessage"] = nil, nil
     Pz.edition = real_edition
     local lid = GS.lidLines(plugin)
-    check(lid[1] == "2 games going" and lid[2]:find("finished", 1, true) and lid[3]:find("/36", 1, true), "the box's lid: games going, puzzles finished, achievements")
+    check(lid[1] == "2 games going" and lid[2]:find("finished", 1, true) and lid[3]:find("/40", 1, true), "the box's lid: games going, puzzles finished, achievements")
     -- a game's card pressed: one menu (Continue, Your online games, Theme…, New game with friends…, Open game, New game vs computer, Cancel)
     local UIM = package.loaded["ui/uimanager"]
     local saved = { show = UIM.show, close = UIM.close, bd = package.loaded["ui/widget/buttondialog"], hg = package.loaded["gzreader_hubgames"],
@@ -1295,6 +1300,159 @@ do
     plugin.save, plugin.saveSoon = real_save, real_soon
 end
 
+print("== hangman")
+do
+    local H = require("gzreader_hangman")
+    check(H.clean("  ice   cream ") == "ICE CREAM" and select(2, H.clean("né")) == "letters" and select(2, H.clean("it's")) == "letters"
+        and select(2, H.clean("ab")) == "short" and select(2, H.clean("a b")) == "short" and select(2, H.clean(string.rep("A", 25))) == "long"
+        and H.clean(string.rep("A", 24)) ~= nil, "a word: capitals, single spaces; only A to Z; 3 letters to 24 characters")
+    local w = "ICE CREAM"
+    local g = H.new(#w, H.gaps(w))
+    check(g.show == "___ _____" and g.len == 9 and g.tried == "" and g.misses == 0 and H.left(g) == 8, "a new game: a dash a letter, the gap between the words left open")
+    local r = H.apply(g, "E", H.places(w, "E"))
+    check(r.hit and #r.places == 2 and g.show == "__E __E__" and g.misses == 0, "E: shown at both its places")
+    r = H.apply(g, "Z", H.places(w, "Z"))
+    check(not r.hit and g.misses == 1 and H.wrong(g) == "Z" and g.tried == "EZ", "Z: not in the word: one part of the figure")
+    check(select(2, H.apply(g, "E", {})) == "again" and select(2, H.apply(g, "e", {})) == "letter" and select(2, H.apply(g, "EE", {})) == "letter", "a letter guessed already, or something that isn't one: not taken")
+    check(H.apply(g, "Q", { 4, 99, 3 }).hit == false and g.show == "__E __E__", "places that are a gap, shown already or off the word aren't filled (and a guess with none of its own is a miss)")
+    for l in ("ICRA"):gmatch(".") do r = H.apply(g, l, H.places(w, l)) end
+    check(not g.over and g.show == "ICE CREA_", "…letter by letter")
+    r = H.apply(g, "M", H.places(w, "M"))
+    check(r.won and g.over and g.won and g.show == w and select(2, H.apply(g, "B", {})) == "over", "the last letter: won; no guess after that")
+    local l = H.new(3, {})
+    local last
+    for ch in ("QWXYZV"):gmatch(".") do last = H.apply(l, ch, {}) end
+    check(last.lost and l.over and l.won == false and l.misses == H.MISSES and H.MISSES == 6, "six wrong letters: lost")
+    -- what the hub keeps, and back
+    local kept = H.keep(w)
+    check(#kept.E == 2 and kept.E[1] == 3 and kept.E[2] == 7 and kept[" "] == nil and H.fromKeep(kept, #w) == w
+        and H.fromKeep({ A = { 1 }, B = { 1 } }, 3) == nil and H.fromKeep({ ab = { 1 } }, 3) == nil, "the word as the hub keeps it: each letter's places, and back to the word")
+    -- the game kept: a word from the board's themes, its theme the hint; a win in the history
+    plugin.store.games.hangman = nil
+    local m, k = H.state(plugin)
+    local theme_ok = false
+    for _i, t in ipairs(require("gzreader_gamewords").THEMES) do
+        if t.title == k.hint then for _j, pair in ipairs(t.words) do if pair[1] == k.word then theme_ok = true end end end
+    end
+    check(m.played == 1 and theme_ok and k.g.len == #k.word and not H.begun(k) and GS.standing(plugin, "hangman") == "none", "on your own: a word from one of the board's themes, the theme its hint")
+    local hist = #plugin.store.games.history
+    local seen, out = {}, nil
+    for ch in k.word:gmatch(".") do if not seen[ch] then seen[ch] = true; out = H.play(plugin, ch) end end
+    local h = plugin.store.games.history[1]
+    check(out.won and m.wins == 1 and #plugin.store.games.history == hist + 1 and h.k == "hangman" and h.s == k.word .. ", no wrong letters"
+        and plugin.store.games.stats.hangman_clean == 1 and plugin.store.games.unlocked.hangman and plugin.store.games.unlocked.hangman_clean
+        and GS.standing(plugin, "hangman") == "done" and select(2, H.play(plugin, "A")) == "over",
+        "every letter guessed, none wrong: won, in the history, the Off the hook and Not one wrong trophies")
+    local _m2, k2 = H.deal(plugin, now + 99)
+    H.play(plugin, k2.word:sub(1, 1))
+    check(m.played == 2 and GS.standing(plugin, "hangman") == "started" and GS.inPlay(plugin) >= 1, "New game: another word; a letter guessed: the card says Started")
+    -- the screen's rows for a long word, and what's kept is plain enough for JSON (strings, numbers)
+    local HS = require("gzreader_hangmanscreen")
+    local rows, longest = HS.rows("___ ____ _______ ___", 13)
+    check(#rows == 2 and rows[1][1] == 1 and rows[1][2] == 8 and rows[2][1] == 10 and rows[2][2] == 20 and longest == 11, "a few words: broken between words when they don't fit a row")
+    local plain = true
+    for _key, v in pairs(k2.g) do if type(v) == "table" then plain = false end end
+    check(plain and k2.g.n == nil, "the game kept is strings and numbers (it's also sent as JSON to your other devices)")
+end
+
+print("== battleship")
+do
+    local Bs = require("gzreader_battleship")
+    local R = Pz.rng("battleship test")
+    local all_valid = true
+    for _i = 1, 60 do
+        local f = Bs.random(R)
+        local n = 0
+        for _c in pairs(Bs.lookup(f)) do n = n + 1 end
+        if not Bs.valid(f) or n ~= Bs.TOTAL or not Bs.valid(Bs.fromKeep(Bs.keep(f))) then all_valid = false end
+    end
+    check(all_valid and Bs.TOTAL == 17 and #Bs.SHIPS == 5, "a fleet placed by chance: five ships in straight lines, 17 squares, none over another; kept by the hub and back the same")
+    check(Bs.name(1) == "A1" and Bs.name(34) == "D4" and Bs.name(100) == "J10" and Bs.name(0) == nil and Bs.name(101) == nil and Bs.name(3.5) == nil, "squares are named by column letter and row number")
+    local fleet = { { id = 1, cells = { 1, 2, 3, 4, 5 } }, { id = 2, cells = { 11, 21, 31, 41 } }, { id = 3, cells = { 55, 56, 57 } }, { id = 4, cells = { 78, 88, 98 } }, { id = 5, cells = { 99, 100 } } }
+    local wrap = { { id = 1, cells = { 8, 9, 10, 11, 12 } }, fleet[2], fleet[3], fleet[4], fleet[5] }
+    local over = { fleet[1], { id = 2, cells = { 1, 11, 21, 31 } }, fleet[3], fleet[4], fleet[5] }
+    check(Bs.valid(fleet) and not Bs.valid(wrap) and not Bs.valid(over) and not Bs.valid({ fleet[1], fleet[2] })
+        and Bs.fromKeep({ ["1"] = 9 }) == nil and Bs.fromKeep({ x = 1 }) == nil,
+        "not a fleet: a ship round the edge of the sea, one over another, a ship missing")
+    local sea, at = Bs.sea(), Bs.lookup(fleet)
+    local r = Bs.mark(sea, 50, at[50])
+    check(r.hit == false and Bs.shot(sea, 50) == "miss" and sea.count == 1 and select(2, Bs.mark(sea, 50, nil)) == "again" and select(2, Bs.mark(sea, 0, nil)) == "off", "a shot at water: a miss; the same square twice, or off the sea: not taken")
+    r = Bs.mark(sea, 99, at[99])
+    check(r.hit and not r.sunk and Bs.shot(sea, 99) == "hit" and Bs.hits(sea, 5) == 1 and not Bs.isSunk(sea, 5), "a shot at the Destroyer: a hit")
+    r = Bs.mark(sea, 100, at[100])
+    check(r.hit and r.sunk and r.ship == 5 and not r.won and sea.down == 1 and Bs.isSunk(sea, 5) and Bs.shipName(5) == "Destroyer", "its other square: sunk, and named")
+    local last
+    for c, id in pairs(at) do if id ~= 5 then last = Bs.mark(sea, c, id) or last end end
+    check(sea.down == 5 and Bs.hitCount(sea) == 17 and #sea.s == 100, "every ship sunk: 17 hits")
+    local won = 0
+    for c = 1, 100 do local s2 = Bs.sea(); for c2, id in pairs(at) do local w = Bs.mark(s2, c2, id); if w.won then won = won + 1 end end; if c > 1 then break end end
+    check(won == 2 and last ~= nil, "the shot that sinks the last ship wins (once a game)")
+    -- the computer: hunts on the chequer, then finishes what it hit
+    local worst, total = 0, 0
+    for game = 1, 30 do
+        local Rg = Pz.rng("computer " .. game)
+        local f, s2 = Bs.random(Rg), Bs.sea()
+        local look = Bs.lookup(f)
+        while s2.down < 5 do
+            local c = Bs.choose(s2, Rg)
+            assert(c and not Bs.shot(s2, c))
+            Bs.mark(s2, c, look[c])
+        end
+        worst, total = math.max(worst, s2.count), total + s2.count
+    end
+    check(worst <= 100 and total / 30 < 70, "the computer sinks a fleet in " .. math.floor(total / 30) .. " shots on average over 30 games (never the same square twice; " .. worst .. " at most)")
+    local hunt = Bs.sea()
+    Bs.mark(hunt, 45, 3)
+    local next_to = { [35] = true, [55] = true, [44] = true, [46] = true }
+    local c1 = Bs.choose(hunt, R)
+    Bs.mark(hunt, 46, 3)
+    local c2 = Bs.choose(hunt, R)
+    check(next_to[c1] and (c2 == 44 or c2 == 47), "after a hit it fires beside it; after two in a line, along the line (" .. Bs.name(c1) .. ", " .. Bs.name(c2) .. ")")
+    -- the game kept: you fire, the computer fires back; Move my fleet until the first shot
+    plugin.store.games.battleship = nil
+    local m, g = Bs.state(plugin)
+    check(m.played == 1 and Bs.valid(g.mine) and Bs.valid(g.theirs) and not Bs.begun(g) and GS.standing(plugin, "battleship") == "none", "on your own: both fleets placed by chance")
+    local before = Bs.keep(g.mine)
+    local moved = Bs.shuffle(plugin, now + 5)
+    local same = true
+    for key, id in pairs(Bs.keep(g.mine)) do if before[key] ~= id then same = false end end
+    check(moved and not same and Bs.valid(g.mine), "Move my fleet: another arrangement")
+    local theirs = Bs.lookup(g.theirs)
+    local water
+    for c = 1, 100 do if not theirs[c] then water = c; break end end
+    local out = Bs.play(plugin, water, now + 6)
+    check(out.yours.hit == false and out.theirs and g.out.count == 1 and g.back.count == 1 and Bs.begun(g) and not Bs.shuffle(plugin)
+        and GS.standing(plugin, "battleship") == "started" and select(2, Bs.play(plugin, water)) == "again",
+        "your shot, then the computer's; the fleet can't be moved after the first shot")
+    local hist = #plugin.store.games.history
+    for c, _id in pairs(theirs) do if not g.over then out = Bs.play(plugin, c, now + 7) end end
+    local h = plugin.store.games.history[1]
+    check(g.over and g.winner == Bs.YOU and out.yours.won and out.theirs == nil and m.wins == 1 and m.best == g.out.count and #plugin.store.games.history == hist + 1
+        and h.k == "battleship" and h.s == "in " .. g.out.count .. " shots" and plugin.store.games.unlocked.battleship and GS.standing(plugin, "battleship") == "done"
+        and select(2, Bs.play(plugin, 1)) == "over",
+        "its whole fleet sunk: won (the computer doesn't fire back), in the history with the shots it took, the Admiral trophy")
+    -- the computer wins: said, and not a win
+    local _m3, g3 = Bs.deal(plugin, now + 50)
+    local wins = m.wins
+    local t3, safe = Bs.lookup(g3.theirs), {}
+    for c = 1, 100 do if not t3[c] then safe[#safe + 1] = c end end
+    local i = 0
+    while not g3.over and i < #safe do i = i + 1; Bs.play(plugin, safe[i], now + 51) end
+    local BS = require("gzreader_battleshipscreen")
+    check(g3.over and g3.winner == Bs.COMPUTER and m.wins == wins and BS.overText(g3):find("The computer sank your whole fleet", 1, true)
+        and BS.shotText({ cell = 34, hit = true, sunk = true, ship = 2 }, true) == "D4: a hit. You sank its Battleship!"
+        and BS.shotText({ cell = 1, hit = false }, false) == "The computer fired at A1: a miss.",
+        "the computer sinks yours first: it wins (in " .. g3.back.count .. " shots), and the board says so")
+    -- the layout: a sea of ten squares that fits, your own small under it, on a small screen and a big one
+    for _i, sz in ipairs({ { 600, 800 }, { 758, 1024 }, { 1860, 2480 } }) do
+        local L = BS.layout(sz[1], sz[2], function(n) return math.floor(n * sz[1] / 600) end, false)
+        local b = BS.buttons(L, sz[1], { "rules", "shuffle", "place", "new" })
+        check(L.fits and L.sea.x >= L.axis and L.sea.x + L.sea.c * 10 <= sz[1] and L.own.y >= L.sea.y + L.sea.c * 10 and L.own.y + L.own.c * 10 <= L.buttons_y
+            and L.notes.x > L.own.x + L.own.c * 10 and L.notes.x + L.notes.w <= sz[1] and b.new.x + b.new.w <= sz[1] and b.rules.x >= 0,
+            sz[1] .. " × " .. sz[2] .. ": their sea, yours under it with the notes beside, four buttons across")
+    end
+end
+
 print("== mancala")
 do
     local Ma = require("gzreader_mancala")
@@ -1775,7 +1933,7 @@ print("== a game's page asks for its own refresh when it opens")
 do
     -- (opened from a menu, only where the menu was got refreshed: the rest of the page
     -- showed what was under it until something was tapped)
-    for _i, name in ipairs({ "puzzle", "gameboard", "daily", "bingo", "mancala", "mosaic", "wordtiles", "mahjong" }) do
+    for _i, name in ipairs({ "puzzle", "gameboard", "daily", "bingo", "mancala", "mosaic", "wordtiles", "mahjong", "hangman", "battleship" }) do
         local f = assert(io.open(PLUGIN .. "/gzreader_" .. name .. "screen.lua", "rb"))
         local src = f:read("*a")
         f:close()

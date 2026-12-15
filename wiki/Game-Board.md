@@ -1,4 +1,4 @@
-The **game board** is a box of games on Home's bookshelf: a crossword, a word search, a word scramble, a maze, Bingo, Mosaic, Mancala, Word Tiles and Mahjong, with achievements and a history. Everything is made on the device; only the AI's theme needs Wi‑Fi. Word Tiles' word list and the dictionary themes' words (0.6 MB) aren't part of GZreader's updates: the first time you open Word Tiles or choose **The dictionary…**, they're downloaded from GZreader's website (a message says so) and kept for playing offline. It's off until you turn it on.
+The **game board** is a box of games on Home's bookshelf: a crossword, a word search, a word scramble, a maze, Bingo, Mosaic, Mancala, Word Tiles, Mahjong, Hangman and Battleship, with achievements and a history. Everything is made on the device; only the AI's theme needs Wi‑Fi. Word Tiles' word list and the dictionary themes' words (0.6 MB) aren't part of GZreader's updates: the first time you open Word Tiles or choose **The dictionary…**, they're downloaded from GZreader's website (a message says so) and kept for playing offline. It's off until you turn it on.
 
 <img src="https://raw.githubusercontent.com/9retirement6irk/GZreader/main/docs/screenshots/models/pw3/games.png" alt="The game board on a Paperwhite" width="300">
 
@@ -15,7 +15,7 @@ The board is a game table with a card for each game. Under each card it says the
 
 - **Open any game** and it shows one menu:
   - **Continue**, when you have a game going;
-  - **Your online games**, in Bingo, Mosaic, Mancala and Word Tiles on a device joined to a [Device hub](Device-Hub): every game you have going there (it says how many wait on you);
+  - **Your online games**, in Bingo, Mosaic, Mancala, Word Tiles, Hangman and Battleship on a device joined to a [Device hub](Device-Hub): every game you have going there (it says how many wait on you);
   - **Theme…**, in the crossword, word search and scramble, to play a new game on another theme;
   - **New game with friends…** and **Open game (anyone on your hub can join)**, in the same games on a hub;
   - **New game vs computer** (in Bingo **New game on my own**; in the crossword, word search, scramble and maze just **New game**). A word game's New game uses its theme again, with new words; one never played asks for a theme;
@@ -72,12 +72,31 @@ The two-row sowing game (Kalah), against the computer. Your pits are the bottom 
 3. **Last stone in an empty pit of yours**: you capture it and the stones facing it.
 4. The game ends when one side's pits are empty. Most stones in the store wins.
 
+## Hangman
+
+A word is hidden, a dash for each letter. Guess it a letter at a time.
+
+1. **Tap a letter** (on a Kindle with a keyboard, press its key; with a 5-way, move to it and press). A letter in the word is shown everywhere it stands.
+2. **A letter that isn't in the word** adds a part to the figure on the gallows: head, body, two arms, two legs.
+3. **Six wrong letters** and the game is lost; every letter shown and you win.
+
+On your own, the word comes from the game board's own themes (the seasons and categories), and the theme's name is your hint.
+
+## Battleship
+
+Each side hides a fleet of five ships on a sea of ten squares by ten: a Carrier (5 squares), a Battleship (4), a Cruiser (3), a Submarine (3) and a Destroyer (2). Against the computer on your own.
+
+1. **Your fleet** is placed for you (the small sea at the bottom). **Move my fleet** tries another arrangement, until the first shot.
+2. **Tap a square of the top sea** to fire at it (with a 5-way: move to it and press). A ring is a miss, a cross a hit.
+3. **A ship with every square hit is sunk**, and you're told which ship it was.
+4. The computer fires back, one shot each turn. Sink the whole fleet first to win.
+
 ## Playing with people on your hub
 
-On a device joined to a [Device hub](Device-Hub), the menu of **Bingo**, **Mosaic**, **Mancala** and **Word Tiles** also has:
+On a device joined to a [Device hub](Device-Hub), the menu of **Bingo**, **Mosaic**, **Mancala**, **Word Tiles**, **Hangman** and **Battleship** also has:
 
 - **Your online games**: every game of that kind you have on the hub, as **Invites to you**, **Your turn**, **Their turn** and **Finished lately**. Tap one to open its table. You can have several going at once, with the same person or different people.
-- **New game with friends…**: tick who to ask (Word Tiles: up to 3; Mancala: 1; Bingo: up to 7), then **Invite**. In Word Tiles, **A turn within** sets how long each turn may take: a day, 3 days (the first choice), a week, or no limit. The game is made with them asked; it starts once they say yes. Until then it's under Their turn, where you can also **Cancel the invite**.
+- **New game with friends…**: tick who to ask (Word Tiles: up to 3; Mancala: 1; Bingo: up to 7; Hangman: up to 3; Battleship: 1), then **Invite**. In Word Tiles, **A turn within** sets how long each turn may take: a day, 3 days (the first choice), a week, or no limit. The game is made with them asked; it starts once they say yes. Until then it's under Their turn, where you can also **Cancel the invite**.
 - Each game is a card: its board in miniature (Word Tiles), who's playing, whose turn it is, the scores and how long ago. Finished games say whether you won.
 - **A turn that takes too long**: in a Word Tiles game with a turn limit, once someone's turn has taken longer, any other player can choose **More → Skip their turn**. It counts as a pass for them.
 - **Open game (anyone on your hub can join)**: start a game, or pick someone's from the list to join it. Your own games going on are listed first.
@@ -95,7 +114,10 @@ The rest:
 - **Mancala**: a game for two. Whoever starts it goes first. Each of you sees your own pits along the bottom. When it's the other person's turn, their moves show up on your board as they make them.
 - **Mosaic**: a game for two. Whoever starts it goes first. Both devices deal the same trays from the hub, so neither decides the tiles. Your board is along the bottom and theirs, with their name, above it. Take tiles and choose a row as usual; their moves and each round's scores show up on your table.
 - **Word Tiles**: start a game for 2, 3 or 4. It begins once everyone has joined, in the order they joined. Each person's tiles stay on their own device.
-- **Leave** closes the board and keeps the game: **Your online games** opens it again. In Mosaic, Mancala and Word Tiles you can also **give up**.
+- **Hangman**: two to four play. Whoever starts the game chooses the word: type one (or a few words; the letters A to Z, 3 to 24 characters), or **Pick one for me**. The others guess it in turns, a letter each, and share one gallows. Whoever guesses the letter that finishes the word wins; after six wrong letters, whoever chose the word wins. The chooser watches the word fill in.
+- **Battleship**: a game for two. Each of you places a fleet (**Move my fleet**, then **Place fleet**), and whoever started the game fires first. Each shot is answered at once, even if the other person's Kindle is asleep.
+- **Hangman's word and Battleship's fleets are kept by the hub**, not by the other players' Kindles: a guess or a shot asks the hub, which says what's there. They're shown to everyone when the game is over. These two games need the hub updated to this version: an older hub says so when you start one.
+- **Leave** closes the board and keeps the game: **Your online games** opens it again. In Mosaic, Mancala, Word Tiles and Battleship you can also **give up**; in Hangman, whoever chose the word can end the game, and a lone guesser can give up.
 - A win goes in your history and achievements like any other.
 - **New game** in a game you're playing on your own shows the same menu (without Continue): your online games, with friends, an open game, or **New game vs computer**.
 - **Two of your own devices?** On one, press **Hand this Kindle to a friend…** in the game's menu and type your friend's name. Your friend then plays on your hub as a guest under that name, so you can play each other from your two devices. Their wins don't go in your history. **Play as <you> again** in the same menu gives the device back. A guest's name is remembered for 30 days; up to 8 guests each.
@@ -157,7 +179,7 @@ The games are in colour: Mosaic's tiles, Bingo's counters, the crossword's highl
 
 ## Achievements and history
 
-Every finished game goes in the history. Achievements unlock as you go: your first puzzle, streaks of days, a puzzle from your books, every season, a fast game, a Bingo, a Mosaic or Mancala win, and more.
+Every finished game goes in the history. Achievements unlock as you go: your first puzzle, streaks of days, a puzzle from your books, every season, a fast game, a Bingo, a Mosaic or Mancala win, a Hangman or Battleship win, and more.
 
 The game board's **Achievements** panel shows the trophies you've won, this week and your latest finishes; tap it for the full view.
 
