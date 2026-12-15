@@ -1503,6 +1503,8 @@ function DrawScreen:underControls(x, y, r)
     for _i, h in ipairs(self.holes or {}) do
         if x + r >= h.x and x - r < h.x + h.w and y + r >= h.y and y - r < h.y + h.h then return true end
     end
+    local e = Sketch.extra_hole -- (the voice note's bubble)
+    if e and x + r >= e.x and x - r < e.x + e.w and y + r >= e.y and y - r < e.y + e.h then return true end
     return false
 end
 
@@ -3036,6 +3038,9 @@ function DrawScreen:inkRefresh(d)
 end
 
 function DrawScreen:tapAt(x, y)
+    -- (the voice note's bubble is over the page: a tap on it is its own; this screen reads the touches itself)
+    local VB = package.loaded["gzreader_voicebubble"]
+    if VB and VB.shown and VB.inside(VB.shown.dimen, x, y) then return VB.shown:tapped() end
     for i = #self.buttons, 1, -1 do -- (an open panel's buttons are last: first asked)
         local b = self.buttons[i]
         local r = b.rect

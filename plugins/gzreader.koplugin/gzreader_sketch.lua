@@ -331,6 +331,9 @@ function Sketch:inCanvas(x, y)
     for _i, r in ipairs(self.holes or {}) do
         if x >= r.x and y >= r.y and x < r.x + r.w and y < r.y + r.h then return false end
     end
+    -- (something laid over every drawing for a while: the voice note's bubble, gzreader_voicebubble.lua)
+    local e = Sketch.extra_hole
+    if e and x >= e.x and y >= e.y and x < e.x + e.w and y < e.y + e.h then return false end
     return true
 end
 

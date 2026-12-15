@@ -13,7 +13,8 @@ one) are offered it.
 
     Voice.available(plugin)                     whether to offer the button
     Voice.record(plugin, { on_done = function(file) end })
-        the recording window (a clock, a level, Stop and Cancel);
+        starts recording, with a bubble at the top of the screen (a clock, a level) that the
+        note stays in use under; a tap on it: Stop and keep, Cancel (gzreader_voicebubble.lua);
         file = { path, filename, type = "audio/wav", seconds, voice = true }
     Voice.transcribe(plugin, file, on_text)     asks Memos; on_text(text) with what it heard, or (nil, why)
     Voice.appendTranscript(content, text)       the note's text with the transcript added
@@ -58,16 +59,79 @@ function Voice.clock(seconds)
     return string.format("%d:%02d", math.floor(seconds / 60), seconds % 60)
 end
 
---- The level as a bar of blocks: `peak` (0 to 32767) on a scale that shows quiet speech too.
-function Voice.bar(peak)
+--- The level as a bar of blocks: `peak` (0 to 32767) on a scale that shows quiet speech too
+--- (`steps` blocks: 12, or fewer for the bubble; the whole scale is 48 dB either way).
+function Voice.bar(peak, steps)
+    steps = steps or Voice.LEVEL_STEPS
     local full = 0
     if peak and peak > 0 then
-        -- (by loudness as it's heard: each block is about 4 dB, the top one is full scale)
+        -- (by loudness as it's heard: with 12 blocks each is about 4 dB, the top one is full scale)
         local db = 20 * math.log(peak / 32767) / math.log(10)
-        full = math.max(0, math.min(Voice.LEVEL_STEPS, math.floor(Voice.LEVEL_STEPS + db / 4 + 0.5)))
+        full = math.max(0, math.min(steps, math.floor(steps + db / (48 / steps) + 0.5)))
     end
-    return string.rep("\u{25AE}", full) .. string.rep("\u{25AF}", Voice.LEVEL_STEPS - full)
+    return string.rep("\u{25AE}", full) .. string.rep("\u{25AF}", steps - full)
 end
+
+---------------------------------------------------------------- the bubble
+
+Voice.BUBBLE_STEPS = 6
+
+--- The bubble's widget (tests put a stand-in here).
+function Voice.makeBubble(o) return require("gzreader_voicebubble"):new(o) end
+
+--- What the bubble says now: a recording's clock and level; else that Memos is transcribing; nil: nothing going on.
+function Voice.bubbleText()
+    local r = Voice.recording
+    if r then return T(_("\u{25CF} %1  %2"), Voice.clock(r.elapsed()), Voice.bar(Recorder.level(r.rec.raw, 0.3), Voice.BUBBLE_STEPS)) end
+    local n = #Voice.transcribing
+    if n > 0 then return n == 1 and T(_("Transcribing (%1)…"), Voice.clock(Voice.transcribing[1].seconds)) or T(_("Transcribing %1 recordings…"), n) end
+    return nil
+end
+
+--- The bubble shown, changed or put away, as things stand.
+function Voice.showBubble()
+    local text = Voice.bubbleText()
+    if not text then
+        if Voice.bubble then UIManager:close(Voice.bubble); Voice.bubble = nil end
+        return nil
+    end
+    if not Voice.bubble then
+        Voice.bubble = Voice.makeBubble({ text = text, on_tap = function() Voice.tapped() end })
+        UIManager:show(Voice.bubble)
+    else
+        Voice.bubble:set(text)
+    end
+    return Voice.bubble
+end
+
+--- The bubble tapped (or the microphone, while something's going on): what to do with it.
+function Voice.tapped()
+    local dialog
+    local function row(text, fn) return { { text = text, callback = function() UIManager:close(dialog); if fn then fn() end end } } end
+    local r = Voice.recording
+    local buttons, title
+    if r then
+        title = T(_("Recording  %1"), Voice.clock(r.elapsed()))
+        buttons = { row(_("Stop and keep"), function() r.stop(true) end), row(_("Cancel the recording"), function() r.stop(false) end), row(_("Keep recording")) }
+    elseif #Voice.transcribing > 0 then
+        title = _("Memos is turning the recording into text. You can go on with the note meanwhile.")
+        buttons = { row(_("Skip (keep the recording only)"), function()
+            local jobs = Voice.transcribing
+            Voice.transcribing = {}
+            for _i, job in ipairs(jobs) do job.skip() end
+            Voice.showBubble()
+        end), row(_("Keep waiting")) }
+    else
+        return nil
+    end
+    -- (`modal`: over the bubble and the keyboard, which are; an ordinary window would open under them)
+    dialog = ButtonDialog:new{ title = title, title_align = "center", buttons = buttons, modal = true }
+    UIManager:show(dialog)
+    return dialog
+end
+
+--- The recordings Memos is transcribing now: { { seconds, skip } }.
+Voice.transcribing = {}
 
 --- A new recording's name, as the Memos fork names its own: voice-note-20261213-105432.wav.
 function Voice.filename(now) return os.date("voice-note-%Y%m%d-%H%M%S.wav", now) end
@@ -121,7 +185,7 @@ function Voice.why(err)
     return _("Memos couldn't be reached to transcribe the recording. It's attached to the note: Memos can transcribe it from there later.")
 end
 
---- The recording window. opts.on_done(file) when a recording was kept;
+--- Starts a recording, with its bubble (the note under it stays in use). opts.on_done(file) when a recording was kept;
 --- opts.on_cancel() otherwise. The microphone is looked for first when it
 --- hasn't been (a few seconds, once).
 function Voice.record(plugin, opts)
@@ -130,6 +194,8 @@ function Voice.record(plugin, opts)
     -- (one at a time: a second press while the microphone is looked for, or while it records, does nothing.
     -- Two searches once ran into each other: the second found the microphone busy with the first's
     -- recording and kept a line with nothing on it instead.)
+    -- (while it records, or transcribes: the microphone asks what to do, as the bubble does)
+    if Voice.recording then Voice.tapped(); return cancelled() end
     if Recorder.finding or Recorder.current then return cancelled() end
     local route = Recorder.kept()
     if route == nil then
@@ -154,16 +220,13 @@ function Voice.record(plugin, opts)
     end
     local time = require("ui/time")
     local began = time.now()
-    local dialog, tick, done
+    local tick, done
     local function elapsed() return time.to_s(time.now() - began) end
-    local function title()
-        return T(_("Recording  %1\n%2"), Voice.clock(elapsed()), Voice.bar(Recorder.level(rec.raw, 0.3)))
-    end
     local function leave()
         done = true
         UIManager:unschedule(tick)
         Voice.recording = nil
-        if dialog then UIManager:close(dialog) end
+        Voice.showBubble()
     end
     local function stop(keep)
         if done then return end
@@ -173,13 +236,14 @@ function Voice.record(plugin, opts)
             Log.info("voice: a recording cancelled")
             return cancelled()
         end
-        local wav, seconds, peak = Recorder.stop(rec)
+        local wav, seconds, peak, gain = Recorder.stop(rec)
         if not wav then
             Log.warn("voice: nothing was recorded (" .. route.name .. ")")
             info(_("Nothing was recorded. If this keeps happening, send a debug report from Settings → Privacy and diagnostics."), 8)
             return cancelled()
         end
-        Log.info("voice: recorded", string.format("%.0f s, loudest %d of 32767", seconds, peak))
+        Log.info("voice: recorded", string.format("%.0f s, loudest %d of 32767%s", seconds, peak,
+            gain and gain ~= 1 and string.format(", made %.1f times louder", gain) or ""))
         if peak == 0 then
             -- (all zeros: this way has nothing on it; another is looked for next time)
             os.remove(wav)
@@ -199,24 +263,15 @@ function Voice.record(plugin, opts)
     tick = function()
         if done then return end
         if elapsed() >= Recorder.MAX_SECONDS then return stop(true) end
-        dialog:setTitle(title())
+        Voice.showBubble()
         UIManager:scheduleIn(1, tick)
     end
-    dialog = ButtonDialog:new{
-        title = title(),
-        title_align = "center",
-        dismissable = false, -- (a tap outside doesn't leave it recording unseen)
-        buttons = { {
-            { text = _("Cancel"), callback = function() stop(false) end },
-            { text = _("Stop and keep"), is_enter_default = true, callback = function() stop(true) end },
-        } },
-    }
-    -- (asleep, or the note closed under it: the microphone isn't left open)
-    Voice.recording = { stop = stop, dialog = dialog, rec = rec }
-    UIManager:show(dialog)
+    -- (asleep, or the note closed or saved under it: the microphone isn't left open. `owner`: the note it's for)
+    Voice.recording = { stop = stop, rec = rec, elapsed = elapsed, owner = opts.owner }
+    Voice.showBubble()
     UIManager:scheduleIn(1, tick)
     Log.info("voice: recording started (" .. route.name .. ")")
-    return dialog
+    return Voice.bubble
 end
 
 --- Stops a recording that's going on (the Kindle going to sleep): kept.
@@ -224,8 +279,15 @@ function Voice.onSuspend()
     if Voice.recording then Voice.recording.stop(true) end
 end
 
---- Asks Memos to transcribe `file` (a recording), in the background, with a
---- window that says so and a Skip. on_text(text) with what it heard; or
+--- The note `owner` is being saved (keep: its recording is stopped and goes with it) or was closed
+--- without saving (the recording is dropped). Another note's recording is left alone.
+function Voice.noteLeaving(owner, keep)
+    local r = Voice.recording
+    if r and owner ~= nil and r.owner == owner then r.stop(keep and true or false) end
+end
+
+--- Asks Memos to transcribe `file` (a recording), in the background; the bubble
+--- says so meanwhile (a tap on it: Skip). on_text(text) with what it heard; or
 --- on_text(nil, why) (said on the screen here unless opts.quiet).
 function Voice.transcribe(plugin, file, on_text, opts)
     opts = opts or {}
@@ -237,24 +299,24 @@ function Voice.transcribe(plugin, file, on_text, opts)
     end
     if not client:isConnected() then return fail("unreachable") end
     require("gzreader_net").run(function()
-        local skipped, dialog
-        dialog = ButtonDialog:new{
-            title = T(_("Transcribing the recording (%1)…"), Voice.clock(file.seconds)),
-            title_align = "center",
-            dismissable = false,
-            buttons = { { { text = _("Skip (keep the recording only)"), callback = function()
-                skipped = true
-                UIManager:close(dialog)
-                Log.info("voice: transcription skipped")
-                on_text(nil, "skipped")
-            end } } },
-        }
-        UIManager:show(dialog)
-        UIManager:forceRePaint()
+        -- (in the bubble, the note in use meanwhile; a tap on it: Skip)
+        local skipped
+        local job = { seconds = file.seconds }
+        job.skip = function()
+            skipped = true
+            Log.info("voice: transcription skipped")
+            on_text(nil, "skipped")
+        end
+        Voice.transcribing[#Voice.transcribing + 1] = job
+        Voice.showBubble()
+        local function over()
+            for i, j in ipairs(Voice.transcribing) do if j == job then table.remove(Voice.transcribing, i); break end end
+            Voice.showBubble()
+        end
         local path, filename = file.path, file.filename
         require("gzreader_async").run(client, function(c) return c:transcribe(path, filename) end, function(text, err)
             if skipped then return end
-            UIManager:close(dialog)
+            over()
             if type(text) ~= "string" then
                 Log.warn("voice: not transcribed:", tostring(err or "unreachable"))
                 return fail(err or "unreachable")

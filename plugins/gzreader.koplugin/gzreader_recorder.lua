@@ -42,6 +42,11 @@ local Recorder = {
     TRIAL_SECONDS = 1.3,   -- how long each way is tried
     TRIAL_BYTES = 8000,    -- a quarter second of sound data: the way works
     SILENCE_PEAK = 120,    -- (of 32767) nothing louder than this in a whole recording: nothing was heard
+    -- a quiet recording is made louder when it's kept (the Scribe Colorsoft's microphone records speech
+    -- low; the owner, 2026-12-15): its loudest sample brought up to LOUD_TARGET, at most LOUD_MAX times
+    LOUD_TARGET = 26000,
+    LOUD_ENOUGH = 16000,   -- already this loud: left as it is
+    LOUD_MAX = 24,
     -- GStreamer's own sources, which aren't a Kindle's microphone
     STANDARD_SOURCES = { alsasrc = true, audiotestsrc = true, filesrc = true, fdsrc = true, appsrc = true, fakesrc = true,
         multifilesrc = true, giosrc = true, giostreamsrc = true, souphttpsrc = true, udpsrc = true, tcpclientsrc = true,
@@ -261,12 +266,59 @@ function Recorder.wavHeader(bytes)
         .. "data" .. u32(bytes)
 end
 
---- The raw recording at `raw` made a WAV file at `wav` (the raw one removed).
---- Returns its seconds and its loudest sample, or nil when there's nothing in it.
+--- How much louder a recording is made (pure): its loudest sample `peak` (of 32767) brought up to
+--- Recorder.LOUD_TARGET, at most Recorder.LOUD_MAX times (a whisper's hiss isn't made a roar), and not
+--- at all when it's loud enough already, or silent. 1: left as it is.
+function Recorder.gain(peak)
+    if not peak or peak < Recorder.SILENCE_PEAK or peak >= Recorder.LOUD_ENOUGH then return 1 end
+    return math.min(Recorder.LOUD_MAX, Recorder.LOUD_TARGET / peak)
+end
+
+--- A piece of raw 16-bit sound made `gain` times louder (never past full scale).
+function Recorder.louder(data, gain)
+    local ffi = require("ffi")
+    local n = math.floor(#data / 2)
+    if n == 0 or gain == 1 then return data end
+    local src = ffi.cast("const int16_t *", data)
+    local out = ffi.new("int16_t[?]", n)
+    for i = 0, n - 1 do
+        local v = math.floor(src[i] * gain + 0.5)
+        if v > 32767 then v = 32767 elseif v < -32767 then v = -32767 end
+        out[i] = v
+    end
+    return ffi.string(out, n * 2) .. data:sub(n * 2 + 1)
+end
+
+--- The loudest sample of the whole raw file at `path` (every sample: a Scribe's microphone is quiet,
+--- and how much louder to make it goes by this).
+function Recorder.filePeak(path)
+    local ffi = require("ffi")
+    local f = io.open(path, "rb")
+    if not f then return 0 end
+    local peak = 0
+    while true do
+        local chunk = f:read(65536)
+        if not chunk or #chunk < 2 then break end
+        local p = ffi.cast("const int16_t *", chunk)
+        for i = 0, math.floor(#chunk / 2) - 1 do
+            local v = p[i]
+            if v < 0 then v = -v end
+            if v > peak then peak = v end
+        end
+    end
+    f:close()
+    return peak
+end
+
+--- The raw recording at `raw` made a WAV file at `wav` (the raw one removed), a quiet one made
+--- louder on the way (Recorder.gain). Returns its seconds, its loudest sample as it was recorded,
+--- and how many times louder it was made; or nil when there's nothing in it.
 function Recorder.finish(raw, wav)
     local bytes = size(raw)
     bytes = bytes - bytes % 2
     if bytes < 2 then os.remove(raw); return nil end
+    local peak = Recorder.filePeak(raw)
+    local gain = Recorder.gain(peak)
     local src, dst = io.open(raw, "rb"), io.open(wav, "wb")
     if not src or not dst then
         if src then src:close() end
@@ -275,20 +327,17 @@ function Recorder.finish(raw, wav)
         return nil
     end
     dst:write(Recorder.wavHeader(bytes))
-    local left, peak = bytes, 0
+    local left = bytes
     while left > 0 do
         local chunk = src:read(math.min(65536, left))
         if not chunk or #chunk == 0 then break end
-        dst:write(chunk)
-        -- (loudness from a sample of each piece: the whole of a ten-minute recording would take seconds)
-        local p = Recorder.peak(chunk:sub(1, 4096))
-        if p > peak then peak = p end
+        dst:write(gain ~= 1 and Recorder.louder(chunk, gain) or chunk)
         left = left - #chunk
     end
     src:close()
     dst:close()
     os.remove(raw)
-    return bytes / 2 / Recorder.RATE, peak
+    return bytes / 2 / Recorder.RATE, peak, gain
 end
 
 ---------------------------------------------------------------- finding the way that works
@@ -364,9 +413,9 @@ function Recorder.stop(rec)
     if not rec then return nil end
     if Recorder.current == rec then Recorder.current = nil end
     Recorder.kill(rec.pid)
-    local seconds, peak = Recorder.finish(rec.raw, rec.wav)
+    local seconds, peak, gain = Recorder.finish(rec.raw, rec.wav)
     if not seconds then return nil end
-    return rec.wav, seconds, peak
+    return rec.wav, seconds, peak, gain
 end
 
 --- Stops recording `rec` and throws it away.
