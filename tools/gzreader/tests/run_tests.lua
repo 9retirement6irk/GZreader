@@ -30363,6 +30363,9 @@ print("Voice notes (gzreader_voicenote.lua, gzreader_recorder.lua): recorded wit
 ;(function()
     local Recorder = require("gzreader_recorder")
     local Voice = require("gzreader_voicenote")
+    -- (the encoder that ships is an ARM program: not run here. A stand-in is put in its place where MP3s are checked)
+    local encoder_was = Recorder.encoder_path
+    Recorder.encoder_path = "/nonexistent/gzencode"
     local Memos = require("gzreader_memos")
     local NoteBar = require("gzreader_notebar")
     local UIm = require("ui/uimanager")
@@ -30846,6 +30849,92 @@ print("Voice notes (gzreader_voicenote.lua, gzreader_recorder.lua): recorded wit
         and not vlog:find("oat milk", 1, true) and not vlog:find("memos-test-token", 1, true),
         "the log says a recording was made and transcribed (how long, how many characters): never what was said, never the sign-in")
 
+    -- as an MP3 (GZreader's encoder: bin/gzencode-armhf; here a stand-in that writes a frame's start and the right length)
+    ;(function()
+        local enc = dir .. "/gzencode-standin"
+        local ef = io.open(enc, "w")
+        ef:write("#!/bin/sh\ncase \"$GZ_ENC\" in fail) exit 1;; junk) echo not an mp3; exit 0;; esac\n"
+            .. "n=$(wc -c)\nprintf '\\377\\363\\110\\304'\nhead -c $(( n * $3 * 125 / ($1 * 2) - 4 )) /dev/zero\n")
+        ef:close()
+        os.execute("chmod 644 '" .. enc .. "'")
+        check(Recorder.encoder() == nil and Recorder.toMp3(dir .. "/none.wav") == nil, "voice, MP3: with no encoder in this copy of GZreader a recording stays as it is")
+        Recorder.encoder_path = enc
+        local enc_cmd = Recorder.mp3Command("/k/bin/gzencode-armhf", "/n/it's.wav", "/n/it's.mp3")
+        check(enc_cmd == "tail -c +45 '/n/it'\\''s.wav' | '/k/bin/gzencode-armhf' 16000 1 32 > '/n/it'\\''s.mp3' 2>/dev/null",
+            "voice, MP3: the encoder is given the sound past the WAV's header, its rate, one channel, 32 kbit/s: " .. enc_cmd)
+        check(Recorder.isMp3("\255\243\72\196") and Recorder.isMp3("\255\251\144\0") and not Recorder.isMp3("RIFF") and not Recorder.isMp3("\255\241\80\128") and not Recorder.isMp3(""),
+            "…what it made is known for an MP3 by its first frame (not a WAV, not AAC, not nothing)")
+        local function makeWav(name, how_long)
+            local wav_file = io.open(dir .. "/" .. name, "wb")
+            wav_file:write(Recorder.wavHeader(32000 * how_long) .. string.rep(pcm16({ 0, 900, -900, 0 }), 4000 * how_long)); wav_file:close()
+            return dir .. "/" .. name
+        end
+        local w1 = makeWav("voice-note-a.wav", 4)
+        local m1 = Recorder.toMp3(w1)
+        local mode = lfs.attributes(enc, "permissions")
+        check(m1 == dir .. "/voice-note-a.mp3" and lfs.attributes(m1, "size") == 16000 and lfs.attributes(w1, "mode") == nil and mode:sub(3, 3) == "x",
+            "voice, MP3: a recording made an MP3 beside it, an eighth the size (4 s: 16 KB for 128), the WAV gone; the encoder made runnable first")
+        local Play_ = require("gzreader_voiceplay")
+        local mp3_file = io.open(m1, "rb"); local mhead = mp3_file:read(200); mp3_file:close()
+        local minfo = Play_.mp3Info(mhead, 16000)
+        check(Play_.kindOf(mhead, "voice-note-a.mp3") == "mp3" and minfo and minfo.kbps == 32 and minfo.seconds == 4, "…and the player reads it as an MP3 of the recording's length")
+        local w2 = makeWav("voice-note-b.wav", 2)
+        Recorder.exec = function(c) return os.execute("GZ_ENC=fail; export GZ_ENC; " .. c) end
+        local m2 = Recorder.toMp3(w2)
+        Recorder.exec = function(c) return os.execute("GZ_ENC=junk; export GZ_ENC; " .. c) end
+        local m3 = Recorder.toMp3(w2)
+        Recorder.exec = nil
+        check(m2 == nil and m3 == nil and lfs.attributes(w2, "size") == 64044 and lfs.attributes(dir .. "/voice-note-b.mp3", "mode") == nil,
+            "voice, MP3: an encoder that fails, or makes something that isn't an MP3, leaves the WAV as it was and nothing else behind")
+        -- a recording kept: it's the MP3 that goes with the note
+        local kept_was = Recorder.kept()
+        Recorder.keep(good)
+        local d_was, b_was, c_was, t_was = dialogs, bubbles, closed_n, timers
+        dialogs, bubbles, timers = {}, {}, {}
+        local file
+        Voice.record(plugin, { on_done = function(recfile) file = recfile end })
+        socket.sleep(1.2)
+        tapThen("Stop and keep")
+        local fsize = file and lfs.attributes(file.path, "size") or 0
+        check(file and file.type == "audio/mpeg" and file.voice == true and file.filename:match("^voice%-note%-%d+%-%d+%.mp3$") and file.path == dir .. "/" .. file.filename
+            and file.seconds > 1 and math.abs(fsize - file.seconds * 4000) < 200 and lfs.attributes((file.path:gsub("%.mp3$", ".wav")), "mode") == nil,
+            "voice, MP3: Stop and keep hands over an MP3 (audio/mpeg, voice-note-<date>-<time>.mp3), the WAV not kept")
+        -- Memos is told it's an MP3
+        local memos_was = plugin.store.memos
+        plugin.store.memos = { server = "http://127.0.0.1:" .. VP, token = "memos-test-token", prefix = "/api/v1" }
+        stop()
+        start("--transcribe")
+        local Async = require("gzreader_async")
+        local async_was, net_was = Async.run, require("gzreader_net").run
+        require("gzreader_net").run = function(fn) return fn() end
+        Async.run = function(c, work, done) return done(work(c)) end
+        local heard_text
+        if file then Voice.transcribe(plugin, file, function(t) heard_text = t end, { quiet = true }) end
+        Async.run, require("gzreader_net").run = async_was, net_was
+        local sent_mp3 = heardAll()[1] or {}
+        stop()
+        check(heard_text == "Buy oat milk, and call the vet about Biscuit." and sent_mp3.type == "audio/mpeg" and file and sent_mp3.filename == file.filename and sent_mp3.bytes == fsize,
+            "voice, MP3: Memos is sent the MP3 as one (audio/mpeg, under its name) and transcribes it")
+        plugin.store.memos = memos_was
+        dialogs, bubbles, closed_n, timers = d_was, b_was, c_was, t_was
+        if type(kept_was) == "table" then Recorder.keep(kept_was) end
+        if file then os.remove(file.path) end
+        os.remove(m1); os.remove(w2); os.remove(enc)
+        Recorder.encoder_path = "/nonexistent/gzencode"
+        -- the encoder ships with GZreader: an ARM hard-float program, with its source
+        local enc_file = io.open(PLUGIN .. "/bin/gzencode-armhf", "rb")
+        local elf_head = enc_file and enc_file:read(52) or ""
+        if enc_file then enc_file:close() end
+        local flags = #elf_head >= 40 and (elf_head:byte(37) + elf_head:byte(38) * 256 + elf_head:byte(39) * 65536 + elf_head:byte(40) * 16777216) or 0
+        local tools = PLUGIN .. "/../../tools/gzreader/gzencode"
+        check(elf_head:sub(1, 4) == "\127ELF" and elf_head:byte(5) == 1 and elf_head:byte(19) == 40 and bit.band(flags, 0x400) ~= 0
+            and lfs.attributes(tools .. "/gzencode.c", "mode") == "file" and lfs.attributes(tools .. "/shine/COPYING", "mode") == "file" and lfs.attributes(tools .. "/shine/layer3.c", "mode") == "file",
+            "bin/gzencode-armhf: a 32-bit ARM program, hard float, its source in the repository (tools/gzreader/gzencode, Shine's licence with it)")
+        local nook = io.open(PLUGIN .. "/../../tools/gzreader/package-nook.sh"):read("*a")
+        check(nook:find('rm -f "$KO/plugins/gzreader.koplugin/bin/gzdecode-armhf" "$KO/plugins/gzreader.koplugin/bin/gzencode-armhf"', 1, true) ~= nil,
+            "…and, like the decoder, it's left out of the Nook's package (nothing there is built for a VFP processor)")
+    end)()
+
     -- listening back (gzreader_voiceplay.lua, gzreader_voiceplayer.lua)
     ;(function()
         local Play = require("gzreader_voiceplay")
@@ -31109,6 +31198,7 @@ print("Voice notes (gzreader_voicenote.lua, gzreader_recorder.lua): recorded wit
     UIm.scheduleIn, UIm.unschedule = sched_was, unsched_was
     Voice.dir = dir_was
     Recorder.key = key_was
+    Recorder.encoder_path = encoder_was
     G_reader_settings:saveSetting("gzreader_mic", nil)
     Recorder._maybe = nil
     os.execute("rm -rf '" .. dir .. "'")

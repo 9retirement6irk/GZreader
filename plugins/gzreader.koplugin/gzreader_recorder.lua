@@ -340,6 +340,67 @@ function Recorder.finish(raw, wav)
     return bytes / 2 / Recorder.RATE, peak, gain
 end
 
+---------------------------------------------------------------- as an MP3
+
+-- A recording goes to Memos as an MP3: an eighth the size of the WAV (ten minutes: 2.4 MB, not
+-- 19), so it uploads and transcribes sooner, and plays anywhere. GZreader's own encoder makes it
+-- (bin/gzencode-armhf; source in tools/gzreader/gzencode): the Kindle has none. Where the encoder
+-- isn't there or doesn't run, the recording stays a WAV.
+Recorder.ENCODER = "bin/gzencode-armhf"
+Recorder.MP3_KBPS = 32 -- (kbit/s: speech at 16 kHz, one channel)
+
+local encoder_ready
+--- The encoder's path (made runnable once); nil when it isn't in this copy of GZreader.
+function Recorder.encoder()
+    local path = Recorder.encoder_path
+    if not path then
+        local here = (debug.getinfo(1, "S").source or ""):match("^@(.*)/[^/]*$") or "."
+        if not here:find("^/") then here = (lfs.currentdir() or ".") .. "/" .. here end
+        path = here .. "/" .. Recorder.ENCODER
+    end
+    if lfs.attributes(path, "mode") ~= "file" then return nil end
+    if encoder_ready ~= path then
+        encoder_ready = path
+        os.execute("chmod 755 " .. quote(path) .. " >/dev/null 2>&1")
+    end
+    return path
+end
+
+--- The command making the WAV at `wav` (one of GZreader's: 44 bytes, then the sound) the MP3 at `mp3` (pure).
+function Recorder.mp3Command(encoder, wav, mp3)
+    return string.format("tail -c +45 %s | %s %d 1 %d > %s 2>/dev/null", quote(wav), quote(encoder), Recorder.RATE, Recorder.MP3_KBPS, quote(mp3))
+end
+
+--- Does `data` begin as an MP3 does (a frame: eleven set bits, layer 3)?
+function Recorder.isMp3(data)
+    local b1, b2 = (data or ""):byte(1, 2)
+    return b1 == 0xFF and b2 ~= nil and b2 >= 0xE0 and math.floor(b2 / 2) % 4 == 1
+end
+
+--- The recording at `wav` made an MP3 beside it (the WAV removed). Returns the MP3's path; or nil,
+--- the WAV left as it is, when there's no encoder here, it didn't run, or what it made isn't an
+--- MP3 of about the right size.
+function Recorder.toMp3(wav)
+    local encoder = Recorder.encoder()
+    if not encoder then return nil end
+    local mp3 = wav:gsub("%.wav$", "") .. ".mp3"
+    local cmd = Recorder.mp3Command(encoder, wav, mp3)
+    if Recorder.exec then Recorder.exec(cmd) else os.execute(cmd) end
+    local f = io.open(mp3, "rb")
+    local head = f and f:read(4)
+    if f then f:close() end
+    local sound = size(wav) - 44
+    local expected = sound / 2 / Recorder.RATE * Recorder.MP3_KBPS * 125
+    local got = size(mp3)
+    if not Recorder.isMp3(head) or sound <= 0 or got < expected * 0.8 or got > expected * 1.2 + 2000 then
+        Log.warn("voice: the recording couldn't be made an MP3 (" .. got .. " bytes for " .. sound .. "); kept as a WAV")
+        os.remove(mp3)
+        return nil
+    end
+    os.remove(wav)
+    return mp3
+end
+
 ---------------------------------------------------------------- finding the way that works
 
 --- Tries each way in turn (a little over a second each, on the screen's

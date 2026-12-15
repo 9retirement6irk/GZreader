@@ -1,8 +1,8 @@
 --[[--
 Voice notes: record with the Kindle's microphone while writing or drawing a
 note, as the Memos fork's Record audio does in its editor. The recording goes
-with the note as an attachment ("voice-note-<date>-<time>.wav", as the fork
-names its own), and Memos' AI transcription (POST /api/ai:transcribe: the
+with the note as an attachment ("voice-note-<date>-<time>.mp3"; the fork names
+its own that way, as a .wav), and Memos' AI transcription (POST /api/ai:transcribe: the
 transcription provider its administrator set up) turns it into text that is
 added to the note, as the fork's Transcribe does (lib/transcript.ts: at the
 note's end, before a last line of tags).
@@ -15,7 +15,7 @@ one) are offered it.
     Voice.record(plugin, { on_done = function(file) end })
         starts recording, with a bubble at the top of the screen (a clock, a level) that the
         note stays in use under; a tap on it: Stop and keep, Cancel (gzreader_voicebubble.lua);
-        file = { path, filename, type = "audio/wav", seconds, voice = true }
+        file = { path, filename, type = "audio/mpeg" (or "audio/wav" where the MP3 couldn't be made), seconds, voice = true }
     Voice.transcribe(plugin, file, on_text)     asks Memos; on_text(text) with what it heard, or (nil, why)
     Voice.appendTranscript(content, text)       the note's text with the transcript added
 
@@ -256,8 +256,15 @@ function Voice.record(plugin, opts)
             info(_("No sound was picked up, so the recording wasn't kept. Speak towards the Kindle, a hand's length away. If it's always silent, send a debug report from Settings → Privacy and diagnostics."), 10)
             return cancelled()
         end
+        -- (an MP3 from here on, where GZreader's encoder runs: an eighth the size to send and keep)
+        local kept, mime = wav, "audio/wav"
+        local mp3 = Recorder.toMp3(wav)
+        if mp3 then
+            kept, mime = mp3, "audio/mpeg"
+            Log.info("voice: kept as an MP3,", math.floor((lfs.attributes(mp3, "size") or 0) / 1024), "KB")
+        end
         if opts.on_done then
-            opts.on_done({ path = wav, filename = wav:match("([^/]+)$"), type = "audio/wav", seconds = seconds, voice = true })
+            opts.on_done({ path = kept, filename = kept:match("([^/]+)$"), type = mime, seconds = seconds, voice = true })
         end
     end
     tick = function()
@@ -313,8 +320,8 @@ function Voice.transcribe(plugin, file, on_text, opts)
             for i, j in ipairs(Voice.transcribing) do if j == job then table.remove(Voice.transcribing, i); break end end
             Voice.showBubble()
         end
-        local path, filename = file.path, file.filename
-        require("gzreader_async").run(client, function(c) return c:transcribe(path, filename) end, function(text, err)
+        local path, filename, mime = file.path, file.filename, file.type
+        require("gzreader_async").run(client, function(c) return c:transcribe(path, filename, mime) end, function(text, err)
             if skipped then return end
             over()
             if type(text) ~= "string" then
