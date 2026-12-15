@@ -30341,6 +30341,43 @@ print("Stickers in drawings (gzreader_stickers.lua): the Memos fork's Kid Pix st
             and body:find("rows_per_page = Grid.DROP_ROWS", 1, true) ~= nil and body:find("covers_fullscreen", 1, true) == nil
             and gsrc:find("self.cat_button = Button:new{", 1, true) ~= nil,
             "…shown dropping down from the category's button, a few rows at a time; no full-screen list")
+        -- a pack's sub-packs: the same list, one sub-pack at a time (no headings down one long sheet)
+        local sub_src = gsrc:match("(function Grid%.subPacks%(cat, items, open%).-\nend)\n")
+        local keep_src = gsrc:match("(function Grid%.openSubPack%(slug%).-\nend\nfunction Grid%.keepSubPack%(slug, key%).-\nend)\n")
+        local sub_chunk = sub_src and keep_src and load("local Grid, Stickers, _, G_reader_settings = ...\n" .. sub_src .. "\n" .. keep_src, "subPacks", "t")
+        local kept_settings = {}
+        local settings = { readSetting = function(_s, k) return kept_settings[k] end, saveSetting = function(_s, k, v) kept_settings[k] = v end }
+        if sub_chunk then sub_chunk(SG, require("gzreader_stickers"), function(x) return x end, settings) end
+        if not SG.subPacks then check(false, "Grid.subPacks found in gzreader_stickergrid.lua"); return end
+        local pack = { slug = "gz-frutiger", groups = { "Animals", "Animals › Birds", "Animals › Bugs", "Empty" } }
+        local its = { { name = "loose" }, { name = "gull", group = "Animals › Birds" }, { name = "ant", group = "Animals › Bugs" },
+            { name = "dove", group = "Animals › Birds" }, { name = "cat", group = "Animals" } }
+        local parts, part = SG.subPacks(pack, its, nil)
+        local sub_names = {}
+        for i, p in ipairs(parts or {}) do sub_names[i] = p.name .. ":" .. #p.items end
+        check(table.concat(sub_names, " ") == "Other:1 Animals:1 Animals › Birds:2 Animals › Bugs:1" and part == parts[1] and parts[1].key == "",
+            "a pack's sub-packs as a list: each with its stickers, in the pack's order, those in none as Other; one with no stickers isn't listed (" .. table.concat(sub_names, " ") .. ")")
+        local birds = select(2, SG.subPacks(pack, its, "Animals › Birds"))
+        local gone = select(2, SG.subPacks(pack, its, "Renamed since"))
+        local none_parts, none_part = SG.subPacks({ slug = "gz-whimsy" }, its, nil)
+        local only_named = SG.subPacks({ groups = { "Birds" } }, { { name = "gull", group = "Birds" } }, nil)
+        check(birds and birds.name == "Animals › Birds" and #birds.items == 2 and birds.items[2].name == "dove" and gone and gone.name == "Other"
+            and none_parts == nil and none_part == nil and #only_named == 1 and only_named[1].name == "Birds",
+            "the sub-pack last opened is the one shown (the first when it's gone); a pack without sub-packs has no list")
+        SG.keepSubPack("gz-frutiger", "Animals › Bugs")
+        SG.keepSubPack("gz-planner", "")
+        check(SG.openSubPack("gz-frutiger") == "Animals › Bugs" and SG.openSubPack("gz-planner") == "" and SG.openSubPack("gz-whimsy") == nil,
+            "…kept for each pack by itself")
+        local sub_rows = SG.categoryRows(parts, parts[3], function(c) picked = c end)
+        sub_rows[4][1].callback()
+        check(#sub_rows == 4 and sub_rows[3][1].text == "Animals › Birds  (2)" and sub_rows[3][1].font_bold == true and picked == parts[4],
+            "the list's rows are Kid Pix's: name and how many, the one open in bold")
+        local sub_body = gsrc:match("function Grid:chooseSubPack%(%)(.-)\nend") or ""
+        check(sub_body:find("Grid.categoryRows(self.parts, self.part, function(p)", 1, true) ~= nil and sub_body:find("anchor = button and function() return button.dimen, true end or nil", 1, true) ~= nil
+            and sub_body:find("rows_per_page = Grid.DROP_ROWS", 1, true) ~= nil and sub_body:find("Grid.keepSubPack(self.cat.slug, p.key)", 1, true) ~= nil
+            and gsrc:find("self.group_button = Button:new{ text = self.part.name", 1, true) ~= nil and gsrc:find("items = self.part.items", 1, true) ~= nil
+            and gsrc:find("Sticky.hand(21)", 1, true) == nil,
+            "…dropping down from the sub-pack's button; only that sub-pack's stickers are drawn, with no headings")
     end)()
     -- pictures with a clear ground (stickers) go on through it; others are copied (quicker)
     local Blitbuffer = require("ffi/blitbuffer")
