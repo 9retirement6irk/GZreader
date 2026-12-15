@@ -7,6 +7,12 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "Word Tiles: YOUR TURN on the bar at the top, and tap a word on the board to look it up", text = "Word Tiles says whose turn it is at the right of the bar at the top: YOUR TURN on a white plate (yellow on a colour screen), anyone else's name in an outline; the score of whoever's turn it is stands on a black plate instead of a thin underline. In a game on your hub the screen flashes once when the turn comes round to you. Tap a tile of any word on the board (with keys: Press on it) to look the word up in the dictionary; where two words cross, it asks which one." },
+        },
+    },
+    {
         version = "2026.12.14",
         changes = {
             { short = "The Library: Downloads and the Catalog as one tab, with an A–Z strip (View → Unified, or the widget board)", text = "The Library puts what's on the Kindle and what's on your server in one tab. Choose it with View → Unified in the quick panel, or with Home as a widget board. It's a list or covers that scroll by rows, with drop-downs for the order, what's shown (all books, on this Kindle, by format: EPUB, narrated EPUB, audiobooks) and Browse (authors, series, libraries, magazines… shown in the Library itself). An A–Z strip runs down the side in Title and Series order, a scroll bar in any other. A hold on a book that's on the Kindle opens its menu; a narrated book shows once." },
