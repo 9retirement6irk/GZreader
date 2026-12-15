@@ -31033,11 +31033,24 @@ print("Printing (gzreader_print.lua, gzreader_ipp.lua): a book's pages and notes
     local bnsrc = io.open(PLUGIN .. "/gzreader_printbanner.lua"):read("*a")
     -- (its two pure parts, cut from the source: the widget itself needs a screen)
     local Banner = load("local Banner = { KEPT = { tap = true, hold = true, double_tap = true, hold_release = true } }\n"
-        .. bnsrc:match("\n(function Banner%.owns.-\nend)\n") .. "\n" .. bnsrc:match("\n(function Banner%.fraction.-\nend)\n") .. "\nreturn Banner")()
+        .. bnsrc:match("\n(function Banner%.owns.-\nend)\n") .. "\n" .. bnsrc:match("\n(function Banner%.fraction.-\nend)\n") .. "\n" .. bnsrc:match("\n(function Banner%.toShift.-\nend)\n")
+        .. "\n" .. bnsrc:match("\n(function Banner%.unshift.-\nend)\n") .. "\nreturn Banner")()
     check(Banner.owns({ ges = "tap", pos = { x = 10, y = 20 } }, 60) and not Banner.owns({ ges = "tap", pos = { x = 10, y = 200 } }, 60)
         and not Banner.owns({ ges = "swipe", pos = { x = 10, y = 20 } }, 60), "print banner: only taps on the banner are its own (a swipe from the top still opens the quick panel)")
     check(Banner.fraction("page 1", 4) < Banner.fraction("page 3", 4) and Banner.fraction("page 4", 4) <= 0.6 and Banner.fraction("sending 1 2") == 0.6
         and Banner.fraction("waiting") == 0.95 and Banner.fraction("asking") == nil and Banner.fraction("page 2", nil) == nil, "print banner: how far the print is")
+    -- what's under the banner is drawn lower, so a toolbar at the top stays in reach
+    local the_banner = { name = "print banner" }
+    local wins = { { widget = { name = "home" }, x = 0, y = 0 }, { widget = { name = "a message", toast = true }, x = 0, y = 0 },
+        { widget = { name = "notes" }, x = 0, y = 0 }, { widget = the_banner, x = 0, y = 0 }, { widget = { name = "a window opened since" }, x = 0, y = 0 } }
+    local lower = Banner.toShift(wins, the_banner)
+    check(#lower == 2 and lower[1] == wins[1] and lower[2] == wins[3], "print banner: the pages under it are drawn lower (not a passing message, not what's opened over it)")
+    lower[1].gz_print_shift, lower[1].y = 60, 60
+    check(#Banner.toShift(wins, the_banner) == 1 and #Banner.toShift({ { widget = { name = "ReaderUI" }, x = 0, y = 0 }, { widget = the_banner } }, the_banner) == 0
+        and #Banner.toShift(wins, {}) == 0, "… once each; a book being read stays where it is; nothing without the banner")
+    check(Banner.unshift(wins) == 1 and wins[1].y == 0 and wins[1].gz_print_shift == nil and Banner.unshift(wins) == 0, "… and back where they were when the banner goes")
+    check(bnsrc:find("function Banner:onShow()", 1, true) ~= nil and bnsrc:find("if Banner.unshift(UIManager._window_stack) > 0 then", 1, true) ~= nil,
+        "… done as the banner is shown, undone as it closes")
     check(bnsrc:find("if w and w.handleEvent then return w:handleEvent(event) end", 1, true) ~= nil
         and bnsrc:find("return InputContainer.handleEvent(self, event)", 1, true) ~= nil,
         "print banner: touches and keys that aren't its own go to what's under it (the book stays usable)")

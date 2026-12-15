@@ -8,6 +8,11 @@ widget on the screen, which would get every touch and key; it keeps only
 taps on itself and hands everything else to what's under it (the book, a
 tab, a note), so those go on working. A page turned under it paints it again.
 
+What's under the banner is drawn lower by the banner's height while it's up, so
+a toolbar at the top of a page stays in reach (the foot of the page is off
+the screen meanwhile). A book being read stays where it is: its lines would
+otherwise be cut at the bottom, and nothing at its top is tapped.
+
 When the print is done the banner says so for a few seconds and goes; when
 it didn't print, it stays until it's tapped.
 ]]
@@ -23,9 +28,10 @@ local _ = require("gettext")
 
 local function S(n) return Device.screen:scaleBySize(n) end
 
-local Banner = InputContainer:extend{ name = "print banner", text = "", frac = nil, on_cancel = nil, done = false }
+-- (`modal`: a page opened while it prints goes under the banner, not over it)
+local Banner = InputContainer:extend{ name = "print banner", text = "", frac = nil, on_cancel = nil, done = false, modal = true }
 
-Banner.HEIGHT = 60
+Banner.HEIGHT = 38 -- (thin: what's under it is drawn this much lower, and loses as much at its foot)
 Banner.KEPT = { tap = true, hold = true, double_tap = true, hold_release = true } -- (a swipe from the top still opens the quick panel)
 
 --- Is `ges` the banner's own (pure): a tap or hold on a strip `h` high at the top?
@@ -46,6 +52,48 @@ function Banner.fraction(raw, total)
     if raw == "sending" then return 0.7 end
     if raw == "waiting" then return 0.95 end
     return nil
+end
+
+--- The windows to draw lower (pure): those of `stack` ({ widget, x, y } each, bottom first) under
+--- `banner` that aren't passing messages, aren't a book being read and aren't lowered already.
+function Banner.toShift(stack, banner)
+    local at
+    for i = #stack, 1, -1 do
+        if stack[i].widget == banner then at = i; break end
+    end
+    local out = {}
+    for i = 1, (at or 1) - 1 do
+        local w = stack[i].widget
+        if type(w) == "table" and not w.toast and w.name ~= "ReaderUI" and not stack[i].gz_print_shift then out[#out + 1] = stack[i] end
+    end
+    return out
+end
+
+--- Draw what's under the banner lower by its height. True when anything moved.
+function Banner:shift()
+    local list = Banner.toShift(UIManager._window_stack, self)
+    for _i, win in ipairs(list) do
+        win.gz_print_shift = self.dimen.h
+        win.y = (win.y or 0) + self.dimen.h
+    end
+    return #list > 0
+end
+
+--- Put everything back where it was.
+function Banner.unshift(stack)
+    local n = 0
+    for _i, win in ipairs(stack) do
+        if win.gz_print_shift then
+            win.y = (win.y or 0) - win.gz_print_shift
+            win.gz_print_shift = nil
+            n = n + 1
+        end
+    end
+    return n
+end
+
+function Banner:onShow()
+    if self:shift() then UIManager:setDirty("all", "ui") end
 end
 
 function Banner:init()
@@ -80,8 +128,8 @@ end
 
 function Banner:cancelBox()
     local w = self.dimen.w
-    local bw = S(108)
-    return w - bw - S(12), S(8), bw, self.dimen.h - S(16)
+    local bw = S(92)
+    return w - bw - S(10), S(5), bw, self.dimen.h - S(10) - S(3)
 end
 
 function Banner:tapped(ges)
@@ -120,31 +168,37 @@ function Banner:paintTo(bb, x, y)
     local Tint = require("gzreader_tint")
     local d = self.dimen
     d.x, d.y = x, y
+    -- (a page opened under the banner since: lowered too, drawn again in a moment)
+    if not self.closed and self:shift() then
+        UIManager:nextTick(function() UIManager:setDirty("all", "ui") end)
+    end
     local black, white = Blitbuffer.COLOR_BLACK, Blitbuffer.COLOR_WHITE
     -- (a problem is the warning colour on a colour screen)
     local col = self.done and not self.ok and Tint.named("warn") or nil
     Tint.box(bb, x, y, d.w, d.h, col, black)
     local bx, by, bw, bh = self:cancelBox()
-    local label = TextWidget:new{ text = self.done and _("OK") or _("Cancel"), face = Font:getFace("smallinfofontbold", 14), fgcolor = white }
-    local words = TextWidget:new{ text = tostring(self.text or ""), face = Font:getFace("smallinfofontbold", 15), fgcolor = white,
-        max_width = d.w - bw - S(12) - S(16) - S(16) }
-    local has_bar = not self.done and self.frac ~= nil
-    local wy = y + math.floor((d.h - words:getSize().h - (has_bar and S(10) or 0)) / 2)
-    words:paintTo(bb, x + S(16), wy)
-    if has_bar then
-        local tw, th = d.w - bw - S(12) - S(32), math.max(3, S(5))
-        local ty = wy + words:getSize().h + S(5)
-        bb:paintRect(x + S(16), ty, tw, th, Blitbuffer.gray(0.65))
-        bb:paintRect(x + S(16), ty, math.floor(tw * math.max(0, math.min(1, self.frac))), th, white)
+    local label = TextWidget:new{ text = self.done and _("OK") or _("Cancel"), face = Font:getFace("smallinfofontbold", 12), fgcolor = white }
+    local words = TextWidget:new{ text = tostring(self.text or ""), face = Font:getFace("smallinfofontbold", 13), fgcolor = white,
+        max_width = d.w - bw - S(10) - S(14) - S(14) }
+    -- (how far it is: a line along the banner's foot, the whole width)
+    local th = math.max(3, S(3))
+    words:paintTo(bb, x + S(14), y + math.floor((d.h - th - words:getSize().h) / 2))
+    if not self.done and self.frac ~= nil then
+        bb:paintRect(x, y + d.h - th, d.w, th, Blitbuffer.gray(0.65))
+        bb:paintRect(x, y + d.h - th, math.floor(d.w * math.max(0, math.min(1, self.frac))), th, white)
     end
-    bb:paintBorder(x + bx, y + by, bw, bh, math.max(2, S(2)), white, math.floor(bh / 2))
+    bb:paintBorder(x + bx, y + by, bw, bh, math.max(1, S(1.5)), white, math.floor(bh / 2))
     label:paintTo(bb, x + bx + math.floor((bw - label:getSize().w) / 2), y + by + math.floor((bh - label:getSize().h) / 2))
     label:free(); words:free()
 end
 
 function Banner:onCloseWidget()
     self.closed = true
-    UIManager:setDirty(nil, "ui", self.dimen)
+    if Banner.unshift(UIManager._window_stack) > 0 then
+        UIManager:setDirty("all", "ui")
+    else
+        UIManager:setDirty(nil, "ui", self.dimen)
+    end
 end
 
 return Banner
