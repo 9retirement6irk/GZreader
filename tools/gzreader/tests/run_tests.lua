@@ -30861,9 +30861,9 @@ print("Voice notes (gzreader_voicenote.lua, gzreader_recorder.lua): recorded wit
         check(si and si.rate == 44100 and si.channels == 2 and si.offset == #stereo and si.seconds == 1 and mp3ish == nil and why1 == "not_wav"
             and float == nil and why2 == "not_plain" and Play.wavInfo("RIFF", 4) == nil,
             "…another WAV's extra parts are stepped over, a length left at 0 is taken from the file; what isn't plain 16-bit sound isn't played")
-        local cmd = Play.command("/tmp/it's.wav", wi, "/tmp/p.pid")
-        check(cmd:find("tail -c +45 '/tmp/it'\\''s.wav' | sh -c ", 1, true) == 1 and cmd:find("sample-rate=16000 num-channels=1", 1, true) ~= nil
-            and cmd:find("mixersink", 1, true) ~= nil and cmd:find("echo $$ > ", 1, true) ~= nil and cmd:find("exec gst-launch-1.0 -q fdsrc fd=0", 1, true) ~= nil,
+        local play_cmd = Play.command("/tmp/it's.wav", wi, "/tmp/p.pid")
+        check(play_cmd:find("tail -c +45 '/tmp/it'\\''s.wav' | sh -c ", 1, true) == 1 and play_cmd:find("sample-rate=16000 num-channels=1", 1, true) ~= nil
+            and play_cmd:find("mixersink", 1, true) ~= nil and play_cmd:find("echo $$ > ", 1, true) ~= nil and play_cmd:find("exec gst-launch-1.0 -q fdsrc fd=0", 1, true) ~= nil,
             "…played as it is: the sound past the header into the Kindle's mixer, at the file's own rate; the player says which process it is")
         -- (the command really run, with a stand-in for the player that counts what reaches it)
         local bin = dir .. "/bin"
@@ -30900,9 +30900,9 @@ print("Voice notes (gzreader_voicenote.lua, gzreader_recorder.lua): recorded wit
         check(reached == 64000 and ppid and lfs.attributes("/proc/" .. ppid, "mode") == "directory", "…the player got the sound and nothing else (" .. tostring(reached) .. " bytes), and is the process the file names")
         dialogs[1].buttons[1][1].callback()
         socket.sleep(0.3)
-        local st = ppid and io.open("/proc/" .. ppid .. "/stat")
-        local gone = not st or (st:read("*l") or ""):match("^%d+ %b() Z") ~= nil
-        if st then st:close() end
+        local pst = ppid and io.open("/proc/" .. ppid .. "/stat")
+        local gone = not pst or (pst:read("*l") or ""):match("^%d+ %b() Z") ~= nil
+        if pst then pst:close() end
         check(Play.current == nil and play_ended and gone and lfs.attributes(Play.PID_FILE, "mode") == nil, "…Stop ends the player; nothing is left running")
         -- when it can't be
         said = {}
