@@ -201,6 +201,47 @@ class Games:
             out.append(person)
         return out
 
+    def hides(self, user_id):
+        """Has this person said to be left off the leaderboard (their Kindle's setting, sent with their totals)?"""
+        row = self.db.one("SELECT stats FROM game_stats WHERE user_id = ? AND game = 'all'", (user_id,))
+        return bool(row and json.loads(row["stats"]).get("hide"))
+
+    def person_stats(self, user_id, recent=8):
+        """One person's games, for their page on the hub: what the hub itself saw (the games played with people here:
+        `online` = {played, won, lost, drawn, going, kinds: {kind: {played, won, lost, drawn}}}, `versus` = against
+        each other person [{id, played, won, lost}], most played first, `recent` = the last finished games), and what
+        their Kindles sent (`sent` = {game: {played, wk, mo, best, …}}: every game finished, alone or not)."""
+        online = {"played": 0, "won": 0, "lost": 0, "drawn": 0, "going": 0, "kinds": {}}
+        versus, lately = {}, []
+        rows = self.db.all("SELECT games.id AS gid, games.state AS state FROM game_players JOIN games ON games.id = game_players.game_id "
+                           "WHERE game_players.user_id = ? ORDER BY games.updated_at DESC, games.id DESC", (user_id,))
+        for row in rows:
+            if row["state"] != "over":
+                online["going"] += 1
+                continue
+            game = self.game(row["gid"])
+            others = [p for p in game["players"] if p != user_id]
+            if not others or (isinstance(game["result"], dict) and game["result"].get("closed")):
+                continue  # (a room nobody joined, or one closed on the hub: not a game played)
+            won = self.winner_of(game)
+            how = "won" if won == user_id else "lost" if won in others else "drawn"
+            kind = online["kinds"].setdefault(game["kind"], {"played": 0, "won": 0, "lost": 0, "drawn": 0})
+            for tally in (online, kind):
+                tally["played"] += 1
+                tally[how] += 1
+            for other in others:
+                against = versus.setdefault(other, {"id": other, "played": 0, "won": 0, "lost": 0})
+                against["played"] += 1
+                if how == "won":
+                    against["won"] += 1
+                elif won == other:
+                    against["lost"] += 1
+            if len(lately) < recent:
+                lately.append(dict(game, how=how))
+        sent = {row["game"]: json.loads(row["stats"]) for row in self.db.all("SELECT game, stats FROM game_stats WHERE user_id = ?", (user_id,))}
+        return {"id": user_id, "online": online, "versus": sorted(versus.values(), key=lambda v: (-v["played"], v["id"])),
+                "recent": lately, "sent": sent}
+
     # ------------------------------------------------------------ messages
     def send(self, from_id, to_id, text):
         text = clean_text(text)

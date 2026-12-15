@@ -180,7 +180,12 @@ People on the same hub can play [Bingo, Mosaic, Mancala, Word Tiles, Hangman and
 
 - **Your games, by what they want:** **Your turn** first, then **Open rooms** anyone can join, games **Going on**, and those **Finished lately**. Each card shows its players, the scores the Kindles last sent (★ the winner), whose turn it is and when it last moved. A manager sees every game in the household.
 - **Activity:** what happened in your games, in words, in a card that scrolls on its own: "Ball 46 called.", "Maya played 3 tiles.", "Sam joined.", "Will passed."
-- **A game's page** (tap its card): its players and what happened in it. For the game's maker or a manager, **Room and settings**:
+- **A game's page** (tap its card), for a game going on or finished:
+  - **How it stands** (or **How it ended**): the game's board, drawn from its moves. Word Tiles: the board with every tile and the words played, newest first. Battleship: both seas with the hits and misses, and the ships once the game is over. Hangman: the word as far as it's guessed and the wrong letters, and the whole word once it's over. Bingo: the balls called. Mancala: the pits and stores. A challenge: everyone's time. Mosaic has no board here, only its scores.
+  - **Details**: when it started, how long it's run, how many turns each player has taken, and how it ended.
+  - **What happened**: the newest moves in words.
+- **Players**: everyone on the hub, with how many games they've played and won with people here. Open someone for **their stats**: games finished (as their Kindles count them, alone too), games with people and how many won, days running, trophies; a table by game; their record against each person; every game finished with this week's, this month's and the best time; and their latest games. Someone who turned off "Show me on the hub's leaderboard" on their Kindle is listed and shown only to themselves and managers.
+- For the game's maker or a manager, a game's page also has **Room and settings**:
   - **Close the room to new players**, or **Open the room to anyone**. People asked can still come.
   - **Seconds between balls** (Bingo, 3 to 120), changed while it's playing: the hub calls at the new pace at once, and the Kindles say so.
   - **Turn limit** in days (games with turns).
