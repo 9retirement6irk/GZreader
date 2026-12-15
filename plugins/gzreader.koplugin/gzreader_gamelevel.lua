@@ -133,7 +133,7 @@ function Level.note(kind, level)
     local s = Level.spec(kind, level)
     level = Level.valid(level) or Level.DEFAULT
     if kind == "words" then
-        local ways = s.dirs <= 2 and _("across and down") or s.dirs >= 8 and _("every way, backwards too") or _("across, down, diagonally, some backwards")
+        local ways = s.dirs <= 2 and _("across and down") or s.dirs >= 8 and _("every way, backwards too") or _("diagonals too, some backwards")
         return T(_("%1 words in %2 × %2 letters, %3"), s.count, s.size, ways)
     elseif kind == "cross" then
         return s.first and T(_("About %1 words, each one's first letter given"), s.count) or T(_("About %1 words"), s.count)

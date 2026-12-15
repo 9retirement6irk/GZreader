@@ -500,7 +500,7 @@ function Screen_.askLevel(plugin, kind, h)
     local dialog
     local buttons = {}
     for _i, level in ipairs(Level.LEVELS) do
-        buttons[#buttons + 1] = { { text = (level == now and "\u{2713} " or "") .. Level.name(level) .. "\n" .. Level.note(kind, level), callback = function()
+        buttons[#buttons + 1] = { { text = (level == now and "\u{2713} " or "") .. Level.name(level) .. ": " .. Level.note(kind, level), callback = function()
             UIManager:close(dialog)
             Level.set(plugin, kind, level)
             Screen_.gameMenu(plugin, kind, h)
