@@ -17,6 +17,7 @@ The board is a game table with a card for each game. Under each card it says the
   - **Continue**, when you have a game going;
   - **Your online games**, in Bingo, Mosaic, Mancala, Word Tiles, Hangman and Battleship on a device joined to a [Device hub](Device-Hub): every game you have going there (it says how many wait on you);
   - **Theme…**, in the crossword, word search and scramble, to play a new game on another theme;
+  - **Difficulty…**, in the puzzles and word games, to choose how hard the next game is (see [Difficulty](#difficulty));
   - **New game with friends…** and **Open game (anyone on your hub can join)**, in the same games on a hub;
   - **New game vs computer** (in Bingo **New game on my own**; in the crossword, word search, scramble, maze and sudoku just **New game**). A word game's New game uses its theme again, with new words; one never played asks for a theme;
   - **Cancel**.
@@ -43,6 +44,25 @@ In the **word search**, find a word by drawing along it, by drawing a loop round
 | **The dictionary** | everyday or harder words, with their definitions as clues |
 | **A flashcard deck** | one of your [flashcard](Flashcards) decks: the answers are the words, the questions the clues. Decks from your books and `#flashcards` notes from Memos. Only answers that are one word, or a short phrase of up to 10 letters (its parts' lengths shown, as "(4,2)"), are used; a deck needs at least 4. The game uses only the deck's words. |
 | **Generate a theme with AI** | type the theme you'd like (say *ocean animals* or *1920s Paris*) and the AI makes words and clues for it; leave the box empty for a theme your recent books share (needs an [AI key](Setup-Page-and-Connections#ai)). If the AI answers with something that isn't a theme, GZreader asks it once more; if it still sends none, you see what it said instead |
+
+## Difficulty
+
+A game's menu has **Difficulty…** for the crossword, word search, scramble, maze, sudoku, Hangman, Five Letters and Groups of Four: **Easy**, **Normal** or **Hard**, chosen for each game on its own. Normal is the game as it always was.
+
+| Game | Easy | Normal | Hard |
+|---|---|---|---|
+| Word search | 6 words in 8 × 8 letters, across and down only | 8 words in 10 × 10, diagonals too, some backwards | 12 words in 12 × 12, every way, backwards too |
+| Crossword | about 6 words, each word's first letter printed | about 9 words | about 13 words |
+| Scramble | words of 4 to 6 letters, the first letter already in its place | words of 4 to 9 letters | the longest words, 6 to 9 letters |
+| Maze | a small maze | a middling one | a big one |
+| Sudoku | about 44 numbers printed | about 34 | about 26 (never fewer than it takes for one answer) |
+| Hangman | 8 wrong letters | 6 | 4 |
+| Five Letters | 8 guesses | 6 | 4 |
+| Groups of Four | 6 mistakes | 4 | 2 |
+
+- The level is taken when a game is dealt. A game you have going stays as it is; your next new game is at the level you chose. A theme chosen and not begun, or a word dealt and not guessed at, takes the new level at once.
+- The daily paper's puzzles, challenges (the same puzzle for each of you) and games played with people on your hub are always Normal.
+- Bingo, Mosaic, Mancala, Word Tiles, Mahjong and Battleship have no levels.
 
 ## Playing
 

@@ -487,6 +487,13 @@ function Board.start(plugin, kind, set)
     if not set then return false end
     local st = Board.store(plugin)
     st.play = type(st.play) == "table" and st.play or {}
+    -- (how hard: the level chosen for this game, written in the set so a game that's going keeps it;
+    -- a challenge is the same puzzle for everyone, always Normal: gzreader_gamelevel.lua)
+    local Level = require("gzreader_gamelevel")
+    if Level.has(kind) and not set.challenge and set.level == nil then
+        local level = Level.of(plugin, kind)
+        if level ~= Level.DEFAULT then set.level = level end
+    end
     st.play[kind] = set
     plugin:save()
     require("gzreader_log").info("game board: a new game,", tostring(kind), tostring(set.src and set.src.kind), #(set.entries or {}), "words")

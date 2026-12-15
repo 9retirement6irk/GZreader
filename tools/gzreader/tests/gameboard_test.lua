@@ -643,14 +643,14 @@ do
     local function rows() local t = {}; for _i, r in ipairs(menu.buttons) do t[#t + 1] = r[1].text end; return table.concat(t, " | ") end
     local function press(text) for _i, r in ipairs(menu.buttons) do if r[1].text == text then r[1].callback(); return true end end end
     GS.cardMenu(plugin, "cross", page)
-    check(rows() == "Continue | Theme: Space… | New game | Cancel" and menu.title == "Crossword · Space\nYou have a game going.",
-        "a word game going: Continue, its theme (to choose another), a new game, Cancel (" .. rows() .. ")")
+    check(rows() == "Continue | Theme: Space… | Difficulty: Normal… | New game | Cancel" and menu.title == "Crossword · Space\nYou have a game going.",
+        "a word game going: Continue, its theme (to choose another), how hard, a new game, Cancel (" .. rows() .. ")")
     press("Continue"); GS.cardMenu(plugin, "cross", page); press("Theme: Space…"); GS.cardMenu(plugin, "cross", page); press("New game")
     check(table.concat(calls, ", ") == "continue cross, theme cross, new cross same", "Continue goes on; Theme… asks for one; New game plays its theme again")
     GS.cardMenu(plugin, "words", page)
-    check(rows() == "Theme: The ocean… | New game | Cancel" and menu.title == "Word search · The ocean", "a word game finished: no Continue, its theme still offered")
+    check(rows() == "Theme: The ocean… | Difficulty: Normal… | New game | Cancel" and menu.title == "Word search · The ocean", "a word game finished: no Continue, its theme still offered")
     GS.cardMenu(plugin, "maze", page)
-    check(rows() == "Continue | New game | Cancel", "the maze: no theme")
+    check(rows() == "Continue | Difficulty: Normal… | New game | Cancel", "the maze: no theme, a difficulty")
     GS.cardMenu(plugin, "mancala", page)
     check(rows() == "New game vs computer | Cancel" and menu.title == "Mancala", "Mancala not begun, not on a hub: New game vs computer, Cancel")
     GS.cardMenu(plugin, "bingo", page)
@@ -670,7 +670,7 @@ do
     press("Open game (anyone on your hub can join)")
     check(type(chose) == "function", "an open game: the hub's rooms to choose from")
     GS.cardMenu(plugin, "cross", page)
-    check(rows() == "Continue | Theme: Space… | Challenge friends… | Your challenges | Leaderboard | New game | Cancel",
+    check(rows() == "Continue | Theme: Space… | Difficulty: Normal… | Challenge friends… | Your challenges | Leaderboard | New game | Cancel",
         "a puzzle on a hub: Challenge friends…, Your challenges, Leaderboard (" .. rows() .. ")")
     GS.cardMenu(plugin, "mahjong", page)
     check(rows():find("Challenge friends…", 1, true) ~= nil and rows():find("New game with friends", 1, true) == nil, "Mahjong too: a challenge, not a game with turns")
@@ -2106,6 +2106,160 @@ do
         check(src:find('UIManager:show(self, "full")', 1, true) ~= nil and src:find("UIManager:show(self)\n", 1, true) == nil,
             "gzreader_" .. name .. "screen.lua: shown with a refresh of the whole screen")
     end
+end
+
+print("== how hard a game is (gzreader_gamelevel.lua)")
+do
+    local Level = require("gzreader_gamelevel")
+    local saved_play, saved_levels = plugin.store.games.play, plugin.store.games.levels
+    plugin.store.games.play, plugin.store.games.levels = {}, nil
+    check(Level.of(plugin, "words") == "normal" and Level.has("words") and Level.has("hangman") and not Level.has("bingo") and not Level.has("mahjong"),
+        "nothing chosen: Normal; the puzzles and word games have levels, Bingo and Mahjong don't")
+    check(Level.set(plugin, "words", "hard") and Level.of(plugin, "words") == "hard" and Level.of(plugin, "cross") == "normal"
+        and not Level.set(plugin, "words", "silly") and not Level.set(plugin, "bingo", "hard") and Level.of(plugin, "words") == "hard",
+        "a level is chosen game by game; what isn't a level changes nothing")
+    check(Level.name("easy") == "Easy" and Level.name("hard") == "Hard" and Level.name(nil) == "Normal"
+        and Level.note("words", "easy") == "6 words in 8 × 8 letters, across and down" and Level.note("hangman", "hard") == "4 wrong letters and it's over"
+        and Level.note("cross", "easy") == "About 6 words, each one's first letter given", "each level says what it means for the game: " .. Level.note("words", "easy"))
+    local lnow = os.time({ year = 2031, month = 5, day = 2, hour = 9 })
+    local function fresh(kind, level, theme)
+        Level.set(plugin, kind, level)
+        local st = B.categorySet(theme or "ocean", lnow)
+        B.start(plugin, kind, st)
+        return st, Pz.forSet(plugin, st)
+    end
+    -- word search
+    local function ways(search)
+        local seen, n = {}, 0
+        for _i, w in ipairs(search.words) do
+            local key = w.dx .. "," .. w.dy
+            if not seen[key] then seen[key] = true; n = n + 1 end
+        end
+        return seen, n
+    end
+    local se, pe = fresh("words", "easy")
+    local wse = Pz.dayWords(pe)
+    local seen_e = ways(wse)
+    local only_two = true
+    for key in pairs(seen_e) do if key ~= "1,0" and key ~= "0,1" then only_two = false end end
+    check(se.level == "easy" and wse.size == 8 and #wse.words == 6 and only_two, "word search, Easy: 8 × 8, six words, across and down only (" .. wse.size .. ", " .. #wse.words .. ")")
+    local sn, pn = fresh("words", "normal")
+    local wsn = Pz.dayWords(pn)
+    local plain = Pz.wordSearch(tostring(sn.day), nil, nil, (function() local t = {} for _i, e in ipairs(Pz.setEntries(sn, 8)) do t[#t + 1] = e.word end return t end)(), true)
+    check(sn.level == nil and wsn.size == 10 and #wsn.words == 8 and wsn.grid == plain.grid, "…Normal: as it always was (10 × 10, eight words, the very same puzzle)")
+    local sh, ph = fresh("words", "hard")
+    local wsh = Pz.dayWords(ph)
+    local back = false
+    for _i, w in ipairs(wsh.words) do if w.dx < 0 or w.dy < 0 then back = true end end
+    check(sh.level == "hard" and wsh.size == 12 and #wsh.words == 12 and back, "…Hard: 12 × 12, twelve words, backwards too (" .. wsh.size .. ", " .. #wsh.words .. ")")
+    local all8 = {}
+    for seed = 1, 12 do for key in pairs(ways(Pz.wordSearch("ways" .. seed, 12, 12, nil, nil, 8))) do all8[key] = true end end
+    check(all8["-1,-1"] and all8["-1,1"] and not ways(Pz.wordSearch("ways", 10, 8))["-1,-1"], "…its words can run every way, the diagonals backwards too (never on Normal)")
+    -- a game that's going keeps its level; one chosen and not begun takes the new one
+    sh.began = { words = lnow }
+    Level.set(plugin, "words", "easy")
+    check(sh.level == "hard" and Pz.dayWords(ph).size == 12, "a game that's going isn't changed by choosing another level")
+    local sc2 = B.categorySet("space", lnow)
+    B.start(plugin, "words", sc2)
+    local before = Pz.dayWords(Pz.forSet(plugin, sc2)).size
+    Level.set(plugin, "words", "hard")
+    check(before == 8 and sc2.level == "hard" and Pz.dayWords(Pz.forSet(plugin, sc2)).size == 12, "a theme chosen and not begun: its puzzle is made again at the new level")
+    -- crossword
+    local ce, pce = fresh("cross", "easy")
+    local cwe, fille = Pz.dayCross(pce)
+    local firsts = true
+    for _i, w in ipairs(cwe.words) do if fille:sub((w.y - 1) * cwe.cols + w.x, (w.y - 1) * cwe.cols + w.x) ~= w.word:sub(1, 1) then firsts = false end end
+    check(ce.level == "easy" and #cwe.words <= 6 and #cwe.words >= 3 and firsts and select(2, fille:gsub("%u", "")) <= #cwe.words, "crossword, Easy: about six words, each one's first letter printed (" .. #cwe.words .. ")")
+    Pz.crossSet(pce, (cwe.words[1].y - 1) * cwe.cols + cwe.words[1].x + (cwe.words[1].d == "a" and 1 or cwe.cols), "Q")
+    Pz.crossClear(pce)
+    check(select(2, Pz.dayCross(pce)) == fille, "…Clear rubs out what you wrote and leaves the printed letters")
+    local pcn = select(2, fresh("cross", "normal"))
+    local cwn, filln = Pz.dayCross(pcn)
+    local pch = select(2, fresh("cross", "hard"))
+    local cwh = Pz.dayCross(pch)
+    check(not filln:find("%u") and #cwh.words > #cwn.words and #cwn.words > #cwe.words, "…Normal: nothing printed; Hard: more words (" .. #cwe.words .. " < " .. #cwn.words .. " < " .. #cwh.words .. ")")
+    -- scramble
+    local pse = select(2, fresh("scramble", "easy"))
+    local sce = Pz.dayScramble(pse)
+    local easy_ok = #sce.words >= 2
+    for _i, e in ipairs(sce.words) do if #e.w > 6 or e.cur:sub(1, 1) ~= e.w:sub(1, 1) or e.cur == e.w then easy_ok = false end end
+    check(easy_ok and sce.first, "scramble, Easy: words of six letters at most, the first letter in its place, the rest mixed")
+    Pz.scrambleClear(pse)
+    local still = true
+    for _i, e in ipairs(Pz.dayScramble(pse).words) do if e.cur:sub(1, 1) ~= e.w:sub(1, 1) then still = false end end
+    check(still, "…and still in its place after Start again")
+    local psh = select(2, fresh("scramble", "hard"))
+    local sch = Pz.dayScramble(psh)
+    local hard_ok = #sch.words >= 2
+    for _i, e in ipairs(sch.words) do if #e.w < 6 then hard_ok = false end end
+    check(hard_ok, "…Hard: words of six letters or more")
+    check(Pz.jumble("PUZZLE", "s", true):sub(1, 1) == "P" and Pz.jumble("PUZZLE", "s", true) ~= "PUZZLE" and Pz.jumble("PUZZLE", "s") == Pz.jumble("PUZZLE", "s", nil)
+        and Pz.jumble("ALLL", "s", true) ~= "ALLL", "a jumble with its first letter kept; a word whose other letters are all one is mixed whole")
+    -- sudoku
+    local function printed(st) return select(2, st.given:gsub("[1-9]", "")) end
+    local sud = { easy = Pz.sudoku("level test", 44), normal = Pz.sudoku("level test"), hard = Pz.sudoku("level test", 26) }
+    check(printed(sud.easy) >= 44 and printed(sud.easy) <= 46 and printed(sud.normal) < printed(sud.easy) and printed(sud.hard) < printed(sud.normal)
+        and Pz.sudokuCount((function() local t = {} for d in sud.hard.given:gmatch("%d") do t[#t + 1] = tonumber(d) end return t end)(), 2) == 1,
+        "sudoku: more numbers printed on Easy, fewer on Hard, still one answer (" .. printed(sud.easy) .. " / " .. printed(sud.normal) .. " / " .. printed(sud.hard) .. ")")
+    local ssu = B.sudokuSet(lnow)
+    Level.set(plugin, "sudoku", "easy")
+    B.start(plugin, "sudoku", ssu)
+    check(ssu.level == "easy" and printed(Pz.daySudoku(Pz.forSet(plugin, ssu))) >= 44, "…the board's sudoku takes its level")
+    -- maze
+    check(Level.spec("maze", "easy").cell > 1 and Level.spec("maze", "hard").cell < 1 and Level.spec("maze", nil).cell == 1 and Level.ofSet({ level = "hard" }) == "hard"
+        and Level.ofSet({}) == "normal" and Level.ofSet(nil) == "normal", "maze: bigger squares on Easy (a smaller maze), smaller on Hard; a set with no level is Normal")
+    -- hangman, five letters, groups of four
+    local H = require("gzreader_hangman")
+    Level.set(plugin, "hangman", "hard")
+    local hk = select(2, H.deal(plugin, lnow))
+    check(hk.level == "hard" and H.allowed(hk.g) == 4 and H.allowed({}) == 6 and H.allowed({ max = 99 }) == 6, "hangman, Hard: four wrong letters allowed (six as ever without a level)")
+    local wrong = {}
+    for l in ("QXZJVKWYBFGMPHCDLNRSTAEIOU"):gmatch(".") do if #wrong < 4 and not hk.word:find(l, 1, true) then wrong[#wrong + 1] = l end end
+    local last
+    for i, l in ipairs(wrong) do
+        last = H.apply(hk.g, l, {})
+        if i == 2 then check(H.stage(hk.g) == 3 and not hk.g.over, "…two wrong of four: half the figure drawn") end
+    end
+    check(last and last.lost and hk.g.over and H.stage(hk.g) == 6, "…the fourth wrong letter ends it, the figure whole")
+    Level.set(plugin, "hangman", "easy")
+    local hk2 = select(2, H.deal(plugin, lnow + 1))
+    check(H.allowed(hk2.g) == 8 and H.stage({ misses = 1, max = 8 }) == 1 and H.stage({ misses = 8, max = 8 }) == 6 and H.stage({ misses = 0, max = 8 }) == 0, "…Easy: eight")
+    Level.set(plugin, "hangman", "normal")
+    check(hk2.level == nil and hk2.g.max == nil and H.allowed(hk2.g) == 6 and plugin.store.games.levels.hangman == nil, "a game dealt and not begun takes a new level too (Normal: nothing kept)")
+    local W5 = require("gzreader_wordguess")
+    Level.set(plugin, "wordguess", "hard")
+    local wk = select(2, W5.deal(plugin, lnow))
+    check(wk.tries == 4 and W5.tries(wk) == 4 and W5.tries({}) == 6 and W5.tries({ tries = 50 }) == 6, "five letters, Hard: four guesses (six as ever without a level)")
+    local list = W5.words()
+    local n_bad = 0
+    for _i, w in ipairs(list) do
+        if w ~= wk.answer and n_bad < 4 then
+            n_bad = n_bad + 1
+            local out = W5.play(plugin, w, lnow)
+            if n_bad == 4 then check(out and out.lost and wk.over, "…the fourth wrong guess ends it") end
+        end
+    end
+    local WS = require("gzreader_wordguessscreen")
+    local function px(v) return v end
+    local L6, L8 = WS.layout(600, 800, px, false), WS.layout(600, 800, px, false, 8)
+    check(L6.grid.rows == 6 and L8.grid.rows == 8 and L8.grid.c <= L6.grid.c and L8.grid.y + L8.grid.c * 8 <= L8.note.y and L8.fits, "…its screen draws as many rows as the game gives, and eight still fit")
+    Level.set(plugin, "wordguess", "normal")
+    local Q = require("gzreader_groups")
+    Level.set(plugin, "groups", "hard")
+    local qk = select(2, Q.deal(plugin, lnow))
+    check(qk.max == 2 and Q.allowed(qk) == 2 and Q.allowed({}) == 4, "groups of four, Hard: two mistakes allowed (four as ever without a level)")
+    Level.set(plugin, "groups", "easy")
+    check(qk.max == 6 and Q.allowed(qk) == 6, "…Easy: six (the game dealt and not begun takes it)")
+    Level.set(plugin, "groups", "normal")
+    -- a challenge is the same puzzle for everyone: never a level of its own
+    Level.set(plugin, "cross", "hard")
+    local chset = { fixed = true, day = "challenge:x", kinds = { "cross" }, title = "c", src = { kind = "challenge" }, entries = B.categorySet("ocean", lnow).entries, challenge = 7 }
+    B.start(plugin, "cross", chset)
+    check(chset.level == nil, "a challenge's puzzle is always Normal, whatever your level")
+    -- the game's menu offers it
+    local gsrc2 = io.open(PLUGIN .. "/gzreader_gameboardscreen.lua"):read("*a")
+    check(gsrc2:find('T(_("Difficulty: %1…"), Level.name(Level.of(plugin, kind)))', 1, true) ~= nil and type(GS.askLevel) == "function", "a game's menu has Difficulty… when the game has levels")
+    plugin.store.games.play, plugin.store.games.levels = saved_play, saved_levels
 end
 
 print(string.format("game board: %d passed, %d failed", pass, fail))

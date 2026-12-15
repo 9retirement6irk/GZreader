@@ -33,6 +33,7 @@ function Screen_.rules()
         _("After a guess every letter is marked. A BLACK square (green on a colour screen): the letter is in the word and in its place. A GREY square with a ring in its corner (gold): it's in the word, somewhere else. STRUCK THROUGH: it isn't in the word."),
         _("A letter that's in the word once is marked once: a second one of it in your guess is struck through."),
         _("The keyboard shows what's known of each letter. Guess the word within six tries to win."),
+        _("Six tries is Normal. Easy gives eight, Hard four: Difficulty… in the game's menu on the board."),
     }, "\n\n")
 end
 
@@ -45,12 +46,15 @@ end
 
 function Screen_.overText(k)
     if k.won then return #k.guesses == 1 and T(_("%1, first try! You win!"), k.answer) or T(_("%1, in %2 tries. You win!"), k.answer, #k.guesses) end
+    local n = G().tries(k)
+    if n ~= G().TRIES then return T(_("%1 tries. The word was %2."), n, k.answer) end
     return T(_("Six tries. The word was %1."), k.answer)
 end
 
 --- Where everything is on a screen of w × h: grid = { x, y, c } (six rows of five), keys = { [char] = { x, y, w, h } },
 --- buttons = { rules, new }, note.
-function Screen_.layout(w, h, px, keys)
+function Screen_.layout(w, h, px, keys, rows)
+    rows = rows or 6 -- (the guesses the game gives: more on Easy, fewer on Hard)
     local margin, gap = px(12), px(6)
     local banner_h, button_h, note_h = px(40), px(42), px(46)
     local hint_h = keys and px(18) or 0
@@ -79,9 +83,9 @@ function Screen_.layout(w, h, px, keys)
     end
     L.key_w, L.key_h = kw, kh
     local grid_room = ky - gap - note_h - banner_h - gap
-    local c = math.floor(math.min((w - margin * 2) / 5, grid_room / 6, px(96)))
-    L.grid = { x = math.floor((w - c * 5) / 2), y = banner_h + gap + math.floor((grid_room - c * 6) / 2), c = c }
-    L.note = { x = margin, y = L.grid.y + c * 6 + gap, w = w - margin * 2, h = ky - gap - (L.grid.y + c * 6 + gap) }
+    local c = math.floor(math.min((w - margin * 2) / 5, grid_room / rows, px(96)))
+    L.grid = { x = math.floor((w - c * 5) / 2), y = banner_h + gap + math.floor((grid_room - c * rows) / 2), c = c, rows = rows }
+    L.note = { x = margin, y = L.grid.y + c * rows + gap, w = w - margin * 2, h = ky - gap - (L.grid.y + c * rows + gap) }
     L.fits = c >= px(30) and kh >= px(22)
     return L
 end
@@ -164,8 +168,8 @@ local function pageClass()
             self.ges_events = { WgTap = { GestureRange:new{ ges = "tap", range = function() return self.dimen end } } }
         end
         self.widgets = {}
-        self.L = Screen_.layout(self.dimen.w, self.dimen.h, S, self.keys)
         local k = select(2, G().state(self.plugin))
+        self.L = Screen_.layout(self.dimen.w, self.dimen.h, S, self.keys, G().tries(k))
         self.note = k.over and Screen_.overText(k) or (#k.guesses == 0 and _("Type a five-letter word, then Enter.") or "")
     end
 
@@ -209,7 +213,7 @@ local function pageClass()
         local function letter(str, px, colour) return self:text(str, Font:getFace("smallinfofontbold", sizeFor(px)), nil, colour) end
         -- the six rows
         local g = L.grid
-        for row = 1, Gm.TRIES do
+        for row = 1, Gm.tries(k) do
             local guess = k.guesses[row]
             local marks = guess and Gm.marks(k.answer, guess) or nil
             local typing = (not guess) and row == #k.guesses + 1 and not k.over
@@ -295,7 +299,9 @@ local function pageClass()
     end
 
     function Page:newGame()
-        G().deal(self.plugin)
+        local k = select(2, G().deal(self.plugin))
+        -- (another level since: more rows, or fewer)
+        self.L = Screen_.layout(self.dimen.w, self.dimen.h, S, self.keys, G().tries(k))
         self.typed, self.note = "", _("A new word.")
         return self:redraw(true)
     end

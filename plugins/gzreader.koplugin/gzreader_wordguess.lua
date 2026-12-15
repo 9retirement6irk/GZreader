@@ -48,6 +48,14 @@ WASTE WATCH WATER WHEAT WHEEL WHERE WHITE WHOLE WOMAN WORLD WORRY WORTH WRITE WR
 ]]
 
 local list, set
+--- The guesses a game gives: its own (`k.tries`, from its level when it was dealt:
+--- gzreader_gamelevel.lua) or the usual six.
+function G.tries(k)
+    local n = type(k) == "table" and tonumber(k.tries)
+    if n and n >= 3 and n <= 10 and n % 1 == 0 then return n end
+    return G.TRIES
+end
+
 --- The hidden words, as a list and as a set.
 function G.words()
     if not list then
@@ -107,7 +115,7 @@ end
 ---------------------------------------------------------------- the game kept
 
 local function valid(k)
-    if type(k) ~= "table" or type(k.answer) ~= "string" or #k.answer ~= G.LENGTH or type(k.guesses) ~= "table" or #k.guesses > G.TRIES then return false end
+    if type(k) ~= "table" or type(k.answer) ~= "string" or #k.answer ~= G.LENGTH or type(k.guesses) ~= "table" or #k.guesses > G.tries(k) then return false end
     for _i, g in ipairs(k.guesses) do if type(g) ~= "string" or #g ~= G.LENGTH then return false end end
     return true
 end
@@ -134,6 +142,10 @@ function G.deal(plugin, now)
     local words = G.words()
     local R = Pz().rng("five letters:" .. tostring(now or os.time()) .. ":" .. m.played)
     m.game = { answer = words[R.pick(#words)], guesses = {} }
+    -- (how hard: the guesses you get)
+    local Level = require("gzreader_gamelevel")
+    local level = Level.of(plugin, "wordguess")
+    if level ~= Level.DEFAULT then m.game.level, m.game.tries = level, Level.spec("wordguess", level).tries end
     m.recorded = nil
     plugin:save()
     return m, m.game
@@ -156,7 +168,7 @@ function G.play(plugin, text, now)
     k.guesses[#k.guesses + 1] = guess
     local out = { guess = guess, marks = G.marks(k.answer, guess) }
     if guess == k.answer then k.over, k.won, out.won = true, true, true
-    elseif #k.guesses >= G.TRIES then k.over, k.won, out.lost = true, false, true end
+    elseif #k.guesses >= G.tries(k) then k.over, k.won, out.lost = true, false, true end
     if k.over and not m.recorded then
         m.recorded = true
         if k.won then

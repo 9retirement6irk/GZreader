@@ -492,6 +492,28 @@ end
 ---   Theme… (`h.pick`, the word games), New game with friends… and Open game (`h.room(room)`, on a device joined to a hub),
 ---   Hand this Kindle to a friend… / Play as <you> again, New game vs computer (`h.alone`), Cancel.
 --- `h.how`/`h.theme`: how the game stands and what it's on (for the title).
+--- Choose how hard a game is: Easy, Normal or Hard, each with what it means for this game.
+--- A game that's going keeps its level; the next new one takes this. Back to the game's menu after.
+function Screen_.askLevel(plugin, kind, h)
+    local Level = require("gzreader_gamelevel")
+    local now = Level.of(plugin, kind)
+    local dialog
+    local buttons = {}
+    for _i, level in ipairs(Level.LEVELS) do
+        buttons[#buttons + 1] = { { text = (level == now and "\u{2713} " or "") .. Level.name(level) .. "\n" .. Level.note(kind, level), callback = function()
+            UIManager:close(dialog)
+            Level.set(plugin, kind, level)
+            Screen_.gameMenu(plugin, kind, h)
+        end } }
+    end
+    buttons[#buttons + 1] = { { text = _("Cancel"), callback = function() UIManager:close(dialog); Screen_.gameMenu(plugin, kind, h) end } }
+    local title = T(_("%1: how hard?"), Screen_.gameName(kind))
+    if h.how == "started" then title = title .. "\n" .. _("The game you have going stays as it is. Your next new game is this hard.") end
+    dialog = require("ui/widget/buttondialog"):new{ title = title, title_align = "center", buttons = buttons }
+    UIManager:show(dialog)
+    return dialog
+end
+
 function Screen_.gameMenu(plugin, kind, h)
     local HG = require("gzreader_hubgames")
     local spec = Screen_.HUB_GAMES[kind]
@@ -515,6 +537,11 @@ function Screen_.gameMenu(plugin, kind, h)
             { group = "hub", label = _("Your online games"), badge = waiting > 0 and T(_("%1 waiting on you"), waiting) or nil })
     end
     if h.pick then buttons[#buttons + 1] = row(h.theme and T(_("Theme: %1…"), h.theme) or _("Theme…"), h.pick, { group = "extra" }) end
+    -- (how hard the next new game is: gzreader_gamelevel.lua)
+    local Level = require("gzreader_gamelevel")
+    if Level.has(kind) then
+        buttons[#buttons + 1] = row(T(_("Difficulty: %1…"), Level.name(Level.of(plugin, kind))), function() Screen_.askLevel(plugin, kind, h) end, { group = "extra" })
+    end
     -- (a one-player puzzle with friends: the same one for each, fastest wins: gzreader_challenge.lua)
     local Ch = require("gzreader_challenge")
     local hub_on = HG.available(plugin)
