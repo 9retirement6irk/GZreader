@@ -55,6 +55,9 @@ function Banner.fraction(raw, total)
     return nil
 end
 
+--- Pages that stay where they are under the banner: a book being read, the drawing screen.
+Banner.STAYS = { ReaderUI = true, gz_drawscreen = true }
+
 --- The windows to draw lower (pure): those of `stack` ({ widget, x, y } each, bottom first) under
 --- `banner` that aren't passing messages, aren't a book being read and aren't lowered already.
 function Banner.toShift(stack, banner)
@@ -65,9 +68,9 @@ function Banner.toShift(stack, banner)
     local out = {}
     for i = 1, (at or 1) - 1 do
         local w = stack[i].widget
-        -- (not the drawing screen either, `gz_no_panel`: it reads the pen and fingers itself, by where things are
+        -- (not the drawing screen either, by its name or `gz_no_panel`: it reads the pen and fingers itself, by where things are
         -- on the screen; drawn lower, its toolbar was missed and fingers landed on the page as a pinch)
-        if type(w) == "table" and not w.toast and w.name ~= "ReaderUI" and not w.gz_no_panel and not stack[i].gz_print_shift then out[#out + 1] = stack[i] end
+        if type(w) == "table" and not w.toast and not Banner.STAYS[w.name or ""] and not w.gz_no_panel and not stack[i].gz_print_shift then out[#out + 1] = stack[i] end
     end
     return out
 end

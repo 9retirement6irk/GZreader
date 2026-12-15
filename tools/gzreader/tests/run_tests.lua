@@ -31033,7 +31033,7 @@ print("Printing (gzreader_print.lua, gzreader_ipp.lua): a book's pages and notes
     local bnsrc = io.open(PLUGIN .. "/gzreader_printbanner.lua"):read("*a")
     -- (its two pure parts, cut from the source: the widget itself needs a screen)
     local Banner = load("local Banner = { KEPT = { tap = true, hold = true, double_tap = true, hold_release = true } }\n"
-        .. bnsrc:match("\n(function Banner%.owns.-\nend)\n") .. "\n" .. bnsrc:match("\n(function Banner%.fraction.-\nend)\n") .. "\n" .. bnsrc:match("\n(function Banner%.toShift.-\nend)\n")
+        .. bnsrc:match("\n(function Banner%.owns.-\nend)\n") .. "\n" .. bnsrc:match("\n(function Banner%.fraction.-\nend)\n") .. "\n" .. "Banner.STAYS = { ReaderUI = true, gz_drawscreen = true }\n" .. bnsrc:match("\n(function Banner%.toShift.-\nend)\n")
         .. "\n" .. bnsrc:match("\n(function Banner%.unshift.-\nend)\n") .. "\nreturn Banner")()
     check(Banner.owns({ ges = "tap", pos = { x = 10, y = 20 } }, 60) and not Banner.owns({ ges = "tap", pos = { x = 10, y = 200 } }, 60)
         and not Banner.owns({ ges = "swipe", pos = { x = 10, y = 20 } }, 60), "print banner: only taps on the banner are its own (a swipe from the top still opens the quick panel)")
@@ -31047,7 +31047,8 @@ print("Printing (gzreader_print.lua, gzreader_ipp.lua): a book's pages and notes
     check(#lower == 2 and lower[1] == wins[1] and lower[2] == wins[3], "print banner: the pages under it are drawn lower (not a passing message, not what's opened over it)")
     lower[1].gz_print_shift, lower[1].y = 60, 60
     check(#Banner.toShift(wins, the_banner) == 1 and #Banner.toShift({ { widget = { name = "ReaderUI" }, x = 0, y = 0 }, { widget = the_banner } }, the_banner) == 0
-        and #Banner.toShift({ { widget = { name = "drawing", gz_no_panel = true }, x = 0, y = 0 }, { widget = the_banner } }, the_banner) == 0
+        and #Banner.toShift({ { widget = { name = "drawing", gz_no_panel = true }, x = 0, y = 0 }, { widget = { name = "gz_drawscreen" }, x = 0, y = 0 }, { widget = the_banner } }, the_banner) == 0
+        and bnsrc:find('Banner.STAYS = { ReaderUI = true, gz_drawscreen = true }', 1, true) ~= nil and io.open(PLUGIN .. "/gzreader_drawscreen.lua"):read("*a"):find('name = "gz_drawscreen"', 1, true) ~= nil
         and #Banner.toShift(wins, {}) == 0, "… once each; a book being read and the drawing screen stay where they are; nothing without the banner")
     check(Banner.unshift(wins) == 1 and wins[1].y == 0 and wins[1].gz_print_shift == nil and Banner.unshift(wins) == 0, "… and back where they were when the banner goes")
     check(bnsrc:find("function Banner:onShow()", 1, true) ~= nil and bnsrc:find("if Banner.unshift(UIManager._window_stack) > 0 then", 1, true) ~= nil,
