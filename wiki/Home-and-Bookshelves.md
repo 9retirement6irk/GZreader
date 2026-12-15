@@ -63,12 +63,12 @@ Under a greeting and the day, each card says one thing and opens what it is:
 | **This week** | the week's reading time, with a bar for each day so far | the reading stats |
 | **Goal** | the year's goal: books finished out of the goal | the reading stats |
 | **House** | the house's temperature, and Heating, Cooling, or what's unlocked or open | the House page |
-| **Also reading** | the books you read lately, each with how far through | that book; elsewhere on the card, Downloads |
+| **Also reading** | the books you read lately, each with its cover and how far through | that book; elsewhere on the card, Downloads |
 | **Music** | what's playing and who by, or Nothing playing | the music player; **⏮ ⏯ ⏭** on the card work from Home |
 | **Calendar** | the day, and the next things coming up (up to three) | the calendar |
 | **Daily paper** (the grey card) | the paper's headline and how many stories | the paper |
 | **Notes** | your latest notes, a line each, and how many there are | that note; the **T** key starts a new note to type, the **pencil** key a new drawing (where the Kindle can draw); elsewhere, Notes |
-| **Discover** | books from your BookOrbit library side by side, another first each day | that book's page |
+| **Discover** | books from your BookOrbit library side by side, another first each day | that book's page; the card's title (**All ›**): the Discover page, every one of them as a list |
 | **Recipes** | how many recipes are in your box | Recipes |
 | **Podcasts** | the episode playing or to go on with, and how much is left | the Podcasts tab; **⏯** on the card plays it from Home (with back 15 s and on 30 s while it plays) |
 | **Games** | how many games are in play | the game board |
@@ -76,6 +76,8 @@ Under a greeting and the day, each card says one thing and opens what it is:
 | **Quick keys** | the quick panel's switches as round keys: Wi‑Fi, Bluetooth, night mode, auto light, rotate, sleep (the first four your Kindle has); black when on | that switch; elsewhere on the card, the quick panel |
 
 The book has up to four small tiles beside it; the wide cards go two to a row; any more small tiles sit in a row at the foot. A card for something you haven't set up isn't there, and the rest take its room. The streak and the week need a book server (BookOrbit or Grimmory); the goal and Discover are BookOrbit's. The house is asked again every two minutes while the board is shown and Wi‑Fi is already on; nothing else is fetched for the board.
+
+The book you're reading shows its cover on its card, and so do the books under Also reading. A cover comes from the book itself; for a book just added it can take a few seconds to appear the first time.
 
 Every card has a small picture by its name. On a colour Kindle each card has its own colour: its picture, the streak's dots in orange, the week's bars and Also reading's tracks in blue, the goal's track in green, the calendar's leaf in red, the year's squares in greens, and a quick key that's on in blue; grey Kindles draw the same in black and greys. The book's card has a round play key and a track for how far you are; the Calendar shows the day as a leaf of a tear-off calendar; Discover shows the books' covers once the Library has fetched them (their names on plain books until then).
 

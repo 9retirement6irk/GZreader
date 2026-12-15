@@ -7,6 +7,12 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "Widget board: covers on Continue reading and Also reading; Discover's title opens a Discover page", text = "On Home as a widget board, the book you are reading now shows its cover on its card even when Home has no picture of it ready (it showed none on the Scribe Colorsoft), and each book under Also reading has its small cover beside its name. A book just added can take a few seconds to get its cover the first time. Tapping Discover's title (All ›) opens a Discover page: every book of today's selection as a list, a tap on one for its page; tapping a cover on the card still opens that book." },
+        },
+    },
+    {
         version = "2026.12.14",
         changes = {
             { short = "The Library: Downloads and the Catalog as one tab, with an A–Z strip (View → Unified, or the widget board)", text = "The Library puts what's on the Kindle and what's on your server in one tab. Choose it with View → Unified in the quick panel, or with Home as a widget board. It's a list or covers that scroll by rows, with drop-downs for the order, what's shown (all books, on this Kindle, by format: EPUB, narrated EPUB, audiobooks) and Browse (authors, series, libraries, magazines… shown in the Library itself). An A–Z strip runs down the side in Title and Series order, a scroll bar in any other. A hold on a book that's on the Kindle opens its menu; a narrated book shows once." },
