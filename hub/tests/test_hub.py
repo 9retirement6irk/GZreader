@@ -2447,6 +2447,21 @@ class SingleSignOn(unittest.TestCase):
         for secret in ("code-1", "access-1", "hub-secret", asked["state"]):
             self.assertNotIn(secret, text)
 
+    def test_a_name_changed_on_the_hub_stays_after_single_sign_on(self):
+        self.start()
+        self.through_provider(self.web)
+        me = self.hub.db.user_by_sub("sub-will")["id"]
+        self.hub.db.update_user(me, display_name="Wilbur")
+        # the provider's email still follows; its name doesn't replace the hub's
+        self.provider.people["will"]["email"] = "w@example.com"
+        self.through_provider(Client(self.port))
+        user = self.hub.db.user(me)
+        self.assertEqual((user["display_name"], user["email"]), ("Wilbur", "w@example.com"))
+        # a person with no name on the hub yet gets the provider's
+        self.hub.db.update_user(me, display_name="")
+        self.through_provider(Client(self.port))
+        self.assertEqual(self.hub.db.user(me)["display_name"], "Will")
+
     def test_refusals(self):
         self.start()
         # cancelled at the provider
