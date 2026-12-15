@@ -10,6 +10,10 @@ return {
         version = "next",
         changes = {
             { short = "Steps only needed when updating from very old versions are gone (before 1.32)", text = "Three steps GZreader ran only for Kindles coming from very old versions are removed: moving audiobooks out of the visible Audiobooks folder (before 1.3.6), picking up a sign-in token left beside the settings (before 1.32), and keeping the Kindle's own address for single sign-on when nothing was chosen (before 1.11; choose it in Settings → Accounts and services → Books → Single sign-on redirect if you want it). A Kindle on any 2026 version is not affected." },
+            { short = "Podcasts: your shows as tiles with their pictures", text = "The Podcasts page shows your shows as a grid of tiles with each show's artwork (its name in a frame until the picture has arrived), under the lines for Refresh, Continue listening, Queue, Latest episodes and On this Kindle. Pictures are fetched in the background and kept small." },
+            { short = "Podcasts: the Kindle no longer freezes on an episode with a very large picture", text = "An episode's artwork was drawn as its feed sent it: one that was a 20 MB photograph took over 20 seconds to draw, each time the player was drawn, and the Kindle seemed frozen. Pictures are now made small in the background before they're ever drawn (ones already on the Kindle too)." },
+            { short = "The quick panel's tile says Podcast while a podcast plays, and opens the podcast player", text = "While an episode played, the quick panel's now-playing tile said Music and opened the music player. It says Podcast and opens the podcast player's Listening page; so does Now playing anywhere else." },
+            { short = "Narrated books can be listened to as audiobooks again after their narration was moved beside the book", text = "Listen as audiobook said “its audio couldn't be copied out of the book” for a narrated book whose narration had been moved beside it, once Read with narration had converted part of its audio for the Kindle. The converted audio is used." },
         },
     },
     {

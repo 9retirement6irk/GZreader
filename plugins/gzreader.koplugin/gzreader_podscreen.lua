@@ -35,7 +35,6 @@ local VerticalSpan = require("ui/widget/verticalspan")
 local WidgetContainer = require("ui/widget/container/widgetcontainer")
 local Log = require("gzreader_log")
 local Touch = require("gzreader_touch")
-local lfs = require("libs/libkoreader-lfs")
 local _ = require("gettext")
 local T = require("ffi/util").template
 
@@ -129,6 +128,57 @@ function Screen.line(item)
         if title and title ~= "" then return title, show, item.mandatory end
     end
     return name, nil, item.mandatory
+end
+
+--- How many show tiles go across a page `inner` wide (pure; `unit` = S(1)).
+function Screen.tileCols(inner, unit)
+    return math.max(3, math.min(5, math.floor(inner / (130 * math.max(1, unit)))))
+end
+
+--- The bands a list is drawn as (pure): each row on its own, each run of shows as rows of tiles
+--- `cols` across. → { { kind = "row", first = i, last = i } | { kind = "tiles", first = a, last = b } … }.
+function Screen.bands(rows, cols)
+    local out = {}
+    local i, n = 1, #rows
+    while i <= n do
+        if rows[i].gz_show ~= nil then
+            local j = i
+            while j < n and j - i + 1 < cols and rows[j + 1].gz_show ~= nil do j = j + 1 end
+            out[#out + 1] = { kind = "tiles", first = i, last = j }
+            i = j + 1
+        else
+            out[#out + 1] = { kind = "row", first = i, last = i }
+            i = i + 1
+        end
+    end
+    return out
+end
+
+--- The bands put on pages `avail` high (pure): a row is `rh` high, a row of tiles `th`; a page
+--- always has one band at least. → { { first = band, last = band, from = row, to = row } … }.
+function Screen.bandPages(bands, avail, rh, th)
+    local pages = {}
+    local cur, used
+    for b, band in ipairs(bands) do
+        local h = band.kind == "tiles" and th or rh
+        if not cur or used + h > avail then
+            cur = { first = b, last = b, from = band.first, to = band.last }
+            pages[#pages + 1] = cur
+            used = h
+        else
+            cur.last, cur.to = b, band.last
+            used = used + h
+        end
+    end
+    return pages
+end
+
+--- The page row `sel` is on (pure): its number (1 with none).
+function Screen.bandPageOf(pages, sel)
+    for i, pg in ipairs(pages) do
+        if sel >= pg.from and sel <= pg.to then return i end
+    end
+    return 1
 end
 
 --- The page a list view belongs to (pure): the episodes kept here are their own page.
@@ -322,16 +372,80 @@ function Screen:listBody(inner, avail, v)
     local hint = Touch.keys() and text(_("▲ ▼ choose  ·  Press opens  ·  ◀ ▶ pages  ·  Back: up a list"), 13, false, inner, GREY) or nil
     local foot = (spot and (spot:getSize().h + S(8)) or 0) + (hint and (hint:getSize().h + S(6)) or 0)
     local rh = S(SZ.row)
-    local per = math.max(2, math.floor((avail - body:getSize().h - foot - S(SZ.key) - S(18)) / rh))
+    local room = avail - body:getSize().h - foot - S(SZ.key) - S(18)
+    local per = math.max(2, math.floor(room / rh))
     body:resetLayout()
     nav.perpage = per
     local n = #rows
     nav.sel = math.max(1, math.min(nav.sel or 1, math.max(1, n)))
     local first, page, pages = CD().pageOf(nav.sel, per, n)
+    local last = math.min(n, first + per - 1)
+    -- the shows as tiles with their pictures (the first page: its lines, then the shows)
+    local cols = Screen.tileCols(inner, S(1))
+    local tgap = S(12)
+    local tside = math.floor((inner - (cols - 1) * tgap) / cols)
+    local th = tside + S(46)
+    local bands, band_pages
+    nav.gz_pages = nil
+    if pod.view.kind == "root" and room >= th then
+        local shows = {}
+        for _i, it in ipairs(rows) do
+            if it.gz_show ~= nil then shows[#shows + 1] = { id = it.gz_show, art = it.gz_art } end
+        end
+        if #shows > 0 then
+            bands = Screen.bands(rows, cols)
+            band_pages = Screen.bandPages(bands, room, rh, th)
+            nav.gz_pages = band_pages
+            page, pages = Screen.bandPageOf(band_pages, nav.sel), #band_pages
+            self.art_files = Pod().showArt(self.plugin, shows)
+        end
+    end
     nav.page = page
     local rule = math.max(1, S(1))
     local list = VerticalGroup:new{ align = "left" }
-    for i = first, math.min(n, first + per - 1) do
+    local function tile(i)
+        local it = rows[i]
+        local sel = five_way and nav.sel == i
+        local b = sel and S(4) or math.max(1, S(1))
+        local pic_side = tside - 2 * b
+        local bbp = self:artAt(it.gz_show, pic_side)
+        local pic = bbp and require("ui/widget/imagewidget"):new{ image = bbp, image_disposable = false, width = pic_side, height = pic_side }
+            or CenterContainer:new{ dimen = Geom:new{ w = pic_side, h = pic_side },
+                require("ui/widget/textboxwidget"):new{ text = tostring(it.text or ""), face = serif(16), width = pic_side - S(16),
+                    alignment = "center", height = math.min(pic_side - S(16), S(88)), height_overflow_show_ellipsis = true,
+                    fgcolor = WHITE, bgcolor = Blitbuffer.gray(0.2) } }
+        local t = CD().Tap:new{ w = tside, h = th, callback = function() self:choose(i) end }
+        t[1] = VerticalGroup:new{ align = "left",
+            FrameContainer:new{ width = tside, height = tside, padding = 0, bordersize = b, color = BLACK, radius = S(8),
+                background = bbp and WHITE or Blitbuffer.gray(0.2),
+                CenterContainer:new{ dimen = Geom:new{ w = pic_side, h = pic_side }, pic } },
+            VerticalSpan:new{ width = S(4) },
+            text(tostring(it.text or ""), 14, true, tside, it.dim and GREY or nil),
+            text(tostring(it.mandatory or ""), 12, false, tside, GREY),
+        }
+        return t
+    end
+    local function tiles(band)
+        local g = HorizontalGroup:new{ align = "top" }
+        for i = band.first, band.last do
+            if i > band.first then g[#g + 1] = HorizontalSpan:new{ width = tgap } end
+            g[#g + 1] = tile(i)
+        end
+        return LeftContainer:new{ dimen = Geom:new{ w = inner, h = th }, g }
+    end
+    local order = {}
+    if band_pages then
+        local pg = band_pages[page]
+        for bi = pg.first, pg.last do
+            if bands[bi].kind == "tiles" then order[#order + 1] = bands[bi] else order[#order + 1] = bands[bi].first end
+        end
+    else
+        for i = first, last do order[#order + 1] = i end
+    end
+    for _o, i in ipairs(order) do
+      if type(i) == "table" then
+        list[#list + 1] = tiles(i)
+      else
         local it = rows[i]
         local name, under, right = Screen.line(it)
         local off = it.select_enabled == false
@@ -357,6 +471,7 @@ function Screen:listBody(inner, avail, v)
             require("ui/widget/linewidget"):new{ dimen = Geom:new{ w = inner, h = rule }, background = Blitbuffer.gray(0.4) },
         }
         list[#list + 1] = line
+      end
     end
     add(list)
     gap(10)
@@ -377,6 +492,33 @@ function Screen:listBody(inner, avail, v)
     if hint then add(hint); gap(6) end
     if spot then add(spot); gap(8) end
     return body
+end
+
+--- A show's picture `side` square (kept while the player is open), or nil while it isn't here.
+function Screen:artAt(id, side)
+    local file = self.art_files and self.art_files[id]
+    if not file then return nil end
+    self.art = self.art or {}
+    local key = tostring(id) .. "|" .. side
+    local got = self.art[key]
+    if got ~= nil then return got or nil end
+    local bb = false
+    local ok, img = pcall(function()
+        local RenderImage = require("ui/renderimage")
+        local img = RenderImage:renderImageFile(file, false)
+        if not img then return nil end
+        -- (to fit the tile, whatever its shape)
+        local k = side / math.max(img:getWidth(), img:getHeight())
+        return RenderImage:scaleBlitBuffer(img, math.max(1, math.floor(img:getWidth() * k)), math.max(1, math.floor(img:getHeight() * k)), true)
+    end)
+    if ok and img then bb = img end
+    self.art[key] = bb
+    return bb or nil
+end
+
+function Screen:freeArt()
+    for _k, bb in pairs(self.art or {}) do if bb and bb.free then bb:free() end end
+    self.art = nil
 end
 
 --- A line chosen: what the Podcasts tab did with it; "Now playing" is this player's own Listening page.
@@ -402,6 +544,14 @@ end
 
 function Screen:turn(d)
     local n = math.max(1, #Screen.rows(self.nav.item_table))
+    local pgs = self.nav.gz_pages
+    if pgs then -- (the page of tiles: its pages aren't all as long)
+        local at = Screen.bandPageOf(pgs, self.nav.sel or 1)
+        local to = pgs[math.max(1, math.min(#pgs, at + d))]
+        self.nav.sel = to.from
+        self:refresh()
+        return true
+    end
     local first = CD().pageOf(self.nav.sel or 1, self.nav.perpage or 6, n)
     self.nav.sel = math.max(1, math.min(n, first + d * (self.nav.perpage or 6)))
     self:refresh()
@@ -416,8 +566,9 @@ function Screen:set(inner, h, v)
     local side = math.min(h - S(28), math.floor(inner * 0.5))
     local cover
     if ep and side > S(40) then
-        local file = Pod().dirFor(self.plugin, ep.id) .. "/cover.jpg"
-        if lfs.attributes(file, "mode") == "file" then
+        -- (only once it's small: gzreader_podart.lua; until then the frame with the show's name)
+        local file = Pod().cover(self.plugin, ep)
+        if file then
             local ok, w = pcall(function()
                 return require("ui/widget/imagewidget"):new{ file = file, width = side, height = side, scale_factor = 0 }
             end)
@@ -664,6 +815,7 @@ end
 
 function Screen:onCloseWidget()
     self.closed = true
+    self:freeArt()
     local pod = self.pod
     if pod then
         pod.closed = true

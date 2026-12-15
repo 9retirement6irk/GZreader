@@ -3508,11 +3508,22 @@ print("Podcasts (PinePods): the sign-in, the lists, an episode's audio, your pla
     end
     local three = { id = 16, title = "To fetch", show = "zebra talk", length = 900, url = "https://cdn.example.com/16.m4a", art = "https://img.example.com/16.jpg" }
     answer = body("jpeg bytes")
+    -- (its picture is made small before it's kept: gzreader_podart.lua; here the making small is a copy)
+    local ArtT = require("gzreader_podart")
+    local keep_shrink = ArtT.shrink
+    ArtT.shrink = function(src, out)
+        local fi = io.open(src, "rb"); local data = fi:read("*a"); fi:close()
+        local fo = io.open(out, "wb"); fo:write(data); fo:close()
+        io.open(out .. ".ok", "w"):close()
+        return true
+    end
     pl = Pod.play(P, three)
+    ArtT.shrink = keep_shrink
     local wait_p = Pod.current()
     check(dl and dl.col.kind == "podcast" and dl.col.key == "16" and dl.col.tracks[1].duration == 900000 and dl.opts.dir == Pod.dirFor(P, 16)
         and type(dl.opts.fetch) == "function" and dl.opts.ext() == "m4a" and wait_p and wait_p.waiting == true and Pod.coming(P, 16)
-        and lfs.attributes(Pod.dirFor(P, 16) .. "/episode.json", "mode") == "file" and lfs.attributes(Pod.dirFor(P, 16) .. "/cover.jpg", "size") == 10,
+        and lfs.attributes(Pod.dirFor(P, 16) .. "/episode.json", "mode") == "file" and lfs.attributes(Pod.dirFor(P, 16) .. "/cover.jpg", "size") == 10
+        and io.open(Pod.dirFor(P, 16) .. "/cover.jpg.ok", "rb") ~= nil and io.open(Pod.dirFor(P, 16) .. "/cover.jpg.part", "rb") == nil,
         "an episode that isn't on the Kindle: downloaded into its own folder with its picture, the player waiting for it")
     if wait_p then wait_p:stop() end
     Mus.downloads[Pod.dirFor(P, 16)] = nil
@@ -3556,6 +3567,45 @@ print("Podcasts (PinePods): the sign-in, the lists, an episode's audio, your pla
         and eps[32].mandatory == "30 of 40", "a show: its episodes, and More episodes while there are more")
     eps[32].callback()
     check(#tab:items() == 41 and tab:items()[41].text == "Episode 40", "More episodes: the rest, and no more to ask for")
+    do -- the shows as tiles with their pictures; pictures only ever drawn small (gzreader_podart.lua)
+        local function row() return {} end
+        local function show(id) return { gz_show = id } end
+        local mixed = { row(), row(), show(1), show(2), show(3), show(4), show(5), row() }
+        local bands = PodScreen.bands(mixed, 3)
+        local function shape(bs) local o = {} for _i, b in ipairs(bs) do o[#o + 1] = b.kind:sub(1, 1) .. b.first .. "-" .. b.last end return table.concat(o, " ") end
+        check(shape(bands) == "r1-1 r2-2 t3-5 t6-7 r8-8", "the first page's bands: each line, the shows in rows of tiles (" .. shape(bands) .. ")")
+        local pgs = PodScreen.bandPages(bands, 300, 50, 150)
+        check(#pgs == 2 and pgs[1].from == 1 and pgs[1].to == 5 and pgs[2].from == 6 and pgs[2].to == 8, "bands fill a page by height; the rest goes on the next")
+        check(PodScreen.bandPageOf(pgs, 4) == 1 and PodScreen.bandPageOf(pgs, 6) == 2 and PodScreen.bandPageOf(pgs, 99) == 1, "the page a row or tile is on")
+        check(#PodScreen.bandPages(bands, 10, 50, 150) == #bands, "a page too short for anything still has one band")
+        check(PodScreen.tileCols(500, 1) == 3 and PodScreen.tileCols(600, 1) == 4 and PodScreen.tileCols(1780, 1.875) == 5 and PodScreen.tileCols(200, 1) == 3,
+            "three to five tiles across, by the page's width")
+        local Art = require("gzreader_podart")
+        local w, h = Art.fit(3000, 2000, 360)
+        check(w == 360 and h == 240 and select(1, Art.fit(200, 100, 360)) == 200 and Art.fit(0, 10, 360) == nil, "a picture is made to fit, never made larger")
+        local ad = WORK .. "/podart"
+        os.execute("mkdir -p '" .. ad .. "'")
+        local function put(name, n) local fh = io.open(ad .. "/" .. name, "wb"); fh:write(string.rep("x", n)); fh:close() end
+        put("small.jpg", 2000); put("big.jpg", 400000); put("marked.jpg", 400000); put("marked.jpg.ok", 1); put("failed.jpg.no", 1)
+        check(Art.ready(ad .. "/small.jpg") and not Art.ready(ad .. "/big.jpg") and Art.ready(ad .. "/marked.jpg") and not Art.ready(ad .. "/none.jpg"),
+            "a picture is drawn only when it's small or was made small")
+        check(Art.todo(ad .. "/small.jpg") == "ready" and Art.todo(ad .. "/big.jpg", "https://example.com/a.png") == "shrink"
+            and Art.todo(ad .. "/none.jpg", "https://example.com/a.png") == "fetch" and Art.todo(ad .. "/none.jpg", "") == nil
+            and Art.todo(ad .. "/failed.jpg", "https://example.com/a.png") == nil, "what's done for a picture: nothing, made small, fetched; not tried again the same day")
+        -- (one as its feed sent it is never handed to the player: it's made small in the background first)
+        local Async = require("gzreader_async")
+        local keep_run, ran = Async.run, {}
+        Async.run = function(_api, _fn, _done, name) ran[#ran + 1] = name end
+        check(Art.file(ad .. "/big.jpg", nil) == nil and ran[1] == "podcast pictures" and Art.file(ad .. "/big.jpg", nil) == nil and #ran == 1,
+            "a big picture isn't drawn: it's made small in the background, once")
+        check(Art.file(ad .. "/small.jpg") == ad .. "/small.jpg" and #ran == 1, "a small one is drawn at once")
+        Async.run = keep_run
+        Art.trying = {}
+        local psrc, csrc, dsrc2 = io.open(PLUGIN .. "/gzreader_podscreen.lua"):read("*a"), io.open(PLUGIN .. "/gzreader_cdscreen.lua"):read("*a"), podsrc
+        check(psrc:find("local file = Pod().cover(self.plugin, ep)", 1, true) and not psrc:find('"/cover.jpg"', 1, true)
+            and csrc:find('require("gzreader_podart").ready(path)', 1, true) and not dsrc2:find('cover.part', 1, true),
+            "the players draw an episode's picture only through the small copy")
+    end
     local BD = package.loaded["ui/widget/buttondialog"]
     local bd_new = BD and BD.new
     local box
@@ -6406,6 +6456,23 @@ do
     end
     local Panel = require("gzreader_panel")
     for _i, m in ipairs(widget_mods) do package.loaded[m] = kept[m] end
+    do
+        -- the quick panel's tile and Now playing, with a podcast in the player
+        local Music, Pod = require("gzreader_music"), require("gzreader_podcasts")
+        local keep_cur, keep_player, keep_show = Music.current, require("gzreader_touch").player, Pod.show
+        require("gzreader_touch").player = function() return true end
+        local opened = {}
+        Pod.show = function(_p, o) opened[#opened + 1] = o and o.mode or "list"; return {} end
+        Music.current = { playing = true, c = { kind = "podcast", podcast = { id = 5, title = "An episode" } } }
+        local tile = Panel.musicTile(plugin)
+        check(tile and tile.label == "Podcast ▶" and tile.on == true, "the quick panel's tile says Podcast while a podcast plays (" .. tostring(tile and tile.label) .. ")")
+        tile.run()
+        require("gzreader_musictab").nowPlaying(plugin)
+        check(#opened == 2 and opened[1] == "now" and opened[2] == "now", "the tile and Now playing open the podcast player's Listening page, not the music player")
+        Music.current = { playing = false, c = { kind = "album" } }
+        check(Panel.musicTile(plugin).label == "Music", "music is still Music")
+        Music.current, require("gzreader_touch").player, Pod.show = keep_cur, keep_player, keep_show
+    end
     local panel_shown, panel_show = 0, Panel.show
     Panel.show = function() panel_shown = panel_shown + 1; return true end
     hui.menu:onShowMenu() -- what ZenOS's Home page calls for the Menu key
@@ -7728,6 +7795,20 @@ do
     local saved = plugin.store.audiobooks
     plugin.store.audiobooks = { ["77"] = { title = "A Walk in the Woods", author = "Bill Bryson", pos_ms = 60000 } }
     check(AB.load(plugin, "77") ~= nil, "an audiobook in the hidden .audiobooks folder loads")
+    do -- a track the narration converted (its file gone, its chunks beside where it was) is there all the same
+        local nd = lib .. "/.audiobooks/narr-conv"
+        os.execute("mkdir -p '" .. nd .. "/track-001.mp4.chunks'")
+        local nf = io.open(nd .. "/track-001.mp4.chunks/index.json", "wb"); nf:write('{"starts":[0]}'); nf:close()
+        nf = io.open(nd .. "/track-002.mp4", "wb"); nf:write("x"); nf:close()
+        nf = io.open(nd .. "/audiobook.json", "wb")
+        nf:write('{"id":"narr-conv","title":"Narrated","beside":true,"files":["track-001.mp4","track-002.mp4"],'
+            .. '"tracks":[{"file":"track-001.mp4","start":0,"durationMs":1000},{"file":"track-002.mp4","start":1000,"durationMs":1000}]}')
+        nf:close()
+        check(AB.load(plugin, "narr-conv") ~= nil, "an audiobook loads when a track is its converted chunks (a narrated book whose audio is beside it can be listened to)")
+        os.remove(nd .. "/track-002.mp4")
+        check(AB.load(plugin, "narr-conv") == nil, "…and not when a track is really missing")
+        os.execute("rm -r '" .. nd .. "'")
+    end
     check(Folder.syncStubs(plugin) == 1, "a stand-in book is written for the downloaded audiobook")
     local stub = Folder.stubPath(plugin, "77")
     check(stub == lib .. "/Audiobooks/A Walk in the Woods.epub" and lfs.attributes(stub, "mode") == "file",
