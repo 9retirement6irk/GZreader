@@ -8,7 +8,7 @@ Your books stand on shelves, spines out, on Home and in the Downloads tab. Tap a
 
 - **Audiobooks** stand on the shelf as a cassette walkman, and **music** as a CD player. Choose one and its player opens: the audiobook player on its Shelf of your audiobooks, the music player on what's playing or its Collection.
 - **Magazines** lie on their side among the books, a little taller.
-- **Sort** and **View** are in the quick panel. View offers **Bookshelf**, **Unified**, **List with details**, **Simple list** and **Tiles**. Unified puts Downloads and the Catalog together as one **Library** tab (described under the widget board below), with Home as it is; choose one of the others and they are two tabs again. On the Notes tab they open the notes' own **Sort notes by** and **Layout**.
+- **Sort** and **View** are in the quick panel. View offers **Bookshelf**, **Unified**, **List with details**, **Simple list** and **Tiles**. Unified puts Downloads and the Catalog together as one **Library** tab (described under the widget board below), with Home as it is; choose one of the others there and they are two tabs again. Unified is offered on the Library, Downloads and Catalog tabs, not on Home: View on Home changes only Home. While Home is the widget board the Library is always one tab, and its View shows Unified ticked. On the Notes tab they open the notes' own **Sort notes by** and **Layout**.
 
 ### Bookshelf theme
 
