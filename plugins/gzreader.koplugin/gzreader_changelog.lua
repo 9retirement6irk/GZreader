@@ -7,6 +7,12 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "Voice notes: the microphone is looked for properly (an input that carries nothing is passed over)", text = "On the Scribe Colorsoft, voice notes recorded nothing: GZreader had taken a sound input that gives data but carries no microphone, after two searches ran into each other. It now takes the first input that gives real sound, passes over inputs that give only zeros, runs one search at a time, and looks again by itself after this update. If a recording still comes out as nothing at all it says so, drops that input and tries another at the next recording. Debug reports list the microphone's switches so a Kindle that needs one turned on can be worked out." },
+        },
+    },
+    {
         version = "2026.12.14",
         changes = {
             { short = "The Library: Downloads and the Catalog as one tab, with an A–Z strip (View → Unified, or the widget board)", text = "The Library puts what's on the Kindle and what's on your server in one tab. Choose it with View → Unified in the quick panel, or with Home as a widget board. It's a list or covers that scroll by rows, with drop-downs for the order, what's shown (all books, on this Kindle, by format: EPUB, narrated EPUB, audiobooks) and Browse (authors, series, libraries, magazines… shown in the Library itself). An A–Z strip runs down the side in Title and Series order, a scroll bar in any other. A hold on a book that's on the Kindle opens its menu; a narrated book shows once." },

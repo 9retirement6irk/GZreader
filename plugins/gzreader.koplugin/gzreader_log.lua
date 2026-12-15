@@ -309,7 +309,13 @@ Log.PROBE_COMMANDS = {
     "cat /proc/asound/pcm 2>&1; ls /proc/asound 2>&1",
     "for b in arecord amixer tinycap tinymix gst-launch-1.0 gst-inspect-1.0 parec pactl; do p=$(which $b 2>/dev/null); echo \"$b: ${p:-missing}\"; done",
     "arecord -l 2>&1 | head -20; arecord -L 2>&1 | head -30",
-    "amixer 2>&1 | awk 'tolower($0) ~ /simple mixer|capture|mic|adc|pga/' | head -60",
+    -- (the switches that could carry a microphone to a capture line, by name, and how Amazon's own
+    -- dictation sets the microphone up: read only, nothing is changed)
+    "amixer controls 2>&1 | awk 'tolower($0) ~ /mic|dmic|pdm|adda|adc|pga|capture|ul[0-9]|ul_|etdm_in|i2sin[0-9]_ch|vul|awb/' | head -200",
+    "for d in /proc/asound/card0/pcm*c; do echo \"$d: $(grep -E '^(id|name):' $d/info 2>/dev/null | tr '\\n' ' ') $(head -1 $d/sub0/status 2>/dev/null)\"; done 2>&1 | head -30",
+    "head -c 6000 /usr/bin/asr.sh 2>&1",
+    "ls /etc/upstart 2>/dev/null | awk 'tolower($0) ~ /asr|voice|audio|mic/'; for f in /etc/upstart/asr.conf /etc/upstart/asr_setup.conf /etc/upstart/voicetranscriptiond.conf /etc/upstart/xasr.conf; do echo \"== $f\"; head -c 3000 $f 2>&1; done",
+    "ls /etc/asound.conf /usr/share/alsa/ucm* /etc/audio* /usr/share/audio* 2>&1 | head -30; head -c 3000 /etc/asound.conf 2>&1",
     "gst-inspect-1.0 2>&1 | awk 'tolower($0) ~ /src|source/' | head -60",
     "ls /usr/lib/gstreamer-1.0 2>&1 | head -80",
     "lipc-probe -a 2>&1 | awk 'tolower($0) ~ /asr|dictat|voice|mic|speech|audio|record|alexa/' | head -40",
