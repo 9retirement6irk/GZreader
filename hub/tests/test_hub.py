@@ -1828,8 +1828,8 @@ class GameServer(HubCase):
         self.assertEqual((mine["my_keep"], theirs["my_keep"], mine["kept"], theirs["keepers"]), ({"34": 2, "35": 2, "9": 5}, {"50": 1}, None, sorted([will, maya])))
         listed = self.call("will", events + "?after=0")[1]
         self.assertEqual(listed["kept"], None)
-        self.assertNotIn("34", json.dumps(listed["events"]))
-        self.assertNotIn("34", json.dumps(self.call("will", "/api/v1/games")[1]["games"][0]["keepers"]))
+        self.assertEqual([e["body"] for e in listed["events"]], [{}, {}])   # (nothing of what's kept; not a search of the text: a time can hold any digits)
+        self.assertFalse(any("keep" in e or "mine" in e for e in listed["events"]))
         self.assertEqual(self.call("will", "/api/v1/games")[1]["games"][0]["kept"], None)
         # a probe: only on a move, of another player's keep; the hub writes what it found, for everyone
         self.assertEqual(self.call("will", events, {"kind": "chat", "body": {"text": "?"}, "probe": {"of": maya, "key": "34"}})[0], 400)
