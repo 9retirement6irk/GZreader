@@ -7,6 +7,12 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "Calendar: add new events to your CalDAV calendars (+ New, or M → New event)", text = "The Calendar tab can add events to the calendars of your CalDAV account (Nextcloud, iCloud, Fastmail, Radicale…): tap + New (or press M → New event), choose the calendar, and type what, the date (12/20, Dec 20, Friday, tomorrow; the day you're looking at is filled in), the time (2pm, 9:30-10:15, 7pm to 9pm; empty for all day) and where. It's sent over Wi-Fi and shows at once. If the server can't be reached, what you typed is kept for the next try; a calendar you can only look at isn't offered again. Repeating events, reminders, and changing or deleting events are still done in your calendar app." },
+        },
+    },
+    {
         version = "2026.12.14",
         changes = {
             { short = "The Library: Downloads and the Catalog as one tab, with an A–Z strip (View → Unified, or the widget board)", text = "The Library puts what's on the Kindle and what's on your server in one tab. Choose it with View → Unified in the quick panel, or with Home as a widget board. It's a list or covers that scroll by rows, with drop-downs for the order, what's shown (all books, on this Kindle, by format: EPUB, narrated EPUB, audiobooks) and Browse (authors, series, libraries, magazines… shown in the Library itself). An A–Z strip runs down the side in Title and Series order, a scroll bar in any other. A hold on a book that's on the Kindle opens its menu; a narrated book shows once." },
