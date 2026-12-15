@@ -23,8 +23,6 @@ local function homeDir()
     return h and (h:gsub("/+$", "")) or nil
 end
 
-function Order.homeDir() return homeDir() end
-
 --- "Audiobooks" / "Music" for GZreader's own folders (in the home folder), else nil.
 function Order.specialOf(entry)
     if type(entry) ~= "table" or entry.is_file or type(entry.path) ~= "string" then return nil end

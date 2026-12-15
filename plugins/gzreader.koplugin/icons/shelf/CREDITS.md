@@ -14,8 +14,7 @@ The shelf ornaments aren't here any more: they're packs to download (`docs/ornam
 
 ## Colour versions (`colour/`)
 
-`colour/walkman.svg`, `colour/cdplayer.svg`, `colour/walkman_player.svg` and
-`colour/cd_player.svg` are GZreader's own drawings in colour: the same
+`colour/walkman.svg` and `colour/cdplayer.svg` are GZreader's own drawings in colour: the same
 shapes as the grey ones next to this file, only the colours differ (a test
 checks it). Change a shape in both.
 

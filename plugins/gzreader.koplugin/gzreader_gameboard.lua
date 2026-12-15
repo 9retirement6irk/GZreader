@@ -985,29 +985,6 @@ function Board.tookText(secs)
     return T(_("%1 days"), math.floor(secs / 86400 + 0.5))
 end
 
---- The history as text, newest first, a day's heading before its puzzles.
-function Board.historyText(plugin)
-    local st = Board.store(plugin)
-    if #st.history == 0 then return _("No puzzles finished yet. Finished puzzles are listed here, newest first.") end
-    local lines, day = {}, nil
-    for _i, h in ipairs(st.history) do
-        local d = os.date("%a %d %b %Y", h.t):gsub(" 0(%d) ", " %1 ")
-        if d ~= day then
-            if day then lines[#lines + 1] = "" end
-            lines[#lines + 1] = d
-            day = d
-        end
-        local took = Board.tookText(h.d)
-        lines[#lines + 1] = "  " .. os.date("%H:%M", h.t) .. "  " .. Board.kindName(h.k) .. " · " .. (h.s or _("the daily paper"))
-            .. (took and (" · " .. took) or "") .. (h.h and (" · " .. _("with help")) or "")
-    end
-    local s = st.stats
-    local today = dayOf(os.time())
-    local run = Board.streak(s.days, today)
-    return T(_("%1 puzzles finished"), s.total or 0) .. " · " .. (run == 1 and _("1 day running") or T(_("%1 days running"), run))
-        .. "\n\n" .. table.concat(lines, "\n")
-end
-
 --- The achievements as text: unlocked ones with their dates, then the rest.
 function Board.achievementsText(plugin)
     local list, n = Board.achievements(plugin)

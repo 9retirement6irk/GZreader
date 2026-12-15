@@ -156,9 +156,6 @@ function WT.isWord(w)
     return found
 end
 
---- (for tests: read the list again)
-function WT.forgetWords() Dict = {} end
-
 ---------------------------------------------------------------- a turn checked
 
 --- Lay `tiles` ({ { i, l (a capital), blank } }) on `board`: is it a turn

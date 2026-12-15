@@ -303,15 +303,14 @@ do
                 end
                 return false
             end
-            for _i, name in ipairs({ "walkman", "cdplayer", "walkman_player", "cd_player" }) do
+            for _i, name in ipairs({ "walkman", "cdplayer" }) do
                 local grey, col = read(SHELF_DIR .. "/" .. name .. ".svg"), read(SHELF_DIR .. "/colour/" .. name .. ".svg")
                 check(#col > 0 and Colour.variant(SHELF_DIR .. "/" .. name .. ".svg") == SHELF_DIR .. "/colour/" .. name .. ".svg"
                     and shape(grey) == shape(col) and coloured(col) and not coloured(grey),
                     name .. ".svg: a colour drawing, the same shapes as the grey one")
             end
-            check(read(REPO .. "/plugins/gzreader.koplugin/gzreader_shelfview.lua"):find('require("gzreader_colour").variant(file)', 1, true) ~= nil
-                and read(REPO .. "/plugins/gzreader.koplugin/gzreader_deck.lua"):find('require("gzreader_colour").variant(file)', 1, true) ~= nil,
-                "the shelf's players and the player screens ask for the colour drawing")
+            check(read(REPO .. "/plugins/gzreader.koplugin/gzreader_shelfview.lua"):find('require("gzreader_colour").variant(file)', 1, true) ~= nil,
+                "the shelf's players ask for the colour drawing")
             -- dithering keeps the colour there: each of red, green and blue to 16 levels
             local c = BBm.new(64, 16, BBm.TYPE_BBRGB32)
             for gx = 0, 63 do for gy = 0, 15 do c:setPixel(gx, gy, BBm.ColorRGB32(200 + math.floor(gx / 4), 110, 40, gy < 12 and 255 or 0)) end end

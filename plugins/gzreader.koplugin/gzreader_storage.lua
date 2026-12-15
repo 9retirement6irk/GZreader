@@ -352,8 +352,7 @@ end
 --- The services' own storage rows, for their parts of the page: Notes (what's
 --- kept, changes waiting, Free up space), Calendar (events kept, last sync,
 --- Free up space), Music (Remove all downloaded music). Until 1.32.0 each
---- was on its own page in Connections; those pages now link here
---- (Storage.linkItem). A service whose module fails is left out.
+--- was on its own page in Connections. A service whose module fails is left out.
 function Storage.serviceRows(plugin)
     local out = {}
     local function add(key, fn)
@@ -378,22 +377,6 @@ function Storage.open(key)
     if not (ok and zen) then return nil end
     local okp, page = pcall(function() return require("modules/settings/zen_settings_page").show(zen, { path = path }) end)
     return okp and page or nil
-end
-
---- The row a service's settings page has for what it keeps on the Kindle
---- (Accounts and services → Books, Music, Notes, Calendar): its size from the
---- last measurement, and a tap opens its part of Settings → General → Storage.
-function Storage.linkItem(key)
-    return iconed(key, {
-        text = _("Storage on this Kindle"),
-        help_text = _("How much room this takes on the Kindle, and freeing it: Settings → General → Storage."),
-        mandatory_func = function()
-            local g = Storage.last and Storage.last[key]
-            return g and g.bytes and Storage.size(g.bytes) or nil
-        end,
-        keep_menu_open = true,
-        callback = function() Storage.open(key) end,
-    })
 end
 
 --- The last measurement (shown at once the next time, then measured again).
