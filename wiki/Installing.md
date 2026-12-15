@@ -26,6 +26,8 @@ A setup guide asks how you'd like to set up:
 
 The guide's **Tabs** page shows every tab as a tile with its icon (Home, Downloads, Catalog, Notes, Calendar, House, Recipes, Music and more): tap the ones you want along the bottom, seven at most.
 
+The guide's **On Home** page has three ticks: the **daily paper** and the **game board** (both ticked the first time; untick what you don't want) and **Home as a widget board**, your day as cards in place of the bookshelves (not ticked unless you tick it). Each can be changed later.
+
 You can open the phone page any time from the quick panel → **Send books**. More: [Setup page and connections](Setup-Page-and-Connections).
 
 A Kindle 2 or DX has no Wi‑Fi, so it's set up from a computer: [Sync with a computer](Sync-with-a-Computer).

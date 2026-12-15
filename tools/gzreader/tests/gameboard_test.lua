@@ -1444,13 +1444,33 @@ end
 
 print("== the setup guide's page")
 plugin.store.games.enabled = nil
+plugin.store.games.setup_asked = nil
 daily.enabled = nil
+-- (Home as a widget board, gzreader_homeboard.lua, needs the screen's widgets: a stand-in that keeps what it's told)
+local hb_was = package.loaded["gzreader_homeboard"]
+local board_on, board_sets = false, {}
+package.loaded["gzreader_homeboard"] = { enabled = function() return board_on end, set = function(on) board_on = on; board_sets[#board_sets + 1] = on end }
 local choices = B.setupChoices(plugin)
-check(#choices == 2 and choices[1].id == "gz_paper" and choices[2].id == "gz_games" and not choices[1].checked and not choices[2].checked,
-    "two choices, the daily paper and the game board, ticked as they are (both off)")
+check(#choices == 3 and choices[1].id == "gz_paper" and choices[2].id == "gz_games" and choices[3].id == "gz_board"
+    and choices[1].checked and choices[2].checked and not choices[3].checked and not B.setupAsked(plugin),
+    "three choices; the first time the guide asks, the daily paper and the game board are ticked (though off), the widget board as it is (off)")
+B.applySetup(plugin, {})
+check(daily.enabled ~= true and not B.enabled(plugin) and B.setupAsked(plugin) and #board_sets == 0, "both unticked the first time: both off, and it has asked")
+local asked = B.setupChoices(plugin)
+check(not asked[1].checked and not asked[2].checked, "the guide again, once it has asked: ticked as they are (both off)")
 B.applySetup(plugin, { gz_paper = true, gz_games = true })
-check(daily.enabled == true and B.enabled(plugin), "both ticked: both on")
+check(daily.enabled == true and B.enabled(plugin) and #board_sets == 0, "both ticked: both on; the widget board not said: left as it is")
 check(B.setupChoices(plugin)[1].checked and B.setupChoices(plugin)[2].checked, "the guide again: ticked")
+B.applySetup(plugin, { gz_paper = true, gz_games = true, gz_board = true })
+check(board_on == true and #board_sets == 1 and B.setupChoices(plugin)[3].checked, "the widget board ticked: Home is the board, and the guide shows it ticked")
+B.applySetup(plugin, { gz_paper = true, gz_games = true, gz_board = true })
+check(#board_sets == 1, "…ticked again: nothing changed, Home isn't built again")
+B.applySetup(plugin, { gz_paper = true, gz_games = true, gz_board = false })
+check(board_on == false and #board_sets == 2, "…unticked: Home is the bookshelves again")
+package.loaded["gzreader_homeboard"] = hb_was
+local qsrc = io.open(PLUGIN .. "/../zenos.koplugin/common/quickstart/quickstart_pages.lua"):read("*a")
+check(qsrc:find("sel.gz_board = sel.gz_board == true", 1, true) ~= nil and qsrc:find('title       = _("On Home")', 1, true) ~= nil,
+    "the guide's page (On Home) says the widget board's tick either way")
 B.applySetup(plugin, { gz_paper = true })
 check(daily.enabled == true and not B.enabled(plugin), "the board unticked: off; the paper stays")
 B.applySetup(plugin, {})

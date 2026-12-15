@@ -39,11 +39,12 @@ add({ fn = function(E)
     E.guide = guide
     local at
     for i, page in ipairs(guide and guide.pages or {}) do if page.gz_home_shelf then at = i end end
-    check(E, at ~= nil, "the setup guide has a page about Home's shelf")
+    check(E, at ~= nil, "the setup guide has a page about Home")
     if at then
         local page = guide.pages[at]
-        check(E, #page.choices == 2 and page.choices[1].id == "gz_paper" and page.choices[2].id == "gz_games" and page.choice_type == "checkbox",
-            "… two ticks: the daily paper and the game board")
+        check(E, #page.choices == 3 and page.choices[1].id == "gz_paper" and page.choices[2].id == "gz_games" and page.choices[3].id == "gz_board"
+            and page.choices[1].checked and page.choices[2].checked and not page.choices[3].checked and page.choice_type == "checkbox",
+            "… three ticks: the daily paper and the game board (ticked), Home as a widget board")
         guide._page_idx = at
         UIM():setDirty(guide, "full")
     end

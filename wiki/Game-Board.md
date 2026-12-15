@@ -4,7 +4,7 @@ The **game board** is a box of games on Home's bookshelf: a crossword, a word se
 
 ## Turning it on
 
-- In the setup guide, the **On Home's shelf** page.
+- In the setup guide, the **On Home** page (ticked the first time the guide asks; untick it there to leave it off).
 - Or **Settings → Home and tabs → Game board → Game board on Home's bookshelf**.
 
 A game box appears on the shelf. Tap it to see its lid, and again to open it.
