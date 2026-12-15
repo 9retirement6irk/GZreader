@@ -1596,7 +1596,7 @@ function Editor:photoActions(ph)
         dialog = ButtonDialog:new{ title = T(_("Voice note, %1"), require("gzreader_voicenote").clock(file.seconds)), buttons = {
             { { text = _("Play"), align = "left", callback = function()
                 close()
-                require("gzreader_voiceplay").play(file.path, { title = _("Voice note") })
+                require("gzreader_voiceplay").play(file.path, { title = _("Voice note"), name = file.name })
             end } },
             { { text = _("Take it off (not attached)"), align = "left", callback = function()
                 close()
