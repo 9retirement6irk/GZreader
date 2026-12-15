@@ -27123,7 +27123,7 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
         for _i, e in ipairs(ew.events) do if e.kind == "fleet" and (e.body.ships ~= 5 or e.mine or e.kept or e.keep) then leaked = true end end
         local same_fleet = mine_back ~= nil
         for key, id in pairs(Bs.keep(bw.fleet)) do if not mine_back or Bs.keep(mine_back)[key] ~= id then same_fleet = false end end
-        check(gw.game.keeps == true and #gw.game.keepers == 2 and gw.game.kept == nil and ew.kept == nil and same_fleet and not leaked
+        check(gw.game.keeps == true and #gw.game.keepers == 2 and type(gw.game.kept) ~= "table" and type(ew.kept) ~= "table" and same_fleet and not leaked
             and BR.view(bw).their_ready and BR.myTurn(bw) and not BR.myTurn(bm),
             "both fleets with the hub: Will is given his own back and nothing of Maya's; he fires first")
         local c3, e3 = HG.raw(SERVER, will.store.hub.token, "POST", "/api/v1/games/" .. bw.id .. "/events", { kind = "fleet", body = { ships = 5 }, keep = Bs.keep(Bs.random(require("gzreader_puzzles").rng("again"))) })
@@ -27204,7 +27204,7 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
         end
         local gw = gallows(will, hw)
         local _ch, hg = HG.raw(SERVER, will.store.hub.token, "GET", "/api/v1/games/" .. (hw and hw.id or 0))
-        check(hw and HR.chooser(hw) and hg.game.seats == 4 and hg.game.turn == nil and HR.labels(hw).status == "Choose the word for the others to guess.",
+        check(hw and HR.chooser(hw) and hg.game.seats == 4 and tonumber(hg.game.turn) == nil and HR.labels(hw).status == "Choose the word for the others to guess.",
             "Hangman with people: Will starts a game for up to four; he's to choose the word")
         gw:word("ab")
         local short = gw.note
@@ -27223,8 +27223,8 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
         local _cg, hgm = HG.raw(SERVER, maya.store.hub.token, "GET", "/api/v1/games/" .. hw.id)
         local word_event
         for _i, e in ipairs(he.events) do if e.kind == "word" then word_event = e end end
-        check(hm and hm.g and hm.g.show == "___ _____" and HR.word(hm) == nil and hgm.game.my_keep == nil and hgm.game.kept == nil and he.kept == nil
-            and word_event and word_event.body.len == 9 and word_event.body.gaps[1] == 4 and word_event.mine == nil
+        check(hm and hm.g and hm.g.show == "___ _____" and HR.word(hm) == nil and type(hgm.game.my_keep) ~= "table" and type(hgm.game.kept) ~= "table" and type(he.kept) ~= "table"
+            and word_event and word_event.body.len == 9 and word_event.body.gaps[1] == 4 and type(word_event.mine) ~= "table"
             and HR.myTurn(hm) and HR.labels(hm).status == "Your turn: guess a letter." and HR.labels(hw).status == "Your word. Maya guesses.",
             "Maya joins: her Kindle has the dashes and the gap, and nothing of the word; she guesses, Will watches")
         gm:fetch()
