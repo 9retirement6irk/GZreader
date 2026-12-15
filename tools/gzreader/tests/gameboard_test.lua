@@ -483,9 +483,9 @@ local has_sudoku_award = false
 for _i, a in ipairs(B.ACHIEVEMENTS) do if a.id == "sudoku" or a.text:lower():find("sudoku", 1, true) then has_sudoku_award = true end end
 local hist_before = #plugin.store.games.history
 local none = B.solved(plugin, "sudoku", now + 30)
-check(kinds_text == "words cross maze" and has_sudoku_award and #B.ACHIEVEMENTS == 50
+check(kinds_text == "words cross maze" and has_sudoku_award and #B.ACHIEVEMENTS == 54
     and #none == 0 and #plugin.store.games.history == hist_before and Pz.state(plugin).recorded.sudoku,
-    "three paper puzzles (no sudoku among them), 50 achievements (two each for the sudoku, bingo, mosaic, mancala, word tiles, hangman, battleship, five letters, groups of four, spelling hive and letter square, three for mahjong; four with friends); a sudoku with no set of the board's isn't the board's")
+    "three paper puzzles (no sudoku among them), 50 achievements (two each for the sudoku, bingo, mosaic, mancala, word tiles, hangman, battleship, five letters, groups of four, spelling hive, letter square, pattern tiles and triangles, three for mahjong; four with friends); a sudoku with no set of the board's isn't the board's")
 -- Sudoku on the board: a set of its own each game (no theme), a new puzzle each time, finished into the history
 do
     local GSs = require("gzreader_gameboardscreen")
@@ -540,20 +540,22 @@ do
     plugin.store.games.mahjong, plugin.store.games.hangman, plugin.store.games.battleship = nil, nil, nil
     plugin.store.games.wordguess, plugin.store.games.groups = nil, nil
     plugin.store.games.hive, plugin.store.games.square = nil, nil
+    plugin.store.games.pattern, plugin.store.games.triangles = nil, nil
     local stand = {}
     for _i, k in ipairs(GS.GAMES) do stand[#stand + 1] = GS.standing(plugin, k) end
-    check(table.concat(GS.GAMES, " ") == "cross words scramble maze sudoku bingo mosaic mancala wordtiles mahjong hangman battleship wordguess groups hive square"
-        and table.concat(stand, " ") == "none none none none none none none none none none none none none none none none"
-        and GS.inPlay(plugin) == 0 and GS.COLUMNS == 4 and GS.ROWS == 3, "the board's sixteen games, in rows of four; none begun")
+    check(table.concat(GS.GAMES, " ") == "cross words scramble maze sudoku bingo mosaic mancala wordtiles mahjong hangman battleship wordguess groups hive square pattern triangles"
+        and table.concat(stand, " ") == "none none none none none none none none none none none none none none none none none none"
+        and GS.inPlay(plugin) == 0 and GS.COLUMNS == 4 and GS.ROWS == 3, "the board's eighteen games, in rows of four; none begun")
+    plugin.store.games.pattern, plugin.store.games.triangles = nil, nil
     -- the games are dealt over pages of three rows of four
     local p1, n1 = GS.onPage(1)
     local p2, n2 = GS.onPage(2)
     local p9, n9 = GS.onPage(9)
     local p0, n0 = GS.onPage(0)
     check(GS.perPage() == 12 and GS.pages() == 2 and #p1 == 12 and n1 == 1 and p1[1] == "cross" and p1[12] == "battleship"
-        and #p2 == 4 and n2 == 2 and p2[1] == "wordguess" and p2[4] == "square", "two pages: twelve games on the first, the rest on the second")
+        and #p2 == 6 and n2 == 2 and p2[1] == "wordguess" and p2[4] == "square" and p2[6] == "triangles", "two pages: twelve games on the first, the rest on the second")
     check(n9 == 2 and p9[1] == "wordguess" and n0 == 1 and p0[1] == "cross" and select(2, GS.onPage("x")) == 1, "a page that isn't there: the nearest one")
-    check(GS.pageOf("cross") == 1 and GS.pageOf("battleship") == 1 and GS.pageOf("wordguess") == 2 and GS.pageOf("square") == 2 and GS.pageOf("nope") == nil,
+    check(GS.pageOf("cross") == 1 and GS.pageOf("battleship") == 1 and GS.pageOf("wordguess") == 2 and GS.pageOf("square") == 2 and GS.pageOf("triangles") == 2 and GS.pageOf("nope") == nil,
         "the page each game is on")
     local all_games = GS.GAMES
     GS.GAMES = { "cross", "words" }
@@ -565,6 +567,9 @@ do
     check(GS.TABLES.hive[1] == "gzreader_hive" and GS.TABLES.hive[2] == "gzreader_hivescreen" and GS.TABLES.square[1] == "gzreader_lettersquare"
         and GS.TABLES.square[2] == "gzreader_lettersquarescreen" and GS.gameName("hive") == "Spelling Hive" and B.kindName("square") == "Letter Square"
         and GS.HUB_GAMES.hive == nil and GS.aloneText("square") == "New game", "Spelling Hive and Letter Square: table games of their own (on your own)")
+    check(GS.TABLES.pattern[1] == "gzreader_patterntiles" and GS.TABLES.pattern[2] == "gzreader_patterntilesscreen" and GS.TABLES.triangles[1] == "gzreader_triangles"
+        and GS.TABLES.triangles[2] == "gzreader_trianglesscreen" and GS.gameName("pattern") == "Pattern Tiles" and B.kindName("triangles") == "Triangles"
+        and GS.HUB_GAMES.pattern == nil and GS.aloneText("triangles") == "New game", "Pattern Tiles and Triangles: table games of their own (on your own)")
     check(GS.TABLES.wordguess[2] == "gzreader_wordguessscreen" and GS.TABLES.groups[1] == "gzreader_groups" and GS.gameName("wordguess") == "Five Letters"
         and B.kindName("groups") == "Groups of Four" and GS.HUB_GAMES.wordguess == nil and GS.aloneText("groups") == "New game",
         "Five Letters and Groups of Four: table games of their own (on your own)")
@@ -642,7 +647,7 @@ do
     package.loaded["ui/widget/inputdialog"], package.loaded["ui/widget/infomessage"] = nil, nil
     Pz.edition = real_edition
     local lid = GS.lidLines(plugin)
-    check(lid[1] == "2 games going" and lid[2]:find("finished", 1, true) and lid[3]:find("/50", 1, true), "the box's lid: games going, puzzles finished, achievements")
+    check(lid[1] == "2 games going" and lid[2]:find("finished", 1, true) and lid[3]:find("/54", 1, true), "the box's lid: games going, puzzles finished, achievements")
     -- a game's card pressed: one menu (Continue, Your online games, Theme…, New game with friends…, Open game, New game vs computer, Cancel)
     local UIM = package.loaded["ui/uimanager"]
     local saved = { show = UIM.show, close = UIM.close, bd = package.loaded["ui/widget/buttondialog"], hg = package.loaded["gzreader_hubgames"],
@@ -2352,11 +2357,196 @@ do
         "the mark goes to the nearest thing that way; nothing that way: it stays")
 end
 
+print("== pattern tiles")
+do
+    local Pt = require("gzreader_patterntiles")
+    local even = true
+    for n = 1, 30 do
+        local k = Pt.make(Pz.rng("pattern " .. n))
+        if #k.cells ~= 30 or k.cols ~= 5 or k.rows ~= 6 then even = false end
+        for layer = 1, 3 do
+            local count = {}
+            for _i, c in ipairs(k.cells) do
+                local ch = c:sub(layer, layer)
+                if ch < "a" or ch:byte() - 96 > Pt.KINDS[layer] then even = false end
+                count[ch] = (count[ch] or 0) + 1
+            end
+            for _ch, v in pairs(count) do if v % 2 ~= 0 then even = false end end
+        end
+        if Pt.left(k) ~= 90 then even = false end
+    end
+    check(even, "thirty trays made: thirty tiles of three things each, every ground, frame and heart on an even number of tiles")
+    check(#Pt.shared("abc", "abd") == 2 and #Pt.shared("abc", "bca") == 0 and #Pt.shared("a-c", "a-c") == 2 and #Pt.shared("---", "---") == 0 and Pt.bare("---") and not Pt.bare("--a"),
+        "what two tiles share: the same thing in the same place; a thing that's gone is shared with nothing")
+    local k = { cols = 2, rows = 2, cells = { "abc", "abd", "ccd", "ccc" }, at = 0, run = 0, best = 0, breaks = 0, moves = 0 }
+    local out = Pt.choose(k, 1)
+    check(out.chose and not out.matched and k.at == 1 and k.run == 0 and k.moves == 0 and select(2, Pt.choose(k, 1)) == "same" and select(2, Pt.choose(k, 9)) == "bare",
+        "the first tile is only chosen; the same tile again, or no tile, is refused")
+    out = Pt.choose(k, 2)
+    check(out.matched == 2 and k.cells[1] == "--c" and k.cells[2] == "--d" and k.at == 2 and k.run == 1 and k.best == 1 and Pt.left(k) == 8,
+        "a tile with the same ground and frame: both come off both tiles, the run is 1, you go on from the second")
+    out = Pt.choose(k, 4)
+    check(out.broke and k.run == 0 and k.best == 1 and k.breaks == 1 and k.at == 4 and k.cells[2] == "--d" and k.cells[4] == "ccc", "a tile that shares nothing: the run ends, nothing comes off, you go on from it")
+    check(Pt.hint(k) == 1 or Pt.hint(k) == 3, "a hint: a tile that shares something with the one you're on")
+    out = Pt.choose(k, 3)
+    check(out.matched == 2 and k.cells[4] == "--c" and k.cells[3] == "--d" and k.run == 1, "the run starts again with the next match")
+    out = Pt.choose(k, 2)
+    check(out.matched == 1 and k.cells[2] == "---" and k.cells[3] == "---" and k.at == 2 and k.run == 2 and select(2, Pt.choose(k, 3)) == "bare" and Pt.hint(k) == nil,
+        "a match that leaves both tiles bare; a bare tile can't be chosen")
+    out = Pt.choose(k, 1)
+    check(out.chose and out.free and not out.broke and k.run == 2 and k.at == 1 and k.breaks == 1, "from a bare tile any tile may come next, and the run goes on")
+    out = Pt.choose(k, 4)
+    check(out.won and k.over and k.run == 3 and k.best == 3 and Pt.left(k) == 0 and k.at == 0 and select(2, Pt.choose(k, 1)) == "over" and Pt.result(k) == "a run of 3"
+        and Pt.result({ breaks = 0, best = 9 }) == "unbroken", "the last match clears the tray: finished, with the longest run")
+    -- every tray can be cleared: match pairs of each thing in turn
+    local clears = true
+    for n = 1, 10 do
+        local t = Pt.make(Pz.rng("clear " .. n))
+        local guard = 0
+        while not t.over and guard < 400 do
+            guard = guard + 1
+            local from = t.at > 0 and t.cells[t.at] or nil
+            local nxt = (from and not Pt.bare(from)) and Pt.hint(t) or nil
+            if not nxt then
+                for i, c in ipairs(t.cells) do if not Pt.bare(c) and i ~= t.at then nxt = i; break end end
+            end
+            if not nxt then break end
+            Pt.choose(t, nxt)
+        end
+        if not t.over or Pt.left(t) ~= 0 then clears = false end
+    end
+    check(clears, "ten trays played by taking any match there is: every one clears")
+    -- the game kept, and the board
+    plugin.store.games.pattern = nil
+    local m, kept = Pt.state(plugin)
+    check(m.played == 1 and #kept.cells == 30 and select(1, Pt.state(plugin)).played == 1 and GS.standing(plugin, "pattern") == "none", "a tray is dealt once and kept")
+    kept.cols, kept.rows, kept.cells = 2, 1, { "abc", "abc" }
+    Pt.play(plugin, 1, now + 8000)
+    local hist = #plugin.store.games.history
+    plugin.store.games.unlocked.pattern, plugin.store.games.unlocked.pattern_unbroken = nil, nil
+    local won = Pt.play(plugin, 2, now + 8100)
+    local h = plugin.store.games.history[1]
+    check(won.won and won.matched == 3 and m.wins == 1 and #plugin.store.games.history == hist + 1 and h.k == "pattern" and h.s == "unbroken"
+        and plugin.store.games.unlocked.pattern and plugin.store.games.unlocked.pattern_unbroken and GS.standing(plugin, "pattern") == "done",
+        "a tray cleared in one run: in the history as unbroken, the Clean tray and Unbroken trophies")
+    local m2, k2 = Pt.deal(plugin, now + 9000)
+    Pt.play(plugin, 1); Pt.play(plugin, 2)
+    check(m2.played == 2 and #k2.cells == 30 and GS.standing(plugin, "pattern") == "started", "New game: another tray; a move made, the card says started")
+    check(dkjson.decode(dkjson.encode(plugin.store.games.pattern)).game.cells[30] == k2.cells[30], "the game kept goes through JSON as it is")
+    local PS = require("gzreader_patterntilesscreen")
+    for _i, sz in ipairs({ { 600, 800 }, { 758, 1024 }, { 1860, 2480 }, { 800, 600 } }) do
+        for _j, keys in ipairs({ false, true }) do
+            local L = PS.layout(sz[1], sz[2], function(v) return math.floor(v * math.min(sz[1], sz[2]) / 600) end, keys, 5, 6)
+            check(L.fits and L.status.y >= L.banner_h and L.status.y + L.status.h <= L.note.y and L.note.y + L.note.h <= L.grid.y and L.grid.x >= 0
+                and L.grid.x + L.grid.c * 5 <= sz[1] and L.grid.y + L.grid.c * 6 <= L.buttons.rules.y and L.buttons.new.x + L.buttons.new.w <= sz[1],
+                sz[1] .. " × " .. sz[2] .. (keys and " with keys" or "") .. ": the note, five tiles by six and the buttons, none over another (a tile " .. L.grid.c .. ")")
+        end
+    end
+    check(#PS.GROUND == Pt.KINDS[1] and #PS.FRAME == Pt.KINDS[2] and #PS.HEART == Pt.KINDS[3], "a colour for every ground, frame and heart")
+    check(PS.standingText({ run = 2, best = 5, cells = { "a--", "---" } }) == "Run 2 \u{00B7} best 5 \u{00B7} 1 left" and PS.choseText({ broke = true }, {}):find("starts again", 1, true)
+        and PS.choseText({ matched = 2 }, { run = 4 }) == "2 things matched. Run 4." and PS.overText({ breaks = 0, best = 45 }) == "Cleared in one unbroken run of 45!"
+        and PS.overText({ breaks = 2, best = 12 }) == "Cleared! Your longest run: 12.", "what the tray says")
+end
+
+print("== triangles")
+do
+    local Tr = require("gzreader_triangles")
+    local sound, ids = true, {}
+    for _i, p in ipairs(Tr.PICTURES) do
+        local ok, why = Tr.sound(p)
+        if not ok then sound = false; print("    " .. p.id .. ": " .. tostring(why)) end
+        local Bd = Tr.build(p)
+        if ids[p.id] or #Bd.tris < 4 or #Bd.lines < 8 or type(p.title) ~= "string" then sound = false end
+        ids[p.id] = true
+    end
+    check(sound and #Tr.PICTURES == 9, "nine pictures, each sound: no dot on another line or inside a triangle, no lines crossing, every colour named")
+    check(select(2, Tr.sound({ id = "bad1", tris = { { 0, 0, 4, 0, 2, 3, "red" }, { 0, 0, 2, 0, 1, -1, "red" } } })) ~= nil
+        and Tr.sound({ id = "bad2", tris = { { 0, 0, 4, 4, 0, 4, "red" }, { 0, 4, 4, 0, 4, 4, "nope" } } }) == false
+        and Tr.sound({ id = "bad3", tris = { { 0, 0, 6, 0, 0, 6, "red" }, { 1, 1, 9, 2, 2, 9, "red" } } }) == false, "a picture with a dot on a line, a colour with no name or lines that cross isn't sound")
+    local boat = Tr.build(Tr.picture("boat"))
+    check(#boat.dots == 6 and #boat.lines == 10 and #boat.tris == 5 and Tr.lineKey(5, 2) == "2-5" and boat.line["1-2"] == 1, "the sailboat: six dots, ten lines, five triangles")
+    local k = { pic = "boat", drawn = {}, misses = 0, hints = 0 }
+    local counts = Tr.counts(k)
+    local total = 0
+    for _i, c in ipairs(counts) do total = total + c end
+    check(total == 20 and counts[3] == 5 and counts[1] == 3, "each dot's number: the lines that start there (twice the lines in all)")
+    local out = Tr.join(k, 1, 2)
+    check(out.drawn and out.filled == 0 and #k.drawn == 1 and Tr.counts(k)[1] == 2 and select(2, Tr.join(k, 2, 1)) == "there" and select(2, Tr.join(k, 2, 2)) == "same",
+        "a line of the picture is drawn once; its dots count one less")
+    -- dots 1 (the mast's top) and 4 (the hull's corner): no line
+    local a, b
+    for i = 1, #boat.dots do
+        for j = i + 1, #boat.dots do if not boat.line[Tr.lineKey(i, j)] then a, b = a or i, b or j end end
+    end
+    out = Tr.join(k, a, b)
+    check(out.miss and k.misses == 1 and #k.drawn == 1, "two dots no line joins: a miss, nothing drawn")
+    Tr.join(k, 2, 3)
+    out = Tr.join(k, 1, 3)
+    local filled = Tr.filled(k)
+    check(out.filled == 1 and filled[1] and not filled[2], "the third side of a triangle fills it")
+    local ha, hb = Tr.undrawn(k, 3)
+    check((ha == 3 or hb == 3) and not Tr.drawnSet(k)[Tr.lineKey(ha, hb)], "a line still to draw, from the dot asked about")
+    for _i, l in ipairs(boat.lines) do Tr.join(k, l.a, l.b) end
+    local all = 0
+    for _i in pairs(Tr.filled(k)) do all = all + 1 end
+    check(k.over and #k.drawn == 10 and all == 5 and select(2, Tr.join(k, 1, 2)) == "over" and Tr.undrawn(k) == nil, "every line drawn: finished, every triangle filled")
+    -- the game kept, and the board
+    plugin.store.games.triangles = nil
+    local m, kept = Tr.state(plugin)
+    check(m.played == 1 and Tr.picture(kept.pic) and #kept.drawn == 0 and select(1, Tr.state(plugin)).played == 1 and GS.standing(plugin, "triangles") == "none", "a picture is chosen once and kept")
+    local Bd = Tr.build(Tr.picture(kept.pic))
+    local hist = #plugin.store.games.history
+    plugin.store.games.unlocked.triangles, plugin.store.games.unlocked.triangles_clean = nil, nil
+    local last
+    for _i, l in ipairs(Bd.lines) do last = Tr.play(plugin, l.a, l.b, now + 10000) end
+    local h = plugin.store.games.history[1]
+    check(last.won and m.wins == 1 and #plugin.store.games.history == hist + 1 and h.k == "triangles" and h.s == Tr.picture(kept.pic).title
+        and plugin.store.games.unlocked.triangles and plugin.store.games.unlocked.triangles_clean and GS.standing(plugin, "triangles") == "done"
+        and plugin.store.games.stats.triangles_seen[kept.pic], "a picture finished without a miss: in the history by its name, the Dot to dot and Sure hand trophies")
+    local first_pic = kept.pic
+    local seen = { [first_pic] = true }
+    for _i = 2, #Tr.PICTURES do
+        local _m2, k2 = Tr.deal(plugin)
+        seen[k2.pic] = true
+    end
+    local count = 0
+    for _id in pairs(seen) do count = count + 1 end
+    local _m3, again = Tr.deal(plugin)
+    check(count == #Tr.PICTURES and again.pic == first_pic, "New game goes through every picture in turn before one comes again")
+    local clean_before = plugin.store.games.stats.triangles_clean
+    local hint = Tr.hint(plugin, nil, now + 11000)
+    local m4, k4 = Tr.state(plugin)
+    check(hint.drawn and hint.a and hint.b and k4.hints == 1 and #k4.drawn == 1 and GS.standing(plugin, "triangles") == "started", "a hint draws a line for you")
+    for _i, l in ipairs(Tr.build(Tr.picture(k4.pic)).lines) do Tr.play(plugin, l.a, l.b, now + 11100) end
+    check(k4.over and m4.wins == 2 and plugin.store.games.stats.triangles_clean == clean_before, "finished with a hint: finished, but not a clean one")
+    check(dkjson.decode(dkjson.encode(plugin.store.games.triangles)).game.pic == k4.pic, "the game kept goes through JSON as it is")
+    local TS = require("gzreader_trianglesscreen")
+    for _i, sz in ipairs({ { 600, 800 }, { 758, 1024 }, { 1860, 2480 }, { 800, 600 } }) do
+        for _j, keys in ipairs({ false, true }) do
+            local L = TS.layout(sz[1], sz[2], function(v) return math.floor(v * math.min(sz[1], sz[2]) / 600) end, keys)
+            check(L.fits and L.status.y + L.status.h <= L.page.y - L.dot and L.page.x - L.dot >= 0 and L.page.x + L.page.s + L.dot <= sz[1]
+                and L.page.y + L.page.s + L.dot <= L.note.y and L.note.y + L.note.h <= L.buttons.rules.y and L.unit * 12 == L.page.s and L.dot * 2 < L.unit * 1.5,
+                sz[1] .. " × " .. sz[2] .. (keys and " with keys" or "") .. ": the page of dots, the note and the buttons, none over another (a step " .. L.unit .. ", a dot " .. L.dot .. ")")
+        end
+    end
+    check(TS.standingText({ pic = "boat", drawn = { "1-2" }, misses = 2 }) == "1 of 10 lines \u{00B7} 2 misses" and TS.standingText({ pic = "boat", drawn = {}, misses = 0 }) == "0 of 10 lines"
+        and TS.overText({ pic = "boat", misses = 0, hints = 0 }) == "Sailboat! Finished without a miss." and TS.overText({ pic = "boat", misses = 1 }) == "Sailboat! Finished.", "what the page says")
+    -- a triangle is filled a row at a time, inside its three points
+    local rows, inside = 0, true
+    local fake = { paintRect = function(_bb, x, y, w, hh) rows = rows + 1; if x < 10 or x + w > 51 or y < 10 or y > 40 or hh ~= 1 or w < 1 then inside = false end end }
+    local BBm = require("ffi/blitbuffer")
+    local gray = BBm.gray
+    BBm.gray = function(v) return v end
+    TS.triangle(fake, 10, 40, 50, 40, 30, 10, nil, 0.5)
+    BBm.gray = gray
+    check(rows == 31 and inside, "a triangle drawn: a strip for each row of pixels, none outside it")
+end
+
 print("== a game's page asks for its own refresh when it opens")
 do
     -- (opened from a menu, only where the menu was got refreshed: the rest of the page
     -- showed what was under it until something was tapped)
-    for _i, name in ipairs({ "puzzle", "gameboard", "daily", "bingo", "mancala", "mosaic", "wordtiles", "mahjong", "hangman", "battleship", "wordguess", "groups", "hive", "lettersquare" }) do
+    for _i, name in ipairs({ "puzzle", "gameboard", "daily", "bingo", "mancala", "mosaic", "wordtiles", "mahjong", "hangman", "battleship", "wordguess", "groups", "hive", "lettersquare", "patterntiles", "triangles" }) do
         local f = assert(io.open(PLUGIN .. "/gzreader_" .. name .. "screen.lua", "rb"))
         local src = f:read("*a")
         f:close()

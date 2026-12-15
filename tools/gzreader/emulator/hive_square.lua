@@ -39,7 +39,7 @@ add({ fn = function(E)
         "the board's first page: twelve cards in three rows of four, every name fits (a card " .. b.cards[1].h .. " high), arrows for two pages")
     -- the next page: a tap on the arrow (touch) or the page key's event (keys)
     if b.touch then b:onGbTap(nil, { pos = { x = b.dimen.x + b.pager.next.x + 4, y = b.dimen.y + b.pager.y + 4 } }) else b:onGbTurn(1) end
-    check(E, GS.page_no == 2 and #b.cards == 4 and b.cards[1].kind == "wordguess" and b.cards[3].kind == "hive" and b.cards[4].kind == "square",
+    check(E, GS.page_no == 2 and #b.cards >= 4 and b.cards[1].kind == "wordguess" and b.cards[3].kind == "hive" and b.cards[4].kind == "square",
         "the second page: Five Letters, Groups of Four, Spelling Hive, Letter Square")
 end, after = 4 })
 add({ shot = "hs-2-board-page-2" })

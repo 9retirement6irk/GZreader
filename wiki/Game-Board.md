@@ -1,4 +1,4 @@
-The **game board** is a box of games on Home's bookshelf: a crossword, a word search, a word scramble, a maze, a sudoku, Bingo, Mosaic, Mancala, Word Tiles, Mahjong, Hangman, Battleship, Five Letters, Groups of Four, Spelling Hive and Letter Square, with achievements and a history. Everything is made on the device; only the AI's theme needs Wi‑Fi. Word Tiles' word list and the dictionary themes' words (0.6 MB) aren't part of GZreader's updates: the first time you open Word Tiles, Spelling Hive or Letter Square, or choose **The dictionary…**, they're downloaded from GZreader's website (a message says so) and kept for playing offline. It's off until you turn it on.
+The **game board** is a box of games on Home's bookshelf: a crossword, a word search, a word scramble, a maze, a sudoku, Bingo, Mosaic, Mancala, Word Tiles, Mahjong, Hangman, Battleship, Five Letters, Groups of Four, Spelling Hive, Letter Square, Pattern Tiles and Triangles, with achievements and a history. Everything is made on the device; only the AI's theme needs Wi‑Fi. Word Tiles' word list and the dictionary themes' words (0.6 MB) aren't part of GZreader's updates: the first time you open Word Tiles, Spelling Hive or Letter Square, or choose **The dictionary…**, they're downloaded from GZreader's website (a message says so) and kept for playing offline. It's off until you turn it on.
 
 <img src="https://raw.githubusercontent.com/9retirement6irk/GZreader/main/docs/screenshots/models/pw3/games.png" alt="The game board on a Paperwhite" width="300">
 
@@ -127,6 +127,28 @@ Twelve letters stand round a square, three on each side. Join them into words un
 
 The square is made on the device from two everyday words; a word counts when it's in Word Tiles' word list.
 
+## Pattern Tiles
+
+A tray of thirty tiles. Each tile has up to three things on it: a **ground** (the pattern over the whole tile), a **frame** (the outline in the middle) and a **heart** (the small solid shape).
+
+1. **Tap a tile**, then another with the same ground, frame or heart. Everything the two share comes off both, and you go on from the second tile (it has a heavy border).
+2. **Each match makes your run one longer.** A tile that shares nothing ends the run, and you go on from it.
+3. When the tile you're on is **bare**, tap any tile: the run goes on.
+4. **Clear every tile** to finish. Your score is your longest run; a tray cleared without the run ending is "unbroken". **Hint** marks a tile that matches yours.
+
+Every kind has its own shape (stripes, dots, checks; a ring, a square, a diamond, a plus, a cross; a disc, a square, a diamond, a bar, a triangle), so it plays on a grey screen; a colour screen gives each kind a colour as well. Every tray can be cleared.
+
+## Triangles
+
+Dots on a page. Join them with lines to make triangles, and the triangles colour in a picture.
+
+1. **The number on a dot** is how many lines still start there. Tap a dot, then the dot to join it to.
+2. When a line of the picture joins the two, it's **drawn**, and you go on from the second dot. When all three sides of a triangle are drawn, the triangle is **filled**: in its colour on a colour screen, in its own grey otherwise.
+3. Two dots that no line joins: a **miss**, counted on the top line. Lines never cross and never pass through another dot.
+4. **Hint** draws one line for you. Every line drawn: the picture is finished and named.
+
+There are nine pictures (a sailboat, a house, a heart, mountains, a fish, a pine tree, a gem, a rocket and a fox); **New game** goes through them in turn.
+
 ## Battleship
 
 Each side hides a fleet of five ships on a sea of ten squares by ten: a Carrier (5 squares), a Battleship (4), a Cruiser (3), a Submarine (3) and a Destroyer (2). Against the computer on your own.
@@ -224,7 +246,7 @@ The games are in colour: Mosaic's tiles, Bingo's counters, the crossword's highl
 
 ## Achievements and history
 
-Every finished game goes in the history. Achievements unlock as you go: your first puzzle, streaks of days, a puzzle from your books, every season, a fast game, a Bingo, a Mosaic or Mancala win, a Hangman or Battleship win, the word at Five Letters, all four Groups of Four, Brilliant at Spelling Hive, a Letter Square solved, and more.
+Every finished game goes in the history. Achievements unlock as you go: your first puzzle, streaks of days, a puzzle from your books, every season, a fast game, a Bingo, a Mosaic or Mancala win, a Hangman or Battleship win, the word at Five Letters, all four Groups of Four, Brilliant at Spelling Hive, a Letter Square solved, a Pattern Tiles tray cleared, a Triangles picture finished, and more.
 
 The game board's **Achievements** panel shows the trophies you've won, this week and your latest finishes; tap it for the full view.
 
