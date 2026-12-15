@@ -20,6 +20,8 @@ The board is a game table with a card for each game. Under each card it says the
   - **New game with friends…** and **Open game (anyone on your hub can join)**, in the same games on a hub;
   - **New game vs computer** (in Bingo **New game on my own**; in the crossword, word search, scramble, maze and sudoku just **New game**). A word game's New game uses its theme again, with new words; one never played asks for a theme;
   - **Cancel**.
+
+  On a touch screen the menu is a sheet: the game's name and how it stands, one large key (**Continue**, or the new game on your own when nothing is going), the other ways to start a game as tiles with a line on what each does, your hub's rows (your online games with how many are waiting on you, challenges, the leaderboard) as a list, and Theme… and the like as small keys. **✕** or a tap beside it puts it away. On a colour Kindle the large key is in your accent colour and the badge is red. Kindles with keys get the same choices as a list.
 - Each game keeps its own theme and place.
 - **Achievements**, under the games, is one panel: the trophies you've won on a shelf (the newest first) and the next one to win; this week (days running, how many you've finished, a square a day); and your latest finishes. Tap the trophies for the trophy cabinet, or this week or the latest for the score card.
 

@@ -26928,6 +26928,39 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
             and as_will:find("Hand this Kindle to a friend…", 1, true) and asked and asked.title == "Hand this Kindle to a friend"
             and HG.guest(will2) == "Sam" and menu.title == "Mancala · Sam plays as a guest",
             "the menu: Hand this Kindle to a friend… asks the friend's name; then it says who plays, and Play as will again (" .. as_guest .. ")")
+        -- on a touch screen the same rows are set out on a sheet (gzreader_gamemenu.lua): where each goes
+        do
+            local by = {}
+            local extras = 0
+            for _i, r in ipairs(menu.buttons) do
+                by[r[1].text] = r[1]
+                if r[1].group == "extra" then extras = extras + 1 end
+            end
+            check(by["Your online games"] and by["Your online games"].group == "hub" and by["Leaderboard"].group == "hub"
+                and by["New game with friends…"].group == "new" and by["New game with friends…"].label == "With friends"
+                and by["Open game (anyone on your hub can join)"].label == "Open game" and by["New game vs computer"].id == "alone"
+                and by["New game vs computer"].label == "Vs computer" and extras == 1 and by["Cancel"].group == "cancel",
+                "the game's menu: each row says where it goes on the sheet, and its short name there")
+            local gsrc = io.open(PLUGIN .. "/gzreader_gamemenu.lua"):read("*a")
+            local env = setmetatable({ require = function() return setmetatable({}, { __index = function() return function() end end }) end }, { __index = _G })
+            local pure = gsrc:match("(local GameMenu = {}.-)\nlocal Sheet = ")
+            pure = pure:gsub("local function S%(n%).-\n", ""):gsub("local black, white = [^\n]*\n", "")
+            local GM = load(pure .. "\nreturn GameMenu", "gamemenu", "t", env)()
+            local g = GM.groups(menu.buttons)
+            check(g.main and g.main.id == "alone" and #g.new == 2 and g.new[1].id == "friends" and g.new[2].id == "open" and #g.hub == 2 and #g.extra == 1,
+                "the sheet: with nothing to continue the game on your own is the main key; the others are tiles, the hub's rows a list, the rest small keys")
+            local with = { { { text = "Continue", group = "main" } } }
+            for _i, r in ipairs(menu.buttons) do with[#with + 1] = r end
+            local g2 = GM.groups(with)
+            check(g2.main.text == "Continue" and #g2.new == 3 and g2.new[3].id == "alone", "…a game going: Continue is the main key, and the game on your own is a tile")
+            check(GM.across(1) == 1 and GM.across(3) == 3 and GM.across(4) == 2 and GM.across(5) == 3, "tiles: three across at most; four are two and two")
+            local wr = GM.wrap({ 200, 260, 120 }, 480, 10)
+            check(#wr == 2 and #wr[1] == 2 and wr[2][1] == 3 and #GM.wrap({ 600 }, 480, 10) == 1, "the small keys wrap to the sheet's width")
+            local bsrc = io.open(PLUGIN .. "/gzreader_gameboardscreen.lua"):read("*a")
+            check(bsrc:find('local okt, touch = pcall(function() return require("gzreader_touch").on() end)', 1, true) and bsrc:find('require("gzreader_gamemenu").new{', 1, true)
+                and bsrc:find('require("ui/widget/buttondialog"):new{ title = title', 1, true),
+                "the game's menu: the sheet on a touch screen, the list on a Kindle with keys (and if the sheet can't be made)")
+        end
         -- New game inside a game played on your own asks again: on your own, or with people on the hub
         HG.setGuest(will2, nil)
         menu = nil
