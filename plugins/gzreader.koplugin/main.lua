@@ -1871,7 +1871,6 @@ function Grimmory:ssoMenu()
     end
     local function set(v)
         G_reader_settings:saveSetting("gzreader_sso_redirect", v)
-        if v ~= "kindle" then self.store.sso_direct_ok = nil end
     end
     return {
         {
@@ -1923,7 +1922,6 @@ function Grimmory:askSsoRedirect(touchmenu)
                 end
                 UIManager:close(dialog)
                 G_reader_settings:saveSetting("gzreader_sso_redirect", u)
-                self.store.sso_direct_ok = nil
                 if touchmenu then touchmenu:updateItems() end
             end },
         }},

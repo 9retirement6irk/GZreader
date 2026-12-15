@@ -350,9 +350,8 @@ code, body = phone("'" .. korigin .. "/oauth2-callback?code=again&state=again'")
 check(code == 200 and body:match("has closed"), "the sign-in can't be replayed")
 screen.on_cancel()
 G_reader_settings:saveSetting("gzreader_sso_redirect", nil)
-check(require("gzreader_phone").ssoRedirect(plugin, korigin) == korigin .. "/oauth2-callback",
-    "a Kindle that signed in with its own address keeps using it")
-plugin.store.sso_direct_ok = nil
+check(require("gzreader_phone").ssoRedirect(plugin, korigin) == require("gzreader_phone").SSO_RELAY and plugin.store.sso_direct_ok == nil,
+    "nothing chosen: the hand-off page, whichever way the Kindle signed in before")
 
 print("Single sign-on through a hand-off page (phone on another network than Grimmory)")
 do
@@ -384,7 +383,6 @@ check(code == 302 and ret:sub(1, #RELAY + 1) == RELAY .. "?", "provider accepts 
 code, body = phone("-L '" .. unesc(back) .. ret:sub(#RELAY + 1) .. "'")
 check(code == 200 and body:match("Connected to Grimmory as will") ~= nil, "Kindle finishes the sign-in: connected")
 check(json.decode(ctl("/state")).last_oidc_origin == "https://relay.example.com", "exchange sent Origin = the hand-off page's origin (Grimmory's check passes)")
-check(not plugin.store.sso_direct_ok, "hand-off sign-in doesn't pin the Kindle's own address")
 screen.on_cancel()
 G_reader_settings:saveSetting("gzreader_sso_redirect", "relay")
 check(require("gzreader_phone").ssoRedirect(plugin, korigin) == require("gzreader_phone").SSO_RELAY, "'relay' -> GZreader's page")
@@ -7720,7 +7718,7 @@ do
                  flush = function() end }
     end }
 
-    local old = lib .. "/Audiobooks/77"
+    local old = lib .. "/.audiobooks/77"
     os.execute("mkdir -p '" .. old .. "/audiobook.m4b.chunks'")
     local f = io.open(old .. "/audiobook.m4b.chunks/c0.aac", "wb"); f:write("x"); f:close()
     f = io.open(old .. "/audiobook.json", "wb")
@@ -7729,9 +7727,7 @@ do
     f:close()
     local saved = plugin.store.audiobooks
     plugin.store.audiobooks = { ["77"] = { title = "A Walk in the Woods", author = "Bill Bryson", pos_ms = 60000 } }
-    check(Folder.migrate(plugin) == 1 and lfs.attributes(lib .. "/.audiobooks/77/audiobook.json", "mode") == "file"
-        and lfs.attributes(old, "mode") == nil, "old visible storage moved to the hidden .audiobooks folder")
-    check(AB.load(plugin, "77") ~= nil, "…and still loads from there")
+    check(AB.load(plugin, "77") ~= nil, "an audiobook in the hidden .audiobooks folder loads")
     check(Folder.syncStubs(plugin) == 1, "a stand-in book is written for the downloaded audiobook")
     local stub = Folder.stubPath(plugin, "77")
     check(stub == lib .. "/Audiobooks/A Walk in the Woods.epub" and lfs.attributes(stub, "mode") == "file",
@@ -25065,7 +25061,6 @@ print("Immich: single sign-on from the setup page; the Kindle makes an API key o
         local hf = io.open(hdr); local h = hf and hf:read("*a") or ""; if hf then hf:close() end
         return h:match("\n[Ll]ocation: ([^\r\n]+)")
     end
-    local saved_direct = plugin.store.sso_direct_ok
     SleepMode.IMMICH_DIR = WORK .. "/immich-sso-pics"
     plugin.store.immich = nil
 
@@ -25181,7 +25176,6 @@ print("Immich: single sign-on from the setup page; the Kindle makes an API key o
     SleepMode.IMMICH_DIR = nil
     G_reader_settings:saveSetting("gzreader_sso_redirect", saved_redirect)
     gsettings.gzreader_immich_album = saved_album
-    plugin.store.sso_direct_ok = saved_direct
     plugin.store.immich = nil
 end)()
 

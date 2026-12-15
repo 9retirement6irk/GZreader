@@ -7,6 +7,12 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "Steps only needed when updating from very old versions are gone (before 1.32)", text = "Three steps GZreader ran only for Kindles coming from very old versions are removed: moving audiobooks out of the visible Audiobooks folder (before 1.3.6), picking up a sign-in token left beside the settings (before 1.32), and keeping the Kindle's own address for single sign-on when nothing was chosen (before 1.11; choose it in Settings → Accounts and services → Books → Single sign-on redirect if you want it). A Kindle on any 2026 version is not affected." },
+        },
+    },
+    {
         version = "2026.12.14",
         changes = {
             { short = "The Library: Downloads and the Catalog as one tab, with an A–Z strip (View → Unified, or the widget board)", text = "The Library puts what's on the Kindle and what's on your server in one tab. Choose it with View → Unified in the quick panel, or with Home as a widget board. It's a list or covers that scroll by rows, with drop-downs for the order, what's shown (all books, on this Kindle, by format: EPUB, narrated EPUB, audiobooks) and Browse (authors, series, libraries, magazines… shown in the Library itself). An A–Z strip runs down the side in Title and Series order, a scroll bar in any other. A hold on a book that's on the Kindle opens its menu; a narrated book shows once." },
