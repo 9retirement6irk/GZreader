@@ -433,8 +433,8 @@ end
 
 --- The puzzle games on the board: each has a set of its own (its theme, its
 --- puzzle, how far you are), kept in store.games.play[kind].
-Board.GAMES = { "cross", "words", "scramble", "maze" }
---- The ones made of words: these ask for a theme. The maze has none.
+Board.GAMES = { "cross", "words", "scramble", "maze", "sudoku" }
+--- The ones made of words: these ask for a theme. The maze and the sudoku have none.
 Board.WORD_GAMES = { cross = true, words = true, scramble = true }
 
 --- Today's paper as a theme: the words of its headlines and stories, a
@@ -457,6 +457,11 @@ end
 --- A maze of its own (no words, no theme).
 function Board.mazeSet(now)
     return Board.makeSet({ kind = "maze" }, _("Maze"), {}, now)
+end
+
+--- A sudoku of its own (no words, no theme): a new one each game, made from the moment it's asked for.
+function Board.sudokuSet(now)
+    return Board.makeSet({ kind = "sudoku" }, _("Sudoku"), {}, now)
 end
 
 --- The set a game is being played on (nil: none chosen yet).
@@ -685,6 +690,8 @@ Board.ACHIEVEMENTS = {
     { id = "hundred", group = "puzzles", need = 100, have = "total", title = _("A hundred down"), text = _("Finish a hundred puzzles."), test = function(s) return (s.total or 0) >= 100 end },
     { id = "words", group = "words", title = _("Word hunter"), text = _("Find every word in a word search."), test = function(s) return (s.counts.words or 0) >= 1 end },
     { id = "cross", group = "words", title = _("Crossworder"), text = _("Fill in a crossword."), test = function(s) return (s.counts.cross or 0) >= 1 end },
+    { id = "sudoku", group = "puzzles", title = _("Nine by nine"), text = _("Finish a sudoku."), test = function(s) return (s.counts.sudoku or 0) >= 1 end },
+    { id = "sudoku5", group = "puzzles", title = _("By the numbers"), text = _("Finish five sudokus."), test = function(s) return (s.counts.sudoku or 0) >= 5 end },
     { id = "maze", group = "puzzles", title = _("Way out"), text = _("Find your way through a maze."), test = function(s) return (s.counts.maze or 0) >= 1 end },
     { id = "scramble", group = "words", title = _("Unscrambled"), text = _("Put every word of a scramble right."), test = function(s) return (s.counts.scramble or 0) >= 1 end },
     { id = "bingo", group = "boards", title = _("Bingo!"), text = _("Win a game of bingo."), test = function(s) return (s.counts.bingo or 0) >= 1 end },
@@ -949,7 +956,7 @@ function Board.solved(pz, kind, now)
     local done, n = P.finished(pz)
     local of = #P.kindsOf(pz)
     if not set then
-        -- the paper's: the board has them without the sudoku (one finished in the paper isn't the board's)
+        -- the paper's own (no set): the board takes its word search, crossword and maze; the sudoku is a board game with a set of its own
         n, of = 0, #P.BOARD_KINDS
         local on_board = false
         for _i, k in ipairs(P.BOARD_KINDS) do

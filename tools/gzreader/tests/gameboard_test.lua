@@ -477,15 +477,54 @@ B.solved(pz3, "maze", now + 9)
 check(#plugin.store.games.history == 1, "… once, however often the page says it's done")
 B.solved(plugin, "words", now + 20)
 check(plugin.store.games.history[1].src == "paper" and Pz.state(plugin).recorded.words, "the paper's puzzle finished from the board or the paper: in the history as the paper's")
--- no sudoku on the board: not among its paper cards, not an achievement, and one finished in the paper isn't the board's
+-- the sudoku is a board game of its own, not one of the paper's cards: one finished with no set (the paper's old one) isn't the board's
 local kinds_text = table.concat(Pz.BOARD_KINDS, " ")
 local has_sudoku_award = false
 for _i, a in ipairs(B.ACHIEVEMENTS) do if a.id == "sudoku" or a.text:lower():find("sudoku", 1, true) then has_sudoku_award = true end end
 local hist_before = #plugin.store.games.history
 local none = B.solved(plugin, "sudoku", now + 30)
-check(kinds_text == "words cross maze" and not has_sudoku_award and #B.ACHIEVEMENTS == 44
+check(kinds_text == "words cross maze" and has_sudoku_award and #B.ACHIEVEMENTS == 46
     and #none == 0 and #plugin.store.games.history == hist_before and Pz.state(plugin).recorded.sudoku,
-    "no sudoku on the board: three paper puzzles, 44 achievements (two each for bingo, mosaic, mancala, word tiles, hangman, battleship, five letters and groups of four, three for mahjong; four with friends), a sudoku done in the paper stays the paper's")
+    "three paper puzzles (no sudoku among them), 46 achievements (two each for the sudoku, bingo, mosaic, mancala, word tiles, hangman, battleship, five letters and groups of four, three for mahjong; four with friends); a sudoku with no set of the board's isn't the board's")
+-- Sudoku on the board: a set of its own each game (no theme), a new puzzle each time, finished into the history
+do
+    local GSs = require("gzreader_gameboardscreen")
+    plugin.store.games.play = type(plugin.store.games.play) == "table" and plugin.store.games.play or {}
+    plugin.store.games.play.sudoku = nil
+    local set = B.sudokuSet(now + 40)
+    local other = B.sudokuSet(now + 41)
+    check(table.concat(B.GAMES, " ") == "cross words scramble maze sudoku" and not B.WORD_GAMES.sudoku and set.src.kind == "sudoku" and set.title == "Sudoku" and #set.entries == 0
+        and B.progress(plugin, "sudoku") == "none" and GSs.standing(plugin, "sudoku") == "none" and B.kindName("sudoku") == "Sudoku",
+        "the sudoku is one of the board's puzzle games, with no theme to choose; none begun")
+    B.start(plugin, "sudoku", set)
+    local pz = Pz.forSet(plugin, set)
+    local s1 = Pz.daySudoku(pz)
+    local s2 = Pz.daySudoku(Pz.forSet(plugin, other))
+    local givens = select(2, s1.given:gsub("[1-9]", ""))
+    local cells = {}
+    for i = 1, 81 do cells[i] = tonumber(s1.given:sub(i, i)) end
+    local papers = type(plugin.store.daily) == "table" and type(plugin.store.daily.puzzles) == "table" and plugin.store.daily.puzzles.sudoku or nil
+    check(#s1.given == 81 and #s1.answer == 81 and s1.given ~= s2.given and givens >= 24 and givens <= 40 and Pz.sudokuCount(cells, 2) == 1
+        and B.progress(plugin, "sudoku") == "chosen" and papers == nil and set.sudoku == s1,
+        "a game's sudoku is made from its own set (" .. givens .. " numbers printed, one answer), another game's is another; the paper keeps none")
+    local empty
+    for i = 1, 81 do if s1.given:sub(i, i) == "0" then empty = i; break end end
+    Pz.began(pz, "sudoku")
+    check(Pz.sudokuSet(pz, empty, tonumber(s1.answer:sub(empty, empty))) and not Pz.sudokuSet(pz, s1.given:find("[1-9]"), 5) and B.progress(plugin, "sudoku") == "started"
+        and GSs.standing(plugin, "sudoku") == "started", "a number written (a printed one can't be): the card says Started")
+    s1.fill = s1.answer
+    local hist = #plugin.store.games.history
+    local new = B.solved(pz, "sudoku", now + 50)
+    local h = plugin.store.games.history[1]
+    local won = {}
+    for _i, a in ipairs(new) do won[a.id] = true end
+    check(Pz.sudokuDone(s1) and #plugin.store.games.history == hist + 1 and h.k == "sudoku" and won.sudoku and not won.sudoku5 and B.progress(plugin, "sudoku") == "done"
+        and #B.solved(pz, "sudoku", now + 51) == 0 and #plugin.store.games.history == hist + 1,
+        "every square right: finished, in the history (once), the Nine by nine trophy")
+    local src = io.open(PLUGIN .. "/gzreader_gameboardscreen.lua"):read("*a")
+    check(src:find('elseif kind == "maze" or kind == "sudoku" then', 1, true) ~= nil and src:find("Board().sudokuSet()", 1, true) ~= nil,
+        "New game on the Sudoku card starts a new sudoku straight away (no theme asked)")
+end
 local GS = require("gzreader_gameboardscreen")
 do
     local t = GS.noThemeText("Claude", "no theme in the answer", "What kind of theme would you like?", "sea")
@@ -502,9 +541,9 @@ do
     plugin.store.games.wordguess, plugin.store.games.groups = nil, nil
     local stand = {}
     for _i, k in ipairs(GS.GAMES) do stand[#stand + 1] = GS.standing(plugin, k) end
-    check(table.concat(GS.GAMES, " ") == "cross words scramble maze bingo mosaic mancala wordtiles mahjong hangman battleship wordguess groups"
-        and table.concat(stand, " ") == "none none none none none none none none none none none none none"
-        and GS.inPlay(plugin) == 0 and GS.COLUMNS == 4, "the board's thirteen games, four rows of four; none begun")
+    check(table.concat(GS.GAMES, " ") == "cross words scramble maze sudoku bingo mosaic mancala wordtiles mahjong hangman battleship wordguess groups"
+        and table.concat(stand, " ") == "none none none none none none none none none none none none none none"
+        and GS.inPlay(plugin) == 0 and GS.COLUMNS == 4, "the board's fourteen games, four rows of four; none begun")
     check(GS.TABLES.wordguess[2] == "gzreader_wordguessscreen" and GS.TABLES.groups[1] == "gzreader_groups" and GS.gameName("wordguess") == "Five Letters"
         and B.kindName("groups") == "Groups of Four" and GS.HUB_GAMES.wordguess == nil and GS.aloneText("groups") == "New game",
         "Five Letters and Groups of Four: table games of their own (on your own)")
@@ -582,7 +621,7 @@ do
     package.loaded["ui/widget/inputdialog"], package.loaded["ui/widget/infomessage"] = nil, nil
     Pz.edition = real_edition
     local lid = GS.lidLines(plugin)
-    check(lid[1] == "2 games going" and lid[2]:find("finished", 1, true) and lid[3]:find("/44", 1, true), "the box's lid: games going, puzzles finished, achievements")
+    check(lid[1] == "2 games going" and lid[2]:find("finished", 1, true) and lid[3]:find("/46", 1, true), "the box's lid: games going, puzzles finished, achievements")
     -- a game's card pressed: one menu (Continue, Your online games, Theme…, New game with friends…, Open game, New game vs computer, Cancel)
     local UIM = package.loaded["ui/uimanager"]
     local saved = { show = UIM.show, close = UIM.close, bd = package.loaded["ui/widget/buttondialog"], hg = package.loaded["gzreader_hubgames"],
