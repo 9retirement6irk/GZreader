@@ -96,6 +96,12 @@ function EndBook:onPageForward()
 end
 
 function EndBook:openBook(path)
+    -- GZreader: a book on the server, not on the Kindle: its page, with Download (gzreader_endnext.lua)
+    local gz_ok, GzNext = pcall(require, "gzreader_endnext")
+    if gz_ok and type(GzNext) == "table" and GzNext.isServer(path) then
+        if not self.preview then GzNext.open(path) end
+        return true
+    end
     if self.preview or path == self.data.file then return self:showCover(path) end
     local ui = self.ui
     UIManager:nextTick(function()

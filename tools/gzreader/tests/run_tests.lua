@@ -31201,5 +31201,81 @@ print("End of a book as the widget board (gzreader_endboard.lua), while Home is 
     check(not bsrc:find("~= nil", 1, true) or not bsrc:find("ink(", 1, true), "no colour compared with nil")
 end)()
 
+print("End of a book: what's next from the book server too (gzreader_endnext.lua)")
+;(function()
+    local Next = require("gzreader_endnext")
+    check(Next.isServer("gznext:12") and not Next.isServer("/mnt/us/b.epub") and not Next.isServer("gzserver:12") and Next.pathOf(7) == "gznext:7",
+        "a book on the server, not on the Kindle: a gznext: path (not Home's server books' gzserver:)")
+    local here = { ["3"] = "/b/three.epub" }
+    local function at(id) return here[tostring(id)] end
+    local recs = { next_series = { "/b/three.epub", "/b/copied.epub" }, author = { "/b/a1.epub" }, continue = { "/b/c.epub" } }
+    local lists = {
+        series = { { id = 1, title = "One", seriesNumber = 1 }, { id = 2, title = "Two", seriesNumber = 2 },
+            { id = 4, title = "Four", seriesNumber = 4 }, { id = 3, title = "Three", seriesNumber = 3 }, { id = 9, title = "Side story" } },
+        author = { { id = 4, title = "Four" }, { id = 20, title = "Standalone" }, { id = 21, title = "Essays" } },
+        similar = { { id = 30, title = "Like it" }, { id = 2, title = "Two" } },
+    }
+    local out, books = Next.merge(recs, lists, { id = 2, series_index = 2 }, at)
+    check(table.concat(out.next_series, " ") == "/b/three.epub gznext:4 gznext:9 gznext:1 /b/copied.epub",
+        "Next in series: from the book after this one in order (the one on the Kindle as it is, the others from the server), the earlier ones after, then the Kindle's own")
+    check(books["gznext:4"] and books["gznext:4"].title == "Four" and books["/b/three.epub"] == nil and books["gznext:2"] == nil,
+        "the server's books not on the Kindle are kept by their path; the finished book isn't among them")
+    check(table.concat(out.author, " ") == "gznext:20 gznext:21 /b/a1.epub",
+        "More by the author: the server's (a book of the series isn't repeated), then the Kindle's own")
+    check(table.concat(out.similar, " ") == "gznext:30" and out.continue == recs.continue and #recs.next_series == 2,
+        "Similar from the server (not the book itself); the books read on as they were; the page's own lists untouched")
+    local same = Next.merge(recs, {}, {}, at)
+    check(same.next_series == recs.next_series and same.author == recs.author and same.similar == nil,
+        "nothing from the server: the page's own recommendations")
+    -- the book server's lists, with and without the book's id there
+    local Related = require("gzreader_related")
+    local calls = {}
+    local api = { READABLE_TYPES = { "EPUB" },
+        related = function(_a, b) calls[#calls + 1] = "related " .. tostring(b.id); return { series = {} } end,
+        listBooks = function(_a, prm) calls[#calls + 1] = "list " .. tostring(prm.series or prm.authors); return { content = { { id = 5 } } } end,
+        recommendations = function() calls[#calls + 1] = "similar"; return {} end }
+    Related.gather(api, { id = 8, seriesName = "S", authors = { "A" } })
+    local without = Related.gather(api, { seriesName = "S", authors = { "A" } })
+    check(calls[1] == "related 8" and calls[2] == "list S" and calls[3] == "list A" and calls[4] == nil and without.series[1].id == 5,
+        "a book the server has: its own related books; one copied onto the Kindle: the server's books of its series and author (no Similar)")
+    -- asking: once a book, in the background; then the page is drawn again
+    local keep_plugin, keep_async, keep_net, keep_covers = Next.plugin, package.loaded["gzreader_async"], package.loaded["gzreader_net"], package.loaded["gzreader_covers"]
+    local asked, drawn = 0, 0
+    local fake = { api = { isPaired = function() return true end, READABLE_TYPES = { "EPUB" },
+            related = function(_a, b) asked = asked + 1; return { series = { { id = 41, title = "Book Two", seriesNumber = 2 } } } end },
+        entryForPath = function(_p, path) return path == "/b/one.epub" and "40" or nil end,
+        localPathFor = function() return nil end }
+    Next.plugin = function() return fake end
+    package.loaded["gzreader_async"] = { run = function(a, fn, cb) cb(fn(a)) end }
+    package.loaded["gzreader_net"] = { usb = false }
+    package.loaded["gzreader_covers"] = { state = function() return "missing" end, fetch = function(_p, wanted, cb) cb(#wanted) end }
+    Next.asked = {}
+    local first = Next.withServer({ next_series = {} }, "/b/one.epub", { series = "S", series_index = 1, authors = "A" }, function() drawn = drawn + 1 end)
+    local second = Next.withServer({ next_series = {} }, "/b/one.epub", { series = "S", series_index = 1, authors = "A" }, function() drawn = drawn + 1 end)
+    check(asked == 1 and drawn == 2 and second.next_series[1] == "gznext:41" and Next.books["gznext:41"].title == "Book Two",
+        "the server asked once for the book; the page drawn again with its answer (and its covers); the next book there, not on the Kindle")
+    check(#Next.withServer({ x = 1 }, "/b/two.epub", {}, nil, true) == 0 and Next.withServer({ x = 1 }, "/b/two.epub", {}, nil, true).x == 1
+        and Next.asked["/b/two.epub"] == nil, "the settings' preview: nothing asked")
+    fake.api.isPaired = function() return false end
+    check(Next.withServer({ y = 1 }, "/b/three.epub", { series = "S" }).y == 1 and Next.asked["/b/three.epub"] == nil, "no server: nothing asked")
+    -- Home's record of such a book
+    local rec = Next.homeBook("gznext:41", true)
+    check(rec and rec.title == "Book Two" and rec.gz_server and rec.gz_cover_key == "gznext:41" and rec.file == "gznext:41"
+        and not rec.has_real_cover and Next.homeBook("gznext:999") == nil, "Home's record of a server book: its name, marked, its picture drawn as a server book's")
+    Next.plugin, package.loaded["gzreader_async"], package.loaded["gzreader_net"], package.loaded["gzreader_covers"] = keep_plugin, keep_async, keep_net, keep_covers
+    Next.asked, Next.books = {}, {}
+    -- the board offers Similar; the pages ask
+    local EB = require("gzreader_endboard")
+    local src = EB.sources({ similar = { "gznext:30" } }, {}, "")
+    check(#src == 1 and src[1].id == "similar" and src[1].label == "Similar", "the board's What's next: Similar, from the server")
+    local function has(file, s) local f = io.open(PLUGIN .. "/../zenos.koplugin/" .. file); local t = f and f:read("*a") or ""; if f then f:close() end; return t:find(s, 1, true) ~= nil end
+    check(has("modules/reader/end_book_data.lua", "GzNext.withServer(recommendations, file, book, refresh, preview)")
+        and has("modules/reader/end_book.lua", "GzNext.isServer(path)") and has("modules/reader/end_book.lua", "GzNext.open(path)")
+        and has("modules/filebrowser/patches/home_page.lua", "GzNext.homeBook(path, metadata_only, cover_dims)"),
+        "ZenOS's end-of-book page mixes them in, shows them like any book and opens their page")
+    local rsrc = io.open(PLUGIN .. "/gzreader_serverrecent.lua"):read("*a")
+    check(rsrc:find("Next.isServer(key)", 1, true) and rsrc:find("if bb then arrow(bb) end", 1, true), "…with the small arrow of a book not on the Kindle on its cover")
+end)()
+
 print(string.format("\n%d passed, %d failed", pass, fail))
 os.exit(fail == 0 and 0 or 1)

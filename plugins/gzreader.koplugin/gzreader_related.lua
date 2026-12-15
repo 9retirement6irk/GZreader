@@ -76,7 +76,8 @@ end
 --- related() when it has one (BookOrbit), else the series and the author from the book list and
 --- Similar from the recommendations. `book`: { id, seriesName, authors }.
 function Related.gather(api, book)
-    if type(api.related) == "function" then return api:related(book) end
+    -- (a book that isn't on the server, such as one copied onto the Kindle: by its series and author only)
+    if book.id ~= nil and type(api.related) == "function" then return api:related(book) end
     local out = {}
     local function page(params)
         params.page, params.size, params.fileType = 0, 20, api.READABLE_TYPES
@@ -90,7 +91,7 @@ function Related.gather(api, book)
     if type(author) == "string" and author ~= "" then
         out.author = page{ authors = author, sort = "title", dir = "asc" }
     end
-    if type(api.recommendations) == "function" then
+    if book.id ~= nil and type(api.recommendations) == "function" then
         local ok, list = pcall(api.recommendations, api, book.id, 16)
         if ok and type(list) == "table" then out.similar = list end
     end
