@@ -520,7 +520,8 @@ function Screen_.gameMenu(plugin, kind, h)
     if h.theme then title = title .. " · " .. h.theme end
     if guest then title = T(_("%1 · %2 plays as a guest"), title, guest) end
     -- a touch screen: the sheet (the game, how it stands, one main key, tiles); keys: the list
-    if require("gzreader_touch").on() then
+    local okt, touch = pcall(function() return require("gzreader_touch").on() end)
+    if okt and touch then
         local standing = {}
         if h.how == "started" then standing[#standing + 1] = _("You have a game going") end
         if h.theme then standing[#standing + 1] = T(_("theme: %1"), h.theme) end

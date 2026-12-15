@@ -26957,7 +26957,7 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
             local wr = GM.wrap({ 200, 260, 120 }, 480, 10)
             check(#wr == 2 and #wr[1] == 2 and wr[2][1] == 3 and #GM.wrap({ 600 }, 480, 10) == 1, "the small keys wrap to the sheet's width")
             local bsrc = io.open(PLUGIN .. "/gzreader_gameboardscreen.lua"):read("*a")
-            check(bsrc:find('if require("gzreader_touch").on() then', 1, true) and bsrc:find('require("gzreader_gamemenu").new{', 1, true)
+            check(bsrc:find('local okt, touch = pcall(function() return require("gzreader_touch").on() end)', 1, true) and bsrc:find('require("gzreader_gamemenu").new{', 1, true)
                 and bsrc:find('require("ui/widget/buttondialog"):new{ title = title', 1, true),
                 "the game's menu: the sheet on a touch screen, the list on a Kindle with keys (and if the sheet can't be made)")
         end
