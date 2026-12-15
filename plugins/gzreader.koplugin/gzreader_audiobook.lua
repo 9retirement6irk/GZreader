@@ -141,7 +141,11 @@ function Audiobook.load(plugin, book_id)
     f:close()
     if not ok or type(data) ~= "table" or type(data.files) ~= "table" then return nil end
     for _i, p in ipairs(data.files) do
-        if lfs.attributes(dir .. "/" .. p, "mode") ~= "file" then return nil end
+        -- (a track the narration converted for this Kindle is its chunks now, the file gone: it's
+        -- there all the same. Taken as missing, a narrated book whose audio is beside it couldn't
+        -- be listened to at all: its audio was looked for in the book again, where it no longer is)
+        if lfs.attributes(dir .. "/" .. p, "mode") ~= "file"
+            and lfs.attributes(dir .. "/" .. p .. ".chunks/index.json", "mode") ~= "file" then return nil end
     end
     data.dir = dir
     return data

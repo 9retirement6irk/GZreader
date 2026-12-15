@@ -129,6 +129,44 @@ function Pod.root(plugin) return require("gzreader_places").podcasts(plugin:libr
 
 function Pod.dirFor(plugin, id) return Pod.root(plugin) .. "/" .. tostring(math.floor(tonumber(id) or 0)) end
 
+local function redrawShown()
+    if Pod.instance and not Pod.instance.closed then Pod.instance:redraw(true) end
+end
+
+--- An episode's picture, when it's here and small enough to draw at once: its file. Else nil, and
+--- it's fetched (or made small) in the background; the player is drawn again when it's here.
+function Pod.cover(plugin, ep)
+    if type(ep) ~= "table" or not ep.id then return nil end
+    return require("gzreader_podart").file(Pod.dirFor(plugin, ep.id) .. "/cover.jpg", ep.art, redrawShown)
+end
+
+--- Where a show's picture is kept.
+function Pod.showArtFile(plugin, id)
+    return Pod.root(plugin) .. "/.art/" .. tostring(math.floor(tonumber(id) or 0)) .. ".jpg"
+end
+
+--- The pictures of `shows` ({ id =, art = }…) that are here: { [id] = file }; the others are
+--- fetched together in the background, and the player is drawn again when they're here.
+function Pod.showArt(plugin, shows)
+    local Art = require("gzreader_podart")
+    local have, wanted = {}, {}
+    for _i, s in ipairs(shows or {}) do
+        local file = Pod.showArtFile(plugin, s.id)
+        if Art.ready(file) then have[s.id] = file
+        elseif s.art then wanted[#wanted + 1] = { file = file, url = s.art } end
+    end
+    if #wanted > 0 then
+        require("util").makePath(Pod.root(plugin) .. "/.art")
+        Art.want(wanted, redrawShown)
+        -- (ones that came at once)
+        for _i, s in ipairs(shows) do
+            local file = Pod.showArtFile(plugin, s.id)
+            if not have[s.id] and Art.ready(file) then have[s.id] = file end
+        end
+    end
+    return have
+end
+
 --- The music player's collection for an episode that's on the Kindle, or nil.
 function Pod.kept(plugin, id)
     local c = Music().load(Pod.dirFor(plugin, id))
@@ -367,21 +405,8 @@ function Pod.fetch(plugin, ep, opts)
     local copy = {}
     for k, v in pairs(ep) do if type(v) ~= "function" and type(v) ~= "table" then copy[k] = v end end
     writeJson(dir .. "/episode.json", copy)
-    -- its picture, for Now playing (small, beside the download)
-    local art = ep.art
-    if art and art:match("^https?://") and lfs.attributes(dir .. "/cover.jpg", "mode") ~= "file" then
-        Async().run(nil, function()
-            local fh = io.open(dir .. "/cover.part", "wb")
-            if not fh then return false end
-            local code = require("gzreader_api").rawRequest("GET", art, { headers = { ["Accept"] = "*/*" }, sink = require("ltn12").sink.file(fh),
-                timeouts = { 10, 40 }, log_url = (art:gsub("[?#].*$", "")) })
-            if code == 200 and (lfs.attributes(dir .. "/cover.part", "size") or 0) > 0 then
-                return os.rename(dir .. "/cover.part", dir .. "/cover.jpg") and true or false
-            end
-            os.remove(dir .. "/cover.part")
-            return false
-        end, function() end, "podcast cover")
-    end
+    -- its picture, for Now playing (made small in the background: gzreader_podart.lua)
+    Pod.cover(plugin, ep)
     return st
 end
 
@@ -584,7 +609,7 @@ function Pod:items()
         callback = function() self:go({ kind = "downloaded" }) end }
     for _i, s in ipairs(lists and lists.shows or {}) do
         items[#items + 1] = { text = s.name, mandatory = (s.unheard and s.unheard > 0) and T(_("%1 new"), s.unheard) or (s.count and tostring(s.count) or nil),
-            gz_icon = Pod.ICON, gz_show = s.id, dim = s.video or nil, keep_menu_open = true, callback = function() self:openShow(s) end }
+            gz_icon = Pod.ICON, gz_show = s.id, gz_art = s.art, dim = s.video or nil, keep_menu_open = true, callback = function() self:openShow(s) end }
     end
     if lists and #lists.shows == 0 then
         items[#items + 1] = { text = _("No shows yet. Subscribe to some in PinePods."), select_enabled = false, dim = true }
