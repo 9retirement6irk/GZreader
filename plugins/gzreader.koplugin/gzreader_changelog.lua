@@ -9,6 +9,7 @@ return {
     {
         version = "next",
         changes = {
+            { short = "Word Tiles on a keyboard Kindle: type your word on the board (Del takes a tile back)", text = "On a Kindle with a keyboard, Word Tiles takes typing: each letter lays that tile from your rack on the square you're on and moves to the next, across, or down if you last moved up or down with the 5-way. Spell the whole word over the tiles already on the board, or type only your own letters. With no tile of a letter, a blank tile stands for it. Del takes the last one back; while swapping, a letter ticks that tile. Picking tiles with the 5-way and Press works as before." },
             { short = "Word Tiles: YOUR TURN on the bar at the top, and tap a word on the board to look it up", text = "Word Tiles says whose turn it is at the right of the bar at the top: YOUR TURN on a white plate (yellow on a colour screen), anyone else's name in an outline; the score of whoever's turn it is stands on a black plate instead of a thin underline. In a game on your hub the screen flashes once when the turn comes round to you. Tap a tile of any word on the board (with keys: Press on it) to look the word up in the dictionary; where two words cross, it asks which one." },
         },
     },

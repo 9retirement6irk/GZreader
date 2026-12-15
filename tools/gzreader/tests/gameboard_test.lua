@@ -1564,6 +1564,71 @@ do
         UIM.close = function() end
         local page = { note = "x", view = function() return { board = board } end, redraw = function() return true end }
         local src = io.open(PLUGIN .. "/gzreader_wordtilesscreen.lua"):read("*a")
+        -- typing tiles on a Kindle with a keyboard
+        do
+            local k1, b1 = WS.typeTile({ "A", "E", "?", "E" }, { [2] = true }, "E")
+            local k2, b2 = WS.typeTile({ "A", "E", "?", "E" }, { [2] = true, [4] = true }, "E")
+            local k3 = WS.typeTile({ "A", "E", "?" }, { [3] = true }, "Z")
+            check(k1 == 4 and b1 == false and k2 == 3 and b2 == true and k3 == nil and WS.typeTile({}, {}, "A") == nil,
+                "word tiles, typing: a letter is the first tile of it not yet laid; none left: a blank stands for it; neither: nothing")
+            -- (the board: CAT across row 8 from column 7, TEa down column 9)
+            local function spot(r, c, dir, l) local j, what = WS.typeSpot(board, WT.at(r, c), dir, l); return j and (table.concat({ WT.rc(j) }, ",") .. " " .. what) or "none" end
+            check(WS.typeNext(WT.at(8, 6), "a") == WT.at(8, 7) and WS.typeNext(WT.at(8, 6), "d") == WT.at(9, 6) and WS.typeNext(WT.at(8, 15), "a") == nil
+                and WS.typeNext(WT.at(15, 3), "d") == nil, "…typing goes on a square at a time, across or down; not past the edge")
+            check(spot(8, 6, "a", "S") == "8,6 lay" and spot(8, 7, "a", "C") == "8,7 over" and spot(8, 7, "a", "S") == "8,10 lay" and spot(8, 7, "a", "T") == "8,9 over"
+                and spot(8, 9, "d", "A") == "10,9 over" and spot(8, 9, "d", "S") == "11,9 lay" and spot(15, 15, "a", "S") == "15,15 lay",
+                "…a letter goes on an empty square; on the board's own tiles it's typed over when it's theirs, and goes past them when it isn't")
+            local full = ("."):rep(210) .. ("X"):rep(15)
+            check(WS.typeSpot(full, WT.at(15, 10), "a", "S") == nil, "…no empty square left on the line: nowhere")
+            check(WS.typeBack(board, { [WT.at(8, 6)] = 1 }, WT.at(8, 10), "a") == WT.at(8, 6) and WS.typeBack(board, { [WT.at(8, 4)] = 1 }, WT.at(8, 6), "a") == nil
+                and WS.typeBack(board, { [WT.at(7, 9)] = 2 }, WT.at(11, 9), "d") == WT.at(7, 9) and WS.typeBack(board, {}, WT.at(8, 1), "a") == nil,
+                "…Del finds the last tile typed back along the line, over the board's tiles, no further than an empty square")
+            local envk = setmetatable({ Page = {}, Screen_ = WS, WT = function() return WT end, _ = function(x) return x end, T = require("ffi/util").template }, { __index = _G })
+            for _i, name in ipairs({ "onWtKey", "onWtDel", "onWtMove", "usedTray" }) do
+                local fn = assert(loadstring(assert(src:match("(    function Page:" .. name .. "%(.-\n    end\n)"), name), name))
+                setfenv(fn, envk)
+                fn()
+            end
+            local pg = setmetatable({ tray = { "D", "O", "G", "S", "?", "E", "O" }, placed = {}, blankAs = {}, note = "", focus = { zone = "rack", r = 9, c = 7, k = 1, b = 1 },
+                view = function() return { board = board } end, redraw = function() return true end, buttonIds = function() return { "play" } end }, { __index = envk.Page })
+            pg:onWtKey("D"); pg:onWtKey("O"); pg:onWtKey("G")
+            check(pg.focus.zone == "board" and pg.placed[WT.at(9, 7)] == 1 and pg.placed[WT.at(9, 8)] == 2 and pg.placed[WT.at(9, 10)] == 3 and pg.focus.c == 11,
+                "…D O G typed from the rack: laid across from where you are, going past the tile the board has in the way (" .. pg.focus.c .. ")")
+            pg:onWtKey("O"); pg:onWtKey("O")
+            local blank_note = pg.note
+            pg:onWtKey("Z")
+            check(pg.placed[WT.at(9, 11)] == 7 and pg.placed[WT.at(9, 12)] == 5 and pg.blankAs[5] == "O" and blank_note == "Your blank tile stands for O."
+                and pg.note == "You have no Z on your rack." and pg.placed[WT.at(9, 13)] == nil and pg.focus.c == 13,
+                "…a second O, then the blank standing for a third (said); a letter you hold no tile for, the blank gone: said, nothing laid")
+            pg.focus.c = 12
+            pg:onWtKey("E")
+            check(pg.placed[WT.at(9, 12)] == 6 and pg.blankAs[5] == nil and pg.focus.c == 13, "…a letter typed on a tile of this turn's takes its place (the blank is back on the rack)")
+            pg.focus.c = 12
+            pg.tray[5] = "S" -- (no blank to stand for it)
+            pg:onWtKey("Q")
+            pg.tray[5] = "?"
+            check(pg.placed[WT.at(9, 12)] == 6 and pg.note == "You have no Q on your rack.", "…unless you don't hold it: the tile stays")
+            pg.focus.c = 13
+            pg:onWtDel(); pg:onWtDel()
+            check(pg.placed[WT.at(9, 12)] == nil and pg.placed[WT.at(9, 11)] == nil and pg.placed[WT.at(9, 10)] == 3 and pg.focus.c == 11,
+                "…Del takes back the last typed, then the one before; you're left on its square")
+            -- down a column, through the tiles on the board (TEa is down column 9 from row 8)
+            pg.placed, pg.blankAs = {}, {}
+            pg.focus = { zone = "board", r = 6, c = 9, k = 1, b = 1 }
+            pg:onWtMove("s") -- (to row 7: typing now goes down)
+            pg:onWtKey("S"); pg:onWtKey("T"); pg:onWtKey("E"); pg:onWtKey("A"); pg:onWtKey("D")
+            check(pg.type_dir == "d" and pg.placed[WT.at(7, 9)] == 4 and pg.placed[WT.at(11, 9)] == 1 and pg.focus.r == 12 and next(pg.placed, next(pg.placed, next(pg.placed))) == nil,
+                "…after moving down, typing goes down; STEAD spelled through TEA lays only the S and the D (row " .. pg.focus.r .. ")")
+            -- swapping: a letter ticks that tile
+            pg.swapping = {}
+            pg:onWtKey("O"); pg:onWtKey("O")
+            local two = pg.swapping[2] and pg.swapping[7]
+            pg:onWtKey("O")
+            check(two and pg.swapping[7] == nil and pg.swapping[2], "…while swapping, a letter ticks that tile (each of them in turn), then unticks one")
+            check(src:find('self.key_events["WtKey" .. letter] = { { letter }, event = "WtKey", args = letter }', 1, true) ~= nil
+                and src:find('self.key_events.WtDel = { { "Del" }, { "Backspace" } }', 1, true) ~= nil and src:find("self.keyboard = Device:hasKeyboard() and true or false", 1, true) ~= nil,
+                "…the letters and Del are keys of the page on a Kindle with a keyboard")
+        end
         local body = src:match("(    function Page:define%(i%).-\n    end\n)")
         local env = setmetatable({ Page = {}, Screen_ = WS, UIManager = UIM, _ = function(x) return x end, T = require("ffi/util").template }, { __index = _G })
         local chunk = assert(loadstring(body, "define"))

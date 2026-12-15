@@ -135,6 +135,8 @@ A crossword game with letter tiles, against the computer or people on your hub. 
 
 To take a tile back, tap it on the board. Tap two rack tiles one after the other to change their places; **Shuffle** mixes them. A blank tile asks which letter it is. With keys: the 5-way moves over the board, the rack and the buttons, and Press picks up and lays tiles.
 
+**On a Kindle with a keyboard, type your word.** Each letter lays that tile from your rack on the square you're on and moves to the next, across, or down if you last moved up or down with the 5-way (the line under the board says which). Spell the whole word, typing over the tiles the board already has, or type only your own letters: they go past the board's tiles. With no tile of a letter, a blank tile stands for it (the game says so). **Del** takes the last one back. A letter typed on a tile you've just laid takes its place. While swapping, a letter ticks that tile.
+
 The computer plays everyday words. Against people on your hub, 2 to 4 can play; the hub keeps the bag, so nobody sees anyone else's tiles.
 
 **Whose turn it is** is at the right of the bar at the top: **YOUR TURN** on a white plate (yellow on a colour screen), or the other player's name in an outline. Their score is on a black plate too. In a game on your hub, the screen flashes once when the turn comes round to you.
