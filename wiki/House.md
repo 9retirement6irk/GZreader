@@ -21,16 +21,17 @@ Use an **administrator's** token to see your rooms. Another user's token still w
 
 ## What the tab shows
 
-In the Bookshelf view the tab is a wall of fittings:
+In the Bookshelf view the tab is a **Tactile Bento** board titled **Home Assistant**, combining widget-board cards with skeuomorphic controls:
 
-<img src="https://raw.githubusercontent.com/9retirement6irk/GZreader/main/docs/screenshots/pw-house-wall.png" alt="The hallway on a Paperwhite" width="300">
+<img src="https://raw.githubusercontent.com/9retirement6irk/GZreader/main/docs/screenshots/pw-house-wall.png" alt="The House tab on a Paperwhite" width="300">
 
-- The **hallway** has the home's thermostat, locks and garage doors, and a plate for each room showing its lights, temperature and what's playing.
-- **Tap a room's plate** to open it: switches, dimmers, thermostats, sensors, locks, blinds, speakers and TVs, each drawn as itself. **All lights** turns a room's lights on or off.
-- On a colour screen: a lit lamp shows its bulb's colour; a locked door is green and an unlocked one red (amber while it's on its way or jammed); the garage door's lamp and a door or window contact's lamp are green closed and red open; a room with a light on has a warm plate.
-- **Scenes** are keys on a keypad.
+- **Header**: **Home Assistant** with indoor temperature, lights on, and entry security at a glance, plus **Edit** and **Refresh** buttons.
+- **Climate hero & quick cards**: a black thermostat dial card with direct **−** / **+** buttons alongside 2×2 mini skeuomorphic cards for **Front door** (deadbolt), **Garage** (panelled door), **Porch** (wall toggle), and **Scenes** (quick circular buttons).
+- **Rooms**: a featured room card (warm-tinted on a colour screen when lit, with an inline brightness bar and speaker play/pause strip) beside a **Rooms** card listing the other rooms with quick light toggles. The featured room also lists its other devices (thermostats, sensors, TVs…) as far as there's room; on a tall screen such as a Scribe's the board fills the screen. **Tap a room** to open its Bento view of dimmers (with colour gel swatches), switches, thermostats, sensors, locks, blinds, speakers, and TVs; **All on / All off** switches all lights in the room.
+- **Scents**: a card at the foot showing your active fragrance and low-stock count (when Fragrance Cards are installed in Home Assistant).
+- On a colour screen: a lit room or porch card is tinted warm; bulb indicators show the bulb's colour; a locked door or shut garage is green and an unlocked or open one red (amber while jammed); the thermostat's arc is orange while heating and blue while cooling.
 
-Tap a fitting to switch it or open its controls. The other views show a plain list. The tab refreshes every 30 seconds while it's open.
+Tap **Edit** (or hold the board) to show or hide individual **Board cards** or **Rooms and devices** directly from the House tab. The other views show a plain list. The tab refreshes every 30 seconds while it's open.
 
 ### Speakers and TVs
 

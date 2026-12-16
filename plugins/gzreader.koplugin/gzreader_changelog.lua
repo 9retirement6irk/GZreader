@@ -56,6 +56,7 @@ return {
             { short = "Fewer writes while House is open", text = "House keeps checking your devices every 30 seconds. When nothing changes, it updates the saved time every ten minutes." },
             { short = "Quicker switch lookups in House", text = "House finds each switch by ID when checking the list, saving work in homes with many devices." },
             { short = "House controls follow changes made elsewhere", text = "Keep a device panel open to see changes from Home Assistant on the next 30-second refresh." },
+            { short = "House tab: Tactile Bento board with Home Assistant header, Scents card, and on-tab entity editing", text = "In the Bookshelf view, the House tab now opens as a Tactile Bento widget board titled Home Assistant: a black climate dial card with direct − / + buttons, 2×2 mini skeuomorphic cards for Front door, Garage, Porch, and Scenes, a featured room card with inline dimmer bars and speaker controls, a Rooms card with quick light switches, and a Scents card at the foot. The board fills the screen on a tall Kindle such as a Scribe, the featured room lists its other devices, and long names and modes are shown in full. Tap Edit (or hold the board) to show or hide board cards, rooms, and individual entities directly from the House tab." },
         },
     },
     {

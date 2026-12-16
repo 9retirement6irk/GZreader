@@ -19,8 +19,9 @@ before and after, the volume, shuffle and repeat, on and off, the ones it
 can do; a Music Assistant player also chooses what to play (its playlists,
 albums, artists, radio, or a search).
 
-In the Bookshelf view the same rows are drawn as a wall with a fitting for
-each device (gzreader_houseview.lua); the other views keep this list.
+In the Bookshelf view the tab is drawn as a Tactile Bento board of cards
+with skeuomorphic controls (gzreader_houseview.lua); the other views keep
+this list.
 
 Rooms are Home Assistant's areas; with a token that isn't an administrator's
 the list is grouped by kind instead (gzreader_homeassistant.lua says why).
@@ -234,7 +235,7 @@ function House:rootItems()
     end
     if not shown_any then
         items[#items + 1] = { text = _("Nothing to show: every room is hidden, or Home Assistant has no lights, switches or the like."),
-            select_enabled = false, dim = true }
+            gz_house_empty = true, select_enabled = false, dim = true }
     end
     if self.err then
         items[#items + 1] = { text = HA().why(self.err), select_enabled = false, dim = true }
@@ -459,7 +460,8 @@ function House:level(e, what, value)
     self.levels[key] = L
     L.want = value
     self:hold(e.id, what, value)
-    if self.panel and not self.panel.closed then self.panel:sync() end
+    if self.panel and not self.panel.closed then self.panel:sync()
+    elseif self.menu and self.menu._gz_wall then self:redraw() end
     if L.busy then return end
     if L.timer then UIManager:unschedule(L.timer) end
     L.timer = function()
@@ -845,7 +847,7 @@ function House.show(plugin)
     self.menu.key_events.LeftButtonTap = nil
     pcall(require("gzreader_tabs").decorate, self.menu, _("House"))
     require("gzreader_rows").apply(self.menu)
-    -- the Bookshelf view: the rooms as a wall with their fittings (gzreader_houseview.lua)
+    -- the Bookshelf view: Tactile Bento board (gzreader_houseview.lua)
     pcall(function() require("gzreader_houseview").apply(self) end)
     -- Alt + Q, W, E… switch the bottom tabs (as in the other tabs)
     local digits = { "1", "2", "3", "4", "5", "6", "7", "8", "9" }
@@ -864,6 +866,7 @@ function House.show(plugin)
     self.menu.onCloseWidget = function(m, ...)
         self.closed = true
         if self.panel and not self.panel.closed then UIManager:close(self.panel) end
+        if self.edit_menu then UIManager:close(self.edit_menu); self.edit_menu = nil end
         if self.tick then UIManager:unschedule(self.tick) end
         pcall(function() Net().release("house") end)
         if House.instance == self then House.instance = nil end
@@ -981,6 +984,81 @@ function House.find(plugin, after)
     end, { reason = "finding Home Assistant" })
 end
 
+---------------------------------------------------------------- board editing
+
+House.BOARD_CARDS = {
+    { id = "climate", label = _("Hallway climate") },
+    { id = "front_door", label = _("Front door") },
+    { id = "garage", label = _("Garage") },
+    { id = "porch", label = _("Porch") },
+    { id = "scenes", label = _("Scenes") },
+    { id = "featured_room", label = _("Featured room") },
+    { id = "rooms", label = _("Rooms") },
+    { id = "scents", label = _("Scents") },
+}
+
+--- Cards hidden on the House board: { [id] = true }.
+function House.boardHidden(plugin)
+    local st = store(plugin)
+    return type(st.board_hidden) == "table" and st.board_hidden or {}
+end
+
+--- Show or hide a card on the House board, saving and redrawing if open.
+function House.setBoardHidden(plugin, id, hide)
+    local st = store(plugin)
+    st.board_hidden = type(st.board_hidden) == "table" and st.board_hidden or {}
+    st.board_hidden[id] = hide and true or nil
+    if next(st.board_hidden) == nil then st.board_hidden = nil end
+    plugin:save()
+    if House.instance and not House.instance.closed then House.instance:redraw() end
+end
+
+--- Items for the on-tab Edit sheet: Board cards + Rooms and devices.
+function House:editItems()
+    local plugin = self.plugin
+    local cards = {}
+    for _i, c in ipairs(House.BOARD_CARDS) do
+        cards[#cards + 1] = {
+            text = c.label,
+            checked_func = function() return not House.boardHidden(plugin)[c.id] end,
+            callback = function() House.setBoardHidden(plugin, c.id, not House.boardHidden(plugin)[c.id]) end,
+        }
+    end
+    local items = {
+        { text = _("Board cards"), separator = true, sub_item_table = cards },
+    }
+    for _i, r in ipairs(House.roomItems(plugin, self.house)) do items[#items + 1] = r end
+    items.title = _("Edit House board")
+    return items
+end
+
+--- Open the visibility editor right from the House tab (Board cards +
+--- Rooms and devices, synced with Settings → Accounts and services → House).
+function House:editMenu()
+    if self.closed then return end
+    local Device = require("device")
+    local CenterContainer = require("ui/widget/container/centercontainer")
+    local TouchMenu = require("ui/widget/touchmenu")
+    local items = self:editItems()
+    items.icon = "appbar.settings"
+    local container = CenterContainer:new{ ignore = "height", dimen = Device.screen:getSize() }
+    local menu = TouchMenu:new{
+        width = Device.screen:getWidth(),
+        last_index = 1,
+        tab_item_table = { items },
+        show_parent = container,
+    }
+    container[1] = menu
+    menu.close_callback = function()
+        UIManager:close(container)
+        if self.edit_menu == container then self.edit_menu = nil end
+        if not self.closed then self:redraw() end
+    end
+    self.edit_menu = container
+    UIManager:show(container)
+    return container
+end
+
 ---------------------------------------------------------------- Settings
 
 --- Settings → Accounts and services → House.
@@ -1060,8 +1138,8 @@ end
 
 --- Settings → Accounts and services → House → Rooms and devices: a room's
 --- devices to tick, and the room itself.
-function House.roomItems(plugin)
-    local house = (House.instance and House.instance.house) or HA().loadCache()
+function House.roomItems(plugin, house)
+    house = house or (House.instance and House.instance.house) or HA().loadCache()
     if not house or #(house.rooms or {}) == 0 then
         return { { text = _("Open the House tab once to load your rooms."), enabled = false } }
     end
