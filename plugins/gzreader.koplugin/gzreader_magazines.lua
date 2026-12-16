@@ -48,12 +48,21 @@ function Mag.key(store)
     return m and tostring(m.id) or ""
 end
 
---- Choose `lib` ({ id, name }) as the magazine library, or none (nil).
-function Mag.set(plugin, lib)
+--- BookOrbit defaults to automatic unless the user chose a library or Off.
+function Mag.automatic(store)
+    local m = store.magazines
+    return store.backend == "bookorbit" and (type(m) ~= "table" or m.server ~= store.server
+        or m.user ~= store.username or m.auto == true)
+end
+
+--- Choose a library, or none. An automatic choice follows the server.
+function Mag.set(plugin, lib, auto)
     local store = plugin.store
     if lib and lib.id ~= nil then
-        store.magazines = { server = store.server, user = store.username, id = lib.id,
+        store.magazines = { server = store.server, user = store.username, id = lib.id, auto = auto,
             name = type(lib.name) == "string" and lib.name or tostring(lib.id) }
+    elseif store.backend == "bookorbit" and not auto then
+        store.magazines = { server = store.server, user = store.username } -- explicit Off
     else
         store.magazines = nil
     end
@@ -78,13 +87,20 @@ function Mag.choose(plugin, on_done)
             local ButtonDialog = require("ui/widget/buttondialog")
             local cur = Mag.get(plugin)
             local dialog
-            local function pick(lib)
+            local automatic = Mag.automatic(plugin.store)
+            local function pick(lib, auto)
                 UIManager:close(dialog)
-                Mag.set(plugin, lib)
+                Mag.set(plugin, lib, auto)
                 Mag.changed(plugin)
                 if on_done then on_done() end
             end
             local buttons = {}
+            if plugin.store.backend == "bookorbit" and plugin.api:hasApiKey() then
+                buttons[1] = {{ text = (automatic and "✓ " or "") .. _("Automatic (BookOrbit)"),
+                    callback = function() pick(cur, true) end }}
+            else
+                automatic = false
+            end
             local sorted = {}
             for _i, lib in ipairs(libs) do
                 if type(lib) == "table" and lib.id ~= nil then sorted[#sorted + 1] = lib end
@@ -92,10 +108,10 @@ function Mag.choose(plugin, on_done)
             table.sort(sorted, function(a, b) return tostring(a.name or ""):lower() < tostring(b.name or ""):lower() end)
             for _i, lib in ipairs(sorted) do
                 local name = type(lib.name) == "string" and lib.name or tostring(lib.id)
-                local on = cur and tostring(cur.id) == tostring(lib.id)
+                local on = not automatic and cur and tostring(cur.id) == tostring(lib.id)
                 buttons[#buttons + 1] = {{ text = (on and "✓ " or "") .. name, callback = function() pick({ id = lib.id, name = name }) end }}
             end
-            buttons[#buttons + 1] = {{ text = (cur and "" or "✓ ") .. _("Off: no Magazines page"), callback = function() pick(nil) end }}
+            buttons[#buttons + 1] = {{ text = ((cur or automatic) and "" or "✓ ") .. _("Off: no Magazines page"), callback = function() pick(nil) end }}
             dialog = ButtonDialog:new{ title = _("Which library holds your magazines?"), buttons = buttons }
             local add = rawget(_G, "__ZEN_DIALOG_SHORTCUTS")
             if add then pcall(add, dialog) end

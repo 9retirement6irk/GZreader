@@ -30,7 +30,7 @@ local Index = {
 local function path() return DataStorage:getSettingsDir() .. "/gzreader_index.json" end
 local function progressPath() return DataStorage:getSettingsDir() .. "/gzreader_index.progress" end
 
-function Index.load(store)
+function Index.load(store, on_built)
     if Index.data and Index.data.server == store.server and Index.data.user == store.username
             and (Index.data.magazine_library or "") == require("gzreader_magazines").key(store) then
         return Index.data
@@ -39,6 +39,9 @@ function Index.load(store)
     if not f then return nil end
     local ok, data = pcall(JSON.decode, f:read("*a"))
     f:close()
+    if on_built and ok and type(data) == "table" and data.server == store.server and data.user == store.username then
+        on_built(data.detected_magazine)
+    end
     -- (built for another magazine library, or before one was chosen: built again, its counts would be off)
     if ok and type(data) == "table" and data.server == store.server and data.user == store.username
             and (data.magazine_library or "") == require("gzreader_magazines").key(store) then
@@ -185,7 +188,8 @@ function Index.build(plugin, show, on_done)
         end)
     end
     local store = plugin.store
-    local mag = require("gzreader_magazines").fromStore(store)
+    local Mag = require("gzreader_magazines")
+    local choice = store.magazines
     local out, prog = path() .. ".tmp", progressPath()
     os.remove(out); os.remove(prog)
     local started = os.time()
@@ -197,6 +201,14 @@ function Index.build(plugin, show, on_done)
         -- (Grimmory's pages are 50 books at most: one kept connection for all of them)
         local Api = require("gzreader_api")
         Api.poolBegin()
+        local mag, detected = Mag.fromStore(store), nil
+        if Mag.automatic(store) and api.magazineLibrary then
+            local ok, found = pcall(api.magazineLibrary, api)
+            if ok and found ~= nil then
+                detected = found
+                mag = found or nil
+            end
+        end
         local data, cerr = collect(api, function(page, pages)
             local f = io.open(prog, "wb")
             if f then f:write(page, " ", pages); f:close() end
@@ -215,6 +227,7 @@ function Index.build(plugin, show, on_done)
             end
             data.built_at = os.time()
             data.server, data.user = store.server, store.username
+            data.detected_magazine = detected
             data.magazine_library = mag and tostring(mag.id) or ""
             local f = io.open(out, "wb")
             if f then f:write(JSON.encode(data)); f:close() end
@@ -265,7 +278,15 @@ function Index.build(plugin, show, on_done)
                 os.remove(path())
                 os.rename(out, path())
                 Index.data = nil
-                finish(Index.load(store))
+                -- Commit the worker's choice only after a successful build.
+                -- A manual choice or account change during the scan wins.
+                finish(Index.load(store, function(found)
+                    if found == nil or plugin.store ~= store or store.magazines ~= choice or not Mag.automatic(store) then return end
+                    local mag = Mag.fromStore(store)
+                    if found and (not mag or mag.id ~= found.id or mag.name ~= found.name) or not found and mag then
+                        Mag.set(plugin, found, true)
+                    end
+                end))
                 -- (the copy's covers, a few at a time while Wi-Fi is on)
                 pcall(function() require("gzreader_libcopy").fetchCovers(plugin) end)
             else

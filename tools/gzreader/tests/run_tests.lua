@@ -5761,6 +5761,52 @@ end
         "issues grouped by magazine (letter case aside), the one with the newest issue first, issues in order")
     check(Mag.get(plugin) == nil and Browser.magazineItems({ plugin = plugin, api = plugin.api })[1].select_enabled == false,
         "no magazine library: none chosen, and the page says where to choose one")
+    do
+        local orbit = require("gzreader_bookorbit"):new({})
+        local libs = { { id = 1, name = "Magazines" }, { id = 2, name = "Weekly", regexMetadata = { preset = "magazines" } } }
+        local calls, status = 0, 200
+        function orbit:keyCall(method, path)
+            calls = calls + 1
+            if method == "GET" and path == "/api/v1/libraries" then return 200, libs end
+            if path == "/api/v1/libraries/2" then
+                return status, { id = 2, regexMetadata = { rules = { { pattern = "^(?<issue>.+)$", flags = "u" } } } }
+            end
+        end
+        local found = orbit:magazineLibrary()
+        check(found.id == 2 and found.name == "Weekly" and calls == 1 and not found.regexMetadata, "BookOrbit preset, never the name")
+        libs[2].regexMetadata, libs[2].accessLevel = nil, "viewer"
+        check(orbit:magazineLibrary().id == 2 and calls == 3, "viewer details and the equivalent issue rule")
+        status = 403
+        check(orbit:magazineLibrary() == nil, "incomplete scan cannot clear the choice")
+        status = 200
+        libs[1].regexMetadata = { preset = "magazines" }
+        check(orbit:magazineLibrary() == false, "two magazine libraries: no arbitrary choice")
+        libs = { { id = 1, name = "Magazines" } }
+        check(orbit:magazineLibrary() == false, "no preset: no match")
+        local store = plugin.store
+        local backend = store.backend
+        store.backend = "bookorbit"
+        local function refresh(result)
+            plugin.api.magazineLibrary = function() return result end
+            local done
+            Index.build(plugin, false, function(data) done = data or false end)
+            runLoop(function() return done ~= nil end, 30)
+            return done
+        end
+        local indexed = refresh(found)
+        check(indexed and indexed.total == 16 and Mag.key(store) == "2" and Mag.automatic(store),
+            "the first automatic build excludes issues and saves the choice")
+        check(refresh(nil).total == 16 and Mag.key(store) == "2", "a failed scan keeps the previous stand")
+        check(refresh(false).total == 32 and Mag.key(store) == "", "no match restores issues to Books")
+        Mag.set(plugin, nil)
+        check(not Mag.automatic(store) and refresh(found).total == 32 and Mag.key(store) == "", "explicit Off survives a refresh")
+        Mag.set(plugin, { id = 1, name = "Manual" })
+        check(not Mag.automatic(store) and refresh(found) and Mag.key(store) == "1", "manual choice wins")
+        Mag.set(plugin, Mag.get(plugin), true)
+        check(refresh(found).total == 16 and Mag.key(store) == "2", "switch back to automatic")
+        plugin.api.magazineLibrary, store.backend = nil, backend
+        Mag.set(plugin, nil)
+    end
     -- (the mock's even books are in library 2)
     Mag.set(plugin, { id = 2, name = "Non-fiction" })
     check(Mag.get(plugin).name == "Non-fiction" and Mag.key(plugin.store) == "2", "a magazine library chosen")
