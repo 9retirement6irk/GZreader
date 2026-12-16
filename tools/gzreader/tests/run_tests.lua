@@ -2238,6 +2238,26 @@ print("House tab (Home Assistant): connecting, rooms, switching, Settings, the p
     os.execute("kill $(cat " .. WORK .. "/ha.pid) $(cat " .. WORK .. "/ha2.pid) 2>/dev/null")
     plugin.store.homeassistant = nil
     HA.clearCache()
+    do
+        local snapshot = { at = 100, rooms = { { name = "Room" } } }
+        HA.saveCache(snapshot)
+        snapshot.at = 130
+        HA.saveCache(snapshot)
+        check(HA.loadCache().at == 100, "House: a poll with only a newer time skips the write")
+        snapshot.at = 700
+        HA.saveCache(snapshot)
+        check(HA.loadCache().at == 700, "House: checkpoint after ten minutes")
+        snapshot.rooms[1].name = "Hall"
+        HA.saveCache(snapshot)
+        check(HA.loadCache().rooms[1].name == "Hall", "House: in-place change saved immediately")
+        snapshot.by_kind = true
+        HA.saveCache(snapshot)
+        check(HA.loadCache().by_kind, "House: grouping change saved immediately")
+        HA.clearCache()
+        HA.saveCache(snapshot)
+        check(HA.loadCache() ~= nil, "House: cleared snapshot can be saved again")
+        HA.clearCache()
+    end
     AsyncMod.sync, NetM.usb, plugin.save = T0.sync, T0.usb, T0.save
 end)()
 

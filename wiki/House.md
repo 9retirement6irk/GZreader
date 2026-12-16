@@ -2,6 +2,8 @@ The **House** tab shows your [Home Assistant](https://www.home-assistant.io) roo
 
 <img src="https://raw.githubusercontent.com/9retirement6irk/GZreader/main/docs/screenshots/pw-house.png" alt="The House tab on a Paperwhite" width="300">
 
+The Kindle keeps a copy for the next visit. Changes are saved immediately. When nothing changes, the saved time is updated every ten minutes while the tab refreshes.
+
 ## Turning it on
 
 1. Connect in **Settings → Accounts and services → House** (below).
