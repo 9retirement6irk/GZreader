@@ -82,7 +82,6 @@ end, after = 4 })
 -- Layout → Scroll up and down: the board moves by rows with a swipe up or down
 add({ fn = function(E)
     E.pages_first = N().board._gz_first
-    N().setScrolling(plugin(), true)
 end, after = 4 })
 shot("02a-home-scrolling")
 add({ fn = function(E)
@@ -141,7 +140,6 @@ add({ fn = function(E)
         "scrolling: a tap on the tab bar under the notes goes to its tab (Home), not to a note")
     N().show(plugin())
 end, after = 4 })
-add({ fn = function(E) N().setScrolling(plugin(), false) end, after = 4 })
 add({ fn = function(E) check(#N().board.page_info > 0 and N().board._gz_scroll == nil, "scrolling off: pages, with their number and arrows") end, after = 1 })
 
 -- a journal entry

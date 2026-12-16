@@ -45,7 +45,6 @@ add({ fn = function()
     p.store.memos = { server = "http://127.0.0.1:18090", token = "memos-test-token", prefix = "/api/v1", user = "Will" }
     N().show(p)
 end, after = 8 })
-add({ fn = function() N().setScrolling(plugin(), true) end, after = 4 })
 add({ fn = function(E)
     local b = N().board
     check(b._gz_scroll ~= nil and b._gz_y == 0 and b._gz_scroll.max_y > 130, "the notes list scrolls (Layout → Scroll up and down)")

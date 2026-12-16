@@ -10,9 +10,9 @@ Your notes show as sticky notes, pinned ones first. On a colour screen they're a
 
 - **Tap a note** to open it. Tick checklist items with a tap.
 - **Note**, **Draw** and **Journal** at the top make a new one.
-- **Sort**, **Filter** (by tag, date, pinned, drawings), **Layout** and **Search** are beside them. Your tags show as a row under them.
-- **Layouts**: sticky notes, a list, or side by side, compact or whole. The quick panel's **View** and **Sort** open Layout and Sort notes by too.
-- **Scrolling** (Layout → **Scroll up and down**, compact notes): swipe or drag up and down and the notes move by as many rows as your finger went, whole rows at a time as in the Library, shown once where your finger lifts (no rows cut off, no page number). A scroll bar down the right edge shows where you are, with the dates the notes run through beside it (months, and a year where it changes; by date created or date edited, whichever the notes are sorted by): tap it, or run a finger along it, to go there. A swipe sideways moves a screenful. An opened note still follows your finger as you drag.
+- **Sort**, **Filter** (by tag, date, pinned, drawings), **Refresh** (sends what's waiting and fetches your notes now) and **Search** are beside them. Your tags show as a row under them. On a colour screen Note is yellow, Draw purple and Journal green.
+- **One layout**: sticky notes side by side, as many as fit the screen. A short note is only as tall as its words; a long one fills its card and is cut off there (open it to read it all). The quick panel's **Sort** opens Sort notes by, and its **View** has **Full screen: no tab bar** (also in Settings → Notes).
+- **Scrolling** (touch Kindles; Kindles with keys turn pages): swipe or drag up and down and the notes move by as many rows as your finger went, whole rows at a time as in the Library, shown once where your finger lifts (no rows cut off, no page number). A scroll bar down the right edge shows where you are, with the dates the notes run through beside it (months, and a year where it changes; by date created or date edited, whichever the notes are sorted by): tap it, or run a finger along it, to go there. A swipe sideways moves a screenful. An opened note still follows your finger as you drag.
 - **Offline**: your notes are kept on the device. Changes go to Memos when Wi‑Fi comes on.
 
 On keyboard Kindles each note has a letter; Menu has the options on a Kindle 4.

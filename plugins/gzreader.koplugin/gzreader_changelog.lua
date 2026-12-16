@@ -9,6 +9,7 @@ return {
     {
         version = "next",
         changes = {
+            { short = "Notes: one layout; short notes are only as tall as their words; Refresh where Layout was", text = "The Notes tab has one layout now, with nothing to choose: sticky notes side by side, as many as fit the screen, and on a touch Kindle it scrolls up and down (Kindles with keys turn pages). A short note is only as tall as its words instead of an empty full card; a long one fills its card as before and is cut off there. Where the Layout button was is Refresh: it sends what's waiting and fetches your notes now. Full screen (no tab bar) is in Settings → Notes and the quick panel's View. On a colour screen the Draw button is purple and Journal green." },
             { short = "Notes: scrolling moves by whole rows, as the Library does, with a scroll bar that shows the notes' dates", text = "With Layout → Scroll up and down, the Notes tab moves by as many rows as your finger went and shows them once, cleanly, where it lifts: no rows cut off at the top or bottom and no rough steps on the way. A scroll bar down the right edge shows where you are and the dates the notes run through (months and years, by date created or date edited as they're sorted); tap it or run a finger along it to go there." },
         },
     },

@@ -87,68 +87,22 @@ end
 
 ---------------------------------------------------------------- views
 
---- The board's view: { columns = "list"|"2"|"3"|"auto", display = "compact"|"full" }.
-function Notes.view(plugin) return NL.view(Notes.prefs(plugin)) end
+--- The board's view: one for everyone (the owner, 2026-12-16: "notes view will always show as compact
+--- notes with scrolling and use auto as many as fit"): as many columns as fit the screen, every
+--- note in a place of the same size, a short note only as tall as its words. No Layout choices:
+--- what was kept of them (notes_prefs.columns, .display, .scroll) is left alone and not read.
+Notes.VIEW = { columns = "auto", display = "compact" }
+function Notes.view(_plugin) return Notes.VIEW end
 
 --- How many columns Auto gives on a board `width` pixels wide (the screen's).
 function Notes.autoColumns(width)
     return NL.columns("auto", width or Screen:getWidth(), S(NL.AUTO_MIN_W))
 end
 
-function Notes.columnsLabel(columns, short)
-    if columns == "list" then return short and _("List") or _("List: one note under another") end
-    if columns == "3" then return _("Three side by side") end
-    if columns == "auto" then
-        return short and _("Auto") or T(_("Auto: as many as fit (%1 here)"), Notes.autoColumns())
-    end
-    return _("Two side by side")
-end
-
-function Notes.displayLabel(display, short)
-    if display == "full" then return short and _("Full") or _("Full: whole notes, nothing cut off") end
-    return short and _("Compact") or _("Compact: every note the same size")
-end
-
---- "Two side by side, compact" (Settings → Notes).
-function Notes.viewLabel(view)
-    return Notes.columnsLabel(view.columns, true) .. ", " .. Notes.displayLabel(view.display, true):lower()
-end
-
---- Change the view (`field`: "columns" or "display"); the board shows the
---- page with the note that was first on screen.
-function Notes.setView(plugin, field, value)
-    local p = Notes.prefs(plugin)
-    if p[field] == value then return end
-    p[field] = value
-    plugin:save()
-    local v = NL.view(p)
-    Log.info("notes: view", v.columns, v.display)
-    local b = Notes.board
-    if b and not b._gz_closed then
-        b._gz_goto = b._gz_first
-        Notes.reloadBoard(true)
-    end
-end
-
---- Touch Kindles, Layout → Scroll up and down: the board is one long page
---- that a swipe or a drag up or down moves as far as the finger went (notes
---- cut off at the top and bottom show there's more), instead of turning
---- pages sideways; no page number or arrows under it. (Compact notes:
---- they're all one height. Full notes are laid out page by page, so they
---- keep their pages.)
-function Notes.scrolling(plugin)
-    return Touch.on() and Notes.prefs(plugin).scroll == true and Notes.view(plugin).display ~= "full"
-end
-
-function Notes.setScrolling(plugin, on)
-    Notes.prefs(plugin).scroll = on and true or nil
-    plugin:save()
-    Log.info("notes: scrolling", tostring(on))
-    local b = Notes.board
-    if b and not b._gz_closed then
-        b._gz_goto = b._gz_first
-        Notes.reloadBoard(true)
-    end
+--- Touch Kindles: the board is one long page that a swipe or a drag up or down moves by rows, with
+--- a scroll bar and no page number or arrows under it. Kindles with keys turn pages.
+function Notes.scrolling(_plugin)
+    return Touch.on() == true
 end
 
 --- Scrolling: where the notes are for a scroll of `y` pixels. `view_h`: the
@@ -193,39 +147,20 @@ function Notes.rowStamps(items, cols, by, pinned_first)
     return out
 end
 
---- L on the board (or Layout, More → Layout): side by side, and compact or full.
+--- The quick panel's View on the Notes tab: the one choice left, full screen.
 function Notes.showView(plugin)
     local dialog
-    local view = Notes.view(plugin)
-    local function row(field, value, text)
-        return { { text = text .. (view[field] == value and "  \u{2713}" or ""), align = "left", callback = function()
-            UIManager:close(dialog)
-            Notes.setView(plugin, field, value)
-        end } }
-    end
-    local rows = {}
-    for _i, c in ipairs(NL.COLUMNS) do rows[#rows + 1] = row("columns", c, Notes.columnsLabel(c)) end
-    for _i, d in ipairs(NL.DISPLAYS) do rows[#rows + 1] = row("display", d, Notes.displayLabel(d)) end
-    if Touch.on() then
-        local on = Notes.prefs(plugin).scroll == true
-        rows[#rows + 1] = { { text = _("Scroll up and down (compact notes)") .. (on and "  \u{2713}" or ""), align = "left",
-            callback = function()
-                UIManager:close(dialog)
-                Notes.setScrolling(plugin, not on)
-            end } }
-    end
-    rows[#rows + 1] = { { text = _("Full screen: no tab bar") .. (Notes.fullscreen(plugin) and "  \u{2713}" or ""), align = "left",
+    dialog = Notes.keyedDialog(_("View"), { { { text = _("Full screen: no tab bar") .. (Notes.fullscreen(plugin) and "  \u{2713}" or ""), align = "left",
         callback = function()
             UIManager:close(dialog)
             Notes.setFullscreen(plugin, not Notes.fullscreen(plugin))
-        end } }
-    dialog = Notes.keyedDialog(_("Layout"), rows)
+        end } } })
     return dialog
 end
 
---- Layout → Full screen: the Notes tab without the tab bar at the bottom
---- (more room for notes). The X button where its icon was leaves it (or
---- Layout, or a Kindle 4's Menu; Back or the quick panel's Home leave the tab).
+--- Full screen (Settings → Notes, the quick panel's View, H or a Kindle 4's Menu): the Notes tab
+--- without the tab bar at the bottom (more room for notes). The X button at the end of the
+--- board's buttons leaves it; Back or the quick panel's Home leave the tab.
 Notes.FULLSCREEN_NAME = "gz_notes_fullscreen"
 function Notes.fullscreen(plugin) return Notes.prefs(plugin).fullscreen == true end
 
@@ -1327,16 +1262,40 @@ function StickyItem:draw()
         else
             frame, note_w, note_h = self:compactNote(m, w, h)
         end
-        kept = { bb = Sticky.image(frame, note_w, note_h, self.look, self.focused), gen = Notes.image_gen }
+        kept = { bb = Sticky.image(frame, note_w, note_h, self.look, self.focused), gen = Notes.image_gen, note_h = note_h }
         frame:free()
         Notes.images[key] = kept
     end
     self.img = kept.bb
-    self[1] = CenterContainer:new{ dimen = Geom:new{ w = w, h = h },
-        ImageWidget:new{ image = self.img, image_disposable = false } }
+    local img_h = not self.part and kept.note_h and type(self.img.getHeight) == "function" and self.img:getHeight() or nil
+    if not img_h then
+        self[1] = CenterContainer:new{ dimen = Geom:new{ w = w, h = h },
+            ImageWidget:new{ image = self.img, image_disposable = false } }
+    else
+        -- (in the middle across; down from where a full card's top is, so short notes line up with tall ones)
+        self[1] = VerticalGroup:new{ align = "center",
+            VerticalSpan:new{ width = Notes.noteTop(h, img_h, kept.note_h, math.floor(h * 0.86)) },
+            CenterContainer:new{ dimen = Geom:new{ w = w, h = img_h }, ImageWidget:new{ image = self.img, image_disposable = false } } }
+    end
 end
 
---- Compact: the whole note in a cell of the grid, cut off where it ends.
+Notes.SHORT_MIN = 26 -- (scaled) a short note's words get at least this much room: a line
+
+--- How much room a note's words get (pure): what they need (`natural`), at least `min` (a line),
+--- at most `room` (the card's: a long note is cut off there).
+function Notes.fitText(natural, room, min)
+    return math.max(math.min(natural, room), math.min(room, min or 0))
+end
+
+--- Where a note's picture starts down its place on the board (pure), so that a short note sits where
+--- the top of a full card would: `cell_h` the place's height, `img_h` the picture's, `note_h` the
+--- note's paper in it, `full_h` a full card's paper.
+function Notes.noteTop(cell_h, img_h, note_h, full_h)
+    return math.max(0, math.floor((cell_h - (img_h + math.max(0, full_h - note_h))) / 2))
+end
+
+--- Compact: the whole note in a cell of the grid, cut off where it ends; a short one only as tall
+--- as its words.
 function StickyItem:compactNote(m, w, h)
     local note_w, note_h = Notes.noteWidth(w), math.floor(h * 0.86)
     local paper = Sticky.paper(self.look)
@@ -1394,8 +1353,19 @@ function StickyItem:compactNote(m, w, h)
     else
         local pic = Notes.picture(self.menu.plugin, m, inner_w, math.floor(body_h * 0.55), true)
         local text_h = pic and (body_h - pic:getSize().h - S(GAP)) or body_h
-        content[#content + 1] = TextBoxWidget:new{ text = Sticky.preview(m.content), face = Sticky.hand(19), width = inner_w,
-            height = text_h, height_adjust = false, height_overflow_show_ellipsis = true, bgcolor = paper }
+        -- a short note is only as tall as its words (the owner, 2026-12-16: a line of text had a whole
+        -- empty card under it); a long one fills the card, as before, and is cut off where it ends
+        local preview = Sticky.preview(m.content)
+        local words = TextBoxWidget:new{ text = preview, face = Sticky.hand(19), width = inner_w, bgcolor = paper }
+        local fit_h = Notes.fitText(words:getSize().h, text_h, S(Notes.SHORT_MIN))
+        if fit_h < text_h then
+            note_h = note_h - (text_h - fit_h)
+            content[#content + 1] = words
+        else
+            words:free()
+            content[#content + 1] = TextBoxWidget:new{ text = preview, face = Sticky.hand(19), width = inner_w,
+                height = text_h, height_adjust = false, height_overflow_show_ellipsis = true, bgcolor = paper }
+        end
         if pic then content[#content + 1] = VerticalSpan:new{ width = S(GAP) }; content[#content + 1] = pic end
     end
     content[#content + 1] = VerticalSpan:new{ width = S(GAP) }
@@ -2276,7 +2246,7 @@ function Notes.Board:onSelectByShortCut(arg, keyevent)
     if k == "A" then Notes.setFilter(self.plugin, { kind = "all" }); return true end
     if k == "F" then Notes.showFilter(self.plugin); return true end
     if k == "M" then Notes.showConnection(self.plugin); return true end
-    if k == "L" then Notes.showView(self.plugin); return true end
+    if k == "L" then Notes.refreshNow(self.plugin); return true end
     if k == "S" then Notes.showSort(self.plugin); return true end
     for i, key in ipairs(KEYS) do
         if key == k then -- the note with that letter on this page
@@ -2317,7 +2287,21 @@ end
 Notes.ICON_DIR = (debug.getinfo(1, "S").source:match("^@(.*)/[^/]*$") or ".") .. "/icons/panel/"
 
 --- Note, Draw and Journal's colours on a colour screen (Notes.actions).
-Notes.ACTION_COLOURS = { "#fbf0b8", "#d5e2f3", "#f6d3cb" }
+Notes.ACTION_COLOURS = { "#fbf0b8", "#e3d5f5", "#d2ecd0" } -- (Note yellow, Draw purple, Journal green: the owner, 2026-12-16)
+
+--- Refresh on the board (where Layout was): send what's waiting and fetch the notes now, Wi-Fi turned
+--- on for it when it's only on when needed; says so, and why when it couldn't.
+function Notes.refreshNow(plugin)
+    if require("gzreader_net").usb then return info(_("Notes come with the next sync with your computer."), 3) end
+    if not Notes.client(plugin):isConnected() then return Notes.showConnection(plugin) end
+    pcall(function() UIManager:show(require("ui/widget/notification"):new{ text = _("Refreshing notes…"), timeout = 2 }) end)
+    require("gzreader_net").run(function()
+        Notes.refresh(plugin, function(ok, err)
+            Notes.reloadBoard(true)
+            if not ok and err then info(describe(err), 4) end
+        end)
+    end, { reason = "notes" })
+end
 
 --- Touch Kindles: the buttons under the Notes tab's title, one row: Note (a
 --- new note), Draw (a new note that opens on a page to draw on) and Journal
@@ -2329,7 +2313,7 @@ Notes.ACTION_COLOURS = { "#fbf0b8", "#d5e2f3", "#f6d3cb" }
 function Notes.actions(plugin)
     local full = Notes.fullscreen(plugin)
     local function icon(name) return Notes.ICON_DIR .. name .. ".svg" end
-    -- (a colour screen: each in a sticky note's colour: yellow, blue, pink)
+    -- (a colour screen: each in a colour of its own: yellow, purple, green)
     local Colour = require("gzreader_colour")
     local acts = {
         { _("Note"), function() Notes.edit(plugin) end, icon_file = icon("quicknote"), background = Colour.of(Notes.ACTION_COLOURS[1]) },
@@ -2337,7 +2321,7 @@ function Notes.actions(plugin)
         { _("Journal"), function() Notes.journal(plugin) end, icon_file = icon("journal"), background = Colour.of(Notes.ACTION_COLOURS[3]) },
         { icon_file = icon("sort"), label = _("Sort"), callback = function() Notes.showSort(plugin) end },
         { icon_file = icon("filter"), label = _("Filter"), callback = function() Notes.showFilter(plugin) end },
-        { icon_file = icon("layout"), label = _("Layout"), callback = function() Notes.showView(plugin) end },
+        { icon_file = icon("sync"), label = _("Refresh"), callback = function() Notes.refreshNow(plugin) end },
         { icon_file = icon("search"), label = _("Search"), callback = function() Notes.showSearch(plugin) end },
     }
     if full then
@@ -4131,7 +4115,7 @@ function Notes.showMenu(plugin)
         (Notes.filter.kind ~= "archived" and not require("gzreader_net").usb)
             and row(_("Archived notes"), nil, function() Notes.setFilter(plugin, { kind = "archived" }) end) or false,
         row(_("Filter…"), "F", function() Notes.showFilter(plugin) end),
-        row(T(_("Layout: %1"), Notes.viewLabel(Notes.view(plugin))), "L", function() Notes.showView(plugin) end),
+        row(_("Refresh"), "L", function() Notes.refreshNow(plugin) end),
         row(_("Sort…"), "S", function() Notes.showSort(plugin) end),
         row(Notes.fullscreen(plugin) and _("Leave full screen") or _("Full screen: no tab bar"), nil,
             function() Notes.setFullscreen(plugin, not Notes.fullscreen(plugin)) end),
