@@ -413,6 +413,8 @@ class RequestHandler(BaseHTTPRequestHandler):
         match = re.fullmatch(r"/hub/backups/([A-Za-z0-9._-]+)", path)
         if match and get and user["is_admin"]:
             return self.hub_backup_download(user, match.group(1))
+        if path == "/devices" and get:
+            return self.devices_page(user, session)
         if path == "/activity" and get:
             return self.activity_page(user, session)
         if path == "/games" and get:
@@ -637,6 +639,18 @@ class RequestHandler(BaseHTTPRequestHandler):
         page = pages.users_page(self.hub.config, user, session["csrf"], entries, view, section, notice, error,
                                 hub_backups=self.hub.dbbackups.list() if user["is_admin"] else None)
         return self.reply(status, page, scripted=bool(user["is_admin"]))
+
+    def devices_page(self, user, session):
+        """The Devices tab: every Kindle (a manager: everyone's; a member: their own) and how each is."""
+        db = self.hub.db
+        show = self.query.get("show") if self.query.get("show") in ("look", "quiet") else "all"
+        devices = []
+        for dev in db.devices(None if user["is_admin"] else user["id"]):
+            key = db.device_key(dev["id"])
+            last = self.hub.backups.last_of_device(dev["id"])
+            devices.append(dict(dev, key="good" if key and key["wrapped"] else "wait" if key else "none",
+                                actions=[dict(row) for row in db.actions(dev["id"])], last_backup=dict(last) if last else None))
+        return self.reply(200, pages.devices_page(self.hub.config, user, session["csrf"], devices, show))
 
     # ------------------------------------------------------------ games (the portal)
     GAME_NAMES = {"bingo": "Bingo", "mancala": "Mancala", "wordtiles": "Word Tiles", "mosaic": "Mosaic", "hangman": "Hangman",

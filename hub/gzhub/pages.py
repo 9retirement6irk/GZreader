@@ -1,5 +1,6 @@
 """The portal's pages: plain HTML made here, no scripts, no outside files."""
 import json
+import re
 import time
 from html import escape
 
@@ -91,6 +92,19 @@ code { font-family: ui-monospace, Menlo, monospace; font-size: 14px; }
 .or { color: var(--soft); margin: 14px 0; font-style: italic; }
 .pill { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--edge); border-radius: 999px; padding: 3px 12px; margin: 2px 4px 2px 0; font-size: 14px; background: var(--paper); }
 .userhead .pill { font-family: var(--hand); font-size: 18px; }
+/* the Devices tab */
+.devstats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 14px; margin: 0 0 20px; }
+.dstat { background: var(--paper); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; box-shadow: 0 2px 0 rgba(0,0,0,.08); }
+.dstat b { font-size: 34px; line-height: 1.1; color: var(--good); font-family: var(--serif); } .dstat.warn b { color: var(--terra); } .dstat span { font-weight: 600; } .dstat small { color: var(--soft); }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 16px; } a.chip { padding: 4px 14px; border: 1.5px solid var(--line); border-radius: 999px; text-decoration: none; color: inherit; } a.chip.on { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+.devlist { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; margin-bottom: 18px; }
+a.devline { display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; text-decoration: none; color: inherit; }
+a.devline .who { display: flex; gap: 10px; align-items: center; } a.devline .who b { font-family: var(--hand); font-size: 24px; line-height: 1.1; display: block; } a.devline .who small { color: var(--soft); }
+a.devline .status { display: flex; gap: 8px; align-items: center; font-weight: 600; }
+.pulse { width: 12px; height: 12px; border-radius: 50%; background: var(--line); flex: none; } .pulse.on { background: var(--good); box-shadow: 0 0 0 4px rgba(90,140,80,.22); } .pulse.today { background: var(--good); opacity: .55; } .pulse.quiet { background: var(--terra); }
+a.devline .meters { display: grid; gap: 4px; } a.devline .facts { font-size: 14px; color: var(--soft); }
+a.devline .look, .flags .look { padding: 0 7px; border: 1.5px solid var(--terra); border-radius: 5px; color: var(--terra); font-family: var(--serif); font-size: 12px; white-space: nowrap; } .look.bad { background: var(--terra); color: #fffaf0 !important; }
+a.devline .flags { display: flex; flex-wrap: wrap; gap: 6px; }
 .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--line); flex: none; display: inline-block; }
 .dot.good { background: var(--good); } .dot.wait { background: var(--wait); }
 .avatar { display: none; }
@@ -245,6 +259,8 @@ table { border-collapse: collapse; width: 100%; } td { padding: 8px 6px; border-
 @media (max-width: 760px) { nav.side { flex: 1 1 100%; flex-direction: row; overflow-x: auto; padding: 12px 12px 0; border-radius: 14px 14px 0 0; }
   nav.side a { flex: none; margin: 0; border-radius: 10px 10px 0 0; padding: 0 12px; } nav.side a.on { margin: 0; }
   .panel { flex-basis: 100%; border-radius: 0 0 6px 6px; padding: 24px 18px 24px 56px; } }
+/* (six tabs for a manager: between a phone and a wide screen the hub's name gives way so they stay on one line) */
+@media (max-width: 1180px) { header.top .brand span.t { display: none; } header.top a.tab { padding: 0 12px; gap: 6px; } }
 @media (max-width: 560px) { header.top { padding: 12px 12px 24px; gap: 6px; flex-wrap: nowrap; } header.top .brand { flex: 1 1 auto; } header.top .brand span.t, header.top span.who { display: none; }
   header.top a.tab { padding: 0 11px; } header.top a.tab span.l { display: none; } .lockbtn { padding: 0 12px 0 6px; } .lockbtn .l { display: none; } .pop { right: 8px; top: 64px; }
   main { padding: 18px 12px 32px; } nav.side a span.l { display: none; } .tiles { padding: 18px 14px; border-width: 10px; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; } h1 { font-size: 24px; } }
@@ -263,6 +279,7 @@ ICONS = {
     "locked": "M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4",
     "unlocked": "M5 11h14v10H5zM8 11V7a4 4 0 0 1 7.5-2",
     "kindle": "M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM11 18h2",
+    "devices": "M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM11 18h2",
     "plus": "M12 5v14M5 12h14", "back": "M15 18l-6-6 6-6", "chev": "M9 18l6-6-6-6", "check": "M20 6L9 17l-5-5",
     "refresh": "M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5",
     "account": "M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8",
@@ -314,10 +331,10 @@ def avatar(person, size=44):
 
 
 def page(config, title, body, user=None, csrf=None, tab=None, lock=False):
-    """`tab`: "users", "games", "activity" or "stickers", the one that's on. `lock`: the padlock's place (the vault's script fills it)."""
+    """`tab`: "users", "devices", "games", "activity" or "stickers", the one that's on. `lock`: the padlock's place (the vault's script fills it)."""
     top = ""
     if user is not None:
-        tabs = [("users", "Users", "/"), ("games", "Games", "/games"), ("activity", "Activity", "/activity")]
+        tabs = [("users", "Users", "/"), ("devices", "Devices", "/devices"), ("games", "Games", "/games"), ("activity", "Activity", "/activity")]
         if user["is_admin"]:
             # (managers: the packs the hub's Kindles download for their notes: stickers and paper, one tab with a sub-tab each)
             tabs.append(("notes", "Notes", "/stickers"))
@@ -482,6 +499,7 @@ def health_html(dev):
 
 # What a device can be asked to do from its card (server.py's ACTIONS: kept in step), and how each stands.
 ACTION_BUTTONS = (("update", "Install update"), ("restart", "Restart GZreader"), ("signins", "Take sign-ins again"), ("backup", "Back up now"))
+ACTION_NAMES = dict(ACTION_BUTTONS)
 ACTION_STATES = {"waiting": "waiting for its next check-in", "sent": "sent to it", "done": "done", "failed": "didn't work"}
 
 
@@ -562,6 +580,141 @@ def device_card(config, dev, csrf, people=None):
            ('<form method="post" action="%s/move">%s<select name="person" aria-label="Whose device">%s</select><button class="plain">Move</button></form>'
             % (escape(base), hidden(csrf), people_options(people, dev["user_id"]))) if people and len(people) > 1 else "",
            escape(base), hidden(csrf), "on" if auto else "off", backup_row(config, dev, csrf, dev.get("last_backup")), actions_html(config, dev, csrf)))
+
+
+# ---------------------------------------------------------------- the Devices tab: every Kindle and how it is
+AWAKE = 10 * 60   # seconds since a check-in: the Kindle is counted as on now (it checks in when Wi-Fi comes up, and while it's used)
+
+
+def version_key(version):
+    """A GZreader version to compare by: (2026, 12, 14) for "2026.12.14" and for its test builds ("2026.12.14-beta.1a2b3c")."""
+    return tuple(int(n) for n in re.findall(r"\d+", str(version or "").split("-")[0]))
+
+
+def device_status(dev, now=None):
+    """How lately a Kindle checked in: (class, words). "on" within AWAKE; "today" within a day; "quiet" past QUIET_DAYS; "never"."""
+    now = now or time.time()
+    seen = dev["last_seen"]
+    if not seen:
+        return "never", "Never checked in"
+    gap = now - seen
+    if gap <= AWAKE:
+        return "on", "On now"
+    if gap <= 86400:
+        return "today", "Seen " + ago(seen, now)
+    if gap > QUIET_DAYS * 86400:
+        return "quiet", "Not seen for %d days" % (gap // 86400)
+    return "lately", "Seen " + ago(seen, now)
+
+
+def devices_summary(devices, now=None):
+    """What the Devices tab counts: {total, on, today, look, behind, newest (the newest GZreader version among them)}."""
+    now = now or time.time()
+    newest = max((version_key(d["version"]) for d in devices if d["version"]), default=())
+    newest_text = next((d["version"].split("-")[0] for d in devices if d["version"] and version_key(d["version"]) == newest), "")
+    out = {"total": len(devices), "on": 0, "today": 0, "look": 0, "behind": 0, "newest": newest_text}
+    for d in devices:
+        cls = device_status(d, now)[0]
+        if cls == "on":
+            out["on"] += 1
+        if cls in ("on", "today"):
+            out["today"] += 1
+        if needs_a_look(d, now) or (health_of(d).get("problem") or {}).get("level") == "error":
+            out["look"] += 1
+        if d["version"] and version_key(d["version"]) < newest:
+            out["behind"] += 1
+    return out
+
+
+def devices_page(config, user, csrf, devices, show="all", now=None):
+    """The Devices tab: every Kindle on the hub (a manager: everyone's; a member: their own) and how each is: when it
+    last checked in, its battery and storage, its GZreader version, its key, its backup, what it's been asked to do,
+    and anything that wants a look. `show`: "all", "look" (those that want one), "quiet" (not seen today)."""
+    now = now or time.time()
+    manager = bool(user["is_admin"])
+    summary = devices_summary(devices, now)
+    newest = version_key(summary["newest"])
+
+    def wants_look(d):
+        return bool(needs_a_look(d, now)) or (health_of(d).get("problem") or {}).get("level") == "error"
+    shown = [d for d in devices if show == "all" or (show == "look" and wants_look(d)) or (show == "quiet" and device_status(d, now)[0] not in ("on", "today"))]
+    # (those that want a look first, then the ones seen latest)
+    shown.sort(key=lambda d: (not wants_look(d), -(d["last_seen"] or 0), d["id"]))
+    tiles = [("Kindles", summary["total"], "joined to this hub" if manager else "of yours on this hub"),
+             ("On now", summary["on"], "checked in within 10 minutes"),
+             ("Seen today", summary["today"], "of %d" % summary["total"]),
+             ("Want a look", summary["look"], "battery, storage, quiet or an error"),
+             ("Behind", summary["behind"], ("the newest here is " + summary["newest"]) if summary["newest"] else "no version sent yet")]
+    cards = "".join('<div class="dstat%s" data-stat="%s"><b>%d</b><span>%s</span><small>%s</small></div>'
+                    % (" warn" if label in ("Want a look", "Behind") and value else "", escape(label.lower().replace(" ", "-")), value, escape(label), escape(note))
+                    for label, value, note in tiles)
+    chips = "".join('<a class="chip%s" href="%s/devices%s">%s</a>' % (" on" if show == key else "", escape(config.prefix), ("?show=" + key) if key != "all" else "", label)
+                    for key, label in (("all", "All"), ("look", "Want a look"), ("quiet", "Not seen today")))
+    rows = []
+    for d in shown:
+        cls, words = device_status(d, now)
+        health = health_of(d)
+        look = needs_a_look(d, now)
+        problem = health.get("problem") if isinstance(health.get("problem"), dict) else None
+        key = d.get("key")
+        href = "%s/users/%d?s=kindles#device-%d" % (escape(config.prefix), d["user_id"], d["id"])
+        battery = ""
+        if d["battery"] is not None:
+            low = d["battery"] <= LOW_BATTERY and not d["charging"]
+            battery = ('<div class="meter%s" title="Battery"><span>Battery</span><i><b style="width:%d%%"></b></i><em>%d%%%s</em></div>'
+                       % (" low" if low else "", max(0, min(100, d["battery"])), d["battery"], " · charging" if d["charging"] else ""))
+        storage = ""
+        if isinstance(health.get("free"), int) and isinstance(health.get("total"), int) and health["total"] > 0:
+            used = max(0, min(100, 100 - health["free"] * 100 // health["total"]))
+            storage = ('<div class="meter%s" title="Storage"><span>Storage</span><i><b style="width:%d%%"></b></i><em>%s free</em></div>'
+                       % (" low" if health["free"] < LOW_STORAGE else "", used, size_text(health["free"])))
+        behind = bool(d["version"]) and version_key(d["version"]) < newest
+        facts = []
+        if d["model"]:
+            facts.append(escape(d["model"]))
+        if d["version"]:
+            facts.append('GZreader %s%s' % (escape(d["version"]), ' <span class="look">behind</span>' if behind else ""))
+        if health.get("firmware"):
+            facts.append("firmware " + escape(health["firmware"]))
+        more = ["Updates: %s" % ("automatic" if d["auto_update"] else "by hand")]
+        last = d.get("last_backup")
+        if d["backup_every"] != "off" or last:
+            more.append("Backup: %s" % (("last " + ago(last["made_at"], now)) if last else "none yet"))
+        if key in KEY_DOTS:
+            more.append('<span class="dot %s" data-key-device="%d"></span> %s' % (KEY_DOTS[key][0], d["id"], escape({"good": "Has the key", "wait": "Waiting for the key", "none": "No key yet"}[key])))
+        waiting = [a for a in d.get("actions") or [] if a.get("state") in ("waiting", "sent")]
+        if waiting:
+            more.append("Asked: %s" % escape(", ".join(sorted({ACTION_NAMES.get(a["action"], a["action"]) for a in waiting}))))
+        flags = "".join(' <span class="look">%s</span>' % escape(word) for word in look)
+        if problem and problem.get("text"):
+            flags += ' <span class="look%s" title="%s">%s in its log, %s</span>' % (
+                " bad" if problem.get("level") == "error" else "", escape(problem["text"][:200]),
+                "error" if problem.get("level") == "error" else "warning", escape(ago(problem.get("at"), now)))
+        rows.append(
+            '<a class="card devline" href="%s" data-device="%d" data-status="%s">'
+            '<div class="who">%s<div><b>%s</b>%s</div></div>'
+            '<div class="status"><span class="pulse %s"></span><span>%s</span>%s</div>'
+            '<div class="meters">%s%s</div>'
+            '<div class="facts">%s</div><div class="facts">%s</div>%s</a>'
+            % (href, d["id"], cls, icon("kindle", 26),
+               escape(d["name"]), ('<small>%s</small>' % escape(d["owner_name"] or d["owner"])) if manager else "",
+               cls, escape(words), (' <time title="%s"></time>' % escape(stamp(d["last_seen"]))) if d["last_seen"] else "",
+               battery, storage, " · ".join(facts) or "It hasn't said what it is yet.", " · ".join(more),
+               ('<div class="flags">%s</div>' % flags) if flags else ""))
+    if not devices:
+        listing = ('<div class="card pad"><p class="note">No Kindle has joined yet. Open <a href="%s/">Users</a>, choose a person, and <b>Add a Kindle</b> to get its join code.</p></div>'
+                   % escape(config.prefix))
+    elif not rows:
+        listing = '<div class="card pad"><p class="note">None.</p></div>'
+    else:
+        listing = '<div class="devlist">%s</div>' % "".join(rows)
+    body = ('<div class="userhead"><h1>Devices</h1><a class="plain" href="%s/devices%s">Refresh</a></div>'
+            '<div class="devstats">%s</div><div class="chips">%s</div>%s'
+            '<p class="note">A Kindle tells the hub how it is when it checks in: when its Wi-Fi comes up and while it\'s in use. '
+            '"On now" means it checked in within the last 10 minutes; a Kindle that\'s asleep or has Wi-Fi off shows when it was last seen. '
+            'Open a Kindle to rename it, ask it to update, restart or back up, or remove it.</p>'
+            % (escape(config.prefix), ("?show=" + show) if show != "all" else "", cards, chips, listing))
+    return page(config, "Devices", body, user, csrf, "devices")
 
 
 # A device's key (the vault's): (class of its dot, what the dot says)
