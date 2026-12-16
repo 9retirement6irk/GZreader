@@ -1113,6 +1113,22 @@ do
         { id = 7, kind = "bingo", by = 3, players = { 3 }, invited = {}, turn = nil, updated = now3, state = "playing", open = true },
     }
     local s1 = GF.sort(games, 1)
+    do
+        local notices = GS.notices(s1)
+        check(notices.invites == 1 and notices.waiting == 1 and notices.names == "Word Tiles"
+            and notices.badges.wordtiles == "Invite + turn" and not notices.badges.mancala and not notices.badges.bingo,
+            "board: both on one tile, no badge for outgoing or unjoined games")
+        local waiting = GS.notices(GF.sort({
+            games[1], games[1], games[3], games[5],
+            { kind = "challenge", invited = { 1 }, challenge = { game = "wordguess" } },
+            { kind = "challenge", players = { 1, 2 }, challenge = { game = "maze", results = {} } },
+            { kind = "challenge", players = { 1, 2 }, challenge = { game = "cross", results = { 1 } } },
+        }, 1))
+        check(waiting.invites == 3 and waiting.badges.wordtiles == "Invite" and waiting.badges.wordguess == "Invite"
+            and waiting.badges.maze == "Your turn" and not waiting.badges.cross and not waiting.badges.challenge
+            and not waiting.names:find("Word Tiles.*Word Tiles"), "board: count each invite, name each game once, put challenges on puzzles")
+        check(not next(GS.notices(GF.sort({ games[3], games[5] }, 1)).badges), "board: no badges after a turn or a finish")
+    end
     local function ids(list) local t = {} for _i, g in ipairs(list) do t[#t + 1] = g.id end return table.concat(t, ",") end
     check(ids(s1.invites) == "1" and ids(s1.yours) == "2" and ids(s1.theirs) == "4,3" and ids(s1.sent) == "4" and ids(s1.done) == "5",
         "your games sorted: invites to you, your turn, theirs (and yours still waiting for someone to join), finished; not a puzzle, not an open room you're not in ("

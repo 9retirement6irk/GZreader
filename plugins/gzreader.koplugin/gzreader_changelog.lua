@@ -62,6 +62,7 @@ return {
             { short = "Notes remember sharing choices in drafts", text = "Recovering a draft restores its visibility and space. If a draft cannot be written, Notes tries again while it is open." },
             { short = "Less work while a note is open", text = "When you pause in a formatted note, draft checks reuse the text already prepared." },
             { short = "Started from /var/local (an installer's): books, music, audiobooks and podcasts move into GZreader's own folders once", text = "On a Kindle whose GZreader is installed outside the drive, in /var/local/gzreader (an installer for newer Kindles such as the Scribe Colorsoft), the books were kept straight in the GZreader folder beside hidden .audiobooks, .music and .podcasts folders, with empty books, music, audiobooks and notes folders beside them. At the first start after this update they move into GZreader/books, audiobooks, music and podcasts, and the notes into GZreader/notes, as on every other Kindle; your places, highlights and reading history follow them. It happens once, before anything opens." },
+            { short = "Invites and turns on the game board", text = "Open Invites under Keep playing to answer friends. Game tiles show when you have an invite, a turn to play, or both." },
         },
     },
     {
