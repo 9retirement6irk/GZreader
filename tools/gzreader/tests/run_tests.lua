@@ -18143,11 +18143,13 @@ print("Calendar tab")
         check(HB.noteText({ content = "# Trail notes\n\n#travel #hiking\n- [ ] headlamp\n- [x] **water** filter\n![map](a.png)\nSee [the plan](https://example.com/p)." })
             == "Trail notes headlamp water filter See the plan.", "a note's words for its card: no heading marks, boxes, tags-only lines, pictures or links' addresses")
         check(HB.noteText({ content = "#only #tags" }) == "" and HB.noteText({}) == "", "a note of only tags, or of nothing, says nothing")
-        -- a view of the Home tab: the quick panel's View offers it there, after Bookshelf
+        -- the widget board is one view of the whole app: Home as a board and the Library (Downloads and
+        -- the Catalog as one tab) together; the quick panel's View offers it on every tab, after Bookshelf
         local was = G_reader_settings:readSetting(HB.SETTING)
         G_reader_settings:saveSetting(HB.SETTING, nil)
         HB.migrated = true
         local HMd = require("gzreader_homemenu")
+        local LibU = require("gzreader_library")
         local function modes(at_home)
             local list, on = HMd.displayChoices(at_home)
             local out = {}
@@ -18156,58 +18158,53 @@ print("Calendar tab")
         end
         local at_home_modes, board_on = modes(true)
         check(not HB.enabled() and at_home_modes == "bookshelf,board,list_image_meta,list_image_filename,mosaic_image" and board_on == false
-            and HMd.BOARD.label == "Widget board" and HMd.DESK == nil,
-            "off until chosen; on the Home tab, View's choices: Bookshelf, Widget board, the lists, Tiles; no Unified (the Library tab's), no Desk (" .. at_home_modes .. ")")
-        check(modes(false) == "bookshelf,unified,list_image_meta,list_image_filename,mosaic_image" and HMd.UNIFIED.label == "Unified",
-            "on Downloads and the other tabs View has no Widget board: Bookshelf, Unified, List with details, Simple list, Tiles")
+            and HMd.BOARD.label == "Widget board" and HMd.DESK == nil and HMd.UNIFIED == nil,
+            "off until chosen; View's choices: Bookshelf, Widget board, the lists, Tiles; no Unified, no Desk (" .. at_home_modes .. ")")
+        check(modes(false) == at_home_modes and modes() == at_home_modes,
+            "…the same choices on Downloads, the Catalog and every other tab")
+        check(LibU.enabled() == false and LibU.unified == nil and LibU.setUnified == nil and LibU.UNIFIED == nil,
+            "without the board Downloads and the Catalog are two tabs (there's no Unified view of its own to choose)")
+        G_reader_settings:saveSetting("gzreader_library_unified", true)
+        check(LibU.enabled() == false, "…a Kindle that had Unified chosen: two tabs too, until Widget board is chosen")
+        G_reader_settings:delSetting("gzreader_library_unified")
         local kept_mode, kept_set, set_to = HMd.displayMode, HMd.setDisplayMode, {}
+        local kept_show, kept_reopen, reopened = LibU.tabShowing, LibU.reopen, {}
+        local showing = nil
+        LibU.tabShowing = function() return showing end
+        LibU.reopen = function(where) reopened[#reopened + 1] = where; return true end
         HMd.displayMode = function() return "bookshelf" end
         HMd.setDisplayMode = function(m) set_to[#set_to + 1] = m end
-        HMd.chooseDisplay("board", true)
-        local on1 = select(2, HMd.displayChoices(true))
-        check(HB.enabled() and on1 == true and #set_to == 0, "Widget board chosen: Home is a board; how books are shown elsewhere is as it was")
-        HMd.chooseDisplay("mosaic_image", false)
-        check(HB.enabled() and set_to[1] == "mosaic_image", "another view chosen on Downloads: the books there change, Home stays a board")
-        HMd.chooseDisplay("bookshelf", true)
-        check(not HB.enabled() and #set_to == 1, "Bookshelf chosen on Home: its shelves again (the books' view was the bookshelf already: not set again)")
-        HMd.chooseDisplay("board", true)
-        HMd.chooseDisplay("list_image_meta", true)
-        check(not HB.enabled() and set_to[2] == "list_image_meta", "a list chosen on Home: the board off, books as that list")
-        -- Unified: Downloads and the Catalog as the Library tab, without the board
-        ;(function()
-            local LibU = require("gzreader_library")
-            local was_u = G_reader_settings:readSetting(LibU.UNIFIED)
-            G_reader_settings:delSetting(LibU.UNIFIED)
-            local kept_show = LibU.tabShowing
-            local n0 = #set_to
-            LibU.tabShowing = function() return nil end
-            check(LibU.unified() == false and LibU.enabled() == false, "Unified: off until chosen (and no Library tab without it or the board)")
-            HMd.chooseDisplay("unified", false)
-            local uni = select(3, HMd.displayChoices(false))
-            check(LibU.unified() == true and LibU.enabled() == true and uni == true and #set_to == n0, "Unified chosen: the Library tab; how the other book lists look isn't touched")
-            check(LibU.setUnified(true) == false, "…chosen again: nothing to do")
-            HMd.chooseDisplay("mosaic_image", false)
-            check(LibU.unified() == false and LibU.enabled() == false and set_to[#set_to] == "mosaic_image", "Tiles chosen after it: Downloads and the Catalog are two tabs again, as tiles")
-            HMd.chooseDisplay("unified", false)
-            HMd.chooseDisplay("list_image_filename", true)
-            check(LibU.unified() == true and select(3, HMd.displayChoices(true)) == false and select(3, HMd.displayChoices(false)) == true,
-                "a list chosen on Home: Home's view only, the Library tab stays Unified (ticked there, never on Home)")
-            HB.set(true)
-            HMd.chooseDisplay("bookshelf", false)
-            check(LibU.unified() == false and LibU.enabled() == true, "(while Home is the widget board the Library tab is there either way)")
-            local _l, board_home, uni_home = HMd.displayChoices(true)
-            local _l2, board_lib, uni_lib = HMd.displayChoices(false)
-            check(board_home == true and uni_home == false and board_lib == false and uni_lib == true,
-                "Home the widget board: View on Home ticks Widget board; on the Library tab it ticks Unified, which is what's shown there")
-            HB.set(false)
-            LibU.tabShowing = kept_show
-            G_reader_settings:saveSetting(LibU.UNIFIED, was_u)
-        end)()
+        HMd.chooseDisplay("board")
+        local on1 = select(2, HMd.displayChoices())
+        check(HB.enabled() and LibU.enabled() and on1 == true and #set_to == 0 and #reopened == 0,
+            "Widget board chosen: Home is a board and the Library one tab, ticked on every tab; how books are shown in other folders is as it was")
+        showing = "library"
+        HMd.chooseDisplay("mosaic_image")
+        check(not HB.enabled() and not LibU.enabled() and set_to[1] == "mosaic_image" and reopened[1] == "library",
+            "Tiles chosen on the Library: the board and the Library go, books are tiles, and the tab opens again as the Catalog")
+        showing = "downloads"
+        HMd.chooseDisplay("board")
+        check(HB.enabled() and LibU.enabled() and reopened[2] == "downloads" and #set_to == 1,
+            "Widget board chosen on Downloads: the Library opens in its place")
+        HB.set(true)
+        check(#reopened == 2, "…chosen again: no tab opened again")
+        showing = nil
+        HMd.chooseDisplay("bookshelf")
+        check(not HB.enabled() and not LibU.enabled() and #set_to == 1 and #reopened == 2,
+            "Bookshelf chosen: shelves for Home, Downloads and the Catalog (the books' view was the bookshelf already: not set again)")
+        HMd.chooseDisplay("board")
+        HMd.chooseDisplay("list_image_meta")
+        check(not HB.enabled() and set_to[2] == "list_image_meta", "a list chosen: the board off, books as that list")
+        HMd.chooseDisplay("mosaic_image")
+        check(not HB.enabled() and set_to[3] == "mosaic_image" and #reopened == 2, "one list for another without the board: only the books' view changes")
+        LibU.tabShowing, LibU.reopen = kept_show, kept_reopen
         HMd.displayMode, HMd.setDisplayMode = kept_mode, kept_set
         check(HB.atHome() == false, "Home not the tab shown (none here): not at Home")
+        check(LibU.reopen(nil) == false, "no Downloads or Catalog tab showing: nothing to open again")
         local vsrc = io.open(PLUGIN .. "/gzreader_homemenu.lua"):read("*a")
-        check(vsrc:find('local cur = board_on and "board" or unified and "unified" or HomeMenu.displayMode()', 1, true) ~= nil and vsrc:find("HomeMenu.chooseDisplay(d.mode, at_home)", 1, true) ~= nil,
-            "the View window ticks Widget board while Home is one")
+        check(vsrc:find('local cur = board_on and "board" or HomeMenu.displayMode()', 1, true) ~= nil and vsrc:find("HomeMenu.chooseDisplay(d.mode)", 1, true) ~= nil
+            and vsrc:find("unified", 1, true) == nil,
+            "the View window ticks Widget board while it's the view, on any tab")
         -- a Kindle whose Home was a desk has the board; what was off the desk stays off
         G_reader_settings:saveSetting(HB.SETTING, nil)
         G_reader_settings:saveSetting(HB.OLD_SETTING, true)

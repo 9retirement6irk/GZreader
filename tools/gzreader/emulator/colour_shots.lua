@@ -168,14 +168,14 @@ end, after = 5 })
 -- Downloads on shelves
 add({ fn = function() local open = rawget(_G, "__ZEN_UI_NAVBAR_OPEN_TAB"); open("books") end, after = 12 })
 shot("downloads-shelf", 2)
--- the Unified view: the Library
-add({ fn = function() require("gzreader_library").setUnified(true) end, after = 16 })
+-- the widget board's Library (Downloads and the Catalog as one tab)
+add({ fn = function() require("gzreader_homeboard").set(true) end, after = 16 })
 add({ fn = function()
     G_reader_settings:saveSetting("gzreader_library_view", "mosaic_image")
     if browser() then require("gzreader_library").again(browser()) end
 end, after = 14 })
 shot("library", 2)
-add({ fn = function() require("gzreader_library").setUnified(false) end, after = 12 })
+add({ fn = function() require("gzreader_homeboard").set(false) end, after = 12 })
 add({ fn = function() closeAbove(); local open = rawget(_G, "__ZEN_UI_NAVBAR_OPEN_TAB"); open("home") end, after = 10 })
 -- the daily paper, the game board
 add({ fn = function() require("gzreader_dailyscreen").show(plugin()) end, after = 10 })

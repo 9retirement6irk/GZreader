@@ -97,6 +97,11 @@ end
 function HB.set(on)
     local gs = rawget(_G, "G_reader_settings")
     if not gs then return false end
+    -- (the Library comes and goes with the board: where Downloads or the Catalog's tab is showing,
+    -- that tab is opened again as the Library, or as the Catalog; gzreader_library.reopen)
+    local okl, Lib = pcall(require, "gzreader_library")
+    local changed = (gs:isTrue(HB.SETTING)) ~= (on and true or false)
+    local where = okl and changed and Lib.tabShowing() or nil
     if on then gs:makeTrue(HB.SETTING) else gs:makeFalse(HB.SETTING) end
     Log.info("home: as a widget board", on and "on" or "off")
     -- (the tab bar is a strip of pages while Home is the board, and of a different height: Home is a
@@ -113,12 +118,13 @@ function HB.set(on)
         elseif Home and Home.rebuildActive then
             Home.rebuildActive()
         end
+        if where and not at_home then Lib.reopen(where) end
     end)
     if not ok then Log.warn("home board: Home not drawn again:", tostring(err)) end
     return on == true
 end
 
---- Whether Home is the tab shown (nothing over it): the quick panel's View offers the board there.
+--- Whether Home is the tab shown (nothing over it).
 function HB.atHome()
     local Home = home_api()
     local ok, on = pcall(function() return Home ~= nil and type(Home.isActiveOnTop) == "function" and Home.isActiveOnTop() end)

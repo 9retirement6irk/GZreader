@@ -8,7 +8,7 @@ Your books stand on shelves, spines out, on Home and in the Downloads tab. Tap a
 
 - **Audiobooks** stand on the shelf as a cassette walkman, and **music** as a CD player. Choose one and its player opens: the audiobook player on its Shelf of your audiobooks, the music player on what's playing or its Collection.
 - **Magazines** lie on their side among the books, a little taller.
-- **Sort** and **View** are in the quick panel. View offers **Bookshelf**, **Unified**, **List with details**, **Simple list** and **Tiles**. Unified puts Downloads and the Catalog together as one **Library** tab (described under the widget board below), with Home as it is; choose one of the others there and they are two tabs again. Unified is offered on the Library, Downloads and Catalog tabs, not on Home: View on Home changes only Home. While Home is the widget board the Library is always one tab, and its View shows Unified ticked. On the Notes tab they open the notes' own **Sort notes by** and **Layout**.
+- **Sort** and **View** are in the quick panel. View offers **Bookshelf**, **Widget board**, **List with details**, **Simple list** and **Tiles**, the same on every tab. Bookshelf, the lists and Tiles show Home, Downloads and the Catalog that way. Widget board is Home as cards with Downloads and the Catalog together as one **Library** tab (described below). On the Notes tab they open the notes' own **Sort notes by** and **Layout**.
 
 ### Bookshelf theme
 
@@ -52,7 +52,7 @@ Grimmory needs your user to be allowed to see statistics (Grimmory → user sett
 
 ## Home as a widget board
 
-Home can show your day as cards, in place of the shelves, laid out like the Home of BookOrbit's own KOReader plugin. It's one of Home's views: on the Home tab open the quick panel → **View** → **Widget board** (it's listed after Bookshelf, and only on the Home tab). Choosing Bookshelf, a list or Tiles there gives Home its shelves back.
+Home can show your day as cards, in place of the shelves, laid out like the Home of BookOrbit's own KOReader plugin. It's one of the views: open the quick panel → **View** → **Widget board** (listed after Bookshelf, on any tab). It brings the **Library** with it: Downloads and the Catalog as one tab (below). Choosing Bookshelf, a list or Tiles gives Home its shelves back and makes Downloads and the Catalog two tabs again. There is no separate Unified view: the Library is part of the widget board.
 
 Under a greeting and the day, each card says one thing and opens what it is:
 

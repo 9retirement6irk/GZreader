@@ -9,7 +9,7 @@ return {
     {
         version = "next",
         changes = {
-            { short = "View on Home no longer offers Unified; the Library tab ticks Unified while Home is the widget board", text = "Unified is the Library tab's view (Downloads and the Catalog together), so the quick panel's View on the Home tab no longer offers it, and choosing a view on Home changes only Home, never the Library. On the Library tab, View now ticks Unified while Home is the widget board, since that is what the Library shows then (it used to tick the books' view)." },
+            { short = "View: Widget board now includes the Library; Unified is no longer a separate view", text = "The quick panel's View offers Bookshelf, Widget board, List with details, Simple list and Tiles, the same on every tab. Widget board is Home as cards with Downloads and the Catalog together as the Library tab. Bookshelf, the lists and Tiles show Home, Downloads and the Catalog that way, as two tabs. If you had Unified chosen, choose Widget board to get the Library back." },
         },
     },
     {
