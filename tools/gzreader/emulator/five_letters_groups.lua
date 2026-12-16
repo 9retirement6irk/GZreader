@@ -32,7 +32,7 @@ add({ fn = function(E)
         if c.x < 0 or c.x + c.w > b.dimen.w or c.h < 60 then inside = false end
         if c.name:getSize().w > c.w then named = false end
     end
-    check(E, #b.cards == 13 and inside and named and b.cards[13].kind == "groups" and b.cards[13].y > b.cards[9].y, "the board: thirteen cards in four rows of four, every name fits (a card " .. b.cards[1].h .. " high)")
+    check(E, #b.cards == 14 and inside and named and b.cards[14].kind == "groups" and b.cards[14].y > b.cards[9].y, "the board: fourteen cards in four rows of four, every name fits (a card " .. b.cards[1].h .. " high)")
     E.page = require("gzreader_wordguessscreen").show(plugin(), {})
 end, after = 4 })
 add({ fn = function(E)

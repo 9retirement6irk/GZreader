@@ -123,8 +123,8 @@ Screen_.TABLES = {
 }
 
 --- Every game on the board, in its order.
-Screen_.GAMES = { "cross", "words", "scramble", "maze", "bingo", "mosaic", "mancala", "wordtiles", "mahjong", "hangman", "battleship", "wordguess", "groups" }
--- (thirteen: four rows of four, the last three places free)
+Screen_.GAMES = { "cross", "words", "scramble", "maze", "sudoku", "bingo", "mosaic", "mancala", "wordtiles", "mahjong", "hangman", "battleship", "wordguess", "groups" }
+-- (fourteen: four rows of four, the last two places free)
 Screen_.COLUMNS = 4
 
 function Screen_.gameName(kind)
@@ -958,6 +958,18 @@ local function pageClass()
                     bb:paintRect(x + (at % n) * c + thin * 2, y + math.floor(at / n) * c + thin * 2, math.max(2, math.floor(c / 6)), math.max(2, math.floor(c / 6)), shade(0.6))
                 end
             end
+        elseif kind == "sudoku" then
+            -- a corner of the grid: three boxes by three, heavy lines between them, a few numbers in
+            local n = 6
+            local c = math.floor(d / n)
+            for i = 0, n do
+                local t = (i % 3 == 0) and math.max(2, thin * 2) or thin
+                bb:paintRect(x + i * c, y, t, c * n + t, i % 3 == 0 and black or shade(0.5))
+                bb:paintRect(x, y + i * c, c * n + t, t, i % 3 == 0 and black or shade(0.5))
+            end
+            for _i, at in ipairs({ { 0, 0, "5" }, { 2, 1, "3" }, { 4, 0, "7" }, { 1, 3, "9" }, { 3, 2, "1" }, { 5, 4, "4" }, { 0, 5, "2" }, { 3, 5, "8" } }) do
+                if c >= S(8) then centred(bb, self:glyph(at[3], math.floor(c * 0.6)), x + at[1] * c + thin, y + at[2] * c + thin, c) end
+            end
         elseif kind == "maze" then
             local n = 7
             local m = Pz().maze("game board picture", n, n)
@@ -1339,8 +1351,8 @@ local function pageClass()
         if tbl then
             require(tbl[1]).deal(plugin)
             require(tbl[2]).show(plugin, { on_close = again })
-        elseif kind == "maze" then
-            Board().start(plugin, kind, Board().mazeSet())
+        elseif kind == "maze" or kind == "sudoku" then
+            Board().start(plugin, kind, kind == "maze" and Board().mazeSet() or Board().sudokuSet())
             again()
             self:open(kind)
         elseif same and Board().again(plugin, kind) then

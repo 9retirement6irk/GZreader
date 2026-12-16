@@ -1,4 +1,4 @@
-The **game board** is a box of games on Home's bookshelf: a crossword, a word search, a word scramble, a maze, Bingo, Mosaic, Mancala, Word Tiles, Mahjong, Hangman, Battleship, Five Letters and Groups of Four, with achievements and a history. Everything is made on the device; only the AI's theme needs Wi‑Fi. Word Tiles' word list and the dictionary themes' words (0.6 MB) aren't part of GZreader's updates: the first time you open Word Tiles or choose **The dictionary…**, they're downloaded from GZreader's website (a message says so) and kept for playing offline. It's off until you turn it on.
+The **game board** is a box of games on Home's bookshelf: a crossword, a word search, a word scramble, a maze, a sudoku, Bingo, Mosaic, Mancala, Word Tiles, Mahjong, Hangman, Battleship, Five Letters and Groups of Four, with achievements and a history. Everything is made on the device; only the AI's theme needs Wi‑Fi. Word Tiles' word list and the dictionary themes' words (0.6 MB) aren't part of GZreader's updates: the first time you open Word Tiles or choose **The dictionary…**, they're downloaded from GZreader's website (a message says so) and kept for playing offline. It's off until you turn it on.
 
 <img src="https://raw.githubusercontent.com/9retirement6irk/GZreader/main/docs/screenshots/models/pw3/games.png" alt="The game board on a Paperwhite" width="300">
 
@@ -18,7 +18,7 @@ The board is a game table with a card for each game. Under each card it says the
   - **Your online games**, in Bingo, Mosaic, Mancala, Word Tiles, Hangman and Battleship on a device joined to a [Device hub](Device-Hub): every game you have going there (it says how many wait on you);
   - **Theme…**, in the crossword, word search and scramble, to play a new game on another theme;
   - **New game with friends…** and **Open game (anyone on your hub can join)**, in the same games on a hub;
-  - **New game vs computer** (in Bingo **New game on my own**; in the crossword, word search, scramble and maze just **New game**). A word game's New game uses its theme again, with new words; one never played asks for a theme;
+  - **New game vs computer** (in Bingo **New game on my own**; in the crossword, word search, scramble, maze and sudoku just **New game**). A word game's New game uses its theme again, with new words; one never played asks for a theme;
   - **Cancel**.
 
   On a touch screen the menu is a sheet: the game's name and how it stands, one large key (**Continue**, or the new game on your own when nothing is going), the other ways to start a game as tiles with a line on what each does, your hub's rows (your online games with how many are waiting on you, challenges, the leaderboard) as a list, and Theme… and the like as small keys. **✕** or a tap beside it puts it away. On a colour Kindle the large key is in your accent colour and the badge is red. Kindles with keys get the same choices as a list.
@@ -50,6 +50,7 @@ In the **word search**, find a word by drawing along it, by drawing a loop round
 - **Crossword**: tap a square, then a letter. Tap the square again to switch between across and down. **✓?** checks your answers.
 - **Scramble**: tap two letters to swap them until the word is right. **Hint** fixes one letter.
 - **Maze**: from the top left to the bottom right. **Draw the way with the pen** (or drag a finger): start at the dot and trace along the passages, round as many corners as you like; when you lift, you walk the line as far as it stays between the walls. You can also tap or swipe the way to go. The way you've come is drawn as a line.
+- **Sudoku**: fill the nine by nine grid so every row, column and box of nine has 1 to 9 once. Tap a square, then a number under the grid (with keys: move to a square and type the number, or pick it with the 5-way). The eraser rubs a number out; the tick checks what you've written and marks the wrong ones (using it counts as help). **Start again** clears your numbers. Every **New game** is a new sudoku with one answer; there's no theme to choose.
 - **Bingo**: **Call the next ball**, then tap the square to mark it. Five in a line is BINGO.
 
 With keys, the 5-way moves and Press chooses. On a keyboard Kindle, **N** starts again and **H** gives a hint.
