@@ -56,6 +56,14 @@ local function valid(k)
     return type(k.found) == "table" and type(k.mistakes) == "number"
 end
 
+--- Mistakes before a game is over: its own (`k.max`, from its level when it was dealt:
+--- gzreader_gamelevel.lua) or the usual four.
+function G.allowed(k)
+    local max = type(k) == "table" and tonumber(k.max)
+    if max and max >= 1 and max <= 12 and max % 1 == 0 then return max end
+    return G.MISTAKES
+end
+
 --- Which group a word belongs to (1–4).
 function G.groupOf(k, word)
     for i, g in ipairs(k.groups) do
@@ -104,7 +112,7 @@ function G.submit(k, four)
     k.mistakes = k.mistakes + 1
     local out = { wrong = true }
     for _g, n in pairs(count) do if n == 3 then out.close = true end end
-    if k.mistakes >= G.MISTAKES then k.over, k.won, out.lost = true, false, true end
+    if k.mistakes >= G.allowed(k) then k.over, k.won, out.lost = true, false, true end
     return out
 end
 
@@ -140,6 +148,10 @@ function G.deal(plugin, now)
     games.groups = m
     m.played = (tonumber(m.played) or 0) + 1
     m.game = G.make(Pz().rng("groups:" .. tostring(now or os.time()) .. ":" .. m.played))
+    -- (how hard: the mistakes allowed)
+    local Level = require("gzreader_gamelevel")
+    local level = Level.of(plugin, "groups")
+    if level ~= Level.DEFAULT then m.game.level, m.game.max = level, Level.spec("groups", level).mistakes end
     m.recorded = nil
     plugin:save()
     return m, m.game

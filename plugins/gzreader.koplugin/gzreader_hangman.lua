@@ -100,6 +100,21 @@ function H.left(g)
     return select(2, g.show:gsub("_", ""))
 end
 
+--- Wrong letters before a game is over: its own (`g.max`, from its level when it was dealt:
+--- gzreader_gamelevel.lua) or the usual six.
+function H.allowed(g)
+    local max = type(g) == "table" and tonumber(g.max)
+    if max and max >= 2 and max <= 12 and max % 1 == 0 then return max end
+    return H.MISSES
+end
+
+--- How much of the figure is drawn (0 to 6, the whole of it at the last wrong letter).
+function H.stage(g)
+    local misses, max = tonumber(g and g.misses) or 0, H.allowed(g)
+    if misses <= 0 then return 0 end
+    return math.min(H.MISSES, math.ceil(misses * H.MISSES / max))
+end
+
 function H.wasTried(g, letter) return g.tried:find(letter, 1, true) ~= nil end
 
 --- A guess of `letter` that stands at `places` (empty: it isn't in the word), put on the game.
@@ -120,7 +135,7 @@ function H.apply(g, letter, places)
         if H.left(g) == 0 then g.over, g.won, out.won = true, true, true end
     else
         g.misses = g.misses + 1
-        if g.misses >= H.MISSES then g.over, g.won, out.lost = true, false, true end
+        if g.misses >= H.allowed(g) then g.over, g.won, out.lost = true, false, true end
     end
     return out
 end
@@ -166,6 +181,10 @@ function H.deal(plugin, now)
     m.played = (tonumber(m.played) or 0) + 1
     local word, hint = H.pick(Pz().rng("hangman:" .. tostring(now or os.time()) .. ":" .. m.played))
     m.game = { word = word, hint = hint, g = H.new(#word, H.gaps(word)) }
+    -- (how hard, on your own: the wrong letters allowed)
+    local Level = require("gzreader_gamelevel")
+    local level = Level.of(plugin, "hangman")
+    if level ~= Level.DEFAULT then m.game.level, m.game.g.max = level, Level.spec("hangman", level).misses end
     m.recorded = nil
     plugin:save()
     return m, m.game

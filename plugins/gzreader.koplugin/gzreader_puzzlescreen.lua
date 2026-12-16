@@ -589,7 +589,10 @@ local function pageClass()
             end
             info = { done = Pz.scrambleDone(sc), at = sc.at, of = #sc.words, right = right }
         else
-            local cols, rows = Screen_.mazeSize(room_w, room_h, S(self.touch and 40 or 30))
+            -- (how hard: bigger squares make a smaller maze: gzreader_gamelevel.lua)
+            local Level = require("gzreader_gamelevel")
+            local scale = self.set and Level.spec("maze", Level.ofSet(self.set)).cell or 1
+            local cols, rows = Screen_.mazeSize(room_w, room_h, S(math.floor((self.touch and 40 or 30) * scale + 0.5)))
             -- (a challenge's maze is the same size on every screen: gzreader_challenge.lua)
             local fixed = self.set and type(self.set.maze_size) == "table" and self.set.maze_size
             if fixed then cols, rows = fixed.cols, fixed.rows end

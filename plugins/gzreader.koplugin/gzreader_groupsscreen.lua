@@ -31,12 +31,15 @@ function Screen_.rules()
         _("Groups of Four: sixteen words belong to four groups of four. Each group has something in common: its name is shown when you find it."),
         _("Choose four words you think go together, then Submit. Right: the group is set aside. Wrong: that's a mistake; you're told when three of your four were right."),
         _("Four mistakes and the game is lost, and the groups are shown. Find all four groups to win. Shuffle moves the words about; it changes nothing else."),
+        _("Four mistakes is Normal. Easy allows six, Hard two: Difficulty… in the game's menu on the board."),
         _("The groups come from the game board's themes: the seasons, animals, food, space, music and the rest."),
     }, "\n\n")
 end
 
 function Screen_.overText(k)
     if k.won then return k.mistakes == 0 and _("All four groups, no mistakes. You win!") or T(_("All four groups, with %1. You win!"), G().result(k.mistakes)) end
+    local n = G().allowed(k)
+    if n ~= G().MISTAKES then return T(_("%1 mistakes. The groups are shown."), n) end
     return _("Four mistakes. The groups are shown.")
 end
 
@@ -218,10 +221,10 @@ local function pageClass()
             if on == i then bb:paintBorder(x + t.x - S(3), y + t.y - S(3), t.w + S(6), t.h + S(6), math.max(3, S(3)), black, S(10)) end
         end
         -- mistakes left, and what just happened
-        local left = G().MISTAKES - k.mistakes
+        local left = G().allowed(k) - k.mistakes
         local said = {}
         if not k.over then
-            said[#said + 1] = T(_("Mistakes left: %1 of %2"), left, G().MISTAKES)
+            said[#said + 1] = T(_("Mistakes left: %1 of %2"), left, G().allowed(k))
         end
         if self.note and self.note ~= "" then said[#said + 1] = self.note end
         if #said > 0 then

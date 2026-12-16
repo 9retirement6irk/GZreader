@@ -52,7 +52,7 @@ function Screen_.guessText(what, g)
     if what.hit then
         return #what.places == 1 and T(_("%1: yes, one."), what.letter) or T(_("%1: yes, %2 of them."), what.letter, #what.places)
     end
-    local left = H().MISSES - g.misses
+    local left = H().allowed(g) - g.misses
     if left <= 0 then return T(_("%1: not in the word."), what.letter) end
     return T(_("%1: not in the word."), what.letter) .. " " .. (left == 1 and _("One wrong letter left.") or T(_("%1 wrong letters left."), left))
 end
@@ -283,14 +283,14 @@ local function pageClass()
         end
         -- the gallows, and beside it what's said
         local gl = L.gallows
-        Screen_.drawGallows(bb, x + gl.x, y + gl.y, gl.w, gl.h, g and g.misses or 0)
+        Screen_.drawGallows(bb, x + gl.x, y + gl.y, gl.w, gl.h, g and H().stage(g) or 0)
         local said = {}
         if v.hint then said[#said + 1] = T(_("The theme: %1"), v.hint) end
         if v.status then said[#said + 1] = v.status end
         if g then
             local wrong = H().wrong(g)
-            said[#said + 1] = #wrong == 0 and T(_("No wrong letters yet (%1 allowed)."), H().MISSES - 1)
-                or T(_("Wrong (%1 of %2): %3"), #wrong, H().MISSES, (wrong:gsub(".", "%0 ")))
+            said[#said + 1] = #wrong == 0 and T(_("No wrong letters yet (%1 allowed)."), H().allowed(g) - 1)
+                or T(_("Wrong (%1 of %2): %3"), #wrong, H().allowed(g), (wrong:gsub(".", "%0 ")))
         end
         if self.note and self.note ~= "" then said[#said + 1] = self.note end
         for _i, line in ipairs(self.lines) do if line ~= "" then said[#said + 1] = line end end

@@ -117,7 +117,8 @@ end
 
 --- A day's sudoku: { given = "81 digits, 0 where you write", answer = "81 digits" }.
 --- One answer only. Numbers are taken out two at a time, opposite each other.
-function Puzzles.sudoku(seed)
+function Puzzles.sudoku(seed, wanted)
+    wanted = tonumber(wanted) or Puzzles.SUDOKU_GIVEN
     local R = Puzzles.rng("sudoku:" .. seed)
     -- a full grid: the plain pattern with its bands, rows, columns and numbers shuffled
     local function order()
@@ -140,7 +141,7 @@ function Puzzles.sudoku(seed)
     for i = 1, 41 do spots[i] = i end
     R.shuffle(spots)
     for _i, a in ipairs(spots) do
-        if left <= Puzzles.SUDOKU_GIVEN then break end
+        if left <= wanted then break end
         local b = 82 - a
         local va, vb = given[a], given[b]
         given[a], given[b] = 0, 0
@@ -263,15 +264,18 @@ Puzzles.WORD_LIST = {
     "VALLEY", "VELVET", "VIOLIN", "VOYAGE", "WAGON", "WALNUT", "WHISTLE", "WILLOW", "WINDOW", "WINTER",
 }
 
--- (across, down, both diagonals; and backwards)
-local DIRS = { { 1, 0 }, { 0, 1 }, { 1, 1 }, { 1, -1 }, { -1, 0 }, { 0, -1 } }
+-- (across, down, both diagonals; and backwards. The first two: an easy one's; all eight: a hard one's,
+-- with the diagonals backwards too: gzreader_gamelevel.lua)
+local DIRS = { { 1, 0 }, { 0, 1 }, { 1, 1 }, { 1, -1 }, { -1, 0 }, { 0, -1 }, { -1, -1 }, { -1, 1 } }
+Puzzles.WORDS_DIRS = 6
 
 --- A day's word search: { size, grid = "size × size letters, row by row",
 --- words = { { word, x, y, dx, dy } } } (x, y from 1: where its first letter is).
 --- `first`: words to hide before the list's own (the news'), in any order;
 --- the list fills up what they leave.
-function Puzzles.wordSearch(seed, size, count, first, only)
+function Puzzles.wordSearch(seed, size, count, first, only, dirs)
     size, count = size or Puzzles.WORDS_SIZE, count or Puzzles.WORDS_COUNT
+    dirs = math.max(1, math.min(#DIRS, tonumber(dirs) or Puzzles.WORDS_DIRS))
     local R = Puzzles.rng("words:" .. seed)
     local pool, own, has = {}, {}, {}
     for _i, w in ipairs(first or {}) do
@@ -300,7 +304,7 @@ function Puzzles.wordSearch(seed, size, count, first, only)
     for _i, w in ipairs(pool) do
         if #words >= count then break end
         for _try = 1, 60 do
-            local d = DIRS[R.pick(#DIRS)]
+            local d = DIRS[R.pick(dirs)]
             local x, y = R.pick(size), R.pick(size)
             if fits(w, x, y, d[1], d[2]) then
                 for i = 1, #w do cells[(y + d[2] * (i - 1) - 1) * size + x + d[1] * (i - 1)] = w:sub(i, i) end
@@ -566,6 +570,14 @@ function Puzzles.crossNumber(cw)
     return cw
 end
 
+--- An empty crossword's squares with each word's first letter written in (an easy one's).
+function Puzzles.crossFirst(cw)
+    local fill = {}
+    for i = 1, cw.cols * cw.rows do fill[i] = "." end
+    for _i, w in ipairs(cw.words) do fill[(w.y - 1) * cw.cols + w.x] = w.word:sub(1, 1) end
+    return table.concat(fill)
+end
+
 --- A crossword's squares: { [cell] = { letter, n = number shown (or nil),
 --- a = its across word's place in cw.words, d = its down word's } }
 --- (cell = (row - 1) × cols + col).
@@ -719,7 +731,8 @@ function Puzzles.daySudoku(plugin, day)
     local p = Puzzles.state(plugin, day)
     local s = p.sudoku
     if not (type(s) == "table" and type(s.given) == "string" and #s.given == 81 and type(s.answer) == "string" and #s.answer == 81) then
-        s = Puzzles.sudoku(p.day)
+        -- (a game board's: as many numbers printed as its level says: gzreader_gamelevel.lua)
+        s = Puzzles.sudoku(p.day, p.fixed and require("gzreader_gamelevel").spec("sudoku", p.level).given or nil)
         s.fill = s.given
         p.sudoku = s
         keep(plugin)
@@ -793,13 +806,15 @@ function Puzzles.dayWords(plugin, day)
     local ws = unpackWords(p.words)
     if not ws and p.fixed then
         -- (a game board's set: its own words, the list's only when they're too few)
+        -- (how hard: its size, how many words, which ways they run: gzreader_gamelevel.lua)
+        local L = require("gzreader_gamelevel").spec("words", p.level)
         local first = {}
-        for _i, e in ipairs(setEntries(p, Puzzles.WORDS_SIZE - 2)) do first[#first + 1] = e.word end
+        for _i, e in ipairs(setEntries(p, L.size - 2)) do first[#first + 1] = e.word end
         -- (a flashcard deck's set, `own`: as many as it has, none of the list's)
         local long = 0
         for _i, w in ipairs(first) do if #w >= 4 then long = long + 1 end end
-        local count = (p.own and long >= 2) and math.min(Puzzles.WORDS_COUNT, long) or nil
-        ws = Puzzles.wordSearch(tostring(p.day), nil, count, first, true)
+        local count = (p.own and long >= 2) and math.min(L.count, long) or L.count
+        ws = Puzzles.wordSearch(tostring(p.day), L.size, count, first, true, L.dirs)
         ws.src = "set"
         p.words = { grid = ws.grid, placed = packWords(ws), src = "set", of = #ws.words }
         keep(plugin)
@@ -881,12 +896,13 @@ function Puzzles.dayCross(plugin, day)
     end
     if not cw and p.fixed then
         -- (a game board's set: its words with clues, the list's when they're too few)
+        local L = require("gzreader_gamelevel").spec("cross", p.level)
         local entries, has = {}, {}
-        for _i, e in ipairs(setEntries(p, Puzzles.CROSS_SIZE)) do
+        for _i, e in ipairs(setEntries(p, L.size)) do
             if e.clue then entries[#entries + 1] = e; has[e.word] = true end
         end
         -- (a flashcard deck's set, `own`: its words only, however few, never others' clues among yours)
-        if #entries < 8 and not (p.own and #entries >= 2) then
+        if #entries < math.max(8, L.count) and not (p.own and #entries >= 2) then
             local own = {}
             for _i, w in ipairs(Puzzles.WORD_LIST) do
                 if Puzzles.CLUES[w] and not has[w] then own[#own + 1] = { word = w, clue = Puzzles.CLUES[w] } end
@@ -894,11 +910,13 @@ function Puzzles.dayCross(plugin, day)
             Puzzles.rng("cross:" .. tostring(p.day)).shuffle(own)
             for i = 1, math.min(#own, 30) do entries[#entries + 1] = own[i] end
         end
-        cw = Puzzles.crossword(tostring(p.day), entries)
+        cw = Puzzles.crossword(tostring(p.day), entries, L.size, L.count)
         cw.src = "set"
         local kept = {}
         for i, w in ipairs(cw.words) do kept[i] = { w = w.word, c = w.clue, x = w.x, y = w.y, d = w.d } end
-        p.cross = { src = "set", cols = cw.cols, rows = cw.rows, words = kept, fill = string.rep(".", cw.cols * cw.rows) }
+        -- (an easy one: each word's first letter is printed)
+        p.cross = { src = "set", cols = cw.cols, rows = cw.rows, words = kept, first = L.first or nil,
+            fill = L.first and Puzzles.crossFirst(cw) or string.rep(".", cw.cols * cw.rows) }
         keep(plugin)
     end
     if not cw then
@@ -967,7 +985,8 @@ end
 --- Start the day's crossword again.
 function Puzzles.crossClear(plugin)
     local cw = Puzzles.dayCross(plugin)
-    Puzzles.state(plugin).cross.fill = string.rep(".", cw.cols * cw.rows)
+    local c = Puzzles.state(plugin).cross
+    c.fill = c.first and Puzzles.crossFirst(cw) or string.rep(".", cw.cols * cw.rows)
     keep(plugin)
 end
 
@@ -1136,8 +1155,19 @@ end
 
 --- Letters of a word in another order (never the word itself, when its
 --- letters allow another): the same seed, the same order.
-function Puzzles.jumble(word, seed)
+function Puzzles.jumble(word, seed, keep_first)
     local R = Puzzles.rng("jumble:" .. tostring(seed) .. ":" .. word)
+    -- (`keep_first`, an easy one: the first letter stays in its place, when the rest can still be mixed)
+    local rest = word:sub(2)
+    if keep_first and #rest >= 2 and rest:find("[^" .. rest:sub(1, 1) .. "]") then
+        local letters = {}
+        for i = 1, #rest do letters[i] = rest:sub(i, i) end
+        for _try = 1, 8 do
+            R.shuffle(letters)
+            if table.concat(letters) ~= rest then break end
+        end
+        return word:sub(1, 1) .. table.concat(letters)
+    end
     local letters = {}
     for i = 1, #word do letters[i] = word:sub(i, i) end
     for _try = 1, 8 do
@@ -1150,18 +1180,21 @@ end
 --- A scramble from words and clues: { words = { { w, c, cur } } }, `count`
 --- words of 4 to 9 letters (the ones wanted first), each its letters jumbled
 --- (`cur`). Words whose letters are all the same are left out.
-function Puzzles.scramble(seed, entries, count)
+function Puzzles.scramble(seed, entries, count, o)
     count = count or Puzzles.SCRAMBLE_WORDS
+    -- (`o`, how hard: { min, max } letters, `first` kept in its place: gzreader_gamelevel.lua)
+    o = o or {}
+    local min, max = o.min or 4, o.max or 9
     local out, has = {}, {}
     for _i, e in ipairs(entries or {}) do
         if #out >= count then break end
         local w = type(e) == "table" and e.word
-        if type(w) == "string" and w:match("^%u+$") and #w >= 4 and #w <= 9 and not has[w] and w:find("[^" .. w:sub(1, 1) .. "]") then
+        if type(w) == "string" and w:match("^%u+$") and #w >= min and #w <= max and not has[w] and w:find("[^" .. w:sub(1, 1) .. "]") then
             has[w] = true
-            out[#out + 1] = { w = w, c = e.clue, cur = Puzzles.jumble(w, seed) }
+            out[#out + 1] = { w = w, c = e.clue, cur = Puzzles.jumble(w, seed, o.first) }
         end
     end
-    return { words = out, at = 1 }
+    return { words = out, at = 1, first = o.first or nil }
 end
 
 function Puzzles.scrambleDone(sc)
@@ -1190,7 +1223,19 @@ function Puzzles.dayScramble(plugin)
             Puzzles.rng("scramble:" .. tostring(p.day)).shuffle(own)
             for _i, e in ipairs(own) do entries[#entries + 1] = e end
         end
-        sc = Puzzles.scramble(tostring(p.day), entries)
+        local L = p.fixed and require("gzreader_gamelevel").spec("scramble", p.level) or {}
+        if L.long then
+            -- (a hard one: the longest words first, each length in the order it came)
+            local at = {}
+            for i, e in ipairs(entries) do at[e] = i end
+            table.sort(entries, function(a, b)
+                if #a.word ~= #b.word then return #a.word > #b.word end
+                return at[a] < at[b]
+            end)
+        end
+        sc = Puzzles.scramble(tostring(p.day), entries, nil, L)
+        -- (too few words of that length: as many as there are of any)
+        if #sc.words < 2 and (L.min or L.max) then sc = Puzzles.scramble(tostring(p.day), entries) end
         p.scramble = sc
         keep(plugin)
     end
@@ -1251,7 +1296,7 @@ end
 function Puzzles.scrambleClear(plugin)
     local p = Puzzles.state(plugin)
     if type(p.scramble) == "table" then
-        for _i, e in ipairs(p.scramble.words or {}) do e.cur = Puzzles.jumble(e.w, p.day) end
+        for _i, e in ipairs(p.scramble.words or {}) do e.cur = Puzzles.jumble(e.w, p.day, p.scramble.first) end
         p.scramble.at = 1
     end
     keep(plugin)
