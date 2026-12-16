@@ -25,11 +25,35 @@ You need a recent Mealie for this; an older one says so.
 
 ## What the tab shows
 
-In the Bookshelf view the tab is a **recipe box**: your categories are the dividers along the top, the recipes are cards with their name and time, and **Search** is the label on the front. The other views show a list.
+In the Bookshelf view the tab has two looks; choose one in **Settings → Accounts and services → Recipes → Look**. The other views show a list.
+
+- **Cookbook binder** (the usual one): a ring binder on the counter, open at its **Contents**. Each recipe has its name in handwriting and a dotted line to its cooking time. Your categories are divider tabs down the page's edge (tap one; **More…** when they don't all fit), **Search** is the strip of label tape at the top, and the turned-down corner at the foot shows which page you're on and turns it. **A to Z**, **+ New recipe** and **More recipes** are the tags at the foot.
+- **Recipe box**: your categories are the dividers along the top, the recipes are cards with their name and time, and **Search** is the label on the front.
+
+On colour Kindles the binder has a green cover, cream pages and coloured dividers.
 
 ## Reading a recipe
 
-A recipe opens as an index card: what it makes and how long it takes, the **ingredients**, the numbered **steps** and the notes. Tap an ingredient to cross it off. A long recipe continues on the next card: swipe or use the page keys. A recipe that has a picture in Mealie shows it on its first card (in colour on colour screens); the picture is kept with the recipe, so it's there without Wi‑Fi too.
+With the cookbook binder, a recipe opens as a page of the binder:
+
+- its name, then what it makes and its prep and cook times as rubber stamps;
+- a short note from Mealie on a sticky note (a longer one goes under **Notes** at the end);
+- the **ingredients** with tick boxes: tap one to tick it off (two columns when every ingredient fits on a line);
+- the **method**, each step numbered in a circle.
+
+A long recipe continues on the next page: tap the page's corner, swipe, or use the page keys. **‹ Contents** goes back; a divider's tab goes back to that category.
+
+With the recipe box, a recipe opens as an index card: what it makes and how long it takes, the **ingredients**, the numbered **steps** and the notes. Tap an ingredient to cross it off. A long recipe continues on the next card: swipe or use the page keys. A recipe that has a picture in Mealie shows it on its first card (in colour on colour screens); the picture is kept with the recipe, so it's there without Wi‑Fi too.
+
+Ticked ingredients stay ticked while GZreader runs, in either look.
+
+## Cook along
+
+**Cook along** at the top of a recipe's page (or **C** on a Kindle with a keyboard; on the Kindle 4, move up to it and press) shows one step at a time on a cookbook stand, in large type:
+
+- **You'll need**: the ingredients that step names.
+- **‹ Back a step** and **Next step ›** (or swipe, or the page keys and Left/Right).
+- A round **kitchen timer**. When a step has a time ("bake 50 to 60 minutes"), the timer is set to it (the first number of a range). **Start** it, **Pause** it, or add or take off five minutes with **+ 5** and **− 5** (Up and Down on keys). Once it's running it keeps going when you go to another step or close Cook along. When time's up, a message stays on the screen until you close it. The timer counts the time the Kindle sleeps, so if the Kindle sleeps through the end, the message is there when it wakes. It lasts as long as GZreader runs.
 
 ## Adding a recipe
 

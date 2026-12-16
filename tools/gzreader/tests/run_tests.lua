@@ -4002,7 +4002,19 @@ print("Recipes tab (Mealie): connecting, the list, a recipe, Settings, the phone
     -- Settings → Accounts and services → Recipes
     local function labels(items) local t = {} for _i, it in ipairs(items) do t[#t + 1] = it.text or it.text_func() end return table.concat(t, "|") end
     local items = Recipes.settingsItems(plugin)
-    check(labels(items) == "Connected: Sam Example · 127.0.0.1:" .. MP .. "|Recipes tab|Disconnect", "Settings: Mealie's rows (" .. labels(items) .. ")")
+    check(labels(items) == "Connected: Sam Example · 127.0.0.1:" .. MP .. "|Recipes tab|Disconnect|Look: Cookbook binder", "Settings: Mealie's rows (" .. labels(items) .. ")")
+    do
+        local look = items[4].sub_item_table
+        local redrawn = 0
+        local was_inst = Recipes.instance
+        Recipes.instance = { closed = false, redraw = function() redrawn = redrawn + 1 end }
+        look[2].callback()
+        local boxed = items[4].text_func() == "Look: Recipe box" and look[2].checked_func() and not look[1].checked_func()
+        look[1].callback()
+        Recipes.instance = was_inst
+        check(#look == 2 and look[1].radio and boxed and items[4].text_func() == "Look: Cookbook binder" and look[1].checked_func() and redrawn == 2,
+            "Settings: Look: the cookbook binder or the recipe box; a change redraws the open tab")
+    end
     local saved = 0
     local zen = { config = { navbar = { show_tabs = { home = true, books = true }, tab_order = { "home", "books" }, custom_tabs = {} } },
         saveConfig = function() saved = saved + 1 end }
@@ -4024,7 +4036,7 @@ print("Recipes tab (Mealie): connecting, the list, a recipe, Settings, the phone
     check(not plugin.store.mealie.token and not plugin.store.mealie.server and Mealie.loadList() == nil and Mealie.loadRecipe("apple-pie") == nil
         and rows()[1].text == "Connect with QR code" and #rows() == 3,
         "Settings: disconnected: address, token and the kept recipes gone; the open tab shows the ways to connect")
-    check(labels(Recipes.settingsItems(plugin)) == "Connect with QR code|Connect by typing|About Mealie|Recipes tab", "Settings: not connected: the ways to connect, and the tab's switch")
+    check(labels(Recipes.settingsItems(plugin)) == "Connect with QR code|Connect by typing|About Mealie|Recipes tab|Look: Cookbook binder", "Settings: not connected: the ways to connect, the tab's switch and its look")
 
     -- connect by typing, from inside the tab
     local typed
@@ -4137,7 +4149,7 @@ print("Recipes tab (Mealie): connecting, the list, a recipe, Settings, the phone
     tab5.menu:onCloseWidget()
     captured.confirm = nil
     local sitems = Recipes.settingsItems(plugin)
-    sitems[#sitems].callback()
+    sitems[#sitems - 1].callback()
     check(captured.confirm and captured.confirm.text:match("asks Mealie to delete the token it made"), "Settings: Disconnect after single sign-on says its token is deleted in Mealie too")
     captured.confirm.ok_callback()
     check(not plugin.store.mealie.token and #mstate().tokens == 0, "Settings: disconnected: the token GZreader made is deleted in Mealie")
@@ -4417,12 +4429,303 @@ print("A recipe in the Bookshelf view: the index card (its lines, cards, where t
     Scr.scaleBySize, Scr.getWidth, Scr.getHeight = was.scale, was.w, was.h
     check(yes == true and no == false, "the recipe card: in the Bookshelf view; the other views keep the page of text")
     local src = io.open(PLUGIN .. "/gzreader_recipes.lua", "rb"):read("*a")
-    check(src:find('local Card = require("gzreader_recipecard")', 1, true) and src:find("Card.applies() and Card.show(r)", 1, true),
+    check(src:find('local Card = require("gzreader_recipecard")', 1, true) and src:find("if Card.applies() then return Card.show(r) end", 1, true),
         "a recipe opens as the card when it applies, as the page of text otherwise (or if the card fails)")
     local csrc = io.open(PLUGIN .. "/gzreader_recipecard.lua", "rb"):read("*a")
     check(csrc:find("Box().fillWith(bb, self.colour, Box().PAL.card", 1, true) and csrc:find('self.colour = require("gzreader_colour").enabled()', 1, true)
         and csrc:find("fill(bb, self.colour, Card.HEAD", 1, true) and csrc:find("fill(bb, self.colour, PAL.rule", 1, true),
         "the recipe card: cream card, blue lines and a red rule on a colour screen (the box's colour painter), greys elsewhere")
+end)()
+
+print("Recipes tab in the Bookshelf view: the cookbook binder, a recipe's page, Cook along and its timer")
+;(function()
+    local saved_w = {}
+    local widget_mods = { "ui/widget/container/inputcontainer", "ui/widget/container/widgetcontainer", "ui/gesturerange", "ui/font", "ffi/blitbuffer" }
+    for _i, wm in ipairs(widget_mods) do
+        saved_w[wm] = package.loaded[wm]
+        if type(saved_w[wm]) ~= "table" then package.loaded[wm] = setmetatable({ extend = function(_s, o) return o or {} end }, { __index = function() return function() end end }) end
+    end
+    local Binder = require("gzreader_recipebinder")
+    local RPage = require("gzreader_recipepage")
+    local Cook = require("gzreader_cookalong")
+    local Box = require("gzreader_recipebox")
+    local Shop = require("gzreader_bookshop")
+    for _i, wm in ipairs(widget_mods) do package.loaded[wm] = saved_w[wm] end
+    local one = function(x) return x end
+    local function cb() end
+    local Scr = require("device").screen
+    local was = { scale = Scr.scaleBySize, w = Scr.getWidth, h = Scr.getHeight, shelf = Shop.bookshelf }
+    Scr.scaleBySize = function(_s, px) return px end
+
+    -- the look
+    local was_look = G_reader_settings:readSetting(Binder.LOOK_KEY)
+    G_reader_settings:saveSetting(Binder.LOOK_KEY, nil)
+    local first = Binder.look()
+    Binder.setLook("box")
+    local boxed = Binder.look() == "box" and G_reader_settings:readSetting(Binder.LOOK_KEY) == "box"
+    Binder.setLook("binder")
+    check(first == "binder" and boxed and Binder.look() == "binder" and G_reader_settings:readSetting(Binder.LOOK_KEY) == nil,
+        "the Recipes tab's look: the cookbook binder unless the recipe box is chosen (only the box is saved)")
+
+    -- the contents page: where things go
+    local function rowsFor(n, more, note)
+        local t = { { text = "Refresh", mandatory = "60 recipes · just now", gz_recipes = "refresh", callback = cb },
+            { text = "Search", gz_recipes = "search", callback = cb }, { text = "Category", mandatory = "All", gz_recipes = "category", callback = cb },
+            { text = "Order", mandatory = "A to Z", gz_recipes = "order", callback = cb }, { text = "New recipe", gz_recipes = "new", callback = cb } }
+        for i = 1, n do t[#t + 1] = { text = "Recipe " .. i, mandatory = "30 minutes", gz_recipe = "recipe-" .. i, callback = cb } end
+        if more then t[#t + 1] = { text = "More recipes", mandatory = n .. " of 60", gz_more = true, callback = cb } end
+        if note then t[#t + 1] = { text = note, select_enabled = false, dim = true } end
+        return t
+    end
+    local b_items = rowsFor(20, true, "Mealie couldn't answer just now")
+    local kinds = Box.kinds(b_items)
+    local all_ok = true
+    for _i, size in ipairs({ { 600, 574 }, { 1072, 1078 }, { 758, 760 }, { 1860, 2200 } }) do
+        local L = Binder.layout(kinds, size[1], size[2], one)
+        local P = L.page
+        local fine = L.fits and #L.flow == 21 and L.per_page >= 3
+            and L.cover.x >= 0 and L.cover.y > 0 and L.cover.y <= 8 and L.cover.y + L.cover.h <= size[2] and size[2] - L.cover.y - L.cover.h <= 8
+            and L.refresh.y == L.search.y and L.refresh.x > L.search.x + L.search.w and L.refresh.x + L.refresh.w == L.text.x + L.text.w
+            and P.x > L.cover.x and P.x + P.w == L.cover.x + L.cover.w and P.y + P.h < L.cover.y + L.cover.h
+            and L.search.x >= L.text.x and L.search.x + L.search.w <= P.x + P.w and L.search.y > P.y and L.search.y + L.search.h <= L.head.y
+            and L.list.y >= L.head.y + L.head.h and L.list.y + L.per_page * L.row_h <= L.foot.y and L.foot.y + L.foot.h <= P.y + P.h
+            and L.corner.x + L.corner.w == P.x + P.w and L.margin_x < L.text.x and L.hole_x < L.margin_x
+            and L.tab.x == P.x + P.w and L.tab.x + L.tab.out <= size[1] and L.tab.y + L.tabs * (L.tab.h + L.tab.gap) - L.tab.gap <= P.y + P.h
+            and L.holes[1] > P.y and L.holes[3] < P.y + P.h
+        local next_k = 1
+        for _n, pg in ipairs(L.pages) do
+            fine = fine and pg.first == next_k and pg.last - pg.first + 1 <= L.per_page
+            next_k = pg.last + 1
+        end
+        fine = fine and next_k == 22
+        if not fine then all_ok = false; print("  (the binder doesn't work out at " .. size[1] .. "x" .. size[2] .. ")") end
+    end
+    check(all_ok, "the binder: at every screen size the cover fills the tab (from under the status bar), the tape and Refresh across its top, contents, foot and corner inside the page, the dividers down its right edge, every line once, in order")
+    local Lk = Binder.layout(kinds, 600, 574, one)
+    check(Lk.per_page == 8 and #Lk.pages == 3 and Lk.tabs == 6 and not Binder.layout(kinds, 600, 330, one).fits and not Binder.layout(kinds, 240, 600, one).fits,
+        "the binder: a Kindle 3's page holds 8 lines and 6 dividers; a page too short or narrow gets the box or the list (" .. Lk.per_page .. ", " .. Lk.tabs .. ")")
+
+    -- what's on a page
+    local cats = {}
+    for i, n in ipairs({ "Baking", "Breakfast", "Dinner", "Drinks", "Soups", "Sweets" }) do cats[i] = { id = "c" .. i, name = n } end
+    local picked = {}
+    local tab = { cats = cats, filter = { category = cats[2] }, list = { total = 60, items = {} },
+        setFilter = function(_s, ch) picked[#picked + 1] = ch.category == false and "all" or ch.category.id end,
+        askCategory = function() picked[#picked + 1] = "window" end }
+    local drawn = {}
+    local m = { page = 1, page_num = 3, updateItems = function(mm) drawn[#drawn + 1] = mm.page end }
+    local letters = { "Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P", "A", "S", "D", "F", "G", "H", "J", "K", "L", "Z" }
+    local places = Binder.fill(Lk, 1, b_items, kinds, tab, letters, m, function(label) return 40 + 8 * #label end)
+    local desc = {}
+    for _i, pl in ipairs(places) do desc[#desc + 1] = pl.kind .. ":" .. tostring(pl.letter) .. (pl.kind == "tab" and ("=" .. pl.label .. (pl.chosen and "*" or "")) or "") end
+    check(table.concat(desc, " ") == "search:Q refresh:W line:E line:R line:T line:Y line:U line:I line:O line:P order:A new:S more:D corner:F tab:G=All tab:H=Baking tab:J=Breakfast* tab:K=Dinner tab:L=Drinks tab:Z=More…",
+        "the binder: a page's places and their letters, in order (" .. table.concat(desc, " ") .. ")")
+    check(places[1].entry == b_items[2] and places[2].entry == b_items[1] and places[2].label == "Refresh" and places[3].entry == b_items[6] and places[11].entry == b_items[4]
+        and places[12].entry == b_items[5] and places[13].entry == b_items[26] and places[12].label == "+ New" and places[13].label == "More ›",
+        "the binder: Refresh, Search, the contents' lines, the order, New recipe and More recipes are the list's own rows (short labels when the long ones don't fit)")
+    local roomy = Binder.fill(Lk, 1, b_items, kinds, tab, nil, m, function() return 30 end)
+    check(roomy[11].label == "A to Z" and roomy[12].label == "+ New recipe" and roomy[13].label == "More recipes · 20 of 60",
+        "the binder: the foot's tags say it in full when they fit")
+    local tabs, tabs_ok = {}, true
+    for _i, pl in ipairs(places) do if pl.kind == "tab" then tabs[#tabs + 1] = pl end end
+    for k, t in ipairs(tabs) do
+        tabs_ok = tabs_ok and t.x == Lk.tab.x and t.h == Lk.tab.h and (k == 1 or t.y == tabs[k - 1].y + Lk.tab.h + Lk.tab.gap)
+            and t.w == (t.chosen and Lk.tab.out or Lk.tab.w)
+    end
+    check(tabs_ok and #tabs == 6, "the binder: the dividers one under another down the page's edge, the chosen one sticking out further")
+    tabs[1].entry.callback(); tabs[2].entry.callback(); tabs[6].entry.callback()
+    check(table.concat(picked, ",") == "all,c1,window", "the binder: a divider sets the category (All clears it; More… opens the Category window)")
+    local corner = places[14]
+    local foot_ok = corner.label == "1/3 ›" and corner.x == Lk.corner.x
+    for _i, pl in ipairs(places) do
+        if pl.kind == "order" or pl.kind == "new" or pl.kind == "more" then
+            foot_ok = foot_ok and pl.y == Lk.foot.y and pl.x >= Lk.text.x and pl.x + pl.w <= corner.x
+        end
+    end
+    check(foot_ok, "the binder: the foot's tags side by side, left of the page's corner, which says which page")
+    corner.entry.callback()
+    m.page = 3
+    local last = Binder.fill(Lk, 3, b_items, kinds, tab, nil, m)
+    local lastc
+    for _i, pl in ipairs(last) do if pl.kind == "corner" then lastc = pl end end
+    lastc.entry.callback()
+    check(drawn[1] == 2 and drawn[#drawn] == 1 and lastc.label == "3/3 ›" and lastc.letter == nil,
+        "the binder: the corner turns the page; from the last page back to the first")
+    local single = Binder.fill(Lk, 1, rowsFor(3), Box.kinds(rowsFor(3)), { filter = {} }, nil, { page = 1, page_num = 1 })
+    local has_corner, note_ok = false, true
+    for _i, pl in ipairs(single) do if pl.kind == "corner" then has_corner = true end end
+    for _i, pl in ipairs(last) do if pl.kind == "note" and pl.acts then note_ok = false end end
+    check(not has_corner and note_ok, "the binder: one page: no corner; a note (why it couldn't update) is a line that does nothing")
+    check(Binder.section(tab) == "Breakfast · 60" and Binder.section({ filter = { search = "pie" }, list = { items = { 1, 2 } } }) == "“pie” · 2"
+        and Binder.section({ filter = {} }) == "Everything" and Binder.section(tab, "60 recipes · just now") == "Breakfast · 60 · just now",
+        "the binder: beside Contents, the category or the words searched for, how many, and when the list was fetched")
+    local bsrc0 = io.open(PLUGIN .. "/gzreader_recipebinder.lua", "rb"):read("*a")
+    check(bsrc0:find("foot.footer(m, false)", 1, true) and bsrc0:find("foot.hideFooter(m)", 1, true) and bsrc0:find("foot.footer(menu, true)", 1, true),
+        "the binder: no ‹ 1/2 › pager under it (its room is the binder's, as the Library's); the box or the list get theirs back")
+    local rsrc0 = io.open(PLUGIN .. "/gzreader_recipes.lua", "rb"):read("*a")
+    check(rsrc0:find("title_bar_fm_style = true,", 1, true) and rsrc0:find("subtitle = false,", 1, true),
+        "the Recipes tab: no empty subtitle line under the status row (the binder starts right under it)")
+
+    -- when
+    Shop.bookshelf = function() return true end
+    local with_rows = { item_table = b_items }
+    local yes = Binder.applies(with_rows, tab)
+    Binder.setLook("box")
+    local boxed_no = Binder.applies(with_rows, tab)
+    Binder.setLook("binder")
+    local conn_no = Binder.applies({ item_table = { { text = "Connect with QR code", callback = cb } } }, tab)
+    Shop.bookshelf = function() return false end
+    local other_no = Binder.applies(with_rows, tab)
+    check(yes and not boxed_no and not conn_no and not other_no,
+        "the binder: in the Bookshelf view with the binder look, for the connected tab's rows; the box when chosen, the list in other views")
+
+    -- a recipe's page: the stamps, the sticky note, the lines
+    check(table.concat(RPage.stampTexts({ facts = { "Serves 8", "Total 1 hour", "Prep 15 minutes", "Cook 50 minutes" } }), "|") == "Serves 8|Prep 15 minutes|Cook 50 minutes"
+        and table.concat(RPage.stampTexts({ facts = { "Serves 4", "Total 45 minutes" } }), "|") == "Serves 4|Total 45 minutes"
+        and #RPage.stampTexts({ facts = {} }) == 0 and #RPage.stampTexts({}) == 0,
+        "a recipe's page: the stamps say what it makes and the prep and cook times (the total only without them)")
+    local sr = RPage.stampRows({ "AAAA", "BBBB", "CCCC" }, function(t) return #t * 20 end, 200, 10)
+    check(#sr == 2 and table.concat(sr[1], ",") == "1,2" and table.concat(sr[2], ",") == "3" and #RPage.stampRows({}, one, 100, 10) == 0,
+        "a recipe's page: stamps that don't fit beside each other go on a second row")
+    check(RPage.sticky({ notes = { { text = "x" } } }, 3) and not RPage.sticky({ notes = { { text = "x" } } }, 7)
+        and not RPage.sticky({ notes = { { text = "x" }, { text = "y" } } }, 2) and not RPage.sticky({ notes = {} }, 0),
+        "a recipe's page: one short note goes on the sticky; a long one, or several, under Notes")
+    local Mealie = require("gzreader_mealie")
+    local r = Mealie.recipe({ slug = "banana-bread", name = "Banana bread", recipeServings = 8,
+        recipeIngredient = { { display = "3 ripe bananas" }, { display = "2 cups flour" }, { display = "1/2 cup sugar" }, { title = "Topping" }, { display = "walnuts" } },
+        recipeInstructions = { { text = "Heat the oven." }, { title = "Batter", text = "Mash the bananas with the butter until smooth and pale." }, { text = "Bake." } },
+        notes = { { text = "Gran adds walnuts." } } })
+    local function wrapAt(full, col, mark)
+        return function(text, kind)
+            local n = kind == "col" and col or kind == "mark" and mark or full
+            return require("gzreader_recipecard").wrapChars(text, n)
+        end
+    end
+    local function d(rows)
+        local t = {}
+        for _i, row in ipairs(rows) do
+            t[#t + 1] = row.kind .. (row.ings and ("#" .. table.concat(row.ings, "+")) or "") .. (row.ing and ("#" .. row.ing) or "")
+                .. (row.n and row.first and ("n" .. row.n) or "") .. (row.keep and "k" or "")
+        end
+        return table.concat(t, " ")
+    end
+    local two = RPage.rows(r, wrapAt(40, 16, 30), true)
+    check(d(two) == "headk ing2#1+2 ing2#3 sectionk ing2#4 blank headk stepn1 sectionk stepn1 step stepn2",
+        "a recipe's page: ingredients in two columns when each fits a line (sections keep theirs apart); the steps numbered from 1 in each section; the note on the sticky (" .. d(two) .. ")")
+    local onecol = RPage.rows(r, wrapAt(40, 10, 30), false)
+    check(d(onecol) == "headk ing#1 ing#2 ing#3 sectionk ing#4 blank headk stepn1 sectionk stepn1 step stepn2 blank headk note",
+        "a recipe's page: one column when an ingredient wouldn't fit a column's line; a long step runs on; the note under Notes when not on the sticky (" .. d(onecol) .. ")")
+    check(two[1].text == "Ingredients" and two[2].texts[1] == "3 ripe bananas" and two[2].texts[2] == "2 cups flour" and onecol[#onecol].text == "Gran adds walnuts.",
+        "a recipe's page: what the lines say")
+    local Card = require("gzreader_recipecard")
+    local pages = Card.paginate(two, 4, 5)
+    check(pages[1].last < #two and two[pages[1].last].keep ~= true, "a recipe's page: a heading is never the last line of a page")
+    check(#RPage.rows(Mealie.recipe({ slug = "x", name = "X" }), wrapAt(40, 16, 30)) == 1, "a recipe's page: a recipe with nothing in it says so")
+    -- where things go
+    local fine = true
+    for _i, size in ipairs({ { 600, 800 }, { 1072, 1448 }, { 758, 1024 }, { 1860, 2480 } }) do
+        for _s, st in ipairs({ false, true }) do
+            local L = RPage.layout(size[1], size[2], one, st, 2)
+            local P = L.page
+            fine = fine and L.fits and P.x + P.w <= size[1] - L.tab.out and P.y + P.h <= size[2] and P.y > L.bar.h
+                and L.text.x + L.text.w < P.x + P.w and L.first.y + L.first.rows * L.row_h <= L.foot.y and L.next.y + L.next.rows * L.row_h <= L.foot.y
+                and L.foot.y + L.foot.h <= P.y + P.h and L.stamps.y >= L.title.y + L.title.h and L.first.y >= L.stamps.y + L.stamps.h
+                and L.first.rows < L.next.rows
+            if st then
+                fine = fine and L.sticky.x + L.sticky.w <= P.x + P.w and L.text.x + L.title.w < L.sticky.x and L.text.x + L.stamps.w < L.sticky.x
+                    and L.first.y >= L.sticky.y + L.sticky.h
+            end
+        end
+    end
+    check(fine, "a recipe's page: at every screen size the page sits under the bar, the name and stamps clear of the sticky, the lines above the corners")
+    local L8 = RPage.layout(600, 800, one, false, 1)
+    check(L8.first.rows == 15 and L8.next.rows == 17 and not RPage.layout(600, 260, one).fits,
+        "a recipe's page: 15 lines on a Kindle 3's first page, 17 on the others; a screen too short gets the card or the page of text (" .. L8.first.rows .. ", " .. L8.next.rows .. ")")
+    Scr.getWidth, Scr.getHeight = function() return 600 end, function() return 800 end
+    Shop.bookshelf = function() return true end
+    local p_yes = RPage.applies()
+    Binder.setLook("box")
+    local p_box = RPage.applies()
+    Binder.setLook("binder")
+    Shop.bookshelf = function() return false end
+    local p_other = RPage.applies()
+    check(p_yes == true and p_box == false and p_other == false, "a recipe's page: in the Bookshelf view with the binder look; the card with the box, the page of text elsewhere")
+    local src = io.open(PLUGIN .. "/gzreader_recipes.lua", "rb"):read("*a")
+    check(src:find('local Page = require("gzreader_recipepage")', 1, true) and src:find("if Page.applies() then return Page.show(r) end", 1, true)
+        and src:find('require("gzreader_recipebinder").apply(self)', 1, true)
+        and src:find('require("gzreader_recipebox").apply(self)', 1, true) < src:find('require("gzreader_recipebinder").apply(self)', 1, true),
+        "the Recipes tab: the binder drawn over the box (the look chosen when the list is drawn); a recipe opens as the binder's page first")
+    check(RPage.Page.covers_fullscreen == true and Cook.Page.covers_fullscreen == true and not RPage.Page.gz_no_panel and not Cook.Page.gz_no_panel,
+        "the recipe's page and Cook along are full-screen pages (the quick panel reaches them)")
+
+    -- Cook along: the steps, the times, what each step needs
+    local steps = Cook.steps(r)
+    check(#steps == 3 and steps[1].n == 1 and steps[1].section == nil and steps[2].n == 1 and steps[2].section == "Batter" and steps[3].n == 2,
+        "Cook along: the steps one by one, numbered as the page numbers them, with their section")
+    local times = {
+        { "Bake 50 to 60 minutes, until a skewer comes out clean.", 50 }, { "Bake 50–60 min", 50 }, { "Simmer for 1 hour 20 minutes", 80 },
+        { "Rest an hour", 60 }, { "Chill for half an hour.", 30 }, { "Cook 2 hrs", 120 }, { "Fry 3-4 minutes a side", 3 }, { "Roast 1h", 60 },
+        { "Bake 25 mins, then 10 minutes more", 25 }, { "Let it rest 10 min. Serve in 1 hour", 10 },
+        { "Heat the oven to 350°F.", nil }, { "Chill overnight", nil }, { nil, nil }, { "Bake for 900 hours", 600 } }
+    local bad = {}
+    for _i, tc in ipairs(times) do
+        if Cook.minutesIn(tc[1]) ~= tc[2] then bad[#bad + 1] = tostring(tc[1]) .. "=" .. tostring(Cook.minutesIn(tc[1])) end
+    end
+    check(#bad == 0, "Cook along: the timer is set from the step's first time (a range's first number, hours and minutes, an hour, half an hour; none without one) " .. table.concat(bad, "; "))
+    local ings = { { text = "3 ripe bananas" }, { text = "2 cups flour" }, { text = "½ cup sugar" }, { text = "⅓ cup butter, melted" },
+        { text = "1 egg, beaten" }, { text = "1 tsp baking soda" }, { text = "1 tsp vanilla" }, { text = "Pinch of salt" } }
+    check(table.concat(Cook.needs("Mash the bananas in a bowl, then stir in the melted butter.", ings), "|") == "3 ripe bananas|⅓ cup butter, melted"
+        and table.concat(Cook.needs("Mix in the soda and salt, then the sugar, egg and vanilla.", ings), "|") == "½ cup sugar|1 egg, beaten|1 tsp baking soda|1 tsp vanilla|Pinch of salt"
+        and table.concat(Cook.needs("Fold in the flour until just combined.", ings), "|") == "2 cups flour"
+        and #Cook.needs("Preheat the oven.", ings) == 0 and #Cook.needs("Mix everything: bananas, flour, sugar, butter, egg, soda, vanilla, salt", ings, 3) == 3,
+        "Cook along: You'll need lists the ingredients the step names (not measures or words like melted), in the recipe's order, a few at most")
+    -- the timer's sums
+    local t = Cook.set(10, "Banana bread, step 3")
+    local t0 = Cook.left(t, 1000) == 600 and not Cook.running(t)
+    Cook.start(t, 1000)
+    local t1s = Cook.running(t) and t.ends == 1600 and Cook.left(t, 1300) == 300 and Cook.left(t, 99999) == 0
+    Cook.pause(t, 1300)
+    local t2s = not Cook.running(t) and Cook.left(t, 5000) == 300
+    Cook.add(t, 5, 5000)
+    local t3s = Cook.left(t, 5000) == 600
+    Cook.start(t, 6000)
+    Cook.add(t, -20, 6100)
+    local t4s = Cook.left(t, 6100) == 0
+    local z = Cook.start(Cook.set(0), 10)
+    check(t0 and t1s and t2s and t3s and t4s and not Cook.running(z) and Cook.left(nil, 0) == 0 and Cook.set(9999).set == 600 * 60,
+        "Cook along: the timer counts down while running, keeps its time paused, takes ± 5 minutes, never goes below nothing; an empty one doesn't start")
+    local fine_c = true
+    for _i, size in ipairs({ { 600, 800 }, { 1072, 1448 }, { 758, 1024 }, { 1860, 2480 } }) do
+        local C = Cook.layout(size[1], size[2], one)
+        fine_c = fine_c and C.fits and C.sheet.x > C.stand.x and C.sheet.y + C.sheet.h < C.stand.y + C.stand.h and C.nav.y > C.stand.y + C.stand.h
+            and C.dial.cy - C.dial.r - 14 > C.nav.y + C.nav.h and C.dial.cy + C.dial.r <= size[2] and C.side.x > C.dial.cx + C.dial.r
+            and C.side.x + C.side.w <= size[1]
+    end
+    check(fine_c and not Cook.layout(600, 400, one).fits, "Cook along: at every screen size the stand, the step keys, the timer and its keys don't overlap; a small screen says no")
+    local area = 0
+    local fake = { paintRect = function(_s, _x, _y, w, h) area = area + w * h end }
+    local BB = require("ffi/blitbuffer")
+    local was_gray = rawget(BB, "gray")
+    BB.gray = function(v) return v end
+    Cook.sector(fake, false, Cook.PAL.set, 100, 100, 50, 90)
+    local quarter = area
+    area = 0; Cook.sector(fake, false, Cook.PAL.set, 100, 100, 50, 360)
+    local full = area
+    area = 0; Cook.sector(fake, false, Cook.PAL.set, 100, 100, 50, 0)
+    BB.gray = was_gray
+    check(math.abs(quarter - 1963) < 120 and math.abs(full - 7854) < 200 and area == 0,
+        "Cook along: the dial's shading covers the time set (a quarter for 15 minutes, all of it for an hour, nothing for none) (" .. quarter .. ", " .. full .. ")")
+    local csrc = io.open(PLUGIN .. "/gzreader_cookalong.lua", "rb"):read("*a")
+    check(csrc:find("boottime_or_realtime_coarse", 1, true) and csrc:find("UIManager:scheduleIn(math.min(Cook.TICK, left), tickTask)", 1, true),
+        "Cook along: the timer goes by a clock that counts the time asleep, and looks at it at least every 30 s while it runs")
+    local bsrc = io.open(PLUGIN .. "/gzreader_recipebinder.lua", "rb"):read("*a") .. io.open(PLUGIN .. "/gzreader_recipepage.lua", "rb"):read("*a")
+    check(bsrc:find('colour = require("gzreader_colour").enabled()', 1, true) and bsrc:find("Box().fillWith(...)", 1, true)
+        and Binder.PAL.cover[2][2] ~= Binder.PAL.paper[2][2] and #Binder.PAL.tabs == 5 and RPage.STAMP[2][1] > RPage.STAMP[2][2],
+        "the binder and its pages: green cloth, cream paper, red stamps and five divider colours on a colour screen (the box's colour painter), greys elsewhere")
+
+    Binder.setLook(was_look == "box" and "box" or "binder")
+    Shop.bookshelf = was.shelf
+    Scr.scaleBySize, Scr.getWidth, Scr.getHeight = was.scale, was.w, was.h
 end)()
 
 print("Recipes tab: a new recipe (written on the Kindle, or from a web address)")

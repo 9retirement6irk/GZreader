@@ -14,8 +14,9 @@ Recipes tab, or Settings → Home and tabs → Tab bar → Tabs).
   More recipes                          50 of 340        ›
 
 A recipe opens as a page of text: what it makes and how long it takes, the
-ingredients, the numbered steps, the notes. In the Bookshelf view it's an
-index card instead (gzreader_recipecard.lua).
+ingredients, the numbered steps, the notes. In the Bookshelf view it's a
+page of the cookbook binder (gzreader_recipepage.lua) or an index card
+(gzreader_recipecard.lua), as the look chosen.
 
 The list shown at once is the last one kept on the Kindle; it's fetched
 again when the tab opens (when Wi-Fi is on, or may be turned on by itself)
@@ -24,9 +25,14 @@ the next time and can be read with Wi-Fi off; it's fetched again quietly when
 Wi-Fi is on. The Kindles without Wi-Fi (2, DX) can't reach Mealie: the tab
 says so, and Settings doesn't offer it.
 
-In the Bookshelf view the same rows are drawn as a recipe box: the
-categories as its dividers' tabs, the recipes as the cards filed in it
-(gzreader_recipebox.lua); the other views keep this list.
+In the Bookshelf view the same rows are drawn in one of two looks (Settings
+→ Accounts and services → Recipes → Look): a family cookbook, a ring binder
+open at its contents with the categories as divider tabs
+(gzreader_recipebinder.lua; a recipe opens as a page of it,
+gzreader_recipepage.lua, with Cook along, gzreader_cookalong.lua), or a
+recipe box, the categories as its dividers' tabs and the recipes as the
+cards filed in it (gzreader_recipebox.lua; a recipe opens as an index card).
+The other views keep this list.
 
 gzreader_mealie.lua talks to Mealie.
 ]]
@@ -873,10 +879,14 @@ end
 --- A recipe's page: its name on top, the text below (KOReader's text
 --- window: page keys and swipes turn its pages).
 function Recipes.showRecipe(r, note)
-    -- the Bookshelf view: an index card from the recipe box (gzreader_recipecard.lua)
+    -- the Bookshelf view: a page of the cookbook binder (gzreader_recipepage.lua)
+    -- or an index card from the recipe box (gzreader_recipecard.lua)
     local ok, card = pcall(function()
+        local Page = require("gzreader_recipepage")
+        if Page.applies() then return Page.show(r) end
         local Card = require("gzreader_recipecard")
-        return Card.applies() and Card.show(r) or nil
+        if Card.applies() then return Card.show(r) end
+        return nil
     end)
     if ok and card then return card end
     if not ok then Log.warn("recipe card:", tostring(card)) end
@@ -935,6 +945,9 @@ function Recipes.show(plugin)
     self.menu = Menu:new{
         title = _("Recipes"), item_table = self:rootItems(), covers_fullscreen = true, is_borderless = true,
         is_popout = false, title_bar_fm_style = true,
+        -- (no empty subtitle line under the status row: Menu.init adds one with the fm style;
+        --  false keeps it from doing so and the title bar from drawing it, as ZenOS's OPDS browser)
+        subtitle = false,
         -- (over a book: full screen, no tab bar: gzreader_tabs.lua's Tabs.frame)
         name = over_name, _gz_navbar_tab_id = nav_id,
         onMenuSelect = function(_m, item) if item.callback then item.callback() end return true end,
@@ -944,8 +957,10 @@ function Recipes.show(plugin)
     self.menu.key_events.LeftButtonTap = nil
     pcall(require("gzreader_tabs").decorate, self.menu, _("Recipes"))
     require("gzreader_rows").apply(self.menu)
-    -- the Bookshelf view: a recipe box, the recipes as its cards (gzreader_recipebox.lua)
+    -- the Bookshelf view: a recipe box, the recipes as its cards (gzreader_recipebox.lua),
+    -- or the cookbook binder over it (gzreader_recipebinder.lua): the look chosen is drawn
     pcall(function() require("gzreader_recipebox").apply(self) end)
+    pcall(function() require("gzreader_recipebinder").apply(self) end)
     -- Alt + Q, W, E… switch the bottom tabs (as in the other tabs)
     local digits = { "1", "2", "3", "4", "5", "6", "7", "8", "9" }
     local row = { "Q", "W", "E", "R", "T", "Y", "U", "I", "O" }
@@ -1028,6 +1043,32 @@ end
 
 ---------------------------------------------------------------- Settings
 
+--- Settings → Accounts and services → Recipes → Look: how the tab looks in
+--- the Bookshelf view. `changed()` after a change (the open tab redrawn).
+function Recipes.lookItem(changed)
+    local Binder = require("gzreader_recipebinder")
+    local function choice(look, text, help)
+        return {
+            text = text, help_text = help, radio = true,
+            checked_func = function() return Binder.look() == look end,
+            callback = function()
+                Binder.setLook(look)
+                if changed then changed() end
+            end,
+        }
+    end
+    return {
+        text_func = function()
+            return T(_("Look: %1"), Binder.look() == "box" and _("Recipe box") or _("Cookbook binder"))
+        end,
+        help_text = _("How the Recipes tab looks in the Bookshelf view (View, in the quick panel). The other views show a list."),
+        sub_item_table = {
+            choice("binder", _("Cookbook binder"), _("A ring binder open at its contents, the categories as divider tabs; a recipe is a page of it, with Cook along: one step at a time, with a kitchen timer.")),
+            choice("box", _("Recipe box"), _("A recipe box on the counter, the categories as its dividers; a recipe is an index card.")),
+        },
+    }
+end
+
 --- Settings → Accounts and services → Recipes.
 function Recipes.settingsItems(plugin)
     local function closeTouchMenu(tm) if tm and tm.closeMenu then pcall(tm.closeMenu, tm) end end
@@ -1075,6 +1116,9 @@ function Recipes.settingsItems(plugin)
             end,
         }
     end
+    items[#items + 1] = Recipes.lookItem(function()
+        if Recipes.instance and not Recipes.instance.closed then Recipes.instance:redraw(true) end
+    end)
     return items
 end
 
