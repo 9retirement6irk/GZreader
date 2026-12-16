@@ -91,12 +91,10 @@ Phone.SSO_RELAY = "https://9retirement6irk.github.io/GZreader/oauth2-callback"
 --- Where the identity provider sends the phone after signing in, and
 --- whether it's a hand-off page (true) or the Kindle itself (false).
 --- Settings → Accounts and services → Books → Single sign-on redirect: "relay"
---- (GZreader's page, the default), "kindle" (this Kindle's own address, as
---- before 1.11: kept for Kindles that signed in that way), or the address
+--- (GZreader's page, the default), "kindle" (this Kindle's own address), or the address
 --- of the same page hosted elsewhere (https://…/oauth2-callback).
 function Phone.ssoRedirect(plugin, origin)
     local v = G_reader_settings:readSetting("gzreader_sso_redirect")
-    if v == nil and plugin.store.sso_direct_ok then v = "kindle" end
     if v == "kindle" then return origin .. "/oauth2-callback", false end
     if type(v) == "string" and v:match("^https://[^/]+/.*oauth2%-callback$") then return v, true end
     return Phone.SSO_RELAY, true
@@ -736,7 +734,6 @@ function Phone.open(plugin, opts)
         }, Phone.originOf(session.redirect_uri))
         if ok then
             Log.info("sso: signed in as", tostring(plugin.store.username), session.relay and "(hand-off page)" or "(this Kindle's address)")
-            if not session.relay then plugin.store.sso_direct_ok = true end
             plugin:afterLogin(previous, "grimmory")
             return grimmoryOk()
         end

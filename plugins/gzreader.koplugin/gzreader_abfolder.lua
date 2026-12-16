@@ -42,34 +42,6 @@ function Folder.entryDir(plugin)
     return plugin:libraryDir() .. "/" .. Folder.ENTRY
 end
 
---- Before 1.3.6 audiobooks were stored in the visible Audiobooks folder:
---- move them into the hidden one (same file system: one rename each).
-function Folder.migrate(plugin)
-    local lib = plugin:libraryDir()
-    local old, new = lib .. "/" .. Folder.ENTRY, lib .. "/" .. Folder.STORE
-    if lfs.attributes(old, "mode") ~= "directory" then return 0 end
-    local moved = 0
-    for name in lfs.dir(old) do
-        local from = old .. "/" .. name
-        if name ~= "." and name ~= ".." and not name:match("%.sdr$")
-                and lfs.attributes(from, "mode") == "directory"
-                and lfs.attributes(from .. "/audiobook.json", "mode") == "file" then
-            if moved == 0 then
-                mkdirp(new)
-                -- a conversion left running by a restart would write to the old place
-                pcall(function() require("gzreader_recovery").stopConversions(old) end)
-            end
-            local to = new .. "/" .. name
-            if lfs.attributes(to, "mode") == nil then
-                local ok, err = os.rename(from, to)
-                if ok then moved = moved + 1 else Log.warn("audiobook move failed", name, tostring(err)) end
-            end
-        end
-    end
-    if moved > 0 then Log.info("audiobooks moved to the hidden folder:", moved) end
-    return moved
-end
-
 ---------------------------------------------------------------- stand-ins
 
 --- ZenOS's Home module (Recent, the featured book), or nil.
@@ -415,9 +387,8 @@ function Folder.open(plugin, id)
     UIManager:show(InfoMessage:new{ text = _("This audiobook's audio isn't on the Kindle any more. Download it again from the Catalog tab → Audiobooks.") })
 end
 
---- At start: move old storage, hook opening, make missing stand-ins.
+--- At start: hook opening, make missing stand-ins.
 function Folder.start(plugin)
-    Folder.migrate(plugin)
     Folder.install(plugin)
     -- narrated books on the Kindle as audiobooks too, once Home is up (gzreader_narratedopen.lua)
     require("ui/uimanager"):scheduleIn(15, function()
