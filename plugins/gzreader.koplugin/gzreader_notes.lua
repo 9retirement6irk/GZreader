@@ -3121,7 +3121,7 @@ function NoteView:onOptions()
     -- (the note on paper, on a printer on the Wi-Fi: gzreader_print.lua)
     local okp, Print = pcall(require, "gzreader_print")
     if okp and Print.available(self.plugin) then
-        rows[#rows + 1] = { { text = _("Print…"), align = "left", callback = run(function() Print.note(self.plugin, m) end) } }
+        rows[#rows + 1] = { { text = _("Print…"), align = "left", callback = run(function() Print.ask(self.plugin, _("Note"), nil, function() Print.note(self.plugin, m) end) end) } }
     end
     rows[#rows + 1] = { { text = _("Delete…"), align = "left", callback = run(function() self:onDelete() end) } }
     rows[#rows + 1] = { { text = _("Back to the board"), align = "left", callback = run(function() self:onClose() end) } }

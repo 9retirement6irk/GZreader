@@ -3425,7 +3425,7 @@ function DrawScreen:use(t)
         self.flyout = nil; self.after = "entry"; self:done()
     elseif t.id == "cancel" then self.flyout = nil; self:layoutBar(); self:cancel()
     elseif t.id == "links" then self:setFlyout(nil); self:showLinks()
-    elseif t.id == "print-page" or t.id == "print-all" then self:setFlyout(nil); self:printPages(t.id == "print-all")
+    elseif t.id == "print-page" or t.id == "print-all" then self:setFlyout(nil); self:askPrint(t.id == "print-all")
     elseif t.id == "typing" then
         -- a journal entry's drawing, or the quick note's: back to typing (the drawing kept)
         Log.info("drawing:", self.sticky and "quick note" or "journal", "back to typing")
@@ -3573,6 +3573,13 @@ function DrawScreen:printList(all)
     local list = {}
     for i = 1, #self.pages do list[#list + 1] = i end
     return list
+end
+
+--- Print, from Options: the print window (paper, sides, colour, copies), then printPages.
+function DrawScreen:askPrint(all)
+    local Print = require("gzreader_print")
+    local n = #self:printList(all)
+    return Print.ask(self.plugin, self.title and self.title ~= "" and self.title or _("Drawing"), n, function() self:printPages(all) end)
 end
 
 --- Prints this page, or all of them, as they are now (saved or not). The

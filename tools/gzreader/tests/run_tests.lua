@@ -31393,6 +31393,14 @@ print("Printing (gzreader_print.lua, gzreader_ipp.lua): a book's pages and notes
     BD.new = function(_s, o) o.setTitle = function(dl, t) dl.title = t end; dialogs[#dialogs + 1] = o; return o end
     IM.new = function(_s, o) said[#said + 1] = o.text; return o end
     CB.new = function(_s, o) asked = o; return o end
+    -- (the banner a print shows: what it says when the print ends is kept with what's said)
+    local banner_was, banners = Print.banner, {}
+    Print.banner = function(o)
+        local bn = { text = o.text, on_cancel = o.on_cancel, set = function(self, t, fr) self.text, self.frac = t, fr end,
+            finish = function(self, t, fine) self.text, self.done, self.ok = t, true, fine; said[#said + 1] = t end }
+        banners[#banners + 1] = bn
+        return bn
+    end
     local store_was = plugin.store.print
     plugin.store.print = nil
     local ui = { document = { file = "/mnt/us/GZreader/books/Dune.epub", getPageCount = function() return 300 end }, doc_props = { display_title = "Dune" },
@@ -31414,10 +31422,66 @@ print("Printing (gzreader_print.lua, gzreader_ipp.lua): a book's pages and notes
     local drawn = {}
     Print.bookPage = function(_ui, p, paper) drawn[#drawn + 1] = p .. paper.id; return { w = 1404, h = 1872, free = function() end } end
     local bdlg = Print.bookDialog(plugin, ui)
-    check(bdlg and bdlg.title == "Print on Letter paper" and bdlg.buttons[1][1].text == "This page (12)" and bdlg.buttons[2][1].text == "Pages…"
-        and bdlg.buttons[3][1].text == "Printer: Den printer" and bdlg.buttons[4][1].text == "Cancel", "print: the tile's window: This page (12), Pages…, the printer, on which paper")
+    local function rowsOf(dl) local t = {} for _i, r in ipairs(dl.buttons) do local c = {} for _j, bt in ipairs(r) do c[#c + 1] = bt.text end t[#t + 1] = table.concat(c, " | ") end return t end
+    local brows = rowsOf(bdlg)
+    check(bdlg and bdlg.title == "Print: Dune" and brows[1] == "✓ This page (12) | Pages…" and brows[2] == "✓ Letter | A4 | Legal | A5"
+        and brows[3] == "✓ One side | Both sides (this printer can't)" and bdlg.buttons[3][2].enabled == false and brows[4] == "− | 1 copy | +"
+        and bdlg.buttons[4][1].enabled == false and brows[5] == "Printer: Den printer" and brows[6] == "Cancel | Print 1 page",
+        "print: the print window: what (this page, pages), the paper size, sides, copies, the printer, Print (" .. table.concat(brows, " / ") .. ")")
+    -- choices are kept and the window shown again; both sides only where the printer can
+    bdlg.buttons[2][2].callback()
+    local after_a4 = rowsOf(dialogs[#dialogs])
+    Print.store(plugin).printer_duplex = true
+    dialogs[#dialogs].buttons[4][3].callback()
+    local d3 = dialogs[#dialogs]
+    d3.buttons[3][2].callback()
+    local after_all = rowsOf(dialogs[#dialogs])
+    check(after_a4[2] == "Letter | ✓ A4 | Legal | A5" and Print.store(plugin).paper == "a4" and after_all[3] == "One side | ✓ Both sides"
+        and after_all[4] == "− | 2 copies | +" and Print.twoSided(plugin) == true and Print.copies(plugin) == 2,
+        "print: a choice is kept and marked: A4, both sides (a printer that can), two copies")
+    Print.store(plugin).printer_duplex = nil
+    check(Print.twoSided(plugin) == false, "print: both sides isn't asked of a printer that can't")
+    Print.store(plugin).paper, Print.store(plugin).sides, Print.store(plugin).copies = nil, nil, nil
+    check(Print.rangeText({ 3, 4, 5, 9 }) == "3-5, 9" and Print.rangeText({ 7 }) == "7" and Print.paperName("legal") == "Legal" and Print.PAPERS.a5.media == "iso_a5_148x210mm"
+        and Print.PAPERS.legal.h == 1008, "print: pages said as ranges; Legal and A5 paper")
+    -- pages chosen come back to the window
+    local picked
+    local ask_was = Print.askPages
+    Print.askPages = function(_p, _u, _t, _c, chosen) picked = chosen end
+    bdlg.buttons[1][2].callback()
+    picked({ 3, 4, 9 })
+    local with_pages = rowsOf(dialogs[#dialogs])
+    Print.askPages = ask_was
+    check(with_pages[1] == "This page (12) | ✓ Pages 3-4, 9…" and with_pages[6] == "Cancel | Print 3 pages", "print: Pages…: the pages chosen are shown, and counted on Print")
+    -- the banner, not a window to wait out
+    local bnsrc = io.open(PLUGIN .. "/gzreader_printbanner.lua"):read("*a")
+    -- (its two pure parts, cut from the source: the widget itself needs a screen)
+    local Banner = load("local Banner = { KEPT = { tap = true, hold = true, double_tap = true, hold_release = true } }\n"
+        .. bnsrc:match("\n(function Banner%.owns.-\nend)\n") .. "\n" .. bnsrc:match("\n(function Banner%.fraction.-\nend)\n") .. "\n" .. "Banner.STAYS = { ReaderUI = true, gz_drawscreen = true }\n" .. bnsrc:match("\n(function Banner%.toShift.-\nend)\n")
+        .. "\n" .. bnsrc:match("\n(function Banner%.unshift.-\nend)\n") .. "\nreturn Banner")()
+    check(Banner.owns({ ges = "tap", pos = { x = 10, y = 20 } }, 60) and not Banner.owns({ ges = "tap", pos = { x = 10, y = 200 } }, 60)
+        and not Banner.owns({ ges = "swipe", pos = { x = 10, y = 20 } }, 60), "print banner: only taps on the banner are its own (a swipe from the top still opens the quick panel)")
+    check(Banner.fraction("page 1", 4) < Banner.fraction("page 3", 4) and Banner.fraction("page 4", 4) <= 0.6 and Banner.fraction("sending 1 2") == 0.6
+        and Banner.fraction("waiting") == 0.95 and Banner.fraction("asking") == nil and Banner.fraction("page 2", nil) == nil, "print banner: how far the print is")
+    -- what's under the banner is drawn lower, so a toolbar at the top stays in reach
+    local the_banner = { name = "print banner" }
+    local wins = { { widget = { name = "home" }, x = 0, y = 0 }, { widget = { name = "a message", toast = true }, x = 0, y = 0 },
+        { widget = { name = "notes" }, x = 0, y = 0 }, { widget = the_banner, x = 0, y = 0 }, { widget = { name = "a window opened since" }, x = 0, y = 0 } }
+    local lower = Banner.toShift(wins, the_banner)
+    check(#lower == 2 and lower[1] == wins[1] and lower[2] == wins[3], "print banner: the pages under it are drawn lower (not a passing message, not what's opened over it)")
+    lower[1].gz_print_shift, lower[1].y = 60, 60
+    check(#Banner.toShift(wins, the_banner) == 1 and #Banner.toShift({ { widget = { name = "ReaderUI" }, x = 0, y = 0 }, { widget = the_banner } }, the_banner) == 0
+        and #Banner.toShift({ { widget = { name = "drawing", gz_no_panel = true }, x = 0, y = 0 }, { widget = { name = "gz_drawscreen" }, x = 0, y = 0 }, { widget = the_banner } }, the_banner) == 0
+        and bnsrc:find('Banner.STAYS = { ReaderUI = true, gz_drawscreen = true }', 1, true) ~= nil and io.open(PLUGIN .. "/gzreader_drawscreen.lua"):read("*a"):find('name = "gz_drawscreen"', 1, true) ~= nil
+        and #Banner.toShift(wins, {}) == 0, "… once each; a book being read and the drawing screen stay where they are; nothing without the banner")
+    check(Banner.unshift(wins) == 1 and wins[1].y == 0 and wins[1].gz_print_shift == nil and Banner.unshift(wins) == 0, "… and back where they were when the banner goes")
+    check(bnsrc:find("function Banner:onShow()", 1, true) ~= nil and bnsrc:find("if Banner.unshift(UIManager._window_stack) > 0 then", 1, true) ~= nil,
+        "… done as the banner is shown, undone as it closes")
+    check(bnsrc:find("if w and w.handleEvent then return w:handleEvent(event) end", 1, true) ~= nil
+        and bnsrc:find("return InputContainer.handleEvent(self, event)", 1, true) ~= nil,
+        "print banner: touches and keys that aren't its own go to what's under it (the book stays usable)")
     reset(); said = {}
-    bdlg.buttons[1][1].callback()
+    bdlg.buttons[#bdlg.buttons][2].callback()
     outs = jobs()
     check(#outs == 1 and outs[1].name == "Dune" and outs[1].pdf.pages == 1 and drawn[1] == "12letter" and said[#said] == "Printed: 1 page."
         and lfs.attributes(WORK .. "/cache/gz-print", "mode") == nil,
@@ -31467,7 +31531,8 @@ print("Printing (gzreader_print.lua, gzreader_ipp.lua): a book's pages and notes
     local dsrc = io.open(PLUGIN .. "/gzreader_drawscreen.lua"):read("*a")
     check(dsrc:find('rows[#rows + 1] = { id = "print-page", row = true, label = #(self.pages or {}) > 1 and _("Print this page") or _("Print") }', 1, true) ~= nil
         and dsrc:find('if #(self.pages or {}) > 1 then rows[#rows + 1] = { id = "print-all", row = true, label = _("Print all pages") } end', 1, true) ~= nil
-        and dsrc:find('elseif t.id == "print-page" or t.id == "print-all" then self:setFlyout(nil); self:printPages(t.id == "print-all")', 1, true) ~= nil,
+        and dsrc:find('elseif t.id == "print-page" or t.id == "print-all" then self:setFlyout(nil); self:askPrint(t.id == "print-all")', 1, true) ~= nil
+        and dsrc:find('return Print.ask(self.plugin, self.title and self.title ~= "" and self.title or _("Drawing"), n, function() self:printPages(all) end)', 1, true) ~= nil,
         "the drawing screen's Options: Print (Print this page and Print all pages when there are several)")
     -- (the screen's own steps, cut from its source and run on a stand-in screen)
     local function cut(name, args)
@@ -31521,7 +31586,7 @@ print("Printing (gzreader_print.lua, gzreader_ipp.lua): a book's pages and notes
     local notesrc = io.open(PLUGIN .. "/gzreader_notes.lua"):read("*a")
     check(tree:find('sub_item_table_func = M.gzPage(p.gzreader, "printItems")', 1, true) ~= nil and tree:find('text = _("Printing")', 1, true) ~= nil
         and mainsrc:find('function Grimmory:printItems() return require("gzreader_print").settingsItems(self) end', 1, true) ~= nil
-        and notesrc:find('rows[#rows + 1] = { { text = _("Print…"), align = "left", callback = run(function() Print.note(self.plugin, m) end) } }', 1, true) ~= nil,
+        and notesrc:find('rows[#rows + 1] = { { text = _("Print…"), align = "left", callback = run(function() Print.ask(self.plugin, _("Note"), nil, function() Print.note(self.plugin, m) end) end) } }', 1, true) ~= nil,
         "print: Printing is a row of Settings → General; Print… is in an open note's options")
     pitems[4].callback()
     check(Print.hasPrinter(plugin) == false and Print.store(plugin).name == nil and pitems[1].text_func() == "Set up a printer" and pitems[3].enabled_func() == false,
@@ -31556,6 +31621,7 @@ print("Printing (gzreader_print.lua, gzreader_ipp.lua): a book's pages and notes
 
     Print.writePage, Print.bookPages, Print.bookPage = write_was, pages_was, page_was
     BD.new, IM.new, CB.new = bd_new, im_new, cb_new
+    Print.banner = banner_was
     AsyncP.sync, NetP.run, NetP.usb = sync_was, run_was, usb_was
     plugin.store.print = store_was
     os.execute("rm -rf '" .. dir .. "'")
