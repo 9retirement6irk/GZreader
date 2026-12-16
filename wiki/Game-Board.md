@@ -13,7 +13,13 @@ A game box appears on the shelf. Tap it to see its lid, and again to open it.
 
 The board is a game table with a card for each game. Under each card it says the theme and whether you've started or finished. A game you have going has a ▶ mark on its card's corner; a finished game has no mark.
 
-The games are on **two pages** of twelve. Turn the page with the **arrows** beside GAMES, a **swipe** left or right, or the **page keys** (with the 5-way, moving off the end of a row turns it too). The board comes back to the page you left.
+From the top:
+
+- **Keep playing:** the games you have going (up to two; the line above says how many there are in all), each one tap from its game. It isn't shown when nothing is going.
+- **Three tabs:** **Words** (crossword, word search, scramble, Word Tiles, Hangman, Five Letters, Groups of Four, Spelling Hive, Letter Square), **Puzzles** (maze, sudoku, Mosaic, Mahjong, Pattern Tiles, Triangles) and **Tables** (Bingo, Mancala, Battleship). Tap a tab, **swipe** left or right, or use the **page keys**; with the 5-way, moving off the end of a row goes to the next tab. The board comes back to the tab you left.
+- **The footer:** **Trophies** (how many you've won, the latest, and the next one with its progress), **This week** (days running, a square for each day, how many you've finished), and on a device joined to a [Device hub](Device-Hub) **Friends** (games waiting on you, invites, and the **Leaderboard** key). Tap a tile for its full page.
+
+On a colour screen each tab has its own colour, the play marks are blue, the trophy and its progress gold, and a day you played green.
 
 - **Open any game** and it shows one menu:
   - **Continue**, when you have a game going;
@@ -276,7 +282,7 @@ The games are in colour: Mosaic's tiles, Bingo's counters, the crossword's highl
 
 Every finished game goes in the history. Achievements unlock as you go: your first puzzle, streaks of days, a puzzle from your books, every season, a fast game, a Bingo, a Mosaic or Mancala win, a Hangman or Battleship win, the word at Five Letters, all four Groups of Four, Brilliant at Spelling Hive, a Letter Square solved, a Pattern Tiles tray cleared, a Triangles picture finished, and more.
 
-The game board's **Achievements** panel shows the trophies you've won, this week and your latest finishes; tap it for the full view.
+The game board's footer shows the trophies you've won and this week; tap **Trophies** or **This week** for the full view, with every trophy and your latest finishes.
 
 **The trophy cabinet** has a shelf for each kind (Puzzles, Word games, Board games, From your reading, When you play). Each trophy shows what it asks, and either the day you won it or how far you are ("4 of 10", with a bar). Choose **All**, **Won**, **Nearly there** or **Still to do**, and turn the pages with ‹ › or a swipe.
 

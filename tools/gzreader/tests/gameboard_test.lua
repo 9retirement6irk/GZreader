@@ -545,25 +545,43 @@ do
     for _i, k in ipairs(GS.GAMES) do stand[#stand + 1] = GS.standing(plugin, k) end
     check(table.concat(GS.GAMES, " ") == "cross words scramble maze sudoku bingo mosaic mancala wordtiles mahjong hangman battleship wordguess groups hive square pattern triangles"
         and table.concat(stand, " ") == "none none none none none none none none none none none none none none none none none none"
-        and GS.inPlay(plugin) == 0 and GS.COLUMNS == 4 and GS.ROWS == 3, "the board's eighteen games, in rows of four; none begun")
+        and GS.inPlay(plugin) == 0 and GS.COLUMNS == 3, "the board's eighteen games; none begun")
     plugin.store.games.pattern, plugin.store.games.triangles = nil, nil
-    -- the games are dealt over pages of three rows of four
-    local p1, n1 = GS.onPage(1)
-    local p2, n2 = GS.onPage(2)
-    local p9, n9 = GS.onPage(9)
-    local p0, n0 = GS.onPage(0)
-    check(GS.perPage() == 12 and GS.pages() == 2 and #p1 == 12 and n1 == 1 and p1[1] == "cross" and p1[12] == "battleship"
-        and #p2 == 6 and n2 == 2 and p2[1] == "wordguess" and p2[4] == "square" and p2[6] == "triangles", "two pages: twelve games on the first, the rest on the second")
-    check(n9 == 2 and p9[1] == "wordguess" and n0 == 1 and p0[1] == "cross" and select(2, GS.onPage("x")) == 1, "a page that isn't there: the nearest one")
-    check(GS.pageOf("cross") == 1 and GS.pageOf("battleship") == 1 and GS.pageOf("wordguess") == 2 and GS.pageOf("square") == 2 and GS.pageOf("triangles") == 2 and GS.pageOf("nope") == nil,
-        "the page each game is on")
+    -- the games are shown a kind at a time, under three tabs
+    local t1, n1 = GS.inTab(1)
+    local t2, n2 = GS.inTab(2)
+    local t3, n3 = GS.inTab(3)
+    check(#GS.TABS == 3 and GS.TABS[1].id == "words" and GS.TABS[2].id == "puzzles" and GS.TABS[3].id == "tables" and n1 == 1 and n2 == 2 and n3 == 3
+        and table.concat(t1, " ") == "cross words scramble wordtiles hangman wordguess groups hive square"
+        and table.concat(t2, " ") == "maze sudoku mosaic mahjong pattern triangles" and table.concat(t3, " ") == "bingo mancala battleship",
+        "three tabs: nine word games, six puzzles, three table games, each in the board's order")
+    local every, twice = 0, false
+    local seen_kind = {}
+    for n = 1, #GS.TABS do
+        for _i, k in ipairs(GS.inTab(n)) do
+            every = every + 1
+            if seen_kind[k] then twice = true end
+            seen_kind[k] = true
+        end
+    end
+    local tabbed = true
+    for _i, k in ipairs(GS.GAMES) do if not GS.TAB_OF[k] or not seen_kind[k] then tabbed = false end end
+    check(every == #GS.GAMES and not twice and tabbed, "every game is under one tab, and only one")
+    check(select(2, GS.inTab(9)) == 3 and select(2, GS.inTab(0)) == 1 and select(2, GS.inTab("x")) == 1 and GS.inTab(9)[1] == "bingo", "a tab that isn't there: the nearest one")
+    check(GS.tabOf("cross") == 1 and GS.tabOf("square") == 1 and GS.tabOf("triangles") == 2 and GS.tabOf("battleship") == 3 and GS.tabOf("nope") == nil
+        and GS.mostInTab() == 9, "the tab each game is under; the fullest tab has nine")
     local all_games = GS.GAMES
-    GS.GAMES = { "cross", "words" }
-    local few = GS.pages() == 1 and #GS.onPage(1) == 2
-    GS.GAMES = {}
-    few = few and GS.pages() == 1 and #GS.onPage(1) == 0
+    GS.GAMES = { "cross", "newgame" }
+    local unknown = GS.tabOf("newgame") == 1 and #GS.inTab(1) == 2 and #GS.inTab(2) == 0 and GS.mostInTab() == 2
     GS.GAMES = all_games
-    check(few, "a board with few games (or none) has one page")
+    check(unknown, "a game with no tab named goes under the first")
+    check(#GS.going(plugin) == 0, "nothing going: Keep playing has nothing to show")
+    -- the footer's tiles
+    local two, three = GS.footParts(560, false, 8), GS.footParts(560, true, 8)
+    check(two.friends == nil and two.trophies.x == 0 and two.week.x == two.trophies.w + 8 and two.week.x + two.week.w == 560 and two.trophies.w > two.week.w,
+        "the footer without a hub: Trophies and This week fill the width")
+    check(three.friends and three.week.x == three.trophies.w + 8 and three.friends.x == three.week.x + three.week.w + 8 and three.friends.x + three.friends.w == 560
+        and three.trophies.w > three.week.w and three.friends.w >= 150, "the footer on a hub: Trophies, This week and Friends, none over another")
     check(GS.TABLES.hive[1] == "gzreader_hive" and GS.TABLES.hive[2] == "gzreader_hivescreen" and GS.TABLES.square[1] == "gzreader_lettersquare"
         and GS.TABLES.square[2] == "gzreader_lettersquarescreen" and GS.gameName("hive") == "Spelling Hive" and B.kindName("square") == "Letter Square"
         and GS.HUB_GAMES.hive == nil and GS.aloneText("square") == "New game", "Spelling Hive and Letter Square: table games of their own (on your own)")
@@ -578,22 +596,20 @@ do
         and GS.aloneText("battleship") == "New game vs computer" and GS.aloneText("hangman") == "New game on my own",
         "Hangman and Battleship: table games of their own, each with a room on the hub")
     check(GS.TABLES.mahjong[1] == "gzreader_mahjong" and GS.gameName("mahjong") == "Mahjong" and B.kindName("mahjong") == "Mahjong", "Mahjong: a table game of its own")
-    -- the achievements panel (the owner, 2026-12-03: the trophy cabinet was mostly empty room)
-    local parts = GS.panelParts(1000)
-    check(parts.trophies.x == 0 and parts.streak.x == parts.trophies.w and parts.latest.x == parts.streak.x + parts.streak.w
-        and parts.latest.x + parts.latest.w == 1000 and parts.trophies.w > parts.streak.w, "Achievements: trophies, this week and the latest side by side, across the whole panel")
     local won = GS.wonNewestFirst({ { a = { id = "a" }, at = 10 }, { a = { id = "b" } }, { a = { id = "c" }, at = 30 }, { a = { id = "d" }, at = 20 } })
     check(#won == 3 and won[1].a.id == "c" and won[2].a.id == "d" and won[3].a.id == "a", "the trophies on its shelf: the ones won, the newest first")
     local bsrc = assert(io.open(PLUGIN .. "/gzreader_gameboardscreen.lua", "rb")):read("*a")
-    check(bsrc:find('label(_("ACHIEVEMENTS")', 1, true) and not bsrc:find("Trophy cabinet", 1, true) and not bsrc:find('_("Score card")', 1, true),
-        "the board has one ACHIEVEMENTS section, no separate cabinet and score card")
+    check(bsrc:find('_("KEEP PLAYING")', 1, true) and bsrc:find('foot = "trophies"', 1, true) and bsrc:find('foot = "week"', 1, true) and bsrc:find('foot = "friends"', 1, true)
+        and not bsrc:find("Trophy cabinet", 1, true) and not bsrc:find('_("Score card")', 1, true) and not bsrc:find("page %1 of %2", 1, true),
+        "the board: Keep playing, tabs, and a footer of Trophies, This week and Friends (no pages, no separate cabinet and score card)")
     local sp = B.categorySet("space", now)
     B.start(plugin, "cross", sp)
     local how, theme = GS.standing(plugin, "cross")
     check(how == "chosen" and theme == "Space" and GS.cardNote(how, theme) == "Space", "a theme chosen: the card names it")
     sp.began = { cross = now }
     how, theme = GS.standing(plugin, "cross")
-    check(how == "started" and GS.cardNote(how, theme) == "Space · started" and GS.inPlay(plugin) == 1, "begun: Space · started; one game going")
+    check(how == "started" and GS.cardNote(how, theme) == "Space · started" and GS.inPlay(plugin) == 1 and #GS.going(plugin) == 1 and GS.going(plugin)[1] == "cross",
+        "begun: Space · started; one game going, and it's the one Keep playing shows")
     local oc = B.categorySet("ocean", now)
     oc.began = { words = now }
     oc.words = { found = "1 2", of = 2 }

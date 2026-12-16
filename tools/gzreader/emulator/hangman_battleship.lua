@@ -22,9 +22,7 @@ local function pickRow(text)
     end
     return false
 end
-local function cardOf(board, kind)
-    for _i, c in ipairs(board.cards) do if c.kind == kind then return c end end
-end
+local function cardOf(board, kind) return board:cardOf(kind) end -- (its tab is shown first)
 local function H() return require("gzreader_hangman") end
 local function B() return require("gzreader_battleship") end
 
@@ -47,8 +45,10 @@ add({ fn = function(E)
         if c.x < 0 or c.x + c.w > b.dimen.w or c.h < 40 then inside = false end
         if c.name:getSize().w > c.w then named = false end
     end
-    check(E, #b.cards == 12 and hang and ship and hang.y == mahjong.y and ship.y == mahjong.y and ship.x > hang.x and bingo.y > cross.y and mahjong.y > bingo.y and inside and named,
-        "the board's first page: twelve game cards in rows of four, Hangman and Battleship in the third; every name fits its card")
+    local GSb = require("gzreader_gameboardscreen")
+    check(E, hang and ship and cross and bingo and mahjong and GSb.tabOf("hangman") == 1 and GSb.tabOf("battleship") == 3 and inside and named,
+        "the board: Hangman under Words, Battleship under Tables; every name fits its card")
+    hang = cardOf(b, "hangman")
     hang.run()
     check(E, pickRow("New game on my own"), "Hangman's card pressed: the menu, with New game on my own")
 end, after = 4 })

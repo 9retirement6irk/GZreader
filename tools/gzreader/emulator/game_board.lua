@@ -23,9 +23,7 @@ local function button(dialog, text)
         end
     end
 end
-local function cardOf(board, kind)
-    for _i, c in ipairs(board.cards) do if c.kind == kind then return c end end
-end
+local function cardOf(board, kind) return board:cardOf(kind) end -- (its tab is shown first)
 local function rowsOf(dialog)
     local t = {}
     for _i, row in ipairs(dialog and dialog.buttons or {}) do for _j, b in ipairs(row) do t[#t + 1] = tostring(b.text) end end
@@ -106,10 +104,10 @@ add({ fn = function(E)
     E.board = b
     local kinds = {}
     for _i, c in ipairs(b and b.cards or {}) do kinds[#kinds + 1] = c.kind end
-    check(E, b ~= nil and #b.items == 14 and table.concat(kinds, " ") == "cross words scramble maze sudoku bingo mosaic mancala wordtiles mahjong hangman battleship" and b.ach and b.ach.tro and b.ach.streak,
-        "opened: a game table: its first page's twelve game cards (crossword … battleship) in three rows of four, and one Achievements panel (trophies, this week, latest): " .. (b and #b.items or 0))
-    check(E, b.cards[9].kind == "mahjong" and b.cards[9].y > b.cards[6].y and b.cards[9].x == b.cards[1].x and b.cards[11].kind == "battleship" and b.cards[11].y == b.cards[9].y,
-        "Mahjong, Hangman and Battleship: the third row")
+    check(E, b ~= nil and #b.tabs == 3 and table.concat(kinds, " ") == "cross words scramble wordtiles hangman wordguess groups hive square" and b.foot and b.foot.tro and b.foot.streak,
+        "opened: a game table: three tabs, the Words tab's nine game cards three across, and a footer of Trophies and This week: " .. (b and #b.items or 0))
+    check(E, b.cards[4].kind == "wordtiles" and b.cards[4].y > b.cards[1].y and b.cards[4].x == b.cards[1].x and b.cards[7].y > b.cards[4].y,
+        "three rows of three")
     local note = b and cardOf(b, "words").note
     check(E, note ~= nil and note.text:find("hoose a theme", 1, true) ~= nil, "a word game not played yet: its card says to choose a theme")
     local inside, apart = true, true
@@ -117,11 +115,12 @@ add({ fn = function(E)
         if t.x < b.frame or t.y < b.frame or t.x + t.w > b.dimen.w - b.frame or t.y + t.h > b.dimen.h - b.frame then inside = false end
         for j = i + 1, #b.items do
             local u = b.items[j]
-            if t.x < u.x + u.w and u.x < t.x + t.w and t.y < u.y + u.h and u.y < t.y + t.h then apart = false end
+            local nested = (t.foot == "leaderboard" and u.foot == "friends") or (t.foot == "friends" and u.foot == "leaderboard")
+            if not nested and t.x < u.x + u.w and u.x < t.x + t.w and t.y < u.y + u.h and u.y < t.y + t.h then apart = false end
         end
     end
     check(E, inside and apart, "every part inside the board's frame, none over another")
-    local spare = b.dimen.h - b.frame - (b.ach.y + b.ach.h)
+    local spare = b.dimen.h - b.frame - (b.foot.tro.y + b.foot.tro.h)
     check(E, spare < b.dimen.h * 0.08, "the board fills the screen (" .. spare .. " px spare at the bottom)")
     check(E, b.cards[1].h >= b.dimen.h * 0.12, "the cards are big (" .. b.cards[1].w .. " × " .. b.cards[1].h .. " px)")
     -- the word search: it asks for a theme
@@ -308,11 +307,10 @@ add({ fn = function(E)
 end, after = 5 })
 add({ shot = "games-9-board-after" })
 add({ fn = function(E)
-    local item = E.board.ach.streak
-    local card
-    for _i, c in ipairs(E.board.cards) do if c.kind == "scramble" then card = c end end
-    check(E, card and card.done and E.board.ach.tro.won[1] ~= nil and #item.lines == 1 and item.total.text:find("1 finished", 1, true),
-        "on the board: the scramble's card stamped done, a trophy won on the shelf, the first of the latest finishes")
+    local item = E.board.foot.streak
+    local card = E.board:cardOf("scramble")
+    check(E, card and card.done and tonumber(E.board.foot.tro.big.text) >= 1 and item.total.text:find("1 finished", 1, true),
+        "on the board: the scramble's card stamped done, a trophy counted in the footer, one finished in all")
     item.run()
 end, after = 4 })
 add({ shot = "games-10-history" })

@@ -34,10 +34,10 @@ end, after = 8 })
 add({ shot = "mahjong-1-board" })
 add({ fn = function(E)
     local b = find("game board")
-    local last = b and b.cards[10]
-    check(E, last and last.kind == "mahjong" and #b.cards == 12, "the board's first page: twelve cards, Mahjong the tenth")
-    check(E, b.ach and b.ach.tro and #b.ach.tro.won >= 1 and #b.ach.streak.lines >= 1, "one Achievements panel: trophies won on its shelf, the latest finishes")
-    local a = b.ach
+    local last = b and b:cardOf("mahjong")
+    check(E, last and last.kind == "mahjong" and #b.cards == 6, "the board's Puzzles tab: six cards, Mahjong among them")
+    check(E, b.foot and b.foot.tro and tonumber(b.foot.tro.big.text) >= 1, "the footer's Trophies tile counts the trophies won")
+    local a = b.foot.tro
     check(E, a.y + a.h <= b.dimen.h - b.frame and a.h >= b.dimen.h * 0.12, "the panel fits under the cards (" .. a.h .. " px tall)")
     b:continue("mahjong")
 end, after = 6 })
@@ -114,7 +114,7 @@ end, after = 6 })
 add({ shot = "mahjong-8-board-after" })
 add({ fn = function(E)
     local b = find("game board")
-    local last = b and b.cards[10]
+    local last = b and b:cardOf("mahjong")
     local st = require("gzreader_gameboard").store(plugin())
     check(E, last and last.done and st.history[1].k == "mahjong" and st.unlocked.mahjong ~= nil, "back on the board: Mahjong stamped done, in the latest, its trophy won")
     local f = io.open(E.out .. "/mahjong-checks.txt", "w")

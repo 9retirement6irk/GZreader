@@ -22,7 +22,7 @@ add({ fn = function(E)
     end
     require("gzreader_gameboard").applySetup(plugin(), { gz_paper = true, gz_games = true })
     require("gzreader_daily").fetch = function() return nil, "offline" end
-    require("gzreader_gameboardscreen").page_no = 2
+    require("gzreader_gameboardscreen").tab_at = 1
     E.board = require("gzreader_gameboardscreen").show(plugin())
 end, after = 5 })
 add({ shot = "ng-1-board" })
@@ -33,7 +33,7 @@ add({ fn = function(E)
         if c.x < 0 or c.x + c.w > b.dimen.w or c.h < 60 then inside = false end
         if c.name:getSize().w > c.w then named = false end
     end
-    check(E, #b.cards >= 2 and inside and named and b.cards[1].kind == "wordguess" and b.cards[2].kind == "groups" and b.cards[2].y == b.cards[1].y, "the board's second page: Five Letters and Groups of Four first, every name fits (a card " .. b.cards[1].h .. " high)")
+    check(E, #b.cards == 9 and inside and named and b.cards[6].kind == "wordguess" and b.cards[7].kind == "groups", "the board's Words tab: Five Letters and Groups of Four among its nine, every name fits (a card " .. b.cards[1].h .. " high)")
     E.page = require("gzreader_wordguessscreen").show(plugin(), {})
 end, after = 4 })
 add({ fn = function(E)

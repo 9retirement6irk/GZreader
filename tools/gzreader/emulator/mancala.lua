@@ -32,9 +32,7 @@ local function button(dialog, text)
         end
     end
 end
-local function cardOf(board, kind)
-    for _i, c in ipairs(board.cards) do if c.kind == kind then return c end end
-end
+local function cardOf(board, kind) return board:cardOf(kind) end -- (its tab is shown first)
 
 add({ fn = function(E)
     for i = #UIM()._window_stack, 1, -1 do

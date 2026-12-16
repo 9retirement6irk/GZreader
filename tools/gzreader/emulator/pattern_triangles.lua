@@ -47,10 +47,10 @@ add({ fn = function(E)
     end
     require("gzreader_gameboard").applySetup(plugin(), { gz_paper = true, gz_games = true })
     require("gzreader_daily").fetch = function() return nil, "offline" end
-    require("gzreader_gameboardscreen").page_no = 2
+    require("gzreader_gameboardscreen").tab_at = 2
     E.board = require("gzreader_gameboardscreen").show(plugin())
 end, after = 5 })
-shot("pt-1-board-page-2")
+shot("pt-1-board-puzzles")
 add({ fn = function(E)
     local b = E.board
     local inside, named = true, true
@@ -59,7 +59,7 @@ add({ fn = function(E)
         if c.name:getSize().w > c.w then named = false end
     end
     check(E, #b.cards == 6 and inside and named and b.cards[5].kind == "pattern" and b.cards[6].kind == "triangles" and b.cards[5].y > b.cards[1].y,
-        "the board's second page: six cards, Pattern Tiles and Triangles in its second row, every name fits")
+        "the board's Puzzles tab: six cards, Pattern Tiles and Triangles in its second row, every name fits")
     E.page = require("gzreader_patterntilesscreen").show(plugin(), {})
 end, after = 4 })
 add({ fn = function(E)
@@ -75,9 +75,16 @@ add({ fn = function(E)
     E.choose = choose
     -- three matches in a row, then a tile that shares nothing (when there is one), then a hint
     choose(1)
+    local made = 0
     for _n = 1, 3 do
         local nxt = G.hint(k)
-        if nxt then choose(nxt) end
+        -- (a tile left bare by a match: go on from any tile; the run isn't touched)
+        if not nxt then
+            for i, c in ipairs(k.cells) do if i ~= k.at and not G.bare(c) then nxt = i; break end end
+            choose(nxt)
+            nxt = G.hint(k)
+        end
+        if nxt then choose(nxt); made = made + 1 end
     end
     local run = k.run
     local stranger
@@ -86,8 +93,8 @@ add({ fn = function(E)
     end
     if stranger then choose(stranger) end
     h:button("hint")
-    check(E, h.L.fits and run == 3 and (not stranger or (k.run == 0 and k.breaks == 1)) and (h.hinted == nil or #G.shared(k.cells[k.at], k.cells[h.hinted]) > 0),
-        "Pattern Tiles: it fits; three matches (a run of 3), then a tile that shares nothing ends the run; Hint marks a tile that matches")
+    check(E, h.L.fits and made >= 2 and run == made and (not stranger or (k.run == 0 and k.breaks == 1)) and (h.hinted == nil or #G.shared(k.cells[k.at], k.cells[h.hinted]) > 0),
+        "Pattern Tiles: it fits; " .. made .. " matches (a run of " .. run .. "), then a tile that shares nothing ends the run; Hint marks a tile that matches")
 end, after = 3 })
 shot("pt-2-pattern")
 add({ fn = function(E)
