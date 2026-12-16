@@ -540,10 +540,16 @@ local function musicTile(plugin)
     local cur = okm and M.current
     if not cur then return nil end
     local playing = cur.playing == true
+    -- (a podcast's episode plays through the music player: the tile says so and opens the podcast player)
+    local okp, pod = pcall(function() return require("gzreader_podcasts").current() ~= nil end)
+    if okp and pod then
+        return { id = "music", icon = "music", label = playing and _("Podcast ▶") or _("Podcast"), on = playing,
+            run = function() require("gzreader_podcasts").show(plugin, { mode = "now" }) end }
+    end
     return { id = "music", icon = "music", label = playing and _("Music ▶") or _("Music"), on = playing,
         run = function() require("gzreader_musictab").nowPlaying(plugin) end }
 end
-Panel.musicTile = musicTile
+Panel.musicTile = musicTile -- (tests)
 
 --- The Audiobook tile, while one plays or is paused (its player).
 local function audiobookTile(plugin)

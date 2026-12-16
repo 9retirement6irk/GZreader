@@ -30,6 +30,8 @@ The **Podcasts** page lists:
 | **On this Kindle** | the episodes downloaded here (this row works without Wi‑Fi) |
 | your shows | each show's episodes, newest first, with **More episodes** at the end |
 
+Your shows are drawn as a grid of tiles under those rows, each with its show's picture, its name and how many episodes are new. A show's name in a grey frame stands in until its picture has arrived (pictures are fetched in the background and kept small on the Kindle). On a Kindle with a 5-way, ▲ ▼ move through the rows and tiles and ◀ ▶ turn the page.
+
 An episode's row says how long it is and when it came out, how much is left once you've started it, or **played**. Tap an episode for its box:
 
 - **Play** downloads the episode if it isn't on the Kindle (Wi‑Fi is turned on for it) and starts it when it has come. You can read meanwhile. It starts where you left off, on the Kindle or in PinePods; **Play from the start** is there too.
@@ -47,7 +49,7 @@ The **Listening** page shows the episode in the player, or the one to go on with
 | ▲ ▼, ◀ ▶, Press | choose a line, turn the page, open it (on Listening: ◀ ▶ skip, Press plays or pauses) |
 | Back | up a list, then from Listening to the lists, then close (it keeps playing) |
 
-Underneath, an episode is played by the same engine as music, so the quick panel's Music tile, the sleep timer, headphones unplugged pausing it, and one thing playing at a time (starting an audiobook or read aloud pauses the episode) all work as for music.
+Underneath, an episode is played by the same engine as music, so the quick panel's now-playing tile (it says **Podcast** while an episode plays, and opens the Listening page), the sleep timer, headphones unplugged pausing it, and one thing playing at a time (starting an audiobook or read aloud pauses the episode) all work as for music.
 
 - Your place is kept on the Kindle as it plays, and sent to PinePods when you pause or stop **if Wi‑Fi is on**. Pausing doesn't turn Wi‑Fi on; what couldn't be sent goes the next time you tap Refresh.
 - An episode heard to its end is marked as played in PinePods and deleted from the Kindle. Turn on **Keep played episodes** (Settings → Accounts and services → Podcasts) to keep them until you delete them.
