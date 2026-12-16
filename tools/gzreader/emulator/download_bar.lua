@@ -32,11 +32,26 @@ add({ fn = function(E)
     for _i, win in ipairs(stack) do if win.gz_print_shift then lowered = lowered + 1 end end
     check(E, b and not b.closed and b.name == "download banner" and b.button == "Stop" and b.text:find("2 more waiting", 1, true) and stack[#stack].widget == b,
         "a book starts: the bar across the top: " .. tostring(b and b.text))
-    check(E, lowered >= 1, "what's under it is drawn lower by the bar's height (" .. lowered .. " page(s))")
+    check(E, lowered == 0, "a page that fills the screen stays where it is: the bar lies over its top row, its foot and bottom toolbars stay (" .. lowered .. " moved)")
     list[1].done = 5.3 * 1048576
     DB().update()
 end, after = 3 })
 add({ shot = "db-2-further" })
+add({ fn = function() require("gzreader_notes").show(require("apps/filemanager/filemanager").instance.gzreader) end, after = 8 })
+add({ shot = "db-2b-notes" })
+add({ fn = function(E)
+    local lowered = 0
+    for _i, win in ipairs(UIM()._window_stack) do if win.gz_print_shift then lowered = lowered + 1 end end
+    for _i, win in ipairs(UIM()._window_stack) do
+        local B = require("gzreader_printbanner")
+        E.say("window", tostring(win.widget.name), "y", tostring(win.y), "h", tostring(B.heightOf(win.widget)))
+    end
+    check(E, lowered == 0, "Notes opened under the bar: not moved either (" .. lowered .. ")")
+    for i = #UIM()._window_stack, 1, -1 do
+        local w = UIM()._window_stack[i].widget
+        if w.title == "Notes: connect to Memos" then UIM():close(w) end
+    end
+end, after = 6 })
 add({ fn = function(E)
     local b = DB().banner
     check(E, b.frac > 0.6 and b.text:find("65%", 1, true) ~= nil, "it moves along: " .. b.text)
@@ -44,6 +59,22 @@ add({ fn = function(E)
     b:handleEvent({ handler = "onGesture", args = { { ges = "tap", pos = { x = 60, y = 10 } } } })
 end, after = 3 })
 add({ shot = "db-3-options" })
+add({ fn = function()
+    local fm = require("apps/filemanager/filemanager").instance
+    if fm and fm.menu then fm.menu:onShowMenu() end
+end, after = 5 })
+add({ shot = "db-3b-menu" })
+add({ fn = function(E)
+    local menu_lowered = false
+    for _i, win in ipairs(UIM()._window_stack) do
+        local B = require("gzreader_printbanner")
+        E.say("window", tostring(win.widget.name), "y", tostring(win.y), "h", tostring(B.heightOf(win.widget)), win.gz_print_shift and "lowered" or "")
+        if win.gz_print_shift and (B.heightOf(win.widget) or 0) < 800 then menu_lowered = true end
+    end
+    check(E, menu_lowered, "KOReader's menu (a drop-down) opened under the bar is drawn lower: its row of tabs stays in reach")
+    local fm = require("apps/filemanager/filemanager").instance
+    if fm and fm.menu and fm.menu.menu_container then UIM():close(fm.menu.menu_container) end
+end, after = 4 })
 add({ fn = function(E)
     -- (the bar stays on top; the choices are the window under it)
     local top

@@ -6467,6 +6467,25 @@ do
     check(hidden["controls:rotate"] and hidden["home:sort"] and not hidden["controls:settings"] and not hidden["controls:home"],
         "kept as group:tile, only the hideable ones")
     check(Panel.isShown("book", "music") and not Panel.isShown("home", "sort"), "Music in a book is its own tick (Home's Music is separate)")
+    -- the downloads tile: gone where the downloads bar shows them (a touch screen); kept on a Kindle with keys
+    do
+        local Tasks, DBn = require("gzreader_tasks"), require("gzreader_downloadbanner")
+        local kept_count, kept_item, kept_on = Tasks.count, Tasks.menuItem, DBn.on
+        Tasks.count = function() return 3 end
+        Tasks.menuItem = function() return { text_func = function() return "Downloads (3)" end, callback = function() end } end
+        Panel.setShown("home", "tasks", true)
+        DBn.on = function() return true end
+        local touch_tiles = labels(Panel.homeTiles(hplug, nil))
+        local touch_listed = false
+        for _i, g in ipairs(Panel.catalog()) do
+            for _j, t in ipairs(g.tiles or {}) do if t.id == "tasks" and (not t.available or t.available()) then touch_listed = true end end
+        end
+        DBn.on = function() return false end
+        local keys_tiles = labels(Panel.homeTiles(hplug, nil))
+        Tasks.count, Tasks.menuItem, DBn.on = kept_count, kept_item, kept_on
+        check(not touch_tiles:match("Downloads %(3%)") and keys_tiles:match("Downloads %(3%)") and not touch_listed,
+            "the downloads tile: not on a touch screen's panel (the downloads bar has them), nor among the tiles to choose there; still on a Kindle with keys")
+    end
     local fakeui = { handleEvent = function() end, view = {}, document = { info = { has_pages = true } } }
     local bt = labels(Panel.bookTiles(hplug, fakeui))
     check(bt:match("|Reader tools|") and not bt:match("|Contents|") and not bt:match("|Bookmarks|") and not bt:match("Go to page")
@@ -31033,24 +31052,34 @@ print("Printing (gzreader_print.lua, gzreader_ipp.lua): a book's pages and notes
     local bnsrc = io.open(PLUGIN .. "/gzreader_printbanner.lua"):read("*a")
     -- (its two pure parts, cut from the source: the widget itself needs a screen)
     local Banner = load("local Banner = { KEPT = { tap = true, hold = true, double_tap = true, hold_release = true } }\n"
-        .. bnsrc:match("\n(function Banner%.owns.-\nend)\n") .. "\n" .. bnsrc:match("\n(function Banner%.fraction.-\nend)\n") .. "\n" .. "Banner.STAYS = { ReaderUI = true, gz_drawscreen = true }\n" .. bnsrc:match("\n(function Banner%.toShift.-\nend)\n")
+        .. bnsrc:match("\n(function Banner%.owns.-\nend)\n") .. "\n" .. bnsrc:match("\n(function Banner%.fraction.-\nend)\n") .. "\n" .. "Banner.STAYS = { ReaderUI = true, gz_drawscreen = true }\nBanner.SMALL = 0.7\n" .. bnsrc:match("\n(function Banner%.heightOf.-\nend)\n") .. "\n" .. bnsrc:match("\n(function Banner%.toShift.-\nend)\n")
         .. "\n" .. bnsrc:match("\n(function Banner%.unshift.-\nend)\n") .. "\nreturn Banner")()
     check(Banner.owns({ ges = "tap", pos = { x = 10, y = 20 } }, 60) and not Banner.owns({ ges = "tap", pos = { x = 10, y = 200 } }, 60)
         and not Banner.owns({ ges = "swipe", pos = { x = 10, y = 20 } }, 60), "print banner: only taps on the banner are its own (a swipe from the top still opens the quick panel)")
     check(Banner.fraction("page 1", 4) < Banner.fraction("page 3", 4) and Banner.fraction("page 4", 4) <= 0.6 and Banner.fraction("sending 1 2") == 0.6
         and Banner.fraction("waiting") == 0.95 and Banner.fraction("asking") == nil and Banner.fraction("page 2", nil) == nil, "print banner: how far the print is")
-    -- what's under the banner is drawn lower, so a toolbar at the top stays in reach
+    -- a page that fills the screen stays where it is (the banner lies over its top row; its bottom toolbars
+    -- stay in reach); a menu or drop-down at the top is drawn lower, so the row at its top stays in reach
+    local SH = 1000
+    local function win(t, h) t.dimen = h and { h = h } or nil; return { widget = t, x = 0, y = 0 } end
     local the_banner = { name = "print banner" }
-    local wins = { { widget = { name = "home" }, x = 0, y = 0 }, { widget = { name = "a message", toast = true }, x = 0, y = 0 },
-        { widget = { name = "notes" }, x = 0, y = 0 }, { widget = the_banner, x = 0, y = 0 }, { widget = { name = "a window opened since" }, x = 0, y = 0 } }
-    local lower = Banner.toShift(wins, the_banner)
-    check(#lower == 2 and lower[1] == wins[1] and lower[2] == wins[3], "print banner: the pages under it are drawn lower (not a passing message, not what's opened over it)")
-    lower[1].gz_print_shift, lower[1].y = 60, 60
-    check(#Banner.toShift(wins, the_banner) == 1 and #Banner.toShift({ { widget = { name = "ReaderUI" }, x = 0, y = 0 }, { widget = the_banner } }, the_banner) == 0
-        and #Banner.toShift({ { widget = { name = "drawing", gz_no_panel = true }, x = 0, y = 0 }, { widget = { name = "gz_drawscreen" }, x = 0, y = 0 }, { widget = the_banner } }, the_banner) == 0
+    local wins = { win({ name = "home" }, SH), win({ name = "a message", toast = true }, 40), win({ name = "a menu" }, 420),
+        win({ name = "notes", covers_fullscreen = true }, 300), win({ name = "a tall window" }, 900), { widget = the_banner, x = 0, y = 0 },
+        win({ name = "a menu opened since" }, 300) }
+    local lower = Banner.toShift(wins, the_banner, SH, 38)
+    check(#lower == 1 and lower[1] == wins[3], "print banner: only a menu or drop-down under it is drawn lower; a page that fills the screen, a covering page, a tall window, a passing message and what's opened over it stay")
+    check(#Banner.toShift({ win({ name = "no size" }), { widget = the_banner } }, the_banner, SH, 38) == 0
+        and #Banner.toShift({ win({ name = "a menu at the foot" }, 300), { widget = the_banner } }, the_banner, SH, 38) == 1
+        and #Banner.toShift({ { widget = { name = "low" , dimen = { h = 300 } }, x = 0, y = 680 }, { widget = the_banner } }, the_banner, SH, 38) == 0,
+        "… nothing whose size isn't known, and nothing that would go off the foot of the screen")
+    lower[1].gz_print_shift, lower[1].y = 38, 38
+    check(#Banner.toShift(wins, the_banner, SH, 38) == 0 and #Banner.toShift({ win({ name = "ReaderUI" }, 300), { widget = the_banner } }, the_banner, SH, 38) == 0
+        and #Banner.toShift({ win({ name = "drawing", gz_no_panel = true }, 300), win({ name = "gz_drawscreen" }, 300), { widget = the_banner } }, the_banner, SH, 38) == 0
         and bnsrc:find('Banner.STAYS = { ReaderUI = true, gz_drawscreen = true }', 1, true) ~= nil and io.open(PLUGIN .. "/gzreader_drawscreen.lua"):read("*a"):find('name = "gz_drawscreen"', 1, true) ~= nil
-        and #Banner.toShift(wins, {}) == 0, "… once each; a book being read and the drawing screen stay where they are; nothing without the banner")
-    check(Banner.unshift(wins) == 1 and wins[1].y == 0 and wins[1].gz_print_shift == nil and Banner.unshift(wins) == 0, "… and back where they were when the banner goes")
+        and #Banner.toShift(wins, {}, SH, 38) == 0 and bnsrc:find("Banner.toShift(UIManager._window_stack, self, Device.screen:getHeight(), self.dimen.h)", 1, true) ~= nil,
+        "… once each; a book being read and the drawing screen stay where they are; nothing without the banner")
+    local wins2 = { wins[3] }
+    check(Banner.unshift(wins2) == 1 and wins[3].y == 0 and wins[3].gz_print_shift == nil and Banner.unshift(wins2) == 0, "… and back where they were when the banner goes")
     check(bnsrc:find("function Banner:onShow()", 1, true) ~= nil and bnsrc:find("if Banner.unshift(UIManager._window_stack) > 0 then", 1, true) ~= nil,
         "… done as the banner is shown, undone as it closes")
     check(bnsrc:find("if w and w.handleEvent then return w:handleEvent(event) end", 1, true) ~= nil
