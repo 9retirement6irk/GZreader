@@ -743,7 +743,7 @@ function Grimmory:menuItems()
             text_func = function()
                 local Mag = require("gzreader_magazines")
                 local m = Mag.get(self)
-                if Mag.automatic(self.store) and self.api:hasApiKey() then
+                if Mag.automatic(self.store) and self.api.hasApiKey and self.api:hasApiKey() then
                     return T(_("Magazines: %1"), m and m.name or _("Automatic"))
                 end
                 return T(_("Magazines: %1"), m and m.name or _("off"))

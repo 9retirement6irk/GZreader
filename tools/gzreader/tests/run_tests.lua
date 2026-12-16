@@ -5763,6 +5763,7 @@ end
         "no magazine library: none chosen, and the page says where to choose one")
     do
         local orbit = require("gzreader_bookorbit"):new({})
+        check(orbit:magazineLibrary() == nil, "KOReader-only login skips magazine detection")
         local libs = { { id = 1, name = "Magazines" }, { id = 2, name = "Weekly", regexMetadata = { preset = "magazines" } } }
         local calls, status = 0, 200
         function orbit:keyCall(method, path)
@@ -5804,6 +5805,7 @@ end
         check(not Mag.automatic(store) and refresh(found) and Mag.key(store) == "1", "manual choice wins")
         Mag.set(plugin, Mag.get(plugin), true)
         check(refresh(found).total == 16 and Mag.key(store) == "2", "switch back to automatic")
+        check(refresh(false).total == 32, "restore the original index without magazines")
         plugin.api.magazineLibrary, store.backend = nil, backend
         Mag.set(plugin, nil)
     end
@@ -30639,6 +30641,9 @@ print("BookOrbit as the book server: sign in, browse, covers, download")
         for _i, it in ipairs(plugin:menuItems()) do rows[it.text or (it.text_func and it.text_func()) or "?"] = it end
         check(rows["Magazines: Non-fiction"] ~= nil, "Settings → Books: the Magazines row names the library")
         Mag.set(plugin, nil)
+        check(rows["Magazines: Non-fiction"].text_func() == "Magazines: off", "explicit Off shown")
+        Mag.set(plugin, nil, true)
+        check(rows["Magazines: Non-fiction"].text_func() == "Magazines: Automatic", "automatic shown with API access")
         Mag.forget()
     end)()
     -- signing in again as the same user keeps the key; another user doesn't get it

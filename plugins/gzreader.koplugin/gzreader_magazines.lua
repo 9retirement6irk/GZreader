@@ -95,7 +95,7 @@ function Mag.choose(plugin, on_done)
                 if on_done then on_done() end
             end
             local buttons = {}
-            if plugin.store.backend == "bookorbit" and plugin.api:hasApiKey() then
+            if plugin.store.backend == "bookorbit" and plugin.api.hasApiKey and plugin.api:hasApiKey() then
                 buttons[1] = {{ text = (automatic and "✓ " or "") .. _("Automatic (BookOrbit)"),
                     callback = function() pick(cur, true) end }}
             else
