@@ -699,7 +699,7 @@ end
 function Editor:keepDrafts()
     local function look()
         if self.closed or self.saved then return end
-        local ok, text = pcall(self.text, self)
+        local ok, text = pcall(Saving.draftText, self)
         if ok then Saving.keep(self, text) end
         UIManager:scheduleIn(Saving.DRAFT_EVERY, look)
     end

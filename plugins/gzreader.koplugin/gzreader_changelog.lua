@@ -60,6 +60,7 @@ return {
             { short = "Auto light pauses sensor reads while unlit", text = "With the frontlight off, Auto light skips background sensor readings. They resume on the next check after you turn the light on." },
             { short = "Library: Browse's lists stay in the Library (its keys, no back arrow); author photos, series and magazine covers", text = "In the Library tab (Unified, or Home as the widget board), Libraries, Collections, Authors, Series, Genres and Magazines from Browse open in the Library itself: the top still says Library, and the same row of keys is over them, with the order, All books (and formats), Browse, the request key, search and Covers / List. Browse names the list you're in and has its own Search and Refresh, one step back, and Library. Authors and series can be ordered by name or most books. Authors show their photo where Grimmory or BookOrbit has one (their initials otherwise), a series the cover of its first book, a magazine its newest issue. Discover's All › on the widget board opens in the Library tab too." },
             { short = "Notes remember sharing choices in drafts", text = "Recovering a draft restores its visibility and space. If a draft cannot be written, Notes tries again while it is open." },
+            { short = "Less work while a note is open", text = "When you pause in a formatted note, draft checks reuse the text already prepared." },
         },
     },
     {

@@ -85,6 +85,18 @@ function Saving.differs(draft, text, visibility, space)
         or (visibility ~= nil and draft.space ~= nil and (draft.space or nil) ~= space))
 end
 
+-- The formatted page writes Markdown from every block. Reuse the last result
+-- between updates, including when only sharing changed or a write needs retrying.
+function Saving.draftText(editor)
+    if not editor.rich then return editor:text() end
+    local doc = editor.doc
+    if editor.draft_doc ~= doc or editor.draft_revision ~= doc.draft_revision then
+        editor.draft_markdown = editor:text()
+        editor.draft_doc, editor.draft_revision = doc, doc.draft_revision
+    end
+    return editor.draft_markdown
+end
+
 -- Keep the last successful snapshot. A failed write is tried again on the next tick.
 function Saving.keep(editor, text)
     local vis, space = editor.visibility, editor.space

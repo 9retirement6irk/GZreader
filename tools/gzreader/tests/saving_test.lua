@@ -30,6 +30,15 @@ check(Saving.readDraft("memos/abc", 1000 + 15 * 86400) == nil and io.open(Saving
 Saving.writeDraft("new", { text = "a new one" }, 5)
 Saving.dropDraft("new")
 check(Saving.readDraft("new", 6) == nil, "dropped: gone")
+local count = 0
+local page = { rich = true, doc = {}, text = function() count = count + 1; return tostring(count) end }
+check(Saving.draftText(page) == "1" and Saving.draftText(page) == "1", "idle formatted note serialized once")
+page.doc.draft_revision = 1
+check(Saving.draftText(page) == "2", "an edit refreshes the draft")
+page.doc = { draft_revision = 1 }
+check(Saving.draftText(page) == "3", "replacing the document refreshes the draft")
+page.rich = false
+check(Saving.draftText(page) == "4" and Saving.draftText(page) == "5", "plain inputs still read directly")
 local editor = { draft_key = "test", original = "Milk", original_vis = "PUBLIC", original_space = "A",
     visibility = "PRIVATE", space = "B" }
 Saving.keep(editor, "Milk")
