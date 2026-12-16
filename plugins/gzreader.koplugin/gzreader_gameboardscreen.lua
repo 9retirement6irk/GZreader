@@ -933,7 +933,7 @@ local function pageClass()
             c.name = self:text(Screen_.gameName(kind), card_face, cw - S(12))
             local badge = notices and notices.badges[kind]
             if badge then
-                c.badge = self:text(badge, Font:getFace("smallinfofontbold", 10), math.floor(cw * 0.66) - S(12), white)
+                c.badge = self:text(badge, Font:getFace("smallinfofontbold", 11), math.floor(cw * 0.66) - S(12), white)
                 c.invited = badge ~= _("Your turn")
             end
             local note = Screen_.cardNote(how, theme)
