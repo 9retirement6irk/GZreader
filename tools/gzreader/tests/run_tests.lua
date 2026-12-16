@@ -15410,6 +15410,69 @@ print("Notes (Memos v0.31)")
             pr.scroll, pr.display = kept_scroll, kept_display
             check(unset == true and on == true and full == true and keys == false,
                 "scrolling: always on a touch Kindle (no choice in Layout any more); Kindles with keys turn pages")
+            -- notes in columns (touch Kindles): each note as tall as it needs, under the one above it, as the Memos web page
+            do
+                local hs = { 300, 100, 100, 200, 100, 400, 100 }
+                local asked = 0
+                local function height(i) asked = asked + 1; return hs[i] end
+                local st = Notes.masonry({ pos = {}, col_h = { 0, 0 }, n = 0 }, #hs, height, 250)
+                local function at(i) local p = st.pos[i]; return p and (p[1] .. ":" .. p[2] .. "+" .. p[3]) or "-" end
+                check(st.n == 4 and asked == 4 and at(1) == "1:0+300" and at(2) == "2:0+100" and at(3) == "2:100+100" and at(4) == "2:200+200",
+                    "columns: each note goes in the column that's shortest so far (the left one when level); only the notes down to the window's foot are measured: "
+                        .. at(1) .. " " .. at(2) .. " " .. at(3) .. " " .. at(4))
+                Notes.masonry(st, #hs, height, 0, 7)
+                check(st.n == 7 and asked == 7 and at(5) == "1:300+100" and at(6) == "1:400+400" and at(7) == "2:400+100" and st.col_h[1] == 800 and st.col_h[2] == 500,
+                    "columns: carried on from where it stopped, to a note asked for: " .. at(5) .. " " .. at(6) .. " " .. at(7))
+                local sh = Notes.masonryShown(st, 250, 300)
+                check(table.concat(sh.cols[1], ",") == "1,5,6" and table.concat(sh.cols[2], ",") == "4,7" and sh.first == 1 and sh.count == 5 and sh.base == 0,
+                    "columns: the notes on screen for a scroll, down each column, with where the highest of their tops is")
+                local top = Notes.masonryShown(st, 0, 250)
+                check(table.concat(top.cols[1], ",") == "1" and table.concat(top.cols[2], ",") == "2,3,4" and top.base == 0 and top.count == 4, "…and at the top")
+                check(Notes.masonryEnd(st, 0, 230, 500, 30) == 200 and Notes.masonryEnd(st, 0, 60, 500, 30) == 100 and Notes.masonryEnd(st, 0, 10, 500, 30) == 0
+                    and Notes.masonryEnd(st, 0, 40, 500, 30) == 100 and Notes.masonryEnd(st, 400, -330, 500, 30) == 100
+                    and Notes.masonryEnd(st, 200, 9999, 500, 30) == 500 and Notes.masonryEnd(st, 300, -9999, 500, 30) == 0
+                    and Notes.masonryEnd(st, 0, 9999, nil, 30) == 400,
+                    "columns: a move ends on the top of a note (a whole note starts the page), the next one on for a short move; the end is the longest column's foot")
+                -- the board: a swipe moves as far as the finger went, the scroll bar goes to a note
+                local drawn2 = 0
+                local st2 = { pos = {}, col_h = { 0, 0 }, n = 0 }
+                local cb = setmetatable({ _gz_y = 0, updateItems = function() drawn2 = drawn2 + 1 end,
+                    _gz_scroll = { columns = true, st = st2, total = #hs, height = function(i) return hs[i] end, view_h = 300, least = 30, rows = 1, cols = 2, cell_h = 300,
+                        max_y = function() return st2.n == #hs and 500 or nil end } },
+                    { __index = function(_t, k) return rawget(Notes.Board, k) end })
+                cb:onSwipe(nil, { direction = "north", distance = 210 })
+                local c1 = cb._gz_y
+                cb:onSwipe(nil, { direction = "south", distance = 90 })
+                local c2 = cb._gz_y
+                cb:scrollToNote(6)
+                local c3 = cb._gz_y
+                cb:onSwipe(nil, { direction = "north", distance = 5000 })
+                local c4 = cb._gz_y
+                cb:scrollToNote(1)
+                check(c1 == 200 and c2 == 100 and c3 == 400 and c4 == 500 and cb._gz_y == 0 and drawn2 == 5,
+                    "columns on the board: a swipe moves as far as the finger went, onto a note's top; the scroll bar puts a note at the top; the end holds (" .. c1 .. ", " .. c2 .. ", " .. c3 .. ", " .. c4 .. ")")
+                local csrc = io.open(PLUGIN .. "/gzreader_notes.lua"):read("*a")
+                check(csrc:find("return Notes.drawColumns(m, select_number, cols, rows, view_h, was_at)", 1, true)
+                    and csrc:find("local function height(i) return Notes.paperHeight(m, m.item_table[i].memo, cell_w, full) + gap end", 1, true)
+                    and csrc:find("full_h = full, dimen = Geom:new{ w = cell_w, h = p[3] } }", 1, true)
+                    and csrc:find("callback = function(i) m:scrollToNote(i) end", 1, true)
+                    and csrc:find("local note_w, note_h = Notes.noteWidth(w), math.floor((self.full_h or h) * 0.86)", 1, true),
+                    "columns: a touch Kindle's board is drawn in columns, each note at its measured height (a full card's at most), the scroll bar by note")
+                -- a note's height is measured once and kept
+                local made = 0
+                local SI = Notes._StickyItem
+                local real_compact = SI.compactNote
+                SI.compactNote = function(_self, _m, _w, _h) made = made + 1; return { free = function() end }, 100, 123 end
+                local memo = { content = "columns height " .. os.time(), tags = {} }
+                local h1 = Notes.paperHeight({}, memo, 200, 300)
+                local h2 = Notes.paperHeight({}, memo, 200, 300)
+                local h3 = Notes.paperHeight({}, memo, 260, 300)
+                memo.content = memo.content .. " changed"
+                local h4 = Notes.paperHeight({}, memo, 200, 300)
+                SI.compactNote = real_compact
+                check(h1 == 123 and h2 == 123 and h3 == 123 and h4 == 123 and made == 3,
+                    "columns: a note is measured once for a width and kept; again when its words change (" .. made .. ")")
+            end
             local drawn = 0
             local b = setmetatable({ _gz_y = 0, _gz_scroll = { rows = 3, cols = 2, cell_h = 300, view_h = 900, max_y = 2100 },
                 updateItems = function() drawn = drawn + 1 end },

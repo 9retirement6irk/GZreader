@@ -134,6 +134,71 @@ function Notes.scrollEnd(y, dy, cell_h, max_y)
     return math.max(0, math.min(math.floor((max_y or 0) / cell_h), to)) * cell_h
 end
 
+---------------------------------------------------------------- notes in columns
+
+-- Touch Kindles: the notes fill the page in columns, each note as tall as it needs straight under
+-- the one above it, as the Memos web page lays them out (the owner, 2026-12-16: "I want the notes
+-- to fill the page and not just be on a fixed grid layout"). Each next note goes in the column
+-- that's shortest so far, so the columns stay about level and the notes run in order across them.
+
+--- Place the next notes (pure). `st`: { pos = {}, col_h = { 0, … one per column }, n = notes placed };
+--- `total`: how many notes there are; `height(i)`: note i's room (its paper and the gap under it);
+--- places notes until every note that starts above `until_y` is placed, and note `until_i` is.
+--- pos[i] = { col, y, h }. Returns st.
+function Notes.masonry(st, total, height, until_y, until_i)
+    local cols = #st.col_h
+    while st.n < total do
+        local col = 1
+        for c = 2, cols do
+            if st.col_h[c] < st.col_h[col] then col = c end
+        end
+        if st.col_h[col] >= (until_y or 0) and st.n >= (until_i or 0) then break end
+        st.n = st.n + 1
+        local h = math.max(1, height(st.n))
+        st.pos[st.n] = { col, st.col_h[col], h }
+        st.col_h[col] = st.col_h[col] + h
+    end
+    return st
+end
+
+--- The notes on screen for a scroll of `y` (pure): { [col] = { i, … } } in order down each column
+--- (a note counts when any of it is between y and y + view_h), first (the lowest i shown, or nil),
+--- count, and base: where the highest of the columns' first notes starts (at most y).
+function Notes.masonryShown(st, y, view_h)
+    local out = { cols = {}, count = 0, base = y }
+    for c = 1, #st.col_h do out.cols[c] = {} end
+    for i = 1, st.n do
+        local p = st.pos[i]
+        if p[2] + p[3] > y and p[2] < y + view_h then
+            local list = out.cols[p[1]]
+            list[#list + 1] = i
+            out.count = out.count + 1
+            if not out.first or i < out.first then out.first = i end
+            if #list == 1 and p[2] < out.base then out.base = p[2] end
+        end
+    end
+    return out
+end
+
+--- Where a move of `dy` from `y` ends (pure): on the top of a note (so the page starts with a whole
+--- note in one column at least), the next one on for any move of `least` or more that would
+--- otherwise stay, between 0 and `max_y` (nil: more notes to come, no end yet).
+function Notes.masonryEnd(st, y, dy, max_y, least)
+    local want = (y or 0) + dy
+    if max_y and want >= max_y then return math.max(0, max_y) end -- (past the last notes: the end)
+    local best, next_on
+    for i = 1, st.n do
+        local top = st.pos[i][2]
+        if not best or math.abs(top - want) < math.abs(best - want) then best = top end
+        if dy > 0 and top > y and (not next_on or top < next_on) then next_on = top end
+        if dy < 0 and top < y and (not next_on or top > next_on) then next_on = top end
+    end
+    best = best or 0
+    if best == y and math.abs(dy) >= (least or 0) and next_on then best = next_on end
+    if max_y and best > max_y then best = math.max(0, max_y) end
+    return math.max(0, best)
+end
+
 --- Scrolling: the dates of the board's rows for its scroll bar (pure): each row's first note's
 --- date as the notes are sorted ("created" or "updated"), false for a row of pinned notes when
 --- they're kept first (those aren't in date order).
@@ -1227,7 +1292,7 @@ function Notes.imageKey(item, m)
     return table.concat({ tostring(m.content), tostring(m.pinned), tostring(m.pending), Sticky.when(m.created),
         tags, tostring(m.place), #(m.attachments or {}), pic, tostring(item.shortcut), tostring(look.angle),
         tostring(look.shade), tostring(look.tape), require("gzreader_colour").enabled() and "c" or "g",
-        tostring(item.focused), item.dimen.w, item.dimen.h,
+        tostring(item.focused), item.dimen.w, item.dimen.h, tostring(item.full_h),
         part and (part.from .. "-" .. part.to .. "-" .. part.h) or "", size and size.sig or "", Notes.deckSig(m) }, "\0")
 end
 
@@ -1239,6 +1304,31 @@ function Notes.dropImages(all)
             Notes.images[key] = nil
         end
     end
+end
+
+Notes.heights = {} -- what a note's paper measures in the columns: key → its height (kept while GZreader runs)
+
+--- Everything a note's height in the columns depends on.
+function Notes.heightKey(m, w, full_h)
+    local att = Notes.pictureAttachments(m)[1]
+    local pic = att and (lfs.attributes(Memos.filePath(att), "mode") == "file" and "p" or "-") or ""
+    return table.concat({ tostring(m.content), table.concat(m.tags or {}, " "), tostring(m.place), tostring(m.pinned), tostring(m.pending),
+        #(m.attachments or {}), pic, w, full_h, Notes.deckSig(m) }, "\0")
+end
+
+--- How tall note `m`'s paper is in a column `w` wide where a full card is `full_h` (its place's
+--- height): laid out once as the board draws it (its words, its picture) and kept.
+function Notes.paperHeight(board, m, w, full_h)
+    local key = Notes.heightKey(m, w, full_h)
+    local h = Notes.heights[key]
+    if not h then
+        local probe = { menu = board, look = Sticky.look(1), full_h = full_h, dimen = { w = w, h = full_h } }
+        local ok, frame, _, note_h = pcall(StickyItem.compactNote, probe, m, w, full_h)
+        h = ok and tonumber(note_h) or math.floor(full_h * 0.86)
+        if ok and frame and frame.free then frame:free() end
+        Notes.heights[key] = h
+    end
+    return h
 end
 
 function StickyItem:draw()
@@ -1267,7 +1357,7 @@ function StickyItem:draw()
         Notes.images[key] = kept
     end
     self.img = kept.bb
-    local img_h = not self.part and kept.note_h and type(self.img.getHeight) == "function" and self.img:getHeight() or nil
+    local img_h = not self.part and not self.full_h and kept.note_h and type(self.img.getHeight) == "function" and self.img:getHeight() or nil
     if not img_h then
         self[1] = CenterContainer:new{ dimen = Geom:new{ w = w, h = h },
             ImageWidget:new{ image = self.img, image_disposable = false } }
@@ -1297,7 +1387,8 @@ end
 --- Compact: the whole note in a cell of the grid, cut off where it ends; a short one only as tall
 --- as its words.
 function StickyItem:compactNote(m, w, h)
-    local note_w, note_h = Notes.noteWidth(w), math.floor(h * 0.86)
+    -- (in the columns the place is the note's own height: a full card's is self.full_h)
+    local note_w, note_h = Notes.noteWidth(w), math.floor((self.full_h or h) * 0.86)
     local paper = Sticky.paper(self.look)
     local pad = S(PAD)
     local inner_w = note_w - 2 * pad - 2 * Size.border.thin
@@ -1329,7 +1420,12 @@ function StickyItem:compactNote(m, w, h)
         local room = note_h - 2 * pad - 2 * Size.border.thin - used
         local pic = Notes.drawingWidget(self.menu.plugin, drawing, inner_w - 2 * Size.border.thin,
             math.max(S(30), room - 2 * Size.border.thin), Notes.redrawBoard)
-        if pic then content[#content + 1] = pic end
+        if pic then
+            content[#content + 1] = pic
+            -- (in the columns: no taller than its drawing)
+            local spare = room - pic:getSize().h
+            if self.full_h and spare > 0 then note_h = note_h - spare end
+        end
     elseif Notes.deckOf(m) then
         -- a flashcard deck: a little stack of index cards with the deck's name on it, how many
         -- and your last quiz (not the Markdown of its folded sections); its questions under
@@ -1795,6 +1891,70 @@ end
 
 Notes._boardItems = boardItems -- (tests)
 
+--- Touch Kindles: the board's notes in columns (see "notes in columns" above), scrolled `m._gz_y`
+--- pixels: only the notes on screen are made; their heights are measured as far down as is shown.
+function Notes.drawColumns(m, select_number, cols, rows, view_h, was_at)
+    local DateBar = require("gzreader_datebar")
+    local bar_w = S(DateBar.WIDTH)
+    local full_w = m.item_dimen.w - bar_w
+    local cell_w = math.floor(full_w / cols)
+    local full = math.max(1, math.floor(view_h / math.max(1, rows))) -- (a full card's place: as tall as a row was)
+    local gap = full - math.floor(full * 0.86)                      -- (the room round a note's paper: its tape, tilt and shadow)
+    local n = #m.item_table
+    local st = { pos = {}, col_h = {}, n = 0 }
+    for c = 1, cols do st.col_h[c] = 0 end
+    local function height(i) return Notes.paperHeight(m, m.item_table[i].memo, cell_w, full) + gap end
+    if m._gz_goto then
+        Notes.masonry(st, n, height, 0, math.min(n, m._gz_goto))
+        m._gz_y = st.pos[math.min(n, m._gz_goto)] and st.pos[math.min(n, m._gz_goto)][2] or 0
+    end
+    local y = math.max(0, m._gz_y or 0)
+    Notes.masonry(st, n, height, y + view_h)
+    -- (the end: the longest column's foot at the bottom of the window; known once every note is placed)
+    local function maxY()
+        if st.n < n then return nil end
+        local tall = 0
+        for c = 1, cols do tall = math.max(tall, st.col_h[c]) end
+        return math.max(0, tall - view_h)
+    end
+    if maxY() and y > maxY() then y = maxY() end
+    m._gz_y = y
+    local shown = Notes.masonryShown(st, y, view_h)
+    m.page, m.page_num = 1, 1
+    m._gz_scroll = { columns = true, st = st, total = n, height = height, max_y = maxY, rows = rows, cols = cols, cell_h = full, view_h = view_h,
+        shift = y - shown.base, at = was_at, bar_w = bar_w, least = S(30) } -- (least: the shortest move that counts)
+    local inner = HorizontalGroup:new{ align = "top" }
+    local port = Notes.Viewport:new{ dimen = Geom:new{ w = full_w, h = view_h }, shift = y - shown.base, scroll = m._gz_scroll, inner }
+    local so = Notes.sort(m.plugin)
+    local bar = DateBar:new{ w = bar_w, h = view_h, top = shown.first or 1, shown = math.max(1, shown.count), n = math.max(1, n), show_parent = m.show_parent,
+        marks = DateBar.marks(Notes.rowStamps(m.item_table, 1, so.by, so.pinned), tonumber(os.date("%Y"))),
+        callback = function(i) m:scrollToNote(i) end }
+    table.insert(m.item_group, HorizontalGroup:new{ align = "top", port, bar })
+    m._gz_scroll.port, m._gz_scroll.bar = port, bar
+    local last = shown.first or 1
+    for c = 1, cols do
+        local column = VerticalGroup:new{ align = "left", HorizontalSpan:new{ width = cell_w } }
+        local layout_col = {}
+        local at = shown.base
+        for _k, i in ipairs(shown.cols[c]) do
+            local e, p = m.item_table[i], st.pos[i]
+            e.idx = i
+            if p[2] > at then column[#column + 1] = VerticalSpan:new{ width = p[2] - at } end
+            local item = StickyItem:new{ entry = e, menu = m, look = Sticky.look(i), show_parent = m.show_parent,
+                full_h = full, dimen = Geom:new{ w = cell_w, h = p[3] } }
+            column[#column + 1] = item
+            layout_col[#layout_col + 1] = item
+            at = p[2] + p[3]
+            if i > last then last = i end
+        end
+        inner[#inner + 1] = column
+        if #layout_col > 0 then table.insert(m.layout, layout_col) end
+    end
+    m._gz_first = shown.first or 1
+    m._gz_ahead = { kind = "columns", st = st, height = height, y = y, view_h = view_h, first = shown.first or 1, last = last, cell_w = cell_w, full = full }
+    return select_number
+end
+
 --- Draw the board's page as sticky notes (replaces Menu:updateItems).
 -- Compact: a grid of `cols` columns, every note the same size.
 local function drawCompact(m, select_number, cols, max_items)
@@ -1816,6 +1976,9 @@ local function drawCompact(m, select_number, cols, max_items)
         -- arrows: their room is the notes' too.
         Notes.footerShown(m, false)
         local view_h = m.inner_dimen.h - ((m.title_bar and not m.no_title) and m.title_bar:getHeight() or 0)
+        if #m.item_table > 0 and m.item_table[1].memo then
+            return Notes.drawColumns(m, select_number, cols, rows, view_h, was_at)
+        end
         local total = math.ceil(#m.item_table / cols)
         local probe = Notes.scrollLayout(0, view_h, rows, total)
         if m._gz_goto then m._gz_y = math.floor((m._gz_goto - 1) / cols) * probe.cell_h end
@@ -1987,6 +2150,19 @@ function Notes.aheadSpecs(m)
             out[#out + 1] = spec
         end
     end
+    if a.kind == "columns" then
+        -- the columns: the notes under what's drawn, then those above (the nearest first), each at its own height
+        local st = a.st
+        Notes.masonry(st, #m.item_table, a.height, a.y + 2 * a.view_h)
+        for idx = a.last + 1, st.n do
+            if st.pos[idx][2] < a.y + 2 * a.view_h then add(m.item_table[idx], { look = Sticky.look(idx), w = a.cell_w, h = st.pos[idx][3], full = a.full }) end
+        end
+        for idx = a.first - 1, 1, -1 do
+            if st.pos[idx][2] + st.pos[idx][3] <= a.y - a.view_h then break end
+            add(m.item_table[idx], { look = Sticky.look(idx), w = a.cell_w, h = st.pos[idx][3], full = a.full })
+        end
+        return out
+    end
     if a.kind == "scroll" then
         -- one long page: the rows under what's drawn, then the rows above (the nearest first)
         if Touch.keys() then return out end -- (a letter by where a note is on screen: not known ahead)
@@ -2032,7 +2208,7 @@ end
 --- had to be painted (false: it was there already).
 function Notes.aheadDraw(m, spec)
     local as_item = { shortcut = spec.shortcut, look = spec.look, focused = spec.focused == true, part = spec.part, size = spec.size,
-        dimen = { w = spec.w, h = spec.h } }
+        full_h = spec.full, dimen = { w = spec.w, h = spec.h } }
     local kept = Notes.images[Notes.imageKey(as_item, spec.entry.memo)]
     if kept then
         kept.gen = Notes.image_gen -- (still wanted after the next draw's clear-out)
@@ -2040,7 +2216,7 @@ function Notes.aheadDraw(m, spec)
     end
     -- (made as the board makes it: its init paints the note and keeps the image)
     StickyItem:new{ entry = spec.entry, menu = m, look = spec.look, show_parent = m.show_parent, shortcut = spec.shortcut,
-        focused = spec.focused == true, part = spec.part, size = spec.size, dimen = Geom:new{ w = spec.w, h = spec.h } }
+        focused = spec.focused == true, part = spec.part, size = spec.size, full_h = spec.full, dimen = Geom:new{ w = spec.w, h = spec.h } }
     return true
 end
 
@@ -2128,7 +2304,15 @@ end
 function Notes.Board:scrollBy(dy)
     local sc = self._gz_scroll
     if not sc then return false end
-    local to = Notes.scrollEnd(self._gz_y or 0, dy, sc.cell_h, sc.max_y)
+    local to
+    if sc.columns then
+        -- (the columns: onto the top of a note; the notes as far as it goes are placed first)
+        local y = self._gz_y or 0
+        Notes.masonry(sc.st, sc.total, sc.height, y + dy + 2 * sc.view_h)
+        to = Notes.masonryEnd(sc.st, y, dy, sc.max_y(), sc.least or 0)
+    else
+        to = Notes.scrollEnd(self._gz_y or 0, dy, sc.cell_h, sc.max_y)
+    end
     if to == (self._gz_y or 0) then return false end
     self._gz_y = to
     self._gz_region = self:notesRegion() -- (refreshed: the notes' window only)
@@ -2171,6 +2355,15 @@ function Notes.Board:onSwipe(arg, ges)
     if sc and ges then
         local d = ges.direction
         self._gz_pan = nil -- (a drag that ended as a swipe is the swipe's)
+        if sc.columns then
+            -- (the columns: as far as the finger went; sideways, most of a screenful)
+            if d == "north" or d == "south" then
+                self:scrollBy((d == "north" and 1 or -1) * math.max(sc.least or 0, tonumber(ges.distance) or 0))
+            elseif d == "west" or d == "east" then
+                self:scrollBy((d == "west" and 1 or -1) * math.floor(sc.view_h * 0.85))
+            end
+            return true
+        end
         if d == "north" or d == "south" then
             local rows = math.max(1, math.floor((tonumber(ges.distance) or 0) / sc.cell_h + 0.5))
             self:scrollBy((d == "north" and 1 or -1) * rows * sc.cell_h)
@@ -2187,6 +2380,24 @@ end
 --- Scrolling: to `y` pixels down the notes (a row's top). True when it moved.
 function Notes.Board:scrollTo(y)
     return self:scrollBy(y - (self._gz_y or 0))
+end
+
+--- The columns: note `i` at the top of the page (the scroll bar's dates). True when it moved.
+function Notes.Board:scrollToNote(i)
+    local sc = self._gz_scroll
+    if not (sc and sc.columns) then return false end
+    i = math.max(1, math.min(sc.total, tonumber(i) or 1))
+    Notes.masonry(sc.st, sc.total, sc.height, 0, i)
+    local p = sc.st.pos[i]
+    if not p then return false end
+    Notes.masonry(sc.st, sc.total, sc.height, p[2] + 2 * sc.view_h)
+    local max_y = sc.max_y()
+    local to = max_y and math.min(p[2], max_y) or p[2]
+    if to == (self._gz_y or 0) then return false end
+    self._gz_y = to
+    self._gz_region = self:notesRegion()
+    self:updateItems()
+    return true
 end
 
 --- Scrolling: a drag moves the notes once, where the finger lifts, by as many
@@ -2223,7 +2434,7 @@ end
 function Notes.Board:onGotoPage(page)
     local sc = self._gz_scroll
     if sc then
-        self:scrollBy((page > (self.page or 1) and 1 or -1) * sc.rows * sc.cell_h)
+        self:scrollBy((page > (self.page or 1) and 1 or -1) * (sc.columns and math.floor(sc.view_h * 0.85) or sc.rows * sc.cell_h))
         return true
     end
     return Menu.onGotoPage(self, page)
