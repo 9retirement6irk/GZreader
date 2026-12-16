@@ -51,8 +51,62 @@ function Screen_.rules()
         T(_("INSTEAD, you may swap some of your tiles for new ones (while the bag has %1 or more), or pass. Either scores nothing."), W.RACK),
         _("THE END. When the bag is empty and someone lays their last tile, the game is over: the points on everyone else's racks are taken off their scores and added to theirs. When every player has scored nothing twice running, the game is over too, and each loses what they hold. The highest score wins."),
         _("Words are checked against a list of about 170,000 English words (ENABLE). The computer plays only everyday words."),
+        _("ON A KINDLE WITH A KEYBOARD, type: a letter lays that tile from your rack on the square you're on and moves to the next, across or down as you last moved with the 5-way (spell the whole word, typing over the tiles already there, or type only your own letters: they go past them). With none of that letter, a blank tile stands for it. Del takes the last one back. While swapping, a letter ticks that tile."),
         _("WHAT DOES IT MEAN? Tap a tile of a word on the board (with a 5-way: press on it) to look the word up in the dictionary. Where two words cross, choose which."),
     }, "\n\n")
+end
+
+---------------------------------------------------------------- typing tiles (a Kindle with a keyboard)
+
+--- The rack tile a typed `letter` lays (pure): the first of `tray` not in `used` ({ [k] = true })
+--- that is that letter, else a blank tile ("?") to stand for it. Returns its place in the tray and
+--- whether it's a blank; nil when the rack has neither.
+function Screen_.typeTile(tray, used, letter)
+    local blank
+    for k, l in ipairs(tray or {}) do
+        if not (used and used[k]) then
+            if l == letter then return k, false end
+            if l == "?" and not blank then blank = k end
+        end
+    end
+    if blank then return blank, true end
+end
+
+--- The square after `i` across ("a") or down ("d") (pure); nil at the edge.
+function Screen_.typeNext(i, dir)
+    local r, c = WT().rc(i)
+    if dir == "d" then r = r + 1 else c = c + 1 end
+    if r > 15 or c > 15 then return nil end
+    return WT().at(r, c)
+end
+
+--- Where a typed `letter` goes, from square `i` (pure). An empty square: there ("lay"). A square
+--- holding that letter: typed over, nothing laid ("over": a word spelled through the board's
+--- tiles). A square holding another: past the board's tiles to the first empty square ("lay":
+--- only your own letters typed), unless that letter comes up among them first ("over").
+--- Returns the square and which; nil when the line ends first.
+function Screen_.typeSpot(board, i, dir, letter)
+    local j = i
+    while j do
+        local here = board:sub(j, j)
+        if here == "." then return j, "lay" end
+        if here:upper() == letter then return j, "over" end
+        j = Screen_.typeNext(j, dir)
+    end
+end
+
+--- Where Del takes a tile back from when square `i` holds none of this turn's (pure): the nearest
+--- one laid this turn back along the line (to the left, or above), over the board's own tiles
+--- and no further than the first empty square. nil: none.
+function Screen_.typeBack(board, placed, i, dir)
+    local r, c = WT().rc(i)
+    for _n = 1, 15 do
+        if dir == "d" then r = r - 1 else c = c - 1 end
+        if r < 1 or c < 1 then return nil end
+        local j = WT().at(r, c)
+        if placed and placed[j] then return j end
+        if board:sub(j, j) == "." then return nil end
+    end
 end
 
 --- Why a turn can't be played, said.
@@ -258,6 +312,15 @@ local function pageClass()
                 WtRight = { { "Right" }, event = "WtMove", args = "e" },
                 WtPress = { { "Press" } },
             }
+            -- (a keyboard: a letter lays that tile from your rack on the square you're on: Page:onWtKey)
+            self.keyboard = Device:hasKeyboard() and true or false
+            if self.keyboard then
+                for b = 65, 90 do
+                    local letter = string.char(b)
+                    self.key_events["WtKey" .. letter] = { { letter }, event = "WtKey", args = letter }
+                end
+                self.key_events.WtDel = { { "Del" }, { "Backspace" } }
+            end
         end
         if self.touch then
             self.ges_events = { WtTap = { GestureRange:new{ ges = "tap", range = function() return self.dimen end } } }
@@ -274,7 +337,8 @@ local function pageClass()
             if g.over then self.lines = { Screen_.overText(g) }
             elseif not WT().begun(g) then
                 self.lines = { g.turn == WT().COMPUTER and _("The computer begins.") or (self.touch and _("Tap a tile on your rack, then a square on the board. The first word goes over the star.")
-                    or _("Pick a tile from your rack with Press, then lay it on a square. The first word goes over the star.")) }
+                    or (Device:hasKeyboard() and _("Type your word: each letter lays that tile from your rack on the square you're on. The first word goes over the star.")
+                        or _("Pick a tile from your rack with Press, then lay it on a square. The first word goes over the star."))) }
             elseif g.last and g.last.player == WT().COMPUTER then
                 self.lines = { Screen_.turnText(g.last) }
             end
@@ -513,7 +577,9 @@ local function pageClass()
             l:paintTo(bb, x + b.x + math.floor((b.w - l:getSize().w) / 2), y + b.y + math.floor((b.h - l:getSize().h) / 2))
         end
         if self.keys then
-            local hint = self:text(_("5-way: move · Press: pick a tile, lay it, or press a button · Back: close"), Font:getFace("smallinfofont", 12), nil, W - L.margin * 2)
+            local hint = self:text(self.keyboard and (self.type_dir == "d" and _("Letters: lay tiles, going down · Del: take back · 5-way: move · Press: pick, lay, a button")
+                    or _("Letters: lay tiles, going across · Del: take back · 5-way: move · Press: pick, lay, a button"))
+                or _("5-way: move · Press: pick a tile, lay it, or press a button · Back: close"), Font:getFace("smallinfofont", 12), nil, W - L.margin * 2)
             hint:paintTo(bb, x + L.margin, y + L.hint_y)
         end
     end
@@ -850,9 +916,81 @@ local function pageClass()
         return self:run(what)
     end
 
+    --- A letter typed: that tile from your rack (a blank when you have none of it) laid on the square
+    --- you're on, and on to the next square, across or down as you last moved. A square that holds
+    --- that letter already is typed over (a word spelled through the tiles on the board).
+    function Page:onWtKey(letter)
+        local v = self:view()
+        if not v or v.over then return true end
+        if self.swapping then
+            -- (choosing tiles to swap: the letter ticks that tile, or unticks it when each of them is ticked)
+            local pick, last
+            for k, l in ipairs(self.tray) do
+                if l == letter then
+                    last = k
+                    if not self.swapping[k] and not pick then pick = k end
+                end
+            end
+            if pick then self.swapping[pick] = true elseif last then self.swapping[last] = nil end
+            return self:redraw()
+        end
+        local f = self.focus
+        f.zone = "board"
+        local dir = self.type_dir or "a"
+        local i, what = Screen_.typeSpot(v.board, WT().at(f.r, f.c), dir, letter)
+        if not i then
+            self.note = _("No empty square left on this line.")
+            return self:redraw()
+        end
+        local function onward()
+            local nxt = Screen_.typeNext(i, dir)
+            f.r, f.c = WT().rc(nxt or i)
+        end
+        if what == "over" then
+            self.note = ""
+            onward()
+            return self:redraw()
+        end
+        -- (a tile of this turn's on the square: the typed one takes its place, when you hold it)
+        local used, was = self:usedTray(), self.placed[i]
+        if was then used[was] = nil end
+        local k, blank = Screen_.typeTile(self.tray, used, letter)
+        if not k then
+            self.note = T(_("You have no %1 on your rack."), letter)
+            return self:redraw()
+        end
+        if was then self.blankAs[was] = nil end
+        self.sel = nil
+        self.placed[i] = k
+        if blank then self.blankAs[k] = letter end
+        self.note = blank and T(_("Your blank tile stands for %1."), letter) or ""
+        onward()
+        return self:redraw()
+    end
+
+    --- Del: the tile on the square you're on back to your rack; none there: the last one typed before it.
+    function Page:onWtDel()
+        local v = self:view()
+        if not v or self.swapping then return true end
+        local f = self.focus
+        if f.zone ~= "board" then return true end
+        local i = WT().at(f.r, f.c)
+        if not self.placed[i] then
+            i = Screen_.typeBack(v.board, self.placed, i, self.type_dir or "a")
+            if not i then return true end
+            f.r, f.c = WT().rc(i)
+        end
+        local k = self.placed[i]
+        self.placed[i], self.blankAs[k] = nil, nil
+        self.note = ""
+        return self:redraw()
+    end
+
     function Page:onWtMove(side)
         local f = self.focus
         local nb = #self:buttonIds()
+        -- (typing follows the way you last moved over the board: down a column, or along a row)
+        if f.zone == "board" then self.type_dir = (side == "n" or side == "s") and "d" or "a" end
         if f.zone == "board" then
             if side == "n" then f.r = math.max(1, f.r - 1)
             elseif side == "w" then f.c = math.max(1, f.c - 1)
