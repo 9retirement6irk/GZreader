@@ -31440,6 +31440,49 @@ print("Voice notes (gzreader_voicenote.lua, gzreader_recorder.lua): recorded wit
     check(lfs.attributes(dir .. "/two.wav", "mode") == nil and lfs.attributes(dir .. "/two.wav.raw", "mode") == nil and ended(rec.pid),
         "voice: a recording cancelled: nothing kept, the program stopped")
 
+    -- a quiet recording is made louder when it's kept
+    check(Recorder.gain(2000) == 13 and Recorder.gain(500) == Recorder.LOUD_MAX and Recorder.gain(20000) == 1 and Recorder.gain(50) == 1 and Recorder.gain(0) == 1
+        and Recorder.gain(nil) == 1, "voice: how much louder: a quiet recording up to a good level, at most " .. Recorder.LOUD_MAX
+        .. " times; a loud one, and silence, left as they are")
+    local loud = Recorder.louder(pcm16({ 0, 100, -100, 3000, -3000 }) .. "\7", 13)
+    check(Recorder.peak(loud) == 32767 and loud:byte(3) + loud:byte(4) * 256 == 1300 and #loud == 11 and loud:sub(11) == "\7"
+        and Recorder.louder("abcd", 1) == "abcd", "voice: sound made louder, never past full scale (a stray byte kept)")
+    fh = io.open(raw, "wb"); fh:write(string.rep(pcm16({ 0, 1000, -2000, 12 }), 8000)); fh:close()
+    check(Recorder.filePeak(raw) == 2000, "voice: a recording's loudest sample, every sample looked at")
+    local q_secs, q_peak, q_gain = Recorder.finish(raw, dir .. "/q.wav")
+    local qf = io.open(dir .. "/q.wav", "rb"); local qhead, qdata = qf:read(44), qf:read("*a"); qf:close()
+    check(q_secs == 2 and q_peak == 2000 and q_gain == 13 and #qhead == 44 and Recorder.peak(qdata:sub(1, 4000)) == 26000 and #qdata == 64000,
+        "voice: a quiet recording (loudest 2000) is kept 13 times louder (loudest 26000): the same length")
+    os.remove(dir .. "/q.wav")
+    -- the bubble's own parts (gzreader_voicebubble.lua): where it is, what's its own, what it hands down
+    local vbsrc = io.open(PLUGIN .. "/gzreader_voicebubble.lua"):read("*a")
+    local VB = load("local Bubble = { KEPT = { tap = true, hold = true, double_tap = true, hold_release = true } }\n"
+        .. vbsrc:match("\n(function Bubble%.place.-\nend)\n") .. "\n" .. vbsrc:match("\n(function Bubble%.inside.-\nend)\n") .. "\n"
+        .. vbsrc:match("\n(function Bubble%.owns.-\nend)\n") .. "\n" .. vbsrc:match("\n(function Bubble%.handDown.-\nend)\n") .. "\nreturn Bubble")()
+    local spot = VB.place(1000, 230, 34, 58, 12)
+    check(spot.x == 758 and spot.y == 58 and spot.w == 230 and VB.place(200, 230, 34, 58).w == 184 and VB.inside(spot, 800, 60) and not VB.inside(spot, 800, 100)
+        and VB.owns({ ges = "tap", pos = { x = 800, y = 60 } }, spot) and not VB.owns({ ges = "tap", pos = { x = 100, y = 60 } }, spot)
+        and not VB.owns({ ges = "swipe", pos = { x = 800, y = 60 } }, spot),
+        "voice bubble: a pill at the right under the top bar; only taps on it are its own")
+    local seen = {}
+    local function win(name, takes, o) local w = o or {}; w.name = name; w.handleEvent = function() seen[#seen + 1] = name; return takes end; return { widget = w } end
+    local me = { name = "bubble" }
+    local stack = { win("editor", true, { is_always_active = true }), win("page under", true), win("keyboard", false), win("a message", true, { toast = true }), { widget = me }, win("over it", true) }
+    local took = VB.handDown(stack, me, {})
+    check(took and table.concat(seen, " > ") == "a message > keyboard > editor",
+        "voice bubble: what isn't its own goes down as the screen would send it: a passing message sees it, the keyboard first, then the editor that always listens (" .. table.concat(seen, " > ") .. ")")
+    seen = {}
+    check(VB.handDown({ win("a page", true), { widget = me } }, me, {}) and seen[1] == "a page" and not VB.handDown({ { widget = me } }, me, {}),
+        "…a page under it gets its touches; nothing under it: nothing")
+    check(vbsrc:find("invisible = true", 1, true) ~= nil and vbsrc:find("Sketch.extra_hole = self.dimen", 1, true) ~= nil
+        and io.open(PLUGIN .. "/gzreader_drawscreen.lua"):read("*a"):find("if VB and VB.shown and VB.inside(VB.shown.dimen, x, y) then return VB.shown:tapped() end", 1, true) ~= nil,
+        "voice bubble: the drawing screen goes on reading the pen under it, leaves its place alone and passes it its taps")
+    local SkV = require("gzreader_sketch")
+    local skv = setmetatable({ canvas = { x = 0, y = 0, w = 500, h = 500 }, holes = {} }, { __index = SkV })
+    SkV.extra_hole = { x = 100, y = 50, w = 200, h = 30 }
+    local in_hole, beside = skv:inCanvas(150, 60), skv:inCanvas(150, 200)
+    SkV.extra_hole = nil
+    check(in_hole == false and beside == true and skv:inCanvas(150, 60) == true, "…no ink starts under the bubble while it's there")
     -- the window: a clock, a level, Stop and Cancel
     check(Voice.clock(7) == "0:07" and Voice.clock(760.4) == "12:40" and Voice.clock(nil) == "0:00", "voice: the clock: 0:07, 12:40")
     local full, nothing = Voice.bar(32767), Voice.bar(0)
@@ -31455,17 +31498,39 @@ print("Voice notes (gzreader_voicenote.lua, gzreader_recorder.lua): recorded wit
     IM.new = function(_s, o) said[#said + 1] = o.text; return o end
     local dir_was = Voice.dir
     Voice.dir = function() return dir end
-    local function button(dl, text) for _i, bt in ipairs(dl.buttons[1]) do if bt.text == text then return bt.callback end end end
+    local function button(dl, text) for _i, row in ipairs(dl.buttons) do for _j, bt in ipairs(row) do if bt.text == text then return bt.callback end end end end
+    -- (the bubble: a stand-in that keeps what it says; shown and closed through the screen's stand-in)
+    local bubbles, closed_n = {}, 0
+    local make_was, close_was, show_was = Voice.makeBubble, UIm.close, UIm.show
+    Voice.makeBubble = function(o) o.set = function(bubble_, t) bubble_.text = t end; bubbles[#bubbles + 1] = o; return o end
+    UIm.show = function() end
+    UIm.close = function(_s, w) if w and w.on_tap then closed_n = closed_n + 1 end end
+    -- (the options a tap on the bubble gives, then one of them pressed)
+    local function tapThen(text)
+        Voice.bubble.on_tap()
+        return button(dialogs[#dialogs], text)()
+    end
     local got, cancelled
     timers = {}
     Voice.record(plugin, { on_done = function(recfile) got = recfile end, on_cancel = function() cancelled = true end })
-    local dlg = dialogs[#dialogs]
-    check(dlg and dlg.dismissable == false and dlg.title:find("Recording  0:00", 1, true) ~= nil and button(dlg, "Stop and keep") and button(dlg, "Cancel") and Voice.recording ~= nil,
-        "voice: Record opens a window that can't be tapped away: Recording, its clock and level, Stop and keep, Cancel")
+    local bub = Voice.bubble
+    check(bub and #bubbles == 1 and #dialogs == 0 and bub.text:find("0:00", 1, true) ~= nil and bub.text:find("\226\151\143", 1, true) == 1 and Voice.recording ~= nil,
+        "voice: Record starts with a bubble, not a window: its mark, clock and level; the note under it stays in use")
     socket.sleep(1.2)
     timers[1].fn() -- (a second on)
-    check(dlg.title:find("Recording  0:01", 1, true) ~= nil and blocks(dlg.title) > 6, "…a second on: the clock moved, the level shows the sound")
-    button(dlg, "Stop and keep")()
+    check(bub.text:find("0:01", 1, true) ~= nil and blocks(bub.text) > 3 and Voice.bubble == bub, "…a second on: the clock moved, the level shows the sound, the same bubble")
+    Voice.bubble.on_tap()
+    local dlg = dialogs[#dialogs]
+    check(dlg.title:find("Recording  0:01", 1, true) ~= nil and button(dlg, "Stop and keep") and button(dlg, "Cancel the recording") and button(dlg, "Keep recording"),
+        "…a tap on the bubble: Stop and keep, Cancel the recording, Keep recording")
+    button(dlg, "Keep recording")()
+    check(Voice.recording ~= nil and Voice.bubble == bub, "…Keep recording: it goes on")
+    -- (the microphone pressed again meanwhile: the same choices, no second recording)
+    local again_cancelled
+    Voice.record(plugin, { on_cancel = function() again_cancelled = true end })
+    check(again_cancelled and #dialogs == 2 and #bubbles == 1 and button(dialogs[2], "Stop and keep"), "…the microphone pressed while recording: the bubble's choices, no second recording")
+    tapThen("Stop and keep")
+    check(Voice.bubble == nil and closed_n == 1, "…Stop and keep puts the bubble away")
     check(got and got.type == "audio/wav" and got.voice == true and got.filename:match("^voice%-note%-%d+%-%d+%.wav$") and got.seconds > 1 and got.path == dir .. "/" .. got.filename
         and lfs.attributes(got.path, "size") > 30000 and Voice.recording == nil and not cancelled and #timers == 0,
         "voice: Stop and keep: the recording handed over as a file to go with the note (audio/wav, its seconds)")
@@ -31473,7 +31538,7 @@ print("Voice notes (gzreader_voicenote.lua, gzreader_recorder.lua): recorded wit
     got, cancelled, timers = nil, nil, {}
     Voice.record(plugin, { on_done = function(recfile) got = recfile end, on_cancel = function() cancelled = true end })
     socket.sleep(0.3)
-    button(dialogs[#dialogs], "Cancel")()
+    tapThen("Cancel the recording")
     local left = 0
     for name in lfs.dir(dir) do if name:match("^voice%-note") and name ~= first.filename then left = left + 1 end end
     check(cancelled and got == nil and left == 0, "voice: Cancel: nothing kept")
@@ -31502,7 +31567,7 @@ print("Voice notes (gzreader_voicenote.lua, gzreader_recorder.lua): recorded wit
     socket.sleep(1.1)
     Voice.record(plugin, { on_done = function(recfile) got = recfile end, on_cancel = function() cancelled = true end })
     socket.sleep(0.5)
-    button(dialogs[#dialogs], "Stop and keep")()
+    tapThen("Stop and keep")
     left = 0
     for name in lfs.dir(dir) do if name:match("^voice%-note") and name ~= first.filename then left = left + 1 end end
     check(cancelled and got == nil and left == 0 and said[#said]:find("Nothing at all came from the microphone that way", 1, true) ~= nil
@@ -31564,11 +31629,49 @@ print("Voice notes (gzreader_voicenote.lua, gzreader_recorder.lua): recorded wit
     os.execute("curl -s -X POST 'http://127.0.0.1:" .. VP .. "/__transcript?text=Remember%20the%20library%20books.' >/dev/null")
     local t_text, t_err
     said = {}
+    -- (the answer held back, to see the bubble meanwhile)
+    local answer
+    AsyncV.run = function(api, fn, done, _name, o) async_opts = o; answer = function() done(fn(api)) end end
+    local n_before = #dialogs
     Voice.transcribe(plugin, first, function(tt, te) t_text, t_err = tt, te end)
+    check(Voice.bubble and Voice.bubble.text:find("Transcribing", 1, true) == 1 and #dialogs == n_before and #Voice.transcribing == 1 and t_text == nil,
+        "voice: transcribing shows in the bubble, no window: the note stays in use (" .. tostring(Voice.bubble and Voice.bubble.text) .. ")")
+    Voice.bubble.on_tap()
     dlg = dialogs[#dialogs]
-    check(t_text == "Remember the library books." and t_err == nil and dlg.title:find("Transcribing the recording", 1, true) ~= nil and dlg.dismissable == false
-        and dlg.buttons[1][1].text == "Skip (keep the recording only)" and async_opts.aside == true and #said == 0,
-        "voice: Transcribing… (with Skip) while Memos listens, beside the notes' own sync; the text handed over")
+    check(button(dlg, "Skip (keep the recording only)") and button(dlg, "Keep waiting"), "…a tap on it: Skip, or Keep waiting")
+    button(dlg, "Keep waiting")()
+    answer()
+    check(t_text == "Remember the library books." and t_err == nil and async_opts.aside == true and #said == 0 and Voice.bubble == nil and #Voice.transcribing == 0,
+        "…the text handed over when Memos answers, beside the notes' own sync; the bubble gone")
+    t_text, t_err = nil, nil
+    Voice.transcribe(plugin, first, function(tt, te) t_text, t_err = tt, te end)
+    tapThen("Skip (keep the recording only)")
+    local skipped_err = t_err
+    answer()
+    check(skipped_err == "skipped" and t_text == nil and Voice.bubble == nil, "…Skip: the recording only; Memos' answer, when it comes, isn't used")
+    -- a recording while one is being transcribed: the bubble is the recording's, then the transcribing's again
+    AsyncV.run = function(_api, _fn, _done) end
+    Voice.transcribe(plugin, first, function() end)
+    Recorder.keep(good)
+    timers = {}
+    Voice.record(plugin, { owner = "note A", on_done = function(recfile) got = recfile end })
+    local while_rec = Voice.bubble.text
+    Voice.noteLeaving("note B", true)
+    local still = Voice.recording ~= nil
+    socket.sleep(0.4)
+    got = nil
+    Voice.noteLeaving("note A", true)
+    check(while_rec:find("\226\151\143", 1, true) == 1 and still and got ~= nil and Voice.recording == nil and Voice.bubble and Voice.bubble.text:find("Transcribing", 1, true) == 1,
+        "voice: its note saved while recording: stopped and kept (another note's is left alone); the bubble goes back to Transcribing")
+    if got then os.remove(got.path) end
+    timers = {}
+    Voice.record(plugin, { owner = "note A", on_done = function(recfile) got = recfile end, on_cancel = function() cancelled = true end })
+    got, cancelled = nil, nil
+    Voice.noteLeaving("note A", false)
+    check(got == nil and cancelled and Voice.recording == nil, "…its note closed without saving: the recording dropped")
+    Voice.transcribing = {}
+    Voice.showBubble()
+    AsyncV.run = function(api, fn, done) done(fn(api)) end
     os.execute("curl -s -X POST 'http://127.0.0.1:" .. VP .. "/__transcript?text=' >/dev/null")
     Voice.transcribe(plugin, first, function(tt, te) t_text, t_err = tt, te end)
     check(t_text == nil and t_err == "no_speech" and said[#said]:find("No speech was heard", 1, true) ~= nil and said[#said]:find("attached to the note", 1, true) ~= nil,
@@ -31648,6 +31751,7 @@ print("Voice notes (gzreader_voicenote.lua, gzreader_recorder.lua): recorded wit
         "the log says a recording was made and transcribed (how long, how many characters): never what was said, never the sign-in")
 
     BD.new, IM.new = bd_new, im_new
+    Voice.makeBubble, UIm.close, UIm.show = make_was, close_was, show_was
     UIm.scheduleIn, UIm.unschedule = sched_was, unsched_was
     Voice.dir = dir_was
     Recorder.key = key_was

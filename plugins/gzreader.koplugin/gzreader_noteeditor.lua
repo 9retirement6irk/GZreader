@@ -625,6 +625,9 @@ function Editor:topTap(widget, fn)
 end
 
 function Editor:onCloseWidget()
+    -- (a voice note still recording for this note, which wasn't saved: dropped; saved: it was stopped and kept in save)
+    local Voice = package.loaded["gzreader_voicenote"]
+    if Voice then pcall(Voice.noteLeaving, self, false) end
     self.closed = true
     if self.picture_source and self.picture_source.free then self.picture_source.free() end
     if self.input and self.input.onCloseKeyboard then pcall(self.input.onCloseKeyboard, self.input) end
@@ -1372,7 +1375,7 @@ function Editor:recordVoice(screen)
     local function shown()
         if screen and not screen._closed then screen:barChanged() elseif not self.closed and not self.popup_only then self:redraw() end
     end
-    Voice.record(plugin, { on_done = function(file)
+    Voice.record(plugin, { owner = self, on_done = function(file)
         if self.closed or self.saved then os.remove(file.path); return end
         self.photos = self.photos or {}
         self.photos[#self.photos + 1] = file
@@ -1965,6 +1968,9 @@ function Editor:pickSpace(o)
 end
 
 function Editor:save(no_tags)
+    -- (a voice note still recording: stopped now and kept, so it goes with the note)
+    local VoiceNow = package.loaded["gzreader_voicenote"]
+    if VoiceNow then pcall(VoiceNow.noteLeaving, self, true) end
     local text = self:text():gsub("%s+$", "")
     local has_photos = #(self.photos or {}) > 0 or #(self.sent or {}) > 0 -- (a note can be just photos from Immich, too)
     if text == "" and not self:hasDrawing() then
