@@ -1012,24 +1012,17 @@ local function buildHeaderZones(c, s, addZone, take)
         local bw = s(132)
         addZone(model.back_entry, px, btn_y, bw, btn_h, take(), "back")
     end
-    local rx = px + pw
-    if model.refresh_entry then
-        local rw = s(68)
-        rx = rx - rw
-        addZone(model.refresh_entry, rx, btn_y, rw, btn_h, take(), "refresh")
-        rx = rx - s(6)
+    -- (placed from the right edge, lettered left to right as they're read: All, Edit, Refresh)
+    local rx, keys = px + pw, {}
+    for _i, k in ipairs({ { model.refresh_entry, 68, "refresh" }, { model.edit_entry, 50, "edit" }, { model.all_entry, 64, "all" } }) do
+        if k[1] then
+            local w = s(k[2])
+            rx = rx - w
+            table.insert(keys, 1, { k[1], rx, w, k[3] })
+            rx = rx - s(6)
+        end
     end
-    if model.edit_entry then
-        local ew = s(50)
-        rx = rx - ew
-        addZone(model.edit_entry, rx, btn_y, ew, btn_h, take(), "edit")
-        rx = rx - s(6)
-    end
-    if model.all_entry then
-        local aw = s(64)
-        rx = rx - aw
-        addZone(model.all_entry, rx, btn_y, aw, btn_h, take(), "all")
-    end
+    for _i, k in ipairs(keys) do addZone(k[1], k[2], btn_y, k[3], btn_h, take(), k[4]) end
 end
 
 --- Pure interactive hit zones for a page's cards (in page-local coords).
@@ -1527,8 +1520,8 @@ function Page:paintScentsCard(bb, ox, oy, c)
     if img then bb:alphablitFrom(img, px + S(12), py + S(7), 0, 0, img:getWidth(), img:getHeight()) end
     local tx = px + S(18) + bw
     paintText(bb, "Scents", 13, tx, py + S(8), { bold = true, max_width = pw - bw - S(78) })
-    local line = table.concat(d.lines or {}, " · ")
-    paintText(bb, line, 12, tx, py + S(27), { color = D.gray(0.7), max_width = pw - bw - S(78) })
+    local summary = table.concat(d.lines or {}, " · ")
+    paintText(bb, summary, 12, tx, py + S(27), { color = D.gray(0.7), max_width = pw - bw - S(78) })
     paintText(bb, "Open ›", 12, px + pw - S(56), py + math.floor(ph / 2) - S(8), { bold = true, color = D.gray(0.75) })
     if cz.card and cz.card.letter then D.badge(bb, self.menu, cz.card.letter, px - S(3), py - S(3), S(16)) end
 end

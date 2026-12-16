@@ -1157,7 +1157,7 @@ print("House tab in the Bookshelf view: the rooms as a wall (where things go, th
         Hs.setBoardHidden(p2, "scents", true)
         check(Hs.boardHidden(p2).scents == true and #Hs.BOARD_CARDS == 8, "House.setBoardHidden persists hidden board cards")
         local eitems = Hs.editItems(tab2)
-        check(eitems[1].text == "Board cards" and #eitems[1].sub_item_table == 8 and eitems[2].text == "Living room",
+        check(eitems[1].text == "Board cards" and #eitems[1].sub_item_table == 8 and (eitems[2].text or eitems[2].text_func()) == "Living room",
             "House.editItems offers Board cards plus Rooms and devices")
     end)()
     Screen.scaleBySize = was_scale

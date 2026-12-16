@@ -1023,7 +1023,7 @@ function House:editItems()
     local items = {
         { text = _("Board cards"), separator = true, sub_item_table = cards },
     }
-    for _i, r in ipairs(House.roomItems(plugin)) do items[#items + 1] = r end
+    for _i, r in ipairs(House.roomItems(plugin, self.house)) do items[#items + 1] = r end
     items.title = _("Edit House board")
     return items
 end
@@ -1134,8 +1134,8 @@ end
 
 --- Settings → Accounts and services → House → Rooms and devices: a room's
 --- devices to tick, and the room itself.
-function House.roomItems(plugin)
-    local house = (House.instance and House.instance.house) or HA().loadCache()
+function House.roomItems(plugin, house)
+    house = house or (House.instance and House.instance.house) or HA().loadCache()
     if not house or #(house.rooms or {}) == 0 then
         return { { text = _("Open the House tab once to load your rooms."), enabled = false } }
     end
