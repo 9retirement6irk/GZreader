@@ -56,6 +56,22 @@ P.lipc_handle = {}
 function P:frontlightIntensityHW() error("lipc gone") end
 check(A.realLevel(P, 0, 24) == 12, "…lipc failing: what KOReader has kept")
 
+do
+    local reads, off = 0, true
+    local old_device, old_on = package.loaded.device, A.isOn
+    local light = { isFrontlightOff = function() return off end }
+    package.loaded.device = { getPowerDevice = function() return light end }
+    A.isOn = function() return true end
+    A.read = function() reads = reads + 1; return nil end
+    A.last_lux = 80
+    A.look(); A.look()
+    check(reads == 0 and A.last_lux == nil, "frontlight off: no sensor request or stale slider reading")
+    off = false
+    A.look()
+    check(reads == 1, "frontlight on: sensor requested on the next check")
+    package.loaded.device, A.isOn, A.read = old_device, old_on, nil
+end
+
 -- Darker text (gzreader_darktext.lua): a colder temperature sent with every screen update, only while reading
 local store = {}
 G_reader_settings = { readSetting = function(_s, k) return store[k] end, saveSetting = function(_s, k, v) store[k] = v end }
