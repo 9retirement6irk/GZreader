@@ -18262,6 +18262,60 @@ print("Calendar tab")
         local things = HB.things({ store = {} }, ctx)
         local ids = {}
         for i, t in ipairs(things) do ids[i] = t.id end
+        -- the covers: Home's own picture of the book, else the book's own from the covers KOReader keeps
+        do
+            check(things[1].path == "/b/p.epub" and things[1].cover == nil, "the book you're reading carries its file, for its cover when Home has no picture of it")
+            local w1, h1 = HB.fitInto(600, 900, 100, 100)
+            local w2, h2 = HB.fitInto(900, 600, 100, 100)
+            check(w1 == 66 and h1 == 100 and w2 == 100 and h2 == 66 and HB.fitInto(0, 5, 10, 10) == nil, "a cover is made to fit its place, keeping its shape")
+            local bim_was, ri_was = package.loaded["bookinfomanager"], package.loaded["ui/renderimage"]
+            local asked, freed, made, extracted = {}, 0, 0, {}
+            local function pic(w, h) return { getWidth = function() return w end, getHeight = function() return h end, free = function() freed = freed + 1 end } end
+            local infos = { ["/b/e.epub"] = { cover_fetched = true, has_cover = true }, ["/b/plain.epub"] = { cover_fetched = true, has_cover = false } }
+            package.loaded["bookinfomanager"] = {
+                getBookInfo = function(_s, book_path, with_cover)
+                    asked[#asked + 1] = book_path
+                    local kept = infos[book_path]
+                    if kept and kept.has_cover and with_cover then kept.cover_bb = pic(600, 900) end
+                    return kept
+                end,
+                isExtractingInBackground = function() return false end,
+                extractInBackground = function(_s, files) extracted[#extracted + 1] = files[1].filepath end,
+            }
+            package.loaded["ui/renderimage"] = { scaleBlitBuffer = function(_s, src, w, h, free_src)
+                made = made + 1
+                if free_src then src.free() end
+                return pic(w, h)
+            end }
+            HB.dropCover()
+            local c1 = HB.bookCover("/b/e.epub", 40, 60)
+            local c2 = HB.bookCover("/b/e.epub", 40, 60)
+            check(c1 and c1 == c2 and c1.getWidth() == 40 and c1.getHeight() == 60 and #asked == 1 and made == 1 and freed == 1,
+                "a book's cover: read once from the covers kept, made small, the big one let go; kept for the next redraw")
+            local c3 = HB.bookCover("/b/plain.epub", 40, 60)
+            local c4 = HB.bookCover("/b/plain.epub", 40, 60)
+            check(c3 == nil and c4 == nil and #asked == 2 and #extracted == 0, "…a book with no cover: none, and not asked again at each redraw")
+            local UIb = require("ui/uimanager")
+            local timers_was = UIb.scheduleIn
+            local later = {}
+            UIb.scheduleIn = function(_s, _secs, fn) later[#later + 1] = fn end
+            local c5 = HB.bookCover("/b/new.epub", 40, 60)
+            HB.bookCover("/b/other.epub", 40, 60)
+            UIb.scheduleIn = timers_was
+            check(c5 == nil and #extracted == 1 and extracted[1] == "/b/new.epub" and #later == 1,
+                "…a book not listed yet: its cover asked for in the background, once at a time, the board drawn again after")
+            for i = 1, HB.COVERS_KEPT + 2 do HB.bookCover("/b/e.epub", 40 + i, 60) end
+            check(#HB.covers.list == HB.COVERS_KEPT, "…a few kept, the oldest let go")
+            local freed_before = freed
+            HB.dropCover()
+            check(#HB.covers.list == 0 and freed > freed_before, "…and all let go when asked")
+            package.loaded["bookinfomanager"], package.loaded["ui/renderimage"] = bim_was, ri_was
+            local hsrc = io.open(PLUGIN .. "/gzreader_homeboard.lua"):read("*a")
+            check(hsrc:find("local cover = HB.bookCover(b.path, cover_w, row_h - S(6))", 1, true) ~= nil
+                and hsrc:find("if not t.cover then return t.path and HB.bookCover(t.path, max_w, max_h) or nil end", 1, true) ~= nil
+                and hsrc:find("if t.all then hit(t, x, y, w, ty - y, t.all) end", 1, true) ~= nil,
+                "Also reading draws each book's cover; Continue reading falls back to the book's own; Discover's title is a part of its own")
+        end
         check(things[1].id == "book" and things[1].title == "Persuasion" and things[1].percent == "38%" and table.concat(ids, " ") == "book books quick",
             "nothing connected: the book you're reading, the books read lately and the quick keys (" .. table.concat(ids, " ") .. ")")
         things[1].open()
@@ -18323,6 +18377,18 @@ print("Calendar tab")
                 and #got.discover.picks == 2 and got.discover.picks[1].title == pick.title and got.discover.picks[2].title ~= pick.title
                 and type(got.discover.picks[2].open) == "function",
                 "signed in to a book server: tiles for the streak, the week and the goal (each opens the reading stats), and Discover: books of the library side by side, another first each day")
+            -- Discover's title opens every book of it as a list
+            do
+                local Br = require("gzreader_browser")
+                local new_was = Br.new
+                local shown_opts, pushed_title, disc_list
+                Br.new = function() return { show = function(_s, o) shown_opts = o end, bookItem = function(_s, found_book) return { text = found_book.title } end,
+                    push = function(_s, title, list) pushed_title, disc_list = title, list end } end
+                local ok_all = pcall(got.discover.all)
+                Br.new = new_was
+                check(ok_all and type(got.discover.all) == "function" and shown_opts and shown_opts.section == "books" and pushed_title == "Discover" and #disc_list == #disc
+                    and disc_list[1].text == disc[1].title, "…Discover's title opens the Discover page: every book of it as a list (a tap on one for its page)")
+            end
             GSt.all = function() return { values = { streak = 3, week_time = 600 }, detail = {} } end
             got = {}
             for _i, t in ipairs(HB.things(paired, { data = { getFeaturedBook = function() return nil end } })) do got[t.id] = t end

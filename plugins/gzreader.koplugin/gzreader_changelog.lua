@@ -10,6 +10,7 @@ return {
         version = "next",
         changes = {
             { short = "Library (BookOrbit): a key to request a book the server doesn't have, and Book requests under Browse", text = "With BookOrbit, the Library tab has a request key (a book with a plus) beside search: give a title and, if you like, the author, choose Book or Audiobook, and it's sent to BookOrbit's Requests. Your requests and their state are then listed; they're also under Browse → Book requests, where a waiting one can be cancelled. Sending needs BookOrbit's API key with “Request books” ticked, as before." },
+            { short = "Widget board: covers on Continue reading and Also reading; Discover's title opens a Discover page", text = "On Home as a widget board, the book you are reading now shows its cover on its card even when Home has no picture of it ready (it showed none on the Scribe Colorsoft), and each book under Also reading has its small cover beside its name. A book just added can take a few seconds to get its cover the first time. Tapping Discover's title (All ›) opens a Discover page: every book of today's selection as a list, a tap on one for its page; tapping a cover on the card still opens that book." },
         },
     },
     {
