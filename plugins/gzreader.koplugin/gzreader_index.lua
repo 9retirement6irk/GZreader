@@ -20,8 +20,11 @@ local MAX_AGE = 24 * 3600
 local PAGE = 50 -- (Grimmory's most: AppBookService.MAX_PAGE_SIZE)
 
 local Index = {
-    data = nil,      -- { built_at, server, user, magazine_library, magazines = { library, ids }, authors = {name=count}, series = {name={count, authors}}, genres = {name=count}, libraries = {id=count}, total }
+    data = nil,      -- { built_at, server, user, magazine_library, magazines = { library, ids }, authors = {name=count}, series = {name={count, authors, cover}}, genres = {name=count}, libraries = {id=count}, photos = {name=author id}, total, v }
     building = nil,
+    -- (2: each series' first book, for its cover, and the authors with a photo. An index of an
+    -- older version is built again in the background, the old one used meanwhile)
+    VERSION = 2,
 }
 
 local function path() return DataStorage:getSettingsDir() .. "/gzreader_index.json" end
@@ -46,6 +49,7 @@ end
 
 function Index.isStale(data)
     return not data or type(data.built_at) ~= "number" or os.time() - data.built_at > MAX_AGE
+        or data.v ~= Index.VERSION
         or data.built_at > os.time() + 3600 -- clock went backwards a lot
 end
 
@@ -87,6 +91,9 @@ local function collect(api, report, magazines)
                 if type(b.seriesName) == "string" and b.seriesName ~= "" then
                     local s = series[b.seriesName] or { count = 0, authors = {} }
                     s.count = s.count + 1
+                    -- (its first book, the lowest number: the series' picture is its cover)
+                    local nth = tonumber(b.seriesNumber or b.seriesIndex)
+                    if b.id ~= nil and (s.cover == nil or (nth and (not s.cover_n or nth < s.cover_n))) then s.cover, s.cover_n = b.id, nth end
                     for _, a in ipairs(book_authors) do
                         if type(a) == "string" and #s.authors < 3 then
                             local seen = false
@@ -118,6 +125,12 @@ local function collect(api, report, magazines)
     if next(genres) == nil and type(api.genreCounts) == "function" then
         genres = api:genreCounts() or genres
     end
+    -- The authors with a photo on the server (the Library's Authors show it): optional
+    local photos = {}
+    if type(api.authorPhotoIds) == "function" then
+        local ok, got = pcall(api.authorPhotoIds, api)
+        if ok and type(got) == "table" then photos = got end
+    end
     -- Subtitles: only Grimmory's web book list has them. Optional (older
     -- servers may not have /books/page); failures just leave them out.
     local subtitles = {}
@@ -135,7 +148,9 @@ local function collect(api, report, magazines)
         wpage = wpage + 1
     end
     if magazines ~= nil then libraries[tostring(magazines)] = nil end -- (not on the Books page's Libraries)
+    for _name, sr in pairs(series) do sr.cover_n = nil end
     return { authors = authors, series = series, genres = genres, libraries = libraries, files = files, total = total, subtitles = subtitles,
+        photos = photos, v = Index.VERSION,
         magazines = mag_ids and { library = magazines, ids = mag_ids } or nil }
 end
 

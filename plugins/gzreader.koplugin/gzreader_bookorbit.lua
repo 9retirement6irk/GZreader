@@ -625,6 +625,25 @@ end
 
 function BookOrbit:listLibraries() return section(self, "libraries") end
 
+--- The authors with a photo, by name: { [name] = author id } (the catalog's Authors section,
+--- 100 a page, `pages` at most; an older BookOrbit's has no photos: empty). nil and why when the
+--- first page can't be had.
+function BookOrbit:authorPhotoIds(pages)
+    local out = {}
+    for page = 1, pages or 40 do
+        local data, err = get(self, BookOrbit.CATALOG .. "/sections/authors" .. Api.query{ page = page, size = 100 })
+        if not data then
+            if page == 1 then return nil, err end
+            break
+        end
+        for _i, e in ipairs(list(data.items)) do
+            if type(e) == "table" and e.hasPhoto == true and n(e.authorId) and s(e.title) then out[e.title] = n(e.authorId) end
+        end
+        if data.hasNext ~= true then break end
+    end
+    return out
+end
+
 --- How many books each library has ({ [id as text] = count }), for the library index:
 --- BookOrbit's book lists don't say which library a book is in.
 function BookOrbit:libraryCounts()
@@ -826,7 +845,7 @@ end
 
 function BookOrbit:downloadThumbnail(book_id, path, kind)
     if not self:isPaired() then return false, "not_paired" end
-    local audio = BookOrbit.isAudioId(tostring(book_id))
+    local audio = kind ~= "author" and BookOrbit.isAudioId(tostring(book_id))
     if kind == "audiobook" and not audio then return false, "http_404", 404 end
     if audio and not self:hasApiKey() then return false, "bookorbit_no_api_key", 404 end
     local part = path .. ".part"
@@ -835,6 +854,7 @@ function BookOrbit:downloadThumbnail(book_id, path, kind)
     local headers = audio and { ["Authorization"] = "Bearer " .. self.store.bookorbit.api_key } or self:authHeaders()
     headers["Accept"] = "image/*"
     local where = audio and ("/api/v1/books/" .. tostring(audioId(book_id)) .. "/thumbnail")
+        or (kind == "author" and (BookOrbit.CATALOG .. "/authors/" .. tostring(book_id) .. "/photo")) -- (an author's photo: its id)
         or (BookOrbit.CATALOG .. "/books/" .. tostring(book_id) .. "/thumbnail")
     local code, _, resp = Api.rawRequest("GET", self.store.server .. where, {
         headers = headers, sink = ltn12.sink.file(fh), timeouts = { 10, 30 },

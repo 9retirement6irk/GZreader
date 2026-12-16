@@ -112,6 +112,8 @@ function Browser:show(opts)
     local first_items
     if self.library_root then
         first_items = { { text = _("Loading…"), select_enabled = false }, gz_library = true, gz_waiting = true }
+        -- (a list asked for as the tab opens: shown over the Library's books when they come)
+        if Browser.gz_open_after then self.gz_open_after, Browser.gz_open_after = Browser.gz_open_after, nil end
     end
     -- (one page alone, or the Library: no strip, so no empty line under the title)
     local subtitle = Catalog.titleSubtitle(self:sections())
@@ -153,7 +155,18 @@ function Browser:show(opts)
         -- The Library tab (Home as a widget board): what opens over the Library (Browse's lists, a
         -- search, an author's books) is shown in the Library's own look, as covers or a list under
         -- its row of keys (gzreader_covermenu.lua draws a gz_library list that way)
-        if Browser.librarySub(self, m, items) then items.gz_library, items.gz_library_sub = true, true end
+        -- (the Library tab: the list's name for its Browse key, known before the row is drawn)
+        if self.library_root and title then m._gz_status_title = title end
+        if Browser.librarySub(self, m, items) then
+            items.gz_library, items.gz_library_sub = true, true
+            items.gz_list_title = title or items.gz_list_title
+            -- (in the order the row's keys say, with what's shown as they say: All books, a format)
+            local okl2, Lib2 = pcall(require, "gzreader_library")
+            if okl2 then
+                local oka, arranged = pcall(Lib2.arrange, self, items)
+                if oka and type(arranged) == "table" then items = arranged end
+            end
+        end
         local r = orig_switch(m, title, items, ...)
         if title then pcall(self.decorate, self, title) end
         return r
@@ -221,11 +234,15 @@ function Browser:decorate(title)
     if type(createStatusRow) ~= "function" then return end -- status bar off
     local StandalonePage = require("modules/filebrowser/patches/standalone_page")
     local nested = #(menu.item_table_stack or {}) > 0
+    -- (the Library tab: what Browse opens stays in the Library, under its own name and row of
+    -- keys, with no ‹: the Browse key says which list it is and goes back)
+    local label = title
+    if self.library_root then label, nested = _("Library"), false end
     StandalonePage.apply_status_row(menu, {
         createStatusRow = createStatusRow,
         createStatusRowCustomBack = SharedState.get(zen, "createStatusRowCustomBack"),
         repaintTitleBar = SharedState.get(zen, "repaintTitleBar"),
-        label = title,
+        label = label,
         -- (Menu:onClose goes back one list; KOReader's Menu has no onReturn:
         -- 1.12.2 and older crashed here on touch Kindles)
         back_callback = nested and function() menu:onClose() end or nil,
@@ -459,6 +476,7 @@ function Browser:openMagazineTitles()
             for _i, g in ipairs(Mag.groups(issues)) do
                 items[#items + 1] = {
                     text = g.name, sort_key = g.name:lower(), gz_kind = "series", gz_name = g.name, gz_count = #g.issues,
+                    gz_picture = { id = type(g.issues[1]) == "table" and g.issues[1].id or nil }, -- (its newest issue's cover)
                     mandatory = #g.issues == 1 and _("1 issue") or T(_("%1 issues"), #g.issues),
                     callback = function() self:openMagazine(g) end,
                 }
@@ -868,9 +886,26 @@ function Browser:push(title, items)
         items = { { text = _("Nothing here yet."), select_enabled = false } }
     end
     if Browser.libraryFirst(self, items) then
+        local m = self.menu
+        local showing = type(m.item_table) == "table" and m.item_table.gz_library_sub and #(m.item_table_stack or {}) > 0
+        if showing then
+            -- (the Library's books came, or came again, while a list of Browse's is showing: they go
+            -- under it, and the list stays; a fresh copy of the books took you back to the Library)
+            items.title = title
+            m.item_table_stack[1] = items
+            return
+        end
         -- (the Library tab's own list: nothing under it, so no ‹ to go back with)
-        self.menu.item_table_stack = {}
-        return self.menu:switchItemTable(title, items)
+        m.item_table_stack = {}
+        m:switchItemTable(title, items)
+        -- (a list asked for before the tab was open: Discover's books from the widget board)
+        local want = self.gz_open_after
+        self.gz_open_after = nil
+        if want then
+            local okw, list = pcall(want.make, self)
+            if okw and type(list) == "table" then Browser.push(self, want.title, list) end
+        end
+        return
     end
     local over = self.gz_browse_over
     self.gz_browse_over = nil
@@ -882,6 +917,39 @@ function Browser:push(title, items)
     self.menu.item_table.title = self.menu.title
     table.insert(self.menu.item_table_stack, self.menu.item_table)
     self.menu:switchItemTable(title, items)
+end
+
+--- Shows a list in the Library tab (Unified, or Home as the widget board), over the Library's own
+--- books and with its row of keys: `make(browser)` gives its items once the tab is open. Where the
+--- Library isn't the tab, the Catalog's Books page with the list over it, as before.
+function Browser.openInLibrary(plugin, title, make)
+    local okl, Lib = pcall(require, "gzreader_library")
+    if okl and Lib.enabled() then
+        local cur = Browser.current
+        if cur and not cur.closed and cur.library_root and cur.menu and Browser.onTop() == cur then
+            -- (the Library is showing: the list over it, in place of a list of Browse's)
+            cur.gz_browse_over = cur.menu.item_table.gz_library_sub and cur.menu.item_table or nil
+            return Browser.push(cur, title, make(cur))
+        end
+        local want = { title = title, make = make }
+        Browser.gz_open_after = want
+        local open = rawget(_G, "__ZEN_UI_NAVBAR_OPEN_TAB")
+        local opened = open and pcall(open, Browser.TAB_ID)
+        if Browser.gz_open_after == nil then return end -- (the tab opened: it shows the list when its books are in)
+        Browser.gz_open_after = nil
+        local now = Browser.current
+        if opened and now and not now.closed and now.library_root and now.menu then
+            -- (the tab was open already, under something: the list over its books, or once they're in)
+            if type(now.menu.item_table) == "table" and now.menu.item_table.gz_waiting then now.gz_open_after = want; return end
+            now.gz_browse_over = now.menu.item_table.gz_library_sub and now.menu.item_table or nil
+            return Browser.push(now, title, make(now))
+        end
+        Browser.gz_open_after = want
+        return Browser:new(plugin):show()
+    end
+    local br = Browser:new(plugin)
+    br:show({ section = "books" })
+    br:push(title, make(br))
 end
 
 --- A list opening over the Library's own, in a tab that is the Library?
@@ -1253,7 +1321,14 @@ local function refreshItem(self, reopen)
             require("gzreader_net").run(function()
                 Index.build(self.plugin, true, function(data, err)
                     if data then
-                        table.remove(self.menu.item_table_stack) -- replace, don't stack
+                        -- replace, don't stack (in the Library: in the place of the list it was asked
+                        -- from, which is the one showing; the Library's own list stays under it)
+                        local m = self.menu
+                        if self.library_root and type(m.item_table) == "table" and m.item_table.gz_library_sub then
+                            self.gz_browse_over = m.item_table
+                        else
+                            table.remove(m.item_table_stack)
+                        end
                         reopen()
                     else
                         self.plugin:showError(err)
@@ -1358,7 +1433,9 @@ function Browser:openAuthors(search, replace)
                 items[#items + 1] = {
                     text = name,
                     sort_key = name:lower(),
-                    gz_kind = "author", gz_count = n,
+                    gz_kind = "author", gz_count = n, gz_name = name,
+                    -- (the author's photo, where the server has one: gzreader_covermenu.lua draws it)
+                    gz_picture = { id = type(index.photos) == "table" and index.photos[name] or nil, kind = "author" },
                     mandatory = countText(n),
                     callback = function()
                         self:openPaged(name, { authors = name, sort = "title", dir = "asc" })
@@ -1407,6 +1484,7 @@ function Browser:openSeries(search)
                     text = authors ~= "" and (name .. " — " .. authors) or name,
                     sort_key = name:lower(),
                     gz_kind = "series", gz_name = name, gz_authors = authors, gz_count = s.count,
+                    gz_picture = { id = s.cover }, -- (the cover of its first book)
                     mandatory = countText(s.count),
                     callback = function()
                         -- filter rather than /series/{name}/books: names can contain "/"

@@ -5230,6 +5230,20 @@ end
     Index.build(plugin, false, function(d) built = d or false end)
     runLoop(function() return built ~= nil end, 30)
     check(Index.load(plugin.store) and Index.load(plugin.store).total == 32, "off: the index counts every book again")
+    -- the authors' photos (the Library's Authors show them)
+    local gphotos = plugin.api:authorPhotoIds()
+    local gn = 0
+    for _k in pairs(gphotos or {}) do gn = gn + 1 end
+    local asked_lists = json.decode(ctl("/state")).author_lists or {}
+    local last_ask = asked_lists[#asked_lists] or {}
+    check(gn == 2 and gphotos["Author 2"] == 102 and gphotos["Author 7"] == 107 and last_ask.hasPhoto == "true" and last_ask.size == "50"
+        and Index.load(plugin.store).photos["Author 2"] == 102,
+        "Grimmory: the authors with a photo (its app list, hasPhoto=true, 50 a page), kept in the index")
+    local gpath = WORK .. "/g-author.jpg"
+    os.remove(gpath)
+    local g_ok = plugin.api:downloadThumbnail(102, gpath, "author")
+    local gn_code = select(3, plugin.api:downloadThumbnail(103, gpath .. "2", "author"))
+    check(g_ok == true and require("libs/libkoreader-lfs").attributes(gpath, "size") > 0 and gn_code == 404, "Grimmory: an author's photo (media/author/<id>/thumbnail; none: 404)")
 end)()
 check(b:bookItem({ id = 2, title = "Book 02", authors = { "A" }, primaryFileType = "EPUB" }).text == "Book 02: Rodrick Rules — A", "Grimmory lists show the subtitle")
 check(require("gzreader_titles").full("Diary of a Wimpy Kid: Old School", "Old School") == "Diary of a Wimpy Kid: Old School", "subtitle not doubled when the title already has it")
@@ -17881,9 +17895,8 @@ print("Calendar tab")
                 check(row("Audiobooks") == nil and row("Library") ~= nil and row("All books") ~= nil, "…no Audiobooks page there (a format to show instead); Library leads back from a list")
                 local lbs = io.open(PLUGIN .. "/gzreader_library.lua"):read("*a")
                 check(lbs:find('if what ~= "view" and items.gz_reopen and #(m.item_table_stack or {}) > 0 then return browser:resort() end', 1, true)
-                    and cms2:find("local sub = type(m.item_table) == \"table\" and m.item_table.gz_library_sub == true", 1, true)
-                    and cms2:find("local show = not sub and drop(labels.filter, Lib.filterRows) or nil", 1, true),
-                    "in such a list Covers / List redraws it, a new order fetches it again; what's shown (and formats) is the Library's own drop-down")
+                    and cms2:find("local show = drop(labels.filter, Lib.filterRows)", 1, true),
+                    "in such a list Covers / List redraws it, a new order fetches it again; what's shown (and formats) is there too")
                 -- a key to ask BookOrbit for a book (the owner, 2026-12-14)
                 local BrR = require("gzreader_browser")
                 local ReqM = require("gzreader_bo_requests")
@@ -17922,12 +17935,199 @@ print("Calendar tab")
                     "the Library's row of keys has the request key, before search, only where a book can be asked for")
                 local brs = io.open(PLUGIN .. "/gzreader_browser.lua"):read("*a")
                 local shs = io.open(PLUGIN .. "/gzreader_bookshop.lua"):read("*a")
-                check(brs:find("if Browser.librarySub(self, m, items) then items.gz_library, items.gz_library_sub = true, true end", 1, true)
+                check(brs:find("if Browser.librarySub(self, m, items) then\n            items.gz_library, items.gz_library_sub = true, true", 1, true)
                     and cms2:find('and not require("gzreader_library").fromTop(ges, Screen:getHeight()) then', 1, true)
                     and shs:find("and not menu._gz_library_mode", 1, true)
                     and brs:find("self.menu._gz_library_mode = self.library_root", 1, true)
                     and brs:find("item_table = first_items or self:rootItems(),", 1, true),
                     "the Library's scrolling leaves that swipe alone; lists in the Library tab aren't drawn as the Bookshelf view; the tab opens on the Library, not the Catalog's page")
+            end)()
+            -- Browse's lists stay in the Library: its title, its row of keys (order, what's shown, Browse naming the list),
+            -- their own Search… and Refresh… under Browse; pictures on authors, series, magazines (the owner, 2026-12-15)
+            ;(function()
+                local gsv = G_reader_settings
+                local kept_set = { gsv:readSetting(Lib.GROUP_SORT), gsv:readSetting(Lib.GROUP_REVERSE), gsv:readSetting(Lib.FILTER),
+                    gsv:readSetting(Lib.FORMAT), gsv:readSetting("gzreader_grimmory_sort"), gsv:readSetting("gzreader_grimmory_sort_reverse") }
+                local function g(name, cnt, extra)
+                    local ent = { text = name, sort_key = name:lower(), gz_kind = "author", gz_name = name, gz_count = cnt, callback = function() end }
+                    for k, v in pairs(extra or {}) do ent[k] = v end
+                    return ent
+                end
+                local search = { text = "Search authors…", gz_action = "search", callback = function() end }
+                local refresh = { text = "Refresh list", gz_action = "refresh", callback = function() end }
+                local groups = { search, refresh, g("clara Voss", 1), g("Ada Marsh", 3), g("Ben Okafor", 3), gz_tag = "kept" }
+                check(Lib.isGroupList(groups) and not Lib.isGroupList({ { text = "B", book = { id = 1 } }, g("A", 1) }) and not Lib.isGroupList({ refresh })
+                    and not Lib.isGroupList(nil), "a list of authors, series… is told from a list of books")
+                local function namesOf(lst) local t = {} for _i, it in ipairs(lst) do t[#t + 1] = it.text end return table.concat(t, ", ") end
+                local byname, bycount, rev = Lib.sortGroups(groups, "name"), Lib.sortGroups(groups, "count"), Lib.sortGroups(groups, "name", true)
+                check(namesOf(byname) == "Search authors…, Refresh list, Ada Marsh, Ben Okafor, clara Voss" and namesOf(bycount) == "Search authors…, Refresh list, Ada Marsh, Ben Okafor, clara Voss"
+                    and namesOf(Lib.sortGroups({ g("Ada", 1), g("Ben", 5) }, "count")) == "Ben, Ada" and namesOf(rev) == "Search authors…, Refresh list, clara Voss, Ben Okafor, Ada Marsh"
+                    and byname.gz_tag == "kept" and byname ~= groups and namesOf(groups) == "Search authors…, Refresh list, clara Voss, Ada Marsh, Ben Okafor",
+                    "a list of groups in order: by name (letter case aside), or the most books first (then by name), or turned round; its own rows first, its fields kept, the list as it came left alone")
+                local function mkb(id, title, extra)
+                    local book = { id = id, title = title }
+                    for k, v in pairs(extra or {}) do book[k] = v end
+                    return { text = title, book = book }
+                end
+                local books = { search, mkb(1, "beta", { addedOn = "2026-01-05T10:00:00Z", pageCount = 300 }), mkb(2, "Alpha", { addedOn = "2026-03-01T10:00:00Z" }),
+                    mkb(3, "Gamma", { pageCount = 120 }), gz_reopen = nil }
+                check(namesOf(Lib.sortBooks(books, "title", "asc")) == "Search authors…, Alpha, beta, Gamma" and namesOf(Lib.sortBooks(books, "title", "desc")) == "Search authors…, Gamma, beta, Alpha"
+                    and namesOf(Lib.sortBooks(books, "added", "desc")) == "Search authors…, Alpha, beta, Gamma" and namesOf(Lib.sortBooks(books, "pages", "asc")) == "Search authors…, Gamma, beta, Alpha",
+                    "a list of books the server can't sort is put in order here: by title, the newest first, the fewest pages first; a book that doesn't say goes after")
+                check(Lib.sortValue({ seriesName = "Way", seriesNumber = 2 }, "series") > Lib.sortValue({ seriesName = "Way", seriesNumber = 1 }, "series")
+                    and Lib.sortValue({}, "rating") == nil and Lib.sortValue(nil, "title") == nil, "…a series in its own order")
+                local kept = Lib.keepBooks(books, function(bkk) return bkk.id == 2 end, "None here.")
+                local none_l = Lib.keepBooks(books, function() return false end, "None here.")
+                check(namesOf(kept) == "Search authors…, Alpha" and namesOf(none_l) == "Search authors…, None here." and none_l[2].select_enabled == false
+                    and namesOf(Lib.keepBooks({ refresh }, function() return false end, "None here.")) == "Refresh list",
+                    "only the books shown: the others' rows stay; none left, a line says so (a list with no books gets none)")
+                check(Lib.listName("Ada Marsh \u{00B7} saved") == "Ada Marsh" and Lib.listName("Authors") == "Authors" and Lib.listName(nil) == nil,
+                    "a list's name without “· saved” (its saved copy, until the fresh one)")
+                -- arranged as the keys say
+                local fb = { plugin = { localPathFor = function(_p, id) return id == 3 and "/books/Gamma.epub" or nil end }, api = { isPaired = function() return true end },
+                    menu = { item_table_stack = {} } }
+                local Brz = require("gzreader_browser")
+                local signed_was = Brz.signedIn
+                Brz.signedIn = function() return true end
+                gsv:saveSetting(Lib.GROUP_SORT, "count")
+                gsv:delSetting(Lib.GROUP_REVERSE)
+                local ag = Lib.arrange(fb, groups)
+                check(namesOf(ag) == "Ada Marsh, Ben Okafor, clara Voss" and #ag.gz_actions == 2 and ag.gz_actions[1] == search and ag.gz_unfiltered == groups and ag.gz_tag == "kept",
+                    "a list of authors in the Library: in the order its key says (most books), its Search… and Refresh… taken out for the Browse key, the list as it came kept")
+                gsv:saveSetting(Lib.GROUP_SORT, "name")
+                gsv:saveSetting(Lib.GROUP_REVERSE, true)
+                check(namesOf(Lib.arrange(fb, ag)) == "clara Voss, Ben Okafor, Ada Marsh", "…another order starts again from the list as it came")
+                gsv:delSetting(Lib.GROUP_REVERSE)
+                gsv:saveSetting("gzreader_grimmory_sort", "added")
+                gsv:delSetting("gzreader_grimmory_sort_reverse")
+                gsv:saveSetting(Lib.FILTER, "all")
+                gsv:saveSetting(Lib.FORMAT, "all")
+                local ab = Lib.arrange(fb, books)
+                check(namesOf(ab) == "Alpha, beta, Gamma" and ab.gz_actions[1] == search, "a list of books the server can't sort: in the order chosen (Date added: the newest first)")
+                local served = { mkb(2, "Alpha"), mkb(1, "beta"), gz_reopen = function() end }
+                gsv:saveSetting("gzreader_grimmory_sort", "title")
+                gsv:saveSetting("gzreader_grimmory_sort_reverse", true)
+                check(namesOf(Lib.arrange(fb, served)) == "Alpha, beta", "…one the server sorted (an author's books, a library) as the server sent it")
+                gsv:saveSetting(Lib.FILTER, "device")
+                local here = Lib.arrange(fb, books)
+                gsv:saveSetting(Lib.FILTER, "server")
+                local away = Lib.arrange(fb, books)
+                gsv:saveSetting(Lib.FILTER, "device")
+                local nothere = Lib.arrange(fb, served)
+                check(namesOf(here) == "Gamma" and namesOf(away) == "beta, Alpha" and namesOf(nothere) == "None of these on this Kindle.",
+                    "what's shown applies in it too: On this Kindle, Not on this Kindle; a line when none is here")
+                gsv:saveSetting(Lib.FILTER, "all")
+                gsv:saveSetting(Lib.FORMAT, "epub")
+                local fmt = Lib.arrange(fb, { mkb(1, "E", { primaryFileType = "EPUB" }), mkb(2, "P", { primaryFileType = "PDF" }) })
+                check(namesOf(fmt) == "E", "…and the format (EPUB)")
+                gsv:saveSetting(Lib.FORMAT, "all")
+                -- the keys over it
+                local m = { item_table = ag, item_table_stack = { { gz_library = true } }, _gz_status_title = "Authors \u{00B7} saved", title = "Library" }
+                ag.gz_library_sub = true
+                ag.gz_list_title = "Authors"
+                gsv:saveSetting(Lib.GROUP_SORT, "count")
+                local lab = Lib.barLabels(m)
+                check(lab.browse == "Authors" and lab.sort == "Most books" and lab.filter == "All books" and Lib.barLabels().browse == "Browse"
+                    and Lib.barLabels({ item_table = { gz_library = true }, title = "Library" }).browse == "Browse",
+                    "the row of keys over it: the order (of a list of authors: Most books), what's shown, and Browse saying which list it is")
+                local again_n = 0
+                local was_again = Lib.again
+                Lib.again = function() again_n = again_n + 1 end
+                fb.menu = m
+                local srows = Lib.sortRows(fb)
+                local stexts = {}
+                for _i, r in ipairs(srows) do stexts[#stexts + 1] = type(r) == "table" and ((r.on and "*" or "") .. r.text) or r end
+                srows[1].callback()
+                check(table.concat(stexts, "|") == "Name|*Most books|-|Reverse order" and gsv:readSetting(Lib.GROUP_SORT) == "name" and again_n == 1,
+                    "its order's choices: Name, Most books, Reverse order; a choice redraws it")
+                Lib.again = was_again
+                -- Browse there: its own Search… and Refresh…, one step back, the Library
+                fb.rootItems = function() return { { gz_id = "authors", text = "Authors", callback = function() end } } end
+                local brows = Lib.browseRows(fb)
+                local bt = {}
+                for _i, r in ipairs(brows) do bt[#bt + 1] = type(r) == "table" and r.text or r end
+                check(table.concat(bt, "|"):find("^Search authors…|Refresh list|%-|Search .-|%-|Library|%-|Authors") ~= nil and not table.concat(bt, "|"):find("\u{2039}", 1, true),
+                    "Browse in a list of Browse's: its own Search… and Refresh… first, then search, the Library, the other lists: " .. table.concat(bt, "|"))
+                local deeper = { { text = "Book", book = { id = 9 } }, gz_library = true, gz_library_sub = true, gz_list_title = "Ada Marsh", gz_actions = {} }
+                m.item_table_stack = { { gz_library = true, title = "Library" }, ag }
+                m.item_table = deeper
+                m.switchItemTable = function(mm, title, its) mm.shown_title, mm.item_table = title, its end
+                local back_row
+                for _i, r in ipairs(Lib.browseRows(fb)) do if type(r) == "table" and r.text == "\u{2039} Authors" then back_row = r end end
+                check(back_row ~= nil, "an author's books: Browse has ‹ Authors, one step back")
+                back_row.callback()
+                check(m.item_table == ag and m.shown_title == "Authors" and #m.item_table_stack == 1, "…which goes back to the authors, in the Library")
+                Brz.signedIn = signed_was
+                -- pictures
+                check(Lib.initials("Ada Marsh") == "AM" and Lib.initials("Ursula K. Le Guin") == "UG" and Lib.initials("Plato") == "P" and Lib.initials("") == "#"
+                    and Lib.initials("Émile Zola") == "ÉZ" and Lib.initials("3 Authors") == "A",
+                    "an author without a photo: the initials, first and last name (“Ursula K. Le Guin” UG; letters only)")
+                local Cz = require("gzreader_covers")
+                check(Cz.path(7, "author"):match("/7%-p%.jpg$") and Cz.path(7):match("/7%.jpg$") and Cz.path(7, "audiobook"):match("/7%-a%.jpg$"),
+                    "an author's photo is kept apart from the book with the same number (7-p.jpg)")
+                local cmsrc = io.open(PLUGIN .. "/gzreader_covermenu.lua"):read("*a")
+                local brsrc = io.open(PLUGIN .. "/gzreader_browser.lua"):read("*a")
+                check(cmsrc:find("local sort = drop(labels.sort, Lib.sortRows)\n    local show = drop(labels.filter, Lib.filterRows)", 1, true)
+                    and cmsrc:find('local pic = type(entry) == "table" and entry.book == nil and entry.gz_picture\n    if type(pic) ~= "table" or pic.id == nil then return nil end', 1, true)
+                    and cmsrc:find("if not id then id, kind = pictureOf(e) end", 1, true) and cmsrc:find("local labels = Lib.barLabels(m)", 1, true)
+                    and brsrc:find('if self.library_root then label, nested = _("Library"), false end', 1, true)
+                    and brsrc:find("gz_picture = { id = type(index.photos) == \"table\" and index.photos[name] or nil, kind = \"author\" },", 1, true)
+                    and brsrc:find("gz_picture = { id = s.cover }, -- (the cover of its first book)", 1, true)
+                    and brsrc:find("gz_picture = { id = type(g.issues[1]) == \"table\" and g.issues[1].id or nil }, -- (its newest issue's cover)", 1, true),
+                    "the same keys over every list; no ‹ and the Library's name at the top in the Library tab; authors with their photo, series with their first book's cover, magazines with their newest issue's")
+                for i, k in ipairs({ Lib.GROUP_SORT, Lib.GROUP_REVERSE, Lib.FILTER, Lib.FORMAT, "gzreader_grimmory_sort", "gzreader_grimmory_sort_reverse" }) do
+                    if kept_set[i] == nil then gsv:delSetting(k) else gsv:saveSetting(k, kept_set[i]) end
+                end
+            end)()
+            -- the Library's books arriving (again) while a list of Browse's shows: under it; a list asked for as the tab opens: over them
+            ;(function()
+                local Brp = require("gzreader_browser")
+                local function tab2()
+                    local t = { library_root = true, menu = { title = "Library", item_table = { { text = "Loading…" }, gz_library = true, gz_waiting = true }, item_table_stack = {} } }
+                    t.menu.switchItemTable = function(mm, title, its)
+                        if Brp.librarySub(t, mm, its) then its.gz_library, its.gz_library_sub = true, true end
+                        mm.title, mm.item_table = title or mm.title, its
+                    end
+                    return t
+                end
+                local t = tab2()
+                Brp.push(t, "Library", { { text = "A" }, gz_library = true })
+                Brp.push(t, "Authors", { { text = "Ada", gz_kind = "author" } })
+                local fresh = { { text = "A" }, { text = "B" }, gz_library = true }
+                Brp.push(t, "Library", fresh)
+                check(t.menu.item_table[1].text == "Ada" and #t.menu.item_table_stack == 1 and t.menu.item_table_stack[1] == fresh,
+                    "the Library's books fetched afresh while Authors shows: they go under it, Authors stays (it took you back to the Library)")
+                local tab_b = tab2()
+                tab_b.gz_open_after = { title = "Discover", make = function(br) return { { text = "Found " .. tostring(br == tab_b) } } end }
+                Brp.push(tab_b, "Library", { { text = "A" }, gz_library = true })
+                check(tab_b.menu.item_table[1].text == "Found true" and tab_b.menu.item_table.gz_library_sub == true and #tab_b.menu.item_table_stack == 1 and tab_b.gz_open_after == nil,
+                    "a list asked for as the tab opened (Discover from the widget board): over the Library's books once they're in, in its look")
+                Brp.push(tab_b, "Library", { { text = "A2" }, gz_library = true })
+                check(tab_b.menu.item_table[1].text == "Found true", "…and it stays when the books come again")
+                -- Discover's All: in the Library when the Library is the tab
+                local LibD = require("gzreader_library")
+                local en_was, cur_was, top_was = LibD.enabled, Brp.current, Brp.onTop
+                local open_was = rawget(_G, "__ZEN_UI_NAVBAR_OPEN_TAB")
+                local asked_tab
+                rawset(_G, "__ZEN_UI_NAVBAR_OPEN_TAB", function(id) asked_tab = id end)
+                LibD.enabled = function() return true end
+                Brp.current = nil
+                Brp.openInLibrary({}, "Discover", function() return { { text = "D" } } end)
+                local pending = Brp.gz_open_after
+                check(asked_tab == "ct_grimmory" and pending == nil, "Discover's All with the Library as the tab opens the Library tab")
+                local t3 = tab2()
+                Brp.push(t3, "Library", { { text = "A" }, gz_library = true })
+                Brp.current = t3
+                Brp.onTop = function() return t3 end
+                Brp.openInLibrary({}, "Discover", function() return { { text = "D3" } } end)
+                check(t3.menu.item_table[1].text == "D3" and t3.menu.item_table.gz_library_sub == true and #t3.menu.item_table_stack == 1,
+                    "…the Library showing already: Discover's books over it, as a list Browse opened")
+                rawset(_G, "__ZEN_UI_NAVBAR_OPEN_TAB", open_was)
+                LibD.enabled, Brp.current, Brp.onTop = en_was, cur_was, top_was
+                Brp.gz_open_after = nil
+                local hb = io.open(PLUGIN .. "/gzreader_homeboard.lua"):read("*a")
+                check(hb:find('require("gzreader_browser").openInLibrary(plugin, _("Discover"), function(br)', 1, true) ~= nil and not hb:find('br:show({ section = "books" })', 1, true),
+                    "the widget board's Discover title opens its books in the Library tab, not the Catalog's Books page")
             end)()
             -- formats: a filter, and every format on a book's line (the owner, 2026-12-13)
             check(Lib.formatsText({ primaryFileType = "EPUB", formats = { "EPUB", "M4B" } }) == "EPUB \u{00B7} M4B"
@@ -27323,6 +27523,18 @@ print("BookOrbit as the book server: sign in, browse, covers, download")
     if type(built) ~= "table" then print("    index:", tostring(built)) end
     check(type(built) == "table" and built.total == 5 and built.authors["Ben Okafor"] == 2 and built.series["Waymarks"].count == 2
         and built.libraries["1"] == 3, "the library index builds from BookOrbit (authors, series, libraries)")
+    check(type(built) == "table" and built.v == Index.VERSION and built.series["Waymarks"].cover == 101 and built.series["Waymarks"].cover_n == nil
+        and type(built.photos) == "table" and built.photos["Ada Marsh"] == 1 and built.photos["Ben Okafor"] == nil,
+        "…with each series' first book (its cover is the series' picture) and the authors that have a photo")
+    check(Index.isStale({ built_at = os.time(), v = Index.VERSION }) == false and Index.isStale({ built_at = os.time() }) == true,
+        "an index from before (no pictures in it) is built again, in the background")
+    local bo_photos = plugin.api:authorPhotoIds()
+    local bo_apath = WORK .. "/bo-author.jpg"
+    os.remove(bo_apath)
+    local bo_aok = plugin.api:downloadThumbnail(1, bo_apath, "author")
+    local n_code = select(3, plugin.api:downloadThumbnail(2, bo_apath .. "2", "author"))
+    check(bo_photos and bo_photos["Ada Marsh"] == 1 and next(bo_photos, next(bo_photos)) == nil and bo_aok == true and lfs.attributes(bo_apath, "size") > 50 and n_code == 404,
+        "BookOrbit: the authors with a photo (its catalog's Authors), and an author's photo (catalog/authors/<id>/photo; none: 404)")
 
     -- covers and files
     local cover = WORK .. "/bo-cover.jpg"

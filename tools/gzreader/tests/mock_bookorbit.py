@@ -1267,9 +1267,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, {"section": s, "items": []})
             if s == "authors":
                 names = sorted({a for b in BOOKS for a in b["authors"]})
+                # (Ada Marsh has a photo: catalog/authors/<authorId>/photo)
                 items = [{"id": n, "title": n, "section": s, "count": sum(n in b["authors"] for b in BOOKS),
-                          "booksHref": C + "/books?sort=title&author=" + quote(n), "authorId": i + 1, "hasPhoto": False,
-                          "photoUrl": None} for i, n in enumerate(names)]
+                          "booksHref": C + "/books?sort=title&author=" + quote(n), "authorId": i + 1, "hasPhoto": n == "Ada Marsh",
+                          "photoUrl": (C + "/authors/%d/photo" % (i + 1)) if n == "Ada Marsh" else None} for i, n in enumerate(names)]
             elif s == "series":
                 names = sorted({b["seriesName"] for b in BOOKS if b["seriesName"]})
                 items = []
@@ -1315,6 +1316,14 @@ class Handler(BaseHTTPRequestHandler):
         if m:
             b = next((b for b in BOOKS if b["id"] == int(m.group(1))), None)
             return self.send(200, detail(b, q.get("variant"))) if b else self.error(404, "Book not found")
+        m = re.match(r"^authors/(\d+)/photo$", p)
+        if m:
+            names = sorted({a for b in BOOKS for a in b["authors"]})
+            k = int(m.group(1)) - 1
+            if not (0 <= k < len(names) and names[k] == "Ada Marsh"):
+                return self.error(404, "No author photo")
+            STATE.setdefault("author_photos", []).append(int(m.group(1)))
+            return self.send(200, PNG, "image/png")
         m = re.match(r"^books/(\d+)/thumbnail$", p)
         if m:
             if not any(b["id"] == int(m.group(1)) for b in BOOKS):

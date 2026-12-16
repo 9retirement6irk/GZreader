@@ -707,6 +707,26 @@ function Api:listAuthors(params)
     return nil, err or ("http_" .. tostring(code))
 end
 
+--- The authors that have a photo on the server, by name: { [name] = author id } (the Library's
+--- Authors list shows them: Api:downloadThumbnail with kind "author"). Grimmory's app list pages
+--- 50 at a time; `pages` at most (nil and why when the first page can't be had).
+function Api:authorPhotoIds(pages)
+    local out, page, total = {}, 0, 1
+    while page < total and page < (pages or 40) do
+        local data, err = self:listAuthors{ page = page, size = 50, sort = "name", dir = "asc", hasPhoto = "true" }
+        if not data then
+            if page == 0 then return nil, err end
+            break
+        end
+        total = tonumber(data.totalPages) or 1
+        for _i, a in ipairs(type(data.content) == "table" and data.content or {}) do
+            if type(a) == "table" and type(a.name) == "string" and a.id ~= nil and a.hasPhoto ~= false then out[a.name] = a.id end
+        end
+        page = page + 1
+    end
+    return out
+end
+
 --- GET /api/v1/app/series (paged; sort=name|bookCount|recentlyAdded...)
 function Api:listSeries(params)
     local code, data, err = self:call("GET", "/api/v1/app/series" .. query(params))
@@ -774,7 +794,8 @@ function Api:continueListening(limit)
 end
 
 --- Grimmory's cover thumbnail for a book, saved to `path`: 250 x 350 JPEG, or
---- with kind = "audiobook" the square audiobook cover (250 x 250). Grimmory
+--- with kind = "audiobook" the square audiobook cover (250 x 250), with kind = "author"
+--- an author's photo (`book_id` the author's id). Grimmory
 --- has no smaller size; GZreader keeps and shrinks them on the Kindle.
 function Api:downloadThumbnail(book_id, path, kind)
     local ok, err = self:ensureToken()
@@ -782,8 +803,10 @@ function Api:downloadThumbnail(book_id, path, kind)
     local part = path .. ".part"
     local fh, ferr = io.open(part, "wb")
     if not fh then return false, ferr end
-    local code, _, headers = rawRequest("GET", self.store.server .. "/api/v1/media/book/" .. tostring(book_id)
-            .. (kind == "audiobook" and "/audiobook-thumbnail" or "/thumbnail"), {
+    -- (kind "author": an author's photo, its small copy; `book_id` is then the author's id)
+    local where = kind == "author" and ("/api/v1/media/author/" .. tostring(book_id) .. "/thumbnail")
+        or ("/api/v1/media/book/" .. tostring(book_id) .. (kind == "audiobook" and "/audiobook-thumbnail" or "/thumbnail"))
+    local code, _, headers = rawRequest("GET", self.store.server .. where, {
         headers = { ["Authorization"] = "Bearer " .. self.store.access_token, ["Accept"] = "image/*" },
         sink = ltn12.sink.file(fh),
         timeouts = { 10, 30 },

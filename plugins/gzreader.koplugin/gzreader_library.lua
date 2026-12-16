@@ -37,6 +37,10 @@ local Lib = {
     -- (the list first: what the Library opens as until Covers is chosen)
     VIEWS = { { "list_image_meta", _("List") }, { "mosaic_image", _("Covers") } },
     FORMAT = "gzreader_library_format",
+    -- (a list of authors, series, genres, libraries…, opened from Browse: by name or by how many books)
+    GROUP_SORT = "gzreader_library_group_sort",
+    GROUP_REVERSE = "gzreader_library_group_reverse",
+    GROUP_SORTS = { { "name", _("Name") }, { "count", _("Most books") } },
     -- (which kind of book: every format, e-books as EPUB, EPUBs with their own narration, audiobooks)
     FORMATS = { { "all", _("All formats") }, { "epub", _("EPUB") }, { "narrated", _("Narrated EPUB") }, { "audio", _("Audiobooks (M4B)") } },
     LETTERS = { "#", "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N", "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z" },
@@ -178,6 +182,196 @@ function Lib.keep(filter, here)
     if filter == "device" then return here == true end
     if filter == "server" then return here ~= true end
     return true
+end
+
+---------------------------------------------------------------- the lists Browse opens
+
+--- Is `items` a list of groups (authors, series, genres, libraries, collections, magazines) rather
+--- than of books? Pure.
+function Lib.isGroupList(items)
+    local groups = false
+    for _i, e in ipairs(type(items) == "table" and items or {}) do
+        if type(e) == "table" then
+            if type(e.book) == "table" then return false end
+            if e.gz_kind ~= nil then groups = true end
+        end
+    end
+    return groups
+end
+
+function Lib.groupSort() return one_of(Lib.GROUP_SORTS, gs() and gs():readSetting(Lib.GROUP_SORT))[1] end
+function Lib.groupSortLabel(id) return one_of(Lib.GROUP_SORTS, id or Lib.groupSort())[2] end
+
+local function nameKey(e)
+    return tostring(e.sort_key or e.gz_name or e.text or ""):lower()
+end
+
+--- A list of groups in order (pure): its rows that aren't groups (Search…, Refresh…) first as they
+--- were, then the groups by name, or by how many books ("count": the most first, then by name);
+--- `reverse` turns the groups round. A new table; the list's own fields are kept.
+function Lib.sortGroups(items, by, reverse)
+    local top, groups = {}, {}
+    for _i, e in ipairs(items or {}) do
+        if type(e) == "table" and e.gz_kind ~= nil then groups[#groups + 1] = e else top[#top + 1] = e end
+    end
+    local pos = {}
+    for i, e in ipairs(groups) do pos[e] = i end
+    table.sort(groups, function(a, b)
+        if by == "count" then
+            local x, y = tonumber(a.gz_count) or 0, tonumber(b.gz_count) or 0
+            if x ~= y then return x > y end
+        end
+        local x, y = nameKey(a), nameKey(b)
+        if x ~= y then return x < y end
+        return pos[a] < pos[b]
+    end)
+    if reverse then
+        local n = #groups
+        for i = 1, math.floor(n / 2) do groups[i], groups[n + 1 - i] = groups[n + 1 - i], groups[i] end
+    end
+    local out = {}
+    for k, v in pairs(items or {}) do if type(k) ~= "number" then out[k] = v end end
+    for _i, e in ipairs(top) do out[#out + 1] = e end
+    for _i, e in ipairs(groups) do out[#out + 1] = e end
+    return out
+end
+
+--- The value a book is put in order by, for Browser.SORTS' ids (pure): text, or a number; nil when
+--- the book doesn't say (it goes after the others).
+function Lib.sortValue(book, id)
+    if type(book) ~= "table" then return nil end
+    if id == "title" then return tostring(book.title or ""):lower() end
+    if id == "added" then return Lib.timeOf(book.addedOn) end
+    if id == "lastread" then return Lib.timeOf(book.lastReadTime) end
+    if id == "series" then return book.seriesName and (tostring(book.seriesName):lower() .. string.format("\0%09.3f", tonumber(book.seriesNumber) or 0)) or nil end
+    if id == "rating" then return tonumber(book.personalRating) end
+    if id == "goodreads" then return tonumber(book.goodreadsRating) end
+    if id == "published" then return Lib.timeOf(book.publishedDate) end
+    if id == "pages" then return tonumber(book.pageCount) end
+    return nil
+end
+
+--- A list of books, as it was fetched, put in order here (pure: for the lists the server can't be
+--- asked to sort, Continue reading, Recently added, a magazine's issues): `id` one of Browser.SORTS'
+--- ids, `dir` "asc" or "desc" (its own direction, or turned round). Rows that aren't books stay first.
+--- A new table; the list's own fields are kept.
+function Lib.sortBooks(items, id, dir)
+    local top, books = {}, {}
+    for _i, e in ipairs(items or {}) do
+        if type(e) == "table" and type(e.book) == "table" then books[#books + 1] = e else top[#top + 1] = e end
+    end
+    local pos, val = {}, {}
+    for i, e in ipairs(books) do pos[e], val[e] = i, Lib.sortValue(e.book, id) end
+    table.sort(books, function(a, b)
+        local x, y = val[a], val[b]
+        if x ~= nil and y ~= nil and type(x) == type(y) and x ~= y then
+            if dir == "desc" then return x > y end
+            return x < y
+        end
+        if (x ~= nil) ~= (y ~= nil) then return x ~= nil end -- (what doesn't say: after)
+        return pos[a] < pos[b]
+    end)
+    local out = {}
+    for k, v in pairs(items or {}) do if type(k) ~= "number" then out[k] = v end end
+    for _i, e in ipairs(top) do out[#out + 1] = e end
+    for _i, e in ipairs(books) do out[#out + 1] = e end
+    return out
+end
+
+--- A list of books with only those `keep(book)` says yes to (pure); rows that aren't books stay.
+--- When every book is left out: `none` (a line saying so) in their place. A new table.
+function Lib.keepBooks(items, keep, none)
+    local out, had, kept = {}, false, false
+    for k, v in pairs(items or {}) do if type(k) ~= "number" then out[k] = v end end
+    for _i, e in ipairs(items or {}) do
+        if type(e) == "table" and type(e.book) == "table" then
+            had = true
+            if keep(e.book) then out[#out + 1] = e; kept = true end
+        else
+            out[#out + 1] = e
+        end
+    end
+    if had and not kept and none then out[#out + 1] = { text = none, select_enabled = false } end
+    return out
+end
+
+--- What a list Browse opened shows, as the row of keys says: the order (a list of groups: by name
+--- or how many books; a list of books the server can't sort: put in order here) and what's shown
+--- (All books, On this Kindle, Not on this Kindle; the format). The list as it came is kept with it
+--- (`gz_unfiltered`), so another choice starts again from all of it.
+function Lib.arrange(browser, items)
+    local src = type(items) == "table" and items.gz_unfiltered or items
+    if type(src) ~= "table" then return items end
+    local out
+    if Lib.isGroupList(src) then
+        out = Lib.sortGroups(src, Lib.groupSort(), gs() and gs():isTrue(Lib.GROUP_REVERSE))
+    else
+        local Browser = require("gzreader_browser")
+        out = src
+        if not src.gz_reopen then
+            -- (the server sorts what it can: the lists it can't, here)
+            local dir, id = select(2, Browser.sortParams())
+            out = Lib.sortBooks(src, id, dir)
+        end
+        local filter = Browser.signedIn(browser) and Lib.filter() or "all"
+        local format = Lib.format()
+        if filter ~= "all" or format ~= "all" then
+            local plugin = browser and browser.plugin
+            out = Lib.keepBooks(out, function(b)
+                local here = b.gz_path ~= nil or (b.id ~= nil and plugin and plugin.localPathFor and plugin:localPathFor(b.id) ~= nil) or false
+                return Lib.keep(filter, here) and Lib.keepFormat(format, b, plugin and Lib.narratedKnown(plugin, b))
+            end, filter == "device" and _("None of these on this Kindle.") or _("None of these here."))
+        end
+    end
+    if out == src then
+        out = {}
+        for k, v in pairs(src) do out[k] = v end
+    end
+    -- (the list's own Search… and Refresh… go to the Browse key: the list holds what it lists)
+    local acts, kept = {}, {}
+    for _i, e in ipairs(out) do
+        if type(e) == "table" and e.book == nil and Lib.ACTIONS[e.gz_action] and e.callback then acts[#acts + 1] = e else kept[#kept + 1] = e end
+    end
+    if #acts > 0 then
+        for i = #out, 1, -1 do out[i] = nil end
+        for i, e in ipairs(kept) do out[i] = e end
+    end
+    out.gz_actions = acts
+    out.gz_unfiltered = src
+    return out
+end
+Lib.ACTIONS = { search = true, refresh = true }
+
+--- A list's name as shown (pure): without " · saved" (a saved copy shown until the fresh one comes).
+function Lib.listName(title)
+    if type(title) ~= "string" then return title end
+    local tail = " \u{00B7} " .. _("saved")
+    if #title > #tail and title:sub(-#tail) == tail then return title:sub(1, -#tail - 1) end
+    return title
+end
+
+--- An author's initials for the place of a photo the server hasn't got (pure): "AM", "T", "#".
+function Lib.initials(name)
+    local out = {}
+    for word in tostring(name or ""):gmatch("[^%s%.%-]+") do
+        local c = word:match("^[%z\1-\127\194-\244][\128-\191]*")
+        if c and c:match("^[%a\128-\255]") and #out < 2 then out[#out + 1] = c:upper() end
+    end
+    if #out == 0 then return "#" end
+    -- (the first and the last word's: "Ursula K Le Guin" → "UG")
+    if #out == 2 then
+        local last
+        for word in tostring(name):gmatch("[^%s%.%-]+") do last = word end
+        local c = last and last:match("^[%z\1-\127\194-\244][\128-\191]*")
+        if c and c:match("^[%a\128-\255]") then out[2] = c:upper() end
+    end
+    return table.concat(out)
+end
+
+--- The name of the list Browse opened that's showing (what the Browse key says), or nil in the Library itself.
+function Lib.subName(m)
+    if not (m and type(m.item_table) == "table" and m.item_table.gz_library_sub) then return nil end
+    return Lib.listName(m.item_table.gz_list_title or m._gz_status_title or m.title)
 end
 
 --- What the page's one line of settings says: "Title · All books". Pure.
@@ -678,8 +872,20 @@ local function set(browser, key, value)
     Lib.again(browser, key == Lib.VIEW and "view" or nil)
 end
 
---- The order's choices (the Catalog's own, then Reverse order).
+--- The order's choices (the Catalog's own, then Reverse order; a list of authors, series… by
+--- name or how many books).
 function Lib.sortRows(browser)
+    local m = browser and browser.menu
+    if m and type(m.item_table) == "table" and m.item_table.gz_library_sub and Lib.isGroupList(m.item_table) then
+        local rows, cur = {}, Lib.groupSort()
+        for _i, d in ipairs(Lib.GROUP_SORTS) do
+            rows[#rows + 1] = { text = d[2], on = d[1] == cur, callback = function() set(browser, Lib.GROUP_SORT, d[1]) end }
+        end
+        local rev = gs():isTrue(Lib.GROUP_REVERSE)
+        rows[#rows + 1] = "-"
+        rows[#rows + 1] = { text = _("Reverse order"), on = rev, callback = function() set(browser, Lib.GROUP_REVERSE, not rev or nil) end }
+        return rows
+    end
     local Browser = require("gzreader_browser")
     local cur = select(3, Browser.sortParams())
     local rows = {}
@@ -743,14 +949,31 @@ function Lib.browseRows(browser)
         rows[#rows + 1] = { text = T(_("Search %1…"), Browser.serverName(browser)), callback = function() browser:promptSearch() end }
         rows[#rows + 1] = "-"
     end
-    -- (back at the whole Library from a list Browse opened)
+    -- (back at the whole Library from a list Browse opened; one step back from a list opened in it:
+    -- an author's books → Authors)
     local m = browser.menu
     if m and type(m.item_table) == "table" and m.item_table.gz_library_sub then
+        local stack = m.item_table_stack or {}
+        local prev = #stack >= 2 and stack[#stack]
+        if prev then
+            rows[#rows + 1] = { text = "\u{2039} " .. tostring(Lib.listName(prev.gz_list_title or prev.title) or _("Back")), callback = function() Lib.back(browser) end }
+        end
         rows[#rows + 1] = { text = _("Library"), callback = function() Lib.home(browser) end }
+        rows[#rows + 1] = "-"
+        -- (its own Search authors…, Refresh…: first)
+        local acts = m.item_table.gz_actions or {}
+        if #acts > 0 then
+            local own = {}
+            for _i, e in ipairs(acts) do own[#own + 1] = { text = e.text, callback = e.callback } end
+            own[#own + 1] = "-"
+            for i = #own, 1, -1 do table.insert(rows, 1, own[i]) end
+        end
     end
     local ok, root = pcall(browser.rootItems, browser)
+    local listed = 0 -- (the Catalog's lists: ten at most, whatever is above them)
     for _i, it in ipairs(ok and type(root) == "table" and root or {}) do
-        if type(it) == "table" and it.callback and it.text and it.gz_action ~= "search" and it.select_enabled ~= false and #rows < 12 then
+        if type(it) == "table" and it.callback and it.text and it.gz_action ~= "search" and it.select_enabled ~= false and listed < 10 then
+            listed = listed + 1
             local callback = it.callback
             -- (the Catalog's other pages are whole pages of their own, bookshops in the Bookshelf view:
             -- here the magazines open as a list in the Library, and audiobooks are a format to show)
@@ -764,7 +987,7 @@ function Lib.browseRows(browser)
             end
         end
     end
-    if Lib.canRequest(browser) and #rows < 13 then
+    if Lib.canRequest(browser) then
         rows[#rows + 1] = "-"
         rows[#rows + 1] = { text = _("Book requests"), callback = function()
             browser.gz_browse_over = browser.menu and browser.menu.item_table or nil
@@ -772,6 +995,15 @@ function Lib.browseRows(browser)
         end }
     end
     return rows
+end
+
+--- One step back from a list opened in a list Browse opened (an author's books → Authors).
+function Lib.back(browser)
+    local m = browser and browser.menu
+    if not m or #(m.item_table_stack or {}) < 2 then return Lib.home(browser) end
+    local prev = table.remove(m.item_table_stack)
+    m._gz_top = nil
+    m:switchItemTable(prev.gz_list_title or prev.title, prev)
 end
 
 --- Back at the Library's own list from a list Browse opened.
@@ -790,11 +1022,16 @@ function Lib.setView(browser, view)
 end
 
 --- What the row over the books shows (pure but for the settings): the three drop-downs' names.
-function Lib.barLabels()
+--- `m`: the menu; in a list Browse opened, Browse says which (Authors, Ada Marsh…), and a list of
+--- authors, series… is in its own order (Name, Most books).
+function Lib.barLabels(m)
     -- ("All books", or with a format chosen "All books · EPUB")
     local filter = Lib.filterLabel()
     if Lib.format() ~= "all" then filter = filter .. " \u{00B7} " .. Lib.formatLabel() end
-    return { sort = sort_label(), filter = filter, browse = _("Browse") }
+    local sub = Lib.subName(m)
+    local sort = sort_label()
+    if sub and Lib.isGroupList(m.item_table) then sort = Lib.groupSortLabel() end
+    return { sort = sort, filter = filter, browse = sub or _("Browse") }
 end
 
 --- The lines over the books: none now (the row of drop-downs has Search and the rest).

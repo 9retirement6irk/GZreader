@@ -4,7 +4,8 @@ Grimmory covers for the Grimmory tab, kept fast on a Kindle 3.
 Grimmory has no small cover size: its thumbnail is 250 x 350 (audiobooks
 250 x 250), 10–20 KB. So:
 - each thumbnail is downloaded once and kept in koreader/cache/gzreader-covers
-  (<id>.jpg, <id>-a.jpg for audiobook covers; a <id>.none marker when
+  (<id>.jpg, <id>-a.jpg for audiobook covers, <author id>-p.jpg for an author's
+  photo; a <id>.none marker when
   Grimmory has none, so it isn't asked again);
 - only the covers of the page on screen are fetched, in the background
   process, one page at a time;
@@ -58,7 +59,8 @@ function Covers.dir()
 end
 
 local function base(id, kind)
-    return Covers.dir() .. "/" .. tostring(id) .. (kind == "audiobook" and "-a" or "")
+    -- (an author's photo is kept by the author's id: "-p", apart from the book of that number)
+    return Covers.dir() .. "/" .. tostring(id) .. (kind == "audiobook" and "-a" or kind == "author" and "-p" or "")
 end
 
 function Covers.path(id, kind) return base(id, kind) .. ".jpg" end

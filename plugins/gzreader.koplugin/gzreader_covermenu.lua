@@ -57,6 +57,15 @@ local function coverOf(entry)
     return book.id, entry.cover_kind
 end
 
+--- The picture of a line that isn't a book (gzreader_browser.lua puts one on authors, series and
+--- magazines): its id and kind for gzreader_covers.lua, or nil when it has none to fetch.
+local function pictureOf(entry)
+    local pic = type(entry) == "table" and entry.book == nil and entry.gz_picture
+    if type(pic) ~= "table" or pic.id == nil then return nil end
+    return pic.id, pic.kind
+end
+CoverMenu.pictureOf = pictureOf
+
 function CoverMenu.hasBooks(items)
     for _i, e in ipairs(items or {}) do
         if coverOf(e) then return true end
@@ -105,6 +114,31 @@ local function coverWidget(entry, w, h)
     end
     local title = entry.book and entry.book.title or entry.text
     return placeholder(w, h, title)
+end
+
+--- The picture of an author, a series or a magazine, fitted to w x h: the photo or cover once it's
+--- here; else a grey card with the author's initials, or the name.
+local function pictureWidget(entry, w, h)
+    local id, kind = pictureOf(entry)
+    local bb = id and Covers.image(id, kind, w, h)
+    if bb then
+        return CenterContainer:new{
+            dimen = Geom:new{ w = w, h = h },
+            FrameContainer:new{ padding = 0, margin = 0, bordersize = Size.border.thin, ImageWidget:new{ image = bb, image_disposable = false } },
+        }
+    end
+    local pic = entry.gz_picture or {}
+    if pic.kind == "author" then
+        local side = math.min(w, h)
+        return CenterContainer:new{ dimen = Geom:new{ w = w, h = h }, FrameContainer:new{
+            width = side, height = side, padding = 0, margin = 0, radius = math.floor(side / 2),
+            bordersize = Size.border.thin, color = Blitbuffer.COLOR_DARK_GRAY, background = Blitbuffer.COLOR_LIGHT_GRAY,
+            CenterContainer:new{ dimen = Geom:new{ w = side - 2 * Size.border.thin, h = side - 2 * Size.border.thin },
+                TextWidget:new{ text = require("gzreader_library").initials(entry.gz_name or entry.text), face = Font:getFace("cfont", math.max(10, math.floor(side / Screen:scaleBySize(3.2)))),
+                    bold = true, fgcolor = Blitbuffer.COLOR_DARK_GRAY } },
+        } }
+    end
+    return placeholder(w, h, entry.gz_name or entry.text)
 end
 
 --- Something small drawn by hand (the Library's device mark, a track, the Covers / List key's pictures).
@@ -209,7 +243,7 @@ function Item:init()
                 HorizontalGroup:new{ HorizontalSpan:new{ width = pad }, shortcut },
             })
         end
-    elseif self.mosaic and not coverOf(entry) then
+    elseif self.mosaic and not coverOf(entry) and not entry.gz_picture then
         -- a line that isn't a book (Search…, Load more…): a framed label
         -- where a cover would be, cover-sized
         local title_h = Screen:scaleBySize(20)
@@ -243,8 +277,8 @@ function Item:init()
     elseif self.mosaic then
         local title_h = Screen:scaleBySize(20)
         local cw, ch = w - 2 * pad, h - title_h - 3 * pad
-        local cover = coverOf(entry) and coverWidget(entry, cw, ch) or placeholder(cw, ch, entry.text)
-        local title = entry.book and (entry.book.title or entry.text) or entry.text or ""
+        local cover = coverOf(entry) and coverWidget(entry, cw, ch) or (entry.gz_picture and pictureWidget(entry, cw, ch)) or placeholder(cw, ch, entry.text)
+        local title = entry.book and (entry.book.title or entry.text) or entry.gz_name or entry.text or ""
         local stack = VerticalGroup:new{
             align = "center",
             VerticalSpan:new{ width = pad },
@@ -270,9 +304,10 @@ function Item:init()
             table.insert(row, shortcut)
             table.insert(row, HorizontalSpan:new{ width = Size.span.horizontal_default })
         end
-        local has_cover = coverOf(entry) ~= nil
+        -- (an author, a series, a magazine: its picture where a book's cover would be)
+        local has_cover = coverOf(entry) ~= nil or (entry.book == nil and entry.gz_picture ~= nil)
         if has_cover then
-            table.insert(row, coverWidget(entry, cover_w, cover_h))
+            table.insert(row, coverOf(entry) and coverWidget(entry, cover_w, cover_h) or pictureWidget(entry, cover_w, cover_h))
             table.insert(row, HorizontalSpan:new{ width = Screen:scaleBySize(10) })
         end
         local used = Size.padding.fullscreen * 2 + (shortcut and (sc_side + Size.span.horizontal_default) or 0)
@@ -297,6 +332,12 @@ function Item:init()
             end
         else
             table.insert(texts, TextWidget:new{ text = entry.text or "", face = Font:getFace("cfont", 19), max_width = text_w })
+            -- (a group: how many books, or issues, under its name)
+            if entry.gz_kind ~= nil and entry.mandatory and entry.mandatory ~= "" then
+                table.insert(texts, VerticalSpan:new{ width = Screen:scaleBySize(2) })
+                table.insert(texts, TextWidget:new{ text = entry.mandatory, face = Font:getFace("cfont", 14),
+                    fgcolor = Blitbuffer.COLOR_DARK_GRAY, max_width = text_w })
+            end
         end
         table.insert(row, texts)
         content = LeftContainer:new{ dimen = Geom:new{ w = w, h = h - Size.line.thick }, row }
@@ -465,7 +506,7 @@ function CoverMenu.libraryBar(m, plugin, width)
     local Browser = require("gzreader_browser")
     local browser = Browser.current
     local h = S(Lib.BAR)
-    local labels = Lib.barLabels()
+    local labels = Lib.barLabels(m)
     local keys = {}
     local function key(inner, callback)
         local k = BarKey:new{ inner = inner, callback = callback, show_parent = m.show_parent }
@@ -482,10 +523,10 @@ function CoverMenu.libraryBar(m, plugin, width)
         return key(CenterContainer:new{ dimen = Geom:new{ w = math.min(each, t:getSize().w + S(4)), h = h - Size.line.thick }, t },
             function(at) if browser then Lib.drop(browser, at, rows_of(browser)) end end)
     end
-    -- (a list Browse opened: the order where it's a server's book list; what's shown is the Library's own)
-    local sub = type(m.item_table) == "table" and m.item_table.gz_library_sub == true
-    local sort = (not sub or m.item_table.gz_reopen) and drop(labels.sort, Lib.sortRows) or nil
-    local show = not sub and drop(labels.filter, Lib.filterRows) or nil
+    -- (the same keys over a list Browse opened: its order, what's shown, and Browse, which says
+    -- which list it is: gzreader_library.lua's Lib.arrange applies them to it)
+    local sort = drop(labels.sort, Lib.sortRows)
+    local show = drop(labels.filter, Lib.filterRows)
     local browse = drop(labels.browse, Lib.browseRows)
     -- the request key: a book with a plus on it
     local ask = ask_w > 0 and key(Paint:new{ w = ask_w, h = h - Size.line.thick, paint = function(bb, x, y, pw, ph)
@@ -728,6 +769,7 @@ function CoverMenu.build(m, plugin, mode, select_number, no_recalculate_dimen)
             table.insert(row, item)
             table.insert(layout_row, item)
             local id, kind = coverOf(e)
+            if not id then id, kind = pictureOf(e) end
             if id then wanted[#wanted + 1] = { id = id, kind = kind } end
         end
         -- (the Library's last row starts at the left, under the others)
@@ -754,6 +796,7 @@ function CoverMenu.build(m, plugin, mode, select_number, no_recalculate_dimen)
             table.insert(rows_group, item)
             table.insert(m.layout, { item })
             local id, kind = coverOf(e)
+            if not id then id, kind = pictureOf(e) end
             if id then wanted[#wanted + 1] = { id = id, kind = kind } end
         end
         m._gz_row_h = row_h

@@ -365,12 +365,13 @@ function HB.things(plugin, ctx)
                 picks[#picks + 1] = { id = b.id, title = b.title, by = b.author, open = page_of(b) }
             end
             -- (the card's title: all of them as a list, a tap on one for its page)
+            -- (in the Library tab, under its row of keys, as a list Browse opens: the books' order, what's shown, covers or a list)
             local function show_all()
-                local br = require("gzreader_browser"):new(plugin)
-                br:show({ section = "books" })
-                local items = {}
-                for _i, b in ipairs(found) do items[#items + 1] = br:bookItem(b) end
-                br:push(_("Discover"), items)
+                require("gzreader_browser").openInLibrary(plugin, _("Discover"), function(br)
+                    local items = {}
+                    for _i, b in ipairs(found) do items[#items + 1] = br:bookItem(b) end
+                    return items
+                end)
             end
             add({ id = "discover", label = _("Discover"), title = pick.title, by = pick.author, picks = picks, open = page_of(pick), all = show_all })
             -- (their covers, the ones the lists haven't fetched yet: only with Wi-Fi on already; drawn when they've come)
