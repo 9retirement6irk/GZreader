@@ -327,6 +327,12 @@ function M.build(p)
         help_text = _("Plugins and other extras from outside GZreader, and ZenPM, ZenLabs' package manager, to install them with."),
         sub_item_table_func = M.gzPage(p.gzreader, "addonItems"),
     }, "settings_advanced")
+    -- (a printer on the Wi-Fi, for a book's pages and notes: gzreader_print.lua)
+    general_out[#general_out + 1] = icon({
+        text = _("Printing"),
+        help_text = _("Set up a printer on your Wi-Fi to print a book's pages and your notes."),
+        sub_item_table_func = M.gzPage(p.gzreader, "printItems"),
+    }, "connect")
     if setup then general_out[#general_out + 1] = setup end
     if #performance > 0 then
         general_out[#general_out + 1] = icon({

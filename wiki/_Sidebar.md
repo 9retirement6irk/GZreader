@@ -38,6 +38,7 @@
 **More than books**
 
 - [Notes](Notes)
+- [Printing](Printing)
 - [Calendar](Calendar)
 - [Music](Music)
 - [House (Home Assistant)](House)

@@ -661,6 +661,9 @@ end
 --- Settings → General → Add-ons (ZenPM): gzreader_addons.lua.
 function Grimmory:addonItems() return require("gzreader_addons").items(self) end
 
+--- Settings → General → Printing (gzreader_print.lua).
+function Grimmory:printItems() return require("gzreader_print").settingsItems(self) end
+
 function Grimmory:menuItems()
     -- (who is signed in, and the ways to connect: the account row's own page, accountItems)
     -- (the help texts name the server signed in to: Grimmory or BookOrbit)

@@ -23,6 +23,7 @@ Everything GZreader does, in short. Each server connection is optional, and not 
 ## Beyond books
 
 - **Notes** from Memos: sticky notes, a journal, checklists, and drawing with a finger or a pen. → [Notes](Notes)
+- **Printing**: a book's pages and your notes on a printer on your Wi-Fi. → [Printing](Printing)
 - **Calendar**: agenda, day, week and month, and on the sleep screen. → [Calendar](Calendar)
 - **House**: your Home Assistant rooms, lights and locks. → [House](House)
 - **Recipes** from Mealie, to read while you cook. → [Recipes](Recipes)

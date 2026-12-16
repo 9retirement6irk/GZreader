@@ -10,6 +10,7 @@ return {
         version = "next",
         changes = {
             { short = "Library (BookOrbit): a key to request a book the server doesn't have, and Book requests under Browse", text = "With BookOrbit, the Library tab has a request key (a book with a plus) beside search: give a title and, if you like, the author, choose Book or Audiobook, and it's sent to BookOrbit's Requests. Your requests and their state are then listed; they're also under Browse → Book requests, where a waiting one can be cancelled. Sending needs BookOrbit's API key with “Request books” ticked, as before." },
+            { short = "Printing: a book's pages and your notes on a printer on your Wi-Fi", text = "GZreader prints on a network printer (IPP: AirPrint and IPP Everywhere printers). Set one up in Settings → General → Printing: GZreader looks for printers on your Wi-Fi, or takes an address. In a book, the quick panel's Print tile prints this page or pages you choose (3-5, or 2, 7-9), as you see them, highlights included. An open note's options have Print…: its text is laid out for the paper, and each drawing or picture gets a page. The drawing screen's ⋮ has Print (this page, or all pages): each page as it is, with its paper. Pages are made on the Kindle, so no computer is needed; the printer has to take PDF or JPEG. Letter or A4, one side." },
         },
     },
     {

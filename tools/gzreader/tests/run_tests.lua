@@ -14538,8 +14538,8 @@ print("Notes (Memos v0.31)")
                 local opts = o1 and o2 and dsrc3:sub(o1, o2) or ""
                 local order = {}
                 for id in opts:gmatch('rows%[#rows %+ 1%] = { id = "([%w-]+)"') do order[#order + 1] = id end
-                check(table.concat(order, ",") == "immich,whole,links,clear,delete-page,show-note,cancel,archive-note,delete-note",
-                    "its ⋮: (Picture from Immich, Whole page when zoomed, a PDF page's links,) Erase page, Delete page (with other pages), (a planner's Show as a note,) Close without saving, a note's Archive and Delete; no New page " .. table.concat(order, ","))
+                check(table.concat(order, ",") == "immich,whole,links,print-page,print-all,clear,delete-page,show-note,cancel,archive-note,delete-note",
+                    "its ⋮: (Picture from Immich, Whole page when zoomed, a PDF page's links,) Print this page, Print all pages, Erase page, Delete page (with other pages), (a planner's Show as a note,) Close without saving, a note's Archive and Delete; no New page " .. table.concat(order, ","))
                 check(opts:find('if #(self.pages or {}) > 1 then rows[#rows + 1] = { id = "delete-page"', 1, true) ~= nil
                     and dsrc3:find('elseif t.id == "delete-page" then', 1, true) ~= nil and dsrc3:find("self:askDeletePage(self.index)", 1, true) ~= nil,
                     "…Delete page only when the note has other pages, and it asks first")
@@ -30746,6 +30746,430 @@ print("Voice notes (gzreader_voicenote.lua, gzreader_recorder.lua): recorded wit
     Recorder.key = key_was
     G_reader_settings:saveSetting("gzreader_mic", nil)
     Recorder._maybe = nil
+    os.execute("rm -rf '" .. dir .. "'")
+end)()
+
+print("Printing (gzreader_print.lua, gzreader_ipp.lua): a book's pages and notes on a network printer")
+;(function()
+    local Ipp = require("gzreader_ipp")
+    local Print = require("gzreader_print")
+    local lfs = require("libs/libkoreader-lfs")
+    local PP = PORT + 91
+    local dir = WORK .. "/print"
+    os.execute("rm -rf '" .. dir .. "' && mkdir -p '" .. dir .. "'")
+    local function start(flags)
+        os.execute("python3 -I " .. PLUGIN .. "/../../tools/gzreader/emulator/demo/mock_printer.py " .. PP .. " " .. flags
+            .. " > " .. WORK .. "/printer.log 2>&1 & echo $! > " .. WORK .. "/printer.pid")
+        for _try = 1, 50 do
+            local pp = io.popen("curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:" .. PP .. "/__jobs"); local cc = pp:read("*a"); pp:close()
+            if cc == "200" then break end
+            socket.sleep(0.2)
+        end
+    end
+    local function stop() os.execute("kill $(cat " .. WORK .. "/printer.pid) 2>/dev/null"); socket.sleep(0.3) end
+    local function set(q) os.execute("curl -s -X POST 'http://127.0.0.1:" .. PP .. "/__set?" .. q .. "' >/dev/null") end
+    local function reset() os.execute("curl -s -X POST 'http://127.0.0.1:" .. PP .. "/__reset' >/dev/null") end
+    local function jobs() return json.decode(io.popen("curl -s http://127.0.0.1:" .. PP .. "/__jobs"):read("*a")).jobs end
+    local HERE = "127.0.0.1:" .. PP
+
+    -- a printer's address, however it's typed
+    local ad1, ad2, ad3 = Ipp.address("192.168.1.20"), Ipp.address("ipps://printer.local:8443/printers/Den"), Ipp.address(" http://cups.example.com:631/printers/Office ")
+    check(ad1.uri == "ipp://192.168.1.20:631/ipp/print" and ad1.url == "http://192.168.1.20:631/ipp/print" and ad1.shown == "192.168.1.20" and not ad1.secure,
+        "print: a bare address means IPP on port 631 at /ipp/print (what AirPrint and IPP Everywhere printers answer on)")
+    check(ad2.uri == "ipps://printer.local:8443/printers/Den" and ad2.url == "https://printer.local:8443/printers/Den" and ad2.secure
+        and ad3.uri == "ipp://cups.example.com:631/printers/Office" and ad3.url == "http://cups.example.com:631/printers/Office",
+        "print: ipp://, ipps://, http:// and https:// addresses, a port and a path of their own (a CUPS queue)")
+    check(Ipp.address("") == nil and Ipp.address("my printer") == nil and Ipp.address("ftp://x") == nil and Ipp.address("host:99999") == nil
+        and Ipp.address("ipp://user:pw@10.0.0.5/ipp/print").uri == "ipp://10.0.0.5:631/ipp/print" and Ipp.address("10.0.0.5:631").port == 631,
+        "print: what isn't an address is refused; a name and password in one are dropped")
+
+    -- the wire format
+    local req = Ipp.encode{ op = Ipp.PRINT_JOB, id = 7, uri = "ipp://p/ipp/print", user = "GZreader",
+        operation = { { "document-format", "mime", "image/jpeg" } }, job = { { "copies", "integer", 2 }, { "media", "keyword", "iso_a4_210x297mm" } } }
+    check(req:sub(1, 8) == "\2\0\0\2\0\0\0\7" and req:byte(9) == 1 and req:sub(10, 12) == "\71\0\18" and req:find("attributes%-charset\0\5utf%-8") ~= nil
+        and req:find("\69\0\11printer%-uri\0\17ipp://p/ipp/print") ~= nil and req:find("\2\33\0\6copies\0\4\0\0\0\2", 1, true) ~= nil and req:byte(#req) == 3,
+        "print: a request's bytes: IPP 2.0, the operation, its id, the charset first, the job's own attributes in their group, the end tag")
+    local many = Ipp.attribute{ "requested-attributes", "keyword", { "a", "bb" } }
+    check(many == "\68\0\20requested-attributes\0\1a\68\0\0\0\2bb" and Ipp.attribute{ "r", "range", { 1, 9 } } == "\51\0\1r\0\8\0\0\0\1\0\0\0\9"
+        and Ipp.attribute{ "b", "boolean", true } == "\34\0\1b\0\1\1",
+        "print: an attribute with several values, a range, a yes/no")
+    local answer = "\2\0\0\0\0\0\0\7\1" .. Ipp.attribute{ "attributes-charset", "charset", "utf-8" } .. "\2" .. Ipp.attribute{ "job-id", "integer", 42 }
+        .. Ipp.attribute{ "job-state", "enum", 5 } .. Ipp.attribute{ "job-state-reasons", "keyword", { "job-printing", "x" } } .. "\3"
+    local dec = Ipp.decode(answer)
+    check(dec and dec.status == 0 and dec.id == 7 and Ipp.get(dec, "job-id") == 42 and Ipp.get(dec, "job-state") == 5
+        and #Ipp.get(dec, "job-state-reasons", true) == 2 and Ipp.get(dec, "nothing") == nil,
+        "print: an answer read back: its status, the job's number and state, a list")
+    check(Ipp.decode("") == nil and Ipp.decode("<html>404</html>") == nil and Ipp.decode(answer:sub(1, #answer - 6)) == nil and Ipp.decode(nil) == nil,
+        "print: what isn't IPP, or is cut short, is told apart (never an error)")
+    check(Ipp.ok(0) and Ipp.ok(1) and not Ipp.ok(0x040A) and Ipp.why(0x040A) == "format" and Ipp.why(0x0506) == "not_accepting" and Ipp.why(0x0507) == "busy"
+        and Ipp.why(0x0499) == "ipp_0499" and Ipp.jobDone(9) and Ipp.jobDone(8) and not Ipp.jobDone(5) and Ipp.JOB_STATE[9] == "completed",
+        "print: the printer's statuses and a job's states, in words")
+
+    -- a printer asked what it is
+    start("")
+    local addr = Ipp.address(HERE)
+    local caps, cerr = Ipp.printer(addr)
+    check(caps and cerr == nil and caps.name == "Mock Printer" and caps.model == "GZreader Mock 9000" and caps.state == 3 and caps.accepting == true and #caps.reasons == 0,
+        "print: the printer says who it is, that it's idle and taking jobs")
+    check(caps and caps.formats["application/pdf"] and caps.formats["image/jpeg"] and caps.color == true and caps.modes.monochrome and caps.sides["one-sided"]
+        and caps.copies_max == 99 and caps.scaling.fit and caps.media_default == "na_letter_8.5x11in" and #caps.media == 3,
+        "print: …what it takes (PDF, JPEG), colour, sides, copies, its paper (a collection in its answer stepped over)")
+    local fake = dir .. "/fake.jpg"
+    local function fakeJpeg(to, w, h, comps)
+        local fh = io.open(to, "wb")
+        fh:write("\255\216\255\224\0\16JFIF\0\1\1\0\0\1\0\1\0\0\255\192\0\17\8" .. string.char(math.floor(h / 256), h % 256, math.floor(w / 256), w % 256, comps)
+            .. string.rep("\1\17\0", comps) .. string.rep("\0", 8 - 3 * comps + 3 * comps - 3 * comps) .. string.rep("x", 300) .. "\255\217")
+        fh:close()
+    end
+    fakeJpeg(fake, 1275, 1650, 1)
+    local job, jerr = Ipp.print(addr, { file = fake, format = "image/jpeg", name = "A note", copies = 3, media = "iso_a4_210x297mm", color = false, sides = "one-sided", scaling = "fit" }, caps)
+    local got = jobs()[1] or { asked = {} }
+    check(job and jerr == nil and job.id == 1 and job.state == 5 and got.name == "A note" and got.user == "GZreader" and got.format == "image/jpeg"
+        and got.bytes == lfs.attributes(fake, "size") and got.jpeg and got.jpeg.w == 1275 and got.jpeg.h == 1650,
+        "print: a document sent whole, with its name and kind; the printer takes it as a job")
+    check(got.asked.copies and got.asked.copies[1] == 3 and got.asked.media[1] == "iso_a4_210x297mm" and got.asked["print-color-mode"][1] == "monochrome"
+        and got.asked.sides[1] == "one-sided" and got.asked["print-scaling"][1] == "fit" and got.uri == "ipp://" .. HERE .. "/ipp/print",
+        "print: …with the copies, paper, black and white, one side, fitted to the paper")
+    local state = Ipp.job(addr, job and job.id or 0)
+    check(state and state.state == 9 and state.reasons[1] == "job-completed-successfully" and state.pages == 1 and select(2, Ipp.job(addr, 99)) == "not_found",
+        "print: asked how the job went: completed; a job it doesn't know: said so")
+    set("accepting=0")
+    local c2 = Ipp.printer(addr)
+    local refused = select(2, Ipp.print(addr, { file = fake, format = "image/jpeg" }, caps))
+    set("accepting=1&formats=image/jpeg")
+    local wrong = select(2, Ipp.print(addr, { file = fake, format = "application/pdf" }, caps))
+    local gone = select(2, Ipp.print(addr, { file = dir .. "/none.jpg", format = "image/jpeg" }, caps))
+    check(c2 and c2.accepting == false and refused == "not_accepting" and wrong == "format" and gone == "missing_file",
+        "print: a printer not taking jobs, a kind of document it doesn't take, a file that's gone: each told apart")
+    stop()
+    start("--grey --no-scaling")
+    local grey_caps = Ipp.printer(addr)
+    Ipp.print(addr, { file = fake, format = "image/jpeg", color = true, scaling = "fit", copies = 1 }, grey_caps)
+    got = jobs()[1] or { asked = { x = 1 } }
+    check(grey_caps and grey_caps.color == false and got.asked["print-color-mode"] == nil and got.asked["print-scaling"] == nil and got.asked.copies == nil,
+        "print: a black and white printer isn't asked for colour, nor one that can't fit for fitting, nor anyone for one copy")
+    stop()
+    check(select(2, Ipp.printer(addr)) == "unreachable", "print: no printer at the address: unreachable")
+    -- (something else answers there: Memos' mock, not a printer)
+    os.execute("python3 -I " .. PLUGIN .. "/../../tools/gzreader/emulator/demo/mock_memos.py " .. PP .. " > /dev/null 2>&1 & echo $! > " .. WORK .. "/printer.pid")
+    socket.sleep(1.2)
+    local not_printer = select(2, Ipp.printer(addr))
+    stop()
+    check(type(not_printer) == "string" and (not_printer:match("^http_") or not_printer == "not_ipp"), "print: something that isn't a printer answers there: said so (" .. tostring(not_printer) .. ")")
+
+    -- which pages
+    local function list(t) return t and table.concat(t, " ") or "nil" end
+    check(list(Print.ranges("3-5, 9", 20)) == "3 4 5 9" and list(Print.ranges("7", 20)) == "7" and list(Print.ranges("9,3,3-4", 20)) == "3 4 9"
+        and list(Print.ranges("-2", 20)) == "1 2" and list(Print.ranges("19-", 20)) == "19 20" and list(Print.ranges("2–3", 20)) == "2 3",
+        "print: pages as typed: 3-5, 9; in order, each once; -2 from the first, 19- to the last")
+    check(Print.ranges("", 20) == nil and Print.ranges("0", 20) == nil and Print.ranges("21", 20) == nil and Print.ranges("5-3", 20) == nil
+        and Print.ranges("a", 20) == nil and Print.ranges("1,,2", 20) == nil and Print.ranges("3", 0) == nil and Print.ranges("-", 20) == nil,
+        "print: pages that aren't in the book, or aren't pages: refused")
+
+    -- a page's place on the paper
+    local L, A4 = Print.PAPERS.letter, Print.PAPERS.a4
+    local scribe = Print.place(1860, 2480, L)
+    check(scribe.pw == 612 and scribe.ph == 792 and scribe.w == math.floor(8.5 * scribe.dpi + 0.5) and scribe.dpi <= Print.MAX_DPI
+        and scribe.x >= math.floor(0.39 * scribe.dpi) and scribe.y >= math.floor(0.39 * scribe.dpi) and scribe.iw == 1860 and scribe.scale == 1 and scribe.x + scribe.iw <= scribe.w - scribe.x + 1
+        and math.abs(scribe.iw / scribe.ih - 1860 / 2480) < 0.01,
+        "print: a Scribe's page on Letter: whole and as drawn (not resampled), a margin all round, no finer than the paper needs")
+    local k3 = Print.place(600, 800, A4)
+    local wide = Print.place(1650, 1275, L)
+    local same = Print.place(1155, 1530, L) -- (7.7 × 10.2 in at 150 per inch: the text area as drawn)
+    check(k3.dpi == Print.MIN_DPI and k3.iw > 600 and k3.pw == 595 and wide.pw == 792 and wide.ph == 612 and wide.w > wide.h
+        and same.scale == 1 and same.iw == 1155 and same.ih == 1530 and same.w == 1275 and same.h == 1650,
+        "print: a small screen's page is enlarged to the paper; a wide picture turns the sheet; a page drawn for the paper isn't resampled")
+
+    -- a drawing saved as just its ink (a piece of the page): on paper at the size it was drawn
+    local doodle = Print.place(465, 310, L, 1860)
+    local whole = Print.place(1860, 2480, L, 1860)
+    local banner = Print.place(1800, 400, L, 1860)
+    check(doodle.pw == 612 and doodle.iw / doodle.w > 0.2 and doodle.iw / doodle.w < 0.25 and math.abs(doodle.iw / doodle.ih - 1.5) < 0.02
+        and math.abs(doodle.x + doodle.iw / 2 - doodle.w / 2) <= 1 and whole.iw == scribe.iw and whole.w == scribe.w
+        and banner.pw == 612 and banner.iw / banner.w > 0.8 and Print.place(465, 310, L).pw == 792,
+        "print: a small drawing (a quarter of the screen wide) is a quarter of the sheet wide, not blown up to fill it; the sheet stays upright")
+
+    -- pages as one PDF
+    local pg1, pg2 = dir .. "/p1.jpg", dir .. "/p2.jpg"
+    fakeJpeg(pg1, 1275, 1650, 1)
+    fakeJpeg(pg2, 1650, 1275, 3)
+    local okpdf = Print.pdf({ { path = pg1, w = 1275, h = 1650, pw = 612, ph = 792, grey = true }, { path = pg2, w = 1650, h = 1275, pw = 792, ph = 612, grey = false } }, dir .. "/two.pdf")
+    start("")
+    Ipp.print(addr, { file = dir .. "/two.pdf", format = "application/pdf", name = "Two" }, caps)
+    local pdfdoc = (jobs()[1] or {}).pdf or { sizes = {}, images = {} }
+    check(okpdf and pdfdoc.pages == 2 and pdfdoc.xref_ok and pdfdoc.objects_ok and pdfdoc.sizes[1][1] == 612 and pdfdoc.sizes[1][2] == 792 and pdfdoc.sizes[2][1] == 792 and pdfdoc.sizes[2][2] == 612,
+        "print: pages as one PDF: a sheet each (one on its side), every object where its table says")
+    check(#pdfdoc.images == 2 and pdfdoc.images[1].space == "DeviceGray" and pdfdoc.images[1].jpeg and pdfdoc.images[1].jpeg.w == 1275 and pdfdoc.images[2].space == "DeviceRGB"
+        and pdfdoc.images[2].jpeg and pdfdoc.images[2].jpeg.h == 1275 and select(2, Print.pdf({ { path = dir .. "/none.jpg", w = 1, h = 1, pw = 612, ph = 792 } }, dir .. "/bad.pdf")) == "missing page"
+        and lfs.attributes(dir .. "/bad.pdf", "mode") == nil,
+        "print: …each page's JPEG inside as it is, grey or colour; a page that's gone: no PDF left behind")
+
+    -- a note for the paper
+    local html, words = Print.noteHtml("# Trip <plan>\n\nBring **warm** socks & a map.\n\n- Tent\n  - Pegs\n- [x] Stove\n- [ ] Gas\n\n1. Drive\n2. Walk\n\n---\n\n```\nlua code < 3\n```\n\n![sketch](/file/attachments/abc/sketch.png)\n\n#camping", "2026-12-14")
+    check(words == true and html:find("<h1>Trip &lt;plan&gt;</h1>", 1, true) ~= nil and html:find("Bring <b>warm</b> socks &amp; a map.", 1, true) ~= nil
+        and html:find('<p class="when">2026-12-14</p>', 1, true) ~= nil and html:find("#camping", 1, true) ~= nil,
+        "print: a note as HTML: its date, headings, words with their bold, tags; nothing of it read as HTML")
+    check(html:find("\226\128\162\194\160Tent", 1, true) ~= nil and html:find("margin-left:28pt; text-indent:-14pt;\">\226\128\162\194\160Pegs", 1, true) ~= nil
+        and html:find("[x]\194\160Stove", 1, true) ~= nil and html:find("[\194\160\194\160]\194\160Gas", 1, true) ~= nil and html:find("1.\194\160Drive", 1, true) ~= nil
+        and html:find("2.\194\160Walk", 1, true) ~= nil and html:find("<hr/>", 1, true) ~= nil and html:find("<pre>lua code &lt; 3</pre>", 1, true) ~= nil
+        and not html:find("sketch", 1, true),
+        "print: …bullets (indented under their item), ticked and unticked boxes, numbers, a divider, code as code; a picture's line left to its own page")
+    local w2 = select(2, Print.noteHtml("![a](b.png)\n\n&nbsp;\n", nil))
+    local pics = Print.notePictures({ attachments = { { name = "attachments/1", filename = "drawing.png", type = "image/png" }, { name = "attachments/2", filename = "voice-note-1.wav", type = "audio/wav" },
+        { name = "attachments/3", filename = "scan.JPG", type = "" }, { name = "attachments/4", filename = "plan.pdf", type = "application/pdf" },
+        { name = "attachments/5", filename = "web.png", type = "image/png", link = "https://example.com/web.png" } } })
+    check(w2 == false and #pics == 2 and pics[1].filename == "drawing.png" and pics[2].filename == "scan.JPG" and #Print.notePictures({}) == 0,
+        "print: a note that is only a picture has no text page; its drawings and photos are its pages (not a recording, a PDF or a link)")
+
+    -- the job: ask the printer, make the pages, send, hear how it went
+    local written = {}
+    local write_was = Print.writePage
+    Print.writePage = function(bb, to, paper, grey, span)
+        fakeJpeg(to, bb.w, bb.h, grey and 1 or 3)
+        written[#written + 1] = { paper = paper.id, grey = grey, span = span }
+        return { path = to, w = bb.w, h = bb.h, pw = paper.w, ph = paper.h, grey = grey }
+    end
+    local function newJob(count, extra)
+        os.execute("rm -rf '" .. dir .. "/job' && mkdir -p '" .. dir .. "/job'")
+        local j = { address = HERE, paper = L, grey = false, title = "Dune", dir = dir .. "/job", poll_every = 0.05, poll_for = 2, retry_wait = 0.05,
+            produce = function(add) for i = 1, count do if add({ w = 1275, h = 1650, n = i }) == false then return end end end }
+        for k, v in pairs(extra or {}) do j[k] = v end
+        return j
+    end
+    reset()
+    local res = Print.run(newJob(3))
+    local outs = jobs()
+    check(res.ok and res.pages == 3 and res.format == "pdf" and res.jobs == 1 and res.state == "completed" and #outs == 1 and outs[1].name == "Dune"
+        and outs[1].format == "application/pdf" and outs[1].pdf.pages == 3 and outs[1].pdf.objects_ok and outs[1].asked.media[1] == "na_letter_8.5x11in"
+        and outs[1].asked["print-color-mode"][1] == "color" and outs[1].asked.copies == nil and outs[1].polls >= 1,
+        "print: three pages to a printer that takes PDF: one job, one PDF, on Letter; the printer says completed")
+    check(Print.resultText(res) == "Printed: 3 pages." and Print.resultText({ ok = true, pages = 1, state = "processing" }) == "Sent 1 page to the printer."
+        and Print.resultText({ ok = true, pages = 2, state = "stopped" }):find("holding the job", 1, true) ~= nil,
+        "print: said afterwards: Printed: 3 pages. (or Sent, while the printer is still at it)")
+    reset(); set("formats=image/jpeg")
+    written = {}
+    res = Print.run(newJob(2, { grey = true, paper = A4, copies = 2 }))
+    outs = jobs()
+    check(res.ok and res.format == "jpeg" and res.jobs == 2 and #outs == 2 and outs[1].name == "Dune (1/2)" and outs[2].name == "Dune (2/2)" and outs[1].jpeg.components == 1
+        and outs[1].asked.media[1] == "iso_a4_210x297mm" and outs[1].asked["print-color-mode"][1] == "monochrome" and outs[1].asked.copies[1] == 2
+        and written[1].paper == "a4" and written[1].grey == true and outs[2].polls >= 1 and outs[1].polls == 0,
+        "print: a printer that only takes JPEG: a job for each page, in order, named 1/2 and 2/2; black and white, A4 and two copies as asked")
+    reset(); set("formats=image/pwg-raster,image/urf")
+    res = Print.run(newJob(1))
+    check(not res.ok and res.err == "no_format" and #jobs() == 0 and #written == 2 and Print.why("no_format"):find("neither PDF nor JPEG", 1, true) ~= nil,
+        "print: a printer that takes neither PDF nor JPEG: said so, before any page is made")
+    reset(); set("accepting=0&reasons=media-empty-error")
+    res = Print.run(newJob(1))
+    check(not res.ok and res.err == "not_accepting" and Print.resultText(res) == "The printer isn't taking jobs right now (media-empty-error).",
+        "print: a printer that isn't taking jobs: said so, with its own reason (out of paper)")
+    reset(); set("fail=0507")
+    res = Print.run(newJob(1))
+    check(not res.ok and res.err == "busy" and Print.resultText(res):find("busy", 1, true) ~= nil, "print: a printer that stays busy: tried a few times, then said so")
+    reset(); set("end=8")
+    res = Print.run(newJob(1))
+    check(not res.ok and res.err == "aborted" and res.state == "aborted" and res.reasons[1] == "document-format-error" and Print.resultText(res):find("gave up on the job", 1, true) ~= nil,
+        "print: a job the printer gives up on: said so")
+    reset()
+    res = Print.run(newJob(Print.MAX_PAGES + 5))
+    check(res.ok and res.pages == Print.MAX_PAGES and Print.MAX_PAGES == 50 and jobs()[1].pdf.pages == 50, "print: never more than 50 pages in one go")
+    reset()
+    res = Print.run(newJob(4, { produce = function(add)
+        add({ w = 100, h = 100 })
+        local fh = io.open(dir .. "/job/cancel", "w"); fh:write("1"); fh:close()
+        add({ w = 100, h = 100 }); add({ w = 100, h = 100 })
+    end }))
+    check(not res.ok and res.err == "cancelled" and #jobs() == 0 and Print.resultText(res) == "Printing cancelled.", "print: cancelled while the pages are made: nothing is sent")
+    res = Print.run(newJob(0))
+    local broke = Print.run(newJob(1, { produce = function() error("no page") end }))
+    check(res.err == "nothing" and broke.err == "draw" and #jobs() == 0 and Print.run({ address = "" }).err == "no_printer",
+        "print: nothing to print, pages that can't be drawn, no printer set up: each said, nothing sent")
+    stop()
+    res = Print.run(newJob(1))
+    check(res.err == "unreachable" and Print.resultText(res):find("couldn't be reached", 1, true) ~= nil and Print.resultText(res):find("Settings → General → Printing", 1, true) ~= nil,
+        "print: the printer off or on another network: said so, with where its address is set")
+    check(Print.progressText("page 3", 12) == "Making page 3 of 12 ready…" and Print.progressText("page 1") == "Making page 1 ready…"
+        and Print.progressText("sending 2 5") == "Sending page 2 of 5 to the printer…" and Print.progressText("sending") == "Sending to the printer…"
+        and Print.progressText("waiting") == "Sent. Waiting for the printer…" and Print.progressText(nil) == "Asking the printer…",
+        "print: the window says where it is: asking, making page 3 of 12 ready, sending, waiting")
+
+    -- from a book: the tile, the window, the pages
+    start("")
+    local AsyncP, NetP = require("gzreader_async"), require("gzreader_net")
+    local sync_was, run_was, usb_was = AsyncP.sync, NetP.run, NetP.usb
+    AsyncP.sync = true
+    NetP.run = function(fn) return fn() end
+    NetP.usb = false
+    local BD, IM, CB = package.loaded["ui/widget/buttondialog"], package.loaded["ui/widget/infomessage"], package.loaded["ui/widget/confirmbox"]
+    local bd_new, im_new, cb_new = rawget(BD, "new"), rawget(IM, "new"), rawget(CB, "new")
+    local dialogs, said, asked = {}, {}
+    BD.new = function(_s, o) o.setTitle = function(dl, t) dl.title = t end; dialogs[#dialogs + 1] = o; return o end
+    IM.new = function(_s, o) said[#said + 1] = o.text; return o end
+    CB.new = function(_s, o) asked = o; return o end
+    local store_was = plugin.store.print
+    plugin.store.print = nil
+    local ui = { document = { file = "/mnt/us/GZreader/books/Dune.epub", getPageCount = function() return 300 end }, doc_props = { display_title = "Dune" },
+        getCurrentPage = function() return 12 end }
+    check(Print.hasPrinter(plugin) == false and Print.paper(plugin).id == "letter", "print: no printer yet; Letter until told otherwise")
+    local tile = Print.tile(plugin, ui)
+    check(tile and tile.id == "print" and tile.label == "Print" and tile.icon == "print" and lfs.attributes(PLUGIN .. "/icons/panel/print.svg", "mode") == "file"
+        and Print.tile(plugin, nil) == nil and Print.tile(plugin, {}) == nil, "print: the quick panel's Print tile, in a book")
+    NetP.usb = true
+    check(Print.tile(plugin, ui) == nil and Print.available(plugin) == false, "print: not on a Kindle that syncs through a computer (no Wi-Fi to print over)")
+    NetP.usb = false
+    local in_catalog = false
+    for _i, g in ipairs(require("gzreader_panel").catalog()) do
+        if g.id == "book" then for _j, t in ipairs(g.tiles) do if t.id == "print" then in_catalog = true end end end
+    end
+    check(in_catalog, "print: Settings → Home and tabs → Quick panel lists the tile (it can be hidden)")
+    Print.store(plugin).address, Print.store(plugin).name = HERE, "Den printer"
+    local pages_was, page_was = Print.bookPages, Print.bookPage
+    local drawn = {}
+    Print.bookPage = function(_ui, p, paper) drawn[#drawn + 1] = p .. paper.id; return { w = 1404, h = 1872, free = function() end } end
+    local bdlg = Print.bookDialog(plugin, ui)
+    check(bdlg and bdlg.title == "Print on Letter paper" and bdlg.buttons[1][1].text == "This page (12)" and bdlg.buttons[2][1].text == "Pages…"
+        and bdlg.buttons[3][1].text == "Printer: Den printer" and bdlg.buttons[4][1].text == "Cancel", "print: the tile's window: This page (12), Pages…, the printer, on which paper")
+    reset(); said = {}
+    bdlg.buttons[1][1].callback()
+    outs = jobs()
+    check(#outs == 1 and outs[1].name == "Dune" and outs[1].pdf.pages == 1 and drawn[1] == "12letter" and said[#said] == "Printed: 1 page."
+        and lfs.attributes(WORK .. "/cache/gz-print", "mode") == nil,
+        "print: This page: the page showing, drawn and sent under the book's name; Printed: 1 page.; the work files gone")
+    reset(); drawn, said, asked = {}, {}, nil
+    Print.store(plugin).paper = "a4"
+    Print.book(plugin, ui, Print.ranges("3-5, 40", 300))
+    outs = jobs()
+    check(#outs == 1 and outs[1].pdf.pages == 4 and table.concat(drawn, " ") == "3a4 4a4 5a4 40a4" and outs[1].asked.media[1] == "iso_a4_210x297mm" and asked == nil
+        and outs[1].pdf.sizes[1][1] == 595, "print: Pages 3-5, 40: those four, in order, on A4 once A4 is chosen")
+    reset(); drawn, asked = {}, nil
+    Print.book(plugin, ui, Print.ranges("1-11", 300))
+    check(#jobs() == 0 and asked and asked.text == "Print 11 pages?" and asked.ok_text == "Print", "print: more than ten pages: asked first")
+    asked.ok_callback()
+    check(#jobs() == 1 and jobs()[1].pdf.pages == 11, "print: …and printed once said yes")
+    Print.store(plugin).paper = nil
+    -- the paper follows the printer until chosen
+    Print.store(plugin).printer_paper = "a4"
+    check(Print.paper(plugin).id == "a4", "print: a printer loaded with A4 means A4 until another is chosen")
+    Print.store(plugin).printer_paper = nil
+    -- a note
+    reset(); said = {}
+    local html_was = Print.htmlPages
+    local laid = {}
+    Print.htmlPages = function(h, paper, colour, on_page)
+        laid = { html = h, paper = paper.id, colour = colour }
+        on_page({ w = 1155, h = 1530 }); on_page({ w = 1155, h = 1530 })
+        return 2
+    end
+    Print.note(plugin, { content = "## Packing list\n\n- Tent\n", displayTime = "2026-12-14T09:30:00Z", attachments = {} })
+    outs = jobs()
+    check(#outs == 1 and outs[1].name == "Packing list" and outs[1].pdf.pages == 2 and laid.html:find("<h2>Packing list</h2>", 1, true) ~= nil
+        and laid.html:find('<p class="when">2026-12-14</p>', 1, true) ~= nil and laid.paper == "letter" and laid.colour == false and said[#said] == "Printed: 2 pages.",
+        "print: a note: its text laid out for the paper and sent under its first line")
+    reset(); said = {}
+    Print.note(plugin, { content = "", attachments = {} })
+    check(#jobs() == 0 and said[#said] == "There is nothing in this note to print.", "print: an empty note: said so")
+    Print.htmlPages = html_was
+    -- drawings: from the drawing screen (the page as it is, with its paper), and a note's (its ink, at its size)
+    reset(); written = {}
+    Print.run(newJob(0, { produce = function(add) add({ w = 400, h = 300 }, 1860); add({ w = 1860, h = 2480 }) end }))
+    check(#jobs() == 1 and jobs()[1].pdf.pages == 2 and written[1].span == 1860 and written[2].span == nil,
+        "print: a page that is a piece of one says how wide the whole is; the others don't")
+    local psrc = io.open(PLUGIN .. "/gzreader_print.lua"):read("*a")
+    check(psrc:find("local more = add(bb, Notes.isDrawing(a) and span or nil)", 1, true) ~= nil and psrc:find("local span = Device.screen:getWidth()", 1, true) ~= nil,
+        "print: a note's drawings go on paper at the size they were drawn; its photos fill the sheet")
+    local dsrc = io.open(PLUGIN .. "/gzreader_drawscreen.lua"):read("*a")
+    check(dsrc:find('rows[#rows + 1] = { id = "print-page", row = true, label = #(self.pages or {}) > 1 and _("Print this page") or _("Print") }', 1, true) ~= nil
+        and dsrc:find('if #(self.pages or {}) > 1 then rows[#rows + 1] = { id = "print-all", row = true, label = _("Print all pages") } end', 1, true) ~= nil
+        and dsrc:find('elseif t.id == "print-page" or t.id == "print-all" then self:setFlyout(nil); self:printPages(t.id == "print-all")', 1, true) ~= nil,
+        "the drawing screen's Options: Print (Print this page and Print all pages when there are several)")
+    -- (the screen's own steps, cut from its source and run on a stand-in screen)
+    local function cut(name, args)
+        local fsrc = dsrc:match("\n(function DrawScreen:" .. name .. "%(" .. args .. "%).-\nend)\n")
+        return load("local Blitbuffer, UIManager, T, _ = ...\n" .. fsrc:gsub("function DrawScreen:" .. name .. "%(" .. args, "local function f(self" .. (args ~= "" and ", " .. args or ""), 1) .. "\nreturn f")
+    end
+    local canPrint = cut("canPrint", "")()
+    local pagePicture = cut("pagePicture", "")({ new = function(w, h, kind) return { w = w, h = h, kind = kind, blitFrom = function(self, _src, dx, dy, sx, sy, sw, sh) self.from = { dx, dy, sx, sy, sw, sh } end } end })
+    local printPages = cut("printPages", "all")(nil, { show = function() end }, function(str, num) return (str:gsub("%%1", tostring(num))) end, function(str) return str end)
+    check(canPrint({ plugin = plugin }) == true and canPrint({ plugin = plugin, sticky = true }) == false and canPrint({}) == false,
+        "the drawing screen offers printing (not the quick note's small drawing)")
+    NetP.usb = true
+    check(canPrint({ plugin = plugin }) == false, "…nor on a Kindle that syncs through a computer")
+    NetP.usb = false
+    local canvas_bb = { getType = function() return "RGB32" end }
+    local with_paper = pagePicture({ canvas = { w = 1072, h = 1300 }, canvas_bb = canvas_bb, sketch = { pageRect = function() return { x = 86.4, y = 20, w = 900, h = 1200 } end } })
+    local no_paper = pagePicture({ canvas = { w = 1072, h = 1300 }, canvas_bb = canvas_bb, sketch = { pageRect = function() return nil end } })
+    check(with_paper.w == 900 and with_paper.h == 1200 and with_paper.kind == "RGB32" and with_paper.from[3] == 86 and with_paper.from[4] == 20
+        and no_paper.w == 1072 and no_paper.h == 1300 and no_paper.from[3] == 0,
+        "a drawing's page as a picture: its paper where it has one, else the whole page; in the page's own colours, none of the tools")
+    -- a stand-in screen of three pages (the second with nothing on it and no paper), on page 3
+    reset(); written = {}
+    local shown_pages, freed = {}, 0
+    local fake_screen
+    local function pageSketch(i) return { unzoom = function() return false end, isEmpty = function() return i == 2 end, pageRect = function() return nil end } end
+    fake_screen = { plugin = plugin, title = "Garden plan", index = 3, pages = { {}, {}, {} }, sketch = pageSketch(3),
+        printList = function(self, all) if not all then return { self.index } end; return { 1, 2, 3 } end,
+        showPage = function(self, i) self.index = i; self.sketch = pageSketch(i); shown_pages[#shown_pages + 1] = i end,
+        repaintCanvas = function() end,
+        pagePicture = function(self) return { w = 1072, h = 1300, page = self.index, free = function() freed = freed + 1 end } end }
+    printPages(fake_screen, true)
+    outs = jobs()
+    check(#outs == 1 and outs[1].name == "Garden plan" and outs[1].pdf.pages == 2 and table.concat(shown_pages, " ") == "1 2 3" and freed == 2 and fake_screen._saving == true
+        and said[#said] == "Printed: 2 pages.",
+        "Print all pages: each page with something on it, in order, as one job under the drawing's name (an empty page left out; nothing written down on the way)")
+    reset(); shown_pages = {}
+    fake_screen.index, fake_screen.sketch = 2, pageSketch(2)
+    printPages(fake_screen, false)
+    check(#jobs() == 1 and jobs()[1].pdf.pages == 1 and #shown_pages == 0, "Print this page: the page showing, even an empty one (its paper)")
+
+    -- Settings → General → Printing
+    local pitems = Print.settingsItems(plugin)
+    local ptexts = {}
+    for _i, it in ipairs(pitems) do ptexts[#ptexts + 1] = it.text or it.text_func() end
+    check(table.concat(ptexts, " | ") == "Printer: Den printer | Paper: Letter | Print a test page | Forget this printer" and pitems[3].enabled_func() == true,
+        "print: Settings → General → Printing: the printer, the paper, a test page, forget it (" .. table.concat(ptexts, " | ") .. ")")
+    pitems[2].sub_item_table[2].callback()
+    check(Print.store(plugin).paper == "a4" and pitems[2].text_func() == "Paper: A4" and pitems[2].sub_item_table[2].checked_func() == true, "print: the paper chosen there is kept")
+    local tree = io.open(PLUGIN .. "/../zenos.koplugin/common/gz_settings_tree.lua"):read("*a")
+    local mainsrc = io.open(PLUGIN .. "/main.lua"):read("*a")
+    local notesrc = io.open(PLUGIN .. "/gzreader_notes.lua"):read("*a")
+    check(tree:find('sub_item_table_func = M.gzPage(p.gzreader, "printItems")', 1, true) ~= nil and tree:find('text = _("Printing")', 1, true) ~= nil
+        and mainsrc:find('function Grimmory:printItems() return require("gzreader_print").settingsItems(self) end', 1, true) ~= nil
+        and notesrc:find('rows[#rows + 1] = { { text = _("Print…"), align = "left", callback = run(function() Print.note(self.plugin, m) end) } }', 1, true) ~= nil,
+        "print: Printing is a row of Settings → General; Print… is in an open note's options")
+    pitems[4].callback()
+    check(Print.hasPrinter(plugin) == false and Print.store(plugin).name == nil and pitems[1].text_func() == "Set up a printer" and pitems[3].enabled_func() == false,
+        "print: Forget this printer: no address kept")
+    -- setting one up: found on the Wi-Fi, or typed
+    local found = Print.foundList({ { name = "Den printer", ip = "192.168.1.20", port = 631, txt = { rp = "ipp/print", ty = "Brother HL-L2350DW" } },
+        { name = "Attic", ip = "192.168.1.31", port = 8631, txt = { rp = "/printers/attic" } }, { name = "No address", port = 631, txt = {} } },
+        { { name = "Den printer", ip = "192.168.1.20", port = 631, txt = { rp = "ipp/print" } }, { name = "Secure only", ip = "192.168.1.40", port = 443, txt = {} } })
+    check(#found == 3 and found[1].name == "Attic" and found[1].address == "ipp://192.168.1.31:8631/printers/attic" and found[2].address == "ipp://192.168.1.20:631/ipp/print"
+        and found[2].model == "Brother HL-L2350DW" and found[3].address == "ipps://192.168.1.40:443/ipp/print" and Ipp.address(found[1].address) ~= nil,
+        "print: printers that announce themselves on the Wi-Fi: each once (plain where it does both), with the path it prints at")
+    said = {}
+    local after_ok
+    Print.connect(plugin, HERE, function(went) after_ok = went end)
+    local ps = Print.store(plugin)
+    check(after_ok == true and ps.address == "ipp://" .. HERE .. "/ipp/print" and ps.name == "Mock Printer" and ps.model == "GZreader Mock 9000" and ps.printer_paper == "letter"
+        and said[#said] == "Mock Printer is set up.", "print: a typed address: the printer is asked who it is, and kept")
+    set("formats=image/urf")
+    Print.connect(plugin, HERE, function(went) after_ok = went end)
+    check(after_ok == false and said[#said]:find("takes neither PDF nor JPEG", 1, true) ~= nil, "print: one GZreader can't print to yet: said at set-up, not at the first print")
+    said = {}
+    Print.connect(plugin, "not an address", function(went) after_ok = went end)
+    check(after_ok == false and said[#said]:find("doesn't look like a printer's address", 1, true) ~= nil, "print: something that isn't an address: said so")
+    stop()
+    Print.connect(plugin, HERE, function(went) after_ok = went end)
+    check(after_ok == false and said[#said]:find("couldn't be reached", 1, true) ~= nil, "print: nothing at the address: said so, the printer before it kept")
+    -- nothing of the printer in the log
+    local plog = io.open(WORK .. "/gzreader.log", "rb"):read("*a")
+    check(plog:find("print: sent 3 page(s) as pdf in 1 job(s)", 1, true) ~= nil and plog:find("print: a printer was set up; it takes pdf (colour)", 1, true) ~= nil
+        and not plog:find(HERE, 1, true) and not plog:find("Mock Printer", 1, true) and not plog:find("Den printer", 1, true),
+        "the log says what was printed and that a printer was set up: never its address or its name")
+
+    Print.writePage, Print.bookPages, Print.bookPage = write_was, pages_was, page_was
+    BD.new, IM.new, CB.new = bd_new, im_new, cb_new
+    AsyncP.sync, NetP.run, NetP.usb = sync_was, run_was, usb_was
+    plugin.store.print = store_was
     os.execute("rm -rf '" .. dir .. "'")
 end)()
 
