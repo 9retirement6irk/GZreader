@@ -1,11 +1,13 @@
 local Common = require("modules/menu/bluetooth_adapters/common")
 local Hid = require("modules/menu/bluetooth_adapters/kindle_hid")
 local UIManager = require("ui/uimanager")
+local lfs = require("libs/libkoreader-lfs")
 local _ = require("gettext")
 local logger = require("common/zen_logger").new("bluetooth_kindle")
 
 local M = {}
 local SERVICE = "com.lab126.btfd"
+local LEGACY_BTFD = lfs.attributes("/usr/lib/libacsbtfdlib.so", "mode") ~= nil -- before 5.19.5
 local UNSUPPORTED = "Bluetooth device management is not supported by this Kindle firmware."
 local next_scan_id = 0
 
@@ -98,9 +100,9 @@ function M.isSupported(Device)
     return Device.isKindle and Device:isKindle()
 end
 
--- Kindle HID Passthrough stops the stock stack this adapter drives.
-M.conflict = Hid.passthrough
-M.isAvailable = Hid.passthrough -- btfd may be down with it: the Bluetooth entries stay, to reach the offer
+-- Kindle HID Passthrough stops the stock stack this adapter drives, on any Kindle.
+M.conflict = Hid.passthroughInstalled
+M.isAvailable = M.conflict -- btfd may be down with it: the Bluetooth entries stay, to reach the offer
 
 -- Runs its uninstaller, then the restart that brings the stock stack back. failed: runs once
 -- the failure notice is dismissed.
@@ -128,8 +130,14 @@ function M.removeConflict(failed)
     end)
 end
 
--- Offers the removal. proceed: runs on "Not now".
+-- Offers the removal where our own HID support can stand in for it; elsewhere it keeps Bluetooth.
+-- proceed: runs on "Not now".
 function M.resolveConflict(proceed)
+    if not Hid.isSupported() then
+        return UIManager:show(require("ui/widget/infomessage"):new{
+            text = _("Kindle HID Passthrough handles Bluetooth on this Kindle while it is installed. Pair your devices and map their buttons in it."),
+        })
+    end
     UIManager:show(require("ui/widget/confirmbox"):new{
         text = _("Kindle HID Passthrough is installed and conflicts with Bluetooth in ZenOS. Uninstall it and restart the Kindle? Remotes and controllers will need pairing again."),
         ok_text = _("Uninstall and restart"),
@@ -180,7 +188,16 @@ local function power_changing()
     return type(facade) == "table" and facade.isChanging and facade.isChanging()
 end
 
-function M.onSuspend() cached_at = nil end
+-- btfd powers the radio off for a suspend. 5.19.5+ brings it back some seconds after the wake;
+-- the older one only restores its own modes, never our mode 6, so we ask for it back.
+M.radioReturnsOnWake = not LEGACY_BTFD
+M.sleepOffDeferred = true -- at powerd's readyToSuspend, not as the screensaver shows
+function M.onSuspend()
+    cached_at = nil
+    return LEGACY_BTFD and (M.readState() or 0) ~= 0
+end
+-- Wi-Fi off writes cmd wirelessEnable 0, airplane mode, which can power the radio off too.
+M.wifiOffPowersOff = true
 
 function M.readState()
     local now = os.time()
@@ -200,6 +217,13 @@ function M.readState()
     return cached_value, source
 end
 
+local function run(command)
+    local ok, _r, code = os.execute(command)
+    return ok == true or ok == 0 or code == 0, code
+end
+
+-- GZreader keeps the Kindle's audio service running. HID setup is disabled,
+-- so neither the HID workaround nor its system log capture belongs here.
 -- request: { id, done, verify, logState } from bluetooth.setEnabled.
 function M.setPower(enabled, request)
     local request_id, done = request.id, request.done
@@ -224,9 +248,9 @@ function M.setPower(enabled, request)
             return ok
         end)
         if not accepted then
-            local ok, _r, code = os.execute("lipc-set-prop " .. (numeric and "-i " or "-s ") .. SERVICE
+            local code
+            accepted, code = run("lipc-set-prop " .. (numeric and "-i " or "-s ") .. SERVICE
                 .. " " .. property .. " " .. value .. " >/dev/null 2>&1")
-            accepted = ok == true or ok == 0 or code == 0
             logger.info(property .. " command fallback:", "request=", request_id,
                 tostring(accepted), "exit=", tostring(code))
         end
@@ -235,13 +259,18 @@ function M.setPower(enabled, request)
         return accepted
     end
 
+    -- Mode 6 is the Settings switch. Keep the firmware-specific fallback.
     local function request_power()
-        local btenable = set_property("BTenable", enabled and "1:1" or "0:1")
+        local btenable = set_property("BTenable", enabled and "1:6" or "0:6")
+        -- 5.17 tracks each mode apart: a radio an older ZenOS switched on only goes off in mode 1.
+        if btenable and not enabled then set_property("BTenable", "0:1") end
         local accepted = btenable or set_property("BTflightMode", enabled and 0 or 1, true)
         log_state("immediately after power request")
         if accepted then
-            request.verify({ 0.5, 0.5, 1, 2, 4, 8, 8 }, btenable and function()
-                logger.info("BTenable state unchanged; trying BTflightMode")
+            request.verify({ 0.5, 0.5, 1, 2, 4, 8, 8 },
+                btenable and not (enabled and Hid.radioNeedsAudio() and not LEGACY_BTFD) and function()
+                logger.info("BTenable state unchanged; trying mode 1 and BTflightMode")
+                if enabled then set_property("BTenable", "1:1") end -- firmware without mode 6
                 return set_property("BTflightMode", enabled and 0 or 1, true)
             end, function()
                 logger.warn("power confirmation exhausted:", "request=", request_id,
