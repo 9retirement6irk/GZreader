@@ -109,7 +109,8 @@ for b in BOOKS:
         b["authors"], b["seriesName"], b["seriesNumber"], b["libraryId"] = ["Audio Author"], "Audio Only Saga", float(i), 3
 LIBRARIES = [{"id": 2, "name": "fiction", "bookCount": 17}, {"id": 1, "name": "Comics", "bookCount": 18},
              {"id": 3, "name": "Audiobooks", "bookCount": 2}]
-AUTHORS = [{"id": 100 + k, "name": f"Author {k}", "bookCount": 12, "hasPhoto": False} for k in range(60)]
+# (two of them with a photo: /api/v1/media/author/<id>/thumbnail)
+AUTHORS = [{"id": 100 + k, "name": f"Author {k}", "bookCount": 12, "hasPhoto": k in (2, 7)} for k in range(60)]
 SERIES = [{"seriesName": "Saga / Part One", "bookCount": 3, "seriesTotal": 5, "authors": ["Author 2"]},
           {"seriesName": "Another", "bookCount": 1, "seriesTotal": None, "authors": []}]
 
@@ -589,8 +590,14 @@ class H(BaseHTTPRequestHandler):
             items = AUTHORS
             if q.get("search"):
                 items = [a for a in AUTHORS if q["search"][0].lower() in a["name"].lower()]
+            if q.get("hasPhoto"):
+                want = q["hasPhoto"][0] == "true"
+                items = [a for a in items if a["hasPhoto"] == want]
             if q.get("sort") == ["name"]:
                 items = sorted(items, key=lambda a: a["name"].lower(), reverse=q.get("dir") == ["desc"])
+            if int(q.get("size", ["30"])[0]) > 50:   # (AppAuthorService.MAX_PAGE_SIZE)
+                q = dict(q, size=["50"])
+            STATE.setdefault("author_lists", []).append({k: v[0] for k, v in q.items()})
             return self._json(200, page_of(items, q, 30))
         if u.path == "/api/v1/app/series":
             items = sorted(SERIES, key=lambda x: x["seriesName"].lower()) if q.get("sort") == ["name"] else SERIES
@@ -618,6 +625,18 @@ class H(BaseHTTPRequestHandler):
         if m:
             if not self._user():
                 return self._json(401)
+            data = COVER_JPEG
+            self.send_response(200); self.send_header("Content-Type", "image/jpeg")
+            self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data)
+            return
+        m = re.match(r"^/api/v1/media/author/(\d+)/thumbnail$", u.path)
+        if m:
+            if not self._user():
+                return self._json(401)
+            a = next((a for a in AUTHORS if a["id"] == int(m.group(1))), None)
+            if not (a and a["hasPhoto"]):
+                return self._json(404)
+            STATE.setdefault("author_photos", []).append(a["id"])
             data = COVER_JPEG
             self.send_response(200); self.send_header("Content-Type", "image/jpeg")
             self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data)
@@ -847,7 +866,7 @@ if __name__ == "__main__":
                 STATE["refresh_delay"] = float(q.get("s", ["0"])[0])
             if u.path == "/expire_refresh":
                 STATE["refresh"].clear(); STATE["access"].clear()
-            body = json.dumps({"log": STATE["log"], "kouser": STATE["kouser"], "progress": {str(k): v for k, v in STATE["progress"].items()}, "sessions": STATE["sessions"], "last_put_body": STATE.get("last_put_body"), "last_oidc_origin": STATE.get("last_oidc_origin"), "refresh_calls": STATE["refresh_calls"], "gzip_replies": STATE.get("gzip_replies", 0), "bookmarks": list(STATE["bookmarks"].values()), "annotations": sorted(STATE["annotations"].values(), key=lambda a: a["id"]), "notes": sorted(STATE["notes"].values(), key=lambda a: a["id"]), "usage": STATE.get("usage", []), "last_timeline_query": STATE.get("last_timeline_query"), "ratings": {str(k): v for k, v in STATE["ratings"].items()}, "read_status": {str(k): v for k, v in STATE["read_status"].items()}, "shelves": {str(k): v for k, v in SHELVES.items()}, "last_shelves_body": STATE.get("last_shelves_body")}).encode()
+            body = json.dumps({"log": STATE["log"], "kouser": STATE["kouser"], "progress": {str(k): v for k, v in STATE["progress"].items()}, "sessions": STATE["sessions"], "last_put_body": STATE.get("last_put_body"), "last_oidc_origin": STATE.get("last_oidc_origin"), "refresh_calls": STATE["refresh_calls"], "gzip_replies": STATE.get("gzip_replies", 0), "bookmarks": list(STATE["bookmarks"].values()), "annotations": sorted(STATE["annotations"].values(), key=lambda a: a["id"]), "notes": sorted(STATE["notes"].values(), key=lambda a: a["id"]), "usage": STATE.get("usage", []), "last_timeline_query": STATE.get("last_timeline_query"), "ratings": {str(k): v for k, v in STATE["ratings"].items()}, "read_status": {str(k): v for k, v in STATE["read_status"].items()}, "shelves": {str(k): v for k, v in SHELVES.items()}, "last_shelves_body": STATE.get("last_shelves_body"), "author_lists": STATE.get("author_lists", [])}).encode()
             self.send_response(200); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
     ctl = ThreadingHTTPServer(("127.0.0.1", port + 1), C)
     threading.Thread(target=ctl.serve_forever, daemon=True).start()
