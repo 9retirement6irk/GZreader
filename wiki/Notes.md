@@ -35,7 +35,7 @@ On touch Kindles the editor formats as you type, like Memos' web editor. A bar a
 - **The keyboard** has a bar on top: **/**, **#** (for tags), the arrows and **☺** (emoji). The comma and full stop are right of the space bar.
 - **Quick note**: the quick panel's **Quick note** tile (one of Your tiles) writes one from anywhere, even in a book. On a pen Kindle it opens straight on a small sticky note to write on with the pen: pen, highlighter, eraser, undo and redo, and **Paper** for the sticky's own papers (plain, lined, grid, dotted, checklist). **Done** saves it; **Aa** switches to typing.
 - **Beside the book** (big screens, like the Scribe): while reading, the quick panel's **Notes** opens the Notes tab next to the book, which keeps half the screen. Open, edit, write or draw notes there as on Home; the book's pages still turn. Close the Notes tab and the book has the whole screen again.
-- **Drafts** are kept as you write. **Back** saves; **✕** asks first.
+- **Drafts** keep your words, visibility and space. If writing a draft fails, the editor tries again while the note stays open. **Back** saves; **✕** asks first.
 
 ## Drawing
 
