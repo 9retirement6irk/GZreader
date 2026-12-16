@@ -7,6 +7,12 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "Library (BookOrbit): a key to request a book the server doesn't have, and Book requests under Browse", text = "With BookOrbit, the Library tab has a request key (a book with a plus) beside search: give a title and, if you like, the author, choose Book or Audiobook, and it's sent to BookOrbit's Requests. Your requests and their state are then listed; they're also under Browse → Book requests, where a waiting one can be cancelled. Sending needs BookOrbit's API key with “Request books” ticked, as before." },
+        },
+    },
+    {
         version = "2026.12.14",
         changes = {
             { short = "The Library: Downloads and the Catalog as one tab, with an A–Z strip (View → Unified, or the widget board)", text = "The Library puts what's on the Kindle and what's on your server in one tab. Choose it with View → Unified in the quick panel, or with Home as a widget board. It's a list or covers that scroll by rows, with drop-downs for the order, what's shown (all books, on this Kindle, by format: EPUB, narrated EPUB, audiobooks) and Browse (authors, series, libraries, magazines… shown in the Library itself). An A–Z strip runs down the side in Title and Series order, a scroll bar in any other. A hold on a book that's on the Kindle opens its menu; a narrated book shows once." },

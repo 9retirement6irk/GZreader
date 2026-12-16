@@ -129,7 +129,8 @@ end
 --- (`list` nil: not fetched yet.)
 function Requests.rows(plugin, list, reopen)
     local UIManager = require("ui/uimanager")
-    local items = { { text = _("Request a book…"), gz_action = "request", gz_icon = "add", callback = function() Requests.ask(plugin, reopen) end } }
+    -- (gz_plain: in the Library tab this stays a plain list, a request's state beside its title, not covers)
+    local items = { gz_plain = true, { text = _("Request a book…"), gz_action = "request", gz_icon = "add", callback = function() Requests.ask(plugin, reopen) end } }
     for _i, r in ipairs(list or {}) do
         items[#items + 1] = {
             text = r.title or "?", mandatory = Requests.statusText(r.status), gz_request = r.id, keep_menu_open = true,

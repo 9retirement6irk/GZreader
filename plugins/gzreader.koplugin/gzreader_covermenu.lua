@@ -473,7 +473,9 @@ function CoverMenu.libraryBar(m, plugin, width)
         return k
     end
     local seg_w, find_w, gap = S(84), S(40), S(14)
-    local room = width - 2 * Size.padding.fullscreen - seg_w - find_w - 4 * gap
+    -- (BookOrbit: a key to ask for a book it doesn't have)
+    local ask_w = browser and Lib.canRequest(browser) and S(40) or 0
+    local room = width - 2 * Size.padding.fullscreen - seg_w - find_w - 4 * gap - (ask_w > 0 and ask_w + gap or 0)
     local each = math.floor(room / 3)
     local function drop(text, rows_of)
         local t = TextWidget:new{ text = text .. " \u{25BE}", face = Font:getFace("cfont", 17), bold = true, max_width = each }
@@ -485,6 +487,18 @@ function CoverMenu.libraryBar(m, plugin, width)
     local sort = (not sub or m.item_table.gz_reopen) and drop(labels.sort, Lib.sortRows) or nil
     local show = not sub and drop(labels.filter, Lib.filterRows) or nil
     local browse = drop(labels.browse, Lib.browseRows)
+    -- the request key: a book with a plus on it
+    local ask = ask_w > 0 and key(Paint:new{ w = ask_w, h = h - Size.line.thick, paint = function(bb, x, y, pw, ph)
+        local bw, bh = S(20), S(26)
+        local bx, by = x + math.floor((pw - bw) / 2), y + math.floor((ph - bh) / 2)
+        local t = math.max(2, S(2))
+        bb:paintBorder(bx, by, bw, bh, t, Blitbuffer.COLOR_BLACK, S(2))
+        bb:paintRect(bx + S(4), by, t, bh, Blitbuffer.COLOR_BLACK) -- (its spine)
+        local cx, cy, arm = bx + S(4) + math.floor((bw - S(4)) / 2), by + math.floor(bh / 2), S(5)
+        local Tint = require("gzreader_tint")
+        Tint.box(bb, cx - arm, cy - math.floor(t / 2), 2 * arm + 1, t, Tint.accent(), Blitbuffer.COLOR_BLACK)
+        Tint.box(bb, cx - math.floor(t / 2), cy - arm, t, 2 * arm + 1, Tint.accent(), Blitbuffer.COLOR_BLACK)
+    end }, function() if browser then Lib.request(browser) end end) or nil
     -- the search key: a ring and its handle
     local find = key(Paint:new{ w = find_w, h = h - Size.line.thick, paint = function(bb, x, y, pw, ph)
         local r = S(8)
@@ -527,8 +541,13 @@ function CoverMenu.libraryBar(m, plugin, width)
             left[#left + 1] = k
         end
     end
-    local spare = width - left:getSize().w - find_w - gap - seg_w - Size.padding.fullscreen
-    local row = HorizontalGroup:new{ align = "center", left, HorizontalSpan:new{ width = math.max(0, spare) }, find, HorizontalSpan:new{ width = gap }, seg }
+    local spare = width - left:getSize().w - find_w - gap - seg_w - Size.padding.fullscreen - (ask and ask_w + gap or 0)
+    local row = HorizontalGroup:new{ align = "center", left, HorizontalSpan:new{ width = math.max(0, spare) } }
+    if ask then
+        row[#row + 1] = ask
+        row[#row + 1] = HorizontalSpan:new{ width = gap }
+    end
+    for _i, part in ipairs({ find, HorizontalSpan:new{ width = gap }, seg }) do row[#row + 1] = part end
     local LineWidget = require("ui/widget/linewidget")
     return VerticalGroup:new{ align = "left",
         CenterContainer:new{ dimen = Geom:new{ w = width, h = h - Size.line.thick }, LeftContainer:new{ dimen = Geom:new{ w = width, h = h - Size.line.thick }, row } },
