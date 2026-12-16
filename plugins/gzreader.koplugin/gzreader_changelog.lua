@@ -9,7 +9,7 @@ return {
     {
         version = "next",
         changes = {
-            { short = "House tab: Tactile Bento board with Home Assistant header, Scents card, and on-tab entity editing", text = "In the Bookshelf view, the House tab now opens as a Tactile Bento widget board titled Home Assistant: a black climate dial card with direct − / + buttons, 2×2 mini skeuomorphic cards for Front door, Garage, Porch, and Scenes, a featured room card with inline dimmer bars and speaker controls, a Rooms card with quick light switches, and a Scents card at the foot. Tap Edit (or hold the board) to show or hide board cards, rooms, and individual entities directly from the House tab." },
+            { short = "House tab: Tactile Bento board with Home Assistant header, Scents card, and on-tab entity editing", text = "In the Bookshelf view, the House tab now opens as a Tactile Bento widget board titled Home Assistant: a black climate dial card with direct − / + buttons, 2×2 mini skeuomorphic cards for Front door, Garage, Porch, and Scenes, a featured room card with inline dimmer bars and speaker controls, a Rooms card with quick light switches, and a Scents card at the foot. The board fills the screen on a tall Kindle such as a Scribe, the featured room lists its other devices, and long names and modes are shown in full. Tap Edit (or hold the board) to show or hide board cards, rooms, and individual entities directly from the House tab." },
         },
     },
     {

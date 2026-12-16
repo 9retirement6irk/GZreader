@@ -953,6 +953,32 @@ print("House tab in the Bookshelf view: the rooms as a wall (where things go, th
         check(all_ok and View.bentoLayout(model, 200, 100, one).fits == false,
             "tactile bento: every card fits inside every screen size (and rejects too-small screens)")
 
+        -- a tall screen is filled: the bands share what's free, nothing much left empty under them
+        local filled = true
+        local empty_at = {}
+        for _i, size in ipairs({ { 1860, 2200 }, { 1072, 1300 }, { 600, 700 } }) do
+            local L = View.bentoLayout(model, size[1], size[2], one)
+            local low = 0
+            for _k, c in ipairs(L.pages[1].cards) do low = math.max(low, c.y + c.h) end
+            empty_at[#empty_at + 1] = size[1] .. "x" .. size[2] .. ":" .. (size[2] - low)
+            if #L.pages ~= 1 or size[2] - low > 48 then filled = false end
+        end
+        check(filled, "tactile bento: the board fills the screen, a Scribe's too (empty under the last card: " .. table.concat(empty_at, " ") .. ")")
+        -- long names aren't cut short: the second light's pill and the thermostat's mode are as wide as their words
+        -- (the tests' fonts don't measure: a letter is 7 wide here)
+        local kept_tw = View.textWidth
+        View.textWidth = function(str) return #tostring(str) * 7 end
+        local pill = View.pillWidth("Floor lamp", 600, one)
+        local short, long = View.pillWidth("TV", 600, one), View.pillWidth(string.rep("Very long name ", 6), 600, one)
+        View.textWidth = kept_tw
+        check(pill == 10 * 7 + 18 and short == 56 and long == 240,
+            "tactile bento: the featured room's second light: a pill as wide as its name (at least 56, at most 40% of the card): " .. pill)
+        local vsrc = io.open(PLUGIN .. "/gzreader_houseview.lua", "rb"):read("*a")
+        check(vsrc:find("local mode_w = View.textWidth(mode_str, 12, true, math.floor(pw / 2))", 1, true)
+            and vsrc:find('_("Scents"), 13', 1, true) and vsrc:find('_("Open ›"), 12', 1, true)
+            and not vsrc:find('paintText%(bb, "[A-Z]') and not vsrc:find('paintPill%([^\n]*, "[A-Z][^"]*",'),
+            "tactile bento: the thermostat's mode as wide as its word (HEATING, not HEATI…); every word on the board can be translated")
+
         -- hiding cards removes them without leaving blank holes
         local hidden_m = View.bentoModel(witems, house, {
             act = act, edit_entry = edit_entry,
