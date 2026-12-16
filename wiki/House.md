@@ -28,7 +28,7 @@ In the Bookshelf view the tab is a wall of fittings:
 - On a colour screen: a lit lamp shows its bulb's colour; a locked door is green and an unlocked one red (amber while it's on its way or jammed); the garage door's lamp and a door or window contact's lamp are green closed and red open; a room with a light on has a warm plate.
 - **Scenes** are keys on a keypad.
 
-Tap a fitting to switch it or open its controls. The other views show a plain list. The tab refreshes every 30 seconds while it's open.
+Tap a fitting to switch it or open its controls. The other views show a plain list. House refreshes every 30 seconds while the list or a device’s control panel is on top. A change made elsewhere, such as the speaker volume, shows up on the open panel.
 
 ### Speakers and TVs
 

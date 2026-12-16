@@ -279,6 +279,8 @@ function House:redraw(if_changed)
     local items = self:rootItems()
     local sig = House.signature(items)
     if if_changed and sig == self.drawn_sig then
+        -- Volume and thermostat modes can change without changing a row.
+        if self.panel and not self.panel.closed then self.panel:sync(true) end
         self.unchanged = (self.unchanged or 0) + 1
         if self.unchanged == 1 then Log.info("house: refreshed, nothing changed: not drawn again until something does") end
         return false
@@ -357,13 +359,15 @@ function House:refresh(asked)
     end, { reason = "Home Assistant", quiet = not asked })
 end
 
---- Every REFRESH seconds while the list is the top window.
+--- Every REFRESH seconds while the list or its device controls are on top.
 function House:schedule()
     self.tick = self.tick or function()
         if self.closed then return end
         local stack = UIManager._window_stack or {}
         local top = stack[#stack]
-        if top and top.widget == self.menu then self:refresh(false) end
+        if top and (top.widget == self.menu or (self.panel and not self.panel.closed and top.widget == self.panel)) then
+            self:refresh(false)
+        end
         UIManager:scheduleIn(House.REFRESH, self.tick)
     end
     UIManager:unschedule(self.tick)

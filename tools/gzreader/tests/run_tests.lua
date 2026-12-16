@@ -2049,6 +2049,32 @@ print("House tab (Home Assistant): connecting, rooms, switching, Settings, the p
             and House.signature({ { text = "A", checked_func = function() return true end } }) ~= House.signature({ { text = "A", checked_func = function() return false end } })
             and House.signature({ { text = "A", icon_file = "light.svg" } }) ~= House.signature({ { text = "A", icon_file = "light-ffc94d.svg" } }),
             "House: what a list shows, as one string (words, tick, icon; not its callbacks)")
+        do
+            local widget = require("gzreader_housepanel").Widget
+            local sp = HA.find(tab.house, "media_player.living_room_speaker")
+            local paints = 0
+            local panel = { tab = tab, e = sp, sync = widget.sync,
+                setDevice = function(self, device) self.e = device end,
+                dirty = function() paints = paints + 1 end,
+                onClose = function(self) self.closed = true end }
+            tab.panel = panel
+            HUI._window_stack = { { widget = panel } }
+            local before = #json.decode(hctl(HP, "GET", "/__state")).log
+            panel.e.vol = -1
+            tab.tick()
+            check(#json.decode(hctl(HP, "GET", "/__state")).log > before and paints == 1 and panel.e.vol ~= -1,
+                "House: open controls poll and show volume changes even when the list is unchanged")
+            tab.tick()
+            check(paints == 1, "House: unchanged panel skips the e-ink refresh")
+            HUI._window_stack = { { widget = {} } }
+            before = #json.decode(hctl(HP, "GET", "/__state")).log
+            tab.tick()
+            check(#json.decode(hctl(HP, "GET", "/__state")).log == before, "House: another window pauses polling")
+            panel.e = { id = "missing" }
+            panel:sync(true)
+            check(panel.closed, "House: close controls for a removed device")
+            tab.panel = nil
+        end
         HUI._window_stack, tab.menu.switchItemTable = was_stack, was_switch
     end
 
