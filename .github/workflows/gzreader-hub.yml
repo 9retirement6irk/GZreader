@@ -63,7 +63,7 @@ jobs:
       - uses: docker/setup-qemu-action@v3
       - uses: docker/setup-buildx-action@v3
       - name: Build for the scan
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: hub
           load: true
@@ -91,7 +91,7 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ github.token }}
       - name: Build (and, off pull requests, publish)
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: hub
           platforms: linux/amd64,linux/arm64
