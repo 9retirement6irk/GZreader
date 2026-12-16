@@ -607,7 +607,9 @@ function BookPage:refresh()
     -- (the cover drawn before: its copy let go)
     if self[1] and self[1].free then pcall(self[1].free, self[1]) end
     self:build()
-    UIManager:setDirty(self, function() return "ui", self.frame.dimen end)
+    -- (the whole screen: a FrameContainer's dimen is its content's size, not the width and height it
+    -- paints, so a page shorter than the screen left what was under it showing below its last row)
+    UIManager:setDirty(self, function() return "ui", self.dimen end)
 end
 
 function BookPage:download(open)
@@ -650,7 +652,7 @@ end
 
 function BookPage:onCloseWidget()
     self.closed = true
-    UIManager:setDirty(nil, function() return "ui", self.frame and self.frame.dimen end)
+    UIManager:setDirty(nil, function() return "ui", self.dimen end)
 end
 
 --- Show `book`'s page; fetch its details and cover. opts.audio: its audiobook (the
@@ -660,7 +662,7 @@ function BookPage.show(browser, book, opts)
     opts = opts or {}
     local page = BookPage:new{ browser = browser, book = book, audio = opts.audio, start = opts.start,
         audio_bytes = opts.audio and tonumber(opts.audio.fileSizeKb) and opts.audio.fileSizeKb * 1024 or nil }
-    UIManager:show(page)
+    UIManager:show(page, "ui") -- (the whole screen at once, not only where the page has words)
     if book.id and browser.api then
         -- (the list opens from what's saved on the Kindle, so Wi-Fi may be off:
         -- on first, as the rest of the Grimmory tab does)
