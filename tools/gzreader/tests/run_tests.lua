@@ -12205,6 +12205,57 @@ screen.on_cancel()
 check(#UI.zmqs == 0 and not plugin.pairing, "Back stops sharing")
 share_log.Log.info = share_log.orig
 PS.new = orig_new
+-- Two crashes on a Scribe Colorsoft: a planner at Done, and Fit pictures → Fill in the reader's menu
+;(function()
+    -- a PDF that's been closed asks nothing more of MuPDF (a closed document's pointers are gone)
+    local keep_mu, keep_dc = package.loaded["ffi/mupdf"], package.loaded["ffi/drawcontext"]
+    local opened, closes = 0, 0
+    package.loaded["ffi/drawcontext"] = { new = function() return { setZoom = function() end } end }
+    package.loaded["ffi/mupdf"] = { openDocument = function()
+        return { needsPassword = function() return false end, getPages = function() return 3 end,
+            close = function() closes = closes + 1 end,
+            openPage = function() opened = opened + 1; error("no page in the test") end }
+    end }
+    local PdfMarkup = require("gzreader_pdfmarkup")
+    local h = PdfMarkup.open("/nowhere/planner.pdf")
+    check(h and h.count == 3, "a PDF opened for writing: its pages counted")
+    h.draw(1, 100, 100); h.links(1); h.render(1, "/nowhere/p.png", 100)
+    check(opened == 3, "…while it's open, its pages are asked of MuPDF")
+    h.close(); h.close()
+    check(closes == 1, "…closed once, however often it's asked")
+    local bb, why = h.draw(1, 100, 100)
+    local w, why2 = h.render(1, "/nowhere/p.png", 100)
+    local links = h.links(1)
+    check(opened == 3 and bb == nil and why == "closed" and w == nil and why2 == "closed" and type(links) == "table" and #links == 0,
+        "…and once closed nothing more is asked of MuPDF: no picture, no links (a call with a closed PDF stops KOReader)")
+    package.loaded["ffi/mupdf"], package.loaded["ffi/drawcontext"] = keep_mu, keep_dc
+
+    local function src(path) local f = io.open(path, "rb"); local t = f and f:read("*a") or ""; if f then f:close() end; return t end
+    local ds = src(PLUGIN .. "/gzreader_drawscreen.lua")
+    local close_at = ds:find("function DrawScreen:onCloseWidget()", 1, true)
+    local frees_at = ds:find('for _i, bb in ipairs({ "canvas_bb", "ink_bb", "color_bb", "tint_bb" }) do', close_at, true)
+    local timers_at = ds:find('for _i, timer in ipairs({ "_ink_timer", "_settle_timer" }) do', close_at, true)
+    check(timers_at and frees_at and timers_at < frees_at
+        and ds:find("if self[timer] then UIManager:unschedule(self[timer]); self[timer] = nil end", timers_at, true) ~= nil,
+        "the drawing screen closing: what was waiting to draw on the page is dropped before the page is let go")
+    local done_at = ds:find("function DrawScreen:done()", 1, true)
+    check(ds:find('Log.infoNow(false, "drawing: closing,"', close_at, true) ~= nil
+        and ds:find('Log.infoNow(false, "drawing: Done,"', done_at, true) ~= nil
+        and ds:find('Log.infoNow(false, "drawing: Done: page", i, "made into its picture")', done_at, true) ~= nil
+        and ds:find('Log.infoNow(false, "drawing: Done: closed,"', done_at, true) ~= nil
+        and ds:find('Log.infoNow(false, "drawing: Done: handed on")', done_at, true) ~= nil,
+        "…and Done's steps are written to the log at once (numbers only), so a save that stops KOReader shows where")
+
+    -- the reader's menu: a row that reopens the book (Fit pictures) no longer redraws the old book's panel
+    local rc = src(PLUGIN .. "/../zenos.koplugin/modules/menu/patches/reader_controls.lua")
+    local upd_at = rc:find("function EmbeddedPanel:updateItems()", 1, true)
+    local guard_at = rc:find("if self[1] and for_ui and not for_ui.document then return end", upd_at, true)
+    local build_at = rc:find("self[1] = build_panel(self)", upd_at, true)
+    check(upd_at and guard_at and build_at and guard_at < build_at
+        and rc:find("local for_ui = self.ui or reader()", upd_at, true) < guard_at,
+        "reader controls: a panel whose book has been closed (Fit pictures reopened it) isn't drawn again")
+end)()
+
 do
     local psrc = io.open(PLUGIN .. "/gzreader_pairserver.lua"):read("*a")
     check(psrc:find('firewall("-I", self.port)', 1, true) and not psrc:find('firewall("-A", self.port)', 1, true) and psrc:find('firewall("-D", self.port)', 1, true),
@@ -31121,57 +31172,6 @@ print("Downloads of their own: the games' word lists, colour emoji (gzreader_ass
     Update.request = keep_req
     package.preload["ffi/archiver"], package.loaded["ffi/archiver"] = keep_pre, keep_loaded
     Assets.BASE = nil
-end)()
-
--- Two crashes on a Scribe Colorsoft: a planner at Done, and Fit pictures → Fill in the reader's menu
-;(function()
-    -- a PDF that's been closed asks nothing more of MuPDF (a closed document's pointers are gone)
-    local keep_mu, keep_dc = package.loaded["ffi/mupdf"], package.loaded["ffi/drawcontext"]
-    local opened, closes = 0, 0
-    package.loaded["ffi/drawcontext"] = { new = function() return { setZoom = function() end } end }
-    package.loaded["ffi/mupdf"] = { openDocument = function()
-        return { needsPassword = function() return false end, getPages = function() return 3 end,
-            close = function() closes = closes + 1 end,
-            openPage = function() opened = opened + 1; error("no page in the test") end }
-    end }
-    local PdfMarkup = require("gzreader_pdfmarkup")
-    local h = PdfMarkup.open("/nowhere/planner.pdf")
-    check(h and h.count == 3, "a PDF opened for writing: its pages counted")
-    h.draw(1, 100, 100); h.links(1); h.render(1, "/nowhere/p.png", 100)
-    check(opened == 3, "…while it's open, its pages are asked of MuPDF")
-    h.close(); h.close()
-    check(closes == 1, "…closed once, however often it's asked")
-    local bb, why = h.draw(1, 100, 100)
-    local w, why2 = h.render(1, "/nowhere/p.png", 100)
-    local links = h.links(1)
-    check(opened == 3 and bb == nil and why == "closed" and w == nil and why2 == "closed" and type(links) == "table" and #links == 0,
-        "…and once closed nothing more is asked of MuPDF: no picture, no links (a call with a closed PDF stops KOReader)")
-    package.loaded["ffi/mupdf"], package.loaded["ffi/drawcontext"] = keep_mu, keep_dc
-
-    local function src(path) local f = io.open(path, "rb"); local t = f and f:read("*a") or ""; if f then f:close() end; return t end
-    local ds = src(PLUGIN .. "/gzreader_drawscreen.lua")
-    local close_at = ds:find("function DrawScreen:onCloseWidget()", 1, true)
-    local frees_at = ds:find('for _i, bb in ipairs({ "canvas_bb", "ink_bb", "color_bb", "tint_bb" }) do', close_at, true)
-    local timers_at = ds:find('for _i, timer in ipairs({ "_ink_timer", "_settle_timer" }) do', close_at, true)
-    check(timers_at and frees_at and timers_at < frees_at
-        and ds:find("if self[timer] then UIManager:unschedule(self[timer]); self[timer] = nil end", timers_at, true) ~= nil,
-        "the drawing screen closing: what was waiting to draw on the page is dropped before the page is let go")
-    local done_at = ds:find("function DrawScreen:done()", 1, true)
-    check(ds:find('Log.infoNow(false, "drawing: closing,"', close_at, true) ~= nil
-        and ds:find('Log.infoNow(false, "drawing: Done,"', done_at, true) ~= nil
-        and ds:find('Log.infoNow(false, "drawing: Done: page", i, "made into its picture")', done_at, true) ~= nil
-        and ds:find('Log.infoNow(false, "drawing: Done: closed,"', done_at, true) ~= nil
-        and ds:find('Log.infoNow(false, "drawing: Done: handed on")', done_at, true) ~= nil,
-        "…and Done's steps are written to the log at once (numbers only), so a save that stops KOReader shows where")
-
-    -- the reader's menu: a row that reopens the book (Fit pictures) no longer redraws the old book's panel
-    local rc = src(PLUGIN .. "/../zenos.koplugin/modules/menu/patches/reader_controls.lua")
-    local upd_at = rc:find("function EmbeddedPanel:updateItems()", 1, true)
-    local guard_at = rc:find("if self[1] and for_ui and not for_ui.document then return end", upd_at, true)
-    local build_at = rc:find("self[1] = build_panel(self)", upd_at, true)
-    check(upd_at and guard_at and build_at and guard_at < build_at
-        and rc:find("local for_ui = self.ui or reader()", upd_at, true) < guard_at,
-        "reader controls: a panel whose book has been closed (Fit pictures reopened it) isn't drawn again")
 end)()
 
 print(string.format("\n%d passed, %d failed", pass, fail))
