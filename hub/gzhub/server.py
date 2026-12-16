@@ -577,8 +577,10 @@ class RequestHandler(BaseHTTPRequestHandler):
                 self.note("person_added", "%s's account was made by their first sign-in with %s." % (self.who(user_id), config.oidc_name), user_id, user_id)
             else:
                 user_id = user["id"]
+                # (the name is the provider's only until the hub has one: a name changed on the hub stays,
+                # where every sign-in used to put the provider's back)
                 db.run("UPDATE users SET display_name = ?, email = ?, is_admin = ? WHERE id = ?",
-                       (who["name"], who["email"],
+                       (user["display_name"] or who["name"], who["email"],
                         1 if (admin or (user["is_admin"] and not config.oidc_admin_group)) else 0, user_id))
         return self.sign_in(user_id, "with " + config.oidc_name)
 
