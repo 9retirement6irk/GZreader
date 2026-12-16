@@ -27,6 +27,17 @@ pcall(function() require("gzbytecode").install() end)
 -- GZreader: on a Kindle, nothing run from here on may change the root filesystem (gzrootguard.lua)
 pcall(function() require("gzrootguard").install() end)
 
+-- GZreader: run from outside the drive (an installer's /var/local/gzreader), its books, music,
+-- audiobooks, podcasts and notes moved into GZreader/ on the drive once, before anything has
+-- opened a file (gzreader_drivefolder.lua; nothing at all for a program anywhere else)
+pcall(function()
+    local here = require("libs/libkoreader-lfs").currentdir() or ""
+    if here:sub(1, 11) ~= "/var/local/" then return end
+    local done = io.open(here .. "/settings/gzreader-folder.done", "rb")
+    if done then done:close(); return end
+    dofile("plugins/gzreader.koplugin/gzreader_drivefolder.lua").early()
+end)
+
 -- Apply startup user patches and execute startup user scripts
 local userpatch = require("userpatch")
 userpatch.applyPatches(userpatch.early_once)
