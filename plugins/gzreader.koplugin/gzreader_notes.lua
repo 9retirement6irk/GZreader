@@ -3323,7 +3323,7 @@ function Notes.openAttachment(plugin, att)
     return Notes.withAttachment(plugin, att, function(path)
         -- (a voice note: listened to here, gzreader_voiceplay.lua)
         if tostring(att.type):match("^audio/") then
-            return require("gzreader_voiceplay").play(path, { title = att.filename })
+            return require("gzreader_voiceplay").play(path, { title = att.filename, name = att.filename })
         end
         if tostring(att.type):match("^image/") then
             local ImageViewer = require("ui/widget/imageviewer")

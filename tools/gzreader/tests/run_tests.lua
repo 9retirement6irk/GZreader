@@ -31816,9 +31816,10 @@ print("Voice notes (gzreader_voicenote.lua, gzreader_recorder.lua): recorded wit
         and not vlog:find("oat milk", 1, true) and not vlog:find("memos-test-token", 1, true),
         "the log says a recording was made and transcribed (how long, how many characters): never what was said, never the sign-in")
 
-    -- listening back (gzreader_voiceplay.lua)
-    do
+    -- listening back (gzreader_voiceplay.lua, gzreader_voiceplayer.lua)
+    ;(function()
         local Play = require("gzreader_voiceplay")
+        local Player = require("gzreader_voiceplayer")
         local EngineV = require("gzreader_audioengine")
         local wav_head = Recorder.wavHeader(64000)
         local wi = Play.wavInfo(wav_head, 64044)
@@ -31831,50 +31832,223 @@ print("Voice notes (gzreader_voicenote.lua, gzreader_recorder.lua): recorded wit
         check(si and si.rate == 44100 and si.channels == 2 and si.offset == #stereo and si.seconds == 1 and mp3ish == nil and why1 == "not_wav"
             and float == nil and why2 == "not_plain" and Play.wavInfo("RIFF", 4) == nil,
             "…another WAV's extra parts are stepped over, a length left at 0 is taken from the file; what isn't plain 16-bit sound isn't played")
-        local play_cmd = Play.command("/tmp/it's.wav", wi, "/tmp/p.pid")
-        check(play_cmd:find("tail -c +45 '/tmp/it'\\''s.wav' | sh -c ", 1, true) == 1 and play_cmd:find("sample-rate=16000 num-channels=1", 1, true) ~= nil
-            and play_cmd:find("mixersink", 1, true) ~= nil and play_cmd:find("echo $$ > ", 1, true) ~= nil and play_cmd:find("exec gst-launch-1.0 -q fdsrc fd=0", 1, true) ~= nil,
-            "…played as it is: the sound past the header into the Kindle's mixer, at the file's own rate; the player says which process it is")
+        -- what kind of file
+        local mp3_frame = "\255\243\72\196" .. string.rep("\0", 140) -- MPEG-2 layer 3, 32 kbit/s, 16 kHz
+        local tagged = "ID3\4\0\0\0\0\0\20" .. string.rep("\0", 20) .. mp3_frame
+        check(Play.kindOf(wav_head, "a.bin") == "wav" and Play.kindOf(mp3_frame, "a.bin") == "mp3" and Play.kindOf(tagged, "a.bin") == "mp3"
+            and Play.kindOf("\0\0\0\32ftypM4A \0\0", "a.bin") == "m4a" and Play.kindOf("\26\69\223\163", "voice.webm") == nil
+            and Play.kindOf("", "Memo.M4A") == "m4a" and Play.kindOf("", "talk.mp3") == "mp3" and Play.kindOf("OggS", "a.ogg") == nil,
+            "voice, listening back: a file is known by how it begins (WAV, MP3 with or without a tag, M4A), by its name when that says nothing; WebM and Ogg aren't played")
+        local m1 = Play.mp3Info(mp3_frame, 40000)
+        local m2 = Play.mp3Info(tagged, 40030)
+        local m3 = Play.mp3Info("\255\251\144\0" .. string.rep("\0", 60), 160000) -- MPEG-1, 128 kbit/s
+        check(m1 and m1.kbps == 32 and m1.seconds == 10 and m2 and m2.offset == 30 and m2.seconds == 10 and m3 and m3.kbps == 128 and m3.seconds == 10
+            and Play.mp3Info(string.rep("\0", 200), 200) == nil and Play.mp3Info("\255\255\255\255" .. string.rep("\255", 60), 64) == nil,
+            "…an MP3's length comes from its first frame's bit rate and the file's size, past any tag; noise isn't taken for a frame")
+        local raw_bt = Play.rawCommand("/tmp/it's.wav", 44, 16000, 1, true)
+        local raw_k3 = Play.rawCommand("/tmp/a.wav", 32044, 44100, 2, false)
+        check(raw_bt:find("tail -c +45 '/tmp/it'\\''s.wav' | gst-launch-1.0 -q fdsrc fd=0 ! rawaudioparse", 1, true) == 1 and raw_bt:find("sample-rate=16000 num-channels=1", 1, true) ~= nil
+            and raw_bt:sub(-9) == "mixersink"
+            and raw_k3:find("tail -c +32045 '/tmp/a.wav' | gst-launch-0.10 fdsrc ! audio/x-raw-int,rate=44100,channels=2,width=16,depth=16,signed=true,endianness=1234", 1, true) == 1
+            and raw_k3:sub(-8) == "alsasink",
+            "…a WAV is played as it is, from any byte: into Amazon's mixer on a Bluetooth Kindle, into the speaker's sound output on one with a speaker")
+        -- the window's places
+        local L = Player.layout(600, 800, 1)
+        local Lbig = Player.layout(1860, 2480, 3)
+        local function within(r, o) return r.x >= o.x and r.y >= o.y and r.x + r.w <= o.x + o.w and r.y + r.h <= o.y + o.h end
+        local fits = true
+        for _i, lay in ipairs({ L, Lbig, Player.layout(300, 400, 1) }) do
+            fits = fits and lay.box.x >= 0 and lay.box.x + lay.box.w <= (lay == L and 600 or lay == Lbig and 1860 or 300)
+                and within(lay.title, lay.box) and within(lay.touch, lay.box) and within(lay.bar, lay.touch) and within(lay.times, lay.box)
+            local last
+            for _j, name in ipairs({ "back", "toggle", "on", "close" }) do
+                fits = fits and within(lay.keys[name], lay.box) and (not last or lay.keys[name].x >= last.x + last.w)
+                last = lay.keys[name]
+            end
+        end
+        check(fits and L.touch.h >= 40 and L.keys.toggle.h >= 44, "voice, the player: its name, its bar, its times and four keys all sit inside its window, side by side, on a small screen and a large one")
+        check(Player.fraction(L.bar, L.bar.x) == 0 and Player.fraction(L.bar, L.bar.x + L.bar.w) == 1 and Player.fraction(L.bar, L.bar.x - 50) == 0
+            and Player.fraction(L.bar, L.bar.x + L.bar.w + 50) == 1 and math.abs(Player.fraction(L.bar, L.bar.x + L.bar.w / 4) - 0.25) < 0.001,
+            "…a touch along the bar is a place in the sound: its start, its end, a quarter of the way; past either end is that end")
+        check(Player.hit(L, { x = L.bar.x + 5, y = L.touch.y + 2 }) == "bar" and Player.hit(L, { x = L.keys.back.x + 3, y = L.keys.back.y + 3 }) == "back"
+            and Player.hit(L, { x = L.keys.toggle.x + 3, y = L.keys.toggle.y + 3 }) == "toggle" and Player.hit(L, { x = L.keys.on.x + 3, y = L.keys.on.y + 3 }) == "on"
+            and Player.hit(L, { x = L.keys.close.x + 3, y = L.keys.close.y + 3 }) == "close" and Player.hit(L, { x = L.title.x + 3, y = L.title.y + 3 }) == "box"
+            and Player.hit(L, { x = 2, y = 2 }) == nil,
+            "…a tap is on the bar (anywhere in its finger-high place), on a key, or on nothing")
+        check(Player.clock(0) == "0:00" and Player.clock(7.4) == "0:07" and Player.clock(760) == "12:40" and Player.clock(3723) == "1:02:03", "…times read as a clock")
         -- (the command really run, with a stand-in for the player that counts what reaches it)
         local bin = dir .. "/bin"
         os.execute("mkdir -p '" .. bin .. "'")
-        local gf = io.open(bin .. "/gst-launch-1.0", "w")
-        gf:write("#!/bin/sh\nwc -c > '" .. dir .. "/heard.txt'\nsleep 30\n"); gf:close()
-        os.execute("chmod 755 '" .. bin .. "/gst-launch-1.0'")
+        for _i, prog_name in ipairs({ "gst-launch-1.0", "gst-launch-0.10" }) do
+            local gf = io.open(bin .. "/" .. prog_name, "w")
+            gf:write("#!/bin/sh\nwc -c > '" .. dir .. "/heard.txt'\nexec sleep 30\n"); gf:close()
+            os.execute("chmod 755 '" .. bin .. "/" .. prog_name .. "'")
+        end
         local wavp = dir .. "/play.wav"
         fh = io.open(wavp, "wb"); fh:write(wav_head .. string.rep(pcm16({ 0, 900, -900, 0 }), 8000)); fh:close()
-        local pid_was = Play.PID_FILE
-        Play.PID_FILE = dir .. "/play.pid"
+        local pid_was, log_was = Play.PID_FILE, Play.LOG_FILE
+        Play.PID_FILE, Play.LOG_FILE = dir .. "/play.pid", dir .. "/play.log"
         local bt_was, active_was = EngineV.bluetooth, EngineV.active
         local TTSv = require("gzreader_tts")
-        local bta_was = TTSv.bluetoothAudio
-        local bt, active, connected = true, false, true
+        local TouchV = require("gzreader_touch")
+        local bta_was, ta_was = TTSv.bluetoothAudio, TouchV.audio
+        local bt, active, connected, speaker = true, false, true, false
         EngineV.bluetooth = function() return bt end
         EngineV.active = function() return active end
         TTSv.bluetoothAudio = function() return connected end
+        TouchV.audio = function() return speaker end
         local vol_was = EngineV.applyVolume
         EngineV.applyVolume = function() end
-        local exec_was = Play.exec
+        local exec_was, clock_was, window_was = Play.exec, Play.clock, Play.makeWindow
         Play.exec = function(c) return os.execute("PATH='" .. bin .. "':\"$PATH\"; " .. c) end
+        local clock_now = 1000
+        Play.clock = function() return clock_now end
+        local windows = {}
+        Play.makeWindow = function(o) o.updates = 0; o.update = function(w) w.updates = w.updates + 1 end; windows[#windows + 1] = o; return o end
+        local function heardBytes()
+            local hf = io.open(dir .. "/heard.txt")
+            local count = hf and tonumber(hf:read("*a"):match("%d+"))
+            if hf then hf:close() end
+            os.remove(dir .. "/heard.txt")
+            return count
+        end
+        local function state(pid)
+            local pst = pid and io.open("/proc/" .. pid .. "/stat")
+            local letter = pst and (pst:read("*l") or ""):match("^%d+ %b() (%a)")
+            if pst then pst:close() end
+            return letter
+        end
         said, dialogs = {}, {}
         timers = {}
         local play_ended
-        check(Play.play(wavp, { title = "voice-note.wav", on_end = function() play_ended = true end }) == true and Play.current ~= nil and #dialogs == 1
-            and dialogs[1].title:find("voice-note.wav", 1, true) ~= nil and dialogs[1].title:find("0:00 of 0:02", 1, true) ~= nil
-            and dialogs[1].buttons[1][1].text == "Stop", "voice, listening back: Play starts it, with a window: its name, its clock, Stop")
+        check(Play.play(wavp, { title = "voice-note.wav", on_end = function() play_ended = true end }) == true and Play.current ~= nil and #windows == 1
+            and windows[1].title == "voice-note.wav" and windows[1].play == Play and Play.current.seconds == 2 and #timers == 1,
+            "voice, listening back: Play starts it, with its player: its name, its length, a tick each second")
         socket.sleep(0.8)
-        local hf = io.open(dir .. "/heard.txt")
-        local reached = hf and tonumber(hf:read("*a"):match("%d+"))
-        if hf then hf:close() end
+        local reached = heardBytes()
         local ppid = Play.pid()
         check(reached == 64000 and ppid and lfs.attributes("/proc/" .. ppid, "mode") == "directory", "…the player got the sound and nothing else (" .. tostring(reached) .. " bytes), and is the process the file names")
-        dialogs[1].buttons[1][1].callback()
+        clock_now = 1000.5
+        local at1 = Play.position()
+        Play.toggle()
+        socket.sleep(0.2)
+        clock_now = 1030
+        check(at1 == 0.5 and Play.paused() and Play.position() == 0.5 and state(ppid) == "T" and not Play.over(), "voice, listening back: Pause holds the player where it is (its process stopped, its clock too, however long)")
+        Play.toggle()
+        socket.sleep(0.2)
+        clock_now = 1030.5
+        check(not Play.paused() and Play.position() == 1 and state(ppid) ~= "T" and Play.pid() == ppid, "…Play carries on from there, the same player")
+        Play.seek(1.25)
+        socket.sleep(0.8)
+        local pid2 = Play.pid()
+        local reached2 = heardBytes()
+        local gone1 = state(ppid)
+        check(pid2 and pid2 ~= ppid and (gone1 == nil or gone1 == "Z") and reached2 == 24000 and Play.position() == 1.25,
+            "voice, listening back: moving along the bar starts the sound again from that place (" .. tostring(reached2) .. " bytes left of it), the old player ended")
+        Play.step(-10)
+        socket.sleep(0.6)
+        local back_at, back_heard = Play.position(), heardBytes()
+        Play.step(10)
+        socket.sleep(0.6)
+        check(back_at == 0 and back_heard == 64000 and Play.position() == 1.5 and heardBytes() == 16000, "…ten seconds back or on stays inside the sound: its start, and just short of its end")
+        Play.toggle()
+        Play.seek(0.5)
+        socket.sleep(0.5)
+        check(not Play.paused() and state(Play.pid()) ~= "T" and heardBytes() == 48000, "…moving while paused plays from the new place")
+        -- its end: it stays, paused there; Play starts it over
+        clock_now = clock_now + 3.2
+        timers[#timers].fn()
+        check(Play.current ~= nil and Play.paused() and Play.position() == 2 and windows[1].updates >= 1, "voice, listening back: at its end it stops there, the window staying, the bar full")
+        Play.toggle()
+        socket.sleep(0.5)
+        check(not Play.paused() and Play.position() == 0 and heardBytes() == 64000, "…Play then starts it over")
+        local last_pid = Play.pid()
+        Play.stop()
         socket.sleep(0.3)
-        local pst = ppid and io.open("/proc/" .. ppid .. "/stat")
-        local gone = not pst or (pst:read("*l") or ""):match("^%d+ %b() Z") ~= nil
-        if pst then pst:close() end
-        check(Play.current == nil and play_ended and gone and lfs.attributes(Play.PID_FILE, "mode") == nil, "…Stop ends the player; nothing is left running")
+        local gone = state(last_pid)
+        check(Play.current == nil and play_ended and (gone == nil or gone == "Z") and lfs.attributes(Play.PID_FILE, "mode") == nil, "…Close ends the player; nothing is leftover running")
+        -- the window's keys and touches call the same things
+        do
+            local calls = {}
+            local fake = { STEP = 10, current = { seconds = 100 }, position = function() return 20 end, paused = function() return false end,
+                seek = function(t) calls[#calls + 1] = "seek " .. t end, step = function(by) calls[#calls + 1] = "step " .. by end,
+                toggle = function() calls[#calls + 1] = "toggle" end, stop = function() calls[#calls + 1] = "stop" end }
+            local w = { L = L, play = fake, sliding = false, update = function() end }
+            local function at(r) return { x = r.x + math.floor(r.w / 2), y = r.y + math.floor(r.h / 2) } end
+            Player.onPlayerTap(setmetatable(w, { __index = Player }), nil, { pos = { x = L.bar.x + L.bar.w / 2, y = L.touch.y + 3 } })
+            w:onPlayerTap(nil, { pos = at(L.keys.back) }); w:onPlayerTap(nil, { pos = at(L.keys.on) }); w:onPlayerTap(nil, { pos = at(L.keys.toggle) })
+            w:onPlayerTap(nil, { pos = { x = 1, y = 1 } })
+            w:onPlayerPan(nil, { pos = { x = L.bar.x + L.bar.w, y = L.touch.y + 5 }, relative = { x = L.bar.w - 10, y = 0 } })
+            local dragging = w.sliding
+            w:onPlayerPanRelease(nil, { pos = { x = L.bar.x + L.bar.w * 0.75, y = L.touch.y + 60 } })
+            w:onPlayerPan(nil, { pos = { x = L.bar.x + 40, y = L.keys.back.y + 5 }, relative = { x = 30, y = 0 } })
+            w:onPlayerPanRelease(nil, { pos = { x = L.bar.x + 40, y = L.keys.back.y + 5 } })
+            w:onPlayerBack(); w:onPlayerOn(); w:onPlayerToggle(); w:onPlayerClose(); w:onPlayerTap(nil, { pos = at(L.keys.close) })
+            check(table.concat(calls, ", ") == "seek 50, step -10, step 10, toggle, seek 75, step -10, step 10, toggle, stop, stop" and dragging == 1 and w.sliding == false,
+                "voice, the player: a tap on the bar moves there; a finger dragged along it moves on letting go (a drag elsewhere doesn't); the keys, and a keyboard's Left, Right, Press and Back, do the same as the window's own: " .. table.concat(calls, ", "))
+        end
+        -- MP3 and M4A go through the Kindle's music player
+        local mp3_path = dir .. "/talk.mp3"
+        fh = io.open(mp3_path, "wb"); fh:write(mp3_frame .. string.rep("\0", 40000 - #mp3_frame)); fh:close()
+        local mp3_src = Play.source(mp3_path, "talk.mp3")
+        local mcmd0, mat0 = mp3_src.command(0)
+        local mcmd5, mat5 = mp3_src.command(5)
+        local dec = EngineV.decoder()
+        check(mp3_src.kind == "mp3" and mp3_src.seconds == 10 and mcmd0:find("dd if='" .. mp3_path .. "' bs=4096 skip=0 2>/dev/null | '" .. dec .. "' mp3 | ", 1, true) == 1 and mat0 == 0
+            and mcmd0:find("mixersink", 1, true) ~= nil and mcmd5:find(" bs=4096 skip=4 ", 1, true) ~= nil and math.abs(mat5 - 4.096) < 0.001,
+            "voice, listening back: an MP3 goes through GZreader's decoder into the mixer; moving starts from the block of the file that time falls in, and says where that really is")
+        local Mp4v = require("gzreader_mp4")
+        local conv_was, converted = Mp4v.convert, 0
+        Mp4v.convert = function(p, out)
+            converted = converted + 1
+            if p:find("broken", 1, true) then return nil, "no audio track" end
+            for i = 0, 1 do local cf = io.open(out .. "/c" .. i .. ".aac", "wb"); cf:write("x"); cf:close() end
+            return { starts = { 0, 15000 }, durationMs = 20000, count = 2 }
+        end
+        local m4p = dir .. "/memo.m4a"
+        fh = io.open(m4p, "wb"); fh:write("\0\0\0\32ftypM4A " .. string.rep("x", 200)); fh:close()
+        local pdir_was = Play.pieces_dir
+        Play.pieces_dir = dir .. "/pieces"
+        local pd = Play.pieces_dir
+        local asrc = Play.source(m4p, "memo.m4a")
+        local asrc2 = Play.source(m4p, "memo.m4a")
+        local acmd, aat = asrc.command(16)
+        check(asrc.kind == "m4a" and asrc.seconds == 20 and asrc2.seconds == 20 and converted == 1 and lfs.attributes(pd .. "/index.json", "mode") == "file"
+            and acmd:find("^i=1; while %[ %-f '" .. pd:gsub("%p", "%%%0") .. "'/c%$i%.aac %]") ~= nil and acmd:find("' aac | ", 1, true) ~= nil and aat == 15,
+            "voice, listening back: an M4A is made into AAC pieces, once, then played from the piece its place falls in")
+        fh = io.open(dir .. "/other.m4a", "wb"); fh:write("\0\0\0\32ftypM4A " .. string.rep("y", 90)); fh:close()
+        local o2 = Play.source(dir .. "/other.m4a")
+        local n_pieces = 0
+        for name in lfs.dir(pd) do if name:match("%.aac$") then n_pieces = n_pieces + 1 end end
+        check(o2 and converted == 2 and n_pieces == 2 and lfs.attributes(m4p, "mode") == "file", "…the next M4A takes the pieces' place: one sound's worth is kept, never more, and the files themselves are leftover alone")
+        fh = io.open(dir .. "/broken.m4a", "wb"); fh:write("\0\0\0\32ftypM4A "); fh:close()
+        local bsrc, bwhy = Play.source(dir .. "/broken.m4a")
+        local osrc, owhy = Play.source(dir .. "/play.wav.none")
+        fh = io.open(dir .. "/clip.webm", "wb"); fh:write("\26\69\223\163" .. string.rep("x", 50)); fh:close()
+        local wsrc, wwhy = Play.source(dir .. "/clip.webm")
+        check(bsrc == nil and bwhy == "not_aac" and osrc == nil and owhy == "missing" and wsrc == nil and wwhy == "unknown", "…an M4A with no AAC in it, a file that isn't there and another kind of file are each told apart")
+        -- a Kindle with a speaker: WAV at once, MP3 once its player is known
+        bt, speaker = false, true
+        local saved_players = G_reader_settings:readSetting("gzreader_audio_players")
+        G_reader_settings:delSetting("gzreader_audio_players")
+        local ksrc = Play.source(wavp)
+        local kcmd = ksrc and ksrc.command(1)
+        local nsrc_, nwhy = Play.source(mp3_path)
+        G_reader_settings:saveSetting("gzreader_audio_players", { mp3 = "mp3-mfw" })
+        local k3mp3 = Play.source(mp3_path)
+        local k3cmd = k3mp3 and k3mp3.command(0)
+        check(kcmd and kcmd:find("tail -c +32045 ", 1, true) == 1 and kcmd:find("gst-launch-0.10 fdsrc ! audio/x-raw-int,rate=16000,channels=1", 1, true) ~= nil and kcmd:sub(-8) == "alsasink"
+            and nsrc_ == nil and nwhy == "no_player" and Play.refusal(nsrc_, nwhy):find("Test audiobook playback", 1, true) ~= nil
+            and k3cmd and k3cmd:find("| gst-launch-0.10 fdsrc ! ", 1, true) ~= nil and k3cmd:find("alsasink", 1, true) ~= nil and Play.refusal(k3mp3) == nil,
+            "voice, listening back: a Kindle with a speaker plays a WAV through it at once, and an MP3 with the player its audio test found (asking for the test when it hasn't been run)")
+        said = {}
+        check(Play.play(wavp, { title = "on the speaker" }) == true and #said == 0, "…and it plays there with nothing connected")
+        socket.sleep(0.5)
+        check(heardBytes() == 64000, "…the whole sound reaching the speaker's player")
+        Play.stop()
+        if saved_players then G_reader_settings:saveSetting("gzreader_audio_players", saved_players) else G_reader_settings:delSetting("gzreader_audio_players") end
         -- when it can't be
+        bt, speaker = true, false
         said = {}
         connected = false
         local r1 = Play.play(wavp)
@@ -31883,21 +32057,23 @@ print("Voice notes (gzreader_voicenote.lua, gzreader_recorder.lua): recorded wit
         active, bt = false, false
         local r3 = Play.play(wavp)
         bt = true
-        fh = io.open(dir .. "/song.m4a", "wb"); fh:write(string.rep("x", 200)); fh:close()
-        local r4 = Play.play(dir .. "/song.m4a")
+        local r4 = Play.play(dir .. "/clip.webm")
         local r5 = Play.play(dir .. "/nothing.wav")
         check(not (r1 or r2 or r3 or r4 or r5) and Play.current == nil and said[1]:find("Connect Bluetooth headphones", 1, true) ~= nil and said[2]:find("Something is playing", 1, true) ~= nil
-            and said[3]:find("no way to play", 1, true) ~= nil and said[4]:find("only voice notes recorded on a Kindle", 1, true) ~= nil and said[5]:find("isn't on this Kindle", 1, true) ~= nil,
-            "voice, listening back: said why when it can't: nothing connected, music playing, a Kindle without Bluetooth sound, another kind of file, no file")
-        os.remove(dir .. "/song.m4a"); os.remove(wavp); os.remove(dir .. "/heard.txt"); os.remove(bin .. "/gst-launch-1.0"); os.remove(bin)
-        Play.PID_FILE, Play.exec = pid_was, exec_was
-        EngineV.bluetooth, EngineV.active, EngineV.applyVolume, TTSv.bluetoothAudio = bt_was, active_was, vol_was, bta_was
+            and said[3]:find("makes no sound", 1, true) ~= nil and said[4]:find("it plays WAV, MP3 and M4A", 1, true) ~= nil and said[5]:find("isn't on this Kindle", 1, true) ~= nil,
+            "voice, listening back: said why when it can't: nothing connected, music playing, a Kindle with no sound, another kind of file, no file")
+        os.execute("rm -rf '" .. pd .. "'")
+        Play.pieces_dir = pdir_was
+        for _i, leftover in ipairs({ "/memo.m4a", "/other.m4a", "/broken.m4a", "/clip.webm", "/talk.mp3", "/play.wav", "/heard.txt", "/play.log", "/bin/gst-launch-1.0", "/bin/gst-launch-0.10", "/bin" }) do os.remove(dir .. leftover) end
+        Mp4v.convert = conv_was
+        Play.PID_FILE, Play.LOG_FILE, Play.exec, Play.clock, Play.makeWindow = pid_was, log_was, exec_was, clock_was, window_was
+        EngineV.bluetooth, EngineV.active, EngineV.applyVolume, TTSv.bluetoothAudio, TouchV.audio = bt_was, active_was, vol_was, bta_was, ta_was
         local nsrc = io.open(PLUGIN .. "/gzreader_notes.lua"):read("*a")
         local ed_src = io.open(PLUGIN .. "/gzreader_noteeditor.lua"):read("*a")
-        check(nsrc:find('if tostring(att.type):match("^audio/") then\n            return require("gzreader_voiceplay").play(path, { title = att.filename })', 1, true) ~= nil
-            and ed_src:find('require("gzreader_voiceplay").play(file.path, { title = _("Voice note") })', 1, true) ~= nil,
+        check(nsrc:find('if tostring(att.type):match("^audio/") then\n            return require("gzreader_voiceplay").play(path, { title = att.filename, name = att.filename })', 1, true) ~= nil
+            and ed_src:find('require("gzreader_voiceplay").play(file.path, { title = _("Voice note"), name = file.name })', 1, true) ~= nil,
             "voice, listening back: a saved note's sound attachment plays when opened; the editor's ♪ chip has Play")
-    end
+    end)()
     BD.new, IM.new = bd_new, im_new
     Voice.makeBubble, UIm.close, UIm.show = make_was, close_was, show_was
     UIm.scheduleIn, UIm.unschedule = sched_was, unsched_was
