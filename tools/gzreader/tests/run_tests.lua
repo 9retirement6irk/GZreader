@@ -31981,6 +31981,102 @@ print("Printing (gzreader_print.lua, gzreader_ipp.lua): a book's pages and notes
     check(bnsrc:find("if w and w.handleEvent then return w:handleEvent(event) end", 1, true) ~= nil
         and bnsrc:find("return InputContainer.handleEvent(self, event)", 1, true) ~= nil,
         "print banner: touches and keys that aren't its own go to what's under it (the book stays usable)")
+    -- downloads use the same strip (gzreader_downloadbanner.lua)
+    do
+        local DB = require("gzreader_downloadbanner")
+        local size = function(n) return string.format("%.1f MB", n / 1048576) end
+        local text, frac, head, more = DB.words({
+            { kind = "book", title = "Dune", done = 4 * 1048576, total = 8 * 1048576, stop = function() end, book_id = "7" },
+            { kind = "queued", title = "Emma" }, { kind = "queued", title = "Persuasion" } }, size)
+        check(text == "\u{201C}Dune\u{201D} \u{00B7} 50% of 8.0 MB \u{00B7} 2 more waiting" and frac == 0.5 and head.title == "Dune" and more == 2,
+            "download bar: the book coming, how far, and how many wait (" .. tostring(text) .. ")")
+        local t2, f2 = DB.words({ { kind = "book", title = "Dune", done = 3 * 1048576 } }, size)
+        local t3, f3 = DB.words({ { kind = "music", title = "Kind of Blue", done = 41, total = 100, status = "track 3 of 12 \u{00B7} 41%" } }, size)
+        local t4 = DB.words({ { kind = "prepare", title = "Emma", done = 1, total = 4 }, { kind = "audiobook", title = "Dune", done = 0, total = 9 } }, size)
+        check(t2 == "\u{201C}Dune\u{201D} \u{00B7} 3.0 MB so far" and f2 == nil and t3 == "\u{201C}Kind of Blue\u{201D} \u{00B7} track 3 of 12 \u{00B7} 41%" and f3 == 0.41
+            and t4 == "Preparing \u{201C}Emma\u{201D} \u{00B7} 25% of 0.0 MB \u{00B7} 1 more waiting",
+            "download bar: a size not known yet, music by its tracks, an audiobook being prepared with another to come")
+        local none, _f, no_head, waiting = DB.words({ { kind = "queued", title = "Emma" } }, size)
+        check(none == nil and no_head == nil and waiting == 1 and DB.words({}, size) == nil and DB.words(nil, size) == nil, "download bar: nothing going, nothing to say")
+        check(select(2, DB.key({ stop = function() end })) == "stop" and select(2, DB.key({})) == "hide" and DB.key({}) == "Hide",
+            "download bar: its key stops what can be stopped from here, else hides the bar")
+        -- shown, changed and put away as the downloads go
+        local UIM = require("ui/uimanager")
+        local show_was, close_was, stack_was = UIM.show, UIM.close, UIM._window_stack
+        local banner_was, tasks_was, on_was = package.loaded["gzreader_printbanner"], package.loaded["gzreader_tasks"], DB.on
+        local shown, closed, made = {}, {}, {}
+        UIM._window_stack = {}
+        UIM.show = function(_s, w) shown[#shown + 1] = w end
+        UIM.close = function(_s, w) w.closed = true; closed[#closed + 1] = w end
+        package.loaded["gzreader_printbanner"] = { new = function(_s, o)
+            o.set = function(self, tx, fr) self.text, self.frac = tx, fr end
+            o.finish = function(self, tx, ok, after) self.done, self.text, self.after = true, tx, after; return ok end
+            made[#made + 1] = o
+            return o
+        end }
+        local list, stopped, changed = {}, 0, 0
+        package.loaded["gzreader_tasks"] = { list = function() return list end, changed = function() changed = changed + 1 end, show = function() end }
+        package.loaded["gzreader_progress"] = package.loaded["gzreader_progress"] or { size = size }
+        DB.banner, DB.hidden = nil, false
+        DB.on = function() return false end
+        list = { { kind = "book", title = "Dune", done = 1, total = 4, stop = function() stopped = stopped + 1 end, book_id = "7" } }
+        DB.update()
+        check(#shown == 0 and DB.ready("Dune", function() end, 0) == false, "download bar: not on a Kindle with keys (its progress window stays)")
+        DB.on = function() return true end
+        DB.update()
+        local b = made[1]
+        check(#shown == 1 and b.name == "download banner" and b.button == "Stop" and b.frac == 0.25 and b.text:find("Dune", 1, true) and b.cancel_text == "Stopping…",
+            "download bar: a book starts on a touch screen: the bar, with Stop")
+        list[1].done = 2
+        DB.update()
+        check(#shown == 1 and b.frac == 0.5, "download bar: it moves along as the book comes")
+        b.on_cancel()
+        check(stopped == 1 and changed == 1, "download bar: Stop stops that download")
+        list = { { kind = "audiobook", title = "Emma", done = 0, total = 9 } }
+        DB.update()
+        check(#closed == 1 and #shown == 2 and made[2].button == "Hide" and made[2].text:find("Emma", 1, true), "download bar: the next download gets a bar of its own (Hide: it can't be stopped from here)")
+        made[2].on_cancel()
+        DB.update()
+        check(DB.hidden and #shown == 2 and #closed == 2, "download bar: hidden, it stays away while that download goes on")
+        list = {}
+        DB.update()
+        list = { { kind = "book", title = "Persuasion", done = 0, total = 5, stop = function() end, book_id = "9" } }
+        DB.update()
+        check(not DB.hidden and #shown == 3 and made[3].text:find("Persuasion", 1, true), "download bar: back for the next download after everything was done")
+        local opened = 0
+        local said = DB.ready("Persuasion", function() opened = opened + 1 end, 1)
+        local r = made[4]
+        check(said == true and #shown == 4 and r.done and r.button == "Open" and r.text == "Downloaded \u{201C}Persuasion\u{201D} \u{00B7} 1 more waiting" and r.after == DB.READY_FOR,
+            "download bar: a book that's here: Downloaded, with Open, for a few seconds")
+        r.on_button()
+        list = { { kind = "book", title = "Emma", done = 0, total = 5, stop = function() end, book_id = "10" } }
+        DB.update()
+        check(opened == 1 and #shown == 4 and DB.banner == r, "download bar: the next download waits for the Downloaded bar to go")
+        r.closed = true
+        DB.update()
+        check(#shown == 5 and made[5].text:find("Emma", 1, true), "download bar: …then its own bar")
+        -- a print's banner is up: one strip at a time
+        DB.banner.closed = true
+        DB.banner = nil
+        UIM._window_stack = { { widget = { name = "print banner" } } }
+        DB.update()
+        check(#shown == 5 and DB.ready("Emma", nil, 0) == false, "download bar: it waits while a print's banner is up")
+        UIM._window_stack = {}
+        list = {}
+        DB.update()
+        UIM.show, UIM.close, UIM._window_stack = show_was, close_was, stack_was
+        package.loaded["gzreader_printbanner"], package.loaded["gzreader_tasks"], DB.on = banner_was, tasks_was, on_was
+        DB.banner, DB.hidden = nil, false
+        local dsrc = io.open(PLUGIN .. "/gzreader_download.lua"):read("*a")
+        local msrc = io.open(PLUGIN .. "/main.lua"):read("*a")
+        local tsrc = io.open(PLUGIN .. "/gzreader_tasks.lua"):read("*a")
+        check(dsrc:find("job.watching, job.show_dialog, job.bar = false, false, true", 1, true) and dsrc:find("bar = job.bar })", 1, true)
+            and msrc:find('require("gzreader_downloadbanner").ready(shown, function() self:openBook(path, menu) end, info.left)', 1, true)
+            and tsrc:find('require("gzreader_downloadbanner").update()', 1, true),
+            "downloads on a touch screen: no window to wait out, the bar follows the tasks, and a book that's here is offered from the bar")
+        check(bnsrc:find('self.button or (self.done and _("OK") or _("Cancel"))', 1, true) and bnsrc:find("elseif not on_key and self.on_tap then", 1, true)
+            and bnsrc:find("local run = on_key and self.on_button or nil", 1, true), "the banner: its key can be named, a tap beside the key and a finished banner's key can do something")
+    end
     reset(); said = {}
     bdlg.buttons[#bdlg.buttons][2].callback()
     outs = jobs()

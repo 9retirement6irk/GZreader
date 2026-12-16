@@ -165,6 +165,10 @@ function Download.start(plugin, book, dest_path, on_done, from_queue, token_read
         watching = not from_queue and not Download.background and not book.gz_quiet,
         show_dialog = not Download.background and not book.gz_quiet,
     }
+    -- A touch screen: the bar across the top says how far it is (gzreader_downloadbanner.lua), so there's no window
+    -- to wait out, and the book isn't opened over whatever is being done by then: the bar offers Open when it's here.
+    local okb, bar = pcall(function() return require("gzreader_downloadbanner").on() end)
+    if okb and bar then job.watching, job.show_dialog, job.bar = false, false, true end
     Download.active = job
     pcall(function() require("gzreader_tasks").changed() end)
     Awake.hold(job, { what = "download", still = function() return not job.finished end }) -- no sleeping (screensaver or autosuspend) mid-download
@@ -234,7 +238,7 @@ function Download.start(plugin, book, dest_path, on_done, from_queue, token_read
             Download.background = true -- the book opens now; the rest download quietly
         end
         on_done(result_ok, result_err, job.watching, { subtitle = subtitle ~= "" and subtitle or nil,
-            queued = from_queue, left = #Download.queue })
+            queued = from_queue, left = #Download.queue, bar = job.bar })
         UIManager:nextTick(startNext)
     end
 

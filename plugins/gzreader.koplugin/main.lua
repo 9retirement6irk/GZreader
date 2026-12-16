@@ -2881,7 +2881,9 @@ function Grimmory:downloadAndOpen(book, menu, opts)
     -- (a copy replacing the one on the Kindle, at its own place: gzreader_narratedopen.lua's Download with narration)
     if type(opts.gz_path) == "string" then path = opts.gz_path end
     local title = type(book.title) == "string" and book.title or name
-    if book.gz_quiet and not Mod.Download.active then
+    -- (a touch screen says so in the bar across the top: gzreader_downloadbanner.lua)
+    local okbar, bar_on = pcall(function() return require("gzreader_downloadbanner").on() end)
+    if book.gz_quiet and not Mod.Download.active and not (okbar and bar_on) then
         UIManager:show(InfoMessage:new{ text = T(_("Downloading “%1”…"), title), timeout = 2 })
     end
     Mod.Download.start(self, book, path, function(ok, err, watching, info)
@@ -2948,6 +2950,13 @@ function Grimmory:downloadAndOpen(book, menu, opts)
         local shown = Titles.full(title, sub)
         -- (asked for by the caller: what to do with it now it's here, gzreader_narratedopen.lua)
         if type(opts.gz_after) == "function" then return opts.gz_after(path) end
+        -- (a touch screen: the bar across the top says it's here, with Open, in place of a window)
+        if info.bar then
+            local okr, said = pcall(function()
+                return require("gzreader_downloadbanner").ready(shown, function() self:openBook(path, menu) end, info.left)
+            end)
+            if okr and said then return end
+        end
         if book.gz_quiet and not watching then
             UIManager:show(InfoMessage:new{ text = (info.left or 0) > 0
                 and T(_("Downloaded “%1”. %2 more in the queue."), shown, info.left)
