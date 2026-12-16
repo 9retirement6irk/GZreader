@@ -284,7 +284,11 @@ function PdfMarkup.open(path, opts)
     end
     local DrawContext = require("ffi/drawcontext")
     local h = { count = count }
+    -- (closed: nothing more is asked of MuPDF. A closed document's pointers are gone, and a
+    -- call with them stops KOReader outright, where pcall can't help)
+    local closed = false
     function h.render(n, png_path, max_side)
+        if closed then return nil, "closed" end
         local okr, w, ht, colour = pcall(function()
             local page = doc:openPage(n)
             local pw, ph = page:getSize(DrawContext.new())
@@ -302,6 +306,7 @@ function PdfMarkup.open(path, opts)
     end
     --- page `n` drawn as big as fits `max_w` × `max_h` (a Blitbuffer, the caller frees it)
     function h.draw(n, max_w, max_h)
+        if closed then return nil, "closed" end
         local okd2, bb = pcall(function()
             local page = doc:openPage(n)
             local pw, ph = page:getSize(DrawContext.new())
@@ -318,6 +323,7 @@ function PdfMarkup.open(path, opts)
     end
     --- page `n`'s links (PdfMarkup.links; `server`: your Memos, for links to its notes); {} when it has none.
     function h.links(n, server)
+        if closed then return {} end
         local okl, list = pcall(function()
             local page = doc:openPage(n)
             local pw, ph = page:getSize(DrawContext.new())
@@ -327,7 +333,11 @@ function PdfMarkup.open(path, opts)
         end)
         return okl and list or {}
     end
-    function h.close() pcall(doc.close, doc) end
+    function h.close()
+        if closed then return end
+        closed = true
+        pcall(doc.close, doc)
+    end
     return h
 end
 

@@ -3694,9 +3694,15 @@ function DrawScreen:onShow()
 end
 
 function DrawScreen:onCloseWidget()
+    -- (written at once: if KOReader stops while the page's pictures and the PDF are let go, the log says so)
+    Log.infoNow(false, "drawing: closing,", #(self.pages or {}), "pages")
     if self._hw_task then UIManager:unschedule(self._hw_task) end
     self._closed = true
     if self._keep_task then UIManager:unschedule(self._keep_task) end
+    -- (nothing left waiting that would draw on the page once it's gone)
+    for _i, timer in ipairs({ "_ink_timer", "_settle_timer" }) do
+        if self[timer] then UIManager:unschedule(self[timer]); self[timer] = nil end
+    end
     -- (beside a book: the book has the whole screen again)
     if self.pane and not self.journal then pcall(function() require("gzreader_splitview").closed(self) end) end
     self:unhook()
@@ -3878,6 +3884,10 @@ function DrawScreen:done()
         if p.modified then box = require("gzreader_saving").show(); break end
     end
     local function closeBox() if box then require("gzreader_saving").close(box); box = nil end end
+    -- (written at once, as each step below is: a save that stops KOReader is then found in the log)
+    local to_make = 0
+    for _i, p in ipairs(self.pages) do if p.modified then to_make = to_make + 1 end end
+    Log.infoNow(false, "drawing: Done,", #self.pages, "pages,", to_make, "to make into pictures, now on page", self.index)
     for i, p in ipairs(self.pages) do
         if not p.modified then
             -- left as it was (this time): as it came
@@ -3899,6 +3909,7 @@ function DrawScreen:done()
                     return
                 end
                 results[#results + 1] = { att = p.att, path = res.path, filename = res.filename, changed = true }
+                Log.infoNow(false, "drawing: Done: page", i, "made into its picture")
             end
         end
     end
@@ -3917,7 +3928,9 @@ function DrawScreen:done()
     end
     if self._keep_task then UIManager:unschedule(self._keep_task) end
     self:close()
+    Log.infoNow(false, "drawing: Done: closed,", #results, "pages handed on")
     if self.on_done then self.on_done(results) end
+    Log.infoNow(false, "drawing: Done: handed on")
     -- (the note's own Saving… follows when it's saved from here: this one goes once that's up)
     if box then UIManager:scheduleIn(0.2, closeBox) end
 end
