@@ -724,6 +724,10 @@ Board.ACHIEVEMENTS = {
     { id = "hive_pangram", group = "words", title = _("All seven"), text = _("Find a word with all seven letters at Spelling Hive."), test = function(s) return (s.hive_pangrams or 0) >= 1 end },
     { id = "square", group = "words", title = _("Squared away"), text = _("Solve a Letter Square."), test = function(s) return (s.counts.square or 0) >= 1 end },
     { id = "square_two", group = "words", title = _("Two is plenty"), text = _("Solve a Letter Square in two words."), test = function(s) return (s.square_two or 0) >= 1 end },
+    { id = "pattern", group = "boards", title = _("Clean tray"), text = _("Clear a tray at Pattern Tiles."), test = function(s) return (s.counts.pattern or 0) >= 1 end },
+    { id = "pattern_unbroken", group = "boards", title = _("Unbroken"), text = _("Clear a tray at Pattern Tiles in one run."), test = function(s) return (s.pattern_unbroken or 0) >= 1 end },
+    { id = "triangles", group = "boards", title = _("Dot to dot"), text = _("Finish a picture at Triangles."), test = function(s) return (s.counts.triangles or 0) >= 1 end },
+    { id = "triangles_clean", group = "boards", title = _("Sure hand"), text = _("Finish a picture at Triangles without a miss or a hint."), test = function(s) return (s.triangles_clean or 0) >= 1 end },
     { id = "paper", group = "puzzles", title = _("The whole paper"), text = _("Finish a crossword, a word search and a scramble of the same day's paper."), test = function(s) return (s.paper or 0) >= 1 end },
     { id = "unaided", group = "words", title = _("No help needed"), text = _("Fill in a crossword without Check."), test = function(s) return (s.unaided or 0) >= 1 end },
     { id = "quick", group = "puzzles", title = _("Quick thinker"), text = _("Finish a puzzle within three minutes of starting it."), test = function(s) return (s.quick or 0) >= 1 end },
@@ -1006,6 +1010,8 @@ function Board.kindName(kind)
     if kind == "groups" then return _("Groups of Four") end
     if kind == "hive" then return _("Spelling Hive") end
     if kind == "square" then return _("Letter Square") end
+    if kind == "pattern" then return _("Pattern Tiles") end
+    if kind == "triangles" then return _("Triangles") end
     return require("gzreader_puzzlescreen").tabLabel(kind)
 end
 

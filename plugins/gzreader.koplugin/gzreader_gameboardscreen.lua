@@ -101,6 +101,13 @@ function Screen_.standing(plugin, kind)
         local n = kind == "hive" and k.found or k.words
         return (type(n) == "table" and #n > 0) and "started" or "none"
     end
+    if kind == "pattern" or kind == "triangles" then
+        local Mod = require(kind == "pattern" and "gzreader_patterntiles" or "gzreader_triangles")
+        local ok, k = pcall(function() return select(2, Mod.state(plugin)) end)
+        if not ok then return "none" end
+        if k.over then return "done" end
+        return Mod.begun(k) and "started" or "none"
+    end
     if kind == "wordguess" or kind == "groups" then
         local Mod = require(kind == "wordguess" and "gzreader_wordguess" or "gzreader_groups")
         local ok, k = pcall(function() return select(2, Mod.state(plugin)) end)
@@ -131,12 +138,14 @@ Screen_.TABLES = {
     groups = { "gzreader_groups", "gzreader_groupsscreen" },
     hive = { "gzreader_hive", "gzreader_hivescreen" },
     square = { "gzreader_lettersquare", "gzreader_lettersquarescreen" },
+    pattern = { "gzreader_patterntiles", "gzreader_patterntilesscreen" },
+    triangles = { "gzreader_triangles", "gzreader_trianglesscreen" },
 }
 
 --- Every game on the board, in its order.
 Screen_.GAMES = { "cross", "words", "scramble", "maze", "sudoku", "bingo", "mosaic", "mancala", "wordtiles", "mahjong", "hangman", "battleship", "wordguess", "groups",
-    "hive", "square" }
--- (sixteen, over two pages of twelve: Screen_.onPage)
+    "hive", "square", "pattern", "triangles" }
+-- (eighteen, over two pages of twelve: Screen_.onPage)
 Screen_.COLUMNS = 4
 -- The games are dealt out over pages of three rows of four (the owner asked for more games than one page holds, 2026-12-15;
 -- a fifth row doesn't fit a Kindle 3). A swipe, the arrows beside GAMES or the page keys turn the page.
@@ -173,6 +182,8 @@ function Screen_.gameName(kind)
     if kind == "groups" then return _("Groups of Four") end
     if kind == "hive" then return _("Spelling Hive") end
     if kind == "square" then return _("Letter Square") end
+    if kind == "pattern" then return _("Pattern Tiles") end
+    if kind == "triangles" then return _("Triangles") end
     if kind == "challenge" then return _("Challenge") end
     return PzScreen().tabLabel(kind)
 end
@@ -1212,6 +1223,44 @@ local function pageClass()
                     for _i, p in ipairs(path) do if p[1] == side and p[2] == at then on_path = true end end
                     if not on_path then GC.disc(bb, px, py, dot - math.max(0, thin - 1), Blitbuffer.COLOR_WHITE) end
                 end
+            end
+        elseif kind == "pattern" then
+            -- four tiles: two that share a frame, one bare
+            local PS = require("gzreader_patterntilesscreen")
+            local c = math.floor(d / 2)
+            for i, cell in ipairs({ "aba", "cbd", "---", "fee" }) do
+                PS.tile(bb, x + ((i - 1) % 2) * c, y + math.floor((i - 1) / 2) * c, c, cell)
+            end
+        elseif kind == "triangles" then
+            -- a sailboat half made: two triangles filled, the dots and a line still to draw
+            local TS = require("gzreader_trianglesscreen")
+            local TR = require("gzreader_triangles")
+            local LQ = require("gzreader_lettersquarescreen")
+            local GC = require("gzreader_gamecolour")
+            local B = TR.build(TR.picture("boat"))
+            local u = d / TR.GRID
+            local function at(i) return x + math.floor(B.dots[i].x * u), y + math.floor(B.dots[i].y * u) end
+            for i, t in ipairs(B.tris) do
+                if i == 2 or i == 4 then
+                    local col = TR.COLOURS[t.colour]
+                    local ax, ay = at(t.a)
+                    local bx, by2 = at(t.b)
+                    local cx, cy = at(t.c)
+                    TS.triangle(bb, ax, ay, bx, by2, cx, cy, col[1], col[2])
+                end
+            end
+            for i, l in ipairs(B.lines) do
+                if i ~= 1 and i ~= 6 then
+                    local ax, ay = at(l.a)
+                    local bx, by2 = at(l.b)
+                    LQ.line(bb, ax, ay, bx, by2, math.max(1, thin * 2), nil, black)
+                end
+            end
+            local dot = math.max(2, math.floor(d * 0.05))
+            for i = 1, #B.dots do
+                local px, py = at(i)
+                GC.disc(bb, px, py, dot + math.max(1, thin), black)
+                GC.disc(bb, px, py, dot - math.max(0, thin - 1), Blitbuffer.COLOR_WHITE)
             end
         elseif kind == "battleship" then
             -- a corner of the sea: a ship with one square hit, and a miss beside it
