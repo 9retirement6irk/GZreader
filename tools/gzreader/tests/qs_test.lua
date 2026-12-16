@@ -195,7 +195,18 @@ do
     check(cfg.navbar.show_tabs.favorites == true and cfg.navbar.show_tabs.ct_notes == false and cfg.navbar.show_tabs.ct_grimmory == true
         and cfg.navbar.show_tabs.ct_house == true and cfg.navbar.show_tabs.ct_recipes == false and cfg.navbar.show_tabs.books == true,
         "setup tabs: Favorites and House on, Notes off, the Catalog and Downloads as ticked")
-    check(order == "home,books,ct_grimmory,ct_notes,ct_calendar,continue,favorites,ct_music,ct_audiobooks,ct_house,ct_recipes,ct_podcasts,history", "setup tabs: a tab turned on is added to the list (" .. order .. ")")
+    check(order == "home,books,ct_grimmory,ct_notes,ct_calendar,continue,favorites,ct_music,ct_audiobooks,ct_house,ct_recipes,ct_podcasts,ct_games,ct_paper,history", "setup tabs: a tab turned on is added to the list (" .. order .. ")")
+    -- the Games and Paper tabs: defined (off), with icons, and tiles in the setup guide
+    local by_id, tiles = {}, {}
+    for _, t in ipairs(defaults.navbar.custom_tabs) do by_id[t.id] = t end
+    for _, c in ipairs(pg.choices) do tiles[c.id or c[1] or ""] = true end
+    local games_icon = io.open(ZEN .. "/icons/tab_games.svg", "rb")
+    check(by_id.ct_games and by_id.ct_games.type == "action" and by_id.ct_games.action.gzreader_games and by_id.ct_games.icon == "tab_games"
+        and by_id.ct_paper and by_id.ct_paper.action.gzreader_paper and by_id.ct_paper.icon == "tab_news"
+        and defaults.navbar.show_tabs.ct_games == false and defaults.navbar.show_tabs.ct_paper == false and games_icon ~= nil,
+        "the Games and Paper tabs: defined, off by default, with their icons")
+    if games_icon then games_icon:close() end
+    check(tiles.ct_games and tiles.ct_paper, "setup tabs: Games and Paper have tiles")
     local house_tab
     for _, t in ipairs(defaults.navbar.custom_tabs) do if t.id == "ct_house" then house_tab = t end end
     check(house_tab and house_tab.action.gzreader_house and house_tab.icon == "tab_house" and house_tab.label == "House"

@@ -818,6 +818,11 @@ local function pageClass()
 
     function PaperPage:init()
         self.dimen = Geom:new{ x = 0, y = 0, w = Screen:getWidth(), h = Screen:getHeight() }
+        -- (in its tab: the space the tab view gives it, between the status row and the tab bar: gzreader_tabs.lua host)
+        if self.area then
+            self.dimen.w, self.dimen.h = self.area.w, self.area.h
+            self.covers_fullscreen = false
+        end
         self.starts = { 1 }
         self.keys = Device:hasDPad() and not Device:isTouchDevice()
         self.keyboard = self.keys and Device:hasKeyboard() and true or false
@@ -846,6 +851,8 @@ local function pageClass()
             local k = Paper.typeKeys(Device:hasKeyboard())
             self.key_events.GzType = { { k.type } }
             if k.panel then self.key_events.GzPanel = { { k.panel } } end
+            -- (in its tab there's nothing to close: Back and Home are the tab view's, as in the other tabs)
+            if self.host then self.key_events.GzClose, self.key_events.GzHome = nil, nil end
         end
         if Device:isTouchDevice() then
             local range = function() return self.dimen end
@@ -1043,7 +1050,7 @@ local function pageClass()
         self.foot = { y = foot_y, h = foot_h }
         -- ✕ at the top right, boxed like a story's (touch only; Back closes it on keys)
         self.close = nil
-        if Device:isTouchDevice() then
+        if Device:isTouchDevice() and not self.host then -- (no close button in its tab)
             local frame = Paper.boxButton("\u{2715}")
             local sz = frame:getSize()
             self.widgets[#self.widgets + 1] = frame
@@ -1245,7 +1252,7 @@ local function pageClass()
     end
 
     function PaperPage:redraw(full)
-        UIManager:setDirty(self, function() return full and "partial" or "ui", self.dimen end)
+        UIManager:setDirty(self.host or self, function() return full and "partial" or "ui", self.dimen end)
     end
 
     function PaperPage:turn(by)
@@ -1279,7 +1286,7 @@ local function pageClass()
         if what == "diary" then
             if not self.diary then return true end
             -- (the Calendar tab, for the day's events in full)
-            UIManager:close(self)
+            UIManager:close(self.host or self)
             UIManager:nextTick(function() pcall(function() require("gzreader_calendar").show(self.plugin) end) end)
             return true
         end
@@ -1290,9 +1297,13 @@ local function pageClass()
     function PaperPage:onGzPanel() return Paper.openPanel(self.plugin, "Menu") end
     function PaperPage:onGzNextPage() return self:turn(1) end
     function PaperPage:onGzPrevPage() return self:turn(-1) end
-    function PaperPage:onGzClose() UIManager:close(self); return true end
+    function PaperPage:onGzClose()
+        if self.host then return false end
+        UIManager:close(self)
+        return true
+    end
     -- (the Home key: out of the paper, and anything opened from it, to Home)
-    function PaperPage:onGzHome() return require("gzreader_tabs").goHome(self) end
+    function PaperPage:onGzHome() return require("gzreader_tabs").goHome(self.host or self) end
     function PaperPage:onGzPress() self:open(self.focus or 0); return true end
     function PaperPage:onGzAct(what) return self:act(what) end
     --- A story's letter (a Kindle with a keyboard): open it.
@@ -1394,6 +1405,47 @@ function Paper.show(plugin)
     UIManager:show(self, "full")
     pcall(D.maybeRefresh, plugin)
     return self
+end
+
+--- The Paper tab: the paper inside a tab view, with ZenOS's status row and the tab bar, and no close button
+--- (gzreader_tabs.lua host). Over a book there's no tab bar: the full-screen paper.
+function Paper.showTab(plugin)
+    local D = Daily()
+    local Tabs = require("gzreader_tabs")
+    local cur = Paper.instance
+    if cur and not cur.closed then
+        if cur.host and not cur.host._gz_closed then return cur end
+        UIManager:close(cur.host or cur)
+    end
+    local menu = Tabs.host{
+        id = Tabs.PAPER_ID, label = _("Paper"),
+        make = function(w, h, m)
+            local page = pageClass():new{ plugin = plugin, host = m, area = { w = w, h = h } }
+            Paper.instance = page
+            D.listen("paper", function() if not page.closed then page:reload() end end)
+            return page
+        end,
+    }
+    if not menu then return Paper.show(plugin) end
+    pcall(D.maybeRefresh, plugin)
+    return Paper.instance
+end
+
+--- The paper from its tab in the tab bar: when the paper is off, ask whether to turn it on (the tab was added on
+--- purpose, so "it's off" alone would be a dead end), then show it.
+function Paper.showFromTab(plugin)
+    local D = Daily()
+    if D.enabled(plugin) then return Paper.showTab(plugin) end
+    UIManager:show(require("ui/widget/confirmbox"):new{
+        text = _("The daily paper is off. Turn it on? It fetches the news from its feeds once a day, when Wi-Fi is on."),
+        ok_text = _("Turn on"),
+        ok_callback = function()
+            D.store(plugin).enabled = true
+            plugin:save()
+            require("gzreader_log").info("daily paper: turned on from its tab")
+            Paper.showTab(plugin)
+        end,
+    })
 end
 
 --- One story: its text to page through; its link as a QR code.
@@ -2265,6 +2317,15 @@ function Paper.settingsItems(plugin)
             callback = function() Paper.browserSetup(plugin) end,
         },
         { text = _("Read the paper"), enabled_func = on, keep_menu_open = true, callback = function() Paper.show(plugin) end },
+        {
+            text = _("Paper tab"),
+            help_text = _("Its own tab in the tab bar: the paper between the status bar and the tab bar, like the other tabs, with no close button. It can also be turned on or moved in Settings → Home and tabs → Tab bar → Tabs."),
+            checked_func = function() return require("gzreader_tabs").shown(require("gzreader_tabs").PAPER_ID) end,
+            callback = function()
+                local Tabs = require("gzreader_tabs")
+                Tabs.setShown(Tabs.PAPER_ID, not Tabs.shown(Tabs.PAPER_ID), Tabs.offered()[2], info)
+            end,
+        },
         { text_func = function() return T(_("Fetch now (%1)"), Paper.statusText(plugin)) end, enabled_func = on, keep_menu_open = true,
           callback = function() Paper.refresh(plugin) end },
     }

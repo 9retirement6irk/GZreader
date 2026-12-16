@@ -244,6 +244,9 @@ function Grimmory:init()
     if not self.ui.document then
         -- download status in ZenOS's title bar (after every plugin has loaded)
         UIManager:nextTick(function() pcall(function() require("gzreader_tasks").installStatusBar() end) end)
+        -- (the Games, Paper and Podcasts tabs are there to add in the tab bar's settings, also on a tab bar set up
+        -- before they existed: gzreader_tabs.lua)
+        UIManager:nextTick(function() pcall(function() require("gzreader_tabs").offer() end) end)
         -- touch Kindles: GZreader's menu, the phone page and Send books in ZenOS's launcher
         UIManager:nextTick(function() pcall(self.addLauncherEntries, self) end)
         -- Pre-size downloaded books' covers in the background (fast Home/library)
@@ -618,6 +621,14 @@ function Grimmory:onDispatcherRegisterActions()
     })
     Dispatcher:registerAction("gzreader_podcasts", {
         category = "none", event = "ShowGzPodcasts", title = _("Podcasts (PinePods)"),
+        general = true,
+    })
+    Dispatcher:registerAction("gzreader_games", {
+        category = "none", event = "ShowGzGameBoard", title = _("Game board"),
+        general = true,
+    })
+    Dispatcher:registerAction("gzreader_paper", {
+        category = "none", event = "ShowGzPaperTab", title = _("Daily paper"),
         general = true,
     })
     Dispatcher:registerAction("grimmory_pair", {
@@ -1810,6 +1821,18 @@ end
 --- The daily paper (Home's widget opens it; gzreader_dailyscreen.lua).
 function Grimmory:onShowGzDailyPaper()
     require("gzreader_dailyscreen").show(self)
+    return true
+end
+
+--- The Paper tab (ZenOS's tab bar): the daily paper; turned off, it asks whether to turn it on.
+function Grimmory:onShowGzPaperTab()
+    require("gzreader_dailyscreen").showFromTab(self)
+    return true
+end
+
+--- The Games tab (ZenOS's tab bar): the game board.
+function Grimmory:onShowGzGameBoard()
+    require("gzreader_gameboardscreen").showTab(self)
     return true
 end
 

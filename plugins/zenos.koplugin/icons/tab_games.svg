@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="800px" height="800px" viewBox="0 0 36 36" fill="none" stroke="#000000" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round">
+    <title>games</title>
+    <rect x="5" y="5" width="26" height="26" rx="5"/>
+    <circle cx="12" cy="12" r="1.7" fill="#000000"/>
+    <circle cx="24" cy="12" r="1.7" fill="#000000"/>
+    <circle cx="18" cy="18" r="1.7" fill="#000000"/>
+    <circle cx="12" cy="24" r="1.7" fill="#000000"/>
+    <circle cx="24" cy="24" r="1.7" fill="#000000"/>
+</svg>

@@ -6,6 +6,8 @@ The **daily paper** is a small newspaper GZreader makes for you each morning fro
 
 **Headlines as a row on Home** adds a strip of headlines above your books.
 
+**Paper tab** gives the paper its own tab in the tab bar (also in Settings → Home and tabs → Tab bar → Tabs → Paper, and on the setup guide's tabs page). In its tab the paper sits between the status bar and the tab bar like the other tabs, with no **✕**: tap another tab to leave it. From Home's bookshelf or the quick panel it still opens over the whole screen. If the paper is off, the tab asks whether to turn it on.
+
 ## Reading it
 
 The paper opens laid out as a newspaper: the lead story across the top and the others in columns.

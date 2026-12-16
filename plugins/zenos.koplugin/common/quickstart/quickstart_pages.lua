@@ -1105,6 +1105,9 @@ function M.build_install_pages(ctx)
                 gz_audio() and { "ct_music", _("Music"), "tab_music" } or false,
                 gz_audio() and { "ct_audiobooks", _("Audiobooks"), "tab_audiobooks" } or false,
                 gz_audio() and { "ct_podcasts", _("Podcasts"), "tab_podcasts" } or false,
+                -- (GZreader: the game board and the daily paper as tabs)
+                { "ct_games",      _("Games"),       "tab_games" },
+                { "ct_paper",      _("Paper"),       "tab_news" },
                 { "continue",      _("Continue"),    "tab_continue" },
                 { "history",       _("History"),     "tab_history" },
                 { "favorites",     _("Favorites"),   "tab_favorites" },

@@ -230,6 +230,10 @@ On a device joined to a hub, the menu of the **Crossword**, **Word search**, **S
 - **An invite** to a challenge shows with your other invites (Friends on the board): **Play** opens the puzzle, **Not now** says no.
 - A finished challenge counts in your history and achievements like any other puzzle.
 
+## As a tab
+
+The game board can have its own tab in the tab bar: **Settings → Home and tabs → Game board → Games tab**, or **Settings → Home and tabs → Tab bar → Tabs → Games**, or the setup guide's tabs page. In its tab the board sits between the status bar and the tab bar like the other tabs, with no **✕**: tap another tab to leave it; a game still opens over the whole screen and comes back to the tab. From Home's bookshelf or the quick panel the board still opens over the whole screen. The tab works whether or not the game box is on Home's bookshelf.
+
 ## Leaderboard
 
 On a device joined to a hub, **Leaderboard** (at the end of the Friends strip on the board, or in any game's menu) shows everyone on your hub, **This week**, **This month** or **All time**:

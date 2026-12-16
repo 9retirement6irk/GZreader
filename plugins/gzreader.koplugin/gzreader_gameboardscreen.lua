@@ -883,6 +883,11 @@ local function pageClass()
 
     function Page:init()
         self.dimen = Geom:new{ x = 0, y = 0, w = Screen:getWidth(), h = Screen:getHeight() }
+        -- (in its tab: the space the tab view gives it, between the status row and the tab bar: gzreader_tabs.lua host)
+        if self.area then
+            self.dimen.w, self.dimen.h = self.area.w, self.area.h
+            self.covers_fullscreen = false
+        end
         self.touch = Device:isTouchDevice()
         self.keys = Device:hasKeys() and Device:hasDPad() and not self.touch
         self.focus = 1
@@ -900,6 +905,8 @@ local function pageClass()
             self.key_events.GbNextPage = { { g.PgFwd }, event = "GbTurn", args = 1 }
             self.key_events.GbLastPage = { { g.PgBack }, event = "GbTurn", args = -1 }
             if Device:hasKeyboard() then self.key_events.GbPanel = { { "Menu" } } end
+            -- (in its tab there's nothing to close: Back and Home are the tab view's, as in the other tabs)
+            if self.host then self.key_events.GbClose, self.key_events.GbHome = nil, nil end
         end
         if self.touch then
             self.ges_events = {
@@ -945,13 +952,14 @@ local function pageClass()
         local white = Blitbuffer.COLOR_WHITE
         local title = TextWidget:new{ text = _("GAME BOARD"), face = face("NotoSerif-Bold.ttf", 16, "smallinfofontbold"), fgcolor = white }
         self.widgets[#self.widgets + 1] = title
-        local close_d = self.touch and math.max(S(34), title:getSize().h + S(8)) or 0
+        -- (no close button in its tab)
+        local close_d = (self.touch and not self.host) and math.max(S(34), title:getSize().h + S(8)) or 0
         local date = TextWidget:new{ text = require("gzreader_dailyscreen").dateText(os.time()), face = face("NotoSerif-Italic.ttf", 9, "smallinfofont"),
             max_width = room - title:getSize().w - close_d - S(40), fgcolor = white }
         self.widgets[#self.widgets + 1] = date
         local banner_h = title:getSize().h + S(12)
-        self.banner = { title = title, date = date, x = margin, y = frame + S(8), w = room - close_d - S(10), h = banner_h }
-        self.close = self.touch and { x = W - margin - close_d, y = frame + S(8) + math.floor((banner_h - close_d) / 2), d = close_d } or nil
+        self.banner = { title = title, date = date, x = margin, y = frame + S(8), w = room - (close_d > 0 and close_d + S(10) or 0), h = banner_h }
+        self.close = (self.touch and not self.host) and { x = W - margin - close_d, y = frame + S(8) + math.floor((banner_h - close_d) / 2), d = close_d } or nil
         local y = self.banner.y + banner_h + S(10)
         local label_face = face("NotoSerif-Bold.ttf", 10, "smallinfofontbold")
         local card_face = Font:getFace("smallinfofontbold", 14)
@@ -1701,6 +1709,11 @@ local function pageClass()
         return (t.keep and "keep:" or "") .. tostring(t.kind or (t.tab and ("tab:" .. t.tab)) or t.foot or "")
     end
 
+    --- Draw it again (in its tab: the tab view is what the screen knows).
+    function Page:dirty()
+        UIManager:setDirty(self.host or self, function() return "ui", self.dimen end)
+    end
+
     function Page:rebuild()
         if self.closed then return end
         local was = nameOf(self.items[self.focus])
@@ -1708,7 +1721,7 @@ local function pageClass()
         for i, t in ipairs(self.items) do
             if nameOf(t) == was then self.focus = i; break end
         end
-        UIManager:setDirty(self, "ui")
+        self:dirty()
     end
 
     function Page:setNotices(sorted)
@@ -1831,7 +1844,7 @@ local function pageClass()
         for i, t in ipairs(self.items) do
             if (on_tab and t.tab == n) or (not on_tab and t.kind and not t.keep) then self.focus = i; break end
         end
-        UIManager:setDirty(self, "ui")
+        self:dirty()
         return true
     end
 
@@ -1867,7 +1880,7 @@ local function pageClass()
         end
         if to then
             self.focus = to
-            UIManager:setDirty(self, "ui")
+            self:dirty()
         elseif cur.kind and not cur.keep and (side == "e" or side == "w") then
             -- (off the end of a row of games: the next or the last tab)
             return self:turn(side == "e" and 1 or -1)
@@ -1884,9 +1897,10 @@ local function pageClass()
     function Page:onGbPanel() return require("gzreader_dailyscreen").openPanel(self.plugin, "Menu") end
 
     -- (the Home key: out of the board, and a game opened from it, to Home)
-    function Page:onGbHome() return require("gzreader_tabs").goHome(self) end
+    function Page:onGbHome() return require("gzreader_tabs").goHome(self.host or self) end
 
     function Page:onGbClose()
+        if self.host then return false end
         UIManager:close(self, "full")
         return true
     end
@@ -1900,6 +1914,29 @@ local function pageClass()
     end
 
     return Page
+end
+
+--- The Games tab: the board inside a tab view, with ZenOS's status row and the tab bar, and no close button
+--- (gzreader_tabs.lua host). Over a book there's no tab bar: the full-screen board.
+function Screen_.showTab(plugin)
+    local Tabs = require("gzreader_tabs")
+    local cur = Screen_.instance
+    if cur and not cur.closed then
+        if cur.host and not cur.host._gz_closed then return cur end
+        -- (the full-screen board, open over the screen: the tab takes its place)
+        UIManager:close(cur.host or cur)
+    end
+    local menu = Tabs.host{
+        id = Tabs.GAMES_ID, label = _("Games"),
+        make = function(w, h, m)
+            local page = pageClass():new{ plugin = plugin, host = m, area = { w = w, h = h } }
+            Screen_.instance = page
+            return page
+        end,
+    }
+    if not menu then return Screen_.show(plugin) end
+    require("gzreader_log").info("game board: opened in its tab")
+    return Screen_.instance
 end
 
 --- Open the game board.
@@ -1919,6 +1956,17 @@ end
 function Screen_.settingsItems(plugin)
     local B = Board()
     return {
+        {
+            text = _("Games tab"),
+            help_text = _("Its own tab in the tab bar: the game board between the status bar and the tab bar, like the other tabs, with no close button. It can also be turned on or moved in Settings → Home and tabs → Tab bar → Tabs."),
+            checked_func = function() return require("gzreader_tabs").shown(require("gzreader_tabs").GAMES_ID) end,
+            callback = function()
+                local Tabs = require("gzreader_tabs")
+                Tabs.setShown(Tabs.GAMES_ID, not Tabs.shown(Tabs.GAMES_ID), Tabs.offered()[1], function(text)
+                    UIManager:show(require("ui/widget/infomessage"):new{ text = text })
+                end)
+            end,
+        },
         {
             text = _("Game board on Home's bookshelf"),
             help_text = _("A box of puzzles stands on Home's bookshelf beside the daily paper (Home's Bookshelf view). Tap it to see its lid, again to open it: the daily paper's puzzles of the day, and a crossword, a word search, a word scramble and a maze on a theme you choose: words from the book you're reading or several of your books, the season, a category, or a theme the AI finds in your books. With achievements and a history of the puzzles you've finished. Everything is made on this Kindle; only asking the AI for a theme sends anything (your books' titles and authors, to the AI service you set up)."),
