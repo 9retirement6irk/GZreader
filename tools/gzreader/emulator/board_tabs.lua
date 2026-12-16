@@ -51,7 +51,11 @@ add({ fn = function(E)
     end
     if FRIENDS then
         require("gzreader_hubgames").available = function() return true end
-        require("gzreader_gamefriends").counts = function() return { waiting = 1, invites = 1 } end
+        require("gzreader_gamefriends").counts = function() return { waiting = 0, invites = 0 } end
+        require("gzreader_net").connected = function() return true end
+        require("gzreader_hubgames").request = function(_p, _method, _path, _body, cb)
+            E.reply = cb
+        end
     end
     local p = plugin()
     local B = require("gzreader_gameboard")
@@ -102,6 +106,17 @@ add({ fn = function(E)
         "the 5-way: along a row, down a row, up onto the tabs, and off the end of a row to the next tab")
     b:show(1)
     -- two games going: a crossword on a theme and a Five Letters guess; a third (the maze) only counted
+    if FRIENDS then
+        E.reply(200, { me = 1, games = {
+            { kind = "wordtiles", invited = { 1 } },
+            { kind = "wordtiles", players = { 1, 2 }, turn = 1 },
+            { kind = "hangman", players = { 1, 2 }, turn = 1 },
+            { kind = "challenge", invited = { 1 }, challenge = { game = "cross" } },
+        } })
+        check(E, b.invites and #b.keep == 0 and b.invites.y < b.tabs[1].y and b:cardOf("wordtiles").badge.text == "Invite + turn"
+            and b:cardOf("hangman").badge.text == "Your turn" and b:cardOf("cross").badge.text == "Invite",
+            "hub reply: invites with nothing started, both badges and a challenge")
+    end
     local p = plugin()
     local B = require("gzreader_gameboard")
     local sp = B.categorySet("space", os.time())
@@ -128,6 +143,22 @@ add({ fn = function(E)
         and b.keep[1].y + b.keep[1].h <= b.tabs[1].y and ok_apart and #b.cards == 9 and b.cards[9].y + b.cards[9].h <= b.foot.tro.y,
         "three games going: Keep playing shows two (" .. table.concat(kinds, ", ") .. ") and says 1 more; the cards still clear the footer")
     check(E, b.foot.tro.big.text == "1" or tonumber(b.foot.tro.big.text) >= 1, "Trophies counts the one just won: " .. b.foot.tro.big.text .. " · " .. b.foot.tro.latest.text)
+    if FRIENDS then
+        local inv = b.invites
+        local gf = require("gzreader_gamefriends")
+        local opened, show = false, gf.show
+        gf.show = function() opened = true end
+        if b.touch then
+            b:onGbTap(nil, { pos = { x = b.dimen.x + inv.x + 10, y = b.dimen.y + inv.y + 10 } })
+        else
+            b:onGbMove("n"); b:onGbMove("n"); b:onGbPress()
+        end
+        gf.show = show
+        check(E, opened and inv.y >= b.keep[1].y + b.keep[1].h and inv.y + inv.h <= b.tabs[1].y, "invites between Keep playing and tabs open Friends")
+        b:setNotices({ invites = {}, yours = {} })
+        E.reply(200, { me = 1, games = { { kind = "wordtiles", invited = { 1 } } } })
+        check(E, not b.invites and not b:cardOf("wordtiles").badge, "answered invites clear, old reply ignored")
+    end
     -- the Keep playing card opens the game's menu, as its own card does
     local k = b.keep[1]
     if b.touch then b:onGbTap(nil, { pos = { x = b.dimen.x + k.x + 10, y = b.dimen.y + k.y + 10 } }) else k.run() end

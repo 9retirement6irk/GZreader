@@ -218,6 +218,25 @@ function Screen_.gameName(kind)
     return PzScreen().tabLabel(kind)
 end
 
+-- One badge per game even with several tables going. A challenge belongs
+-- on the puzzle it uses, not a separate "challenge" tile.
+function Screen_.notices(sorted)
+    local badges, names, seen = {}, {}, {}
+    for _i, g in ipairs(sorted.invites) do
+        local kind = g.challenge and g.challenge.game or g.kind
+        if not seen[kind] then
+            names[#names + 1] = Screen_.gameName(Screen_.TAB_OF[kind] and kind or g.kind)
+            seen[kind] = true
+        end
+        badges[kind] = _("Invite")
+    end
+    for _i, g in ipairs(sorted.yours) do
+        local kind = g.challenge and g.challenge.game or g.kind
+        badges[kind] = seen[kind] and _("Invite + turn") or _("Your turn")
+    end
+    return { badges = badges, names = table.concat(names, " · "), invites = #sorted.invites, waiting = #sorted.yours }
+end
+
 --- How many games have one going (begun, not finished).
 function Screen_.inPlay(plugin)
     local n = 0
@@ -635,7 +654,7 @@ function Screen_.cardMenu(plugin, kind, page)
         pick = Board().WORD_GAMES[kind] and function() page:pickTheme(kind) end or nil,
         alone = function() page:newGame(kind, true) end,
         room = spec and function(room)
-            require(spec.screen).show(plugin, { room = room, on_close = function() if not page.closed then page:rebuild() end end })
+            require(spec.screen).show(plugin, { room = room, on_close = function() if not page.closed then page:rebuild(); page:checkNotices() end end })
         end or nil,
     })
 end
@@ -837,6 +856,12 @@ local function pageClass()
         local okh, HGm = pcall(require, "gzreader_hubgames")
         local on_hub = okh and HGm.available(plugin)
         self.labels, self.cards = {}, {}
+        local notices = on_hub and self.notices
+        local counts = on_hub and (notices or require("gzreader_gamefriends").counts(plugin))
+        local function friendsPage()
+            require("gzreader_gamefriends").show(plugin, function() self:rebuild() end)
+            return true
+        end
         -- Keep playing: the games that are going (up to Screen_.KEEP of them), each one tap from its game
         local going = Screen_.going(plugin)
         self.keep = {}
@@ -861,6 +886,19 @@ local function pageClass()
                 self.items[#self.items + 1] = k
             end
             y = y + kh + gap
+        end
+        self.invites = nil
+        if counts and counts.invites > 0 then
+            local inv = { foot = "invites", x = margin, y = y, w = room, run = friendsPage }
+            local title_text = counts.invites == 1 and _("1 invite") or T(_("%1 invites"), counts.invites)
+            inv.title = self:text(title_text, card_face, math.floor(room / 3), white)
+            inv.mark = self:text("›", card_face, S(24))
+            inv.split = inv.title:getSize().w + S(28)
+            inv.games = self:text(notices and notices.names or _("See invites"), note_face, room - inv.split - S(48))
+            inv.h = math.max(S(38), inv.title:getSize().h + S(10))
+            self.invites = inv
+            self.items[#self.items + 1] = inv
+            y = y + inv.h + S(8)
         end
         -- the tabs: a kind of game each, with how many it holds
         local shown, tab_at = Screen_.inTab(Screen_.tab_at)
@@ -893,6 +931,11 @@ local function pageClass()
             local c = { kind = kind, how = how, done = how == "done", began = how == "started", row = row + 1,
                 x = margin + col * (cw + cgap), y = y + row * (ch + cgap), w = cw, h = ch, run = function() return self:play(kind) end }
             c.name = self:text(Screen_.gameName(kind), card_face, cw - S(12))
+            local badge = notices and notices.badges[kind]
+            if badge then
+                c.badge = self:text(badge, Font:getFace("smallinfofontbold", 10), math.floor(cw * 0.66) - S(12), white)
+                c.invited = badge ~= _("Your turn")
+            end
             local note = Screen_.cardNote(how, theme)
             if not note and B.WORD_GAMES[kind] then note = _("Choose a theme") end -- (short: it must fit a narrow card at a size that reads)
             c.note = note and self:text(note, note_face, cw - S(12)) or nil
@@ -940,9 +983,9 @@ local function pageClass()
         local friends
         self.leader = nil
         if pf then
-            local c = require("gzreader_gamefriends").counts(plugin)
+            local c = counts
             friends = { foot = "friends", x = margin + pf.x, y = foot_y, w = pf.w, h = foot_h, waiting = c.waiting, invites = c.invites,
-                run = function() require("gzreader_gamefriends").show(plugin, function() self:rebuild() end); return true end }
+                run = friendsPage }
             friends.title = self:text(_("Friends"), head_face, pf.w - S(40))
             friends.more = self:text("\u{203A}", note_face, S(20))
             friends.waits = self:text(c.waiting == 0 and _("No games waiting") or (c.waiting == 1 and _("1 game waiting on you") or T(_("%1 games waiting on you"), c.waiting)),
@@ -1379,6 +1422,16 @@ local function pageClass()
                 bb:paintRect(bx + math.floor(bw / 2) - math.floor(half * 0.7), by + math.floor(bh / 2) + n, (half - math.abs(n)) * 2 + 1, 1, Blitbuffer.COLOR_WHITE)
             end
         end
+        local inv = self.invites
+        if inv then
+            local ix, iy = x + inv.x, y + inv.y
+            cardBox(bb, ix, iy, inv.w, inv.h, S(8))
+            GCm.rounded(bb, ix, iy, inv.split, inv.h, GCm.RED, black, S(8))
+            local function middle(w) return iy + math.floor((inv.h - w:getSize().h) / 2) end
+            inv.title:paintTo(bb, ix + S(14), middle(inv.title))
+            inv.games:paintTo(bb, ix + inv.split + S(12), middle(inv.games))
+            inv.mark:paintTo(bb, ix + inv.w - inv.mark:getSize().w - S(12), middle(inv.mark))
+        end
         -- the tabs: the one showing is dark (its own colour on a colour screen), with a foot joining it to its games
         for _i, t in ipairs(self.tabs) do
             local r = S(8)
@@ -1406,6 +1459,12 @@ local function pageClass()
             local d = math.min(c.w - S(24), c.h - name_h - S(20))
             local px, py = x + c.x + math.floor((c.w - d) / 2), y + c.y + S(12)
             self:picture(bb, c.kind, px, py, d)
+            if c.badge then
+                local bx, by = x + c.x + S(5), y + c.y + S(5)
+                local size = c.badge:getSize()
+                GCm.rounded(bb, bx, by, size.w + S(12), size.h + S(4), c.invited and GCm.RED or GCm.BLUE, black, S(5))
+                c.badge:paintTo(bb, bx + S(6), by + S(2))
+            end
             local ny = y + c.y + c.h - name_h + S(2)
             c.name:paintTo(bb, x + c.x + math.floor((c.w - c.name:getSize().w) / 2), ny)
             if c.note then c.note:paintTo(bb, x + c.x + math.floor((c.w - c.note:getSize().w) / 2), ny + c.name:getSize().h) end
@@ -1535,6 +1594,33 @@ local function pageClass()
             if nameOf(t) == was then self.focus = i; break end
         end
         UIManager:setDirty(self, "ui")
+    end
+
+    function Page:setNotices(sorted)
+        if self.closed then return end
+        self.notice_request = nil
+        local previous = self.notices
+        self.notices = Screen_.notices(sorted)
+        local counts = require("gzreader_gamefriends").counts(self.plugin)
+        if previous or self.notices.invites + self.notices.waiting + counts.invites + counts.waiting > 0 then
+            self:rebuild()
+        end
+    end
+
+    -- One background check on entry, never a timer or a reason to turn on Wi-Fi.
+    function Page:checkNotices()
+        if self.closed then return end
+        local hg = require("gzreader_hubgames")
+        local plugin = self.plugin
+        if not hg.available(plugin) or not require("gzreader_net").connected() then return end
+        local request, hub, guest = {}, plugin.store.hub, hg.guest(plugin)
+        self.notice_request = request
+        hg.request(plugin, "GET", "/api/v1/games", nil, function(code, data)
+            if self.closed or self.notice_request ~= request or plugin.store.hub ~= hub or hg.guest(plugin) ~= guest then return end
+            if code == 200 and type(data.games) == "table" and tonumber(data.me) then
+                self:setNotices(require("gzreader_gamefriends").sort(data.games, tonumber(data.me)))
+            end
+        end)
     end
 
     --- Open a puzzle game on its set (its page has that one puzzle).
@@ -1695,6 +1781,7 @@ function Screen_.show(plugin)
     Screen_.instance = self
     -- (its own refresh of the whole screen: a menu closing over it refreshes only where the menu was)
     UIManager:show(self, "full")
+    self:checkNotices()
     require("gzreader_log").info("game board: opened")
     return self
 end

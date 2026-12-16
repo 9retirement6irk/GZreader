@@ -77,6 +77,12 @@ function HG.setGuest(plugin, name)
     name = HG.cleanGuest(name)
     if name ~= st.guest then st.guest_rooms = nil end
     st.guest = name
+    local screen = package.loaded["gzreader_gameboardscreen"]
+    local board = screen and screen.instance
+    if board and board.plugin == plugin and not board.closed then
+        board:setNotices({ invites = {}, yours = {} })
+        board:checkNotices()
+    end
     Log.info("hub games:", name and "a guest plays on this device" or "this device's person plays again")
     if plugin.saveSoon then plugin:saveSoon() else plugin:save() end
 end

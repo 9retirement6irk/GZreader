@@ -241,6 +241,8 @@ function Friends.fetch(plugin, kind, cb)
                 local all = Friends.sort(data.games, me)
                 local st = plugin.store.hub
                 if type(st) == "table" then st.games = { your_turn = #all.yours, invites = #all.invites } end
+                local board = Screen().instance
+                if board and board.plugin == plugin then board:setNotices(all) end
                 Friends.note(plugin, nil, Friends.most(all, rows))
                 -- (a challenge's time kept while the hub couldn't be reached: sent now)
                 pcall(function() require("gzreader_challenge").flush(plugin) end)
