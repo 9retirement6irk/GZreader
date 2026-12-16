@@ -27,6 +27,17 @@ shared and puts it in order:
   `secret`. When the game is over the hub shows every hand (`hands`), so
   the devices can count what was left.
 
+- keeps, for a game where each player hides something the others ask about
+  one piece at a time (Battleship's fleet, Hangman's word): an event can
+  carry `keep`, a small table of keys and values (KEEP_KEYS keys at most)
+  that the hub keeps for its player, unseen by the others; once per player
+  and game (`kept_already`). A move can look one key up in another
+  player's (`probe: {of, key}`): the hub puts what it found (the value, or
+  null) into the move's body as `found`, for everyone, and takes `found`
+  out of any body that didn't ask, so no device can make one up. When the
+  game is over the hub shows every keep (`kept`). What a key or a value
+  means is the devices' business.
+
 - invites: a game can be made for people asked by name (`invite`: their
   ids). It isn't open to anyone else; each one asked sees it among their
   games (`invited`) and joins it (`join`) or says no (`decline`), and its
@@ -93,10 +104,13 @@ KEEP_OVER = 14 * 86400    # a finished game is listed this long
 MAX_DECK = 500            # items in a game's deck
 DRAW_WHO = ("any", "creator", "turn")  # who may ask the hub to draw (setup.draw; "any" unless set)
 RESERVED = ("draw", "join", "decline", "uninvite", "skip", "lobby", "settings", "closed", "settled")  # event kinds only the hub puts on a list
-KINDS = ("bingo", "mancala", "wordtiles", "mosaic", "challenge")  # the games GZreader plays online (the household's settings turn each on or off)
+KINDS = ("bingo", "mancala", "wordtiles", "mosaic", "hangman", "battleship", "challenge")  # the games GZreader plays online (the household's settings turn each on or off)
 EVERY = (3, 120)  # seconds between the hub's own draws (setup.every), at least and at most
 GLANCE_LIMIT = 2048  # a game's glance, bytes of JSON
 PACE_DAYS = (1, 14)  # setup.pace: days a turn may take, at least and at most
+KEEP_KEYS = 128  # keys in what a player has the hub keep (Battleship: a key a square of a ship; Hangman: a letter)
+KEEP_LIMIT = 2048  # ...and its size, bytes of JSON
+KEEP_KEY = re.compile(r"[A-Za-z0-9_-]{1,16}")
 MAX_REFILL = 20  # items an event may draw for its player (`draw: n`)
 STAT_GAMES = 60
 STAT_FIELDS = 16
@@ -225,7 +239,27 @@ class Games:
                 "glance": self.glance_of(game_id),
                 "pace": self.pace(json.loads(row["setup"])),
                 "late": self.is_late(row),
-                "hands": self.hands(game_id) if row["state"] == "over" else None}
+                "hands": self.hands(game_id) if row["state"] == "over" else None,
+                # (keeps: this hub can keep and look up; who has one; every one, once the game is over)
+                "keeps": True, "keepers": self.keepers(game_id),
+                "kept": self.kept(game_id) if row["state"] == "over" else None}
+
+    def keepers(self, game_id):
+        return [row["user_id"] for row in self.db.all("SELECT user_id FROM game_keeps WHERE game_id = ? ORDER BY user_id", (game_id,))]
+
+    def kept(self, game_id):
+        """Every player's keep: {"<id>": {key: value}}."""
+        return {str(row["user_id"]): json.loads(row["data"])
+                for row in self.db.all("SELECT user_id, data FROM game_keeps WHERE game_id = ?", (game_id,))}
+
+    def keep_of(self, game_id, user_id):
+        row = self.db.one("SELECT data FROM game_keeps WHERE game_id = ? AND user_id = ?", (game_id, user_id))
+        return json.loads(row["data"]) if row else None
+
+    @staticmethod
+    def good_keep(keep):
+        return (isinstance(keep, dict) and 0 < len(keep) <= KEEP_KEYS
+                and all(isinstance(k, str) and KEEP_KEY.fullmatch(k) for k in keep) and packed(keep, KEEP_LIMIT) is not None)
 
     @staticmethod
     def pace(setup):
@@ -629,18 +663,29 @@ class Games:
             return self.settle(game_id), None
 
     def add_event(self, game_id, user_id, after, kind, body, turn=None, over=None, set_turn=False, hub=False,
-                  private=None, spend=None, secret=False, back=False, refill=0, drawn=None, anyone=False):
+                  private=None, spend=None, secret=False, back=False, refill=0, drawn=None, anyone=False,
+                  keep=None, probe=None):
         """Put an event on a game's list. Returns (seq, None) or (None, why[, seq]).
         A device can't put the hub's own kinds (RESERVED) on a list: a ball "drawn" by a player isn't the hub's.
         In a game with hands: `spend` (items out of the player's hand; shown to everyone unless `secret`),
         `back` (those go back into the deck, shuffled), `refill` (then draw that many, privately; the items
-        go into `drawn`, a list, and the draw is the event after this one)."""
+        go into `drawn`, a list, and the draw is the event after this one).
+        `keep`: a table the hub keeps for this player, unseen by the others (once). `probe` {of, key}, on a move:
+        what `of`'s keep has under `key` goes into the body as `found`; a body's own `found` is never taken."""
         if not (isinstance(kind, str) and NAME.fullmatch(kind)) or (kind in RESERVED and not hub):
             return None, "bad_kind"
         if spend is not None and not self.good_items(spend):
             return None, "bad_request"
         if not (isinstance(refill, int) and not isinstance(refill, bool) and 0 <= refill <= MAX_REFILL) or (back and spend is None):
             return None, "bad_request"
+        if keep is not None and not self.good_keep(keep):
+            return None, "bad_request"
+        if probe is not None and not (kind == "move" and isinstance(body, dict) and isinstance(probe, dict)
+                                      and isinstance(probe.get("of"), int) and not isinstance(probe.get("of"), bool)
+                                      and isinstance(probe.get("key"), str) and KEEP_KEY.fullmatch(probe["key"])):
+            return None, "bad_request"
+        if isinstance(body, dict) and "found" in body:
+            body = {k: v for k, v in body.items() if k != "found"}  # (only the hub says what was found)
         body_text = packed(body if body is not None else {}, BODY_LIMIT)
         result_text = packed(over, BODY_LIMIT) if over is not None else None
         if body_text is None or (over is not None and result_text is None):
@@ -662,6 +707,15 @@ class Games:
                     return None, "not_your_turn"
                 if after != game["seq"]:
                     return None, "stale"
+            if keep is not None and self.keep_of(game_id, user_id) is not None:
+                return None, "kept_already"
+            if probe is not None:
+                theirs = self.keep_of(game_id, probe["of"]) if probe["of"] in game["players"] and probe["of"] != user_id else None
+                if theirs is None:
+                    return None, "no_keep"
+                body_text = packed(dict(body, found=theirs.get(probe["key"])), BODY_LIMIT)
+                if body_text is None:
+                    return None, "bad_body"
             hands = game["setup"].get("hands") is True
             if (spend is not None or refill) and not hands:
                 return None, "no_hands"
@@ -678,6 +732,8 @@ class Games:
                 new_turn = turn
             seq, now = game["seq"] + 1, int(time.time())
             self.db.run("INSERT INTO game_events (game_id, seq, user_id, kind, body, at) VALUES (?, ?, ?, ?, ?, ?)", (game_id, seq, user_id, kind, body_text, now))
+            if keep is not None:
+                self.db.run("INSERT INTO game_keeps (game_id, user_id, data) VALUES (?, ?, ?)", (game_id, user_id, json.dumps(keep)))
             if spend is not None:
                 self.set_hand(game_id, user_id, held)
                 if secret:

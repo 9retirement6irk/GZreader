@@ -493,7 +493,7 @@ local function screenClass()
         local ButtonDialog = require("ui/widget/buttondialog")
         local d
         local buttons = {}
-        for _k, kind in ipairs({ "wordtiles", "mancala", "mosaic", "bingo" }) do
+        for _k, kind in ipairs({ "wordtiles", "mancala", "mosaic", "bingo", "hangman", "battleship" }) do
             buttons[#buttons + 1] = { { text = T(_("Invite to %1"), Board().gameName(kind)), callback = function()
                 UIManager:close(d)
                 GF().newGame(self.plugin, kind, { [p.id] = true }, function(room)

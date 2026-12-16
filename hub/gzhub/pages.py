@@ -757,14 +757,17 @@ def users_page(config, user, csrf, entries, view=None, section=None, notice=None
 
 
 GAME_NAMES = {"bingo": "Bingo", "mancala": "Mancala", "wordtiles": "Word Tiles", "mosaic": "Mosaic", "challenge": "Challenge",
+              "hangman": "Hangman", "battleship": "Battleship",
               "cross": "Crossword", "words": "Word search", "scramble": "Word scramble", "maze": "Maze", "mahjong": "Mahjong"}
-GAME_KINDS = ("bingo", "mancala", "wordtiles", "mosaic", "challenge")
+GAME_KINDS = ("bingo", "mancala", "wordtiles", "mosaic", "hangman", "battleship", "challenge")
 # each game's little picture on its card: one stroked path (24x24), like the icons
 GAME_ICONS = {
     "bingo": "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8v8M9 9.5h4.5a1.75 1.75 0 0 1 0 3.5H9h5a1.75 1.75 0 0 1 0 3.5H9",
     "mancala": "M3 9h18v6H3zM6.5 12h.01M10 12h.01M14 12h.01M17.5 12h.01",
     "wordtiles": "M3 3h8v8H3zM13 3h8v8h-8zM3 13h8v8H3zM13 13h8v8h-8zM7 5v4M15 9l2-4 2 4",
     "mosaic": "M3 3h6v6H3zM15 3h6v6h-6zM9 9h6v6H9zM3 15h6v6H3zM15 15h6v6h-6z",
+    "hangman": "M4 21h10M7 21V3h9v3M16 6a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM16 10v5M16 15l-2 3M16 15l2 3M13 12h6",
+    "battleship": "M3 15h18l-2.5 4h-13zM7 15v-4h8v4M10 11V7h3v4M11.5 7V4M2 22c2-1 3-1 5 0s3 1 5 0 3-1 5 0 3 1 5 0",
 }
 
 
@@ -859,6 +862,15 @@ def event_words(event, names, kind=None):
         if k == "resign" or body.get("type") == "resign":
             return "%s resigned." % who
         return ("%s won." % names.get(winner, "Someone")) if winner else "Game over."
+    if k == "fleet":
+        return "%s placed their fleet." % who
+    if k == "word":
+        return "%s chose the word." % who
+    if k == "move" and kind == "battleship" and isinstance(body.get("at"), int) and 1 <= body["at"] <= 100:
+        square = "ABCDEFGHIJ"[(body["at"] - 1) % 10] + str((body["at"] - 1) // 10 + 1)
+        return "%s fired at %s: %s." % (who, square, "a hit" if body.get("found") is not None else "a miss")
+    if k == "move" and kind == "hangman" and isinstance(body.get("l"), str):
+        return "%s guessed %s: %s." % (who, body["l"][:1], "it's in the word" if body.get("found") else "not in the word")
     if k == "move":
         what = body.get("type")
         if what == "resign":
