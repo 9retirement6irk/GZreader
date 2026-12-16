@@ -1063,6 +1063,11 @@ return function(plugin)
         self:updateItems()
     end
     function EmbeddedPanel:updateItems()
+        -- GZreader: a panel whose book has been closed isn't drawn again. A row that reopens the
+        -- book (Fit pictures) asks for this a moment later; the reader it was made for then has
+        -- no document, and its rows would read one (settings.lua: syncedMargins).
+        local for_ui = self.ui or reader()
+        if self[1] and for_ui and not for_ui.document then return end
         local old_refs = self._zen_panel_refs
         for _i, ref in ipairs(self._zen_panel_refs and self._zen_panel_refs.sliders or {}) do ref.cancel() end
         local previous = self[1]
