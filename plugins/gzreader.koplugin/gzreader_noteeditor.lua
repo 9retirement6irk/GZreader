@@ -663,7 +663,7 @@ end
 --- What was being written here before (a crash, a restart, the battery): offered back.
 function Editor:offerDraft()
     local draft = Saving.readDraft(self.draft_key)
-    if not Saving.differs(draft, self.original) then
+    if not Saving.differs(draft, self.original, self.original_vis, self.original_space) then
         if draft then Saving.dropDraft(self.draft_key) end
         return
     end
@@ -674,7 +674,8 @@ function Editor:offerDraft()
         { { text = _("Put them back"), align = "left", callback = function()
             back()
             self.input:setText(draft.text)
-            if draft.visibility and NoteEditor.VIS_LABEL[draft.visibility] then self.visibility = draft.visibility end
+            if draft.space ~= nil then self.space = draft.space or nil end
+            if draft.visibility and NoteEditor.VIS_LABEL[draft.visibility] then self.visibility = NoteEditor.visibilityAfterMove(draft.visibility, self.space) end
             self:drawChrome()
             UIManager:setDirty(self, "ui")
         end } },
@@ -696,17 +697,10 @@ function Editor:keepDrafts()
     local function look()
         if self.closed or self.saved then return end
         local ok, text = pcall(self.text, self)
-        if ok and text ~= self.draft_text then
-            self.draft_text = text
-            if text:gsub("%s+$", "") ~= self.original:gsub("%s+$", "") then
-                Saving.writeDraft(self.draft_key, { text = text, visibility = self.visibility })
-            else
-                Saving.dropDraft(self.draft_key)
-            end
-        end
+        if ok then Saving.keep(self, text) end
         UIManager:scheduleIn(Saving.DRAFT_EVERY, look)
     end
-    self.draft_text = self.original
+    self.draft_text, self.draft_vis, self.draft_space = self.original, self.original_vis, self.original_space
     UIManager:scheduleIn(Saving.DRAFT_EVERY, look)
 end
 

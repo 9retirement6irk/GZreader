@@ -46,13 +46,14 @@ function Saving.writeDraft(key, draft, now)
     if ok_lfs and lfs.attributes(dir, "mode") ~= "directory" then lfs.mkdir(dir) end
     if not ok_lfs then os.execute("mkdir -p '" .. dir:gsub("'", "'\\''") .. "'") end
     local Json = require("gzreader_json")
-    local body = Json.encode({ text = draft.text or "", visibility = draft.visibility, at = now or os.time() })
+    local body = Json.encode({ text = draft.text or "", visibility = draft.visibility, space = draft.space or false, at = now or os.time() })
     local path = Saving.draftPath(key)
     -- (written beside it, then moved over it: a crash mid-write leaves the old one whole)
     local f = io.open(path .. ".tmp", "w")
     if not f then return false end
-    f:write(body)
-    f:close()
+    local wrote = f:write(body)
+    local closed = f:close()
+    if not wrote or not closed then os.remove(path .. ".tmp"); return false end
     return os.rename(path .. ".tmp", path) ~= nil
 end
 
@@ -75,11 +76,26 @@ function Saving.dropDraft(key) os.remove(Saving.draftPath(key)) end
 
 --- Whether `draft` is worth offering against what the note has now
 --- (`text`): something in it, and not the same.
-function Saving.differs(draft, text)
+function Saving.differs(draft, text, visibility, space)
     if not draft then return false end
     local a = (draft.text or ""):gsub("%s+$", "")
     local b = (text or ""):gsub("%s+$", "")
-    return a ~= "" and a ~= b
+    return a ~= "" and (a ~= b
+        or (visibility ~= nil and draft.visibility ~= nil and draft.visibility ~= visibility)
+        or (visibility ~= nil and draft.space ~= nil and (draft.space or nil) ~= space))
+end
+
+-- Keep the last successful snapshot. A failed write is tried again on the next tick.
+function Saving.keep(editor, text)
+    local vis, space = editor.visibility, editor.space
+    if text == editor.draft_text and vis == editor.draft_vis and space == editor.draft_space then return end
+    local draft = { text = text, visibility = vis, space = space or false }
+    if Saving.differs(draft, editor.original, editor.original_vis, editor.original_space) then
+        if not Saving.writeDraft(editor.draft_key, draft) then return end
+    else
+        Saving.dropDraft(editor.draft_key)
+    end
+    editor.draft_text, editor.draft_vis, editor.draft_space = text, vis, space
 end
 
 -- -------------------------------------------------------------- the box

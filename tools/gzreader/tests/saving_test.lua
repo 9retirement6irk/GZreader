@@ -30,6 +30,25 @@ check(Saving.readDraft("memos/abc", 1000 + 15 * 86400) == nil and io.open(Saving
 Saving.writeDraft("new", { text = "a new one" }, 5)
 Saving.dropDraft("new")
 check(Saving.readDraft("new", 6) == nil, "dropped: gone")
+local editor = { draft_key = "test", original = "Milk", original_vis = "PUBLIC", original_space = "A",
+    visibility = "PRIVATE", space = "B" }
+Saving.keep(editor, "Milk")
+local kept = Saving.readDraft("test")
+check(kept and kept.visibility == "PRIVATE" and kept.space == "B" and Saving.differs(kept, "Milk", "PUBLIC", "A"),
+    "sharing and space changes without typing are recoverable")
+editor.space = nil
+Saving.keep(editor, "Milk")
+check(Saving.readDraft("test").space == false, "leaving a space is explicit")
+local write = Saving.writeDraft
+Saving.writeDraft = function() return false end
+Saving.keep(editor, "Eggs")
+check(editor.draft_text == "Milk", "failed write keeps the last good snapshot")
+Saving.writeDraft = write
+Saving.keep(editor, "Eggs")
+check(Saving.readDraft("test").text == "Eggs", "retry without typing")
+editor.visibility, editor.space = "PUBLIC", "A"
+Saving.keep(editor, "Milk")
+check(not Saving.readDraft("test"), "undoing all changes removes the draft")
 local f = io.open(Saving.draftPath("broken"), "w"); f:write("{not json"); f:close()
 check(Saving.readDraft("broken") == nil, "an unreadable draft: none (no error)")
 
