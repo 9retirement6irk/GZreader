@@ -154,6 +154,11 @@ add({ fn = function(E)
             b:onGbMove("n"); b:onGbMove("n"); b:onGbPress()
         end
         gf.show = show
+        b.focus = 1
+        b:onGbMove("s")
+        local down = b.items[b.focus] == inv
+        b:onGbMove("s")
+        check(E, down and b.items[b.focus].tab == 1, "down from Keep playing crosses invites to the selected tab")
         check(E, opened and inv.y >= b.keep[1].y + b.keep[1].h and inv.y + inv.h <= b.tabs[1].y, "invites between Keep playing and tabs open Friends")
         b:setNotices({ invites = {}, yours = {} })
         E.reply(200, { me = 1, games = { { kind = "wordtiles", invited = { 1 } } } })

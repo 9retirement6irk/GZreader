@@ -857,7 +857,8 @@ local function pageClass()
         local on_hub = okh and HGm.available(plugin)
         self.labels, self.cards = {}, {}
         local notices = on_hub and self.notices
-        local counts = on_hub and (notices or require("gzreader_gamefriends").counts(plugin))
+        local counts = on_hub and (notices or (HGm.guest(plugin) and { waiting = 0, invites = 0 })
+            or require("gzreader_gamefriends").counts(plugin))
         local function friendsPage()
             require("gzreader_gamefriends").show(plugin, function() self:rebuild() end)
             return true
@@ -1458,6 +1459,12 @@ local function pageClass()
             local name_h = c.name:getSize().h + (c.note and c.note:getSize().h or 0) + S(12)
             local d = math.min(c.w - S(24), c.h - name_h - S(20))
             local px, py = x + c.x + math.floor((c.w - d) / 2), y + c.y + S(12)
+            if c.badge and px < x + c.x + c.badge:getSize().w + S(22) then
+                -- Long labels need their own space above the illustration.
+                local drop = math.min(math.floor(d / 3), c.badge:getSize().h + S(1))
+                d = d - drop
+                px, py = x + c.x + math.floor((c.w - d) / 2), py + drop
+            end
             self:picture(bb, c.kind, px, py, d)
             if c.badge then
                 local bx, by = x + c.x + S(5), y + c.y + S(5)
@@ -1617,7 +1624,7 @@ local function pageClass()
         self.notice_request = request
         hg.request(plugin, "GET", "/api/v1/games", nil, function(code, data)
             if self.closed or self.notice_request ~= request or plugin.store.hub ~= hub or hg.guest(plugin) ~= guest then return end
-            if code == 200 and type(data.games) == "table" and tonumber(data.me) then
+            if code == 200 and type(data) == "table" and type(data.games) == "table" and tonumber(data.me) then
                 self:setNotices(require("gzreader_gamefriends").sort(data.games, tonumber(data.me)))
             end
         end)
@@ -1736,7 +1743,20 @@ local function pageClass()
     function Page:onGbMove(side)
         local cur = self.items[self.focus]
         if not cur then return true end
-        local to = require("gzreader_gamefocus").move(self.items, self.focus, side)
+        -- The full-width row's centre is far from the outside columns.
+        -- Cross it in order even when a narrower target looks nearer.
+        local target
+        if self.invites then
+            if (cur.tab and side == "n") or (cur.keep and side == "s") then target = self.invites
+            elseif cur == self.invites and side == "s" then target = self.tabs[Screen_.tab_at]
+            elseif cur == self.invites and side == "n" then target = self.keep[1] end
+        end
+        local to
+        if target then
+            for i, item in ipairs(self.items) do if item == target then to = i; break end end
+        else
+            to = require("gzreader_gamefocus").move(self.items, self.focus, side)
+        end
         if to then
             self.focus = to
             UIManager:setDirty(self, "ui")
