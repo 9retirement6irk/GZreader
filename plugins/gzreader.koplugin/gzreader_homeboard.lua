@@ -819,7 +819,8 @@ local EDGE, SOFT, TRACK, FAINT = grey(0.55), grey(0.65), grey(0.25), grey(0.08)
 --- quick key that's on). Strong ones: colour e-ink is pale. Grey screens draw as they always did.
 HB.TINTS = { streak = "#D9541E", week = "#2A66B0", goal = "#2E8B57", house = "#B07A12", recipes = "#C2452D", games = "#7B4FB3",
     books = "#2A66B0", calendar = "#C62828", paper = "#5B6770", notes = "#B07A12", discover = "#12808A", music = "#B03A8C",
-    podcasts = "#7B4FB3", year = "#2E7D32", quick = "#2A66B0" }
+    podcasts = "#7B4FB3", year = "#2E7D32", quick = "#2A66B0",
+    quote = "#5B6770" } -- (quote: the end of a book's highlight, gzreader_endboard.lua)
 --- The year's squares, lightest to darkest (a day not read stays the faint grey).
 HB.HEAT = { "#BFE3BF", "#7CC47F", "#3C9A43", "#17591C" }
 
@@ -907,7 +908,8 @@ HB.ICONS = { streak = "streak", week = "week", goal = "goal", house = "house", r
 local function icon(bb, name, x, y, size, white, dir, rgb)
     if not name or size < S(8) then return false end
     return (pcall(function()
-        local file = root .. "/icons/" .. (dir or "board") .. "/" .. tostring(name) .. ".svg"
+        -- (a whole path: another plugin's picture, e.g. ZenOS's for the end of a book's keys)
+        local file = tostring(name):sub(1, 1) == "/" and tostring(name) or root .. "/icons/" .. (dir or "board") .. "/" .. tostring(name) .. ".svg"
         local w = require("ui/widget/iconwidget"):new{ file = file, width = size, height = size, alpha = true }
         if (rgb or (white and require("gzreader_colour").enabled())) and bb.colorblitFromRGB32 then
             -- (the picture as a mask, white where it's drawn, then laid down in the colour)
@@ -1556,6 +1558,12 @@ function Page:onTapBoard(_arg, ges)
 end
 
 HB.Page = Page
+
+--- The board's drawing, for the end of a book drawn as the board (gzreader_endboard.lua): its cards,
+--- words, tiles and tracks look the same there.
+HB.draw = { card = card, words = words, para = para, face = face, heading = heading, tile = tile, bar = bar, icon = icon,
+    box = box, hit = hit, pad = pad, radius = radius, line_w = line_w, share_of = share_of,
+    EDGE = EDGE, SOFT = SOFT, TRACK = TRACK, FAINT = FAINT }
 
 --- Home's row: the board, ctx.width x ctx.height (ZenOS's home_page.lua calls it).
 function HB.build(ctx)

@@ -100,6 +100,20 @@ Tap a book that's on the Kindle to open it; tap another for its page with **Down
 
 Tap a card to open it; on keys, move to it with the 5-way and press, or use its letter.
 
+**The end of a book, as the board.** While Home is the widget board, the page you get at the end of a book is cards in the same style (with Home in any other view it's the page it always was):
+
+<img src="https://raw.githubusercontent.com/9retirement6irk/GZreader/main/docs/screenshots/colour/end-of-book.png" alt="The end of a book as the widget board" width="300">
+
+- **The end** and the day you finished it, where the board has its greeting;
+- the book on the **black card**: its cover, Finished, how far, and your stars when **Rating** is on (tap a star to rate it); a tap elsewhere shows its cover;
+- **small tiles** beside it: the days it took, the time, the time a day (or a page), as Settings → Reader → Closing a book → **End of book** chooses them, and the year's **goal** when your book server has one;
+- **Highlight** on the grey card: one of your highlights in the book, with its page; **›** at its top right shows the next one, a tap opens the book there;
+- **Also reading**: the books you're reading, with how far; a tap opens one, **All ›** the Library;
+- **What's next**: covers of books to read next, with a key for each choice at the top right (**More by** the author, **Next in series**, and **Other series** when it's switched on); tap a key to see its books, a cover to open it;
+- the page's keys (**Library**, **Series**, **To Be Read**, **Home**, or what you chose) as a row of small tiles at the foot.
+
+A part switched off in **End of book** isn't there, and the rest take its room; **hold a card** for its settings. On keys the 5-way moves between the cards, each cover and each key. On a colour Kindle each card has its colour, as on the board (the stars gold); grey Kindles draw it in black and greys.
+
 The widget board took the place of the **Desk** view. If your Home was a desk, it's the widget board now.
 
 ## The daily paper on Home
