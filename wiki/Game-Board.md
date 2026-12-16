@@ -1,4 +1,4 @@
-The **game board** is a box of games on Home's bookshelf: a crossword, a word search, a word scramble, a maze, a sudoku, Bingo, Mosaic, Mancala, Word Tiles, Mahjong, Hangman, Battleship, Five Letters and Groups of Four, with achievements and a history. Everything is made on the device; only the AI's theme needs Wi‑Fi. Word Tiles' word list and the dictionary themes' words (0.6 MB) aren't part of GZreader's updates: the first time you open Word Tiles or choose **The dictionary…**, they're downloaded from GZreader's website (a message says so) and kept for playing offline. It's off until you turn it on.
+The **game board** is a box of games on Home's bookshelf: a crossword, a word search, a word scramble, a maze, a sudoku, Bingo, Mosaic, Mancala, Word Tiles, Mahjong, Hangman, Battleship, Five Letters, Groups of Four, Spelling Hive and Letter Square, with achievements and a history. Everything is made on the device; only the AI's theme needs Wi‑Fi. Word Tiles' word list and the dictionary themes' words (0.6 MB) aren't part of GZreader's updates: the first time you open Word Tiles, Spelling Hive or Letter Square, or choose **The dictionary…**, they're downloaded from GZreader's website (a message says so) and kept for playing offline. It's off until you turn it on.
 
 <img src="https://raw.githubusercontent.com/9retirement6irk/GZreader/main/docs/screenshots/models/pw3/games.png" alt="The game board on a Paperwhite" width="300">
 
@@ -12,6 +12,8 @@ A game box appears on the shelf. Tap it to see its lid, and again to open it.
 ## On the board
 
 The board is a game table with a card for each game. Under each card it says the theme and whether you've started or finished. A game you have going has a ▶ mark on its card's corner; a finished game has no mark.
+
+The games are on **two pages** of twelve. Turn the page with the **arrows** beside GAMES, a **swipe** left or right, or the **page keys** (with the 5-way, moving off the end of a row turns it too). The board comes back to the page you left.
 
 - **Open any game** and it shows one menu:
   - **Continue**, when you have a game going;
@@ -125,6 +127,28 @@ Sixteen words belong to four groups of four. Find the groups.
 
 The groups come from the game board's own themes (the seasons, animals, food, space, music and the rest), so it works offline.
 
+## Spelling Hive
+
+Seven letters in a honeycomb, one in the middle. Make as many words from them as you can.
+
+1. **A word** has four letters or more, uses only the hive's letters (each as often as you like) and always the **middle** one. Tap the letters (or type them on a Kindle with a keyboard), then **Enter**. **Delete** takes a letter back; **Shuffle** turns the outer letters round.
+2. **Points:** four letters score 1; a longer word a point a letter; a word with **all seven letters** 7 more. Every hive has at least one.
+3. **How far you are** is the bar at the top: your share of all the hive's points, with a name for each step. Reaching **Brilliant** (seven tenths of the points) finishes the game for the board; you can go on until every word is found, a **full hive**.
+4. **Words** lists what you've found and how many are left, by first letter.
+
+The hive is made on the device from an everyday word; a word counts when it's in Word Tiles' word list. There's no S in a hive.
+
+## Letter Square
+
+Twelve letters stand round a square, three on each side. Join them into words until every letter has been used.
+
+1. **A word** has three letters or more. Tap its letters in order (or type them), then **Enter**. Two letters that follow each other **can't be on the same side**.
+2. **Each word after the first starts with the last letter of the word before**; that letter is already there for you. A letter can be used again.
+3. A letter's chip turns grey once it's used (pale gold on a colour screen); the top line counts them. **All twelve used: solved.** The fewer words the better: every square can be done in two.
+4. **Delete** takes a letter back; at the start of a word it brings the word before back to change. **Solution** shows two words that do it and ends the game.
+
+The square is made on the device from two everyday words; a word counts when it's in Word Tiles' word list.
+
 ## Battleship
 
 Each side hides a fleet of five ships on a sea of ten squares by ten: a Carrier (5 squares), a Battleship (4), a Cruiser (3), a Submarine (3) and a Destroyer (2). Against the computer on your own.
@@ -226,7 +250,7 @@ The games are in colour: Mosaic's tiles, Bingo's counters, the crossword's highl
 
 ## Achievements and history
 
-Every finished game goes in the history. Achievements unlock as you go: your first puzzle, streaks of days, a puzzle from your books, every season, a fast game, a Bingo, a Mosaic or Mancala win, a Hangman or Battleship win, the word at Five Letters, all four Groups of Four, and more.
+Every finished game goes in the history. Achievements unlock as you go: your first puzzle, streaks of days, a puzzle from your books, every season, a fast game, a Bingo, a Mosaic or Mancala win, a Hangman or Battleship win, the word at Five Letters, all four Groups of Four, Brilliant at Spelling Hive, a Letter Square solved, and more.
 
 The game board's **Achievements** panel shows the trophies you've won, this week and your latest finishes; tap it for the full view.
 

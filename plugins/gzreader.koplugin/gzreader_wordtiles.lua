@@ -135,6 +135,14 @@ local function words()
     return Dict
 end
 
+--- The whole list as one text (small letters, a word a line, in order) and its number of words; nil when it can't be
+--- read. For games that look through all of it (gzreader_hive.lua).
+function WT.wordText()
+    local d = words()
+    if not d then return nil end
+    return d.text, d.n
+end
+
 --- Is `w` (small letters) a word? nil when the list can't be read.
 function WT.isWord(w)
     local d = words()
