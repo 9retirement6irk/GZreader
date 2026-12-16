@@ -82,6 +82,8 @@ local function screenClass()
         self.widgets = {}
     end
 
+    Screen.FONT = { title = 20, name = 16, bold = 13, mid = 13, small = 11 }
+
     function Screen:text(str, f, max_w, fg)
         local w = TextWidget:new{ text = str, face = f, max_width = max_w, fgcolor = fg }
         self.widgets[#self.widgets + 1] = w
@@ -120,18 +122,19 @@ local function screenClass()
         self.draw, self.hits, self.cards = {}, {}, {}
         local function add(d) self.draw[#self.draw + 1] = d; return d end
         local function hit(x, y, w, h, run, card) self.hits[#self.hits + 1] = { x = x, y = y, w = w, h = h, run = run, card = card } end
-        local title_face = Font:getFace("smallinfofontbold", 15)
-        local bold = Font:getFace("smallinfofontbold", 10)
-        local name_face = Font:getFace("smallinfofontbold", 11)
-        local small = Font:getFace("smallinfofont", 8)
-        local mid = Font:getFace("smallinfofont", 9)
+        -- (sizes to read at arm's length: at 8 to 11 the names and lines were tiny on a Scribe; the owner, 2026-12-14)
+        local title_face = Font:getFace("smallinfofontbold", Screen.FONT.title)
+        local bold = Font:getFace("smallinfofontbold", Screen.FONT.bold)
+        local name_face = Font:getFace("smallinfofontbold", Screen.FONT.name)
+        local small = Font:getFace("smallinfofont", Screen.FONT.small)
+        local mid = Font:getFace("smallinfofont", Screen.FONT.mid)
         -- the bar on top: black, the title, how many
         local bar_h = math.max(S(44), self:text("Ag", title_face):getSize().h + S(16))
         local title = self.mode == "friends" and _("Friends") or (self.kind == "challenge" and _("YOUR CHALLENGES"))
             or (self.kind and Board().gameName(self.kind):upper() or _("YOUR GAMES"))
         local count = self.mode == "friends" and _("on your hub")
             or T(_("%1 games · %2 invites"), #self.sorted.yours + #self.sorted.theirs, #self.sorted.invites)
-        add({ kind = "bar", h = bar_h, title = self:text(title, title_face, W - m * 4 - S(120), white), right = self:text(count, small, S(160), white) })
+        add({ kind = "bar", h = bar_h, title = self:text(title, title_face, W - m * 4 - S(120), white), right = self:text(count, small, S(220), white) })
         if self.touch then hit(W - bar_h - m, 0, bar_h + m, bar_h, function() return self:onFcClose() end) end
         local y = bar_h
         -- the tabs (Your games)
@@ -176,7 +179,7 @@ local function screenClass()
         local rows = self:rows()
         local top = y + S(10)
         local bottom = H - foot_h - S(6)
-        local pager_h = S(30)
+        local pager_h = S(36)
         local name_h = self:text("Ag", name_face):getSize().h
         local line_h = self:text("Ag", mid):getSize().h
         local heights = {
@@ -204,7 +207,7 @@ local function screenClass()
             local h = heights[r.kind]
             local d = { kind = r.kind, x = m, y = cy, w = W - m * 2, h = h }
             if r.kind == "head" then
-                d.label, d.right = self:text(r.text, bold), self:text(r.right or "", small, S(220))
+                d.label, d.right = self:text(r.text, bold), self:text(r.right or "", small, S(300))
             elseif r.kind == "note" then
                 d.lines = self:text(r.text, mid, d.w - S(16))
             elseif r.kind == "invite" then
@@ -212,15 +215,15 @@ local function screenClass()
                 d.initial = self:text(HG().name(g.by):sub(1, 1):upper(), name_face, nil, white)
                 local said = g.challenge and T(_("%1 challenges you: %2"), HG().name(g.by), Board().gameName(g.challenge.game))
                     or T(_("%1 invites you to %2"), HG().name(g.by), Board().gameName(g.kind))
-                d.name = self:text(said, name_face, d.w - S(200))
+                d.name = self:text(said, name_face, d.w - S(236))
                 local bits = { T(_("%1 players"), #g.players + #g.invited) }
                 if g.challenge then bits[1] = tostring(g.challenge.title or "") .. " · " .. _("fastest wins") end
                 if g.pace then bits[#bits + 1] = T(_("a turn within %1"), GF().paceText(g.pace)) end
                 bits[#bits + 1] = GF().ago(g.updated)
-                d.line = self:text(table.concat(bits, " · "), small, d.w - S(200))
+                d.line = self:text(table.concat(bits, " · "), small, d.w - S(236))
                 d.play = { label = self:text(_("Play"), bold, nil, white), dark = true }
                 d.no = { label = self:text(_("Not now"), bold) }
-                local bw, bh = S(84), math.floor((h - S(20)) / 2)
+                local bw, bh = S(112), math.floor((h - S(20)) / 2)
                 d.play.x, d.play.y, d.play.w, d.play.h = d.x + d.w - bw - S(10), d.y + S(8), bw, bh
                 d.no.x, d.no.y, d.no.w, d.no.h = d.play.x, d.play.y + bh + S(4), bw, bh
                 hit(d.play.x, d.play.y, bw, bh, function() return self:act("play", g) end)
@@ -229,9 +232,9 @@ local function screenClass()
                 hit(d.x, d.y, d.w - bw - S(16), h, self.cards[#self.cards].run)
             elseif r.kind == "sent" then
                 local g = r.g
-                d.line = self:text(T(_("You invited %1 to %2 · waiting for them to say yes"), HG().namesOf(g.invited), Board().gameName(g.kind)), mid, d.w - S(150))
+                d.line = self:text(T(_("You invited %1 to %2 · waiting for them to say yes"), HG().namesOf(g.invited), Board().gameName(g.kind)), mid, d.w - S(196))
                 d.cancel = { label = self:text(_("Cancel invite"), bold) }
-                local bw = S(124)
+                local bw = S(164)
                 d.cancel.x, d.cancel.y, d.cancel.w, d.cancel.h = d.x + d.w - bw - S(4), d.y + S(6), bw, h - S(12)
                 local run = function() return self:act("cancel", g) end
                 hit(d.cancel.x, d.cancel.y, bw, d.cancel.h, run)
@@ -240,17 +243,17 @@ local function screenClass()
                 local p = r.p
                 d.guest = p.guest
                 d.initial = self:text(p.name:sub(1, 1):upper(), name_face, nil, (not p.guest) and white or nil)
-                d.name = self:text(p.name .. (p.guest and ("  · " .. _("a guest")) or ""), name_face, d.w - S(170))
-                d.line = self:text(GF().personLine(p), mid, d.w - S(170))
+                d.name = self:text(p.name .. (p.guest and ("  · " .. _("a guest")) or ""), name_face, d.w - S(204))
+                d.line = self:text(GF().personLine(p), mid, d.w - S(204))
                 d.bold_line = p.yours + p.asked_you > 0
                 local rec = GF().recordText(p)
-                d.record = rec and self:text(rec, small, d.w - S(170)) or nil
+                d.record = rec and self:text(rec, small, d.w - S(204)) or nil
                 d.invite = { label = self:text(_("Invite"), bold) }
-                local bw = S(84)
-                d.invite.x, d.invite.y, d.invite.w, d.invite.h = d.x + d.w - bw - S(4), d.y + math.floor((h - S(44)) / 2), bw, S(44)
+                local bw = S(108)
+                d.invite.x, d.invite.y, d.invite.w, d.invite.h = d.x + d.w - bw - S(10), d.y + math.floor((h - S(44)) / 2), bw, S(44)
                 local run = function() return self:invite(p) end
                 hit(d.invite.x, d.invite.y, bw, S(44), run)
-                hit(d.x, d.y, d.w - bw - S(8), h, run)
+                hit(d.x, d.y, d.w - bw - S(14), h, run)
                 self.cards[#self.cards + 1] = { d = d, run = run }
             elseif r.kind == "game" then
                 local g = r.g
@@ -279,7 +282,7 @@ local function screenClass()
                 end
                 if g.late and g.state ~= "over" then state = (state or "") .. " · " .. _("late") end
                 d.pill_dark = d.mine or (g.state == "over" and GF().outcome(g, me) == "won")
-                d.pill = state and self:text(state:upper(), small, S(160), d.pill_dark and white or nil) or nil
+                d.pill = state and self:text(state:upper(), small, S(210), d.pill_dark and white or nil) or nil
                 local score = GF().scoresText(g, me)
                 if g.challenge and not score then score = tostring(g.challenge.title or "") end
                 if not score and #g.invited > 0 then score = T(_("waiting for %1 to say yes"), HG().namesOf(g.invited)) end
