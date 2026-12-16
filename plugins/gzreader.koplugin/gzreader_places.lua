@@ -15,6 +15,9 @@ for the program beside GZreader/ for the books would have been one folder.)
 Run from anywhere else (the emulator's tree, the tests), these answer the
 places the caller gives ("legacy": the old layout, from before 1.35, when
 GZreader was installed in KOReader's place; devices were moved over then).
+A program an installer keeps outside the drive (/var/local/gzreader) has the
+same folders once gzreader_drivefolder.lua moved its books there: the note it
+leaves in the program's settings names the GZreader folder (movedRoot).
 
 Sign-ins stay on the device's own disk (gzreader_secrets.lua).
 
@@ -72,10 +75,25 @@ function Places.nookRoot()
     return root
 end
 
+--- A program kept outside the drive (an installer's /var/local/gzreader) whose books and the
+--- rest were moved into the GZreader folder on it (gzreader_drivefolder.lua): that folder, from
+--- the note the move left in the program's settings; nil when not moved (or the folder is gone).
+function Places.movedRoot(app)
+    app = app or Places.app()
+    local f = io.open(app .. "/settings/gzreader-folder.done", "rb")
+    if not f then return nil end
+    local text = f:read("*a") or ""
+    f:close()
+    local root = text:match("root=([^\n]+)")
+    root = root and root:gsub("%s+$", "")
+    if not root or root == "" or lfs.attributes(root, "mode") ~= "directory" then return nil end
+    return root
+end
+
 --- The GZreader folder (one-folder layout), or nil (legacy).
 function Places.root(app)
     app = app or Places.app()
-    if not Places.isNew(app) then return Places.nookRoot() end
+    if not Places.isNew(app) then return Places.nookRoot() or Places.movedRoot(app) end
     return (app:match("^(.*)/[^/]+$"))
 end
 

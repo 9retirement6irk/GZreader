@@ -7,6 +7,12 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "Started from /var/local (an installer's): books, music, audiobooks and podcasts move into GZreader's own folders once", text = "On a Kindle whose GZreader is installed outside the drive, in /var/local/gzreader (an installer for newer Kindles such as the Scribe Colorsoft), the books were kept straight in the GZreader folder beside hidden .audiobooks, .music and .podcasts folders, with empty books, music, audiobooks and notes folders beside them. At the first start after this update they move into GZreader/books, audiobooks, music and podcasts, and the notes into GZreader/notes, as on every other Kindle; your places, highlights and reading history follow them. It happens once, before anything opens." },
+        },
+    },
+    {
         version = "2026.12.14",
         changes = {
             { short = "The Library: Downloads and the Catalog as one tab, with an A–Z strip (View → Unified, or the widget board)", text = "The Library puts what's on the Kindle and what's on your server in one tab. Choose it with View → Unified in the quick panel, or with Home as a widget board. It's a list or covers that scroll by rows, with drop-downs for the order, what's shown (all books, on this Kindle, by format: EPUB, narrated EPUB, audiobooks) and Browse (authors, series, libraries, magazines… shown in the Library itself). An A–Z strip runs down the side in Title and Series order, a scroll bar in any other. A hold on a book that's on the Kindle opens its menu; a narrated book shows once." },
