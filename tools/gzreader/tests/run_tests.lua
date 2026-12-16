@@ -1091,9 +1091,10 @@ print("House tab in the Bookshelf view: the rooms as a wall (where things go, th
     check(View.applies({ item_table = witems }, tab) == true and View.applies({ item_table = { witems[1] } }, tab) == false
         and View.applies({ item_table = { witems[1], { text = "Empty", gz_house_empty = true } } }, tab) == true
         and View.applies({ item_table = witems }, { house = nil }) == false,
-        "tactile bento: applies in Bookshelf view when house has devices, Scents, or all-hidden notice")
+        "tactile bento: applies when the house has devices, Scents, or the all-hidden notice")
     shelf = false
-    check(View.applies({ item_table = witems }, tab) == false, "tactile bento: only in the Bookshelf view; the other views keep the list")
+    check(View.applies({ item_table = witems }, tab) == true and View.applies({ item_table = witems }, { house = nil }) == false,
+        "the House board is the tab's look in every view, not the Bookshelf view's alone (the list is gone)")
     shelf = true
 
     -- View.hallway / summary / plateLines / homeLevel helpers
@@ -1143,9 +1144,10 @@ print("House tab in the Bookshelf view: the rooms as a wall (where things go, th
     m:onSelectByShortCut(nil, { key = "Z" })
     check(picked == nil and #drawn == 0, "tactile bento: unbound letter does nothing")
     shelf = false
+    edited = 0
     m:updateItems()
     m:onSelectByShortCut(nil, { key = "Q" })
-    check(m._gz_wall == nil and drawn[1] == "list" and drawn[2] == "list key", "another view: the list, with its own letters")
+    check(m._gz_wall ~= nil and #drawn == 0 and edited == 1, "another view (not Bookshelf): the board all the same, with its own letters; no list")
     shelf = true
     drawn = {}
     local was_layout = View.bentoLayout
@@ -1191,8 +1193,90 @@ print("House tab in the Bookshelf view: the rooms as a wall (where things go, th
         Hs.setBoardHidden(p2, "scents", true)
         check(Hs.boardHidden(p2).scents == true and #Hs.BOARD_CARDS == 8, "House.setBoardHidden persists hidden board cards")
         local eitems = Hs.editItems(tab2)
-        check(eitems[1].text == "Board cards" and #eitems[1].sub_item_table == 8 and (eitems[2].text or eitems[2].text_func()) == "Living room",
-            "House.editItems offers Board cards plus Rooms and devices")
+        check(eitems[1].text == "Board cards" and #eitems[1].sub_item_table == 8 and eitems[2].text == "Featured room"
+            and (eitems[3].text or eitems[3].text_func()) == "Living room",
+            "House.editItems offers Board cards, Featured room, then Rooms and devices")
+
+        -- the featured room: follows the room sensor, a fixed room, or the first with a light (as before)
+        check(View.roomKey("Living Room") == "living_room" and View.roomKey(" living-room ") == "living_room" and View.roomKey(nil) == "",
+            "featured room: a room's name is compared in lower case, anything else one _")
+        local groups = View.groups(witems).groups
+        check(View.roomFor(groups, "Outside") == "outside" and View.roomFor(groups, "LIVING") == "living" and View.roomFor(groups, "not_home") == nil
+            and View.roomFor(groups, "_scenes") == nil and View.roomFor(groups, "") == nil,
+            "featured room: a sensor's word names a shown room by its name or id; away, Scenes and nothing name none")
+        local fm = View.bentoModel(witems, house, { featured = "Outside", here = true })
+        local auto = View.bentoModel(witems, house, { featured = "nowhere", here = true })
+        check(fm.featured.group.id == "outside" and fm.featured.here == true and fm.other_rooms[1].group.id == "living"
+            and auto.featured.group.id == "living" and auto.featured.here == false,
+            "featured room: the board features the room asked for (You're here) and the other moves to Rooms; a room that isn't there: the first with a light, as before")
+        local function find(word) return View.roomFor(groups, word) end
+        local st = {}
+        local r1, h1 = Hs.pickFeatured({ mode = "follow", fallback = "living" }, "Living", find, st, 1000)
+        local r2, h2 = Hs.pickFeatured({ mode = "follow", fallback = "living" }, "Outside", find, st, 1030)
+        local r3 = Hs.pickFeatured({ mode = "follow", fallback = "living" }, "Outside", find, st, 1059)
+        local r4, h4 = Hs.pickFeatured({ mode = "follow", fallback = "living" }, "Outside", find, st, 1090)
+        check(r1 == "living" and h1 and r2 == "living" and h2 and r3 == "living" and r4 == "outside" and h4,
+            "follow me: the card moves to a new room once you've been there a minute (a walk through doesn't move it)")
+        local r5 = Hs.pickFeatured({ mode = "follow", fallback = "living" }, "Living", find, st, 1100)
+        local r6 = Hs.pickFeatured({ mode = "follow", fallback = "living" }, "Outside", find, st, 1110)
+        check(r5 == "outside" and r6 == "outside", "…and going back before the minute is up starts the wait again")
+        local st2 = {}
+        local a1 = Hs.pickFeatured({ mode = "follow", dwell = false }, "Living", find, st2, 0)
+        local a2 = Hs.pickFeatured({ mode = "follow", dwell = false }, "Outside", find, st2, 1)
+        local a3, ah3 = Hs.pickFeatured({ mode = "follow", fallback = "outside" }, "not_home", find, st2, 2)
+        local a4, ah4 = Hs.pickFeatured({ mode = "follow" }, nil, find, st2, 3)
+        local a5, ah5 = Hs.pickFeatured({ mode = "follow" }, "Living", find, st2, 4)
+        check(a1 == "living" and a2 == "outside" and a3 == "outside" and ah3 == false and a4 == nil and ah4 == false and a5 == "living" and ah5 == true,
+            "follow me: at once when not asked to wait; away or unknown: the fallback room (or the first with a light), not You're here; back home: at once")
+        local f1, fh1 = Hs.pickFeatured({ mode = "fixed", room = "outside" }, "Living", find, {}, 0)
+        local f2 = Hs.pickFeatured({ mode = "fixed", room = "gone" }, "Living", find, {}, 0)
+        local f3 = Hs.pickFeatured({}, "Living", find, {}, 0)
+        check(f1 == "outside" and fh1 == false and f2 == nil and f3 == nil, "always the same room: that room whatever the sensor says; nothing chosen: the first with a light")
+        check(Hs.entityId(" Sensor.Phone_Room ") == "sensor.phone_room" and Hs.entityId("sensor.phone room") == nil and Hs.entityId("../api") == nil
+            and Hs.entityId("sensor.x/../../config") == nil and Hs.entityId("") == nil,
+            "room sensor: only an entity ID is asked for (nothing else typed reaches the address)")
+        local cands = Hs.roomSensors({
+            { entity_id = "sensor.phone_room", state = "Living room", attributes = { friendly_name = "Phone room" } },
+            { entity_id = "sensor.watch_area", state = "not_home", attributes = { friendly_name = "Watch area" } },
+            { entity_id = "sensor.outdoor_temperature", state = "4.5" },
+            { entity_id = "light.outside", state = "Outside" },
+            { entity_id = "input_select.where", state = "outside" },
+        }, { { id = "living", name = "Living room" }, { id = "outside", name = "Outside" }, { id = "_scenes", name = "Scenes" } })
+        check(#cands == 3 and cands[1].id == "input_select.where" and cands[1].match and cands[2].id == "sensor.phone_room" and cands[2].match
+            and cands[3].id == "sensor.watch_area" and not cands[3].match,
+            "room sensor: offered: the sensors and helpers that name one of your rooms now, then those called room or area; not lights or temperatures")
+        p2.store.homeassistant.featured = nil
+        check(Hs.followSensor(p2) == nil, "the room sensor isn't asked for unless the featured room follows you")
+        Hs.setFeatured(p2, { mode = "follow", sensor = "sensor.phone_room", fallback = "living" })
+        check(Hs.followSensor(p2) == "sensor.phone_room" and Hs.featuredSetting(p2).fallback == "living", "Follow me with a sensor: kept, and asked for with the list")
+        local asked_path
+        local here = Hs.fetchHere({ request = function(_c, method, path) asked_path = method .. " " .. path; return 200, { state = "Outside" } end }, "sensor.phone_room")
+        check(here == "Outside" and asked_path == "GET /api/states/sensor.phone_room"
+            and Hs.fetchHere({ request = function() return 200, { state = "unknown" } end }, "sensor.x") == nil
+            and Hs.fetchHere({ request = function() return 404, nil, "not_found" end }, "sensor.x") == nil,
+            "the room sensor's state is read from Home Assistant; unknown or not there: nothing")
+        tab2.house.here = "Outside"
+        tab2.follow_state = nil
+        tab2.featuredRoom = Hs.featuredRoom
+        m2:updateItems()
+        local feat2 = cardByKind("featured_room")
+        check(feat2 and feat2.data.group.id == "outside" and feat2.data.here == true, "follow me on the board: the sensor says Outside, the big card is Outside with You're here")
+        Hs.setFeatured(p2, { mode = false })
+        m2:updateItems()
+        check(cardByKind("featured_room").data.group.id == "living" and Hs.followSensor(p2) == nil, "back to the first room with a light: Living room again, the sensor no longer asked for")
+        local fitems = Hs.featuredItems(tab2)
+        check(#fitems == 6 and fitems[1].text == "Follow me: the room I'm in" and fitems[2].text_func():find("sensor.phone_room", 1, true)
+            and fitems[6].checked_func() == true and fitems[1].checked_func() == false,
+            "Edit → Featured room: Follow me, its sensor, the away room, the wait, Always the same room, The first room with a light or speaker")
+        tab2.house.here, tab2.featuredRoom = nil, nil
+        check(View.faderKnob(100, 200, 0, 20) == 100 and View.faderKnob(100, 200, 1, 20) == 280 and View.faderKnob(100, 200, 0.5, 20) == 190
+            and View.faderKnob(100, 200, 7, 20) == 280,
+            "the control desk: a fader's knob runs the length of its slot (off at the left, full at the right)")
+        local dsrc = io.open(PLUGIN .. "/gzreader_houseview.lua", "rb"):read("*a")
+        check(dsrc:find("local function deskCard(bb, x, y, w, h, fill, r, rgb)", 1, true) and dsrc:find("local function paintRocker(", 1, true)
+            and dsrc:find("local function paintFader(", 1, true) and dsrc:find("local function paintKey(", 1, true)
+            and dsrc:find("paintRocker(bb, tx + math.floor((tw - rw) / 2)", 1, true) and dsrc:find('_("You\'re here")', 1, true),
+            "the control desk: cards with a hard shadow, rocker switches for the rooms, faders for dimmers, raised keys for scenes and + −")
     end)()
     Screen.scaleBySize = was_scale
     Shop.Hot, View.Page.new, UI.setDirty = saved.Hot, saved.Page_new, saved.dirty
@@ -2502,6 +2586,22 @@ print("Scents in the House tab: the perfumes you wear and the home's fragrance (
     hctl("POST", "/__reset")
     got = Sc.fetch(client); m = Sc.model(got.t, got.lists)
     check(table.concat(SV.pagesFor(m), ",") == "home,stock,wear,shelf" and #SV.pagesFor(Sc.model({}, {})) == 0, "Scents: the pages there's something for, the home's fragrance first")
+    -- two tabs: what you wear apart from the home's fragrance
+    do
+        local tabs = SV.tabsFor({ "home", "stock", "wear", "shelf" })
+        local only = SV.tabsFor({ "stock", "home" })
+        check(#tabs == 2 and tabs[1].id == "personal" and table.concat(tabs[1].pages, ",") == "wear,shelf" and tabs[2].id == "home"
+            and table.concat(tabs[2].pages, ",") == "home,stock" and #only == 1 and only[1].id == "home" and #SV.tabsFor({}) == 0,
+            "Scents: two tabs, Personal (Wear, Shelf) and Home (Rooms, Stock); a tab with nothing isn't shown")
+        check(SV.tabOf("wear") == "personal" and SV.tabOf("shelf") == "personal" and SV.tabOf("home") == "home" and SV.tabOf("stock") == "home"
+            and table.concat(SV.pagesOfTab({ "home", "wear", "shelf" }, "shelf"), ",") == "wear,shelf"
+            and table.concat(SV.pagesOfTab({ "home", "wear", "shelf" }, "home"), ",") == "home",
+            "Scents: each page is under its tab, and a tab lists only its own pages")
+        local svsrc = io.open(PLUGIN .. "/gzreader_scentview.lua", "rb"):read("*a")
+        check(svsrc:find("self:switch(bb, tabs, x + S(14), ty, W - S(28), S(44))", 1, true)
+            and svsrc:find("local mine = View.pagesOfTab(self.pages, self.page)", 1, true),
+            "Scents: the tabs are a switch across the top, the chosen tab's pages on tapes under it; a swipe stays within the tab")
+    end
     local picks = SV.picks(m, "2026-11-29")
     check(#picks >= 1 and picks[1].key == "day" and picks[1].bottle and picks[1].bottle.name == "Cedar Smoke", "Scents: Wear: today's pick and its bottle")
     m.evening.at = "2020-01-01T10:00:00+00:00"

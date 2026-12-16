@@ -21,7 +21,7 @@ Use an **administrator's** token to see your rooms. Another user's token still w
 
 ## What the tab shows
 
-In the Bookshelf view the tab is a **Tactile Bento** board titled **Home Assistant**, combining widget-board cards with skeuomorphic controls:
+In every view (Bookshelf, the lists or covers) the tab is a **Tactile Bento** board titled **Home Assistant**, combining widget-board cards with skeuomorphic controls:
 
 <img src="https://raw.githubusercontent.com/9retirement6irk/GZreader/main/docs/screenshots/pw-house-wall.png" alt="The House tab on a Paperwhite" width="300">
 
@@ -31,7 +31,17 @@ In the Bookshelf view the tab is a **Tactile Bento** board titled **Home Assista
 - **Scents**: a card at the foot showing your active fragrance and low-stock count (when Fragrance Cards are installed in Home Assistant).
 - On a colour screen: a lit room or porch card is tinted warm; bulb indicators show the bulb's colour; a locked door or shut garage is green and an unlocked or open one red (amber while jammed); the thermostat's arc is orange while heating and blue while cooling.
 
-Tap **Edit** (or hold the board) to show or hide individual **Board cards** or **Rooms and devices** directly from the House tab. The other views show a plain list. The tab refreshes every 30 seconds while it's open.
+Tap **Edit** (or hold the board) to show or hide individual **Board cards** or **Rooms and devices** directly from the House tab. The controls on the cards look like the things they are: a rocker switch for each room's lights, a fader across for a dimmer (tap along it to set 20% to 100%), and raised keys for scenes, the thermostat's **+** / **−** and a speaker's Play and volume.
+
+### The featured room follows you
+
+**Edit → Featured room** chooses which room the big card shows:
+
+- **Follow me: the room I'm in**: choose a **Room sensor**, a Home Assistant sensor whose state is the name of the room you're in (your phone's room sensor from Bermuda, ESPresense or the like). GZreader lists the sensors and helpers that name one of your rooms right now, or you can type an entity ID such as `sensor.phone_room`. The card then shows that room and says **You're here**; the room you left moves into the **Rooms** card. It changes once you've been in a room for a minute, or at once with **Wait a minute in a room before switching** unticked. **When away or unknown** is the room shown when the sensor says away, unknown, or a room that's hidden.
+- **Always the same room**: the room you pick.
+- **The first room with a light or speaker**: as before.
+
+The sensor is read with everything else, every 30 seconds while the tab is open, so the card can take up to half a minute (plus the minute's wait) to catch up. The other views show a plain list. The tab refreshes every 30 seconds while it's open.
 
 ### Speakers and TVs
 
