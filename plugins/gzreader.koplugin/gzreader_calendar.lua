@@ -1,13 +1,14 @@
 --[[--
 The Calendar tab: your CalDAV calendars (Nextcloud, iCloud, Fastmail,
-Radicale, Baïkal, Google…), read-only, in four layouts.
+Radicale, Baïkal, Google…) in four layouts; new events can be added to the
+CalDAV account's calendars (M → New event, or + New on touch Kindles).
 
 - Agenda: the coming days' events in a list. Day: a timeline of one day.
   Week: seven columns. Month: a grid.
 - Keys: letters (shown in squares) open an event, or a day in Week; Press
   opens what the 5-way is on (a day in Week and Month opens it in Day). The
   page keys (or ‹ ›) go to the next / previous day, week or month (Agenda:
-  the next days). N today. M more: layouts, refresh, settings. Z, X, C, V,
+  the next days). N today. M more: new event, layouts, refresh, settings. Z, X, C, V,
   B switch the bottom tabs, as everywhere.
 - Offline: the synced range of events is kept on the Kindle
   (gzreader-calendar.json); Wi-Fi is only used to sync: when the tab opens
@@ -1236,6 +1237,9 @@ function Calendar.showOptions(plugin)
         rows[#rows + 1] = { { text = LAYOUT_NAMES[id] .. (cur == id and "  \u{2713}" or ""), align = "left",
             callback = run(function() Calendar.setLayout(plugin, id) end) } }
     end
+    if #Calendar.writable(plugin) > 0 then
+        rows[#rows + 1] = { { text = _("New event"), align = "left", callback = run(function() Calendar.newEvent(plugin) end) } }
+    end
     rows[#rows + 1] = { { text = _("Today"), align = "left", callback = run(function() Calendar.today(plugin) end) } }
     rows[#rows + 1] = { { text = _("Refresh"), align = "left", callback = run(function()
         require("gzreader_net").run(function()
@@ -1320,7 +1324,7 @@ function Calendar.show(plugin)
     local menu = Calendar.Board:new{
         title = _("Calendar"),
         subtitle = Touch.text(_("N today  \u{00B7}  M more  \u{00B7}  \u{25C0} \u{25B6} page keys"), _("N today  \u{00B7}  M more  \u{00B7}  \u{25C0} \u{25B6} page keys"),
-            _("Menu: today, layouts, refresh  \u{00B7}  \u{25C0} \u{25B6} page keys")),
+            _("Menu: new event, today, layouts, refresh  \u{00B7}  \u{25C0} \u{25B6} page keys")),
         item_table = { { text = "" } },
         covers_fullscreen = true, is_borderless = true, is_popout = false, title_bar_fm_style = true,
         -- (over a book: full screen, no tab bar: gzreader_tabs.lua's Tabs.frame)
@@ -1343,15 +1347,291 @@ function Calendar.show(plugin)
     Calendar.board = menu
     menu:updateItems()
     pcall(require("gzreader_tabs").decorate, menu, _("Calendar"))
-    Touch.actionRow(menu, {
+    local chips = {
         { "\u{25C0}", function() Calendar.move(plugin, -1) end },
         { _("Today"), function() Calendar.today(plugin) end },
         { "\u{25B6}", function() Calendar.move(plugin, 1) end },
-        { _("More"), function() Calendar.showOptions(plugin) end },
-    })
+    }
+    if #Calendar.writable(plugin) > 0 then chips[#chips + 1] = { _("+ New"), function() Calendar.newEvent(plugin) end } end
+    chips[#chips + 1] = { _("More"), function() Calendar.showOptions(plugin) end }
+    Touch.actionRow(menu, chips)
     UIManager:show(menu)
     Calendar.syncOnOpen(plugin)
     return menu
+end
+
+---------------------------------------------------------------- new events
+
+--- The CalDAV calendars a new event can go in: the ones shown, not refused
+--- as read-only. { {index = its number in events' `cal`, cal = the stored entry} }.
+--- None while syncing through a computer (no Wi-Fi to send it with).
+function Calendar.writable(plugin)
+    local out = {}
+    if require("gzreader_net").usb then return out end
+    if not Calendar.client(plugin):isConnected() then return out end
+    for i, c in ipairs(plugin.store.caldav.calendars or {}) do
+        if c.enabled ~= false and not c.read_only then out[#out + 1] = { index = i, cal = c } end
+    end
+    return out
+end
+
+local MONTH_NO = { jan = 1, feb = 2, mar = 3, apr = 4, may = 5, jun = 6, jul = 7, aug = 8, sep = 9, oct = 10, nov = 11, dec = 12 }
+local WDAY_NO = { sun = 1, mon = 2, tue = 3, wed = 4, thu = 5, fri = 6, sat = 7 }
+
+local function trim(v) return (tostring(v or ""):gsub("^%s+", ""):gsub("%s+$", "")) end
+
+--- A day as the form shows it: "Dec 20, 2026".
+function Calendar.dateText(day)
+    local d = os.date("*t", day)
+    return MON[d.month] .. " " .. d.day .. ", " .. d.year
+end
+
+--- A typed date: "2026-12-20", "12/20", "12/20/26", "Dec 20", "20 December 2026",
+--- "Fri Dec 20", "today", "tomorrow", "Friday" (the next one, today included).
+--- Without a year: this year, or next year if that's over a month ago. The
+--- day's start, or nil (`today` is today's start).
+function Calendar.parseDate(s, today)
+    s = trim(s):lower():gsub(",", " "):gsub("%s+", " ")
+    if s == "" then return nil end
+    if s == "today" then return today end
+    if s == "tomorrow" then return addDays(today, 1) end
+    local now = os.date("*t", today)
+    local y, m, d = s:match("^(%d%d%d%d)[-/.](%d%d?)[-/.](%d%d?)$")
+    if not y then
+        local a, b, c = s:match("^(%d%d?)/(%d%d?)/?(%d*)$")
+        m, d, y = a, b, c
+    end
+    if not m then
+        local mn, dd, yy = s:match("^(%a+)%.? (%d%d?)%a* ?(%d*)$")
+        if not mn then
+            local dd2, mn2, yy2 = s:match("^(%d%d?)%a* (%a+)%.? ?(%d*)$")
+            dd, mn, yy = dd2, mn2, yy2
+        end
+        m = mn and #mn >= 3 and MONTH_NO[mn:sub(1, 3)]
+        d, y = dd, yy
+    end
+    if not m then
+        -- a weekday: alone, the next one; before a date ("Fri Dec 20"), skipped
+        local first, rest = s:match("^(%a+) (.+)$")
+        if first and #first >= 3 and WDAY_NO[first:sub(1, 3)] then return Calendar.parseDate(rest, today) end
+        if #s >= 3 and WDAY_NO[s:sub(1, 3)] and s:match("^%a+$") then
+            return addDays(today, (WDAY_NO[s:sub(1, 3)] - now.wday) % 7)
+        end
+        return nil
+    end
+    m, d = tonumber(m), tonumber(d)
+    y = tonumber(y ~= "" and y or nil)
+    if y and y < 100 then y = 2000 + y end
+    local guessed = not y
+    y = y or now.year
+    if not (m and d) or m < 1 or m > 12 or d < 1 or d > 31 then return nil end
+    local t = os.time{ year = y, month = m, day = d, hour = 0 }
+    local back = os.date("*t", t)
+    if back.day ~= d or back.month ~= m then return nil end -- (Feb 30)
+    if guessed and t < addDays(today, -31) then t = os.time{ year = y + 1, month = m, day = d, hour = 0 } end
+    return t
+end
+
+-- one clock time: "9", "9:30", "930", "14:00", "9am", "9:30 p.m.", "noon", "midnight" → h, m, "a" | "p" | nil
+local function clockOf(tok)
+    tok = tok:lower():gsub("[%s%.]", "")
+    if tok == "noon" then return 12, 0, nil end
+    if tok == "midnight" then return 0, 0, nil end
+    local h, m, ap = tok:match("^(%d%d?):?(%d%d)([ap]?)m?$")
+    if not h then
+        h, ap = tok:match("^(%d%d?)([ap]?)m?$")
+        m = "0"
+    end
+    h, m = tonumber(h), tonumber(m)
+    if not h or m > 59 then return nil end
+    if ap == "" then ap = nil end
+    if (ap and (h < 1 or h > 12)) or h > 23 then return nil end
+    return h, m, ap
+end
+
+local function hour24(h, ap)
+    if ap == "a" then return h == 12 and 0 or h end
+    if ap == "p" then return h < 12 and h + 12 or h end
+    return h
+end
+
+--- A typed time or range: "2pm", "9:30-10:15", "7pm to 9pm", "2-3pm", "11-1pm".
+--- Without am/pm, 24-hour; one am/pm counts for both ends where it can.
+--- Returns start minutes, end minutes or nil (from midnight; an end before the
+--- start is the next day's), or nil if it isn't a time.
+function Calendar.parseTime(s)
+    s = trim(s):lower():gsub("\u{2013}", "-"):gsub("\u{2014}", "-"):gsub("%s+to%s+", "-")
+    if s == "" then return nil end
+    local a, b = s:match("^(.-)%s*%-%s*(.+)$")
+    if not a then a = s end
+    local h1, m1, ap1 = clockOf(a)
+    if not h1 then return nil end
+    if not b then return hour24(h1, ap1) * 60 + m1 end
+    local h2, m2, ap2 = clockOf(b)
+    if not h2 then return nil end
+    if ap2 and not ap1 and h1 <= 12 then
+        -- "2-3pm": the start in the afternoon too; "11-1pm": the morning
+        ap1 = ap2
+        if hour24(h1, ap1) * 60 + m1 > hour24(h2, ap2) * 60 + m2 then ap1 = ap2 == "p" and "a" or "p" end
+    elseif ap1 and not ap2 and h2 <= 12 then
+        ap2 = ap1
+        if hour24(h2, ap2) * 60 + m2 <= hour24(h1, ap1) * 60 + m1 then ap2 = ap1 == "a" and "p" or "a" end
+    end
+    return hour24(h1, ap1) * 60 + m1, hour24(h2, ap2) * 60 + m2
+end
+
+--- The form's fields { title, date, time, where } as an event
+--- { title, start, finish, all_day, location }, or nil, what to fix.
+--- An empty date is `default_day`; an empty time, all day; no end, an hour.
+function Calendar.parseNew(fields, today, default_day)
+    local title = trim(fields[1])
+    if title == "" then return nil, _("Give the event a name.") end
+    local day = Calendar.parseDate(fields[2], today)
+    if not day then
+        if trim(fields[2]) ~= "" then return nil, _("That date isn't one GZreader reads: try 12/20, Dec 20, Friday or tomorrow.") end
+        day = default_day or today
+    end
+    local ev = { title = title, location = trim(fields[4]) ~= "" and trim(fields[4]) or nil }
+    if trim(fields[3]) == "" then
+        ev.all_day, ev.start, ev.finish = true, day, addDays(day, 1)
+        return ev
+    end
+    local from, to = Calendar.parseTime(fields[3])
+    if not from then return nil, _("That time isn't one GZreader reads: try 2pm, 9:30-10:15 or 7pm to 9pm. Leave it empty for all day.") end
+    local d = os.date("*t", day)
+    ev.start = os.time{ year = d.year, month = d.month, day = d.day, hour = math.floor(from / 60), min = from % 60 }
+    if not to then
+        ev.finish = ev.start + 3600
+    elseif to == from then
+        return nil, _("The event ends when it starts: give an end time after the start, or just the start.")
+    else
+        ev.finish = os.time{ year = d.year, month = d.month, day = d.day + (to < from and 1 or 0), hour = math.floor(to / 60), min = to % 60 }
+    end
+    return ev
+end
+
+--- The day a new event starts on when no date is typed: the day shown in Day;
+--- otherwise today when it's on the page, else the page's first day.
+function Calendar.defaultNewDay(plugin)
+    local today = dayStart()
+    local c = Calendar.cursor or today
+    local layout = Calendar.layout or Calendar.prefs(plugin).layout
+    if layout == "day" then return c end
+    local from, to = c, addDays(c, 7)
+    if layout == "week" then from = weekStart(c, Calendar.prefs(plugin).week_start); to = addDays(from, 7)
+    elseif layout == "month" then to = addMonths(c, 1) end
+    if today >= from and today < to then return today end
+    if layout == "agenda" and c < today then return today end
+    return from
+end
+
+local function byTime(a, b)
+    if a.start ~= b.start then return a.start < b.start end
+    if (a.all_day and 1 or 0) ~= (b.all_day and 1 or 0) then return a.all_day == true end
+    return (a.title or "") < (b.title or "")
+end
+
+--- A new event shown at once (and kept with the synced ones until the next sync brings it).
+function Calendar.addLocal(ev, cal_index)
+    Calendar.events = Calendar.events or {}
+    local e = { uid = ev.uid, title = ev.title, location = ev.location, notes = ev.notes,
+        all_day = ev.all_day or nil, start = ev.start, finish = ev.finish, cal = cal_index }
+    local list, at = Calendar.events, #Calendar.events + 1
+    for i, other in ipairs(list) do
+        if byTime(e, other) then at = i; break end
+    end
+    table.insert(list, at, e)
+    if Calendar.range then
+        CalDAV.saveCache({ at = Calendar.cached_at or os.time(), from = Calendar.range.from, to = Calendar.range.to, events = list })
+    end
+    return e
+end
+
+function Calendar.describeAdd(err)
+    if err == "read_only" then return _("That calendar doesn't take new events from this account (it's read-only, or shared with you to look at).") end
+    if err == "redirected_away" then return _("The calendar server sent the event somewhere else; GZreader didn't follow it.") end
+    return describe(err)
+end
+
+--- Send a new event to its calendar (Wi-Fi on if needed), then show it.
+--- `typed` is the form's text, kept if it couldn't be sent.
+function Calendar.saveNew(plugin, choice, ev, typed)
+    ev.uid = ev.uid or CalDAV.newUid()
+    local store, href = plugin.store.caldav, choice.cal.href
+    local function keep() Calendar.draft = { fields = typed, href = href } end
+    require("gzreader_net").run(function()
+        require("gzreader_async").run({}, function()
+            return CalDAV:new(store):createEvent(href, ev)
+        end, function(res, err)
+            if type(res) ~= "table" then
+                if err == "read_only" then choice.cal.read_only = true; plugin:save() else keep() end
+                info(Calendar.describeAdd(err) .. (err ~= "read_only" and ("\n\n" .. _("What you typed is kept: New event opens with it.")) or ""))
+                return
+            end
+            Calendar.draft = nil
+            Calendar.prefs(plugin).new_event_cal = href
+            plugin:save()
+            Calendar.addLocal(res, choice.index)
+            Calendar.redraw()
+            info(T(_("Added to %1:\n%2\n%3"), choice.cal.name or "", res.title or "", Calendar.when(res)), 4)
+        end, "calendar: new event", { timeout = 60 })
+    end, { reason = "adding an event" })
+end
+
+--- The form: what, date, time (empty: all day), where.
+function Calendar.eventForm(plugin, choice, fields)
+    local MultiInputDialog = require("ui/widget/multiinputdialog")
+    fields = fields or {}
+    local d
+    d = MultiInputDialog:new{
+        title = T(_("New event in %1"), choice.cal.name or _("Calendar")),
+        fields = {
+            { description = _("What"), text = fields[1] or "", hint = _("Dentist") },
+            { description = _("Date"), text = fields[2] or Calendar.dateText(Calendar.defaultNewDay(plugin)),
+                hint = _("12/20, Dec 20, Friday, tomorrow") },
+            { description = _("Time (empty: all day)"), text = fields[3] or "", hint = _("2pm, 9:30-10:15, 7pm to 9pm") },
+            { description = _("Where"), text = fields[4] or "" },
+        },
+        buttons = { {
+            { text = _("Cancel"), id = "close", callback = function() UIManager:close(d) end },
+            { text = _("Add"), is_enter_default = true, callback = function()
+                local typed = d:getFields()
+                local today = dayStart()
+                local ev, err = Calendar.parseNew(typed, today, Calendar.defaultNewDay(plugin))
+                if not ev then return info(err) end -- (the form stays open to fix it)
+                UIManager:close(d)
+                Calendar.saveNew(plugin, choice, ev, typed)
+            end },
+        } },
+    }
+    UIManager:show(d)
+    d:onShowKeyboard()
+    return d
+end
+
+--- New event: which calendar (when there's more than one), then the form.
+function Calendar.newEvent(plugin)
+    local cals = Calendar.writable(plugin)
+    if #cals == 0 then
+        if require("gzreader_net").usb then return info(_("New events are sent over Wi-Fi: add them on your computer or phone, and they come with the next sync.")) end
+        return info(_("New events go in a calendar of a CalDAV account: connect one in Settings → Accounts and services → Calendar."))
+    end
+    local draft = Calendar.draft
+    if draft then
+        for _i, c in ipairs(cals) do
+            if c.cal.href == draft.href then return Calendar.eventForm(plugin, c, draft.fields) end
+        end
+    end
+    if #cals == 1 then return Calendar.eventForm(plugin, cals[1]) end
+    local last = Calendar.prefs(plugin).new_event_cal
+    local dialog
+    local rows = {}
+    for _i, c in ipairs(cals) do
+        rows[#rows + 1] = { { text = (c.cal.name or "?") .. (c.cal.href == last and "  \u{2713}" or ""), align = "left",
+            callback = function() UIManager:close(dialog); Calendar.eventForm(plugin, c) end } }
+    end
+    dialog = Calendar.keyedDialog(_("New event in which calendar?"), rows)
+    return dialog
 end
 
 ---------------------------------------------------------------- connecting

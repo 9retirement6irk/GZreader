@@ -1,6 +1,6 @@
 --[[--
-CalDAV client for the Calendar tab (read-only): finds your calendars and
-fetches their events for a date range.
+CalDAV client for the Calendar tab: finds your calendars, fetches their
+events for a date range, and adds new events.
 
 - Discovery (RFC 4791 / 6764): the address you give → current-user-principal
   → calendar-home-set → the calendars in it (VEVENT ones). An address that
@@ -12,6 +12,9 @@ fetches their events for a date range.
   (DAILY / WEEKLY / MONTHLY / YEARLY with INTERVAL, COUNT, UNTIL, BYDAY,
   BYMONTHDAY, BYMONTH, BYSETPOS, WKST; EXDATE; changed single occurrences
   via RECURRENCE-ID).
+- New events (CalDAV:createEvent): one VEVENT PUT as <calendar>/<uid>.ics
+  with If-None-Match: * (never over an existing one); timed events in UTC,
+  all-day ones as dates. No redirect is followed for a PUT.
 - Sign-in: HTTP Basic with your user name and password. Use an app password
   where the server has them (Nextcloud, iCloud, Fastmail, Google…): it's
   kept in GZreader's settings like the Memos token, and never logged (the
@@ -128,9 +131,10 @@ function CalDAV:request(method, url, body, depth, opts)
     local headers = {
         ["Authorization"] = "Basic " .. b64((self.store.username or "") .. ":" .. (self.store.password or "")),
         ["Accept"] = "text/xml, application/xml, */*",
-        ["Content-Type"] = body and "application/xml; charset=utf-8" or nil,
+        ["Content-Type"] = body and (opts.content_type or "application/xml; charset=utf-8") or nil,
         ["Depth"] = depth,
     }
+    for k, v in pairs(opts.headers or {}) do headers[k] = v end
     local code, _, resp_headers = Api.rawRequest(method, url, {
         headers = headers, raw_body = body, sink = ltn12.sink.table(chunks), timeouts = opts.timeouts or { 15, 60 },
     })
@@ -763,6 +767,96 @@ function CalDAV:sync(calendars, from, to)
         return (a.title or "") < (b.title or "")
     end)
     return { events = all, failed = failed }
+end
+
+---------------------------------------------------------------- new events
+
+--- Text as an iCalendar TEXT value (RFC 5545 3.3.11): \\ ; , and line breaks escaped.
+function CalDAV.escape(s)
+    s = tostring(s or ""):gsub("\r\n", "\n"):gsub("\r", "\n")
+    s = s:gsub("\\", "\\\\"):gsub(";", "\\;"):gsub(",", "\\,"):gsub("\n", "\\n")
+    return s
+end
+
+--- One content line folded at 75 bytes (RFC 5545 3.1), never inside a UTF-8 character.
+function CalDAV.fold(line)
+    if #line <= 75 then return line end
+    local out, i, limit = {}, 1, 75
+    while i <= #line do
+        local j = math.min(i + limit - 1, #line)
+        -- (not before a continuation byte: the character would be cut in two)
+        while j < #line and j > i do
+            local nb = line:byte(j + 1)
+            if nb < 0x80 or nb >= 0xC0 then break end
+            j = j - 1
+        end
+        out[#out + 1] = line:sub(i, j)
+        i = j + 1
+        limit = 74 -- (the next lines start with a space)
+    end
+    return table.concat(out, "\r\n ")
+end
+
+--- A new event's UID (and file name): a random UUID.
+function CalDAV.newUid()
+    local raw
+    local f = io.open("/dev/urandom", "rb")
+    if f then raw = f:read(16); f:close() end
+    if not raw or #raw < 16 then
+        math.randomseed(os.time() + math.floor(os.clock() * 1e6))
+        local t = {}
+        for i = 1, 16 do t[i] = string.char(math.random(0, 255)) end
+        raw = table.concat(t)
+    end
+    local hex = raw:gsub(".", function(c) return string.format("%02x", c:byte()) end)
+    return hex:sub(1, 8) .. "-" .. hex:sub(9, 12) .. "-" .. hex:sub(13, 16) .. "-" .. hex:sub(17, 20) .. "-" .. hex:sub(21, 32)
+end
+
+--- The iCalendar file for a new event { uid, title, start, finish, all_day, location, notes }.
+--- Timed events in UTC; an all-day event's start and finish are local midnights (dates).
+function CalDAV.buildEvent(ev, now)
+    local lines = {
+        "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//GZreader//Calendar//EN", "CALSCALE:GREGORIAN",
+        "BEGIN:VEVENT",
+        "UID:" .. ev.uid,
+        "DTSTAMP:" .. os.date("!%Y%m%dT%H%M%SZ", now or os.time()),
+        "SUMMARY:" .. CalDAV.escape(ev.title),
+    }
+    if ev.all_day then
+        lines[#lines + 1] = "DTSTART;VALUE=DATE:" .. os.date("%Y%m%d", ev.start)
+        lines[#lines + 1] = "DTEND;VALUE=DATE:" .. os.date("%Y%m%d", ev.finish or ev.start + 86400)
+    else
+        lines[#lines + 1] = "DTSTART:" .. os.date("!%Y%m%dT%H%M%SZ", ev.start)
+        lines[#lines + 1] = "DTEND:" .. os.date("!%Y%m%dT%H%M%SZ", ev.finish or ev.start + 3600)
+    end
+    if ev.location and ev.location ~= "" then lines[#lines + 1] = "LOCATION:" .. CalDAV.escape(ev.location) end
+    if ev.notes and ev.notes ~= "" then lines[#lines + 1] = "DESCRIPTION:" .. CalDAV.escape(ev.notes) end
+    lines[#lines + 1] = "END:VEVENT"
+    lines[#lines + 1] = "END:VCALENDAR"
+    for i, l in ipairs(lines) do lines[i] = CalDAV.fold(l) end
+    return table.concat(lines, "\r\n") .. "\r\n"
+end
+
+--- Where a new event goes: <calendar>/<uid>.ics.
+function CalDAV.eventUrl(href, uid)
+    return (href:sub(-1) == "/" and href or href .. "/") .. uid .. ".ics"
+end
+
+--- Add an event to the calendar at `href`. Returns the event (with its uid), or
+--- nil, err ("read_only" when the server refuses writing to it, "unauthorized",
+--- "unreachable", "redirected_away", "http_<code>").
+function CalDAV:createEvent(href, ev)
+    ev.uid = ev.uid or CalDAV.newUid()
+    local code, _, _, err = self:request("PUT", CalDAV.eventUrl(href, ev.uid), CalDAV.buildEvent(ev), nil,
+        { content_type = "text/calendar; charset=utf-8", headers = { ["If-None-Match"] = "*" } })
+    if code == 403 then err = "read_only" end
+    if not err and code >= 300 then err = code < 400 and "redirected_away" or "http_" .. code end
+    if err then
+        Log.warn("calendar: couldn't add an event to", origin(href) or "?", tostring(err))
+        return nil, err
+    end
+    Log.info("calendar: event added to", origin(href) or "?", code)
+    return ev
 end
 
 ---------------------------------------------------------------- calendar links (webcal / ICS)

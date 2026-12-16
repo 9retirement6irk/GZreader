@@ -17935,6 +17935,160 @@ print("Calendar tab")
     lf = io.open(WORK .. "/gzreader.log", "rb"); local logtxt2 = lf and lf:read("*a") or ""; if lf then lf:close() end
     check(not logtxt2:find("s3cr3t", 1, true) and not logtxt2:find("abc123", 1, true) and logtxt2:sub(before + 1):find("calendar link", 1, true),
         "the link (and its keys) never reach the log: only its server")
+    ;(function()
+        -- new events: what's typed, the form, then the event on the server
+        local NetN = require("gzreader_net")
+        local cs = plugin.store.caldav.calendars
+        local kept = { cs[1].enabled, cs[2].enabled, NetN.connected, NetN.usb, package.loaded["ui/widget/multiinputdialog"], CalDAV.createEvent, Cal.keyedDialog }
+        cs[1].enabled, cs[2].enabled, NetN.connected, NetN.usb = true, true, function() return true end, false
+        -- (a stand-in for the button dialog: the real one needs a screen)
+        Cal.keyedDialog = function(title, rows) local dlg = { title = title, buttons = rows }; UI.shown[#UI.shown + 1] = dlg; return dlg end
+        -- (what the tab's last message said: its InfoMessage swapped for one that keeps the text)
+        local said_list = {}
+        local info_fn, info_at, real_info
+        for i = 1, 60 do
+            local up, v = debug.getupvalue(Cal.newEvent, i)
+            if not up then break end
+            if up == "info" then info_fn = v end
+        end
+        for i = 1, 60 do
+            local up, v = debug.getupvalue(info_fn, i)
+            if not up then break end
+            if up == "InfoMessage" then info_at, real_info = i, v end
+        end
+        debug.setupvalue(info_fn, info_at, { new = function(_s, o) said_list[#said_list + 1] = o.text; return o end })
+        local function said(first)
+            if first and first > #said_list then return "" end
+            return tostring(said_list[#said_list] or "")
+        end
+        local t15 = os.time{ year = 2026, month = 12, day = 15, hour = 0 } -- a Tuesday
+        local d20 = os.time{ year = 2026, month = 12, day = 20, hour = 0 }
+        check(Cal.parseDate("2026-12-20", t15) == d20 and Cal.parseDate("12/20", t15) == d20 and Cal.parseDate("12/20/26", t15) == d20
+            and Cal.parseDate("Dec 20", t15) == d20 and Cal.parseDate("december 20th, 2026", t15) == d20 and Cal.parseDate("20 Dec 2026", t15) == d20
+            and Cal.parseDate("Sun Dec 20", t15) == d20 and Cal.parseDate("sunday", t15) == d20 and Cal.parseDate("Tuesday", t15) == t15
+            and Cal.parseDate("tomorrow", t15) == Cal.addDays(t15, 1) and Cal.parseDate(Cal.dateText(d20), t15) == d20,
+            "new event: dates as typed (12/20, Dec 20, Sunday, tomorrow, the form's own)")
+        check(Cal.parseDate("2/30", t15) == nil and Cal.parseDate("someday", t15) == nil
+            and Cal.parseDate("Jan 5", t15) == os.time{ year = 2027, month = 1, day = 5, hour = 0 }
+            and Cal.parseDate("Dec 1", t15) == os.time{ year = 2026, month = 12, day = 1, hour = 0 },
+            "new event: no Feb 30; without a year, a date over a month ago is next year's")
+        local function tm(v) local t_from, t_to = Cal.parseTime(v); return tostring(t_from) .. "," .. tostring(t_to) end
+        check(tm("2pm") == "840,nil" and tm("9:30-10:15") == "570,615" and tm("7pm to 9pm") == "1140,1260" and tm("2-3pm") == "840,900"
+            and tm("11-1pm") == "660,780" and tm("9am-5") == "540,1020" and tm("14:00") == "840,nil" and tm("12am") == "0,nil"
+            and tm("9:30 p.m.") == "1290,nil" and tm("noon") == "720,nil" and tm("10pm\u{2013}1am") == "1320,60"
+            and tm("25") == "nil,nil" and tm("soon") == "nil,nil",
+            "new event: times (2pm, 9:30-10:15, 7pm to 9pm, 2-3pm, 11-1pm, 24-hour, noon)")
+        local ev = Cal.parseNew({ "Dentist", "Dec 20, 2026", "2:30pm-3:15pm", " Main St " }, t15, t15)
+        check(ev and ev.title == "Dentist" and ev.start == os.time{ year = 2026, month = 12, day = 20, hour = 14, min = 30 }
+            and ev.finish - ev.start == 45 * 60 and ev.location == "Main St" and not ev.all_day, "new event: what, when, where")
+        local ad = Cal.parseNew({ "Trip", "", "", "" }, t15, d20)
+        local late = Cal.parseNew({ "Show", "12/20", "10pm-1am", "" }, t15, t15)
+        local hour = Cal.parseNew({ "Call", "12/20", "9", "" }, t15, t15)
+        check(ad and ad.all_day and ad.start == d20 and ad.finish == Cal.addDays(d20, 1)
+            and late and late.finish == os.time{ year = 2026, month = 12, day = 21, hour = 1 } and hour and hour.finish - hour.start == 3600,
+            "new event: no time is all day (on the day shown), past midnight ends the next day, no end is an hour")
+        local e1 = select(2, Cal.parseNew({ "", "12/20", "", "" }, t15, t15))
+        local e2 = select(2, Cal.parseNew({ "X", "someday", "", "" }, t15, t15))
+        local e3 = select(2, Cal.parseNew({ "X", "12/20", "3pm-3pm", "" }, t15, t15))
+        local e4 = select(2, Cal.parseNew({ "X", "12/20", "later", "" }, t15, t15))
+        check(e1:match("name") and e2:match("date") and e3:match("ends when it starts") and e4:match("time"), "new event: what to fix is said")
+        -- iCalendar out: escapes, folding inside UTF-8, back in the same
+        local long = ("\u{00E9}"):rep(60)
+        local folded = CalDAV.fold("SUMMARY:" .. long)
+        local fits = true
+        for l in (folded .. "\r\n"):gmatch("(.-)\r\n") do if #l > 75 then fits = false end end
+        local back = CalDAV.parseEvents(CalDAV.buildEvent({ uid = "u1", title = "A, B; C\\D\nE " .. long, start = d20 + 3600, finish = d20 + 7200 }))[1]
+        check(fits and back and back.title == "A, B; C\\D\nE " .. long and back.start == d20 + 3600 and back.finish == d20 + 7200,
+            "new event: the iCalendar sent: escaped, folded at 75 bytes without cutting a character, read back the same")
+        local uid = CalDAV.newUid()
+        check(uid:match("^%x+%-%x+%-%x+%-%x+%-%x+$") and #uid == 36 and uid ~= CalDAV.newUid() and CalDAV.eventUrl("http://h/c", "x") == "http://h/c/x.ics",
+            "new event: a random UID, its file in the calendar")
+        local fake = CalDAV:new({ server = "http://h", username = "u", password = "p" })
+        fake.request = function() return 403, "", {}, "unauthorized" end
+        local r403, err403 = fake:createEvent("http://h/cal/", { title = "a", start = d20, finish = d20 + 60 })
+        fake.request = function() return 301, "", { location = "http://elsewhere.example.com/" } end
+        local r301, err301 = fake:createEvent("http://h/cal/", { title = "a", start = d20, finish = d20 + 60 })
+        check(not r403 and err403 == "read_only" and not r301 and err301 == "redirected_away", "new event: refused (403) is read-only; a redirect isn't followed")
+        -- the tab: M → New event, which calendar, the form, sent
+        Cal.plugin, AsyncMod.sync, Cal.draft = plugin, true, nil
+        Cal.refresh(plugin, function() end) -- (synced: the range kept on the Kindle)
+        check(#Cal.writable(plugin) == 2, "new event: both calendars of the account can take one")
+        Cal.showOptions(plugin)
+        local opts_d = UI.shown[#UI.shown]
+        local has_row = false
+        for _i, row in ipairs(opts_d and opts_d.buttons or {}) do if row[1].text == "New event" then has_row = true end end
+        check(has_row, "new event: in the tab's More (M)")
+        local typed
+        package.loaded["ui/widget/multiinputdialog"] = { new = function(_s, o)
+            o.onShowKeyboard = function() end
+            o.getFields = function() return typed end
+            return o
+        end }
+        local pick = Cal.newEvent(plugin)
+        check(pick and UI.shown[#UI.shown] == pick and tostring(pick.title):match("which calendar") and #pick.buttons == 2 and pick.buttons[2][1].text == "Work",
+            "new event: two calendars: which one is asked")
+        pick.buttons[2][1].callback()
+        local form = UI.shown[#UI.shown]
+        check(form and form.title == "New event in Work" and #form.fields == 4 and form.fields[2].text == Cal.dateText(Cal.defaultNewDay(plugin))
+            and form.fields[3].description:match("all day"), "new event: the form: what, date (the day shown), time (empty: all day), where")
+        typed = { "", "12/20", "", "" }
+        UI.closed = nil
+        local mark = #said_list + 1
+        form.buttons[1][2].callback()
+        check(said(mark):match("name") and UI.closed ~= form, "new event: no name: said, and the form stays open")
+        local day = Cal.addDays(Cal.dayStart(), 3)
+        local title = "Piano lesson; bring books, \u{00E9}tudes"
+        typed = { title, Cal.dateText(day), "4pm-5:30pm", "Music room, 2nd floor" }
+        mark = #said_list + 1
+        form.buttons[1][2].callback()
+        local added
+        for _i, ce in ipairs(Cal.events or {}) do if ce.title == title then added = ce end end
+        local dd = os.date("*t", day)
+        local at4 = os.time{ year = dd.year, month = dd.month, day = dd.day, hour = 16 }
+        check(UI.closed == form and added and added.cal == 2 and added.start == at4 and added.finish == at4 + 5400
+            and said(mark):match("^Added to Work"), "new event: sent, shown at once in its calendar, and said")
+        local kept_cache = CalDAV.loadCache()
+        local in_cache = false
+        for _i, ce in ipairs(kept_cache and kept_cache.events or {}) do if ce.title == title then in_cache = true end end
+        check(in_cache and plugin.store.calendar_prefs.new_event_cal == cs[2].href, "new event: kept on the Kindle; the calendar remembered (\u{2713} next time)")
+        local synced
+        Cal.refresh(plugin, function(r) synced = r end)
+        local found = {}
+        for _i, ce in ipairs(Cal.events or {}) do if ce.title == title then found[#found + 1] = ce end end
+        check(synced and #found == 1 and found[1].start == at4 and found[1].finish == at4 + 5400 and found[1].location == "Music room, 2nd floor"
+            and found[1].cal == 2, "new event: on the server: synced back once, with its time, place and punctuation")
+        local again, err412 = Cal.client(plugin):createEvent(cs[2].href, { uid = added.uid, title = "over it", start = at4, finish = at4 + 60 })
+        check(not again and err412 == "http_412", "new event: never written over an event that's there (If-None-Match)")
+        Cal.saveNew(plugin, { index = 1, cal = cs[1] }, Cal.parseNew({ "Day off", Cal.dateText(day), "", "" }, Cal.dayStart(), day), {})
+        local synced2
+        Cal.refresh(plugin, function(r) synced2 = r end)
+        local off
+        for _i, ce in ipairs(Cal.events or {}) do if ce.title == "Day off" then off = ce end end
+        check(synced2 and off and off.all_day and off.cal == 1 and off.start == day, "new event: an all-day event, on its day on the server")
+        local glog = io.open(WORK .. "/gzreader.log", "rb"); local log_now = glog and glog:read("*a") or ""; if glog then glog:close() end
+        check(log_now:find("calendar: event added to", 1, true) and not log_now:find("Piano lesson", 1, true) and not log_now:find("Music room", 1, true),
+            "new event: the log says it was added, never what or where")
+        -- couldn't send: what was typed is kept; refused: that calendar isn't offered again
+        CalDAV.createEvent = function() return nil, "unreachable" end
+        Cal.saveNew(plugin, { index = 1, cal = cs[1] }, Cal.parseNew({ "Haircut", "12/20", "", "" }, t15, t15), { "Haircut", "12/20", "", "" })
+        check(said():match("kept") and Cal.draft and Cal.draft.href == cs[1].href, "new event: unreachable: said, and what was typed kept")
+        local reopened = Cal.newEvent(plugin)
+        check(reopened and UI.shown[#UI.shown] == reopened and reopened.title == "New event in Personal" and reopened.fields[1].text == "Haircut",
+            "new event: New event again opens the same calendar's form with it")
+        CalDAV.createEvent = function() return nil, "read_only" end
+        Cal.saveNew(plugin, { index = 1, cal = cs[1] }, Cal.parseNew({ "Haircut", "12/20", "", "" }, t15, t15), {})
+        local w = Cal.writable(plugin)
+        check(cs[1].read_only and #w == 1 and w[1].cal == cs[2] and said():match("read%-only"),
+            "new event: a read-only calendar: said, and not offered again")
+        cs[1].read_only, Cal.draft = nil, nil
+        NetN.usb = true
+        mark = #said_list + 1
+        Cal.newEvent(plugin)
+        check(#Cal.writable(plugin) == 0 and said(mark):match("Wi%-Fi"), "new event: syncing through a computer: not offered (it needs Wi-Fi)")
+        cs[1].enabled, cs[2].enabled, NetN.connected, NetN.usb, package.loaded["ui/widget/multiinputdialog"], CalDAV.createEvent, Cal.keyedDialog =
+            kept[1], kept[2], kept[3], kept[4], kept[5], kept[6], kept[7]
+        debug.setupvalue(info_fn, info_at, real_info)
+    end)()
     -- syncing links and the CalDAV account together
     Cal.events, Cal.cached_at = nil, nil
     plugin.store.calendar_prefs.days_back, plugin.store.calendar_prefs.days_ahead = 30, 365
