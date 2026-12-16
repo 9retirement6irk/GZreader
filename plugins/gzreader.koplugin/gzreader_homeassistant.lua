@@ -764,16 +764,29 @@ function HA.cachePath()
     return DataStorage:getDataDir() .. "/cache/gzreader-house.json"
 end
 
+-- Only the fetch time changes on most polls. Keep the encoded rooms so
+-- in-place changes to a device also invalidate the snapshot.
+local cached_rooms, cached_kind, cached_at
 function HA.saveCache(house)
     if type(house) ~= "table" then return end
     pcall(function()
         local lfs = require("libs/libkoreader-lfs")
+        local age = (house.at or 0) - (cached_at or 0)
+        local rooms = JSON.encode(house.rooms)
+        if cached_rooms == rooms and cached_kind == house.by_kind and age >= 0 and age < 600
+                and lfs.attributes(HA.cachePath(), "mode") == "file" then return end
         local dir = HA.cachePath():match("^(.*)/[^/]+$")
         if lfs.attributes(dir, "mode") ~= "directory" then lfs.mkdir(dir) end
-        local f = io.open(HA.cachePath(), "wb")
+        local path = HA.cachePath()
+        local data = JSON.encode({ v = 1, at = house.at, by_kind = house.by_kind, rooms = house.rooms })
+        local f = io.open(path .. ".tmp", "wb")
         if not f then return end
-        f:write(JSON.encode({ v = 1, at = house.at, by_kind = house.by_kind, rooms = house.rooms }))
-        f:close()
+        local wrote = f:write(data)
+        if f:close() and wrote and os.rename(path .. ".tmp", path) then
+            cached_rooms, cached_kind, cached_at = rooms, house.by_kind, house.at
+        else
+            os.remove(path .. ".tmp")
+        end
     end)
 end
 
@@ -787,7 +800,10 @@ function HA.loadCache()
     return { at = tonumber(data.at), by_kind = data.by_kind == true, rooms = data.rooms }
 end
 
-function HA.clearCache() os.remove(HA.cachePath()) end
+function HA.clearCache()
+    cached_rooms, cached_kind, cached_at = nil, nil, nil
+    os.remove(HA.cachePath())
+end
 
 ---------------------------------------------------------------- connecting
 
