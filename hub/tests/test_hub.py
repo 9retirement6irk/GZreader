@@ -1656,6 +1656,156 @@ class GameServer(HubCase):
         self.assertIn("will closed a game of Bingo (game %d)." % rid, said)
         self.assertIn("Maya closed the Bingo room to new players (game %d)." % rid, said)
 
+    def test_a_games_page_shows_its_board(self):
+        """A game's page draws what its events say: Word Tiles' board and words, Battleship's seas, Hangman's word,
+        Bingo's balls, Mancala's pits, a challenge's times; and a Details card. Nothing kept is shown before the end."""
+        from gzhub import boards
+        will, maya = self.ids["will"], self.ids["maya"]
+
+        def page(gid):
+            return html.unescape(self.web.get("/games/%d" % gid)[1])
+
+        def events(gid):
+            return "/api/v1/games/%d/events" % gid
+        # Word Tiles: READER across the middle, then DESK down from its D, its S a blank
+        wt = self.call("will", "/api/v1/games", {"kind": "wordtiles", "players": [maya], "turn": will, "setup": {"rules": 1, "seats": 2, "hands": True,
+                                                                                                           "deck": {"items": list("READERDESKAAAAAAAA")}}})[1]["game"]
+        first = [{"i": 7 * 15 + c, "l": letter} for c, letter in zip(range(5, 11), "READER")]
+        self.assertEqual(self.call("will", events(wt["id"]), {"kind": "move", "after": 0, "body": {"type": "play", "tiles": first}, "turn": maya})[0], 200)
+        second = [{"i": 8 * 15 + 8, "l": "E"}, {"i": 9 * 15 + 8, "l": "S", "b": True}, {"i": 10 * 15 + 8, "l": "K"}]
+        self.assertEqual(self.call("maya", events(wt["id"]), {"kind": "move", "after": 1, "body": {"type": "play", "tiles": second}, "turn": will})[0], 200)
+        self.assertEqual(self.call("will", events(wt["id"]), {"kind": "move", "after": 2, "body": {"type": "pass"}, "turn": maya})[0], 200)
+        text = page(wt["id"])
+        self.assertIn('data-board="wordtiles"', text)
+        self.assertIn("How it stands", text)
+        self.assertEqual(text.count('class="wtile'), 9)
+        self.assertEqual(text.count('class="wtile new'), 3)                    # (the last play's tiles)
+        self.assertIn('<td class="wtile new blank">S</td>', text)
+        self.assertIn("Words played (2)", text)
+        self.assertLess(text.index("<b>DESK</b>"), text.index("<b>READER</b>"))  # (newest first)
+        self.assertIn("3W", text)
+        board, plays, last = boards.wordtiles_plays([{"kind": "move", "by": 1, "body": {"type": "play", "tiles": [{"i": 113, "l": "a"}, {"i": 999, "l": "B"},
+                                                                                                                 {"i": 114, "l": "??"}, {"i": True, "l": "C"}]}}])
+        self.assertEqual((board, plays[0]["word"], last), ({113: ("A", False)}, "A", {113}))  # (tiles off the board or not a letter: left out)
+        self.assertEqual(len(boards.BONUS), 48)
+        # the Details card: when, how long, each player's turns
+        self.assertIn('id="details"', text)
+        self.assertIn("<dt>Turns</dt><dd>will 2, Maya 1</dd>", text)
+        self.assertIn("<dt>Going for</dt>", text)
+        # Battleship: shots on each sea; the fleets only once it's over
+        bs = self.call("will", "/api/v1/games", {"kind": "battleship", "players": [maya], "turn": will, "setup": {"rules": 1, "seats": 2}})[1]["game"]
+        self.call("will", events(bs["id"]), {"kind": "fleet", "body": {"ships": 5}, "keep": {"1": 5, "2": 5, "50": 3}})
+        self.call("maya", events(bs["id"]), {"kind": "fleet", "body": {"ships": 5}, "keep": {"34": 5, "35": 5, "77": 2}})
+        self.call("will", events(bs["id"]), {"kind": "move", "after": 2, "body": {"at": 34}, "probe": {"of": maya, "key": "34"}, "turn": maya})
+        self.call("maya", events(bs["id"]), {"kind": "move", "after": 3, "body": {"at": 9}, "probe": {"of": will, "key": "9"}, "turn": will})
+        self.call("will", events(bs["id"]), {"kind": "move", "after": 4, "body": {"at": 35}, "probe": {"of": maya, "key": "35"}, "turn": maya})
+        text = page(bs["id"])
+        mayas = text[text.index('data-sea="%d"' % maya):]
+        wills = text[text.index('data-sea="%d"' % will):text.index('data-sea="%d"' % maya)]
+        self.assertEqual((mayas.count('class="sunk"'), mayas.count('class="miss"'), wills.count('class="miss"'), text.count('class="ship"')), (2, 0, 1, 0))
+        self.assertIn("sunk: Destroyer", mayas)
+        self.assertIn("The ships aren't shown while the game is on", text)
+        self.call("will", events(bs["id"]), {"kind": "end", "body": {"winner": will}, "over": {"winner": will}})
+        text = page(bs["id"])
+        self.assertEqual(text.count('class="ship"'), 4)                        # (what was left: Will's three, Maya's one)
+        self.assertIn("How it ended", text)
+        self.assertIn("<dt>Result</dt><dd>will won</dd>", text)
+        # Hangman: the dashes, the wrong letters; the word once it's over
+        hm = self.call("will", "/api/v1/games", {"kind": "hangman", "players": [maya], "setup": {"rules": 1, "seats": 4}})[1]["game"]
+        self.assertIn("will hasn't chosen the word yet.", page(hm["id"]))
+        self.call("will", events(hm["id"]), {"kind": "word", "body": {"len": 3, "gaps": []}, "keep": {"C": [1], "A": [2], "T": [3]}})
+        self.call("maya", events(hm["id"]), {"kind": "move", "after": 1, "body": {"l": "A"}, "probe": {"of": will, "key": "A"}, "turn": maya})
+        self.call("maya", events(hm["id"]), {"kind": "move", "after": 2, "body": {"l": "Z"}, "probe": {"of": will, "key": "Z"}, "turn": maya})
+        text = page(hm["id"])
+        self.assertIn('<span class="l"></span><span class="l">A</span><span class="l"></span>', text)
+        self.assertIn("<b>1 of 6</b> wrong letters: Z", text)
+        self.assertNotIn(">C</span>", text)
+        self.assertIn("Guesses (2)", text)
+        self.call("maya", events(hm["id"]), {"kind": "resign", "body": {"by": maya}, "over": {"winner": will, "resigned": maya}})
+        text = page(hm["id"])
+        self.assertIn('<span class="l late">C</span><span class="l">A</span><span class="l late">T</span>', text)
+        self.assertIn("<dt>Result</dt><dd>Maya gave up</dd>", text)
+        # Mancala: sown again from the moves (pit 3: the last stone in the store, the same player again)
+        ma = self.call("will", "/api/v1/games", {"kind": "mancala", "players": [maya], "turn": will, "setup": {"rules": 1, "seats": 2}})[1]["game"]
+        self.call("will", events(ma["id"]), {"kind": "move", "after": 0, "body": {"pit": 3}, "turn": will})
+        self.call("will", events(ma["id"]), {"kind": "move", "after": 1, "body": {"pit": 6}, "turn": maya})
+        got = self.hub.games.events(ma["id"], 0)
+        pits, done = boards.mancala_pits(self.hub.games.game(ma["id"]), got)
+        self.assertEqual((pits[1:], done), ([4, 4, 0, 5, 5, 0, 2, 5, 5, 5, 5, 4, 4, 0], 2))
+        self.assertIn('data-board="mancala"', page(ma["id"]))
+        self.assertIsNone(boards.mancala_pits(self.hub.games.game(ma["id"]), got + [{"kind": "move", "by": will, "body": {"pit": 1}}]))  # (not Will's turn)
+        # Bingo: the balls called
+        bingo = self.call("maya", "/api/v1/games", {"kind": "bingo", "open": True, "setup": {"rules": 1, "deck": {"size": 75}}})[1]["game"]
+        self.call("maya", "/api/v1/games/%d/draw" % bingo["id"], {"count": 3})
+        text = page(bingo["id"])
+        self.assertEqual(text.count('class="called"'), 3)
+        self.assertIn("3 of 75 called", text)
+        # a game with no board here (Mosaic) still has its Details; events that can't be followed draw nothing
+        mo = self.call("will", "/api/v1/games", {"kind": "mosaic", "players": [maya], "turn": will, "setup": {"rules": 1, "seats": 2}})[1]["game"]
+        text = page(mo["id"])
+        self.assertNotIn('id="board"', text)
+        self.assertIn('id="details"', text)
+        self.assertEqual(boards.board_html({"kind": "battleship", "players": None, "state": "playing"}, [], {}), "")
+
+    def test_a_persons_stats(self):
+        """Each person has a page of stats: what the hub saw of their games with people (won, lost, by game, against
+        each person, the latest) and the totals their Kindles send. Someone off the leaderboard: themselves and managers only."""
+        will, maya, sam = self.ids["will"], self.ids["maya"], self.ids["sam"]
+
+        def game(kind, maker, other, winner=None, closed=False, resigned=None):
+            made = self.call(maker, "/api/v1/games", {"kind": kind, "players": [self.ids[other]], "turn": self.ids[maker], "setup": {"rules": 1, "seats": 2}})[1]["game"]
+            if closed:
+                self.hub.games.close(made["id"], self.ids[maker])
+            elif winner is not None:
+                over = {"winner": winner}
+                if resigned:
+                    over["resigned"] = resigned
+                self.call(maker, "/api/v1/games/%d/events" % made["id"], {"kind": "end", "body": {}, "over": over})
+            return made["id"]
+        game("mancala", "will", "maya", will)
+        game("mancala", "maya", "will", maya)
+        game("mancala", "will", "maya", 0)                       # (a draw)
+        last = game("battleship", "will", "sam", will)
+        game("battleship", "will", "sam")                        # (going on)
+        game("mancala", "will", "maya", closed=True)             # (closed on the hub: not a game played)
+        self.call("will", "/api/v1/games", {"kind": "mancala", "open": True, "turn": will, "setup": {"rules": 1, "seats": 2}})  # (a room nobody joined)
+        stats = self.hub.games.person_stats(will)
+        self.assertEqual({k: stats["online"][k] for k in ("played", "won", "lost", "drawn", "going")}, {"played": 4, "won": 2, "lost": 1, "drawn": 1, "going": 2})
+        self.assertEqual(stats["online"]["kinds"], {"mancala": {"played": 3, "won": 1, "lost": 1, "drawn": 1}, "battleship": {"played": 1, "won": 1, "lost": 0, "drawn": 0}})
+        self.assertEqual(stats["versus"], [{"id": maya, "played": 3, "won": 1, "lost": 1}, {"id": sam, "played": 1, "won": 1, "lost": 0}])
+        self.assertEqual((stats["recent"][0]["id"], stats["recent"][0]["how"], len(stats["recent"])), (last, "won", 4))
+        self.assertEqual(self.hub.games.person_stats(maya)["online"]["won"], 1)
+        # what the Kindles sent
+        self.call("will", "/api/v1/checkin", {"game_stats": {"cross": {"played": 12, "week": "x", "wk": 3, "best": 185}, "all": {"played": 40, "run": 5, "best_run": 9, "trophies": 7}}})
+        text = html.unescape(self.web.get("/games/player/%d" % will)[1])
+        for said in ('data-stat="games-finished"><b>40</b>', 'data-stat="played-with-people"><b>4</b>', 'data-stat="won"><b>2</b>', "50% of those",
+                     'data-stat="days-running"><b>5</b>', "best 9", 'data-stat="trophies"><b>7</b>', "2 going on now"):
+            self.assertIn(said, text)
+        self.assertIn("Mancala</td><td>3</td><td>1</td><td>1</td><td>1</td><td>33%</td>", text)
+        self.assertIn('/games/player/%d">Maya</a></td><td>3</td><td>1</td><td>1</td>' % maya, text)
+        self.assertIn("Crossword</td><td>12</td><td>0</td><td>0</td><td>3:05</td>", text)   # (a week that isn't this one: not counted as this week's)
+        self.assertIn('href="/games/%d"' % last, text)
+        self.assertRegex(text, "Won · with [Ss]am")
+        # the Games page lists everyone, each with their page
+        listed = html.unescape(self.web.get("/games")[1])
+        self.assertIn('id="players"', listed)
+        self.assertIn('data-player="%d"><b>will</b><span>4 played · 2 won · 2 going</span>' % will, listed)
+        self.assertIn('data-player="%d"' % maya, listed)
+        # off the leaderboard: her page is hers and the managers'; the others don't have it, or her name on the list
+        self.call("maya", "/api/v1/checkin", {"game_stats": {"all": {"played": 3, "hide": 1}}})
+        member = self.maya_web()
+        self.assertEqual(member.get("/games/player/%d" % maya)[0], 200)
+        self.assertIn("Off the leaderboard", self.web.get("/games/player/%d" % maya)[1])
+        self.assertIn("You won", html.unescape(member.get("/games/player/%d" % maya)[1]))
+        sams = Client(self.port)
+        self.web.post("/people/password", {"csrf": self.web.csrf(), "person": str(sam), "password": "sam's long password"})
+        sams.post("/login", {"username": "sam", "password": "sam's long password"})
+        if sams.get("/games")[0] == 200:
+            self.assertEqual(sams.get("/games/player/%d" % maya)[0], 404)
+            self.assertNotIn('data-player="%d"' % maya, sams.get("/games")[1])
+            self.assertEqual(sams.get("/games/player/%d" % will)[0], 200)
+        self.assertEqual(self.web.get("/games/player/99999")[0], 404)
+
     def test_keeps_and_probes(self):
         """What a player has the hub keep (Battleship's fleet, Hangman's word): unseen by the others until the game is over;
         a move may look one key up, and only the hub says what it found."""

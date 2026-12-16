@@ -420,6 +420,9 @@ class RequestHandler(BaseHTTPRequestHandler):
         match = re.fullmatch(r"/games/(\d+)", path)
         if match and get:
             return self.game_page(user, session, int(match.group(1)))
+        match = re.fullmatch(r"/games/player/(\d+)", path)
+        if match and get:
+            return self.player_page(user, session, int(match.group(1)))
         if not get:
             data = self.form()
             if data is None or not secrets.compare_digest(data.get("csrf", ""), session["csrf"]):
@@ -646,9 +649,20 @@ class RequestHandler(BaseHTTPRequestHandler):
         manager = bool(user["is_admin"])
         games = g.all_games() if manager else g.mine(user["id"])
         boards = [("This week", g.leaderboard("week")), ("All time", g.leaderboard("all"))]
-        return self.reply(status, pages.games_page(self.hub.config, user, session["csrf"], g.people(), games,
+        players = [dict(id=p["id"], name=p["name"], guest="guest_of" in p, **{k: g.person_stats(p["id"], 0)["online"][k] for k in ("played", "won", "going")})
+                   for p in g.people() if p["id"] == user["id"] or manager or not g.hides(p["id"])]
+        return self.reply(status, pages.games_page(self.hub.config, user, session["csrf"], g.people(), games, players=players,
                                                    recent=g.recent(None if manager else user["id"]), household=g.household() if manager else None,
                                                    notice=notice, error=error, boards=boards))
+
+    def player_page(self, user, session, person_id):
+        """One person's games and totals. Someone who's off the leaderboard is shown only to themselves and managers."""
+        g = self.hub.games
+        person = self.hub.db.user(person_id)
+        if not person or (g.hides(person_id) and person_id != user["id"] and not user["is_admin"]):
+            return self.reply(404, pages.message(self.hub.config, "Not found", "There's nobody to show here.", user, session["csrf"]))
+        names = {p["id"]: p["name"] for p in g.people()}
+        return self.reply(200, pages.player_page(self.hub.config, user, session["csrf"], g.person_stats(person_id), names, hidden=g.hides(person_id)))
 
     def may_change(self, user, game):
         return bool(game) and (user["is_admin"] or game["by"] == user["id"])
@@ -658,7 +672,14 @@ class RequestHandler(BaseHTTPRequestHandler):
         game = g.game(game_id)
         if not game or not (user["is_admin"] or g.may_see(game, user["id"])):
             return self.reply(404, pages.message(self.hub.config, "Not found", "There's no such game.", user, session["csrf"]))
-        events = g.events(game_id, max(0, game["seq"] - 200))
+        # (every event: the page draws the game's board from them; the list beside it shows the newest)
+        events, after = [], 0
+        while after < game["seq"]:
+            more = g.events(game_id, after)
+            if not more:
+                break
+            events += more
+            after = more[-1]["seq"]
         return self.reply(status, pages.game_page(self.hub.config, user, session["csrf"], game, events, {p["id"]: p["name"] for p in g.people()},
                                                   self.may_change(user, game), notice=notice, error=error))
 

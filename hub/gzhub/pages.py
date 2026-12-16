@@ -190,6 +190,34 @@ label.switch input { width: 22px; height: 22px; margin: 0; accent-color: var(--g
 .log .mark.warn { border-color: var(--terra); color: var(--terra); }
 @media (max-width: 560px) { .log td.note { display: none; } }
 .games { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 22px; }
+/* a person's stats (player_page), and the Players card on the Games page */
+.statrow { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 14px; margin: 0 0 24px; }
+.stat { background: var(--card, #fffaf0); border: 1px solid var(--edge); border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; box-shadow: 0 2px 0 rgba(0,0,0,.08); }
+.stat b { font-size: 34px; line-height: 1.1; color: var(--terra); font-family: var(--serif); } .stat span { font-weight: 600; } .stat small { color: var(--soft); }
+table.stats { width: 100%; border-collapse: collapse; } table.stats th { text-align: right; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--soft); padding: 4px 8px; }
+table.stats td { text-align: right; padding: 6px 8px; border-top: 1px dashed var(--edge); } table.stats th:first-child, table.stats td:first-child { text-align: left; }
+table.stats td:first-child svg { vertical-align: -3px; margin-right: 6px; color: var(--terra); }
+.playerlist { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; }
+a.player { display: flex; flex-direction: column; padding: 10px 12px; border: 1px solid var(--edge); border-radius: 10px; text-decoration: none; color: inherit; } a.player.me { border-color: var(--terra); }
+a.player b { font-family: var(--hand); font-size: 21px; } a.player span { font-size: 13px; color: var(--soft); }
+/* a game's board on its page (boards.py) */
+table.gboard { border-collapse: collapse; margin: 6px 0 10px; font-family: var(--sans, sans-serif); }
+table.gboard td, table.gboard th { text-align: center; padding: 0; }
+table.gboard.wt { --c: min(34px, calc((100vw - 96px) / 15)); table-layout: fixed; border: 2px solid #2e211b; }
+table.gboard.wt td { border: 1px solid #cdbfae; width: var(--c); height: var(--c); min-width: var(--c); line-height: 1; overflow: hidden; font-size: calc(var(--c) * 0.56); font-weight: 700; color: #b9a995; background: #fffdf8; }
+table.gboard.wt td.b { font-size: calc(var(--c) * 0.3); font-weight: 400; color: #5c4a3d; }
+table.gboard.wt td.tw { background: #e9a08d; } table.gboard.wt td.dw { background: #f3cdbf; } table.gboard.wt td.tl { background: #9dbfd6; } table.gboard.wt td.dl { background: #d3e3ee; }
+table.gboard.wt td.wtile { background: #f6e3b4; color: #2e211b; border-color: #a58b5b; } table.gboard.wt td.wtile.new { outline: 2px solid #2e211b; outline-offset: -2px; } table.gboard.wt td.wtile.blank { font-style: italic; font-weight: 400; }
+ol.plays { list-style: none; margin: 0 0 10px; padding: 0; max-height: 260px; overflow: auto; } ol.plays li { display: flex; justify-content: space-between; gap: 10px; padding: 3px 0; border-bottom: 1px dashed var(--edge); } ol.plays li span { color: var(--soft); font-size: 14px; }
+.seas { display: flex; flex-wrap: wrap; gap: 18px; } figure.sea { margin: 0; } figure.sea figcaption { font-size: 14px; margin-bottom: 4px; }
+table.gboard.bs { --c: min(30px, calc((100vw - 110px) / 11)); table-layout: fixed; } table.gboard.bs th { font-size: 11px; font-weight: 400; color: #7a6252; width: var(--c); height: calc(var(--c) * 0.7); }
+table.gboard.bs td { border: 1px solid #9db7c7; width: var(--c); height: var(--c); line-height: 1; background: #e6f1f7; font-size: calc(var(--c) * 0.5); color: #4a6a7d; }
+table.gboard.bs td.ship { background: #b9b2aa; } table.gboard.bs td.hit { background: #f1b3a6; color: #8b1e10; font-weight: 700; } table.gboard.bs td.sunk { background: #2e211b; color: #fff; font-weight: 700; }
+.hang .word { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 12px; } .hang .word .l { width: 30px; height: 38px; border-bottom: 3px solid currentColor; text-align: center; font-size: 26px; font-weight: 700; line-height: 34px; } .hang .word .l.late { color: #a39384; } .hang .word .gap { width: 16px; }
+table.gboard.bingo th { width: 28px; font-size: 16px; color: var(--terra); } table.gboard.bingo td { width: 30px; height: 26px; font-size: 12px; color: #b9a995; border: 1px solid var(--edge); } table.gboard.bingo td.called { background: #2e211b; color: #fff; font-weight: 700; }
+table.gboard.mancala td, table.gboard.mancala th { border: 2px solid #8a6a45; background: #ecd3ac; width: 44px; height: 44px; font-size: 18px; font-weight: 700; border-radius: 22px; } table.gboard.mancala th.store { background: #fffdf8; border-radius: 16px; font-size: 22px; }
+table.gboard.results td, table.gboard.results th { padding: 4px 10px; text-align: left; border-bottom: 1px dashed var(--edge); }
+dl.facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 0; } dl.facts dt { color: var(--soft); } dl.facts dd { margin: 0; }
 .gamesplit { display: flex; flex-wrap: wrap; gap: 26px; align-items: flex-start; } .gamesmain { flex: 3 1 520px; min-width: 0; }
 aside.feed { flex: 1 1 280px; margin: 0; } ul.feed { list-style: none; margin: 0; padding: 0; }
 .leaderboard .period h3 { margin: 18px 0 8px; } .leaderboard .boards { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 14px 22px; }
@@ -916,7 +944,80 @@ def leaderboard_html(boards, names, me):
     return "".join(parts)
 
 
-def games_page(config, user, csrf, people, games, recent=None, household=None, notice=None, error=None, boards=None):
+def percent(part, whole):
+    return "%d%%" % round(100 * part / whole) if whole else "–"
+
+
+def best_time(seconds):
+    if not isinstance(seconds, (int, float)) or isinstance(seconds, bool) or seconds <= 0:
+        return ""
+    seconds = int(seconds)
+    return "%d:%02d" % (seconds // 60, seconds % 60) if seconds < 3600 else "%d:%02d:%02d" % (seconds // 3600, seconds % 3600 // 60, seconds % 60)
+
+
+def player_page(config, user, csrf, stats, names, hidden=False):
+    """One person's games: what the hub saw of the games they played with people here (won and lost, by game,
+    against each person, the latest), and the totals their Kindles send (every game finished, alone too)."""
+    me = user["id"]
+    who = names.get(stats["id"], "Someone")
+    online, sent = stats["online"], stats["sent"]
+    everything = sent.get("all") if isinstance(sent.get("all"), dict) else {}
+
+    def number(fields, key):
+        value = fields.get(key) if isinstance(fields, dict) else None
+        return value if isinstance(value, (int, float)) and not isinstance(value, bool) else 0
+    tiles = [("Games finished", number(everything, "played"), "on their Kindles, alone or with people"),
+             ("Played with people", online["played"], "%d going on now" % online["going"] if online["going"] else "on this hub"),
+             ("Won", online["won"], percent(online["won"], online["played"]) + " of those"),
+             ("Days running", number(everything, "run"), "best %d" % number(everything, "best_run") if number(everything, "best_run") else "playing every day"),
+             ("Trophies", number(everything, "trophies"), "on the game board")]
+    cards = "".join('<div class="stat" data-stat="%s"><b>%s</b><span>%s</span><small>%s</small></div>'
+                    % (escape(label.lower().replace(" ", "-")), escape(str(int(value))), escape(label), escape(note)) for label, value, note in tiles)
+    by_kind = "".join('<tr><td>%s%s</td><td>%d</td><td>%d</td><td>%d</td><td>%d</td><td>%s</td></tr>'
+                      % (game_icon(kind, 18), escape(game_name(kind)), k["played"], k["won"], k["lost"], k["drawn"], percent(k["won"], k["played"]))
+                      for kind, k in sorted(online["kinds"].items(), key=lambda kv: (-kv[1]["played"], kv[0])))
+    versus = "".join('<tr><td><a href="%s/games/player/%d">%s</a></td><td>%d</td><td>%d</td><td>%d</td></tr>'
+                     % (escape(config.prefix), v["id"], escape(names.get(v["id"], "Someone")), v["played"], v["won"], v["lost"]) for v in stats["versus"])
+    kinds = sorted((kind for kind in sent if kind != "all" and isinstance(sent[kind], dict)), key=lambda kind: (-number(sent[kind], "played"), kind))
+    week, month = Games_week(), time.strftime("%Y-%m")
+    alone = "".join('<tr><td>%s%s</td><td>%d</td><td>%d</td><td>%d</td><td>%s</td></tr>'
+                    % (game_icon(kind, 18), escape(game_name(kind)), number(sent[kind], "played"),
+                       number(sent[kind], "wk") if sent[kind].get("week") == week else 0, number(sent[kind], "mo") if sent[kind].get("month") == month else 0,
+                       best_time(sent[kind].get("best"))) for kind in kinds)
+    lately = "".join('<li><a href="%s/games/%d">%s%s</a><span>%s%s</span><time title="%s">%s</time></li>'
+                     % (escape(config.prefix), g["id"], game_icon(g["kind"], 18), escape(game_name(g["kind"])),
+                        {"won": "Won", "lost": "Lost", "drawn": "No winner"}[g["how"]],
+                        escape(" · with " + ", ".join(names.get(p, "someone") for p in g["players"] if p != stats["id"])),
+                        escape(stamp(g["updated"])), escape(ago(g["updated"]))) for g in stats["recent"])
+
+    def table(head, rows, empty):
+        if not rows:
+            return '<p class="note">%s</p>' % escape(empty)
+        return '<table class="stats"><tr>%s</tr>%s</table>' % ("".join("<th>%s</th>" % escape(h) for h in head), rows)
+    body = ('<div class="userhead"><a href="%s/games" class="iconbtn" aria-label="Back to games">%s</a><h1>%s</h1>%s</div>'
+            '<div class="statrow">%s</div>'
+            '<div class="gamesplit"><div class="gamesmain">'
+            '<div class="card pad" id="with-people"><h2>With people on the hub</h2>%s</div>'
+            '<div class="card pad" id="versus"><h2>Against each person</h2>%s</div>'
+            '<div class="card pad" id="every-game"><h2>Every game finished</h2>%s'
+            '<p class="note">As %s Kindles count them: games on their own too. Best is the fastest finish.</p></div></div>'
+            '<aside class="card pad feed" id="lately"><h2>Lately</h2>%s</aside></div>'
+            % (escape(config.prefix), icon("back", 20, 2), escape(who),
+               '<span class="state">Off the leaderboard</span>' if hidden else "", cards,
+               table(("Game", "Played", "Won", "Lost", "No winner", "Won %"), by_kind, "No game with people finished yet."),
+               table(("Who", "Played", "%s won" % ("You" if stats["id"] == me else who), "They won"), versus, "Nobody yet."),
+               table(("Game", "Finished", "This week", "This month", "Best"), alone, "No Kindle of theirs has sent any yet."),
+               "your" if stats["id"] == me else escape(who) + "'s",
+               ('<ul class="feed">%s</ul>' % lately) if lately else '<p class="note">Nothing finished yet.</p>'))
+    return page(config, who, body, user, csrf, "games")
+
+
+def Games_week():
+    from .games import Games
+    return Games.week_of(time.time())
+
+
+def games_page(config, user, csrf, people, games, recent=None, household=None, notice=None, error=None, boards=None, players=None):
     """The Games tab: games by what they want (your turn, open rooms, going on, finished), what happened lately, everyone's
     totals, and (a manager) the household's game settings. A manager sees every game; anyone else theirs and open rooms."""
     names = {person["id"]: person["name"] for person in people}
@@ -934,6 +1035,14 @@ def games_page(config, user, csrf, people, games, recent=None, household=None, n
                    % (escape(config.prefix), e["game"], game_icon(e["game_kind"], 18) + escape(game_name(e["game_kind"])), escape(event_words(e, names, e["game_kind"])),
                       escape(stamp(e["at"])), escape(ago(e["at"]))) for e in (recent or []))
     board = leaderboard_html(boards or [], names, me)
+    # everyone's own page of stats (someone off the leaderboard: only for themselves and managers)
+    chips = "".join('<a class="player%s" href="%s/games/player/%d" data-player="%d"><b>%s</b><span>%s</span></a>'
+                    % (" me" if p["id"] == me else "", escape(config.prefix), p["id"], p["id"], escape(p["name"]),
+                       escape("%d played · %d won%s" % (p["played"], p["won"], (" · %d going" % p["going"]) if p["going"] else "")))
+                    for p in sorted(players or [], key=lambda p: (p["guest"], p["name"].lower())))
+    people_card = ('<div class="card pad" id="players" style="margin-top:24px"><h2 style="display:flex;align-items:center;gap:8px">%sPlayers</h2>'
+                   '<div class="playerlist">%s</div><p class="note">Games played with people on the hub. Open someone for their stats.</p></div>'
+                   % (icon("users", 20), chips)) if chips else ""
     settings = ""
     if household is not None:
         ticks = "".join('<label class="tick"><input type="checkbox" name="on_%s" value="1"%s>%s%s</label>'
@@ -950,11 +1059,11 @@ def games_page(config, user, csrf, people, games, recent=None, household=None, n
     body = ('%s<div class="userhead"><h1>Games</h1></div>'
             '<div class="gamesplit"><div class="gamesmain">%s</div>'
             '<aside class="card pad feed"><h2 style="display:flex;align-items:center;gap:8px">%sActivity</h2>%s</aside></div>'
-            '<div class="card pad leaderboard" style="margin-top:24px"><h2 style="display:flex;align-items:center;gap:8px">%sLeaderboard</h2>%s</div>%s'
+            '%s<div class="card pad leaderboard" style="margin-top:24px"><h2 style="display:flex;align-items:center;gap:8px">%sLeaderboard</h2>%s</div>%s'
             '<p class="note">Games are played on the Kindles; the hub passes the moves along, draws the luck and keeps the totals they send. '
             'Someone who turns off "Show me on the hub\'s leaderboard" on their Kindle isn\'t on it.</p>'
             % (flash, shelves, icon("activity", 20), ('<ul class="feed">%s</ul>' % feed) if feed else '<p class="note">Nothing yet.</p>',
-               icon("trophy", 20), board or '<p class="note">No device has sent any yet.</p>', settings))
+               people_card, icon("trophy", 20), board or '<p class="note">No device has sent any yet.</p>', settings))
     return page(config, "Games", body, user, csrf, "games")
 
 
@@ -1123,12 +1232,24 @@ def stickers_page(config, user, csrf):
                escape(config.prefix), escape(config.prefix), escape(config.prefix)))
     return page(config, "Stickers", body, user, csrf, "stickers")
 def game_page(config, user, csrf, game, events, names, may_change, notice=None, error=None):
-    """One game: who plays and how it stands, what happened in it, and (its maker or a manager) its room and settings."""
+    """One game: who plays and how it stands, its board (boards.py: what its events say it looks like), a few facts,
+    what happened in it (the newest 200), and (its maker or a manager) its room and settings."""
+    from . import boards
     me = user["id"]
     status, cls = game_status(game, me)
     setup = game.get("setup") or {}
     timeline = "".join('<li><span>%s</span><time title="%s">%s</time></li>' % (escape(event_words(e, names, game["kind"])), escape(stamp(e["at"])), escape(ago(e["at"])))
-                       for e in reversed(events))
+                       for e in reversed(events[-200:]))
+    board = boards.board_html(game, events, names)
+    board = ('<div class="card pad" id="board"><h2>%s</h2>%s</div>' % ("How it ended" if game["state"] == "over" else "How it stands", board)) if board else ""
+    rows = []
+    for label, value, when in boards.facts(game, events, names):
+        if when:
+            value = '<time title="%s">%s</time>' % (escape(stamp(when)), escape(ago(when)))
+        else:
+            value = escape(value or "")
+        rows.append("<dt>%s</dt><dd>%s</dd>" % (escape(label), value))
+    details = '<div class="card pad" id="details"><h2>Details</h2><dl class="facts">%s</dl></div>' % "".join(rows)
     controls = ""
     if may_change and game["state"] != "over":
         base = "%s/games/%d" % (config.prefix, game["id"])
@@ -1149,10 +1270,10 @@ def game_page(config, user, csrf, game, events, names, may_change, notice=None, 
                     % (lobby, escape(base), hidden(csrf), "".join(fields), escape(base), hidden(csrf)))
     flash = ('<p class="flash ok" role="status">%s</p>' % escape(notice) if notice else "") + ('<p class="flash err" role="alert">%s</p>' % escape(error) if error else "")
     body = ('%s<div class="userhead"><a href="%s/games" class="iconbtn" aria-label="Back to games">%s</a><h1 style="display:flex;align-items:center;gap:10px">%s%s</h1>'
-            '<span class="state %s">%s</span></div><div class="gamesplit"><div class="gamesmain">%s%s</div>'
+            '<span class="state %s">%s</span></div><div class="gamesplit"><div class="gamesmain">%s%s%s%s</div>'
             '<aside class="card pad feed"><h2>What happened</h2>%s</aside></div>'
             % (flash, escape(config.prefix), icon("back", 20, 2), game_icon(game["kind"], 30), escape(game_name(game["kind"])), cls, escape(status),
-               game_card(config, game, names, me).replace('<a class="card game"', '<div class="card game big"').replace("</a>", "</div>"), controls,
+               game_card(config, game, names, me).replace('<a class="card game"', '<div class="card game big"').replace("</a>", "</div>"), board, details, controls,
                ('<ul class="feed">%s</ul>' % timeline) if timeline else '<p class="note">Nothing yet.</p>'))
     return page(config, game_name(game["kind"]), body, user, csrf, "games")
 
