@@ -18299,9 +18299,9 @@ print("Calendar tab")
             return table.concat(out, ","), on
         end
         local at_home_modes, board_on = modes(true)
-        check(not HB.enabled() and at_home_modes == "bookshelf,board,unified,list_image_meta,list_image_filename,mosaic_image" and board_on == false
+        check(not HB.enabled() and at_home_modes == "bookshelf,board,list_image_meta,list_image_filename,mosaic_image" and board_on == false
             and HMd.BOARD.label == "Widget board" and HMd.DESK == nil,
-            "off until chosen; on the Home tab, View's choices: Bookshelf, Widget board, Unified, the lists, Tiles; no Desk (" .. at_home_modes .. ")")
+            "off until chosen; on the Home tab, View's choices: Bookshelf, Widget board, the lists, Tiles; no Unified (the Library tab's), no Desk (" .. at_home_modes .. ")")
         check(modes(false) == "bookshelf,unified,list_image_meta,list_image_filename,mosaic_image" and HMd.UNIFIED.label == "Unified",
             "on Downloads and the other tabs View has no Widget board: Bookshelf, Unified, List with details, Simple list, Tiles")
         local kept_mode, kept_set, set_to = HMd.displayMode, HMd.setDisplayMode, {}
@@ -18333,9 +18333,16 @@ print("Calendar tab")
             HMd.chooseDisplay("mosaic_image", false)
             check(LibU.unified() == false and LibU.enabled() == false and set_to[#set_to] == "mosaic_image", "Tiles chosen after it: Downloads and the Catalog are two tabs again, as tiles")
             HMd.chooseDisplay("unified", false)
+            HMd.chooseDisplay("list_image_filename", true)
+            check(LibU.unified() == true and select(3, HMd.displayChoices(true)) == false and select(3, HMd.displayChoices(false)) == true,
+                "a list chosen on Home: Home's view only, the Library tab stays Unified (ticked there, never on Home)")
             HB.set(true)
             HMd.chooseDisplay("bookshelf", false)
             check(LibU.unified() == false and LibU.enabled() == true, "(while Home is the widget board the Library tab is there either way)")
+            local _l, board_home, uni_home = HMd.displayChoices(true)
+            local _l2, board_lib, uni_lib = HMd.displayChoices(false)
+            check(board_home == true and uni_home == false and board_lib == false and uni_lib == true,
+                "Home the widget board: View on Home ticks Widget board; on the Library tab it ticks Unified, which is what's shown there")
             HB.set(false)
             LibU.tabShowing = kept_show
             G_reader_settings:saveSetting(LibU.UNIFIED, was_u)
