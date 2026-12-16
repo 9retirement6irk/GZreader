@@ -448,7 +448,10 @@ function Screen_.chooseTheme(plugin, kind, after)
         for _i, it in ipairs(items) do rows[#rows + 1] = { { text = it.text, enabled = it.enabled ~= false, callback = it.callback } } end
         rows[#rows + 1] = { { text = _("Cancel"), callback = function() UIManager:close(dialog) end } }
         if dialog then UIManager:close(dialog) end
-        dialog = ButtonDialog:new{ title = title, title_align = "center", buttons = rows }
+        -- a touch screen: the same sheet as the game's menu (gzreader_gamemenu.lua); a Kindle with keys: the list
+        local head, under = title:match("^(.-): (.+)$")
+        dialog = Screen_.pickSheet(head or title, under and (under:sub(1, 1):upper() .. under:sub(2)) or nil, items)
+            or ButtonDialog:new{ title = title, title_align = "center", buttons = rows }
         UIManager:show(dialog)
     end
     local function themes(season)
@@ -589,6 +592,19 @@ end
 ---   Theme… (`h.pick`, the word games), New game with friends… and Open game (`h.room(room)`, on a device joined to a hub),
 ---   Hand this Kindle to a friend… / Play as <you> again, New game vs computer (`h.alone`), Cancel.
 --- `h.how`/`h.theme`: how the game stands and what it's on (for the title).
+--- A question asked on the game menu's sheet (gzreader_gamemenu.lua's GameMenu.pick), on a touch screen: the sheet, not
+--- shown yet; nil on a Kindle with keys, or when the answers don't fit a sheet (the caller shows its plain list).
+function Screen_.pickSheet(title, standing, items, on_cancel)
+    local okt, touch = pcall(function() return require("gzreader_touch").on() end)
+    if not (okt and touch) then return nil end
+    local oks, sheet = pcall(function()
+        return require("gzreader_gamemenu").pick{ title = title, standing = standing, items = items, on_cancel = on_cancel }
+    end)
+    if oks then return sheet end
+    require("gzreader_log").warn("game board: a question as a sheet failed, the list instead:", tostring(sheet))
+    return nil
+end
+
 --- Choose how hard a game is: Easy, Normal or Hard, each with what it means for this game.
 --- A game that's going keeps its level; the next new one takes this. Back to the game's menu after.
 function Screen_.askLevel(plugin, kind, h)
@@ -605,6 +621,21 @@ function Screen_.askLevel(plugin, kind, h)
     end
     buttons[#buttons + 1] = { { text = _("Cancel"), callback = function() UIManager:close(dialog); Screen_.gameMenu(plugin, kind, h) end } }
     local title = T(_("%1: how hard?"), Screen_.gameName(kind))
+    -- a touch screen: the same sheet as the game's menu, the levels as its answers (gzreader_gamemenu.lua)
+    local items = {}
+    for _i, level in ipairs(Level.LEVELS) do
+        items[#items + 1] = { text = Level.name(level), note = Level.note(kind, level), checked = level == now, callback = function()
+            UIManager:close(dialog)
+            Level.set(plugin, kind, level)
+            Screen_.gameMenu(plugin, kind, h)
+        end }
+    end
+    dialog = Screen_.pickSheet(title, h.how == "started" and _("The game you have going stays as it is. Your next new game is this hard.") or _("Your next new game is this hard."),
+        items, function() Screen_.gameMenu(plugin, kind, h) end)
+    if dialog then
+        UIManager:show(dialog)
+        return dialog
+    end
     if h.how == "started" then title = title .. "\n" .. _("The game you have going stays as it is. Your next new game is this hard.") end
     dialog = require("ui/widget/buttondialog"):new{ title = title, title_align = "center", buttons = buttons }
     UIManager:show(dialog)

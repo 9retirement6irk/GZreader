@@ -27550,6 +27550,32 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
             check(GM.across(1) == 1 and GM.across(3) == 3 and GM.across(4) == 2 and GM.across(5) == 3, "tiles: three across at most; four are two and two")
             local wr = GM.wrap({ 200, 260, 120 }, 480, 10)
             check(#wr == 2 and #wr[1] == 2 and wr[2][1] == 3 and #GM.wrap({ 600 }, 480, 10) == 1, "the small keys wrap to the sheet's width")
+            -- the same sheet asks one question (a theme, how hard): its answers
+            local t1, n1 = GM.answer({ text = "Easy", note = "About 6 words" })
+            local t2, n2 = GM.answer({ text = "A flashcard deck (make one in a book, or tag a note #flashcards)", enabled = false })
+            local t3, n3 = GM.answer({ text = "From your books (3 of them)", enabled = true })
+            check(t1 == "Easy" and n1 == "About 6 words" and t2 == "A flashcard deck" and n2 == "make one in a book, or tag a note #flashcards"
+                and t3 == "From your books (3 of them)" and n3 == nil,
+                "an answer: its name and the line under it; one that can't be chosen says why under its name")
+            check(GM.opens("A category…") and not GM.opens("Today's paper") and not GM.opens(""), "an answer ending in … opens another list")
+            local c1, h1 = GM.columns(10, 800, 54, 40, false)
+            local c2, h2 = GM.columns(17, 800, 54, 40, false)
+            local c3, h3 = GM.columns(17, 450, 54, 40, false)
+            local c5, h5 = GM.columns(13, 560, 54, 40, false)
+            check(c1 == 1 and h1 == 54 and c2 == 2 and h2 == 54 and c3 == 2 and h3 == 40 and c5 == 2 and h5 == 54 and GM.columns(40, 500, 54, 40, false) == nil
+                and GM.columns(0, 500, 54, 40, false) == nil,
+                "answers: one column when they fit, two when they don't, shorter rows after that; none when even that doesn't fit (the plain list is shown)")
+            local c4, h4 = GM.columns(3, 800, 70, 40, true)
+            local c6, h6 = GM.columns(10, 650, 70, 60, true)
+            check(c4 == 1 and h4 == 70 and c6 == 1 and h6 == 60 and GM.columns(20, 800, 70, 60, true) == nil,
+                "answers with a line under them stay in one column, closer together when they must be")
+            check(gsrc:find("function GameMenu.pick(o)", 1, true) and gsrc:find('GC.disc(bb, cx, cy, r, ink)', 1, true)
+                and not gsrc:find("24 * u, 24 * u, tint, ink, 12 * u", 1, true),
+                "the stopwatch's body is drawn as discs, not as a rounded box as round as it is wide (which came out as an arc on a colour Kindle)")
+            local psrc = io.open(PLUGIN .. "/gzreader_gameboardscreen.lua"):read("*a")
+            local _c, uses = psrc:gsub("Screen_%.pickSheet%(", "")
+            check(uses >= 3 and psrc:find('or ButtonDialog:new{ title = title, title_align = "center", buttons = rows }', 1, true),
+                "the theme and the difficulty are asked on the sheet on a touch screen, with the list kept for a Kindle with keys")
             local bsrc = io.open(PLUGIN .. "/gzreader_gameboardscreen.lua"):read("*a")
             check(bsrc:find('local okt, touch = pcall(function() return require("gzreader_touch").on() end)', 1, true) and bsrc:find('require("gzreader_gamemenu").new{', 1, true)
                 and bsrc:find('require("ui/widget/buttondialog"):new{ title = title', 1, true),
