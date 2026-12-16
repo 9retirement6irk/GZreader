@@ -31750,6 +31750,88 @@ print("Voice notes (gzreader_voicenote.lua, gzreader_recorder.lua): recorded wit
         and not vlog:find("oat milk", 1, true) and not vlog:find("memos-test-token", 1, true),
         "the log says a recording was made and transcribed (how long, how many characters): never what was said, never the sign-in")
 
+    -- listening back (gzreader_voiceplay.lua)
+    do
+        local Play = require("gzreader_voiceplay")
+        local EngineV = require("gzreader_audioengine")
+        local wav_head = Recorder.wavHeader(64000)
+        local wi = Play.wavInfo(wav_head, 64044)
+        check(wi and wi.rate == 16000 and wi.channels == 1 and wi.offset == 44 and wi.bytes == 64000 and wi.seconds == 2,
+            "voice, listening back: a recording's own file is read: 16 kHz, one channel, two seconds, the sound from byte 44")
+        local stereo = "RIFF\0\0\0\0WAVELIST\4\0\0\0abcdfmt \16\0\0\0\1\0\2\0\68\172\0\0\16\177\2\0\4\0\16\0data\0\0\0\0"
+        local si = Play.wavInfo(stereo .. string.rep("\0", 20), #stereo + 176400)
+        local mp3ish, why1 = Play.wavInfo("ID3" .. string.rep("\0", 60), 5000)
+        local float, why2 = Play.wavInfo(wav_head:sub(1, 20) .. "\3\0" .. wav_head:sub(23), 64044)
+        check(si and si.rate == 44100 and si.channels == 2 and si.offset == #stereo and si.seconds == 1 and mp3ish == nil and why1 == "not_wav"
+            and float == nil and why2 == "not_plain" and Play.wavInfo("RIFF", 4) == nil,
+            "…another WAV's extra parts are stepped over, a length left at 0 is taken from the file; what isn't plain 16-bit sound isn't played")
+        local play_cmd = Play.command("/tmp/it's.wav", wi, "/tmp/p.pid")
+        check(play_cmd:find("tail -c +45 '/tmp/it'\\''s.wav' | sh -c ", 1, true) == 1 and play_cmd:find("sample-rate=16000 num-channels=1", 1, true) ~= nil
+            and play_cmd:find("mixersink", 1, true) ~= nil and play_cmd:find("echo $$ > ", 1, true) ~= nil and play_cmd:find("exec gst-launch-1.0 -q fdsrc fd=0", 1, true) ~= nil,
+            "…played as it is: the sound past the header into the Kindle's mixer, at the file's own rate; the player says which process it is")
+        -- (the command really run, with a stand-in for the player that counts what reaches it)
+        local bin = dir .. "/bin"
+        os.execute("mkdir -p '" .. bin .. "'")
+        local gf = io.open(bin .. "/gst-launch-1.0", "w")
+        gf:write("#!/bin/sh\nwc -c > '" .. dir .. "/heard.txt'\nsleep 30\n"); gf:close()
+        os.execute("chmod 755 '" .. bin .. "/gst-launch-1.0'")
+        local wavp = dir .. "/play.wav"
+        fh = io.open(wavp, "wb"); fh:write(wav_head .. string.rep(pcm16({ 0, 900, -900, 0 }), 8000)); fh:close()
+        local pid_was = Play.PID_FILE
+        Play.PID_FILE = dir .. "/play.pid"
+        local bt_was, active_was = EngineV.bluetooth, EngineV.active
+        local TTSv = require("gzreader_tts")
+        local bta_was = TTSv.bluetoothAudio
+        local bt, active, connected = true, false, true
+        EngineV.bluetooth = function() return bt end
+        EngineV.active = function() return active end
+        TTSv.bluetoothAudio = function() return connected end
+        local vol_was = EngineV.applyVolume
+        EngineV.applyVolume = function() end
+        local exec_was = Play.exec
+        Play.exec = function(c) return os.execute("PATH='" .. bin .. "':\"$PATH\"; " .. c) end
+        said, dialogs = {}, {}
+        timers = {}
+        local play_ended
+        check(Play.play(wavp, { title = "voice-note.wav", on_end = function() play_ended = true end }) == true and Play.current ~= nil and #dialogs == 1
+            and dialogs[1].title:find("voice-note.wav", 1, true) ~= nil and dialogs[1].title:find("0:00 of 0:02", 1, true) ~= nil
+            and dialogs[1].buttons[1][1].text == "Stop", "voice, listening back: Play starts it, with a window: its name, its clock, Stop")
+        socket.sleep(0.8)
+        local hf = io.open(dir .. "/heard.txt")
+        local reached = hf and tonumber(hf:read("*a"):match("%d+"))
+        if hf then hf:close() end
+        local ppid = Play.pid()
+        check(reached == 64000 and ppid and lfs.attributes("/proc/" .. ppid, "mode") == "directory", "…the player got the sound and nothing else (" .. tostring(reached) .. " bytes), and is the process the file names")
+        dialogs[1].buttons[1][1].callback()
+        socket.sleep(0.3)
+        local pst = ppid and io.open("/proc/" .. ppid .. "/stat")
+        local gone = not pst or (pst:read("*l") or ""):match("^%d+ %b() Z") ~= nil
+        if pst then pst:close() end
+        check(Play.current == nil and play_ended and gone and lfs.attributes(Play.PID_FILE, "mode") == nil, "…Stop ends the player; nothing is left running")
+        -- when it can't be
+        said = {}
+        connected = false
+        local r1 = Play.play(wavp)
+        connected, active = true, true
+        local r2 = Play.play(wavp)
+        active, bt = false, false
+        local r3 = Play.play(wavp)
+        bt = true
+        fh = io.open(dir .. "/song.m4a", "wb"); fh:write(string.rep("x", 200)); fh:close()
+        local r4 = Play.play(dir .. "/song.m4a")
+        local r5 = Play.play(dir .. "/nothing.wav")
+        check(not (r1 or r2 or r3 or r4 or r5) and Play.current == nil and said[1]:find("Connect Bluetooth headphones", 1, true) ~= nil and said[2]:find("Something is playing", 1, true) ~= nil
+            and said[3]:find("no way to play", 1, true) ~= nil and said[4]:find("only voice notes recorded on a Kindle", 1, true) ~= nil and said[5]:find("isn't on this Kindle", 1, true) ~= nil,
+            "voice, listening back: said why when it can't: nothing connected, music playing, a Kindle without Bluetooth sound, another kind of file, no file")
+        os.remove(dir .. "/song.m4a"); os.remove(wavp); os.remove(dir .. "/heard.txt"); os.remove(bin .. "/gst-launch-1.0"); os.remove(bin)
+        Play.PID_FILE, Play.exec = pid_was, exec_was
+        EngineV.bluetooth, EngineV.active, EngineV.applyVolume, TTSv.bluetoothAudio = bt_was, active_was, vol_was, bta_was
+        local nsrc = io.open(PLUGIN .. "/gzreader_notes.lua"):read("*a")
+        local ed_src = io.open(PLUGIN .. "/gzreader_noteeditor.lua"):read("*a")
+        check(nsrc:find('if tostring(att.type):match("^audio/") then\n            return require("gzreader_voiceplay").play(path, { title = att.filename })', 1, true) ~= nil
+            and ed_src:find('require("gzreader_voiceplay").play(file.path, { title = _("Voice note") })', 1, true) ~= nil,
+            "voice, listening back: a saved note's sound attachment plays when opened; the editor's ♪ chip has Play")
+    end
     BD.new, IM.new = bd_new, im_new
     Voice.makeBubble, UIm.close, UIm.show = make_was, close_was, show_was
     UIm.scheduleIn, UIm.unschedule = sched_was, unsched_was

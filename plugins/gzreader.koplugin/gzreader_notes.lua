@@ -3321,6 +3321,10 @@ end
 function Notes.openAttachment(plugin, att)
     if att.link then return info(T(_("This attachment is a link:\n%1"), att.link)) end
     return Notes.withAttachment(plugin, att, function(path)
+        -- (a voice note: listened to here, gzreader_voiceplay.lua)
+        if tostring(att.type):match("^audio/") then
+            return require("gzreader_voiceplay").play(path, { title = att.filename })
+        end
         if tostring(att.type):match("^image/") then
             local ImageViewer = require("ui/widget/imageviewer")
             local RenderImage = require("ui/renderimage")

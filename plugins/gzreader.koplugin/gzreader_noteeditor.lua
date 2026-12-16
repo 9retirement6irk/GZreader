@@ -1591,9 +1591,13 @@ function Editor:photoActions(ph)
     local rows = {}
     local function close() UIManager:close(dialog) end
     if ph.file and ph.file.voice then
-        -- (a voice note recorded here: only taken off; Memos plays it once the note is saved)
+        -- (a voice note recorded here: listened to, or taken off)
         local file = ph.file
         dialog = ButtonDialog:new{ title = T(_("Voice note, %1"), require("gzreader_voicenote").clock(file.seconds)), buttons = {
+            { { text = _("Play"), align = "left", callback = function()
+                close()
+                require("gzreader_voiceplay").play(file.path, { title = _("Voice note") })
+            end } },
             { { text = _("Take it off (not attached)"), align = "left", callback = function()
                 close()
                 for i, f in ipairs(self.photos or {}) do if f == file then table.remove(self.photos, i); break end end
