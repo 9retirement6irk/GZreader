@@ -15413,17 +15413,46 @@ print("Notes (Memos v0.31)")
             "the icon buttons are narrow; Note, Draw and Journal share the rest of the row (" .. cw[1] .. " px each on a 600 px screen)")
         do
             -- scrolling (touch, Layout → Scroll up and down): one long page moved by the finger
+            -- (whole rows, as the Library's list: no row cut off at the top or the bottom)
             local sl = Notes.scrollLayout(0, 1000, 3, 10)
-            check(sl.cell_h == 303 and sl.first == 0 and sl.shift == 0 and sl.rows == 4 and sl.max_y == 2030 and sl.y == 0,
-                "scrolling: three rows fit, so three and a part of the fourth show (a peek of what's next)")
+            check(sl.cell_h == 333 and sl.first == 0 and sl.shift == 0 and sl.rows == 3 and sl.max_y == 7 * 333 and sl.y == 0,
+                "scrolling: the rows that fit fill the room, none cut off (three of " .. sl.cell_h .. " px)")
             sl = Notes.scrollLayout(450, 1000, 3, 10)
-            check(sl.first == 1 and sl.shift == 147 and sl.rows == 4 and sl.y == 450,
-                "…scrolled 450 px: the second row cut off at the top, rows down to the bottom drawn")
+            check(sl.first == 1 and sl.shift == 0 and sl.rows == 3 and sl.y == 333, "…scrolled 450 px: on the nearest row's top, three whole rows")
             sl = Notes.scrollLayout(99999, 1000, 3, 10)
             local neg = Notes.scrollLayout(-50, 1000, 3, 10)
             local few = Notes.scrollLayout(300, 1000, 3, 2)
-            check(sl.y == 2030 and sl.first == 6 and sl.first + sl.rows == 10 and neg.y == 0 and few.y == 0 and few.max_y == 0 and few.rows == 2,
+            check(sl.y == 7 * 333 and sl.first == 7 and sl.first + sl.rows == 10 and neg.y == 0 and few.y == 0 and few.max_y == 0 and few.rows == 2,
                 "…never past the last row or above the first; a few notes don't scroll at all")
+            check(Notes.scrollEnd(0, 410, 300, 2100) == 300 and Notes.scrollEnd(300, 40, 300, 2100) == 300 and Notes.scrollEnd(300, 80, 300, 2100) == 600
+                and Notes.scrollEnd(300, -5000, 300, 2100) == 0 and Notes.scrollEnd(300, 5000, 300, 2100) == 2100 and Notes.scrollEnd(310, -100, 300, 2100) == 0,
+                "scrolling: a move ends on a row's top: a row at least for a quarter of one, never past the ends")
+            local stamps = Notes.rowStamps({ { memo = { pinned = true, created = "2024-01-01T00:00:00Z" } }, { memo = { created = "2026-12-14T10:00:00Z" } },
+                { memo = { created = "2026-12-01T10:00:00Z", updated = "2026-12-20T10:00:00Z" } }, { memo = { created = "2026-11-30T10:00:00Z" } },
+                { memo = { created = "2025-03-02T10:00:00Z" } } }, 2, "created", true)
+            check(#stamps == 3 and stamps[1] == false and stamps[2]:sub(1, 7) == "2026-12" and stamps[3]:sub(1, 7) == "2025-03",
+                "the scroll bar's dates: each row's first note's; a row of pinned notes has none")
+            check(Notes.rowStamps({ { memo = { created = "2026-12-01T10:00:00Z", updated = "2026-12-20T10:00:00Z" } } }, 1, "updated", true)[1]:sub(1, 10) == "2026-12-20"
+                and Notes.rowStamps({ { text = "Loading" } }, 1, "created", true)[1] == false, "…by the date edited when sorted by it; a line that isn't a note has none")
+            do
+                local DateBar = require("gzreader_datebar")
+                local at, len = DateBar.thumb(1, 3, 12, 600, 36)
+                local at2 = DateBar.thumb(10, 3, 12, 600, 36)
+                local at3, len3 = DateBar.thumb(1, 3, 2, 600, 36)
+                check(at == 0 and len == 150 and at2 == 450 and at3 == 0 and len3 == 600 and select(2, DateBar.thumb(1, 3, 600, 600, 36)) == 36,
+                    "the scroll bar's thumb: as long as the part on screen, at the end with the last rows, never tiny")
+                check(DateBar.rowAt(0, 3, 12, 600, 36) == 1 and DateBar.rowAt(600, 3, 12, 600, 36) == 10 and DateBar.rowAt(300, 3, 12, 600, 36) == 6
+                    and DateBar.rowAt(300, 3, 2, 600, 36) == 1, "a touch on the bar: the row that goes first, the thumb's middle under the finger")
+                local marks = DateBar.marks({ false, "2026-12-14T", "2026-12-02T", "2026-11-30T", "2026-11-02T", "2025-12-31T", "2025-03-01T", "bad" }, 2026)
+                local function show(ms) local o = {} for _i, mk in ipairs(ms) do o[#o + 1] = mk.row .. ":" .. (mk.new_year and mk.year or mk.month) end return table.concat(o, " ") end
+                check(show(marks) == "2:12 4:11 6:2025 7:3", "the bar's dates: a mark where a month begins, the year where it changes (" .. show(marks) .. ")")
+                check(DateBar.marks({ "2025-05-01T" }, 2026)[1].new_year == true and DateBar.label({ year = 2025, month = 5, new_year = true }) == "2025"
+                    and DateBar.label({ year = 2026, month = 12 }) == os.date("%b", os.time({ year = 2026, month = 12, day = 1, hour = 12 })),
+                    "…the first is a year when it isn't this one; a month by its short name")
+                local chosen = DateBar.place(marks, { 0, 10, 100, 110 }, 20, 400)
+                check(chosen[1] and not chosen[2] and chosen[3] and not chosen[4], "…written where there's room, the years first")
+                check(not DateBar.place(marks, { 0, 10, 395, 110 }, 20, 400)[3], "…and not past the bar's end")
+            end
             local TouchS = require("gzreader_touch")
             local kept_on = TouchS.on
             local pr = Notes.prefs(plugin)
@@ -15443,7 +15472,7 @@ print("Notes (Memos v0.31)")
             check(off == false and on == true and full == false and keys == false,
                 "scrolling: only when chosen in Layout, on a touch Kindle, with compact notes (full notes keep their pages)")
             local drawn = 0
-            local b = setmetatable({ _gz_y = 0, _gz_scroll = { rows = 3, cols = 2, cell_h = 300, view_h = 1000, max_y = 2030 },
+            local b = setmetatable({ _gz_y = 0, _gz_scroll = { rows = 3, cols = 2, cell_h = 300, view_h = 900, max_y = 2100 },
                 updateItems = function() drawn = drawn + 1 end },
                 { __index = function(_t, k) return rawget(Notes.Board, k) end })
             b:onSwipe(nil, { direction = "north", distance = 410 })
@@ -15453,90 +15482,36 @@ print("Notes (Memos v0.31)")
             local y2 = b._gz_y
             b:onSwipe(nil, { direction = "south", distance = 190 })
             local y3 = b._gz_y
-            -- a drag follows the finger: a step at once, the next only after a moment and a few pixels, the rest at the lift
+            b:onSwipe(nil, { direction = "south", distance = 20 })
+            local y4 = b._gz_y
+            check(y1 == 300 and y2 == 2100 and y3 == 1800 and y4 == 1500 and drawn == 4,
+                "scrolling: a swipe moves the notes by as many rows as the finger went (one at least), drawn once each (" .. y1 .. ", " .. y2 .. ", " .. y3 .. ", " .. y4 .. ")")
+            -- a drag: nothing drawn while the finger moves; the notes move once, where it lifts, by whole rows
             local LiveScroll = require("gzreader_livescroll")
             local real_now, clock = LiveScroll.now, 100
             LiveScroll.now = function() return clock end
+            drawn = 0
             b:onPan(nil, { direction = "south", distance = 300, relative = { x = 0, y = 300 } })
-            local live1 = b._gz_y
-            clock = 100.05
-            b:onPan(nil, { direction = "south", distance = 500, relative = { x = 0, y = 500 } })
-            local live2 = b._gz_y -- (too soon after the last step)
-            clock = 100.4
-            b:onPan(nil, { direction = "south", distance = 505, relative = { x = 0, y = 505 } })
-            local live3 = b._gz_y
-            clock = 100.8
-            b:onPan(nil, { direction = "south", distance = 790, relative = { x = 0, y = 790 } })
             b:onPan(nil, { direction = "south", distance = 800, relative = { x = 0, y = 800 } })
-            local before_release = b._gz_y
-            local UIMs = require("ui/uimanager")
-            local real_dirty_s, settled = UIMs.setDirty, {}
-            UIMs.setDirty = function(_s, _w, refresh)
-                if type(refresh) == "function" then refresh = (refresh()) end
-                settled[#settled + 1] = tostring(refresh)
-            end
+            local during = b._gz_y
             b:onGzPanRelease()
-            UIMs.setDirty = real_dirty_s
-            check(settled[#settled] == "flashpartial" and settled[#settled] == LiveScroll.COARSE_SETTLE,
-                "scrolling: once the finger lifts after steps, the notes shown again with a flash, as a daily paper story (no ghosts left) ("
-                    .. table.concat(settled, ",") .. ")")
+            check(during == 1500 and drawn == 1 and b._gz_y == 600 and b._gz_pan == nil,
+                "scrolling: a drag moves the notes once, where the finger lifts, by whole rows (" .. during .. " then " .. b._gz_y .. ")")
+            -- a drag that ends as a swipe is the swipe's alone
+            b:onPan(nil, { direction = "north", distance = 100, relative = { x = 0, y = -100 } })
+            b:onSwipe(nil, { direction = "north", distance = 160 })
+            check(b._gz_y == 900 and b._gz_pan == nil and b:onGzPanRelease() == false and b._gz_y == 900, "…a flick after a short drag isn't counted twice")
+            b:onSwipe(nil, { direction = "west", distance = 160 })
+            check(b._gz_y == 1800, "…a swipe sideways: a screenful")
+            b:scrollTo(380)
             local nsrcr = io.open(PLUGIN .. "/gzreader_notes.lua"):read("*a")
             check(nsrcr:find('self._gz_region = self:notesRegion() -- (refreshed: the notes\' window only)', 1, true) ~= nil
                 and nsrcr:find('return "ui", only or (old_dimen and old_dimen:combine(m.dimen) or m.dimen)', 1, true) ~= nil
-                and nsrcr:find('settle(self.show_parent or self, self:notesRegion() or self.dimen, LiveScroll.COARSE_SETTLE)', 1, true) ~= nil,
-                "scrolling: the steps and the clean refresh at the end cover only the notes' window, not the buttons above or the tab bar (emulator/live_scroll.lua checks it on the screen)")
-            local rule = Notes.dragRule(1000)
-            check(live1 == 880 and live2 == 880 and live3 == 880 and before_release == 390 and b._gz_y == 380
-                and rule.MIN_STEP == 300 and rule.INTERVAL == LiveScroll.COARSE_INTERVAL,
-                "scrolling: a drag moves the notes as a daily paper story does: a step only every third of the screen, 0.6 s apart (" .. live1 .. ", " .. live2 .. ", " .. live3 .. ", "
-                    .. before_release .. "), settling where it lifts (" .. b._gz_y .. ")")
-            -- a drag that ends as a swipe counts once, from where the notes were when it began
-            clock = 200
-            b:onPan(nil, { direction = "north", distance = 100, relative = { x = 0, y = -100 } })
-            local followed = b._gz_y
-            b:onSwipe(nil, { direction = "north", distance = 160 })
-            check(followed == 380 and b._gz_y == 1230 and b._gz_pan == nil, "…a flick after a short drag: a screenful from where the drag began: " .. followed .. " then " .. b._gz_y .. " (not counted twice)")
-            b:onSwipe(nil, { direction = "south", distance = 160 })
-            do -- a drag's steps slide a strip of notes drawn once (not every note built and drawn again each step)
-                local st1 = {}
-                check(Notes.stripStep(st1, 5, 1, Notes.STRIP) == 0 and Notes.stripStep(st1, 8, 1, Notes.STRIP) == 8
-                    and Notes.stripStep(st1, 30, 1.05, Notes.STRIP) == 0 and Notes.stripStep(st1, 30, 1.1, Notes.STRIP) == 22,
-                    "strip steps: from 6 px, 0.09 s apart (quicker than drawing the notes again: 12 px, 0.18 s)")
-                local Scr = require("device").screen
-                local had_bb = Scr.bb
-                local blits, freed, made = {}, 0, 0
-                Scr.bb = { blitFrom = function(_bb, _src, x, y, sx, sy, w, h) blits[#blits + 1] = table.concat({ x, y, sx, sy, w, h }, ",") end }
-                local UIMt = require("ui/uimanager")
-                local real_dirty_t, refreshes = UIMt.setDirty, {}
-                UIMt.setDirty = function(_s, w, mode, region, dither)
-                    local r = type(region) == "table" and region or {}
-                    refreshes[#refreshes + 1] = tostring(w) .. ":" .. tostring(mode) .. "@" .. tostring(r.x) .. "," .. tostring(r.y) .. " "
-                        .. tostring(r.w) .. "x" .. tostring(r.h) .. (dither and " dithered" or "")
-                end
-                local sb = setmetatable({ _gz_y = 0, _gz_scroll = { cols = 2, cell_h = 300, view_h = 400, max_y = 2000, at = { x = 0, y = 100, w = 600, h = 400 } },
-                    updateItems = function() error("not drawn again during the drag") end,
-                    makeStrip = function(_self, y)
-                        made = made + 1
-                        return { bb = { free = function() freed = freed + 1 end }, top = math.max(0, y - 200), h = 800, w = 600 }
-                    end },
-                    { __index = function(_t, k) return rawget(Notes.Board, k) end })
-                local pan = { y0 = 0, live = {} }
-                local ok1 = sb:showFromStrip(pan, 120)
-                local ok2 = sb:showFromStrip(pan, 300)
-                local ok3 = sb:showFromStrip(pan, 900) -- (past the strip's end: a new one)
-                local ok4 = sb:showFromStrip(pan, 5000) -- (past the list's end: kept at it)
-                sb:dropStrip(pan)
-                Scr.bb, UIMt.setDirty = had_bb, real_dirty_t
-                check(ok1 and ok2 and ok3 and ok4 and made == 3 and freed == 3 and pan.strip == nil and pan.rough
-                    and table.concat(blits, "|") == "0,100,0,120,600,400|0,100,0,300,600,400|0,100,0,200,600,400|0,100,0,200,600,400"
-                    and pan.shown_y == 2000,
-                    "strip steps: each one only slides the strip into the notes' window; a new strip past its ends; let go at the end (" .. table.concat(blits, "|") .. ")")
-                check(#refreshes == 4 and refreshes[1]:match("^nil:fast@.* dithered$") ~= nil,
-                    "strip steps: shown with the fast black-and-white refresh, dithered, nothing painted again (the window: emulator/live_scroll.lua)")
-                local fb = setmetatable({ _gz_scroll = { at = { x = 0, y = 0, w = 10, h = 10 }, max_y = 10 }, makeStrip = function() return nil end },
-                    { __index = function(_t, k) return rawget(Notes.Board, k) end })
-                check(fb:showFromStrip({}, 5) == false, "strip steps: no strip, the ordinary way")
-            end
+                and nsrcr:find('w = d.w + (sc.bar_w or 0)', 1, true) ~= nil and not nsrcr:find('showFromStrip', 1, true),
+                "scrolling: a move refreshes only the notes' window and its scroll bar, not the buttons above or the tab bar; no rough steps on the way")
+            check(nsrcr:find('table.insert(m.item_group, HorizontalGroup:new{ align = "top", port, bar })', 1, true) ~= nil
+                and nsrcr:find('callback = function(row) m:scrollTo((row - 1) * cell_h) end', 1, true) ~= nil,
+                "scrolling: the scroll bar with its dates is beside the notes, and a touch on it puts them there")
             local s1, s2 = { }, { }
             check(LiveScroll.step(s1, 5, 1) == 0 and LiveScroll.step(s1, 40, 1) == 40 and LiveScroll.step(s1, 80, 1.05) == 0
                 and LiveScroll.step(s1, 80, 1.3) == 40 and LiveScroll.step(s2, -30, 9) == -30,
@@ -15623,16 +15598,10 @@ print("Notes (Memos v0.31)")
             check(nsrc_note:find('require("gzreader_livescroll").on(self.scroller, { free = true, coarse = true })', 1, true) ~= nil,
                 "…and an opened note too (the owner, 2026-11-29: fewer screen updates)")
             LiveScroll.now = real_now
-            local y4 = b._gz_y
-            b:onSwipe(nil, { direction = "west", distance = 300 })
-            local y5 = b._gz_y
-            b:onSwipe(nil, { direction = "east", distance = 300 })
             b:scrollBy(-5000)
+            drawn = 0
             b:scrollBy(-10)
-            local drawn_scrolls = drawn
-            check(y1 == 850 and y2 == 2030 and y3 == 1180 and y4 == 380 and y5 == 1080 and b._gz_y == 0 and drawn_scrolls == 12,
-                "scrolling: a flick up or down moves a screenful (as a daily paper story), whatever its length, never past the end; a swipe sideways a screenful less a row; redrawn only when it moved ("
-                .. table.concat({ y1, y2, y3, y4, y5, drawn }, ",") .. ")")
+            check(b._gz_y == 0 and drawn == 0, "scrolling: never above the first row; drawn again only when it moved")
             -- a swipe that starts above the notes (the top of the screen) isn't the notes': the quick panel opens
             b._gz_y = 600
             b._gz_scroll.port = { dimen = { x = 0, y = 240, w = 600, h = 1000 } }

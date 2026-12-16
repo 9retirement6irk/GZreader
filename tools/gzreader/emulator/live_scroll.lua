@@ -58,25 +58,24 @@ end, after = 2 })
 add({ shot = "1-list-following", after = 0.2 })
 add({ fn = function(E)
     local b = N().board
-    -- (shown from the drag's strip: the board's own place changes at the lift)
-    local shown = b._gz_pan and b._gz_pan.shown_y or b._gz_y
-    E.mid = shown
-    check(shown >= 60 and shown <= 130 and b._gz_pan and b._gz_pan.strip ~= nil,
-        "the finger 120 px up and still down: the notes have followed, slid from the strip drawn once (" .. shown .. " px)")
+    E.mid = b._gz_y
+    check(b._gz_y == 0 and b._gz_pan ~= nil, "the finger 120 px up and still down: nothing is drawn on the way (the notes move once, where it lifts)")
     E.fingerMove(W * 0.5, H * 0.75 - 200, 0.3)
     E.fingerMove(W * 0.5, H * 0.75 - 260, 0.9)
     E.fingerUp(2.5)
 end, after = 4 })
 add({ fn = function(E)
     local b = N().board
-    local want = math.min(260, b._gz_scroll.max_y)
-    check(b._gz_y == want and b._gz_pan == nil, "lifted (slowly) 260 px up: the notes settled there, or at their end (" .. b._gz_y .. " of " .. want .. " px)")
+    local sc = b._gz_scroll
+    local want = math.min(sc.max_y, math.max(1, math.floor(260 / sc.cell_h + 0.5)) * sc.cell_h)
+    check(b._gz_y == want and b._gz_y % sc.cell_h == 0 and sc.shift == 0 and b._gz_pan == nil,
+        "lifted 260 px up: the notes moved by whole rows, none cut off (" .. b._gz_y .. " of " .. want .. " px, rows of " .. sc.cell_h .. ")")
+    check(sc.bar ~= nil and sc.bar.dimen and sc.bar.dimen.x >= b:notesRegion().x + sc.at.w - 2, "the scroll bar is beside the notes")
     local got = E.stop()
     local a = E.board_area or { x = 0, y = 0, w = 0, h = 0 }
     local out, all = outside(got, a)
-    local settled = got[#got] and got[#got].mode == "partial"
-    check(E.board_area and #got > 1 and #out == 0 and settled,
-        "the list's steps and the clean refresh at the end: only the notes' window (" .. a.x .. "," .. a.y .. " " .. a.w .. "x" .. a.h
+    check(E.board_area and #got >= 1 and #out == 0,
+        "the move's refresh: only the notes' window and its bar (" .. a.x .. "," .. a.y .. " " .. a.w .. "x" .. a.h
             .. "), not the buttons above or the tab bar under it (" .. table.concat(all, " ") .. ")")
     -- an opened note longer than the screen
     local memo = { name = "memos/live", content = ("A long note.\n\n" .. string.rep("Line after line of it, to scroll through.\n\n", 60)),

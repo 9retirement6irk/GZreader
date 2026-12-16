@@ -151,22 +151,46 @@ function Notes.setScrolling(plugin, on)
     end
 end
 
-Notes.SCROLL_PEEK = 0.3 -- scrolling: this much of the next row of notes shows at the bottom
-
 --- Scrolling: where the notes are for a scroll of `y` pixels. `view_h`: the
 --- room for notes (the page number and arrows aren't shown, so down to the
---- bottom); `fit`: the rows that fit whole. Returns { y (kept between 0 and
---- the end), cell_h (a row's height: `fit` rows and a part of the next one
---- show), first (the first row shown, from 0), shift (how much of it is
---- above the top), rows (rows drawn, the cut-off ones too), max_y }.
+--- bottom); `fit`: the rows that fit whole. The notes move by whole rows, as
+--- the Library's list does (the owner, 2026-12-14: before, a part of the next
+--- row showed at the bottom and a drag left rows cut off anywhere), so `y` is
+--- kept at a row's top. Returns { y (kept between 0 and the end), cell_h (a
+--- row's height: `fit` rows fill the room), first (the first row shown, from
+--- 0), shift (always 0: no row is cut off), rows (rows drawn), max_y }.
 function Notes.scrollLayout(y, view_h, fit, total_rows)
-    local cell_h = math.max(1, math.floor(view_h / (fit + Notes.SCROLL_PEEK)))
-    local max_y = math.max(0, total_rows * cell_h - view_h)
-    y = math.max(0, math.min(max_y, math.floor((tonumber(y) or 0) + 0.5)))
-    local first = math.floor(y / cell_h)
-    local shift = y - first * cell_h
-    local rows = math.min(total_rows - first, math.ceil((view_h + shift) / cell_h))
-    return { y = y, cell_h = cell_h, first = first, shift = shift, rows = math.max(0, rows), max_y = max_y }
+    fit = math.max(1, fit or 1)
+    local cell_h = math.max(1, math.floor(view_h / fit))
+    local max_y = math.max(0, total_rows - fit) * cell_h
+    local first = math.floor((math.max(0, tonumber(y) or 0)) / cell_h + 0.5)
+    first = math.max(0, math.min(max_y / cell_h, first))
+    local rows = math.min(total_rows - first, fit)
+    return { y = first * cell_h, cell_h = cell_h, first = first, shift = 0, rows = math.max(0, rows), max_y = max_y }
+end
+
+--- Scrolling: where a move of `dy` pixels from `y` ends (pure): on a row's top, a row at least
+--- for a move of a quarter of a row or more, between 0 and `max_y`.
+function Notes.scrollEnd(y, dy, cell_h, max_y)
+    cell_h = math.max(1, cell_h or 1)
+    local from = math.floor((y or 0) / cell_h + 0.5)
+    local rows = math.floor(math.abs(dy) / cell_h + 0.5)
+    if rows == 0 and math.abs(dy) >= cell_h / 4 then rows = 1 end
+    local to = from + (dy < 0 and -rows or rows)
+    return math.max(0, math.min(math.floor((max_y or 0) / cell_h), to)) * cell_h
+end
+
+--- Scrolling: the dates of the board's rows for its scroll bar (pure): each row's first note's
+--- date as the notes are sorted ("created" or "updated"), false for a row of pinned notes when
+--- they're kept first (those aren't in date order).
+function Notes.rowStamps(items, cols, by, pinned_first)
+    local out = {}
+    for i = 1, #items, cols do
+        local m = items[i] and items[i].memo
+        local st = m and (m[by] or m.created)
+        out[#out + 1] = (m and not (pinned_first and m.pinned == true) and type(st) == "string") and st or false
+    end
+    return out
 end
 
 --- L on the board (or Layout, More → Layout): side by side, and compact or full.
@@ -1816,6 +1840,7 @@ local function drawCompact(m, select_number, cols, max_items)
     local cell_w = math.floor(m.item_dimen.w / cols)
     local cell_h = math.floor(m.available_height / rows)
     local count, port = per, nil
+    local full_w = m.item_dimen.w -- (a line that isn't a note: "Loading…")
     if Notes.scrolling(m.plugin) then
         -- scrolling: one long page, moved by `m._gz_y` pixels. No page number or
         -- arrows: their room is the notes' too.
@@ -1829,11 +1854,21 @@ local function drawCompact(m, select_number, cols, max_items)
         offset, count, cell_h = sl.first * cols, sl.rows * cols, sl.cell_h
         -- (one page: ZenOS's page indicator, painted from these, stays away too)
         m.page, m.page_num = 1, 1
-        m._gz_scroll = { rows = rows, cols = cols, cell_h = cell_h, view_h = view_h, max_y = sl.max_y, shift = sl.shift, at = was_at }
-        port = Notes.Viewport:new{ dimen = Geom:new{ w = m.item_dimen.w, h = view_h }, shift = sl.shift, scroll = m._gz_scroll,
+        -- its scroll bar down the right edge, with the dates the notes run through (gzreader_datebar.lua)
+        local DateBar = require("gzreader_datebar")
+        local bar_w = S(DateBar.WIDTH)
+        full_w = m.item_dimen.w - bar_w
+        cell_w = math.floor(full_w / cols)
+        m._gz_scroll = { rows = rows, cols = cols, cell_h = cell_h, view_h = view_h, max_y = sl.max_y, shift = sl.shift, at = was_at, bar_w = bar_w }
+        port = Notes.Viewport:new{ dimen = Geom:new{ w = full_w, h = view_h }, shift = sl.shift, scroll = m._gz_scroll,
             VerticalGroup:new{ align = "left" } }
-        table.insert(m.item_group, port)
+        local so = Notes.sort(m.plugin)
+        local bar = DateBar:new{ w = bar_w, h = view_h, top = sl.first + 1, shown = rows, n = math.max(1, total), show_parent = m.show_parent,
+            marks = DateBar.marks(Notes.rowStamps(m.item_table, cols, so.by, so.pinned), tonumber(os.date("%Y"))),
+            callback = function(row) m:scrollTo((row - 1) * cell_h) end }
+        table.insert(m.item_group, HorizontalGroup:new{ align = "top", port, bar })
         m._gz_scroll.port = port
+        m._gz_scroll.bar = bar
     end
     local row, layout_row
     for i = 1, count do
@@ -1850,7 +1885,7 @@ local function drawCompact(m, select_number, cols, max_items)
         local key = e.memo and Touch.letter(KEYS[i]) or nil
         if e.memo and KEYS[i] then m._gz_keyed[i] = e end
         local item = StickyItem:new{ entry = e, menu = m, look = Sticky.look(port and (offset + i) or i), show_parent = m.show_parent,
-            shortcut = key, dimen = Geom:new{ w = e.memo and cell_w or m.item_dimen.w, h = cell_h } }
+            shortcut = key, dimen = Geom:new{ w = e.memo and cell_w or full_w, h = cell_h } }
         table.insert(row, item)
         table.insert(layout_row, item)
     end
@@ -2123,7 +2158,7 @@ end
 function Notes.Board:scrollBy(dy)
     local sc = self._gz_scroll
     if not sc then return false end
-    local to = math.max(0, math.min(sc.max_y, (self._gz_y or 0) + math.floor(dy + 0.5)))
+    local to = Notes.scrollEnd(self._gz_y or 0, dy, sc.cell_h, sc.max_y)
     if to == (self._gz_y or 0) then return false end
     self._gz_y = to
     self._gz_region = self:notesRegion() -- (refreshed: the notes' window only)
@@ -2144,7 +2179,7 @@ function Notes.Board:notesRegion()
     local sc = self._gz_scroll
     local d = sc and sc.at
     if not (d and tonumber(d.x) and tonumber(d.y) and tonumber(d.w) and tonumber(d.h)) then return nil end
-    return Geom:new{ x = d.x, y = d.y, w = d.w, h = d.h }
+    return Geom:new{ x = d.x, y = d.y, w = d.w + (sc.bar_w or 0), h = d.h } -- (and its scroll bar beside it)
 end
 
 --- Scrolling: did this gesture start on the notes? One that starts above
@@ -2157,162 +2192,42 @@ function Notes.Board:onNotes(ges)
     return not (top and y) or y >= top
 end
 
---- Scrolling: as a daily paper story (gzreader_livescroll.lua's coarse
---- scrolling, the owner, 2026-11-29: fewer screen updates): a flick up or
---- down moves a screenful, as a page turn; a swipe sideways, most of a
---- screenful (a row stays in view); and the notes are shown once more with a
---- flash where they stop, which clears what the steps left.
+--- Scrolling: as the Library's list (the owner, 2026-12-14): a swipe up or
+--- down moves the notes by as many rows as the finger went, whole rows, shown
+--- once, cleanly; a swipe sideways, a screenful.
 function Notes.Board:onSwipe(arg, ges)
     local sc = self._gz_scroll
     if sc and ges and not self:onNotes(ges) then return false end -- (the quick panel's, the tab bar's)
     if sc and ges then
         local d = ges.direction
-        -- (a drag that ended as a swipe: from where the notes were when it began, not from where they followed to)
-        local pan = self._gz_pan
-        self._gz_pan = nil
-        self:dropStrip(pan)
-        if pan and (pan.y0 ~= (self._gz_y or 0) or pan.rough) then self._gz_y = pan.y0; self._gz_moved = true end
-        if self._gz_moved and not (d == "north" or d == "south" or d == "west" or d == "east") then
-            self._gz_moved = nil
-            self:redrawNotes()
-            return true
-        end
-        local rough = pan and pan.rough
-        local LiveScroll = require("gzreader_livescroll")
-        local function settle() if rough then LiveScroll.settle(self.show_parent or self, self:notesRegion() or self.dimen, LiveScroll.COARSE_SETTLE) end end
+        self._gz_pan = nil -- (a drag that ended as a swipe is the swipe's)
         if d == "north" or d == "south" then
-            local page = math.floor(sc.view_h * LiveScroll.FLICK_PAGE)
-            local moved
-            LiveScroll.quiet(function() moved = self:scrollBy((d == "north" and 1 or -1) * page) end)
-            if moved then rough = true elseif self._gz_moved then self:redrawNotes() end
-            self._gz_moved = nil
-            settle()
+            local rows = math.max(1, math.floor((tonumber(ges.distance) or 0) / sc.cell_h + 0.5))
+            self:scrollBy((d == "north" and 1 or -1) * rows * sc.cell_h)
             return true
         elseif d == "west" or d == "east" then
-            if not self:scrollBy((d == "west" and 1 or -1) * (sc.view_h - sc.cell_h)) and self._gz_moved then self:redrawNotes() end
-            self._gz_moved = nil
-            settle()
+            self:scrollBy((d == "west" and 1 or -1) * sc.rows * sc.cell_h)
             return true
         end
+        return true
     end
     return Menu.onSwipe(self, arg, ges)
 end
 
---- Scrolling: to `y` pixels down the notes. True when it moved.
+--- Scrolling: to `y` pixels down the notes (a row's top). True when it moved.
 function Notes.Board:scrollTo(y)
     return self:scrollBy(y - (self._gz_y or 0))
 end
 
---- Scrolling, while a drag lasts: the notes around the window drawn once,
---- into a picture (a "strip"), which each step of the drag then only slides
---- into the window and shows with the fast black-and-white refresh, dithered
---- (pictures as dots, not black blotches). As the Kindle's own lists do: a
---- step used to build and draw every note on the screen again, too slow to
---- follow the pen (the owner's video IMG_0358, 2026-11-24). The notes are
---- drawn properly where the pen lifts.
-Notes.STRIP = { MARGIN = 0.5, INTERVAL = 0.09, MIN_STEP = 6 }
-
-local function LiveScrollRefresh() return require("gzreader_livescroll").STEP_REFRESH end
-
---- The rule a drag's steps follow: as a daily paper story's (gzreader_livescroll's
---- coarse one): a step only after a good part of the notes' height
---- (COARSE_STEP), and COARSE_INTERVAL apart. `view_h`: the notes' height.
-function Notes.dragRule(view_h)
-    local LiveScroll = require("gzreader_livescroll")
-    return { INTERVAL = LiveScroll.COARSE_INTERVAL,
-        MIN_STEP = math.max(LiveScroll.MIN_STEP, math.floor((view_h or 0) * LiveScroll.COARSE_STEP)) }
-end
-
---- LiveScroll.step with the strip's own (quicker) rule, or LiveScroll's.
-function Notes.stripStep(state, rel, now, rule)
-    local LiveScroll = require("gzreader_livescroll")
-    if not rule then return LiveScroll.step(state, rel, now) end
-    local d = rel - (state.applied or 0)
-    if math.abs(d) < rule.MIN_STEP then return 0 end
-    if state.at and now - state.at < rule.INTERVAL then return 0 end
-    state.applied, state.at = rel, now
-    return d
-end
-
---- The strip for scroll position `y`: { bb, top, h, w } (top: its first
---- pixel's place in the whole list), or nil. Pure of the screen: tested.
-function Notes.Board:makeStrip(y)
-    local sc = self._gz_scroll
-    if not (sc and sc.at and sc.cols and sc.cell_h) then return nil end
-    local cols, cell_h, view_h = sc.cols, sc.cell_h, sc.view_h
-    local total_h = sc.max_y + view_h
-    local margin = math.floor(view_h * Notes.STRIP.MARGIN)
-    local top = math.max(0, y - margin)
-    local bottom = math.min(total_h, y + view_h + margin)
-    local first = math.floor(top / cell_h)
-    local last = math.ceil(bottom / cell_h) - 1
-    local w = sc.at.w
-    local h = bottom - top
-    if h <= 0 or w <= 0 then return nil end
-    -- (grey: the fast refresh is black and white anyway, and a colour screen's 32 bits a pixel would be four times the memory)
-    local bb = Blitbuffer.new(w, h, Blitbuffer.TYPE_BB8)
-    bb:fill(Blitbuffer.COLOR_WHITE)
-    local cell_w = math.floor(self.item_dimen.w / cols)
-    for row = first, last do
-        local group = HorizontalGroup:new{ align = "top" }
-        for c = 1, cols do
-            local idx = row * cols + c
-            local e = self.item_table[idx]
-            if not e then break end
-            e.idx = idx
-            group[#group + 1] = StickyItem:new{ entry = e, menu = self, look = Sticky.look(idx), show_parent = self.show_parent,
-                dimen = Geom:new{ w = e.memo and cell_w or self.item_dimen.w, h = cell_h } }
-        end
-        if #group > 0 then
-            group:paintTo(bb, 0, row * cell_h - top)
-            group:free()
-        end
-    end
-    return { bb = bb, top = top, h = h, w = w }
-end
-
---- Show the notes scrolled to `y` from the strip (making a new one when `y`
---- is past its ends). False when it can't (no strip): the ordinary way then.
-function Notes.Board:showFromStrip(pan, y)
-    local sc = self._gz_scroll
-    local at = sc and sc.at
-    if not at then return false end
-    y = math.max(0, math.min(sc.max_y, math.floor(y + 0.5)))
-    local st = pan.strip
-    if not st or y < st.top or y + at.h > st.top + st.h then
-        if st then st.bb:free() end
-        local ok, made = pcall(self.makeStrip, self, y)
-        st = ok and made or nil
-        pan.strip = st
-        if not st then return false end
-    end
-    local screen_bb = Screen.bb
-    if not screen_bb then return false end
-    screen_bb:blitFrom(st.bb, at.x, at.y, 0, y - st.top, math.min(at.w, st.w), at.h)
-    pan.shown_y = y -- (where the notes look scrolled to, while the board itself stays put until the lift)
-    -- (only a refresh: the board isn't painted again until the pen lifts)
-    UIManager:setDirty(nil, LiveScrollRefresh(), Geom:new{ x = at.x, y = at.y, w = at.w, h = at.h }, true)
-    pan.rough = true
-    return true
-end
-
---- A drag's end: its strip let go.
-function Notes.Board:dropStrip(pan)
-    if pan and pan.strip then
-        pan.strip.bb:free()
-        pan.strip = nil
-    end
-end
-
---- Scrolling: a drag moves the notes with the finger, a step at a time
---- (gzreader_livescroll: an e-ink screen can't follow every sample), and
---- they settle where it lifts.
+--- Scrolling: a drag moves the notes once, where the finger lifts, by as many
+--- rows as it went (nothing is drawn while it moves: steps drawn roughly on
+--- the way left rows cut off and ghosts to clear).
 function Notes.Board:onPan(arg, ges)
     if self._gz_scroll and ges and not ges.mousewheel_direction then
         if not self:onNotes(ges) then self._gz_pan = nil; return false end
         local pan = self._gz_pan
         if not pan then
-            pan = { y0 = self._gz_y or 0, live = {} }
+            pan = { y0 = self._gz_y or 0 }
             self._gz_pan = pan
         end
         -- (how far the finger is from where it began: down is positive)
@@ -2321,16 +2236,6 @@ function Notes.Board:onPan(arg, ges)
             rel = (ges.direction == "north" and -1 or ges.direction == "south" and 1 or 0) * (tonumber(ges.distance) or 0)
         end
         pan.rel = rel
-        local LiveScroll = require("gzreader_livescroll")
-        -- (fewer steps, as a daily paper story: Notes.dragRule)
-        local rule = Notes.dragRule(self._gz_scroll.view_h)
-        if Notes.stripStep(pan.live, rel, LiveScroll.now(), rule) ~= 0 then
-            if pan.strip == false or not self:showFromStrip(pan, pan.y0 - rel) then
-                pan.strip = false -- (no strip this drag: each step drawn as before)
-                -- (a step: shown without the flash of an ordinary refresh; properly when the finger lifts)
-                LiveScroll.quiet(function() if self:scrollTo(pan.y0 - rel) then pan.rough = true end end)
-            end
-        end
         return true
     end
     return Menu.onPan(self, arg, ges)
@@ -2339,12 +2244,8 @@ end
 function Notes.Board:onGzPanRelease()
     local pan = self._gz_pan
     self._gz_pan = nil
-    self:dropStrip(pan)
     if not (pan and self._gz_scroll) then return false end
-    local LiveScroll = require("gzreader_livescroll")
-    LiveScroll.quiet(function() if self:scrollTo(pan.y0 - (pan.rel or 0)) then pan.rough = true end end)
-    -- (after steps shown roughly: once more, cleanly, with a flash: they left ghosts the ordinary refresh kept)
-    if pan.rough then LiveScroll.settle(self.show_parent or self, self:notesRegion() or self.dimen, LiveScroll.COARSE_SETTLE) end
+    self:scrollTo(pan.y0 - (pan.rel or 0))
     return true
 end
 
@@ -2352,7 +2253,7 @@ end
 function Notes.Board:onGotoPage(page)
     local sc = self._gz_scroll
     if sc then
-        self:scrollBy((page > (self.page or 1) and 1 or -1) * (sc.view_h - sc.cell_h))
+        self:scrollBy((page > (self.page or 1) and 1 or -1) * sc.rows * sc.cell_h)
         return true
     end
     return Menu.onGotoPage(self, page)

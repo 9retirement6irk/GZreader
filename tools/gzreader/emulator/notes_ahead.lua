@@ -81,9 +81,9 @@ add({ fn = function() Notes().setView(plugin(), "display", "compact") end, after
 if os.getenv("GZ_EMU_MODEL") ~= nil and os.getenv("GZ_EMU_MODEL") ~= "k3" and os.getenv("GZ_EMU_MODEL") ~= "k4"
         and os.getenv("GZ_EMU_MODEL") ~= "dx" and os.getenv("GZ_EMU_MODEL") ~= "dxg" and os.getenv("GZ_EMU_MODEL") ~= "k2" then
     add({ fn = function() Notes().setScrolling(plugin(), true) end, after = 10 })
-    turn("Scroll, most of a screen down", function(b) b:scrollBy(b._gz_scroll.view_h - b._gz_scroll.cell_h) end, true)
-    turn("Scroll, down again", function(b) b:scrollBy(b._gz_scroll.view_h - b._gz_scroll.cell_h) end, true)
-    turn("Scroll, back up", function(b) b:scrollBy(-(b._gz_scroll.view_h - b._gz_scroll.cell_h)) end, true)
+    turn("Scroll, most of a screen down", function(b) b:scrollBy(b._gz_scroll.rows * b._gz_scroll.cell_h) end, true)
+    turn("Scroll, down again", function(b) b:scrollBy(b._gz_scroll.rows * b._gz_scroll.cell_h) end, true)
+    turn("Scroll, back up", function(b) b:scrollBy(-(b._gz_scroll.rows * b._gz_scroll.cell_h)) end, true)
     add({ fn = function() Notes().setScrolling(plugin(), false) end, after = 6 })
 end
 -- something over the board: nothing is drawn ahead meanwhile
