@@ -579,6 +579,15 @@ do
     B.start(plugin, "maze", mz)
     local mhow, mtheme = GS.standing(plugin, "maze")
     check(mhow == "started" and mtheme == nil and GS.cardNote(mhow, mtheme) == "Started", "the maze has no theme: Started")
+    check(GS.cardMark("started") == "open" and GS.cardMark("done") == nil and GS.cardMark("chosen") == nil and GS.cardMark("none") == nil,
+        "a card's mark: a game going has one; a finished game, and one not begun, have none")
+    local mark = GS.playMark(20)
+    local widest, top, bottom = 0, mark[1], mark[#mark]
+    for _i, r in ipairs(mark) do if r.w > widest then widest = r.w end end
+    check(#mark >= 15 and top.w < widest and bottom.w < widest and top.y == -bottom.y and mark[math.ceil(#mark / 2)].w == widest and mark[1].x == mark[#mark].x,
+        "the play mark: a triangle pointing right (widest in the middle, the same above and below)")
+    local gsrc = io.open(PLUGIN .. "/gzreader_gameboardscreen.lua"):read("*a")
+    check(gsrc:find('self:glyph("\\u{2713}"', 1, true) == nil and gsrc:find("a ringed tick", 1, true) == nil and gsrc:find('Screen_.cardMark(c.how) == "open"', 1, true) ~= nil, "the board draws no tick on a finished game's card")
     -- the themes asked for
     local real_edition = Pz.edition
     Pz.edition = function() return nil end

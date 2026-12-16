@@ -11,7 +11,7 @@ A game box appears on the shelf. Tap it to see its lid, and again to open it.
 
 ## On the board
 
-The board is a game table with a card for each game. Under each card it says the theme and whether you've started or finished.
+The board is a game table with a card for each game. Under each card it says the theme and whether you've started or finished. A game you have going has a ▶ mark on its card's corner; a finished game has no mark.
 
 - **Open any game** and it shows one menu:
   - **Continue**, when you have a game going;
