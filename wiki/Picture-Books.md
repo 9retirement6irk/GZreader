@@ -2,14 +2,32 @@ Books whose pages are pictures (scanned pages, comics as EPUB) are fitted to the
 
 ## Fit pictures and its options
 
-GZreader recognizes picture books when you open or download them and fits them by itself. To change it, in a book: reader controls → **Layout** → **Fit pictures** (swipe up from the bottom, or the quick panel's Reader tools). Hold it for its options:
+GZreader recognizes picture books when you open or download them and fits them by itself. To change it, in a book: reader controls → **Layout** → **Fit pictures** (swipe up from the bottom, or the quick panel's Reader tools). It has three choices, kept with the book:
+
+- **Off**: the book as it is.
+- **On**: each page as large as the screen allows, in its own shape.
+- **Fill**: each page stretched to the whole screen ([Fill the screen](#fill-the-screen) below).
+
+Hold Fit pictures for its options:
 
 - **Bigger when the bars are hidden**: pages grow when you hide the status bars with a tap.
 - **Hide the bars in picture books**: when a fitted book opens, the status bar and the title bar are hidden for you (as a tap on them would), so the pages take their room. Tap where they were to see them again. They come back when you close the book. Off unless you turn it on.
 - **Fit picture books when they're opened**: on by default.
+- **Fill the screen in this book** and **Fill the screen in picture books by default**: the same as Fill above and its setting.
 - **Turn off for this book.**
 
 Each page keeps its own shape. In a magazine whose pages are different sizes (one whose white borders were trimmed, say), each page fills the screen's width or height, whichever it reaches first. A narrow page then has white at its sides rather than being stretched.
+
+## Fill the screen
+
+A page that isn't the screen's shape leaves white at its sides or under it. **Fill** stretches the page to the whole screen instead: nothing is cut off, and the picture is made wider or taller by as much as the page and the screen differ (a few percent for most books on a Scribe or Paperwhite; more for narrow scans, where it starts to show).
+
+- **For one book**: reader controls → Layout → Fit pictures → **Fill**. **On** puts that book back to its own shape. The choice stays with the book.
+- **For every book you haven't chosen for**: **Settings → Reader → Appearance → Picture books fill the screen**. Off to begin with. A book you set to On or Fill yourself keeps what you chose.
+
+A page far from the screen's shape (more than a quarter wider or narrower, such as a magazine's double page on an upright screen) keeps its shape even with Fill.
+
+## Good to know
 
 Small scans are enlarged to fill the screen, so they can look a little soft. An EPUB made from a PDF, with its text separate from its pictures, isn't treated as a picture book.
 

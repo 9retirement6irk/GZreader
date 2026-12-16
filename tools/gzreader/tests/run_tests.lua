@@ -7141,10 +7141,12 @@ do
     check(forced == true and #sent == 0, "…without them: KOReader's bottom menu, opened with force (Zen mode on a touch Kindle doesn't block it)")
     -- in reader controls: Fit pictures in Layout; the keys on a Kindle with a keyboard
     local rcsrc = io.open(PLUGIN .. "/../zenos.koplugin/modules/menu/patches/reader_controls.lua"):read("*a")
-    check(rcsrc:find('rows[#rows + 1] = { text = _("Fit pictures"), name = "gz_fit_pictures", toggle = PB.isOn(ui) == true,', 1, true)
-        and rcsrc:find('if PB.isOn(ui) then PB.set(ui, false) else PB.menuItem(ui).callback() end', 1, true)
+    check(rcsrc:find('rows[#rows + 1] = { text = _("Fit pictures"), name = "gz_fit_pictures",', 1, true)
+        and rcsrc:find('presets = { values = { 1, 2, 3 }, toggle = { _("Off"), _("On"), _("Fill") } },', 1, true)
+        and rcsrc:find('selected = PB.choice(ui),', 1, true) and rcsrc:find('PB.choose(ui, choice)', 1, true)
+        and rcsrc:find('hold = function() if PB.isOn(ui) then PB.showOptions(ui) end end }', 1, true)
         and rcsrc:find('option("embedded_fonts")', 1, true) < rcsrc:find('_("Fit pictures")', 1, true),
-        "reader controls → Layout: Fit pictures, on or off (its options on a hold)")
+        "reader controls → Layout: Fit pictures, Off, On or Fill (its options on a hold)")
     check(rcsrc:find("if Device:hasKeyboard() and not Device:isTouchDevice() then", 1, true)
         and rcsrc:find("local t = key and refs.gz_tab_keys and refs.gz_tab_keys[tonumber(key.key) or 0]", 1, true)
         and rcsrc:find("if key and key.key == sec.letter and refs.select_section then refs.select_section(sec.section); return true end", 1, true),
@@ -21591,6 +21593,185 @@ print("Fit pictures: a fixed-layout page's own size dropped, and fitted by the s
     PB.layout = was_layout
 end)()
 
+print("Fit pictures: Fill (pages stretched to the whole screen), per book, with a default")
+;(function()
+    local PB = require("gzreader_picturebook")
+    local T = { saved_default = gsettings.gzreader_pb_fill_default, layout = PB.layout, reopened = 0, shown = 0 }
+    gsettings.gzreader_pb_fill_default = nil
+    -- the style
+    local plain, fill = PB.css(100, {}, {}, "height"), PB.css(100, { "logo.jpg" }, { ".tx" }, "height", true)
+    check(not plain:find("/* fill */", 1, true) and plain == PB.css(100, {}, {}, "height", false) and plain == PB.css(100, {}, {}, "height", nil)
+        and plain:find("/* v" .. PB.VERSION .. " */\nbody, p, div", 1, true),
+        "without Fill: the style as it was")
+    check(fill:find("/* v" .. PB.VERSION .. " */ /* fill */\nbody, p, div", 1, true)
+        and fill:find("width: 100vw !important; height: 100.0vh !important;\n      max-width: none !important; max-height: none !important; }", 1, true)
+        and not fill:find("width: auto !important;\n", 1, true),
+        "Fill: a picture is given both sides of the room, so it takes all of it (no white at its sides or under it)")
+    check(fill:find('img[src$="logo.jpg"] { height: auto !important; width: auto !important; }', 1, true) and fill:find(".tx { display: none", 1, true),
+        "…a wide picture (a logo) still keeps its own size, a fixed-layout book's text layer is still hidden")
+    -- which pages are stretched
+    check(PB.fillPlan(0.70, 1860, 2480, 100) == true and PB.fillPlan(0.616, 1860, 2480, 100) == true and PB.fillPlan(1700 / 2200, 1860, 2480, 100) == true,
+        "a page near the screen's shape (0.70, a scan at 0.62, a letter page, on a 3:4 screen): stretched")
+    check(PB.fillPlan(1.5, 1860, 2480, 100) == false and PB.fillPlan(0.3, 1860, 2480, 100) == false,
+        "a book of pages far from the screen's shape (double pages, strips): not stretched, they keep their shape")
+    check(PB.fillPlan(false, 1860, 2480, 100) == true and PB.fillPlan(nil, 1860, 2480) == true and PB.fillPlan(0.7, nil, nil) == true,
+        "pages whose shape isn't known: stretched")
+    local shapes = { ["a.jpg"] = 0.70, ["b.jpg"] = 0.765, ["spread.jpg"] = 1.53, ["c.jpg"] = 0.668 }
+    local plan = PB.fillPlan(shapes, 1860, 2480, 100)
+    check(type(plan) == "table" and #plan.keep == 1 and plan.keep[1] == "spread.jpg" and PB.fillText(plan) == "all but 1: spread.jpg"
+        and PB.fillText(true) == "all" and PB.fillText(false) == "no" and PB.fillText(nil) == "no",
+        "a magazine: every page stretched but its double page")
+    check(PB.fillPlan({ ["a.jpg"] = 0.70, ["b.jpg"] = 0.765 }, 1860, 2480, 100) == true
+        and PB.fillPlan({ ["a.jpg"] = 1.5, ["b.jpg"] = 1.6 }, 1860, 2480, 100) == false, "…all of them, or none")
+    local by = PB.fitBy(shapes, 1860, 2480, 100)
+    local mcss = PB.css(100, {}, {}, by, plan)
+    check(type(by) == "table" and by.base == "height" and mcss:find('img[src$="spread.jpg"] { width: 100vw !important; height: auto !important;', 1, true)
+        and not mcss:find('img[src$="b.jpg"]', 1, true) and mcss:find("/* fill */", 1, true),
+        "…the double page keeps its shape, as wide as the screen; the rest need no rule of their own")
+    -- a book: Off, On, Fill
+    local kept = { gzreader_pb_wide = {} }
+    local ds = { readSetting = function(_s, k) return kept[k] end, saveSetting = function(_s, k, v) kept[k] = v end, delSetting = function(_s, k) kept[k] = nil end }
+    local ui = { doc_settings = ds, styletweak = {}, reloadDocument = function() T.reopened = T.reopened + 1 end,
+        document = { file = "/tmp/gz-fill.epub", info = {}, getDocumentFileContent = function() return nil end,
+            configurable = { smooth_scaling = 0, h_page_margins = { 15, 15 }, t_page_margin = 10, b_page_margin = 10 } } }
+    PB.layout = function() return { top = 0, bottom = 0, vh = 100, avail_w = 1860, avail_h = T.room_h or 2480, screen = 2480, header = 0, footer = 0 } end
+    local UIM = require("ui/uimanager")
+    T.tick, T.show = UIM.nextTick, UIM.show
+    UIM.nextTick = function(_s, fn) fn() end
+    UIM.show = function() T.shown = T.shown + 1 end
+    check(PB.choice(ui) == 1 and not PB.isFilled(ui) and PB.choose(ui, 1) == false, "a book that isn't fitted: Off")
+    PB.choose(ui, 3)
+    check(PB.choice(ui) == 3 and PB.isFilled(ui) and kept.gzreader_pb_fill_screen == true and kept.gzreader_pb_filled == true
+        and kept.gzreader_pb_fill_plan == true and T.reopened == 1 and ui.document.configurable.h_page_margins[1] == 0,
+        "Fill: the book fitted with its pages stretched, the choice kept with the book, the book reopened once")
+    check(PB.choose(ui, 3) == false and T.reopened == 1, "…chosen again: nothing to do")
+    PB.choose(ui, 2)
+    check(PB.choice(ui) == 2 and PB.isOn(ui) and not PB.isFilled(ui) and kept.gzreader_pb_fill_screen == false and kept.gzreader_pb_filled == false
+        and kept.gzreader_pb_fill_plan == false and T.reopened == 2
+        and ui.styletweak.book_style_tweak:find("height: 100.0vh !important; width: auto !important;", 1, true),
+        "On: fitted with each page in its own shape, as before")
+    PB.choose(ui, 1)
+    check(PB.choice(ui) == 1 and not PB.isOn(ui) and kept.gzreader_pb_fill_screen == false and ui.document.configurable.h_page_margins[1] == 15,
+        "Off: not fitted, its margins back; its own choice about Fill stays with it")
+    -- the default, for books with no choice of their own
+    check(PB.fillDefault() == false and PB.fillWanted(ds) == false, "Fill by default: off unless chosen")
+    gsettings.gzreader_pb_fill_default = true
+    check(PB.fillDefault() and PB.fillWanted(ds) == false, "…on: a book that chose On for itself keeps it")
+    PB.set(ui, true)
+    check(PB.isOn(ui) and not PB.isFilled(ui), "…also when it's fitted again (Fit pictures from the launcher)")
+    kept.gzreader_pb_fill_screen = nil
+    check(PB.fillWanted(ds) == true, "…a book with no choice of its own follows the default")
+    T.before = T.reopened
+    PB.onOpen(ui)
+    check(PB.isFilled(ui) and PB.choice(ui) == 3 and T.reopened == T.before + 1 and kept.gzreader_pb_fill_screen == nil,
+        "…a book fitted before the default changed: fitted again when it opens, once, and still with no choice of its own")
+    PB.onOpen(ui)
+    check(T.reopened == T.before + 1, "…not at every opening")
+    gsettings.gzreader_pb_fill_default = nil
+    PB.onOpen(ui)
+    check(not PB.isFilled(ui) and PB.isOn(ui) and T.reopened == T.before + 2, "…the default off again: back to its own shape")
+    kept.gzreader_pb_fill_screen = true
+    PB.onOpen(ui)
+    check(PB.isFilled(ui) and T.reopened == T.before + 3, "…a book that chose Fill for itself has it whatever the default")
+    -- a book whose pages are all far from the screen's shape: Fill chosen, nothing stretched, and no fitting at every opening
+    kept.gzreader_pb_shape, kept.gzreader_pb_shapes = 1.5, PB.SHAPES
+    PB.set(ui, true)
+    T.before = T.reopened
+    PB.onOpen(ui)
+    check(not PB.isFilled(ui) and PB.choice(ui) == 3 and kept.gzreader_pb_fill_plan == false and T.reopened == T.before
+        and ui.styletweak.book_style_tweak:find("width: 100vw !important; height: auto !important;", 1, true),
+        "a book of double pages with Fill: the pages keep their shape; it still says Fill, and isn't fitted again at each opening")
+    -- the bars hidden or shown: the room changes, and with it which pages are too far off
+    kept.gzreader_pb_shape = { ["a.jpg"] = 0.70, ["wide.jpg"] = 0.95 }
+    T.room_h = 2480
+    PB.set(ui, true)
+    T.applied = 0
+    ui.styletweak.updateCssText = function(_s, apply) if apply then T.applied = T.applied + 1 end end
+    check(type(kept.gzreader_pb_fill_plan) == "table" and kept.gzreader_pb_fill_plan.keep[1] == "wide.jpg" and PB.checkFit(ui) == false,
+        "mixed pages, bars hidden: the one too wide for the room keeps its shape")
+    T.room_h = 2330
+    check(PB.checkFit(ui) == true and kept.gzreader_pb_fill_plan == true and T.applied == 1 and PB.isFilled(ui)
+        and not ui.styletweak.book_style_tweak:find('img[src$="wide.jpg"]', 1, true),
+        "…bars shown (a shorter room): it's near enough now, stretched like the rest; the style is changed and applied")
+    check(PB.checkFit(ui) == false and T.applied == 1, "…once")
+    kept.gzreader_pb_shape, kept.gzreader_pb_shapes, T.room_h = nil, nil, nil
+    ui.styletweak.updateCssText = nil
+    -- chosen while the pictures are measured first: kept, and a later choice isn't undone when the measuring ends
+    local Async = require("gzreader_async")
+    T.bg, T.scanning = Async.background, PB.scanning
+    PB.scanning = nil
+    Async.background = function(_fn, cb) T.cb = cb end
+    PB.choose(ui, 1)
+    kept.gzreader_pb_wide, kept.gzreader_pb_fill_screen = nil, nil
+    T.shown = 0
+    PB.choose(ui, 3)
+    check(T.cb ~= nil and not PB.isOn(ui) and kept.gzreader_pb_fill_screen == true and T.shown == 1,
+        "Fill on a book whose pictures aren't measured yet: the choice is kept at once, and a line says the pages will be fitted")
+    PB.set(ui, true, { fill = false }) -- (On tapped meanwhile)
+    local RUI = require("apps/reader/readerui")
+    T.inst = RUI.instance
+    RUI.instance = ui
+    T.cb({})
+    check(PB.isOn(ui) and not PB.isFilled(ui) and kept.gzreader_pb_fill_screen == false, "…On chosen before the measuring ended: On it is")
+    Async.background, PB.scanning = T.bg, T.scanning
+    -- Settings → Reader → Appearance: the default; the open book follows when it has no choice of its own
+    local item = PB.settingsItem()
+    kept.gzreader_pb_fill_screen = nil
+    T.before = T.reopened
+    check(item.text == "Picture books fill the screen" and item.checked_func() == false and type(item.help_text) == "string",
+        "Settings: Picture books fill the screen, off to begin with")
+    item.callback()
+    check(item.checked_func() == true and gsettings.gzreader_pb_fill_default == true and PB.isFilled(ui) and T.reopened == T.before + 1,
+        "…turned on: kept, and the open book (no choice of its own) fills the screen at once")
+    kept.gzreader_pb_fill_screen = false
+    PB.set(ui, true)
+    T.before = T.reopened
+    item.callback()
+    item.callback()
+    check(gsettings.gzreader_pb_fill_default == true and not PB.isFilled(ui) and T.reopened == T.before, "…a book with its own choice is left alone")
+    RUI.instance = nil
+    check(PB.followDefault() == false, "…no book open: nothing to follow")
+    RUI.instance = T.inst
+    local rsrc = io.open(PLUGIN .. "/../zenos.koplugin/modules/settings/sections/reader_settings.lua"):read("*a")
+    check(rsrc:find('appearance_items[#appearance_items + 1] = IconItem.decorate(PB.settingsItem(), icons.wallpaper)', 1, true) ~= nil,
+        "…the row is in Reader → Appearance, with an icon")
+    -- a book fitted before it's first opened: as the default says
+    local DocSettings = require("docsettings")
+    local store = {}
+    T.open, T.lay = DocSettings.open, gsettings.gzreader_pb_layout
+    DocSettings.open = function(_s, file)
+        store[file] = store[file] or {}
+        local o = { data = store[file] }
+        function o:readSetting(k) return self.data[k] end
+        function o:saveSetting(k, v) self.data[k] = v end
+        function o:flush() end
+        return o
+    end
+    gsettings.gzreader_pb_layout = { top = 0, bottom = 0, vh = 100, avail_w = 1860, avail_h = 2480 }
+    PB.prefit("/tmp/gz-fill-new.epub", true, {}, {}, 0.70)
+    local pre = store["/tmp/gz-fill-new.epub"]
+    check(pre.gzreader_pb_filled == true and pre.gzreader_pb_fill_plan == true and pre.book_style_tweak:find("/* fill */", 1, true)
+        and pre.gzreader_pb_fill_screen == nil,
+        "a new book fitted before it's opened, Fill the default: stretched, with no choice of its own")
+    gsettings.gzreader_pb_fill_default = nil
+    PB.prefit("/tmp/gz-fill-new2.epub", true, {}, {}, 0.70)
+    pre = store["/tmp/gz-fill-new2.epub"]
+    check(pre.gzreader_pb_filled == false and pre.gzreader_pb_fill_plan == false and not pre.book_style_tweak:find("/* fill */", 1, true),
+        "…the default off: each page in its own shape")
+    -- the wide pictures found later keep Fill
+    local late = store["/tmp/gz-fill-new.epub"]
+    PB.saveWide(nil, DocSettings:open("/tmp/gz-fill-new.epub"), { "logo.jpg" })
+    check(late.book_style_tweak:find("/* fill */", 1, true) and late.book_style_tweak:find('img[src$="logo.jpg"]', 1, true),
+        "wide pictures found afterwards: added to the style, Fill kept")
+    local NC = require("gzreader_newcopy")
+    local forgets = {}
+    for _i, k in ipairs(NC.FORGET) do forgets[k] = true end
+    check(forgets.gzreader_pb_filled and forgets.gzreader_pb_fill_plan and not forgets.gzreader_pb_fill_screen,
+        "a book downloaded again: how it was fitted is forgotten, your choice of Fill for it kept")
+    DocSettings.open, gsettings.gzreader_pb_layout, gsettings.gzreader_pb_fill_default = T.open, T.lay, T.saved_default
+    PB.layout, UIM.nextTick, UIM.show = T.layout, T.tick, T.show
+end)()
+
 print("Fit pictures: bigger when the bars are hidden, and its options")
 ;(function()
     local saved_path = package.path
@@ -21754,11 +21935,13 @@ print("Fit pictures: bigger when the bars are hidden, and its options")
     PB.set = function(_u, on) set_to = on; return true end
     PB.menuItem(fui).callback()
     local dlg = shown[#shown]
-    check(dlg and dlg.title == "Fit pictures to the screen" and #dlg.buttons == 5
+    check(dlg and dlg.title == "Fit pictures to the screen" and #dlg.buttons == 7
         and dlg.buttons[1][1].text == "☑ Bigger when the bars are hidden"
         and dlg.buttons[2][1].text == "☐ Hide the bars in picture books"
         and dlg.buttons[3][1].text == "☑ Fit picture books when they're opened"
-        and dlg.buttons[4][1].text == "Turn off for this book" and set_to == nil,
+        and dlg.buttons[4][1].text == "☐ Fill the screen in this book (pages stretched)"
+        and dlg.buttons[5][1].text == "☐ Fill the screen in picture books by default"
+        and dlg.buttons[6][1].text == "Turn off for this book" and set_to == nil,
         "Fit pictures while it's on: its options (not turned off at once)")
     dlg.buttons[1][1].callback()
     check(gsettings.gzreader_pb_fill_hidden == false and margins == 1 and shown[#shown].buttons[1][1].text == "☐ Bigger when the bars are hidden",
@@ -21772,7 +21955,7 @@ print("Fit pictures: bigger when the bars are hidden, and its options")
     shown[#shown].buttons[3][1].callback()
     check(gsettings.gzreader_picture_book_auto == false and shown[#shown].buttons[3][1].text == "☐ Fit picture books when they're opened",
         "Fit picture books when they're opened: off")
-    shown[#shown].buttons[4][1].callback()
+    shown[#shown].buttons[6][1].callback()
     check(set_to == false, "Turn off for this book")
     fui.styletweak = {}
     local before_n = #shown

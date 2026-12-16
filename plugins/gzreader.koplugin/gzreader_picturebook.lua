@@ -24,6 +24,14 @@ per book:
   enlarged handwriting look much less jagged.
 Reading menu → "Fit pictures to the screen" turns it on or off for the book.
 
+Fill (the owner, 2026-12-16: "another option to fit pictures that can scale
+books to fill the screen"): a page that isn't the screen's shape leaves white
+at its sides or under it. With Fill the pages are stretched to the whole
+room, both sides given, so nothing is cut off and nothing left white; the
+picture loses its shape by as much as the page and the screen differ. Kept
+per book (gzreader_pb_fill_screen); a book with no choice of its own follows
+the default (Settings → Reader, gzreader_pb_fill_default, off to begin with).
+
 Fixed-layout EPUBs made from a PDF (rendition:layout pre-paginated: each
 page one picture plus an invisible text layer, absolutely positioned over
 it, and the page's own size on its body, e.g. 1359 x 2008 px) came out as
@@ -43,6 +51,7 @@ local PB = {}
 
 local MARK_BEGIN = "/* GZreader picture book: begin */"
 local MARK_END = "/* GZreader picture book: end */"
+local FILL_MARK = "/* fill */"
 PB.VERSION = 10
 PB.INLINE_PAGES = 4 -- pages whose own <style> blocks are read for a fixed-layout book's text layer
 
@@ -69,17 +78,34 @@ local function sized(by, vh)
         or string.format("height: %.1fvh !important; width: auto !important;\n      max-height: none !important; max-width: 100vw !important;", vh)
 end
 
-function PB.css(vh, wide, layers, by)
+--- Both sides given: the picture takes the whole room, its shape with it (Fill).
+local function stretched(vh)
+    return string.format("width: 100vw !important; height: %.1fvh !important;\n      max-width: none !important; max-height: none !important;", vh)
+end
+
+--- fill (PB.fillPlan): true, every page stretched to the whole room; { keep =
+--- { file names } }, all but those, which keep their shape (fitted by their
+--- own side, as `by` says); nil or false, none.
+function PB.css(vh, wide, layers, by, fill)
     local base = type(by) == "table" and by.base or by
-    local size = sized(base, vh)
-    local out = { MARK_BEGIN .. string.format([[ /* v%d */
+    local size = fill and stretched(vh) or sized(base, vh)
+    local out = { MARK_BEGIN .. string.format([[ /* v%d */]] .. (fill and " " .. FILL_MARK or "") .. [[
+
 body, p, div, section, h1, h2, h3, h4, h5, h6, figure, blockquote, center { margin: 0 !important; padding: 0 !important; text-indent: 0 !important; }
 html, body, div, section, figure, p, center, blockquote { width: auto !important; height: auto !important; max-width: none !important; min-height: 0 !important; }
 img { display: block !important; margin: 0 auto !important; padding: 0 !important;
       %s }]], PB.VERSION, size) }
-    -- the pages of another shape: by the other side
-    if type(by) == "table" then
-        local other = base == "width" and "height" or "width"
+    local other = base == "width" and "height" or "width"
+    if fill then
+        -- the pages too far from the room's shape to stretch: their own shape, by their own side
+        local others = {}
+        for _i, name in ipairs(type(by) == "table" and by.others or {}) do others[name] = true end
+        for _i, name in ipairs(type(fill) == "table" and fill.keep or {}) do
+            out[#out + 1] = string.format('img[src$="%s"] { %s }', (tostring(name):gsub('[\\"]', "")),
+                (sized(others[name] and other or base, vh):gsub("\n%s+", " ")))
+        end
+    elseif type(by) == "table" then
+        -- the pages of another shape: by the other side
         for _i, name in ipairs(by.others or {}) do
             out[#out + 1] = string.format('img[src$="%s"] { %s }', (tostring(name):gsub('[\\"]', "")), (sized(other, vh):gsub("\n%s+", " ")))
         end
@@ -300,6 +326,55 @@ function PB.byText(by)
     if type(by) ~= "table" then return tostring(by or "height") end
     return string.format("%s, %d by %s: %s", tostring(by.base), #(by.others or {}), by.base == "width" and "height" or "width",
         table.concat(by.others or {}, ","))
+end
+
+--- Fill: which pages are stretched to the whole room. A page whose shape is
+--- further from the room's than PB.FILL_MAX (a magazine's double page on an
+--- upright screen) keeps its shape: stretched, it would be unreadable.
+--- true: every page (also when the pages' shape isn't known); false: none
+--- (every page is too far off); { keep = { names, sorted } }: all but these.
+PB.FILL_MAX = 1.25
+function PB.fillPlan(shape, room_w, room_h, vh)
+    if not (tonumber(room_w) and tonumber(room_h)) or room_h <= 0 or room_w <= 0 then return true end
+    local room = room_w / (room_h * (vh or PB.VH) / 100)
+    local function far(a)
+        local r = a / room
+        if r < 1 then r = 1 / r end
+        return r > PB.FILL_MAX
+    end
+    if type(shape) == "number" and shape > 0 then return not far(shape) end
+    if type(shape) ~= "table" then return true end
+    local keep, pages = {}, 0
+    for name, a in pairs(shape) do
+        if type(a) == "number" and a > 0 then
+            pages = pages + 1
+            if far(a) then keep[#keep + 1] = name end
+        end
+    end
+    if #keep == 0 then return true end
+    if #keep == pages then return false end
+    table.sort(keep)
+    return { keep = keep }
+end
+
+--- A fill plan as text, to compare and to log ("no", "all", "all but 2: a.jpg,b.jpg").
+function PB.fillText(fill)
+    if not fill then return "no" end
+    if type(fill) ~= "table" then return "all" end
+    return string.format("all but %d: %s", #(fill.keep or {}), table.concat(fill.keep or {}, ","))
+end
+
+--- Fill for books with no choice of their own (Settings → Reader). Off unless chosen.
+function PB.fillDefault()
+    return G_reader_settings:readSetting("gzreader_pb_fill_default") == true
+end
+
+--- Should this book's pages fill the screen? Its own choice, else the default.
+--- ds: the book's settings.
+function PB.fillWanted(ds)
+    local own = ds and ds:readSetting("gzreader_pb_fill_screen")
+    if own == nil then return PB.fillDefault() end
+    return own == true
 end
 
 --- File names of the book's pictures that are wider than w:h.
@@ -528,6 +603,35 @@ end
 
 
 
+--- Is the open book fitted with Fill (its pages stretched to the whole room)?
+function PB.isFilled(ui)
+    return PB.isOn(ui) and ui.styletweak.book_style_tweak:find(FILL_MARK, 1, true) ~= nil
+end
+
+--- Fit pictures for the open book as reader controls shows it: 1 Off, 2 On
+--- (each page its own shape), 3 Fill (stretched to the whole screen). A book
+--- that asked for Fill but whose pages are all too far from the screen's shape
+--- (PB.fillPlan) still says Fill: it's what was chosen.
+function PB.choice(ui)
+    if not PB.isOn(ui) then return 1 end
+    if PB.isFilled(ui) or (ui.doc_settings and ui.doc_settings:readSetting("gzreader_pb_filled") == true) then return 3 end
+    return 2
+end
+
+--- Choose one of them for the open book (kept with the book; the book
+--- reopens). True when something changed.
+function PB.choose(ui, n)
+    if n == PB.choice(ui) then return false end
+    if n == 1 then return PB.set(ui, false) end
+    local ok = PB.set(ui, true, { fill = n == 3 })
+    if ok and not PB.isOn(ui) then
+        -- (the pictures are measured first, in the background: say so,
+        -- or the tap seems to do nothing for a minute)
+        UIManager:show(Notification:new{ text = _("Picture book: the pages will be fitted to the screen in a moment…") })
+    end
+    return ok
+end
+
 --- Changing the layout of an open book made crengine lay the whole book out
 --- again for each change (two margin changes and the style: three layouts,
 --- several seconds each on a Kindle 3), then KOReader re-laid it out once
@@ -558,6 +662,13 @@ function PB.set(ui, on, opts)
     if not st or not cfg then return false end
     local rest = stripOurs(st.book_style_tweak)
     if on then
+        -- Fill chosen for this book (opts.fill): kept now, so it holds while the
+        -- pictures are measured first; what's handed on doesn't say it again
+        -- (a later choice mustn't be undone when the measuring ends)
+        if opts.fill ~= nil then
+            ui.doc_settings:saveSetting("gzreader_pb_fill_screen", opts.fill and true or false)
+            opts = { reopen = opts.reopen }
+        end
         local lay = PB.layout(ui)
         local wide = ui.doc_settings:readSetting("gzreader_pb_wide")
         if type(wide) ~= "table" and PB.isFixedLayout(PB.reader(ui.document)) then
@@ -597,7 +708,13 @@ function PB.set(ui, on, opts)
         end
         local by = PB.fitBy(shape, lay.avail_w, lay.avail_h, lay.vh)
         ui.doc_settings:saveSetting("gzreader_pb_by", by)
-        st.book_style_tweak = (rest and (rest .. "\n") or "") .. PB.css(lay.vh, wide, layers, by)
+        -- Fill: this book's choice, else the default (what was wanted is kept:
+        -- PB.onOpen fits the book again when it's no longer what's wanted)
+        local want = PB.fillWanted(ui.doc_settings)
+        local fill = want and PB.fillPlan(shape, lay.avail_w, lay.avail_h, lay.vh) or false
+        ui.doc_settings:saveSetting("gzreader_pb_filled", want)
+        ui.doc_settings:saveSetting("gzreader_pb_fill_plan", fill)
+        st.book_style_tweak = (rest and (rest .. "\n") or "") .. PB.css(lay.vh, wide, layers, by, fill)
         st.book_style_tweak_enabled = true
         ui.doc_settings:saveSetting("gzreader_pb_vh", lay.vh)
         if not ui.doc_settings:readSetting("gzreader_pb_margins") then
@@ -620,7 +737,7 @@ function PB.set(ui, on, opts)
         Log.info("picture book layout: screen", lay.screen, "title bar", lay.header, "footer", lay.footer,
             "margins top", lay.top, "bottom", lay.bottom, "pictures", lay.vh .. "vh", "wide ones kept as they are", #wide,
             "room", lay.avail_w .. "x" .. lay.avail_h, "page shape", type(shape) == "number" and string.format("%.3f", shape)
-                or type(shape) == "table" and "one per page" or "?", "fitted by", PB.byText(by))
+                or type(shape) == "table" and "one per page" or "?", "fitted by", PB.byText(by), "fill", PB.fillText(fill))
     else
         st.book_style_tweak = rest
         if not rest then st.book_style_tweak_enabled = nil end
@@ -651,14 +768,16 @@ function PB.saveWide(ui, ds, list)
     local vh = tonumber(ds:readSetting("gzreader_pb_vh")) or PB.VH
     local layers = ds:readSetting("gzreader_pb_layers")
     if type(layers) ~= "table" then layers = nil end
+    -- (as it was fitted: the side the pages fill, and Fill)
+    local by, fill = ds:readSetting("gzreader_pb_by"), ds:readSetting("gzreader_pb_fill_plan")
     if ui and ui.styletweak then
         local st = ui.styletweak
-        if PB.isOn(ui) then st.book_style_tweak = (stripOurs(st.book_style_tweak) and (stripOurs(st.book_style_tweak) .. "\n") or "") .. PB.css(vh, list, layers) end
+        if PB.isOn(ui) then st.book_style_tweak = (stripOurs(st.book_style_tweak) and (stripOurs(st.book_style_tweak) .. "\n") or "") .. PB.css(vh, list, layers, by, fill) end
     else
         local css = ds:readSetting("book_style_tweak")
         if type(css) == "string" and css:find(MARK_BEGIN, 1, true) then
             local rest = stripOurs(css)
-            ds:saveSetting("book_style_tweak", (rest and (rest .. "\n") or "") .. PB.css(vh, list, layers))
+            ds:saveSetting("book_style_tweak", (rest and (rest .. "\n") or "") .. PB.css(vh, list, layers, by, fill))
         end
     end
 end
@@ -670,6 +789,12 @@ function PB.onOpen(ui)
     if known == true and PB.isOn(ui) and not ui.styletweak.book_style_tweak:find("/* v" .. PB.VERSION .. " */", 1, true) then
         -- fitted by an older version (page under the status bar, the
         -- "Styles have changed" box): fit it again, once
+        UIManager:nextTick(function() if ui.document then PB.set(ui, true) end end)
+        return
+    end
+    if known == true and PB.isOn(ui) and PB.fillWanted(ui.doc_settings) ~= (ui.doc_settings:readSetting("gzreader_pb_filled") == true) then
+        -- fitted while Fill's default was the other way (the book has no
+        -- choice of its own), or before it was opened: as it's wanted now, once
         UIManager:nextTick(function() if ui.document then PB.set(ui, true) end end)
         return
     end
@@ -822,7 +947,12 @@ function PB.prefit(file, yes, wide, layers, shape)
                 ds:saveSetting("gzreader_pb_shapes", PB.SHAPES)
             end
             ds:saveSetting("gzreader_pb_by", by)
-            ds:saveSetting("book_style_tweak", PB.css(vh, wide, layers, by))
+            -- (a new book has no choice of its own: Fill as the default says)
+            local want = PB.fillDefault()
+            local fill = want and PB.fillPlan(shape, lay.avail_w, lay.avail_h, vh) or false
+            ds:saveSetting("gzreader_pb_filled", want)
+            ds:saveSetting("gzreader_pb_fill_plan", fill)
+            ds:saveSetting("book_style_tweak", PB.css(vh, wide, layers, by, fill))
             ds:saveSetting("book_style_tweak_enabled", true)
             ds:saveSetting("gzreader_pb_fit", { top = lay.top, bottom = lay.bottom })
             fitted = true
@@ -973,13 +1103,17 @@ function PB.checkFit(ui)
     if (type(shape) ~= "number" and type(shape) ~= "table") or not st or not PB.isOn(ui) then return false end
     local lay = PB.layout(ui)
     local by = PB.fitBy(shape, lay.avail_w, lay.avail_h, lay.vh)
-    if PB.byText(by) == PB.byText(ds:readSetting("gzreader_pb_by")) then return false end
+    -- (Fill: the pages too far from the room's shape to stretch change with the room too)
+    local fill = ds:readSetting("gzreader_pb_filled") == true and PB.fillPlan(shape, lay.avail_w, lay.avail_h, lay.vh) or false
+    if PB.byText(by) == PB.byText(ds:readSetting("gzreader_pb_by"))
+        and PB.fillText(fill) == PB.fillText(ds:readSetting("gzreader_pb_fill_plan")) then return false end
     local wide, layers = ds:readSetting("gzreader_pb_wide"), ds:readSetting("gzreader_pb_layers")
     local rest = stripOurs(st.book_style_tweak)
     st.book_style_tweak = (rest and (rest .. "\n") or "")
-        .. PB.css(lay.vh, type(wide) == "table" and wide or {}, type(layers) == "table" and layers or {}, by)
+        .. PB.css(lay.vh, type(wide) == "table" and wide or {}, type(layers) == "table" and layers or {}, by, fill)
     ds:saveSetting("gzreader_pb_by", by)
-    Log.info("picture book: pages now fitted by", PB.byText(by), "(room", lay.avail_w .. "x" .. lay.avail_h .. ")")
+    ds:saveSetting("gzreader_pb_fill_plan", fill)
+    Log.info("picture book: pages now fitted by", PB.byText(by), "fill", PB.fillText(fill), "(room", lay.avail_w .. "x" .. lay.avail_h .. ")")
     if type(st.updateCssText) == "function" then pcall(st.updateCssText, st, true) end
     return true
 end
@@ -1016,6 +1150,20 @@ function PB.showOptions(ui)
                         G_reader_settings:isFalse("gzreader_picture_book_auto"))
                     again()
                 end } },
+            { { text = tick(PB.choice(ui) == 3, _("Fill the screen in this book (pages stretched)")), callback = function()
+                UIManager:close(d)
+                PB.choose(ui, PB.choice(ui) == 3 and 2 or 3)
+            end } },
+            { { text = tick(PB.fillDefault(), _("Fill the screen in picture books by default")), callback = function()
+                G_reader_settings:saveSetting("gzreader_pb_fill_default", not PB.fillDefault())
+                Log.info("picture book: fill the screen by default", PB.fillDefault() and "on" or "off")
+                -- (this book follows when it has no choice of its own: it reopens)
+                if PB.fillWanted(ui.doc_settings) ~= (ui.doc_settings:readSetting("gzreader_pb_filled") == true) then
+                    UIManager:close(d)
+                    return PB.set(ui, true)
+                end
+                again()
+            end } },
             { { text = _("Turn off for this book"), callback = function()
                 UIManager:close(d)
                 PB.set(ui, false)
@@ -1025,6 +1173,31 @@ function PB.showOptions(ui)
     }
     UIManager:show(d)
     return d
+end
+
+--- Settings → Reader → Appearance: Fill for books with no choice of their own.
+--- A fitted book that's open follows at once when it has none (it reopens).
+function PB.settingsItem()
+    return {
+        text = _("Picture books fill the screen"),
+        help_text = _("Picture books are fitted to the screen with each page in its own shape, so a page that isn't the screen's shape has white at its sides or under it. On: the pages are stretched to fill the whole screen instead. This is for books you haven't chosen for yourself: in a book, reader controls → Layout → Fit pictures → Off, On or Fill sets it for that book."),
+        checked_func = function() return PB.fillDefault() end,
+        callback = function()
+            G_reader_settings:saveSetting("gzreader_pb_fill_default", not PB.fillDefault())
+            Log.info("picture book: fill the screen by default", PB.fillDefault() and "on" or "off")
+            PB.followDefault()
+        end,
+    }
+end
+
+--- The default changed: the open book, fitted and with no choice of its own,
+--- fitted again as it's wanted now. True when it was.
+function PB.followDefault()
+    local okr, ReaderUI = pcall(require, "apps/reader/readerui")
+    local ui = okr and ReaderUI.instance or nil
+    if not (ui and ui.document and ui.doc_settings and ui.styletweak and PB.isOn(ui)) then return false end
+    if PB.fillWanted(ui.doc_settings) == (ui.doc_settings:readSetting("gzreader_pb_filled") == true) then return false end
+    return PB.set(ui, true) == true
 end
 
 function PB.menuItem(ui)
