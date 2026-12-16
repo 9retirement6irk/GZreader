@@ -28,7 +28,6 @@ local T = require("ffi/util").template
 local Lib = {
     FILTER = "gzreader_library_filter",
     VIEW = "gzreader_library_view",
-    UNIFIED = "gzreader_library_unified", -- the Unified view (the quick panel's View): Downloads and the Catalog as the Library tab
     FILTERS = {
         { "all", _("All books") },
         { "device", _("On this Kindle") },
@@ -53,19 +52,12 @@ local Lib = {
 
 local function gs() return rawget(_G, "G_reader_settings") end
 
---- Is the Library in the Catalog's place? (While Home is the widget board.)
---- Downloads and the Catalog as one Library tab: while Home is the widget board, or with the
---- Unified view chosen (the quick panel's View).
+--- Is the Library in the Catalog's place? Downloads and the Catalog are one Library tab while the
+--- widget board is the view (the quick panel's View), and only then: the board is Home as cards and
+--- the Library together.
 function Lib.enabled()
-    if Lib.unified() then return true end
     local ok, HB = pcall(require, "gzreader_homeboard")
     return ok and type(HB) == "table" and HB.enabled() == true
-end
-
---- The Unified view: chosen?
-function Lib.unified()
-    local s = gs()
-    return s ~= nil and s:isTrue(Lib.UNIFIED)
 end
 
 --- Which tab is on screen, as far as the Library cares: "library" (the Catalog's tab, as itself or as
@@ -88,31 +80,21 @@ function Lib.tabShowing()
     return ok and where or nil
 end
 
---- Choose (or leave) the Unified view. The tab bar is made again (Downloads leaves it, the Catalog's
---- tab is named Library; or the other way round), and from Downloads or the Catalog's tab the
---- Library (or the Catalog) is opened in its place. True when it changed.
-function Lib.setUnified(on)
-    local s = gs()
-    if not s then return false end
-    on = on and true or false
-    if Lib.unified() == on then return false end
-    local was_enabled = Lib.enabled()
-    local where = Lib.tabShowing()
-    if on then s:makeTrue(Lib.UNIFIED) else s:makeFalse(Lib.UNIFIED) end
-    require("gzreader_log").info("library: the Unified view", on and "on" or "off")
-    if Lib.enabled() == was_enabled then return true end -- (Home is the widget board: the Library is there either way)
+--- The widget board chosen or left while Downloads or the Catalog's tab is showing (`where`: what
+--- Lib.tabShowing() said before the change; the tab bar has been made again since). The tab's page is
+--- made for the Library or for the Catalog when it opens, so it's closed and opened again: the Library
+--- in Downloads' or the Catalog's place, or the Catalog in the Library's.
+function Lib.reopen(where)
+    if not where then return false end
     local ok, err = pcall(function()
-        local reinject, open = rawget(_G, "__ZEN_UI_REINJECT_FM_NAVBAR"), rawget(_G, "__ZEN_UI_NAVBAR_OPEN_TAB")
-        if type(reinject) == "function" then reinject() end
-        if where and type(open) == "function" then
-            local b = require("gzreader_browser").current
-            -- (the tab's page is made for one or the other when it opens: closed, and opened again)
-            if where == "library" and b and not b.closed and b.menu then UIManager:close(b.menu) end
-            open("ct_grimmory")
-        end
+        local open = rawget(_G, "__ZEN_UI_NAVBAR_OPEN_TAB")
+        if type(open) ~= "function" then return end
+        local b = require("gzreader_browser").current
+        if where == "library" and b and not b.closed and b.menu then UIManager:close(b.menu) end
+        open("ct_grimmory")
     end)
-    if not ok then require("gzreader_log").warn("library: the tabs not made again:", tostring(err)) end
-    return true
+    if not ok then require("gzreader_log").warn("library: the tab not opened again:", tostring(err)) end
+    return ok
 end
 
 local function one_of(list, id)

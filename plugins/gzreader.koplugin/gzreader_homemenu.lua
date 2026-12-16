@@ -316,62 +316,43 @@ function HomeMenu.setDisplayMode(mode)
     require("gzreader_log").info("display mode", mode)
 end
 
---- Home as a widget board (gzreader_homeboard.lua): a view of the Home tab only, offered after Bookshelf when View is opened there.
+--- The widget board (gzreader_homeboard.lua): Home as a board of cards, and with it Downloads and the
+--- Catalog as one Library tab (gzreader_library.lua). One view of the whole app, offered after Bookshelf
+--- on every tab.
 HomeMenu.BOARD = { mode = "board", label = _("Widget board"), icon = "widgets" }
 
---- Unified (gzreader_library.lua): Downloads and the Catalog as one tab, the Library; after Bookshelf.
-HomeMenu.UNIFIED = { mode = "unified", label = _("Unified"), icon = "view_list" }
-
---- The views View offers: Bookshelf, Unified, List with details, Simple list, Tiles; on the Home tab
---- Bookshelf, Widget board and the lists and tiles, no Unified (it's the Library tab's view: Downloads and
---- the Catalog together, nothing on Home). `at_home`: nil asks whether Home is the tab shown. Then whether
---- Home is the board (asked there), and whether the Library is shown as one tab (Unified chosen, or Home
---- the widget board, which brings the Library along: either way Unified is what the Library tab shows).
-function HomeMenu.displayChoices(at_home)
+--- The views View offers, the same on every tab: Bookshelf, Widget board, List with details, Simple list,
+--- Tiles. Then whether the widget board is the view.
+function HomeMenu.displayChoices()
     local okb, HB = pcall(require, "gzreader_homeboard")
-    local okl, Lib = pcall(require, "gzreader_library")
-    if at_home == nil then at_home = okb and HB.atHome() end
     local out = {}
     for _i, d in ipairs(HomeMenu.DISPLAY_MODES) do
         out[#out + 1] = d
-        if d.mode == "bookshelf" and at_home and okb then out[#out + 1] = HomeMenu.BOARD end
-        if d.mode == "bookshelf" and okl and not at_home then out[#out + 1] = HomeMenu.UNIFIED end
+        if d.mode == "bookshelf" and okb then out[#out + 1] = HomeMenu.BOARD end
     end
-    return out, at_home and okb and HB.enabled() or false, not at_home and okl and Lib.enabled() or false
+    return out, okb and HB.enabled() or false
 end
 
---- View `mode` chosen (one of displayChoices'): the board on Home, or the books shown that way. Chosen on the
---- Home tab (`at_home`) while it is a board, Home has its shelves again; chosen elsewhere, Home stays a board.
-function HomeMenu.chooseDisplay(mode, at_home)
+--- View `mode` chosen (one of displayChoices'), on any tab. The widget board: Home is the board and the
+--- Library one tab (how books are shown in other folders stays as it was). Bookshelf, a list or tiles:
+--- Home, Downloads and the Catalog shown that way, the board and its Library gone.
+function HomeMenu.chooseDisplay(mode)
     local okb, HB = pcall(require, "gzreader_homeboard")
     if mode == "board" then
         if okb then HB.set(true) end
         return
     end
-    local was_board = okb and at_home and HB.enabled()
-    local okl, Lib = pcall(require, "gzreader_library")
-    if mode == "unified" then
-        -- (how the other book lists look, Home's strip and other folders, stays as it was)
-        if was_board then HB.set(false) end
-        if okl then Lib.setUnified(true) end
-        return
-    end
     if mode ~= HomeMenu.displayMode() then HomeMenu.setDisplayMode(mode) end
-    if was_board then HB.set(false) end
-    -- (Bookshelf, a list or tiles chosen off Home: Downloads and the Catalog are two tabs again, shown that
-    -- way; chosen on Home it's Home's view only, the Library tab stays as it is)
-    if okl and not at_home then Lib.setUnified(false) end
+    if okb and HB.enabled() then HB.set(false) end
 end
 
---- Tiles or a list, for Downloads, the other book folders and the Grimmory
---- tab; on the Home tab, the widget board too. on_changed() runs after a change (the Grimmory tab redraws).
+--- Bookshelf, the widget board, a list or tiles, for Home, Downloads, the other book folders and the
+--- Grimmory tab. on_changed() runs after a change (the Grimmory tab redraws).
 function HomeMenu.showDisplay(on_changed)
     local ButtonDialog = require("ui/widget/buttondialog")
     local okc, icons = pcall(require, "common/inline_icon_map")
-    local okb, HB = pcall(require, "gzreader_homeboard")
-    local at_home = okb and HB.atHome() or false
-    local choices, board_on, unified = HomeMenu.displayChoices(at_home)
-    local cur = board_on and "board" or unified and "unified" or HomeMenu.displayMode()
+    local choices, board_on = HomeMenu.displayChoices()
+    local cur = board_on and "board" or HomeMenu.displayMode()
     local dialog
     local buttons = {}
     for _i, d in ipairs(choices) do
@@ -383,7 +364,7 @@ function HomeMenu.showDisplay(on_changed)
                 UIManager:close(dialog)
                 if d.mode ~= cur then
                     UIManager:nextTick(function()
-                        HomeMenu.chooseDisplay(d.mode, at_home)
+                        HomeMenu.chooseDisplay(d.mode)
                         -- the Grimmory tab follows the same choice
                         local cm = package.loaded["gzreader_covermenu"]
                         if cm then pcall(cm.refresh) end
