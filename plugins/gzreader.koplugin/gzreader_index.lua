@@ -112,6 +112,7 @@ local function collect(api, report, magazines)
         page = page + 1
         report(page, pages)
     end
+    Index.collected = every -- (every book as listed, for the library copy; this process only)
     -- (a server whose book lists don't say each book's library, BookOrbit, counts them itself)
     if next(libraries) == nil and type(api.libraryCounts) == "function" then
         libraries = api:libraryCounts() or libraries
@@ -138,7 +139,6 @@ local function collect(api, report, magazines)
     end
     if magazines ~= nil then libraries[tostring(magazines)] = nil end -- (not on the Books page's Libraries)
     return { authors = authors, series = series, genres = genres, libraries = libraries, files = files, total = total, subtitles = subtitles,
-        books = every,
         magazines = mag_ids and { library = magazines, ids = mag_ids } or nil }
 end
 
@@ -189,14 +189,14 @@ function Index.build(plugin, show, on_done)
         Api.poolEnd()
         if data then
             -- the library copy on the Kindle: these books, with the libraries, shelves and lists
-            if data.books then
+            if Index.collected then
                 local okc, cerr2 = pcall(function()
                     local Copy = require("gzreader_libcopy")
-                    local wrote, why = Copy.write(store, data.books, Copy.extras(api, PAGE))
+                    local wrote, why = Copy.write(store, Index.collected, Copy.extras(api, PAGE))
                     if not wrote then error(why) end
                 end)
                 if not okc then Log.warn("library copy: not written:", tostring(cerr2)) end
-                data.books = nil -- (not in the index: it stays small)
+                Index.collected = nil -- (not in the index: it stays small)
             end
             data.built_at = os.time()
             data.server, data.user = store.server, store.username

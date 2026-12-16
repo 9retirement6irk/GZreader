@@ -31311,8 +31311,9 @@ print("The library copy on the Kindle (gzreader_libcopy.lua): the Library, the C
     check(said == "5 books here · 3 h ago", "the account's Rebuild library row says how much is on the Kindle: " .. tostring(said))
     -- the index writes it; the Library and the Catalog use it
     local isrc = io.open(PLUGIN .. "/gzreader_index.lua"):read("*a")
-    check(isrc:find("Copy.write(store, data.books, Copy.extras(api, PAGE))", 1, true) and isrc:find("local MAX_AGE = 6 * 3600", 1, true)
-        and isrc:find("data.books = nil", 1, true), "written by the library index's background process (every 6 hours), not kept in the index")
+    check(isrc:find("Copy.write(store, Index.collected, Copy.extras(api, PAGE))", 1, true) and isrc:find("local MAX_AGE = 6 * 3600", 1, true)
+        and isrc:find("Index.collected = every", 1, true) and not isrc:find("books = every", 1, true),
+        "written by the library index's background process (every 6 hours), not kept in the index")
     local bsrc = io.open(PLUGIN .. "/gzreader_browser.lua"):read("*a")
     check(bsrc:find('require("gzreader_libcopy").browsing(plugin)', 1, true) and bsrc:find('if rawget(self.api, "gz_copy") then return fetch() end', 1, true),
         "the Library and the Catalog browse through it; with Wi-Fi off they don't wait for Wi-Fi")
