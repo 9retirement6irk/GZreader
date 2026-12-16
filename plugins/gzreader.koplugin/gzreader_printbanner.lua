@@ -8,11 +8,13 @@ widget on the screen, which would get every touch and key; it keeps only
 taps on itself and hands everything else to what's under it (the book, a
 tab, a note), so those go on working. A page turned under it paints it again.
 
-What's under the banner is drawn lower by the banner's height while it's up, so
-a toolbar at the top of a page stays in reach (the foot of the page is off
-the screen meanwhile). A book being read stays where it is: its lines would
-otherwise be cut at the bottom, and nothing at its top is tapped. Nor is the
-drawing screen moved: it reads the pen itself, by where things are on the screen.
+A page that fills the screen stays where it is under the banner: the banner
+lies over its top row (the time, the page's name, the battery), so its
+toolbars, the bottom ones too, stay where they are and in reach (the owner,
+2026-12-16: moving the whole page down cut off the toolbars at its foot).
+A smaller window at the top (KOReader's menu, a drop-down) is drawn lower by
+the banner's height while it's up, so the row at its top stays in reach: it
+has the room below it. A book being read and the drawing screen are never moved.
 
 When the print is done the banner says so for a few seconds and goes; when
 it didn't print, it stays until it's tapped.
@@ -38,7 +40,7 @@ local function S(n) return Device.screen:scaleBySize(n) end
 local Banner = InputContainer:extend{ name = "print banner", text = "", frac = nil, on_cancel = nil, done = false, modal = true,
     button = nil, on_tap = nil, on_button = nil, cancel_text = nil }
 
-Banner.HEIGHT = 38 -- (thin: what's under it is drawn this much lower, and loses as much at its foot)
+Banner.HEIGHT = 38 -- (thin: about the height of a page's top row of time, name and battery, which it lies over)
 Banner.KEPT = { tap = true, hold = true, double_tap = true, hold_release = true } -- (a swipe from the top still opens the quick panel)
 
 --- Is `ges` the banner's own (pure): a tap or hold on a strip `h` high at the top?
@@ -64,9 +66,24 @@ end
 --- Pages that stay where they are under the banner: a book being read, the drawing screen.
 Banner.STAYS = { ReaderUI = true, gz_drawscreen = true }
 
+Banner.SMALL = 0.7 -- (a window up to this much of the screen's height is drawn lower under the banner; a bigger one stays)
+
+--- How tall a window is (its dimen, else its size; nil when it can't be told).
+function Banner.heightOf(w)
+    local d = type(w) == "table" and rawget(w, "dimen") or nil
+    if type(d) == "table" and tonumber(d.h) then return tonumber(d.h) end
+    if type(w) == "table" and type(w.getSize) == "function" then
+        local ok, sz = pcall(w.getSize, w)
+        if ok and type(sz) == "table" and tonumber(sz.h) then return tonumber(sz.h) end
+    end
+end
+
 --- The windows to draw lower (pure): those of `stack` ({ widget, x, y } each, bottom first) under
---- `banner` that aren't passing messages, aren't a book being read and aren't lowered already.
-function Banner.toShift(stack, banner)
+--- `banner` that aren't passing messages, aren't a book being read, aren't lowered already, aren't
+--- a page (covers_fullscreen, or more than Banner.SMALL of the screen) and still fit on a screen
+--- `screen_h` high once lowered by `h`: a page stays, the banner lies over its top row, and its foot
+--- (its toolbars) isn't cut off.
+function Banner.toShift(stack, banner, screen_h, h)
     local at
     for i = #stack, 1, -1 do
         if stack[i].widget == banner then at = i; break end
@@ -76,14 +93,19 @@ function Banner.toShift(stack, banner)
         local w = stack[i].widget
         -- (not the drawing screen either, by its name or `gz_no_panel`: it reads the pen and fingers itself, by where things are
         -- on the screen; drawn lower, its toolbar was missed and fingers landed on the page as a pinch)
-        if type(w) == "table" and not w.toast and not Banner.STAYS[w.name or ""] and not w.gz_no_panel and not stack[i].gz_print_shift then out[#out + 1] = stack[i] end
+        if type(w) == "table" and not w.toast and not Banner.STAYS[w.name or ""] and not w.gz_no_panel and not stack[i].gz_print_shift
+                and not w.covers_fullscreen then
+            -- (only a window that takes up to Banner.SMALL of the screen: a menu or a drop-down, with room under it)
+            local wh = Banner.heightOf(w)
+            if wh and screen_h and h and wh <= screen_h * Banner.SMALL and (stack[i].y or 0) + wh + h <= screen_h then out[#out + 1] = stack[i] end
+        end
     end
     return out
 end
 
 --- Draw what's under the banner lower by its height. True when anything moved.
 function Banner:shift()
-    local list = Banner.toShift(UIManager._window_stack, self)
+    local list = Banner.toShift(UIManager._window_stack, self, Device.screen:getHeight(), self.dimen.h)
     for _i, win in ipairs(list) do
         win.gz_print_shift = self.dimen.h
         win.y = (win.y or 0) + self.dimen.h

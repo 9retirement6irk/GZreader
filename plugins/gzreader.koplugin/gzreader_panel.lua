@@ -278,7 +278,8 @@ function Panel.catalog()
             { id = "music", label = _("Music"), note = _("while it plays"), available = Touch.player },
             { id = "audiobook", label = _("Audiobook"), note = _("while one plays"), available = Touch.player },
             { id = "output", label = _("Output"), note = _("with Music Assistant, while this Kindle plays over Bluetooth"), available = Touch.btAudio },
-            { id = "tasks", label = _("Background tasks"), note = _("while one is running") },
+            { id = "tasks", label = _("Background tasks"), note = _("while one is running; Kindles with keys (a touch screen has the downloads bar)"),
+                available = function() return not require("gzreader_downloadbanner").on() end },
         } },
         { id = "book", title = _("This book"), tiles = {
             { id = "sync", label = _("Sync with Grimmory"), note = _("Grimmory's books") },
@@ -622,8 +623,10 @@ function Panel.homeTiles(plugin, book)
     list[#list + 1] = musicTile(plugin)
     list[#list + 1] = audiobookTile(plugin)
     list[#list + 1] = Panel.outputTile(plugin)
+    -- (the downloads tile: only where there's no downloads bar, on a Kindle with keys; a touch screen's bar
+    -- across the top says what's downloading, and a tap on it has All downloads: the owner, 2026-12-16)
     local Tasks = require("gzreader_tasks")
-    if Tasks.count() > 0 then
+    if Tasks.count() > 0 and not require("gzreader_downloadbanner").on() then
         local item = Tasks.menuItem()
         list[#list + 1] = { id = "tasks", icon = "updates", label = item.text_func(), run = function() item.callback() end }
     end

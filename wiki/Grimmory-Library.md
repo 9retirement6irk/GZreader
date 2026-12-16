@@ -24,7 +24,7 @@ If a list looks out of date: **Refresh list from Grimmory** at the top of Author
 
 ## Downloading
 
-Pick a book and its page fills the screen: the cover beside its title, author, the rating others gave it as stars, and the server it's on; **Not on this device** with its format and size; a row of facts (published, language, pages, file); the description (page keys or a swipe scroll it); and its genres. Press **Download** (or **Download & open**); **‹ Back**, a swipe to the right or the Back key leaves the page. Books download in the background with a progress bar; pick more and they wait in a queue. While anything downloads, the quick panel has a **Downloads** tile listing them, and the status bar shows the progress.
+Pick a book and its page fills the screen: the cover beside its title, author, the rating others gave it as stars, and the server it's on; **Not on this device** with its format and size; a row of facts (published, language, pages, file); the description (page keys or a swipe scroll it); and its genres. Press **Download** (or **Download & open**); **‹ Back**, a swipe to the right or the Back key leaves the page. Books download in the background with a progress bar; pick more and they wait in a queue. While anything downloads, the status bar shows the progress; on a touch screen the bar across the top lists them (tap it, then **All downloads**), and on a Kindle with keys the quick panel has a **Downloads** tile.
 
 At the foot of the page are the books that go with it, as on BookOrbit's book page: **More in series**, **By author** and **Similar**, each shown only when the server has some (Similar is what the server recommends; a Kindle syncing through a computer has the first two). Tap a name to see its row of covers, **›** for more of them, and a cover to go to that book: its own page, or the book itself when it's already on the device (marked ✓). With the 5-way, go down past the Download buttons to reach them.
 
@@ -33,7 +33,7 @@ At the foot of the page are the books that go with it, as on BookOrbit's book pa
 - **Stop** on the bar stops that download. A tap anywhere else on the bar gives **Stop this download**, **Hide the bar** (the downloads go on; it stays away until they're all done), **All downloads** and, with books waiting, **Empty the book queue**.
 - When a book is here the bar says **Downloaded** for a few seconds, with **Open**. It isn't opened by itself.
 - Audiobooks, music and an audiobook being prepared show on the same bar. One that can't be stopped from the bar has **Hide** instead of Stop.
-- A page under the bar is drawn a little lower while it's up; a book being read stays where it is.
+- The bar lies over the page's top row (the time, the page's name, the battery); the page itself doesn't move, so toolbars at its foot stay in reach. A menu that drops down from the top (KOReader's menu) is drawn just below the bar.
 
 On a Kindle with keys a download shows its progress window as before; any key gives its options.
 

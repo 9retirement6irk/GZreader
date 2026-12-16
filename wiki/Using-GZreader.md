@@ -9,7 +9,7 @@ Press **Menu**, or on a touch screen tap the top or swipe down from the top. It 
 - **This book** (while reading): sync, Reader tools (font, layout, search, bookmarks), bookmark, read aloud, story guide (BookOrbit's, for its books that have one → [BookOrbit](BookOrbit#story-guide)), flashcards and mark up.
 - **Your tiles**: **Notes** and **Quick note** to start with. **House**, **Calendar** and **Recipes** are added by themselves the first time Home Assistant, a calendar or Mealie is connected. Every one of Your tiles works at Home and while reading. While reading, a tab's page (House, Calendar, Recipes, Catalog…) opens full screen over the book, and closing it takes you back to your page. Notes opens beside the book on a big screen (the Scribe), with the book on half the screen.
 
-Music and Audiobook tiles appear while something plays, and Downloads while something downloads. Touch Kindles also get light, warmth and volume sliders.
+Music and Audiobook tiles appear while something plays; on a Kindle with keys, Downloads appears while something downloads (a touch screen shows downloads in a bar across the top instead). Touch Kindles also get light, warmth and volume sliders.
 
 ![The quick panel at Home](https://raw.githubusercontent.com/9retirement6irk/GZreader/main/docs/screenshots/colour/home-menu.png)
 
