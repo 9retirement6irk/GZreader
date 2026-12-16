@@ -1040,13 +1040,24 @@ end
 
 ---------------------------------------------------------------- the setup guide
 
---- The setup guide's page about Home's shelf: its choices (ticked as they are now).
+--- The setup guide's page about Home: its choices. The first time the guide asks, the daily
+--- paper and the game board are ticked (the owner, 2026-12-15: on unless you untick them); once
+--- it has asked, they're ticked as they are now. Home as a widget board (gzreader_homeboard.lua)
+--- is ticked as it is.
 function Board.setupChoices(plugin)
     local D = require("gzreader_daily")
+    local first = not Board.setupAsked(plugin)
+    local okb, HB = pcall(require, "gzreader_homeboard")
     return {
-        { id = "gz_paper", text = _("The daily paper (news from feeds you choose, puzzles)"), checked = D.enabled(plugin) },
-        { id = "gz_games", text = _("The game board (crosswords, word searches and more)"), checked = Board.enabled(plugin) },
+        { id = "gz_paper", text = _("The daily paper (news from feeds you choose, puzzles)"), checked = first or D.enabled(plugin) },
+        { id = "gz_games", text = _("The game board (crosswords, word searches and more)"), checked = first or Board.enabled(plugin) },
+        { id = "gz_board", text = _("Home as a widget board (your day as cards)"), checked = okb and HB.enabled() or false },
     }
+end
+
+--- Has the setup guide's page been answered on this device?
+function Board.setupAsked(plugin)
+    return type(plugin.store) == "table" and type(plugin.store.games) == "table" and plugin.store.games.setup_asked == true
 end
 
 --- … and what's ticked, done.
@@ -1060,6 +1071,12 @@ function Board.applySetup(plugin, sel)
         require("gzreader_log").info("setup guide: daily paper", paper and "on" or "off")
     end
     if (sel.gz_games == true) ~= Board.enabled(plugin) then Board.setEnabled(plugin, sel.gz_games == true) end
+    Board.store(plugin).setup_asked = true
+    -- (Home as a widget board: only when the page offered it, and only when it changes)
+    if sel.gz_board ~= nil then
+        local okb, HB = pcall(require, "gzreader_homeboard")
+        if okb and (sel.gz_board == true) ~= HB.enabled() then pcall(HB.set, sel.gz_board == true) end
+    end
     plugin:save()
 end
 

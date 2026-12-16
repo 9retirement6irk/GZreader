@@ -1327,23 +1327,29 @@ function M.build_install_pages(ctx)
         for i, page in ipairs(pages) do if page.title == _("Library View") then at = i + 1 end end
         table.insert(pages, at, recent_page)
     end
-    -- GZreader: what stands on Home's shelf among the books: the daily paper and/or
-    -- the game board (both off unless ticked; gzreader_gameboard.lua), after the
-    -- other pages about Home
+    -- GZreader: what Home has: the daily paper and the game board (ticked the first time
+    -- the guide asks; gzreader_gameboard.lua), and Home as a widget board instead of
+    -- the bookshelves; after the other pages about Home
     local okh, shelf_page = pcall(function()
         local g = grimmoryPlugin(ctx)
         local okb, Board = pcall(require, "gzreader_gameboard")
         if not (g and okb and type(g.store) == "table") then return nil end
         return {
-            title       = _("On Home's shelf"),
-            description = _("Two things can stand on Home's bookshelf among your books:") .. "\n"
-                .. _("The daily paper: news from feeds you choose, once a day.") .. "\n"
+            title       = _("On Home"),
+            description = _("The daily paper: news from feeds you choose, once a day.") .. "\n"
                 .. _("The game board: the paper's puzzles, and themed ones from your books, the season or a category, with achievements.") .. "\n"
-                .. _("Either can be changed later in Settings."),
+                .. _("Both stand on Home's bookshelf among your books, or are cards on the widget board.") .. "\n"
+                .. _("The widget board: Home as cards of your day (what you're reading, the paper, notes, the calendar and more) in place of the bookshelves.") .. "\n"
+                .. _("Each can be changed later (Settings, and View in the quick panel)."),
             choice_type = "checkbox",
             gz_home_shelf = true,
             choices     = Board.setupChoices(g),
-            on_apply    = function(sel) pcall(Board.applySetup, g, sel) end,
+            -- (the board's tick said either way: unticked turns it off; without it, it's left as it is)
+            on_apply    = function(sel)
+                sel = type(sel) == "table" and sel or {}
+                sel.gz_board = sel.gz_board == true
+                pcall(Board.applySetup, g, sel)
+            end,
         }
     end)
     if okh and shelf_page then
