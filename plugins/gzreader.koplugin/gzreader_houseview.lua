@@ -1,6 +1,7 @@
 --[[--
-The House tab in the Bookshelf view (common/gz_view.lua; the other views
-keep the list, gzreader_house.lua): Tactile Bento — clean Widget Board cards
+The House tab, in every view (it was the Bookshelf view's alone until the owner
+asked for it everywhere, 2026-12-16; gzreader_house.lua's list is only what's
+left if the board can't be drawn): Tactile Bento — clean Widget Board cards
 fitted with skeuomorphic Home Assistant controls.
 
 Board ("Home Assistant"):
@@ -138,11 +139,12 @@ end
 
 ---------------------------------------------------------------- grouping & summaries
 
---- When Tactile Bento takes over the House tab: Bookshelf view, with a
---- loaded house (devices, Scents, or the all-hidden empty notice).
+--- When the board takes over the House tab: with a loaded house (devices, Scents, or the
+--- all-hidden empty notice), in every view (the owner, 2026-12-16: "It should replace the view on
+--- every view mode and get rid of the current one"; it used to be the Bookshelf view's alone, the
+--- other views showing a list). The list is only what's left if the board can't be drawn.
 function View.applies(m, tab)
     if type(m) ~= "table" or type(m.item_table) ~= "table" or not (tab and tab.house) then return false end
-    if not Shop().bookshelf() then return false end
     for _i, it in ipairs(m.item_table) do
         if type(it) == "table" and (it.gz_house_id or it.gz_scents or it.gz_house_empty) then return true end
     end

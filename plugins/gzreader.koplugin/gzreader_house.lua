@@ -19,9 +19,9 @@ before and after, the volume, shuffle and repeat, on and off, the ones it
 can do; a Music Assistant player also chooses what to play (its playlists,
 albums, artists, radio, or a search).
 
-In the Bookshelf view the tab is drawn as a Tactile Bento board of cards
-with skeuomorphic controls (gzreader_houseview.lua); the other views keep
-this list.
+The tab is drawn as a Tactile Bento board of cards with skeuomorphic controls
+(gzreader_houseview.lua) in every view; this list is what it's made from, and
+what shows only if the board can't be drawn.
 
 Rooms are Home Assistant's areas; with a token that isn't an administrator's
 the list is grouped by kind instead (gzreader_homeassistant.lua says why).
@@ -864,7 +864,7 @@ function House.show(plugin)
     self.menu.key_events.LeftButtonTap = nil
     pcall(require("gzreader_tabs").decorate, self.menu, _("House"))
     require("gzreader_rows").apply(self.menu)
-    -- the Bookshelf view: Tactile Bento board (gzreader_houseview.lua)
+    -- every view: the board (gzreader_houseview.lua)
     pcall(function() require("gzreader_houseview").apply(self) end)
     -- Alt + Q, W, E… switch the bottom tabs (as in the other tabs)
     local digits = { "1", "2", "3", "4", "5", "6", "7", "8", "9" }

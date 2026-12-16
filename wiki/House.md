@@ -19,7 +19,7 @@ Use an **administrator's** token to see your rooms. Another user's token still w
 
 ## What the tab shows
 
-In the Bookshelf view the tab is a **Tactile Bento** board titled **Home Assistant**, combining widget-board cards with skeuomorphic controls:
+In every view (Bookshelf, the lists or covers) the tab is a **Tactile Bento** board titled **Home Assistant**, combining widget-board cards with skeuomorphic controls:
 
 <img src="https://raw.githubusercontent.com/9retirement6irk/GZreader/main/docs/screenshots/pw-house-wall.png" alt="The House tab on a Paperwhite" width="300">
 

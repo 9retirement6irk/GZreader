@@ -1083,9 +1083,10 @@ print("House tab in the Bookshelf view: the rooms as a wall (where things go, th
     check(View.applies({ item_table = witems }, tab) == true and View.applies({ item_table = { witems[1] } }, tab) == false
         and View.applies({ item_table = { witems[1], { text = "Empty", gz_house_empty = true } } }, tab) == true
         and View.applies({ item_table = witems }, { house = nil }) == false,
-        "tactile bento: applies in Bookshelf view when house has devices, Scents, or all-hidden notice")
+        "tactile bento: applies when the house has devices, Scents, or the all-hidden notice")
     shelf = false
-    check(View.applies({ item_table = witems }, tab) == false, "tactile bento: only in the Bookshelf view; the other views keep the list")
+    check(View.applies({ item_table = witems }, tab) == true and View.applies({ item_table = witems }, { house = nil }) == false,
+        "the House board is the tab's look in every view, not the Bookshelf view's alone (the list is gone)")
     shelf = true
 
     -- View.hallway / summary / plateLines / homeLevel helpers
@@ -1135,9 +1136,10 @@ print("House tab in the Bookshelf view: the rooms as a wall (where things go, th
     m:onSelectByShortCut(nil, { key = "Z" })
     check(picked == nil and #drawn == 0, "tactile bento: unbound letter does nothing")
     shelf = false
+    edited = 0
     m:updateItems()
     m:onSelectByShortCut(nil, { key = "Q" })
-    check(m._gz_wall == nil and drawn[1] == "list" and drawn[2] == "list key", "another view: the list, with its own letters")
+    check(m._gz_wall ~= nil and #drawn == 0 and edited == 1, "another view (not Bookshelf): the board all the same, with its own letters; no list")
     shelf = true
     drawn = {}
     local was_layout = View.bentoLayout
