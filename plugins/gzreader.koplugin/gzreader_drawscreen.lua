@@ -54,6 +54,9 @@ local Screen = Device.screen
 local S = function(px) return Screen:scaleBySize(px) end
 
 local DrawScreen = InputContainer:extend{
+    -- (the quick panel opens here by the screen's own pull from the top: gzreader_sketch.lua tells it from
+    -- a pen or finger stroke that starts near the top; gzreader_panelgate.lua's swipe would open it mid-stroke)
+    gz_no_panel = true,
     ox = 0, oy = 0, -- (where its corner is on the screen: not 0, 0 in a pane beside a book)
     name = "gz_drawscreen",
     covers_fullscreen = true,

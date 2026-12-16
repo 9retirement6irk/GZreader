@@ -353,3 +353,8 @@ the highlight stays on the first sentence.
 `fit_pictures_bars.lua` (any touch model; `GZ_EMU_BOOK` = a picture book, e.g. a fixed-layout EPUB): Fit pictures → Bigger when the bars are hidden. The book's margins with the bars shown, hidden with a tap, with the option off, and shown again, in `<out>/fit_bars.txt`, with shots `bars-*`.
 
 `home_server_recent.lua` (any model; `demo/demo_grimmory.py` on 18080): Home's *Recently read on every device*. Signs in, downloads one book and reads it here, turns the option on: the current book and the Recent strip then also show what Grimmory has in progress (books that aren't here with an arrow, audiobooks as cassettes), then a tap on a book that isn't here (its page) and on an audiobook (its question). `GZ_EMU_TAPE=1`: one audiobook is on the Kindle too; `GZ_EMU_NO_BOOK=1`: nothing read here; `GZ_EMU_VIEW=covers`: the strip as covers; `GZ_EMU_PICK="x,y"`: a tap there first (a cassette on the shelf turns to face out). Prints the merged list and what each tap opened.
+
+`panel_everywhere.lua` (a touch model): opens GZreader's full-screen pages one after another,
+swipes down from the top of the screen and writes whether the quick panel opened to
+`<out>/panel-everywhere.txt` (`GZ_GATE_OFF=1`: with `gzreader_panelgate.lua` switched off). Add a
+new page to its `PAGES` list.
