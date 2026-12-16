@@ -440,9 +440,6 @@ class Database:
     def is_guest(self, user_id):
         return self.one("SELECT 1 FROM guests WHERE user_id = ?", (user_id,)) is not None
 
-    def manager_count(self):
-        return self.one("SELECT COUNT(*) AS n FROM users WHERE is_admin = 1")["n"]
-
     def update_user(self, user_id, **fields):
         allowed = {"display_name", "email", "pw_hash", "oidc_sub", "is_admin"}
         names = [k for k in fields if k in allowed]

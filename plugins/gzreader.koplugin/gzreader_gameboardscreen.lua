@@ -642,9 +642,6 @@ function Screen_.newGameAsk(plugin, kind, page, alone)
     end)
 end
 
---- (Bingo's, as it was first called)
-function Screen_.askBingo(plugin, on_alone, on_room) return Screen_.askHub(plugin, "bingo", on_alone, on_room) end
-
 ---------------------------------------------------------------- the board
 
 local Page

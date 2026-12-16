@@ -156,7 +156,8 @@ function WT.isWord(w)
     return found
 end
 
---- (for tests: read the list again)
+--- (for tests: read the list again. Nothing on main calls it, but the tests of Five Letters and the
+--- word games after it do: #687.)
 function WT.forgetWords() Dict = {} end
 
 ---------------------------------------------------------------- a turn checked
