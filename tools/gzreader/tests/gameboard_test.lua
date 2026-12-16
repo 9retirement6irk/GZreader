@@ -1937,7 +1937,9 @@ do
     for _i, page in ipairs({ { "gzreader_gameboardscreen.lua", "GbHome" }, { "gzreader_puzzlescreen.lua", "PzHome" }, { "gzreader_bingoscreen.lua", "BgHome" },
             { "gzreader_mosaicscreen.lua", "MoHome" }, { "gzreader_mancalascreen.lua", "MaHome" }, { "gzreader_wordtilesscreen.lua", "WtHome" } }) do
         local t = src(page[1])
-        if not (t:find(page[2] .. ' = { { "Home" } }', 1, true) and t:find("on" .. page[2] .. '() return require("gzreader_tabs").goHome(self)', 1, true)) then all = false end
+        if not (t:find(page[2] .. ' = { { "Home" } }', 1, true) and (t:find("on" .. page[2] .. '() return require("gzreader_tabs").goHome(self)', 1, true)
+                -- (the board in its tab: its tab view is what closes)
+                or t:find("on" .. page[2] .. '() return require("gzreader_tabs").goHome(self.host or self)', 1, true))) then all = false end
     end
     check(all, "the board and each game answer the Home key: out of them all, to Home")
 end

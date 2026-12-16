@@ -3688,6 +3688,99 @@ print("Podcasts (PinePods): the sign-in, the lists, an episode's audio, your pla
         and zdef:find("ct_podcasts = false", 1, true) and zdef:find("action = { gzreader_podcasts = true }", 1, true)
         and tree:find('page("podcastsSettingsItems")', 1, true) and icon_f ~= nil and lfs.attributes(Pod.ICON, "mode") == "file",
         "the Podcasts tab: an action, off by default, with its icon; Settings → Accounts and services has Podcasts")
+    -- the Games, Paper and Podcasts tabs are there to add (gzreader_tabs.lua offered / listIn / offer)
+    do
+        local TabsO = require("gzreader_tabs")
+        local offered = TabsO.offered()
+        local ids = {}
+        for _i, e in ipairs(offered) do ids[#ids + 1] = e.id end
+        check(offered[1].id == "ct_games" and offered[1].action.gzreader_games and offered[1].icon == "tab_games"
+            and offered[2].id == "ct_paper" and offered[2].action.gzreader_paper and offered[2].icon == "tab_news",
+            "tabs to add: Games and Paper, as actions with icons (" .. table.concat(ids, ",") .. ")")
+        -- (ZenOS's defaults carry the same entries)
+        local same = true
+        for _i, e in ipairs(offered) do
+            if e.id ~= "ct_podcasts" then
+                same = same and zdef:find('id = "' .. e.id .. '"', 1, true) ~= nil and zdef:find(e.id .. " = false", 1, true) ~= nil
+                    and zdef:find("action = { " .. next(e.action) .. " = true }", 1, true) ~= nil and zdef:find('icon = "' .. e.icon .. '"', 1, true) ~= nil
+            end
+        end
+        check(same, "tabs to add: ZenOS's defaults define the same tabs, off")
+        -- a tab bar saved before the tabs existed: they're listed, off; what's there is left alone
+        local nb = { show_tabs = { home = true, ct_podcasts = true }, tab_order = { "home", "ct_podcasts", "books" },
+            custom_tabs = { { id = "ct_podcasts", type = "action", action = { gzreader_podcasts = true }, label = "Mine" } } }
+        local three = { offered[1], offered[2], { id = "ct_podcasts", type = "action", action = { gzreader_podcasts = true }, label = "Podcasts" } }
+        local n = TabsO.listIn(nb, three)
+        check(n == 2 and table.concat(nb.tab_order, ",") == "home,ct_podcasts,books,ct_games,ct_paper" and #nb.custom_tabs == 3
+            and nb.custom_tabs[1].label == "Mine" and nb.show_tabs.ct_podcasts == true
+            and nb.show_tabs.ct_games == false and nb.show_tabs.ct_paper == false,
+            "tabs to add: listed off in an older tab bar; a tab that's there keeps its place and state (" .. n .. ": " .. table.concat(nb.tab_order, ",") .. ")")
+        check(TabsO.listIn(nb, three) == 0 and #nb.custom_tabs == 3 and #nb.tab_order == 5, "tabs to add: listing again adds nothing")
+        local bare = {}
+        check(TabsO.listIn(bare, { offered[1] }) == 1 and bare.tab_order[1] == "ct_games" and bare.show_tabs.ct_games == false
+            and TabsO.listIn(nil, three) == 0, "tabs to add: an empty tab bar's settings are filled; none at all is left")
+        -- offer(): saved once when something was added, not again
+        local saves = 0
+        local zen2 = { config = { navbar = { show_tabs = {}, tab_order = { "home" }, custom_tabs = {} } }, saveConfig = function() saves = saves + 1 end }
+        local was = rawget(_G, "__ZEN_UI_PLUGIN")
+        rawset(_G, "__ZEN_UI_PLUGIN", zen2)
+        local was_fm2 = package.loaded["apps/filemanager/filemanager"]
+        package.loaded["apps/filemanager/filemanager"] = { instance = nil }
+        local first, again = TabsO.offer(), TabsO.offer()
+        check(first >= 2 and again == 0 and saves == 1 and zen2.config.navbar.show_tabs.ct_games == false,
+            "tabs to add: offered at start, saved once (" .. first .. ", " .. again .. ", " .. saves .. ")")
+        -- turning one on from its Settings row puts it in the bar
+        check(TabsO.shown("ct_games") == false and TabsO.setShown("ct_games", true, offered[1]) and TabsO.shown("ct_games") == true,
+            "tabs to add: the Games tab turned on")
+        package.loaded["apps/filemanager/filemanager"] = was_fm2
+        rawset(_G, "__ZEN_UI_PLUGIN", was)
+        check(main_src:find('Dispatcher:registerAction("gzreader_games"', 1, true) and main_src:find('event = "ShowGzGameBoard"', 1, true)
+            and main_src:find("function Grimmory:onShowGzGameBoard()", 1, true) and main_src:find('event = "ShowGzPaperTab"', 1, true)
+            and main_src:find("function Grimmory:onShowGzPaperTab()", 1, true) and main_src:find('require("gzreader_tabs").offer()', 1, true),
+            "the Games and Paper tabs: their actions open the game board and the paper; the tabs are offered at start")
+        -- the Paper tab with the paper off: asks, and Turn on turns it on and opens it
+        local PaperT, DailyT = require("gzreader_dailyscreen"), require("gzreader_daily")
+        local UIManager = require("ui/uimanager")
+        local keep_show, keep_ui, keep_en = PaperT.showTab, UIManager.show, DailyT.enabled
+        local opened, asked, saved_p = 0, nil, 0
+        PaperT.showTab = function() opened = opened + 1 end
+        UIManager.show = function(_s, w) asked = w end
+        local st = { enabled = false }
+        local keep_store = DailyT.store
+        DailyT.store = function() return st end
+        DailyT.enabled = function() return st.enabled == true end
+        local plug = { save = function() saved_p = saved_p + 1 end }
+        PaperT.showFromTab(plug)
+        local q = asked and asked.text or ""
+        check(opened == 0 and asked and q:find("Turn it on?", 1, true) and type(asked.ok_callback) == "function", "the Paper tab, paper off: asks before turning it on")
+        if asked and asked.ok_callback then asked.ok_callback() end
+        check(st.enabled == true and saved_p == 1 and opened == 1, "the Paper tab: Turn on turns the paper on and opens it")
+        PaperT.showFromTab(plug)
+        check(opened == 2, "the Paper tab, paper on: opens it")
+        PaperT.showTab, UIManager.show, DailyT.enabled, DailyT.store = keep_show, keep_ui, keep_en, keep_store
+        -- in their tabs the pages are drawn inside a tab view (Tabs.host): no close button, Back and Home left to the view
+        local bsrc = io.open(PLUGIN .. "/gzreader_gameboardscreen.lua"):read("*a")
+        local psrc = io.open(PLUGIN .. "/gzreader_dailyscreen.lua"):read("*a")
+        local tsrc = io.open(PLUGIN .. "/gzreader_tabs.lua"):read("*a")
+        check(TabsO.IDS.ct_games == true and TabsO.IDS.ct_paper == true and type(TabsO.host) == "function"
+            and tsrc:find("_gz_navbar_tab_id = opts.id, _gz_host = true", 1, true) and tsrc:find("pcall(Tabs.decorate, menu, opts.label)", 1, true),
+            "the Games and Paper tabs are tab views like the others: they close each other, with ZenOS's status row and the tab bar")
+        check(main_src:find('require("gzreader_gameboardscreen").showTab(self)', 1, true) and main_src:find('require("gzreader_dailyscreen").showFromTab(self)', 1, true)
+            and bsrc:find("function Screen_.showTab(plugin)", 1, true) and psrc:find("function Paper.showTab(plugin)", 1, true),
+            "the tabs open the board and the paper in a tab view (showTab)")
+        check(bsrc:find("self.close = (self.touch and not self.host) and", 1, true) and psrc:find("if Device:isTouchDevice() and not self.host then", 1, true)
+            and bsrc:find("if self.host then self.key_events.GbClose, self.key_events.GbHome = nil, nil end", 1, true)
+            and psrc:find("if self.host then self.key_events.GzClose, self.key_events.GzHome = nil, nil end", 1, true),
+            "in a tab: no close button, and Back and Home aren't the page's")
+        check(bsrc:find("UIManager:setDirty(self.host or self,", 1, true) and psrc:find("UIManager:setDirty(self.host or self,", 1, true)
+            and not bsrc:find('UIManager:setDirty(self, "ui")', 1, true),
+            "in a tab: the page is drawn again through its tab view")
+        -- over a book there's no tab bar: no tab view (the caller shows the full-screen page)
+        local keep_over = TabsO.overBook
+        TabsO.overBook = function() return true end
+        check(TabsO.host{ id = "ct_games", label = "Games", make = function() error("not made") end } == nil, "over a book: no tab view")
+        TabsO.overBook = keep_over
+    end
     if icon_f then icon_f:close() end
     -- the widget board's card
     -- (the board asks every part of GZreader what it has: what it loads here for the first time is unloaded

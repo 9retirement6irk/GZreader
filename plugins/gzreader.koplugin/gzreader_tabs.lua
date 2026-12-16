@@ -8,8 +8,25 @@ local UIManager = require("ui/uimanager")
 
 local Tabs = {
     IDS = { ct_grimmory = true, ct_notes = true, ct_calendar = true, ct_music = true, ct_audiobooks = true, ct_house = true, ct_recipes = true,
-        ct_podcasts = true },
+        ct_podcasts = true, ct_games = true, ct_paper = true },
 }
+
+-- The game board's and the daily paper's tabs: their pages drawn inside a tab view (Tabs.host), under ZenOS's status
+-- row and over the tab bar, with no close button.
+Tabs.GAMES_ID, Tabs.PAPER_ID = "ct_games", "ct_paper"
+
+--- GZreader's tabs that any device may add, as ZenOS's tab list has them (config/defaults.lua has the same): the
+--- game board, the daily paper, and Podcasts where sound can be played. (The owner asked for these three to be there
+--- to add, 2026-12-16.)
+function Tabs.offered()
+    local out = {
+        { id = Tabs.GAMES_ID, type = "action", action = { gzreader_games = true }, label = "Games", icon = "tab_games" },
+        { id = Tabs.PAPER_ID, type = "action", action = { gzreader_paper = true }, label = "Paper", icon = "tab_news" },
+    }
+    local ok, can = pcall(function() return require("gzreader_podcasts").available() end)
+    if ok and can then out[#out + 1] = require("gzreader_podcasts").tabEntry() end
+    return out
+end
 
 --- Close GZreader's other tab views. ZenOS opens an action tab on top of the
 --- one that's open, so switching between them stacked full-screen views.
@@ -100,6 +117,40 @@ function Tabs.setShown(id, on, entry, full)
     return true
 end
 
+--- List `entries` (Tabs.offered) in a tab bar's settings `nb` (ZenOS's config.navbar) when they aren't: each known to
+--- the tab list and in its order, off until turned on. A tab that's there already is left as it is (on or off, where
+--- it stands). Pure. Returns how many were added.
+function Tabs.listIn(nb, entries)
+    if type(nb) ~= "table" then return 0 end
+    nb.show_tabs = type(nb.show_tabs) == "table" and nb.show_tabs or {}
+    nb.tab_order = type(nb.tab_order) == "table" and nb.tab_order or {}
+    nb.custom_tabs = type(nb.custom_tabs) == "table" and nb.custom_tabs or {}
+    local added = 0
+    for _i, entry in ipairs(entries or {}) do
+        local known, listed = false, false
+        for _j, t in ipairs(nb.custom_tabs) do if type(t) == "table" and t.id == entry.id then known = true end end
+        for _j, t in ipairs(nb.tab_order) do if t == entry.id then listed = true end end
+        if not known then table.insert(nb.custom_tabs, entry) end
+        if not listed then table.insert(nb.tab_order, entry.id) end
+        if nb.show_tabs[entry.id] == nil then nb.show_tabs[entry.id] = false end
+        if not (known and listed) then added = added + 1 end
+    end
+    return added
+end
+
+--- Make sure the tabs any device may add are in Settings → Home and tabs → Tab bar → Tabs (a tab bar set up before
+--- a tab existed doesn't list it). Run once GZreader and ZenOS are both up. Returns how many were added.
+function Tabs.offer()
+    local nb, zen = navbar()
+    if not nb then return 0 end
+    local added = Tabs.listIn(nb, Tabs.offered())
+    if added > 0 then
+        if type(zen.saveConfig) == "function" then pcall(zen.saveConfig, zen) end
+        require("gzreader_log").info("tabs: listed", added, "more to add")
+    end
+    return added
+end
+
 --- ZenOS's status row in a tab view's title, with `label`; no close button.
 function Tabs.decorate(menu, label)
     local zen = Tabs.zen()
@@ -115,6 +166,89 @@ function Tabs.decorate(menu, label)
     })
     -- touch Kindles: the buttons in place of the key hints (a new title bar loses them)
     if menu._gz_actions then pcall(require("gzreader_touch").actionRow, menu) end
+end
+
+--- A tab view that holds a page of our own drawing (the game board, the daily paper): a list view like the other
+--- tabs' (ZenOS's status row with `label` as its title, the tab bar under it), its rows' space given to the page.
+--- opts: id (the tab's), label, make(w, h, menu) → the page widget for that space (an InputContainer that paints
+--- at the x, y it's given and takes its taps there), on_close(). Returns the view (shown), or nil over a book
+--- (no tab bar there: the caller shows its full-screen page).
+function Tabs.host(opts)
+    if Tabs.overBook() then return nil end
+    pcall(Tabs.closeOthers, opts.id)
+    local Menu = require("ui/widget/menu")
+    local menu = Menu:new{
+        title = opts.label, item_table = {}, covers_fullscreen = true, is_borderless = true,
+        is_popout = false, title_bar_fm_style = true,
+        _gz_navbar_tab_id = opts.id, _gz_host = true,
+    }
+    menu._gz_navbar_tab_id = opts.id
+    menu.key_events = menu.key_events or {}
+    menu.key_events.LeftButtonTap = nil
+    pcall(Tabs.decorate, menu, opts.label)
+    -- the title is the status row alone: the subtitle's line under it goes to the page (a list's title keeps it)
+    pcall(function()
+        local tb = menu.title_bar
+        local group = tb and tb.title_group
+        if not (group and #group >= 4) then return end
+        local VerticalSpan = require("ui/widget/verticalspan")
+        local old = group[4]
+        group[4] = VerticalSpan:new{ width = 0 }
+        if old and old.free then pcall(old.free, old) end
+        group:resetLayout()
+        tb.titlebar_height = group:getSize().h + require("device").screen:scaleBySize(4)
+        if tb.dimen then tb.dimen.h = tb.titlebar_height end
+        -- (the title bar keeps its size once made: said again, so the page starts where the title now ends)
+        tb._size = { w = tb.dimen and tb.dimen.w or tb.width, h = tb.titlebar_height }
+    end)
+    -- the page in the rows' place, made again when the space changes (a turn of the screen)
+    menu.updateItems = function(m, _select_number, no_recalculate_dimen)
+        local old_dimen = m.dimen and m.dimen:copy()
+        m:_recalculateDimen(no_recalculate_dimen)
+        -- (down to the tab bar: with one page there's no page line at the foot to keep room for)
+        local top = m.title_bar and math.max(m.title_bar:getHeight(), m.title_bar:getSize().h) or 0
+        local w, h = m.item_dimen.w, math.max(m.available_height, (m.inner_dimen and m.inner_dimen.h or 0) - top)
+        m.page, m.page_num = 1, 1
+        m.layout = {}
+        local page = m._gz_page
+        if not page or page._gz_w ~= w or page._gz_h ~= h then
+            if page and page.onCloseWidget then pcall(page.onCloseWidget, page) end
+            page = opts.make(w, h, m)
+            page._gz_w, page._gz_h = w, h
+            m._gz_page = page
+        end
+        m.item_group:clear()
+        if m.page_info then m.page_info:resetLayout() end
+        if m.return_button then m.return_button:resetLayout() end
+        if m.content_group then m.content_group:resetLayout() end
+        table.insert(m.item_group, page)
+        pcall(m.updatePageInfo, m, 1)
+        UIManager:setDirty(m.show_parent or m, function()
+            return "ui", old_dimen and old_dimen:combine(m.dimen) or m.dimen
+        end)
+    end
+    -- Alt + Q, W, E… switch the bottom tabs (as in the other tabs)
+    local digits = { "1", "2", "3", "4", "5", "6", "7", "8", "9" }
+    local row = { "Q", "W", "E", "R", "T", "Y", "U", "I", "O" }
+    menu.key_events.GzTabKey = { { "Alt", digits }, { "Alt", row } }
+    menu.onGzTabKey = function(m, _args, key)
+        UIManager:close(m)
+        UIManager:nextTick(function()
+            local FileManager = require("apps/filemanager/filemanager")
+            local fc = FileManager.instance and FileManager.instance.file_chooser
+            if fc and fc.onKeyPress then fc:onKeyPress(key) end
+        end)
+        return true
+    end
+    local orig_close = menu.onCloseWidget
+    menu.onCloseWidget = function(m, ...)
+        m._gz_closed = true
+        if opts.on_close then pcall(opts.on_close) end
+        if orig_close then return orig_close(m, ...) end
+    end
+    menu:updateItems(1)
+    UIManager:show(menu)
+    return menu
 end
 
 --- Close every window above the file manager (or the open book): a full-screen
