@@ -9,6 +9,7 @@ return {
     {
         version = "next",
         changes = {
+            { short = "Less work while a note is open", text = "When you pause in a formatted note, draft checks reuse the text already prepared." },
             { short = "Notes remember sharing choices in drafts", text = "Recovering a draft restores its visibility and space. If a draft cannot be written, Notes tries again while it is open." },
         },
     },

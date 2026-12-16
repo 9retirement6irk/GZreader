@@ -409,6 +409,8 @@ end
 --- After an edit or a move: lay out, keep the cursor in view, redraw.
 --- (The formatting bar goes away with any of them but a hold and its own buttons: keep_bar.)
 function RichEdit:update(edited, keep_bar)
+    -- Some edits (such as trimming a slash command) also use the cursor update path.
+    self.doc.draft_revision = (self.doc.draft_revision or 0) + 1
     if not keep_bar then self.bar_open = nil end
     self:relayout()
     self:keepCursorInView()
