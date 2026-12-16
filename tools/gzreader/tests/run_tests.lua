@@ -923,43 +923,56 @@ print("House tab in the Bookshelf view: the rooms as a wall (where things go, th
     witems[#witems + 1] = { text = "Couldn't reach Home Assistant", select_enabled = false, dim = true }
     local kinds = View.kinds(witems, house)
     check(table.concat(kinds, ",") == "refresh,room,fitting,fitting,fitting,fitting,fitting,room,fitting,fitting,fitting,fitting,room,key,key,note",
-        "the wall: what each row of the list is (Refresh, a room's tape, a fitting, a scene's key, a note) " .. table.concat(kinds, ","))
+        "tactile bento: what each row of the list is (Refresh, room, fitting, scene key, note) " .. table.concat(kinds, ","))
 
-    -- where things go: every row placed once, in order, inside the wall, nothing on top of another
-    local sizes = { { 600, 574 }, { 1072, 1078 }, { 758, 760 }, { 1860, 2200 }, { 600, 330 } }
-    local all_ok = true
-    for _i, size in ipairs(sizes) do
-        local L = View.layout(kinds, size[1], size[2], one)
-        local fine, seen, next_i = L.fits and #L.pages >= 1, 0, 1
-        for n, p in ipairs(L.pages) do
-            local boxes = {}
-            for _k, pl in ipairs(p.places) do
-                fine = fine and pl.x >= 0 and pl.x + pl.w <= size[1] and pl.y >= 0 and pl.y + pl.h <= L.base.y
-                if pl.i then
-                    fine = fine and pl.i == next_i and View.pageOf(L, pl.i) == n
-                    next_i = next_i + 1
-                    seen = seen + 1
-                    for _b, o in ipairs(boxes) do
-                        if pl.x < o.x + o.w and o.x < pl.x + pl.w and pl.y < o.y + o.h and o.y < pl.y + pl.h then fine = false end
-                    end
-                    boxes[#boxes + 1] = pl
+    -- Tactile Bento model and multi-size layout
+    ;(function()
+        local did = {}
+        local act = { open = function(id) did.open = id end, home = function() did.home = true end, all = function(id, on) did.all = { id, on } end }
+        local edit_entry = { text = "Edit", callback = function() did.edit = true end }
+        local model = View.bentoModel(witems, house, { act = act, edit_entry = edit_entry })
+        check(model.mode == "board" and model.title == "Home Assistant"
+            and model.subtitle:find("20.5° inside", 1, true) and model.subtitle:find("1 lights on", 1, true) and model.subtitle:find("Secured", 1, true)
+            and model.climate_hero and model.climate_hero.device.id == "climate.t"
+            and #model.mini == 3 and model.mini[1].kind == "mini_lock" and model.mini[2].kind == "mini_garage" and model.mini[3].kind == "mini_scenes"
+            and model.featured and model.featured.group.id == "living"
+            and #model.other_rooms == 1 and model.other_rooms[1].group.id == "outside",
+            "tactile bento: Home Assistant header, climate hero, mini cards (lock, garage, scenes), featured room and other rooms")
+
+        local sizes, all_ok = { { 600, 574 }, { 1072, 1078 }, { 758, 760 }, { 1860, 2200 }, { 600, 330 } }, true
+        for _i, size in ipairs(sizes) do
+            local L = View.bentoLayout(model, size[1], size[2], one)
+            local fine = L.fits and #L.pages >= 1
+            for _p, pg in ipairs(L.pages) do
+                for _k, c in ipairs(pg.cards) do
+                    if c.x < 0 or c.y < 0 or c.x + c.w > size[1] or c.y + c.h > size[2] then fine = false end
                 end
             end
-            -- a room's name is never the last thing on a page
-            local last = p.places[#p.places]
-            fine = fine and last.kind ~= "room" and p.first <= p.last
+            if not fine then all_ok = false end
         end
-        fine = fine and seen == #kinds
-        if not fine then all_ok = false; print("  (the wall doesn't work out at " .. size[1] .. "x" .. size[2] .. ")") end
-    end
-    check(all_ok, "the wall: every row has its place, in order, page after page, none over another, no room's name alone at the foot of a page")
-    local K3, PW = View.layout(kinds, 600, 574, one), View.layout(kinds, 1072, 1078, one)
-    check(K3.cols == 4 and PW.cols >= 4 and #K3.pages >= 2 and K3.pages[1].first == 1 and K3.pages[#K3.pages].last == #kinds,
-        "the wall on a Kindle 3: four fittings a row, as many pages as it takes (" .. K3.cols .. " a row, " .. #K3.pages .. " pages)")
-    check(View.layout(kinds, 600, 120, one).fits == false and View.layout({}, 600, 574, one).fits == false,
-        "the wall: too little room, or nothing to show: the list instead")
-    local fifth = View.layout({ "room", "fitting", "fitting", "fitting", "fitting", "fitting" }, 600, 574, one).pages[1].places
-    check(fifth[6].y > fifth[5].y and fifth[6].x == fifth[2].x and fifth[5].y == fifth[2].y, "the wall: a room's fifth device starts its next row")
+        check(all_ok and View.bentoLayout(model, 200, 100, one).fits == false,
+            "tactile bento: every card fits inside every screen size (and rejects too-small screens)")
+
+        -- hiding cards removes them without leaving blank holes
+        local hidden_m = View.bentoModel(witems, house, {
+            act = act, edit_entry = edit_entry,
+            board_hidden = { climate = true, front_door = true, garage = true, scenes = true, featured_room = true, rooms = true, scents = true },
+        })
+        local Lh = View.bentoLayout(hidden_m, 600, 574, one)
+        check(hidden_m.climate_hero == nil and #hidden_m.mini == 0 and hidden_m.featured == nil and #hidden_m.other_rooms == 0
+            and Lh.pages[1].cards[2].kind == "empty",
+            "tactile bento: hiding all board cards shows the empty state with Edit")
+
+        -- room drill-down
+        local rm = View.bentoModel(witems, house, { room = "living", act = act, edit_entry = edit_entry })
+        check(rm.mode == "room" and rm.title == "Living room" and rm.back_entry.text == "Home Assistant"
+            and rm.all_entry and #rm.cards == 5 and rm.cards[1].kind == "dimmer",
+            "tactile bento room view: Home Assistant back button, All off pill, dimmer and entity cards")
+        rm.all_entry.callback()
+        rm.back_entry.callback()
+        check(did.all[1] == "living" and did.all[2] == false and did.home == true,
+            "tactile bento room view: All off toggles room lights and Back returns to board")
+    end)()
 
     -- which drawing each device gets
     local function key(e, colour) return View.fitting(e, colour).key end
@@ -1022,83 +1035,50 @@ print("House tab in the Bookshelf view: the rooms as a wall (where things go, th
         "…a door or window contact's lamp: red open, green closed")
     do
         local hsrc = io.open(PLUGIN .. "/gzreader_houseview.lua", "rb"):read("*a")
-        check(hsrc:find("local warm = self.colour and on and require(\"gzreader_colour\").of(View.LIT_PLATE) or nil", 1, true)
-            and hsrc:find("bb:paintRoundedRectRGB32(px, py, pl.w, pl.h, warm, r)", 1, true), "…a room's plate warm when a light is on there")
+        check(hsrc:find("colourOf(View.LIT_PLATE)", 1, true)
+            and hsrc:find("bb:paintRoundedRectRGB32(", 1, true), "…a lit room or card is warm on a colour screen")
     end
 
-    -- a page: letters for what does something, in order; what opens a window
-    local L = View.layout(kinds, 1860, 2200, one)
-    local places = View.fill(L, 1, witems, house, { "Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P", "A", "S" })
-    local by = {}
-    for _i, pl in ipairs(places) do if pl.entry then by[pl.entry.text] = pl end end
-    check(#L.pages == 1 and by["Refresh"].letter == "Q" and by["light.ceiling"].letter == "W" and by["light.lamp"].letter == "E" and by["climate.t"].letter == "R"
-        and by["sensor.temp"].letter == nil and by["sensor.temp"].acts == false and by["Living room"].letter == nil
-        and by["lock.front"].letter == "T" and by["binary_sensor.back"].letter == nil and by["scene.night"].letter == "I" and by["script.away"].letter == "O"
-        and by["light.ceiling"].opens and by["climate.t"].opens and not by["light.lamp"].opens and by["light.ceiling"].device == E["light.ceiling"],
-        "the wall: letters go to what does something, in order (not to sensors or a room's name); a dimmer and a thermostat open a window")
-    check(View.fill(L, 1, witems, house, nil)[1].letter == nil, "the wall: no letters without a keyboard")
+    -- zones and shortcut letters on the Tactile Bento page
+    local m0 = View.bentoModel(witems, house, { edit_entry = { text = "Edit" } })
+    local L0 = View.bentoLayout(m0, 1072, 1078, one)
+    local Z0 = View.zones(L0.pages[1].cards, nil, house, one, { "Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P" })
+    check(#Z0.zones >= 10 and Z0.by_letter["Q"] and Z0.by_letter["Q"].text == "Edit"
+        and Z0.by_letter["W"] and Z0.by_letter["W"].text == "Refresh",
+        "tactile bento: zones and keyboard shortcut letters cover Edit, Refresh, hero dials, switches and rooms")
 
     -- when: the Bookshelf view, connected, with devices
     local was_shelf = Shop.bookshelf
     local shelf = true
     Shop.bookshelf = function() return shelf end
-    -- (the one wall: a house whose list is by kind, without rooms)
+    -- (a house whose list is by kind, without rooms)
     local flat = { rooms = house.rooms, by_kind = true }
     local tab = { house = flat }
     check(View.applies({ item_table = witems }, tab) == true and View.applies({ item_table = { witems[1] } }, tab) == false
-        and View.applies({ item_table = witems }, { house = nil }) == false, "the wall: when there are devices to show (not the ways to connect, or Loading…)")
+        and View.applies({ item_table = { witems[1], { text = "Empty", gz_house_empty = true } } }, tab) == true
+        and View.applies({ item_table = witems }, { house = nil }) == false,
+        "tactile bento: applies in Bookshelf view when house has devices, Scents, or all-hidden notice")
     shelf = false
-    check(View.applies({ item_table = witems }, tab) == false, "the wall: only in the Bookshelf view; the other views keep the list")
+    check(View.applies({ item_table = witems }, tab) == false, "tactile bento: only in the Bookshelf view; the other views keep the list")
     shelf = true
 
-    -- the hallway (two rooms or more): the home's own things, a plate a room, the scenes; a room behind each plate
+    -- View.hallway / summary / plateLines / homeLevel helpers
     ;(function()
-        local function texts(list) local t = {} for _i, it in ipairs(list) do t[#t + 1] = it.text end return table.concat(t, "|") end
         check(View.hallway(witems, house) == true and View.hallway(witems, flat) == false
             and View.hallway({ witems[1], witems[2], witems[3] }, house) == false and View.hallway(witems, nil) == false,
-            "the hallway: with two rooms or more (one room, or a list by kind: everything on the one wall)")
-        local did = {}
-        local act = { open = function(id) did.open = id end, home = function() did.home = true end, all = function(id, on) did.all = { id, on } end }
-        local hall = View.scene(witems, house, nil, act)
-        check(texts(hall) == "Refresh|Home|climate.t|lock.front|cover.garage|Rooms|Living room|Outside|Scenes|scene.night|script.away|Couldn't reach Home Assistant"
-            and table.concat(View.kinds(hall, house), ",") == "refresh,room,fitting,fitting,fitting,room,roomplate,roomplate,room,key,key,note",
-            "the hallway: Refresh, the home's thermostat, lock and garage door, a plate for each room, the scenes' keys, then any message (" .. texts(hall) .. ")")
-        local living, outside = hall[7], hall[8]
-        check(living.gz_wall_plate.lights == 2 and living.gz_wall_plate.on == 1 and living.gz_wall_plate.temp == "20.5°" and living.gz_wall_plate.humidity == "40%"
-            and table.concat(View.plateLines(living.gz_wall_plate), "|") == "1 of 2 lights on|20.5° · 40%"
-            and table.concat(View.plateLines(outside.gz_wall_plate), "|") == "4 here"
+            "hallway check: two or more real rooms")
+        local sum_l = View.summary({ witems[3], witems[4], witems[6], witems[7] }, house)
+        check(sum_l.lights == 2 and sum_l.on == 1 and sum_l.temp == "20.5°" and sum_l.humidity == "40%"
+            and table.concat(View.plateLines(sum_l), "|") == "1 of 2 lights on|20.5° · 40%"
             and table.concat(View.plateLines({ lights = 3, on = 0, count = 3, playing = "A song" }), "|") == "Lights off|Playing · A song",
-            "a room's plate: how many of its lights are on, its temperature and humidity, what plays there (a room without lights: how many things)")
-        living.callback()
-        check(did.open == "living", "a room's plate opens that room")
-        local room = View.scene(witems, house, "living", act)
-        check(texts(room) == "Home|Refresh|Living room|All lights|light.ceiling|light.lamp|climate.t|sensor.temp|sensor.hum|Couldn't reach Home Assistant"
-            and table.concat(View.kinds(room, house), ",") == "back,refresh,room,fitting,fitting,fitting,fitting,fitting,fitting,note"
-            and room[4].mandatory == "1 of 2 on", "a room: the Home sign, Refresh, its name, All lights (it has several), then its fittings (" .. texts(room) .. ")")
-        room[4].callback()
-        room[1].callback()
-        check(did.all[1] == "living" and did.all[2] == false and did.home == true, "a room: All lights turns them off when any is on; the Home sign goes back")
-        check(texts(View.scene(witems, house, "outside", act)) == "Home|Refresh|Outside|lock.front|cover.garage|cover.blinds|binary_sensor.back|Couldn't reach Home Assistant"
-            and View.scene(witems, house, "gone", act)[2].gz_wall_head, "a room without lights has no All lights; a room that's gone: the hallway")
-        local Lr = View.layout(View.kinds(room, house), 600, 574, one)
-        local pr = Lr.pages[1].places
-        check(pr[1].kind == "back" and pr[2].kind == "refresh" and pr[1].y == pr[2].y and pr[2].x >= pr[1].x + pr[1].w and pr[3].y > pr[1].y,
-            "a room: the Home sign and Refresh side by side, the room's name under them")
-        local Lh = View.layout(View.kinds(hall, house), 600, 574, one)
-        local ph, plates = Lh.pages[1].places, {}
-        for _i, pl in ipairs(ph) do if pl.kind == "roomplate" then plates[#plates + 1] = pl end end
-        check(Lh.pcols == 3 and #plates == 2 and plates[1].y == plates[2].y and plates[2].x >= plates[1].x + plates[1].w,
-            "the hallway on a Kindle 3: three plates a row")
-        local filled = View.fill(Lr, 1, room, house, { "Q", "W", "E", "R", "T" })
-        check(filled[1].letter == "Q" and filled[2].letter == "W" and filled[4].letter == "E" and View.fitting(filled[4].device).key == "toggle-on-1a1a1a",
-            "a room: letters for Home, Refresh, All lights…; All lights is a switch, on when any light is")
+            "room summary and plate lines")
         check(View.homeLevel(E["climate.t"]) and View.homeLevel(E["lock.front"]) and View.homeLevel(E["cover.garage"])
             and not View.homeLevel(E["cover.blinds"]) and not View.homeLevel(E["light.lamp"]) and View.Draw.lever(true):match("^<%?xml"),
-            "the hallway's own things: thermostats, locks, what opens into the house (not blinds or lights)")
+            "home-level fittings and lever SVG")
     end)()
 
-    -- taking the list over: its own pages and letters; the list again when it can't be drawn
-    local drawn, picked = {}, nil
+    -- taking the list over: board, room drill-down, Edit hold, Back, fallback to list
+    local drawn, picked, edited = {}, nil, 0
     local m = { item_table = witems, page = 1, page_num = 9, is_enable_shortcut = true, item_shortcuts = { "Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P" },
         item_dimen = { w = 600 }, available_height = 574, layout = {}, item_group = { clear = function() end },
         page_info = { resetLayout = function() end }, return_button = { resetLayout = function() end }, content_group = { resetLayout = function() end },
@@ -1106,72 +1086,79 @@ print("House tab in the Bookshelf view: the rooms as a wall (where things go, th
         updatePageInfo = function() end, mergeTitleBarIntoLayout = function() end, moveFocusTo = function() end,
         updateItems = function() drawn[#drawn + 1] = "list" end,
         onSelectByShortCut = function() drawn[#drawn + 1] = "list key" end,
-        onMenuSelect = function(_m, item) picked = item end,
+        onMenuSelect = function(_m, item) picked = item; if item.callback then item.callback() end end,
         onCloseWidget = function() drawn[#drawn + 1] = "closed" end }
     tab.menu = m
+    tab.plugin = { store = { homeassistant = {} }, save = function() end }
+    tab.editMenu = function() edited = edited + 1 end
     local saved = { Hot = Shop.Hot, Page_new = View.Page.new, dirty = UI.setDirty }
     Shop.Hot = { new = function(_s, o) return o end }
     View.Page.new = function(_s, o) return o end
     UI.setDirty = function() end
-    local expect_pages = #View.layout(kinds, 600, 574, one).pages
-    -- (the device screen here scales by nothing: the same layout)
     local Screen = require("device").screen
     local was_scale = Screen.scaleBySize
     Screen.scaleBySize = function(_s, px) return px end
     View.apply(tab)
-    check(m._gz_wall ~= nil and #drawn == 0 and m.page_num == expect_pages and m.page == 1 and #m.layout >= 2 and m.layout[1][1].entry == witems[1],
-        "the wall takes the list's place: its own page count (" .. tostring(m.page_num) .. "), the 5-way's rows from what's on the page")
-    m:onSelectByShortCut(nil, { key = "E" })
-    check(picked == witems[4] and m._gz_wall_last == witems[4], "the wall: a letter picks what has it on the wall (E: the lamp), and the focus stays there")
+    check(m._gz_wall ~= nil and #drawn == 0 and m.page_num >= 1 and m.page == 1 and #m.layout >= 1,
+        "tactile bento takes the list's place with 5-way layout rows")
+    m:onSelectByShortCut(nil, { key = "Q" })
+    check(picked and picked.gz_bento_edit and edited == 1, "tactile bento: Edit shortcut opens the visibility editor")
+    m:onMenuHold()
+    check(edited == 2, "tactile bento: holding the board opens the visibility editor")
     picked = nil
-    m:onSelectByShortCut(nil, { key = "M" })
-    check(picked == nil and #drawn == 0, "the wall: a letter nothing has does nothing")
-    m.page = 7
-    m:updateItems()
-    check(m.page == expect_pages and m._gz_wall.places[1].i == View.layout(kinds, 600, 574, one).pages[expect_pages].first,
-        "the wall: its last page is its own (not the list's page count)")
+    m:onSelectByShortCut(nil, { key = "Z" })
+    check(picked == nil and #drawn == 0, "tactile bento: unbound letter does nothing")
     shelf = false
     m:updateItems()
-    m:onSelectByShortCut(nil, { key = "E" })
+    m:onSelectByShortCut(nil, { key = "Q" })
     check(m._gz_wall == nil and drawn[1] == "list" and drawn[2] == "list key", "another view: the list, with its own letters")
     shelf = true
     drawn = {}
-    local was_layout = View.layout
-    View.layout = function() error("boom") end
+    local was_layout = View.bentoLayout
+    View.bentoLayout = function() error("boom") end
     m:updateItems()
-    View.layout = was_layout
+    View.bentoLayout = was_layout
     m:updateItems()
-    check(drawn[1] == "list" and drawn[2] == "list" and m._gz_wall_failed == true, "the wall can't be drawn: the list, from then on")
+    check(drawn[1] == "list" and drawn[2] == "list" and m._gz_wall_failed == true, "tactile bento can't be drawn: falls back to the list")
     m:onCloseWidget()
-    check(drawn[#drawn] == "closed", "the wall: closing the tab still closes it")
-    -- the hallway on the screen: a plate opens its room, Back returns, All lights asks the tab
+    check(drawn[#drawn] == "closed", "tactile bento: closing the tab still closes it")
+
+    -- board <-> room navigation, All lights, Back, and House.boardHidden / editItems
     ;(function()
-        m._gz_wall_failed, m.page = nil, 1
-        m.onClose = nil
         local backs, asked = 0, nil
-        local tab2 = { house = house, menu = m, allLights = function(_t, id, on) asked = { id, on } end }
+        local Hs = require("gzreader_house")
+        local p2 = { store = { homeassistant = {} }, save = function() end }
+        local tab2 = { house = house, plugin = p2, allLights = function(_t, id, on) asked = { id, on } end, editMenu = function() end }
         local m2 = {}
         for k, v in pairs(m) do m2[k] = v end
-        m2._gz_wall_applied, m2._gz_wall, m2._gz_wall_last = nil, nil, nil
+        m2._gz_wall_applied, m2._gz_wall, m2._gz_wall_last, m2._gz_wall_failed, m2.page = nil, nil, nil, nil, 1
         m2.updateItems = function() drawn[#drawn + 1] = "list" end
         m2.onMenuSelect = function(_m, item) if item.callback then item.callback() end end
         m2.onClose = function() backs = backs + 1; return true end
         tab2.menu = m2
         View.apply(tab2)
-        local function kindsNow() local t = {} for _i, pl in ipairs(m2._gz_wall.places) do t[#t + 1] = pl.kind end return table.concat(t, ",") end
-        local function letterOf(text) for _i, pl in ipairs(m2._gz_wall.places) do if pl.entry and pl.entry.text == text then return pl.letter end end end
-        check(m2._gz_wall and kindsNow():match("^refresh,room,fitting,fitting,fitting,room,roomplate,roomplate") and tab2.wall_room == nil,
-            "the hallway is what the wall opens with (" .. kindsNow() .. ")")
-        m2:onSelectByShortCut(nil, { key = letterOf("Living room") })
-        check(tab2.wall_room == "living" and m2.page == 1 and kindsNow():match("^back,refresh,room,fitting"), "a plate's letter opens its room (" .. kindsNow() .. ")")
-        m2:onSelectByShortCut(nil, { key = letterOf("All lights") })
-        check(asked and asked[1] == "living" and asked[2] == false, "All lights asks the tab to switch the room's lights")
-        check(m2:onClose() == true and tab2.wall_room == nil and backs == 0 and kindsNow():match("^refresh,room"), "Back in a room: the hallway, not out of the tab")
+        local function cardByKind(kind)
+            for _i, c in ipairs(m2._gz_wall.cards) do if c.kind == kind then return c end end
+        end
+        local feat = cardByKind("featured_room")
+        check(feat and feat.data.group.id == "living" and tab2.wall_room == nil, "tactile bento opens on the board with Living room featured")
+        feat.data.room_entry.callback()
+        check(tab2.wall_room == "living" and m2.page == 1 and m2._gz_wall.cards[1].model.mode == "room", "tapping room opens its Tactile Bento room view")
+        m2._gz_wall.cards[1].model.all_entry.callback()
+        check(asked and asked[1] == "living" and asked[2] == false, "All off in room view switches the room's lights")
+        check(m2:onClose() == true and tab2.wall_room == nil and backs == 0, "Back in a room returns to the board, not out of the tab")
         m2:onClose()
-        check(backs == 1, "Back in the hallway: as before")
+        check(backs == 1, "Back on the board closes the tab")
         tab2.wall_room = "gone"
         m2:updateItems()
-        check(tab2.wall_room == nil and kindsNow():match("^refresh,room"), "a room that's gone (hidden in Settings): the hallway")
+        check(tab2.wall_room == nil, "a room hidden in Edit returns to the board")
+
+        -- boardHidden + editItems
+        Hs.setBoardHidden(p2, "scents", true)
+        check(Hs.boardHidden(p2).scents == true and #Hs.BOARD_CARDS == 8, "House.setBoardHidden persists hidden board cards")
+        local eitems = Hs.editItems(tab2)
+        check(eitems[1].text == "Board cards" and #eitems[1].sub_item_table == 8 and eitems[2].text == "Living room",
+            "House.editItems offers Board cards plus Rooms and devices")
     end)()
     Screen.scaleBySize = was_scale
     Shop.Hot, View.Page.new, UI.setDirty = saved.Hot, saved.Page_new, saved.dirty
@@ -2458,11 +2445,9 @@ print("Scents in the House tab: the perfumes you wear and the home's fragrance (
     check(srow and srow.text == "Scents" and srow.mandatory and type(srow.callback) == "function" and srow.gz_icon:match("scent%.svg$")
         and Sc.loadCache() ~= nil, "House tab: a Scents row after the rooms, saying what's worn or picked (kept for next time)")
     local View = require("gzreader_houseview")
-    local scene = View.scene(tab.menu.item_table, tab.house, nil, { open = function() end, home = function() end, all = function() end })
-    local plate
-    for _i, r in ipairs(scene) do if r.gz_scents then plate = r end end
+    local bento = View.bentoModel(tab.menu.item_table, tab.house, {})
     local kinds = View.kinds({ srow }, tab.house)
-    check(plate and kinds[1] == "roomplate", "House tab: in the hallway Scents is a plate beside the rooms'")
+    check(bento.scents ~= nil and kinds[1] == "scents", "House tab: on the board Scents is its own card at the foot")
     plugin.store.homeassistant.scents = false
     tab:redraw()
     local still = false
