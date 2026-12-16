@@ -142,7 +142,18 @@ function Grid:init()
             TextWidget:new{ text = _("Stickers"), face = Sticky.hand(26), max_width = sw - S(40) } } }
     local kidpix = tab.id == Grid.KIDPIX
     local more = tab.id == Grid.MORE
-    if kidpix and self.cat and not self.cat.pack then
+    -- (a pack with sub-packs: one of them at a time, chosen from a list like Kid Pix's categories)
+    local items = not more and self.cat and (self.cat.pack or kidpix) and self.cat.items or {}
+    self.parts, self.part = nil, nil
+    if not kidpix and not more and self.cat then
+        self.parts, self.part = Grid.subPacks(self.cat, items, Grid.openSubPack(self.cat.slug))
+    end
+    if self.part then
+        items = self.part.items
+        self.group_button = Button:new{ text = self.part.name .. "  \u{25BE}", callback = function() self:chooseSubPack() end, show_parent = self,
+            bordersize = Size.border.thin, radius = Size.radius.button, margin = 0, padding = Size.padding.small, text_font_size = 17 }
+        head[#head + 1] = HorizontalGroup:new{ HorizontalSpan:new{ width = S(12) }, self.group_button }
+    elseif kidpix and self.cat and not self.cat.pack then
         -- (kept: the list of categories drops down from it)
         self.cat_button = Button:new{ text = self.cat.name .. "  \u{25BE}", callback = function() self:chooseCategory() end, show_parent = self,
             bordersize = Size.border.thin, radius = Size.radius.button, margin = 0, padding = Size.padding.small, text_font_size = 17 }
@@ -163,37 +174,22 @@ function Grid:init()
     local cell, pad = self.cell, S(8)
     local list = VerticalGroup:new{ align = "left" }
     self.cells = {}
-    local items = not more and self.cat and (self.cat.pack or kidpix) and self.cat.items or {}
     local row
-    local k = 0
-    for _s, part in ipairs(Stickers.sections(self.cat and not kidpix and self.cat.groups, items)) do
-        if part.label then
-            -- a sub-pack: its name in handwriting over a line, its stickers in rows of their own
-            list[#list + 1] = VerticalSpan:new{ width = S(6) }
-            list[#list + 1] = HorizontalGroup:new{ HorizontalSpan:new{ width = S(8) },
-                TextWidget:new{ text = part.label, face = Sticky.hand(21), max_width = sw - S(40) } }
-            list[#list + 1] = HorizontalGroup:new{ HorizontalSpan:new{ width = S(8) }, FrameContainer:new{ padding = 0, margin = 0,
-                bordersize = 0, background = Blitbuffer.COLOR_GRAY, HorizontalSpan:new{ width = self.cols * cell - S(16) } } }
-            list[#list + 1] = VerticalSpan:new{ width = S(4) }
-            k = 0
+    for k, item in ipairs(items) do
+        if (k - 1) % self.cols == 0 then
+            row = HorizontalGroup:new{ align = "top" }
+            list[#list + 1] = row
         end
-        for _i, item in ipairs(part.items) do
-            k = k + 1
-            if (k - 1) % self.cols == 0 then
-                row = HorizontalGroup:new{ align = "top" }
-                list[#list + 1] = row
-            end
-            local tb = self:thumb(item, cell - 2 * pad)
-            local inside = tb and ImageWidget:new{ image = tb, image_disposable = false, alpha = true }
-                or TextWidget:new{ text = item.name ~= "" and item.name or "?", face = Font:getFace("cfont", 12), max_width = cell - S(16) }
-            local box = InputContainer:new{ dimen = Geom:new{ w = cell, h = cell },
-                CenterContainer:new{ dimen = Geom:new{ w = cell, h = cell }, inside } }
-            box.ges_events = { TapSticker = { GestureRange:new{ ges = "tap", range = function() return box.dimen end } } }
-            local me = self
-            function box:onTapSticker() me:pick(item); return true end
-            self.cells[#self.cells + 1] = { w = box, item = item }
-            row[#row + 1] = box
-        end
+        local tb = self:thumb(item, cell - 2 * pad)
+        local inside = tb and ImageWidget:new{ image = tb, image_disposable = false, alpha = true }
+            or TextWidget:new{ text = item.name ~= "" and item.name or "?", face = Font:getFace("cfont", 12), max_width = cell - S(16) }
+        local box = InputContainer:new{ dimen = Geom:new{ w = cell, h = cell },
+            CenterContainer:new{ dimen = Geom:new{ w = cell, h = cell }, inside } }
+        box.ges_events = { TapSticker = { GestureRange:new{ ges = "tap", range = function() return box.dimen end } } }
+        local me = self
+        function box:onTapSticker() me:pick(item); return true end
+        self.cells[#self.cells + 1] = { w = box, item = item }
+        row[#row + 1] = box
     end
     if more then
         self:moreRows(list, sw - S(12))
@@ -435,6 +431,60 @@ function Grid.categoryRows(cats, current, on_pick)
             callback = function() on_pick(c) end } }
     end
     return rows
+end
+
+--- A pack's sub-packs as the list's entries: { { name, items, key } } in the
+--- pack's order (stickers in no sub-pack first, as "Other"), and the one open:
+--- `open` (a key kept from last time) when the pack still has it, else the
+--- first. Nil, nil for a pack without sub-packs (its stickers all together).
+function Grid.subPacks(cat, items, open)
+    local sections = Stickers.sections(cat and cat.groups, items or {})
+    local named = false
+    for _i, part in ipairs(sections) do if part.label then named = true end end
+    if not named then return nil, nil end
+    local parts, current = {}, nil
+    for _i, part in ipairs(sections) do
+        local p = { name = part.label or _("Other"), items = part.items, key = part.label or "" }
+        parts[#parts + 1] = p
+        if open ~= nil and p.key == open then current = p end
+    end
+    return parts, current or parts[1]
+end
+
+--- The sub-pack last opened in pack `slug` (kept for next time), and keeping it.
+function Grid.openSubPack(slug)
+    local kept = G_reader_settings and G_reader_settings:readSetting("gzreader_drawing_sticker_subpacks")
+    return type(kept) == "table" and kept[slug] or nil
+end
+function Grid.keepSubPack(slug, key)
+    if not G_reader_settings then return end
+    local kept = G_reader_settings:readSetting("gzreader_drawing_sticker_subpacks")
+    kept = type(kept) == "table" and kept or {}
+    kept[slug] = key
+    G_reader_settings:saveSetting("gzreader_drawing_sticker_subpacks", kept)
+end
+
+--- A pack's sub-packs, as the list that drops down from the sub-pack's
+--- button (the same list as Kid Pix's categories): a tap shows that one.
+function Grid:chooseSubPack()
+    local ButtonDialog = require("ui/widget/buttondialog")
+    local drop
+    local rows = Grid.categoryRows(self.parts, self.part, function(p)
+        UIManager:close(drop)
+        if p == self.part or not self.cat then return end
+        Grid.keepSubPack(self.cat.slug, p.key)
+        self:rebuild()
+    end)
+    local button = self.group_button
+    drop = ButtonDialog:new{
+        buttons = rows,
+        width = math.min(S(320), self.win.w - S(24)),
+        rows_per_page = Grid.DROP_ROWS,
+        anchor = button and function() return button.dimen, true end or nil,
+    }
+    self.drop = drop
+    UIManager:show(drop)
+    return drop
 end
 
 function Grid:chooseCategory()
