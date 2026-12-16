@@ -3,6 +3,7 @@ What GZreader does to stay quick on the Kindle 3 and other old Kindles. You don'
 - **Faster drawing** on the Kindle 2, 3, DX and 4: menus and covers draw with KOReader's fast code, about a third quicker per key press. Night mode costs nothing.
 - **Opening a book comes first**: background syncs wait until the first page is up.
 - **Background work runs below the screen**: downloads and syncs never make a page turn wait, and a runaway task can make the Kindle slow, never frozen.
+- **House** looks up switches by ID so checking their ticks takes less work in large homes.
 - **Covers are pre-sized** and kept, and lists open from a saved copy.
 - **New books are laid out while charging**, so their first open is quick (Settings → Reader → *Lay out new books while charging*; not on the Kindle 2 and DX).
 - **Notes open quickly** even with many notes, and the next page is drawn ahead.

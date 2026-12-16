@@ -888,6 +888,16 @@ end)()
 print("House tab in the Bookshelf view: the rooms as a wall (where things go, the drawings, pages, letters)")
 ;(function()
     local HA = require("gzreader_homeassistant")
+    do
+        local first = { entities = { { id = "switch.test", state = "off" } } }
+        local home = { rooms = { first, { entities = { { id = "switch.test" } } } } }
+        local e, room = HA.find(home, "switch.test")
+        check(room == first and e.state == "off" and not HA.find(home, "missing"), "House index: first match and its room")
+        HA.applyChanged(home, { { entity_id = "switch.test", state = "on" } })
+        check(HA.find(home, "switch.test").state == "on", "House index follows a replaced device")
+        home.rooms = {}
+        check(not HA.find(home, "switch.test"), "House index follows a new list")
+    end
     local saved_w = {}
     local widget_mods = { "ui/widget/container/inputcontainer", "ui/widget/container/widgetcontainer", "ui/gesturerange", "ui/font", "ffi/blitbuffer" }
     for _i, wm in ipairs(widget_mods) do
