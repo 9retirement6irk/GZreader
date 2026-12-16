@@ -133,8 +133,16 @@ function Next.ask(file, book, on_ready)
     local id = plugin.entryForPath and plugin:entryForPath(file) or nil
     local about = { id = id and (tonumber(id) or id) or nil, seriesName = book and book.series,
         authors = { first_author(book and book.authors) } }
-    if not about.id and not (about.seriesName and about.seriesName ~= "") and not about.authors[1] then return nil end
     local Related = require("gzreader_related")
+    -- the library copy on the Kindle first: at once, and with Wi-Fi off (gzreader_libcopy.lua)
+    local from_copy = Next.fromCopy(plugin, about)
+    if from_copy then
+        Next.asked[file] = { lists = from_copy, id = about.id, from_copy = true }
+        Log.info("end of book: what's next from the library copy")
+        local okc, connected = pcall(function() return require("gzreader_libcopy").connected() end)
+        if not (okc and connected) then return from_copy end
+    end
+    if not about.id and not (about.seriesName and about.seriesName ~= "") and not about.authors[1] then return from_copy end
     Log.info("end of book: asking the server what's next", about.id and "(its book)" or "(by series and author)")
     require("gzreader_async").run(plugin.api, function(api)
         -- (the server's own series and authors for its book: a file's own often has none)
@@ -153,7 +161,7 @@ function Next.ask(file, book, on_ready)
         return lists
     end, function(lists)
         if type(lists) ~= "table" then
-            Next.asked[file] = { lists = {} }
+            Next.asked[file] = from_copy and Next.asked[file] or { lists = {} }
             Log.info("end of book: the server had nothing to add")
             return
         end
@@ -175,7 +183,31 @@ function Next.ask(file, book, on_ready)
             end)
         end
     end, "end of book: what's next")
-    return nil
+    return from_copy
+end
+
+--- What's next from the library copy (gzreader_libcopy.lua), at once: the book's own series and
+--- author as the copy has them, then its series' and author's books. `about` gets the series and
+--- author the copy knows. → the lists (as Related.gather's), or nil without a copy.
+function Next.fromCopy(plugin, about)
+    local ok, lists = pcall(function()
+        local reader = require("gzreader_libcopy").reader(plugin)
+        local snap = reader and reader:snapshot()
+        if not snap then return nil end
+        local own = about.id ~= nil and snap.by_id[tostring(about.id)] or nil
+        if own then
+            if type(own.seriesName) == "string" and own.seriesName ~= "" then about.seriesName = own.seriesName end
+            if type(own.authors) == "table" and type(own.authors[1]) == "string" then about.authors = { own.authors[1] } end
+            about.seriesNumber = tonumber(own.seriesNumber)
+        end
+        if not (about.seriesName and about.seriesName ~= "") and not about.authors[1] then return nil end
+        local q = { seriesName = about.seriesName, authors = about.authors } -- (no id: the copy's lists, not Similar)
+        local got = require("gzreader_related").gather(reader, q)
+        if type(got) == "table" then got.gz_series_index = about.seriesNumber end
+        return got
+    end)
+    if not ok then Log.warn("end of book: the library copy:", tostring(lists)) end
+    return ok and lists or nil
 end
 
 --- The page's recommendations with the server's books in (end_book_data.lua's getRecommendations).

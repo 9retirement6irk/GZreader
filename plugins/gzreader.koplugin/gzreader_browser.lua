@@ -36,7 +36,9 @@ local function slim(book)
 end
 
 function Browser:new(plugin)
-    return setmetatable({ plugin = plugin, api = plugin.api }, self)
+    -- (the library copy on the Kindle answers what it can: gzreader_libcopy.lua)
+    local ok, api = pcall(function() return require("gzreader_libcopy").browsing(plugin) end)
+    return setmetatable({ plugin = plugin, api = ok and api or plugin.api }, self)
 end
 
 local function busy(text)
@@ -358,6 +360,9 @@ function Browser.grimmoryItems(self)
     if Browser.signedIn(self) then
         items[1] = { text = _("Signed in"), mandatory = account(), gz_icon = "name:settings_account_outline", select_enabled = false }
         add(_("Rebuild library"), "refresh", function() plugin:rebuildLibrary() end)
+        -- (how much of the library the Kindle has: the copy browsed with Wi-Fi off, gzreader_libcopy.lua)
+        local okc, kept = pcall(function() return require("gzreader_libcopy").summary(plugin) end)
+        if okc and kept then items[#items].mandatory = kept end
         if not usb then
             add(_("Reconnect with QR code"), "send", function() plugin:onGrimmoryPair() end)
             add(_("Connect by typing"), "keyboard", function() plugin:keyboardLogin(nil, orbit and "bookorbit" or nil) end)
@@ -971,12 +976,15 @@ function Browser:openCached(opts)
     end
     local function fetch()
         local msg = not shown and busy(_("Loading…")) or nil
+        require("gzreader_libcopy").warm(self.api)
         Async.run(self.api, function() return opts.fetch() end, function(data, err)
             if msg then UIManager:close(msg) end
             apply(data, err)
         end, opts.key or "list")
     end
     if Net.connected() then return fetch() end
+    -- Wi-Fi off, with the library copy: from it, now (Wi-Fi isn't turned on for it)
+    if rawget(self.api, "gz_copy") then return fetch() end
     -- Wi-Fi off or still connecting: the saved copy now, fresh one once online
     Net.run(fetch, { quiet = shown ~= nil, reason = "Grimmory library", usb = true })
 end
@@ -1048,6 +1056,7 @@ end
 --- farthest one is let go (a Kindle's memory; 1.12.2 kept every page).
 function Browser:loadPage(st, page)
     local msg = busy(_("Loading…"))
+    require("gzreader_libcopy").warm(self.api)
     require("gzreader_async").run(self.api, function() return st.spec.fetch(page) end, function(data, err)
         UIManager:close(msg)
         if self.closed or not self.menu then return end

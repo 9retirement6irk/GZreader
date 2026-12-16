@@ -16,7 +16,7 @@ local ffiutil = require("ffi/util")
 local Log = require("gzreader_log")
 local _ = require("gettext")
 
-local MAX_AGE = 24 * 3600
+local MAX_AGE = 6 * 3600 -- (and the library copy with it: gzreader_libcopy.lua)
 local PAGE = 50 -- (Grimmory's most: AppBookService.MAX_PAGE_SIZE)
 
 local Index = {
@@ -55,6 +55,7 @@ end
 --- don't say a book's library: gzreader_magazines.lua).
 local function collect(api, report, magazines)
     local authors, series, libraries, files, total = {}, {}, {}, {}, 0
+    local every = {} -- (every book as listed: the library copy, gzreader_libcopy.lua)
     local genres = {} -- (Grimmory's categories)
     local mag_ids, is_mag = nil, {}
     if magazines ~= nil then
@@ -68,6 +69,7 @@ local function collect(api, report, magazines)
         if not data then return nil, err end
         pages = tonumber(data.totalPages) or 1
         for _, b in ipairs(type(data.content) == "table" and data.content or {}) do
+            if type(b) == "table" then every[#every + 1] = b end
             local ftype = type(b.primaryFileType) == "string" and b.primaryFileType:upper() or ""
             local magazine = type(b) == "table" and (is_mag[tostring(b.id)]
                 or (magazines ~= nil and b.libraryId ~= nil and tostring(b.libraryId) == tostring(magazines)))
@@ -136,6 +138,7 @@ local function collect(api, report, magazines)
     end
     if magazines ~= nil then libraries[tostring(magazines)] = nil end -- (not on the Books page's Libraries)
     return { authors = authors, series = series, genres = genres, libraries = libraries, files = files, total = total, subtitles = subtitles,
+        books = every,
         magazines = mag_ids and { library = magazines, ids = mag_ids } or nil }
 end
 
@@ -185,6 +188,16 @@ function Index.build(plugin, show, on_done)
         end, mag and mag.id)
         Api.poolEnd()
         if data then
+            -- the library copy on the Kindle: these books, with the libraries, shelves and lists
+            if data.books then
+                local okc, cerr2 = pcall(function()
+                    local Copy = require("gzreader_libcopy")
+                    local wrote, why = Copy.write(store, data.books, Copy.extras(api, PAGE))
+                    if not wrote then error(why) end
+                end)
+                if not okc then Log.warn("library copy: not written:", tostring(cerr2)) end
+                data.books = nil -- (not in the index: it stays small)
+            end
             data.built_at = os.time()
             data.server, data.user = store.server, store.username
             data.magazine_library = mag and tostring(mag.id) or ""
@@ -238,6 +251,8 @@ function Index.build(plugin, show, on_done)
                 os.rename(out, path())
                 Index.data = nil
                 finish(Index.load(store))
+                -- (the copy's covers, a few at a time while Wi-Fi is on)
+                pcall(function() require("gzreader_libcopy").fetchCovers(plugin) end)
             else
                 os.remove(out)
                 finish(nil, result:match("^err (.*)$") or "index process ended unexpectedly")

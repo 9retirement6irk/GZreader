@@ -5303,6 +5303,10 @@ ctl("/set?lib500=false")
 
 print("Saved library lists (open at once offline or while Wi-Fi connects)")
 do
+    -- (without the library copy, which answers these at once: its own block, gzreader_libcopy.lua)
+    local LibCopy = require("gzreader_libcopy")
+    local keep_browsing = LibCopy.browsing
+    LibCopy.browsing = function(p) return p.api end
     local Cache = require("gzreader_listcache")
     local function reqs(pat)
         local n = 0
@@ -5360,6 +5364,7 @@ do
     for name in require("libs/libkoreader-lfs").dir(d) do if name:match("%.json$") then nfiles = nfiles + 1 end end
     check(nfiles >= 4, "lists saved on disk (" .. nfiles .. ")")
     check(Cache.key("p", { b = 2, a = { "x", "y" } }) == "p|a=x,y|b=2", "stable keys")
+    LibCopy.browsing = keep_browsing
 end
 
 print("Download & open (background subprocess)")
@@ -31199,6 +31204,124 @@ print("End of a book as the widget board (gzreader_endboard.lua), while Home is 
     check(require("gzreader_homeboard").draw and type(require("gzreader_homeboard").draw.tile) == "function"
         and io.open(PLUGIN .. "/icons/board/quote.svg") ~= nil, "it draws with the board's own cards, tiles and pictures")
     check(not bsrc:find("~= nil", 1, true) or not bsrc:find("ink(", 1, true), "no colour compared with nil")
+end)()
+
+print("The library copy on the Kindle (gzreader_libcopy.lua): the Library, the Catalog and the end of a book at once, and with Wi-Fi off")
+;(function()
+    local Copy = require("gzreader_libcopy")
+    local keep_net = package.loaded["gzreader_net"]
+    local online = true
+    package.loaded["gzreader_net"] = { connected = function() return online end, usb = false }
+    -- what the copy may answer at once
+    local snap = { lists = { shelf = { ["4"] = { 1 } } }, books = { { id = 1, libraryId = 2 } } }
+    check(Copy.answers({ page = 0, sort = "title" }, snap) and Copy.answers({ series = "S" }, snap) and Copy.answers({ shelfId = 4 }, snap)
+        and Copy.answers({ libraryId = 2 }, snap) and Copy.answers({ fileType = { "EPUB", "PDF" } }, snap),
+        "the copy answers book lists, a series, an author, a library, a shelf it keeps")
+    check(not Copy.answers({ magicShelfId = 3 }, snap) and not Copy.answers({ shelfId = 9 }, snap) and not Copy.answers({ category = "x" }, snap)
+        and not Copy.answers({ status = { "READING" } }, snap) and not Copy.answers({ fileType = { "EPUB", "AUDIOBOOK" } }, snap)
+        and not Copy.answers({ libraryId = 2 }, { books = { { id = 1 } } }),
+        "…not a magic shelf, a shelf it doesn't keep, a genre, a reading state, audiobooks, or a library when the server doesn't say a book's library (BookOrbit)")
+    -- writing it, from the server's answers
+    local calls = {}
+    local live = { READABLE_TYPES = { "EPUB", "PDF" }, store = nil,
+        isPaired = function() return true end,
+        listLibraries = function() calls[#calls + 1] = "libraries"; return { { id = 2, name = "Main" } } end,
+        listShelves = function() calls[#calls + 1] = "shelves"; return { { id = 4, name = "Beach" }, { id = 5, name = "Smart", magic = true } } end,
+        listBooks = function(_a, prm)
+            calls[#calls + 1] = "books " .. (prm.shelfId and ("shelf " .. prm.shelfId) or prm.magicShelfId and "magic" or prm.series or prm.search or "all")
+            if prm.shelfId then return { content = { { id = 11 } }, totalPages = 1 } end
+            return { content = { { id = 99, title = "From the server" } }, totalPages = 1 }
+        end,
+        continueReading = function() calls[#calls + 1] = "continue"; return { { id = 12 }, { id = 11 } } end,
+        simpleList = function(_a, e) calls[#calls + 1] = "list " .. e; return { { id = 13 } } end,
+        getBookDetail = function(_a, id) calls[#calls + 1] = "detail " .. id; return { id = id, title = "Live" } end,
+        related = function() calls[#calls + 1] = "related"; return { series = { { id = 77 } } } end,
+    }
+    local extras = Copy.extras(live, 50)
+    check(extras.libraries[1].name == "Main" and extras.lists.shelf["4"][1] == 11 and extras.lists.shelf["5"] == nil
+        and extras.lists.continue[1] == 12 and extras.lists.recent[1] == 13,
+        "with the books: the libraries, your shelves and their books (not magic ones), Continue reading, Recently added")
+    local store = { server = "https://books.example.com", username = "will" }
+    live.store = store
+    local books = {
+        { id = 11, title = "Dune", authors = { "Frank Herbert" }, seriesName = "Dune", seriesNumber = 1, primaryFileType = "EPUB", libraryId = 2 },
+        { id = 12, title = "Dune Messiah", authors = { "Frank Herbert" }, seriesName = "Dune", seriesNumber = 2, primaryFileType = "EPUB", libraryId = 2 },
+        { id = 13, title = "Children of Dune", authors = { "Frank Herbert" }, seriesName = "Dune", seriesNumber = 3, primaryFileType = "EPUB", libraryId = 2 },
+        { id = 14, title = "The Dosadi Experiment", authors = { "Frank Herbert" }, primaryFileType = "EPUB", libraryId = 2 },
+        { id = 15, title = "Emma", authors = { "Jane Austen" }, primaryFileType = "PDF", libraryId = 2 },
+    }
+    check(Copy.write(store, books, extras) == true and Copy.info().count == 5, "written beside the index, with a small note of what it holds")
+    local plugin = { store = store, api = live }
+    local reader = Copy.reader(plugin)
+    check(reader ~= nil and Copy.reader({ store = { server = "https://other.example.com", username = "will" }, api = live }) == nil
+        and Copy.reader({ store = store, api = { offline = true } }) == nil,
+        "used only for the account it was made from, and not on a Kindle that syncs through a computer")
+    -- browsing: at once from the copy
+    local api = Copy.browsing(plugin)
+    calls = {}
+    local all = api:listBooks{ page = 0, size = 25, sort = "title", dir = "asc", fileType = live.READABLE_TYPES }
+    local series = api:listBooks{ series = "Dune", page = 0, size = 25, sort = "seriesName", fileType = live.READABLE_TYPES }
+    local found = api:searchBooks("emma", 0, 25)
+    check(#calls == 0 and all.totalElements == 5 and all.content[1].title == "Children of Dune" and #series.content == 3
+        and series.content[2].title == "Dune Messiah" and found.content[1].id == 15 and api:listLibraries()[1].name == "Main",
+        "lists, a series, a search and the libraries from the copy, without asking the server")
+    local shelf = api:listBooks{ shelfId = 4, page = 0, size = 25 }
+    local magic = api:listBooks{ magicShelfId = 5, page = 0, size = 25 }
+    check(shelf.content[1].id == 11 and #calls == 1 and calls[1] == "books magic" and magic.content[1].title == "From the server",
+        "a shelf it keeps from the copy; a magic shelf from the server")
+    calls = {}
+    local cont = api:continueReading(10)
+    local detail = api:getBookDetail(13)
+    check(calls[1] == "continue" and calls[2] == "detail 13" and cont[1].id == 12 and detail.title == "Live",
+        "with Wi-Fi: Continue reading and a book's page from the server")
+    -- Wi-Fi off
+    online = false
+    calls = {}
+    local cont_off = api:continueReading(10)
+    local detail_off = api:getBookDetail(13)
+    local rel_off = api:related({ id = 11, seriesName = "Dune", authors = { "Frank Herbert" } })
+    check(#calls == 0 and cont_off[1].id == 12 and detail_off.title == "Children of Dune" and detail_off.seriesName == "Dune"
+        and api.offline == true and api:isPaired(),
+        "Wi-Fi off: Continue reading and a book's page from the copy, nothing asked of the server (and its lists in this process)")
+    local rel_ids = {}
+    for _i, b in ipairs(rel_off and rel_off.series or {}) do rel_ids[#rel_ids + 1] = tostring(b.id) end
+    check(table.concat(rel_ids, ",") == "11,12,13" and rel_off.similar == nil,
+        "…and a book's related books: its series and its author's from the copy (Similar needs the server)")
+    live.recommendations = function() calls[#calls + 1] = "similar"; return { { id = 1 } } end
+    local api2 = Copy.browsing(plugin)
+    check(api2:recommendations(11, 8) == nil and #calls == 0, "Wi-Fi off: Grimmory's Similar isn't waited for")
+    online = true
+    calls = {}
+    live.getBookDetail = function() calls[#calls + 1] = "detail fails"; return nil, "timeout" end
+    check(api:getBookDetail(14).title == "The Dosadi Experiment" and calls[1] == "detail fails",
+        "the server not answering: the copy's")
+    -- the end of a book: at once from the copy
+    local Next = require("gzreader_endnext")
+    local about = { id = 12, authors = {} }
+    local lists = Next.fromCopy(plugin, about)
+    local sids = {}
+    for _i, b in ipairs(lists and lists.series or {}) do sids[#sids + 1] = tostring(b.id) end
+    check(about.seriesName == "Dune" and about.seriesNumber == 2 and lists.gz_series_index == 2 and table.concat(sids, ",") == "11,12,13",
+        "the end of a book: its series from the copy at once (the book's own place in it too)")
+    local merged = Next.merge({}, lists, { id = 12, series_index = 2 }, function() return nil end)
+    check(merged.next_series[1] == "gznext:13" and merged.next_series[2] == "gznext:11", "…next in series from the book after it")
+    check(Next.fromCopy({ store = { server = "x" }, api = live }, { id = 12, authors = {} }) == nil, "no copy: nothing from it")
+    -- what the account's list says
+    local said = Copy.summary(plugin, Copy.info().at + 3 * 3600 + 5)
+    check(said == "5 books here · 3 h ago", "the account's Rebuild library row says how much is on the Kindle: " .. tostring(said))
+    -- the index writes it; the Library and the Catalog use it
+    local isrc = io.open(PLUGIN .. "/gzreader_index.lua"):read("*a")
+    check(isrc:find("Copy.write(store, data.books, Copy.extras(api, PAGE))", 1, true) and isrc:find("local MAX_AGE = 6 * 3600", 1, true)
+        and isrc:find("data.books = nil", 1, true), "written by the library index's background process (every 6 hours), not kept in the index")
+    local bsrc = io.open(PLUGIN .. "/gzreader_browser.lua"):read("*a")
+    check(bsrc:find('require("gzreader_libcopy").browsing(plugin)', 1, true) and bsrc:find('if rawget(self.api, "gz_copy") then return fetch() end', 1, true),
+        "the Library and the Catalog browse through it; with Wi-Fi off they don't wait for Wi-Fi")
+    local msrc = io.open(PLUGIN .. "/main.lua"):read("*a")
+    check(msrc:find('require("gzreader_libcopy").fetchCovers(self)', 1, true), "Wi-Fi on: the copy made again when old, its covers fetched")
+    check(msrc:find('require("gzreader_libcopy").summary(self)', 1, true), "Settings → Accounts and services → Books: Rebuild library says how much is on the Kindle")
+    package.loaded["gzreader_net"] = keep_net
+    pcall(function() require("gzreader_offlineapi").forget() end)
+    os.remove(Copy.path()); os.remove(Copy.dir() .. "/info.json")
 end)()
 
 print("End of a book: what's next from the book server too (gzreader_endnext.lua)")

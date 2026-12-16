@@ -739,7 +739,12 @@ function Grimmory:menuItems()
         },
         {
             text = _("Rebuild library"),
-            help_text = require("gzreader_servername").fix(_("Loads the list of your books from Grimmory again (what Authors, Series and searching use) and forgets the saved lists, so books removed from Grimmory disappear here and new ones show. The same as Refresh list from Grimmory in Authors or Series; it's also done by itself once a day.")),
+            -- (how much of the library the Kindle has: gzreader_libcopy.lua)
+            mandatory_func = function()
+                local ok, kept = pcall(function() return require("gzreader_libcopy").summary(self) end)
+                return ok and kept or nil
+            end,
+            help_text = require("gzreader_servername").fix(_("Loads the list of your books from Grimmory again (what Authors, Series and searching use, and the copy of your library on this Kindle that the Library browses with Wi-Fi off) and forgets the saved lists, so books removed from Grimmory disappear here and new ones show. The same as Refresh list from Grimmory in Authors or Series; it's also done by itself every 6 hours while Wi-Fi is on.")),
             enabled_func = function() return self.api:isPaired() end,
             keep_menu_open = true,
             callback = function() self:rebuildLibrary() end,
@@ -2161,6 +2166,18 @@ function Grimmory:onNetworkConnected()
     end)
     -- auto-download shelf (at most every 30 min)
     UIManager:scheduleIn(6, function() pcall(require("gzreader_shelfsync").run, self) end)
+    -- the library index and the library copy on the Kindle, when over 6 hours old (gzreader_libcopy.lua)
+    UIManager:scheduleIn(20, function()
+        pcall(function()
+            if not (self.api:isPaired() and not self.api.offline and NetworkMgr:isConnected()) then return end
+            local idx = Index.load(self.store)
+            if Index.isStale(idx) and not Index.building then
+                Index.build(self, false, function(built) if built then self:libraryUpkeep(built, true) end end)
+            elseif idx then
+                require("gzreader_libcopy").fetchCovers(self)
+            end
+        end)
+    end)
     -- your shelves: changes made here sent, the shelves kept again (at most every 30 min)
     UIManager:scheduleIn(8, function() pcall(require("gzreader_shelves").sync, self) end)
     -- the device hub, when joined: a check-in (at most every 30 min)
