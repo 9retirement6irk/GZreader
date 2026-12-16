@@ -54,6 +54,7 @@ return {
             { short = "Voice notes are kept as MP3s: an eighth the size, so they send and transcribe sooner", text = "A recording made on the Kindle is now an MP3 (about a quarter of a megabyte a minute, where the WAV was nearly two), made by an encoder that comes with GZreader. It uploads to Memos and is transcribed sooner, and plays in any browser or player as well as on the Kindle. If the MP3 can't be made, the recording is kept as a WAV as before." },
             { short = "Scribe: writing on a shaded part of a page (a planner's Recipe, To-do list…) no longer leaves pale blocks", text = "On a Kindle Scribe, writing over a shaded box of a planner page (the Recipe page's Ingredients, a To-do list, a budget…), a photo or a sticker left a patchwork of paler blocks along the ink, which stayed even after the ink was rubbed out. At each pause in the writing that part of the page is now shown again in full (without the black flash), so the shade comes back even." },
             { short = "Fewer writes while House is open", text = "House keeps checking your devices every 30 seconds. When nothing changes, it updates the saved time every ten minutes." },
+            { short = "Quicker switch lookups in House", text = "House finds each switch by ID when checking the list, saving work in homes with many devices." },
         },
     },
     {

@@ -370,13 +370,25 @@ function HA.applyChanged(house, changed)
     return any
 end
 
---- One device by id, and its room.
+-- Each refresh supplies a new rooms list. Index its slots, not the devices:
+-- applyChanged replaces the entity at that slot after a service call.
+-- Weak keys let the old index go without adding anything to the cache file.
+local slots = setmetatable({}, { __mode = "k" })
 function HA.find(house, id)
-    for _i, r in ipairs(type(house) == "table" and house.rooms or {}) do
-        for _j, e in ipairs(r.entities or {}) do
-            if e.id == id then return e, r end
+    local rooms = type(house) == "table" and house.rooms
+    if not rooms or not id then return end
+    local index = slots[rooms]
+    if not index then
+        index = {}
+        for _i, room in ipairs(rooms) do
+            for j, e in ipairs(room.entities or {}) do
+                if e.id and not index[e.id] then index[e.id] = { room, j } end
+            end
         end
+        slots[rooms] = index
     end
+    local slot = index[id]
+    if slot then return slot[1].entities[slot[2]], slot[1] end
 end
 
 ---------------------------------------------------------------- what a row says
