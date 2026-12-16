@@ -741,10 +741,14 @@ function Grimmory:menuItems()
         {
             -- (a library as the Catalog's Magazines page, left out of Books: gzreader_magazines.lua)
             text_func = function()
-                local m = require("gzreader_magazines").get(self)
+                local Mag = require("gzreader_magazines")
+                local m = Mag.get(self)
+                if Mag.automatic(self.store) and self.api.hasApiKey and self.api:hasApiKey() then
+                    return T(_("Magazines: %1"), m and m.name or _("Automatic"))
+                end
                 return T(_("Magazines: %1"), m and m.name or _("off"))
             end,
-            help_text = fix(_("Choose one of your Grimmory libraries as your magazine library. The Catalog then has a Magazines page with only that library's books, drawn as a magazine stand, and the Books page leaves them out.")),
+            help_text = fix(_("Choose a library or let BookOrbit find it during a library refresh with an API key. The Catalog then has a Magazines page with only that library's books, drawn as a magazine stand, and the Books page leaves them out.")),
             enabled_func = function() return self.api:isPaired() end,
             keep_menu_open = true,
             callback = function(touchmenu)

@@ -5,7 +5,7 @@ Browsing your book server's library and downloading books. This page uses Grimmo
 The **Catalog** tab has a page for each kind of thing on your servers:
 
 1. **Requests**: ask BookOrbit for books it doesn't have ([Book requests](BookOrbit#book-requests)).
-2. **Magazines**: if you've chosen a magazine library (below).
+2. **Magazines**: when a magazine library is selected (below).
 3. **Books**: where the tab opens.
 4. **Audiobooks** ([Audiobooks](Audiobooks-and-Read-Aloud)).
 5. **Music** from Plex ([Music](Music)).
@@ -53,7 +53,11 @@ Downloaded books are in `GZreader/books` and show in the **Downloads** tab. If a
 
 ## Magazines
 
-Keep your magazines in their own library on Grimmory or BookOrbit, then choose it in **Settings → Accounts and services → Books → Magazines**. The Catalog gets a **Magazines** page drawn as a magazine stand, with the latest issues and a rack for each magazine. Magazines then stay off the Books page.
+On BookOrbit 3.13 or later, turn on **Files are magazine issues** for one library. With a BookOrbit API key, GZreader detects it at the next library refresh. To check now, use **Settings → Accounts and services → Books → Rebuild library**.
+
+An existing manual choice stays in place. Choose **Automatic (BookOrbit)** in **Settings → Accounts and services → Books → Magazines** to follow BookOrbit instead. If several libraries are marked, choose one manually. You can also choose a library manually with Grimmory or a KOReader-only login. **Off** keeps the page hidden.
+
+The Catalog gets a **Magazines** page drawn as a magazine stand, with the latest issues and a rack for each magazine. Magazines then stay off the Books page.
 
 ## Shelves and auto-download
 
