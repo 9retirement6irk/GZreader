@@ -204,6 +204,7 @@ function HB.things(plugin, ctx)
     if book and book.path then
         add({ id = "book", title = book.title, by = book.authors, percent = HB.percent(book.percent_finished or book.percent),
             cover = book.cover_bb, -- (Home's own picture of it: not ours to free)
+            path = book.path, -- (Home has no picture of it: the book's own cover, HB.bookCover)
             open = function() if ctx.openBook then ctx.openBook(book.path) end end })
     else
         add({ id = "book", title = _("No book open yet"), by = _("Your books are on the Downloads tab."), open = tab("books") })
@@ -363,7 +364,15 @@ function HB.things(plugin, ctx)
                 local b = found[((tonumber(os.date("%j")) or 0) + i) % #found + 1]
                 picks[#picks + 1] = { id = b.id, title = b.title, by = b.author, open = page_of(b) }
             end
-            add({ id = "discover", label = _("Discover"), title = pick.title, by = pick.author, picks = picks, open = page_of(pick) })
+            -- (the card's title: all of them as a list, a tap on one for its page)
+            local function show_all()
+                local br = require("gzreader_browser"):new(plugin)
+                br:show({ section = "books" })
+                local items = {}
+                for _i, b in ipairs(found) do items[#items + 1] = br:bookItem(b) end
+                br:push(_("Discover"), items)
+            end
+            add({ id = "discover", label = _("Discover"), title = pick.title, by = pick.author, picks = picks, open = page_of(pick), all = show_all })
             -- (their covers, the ones the lists haven't fetched yet: only with Wi-Fi on already; drawn when they've come)
             try(function()
                 local wanted = {}
@@ -972,8 +981,67 @@ function Page:badge(bb, x, y, t)
     end)
 end
 
+--- A size that fits `max_w` x `max_h` and keeps the shape of `cw` x `ch` (pure).
+function HB.fitInto(cw, ch, max_w, max_h)
+    if not (cw and ch and cw > 0 and ch > 0 and max_w > 0 and max_h > 0) then return nil end
+    local k = math.min(max_w / cw, max_h / ch)
+    return math.max(1, math.floor(cw * k)), math.max(1, math.floor(ch * k))
+end
+
+HB.COVERS_KEPT = 8 -- (small pictures kept between redraws: the book you're reading, the ones read lately)
+
+--- A book on the Kindle's own cover, made to fit `max_w` x `max_h`: from the covers KOReader keeps
+--- of the books it has listed (nothing is opened here). Kept small between redraws (HB.covers, by
+--- file and size; the oldest let go). nil when it has none yet: one not listed yet is asked for
+--- in the background, and the board is drawn again when it has come.
+function HB.bookCover(path, max_w, max_h)
+    if type(path) ~= "string" or max_w < 8 or max_h < 8 then return nil end
+    HB.covers = HB.covers or { list = {} }
+    local key = path .. "|" .. max_w .. "x" .. max_h
+    for _i, c in ipairs(HB.covers.list) do if c.key == key then return c.bb or nil end end
+    local bb
+    local ok, err = pcall(function()
+        local BIM = require("bookinfomanager")
+        local info = BIM:getBookInfo(path, true)
+        if not info or not info.cover_fetched then
+            -- (not listed yet: asked for once, then the board again)
+            if not HB.covers.asked and not BIM:isExtractingInBackground() then
+                HB.covers.asked = true
+                BIM:extractInBackground({ { filepath = path, cover_specs = { max_cover_w = S(300), max_cover_h = S(450) } } })
+                require("ui/uimanager"):scheduleIn(6, function() HB.covers.asked = nil; HB.dropCover(path); HB.again() end)
+            end
+            return
+        end
+        local src = info.has_cover and not info.ignore_cover and info.cover_bb
+        if not src then return end
+        local w, h = HB.fitInto(src:getWidth(), src:getHeight(), max_w, max_h)
+        bb = require("ui/renderimage"):scaleBlitBuffer(src, w, h, true) -- (`src` was made for us: let go once scaled)
+    end)
+    if not ok then Log.warn("home board: a book's cover:", tostring(err)) end
+    -- (kept even when there's none, so it isn't asked at every redraw)
+    table.insert(HB.covers.list, { key = key, path = path, bb = bb or false })
+    while #HB.covers.list > HB.COVERS_KEPT do
+        local old = table.remove(HB.covers.list, 1)
+        if old.bb then old.bb:free() end
+    end
+    return bb
+end
+
+--- Lets go of the covers kept for `path` (or of all of them).
+function HB.dropCover(path)
+    local list = HB.covers and HB.covers.list or {}
+    for i = #list, 1, -1 do
+        if not path or list[i].path == path then
+            if list[i].bb then list[i].bb:free() end
+            table.remove(list, i)
+        end
+    end
+end
+
 function Page:coverFor(t, max_w, max_h)
-    if not t.cover or max_w < S(30) or max_h < S(40) then return nil end
+    if max_w < S(30) or max_h < S(40) then return nil end
+    -- (Home has no picture of it: the book's own)
+    if not t.cover then return t.path and HB.bookCover(t.path, max_w, max_h) or nil end
     local key = max_w .. "x" .. max_h
     if self.cover and self.cover.key == key then return self.cover.bb end
     self:freeCover()
@@ -1160,18 +1228,32 @@ function Page:paintBooks(bb, x, y, w, h, t)
     card(bb, x, y, w, h)
     local p = pad()
     local ty = y + heading(bb, x, y, w, _("Also reading"), _("All") .. " \u{203A}", nil, HB.ICONS.books)
-    local row_h = S(36)
+    -- (each with its cover at the left, when the card is wide enough to spare the room)
+    local row_h = S(46)
     local n = math.min(#t.books, math.max(1, math.floor((y + h - S(6) - ty) / row_h)))
+    local cover_w = w >= S(220) and S(28) or 0
     for i = 1, n do
         local b = t.books[i]
         local ry = ty + (i - 1) * row_h
-        words(bb, b.title, face(13), x + p, ry, w - 2 * p, { bold = true })
+        local lx, lw = x + p, w - 2 * p
+        if cover_w > 0 then
+            local cover = HB.bookCover(b.path, cover_w, row_h - S(6))
+            if cover then
+                bb:blitFrom(cover, lx + math.floor((cover_w - cover:getWidth()) / 2), ry + math.floor((row_h - S(6) - cover:getHeight()) / 2), 0, 0, cover:getWidth(), cover:getHeight())
+            else
+                -- (none: a plain book)
+                bb:paintRect(lx, ry, cover_w, row_h - S(6), FAINT)
+                bb:paintBorder(lx, ry, cover_w, row_h - S(6), math.max(1, S(1)), EDGE)
+            end
+            lx, lw = lx + cover_w + S(9), lw - cover_w - S(9)
+        end
+        words(bb, b.title, face(13), lx, ry + S(2), lw, { bold = true })
         local pct_w = 0
         if b.percent then
-            local _h, used = words(bb, b.percent, face(11), x + p, ry + S(18), w - 2 * p, { right = true, color = SOFT }) -- luacheck: ignore
+            local _h, used = words(bb, b.percent, face(11), lx, ry + S(22), lw, { right = true, color = SOFT }) -- luacheck: ignore
             pct_w = (used or 0) + S(8)
         end
-        bar(bb, x + p, ry + S(23), w - 2 * p - pct_w, share_of(b.percent), nil, nil, HB.tint("books"))
+        bar(bb, lx, ry + S(27), lw - pct_w, share_of(b.percent), nil, nil, HB.tint("books"))
         local path = b.path
         hit(t, x, ry, w, row_h, function() if self.open_book then self.open_book(path) end end)
     end
@@ -1270,7 +1352,9 @@ function Page:paintDiscover(bb, x, y, w, h, t)
     t.hits = nil
     card(bb, x, y, w, h)
     local p = pad()
-    local ty = y + heading(bb, x, y, w, t.label, nil, nil, HB.ICONS.discover)
+    local ty = y + heading(bb, x, y, w, t.label, t.all and (_("All") .. " \u{203A}") or nil, nil, HB.ICONS.discover)
+    -- (the title: every book of it, as a list)
+    if t.all then hit(t, x, y, w, ty - y, t.all) end
     local ch = y + h - p - ty
     if ch < S(34) then
         words(bb, t.title, face(13), x + p, ty - S(2), w - 2 * p)
