@@ -29,7 +29,7 @@ On touch Kindles you can also choose whether a tap at the top, a swipe down, or 
 
 The **Rotate** tile turns the screen a quarter turn, and Home and your books stay that way. On Kindles that turn by themselves (Oasis, Scribe), the tile switches between **Auto** and **Manual**.
 
-**Auto light** (Kindles with a light sensor) follows the room's light. Move the slider and it remembers how you like it. More options: Settings → General → Schedules → Brightness.
+**Auto light** (Kindles with a light sensor) follows the room's light. With the frontlight off, automatic sensor readings pause until you turn the light back on. Move the slider and it remembers how you like it. More options: Settings → General → Schedules → Brightness.
 
 ## Keyboard Kindles
 

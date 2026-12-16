@@ -4,7 +4,7 @@ Paperwhite 5 Signature, Scribe, Colorsoft): the front light follows the
 room, as the Kindle's own "Auto brightness" does.
 
 - The sensor (powerd's alsLux, in lux) is read every LOOK_EVERY seconds
-  while the Kindle is awake and auto brightness is on, and once at waking.
+  while awake with auto brightness and the front light on, and at waking if lit.
 - The light it wants (`AutoLight.target`): dim in a dark room, brighter as
   the room gets brighter, on a curve by the room's light's logarithm (the
   eye sees light that way): about a tenth at 1 lux, a third at 10, half
@@ -149,12 +149,16 @@ end
 --- One look: the light moved towards what the room wants. Returns the level set, or nil.
 function AutoLight.look()
     if not AutoLight.isOn() then return nil end
+    local powerd, min, max = range()
+    -- Avoid opening a sensor connection while unlit. The next manual slider
+    -- adjustment must learn from the current room, not the last lit reading.
+    if powerd:isFrontlightOff() then
+        AutoLight.last_lux = nil
+        return nil
+    end
     local lux = AutoLight.lux()
     if not lux then return nil end
     AutoLight.last_lux = lux
-    local powerd, min, max = range()
-    -- (the light turned off by you stays off: auto brightness moves it only while it's on)
-    if powerd:isFrontlightOff() then return nil end
     local cur = AutoLight.realLevel(powerd, min, max)
     local want = AutoLight.target(lux, min, max, setting(AutoLight.OFFSET) or 0, setting(AutoLight.LOWEST), setting(AutoLight.HIGHEST))
     local v = AutoLight.next(cur, want, min, max, AutoLight.SPEEDS[AutoLight.speed()].step)
