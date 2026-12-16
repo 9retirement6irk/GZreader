@@ -545,9 +545,22 @@ function Widget:onClose()
 end
 
 --- The device as the tab has it now (it was switched, or refreshed).
-function Widget:sync()
+local function sameDevice(a, b)
+    for k, v in pairs(a) do
+        if k == "modes" then
+            if not b.modes or #v ~= #b.modes then return false end
+            for i, mode in ipairs(v) do if mode ~= b.modes[i] then return false end end
+        elseif b[k] ~= v then return false end
+    end
+    for k in pairs(b) do if a[k] == nil then return false end end
+    return true
+end
+
+function Widget:sync(if_changed)
     local now = HA().find(self.tab.house, self.e.id)
-    if not now or self.closed then return end
+    if self.closed then return end
+    if not now then return self:onClose() end
+    if if_changed and sameDevice(self.e, now) then self.e = now; return end
     local old = self:setDevice(now)
     self:dirty(old)
 end

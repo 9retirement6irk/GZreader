@@ -34,6 +34,8 @@ Tap a fitting to switch it or open its controls. The other views show a plain li
 
 ### Speakers and TVs
 
+The 30-second refresh continues with a device control panel open. Changes made elsewhere, such as speaker volume, light brightness or a thermostat target, appear on that panel.
+
 Tap a speaker or TV for play, pause, next, volume, shuffle and repeat. On a [Music Assistant](https://www.music-assistant.io) player, **Choose music…** lets you pick a playlist, album, artist or radio station, or search (needs an administrator's token).
 
 <img src="https://raw.githubusercontent.com/9retirement6irk/GZreader/main/docs/screenshots/pw-house-speaker.png" alt="A speaker's buttons" width="300">
