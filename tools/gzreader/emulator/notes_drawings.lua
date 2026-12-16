@@ -35,8 +35,6 @@ add({ fn = function(E)
     check(m1 and a1 and garden and a2, "two notes with drawings in Memos")
     E.say("small", SMALL, "big", BIG)
     local Notes = require("gzreader_notes")
-    Notes.setView(p, "columns", "two")
-    Notes.setView(p, "display", "compact")
     Notes.show(p)
 end, after = 6 })
 add({ fn = function(E)
@@ -77,15 +75,12 @@ end, after = 3 })
 add({ shot = "3-note-page-big", after = 1 })
 add({ fn = function(E)
     UIM():close(top())
-    local Notes = require("gzreader_notes")
-    Notes.setView(plugin(), "display", "full")
 end, after = 5 })
 add({ shot = "4-board-full", after = 1 })
 -- Edit on the note with memos' big drawing: the drawing opens, scaled to fit, its shapes and text kept
 local big, big_att, big_before
 add({ fn = function(E)
     local Notes = require("gzreader_notes")
-    Notes.setView(plugin(), "display", "compact")
     for _i, n in ipairs(Notes.notes or {}) do
         if (n.content or ""):match("^Only a drawing") then big = n end
     end

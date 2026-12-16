@@ -14251,43 +14251,62 @@ print("Notes (Memos v0.31)")
                 and src:find("items[#items + 1] = setmetatable({ memo = m }, BoardEntry)", 1, true), "board: both are what the board uses")
         end)()
 
-        -- the layout is kept (Settings → Notes) and the board shows the page with its first note
+        -- one view for everyone: as many side by side as fit, compact; no Layout choices (what was kept of them isn't read)
         local saved_plugin_store = plugin.store.notes_prefs
-        plugin.store.notes_prefs = {}
-        check(Notes.view(plugin).columns == "2" and Notes.view(plugin).display == "compact", "layout: default for a new user")
-        local reloaded
-        local real_reload = Notes.reloadBoard
-        Notes.reloadBoard = function(keep) reloaded = keep end
-        Notes.board = { _gz_first = 7 }
-        Notes.setView(plugin, "display", "full")
-        check(plugin.store.notes_prefs.display == "full" and reloaded == true and Notes.board._gz_goto == 7,
-            "layout: Full chosen, kept, and the board redrawn at the note that was first on screen")
-        reloaded = nil
-        Notes.setView(plugin, "display", "full")
-        check(reloaded == nil, "layout: choosing the same again redraws nothing")
-        Notes.setView(plugin, "columns", "list")
-        check(Notes.viewLabel(Notes.view(plugin)) == "List, full", "layout: its label (Settings → Notes, More)")
-        check(logtxt():find("notes: view list full", 1, true) ~= nil, "layout: a change is logged")
-        Notes.reloadBoard = real_reload
-        Notes.board = nil
+        plugin.store.notes_prefs = { columns = "list", display = "full", scroll = nil }
+        check(Notes.view(plugin).columns == "auto" and Notes.view(plugin).display == "compact"
+            and plugin.store.notes_prefs.columns == "list" and plugin.store.notes_prefs.display == "full",
+            "the Notes tab has one view: Auto columns, compact notes, whatever Layout was chosen before (left as kept, not read)")
+        check(Notes.setView == nil and Notes.setScrolling == nil and Notes.viewLabel == nil and Notes.columnsLabel == nil,
+            "…and nothing to change it with")
         plugin.store.notes_prefs = saved_plugin_store
+        -- a short note is only as tall as its words; a long one fills the card and is cut off there
+        check(Notes.fitText(40, 300, 26) == 40 and Notes.fitText(900, 300, 26) == 300 and Notes.fitText(4, 300, 26) == 26 and Notes.fitText(4, 10, 26) == 10,
+            "a note's words get the room they need: at least a line, at most the card's")
+        check(Notes.noteTop(400, 360, 344, 344) == 20 and Notes.noteTop(400, 116, 100, 344) == 20 and Notes.noteTop(400, 500, 344, 344) == 0,
+            "a short note starts where a full card's top would be, so a row's notes line up at the top")
+        do
+            local nsrc = io.open(PLUGIN .. "/gzreader_notes.lua"):read("*a")
+            check(nsrc:find("local fit_h = Notes.fitText(words:getSize().h, text_h, S(Notes.SHORT_MIN))", 1, true)
+                and nsrc:find("note_h = note_h - (text_h - fit_h)", 1, true)
+                and nsrc:find("VerticalSpan:new{ width = Notes.noteTop(h, img_h, kept.note_h, math.floor(h * 0.86)) }", 1, true),
+                "the board's notes: the paper is shortened to the words, and placed from the top of its place")
+        end
 
-        -- L opens the Layout dialog (V is the Notes tab's own key in the tab bar); a letter opens that note
+        -- L refreshes (where Layout was; V is the Notes tab's own key in the tab bar); a letter opens that note
         local shown, opened
-        local real_show = Notes.showView
-        Notes.showView = function() shown = true end
+        local real_show = Notes.refreshNow
+        Notes.refreshNow = function() shown = true end
         local fake = { plugin = plugin, _gz_keyed = { [2] = { memo = { name = "memos/2" } } },
             onMenuSelect = function(_s, entry) opened = entry.memo.name end }
         Notes.Board.onSelectByShortCut(fake, nil, { key = "L" })
         Notes.Board.onSelectByShortCut(fake, nil, { key = "W" })
-        check(shown and opened == "memos/2", "board: L opens Layout; W opens the note with W on this page (not a place in a list)")
+        check(shown and opened == "memos/2", "board: L refreshes the notes; W opens the note with W on this page (not a place in a list)")
         opened = nil
         Notes.Board.onSelectByShortCut(fake, nil, { key = "E" })
         check(opened == nil, "board: a letter no note has does nothing")
-        Notes.showView = real_show
+        Notes.refreshNow = real_show
         local src = io.open(PLUGIN .. "/gzreader_notes.lua"):read("*a")
-        check(not src:find('k == "V"', 1, true) and src:find('label = _("Layout"), callback = function() Notes.showView(plugin) end', 1, true),
-            "board: no V (the tab bar's), and a Layout button on touch Kindles")
+        check(not src:find('k == "V"', 1, true) and src:find('label = _("Refresh"), callback = function() Notes.refreshNow(plugin) end', 1, true)
+            and not src:find('label = _("Layout")', 1, true),
+            "board: no V (the tab bar's), and a Refresh button where Layout was on touch Kindles")
+        -- Refresh: sends and fetches now; without a connection, the connection's dialog; with a computer, says so
+        do
+            local NetR = require("gzreader_net")
+            local kept = { client = Notes.client, refresh = Notes.refresh, conn = Notes.showConnection, reload = Notes.reloadBoard, run = NetR.run, usb = NetR.usb }
+            local did = {}
+            NetR.usb = nil
+            NetR.run = function(fn) did[#did + 1] = "net"; fn() end
+            Notes.refresh = function(_p, done) did[#did + 1] = "refresh"; done(true) end
+            Notes.reloadBoard = function() did[#did + 1] = "reload" end
+            Notes.showConnection = function() did[#did + 1] = "connection" end
+            Notes.client = function() return { isConnected = function() return true end } end
+            Notes.refreshNow(plugin)
+            Notes.client = function() return { isConnected = function() return false end } end
+            Notes.refreshNow(plugin)
+            Notes.client, Notes.refresh, Notes.showConnection, Notes.reloadBoard, NetR.run, NetR.usb = kept.client, kept.refresh, kept.conn, kept.reload, kept.run, kept.usb
+            check(table.concat(did, ",") == "net,refresh,reload,connection", "Refresh: Wi-Fi, the notes sent and fetched, the board drawn again; not connected: the connection's dialog (" .. table.concat(did, ",") .. ")")
+        end
     end)()
 
     -- connecting
@@ -14509,9 +14528,9 @@ print("Notes (Memos v0.31)")
     Notes.prefs(plugin).files_mb = 25
     local items = NS.items(plugin)
     check(#items == 6 and items[1].text_func():match("Will") and items[6].text_func():match("^Storage used: ")
-        and items[3].text_func() == "Layout: Two side by side, compact" and #items[3].sub_item_table == 7
+        and items[3].text == "Full screen: no tab bar" and items[3].sub_item_table == nil and items[3].checked_func() == false
         and items[2].separator == true and items[5].separator == true and type(items[6].callback) == "function" and not items[6].sub_item_table_func,
-        "Settings → Notes: connection, sync, layout (4 + 2 choices, full screen), kept notes, attachment limit, then storage (a link)")
+        "Settings → Notes: connection, sync, full screen (no Layout choices), kept notes, attachment limit, then storage (a link)")
     ;(function()
         local opened
         local S = require("gzreader_storage")
@@ -15689,10 +15708,10 @@ print("Notes (Memos v0.31)")
         check(dlg.title == "Sort notes by" and #dlg.buttons == 4 and dlg.buttons[1][1].text == "Date created  \u{2713}"
             and dlg.buttons[2][1].text == "Date edited" and dlg.buttons[4][1].text == "Pinned first  \u{2713}",
             "Sort (a button, S, Menu on a Kindle 4): Sort notes by: date created or edited, reverse order, pinned first")
-        -- full screen (Layout)
+        -- full screen (the quick panel's View on the Notes tab: the one choice left)
         Notes.showView(plugin)
         local last = dlg.buttons[#dlg.buttons][1]
-        check(last.text == "Full screen: no tab bar" and not Notes.fullscreen(plugin), "Layout: Full screen, off by default")
+        check(#dlg.buttons == 1 and last.text == "Full screen: no tab bar" and not Notes.fullscreen(plugin), "View: Full screen alone, off by default")
         local closed, shown_again = {}, nil
         local real_close, real_show, real_reload = UIM.close, Notes.show, Notes.reloadBoard
         UIM.close = function(_s, w) closed[#closed + 1] = w end
@@ -15727,8 +15746,8 @@ print("Notes (Memos v0.31)")
         local bnames = {}
         for i = 1, 3 do bnames[i] = acts[i][1] .. ":" .. tostring(acts[i].icon_file and io.open(acts[i].icon_file) ~= nil) end
         for i = 4, 7 do bnames[i] = tostring(acts[i].label) .. ":" .. tostring(acts[i][1] == nil and io.open(acts[i].icon_file) ~= nil) end
-        check(table.concat(bnames, "|") == "Note:true|Draw:true|Journal:true|Sort:true|Filter:true|Layout:true|Search:true" and #acts == 7,
-            "touch: Note, Draw and Journal (a picture and the word), then icons for Sort, Filter, Layout, Search; no Full screen icon (it's in Layout): " .. table.concat(bnames, "|"))
+        check(table.concat(bnames, "|") == "Note:true|Draw:true|Journal:true|Sort:true|Filter:true|Refresh:true|Search:true" and #acts == 7,
+            "touch: Note, Draw and Journal (a picture and the word), then icons for Sort, Filter, Refresh (where Layout was), Search; no Full screen icon: " .. table.concat(bnames, "|"))
         -- a colour screen: the notes are a pad's colours, and Note, Draw, Journal each a note's colour
         do
             local Colour = require("gzreader_colour")
@@ -15749,8 +15768,9 @@ print("Notes (Memos v0.31)")
             local yellow = Colour.of("#fbf0b8")
             check(isRGB(yellow) and yellow.r == 0xfb and yellow.g == 0xf0 and yellow.b == 0xb8
                 and Colour.of("fbf0b8") == nil and Colour.of("#fff") == nil and Colour.of(nil) == nil, "a colour to paint with from #rrggbb; nothing from anything else")
-            check(isRGB(cacts[1].background) and cacts[1].background.b == 0xb8 and cacts[2].background.r == 0xd5 and cacts[3].background.r == 0xf6
-                and cacts[4].background == nil, "a colour screen: Note yellow, Draw blue, Journal pink; the icons plain")
+            check(isRGB(cacts[1].background) and cacts[1].background.b == 0xb8 and cacts[2].background.r == 0xe3 and cacts[2].background.b == 0xf5
+                and cacts[3].background.g == 0xec and cacts[3].background.r == 0xd2
+                and cacts[4].background == nil, "a colour screen: Note yellow, Draw purple, Journal green; the icons plain")
             local papers, light = {}, true
             for i, look in ipairs(St.LOOK) do
                 local c = St.paper(look)
@@ -15774,7 +15794,7 @@ print("Notes (Memos v0.31)")
                 "the note's picture is made in colour, its tape painted in colour; a picture-and-word chip takes a colour")
         end
         local opened = {}
-        local real = { edit = Notes.edit, draw = Notes.draw, showFilter = Notes.showFilter, showView = Notes.showView, showSort = Notes.showSort,
+        local real = { edit = Notes.edit, draw = Notes.draw, showFilter = Notes.showFilter, refreshNow = Notes.refreshNow, showSort = Notes.showSort,
             showConnection = Notes.showConnection, setFullscreen = Notes.setFullscreen, showSearch = Notes.showSearch, journal = Notes.journal,
             setFilter = Notes.setFilter }
         for k in pairs(real) do
@@ -15785,7 +15805,7 @@ print("Notes (Memos v0.31)")
         end
         for i = 1, 3 do acts[i][2]() end
         for i = 4, 7 do acts[i].callback() end
-        check(table.concat(opened, ",") == "edit,draw,journal,showSort,showFilter,showView,showSearch",
+        check(table.concat(opened, ",") == "edit,draw,journal,showSort,showFilter,refreshNow,showSearch",
             "…each does its job: " .. table.concat(opened, ","))
         -- under them, one more row: All, your most used tags, Drawings
         local kept_notes, kept_filter, kept_journal = Notes.notes, Notes.filter, plugin.store.memos.journal
@@ -16029,7 +16049,7 @@ print("Notes (Memos v0.31)")
         TouchK4.keys = function() return false end
         local mtexts, _md, mcbs = texts(Notes.showMenu)
         TouchK4.keys = kept_k4_keys
-        check(mtexts:match("^New note|Journal entry|Search…|Tags…|Only notes with drawings|Archived notes|Filter…|Layout: [^|]+|Sort…|Full screen: no tab bar|Connection…$") ~= nil,
+        check(mtexts:match("^New note|Journal entry|Search…|Tags…|Only notes with drawings|Archived notes|Filter…|Refresh|Sort…|Full screen: no tab bar|Connection…$") ~= nil,
             "Kindle 4's Menu: New note, Journal entry, Search, Tags, Only notes with drawings, Archived notes, Filter, Layout, Sort, Full screen, Connection (no New sheet: drawing needs a touch screen): " .. mtexts)
         do
             -- a keyboard Kindle: the same list names each key; a touch Kindle that can draw would get New sheet
@@ -16047,7 +16067,7 @@ print("Notes (Memos v0.31)")
             -- the keys themselves
             local pressed = {}
             local kept = {}
-            for _i, k in ipairs({ "edit", "journal", "showSearch", "showTags", "toggleDrawings", "setFilter", "showFilter", "showConnection", "showView", "showSort", "showMenu" }) do
+            for _i, k in ipairs({ "edit", "journal", "showSearch", "showTags", "toggleDrawings", "setFilter", "showFilter", "showConnection", "refreshNow", "showSort", "showMenu" }) do
                 kept[k] = Notes[k]
                 Notes[k] = function(_p, a) pressed[#pressed + 1] = k .. (type(a) == "table" and ("=" .. a.kind) or "") end
             end
@@ -16056,8 +16076,8 @@ print("Notes (Memos v0.31)")
                 Notes.Board.onSelectByShortCut(fake_board, nil, { key = key })
             end
             for k, fn in pairs(kept) do Notes[k] = fn end
-            check(table.concat(pressed, ",") == "edit,journal,showSearch,showTags,toggleDrawings,setFilter=all,showFilter,showConnection,showView,showSort,showMenu",
-                "keyboard Kindles: N new note, J journal, K search, G tags, D drawings, A all notes, F filter, M connection, L layout, S sort, H all keys: "
+            check(table.concat(pressed, ",") == "edit,journal,showSearch,showTags,toggleDrawings,setFilter=all,showFilter,showConnection,refreshNow,showSort,showMenu",
+                "keyboard Kindles: N new note, J journal, K search, G tags, D drawings, A all notes, F filter, M connection, L refresh, S sort, H all keys: "
                 .. table.concat(pressed, ","))
             local hint = Notes.KEY_HINT
             local zsrc = io.open(PLUGIN .. "/../zenos.koplugin/modules/filebrowser/patches/navbar.lua"):read("*a")
@@ -16134,7 +16154,7 @@ print("Notes (Memos v0.31)")
             local kept_scroll, kept_display = pr.scroll, pr.display
             TouchS.on = function() return true end
             pr.scroll, pr.display = nil, "compact"
-            local off = Notes.scrolling(plugin)
+            local unset = Notes.scrolling(plugin)
             pr.scroll = true
             local on = Notes.scrolling(plugin)
             pr.display = "full"
@@ -16144,8 +16164,71 @@ print("Notes (Memos v0.31)")
             local keys = Notes.scrolling(plugin)
             TouchS.on = kept_on
             pr.scroll, pr.display = kept_scroll, kept_display
-            check(off == false and on == true and full == false and keys == false,
-                "scrolling: only when chosen in Layout, on a touch Kindle, with compact notes (full notes keep their pages)")
+            check(unset == true and on == true and full == true and keys == false,
+                "scrolling: always on a touch Kindle (no choice in Layout any more); Kindles with keys turn pages")
+            -- notes in columns (touch Kindles): each note as tall as it needs, under the one above it, as the Memos web page
+            do
+                local hs = { 300, 100, 100, 200, 100, 400, 100 }
+                local asked = 0
+                local function height(i) asked = asked + 1; return hs[i] end
+                local st = Notes.masonry({ pos = {}, col_h = { 0, 0 }, n = 0 }, #hs, height, 250)
+                local function at(i) local p = st.pos[i]; return p and (p[1] .. ":" .. p[2] .. "+" .. p[3]) or "-" end
+                check(st.n == 4 and asked == 4 and at(1) == "1:0+300" and at(2) == "2:0+100" and at(3) == "2:100+100" and at(4) == "2:200+200",
+                    "columns: each note goes in the column that's shortest so far (the left one when level); only the notes down to the window's foot are measured: "
+                        .. at(1) .. " " .. at(2) .. " " .. at(3) .. " " .. at(4))
+                Notes.masonry(st, #hs, height, 0, 7)
+                check(st.n == 7 and asked == 7 and at(5) == "1:300+100" and at(6) == "1:400+400" and at(7) == "2:400+100" and st.col_h[1] == 800 and st.col_h[2] == 500,
+                    "columns: carried on from where it stopped, to a note asked for: " .. at(5) .. " " .. at(6) .. " " .. at(7))
+                local sh = Notes.masonryShown(st, 250, 300)
+                check(table.concat(sh.cols[1], ",") == "1,5,6" and table.concat(sh.cols[2], ",") == "4,7" and sh.first == 1 and sh.count == 5 and sh.base == 0,
+                    "columns: the notes on screen for a scroll, down each column, with where the highest of their tops is")
+                local top = Notes.masonryShown(st, 0, 250)
+                check(table.concat(top.cols[1], ",") == "1" and table.concat(top.cols[2], ",") == "2,3,4" and top.base == 0 and top.count == 4, "…and at the top")
+                check(Notes.masonryEnd(st, 0, 230, 500, 30) == 200 and Notes.masonryEnd(st, 0, 60, 500, 30) == 100 and Notes.masonryEnd(st, 0, 10, 500, 30) == 0
+                    and Notes.masonryEnd(st, 0, 40, 500, 30) == 100 and Notes.masonryEnd(st, 400, -330, 500, 30) == 100
+                    and Notes.masonryEnd(st, 200, 9999, 500, 30) == 500 and Notes.masonryEnd(st, 300, -9999, 500, 30) == 0
+                    and Notes.masonryEnd(st, 0, 9999, nil, 30) == 400,
+                    "columns: a move ends on the top of a note (a whole note starts the page), the next one on for a short move; the end is the longest column's foot")
+                -- the board: a swipe moves as far as the finger went, the scroll bar goes to a note
+                local drawn2 = 0
+                local st2 = { pos = {}, col_h = { 0, 0 }, n = 0 }
+                local cb = setmetatable({ _gz_y = 0, updateItems = function() drawn2 = drawn2 + 1 end,
+                    _gz_scroll = { columns = true, st = st2, total = #hs, height = function(i) return hs[i] end, view_h = 300, least = 30, rows = 1, cols = 2, cell_h = 300,
+                        max_y = function() return st2.n == #hs and 500 or nil end } },
+                    { __index = function(_t, k) return rawget(Notes.Board, k) end })
+                cb:onSwipe(nil, { direction = "north", distance = 210 })
+                local c1 = cb._gz_y
+                cb:onSwipe(nil, { direction = "south", distance = 90 })
+                local c2 = cb._gz_y
+                cb:scrollToNote(6)
+                local c3 = cb._gz_y
+                cb:onSwipe(nil, { direction = "north", distance = 5000 })
+                local c4 = cb._gz_y
+                cb:scrollToNote(1)
+                check(c1 == 200 and c2 == 100 and c3 == 400 and c4 == 500 and cb._gz_y == 0 and drawn2 == 5,
+                    "columns on the board: a swipe moves as far as the finger went, onto a note's top; the scroll bar puts a note at the top; the end holds (" .. c1 .. ", " .. c2 .. ", " .. c3 .. ", " .. c4 .. ")")
+                local csrc = io.open(PLUGIN .. "/gzreader_notes.lua"):read("*a")
+                check(csrc:find("return Notes.drawColumns(m, select_number, cols, rows, view_h, was_at)", 1, true)
+                    and csrc:find("local function height(i) return Notes.paperHeight(m, m.item_table[i].memo, cell_w, full) + gap end", 1, true)
+                    and csrc:find("full_h = full, dimen = Geom:new{ w = cell_w, h = p[3] } }", 1, true)
+                    and csrc:find("callback = function(i) m:scrollToNote(i) end", 1, true)
+                    and csrc:find("local note_w, note_h = Notes.noteWidth(w), math.floor((self.full_h or h) * 0.86)", 1, true),
+                    "columns: a touch Kindle's board is drawn in columns, each note at its measured height (a full card's at most), the scroll bar by note")
+                -- a note's height is measured once and kept
+                local made = 0
+                local SI = Notes._StickyItem
+                local real_compact = SI.compactNote
+                SI.compactNote = function(_self, _m, _w, _h) made = made + 1; return { free = function() end }, 100, 123 end
+                local memo = { content = "columns height " .. os.time(), tags = {} }
+                local h1 = Notes.paperHeight({}, memo, 200, 300)
+                local h2 = Notes.paperHeight({}, memo, 200, 300)
+                local h3 = Notes.paperHeight({}, memo, 260, 300)
+                memo.content = memo.content .. " changed"
+                local h4 = Notes.paperHeight({}, memo, 200, 300)
+                SI.compactNote = real_compact
+                check(h1 == 123 and h2 == 123 and h3 == 123 and h4 == 123 and made == 3,
+                    "columns: a note is measured once for a width and kept; again when its words change (" .. made .. ")")
+            end
             local drawn = 0
             local b = setmetatable({ _gz_y = 0, _gz_scroll = { rows = 3, cols = 2, cell_h = 300, view_h = 900, max_y = 2100 },
                 updateItems = function() drawn = drawn + 1 end },

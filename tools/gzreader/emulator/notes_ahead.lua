@@ -75,16 +75,12 @@ add({ fn = function()
     b:onNextPage(); UIM():forceRePaint()
     check(OFF or painted >= 4, "Compact, two quick turns: the second page is painted as before (" .. painted .. " notes)")
 end, after = 8 })
-view("Full", function() Notes().setView(plugin(), "display", "full") end)
 add({ fn = function() keptNow("Full, the board still") end, after = 0.5 })
-add({ fn = function() Notes().setView(plugin(), "display", "compact") end, after = 8 })
 if os.getenv("GZ_EMU_MODEL") ~= nil and os.getenv("GZ_EMU_MODEL") ~= "k3" and os.getenv("GZ_EMU_MODEL") ~= "k4"
         and os.getenv("GZ_EMU_MODEL") ~= "dx" and os.getenv("GZ_EMU_MODEL") ~= "dxg" and os.getenv("GZ_EMU_MODEL") ~= "k2" then
-    add({ fn = function() Notes().setScrolling(plugin(), true) end, after = 10 })
     turn("Scroll, most of a screen down", function(b) b:scrollBy(b._gz_scroll.rows * b._gz_scroll.cell_h) end, true)
     turn("Scroll, down again", function(b) b:scrollBy(b._gz_scroll.rows * b._gz_scroll.cell_h) end, true)
     turn("Scroll, back up", function(b) b:scrollBy(-(b._gz_scroll.rows * b._gz_scroll.cell_h)) end, true)
-    add({ fn = function() Notes().setScrolling(plugin(), false) end, after = 6 })
 end
 -- something over the board: nothing is drawn ahead meanwhile
 add({ fn = function()
