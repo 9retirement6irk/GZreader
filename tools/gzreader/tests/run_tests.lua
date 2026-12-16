@@ -18546,7 +18546,7 @@ print("Calendar tab")
                     "the players (music, audiobooks, podcasts): the key that's down and how far along, in the accent")
                 check(has("gzreader_covermenu.lua", 'share >= 0.995 and Tint.named("here") or Tint.accent()') and has("gzreader_covermenu.lua", 'local here = require("gzreader_tint").named("here")'),
                     "the Library: progress in the accent, a finished book and the on-Kindle mark green; the letter, the bar's thumb and Covers / List in the accent")
-                check(has("gzreader_panel.lua", 'rgb = require("gzreader_colour").of(Tint.mix(Tint.PAL.cool, Tint.PAL.warm, f))') and has("gzreader_panel.lua", "elseif self.on then")
+                check(has("gzreader_panel.lua", 'rgb = require("gzreader_colour").of(Tint.mix(Tint.PAL.cool, Tint.PAL.warm, f))') and has("gzreader_panel.lua", "if self.on and not self.gz_coloured then")
                     and has("gzreader_panel.lua", "Panel.ICON_COLOURS = {"),
                     "the quick panel: the warmth's bar from cool to warm, the light's yellow; a tile that's on wears the accent (grey screens: white on black as before)")
                 check(has("gzreader_leaderboard.lua", '({ "gold", "silver", "bronze" })[r.place]') and has("gzreader_trophyscreen.lua", 'require("gzreader_tint").named("gold"), black)'),
@@ -23108,6 +23108,68 @@ print("Quick panel: a volume slider on touch Kindles with sound")
     Device.isTouchDevice, Touch.audio, Touch.ivona = saved.touch, saved.audio, saved.ivona
     TTS.hasIvona, TTS.volume, TTS.setVolume, TTS.volumeMax = saved.hasIvona, saved.volume, saved.setVolume, saved.volumeMax
     TTS.bluetoothAudio = saved.btAudio
+    Screen.scaleBySize = was_scale
+end)()
+
+print("Quick panel on a colour screen: a tile that's on is a rounded ring and a wash; a drag refreshes in colour")
+;(function()
+    local Panel = require("gzreader_panel")
+    local PW = Panel._Widget
+    local Tint = require("gzreader_tint")
+    local Colour = require("gzreader_colour")
+    local BB = require("ffi/blitbuffer")
+    local UIManager = require("ui/uimanager")
+    local Screen = require("device").screen
+    local was_scale = rawget(Screen, "scaleBySize")
+    Screen.scaleBySize = function(_s, px) return px end
+    local was_rgb, was_on = rawget(BB, "ColorRGB32"), Colour.enabled
+    BB.ColorRGB32 = function(rr, gg, bl) return { gz_rgb = true, r = rr, g = gg, b = bl } end
+    -- a canvas that writes down what's painted on it
+    local painted = {}
+    local bb = {}
+    function bb:paintRoundedRectRGB32(x, y, w, h, c, r) painted[#painted + 1] = { "round", x, y, w, h, c, r } end
+    function bb:paintRectRGB32(x, y, w, h, c) painted[#painted + 1] = { "square", x, y, w, h, c } end
+    -- a grey screen: nothing painted here (the tile is white, and on is shown inverted as before)
+    Colour.enabled = function() return false end
+    check(Panel.tileGround(bb, 10, 20, 100, 80, 10, true) == false and #painted == 0, "a grey screen: a tile's ground isn't painted in colour")
+    Colour.enabled = function() return true end
+    check(Panel.tileGround(bb, 10, 20, 100, 80, 10, false) == false and #painted == 0, "a colour screen: a tile that's off stays white")
+    local soft = Tint.soft({ accent_color = "#1864ab" })
+    check(soft == Tint.mix("#1864ab", "#ffffff", 0.75) and soft ~= "#ffffff" and soft ~= "#1864ab", "the wash is the accent mostly white: " .. soft)
+    local ground = Panel.tileGround(bb, 10, 20, 100, 80, 10, true)
+    local a, b = painted[1], painted[2]
+    check(type(ground) == "table" and b and ground == b[6], "a colour screen: a tile that's on gets its ground in colour, and its words are on the wash")
+    local accent = Tint.accent()
+    check(#painted == 2 and a[1] == "round" and b[1] == "round"
+            and a[2] == 10 and a[3] == 20 and a[4] == 100 and a[5] == 80 and a[7] == 10
+            and a[6].r == accent.r and a[6].g == accent.g and a[6].b == accent.b
+            and b[2] == 15 and b[3] == 25 and b[4] == 90 and b[5] == 70 and b[7] == 5
+            and b[6].r > accent.r and b[6].g > accent.g and b[6].b > accent.b,
+        "the ring: the whole tile rounded in the accent, then a rounded wash inside it (no square bars, no notched corners)")
+    -- the tile paints its ground before its icon and words, and isn't inverted on a colour screen
+    local src = io.open(PLUGIN .. "/gzreader_panel.lua", "rb"):read("*a")
+    local body = src:match("function Tile:paintTo%(bb, x, y%)(.-)\nend\n") or ""
+    local g, ic = body:find("Panel.tileGround(", 1, true), body:find("IconWidget:new", 1, true)
+    check(g and ic and g < ic and body:find("if self.on and not self.gz_coloured then", 1, true) and not body:find("Tint.box", 1, true)
+            and select(2, body:gsub("bgcolor = ground", "")) == 2,
+        "Tile:paintTo: the ground first, then the icon and words; inverted only where it wasn't coloured")
+    -- the sliders: dragging refreshes in colour on a colour screen, quickly in black and white on grey
+    check(Panel.sliderRefresh(true) == "ui" and Panel.sliderRefresh(false) == "ui", "a colour screen: a slider's row refreshes with ui while dragging too")
+    Colour.enabled = function() return false end
+    check(Panel.sliderRefresh(true) == "fast" and Panel.sliderRefresh(false) == "ui", "a grey screen: fast while dragging, ui when let go")
+    local hows = {}
+    local real = UIManager.setDirty
+    UIManager.setDirty = function(_um, _w, f)
+        hows[#hows + 1] = tostring((f()))
+    end
+    local w = setmetatable({ light_y = 40, warmth_y = 92, w = 600 }, { __index = PW })
+    w:sliderDirty("warmth", true)
+    Colour.enabled = function() return true end
+    w:sliderDirty("light", true)
+    w:sliderDirty("light", false)
+    UIManager.setDirty = real
+    check(table.concat(hows, " ") == "fast ui ui", "a drag on the warmth (grey), on the light (colour), let go (colour): " .. table.concat(hows, " "))
+    Colour.enabled, BB.ColorRGB32 = was_on, was_rgb
     Screen.scaleBySize = was_scale
 end)()
 

@@ -67,6 +67,11 @@ function Tint.named(name)
     return colour().of(hex)
 end
 
+--- "#rrggbb" for a pale wash of the accent (a tile that's on), mostly white (pure but for `config`).
+function Tint.soft(config)
+    return Tint.mix(Tint.accentHex(config), "#ffffff", 0.75)
+end
+
 --- A colour between two "#rrggbb" (t from 0 to 1), as "#rrggbb" (pure).
 function Tint.mix(a, b, t)
     t = math.max(0, math.min(1, tonumber(t) or 0))
