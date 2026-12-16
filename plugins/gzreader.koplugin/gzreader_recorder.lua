@@ -13,9 +13,14 @@ of ways to try (Recorder.candidates):
     (Amazon's own sink is "mixersink": a source of theirs would be found here).
 
 Recorder.find tries them one after the other for a little over a second each
-and keeps the first that gives sound data (kept with the firmware's version,
-so it's looked for once). A Kindle where none works has no microphone as far
-as GZreader can tell, and the voice note button isn't offered.
+and keeps the first that gives sound (kept with the firmware's version, so
+it's looked for once). A way that gives data which is all zeros is a line
+with nothing on it, not a microphone (the Scribe Colorsoft has several such
+capture devices; the owner's log, 2026-12-15): it's passed over while another
+is left to try, and kept only when no way gives anything better. A recording
+that comes out all zeros marks its way dead (Recorder.dead) and the next
+recording looks again without it. A Kindle where none works has no microphone
+as far as GZreader can tell, and the voice note button isn't offered.
 
 A recording is 16 kHz, one channel, 16 bits: written raw by the recording
 program, then given its WAV header here (a program stopped with a signal
@@ -136,9 +141,13 @@ end
 
 --- The way found before on this firmware: { name, cmd }; false: looked, none
 --- works; nil: not looked yet.
+--- (the kept answer's own version: one kept by an earlier way of looking is looked for again.
+--- 2: a way that gives only zeros is no longer taken for the microphone.)
+Recorder.KEPT_V = 2
+
 function Recorder.kept()
     local k = G_reader_settings and G_reader_settings:readSetting("gzreader_mic")
-    if type(k) ~= "table" or k.key ~= Recorder.key() then return nil end
+    if type(k) ~= "table" or k.key ~= Recorder.key() or k.v ~= Recorder.KEPT_V then return nil end
     if k.none then return false end
     if type(k.cmd) == "string" and k.cmd:find("%s", 1, true) then return { name = tostring(k.name), cmd = k.cmd } end
     return nil
@@ -146,8 +155,30 @@ end
 
 function Recorder.keep(route)
     if not G_reader_settings then return end
-    G_reader_settings:saveSetting("gzreader_mic", route and { key = Recorder.key(), name = route.name, cmd = route.cmd }
-        or { key = Recorder.key(), none = true })
+    local dead = Recorder.deadNames()
+    local k = route and { key = Recorder.key(), name = route.name, cmd = route.cmd } or { key = Recorder.key(), none = true }
+    k.v, k.dead = Recorder.KEPT_V, next(dead) and dead or nil
+    G_reader_settings:saveSetting("gzreader_mic", k)
+end
+
+--- The ways that gave a recording of nothing but zeros on this firmware: { [name] = true }.
+function Recorder.deadNames()
+    local k = G_reader_settings and G_reader_settings:readSetting("gzreader_mic")
+    if type(k) ~= "table" or k.key ~= Recorder.key() or k.v ~= Recorder.KEPT_V or type(k.dead) ~= "table" then return {} end
+    local out = {}
+    for name, on in pairs(k.dead) do if on then out[name] = true end end
+    return out
+end
+
+--- A recording made with `route` was all zeros: that way isn't the microphone. It's not tried
+--- again on this firmware, and the microphone is looked for again at the next recording.
+function Recorder.dead(route)
+    if not G_reader_settings or not route then return end
+    local dead = Recorder.deadNames()
+    dead[tostring(route.name)] = true
+    G_reader_settings:saveSetting("gzreader_mic", { key = Recorder.key(), v = Recorder.KEPT_V, dead = dead, again = true })
+    Recorder._maybe = nil
+    Log.info("voice: microphone: nothing but zeros from", tostring(route.name), "; another way is looked for at the next recording")
 end
 
 --- Forget what was found (Settings: Look for the microphone again).
@@ -264,35 +295,52 @@ end
 
 --- Tries each way in turn (a little over a second each, on the screen's
 --- thread between timers) and calls on_done(route or nil). The first that
---- writes sound data is kept; none: that's kept too, so it isn't tried again
---- on this firmware.
+--- gives sound is kept. A way that gives data which is all zeros (a capture
+--- line with nothing on it) is passed over while there are others, and kept
+--- when nothing better turns up. None at all: that's kept too, so it isn't
+--- tried again on this firmware. Ways marked dead aren't tried. One search at
+--- a time: a second call while one runs does nothing (its on_done isn't called).
 function Recorder.find(on_done, opts)
     opts = opts or {}
+    if Recorder.finding then return false end
+    Recorder.finding = true
     local UIManager = require("ui/uimanager")
-    local list = opts.candidates or Recorder.candidates()
+    local dead = Recorder.deadNames()
+    local list = {}
+    for _i, r in ipairs(opts.candidates or Recorder.candidates()) do if not dead[r.name] then list[#list + 1] = r end end
     local tmp = (opts.dir or "/tmp") .. "/gz-mic-trial.raw"
     local tried = {}
+    local flat -- (the first way that gave only zeros)
     local function finish(route)
         os.remove(tmp)
+        Recorder.finding = nil
         Recorder.keep(route)
         Recorder._maybe = nil
-        -- (which ways were there and which gave sound: no sound itself is kept or logged)
-        Log.info("voice: microphone:", route and ("found, " .. route.name) or "no way to record found", "; tried:", table.concat(tried, " | "))
+        -- (which ways were there and what each gave: no sound itself is kept or logged)
+        Log.info("voice: microphone:", route and ("found, " .. route.name .. (route == flat and " (only zeros: nothing better)" or "")) or "no way to record found",
+            "; tried:", table.concat(tried, " | "))
         if on_done then on_done(route) end
     end
     local function try(i)
         local route = list[i]
-        if not route then return finish(nil) end
+        if not route then return finish(flat) end
         local pid = Recorder.spawn(route, tmp)
         UIManager:scheduleIn(opts.trial or Recorder.TRIAL_SECONDS, function()
             Recorder.kill(pid)
             local got = size(tmp)
-            tried[#tried + 1] = route.name .. (got >= Recorder.TRIAL_BYTES and " ok" or (" " .. got .. " bytes"))
-            if got >= Recorder.TRIAL_BYTES then return finish(route) end
+            if got < Recorder.TRIAL_BYTES then
+                tried[#tried + 1] = route.name .. " " .. got .. " bytes"
+                return try(i + 1)
+            end
+            local f = io.open(tmp, "rb")
+            local peak = Recorder.peak(f and f:read("*a") or "")
+            if f then f:close() end
+            tried[#tried + 1] = route.name .. (peak > 0 and (" ok, loudest " .. peak) or " only zeros")
+            if peak > 0 then return finish(route) end
+            flat = flat or route
             return try(i + 1)
         end)
     end
-    if #list == 0 then return finish(nil) end
     return try(1)
 end
 
@@ -302,7 +350,7 @@ end
 --- one by default). Returns the recording ({ raw, wav, pid, route }), or nil.
 function Recorder.start(wav, route)
     route = route or Recorder.kept()
-    if not route then return nil end
+    if not route or Recorder.current then return nil end -- (one recording at a time: the microphone is one)
     local raw = wav .. ".raw"
     local pid = Recorder.spawn(route, raw)
     if not pid then return nil end

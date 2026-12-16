@@ -101,6 +101,7 @@ Things to know:
 - Turning a recording into text needs the [Memos fork](https://github.com/9retirement6irk/memos) with a transcription provider set up, and Wi-Fi at that moment. With upstream Memos, or offline, the recording is still attached to the note.
 - The recording is sent to your Memos, and your Memos sends it to the transcription service its administrator chose. Nothing is sent anywhere else, and nothing that was said is written to GZreader's log.
 - GZreader looks once for a way to record on your Kindle and remembers it. Where it finds none, the microphone isn't shown. If your Kindle has a microphone and the button is missing, or recordings are silent, send a debug report (Settings → Privacy and diagnostics): it lists what the Kindle has to record with.
+- A Kindle can have several sound inputs, and some carry nothing. GZreader takes the first that gives real sound (the search can take up to half a minute, once). If a recording still comes out as nothing at all, it says so, drops that input and looks for another the next time you record.
 
 ## Handwriting to text
 

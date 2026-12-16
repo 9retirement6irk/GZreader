@@ -490,7 +490,8 @@ function NoteSettings.voiceItem(plugin, icon)
                 keep_menu_open = true,
                 callback = function(menu)
                     local InfoMessage = require("ui/widget/infomessage")
-                    local busy = InfoMessage:new{ text = _("Looking for the microphone…"), timeout = 0 }
+                    if Recorder.finding or Recorder.current then return end -- (already looking, or recording)
+                    local busy = InfoMessage:new{ text = _("Looking for the microphone… (up to half a minute)"), timeout = 0 }
                     UIManager:show(busy)
                     Recorder.forget()
                     Recorder.find(function(route)

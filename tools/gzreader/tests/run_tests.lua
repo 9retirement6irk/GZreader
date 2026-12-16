@@ -31334,7 +31334,45 @@ print("Voice notes (gzreader_voicenote.lua, gzreader_recorder.lua): recorded wit
     check(Recorder.maybe() == false and Voice.available(plugin) == false, "…and the voice note button isn't offered")
     Recorder.forget()
     check(Recorder.kept() == nil, "voice: Look for the microphone again forgets that")
+    -- a capture line with nothing on it gives data that is all zeros: not the microphone while another way is left
+    found = nil
+    Recorder.find(function(r) found = r or false end, { candidates = { broken, quiet, good }, dir = dir, trial = 0.6 })
+    local second = Recorder.find(function() found = "twice" end, { candidates = { good }, dir = dir, trial = 0.1 })
+    runTimers()
+    check(found and found.name == "stand-in" and Recorder.kept().name == "stand-in" and second == false and Recorder.finding == nil,
+        "voice: a way that gives only zeros is passed over for one that gives sound; a second search while one runs does nothing")
+    Recorder.forget()
+    found = nil
+    Recorder.find(function(r) found = r or false end, { candidates = { quiet, broken }, dir = dir, trial = 0.6 })
+    runTimers()
+    check(found and found.name == "silent stand-in" and Recorder.kept().name == "silent stand-in", "…kept when nothing better turns up (a recording will tell)")
+    -- a recording of nothing but zeros: that way is dead, and the next recording looks without it
+    Recorder.dead(quiet)
+    check(Recorder.kept() == nil and Recorder.deadNames()["silent stand-in"] == true, "voice: a recording of only zeros marks its way dead; the microphone is looked for again")
+    found = nil
+    Recorder.find(function(r) found = r or false end, { candidates = { quiet, good }, dir = dir, trial = 0.6 })
+    runTimers()
+    check(found and found.name == "stand-in" and Recorder.deadNames()["silent stand-in"] == true, "…without the dead way, which stays dead")
+    Recorder.dead(good)
+    found = nil
+    Recorder.find(function(r) found = r or false end, { candidates = { quiet, good }, dir = dir, trial = 0.3 })
+    runTimers()
+    check(found == false and Recorder.kept() == false, "…every way dead: no way to record, remembered")
+    -- an answer kept by an earlier GZreader (which took the first way with any data) is looked for again
+    G_reader_settings:saveSetting("gzreader_mic", { key = Recorder.key(), name = "arecord plughw:0,17", cmd = "arecord -q -D plughw:0,17 %s" })
+    check(Recorder.kept() == nil and next(Recorder.deadNames()) == nil, "voice: what an earlier version kept (a line with nothing on it) is looked for again")
+    Recorder.forget()
+    check(next(Recorder.deadNames()) == nil, "voice: Look for the microphone again forgets the dead ways too")
     Recorder.keep(good)
+    local busy_rec = Recorder.start(dir .. "/busy.wav")
+    check(busy_rec and Recorder.start(dir .. "/busy2.wav") == nil and lfs.attributes(dir .. "/busy2.wav.raw", "mode") == nil, "voice: one recording at a time")
+    Recorder.cancel(busy_rec)
+    local vsrc = io.open(PLUGIN .. "/gzreader_voicenote.lua"):read("*a")
+    check(vsrc:find("if Recorder.finding or Recorder.current then return cancelled() end", 1, true) ~= nil and vsrc:find("Recorder.dead(route)", 1, true) ~= nil
+        and vsrc:find("if peak == 0 then", 1, true) ~= nil, "voice: a second press while looking or recording does nothing; an all-zero recording marks its way dead")
+    local lsrc = io.open(PLUGIN .. "/gzreader_log.lua"):read("*a")
+    check(lsrc:find("amixer controls 2>&1", 1, true) ~= nil and lsrc:find("head -c 6000 /usr/bin/asr.sh", 1, true) ~= nil and not lsrc:find("amixer [cs]set") and not lsrc:find("amixer %-c %d+ [cs]set"),
+        "voice: the debug report lists the microphone's switches by name and Amazon's own set-up script; nothing is set")
 
     local rec = Recorder.start(dir .. "/one.wav")
     socket.sleep(1.0)
@@ -31423,15 +31461,16 @@ print("Voice notes (gzreader_voicenote.lua, gzreader_recorder.lua): recorded wit
     button(dialogs[#dialogs], "Stop and keep")()
     left = 0
     for name in lfs.dir(dir) do if name:match("^voice%-note") and name ~= first.filename then left = left + 1 end end
-    check(cancelled and got == nil and left == 0 and said[#said]:find("No sound was picked up", 1, true) ~= nil,
-        "voice: only silence recorded: not kept, and said so")
+    check(cancelled and got == nil and left == 0 and said[#said]:find("Nothing at all came from the microphone that way", 1, true) ~= nil
+        and Recorder.kept() == nil and Recorder.deadNames()["silent stand-in"] == true,
+        "voice: only zeros recorded: not kept, said so, that way marked dead and the microphone looked for again next time")
     -- not looked for yet: looked for first, then recording; none found: said, with what to do
     Recorder.forget()
     local cand_was = Recorder.candidates
     Recorder.candidates = function() return { broken } end
     got, cancelled, timers, said = nil, nil, {}, {}
     Voice.record(plugin, { on_done = function(recfile) got = recfile end, on_cancel = function() cancelled = true end })
-    check(said[1] == "Looking for the microphone…", "voice: the first time: Looking for the microphone…")
+    check(said[1] == "Looking for the microphone… (up to half a minute, once)", "voice: the first time: Looking for the microphone…")
     runTimers(0.3)
     check(cancelled and got == nil and Recorder.kept() == false and said[#said]:find("found no way to record", 1, true) ~= nil and said[#said]:find("debug report", 1, true) ~= nil,
         "voice: no microphone found: said so, with how to send what the Kindle has; not asked again")

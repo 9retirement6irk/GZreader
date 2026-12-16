@@ -127,9 +127,13 @@ end
 function Voice.record(plugin, opts)
     opts = opts or {}
     local function cancelled() if opts.on_cancel then opts.on_cancel() end end
+    -- (one at a time: a second press while the microphone is looked for, or while it records, does nothing.
+    -- Two searches once ran into each other: the second found the microphone busy with the first's
+    -- recording and kept a line with nothing on it instead.)
+    if Recorder.finding or Recorder.current then return cancelled() end
     local route = Recorder.kept()
     if route == nil then
-        local busy = InfoMessage:new{ text = _("Looking for the microphone…"), timeout = 0 }
+        local busy = InfoMessage:new{ text = _("Looking for the microphone… (up to half a minute, once)"), timeout = 0 }
         UIManager:show(busy)
         return Recorder.find(function(found)
             UIManager:close(busy)
@@ -176,6 +180,13 @@ function Voice.record(plugin, opts)
             return cancelled()
         end
         Log.info("voice: recorded", string.format("%.0f s, loudest %d of 32767", seconds, peak))
+        if peak == 0 then
+            -- (all zeros: this way has nothing on it; another is looked for next time)
+            os.remove(wav)
+            Recorder.dead(route)
+            info(_("Nothing at all came from the microphone that way, so the recording wasn't kept. Record again: GZreader will look for another way to the microphone. If it finds none, send a debug report from Settings → Privacy and diagnostics."), 12)
+            return cancelled()
+        end
         if peak < Recorder.SILENCE_PEAK then
             os.remove(wav)
             info(_("No sound was picked up, so the recording wasn't kept. Speak towards the Kindle, a hand's length away. If it's always silent, send a debug report from Settings → Privacy and diagnostics."), 10)
