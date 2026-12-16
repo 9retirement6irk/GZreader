@@ -28,9 +28,11 @@ In the Bookshelf view the tab is a wall of fittings:
 - On a colour screen: a lit lamp shows its bulb's colour; a locked door is green and an unlocked one red (amber while it's on its way or jammed); the garage door's lamp and a door or window contact's lamp are green closed and red open; a room with a light on has a warm plate.
 - **Scenes** are keys on a keypad.
 
-Tap a fitting to switch it or open its controls. The other views show a plain list. House refreshes every 30 seconds while the list or a device’s control panel is on top. A change made elsewhere, such as the speaker volume, shows up on the open panel.
+Tap a fitting to switch it or open its controls. The other views show a plain list. The tab refreshes every 30 seconds while it's open.
 
 ### Speakers and TVs
+
+The 30-second refresh continues with a device control panel open. Changes made elsewhere, such as speaker volume, light brightness or a thermostat target, appear on that panel.
 
 Tap a speaker or TV for play, pause, next, volume, shuffle and repeat. On a [Music Assistant](https://www.music-assistant.io) player, **Choose music…** lets you pick a playlist, album, artist or radio station, or search (needs an administrator's token).
 
