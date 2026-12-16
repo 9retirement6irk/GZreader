@@ -153,15 +153,21 @@ function Tile:paintTo(bb, x, y)
     self.gz_painted = true -- (its place on screen is known: the 5-way refreshes just it)
     local w, h = self.w, self.h
     local r = S(10)
-    bb:paintRoundedRect(x, y, w, h, Blitbuffer.COLOR_WHITE, r)
+    self.gz_coloured = Panel.tileGround(bb, x, y, w, h, r, self.on)
+    if not self.gz_coloured then
+        bb:paintRoundedRect(x, y, w, h, Blitbuffer.COLOR_WHITE, r)
+    end
     local isz = math.floor(math.min(w, h) * 0.34)
     -- (a side part along the bottom: the rest of the tile is its main part)
     local sh = self.side and sideHeight(h) or 0
     local mh = h - sh
-    local label = TextBoxWidget:new{ text = self.label, face = Font:getFace("cfont", 15), width = w - S(6),
+    -- (on a colour tile the words are on its wash, not on white, and inside its ring)
+    local ground = self.gz_coloured or nil
+    local tx, tw = (ground and S(6) or S(4)), (ground and w - 2 * S(6) or w - S(6))
+    local label = TextBoxWidget:new{ text = self.label, face = Font:getFace("cfont", 15), width = tw, bgcolor = ground,
         alignment = "center", height = math.floor(h * 0.36), height_adjust = true, height_overflow_show_ellipsis = true }
     local lh = label:getSize().h
-    local sub = self.sub and TextBoxWidget:new{ text = self.sub, face = Font:getFace("cfont", 12), width = w - S(6),
+    local sub = self.sub and TextBoxWidget:new{ text = self.sub, face = Font:getFace("cfont", 12), width = tw, bgcolor = ground,
         alignment = "center", height = math.floor(h * 0.2), height_adjust = true, height_overflow_show_ellipsis = true }
     local subh = sub and sub:getSize().h or 0
     if sub then isz = math.floor(isz * 0.85) end
@@ -174,9 +180,9 @@ function Tile:paintTo(bb, x, y)
         icon:paintTo(bb, x + math.floor((w - isz) / 2), top)
         icon:free()
     end
-    label:paintTo(bb, x + S(4), top + isz + gap)
+    label:paintTo(bb, x + tx, top + isz + gap)
     label:free()
-    if sub then sub:paintTo(bb, x + S(4), top + isz + gap + lh); sub:free() end
+    if sub then sub:paintTo(bb, x + tx, top + isz + gap + lh); sub:free() end
     if self.side then
         -- a line across, then the side part's icon under it
         bb:paintRect(x + S(8), y + mh, w - 2 * S(8), math.max(1, S(1)), Blitbuffer.COLOR_GRAY_9)
@@ -190,17 +196,7 @@ function Tile:paintTo(bb, x, y)
         local badge = Menu.getItemShortCutIcon(nil, Geom:new{ w = side, h = side }, self.key, "square")
         if badge then badge:paintTo(bb, x + S(5), y + S(5)); if badge.free then badge:free() end end
     end
-    local accent = self.on and require("gzreader_tint").accent() or nil
-    if accent then
-        -- (a colour screen: a tile that's on wears the accent, a band along its foot and a frame inside
-        -- its border, in place of being turned white on black)
-        local Tint = require("gzreader_tint")
-        local t, band = math.max(3, S(4)), S(10)
-        Tint.box(bb, x + r, y + S(2), w - 2 * r, t, accent)
-        Tint.box(bb, x + S(2), y + r, t, h - 2 * r, accent)
-        Tint.box(bb, x + w - S(2) - t, y + r, t, h - 2 * r, accent)
-        Tint.box(bb, x + r, y + h - S(2) - band, w - 2 * r, band, accent)
-    elseif self.on then
+    if self.on and not self.gz_coloured then
         bb:invertRect(x + S(3), y + S(3), w - 2 * S(3), h - 2 * S(3))
     end
     bb:paintBorder(x, y, w, h, math.max(2, S(2)), Blitbuffer.COLOR_BLACK, r)
@@ -208,6 +204,23 @@ function Tile:paintTo(bb, x, y)
         -- the 5-way's place: a thick ring just outside
         bb:paintBorder(x - S(4), y - S(4), w + 2 * S(4), h + 2 * S(4), math.max(3, S(3)), Blitbuffer.COLOR_BLACK, r + S(4))
     end
+end
+
+--- A tile's ground on a colour screen: one that's on is a rounded ring in the
+--- accent around a pale wash of it (both painted under its icon and words, so
+--- the corners stay round and nothing is cut by the ring), one that's off is
+--- white. Gives the wash's colour (for the words' ground), or false: on a grey
+--- screen nothing is painted here, the tile is white and one that's on is
+--- turned white on black after its words.
+function Panel.tileGround(bb, x, y, w, h, r, on)
+    local Tint = require("gzreader_tint")
+    local accent = on and Tint.accent() or nil
+    if not accent then return false end
+    local t = math.max(3, S(5))
+    local soft = require("gzreader_colour").of(Tint.soft())
+    Tint.box(bb, x, y, w, h, accent, nil, r)
+    Tint.box(bb, x + t, y + t, w - 2 * t, h - 2 * t, soft, nil, math.max(0, r - t))
+    return soft
 end
 
 function Tile:onFocus() self.focused = true; return true end
@@ -1145,12 +1158,21 @@ function PanelWidget:paintWarmth(bb, x, y)
     self:paintSlider(bb, x, y, "warmth", min, max, cur, Blitbuffer.COLOR_DARK_GRAY)
 end
 
+--- How a slider's row is refreshed: while dragging on a grey screen, the quick
+--- black-and-white refresh; on a colour screen always "ui" (the quick one has
+--- no colour: the bar's colour came out as broken black dashes and left
+--- pieces of the knob behind).
+function Panel.sliderRefresh(dragging)
+    if dragging and not require("gzreader_tint").on() then return "fast" end
+    return "ui"
+end
+
 --- The slider's row to refresh after a change (the bar and the knob).
 function PanelWidget:sliderDirty(kind, dragging)
     local sy = (kind == "warmth" and self.warmth_y) or (kind == "volume" and self.volume_y) or self.light_y
-    -- (while dragging: the quick black-and-white refresh)
+    local how = Panel.sliderRefresh(dragging)
     UIManager:setDirty(self, function()
-        return dragging and "fast" or "ui", Geom:new{ x = 0, y = sy, w = self.w, h = S(44) }
+        return how, Geom:new{ x = 0, y = sy, w = self.w, h = S(44) }
     end)
 end
 
