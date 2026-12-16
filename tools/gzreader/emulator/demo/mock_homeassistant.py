@@ -4,6 +4,7 @@ Mirrors the parts of Home Assistant's REST API GZreader uses:
   GET   /api/                      {"message": "API running."}
   GET   /api/config                location_name, version, unit_system
   GET   /api/states                every state
+  GET   /api/states/<entity_id>    one state (the room sensor)
   POST  /api/template              {template}: GZreader's House template only
                                    (marked gzreader-house-v1), answered from
                                    the states below as Home Assistant would
@@ -82,6 +83,8 @@ def initial():
         st("binary_sensor.back_door", "off", friendly_name="Back door", device_class="door"),
         st("switch.coffee_maker", "off", friendly_name="Coffee maker"),
         st("automation.morning", "on", friendly_name="Morning"),
+        # (a room sensor, for the board's featured room following you: its state is a room's name)
+        st("sensor.phone_room", "Living room", friendly_name="Phone room"),
         st("scene.goodnight", "2026-11-11T22:00:00+00:00", friendly_name="Goodnight"),
         st("scene.leaving", "unknown", friendly_name="Leaving"),
         st("scene.movie", "unknown", friendly_name="Movie"),
@@ -485,6 +488,9 @@ class H(BaseHTTPRequestHandler):
                                        "unit_system": {"temperature": "°C", "length": "km"}})
             if method == "GET" and u.path == "/api/states":
                 return self.send(200, STATE["states"])
+            if method == "GET" and u.path.startswith("/api/states/"):
+                one = by_id(u.path[len("/api/states/"):])
+                return self.send(200, one) if one else self.send(404, {"message": "Entity not found."})
             if method == "POST" and u.path == "/api/template":
                 data = self.body()
                 if NO_ADMIN:

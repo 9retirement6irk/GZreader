@@ -1,7 +1,10 @@
 --[[--
 Scents, opened from the House tab (its Scents plate in the hallway, or the
-Scents row of the list): a window of its own, on every view, with four
-pages along the top on tape labels (only the ones there's something for):
+Scents row of the list): a window of its own, on every view. Two tabs across
+the top keep what you wear apart from the home's fragrance (the owner,
+2026-12-16): Personal (Wear, Shelf) and Home (Home, Stock), a two-part switch
+with the chosen half black; under it the chosen tab's pages on tape labels
+(only the ones there's something for; a tab with nothing isn't shown):
 
 - Wear: today's and tonight's bottles on a tray under a mirror, each with
   a card: its name, brand, what it's a dupe of, its main accords and how
@@ -105,7 +108,48 @@ function View.pagesFor(m)
     return out
 end
 
-View.LABELS = { wear = _("Wear"), shelf = _("Shelf"), home = _("Home"), stock = _("Stock") }
+View.LABELS = { wear = _("Wear"), shelf = _("Shelf"), home = _("Rooms"), stock = _("Stock") }
+
+-- the two tabs: what you wear, and the home's fragrance
+View.TABS = {
+    { id = "personal", label = _("Personal"), pages = { "wear", "shelf" } },
+    { id = "home", label = _("Home"), pages = { "home", "stock" } },
+}
+
+--- The tab a page is under ("personal" or "home").
+function View.tabOf(page)
+    for _i, t in ipairs(View.TABS) do
+        for _j, p in ipairs(t.pages) do
+            if p == page then return t.id end
+        end
+    end
+    return View.TABS[1].id
+end
+
+--- The tabs there's something for (pure): { { id, label, pages = those of `pages` under it } },
+--- Personal first.
+function View.tabsFor(pages)
+    local has = {}
+    for _i, p in ipairs(pages or {}) do has[p] = true end
+    local out = {}
+    for _i, t in ipairs(View.TABS) do
+        local mine = {}
+        for _j, p in ipairs(t.pages) do
+            if has[p] then mine[#mine + 1] = p end
+        end
+        if #mine > 0 then out[#out + 1] = { id = t.id, label = t.label, pages = mine } end
+    end
+    return out
+end
+
+--- The pages of the tab `page` is under (pure), in order.
+function View.pagesOfTab(pages, page)
+    local id = View.tabOf(page)
+    for _i, t in ipairs(View.tabsFor(pages)) do
+        if t.id == id then return t.pages end
+    end
+    return {}
+end
 
 --- The picks to show on Wear: today's, and tonight's when it was picked
 --- today. { { key = "day" | "evening", pick, bottle } }.
@@ -445,10 +489,11 @@ function Win:turn(by)
     local n = (self.at[self.page] or 1) + by
     local pages = self.page_count or 1
     if n < 1 or n > pages then
-        -- past the last page: the next of the four (and back)
+        -- past the last page: the tab's other page (and back); the other tab is a tap on the switch
         local idx
-        for i, p in ipairs(self.pages) do if p == self.page then idx = i end end
-        local to = idx and self.pages[idx + (by > 0 and 1 or -1)]
+        local mine = View.pagesOfTab(self.pages, self.page)
+        for i, p in ipairs(mine) do if p == self.page then idx = i end end
+        local to = idx and mine[idx + (by > 0 and 1 or -1)]
         if to then
             self.page, self.focus = to, nil
             self.at[to] = by > 0 and 1 or 99
@@ -588,6 +633,36 @@ function Win:button(bb, label, x, y, h, opts)
     return { x = x, y = y, w = w, h = h }
 end
 
+--- The two tabs as one switch: a box in halves, the chosen half black, a hard shadow under it
+--- (the House board's look). A tap on the other half opens that tab at the page it was left on.
+function Win:switch(bb, tabs, x, y, w, h)
+    local D = Shop().draw
+    local bw = math.max(2, S(2))
+    local now = View.tabOf(self.page)
+    bb:paintRect(x + S(3), y + S(3), w, h, D.gray(0.4))
+    bb:paintRect(x, y, w, h, Blitbuffer.COLOR_WHITE)
+    local each = math.floor(w / #tabs)
+    for i, t in ipairs(tabs) do
+        local tx = x + (i - 1) * each
+        local tw = i == #tabs and (w - (i - 1) * each) or each
+        local on = t.id == now
+        if on then bb:paintRect(tx, y, tw, h, Blitbuffer.COLOR_BLACK) end
+        text(bb, t.label, face(16), tx + math.floor(tw / 2), y + math.floor(h / 2),
+            { center = true, middle = true, bold = true, color = on and Blitbuffer.COLOR_WHITE or nil, max_width = tw - S(12) })
+        if i > 1 then bb:paintRect(tx, y, bw, h, Blitbuffer.COLOR_BLACK) end
+        self:zone({ x = tx, y = y, w = tw, h = h }, function()
+            if on then return true end
+            self.tab_page = self.tab_page or {}
+            self.tab_page[now] = self.page
+            local to = self.tab_page[t.id]
+            local ok = false
+            for _j, p in ipairs(t.pages) do if p == to then ok = true end end
+            return self:go(ok and to or t.pages[1])
+        end)
+    end
+    bb:paintBorder(x, y, w, h, bw, Blitbuffer.COLOR_BLACK)
+end
+
 --- A label tape (a page's name along the top).
 function Win:tape(bb, label, x, y, h, on)
     local TextWidget = require("ui/widget/textwidget")
@@ -697,12 +772,18 @@ function Win:paintTo(bb, x, y)
             face(15), x + S(24), y + top_h + S(30), W - S(48))
         return self:paintFocus(bb)
     end
-    -- the pages' tapes
+    -- the two tabs (Personal | Home), then the chosen tab's pages on tapes
     local ty = y + top_h + S(10)
     local tx = x + S(14)
     local th = S(36)
     if not self.open then
-        for _i, p in ipairs(self.pages) do
+        local tabs = View.tabsFor(self.pages)
+        if #tabs > 1 then
+            self:switch(bb, tabs, x + S(14), ty, W - S(28), S(44))
+            ty = ty + S(44) + S(10)
+        end
+        local mine = View.pagesOfTab(self.pages, self.page)
+        for _i, p in ipairs(#mine > 1 and mine or {}) do
             local r = self:tape(bb, View.LABELS[p], tx, ty, th, p == self.page)
             self:zone(r, function() return self:go(p) end)
             tx = tx + r.w + S(8)

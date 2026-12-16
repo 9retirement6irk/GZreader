@@ -51,6 +51,8 @@ local House = {
     HOLD = 4,     -- seconds a level that was set stays as asked before Home Assistant is believed again
     STUCK = 45,   -- seconds after which an answer that never came stops holding its device up
     SCENTS_EVERY = 600, -- seconds between asking for the Scents (gzreader_scents.lua) while the tab is open
+    DWELL = 60,   -- seconds in a new room before the featured room follows you there (when asked to wait)
+    SENSOR_KINDS = { sensor = true, device_tracker = true, input_select = true, input_text = true, select = true },
 }
 House.__index = House
 
@@ -272,13 +274,26 @@ function House.signature(items)
     return table.concat(out, "\2")
 end
 
+--- What's drawn, as a string: the rows, and which room the board features (the room sensor moving
+--- you to another room changes the board though no row changed).
+function House:drawnSig(items)
+    local sig = House.signature(items)
+    local ok, extra = pcall(function()
+        local View = require("gzreader_houseview")
+        local groups = View.groups(items).groups
+        local id, here = self:featuredRoom(function(word) return View.roomFor(groups, word) end)
+        return tostring(id) .. "/" .. tostring(here)
+    end)
+    return sig .. "\3" .. (ok and extra or "")
+end
+
 --- Draw the list again (keeping the page). `if_changed` (a refresh by
 --- itself): only when it would look different from what's on the screen,
 --- as each draw is an e-ink refresh. False when it wasn't drawn.
 function House:redraw(if_changed)
     if self.closed or not self.menu then return false end
     local items = self:rootItems()
-    local sig = House.signature(items)
+    local sig = self:drawnSig(items)
     if if_changed and sig == self.drawn_sig then
         self.unchanged = (self.unchanged or 0) + 1
         if self.unchanged == 1 then Log.info("house: refreshed, nothing changed: not drawn again until something does") end
@@ -300,7 +315,7 @@ function House:reload()
     if self.closed or not self.menu then return end
     self.house, self.err = HA().loadCache(), nil
     local items = self:rootItems()
-    self.drawn_sig, self.unchanged = House.signature(items), 0
+    self.drawn_sig, self.unchanged = self:drawnSig(items), 0
     self.menu:switchItemTable(nil, items)
     self:follow()
 end
@@ -333,7 +348,13 @@ function House:refresh(asked)
         if self.fetching or self.closed then return end
         self.fetching = true
         if asked then self:redraw() end
-        Async().run(nil, function() return client:fetch() end, function(house, err)
+        local sensor = House.followSensor(plugin)
+        Async().run(nil, function()
+            local house, err = client:fetch()
+            -- (the featured room follows you: the room sensor's state, asked with the list)
+            if house and sensor then house.here = House.fetchHere(client, sensor) end
+            return house, err
+        end, function(house, err)
             self.fetching = false
             if self.closed then return end
             if house then
@@ -993,6 +1014,222 @@ House.BOARD_CARDS = {
     { id = "scents", label = _("Scents") },
 }
 
+---------------------------------------------------------------- the featured room
+
+--- How the board's big room card is chosen: { mode = "follow" | "fixed" | nil (the first room with a
+--- light or speaker), sensor = "sensor.phone_room", room = a room's id (fixed), fallback = a room's id
+--- (follow: when the sensor says away, unknown or a room that isn't shown), dwell = false (don't wait) }.
+function House.featuredSetting(plugin)
+    local f = store(plugin).featured
+    return type(f) == "table" and f or {}
+end
+
+--- Change it (fields of `changes`; a false value clears one), saved, the board drawn again.
+function House.setFeatured(plugin, changes)
+    local st = store(plugin)
+    local f = type(st.featured) == "table" and st.featured or {}
+    for k, v in pairs(changes) do
+        if v == false and k ~= "dwell" then f[k] = nil else f[k] = v end
+    end
+    st.featured = next(f) ~= nil and f or nil
+    plugin:save()
+    local tab = House.instance
+    if tab and not tab.closed then
+        tab.follow_state = nil
+        tab:redraw()
+        -- (a sensor just chosen: asked for now, not at the next round)
+        if changes.sensor or changes.mode == "follow" then tab:refresh(true) end
+    end
+end
+
+--- An entity id as Home Assistant writes one, or nil (what's typed is checked before it's asked for).
+function House.entityId(v)
+    v = tostring(v or ""):lower():gsub("^%s+", ""):gsub("%s+$", "")
+    return v:match("^[%l%d_]+%.[%l%d_]+$") and v or nil
+end
+
+--- The room sensor to ask for with the list: only while the featured room follows you.
+function House.followSensor(plugin)
+    local f = House.featuredSetting(plugin)
+    return f.mode == "follow" and House.entityId(f.sensor) or nil
+end
+
+--- The sensor's state (a room's name), or nil (not there, away, not known).
+function House.fetchHere(client, sensor)
+    local _, data, err = client:request("GET", "/api/states/" .. sensor)
+    if err or type(data) ~= "table" then return nil end
+    local state = data.state
+    if type(state) ~= "string" or state == "" or state == "unknown" or state == "unavailable" then return nil end
+    return state
+end
+
+--- Which room the big card shows (pure): the room's id (nil: the first with a light or speaker)
+--- and whether you're in it. `cfg`: featuredSetting; `here`: the sensor's state; `find(word)`: the
+--- shown room a word names, or nil; `st`: kept between calls ({ room, cand, since }); `now`: seconds.
+--- Following waits House.DWELL seconds in a new room before it changes (a walk through the
+--- hallway doesn't move the card), unless dwell is false; away, unknown or a hidden room: the fallback.
+function House.pickFeatured(cfg, here, find, st, now)
+    cfg, st = cfg or {}, st or {}
+    if cfg.mode == "fixed" then return cfg.room and find(cfg.room) or nil, false end
+    if cfg.mode ~= "follow" then return nil, false end
+    local id = here and find(here) or nil
+    if not id then
+        st.room, st.cand, st.since = nil, nil, nil
+        return cfg.fallback and find(cfg.fallback) or nil, false
+    end
+    if st.room and id ~= st.room and cfg.dwell ~= false then
+        if st.cand ~= id then st.cand, st.since = id, now end
+        if now - st.since < House.DWELL and find(st.room) then return st.room, true end
+    end
+    st.room, st.cand, st.since = id, nil, nil
+    return id, true
+end
+
+--- The board's featured room now (gzreader_houseview.lua asks while it builds the board).
+function House:featuredRoom(find)
+    self.follow_state = self.follow_state or {}
+    return House.pickFeatured(House.featuredSetting(self.plugin), self.house and self.house.here, find, self.follow_state, os.time())
+end
+
+--- The sensors that could say which room you're in (pure): from /api/states' list, those of a
+--- kind that holds a word whose state is one of `rooms`' names or ids now (first), then those
+--- whose id says room, area or presence. { { id, name, state, match } }, at most `max`.
+function House.roomSensors(states, rooms, max)
+    local View = require("gzreader_houseview")
+    local names = {}
+    for _i, r in ipairs(rooms or {}) do
+        if type(r.id) == "string" and r.id:sub(1, 1) ~= "_" then
+            names[View.roomKey(r.id)], names[View.roomKey(r.name)] = true, true
+        end
+    end
+    local hit, maybe = {}, {}
+    for _i, st in ipairs(type(states) == "table" and states or {}) do
+        local id = type(st) == "table" and House.entityId(st.entity_id)
+        if id and House.SENSOR_KINDS[id:match("^[^.]+")] then
+            local state = type(st.state) == "string" and st.state or ""
+            local name = type(st.attributes) == "table" and type(st.attributes.friendly_name) == "string" and st.attributes.friendly_name or id
+            local row = { id = id, name = name, state = state, match = names[View.roomKey(state)] == true }
+            if row.match then hit[#hit + 1] = row
+            elseif id:find("room", 1, true) or id:find("area", 1, true) or id:find("presence", 1, true) then maybe[#maybe + 1] = row end
+        end
+    end
+    local function byName(a, b) return a.name:lower() < b.name:lower() end
+    table.sort(hit, byName); table.sort(maybe, byName)
+    local out = {}
+    for _i, list in ipairs({ hit, maybe }) do
+        for _j, row in ipairs(list) do
+            if #out < (max or 40) then out[#out + 1] = row end
+        end
+    end
+    return out
+end
+
+--- Choose the room sensor: Home Assistant's sensors that name a room now, or an entity id typed.
+function House:pickRoomSensor(after)
+    local plugin = self.plugin
+    local client = House.client(plugin)
+    local ButtonDialog = require("ui/widget/buttondialog")
+    local function chosen(id)
+        House.setFeatured(plugin, { mode = "follow", sensor = id })
+        if after then after() end
+    end
+    local function typeIt()
+        local InputDialog = require("ui/widget/inputdialog")
+        local d
+        d = InputDialog:new{
+            title = _("Room sensor"),
+            description = _("The entity ID of a Home Assistant sensor whose state is the name of the room you're in."),
+            input = House.featuredSetting(plugin).sensor or "sensor.",
+            buttons = { {
+                { text = _("Cancel"), id = "close", callback = function() UIManager:close(d) end },
+                { text = _("Use it"), is_enter_default = true, callback = function()
+                    local id = House.entityId(d:getInputText())
+                    if not id then return info(_("That isn't an entity ID (like sensor.phone_room)."), 4) end
+                    UIManager:close(d)
+                    chosen(id)
+                end },
+            } },
+        }
+        UIManager:show(d)
+        d:onShowKeyboard()
+    end
+    if not client:isConnected() or House.noWifi() then return typeIt() end
+    Net().run(function()
+        Async().run(nil, function()
+            local _, list, err = client:request("GET", "/api/states", nil, { timeouts = { 8, 40 } })
+            return list, err
+        end, function(list, err)
+            if self.closed then return end
+            local rows = House.roomSensors(not err and list or nil, self.house and self.house.rooms)
+            local buttons, d = {}, nil
+            for _i, row in ipairs(rows) do
+                buttons[#buttons + 1] = { { text = row.match and T(_("%1 (now: %2)"), row.name, row.state) or row.name, align = "left",
+                    callback = function() UIManager:close(d); chosen(row.id) end } }
+            end
+            buttons[#buttons + 1] = { { text = _("Type an entity ID…"), callback = function() UIManager:close(d); typeIt() end } }
+            d = ButtonDialog:new{
+                title = #rows > 0 and _("Which sensor says the room you're in?")
+                    or _("No sensor names one of your rooms right now. Type its entity ID."),
+                buttons = buttons,
+            }
+            UIManager:show(d)
+        end, "house room sensors")
+    end, { reason = "Home Assistant" })
+end
+
+--- The Edit sheet's "Featured room" rows.
+function House:featuredItems()
+    local plugin = self.plugin
+    local function cfg() return House.featuredSetting(plugin) end
+    local function roomName(id)
+        for _i, r in ipairs(self.house and self.house.rooms or {}) do
+            if r.id == id then return r.name end
+        end
+        return nil
+    end
+    local function rooms(pick, current)
+        local sub = {}
+        for _i, r in ipairs(self.house and self.house.rooms or {}) do
+            if r.id:sub(1, 1) ~= "_" then
+                sub[#sub + 1] = { text = r.name, radio = true,
+                    checked_func = function() return current() == r.id end,
+                    callback = function() pick(r.id) end }
+            end
+        end
+        if #sub == 0 then sub[1] = { text = _("Open the House tab once to load your rooms."), enabled = false } end
+        return sub
+    end
+    local function following() return cfg().mode == "follow" end
+    return {
+        { text = _("Follow me: the room I'm in"), radio = true,
+          checked_func = following,
+          callback = function()
+              if House.entityId(cfg().sensor) then House.setFeatured(plugin, { mode = "follow" })
+              else self:pickRoomSensor() end
+          end },
+        { text_func = function() return T(_("Room sensor: %1"), cfg().sensor or _("not chosen")) end,
+          enabled_func = following, keep_menu_open = true,
+          callback = function() self:pickRoomSensor() end },
+        { text_func = function() return T(_("When away or unknown: %1"), roomName(cfg().fallback) or _("the first room with a light")) end,
+          enabled_func = following,
+          sub_item_table_func = function()
+              return rooms(function(id) House.setFeatured(plugin, { fallback = id }) end, function() return cfg().fallback end)
+          end },
+        { text = _("Wait a minute in a room before switching"), separator = true,
+          enabled_func = following,
+          checked_func = function() return cfg().dwell ~= false end,
+          callback = function() House.setFeatured(plugin, { dwell = cfg().dwell == false }) end },
+        { text_func = function() return T(_("Always the same room: %1"), roomName(cfg().room) or _("choose")) end,
+          checked_func = function() return cfg().mode == "fixed" end,
+          sub_item_table_func = function()
+              return rooms(function(id) House.setFeatured(plugin, { mode = "fixed", room = id }) end, function() return cfg().mode == "fixed" and cfg().room or nil end)
+          end },
+        { text = _("The first room with a light or speaker"), radio = true,
+          checked_func = function() return cfg().mode == nil end,
+          callback = function() House.setFeatured(plugin, { mode = false }) end },
+    }
+end
+
 --- Cards hidden on the House board: { [id] = true }.
 function House.boardHidden(plugin)
     local st = store(plugin)
@@ -1021,7 +1258,8 @@ function House:editItems()
         }
     end
     local items = {
-        { text = _("Board cards"), separator = true, sub_item_table = cards },
+        { text = _("Board cards"), sub_item_table = cards },
+        { text = _("Featured room"), separator = true, sub_item_table_func = function() return self:featuredItems() end },
     }
     for _i, r in ipairs(House.roomItems(plugin, self.house)) do items[#items + 1] = r end
     items.title = _("Edit House board")

@@ -49,10 +49,13 @@ Home Assistant and the plate goes, with what the Kindle kept of it.
 
 ## The pages
 
-Along the top, on label tape (only the ones there's something for), the
-home's fragrance first:
+Two tabs across the top keep the home's fragrance apart from what you wear:
+a switch with **Personal** (Wear and Shelf) and **Home** (Rooms and Stock),
+the chosen half in black. Tap the other half to change tabs; it opens where
+you left it. Under the switch are the chosen tab's pages (only the ones
+there's something for), and a swipe left or right turns pages within the tab.
 
-- **Home** (Scents opens here): the whole home's line, then a card for each
+- **Rooms**, under Home (Scents opens here): the whole home's line, then a card for each
   room, as many to a page as fit (two across on a big screen): its name and
   what's on in it, its Pura's two pods with Pura's own picture of each and
   how much is left (in the pod's colour on a colour Kindle; a tap starts a
