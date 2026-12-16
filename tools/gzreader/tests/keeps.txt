@@ -90,7 +90,7 @@
 8 plugins/zenos.koplugin/modules/filebrowser/patches/home/widgets/stats_triplet.lua
 18 plugins/zenos.koplugin/modules/filebrowser/patches/home/widgets/strip_common.lua
 1 plugins/zenos.koplugin/modules/filebrowser/patches/home/widgets/strip_controls.lua
-100 plugins/zenos.koplugin/modules/filebrowser/patches/home_page.lua
+124 plugins/zenos.koplugin/modules/filebrowser/patches/home_page.lua
 3 plugins/zenos.koplugin/modules/filebrowser/patches/incompatible_plugins_check.lua
 4 plugins/zenos.koplugin/modules/filebrowser/patches/metadata_editor.lua
 20 plugins/zenos.koplugin/modules/filebrowser/patches/navbar.lua
@@ -112,7 +112,8 @@
 4 plugins/zenos.koplugin/modules/menu/patches/reader_controls.lua
 1 plugins/zenos.koplugin/modules/menu/patches/zen_mode.lua
 3 plugins/zenos.koplugin/modules/reader/annotation_viewer.lua
-12 plugins/zenos.koplugin/modules/reader/end_book.lua
+21 plugins/zenos.koplugin/modules/reader/end_book.lua
+8 plugins/zenos.koplugin/modules/reader/end_book_data.lua
 3 plugins/zenos.koplugin/modules/reader/page_browser_widget.lua
 1 plugins/zenos.koplugin/modules/reader/patches/opening_banner.lua
 2 plugins/zenos.koplugin/modules/reader/patches/page_browser.lua

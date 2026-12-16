@@ -114,6 +114,8 @@ Tap a card to open it; on keys, move to it with the 5-way and press, or use its 
 
 A part switched off in **End of book** isn't there, and the rest take its room; **hold a card** for its settings. On keys the 5-way moves between the cards, each cover and each key. On a colour Kindle each card has its colour, as on the board (the stars gold); grey Kindles draw it in black and greys.
 
+**What's next comes from your book server too**, on this page and on the end-of-book page of Home's other views. When a book ends, GZreader asks BookOrbit or Grimmory (in the background, once a book, while Wi‑Fi is on) for the rest of its series and more by its author, and mixes them in with the books on the Kindle: **Next in series** starts at the book after the one you finished, in series order, and **More by** the author lists the server's other books by them (the widget board also has **Similar**, what the server recommends). A book that isn't on the Kindle yet has a small **arrow** on its cover; tap it for its page, with **Download** and **Download & open** (Back returns to the end of the book). Books on the Kindle open as before. The server is asked about the book it sent you; for a book copied onto the Kindle another way, by its series and author. A Kindle that syncs through a computer, or one without a server, shows the books on the Kindle only.
+
 The widget board took the place of the **Desk** view. If your Home was a desk, it's the widget board now.
 
 ## The daily paper on Home

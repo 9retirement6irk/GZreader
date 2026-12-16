@@ -341,6 +341,11 @@ function M.new(ui, plugin, config, refresh, close, preview)
         if controls and controls.show_buttons.continue and recommendations.continue == nil then
             recommendations.continue = self:getContinuePaths()
         end
+        -- GZreader: the book server's books too, on the Kindle or not (gzreader_endnext.lua)
+        local gz_ok, GzNext = pcall(require, "gzreader_endnext")
+        if gz_ok and type(GzNext) == "table" then
+            return GzNext.withServer(recommendations, file, book, refresh, preview)
+        end
         return recommendations
     end
     function data:getNextInSeries()

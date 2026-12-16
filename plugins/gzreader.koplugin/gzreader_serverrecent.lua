@@ -286,6 +286,11 @@ end
 --- Is there a picture for `key` (a book that isn't here)? An audiobook always has
 --- one: its cassette.
 function Recent.hasCover(plugin, key)
+    local Next = require("gzreader_endnext")
+    if Next.isServer(key) then
+        local id = Next.books[key] and Next.books[key].id
+        return id ~= nil and require("gzreader_covers").state(id) == "have"
+    end
     local it = find(plugin, key)
     if not it then return false end
     return it.audio == true or coverFile(plugin, it.book.id, false) ~= nil
@@ -350,6 +355,15 @@ end
 --- about w x h. The caller owns it. nil: none.
 function Recent.cover(plugin, key, w, h)
     w, h = math.max(16, math.floor(tonumber(w) or 160)), math.max(16, math.floor(tonumber(h) or 240))
+    -- (a book the end of another one suggests, from the server: gzreader_endnext.lua)
+    local Next = require("gzreader_endnext")
+    if Next.isServer(key) then
+        local id = Next.books[key] and Next.books[key].id
+        local file = id ~= nil and require("gzreader_covers").state(id) == "have" and require("gzreader_covers").path(id) or nil
+        local bb = file and decode(file) or nil
+        if bb then arrow(bb) end
+        return bb
+    end
     local it = find(plugin, key)
     if it and it.audio then
         local bb = Recent.tape(plugin, it.book.id, it.title, w, h, false)

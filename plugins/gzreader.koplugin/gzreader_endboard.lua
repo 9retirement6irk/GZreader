@@ -112,6 +112,8 @@ function EB.sources(recs, show, authors)
     end
     -- (other series: off unless chosen, as on the page)
     if show.other_series == true then add("other_series", _("Other series"), others) end
+    -- (what the book server recommends: gzreader_endnext.lua)
+    add("similar", _("Similar"), recs.similar)
     return out
 end
 
@@ -535,7 +537,12 @@ local function book_of(page, path, owned)
     local ok, b = pcall(function() return page.data:getBook(path) end)
     if not (ok and type(b) == "table") then return { path = path, title = tostring(path):match("([^/]+)%.[^./]*$") or path } end
     local cover = freeable(b.cover_bb)
-    if not cover then
+    local Next = require("gzreader_endnext")
+    if not cover and Next.isServer(path) then
+        -- (a book on the server: the Catalog's cover, with the arrow of a book not on the Kindle)
+        local okc, bb = pcall(require("gzreader_serverrecent").cover, Next.plugin(), path)
+        cover = okc and freeable(bb) or nil
+    elseif not cover then
         -- (Home's record without its picture: the library's own, as its lists keep it)
         local okc, info = pcall(function() return require("bookinfomanager"):getBookInfo(path, true) end)
         cover = okc and type(info) == "table" and info.has_cover and freeable(info.cover_bb) or nil

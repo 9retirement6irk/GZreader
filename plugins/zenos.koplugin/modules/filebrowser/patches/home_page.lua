@@ -1417,6 +1417,11 @@ local function build_data_provider(cfg, dcfg, strip_page_state)
     local get_book
     local get_book_plain = false -- (GZreader: the record under a cassette is being made)
     get_book = function(path, need_time_left, metadata_only, cover_dims)
+        -- GZreader: a book on the server, not on the Kindle (the end of a book's What's next: gzreader_endnext.lua)
+        if type(path) == "string" and path:sub(1, 7) == "gznext:" then
+            local gz_ok, GzNext = pcall(require, "gzreader_endnext")
+            return gz_ok and type(GzNext) == "table" and GzNext.homeBook(path, metadata_only, cover_dims) or nil
+        end
         if dataset.rakuyomi_recent and dataset.rakuyomi_recent[path] then
             local book = OptionalProvider.call(RAKUYOMI_PROVIDER,
                 "getRecentBook", dataset.rakuyomi_recent[path], metadata_only)
