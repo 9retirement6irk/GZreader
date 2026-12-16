@@ -159,6 +159,10 @@ To take a tile back, tap it on the board. Tap two rack tiles one after the other
 
 The computer plays everyday words. Against people on your hub, 2 to 4 can play; the hub keeps the bag, so nobody sees anyone else's tiles.
 
+**Whose turn it is** is at the right of the bar at the top: **YOUR TURN** on a white plate (yellow on a colour screen), or the other player's name in an outline. Their score is on a black plate too. In a game on your hub, the screen flashes once when the turn comes round to you.
+
+**What does that word mean?** Tap any tile of a word on the board (with keys: move to it and Press) to look the word up in the [dictionary](Settings#dictionary). Where two words cross, it asks which one. If the dictionary isn't on the device yet, it offers the download.
+
 ## Mahjong
 
 The one-player tile-matching game (Mahjong solitaire): clear the table by taking the tiles off in matching pairs. Two tables take turns, the **Pyramid** (96 tiles) and the **Towers** (80).

@@ -323,7 +323,7 @@ function Room.scores(room)
     local out = {}
     for _i, p in ipairs(room.players) do
         out[#out + 1] = { name = p == room.me and _("You") or HG().name(p), score = room.final and room.final[p] or room.scores[p] or 0,
-            turn = not room.over and room.turn == p and Room.full(room), out = room.resigned[p] }
+            turn = not room.over and room.turn == p and Room.full(room), out = room.resigned[p], me = p == room.me }
     end
     return out
 end

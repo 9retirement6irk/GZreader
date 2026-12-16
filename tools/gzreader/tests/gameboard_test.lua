@@ -1690,6 +1690,70 @@ do
     check(select(2, WT.turn(WT.new(1), 2, "pass")) == "not your turn", "only the player to play may play")
     local low = WT.new(1); low.bag = "ABCDEF"
     check(select(2, WT.turn(low, 1, "swap", { low.racks[1]:sub(1, 1) })) == "bag", "a swap needs seven tiles in the bag")
+    -- whose turn it is, said on the banner; and the words through a square, to look up
+    do
+        local WS = require("gzreader_wordtilesscreen")
+        local t1, m1 = WS.whoseTurn({ scores = { { name = "You", score = 3, turn = true, me = true }, { name = "Computer", score = 0 } } })
+        local t2, m2 = WS.whoseTurn({ scores = { { name = "You", score = 3, me = true }, { name = "Maya", score = 9, turn = true } } })
+        local t3, m3 = WS.whoseTurn({ over = true, scores = { { name = "You", score = 3, turn = true, me = true } } })
+        local t4 = WS.whoseTurn({ scores = { { name = "You", score = 0, me = true } } })
+        check(t1 == "YOUR TURN" and m1 == true and t2 == "MAYA'S TURN" and m2 == false and t3 == "GAME OVER" and m3 == false and t4 == nil,
+            "the banner says whose turn it is: YOUR TURN, MAYA'S TURN, GAME OVER; nothing while waiting for players")
+        local cells = {}
+        for i = 1, 225 do cells[i] = "." end
+        local function put(word, r, c, down) for k = 1, #word do cells[down and WT.at(r + k - 1, c) or WT.at(r, c + k - 1)] = word:sub(k, k) end end
+        put("CAT", 8, 7)
+        put("TEa", 8, 9, true) -- (its A a blank tile: small on the board)
+        cells[WT.at(1, 1)] = "Q"
+        local board = table.concat(cells)
+        local function said(i) local o = {} for _k, w in ipairs(WS.wordsAt(board, i)) do o[#o + 1] = w.word .. (w.across and " across" or " down") end return table.concat(o, ", ") end
+        check(said(WT.at(8, 7)) == "CAT across" and said(WT.at(8, 9)) == "CAT across, TEA down" and said(WT.at(10, 9)) == "TEA down"
+            and said(WT.at(1, 1)) == "" and said(WT.at(5, 5)) == "" and #WS.wordsAt(board, 0) == 0 and #WS.wordsAt("short", 3) == 0,
+            "the words through a square: one, or the two that cross there (a blank's letter read as any other); a tile on its own or an empty square: none")
+        put("JINX", 15, 12)
+        check((function() local o = WS.wordsAt(table.concat(cells), WT.at(15, 15)) return #o == 1 and o[1].word == "JINX" end)(), "…a word that ends at the board's edge doesn't run on into the next row")
+        -- pressing a tile on the board looks its word up; where two cross, it asks which
+        local looked, shown = {}, {}
+        local UIM = package.loaded["ui/uimanager"]
+        local real = { lookup = WS.lookup, show = UIM.show, close = UIM.close, bd = package.loaded["ui/widget/buttondialog"] }
+        WS.lookup = function(word) looked[#looked + 1] = word; return word ~= "TEA" end
+        package.loaded["ui/widget/buttondialog"] = { new = function(_s, o) return o end }
+        UIM.show = function(_s, w) shown[#shown + 1] = w end
+        UIM.close = function() end
+        local page = { note = "x", view = function() return { board = board } end, redraw = function() return true end }
+        local src = io.open(PLUGIN .. "/gzreader_wordtilesscreen.lua"):read("*a")
+        local body = src:match("(    function Page:define%(i%).-\n    end\n)")
+        local env = setmetatable({ Page = {}, Screen_ = WS, UIManager = UIM, _ = function(x) return x end, T = require("ffi/util").template }, { __index = _G })
+        local chunk = assert(loadstring(body, "define"))
+        setfenv(chunk, env)
+        chunk()
+        env.Page.define(page, WT.at(8, 7))
+        check(looked[1] == "CAT" and #shown == 0 and page.note == "", "a tile of one word pressed: looked up straight away")
+        env.Page.define(page, WT.at(8, 9))
+        local d = shown[1]
+        check(d and d.title == "Look up which word?" and d.buttons[1][1].text == "CAT (across)" and d.buttons[2][1].text == "TEA (down)" and d.buttons[3][1].text == "Cancel",
+            "where two words cross: which one? CAT (across), TEA (down)")
+        d.buttons[2][1].callback()
+        check(looked[2] == "TEA" and page.note == "The dictionary can't be opened here.", "the one chosen is looked up; no dictionary to open: said")
+        env.Page.define(page, WT.at(1, 1))
+        check(#looked == 2 and #shown == 1, "a tile on its own: nothing to look up")
+        check(src:find('if v.board:sub(i, i) ~= "." then return self:define(i) end', 1, true) ~= nil and WS.rules():find("look the word up", 1, true) ~= nil,
+            "a square with a tile on it (a tap, or Press) goes to the lookup; the rules say so")
+        WS.lookup, UIM.show, UIM.close, package.loaded["ui/widget/buttondialog"] = real.lookup, real.show, real.close, real.bd
+        -- the lookup itself: the word in small letters, to the dictionary of whatever is open
+        local asked
+        local kept_fm = package.loaded["apps/filemanager/filemanager"]
+        package.loaded["apps/reader/readerui"] = package.loaded["apps/reader/readerui"] or {}
+        local kept_rui = package.loaded["apps/reader/readerui"].instance
+        package.loaded["apps/reader/readerui"].instance = nil
+        package.loaded["apps/filemanager/filemanager"] = { instance = { dictionary = { onLookupWord = function(_s, word, sane) asked = { word, sane } end } } }
+        local ok1 = WS.lookup("JINX")
+        package.loaded["apps/filemanager/filemanager"] = { instance = {} }
+        local ok2 = WS.lookup("JINX")
+        check(ok1 == true and asked and asked[1] == "jinx" and asked[2] == true and ok2 == false, "the lookup: the word in small letters to KOReader's dictionary; none there: false")
+        package.loaded["apps/filemanager/filemanager"] = kept_fm
+        package.loaded["apps/reader/readerui"].instance = kept_rui
+    end
     -- kept on the board, a win in the history
     local m, kept = WT.state(plugin)
     check(m.played >= 1 and #kept.racks[1] == 7 and #kept.racks[2] == 7 and #kept.bag == 86 and not WT.begun(kept), "a game kept: two racks of seven, 86 in the bag")

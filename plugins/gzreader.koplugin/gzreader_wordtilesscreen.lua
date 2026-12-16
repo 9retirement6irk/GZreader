@@ -3,8 +3,9 @@ The Word Tiles table: the game board's Word Tiles (gzreader_wordtiles.lua),
 drawn. Against the computer, or with people on the hub (opts.room:
 gzreader_wordtilesroom.lua).
 
-From the top: the banner, the scores (whose turn it is underlined, and the
-tiles left in the bag), the board of 15 × 15 with its bonus squares, what
+From the top: the banner (at its right, whose turn it is: YOUR TURN on a
+white plate, anyone else's in an outline), the scores (the one whose turn
+it is on a black plate, and the tiles left in the bag), the board of 15 × 15 with its bonus squares, what
 just happened, your rack of seven, and the buttons: Play (with what it
 would score), Clear (Shuffle when nothing's laid), Swap, Pass and More
 (Rules, New game; Leave in a game on the hub).
@@ -16,6 +17,9 @@ would score), Clear (Shuffle when nothing's laid), Swap, Pass and More
 - Keys: the 5-way goes over the board, the rack (Down from the bottom row)
   and the buttons; Press picks a rack tile, lays it on a square or takes
   it back, or presses a button. Back closes.
+- A word on the board: tap one of its tiles (keys: Press on it) to look it
+  up in the dictionary (KOReader's lookup window, GZreader's dictionary);
+  where two words cross, it asks which.
 
 The tiles laid this turn have a heavy border; the last turn's tiles a
 corner mark. On a colour screen the bonus squares and the tiles are in
@@ -47,6 +51,7 @@ function Screen_.rules()
         T(_("INSTEAD, you may swap some of your tiles for new ones (while the bag has %1 or more), or pass. Either scores nothing."), W.RACK),
         _("THE END. When the bag is empty and someone lays their last tile, the game is over: the points on everyone else's racks are taken off their scores and added to theirs. When every player has scored nothing twice running, the game is over too, and each loses what they hold. The highest score wins."),
         _("Words are checked against a list of about 170,000 English words (ENABLE). The computer plays only everyday words."),
+        _("WHAT DOES IT MEAN? Tap a tile of a word on the board (with a 5-way: press on it) to look the word up in the dictionary. Where two words cross, choose which."),
     }, "\n\n")
 end
 
@@ -65,6 +70,55 @@ function Screen_.whyText(why, word)
     if why == "over" then return _("The game is over. New game starts another.") end
     if why == "not your turn" then return _("It's not your turn.") end
     return _("That can't be played.")
+end
+
+--- Whose turn it is, for the banner (`v`: the page's view): the words, and whether it's yours.
+--- "YOUR TURN", "MAYA'S TURN", "COMPUTER'S TURN", "GAME OVER"; nil while nobody's is (waiting for players).
+function Screen_.whoseTurn(v)
+    if v.over then return _("GAME OVER"), false end
+    for _i, s in ipairs(v.scores or {}) do
+        if s.turn then
+            if s.me then return _("YOUR TURN"), true end
+            return T(_("%1'S TURN"), tostring(s.name):upper()), false
+        end
+    end
+    return nil, false
+end
+
+--- The words through square `i` of a board (225 characters, "." empty; a blank tile's letter is small):
+--- { { word = "CAT", across = true }, … }, the one across first; a tile on its own: none.
+function Screen_.wordsAt(board, i)
+    local out = {}
+    if type(board) ~= "string" or #board ~= 225 or type(i) ~= "number" or i < 1 or i > 225 or board:sub(i, i) == "." then return out end
+    local r, c = WT().rc(i)
+    for _k, across in ipairs({ true, false }) do
+        local function at(n) return across and board:sub((r - 1) * 15 + n, (r - 1) * 15 + n) or board:sub((n - 1) * 15 + c, (n - 1) * 15 + c) end
+        local from, to = across and c or r, across and c or r
+        while from > 1 and at(from - 1) ~= "." do from = from - 1 end
+        while to < 15 and at(to + 1) ~= "." do to = to + 1 end
+        if to > from then
+            local letters = {}
+            for n = from, to do letters[#letters + 1] = at(n):upper() end
+            out[#out + 1] = { word = table.concat(letters), across = across }
+        end
+    end
+    return out
+end
+
+--- Look a word up in the dictionary (KOReader's window; with no dictionary, GZreader offers its download).
+--- Returns false when there's nothing to look it up with here.
+function Screen_.lookup(word)
+    local ui
+    local okr, ReaderUI = pcall(require, "apps/reader/readerui")
+    if okr and ReaderUI and ReaderUI.instance then ui = ReaderUI.instance end
+    if not ui then
+        local okf, FM = pcall(require, "apps/filemanager/filemanager")
+        ui = okf and FM and FM.instance or nil
+    end
+    if not (ui and ui.dictionary and ui.dictionary.onLookupWord) then return false end
+    require("gzreader_log").info("game board: word tiles: a word looked up")
+    ui.dictionary:onLookupWord(word:lower(), true)
+    return true
 end
 
 --- A turn on your own in words (gzreader_wordtiles.lua's turn result).
@@ -250,7 +304,7 @@ local function pageClass()
         end
         local m, g = WT().state(self.plugin)
         return { board = g.board, rack = g.racks[1],
-            scores = { { name = _("You"), score = g.scores[1], turn = not g.over and g.turn == 1 }, { name = _("Computer"), score = g.scores[2], turn = not g.over and g.turn == 2 } },
+            scores = { { name = _("You"), score = g.scores[1], turn = not g.over and g.turn == 1, me = true }, { name = _("Computer"), score = g.scores[2], turn = not g.over and g.turn == 2 } },
             myTurn = not g.over and g.turn == WT().YOU and not self.thinking, left = #g.bag, over = g.over,
             banner = T(_("Game %1 · won %2"), m.played or 1, m.wins or 0), last = g.last and g.last.tiles, canSwap = #g.bag >= WT().RACK }
     end
@@ -335,7 +389,26 @@ local function pageClass()
         bb:paintRect(x, y, W, L.banner_h, black)
         local title = self:text(_("WORD TILES"), Font:getFace("smallinfofontbold", 16), white)
         title:paintTo(bb, x + L.margin, y + math.floor((L.banner_h - title:getSize().h) / 2))
-        local sub = self:text(v.banner or "", Font:getFace("smallinfofont", 12), white, W - S(80) - title:getSize().w - L.margin * 2)
+        -- whose turn it is, at the banner's right: yours on a white plate (yellow on a colour screen), anyone else's in an outline
+        local right = W - L.margin - (self.touch and (S(30) + S(10)) or 0)
+        local turn_text, turn_mine = Screen_.whoseTurn(v)
+        if turn_text then
+            local tw = self:text(turn_text, Font:getFace("smallinfofontbold", 13), turn_mine and black or white, math.floor(W * 0.42))
+            local pw, ph = tw:getSize().w + S(16), math.min(L.banner_h - S(8), tw:getSize().h + S(8))
+            local px, py = x + right - pw, y + math.floor((L.banner_h - ph) / 2)
+            if turn_mine then
+                bb:paintRoundedRect(px, py, pw, ph, white, S(6))
+                GC.rounded(bb, px, py, pw, ph, GC.YELLOW, nil, S(6))
+            else
+                bb:paintBorder(px, py, pw, ph, math.max(1, S(1)), white, S(6))
+            end
+            tw:paintTo(bb, px + S(8), py + math.floor((ph - tw:getSize().h) / 2))
+            self.turn_plate = { x = px - x, y = py - y, w = pw, h = ph, mine = turn_mine, text = turn_text }
+            right = right - pw - S(10)
+        else
+            self.turn_plate = nil
+        end
+        local sub = self:text(v.banner or "", Font:getFace("smallinfofont", 12), white, math.max(S(20), right - L.margin - title:getSize().w - S(14)))
         sub:paintTo(bb, x + L.margin + title:getSize().w + S(14), y + math.floor((L.banner_h - sub:getSize().h) / 2))
         if self.touch then
             local d = S(30)
@@ -348,14 +421,19 @@ local function pageClass()
                 bb:paintRect(cx + k - 1, cy - k - 1, 3, 3, black)
             end
         end
-        -- the scores: whose turn underlined; the bag
+        -- the scores: the one whose turn it is on a black plate; the bag
         local sx = x + L.score.x
         local face = Font:getFace("smallinfofontbold", 13)
         for _i, s in ipairs(v.scores or {}) do
-            local t = self:text(s.out and T(_("%1 %2 (gave up)"), s.name, s.score) or T(_("%1 %2"), s.name, s.score), face)
-            t:paintTo(bb, sx, y + L.score.y)
-            if s.turn then bb:paintRect(sx, y + L.score.y + t:getSize().h, t:getSize().w, math.max(2, S(2)), black) end
-            sx = sx + t:getSize().w + S(16)
+            local t = self:text(s.out and T(_("%1 %2 (gave up)"), s.name, s.score) or T(_("%1 %2"), s.name, s.score), face, s.turn and white or nil)
+            if s.turn then
+                bb:paintRoundedRect(sx, y + L.score.y - S(2), t:getSize().w + S(12), t:getSize().h + S(4), black, S(5))
+                t:paintTo(bb, sx + S(6), y + L.score.y)
+                sx = sx + S(12)
+            else
+                t:paintTo(bb, sx, y + L.score.y)
+            end
+            sx = sx + t:getSize().w + S(14)
         end
         local bag = self:text(v.left == 1 and _("1 tile in the bag") or T(_("%1 in the bag"), v.left), Font:getFace("smallinfofont", 12))
         bag:paintTo(bb, x + W - L.margin - bag:getSize().w, y + L.score.y)
@@ -485,7 +563,35 @@ local function pageClass()
         return self:redraw()
     end
 
-    --- A board square pressed: lay the picked tile, or take one back.
+    --- A tile on the board pressed: its word looked up in the dictionary (where two cross: which?).
+    function Page:define(i)
+        local words = Screen_.wordsAt(self:view().board, i)
+        local function look(word)
+            if Screen_.lookup(word) then self.note = ""
+            else self.note = _("The dictionary can't be opened here.") end
+            self:redraw()
+        end
+        if #words == 0 then return true end
+        if #words == 1 then
+            look(words[1].word)
+            return true
+        end
+        local ButtonDialog = require("ui/widget/buttondialog")
+        local dialog
+        local buttons = {}
+        for _k, w in ipairs(words) do
+            buttons[#buttons + 1] = { { text = w.across and T(_("%1 (across)"), w.word) or T(_("%1 (down)"), w.word), callback = function()
+                UIManager:close(dialog)
+                look(w.word)
+            end } }
+        end
+        buttons[#buttons + 1] = { { text = _("Cancel"), callback = function() UIManager:close(dialog) end } }
+        dialog = ButtonDialog:new{ title = _("Look up which word?"), title_align = "center", buttons = buttons }
+        UIManager:show(dialog)
+        return true
+    end
+
+    --- A board square pressed: lay the picked tile, take one back, or (a tile on the board) look its word up.
     function Page:square(i)
         local v = self:view()
         if self.placed[i] then
@@ -494,7 +600,7 @@ local function pageClass()
             self.note = ""
             return self:redraw()
         end
-        if v.board:sub(i, i) ~= "." then return true end
+        if v.board:sub(i, i) ~= "." then return self:define(i) end
         if not self.sel then
             self.note = self.touch and _("Tap a tile on your rack first.") or _("Pick a tile from your rack first.")
             return self:redraw()
@@ -545,6 +651,10 @@ local function pageClass()
             Room().drawFirst(self.plugin, self.room, function() if not self.closed then self:fetch() end end)
         end
         self:sync()
+        -- (the turn come round to you: the screen flashes, so it's noticed)
+        local mine = Room().myTurn(self.room)
+        if mine and self.turn_was_mine == false then loud = true end
+        self.turn_was_mine = mine
         UIManager:setDirty(self, loud and "flashui" or "ui")
     end
 
