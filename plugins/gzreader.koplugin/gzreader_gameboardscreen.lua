@@ -92,6 +92,13 @@ function Screen_.standing(plugin, kind)
         if k.g.over then return "done" end
         return require("gzreader_hangman").begun(k) and "started" or "none"
     end
+    if kind == "wordguess" or kind == "groups" then
+        local Mod = require(kind == "wordguess" and "gzreader_wordguess" or "gzreader_groups")
+        local ok, k = pcall(function() return select(2, Mod.state(plugin)) end)
+        if not ok then return "none" end
+        if k.over then return "done" end
+        return Mod.begun(k) and "started" or "none"
+    end
     if kind == "battleship" then
         local ok, g = pcall(function() return select(2, require("gzreader_battleship").state(plugin)) end)
         if not ok then return "none" end
@@ -111,11 +118,13 @@ Screen_.TABLES = {
     mahjong = { "gzreader_mahjong", "gzreader_mahjongscreen" },
     hangman = { "gzreader_hangman", "gzreader_hangmanscreen" },
     battleship = { "gzreader_battleship", "gzreader_battleshipscreen" },
+    wordguess = { "gzreader_wordguess", "gzreader_wordguessscreen" },
+    groups = { "gzreader_groups", "gzreader_groupsscreen" },
 }
 
 --- Every game on the board, in its order.
-Screen_.GAMES = { "cross", "words", "scramble", "maze", "bingo", "mosaic", "mancala", "wordtiles", "mahjong", "hangman", "battleship" }
--- (eleven: three rows of four, the last place free)
+Screen_.GAMES = { "cross", "words", "scramble", "maze", "bingo", "mosaic", "mancala", "wordtiles", "mahjong", "hangman", "battleship", "wordguess", "groups" }
+-- (thirteen: four rows of four, the last three places free)
 Screen_.COLUMNS = 4
 
 function Screen_.gameName(kind)
@@ -126,6 +135,8 @@ function Screen_.gameName(kind)
     if kind == "mahjong" then return _("Mahjong") end
     if kind == "hangman" then return _("Hangman") end
     if kind == "battleship" then return _("Battleship") end
+    if kind == "wordguess" then return _("Five Letters") end
+    if kind == "groups" then return _("Groups of Four") end
     if kind == "challenge" then return _("Challenge") end
     return PzScreen().tabLabel(kind)
 end
@@ -791,7 +802,7 @@ local function pageClass()
             self.labels[#self.labels + 1] = { widget = l, right = r, y = y }
             y = y + label_h
         end
-        -- the games: three rows of four (the last place is free), each card with what it's on and how far
+        -- the games: four rows of four (the last places free), each card with what it's on and how far
         local going = Screen_.inPlay(plugin)
         label(_("GAMES"), going == 1 and _("1 going") or T(_("%1 going"), going))
         for i, kind in ipairs(Screen_.GAMES) do
@@ -1021,6 +1032,36 @@ local function pageClass()
             local c = math.floor(d / n)
             for i = 0, n - 1 do
                 bb:paintRect(x + i * c + math.floor(c * 0.15), y + d - math.max(2, thin * 2), c - math.floor(c * 0.3), math.max(2, thin * 2), black)
+            end
+        elseif kind == "wordguess" then
+            -- two guesses: the letters marked, the second all in place
+            local WS = require("gzreader_wordguessscreen")
+            local c = math.floor(d / 3)
+            local rows = { { "A", ".", "R", "y", "T", "g" }, { "T", "g", "O", "g", "T", "g" } }
+            for r, row in ipairs(rows) do
+                for i = 1, 3 do
+                    WS.drawLetter(bb, x + (i - 1) * c, y + math.floor(d * 0.14) + (r - 1) * c, c, row[i * 2 - 1], row[i * 2], function(str, px, colour)
+                        local t = TextWidget:new{ text = str, face = Font:getFace("smallinfofontbold", sizeFor(px)), fgcolor = colour }
+                        self.widgets[#self.widgets + 1] = t
+                        return t
+                    end)
+                end
+            end
+        elseif kind == "groups" then
+            -- a group found (a dark band) over two rows of cards, one chosen
+            local c = math.floor(d / 4)
+            local gapc = math.max(1, math.floor(c * 0.12))
+            local rh = math.floor((d - gapc * 2) / 3)
+            bb:paintRoundedRect(x, y, c * 4 - gapc, rh, shade(0.75), math.floor(rh / 5))
+            require("gzreader_gamecolour").rounded(bb, x, y, c * 4 - gapc, rh, require("gzreader_gamecolour").GOLD, nil, math.floor(rh / 5))
+            for r = 1, 2 do
+                for i = 0, 3 do
+                    local cx, cy = x + i * c, y + r * (rh + gapc)
+                    local picked = (r == 1 and i == 1) or (r == 2 and i == 2)
+                    bb:paintRoundedRect(cx, cy, c - gapc, rh, picked and black or Blitbuffer.COLOR_WHITE, math.floor(rh / 5))
+                    bb:paintBorder(cx, cy, c - gapc, rh, math.max(1, thin), black, math.floor(rh / 5))
+                    bb:paintRect(cx + math.floor(c * 0.2), cy + math.floor(rh / 2) - thin, math.floor(c * 0.45), math.max(2, thin * 2), picked and Blitbuffer.COLOR_WHITE or shade(0.5))
+                end
             end
         elseif kind == "battleship" then
             -- a corner of the sea: a ship with one square hit, and a miss beside it

@@ -785,7 +785,7 @@ def users_page(config, user, csrf, entries, view=None, section=None, notice=None
 
 
 GAME_NAMES = {"bingo": "Bingo", "mancala": "Mancala", "wordtiles": "Word Tiles", "mosaic": "Mosaic", "challenge": "Challenge",
-              "hangman": "Hangman", "battleship": "Battleship",
+              "hangman": "Hangman", "battleship": "Battleship", "wordguess": "Five Letters", "groups": "Groups of Four",
               "cross": "Crossword", "words": "Word search", "scramble": "Word scramble", "maze": "Maze", "mahjong": "Mahjong"}
 GAME_KINDS = ("bingo", "mancala", "wordtiles", "mosaic", "hangman", "battleship", "challenge")
 # each game's little picture on its card: one stroked path (24x24), like the icons

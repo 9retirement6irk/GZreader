@@ -483,9 +483,9 @@ local has_sudoku_award = false
 for _i, a in ipairs(B.ACHIEVEMENTS) do if a.id == "sudoku" or a.text:lower():find("sudoku", 1, true) then has_sudoku_award = true end end
 local hist_before = #plugin.store.games.history
 local none = B.solved(plugin, "sudoku", now + 30)
-check(kinds_text == "words cross maze" and not has_sudoku_award and #B.ACHIEVEMENTS == 40
+check(kinds_text == "words cross maze" and not has_sudoku_award and #B.ACHIEVEMENTS == 44
     and #none == 0 and #plugin.store.games.history == hist_before and Pz.state(plugin).recorded.sudoku,
-    "no sudoku on the board: three paper puzzles, 40 achievements (two each for bingo, mosaic, mancala, word tiles, hangman and battleship, three for mahjong; four with friends), a sudoku done in the paper stays the paper's")
+    "no sudoku on the board: three paper puzzles, 44 achievements (two each for bingo, mosaic, mancala, word tiles, hangman, battleship, five letters and groups of four, three for mahjong; four with friends), a sudoku done in the paper stays the paper's")
 local GS = require("gzreader_gameboardscreen")
 do
     local t = GS.noThemeText("Claude", "no theme in the answer", "What kind of theme would you like?", "sea")
@@ -499,11 +499,15 @@ do
     plugin.store.games.play = nil
     plugin.store.games.bingo, plugin.store.games.mosaic, plugin.store.games.mancala, plugin.store.games.wordtiles = nil, nil, nil, nil
     plugin.store.games.mahjong, plugin.store.games.hangman, plugin.store.games.battleship = nil, nil, nil
+    plugin.store.games.wordguess, plugin.store.games.groups = nil, nil
     local stand = {}
     for _i, k in ipairs(GS.GAMES) do stand[#stand + 1] = GS.standing(plugin, k) end
-    check(table.concat(GS.GAMES, " ") == "cross words scramble maze bingo mosaic mancala wordtiles mahjong hangman battleship"
-        and table.concat(stand, " ") == "none none none none none none none none none none none"
-        and GS.inPlay(plugin) == 0 and GS.COLUMNS == 4, "the board's eleven games, three rows of four; none begun")
+    check(table.concat(GS.GAMES, " ") == "cross words scramble maze bingo mosaic mancala wordtiles mahjong hangman battleship wordguess groups"
+        and table.concat(stand, " ") == "none none none none none none none none none none none none none"
+        and GS.inPlay(plugin) == 0 and GS.COLUMNS == 4, "the board's thirteen games, four rows of four; none begun")
+    check(GS.TABLES.wordguess[2] == "gzreader_wordguessscreen" and GS.TABLES.groups[1] == "gzreader_groups" and GS.gameName("wordguess") == "Five Letters"
+        and B.kindName("groups") == "Groups of Four" and GS.HUB_GAMES.wordguess == nil and GS.aloneText("groups") == "New game",
+        "Five Letters and Groups of Four: table games of their own (on your own)")
     check(GS.TABLES.hangman[1] == "gzreader_hangman" and GS.TABLES.battleship[2] == "gzreader_battleshipscreen" and GS.gameName("hangman") == "Hangman"
         and B.kindName("battleship") == "Battleship" and GS.HUB_GAMES.hangman.room == "gzreader_hangmanroom" and GS.HUB_GAMES.battleship.room == "gzreader_battleshiproom"
         and GS.aloneText("battleship") == "New game vs computer" and GS.aloneText("hangman") == "New game on my own",
@@ -578,7 +582,7 @@ do
     package.loaded["ui/widget/inputdialog"], package.loaded["ui/widget/infomessage"] = nil, nil
     Pz.edition = real_edition
     local lid = GS.lidLines(plugin)
-    check(lid[1] == "2 games going" and lid[2]:find("finished", 1, true) and lid[3]:find("/40", 1, true), "the box's lid: games going, puzzles finished, achievements")
+    check(lid[1] == "2 games going" and lid[2]:find("finished", 1, true) and lid[3]:find("/44", 1, true), "the box's lid: games going, puzzles finished, achievements")
     -- a game's card pressed: one menu (Continue, Your online games, Theme…, New game with friends…, Open game, New game vs computer, Cancel)
     local UIM = package.loaded["ui/uimanager"]
     local saved = { show = UIM.show, close = UIM.close, bd = package.loaded["ui/widget/buttondialog"], hg = package.loaded["gzreader_hubgames"],
@@ -1453,6 +1457,129 @@ do
     end
 end
 
+print("== five letters")
+do
+    local W5 = require("gzreader_wordguess")
+    local list, set = W5.words()
+    local ok5 = #list >= 300
+    for _i, w in ipairs(list) do if #w ~= 5 or w:find("[^A-Z]") then ok5 = false end end
+    check(ok5 and set.CRANE and W5.TRIES == 6, #list .. " hidden words, each five capital letters, none twice; six tries")
+    check(W5.marks("CRANE", "CRANE") == "ggggg" and W5.marks("CRANE", "NACRE") == "yyyyg" and W5.marks("CRANE", "SOLID") == "....."
+        and W5.marks("ALLOW", "LLAMA") == "ygy.." and W5.marks("SHEEP", "EERIE") == "yy..." and W5.marks("ABBEY", "BABES") == "yygg.",
+        "a guess marked: in its place, elsewhere, not in the word; a letter the word has once is marked once (those in place first)")
+    local real_path = require("gzreader_wordtiles").wordsPath
+    require("gzreader_wordtiles").wordsPath = function() return "/nonexistent/words.txt" end
+    check(W5.clean(" crane ") == "CRANE" and select(2, W5.clean("cran")) == "short" and select(2, W5.clean("cr4ne")) == "short" and W5.clean("zzzzz") == "ZZZZZ",
+        "a guess: five letters, capitals; without Word Tiles' list on the device any five letters are taken")
+    local wl = os.tmpname()
+    local f = io.open(wl, "w"); f:write("aback\nquirk\nzesty\n"); f:close()
+    require("gzreader_wordtiles").forgetWords()
+    require("gzreader_wordtiles").wordsPath = function() return wl end
+    check(W5.clean("quirk") == "QUIRK" and select(2, W5.clean("zzzzz")) == "word" and W5.clean("crane") == "CRANE",
+        "with Word Tiles' list there: its words and the game's own are guesses, anything else isn't")
+    require("gzreader_wordtiles").wordsPath = function() return "/nonexistent/words.txt" end
+    require("gzreader_wordtiles").forgetWords()
+    os.remove(wl)
+    local put_back = function() require("gzreader_wordtiles").wordsPath = real_path; require("gzreader_wordtiles").forgetWords() end
+    plugin.store.games.wordguess = nil
+    local m, k = W5.state(plugin)
+    check(m.played == 1 and set[k.answer] and #k.guesses == 0 and GS.standing(plugin, "wordguess") == "none", "a new game: one of the hidden words, no guesses")
+    local wrong
+    for _i, w in ipairs(list) do if w ~= k.answer then wrong = w; break end end
+    local out = W5.play(plugin, wrong)
+    check(out and #out.marks == 5 and not out.won and #k.guesses == 1 and GS.standing(plugin, "wordguess") == "started" and select(2, W5.play(plugin, "ab")) == "short"
+        and W5.letters(k)[wrong:sub(1, 1)] ~= nil, "a guess that isn't it: marked, the game goes on; the keyboard knows its letters")
+    local hist = #plugin.store.games.history
+    out = W5.play(plugin, k.answer, now + 3)
+    local h = plugin.store.games.history[1]
+    check(out.won and k.over and m.wins == 1 and m.run == 1 and #plugin.store.games.history == hist + 1 and h.k == "wordguess" and h.s == k.answer .. ", in 2"
+        and plugin.store.games.unlocked.wordguess and plugin.store.games.unlocked.wordguess_quick and select(2, W5.play(plugin, "CRANE")) == "over"
+        and GS.standing(plugin, "wordguess") == "done", "the word in two tries: won, in the history, the Got it and In three trophies")
+    local _m2, k2 = W5.deal(plugin, now + 9)
+    local miss
+    for _i, w in ipairs(list) do if w ~= k2.answer then miss = w; break end end
+    local last
+    for _i = 1, 6 do last = W5.play(plugin, miss) end
+    check(last.lost and k2.over and not k2.won and m.run == 0 and m.wins == 1, "six guesses, none it: lost, and the wins in a row start again")
+    local WS5 = require("gzreader_wordguessscreen")
+    for _i, sz in ipairs({ { 600, 800 }, { 758, 1024 }, { 1860, 2480 } }) do
+        local L = WS5.layout(sz[1], sz[2], function(n) return math.floor(n * sz[1] / 600) end, false)
+        local kd, ke, kq, kp = L.keys["<"], L.keys[">"], L.keys.Q, L.keys.P
+        check(L.fits and L.grid.y >= L.banner_h and L.grid.y + L.grid.c * 6 <= L.note.y and L.note.y + L.note.h <= kq.y and kq.x >= 0 and kp.x + kp.w <= sz[1]
+            and kd.w > kq.w and ke.x + ke.w <= sz[1] and ke.y + ke.h <= L.buttons.rules.y,
+            sz[1] .. " × " .. sz[2] .. ": six rows of five, the note, the keyboard (Delete and Enter wider) and the buttons, none over another")
+    end
+    put_back()
+    check(WS5.overText({ won = true, answer = "CRANE", guesses = { 1 } }) == "CRANE, first try! You win!" and WS5.overText({ won = false, answer = "CRANE", guesses = {} }) == "Six tries. The word was CRANE."
+        and WS5.whyText("word") == "That isn't in the word list.", "what the board says at the end, and for a guess that isn't a word")
+end
+
+print("== groups of four")
+do
+    local Q = require("gzreader_groups")
+    local all_ok = true
+    for n = 1, 40 do
+        local k = Q.make(Pz.rng("groups " .. n))
+        local seen, count = {}, 0
+        for _i, w in ipairs(k.words) do if seen[w] or #w > Q.MAX_LETTERS then all_ok = false end; seen[w] = true; count = count + 1 end
+        if count ~= 16 or #k.groups ~= 4 then all_ok = false end
+        local titles = {}
+        for gi, g in ipairs(k.groups) do
+            if titles[g.title] or #g.words ~= 4 then all_ok = false end
+            titles[g.title] = true
+            for _j, w in ipairs(g.words) do if Q.groupOf(k, w) ~= gi then all_ok = false end end
+        end
+    end
+    check(all_ok, "forty games made: sixteen different words each, four from each of four different themes, every word in one group only")
+    local k = Q.make(Pz.rng("a game"))
+    local g1, g2 = k.groups[1].words, k.groups[2].words
+    check(select(2, Q.submit(k, { g1[1], g1[2], g1[3] })) == "four" and select(2, Q.submit(k, { g1[1], g1[1], g1[2], g1[3] })) == "four"
+        and select(2, Q.submit(k, { g1[1], g1[2], g1[3], "NOPE" })) == "four", "a guess is four different words in play")
+    local out = Q.submit(k, { g1[1], g1[2], g1[3], g2[1] })
+    check(out.wrong and out.close and k.mistakes == 1 and select(2, Q.submit(k, { g2[1], g1[3], g1[2], g1[1] })) == "again" and k.mistakes == 1,
+        "three of a group and one that isn't: a mistake, and \"one away\"; the same four again doesn't cost another")
+    out = Q.submit(k, { g1[1], g1[2], g2[1], g2[2] })
+    check(out.wrong and not out.close and k.mistakes == 2, "two and two: a mistake, not one away")
+    out = Q.submit(k, { g1[4], g1[2], g1[3], g1[1] })
+    check(out.right == 1 and Q.isFound(k, 1) and #Q.left(k) == 12 and select(2, Q.submit(k, { g1[1], g2[1], g2[2], g2[3] })) == "four",
+        "the four of a group, in any order: found and set aside; its words are out of play")
+    Q.shuffle(k, Pz.rng("s"))
+    local first_four = { k.words[1], k.words[2], k.words[3], k.words[4] }
+    table.sort(first_four)
+    local want = { g1[1], g1[2], g1[3], g1[4] }
+    table.sort(want)
+    check(table.concat(first_four, " ") == table.concat(want, " ") and #k.words == 16, "Shuffle moves the words in play about; a found group's stay first")
+    for gi = 2, 4 do out = Q.submit(k, k.groups[gi].words) end
+    check(out.won and k.over and k.won and k.mistakes == 2 and select(2, Q.submit(k, g1)) == "over", "all four found: won")
+    local l = Q.make(Pz.rng("lost"))
+    local a, b, c, d = l.groups[1].words, l.groups[2].words, l.groups[3].words, l.groups[4].words
+    local res
+    for _i, four in ipairs({ { a[1], b[1], c[1], d[1] }, { a[2], b[2], c[2], d[2] }, { a[3], b[3], c[3], d[3] }, { a[4], b[4], c[4], d[4] } }) do res = Q.submit(l, four) end
+    check(res.lost and l.over and l.won == false and l.mistakes == Q.MISTAKES, "four mistakes: lost")
+    -- the game kept
+    plugin.store.games.groups = nil
+    local m, kept = Q.state(plugin)
+    check(m.played == 1 and #kept.words == 16 and not Q.begun(kept) and GS.standing(plugin, "groups") == "none", "a game kept: sixteen words, nothing found")
+    local hist = #plugin.store.games.history
+    local played
+    for gi = 1, 4 do played = Q.play(plugin, kept.groups[gi].words, now + gi) end
+    local h = plugin.store.games.history[1]
+    check(played.won and m.wins == 1 and #plugin.store.games.history == hist + 1 and h.k == "groups" and h.s == "no mistakes" and plugin.store.games.stats.groups_clean == 1
+        and plugin.store.games.unlocked.groups and plugin.store.games.unlocked.groups_clean and GS.standing(plugin, "groups") == "done",
+        "won without a mistake: in the history, the Sorted and Sure of it trophies")
+    local QS = require("gzreader_groupsscreen")
+    for _i, sz in ipairs({ { 600, 800 }, { 758, 1024 }, { 1860, 2480 } }) do
+        for found = 0, 4 do
+            local L = QS.layout(sz[1], sz[2], function(n) return math.floor(n * sz[1] / 600) end, false, found)
+            local last_cell = L.cells[#L.cells]
+            local bottom = last_cell and (last_cell.y + last_cell.h) or (L.bands[found].y + L.bands[found].h)
+            if not (L.fits and #L.bands == found and #L.cells == (4 - found) * 4 and bottom <= L.note.y and L.note.y + L.note.h <= L.buttons.submit.y
+                and L.buttons.new.x + L.buttons.new.w <= sz[1]) then all_ok = false end
+        end
+    end
+    check(all_ok, "the layout on three screens, with none to four groups found: bands, then the words four to a row, the note and five buttons")
+end
+
 print("== mancala")
 do
     local Ma = require("gzreader_mancala")
@@ -1997,7 +2124,7 @@ print("== a game's page asks for its own refresh when it opens")
 do
     -- (opened from a menu, only where the menu was got refreshed: the rest of the page
     -- showed what was under it until something was tapped)
-    for _i, name in ipairs({ "puzzle", "gameboard", "daily", "bingo", "mancala", "mosaic", "wordtiles", "mahjong", "hangman", "battleship" }) do
+    for _i, name in ipairs({ "puzzle", "gameboard", "daily", "bingo", "mancala", "mosaic", "wordtiles", "mahjong", "hangman", "battleship", "wordguess", "groups" }) do
         local f = assert(io.open(PLUGIN .. "/gzreader_" .. name .. "screen.lua", "rb"))
         local src = f:read("*a")
         f:close()

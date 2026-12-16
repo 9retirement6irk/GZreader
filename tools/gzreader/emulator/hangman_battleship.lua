@@ -47,8 +47,8 @@ add({ fn = function(E)
         if c.x < 0 or c.x + c.w > b.dimen.w or c.h < 40 then inside = false end
         if c.name:getSize().w > c.w then named = false end
     end
-    check(E, #b.cards == 11 and hang and ship and hang.y == mahjong.y and ship.y == mahjong.y and ship.x > hang.x and bingo.y > cross.y and mahjong.y > bingo.y and inside and named,
-        "the board: eleven game cards in three rows of four, Hangman and Battleship in the third; every name fits its card")
+    check(E, #b.cards == 13 and hang and ship and hang.y == mahjong.y and ship.y == mahjong.y and ship.x > hang.x and bingo.y > cross.y and mahjong.y > bingo.y and inside and named,
+        "the board: thirteen game cards in rows of four, Hangman and Battleship in the third; every name fits its card")
     hang.run()
     check(E, pickRow("New game on my own"), "Hangman's card pressed: the menu, with New game on my own")
 end, after = 4 })

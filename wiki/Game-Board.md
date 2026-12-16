@@ -1,4 +1,4 @@
-The **game board** is a box of games on Home's bookshelf: a crossword, a word search, a word scramble, a maze, Bingo, Mosaic, Mancala, Word Tiles, Mahjong, Hangman and Battleship, with achievements and a history. Everything is made on the device; only the AI's theme needs Wi‑Fi. Word Tiles' word list and the dictionary themes' words (0.6 MB) aren't part of GZreader's updates: the first time you open Word Tiles or choose **The dictionary…**, they're downloaded from GZreader's website (a message says so) and kept for playing offline. It's off until you turn it on.
+The **game board** is a box of games on Home's bookshelf: a crossword, a word search, a word scramble, a maze, Bingo, Mosaic, Mancala, Word Tiles, Mahjong, Hangman, Battleship, Five Letters and Groups of Four, with achievements and a history. Everything is made on the device; only the AI's theme needs Wi‑Fi. Word Tiles' word list and the dictionary themes' words (0.6 MB) aren't part of GZreader's updates: the first time you open Word Tiles or choose **The dictionary…**, they're downloaded from GZreader's website (a message says so) and kept for playing offline. It's off until you turn it on.
 
 <img src="https://raw.githubusercontent.com/9retirement6irk/GZreader/main/docs/screenshots/models/pw3/games.png" alt="The game board on a Paperwhite" width="300">
 
@@ -83,6 +83,26 @@ A word is hidden, a dash for each letter. Guess it a letter at a time.
 3. **Six wrong letters** and the game is lost; every letter shown and you win.
 
 On your own, the word comes from the game board's own themes (the seasons and categories), and the theme's name is your hint.
+
+## Five Letters
+
+A five-letter word is hidden. Guess it in six tries; each guess must be a word.
+
+1. **Type five letters** on the keyboard at the bottom (on a Kindle with a keyboard, its own keys), then **ENTER**. **DEL** takes a letter back.
+2. **Each letter is marked.** A black square (green on a colour screen): in the word and in its place. A grey square with a ring in its corner (gold): in the word, somewhere else. Struck through: not in the word.
+3. The keyboard shows what's known of each letter. The top bar counts your wins in a row.
+
+The hidden words are GZreader's own list of everyday words. A guess is checked against that list and, when Word Tiles' word list is already on the device, against that too; without it any five letters are taken.
+
+## Groups of Four
+
+Sixteen words belong to four groups of four. Find the groups.
+
+1. **Tap four words** you think go together, then **Submit**.
+2. **Right:** the group is set aside under its name. **Wrong:** that's a mistake, and you're told when three of your four were right ("one away").
+3. **Four mistakes** and the game is lost, with the groups shown. **Shuffle** moves the words about; **Clear** lets your chosen words go.
+
+The groups come from the game board's own themes (the seasons, animals, food, space, music and the rest), so it works offline.
 
 ## Battleship
 
@@ -185,7 +205,7 @@ The games are in colour: Mosaic's tiles, Bingo's counters, the crossword's highl
 
 ## Achievements and history
 
-Every finished game goes in the history. Achievements unlock as you go: your first puzzle, streaks of days, a puzzle from your books, every season, a fast game, a Bingo, a Mosaic or Mancala win, a Hangman or Battleship win, and more.
+Every finished game goes in the history. Achievements unlock as you go: your first puzzle, streaks of days, a puzzle from your books, every season, a fast game, a Bingo, a Mosaic or Mancala win, a Hangman or Battleship win, the word at Five Letters, all four Groups of Four, and more.
 
 The game board's **Achievements** panel shows the trophies you've won, this week and your latest finishes; tap it for the full view.
 
