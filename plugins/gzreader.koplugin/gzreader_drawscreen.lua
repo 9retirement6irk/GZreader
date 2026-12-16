@@ -2555,15 +2555,69 @@ function DrawScreen:apply(out)
     if out.pull then self:pullPanel() end
 end
 
+--- Is there a tint under the ink in (x0, y0)-(x1, y1)? A paper's shaded box (a planner page's
+--- Ingredients), a photo, a sticker, a highlighter's stripe: somewhere a square of TINT_CELL
+--- pixels is at least half neither white nor ink. Ruled lines, dots and squared paper aren't one.
+--- `sample(x, y)` gives a pixel's lightest and darkest channel (0-255). Pure.
+function DrawScreen.tintUnder(sample, x0, y0, x1, y1)
+    local cell, step = DrawScreen.TINT_CELL, DrawScreen.TINT_STEP
+    for cy = y0, y1 - 1, cell do
+        for cx = x0, x1 - 1, cell do
+            local n, tinted = 0, 0
+            for y = cy, math.min(cy + cell, y1) - 1, step do
+                for x = cx, math.min(cx + cell, x1) - 1, step do
+                    local hi, lo = sample(x, y)
+                    n = n + 1
+                    if lo <= DrawScreen.TINT_LIGHT and hi >= DrawScreen.TINT_DARK then tinted = tinted + 1 end
+                end
+            end
+            -- (a sliver at the area's edge with a few samples says little: only squares with enough of them)
+            if n >= 16 and tinted * 2 >= n then return true end
+        end
+    end
+    return false
+end
+-- (TINT_LIGHT: the palest shade counted: a planner's box is 8% of its colour on white, 245 or so
+-- of 255. TINT_DARK: darker is ink, a line or a letter, which the pen's quick update shows fine.)
+DrawScreen.TINT_CELL, DrawScreen.TINT_STEP, DrawScreen.TINT_LIGHT, DrawScreen.TINT_DARK = 48, 6, 251, 48
+
+--- tintUnder for `d` (the drawing screen's pixels, as showInk has them) of the page as it's drawn now.
+function DrawScreen:tintedUnder(d)
+    local bb, c = self.canvas_bb, self.canvas
+    if not (bb and c and d and d.x0) then return false end
+    local w, h = bb:getWidth(), bb:getHeight()
+    local x0, y0 = math.max(0, math.floor(d.x0 - c.x)), math.max(0, math.floor(d.y0 - c.y))
+    local x1, y1 = math.min(w, math.ceil(d.x1 - c.x)), math.min(h, math.ceil(d.y1 - c.y))
+    if x1 <= x0 or y1 <= y0 then return false end
+    local ok, found = pcall(DrawScreen.tintUnder, function(x, y)
+        local px = bb:getPixel(x, y):getColorRGB24()
+        return math.max(px.r, px.g, px.b), math.min(px.r, px.g, px.b)
+    end, x0, y0, x1, y1)
+    return ok and found == true
+end
+
 --- A finished stroke's area shown properly: a grey tool's (the highlighter:
 --- the page painted again, so its real grey replaces the black points), or
 --- ink on a paper (shown with a refresh that keeps the paper's greys).
-function DrawScreen:cleanStroke(d, grey)
+---
+--- `redrive` (pen mode's pause): where there's a tint under the ink, every pixel of the area is
+--- driven again, not only the changed ones. The pen's quick updates (small DU rectangles along
+--- the stroke) leave a shade paler inside each rectangle: a shaded box came out as a patchwork of
+--- lighter blocks along everything written in it, and they stayed after the ink was rubbed out
+--- (the owner's Scribe, a planner's Recipe page, 2026-12-15). An ordinary update doesn't touch
+--- them: to the screen's driver those pixels hold the shade they should, so it leaves them be.
+--- "flashpartial" is the page-turn update: all of the area, without the black flash.
+function DrawScreen:cleanStroke(d, grey, redrive)
     local area = Geom:new{ x = d.x0 + self.ox, y = d.y0 + self.oy, w = d.x1 - d.x0, h = d.y1 - d.y0 }
+    local mode = "ui"
+    if redrive and self:tintedUnder(d) then
+        mode = "flashpartial"
+        self._tint_redrawn = (self._tint_redrawn or 0) + 1
+    end
     if grey then
-        UIManager:setDirty(self, function() return "ui", area end)
+        UIManager:setDirty(self, function() return mode, area end)
     else
-        UIManager:setDirty(nil, "ui", area)
+        UIManager:setDirty(nil, mode, area)
     end
 end
 
@@ -2575,7 +2629,7 @@ function DrawScreen:settle()
     self._settle = nil
     if not w then return end
     self._settled = (self._settled or 0) + 1
-    if w.x0 then self:cleanStroke(w, w.grey) end
+    if w.x0 then self:cleanStroke(w, w.grey, true) end
     if w.bar then self:refreshBar() end
 end
 
@@ -3878,6 +3932,7 @@ function DrawScreen:onCloseWidget()
     -- (numbers only: strokes with the quick ink, strokes over a picture: the paper, a photo, a sticker)
     local n = self._ink_counts
     if n then Log.info("drawing: ink refresh:", n.quick, "strokes quick (A2),", n.picture, "over a picture (DU)") end
+    if self._tint_redrawn then Log.info("drawing: pauses where a tint under the ink was shown again in full:", self._tint_redrawn) end
 end
 
 function DrawScreen:close()

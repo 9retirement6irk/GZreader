@@ -17231,7 +17231,7 @@ print("Notes (Memos v0.31)")
             and dsrc:find('if el.type == "image" and (not area or DrawScreen.pictureUnder(sk, el, area)) then return "fast" end', 1, true) ~= nil
             and not dsrc:find('setDirty(nil, "a2"', 1, true)
             and dsrc:find('local area = Geom:new{ x = d.x0 + self.ox, y = d.y0 + self.oy, w = d.x1 - d.x0, h = d.y1 - d.y0 }', 1, true) ~= nil
-            and dsrc:find('UIManager:setDirty(nil, "ui", area)', 1, true) ~= nil,
+            and dsrc:find('UIManager:setDirty(nil, mode, area)', 1, true) ~= nil,
             "drawing: ink over a paper or picture goes on with DU (not A2: gaps at its lines), its area cleaned up after")
         -- …only where a picture is under the ink: a sticker in a corner doesn't slow the rest of the page
         ;(function()
@@ -17267,6 +17267,61 @@ print("Notes (Memos v0.31)")
                 and dsrc:find('Log.info("drawing: ink refresh:", n.quick, "strokes quick (A2),", n.picture, "over a picture (DU)")', 1, true) ~= nil,
                 "drawing ink: a stroke's area cleaned up after only when it crossed a picture; the counts logged when the drawing closes")
         end)()
+        -- a tint under the ink (a planner page's shaded box): shown again in full at the pause, so the pen's quick updates leave no pale blocks
+        ;(function()
+            local DSt = require("gzreader_drawscreen")
+            -- (a page 600 x 800: white, a shaded box at 100..300 x 200..600, ruled lines every 34, squared paper's lines on the right, ink)
+            local function paperPx(x, y)
+                if x >= 340 and x < 344 and y >= 100 and y < 500 then return 0, 0 end                   -- ink: a thick stroke
+                if x >= 100 and x < 300 and y >= 200 and y < 600 then return 250, 238 end               -- the box: 8% of a colour
+                if x >= 400 and (x % 20 == 0 or y % 20 == 0) then return 170, 170 end                    -- squared paper
+                if y % 34 == 0 then return 190, 190 end                                                  -- a ruled line
+                return 255, 255
+            end
+            check(DSt.tintUnder(paperPx, 120, 220, 280, 580) == true and DSt.tintUnder(paperPx, 0, 0, 600, 800) == true and DSt.tintUnder(paperPx, 250, 150, 420, 330) == true,
+                "drawing, a tint under the ink: found in a shaded box, on a page that has one, and for a stroke that only crosses its corner")
+            check(DSt.tintUnder(paperPx, 0, 0, 96, 800) == false and DSt.tintUnder(paperPx, 304, 0, 400, 800) == false and DSt.tintUnder(paperPx, 400, 0, 600, 800) == false
+                and DSt.tintUnder(paperPx, 0, 610, 600, 800) == false,
+                "…not found on white paper with ruled lines, under ink itself, or on squared paper")
+            check(DSt.tintUnder(paperPx, 296, 200, 310, 600) == false and DSt.tintUnder(paperPx, 120, 220, 124, 224) == false and DSt.tintUnder(paperPx, 10, 10, 10, 10) == false,
+                "…a sliver of the box at the stroke's edge, or a dot of an area, doesn't count (too few pixels to say)")
+            check(DSt.tintUnder(function() return 252, 252 end, 0, 0, 200, 200) == false and DSt.tintUnder(function() return 255, 251 end, 0, 0, 200, 200) == true
+                and DSt.tintUnder(function() return 40, 30 end, 0, 0, 200, 200) == false and DSt.tintUnder(function() return 128, 128 end, 0, 0, 200, 200) == true,
+                "…the palest shade counted is just under white (a colour's lightest channel counts); a photo's greys count; near-black doesn't")
+            -- the drawing screen: its page's pixels, the stroke's area on the screen turned into the page's
+            local function bbOf(fn)
+                return { getWidth = function() return 600 end, getHeight = function() return 800 end,
+                    getPixel = function(_b, x, y)
+                        local hi, lo = fn(x, y)
+                        return { getColorRGB24 = function() return { r = hi, g = lo, b = lo } end }
+                    end }
+            end
+            local UIMt = require("ui/uimanager")
+            local dirty_was = UIMt.setDirty
+            local asked = {}
+            UIMt.setDirty = function(_u, w, how) asked[#asked + 1] = { w = w, mode = type(how) == "function" and how() or how } end
+            local ds = setmetatable({ canvas_bb = bbOf(paperPx), canvas = { x = 10, y = 20, w = 600, h = 800 }, ox = 0, oy = 0 }, { __index = function(_t, k) return rawget(DSt, k) end })
+            local in_box = { x0 = 130, y0 = 240, x1 = 290, y1 = 600 }
+            local on_white = { x0 = 20, y0 = 30, x1 = 100, y1 = 700 }
+            check(ds:tintedUnder(in_box) == true and ds:tintedUnder(on_white) == false and ds:tintedUnder({ x0 = -500, y0 = -500, x1 = -400, y1 = -400 }) == false
+                and ds:tintedUnder(nil) == false, "drawing, a tint under the ink: looked for in the page as it's drawn, where the stroke was (off the page: none)")
+            ds:cleanStroke(in_box, false, true)
+            ds:cleanStroke(on_white, false, true)
+            ds:cleanStroke(in_box, true, true)
+            ds:cleanStroke(in_box, false)
+            ds:cleanStroke(in_box, true)
+            check(#asked == 5 and asked[1].mode == "flashpartial" and asked[1].w == nil and asked[2].mode == "ui" and asked[3].mode == "flashpartial" and asked[3].w == ds
+                and asked[4].mode == "ui" and asked[5].mode == "ui" and ds._tint_redrawn == 2,
+                "drawing: at a pause in the writing, ink over a shaded box is shown again in full (every pixel driven, no black flash); over white paper, and without the pen's quick mode, the ordinary update as before")
+            ds.canvas_bb = { getWidth = function() return 600 end, getHeight = function() return 800 end, getPixel = function() error("no pixel") end }
+            asked = {}
+            ds:cleanStroke(in_box, false, true)
+            check(#asked == 1 and asked[1].mode == "ui", "…a page whose pixels can't be read: the ordinary update, no fault")
+            UIMt.setDirty = dirty_was
+            check(dsrc:find('if w.x0 then self:cleanStroke(w, w.grey, true) end', 1, true) ~= nil and dsrc:find('if clean then self:cleanStroke(d, self._stroke_grey) end', 1, true) ~= nil
+                and dsrc:find('Log.info("drawing: pauses where a tint under the ink was shown again in full:", self._tint_redrawn)', 1, true) ~= nil,
+                "drawing: only pen mode's pause asks for it (a stroke's own end, on other Kindles, stays as it was); how often is logged when the drawing closes")
+        end)()
         check(dsrc:find('UIManager:setDirty(nil, self:inkRefresh(d), Geom:new{ x = d.x0 + self.ox, y = d.y0 + self.oy, w = d.x1 - d.x0, h = d.y1 - d.y0 })', 1, true) ~= nil
             and dsrc:find('self:showInk(x0, y0, x1, y1)', 1, true) ~= nil
             and not dsrc:find('grey and "ui"', 1, true)
@@ -17274,7 +17329,7 @@ print("Notes (Memos v0.31)")
             and dsrc:find('elseif cur > gray then', 1, true) ~= nil and dsrc:find('if page[i] > v then page[i] = v end', 1, true) ~= nil
             and dsrc:find('if scr[i] > gray then scr[i] = 0 end', 1, true) ~= nil
             and dsrc:find('if not bb or bb:getType() ~= Blitbuffer.TYPE_BB8 or bb:getRotation() ~= 0 or bb:getInverse() ~= 0 then return nil end', 1, true) ~= nil
-            and dsrc:find('UIManager:setDirty(self, function() return "ui", area end)', 1, true) ~= nil,
+            and dsrc:find('UIManager:setDirty(self, function() return mode, area end)', 1, true) ~= nil,
             "drawing: a grey tool's ink (pencil, highlighter) shows as black points with the pen's fast refresh while drawing, its real grey when the stroke ends")
         check(dsrc:find('if seg[7] and (not seg[8] or (seg[6] and self.has_color)) then grey = true end', 1, true) ~= nil
             and not dsrc:find('addPencilLayer', 1, true) and not dsrc:find('gzLayer', 1, true),
