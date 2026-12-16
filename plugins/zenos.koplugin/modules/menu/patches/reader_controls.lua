@@ -262,13 +262,16 @@ return function(plugin)
                 option("rakuyomi_view_mode")
                 option("embedded_css")
                 option("embedded_fonts") -- KOReader enables it only with embedded style and book fonts.
-                -- GZreader: Fit pictures (an EPUB's pictures fitted to the screen, gzreader_picturebook.lua);
+                -- GZreader: Fit pictures (an EPUB's pictures fitted to the screen, gzreader_picturebook.lua):
+                -- Off, On (each page its own shape) or Fill (stretched to the whole screen), kept with the book;
                 -- a hold: its options (bigger when the bars are hidden, fit picture books when opened)
                 local okpb, PB = pcall(require, "gzreader_picturebook")
                 if okpb and ui.document and ui.document.info and not ui.document.info.has_pages and ui.styletweak then
-                    rows[#rows + 1] = { text = _("Fit pictures"), name = "gz_fit_pictures", toggle = PB.isOn(ui) == true,
-                        callback = function()
-                            if PB.isOn(ui) then PB.set(ui, false) else PB.menuItem(ui).callback() end
+                    rows[#rows + 1] = { text = _("Fit pictures"), name = "gz_fit_pictures",
+                        presets = { values = { 1, 2, 3 }, toggle = { _("Off"), _("On"), _("Fill") } },
+                        selected = PB.choice(ui),
+                        apply = function(_name, choice)
+                            PB.choose(ui, choice)
                             UIManager:nextTick(function() if tm._zen_panel_refs then tm:updateItems(1) end end)
                         end,
                         hold = function() if PB.isOn(ui) then PB.showOptions(ui) end end }

@@ -1921,6 +1921,16 @@ function M.build(ctx)
         end,
     }, icons.reader_status_bar_margins))
 
+    -- GZreader: picture books fill the screen, for books with no choice of
+    -- their own (gzreader_picturebook.lua; a book's own: reader controls →
+    -- Layout → Fit pictures)
+    do
+        local okpb, PB = pcall(require, "gzreader_picturebook")
+        if okpb and type(PB.settingsItem) == "function" then
+            appearance_items[#appearance_items + 1] = IconItem.decorate(PB.settingsItem(), icons.wallpaper)
+        end
+    end
+
     items[#items + 1] = require("modules/settings/sections/reader_controls_settings").build(ctx)
     items[#items + 1] = IconItem.decorate({
         text = _("End of book"),

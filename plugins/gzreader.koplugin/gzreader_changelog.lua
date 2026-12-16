@@ -7,6 +7,12 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "Fit pictures: Fill stretches a picture book's pages to the whole screen, per book, with a default in Settings", text = "Fit pictures has a third choice beside Off and On: Fill. A fitted page keeps its own shape, so a page that isn't the screen's shape has white at its sides or under it; with Fill the pages are stretched to the whole screen instead (nothing is cut off; the picture is widened or heightened by as much as the page and the screen differ). Choose it in a book: reader controls → Layout → Fit pictures → Off, On or Fill. It's kept with that book. Settings → Reader → Appearance → Picture books fill the screen is the default for books you haven't chosen for (off to begin with); it's also in Fit pictures' options (hold Fit pictures). A page far from the screen's shape, such as a magazine's double page, keeps its shape." },
+        },
+    },
+    {
         version = "2026.12.14",
         changes = {
             { short = "The Library: Downloads and the Catalog as one tab, with an A–Z strip (View → Unified, or the widget board)", text = "The Library puts what's on the Kindle and what's on your server in one tab. Choose it with View → Unified in the quick panel, or with Home as a widget board. It's a list or covers that scroll by rows, with drop-downs for the order, what's shown (all books, on this Kindle, by format: EPUB, narrated EPUB, audiobooks) and Browse (authors, series, libraries, magazines… shown in the Library itself). An A–Z strip runs down the side in Title and Series order, a scroll bar in any other. A hold on a book that's on the Kindle opens its menu; a narrated book shows once." },

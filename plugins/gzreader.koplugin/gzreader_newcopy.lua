@@ -80,7 +80,7 @@ end
 
 --- The settings of how the old copy was shown, forgotten: the new one is looked at afresh.
 NewCopy.FORGET = { "gzreader_picture_book", "gzreader_pb_check", "gzreader_pb_fit", "gzreader_pb_wide", "gzreader_pb_vh",
-    "gzreader_pb_layers", "gzreader_pb_margins", "gzreader_pb_smooth" }
+    "gzreader_pb_layers", "gzreader_pb_margins", "gzreader_pb_smooth", "gzreader_pb_filled", "gzreader_pb_fill_plan" }
 function NewCopy.forget(ds)
     local css = ds:readSetting("book_style_tweak")
     if type(css) == "string" and css:find("/* GZreader picture book: begin */", 1, true) then
