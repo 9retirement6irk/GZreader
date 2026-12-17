@@ -7,6 +7,12 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "Kid Pix stickers work again with the Memos fork's new Kid Pix plugin (they gave an HTTP 404)", text = "The Memos fork moved Kid Pix out into a plugin an admin uploads (Memos: Settings → System → Extensions), and its sticker pictures moved with it to an address that changes with every upload. GZreader still asked the old address and got an HTTP 404. It now asks Memos where the plugin's files are each time it fetches, so a new upload of the plugin doesn't break it. Stickers already on the Kindle are kept." },
+        },
+    },
+    {
         version = "2026.12.16",
         changes = {
             { short = "View: Widget board now brings the Library with it; Bookshelf, the lists and Tiles keep Downloads and the Catalog", text = "The quick panel's View offers Bookshelf, Widget board, List with details, Simple list and Tiles on every tab. Widget board is Home as cards with Downloads and the Catalog together as the Library; there is no separate Unified view. The board has covers on Continue reading and Also reading, and Discover's title opens a Discover page." },
