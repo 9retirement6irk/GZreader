@@ -609,11 +609,12 @@ function PB.isFilled(ui)
 end
 
 --- Fit pictures for the open book as reader controls shows it: 1 Off, 2 On
---- (each page its own shape), 3 Fill (stretched to the whole screen). A book
+--- (each page its own shape), 3 Fill, 4 Crop & Fill. A book
 --- that asked for Fill but whose pages are all too far from the screen's shape
 --- (PB.fillPlan) still says Fill: it's what was chosen.
 function PB.choice(ui)
     if not PB.isOn(ui) then return 1 end
+    if ui.doc_settings and ui.doc_settings:readSetting("gzreader_pb_crop") == true then return 4 end
     if PB.isFilled(ui) or (ui.doc_settings and ui.doc_settings:readSetting("gzreader_pb_filled") == true) then return 3 end
     return 2
 end
@@ -623,7 +624,7 @@ end
 function PB.choose(ui, n)
     if n == PB.choice(ui) then return false end
     if n == 1 then return PB.set(ui, false) end
-    local ok = PB.set(ui, true, { fill = n == 3 })
+    local ok = PB.set(ui, true, { fill = n == 3 or n == 4, crop = n == 4 })
     if ok and not PB.isOn(ui) then
         -- (the pictures are measured first, in the background: say so,
         -- or the tap seems to do nothing for a minute)
@@ -666,6 +667,7 @@ function PB.set(ui, on, opts)
         -- pictures are measured first; what's handed on doesn't say it again
         -- (a later choice mustn't be undone when the measuring ends)
         if opts.fill ~= nil then
+            ui.doc_settings:saveSetting("gzreader_pb_crop", opts.crop == true)
             ui.doc_settings:saveSetting("gzreader_pb_fill_screen", opts.fill and true or false)
             opts = { reopen = opts.reopen }
         end
@@ -785,6 +787,9 @@ end
 --- On opening a book: recognize picture books once and fit them.
 function PB.onOpen(ui)
     if not ui.doc_settings then return end
+    if ui.document then
+        ui.document._gz_crop_page = PB.choice(ui) == 4 and require("gzreader_pagecrop").draw or nil
+    end
     local known = ui.doc_settings:readSetting("gzreader_picture_book")
     if known == true and PB.isOn(ui) and not ui.styletweak.book_style_tweak:find("/* v" .. PB.VERSION .. " */", 1, true) then
         -- fitted by an older version (page under the status bar, the
