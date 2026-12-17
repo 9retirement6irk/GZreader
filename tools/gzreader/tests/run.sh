@@ -61,6 +61,9 @@ grep "FAIL" "$WORK/out.txt"
 tail -1 "$WORK/out.txt"
 [ $rc -eq 0 ] || { fail; tail -30 "$WORK/out.txt"; }
 
+sec "Lock screen"
+luajit "$T/lock_test.lua" "$REPO/plugins/gzreader.koplugin" || fail
+
 sec "JSON (rapidjson, or LuaJSON)"
 (cd "$T" && luajit json_test.lua "$REPO/plugins/gzreader.koplugin" "$KOBASE") 2>&1 | grep -E "FAIL|passed"
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail

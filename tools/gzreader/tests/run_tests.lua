@@ -7357,7 +7357,8 @@ do
         hplug.store.memos = nil
         check(#Custom.tiles() == 1, "…always, Memos connected or not (it offers to connect Memos)")
         local qsrc = io.open(PLUGIN .. "/gzreader_notes.lua"):read("*a")
-        check(qsrc:find("function Notes.quickNote(plugin)\n    if not Notes.client(plugin):isConnected() then return Notes.showConnect(plugin) end", 1, true) ~= nil,
+        local body = qsrc:match("function Notes%.quickNote%(plugin%)(.-)\nend") or ""
+        check(body:find("lock%.guard.-if not Notes%.client%(plugin%):isConnected%(%) then return Notes%.showConnect%(plugin%) end") ~= nil,
             "…a quick note without Memos: the way to connect it")
         package.loaded["apps/filemanager/filemanager"], package.loaded["apps/reader/readerui"] = fm_mod, rd_mod
         local pnsrc = io.open(PLUGIN .. "/gzreader_panel.lua"):read("*a")
@@ -23312,7 +23313,7 @@ print("Kindles without REAGL: flash when the screen changes")
     if src then src:close() end
     local ed = { covers_fullscreen = true, gz_no_flash = true }
     local estack = { { widget = { name = "home" } }, { widget = ed } }
-    check(text:match("local Editor = InputContainer:extend{ covers_fullscreen = true,%s*gz_no_flash = true }")
+    check(text:match("local Editor = InputContainer:extend{ covers_fullscreen = true, _gz_private_note = true,%s*gz_no_flash = true }")
         and Eink.inPlayer(estack) and Eink.flashesFor(ed, { { widget = {} } }) and not Eink.flashesFor({ covers_fullscreen = true }, estack),
         "the note editor: typing doesn't flash the screen at every key (only its opening and closing do)")
 end)()

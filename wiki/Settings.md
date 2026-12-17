@@ -14,6 +14,17 @@ Open Settings from the quick panel's **Settings** tile. Each thing has one place
 | **Accounts and services** | every connection: Books, Audiobooks, Music, Notes, Calendar, Photos, House, Recipes, AI, and the [Device hub](Device-Hub) |
 | **Privacy and diagnostics** | reports and the diagnostic log ([Privacy and diagnostics](Privacy-and-Diagnostics)), and Advanced → KOReader settings |
 
+## Lock screen
+
+Open **Sleep and wallpaper → Lock screen** and choose a mode. The default is **Off**.
+
+- **All of GZreader** asks for your passcode at startup and when you wake the reader.
+- **Notes only** asks when you open Notes, including Quick note, drawings, journal entries and Notes beside a book. The lock returns when you close the last note window or put the device to sleep. If you wake to an open note, enter your code to continue. Home, Calendar, Recipes and the game board hide note previews while this mode is enabled.
+
+Enter six digits twice. To change the code, switch modes or turn the lock off, enter your current code first. Five wrong attempts start a 30-second wait. Keep your code somewhere safe. There is no recovery code.
+
+This protects the GZreader interface. It does not encrypt files, stop background sync, lock the native device menus or prevent access over USB. The passcode stays local to this reader.
+
 ## Dictionary
 
 The English dictionary (Open English WordNet) doesn't come with GZreader: it's a 9 MB download. Look up a word with none on the device and GZreader offers it (**Download** or **Not now**), then looks the word up as soon as it's in. Or go to **Reader → Highlight / Lookup → Dictionary** to download or remove it. It comes from GZreader's website, where the sticker and paper packs are, or from your [device hub](Device-Hub#the-dictionary) if the Kindle is joined to one, and is checked before it's added. Kindles without Wi‑Fi get it from the [sync page](Sync-with-a-Computer#the-dictionary). A dictionary you added yourself works as before.

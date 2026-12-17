@@ -210,6 +210,8 @@ end
 --- drawing on the screen), or a new drawing note with its pages. It stays
 --- kept (under the same id) until that's saved or left.
 function Draft.open(plugin, id, rec)
+    local lock = package.loaded.gzreader_lock
+    if lock and lock.guard(function() Draft.open(plugin, id, rec) end) then return end
     local pages = {}
     for _i, scene in ipairs(rec.pages) do pages[#pages + 1] = { new = true, modified = true, scene = scene } end
     if rec.kind == "journal" then

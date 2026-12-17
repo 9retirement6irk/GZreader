@@ -205,6 +205,12 @@ end
 
 local UIManager = require("ui/uimanager")
 
+-- GZreader: protect even the first frame before the plugin loader starts.
+if G_reader_settings:readSetting("gz_screen_lock") then
+    package.loaded.gzreader_lock = dofile("plugins/gzreader.koplugin/gzreader_lock.lua")
+    package.loaded.gzreader_lock.start()
+end
+
 -- Apply developer patches
 userpatch.applyPatches(userpatch.late)
 

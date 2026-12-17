@@ -41,6 +41,7 @@ local DECLS = {
     "int BN_nnmod(BIGNUM *r, const BIGNUM *m, const BIGNUM *d, BN_CTX *ctx);",
     "int RAND_bytes(unsigned char *buf, int num);",
     "const EVP_MD *EVP_sha256(void);",
+    "int PKCS5_PBKDF2_HMAC(const char *, int, const unsigned char *, int, int, const EVP_MD *, int, unsigned char *);",
     "unsigned char *SHA256(const unsigned char *d, size_t n, unsigned char *md);",
     "unsigned char *HMAC(const EVP_MD *evp_md, const void *key, int key_len, const unsigned char *d, size_t n, unsigned char *md, unsigned int *md_len);",
     "EVP_CIPHER_CTX *EVP_CIPHER_CTX_new(void);",
@@ -94,6 +95,13 @@ function S.random(n)
     local buf = ffi.new("unsigned char[?]", n)
     if lib().RAND_bytes(buf, n) ~= 1 then error("no random numbers") end
     return ffi.string(buf, n)
+end
+
+-- Device-local screen lock verifier. Only the salt and hash are saved.
+function S.passcode(pin, salt)
+    local out = ffi.new("unsigned char[32]")
+    assert(lib().PKCS5_PBKDF2_HMAC(pin, #pin, salt, #salt, 100000, lib().EVP_sha256(), 32, out) == 1)
+    return S.hex(ffi.string(out, 32))
 end
 
 function S.sha256(s)
