@@ -7,6 +7,13 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "Fit pictures uses the whole screen again when both bars are hidden", text = "Hiding both bars in a fitted picture book now gives the title bar’s space back to the page. This removes the white strip at the top." },
+            { short = "ZenOS 4.4.2 brings improved sorting and optional vivid colours", text = "Sort by author first or last name, book count or progress. On supported colour screens try Settings → Display and light → Color → Vivid colors. This update also fixes reader status bar and font picker issues." },
+        },
+    },
+    {
         version = "2026.12.16",
         changes = {
             { short = "View: Widget board now brings the Library with it; Bookshelf, the lists and Tiles keep Downloads and the Catalog", text = "The quick panel's View offers Bookshelf, Widget board, List with details, Simple list and Tiles on every tab. Widget board is Home as cards with Downloads and the Catalog together as the Library; there is no separate Unified view. The board has covers on Continue reading and Also reading, and Discover's title opens a Discover page." },
