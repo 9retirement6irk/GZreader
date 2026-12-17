@@ -1389,7 +1389,7 @@ function Editor:recordVoice(screen)
             end
             self:addTranscript(text, screen)
             shown()
-        end)
+        end, { quiet = true })
     end })
 end
 
