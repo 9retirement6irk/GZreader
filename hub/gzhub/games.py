@@ -69,7 +69,8 @@ look at. A device waiting in a live game asks for events "after number N"
 and may ask the hub to hold the request until there is one (`wait`).
 
 - challenges (kind `challenge`): the same puzzle for everyone asked (a
-  crossword, a word search, a scramble, a maze or Mahjong: `setup.game`,
+  crossword, a word search, a scramble, a maze, Mahjong, or one of the
+  board's own games dealt from a seed: `setup.game`,
   and `setup.spec`, what each device needs to make it the same), played by
   each on their own. Each player puts one `result` event ({done, d: seconds,
   h: help taken}); a second is refused (`done_already`). The hub ends it
@@ -115,7 +116,7 @@ MAX_REFILL = 20  # items an event may draw for its player (`draw: n`)
 STAT_GAMES = 60
 STAT_FIELDS = 16
 CHALLENGE = "challenge"
-CHALLENGE_GAMES = ("cross", "words", "scramble", "maze", "mahjong")
+CHALLENGE_GAMES = ("cross", "words", "scramble", "maze", "mahjong", "wordguess", "groups", "hive", "square", "pattern", "triangles")
 CHALLENGE_DAYS = 7  # a challenge ends this long after it began, with the results there are
 CHALLENGE_HELP = 30  # seconds a help (a hint, a check) adds to a challenge's time
 PERIODS = ("week", "month", "all")

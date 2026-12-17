@@ -193,7 +193,7 @@ local function pageClass()
         bb:paintRect(x, y, W, L.banner_h, black)
         local title = self:text(_("TRIANGLES"), Font:getFace("smallinfofontbold", 16), W - S(80), white)
         title:paintTo(bb, x + L.margin, y + math.floor((L.banner_h - title:getSize().h) / 2))
-        local sub = self:text(T(_("Picture %1 \u{00B7} %2 finished"), m.played or 1, m.wins or 0), Font:getFace("smallinfofont", 12), W - S(190) - title:getSize().w, white)
+        local sub = self:text(m.label or T(_("Picture %1 \u{00B7} %2 finished"), m.played or 1, m.wins or 0), Font:getFace("smallinfofont", 12), W - S(190) - title:getSize().w, white)
         sub:paintTo(bb, x + L.margin + title:getSize().w + S(14), y + math.floor((L.banner_h - sub:getSize().h) / 2))
         if self.touch then
             local d = S(30)
