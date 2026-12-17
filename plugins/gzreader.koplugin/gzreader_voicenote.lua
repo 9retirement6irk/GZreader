@@ -14,7 +14,7 @@ one) are offered it.
     Voice.available(plugin)                     whether to offer the button
     Voice.record(plugin, { on_done = function(file) end })
         starts recording, with a bubble at the top of the screen (a clock, a level) that the
-        note stays in use under; a tap on it: Stop and keep, Cancel (gzreader_voicebubble.lua);
+        note stays in use under; tap to stop and keep, hold for options (gzreader_voicebubble.lua);
         file = { path, filename, type = "audio/mpeg" (or "audio/wav" where the MP3 couldn't be made), seconds, voice = true }
     Voice.transcribe(plugin, file, on_text)     asks Memos; on_text(text) with what it heard, or (nil, why)
     Voice.appendTranscript(content, text)       the note's text with the transcript added
@@ -96,7 +96,7 @@ function Voice.showBubble()
         return nil
     end
     if not Voice.bubble then
-        Voice.bubble = Voice.makeBubble({ text = text, on_tap = function() Voice.tapped() end })
+        Voice.bubble = Voice.makeBubble({ text = text, on_tap = Voice.tapped })
         UIManager:show(Voice.bubble)
     else
         Voice.bubble:set(text)
@@ -104,14 +104,15 @@ function Voice.showBubble()
     return Voice.bubble
 end
 
---- The bubble tapped (or the microphone, while something's going on): what to do with it.
-function Voice.tapped()
+--- A tap stops immediately. Hold the bubble for the discard option.
+function Voice.tapped(held)
+    if Voice.recording and not held then return Voice.recording.stop(true) end
     local dialog
     local function row(text, fn) return { { text = text, callback = function() UIManager:close(dialog); if fn then fn() end end } } end
     local r = Voice.recording
     local buttons, title
     if r then
-        title = T(_("Recording  %1"), Voice.clock(r.elapsed()))
+        title = Voice.recordingTitle(r.elapsed())
         buttons = { row(_("Stop and keep"), function() r.stop(true) end), row(_("Cancel the recording"), function() r.stop(false) end), row(_("Keep recording")) }
     elseif #Voice.transcribing > 0 then
         title = _("Memos is turning the recording into text. You can go on with the note meanwhile.")
@@ -126,8 +127,38 @@ function Voice.tapped()
     end
     -- (`modal`: over the bubble and the keyboard, which are; an ordinary window would open under them)
     dialog = ButtonDialog:new{ title = title, title_align = "center", buttons = buttons, modal = true }
+    -- (a recording's window: its time goes on each second with the bubble's, Voice.second)
+    if r then
+        Voice.dialog = dialog
+        local close = dialog.onCloseWidget
+        dialog.onCloseWidget = function(d, ...)
+            if Voice.dialog == d then Voice.dialog = nil end
+            if close then return close(d, ...) end
+        end
+    end
     UIManager:show(dialog)
     return dialog
+end
+
+--- The recording window's title at `seconds`.
+function Voice.recordingTitle(seconds) return T(_("Recording  %1"), Voice.clock(seconds)) end
+
+--- How long until a recording `elapsed` seconds long shows its next second (so the clock
+--- steps on the second, whatever a tick took: a tick a little late doesn't push the rest back).
+function Voice.untilNextSecond(elapsed)
+    elapsed = math.max(0, tonumber(elapsed) or 0)
+    local wait = math.floor(elapsed) + 1 - elapsed
+    return math.max(0.01, wait)
+end
+
+--- A second of the recording gone by: the bubble's time, and the recording window's when it's open.
+function Voice.second()
+    Voice.showBubble()
+    local r, d = Voice.recording, Voice.dialog
+    if r and d and type(d.setTitle) == "function" then
+        local title = Voice.recordingTitle(r.elapsed())
+        if d.title ~= title then pcall(d.setTitle, d, title) end
+    end
 end
 
 --- The recordings Memos is transcribing now: { { seconds, skip } }.
@@ -191,10 +222,10 @@ end
 function Voice.record(plugin, opts)
     opts = opts or {}
     local function cancelled() if opts.on_cancel then opts.on_cancel() end end
-    -- (one at a time: a second press while the microphone is looked for, or while it records, does nothing.
+    -- (one at a time: a second press while the microphone is looked for does nothing.
     -- Two searches once ran into each other: the second found the microphone busy with the first's
     -- recording and kept a line with nothing on it instead.)
-    -- (while it records, or transcribes: the microphone asks what to do, as the bubble does)
+    -- A second microphone press stops and keeps the current recording.
     if Voice.recording then Voice.tapped(); return cancelled() end
     if Recorder.finding or Recorder.current then return cancelled() end
     local route = Recorder.kept()
@@ -226,6 +257,7 @@ function Voice.record(plugin, opts)
         done = true
         UIManager:unschedule(tick)
         Voice.recording = nil
+        if Voice.dialog then UIManager:close(Voice.dialog); Voice.dialog = nil end
         Voice.showBubble()
     end
     local function stop(keep)
@@ -267,16 +299,25 @@ function Voice.record(plugin, opts)
             opts.on_done({ path = kept, filename = kept:match("([^/]+)$"), type = mime, seconds = seconds, voice = true })
         end
     end
+    -- (each second on the second: the next tick is timed from the recording's own clock, not
+    -- from when this one ran. Ticks that come late are counted for the log, as numbers only)
+    local shown, late = 0, 0
     tick = function()
         if done then return end
-        if elapsed() >= Recorder.MAX_SECONDS then return stop(true) end
-        Voice.showBubble()
-        UIManager:scheduleIn(1, tick)
+        local now = elapsed()
+        if now >= Recorder.MAX_SECONDS then return stop(true) end
+        if math.floor(now) - shown > 1 then
+            late = late + 1
+            if late == 1 or late == 10 then Log.info("voice: the recording's clock skipped", math.floor(now) - shown - 1, "s (the Kindle was busy);", late, "time(s) so far") end
+        end
+        shown = math.floor(now)
+        Voice.second()
+        UIManager:scheduleIn(Voice.untilNextSecond(elapsed()), tick)
     end
     -- (asleep, or the note closed or saved under it: the microphone isn't left open. `owner`: the note it's for)
     Voice.recording = { stop = stop, rec = rec, elapsed = elapsed, owner = opts.owner }
     Voice.showBubble()
-    UIManager:scheduleIn(1, tick)
+    UIManager:scheduleIn(Voice.untilNextSecond(elapsed()), tick)
     Log.info("voice: recording started (" .. route.name .. ")")
     return Voice.bubble
 end
@@ -333,7 +374,7 @@ function Voice.transcribe(plugin, file, on_text, opts)
             Log.info("voice: transcribed,", #text, "characters")
             return on_text(text)
         end, "transcribe a voice note", { aside = true, timeout = Voice.TRANSCRIBE_TIMEOUT })
-    end, { reason = "voice note" })
+    end, { reason = "voice note", quiet = opts.quiet })
 end
 
 return Voice

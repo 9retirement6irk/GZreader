@@ -1320,7 +1320,7 @@ local function endContact(self, slot, out)
     elseif c.kind == "tap" and c.pull and Sketch.pulledDown(c.x0, c.y0, c.x, c.y, self.pull_distance or Sketch.PULL_DISTANCE) then
         out.pull = true
     elseif c.kind == "tap" and c.moved <= self.tap_slop then
-        out.taps[#out.taps + 1] = { x = c.x0, y = c.y0, pen = c.pen }
+        out.taps[#out.taps + 1] = { x = c.x0, y = c.y0, pen = c.pen, held = c.lift_at - c.t0 >= 0.6 }
     elseif c.kind == "ignore" and c.link_tap and c.moved <= self.tap_slop then
         out.taps[#out.taps + 1] = { x = c.x0, y = c.y0, link = true }
     end
