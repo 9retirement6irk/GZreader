@@ -6,11 +6,11 @@ Open Settings from the quick panel's **Settings** tile. Each thing has one place
 |---|---|
 | **Wi‑Fi** | On, Off or Auto ([Wi‑Fi](Wi-Fi)), and your networks |
 | **General** | About, Software update, Storage, Battery, Time and date, Transfer or reset, Add-ons, [Printing](Printing), Setup Guide |
-| **Display and light** | the screen's flashing, brightness and warmth, Dark mode, the menu text's size and font, the menu style |
+| **Display and light** | the screen's flashing, brightness and warmth, Dark mode, **Color → Vivid colors** on supported colour screens (off by default), the menu text's size and font, the menu style |
 | **Sleep and wallpaper** | the sleep screen, the Home background, when it sleeps |
 | **Audio** | [Bluetooth](Bluetooth), read aloud, the headphone jack (devices with sound) |
 | **Home and tabs** | Home's widgets, the tabs, the quick panel, the Catalog's pages, the daily paper, the game board |
-| **Reader** | status bars, highlights and lookup, gestures, closing a book |
+| **Reader** | status bars (including bold text on the top bar), highlights and lookup, gestures, closing a book |
 | **Accounts and services** | every connection: Books, Audiobooks, Music, Notes, Calendar, Photos, House, Recipes, AI, and the [Device hub](Device-Hub) |
 | **Privacy and diagnostics** | reports and the diagnostic log ([Privacy and diagnostics](Privacy-and-Diagnostics)), and Advanced → KOReader settings |
 

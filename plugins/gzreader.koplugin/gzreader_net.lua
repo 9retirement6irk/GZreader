@@ -192,13 +192,17 @@ function Net.run(fn, opts)
         for _i, f in ipairs(list) do pcall(f) end
         if Net.ours then schedule() end
     end
+    local checking = false
     local function done()
+        if Net.connecting ~= attempt or checking then return end
+        checking = true
         Log.info("wifi: connected")
         -- The Paperwhite says it's connected a moment before it has a route
         -- out ("Network is unreachable" for the first requests): wait for one
         -- (up to ROUTE_WAIT seconds).
         local waited = 0
         local function routeCheck()
+            if Net.connecting ~= attempt then return end
             if Net.routeReady() or waited >= Net.ROUTE_WAIT then
                 if waited > 0 then Log.info("wifi: route out after", waited, "s") end
                 return run_waiting()
@@ -218,9 +222,21 @@ function Net.run(fn, opts)
     Net.automatic = false
     r = ok and res
     if not ok then Log.warn("wifi: turning on failed:", tostring(res)) end
-    if r == false then
+    if Net.connecting ~= attempt then return end
+    if r == false and not checking then
         Net.connecting = nil
         Log.warn("wifi: couldn't connect for", opts.reason or "?")
+    end
+    -- The Kindle can join independently without calling KOReader back.
+    -- Recheck the radio and ask for a saved network again before KOReader gives up at 45 s.
+    if Net.onKindle() and Net.connecting == attempt then
+        local function poll(elapsed)
+            if Net.connecting ~= attempt or checking then return end
+            if Net.connected() then return done() end
+            if elapsed == 25 and NetworkMgr:isWifiOn() then Net.joinSaved() end
+            if elapsed < 85 then UIManager:scheduleIn(5, function() poll(elapsed + 5) end) end
+        end
+        UIManager:scheduleIn(5, function() poll(5) end)
     end
     -- give up waiting after 90 s (no network in range): drop the callbacks
     UIManager:scheduleIn(90, function()
@@ -274,8 +290,9 @@ wrapScan = function()
         -- KOReader's scan found no network. On a Kindle the radio has often
         -- only just come up: look again a few times before giving up.
         if not Net.onKindle() then return false end
+        local attempt = Net.connecting
         local function again(n)
-            if not Net.connecting then return end -- (given up on meanwhile, or Wi-Fi turned off)
+            if not attempt or Net.connecting ~= attempt then return end -- (given up on meanwhile, or Wi-Fi turned off)
             local okc, on = pcall(function() return NetworkMgr:isConnected() end)
             if okc and on then
                 Log.info("wifi: the Kindle joined a network by itself meanwhile")
@@ -388,6 +405,7 @@ end
 --- gesture, the network list): On or Off. (Net.setMode's own switching goes
 --- through here too, with the mode already saved.)
 local function userSwitched(on)
+    if not on then Net.connecting = nil end
     Net.ours = false
     UIManager:unschedule(check)
     local m = on and "on" or "off"
@@ -446,6 +464,7 @@ end
 --- Choose On, Off or Auto (the quick panel's tile, Settings → Wi-Fi). Returns true when Wi-Fi itself is being switched (KOReader shows
 --- "Turning on Wi-Fi…" then).
 function Net.setMode(m)
+    if m == "off" then Net.connecting = nil end
     if not VALID[m] then return end
     pcall(wrapToggles)
     saveMode(m)
