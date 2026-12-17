@@ -27,7 +27,7 @@ local ltn12 = require("ltn12")
 
 local Memos = {
     PAGE_SIZE = 50,
-    PREFIXES = { "/api/v1", "/api" },
+    PREFIXES = { "/api", "/api/v1" },
     MEANING_MAX = 20, -- notes a search by meaning shows (the closest first)
 }
 Memos.__index = Memos
@@ -93,6 +93,8 @@ function Memos:request(method, path, body, params, opts)
             gone = nil
             break
         end
+        -- On a known modern server, a missing resource is not an API move.
+        if code == 404 and prefix == "/api" and self.store.prefix == prefix then break end
         -- 410: "this API address was removed"; 404: no such address (or a
         -- real "not found": then the other address answers 404 / 410 too)
         if not gone or (gone.code == 410 and code == 404) then gone = { code = code, data = data } end
@@ -815,6 +817,26 @@ function Memos:deleteAttachment(att_name)
     return true
 end
 
+-- The board uses temporary names until the upload is visible. Resolve
+-- against this note only, by the original drawing filename. Never guess
+-- between duplicates or send a device-local name to Memos.
+function Memos:remoteDrawing(q)
+    if not tostring(q.attachment):match("^attachments/local%-") then return q.attachment end
+    local filename = q.original or (q.drawing and q.drawing.filename)
+    if not q.name or not Memos.isDrawingFile(filename) then return nil, "pending_attachment" end
+    local memo, err = self:get(q.name)
+    if not memo then return nil, err end
+    local found
+    for _i, a in ipairs(memo.attachments or {}) do
+        if a.filename == filename and a.name and not a.name:match("^attachments/local%-") then
+            if found then return nil, "pending_attachment" end
+            found = a.name
+        end
+    end
+    if found then return found end
+    return nil, "pending_attachment"
+end
+
 --- A queue item's drawings ({ path, filename } each): `q.drawings`, or the
 --- one `q.drawing` (queues from before several drawings).
 function Memos.queuedDrawings(q)
@@ -971,11 +993,15 @@ function Memos:flush(queue)
             ok, err = self:orderDrawings(q.name, q.order)
         elseif q.op == "pdforder" then -- the writing on a PDF, right after it in page order
             ok, err = self:placeWriting(q.name, q.pdf, q.files)
-        elseif q.op == "redraw" then -- a drawing on a note edited: its new file over the old
-            ok, err = self:replaceAttachment(q.attachment, q.drawing and q.drawing.path, q.drawing and q.drawing.filename, q.name)
-            if err == "missing_file" then ok = true end
-        elseif q.op == "undraw" then -- a drawing rubbed out to nothing: gone from the note
-            ok, err = self:deleteAttachment(q.attachment)
+        elseif q.op == "redraw" or q.op == "undraw" then
+            local remote
+            remote, err = self:remoteDrawing(q)
+            if remote and q.op == "redraw" then
+                ok, err = self:replaceAttachment(remote, q.drawing and q.drawing.path, q.drawing and q.drawing.filename, q.name)
+                if err == "missing_file" then ok = true end
+            elseif remote then
+                ok, err = self:deleteAttachment(remote)
+            end
         elseif q.op == "create" then ok, err = self:create(q.content, q.visibility, q.space, q.attachments, q.location)
         elseif q.op == "update" then ok, err = self:update(q.name, q.content, q.visibility, q.space)
         elseif q.op == "pin" then ok, err = self:setPinned(q.name, q.pinned)

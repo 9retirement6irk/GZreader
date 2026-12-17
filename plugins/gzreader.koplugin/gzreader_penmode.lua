@@ -201,7 +201,7 @@ end
 --- Pen mode on (once the last ordinary update is done). False when it can't be.
 function PenMode.enter(screen)
     if PenMode.on then return true end
-    if PenMode.failed or PenMode.queued then return false end
+    if PenMode.failed or PenMode.queued or PenMode.recovering then return false end
     if PenMode.ordinary then
         -- (only one that could still be on its way: the driver is asked about that one update)
         local t = PenMode.now()
@@ -237,7 +237,7 @@ function PenMode.leave(screen)
     -- (KOReader waits for the update before a UI or flashing one to be handed to the
     -- panel; that one was ink sent in pen mode, which the driver may not keep track
     -- of: it has had its time already, so it isn't waited for)
-    if screen.marker ~= nil and screen.dont_wait_for_marker ~= nil then screen.dont_wait_for_marker = screen.marker end
+    if screen.marker ~= nil then screen.dont_wait_for_marker = screen.marker end
 end
 
 --- The updates to send for a run of ink: `rects` ({ x, y, w, h }, in the
@@ -289,6 +289,8 @@ function PenMode.ink(screen, rects)
     PenMode.sending = true
     for _i, r in ipairs(list) do
         local ok, err = pcall(screen.refreshFast, screen, r.x, r.y, r.w, r.h)
+        -- A watchdog reset inside refreshFast has switched the driver off.
+        if not PenMode.on then PenMode.sending = false; return false end
         if not ok then PenMode.sending = false; PenMode.failed = tostring(err); return false end
     end
     PenMode.sending = false

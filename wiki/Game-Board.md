@@ -190,6 +190,8 @@ Each side hides a fleet of five ships on a sea of ten squares by ten: a Carrier 
 
 ## Playing with people on your hub
 
+If a room closes before you join, GZreader refreshes the list. Once the hub reports a game over, the device stops sending moves for it.
+
 On a device joined to a [Device hub](Device-Hub), the menu of **Bingo**, **Mosaic**, **Mancala**, **Word Tiles**, **Hangman** and **Battleship** also has:
 
 - **Your online games**: every game of that kind you have on the hub, as **Invites to you**, **Your turn**, **Their turn** and **Finished lately**. Tap one to open its table. You can have several going at once, with the same person or different people.

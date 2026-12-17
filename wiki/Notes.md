@@ -39,6 +39,10 @@ On touch Kindles the editor formats as you type, like Memos' web editor. A bar a
 
 ## Drawing
 
+If you edit a drawing while it is uploading, GZreader checks the original filename on that note before replacing it. If more than one attachment matches, the edit stays queued.
+
+On Scribe, repeated screen timeouts trigger a full refresh. You can resume writing after the refresh.
+
 On touch and pen Kindles, tap **Draw** (or **✎** in a note) for a page to draw on, laid out like the Kindle Scribe's notebook.
 
 - **Tools** at the side: pen, fountain pen, marker, pencil, shader, highlighter, shapes, eraser and lasso. Tap a tool again for its widths and colours (colour on colour screens).

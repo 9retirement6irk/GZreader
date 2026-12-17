@@ -49,7 +49,7 @@ gz_trim() {
     shift
     rm -rf "$KO/ota" "$KO/zsync2" "$KO/spinning_zsync"        # OTA (disabled; would restore stock KOReader)
     rm -f  "$KO/dropbear" "$KO/scp" "$KO/sftp-server"        # SSH server
-    rm -f  "$KO"/fonts/noto/NotoSansCJK*                      # 16 MB CJK fallback font
+    # Keep NotoSansCJKsc-Regular.otf for the font fallback and Mahjong tiles.
     find "$KO/l10n" -mindepth 1 -maxdepth 1 -type d -exec rm -rf {} +   # UI translations (English UI)
     local d
     for d in "$@"; do

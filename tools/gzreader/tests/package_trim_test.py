@@ -58,9 +58,12 @@ with tempfile.TemporaryDirectory() as tmp:
         open(p, "w").close()
     os.makedirs(os.path.join(ko, "l10n"))
     os.makedirs(os.path.join(ko, "fonts", "noto"))
+    font = os.path.join(ko, "fonts", "noto", "NotoSansCJKsc-Regular.otf")
+    open(font, "wb").close()
     r = subprocess.run(["bash", "-c", 'set -e; . "$0"; gz_trim "$1"', COMMON, ko], capture_output=True, text=True)
     left = [f for f in unused if os.path.exists(os.path.join(ko, "plugins", "zenos.koplugin", f))]
     check(r.returncode == 0 and not left, "gz_trim takes them out of the package %s %s" % (left or "", r.stderr.strip()))
+    check(os.path.isfile(font), "keep the Mahjong fallback font")
     check(os.path.exists(os.path.join(ko, "plugins/zenos.koplugin/modules/settings/gz_updater.lua"))
           and os.path.exists(os.path.join(ko, "plugins/zenos.koplugin/modules/global/patches/menu_font.lua")),
           "…and leaves the files beside them")
