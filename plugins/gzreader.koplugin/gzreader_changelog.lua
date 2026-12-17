@@ -9,6 +9,7 @@ return {
     {
         version = "next",
         changes = {
+            { short = "Fit pictures uses the whole screen again when both bars are hidden", text = "Hiding both bars in a fitted picture book now gives the title bar’s space back to the page. This removes the white strip at the top." },
             { short = "ZenOS 4.4.2 brings improved sorting and optional vivid colours", text = "Sort by author first or last name, book count or progress. On supported colour screens try Settings → Display and light → Color → Vivid colors. This update also fixes reader status bar and font picker issues." },
         },
     },
