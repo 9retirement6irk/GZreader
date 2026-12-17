@@ -31,6 +31,8 @@ local Log = require("gzreader_log")
 
 local AI = {
     TIMEOUT = 60, -- (s) an answer at most
+    BUSY_WAIT = 2, BUSY_TRIES = 20, -- (s, times) AI.ask waits its turn behind other background work (a drawing being saved)
+    WIFI_WAIT = 100, -- (s) AI.ask without Wi-Fi by then says so (gzreader_net gives up at 90)
     CLAUDE_URL = "https://api.anthropic.com/v1/messages",
     CLAUDE_MODEL = "claude-haiku-5-5",
     CLAUDE_VERSION = "2023-06-01",
@@ -307,13 +309,30 @@ function AI.ask(plugin, q, on_done)
     local what = q.what or "ai"
     Log.info(string.format("%s: asking %s (%s), %d KB", what, snap.provider, url:match("^https?://([^/]+)") or "?", math.floor(#body / 1024)))
     local t0 = os.time()
-    require("gzreader_net").run(function()
-        local tries = 0
+    local UIManager = require("ui/uimanager")
+    local Net = require("gzreader_net")
+    -- (answered once, whatever happens: an answer, or why there's none)
+    local started, finished = false, false
+    local function finish(...)
+        if finished then return end
+        finished = true
+        return on_done(...)
+    end
+    Net.run(function()
+        if finished then return end -- (Wi-Fi came after it was given up on)
+        started = true
+        local tries, waits = 0, 0
         local function send()
             require("gzreader_async").background(function() return AI.post(url, headers, body, q.timeout) end, function(code, rbody)
+                -- (something else was running in the background, such as a drawing being saved: it waits its turn)
+                if not code and rbody == "busy" and waits < AI.BUSY_TRIES then
+                    waits = waits + 1
+                    if waits == 1 then Log.info(what .. ": something else is running in the background; waiting for it") end
+                    return UIManager:scheduleIn(AI.BUSY_WAIT, function() if not finished then send() end end)
+                end
                 if not code then
                     Log.warn(what .. ": no answer:", tostring(rbody))
-                    return on_done(nil, rbody == "timeout" and "it took too long" or "no answer (" .. tostring(rbody) .. ")")
+                    return finish(nil, rbody == "timeout" and "it took too long" or "no answer (" .. tostring(rbody) .. ")")
                 end
                 -- (once more, changed, when that can help: AI.retryBody; a second change, at most)
                 local again = tries < 2 and AI.retryBody(snap.provider, code, rbody, body)
@@ -325,11 +344,20 @@ function AI.ask(plugin, q, on_done)
                 end
                 local text, why = AI.answerText(snap.provider, code, rbody)
                 Log.info(what .. ": answered", code, "in", os.time() - t0, "s", text and (#text .. " characters") or why)
-                on_done(text, why)
+                finish(text, why)
             end, what, { timeout = (q.timeout or AI.TIMEOUT) + 10 })
         end
         send()
     end, { reason = q.reason or what })
+    -- (Wi-Fi that never comes: gzreader_net drops what was waiting without a word, and the one
+    -- who asked waited for ever. Told here instead; at once on a Kindle that syncs through a computer)
+    if not started and not finished then
+        UIManager:scheduleIn(Net.usb and 0 or AI.WIFI_WAIT, function()
+            if started or finished then return end
+            Log.warn(what .. ": no Wi-Fi; given up on")
+            finish(nil, "no Wi-Fi")
+        end)
+    end
 end
 
 ---------------------------------------------------------------- Settings → Accounts and services → AI

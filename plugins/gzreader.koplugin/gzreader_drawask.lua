@@ -4,8 +4,11 @@ write a question, a note or a few sums with the pen, tap ✦ in the top bar,
 and the AI (Settings → Accounts and services → AI) writes back under each,
 in a handwriting font (Caveat) about the size of your writing.
 
-What's asked: the writing that hasn't been asked about yet (not inside an
-earlier question's area). Its separate pieces (`Ask.pieces`: strokes close
+What's asked: the writing that hasn't been asked about yet. A stroke that
+has been asked about carries its answer's id (`st.ask`, kept in the drawing
+as the stroke's customData.gzAsked), so writing put where an erased
+question was is new writing, and a question whose answer is erased can be
+asked again. (An answer from before the ids counts by its question's area.) Its separate pieces (`Ask.pieces`: strokes close
 together) are boxed and numbered in one black-and-white picture of that
 writing alone (gzreader_handwriting's), never the rest of the page; the AI
 answers in JSON, one reply per question (which may take several boxes: the
@@ -15,7 +18,7 @@ said and their replies on the page go with the next ask, so "what is the
 square root of it?" follows on.
 
 Each answer is a text box with `customData.gzAsk`:
-  { state = "waiting" | "answer", q = { x0, y0, x1, y1 }, read = "…" }
+  { state = "waiting" | "answer", id = "…", q = { x0, y0, x1, y1 }, read = "…" }
 `q`: its question's area in scene units (a waiting box: all of what was
 asked). A box still waiting (no Wi-Fi, or the drawing closed before the
 answer came) keeps its place and is asked again when ✦ is tapped, or when
@@ -208,17 +211,47 @@ local function inside(b, r)
     return cx >= r[1] and cx <= r[3] and cy >= r[2] and cy <= r[4]
 end
 
---- The writing not asked about yet: strokes whose middle isn't inside an
---- earlier question's area (`areas`: canvas { x0, y0, x1, y1 } lists).
-function Ask.unasked(strokes, areas, box)
+--- The writing not asked about yet: strokes that don't carry the id of an
+--- answer still on the page (`ids`: a set), and whose middle isn't inside the
+--- area of an answer from before the ids (`areas`: canvas { x0, y0, x1, y1 }
+--- lists). Writing put where an erased question was has no id: it's new.
+function Ask.unasked(strokes, areas, box, ids)
     local out = {}
     for _i, st in ipairs(strokes or {}) do
         local b = box(st)
-        local asked = false
-        for _j, r in ipairs(areas or {}) do if b and inside(b, r) then asked = true; break end end
+        local asked = st.ask ~= nil and ids ~= nil and ids[st.ask] == true
+        if not asked then
+            for _j, r in ipairs(areas or {}) do if b and inside(b, r) then asked = true; break end end
+        end
         if b and not asked then out[#out + 1] = st end
     end
     return out
+end
+
+--- These strokes have been asked about: they carry answer `id` (in the
+--- drawing too, for a stroke that came from it).
+function Ask.mark(strokes, id)
+    for _i, st in ipairs(strokes or {}) do
+        st.ask = id
+        if type(st.el) == "table" then
+            if type(st.el.customData) ~= "table" then st.el.customData = {} end
+            st.el.customData.gzAsked = id
+        end
+    end
+end
+
+--- The strokes that carry answer `id`.
+function Ask.marked(strokes, id)
+    local out = {}
+    for _i, st in ipairs(strokes or {}) do if id ~= nil and st.ask == id then out[#out + 1] = st end end
+    return out
+end
+
+--- How many of `strokes` are still on the page.
+function Ask.left(strokes)
+    local n = 0
+    for _i, st in ipairs(strokes or {}) do if not st.gone then n = n + 1 end end
+    return n
 end
 
 --- The strokes inside canvas rectangle `r`.
@@ -385,6 +418,18 @@ end
 -- (the boxes being asked about now: not kept in the drawing, so a box saved
 -- while asking is asked again when it's opened)
 Ask.busy = setmetatable({}, { __mode = "k" })
+Ask.BUSY_SECONDS = 300 -- (an ask that never came back, whatever happened, isn't "asking" for ever)
+
+--- Is box `el` being asked about now (as of `now`, os.time's)?
+function Ask.asking(el, now)
+    local at = Ask.busy[el]
+    if not at then return false end
+    if type(at) == "number" and (now or os.time()) - at >= Ask.BUSY_SECONDS then
+        Ask.busy[el] = nil
+        return false
+    end
+    return true
+end
 
 Ask.THINKING = _("✦ …")
 
@@ -392,18 +437,43 @@ Ask.THINKING = _("✦ …")
 
 local function round(v) return require("gzreader_drawing").round2(v) end
 
---- The canvas areas already asked about on the page (answers' and waiting boxes' `q`).
-local function askedAreas(sk)
-    local out = {}
+--- What's been asked about on the page: the ids of the answers and waiting
+--- boxes on it, and the canvas areas (`q`) of those from before the ids.
+local function askedOn(sk)
+    local areas, ids = {}, {}
     for _i, el in ipairs(sk:liveTexts()) do
         local a = Ask.info(el)
-        if a and type(a.q) == "table" then
+        if a and a.id ~= nil then
+            ids[a.id] = true
+        elseif a and type(a.q) == "table" then
             local x0, y0 = sk:toCanvas(a.q[1], a.q[2])
             local x1, y1 = sk:toCanvas(a.q[3], a.q[4])
-            out[#out + 1] = { x0, y0, x1, y1 }
+            areas[#areas + 1] = { x0, y0, x1, y1 }
         end
     end
-    return out
+    return areas, ids
+end
+
+--- The writing box `el` is about: the strokes that carry its id (a box from
+--- before the ids: the strokes in its question's area).
+local function questionOf(sk, el, live)
+    local a = Ask.info(el)
+    if not a then return {} end
+    if a.id ~= nil then return Ask.marked(live, a.id) end
+    if type(a.q) ~= "table" then return {} end
+    local x0, y0 = sk:toCanvas(a.q[1], a.q[2])
+    local x1, y1 = sk:toCanvas(a.q[3], a.q[4])
+    return Ask.within(live, { x0, y0, x1, y1 }, function(st) return sk:strokeBox(st) end)
+end
+
+--- A box whose question has been erased is taken off the page (it was left
+--- saying "✦ …" for good, and its area kept new writing from being asked).
+local function dropBox(screen, el, why)
+    Ask.busy[el] = nil
+    screen.sketch:removeText(el)
+    Log.info("drawing: pen pal, a box taken off:", why)
+    screen:touched()
+    screen:redrawAll()
 end
 
 --- The font size (scene units) for writing whose letters are `lh` canvas px high.
@@ -559,7 +629,12 @@ function Ask.place(screen, el, pieces, replies, size)
         end)(), function(st) return sk:strokeBox(st) end)
         local fsize = lh and Ask.sizeFor(lh, sk.per_unit) or size
         local room = Ask.room(area, pieces, edge)
-        local info = { state = "answer", q = sceneRect(sk, area), read = r.read }
+        -- (the first reply keeps the waiting box and its id; each other reply's box has its own, and its question's strokes carry it)
+        local id = i == 1 and (Ask.info(el) or {}).id or require("gzreader_drawing").randomId()
+        local info = { state = "answer", id = id, q = sceneRect(sk, area), read = r.read }
+        if i > 1 then
+            for _j, b in ipairs(r.boxes) do Ask.mark(pieces[b] and pieces[b].strokes or {}, id) end
+        end
         -- where there's room on the page as it's seen; smaller writing when there's none
         local taken, view = takenOn(sk, i == 1 and el or nil), Ask.view(screen)
         local spot
@@ -613,7 +688,7 @@ function Ask.send(screen, el, strokes)
     local sk = screen.sketch
     local a = Ask.info(el)
     if not a then return nil end
-    if Ask.busy[el] then return "asking" end
+    if Ask.asking(el) then return "asking" end
     local box = function(st) return sk:strokeBox(st) end
     local pieces = Ask.pieces(strokes, box)
     if #pieces == 0 then return nil end
@@ -625,7 +700,7 @@ function Ask.send(screen, el, strokes)
         Log.info("drawing: pen pal, nothing to send:", tostring(err))
         return nil
     end
-    Ask.busy[el] = true
+    Ask.busy[el] = os.time()
     if el.text ~= Ask.THINKING then say(screen, el, Ask.THINKING); screen:touched(); screen:redrawAll() end
     Log.info("drawing: pen pal asked,", #strokes, "strokes in", #pieces, "pieces")
     local size = Ask.sizeFor(lh, sk.per_unit)
@@ -639,6 +714,8 @@ function Ask.send(screen, el, strokes)
         Ask.busy[el] = nil
         -- (the drawing closed, or another page: asked again when it's opened)
         if screen._closed or sk ~= screen.sketch or sk.text_gone[el] then return end
+        -- (what was asked was erased while the answer was on its way: nothing to put it under)
+        if Ask.left(strokes) == 0 then return dropBox(screen, el, "its question was erased before the answer came") end
         local replies = Ask.parse(text, #pieces)
         if #replies > 0 then
             local made = Ask.place(screen, el, pieces, replies, size)
@@ -657,7 +734,7 @@ end
 
 --- A box waiting for what's asked: under the whole writing at canvas `area`.
 function Ask.newBox(screen, area, size)
-    local info = { state = "waiting", q = sceneRect(screen.sketch, area) }
+    local info = { state = "waiting", id = require("gzreader_drawing").randomId(), q = sceneRect(screen.sketch, area) }
     return Ask.box(screen, area, Ask.rightEdge(screen) - area.x0, Ask.THINKING, size, info)
 end
 
@@ -669,16 +746,19 @@ function Ask.tap(screen)
     local live = sk:live()
     local n, busy = 0, false
     for _i, el in ipairs(Ask.waiting(sk:liveTexts())) do
-        local q = Ask.info(el).q
-        local x0, y0 = sk:toCanvas(q[1], q[2])
-        local x1, y1 = sk:toCanvas(q[3], q[4])
-        local strokes = Ask.within(live, { x0, y0, x1, y1 }, box)
-        local r = #strokes > 0 and Ask.send(screen, el, strokes) or nil
-        if r == "sent" then n = n + 1 elseif r == "asking" then busy = true end
+        local strokes = questionOf(sk, el, live)
+        if #strokes == 0 and not Ask.asking(el) then
+            dropBox(screen, el, "its question was erased")
+        else
+            local r = #strokes > 0 and Ask.send(screen, el, strokes) or (#strokes == 0 and "asking") or nil
+            if r == "sent" then n = n + 1 elseif r == "asking" then busy = true end
+        end
     end
-    local strokes = Ask.unasked(live, askedAreas(sk), box)
+    local areas, ids = askedOn(sk)
+    local strokes = Ask.unasked(live, areas, box, ids)
     if #strokes > 0 then
         local el = Ask.newBox(screen, sk:strokesArea(strokes), Ask.sizeFor(Ask.letterHeight(strokes, box), sk.per_unit))
+        Ask.mark(strokes, Ask.info(el).id)
         sk:addText(el)
         screen:touched()
         screen:redrawAll()
@@ -704,10 +784,7 @@ function Ask.resume(screen)
     local live = sk:live()
     local n = 0
     for _i, el in ipairs(waiting) do
-        local q = Ask.info(el).q
-        local x0, y0 = sk:toCanvas(q[1], q[2])
-        local x1, y1 = sk:toCanvas(q[3], q[4])
-        local strokes = Ask.within(live, { x0, y0, x1, y1 }, function(st) return sk:strokeBox(st) end)
+        local strokes = questionOf(sk, el, live)
         if #strokes > 0 and Ask.send(screen, el, strokes) == "sent" then n = n + 1 end
     end
     return n
