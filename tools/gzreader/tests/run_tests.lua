@@ -32091,6 +32091,57 @@ print("Stickers in drawings (gzreader_stickers.lua): the Memos fork's Kid Pix st
     local f = io.open(Stickers.path(animals.items[2]), "rb"); local svgtext = f:read("*a"); f:close()
     check(Stickers.path(animals.items[2]):match("animals/1%.svg$") and svgtext:match("^<svg ") and svgtext:find("<circle", 1, true) ~= nil,
         "…each a gzipped SVG, kept unzipped")
+    -- Kid Pix is a plugin of the Memos fork since December 2026: its files' address has the upload's revision
+    ;(function()
+        local function state() return json.decode(io.popen("curl -s http://127.0.0.1:" .. SP .. "/__state"):read("*a")) end
+        local function set(q) os.execute("curl -s -X POST 'http://127.0.0.1:" .. SP .. "/__extensions?" .. q .. "' > /dev/null") end
+        local kp = { kind = "plugin", revision = "abc-123_x.9", manifest = { id = "kidpix" } }
+        check(Stickers.revision({ extensions = { { kind = "theme", revision = "t1", manifest = { id = "sample" } }, kp } }) == "abc-123_x.9"
+            and Stickers.revision({ extensions = { { kind = "plugin", revision = "r", manifest = { id = "sample-paint" } } } }) == nil
+            and Stickers.revision({ extensions = { { kind = "theme", revision = "r", manifest = { id = "kidpix" } } } }) == nil
+            and Stickers.revision({ extensions = {} }) == nil and Stickers.revision({}) == nil and Stickers.revision(nil) == nil,
+            "Kid Pix: the plugin's revision from what Memos says is installed (a theme, or another plugin, isn't it)")
+        local function rev(r) return Stickers.revision({ extensions = { { kind = "plugin", revision = r, manifest = { id = "kidpix" } } } }) end
+        check(rev("../../etc") == nil and rev("a/b") == nil and rev("a?b=1") == nil and rev("") == nil and rev("a..b") == nil and rev(12) == nil
+            and rev(("a"):rep(129)) == nil and rev("0a1B2c") == "0a1B2c",
+            "…a revision goes into an address: nothing but letters, digits, - _ and single dots is taken")
+        local base, berr = Stickers.base(server)
+        check(base == server .. "/api/extensions/plugin/files/r1-0a1b2c/library/sticker-svg/" and berr == nil,
+            "Kid Pix: where the stickers are, asked of Memos (" .. tostring(base or berr) .. ")")
+        local st0 = state()
+        check(#(st0.stickers_old_path or {}) == 0 and (st0.extensions_asked or 0) >= 2,
+            "…the address the fork had before (/kidpix/sticker-svg/, a 404 now) is never asked")
+        -- the plugin uploaded again: a new revision; pictures already here stay, a missing one comes from the new address
+        set("revision=r2-ffee")
+        os.remove(Stickers.path(animals.items[3]))
+        local asked_before = state().extensions_asked
+        local n2, e2 = Stickers.fetchCategory(server, animals)
+        local st2 = state()
+        check(n2 == 3 and e2 == nil and st2.extensions_asked == asked_before + 1 and st2.stickers_fetched[#st2.stickers_fetched] == animals.items[3].file,
+            "Kid Pix: the plugin uploaded again (a new address): the missing picture is fetched from where it is now, the revision asked once")
+        local asked2 = state().extensions_asked
+        Stickers.fetchCategory(server, animals)
+        check(state().extensions_asked == asked2, "…a category that's all here asks Memos nothing")
+        -- another plugin in Kid Pix's place, or none: no Kid Pix (the tab goes); back again: it comes back
+        set("other=1")
+        local none3, err3 = Stickers.fetchIndex(server)
+        check(none3 == nil and err3 == "no_stickers" and Stickers.kidpix(plugin) == false and not hasTab(),
+            "Kid Pix: another plugin installed in its place: no Kid Pix stickers")
+        os.remove(Stickers.path(animals.items[3]))
+        local n3, e3 = Stickers.fetchCategory(server, animals)
+        check(n3 == 2 and e3 == "no_stickers", "…a picture that isn't here can't be fetched then (the ones kept still show)")
+        set("other=0&off=1")
+        local none4, err4 = Stickers.fetchIndex(server)
+        check(none4 == nil and err4 == "no_stickers", "…a Memos without extensions (an older fork): no Kid Pix stickers")
+        set("off=0")
+        local back = Stickers.fetchIndex(server)
+        local n5 = Stickers.fetchCategory(server, animals)
+        check(back ~= nil and Stickers.kidpix(plugin) == true and hasTab() and n5 == 3, "…the plugin back: the tab and the pictures again")
+        local ssrc_kp = io.open(PLUGIN .. "/gzreader_stickers.lua"):read("*a")
+        check(ssrc_kp:find('"/kidpix/sticker-svg/"', 1, true) == nil and ssrc_kp:find('EXTENSIONS = "/api/extensions"', 1, true) ~= nil
+            and ssrc_kp:find('FOLDER = "/library/sticker-svg/"', 1, true) ~= nil,
+            "…the old address is gone from the code")
+    end)()
     -- a server that sends too much: the download stops, nothing kept
     local max_i, max_b = Stickers.MAX_INDEX_BYTES, Stickers.MAX_BYTES
     Stickers.MAX_INDEX_BYTES = 100

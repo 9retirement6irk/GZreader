@@ -4,14 +4,22 @@ picked in gzreader_stickergrid.lua).
 
 The stickers are the Memos fork's: Kid Pix Deluxe 4's 935 stickers, which the
 fork draws from their Flash movies in its own drawing sheet. A Kindle can't read
-Flash, so the fork also serves them as SVG pictures, gzipped (its
-web/scripts/render-kidpix-stickers.mjs; swf.ts's svg()):
+Flash, so they also come as SVG pictures, gzipped.
 
-    <memos>/kidpix/sticker-svg/index.json
+Since December 2026 Kid Pix is a plugin of the fork (a zip an admin uploads in
+Memos: Settings → System → Extensions), not part of the fork itself. Memos
+lists what's installed and serves a plugin's files under an address that
+changes with every upload (the fork's docs/fork/extensions.md):
+
+    <memos>/api/extensions
+        { extensions = { { kind = "plugin", revision = "…", manifest = { id = "kidpix", … } }, … } }
+    <memos>/api/extensions/plugin/files/<revision>/library/sticker-svg/index.json
         { version = 1, categories = { { slug, name, items = { { name, file, width, height } } } } }
-    <memos>/kidpix/sticker-svg/<slug>/<n>.svgz   (the sticker's shapes, at its own size, a clear ground)
+    <memos>/api/extensions/plugin/files/<revision>/library/sticker-svg/<slug>/<n>.svgz
+        (the sticker's shapes, at its own size, a clear ground)
 
-They're public files of the web app (no sign-in). The list and a category's
+So the plugin's revision is asked first, each time something is fetched
+(Stickers.base). They're public (no sign-in). The list and a category's
 pictures are fetched the first time they're opened (over Wi-Fi), unzipped and
 kept in cache/gzreader-stickers/ as <slug>/<n>.svg, so a category opened once
 works without Wi-Fi.
@@ -56,7 +64,11 @@ local lfs = require("libs/libkoreader-lfs")
 local ltn12 = require("ltn12")
 
 local Stickers = {
-    PATH = "/kidpix/sticker-svg/",
+    EXTENSIONS = "/api/extensions", -- (what the Memos fork has installed: its Kid Pix plugin's revision)
+    PLUGIN_ID = "kidpix",
+    FILES = "/api/extensions/plugin/files/", -- (… then <revision>/ and the file's place in the zip)
+    FOLDER = "/library/sticker-svg/",
+    MAX_EXTENSIONS_BYTES = 256 * 1024,
     MAX_BYTES = 512 * 1024, -- (a sticker as fetched, gzipped; the biggest is about 60 kB)
     MAX_SVG_BYTES = 4 * 1024 * 1024, -- (unzipped; the biggest is about 250 kB)
     PX_PER_UNIT = 2, -- (a sticker put down: drawn at 2 pixels a drawing unit, as sharp as a Scribe shows it)
@@ -349,15 +361,54 @@ local function get(url, sink, max)
     return code, over
 end
 
---- Fetches the list from `server` and keeps it: the list, or nil, err.
---- (In a background process or with Wi-Fi up: it waits for the answer.)
-function Stickers.fetchIndex(server)
+--- The Kid Pix plugin's revision in what Memos says it has installed (the
+--- decoded answer of /api/extensions), or nil: no such plugin there. Pure.
+--- (A revision is part of an address: only letters, digits, - _ and . are taken.)
+function Stickers.revision(data)
+    local list = type(data) == "table" and data.extensions
+    if type(list) ~= "table" then return nil end
+    for _i, e in ipairs(list) do
+        local m = type(e) == "table" and e.manifest
+        if type(e) == "table" and e.kind == "plugin" and type(m) == "table" and m.id == Stickers.PLUGIN_ID
+            and type(e.revision) == "string" and #e.revision <= 128 and e.revision:match("^[%w][%w%-_%.]*$") and not e.revision:find("..", 1, true) then
+            return e.revision
+        end
+    end
+    return nil
+end
+
+--- Where `server`'s Kid Pix stickers are now (the address of their folder, ending
+--- in a slash), asked of the server: or nil and "no_stickers" (a Memos without the
+--- plugin, or upstream Memos), "unreachable", "too_big", "http_<code>".
+function Stickers.base(server)
     local parts = {}
-    local code, over = get(server .. Stickers.PATH .. "index.json", ltn12.sink.table(parts), Stickers.MAX_INDEX_BYTES)
+    local code, over = get(server .. Stickers.EXTENSIONS, ltn12.sink.table(parts), Stickers.MAX_EXTENSIONS_BYTES)
     local text = table.concat(parts)
     if over then return nil, "too_big" end
     if type(code) ~= "number" then return nil, "unreachable" end
-    -- a Memos without the fork's sticker pictures: no such file, or (upstream Memos) its web app's page in the file's place
+    -- (a Memos from before extensions, or upstream Memos: no such address, or its web app's page in its place)
+    if code == 404 or (code == 200 and text:match("^%s*<")) then return nil, "no_stickers" end
+    if code ~= 200 then return nil, "http_" .. code end
+    local ok, data = pcall(JSON.decode, text)
+    local rev = ok and Stickers.revision(data) or nil
+    if not rev then return nil, "no_stickers" end
+    return server .. Stickers.FILES .. rev .. Stickers.FOLDER
+end
+
+--- Fetches the list from `server` and keeps it: the list, or nil, err.
+--- (In a background process or with Wi-Fi up: it waits for the answer.)
+function Stickers.fetchIndex(server)
+    local base, why = Stickers.base(server)
+    if not base then
+        if why == "no_stickers" then Stickers.setKidpix(server, false) end
+        return nil, why
+    end
+    local parts = {}
+    local code, over = get(base .. "index.json", ltn12.sink.table(parts), Stickers.MAX_INDEX_BYTES)
+    local text = table.concat(parts)
+    if over then return nil, "too_big" end
+    if type(code) ~= "number" then return nil, "unreachable" end
+    -- (the plugin is there without its sticker pictures: an older zip)
     if code == 404 or (code == 200 and text:match("^%s*<")) then
         Stickers.setKidpix(server, false)
         return nil, "no_stickers"
@@ -382,10 +433,17 @@ function Stickers.fetchCategory(server, cat)
     local dir = Stickers.dir() .. "/" .. cat.slug
     if lfs.attributes(dir, "mode") ~= "directory" then lfs.mkdir(dir) end
     local err
+    -- (where the plugin's files are now: asked once, when a picture is missing)
+    local base
     for _i, it in ipairs(cat.items) do
         if not Stickers.path(it) then
+            if not base then
+                local why
+                base, why = Stickers.base(server)
+                if not base then err = why; break end
+            end
             local parts = {}
-            local code, over = get(server .. Stickers.PATH .. it.file, ltn12.sink.table(parts), Stickers.MAX_BYTES)
+            local code, over = get(base .. it.file, ltn12.sink.table(parts), Stickers.MAX_BYTES)
             local data = table.concat(parts)
             local svg, zerr
             if code == 200 and not over and data:sub(1, 2) == "\31\139" then
@@ -742,7 +800,7 @@ function Stickers.number(item) return item.id or tonumber(item.file:match("/(%d+
 function Stickers.why(err)
     local _ = require("gettext")
     if err == "no_server" then return _("Stickers come from your Memos server: sign in to Memos first (Settings → Accounts and services → Memos).") end
-    if err == "no_stickers" then return _("Your Memos server has no stickers. They come with the Memos fork's Kid Pix stickers (sticker pictures from November 2026 on).") end
+    if err == "no_stickers" then return _("Your Memos server has no Kid Pix stickers. They come with the Memos fork's Kid Pix plugin: an admin uploads it in Memos under Settings → System → Extensions.") end
     if err == "unreachable" then return _("Couldn't reach your Memos server for the stickers.") end
     if err == "hub_unreachable" then return _("Couldn't reach your hub for the sticker packs. Check the Wi-Fi and try again.") end
     if err == "packs_unreachable" then return _("Couldn't reach GZreader's sticker packs. Check the Wi-Fi and try again.") end
