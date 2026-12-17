@@ -16823,6 +16823,27 @@ print("Notes (Memos v0.31)")
                 and ND.parse("# Garden plan\n\nSome words") == nil and ND.parse("Just words") == nil
                 and ND.parse("# One\n\n# Two") == nil and ND.content(ND.parse("# Garden plan\n\n#garden #ideas")) == "# Garden plan\n\n#garden #ideas",
                 "a drawing note: only a name and tags (parsed back as written); a note with words of its own isn't one")
+            -- what Memos read in the drawing (a folded "Text from <file>" section) isn't the note's own words
+            local read_block = "<details>\n<summary>Text from drawing-20261126-103502.canvas.png</summary>\n\n```text\nLists\n- one\n- two\n```\n\n</details>"
+            local with_read = "#lists\n\n" .. read_block
+            local t5, g5, r5 = ND.parse(with_read)
+            check(t5 == "" and g5 and g5[1] == "lists" and #g5 == 1 and r5 and #r5 == 1 and r5[1] == read_block,
+                "a drawing note with only what Memos read in the drawing under its tags: still only a drawing (it opens on the drawing)")
+            local body6, read6 = ND.split("# Plan\n\n#a #b\n\n" .. read_block .. "\n\n" .. read_block:gsub("103502", "103503"))
+            check(body6 == "# Plan\n\n#a #b\n\n" and #read6 == 2 and read6[2]:find("103503", 1, true) ~= nil, "…one section for each drawing read: all of them set aside")
+            check(ND.parse("#lists\n\nMy own words\n\n" .. read_block) == nil, "…with words of its own as well: a note, as before")
+            check(ND.parse("#lists\n\n<details>\n<summary>What is a lay?</summary>\n\nA song.\n\n</details>") == nil
+                and ND.readFrom("Text from drawing-1.canvas.png") == true and ND.readFrom("What is a lay?") == false and ND.readFrom("Texture") == false,
+                "…another folded section (a flashcard) is the note's own words")
+            check(ND.parse("#lists\n\n<details>\n<summary>Text from drawing-1.canvas.png</summary>\n\nnever closed") == nil,
+                "…a section that never closes isn't set aside")
+            check(ND.contentWith("", { "lists", "gifts" }, r5) == "#lists #gifts\n\n" .. read_block and ND.contentWith("T", {}, {}) == "# T"
+                and ND.contentWith("", {}, r5) == read_block,
+                "…saved with a new name or tags: what Memos read stays under them")
+            check(esrc2:find("e.draw_title, e.draw_tags, e.draw_read = require(\"gzreader_newdrawing\").parse(opts.memo.content)", 1, true) ~= nil
+                and esrc2:find("local text = same and self.memo.content or NewDrawing.contentWith(title, tags, read or self.draw_read)", 1, true) ~= nil
+                and esrc2:find("if same and #changes == 0 and not changes.order then", 1, true) ~= nil,
+                "…Done with nothing changed saves nothing; with the name and tags as they were, the note's text is kept exactly")
             local nsrc4 = io.open(PLUGIN .. "/gzreader_notes.lua"):read("*a")
             check(nsrc4:find('return Notes.edit(plugin, memo, { drawing_note = true })', 1, true) ~= nil
                 and esrc2:find('e.popup_only, e.covers_fullscreen, e.drawing_note = true, false, true', 1, true) ~= nil
@@ -32479,6 +32500,67 @@ print("Voice notes (gzreader_voicenote.lua, gzreader_recorder.lua): recorded wit
     local in_hole, beside = skv:inCanvas(150, 60), skv:inCanvas(150, 200)
     SkV.extra_hole = nil
     check(in_hole == false and beside == true and skv:inCanvas(150, 60) == true, "…no ink starts under the bubble while it's there")
+    -- a recording's time goes on each second, on the second; the recording window's with it
+    ;(function()
+        check(math.abs(Voice.untilNextSecond(0) - 1) < 1e-9 and math.abs(Voice.untilNextSecond(3.25) - 0.75) < 1e-9
+            and math.abs(Voice.untilNextSecond(7.9) - 0.1) < 1e-9 and Voice.untilNextSecond(7.99) > 1 and Voice.untilNextSecond(7.99) < 1.05
+            and Voice.untilNextSecond(nil) == 1,
+            "voice: the recording's clock steps on the second (a tick that ran late doesn't push the next ones back; never two ticks in a twentieth of a second)")
+        check(Voice.recordingTitle(67) == "Recording  1:07", "voice: the recording window's title is its time")
+        local keep_rec, keep_dialog, keep_show = Voice.recording, Voice.dialog, Voice.showBubble
+        local bubbles, titles, at = 0, {}, 5
+        Voice.showBubble = function() bubbles = bubbles + 1 end
+        Voice.recording = { elapsed = function() return at end }
+        Voice.dialog = { title = "Recording  0:05", setTitle = function(d, t) d.title = t; titles[#titles + 1] = t end }
+        Voice.second()
+        at = 6.02
+        Voice.second()
+        Voice.second()
+        check(bubbles == 3 and #titles == 1 and titles[1] == "Recording  0:06",
+            "voice: each second the bubble is asked to show the time, and the open recording window's title follows (drawn again only when it changed)")
+        Voice.dialog = nil
+        Voice.second()
+        check(bubbles == 4 and #titles == 1, "…no window open: only the bubble")
+        Voice.recording, Voice.dialog, Voice.showBubble = keep_rec, keep_dialog, keep_show
+        local vsrc_tick = io.open(PLUGIN .. "/gzreader_voicenote.lua"):read("*a")
+        check(vsrc_tick:find("UIManager:scheduleIn(Voice.untilNextSecond(elapsed()), tick)", 1, true) ~= nil
+            and vsrc_tick:find("UIManager:scheduleIn(1, tick)", 1, true) == nil and vsrc_tick:find("Voice.dialog = dialog", 1, true) ~= nil
+            and vsrc_tick:find('Log.info("voice: the recording\'s clock skipped"', 1, true) ~= nil,
+            "voice: the tick is timed from the recording's own clock; a skipped second is noted in the log (a number, nothing said)")
+    end)()
+    -- Home's clock after a book: Home is put aside while a book is open and its minute tick taken away; it gets it back
+    ;(function()
+        local function src(path) local f = io.open(PLUGIN .. "/../zenos.koplugin/" .. path, "rb"); local t = f and f:read("*a") or ""; if f then f:close() end; return t end
+        local hp, sp = src("modules/filebrowser/patches/home_page.lua"), src("modules/filebrowser/patches/standalone_page.lua")
+        local park_at = hp:find('require("common/clock_timer").unbind(menu) -- no minute wakeups while reading', 1, true)
+        local back_at = hp:find("local gz_clock_tick = parked._zen_home_clock_tick or parked._gz_status_clock_tick", 1, true)
+        check(park_at ~= nil and back_at ~= nil and hp:find('require("common/clock_timer").bind(parked, gz_clock_tick)', back_at, true) ~= nil
+            and sp:find("menu._gz_status_clock_tick = refresh_bound_status_row", 1, true) ~= nil
+            and sp:find("menu._gz_status_clock_tick = refresh_bound_status_row", 1, true) < sp:find("ClockTimer.bind(menu, refresh_bound_status_row)", 1, true),
+            "Home's clock: back from a book, a Home with its own status bar (the widget board) is ticked each minute again (it stood still after the first book)")
+        check(hp:find("pcall(parked._gz_status_clock_tick, parked)", back_at, true) ~= nil, "…and shows the time at once on coming back, not at the next minute")
+        -- the shared minute tick itself: bound, taken away, bound again → called
+        local keep_ui = package.loaded["ui/uimanager"]
+        local due = {}
+        package.loaded["ui/uimanager"] = { scheduleIn = function(_s, secs, fn) due[#due + 1] = fn end, unschedule = function() end }
+        local keep_ct, keep_cs = package.loaded["common/clock_timer"], package.loaded["common/clock_schedule"]
+        package.loaded["common/clock_timer"] = nil
+        package.loaded["common/clock_schedule"] = { nextMinuteDelay = function() return 60 end }
+        local CT = dofile(PLUGIN .. "/../zenos.koplugin/common/clock_timer.lua")
+        local home, ticks = {}, 0
+        local tick = function() ticks = ticks + 1 end
+        CT.bind(home, tick)
+        due[#due]()
+        CT.unbind(home) -- (a book opened)
+        local n = #due
+        if due[n] then due[n]() end
+        local after_park = ticks
+        CT.bind(home, tick) -- (back at Home)
+        due[#due]()
+        check(after_park == 1 and ticks == 2, "…the minute tick: none while a book is open, one a minute again once it's bound back")
+        CT.unbind(home)
+        package.loaded["ui/uimanager"], package.loaded["common/clock_timer"], package.loaded["common/clock_schedule"] = keep_ui, keep_ct, keep_cs
+    end)()
     -- the window: a clock, a level, Stop and Cancel
     check(Voice.clock(7) == "0:07" and Voice.clock(760.4) == "12:40" and Voice.clock(nil) == "0:00", "voice: the clock: 0:07, 12:40")
     local full, nothing = Voice.bar(32767), Voice.bar(0)
