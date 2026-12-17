@@ -24,6 +24,10 @@ timers[90]()
 Net.run(function() ran = ran + 1 end, { quiet = true })
 callbacks[1]()
 assert(ran == 0 and Net.connecting)
+local attempts = 0
+Net.joinSaved = function() attempts = attempts + 1 end
+for _ = 1, 5 do timers[5]() end
+assert(attempts == 1)
 online = true
 timers[5]()
 callbacks[2]()
@@ -49,7 +53,7 @@ HG.raw = function() return 404, {} end
 HG.open(plugin, { choose = function() refreshed = true end }, 43, true, noop)
 assert(refreshed)
 
-loaded.datastorage, loaded.gzreader_json, loaded["libs/libkoreader-lfs"] = {}, {}, {}
+loaded.datastorage, loaded.gzreader_json, loaded["libs/libkoreader-lfs"] = {}, {}, { attributes = noop }
 local Memos = require("gzreader_memos")
 local m = Memos:new({ server = "https://example.com", token = "test", prefix = "/api" })
 local calls = 0
@@ -69,4 +73,19 @@ list[2] = { name = "attachments/other", filename = file }
 assert(#m:flush({ q }).done == 0)
 list = {}
 assert(#m:flush({ q }).done == 0)
+-- The new note and an edit made offline travel in one batch.
+m.create = function() return { name = "memos/7" } end
+m.uploadAttachment = function() return { name = "attachments/7" } end
+m.replaceAttachment = function(_, id, _, _, memo)
+    assert(id == "attachments/7" and memo == "memos/7")
+    return true
+end
+local result = m:flush({
+    { id = "q2", op = "create", drawing = { filename = file } },
+    { id = "q3", op = "redraw", attachment = "attachments/local-q2", original = file },
+})
+assert(#result.done == 2)
+local late = { attachment = "attachments/local-q2", original = file }
+Memos.resolveUpload(late, result.uploaded)
+assert(late.name == "memos/7" and late.attachment == "attachments/7")
 print("Scribe report checks passed")

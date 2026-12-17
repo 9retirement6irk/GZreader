@@ -128,7 +128,7 @@ local Font = {
     faces = {},
 }
 
--- GZreader: the trimmed package drops some of these fonts (the 16 MB CJK one).
+-- GZreader: some platform packages lack one or more fallback fonts.
 -- A missing fallback is retried, and fails, every time a glyph is missing
 -- from the main font, which made menus slow on a Kindle 3. Keep only the
 -- fallbacks that exist.

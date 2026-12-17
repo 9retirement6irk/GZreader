@@ -851,7 +851,7 @@ end
 --- earlier try's upload that Memos kept though its answer never came) isn't
 --- sent again, and extra copies of it are taken off the note. `fresh`: the
 --- note was made just now, so it has nothing yet.
-function Memos:uploadDrawings(q, name, fresh)
+function Memos:uploadDrawings(q, name, fresh, uploaded)
     local list = Memos.queuedDrawings(q)
     -- what the note has already: an upload whose answer never came back is there
     local have = {}
@@ -865,6 +865,7 @@ function Memos:uploadDrawings(q, name, fresh)
     end
     for i, d in ipairs(list) do
         local there = Memos.isDrawingFile(d.filename) and Memos.sameFile(have, d.filename, lfs.attributes(d.path or "", "size")) or {}
+        local remote = there[1]
         if there[1] then
             -- (sent before: kept, and the copies the retries added taken off the note)
             require("gzreader_log").info("notes: a drawing was in Memos already,", #there - 1, "extra copies removed")
@@ -872,6 +873,11 @@ function Memos:uploadDrawings(q, name, fresh)
         else
             local att, err = self:uploadAttachment(d.path, d.filename, name, d.type) -- (a photo: its own type)
             if not att and err ~= "missing_file" then return nil, err, i - 1 end
+            remote = att
+        end
+        if uploaded and remote and remote.name and d.filename then
+            uploaded[q.id] = uploaded[q.id] or {}
+            uploaded[q.id][d.filename] = { memo = name, attachment = remote.name }
         end
     end
     return true
@@ -960,12 +966,23 @@ end
 --- A new note with drawings: the note first, then the drawings uploaded
 --- onto it. Returns the note, or nil, err and (the note made but not every
 --- upload) the note's name and how many drawings went.
-function Memos:createWithDrawing(q)
+function Memos:createWithDrawing(q, uploaded)
     local memo, err = self:create(q.content or "", q.visibility, q.space, q.attachments, q.location)
     if not memo then return nil, err end
-    local ok, aerr, sent = self:uploadDrawings(q, memo.name, true)
+    local ok, aerr, sent = self:uploadDrawings(q, memo.name, true, uploaded)
     if not ok then return nil, aerr, memo.name, sent end
     return memo
+end
+
+-- Use the upload receipt even if the edit arrived while the worker was
+-- running. A partial retry can renumber pages, so match by filename.
+function Memos.resolveUpload(q, uploaded)
+    local parent = tostring(q.attachment):match("^attachments/local%-(q%d+)")
+    local file = q.original or (q.drawing and q.drawing.filename)
+    local receipt = parent and uploaded and uploaded[parent] and uploaded[parent][file]
+    if receipt and (not q.name or q.name == receipt.memo) then
+        q.name, q.attachment = receipt.memo, receipt.attachment
+    end
 end
 
 --- Run the queued changes (in the background process). Returns the queue
@@ -977,16 +994,17 @@ end
 --- couldn't be put in order yet (the queue then does only that: op "order").
 function Memos:flush(queue)
     local done, first_err, attached, sent_some, reorder = {}, nil, {}, {}, {}
+    local uploaded = {}
     for _i, q in ipairs(queue or {}) do
         local ok, err, made, sent
         if q.op == "create" and #Memos.queuedDrawings(q) > 0 then
-            ok, err, made, sent = self:createWithDrawing(q)
+            ok, err, made, sent = self:createWithDrawing(q, uploaded)
             if made then attached[q.id] = made end
             if sent and sent > 0 then sent_some[q.id] = sent end
             -- the pages in order (not worth failing the note for: done later)
             if ok and q.order and not self:orderDrawings(ok.name, q.order) then reorder[q.id] = ok.name end
         elseif q.op == "attach" then
-            ok, err, sent = self:uploadDrawings(q, q.name)
+            ok, err, sent = self:uploadDrawings(q, q.name, false, uploaded)
             if sent and sent > 0 then sent_some[q.id] = sent end
             if ok and q.order and not self:orderDrawings(q.name, q.order) then reorder[q.id] = q.name end
         elseif q.op == "order" then -- a note's drawings in the order of their pages
@@ -995,6 +1013,7 @@ function Memos:flush(queue)
             ok, err = self:placeWriting(q.name, q.pdf, q.files)
         elseif q.op == "redraw" or q.op == "undraw" then
             local remote
+            Memos.resolveUpload(q, uploaded)
             remote, err = self:remoteDrawing(q)
             if remote and q.op == "redraw" then
                 ok, err = self:replaceAttachment(remote, q.drawing and q.drawing.path, q.drawing and q.drawing.filename, q.name)
@@ -1021,7 +1040,7 @@ function Memos:flush(queue)
             if err and err:match("^http_4") then done[#done + 1] = q.id end -- refused for good: drop it
         end
     end
-    return { done = done, err = first_err, prefix = self.store.prefix, attached = attached, sent = sent_some, reorder = reorder }
+    return { done = done, uploaded = uploaded, err = first_err, prefix = self.store.prefix, attached = attached, sent = sent_some, reorder = reorder }
 end
 
 ---------------------------------------------------------------- the cache

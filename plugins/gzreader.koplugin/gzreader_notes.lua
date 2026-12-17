@@ -1022,6 +1022,7 @@ function Notes.refresh(plugin, on_done, opts)
                 local left = {}
                 for _i, q in ipairs(store.queue or {}) do
                     if not gone[q.id] then
+                        Memos.resolveUpload(q, res.uploaded)
                         -- a note made whose drawings didn't all go: send only those left next time
                         local made = type(res.attached) == "table" and res.attached[q.id]
                         if made then q.op, q.name = "attach", made end

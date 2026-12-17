@@ -228,12 +228,12 @@ function Net.run(fn, opts)
         Log.warn("wifi: couldn't connect for", opts.reason or "?")
     end
     -- The Kindle can join independently without calling KOReader back.
-    -- Recheck the radio and ask for a saved network once more halfway through.
+    -- Recheck the radio and ask for a saved network again before KOReader gives up at 45 s.
     if Net.onKindle() and Net.connecting == attempt then
         local function poll(elapsed)
             if Net.connecting ~= attempt or checking then return end
             if Net.connected() then return done() end
-            if elapsed == 45 and NetworkMgr:isWifiOn() then Net.joinSaved() end
+            if elapsed == 25 and NetworkMgr:isWifiOn() then Net.joinSaved() end
             if elapsed < 85 then UIManager:scheduleIn(5, function() poll(elapsed + 5) end) end
         end
         UIManager:scheduleIn(5, function() poll(5) end)
@@ -405,6 +405,7 @@ end
 --- gesture, the network list): On or Off. (Net.setMode's own switching goes
 --- through here too, with the mode already saved.)
 local function userSwitched(on)
+    if not on then Net.connecting = nil end
     Net.ours = false
     UIManager:unschedule(check)
     local m = on and "on" or "off"
@@ -463,6 +464,7 @@ end
 --- Choose On, Off or Auto (the quick panel's tile, Settings → Wi-Fi). Returns true when Wi-Fi itself is being switched (KOReader shows
 --- "Turning on Wi-Fi…" then).
 function Net.setMode(m)
+    if m == "off" then Net.connecting = nil end
     if not VALID[m] then return end
     pcall(wrapToggles)
     saveMode(m)
