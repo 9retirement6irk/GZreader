@@ -58,7 +58,7 @@ local DrawScreen = InputContainer:extend{
     -- a pen or finger stroke that starts near the top; gzreader_panelgate.lua's swipe would open it mid-stroke)
     gz_no_panel = true,
     ox = 0, oy = 0, -- (where its corner is on the screen: not 0, 0 in a pane beside a book)
-    name = "gz_drawscreen",
+    name = "gz_drawscreen", _gz_private_note = true,
     covers_fullscreen = true,
     -- the note's drawings: { att (in Memos), path (a copy here, edited or new), filename, changed }
     pages = nil,
@@ -2235,7 +2235,7 @@ function DrawScreen:hook()
     local orig = gd.feedEvent
     local screen = self
     rawset(gd, "feedEvent", function(det, tevs)
-        if screen._closed or UIManager:getTopmostVisibleWidget() ~= screen then return orig(det, tevs) end
+        if (UIManager._gz_lock and UIManager._gz_lock.prompt) or screen._closed or UIManager:getTopmostVisibleWidget() ~= screen then return orig(det, tevs) end
         -- (beside a book: touches that began on the book are the book's, as KOReader reads them)
         if screen.pane and not screen:paneFrame(det, tevs) then return orig(det, tevs) end
         -- (the pen moved, on the page or hovering: no copy kept for a moment, see keepWait)

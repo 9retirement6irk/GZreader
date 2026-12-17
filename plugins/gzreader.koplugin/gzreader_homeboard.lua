@@ -60,6 +60,11 @@ local function home_api()
     return ok and type(home) == "table" and home or nil
 end
 
+function HB.privacyChanged()
+    local home = home_api()
+    if home and home.rebuildActive then home.rebuildActive() end
+end
+
 --- A Kindle whose Home was a desk has the board; what was taken off the desk stays off the
 --- board (the parts with the same names). Once: the Desk view's settings are gone after it.
 function HB.migrate()
@@ -255,7 +260,8 @@ function HB.things(plugin, ctx)
 
     -- Memos: the latest notes, with Write, Draw and Journal
     local Notes = try(require, "gzreader_notes")
-    if Notes and try(function() return Notes.client(plugin):isConnected() end) then
+    local lock = package.loaded.gzreader_lock
+    if Notes and not (lock and lock.private()) and try(function() return Notes.client(plugin):isConnected() end) then
         -- (the Notes tab's own list when it's been opened: newer than the file)
         local list = type(Notes.notes) == "table" and #Notes.notes > 0 and Notes.notes or nil
         if not list then

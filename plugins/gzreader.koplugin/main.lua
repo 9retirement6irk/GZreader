@@ -89,6 +89,7 @@ function Grimmory.tuneGC(total_kb)
 end
 
 function Grimmory:init()
+    require("gzreader_lock").start()
     -- One settings object for the whole run, shared by every instance: KOReader
     -- creates a new plugin instance for each FileManager/ReaderUI, and a
     -- background download or queued sync data must not be written to a stale copy.
@@ -871,6 +872,7 @@ function Grimmory:sectionItems(section)
     if section == "general" then
         return {
             wifi = not Net.usb and icon("wifi_on", Net.menuItem()) or nil, -- (no Wi-Fi: nothing to turn on)
+            lock = require("gzreader_lock").item(),
             diagnostics = packed(5, {
                 icon("settings_bug", {
                     text = _("Diagnostic logging"),

@@ -882,6 +882,11 @@ which itself will take care of propagating an event to its members.
 @param event an @{ui.event.Event|Event} object
 ]]
 function UIManager:sendEvent(event)
+    -- GZreader: intercept input before gestures and active widgets.
+    if self._gz_lock and self._gz_lock.prompt and type(event) == "table" then
+        self._gz_lock.input(event, Screen)
+        return true
+    end
     local top_widget
     local checked_widgets = {}
     -- Toast widgets, which, by contract, must be at the top of the window stack, never stop event propagation.
@@ -962,6 +967,10 @@ Transmits an @{ui.event.Event|Event} to all registered widgets.
 @param event an @{ui.event.Event|Event} object
 ]]
 function UIManager:broadcastEvent(event)
+    -- GZreader: one lock per device, even with several readers open.
+    if self._gz_lock and (event.handler == "onSuspend" or event.handler == "onResume") then
+        self._gz_lock.sleep()
+    end
     -- Unlike sendEvent, we send the event to *all* (window-level) widgets (i.e., we don't stop, even if a handler returns true).
     -- NOTE: Same defensive approach to _window_stack changing from under our feet as above.
     local checked_widgets = {}
@@ -1291,6 +1300,15 @@ function UIManager:_repaint()
     if dirty and not self._refresh_stack[1] then
         logger.dbg("no refresh got enqueued. Will do a partial full screen refresh, which might be inefficient")
         self:_refresh("partial")
+    end
+
+    -- GZreader: the opaque keypad must cover even late popups and repaints.
+    local lock = self._gz_lock
+    if lock and lock.private() then lock.checkWindows() end
+    if lock and lock.prompt and (dirty or self._refresh_stack[1]) then
+        if not dirty then Screen:beforePaint() end
+        lock.paint(Screen)
+        dirty = true
     end
 
     -- execute refreshes:

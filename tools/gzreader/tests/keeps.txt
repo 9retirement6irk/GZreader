@@ -32,6 +32,7 @@
 5 frontend/ui/font.lua
 4 frontend/ui/rendertext.lua
 14 frontend/ui/screensaver.lua
+9 frontend/ui/uimanager.lua
 4 frontend/ui/widget/inputtext.lua
 6 frontend/ui/widget/textboxwidget.lua
 4 frontend/ui/widget/textwidget.lua
@@ -137,4 +138,4 @@
 28 plugins/zenos.koplugin/modules/settings/zen_settings.lua
 2 plugins/zenos.koplugin/modules/settings/zen_settings_page.lua
 12 plugins/zenos.koplugin/modules/settings/zen_updater.lua
-6 reader.lua
+20 reader.lua

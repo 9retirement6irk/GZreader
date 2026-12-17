@@ -269,7 +269,7 @@ NoteEditor.STICKY_TAPE = 0.22
 
 ---------------------------------------------------------------- the page
 
-local Editor = InputContainer:extend{ covers_fullscreen = true,
+local Editor = InputContainer:extend{ covers_fullscreen = true, _gz_private_note = true,
     gz_no_flash = true } -- (typing: no flash at every key on a Kindle 3, gzreader_eink)
 
 -- The text box: Alt shortcuts reach the editor before the box types them,
