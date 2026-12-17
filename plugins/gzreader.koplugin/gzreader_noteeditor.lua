@@ -2057,11 +2057,16 @@ function Editor:newDrawingDone(title, tags)
     local NewDrawing = require("gzreader_newdrawing")
     if not self:hasDrawing() and not self.drawing_note then return UIManager:close(self, "full") end
     if title and self.drawing_note then
-        -- a drawing note opened on its drawing: saved when something changed (a page, its name, its tags)
-        local text = NewDrawing.content(title, tags)
+        -- a drawing note opened on its drawing: saved when something changed (a page, its name, its tags).
+        -- What Memos read from the drawing (its "Text from …" section) stays under them; a note
+        -- whose name and tags are as they were keeps its text exactly.
+        local now = NewDrawing.content(title, tags)
+        local was_title, was_tags, read = NewDrawing.parse(self.memo and self.memo.content or "")
+        local same = was_title ~= nil and now == NewDrawing.content(was_title, was_tags)
+        local text = same and self.memo.content or NewDrawing.contentWith(title, tags, read or self.draw_read)
         local changes = self:drawingChanges()
         UIManager:setDirty("all", "full")
-        if text == (self.memo and self.memo.content or "") and #changes == 0 and not changes.order then
+        if same and #changes == 0 and not changes.order then
             return UIManager:close(self, "full")
         end
         Log.info("notes: a drawing note saved from the drawing screen")
@@ -2211,7 +2216,7 @@ function NoteEditor.show(opts)
     end
     if opts.drawing_note and opts.memo and e.drawing_first then
         e.popup_only, e.covers_fullscreen, e.drawing_note = true, false, true
-        e.draw_title, e.draw_tags = require("gzreader_newdrawing").parse(opts.memo.content)
+        e.draw_title, e.draw_tags, e.draw_read = require("gzreader_newdrawing").parse(opts.memo.content)
     end
     require("gzreader_notespane").show(e, "full")
     if e.drawing_first then e:openDrawing() end

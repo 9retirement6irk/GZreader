@@ -7,6 +7,14 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "Home's clock keeps time after you've opened a book", text = "On Kindles that keep Home ready while a book is open, Home with its own status bar (the widget board, or a Home with no current book) lost its minute tick when the first book was opened, and the clock stood still from then on. It ticks each minute again, and shows the right time as soon as you come back from a book." },
+            { short = "Voice notes: the recording's time steps every second, in the bubble and in the recording window", text = "The time on a recording now steps on the second by the recording's own clock, so a moment when the Kindle is busy no longer pushes the following seconds back. The window you get by tapping the bubble (Stop and keep, Cancel) shows the time going on too; it stood at the time you opened it." },
+            { short = "Notes: a drawing with only Memos' text of it underneath opens straight on the drawing", text = "A note that is a drawing and its tags opens on the drawing. One where Memos had added what it read in the drawing (the folded \"Text from …\" section) opened as a text note instead. It opens on the drawing now, and that section is kept when you save." },
+        },
+    },
+    {
         version = "2026.12.16",
         changes = {
             { short = "View: Widget board now brings the Library with it; Bookshelf, the lists and Tiles keep Downloads and the Catalog", text = "The quick panel's View offers Bookshelf, Widget board, List with details, Simple list and Tiles on every tab. Widget board is Home as cards with Downloads and the Catalog together as the Library; there is no separate Unified view. The board has covers on Continue reading and Also reading, and Discover's title opens a Discover page." },

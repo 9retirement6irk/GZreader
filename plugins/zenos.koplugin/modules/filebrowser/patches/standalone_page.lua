@@ -386,6 +386,8 @@ function M.apply_status_row(menu, params)
     end
 
     menu._zen_status_clock_bound = true
+    -- GZreader: kept, so Home can bind it again after a book (home_page.lua, showHomeView)
+    menu._gz_status_clock_tick = refresh_bound_status_row
     ClockTimer.bind(menu, refresh_bound_status_row)
     if not menu._zen_status_unbind_on_close then
         menu._zen_status_unbind_on_close = true
