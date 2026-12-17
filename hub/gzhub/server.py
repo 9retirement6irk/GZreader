@@ -32,7 +32,7 @@ from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
-from . import auth, backups, dbbackup, dictionary, games, packfile, pages, paper, pictures, stickers
+from . import auth, backups, daily, dbbackup, dictionary, games, packfile, pages, paper, pictures, stickers
 from .config import Config
 from .db import Database
 
@@ -156,6 +156,7 @@ class Hub:
         self.logins = auth.Attempts(limit=5, wait=60)
         self.codes = auth.Attempts(limit=10, wait=60)
         self.games = games.Games(self.db)
+        self.daily = daily.Daily(self.db)
         self.stickers = stickers.Library(self.db)
         self.papers = pictures.Library(self.db, "papers")
         self.wallpapers = pictures.Library(self.db, "wallpapers")
@@ -667,7 +668,12 @@ class RequestHandler(BaseHTTPRequestHandler):
                    for p in g.people() if p["id"] == user["id"] or manager or not g.hides(p["id"])]
         return self.reply(status, pages.games_page(self.hub.config, user, session["csrf"], g.people(), games, players=players,
                                                    recent=g.recent(None if manager else user["id"]), household=g.household() if manager else None,
-                                                   notice=notice, error=error, boards=boards))
+                                                   notice=notice, error=error, boards=boards, daily=self.daily_for_page()))
+
+    def daily_for_page(self):
+        """Today's word for the Games page: who has played and how (never the word itself)."""
+        today = self.hub.daily.today()
+        return {"day": today["day"], "tries": today["tries"], "results": today["results"]}
 
     def player_page(self, user, session, person_id):
         """One person's games and totals. Someone who's off the leaderboard is shown only to themselves and managers."""
@@ -1507,6 +1513,15 @@ class RequestHandler(BaseHTTPRequestHandler):
             return self.json(200, {"me": me, "people": g.people(me)})
         if path == "/api/v1/leaderboard" and get:
             return self.json(200, dict(g.leaderboard(self.query.get("period") or "week"), me=me))
+        # today's word (gzhub/daily.py): the same Five Letters word for everyone, and how each did
+        if path == "/api/v1/daily/wordguess":
+            daily = self.hub.daily
+            if get:
+                return self.json(200, dict(daily.today(), me=me))
+            results, why = daily.put(me, data.get("day"), data.get("tries"), data.get("won"))
+            if results is None:
+                return self.json(409 if why == "wrong_day" else 400, {"error": why})
+            return self.json(200, {"day": data.get("day"), "results": results, "me": me})
         if path == "/api/v1/messages":
             if get:
                 return self.json(200, {"messages": g.messages(me, number(self.query.get("after")))})

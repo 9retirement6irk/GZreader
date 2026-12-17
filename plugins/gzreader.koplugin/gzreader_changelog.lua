@@ -7,6 +7,13 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "Five Letters: Today's word, one word a day from your hub, the same for everyone on it", text = "Five Letters on a hub: Today's word. In Five Letters' menu on the game board, Today's word plays the word your hub sets for the day: the same word for everyone on the hub, six guesses, a new one at the hub's midnight. When you finish, you see who else has played and in how many guesses (never anyone's guesses). Your own game of Five Letters stays where you left it. Needs the hub updated." },
+            { short = "Challenges for Five Letters, Groups of Four, Spelling Hive, Letter Square, Pattern Tiles and Triangles", text = "Challenge friends… is now in the menus of Five Letters, Groups of Four, Spelling Hive, Letter Square, Pattern Tiles and Triangles: you and the friends you tick get exactly the same game, and the fastest wins. Running out of guesses or mistakes, or giving up a Letter Square, counts as not finished; a Spelling Hive is finished at Brilliant. Your own game of that kind stays where you left it." },
+        },
+    },
+    {
         version = "2026.12.16",
         changes = {
             { short = "View: Widget board now brings the Library with it; Bookshelf, the lists and Tiles keep Downloads and the Catalog", text = "The quick panel's View offers Bookshelf, Widget board, List with details, Simple list and Tiles on every tab. Widget board is Home as cards with Downloads and the Catalog together as the Library; there is no separate Unified view. The board has covers on Continue reading and Also reading, and Discover's title opens a Discover page." },
