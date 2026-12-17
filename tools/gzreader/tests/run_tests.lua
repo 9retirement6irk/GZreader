@@ -31558,7 +31558,7 @@ print("Stickers in drawings (gzreader_stickers.lua): the Memos fork's Kid Pix st
     local again = Stickers.probe(plugin)
     check(off == false and on == true and told == false and again == false and asked == 1 and Stickers.kidpix(plugin) == false,
         "stickers: whether Memos has Kid Pix is asked in the background, with Wi-Fi up, and a no isn't asked again the same day")
-    G_reader_settings:saveSetting("gzreader_kidpix", { server = server, has = false, at = os.time() - Stickers.KIDPIX_ASK_AGAIN - 5 })
+    G_reader_settings:saveSetting("gzreader_kidpix", { server = server, has = false, at = os.time() - Stickers.KIDPIX_ASK_AGAIN - 5, via = Stickers.EXTENSIONS })
     answer = { true }
     local later = Stickers.probe(plugin, function(has) told = has end)
     check(later == true and told == true and Stickers.kidpix(plugin) == true and hasTab() and Stickers.probe(plugin) == false,
@@ -31568,8 +31568,10 @@ print("Stickers in drawings (gzreader_stickers.lua): the Memos fork's Kid Pix st
     Stickers.probe(plugin)
     check(Stickers.kidpix(plugin) == nil, "…no answer (unreachable): nothing remembered, asked again next time")
     plugin.store.memos.server = "http://memos.example.com"
-    G_reader_settings:saveSetting("gzreader_kidpix", { server = server, has = true, at = os.time() })
+    G_reader_settings:saveSetting("gzreader_kidpix", { server = server, has = true, at = os.time(), via = Stickers.EXTENSIONS })
     check(Stickers.kidpix(plugin) == nil and not hasTab(), "…signed in to another Memos: what the old one had doesn't count")
+    G_reader_settings:saveSetting("gzreader_kidpix", { server = "http://memos.example.com", has = false, at = os.time() })
+    check(Stickers.kidpix(plugin) == nil, "…an answer from before the fork's plugins (about an address that's gone) doesn't count either: asked again")
     plugin.store.memos.server = "http://127.0.0.1:" .. SP .. "/"
     G_reader_settings:saveSetting("gzreader_kidpix", nil)
     NetK.connected, AsyncK.run = net_was, run_was

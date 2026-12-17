@@ -114,13 +114,15 @@ function Stickers.kidpix(plugin)
     local server = Stickers.server(plugin)
     local k = G_reader_settings and G_reader_settings:readSetting("gzreader_kidpix")
     if not server or type(k) ~= "table" or k.server ~= server then return nil end
+    -- (an answer about where the fork kept them before its plugins: not an answer about now)
+    if k.via ~= Stickers.EXTENSIONS then return nil end
     return k.has == true, tonumber(k.at) or 0
 end
 
 --- `server` answered: it has the stickers, or not.
 function Stickers.setKidpix(server, has)
     if G_reader_settings and type(server) == "string" then
-        G_reader_settings:saveSetting("gzreader_kidpix", { server = server, has = has and true or false, at = os.time() })
+        G_reader_settings:saveSetting("gzreader_kidpix", { server = server, has = has and true or false, at = os.time(), via = Stickers.EXTENSIONS })
     end
 end
 
