@@ -697,7 +697,9 @@ function Sketch.fromScene(scene, opts)
             end
             -- (Memos is given the tool's own width: the thickness chosen is that over its scale)
             local width = snapWidth((tonumber(el.strokeWidth) or 2) / Sketch.toolStyle(kind).scale)
-            self.strokes[#self.strokes + 1] = { points = pts, width = width, color = Sketch.inkColor(el.strokeColor), el = el, kind = kind }
+            -- (asked about by the pen pal: the id of its answer, gzreader_drawask.lua)
+            local ask = type(el.customData) == "table" and el.customData.gzAsked or nil
+            self.strokes[#self.strokes + 1] = { points = pts, width = width, color = Sketch.inkColor(el.strokeColor), el = el, kind = kind, ask = ask }
         elseif el.type == "image" and type(el.customData) == "table" and el.customData.gzLayer then
             -- (the picture of the pencil's ink made for Memos at the last save: made again
             -- from the strokes at the next, so neither shown nor kept; no longer made, see above)
@@ -1924,6 +1926,11 @@ function Sketch:scene(paper)
             if el and st.kind then
                 el.customData = el.customData or {}
                 el.customData.gzTool = st.kind
+            end
+            -- (asked about by the pen pal: kept with the stroke, so it isn't asked again when the drawing is opened)
+            if el and st.ask then
+                el.customData = el.customData or {}
+                el.customData.gzAsked = st.ask
             end
         end
     end
