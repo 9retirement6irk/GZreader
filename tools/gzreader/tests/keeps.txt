@@ -3,6 +3,7 @@
 3 frontend/apps/filemanager/filemanagermenu.lua
 1 frontend/apps/reader/modules/readerback.lua
 3 frontend/device.lua
+2 frontend/device/gesturedetector.lua
 2 frontend/device/input.lua
 19 frontend/device/kindle/device.lua
 1 frontend/device/kindle/gzbluetooth.lua
