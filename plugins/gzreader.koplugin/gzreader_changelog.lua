@@ -10,6 +10,7 @@ return {
         version = "next",
         changes = {
             { short = "More privacy for diagnostic reports and the device hub database", text = "Diagnostic reports filter additional sign-in headers, cookies and API keys, including in older logs. The hub limits access to its database and working files to the hub account from the first write." },
+            { short = "Debug reports: a restart to install an update is no longer reported as a crash", text = "Debug reports: when GZreader restarts by itself to install an update, it's no longer reported as \"GZreader crashed\" (two in three crash reports were these). A real crash's report now ends where GZreader stopped, not with the next start's lines, and after a restart GZreader is watched again within a minute or two instead of from its next start." },
         },
     },
     {

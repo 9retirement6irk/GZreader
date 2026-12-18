@@ -13320,6 +13320,52 @@ print("Remote debugging (debug reports on)")
     check(prevb and prevb:match("late%.epub p%.9") and not io.open(prev_live, "rb"), "the previous run's live beat is used and removed")
     kept = io.open(prev_live, "wb"); kept:write("50 run older"); kept:close()
     check(not R.previousBeat(dir):match("older"), "…unless the kept one is newer")
+    -- closing normally leaves a mark for this process's watchdog alone (an update's restart isn't a crash)
+    ;(function()
+        local me = io.open("/proc/self/stat"):read("*l"):match("^(%d+)")
+        local mark = R.exitPath(me)
+        os.remove(mark)
+        R.beat("run")
+        check(not io.open(mark, "rb"), "running: no \"closed normally\" mark")
+        R.beat("exit")
+        local m = rd(mark) or ""
+        check(m:match("^%d+ exit"), "closed: the mark, exit.<pid>, for this process (" .. m:sub(1, 20) .. ")")
+        R.beat("run") -- (the next run's beat doesn't touch it)
+        check(rd(mark) == m and R.exitPath(12) == R.dir() .. "/exit.12", "…and the next run's beat leaves it")
+        local old = R.dir() .. "/exit.77"
+        local w = io.open(old, "wb"); w:write((os.time() - 7200) .. " exit long ago"); w:close()
+        R.forgetExits(R.dir())
+        check(not io.open(old, "rb") and rd(mark) == m, "marks older than an hour are tidied at the next start; a recent one stays")
+        os.remove(mark)
+        -- the previous run's watchdog still running at start: this run's starts when it has gone
+        -- (a fresh copy of the module: this block put a stand-in in R.startWatchdog)
+        local F = dofile(PLUGIN .. "/gzreader_remote.lua")
+        check(F.watches("./luajit\0plugins/gzreader.koplugin/gzreader_watchdog.lua\0/x\0" .. me .. "\0/tmp\0", me)
+            and not F.watches("./luajit\0w.lua\0/x\0" .. me .. "1\0", me) and not F.watches(nil, me), "which process a watchdog watches")
+        local UIManager = require("ui/uimanager")
+        local was_sched, started_cmd = UIManager.scheduleIn, nil
+        local queued = {}
+        F.watchdogRunning = function() return "./luajit\0w\0/x\0" .. "4242\0" end
+        UIManager.scheduleIn = function(_s, secs, fn) queued[#queued + 1] = { secs, fn } end
+        local was_exec = os.execute
+        os.execute = function(cmd) started_cmd = cmd return 0 end
+        F.startWatchdog("plugins/gzreader.koplugin")
+        check(#queued == 1 and queued[1][1] == R.WATCHDOG_RETRY and started_cmd == nil, "the previous run's watchdog still there: tried again in " .. R.WATCHDOG_RETRY .. " s")
+        F.watchdogRunning = function() return nil end
+        queued[1][2]()
+        check(started_cmd and started_cmd:find("gzreader_watchdog.lua", 1, true) ~= nil, "…and started once it has gone")
+        F.watchdogRunning = function() return "x\0" .. me .. "\0" end
+        queued, started_cmd = {}, nil
+        F.startWatchdog("plugins/gzreader.koplugin")
+        check(#queued == 0 and started_cmd == nil, "this run's own watchdog running: nothing to do")
+        F.watchdogRunning = function() return "x\0" .. "4242\0" end
+        F.startWatchdog("plugins/gzreader.koplugin", R.WATCHDOG_TRIES)
+        check(#queued == 0, "…and it gives up after " .. R.WATCHDOG_TRIES .. " tries")
+        UIManager.scheduleIn, os.execute = was_sched, was_exec
+        local wsrc0 = rd(PLUGIN .. "/gzreader_watchdog.lua") or ""
+        check(wsrc0:find("not exitedCleanly() and status ~= \"exit\"", 1, true) and wsrc0:find('~= "Z"', 1, true)
+            and wsrc0:find("W.crashText(readFile(W.CRASH), crash_seen)", 1, true), "the watchdog reads the mark, counts a zombie as gone, cuts crash.log at the next start")
+    end)()
     -- the watchdog reads the newer of the two
     local wsrc = rd(PLUGIN .. "/gzreader_watchdog.lua") or ""
     check(wsrc:find('live_dir .. "/gzreader-heartbeat." .. ppid', 1, true) and (rd(PLUGIN .. "/gzreader_remote.lua") or ""):find("q(R.LIVE_DIR)", 1, true),
