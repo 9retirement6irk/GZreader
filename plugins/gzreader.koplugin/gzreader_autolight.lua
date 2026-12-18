@@ -108,12 +108,19 @@ end
 --- The room's light in lux (powerd's alsLux), or nil when it can't be read.
 function AutoLight.lux()
     if AutoLight.read then return AutoLight.read() end -- (tests, the emulator)
-    local ok, lipc = pcall(require, "liblipclua")
-    if not ok or not lipc then return nil end
-    local h = lipc.init("com.github.gzreader.autolight")
-    if not h then return nil end
+    -- alsLux and flIntensity are integer properties on the same service.
+    -- Borrow KOReader's connection for each poll, without taking ownership.
+    local h = Device():getPowerDevice().lipc_handle
+    local borrowed = h ~= nil
+    if not borrowed then
+        local ok, lipc = pcall(require, "liblipclua")
+        if not ok or not lipc then return nil end
+        local opened, handle = pcall(lipc.init, "com.github.gzreader.autolight")
+        if not opened or not handle then return nil end
+        h = handle
+    end
     local okv, v = pcall(h.get_int_property, h, "com.lab126.powerd", "alsLux")
-    h:close()
+    if not borrowed then pcall(h.close, h) end
     return okv and type(v) == "number" and v >= 0 and v or nil
 end
 
@@ -130,42 +137,42 @@ function AutoLight.realLevel(powerd, min, max)
     local kept = powerd:frontlightIntensity() or min
     -- (through powerd's lipc, as the Kindle's own software has it: in the same steps;
     -- the kernel's file uses other numbers, so without lipc there's nothing better)
-    if powerd.lipc_handle == nil and not AutoLight.read_level then return kept end
+    if powerd.lipc_handle == nil and not AutoLight.read_level then return kept, true end
     local ok, hw = pcall(function()
         if AutoLight.read_level then return AutoLight.read_level() end -- (tests, the emulator)
         return powerd:frontlightIntensityHW()
     end)
     hw = ok and tonumber(hw) or nil
-    if not hw or hw < min or hw > max then return kept end
+    if not hw or not (hw >= min and hw <= max) then return kept, false end
     hw = math.floor(hw + 0.5)
-    if hw ~= kept then
+    -- A zero during wake can be temporary. Keep the previous toggle level
+    -- and check again on the next poll without switching the light on.
+    if hw ~= min and hw ~= kept then
         AutoLight.drift = (AutoLight.drift or 0) + 1
         log("auto brightness: the light was at", hw, "not", kept, "(moved by something else)")
         pcall(function() powerd.fl_intensity = hw end)
     end
-    return hw
+    return hw, true
 end
 
 --- One look: the light moved towards what the room wants. Returns the level set, or nil.
 function AutoLight.look()
-    if not AutoLight.isOn() then return nil end
+    if AutoLight.asleep or not AutoLight.isOn() then return nil end
     local powerd, min, max = range()
-    -- Avoid opening a sensor connection while unlit. The next manual slider
-    -- adjustment must learn from the current room, not the last lit reading.
-    if powerd:isFrontlightOff() then
-        AutoLight.last_lux = nil
-        return nil
-    end
+    AutoLight.last_lux = nil
+    if powerd:isFrontlightOff() then return nil end
+    local cur, valid = AutoLight.realLevel(powerd, min, max)
+    if not valid or cur == min then return nil end
     local lux = AutoLight.lux()
     if not lux then return nil end
     AutoLight.last_lux = lux
-    local cur = AutoLight.realLevel(powerd, min, max)
     local want = AutoLight.target(lux, min, max, setting(AutoLight.OFFSET) or 0, setting(AutoLight.LOWEST), setting(AutoLight.HIGHEST))
     local v = AutoLight.next(cur, want, min, max, AutoLight.SPEEDS[AutoLight.speed()].step)
     if v then
         AutoLight.setting = true -- (our own change: not your taste)
-        powerd:setIntensity(v)
+        local ok, changed = pcall(powerd.setIntensity, powerd, v)
         AutoLight.setting = nil
+        if not ok or changed == false then return nil end
         AutoLight.changes = (AutoLight.changes or 0) + 1
     end
     return v
@@ -173,10 +180,14 @@ end
 
 --- The light set by you (the quick panel) while auto brightness is on: remembered as your taste.
 function AutoLight.userSet(level)
-    if AutoLight.setting or not AutoLight.isOn() then return end
+    if AutoLight.setting or AutoLight.asleep or not AutoLight.isOn() then return end
+    local min, max = select(2, range())
+    if level == min then
+        AutoLight.last_lux = nil
+        return
+    end
     local lux = AutoLight.last_lux or AutoLight.lux()
     if not lux then return end
-    local min, max = select(2, range())
     local o = AutoLight.offsetFor(level, lux, min, max)
     G_reader_settings:saveSetting(AutoLight.OFFSET, o)
     log("auto brightness: your taste now", string.format("%+.2f", o), "at", lux, "lux")
@@ -202,6 +213,7 @@ end
 
 function AutoLight.onSuspend()
     AutoLight.asleep = true
+    AutoLight.last_lux = nil
     if AutoLight.loop then require("ui/uimanager"):unschedule(AutoLight.loop) end
 end
 
