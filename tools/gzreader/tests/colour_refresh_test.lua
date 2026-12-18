@@ -89,10 +89,49 @@ check(calls[#calls][2] == 4 and calls[#calls][7] == nil, "Usual refreshes, colou
 kept[R.SETTING] = "off"
 screen:mech_refresh(false, C.MTK_WAVEFORM_MODE_GLR16, 0, 0, 10, 10, true)
 check(calls[#calls][2] == 4 and calls[#calls][7] == true, "Off: as KOReader asked")
+-- Reading the page is opt-in. Fake a rotated or padded buffer via logical coordinates.
+local reads, count, delta = 0, 4, 8
+local bb = {
+    getBoundedRect = function(_, x, y, w, h) return x, y, math.min(100, w), math.min(100, h) end,
+    getPixel = function(_, x, y)
+        assert(x >= 2 and x < 102 and y >= 3 and y < 103)
+        reads = reads + 1
+        local blue = y == 3 and x < 2 + count and delta or 0
+        return { getColorRGB32 = function() return { r = 100, g = 100, b = 100 + blue } end }
+    end,
+}
+screen.bb = bb
+local function page(wf)
+    reads = 0
+    screen:mech_refresh(false, wf, 2, 3, 120, 105, false)
+    return calls[#calls][2]
+end
+kept[R.SETTING] = "colour"
+check(page(4) == 4 and reads == 0, "default skips pixel checks")
+kept[R.SETTING] = "detect"
+check(page(4) == 4 and reads == 10000, "four coloured pixels in 100 by 100 stay below the threshold")
+count = 5
+check(page(4) == 15 and reads == 5 and calls[#calls][7] == nil and screen.waveform_reagl == 4,
+    "five qualifying pixels select colour REAGL early without asking for dithering")
+check(page(2) == 14, "colour in a full update uses GCC16")
+delta = 7
+check(page(4) == 4, "channel differences below eight count as grey")
+for _, wf in ipairs({ 1, 6, 257, 9 }) do
+    check(page(wf) == wf and reads == 0, "skip non-page waveform " .. wf)
+end
+screen.night_mode = true
+check(page(4) == 4 and reads == 0, "night mode keeps its own waveform")
+screen.night_mode = false
+colour_on = false
+check(page(4) == 4 and reads == 0, "colour rendering off skips detection")
+colour_on = true
+screen.bb = {}
+check(page(4) == 4, "unavailable pixels leave the original waveform alone")
+kept[R.SETTING] = nil
 local sec = assert(io.open(REPO .. "/plugins/zenos.koplugin/modules/settings/sections/gz_screen_refresh.lua")):read("*a")
-check(sec:find('text = _("Colour refresh")', 1, true) and sec:find('choice("colour", _("Pictures and highlights")', 1, true) and sec:find('choice("every", _("Every page")', 1, true)
+check(sec:find('text = _("Colour refresh")', 1, true) and sec:find('choice("colour", _("Pictures and highlights")', 1, true) and sec:find('choice("detect", _("Detect colour on pages")', 1, true) and sec:find('choice("every", _("Every page")', 1, true)
     and sec:find('choice("nodither", _("Usual refreshes, colour kept")', 1, true) and sec:find('choice("off", _("Off")', 1, true)
-    and sec:find("Device.screen._gz_colour_refresh == true", 1, true), "Settings offers the four, on colour Kindles only")
+    and sec:find("Device.screen._gz_colour_refresh == true", 1, true), "Settings offers the five, on colour Kindles only")
 check(R.install(nil, C) == false and R.install({}, C) == false, "no screen, or one without this kind of refresh: nothing done")
 
 local dev = assert(io.open(REPO .. "/frontend/device/kindle/device.lua")):read("*a")

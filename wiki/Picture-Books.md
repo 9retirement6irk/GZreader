@@ -38,6 +38,7 @@ Books brought by the [sync page](Sync-with-a-Computer) have their big pictures m
 On a Colorsoft or Scribe Colorsoft GZreader refreshes pictures the way the screen needs for colour (KOReader's usual way asks the screen to dither pictures to greys, which on these Kindles takes the colour away). **Settings → Display and light → Screen → E-ink settings → Colour refresh** chooses how widely:
 
 - **Pictures and highlights** (to begin with): pages with pictures, colour highlights, covers, wallpapers and the sleep screen are refreshed for colour; pages of text keep the usual page turn.
+- **Detect colour on pages** also checks the pixels when a page has no picture flag. Try this for small illustrations or coloured text that stays grey. Checking a whole page can slow down page turns.
 - **Every page**: every page is refreshed for colour, pages of text too. Try it if something that should be in colour stays grey.
 - **Usual refreshes, colour kept**: the usual refreshes, only without the grey dithering. Colours can look paler.
 - **Off**: the usual refreshes; pictures show in greys except under a menu.
