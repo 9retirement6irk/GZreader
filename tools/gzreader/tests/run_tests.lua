@@ -17751,6 +17751,22 @@ print("Notes (Memos v0.31)")
             asked = {}
             ds:cleanStroke(in_box, false, true)
             check(#asked == 1 and asked[1].mode == "ui", "…a page whose pixels can't be read: the ordinary update, no fault")
+            ds.canvas_bb = bbOf(paperPx)
+            ds.colourCleanup = function() return true end
+            local mode, area, hint
+            UIMt.setDirty = function(_u, widget, how)
+                if type(how) == "function" then mode, area, hint = how() else mode, area, hint = how, nil, nil end
+            end
+            on_white.colour = true
+            ds:cleanStroke(on_white, false, true)
+            check(mode == "[partial]" and hint == true and area.x == 20 and area.y == 30 and area.w == 80 and area.h == 670,
+                "colour pen on white paper asks for a bounded colour update at the pause")
+            in_box.erased = true
+            ds:cleanStroke(in_box, false, true)
+            check(mode == "[partial]" and hint == true, "erasing over a tint restores its colour")
+            ds.colourCleanup = function() return false end
+            ds:cleanStroke(in_box, false, true)
+            check(mode == "flashpartial" and not hint, "ordinary tint cleanup when colour refresh is off")
             UIMt.setDirty = dirty_was
             check(dsrc:find('if w.x0 then self:cleanStroke(w, w.grey, true) end', 1, true) ~= nil and dsrc:find('if clean then self:cleanStroke(d, self._stroke_grey) end', 1, true) ~= nil
                 and dsrc:find('Log.info("drawing: pauses where a tint under the ink was shown again in full:", self._tint_redrawn)', 1, true) ~= nil,
