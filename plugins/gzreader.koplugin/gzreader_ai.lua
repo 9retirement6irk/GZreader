@@ -213,7 +213,10 @@ function AI.answerText(provider, code, body)
         if code == 200 then return AI.tidyText(data and data.text) end
         local e = data and data.error
         if code == 409 or e == "no_gateway" then return nil, "your hub's AI is off" end
-        if code == 402 or e == "limit" then return nil, "this month's AI limit on your hub is reached" end
+        if code == 402 or e == "limit" then
+            if data and data.whose == "household" then return nil, "the household's AI limit for this month is reached" end
+            return nil, "your AI limit for this month is reached"
+        end
         if code == 401 then return nil, "the hub doesn't know this device any more" end
         if data and type(data.why) == "string" then return nil, data.why:sub(1, 160) end
         return nil, "the hub answered " .. tostring(code)

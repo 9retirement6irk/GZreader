@@ -191,13 +191,18 @@ The key stays on the hub (in a file of its own in the data folder, not in the da
 
 The **AI** tab shows what was used this month, in the last 30 days, or for everything kept:
 
-- what was spent, how many requests, the tokens in and out, and how many didn't work;
-- the same by person, by Kindle and by what it was for;
-- the latest requests: when, who, which Kindle, what for, the model, tokens and cost.
+- what was spent against the household's limit, and about where the month will end at this pace;
+- how many requests and tokens, how many were answered, why the others weren't (busy, refused key, took too long), and how long an answer usually takes;
+- spending by day (by month for everything kept), a colour for each person;
+- each person with their Kindles: what they spent, and this month against their own limit;
+- what it was for (handwriting, Explain and Translate, the dictionary, flashcards, pen pals, the daily paper…);
+- the latest requests: when, who, which Kindle, what for, tokens and cost. **Only those that didn't work** narrows the list to failures.
+
+**Settings** (the button at the top, managers only) turns it on or off and sets the service, the model, the key (who set it and when shows; never the key), the limits and the prices. **Try it** asks the service for one word with what's saved and says whether it worked.
 
 What was asked and answered is never kept. The cost comes from the prices on the page: Claude's are Anthropic's list prices from December 2026, and you can change them or add another model's. Check them against your bill.
 
-A **month's limit** (in dollars) can be set for everyone, and a different one for each person. Past it, that person's Kindles say the month's limit is reached until the month changes (UTC). Members see their own use on the AI tab, but not the settings.
+**Monthly limits** (in dollars): one for the household (everyone together) and one for each person. Past the household's, every Kindle says so; past a person's, their Kindles do, until the month changes (UTC). With the box ticked, the Activity tab notes it once a month when someone, or the household, reaches 80% of their limit (the hub doesn't send email). Members see their own use on the AI tab, but not the settings.
 
 ## The daily paper and the game board, the same everywhere
 

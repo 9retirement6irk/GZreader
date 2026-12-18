@@ -2855,9 +2855,12 @@ print("The AI connection (gzreader_ai.lua): one key, asked the same way by every
         check(text == "A poem of fourteen lines." and asked.method == "POST" and asked.path == "/api/v1/ai/ask" and asked.who.token == "device-token"
             and asked.who.id == 7 and asked.body.text == "What is a sonnet?" and asked.body._hub == nil and asked.timeout >= AI.TIMEOUT,
             "asked through the hub (signed: the sign-in isn't in what's sent); the answer's text")
-        Hub.request = function() return 402, { error = "limit" }, '{"error":"limit","limit":5}' end
+        Hub.request = function() return 402, { error = "limit" }, '{"error":"limit","whose":"person","limit":5}' end
         local none, why = AI.complete(snap, { text = "More" })
-        check(none == nil and why == "this month's AI limit on your hub is reached", "over the person's limit at the hub: said so (" .. tostring(why) .. ")")
+        check(none == nil and why == "your AI limit for this month is reached", "over the person's limit at the hub: said so (" .. tostring(why) .. ")")
+        Hub.request = function() return 402, { error = "limit" }, '{"error":"limit","whose":"household","limit":20}' end
+        none, why = AI.complete(snap, { text = "More" })
+        check(none == nil and why == "the household's AI limit for this month is reached", "over the household's limit: said so (" .. tostring(why) .. ")")
         Hub.request = function() return nil, "unreachable" end
         none, why = AI.complete(snap, { text = "More" })
         check(none == nil and why == "no answer (the hub couldn't be reached)", "the hub out of reach: said so (" .. tostring(why) .. ")")

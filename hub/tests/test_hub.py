@@ -2578,9 +2578,10 @@ class AiGateway(HubCase):
             self.assertEqual(kept.read(), "sk-secret-for-tests")
         self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
         self.assertFalse([r for r in self.hub.db.all("SELECT value FROM hub_settings") if "sk-secret" in r["value"]])
-        page = self.web.get("/ai")[1]
+        page = self.web.get("/ai/settings")[1]
         self.assertNotIn("sk-secret", page)
-        self.assertIn("A key is set.", page)
+        self.assertIn("Kept on the hub", page)
+        self.assertIn("On · Claude Haiku 5.5 through the hub", html.unescape(self.web.get("/ai")[1]))
         self.assertEqual(self.call("maya", "/api/v1/checkin", {})[1]["ai"], {"on": True, "name": "Claude", "model": "claude-haiku-5-5"})
         # Maya's Kindle asks: the hub asks Claude with the key, in Claude's shape, and answers with the text alone
         status, got = self.call("maya", "/api/v1/ai/ask", {"text": "What is a sonnet?", "system": "Be brief.", "what": "explain",
@@ -2628,25 +2629,60 @@ class AiGateway(HubCase):
         self.assertEqual(self.call("will", "/api/v1/ai/ask", {"text": ""}), (400, {"error": "bad_request"}))
         # the AI tab: what each person and Kindle used, and the latest requests, never a question
         text = html.unescape(self.web.get("/ai")[1])
-        for part in ('id="ai-usage"', "By person", "By Kindle", "By what it was for", "Explain and Translate", "Handwriting", "Maya", 'id="ai-latest"', "didn't: 401"):
+        for part in ("Spent in", "Requests", "How it went", "the key was refused", "Spending by day", "People and their Kindles", "What it was for",
+                     "Explain and Translate", "Handwriting", "Maya", 'id="ai-latest"', "Usually answers in"):
             self.assertIn(part, text)
         self.assertNotIn("What is a sonnet", text)
+        for period in ("30", "all"):
+            self.assertIn("Explain and Translate", html.unescape(self.web.get("/ai?period=" + period)[1]))
+        # only those that didn't work
+        failed = html.unescape(self.web.get("/ai?failed=1")[1])
+        latest = failed[failed.index('id="ai-latest"'):]
+        self.assertIn("the key was refused", latest)
+        self.assertNotIn('class="st ok"', latest)
+        # Settings: the key is kept (who set it shows, never the key), the models with their prices
+        sett = html.unescape(self.web.get("/ai/settings")[1])
+        for part in ('id="ai-settings"', "Kept on the hub", "set by", "claude-haiku-5-5", "Monthly limits", "Household", "Try it"):
+            self.assertIn(part, sett)
+        self.assertNotIn("sk-secret", sett)
+        # Try it: one word with the saved key and model
+        self.hub.ai.claude_url = "http://127.0.0.1:%d/v1/messages" % self.service.port
+        self.service.next = [(200, {"content": [{"type": "text", "text": "ready"}], "model": "claude-haiku-5-5", "stop_reason": "end_turn",
+                                    "usage": {"input_tokens": 12, "output_tokens": 2}})]
+        tried = html.unescape(self.web.post("/ai/test", {"csrf": self.web.csrf()})[1])
+        self.assertIn("It works", tried)
+        self.assertIn("Last tried", tried)
+        self.assertEqual(self.hub.db.one("SELECT what, device_id FROM ai_usage ORDER BY id DESC LIMIT 1")["what"], "test")
         # Maya sees her own use only, and no settings
         member = Client(self.port)
         member.post("/login", {"username": "maya", "password": "another long password"})
         mine = html.unescape(member.get("/ai")[1])
+        self.assertIn("Your AI use", mine)
         self.assertIn("Explain and Translate", mine)
         self.assertNotIn("Handwriting", mine)
         self.assertNotIn('id="ai-settings"', mine)
+        self.assertNotEqual(member.get("/ai/settings")[0], 200)
         self.assertNotEqual(member.post("/ai/settings", {"csrf": member.csrf(), "on": "1"})[0], 200)
-        # a month's limit: past it, that person's Kindles are told so; someone else's own limit is theirs
+        self.assertNotEqual(member.post("/ai/test", {"csrf": member.csrf()})[0], 200)
+        # limits: each person's own, and the household's (everyone together)
         self.settings(on="1", service="openai", url="http://127.0.0.1:%d/v1" % self.service.port, model="gpt-test",
-                      limit="0.01", **{"limit_%d" % will: "5"})
+                      alert="1", **{"limit_%d" % maya: "0.01", "limit_%d" % will: "5"})
         self.assertEqual(self.hub.ai.limit_of(maya), 0.01)
         self.assertEqual(self.hub.ai.limit_of(will), 5)
         self.hub.db.run("UPDATE ai_usage SET cost = 0.02 WHERE user_id = ?", (maya,))
-        self.assertEqual(self.call("maya", "/api/v1/ai/ask", {"text": "More"}), (402, {"error": "limit", "limit": 0.01}))
+        self.assertEqual(self.call("maya", "/api/v1/ai/ask", {"text": "More"}), (402, {"error": "limit", "whose": "person", "limit": 0.01}))
         self.assertEqual(self.call("will", "/api/v1/ai/ask", {"text": "More"})[0], 200)
+        self.hub.db.run("UPDATE ai_usage SET cost = 0 WHERE user_id = ?", (maya,))
+        self.hub.db.run("UPDATE ai_usage SET cost = 4.5 WHERE id = (SELECT MAX(id) FROM ai_usage)")
+        # past 80% of his own limit: the activity log says so, once a month
+        self.assertEqual(self.call("will", "/api/v1/ai/ask", {"text": "Still more"})[0], 200)
+        self.assertEqual(self.call("will", "/api/v1/ai/ask", {"text": "And more"})[0], 200)
+        notes = [r["text"] for r in self.hub.db.all("SELECT text FROM activity WHERE kind = 'ai_limit'")]
+        self.assertEqual(len(notes), 1)
+        self.assertIn("80%", notes[0])
+        self.settings(on="1", service="openai", url="http://127.0.0.1:%d/v1" % self.service.port, model="gpt-test", limit="1")
+        self.assertEqual(self.call("maya", "/api/v1/ai/ask", {"text": "More"}), (402, {"error": "limit", "whose": "household", "limit": 1}))
+        self.assertIsNone(self.hub.ai.limit_of(maya))
         # forgetting the key turns it off for the Kindles; the activity log says the key was set and taken, never the key
         self.settings(on="1", forget_key="1")
         self.assertFalse(os.path.exists(path))
@@ -2664,7 +2700,7 @@ class AiGateway(HubCase):
         g.claude_url = "http://127.0.0.1:%d/v1/messages" % self.service.port
         self.settings(on="1", key="typed-one")
         self.assertFalse(os.path.exists(os.path.join(self.hub.config.data_dir, "ai_key")))
-        self.assertIn("HUB_AI_KEY", self.web.get("/ai")[1])
+        self.assertIn("HUB_AI_KEY", self.web.get("/ai/settings")[1])
         self.assertEqual(self.call("will", "/api/v1/ai/ask", {"text": "Hi"})[0], 200)
         self.assertEqual(self.service.seen[-1]["headers"].get("x-api-key"), "sk-from-env")
 

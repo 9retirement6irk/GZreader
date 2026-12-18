@@ -13,8 +13,12 @@ hub can proxy requests … show visibility for key usage and cost per device/use
 - Every request is written down: when, which Kindle, whose, what it was for ("explain", "handwriting"…: the
   Kindle says), the model, the tokens in and out (the service's own count), what it cost by the prices on the AI
   page, how long it took, and whether it worked. Never what was asked or answered.
-- A month's spending limit can be set for each person (and one for everyone): past it, that person's Kindles are
-  told so until the month changes.
+- A month's spending limit can be set for the household (everyone together) and for each person: past either, the
+  Kindles it covers are told so until the month changes. With "note at 80%" on, the activity log says so once a
+  month when someone (or the household) passes 80% of their limit. (The hub sends no email.)
+- The AI page shows it all (owner, 2026-12-18: "can you build that out", the mockup of a better AI tab): what was spent
+  against the household's limit and where the month is heading, requests by day, how many worked and why the others
+  didn't, spending by day for each person, each person's Kindles, what it was for, and the latest requests.
 
 Nothing here is written to the hub's log: not the key, not a question, not an answer.
 """
@@ -95,14 +99,21 @@ class Gateway:
             "url": s.get("url") or "",
             "model": s.get("model") or "",
             "prices": prices,
+            # (the household's: everyone together, this month)
             "limit": s.get("limit") if isinstance(s.get("limit"), (int, float)) and s.get("limit") > 0 else None,
             "limits": {str(k): v for k, v in (s.get("limits") or {}).items() if isinstance(v, (int, float)) and v > 0},
+            "alert": s.get("alert") is not False,
+            "key_by": s.get("key_by") if isinstance(s.get("key_by"), str) else "",
+            "key_at": s.get("key_at") if isinstance(s.get("key_at"), int) else None,
+            "checked": s.get("checked") if isinstance(s.get("checked"), dict) else None,
+            "alerted": s.get("alerted") if isinstance(s.get("alerted"), dict) else {},
         }
 
     def save(self, s):
         keep = {"on": s.get("on") is True, "service": s.get("service"), "url": s.get("url") or "", "model": s.get("model") or "",
                 "prices": {k: v for k, v in (s.get("prices") or {}).items() if PRICES.get(k) is None or list(PRICES[k]) != list(v)},
-                "limit": s.get("limit"), "limits": s.get("limits") or {}}
+                "limit": s.get("limit"), "limits": s.get("limits") or {}, "alert": s.get("alert") is not False,
+                "key_by": s.get("key_by") or "", "key_at": s.get("key_at"), "checked": s.get("checked"), "alerted": s.get("alerted") or {}}
         self.db.run("INSERT INTO hub_settings (key, value) VALUES ('ai_gateway', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
                     (json.dumps(keep),))
 
@@ -125,9 +136,12 @@ class Gateway:
     def key_from_env(self):
         return bool(self.env_key)
 
-    def set_key(self, key):
-        """Keep `key` (empty: forget it). Only the hub can read the file."""
+    def set_key(self, key, by=""):
+        """Keep `key` (empty: forget it). Only the hub can read the file. Who set it and when go in the settings."""
         path = self.key_path()
+        s = self.settings()
+        s.update(key_by=by if key else "", key_at=int(time.time()) if key else None, checked=None)
+        self.save(s)
         if not key:
             try:
                 os.remove(path)
@@ -179,8 +193,43 @@ class Gateway:
         return float(row["c"] or 0)
 
     def limit_of(self, user_id, s=None):
+        """A person's own monthly limit (USD), or None."""
         s = s or self.settings()
-        return s["limits"].get(str(user_id), s["limit"])
+        return s["limits"].get(str(user_id))
+
+    def spent_all(self, since=None):
+        row = self.db.one("SELECT COALESCE(SUM(cost), 0) AS c FROM ai_usage WHERE at >= ?", (since if since is not None else month_start(),))
+        return float(row["c"] or 0)
+
+    def over(self, user_id, s=None):
+        """Why this person can't ask now: ("household", limit) or ("person", limit), or None."""
+        s = s or self.settings()
+        mine = self.limit_of(user_id, s)
+        if mine is not None and self.spent(user_id) >= mine:
+            return "person", mine
+        if s["limit"] is not None and self.spent_all() >= s["limit"]:
+            return "household", s["limit"]
+        return None
+
+    def alerts(self, user_id, name, s=None, now=None):
+        """Once a month, the lines for the activity log when this person or the household passed 80% of a limit."""
+        s = s or self.settings()
+        if not s["alert"]:
+            return []
+        month = time.strftime("%Y-%m", time.gmtime(now if now is not None else time.time()))
+        done = s["alerted"].get(month) or []
+        out = []
+        mine = self.limit_of(user_id, s)
+        if mine and self.spent(user_id) >= 0.8 * mine and str(user_id) not in done:
+            done.append(str(user_id))
+            out.append("%s has used %s of their %s AI limit this month (80%% or more)." % (name, "$%.2f" % self.spent(user_id), "$%.2f" % mine))
+        if s["limit"] and self.spent_all() >= 0.8 * s["limit"] and "household" not in done:
+            done.append("household")
+            out.append("The household has used %s of its %s AI limit this month (80%% or more)." % ("$%.2f" % self.spent_all(), "$%.2f" % s["limit"]))
+        if out:
+            s["alerted"] = {month: done}
+            self.save(s)
+        return out
 
     # ------------------------------------------------------------------ asking
 
@@ -269,9 +318,9 @@ class Gateway:
         q, why = self.clean(data)
         if not q:
             return 400, {"error": why}
-        limit = self.limit_of(dev["user_id"], s)
-        if limit is not None and self.spent(dev["user_id"]) >= limit:
-            return 402, {"error": "limit", "limit": limit}
+        over = self.over(dev["user_id"], s)
+        if over:
+            return 402, {"error": "limit", "whose": over[0], "limit": over[1]}
         key = self.key()
         url, headers, body = self.build(s, q, key)
         started = time.time()
@@ -312,9 +361,100 @@ class Gateway:
             return 502, {"error": "service", "why": "the answer had no text"}
         return 200, {"text": text, "model": model}
 
+    def test(self, user_id, now=None):
+        """Settings' "Try it": ask the service for one word with the key and model set. (ok, why); kept as `checked`,
+        and written down like any request (for: Test)."""
+        s = self.settings()
+        if not self.key() or not self.model(s):
+            return False, "a key and a model are needed first"
+        url, headers, body = self.build(s, {"text": "Reply with the one word: ready", "system": None, "history": [], "pngs": [], "max_tokens": 16}, self.key())
+        started = time.time()
+        status, got = self.post(url, headers, body)
+        text, tin, tout, model, _stop = self.answer(s["service"], got) if status == 200 else ("", 0, 0, "", None)
+        model = model or self.model(s)
+        ok = status == 200
+        why = "the service took it" if ok else ("it couldn't be reached" if status is None else self.error_text(status, got))
+        self.db.run("INSERT INTO ai_usage (at, user_id, device_id, what, model, tokens_in, tokens_out, cost, ms, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (int(now if now is not None else time.time()), user_id, None, "test", model[:80], tin, tout, self.cost(model, tin, tout, s) or 0,
+                     int((time.time() - started) * 1000), "ok" if ok else ("no answer" if status is None else str(status))))
+        s = self.settings()
+        s["checked"] = {"at": int(time.time()), "ok": ok, "why": why[:200]}
+        self.save(s)
+        return ok, why
+
     # ------------------------------------------------------------------ the AI page
 
-    def usage(self, since, user_id=None):
+    @staticmethod
+    def failure_name(status):
+        return {"no answer": "took too long or couldn't be reached", "529": "the service was busy", "503": "the service was busy",
+                "429": "too many requests", "401": "the key was refused", "403": "the key was refused", "402": "the account is out of credit",
+                "400": "the service didn't take the request"}.get(status, "the service answered " + status)
+
+    COLOURS = ("#b5583a", "#22406b", "#2f7a4a", "#c98a1c", "#6b4c9a", "#8a3f27")
+
+    def overview(self, period, user_id=None, now=None, failed=False):
+        """Everything the AI page shows for `period` ("month", "30", "all"), everyone's or one person's."""
+        now = now if now is not None else time.time()
+        start = month_start(now)
+        since = start if period == "month" else int(now) - 30 * 86400 if period == "30" else 0
+        mine = " AND a.user_id = %d" % int(user_id) if user_id is not None else ""
+        u = self.usage(since, user_id, failed)
+        t = u["total"]
+        ms = [r["ms"] for r in self.db.all("SELECT ms FROM ai_usage a WHERE at >= ? AND status = 'ok'" + mine + " ORDER BY ms", (since,))]
+        fails = [{"why": self.failure_name(r["status"]), "n": r["n"]} for r in self.db.all(
+            "SELECT status, COUNT(*) AS n FROM ai_usage a WHERE at >= ? AND status != 'ok'" + mine + " GROUP BY status ORDER BY n DESC", (since,))]
+        # the month so far, and where it's heading
+        t_now = time.gmtime(now)
+        days_in = calendar.monthrange(t_now.tm_year, t_now.tm_mon)[1]
+        elapsed = max(1.0, (now - start) / 86400)
+        month_spent = self.spent(user_id) if user_id is not None else self.spent_all()
+        projected = month_spent / elapsed * days_in if month_spent else 0.0
+        # by day (or by month, for everything kept), each person a colour
+        if period == "all":
+            first = self.db.one("SELECT MIN(at) AS a FROM ai_usage a WHERE 1 = 1" + mine)["a"] or int(now)
+            fm = time.gmtime(first)
+            buckets, y, m = [], fm.tm_year, fm.tm_mon
+            while (y, m) <= (t_now.tm_year, t_now.tm_mon):
+                lo = calendar.timegm((y, m, 1, 0, 0, 0))
+                y2, m2 = (y + 1, 1) if m == 12 else (y, m + 1)
+                buckets.append((lo, calendar.timegm((y2, m2, 1, 0, 0, 0)), time.strftime("%b %y", time.gmtime(lo)), time.strftime("%B %Y", time.gmtime(lo))))
+                y, m = y2, m2
+            buckets = buckets[-24:]
+        else:
+            day0 = calendar.timegm((t_now.tm_year, t_now.tm_mon, t_now.tm_mday, 0, 0, 0))
+            n = t_now.tm_mday if period == "month" else 30
+            buckets = [(day0 - i * 86400, day0 - i * 86400 + 86400, str(time.gmtime(day0 - i * 86400).tm_mday),
+                        time.strftime("%-d %b", time.gmtime(day0 - i * 86400))) for i in range(n - 1, -1, -1)]
+        lo_all = buckets[0][0] if buckets else since
+        rows = self.db.all("SELECT a.at, a.user_id, a.cost, COALESCE(NULLIF(u.display_name, ''), u.username, 'Someone gone') AS name FROM ai_usage a "
+                           "LEFT JOIN users u ON u.id = a.user_id WHERE a.at >= ?" + mine, (lo_all,))
+        order = [p["k"] for p in u["people"]]
+        colour = {k: self.COLOURS[i % len(self.COLOURS)] for i, k in enumerate(order)}
+        names = {p["k"]: p["name"] for p in u["people"]}
+        bars = []
+        for lo, hi, label, long in buckets:
+            parts = {}
+            for r in rows:
+                if lo <= r["at"] < hi:
+                    parts[r["user_id"]] = parts.get(r["user_id"], 0.0) + (r["cost"] or 0)
+            bars.append({"label": label, "long": long, "parts": [{"k": k, "cost": parts[k], "colour": colour.get(k, "#8d6a48"), "name": names.get(k, "")}
+                                                                 for k in order if parts.get(k)], "total": sum(parts.values())})
+        busiest = max(bars, key=lambda b: b["total"]) if bars else None
+        # people: their Kindles, and this month against their limit
+        devices = {}
+        for d in u["devices"]:
+            row = self.db.one("SELECT user_id FROM ai_usage WHERE device_id IS ? ORDER BY at DESC LIMIT 1", (d["k"],))
+            devices.setdefault(row["user_id"] if row else None, []).append(d)
+        people = []
+        for p in u["people"]:
+            kin = sorted(devices.get(p["k"], []), key=lambda d: -(d["cost"] or 0))
+            people.append(dict(p, colour=colour.get(p["k"]), devices=kin, limit=self.limit_of(p["k"]), month=self.spent(p["k"]) if p["k"] is not None else 0.0))
+        return {"total": t, "uses": u["uses"], "latest": u["latest"], "unpriced": u["unpriced"], "people": people, "bars": bars, "busiest": busiest,
+                "worked": (1 - (t["failed"] or 0) / t["n_req"]) if t["n_req"] else None, "fails": fails,
+                "median_ms": ms[len(ms) // 2] if ms else None, "month_spent": month_spent, "projected": projected,
+                "days_in": days_in, "day": t_now.tm_mday, "month_name": time.strftime("%B", t_now)}
+
+    def usage(self, since, user_id=None, failed=False):
         """What was used since `since` (by `user_id` alone, when given): totals by person, by device, by use, and the
         latest requests."""
         mine = " AND a.user_id = %d" % int(user_id) if user_id is not None else ""
@@ -326,7 +466,7 @@ class Gateway:
                 "LEFT JOIN users u ON u.id = a.user_id LEFT JOIN devices d ON d.id = a.device_id "
                 "WHERE a.at >= ?%s GROUP BY %s ORDER BY cost DESC, n_req DESC" % (group, label, mine, group), (since,))]
         people = rows("a.user_id", "COALESCE(NULLIF(u.display_name, ''), u.username, 'Someone gone')")
-        devices = rows("a.device_id", "COALESCE(d.name, 'A Kindle that left')")
+        devices = rows("a.device_id", "CASE WHEN a.device_id IS NULL THEN 'The hub (Try it)' ELSE COALESCE(d.name, 'A Kindle that left') END")
         for d in devices:
             owner = self.db.one("SELECT COALESCE(NULLIF(u.display_name, ''), u.username) AS n FROM ai_usage a JOIN users u ON u.id = a.user_id "
                                 "WHERE a.device_id = ? ORDER BY a.at DESC LIMIT 1", (d["k"],))
@@ -338,8 +478,10 @@ class Gateway:
             for f in ("n_req", "tin", "tout", "cost", "failed"):
                 u[f] += r[f] or 0
         latest = [dict(r) for r in self.db.all(
-            "SELECT a.*, COALESCE(NULLIF(u.display_name, ''), u.username, 'Someone gone') AS person, COALESCE(d.name, 'A Kindle that left') AS device "
-            "FROM ai_usage a LEFT JOIN users u ON u.id = a.user_id LEFT JOIN devices d ON d.id = a.device_id WHERE 1 = 1%s ORDER BY a.at DESC, a.id DESC LIMIT 30" % mine)]
+            "SELECT a.*, COALESCE(NULLIF(u.display_name, ''), u.username, 'Someone gone') AS person, "
+            "CASE WHEN a.device_id IS NULL THEN 'The hub (Try it)' ELSE COALESCE(d.name, 'A Kindle that left') END AS device "
+            "FROM ai_usage a LEFT JOIN users u ON u.id = a.user_id LEFT JOIN devices d ON d.id = a.device_id WHERE a.at >= ?%s%s ORDER BY a.at DESC, a.id DESC LIMIT 30"
+            % (mine, " AND a.status != 'ok'" if failed else ""), (since,))]
         total = self.db.one("SELECT COUNT(*) AS n_req, COALESCE(SUM(tokens_in), 0) AS tin, COALESCE(SUM(tokens_out), 0) AS tout, "
                             "COALESCE(SUM(cost), 0) AS cost, COALESCE(SUM(CASE WHEN status = 'ok' THEN 0 ELSE 1 END), 0) AS failed FROM ai_usage a WHERE at >= ?" + mine, (since,))
         unpriced = [r["model"] for r in self.db.all("SELECT DISTINCT model FROM ai_usage a WHERE at >= ? AND cost = 0 AND tokens_in + tokens_out > 0" + mine, (since,))
