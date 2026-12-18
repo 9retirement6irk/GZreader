@@ -73,7 +73,7 @@ check(all:find("colour waveform 4 -> 15 pictures true dither nil colour true fla
     and all:find("waveform 2 -> 14 pictures true dither nil colour true flash true page", 1, true) ~= nil
     and all:find("waveform 4 -> 4 pictures true dither true colour false", 1, true) ~= nil,
     "…and each kind of refresh once: the waveform asked for and used, pictures or not, dithered or not, colour or not")
-screen.isColorEnabled = function() return true end
+screen.isColorEnabled = function() return colour_on end
 screen:mech_refresh(false, C.MTK_WAVEFORM_MODE_GLR16, 0, 0, 10, 10, nil)
 local before = #said
 for _i = 1, 5 do screen:mech_refresh(false, C.MTK_WAVEFORM_MODE_GLR16, 0, 0, 10, 10, nil) end
