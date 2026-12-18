@@ -16,7 +16,6 @@ timeout}]); the Kindle shows it and says so in the check-in after (`notices_show
 The Home Assistant integration that uses these is custom_components/gzreader in GZreader's repository. What's kept
 for it is in its own tables, made here the first time they're needed (nothing else in the hub reads them).
 """
-import json
 import re
 import secrets
 import time
