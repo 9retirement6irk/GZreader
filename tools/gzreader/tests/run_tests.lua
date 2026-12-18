@@ -2764,6 +2764,34 @@ print("The AI connection (gzreader_ai.lua): one key, asked the same way by every
     q = Json.decode(rq)
     check(url == "https://llm.example.com/v1/chat/completions" and headers["Authorization"] == "Bearer sk-example" and q.model == "m"
         and q.messages[1].role == "system" and q.messages[2].content[1].text == "A story." and #q.messages[2].content == 1, "an OpenAI-style service, words only: Chat Completions, a system message first")
+    -- TLS record alerts: reconnect once only before the body leaves.
+    ;(function()
+        local saved = package.loaded["ssl.https"]
+        local calls, sent = 0, 0
+        local function post(request)
+            calls, sent = 0, 0
+            package.loaded["ssl.https"] = { request = function(req)
+                calls = calls + 1
+                return request(req)
+            end }
+            return AI.post("https://example.com/ask", {}, "question")
+        end
+        local alert = "sslv3 alert bad record mac"
+        local status, answer = post(function(req)
+            if calls == 1 then return nil, alert end
+            if req.source() == "question" then sent = sent + 1 end
+            req.sink("answer")
+            return 1, 200
+        end)
+        check(status == 200 and answer == "answer" and calls == 2 and sent == 1, "TLS alert before sending: one fresh connection, one question")
+        local _, why = post(function() error(alert) end)
+        check(calls == 2 and why:find("before sending", 1, true), "repeated handshake failure stops after one retry")
+        _, why = post(function(req) req.source(); return nil, alert end)
+        check(calls == 1 and why:find("after starting", 1, true), "possibly delivered AI request is never replayed on TLS failure")
+        _, why = post(function() return nil, "certificate verify failed" end)
+        check(calls == 1 and why == "certificate verify failed", "other TLS errors are returned immediately")
+        package.loaded["ssl.https"] = saved
+    end)()
     -- asked inside a job
     local sent
     local text, why = AI.complete(snap, { text = "A story." }, function(u, h, bd) sent = { u, h, bd }; return 200, '{"content":[{"type":"text","text":" A summary. "}]}' end)

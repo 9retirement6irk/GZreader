@@ -265,17 +265,31 @@ function AI.post(url, headers, body, timeout)
     local ltn12 = require("ltn12")
     local socketutil = require("socketutil")
     local https = url:match("^https:") and require("ssl.https") or require("socket.http")
-    local chunks = {}
     headers["Content-Length"] = tostring(#body)
-    socketutil:set_timeout(20, timeout or AI.TIMEOUT)
-    local ok, r, code = pcall(https.request, {
-        url = url, method = "POST", headers = headers,
-        source = ltn12.source.string(body), sink = ltn12.sink.table(chunks),
-    })
-    socketutil:reset_timeout()
-    if not ok then return nil, tostring(r) end
-    if r == nil then return nil, tostring(code) end
-    return tonumber(code), table.concat(chunks)
+    for attempt = 1, 2 do
+        -- A TLS record alert can arrive before or after sending a paid
+        -- request. Only reconnect while the body is known to be unsent.
+        local chunks, started = {}, false
+        local source = ltn12.source.string(body)
+        socketutil:set_timeout(20, timeout or AI.TIMEOUT)
+        local ok, r, code = pcall(https.request, {
+            url = url, method = "POST", headers = headers,
+            source = function()
+                started = true
+                return source()
+            end,
+            sink = ltn12.sink.table(chunks),
+        })
+        socketutil:reset_timeout()
+        if ok and r ~= nil then return tonumber(code), table.concat(chunks) end
+        local reason = tostring(ok and code or r)
+        if not url:match("^https:") or not reason:lower():find("bad record mac", 1, true) then
+            return nil, reason
+        end
+        if started or attempt == 2 then
+            return nil, started and "TLS bad record MAC after starting request" or "TLS bad record MAC before sending request"
+        end
+    end
 end
 
 --- Ask and wait (inside a background job): the answer's text, or nil and why.
