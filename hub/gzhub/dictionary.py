@@ -23,20 +23,23 @@ LIST_HOURS = 6
 VERSION = re.compile(r"[\w.-]{1,80}")
 
 
-def parse_list(data):
-    """The site's list, checked: {version, size, sha256, file} or None."""
+def parse_list(data, file=FILE):
+    """The site's list, checked: {version, size, sha256, file} or None. `file`: the zip it must name."""
     if not isinstance(data, dict):
         return None
     version, size, sha, name = data.get("version"), data.get("size"), data.get("sha256"), data.get("file")
     if not (isinstance(version, str) and VERSION.fullmatch(version) and isinstance(size, int) and not isinstance(size, bool)
-            and 0 < size <= MAX_ZIP and isinstance(sha, str) and re.fullmatch(r"[0-9a-f]{64}", sha) and name == FILE):
+            and 0 < size <= MAX_ZIP and isinstance(sha, str) and re.fullmatch(r"[0-9a-f]{64}", sha) and name == file):
         return None
-    return {"version": version, "size": size, "sha256": sha, "file": FILE}
+    return {"version": version, "size": size, "sha256": sha, "file": file}
 
 
 class Dictionary:
-    def __init__(self, data_dir, site, log=None, fetch=None, clock=time.time):
-        self.dir = os.path.join(data_dir, "dictionary")
+    """`file`, `folder`, `what`: another of GZreader's downloads kept the same way (the games' word lists:
+    gzhub/play.py)."""
+    def __init__(self, data_dir, site, log=None, fetch=None, clock=time.time, file=FILE, folder="dictionary", what="dictionary"):
+        self.dir = os.path.join(data_dir, folder)
+        self.file_name, self.what = file, what
         self.site = (site or "").rstrip("/")
         self.log = log or (lambda line: None)
         self.fetch = fetch or self._fetch
@@ -59,7 +62,7 @@ class Dictionary:
         """The list of the one kept here, or None."""
         try:
             with open(os.path.join(self.dir, "kept.json"), encoding="utf-8") as fh:
-                info = parse_list(json.load(fh))
+                info = parse_list(json.load(fh), self.file_name)
         except (OSError, ValueError):
             return None
         if info and os.path.isfile(self._path(info)) and os.path.getsize(self._path(info)) == info["size"]:
@@ -76,13 +79,13 @@ class Dictionary:
             if self.site and (self.listed is None or now - self.asked >= LIST_HOURS * 3600):
                 self.asked = now
                 try:
-                    found = parse_list(json.loads(self.fetch(self.site + "/index.json", MAX_LIST).decode()))
+                    found = parse_list(json.loads(self.fetch(self.site + "/index.json", MAX_LIST).decode()), self.file_name)
                     if found:
                         self.listed = found
                     else:
-                        self.log("dictionary: the site's list isn't one")
+                        self.log("%s: the site's list isn't one" % self.what)
                 except (OSError, ValueError, urllib.error.URLError) as err:
-                    self.log("dictionary: the site not reached (%s)" % type(err).__name__)
+                    self.log("%s: the site not reached (%s)" % (self.what, type(err).__name__))
             return self.listed or self.kept()
 
     def file(self):
@@ -96,12 +99,12 @@ class Dictionary:
                 with open(path, "rb") as fh:
                     return fh.read()
             try:
-                body = self.fetch(self.site + "/" + FILE, MAX_ZIP)
+                body = self.fetch(self.site + "/" + self.file_name, MAX_ZIP)
             except (OSError, urllib.error.URLError) as err:
-                self.log("dictionary: not fetched from the site (%s)" % type(err).__name__)
+                self.log("%s: not fetched from the site (%s)" % (self.what, type(err).__name__))
                 return None
             if len(body) != info["size"] or hashlib.sha256(body).hexdigest() != info["sha256"]:
-                self.log("dictionary: what the site gave isn't the one its list names: not kept")
+                self.log("%s: what the site gave isn't the one its list names: not kept" % self.what)
                 return None
             os.makedirs(self.dir, exist_ok=True)
             tmp = path + ".new"
@@ -114,5 +117,5 @@ class Dictionary:
             for name in os.listdir(self.dir):
                 if name.endswith(".zip") and name != os.path.basename(path):
                     os.remove(os.path.join(self.dir, name))
-            self.log("dictionary: %s kept for the Kindles (%d bytes)" % (info["version"], len(body)))
+            self.log("%s: %s kept for the %s (%d bytes)" % (self.what, info["version"], "Kindles" if self.what == "dictionary" else "Play tab", len(body)))
             return body
