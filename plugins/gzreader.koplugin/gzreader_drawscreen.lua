@@ -2101,7 +2101,7 @@ end
 
 function DrawScreen:liveInk()
     if not self.live_enabled or not self.pen_fast or Screen.night_mode or require("gzreader_penmode").colour_failed then return end
-    if require("device/kindle/gzcolourrefresh").mode() ~= "off" then return require("gzreader_liveink") end
+    if Screen:isColorEnabled() and require("device/kindle/gzcolourrefresh").mode() ~= "off" then return require("gzreader_liveink") end
 end
 
 --- A rubbed-out stroke on the Scribe with Fast ink (pen mode) on: its place
@@ -2330,6 +2330,9 @@ function DrawScreen:unhook()
         -- (numbers only: how long pen mode's waits were, the long ones already written as they happened)
         if st and Log.enabled then Log.info(PenMode.waitSummary(st)) end
         if st then
+            if self.live_available then
+                Log.info("drawing: live colour updates", st.colour or 0, "fallback", PenMode.colour_failed == true)
+            end
             -- (numbers only, for a report: how the pen mode went)
             Log.info(string.format("drawing: pen mode: on %d times, %d runs of ink in %d updates, %d the ordinary way; waited %.0f ms before and %.0f ms after%s",
                 st.entered or 0, st.runs or 0, st.updates or 0, self._ink_ordinary or 0, (st.waited_before or 0) * 1000, (st.waited_after or 0) * 1000,
@@ -3142,7 +3145,7 @@ function DrawScreen:showInk(x0, y0, x1, y1)
             self._ink_timer = nil
             if not self._closed then self:flushInk() end
         end
-        UIManager:scheduleIn(DrawScreen.inkInterval(self._lag), self._ink_timer)
+        UIManager:scheduleIn(self._live_preview and DrawScreen.inkInterval(self._lag) or DrawScreen.INK_BEHIND, self._ink_timer)
     end
 end
 

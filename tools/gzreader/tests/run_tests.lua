@@ -17372,6 +17372,19 @@ print("Notes (Memos v0.31)")
             d.pen_fast, d._settle, PM.queued = true, nil, false
             PM.ink = function() return true, true end
             check(d:eraseShown(area, screen) and d._settle == nil, "live colour erasing needs no second region refresh")
+            PM.on = true
+            d._shown = { undo = sk:canUndo(), redo = sk:canRedo() }
+            d.colourCleanup = function() return true end
+            local function finish(live)
+                d._stroke_area = { x0 = 100, y0 = 120, x1 = 180, y1 = 190, colour = true }
+                d._stroke_grey, d._stroke_live = true, live
+                d:apply({ stroke_done = true, segments = {}, taps = {} })
+            end
+            local prior = planned
+            finish(true)
+            check(planned == prior and not d._settle.x0 and not d._stroke_live, "live colour ink skips the second pass at pen lift")
+            finish(false)
+            check(planned == prior + 1 and d._settle.x0 == 100 and d._settle.colour, "a fallback during the stroke keeps the colour cleanup")
             DS.eraseShown = real_shown
             UIMe.setDirty, UIMe.scheduleIn, UIMe.unschedule = real.dirty, real.sched, real.unsched
             PM.ink, PM.queued, PM.on = real.ink, real.queued, real.on
