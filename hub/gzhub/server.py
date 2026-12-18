@@ -638,6 +638,10 @@ class RequestHandler(BaseHTTPRequestHandler):
             return self.reply(404, pages.message(self.hub.config, "Not found", "There's no such person.", user, session["csrf"]))
         devices = db.devices(None if user["is_admin"] else user["id"])
         cats = {service: cat for cat, _name, services, _what in pages.CATEGORIES for service in services}
+        # (the hub's AI, when it's on: everyone's Kindles ask through it, so each person's AI is connected)
+        g = self.hub.ai
+        ai = g.settings()
+        ai_on = g.ready(ai)
         entries = []
         for person in people:
             theirs = []
@@ -660,7 +664,13 @@ class RequestHandler(BaseHTTPRequestHandler):
                             linked.setdefault(pages.ACCOUNT_CATEGORIES[acc["service"]], []).append((dev["name"], acc))
                     key = db.device_key(dev["id"])
                     kindles.append({"id": dev["id"], "name": dev["name"], "pub": key["pubkey"] if key and is_pubkey(key["pubkey"]) else None})
-            entries.append({"person": person, "devices": theirs, "kept": kept, "linked": linked, "kindles": kindles, "backups": [dict(row) for row in self.hub.backups.of_person(person["id"])],
+            hub_ai = None
+            if ai_on:
+                over = g.over(person["id"], ai)
+                hub_ai = {"service": ai["service"], "model": g.model(ai), "over": over[0] if over else None, "limit_reached": over[1] if over else None,
+                          "limit": g.limit_of(person["id"], ai), "spent": g.spent(person["id"])}
+            entries.append({"person": person, "devices": theirs, "kept": kept, "linked": linked, "kindles": kindles, "hub_ai": hub_ai,
+                            "backups": [dict(row) for row in self.hub.backups.of_person(person["id"])],
                             "paper": self.paper_of(person["id"]) + (db.paper_feeds(person["id"])[1], )})
         page = pages.users_page(self.hub.config, user, session["csrf"], entries, view, section, notice, error,
                                 hub_backups=self.hub.dbbackups.list() if user["is_admin"] else None)
