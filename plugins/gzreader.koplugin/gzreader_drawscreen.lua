@@ -1583,12 +1583,13 @@ end
 --- Stroke `st`'s segments to ink (screen coordinates), a list; or, with
 --- `each`, each given to it in turn in one table used again (the whole page
 --- drawn again, at every step of a pinch or a pan, made one for every point).
-local function strokeSegments(sk, st, each)
-    local c, r, out = sk.canvas, sk:radius(st.width), {}
+local function strokeSegments(sk, st, each, first, last)
+    local c, r, out = sk.canvas, sk:radius(st.width), not each and {}
     local pts = st.points
     local gray = Sketch.toolStyle(st.kind).gray
     local seg = each and {}
-    for i = 1, #pts do
+    -- A range names the endpoints. Its first segment still starts at the preceding point.
+    for i = first or 1, last or #pts do
         local a, b = pts[math.max(1, i - 1)], pts[i]
         -- (a stroke with a pen's pressure: as wide as it was pressed, as its tool draws it)
         local w = b[3] and (a[3] and (a[3] + b[3]) / 2 or b[3]) or nil
@@ -2079,6 +2080,13 @@ function DrawScreen:repaintArea(area, quiet)
     -- Never paint a crossing stroke past the cleared area. It might
     -- shade the outside twice or paint over a different coloured line.
     local clip = { x0 = x0, y0 = y0, x1 = x1, y1 = y1 }
+    local function ink(seg)
+        local r = seg[5] + 2
+        if crosses(math.min(seg[1], seg[3]) - c.x - r, math.min(seg[2], seg[4]) - c.y - r,
+            math.max(seg[1], seg[3]) - c.x + r, math.max(seg[2], seg[4]) - c.y + r) then
+            self:ink(seg, nil, clip)
+        end
+    end
     self._shade_stroke = nil
     local list = sk:live()
     local cur = sk:current()
@@ -2089,11 +2097,16 @@ function DrawScreen:repaintArea(area, quiet)
                 local b = sk:strokeBox(st)
                 if b and crosses(b.x0, b.y0, b.x1, b.y1) then
                     self._gray_prev = nil -- (the area was cleared: nothing of this stroke is on it yet)
-                    for _j, seg in ipairs(strokeSegments(sk, st)) do
-                        local r = seg[5] + 2
-                        if crosses(math.min(seg[1], seg[3]) - c.x - r, math.min(seg[2], seg[4]) - c.y - r,
-                            math.max(seg[1], seg[3]) - c.x + r, math.max(seg[2], seg[4]) - c.y + r) then
-                            self:ink(seg, nil, clip)
+                    if #st.points <= Sketch.HIT_CHUNK then
+                        strokeSegments(sk, st, ink)
+                    else
+                        -- The eraser's boxes include the segment joining two runs.
+                        -- Allow full pressure and tilt here, then test the actual width in ink().
+                        local r = Sketch.toolRadius(st.kind, sk:radius(st.width), 1, 1) + 2
+                        for _j, chunk in ipairs(Sketch.hitIndex(st).chunks) do
+                            if crosses(chunk[3] - r, chunk[4] - r, chunk[5] + r, chunk[6] + r) then
+                                strokeSegments(sk, st, ink, chunk[1], chunk[2])
+                            end
                         end
                     end
                 end

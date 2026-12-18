@@ -17276,6 +17276,48 @@ print("Notes (Memos v0.31)")
                 "drawing: 240 pen points a second are shown " .. keeping_up .. " times (not 240), " .. behind
                     .. " while 200 ms behind (so it catches up); what's due is shown when the stroke ends")
         end)()
+        -- A long stroke crosses the repair exactly between points 1024 and 1025.
+        -- Compare with the full segment list, including pressure, colour and grain.
+        ;(function()
+            local DS = require("gzreader_drawscreen")
+            local Sk = require("gzreader_sketch")
+            local c = { x = 17, y = 41, w = 1000, h = 1300 }
+            local sk = Sk.new{ canvas = c, per_unit = 2 }
+            local page = { paintRect = function() end }
+            local d = setmetatable({ sketch = sk, canvas = c, canvas_bb = page, ink_bb = page }, { __index = DS })
+            local area = { x0 = 498, y0 = 499, x1 = 502, y1 = 501 }
+            local function compare(kind, y)
+                local st = { kind = kind, width = 2, color = "#124578", points = {} }
+                for i = 1, 2048 do
+                    st.points[i] = { i <= 1024 and 300 or 700, y, (i % 5) / 4, (i % 7) / 6 }
+                end
+                sk.strokes = { st }
+                local expected = {}
+                for _, s in ipairs(DS.strokeSegments(sk, st)) do
+                    local r = s[5] + 2
+                    if math.max(s[1], s[3]) + r > area.x0 + c.x and math.min(s[1], s[3]) - r < area.x1 + c.x
+                        and math.max(s[2], s[4]) + r > area.y0 + c.y and math.min(s[2], s[4]) - r < area.y1 + c.y then
+                        expected[#expected + 1] = s
+                    end
+                end
+                local drawn, made, same = 0, 0, true
+                function d:ink(seg, _, clip)
+                    drawn = drawn + 1
+                    same = same and clip.x0 == area.x0 and clip.y1 == area.y1 and expected[drawn] ~= nil
+                    for i = 1, 9 do same = same and expected[drawn][i] == seg[i] end
+                end
+                local density = Sk.grainDensity
+                Sk.grainDensity = function(...) made = made + 1; return density(...) end
+                local ok = d:repaintArea(area, true)
+                Sk.grainDensity = density
+                check(ok and same and drawn == 1 and #expected == drawn and made == Sk.HIT_CHUNK,
+                    "small repair over " .. kind .. ": same crossing ink, " .. made .. " of 2048 segments prepared")
+            end
+            compare("pen", 500)
+            compare("pencil", 500)
+            compare("shader", 506) -- only the edge of the broad tool reaches the repair
+            compare("highlighter", 500)
+        end)()
         -- the eraser: only a rubbed-out stroke's place is drawn again (with the strokes crossing it) and, on the
         -- Scribe in pen mode, shown as ink is (small updates in pen mode), not an ordinary update each time
         ;(function()
@@ -17308,7 +17350,7 @@ print("Notes (Memos v0.31)")
             local function page() return { paintRect = function(_b, x, y, w, h) painted[#painted + 1] = { x, y, w, h } end } end
             local screen = { bb = { blitFrom = function(_b, _src, x, y, sx, sy, w, h) blits[#blits + 1] = { x, y, sx, sy, w, h } end } }
             local d = setmetatable({ sketch = sk, canvas = canvas, canvas_bb = page(), ink_bb = page(), ox = 0, oy = 0, holes = {},
-                pen_fast = true, ink = function(_d, seg) inks[#inks + 1] = seg end, touched = function() touched = touched + 1 end },
+                pen_fast = true, ink = function(_d, seg) inks[#inks + 1] = { seg[1], seg[2], seg[3], seg[4] } end, touched = function() touched = touched + 1 end },
                 { __index = function(_t, k) return rawget(DS, k) end })
             local function drew(st)
                 local n = 0
