@@ -7,6 +7,8 @@ Passwords, tokens and your Wi‑Fi network's name stay on the device and are nev
 - **Send debug reports automatically** (off unless you turn it on: Settings → Privacy and diagnostics, or the setup guide): when GZreader starts, how the last run ended, and its warnings, errors, freezes and crashes. Only while Wi‑Fi is already on.
 - **Send to the developer**: the whole log once, with a note from you about what went wrong.
 
+When GZreader restarts by itself to finish installing an update, that isn't reported as a crash. A crash report has the end of the crash log as GZreader left it, without the lines of the start after it.
+
 Reports have GZreader's version, the device model and lines of the log, which can name a book or file. Each device is named by a random ID, not its serial number.
 
 ## Diagnostic log
