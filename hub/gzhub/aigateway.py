@@ -107,19 +107,32 @@ class Gateway:
             "key_at": s.get("key_at") if isinstance(s.get("key_at"), int) else None,
             "checked": s.get("checked") if isinstance(s.get("checked"), dict) else None,
             "alerted": s.get("alerted") if isinstance(s.get("alerted"), dict) else {},
+            # (the daily paper's summaries and order: written on the hub (gzhub/dailypaper.py), or not at all through it;
+            # `paper_model`: a model of their own, empty: the one above)
+            "paper_on": s.get("paper_on") is not False,
+            "paper_model": s.get("paper_model") if isinstance(s.get("paper_model"), str) else "",
         }
 
     def save(self, s):
         keep = {"on": s.get("on") is True, "service": s.get("service"), "url": s.get("url") or "", "model": s.get("model") or "",
                 "prices": {k: v for k, v in (s.get("prices") or {}).items() if PRICES.get(k) is None or list(PRICES[k]) != list(v)},
                 "limit": s.get("limit"), "limits": s.get("limits") or {}, "alert": s.get("alert") is not False,
-                "key_by": s.get("key_by") or "", "key_at": s.get("key_at"), "checked": s.get("checked"), "alerted": s.get("alerted") or {}}
+                "key_by": s.get("key_by") or "", "key_at": s.get("key_at"), "checked": s.get("checked"), "alerted": s.get("alerted") or {},
+                "paper_on": s.get("paper_on") is not False, "paper_model": (s.get("paper_model") or "")[:80]}
         self.db.run("INSERT INTO hub_settings (key, value) VALUES ('ai_gateway', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
                     (json.dumps(keep),))
 
-    def model(self, s=None):
+    def model(self, s=None, what=None):
+        """The model asked: the daily paper's own when it has one, else the one set (Claude's: Haiku when empty)."""
         s = s or self.settings()
+        if what and str(what).startswith("paper") and s.get("paper_model"):
+            return s["paper_model"]
         return s["model"] or (CLAUDE_MODEL if s["service"] == "claude" else "")
+
+    def paper(self, s=None):
+        """The daily paper's AI: { on, model }."""
+        s = s or self.settings()
+        return {"on": s["paper_on"], "model": self.model(s, "paper")}
 
     def key_path(self):
         return os.path.join(self.config.data_dir, "ai_key")
@@ -255,9 +268,9 @@ class Gateway:
         what = data.get("what") if isinstance(data.get("what"), str) else ""
         return {"text": text, "system": system, "history": history, "pngs": pngs[:MAX_PICTURES], "max_tokens": mt, "what": what[:40]}, None
 
-    def build(self, s, q, key):
+    def build(self, s, q, key, what=None):
         """The service's request: url, headers, body (a dict)."""
-        model = self.model(s)
+        model = self.model(s, what)
         if s["service"] == "claude":
             content = [{"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": p}} for p in q["pngs"]]
             content.append({"type": "text", "text": q["text"]})
@@ -318,15 +331,17 @@ class Gateway:
         q, why = self.clean(data)
         if not q:
             return 400, {"error": why}
+        if str(data.get("what") or "").startswith("paper") and not s["paper_on"]:
+            return 403, {"error": "paper_off"}
         over = self.over(dev["user_id"], s)
         if over:
             return 402, {"error": "limit", "whose": over[0], "limit": over[1]}
         key = self.key()
-        url, headers, body = self.build(s, q, key)
+        url, headers, body = self.build(s, q, key, data.get("what"))
         started = time.time()
         status, got = self.post(url, headers, body)
         tin = tout = 0
-        model, text = self.model(s), ""
+        model, text = self.model(s, data.get("what")), ""
         # (once more, changed, when that can help: an OpenAI-style model that wants max_completion_tokens, or an answer
         # cut off before any text because a model that thinks first spent the room: as the Kindle did before; twice at most)
         for attempt in range(3):

@@ -415,6 +415,8 @@ class RequestHandler(BaseHTTPRequestHandler):
             return self.pictures_portal("wallpapers", path, get, user, session)
         if path == "/ornaments" or path.startswith("/ornaments/"):
             return self.pictures_portal("ornaments", path, get, user, session)
+        if path == "/dailypaper" or path.startswith("/dailypaper/") or (get and re.fullmatch(r"/paper/(\d+/preview|pictures/[0-9a-f]{16})", path)):
+            return self.dailypaper_portal(path, get, user, session)
         if path == "/play" or path.startswith("/play/") or path == "/static/play.js":
             from . import play  # (playing the games on these pages: gzhub/play.py)
             return play.handle(self, path, get, user, session)
@@ -784,7 +786,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             return self.ai_settings_page(user, session, error="The service's address has to start with https:// (or http:// on your own network).")
         model = (data.get("model_other") or "").strip() or (data.get("model") or "").strip()
         s.update(on=data.get("on") == "1", service=service, url=url if service == "openai" else "", model=model[:80], limit=money("limit"),
-                 alert=data.get("alert") == "1")
+                 alert=data.get("alert") == "1", paper_on=data.get("paper_on") == "1", paper_model=(data.get("paper_model") or "").strip()[:80])
         for p in self.hub.db.people():
             v = (data.get("limit_%d" % p["id"]) or "").strip()
             if v == "" or not money("limit_%d" % p["id"]):
@@ -905,6 +907,78 @@ class RequestHandler(BaseHTTPRequestHandler):
             state = None
         return state or paper.empty(), rev
 
+    def dailypaper_portal(self, path, get, user, session):
+        """The paper made on the hub, on the hub's pages: Customization → Daily paper (managers), and previews: the
+        household's (managers), a person's (managers; a member their own)."""
+        config, P = self.hub.config, self.hub.paper
+        if path.startswith("/paper/pictures/"):
+            data, kind = P.picture_file(path.rsplit("/", 1)[1])
+            if not data:
+                return self.reply(404, b"", "text/plain")
+            return self.reply(200, data, "image/" + ("jpeg" if kind == "jpg" else kind), cache="private, max-age=86400")
+        match = re.fullmatch(r"/paper/(\d+)/preview", path)
+        if match:
+            person = self.hub.db.user(int(match.group(1)))
+            if not person or not (user["is_admin"] or person["id"] == user["id"]):
+                return self.reply(404, pages.message(config, "Not found", "There's no such person.", user, session["csrf"]))
+            kept = P.kept(person["id"])
+            # (the feeds their Kindle sent; before it has: the ticks the hub has for them, without their own feeds)
+            feeds = kept.get("feeds") or P.defaults_of(self.paper_of(person["id"])[0])
+            ask = dict(kept.get("ask") or {}, ai=True)
+            edition, why, making = P.preview("person:%d" % person["id"], feeds, ask, restart=self.query.get("again") == "1")
+            mine = person["id"] == user["id"]
+            title = "Your paper" if mine else "%s's paper" % pages.person_name(person)
+            return self.reply(200, pages.paper_preview_page(config, user, session["csrf"], title, "%s/users/%d?s=paper" % (config.prefix, person["id"]),
+                                                            "Back to the daily paper's settings", edition, making, why, "users",
+                                                            "%s/paper/%d/preview?again=1" % (config.prefix, person["id"])), pictures=True)
+        if not user["is_admin"]:
+            return self.reply(404, pages.message(config, "Not found", "There's nothing at this address.", user, session["csrf"]))
+        if path == "/dailypaper/preview" and get:
+            feeds = P.defaults_of(None)
+            edition, why, making = P.preview("household", feeds, {"ai": True}, restart=self.query.get("again") == "1")
+            return self.reply(200, pages.paper_preview_page(config, user, session["csrf"], "The household's paper", config.prefix + "/dailypaper",
+                                                            "Back to Daily paper", edition, making, why, "dailypaper",
+                                                            config.prefix + "/dailypaper/preview?again=1"), pictures=True)
+        if path == "/dailypaper/settings" and not get:
+            data = self.form()
+            if data is None or not secrets.compare_digest(data.get("csrf", ""), session["csrf"]):
+                return self.reply(403, pages.message(config, "Not done", "The form was out of date. Go back and try again.", user, session["csrf"]))
+
+            def num(key):
+                v = (data.get(key) or "").strip()
+                return int(v) if v.isdigit() else None
+            feeds, bad = [], 0
+            for i in range(30):
+                url = (data.get("f_url_%d" % i) or "").strip()
+                if not url:
+                    continue
+                url = url if re.match(r"^https?://", url) else "https://" + url
+                one = dailypaper.clean_feeds([{"url": url, "name": (data.get("f_name_%d" % i) or "").strip() or None,
+                                               "topic": (data.get("f_topic_%d" % i) or "").strip() or None}])
+                if one:
+                    feeds += one
+                else:
+                    bad += 1
+            P.save({"on": data.get("on") == "1", "ahead": data.get("ahead") == "1", "hour": num("hour"), "full": data.get("full") == "1",
+                    "per_feed": num("per_feed"), "per_section": num("per_section"), "feeds": feeds})
+            s = P.settings()
+            self.note("paper_hub", "%s changed the household's daily paper (made on the hub %s, %d feed%s of its own)."
+                      % (self.who(user), "on" if s["on"] else "off", len(s["feeds"]), "" if len(s["feeds"]) == 1 else "s"), user["id"])
+            return self.dailypaper_page(user, session, notice="Saved. Kindles take it with their next paper.",
+                                        error="%d address%s wasn't one: left out." % (bad, "" if bad == 1 else "es") if bad else None)
+        if path == "/dailypaper" and get:
+            return self.dailypaper_page(user, session)
+        return self.reply(404, pages.message(config, "Not found", "There's nothing at this address.", user, session["csrf"]))
+
+    def dailypaper_page(self, user, session, notice=None, error=None):
+        P, now = self.hub.paper, time.time()
+        readers = 0
+        for name in os.listdir(os.path.join(P.dir, "feeds")):
+            if re.fullmatch(r"\d+\.json", name) and now - P.kept(int(name[:-5])).get("read", 0) <= dailypaper.WARM_READERS:
+                readers += 1
+        ai = self.hub.ai.paper() if self.hub.ai.ready() else None
+        return self.reply(200, pages.dailypaper_page(self.hub.config, user, session["csrf"], P.settings(), ai, readers, notice, error))
+
     def paper_action(self, user, session, person_id, action, data):
         db = self.hub.db
         person = db.user(person_id)
@@ -999,7 +1073,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             if isinstance(sent.get("list"), list):
                 self.hub.paper.take_feeds(dev["user_id"], sent["list"])
             answer["list"] = self.hub.paper.kept(dev["user_id"]).get("digest")
-            answer["edition"] = True
+            answer["edition"] = self.hub.paper.settings()["on"]
             return answer
 
     def backup_delete(self, user, session, backup_id):

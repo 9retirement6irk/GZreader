@@ -9,7 +9,7 @@ As of 2026-12-16. Take a line out in the PR that finishes it; add one when you l
 - **Players:** the wheel is two tap zones; no "end of chapter" sleep timer; no streaming of podcasts; no subscribing or queue changes on the Kindle; Music Assistant is one speaker at a time.
 - **Stickers:** the Stickers window draws every sticker of a pack when its tab opens; a pack of several hundred will be slow. Not measured.
 - **Hub AI gateway:** the setup page's AI tab doesn't offer Your hub's AI (only the Kindle's menu does); no streaming (the Kindle waits for the whole answer, as before); costs are from the prices on the hub's AI page, not the provider's bill.
-- **Daily paper on the hub:** the hub can't make pictures smaller itself (standard library only): it picks among the sizes a feed or page offers. No hub page shows the paper; the sync page (Kindles without Wi-Fi) still fetches the feeds itself.
+- **Daily paper on the hub:** the hub can't make pictures smaller itself (standard library only): it picks among the sizes a feed or page offers. The sync page (Kindles without Wi-Fi) still fetches the feeds itself.
 - **Journal:** the Kindle's settings don't edit causes (read-only from the Memos fork).
 - **Story guide:** merge and split fixes aren't applied; a long book re-reads its text each time the guide opens.
 - **Narrated books:** a moved book copied elsewhere has no narration; the move needs space for one more copy of the audio.

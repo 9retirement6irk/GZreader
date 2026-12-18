@@ -344,6 +344,7 @@ What a file holds is only packs: nothing about people, Kindles or sign-ins. GZre
 - GZreader's dictionary and the games' word list, as downloaded from GZreader's site (in `/data/dictionary` and `/data/game-words`).
 - The activity log (a year of it).
 - The hub's AI key, if one is set (`/data/ai_key`), and a line for each AI request: who, which Kindle, what for, tokens and cost, never what was asked.
+- The household's daily paper settings and its own feeds (Customization → Daily paper).
 - Each Kindle's last few backups, sealed (in `/data/backups`), and nightly copies of the hub's own database (in `/data/backups/hub`).
 
 Back up the `/data` folder.
