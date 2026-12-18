@@ -72,7 +72,7 @@ If sign-in fails, the page gives the provider's reason. Usually the client secre
 
 ## The hub's page
 
-Four tabs at the top, **Users**, **Devices**, **Games** and **Activity**, then the **padlock** (managers) and Sign out. The page is dressed like a reading nook, as the GZreader website is: your services are notes pinned on a cork board, everyone else is a library card, a person's page is a card file with a notepad, and the padlock is a brass one. It follows your computer's dark mode.
+Five tabs at the top, **Users**, **Devices**, **Games**, **Play** and **Activity**, then the **padlock** (managers) and Sign out. The page is dressed like a reading nook, as the GZreader website is: your services are notes pinned on a cork board, everyone else is a library card, a person's page is a card file with a notepad, and the padlock is a brass one. It follows your computer's dark mode.
 
 - **Users** has a card for each person. Yours shows your Kindles (green dot: has its key; orange: waiting; grey: hasn't sent one) and a tile for each service: ✓ kept at the hub, + not set.
 - Tap a card or a tile for that person's page: **Kindles**, the services, **Daily paper** and **Account** down the side.
@@ -212,6 +212,20 @@ People on the same hub can play [Bingo, Mosaic, Mancala, Word Tiles, Hangman and
 
   Games going on keep theirs; change one on its own page.
 - Each change is in the Activity log.
+
+### Play: the games in your browser
+
+The **Play** tab plays the games with people on the hub's own page, on a computer or a phone, signed in as yourself. They're the same games your Kindle plays: start one in the browser and anyone on the hub can join from their Kindle or their browser, and a game started on a Kindle shows here to go on with. Each move goes to the hub and every Kindle plays it again with its own rules, so a game can go back and forth between your Kindle and your phone.
+
+- **Start a game**: Mancala, Hangman, Battleship or Bingo (the ones a manager has turned on). It's open to anyone on the hub: whoever joins first plays you.
+- **Your games and open rooms**: yours going on (your turn in bold) and the rooms you can join.
+- **A game's page** shows the board from your side and waits for the others' moves: it moves on by itself when someone plays, on their Kindle or here.
+  - **Mancala**: your pits along the bottom and your store on the right. Tap a pit to sow it.
+  - **Hangman**: whoever started it types the word (only they and the hub know it); the others tap letters in turn.
+  - **Battleship**: **Shuffle** your fleet till you like it, then **Put to sea**. Tap a square of their sea to fire on your turn.
+  - **Bingo**: **Start calling** begins the hub's balls. Tap a number on your card once it's called; a line of five is your BINGO. (Your daubs are kept in that browser.)
+  - **Give up** ends the game, as on a Kindle.
+- A win in the browser counts as one with people on the hub, in the Games tab's stats.
 
 ## The dictionary
 
