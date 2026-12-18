@@ -218,6 +218,9 @@ function Hw.readOnline(plugin, flat, on_done, radius)
     if not png then return on_done(nil, err) end
     local url, headers, body
     if engine == "claude" then url, headers, body = Hw.claudeRequest(cfg, Hw.base64(png))
+    elseif engine == "hub" then
+        -- (the hub's AI: its key stays on the hub; gzreader_ai.lua AI.post sends it to the hub)
+        url, headers, body = AI().request("hub", cfg, { text = Hw.PROMPT, png = Hw.base64(png), max_tokens = 1024, what = "handwriting" })
     else url, headers, body = Hw.openaiRequest(cfg, Hw.base64(png)) end
     if not Hw.safeUrl(url) then return on_done(nil, "the address must start with https://") end
     -- (the log says where to and how big, never the key)

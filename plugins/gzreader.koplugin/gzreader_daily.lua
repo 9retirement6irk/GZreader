@@ -682,7 +682,7 @@ Daily.SUMMARY_SYSTEM = "You write the short summaries a newspaper prints under i
 --- What to ask for a story's summary: { system, text, max_tokens, timeout }.
 --- The story's headline and text only: never its address, nor anything of yours.
 function Daily.summaryQuestion(item)
-    return { system = Daily.SUMMARY_SYSTEM, max_tokens = 300, timeout = 40,
+    return { system = Daily.SUMMARY_SYSTEM, max_tokens = 300, timeout = 40, what = "paper",
         text = "Headline: " .. tostring(item.title or "") .. "\n\nStory:\n" .. Feeds.cut(item.text or "", Daily.AI_TEXT) }
 end
 
@@ -707,7 +707,7 @@ function Daily.orderQuestion(list, good)
         local start = Feeds.cut(tostring(st.item.text or ""):gsub("%s+", " "), 160)
         lines[#lines + 1] = string.format("%d. [%s] %s: %s", n, tostring(st.topic or ""), tostring(st.item.title or ""), start)
     end
-    return { system = good == false and Daily.ORDER_SYSTEM_PLAIN or Daily.ORDER_SYSTEM, max_tokens = 400, timeout = 60,
+    return { system = good == false and Daily.ORDER_SYSTEM_PLAIN or Daily.ORDER_SYSTEM, max_tokens = 400, timeout = 60, what = "paper",
         text = "The stories:\n" .. table.concat(lines, "\n") }
 end
 
