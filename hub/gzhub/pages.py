@@ -1209,14 +1209,16 @@ def games_page(config, user, csrf, people, games, recent=None, household=None, n
                     '<input id="pc" type="text" name="pace" inputmode="numeric" value="%s"><p><button>Save</button></p></form>'
                     % (escape(config.prefix), hidden(csrf), ticks, household["bingo_every"] or "", household["pace"] or ""))
     flash = ('<p class="flash ok" role="status">%s</p>' % escape(notice) if notice else "") + ('<p class="flash err" role="alert">%s</p>' % escape(error) if error else "")
-    body = ('<style>%s</style>%s<div class="userhead"><h1>Games</h1></div>%s'
+    body = ('%s<div class="userhead"><h1>Games</h1></div>'
             '<div class="gamesplit"><div class="gamesmain">%s</div>'
             '<aside class="card pad feed"><h2 style="display:flex;align-items:center;gap:8px">%sActivity</h2>%s</aside></div>'
             '%s<div class="card pad leaderboard" style="margin-top:24px"><h2 style="display:flex;align-items:center;gap:8px">%sLeaderboard</h2>%s</div>%s'
             '<p class="note">Games are played on the Kindles; the hub passes the moves along, draws the luck and keeps the totals they send. '
             'Someone who turns off "Show me on the hub\'s leaderboard" on their Kindle isn\'t on it.</p>'
-            % (NOTES_STYLE, flash, games_tabs(config, "games"), shelves, icon("activity", 20), ('<ul class="feed">%s</ul>' % feed) if feed else '<p class="note">Nothing yet.</p>',
+            % (flash, shelves, icon("activity", 20), ('<ul class="feed">%s</ul>' % feed) if feed else '<p class="note">Nothing yet.</p>',
                people_card, icon("trophy", 20), board or '<p class="note">No device has sent any yet.</p>', settings))
+    # (the Games tab's own tabs under its heading: Play, and these rooms and scores)
+    body = '<style>%s</style>' % NOTES_STYLE + body.replace('<h1>Games</h1></div>', '<h1>Games</h1></div>' + games_tabs(config, "games"), 1)
     return page(config, "Games", body, user, csrf, "games")
 
 
