@@ -113,6 +113,45 @@ do
     check(Safe.slowest and Safe.slowest[1] == slow and time.to_s(Safe.slowest[2]) > 0.29, "the round's slowest task noted")
 end
 
+print("== slow input and opening a book")
+do
+    local UI = newUI()
+    function UI:handleInputEvent(ev) return self.target:handleEvent(ev) end
+    package.loaded["ui/uimanager"] = UI
+    local Listener = dofile(PLUGIN .. "/../../frontend/ui/widget/eventlistener.lua")
+    package.loaded["ui/widget/eventlistener"] = Listener
+    local Trace = require("gzreader_slowtrace")
+    local original = time.now
+    time.now = now
+    Trace.install()
+    Trace.SLOW = 0
+    local target = Listener:new{}
+    UI.target = target
+    local function action(_, text)
+        spend(4)
+        return true, nil, text
+    end
+    target.onAction = action
+    function target:onGesture()
+        spend(0.1)
+        return self:handleEvent({ handler = "onAction", args = table.pack("private input") })
+    end
+    local ok, middle, result = UI:handleInputEvent({ handler = "onGesture", args = table.pack() })
+    check(ok and middle == nil and result == "private input" and not Listener.timeInputHandler, "nested dispatch preserves all results and clears timing")
+    local warning = warnings[#warnings]
+    check(warning:find("a gesture", 1, true) and warning:find("tasksafe_test.lua:" .. debug.getinfo(action, "S").linedefined, 1, true)
+        and not warning:find("private", 1, true), "gesture names the inner slow handler without its arguments")
+    UI:handleInputEvent({ handler = "onKeyPress", args = table.pack() })
+    check(warnings[#warnings]:find("a keypress", 1, true) and not warnings[#warnings]:find("slowest handler"), "next key has its own timing")
+    package.loaded["gzreader_opentiming"] = { cur = { file = "private", phases = { ["book loaded"] = time.s(14), ["laid out"] = time.s(2) } } }
+    Trace.slowest_task = { action, time.s(18) }
+    Trace.timed("scheduled work", function() end)
+    warning = warnings[#warnings]
+    check(warning:find("book loaded 14.0 s, laid out 2.0 s", 1, true) and not warning:find("private"), "book timings without its path")
+    package.loaded["gzreader_opentiming"] = nil
+    time.now = original
+end
+
 print("== installed at start, under KOReader's own loop")
 do
     local main = io.open(PLUGIN .. "/main.lua"):read("*a")
