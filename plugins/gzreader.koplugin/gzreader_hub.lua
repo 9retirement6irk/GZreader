@@ -397,19 +397,7 @@ function Hub.feedsDigest(feeds)
     return digest("feeds\2" .. table.concat(parts, "\2"))
 end
 
---- The feeds this Kindle's paper is made from (gzreader_daily.lua's Daily.feeds: GZreader's own that are ticked, and
---- the person's own, addresses and all), and a digest of them. The hub makes the paper from them (gzhub/dailypaper.py).
-function Hub.paperList(plugin)
-    local list = require("gzreader_daily").feeds(plugin)
-    local parts = {}
-    for _i, f in ipairs(list) do parts[#parts + 1] = table.concat({ f.url or "", f.name or "", f.topic or "" }, "\1") end
-    return list, digest("list\2" .. table.concat(parts, "\2"))
-end
-
--- What a check-in says about the paper, and which parts count as changed
--- here. The plain part goes when it changed since the last check-in, or
--- when this device has never had the hub's. The person's own feeds go the
--- same way, sealed, and only once this device holds their key.
+-- Check-in syncs settings and sealed feeds, never readable personal feed URLs.
 function paperReport(plugin, st)
     local state = Hub.paperState(plugin)
     if not state then Hub.paper_sent = nil; return nil, {} end
@@ -420,10 +408,6 @@ function paperReport(plugin, st)
     local body, changed = { rev = st.paper_rev or 0, feeds_rev = st.feeds_rev or 0, key = key ~= nil }, {}
     if st.paper_rev ~= nil and sent.plain ~= st.paper_seen then changed[#changed + 1] = "paper" end
     if #changed > 0 or st.paper_rev == nil then body.state = state end
-    -- (the feeds the hub makes the paper from: sent when they changed here, or the hub hasn't them)
-    local list, list_digest = Hub.paperList(plugin)
-    sent.list = list_digest
-    if st.list_seen ~= list_digest then body.list, sent.with_list = require("gzreader_json").list(list), true end
     if key then
         local feeds_changed = st.feeds_rev ~= nil and sent.feeds ~= st.feeds_seen
         if feeds_changed or st.feeds_rev == nil then
@@ -621,15 +605,6 @@ function Hub.apply(plugin, answer, sent)
             Hub.applyPaper(plugin, p.state)
             st.paper_rev, st.paper_seen = tonumber(p.rev), Hub.paperDigest(Hub.paperState(plugin))
             if st.paper_seen ~= was_sent.plain then Log.info("hub: the daily paper set by the hub") end
-        end
-    end
-    if p and was_sent then
-        -- (the paper made on the hub: offered by this hub? And has it the feeds this Kindle sent?)
-        st.paper_edition = p.edition == true or nil
-        if type(p.list) ~= "string" then
-            st.list_seen = nil
-        elseif was_sent.with_list then
-            st.list_seen = was_sent.list
         end
     end
     if p and was_sent and tonumber(p.feeds_rev) and tonumber(p.feeds_rev) > 0 then

@@ -943,12 +943,13 @@ pictures (the size for this screen), and with its AI on, the summaries and the o
 (GZreader's own that are ticked, and the person's own: addresses and all) and how it wants its paper, and waits;
 the hub answers 202 while it's still making it. Anything wrong, and the Kindle makes the paper itself as before. ]]
 Daily.HUB_PATH = "/api/v1/paper/edition"
+Daily.HUB_STATUS_PATH = "/api/v1/paper/status"
 Daily.HUB_TRIES = 60   -- times asked (about 10 minutes, at the hub's "wait" each)
 
 --- This Kindle's hub, when it makes the paper: { server, id, token }, or nil.
 function Daily.hubCfg(plugin)
     local h = plugin and plugin.store and type(plugin.store.hub) == "table" and plugin.store.hub or nil
-    if not (h and h.paper_edition == true and h.server and h.token) then return nil end
+    if not (h and h.server and h.token) then return nil end
     return { server = h.server, id = h.id, token = h.token }
 end
 
@@ -972,6 +973,9 @@ end
 --- `sleep(seconds)`. A story's picture becomes `image = "hub:<id>"` (fetched from the hub with the pictures).
 function Daily.fromHub(ask, request, sleep)
     for _try = 1, Daily.HUB_TRIES do
+        -- Check live, without any feed URLs. If the Hub is old, off or unreachable, stay on the Kindle.
+        local status, policy = request("GET", Daily.HUB_STATUS_PATH)
+        if status ~= 200 or type(policy) ~= "table" or policy.on ~= true then return nil, "hub paper not enabled" end
         local code, data = request("POST", Daily.HUB_PATH, ask)
         if code == 200 and type(data) == "table" and type(data.sections) == "table" and #data.sections > 0 then
             for _i, s in ipairs(data.sections) do

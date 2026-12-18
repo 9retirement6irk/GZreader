@@ -1048,7 +1048,7 @@ def paper_form(config, csrf, entry, manager):
     count = ("%d of their own feed%s, sealed." % (own, "" if own == 1 else "s")) if own else "None of their own feeds here."
     own_part = ('<p class="note">%s</p><div data-vault="paper" data-person="%d">%s</div>' % (count, person["id"], locked_html("their own feeds")) if manager
                 else '<p class="note">%s Add or change them on your Kindle.</p>'
-                % ("%d of your own feed%s, kept sealed for your other Kindles (your Kindles also give the hub them to make your paper)." % (own, "" if own == 1 else "s")
+                % ("%d of your own feed%s, kept sealed for your other Kindles (also sent in readable form when your Kindle asks the hub to make an edition)." % (own, "" if own == 1 else "s")
                    if own else "None of your own feeds here."))
     return ('<p><a class="button plain" href="%s/paper/%d/preview">%sPreview %s paper</a> <span class="note">as the hub would make it today</span></p>'
             % (escape(config.prefix), person["id"], icon("paper", 18), "your" if not manager else escape(person_name(person)) + "'s")) + (
@@ -1686,7 +1686,7 @@ def dailypaper_page(config, user, csrf, s, ai_paper, readers, notice=None, error
             'with the household\'s below. Each feed, story and picture is fetched once for everyone.</p>'
             '<div class="card"><form method="post" action="%s/dailypaper/settings">%s'
             '<p><label class="switch"><input type="checkbox" name="on" value="1"%s> <b>Make the paper on the hub</b></label><br>'
-            '<span class="note">Off: each Kindle fetches and makes its own, as before the hub did it.</span></p>'
+            '<span class="note">Off: each Kindle makes its own. The hub deletes readable copies of personal feed lists; encrypted sync keeps working.</span></p>'
             '<p><label class="switch"><input type="checkbox" name="ahead" value="1"%s> <b>Make it ahead each morning</b></label> from '
             '<select name="hour" aria-label="Hour">%s</select> <span class="note">(each reader\'s own time; for those who read one in the last week: %d now)</span></p>'
             '<p><label class="switch"><input type="checkbox" name="full" value="1"%s> <b>Whole stories</b></label> '
