@@ -682,7 +682,7 @@ Daily.SUMMARY_SYSTEM = "You write the short summaries a newspaper prints under i
 --- What to ask for a story's summary: { system, text, max_tokens, timeout }.
 --- The story's headline and text only: never its address, nor anything of yours.
 function Daily.summaryQuestion(item)
-    return { system = Daily.SUMMARY_SYSTEM, max_tokens = 300, timeout = 40,
+    return { system = Daily.SUMMARY_SYSTEM, max_tokens = 300, timeout = 40, what = "paper",
         text = "Headline: " .. tostring(item.title or "") .. "\n\nStory:\n" .. Feeds.cut(item.text or "", Daily.AI_TEXT) }
 end
 
@@ -707,7 +707,7 @@ function Daily.orderQuestion(list, good)
         local start = Feeds.cut(tostring(st.item.text or ""):gsub("%s+", " "), 160)
         lines[#lines + 1] = string.format("%d. [%s] %s: %s", n, tostring(st.topic or ""), tostring(st.item.title or ""), start)
     end
-    return { system = good == false and Daily.ORDER_SYSTEM_PLAIN or Daily.ORDER_SYSTEM, max_tokens = 400, timeout = 60,
+    return { system = good == false and Daily.ORDER_SYSTEM_PLAIN or Daily.ORDER_SYSTEM, max_tokens = 400, timeout = 60, what = "paper",
         text = "The stories:\n" .. table.concat(lines, "\n") }
 end
 
@@ -935,6 +935,76 @@ function Daily.due(plugin, now)
     return not edition or edition.day ~= Daily.day(now)
 end
 
+---------------------------------------------------------------- made on the hub
+
+--[[ The paper made on the device hub (gzhub/dailypaper.py), when this Kindle is joined to a hub that makes it: the
+hub fetches the feeds (each once for the household, ahead of time in the morning), the stories' pages and their
+pictures (the size for this screen), and with its AI on, the summaries and the order. The Kindle sends its feeds
+(GZreader's own that are ticked, and the person's own: addresses and all) and how it wants its paper, and waits;
+the hub answers 202 while it's still making it. Anything wrong, and the Kindle makes the paper itself as before. ]]
+Daily.HUB_PATH = "/api/v1/paper/edition"
+Daily.HUB_TRIES = 60   -- times asked (about 10 minutes, at the hub's "wait" each)
+
+--- This Kindle's hub, when it makes the paper: { server, id, token }, or nil.
+function Daily.hubCfg(plugin)
+    local h = plugin and plugin.store and type(plugin.store.hub) == "table" and plugin.store.hub or nil
+    if not (h and h.paper_edition == true and h.server and h.token) then return nil end
+    return { server = h.server, id = h.id, token = h.token }
+end
+
+--- What the hub is asked for: the day, this Kindle's time zone, the feeds, and how it wants its paper
+--- (`opts`: { full, pictures, ai, how }); its screen's size, for the pictures. Pure but for the screen.
+function Daily.hubAsk(feeds, now, opts)
+    local w, h, colour
+    pcall(function()
+        local Screen = require("device").screen
+        w, h = Screen:getWidth(), Screen:getHeight()
+        colour = require("gzreader_colour").enabled() == true
+    end)
+    local tz = os.time(os.date("*t", now)) - os.time(os.date("!*t", now))
+    local how = opts.how or {}
+    return { day = Daily.day(now), tz = tz, feeds = require("gzreader_json").list(feeds), full = opts.full ~= false,
+        pictures = opts.pictures ~= false, ai = opts.ai == true, ai_order = how.ai == true, good = how.style ~= "mixed",
+        screen = { w = tonumber(w), h = tonumber(h), colour = colour == true } }
+end
+
+--- The edition from the hub, or nil and why. `request(method, path, body)` → status, answer (Hub.request's);
+--- `sleep(seconds)`. A story's picture becomes `image = "hub:<id>"` (fetched from the hub with the pictures).
+function Daily.fromHub(ask, request, sleep)
+    for _try = 1, Daily.HUB_TRIES do
+        local code, data = request("POST", Daily.HUB_PATH, ask)
+        if code == 200 and type(data) == "table" and type(data.sections) == "table" and #data.sections > 0 then
+            for _i, s in ipairs(data.sections) do
+                if type(s.items) ~= "table" then return nil, "not an edition" end
+                for _j, item in ipairs(s.items) do
+                    local pic = type(item.pic) == "table" and item.pic or nil
+                    if pic and type(pic.id) == "string" and pic.id:match("^%x+$") then item.image = "hub:" .. pic.id end
+                    item.pic = nil
+                end
+            end
+            data.failed = type(data.failed) == "table" and data.failed or {}
+            data.day = ask.day
+            return data
+        end
+        if code ~= 202 then
+            return nil, type(code) == "number" and ("the hub answered " .. code .. (type(data) == "table" and data.error and (": " .. tostring(data.error)) or "")) or tostring(data or "unreachable")
+        end
+        sleep(math.max(2, math.min(30, tonumber(type(data) == "table" and data.wait) or 10)))
+    end
+    return nil, "the hub took too long"
+end
+
+--- Fetch a picture: "hub:<id>" from the hub (`request` as Daily.fromHub's), any other from its site.
+function Daily.hubPictures(request)
+    return function(url)
+        local id = type(url) == "string" and url:match("^hub:(%x+)$")
+        if not id then return Daily.fetchPicture(url) end
+        local code, _, raw = request("GET", "/api/v1/paper/pictures/" .. id)
+        if code == 200 and type(raw) == "string" and #raw <= Daily.MAX_PICTURE_BYTES then return raw end
+        return nil, "http_" .. tostring(code)
+    end
+end
+
 --- Fetch the feeds in the background and keep the new edition.
 --- on_done(ok, err): err "busy", "off", "no feeds", "unreachable", "empty", "timeout".
 function Daily.refresh(plugin, on_done)
@@ -954,9 +1024,25 @@ function Daily.refresh(plugin, on_done)
     local ai = Daily.aiOn(plugin) and require("gzreader_ai").snapshot(plugin) or nil
     -- (the order asked for: Settings → Daily paper → Story order)
     local how = Daily.how(plugin)
+    -- (made on the hub, when this Kindle's hub makes it: what it's asked, copied now)
+    local hub = Daily.hubCfg(plugin)
+    local hub_ask = hub and Daily.hubAsk(feeds, now, { full = full, pictures = pictures, ai = Daily.aiWanted(plugin), how = how }) or nil
     require("gzreader_async").run({}, function()
-        local edition, err = Daily.build(feeds, now, Daily.fetch)
+        local edition, err
+        local request = hub and function(method, path, body)
+            return require("gzreader_hub").request(method, hub.server, path, body, { id = hub.id, token = hub.token }, 60)
+        end or nil
+        if hub_ask then
+            edition, err = Daily.fromHub(hub_ask, request, function(s) require("ffi/util").sleep(s) end)
+            if edition then
+                Log.info("daily paper: made on the hub:", Daily.count(edition), "stories,", edition.ai == "hub" and "with its AI" or "without AI")
+            else
+                Log.warn("daily paper: not from the hub (", tostring(err), "): made here")
+            end
+        end
+        if not edition then edition, err = Daily.build(feeds, now, Daily.fetch) end
         if not edition then return nil, err end
+        local from_hub = edition.made_by == "hub"
         Daily.arrange(edition, how)
         -- (the day's weather, for the front page's box: gzreader_weather.lua)
         if weather_plan then
@@ -965,19 +1051,19 @@ function Daily.refresh(plugin, on_done)
             if not edition.weather then Log.warn("daily paper: no weather") end
         end
         -- (whole stories: the short ones' own pages, after the weather and before the pictures)
-        if full then
+        if full and not from_hub then
             edition.full, edition.pages = Daily.addFullText(edition, Daily.fetchPage)
         end
         -- (pictures: after the stories, into the cache folder; a new edition's replace the old one's)
         if pictures then
             Daily.clearPictures()
-            edition.pictures = Daily.addPictures(edition, Daily.pictureDir(), Daily.fetchPicture)
+            edition.pictures = Daily.addPictures(edition, Daily.pictureDir(), from_hub and Daily.hubPictures(request) or Daily.fetchPicture)
         else
             Daily.addPictures(edition, Daily.pictureDir(), function() return nil end)
             Daily.clearPictures()
         end
         -- (the AI edition: each story's summary, last, so a slow service delays nothing else)
-        if ai then
+        if ai and not (from_hub and edition.ai == "hub") then
             local AI = require("gzreader_ai")
             local why
             -- (first the order the AI chooses: the summaries then go to the paper's first stories)

@@ -34,6 +34,8 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 from . import auth, backups, dbbackup, dictionary, games, packfile, pages, paper, pictures, stickers
 from .config import Config
+from . import aigateway
+from . import dailypaper
 from .db import Database
 
 VERSION = "0.1.0"
@@ -157,6 +159,7 @@ class Hub:
         self.codes = auth.Attempts(limit=10, wait=60)
         self.games = games.Games(self.db)
         self.stickers = stickers.Library(self.db)
+        self.ai = aigateway.Gateway(self.db, config)  # (the household's AI gateway: gzhub/aigateway.py)
         self.papers = pictures.Library(self.db, "papers")
         self.wallpapers = pictures.Library(self.db, "wallpapers")
         self.ornaments = pictures.Library(self.db, "ornaments")
@@ -166,6 +169,8 @@ class Hub:
         paper.scrub(self.db)
         self.log = lambda line: print(line, file=sys.stderr, flush=True)
         self.noisy, self.noisy_lock = [], threading.Lock()
+        # (the daily paper made on the hub: gzhub/dailypaper.py)
+        self.paper = dailypaper.Paper(self.db, config, self.ai, lambda line: self.log(line))
 
     NOISY = ("signin_failed", "signin_held", "enrol_failed")  # (kinds a stranger can cause: at most NOISY_MAX in NOISY_SECONDS)
     NOISY_MAX, NOISY_SECONDS = 30, 600
@@ -410,6 +415,9 @@ class RequestHandler(BaseHTTPRequestHandler):
             return self.pictures_portal("wallpapers", path, get, user, session)
         if path == "/ornaments" or path.startswith("/ornaments/"):
             return self.pictures_portal("ornaments", path, get, user, session)
+        if path == "/play" or path.startswith("/play/") or path == "/static/play.js":
+            from . import play  # (playing the games on these pages: gzhub/play.py)
+            return play.handle(self, path, get, user, session)
         match = re.fullmatch(r"/hub/backups/([A-Za-z0-9._-]+)", path)
         if match and get and user["is_admin"]:
             return self.hub_backup_download(user, match.group(1))
@@ -417,6 +425,10 @@ class RequestHandler(BaseHTTPRequestHandler):
             return self.devices_page(user, session)
         if path == "/activity" and get:
             return self.activity_page(user, session)
+        if path == "/ai" and get:
+            return self.ai_page(user, session)
+        if path == "/ai/settings" and get and user["is_admin"]:
+            return self.ai_settings_page(user, session)
         if path == "/games" and get:
             return self.games_page(user, session)
         match = re.fullmatch(r"/games/(\d+)", path)
@@ -431,6 +443,10 @@ class RequestHandler(BaseHTTPRequestHandler):
                 return self.reply(403, pages.message(self.hub.config, "Not done", "The form was out of date. Go back and try again.", user, session["csrf"]))
             if path == "/games/settings" and user["is_admin"]:
                 return self.games_settings(user, session, data)
+            if path == "/ai/settings" and user["is_admin"]:
+                return self.ai_settings(user, session, data)
+            if path == "/ai/test" and user["is_admin"]:
+                return self.ai_test(user, session)
             match = re.fullmatch(r"/games/(\d+)/(open|shut|settings|close)", path)
             if match:
                 return self.game_action(user, session, int(match.group(1)), match.group(2), data)
@@ -735,6 +751,67 @@ class RequestHandler(BaseHTTPRequestHandler):
         self.note("games_settings", "%s changed the household's game settings." % self.who(user), user["id"])
         return self.games_page(user, session, notice="Saved. New games follow them; games going on keep theirs.")
 
+    def ai_page(self, user, session, notice=None, error=None):
+        """The AI tab: what the household (a manager) or this person (a member) used through the hub's AI."""
+        g = self.hub.ai
+        period = self.query.get("period") if self.query.get("period") in ("month", "30", "all") else "month"
+        failed = self.query.get("failed") == "1"
+        s = g.settings()
+        view = g.overview(period, None if user["is_admin"] else user["id"], failed=failed)
+        return self.reply(200, pages.ai_page(self.hub.config, user, session["csrf"], s, view, period, failed, ready=g.ready(s), model=g.model(s),
+                                             my_limit=g.limit_of(user["id"], s), notice=notice, error=error))
+
+    def ai_settings_page(self, user, session, notice=None, error=None):
+        g = self.hub.ai
+        s = g.settings()
+        people = [{"id": p["id"], "name": pages.person_name(p), "limit": g.limit_of(p["id"], s), "spent": g.spent(p["id"])} for p in self.hub.db.people()]
+        return self.reply(200, pages.ai_settings_page(self.hub.config, user, session["csrf"], s, people, ready=g.ready(s), key_set=bool(g.key()),
+                                                      key_env=g.key_from_env(), model=g.model(s), spent_all=g.spent_all(), notice=notice, error=error))
+
+    def ai_settings(self, user, session, data):
+        g = self.hub.ai
+        s = g.settings()
+
+        def money(key):
+            value = (data.get(key) or "").strip().lstrip("$")
+            try:
+                return round(float(value), 2) if value and float(value) > 0 else None
+            except ValueError:
+                return None
+        service = data.get("service") if data.get("service") in ("claude", "openai") else s["service"]
+        url = (data.get("url") or "").strip()
+        if service == "openai" and url and not (url.startswith("https://") or url.startswith("http://")):
+            return self.ai_settings_page(user, session, error="The service's address has to start with https:// (or http:// on your own network).")
+        model = (data.get("model_other") or "").strip() or (data.get("model") or "").strip()
+        s.update(on=data.get("on") == "1", service=service, url=url if service == "openai" else "", model=model[:80], limit=money("limit"),
+                 alert=data.get("alert") == "1")
+        for p in self.hub.db.people():
+            v = (data.get("limit_%d" % p["id"]) or "").strip()
+            if v == "" or not money("limit_%d" % p["id"]):
+                s["limits"].pop(str(p["id"]), None)
+            else:
+                s["limits"][str(p["id"])] = money("limit_%d" % p["id"])
+        name, pin, pout = (data.get("price_model") or "").strip()[:80], money("price_in"), money("price_out")
+        if name and pin is not None and pout is not None:
+            s["prices"][name] = [pin, pout]
+        g.save(s)
+        if data.get("forget_key") == "1" and not g.key_from_env():
+            g.set_key("")
+            self.note("ai_key", "%s took the hub's AI key away." % self.who(user), user["id"])
+        elif (data.get("key") or "").strip() and not g.key_from_env():
+            g.set_key(data["key"].strip(), by=self.who(user))
+            self.note("ai_key", "%s set the hub's AI key." % self.who(user), user["id"])
+        self.note("ai_settings", "%s changed the hub's AI (%s, %s)." % (self.who(user), "on" if s["on"] else "off", g.name(s)), user["id"])
+        if s["on"] and not g.ready():
+            return self.ai_settings_page(user, session, error="Saved, but the hub's AI isn't working yet: it needs a key, a model, and for an online service its address.")
+        return self.ai_settings_page(user, session, notice="Saved. Kindles take it at their next check-in.")
+
+    def ai_test(self, user, session):
+        ok, why = self.hub.ai.test(user["id"])
+        if ok:
+            return self.ai_settings_page(user, session, notice="It works: %s." % why)
+        return self.ai_settings_page(user, session, error="It didn't work: %s." % why)
+
     def hub_backup_download(self, user, name):
         """A copy of the hub's database, to keep somewhere else (managers only)."""
         where = self.hub.dbbackups.path(name)
@@ -813,6 +890,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             self.note("person_removed", "%s removed %s, with their Kindles." % (self.who(user), self.who(person)), user["id"], person_id)
             db.remove_user(person_id)
             self.hub.backups.forget_person(person_id)
+            self.hub.paper.forget(person_id)
             self.hub.log("people: a person was removed, with their devices")
             return self.redirect("/")
         return self.redirect("/users/%d?s=account" % person_id)
@@ -917,6 +995,11 @@ class RequestHandler(BaseHTTPRequestHandler):
             elif has_key and sent.get("key") is True and feeds_rev and sent.get("feeds_rev") != feeds_rev:
                 answer["feeds"] = sealed
             answer["feeds_rev"] = feeds_rev
+            # (the person's feeds, addresses and all, for the paper the hub makes: kept in a file of its own)
+            if isinstance(sent.get("list"), list):
+                self.hub.paper.take_feeds(dev["user_id"], sent["list"])
+            answer["list"] = self.hub.paper.kept(dev["user_id"]).get("digest")
+            answer["edition"] = True
             return answer
 
     def backup_delete(self, user, session, backup_id):
@@ -1424,6 +1507,11 @@ class RequestHandler(BaseHTTPRequestHandler):
                 return self.api_pictures("ornaments", path)
             if path.startswith("/api/v1/dictionary/"):
                 return self.api_dictionary(path)
+            if path.startswith("/api/v1/paper/pictures/"):
+                data, kind = self.hub.paper.picture_file(path.rsplit("/", 1)[1])
+                if not data:
+                    return self.json(404, {"error": "not_found"})
+                return self.reply(200, data, "image/" + ("jpeg" if kind == "jpg" else kind))
             if path.startswith("/api/v1/backups"):
                 return self.api_backups(dev, path, True, {})
             return self.api_games(dev, path, True, {})
@@ -1440,6 +1528,17 @@ class RequestHandler(BaseHTTPRequestHandler):
             return self.json(401, {"error": "unknown_device"})
         if path == "/api/v1/checkin":
             return self.api_checkin(dev, data)
+        if path == "/api/v1/ai/ask":
+            # (the hub as the household's AI gateway: gzhub/aigateway.py; nothing of it logged)
+            status, answer = self.hub.ai.ask(dev, data)
+            if status == 200:
+                for line in self.hub.ai.alerts(dev["user_id"], self.who(dev["user_id"])):
+                    self.note("ai_limit", line, None, dev["user_id"], dev["id"])
+            return self.json(status, answer)
+        if path == "/api/v1/paper/edition":
+            # (the daily paper made on the hub: gzhub/dailypaper.py; the feeds' addresses never logged)
+            status, answer = self.hub.paper.request(dev, data)
+            return self.json(status, answer)
         if path == "/api/v1/vault/item":
             return self.api_vault_item(dev, data)
         if path.startswith("/api/v1/backups"):
@@ -1726,6 +1825,8 @@ class RequestHandler(BaseHTTPRequestHandler):
         answer["papers"] = {"rev": self.hub.papers.rev()}
         answer["wallpapers"] = {"rev": self.hub.wallpapers.rev()}
         answer["ornaments"] = {"rev": self.hub.ornaments.rev()}
+        # (the hub's AI, when a manager has set one up: the Kindle asks through the hub, the key stays here)
+        answer["ai"] = self.hub.ai.for_device() or {"on": False}
         shared = self.state_checkin(dev, data)
         if shared is not None:
             answer["state"] = shared
@@ -1743,6 +1844,7 @@ def main():
         return 2
     hub = Hub(config)
     server = hub.serve()
+    hub.paper.start()
     hub.dbbackups.start(lambda name: hub.activity("hub_backup", "A copy of the hub's database was made, as each night (%s)." % name))
     print("gzhub %s%s listening on %s:%d%s" % (VERSION, (" (" + config.build + ")") if config.build else "", config.host, config.port,
                                               (", at " + config.base_url) if config.base_url else ""), file=sys.stderr, flush=True)
