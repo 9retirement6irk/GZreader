@@ -137,6 +137,31 @@ Documents are kept readable in the database and never logged. `checkin` also tak
 
 `checkin` answers `games: {unread, your_turn, invites}`. Message texts and events are kept readable in the database and never logged. What a move means is the devices' business: the hub can't tell a legal move from an illegal one.
 
+## The AI gateway
+
+`gzhub/aigateway.py`. One AI key on the hub for the household: Kindles ask through the hub and never hold the key.
+
+- **Setting it up** (managers, **AI** → **Settings**, `/ai/settings`): the service (Claude, or one that speaks OpenAI's Chat Completions API, with its address), the model, and the key. The key is kept in `/data/ai_key` (mode 600), not in the database, so the nightly database copies don't carry it. `HUB_AI_KEY` in the environment is used instead when set, and can't be changed on the page.
+- **Asking**: `POST /api/v1/ai/ask`, signed like a device's other requests, `{text, system, history: [{role, text}], pngs: [base64 PNG], max_tokens, what}` → `{text, model}`. Errors: `409 no_gateway`, `402 limit` with `whose` (`person` or `household`: whose monthly limit is reached), `502 service` with `why`, `400 bad_request`. The hub asks again once, changed, where the Kindle used to (an OpenAI-style model that wants `max_completion_tokens`; an answer cut off before any text). `checkin` answers `ai: {on, name, model}` or `{on: false}`.
+- **Usage**: each request is a row in `ai_usage`: when, person, Kindle, what it was for (`what`, the Kindle's word), model, tokens in and out (the service's own count), cost, time taken, and whether it worked. What was asked and answered is never kept or logged. Rows older than 400 days are deleted.
+- **Cost** is worked out from the prices on the AI tab, in USD per million tokens. Claude's are filled in from Anthropic's list as of December 2026 (Haiku 5.5 $0.10/$0.50, Sonnet 5.5 $2/$10, Opus 5.5 $4/$20). A dated model name is priced as its undated one. A model with no price counts as $0, and the page says so.
+- **Limits**: a month's limit in USD for the household (everyone's spending together) and one per person; months are UTC. With `alert` on, the activity log notes it once a month (`ai_limit`) when a person or the household reaches 80%.
+- **Try it**: `POST /ai/test` (managers) asks for one word with the saved key and model; recorded as a request (`what` "test", no Kindle) and shown as "Last tried" on Settings. Who set the key and when are kept in the settings (never the key).
+- **The page**: `GET /ai?period=month|30|all&failed=1`. Managers see the household, members their own use.
+
+## The daily paper
+
+`gzhub/dailypaper.py`. The hub makes each Kindle's daily paper: feeds, whole stories and pictures fetched once for the household (in parallel, kept: a feed 75 minutes, a page 2 days, a picture 3 days), summaries and the order through the AI gateway (a summary once a story, kept 4 days in `paper_summaries`).
+
+- **The feeds**: a Kindle sends the list its paper is made from (`paper.list`: `[{url, name, topic}]`, GZreader's own that are ticked and the person's own) at check-in when it changed, and with each request. Kept in `/data/paper/feeds/<person>.json` (mode 600), not in the database. The check-in answer's `paper.list` is the digest the hub has (null: none) and `paper.edition: true` says the hub makes papers. An address is never logged: its site only.
+- **An edition**: `POST /api/v1/paper/edition {day, tz, feeds, full, pictures, ai, ai_order, good, screen: {w, h, colour}}` → `200` the edition in `gzreader_daily.lua`'s shape (with `made_by: "hub"`; `ai: "hub"`, `summaries` and `ai_order` when the hub's AI did them; a story's picture as `pic: {id, kind}`), or `202 {wait}` while it's being made (a reverse proxy may cut a request after 100 s), `400`, or `502 {error}`. `GET /api/v1/paper/pictures/<id>` serves a picture.
+- **Laid out for the Kindle**: of the sizes a feed offers a picture in (`media:content` widths, `srcset`), the smallest at least two thirds of the screen's width; with pictures on, the AI is asked to open with a story with a picture.
+- **Made ahead**: every 10 minutes the hub looks for people whose local time (their Kindle's `tz`) is between 4 and 5 and who read a paper made here in the last 7 days, and makes theirs once that day, so feeds, pages, pictures and summaries are waiting. Its AI use is counted under the person, with no Kindle ("The hub" on the AI tab).
+- Feeds and pages are read as `gzreader_feeds.lua` and `gzreader_article.lua` read them, in Python.
+- **The household's settings** (Customization → Daily paper, `/dailypaper`; `hub_settings` key `paper_hub`): made on the hub or not (off: `409 off`, and the check-in's `paper.edition` is false, so Kindles make their own), made ahead and its hour, whole stories, stories from each feed and in each section, and up to 12 feeds of the household's own, added to everyone's.
+- **Previews**: `/paper/<person>/preview` (managers; a member their own) and `/dailypaper/preview` (GZreader's own feeds, `DEFAULT_URLS`, and the household's), laid out as a newspaper page; pictures from `/paper/pictures/<id>`. Made in the background (the page says so and is asked again); a preview asks the AI for nothing.
+- **The AI's part** (AI → Settings → Daily paper summaries; the gateway's `paper_on`, `paper_model`): off, the gateway refuses `what: "paper"` (`403 paper_off`) and the hub writes none; `paper_model` is the model asked for the paper.
+
 ## The vault
 
 The vault's script on a manager's Users page (`gzhub/static/vault.js`) does all the encryption in the manager's browser; the hub stores what it's given.

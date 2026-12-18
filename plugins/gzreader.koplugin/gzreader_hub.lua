@@ -397,6 +397,15 @@ function Hub.feedsDigest(feeds)
     return digest("feeds\2" .. table.concat(parts, "\2"))
 end
 
+--- The feeds this Kindle's paper is made from (gzreader_daily.lua's Daily.feeds: GZreader's own that are ticked, and
+--- the person's own, addresses and all), and a digest of them. The hub makes the paper from them (gzhub/dailypaper.py).
+function Hub.paperList(plugin)
+    local list = require("gzreader_daily").feeds(plugin)
+    local parts = {}
+    for _i, f in ipairs(list) do parts[#parts + 1] = table.concat({ f.url or "", f.name or "", f.topic or "" }, "\1") end
+    return list, digest("list\2" .. table.concat(parts, "\2"))
+end
+
 -- What a check-in says about the paper, and which parts count as changed
 -- here. The plain part goes when it changed since the last check-in, or
 -- when this device has never had the hub's. The person's own feeds go the
@@ -411,6 +420,10 @@ function paperReport(plugin, st)
     local body, changed = { rev = st.paper_rev or 0, feeds_rev = st.feeds_rev or 0, key = key ~= nil }, {}
     if st.paper_rev ~= nil and sent.plain ~= st.paper_seen then changed[#changed + 1] = "paper" end
     if #changed > 0 or st.paper_rev == nil then body.state = state end
+    -- (the feeds the hub makes the paper from: sent when they changed here, or the hub hasn't them)
+    local list, list_digest = Hub.paperList(plugin)
+    sent.list = list_digest
+    if st.list_seen ~= list_digest then body.list, sent.with_list = require("gzreader_json").list(list), true end
     if key then
         local feeds_changed = st.feeds_rev ~= nil and sent.feeds ~= st.feeds_seen
         if feeds_changed or st.feeds_rev == nil then
@@ -523,6 +536,26 @@ function Hub.rename(plugin, name)
 end
 
 --- The hub's answer to a check-in, applied. `sent` is what was reported.
+--- What the check-in said of the hub's AI ({ on, name, model }): kept; the service in use changes when it's turned
+--- on or off at the hub (a service chosen on the Kindle in between stays chosen).
+function Hub.applyAi(plugin, ai)
+    local st = plugin.store.hub
+    if type(st) ~= "table" then return end
+    local was = type(st.ai) == "table" and st.ai.on == true
+    local on = ai.on == true
+    st.ai = on and { on = true, name = type(ai.name) == "string" and ai.name:sub(1, 40) or nil,
+        model = type(ai.model) == "string" and ai.model:sub(1, 80) or nil } or nil
+    if on == was then return end
+    plugin.store.ai = type(plugin.store.ai) == "table" and plugin.store.ai or {}
+    if on then
+        plugin.store.ai.provider = "hub"
+    elseif plugin.store.ai.provider == "hub" then
+        plugin.store.ai.provider = nil
+    end
+    Log.info("hub: the hub's AI turned", on and "on: asking through the hub" or "off: this Kindle's own key, if any")
+    if plugin.saveSoon then plugin:saveSoon() end
+end
+
 function Hub.apply(plugin, answer, sent)
     local st = plugin.store.hub
     if type(st) ~= "table" then return end
@@ -532,6 +565,9 @@ function Hub.apply(plugin, answer, sent)
     local Actions = require("gzreader_hubactions")
     if type(sent) == "table" and sent.actions_done then Actions.sent(plugin, sent.actions_done) end
     if type(answer) == "table" and type(answer.actions) == "table" then Actions.take(plugin, answer.actions) end
+    -- (the hub's AI, when a manager set one up: gzreader_ai.lua asks through it. Turned on at the hub, it's the
+    -- one used; turned off, the Kindle's own key is used again)
+    if type(answer) == "table" and type(answer.ai) == "table" then Hub.applyAi(plugin, answer.ai) end
     -- (games waiting on this person and invites to them: the game board's Friends card, gzreader_gamefriends.lua)
     local g = type(answer) == "table" and type(answer.games) == "table" and answer.games or nil
     if g then st.games = { your_turn = tonumber(g.your_turn) or 0, invites = tonumber(g.invites) or 0 } end
@@ -585,6 +621,15 @@ function Hub.apply(plugin, answer, sent)
             Hub.applyPaper(plugin, p.state)
             st.paper_rev, st.paper_seen = tonumber(p.rev), Hub.paperDigest(Hub.paperState(plugin))
             if st.paper_seen ~= was_sent.plain then Log.info("hub: the daily paper set by the hub") end
+        end
+    end
+    if p and was_sent then
+        -- (the paper made on the hub: offered by this hub? And has it the feeds this Kindle sent?)
+        st.paper_edition = p.edition == true or nil
+        if type(p.list) ~= "string" then
+            st.list_seen = nil
+        elseif was_sent.with_list then
+            st.list_seen = was_sent.list
         end
     end
     if p and was_sent and tonumber(p.feeds_rev) and tonumber(p.feeds_rev) > 0 then
