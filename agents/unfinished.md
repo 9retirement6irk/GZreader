@@ -24,6 +24,7 @@ Built from the other project's source or documentation and tested against a stan
 
 - Music Assistant and ToothSpin (speakers under House).
 - PinePods (podcasts).
+- A member connecting a service themselves: the browser's sealing is opened by gzreader_hubvault.lua in a test, but no real Kindle has connected that way yet.
 - BookOrbit: Library Dock upload, the story guide file, Reading Wrapped's numbers, Browse → Magazines, related books on a book's page.
 - Voice notes: recording was untested on hardware when first built (#669); check the later voice PRs' descriptions for what the owner has since reported.
 - CalDAV event creation (#701): Radicale only.

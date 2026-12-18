@@ -175,6 +175,18 @@ A person's page keeps their sign-ins (unlock the padlock first): Books (Grimmory
 - **Already signed in on a device?** Settings → Accounts and services → Device hub → **Send sign-ins to the hub** sends them to the hub, locked. (Grimmory passwords can't be sent: type that one on the hub.)
 - A service the hub signed in says **Managed by hub** on the device. Change it at the hub, or turn off **Sign-ins from the hub** on the device.
 
+### Members: their own services
+
+A member (someone who isn't a manager) sees the same sections on their own page: Books, Notes, Photos, Recipes, House, Calendar, Music, Podcasts and AI, each with a dot (green: connected).
+
+- **What's connected**: each section lists what their Kindles say they're connected to (for example "Sean's Kindle: BookOrbit · sean · books.example.com"), and whether a sign-in is kept at the hub for them.
+- **Connecting one themselves**: each section has the service's form (the other kind of Books under **Or Grimmory**). They fill it in and press **Send to my Kindles**.
+  - What they type is locked in their browser for their own Kindles' keys. The hub can't read it, and keeps it only until the Kindle takes it.
+  - Each Kindle connects at its next check-in, once Home is on screen. Its card under **Kindles** shows **Connect BookOrbit**, sent to it, then done or why not, and the Activity log says so too.
+  - A Kindle that has the person's key (handed over by a manager) also keeps it at the hub, locked, so their other Kindles and new ones get it too.
+  - Connecting again replaces what the Kindle had.
+  - A Kindle has to have checked in once since joining (it sends its key then). Calendar links are added on the Kindle's setup page or by a manager.
+
 The page needs HTTPS (passkeys too, and the hub's address must be a name, not a bare IP address). Passkeys belong to that address: if the hub moves to another one, add them again. Each device's key has a short name (like `16C0-6010`) shown on the hub and on the device: if they match, it's the right device.
 
 ## AI: one key for the household
