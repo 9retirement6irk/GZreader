@@ -1985,7 +1985,7 @@ class GameServer(HubCase):
         self.assertEqual(by_name["Sam"], {"id": self.ids["sam"], "name": "Sam", "stats": {}, "together": 0, "wins": 0, "losses": 0})
         self.assertEqual(Client(self.port).request("GET", "/api/v1/people")[0], 401)
         text = self.web.get("/games")[1]
-        self.assertIn('<a class="tab" href="/games" title="Games">', self.web.get("/")[1])
+        self.assertIn('<a class="tab" href="/play" title="Games">', self.web.get("/")[1])
         self.assertIn('<a class="tab on" href="/play" title="Games">', text)
         self.assertRegex(text, r'<a class="subtab on" href="/games" aria-current="page">.*Rooms and scores</a>')
         # (the Games page's leaderboard: all time, Mancala's top three)
@@ -3487,7 +3487,8 @@ class Wallpapers(Papers):
         self.assertIn('data-kind="wallpapers"', text)
         self.assertIn('data-format="jpeg"', text)
         self.assertIn('data-fit="1072x1448"', text)
-        self.assertIn('href="/wallpapers" title="Wallpapers"', text)
+        self.assertIn('<a class="tab on" href="/stickers" title="Customization">', text)  # (a sub-tab of Customization)
+        self.assertRegex(text, r'<a class="subtab on" href="/wallpapers" aria-current="page">.*Wallpapers</a>')
         self.assertIn("img-src 'self'", headers["Content-Security-Policy"])
         state = self.call("/wallpapers/data")[1]
         self.assertEqual([(pack["name"], len(pack["items"])) for pack in state["packs"]], [("Desk", 5), ("Paper and cloth", 5)])
