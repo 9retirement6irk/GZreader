@@ -7,6 +7,12 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "Device hub: members see which services their Kindles are connected to, and connect one themselves", text = "On the device hub, a member's own page now lists Books, Notes, Photos, Recipes, House, Calendar, Music, Podcasts and AI: what each of their Kindles is connected to, and a form to connect a service themselves. What they type is locked in their browser for their own Kindles, so the hub can't read it; each Kindle connects at its next check-in and, when it has the person's key, keeps it at the hub for their other Kindles. Needs the hub updated." },
+        },
+    },
+    {
         version = "2026.12.16",
         changes = {
             { short = "View: Widget board now brings the Library with it; Bookshelf, the lists and Tiles keep Downloads and the Catalog", text = "The quick panel's View offers Bookshelf, Widget board, List with details, Simple list and Tiles on every tab. Widget board is Home as cards with Downloads and the Catalog together as the Library; there is no separate Unified view. The board has covers on Continue reading and Also reading, and Discover's title opens a Discover page." },

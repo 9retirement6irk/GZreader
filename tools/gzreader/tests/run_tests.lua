@@ -26987,6 +26987,59 @@ print("Actions from the device hub: done once, an update or restart only on Home
     Update.install_once = nil
 end)()
 
+print("A sign-in typed on the person's own page at the hub: opened with this Kindle's key, connected, kept at the hub")
+;(function()
+    local HA = require("gzreader_hubactions")
+    local Hub = require("gzreader_hub")
+    local Vault = require("gzreader_hubvault")
+    local Async = require("gzreader_async")
+    local Update = require("gzreader_update")
+    local UIM = require("ui/uimanager")
+    local real = { signIn = Hub.signIn, vaultKey = Hub.vaultKey, request = Hub.request, run = Async.run, idle = Update.idlePlace, checkin = Hub.checkin,
+        announce = Hub.announce, sched = UIM.scheduleIn }
+    local ok, err = pcall(function()
+        local priv, pub = Vault.keypair()
+        local fake = { store = { hub = { server = "https://hub.example.com", token = "gzh_x", id = 4, priv = priv, pub = pub } }, saveSoon = function() end, save = function() end }
+        local signed, posted = {}, {}
+        Update.idlePlace = function() return "home" end
+        UIM.scheduleIn = function() end
+        Hub.checkin = function() end
+        Hub.announce = function() end
+        Hub.signIn = function(_p, d) signed[#signed + 1] = d; return d.token ~= "BAD", "refused" end
+        Hub.vaultKey = function() return nil end
+        local offer = Vault.sealOffer(pub, 4, { v = 1, service = "memos", server = "https://notes.example.com", token = "MEMOS-TOKEN" })
+        HA.take(fake, { { id = 21, action = "connect", service = offer.service, epk = offer.epk, sealed = offer.sealed } })
+        local d = fake.store.hub.actions_done
+        check(#signed == 1 and signed[1].server == "https://notes.example.com" and signed[1].token == "MEMOS-TOKEN" and d[#d].id == 21 and d[#d].ok == true
+            and d[#d].note == "connected", "opened with this Kindle's own key and connected with, as typed (no vault key here: not kept at the hub)")
+        -- with the person's vault key: also kept at the hub, sealed under it, replacing what was there
+        local vault_key = string.rep("k", 32)
+        Hub.vaultKey = function() return vault_key, 7 end
+        Async.run = function(_o, work, done) done(work()) end
+        Hub.request = function(method, server, path, body) posted[#posted + 1] = { method = method, path = path, body = body }; return 200, {} end
+        offer = Vault.sealOffer(pub, 4, { v = 1, service = "memos", server = "https://notes.example.com", token = "MEMOS-TOKEN-2" })
+        HA.take(fake, { { id = 22, action = "connect", service = "memos", epk = offer.epk, sealed = offer.sealed } })
+        local item = posted[1] and posted[1].body
+        local opened = item and Vault.openItem(vault_key, 7, { service = item.service, sealed = item.sealed })
+        check(posted[1] and posted[1].path == "/api/v1/vault/item" and item.replace == true and item.label == "notes.example.com" and opened and opened.token == "MEMOS-TOKEN-2",
+            "…and with the person's key here, kept at the hub sealed under it (replacing), for their other Kindles")
+        check(d[#d].id == 22 and d[#d].note == "connected, and kept at the hub for your other Kindles", "its card says so")
+        -- not for this Kindle, or refused by the service: said so, nothing connected
+        local other = Vault.sealOffer(pub, 5, { v = 1, service = "memos", server = "https://notes.example.com", token = "X" })
+        HA.take(fake, { { id = 23, action = "connect", service = "memos", epk = other.epk, sealed = other.sealed } })
+        check(d[#d].id == 23 and d[#d].ok == false and d[#d].note:find("wasn't locked for this Kindle", 1, true) and #signed == 2, "sealed for another Kindle: not opened, said so")
+        local bad = Vault.sealOffer(pub, 4, { v = 1, service = "memos", server = "https://notes.example.com", token = "BAD" })
+        HA.take(fake, { { id = 24, action = "connect", service = "memos", epk = bad.epk, sealed = bad.sealed } })
+        check(d[#d].id == 24 and d[#d].ok == false and d[#d].note == "refused" and #posted == 1, "refused by the service: said so, and nothing kept at the hub")
+        local swapped = Vault.sealOffer(pub, 4, { v = 1, service = "immich", server = "https://x.example.com", key = "K" })
+        HA.take(fake, { { id = 25, action = "connect", service = "memos", epk = swapped.epk, sealed = swapped.sealed } })
+        check(d[#d].id == 25 and d[#d].ok == false, "a sign-in for another service than the action says: not taken")
+    end)
+    check(ok, "a sign-in from the person's own page: " .. tostring(err))
+    Hub.signIn, Hub.vaultKey, Hub.request, Async.run, Update.idlePlace, Hub.checkin, Hub.announce, UIM.scheduleIn =
+        real.signIn, real.vaultKey, real.request, real.run, real.idle, real.checkin, real.announce, real.sched
+end)()
+
 print("The device hub: joining with a code, checking in, the name and the update switch both ways")
 ;(function()
     local Hub = require("gzreader_hub")
