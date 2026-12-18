@@ -9,7 +9,7 @@ return {
     {
         version = "next",
         changes = {
-            { short = "Scribe Colorsoft refreshes coloured ink when you pause", text = "Coloured strokes get one colour refresh together when you pause. Erasing over shaded paper restores the tint in the erased area." },
+            { short = "Scribe Colorsoft can show colour as you draw", text = "Live colour in the pen menu sends colour while you write or erase and skips the second pass when it succeeds. Turn it off to refresh colours at a pause." },
         },
     },
     {
