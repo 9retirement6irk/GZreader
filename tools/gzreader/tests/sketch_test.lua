@@ -1080,8 +1080,21 @@ print("== pen pressure and tilt (a Kindle with a pen)")
     check(Sketch.tilt(R, nil, nil) == nil and Sketch.tilt(R, 0, 0) == 0 and Sketch.tilt(R, 35, 0) == 0 and Sketch.tilt(R, 0, -40) == 0,
         "tilt: none told, none; a pen held to write (up to 40 degrees over) counts as upright")
     check(math.abs(Sketch.tilt(R, 50, 0) - 0.5) < 0.01 and Sketch.tilt(R, 0, -60) == 1 and Sketch.tilt(R, 63, 20) == 1
-        and math.abs(Sketch.tilt(R, 36, 36) - 0.546) < 0.01,
+        and math.abs(Sketch.tilt(R, 36, 36) - 0.289) < 0.01,
         "…from there to 60 degrees: 0 to 1, whichever way it leans (both axes together)")
+    local diag, angle = Sketch.tilt(R, 40, -40)
+    local side = Sketch.tilt(R, 49.87926, 0)
+    check(math.abs(diag - side) < 0.0001 and math.abs(angle - 49.87926) < 0.001
+        and diag == Sketch.tilt(R, -40, 40) and Sketch.tilt(R, -30, 30) == 0,
+        "the same physical lean shades equally at an angle and sideways")
+    check(Sketch.toolRadius("pencil", 10, 0.5, diag) == Sketch.toolRadius("pencil", 10, 0.5, side)
+        and Sketch.toolRadius("marker", 10, nil, diag) == Sketch.toolRadius("marker", 10, nil, side),
+        "the pencil and marker keep their widths when the pen turns")
+    local hundredths = {}
+    local scale = Sketch.noteRange(hundredths, 1024, 4000, -4000)
+    check(scale == diag and hundredths.lean_max == angle and hundredths.lean_sum == angle
+        and Sketch.tilt(hundredths, -9000, 20) == 1 and Sketch.tilt(hundredths, nil, 5000) == 0.5,
+        "the log and ink agree in hundredths of a degree, even with one axis or a horizontal pen")
     check(Sketch.toolRadius("pencil", 10, 0.5, 0) == Sketch.toolRadius("pencil", 10, 0.5) and math.abs(Sketch.toolRadius("pencil", 10, 0.5, 1) - 4 * Sketch.toolRadius("pencil", 10, 0.5)) <= 2
         and Sketch.toolRadius("pencil", 10, 0.5, 0.5) > 2 * Sketch.toolRadius("pencil", 10, 0.5),
         "the pencil laid over: up to four times as wide (the side of the lead)")
