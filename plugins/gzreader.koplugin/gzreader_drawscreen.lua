@@ -295,6 +295,11 @@ function DrawScreen:init()
     local shape = G_reader_settings and G_reader_settings:readSetting("gzreader_drawing_shape")
     self.shape = Sketch.SHAPE_SET[shape or ""] and shape or "square"
     self.has_color = DrawScreen.hasColor()
+    if self.has_color and self.pen_fast and require("gzreader_liveink").supported(Screen) then
+        self.live_available = true
+        self.live_enabled = not (G_reader_settings and G_reader_settings:isFalse("gzreader_drawing_live_colour"))
+        self.gz_no_flash = true
+    end
     -- a Kindle with a pen: its pressure and tilt make the line heavier (a choice in the pen's panel)
     self.pressure_on = DrawScreen.pressureOn()
     -- draw and hold: a rough shape becomes a clean one (on unless turned off in the Shapes panel)
@@ -701,6 +706,9 @@ function DrawScreen:flyoutRows(which)
             rows[#rows + 1] = { id = "colors2", cells = "color", from = 6, to = #Sketch.COLORS }
         end
         if self.has_pen then
+            if self.live_available then
+                rows[#rows + 1] = { id = "live-colour", row = true, switch = self.live_enabled, label = _("Live colour") }
+            end
             rows[#rows + 1] = { id = "pressure", row = true, switch = self.pressure_on, label = _("Pressure and tilt") }
         end
     elseif which == "highlighter" then
@@ -1414,12 +1422,12 @@ function DrawScreen:inkGray(seg, screen_bb, rows, tint)
     end
     -- On a colour screen the tool's colour (memos' ink when none) is laid over what's
     -- under it, as a highlighter's is on paper: multiplied, at the tool's strength.
-    local mul
+    local mul, page32, page32_stride
     if self.has_color then
         local cr, cg, cb = DrawScreen.hexRGB(seg[6] or Drawing.INK)
         local a = st.tint or 0.5
         cr, cg, cb = 255 - a * (255 - cr), 255 - a * (255 - cg), 255 - a * (255 - cb)
-        local page32, page32_stride = DrawScreen.bytes32(self.canvas_bb)
+        page32, page32_stride = DrawScreen.bytes32(self.canvas_bb)
         local mul32 = DrawScreen.mul32
         if page32 then
             mul = function(x, y) mul32(page32, y * page32_stride + 4 * x, o32, cr, cg, cb) end
@@ -1514,7 +1522,18 @@ function DrawScreen:inkGray(seg, screen_bb, rows, tint)
                         darken(self.canvas_bb, x, py, cw, ch)
                     end
                 end
-                if hit and screen_bb and not under then
+                if self._live_preview and screen_bb and not under then
+                    -- Use the composited page pixel, including the paper under a highlighter.
+                    local sx, sy = p[1] - dx + k + self.ox, p[2] + dy + self.oy
+                    if new and sx >= 0 and sy >= 0 and sx < sw and sy < sh then
+                        if scr32 and page32 then
+                            local i, j = sy * scr32_stride + 4 * sx, py * page32_stride + 4 * x
+                            scr32[i], scr32[i+1], scr32[i+2], scr32[i+3] = page32[j], page32[j+1], page32[j+2], page32[j+3]
+                        else
+                            screen_bb:setPixel(sx, sy, self.canvas_bb:getPixel(x, py))
+                        end
+                    end
+                elseif hit and screen_bb and not under then
                     -- On the screen, while the pen moves: black points an e-ink screen shows at once
                     -- (the pencil: all of them; the highlighter: one in four, so it reads as light).
                     -- A refresh that shows greys takes about half a second each time, which made the
@@ -2080,6 +2099,11 @@ function DrawScreen:repaintArea(area, quiet)
     return true
 end
 
+function DrawScreen:liveInk()
+    if not self.live_enabled or not self.pen_fast or Screen.night_mode or require("gzreader_penmode").colour_failed then return end
+    if Screen:isColorEnabled() and require("device/kindle/gzcolourrefresh").mode() ~= "off" then return require("gzreader_liveink") end
+end
+
 --- A rubbed-out stroke on the Scribe with Fast ink (pen mode) on: its place
 --- drawn again on the page (repaintArea) and put on the screen the way ink
 --- is, with small DU updates in pen mode. Each one rubbed out was an
@@ -2091,7 +2115,7 @@ end
 --- this way (no pen mode, the place unknown, too big for a few small
 --- updates, under the controls, zoomed in…): the caller does it as before.
 --- `screen`: the device's (stood in for by tests).
-function DrawScreen:eraseShown(area, screen)
+function DrawScreen:eraseShown(area, screen, live_only)
     if not self.pen_fast or not area then return false end
     screen = screen or Screen
     local c = self.canvas
@@ -2110,7 +2134,12 @@ function DrawScreen:eraseShown(area, screen)
     if not px then return true end -- (none of it on the page)
     local wx, wy = px + c.x, py + c.y -- (on the drawing screen; on the screen: + ox, oy)
     screen.bb:blitFrom(self.canvas_bb, wx + self.ox, wy + self.oy, px, py, pw, ph)
-    if not PenMode.ink(screen, { { x = wx + self.ox, y = wy + self.oy, w = pw, h = ph } }) then
+    local fast, live = PenMode.ink(screen, { { x = wx + self.ox, y = wy + self.oy, w = pw, h = ph } }, self:liveInk())
+    if live then return true end
+    -- Undo/Redo have no pen lift to finish a monochrome preview. Let
+    -- their caller repaint both the area and the controls normally.
+    if live_only then return false end
+    if not fast then
         if PenMode.failed then
             self.pen_fast = false
             Log.info("drawing: the Kindle's pen mode can't be used here, ink shown as before:", tostring(PenMode.failed))
@@ -2304,6 +2333,11 @@ function DrawScreen:unhook()
         -- (numbers only: how long pen mode's waits were, the long ones already written as they happened)
         if st and Log.enabled then Log.info(PenMode.waitSummary(st)) end
         if st then
+            if self.live_available then
+                Log.info("drawing: live colour updates", st.colour or 0, "fallback", PenMode.colour_failed == true)
+                Log.info("drawing: toolbar in pen mode: switches", self._live_switches or 0,
+                    "undo/redo", self._live_edits or 0, "at a pause", self._live_bars or 0)
+            end
             -- (numbers only, for a report: how the pen mode went)
             Log.info(string.format("drawing: pen mode: on %d times, %d runs of ink in %d updates, %d the ordinary way; waited %.0f ms before and %.0f ms after%s",
                 st.entered or 0, st.runs or 0, st.updates or 0, self._ink_ordinary or 0, (st.waited_before or 0) * 1000, (st.waited_after or 0) * 1000,
@@ -2419,7 +2453,8 @@ function DrawScreen:apply(out)
         self:touched()
         local screen_bb = Screen.bb
         local x0, y0, x1, y1
-        local grey = false
+        local grey, coloured = false, false
+        self._live_preview = self:liveInk()
         -- (ink again before what was left for a pause was done: it waits for the next pause)
         if self._settle_timer then UIManager:unschedule(self._settle_timer); self._settle_timer = nil end
         local c0 = self.canvas
@@ -2443,6 +2478,7 @@ function DrawScreen:apply(out)
             -- they'll be: no refresh after, which flashed the page at every stroke; the owner, 2026-11-17)
             -- (and a colour on a colour screen: its points are drawn black while the pen moves)
             if seg[7] and (not seg[8] or (seg[6] and self.has_color)) then grey = true end
+            if seg[6] and self.has_color and self.pen_fast then coloured = true end
             local r = seg[5]
             x0 = math.min(x0 or math.huge, seg[1] - r, seg[3] - r)
             y0 = math.min(y0 or math.huge, seg[2] - r, seg[4] - r)
@@ -2464,6 +2500,7 @@ function DrawScreen:apply(out)
             else
                 self._stroke_area = { x0 = x0, y0 = y0, x1 = x1, y1 = y1 }
             end
+            if coloured then self._stroke_area.colour = true end
         end
     end
     -- the lasso
@@ -2514,6 +2551,12 @@ function DrawScreen:apply(out)
         -- (over a picture: its greys shown properly again; only where the stroke is, not anywhere on its page)
         local over = d and self:inkRefresh(d) ~= "a2"
         local clean = d and (self._stroke_grey or over)
+        if self._stroke_live and d then
+            -- Every rectangle already carried the final pixels. A second
+            -- colour waveform here makes the finished line blink.
+            clean, d.colour = false, nil
+        end
+        self._stroke_live, self._live_preview = nil, nil
         if d then
             local n = self._ink_counts or { quick = 0, picture = 0 }
             self._ink_counts = n
@@ -2529,6 +2572,9 @@ function DrawScreen:apply(out)
             -- the end of a stroke either), all of it at once.
             local w = self._settle or {}
             self._settle = w
+            if d and d.colour and self:colourCleanup() then
+                w.colour, clean = true, true
+            end
             if clean then
                 if w.x0 then
                     w.x0, w.y0, w.x1, w.y1 = math.min(w.x0, d.x0), math.min(w.y0, d.y0), math.max(w.x1, d.x1), math.max(w.y1, d.y1)
@@ -2596,6 +2642,14 @@ function DrawScreen:tintedUnder(d)
     return ok and found == true
 end
 
+-- Only the colour Kindle wrapper interprets the picture hint as a colour request.
+-- UIManager drops that hint with hardware dithering disabled.
+function DrawScreen:colourCleanup()
+    if not self.has_color or Screen._gz_colour_refresh ~= true or Screen.night_mode then return false end
+    local mode = require("device/kindle/gzcolourrefresh").mode()
+    return mode == "every" or (Screen.hw_dithering and mode ~= "off" and mode ~= "nodither")
+end
+
 --- A finished stroke's area shown properly: a grey tool's (the highlighter:
 --- the page painted again, so its real grey replaces the black points), or
 --- ink on a paper (shown with a refresh that keeps the paper's greys).
@@ -2614,7 +2668,11 @@ function DrawScreen:cleanStroke(d, grey, redrive)
         mode = "flashpartial"
         self._tint_redrawn = (self._tint_redrawn or 0) + 1
     end
-    if grey then
+    -- The colour REAGL path already drives the whole region. [partial] avoids
+    -- counting strokes as page turns and promoting them to flashing updates.
+    if redrive and (d.colour or (d.erased and mode == "flashpartial")) and self:colourCleanup() then
+        UIManager:setDirty(self, function() return "[partial]", area, true end)
+    elseif grey then
         UIManager:setDirty(self, function() return mode, area end)
     else
         UIManager:setDirty(nil, mode, area)
@@ -2624,6 +2682,7 @@ end
 --- Pen mode: what the strokes left for a pause in the writing, done now
 --- (these are ordinary updates: gzreader_penmode turns pen mode off for them).
 function DrawScreen:settle()
+    if self._settle and self._settle.bar and not self._settle.x0 and self:liveToolbar() then return end
     if self._settle then require("gzreader_penmode").settled() end -- (when, for the log)
     local w = self._settle
     self._settle = nil
@@ -3092,7 +3151,7 @@ function DrawScreen:showInk(x0, y0, x1, y1)
             self._ink_timer = nil
             if not self._closed then self:flushInk() end
         end
-        UIManager:scheduleIn(DrawScreen.INK_BEHIND, self._ink_timer)
+        UIManager:scheduleIn(self._live_preview and DrawScreen.inkInterval(self._lag) or DrawScreen.INK_BEHIND, self._ink_timer)
     end
 end
 
@@ -3105,16 +3164,17 @@ function DrawScreen:flushInk(done)
         if self._stroke_stats then self._stroke_stats.shown = self._stroke_stats.shown + 1 end
         local rects = self._pen_rects
         self._pen_rects = nil
-        local fast = false
+        local fast, live = false, false
         if self.pen_fast and rects and #rects > 0 then
             -- (the Scribe's pen mode: small updates sent to the screen at once, not at the next repaint)
             local PenMode = require("gzreader_penmode")
-            fast = PenMode.ink(Screen, rects)
+            fast, live = PenMode.ink(Screen, rects, self._live_preview)
             if PenMode.failed then
                 self.pen_fast = false
                 Log.info("drawing: the Kindle's pen mode can't be used here, ink shown as before:", tostring(PenMode.failed))
             end
         end
+        self._stroke_live = self._stroke_live ~= false and live == true
         if not fast then
             if self.pen_fast then self._ink_ordinary = (self._ink_ordinary or 0) + 1 end
             UIManager:setDirty(nil, self:inkRefresh(d), Geom:new{ x = d.x0 + self.ox, y = d.y0 + self.oy, w = d.x1 - d.x0, h = d.y1 - d.y0 })
@@ -3246,6 +3306,57 @@ function DrawScreen:showLinks()
     UIManager:show(dialog)
     self.links_dialog = dialog
     return dialog
+end
+
+-- Only these tools share the same layout and heading. Opening or closing
+-- a panel, changing the hint or clearing a selection needs a normal repaint.
+local plain_tools = { pen = true, eraser = true, highlighter = true, shape = true }
+
+--- Keep an active Scribe Colorsoft pen session going. A normal UI refresh
+--- would wait out the ink's 300 ms, then the next stroke would wait for UI.
+--- Paint only the changed buttons and, for Undo/Redo, the small patch of
+--- paper the eraser can already show in full colour. No change to the waits
+--- when we actually have to switch modes.
+function DrawScreen:liveToolbar(previous, area)
+    local live = self:liveInk()
+    if not live or self._closed or self.pane or self.sticky or self.flyout or not self._shown
+        or not self.frames or not self.frames.toolbar or self.frames.selmenu or self.frames.paste
+        or self._ink_due or self._stroke_area or (self._settle and self._settle.x0)
+        or not plain_tools[self.tool] or (previous and not plain_tools[previous]) then return false end
+    local pm = require("gzreader_penmode")
+    local bubble = package.loaded["gzreader_voicebubble"]
+    if not pm.on or pm.queued or pm.recovering or pm.failed or (bubble and bubble.shown)
+        or next(self.sketch.contacts) or UIManager:getTopmostVisibleWidget() ~= self then return false end
+
+    local undo, redo = self.sketch:canUndo(), self.sketch:canRedo()
+    local changed = { undo = self._shown.undo ~= undo, redo = self._shown.redo ~= redo }
+    if previous then changed[previous], changed[self.tool] = true, true end
+    if area and not self:eraseShown(area, Screen, true) then return false end
+    local rects = {}
+    for _i, b in ipairs(self.buttons) do
+        if b.group == "toolbar" and changed[b.tool.id] then
+            -- paintButton inverts the selected icon on a white background.
+            -- Leave the rounded frame alone, including at the top corner.
+            local r, m = b.rect, S(2)
+            local x, y = self.ox + r.x + m, self.oy + r.y + m
+            local w, h = r.w - 2 * m, r.h - 2 * m
+            Screen.bb:paintRect(x, y, w, h, Blitbuffer.COLOR_WHITE)
+            self:paintButton(Screen.bb, self.ox, self.oy, b)
+            rects[#rects + 1] = { x = x, y = y, w = w, h = h }
+        end
+    end
+    if #rects > 0 then
+        local _, sent = pm.ink(Screen, rects, live)
+        if not sent then return false end
+    end
+    self._shown = { undo = undo, redo = redo }
+    -- A first stroke may already have scheduled the very same buttons.
+    if self._settle_timer then UIManager:unschedule(self._settle_timer); self._settle_timer = nil end
+    self._settle = nil
+    if previous then self._live_switches = (self._live_switches or 0) + 1
+    elseif area then self._live_edits = (self._live_edits or 0) + 1
+    else self._live_bars = (self._live_bars or 0) + 1 end
+    return true
 end
 
 --- The toolbar (and the other controls) drawn again.
@@ -3395,7 +3506,10 @@ function DrawScreen:use(t)
     local sk = self.sketch
     -- a tool: taken in hand; again: its choices
     local function tool(id)
-        if self.tool == id then self:setFlyout(self.flyout ~= id and id or nil) else self:setTool(id); self:setFlyout(nil) end
+        if self.tool == id then return self:setFlyout(self.flyout ~= id and id or nil) end
+        local previous = self.tool
+        self:setTool(id)
+        if not self:liveToolbar(previous) then self:setFlyout(nil) end
     end
     -- (Paste was on offer and something else was tapped: put away)
     if self.paste_at and t.id ~= "paste" then
@@ -3434,6 +3548,10 @@ function DrawScreen:use(t)
         self:syncTool()
         Log.info("drawing: draw and hold for clean shapes", self.snap_shapes and "on" or "off")
         self:setFlyout("shape")
+    elseif t.id == "live-colour" then
+        self.live_enabled = not self.live_enabled
+        keep("gzreader_drawing_live_colour", self.live_enabled)
+        self:setFlyout("pen")
     elseif t.id == "pressure" then
         self.pressure_on = not self.pressure_on
         keep("gzreader_drawing_pressure", self.pressure_on)
@@ -3525,6 +3643,7 @@ function DrawScreen:use(t)
         if changed then
             self:touched()
             -- (a stroke taken back or put back: only where it is; and the tools, for Undo and Redo themselves)
+            if area and self:liveToolbar(nil, area) then return end
             if self:repaintArea(area) then self:refreshBar() else self:redrawAll() end
         end
     elseif t.id == "clear" then

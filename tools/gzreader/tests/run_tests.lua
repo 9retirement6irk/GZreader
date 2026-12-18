@@ -17107,7 +17107,7 @@ print("Notes (Memos v0.31)")
                 "drawing: draw and hold for clean shapes, on unless turned off in the Shapes panel")
             -- the Scribe's pen mode and the partial repaint (penmode_test.lua and emulator/pen_mode.lua, partial_repaint.lua check them working)
             check(dsrcs:find('self.pen_fast = self.has_pen and require("gzreader_penmode").supported(Device)', 1, true) ~= nil
-                and dsrcs:find('fast = PenMode.ink(Screen, rects)', 1, true) ~= nil
+                and dsrcs:find('fast, live = PenMode.ink(Screen, rects, self._live_preview)', 1, true) ~= nil
                 and dsrcs:find('if self.pen_fast and require("gzreader_penmode").on then', 1, true) ~= nil
                 and dsrcs:find('self:settleSoon(DrawScreen.SETTLE)', 1, true) ~= nil
                 and dsrcs:find('local again = self:settleWait()', 1, true) ~= nil
@@ -17369,7 +17369,85 @@ print("Notes (Memos v0.31)")
             local n_dirty = #dirty
             local refused = d:eraseShown(area, screen)
             check(refused == true and #dirty == n_dirty + 1 and d._settle == nil, "…pen mode refused just then: shown the ordinary way")
+            d.pen_fast, d._settle, PM.queued = true, nil, false
+            PM.ink = function() return true, true end
+            check(d:eraseShown(area, screen) and d._settle == nil, "live colour erasing needs no second region refresh")
+            PM.on = true
+            d._shown = { undo = sk:canUndo(), redo = sk:canRedo() }
+            d.colourCleanup = function() return true end
+            local function finish(live)
+                d._stroke_area = { x0 = 100, y0 = 120, x1 = 180, y1 = 190, colour = true }
+                d._stroke_grey, d._stroke_live = true, live
+                d:apply({ stroke_done = true, segments = {}, taps = {} })
+            end
+            local prior = planned
+            finish(true)
+            check(planned == prior and not d._settle.x0 and not d._stroke_live, "live colour ink skips the second pass at pen lift")
+            finish(false)
+            check(planned == prior + 1 and d._settle.x0 == 100 and d._settle.colour, "a fallback during the stroke keeps the colour cleanup")
             DS.eraseShown = real_shown
+            -- In a live pen session the tool strip and small history edits
+            -- can use the exact same submission path as the previous stroke.
+            ;(function()
+                local fb = require("device").screen
+                local was_bb, top, scale = fb.bb, UIMe.getTopmostVisibleWidget, fb.scaleBySize
+                local old_live, chosen, calls, bad = {}, {}, {}, false
+                local timer, cancelled = function() end, false
+                local n = #dirty
+                fb.bb = screen.bb
+                fb.scaleBySize = function(_s, px) return px end
+                fb.bb.paintRect = function() end
+                UIMe.getTopmostVisibleWidget = function() return d end
+                UIMe.unschedule = function(_u, fn) cancelled = fn == timer end
+                d.liveInk = function() return old_live end
+                d.paintButton = function(_d, _bb, _x, _y, btn) chosen[#chosen + 1] = btn.tool.id end
+                d.syncTool = function() sk.tool = d.tool end
+                d.layoutBar = function() end
+                d.tool, d.frames, d.buttons = "pen", { toolbar = {} }, {}
+                for j, id in ipairs({ "pen", "highlighter", "eraser", "undo", "redo" }) do
+                    d.buttons[j] = { group = "toolbar", tool = { id = id }, rect = { x = 20, y = j * 60, w = 48, h = 48 } }
+                end
+                PM.ink = function(dev, rects, live)
+                    calls[#calls + 1] = rects
+                    return true, not bad and dev == fb and live == old_live
+                end
+                d._settle, d._settle_timer = { bar = true }, timer
+                d:use{ id = "eraser" }
+                check(d.tool == "eraser" and sk.tool == "eraser" and #dirty == n and #calls == 1
+                    and table.concat(chosen, ",") == "pen,eraser" and #calls[1] == 2
+                    and calls[1][1].x > 20 and calls[1][1].w < 48 and cancelled and not d._settle,
+                    "a live tool change touches just the two icons and cancels a redundant pause refresh")
+                d:use{ id = "redo" }
+                check(a.gone and #dirty == n and #calls == 3 and calls[2][1].x == area.x0
+                    and #calls[3] == 2 and d._shown.undo and not d._shown.redo,
+                    "live Redo shows only the erased area and the changed history buttons")
+                d:use{ id = "undo" }
+                check(not a.gone and #dirty == n and #calls == 5 and d._live_edits == 2 and d._shown.redo,
+                    "live Undo restores the area without leaving pen mode")
+                d._shown.redo, d._settle = false, { bar = true }
+                d:settle()
+                check(#dirty == n and #calls == 6 and #calls[6] == 1 and d._shown.redo and not d._settle,
+                    "waking just Redo at a pause keeps the next stroke in pen mode")
+                PM.queued = true
+                d:use{ id = "pen" }
+                PM.queued = false
+                d:use{ id = "pen" }
+                d:use{ id = "eraser" }
+                check(#calls == 6 and #dirty == n + 3 and not d.flyout,
+                    "queued UI, opening a panel and closing a panel use the normal redraw")
+                d._settle = { x0 = 1 }
+                local blocked = not d:liveToolbar("pen")
+                d._settle, PM.on = nil, false
+                local idle = not d:liveToolbar("pen")
+                PM.on, bad = true, true
+                d:use{ id = "pen" }
+                check(blocked and idle and #calls == 7 and #dirty == n + 4,
+                    "pending ink cleanup and inactive pen mode stay ordinary, a refused button update repaints")
+                d:use{ id = "redo" }
+                check(a.gone and #dirty == n + 6 and #calls == 8 and not d._settle,
+                    "a refused edit repaints the page region and toolbar without waiting for a lift")
+                fb.bb, UIMe.getTopmostVisibleWidget, fb.scaleBySize = was_bb, top, scale
+            end)()
             UIMe.setDirty, UIMe.scheduleIn, UIMe.unschedule = real.dirty, real.sched, real.unsched
             PM.ink, PM.queued, PM.on = real.ink, real.queued, real.on
         end)()
@@ -17751,6 +17829,26 @@ print("Notes (Memos v0.31)")
             asked = {}
             ds:cleanStroke(in_box, false, true)
             check(#asked == 1 and asked[1].mode == "ui", "…a page whose pixels can't be read: the ordinary update, no fault")
+            ds.canvas_bb = bbOf(paperPx)
+            ds.colourCleanup = function() return true end
+            local geom = require("ui/geometry")
+            local old_new = rawget(geom, "new")
+            geom.new = function(_, rect) return rect end
+            local mode, area, hint
+            UIMt.setDirty = function(_u, widget, how)
+                if type(how) == "function" then mode, area, hint = how() else mode, area, hint = how, nil, nil end
+            end
+            on_white.colour = true
+            ds:cleanStroke(on_white, false, true)
+            check(mode == "[partial]" and hint == true and area.x == 20 and area.y == 30 and area.w == 80 and area.h == 670,
+                "colour pen on white paper asks for a bounded colour update at the pause")
+            in_box.erased = true
+            ds:cleanStroke(in_box, false, true)
+            check(mode == "[partial]" and hint == true, "erasing over a tint restores its colour")
+            ds.colourCleanup = function() return false end
+            ds:cleanStroke(in_box, false, true)
+            check(mode == "flashpartial" and not hint, "ordinary tint cleanup when colour refresh is off")
+            geom.new = old_new
             UIMt.setDirty = dirty_was
             check(dsrc:find('if w.x0 then self:cleanStroke(w, w.grey, true) end', 1, true) ~= nil and dsrc:find('if clean then self:cleanStroke(d, self._stroke_grey) end', 1, true) ~= nil
                 and dsrc:find('Log.info("drawing: pauses where a tint under the ink was shown again in full:", self._tint_redrawn)', 1, true) ~= nil,
@@ -17871,6 +17969,16 @@ print("Notes (Memos v0.31)")
                     { 10, 6, 34, 22, 5, "#1971c2", SH.gray, nil, s1 },
                     { 30, 24, 46, 34, 5, "#1971c2", SH.gray, nil, s1 }, -- (partly off the page)
                 }
+                do
+                    local usual, direct_live = drawing(false), drawing(true)
+                    usual._live_preview, direct_live._live_preview = true, true
+                    for _, seg in ipairs(segs) do draw(usual, seg); draw(direct_live, seg) end
+                    local same = snapshot(usual) == snapshot(direct_live)
+                    for y = 0, H - 1 do for x = 0, W - 1 do
+                        if pixel(direct_live.screen, x, y) ~= pixel(direct_live.canvas_bb, x, y) then same = false end
+                    end end
+                    check(same, "live highlighter, pencil and shader show the composited page pixels during drawing")
+                end
                 local a, b = drawing(false), drawing(true)
                 local before = snapshot(b)
                 local all_same = true
