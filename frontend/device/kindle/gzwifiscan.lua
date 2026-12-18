@@ -1,5 +1,6 @@
 -- GZreader: Amazon's liblipclua returns nil, message, code on a failed
--- property call. libopenlipclua can throw and its setters may return nothing.
+-- property call. KOReader's libopenlipclua throws or returns the handle on
+-- success. Keep accepting setters without a return value too.
 -- Keep the service's diagnostic text out of the UI and logs.
 local Scan = {}
 local service = "com.lab126.wifid"

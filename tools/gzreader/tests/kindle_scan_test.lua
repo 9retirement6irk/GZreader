@@ -21,6 +21,7 @@ local function setup(start, ...)
         assert(service == "com.lab126.wifid" and key == "scan" and value == "")
         if request == "throw" then error("refused") end
         if request == "error" then return nil, "service error", 258 end
+        if request == "self" then return self end
         if request == "void" then return end
         return request
     end
@@ -77,6 +78,8 @@ setup("void", "throw")
 menu(true, false, 1)
 setup("void", "idle", "idle", "idle", "idle")
 menu(true, true, 4)
+setup("self", "scanning", "idle")
+menu(true, true, 2)
 setup(0, "scanning", "idle")
 menu(false, true, 2)
 print(string.format("Kindle Wi-Fi scan: %d passed, %d failed", passed, failures))
