@@ -375,8 +375,7 @@ local function apply_status_bar()
         if Device:hasBattery() then
             local powerd = Device:getPowerDevice()
             local batt_lvl = powerd:getCapacity()
-            local batt_symbol = powerd:getBatterySymbol(
-                powerd:isCharged(), powerd:isCharging(), batt_lvl)
+            local batt_symbol = powerd:getBatterySymbolForDisplay(batt_lvl)
             local color
             if batt_lvl >= 50 then
                 color = colors.battery_high

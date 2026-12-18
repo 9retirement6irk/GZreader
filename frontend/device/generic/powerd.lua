@@ -299,6 +299,7 @@ end
 function BasePowerD:invalidateCapacityCache()
     self.last_capacity_pull_time = time.s(-61)
     self.last_aux_capacity_pull_time = self.last_capacity_pull_time
+    self._gz_battery_icon_at = nil
 end
 
 function BasePowerD:isAuxCharging()
@@ -318,6 +319,23 @@ function BasePowerD:stateChanged()
     if UIManager then
         UIManager:broadcastEvent(Event:new("FrontlightStateChanged"))
     end
+end
+
+-- GZreader: a Kindle icon normally reads both sysfs and powerd. Share that
+-- work between status bars and rapid page turns. Charging, unplug and resume
+-- invalidate the capacity cache above. Keep the direct power APIs live.
+function BasePowerD:getBatterySymbolForDisplay(level)
+    if not self.device:isKindle() then
+        return self:getBatterySymbol(self:isCharged(), self:isCharging(), level)
+    end
+    local now = time.now()
+    local at = self._gz_battery_icon_at
+    if at and now >= at and now - at < time.s(5) and self._gz_battery_icon_level == level then
+        return self._gz_battery_icon
+    end
+    local icon = self:getBatterySymbol(self:isCharged(), self:isCharging(), level)
+    self._gz_battery_icon, self._gz_battery_icon_level, self._gz_battery_icon_at = icon, level, now
+    return icon
 end
 
 -- Silly helper to avoid code duplication ;).

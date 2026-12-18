@@ -197,10 +197,11 @@ footerTextGeneratorMap = {
                     prefix = powerd:getBatterySymbol(powerd:isAuxCharged(), is_charging, batt_lvl / 2)
                 end
             else
-                is_charging = powerd:isCharging()
                 batt_lvl = main_batt_lvl
                 if symbol_type == "icons" or symbol_type == "compact_items" then
-                   prefix = powerd:getBatterySymbol(powerd:isCharged(), is_charging, main_batt_lvl)
+                    prefix = powerd:getBatterySymbolForDisplay(main_batt_lvl)
+                else
+                    is_charging = powerd:isCharging()
                 end
             end
         end
