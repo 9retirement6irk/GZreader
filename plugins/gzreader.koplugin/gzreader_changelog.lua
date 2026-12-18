@@ -7,6 +7,12 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "Kindles can still read the battery if the power service misses a reading", text = "GZreader checks the Kindle’s battery gauge if the power service can’t report the charge. If neither has a reading, the last percentage stays on screen and automatic updates wait." },
+        },
+    },
+    {
         version = "2026.12.16",
         changes = {
             { short = "View: Widget board now brings the Library with it; Bookshelf, the lists and Tiles keep Downloads and the Catalog", text = "The quick panel's View offers Bookshelf, Widget board, List with details, Simple list and Tiles on every tab. Widget board is Home as cards with Downloads and the Catalog together as the Library; there is no separate Unified view. The board has covers on Continue reading and Also reading, and Discover's title opens a Discover page." },
