@@ -211,60 +211,18 @@ local function kindleScanThenGetResults()
         return nil, _("Unable to communicate with the Wi-Fi backend")
     end
 
-    lipc_handle:set_string_property("com.lab126.wifid", "scan", "") -- trigger a scan
-
-    -- Mimic WpaClient:scanThenGetResults: block while waiting for the scan to finish.
-    -- Ideally, we'd do this via a poll/event workflow, but, eh', this is going to be good enough for now ;p.
-    -- For future reference, see `lipc-wait-event -m -s 0 -t com.lab126.wifid '*'`
-    --[[
-        -- For a connection:
-        [00:00:04.675699] cmStateChange "PENDING"
-        [00:00:04.677402] scanning
-        [00:00:05.488043] scanComplete
-        [00:00:05.973188] cmConnected
-        [00:00:05.977862] cmStateChange "CONNECTED"
-        [00:00:05.980698] signalStrength "1/5"
-        [00:00:06.417549] cmConnected
-
-        -- And a disconnection:
-        [00:01:34.094652] cmDisconnected
-        [00:01:34.096088] cmStateChange "NA"
-        [00:01:34.219802] signalStrength "0/5"
-        [00:01:34.221802] cmStateChange "READY"
-        [00:01:35.656375] cmIntfNotAvailable
-        [00:01:35.658710] cmStateChange "NA"
-    --]]
-    local done_scanning = false
-    local wait_cnt = 80 -- 20s in chunks on 250ms
-    while wait_cnt > 0 do
-        local success, scan_state = pcall(function()
-            return lipc_handle:get_string_property("com.lab126.wifid", "scanState")
-        end)
-
-        if not success then
-            logger.warn("kindleScanThenGetResults: failed to get scanState, aborting scan")
-            break
-        end
-
-        if scan_state == "idle" then
-            done_scanning = true
-            logger.dbg("kindleScanThenGetResults: Wi-Fi scan took", (80 - wait_cnt) * 0.25, "seconds")
-            break
-        end
-
-        -- Whether it's still "scanning" or in whatever other state we don't know about,
-        -- try again until it says it's done.
-        wait_cnt = wait_cnt - 1
-        C.usleep(250 * 1000)
-    end
+    -- GZreader: handle the two Lua bindings' different failure returns.
+    local done_scanning, result = require("device/kindle/gzwifiscan").wait(lipc_handle, C.usleep)
     lipc_handle:close()
-
     if done_scanning then
+        logger.dbg("kindleScanThenGetResults: Wi-Fi scan took", result, "seconds")
         return kindleGetScanList()
-    else
-        logger.warn("kindleScanThenGetResults: Timed-out scanning for Wi-Fi networks")
-        return nil, _("Scanning for Wi-Fi networks timed out")
+    elseif result == "unavailable" then
+        logger.warn("kindleScanThenGetResults: Wi-Fi scan service unavailable")
+        return nil, _("Unable to communicate with the Wi-Fi backend")
     end
+    logger.warn("kindleScanThenGetResults: Timed-out scanning for Wi-Fi networks")
+    return nil, _("Scanning for Wi-Fi networks timed out")
 end
 
 -- GZreader: a lipc handle and a timer for device/kindle/gzbluetooth.
