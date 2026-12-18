@@ -20,6 +20,7 @@ except ImportError:
     sys.exit(0)
 
 from test_hub import Client, start_hub  # noqa: E402
+from gzhub import play as play_rules  # noqa: E402
 
 passed = failed = 0
 SHOTS = sys.argv[sys.argv.index("--shots") + 1] if "--shots" in sys.argv else None
@@ -164,6 +165,34 @@ def main():
         check(w.locator(".bcard .sq").count() == 25, "Will's card")
         if SHOTS:
             m.screenshot(path=os.path.join(SHOTS, "play-bingo-phone.png"), full_page=True)
+
+        # Word Tiles: a known bag; Will lays CAT on the star and plays it
+        hub.play_words = {"words": frozenset(["cat", "at", "tea", "eat"]), "src": None}
+        will_id, maya_id = hub.db.user_by_name("will")["id"], hub.db.user_by_name("maya")["id"]
+        made, _why = hub.games.create(will_id, "wordtiles", None, play_rules.WordTiles.setup(2), will_id, True)
+        bag = play_rules.WordTiles.setup(2)["deck"]["items"]
+        for l in "CATSDOGTEAROSA":
+            bag.remove(l)
+        hub.db.run("UPDATE game_secrets SET deck = ? WHERE game_id = ?", (__import__("json").dumps(list("CATSDOGTEAROSA") + bag), made["id"]))
+        w.goto(base + "/play/%d" % made["id"])
+        w.wait_for_selector(".wtrack .wtile[data-l=C]")
+        join(made["id"])
+        w.wait_for_selector("text=Your turn: tap a tile", timeout=30000)
+        for n, (letter, square) in enumerate((("C", 113), ("A", 114), ("T", 115)), 1):
+            w.click(".wtrack .wtile[data-l=%s]" % letter)
+            w.wait_for_selector(".wtrack .wtile.picked")
+            w.click(".wtboard button.sq[data-i='%d']" % square)
+            w.wait_for_selector(".wtboard .wtile.new >> nth=%d" % (n - 1))
+        w.click("button:has-text('Play')")
+        w.wait_for_selector("text=You played CAT for 6.")
+        m.wait_for_selector("text=will played CAT for 6.", timeout=30000)
+        check(m.locator(".wtboard .wtile").count() == 3, "Maya's board shows CAT")
+        check(m.locator(".wtscores").inner_text().split() == ["will", "·", "6", "You", "·", "0"], "the scores: %r" % m.locator(".wtscores").inner_text())
+        if SHOTS:
+            w.screenshot(path=os.path.join(SHOTS, "play-wordtiles-desktop.png"), full_page=True)
+            m.screenshot(path=os.path.join(SHOTS, "play-wordtiles-phone.png"), full_page=True)
+        width = m.locator("html").evaluate("e => e.scrollWidth")
+        check(width <= 391, "Word Tiles fits a phone: %d" % width)
         check(not problems, "no errors on the pages: %s" % problems[:3])
         browser.close()
     server.shutdown()

@@ -14,6 +14,7 @@ package.loaded["gzreader_hubgames"] = { name = function(id) return "P" .. tostri
 package.loaded["gzreader_log"] = setmetatable({}, { __index = function() return function() end end })
 
 local data = dofile(file)
+if data.words_path then require("gzreader_wordtiles").words_path = data.words_path end
 local Room = require("gzreader_" .. data.kind .. "room")
 -- (a room as its Kindle had it while the game went on: one opened only once it's over shows no moves)
 local state = data.game.state
@@ -23,7 +24,7 @@ local room, why = Room.new(data.game, data.me, data.kind == "bingo" and "" or ni
 data.game.state = state
 if not room then print("refused=" .. tostring(why)); os.exit(0) end
 local lines = Room.apply(room, { events = data.events, seq = data.game.seq, players = data.game.players, state = data.game.state,
-    turn = data.game.turn, kept = data.game.kept, keepers = data.game.keepers })
+    turn = data.game.turn, kept = data.game.kept, keepers = data.game.keepers, hands = data.game.hands })
 local v = Room.view and Room.view(room)
 if data.kind == "mancala" then
     print("pits=" .. table.concat(v.pits, ","))
@@ -53,6 +54,18 @@ if data.kind == "bingo" then
     print("calls=" .. #room.calls)
     print("winner=" .. tostring(room.winner))
     print("won_at=" .. tostring(room.won_at))
+end
+if data.kind == "wordtiles" then
+    print("board=" .. room.board)
+    print("rack=" .. room.rack)
+    local sc = {}
+    for _i, p in ipairs(room.players) do sc[#sc + 1] = tostring(room.scores[p] or 0) end
+    print("scores=" .. table.concat(sc, ","))
+    local fin = {}
+    for _i, p in ipairs(room.players) do fin[#fin + 1] = tostring(room.final and room.final[p]) end
+    print("final=" .. table.concat(fin, ","))
+    print("winner=" .. tostring(room.winner))
+    print("my_turn=" .. tostring(Room.myTurn(room)))
 end
 print("broken=" .. tostring(room.broken == true))
 for _i, l in ipairs(lines) do print("line=" .. (type(l) == "table" and l.text or l)) end

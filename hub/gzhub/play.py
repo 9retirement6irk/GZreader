@@ -11,6 +11,7 @@ Signed-in people only: each plays as themselves (their account on the hub, the o
 import re
 
 KIND_RULES = {}
+BONUS_SQUARES = {}  # (Word Tiles' bonus squares: filled in below, from boards.py)
 
 
 def rules(kind):
@@ -867,6 +868,473 @@ class Bingo:
 KIND_RULES["bingo"] = Bingo
 
 
+# ---------------------------------------------------------------- the games' word list (GZreader's site: docs/games)
+WORDS_FILE = "gzreader-game-words.zip"
+
+
+def game_words(hub):
+    """The word list Word Tiles checks words against on the Kindles (words_en.txt in GZreader's game-words download,
+    fetched from GZreader's site beside the dictionary and checked the same way): a set of small-letter words, or
+    None when the hub can't have it."""
+    import io
+    import threading
+    import zipfile
+    from . import dictionary
+    cache = getattr(hub, "play_words", None)
+    if cache is None:
+        site = hub.config.dictionary_site
+        site = site[:-len("/dictionary")] + "/games" if site.endswith("/dictionary") else ""
+        cache = hub.play_words = {"src": dictionary.Dictionary(hub.config.data_dir, site, lambda line: hub.log(line), file=WORDS_FILE,
+                                                               folder="game-words", what="game words"), "words": None, "lock": threading.Lock()}
+    if cache.get("words") is None and cache.get("src") is not None:
+        with cache.setdefault("lock", __import__("threading").Lock()):
+            if cache.get("words") is None:
+                body = cache["src"].file()
+                if body:
+                    try:
+                        with zipfile.ZipFile(io.BytesIO(body)) as z:
+                            text = z.read("words_en.txt").decode("utf-8", "replace")
+                        cache["words"] = frozenset(w for w in text.split("\n") if w)
+                    except (KeyError, zipfile.BadZipFile, OSError):
+                        hub.log("game words: the download has no words_en.txt")
+    return cache.get("words")
+
+
+# ---------------------------------------------------------------- Word Tiles (gzreader_wordtiles.lua, gzreader_wordtilesroom.lua)
+class WordTiles:
+    """A crossword game for two to four. The hub keeps the bag (the game's deck) and each player's hand. A turn is a
+    move on top of the newest event: play {type, tiles: [{i, l, b}]} with the tiles spent (and as many drawn again),
+    swap {type, n} (the tiles spent secretly and put back), or pass. Every Kindle checks every turn with the word
+    list and scores it itself; so does this page."""
+    KIND, TITLE, RULES, SEATS, TURNS, SEAT_CHOICES = "wordtiles", "Word Tiles", 1, 4, True, (2, 3, 4)
+    RACK, ALL, CENTRE = 7, 40, 113
+    TILES = {"A": (9, 1), "B": (2, 4), "C": (2, 4), "D": (4, 2), "E": (11, 1), "F": (2, 4), "G": (3, 3), "H": (3, 3), "I": (8, 1),
+             "J": (1, 9), "K": (1, 5), "L": (4, 2), "M": (2, 3), "N": (6, 1), "O": (8, 1), "P": (2, 3), "Q": (1, 10), "R": (6, 1),
+             "S": (5, 1), "T": (6, 1), "U": (4, 2), "V": (2, 5), "W": (2, 4), "X": (1, 8), "Y": (2, 4), "Z": (1, 10), "?": (2, 0)}
+    BONUS = None  # (below: boards.bonus_squares, the same squares)
+    NEEDS_WORDS = True
+
+    @staticmethod
+    def setup(seats=2):
+        seats = seats if seats in (2, 3, 4) else 2
+        bag = [l for l in "ABCDEFGHIJKLMNOPQRSTUVWXYZ?" for _i in range(WordTiles.TILES[l][0])]
+        return {"rules": WordTiles.RULES, "seats": seats, "hands": True, "draw": "any", "deck": {"items": bag}}
+
+    @staticmethod
+    def value(ch):
+        t = WordTiles.TILES.get(ch)
+        return t[1] if t else 0
+
+    @staticmethod
+    def check(board, tiles, words):
+        """Lay `tiles` ([{i, l, blank}]) on `board` (a list of 225): (score, words, all) or (None, why, word) (WT.check)."""
+        n = len(tiles)
+        if n == 0:
+            return None, "none", None
+        if n > WordTiles.RACK:
+            return None, "line", None
+        placed = {}
+        for t in tiles:
+            i = number(t.get("i"))
+            if i is None or not 1 <= i <= 225 or board[i - 1] != "." or i in placed:
+                return None, "taken", None
+            if not (isinstance(t.get("l"), str) and re.fullmatch(r"[A-Za-z]", t["l"])):
+                return None, "taken", None
+            placed[i] = t["l"].lower() if t.get("blank") else t["l"].upper()
+
+        def at(r, c):
+            if not (1 <= r <= 15 and 1 <= c <= 15):
+                return None
+            i = (r - 1) * 15 + c
+            ch = placed.get(i) or board[i - 1]
+            return ch if ch != "." else None
+
+        def rc(i):
+            return (i - 1) // 15 + 1, (i - 1) % 15 + 1
+        r1, c1 = rc(tiles[0]["i"])
+        across = all(rc(t["i"])[0] == r1 for t in tiles)
+        down = all(rc(t["i"])[1] == c1 for t in tiles)
+        if not across and not down:
+            return None, "line", None
+        if n == 1:
+            across = at(r1, c1 - 1) is not None or at(r1, c1 + 1) is not None
+        dr, dc = (0, 1) if across else (1, 0)
+        ks = [rc(t["i"])[1] if across else rc(t["i"])[0] for t in tiles]
+        lo, hi = min(ks), max(ks)
+        for k in range(lo, hi + 1):
+            if not (at(r1, k) if across else at(k, c1)):
+                return None, "gap", None
+
+        def word(r, c, wr, wc):
+            while at(r - wr, c - wc):
+                r, c = r - wr, c - wc
+            letters, total, mult = [], 0, 1
+            while at(r, c):
+                i = (r - 1) * 15 + c
+                ch = at(r, c)
+                v = WordTiles.value(ch)
+                if i in placed:
+                    b = BONUS_SQUARES.get(i)
+                    if b == "DL":
+                        v *= 2
+                    elif b == "TL":
+                        v *= 3
+                    elif b == "DW":
+                        mult *= 2
+                    elif b == "TW":
+                        mult *= 3
+                total += v
+                letters.append(ch.upper())
+                r, c = r + wr, c + wc
+            return "".join(letters), total * mult
+        found, touches = [], False
+        sr, sc = (r1, lo) if across else (lo, c1)
+        main, main_score = word(sr, sc, dr, dc)
+        if len(main) >= 2:
+            found.append({"word": main, "score": main_score})
+            if len(main) > n:
+                touches = True
+        for t in tiles:
+            r, c = rc(t["i"])
+            w, sc_ = word(r, c, dc, dr)
+            if len(w) >= 2:
+                found.append({"word": w, "score": sc_})
+                touches = True
+        if all(ch == "." for ch in board):
+            if WordTiles.CENTRE not in placed:
+                return None, "start", None
+        elif not touches:
+            return None, "alone", None
+        if not found:
+            return None, "short", None
+        total = 0
+        for f in found:
+            if words is None:
+                return None, "nolist", None
+            if f["word"].lower() not in words:
+                return None, "word", f["word"]
+            total += f["score"]
+        if n == WordTiles.RACK:
+            total += WordTiles.ALL
+        return {"words": found, "score": total, "all": n == WordTiles.RACK}, None, None
+
+    @staticmethod
+    def without(rack, letters):
+        left = list(rack)
+        for l in letters:
+            if l not in left:
+                return None
+            left.remove(l)
+        return "".join(left)
+
+    @staticmethod
+    def spent(tiles):
+        return ["?" if t.get("blank") else t["l"].upper() for t in tiles]
+
+    @staticmethod
+    def final(scores, racks, out):
+        final, lost, gained = [], [], 0
+        for p, score in enumerate(scores):
+            lost.append(sum(WordTiles.value(ch) for ch in racks[p]))
+            final.append(score - lost[p])
+            gained += lost[p]
+        if out is not None:
+            final[out] = scores[out] + gained
+            lost[out] = -gained
+        best, winner = None, 0
+        for p, f in enumerate(final):
+            if best is None or f > best:
+                best, winner = f, p + 1
+            elif f == best:
+                winner = 0
+        return final, winner, lost
+
+    @staticmethod
+    def replay(game, events, me, words):
+        """The room as `me`'s Kindle plays it again (Room.apply): words checked with `words`."""
+        room = {"players": list(game["players"]), "seats": number(game["setup"].get("seats")) or game.get("seats") or 2,
+                "board": ["."] * 225, "rack": "", "left": 100, "scores": {}, "held": {}, "drew": set(), "resigned": set(),
+                "turn": None, "scoreless": 0, "over": False, "ended": None, "ended_by": None, "broken": False, "last": None,
+                "lines": [], "final": None, "winner": None, "lost": None, "state": game["state"]}
+
+        def active():
+            return [p for p in room["players"] if p not in room["resigned"]]
+
+        def after(p):
+            if not active():
+                return None
+            at = room["players"].index(p) + 1 if p in room["players"] else 0
+            for k in range(1, len(room["players"]) + 1):
+                q = room["players"][(at + k - 1) % len(room["players"])]
+                if q not in room["resigned"]:
+                    return q
+            return None
+
+        def resign(p):
+            if p in room["resigned"]:
+                return
+            room["resigned"].add(p)
+            room["lines"].append((None, p, {"kind": "resign"}))
+            if len(active()) <= 1:
+                room["over"], room["ended"], room["ended_by"] = True, "resign", p
+            elif room["turn"] == p:
+                room["turn"] = after(p)
+
+        for e in events:
+            p, body, kind = e.get("by"), e.get("body") if isinstance(e.get("body"), dict) else {}, e.get("kind")
+            if room["turn"] is None and room["players"]:
+                room["turn"] = room["players"][0]
+            if kind == "join":
+                if p not in room["players"]:
+                    room["players"].append(p)
+            elif room["broken"]:
+                continue
+            elif kind == "draw" and p is not None:
+                mine = e.get("mine") if isinstance(e.get("mine"), dict) else {}
+                items = mine.get("items") if isinstance(mine.get("items"), list) else None
+                n = len(items) if items is not None else number(body.get("count")) or (len(body["items"]) if isinstance(body.get("items"), list) else 0)
+                room["held"][p] = room["held"].get(p, 0) + n
+                room["drew"].add(p)
+                room["left"] = number(body.get("left")) if number(body.get("left")) is not None else room["left"]
+                if room["held"][p] > WordTiles.RACK:
+                    room["broken"] = True
+                elif p == me and items is not None:
+                    room["rack"] += "".join(str(x) for x in items)
+            elif kind == "move" and body.get("type") == "resign" and not room["over"]:
+                resign(p)
+            elif kind == "move":
+                if p != room["turn"] or room["over"]:
+                    room["broken"] = True
+                    continue
+                what = {"kind": body.get("type"), "score": 0}
+                if body.get("type") == "play":
+                    tiles = [{"i": number(t.get("i")), "l": str(t.get("l") or ""), "blank": t.get("b") is True}
+                             for t in (body.get("tiles") if isinstance(body.get("tiles"), list) else []) if isinstance(t, dict)]
+                    got = WordTiles.check(room["board"], tiles, words)[0] if tiles and all(t["i"] is not None for t in tiles) else None
+                    spent = sorted(str(x) for x in (e.get("spent") if isinstance(e.get("spent"), list) else []))
+                    if not got or sorted(WordTiles.spent(tiles)) != spent or len(tiles) > room["held"].get(p, 0):
+                        room["broken"] = True
+                        continue
+                    for t in tiles:
+                        room["board"][t["i"] - 1] = t["l"].lower() if t["blank"] else t["l"].upper()
+                    room["scores"][p] = room["scores"].get(p, 0) + got["score"]
+                    room["held"][p] -= len(tiles)
+                    if p == me:
+                        room["rack"] = WordTiles.without(room["rack"], WordTiles.spent(tiles)) or ""
+                    room["scoreless"] = 0
+                    what.update(words=got["words"], score=got["score"], all=got["all"], tiles=[t["i"] for t in tiles])
+                elif body.get("type") == "swap":
+                    n = number(body.get("n")) or 0
+                    if n < 1 or n > room["held"].get(p, 0) or room["left"] < WordTiles.RACK:
+                        room["broken"] = True
+                        continue
+                    room["held"][p] -= n
+                    room["left"] += n
+                    if p == me:
+                        mine = e.get("mine") if isinstance(e.get("mine"), dict) else {}
+                        room["rack"] = WordTiles.without(room["rack"], [str(x) for x in mine.get("spent") or []]) or ""
+                    room["scoreless"] += 1
+                    what["n"] = n
+                else:
+                    what["kind"] = "pass"
+                    room["scoreless"] += 1
+                room["last"] = {"player": p, "kind": what["kind"], "tiles": what.get("tiles")}
+                room["lines"].append((e.get("seq"), p, what))
+                if what["kind"] == "play" and room["held"][p] == 0 and room["left"] == 0:
+                    room["over"], room["ended"], room["ended_by"] = True, "out", p
+                elif room["scoreless"] >= 2 * len(active()):
+                    room["over"], room["ended"], room["ended_by"] = True, "stuck", p
+                else:
+                    room["turn"] = after(p)
+            elif kind == "closed" and not room["over"]:
+                room["state"], room["over"], room["ended"] = "over", True, "closed"
+            elif kind == "resign" and not room["over"]:
+                resign(p)
+            elif kind == "skip" and not room["over"] and number(body.get("who")) == room["turn"]:
+                late = room["turn"]
+                room["lines"].append((e.get("seq"), late, {"kind": "skip"}))
+                room["scoreless"] += 1
+                if room["scoreless"] >= 2 * len(active()):
+                    room["over"], room["ended"], room["ended_by"] = True, "stuck", late
+                else:
+                    room["turn"] = after(late)
+        if room["state"] == "over" and not room["over"]:
+            room["over"], room["ended"] = True, "resign"
+        if room["over"]:
+            WordTiles.count(room, game.get("hands"), active())
+        room["active"] = active()
+        room["after"] = after
+        return room
+
+    @staticmethod
+    def count(room, hands, active):
+        if room["ended"] == "closed":
+            room["final"], room["winner"] = {p: room["scores"].get(p, 0) for p in room["players"]}, 0
+            return
+        if room["ended"] == "resign":
+            room["final"], room["winner"] = {p: room["scores"].get(p, 0) for p in room["players"]}, (active[0] if active else 0)
+            return
+        if not isinstance(hands, dict):
+            return
+        scores = [room["scores"].get(p, 0) for p in room["players"]]
+        racks = ["".join(str(x) for x in hands.get(str(p)) or []) if isinstance(hands.get(str(p)), list) else "" for p in room["players"]]
+        out = room["players"].index(room["ended_by"]) if room["ended"] == "out" and room["ended_by"] in room["players"] else None
+        final, winner, lost = WordTiles.final(scores, racks, out)
+        room["final"] = dict(zip(room["players"], final))
+        room["lost"] = dict(zip(room["players"], lost))
+        room["winner"] = 0 if winner == 0 else room["players"][winner - 1]
+
+    @staticmethod
+    def full(room):
+        return len(room["players"]) >= room["seats"]
+
+    @staticmethod
+    def view(game, events, me, names, words=None):
+        room = WordTiles.replay(game, events, me, words)
+        playing = me in room["players"]
+        my_turn = (WordTiles.full(room) and not room["broken"] and not room["over"] and game["state"] != "over"
+                   and room["turn"] == me and len(room["rack"]) > 0)
+        who = lambda p: "You" if p == me else name_of(names, p)  # noqa: E731
+        lines = []
+        for seq, p, what in room["lines"][-14:]:
+            if what["kind"] == "play":
+                ws = [w["word"] for w in what["words"]]
+                said = ws[0] if len(ws) == 1 else "%s and %s" % (", ".join(ws[:-1]), ws[-1])
+                text = ("You played %s for %d." % (said, what["score"])) if p == me else ("%s played %s for %d." % (who(p), said, what["score"]))
+                if what.get("all"):
+                    text += " All seven tiles: %d more!" % WordTiles.ALL
+            elif what["kind"] == "swap":
+                text = ("You swapped %d tiles." % what["n"]) if p == me else ("%s swapped %d tiles." % (who(p), what["n"]))
+            elif what["kind"] == "resign":
+                text = "You gave up." if p == me else "%s gave up." % who(p)
+            elif what["kind"] == "skip":
+                text = "Your turn took too long: it was skipped." if p == me else "%s's turn took too long: it was skipped." % who(p)
+            else:
+                text = "You passed." if p == me else "%s passed." % who(p)
+            lines.append({"seq": seq, "text": text})
+        if room["broken"]:
+            status = "A turn in this game doesn't follow GZreader's rules. Update GZreader on every device and start again."
+        elif room["final"] is not None:
+            parts = ", ".join("%s %d" % (who(p), room["final"].get(p, 0)) for p in room["players"])
+            if room["ended"] == "closed":
+                status = "This game was closed on the hub: %s. Nobody wins." % parts
+            else:
+                status = "The game is over: %s. " % parts
+                if room["ended"] == "resign":
+                    status += "The others gave up, so you win!" if room["winner"] == me else ("%s wins: the others gave up." % who(room["winner"]) if room["winner"] else "")
+                else:
+                    status += "You win!" if room["winner"] == me else ("%s wins." % who(room["winner"]) if room["winner"] else "A draw.")
+        elif room["over"]:
+            status = "The game is over. Counting the tiles left…"
+        elif not playing:
+            status = "You can join this game." if not WordTiles.full(room) else "You're watching this game."
+        elif not WordTiles.full(room):
+            more = room["seats"] - len(room["players"])
+            status = "Waiting for %s. Anyone on the hub can join from their Kindle or this page." % ("1 more player" if more == 1 else "%d more players" % more)
+        elif my_turn:
+            status = "Your turn: tap a tile on your rack, then a square. Play it when your word is down."
+        else:
+            status = "Waiting for %s." % who(room["turn"])
+        return {"status": status, "seat": playing or None, "full": WordTiles.full(room), "over": room["over"], "broken": room["broken"],
+                "board": "".join(room["board"]), "rack": room["rack"] if playing else "", "left": room["left"], "my_turn": my_turn,
+                "scores": [{"name": who(p), "score": (room["final"] or room["scores"]).get(p, 0), "turn": not room["over"] and room["turn"] == p and WordTiles.full(room),
+                            "out": p in room["resigned"], "me": p == me} for p in room["players"]],
+                "last": room["last"]["tiles"] if room["last"] and room["last"].get("tiles") else None,
+                "can_swap": room["left"] >= WordTiles.RACK, "words_ok": words is not None,
+                "may_resign": playing and not room["over"], "lines": lines,
+                "bonus": {str(i): b for i, b in BONUS_SQUARES.items()}, "values": {l: v for l, (_n, v) in WordTiles.TILES.items()}}
+
+    @staticmethod
+    def act(name, game, events, me, data, words=None):
+        room = WordTiles.replay(game, events, me, words)
+        if me not in room["players"]:
+            return None, "not_playing"
+        if room["over"] or game["state"] == "over":
+            return None, "over"
+        if name == "resign":
+            act = room["active"]
+            if room["turn"] == me and len(act) > 2:
+                return {"kind": "move", "body": {"type": "resign"}, "turn": room["after"](me)}, None
+            event = {"kind": "resign", "body": {"by": me}}
+            if len(act) <= 2:
+                other = next((p for p in act if p != me), 0)
+                event["over"] = {"reason": "resign", "by": me, "winner": other or 0}
+            return event, None
+        if not WordTiles.full(room):
+            return None, "waiting"
+        if room["broken"]:
+            return None, "over"
+        if room["turn"] != me:
+            return None, "not_your_turn"
+        event = {"kind": "move"}
+        scoreless, over = room["scoreless"], None
+        if name == "play":
+            tiles = []
+            for t in data.get("tiles") if isinstance(data.get("tiles"), list) else []:
+                if not isinstance(t, dict):
+                    return None, "bad_move"
+                tiles.append({"i": number(t.get("i")), "l": t.get("l") if isinstance(t.get("l"), str) else "", "blank": t.get("blank") is True})
+            if not tiles or any(t["i"] is None for t in tiles):
+                return None, "bad_move"
+            got, why, bad = WordTiles.check(room["board"], tiles, words)
+            if not got:
+                return None, ("not_a_word:" + bad) if why == "word" else "tiles_" + why
+            spent = WordTiles.spent(tiles)
+            if WordTiles.without(room["rack"], spent) is None:
+                return None, "not_on_rack"
+            event["body"] = {"type": "play", "tiles": [dict({"i": t["i"], "l": t["l"].upper()}, **({"b": True} if t["blank"] else {})) for t in tiles]}
+            event["spend"] = spent
+            draw = min(len(spent), room["left"])
+            if draw:
+                event["draw"] = draw
+            scoreless = 0
+            if len(room["rack"]) == len(spent) and room["left"] == 0:
+                over = {"reason": "out", "by": me}
+        elif name == "swap":
+            letters = data.get("letters")
+            if room["left"] < WordTiles.RACK:
+                return None, "no_swap"
+            if not (isinstance(letters, list) and letters and all(isinstance(l, str) for l in letters)) or WordTiles.without(room["rack"], letters) is None:
+                return None, "bad_move"
+            event.update(body={"type": "swap", "n": len(letters)}, spend=letters, secret=True, back=True, draw=len(letters))
+            scoreless += 1
+        elif name == "pass":
+            event["body"] = {"type": "pass"}
+            scoreless += 1
+        else:
+            return None, "not_found"
+        if over is None and scoreless >= 2 * len(room["active"]):
+            over = {"reason": "stuck", "by": me}
+        if over:
+            event["over"] = over
+            event.pop("draw", None)
+        else:
+            event["turn"] = room["after"](me)
+        return event, None
+
+    @staticmethod
+    def follow(game, events, me):
+        """Your first seven, once you're in (as the Kindle draws them when it opens the room)."""
+        if me in game["players"] and game["state"] != "over" and not any(e.get("kind") == "draw" and e.get("by") == me for e in events):
+            return {"first_draw": WordTiles.RACK}
+        return None
+
+    @staticmethod
+    def glance(game, events, words=None):
+        room = WordTiles.replay(game, events, None, words)
+        out = {"scores": {str(p): (room["final"] or room["scores"]).get(p, 0) for p in room["players"]},
+               "board": "".join("0" if ch == "." else "1" for ch in room["board"])}
+        if room["final"] is not None:
+            out.update(final=True, winner=room["winner"])
+        return out
+
+
+WordTiles.quiet = staticmethod(lambda e: e.get("kind") == "draw")
+KIND_RULES["wordtiles"] = WordTiles
+from . import boards as _boards  # noqa: E402
+BONUS_SQUARES.update(_boards.BONUS)
+
+
 # ---------------------------------------------------------------- the pages and what their script asks for
 ROOM_PATH = re.compile(r"/play/api/(\d+)(?:/([a-z]+))?")
 PAGE_PATH = re.compile(r"/play/(\d+)")
@@ -876,7 +1344,11 @@ WHY = {
     "full": "That game is full.", "not_found": "There's no such game.", "kind_off": "That game is turned off on this hub.",
     "too_many": "You have too many games going on. Finish one first.", "no_keep": "They're not ready yet.",
     "word_letters": "Only the letters A to Z, and spaces between words.", "word_long": "At most 24 characters.",
-    "word_short": "At least 3 letters.", "not_a_line": "That isn't a line of called numbers yet.", "empty": "Every ball has been called.", "kept_already": "That's done already.", "out_of_date": "This page is out of date. Load it again.",
+    "word_short": "At least 3 letters.", "not_on_rack": "Those tiles aren't on your rack.", "no_swap": "You can swap only while the bag has 7 tiles or more.",
+    "tiles_none": "Lay some tiles first.", "tiles_taken": "A square there is taken.", "tiles_line": "Lay your tiles in one row or one column.",
+    "tiles_gap": "Your tiles must make one line, with no gaps.", "tiles_start": "The first word must cover the star in the middle.",
+    "tiles_alone": "Your word must join the tiles on the board.", "tiles_short": "A word is two letters or more.",
+    "tiles_nolist": "The hub couldn't get GZreader's word list to check words. Try again later.", "not_in_hand": "The hub doesn't have those tiles on your rack.", "not_a_line": "That isn't a line of called numbers yet.", "empty": "Every ball has been called.", "kept_already": "That's done already.", "out_of_date": "This page is out of date. Load it again.",
 }
 FILES = {"/static/play.js": ("play.js", "text/javascript; charset=utf-8")}
 
@@ -909,13 +1381,22 @@ def room_summary(game, me, names):
 
 def post(g, game, me, event):
     """Put an event a page made on the game's list, as a Kindle would: None, or why not."""
-    if event.get("draw"):
+    if event.get("draw") is True:
         drawn = g.draw(game["id"], me, 1, game["seq"], False)
         return None if drawn[0] is not None or drawn[1] == "auto" else drawn[1]
+    if event.get("first_draw"):
+        drawn = g.draw(game["id"], me, event["first_draw"], None, True)
+        return None if drawn[0] is not None else drawn[1]
     seq, why = g.add_event(game["id"], me, game["seq"] if event["kind"] == "move" else None, event["kind"], event.get("body"),
                            turn=event.get("turn"), over=event.get("over"), set_turn="turn" in event,
-                           keep=event.get("keep"), probe=event.get("probe"))
+                           keep=event.get("keep"), probe=event.get("probe"), spend=event.get("spend"),
+                           secret=event.get("secret") is True, back=event.get("back") is True, refill=event.get("draw") or 0, drawn=[])
     return None if seq is not None else why
+
+
+def extra(hub, kind):
+    """What a kind's rules need besides the game: Word Tiles, the word list."""
+    return {"words": game_words(hub)} if getattr(kind, "NEEDS_WORDS", False) else {}
 
 
 def follow(g, game_id, me):
@@ -931,12 +1412,13 @@ def follow(g, game_id, me):
             return
 
 
-def glance(g, game_id, me):
+def glance(hub, game_id, me):
     """What the hub's lists show of a game (its glance), as a Kindle sends it after its turn."""
+    g = hub.games
     game = g.game(game_id)
     kind = KIND_RULES[game["kind"]]
     if game and me in game["players"] and hasattr(kind, "glance"):
-        g.set_glance(game_id, me, kind.glance(game, all_events(g, game_id, game["seq"], me)))
+        g.set_glance(game_id, me, kind.glance(game, all_events(g, game_id, game["seq"], me), **extra(hub, kind)))
 
 
 def room_state(hub, game, me):
@@ -944,7 +1426,7 @@ def room_state(hub, game, me):
     names = {p["id"]: p["name"] for p in g.people()}
     events = all_events(g, game["id"], game["seq"], me)
     kind = KIND_RULES[game["kind"]]
-    view = kind.view(dict(game, my_keep=g.keep_of(game["id"], me)), events, me, names)
+    view = kind.view(dict(game, my_keep=g.keep_of(game["id"], me)), events, me, names, **extra(hub, kind))
     return dict(view, id=game["id"], kind=game["kind"], title=kind.TITLE, seq=game["seq"], state=game["state"], me=me,
                 players=[{"id": p, "name": name_of(names, p), "me": p == me} for p in game["players"]],
                 can_join=me not in game["players"] and game["state"] != "over" and len(game["players"]) < game["seats"])
@@ -981,8 +1463,11 @@ def handle(handler, path, get, user, session):
         return handler.reply(404, pages.message(config, "Not found", "There's nothing at this address.", user, session["csrf"]))
 
     def refuse(why, status=None):
+        said = WHY.get(why, "That didn't work.")
+        if why.startswith("not_a_word:"):
+            why, said = "not_a_word", "%s isn't in the word list." % why.split(":", 1)[1]
         return handler.json(status or (404 if why == "not_found" else 409 if why in ("over", "not_your_turn", "stale", "full", "too_many", "kind_off") else 400),
-                            {"error": why, "why": WHY.get(why, "That didn't work.")})
+                            {"error": why, "why": said})
 
     data = {}
     if not get:
@@ -995,13 +1480,14 @@ def handle(handler, path, get, user, session):
         names = {p["id"]: p["name"] for p in g.people()}
         off = g.household()["off"]
         rooms = [room_summary(game, me, names) for game in g.mine(me) if game["kind"] in KIND_RULES]
-        kinds = [{"kind": k, "title": r.TITLE, "seats": r.SEATS} for k, r in KIND_RULES.items() if k not in off]
+        kinds = [{"kind": k, "title": r.TITLE, "seats": r.SEATS, "seat_choices": getattr(r, "SEAT_CHOICES", None)} for k, r in KIND_RULES.items() if k not in off]
         return handler.json(200, {"me": me, "kinds": kinds, "rooms": rooms})
     if path == "/play/api/start" and not get:
         kind = rules(data.get("kind"))
         if not kind:
             return refuse("bad_kind")
-        game, why = g.create(me, kind.KIND, None, kind.setup(), me if kind.TURNS else None, True)
+        seats = number(data.get("seats"))
+        game, why = g.create(me, kind.KIND, None, kind.setup(seats) if seats else kind.setup(), me if kind.TURNS else None, True)
         if not game:
             return refuse(why)
         hub.log("play: %s started a game of %s on the hub's page" % (me, kind.KIND))
@@ -1026,7 +1512,10 @@ def handle(handler, path, get, user, session):
         return handler.json(200, room_state(hub, game, me))
     if part == "join" and not get:
         joined, why = g.join(game_id, me)
-        return handler.json(200, room_state(hub, joined, me)) if joined else refuse(why)
+        if not joined:
+            return refuse(why)
+        follow(g, game_id, me)
+        return handler.json(200, room_state(hub, g.game(game_id), me))
     if part and not get:
         events = all_events(g, game_id, game["seq"], me)
         after = number(data.get("after"))
@@ -1035,13 +1524,13 @@ def handle(handler, path, get, user, session):
         if after is None or after > game["seq"] or any(not getattr(kind, "quiet", lambda e: False)(e) for e in events if e["seq"] > after):
             return refuse("stale")
         game = dict(game, my_keep=g.keep_of(game_id, me))
-        event, why = kind.act(part, game, events, me, data)
+        event, why = kind.act(part, game, events, me, data, **extra(hub, kind))
         if not event:
             return refuse(why)
         why = post(g, game, me, event)
         if why:
             return refuse(why)
         follow(g, game_id, me)
-        glance(g, game_id, me)
+        glance(hub, game_id, me)
         return handler.json(200, room_state(hub, g.game(game_id), me))
     return refuse("not_found")

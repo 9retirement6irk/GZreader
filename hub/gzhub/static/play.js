@@ -45,8 +45,14 @@
         b.setAttribute("data-kind", k.kind);
         b.addEventListener("click", function () {
           if (busy) return;
+          var body = { kind: k.kind };
+          if (k.seat_choices) {
+            var n = parseInt(window.prompt("How many players? (" + k.seat_choices.join(", ") + ")", String(k.seat_choices[0])) || "", 10);
+            if (k.seat_choices.indexOf(n) < 0) return;
+            body.seats = n;
+          }
           busy = true;
-          ask("POST", "/play/api/start", { kind: k.kind }).then(function (s) {
+          ask("POST", "/play/api/start", body).then(function (s) {
             busy = false;
             if (s.ok) location.href = prefix + "/play/" + s.data.id;
             else flash(s.data.why || "That didn't work.");
@@ -422,6 +428,97 @@
     }
     board.appendChild(el("p", "note", s.every ? "The hub calls a ball every " + s.every + " seconds. Tap a number on your card once it's called; five in a line is BINGO." :
       "Tap a number on your card once it's called; five in a line is BINGO."));
+  };
+
+  // Word Tiles: the board; your rack below. Tap a tile on your rack, then a square (a blank asks for its letter);
+  // tap a tile you laid to take it back. Play sends the turn; the hub and every Kindle check it.
+  var wt = { laid: [], pick: null, swap: null, key: "" };
+  var LABEL = { TW: "3W", DW: "2W", TL: "3L", DL: "2L" };
+  BOARDS.wordtiles = function (s, board) {
+    // (what you laid stays while the board and your rack are the same: news that changes neither, such as someone's
+    // first draw, doesn't take it away)
+    var key = s.board + "|" + s.rack + "|" + s.my_turn;
+    if (wt.key !== key) { wt = { laid: [], pick: null, swap: null, key: key }; }
+    var held = s.rack.split("");
+    wt.laid.forEach(function (t) { var k = held.indexOf(t.blank ? "?" : t.l); if (k >= 0) held.splice(k, 1); });
+    var scores = el("ul", "wtscores");
+    s.scores.forEach(function (p) {
+      scores.appendChild(el("li", (p.turn ? "turn" : "") + (p.out ? " out" : ""), p.name + " · " + p.score));
+    });
+    board.appendChild(scores);
+    var grid = el("div", "wtboard");
+    var laidAt = {};
+    wt.laid.forEach(function (t) { laidAt[t.i] = t; });
+    var last = {};
+    (s.last || []).forEach(function (i) { last[i] = true; });
+    for (var i = 1; i <= 225; i++) {
+      var ch = s.board.charAt(i - 1), mine = laidAt[i], bonus = s.bonus[String(i)];
+      var cls = "sq" + (bonus ? " b" + bonus : "") + (i === 113 ? " star" : "") + (last[i] ? " last" : "");
+      var cell;
+      if (ch !== ".") {
+        cell = el("span", cls + " wtile" + (ch === ch.toLowerCase() ? " blank" : ""), ch.toUpperCase());
+        cell.appendChild(el("sub", null, ch === ch.toLowerCase() ? "" : s.values[ch] || ""));
+      } else if (mine) {
+        cell = el("button", cls + " wtile new" + (mine.blank ? " blank" : ""), mine.l);
+        cell.setAttribute("aria-label", "Take back " + mine.l);
+        (function (at) { cell.addEventListener("click", function () { wt.laid = wt.laid.filter(function (t) { return t.i !== at; }); draw(); }); })(i);
+      } else if (s.my_turn && wt.pick !== null && !wt.swap) {
+        cell = el("button", cls, bonus ? LABEL[bonus] : (i === 113 ? "★" : ""));
+        (function (at) {
+          cell.addEventListener("click", function () {
+            var l = held[wt.pick], blank = l === "?";
+            if (blank) {
+              l = (window.prompt("Which letter is the blank?") || "").trim().toUpperCase();
+              if (!/^[A-Z]$/.test(l)) return;
+            }
+            wt.laid.push({ i: at, l: l, blank: blank });
+            wt.pick = null;
+            draw();
+          });
+        })(i);
+      } else {
+        cell = el("span", cls, bonus ? LABEL[bonus] : (i === 113 ? "★" : ""));
+      }
+      cell.setAttribute("data-i", i);
+      grid.appendChild(cell);
+    }
+    board.appendChild(grid);
+    var rack = el("div", "wtrack");
+    rack.setAttribute("aria-label", "Your rack");
+    held.forEach(function (l, k) {
+      var picked = wt.swap ? wt.swap[k] : wt.pick === k;
+      var b = el("button", "wtile" + (picked ? " picked" : "") + (l === "?" ? " blank" : ""), l === "?" ? " " : l);
+      if (l !== "?") b.appendChild(el("sub", null, s.values[l]));
+      b.setAttribute("aria-label", (l === "?" ? "blank" : l) + (picked ? ", chosen" : ""));
+      b.setAttribute("data-l", l);
+      b.disabled = !s.my_turn;
+      b.addEventListener("click", function () {
+        if (wt.swap) wt.swap[k] = !wt.swap[k]; else wt.pick = wt.pick === k ? null : k;
+        draw();
+      });
+      rack.appendChild(b);
+    });
+    board.appendChild(rack);
+    if (s.my_turn) {
+      var tools = el("div", "tools");
+      var button = function (label, cls, fn) { var b = el("button", cls, label); b.addEventListener("click", fn); tools.appendChild(b); return b; };
+      if (wt.swap) {
+        button("Swap these", null, function () {
+          var letters = held.filter(function (_l, k) { return wt.swap[k]; });
+          if (letters.length) send("/swap", { letters: letters });
+        });
+        button("Cancel", "plain", function () { wt.swap = null; draw(); });
+      } else {
+        var go = button("Play", null, function () { send("/play", { tiles: wt.laid }); });
+        go.disabled = !wt.laid.length;
+        if (wt.laid.length) button("Take back", "plain", function () { wt.laid = []; draw(); });
+        if (s.can_swap && !wt.laid.length) button("Swap…", "plain", function () { wt.swap = {}; draw(); });
+        if (!wt.laid.length) button("Pass", "plain", function () { if (window.confirm("Pass this turn?")) send("/pass", {}); });
+      }
+      board.appendChild(tools);
+      if (wt.swap) board.appendChild(el("p", "note", "Tap the tiles to put back in the bag, then Swap these."));
+    }
+    board.appendChild(el("p", "note", s.left + " tiles in the bag."));
   };
 
   if (gameId) load(); else showList();

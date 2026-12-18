@@ -68,3 +68,25 @@
 .play .bcard .sq { min-height: 0; padding: 0; border-radius: 10px; background: var(--paper); color: var(--ink); border: 1px solid var(--edge); box-shadow: none; font-size: 20px; }
 .play .bcard .sq.on { background: var(--good); color: #fffaf0; border-color: var(--good); }
 .play .bcard .sq[disabled] { cursor: default; }
+
+/* Word Tiles */
+.play .wtscores { list-style: none; padding: 0; margin: 0 0 10px; display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.play .wtscores li { font-weight: 600; }
+.play .wtscores li.turn { color: var(--good); text-decoration: underline; }
+.play .wtscores li.out { color: var(--off); text-decoration: line-through; }
+.play .wtboard { --c: min(34px, calc((100vw - 112px) / 15)); display: grid; grid-template-columns: repeat(15, var(--c)); grid-auto-rows: var(--c); gap: 1px; background: var(--wood2); border: 2px solid var(--wood2); width: max-content; }
+.play .wtboard .sq { width: var(--c); height: var(--c); min-height: 0; padding: 0; margin: 0; border: 0; border-radius: 0; box-shadow: none; display: flex; align-items: center; justify-content: center;
+  background: #efe3cc; color: #6b5442; font: 600 calc(var(--c) * 0.3) var(--serif); position: relative; }
+.play .wtboard .bTW { background: #c8553d; color: #fffaf0; } .play .wtboard .bDW { background: #e9a89a; }
+.play .wtboard .bTL { background: #3f7cac; color: #fffaf0; } .play .wtboard .bDL { background: #a9cbe3; }
+.play .wtboard button.sq { cursor: pointer; outline: 1px dashed var(--pen); outline-offset: -3px; }
+.play .wtile { background: #f7d98b; color: #2e211b; font: 700 calc(var(--c, 40px) * 0.55) var(--serif); }
+.play .wtboard .wtile { background: #f7d98b !important; color: #2e211b !important; font-size: calc(var(--c) * 0.55); }
+.play .wtboard .wtile.new { background: #ffe9a8 !important; outline: 2px solid var(--terra); outline-offset: -2px; }
+.play .wtile.blank { font-style: italic; }
+.play .wtile sub { position: absolute; right: 2px; bottom: 0; font-size: 9px; font-weight: 400; }
+.play .wtboard .sq.last { box-shadow: inset 0 0 0 2px var(--terra); }
+.play .wtrack { --c: min(44px, calc((100vw - 150px) / 7)); display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0; }
+.play .wtrack .wtile { position: relative; width: var(--c); height: var(--c); min-height: 0; padding: 0; border-radius: 6px; box-shadow: 0 2px 0 #c9a456; }
+.play .wtrack .wtile.picked { outline: 3px solid var(--terra); transform: translateY(-4px); }
+.play .wtrack .wtile[disabled] { opacity: 1; cursor: default; }

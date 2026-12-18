@@ -44,12 +44,12 @@ def lua(value):
     raise TypeError(type(value))
 
 
-def kindle_sees(kind, me, game, events):
+def kindle_sees(kind, me, game, events, words_path=None):
     """What GZreader's room code shows `me` after these events: {name: value}, and the lines. None without luajit."""
     if not shutil.which("luajit"):
         return None
     with tempfile.NamedTemporaryFile("w", suffix=".lua", delete=False) as f:
-        f.write("return " + lua({"kind": kind, "me": me, "game": game, "events": events}))
+        f.write("return " + lua({"kind": kind, "me": me, "game": game, "events": events, "words_path": words_path}))
         name = f.name
     try:
         out = subprocess.run(["luajit", os.path.join(HERE, "play_side.lua"), PLUGIN, name], capture_output=True, text=True, timeout=60)
@@ -450,6 +450,117 @@ class Bingo(PlayCase):
 
     def hub_calls(self, gid):
         return [n for e in self.hub.games.events(gid, 0) if e["kind"] == "draw" for n in e["body"].get("items", [])]
+
+
+WORDS = sorted(["at", "cat", "cats", "dog", "dogs", "tea", "eat", "ate", "act", "rat", "tar", "art", "to", "do", "go", "so", "ta"])
+
+
+class WordTiles(PlayCase):
+    def setUp(self):
+        super().setUp()
+        self.hub.play_words = {"words": frozenset(WORDS), "src": None}
+        self.words = tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False)
+        self.words.write("\n".join(WORDS) + "\n")
+        self.words.close()
+
+    def tearDown(self):
+        os.unlink(self.words.name)
+        super().tearDown()
+
+    def deal(self, gid, order):
+        """The bag in a known order (the hub shakes it): the first seven drawn are the first seven here."""
+        rest = [l for l in play.WordTiles.setup()["deck"]["items"]]
+        for l in order:
+            rest.remove(l)
+        self.hub.db.run("UPDATE game_secrets SET deck = ? WHERE game_id = ?", (json.dumps(list(order) + rest), gid))
+
+    def test_a_game_to_the_end(self):
+        status, game = self.will.ask("/play/api/start", {"kind": "wordtiles", "seats": 2})
+        gid = game["id"]
+        self.assertEqual(self.hub.games.game(gid)["setup"]["seats"], 2)
+        # (the first seven are drawn when the page first looks, as a Kindle draws them when it opens the room)
+        self.assertEqual(self.hub.games.game(gid)["seq"], 0)
+        self.deal(gid, "CATSDOGTEAROSA")
+        self.assertEqual(self.will.ask("/play/api/%d" % gid)[1]["rack"], "CATSDOG")
+        self.maya.ask("/play/api/%d/join" % gid, {})
+        state = self.maya.ask("/play/api/%d" % gid)[1]
+        self.assertEqual((state["rack"], state["my_turn"], state["left"]), ("TEAROSA", False, 86))
+        state = self.will.ask("/play/api/%d" % gid)[1]
+        self.assertTrue(state["my_turn"])
+        # not a word, not on the star, not on the rack
+        self.assertEqual(self.will.ask("/play/api/%d/play" % gid, {"after": state["seq"], "tiles": [{"i": 113, "l": "D"}, {"i": 114, "l": "C"}]})[1]["why"], "DC isn't in the word list.")
+        self.assertEqual(self.will.ask("/play/api/%d/play" % gid, {"after": state["seq"], "tiles": [{"i": 1, "l": "A"}, {"i": 2, "l": "T"}]})[1]["error"], "tiles_start")
+        self.assertEqual(self.will.ask("/play/api/%d/play" % gid, {"after": state["seq"], "tiles": [{"i": 113, "l": "Z"}, {"i": 114, "l": "A"}]})[1]["error"], "not_a_word")
+        status, state = self.will.ask("/play/api/%d/play" % gid, {"after": state["seq"], "tiles": [{"i": 113, "l": "C"}, {"i": 114, "l": "A"}, {"i": 115, "l": "T"}]})
+        self.assertEqual(status, 200, state)
+        self.assertEqual(state["board"][112:115], "CAT")
+        self.assertEqual(len(state["rack"]), 7)
+        self.assertEqual(state["lines"][-1]["text"], "You played CAT for 6.")
+        # Maya plays TEA down from the T
+        state = self.maya.ask("/play/api/%d" % gid)[1]
+        status, state = self.maya.ask("/play/api/%d/play" % gid, {"after": state["seq"], "tiles": [{"i": 130, "l": "E"}, {"i": 145, "l": "A"}]})
+        self.assertEqual(status, 200, state)
+        self.assertEqual(state["lines"][-1]["text"], "You played TEA for 5.")  # (the A on a letter square)
+        # four passes: nobody scored twice running, so the game is over and counted
+        for who in (self.will, self.maya, self.will, self.maya):
+            seq = who.ask("/play/api/%d" % gid)[1]["seq"]
+            self.assertEqual(who.ask("/play/api/%d/pass" % gid, {"after": seq})[0], 200)
+        game = self.hub.games.game(gid)
+        self.assertEqual(game["state"], "over")
+        will = self.will.ask("/play/api/%d" % gid)[1]
+        self.assertTrue(will["status"].startswith("The game is over: You "), will["status"])
+        for me in (self.will_id, self.maya_id):
+            seen = kindle_sees("wordtiles", me, game, self.hub.games.events(gid, 0, me), self.words.name)
+            if seen is None:
+                self.skipTest("no luajit")
+            view = self.will.ask("/play/api/%d" % gid)[1] if me == self.will_id else self.maya.ask("/play/api/%d" % gid)[1]
+            seen = seen[0]
+            self.assertEqual((seen["broken"], seen["board"]), ("false", view["board"]))
+            self.assertEqual(seen["final"], ",".join(str(s["score"]) for s in view["scores"]))
+            self.assertEqual(seen["rack"], view["rack"])
+
+    def test_swap_and_the_word_list(self):
+        gid = self.will.ask("/play/api/start", {"kind": "wordtiles"})[1]["id"]
+        self.maya.ask("/play/api/%d/join" % gid, {})
+        state = self.will.ask("/play/api/%d" % gid)[1]
+        rack = state["rack"]
+        status, state = self.will.ask("/play/api/%d/swap" % gid, {"after": state["seq"], "letters": list(rack[:3])})
+        self.assertEqual(status, 200, state)
+        self.assertEqual((len(state["rack"]), state["lines"][-1]["text"]), (7, "You swapped 3 tiles."))
+        self.assertNotIn('"spent"', json.dumps(self.hub.games.events(gid, 0, self.maya_id)))  # (a swap's tiles are secret)
+        # without the word list, a play can't be checked
+        self.hub.play_words = {"words": None, "src": None}
+        state = self.maya.ask("/play/api/%d" % gid)[1]
+        self.assertEqual(self.maya.ask("/play/api/%d/play" % gid, {"after": state["seq"], "tiles": [{"i": 113, "l": "A"}, {"i": 114, "l": "T"}]})[1]["error"], "tiles_nolist")
+
+
+class GameWords(PlayCase):
+    def test_fetched_from_the_site_and_checked(self):
+        import hashlib
+        import io
+        import zipfile
+        from gzhub import dictionary
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as z:
+            z.writestr("words_en.txt", "at\ncat\n")
+        body = buf.getvalue()
+        listing = json.dumps({"version": "game-words-1", "size": len(body), "sha256": hashlib.sha256(body).hexdigest(), "file": play.WORDS_FILE}).encode()
+        asked = []
+
+        def fetch(url, limit):
+            asked.append(url)
+            return listing if url.endswith("/index.json") else body
+        src = dictionary.Dictionary(self.hub.config.data_dir, "https://example.com/GZreader/games", fetch=fetch, file=play.WORDS_FILE,
+                                    folder="game-words", what="game words")
+        self.hub.play_words = {"src": src, "words": None}
+        self.assertEqual(play.game_words(self.hub), frozenset({"at", "cat"}))
+        self.assertEqual(asked, ["https://example.com/GZreader/games/index.json", "https://example.com/GZreader/games/" + play.WORDS_FILE])
+        self.assertTrue(os.path.isfile(os.path.join(self.hub.config.data_dir, "game-words", "game-words-1.zip")))
+        # a zip that isn't the one listed isn't taken
+        bad = dictionary.Dictionary(tempfile.mkdtemp(), "https://example.com/GZreader/games", fetch=lambda url, limit: listing if url.endswith("json") else body + b"x",
+                                    file=play.WORDS_FILE, folder="game-words", what="game words")
+        self.hub.play_words = {"src": bad, "words": None}
+        self.assertIsNone(play.game_words(self.hub))
 
 
 if __name__ == "__main__":
