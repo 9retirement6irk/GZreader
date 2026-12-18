@@ -72,7 +72,7 @@ If sign-in fails, the page gives the provider's reason. Usually the client secre
 
 ## The hub's page
 
-Four tabs at the top, **Users**, **Devices**, **Games** and **Activity**, then the **padlock** (managers) and Sign out. The page is dressed like a reading nook, as the GZreader website is: your services are notes pinned on a cork board, everyone else is a library card, a person's page is a card file with a notepad, and the padlock is a brass one. It follows your computer's dark mode.
+Five tabs at the top, **Users**, **Devices**, **Games**, **Play** and **Activity**, then the **padlock** (managers) and Sign out. The page is dressed like a reading nook, as the GZreader website is: your services are notes pinned on a cork board, everyone else is a library card, a person's page is a card file with a notepad, and the padlock is a brass one. It follows your computer's dark mode.
 
 - **Users** has a card for each person. Yours shows your Kindles (green dot: has its key; orange: waiting; grey: hasn't sent one) and a tile for each service: ✓ kept at the hub, + not set.
 - Tap a card or a tile for that person's page: **Kindles**, the services, **Daily paper** and **Account** down the side.
@@ -213,6 +213,22 @@ People on the same hub can play [Bingo, Mosaic, Mancala, Word Tiles, Hangman and
   Games going on keep theirs; change one on its own page.
 - Each change is in the Activity log.
 
+### Play: the games in your browser
+
+The **Play** tab plays the games with people on the hub's own page, on a computer or a phone, signed in as yourself. They're the same games your Kindle plays: start one in the browser and anyone on the hub can join from their Kindle or their browser, and a game started on a Kindle shows here to go on with. Each move goes to the hub and every Kindle plays it again with its own rules, so a game can go back and forth between your Kindle and your phone.
+
+- **Start a game**: Mancala, Hangman, Battleship, Bingo, Mosaic or Word Tiles (the ones a manager has turned on). Word Tiles asks how many play (2, 3 or 4). It's open to anyone on the hub: whoever joins first plays you.
+- **Your games and open rooms**: yours going on (your turn in bold) and the rooms you can join.
+- **A game's page** shows the board from your side and waits for the others' moves: it moves on by itself when someone plays, on their Kindle or here.
+  - **Mancala**: your pits along the bottom and your store on the right. Tap a pit to sow it.
+  - **Hangman**: whoever started it types the word (only they and the hub know it); the others tap letters in turn.
+  - **Battleship**: **Shuffle** your fleet till you like it, then **Put to sea**. Tap a square of their sea to fire on your turn.
+  - **Bingo**: **Start calling** begins the hub's balls. Tap a number on your card once it's called; a line of five is your BINGO. (Your daubs are kept in that browser.)
+  - **Mosaic**: tap tiles of one colour on a tray or in the middle, then one of your rows (the ones they fit are outlined) or the floor.
+  - **Word Tiles**: tap a tile on your rack, then a square (a blank asks which letter); tap a tile you laid to take it back. **Play** sends the turn; **Swap…** and **Pass** as on a Kindle. Words are checked against GZreader's own word list, which the hub downloads from GZreader's site the first time (as it does the dictionary).
+  - **Give up** ends the game, as on a Kindle.
+- A win in the browser counts as one with people on the hub, in the Games tab's stats.
+
 ## The dictionary
 
 A Kindle joined to the hub downloads GZreader's English dictionary (9 MB, Open English WordNet) from the hub, not from GZreader's website. The first time a Kindle asks, the hub fetches it from the website, checks it against the website's list (its size and SHA‑256), and keeps it in its data folder (`dictionary/`). After that every Kindle gets the hub's copy. The hub checks the website's list again at most every six hours and takes a new edition when there is one, removing the old one. If the website can't be reached, the copy it has is served. If the hub can't give it to a Kindle at all, the Kindle downloads it from the website itself.
@@ -291,6 +307,7 @@ The **Wallpapers** tab has a second sub-tab, **Ornaments**: the packs of things 
 - Sign-ins and your own feeds, only locked: the hub can't open them.
 - Each person's game board and paper settings, and the games people are playing together.
 - The sticker packs and their pictures.
+- GZreader's dictionary and the games' word list, as downloaded from GZreader's site (in `/data/dictionary` and `/data/game-words`).
 - The activity log (a year of it).
 - Each Kindle's last few backups, sealed (in `/data/backups`), and nightly copies of the hub's own database (in `/data/backups/hub`).
 
