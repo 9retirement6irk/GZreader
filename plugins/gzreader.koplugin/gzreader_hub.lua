@@ -7,8 +7,12 @@ that code the device asks to join (`Hub.connect`) and gets a token of its
 own, kept with the other sign-ins (gzreader_secrets.lua: `hub.token`),
 never logged.
 
-Checking in (`Hub.checkin`): when Wi-Fi comes up, at most every
-CHECK_EVERY, in the background. The device says how it is: its name, model,
+Checking in (`Hub.checkin`): at most every CHECK_EVERY, in the background:
+when Wi-Fi comes up; every CHECK_EVERY while awake with Wi-Fi on; and at
+start and on waking, Wi-Fi turned on for it (quietly; not when Wi-Fi is set
+to Off) when the last check-in is over STALE_AFTER old (`Hub.onWake`). Before
+2026-12-18 it was only when Wi-Fi came up, so a Kindle on Home with Wi-Fi
+off, or one the Kindle itself kept connected, could go days without one. The device says how it is: its name, model,
 GZreader version, battery, which accounts are connected (the service, the
 server and the user name: never a password, key, token or calendar link),
 and the "Install updates automatically" switch. The hub answers with the
@@ -66,6 +70,7 @@ local T = require("ffi/util").template
 
 local Hub = {
     CHECK_EVERY = 30 * 60,
+    STALE_AFTER = 6 * 3600, -- (at start and on waking: Wi-Fi turned on just to check in, past this)
     NAME_LIMIT = 60,
     VAULT_RETRY = 60, -- a book is open: look again this often (seconds)
     -- Sign-ins this device can send to the hub (Books with Grimmory isn't one: its password isn't kept here).
@@ -1247,6 +1252,33 @@ end
 
 --- Wi-Fi came up (main.lua).
 function Hub.onNetworkConnected(plugin) Hub.checkin(plugin) end
+
+--- Started or woken (main.lua): Wi-Fi on already, a check-in (if CHECK_EVERY has passed); off, and the last one
+--- over STALE_AFTER old, Wi-Fi turned on for one, quietly (left off when Wi-Fi is set to Off). Also keeps a check-in
+--- every CHECK_EVERY while awake with Wi-Fi on (`Hub.keepTicking`). (owner, 2026-12-18: a Paperwhite "Last seen 7
+--- days ago": a Kindle only checked in when Wi-Fi came up.)
+function Hub.onWake(plugin)
+    if not Hub.connected(plugin) then return end
+    Hub.keepTicking(plugin)
+    if Net().usb then return end
+    if Net().connected() then return Hub.checkin(plugin) end
+    local since = os.time() - (tonumber(plugin.store.hub.at) or 0)
+    -- (a clock set back since: as good as stale; a Kindle's can be years off)
+    if since >= 0 and since < Hub.STALE_AFTER then return end
+    Log.info("hub: last check-in", since >= 0 and math.floor(since / 3600) or "?", "h ago: Wi-Fi on for one")
+    Net().run(function() Hub.checkin(plugin) end, { quiet = true, reason = "the hub's check-in" })
+end
+
+--- While awake: every CHECK_EVERY, a check-in when Wi-Fi is on (it isn't turned on for it). Once per run; the timer
+--- doesn't run while the Kindle sleeps.
+function Hub.keepTicking(plugin)
+    if Hub.tick then return end
+    Hub.tick = function()
+        if Hub.connected(plugin) and require("gzreader_net").connected() then Hub.checkin(plugin) end
+        UIManager:scheduleIn(Hub.CHECK_EVERY, Hub.tick)
+    end
+    UIManager:scheduleIn(Hub.CHECK_EVERY, Hub.tick)
+end
 
 ---------------------------------------------------------------- on the device
 
