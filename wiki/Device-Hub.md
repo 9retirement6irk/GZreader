@@ -217,11 +217,30 @@ The Games tab has two sub-tabs: **Play** (playing in your browser: below) and **
 
 ### Play: the games in your browser
 
-The **Games** tab opens on **Play** (its other sub-tab is **Rooms and scores**, described above). Play plays the games with people on the hub's own page, on a computer or a phone, signed in as yourself. They're the same games your Kindle plays: start one in the browser and anyone on the hub can join from their Kindle or their browser, and a game started on a Kindle shows here to go on with. Each move goes to the hub and every Kindle plays it again with its own rules, so a game can go back and forth between your Kindle and your phone.
+The **Games** tab opens on **Play** (its other sub-tab is **Rooms and scores**, described above). Play is your [game board](Game-Board), laid out as on a Kindle, on a computer or a phone, signed in as yourself. Every game on a Kindle's board is here, and they're the same games: what's going on your Kindle goes on here, and what you play here is on your Kindle after its next check-in (with the Game board on and the Kindle joined to the hub).
 
-- **Start a game**: Mancala, Hangman, Battleship, Bingo, Mosaic or Word Tiles (the ones a manager has turned on). Word Tiles asks how many play (2, 3 or 4). It's open to anyone on the hub: whoever joins first plays you.
-- **Your games and open rooms**: yours going on (your turn in bold) and the rooms you can join.
-- **A game's page** shows the board from your side and waits for the others' moves: it moves on by itself when someone plays, on their Kindle or here.
+- **Game board** across the top, with today's date. Under it, as on a Kindle:
+  - **Keep playing**: the games going, two of them a tap from their page ("3 going · 1 more under the tabs").
+  - **Invites**: a red strip when someone on the hub has asked you to a game. Tap it for the list.
+  - **Words**, **Puzzles** and **Tables**: a tab for each kind of game, with a card each game: its picture, how it stands ("Space · started", "Choose a theme"), a ▶ ring on one that's going, and **Your turn**, **Invite** or **Open game** on a table game waiting on you. Swipe sideways on a phone, or use the arrow keys on a tab, to change tabs. `/play#tables` opens on a tab, `/play#maze` on a game's card.
+  - **Trophies** (how many of the 54 are won, the latest, and how near the next one is), **This week** (the days running, a square a day) and **Friends** (the games waiting on you, the invites, and **Leaderboard**, on Rooms and scores).
+- **A game's card** opens its sheet: **Continue** when one's going, and **New game**:
+  - **Crossword**, **Word search** and **Scramble** ask for a theme: **This season**, **A bit of everything**, or one of the board's categories and seasons. A theme a Kindle made (from a book, today's paper, flashcards or the AI) is played here as it is, and **New game** on its page offers **the same theme** again.
+  - These and the **Maze**, the **Sudoku**, **Five Letters** and **Groups of Four** have **Easy**, **Normal** and **Hard**, as on a Kindle. The page remembers your choice; a Kindle keeps its own.
+  - **Mahjong** asks which table: **Pyramid** or **Towers**.
+  - The table games (**Mancala**, **Hangman**, **Battleship**, **Bingo**, **Mosaic**, **Word Tiles**) start an **Open game** on the hub (Word Tiles: for 2, 3 or 4) that anyone can join from their Kindle or their browser, and list your games of it and the ones you can join. Playing the computer, and inviting someone by name, are on your Kindle.
+- **The puzzles on your own**:
+  - **Crossword**: tap a square (tap it again to turn between across and down) and type; the clue you're on shows above the grid, and a clue in the lists takes you to its word. **Check** marks the wrong squares (and counts as help, as on a Kindle). On an easy one each word's first letter is printed.
+  - **Word search**: drag across a word, or tap its first letter and then its last.
+  - **Scramble**: tap two letters to swap them; a word put right moves on to the next. **Hint** puts a letter right.
+  - **Maze**: the arrows (on the page, or the keyboard's) walk to the next turning, or draw your way through with a finger or the mouse.
+  - **Sudoku**: tap a square, then a number on the pad (or type it). **Check** marks the wrong ones.
+  - **Mahjong**: tap a free tile, then its match. **Hint**, **Shuffle** and **Undo** as on a Kindle.
+  - **Pattern Tiles**: tap a tile, then another with the same ground, frame or heart.
+  - **Triangles**: tap a dot, then another, to draw a line of the picture.
+  - **Five Letters**, **Groups of Four**, **Spelling Hive** and **Letter Square**, as before.
+  A puzzle made here is made from the same seed and rules as a Kindle's, so a Kindle plays exactly the one you see (a maze started here keeps its size on the Kindle). A finished one goes into the board's history and totals, and the Kindle gives you the trophies they earn when it takes them; the board counts those already. If you play on both at once, your Kindle keeps its game and adds the hub's finished ones to its history, as with two Kindles.
+- **A table game's page** shows the board from your side and waits for the others' moves: it moves on by itself when someone plays, on their Kindle or here.
   - **Mancala**: your pits along the bottom and your store on the right. Tap a pit to sow it.
   - **Hangman**: whoever started it types the word (only they and the hub know it); the others tap letters in turn.
   - **Battleship**: **Shuffle** your fleet till you like it, then **Put to sea**. Tap a square of their sea to fire on your turn.
@@ -230,8 +249,7 @@ The **Games** tab opens on **Play** (its other sub-tab is **Rooms and scores**, 
   - **Word Tiles**: tap a tile on your rack, then a square (a blank asks which letter); tap a tile you laid to take it back. **Play** sends the turn; **Swap…** and **Pass** as on a Kindle. Words are checked against GZreader's own word list, which the hub downloads from GZreader's site the first time (as it does the dictionary).
   - **Give up** ends the game, as on a Kindle.
 - A win in the browser counts as one with people on the hub, in the Games tab's stats.
-
-**On your own**, below the games with people: the game board's daily word puzzles, **Five Letters**, **Groups of Four**, **Spelling Hive** and **Letter Square**. They're the same puzzles your Kindle has: the one going on there is the one you see here, and what you play here is on your Kindle after its next check-in (with the Game board on and the Kindle joined to the hub). A puzzle finished here goes into the board's history and totals as it does on a Kindle, and the Kindle gives you any achievement it earns when it takes them. **New puzzle** deals another, from GZreader's own lists. If you play on both at once, your Kindle keeps its game and adds the hub's finished ones to its history, as with two Kindles.
+- Not on the hub yet: challenges (the same puzzle for friends, fastest wins) are made and played on Kindles.
 
 ## The dictionary
 

@@ -8,6 +8,7 @@ As of 2026-12-16. Take a line out in the PR that finishes it; add one when you l
 - **Widget board:** swipes or page keys between pages; covers beside the Also reading rows; calendar dots in each calendar's colour; sub-parts of a card reachable with keys; wiki screenshots.
 - **Players:** the wheel is two tap zones; no "end of chapter" sleep timer; no streaming of podcasts; no subscribing or queue changes on the Kindle; Music Assistant is one speaker at a time.
 - **Stickers:** the Stickers window draws every sticker of a pack when its tab opens; a pack of several hundred will be slow. Not measured.
+- **The hub's Play tab (game board):** the table games against the computer (Mancala, Word Tiles, Mosaic, Battleship) and Hangman and Bingo on your own are Kindle-only; challenges aren't made or played on the hub; inviting someone by name is Kindle-only (the hub starts open games).
 - **Journal:** the Kindle's settings don't edit causes (read-only from the Memos fork).
 - **Story guide:** merge and split fixes aren't applied; a long book re-reads its text each time the guide opens.
 - **Narrated books:** a moved book copied elsewhere has no narration; the move needs space for one more copy of the audio.
