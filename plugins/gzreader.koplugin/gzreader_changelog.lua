@@ -9,6 +9,7 @@ return {
     {
         version = "next",
         changes = {
+            { short = "Scribe Colorsoft stays in pen mode for quick tool changes", text = "With Live colour, switching between drawing tools, waking Undo or Redo and undoing small strokes can update just the buttons and ink without pausing for an ordinary screen refresh." },
             { short = "Scribe Colorsoft can show colour as you draw", text = "Live colour in the pen menu sends colour while you write or erase and skips the second pass when it succeeds. Turn it off to refresh colours at a pause." },
         },
     },
