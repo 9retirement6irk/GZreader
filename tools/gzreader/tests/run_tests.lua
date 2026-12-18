@@ -17107,7 +17107,7 @@ print("Notes (Memos v0.31)")
                 "drawing: draw and hold for clean shapes, on unless turned off in the Shapes panel")
             -- the Scribe's pen mode and the partial repaint (penmode_test.lua and emulator/pen_mode.lua, partial_repaint.lua check them working)
             check(dsrcs:find('self.pen_fast = self.has_pen and require("gzreader_penmode").supported(Device)', 1, true) ~= nil
-                and dsrcs:find('fast = PenMode.ink(Screen, rects)', 1, true) ~= nil
+                and dsrcs:find('fast, live = PenMode.ink(Screen, rects, self._live_preview)', 1, true) ~= nil
                 and dsrcs:find('if self.pen_fast and require("gzreader_penmode").on then', 1, true) ~= nil
                 and dsrcs:find('self:settleSoon(DrawScreen.SETTLE)', 1, true) ~= nil
                 and dsrcs:find('local again = self:settleWait()', 1, true) ~= nil
@@ -17369,6 +17369,22 @@ print("Notes (Memos v0.31)")
             local n_dirty = #dirty
             local refused = d:eraseShown(area, screen)
             check(refused == true and #dirty == n_dirty + 1 and d._settle == nil, "…pen mode refused just then: shown the ordinary way")
+            d.pen_fast, d._settle, PM.queued = true, nil, false
+            PM.ink = function() return true, true end
+            check(d:eraseShown(area, screen) and d._settle == nil, "live colour erasing needs no second region refresh")
+            PM.on = true
+            d._shown = { undo = sk:canUndo(), redo = sk:canRedo() }
+            d.colourCleanup = function() return true end
+            local function finish(live)
+                d._stroke_area = { x0 = 100, y0 = 120, x1 = 180, y1 = 190, colour = true }
+                d._stroke_grey, d._stroke_live = true, live
+                d:apply({ stroke_done = true, segments = {}, taps = {} })
+            end
+            local prior = planned
+            finish(true)
+            check(planned == prior and not d._settle.x0 and not d._stroke_live, "live colour ink skips the second pass at pen lift")
+            finish(false)
+            check(planned == prior + 1 and d._settle.x0 == 100 and d._settle.colour, "a fallback during the stroke keeps the colour cleanup")
             DS.eraseShown = real_shown
             UIMe.setDirty, UIMe.scheduleIn, UIMe.unschedule = real.dirty, real.sched, real.unsched
             PM.ink, PM.queued, PM.on = real.ink, real.queued, real.on
@@ -17751,6 +17767,26 @@ print("Notes (Memos v0.31)")
             asked = {}
             ds:cleanStroke(in_box, false, true)
             check(#asked == 1 and asked[1].mode == "ui", "…a page whose pixels can't be read: the ordinary update, no fault")
+            ds.canvas_bb = bbOf(paperPx)
+            ds.colourCleanup = function() return true end
+            local geom = require("ui/geometry")
+            local old_new = rawget(geom, "new")
+            geom.new = function(_, rect) return rect end
+            local mode, area, hint
+            UIMt.setDirty = function(_u, widget, how)
+                if type(how) == "function" then mode, area, hint = how() else mode, area, hint = how, nil, nil end
+            end
+            on_white.colour = true
+            ds:cleanStroke(on_white, false, true)
+            check(mode == "[partial]" and hint == true and area.x == 20 and area.y == 30 and area.w == 80 and area.h == 670,
+                "colour pen on white paper asks for a bounded colour update at the pause")
+            in_box.erased = true
+            ds:cleanStroke(in_box, false, true)
+            check(mode == "[partial]" and hint == true, "erasing over a tint restores its colour")
+            ds.colourCleanup = function() return false end
+            ds:cleanStroke(in_box, false, true)
+            check(mode == "flashpartial" and not hint, "ordinary tint cleanup when colour refresh is off")
+            geom.new = old_new
             UIMt.setDirty = dirty_was
             check(dsrc:find('if w.x0 then self:cleanStroke(w, w.grey, true) end', 1, true) ~= nil and dsrc:find('if clean then self:cleanStroke(d, self._stroke_grey) end', 1, true) ~= nil
                 and dsrc:find('Log.info("drawing: pauses where a tint under the ink was shown again in full:", self._tint_redrawn)', 1, true) ~= nil,
@@ -17871,6 +17907,16 @@ print("Notes (Memos v0.31)")
                     { 10, 6, 34, 22, 5, "#1971c2", SH.gray, nil, s1 },
                     { 30, 24, 46, 34, 5, "#1971c2", SH.gray, nil, s1 }, -- (partly off the page)
                 }
+                do
+                    local usual, direct_live = drawing(false), drawing(true)
+                    usual._live_preview, direct_live._live_preview = true, true
+                    for _, seg in ipairs(segs) do draw(usual, seg); draw(direct_live, seg) end
+                    local same = snapshot(usual) == snapshot(direct_live)
+                    for y = 0, H - 1 do for x = 0, W - 1 do
+                        if pixel(direct_live.screen, x, y) ~= pixel(direct_live.canvas_bb, x, y) then same = false end
+                    end end
+                    check(same, "live highlighter, pencil and shader show the composited page pixels during drawing")
+                end
                 local a, b = drawing(false), drawing(true)
                 local before = snapshot(b)
                 local all_same = true
