@@ -398,6 +398,11 @@ class RequestHandler(BaseHTTPRequestHandler):
             return self.redirect("/" if user["is_admin"] else "/users/%d?s=%s" % (user["id"], "paper" if path == "/paper" else "kindles"))
         if path.startswith("/credentials") or path == "/static/vault.js":
             return self.credentials(path, get, user, session)
+        if path == "/static/connect.js" and get:
+            with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", "connect.js"), "rb") as handle:
+                return self.reply(200, handle.read(), "text/javascript; charset=utf-8")
+        if path == "/connect" and not get:
+            return self.connect_offer(user, session)
         if path == "/notes" and get:  # (the Notes tab: its first sub-tab)
             return self.redirect("/stickers")
         if path.startswith("/packs/"):
@@ -630,15 +635,23 @@ class RequestHandler(BaseHTTPRequestHandler):
                     theirs.append(dict(dev, key="good" if key and key["wrapped"] else "wait" if key else "none",
                                        actions=[dict(row) for row in db.actions(dev["id"])], last_backup=dict(last) if last else None))
             kept = {}
-            if user["is_admin"]:
-                for item in db.vault_items(person["id"]):
-                    if item["service"] in cats:
-                        kept.setdefault(cats[item["service"]], item["label"])
-            entries.append({"person": person, "devices": theirs, "kept": kept, "backups": [dict(row) for row in self.hub.backups.of_person(person["id"])],
+            for item in db.vault_items(person["id"]):
+                if item["service"] in cats:
+                    kept.setdefault(cats[item["service"]], item["label"])
+            # (a member's own page: what each Kindle says it's connected to, and the Kindles' public keys, to seal a sign-in for)
+            linked, kindles = {}, []
+            if not user["is_admin"]:
+                for dev in theirs:
+                    for acc in json.loads(dev["accounts"] or "[]"):
+                        if isinstance(acc, dict) and acc.get("service") in pages.ACCOUNT_CATEGORIES:
+                            linked.setdefault(pages.ACCOUNT_CATEGORIES[acc["service"]], []).append((dev["name"], acc))
+                    key = db.device_key(dev["id"])
+                    kindles.append({"id": dev["id"], "name": dev["name"], "pub": key["pubkey"] if key and is_pubkey(key["pubkey"]) else None})
+            entries.append({"person": person, "devices": theirs, "kept": kept, "linked": linked, "kindles": kindles, "backups": [dict(row) for row in self.hub.backups.of_person(person["id"])],
                             "paper": self.paper_of(person["id"]) + (db.paper_feeds(person["id"])[1], )})
         page = pages.users_page(self.hub.config, user, session["csrf"], entries, view, section, notice, error,
                                 hub_backups=self.hub.dbbackups.list() if user["is_admin"] else None)
-        return self.reply(status, page, scripted=bool(user["is_admin"]))
+        return self.reply(status, page, scripted=True)
 
     def devices_page(self, user, session):
         """The Devices tab: every Kindle (a manager: everyone's; a member: their own) and how each is."""
@@ -963,6 +976,33 @@ class RequestHandler(BaseHTTPRequestHandler):
                       user["id"], int(data["person"]), device_id)
             return self.redirect("/users/%d?s=kindles" % int(data["person"]))
         return self.redirect("/users/%d?s=kindles" % dev["user_id"])
+
+    # ------------------------------------------------------------ a person connecting a service themselves
+    def connect_offer(self, user, session):
+        """POST /connect (the person's own page's script, static/connect.js): a sign-in a person typed, sealed in their
+        browser for each of their Kindles' own keys (the hub can't open it), handed to each Kindle as a "connect"
+        action. The Kindle connects with it and, when it holds the person's vault key, puts it in the vault."""
+        db = self.hub.db
+        data = self.body_json()
+        if data is None or not secrets.compare_digest(self.headers.get("X-CSRF-Token") or "", session["csrf"]):
+            return self.json(403, {"error": "out_of_date"})
+        service, offers = data.get("service"), data.get("offers")
+        if service not in pages.CONNECT_FIELDS or not isinstance(offers, list) or not 0 < len(offers) <= 20:
+            return self.json(400, {"error": "bad_request"})
+        sent = []
+        for offer in offers:
+            dev = db.device(offer.get("device")) if isinstance(offer, dict) and isinstance(offer.get("device"), int) and not isinstance(offer.get("device"), bool) else None
+            key = db.device_key(dev["id"]) if dev else None
+            # (only to one's own Kindles, sealed for the key the hub holds for each)
+            if not dev or dev["user_id"] != user["id"] or not key or not is_pubkey(key["pubkey"]) or offer.get("pub") != key["pubkey"] \
+                    or not is_pubkey(offer.get("epk")) or not is_hex(offer.get("sealed"), 30, 8192):
+                return self.json(400, {"error": "bad_request"})
+            db.ask_connect(dev["id"], {"service": service, "epk": offer["epk"], "sealed": offer["sealed"]}, user["id"])
+            sent.append(dev["name"])
+        self.hub.log("connect: a sign-in was sealed for a person's devices (%s)" % service)
+        self.note("connect_sent", "%s sent a sign-in for %s to %s." % (self.who(user), pages.CONNECT_FIELDS[service][0], ", ".join('"%s"' % n for n in sent)),
+                  user["id"], user["id"])
+        return self.json(200, {"sent": sent})
 
     # ------------------------------------------------------------ the vault (managers, from the Users page's script)
     def credentials(self, path, get, user, session):
@@ -1696,8 +1736,11 @@ class RequestHandler(BaseHTTPRequestHandler):
             note = clean_name(done.get("note")) if isinstance(done.get("note"), str) else ""
             row = self.hub.db.finish_action(dev["id"], done["id"], done.get("ok") is True, note)
             if row:
+                what = ACTIONS.get(row["action"], ("", row["action"]))[1]
+                if row["action"] == "connect":
+                    what = "connect " + pages.action_name(row)[len("Connect "):]
                 self.note("action_done" if done.get("ok") is True else "action_failed", "The Kindle \"%s\" %s: %s%s" % (
-                    dev["name"], "did as asked" if done.get("ok") is True else "couldn't", ACTIONS.get(row["action"], ("", row["action"]))[1],
+                    dev["name"], "did as asked" if done.get("ok") is True else "couldn't", what,
                     (" (" + note + ")") if note else "."), None, dev["user_id"], dev["id"])
         if "name" in changed and clean_name(data.get("name")):
             fields["name"] = clean_name(data["name"])
