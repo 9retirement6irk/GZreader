@@ -1,6 +1,7 @@
 --[[--
 Actions from the device hub: what a person asked a Kindle to do from the hub's page ("Install update", "Restart
-GZreader", "Take sign-ins again", "Back up now": gzreader_hubbackup.lua). The hub hands them over in a check-in's answer (`actions`: { {id, action} }); each is
+GZreader", "Take sign-ins again", "Back up now": gzreader_hubbackup.lua), and notifications (Home Assistant's, through
+the hub: shown as they come). The hub hands them over in a check-in's answer (`actions`: { {id, action} }); each is
 done once, and how it went goes back in the next check-in (`actions_done`: { {id, ok, note} }), which the hub shows on
 the Kindle's card and in its activity log.
 
@@ -13,7 +14,8 @@ local UIManager = require("ui/uimanager")
 local Log = require("gzreader_log")
 
 local HA = {
-    KNOWN = { update = true, restart = true, signins = true, backup = true },
+    KNOWN = { update = true, restart = true, signins = true, backup = true, notify = true },
+    TITLE_MAX = 80, MESSAGE_MAX = 500, TIMEOUT_MAX = 3600,
     WAIT = 60,          -- seconds between looks while an action waits for Home
     REPORT_AFTER = 15,  -- seconds after an action is done, a check-in to say so
     KEEP_SEEN = 30,     -- action ids remembered (none is done twice)
@@ -62,6 +64,27 @@ function HA.whenIdle(fn)
 end
 
 local DO = {}
+
+--- A notification (from Home Assistant, through the hub: `body` = {title, message, timeout}): shown at once, over
+--- whatever is on screen, until it's tapped away (or for `timeout` seconds).
+function HA.noticeText(body)
+    if type(body) ~= "table" or type(body.message) ~= "string" then return nil end
+    local function clean(s, most) return (tostring(s):gsub("[%z\1-\8\11-\31\127]", " "):sub(1, most)) end
+    local message = clean(body.message, HA.MESSAGE_MAX)
+    if not message:find("%S") then return nil end
+    local title = type(body.title) == "string" and clean(body.title, HA.TITLE_MAX) or ""
+    return title:find("%S") and (title .. "\n\n" .. message) or message
+end
+
+function DO.notify(plugin, id, a)
+    local text = HA.noticeText(a and a.body)
+    if not text then return HA.finish(plugin, id, false, "no words in it") end
+    local timeout = a.body.timeout
+    timeout = type(timeout) == "number" and timeout >= 1 and timeout <= HA.TIMEOUT_MAX and math.floor(timeout) or nil
+    local InfoMessage = require("ui/widget/infomessage")
+    UIManager:show(InfoMessage:new { text = text, timeout = timeout })
+    HA.finish(plugin, id, true, "shown")
+end
 
 function DO.update(plugin, id)
     local Update = require("gzreader_update")
@@ -112,7 +135,7 @@ function HA.take(plugin, list)
             if HA.KNOWN[a.action] and DO[a.action] then
                 Log.info("hub: action from the hub:", a.action)
                 started = started + 1
-                local ok, err = pcall(DO[a.action], plugin, id)
+                local ok, err = pcall(DO[a.action], plugin, id, a)
                 if not ok then HA.finish(plugin, id, false, "couldn't start: " .. tostring(err):sub(1, 80)) end
             else
                 HA.finish(plugin, id, false, "this GZreader doesn't know how")

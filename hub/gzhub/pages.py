@@ -499,7 +499,7 @@ def health_html(dev):
 
 # What a device can be asked to do from its card (server.py's ACTIONS: kept in step), and how each stands.
 ACTION_BUTTONS = (("update", "Install update"), ("restart", "Restart GZreader"), ("signins", "Take sign-ins again"), ("backup", "Back up now"))
-ACTION_NAMES = dict(ACTION_BUTTONS)
+ACTION_NAMES = dict(ACTION_BUTTONS, notify="Notification")
 ACTION_STATES = {"waiting": "waiting for its next check-in", "sent": "sent to it", "done": "done", "failed": "didn't work"}
 
 
@@ -507,7 +507,7 @@ def actions_html(config, dev, csrf):
     base = "%s/devices/%d" % (config.prefix, dev["id"])
     buttons = "".join('<form method="post" action="%s/do">%s<input type="hidden" name="action" value="%s"><button class="plain">%s</button></form>'
                       % (escape(base), hidden(csrf), key, escape(label)) for key, label in ACTION_BUTTONS)
-    names = dict(ACTION_BUTTONS)
+    names = ACTION_NAMES
     rows = []
     for row in dev.get("actions") or []:
         when = row["done_at"] or row["sent_at"] or row["at"]
@@ -626,7 +626,7 @@ def devices_summary(devices, now=None):
     return out
 
 
-def devices_page(config, user, csrf, devices, show="all", now=None):
+def devices_page(config, user, csrf, devices, show="all", now=None, extra=""):
     """The Devices tab: every Kindle on the hub (a manager: everyone's; a member: their own) and how each is: when it
     last checked in, its battery and storage, its GZreader version, its key, its backup, what it's been asked to do,
     and anything that wants a look. `show`: "all", "look" (those that want one), "quiet" (not seen today)."""
@@ -713,7 +713,7 @@ def devices_page(config, user, csrf, devices, show="all", now=None):
             '<p class="note">A Kindle tells the hub how it is when it checks in: when its Wi-Fi comes up and while it\'s in use. '
             '"On now" means it checked in within the last 10 minutes; a Kindle that\'s asleep or has Wi-Fi off shows when it was last seen. '
             'Open a Kindle to rename it, ask it to update, restart or back up, or remove it.</p>'
-            % (escape(config.prefix), ("?show=" + show) if show != "all" else "", cards, chips, listing))
+            % (escape(config.prefix), ("?show=" + show) if show != "all" else "", cards, chips, listing)) + extra
     return page(config, "Devices", body, user, csrf, "devices")
 
 

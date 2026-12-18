@@ -415,6 +415,9 @@ class RequestHandler(BaseHTTPRequestHandler):
             return self.hub_backup_download(user, match.group(1))
         if path == "/devices" and get:
             return self.devices_page(user, session)
+        if path.startswith("/integrations/") and not get:
+            from . import integrations
+            return integrations.portal(self, path, user, session)
         if path == "/activity" and get:
             return self.activity_page(user, session)
         if path == "/games" and get:
@@ -640,8 +643,9 @@ class RequestHandler(BaseHTTPRequestHandler):
                                 hub_backups=self.hub.dbbackups.list() if user["is_admin"] else None)
         return self.reply(status, page, scripted=bool(user["is_admin"]))
 
-    def devices_page(self, user, session):
-        """The Devices tab: every Kindle (a manager: everyone's; a member: their own) and how each is."""
+    def devices_page(self, user, session, made=None):
+        """The Devices tab: every Kindle (a manager: everyone's; a member: their own) and how each is. `made`: a token
+        just made for Home Assistant, shown this once."""
         db = self.hub.db
         show = self.query.get("show") if self.query.get("show") in ("look", "quiet") else "all"
         devices = []
@@ -650,7 +654,11 @@ class RequestHandler(BaseHTTPRequestHandler):
             last = self.hub.backups.last_of_device(dev["id"])
             devices.append(dict(dev, key="good" if key and key["wrapped"] else "wait" if key else "none",
                                 actions=[dict(row) for row in db.actions(dev["id"])], last_backup=dict(last) if last else None))
-        return self.reply(200, pages.devices_page(self.hub.config, user, session["csrf"], devices, show))
+        extra = ""
+        if user["is_admin"]:
+            from . import integrations
+            extra = integrations.card(self.hub.config, session["csrf"], db.api_tokens(), made)
+        return self.reply(200, pages.devices_page(self.hub.config, user, session["csrf"], devices, show, extra=extra))
 
     # ------------------------------------------------------------ games (the portal)
     GAME_NAMES = {"bingo": "Bingo", "mancala": "Mancala", "wordtiles": "Word Tiles", "mosaic": "Mosaic", "hangman": "Hangman",
@@ -1406,6 +1414,9 @@ class RequestHandler(BaseHTTPRequestHandler):
     # ------------------------------------------------------------ devices (API)
     def api(self, path):
         get = self.command in ("GET", "HEAD")
+        if path.startswith("/api/v1/ha/"):
+            from . import integrations  # (Home Assistant: gzhub/integrations.py)
+            return integrations.api(self, path, get)
         if path == "/api/v1/hub" and get:
             return self.json(200, {"name": "GZreader hub", "version": VERSION, "api": API, "build": self.hub.config.build or None})
         if path == "/api/v1/vault" and get:
@@ -1697,7 +1708,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             row = self.hub.db.finish_action(dev["id"], done["id"], done.get("ok") is True, note)
             if row:
                 self.note("action_done" if done.get("ok") is True else "action_failed", "The Kindle \"%s\" %s: %s%s" % (
-                    dev["name"], "did as asked" if done.get("ok") is True else "couldn't", ACTIONS.get(row["action"], ("", row["action"]))[1],
+                    dev["name"], "did as asked" if done.get("ok") is True else "couldn't", ACTIONS.get(row["action"], ("", "show a notification" if row["action"] == "notify" else row["action"]))[1],
                     (" (" + note + ")") if note else "."), None, dev["user_id"], dev["id"])
         if "name" in changed and clean_name(data.get("name")):
             fields["name"] = clean_name(data["name"])

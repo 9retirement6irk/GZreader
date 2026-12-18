@@ -178,6 +178,17 @@ sec "device hub (hub/: the portal, sign-in, devices)"
 python3 -I "$REPO/hub/tests/test_hub.py" 2>&1 | tail -3
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail
 
+sec "device hub: Home Assistant's way in (tokens, the Kindles read, notifications given at check-in)"
+python3 -I "$REPO/hub/tests/test_integrations.py" 2>&1 | tail -3
+[ "${PIPESTATUS[0]}" -eq 0 ] || fail
+
+sec "Home Assistant: the GZreader integration (custom_components/gzreader) against the hub"
+if python3 -c "import pytest_homeassistant_custom_component" 2>/dev/null; then
+    (cd "$REPO" && python3 -m pytest -q -p no:cacheprovider -c hub/tests/ha/pytest.ini hub/tests/ha 2>&1 | tail -5; exit "${PIPESTATUS[0]}") || fail
+else
+    echo "skipped: Home Assistant's test kit isn't installed here (pip install pytest-homeassistant-custom-component); its own CI check runs it"
+fi
+
 sec "device hub: the vault (padlock, Users page) in a browser (the vault's encryption)"
 python3 -I "$REPO/hub/tests/test_vault_browser.py" 2>&1 | grep -E "FAIL|passed|skipped|Error|test_vault_browser.py\", line|^  AI key not saved|^  notice:|^  form errors|^  padlock open" | tail -20
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail
