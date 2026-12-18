@@ -177,6 +177,28 @@ A person's page keeps their sign-ins (unlock the padlock first): Books (Grimmory
 
 The page needs HTTPS (passkeys too, and the hub's address must be a name, not a bare IP address). Passkeys belong to that address: if the hub moves to another one, add them again. Each device's key has a short name (like `16C0-6010`) shown on the hub and on the device: if they match, it's the right device.
 
+## AI: one key for the household
+
+The hub can hold one AI key for everyone, so no Kindle needs a key of its own. Managers set it up on the hub's **AI** tab:
+
+1. Choose the service: **Claude**, or a service that speaks OpenAI's Chat Completions API (give its address).
+2. Type the model (Claude's default is `claude-haiku-5-5`) and paste the key.
+3. Tick **Kindles ask through the hub** and **Save**.
+
+At their next check-in the Kindles on the hub use it for everything that uses AI: handwriting, Explain and Translate, the dictionary, flashcards, pen pals and the daily paper's AI edition. On the Kindle it shows as **Your hub's AI** under Settings → Accounts and services → AI. Someone can still choose their own key there, and turning the hub's AI off goes back to it.
+
+The key stays on the hub (in a file of its own in the data folder, not in the database). Or set `HUB_AI_KEY` in the hub's environment and it's used instead.
+
+The **AI** tab shows what was used this month, in the last 30 days, or for everything kept:
+
+- what was spent, how many requests, the tokens in and out, and how many didn't work;
+- the same by person, by Kindle and by what it was for;
+- the latest requests: when, who, which Kindle, what for, the model, tokens and cost.
+
+What was asked and answered is never kept. The cost comes from the prices on the page: Claude's are Anthropic's list prices from December 2026, and you can change them or add another model's. Check them against your bill.
+
+A **month's limit** (in dollars) can be set for everyone, and a different one for each person. Past it, that person's Kindles say the month's limit is reached until the month changes (UTC). Members see their own use on the AI tab, but not the settings.
+
 ## The daily paper and the game board, the same everywhere
 
 With nothing to set up, a person's devices share:
@@ -313,6 +335,7 @@ What a file holds is only packs: nothing about people, Kindles or sign-ins. GZre
 - The sticker packs and their pictures.
 - GZreader's dictionary and the games' word list, as downloaded from GZreader's site (in `/data/dictionary` and `/data/game-words`).
 - The activity log (a year of it).
+- The hub's AI key, if one is set (`/data/ai_key`), and a line for each AI request: who, which Kindle, what for, tokens and cost, never what was asked.
 - Each Kindle's last few backups, sealed (in `/data/backups`), and nightly copies of the hub's own database (in `/data/backups/hub`).
 
 Back up the `/data` folder.

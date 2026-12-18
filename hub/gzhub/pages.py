@@ -264,6 +264,8 @@ table { border-collapse: collapse; width: 100%; } td { padding: 8px 6px; border-
 @media (max-width: 560px) { header.top { padding: 12px 12px 24px; gap: 6px; flex-wrap: nowrap; } header.top .brand { flex: 1 1 auto; } header.top .brand span.t, header.top span.who { display: none; }
   header.top a.tab { padding: 0 11px; } header.top a.tab span.l { display: none; } .lockbtn { padding: 0 12px 0 6px; } .lockbtn .l { display: none; } .pop { right: 8px; top: 64px; }
   main { padding: 18px 12px 32px; } nav.side a span.l { display: none; } .tiles { padding: 18px 14px; border-width: 10px; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; } h1 { font-size: 24px; } }
+@media (max-width: 460px) { header.top { flex-wrap: wrap; row-gap: 8px; } header.top a.tab { padding: 0 9px; } }
+.wide { overflow-x: auto; }
 """
 
 SERVICES = {
@@ -300,6 +302,7 @@ ICONS = {
     "notes": "M6 3h11a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6zM6 3v18M9.5 8h6M9.5 12h6M9.5 16h3M4 7h4M4 12h4M4 17h4",
     "trophy": "M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0zM17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3",
     "activity": "M22 12h-4l-3 9L9 3l-3 9H2",
+    "ai": "M12 3l1.9 4.6L18.5 9l-4.6 1.9L12 15.5l-1.9-4.6L5.5 9l4.6-1.4zM19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z",
 }
 
 # A person's page: what's down its side. Sign-ins (`services`, the vault's) only for managers.
@@ -331,11 +334,12 @@ def avatar(person, size=44):
 
 
 def page(config, title, body, user=None, csrf=None, tab=None, lock=False):
-    """`tab`: "users", "devices", "games" (or "play"), "activity", or one of CUSTOMIZATION's, the one that's on. `lock`: the padlock's place (the vault's script fills it)."""
+    """`tab`: "users", "devices", "games" (or "play"), "ai", "activity", or one of CUSTOMIZATION's, the one that's on. `lock`: the padlock's place (the vault's script fills it)."""
     top = ""
     if user is not None:
         # (Games: playing in the browser first, the rooms and scores a sub-tab beside it)
-        tabs = [("users", "Users", "/"), ("devices", "Devices", "/devices"), ("games", "Games", "/play"), ("activity", "Activity", "/activity")]
+        tabs = [("users", "Users", "/"), ("devices", "Devices", "/devices"), ("games", "Games", "/play"), ("ai", "AI", "/ai"),
+                ("activity", "Activity", "/activity")]
         if user["is_admin"]:
             # (managers: the packs the hub's Kindles download: stickers, paper, wallpapers and ornaments, one tab with a sub-tab each)
             tabs.append(("customization", "Customization", "/stickers"))
@@ -359,6 +363,102 @@ def page(config, title, body, user=None, csrf=None, tab=None, lock=False):
 
 def hidden(csrf):
     return '<input type="hidden" name="csrf" value="%s">' % escape(csrf or "")
+
+
+def money(usd):
+    """$0.0042 → "$0.004", $12.3 → "$12.30": a few tenths of a cent still show."""
+    usd = usd or 0
+    if usd == 0:
+        return "$0"
+    if usd < 0.01:
+        return "$%.4f" % usd
+    if usd < 1:
+        return "$%.3f" % usd
+    return "$%.2f" % usd
+
+
+def tokens(n):
+    n = int(n or 0)
+    return "%.1fM" % (n / 1e6) if n >= 1_000_000 else "%.1fk" % (n / 1e3) if n >= 10_000 else "{:,}".format(n)
+
+
+def ai_page(config, user, csrf, s, usage, period, ready, key_set, key_env, model, limits, notice=None, error=None):
+    """The AI tab (gzhub/aigateway.py): the hub's one AI key that its Kindles ask through, and what they used.
+    Never a question or an answer: the hub doesn't keep them."""
+    pre = escape(config.prefix)
+    flash = ('<p class="flash ok" role="status">%s</p>' % escape(notice) if notice else "") + ('<p class="flash err" role="alert">%s</p>' % escape(error) if error else "")
+    admin = bool(user["is_admin"])
+    state = ("On: Kindles on the hub ask %s (%s) through the hub." % ("Claude" if s["service"] == "claude" else "the online service", escape(model))) if ready \
+        else "Off: each Kindle uses its own AI key, if it has one."
+    head = ('<div class="userhead"><h1>AI</h1></div><div class="card pad" id="ai-state"><div style="display:flex;gap:10px;align-items:center;font-weight:600"><span class="pulse %s"></span><span>%s</span></div></div>'
+            % ("on" if ready else "off", state))
+    # what was used
+    periods = "".join('<a class="chip%s" href="%s/ai?period=%s">%s</a>' % (" on" if period == k else "", pre, k, label)
+                      for k, label in (("month", "This month"), ("30", "Last 30 days"), ("all", "All kept")))
+    t = usage["total"]
+    cards = "".join('<div class="stat" data-stat="%s"><b>%s</b><span>%s</span></div>' % (k, v, label) for k, v, label in (
+        ("cost", money(t["cost"]), "spent"), ("requests", "{:,}".format(t["n_req"] or 0), "requests"),
+        ("tokens", "%s in · %s out" % (tokens(t["tin"]), tokens(t["tout"])), "tokens"), ("failed", "{:,}".format(t["failed"] or 0), "didn't work")))
+
+    def table(rows, first, extra=None):
+        if not rows:
+            return '<p class="note">Nothing yet.</p>'
+        head = "<tr><th>%s</th>%s<th>Requests</th><th>Tokens in</th><th>Tokens out</th><th>Cost</th></tr>" % (first, "<th>%s</th>" % extra[0] if extra else "")
+        body = "".join("<tr><td>%s</td>%s<td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>" % (
+            escape(r["name"] or ""), "<td>%s</td>" % escape(r.get(extra[1]) or "") if extra else "", "{:,}".format(r["n_req"] or 0),
+            tokens(r["tin"]), tokens(r["tout"]), money(r["cost"])) for r in rows)
+        return '<div class="wide"><table class="stats">%s%s</table></div>' % (head, body)
+    used = ('<div class="card pad" id="ai-usage" style="margin-top:24px"><h2>What was used</h2><div class="chips">%s</div><div class="statrow">%s</div>'
+            '<h3>By person</h3>%s<h3>By Kindle</h3>%s<h3>By what it was for</h3>%s%s</div>'
+            % (periods, cards, table(usage["people"], "Person"), table(usage["devices"], "Kindle", ("Whose", "owner")), table(usage["uses"], "For"),
+               ('<p class="note">No price is set for %s, so it counts as $0: add one below.</p>' % escape(", ".join(usage["unpriced"]))) if usage["unpriced"] and admin else ""))
+    latest = "".join('<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s / %s</td><td>%s</td><td>%s</td></tr>' % (
+        escape(stamp(r["at"])), escape(r["person"]), escape(r["device"]), escape(_use(r["what"])), escape(r["model"]), tokens(r["tokens_in"]),
+        tokens(r["tokens_out"]), money(r["cost"]), "worked" if r["status"] == "ok" else escape("didn't: " + r["status"])) for r in usage["latest"])
+    recent = ('<div class="card pad" id="ai-latest" style="margin-top:24px"><h2>Latest requests</h2>%s'
+              '<p class="note">What was asked and answered isn\'t kept: only who, when, what for, and how much.</p></div>'
+              % (('<div class="wide"><table class="stats"><tr><th>When</th><th>Person</th><th>Kindle</th><th>For</th><th>Model</th><th>Tokens</th><th>Cost</th><th></th></tr>%s</table></div>' % latest)
+                 if latest else '<p class="note">None yet.</p>'))
+    # limits: each person's spending this month
+    lim = "".join('<tr><td>%s</td><td>%s</td><td>%s</td></tr>' % (
+        escape(v["name"]), money(v["spent"]),
+        ('<input type="text" name="limit_%d" inputmode="decimal" size="7" value="%s" placeholder="%s">' % (pid, ("%.2f" % v["limit"]) if v["own"] and v["limit"] else "",
+                                                                                             ("%.2f" % s["limit"]) if s["limit"] else "none"))
+        if admin else (money(v["limit"]) if v["limit"] else "none")) for pid, v in limits.items())
+    limits_html = ('<h3>Spending this month</h3><div class="wide"><table class="stats"><tr><th>Person</th><th>Spent</th><th>Limit (USD)</th></tr>%s</table></div>' % lim)
+    if not admin:
+        return page(config, "AI", flash + head + used + ('<div class="card pad" style="margin-top:24px">%s</div>' % limits_html) + recent, user, csrf, tab="ai")
+    prices = "".join("<tr><td>%s</td><td>$%.2f</td><td>$%.2f</td></tr>" % (escape(m), p[0], p[1]) for m, p in sorted(s["prices"].items()))
+    key_line = ("Set in the hub's environment (HUB_AI_KEY): change it there." if key_env else
+                ("A key is set. Type a new one to replace it." if key_set else "No key yet."))
+    form = ('<form class="card pad" id="ai-settings" method="post" action="%s/ai/settings" style="margin-top:24px" autocomplete="off">%s<h2>The hub\'s AI</h2>'
+            '<p class="note">One key for the household. Kindles on the hub send their AI requests here, and the hub asks the service with this key: '
+            'the key never leaves the hub. Turned off, each Kindle uses its own key again.</p>'
+            '<p><label class="switch"><input type="checkbox" name="on" value="1"%s> <b>Kindles ask through the hub</b></label></p>'
+            '<label for="ai-service">Service</label><select id="ai-service" name="service">'
+            '<option value="claude"%s>Claude (Anthropic)</option><option value="openai"%s>A service that speaks OpenAI\'s Chat Completions API</option></select>'
+            '<label for="ai-url">Its address (an OpenAI-style service only)</label><input type="text" id="ai-url" name="url" value="%s" placeholder="https://api.example.com/v1">'
+            '<label for="ai-model">Model</label><input type="text" id="ai-model" name="model" value="%s" placeholder="%s">'
+            '<label for="ai-key">Key</label><input id="ai-key" name="key" type="password" autocomplete="new-password" placeholder="%s"%s>'
+            '<p class="note">%s</p>%s'
+            '<label for="ai-limit">A month\'s limit for each person (USD; empty: none)</label><input type="text" id="ai-limit" name="limit" inputmode="decimal" value="%s">'
+            '%s<p class="note">A person over their limit is told so on their Kindle until the month (UTC) changes. A limit typed beside someone is theirs instead.</p>'
+            '<h3>Prices</h3><p class="note">What a million tokens cost (USD), to work out what each request cost. Claude\'s are Anthropic\'s list prices as of December 2026; '
+            'check them against your bill.</p><div class="wide"><table class="stats"><tr><th>Model</th><th>In</th><th>Out</th></tr>%s</table></div>'
+            '<p class="note">Add or change one:</p><div style="display:flex;gap:8px;flex-wrap:wrap"><input type="text" name="price_model" placeholder="model" size="22">'
+            '<input type="text" name="price_in" inputmode="decimal" placeholder="in" size="6"><input type="text" name="price_out" inputmode="decimal" placeholder="out" size="6"></div>'
+            '<p><button>Save</button></p></form>'
+            % (pre, hidden(csrf), " checked" if s["on"] else "", " selected" if s["service"] == "claude" else "", " selected" if s["service"] == "openai" else "",
+               escape(s["url"]), escape(s["model"]), escape("claude-haiku-5-5 (Claude's default)" if s["service"] == "claude" else "the model's name"),
+               "kept" if key_set else "the service's API key", " disabled" if key_env else "", escape(key_line),
+               '<label class="tick"><input type="checkbox" name="forget_key" value="1"> Forget the key</label>' if key_set and not key_env else "",
+               ("%.2f" % s["limit"]) if s["limit"] else "", limits_html, prices))
+    return page(config, "AI", flash + head + used + recent + form, user, csrf, tab="ai")
+
+
+def _use(what):
+    from .aigateway import use_name
+    return use_name(what)
 
 
 def ago(then, now=None):

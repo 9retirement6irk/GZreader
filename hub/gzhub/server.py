@@ -34,6 +34,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 from . import auth, backups, dbbackup, dictionary, games, packfile, pages, paper, pictures, stickers
 from .config import Config
+from . import aigateway
 from .db import Database
 
 VERSION = "0.1.0"
@@ -157,6 +158,7 @@ class Hub:
         self.codes = auth.Attempts(limit=10, wait=60)
         self.games = games.Games(self.db)
         self.stickers = stickers.Library(self.db)
+        self.ai = aigateway.Gateway(self.db, config)  # (the household's AI gateway: gzhub/aigateway.py)
         self.papers = pictures.Library(self.db, "papers")
         self.wallpapers = pictures.Library(self.db, "wallpapers")
         self.ornaments = pictures.Library(self.db, "ornaments")
@@ -420,6 +422,8 @@ class RequestHandler(BaseHTTPRequestHandler):
             return self.devices_page(user, session)
         if path == "/activity" and get:
             return self.activity_page(user, session)
+        if path == "/ai" and get:
+            return self.ai_page(user, session)
         if path == "/games" and get:
             return self.games_page(user, session)
         match = re.fullmatch(r"/games/(\d+)", path)
@@ -434,6 +438,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                 return self.reply(403, pages.message(self.hub.config, "Not done", "The form was out of date. Go back and try again.", user, session["csrf"]))
             if path == "/games/settings" and user["is_admin"]:
                 return self.games_settings(user, session, data)
+            if path == "/ai/settings" and user["is_admin"]:
+                return self.ai_settings(user, session, data)
             match = re.fullmatch(r"/games/(\d+)/(open|shut|settings|close)", path)
             if match:
                 return self.game_action(user, session, int(match.group(1)), match.group(2), data)
@@ -737,6 +743,61 @@ class RequestHandler(BaseHTTPRequestHandler):
         g.set_household(off=off, bingo_every=number("bingo_every"), pace=number("pace"))
         self.note("games_settings", "%s changed the household's game settings." % self.who(user), user["id"])
         return self.games_page(user, session, notice="Saved. New games follow them; games going on keep theirs.")
+
+    def ai_page(self, user, session, notice=None, error=None):
+        """The AI tab: a manager sets up the hub's AI and sees everyone's use and cost; a member sees their own."""
+        g = self.hub.ai
+        period = self.query.get("period") if self.query.get("period") in ("month", "30", "all") else "month"
+        since = aigateway.month_start() if period == "month" else int(time.time()) - 30 * 86400 if period == "30" else 0
+        usage = g.usage(since, None if user["is_admin"] else user["id"])
+        s = g.settings()
+        limits = {}
+        if user["is_admin"]:
+            for p in self.hub.db.people():
+                limits[p["id"]] = {"name": pages.person_name(p), "limit": g.limit_of(p["id"], s), "own": str(p["id"]) in s["limits"],
+                                   "spent": g.spent(p["id"])}
+        else:
+            limits[user["id"]] = {"name": pages.person_name(user), "limit": g.limit_of(user["id"], s), "own": True, "spent": g.spent(user["id"])}
+        return self.reply(200, pages.ai_page(self.hub.config, user, session["csrf"], s, usage, period,
+                                             ready=g.ready(s), key_set=bool(g.key()), key_env=g.key_from_env(), model=g.model(s),
+                                             limits=limits, notice=notice, error=error))
+
+    def ai_settings(self, user, session, data):
+        g = self.hub.ai
+        s = g.settings()
+
+        def money(key):
+            value = (data.get(key) or "").strip().lstrip("$")
+            try:
+                return round(float(value), 2) if value and float(value) > 0 else None
+            except ValueError:
+                return None
+        service = data.get("service") if data.get("service") in ("claude", "openai") else s["service"]
+        url = (data.get("url") or "").strip()
+        if service == "openai" and url and not (url.startswith("https://") or url.startswith("http://")):
+            return self.ai_page(user, session, error="The service's address has to start with https:// (or http:// on your own network).")
+        s.update(on=data.get("on") == "1", service=service, url=url if service == "openai" else "",
+                 model=(data.get("model") or "").strip()[:80], limit=money("limit"))
+        for p in self.hub.db.people():
+            v = (data.get("limit_%d" % p["id"]) or "").strip()
+            if v == "":
+                s["limits"].pop(str(p["id"]), None)
+            elif money("limit_%d" % p["id"]):
+                s["limits"][str(p["id"])] = money("limit_%d" % p["id"])
+        name, pin, pout = (data.get("price_model") or "").strip()[:80], money("price_in"), money("price_out")
+        if name and pin is not None and pout is not None:
+            s["prices"][name] = [pin, pout]
+        g.save(s)
+        if data.get("forget_key") == "1" and not g.key_from_env():
+            g.set_key("")
+            self.note("ai_key", "%s took the hub's AI key away." % self.who(user), user["id"])
+        elif (data.get("key") or "").strip() and not g.key_from_env():
+            g.set_key(data["key"].strip())
+            self.note("ai_key", "%s set the hub's AI key." % self.who(user), user["id"])
+        self.note("ai_settings", "%s changed the hub's AI (%s, %s)." % (self.who(user), "on" if s["on"] else "off", g.name(s)), user["id"])
+        if s["on"] and not g.ready(s):
+            return self.ai_page(user, session, error="Saved, but the hub's AI isn't working yet: it needs a key, a model, and for an online service its address.")
+        return self.ai_page(user, session, notice="Saved. Kindles take it at their next check-in.")
 
     def hub_backup_download(self, user, name):
         """A copy of the hub's database, to keep somewhere else (managers only)."""
@@ -1443,6 +1504,10 @@ class RequestHandler(BaseHTTPRequestHandler):
             return self.json(401, {"error": "unknown_device"})
         if path == "/api/v1/checkin":
             return self.api_checkin(dev, data)
+        if path == "/api/v1/ai/ask":
+            # (the hub as the household's AI gateway: gzhub/aigateway.py; nothing of it logged)
+            status, answer = self.hub.ai.ask(dev, data)
+            return self.json(status, answer)
         if path == "/api/v1/vault/item":
             return self.api_vault_item(dev, data)
         if path.startswith("/api/v1/backups"):
@@ -1729,6 +1794,8 @@ class RequestHandler(BaseHTTPRequestHandler):
         answer["papers"] = {"rev": self.hub.papers.rev()}
         answer["wallpapers"] = {"rev": self.hub.wallpapers.rev()}
         answer["ornaments"] = {"rev": self.hub.ornaments.rev()}
+        # (the hub's AI, when a manager has set one up: the Kindle asks through the hub, the key stays here)
+        answer["ai"] = self.hub.ai.for_device() or {"on": False}
         shared = self.state_checkin(dev, data)
         if shared is not None:
             answer["state"] = shared
