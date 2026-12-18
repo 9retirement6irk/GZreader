@@ -26980,12 +26980,15 @@ print("Actions from the device hub: done once, an update or restart only on Home
         check(u.id == 9 and u.ok and u.note:find("already up to date", 1, true), "…or already up to date: said so")
         -- a notification (Home Assistant's, through the hub): shown at once, wherever GZreader is; said to be shown
         place = nil
-        local shown, real_show = {}, UIM.show
+        local shown, real_show, real_info = {}, UIM.show, package.loaded["ui/widget/infomessage"]
         UIM.show = function(_s, w) shown[#shown + 1] = w end
+        package.loaded["ui/widget/infomessage"] = { new = function(_c, o) return o end }
         HA.take(fake, { { id = 10, action = "notify", body = { title = "Dinner", message = "Dinner's ready!\1", timeout = 30 } },
                         { id = 11, action = "notify", body = { message = "Bedtime" } }, { id = 12, action = "notify", body = { title = "only" } } })
         UIM.show = real_show
+        package.loaded["ui/widget/infomessage"] = real_info
         local d = fake.store.hub.actions_done
+        if #shown ~= 2 or shown[1].text ~= "Dinner\n\nDinner's ready! " then print("  (shown: " .. #shown .. ", " .. tostring(shown[1] and shown[1].text) .. ")") end
         check(#shown == 2 and shown[1].text == "Dinner\n\nDinner's ready! " and shown[1].timeout == 30 and shown[2].text == "Bedtime" and shown[2].timeout == nil,
             "a notification: shown at once (title, then its words; tapped away, or gone after its seconds)")
         check(d[#d - 2].id == 10 and d[#d - 2].ok and d[#d - 2].note == "shown" and d[#d].id == 12 and not d[#d].ok,
