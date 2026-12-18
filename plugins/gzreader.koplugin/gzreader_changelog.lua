@@ -7,6 +7,12 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "Device hub: a Play tab to play Mancala, Hangman, Battleship and Bingo in a browser with your Kindles", text = "The hub has a Play tab: play Mancala, Hangman, Battleship and Bingo on a computer or phone, signed in as yourself. They're the same rooms the Kindles play in: start a game in the browser and anyone on the hub can join from their Kindle, or go on in the browser with a game started on a Kindle. Every move goes through the hub and each Kindle plays it again with its own rules." },
+        },
+    },
+    {
         version = "2026.12.16",
         changes = {
             { short = "View: Widget board now brings the Library with it; Bookshelf, the lists and Tiles keep Downloads and the Catalog", text = "The quick panel's View offers Bookshelf, Widget board, List with details, Simple list and Tiles on every tab. Widget board is Home as cards with Downloads and the Catalog together as the Library; there is no separate Unified view. The board has covers on Continue reading and Also reading, and Discover's title opens a Discover page." },

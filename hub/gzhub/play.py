@@ -473,6 +473,16 @@ class Hangman:
         return None
 
 
+def hangman_glance(game, events):
+    room = Hangman.replay(game, events)
+    out = {"show": "".join(room["g"]["show"]) if room["g"] else None, "misses": room["g"]["misses"] if room["g"] else 0}
+    if Hangman.is_over(game, room):
+        out["winner"] = room["winner"] or 0
+    return out
+
+
+Hangman.glance = staticmethod(hangman_glance)
+Hangman.quiet = staticmethod(lambda e: e.get("kind") == "move" and isinstance(e.get("body"), dict) and e["body"].get("start") is True)
 KIND_RULES["hangman"] = Hangman
 
 
@@ -713,6 +723,17 @@ class Battleship:
         return None
 
 
+def battleship_glance(game, events):
+    room = Battleship.replay(game, events)
+    out = {"scores": {str(p): sum(1 for ch in room["seas"][i + 1]["s"] if ch.isdigit()) for i, p in enumerate(room["players"][:2])}}
+    if room["winner"] is not None or room["resigned"] is not None or game["state"] == "over":
+        out["winner"] = room["winner"] or 0
+        if room["resigned"] is not None:
+            out["winner"] = next((p for p in room["players"][:2] if p != room["resigned"]), 0)
+    return out
+
+
+Battleship.glance = staticmethod(battleship_glance)
 KIND_RULES["battleship"] = Battleship
 
 
@@ -910,6 +931,14 @@ def follow(g, game_id, me):
             return
 
 
+def glance(g, game_id, me):
+    """What the hub's lists show of a game (its glance), as a Kindle sends it after its turn."""
+    game = g.game(game_id)
+    kind = KIND_RULES[game["kind"]]
+    if game and me in game["players"] and hasattr(kind, "glance"):
+        g.set_glance(game_id, me, kind.glance(game, all_events(g, game_id, game["seq"], me)))
+
+
 def room_state(hub, game, me):
     g = hub.games
     names = {p["id"]: p["name"] for p in g.people()}
@@ -999,9 +1028,12 @@ def handle(handler, path, get, user, session):
         joined, why = g.join(game_id, me)
         return handler.json(200, room_state(hub, joined, me)) if joined else refuse(why)
     if part and not get:
-        if number(data.get("after")) != game["seq"]:
-            return refuse("stale")
         events = all_events(g, game_id, game["seq"], me)
+        after = number(data.get("after"))
+        # (a move on the board the page showed: what came since may only be what changes nothing on it, such as
+        # Hangman's first turn given by the chooser's Kindle a moment before)
+        if after is None or after > game["seq"] or any(not getattr(kind, "quiet", lambda e: False)(e) for e in events if e["seq"] > after):
+            return refuse("stale")
         game = dict(game, my_keep=g.keep_of(game_id, me))
         event, why = kind.act(part, game, events, me, data)
         if not event:
@@ -1010,5 +1042,6 @@ def handle(handler, path, get, user, session):
         if why:
             return refuse(why)
         follow(g, game_id, me)
+        glance(g, game_id, me)
         return handler.json(200, room_state(hub, g.game(game_id), me))
     return refuse("not_found")

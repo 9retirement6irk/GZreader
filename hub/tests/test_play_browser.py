@@ -76,7 +76,7 @@ def main():
         m.click("button:has-text('Join this game')")
         m.wait_for_selector("text=Waiting for will.")
         # Will's page learns Maya joined without being loaded again
-        w.wait_for_selector("text=Your turn.", timeout=30000)
+        w.wait_for_selector("text=Your turn:", timeout=30000)
         check(w.locator("button.pit:not([disabled])").count() == 6, "six pits to sow from")
         check(m.locator("button.pit:not([disabled])").count() == 0, "none for Maya while it's Will's turn")
         if SHOTS:
@@ -85,14 +85,14 @@ def main():
         # Will sows pit 3: four stones, the last in his store, so he goes again; then pit 1
         w.click("button[data-pit='3']")
         w.wait_for_selector(".store.right:text-is('1')")
-        check("Your turn." in w.locator(".status").inner_text(), "Will goes again")
+        check("Your turn:" in w.locator(".status").inner_text(), "Will goes again")
         w.click("button[data-pit='1']")
         w.wait_for_selector("text=Waiting for Maya.")
-        m.wait_for_selector("text=Your turn.", timeout=30000)
+        m.wait_for_selector("text=Your turn:", timeout=30000)
         check(m.locator(".store.left").inner_text() == "1", "Maya's page shows Will's store, on the left")
         check("will sowed 4 stones from pit 6." in m.locator("ol.plays").inner_text(), "Maya's page says what Will did")
         m.click("button[data-pit='6']")
-        w.wait_for_selector("text=Your turn.", timeout=30000)
+        w.wait_for_selector("text=Your turn:", timeout=30000)
         events = hub.games.events(gid, 0)
         check([e["body"].get("pit") for e in events if e["kind"] == "move"] == [3, 1, 13], "the moves on the game's list")
         if SHOTS:
@@ -108,6 +108,62 @@ def main():
         check(hub.games.game(gid)["state"] == "over", "the game is over on the hub")
         w.goto(base + "/play")
         w.wait_for_selector("text=Finished lately")
+
+        def start(kind):
+            w.goto(base + "/play")
+            w.click("button[data-kind=%s]" % kind)
+            w.wait_for_url(base + "/play/*")
+            gid = int(w.url.rsplit("/", 1)[1])
+            return gid
+
+        def join(gid):
+            m.goto(base + "/play/%d" % gid)
+            m.click("button:has-text('Join this game')")
+
+        # Hangman: Will types the word; Maya guesses on her phone
+        gid = start("hangman")
+        w.fill("#hmword", "tea pot")
+        w.click("button:has-text('Choose this word')")
+        w.wait_for_selector("text=Your word: TEA POT")
+        join(gid)
+        m.wait_for_selector("text=Your turn: guess a letter.", timeout=30000)
+        m.click("button[data-letter=T]")
+        m.wait_for_selector("button.key.yes[data-letter=T]")
+        check(m.locator(".hword").inner_text().replace("\n", "") == "TT", "the T's show: %r" % m.locator(".hword").inner_text())
+        m.click("button[data-letter=Z]")
+        m.wait_for_selector("text=Z: not in the word. 5 wrong letters left.")
+        w.wait_for_selector("text=Maya guessed Z: not in the word.", timeout=30000)
+        if SHOTS:
+            m.screenshot(path=os.path.join(SHOTS, "play-hangman-phone.png"), full_page=True)
+
+        # Battleship: both put their fleets to sea; Will fires
+        gid = start("battleship")
+        w.click("button:has-text('Shuffle')")
+        w.click("button:has-text('Put to sea')")
+        w.wait_for_selector("text=Waiting for someone to join", timeout=30000)
+        join(gid)
+        m.click("button:has-text('Put to sea')")
+        m.wait_for_selector("text=will's turn.", timeout=30000)
+        w.wait_for_selector("text=Your turn: fire", timeout=30000)
+        w.click("figure.sea:first-child button.sq[data-at='45']")
+        w.wait_for_selector("text=Maya's turn.")
+        m.wait_for_selector("text=will fired at E5", timeout=30000)
+        check(m.locator("figure.sea:nth-child(2) .sq[data-at='45']").inner_text() in ("○", "✕"), "Maya's fleet shows Will's shot")
+        if SHOTS:
+            w.screenshot(path=os.path.join(SHOTS, "play-battleship-desktop.png"), full_page=True)
+            m.screenshot(path=os.path.join(SHOTS, "play-battleship-phone.png"), full_page=True)
+        width = m.locator("html").evaluate("e => e.scrollWidth")
+        check(width <= 391, "Battleship fits a phone: %d" % width)
+
+        # Bingo: Maya starts the calling; the ball shows on both
+        gid = start("bingo")
+        join(gid)
+        m.click("button:has-text('Start calling')")
+        m.wait_for_selector(".ball")
+        w.wait_for_selector(".ball", timeout=30000)
+        check(w.locator(".bcard .sq").count() == 25, "Will's card")
+        if SHOTS:
+            m.screenshot(path=os.path.join(SHOTS, "play-bingo-phone.png"), full_page=True)
         check(not problems, "no errors on the pages: %s" % problems[:3])
         browser.close()
     server.shutdown()

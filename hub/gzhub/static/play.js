@@ -308,7 +308,7 @@
   function sea(title, cells, click) {
     var fig = el("figure", "sea");
     fig.appendChild(el("figcaption", null, title));
-    var grid = el("div", "grid");
+    var grid = el("div", "bsgrid");
     grid.appendChild(el("span", "h"));
     "ABCDEFGHIJ".split("").forEach(function (c) { grid.appendChild(el("span", "h", c)); });
     for (var r = 0; r < 10; r++) {

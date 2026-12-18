@@ -311,16 +311,21 @@ class Hangman(PlayCase):
         joined = self.maya.ask("/play/api/%d/join" % gid, {})[1]
         self.assertEqual((joined["word"], joined["show"]), (None, "___ ___"))
         self.assertNotIn("TEA", json.dumps(joined))
+        before = joined["seq"]
         self.will.ask("/play/api/%d" % gid)
         self.assertEqual(self.hub.games.game(gid)["turn"], self.maya_id)
+        # (a guess on the board she saw before the first turn was given: nothing on it changed, so it goes)
+        self.assertGreater(self.hub.games.game(gid)["seq"], before)
+        status, first = self.maya.ask("/play/api/%d/move" % gid, {"after": before, "letter": "E"})
+        self.assertEqual((status, first["show"]), (200, "_E_ ___"))
         state = self.maya.ask("/play/api/%d" % gid)[1]
         self.assertEqual(state["status"], "Your turn: guess a letter.")
         self.assertEqual(self.will.ask("/play/api/%d/move" % gid, {"after": state["seq"], "letter": "T"})[1]["error"], "bad_move")
-        for letter in "TZQXJ":
+        for letter in "TZQXJ":  # (E is in; then four wrong)
             seq = self.maya.ask("/play/api/%d" % gid)[1]["seq"]
             status, state = self.maya.ask("/play/api/%d/move" % gid, {"after": seq, "letter": letter})
             self.assertEqual(status, 200, state)
-        self.assertEqual((state["show"], state["wrong"], state["misses"]), ("T__ __T", "ZQXJ", 4))
+        self.assertEqual((state["show"], state["wrong"], state["misses"]), ("TE_ __T", "ZQXJ", 4))
         self.assertEqual(state["lines"][-1]["text"], "J: not in the word. 2 wrong letters left.")
         self.assertEqual(self.maya.ask("/play/api/%d/move" % gid, {"after": state["seq"], "letter": "T"})[1]["error"], "bad_move")
         # the Kindles see the same, and his knows the word
@@ -329,7 +334,7 @@ class Hangman(PlayCase):
             if seen is None:
                 self.skipTest("no luajit")
             seen = seen[0]
-            self.assertEqual((seen["show"], seen["tried"], seen["misses"], seen["broken"]), (view["show"], "TZQXJ", "4", "false"))
+            self.assertEqual((seen["show"], seen["tried"], seen["misses"], seen["broken"]), (view["show"], "ETZQXJ", "4", "false"))
             self.assertEqual(seen["word"], "TEA POT" if me == self.will_id else "nil")
             self.assertEqual(seen["my_turn"], "true" if me == self.maya_id else "false")
         # two more wrong letters: Will wins, and the page tells the hub it's over (as a Kindle does)
