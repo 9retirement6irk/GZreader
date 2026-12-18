@@ -51,6 +51,7 @@
 **Your devices**
 
 - [Device hub](Device-Hub)
+- [Home Assistant integration](Home-Assistant-Integration)
 - [Wi‑Fi: on, off, auto](Wi-Fi)
 - [Bluetooth](Bluetooth)
 - [Sync with a computer](Sync-with-a-Computer)

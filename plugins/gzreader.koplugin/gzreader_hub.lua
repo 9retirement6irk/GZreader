@@ -253,6 +253,7 @@ function Hub.report(plugin)
         backup_every = require("gzreader_hubbackup").every(),
         -- (how the hub's actions went: gzreader_hubactions.lua)
         actions_done = require("gzreader_hubactions").report(plugin),
+        notices_shown = require("gzreader_hubnotices").report(plugin),  -- (Home Assistant's notifications shown: gzreader_hubnotices.lua)
         accounts = Json.list(Hub.accounts(plugin)), changed = Json.list(changed),
     }
 end
@@ -528,6 +529,10 @@ function Hub.apply(plugin, answer, sent)
     if type(st) ~= "table" then return end
     local dev = type(answer) == "table" and type(answer.device) == "table" and answer.device or {}
     st.at = os.time()
+    -- (Home Assistant's notifications: those said to be shown are off the list; new ones shown: gzreader_hubnotices.lua)
+    local Notices = require("gzreader_hubnotices")
+    if type(sent) == "table" and sent.notices_shown then Notices.sent(plugin, sent.notices_shown) end
+    if type(answer) == "table" and type(answer.notices) == "table" then Notices.take(plugin, answer.notices) end
     -- (what the hub was told of its actions is gone from the list; what it asks now, done)
     local Actions = require("gzreader_hubactions")
     if type(sent) == "table" and sent.actions_done then Actions.sent(plugin, sent.actions_done) end
