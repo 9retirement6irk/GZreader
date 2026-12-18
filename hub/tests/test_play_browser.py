@@ -26,7 +26,6 @@ from gzhub import play as play_rules, puzzles, solo, tilegames  # noqa: E402
 passed = failed = 0
 SHOTS = sys.argv[sys.argv.index("--shots") + 1] if "--shots" in sys.argv else None
 STEP = ["starting"]  # (what the test is doing: said when something times out)
-PAGES = []
 
 
 def step_is(step):
@@ -64,7 +63,20 @@ def main():
             page = context.new_page()
             page.on("console", lambda msg: problems.append(msg.text) if msg.type == "error" else None)
             page.on("pageerror", lambda err: problems.append(str(err)))
-            PAGES.append(page)
+            waits = page.wait_for_selector
+
+            def waiting(selector, **kw):
+                # (a wait that times out says what the page showed, while it still can: run.sh shows only FAIL lines)
+                try:
+                    return waits(selector, **kw)
+                except Exception:
+                    try:
+                        said = " | ".join(t.strip() for t in page.locator(".status, .flash, .gbsheet").all_inner_texts())
+                    except Exception:  # noqa: BLE001
+                        said = "?"
+                    print("  FAIL waiting for %s on /%s: the page said %r; errors: %s" % (selector, page.url.split("/", 3)[-1], said[:300], problems[:3]))
+                    raise
+            page.wait_for_selector = waiting
             return page
 
         w = person(will, 1100, 900)
@@ -484,12 +496,6 @@ def main():
 if __name__ == "__main__":
     try:
         sys.exit(main())
-    except Exception as err:  # (run.sh shows only FAIL lines: say where it stopped, and what the pages said)
+    except Exception as err:  # (run.sh shows only FAIL lines: say where it stopped)
         print("  FAIL during %s: %s" % (STEP[0], str(err).splitlines()[0] if str(err) else type(err).__name__))
-        for page in PAGES:
-            try:
-                said = page.locator(".status, .flash").all_inner_texts()
-                print("  FAIL   %s: %s" % (page.url.split("/", 3)[-1], " | ".join(t.strip() for t in said)[:300]))
-            except Exception:  # noqa: BLE001 (a page already closed)
-                pass
         raise
