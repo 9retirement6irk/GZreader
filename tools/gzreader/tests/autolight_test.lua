@@ -59,7 +59,7 @@ check(A.realLevel(P, 0, 24) == 12, "…lipc failing: what KOReader has kept")
 do
     local reads, off = 0, true
     local old_device, old_on = package.loaded.device, A.isOn
-    local light = { isFrontlightOff = function() return off end }
+    local light = { isFrontlightOff = function() return off end, frontlightIntensity = function() return 10 end }
     package.loaded.device = { getPowerDevice = function() return light end }
     A.isOn = function() return true end
     A.read = function() reads = reads + 1; return nil end
@@ -70,6 +70,78 @@ do
     A.look()
     check(reads == 1, "frontlight on: sensor requested on the next check")
     package.loaded.device, A.isOn, A.read = old_device, old_on, nil
+end
+
+do
+    local device, on, lipc, settings = package.loaded.device, A.isOn, package.loaded.liblipclua, G_reader_settings
+    local level, lux, reads, closed, opened, writes, saved = 0, 1000, 0, 0, 0, 0, nil
+    local shared = {
+        get_int_property = function(_, service, name)
+            assert(service == "com.lab126.powerd" and name == "alsLux")
+            reads = reads + 1
+            if lux == nil then error("sensor unavailable") end
+            return lux
+        end,
+        close = function() closed = closed + 1 end,
+    }
+    local light = {
+        fl_intensity = 8, lipc_handle = shared,
+        isFrontlightOff = function() return false end,
+        frontlightIntensity = function(self) return self.fl_intensity end,
+        frontlightIntensityHW = function() return level end,
+        setIntensity = function() writes = writes + 1; return true end,
+    }
+    package.loaded.device = { getPowerDevice = function() return light end }
+    package.loaded.liblipclua = { init = function() opened = opened + 1; return shared end }
+    G_reader_settings = { readSetting = function() end, saveSetting = function(_, _, v) saved = v end }
+    A.isOn = function() return true end
+    A.last_lux = 50
+    A.look()
+    check(reads == 0 and writes == 0 and light.fl_intensity == 8 and A.last_lux == nil, "hardware zero despite cached on keeps the light off and the toggle level intact")
+    level = -1
+    A.look()
+    check(reads == 0 and writes == 0, "an invalid brightness reading skips this adjustment")
+    level = 8
+    check(A.look() == 14 and reads == 1 and writes == 1 and closed == 0 and opened == 0, "a lit reading resumes through the existing powerd connection")
+    A.userSet(0)
+    check(saved == nil and reads == 1 and A.last_lux == nil, "slider off preserves the learned preference")
+    lux = 0
+    A.userSet(10)
+    check(near(saved, A.offsetFor(10, 0, 0, 24)) and reads == 2, "zero lux is a valid room reading when the slider comes back on")
+    A.last_lux = 90
+    lux = -1
+    A.look()
+    check(writes == 1 and A.last_lux == nil, "negative lux clears the last sample")
+    lux = nil
+    A.look()
+    check(writes == 1 and closed == 0, "a failed sensor read leaves KOReader's handle open")
+    lux = 1000
+    local set = light.setIntensity
+    light.setIntensity = function() error("powerd busy") end
+    check(A.look() == nil and not A.setting, "a failed write releases the adjustment guard")
+    light.setIntensity = set
+    check(A.look() == 14 and writes == 2, "next poll recovers")
+    A.onSuspend()
+    local before = reads
+    A.look()
+    check(A.last_lux == nil and reads == before and writes == 2, "sleep clears the room reading and skips late polls")
+    local ui, scheduled, loop = package.loaded["ui/uimanager"], nil, A.loop
+    package.loaded["ui/uimanager"] = { scheduleIn = function(_, delay, fn) scheduled = { delay, fn } end }
+    A.onResume()
+    check(scheduled[1] == 0 and scheduled[2] == A.loop, "wake schedules an immediate check")
+    level = 0
+    scheduled[2]()
+    check(reads == before and writes == 2 and scheduled[1] == A.every(), "wait while the Kindle restores its light")
+    level = 8
+    scheduled[2]()
+    check(reads == before + 1 and writes == 3, "the next scheduled poll uses a fresh room reading")
+    package.loaded["ui/uimanager"], A.loop = ui, loop
+    light.lipc_handle = nil
+    lux = nil
+    check(A.lux() == nil and closed == 1 and opened == 1, "only the temporary handle closes, even on error")
+    package.loaded.liblipclua.init = function() error("unavailable") end
+    check(A.lux() == nil, "a temporary connection can fail to open")
+    package.loaded.device, A.isOn, package.loaded.liblipclua, G_reader_settings = device, on, lipc, settings
 end
 
 -- Darker text (gzreader_darktext.lua): a colder temperature sent with every screen update, only while reading
