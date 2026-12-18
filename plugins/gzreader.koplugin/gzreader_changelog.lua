@@ -7,6 +7,12 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "Device hub: Kindles check in when they start or wake, and every half hour while awake, not only when Wi-Fi comes on", text = "A Kindle joined to a device hub used to check in only when its Wi-Fi came on, so one left on Home, or kept connected by the Kindle itself, could go days without being seen. It now also checks in every half hour while it's awake with Wi-Fi on, and when it starts or wakes up; if its last check-in is over 6 hours old it turns Wi-Fi on for one (quietly, and not when Wi-Fi is set to Off)." },
+        },
+    },
+    {
         version = "2026.12.16",
         changes = {
             { short = "View: Widget board now brings the Library with it; Bookshelf, the lists and Tiles keep Downloads and the Catalog", text = "The quick panel's View offers Bookshelf, Widget board, List with details, Simple list and Tiles on every tab. Widget board is Home as cards with Downloads and the Catalog together as the Library; there is no separate Unified view. The board has covers on Continue reading and Also reading, and Discover's title opens a Discover page." },

@@ -326,6 +326,8 @@ function Grimmory:init()
         UIManager:scheduleIn(6, function() pcall(function() require("gzreader_addons").check(self) end) end)
         -- (Wi-Fi on already at the start: the colour emoji now, on a colour screen without them)
         UIManager:scheduleIn(12, function() pcall(require("gzreader_assets").colourEmojiSoon) end)
+        -- the device hub: a check-in at start when the last is old, and every 30 min while awake (gzreader_hub.lua)
+        UIManager:scheduleIn(15, function() pcall(require("gzreader_hub").onWake, self) end)
         if self.api:isPaired() then
             UIManager:scheduleIn(8, function()
                 if not NetworkMgr:isConnected() then return end
@@ -2484,6 +2486,8 @@ function Grimmory:onResume()
     pcall(function() require("gzreader_remote").onResume() end)
     Net.onResume()
     UIManager:scheduleIn(5, function() self:flushPending() end)
+    -- the device hub: a check-in on waking when the last is old (gzreader_hub.lua; after Net.adopt at 20 s)
+    UIManager:scheduleIn(25, function() pcall(require("gzreader_hub").onWake, self) end)
     if self.sync then
         self.sync:startSession()
         if self:syncEnabled() then
