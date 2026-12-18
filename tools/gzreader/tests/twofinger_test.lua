@@ -23,7 +23,7 @@ package.preload["dbg"] = function() return { guard = function() end, dassert = f
 local GD = require("device/gesturedetector")
 local timeouts = 0
 local gd = GD:new{
-    screen = { scaleByDPI = function(_s, v) return v end, getWidth = function() return 1860 end, getHeight = function() return 2480 end },
+    screen = { DEVICE_ROTATED_UPRIGHT = 0, getTouchRotation = function() return 0 end, scaleByDPI = function(_s, v) return v end, getWidth = function() return 1860 end, getHeight = function() return 2480 end },
     input = { main_finger_slot = 0, setTimeout = function() timeouts = timeouts + 1 end, clearTimeout = function() end },
 }
 local t = 1000
@@ -43,6 +43,24 @@ cb.initial_tev = nil
 a.id = -1
 local ok, err = pcall(gd.feedEvent, gd, { a })
 check(ok, "a lift with a buddy that has no first event: no error " .. tostring(err))
+-- Input updates slots in place. A partial buddy must never be used for
+-- getPath, even when its slot is processed after the moving finger.
+for _, axis in ipairs({ "x", "y" }) do
+    gd:dropContacts()
+    local finger, palm = tev(0, 1, 0, 0), tev(1, 2, 560, 820)
+    palm[axis] = nil
+    gd:feedEvent({ palm, finger })
+    check(gd:getContact(0) and not gd:getContact(1), "wait for missing " .. axis .. " before pairing")
+    palm[axis] = 500
+    gd:feedEvent({ palm })
+    check(gd:getContact(0).buddy_contact == gd:getContact(1), "pair once both coordinates arrive")
+    palm[axis] = nil
+    finger.x = 400
+    local gestures = gd:feedEvent({ finger, palm })
+    check(not gd:getContact(1) and #gestures == 1 and gestures[1].ges == "pan", "keep only the complete finger's pan")
+    palm.id = -1
+    check(#gd:feedEvent({ palm }) == 0, "ignore incomplete lift")
+end
 -- an ordinary two-finger tap still works
 gd:dropContacts()
 local c, d = tev(0, 3, 500, 800), tev(1, 4, 540, 810)
