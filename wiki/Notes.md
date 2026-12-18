@@ -39,6 +39,8 @@ On touch Kindles the editor formats as you type, like Memos' web editor. A bar a
 
 ## Drawing
 
+On a Scribe, GZreader splits large pen and eraser movements into small screen updates as you draw. This keeps each update below 6,000 pixels without changing the saved line.
+
 On touch and pen Kindles, tap **Draw** (or **✎** in a note) for a page to draw on, laid out like the Kindle Scribe's notebook.
 
 - **Tools** at the side: pen, fountain pen, marker, pencil, shader, highlighter, shapes, eraser and lasso. Tap a tool again for its widths and colours (colour on colour screens).
