@@ -280,7 +280,7 @@ ICONS = {
     "unlocked": "M5 11h14v10H5zM8 11V7a4 4 0 0 1 7.5-2",
     "kindle": "M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM11 18h2",
     "devices": "M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM11 18h2",
-    "plus": "M12 5v14M5 12h14", "back": "M15 18l-6-6 6-6", "chev": "M9 18l6-6-6-6", "check": "M20 6L9 17l-5-5",
+    "play": "M7 4v16l13-8z", "plus": "M12 5v14M5 12h14", "back": "M15 18l-6-6 6-6", "chev": "M9 18l6-6-6-6", "check": "M20 6L9 17l-5-5",
     "refresh": "M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5",
     "account": "M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8",
     "books": "M4 19.5A2.5 2.5 0 0 1 6.5 17H20V2H6.5A2.5 2.5 0 0 0 4 4.5v15zM4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5",
@@ -331,10 +331,10 @@ def avatar(person, size=44):
 
 
 def page(config, title, body, user=None, csrf=None, tab=None, lock=False):
-    """`tab`: "users", "devices", "games", "activity" or "stickers", the one that's on. `lock`: the padlock's place (the vault's script fills it)."""
+    """`tab`: "users", "devices", "games", "play", "activity" or "stickers", the one that's on. `lock`: the padlock's place (the vault's script fills it)."""
     top = ""
     if user is not None:
-        tabs = [("users", "Users", "/"), ("devices", "Devices", "/devices"), ("games", "Games", "/games"), ("activity", "Activity", "/activity")]
+        tabs = [("users", "Users", "/"), ("devices", "Devices", "/devices"), ("games", "Games", "/games"), ("play", "Play", "/play"), ("activity", "Activity", "/activity")]
         if user["is_admin"]:
             # (managers: the packs the hub's Kindles download for their notes: stickers and paper, one tab with a sub-tab each)
             tabs.append(("notes", "Notes", "/stickers"))
