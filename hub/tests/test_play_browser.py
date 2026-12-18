@@ -63,7 +63,7 @@ def main():
         m = person(maya, 390, 844)  # (a phone)
         w.goto(base + "/play")
         w.wait_for_selector("button[data-kind=mancala]")
-        check(w.locator("h1").inner_text() == "Play", "the Play page's heading")
+        check(w.locator("h1").inner_text() == "Games" and w.locator(".subtab.on").inner_text().strip() == "Play", "the Games tab opens on Play")
         w.click("button[data-kind=mancala]")
         w.wait_for_url(base + "/play/*")
         w.wait_for_selector(".mancala")
@@ -82,6 +82,11 @@ def main():
         check(m.locator("button.pit:not([disabled])").count() == 0, "none for Maya while it's Will's turn")
         if SHOTS:
             os.makedirs(SHOTS, exist_ok=True)
+            m.goto(base + "/play")
+            m.wait_for_selector("ul.solo")
+            m.screenshot(path=os.path.join(SHOTS, "games-tab-phone.png"), full_page=True)
+            m.goto(base + "/play/%d" % gid)
+            m.wait_for_selector(".mancala")
             w.screenshot(path=os.path.join(SHOTS, "play-mancala-desktop.png"), full_page=True)
         # Will sows pit 3: four stones, the last in his store, so he goes again; then pit 1
         w.click("button[data-pit='3']")

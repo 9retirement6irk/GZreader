@@ -1770,13 +1770,15 @@ def room_state(hub, game, me):
 def page_html(pages, config, user, csrf, game_id=None, solo=None):
     """The Play tab's page: the script draws it (static/play.js); without it, a line saying so."""
     prefix = pages.escape(config.prefix)
-    body = ('<style>%s</style>'
+    # (the list of games: under the Games tab's heading and its own tabs; a game or puzzle has its own heading)
+    head = "" if game_id or solo else '<style>%s</style><div class="userhead"><h1>Games</h1></div>%s' % (pages.NOTES_STYLE, pages.games_tabs(config, "play"))
+    body = (head + '<style>%s</style>'
             '<div id="play" class="play" data-prefix="%s" data-csrf="%s"%s><p class="note">Loading…</p>'
             '<noscript><p class="note">Playing here needs JavaScript.</p></noscript></div>'
             '<script src="%s/static/play.js"></script>'
             % (style().replace("</", ""), prefix, pages.escape(csrf),
                (' data-game="%d"' % game_id) if game_id else (' data-solo="%s"' % pages.escape(solo)) if solo else "", prefix))
-    return pages.page(config, "Play", body, user, csrf, "play")
+    return pages.page(config, "Play" if game_id or solo else "Games", body, user, csrf, "play")
 
 
 def handle(handler, path, get, user, session):
