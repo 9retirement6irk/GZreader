@@ -6764,6 +6764,7 @@ print("Wi-Fi network names stay out of the log and reports")
     f = io.open(crash, "ab"); f:write("Cookie: session=sampleHidden\n"); f:close()
     local text = Log.exportText(WORK, crash)
     check(text and not text:find("sampleHidden", 1, true), "export filters old authorization headers and crash cookies")
+    check(Log.redact("JIT code: trace.lua:12") == "JIT code: trace.lua:12", "keep profiler locations in diagnostic prose")
     local filtered = Log.redact([[https://reader:sampleHidden@example.com/?api_key=sampleHidden&ok=1
 {"password":"first\"sampleHidden","clientSecret":"sampleHidden","active":true}
 Proxy-Authorization: Basic sampleHidden

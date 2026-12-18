@@ -2,13 +2,23 @@
 local secrets = {
     password = true, passwordmd5 = true, accesstoken = true, refreshtoken = true,
     code = true, codeverifier = true, state = true, nonce = true, token = true,
-    idtoken = true, apikey = true, xapikey = true, clientsecret = true,
-    authorization = true, proxyauthorization = true, cookie = true, setcookie = true,
-    xplextoken = true, xauthtoken = true, passcode = true,
+    idtoken = true, clientsecret = true, passcode = true,
 }
 
+-- Only HTTP credential fields consume the rest of a line. "JIT code:"
+-- and "state:" in diagnostic prose are not authentication headers.
+local headers = {
+    apikey = true, xapikey = true,
+    authorization = true, proxyauthorization = true, cookie = true, setcookie = true,
+    xplextoken = true, xauthtoken = true,
+}
+
+local function header(key)
+    return headers[key:lower():gsub("[_%-]", "")]
+end
+
 local function secret(key)
-    return secrets[key:lower():gsub("[_%-]", "")]
+    return header(key) or secrets[key:lower():gsub("[_%-]", "")]
 end
 
 -- Skip escaped quotes in JSON. If a log line was cut short, hide the rest
@@ -38,7 +48,7 @@ return function(s)
     if s:find(":", 1, true) then
         s = s:gsub("[^\r\n]+", function(line)
             for key, pos in line:gmatch("%f[%w_%-]([%w_%-]+):[ \t]*()") do
-                if secret(key) then return line:sub(1, pos - 1) .. "<redacted>" end
+                if header(key) then return line:sub(1, pos - 1) .. "<redacted>" end
             end
         end)
         s = s:gsub("([Hh][Tt][Tt][Pp][Ss]?://)[^/%s?#@]+@", "%1<redacted>@")
