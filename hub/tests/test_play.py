@@ -15,6 +15,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -290,6 +291,160 @@ class Mancala(PlayCase):
         seen = kindle_sees("mancala", self.will_id, self.hub.games.game(gid), self.events(gid))
         if seen:
             self.assertEqual((seen[0]["over"], seen[0]["winner"]), ("true", "1"))
+
+
+class Hangman(PlayCase):
+    def test_choose_guess_and_the_kindle_follows(self):
+        game = self.will.ask("/play/api/start", {"kind": "hangman"})[1]
+        gid = game["id"]
+        self.assertTrue(game["choose"])
+        self.assertEqual(game["status"], "Choose the word for the others to guess.")
+        # the word: only A to Z, 3 to 24
+        for bad, why in (("ab", "word_short"), ("café", "word_letters"), ("x" * 25, "word_long")):
+            self.assertEqual(self.will.ask("/play/api/%d/word" % gid, {"after": 0, "word": bad})[1]["error"], why)
+        status, chosen = self.will.ask("/play/api/%d/word" % gid, {"after": 0, "word": "  tea  pot "})
+        self.assertEqual(status, 200, chosen)
+        self.assertEqual((chosen["show"], chosen["word"]), ("___ ___", "TEA POT"))
+        self.assertEqual(self.hub.games.keep_of(gid, self.will_id), {"T": [1, 7], "E": [2], "A": [3], "P": [5], "O": [6]})
+        self.assertEqual(self.will.ask("/play/api/%d/word" % gid, {"after": chosen["seq"], "word": "other"})[1]["error"], "bad_move")
+        # Maya joins: she never sees the word; the chooser's page gives her the first turn, as his Kindle would
+        joined = self.maya.ask("/play/api/%d/join" % gid, {})[1]
+        self.assertEqual((joined["word"], joined["show"]), (None, "___ ___"))
+        self.assertNotIn("TEA", json.dumps(joined))
+        self.will.ask("/play/api/%d" % gid)
+        self.assertEqual(self.hub.games.game(gid)["turn"], self.maya_id)
+        state = self.maya.ask("/play/api/%d" % gid)[1]
+        self.assertEqual(state["status"], "Your turn: guess a letter.")
+        self.assertEqual(self.will.ask("/play/api/%d/move" % gid, {"after": state["seq"], "letter": "T"})[1]["error"], "bad_move")
+        for letter in "TZQXJ":
+            seq = self.maya.ask("/play/api/%d" % gid)[1]["seq"]
+            status, state = self.maya.ask("/play/api/%d/move" % gid, {"after": seq, "letter": letter})
+            self.assertEqual(status, 200, state)
+        self.assertEqual((state["show"], state["wrong"], state["misses"]), ("T__ __T", "ZQXJ", 4))
+        self.assertEqual(state["lines"][-1]["text"], "J: not in the word. 2 wrong letters left.")
+        self.assertEqual(self.maya.ask("/play/api/%d/move" % gid, {"after": state["seq"], "letter": "T"})[1]["error"], "bad_move")
+        # the Kindles see the same, and his knows the word
+        for me, view in ((self.maya_id, state), (self.will_id, self.will.ask("/play/api/%d" % gid)[1])):
+            seen = kindle_sees("hangman", me, dict(self.hub.games.game(gid), my_keep=self.hub.games.keep_of(gid, me)), self.events(gid))
+            if seen is None:
+                self.skipTest("no luajit")
+            seen = seen[0]
+            self.assertEqual((seen["show"], seen["tried"], seen["misses"], seen["broken"]), (view["show"], "TZQXJ", "4", "false"))
+            self.assertEqual(seen["word"], "TEA POT" if me == self.will_id else "nil")
+            self.assertEqual(seen["my_turn"], "true" if me == self.maya_id else "false")
+        # two more wrong letters: Will wins, and the page tells the hub it's over (as a Kindle does)
+        for letter in "KV":
+            seq = self.maya.ask("/play/api/%d" % gid)[1]["seq"]
+            state = self.maya.ask("/play/api/%d/move" % gid, {"after": seq, "letter": letter})[1]
+        game = self.hub.games.game(gid)
+        self.assertEqual((game["state"], game["result"]), ("over", {"winner": self.will_id, "misses": 6}))
+        self.assertEqual(state["status"], "Six wrong letters. will wins. The word was TEA POT.")
+        self.assertEqual(self.will.ask("/play/api/%d" % gid)[1]["status"], "Six wrong letters: nobody guessed your word. You win! The word was TEA POT.")
+        seen = kindle_sees("hangman", self.maya_id, dict(game, my_keep=None), self.events(gid))
+        if seen:
+            self.assertEqual((seen[0]["over"], seen[0]["winner"], seen[0]["word"]), ("true", str(self.will_id), "TEA POT"))
+
+    def test_a_guess_finishes_it(self):
+        gid = self.will.ask("/play/api/start", {"kind": "hangman"})[1]["id"]
+        self.will.ask("/play/api/%d/word" % gid, {"after": 0, "word": "oxo"})
+        self.maya.ask("/play/api/%d/join" % gid, {})
+        for letter in "OX":
+            seq = self.maya.ask("/play/api/%d" % gid)[1]["seq"]  # (the first look: the turn is hers, given by nobody yet)
+            state = self.maya.ask("/play/api/%d/move" % gid, {"after": seq, "letter": letter})[1]
+        self.assertEqual(state["status"], "You finished the word. You win! The word was OXO.")
+        self.assertEqual(self.hub.games.game(gid)["result"], {"winner": self.maya_id, "misses": 0})
+
+
+class Battleship(PlayCase):
+    FLEET_A = [{"id": 1, "cells": [1, 2, 3, 4, 5]}, {"id": 2, "cells": [11, 12, 13, 14]}, {"id": 3, "cells": [21, 22, 23]},
+               {"id": 4, "cells": [31, 32, 33]}, {"id": 5, "cells": [41, 42]}]
+    FLEET_B = [{"id": 1, "cells": [10, 20, 30, 40, 50]}, {"id": 2, "cells": [97, 98, 99, 100]}, {"id": 3, "cells": [55, 65, 75]},
+               {"id": 4, "cells": [57, 58, 59]}, {"id": 5, "cells": [81, 91]}]
+
+    def test_fleets_shots_and_the_end(self):
+        gid = self.will.ask("/play/api/start", {"kind": "battleship"})[1]["id"]
+        bad = [dict(ship) for ship in self.FLEET_A]
+        bad[4] = {"id": 5, "cells": [5, 6]}  # (over the carrier)
+        self.assertEqual(self.will.ask("/play/api/%d/fleet" % gid, {"after": 0, "fleet": bad})[1]["error"], "bad_move")
+        self.assertEqual(self.will.ask("/play/api/%d/fleet" % gid, {"after": 0, "fleet": self.FLEET_A})[0], 200)
+        self.maya.ask("/play/api/%d/join" % gid, {})
+        seq = self.maya.ask("/play/api/%d" % gid)[1]["seq"]
+        state = self.will.ask("/play/api/%d" % gid)[1]
+        self.assertEqual((state["placed"], state["their_ready"], state["my_turn"]), (True, False, False))
+        self.assertEqual(state["status"], "Maya is placing their fleet.")
+        self.assertEqual(self.will.ask("/play/api/%d/move" % gid, {"after": state["seq"], "at": 50})[1]["error"], "no_keep")
+        self.assertEqual(self.maya.ask("/play/api/%d/fleet" % gid, {"after": seq, "fleet": self.FLEET_B})[0], 200)
+        # nobody's page has the other's fleet
+        self.assertEqual(self.will.ask("/play/api/%d" % gid)[1]["revealed"], None)
+        self.assertNotIn("cells", json.dumps(self.hub.games.events(gid, 0, self.will_id)))
+        self.assertEqual(sum(1 for x in self.will.ask("/play/api/%d" % gid)[1]["mine"] if x), 17)  # (only his own)
+        rng, shots = random.Random(5), {self.will_id: list(range(1, 101)), self.maya_id: list(range(1, 101))}
+        for who in shots:
+            rng.shuffle(shots[who])
+        players = {self.will_id: self.will, self.maya_id: self.maya}
+        while self.hub.games.game(gid)["state"] != "over":
+            turn = self.hub.games.game(gid)["turn"]
+            state = players[turn].ask("/play/api/%d" % gid)[1]
+            self.assertTrue(state["my_turn"])
+            status, state = players[turn].ask("/play/api/%d/move" % gid, {"after": state["seq"], "at": shots[turn].pop()})
+            self.assertEqual(status, 200, state)
+        game = self.hub.games.game(gid)
+        will, maya = self.will.ask("/play/api/%d" % gid)[1], self.maya.ask("/play/api/%d" % gid)[1]
+        winner = game["result"]["winner"]
+        self.assertIn(winner, (self.will_id, self.maya_id))
+        self.assertEqual((will["winner"], maya["winner"]), (1, 2) if winner == self.will_id else (2, 1))
+        self.assertEqual(will["out"], maya["back"])
+        self.assertEqual(sum(1 for x in will["revealed"] if x), 17)  # (both fleets shown once it's over)
+        self.assertIn("whole fleet", will["status"])
+        for me, view in ((self.will_id, will), (self.maya_id, maya)):
+            seen = kindle_sees("battleship", me, dict(game, my_keep=self.hub.games.keep_of(gid, me)), self.events(gid))
+            if seen is None:
+                self.skipTest("no luajit")
+            seen = seen[0]
+            self.assertEqual((seen["out"], seen["back"], seen["broken"]), (view["out"], view["back"], "false"))
+            self.assertEqual((seen["over"], seen["winner"]), ("true", str(view["winner"])))
+
+
+class Bingo(PlayCase):
+    def test_cards_balls_and_a_claim(self):
+        game = self.will.ask("/play/api/start", {"kind": "bingo"})[1]
+        gid = game["id"]
+        self.assertEqual(self.hub.games.game(gid)["setup"], {"rules": 1, "deck": {"size": 75}, "draw": "any", "every": 8})
+        self.assertEqual(game["status"], "Waiting for others to join…")
+        self.maya.ask("/play/api/%d/join" % gid, {})
+        state = self.maya.ask("/play/api/%d" % gid)[1]
+        self.assertTrue(state["can_call"])
+        self.assertEqual(state["status"], "Start calling when everyone's here: then a ball every 8 seconds.")
+        status, state = self.maya.ask("/play/api/%d/call" % gid, {"after": state["seq"]})
+        self.assertEqual((status, len(state["calls"]), state["can_call"]), (200, 1, False))
+        card = self.will.ask("/play/api/%d" % gid)[1]["card"]
+        self.assertEqual(card[12], 0)
+        # the hub calls on (as if the seconds went by) until Will's top row is all called
+        row = [n for n in card[:5]]
+        while not all(n in self.hub_calls(gid) for n in row):
+            self.hub.games.auto(gid, now=time.time() + 9)
+        state = self.will.ask("/play/api/%d" % gid)[1]
+        self.assertTrue(state["status"].startswith("Ball %d of 75: " % len(state["calls"])))
+        # a line that isn't called yet isn't a claim; the top row is
+        uncalled = next((k for k, line in enumerate(play.Bingo.LINES, 1) if any(card[sq - 1] and card[sq - 1] not in state["calls"] for sq in line)), None)
+        if uncalled:
+            self.assertEqual(self.will.ask("/play/api/%d/claim" % gid, {"after": state["seq"], "line": uncalled})[1]["error"], "not_a_line")
+        status, state = self.will.ask("/play/api/%d/claim" % gid, {"after": state["seq"], "line": 1})
+        self.assertEqual(status, 200, state)
+        game = self.hub.games.game(gid)
+        self.assertEqual((game["state"], game["result"]), ("over", {"winner": self.will_id, "calls": len(state["calls"])}))
+        self.assertEqual(state["status"], "BINGO! You won in %d calls." % len(state["calls"]))
+        self.assertEqual(self.maya.ask("/play/api/%d" % gid)[1]["status"], "will won, in %d calls." % len(state["calls"]))
+        for me in (self.will_id, self.maya_id):
+            seen = kindle_sees("bingo", me, game, self.events(gid))
+            if seen is None:
+                self.skipTest("no luajit")
+            mine = self.will.ask("/play/api/%d" % gid)[1]["card"] if me == self.will_id else self.maya.ask("/play/api/%d" % gid)[1]["card"]
+            self.assertEqual(seen[0]["card"], ",".join(map(str, mine)))  # (the same card on the Kindle as on the page)
+            self.assertEqual((seen[0]["winner"], seen[0]["won_at"]), (str(self.will_id), str(len(state["calls"]))))
+
+    def hub_calls(self, gid):
+        return [n for e in self.hub.games.events(gid, 0) if e["kind"] == "draw" for n in e["body"].get("items", [])]
 
 
 if __name__ == "__main__":

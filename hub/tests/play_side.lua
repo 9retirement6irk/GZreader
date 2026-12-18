@@ -15,10 +15,16 @@ package.loaded["gzreader_log"] = setmetatable({}, { __index = function() return 
 
 local data = dofile(file)
 local Room = require("gzreader_" .. data.kind .. "room")
-local room, why = Room.new(data.game, data.me)
+-- (a room as its Kindle had it while the game went on: one opened only once it's over shows no moves)
+local state = data.game.state
+data.game.state = "playing"
+data.game.keeps = true
+local room, why = Room.new(data.game, data.me, data.kind == "bingo" and "" or nil)
+data.game.state = state
 if not room then print("refused=" .. tostring(why)); os.exit(0) end
-local lines = Room.apply(room, { events = data.events, seq = data.game.seq, players = data.game.players, state = data.game.state })
-local v = Room.view(room)
+local lines = Room.apply(room, { events = data.events, seq = data.game.seq, players = data.game.players, state = data.game.state,
+    turn = data.game.turn, kept = data.game.kept, keepers = data.game.keepers })
+local v = Room.view and Room.view(room)
 if data.kind == "mancala" then
     print("pits=" .. table.concat(v.pits, ","))
     print("turn=" .. tostring(v.turn))
@@ -26,5 +32,27 @@ if data.kind == "mancala" then
     print("winner=" .. tostring(v.winner))
     print("my_turn=" .. tostring(Room.myTurn(room)))
 end
+if data.kind == "hangman" then
+    print("show=" .. (room.g and room.g.show or ""))
+    print("tried=" .. (room.g and room.g.tried or ""))
+    print("misses=" .. tostring(room.g and room.g.misses or 0))
+    print("over=" .. tostring(Room.over(room)))
+    print("winner=" .. tostring(room.winner))
+    print("word=" .. tostring(Room.word(room)))
+    print("my_turn=" .. tostring(Room.myTurn(room)))
+end
+if data.kind == "battleship" then
+    print("out=" .. v.out.s)
+    print("back=" .. v.back.s)
+    print("over=" .. tostring(v.over))
+    print("winner=" .. tostring(v.winner))
+    print("my_turn=" .. tostring(v.my_turn))
+end
+if data.kind == "bingo" then
+    print("card=" .. table.concat(room.card, ","))
+    print("calls=" .. #room.calls)
+    print("winner=" .. tostring(room.winner))
+    print("won_at=" .. tostring(room.won_at))
+end
 print("broken=" .. tostring(room.broken == true))
-for _i, l in ipairs(lines) do print("line=" .. l) end
+for _i, l in ipairs(lines) do print("line=" .. (type(l) == "table" and l.text or l)) end

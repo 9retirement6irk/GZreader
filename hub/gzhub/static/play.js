@@ -135,18 +135,8 @@
   }
 
   function status() {
-    var them = others().join(", ") || "someone";
-    if (state.broken) return "A move in this game doesn't follow the rules here. Update GZreader and start a new game.";
-    if (state.over) {
-      if (state.resigned) return state.winner === 1 ? them + " gave up. You win!" : "You gave up. " + them + " wins.";
-      if (state.winner === 1) return "The game is over. You win!";
-      if (state.winner === 2) return "The game is over. " + them + " wins.";
-      if (state.winner === 0) return "The game is over. A draw.";
-      return "The game is over.";
-    }
-    if (!state.seat) return state.can_join ? "You can join this game." : "You're watching this game.";
-    if (!state.full) return "Waiting for someone to join. Anyone on the hub can join from their Kindle or this page.";
-    return state.my_turn ? "Your turn." : "Waiting for " + them + ".";
+    if (state.can_join) return "You can join this game.";
+    return state.status || "";
   }
 
   function draw() {
@@ -182,10 +172,10 @@
       });
       tools.appendChild(j);
     }
-    if (state.seat && !state.over && state.full) {
+    if (state.may_resign) {
       var g = el("button", "plain", "Give up");
       g.addEventListener("click", function () {
-        if (window.confirm("Give up this game? " + (others().join(", ") || "The other player") + " wins.")) send("/resign", {});
+        if (window.confirm("Give up this game?")) send("/resign", {});
       });
       tools.appendChild(g);
     }
@@ -243,6 +233,195 @@
     t.appendChild(mine);
     board.appendChild(t);
     board.appendChild(el("p", "note", "Your pits are the bottom row and your store is on the right. Tap a pit to sow its stones."));
+  };
+
+  // Hangman: the word as it shows, the wrong letters, the figure; a letter to tap on your turn. Whoever started it
+  // chooses the word first (the hub keeps it: no other Kindle or page ever has it).
+  BOARDS.hangman = function (s, board) {
+    if (s.choose) {
+      var form = el("form", "wordform");
+      var label = el("label", null, "Your word (or a few words), for the others to guess");
+      label.setAttribute("for", "hmword");
+      var input = el("input");
+      input.id = "hmword";
+      input.type = "text";
+      input.maxLength = 24;
+      input.autocomplete = "off";
+      input.spellcheck = false;
+      form.appendChild(label);
+      form.appendChild(input);
+      var go = el("button", null, "Choose this word");
+      go.type = "submit";
+      form.appendChild(go);
+      form.addEventListener("submit", function (ev) { ev.preventDefault(); send("/word", { word: input.value }); });
+      board.appendChild(form);
+      board.appendChild(el("p", "note", "Only you and the hub know it. Letters A to Z, 3 to 24 characters."));
+      return;
+    }
+    if (!s.chosen) return;
+    var fig = el("div", "gallows");
+    fig.setAttribute("aria-label", s.misses + " of " + s.max + " wrong letters");
+    for (var k = 1; k <= 6; k++) fig.appendChild(el("span", "part p" + k + (s.misses >= k ? " on" : "")));
+    board.appendChild(fig);
+    var word = el("div", "hword");
+    word.setAttribute("aria-label", "The word so far");
+    for (var i = 0; i < s.show.length; i++) {
+      var ch = s.show.charAt(i);
+      var whole = s.word ? s.word.charAt(i) : "";
+      if (ch === " ") word.appendChild(el("span", "gap"));
+      else word.appendChild(el("span", "l" + (ch === "_" && whole ? " late" : ""), ch === "_" ? (whole && (s.over || s.chooser) ? whole : "") : ch));
+    }
+    board.appendChild(word);
+    board.appendChild(el("p", "note", s.misses + " of " + s.max + " wrong letters" + (s.wrong ? ": " + s.wrong.split("").join(" ") : "")));
+    if (s.chooser && s.word && !s.over) board.appendChild(el("p", "note", "Your word: " + s.word));
+    var keys = el("div", "keys");
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("").forEach(function (letter) {
+      var tried = s.tried.indexOf(letter) >= 0;
+      var b = el("button", "key" + (tried ? (s.wrong.indexOf(letter) >= 0 ? " no" : " yes") : ""), letter);
+      b.setAttribute("data-letter", letter);
+      b.disabled = !s.my_turn || tried;
+      b.addEventListener("click", function () { send("/move", { letter: letter }); });
+      keys.appendChild(b);
+    });
+    board.appendChild(keys);
+  };
+
+  // Battleship: their sea above (tap a square to fire on your turn), your fleet below with their shots at it.
+  var SHIPS = [[1, 5], [2, 4], [3, 3], [4, 3], [5, 2]];
+  var proposal = null;
+  function randomFleet() {
+    var taken = {}, fleet = [];
+    SHIPS.forEach(function (ship) {
+      var cells;
+      for (;;) {
+        var down = Math.random() < 0.5, size = ship[1];
+        var row = 1 + Math.floor(Math.random() * (down ? 11 - size : 10)), col = 1 + Math.floor(Math.random() * (down ? 10 : 11 - size));
+        cells = [];
+        for (var k = 0; k < size; k++) cells.push((row - 1 + (down ? k : 0)) * 10 + col + (down ? 0 : k));
+        if (!cells.some(function (c) { return taken[c]; })) break;
+      }
+      cells.forEach(function (c) { taken[c] = true; });
+      fleet.push({ id: ship[0], cells: cells });
+    });
+    return fleet;
+  }
+  function sea(title, cells, click) {
+    var fig = el("figure", "sea");
+    fig.appendChild(el("figcaption", null, title));
+    var grid = el("div", "grid");
+    grid.appendChild(el("span", "h"));
+    "ABCDEFGHIJ".split("").forEach(function (c) { grid.appendChild(el("span", "h", c)); });
+    for (var r = 0; r < 10; r++) {
+      grid.appendChild(el("span", "h", r + 1));
+      for (var c = 0; c < 10; c++) {
+        var at = r * 10 + c + 1, look = cells(at);
+        var sq = el(click && look.can ? "button" : "span", "sq " + look.cls, look.mark || "");
+        sq.setAttribute("data-at", at);
+        sq.setAttribute("aria-label", "ABCDEFGHIJ".charAt(c) + (r + 1) + (look.label ? ": " + look.label : ""));
+        if (click && look.can) (function (cell) { sq.addEventListener("click", function () { click(cell); }); })(at);
+        grid.appendChild(sq);
+      }
+    }
+    fig.appendChild(grid);
+    return fig;
+  }
+  BOARDS.battleship = function (s, board) {
+    var wrap = el("div", "seas");
+    if (s.seat && !s.placed) {
+      if (!proposal) proposal = randomFleet();
+      var at = {};
+      proposal.forEach(function (ship) { ship.cells.forEach(function (c) { at[c] = ship.id; }); });
+      wrap.appendChild(sea("Your fleet", function (c) { return { cls: at[c] ? "ship" : "", label: at[c] ? "a ship" : "" }; }));
+      board.appendChild(wrap);
+      var tools = el("div", "tools");
+      var shuffle = el("button", "plain", "Shuffle");
+      shuffle.addEventListener("click", function () { proposal = randomFleet(); draw(); });
+      var place = el("button", null, "Put to sea");
+      place.addEventListener("click", function () { send("/fleet", { fleet: proposal }); });
+      tools.appendChild(shuffle);
+      tools.appendChild(place);
+      board.appendChild(tools);
+      return;
+    }
+    proposal = null;
+    var last = s.last || {};
+    wrap.appendChild(sea("Their sea · " + s.down + " of 5 sunk", function (c) {
+      var o = s.out.charAt(c - 1), shown = s.revealed ? s.revealed[c - 1] : 0;
+      var lastCls = last.mine && last.cell === c ? " last" : "";
+      if (o === "o") return { cls: "miss" + lastCls, mark: "○", label: "a miss" };
+      if (o !== ".") return { cls: "hit" + lastCls, mark: "✕", label: "a hit" };
+      return { cls: shown ? "ship" : "", can: s.my_turn, label: shown ? "a ship" : "" };
+    }, s.my_turn ? function (c) { send("/move", { at: c }); } : null));
+    wrap.appendChild(sea("Your fleet · " + s.lost + " of 5 sunk", function (c) {
+      var b = s.back.charAt(c - 1), ship = s.mine[c - 1];
+      var lastCls = last.mine === false && last.cell === c ? " last" : "";
+      if (b === "o") return { cls: "miss" + lastCls, mark: "○", label: "their miss" };
+      if (b !== ".") return { cls: "hit ship" + lastCls, mark: "✕", label: "hit" };
+      return { cls: ship ? "ship" : "", label: ship ? "a ship" : "" };
+    }));
+    board.appendChild(wrap);
+  };
+
+  // Bingo: your card (tap a number once it's called), the balls the hub has called. A line of five is your BINGO.
+  var LINES = [];
+  (function () {
+    for (var r = 0; r < 5; r++) LINES.push([1, 2, 3, 4, 5].map(function (c) { return r * 5 + c; }));
+    for (var c = 1; c <= 5; c++) LINES.push([0, 1, 2, 3, 4].map(function (k) { return c + 5 * k; }));
+    LINES.push([1, 7, 13, 19, 25], [5, 9, 13, 17, 21]);
+  })();
+  function daubs() {
+    var key = "gzplay-bingo-" + gameId, marks = { 13: true };
+    try { var kept = JSON.parse(window.localStorage.getItem(key) || "[]"); kept.forEach(function (sq) { marks[sq] = true; }); } catch (e) { /* (not kept: this visit only) */ }
+    return {
+      marks: marks,
+      save: function () { try { window.localStorage.setItem(key, JSON.stringify(Object.keys(marks).map(Number))); } catch (e) { /* (as above) */ } }
+    };
+  }
+  var bingoMarks = null;
+  BOARDS.bingo = function (s, board) {
+    var calls = {};
+    s.calls.forEach(function (n) { calls[n] = true; });
+    var name = function (n) { return "BINGO".charAt(Math.floor((n - 1) / 15)) + " " + n; };
+    if (s.calls.length) {
+      var ball = el("div", "ball", name(s.calls[s.calls.length - 1]));
+      ball.setAttribute("aria-label", "The last ball: " + name(s.calls[s.calls.length - 1]));
+      board.appendChild(ball);
+      if (s.calls.length > 1) board.appendChild(el("p", "note", "Before it: " + s.calls.slice(-6, -1).reverse().map(name).join(" · ")));
+    }
+    if (s.card) {
+      if (!bingoMarks) bingoMarks = daubs();
+      var marks = bingoMarks.marks;
+      var grid = el("div", "bcard");
+      "BINGO".split("").forEach(function (l) { grid.appendChild(el("span", "h", l)); });
+      s.card.forEach(function (n, i) {
+        var sq = i + 1;
+        var b = el("button", "sq" + (marks[sq] ? " on" : ""), n === 0 ? "★" : n);
+        b.setAttribute("data-sq", sq);
+        b.setAttribute("aria-pressed", marks[sq] ? "true" : "false");
+        b.setAttribute("aria-label", n === 0 ? "The free square" : name(n) + (marks[sq] ? ", daubed" : ""));
+        b.disabled = s.over || n === 0;
+        b.addEventListener("click", function () {
+          if (!calls[n]) { note = name(n) + " hasn't been called."; draw(); return; }
+          marks[sq] = !marks[sq];
+          bingoMarks.save();
+          note = "";
+          var line = 0;
+          LINES.forEach(function (l, k) { if (!line && l.every(function (x) { return marks[x]; })) line = k + 1; });
+          if (line && marks[sq]) send("/claim", { line: line }); else draw();
+        });
+        grid.appendChild(b);
+      });
+      board.appendChild(grid);
+    }
+    if (s.can_call) {
+      var call = el("button", null, s.call_label);
+      call.addEventListener("click", function () { send("/call", {}); });
+      var tools = el("div", "tools");
+      tools.appendChild(call);
+      board.appendChild(tools);
+    }
+    board.appendChild(el("p", "note", s.every ? "The hub calls a ball every " + s.every + " seconds. Tap a number on your card once it's called; five in a line is BINGO." :
+      "Tap a number on your card once it's called; five in a line is BINGO."));
   };
 
   if (gameId) load(); else showList();
