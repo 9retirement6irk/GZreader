@@ -71,9 +71,9 @@ def main():
         gid = int(w.url.rsplit("/", 1)[1])
 
         m.goto(base + "/play")
-        m.wait_for_selector("ul.rooms a")
-        check("join will's game" in m.locator("ul.rooms").inner_text(), "Maya sees Will's open room")
-        m.click("ul.rooms a")
+        m.wait_for_selector("ul.rooms:not(.solo) a")
+        check("join will's game" in m.locator("ul.rooms:not(.solo)").inner_text(), "Maya sees Will's open room")
+        m.click("ul.rooms:not(.solo) a")
         m.click("button:has-text('Join this game')")
         m.wait_for_selector("text=Waiting for will.")
         # Will's page learns Maya joined without being loaded again
