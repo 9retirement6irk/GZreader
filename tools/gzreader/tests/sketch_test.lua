@@ -1561,6 +1561,57 @@ print("== writing turned into text (handwriting to text)")
     check(s2:live()[1] and s2:live()[1].hw == true, "a stroke written with the text tool's Write is marked to be read")
 end)()
 
+print("== erase just the touched parts")
+;(function()
+    local sk = Sketch.new{ canvas = CANVAS, per_unit = 2, pen_slot = PEN_SLOT }
+    local original = { points = { { 50, 150, 0.2, 0.1 }, { 950, 150, 0.8, 0.9 } },
+        kind = "fountain", color = "#1971c2", width = 2 }
+    sk.strokes = { original }
+    sk.erase_parts = true
+    sk:frame({ pen(500, 180, ERASER) }, 1)
+    local change = sk:frame({ pen(500, 320, ERASER) }, 1.1)
+    check(change.redraw and change.area and change.area.x1 - change.area.x0 < 100,
+        "a fast eraser crossing refreshes a narrow strip of a long line")
+    sk:frame({ pen(500, 250, ERASER) }, 1.15)
+    sk:frame({ pen(540, 250, ERASER) }, 1.2)
+    sk:frame({ hover(540, 250, ERASER) }, 1.3)
+    local a, b = unpack(sk:live())
+    check(#sk:live() == 2 and a.points[1][1] == 50 and a.points[2][1] < 500 and b.points[1][1] > 540 and b.points[2][1] == 950,
+        "cut between two sparse points, continue along the line, keep the ends")
+    check(a.color == original.color and b.kind == original.kind and a.width == 2 and math.abs(a.points[2][3] - 0.5) < 0.03
+        and math.abs(b.points[1][4] - 0.54) < 0.03, "cut boundaries interpolate pressure and tilt and keep the brush")
+    check(#sk.history == 1 and #sk.strokes == 3 and sk:undo() and #sk:live() == 1 and sk:live()[1] == original,
+        "one undo per drag, no trace of intermediate cuts")
+    check(sk:redo() and #sk:live() == 2 and sk:live()[2] == b, "redo restores exactly the same pieces")
+    sk:setView(4, 0, 0)
+    check(original.points[1][1] == 100 and a.points[1][1] == 100, "zoom moves each point once")
+    sk:setView(2, 0, 0)
+    local reopened = Sketch.fromScene(sk:scene(), { canvas = CANVAS, per_unit = 2 })
+    check(#reopened:live() == 2 and not reopened:strokeAt(500, 150, 1) and reopened:live()[1].kind == "fountain",
+        "save and reopen keep the gap and the tool")
+    reopened.erase_parts, reopened.tool = true, "eraser"
+    local second = reopened:live()[2].el
+    run(reopened, { { finger(0, 220, 250) }, { lift(0) } })
+    local scene = reopened:scene()
+    check(#scene.elements == 3 and scene.elements[3] == second and scene.elements[1].id ~= scene.elements[2].id
+        and scene.elements[1].strokeColor == "#1971c2", "recut a saved line in its own layer with fresh ids")
+    check(reopened:undo() and #reopened:scene().elements == 2 and reopened:redo() and #reopened:live() == 3, "undo and redo an imported line")
+    local dots = Sketch.new{ canvas = CANVAS, per_unit = 2 }
+    dots.tool, dots.erase_parts = "eraser", true
+    dots.strokes = { { points = { { 50, 50 } }, width = 1 }, { points = { { 50, 50 }, { 50, 50 } }, width = 2 },
+        { points = { { 200, 50 }, { 300, 50 } }, width = 1 } }
+    run(dots, { { finger(0, 50, 150) }, { lift(0) } })
+    check(#dots:live() == 1 and dots:undo() and #dots:live() == 3, "a tap removes overlapping dots and repeated points")
+    run(dots, { { finger(0, 700, 700) }, { lift(0) } })
+    check(dots:canRedo() and #dots.history == 0, "missing ink leaves redo alone")
+    local zig = Sketch.new{ canvas = CANVAS, per_unit = 2 }
+    zig.tool, zig.erase_parts = "eraser", true
+    zig.strokes = { { points = { { 50, 100 }, { 500, 100 }, { 500, 300 }, { 50, 300 } }, width = 2 } }
+    run(zig, { { finger(0, 200, 130) }, { finger(0, 200, 450) }, { lift(0) } })
+    check(#zig:live() == 3 and not zig:strokeAt(200, 100, 1) and not zig:strokeAt(200, 300, 1) and zig:strokeAt(500, 200, 1),
+        "a single sweep can split the same bent line twice")
+end)()
+
 print("== the eraser on a full page: only strokes near it tested point by point")
 ;(function()
     local sk = Sketch.new({ canvas = CANVAS, per_unit = 2 })

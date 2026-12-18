@@ -25,7 +25,7 @@ strokes inside, which memos opens as a drawing you can go on editing.
   into strokes, and new ink is put straight on the screen with the fastest
   black-and-white refresh (A2). The controls lie over the page: a touch on
   one is a tap, never ink, and ink running under one isn't painted over it.
-- Eraser rubs out whole strokes, as memos' eraser does. Undo takes back the
+- Eraser rubs out whole strokes or cuts out the touched parts. Undo takes back the
   last stroke, rub-out or Clear; Redo does it again.
 - Paper and All pages open their own screens (`gzreader_drawpages.lua`).
 ]]
@@ -282,6 +282,7 @@ function DrawScreen:init()
     -- (the highlighter has a button of its own, and its own width)
     if self.writing == "highlighter" then self.tool, self.writing = "highlighter", "pen" end
     self.hl_width = oneOf("gzreader_drawing_hl_width", Sketch.WIDTHS, 2)
+    self.erase_parts = G_reader_settings and G_reader_settings:readSetting("gzreader_drawing_erase_parts") == true
     self.eraser_width = oneOf("gzreader_drawing_eraser_width", Sketch.ERASER_WIDTHS, 4)
     -- the sticker last put down (the Stickers tool stamps it: a tap at its usual size, a drag at the drag's)
     do
@@ -673,6 +674,7 @@ function DrawScreen:syncTool()
     sk.hl_color = self.hl_color
     sk.shape = self.shape
     sk.eraser_width = self.eraser_width
+    sk.erase_parts = self.erase_parts
     sk.pressure_on = self.pressure_on
     sk.snap_shapes = self.snap_shapes and not hw
     -- the lasso: how near a corner of the frame counts as its handle; another tool lets go of what's chosen
@@ -718,6 +720,7 @@ function DrawScreen:flyoutRows(which)
         rows[#rows + 1] = { id = "write-text", row = true, switch = self.write_text == true, label = _("Write by hand: it turns into text") }
         rows[#rows + 1] = { id = "hw-how", row = true, label = T(_("Read: %1"), DrawScreen.hwEngineName(self.plugin)) }
     elseif which == "eraser" then
+        rows[#rows + 1] = { id = "erase-parts", row = true, switch = self.erase_parts == true, label = _("Erase parts of strokes") }
         for k, w in ipairs(Sketch.ERASER_WIDTHS) do
             rows[#rows + 1] = { id = "e" .. tostring(w), row = true, eraser_width = w, bar = k, hollow = true, label = DrawScreen.WIDTH_NAMES[k] }
         end
@@ -3414,6 +3417,10 @@ function DrawScreen:use(t)
         keep("gzreader_drawing_shape", t.shape)
         self:setTool("shape"); self:setFlyout(nil)
         Log.info("drawing: shape", t.shape)
+    elseif t.id == "erase-parts" then
+        self.erase_parts = not self.erase_parts
+        keep("gzreader_drawing_erase_parts", self.erase_parts)
+        self:setTool("eraser"); self:setFlyout(nil)
     elseif t.eraser_width then
         self.eraser_width = t.eraser_width
         keep("gzreader_drawing_eraser_width", t.eraser_width)
