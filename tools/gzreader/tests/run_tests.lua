@@ -17753,6 +17753,9 @@ print("Notes (Memos v0.31)")
             check(#asked == 1 and asked[1].mode == "ui", "…a page whose pixels can't be read: the ordinary update, no fault")
             ds.canvas_bb = bbOf(paperPx)
             ds.colourCleanup = function() return true end
+            local geom = require("ui/geometry")
+            local old_new = rawget(geom, "new")
+            geom.new = function(_, rect) return rect end
             local mode, area, hint
             UIMt.setDirty = function(_u, widget, how)
                 if type(how) == "function" then mode, area, hint = how() else mode, area, hint = how, nil, nil end
@@ -17767,6 +17770,7 @@ print("Notes (Memos v0.31)")
             ds.colourCleanup = function() return false end
             ds:cleanStroke(in_box, false, true)
             check(mode == "flashpartial" and not hint, "ordinary tint cleanup when colour refresh is off")
+            geom.new = old_new
             UIMt.setDirty = dirty_was
             check(dsrc:find('if w.x0 then self:cleanStroke(w, w.grey, true) end', 1, true) ~= nil and dsrc:find('if clean then self:cleanStroke(d, self._stroke_grey) end', 1, true) ~= nil
                 and dsrc:find('Log.info("drawing: pauses where a tint under the ink was shown again in full:", self._tint_redrawn)', 1, true) ~= nil,
