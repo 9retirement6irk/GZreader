@@ -521,5 +521,84 @@
     board.appendChild(el("p", "note", s.left + " tiles in the bag."));
   };
 
+  // Mosaic: the trays and the middle; your board (rows on the left, the wall on the right, the floor below) and theirs.
+  // Tap tiles of one kind on a tray or in the middle, then one of your rows or the floor.
+  var mo = { pick: null, key: "" };
+  function moColumn(kind, row) { return (kind - 1 + row - 1) % 5 + 1; }
+  function moTile(kind, cls) {
+    var t = el("span", "motile k" + kind + (cls ? " " + cls : ""));
+    t.setAttribute("aria-hidden", "true");
+    return t;
+  }
+  function moBoard(s, b, mine, title) {
+    var box = el("div", "mob" + (mine ? " mine" : ""));
+    box.appendChild(el("h3", null, title + " · " + b.score));
+    var body = el("div", "mobody");
+    var rows = el("div", "morows");
+    for (var r = 1; r <= 5; r++) {
+      var kind = b.rows[r - 1][0], count = b.rows[r - 1][1];
+      var fits = mine && s.my_turn && mo.pick && count < r && (count === 0 || kind === mo.pick.kind) && b.wall.charAt((r - 1) * 5 + moColumn(mo.pick.kind, r) - 1) !== "1";
+      var row = el(fits ? "button" : "div", "morow" + (fits ? " can" : ""));
+      row.setAttribute("data-row", r);
+      row.setAttribute("aria-label", "Row " + r + ": " + count + " of " + r + (count ? " " + s.kinds[kind - 1] : ""));
+      for (var k = r; k >= 1; k--) row.appendChild(k <= count ? moTile(kind) : el("span", "moslot"));
+      if (fits) (function (rr) { row.addEventListener("click", function () { send("/move", { from: mo.pick.from, kind: mo.pick.kind, row: rr }); }); })(r);
+      rows.appendChild(row);
+    }
+    body.appendChild(rows);
+    var wall = el("div", "mowall");
+    for (var wr = 1; wr <= 5; wr++) {
+      for (var wc = 1; wc <= 5; wc++) {
+        var wk = (wc - wr + 10) % 5 + 1;
+        wall.appendChild(moTile(wk, b.wall.charAt((wr - 1) * 5 + wc - 1) === "1" ? "on" : "ghost"));
+      }
+    }
+    body.appendChild(wall);
+    box.appendChild(body);
+    var canFloor = mine && s.my_turn && mo.pick;
+    var floor = el(canFloor ? "button" : "div", "mofloor" + (canFloor ? " can" : ""));
+    floor.setAttribute("data-row", 0);
+    floor.setAttribute("aria-label", "The floor: " + b.floor.length);
+    [-1, -1, -2, -2, -2, -3, -3].forEach(function (cost, i) {
+      var k = b.floor[i];
+      var slot = k === undefined ? el("span", "moslot", cost) : k === 0 ? el("span", "motile marker", "1") : moTile(k);
+      floor.appendChild(slot);
+    });
+    if (canFloor) floor.addEventListener("click", function () { send("/move", { from: mo.pick.from, kind: mo.pick.kind, row: 0 }); });
+    box.appendChild(floor);
+    return box;
+  }
+  BOARDS.mosaic = function (s, board) {
+    var key = s.seq + "|" + s.my_turn;
+    if (mo.key !== key) mo = { pick: null, key: key };
+    var table = el("div", "motable");
+    function source(from, tiles, label) {
+      var src = el("div", from === 0 ? "momiddle" : "motray");
+      src.setAttribute("aria-label", label);
+      tiles.forEach(function (kind) {
+        var picked = mo.pick && mo.pick.from === from && mo.pick.kind === kind;
+        var t = el(s.my_turn ? "button" : "span", "motile k" + kind + (picked ? " picked" : ""));
+        t.setAttribute("data-from", from);
+        t.setAttribute("data-kind", kind);
+        t.setAttribute("aria-label", s.kinds[kind - 1]);
+        if (s.my_turn) t.addEventListener("click", function () { mo.pick = picked ? null : { from: from, kind: kind }; draw(); });
+        src.appendChild(t);
+      });
+      return src;
+    }
+    s.trays.forEach(function (tray, i) { if (tray.length) table.appendChild(source(i + 1, tray, "Tray " + (i + 1))); });
+    var middle = [];
+    s.middle.forEach(function (n, k) { for (var j = 0; j < n; j++) middle.push(k + 1); });
+    var mid = source(0, middle, "The middle");
+    if (s.marker) mid.insertBefore(el("span", "motile marker", "1"), mid.firstChild);
+    table.appendChild(mid);
+    board.appendChild(el("p", "note", "Round " + s.round + (mo.pick ? ": now tap one of your rows, or the floor." : "")));
+    board.appendChild(table);
+    var boards = el("div", "moboards");
+    boards.appendChild(moBoard(s, s.boards[0], !!s.seat, s.seat ? "You" : s.names[0]));
+    boards.appendChild(moBoard(s, s.boards[1], false, s.names[1]));
+    board.appendChild(boards);
+  };
+
   if (gameId) load(); else showList();
 })();

@@ -11,6 +11,8 @@ package.loaded["ffi/util"] = { template = function(s, ...)
     return (s:gsub("%%(%d)", function(i) return tostring(args[tonumber(i)]) end))
 end }
 package.loaded["gzreader_hubgames"] = { name = function(id) return "P" .. tostring(id) end, namesOf = function() return "" end }
+-- (Mosaic says a tile's kind by the screen's name for it: the screen itself needs KOReader's drawing)
+package.loaded["gzreader_mosaicscreen"] = { kindName = function(k) return ({ "green", "purple", "rose", "brown", "gold" })[k] or "?" end }
 package.loaded["gzreader_log"] = setmetatable({}, { __index = function() return function() end end })
 
 local data = dofile(file)
@@ -65,6 +67,14 @@ if data.kind == "wordtiles" then
     for _i, p in ipairs(room.players) do fin[#fin + 1] = tostring(room.final and room.final[p]) end
     print("final=" .. table.concat(fin, ","))
     print("winner=" .. tostring(room.winner))
+    print("my_turn=" .. tostring(Room.myTurn(room)))
+end
+if data.kind == "mosaic" then
+    print("scores=" .. v.players[1].score .. "," .. v.players[2].score)
+    print("walls=" .. v.players[1].wall .. "," .. v.players[2].wall)
+    print("round=" .. tostring(v.round))
+    print("over=" .. tostring(v.over == true))
+    print("winner=" .. tostring(v.winner))
     print("my_turn=" .. tostring(Room.myTurn(room)))
 end
 print("broken=" .. tostring(room.broken == true))

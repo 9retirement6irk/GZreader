@@ -90,3 +90,25 @@
 .play .wtrack .wtile { position: relative; width: var(--c); height: var(--c); min-height: 0; padding: 0; border-radius: 6px; box-shadow: 0 2px 0 #c9a456; }
 .play .wtrack .wtile.picked { outline: 3px solid var(--terra); transform: translateY(-4px); }
 .play .wtrack .wtile[disabled] { opacity: 1; cursor: default; }
+
+/* Mosaic */
+.play .motable { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 6px 0 14px; }
+.play .motray { display: grid; grid-template-columns: repeat(2, auto); gap: 4px; padding: 10px; border-radius: 50%; background: #efe3cc; border: 2px solid var(--edge); }
+.play .momiddle { display: flex; flex-wrap: wrap; gap: 4px; min-height: 40px; min-width: 60px; max-width: 260px; padding: 8px; border-radius: 12px; border: 2px dashed var(--edge); }
+.play .motile { --t: clamp(18px, 5vw, 26px); display: inline-flex; align-items: center; justify-content: center; width: var(--t); height: var(--t); min-height: 0; padding: 0; margin: 0;
+  border-radius: 4px; border: 1px solid rgba(0, 0, 0, .25); box-shadow: none; font: 700 12px var(--serif); }
+.play .motile.k1 { background: #3f8f5b; } .play .motile.k2 { background: #7b4fa6; } .play .motile.k3 { background: #d9789a; }
+.play .motile.k4 { background: #8a5a35; } .play .motile.k5 { background: #e0b23a; }
+.play .motile.marker { background: #fffaf0; color: #2e211b; }
+.play button.motile.picked { outline: 3px solid var(--ink); outline-offset: 1px; }
+.play .motile.ghost { opacity: .22; }
+.play .moboards { display: flex; flex-wrap: wrap; gap: 18px; }
+.play .mob { padding: 10px; border-radius: 10px; background: #efe3cc; color: #2e211b; }
+.play .mob h3 { margin: 0 0 6px; font-size: 16px; }
+.play .mobody { display: flex; gap: 10px; }
+.play .morows { display: flex; flex-direction: column; gap: 3px; align-items: flex-end; }
+.play .morow { display: flex; gap: 3px; padding: 2px; min-height: 0; border-radius: 4px; background: transparent; box-shadow: none; border: 1px solid transparent; }
+.play button.morow.can, .play button.mofloor.can { border: 2px solid var(--terra); background: #fff4dc; cursor: pointer; }
+.play .moslot { display: inline-flex; align-items: center; justify-content: center; width: clamp(18px, 5vw, 26px); height: clamp(18px, 5vw, 26px); border-radius: 4px; border: 1px dashed #b49a7c; font-size: 10px; color: #8a7765; }
+.play .mowall { display: grid; grid-template-columns: repeat(5, auto); gap: 3px; }
+.play .mofloor { display: flex; gap: 3px; margin-top: 8px; padding: 2px; min-height: 0; background: transparent; box-shadow: none; border: 1px solid transparent; border-radius: 4px; }

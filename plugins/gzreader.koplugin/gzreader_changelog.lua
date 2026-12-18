@@ -9,6 +9,7 @@ return {
     {
         version = "next",
         changes = {
+            { short = "Device hub: Mosaic and Word Tiles in the Play tab too, with words checked against GZreader's own list", text = "The hub's Play tab also plays Mosaic and Word Tiles (2 to 4 players) in a browser, in the same rooms as the Kindles. The hub downloads GZreader's word list from GZreader's site the first time someone plays Word Tiles there, to check words the way the Kindles do." },
             { short = "Device hub: a Play tab to play Mancala, Hangman, Battleship and Bingo in a browser with your Kindles", text = "The hub has a Play tab: play Mancala, Hangman, Battleship and Bingo on a computer or phone, signed in as yourself. They're the same rooms the Kindles play in: start a game in the browser and anyone on the hub can join from their Kindle, or go on in the browser with a game started on a Kindle. Every move goes through the hub and each Kindle plays it again with its own rules." },
         },
     },

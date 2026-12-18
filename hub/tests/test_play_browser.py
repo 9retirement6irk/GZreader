@@ -166,6 +166,23 @@ def main():
         if SHOTS:
             m.screenshot(path=os.path.join(SHOTS, "play-bingo-phone.png"), full_page=True)
 
+        # Mosaic: Will takes from tray 1 for a row
+        gid = start("mosaic")
+        join(gid)
+        w.wait_for_selector("text=Your turn: tap tiles", timeout=30000)
+        w.click(".motray button.motile >> nth=0")
+        w.wait_for_selector("button.morow.can")
+        w.click("button.morow.can >> nth=0")
+        w.wait_for_selector("text=Waiting for Maya.")
+        m.wait_for_selector("text=Your turn: tap tiles", timeout=30000)
+        check("will took" in m.locator("ol.plays").inner_text(), "Maya's page says what Will took")
+        check(m.locator(".motray").count() == 4, "four trays left on Maya's page")
+        if SHOTS:
+            w.screenshot(path=os.path.join(SHOTS, "play-mosaic-desktop.png"), full_page=True)
+            m.screenshot(path=os.path.join(SHOTS, "play-mosaic-phone.png"), full_page=True)
+        width = m.locator("html").evaluate("e => e.scrollWidth")
+        check(width <= 391, "Mosaic fits a phone: %d" % width)
+
         # Word Tiles: a known bag; Will lays CAT on the star and plays it
         hub.play_words = {"words": frozenset(["cat", "at", "tea", "eat"]), "src": None}
         will_id, maya_id = hub.db.user_by_name("will")["id"], hub.db.user_by_name("maya")["id"]

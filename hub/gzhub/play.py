@@ -868,6 +868,319 @@ class Bingo:
 KIND_RULES["bingo"] = Bingo
 
 
+# ---------------------------------------------------------------- Mosaic (gzreader_mosaic.lua, gzreader_mosaicroom.lua)
+class Mosaic:
+    """A tile-laying game for two, dealt from the hub's seed for the room (every Kindle and this page deal the same
+    trays). A move is {from (a tray 1-5, 0 the middle), kind (1-5), row (1-5, 0 the floor)}."""
+    KIND, TITLE, RULES, SEATS, TURNS = "mosaic", "Mosaic", 1, 2, True
+    KINDS, EACH, TRAYS, TRAY, FLOOR, MARKER = 5, 20, 5, 4, (1, 1, 2, 2, 2, 3, 3), 0
+    NAMES = ("green", "purple", "rose", "brown", "gold")
+
+    @staticmethod
+    def setup():
+        return {"rules": Mosaic.RULES, "seats": Mosaic.SEATS}
+
+    @staticmethod
+    def column(kind, row):
+        return (kind - 1 + row - 1) % 5 + 1
+
+    @staticmethod
+    def walled(pl, row, col):
+        return pl["wall"][(row - 1) * 5 + col - 1] == "1"
+
+    @staticmethod
+    def rand(g, n):
+        g["rnd"] = (g["rnd"] * 16807) % 2147483647
+        return g["rnd"] % n + 1
+
+    @staticmethod
+    def draw(g):
+        if sum(g["bag"]) == 0:
+            g["bag"], g["box"] = g["box"], [0] * 5
+            if sum(g["bag"]) == 0:
+                return None
+        at = Mosaic.rand(g, sum(g["bag"]))
+        for k in range(5):
+            at -= g["bag"][k]
+            if at <= 0:
+                g["bag"][k] -= 1
+                return k + 1
+        return None
+
+    @staticmethod
+    def fill(g):
+        g["trays"] = []
+        for _t in range(Mosaic.TRAYS):
+            tray = []
+            for _i in range(Mosaic.TRAY):
+                k = Mosaic.draw(g)
+                if k:
+                    tray.append(k)
+            g["trays"].append(tray)
+        g["middle"] = [0] * 5
+        g["marker"] = True
+
+    @staticmethod
+    def new(seed):
+        g = {"rnd": 7, "bag": [Mosaic.EACH] * 5, "box": [0] * 5, "turn": 1, "round": 1, "over": False, "winner": None, "summary": None,
+             "players": [{"rows": [[0, 0] for _r in range(5)], "wall": "0" * 25, "floor": [], "score": 0} for _p in range(2)]}
+        for byte in str(seed).encode():
+            g["rnd"] = (g["rnd"] * 31 + byte) % 2147483647
+        if g["rnd"] == 0:
+            g["rnd"] = 1
+        for _i in range(5):
+            Mosaic.rand(g, 2)
+        Mosaic.fill(g)
+        return g
+
+    @staticmethod
+    def count(g, src, kind):
+        if src == 0:
+            return g["middle"][kind - 1]
+        return sum(1 for k in g["trays"][src - 1] if k == kind)
+
+    @staticmethod
+    def fits(pl, kind, row):
+        if row == 0:
+            return True
+        kind_, count_ = pl["rows"][row - 1]
+        if count_ >= row or (count_ > 0 and kind_ != kind):
+            return False
+        return not Mosaic.walled(pl, row, Mosaic.column(kind, row))
+
+    @staticmethod
+    def empty(g):
+        return sum(g["middle"]) == 0 and all(not t for t in g["trays"])
+
+    @staticmethod
+    def to_floor(g, pl, kind):
+        if len(pl["floor"]) < len(Mosaic.FLOOR):
+            pl["floor"].append(kind)
+        elif kind != Mosaic.MARKER:
+            g["box"][kind - 1] += 1
+
+    @staticmethod
+    def points(pl, row, col):
+        def run(dr, dc):
+            c, r, k = 0, row + dr, col + dc
+            while 1 <= r <= 5 and 1 <= k <= 5 and Mosaic.walled(pl, r, k):
+                c, r, k = c + 1, r + dr, k + dc
+            return c
+        across, down = run(0, -1) + run(0, 1), run(-1, 0) + run(1, 0)
+        if across == 0 and down == 0:
+            return 1
+        return (across + 1 if across > 0 else 0) + (down + 1 if down > 0 else 0)
+
+    @staticmethod
+    def complete(pl):
+        rows = cols = kinds = 0
+        for i in range(1, 6):
+            rows += all(Mosaic.walled(pl, i, j) for j in range(1, 6))
+            cols += all(Mosaic.walled(pl, j, i) for j in range(1, 6))
+            kinds += all(Mosaic.walled(pl, j, Mosaic.column(i, j)) for j in range(1, 6))
+        return rows, cols, kinds
+
+    @staticmethod
+    def end_round(g):
+        summary, ended, starts = [], False, g["turn"]
+        for p, pl in enumerate(g["players"], 1):
+            gained = 0
+            for row in range(1, 6):
+                kind, count = pl["rows"][row - 1]
+                if count == row:
+                    col = Mosaic.column(kind, row)
+                    at = (row - 1) * 5 + col - 1
+                    pl["wall"] = pl["wall"][:at] + "1" + pl["wall"][at + 1:]
+                    gained += Mosaic.points(pl, row, col)
+                    g["box"][kind - 1] += row - 1
+                    pl["rows"][row - 1] = [0, 0]
+            cost = sum(Mosaic.FLOOR[:min(len(pl["floor"]), len(Mosaic.FLOOR))])
+            for k in pl["floor"]:
+                if k == Mosaic.MARKER:
+                    starts = p
+                else:
+                    g["box"][k - 1] += 1
+            pl["floor"] = []
+            pl["score"] = max(0, pl["score"] + gained - cost)
+            summary.append({"gained": gained, "floor": cost})
+            if Mosaic.complete(pl)[0] > 0:
+                ended = True
+        g["summary"] = {"players": summary, "round": g["round"]}
+        if ended:
+            g["over"] = True
+            for pl in g["players"]:
+                rows, cols, kinds = Mosaic.complete(pl)
+                pl["score"] += rows * 2 + cols * 7 + kinds * 10
+            a, b = g["players"]
+            if a["score"] != b["score"]:
+                g["winner"] = 1 if a["score"] > b["score"] else 2
+            else:
+                ra, rb = Mosaic.complete(a)[0], Mosaic.complete(b)[0]
+                g["winner"] = 1 if ra > rb else 2 if rb > ra else 0
+            return
+        g["round"] += 1
+        g["turn"] = starts
+        Mosaic.fill(g)
+        if Mosaic.empty(g):
+            g["over"] = True
+            a, b = g["players"]
+            g["winner"] = 1 if a["score"] > b["score"] else 2 if b["score"] > a["score"] else 0
+
+    @staticmethod
+    def take(g, src, kind, row):
+        """The player to play takes every `kind` from `src` for `row` (Mosaic.take): the move, or None."""
+        if g["over"] or src is None or kind is None or row is None or not (0 <= src <= 5 and 1 <= kind <= 5 and 0 <= row <= 5):
+            return None
+        c = Mosaic.count(g, src, kind)
+        if c == 0:
+            return None
+        pl = g["players"][g["turn"] - 1]
+        if not Mosaic.fits(pl, kind, row):
+            return None
+        move = {"player": g["turn"], "from": src, "kind": kind, "row": row, "count": c, "floor": 0}
+        if src == 0:
+            g["middle"][kind - 1] = 0
+            if g["marker"]:
+                g["marker"] = False
+                move["marker"] = True
+                Mosaic.to_floor(g, pl, Mosaic.MARKER)
+        else:
+            for k in g["trays"][src - 1]:
+                if k != kind:
+                    g["middle"][k - 1] += 1
+            g["trays"][src - 1] = []
+        room = 0
+        if row > 0:
+            room = min(c, row - pl["rows"][row - 1][1])
+            pl["rows"][row - 1] = [kind, pl["rows"][row - 1][1] + room]
+        for _i in range(c - room):
+            Mosaic.to_floor(g, pl, kind)
+        move["floor"] = c - room
+        g["turn"] = 2 if g["turn"] == 1 else 1
+        g["summary"] = None
+        if Mosaic.empty(g):
+            Mosaic.end_round(g)
+        return move
+
+    @staticmethod
+    def replay(game, events):
+        g = Mosaic.new("hub:%s" % game["hub_seed"])
+        room = {"g": g, "players": list(game["players"]), "broken": False, "resigned": None, "closed": False, "lines": [], "last": None}
+        for e in events:
+            by, body = e.get("by"), e.get("body") if isinstance(e.get("body"), dict) else {}
+            if e.get("kind") == "join" and by not in room["players"]:
+                room["players"].append(by)
+            elif e.get("kind") == "move" and not room["broken"] and room["resigned"] is None and not room["closed"]:
+                seat = next((i + 1 for i, p in enumerate(room["players"][:2]) if p == by), None)
+                move = Mosaic.take(g, number(body.get("from")), number(body.get("kind")), number(body.get("row"))) if seat and seat == g["turn"] else None
+                if move:
+                    room["last"] = move
+                    room["lines"].append((e.get("seq"), move, g["summary"]))
+                else:
+                    room["broken"] = True
+            elif e.get("kind") == "resign" and room["resigned"] is None and not g["over"]:
+                room["resigned"] = by
+            elif e.get("kind") == "closed" and not g["over"]:
+                room["closed"] = True
+        return room
+
+    @staticmethod
+    def view(game, events, me, names):
+        room = Mosaic.replay(game, events)
+        g = room["g"]
+        seat = next((i + 1 for i, p in enumerate(room["players"][:2]) if p == me), None)
+        look = seat or 1
+        other_id = room["players"][2 - look] if len(room["players"]) >= 2 and seat else (room["players"][1] if len(room["players"]) >= 2 else None)
+        other = name_of(names, other_id) if other_id is not None else "someone"
+        over = g["over"] or room["resigned"] is not None or room["closed"] or game["state"] == "over"
+        winner = None
+        if room["resigned"] is not None:
+            winner = 2 if room["resigned"] == me else 1
+        elif room["closed"]:
+            winner = 0
+        elif g["winner"] is not None:
+            winner = 0 if g["winner"] == 0 else (1 if g["winner"] == look else 2)
+        players = [g["players"][look - 1], g["players"][2 - look]]
+        mine, theirs = players[0]["score"], players[1]["score"]
+        full = len(room["players"]) >= 2
+        my_turn = bool(seat) and full and not room["broken"] and not over and g["turn"] == seat
+        if room["broken"]:
+            status = "A move in this game doesn't follow GZreader's rules. Update GZreader on every device and start again."
+        elif room["closed"]:
+            status = "This game was closed on the hub: %d to %d. Nobody wins." % (mine, theirs)
+        elif room["resigned"] is not None:
+            status = "You gave up." if room["resigned"] == me else "%s gave up: you win!" % other
+        elif over:
+            status = ("The game is over: you win, %d to %d!" % (mine, theirs)) if winner == 1 else \
+                ("The game is over: %s wins, %d to %d." % (other, theirs, mine)) if winner == 2 else "The game is over: a draw, %d each." % mine
+        elif not seat:
+            status = "You can join this game." if not full else "You're watching this game."
+        elif not full:
+            status = "Waiting for someone to join. Anyone on the hub can join from their Kindle or this page."
+        else:
+            status = "Your turn: tap tiles on a tray or in the middle, then a row (or the floor)." if my_turn else "Waiting for %s." % other
+        lines = []
+        for seq, move, summary in room["lines"][-12:]:
+            p = room["players"][move["player"] - 1]
+            who = "You" if p == me else name_of(names, p)
+            text = "%s took %d %s from %s for %s." % (who, move["count"], Mosaic.NAMES[move["kind"] - 1],
+                                                     "the middle" if move["from"] == 0 else "tray %d" % move["from"],
+                                                     "the floor" if move["row"] == 0 else "row %d" % move["row"])
+            if move["floor"] > 0 and move["row"] != 0:
+                text += " %d fell to the floor." % move["floor"]
+            if summary:
+                a, b = summary["players"][look - 1], summary["players"][2 - look]
+                text += " Round %d scored: you %+d, %s %+d." % (summary["round"], a["gained"] - a["floor"], other, b["gained"] - b["floor"])
+            lines.append({"seq": seq, "text": text})
+        return {"status": status, "seat": seat, "full": full, "over": over, "winner": winner, "broken": room["broken"],
+                "my_turn": my_turn, "round": g["round"], "trays": g["trays"], "middle": g["middle"], "marker": g["marker"],
+                "boards": [{"rows": pl["rows"], "wall": pl["wall"], "floor": pl["floor"], "score": pl["score"]} for pl in players],
+                "names": ["You" if seat else name_of(names, room["players"][0]) if room["players"] else "", other],
+                "may_resign": bool(seat) and full and not over, "lines": lines, "kinds": list(Mosaic.NAMES)}
+
+    @staticmethod
+    def act(name, game, events, me, data):
+        room = Mosaic.replay(game, events)
+        g = room["g"]
+        seat = next((i + 1 for i, p in enumerate(room["players"][:2]) if p == me), None)
+        if not seat:
+            return None, "not_playing"
+        if g["over"] or room["resigned"] is not None or room["closed"] or room["broken"] or game["state"] == "over":
+            return None, "over"
+        if name == "resign":
+            other = next((p for p in room["players"][:2] if p != me), 0)
+            return {"kind": "resign", "body": {"by": me}, "over": {"winner": other or 0, "resigned": me}}, None
+        if name != "move":
+            return None, "not_found"
+        if len(room["players"]) < 2:
+            return None, "waiting"
+        if g["turn"] != seat:
+            return None, "not_your_turn"
+        src, kind, row = number(data.get("from")), number(data.get("kind")), number(data.get("row"))
+        if not Mosaic.take(g, src, kind, row):
+            return None, "bad_move"
+        event = {"kind": "move", "body": {"from": src, "kind": kind, "row": row}, "turn": room["players"][g["turn"] - 1]}
+        if g["over"]:
+            event["over"] = {"winner": 0 if g["winner"] == 0 else room["players"][g["winner"] - 1], "scores": [g["players"][0]["score"], g["players"][1]["score"]]}
+        return event, None
+
+    @staticmethod
+    def follow(game, events, me):
+        return None
+
+    @staticmethod
+    def glance(game, events):
+        room = Mosaic.replay(game, events)
+        g = room["g"]
+        out = {"scores": {str(p): g["players"][i]["score"] for i, p in enumerate(room["players"][:2])}, "round": g["round"]}
+        if g["over"]:
+            out["winner"] = 0 if g["winner"] == 0 else room["players"][g["winner"] - 1]
+        return out
+
+
+KIND_RULES["mosaic"] = Mosaic
+
+
 # ---------------------------------------------------------------- the games' word list (GZreader's site: docs/games)
 WORDS_FILE = "gzreader-game-words.zip"
 

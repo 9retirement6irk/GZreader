@@ -452,6 +452,55 @@ class Bingo(PlayCase):
         return [n for e in self.hub.games.events(gid, 0) if e["kind"] == "draw" for n in e["body"].get("items", [])]
 
 
+class Mosaic(PlayCase):
+    def test_whole_games_and_the_kindle_follows(self):
+        rng = random.Random(11)
+        for _n in range(3):
+            game = self.will.ask("/play/api/start", {"kind": "mosaic"})[1]
+            gid = game["id"]
+            self.assertEqual(len(game["trays"]), 5)
+            self.maya.ask("/play/api/%d/join" % gid, {})
+            players = {self.will_id: self.will, self.maya_id: self.maya}
+            moves = 0
+            while self.hub.games.game(gid)["state"] != "over":
+                turn = self.hub.games.game(gid)["turn"]
+                state = players[turn].ask("/play/api/%d" % gid)[1]
+                self.assertTrue(state["my_turn"], state["status"])
+                options = [(src, kind, row) for src in range(6) for kind in range(1, 6)
+                           if (state["middle"][kind - 1] if src == 0 else state["trays"][src - 1].count(kind)) > 0 for row in range(6)]
+                rng.shuffle(options)
+                for src, kind, row in options:
+                    status, after = players[turn].ask("/play/api/%d/move" % gid, {"after": state["seq"], "from": src, "kind": kind, "row": row})
+                    if status == 200:
+                        break
+                    self.assertEqual(after["error"], "bad_move")
+                moves += 1
+                self.assertLess(moves, 400)
+            game = self.hub.games.game(gid)
+            will, maya = self.will.ask("/play/api/%d" % gid)[1], self.maya.ask("/play/api/%d" % gid)[1]
+            self.assertEqual([p["score"] for p in will["boards"]], [p["score"] for p in reversed(maya["boards"])])
+            self.assertEqual(game["result"]["scores"], [p["score"] for p in will["boards"]])
+            for me, view in ((self.will_id, will), (self.maya_id, maya)):
+                seen = kindle_sees("mosaic", me, game, self.events(gid))
+                if seen is None:
+                    self.skipTest("no luajit")
+                seen = seen[0]
+                self.assertEqual(seen["broken"], "false")
+                self.assertEqual(seen["scores"], "%d,%d" % (view["boards"][0]["score"], view["boards"][1]["score"]))
+                self.assertEqual(seen["walls"], "%s,%s" % (view["boards"][0]["wall"], view["boards"][1]["wall"]))
+                self.assertEqual((seen["round"], seen["over"], seen["winner"]), (str(view["round"]), "true", str(view["winner"])))
+
+    def test_the_same_trays_as_the_kindle(self):
+        """The trays dealt from the hub's seed: the Kindle's Mosaic.new deals the same ones."""
+        if not shutil.which("luajit"):
+            self.skipTest("no luajit")
+        out = subprocess.run(["luajit", "-e", "package.path = %s .. '/?.lua;' .. package.path; local M = require('gzreader_mosaic'); "
+                              "local g = M.new('hub:123456', 1); local t = {}; for i = 1, 5 do t[i] = table.concat(g.trays[i], '') end; "
+                              "print(table.concat(t, ','))" % json.dumps(PLUGIN)], capture_output=True, text=True, timeout=60)
+        g = play.Mosaic.new("hub:123456")
+        self.assertEqual(out.stdout.strip(), ",".join("".join(map(str, t)) for t in g["trays"]), out.stderr)
+
+
 WORDS = sorted(["at", "cat", "cats", "dog", "dogs", "tea", "eat", "ate", "act", "rat", "tar", "art", "to", "do", "go", "so", "ta"])
 
 
