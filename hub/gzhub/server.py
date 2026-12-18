@@ -657,7 +657,7 @@ class RequestHandler(BaseHTTPRequestHandler):
         extra = ""
         if user["is_admin"]:
             from . import integrations
-            extra = integrations.card(self.hub.config, session["csrf"], db.api_tokens(), made)
+            extra = integrations.card(self.hub, session["csrf"], made)
         return self.reply(200, pages.devices_page(self.hub.config, user, session["csrf"], devices, show, extra=extra))
 
     # ------------------------------------------------------------ games (the portal)
@@ -1708,7 +1708,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             row = self.hub.db.finish_action(dev["id"], done["id"], done.get("ok") is True, note)
             if row:
                 self.note("action_done" if done.get("ok") is True else "action_failed", "The Kindle \"%s\" %s: %s%s" % (
-                    dev["name"], "did as asked" if done.get("ok") is True else "couldn't", ACTIONS.get(row["action"], ("", "show a notification" if row["action"] == "notify" else row["action"]))[1],
+                    dev["name"], "did as asked" if done.get("ok") is True else "couldn't", ACTIONS.get(row["action"], ("", row["action"]))[1],
                     (" (" + note + ")") if note else "."), None, dev["user_id"], dev["id"])
         if "name" in changed and clean_name(data.get("name")):
             fields["name"] = clean_name(data["name"])
@@ -1743,6 +1743,8 @@ class RequestHandler(BaseHTTPRequestHandler):
         papers = self.paper_checkin(dev, data, changed)
         if papers:
             answer["paper"] = papers
+        from . import integrations  # (Home Assistant's notifications for this Kindle, and the ones it showed)
+        integrations.checkin(self, dev, data, answer)
         return self.json(200, answer)
 
 

@@ -253,6 +253,7 @@ function Hub.report(plugin)
         backup_every = require("gzreader_hubbackup").every(),
         -- (how the hub's actions went: gzreader_hubactions.lua)
         actions_done = require("gzreader_hubactions").report(plugin),
+        notices_shown = require("gzreader_hubnotices").report(plugin),  -- (Home Assistant's notifications shown: gzreader_hubnotices.lua)
         accounts = Json.list(Hub.accounts(plugin)), changed = Json.list(changed),
     }
 end
@@ -532,6 +533,9 @@ function Hub.apply(plugin, answer, sent)
     local Actions = require("gzreader_hubactions")
     if type(sent) == "table" and sent.actions_done then Actions.sent(plugin, sent.actions_done) end
     if type(answer) == "table" and type(answer.actions) == "table" then Actions.take(plugin, answer.actions) end
+    local Notices = require("gzreader_hubnotices")
+    if type(sent) == "table" and sent.notices_shown then Notices.sent(plugin, sent.notices_shown) end
+    if type(answer) == "table" and type(answer.notices) == "table" then Notices.take(plugin, answer.notices) end
     -- (games waiting on this person and invites to them: the game board's Friends card, gzreader_gamefriends.lua)
     local g = type(answer) == "table" and type(answer.games) == "table" and answer.games or nil
     if g then st.games = { your_turn = tonumber(g.your_turn) or 0, invites = tonumber(g.invites) or 0 } end

@@ -121,14 +121,14 @@ async def test_notifications_reach_the_kindle_at_its_check_in(hass: HomeAssistan
     await hass.services.async_call("notify", "send_message", {"entity_id": "notify.kitchen_kindle_notification", "title": "Dinner",
                                                               "message": "Dinner's ready!"}, blocking=True)
     answer = await hass.async_add_executor_job(lambda: gzhub.checkin("Kitchen Kindle"))
-    assert [(a["action"], a["body"]) for a in answer["actions"]] == [("notify", {"title": "Dinner", "message": "Dinner's ready!"})]
+    assert [(n["title"], n["message"]) for n in answer["notices"]] == [("Dinner", "Dinner's ready!")]
     # the service: a person (each of their Kindles), with seconds on screen
     maya = next(d for d in dr.async_get(hass).devices.values() if d.name == "Maya (GZreader)")
     got = await hass.services.async_call(DOMAIN, "send_notification", {"message": "Bedtime", "timeout": 20, "device_id": [maya.id]},
                                          blocking=True, return_response=True)
     assert [s["device"] for s in got["sent"]] == [gzhub.kindles["Maya's Kindle"][0]]
     answer = await hass.async_add_executor_job(lambda: gzhub.checkin("Maya's Kindle"))
-    assert answer["actions"][0]["body"] == {"message": "Bedtime", "timeout": 20}
+    assert [(n["message"], n["timeout"]) for n in answer["notices"]] == [("Bedtime", 20)]
     # everyone
     got = await hass.services.async_call(DOMAIN, "send_notification", {"message": "Hello", "everyone": True}, blocking=True, return_response=True)
     assert len(got["sent"]) == 2
@@ -146,7 +146,8 @@ async def test_a_button(hass: HomeAssistant, gzhub: Hub) -> None:
 
 async def test_a_removed_token_asks_for_a_new_one(hass: HomeAssistant, gzhub: Hub) -> None:
     entry = await add(hass, gzhub)
-    row = gzhub.hub.db.api_tokens()[0]
+    from gzhub import integrations
+    row = integrations.tokens(gzhub.hub.db)[0]
     await hass.async_add_executor_job(gzhub.web.post, "/integrations/%d/remove" % row["id"], {"csrf": gzhub.web.csrf()})
     coordinator = hass.data[DOMAIN][entry.entry_id]
     await coordinator.async_refresh()

@@ -4,7 +4,6 @@ Nothing here holds a secret in the clear: passwords are scrypt hashes, and
 session cookies, device tokens and enrolment codes are kept as SHA-256
 hashes of the random values handed out.
 """
-import json
 import hashlib
 import os
 import secrets
@@ -12,7 +11,7 @@ import sqlite3
 import threading
 import time
 
-SCHEMA = 17
+SCHEMA = 16
 
 TABLES = """
 CREATE TABLE IF NOT EXISTS users (
@@ -335,16 +334,6 @@ CREATE TABLE IF NOT EXISTS picture_groups (
     name TEXT NOT NULL,
     pos INTEGER NOT NULL
 );
--- Home Assistant and other programs a manager lets in (gzhub/integrations.py): each by its own token, kept only as
--- its SHA-256 (shown once, when it's made)
-CREATE TABLE IF NOT EXISTS api_tokens (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    name TEXT NOT NULL,
-    token_hash TEXT NOT NULL UNIQUE,
-    by_user INTEGER REFERENCES users(id) ON DELETE SET NULL,
-    created INTEGER NOT NULL,
-    used INTEGER
-);
 """
 
 
@@ -352,7 +341,6 @@ CREATE TABLE IF NOT EXISTS api_tokens (
 COLUMNS = [
     ("devices", "health", "TEXT NOT NULL DEFAULT '{}'"),  # (SCHEMA 11: gzhub/server.py's clean_health)
     ("devices", "backup_every", "TEXT NOT NULL DEFAULT 'off'"),  # (SCHEMA 13: gzhub/backups.py: off, day, week)
-    ("device_actions", "body", "TEXT NOT NULL DEFAULT ''"),  # (SCHEMA 17: a notification's title and words, as JSON)
 ]
 
 
@@ -721,35 +709,6 @@ class Database:
                      (device_id, device_id, self.ACTIONS_KEPT))
             return new_id, True
 
-    def add_notice(self, device_id, body, by_user=None):
-        """A notification for the device, given at its next check-in like an action (each its own: none is merged
-        with another waiting). `body`: {title, message, timeout}. Its id."""
-        with self.lock:
-            new_id = self.run("INSERT INTO device_actions (device_id, action, by_user, at, body) VALUES (?, 'notify', ?, ?, ?)",
-                              (device_id, by_user, int(time.time()), json.dumps(body, sort_keys=True))).lastrowid
-            self.run("DELETE FROM device_actions WHERE device_id = ? AND id NOT IN (SELECT id FROM device_actions WHERE device_id = ? ORDER BY id DESC LIMIT ?)",
-                     (device_id, device_id, self.ACTIONS_KEPT))
-            return new_id
-
-    # ------------------------------------------------------------ programs let in (gzhub/integrations.py)
-    def add_api_token(self, name, token, by_user):
-        return self.run("INSERT INTO api_tokens (name, token_hash, by_user, created) VALUES (?, ?, ?, ?)",
-                        (name, digest(token), by_user, int(time.time()))).lastrowid
-
-    def api_token(self, token):
-        """The token's row, marked used now; None for one that isn't the hub's."""
-        with self.lock:
-            row = self.one("SELECT * FROM api_tokens WHERE token_hash = ?", (digest(token),))
-            if row:
-                self.run("UPDATE api_tokens SET used = ? WHERE id = ?", (int(time.time()), row["id"]))
-            return row
-
-    def api_tokens(self):
-        return self.all("SELECT * FROM api_tokens ORDER BY id")
-
-    def remove_api_token(self, token_id):
-        return self.run("DELETE FROM api_tokens WHERE id = ?", (token_id,)).rowcount > 0
-
     def cancel_action(self, device_id, action_id):
         """A waiting action taken back. True when it was waiting."""
         return self.run("DELETE FROM device_actions WHERE id = ? AND device_id = ? AND state = 'waiting'", (action_id, device_id)).rowcount > 0
@@ -760,11 +719,10 @@ class Database:
     def send_actions(self, device_id):
         """The waiting ones, for a check-in's answer: marked sent."""
         with self.lock:
-            rows = self.all("SELECT id, action, body FROM device_actions WHERE device_id = ? AND state = 'waiting' ORDER BY id", (device_id,))
+            rows = self.all("SELECT id, action FROM device_actions WHERE device_id = ? AND state = 'waiting' ORDER BY id", (device_id,))
             if rows:
                 self.run("UPDATE device_actions SET state = 'sent', sent_at = ? WHERE device_id = ? AND state = 'waiting'", (int(time.time()), device_id))
-            # (a notification carries its words: `body`)
-            return [dict({"id": row["id"], "action": row["action"]}, **({"body": json.loads(row["body"])} if row["body"] else {})) for row in rows]
+            return [{"id": row["id"], "action": row["action"]} for row in rows]
 
     def finish_action(self, device_id, action_id, ok, note):
         """How it went, as the device says; only for one of its own that was sent. The row, or None."""

@@ -26978,21 +26978,6 @@ print("Actions from the device hub: done once, an update or restart only on Home
         run()
         u = fake.store.hub.actions_done[#fake.store.hub.actions_done]
         check(u.id == 9 and u.ok and u.note:find("already up to date", 1, true), "…or already up to date: said so")
-        -- a notification (Home Assistant's, through the hub): shown at once, wherever GZreader is; said to be shown
-        place = nil
-        local shown, real_show, real_info = {}, UIM.show, package.loaded["ui/widget/infomessage"]
-        UIM.show = function(_s, w) shown[#shown + 1] = w end
-        package.loaded["ui/widget/infomessage"] = { new = function(_c, o) return o end }
-        HA.take(fake, { { id = 10, action = "notify", body = { title = "Dinner", message = "Dinner's ready!\1", timeout = 30 } },
-                        { id = 11, action = "notify", body = { message = "Bedtime" } }, { id = 12, action = "notify", body = { title = "only" } } })
-        UIM.show = real_show
-        package.loaded["ui/widget/infomessage"] = real_info
-        local d = fake.store.hub.actions_done
-        if #shown ~= 2 or shown[1].text ~= "Dinner\n\nDinner's ready! " then print("  (shown: " .. #shown .. ", " .. tostring(shown[1] and shown[1].text) .. ")") end
-        check(#shown == 2 and shown[1].text == "Dinner\n\nDinner's ready! " and shown[1].timeout == 30 and shown[2].text == "Bedtime" and shown[2].timeout == nil,
-            "a notification: shown at once (title, then its words; tapped away, or gone after its seconds)")
-        check(d[#d - 2].id == 10 and d[#d - 2].ok and d[#d - 2].note == "shown" and d[#d].id == 12 and not d[#d].ok,
-            "…said to be shown; one with no words isn't")
     end)
     check(ok, "actions from the hub: " .. tostring(err))
     -- (the restart: done once GZreader was on Home)
@@ -27000,6 +26985,31 @@ print("Actions from the device hub: done once, an update or restart only on Home
     UIM.scheduleIn, UIM.restartKOReader = real_in, real_restart
     Update.fetchInBackground, Update.idlePlace, Update.autoInstallSoon, Hub.fetchVault, Hub.checkin = real_fetch, real_idle, real_soon, real_vault, real_checkin
     Update.install_once = nil
+end)()
+
+print("Notifications from the device hub (Home Assistant's): shown once, at once, and said to be shown")
+;(function()
+    local HN = require("gzreader_hubnotices")
+    local UIM = require("ui/uimanager")
+    local fake = { store = { hub = { server = "https://hub.example.com", id = 1 } }, saveSoon = function() end }
+    local shown, real_show, real_info = {}, UIM.show, package.loaded["ui/widget/infomessage"]
+    UIM.show = function(_s, w) shown[#shown + 1] = w end
+    package.loaded["ui/widget/infomessage"] = { new = function(_c, o) return o end }
+    local ok, err = pcall(function()
+        local n = HN.take(fake, { { id = 10, title = "Dinner", message = "Dinner's ready!\1", timeout = 30 }, { id = 11, message = "Bedtime" },
+                                  { id = 12, title = "only a title" }, { id = 13, message = "x", timeout = 99999 } })
+        check(n == 3 and #shown == 3 and shown[1].text == "Dinner\n\nDinner's ready! " and shown[1].timeout == 30 and shown[2].text == "Bedtime"
+            and shown[2].timeout == nil and shown[3].timeout == nil,
+            "shown at once: title, then its words; tapped away, or gone after its seconds (none past an hour); one with no words isn't")
+        local rep = HN.report(fake)
+        check(rep and table.concat(rep, ",") == "10,11,13", "the next check-in says which were shown")
+        check(HN.take(fake, { { id = 10, message = "again" } }) == 0, "one handed over again: shown once")
+        HN.sent(fake, rep)
+        check(HN.report(fake) == nil, "…and once said, it's off the list")
+        check(HN.text({ message = ("w"):rep(900) }):len() == 500, "at most 500 characters")
+    end)
+    UIM.show, package.loaded["ui/widget/infomessage"] = real_show, real_info
+    check(ok, "notifications from the hub: " .. tostring(err))
 end)()
 
 print("The device hub: joining with a code, checking in, the name and the update switch both ways")

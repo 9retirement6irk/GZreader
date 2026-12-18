@@ -13,6 +13,7 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from test_hub import Client, HubCase  # noqa: E402
+from gzhub import integrations  # noqa: E402
 
 
 class Integrations(HubCase):
@@ -54,7 +55,7 @@ class Integrations(HubCase):
         self.assertIn('id="integrations"', page)
         self.assertIn("<b>Home Assistant</b>", page)
         self.assertNotIn(token, page)  # (shown once, when it's made)
-        self.assertNotIn(token, json.dumps([dict(r) for r in self.hub.db.all("SELECT * FROM api_tokens")]))  # (only its SHA-256 kept)
+        self.assertNotIn(token, json.dumps([dict(r) for r in integrations.tokens(self.hub.db)]))  # (only its SHA-256 kept)
         self.assertNotIn(token, " ".join(r["text"] for r in self.hub.db.all("SELECT text FROM activity")))
         # not for someone who isn't a manager
         maya = Client(self.port, self.hub.config.prefix)
@@ -65,7 +66,7 @@ class Integrations(HubCase):
         self.assertEqual(self.web.post("/integrations/add", {"csrf": "wrong", "name": "x"})[0], 403)
         # removed: it no longer gets in
         self.assertEqual(self.ask("/api/v1/ha/status", token=token)[0], 200)
-        row = self.hub.db.api_tokens()[0]
+        row = integrations.tokens(self.hub.db)[0]
         self.assertIsNotNone(row["used"])
         self.web.post("/integrations/%d/remove" % row["id"], {"csrf": self.web.csrf()})
         self.assertEqual(self.ask("/api/v1/ha/status", token=token)[0], 401)
@@ -113,21 +114,32 @@ class Integrations(HubCase):
         self.assertEqual([s["device"] for s in sent["sent"]], [id2])
         status, sent_all = self.ask("/api/v1/ha/notify", {"message": "x" * 900, "all": True}, token)
         self.assertEqual(sorted(s["device"] for s in sent_all["sent"]), sorted([id1, id2]))
+        status = self.ask("/api/v1/ha/status", token=token)[1]
+        self.assertEqual({d["id"]: d["waiting"] for d in status["devices"]}, {id1: 1, id2: 2})
         # Maya's Kindle checks in: both, in order, with their words; Will's: the one for everyone
         answer = self.checkin(k2)
-        notes = [a for a in answer["actions"] if a["action"] == "notify"]
-        self.assertEqual(notes[0]["body"], {"title": "Dinner", "message": "Dinner's ready!", "timeout": 30})
-        self.assertEqual(len(notes[1]["body"]["message"]), 500)
-        self.assertNotIn("actions", self.checkin(k2))  # (handed over once)
-        self.assertEqual([a["action"] for a in self.checkin(k1)["actions"]], ["notify"])
-        # the Kindle says it showed it: on its card and in the activity log (never the words)
-        self.checkin(k2, actions_done=[{"id": notes[0]["id"], "ok": True, "note": "shown"}])
+        notes = answer["notices"]
+        self.assertEqual(notes[0], {"id": notes[0]["id"], "title": "Dinner", "message": "Dinner's ready!", "timeout": 30})
+        self.assertEqual(len(notes[1]["message"]), 500)
+        self.assertNotIn("title", notes[1])
+        self.assertNotIn("notices", self.checkin(k2))  # (handed over once)
+        self.assertEqual(len(self.checkin(k1)["notices"]), 1)
+        # the Kindle says it showed it: in the activity log (never the words) and on the Home Assistant card
+        self.checkin(k2, notices_shown=[notes[0]["id"], 99999, "x"])
+        self.checkin(k1, notices_shown=[notes[0]["id"]])  # (not Will's Kindle's to say)
         log = " ".join(r["text"] for r in self.hub.db.all("SELECT text FROM activity"))
         self.assertIn('Home Assistant sent a notification to the Kindle "Maya\'s Kindle".', log)
-        self.assertIn('did as asked: show a notification (shown)', log)
+        self.assertEqual(log.count('The Kindle "Maya\'s Kindle" showed a notification from Home Assistant.'), 1)
+        self.assertNotIn("showed a notification", log.replace('The Kindle "Maya\'s Kindle" showed', ""))
         self.assertNotIn("Dinner", log)
         page = self.web.get("/devices")[1]
-        self.assertIn("Notification", page)
+        self.assertIn("Notifications lately", page)
+        self.assertRegex(page, r'data-notice="%d"><b>Maya&#x27;s Kindle</b> · shown' % notes[0]["id"])
+        self.assertEqual({d["id"]: d["waiting"] for d in self.ask("/api/v1/ha/status", token=token)[1]["devices"]}, {id1: 0, id2: 0})
+        # a Kindle that's removed takes its notifications with it
+        self.ask("/api/v1/ha/notify", {"message": "later", "devices": [id1]}, token)
+        self.hub.db.remove_device(id1)
+        self.assertEqual(self.hub.db.one("SELECT COUNT(*) AS n FROM device_notices WHERE device_id = ?", (id1,))["n"], 0)
 
     def test_actions(self):
         token = self.token()
