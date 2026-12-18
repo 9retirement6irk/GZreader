@@ -25,6 +25,12 @@ from gzhub import play as play_rules, puzzles, solo, tilegames  # noqa: E402
 
 passed = failed = 0
 SHOTS = sys.argv[sys.argv.index("--shots") + 1] if "--shots" in sys.argv else None
+STEP = ["starting"]  # (what the test is doing: said when something times out)
+PAGES = []
+
+
+def step_is(step):
+    STEP[0] = step
 
 
 def check(ok, what):
@@ -58,6 +64,7 @@ def main():
             page = context.new_page()
             page.on("console", lambda msg: problems.append(msg.text) if msg.type == "error" else None)
             page.on("pageerror", lambda err: problems.append(str(err)))
+            PAGES.append(page)
             return page
 
         w = person(will, 1100, 900)
@@ -146,6 +153,7 @@ def main():
             m.goto(base + "/play/%d" % gid)
             m.click("button:has-text('Join this game')")
 
+        step_is("Hangman")
         # Hangman: Will types the word; Maya guesses on her phone
         gid = start("hangman")
         w.fill("#hmword", "tea pot")
@@ -162,6 +170,7 @@ def main():
         if SHOTS:
             m.screenshot(path=os.path.join(SHOTS, "play-hangman-phone.png"), full_page=True)
 
+        step_is("Battleship")
         # Battleship: both put their fleets to sea; Will fires
         gid = start("battleship")
         w.click("button:has-text('Shuffle')")
@@ -181,6 +190,7 @@ def main():
         width = m.locator("html").evaluate("e => e.scrollWidth")
         check(width <= 391, "Battleship fits a phone: %d" % width)
 
+        step_is("Bingo")
         # Bingo: Maya starts the calling; the ball shows on both
         gid = start("bingo")
         join(gid)
@@ -191,6 +201,7 @@ def main():
         if SHOTS:
             m.screenshot(path=os.path.join(SHOTS, "play-bingo-phone.png"), full_page=True)
 
+        step_is("Mosaic")
         # Mosaic: Will takes from tray 1 for a row
         gid = start("mosaic")
         join(gid)
@@ -208,6 +219,7 @@ def main():
         width = m.locator("html").evaluate("e => e.scrollWidth")
         check(width <= 391, "Mosaic fits a phone: %d" % width)
 
+        step_is("Word Tiles")
         # Word Tiles: a known bag; Will lays CAT on the star and plays it
         hub.play_words = {"words": frozenset(["cat", "at", "tea", "eat"]), "src": None}
         will_id, maya_id = hub.db.user_by_name("will")["id"], hub.db.user_by_name("maya")["id"]
@@ -265,6 +277,7 @@ def main():
             if SHOTS:
                 page.screenshot(path=os.path.join(SHOTS, name + ".png"), full_page=True)
 
+        step_is("the crossword")
         # the crossword, typed on Maya's phone: an easy one (each word's first letter printed); a word at a time from its clue
         new_game(m, "cross", "space", "easy")
         cw, _fill = puzzles.set_cross(kept(maya_id, "cross"))
@@ -283,6 +296,7 @@ def main():
         m.wait_for_selector("text=Solved!", timeout=30000)
         check(kept(maya_id)["history"][0]["k"] == "cross", "the crossword in Maya's history")
 
+        step_is("the word search")
         # the word search, on Will's desktop: dragged across each word; the last one tapped, first letter then last
         new_game(w, "words", "food")
         ws, _found = puzzles.set_words(kept(will_id, "words"))
@@ -308,6 +322,7 @@ def main():
         w.wait_for_selector("text=Every word found!")
         shot(w, "play-wordsearch-desktop")
 
+        step_is("the scramble")
         # the scramble, on Maya's phone: two letters tapped to swap them
         new_game(m, "scramble", "animals")
         for _i in range(60):
@@ -323,6 +338,7 @@ def main():
         m.wait_for_selector("text=Every word put right!")
         fits(m, "The scramble")
 
+        step_is("the maze")
         # the maze, on Will's desktop: an arrow key walks; then the way out drawn with the mouse
         new_game(w, "maze", level="easy")
         mzs = kept(will_id, "maze")
@@ -359,6 +375,7 @@ def main():
         w.wait_for_selector("text=Out! You found the way.")
         shot(w, "play-maze-desktop")
 
+        step_is("the sudoku")
         # the sudoku, on Maya's phone: a square, then a number on the pad (or the keys)
         new_game(m, "sudoku", level="easy")
         su = kept(maya_id, "sudoku")["sudoku"]
@@ -373,10 +390,13 @@ def main():
                 m.keyboard.press(su["answer"][i - 1])
         m.wait_for_selector("text=Solved!", timeout=30000)
 
+        step_is("Mahjong")
         # Mahjong, on Will's desktop: a tile that isn't free; then three pairs
         new_game(w, "mahjong")
         mjg = kept(will_id)["mahjong"]["game"]
-        blocked = [i + 1 for i, t in enumerate(mjg["tiles"]) if not tilegames.free(mjg["tiles"], i + 1)][0]
+        on = {(t["x"], t["y"], t["z"]) for t in mjg["tiles"]}
+        # (one held by both its sides, with nothing on top: a click on one under another would land on the one on top)
+        blocked = [i + 1 for i, t in enumerate(mjg["tiles"]) if not tilegames.free(mjg["tiles"], i + 1) and (t["x"], t["y"], t["z"] + 1) not in on][0]
         w.locator(".mjt[data-tile='%d']" % blocked).click(force=True)
         w.wait_for_selector("text=That tile isn't free")
         for a, b2 in mjg["plan"][:3]:
@@ -387,6 +407,7 @@ def main():
         check(kept(will_id)["mahjong"]["game"]["moves"] == mjg["plan"][:3], "the pairs in Will's record")
         shot(w, "play-mahjong-desktop")
 
+        step_is("Pattern Tiles")
         # Pattern Tiles, on Maya's phone: a tile, a hint, the tile it marks
         new_game(m, "pattern")
         sent(m, lambda: m.click(".ptt[data-tile='1']"))
@@ -398,6 +419,7 @@ def main():
         fits(m, "Pattern Tiles")
         shot(m, "play-pattern-phone")
 
+        step_is("Triangles")
         # Triangles, on Will's desktop: every line, a dot then another
         new_game(w, "triangles")
         tk = kept(will_id)["triangles"]["game"]
@@ -408,6 +430,7 @@ def main():
         w.wait_for_selector("text=It's a %s!" % tilegames.picture(tk["pic"])["title"])
         shot(w, "play-triangles-desktop")
 
+        step_is("the board again")
         # the board again: Will's Mahjong is going (its card's ring), with his rooms in Keep playing; Maya's week counts her puzzles
         w.goto(base + "/play#puzzles")
         w.wait_for_selector(".gbcard.going[data-card=mahjong]")
@@ -421,6 +444,7 @@ def main():
         shot(m, "play-board-phone")
         shot(w, "play-board-desktop")
 
+        step_is("Five Letters and Groups")
         # On your own: Five Letters and Groups of Four, in the record Will's Kindles share
         solo.change(hub.db, will_id, lambda games: (None, games.update(wordguess={"played": 1, "game": {"answer": "CRANE", "guesses": ["SLATE"]}}) or True))
         w.goto(base + "/play#wordguess")
@@ -458,4 +482,14 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except Exception as err:  # (run.sh shows only FAIL lines: say where it stopped, and what the pages said)
+        print("  FAIL during %s: %s" % (STEP[0], str(err).splitlines()[0] if str(err) else type(err).__name__))
+        for page in PAGES:
+            try:
+                said = page.locator(".status, .flash").all_inner_texts()
+                print("  FAIL   %s: %s" % (page.url.split("/", 3)[-1], " | ".join(t.strip() for t in said)[:300]))
+            except Exception:  # noqa: BLE001 (a page already closed)
+                pass
+        raise
