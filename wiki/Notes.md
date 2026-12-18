@@ -57,6 +57,8 @@ On touch and pen Kindles, tap **Draw** (or **✎** in a note) for a page to draw
 - On the Scribe, the pen's pressure counts, its button erases, and your hand can rest on the screen.
 - **⋮** in the top bar: **Erase page** (Undo brings it back) and, with more than one page, **Delete page…**.
 
+On a Scribe, tap the selected pen again and turn on **Smooth pen strokes** to round out fast curves and ease changes in width. It works with the pen, fountain pen, pencil and marker. Each line stays editable. This setting starts off and applies to new strokes.
+
 Drawings go to Memos as Memos' own drawings, and drawings made in Memos open on the device.
 
 ## Mark up a page
