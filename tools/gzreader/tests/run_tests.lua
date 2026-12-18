@@ -17284,7 +17284,8 @@ print("Notes (Memos v0.31)")
             local c = { x = 17, y = 41, w = 1000, h = 1300 }
             local sk = Sk.new{ canvas = c, per_unit = 2 }
             local page = { paintRect = function() end }
-            local d = setmetatable({ sketch = sk, canvas = c, canvas_bb = page, ink_bb = page }, { __index = DS })
+            local d = setmetatable({ sketch = sk, canvas = c, canvas_bb = page, ink_bb = page },
+                { __index = function(_t, k) return rawget(DS, k) end })
             local area = { x0 = 498, y0 = 499, x1 = 502, y1 = 501 }
             local function compare(kind, y)
                 local st = { kind = kind, width = 2, color = "#124578", points = {} }
