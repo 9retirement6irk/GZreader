@@ -240,6 +240,8 @@ Managers have a **Notes** tab at the top, with two sub-tabs: **Stickers** and **
 
 A hub keeps up to 40 packs of up to 1,000 stickers each (512 MB of stickers in all). On a Kindle the packs show in colour on colour screens; SVGs are drawn by KOReader's SVG reader, which knows shapes, paths and gradients but not text or filters, so a fancy SVG may look different there (a PNG always looks the same).
 
+The Kindle downloads the whole pack for offline use. When you open it in a drawing, the Stickers window loads only the pictures in view. Scrolling frees the pictures that leave the window and loads the next rows from the device.
+
 ### Packs as a file: export and import
 
 Under the sheet on the Stickers, Paper, Wallpapers and Ornaments pages there's a row **Export as a file** and a button **Import a file…**.
