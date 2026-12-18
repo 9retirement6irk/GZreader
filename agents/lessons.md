@@ -39,6 +39,8 @@ Still true. Add to this, under the heading a lesson belongs to; don't re-learn i
 - `run.sh` needs the KOReader tree as its argument; without it 12 suites fail. Don't run two suites at once.
 - In `run_tests.lua`: `gzreader_drawscreen` can't be `require`d (the stand-in `InputContainer:extend` returns one shared table): cut the function from the source and `load` it. `ffi/blitbuffer` is a stand-in; `ffi/archiver` has no Writer; `InfoMessage` and `FocusManager` stubs are "magic" tables.
 - Never run `keeps.py --update` on a branch: add your file's line by hand.
+- A hub port of a Kindle game is checked against the Kindle's own code with luajit (`hub/tests/puzzles_side.lua`, `solo_side.lua`): the same seed must make the same puzzle, and the record played on the hub must be what a Kindle's `Sync` and `Board` make of it.
+- Playwright's `goto` to the same page with another `#…` is a hashchange, not a load: a page that reads the hash at load needs a `hashchange` listener too.
 - The emulator's pw3 and scribe have no sound (`GZ_PLAYER_ANY=1` in `music_player_tabs.lua`); its Home can still be drawing a few seconds after start and paint over a page shown too early.
 - Flaky: the Word Tiles hub checks ("Will plays nil for nil"); the CPU budgets on a fast runner until #643 is merged (rerun the job).
 
@@ -57,6 +59,8 @@ Still true. Add to this, under the heading a lesson belongs to; don't re-learn i
 - Notes' board draws columns on touch devices and rows of pages on Kindles with keys; keep both when changing it.
 - On a colour Kindle a quick panel tile that is on is a rounded accent box with a pale wash inside; labels pass the wash as `bgcolor`.
 - A bar across the top (printing, downloads) lies over the top row; it lowers only small windows, never a full-screen page.
+- The games record a Kindle shares with the hub packs Lua tables: an empty list comes back to the hub as an empty dict (`{}`). Hub code reading a list that can be empty (a set's `entries`, Mahjong's `moves`, Triangles' `drawn`) must take `{}` as `[]`.
+- The record a Kindle shares has no `levels` (gzreader_hubsync.lua's `GAME_KEYS`): a level chosen on the hub goes in the set or game it makes, not in `games.levels`.
 
 **Rules that came out of merged work**
 - The dictionary is served from `docs/dictionary` only (and the hub, which copies it). Don't add it back as a release asset or on `updates`.

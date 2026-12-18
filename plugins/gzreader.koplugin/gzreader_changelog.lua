@@ -7,6 +7,16 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "Device hub: Play is your game board, as on a Kindle, with all its games: crossword, maze, sudoku, Mahjong and more", text = "The hub's Play tab is laid out like the Kindle's game board: Keep playing, invites, Words, Puzzles and Tables tabs with a card for each game, and Trophies, This week and Friends at the foot. All eighteen games are there: the crossword, word search, scramble, maze, sudoku, Mahjong, Pattern Tiles and Triangles join the daily word puzzles and the table games. They're the same puzzles your Kindle plays, made the same way, with themes and Easy, Normal and Hard; a game going on your Kindle goes on in the browser and the other way round, and finished ones go into its history and trophies at its next check-in. It works on a phone too." },
+            { short = "Device hub: Play is part of the Games tab; Notes and Wallpapers are one Customization tab", text = "The hub's Games tab opens on Play, with Rooms and scores beside it as a sub-tab. Managers' Notes and Wallpapers tabs are now one Customization tab with Stickers, Paper, Wallpapers and Ornaments." },
+            { short = "Device hub: the daily word puzzles in the Play tab, the same ones as on your Kindle, finished ones in its history", text = "The hub's Play tab has Five Letters, Groups of Four, Spelling Hive and Letter Square on your own. They're kept in the game board record your Kindles already share through the hub: the puzzle going on on your Kindle is the one in the browser, and one finished in the browser goes into the Kindle's history and totals at its next check-in, with any achievement it earns." },
+            { short = "Device hub: Mosaic and Word Tiles in the Play tab too, with words checked against GZreader's own list", text = "The hub's Play tab also plays Mosaic and Word Tiles (2 to 4 players) in a browser, in the same rooms as the Kindles. The hub downloads GZreader's word list from GZreader's site the first time someone plays Word Tiles there, to check words the way the Kindles do." },
+            { short = "Device hub: a Play tab to play Mancala, Hangman, Battleship and Bingo in a browser with your Kindles", text = "The hub has a Play tab: play Mancala, Hangman, Battleship and Bingo on a computer or phone, signed in as yourself. They're the same rooms the Kindles play in: start a game in the browser and anyone on the hub can join from their Kindle, or go on in the browser with a game started on a Kindle. Every move goes through the hub and each Kindle plays it again with its own rules." },
+        },
+    },
+    {
         version = "2026.12.16",
         changes = {
             { short = "View: Widget board now brings the Library with it; Bookshelf, the lists and Tiles keep Downloads and the Catalog", text = "The quick panel's View offers Bookshelf, Widget board, List with details, Simple list and Tiles on every tab. Widget board is Home as cards with Downloads and the Catalog together as the Library; there is no separate Unified view. The board has covers on Continue reading and Also reading, and Discover's title opens a Discover page." },

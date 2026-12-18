@@ -72,7 +72,7 @@ If sign-in fails, the page gives the provider's reason. Usually the client secre
 
 ## The hub's page
 
-Four tabs at the top, **Users**, **Devices**, **Games** and **Activity**, then the **padlock** (managers) and Sign out. The page is dressed like a reading nook, as the GZreader website is: your services are notes pinned on a cork board, everyone else is a library card, a person's page is a card file with a notepad, and the padlock is a brass one. It follows your computer's dark mode.
+Four tabs at the top, **Users**, **Devices**, **Games** and **Activity** (and **Customization** for managers), then the **padlock** (managers) and Sign out. The page is dressed like a reading nook, as the GZreader website is: your services are notes pinned on a cork board, everyone else is a library card, a person's page is a card file with a notepad, and the padlock is a brass one. It follows your computer's dark mode.
 
 - **Users** has a card for each person. Yours shows your Kindles (green dot: has its key; orange: waiting; grey: hasn't sent one) and a tile for each service: ✓ kept at the hub, + not set.
 - Tap a card or a tile for that person's page: **Kindles**, the services, **Daily paper** and **Account** down the side.
@@ -192,6 +192,8 @@ People on the same hub can play [Bingo, Mosaic, Mancala, Word Tiles, Hangman and
 
 ### The Games tab
 
+The Games tab has two sub-tabs: **Play** (playing in your browser: below) and **Rooms and scores**:
+
 - **Your games, by what they want:** **Your turn** first, then **Open rooms** anyone can join, games **Going on**, and those **Finished lately**. Each card shows its players, the scores the Kindles last sent (★ the winner), whose turn it is and when it last moved. A manager sees every game in the household.
 - **Activity:** what happened in your games, in words, in a card that scrolls on its own: "Ball 46 called.", "Maya played 3 tiles.", "Sam joined.", "Will passed."
 - **A game's page** (tap its card), for a game going on or finished:
@@ -213,6 +215,42 @@ People on the same hub can play [Bingo, Mosaic, Mancala, Word Tiles, Hangman and
   Games going on keep theirs; change one on its own page.
 - Each change is in the Activity log.
 
+### Play: the games in your browser
+
+The **Games** tab opens on **Play** (its other sub-tab is **Rooms and scores**, described above). Play is your [game board](Game-Board), laid out as on a Kindle, on a computer or a phone, signed in as yourself. Every game on a Kindle's board is here, and they're the same games: what's going on your Kindle goes on here, and what you play here is on your Kindle after its next check-in (with the Game board on and the Kindle joined to the hub).
+
+- **Game board** across the top, with today's date. Under it, as on a Kindle:
+  - **Keep playing**: the games going, two of them a tap from their page ("3 going · 1 more under the tabs").
+  - **Invites**: a red strip when someone on the hub has asked you to a game. Tap it for the list.
+  - **Words**, **Puzzles** and **Tables**: a tab for each kind of game, with a card each game: its picture, how it stands ("Space · started", "Choose a theme"), a ▶ ring on one that's going, and **Your turn**, **Invite** or **Open game** on a table game waiting on you. Swipe sideways on a phone, or use the arrow keys on a tab, to change tabs. `/play#tables` opens on a tab, `/play#maze` on a game's card.
+  - **Trophies** (how many of the 54 are won, the latest, and how near the next one is), **This week** (the days running, a square a day) and **Friends** (the games waiting on you, the invites, and **Leaderboard**, on Rooms and scores).
+- **A game's card** opens its sheet: **Continue** when one's going, and **New game**:
+  - **Crossword**, **Word search** and **Scramble** ask for a theme: **This season**, **A bit of everything**, or one of the board's categories and seasons. A theme a Kindle made (from a book, today's paper, flashcards or the AI) is played here as it is, and **New game** on its page offers **the same theme** again.
+  - These and the **Maze**, the **Sudoku**, **Five Letters** and **Groups of Four** have **Easy**, **Normal** and **Hard**, as on a Kindle. The page remembers your choice; a Kindle keeps its own.
+  - **Mahjong** asks which table: **Pyramid** or **Towers**.
+  - The table games (**Mancala**, **Hangman**, **Battleship**, **Bingo**, **Mosaic**, **Word Tiles**) start an **Open game** on the hub (Word Tiles: for 2, 3 or 4) that anyone can join from their Kindle or their browser, and list your games of it and the ones you can join. Playing the computer, and inviting someone by name, are on your Kindle.
+- **The puzzles on your own**:
+  - **Crossword**: tap a square (tap it again to turn between across and down) and type; the clue you're on shows above the grid, and a clue in the lists takes you to its word. **Check** marks the wrong squares (and counts as help, as on a Kindle). On an easy one each word's first letter is printed.
+  - **Word search**: drag across a word, or tap its first letter and then its last.
+  - **Scramble**: tap two letters to swap them; a word put right moves on to the next. **Hint** puts a letter right.
+  - **Maze**: the arrows (on the page, or the keyboard's) walk to the next turning, or draw your way through with a finger or the mouse.
+  - **Sudoku**: tap a square, then a number on the pad (or type it). **Check** marks the wrong ones.
+  - **Mahjong**: tap a free tile, then its match. **Hint**, **Shuffle** and **Undo** as on a Kindle.
+  - **Pattern Tiles**: tap a tile, then another with the same ground, frame or heart.
+  - **Triangles**: tap a dot, then another, to draw a line of the picture.
+  - **Five Letters**, **Groups of Four**, **Spelling Hive** and **Letter Square**, as before.
+  A puzzle made here is made from the same seed and rules as a Kindle's, so a Kindle plays exactly the one you see (a maze started here keeps its size on the Kindle). A finished one goes into the board's history and totals, and the Kindle gives you the trophies they earn when it takes them; the board counts those already. If you play on both at once, your Kindle keeps its game and adds the hub's finished ones to its history, as with two Kindles.
+- **A table game's page** shows the board from your side and waits for the others' moves: it moves on by itself when someone plays, on their Kindle or here.
+  - **Mancala**: your pits along the bottom and your store on the right. Tap a pit to sow it.
+  - **Hangman**: whoever started it types the word (only they and the hub know it); the others tap letters in turn.
+  - **Battleship**: **Shuffle** your fleet till you like it, then **Put to sea**. Tap a square of their sea to fire on your turn.
+  - **Bingo**: **Start calling** begins the hub's balls. Tap a number on your card once it's called; a line of five is your BINGO. (Your daubs are kept in that browser.)
+  - **Mosaic**: tap tiles of one colour on a tray or in the middle, then one of your rows (the ones they fit are outlined) or the floor.
+  - **Word Tiles**: tap a tile on your rack, then a square (a blank asks which letter); tap a tile you laid to take it back. **Play** sends the turn; **Swap…** and **Pass** as on a Kindle. Words are checked against GZreader's own word list, which the hub downloads from GZreader's site the first time (as it does the dictionary).
+  - **Give up** ends the game, as on a Kindle.
+- A win in the browser counts as one with people on the hub, in the Games tab's stats.
+- Not on the hub yet: challenges (the same puzzle for friends, fastest wins) are made and played on Kindles.
+
 ## The dictionary
 
 A Kindle joined to the hub downloads GZreader's English dictionary (9 MB, Open English WordNet) from the hub, not from GZreader's website. The first time a Kindle asks, the hub fetches it from the website, checks it against the website's list (its size and SHA‑256), and keeps it in its data folder (`dictionary/`). After that every Kindle gets the hub's copy. The hub checks the website's list again at most every six hours and takes a new edition when there is one, removing the old one. If the website can't be reached, the copy it has is served. If the hub can't give it to a Kindle at all, the Kindle downloads it from the website itself.
@@ -221,7 +259,7 @@ A Kindle joined to the hub downloads GZreader's English dictionary (9 MB, Open E
 
 ## Stickers: the packs Kindles download
 
-Managers have a **Notes** tab at the top, with two sub-tabs: **Stickers** and **Paper**. **Stickers** shows the Kindle's own [Stickers window](Notes): a sheet with a tab for each sticker pack, to edit. A Kindle joined to the hub gets its sticker packs from here, not from GZreader's site: the Stickers window's **+ Packs** tab lists the hub's packs, and each Kindle downloads only the ones wanted there. A downloaded pack is then kept as the hub has it: after you change it here, the Kindle brings it up to date by itself at its next check-in (about every half hour with Wi‑Fi on), and a pack you remove here is taken off the Kindles that had it. A pack new here isn't downloaded by itself; it shows in + Packs.
+Managers have a **Customization** tab at the top, with four sub-tabs: **Stickers**, **Paper**, **Wallpapers** and **Ornaments**. **Stickers** shows the Kindle's own [Stickers window](Notes): a sheet with a tab for each sticker pack, to edit. A Kindle joined to the hub gets its sticker packs from here, not from GZreader's site: the Stickers window's **+ Packs** tab lists the hub's packs, and each Kindle downloads only the ones wanted there. A downloaded pack is then kept as the hub has it: after you change it here, the Kindle brings it up to date by itself at its next check-in (about every half hour with Wi‑Fi on), and a pack you remove here is taken off the Kindles that had it. A pack new here isn't downloaded by itself; it shows in + Packs.
 
 - **GZreader's own packs** (Whimsy, Neon dream, Planner) are put in when the hub first starts. After that they're packs like any other: change them or remove them. If you remove one, **Put GZreader's packs back** adds it again as it comes.
 - **+ New pack** makes a pack: type its name in the box that opens there and press Enter. **Rename pack** (or a double-click on the open pack's tab) and **Remove pack** are on its sheet. Names are always typed where they are: Enter or clicking away saves, Esc leaves it as it was. Removing asks on the page, with **Remove** or **Keep**.
@@ -254,7 +292,7 @@ What a file holds is only packs: nothing about people, Kindles or sign-ins. GZre
 
 ## Papers: paper packs and your own backgrounds
 
-**Notes → Paper** holds the paper packs Kindles joined to the hub can download: more pages to draw and write on. A Kindle joined to the hub gets its paper packs from here, not from GZreader's site: when drawing, the Paper window's **+ Packs** tab lists the hub's packs, and each Kindle downloads only the ones wanted there. A downloaded pack is then kept as the hub has it, from the Kindle's next check-in; a pack removed at the hub is taken off the Kindles that had it (pages already drawn on its paper keep it).
+**Customization → Paper** holds the paper packs Kindles joined to the hub can download: more pages to draw and write on. A Kindle joined to the hub gets its paper packs from here, not from GZreader's site: when drawing, the Paper window's **+ Packs** tab lists the hub's packs, and each Kindle downloads only the ones wanted there. A downloaded pack is then kept as the hub has it, from the Kindle's next check-in; a pack removed at the hub is taken off the Kindles that had it (pages already drawn on its paper keep it).
 
 - **GZreader's own papers** come first: **Paper**, **Planners**, **Health** and **Money**, the Paper window's own tabs, with their groups as sub-packs (Lines, Grids and dots, Layouts…; Day, Week, Month…). Each page is marked **GZ**: it comes with GZreader and the Kindle draws it (a dated planner page for this month or year), so there's nothing to upload or download. Here you arrange them:
   - rename a page or a pack;
@@ -274,11 +312,11 @@ What a file holds is only packs: nothing about people, Kindles or sign-ins. GZre
 
 ## Wallpapers: wallpaper packs and your own photos
 
-Managers have a **Wallpapers** tab (beside Notes), which works like Notes → Paper (sub-packs too, though the Kindle's wallpaper window lists a pack's wallpapers together). It holds the wallpaper packs the hub's Kindles can download (Settings → Sleep and wallpaper → Home background → Choose a wallpaper → + Packs). GZreader's two packs are put in when the hub first starts. For your own photos, make a pack and **Upload wallpapers…**: each is made to fit a screen in the browser (1072 × 1448, a JPEG in colour; **Pale** fades it so Home stays easy to read). A wallpaper can be 1000 kB at most, 40 a pack.
+**Customization → Wallpapers** works like Customization → Paper (sub-packs too, though the Kindle's wallpaper window lists a pack's wallpapers together). It holds the wallpaper packs the hub's Kindles can download (Settings → Sleep and wallpaper → Home background → Choose a wallpaper → + Packs). GZreader's two packs are put in when the hub first starts. For your own photos, make a pack and **Upload wallpapers…**: each is made to fit a screen in the browser (1072 × 1448, a JPEG in colour; **Pale** fades it so Home stays easy to read). A wallpaper can be 1000 kB at most, 40 a pack.
 
 ## Ornaments
 
-The **Wallpapers** tab has a second sub-tab, **Ornaments**: the packs of things standing on the bookshelves that the hub's Kindles can download (Bookshelf theme → **Ornament packs…**). It works like **Stickers**:
+**Customization → Ornaments**: the packs of things standing on the bookshelves that the hub's Kindles can download (Bookshelf theme → **Ornament packs…**). It works like **Stickers**:
 
 - **GZreader's own packs** come first: Plants, Clocks and lights, Vases and jugs, Curios (with the sub-packs Figures and Seaside) and Seasonal. Rename, reorder, sort into sub-packs, move to other packs or remove; **Put GZreader's packs back** adds a removed one again. The pumpkin and the Christmas tree keep their seasons wherever you move them.
 - **Your own**: make a pack with **+ New pack**, then **Upload ornaments…**. A photo of one thing on a clear background (a PNG with transparency) works best. The page cuts away the clear edges, makes it 400 pixels at most, in greys, and keeps its colour picture for colour Kindles. Its bottom edge stands on the shelf.
@@ -291,6 +329,7 @@ The **Wallpapers** tab has a second sub-tab, **Ornaments**: the packs of things 
 - Sign-ins and your own feeds, only locked: the hub can't open them.
 - Each person's game board and paper settings, and the games people are playing together.
 - The sticker packs and their pictures.
+- GZreader's dictionary and the games' word list, as downloaded from GZreader's site (in `/data/dictionary` and `/data/game-words`).
 - The activity log (a year of it).
 - Each Kindle's last few backups, sealed (in `/data/backups`), and nightly copies of the hub's own database (in `/data/backups/hub`).
 
