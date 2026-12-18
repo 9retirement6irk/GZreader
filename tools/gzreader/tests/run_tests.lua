@@ -17390,11 +17390,12 @@ print("Notes (Memos v0.31)")
             -- can use the exact same submission path as the previous stroke.
             ;(function()
                 local fb = require("device").screen
-                local was_bb, top = fb.bb, UIMe.getTopmostVisibleWidget
+                local was_bb, top, scale = fb.bb, UIMe.getTopmostVisibleWidget, fb.scaleBySize
                 local old_live, chosen, calls, bad = {}, {}, {}, false
                 local timer, cancelled = function() end, false
                 local n = #dirty
                 fb.bb = screen.bb
+                fb.scaleBySize = function(_s, px) return px end
                 fb.bb.paintRect = function() end
                 UIMe.getTopmostVisibleWidget = function() return d end
                 UIMe.unschedule = function(_u, fn) cancelled = fn == timer end
@@ -17445,7 +17446,7 @@ print("Notes (Memos v0.31)")
                 d:use{ id = "redo" }
                 check(a.gone and #dirty == n + 6 and #calls == 8 and not d._settle,
                     "a refused edit repaints the page region and toolbar without waiting for a lift")
-                fb.bb, UIMe.getTopmostVisibleWidget = was_bb, top
+                fb.bb, UIMe.getTopmostVisibleWidget, fb.scaleBySize = was_bb, top, scale
             end)()
             UIMe.setDirty, UIMe.scheduleIn, UIMe.unschedule = real.dirty, real.sched, real.unsched
             PM.ink, PM.queued, PM.on = real.ink, real.queued, real.on
