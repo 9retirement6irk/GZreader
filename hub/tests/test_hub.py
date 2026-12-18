@@ -18,7 +18,7 @@ import tempfile
 import threading
 import time
 import unittest
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlencode, urlparse
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
@@ -1313,7 +1313,10 @@ class Vault(HubCase):
         self.assertEqual(sam.get("/static/vault.js")[0], 404)
         self.assertEqual(self.call("/credentials/item", ok, client=sam)[0], 404)
         self.assertNotIn("data-vault=", sam.get("/")[1])
-        self.assertNotIn("script-src", sam.get("/")[2]["Content-Security-Policy"])
+        # (their own page runs one script: connecting a service themselves, sealed for their Kindles: MemberConnect)
+        status, text, headers = sam.get("/")
+        self.assertIn('<script src="/static/connect.js">', text)
+        self.assertNotIn("vault.js", text)
         self.assertEqual(Client(self.port).get("/credentials/data")[0], 303)  # (signed out)
 
     def test_devices_keys_and_what_a_device_gets(self):
@@ -1424,6 +1427,111 @@ class Vault(HubCase):
         self.assertIn("vault: a sign-in was saved (immich)", text)
         for hidden in ("aa" * 80, SEALED, "0a" * 16, "photos.example.com"):
             self.assertNotIn(hidden, text)
+
+
+class MemberConnect(HubCase):
+    """A member sees which services their Kindles are connected to, and connects one themselves: sealed in their browser
+    for their own Kindles' keys (static/connect.js), handed to each Kindle as a "connect" action."""
+
+    PUB = "04" + "ab" * 64
+
+    def setUp(self):
+        super().setUp()
+        self.make_admin()
+        self.web.post("/people/add", {"csrf": self.web.csrf(), "username": "maya", "display_name": "Maya", "password": "another long password"})
+        self.maya = self.hub.db.user_by_name("maya")["id"]
+        self.will = self.hub.db.user_by_name("will")["id"]
+        _s, text, _h = self.web.post("/devices/add", {"csrf": self.web.csrf(), "person": str(self.maya)})
+        got = self.enrol(re.search(r'class="code">([A-Z0-9-]+)<', text).group(1), name="Maya's Kindle")[1]
+        self.token, self.dev = got["token"], got["device"]["id"]
+        _s, text, _h = self.web.post("/devices/add", {"csrf": self.web.csrf(), "person": str(self.will)})
+        self.wills_dev = self.enrol(re.search(r'class="code">([A-Z0-9-]+)<', text).group(1), name="Will's Kindle", pubkey="04" + "cd" * 64)[1]["device"]["id"]
+        self.member = Client(self.port)
+        self.member.post("/login", {"username": "maya", "password": "another long password"})
+
+    def checkin(self, **body):
+        return Client(self.port).api("/api/v1/checkin", body, self.token)[1]
+
+    def send(self, body, csrf=None):
+        headers = {"Content-Type": "application/json", "X-CSRF-Token": self.member.csrf() if csrf is None else csrf}
+        status, text, _h = self.member.request("POST", "/connect", body=body, headers=headers)
+        return status, (json.loads(text) if text.startswith("{") else text)
+
+    def offer(self, **more):
+        one = {"device": self.dev, "pub": self.PUB, "epk": "04" + "ee" * 64, "sealed": "5e" * 60}
+        one.update(more)
+        return one
+
+    def test_what_a_member_sees(self):
+        # no key yet: the Kindle hasn't sent one
+        status, text, headers = self.member.get("/users/%d?s=books" % self.maya)
+        self.assertEqual(status, 200)
+        text = html.unescape(text)
+        for part in ("Books", "Notes", "Photos", "Recipes", "House", "Calendar", "Music", "Podcasts", "AI", "Daily paper", "Account"):
+            self.assertIn('<span class="l">%s</span>' % part, text)
+        self.assertIn("Not connected on any of your Kindles.", text)
+        self.assertIn("can't take a sign-in yet", text)
+        self.assertNotIn("/static/vault.js", text)
+        self.assertNotIn("data-vault=", text)
+        # what the Kindle says it's connected to; its key
+        self.checkin(pubkey=self.PUB, accounts=[{"service": "books", "server": "BookOrbit", "user": "maya", "host": "books.example.com"}])
+        status, text, headers = self.member.get("/users/%d?s=books" % self.maya)
+        text = html.unescape(text)
+        self.assertIn("<b>Maya's Kindle</b>: BookOrbit · maya · books.example.com", text)
+        self.assertIn('data-dot="%d:books"' % self.maya, text)
+        self.assertIn('<span class="dot good" data-dot="%d:books">' % self.maya, text)
+        self.assertIn('data-connect="bookorbit"', text)
+        self.assertIn('<summary>Or Grimmory</summary>', text)
+        self.assertIn("Connecting again replaces", text)
+        self.assertIn('<script src="/static/connect.js">', text)
+        self.assertIn(self.PUB, text)
+        self.assertNotIn("cd" * 64, text)   # (not Will's Kindle's key)
+        self.assertIn("script-src 'self'", headers["Content-Security-Policy"])
+        # (no form: without the script nothing is sent)
+        books = text[text.index('data-connect="bookorbit"'):]
+        self.assertNotIn("<form", books[:books.index("</div>")])
+        status, js, headers = self.member.get("/static/connect.js")
+        self.assertEqual((status, headers["Content-Type"]), (200, "text/javascript; charset=utf-8"))
+        self.assertIn("gzhub-vault-offer-v1", js)
+        self.assertNotIn("innerHTML", js)
+        # a manager's own pages: the vault as before
+        self.assertIn('data-vault="notes" data-person="%d"' % self.will, self.web.get("/users/%d?s=notes" % self.will)[1])
+
+    def test_the_fields_are_the_vaults(self):
+        from gzhub import pages
+        with open(os.path.join(os.path.dirname(pages.__file__), "static", "vault.js")) as f:
+            vault = f.read()
+        for service, (_name, fields) in pages.CONNECT_FIELDS.items():
+            line = re.search(r"\n    %s: \{.*?fields: \[(.*?\])\]" % service, vault, re.S)
+            self.assertTrue(line, service)
+            self.assertEqual(re.findall(r'\["(\w+)"', line.group(1)), [f[0] for f in fields], service)
+
+    def test_sent_to_the_kindle_and_connected(self):
+        self.checkin(pubkey=self.PUB)
+        self.assertEqual(self.send({"service": "bookorbit", "offers": [self.offer()]}, csrf="nope")[0], 403)
+        self.assertEqual(self.send({"service": "bookorbit", "offers": [self.offer(pub="04" + "aa" * 64)]})[0], 400)   # (not the key the hub has)
+        self.assertEqual(self.send({"service": "bookorbit", "offers": [self.offer(device=self.wills_dev, pub="04" + "cd" * 64)]})[0], 400)  # (not hers)
+        self.assertEqual(self.send({"service": "calendar_links", "offers": [self.offer()]})[0], 400)
+        self.assertEqual(self.send({"service": "bookorbit", "offers": [self.offer(sealed="nothex")]})[0], 400)
+        self.assertEqual(self.send({"service": "bookorbit", "offers": [self.offer()]}), (200, {"sent": ["Maya's Kindle"]}))
+        self.assertEqual(self.send({"service": "bookorbit", "offers": [self.offer(sealed="6f" * 60)]})[0], 200)  # (again: replaces the waiting one)
+        # the Kindle's next check-in: one connect action, carrying the sealed sign-in
+        actions = self.checkin()["actions"]
+        self.assertEqual(len(actions), 1)
+        self.assertEqual(actions[0]["action"], "connect")
+        self.assertEqual((actions[0]["service"], actions[0]["epk"], actions[0]["sealed"]), ("bookorbit", "04" + "ee" * 64, "6f" * 60))
+        self.assertFalse(self.checkin().get("actions"))   # (once)
+        # its card says so, by the service's name
+        page = html.unescape(self.member.get("/users/%d?s=kindles" % self.maya)[1])
+        self.assertIn("<b>Connect BookOrbit</b> · sent to it", page)
+        # how it went: the sealed sign-in isn't kept once it's taken
+        self.checkin(actions_done=[{"id": actions[0]["id"], "ok": True, "note": "connected"}])
+        row = self.hub.db.one("SELECT state, payload FROM device_actions WHERE id = ?", (actions[0]["id"],))
+        self.assertEqual((row["state"], json.loads(row["payload"])), ("done", {"service": "bookorbit"}))
+        log = " ".join(r["text"] for r in self.hub.db.all("SELECT text FROM activity"))
+        self.assertIn("Maya sent a sign-in for BookOrbit to \"Maya's Kindle\".", log)
+        self.assertIn("did as asked: connect BookOrbit (connected)", log)
+        self.assertNotIn("6f" * 10, log)
 
 
 class DailyPaper(HubCase):
@@ -1985,8 +2093,9 @@ class GameServer(HubCase):
         self.assertEqual(by_name["Sam"], {"id": self.ids["sam"], "name": "Sam", "stats": {}, "together": 0, "wins": 0, "losses": 0})
         self.assertEqual(Client(self.port).request("GET", "/api/v1/people")[0], 401)
         text = self.web.get("/games")[1]
-        self.assertIn('<a class="tab" href="/games" title="Games">', self.web.get("/")[1])
-        self.assertIn('<a class="tab on" href="/games" title="Games">', text)
+        self.assertIn('<a class="tab" href="/play" title="Games">', self.web.get("/")[1])
+        self.assertIn('<a class="tab on" href="/play" title="Games">', text)
+        self.assertRegex(text, r'<a class="subtab on" href="/games" aria-current="page">.*Rooms and scores</a>')
         # (the Games page's leaderboard: all time, Mancala's top three)
         self.assertIn("Leaderboard</h2>", text)
         self.assertIn("<h4>Mancala</h4>", text)
@@ -2493,6 +2602,282 @@ class GameServer(HubCase):
         self.assertEqual(self.call("will", "/api/v1/messages")[1]["messages"], [])
         self.assertEqual(sorted(p["name"] for p in self.call("will", "/api/v1/people")[1]["people"]), ["Sam", "will"])
         self.assertNotIn("Maya", [p["name"] for p in self.hub.games.people()])
+
+
+class AiService:
+    """A stand-in AI service: Claude's Messages API and OpenAI's Chat Completions, answering what it's told to."""
+
+    def __init__(self):
+        self.seen, self.next = [], []
+        service = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *_a):
+                pass
+
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+                service.seen.append({"path": self.path, "headers": {k.lower(): v for k, v in self.headers.items()}, "body": body})
+                status, answer = service.next.pop(0) if service.next else (200, service.reply(self.path, body))
+                raw = json.dumps(answer).encode()
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+        self.server = HTTPServer(("127.0.0.1", 0), Handler)
+        self.port = self.server.server_address[1]
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    @staticmethod
+    def reply(path, body):
+        if path.endswith("/messages"):
+            return {"model": body["model"] + "-20261007", "content": [{"type": "text", "text": "An answer."}], "stop_reason": "end_turn",
+                    "usage": {"input_tokens": 1000, "output_tokens": 200}}
+        return {"model": body["model"], "choices": [{"message": {"content": "Another answer."}, "finish_reason": "stop"}],
+                "usage": {"prompt_tokens": 3000, "completion_tokens": 500}}
+
+    def stop(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+
+class AiGateway(HubCase):
+    """The hub as the household's AI gateway (gzhub/aigateway.py): one key, Kindles ask through it, what each used."""
+
+    def setUp(self):
+        super().setUp()
+        self.make_admin()
+        self.web.post("/people/add", {"csrf": self.web.csrf(), "username": "maya", "display_name": "Maya", "password": "another long password"})
+        self.ids = {name: self.hub.db.user_by_name(name)["id"] for name in ("will", "maya")}
+        self.tokens = {name: self.device_of(name) for name in ("will", "maya")}
+        self.service = AiService()
+        self.addCleanup(self.service.stop)
+        self.hub.ai.claude_url = "http://127.0.0.1:%d/v1/messages" % self.service.port
+
+    def device_of(self, name):
+        _s, text, _h = self.web.post("/devices/add", {"csrf": self.web.csrf(), "person": str(self.ids[name])})
+        return self.enrol(re.search(r'class="code">([A-Z0-9-]+)<', text).group(1))[1]["token"]
+
+    def call(self, who, path, data=None):
+        headers = {"Authorization": "Bearer " + self.tokens[who], "Content-Type": "application/json"}
+        status, text, _h = Client(self.port).request("GET" if data is None else "POST", path, body=data, headers=headers)
+        return status, (json.loads(text) if text.startswith("{") else text)
+
+    def settings(self, **fields):
+        form = {"csrf": self.web.csrf(), "service": "claude", "model": "", "url": "", "limit": ""}
+        form.update(fields)
+        return self.web.post("/ai/settings", form)
+
+    def test_one_key_kindles_ask_through_the_hub(self):
+        will, maya = self.ids["will"], self.ids["maya"]
+        # off: nothing at check-in, and asking says so
+        self.assertEqual(self.call("will", "/api/v1/checkin", {})[1]["ai"], {"on": False})
+        self.assertEqual(self.call("will", "/api/v1/ai/ask", {"text": "Hello"}), (409, {"error": "no_gateway"}))
+        # on without a key: saved, but it says it isn't working
+        status, text, _h = self.settings(on="1")
+        self.assertEqual(status, 200)
+        self.assertIn("isn&#x27;t working yet", text)
+        self.assertEqual(self.call("will", "/api/v1/checkin", {})[1]["ai"], {"on": False})
+        # the key: kept in a file of its own (the hub alone can read it), never in the database or the page
+        self.settings(on="1", key="sk-secret-for-tests")
+        path = os.path.join(self.hub.config.data_dir, "ai_key")
+        with open(path) as kept:
+            self.assertEqual(kept.read(), "sk-secret-for-tests")
+        self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
+        self.assertFalse([r for r in self.hub.db.all("SELECT value FROM hub_settings") if "sk-secret" in r["value"]])
+        page = self.web.get("/ai/settings")[1]
+        self.assertNotIn("sk-secret", page)
+        self.assertIn("Kept on the hub", page)
+        self.assertIn("On · Claude Haiku 5.5 through the hub", html.unescape(self.web.get("/ai")[1]))
+        self.assertEqual(self.call("maya", "/api/v1/checkin", {})[1]["ai"], {"on": True, "name": "Claude", "model": "claude-haiku-5-5"})
+        # Maya's Kindle asks: the hub asks Claude with the key, in Claude's shape, and answers with the text alone
+        status, got = self.call("maya", "/api/v1/ai/ask", {"text": "What is a sonnet?", "system": "Be brief.", "what": "explain",
+                                                          "history": [{"role": "user", "text": "Hi"}, {"role": "assistant", "text": "Hello"}],
+                                                          "pngs": ["aGVsbG8="], "max_tokens": 300})
+        self.assertEqual((status, got), (200, {"text": "An answer.", "model": "claude-haiku-5-5-20261007"}))
+        sent = self.service.seen[-1]
+        self.assertEqual(sent["headers"].get("x-api-key"), "sk-secret-for-tests")
+        self.assertEqual(sent["body"]["model"], "claude-haiku-5-5")
+        self.assertEqual(sent["body"]["system"], "Be brief.")
+        self.assertEqual(sent["body"]["max_tokens"], 300)
+        self.assertEqual([m["role"] for m in sent["body"]["messages"]], ["user", "assistant", "user"])
+        self.assertEqual(sent["body"]["messages"][-1]["content"][0]["source"]["data"], "aGVsbG8=")
+        # written down: who, which Kindle, what for, tokens, cost (Haiku 5.5: $0.10 in, $0.50 out a million); never the question
+        row = dict(self.hub.db.one("SELECT * FROM ai_usage ORDER BY id DESC LIMIT 1"))
+        self.assertEqual((row["user_id"], row["what"], row["tokens_in"], row["tokens_out"], row["status"]), (maya, "explain", 1000, 200, "ok"))
+        self.assertAlmostEqual(row["cost"], (1000 * 0.10 + 200 * 0.50) / 1e6)
+        self.assertFalse([r for r in self.hub.db.all("SELECT * FROM ai_usage") if "sonnet" in json.dumps(dict(r)).lower()])
+        # an OpenAI-style service, at its address with its model
+        self.settings(on="1", service="openai", url="http://127.0.0.1:%d/v1" % self.service.port, model="gpt-test")
+        self.assertEqual(self.call("will", "/api/v1/checkin", {})[1]["ai"], {"on": True, "name": "an online service", "model": "gpt-test"})
+        status, got = self.call("will", "/api/v1/ai/ask", {"text": "Read this", "what": "handwriting", "png": "aGk="})
+        self.assertEqual((status, got["text"]), (200, "Another answer."))
+        sent = self.service.seen[-1]
+        self.assertEqual((sent["path"], sent["headers"].get("authorization"), sent["body"]["model"]), ("/v1/chat/completions", "Bearer sk-secret-for-tests", "gpt-test"))
+        self.assertEqual(sent["body"]["messages"][-1]["content"][1]["image_url"]["url"], "data:image/png;base64,aGk=")
+        # a model with no price: tokens counted, $0, and the page says to add one
+        self.assertEqual(self.hub.db.one("SELECT cost FROM ai_usage ORDER BY id DESC LIMIT 1")["cost"], 0)
+        self.assertIn("No price is set for gpt-test", html.unescape(self.web.get("/ai")[1]))
+        self.settings(on="1", service="openai", url="http://127.0.0.1:%d/v1" % self.service.port, model="gpt-test", price_model="gpt-test", price_in="1", price_out="4")
+        self.call("will", "/api/v1/ai/ask", {"text": "Again", "what": "handwriting"})
+        self.assertAlmostEqual(self.hub.db.one("SELECT cost FROM ai_usage ORDER BY id DESC LIMIT 1")["cost"], (3000 * 1 + 500 * 4) / 1e6)
+        # a model that wants max_completion_tokens: asked once more, changed
+        self.service.next = [(400, {"error": {"message": "Unsupported parameter: 'max_tokens'. Use 'max_completion_tokens' instead."}})]
+        status, got = self.call("will", "/api/v1/ai/ask", {"text": "Once more", "what": "explain"})
+        self.assertEqual(status, 200)
+        self.assertIn("max_completion_tokens", self.service.seen[-1]["body"])
+        # the service refuses: the Kindle is told why (not the key), and it's written down as not working
+        self.service.next = [(401, {"error": {"message": "invalid x-api-key"}})]
+        status, got = self.call("will", "/api/v1/ai/ask", {"text": "Bad", "what": "explain"})
+        self.assertEqual((status, got["error"], got["status"]), (502, "service", 401))
+        self.assertNotIn("sk-secret", json.dumps(got))
+        self.assertEqual(self.hub.db.one("SELECT status FROM ai_usage ORDER BY id DESC LIMIT 1")["status"], "401")
+        # nonsense isn't sent on
+        self.assertEqual(self.call("will", "/api/v1/ai/ask", {"text": ""}), (400, {"error": "bad_request"}))
+        # the AI tab: what each person and Kindle used, and the latest requests, never a question
+        text = html.unescape(self.web.get("/ai")[1])
+        for part in ("Spent in", "Requests", "How it went", "the key was refused", "Spending by day", "People and their Kindles", "What it was for",
+                     "Explain and Translate", "Handwriting", "Maya", 'id="ai-latest"', "Usually answers in"):
+            self.assertIn(part, text)
+        self.assertNotIn("What is a sonnet", text)
+        for period in ("30", "all"):
+            self.assertIn("Explain and Translate", html.unescape(self.web.get("/ai?period=" + period)[1]))
+        # only those that didn't work
+        failed = html.unescape(self.web.get("/ai?failed=1")[1])
+        latest = failed[failed.index('id="ai-latest"'):]
+        self.assertIn("the key was refused", latest)
+        self.assertNotIn('class="st ok"', latest)
+        # Settings: the key is kept (who set it shows, never the key), the models with their prices
+        sett = html.unescape(self.web.get("/ai/settings")[1])
+        for part in ('id="ai-settings"', "Kept on the hub", "set by", "claude-haiku-5-5", "Monthly limits", "Household", "Try it"):
+            self.assertIn(part, sett)
+        self.assertNotIn("sk-secret", sett)
+        # Try it: one word with the saved key and model
+        self.hub.ai.claude_url = "http://127.0.0.1:%d/v1/messages" % self.service.port
+        self.service.next = [(200, {"content": [{"type": "text", "text": "ready"}], "model": "claude-haiku-5-5", "stop_reason": "end_turn",
+                                    "usage": {"input_tokens": 12, "output_tokens": 2}})]
+        tried = html.unescape(self.web.post("/ai/test", {"csrf": self.web.csrf()})[1])
+        self.assertIn("It works", tried)
+        self.assertIn("Last tried", tried)
+        self.assertEqual(self.hub.db.one("SELECT what, device_id FROM ai_usage ORDER BY id DESC LIMIT 1")["what"], "test")
+        # Maya sees her own use only, and no settings
+        member = Client(self.port)
+        member.post("/login", {"username": "maya", "password": "another long password"})
+        mine = html.unescape(member.get("/ai")[1])
+        self.assertIn("Your AI use", mine)
+        self.assertIn("Explain and Translate", mine)
+        self.assertNotIn("Handwriting", mine)
+        self.assertNotIn('id="ai-settings"', mine)
+        self.assertNotEqual(member.get("/ai/settings")[0], 200)
+        self.assertNotEqual(member.post("/ai/settings", {"csrf": member.csrf(), "on": "1"})[0], 200)
+        self.assertNotEqual(member.post("/ai/test", {"csrf": member.csrf()})[0], 200)
+        # limits: each person's own, and the household's (everyone together)
+        self.settings(on="1", service="openai", url="http://127.0.0.1:%d/v1" % self.service.port, model="gpt-test",
+                      alert="1", **{"limit_%d" % maya: "0.01", "limit_%d" % will: "5"})
+        self.assertEqual(self.hub.ai.limit_of(maya), 0.01)
+        self.assertEqual(self.hub.ai.limit_of(will), 5)
+        self.hub.db.run("UPDATE ai_usage SET cost = 0.02 WHERE user_id = ?", (maya,))
+        self.assertEqual(self.call("maya", "/api/v1/ai/ask", {"text": "More"}), (402, {"error": "limit", "whose": "person", "limit": 0.01}))
+        self.assertEqual(self.call("will", "/api/v1/ai/ask", {"text": "More"})[0], 200)
+        self.hub.db.run("UPDATE ai_usage SET cost = 0 WHERE user_id = ?", (maya,))
+        self.hub.db.run("UPDATE ai_usage SET cost = 4.5 WHERE id = (SELECT MAX(id) FROM ai_usage)")
+        # past 80% of his own limit: the activity log says so, once a month
+        self.assertEqual(self.call("will", "/api/v1/ai/ask", {"text": "Still more"})[0], 200)
+        self.assertEqual(self.call("will", "/api/v1/ai/ask", {"text": "And more"})[0], 200)
+        notes = [r["text"] for r in self.hub.db.all("SELECT text FROM activity WHERE kind = 'ai_limit'")]
+        self.assertEqual(len(notes), 1)
+        self.assertIn("80%", notes[0])
+        self.settings(on="1", service="openai", url="http://127.0.0.1:%d/v1" % self.service.port, model="gpt-test", limit="1")
+        self.assertEqual(self.call("maya", "/api/v1/ai/ask", {"text": "More"}), (402, {"error": "limit", "whose": "household", "limit": 1}))
+        self.assertIsNone(self.hub.ai.limit_of(maya))
+        # forgetting the key turns it off for the Kindles; the activity log says the key was set and taken, never the key
+        self.settings(on="1", forget_key="1")
+        self.assertFalse(os.path.exists(path))
+        self.assertEqual(self.call("will", "/api/v1/checkin", {})[1]["ai"], {"on": False})
+        log = " ".join(r["text"] for r in self.hub.db.all("SELECT text FROM activity"))
+        self.assertIn("set the hub's AI key", log)
+        self.assertIn("took the hub's AI key away", log)
+        self.assertNotIn("sk-secret", log)
+
+    def test_peoples_pages_say_ai_is_connected(self):
+        """While the hub's AI is on, everyone's AI is connected through it: their page's dot, its AI section, the tile."""
+        will, maya = self.ids["will"], self.ids["maya"]
+        page = self.web.get("/users/%d?s=ai" % maya)[1]
+        self.assertIn('<span class="dot" data-dot="%d:ai"></span>' % maya, page)
+        self.assertNotIn("data-hub-ai", page)
+        # on (a key; Maya with a limit of her own): connected, for everyone
+        self.settings(on="1", key="sk-secret-for-tests", **{"limit_%d" % maya: "5"})
+        page = html.unescape(self.web.get("/users/%d?s=ai" % maya)[1])
+        self.assertIn('<span class="dot good" data-dot="%d:ai" data-hub="good"></span>' % maya, page)
+        self.assertIn("Connected through the hub's AI (Claude Haiku 5.5).", page)
+        self.assertIn("Their Kindles ask through the hub, with its key: nothing to set up on them. This month: $0.00 of their $5.00 limit.", page)
+        self.assertIn("A key of their own instead", page)  # (the vault's part: a key of their own, still)
+        self.assertNotIn("sk-secret", page)
+        self.assertIn('<span class="dot good" data-dot="%d:ai" data-hub="good"></span>' % will, page)  # (Will's page, in the same document)
+        page = html.unescape(self.web.get("/users/%d?s=ai" % will)[1])
+        self.assertIn("Your Kindles ask through the hub", page)
+        self.assertRegex(page, r'class="tile on hub" data-tile="%d:ai" aria-label="AI: through the hub\'s AI" data-hub="good"' % will)
+        # a key of Will's own kept too: kept (the vault's), and still connected
+        self.hub.db.run("INSERT INTO vault_items (user_id, service, label, sealed, rev) VALUES (?, 'ai_claude', 'Claude', 'x', 1)", (will,))
+        page = html.unescape(self.web.get("/users/%d?s=ai" % will)[1])
+        self.assertIn('<span class="dot good" data-dot="%d:ai" data-hub="good"></span>' % will, page)
+        self.assertRegex(page, r'class="tile on" data-tile="%d:ai"' % will)
+        self.assertIn("Your Kindles can ask through the hub, with its key; one set to your own key (kept below) uses that instead.", page)
+        # Maya sees it on her own page (a member's: what's connected, first)
+        mine = Client(self.port, self.hub.config.prefix)
+        mine.post("/login", {"username": "maya", "password": "another long password"})
+        page = html.unescape(mine.get("/users/%d?s=ai" % maya)[1])
+        self.assertIn('data-dot="%d:ai" data-hub="good"' % maya, page)
+        self.assertIn("Connected through the hub's AI (Claude Haiku 5.5).", page)
+        self.assertIn("Your Kindles ask through the hub", page)
+        self.assertNotIn("Not connected on any of your Kindles", page.split('data-panel="%d:ai"' % maya)[1].split("</section>")[0])
+        # (her Kindle ready for a sign-in: a key of her own offered after, folded away)
+        self.call("maya", "/api/v1/checkin", {"pubkey": "04" + "11" * 64})
+        panel = html.unescape(mine.get("/users/%d?s=ai" % maya)[1]).split('data-panel="%d:ai"' % maya)[1].split("</section>")[0]
+        self.assertIn("A key of your own instead, if you'd rather (Claude, or a service that speaks OpenAI's API).", panel)
+        self.assertIn('<details class="connect card" data-connect="ai_claude"', panel)
+        self.assertNotIn('<div class="connect card"', panel)
+        self.assertLess(panel.index("Connected through the hub's AI"), panel.index("A key of your own instead"))
+        # her month's limit reached: still connected, but she's told her Kindles can't ask
+        self.hub.db.run("INSERT INTO ai_usage (at, user_id, device_id, what, model, tokens_in, tokens_out, cost, ms, status) VALUES (?, ?, NULL, 'explain', 'claude-haiku-5-5', 1, 1, 6.0, 1, 'ok')",
+                        (int(time.time()), maya))
+        page = html.unescape(mine.get("/users/%d?s=ai" % maya)[1])
+        self.assertIn('<span class="dot wait" data-dot="%d:ai" data-hub="wait"></span>' % maya, page)
+        self.assertIn("but your limit for this month ($5.00) is reached: your Kindles can't ask until the month changes.", page)
+        # off again: not connected
+        self.settings(key="")
+        page = self.web.get("/users/%d?s=ai" % maya)[1]
+        self.assertIn('<span class="dot" data-dot="%d:ai"></span>' % maya, page)
+        self.assertNotIn("data-hub-ai", page)
+
+    def test_a_key_in_the_environment(self):
+        from gzhub import aigateway
+        g = aigateway.Gateway(self.hub.db, self.hub.config, env={"HUB_AI_KEY": "sk-from-env"})
+        self.assertEqual((g.key(), g.key_from_env()), ("sk-from-env", True))
+        self.hub.ai = g
+        g.claude_url = "http://127.0.0.1:%d/v1/messages" % self.service.port
+        self.settings(on="1", key="typed-one")
+        self.assertFalse(os.path.exists(os.path.join(self.hub.config.data_dir, "ai_key")))
+        self.assertIn("HUB_AI_KEY", self.web.get("/ai/settings")[1])
+        self.assertEqual(self.call("will", "/api/v1/ai/ask", {"text": "Hi"})[0], 200)
+        self.assertEqual(self.service.seen[-1]["headers"].get("x-api-key"), "sk-from-env")
+
+    def test_units(self):
+        from gzhub import aigateway as A
+        self.assertEqual(A.use_name("drawing: pen pal"), "Pen pal")
+        self.assertEqual(A.use_name("explain translate"), "Explain and Translate")
+        self.assertEqual(A.use_name("explain define"), "Dictionary")
+        self.assertEqual(A.use_name("game board theme"), "Games")
+        self.assertEqual(A.use_name("something new"), "Something new")
+        self.assertEqual(A.use_name(""), "Other")
+        self.assertEqual(A.month_start(1797595200), 1796083200)  # 2026-12-18 noon → 2026-12-01 (UTC)
+        g = self.hub.ai
+        self.assertAlmostEqual(g.cost("claude-opus-5-5", 1_000_000, 1_000_000), 24.0)
+        self.assertAlmostEqual(g.cost("claude-sonnet-5-5-20260928", 1_000_000, 0), 2.0)
+        self.assertIsNone(g.cost("something-else", 10, 10))
+        q, _ = A.Gateway.clean({"text": "x", "max_tokens": 999999, "pngs": ["a"] * 20, "history": [{"role": "system", "text": "no"}]})
+        self.assertEqual((q["max_tokens"], len(q["pngs"]), q["history"]), (A.MAX_TOKENS, A.MAX_PICTURES, []))
 
 
 class SharedState(HubCase):
@@ -3269,7 +3654,7 @@ class Papers(HubCase):
         self.assertIn('id="pictures"', text)
         self.assertIn('data-kind="papers"', text)
         # (one Notes tab at the top for stickers and paper; Paper is its sub-tab here)
-        self.assertIn('<a class="tab on" href="/stickers" title="Notes">', text)
+        self.assertIn('<a class="tab on" href="/stickers" title="Customization">', text)
         self.assertNotIn('class="tab" href="/papers"', text)
         self.assertRegex(text, r'<a class="subtab on" href="/papers" aria-current="page">.*Paper</a>')
         self.assertIn('<a class="subtab" href="/stickers">', text)
@@ -3486,7 +3871,8 @@ class Wallpapers(Papers):
         self.assertIn('data-kind="wallpapers"', text)
         self.assertIn('data-format="jpeg"', text)
         self.assertIn('data-fit="1072x1448"', text)
-        self.assertIn('href="/wallpapers" title="Wallpapers"', text)
+        self.assertIn('<a class="tab on" href="/stickers" title="Customization">', text)  # (a sub-tab of Customization)
+        self.assertRegex(text, r'<a class="subtab on" href="/wallpapers" aria-current="page">.*Wallpapers</a>')
         self.assertIn("img-src 'self'", headers["Content-Security-Policy"])
         state = self.call("/wallpapers/data")[1]
         self.assertEqual([(pack["name"], len(pack["items"])) for pack in state["packs"]], [("Desk", 5), ("Paper and cloth", 5)])
@@ -3833,7 +4219,7 @@ class Stickers(HubCase):
         self.assertEqual(status, 200)
         self.assertIn('<script src="/static/stickers.js">', text)
         self.assertIn('id="stickers"', text)
-        self.assertIn('<a class="tab on" href="/stickers" title="Notes">', text)
+        self.assertIn('<a class="tab on" href="/stickers" title="Customization">', text)
         self.assertRegex(text, r'<a class="subtab on" href="/stickers" aria-current="page">.*Stickers</a>')
         self.assertIn('<a class="subtab" href="/papers">', text)
         self.assertEqual(self.web.get("/notes")[0], 303)  # (the Notes tab's own address: to Stickers)

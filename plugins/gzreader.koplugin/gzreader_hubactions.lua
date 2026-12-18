@@ -13,7 +13,7 @@ local UIManager = require("ui/uimanager")
 local Log = require("gzreader_log")
 
 local HA = {
-    KNOWN = { update = true, restart = true, signins = true, backup = true },
+    KNOWN = { update = true, restart = true, signins = true, backup = true, connect = true },
     WAIT = 60,          -- seconds between looks while an action waits for Home
     REPORT_AFTER = 15,  -- seconds after an action is done, a check-in to say so
     KEEP_SEEN = 30,     -- action ids remembered (none is done twice)
@@ -97,6 +97,40 @@ function DO.signins(plugin, id)
     end)
 end
 
+--- A sign-in the person typed on their own page at the hub, sealed for this Kindle alone (`a` = { service, epk,
+--- sealed }: gzreader_hubvault.lua's openOffer). Connected with once GZreader is idle (signing in holds the screen a
+--- moment); then, when this Kindle holds the person's vault key, put in the vault for their other Kindles. Nothing of
+--- it is logged but the service's name.
+function DO.connect(plugin, id, a)
+    local st = plugin.store.hub
+    local Vault = require("gzreader_hubvault")
+    local data = type(st) == "table" and st.priv and st.pub and Vault.openOffer(st.priv, st.pub, a, st.id) or nil
+    if not data then return HA.finish(plugin, id, false, "it wasn't locked for this Kindle's key") end
+    local name = Hub().SERVICE_NAMES and Hub().SERVICE_NAMES[a.service] or a.service
+    HA.whenIdle(function()
+        local ok, why = Hub().signIn(plugin, data)
+        if not ok then return HA.finish(plugin, id, false, tostring(why or "didn't work")) end
+        Log.info("hub: connected from the person's own page:", a.service)
+        plugin:save()
+        -- (kept at the hub too, for the person's other Kindles, when this one holds their key)
+        local note = "connected"
+        local key, person = Hub().vaultKey(plugin)
+        if key then
+            local sealed = Vault.sealItem(key, person, data)
+            local label = data.server and (tostring(data.server):gsub("^%a+://", ""):gsub("/.*$", "")) or tostring(name)
+            local server, who = st.server, { id = st.id, token = st.token }
+            require("gzreader_async").run({ hub = true }, function()
+                return Hub().request("POST", server, "/api/v1/vault/item", { service = a.service, label = label, sealed = sealed, replace = true }, who)
+            end, function(code)
+                HA.finish(plugin, id, true, code == 200 and "connected, and kept at the hub for your other Kindles" or note)
+            end, "hub sign-in kept")
+        else
+            HA.finish(plugin, id, true, note)
+        end
+        Hub().announce({ connected = { tostring(name) }, failed = {} })
+    end)
+end
+
 function DO.backup(plugin, id)
     require("gzreader_hubbackup").make(plugin, "asked", function(ok, note) HA.finish(plugin, id, ok, note) end)
 end
@@ -112,7 +146,7 @@ function HA.take(plugin, list)
             if HA.KNOWN[a.action] and DO[a.action] then
                 Log.info("hub: action from the hub:", a.action)
                 started = started + 1
-                local ok, err = pcall(DO[a.action], plugin, id)
+                local ok, err = pcall(DO[a.action], plugin, id, a)
                 if not ok then HA.finish(plugin, id, false, "couldn't start: " .. tostring(err):sub(1, 80)) end
             else
                 HA.finish(plugin, id, false, "this GZreader doesn't know how")

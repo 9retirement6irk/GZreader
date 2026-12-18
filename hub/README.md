@@ -104,6 +104,14 @@ The file: `packs.json` (`{format: "gzreader-packs", version: 1, made, libraries:
 
 Documents are kept readable in the database and never logged. `checkin` also takes `game_stats` (below).
 
+## Connecting a service yourself
+
+A member's own page lists, for each category, what their Kindles say they're connected to (the check-in's `accounts`) and whether the vault keeps a sign-in for them, with a form for each service in `pages.CONNECT_FIELDS` (the vault's fields; a test keeps them in step with `static/vault.js`). The form isn't a `<form>`: without the script nothing is sent.
+
+- `static/connect.js` seals `{v: 1, service, …fields}` for each of the person's Kindles that sent a public key: ECDH P-256 between a one-time key and the Kindle's public key, HKDF-SHA-256 (salt 32 zero bytes, info `"gzhub-vault-offer-v1" | one-time public key | the Kindle's public key`), AES-256-GCM with the label `gzhub:offer:<device id>:<service>`.
+- `POST /connect {service, offers: [{device, pub, epk, sealed}]}` (the page's CSRF token as `X-CSRF-Token`): only to the person's own Kindles, and only for the public key the hub has for each. Each becomes a `connect` action (`device_actions.payload`: `{service, epk, sealed}`; a waiting one of the same service is replaced). Sent in the check-in's `actions` with the payload; once done, only `{service}` is kept.
+- The Kindle (`gzreader_hubactions.lua`, `gzreader_hubvault.lua`'s `openOffer`) connects with it once Home is on screen and, when it holds the person's vault key, sends it to `POST /api/v1/vault/item` sealed under that key with `replace`.
+
 ## The game server
 
 `gzhub/games.py`. The rules of every game live on the devices; the hub orders events and passes them along. All of these take a device's token, and a device acts for its person.
@@ -136,6 +144,19 @@ Documents are kept readable in the database and never logged. `checkin` also tak
 **Guests.** A device that sends `X-GZ-Guest: <name>` (percent-encoded UTF-8, 30 characters at most) on a game call plays as a guest of its person: a player of their own (table `guests`; a `users` row that can't sign in, named "<name> (<person>'s guest)"), made the first time a name is used, the same guest for the same name. A person has at most 8 guests (`409 too_many_guests`); a guest not played as for 30 days is forgotten with their games. Guests aren't on Users, have no devices, sign-ins or paper, and go when their person is removed. So two devices signed in as one person can play each other: one hands itself to a friend.
 
 `checkin` answers `games: {unread, your_turn, invites}`. Message texts and events are kept readable in the database and never logged. What a move means is the devices' business: the hub can't tell a legal move from an illegal one.
+
+## The AI gateway
+
+`gzhub/aigateway.py`. One AI key on the hub for the household: Kindles ask through the hub and never hold the key.
+
+- **Setting it up** (managers, **AI** → **Settings**, `/ai/settings`): the service (Claude, or one that speaks OpenAI's Chat Completions API, with its address), the model, and the key. The key is kept in `/data/ai_key` (mode 600), not in the database, so the nightly database copies don't carry it. `HUB_AI_KEY` in the environment is used instead when set, and can't be changed on the page.
+- **Asking**: `POST /api/v1/ai/ask`, signed like a device's other requests, `{text, system, history: [{role, text}], pngs: [base64 PNG], max_tokens, what}` → `{text, model}`. Errors: `409 no_gateway`, `402 limit` with `whose` (`person` or `household`: whose monthly limit is reached), `502 service` with `why`, `400 bad_request`. The hub asks again once, changed, where the Kindle used to (an OpenAI-style model that wants `max_completion_tokens`; an answer cut off before any text). `checkin` answers `ai: {on, name, model}` or `{on: false}`.
+- **Usage**: each request is a row in `ai_usage`: when, person, Kindle, what it was for (`what`, the Kindle's word), model, tokens in and out (the service's own count), cost, time taken, and whether it worked. What was asked and answered is never kept or logged. Rows older than 400 days are deleted.
+- **Cost** is worked out from the prices on the AI tab, in USD per million tokens. Claude's are filled in from Anthropic's list as of December 2026 (Haiku 5.5 $0.10/$0.50, Sonnet 5.5 $2/$10, Opus 5.5 $4/$20). A dated model name is priced as its undated one. A model with no price counts as $0, and the page says so.
+- **Limits**: a month's limit in USD for the household (everyone's spending together) and one per person; months are UTC. With `alert` on, the activity log notes it once a month (`ai_limit`) when a person or the household reaches 80%.
+- **People's pages** (Users): while the gateway is ready (`Gateway.ready`: on, a key, a model), every person's AI shows as connected through it (`entry["hub_ai"]`: the service, the model, this month's spending, their limit, and `over` once a limit is reached), with a green dot (amber when `over`) and its line at the top of the AI section (`pages.hub_ai_html`); a key of their own, sealed in the vault, is offered after it. The dots and the AI tile carry `data-hub`, which `vault.js` keeps when it redraws the marks.
+- **Try it**: `POST /ai/test` (managers) asks for one word with the saved key and model; recorded as a request (`what` "test", no Kindle) and shown as "Last tried" on Settings. Who set the key and when are kept in the settings (never the key).
+- **The page**: `GET /ai?period=month|30|all&failed=1`. Managers see the household, members their own use.
 
 ## The vault
 

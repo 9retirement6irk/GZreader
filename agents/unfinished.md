@@ -8,6 +8,7 @@ As of 2026-12-16. Take a line out in the PR that finishes it; add one when you l
 - **Widget board:** swipes or page keys between pages; covers beside the Also reading rows; calendar dots in each calendar's colour; sub-parts of a card reachable with keys; wiki screenshots.
 - **Players:** the wheel is two tap zones; no "end of chapter" sleep timer; no streaming of podcasts; no subscribing or queue changes on the Kindle; Music Assistant is one speaker at a time.
 - **Stickers:** the Stickers window draws every sticker of a pack when its tab opens; a pack of several hundred will be slow. Not measured.
+- **Hub AI gateway:** the setup page's AI tab doesn't offer Your hub's AI (only the Kindle's menu does); no streaming (the Kindle waits for the whole answer, as before); costs are from the prices on the hub's AI page, not the provider's bill.
 - **Journal:** the Kindle's settings don't edit causes (read-only from the Memos fork).
 - **Story guide:** merge and split fixes aren't applied; a long book re-reads its text each time the guide opens.
 - **Narrated books:** a moved book copied elsewhere has no narration; the move needs space for one more copy of the audio.
@@ -23,9 +24,11 @@ Built from the other project's source or documentation and tested against a stan
 
 - Music Assistant and ToothSpin (speakers under House).
 - PinePods (podcasts).
+- A member connecting a service themselves: the browser's sealing is opened by gzreader_hubvault.lua in a test, but no real Kindle has connected that way yet.
 - BookOrbit: Library Dock upload, the story guide file, Reading Wrapped's numbers, Browse → Magazines, related books on a book's page.
 - Voice notes: recording was untested on hardware when first built (#669); check the later voice PRs' descriptions for what the owner has since reported.
 - CalDAV event creation (#701): Radicale only.
+- The hub's AI gateway: a stand-in Claude and OpenAI-style service only (the usage numbers come from their `usage` blocks as documented).
 
 ## Unresolved
 

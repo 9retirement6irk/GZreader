@@ -2814,16 +2814,84 @@ print("The AI connection (gzreader_ai.lua): one key, asked the same way by every
         local asrc = io.open(PLUGIN .. "/gzreader_ai.lua", "rb"):read("*a")
         check(asrc:find("local again = tries < 2 and AI.retryBody(snap.provider, code, rbody, body)", 1, true) ~= nil, "asked from the screen (AI.ask): the same, twice at most")
     end
+    -- the hub's AI (hub/gzhub/aigateway.py): one key on the hub; the Kindle asks through it, signed, never holding the key
+    ;(function()
+        local P = { store = { hub = { server = "https://hub.example.com", id = 7, token = "device-token" } }, save = function() end }
+        check(AI.settings(P).hub.server == nil and not AI.ready(P, "hub") and AI.provider(P) == nil, "a hub with no AI: not offered")
+        local Hub = require("gzreader_hub")
+        Hub.applyAi(P, { on = true, name = "Claude", model = "claude-haiku-5-5" })
+        check(AI.ready(P, "hub") and AI.provider(P) == "hub" and P.store.ai.provider == "hub" and AI.name("hub") == "Your hub's AI",
+            "the hub's AI turned on at the hub: it's the one used")
+        local Ps = AI.settings(P)
+        Ps.claude.key = "sk-ant-example"
+        check(AI.provider(P) == "hub", "…before a key of the Kindle's own")
+        AI.setProvider(P, "claude")
+        Hub.applyAi(P, { on = true, name = "Claude", model = "claude-haiku-5-5" })
+        check(AI.provider(P) == "claude", "Claude chosen on the Kindle afterwards stays chosen while nothing changes at the hub")
+        Hub.applyAi(P, { on = false })
+        check(P.store.hub.ai == nil and AI.provider(P) == "claude", "turned off at the hub: the Kindle's own key")
+        AI.setProvider(P, "hub")
+        check(AI.provider(P) == "claude", "…and the hub can't be chosen while its AI is off")
+        Hub.applyAi(P, { on = true, name = "an online service", model = "gpt-example" })
+        check(AI.provider(P) == "hub", "turned on again: the hub's again")
+        local snap = AI.snapshot(P)
+        check(snap.provider == "hub" and snap.cfg.server == "https://hub.example.com" and snap.cfg.token == "device-token" and snap.cfg.key == nil,
+            "a job's copy: the hub's address and this device's own hub sign-in, no AI key")
+        -- the request: GZreader's own shape, to the hub, with what it's for
+        local url, headers, body = AI.request("hub", snap.cfg, { system = "Be brief.", text = "What is a sonnet?", png = "aGk=",
+            history = { { role = "user", text = "Hi" }, { role = "assistant", text = "Hello" }, { role = "tool", text = "no" } }, max_tokens = 300, what = "explain" })
+        local q = Json.decode(body)
+        check(url == "https://hub.example.com/api/v1/ai/ask" and headers._hub.token == "device-token" and headers["x-api-key"] == nil and q.text == "What is a sonnet?" and q.system == "Be brief."
+            and q.max_tokens == 300 and q.what == "explain" and q.pngs[1] == "aGk=" and #q.history == 2 and q.history[2].role == "assistant",
+            "to the hub: the question, the pictures, the conversation so far, and what it's for")
+        -- sent as the hub's own requests are: signed with the device's sign-in, the certificate checked (Hub.request)
+        local was = Hub.request
+        local asked
+        Hub.request = function(method, server, path, b, who, timeout)
+            asked = { method = method, server = server, path = path, body = b, who = who, timeout = timeout }
+            return 200, { text = "A poem of fourteen lines." }, '{"text":"A poem of fourteen lines.","model":"claude-haiku-5-5"}'
+        end
+        local text = AI.complete(snap, { text = "What is a sonnet?", what = "explain" })
+        check(text == "A poem of fourteen lines." and asked.method == "POST" and asked.path == "/api/v1/ai/ask" and asked.who.token == "device-token"
+            and asked.who.id == 7 and asked.body.text == "What is a sonnet?" and asked.body._hub == nil and asked.timeout >= AI.TIMEOUT,
+            "asked through the hub (signed: the sign-in isn't in what's sent); the answer's text")
+        Hub.request = function() return 402, { error = "limit" }, '{"error":"limit","whose":"person","limit":5}' end
+        local none, why = AI.complete(snap, { text = "More" })
+        check(none == nil and why == "your AI limit for this month is reached", "over the person's limit at the hub: said so (" .. tostring(why) .. ")")
+        Hub.request = function() return 402, { error = "limit" }, '{"error":"limit","whose":"household","limit":20}' end
+        none, why = AI.complete(snap, { text = "More" })
+        check(none == nil and why == "the household's AI limit for this month is reached", "over the household's limit: said so (" .. tostring(why) .. ")")
+        Hub.request = function() return nil, "unreachable" end
+        none, why = AI.complete(snap, { text = "More" })
+        check(none == nil and why == "no answer (the hub couldn't be reached)", "the hub out of reach: said so (" .. tostring(why) .. ")")
+        Hub.request = was
+        check(select(2, AI.answerText("hub", 409, '{"error":"no_gateway"}')) == "your hub's AI is off"
+            and select(2, AI.answerText("hub", 502, '{"error":"service","why":"invalid x-api-key (401)"}')) == "invalid x-api-key (401)"
+            and select(2, AI.answerText("hub", 200, '{"text":"  "}')) == "the answer had no text"
+            and AI.answerText("hub", 200, '{"text":"```\nfenced\n```"}') == "fenced" and AI.retryBody("hub", 200, "{}", "{}") == nil,
+            "the hub's answers in words; tidied like the others; the hub asks again itself")
+        -- handwriting through the hub
+        local hsrc = io.open(PLUGIN .. "/gzreader_handwriting.lua", "rb"):read("*a")
+        local asrc = io.open(PLUGIN .. "/gzreader_ai.lua", "rb"):read("*a")
+        check(hsrc:find('AI().request("hub", cfg, { text = Hw.PROMPT, png = Hw.base64(png), max_tokens = 1024, what = "handwriting" })', 1, true)
+            and asrc:find("if type(headers) == \"table\" and headers._hub then return AI.postHub(headers._hub, body, timeout) end", 1, true),
+            "handwriting reads through the hub too (AI.post sends a hub request to the hub)")
+        -- the menu offers it, named
+        local hrows = AI.settingsItems(P)
+        check(hrows[2].text_func() == "Your hub's AI (online service)" and hrows[2].enabled_func() == true and hrows[2].checked_func() == true,
+            "Settings → AI: Your hub's AI, ticked (" .. tostring(hrows[2].text_func()) .. ")")
+    end)()
     -- the settings page
     plugin.store.handwriting.engine = "ai"
     local rows = AI.settingsItems(plugin)
     local names = {}
     for _i, r in ipairs(rows) do names[#names + 1] = r.text or r.text_func() end
     local list = table.concat(names, "|")
-    check(list:find("Set up from your browser (QR code)|Claude|Online service (OpenAI-style)|Claude key: set|", 1, true) and list:find("|Try it|Used for: Explain and Translate (the question mark and Translate when you select text in a book), Dictionary (when you select a word in a book), Handwriting to text|Dictionary with AI|Remove the keys", 1, true),
+    check(list:find("Set up from your browser (QR code)|Your hub's AI|Claude|Online service (OpenAI-style)|Claude key: set|", 1, true) and list:find("|Try it|Used for: Explain and Translate (the question mark and Translate when you select text in a book), Dictionary (when you select a word in a book), Handwriting to text|Dictionary with AI|Remove the keys", 1, true),
         "Settings → Accounts and services → AI: " .. list)
     check(not list:find("sk-ant-example", 1, true), "the key is never shown")
-    check(rows[2].checked_func() == true and rows[3].enabled_func() == false, "Claude is ticked; the service can't be chosen until it's set up")
+    check(rows[3].checked_func() == true and rows[4].enabled_func() == false and rows[2].enabled_func() == false,
+        "Claude is ticked; the service, and the hub's AI (no hub), can't be chosen until they're set up")
     AI.clear(plugin)
     check(AI.provider(plugin) == nil and plugin.store.handwriting.claude.key == nil and require("gzreader_handwriting").engine(plugin) == "kindle" and #AI.uses(plugin) == 0,
         "keys removed: nothing uses AI; handwriting is read on the Kindle")
@@ -26985,6 +27053,59 @@ print("Actions from the device hub: done once, an update or restart only on Home
     UIM.scheduleIn, UIM.restartKOReader = real_in, real_restart
     Update.fetchInBackground, Update.idlePlace, Update.autoInstallSoon, Hub.fetchVault, Hub.checkin = real_fetch, real_idle, real_soon, real_vault, real_checkin
     Update.install_once = nil
+end)()
+
+print("A sign-in typed on the person's own page at the hub: opened with this Kindle's key, connected, kept at the hub")
+;(function()
+    local HA = require("gzreader_hubactions")
+    local Hub = require("gzreader_hub")
+    local Vault = require("gzreader_hubvault")
+    local Async = require("gzreader_async")
+    local Update = require("gzreader_update")
+    local UIM = require("ui/uimanager")
+    local real = { signIn = Hub.signIn, vaultKey = Hub.vaultKey, request = Hub.request, run = Async.run, idle = Update.idlePlace, checkin = Hub.checkin,
+        announce = Hub.announce, sched = UIM.scheduleIn }
+    local ok, err = pcall(function()
+        local priv, pub = Vault.keypair()
+        local fake = { store = { hub = { server = "https://hub.example.com", token = "gzh_x", id = 4, priv = priv, pub = pub } }, saveSoon = function() end, save = function() end }
+        local signed, posted = {}, {}
+        Update.idlePlace = function() return "home" end
+        UIM.scheduleIn = function() end
+        Hub.checkin = function() end
+        Hub.announce = function() end
+        Hub.signIn = function(_p, d) signed[#signed + 1] = d; return d.token ~= "BAD", "refused" end
+        Hub.vaultKey = function() return nil end
+        local offer = Vault.sealOffer(pub, 4, { v = 1, service = "memos", server = "https://notes.example.com", token = "MEMOS-TOKEN" })
+        HA.take(fake, { { id = 21, action = "connect", service = offer.service, epk = offer.epk, sealed = offer.sealed } })
+        local d = fake.store.hub.actions_done
+        check(#signed == 1 and signed[1].server == "https://notes.example.com" and signed[1].token == "MEMOS-TOKEN" and d[#d].id == 21 and d[#d].ok == true
+            and d[#d].note == "connected", "opened with this Kindle's own key and connected with, as typed (no vault key here: not kept at the hub)")
+        -- with the person's vault key: also kept at the hub, sealed under it, replacing what was there
+        local vault_key = string.rep("k", 32)
+        Hub.vaultKey = function() return vault_key, 7 end
+        Async.run = function(_o, work, done) done(work()) end
+        Hub.request = function(method, server, path, body) posted[#posted + 1] = { method = method, path = path, body = body }; return 200, {} end
+        offer = Vault.sealOffer(pub, 4, { v = 1, service = "memos", server = "https://notes.example.com", token = "MEMOS-TOKEN-2" })
+        HA.take(fake, { { id = 22, action = "connect", service = "memos", epk = offer.epk, sealed = offer.sealed } })
+        local item = posted[1] and posted[1].body
+        local opened = item and Vault.openItem(vault_key, 7, { service = item.service, sealed = item.sealed })
+        check(posted[1] and posted[1].path == "/api/v1/vault/item" and item.replace == true and item.label == "notes.example.com" and opened and opened.token == "MEMOS-TOKEN-2",
+            "…and with the person's key here, kept at the hub sealed under it (replacing), for their other Kindles")
+        check(d[#d].id == 22 and d[#d].note == "connected, and kept at the hub for your other Kindles", "its card says so")
+        -- not for this Kindle, or refused by the service: said so, nothing connected
+        local other = Vault.sealOffer(pub, 5, { v = 1, service = "memos", server = "https://notes.example.com", token = "X" })
+        HA.take(fake, { { id = 23, action = "connect", service = "memos", epk = other.epk, sealed = other.sealed } })
+        check(d[#d].id == 23 and d[#d].ok == false and d[#d].note:find("wasn't locked for this Kindle", 1, true) and #signed == 2, "sealed for another Kindle: not opened, said so")
+        local bad = Vault.sealOffer(pub, 4, { v = 1, service = "memos", server = "https://notes.example.com", token = "BAD" })
+        HA.take(fake, { { id = 24, action = "connect", service = "memos", epk = bad.epk, sealed = bad.sealed } })
+        check(d[#d].id == 24 and d[#d].ok == false and d[#d].note == "refused" and #posted == 1, "refused by the service: said so, and nothing kept at the hub")
+        local swapped = Vault.sealOffer(pub, 4, { v = 1, service = "immich", server = "https://x.example.com", key = "K" })
+        HA.take(fake, { { id = 25, action = "connect", service = "memos", epk = swapped.epk, sealed = swapped.sealed } })
+        check(d[#d].id == 25 and d[#d].ok == false, "a sign-in for another service than the action says: not taken")
+    end)
+    check(ok, "a sign-in from the person's own page: " .. tostring(err))
+    Hub.signIn, Hub.vaultKey, Hub.request, Async.run, Update.idlePlace, Hub.checkin, Hub.announce, UIM.scheduleIn =
+        real.signIn, real.vaultKey, real.request, real.run, real.idle, real.checkin, real.announce, real.sched
 end)()
 
 print("The device hub: joining with a code, checking in, the name and the update switch both ways")
