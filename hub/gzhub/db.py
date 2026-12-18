@@ -353,7 +353,25 @@ class Database:
     def __init__(self, path):
         folder = os.path.dirname(path)
         if folder:
-            os.makedirs(folder, exist_ok=True)
+            os.makedirs(folder, mode=0o700, exist_ok=True)
+        # SQLite takes the permissions for its WAL and shared memory from
+        # the database when opening them. Secure these before any writes,
+        # including files left after an interrupted run.
+        if path and path != ":memory:":
+            for suffix in ("", "-wal", "-shm", "-journal"):
+                flags = os.O_RDWR | getattr(os, "O_NOFOLLOW", 0)
+                if not suffix:
+                    flags |= os.O_CREAT
+                try:
+                    fd = os.open(os.fspath(path) + suffix, flags, 0o600)
+                except FileNotFoundError:
+                    if suffix:
+                        continue
+                    raise
+                try:
+                    os.fchmod(fd, 0o600)
+                finally:
+                    os.close(fd)
         self.lock = threading.RLock()
         self.conn = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
         self.conn.row_factory = sqlite3.Row
@@ -368,10 +386,6 @@ class Database:
                 if column not in have:
                     self.conn.execute("ALTER TABLE %s ADD COLUMN %s %s" % (table, column, kind))
             self.conn.execute("PRAGMA user_version = %d" % SCHEMA)
-        try:
-            os.chmod(path, 0o600)
-        except OSError:
-            pass
 
     def run(self, sql, args=()):
         with self.lock:

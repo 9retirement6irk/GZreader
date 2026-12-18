@@ -6758,16 +6758,30 @@ print("Wi-Fi network names stay out of the log and reports")
     -- a saved or sent log: an older log line and crash.log's end too
     Log.flush()
     local f = io.open(Log.path, "ab"); f:write("11/14 08:01:02 [1] INFO wifi (quiet): Connected to network Example Net\n"); f:close()
+    f = io.open(Log.path, "ab"); f:write("INFO: Authorization: Basic sampleHidden\n"); f:close()
     local crash = WORK .. "/netname-crash.log"
     f = io.open(crash, "wb"); f:write("11/14 08:01:00 DEBUG NetworkMgr: Connected to network Example Net\n"); f:close()
+    f = io.open(crash, "ab"); f:write("Cookie: session=sampleHidden\n"); f:close()
     local text = Log.exportText(WORK, crash)
+    check(text and not text:find("sampleHidden", 1, true), "export filters old authorization headers and crash cookies")
+    local filtered = Log.redact([[https://reader:sampleHidden@example.com/?api_key=sampleHidden&ok=1
+{"password":"first\"sampleHidden","clientSecret":"sampleHidden","active":true}
+Proxy-Authorization: Basic sampleHidden
+x-API-key: sampleHidden
+GZH1 sampleHidden
+BEARER sampleHidden
+Set-Cookie: session=sampleHidden
+next line]])
+    check(not filtered:find("sampleHidden", 1, true) and filtered:find("&ok=1", 1, true)
+        and filtered:find('"active":true', 1, true) and filtered:find("next line", 1, true),
+        "credentials in URLs, JSON and headers hidden without dropping adjacent fields or lines")
     check(text and text:find("Connected to network <network>", 1, true) and not text:find("Example Net", 1, true),
         "a saved or sent log: names from older lines and crash.log hidden too")
     os.remove(crash)
     -- the watchdog (its own process) loads the same thing next to it, for crash.log's end
     local wsrc = io.open(PLUGIN .. "/gzreader_watchdog.lua"):read("*a")
     local loaded = dofile(PLUGIN .. "/gzreader_netname.lua")
-    check(wsrc:find('"/gzreader_netname.lua"', 1, true) and wsrc:find("return hideNetworks(out)", 1, true)
+    check(wsrc:find('"/gzreader_netname.lua"', 1, true) and wsrc:find("redact(hideNetworks(table.concat(lines,", 1, true)
         and type(loaded) == "function" and loaded("to network Example Net") == "to network <network>",
         "the watchdog's crash report hides names too (the module needs nothing else)")
     local rsrc = io.open(PLUGIN .. "/gzreader_remote.lua"):read("*a")

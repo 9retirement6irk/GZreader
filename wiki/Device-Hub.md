@@ -294,4 +294,4 @@ The **Wallpapers** tab has a second sub-tab, **Ornaments**: the packs of things 
 - The activity log (a year of it).
 - Each Kindle's last few backups, sealed (in `/data/backups`), and nightly copies of the hub's own database (in `/data/backups/hub`).
 
-Back up the `/data` folder.
+The hub creates its database and SQLite working files with access limited to the hub account. The account needs permission to set file modes on the data volume. Back up the `/data` folder.
