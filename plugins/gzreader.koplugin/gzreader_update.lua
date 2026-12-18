@@ -405,9 +405,11 @@ function Update.autoBusy()
     if oka and type(Awake) == "table" and type(Awake.holders) == "table" and next(Awake.holders) ~= nil then return "awake" end
     local okp, low = pcall(function()
         local powerd = require("device"):getPowerDevice()
-        return powerd:getCapacity() < Update.AUTO_BATTERY and not powerd:isCharging()
+        local level = powerd:getCapacity()
+        if powerd.batt_capacity_unavailable or type(level) ~= "number" or not (level >= 0 and level <= 100) then return true end
+        return level < Update.AUTO_BATTERY and not powerd:isCharging()
     end)
-    if okp and low then return "battery" end
+    if not okp or low then return "battery" end
     return nil
 end
 

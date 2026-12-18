@@ -7984,6 +7984,18 @@ print("Install updates automatically: only on Home or the Downloads tab, with no
     check(Update.autoBusy() == "battery" and Update.autoInstall() == "wait", "battery under " .. Update.AUTO_BATTERY .. "%: it waits")
     charging = true
     check(Update.autoBusy() == nil, "…unless it's charging")
+    charge = nil
+    check(Update.autoBusy() == "battery", "no battery percentage yet, even with a charger")
+    charge = 101
+    check(Update.autoBusy() == "battery", "invalid percentage cannot start an update")
+    local working_power = Dev.getPowerDevice
+    Dev.getPowerDevice = function() return { getCapacity = function() return 80 end, batt_capacity_unavailable = true } end
+    check(Update.autoBusy() == "battery", "a stale percentage is only for display")
+    Dev.getPowerDevice = function() return { getCapacity = function() error("no reading") end } end
+    check(Update.autoInstall() == "wait" and #started == 0, "battery service error postpones installation")
+    Dev.getPowerDevice = working_power
+    charge, charging = Update.AUTO_BATTERY, false
+    check(Update.autoBusy() == nil, "a fresh reading at the threshold allows a retry")
     charge, charging = 80, false
     online = false
     check(Update.autoInstall() == "wait" and #started == 0, "Wi-Fi off: it waits (and doesn't turn it on)")
