@@ -465,7 +465,7 @@ def main():
         w.wait_for_selector(".fl")
         w.fill(".wordform input", "plate")
         w.click(".wordform button")
-        w.wait_for_selector(".flsq.g")
+        w.wait_for_selector("text=4 tries left")  # (PLATE's row is there: SLATE's already had green squares)
         w.fill(".wordform input", "crane")
         w.click(".wordform button")
         w.wait_for_selector("text=You got it: CRANE!")
