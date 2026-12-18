@@ -94,7 +94,15 @@ print("== GZreader gone: restarted for an update (not a crash), or crashed")
         end
         return out
     end
-    local function alive(p) return sh("kill -0 " .. p .. " 2>/dev/null && echo yes") ~= "" end
+    local function alive(p)
+        -- A container can leave a stopped child waiting to be reaped.
+        -- kill -0 still succeeds for it. Match the watchdog's own check.
+        local f = io.open("/proc/" .. p .. "/stat", "r")
+        if not f then return false end
+        local stat = f:read("*a") or ""
+        f:close()
+        return stat ~= "" and stat:match("^%d+ %(.*%) (%a)") ~= "Z"
+    end
     -- an update restart: GZreader says it closed normally, then the next run beats "run" before the watchdog looks
     local d = WORK .. "/watchdog-restart"
     os.execute("rm -rf '" .. d .. "' && mkdir -p '" .. d .. "/spool'")
@@ -123,6 +131,7 @@ print("== GZreader gone: restarted for an update (not a crash), or crashed")
     wd = watch(c, gz)
     wait(2)
     local f = io.open(c .. "/crash.log", "ab")
+    f:write("Authorization: Basic sampleHidden\\n")
     f:write("./luajit: something.lua:12: the real error\nstack traceback:\n\tsomething.lua:12\n")
     f:close()
     wait(1.5) -- (the watchdog sees GZreader running with that written)
@@ -135,6 +144,8 @@ print("== GZreader gone: restarted for an update (not a crash), or crashed")
     local sent = spooled(c)
     check(#sent == 1 and sent[1]:find("GZreader crashed", 1, true) ~= nil and sent[1]:find("reading a book", 1, true) ~= nil,
         "a crash: reported, with what it was doing")
+    check(sent[1] and sent[1]:find("Authorization: <redacted>", 1, true) and not sent[1]:find("sampleHidden", 1, true),
+        "crash reports filter credentials before queuing")
     check(sent[1] and sent[1]:find("the real error", 1, true) ~= nil and not sent[1]:find("launching", 1, true)
         and not sent[1]:find("next start", 1, true), "…with the end of crash.log as GZreader left it, not the next start's")
     os.execute("kill " .. wd .. " 2>/dev/null")
