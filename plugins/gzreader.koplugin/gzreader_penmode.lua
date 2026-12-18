@@ -247,17 +247,22 @@ end
 --- is cut into strips.
 function PenMode.split(rects, max_area)
     max_area = max_area or PenMode.MAX_AREA
+    assert(max_area > 1, "a pen update must fit at least one pixel")
     local out = {}
     local cur
     local function push(r)
         if r.w * r.h < max_area then out[#out + 1] = r; return end
         -- (too big on its own: strips along its longer side)
-        local n = math.ceil(r.w * r.h / (max_area - 1))
+        -- Round down so even the widest strip stays strictly below the limit.
+        if math.min(r.w, r.h) >= max_area then
+            for y = r.y, r.y + r.h - 1 do push({ x = r.x, y = y, w = r.w, h = 1 }) end
+            return
+        end
         if r.w >= r.h then
-            local step = math.ceil(r.w / n)
+            local step = math.floor((max_area - 1) / r.h)
             for x = r.x, r.x + r.w - 1, step do out[#out + 1] = { x = x, y = r.y, w = math.min(step, r.x + r.w - x), h = r.h } end
         else
-            local step = math.ceil(r.h / n)
+            local step = math.floor((max_area - 1) / r.w)
             for y = r.y, r.y + r.h - 1, step do out[#out + 1] = { x = r.x, y = y, w = r.w, h = math.min(step, r.y + r.h - y) } end
         end
     end
