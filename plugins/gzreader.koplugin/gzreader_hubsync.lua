@@ -201,6 +201,9 @@ Sync.SECTIONS.games = {
         local st = board().store(plugin)
         for _i, k in ipairs(GAME_KEYS) do st[k] = copy(value[k]) end
         board().store(plugin) -- (the tables it expects are there again)
+        -- (a puzzle finished on the hub's Play tab comes with its totals but not its achievements: they're won here)
+        local ok_u, new = pcall(board().unlock, plugin)
+        if ok_u and type(new) == "table" and #new > 0 then Log.info("hub: game board:", #new, "achievement(s) from the totals taken") end
         return true
     end,
     merge = function(_plugin, mine, theirs, never)

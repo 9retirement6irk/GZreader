@@ -20,7 +20,7 @@ except ImportError:
     sys.exit(0)
 
 from test_hub import Client, start_hub  # noqa: E402
-from gzhub import play as play_rules  # noqa: E402
+from gzhub import play as play_rules, solo  # noqa: E402
 
 passed = failed = 0
 SHOTS = sys.argv[sys.argv.index("--shots") + 1] if "--shots" in sys.argv else None
@@ -210,6 +210,35 @@ def main():
             m.screenshot(path=os.path.join(SHOTS, "play-wordtiles-phone.png"), full_page=True)
         width = m.locator("html").evaluate("e => e.scrollWidth")
         check(width <= 391, "Word Tiles fits a phone: %d" % width)
+        # On your own: Five Letters and Groups of Four, in the record Will's Kindles share
+        solo.change(hub.db, will_id, lambda games: (None, games.update(wordguess={"played": 1, "game": {"answer": "CRANE", "guesses": []}}) or True))
+        w.goto(base + "/play")
+        w.wait_for_selector("a[data-solo=wordguess]")
+        w.click("a[data-solo=wordguess]")
+        w.wait_for_selector(".fl")
+        w.fill(".wordform input", "plate")
+        w.click(".wordform button")
+        w.wait_for_selector(".flsq.g")
+        w.fill(".wordform input", "crane")
+        w.click(".wordform button")
+        w.wait_for_selector("text=You got it: CRANE!")
+        check(solo.read(hub.db, will_id)[0]["history"][0]["s"] == "CRANE, in 2", "the win in the board's history")
+        if SHOTS:
+            w.screenshot(path=os.path.join(SHOTS, "play-fiveletters-desktop.png"), full_page=True)
+        game = {"words": ["W%d" % i for i in range(16)], "groups": [{"title": "Group %d" % g, "words": ["W%d" % (g * 4 + i) for i in range(4)]} for g in range(4)],
+                "found": [], "mistakes": 0}
+        solo.change(hub.db, maya_id, lambda games: (None, games.update(groups={"played": 1, "game": game}) or True))
+        m.goto(base + "/play/solo/groups")
+        m.wait_for_selector(".gword")
+        for word in ("W0", "W1", "W2", "W3"):
+            m.click(".gword:text-is('%s')" % word)
+        m.click("button:has-text('Submit')")
+        m.wait_for_selector(".gfound:has-text('Group 0')")
+        check(m.locator(".gword").count() == 12, "twelve words left")
+        if SHOTS:
+            m.screenshot(path=os.path.join(SHOTS, "play-groups-phone.png"), full_page=True)
+        width = m.locator("html").evaluate("e => e.scrollWidth")
+        check(width <= 391, "Groups fits a phone: %d" % width)
         check(not problems, "no errors on the pages: %s" % problems[:3])
         browser.close()
     server.shutdown()

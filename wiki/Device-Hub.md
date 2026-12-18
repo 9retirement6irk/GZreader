@@ -229,6 +229,8 @@ The **Play** tab plays the games with people on the hub's own page, on a compute
   - **Give up** ends the game, as on a Kindle.
 - A win in the browser counts as one with people on the hub, in the Games tab's stats.
 
+**On your own**, below the games with people: the game board's daily word puzzles, **Five Letters**, **Groups of Four**, **Spelling Hive** and **Letter Square**. They're the same puzzles your Kindle has: the one going on there is the one you see here, and what you play here is on your Kindle after its next check-in (with the Game board on and the Kindle joined to the hub). A puzzle finished here goes into the board's history and totals as it does on a Kindle, and the Kindle gives you any achievement it earns when it takes them. **New puzzle** deals another, from GZreader's own lists. If you play on both at once, your Kindle keeps its game and adds the hub's finished ones to its history, as with two Kindles.
+
 ## The dictionary
 
 A Kindle joined to the hub downloads GZreader's English dictionary (9 MB, Open English WordNet) from the hub, not from GZreader's website. The first time a Kindle asks, the hub fetches it from the website, checks it against the website's list (its size and SHA‑256), and keeps it in its data folder (`dictionary/`). After that every Kindle gets the hub's copy. The hub checks the website's list again at most every six hours and takes a new edition when there is one, removing the old one. If the website can't be reached, the copy it has is served. If the hub can't give it to a Kindle at all, the Kindle downloads it from the website itself.
