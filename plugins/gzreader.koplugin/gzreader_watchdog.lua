@@ -65,18 +65,20 @@ local function writeFile(p, s)
     f:close()
     return os.rename(p .. ".tmp", p)
 end
--- Wi-Fi network names out of what's sent (crash.log's end, an older log)
-local hide_ok, hideNetworks = pcall(dofile, ((arg[0] or ""):match("^(.*)/") or ".") .. "/gzreader_netname.lua")
-if not hide_ok or type(hideNetworks) ~= "function" then hideNetworks = function(s) return s end end
+-- Never forward raw log excerpts if a privacy filter is unavailable.
+local folder = (arg[0] or ""):match("^(.*)/") or "."
+local hide_ok, hideNetworks = pcall(dofile, folder .. "/gzreader_netname.lua")
+local redact_ok, redact = pcall(dofile, folder .. "/gzreader_redact.lua")
 local function tailText(s, n, max_chars)
     local lines = {}
     for line in s:gmatch("[^\n]+") do
         lines[#lines + 1] = line
         if #lines > n then table.remove(lines, 1) end
     end
-    local out = table.concat(lines, "\n")
+    if not hide_ok or not redact_ok then return "" end
+    local out = redact(hideNetworks(table.concat(lines, "\n")))
     if max_chars and #out > max_chars then out = out:sub(-max_chars) end
-    return hideNetworks(out)
+    return out
 end
 local function tail(p, n, max_chars)
     local s = readFile(p)

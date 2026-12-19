@@ -3548,6 +3548,20 @@ class SingleSignOn(unittest.TestCase):
 
 
 class Storage(unittest.TestCase):
+    def test_private_database_and_live_journal(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "data", "hub.sqlite3")
+            for reopening in (False, True):
+                if reopening:
+                    os.chmod(path, 0o644)
+                db = Database(path)
+                try:
+                    self.assertEqual(os.stat(os.path.dirname(path)).st_mode & 0o077, 0)
+                    for suffix in ("", "-wal", "-shm"):
+                        self.assertEqual(os.stat(path + suffix).st_mode & 0o777, 0o600)
+                finally:
+                    db.close()
+
     def test_database_survives_a_restart(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "sub", "hub.sqlite3")

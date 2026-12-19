@@ -359,4 +359,4 @@ What a file holds is only packs: nothing about people, Kindles or sign-ins. GZre
 - The hub's AI key, if one is set (`/data/ai_key`), and a line for each AI request: who, which Kindle, what for, tokens and cost, never what was asked.
 - Each Kindle's last few backups, sealed (in `/data/backups`), and nightly copies of the hub's own database (in `/data/backups/hub`).
 
-Back up the `/data` folder.
+The hub creates its database and SQLite working files with access limited to the hub account. The account needs permission to set file modes on the data volume. Back up the `/data` folder.
