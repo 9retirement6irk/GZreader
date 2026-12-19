@@ -650,6 +650,20 @@ def main():
         page.locator('[data-view="%d"] [data-item="immich"]' % me).wait_for(state="detached")
         check("stay connected" in notice("Removed from the hub") and vault_of(mine["token"])["items"] == [], "Remove takes the sign-in off the hub")
 
+        # the hub's AI on: everyone's AI is connected through it, and the vault's script (unlocked or not) keeps it so
+        s = hub.ai.settings()
+        s["on"] = True
+        hub.ai.save(s)
+        hub.ai.set_key("sk-test-key-not-real")
+        page.goto(base + "/users/%d?s=ai" % me)
+        page.locator("#vault-padlock").wait_for()
+        page.wait_for_function("document.querySelector('[data-unlock]') && !document.querySelector('[data-unlock]').hidden")  # (the script has drawn)
+        check(page.locator('[data-dot="%d:ai"]' % me).get_attribute("class") == "dot good" and page.locator('[data-dot="%d:notes"]' % me).get_attribute("class") == "dot"
+              and page.locator('[data-tile="%d:ai"]' % me).get_attribute("class") == "tile on hub"
+              and "Connected through the hub's AI" in page.locator('[data-panel="%d:ai"]' % me).inner_text(),
+              "the hub's AI on: AI connected on the person's page (its dot, its tile, its section), after the vault's script drew the marks")
+        hub.ai.set_key("")
+
         check(problems == [], "no script errors or blocked requests " + "; ".join(problems)[:200])
         # Linking single sign-on, in a real browser: the pages' Content-Security-Policy only lets a form go
         # to the hub itself, so the trip to the provider can't be a form's redirect (it was once: nothing happened).

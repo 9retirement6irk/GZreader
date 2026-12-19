@@ -56,6 +56,7 @@ return {
             { short = "Kindles can still read the battery if the power service misses a reading", text = "GZreader checks the Kindle’s battery gauge if the power service can’t report the charge. If neither has a reading, the last percentage stays on screen and automatic updates wait." },
             { short = "Auto light leaves the Kindle frontlight off when you turn it off", text = "Auto light checks the Kindle’s current brightness before adjusting it. Turning the slider to zero keeps your brightness preference. After sleep or a missed reading, it waits for fresh light readings." },
             { short = "Kindle Wi-Fi scans stop waiting when the service reports an error", text = "If the Kindle can’t start or check a Wi-Fi scan, GZreader can retry without waiting through the 20-second scan timeout. Networks now reports that the service is unavailable when a scan fails." },
+            { short = "Device hub: with the hub's AI on, everyone's page shows their AI as connected through it", text = "While the hub's AI is on, each person's page on the device hub shows AI as connected: a green dot by AI, and at the top of its section the model their Kindles use through the hub and what they've spent this month against their limit (amber once a limit is reached). A key of their own can still be kept below it; a member sees the same on their own page." },
         },
     },
     {

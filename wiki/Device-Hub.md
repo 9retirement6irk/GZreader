@@ -203,6 +203,8 @@ The hub can hold one AI key for everyone, so no Kindle needs a key of its own. M
 
 At their next check-in the Kindles on the hub use it for everything that uses AI: handwriting, Explain and Translate, the dictionary, flashcards, pen pals and the daily paper's AI edition. On the Kindle it shows as **Your hub's AI** under Settings → Accounts and services → AI. Someone can still choose their own key there, and turning the hub's AI off goes back to it.
 
+While it's on, everyone's page on the hub shows their AI as connected: a green dot by **AI**, and at the top of its section "Connected through the hub's AI" with the model, and what they've spent this month against their limit. Once their month's limit (or the household's) is reached, the dot turns amber and says their Kindles can't ask until the month changes. A key of their own can still be kept for them below it (a member: "A key of your own instead").
+
 The key stays on the hub (in a file of its own in the data folder, not in the database). Or set `HUB_AI_KEY` in the hub's environment and it's used instead.
 
 The **AI** tab shows what was used this month, in the last 30 days, or for everything kept:
