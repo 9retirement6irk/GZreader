@@ -1341,7 +1341,7 @@ local function paintSwitch(bb, x, y, w, h, on, rgb)
 end
 
 function View.brightnessSteps(percent)
-    return clamp(math.floor((percent or 0) / 20 + 0.5), 0, 5)
+    return clamp(math.floor((percent or 0) / 20), 0, 5)
 end
 
 local function paintSteps(bb, x, y, sw, h, percent, rgb)
@@ -1608,7 +1608,8 @@ function Page:paintFeaturedRoom(bb, ox, oy, c)
         paintCard(bb, px + pad, iy, pw - 2 * pad, bh, Blitbuffer.COLOR_WHITE, Blitbuffer.COLOR_BLACK, S(8))
         local l1 = d.l1
         local l1_on = l1.state == "on"
-        local l1_txt = devLabel(self.tab, self.house, l1) .. " · " .. (Ha.stateText(l1) or "")
+        local status = l1_on and l1.dim and l1.bri and (l1.bri .. "%") or Ha.stateText(l1)
+        local l1_txt = devLabel(self.tab, self.house, l1) .. " · " .. (status or "")
         local l2_w = d.l2 and View.pillWidth(devLabel(self.tab, self.house, d.l2), pw - 2 * pad, S) or 0
         paintText(bb, l1_txt, 12, px + pad + S(8), iy + S(6), { bold = true, max_width = pw - 2 * pad - l2_w - S(16) })
 
@@ -1761,11 +1762,22 @@ function Page:paintRoomEntity(bb, ox, oy, c)
     end
 
     local art_s = math.min(S(50), ph - S(26))
-    local fit = View.fitting(e, self.colour)
-    local img = art(fit, art_s, art_s)
-    if img then bb:alphablitFrom(img, px + pw - pad - art_s, py + pad, 0, 0, img:getWidth(), img:getHeight()) end
-    if fit.text then
-        paintText(bb, fit.text, 12, px + pw - pad - math.floor(art_s / 2), py + pad + math.floor(art_s / 2), { center = true, middle = true, bold = true })
+    if c.kind == "dimmer" then
+        -- Keep the switch above the five brightness targets.
+        local on = e.state == "on"
+        local x, y = px + pw - pad - S(36), py + pad
+        paintCard(bb, x, y, S(36), S(38), Blitbuffer.COLOR_WHITE, Blitbuffer.COLOR_BLACK, S(7))
+        local dot = self.colour and on and colourOf(e.rgb or View.WARM_BULB) or nil
+        bb:paintCircle(x + S(18), y + S(9), S(5), Blitbuffer.COLOR_BLACK)
+        bb:paintCircle(x + S(18), y + S(9), S(4), dot or (on and Blitbuffer.COLOR_BLACK or D.gray(0.12)))
+        paintCard(bb, x + S(10), y + S(17), S(16), S(16), on and Blitbuffer.COLOR_BLACK or D.gray(0.16), Blitbuffer.COLOR_BLACK, S(2))
+    else
+        local fit = View.fitting(e, self.colour)
+        local img = art(fit, art_s, art_s)
+        if img then bb:alphablitFrom(img, px + pw - pad - art_s, py + pad, 0, 0, img:getWidth(), img:getHeight()) end
+        if fit.text then
+            paintText(bb, fit.text, 12, px + pw - pad - math.floor(art_s / 2), py + pad + math.floor(art_s / 2), { center = true, middle = true, bold = true })
+        end
     end
 
     paintText(bb, devLabel(self.tab, self.house, e), 13, px + pad, py + pad, { bold = true, max_width = pw - art_s - S(26) })
