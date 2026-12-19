@@ -33,9 +33,6 @@
     ask("GET", "/play/api/rooms").then(function (r) {
       clear(root);
       if (!r.ok) { root.appendChild(el("p", "flash err", "Couldn't load the games.")); return; }
-      var head = el("div", "userhead");
-      head.appendChild(el("h1", null, "Play"));
-      root.appendChild(head);
       root.appendChild(el("p", "note", "Play here in your browser with the people on this hub. Your games are the same ones your Kindle shows: start one here and go on there, or the other way round."));
       var start = el("div", "card pad");
       start.appendChild(el("h2", null, "Start a game"));
@@ -171,7 +168,7 @@
     var head = el("div", "userhead");
     var back = el("a", "iconbtn", "‹");
     back.href = prefix + "/play";
-    back.setAttribute("aria-label", "Back to the games");
+    back.setAttribute("aria-label", "Back to Games");
     head.appendChild(back);
     head.appendChild(el("h1", null, state.title));
     root.appendChild(head);

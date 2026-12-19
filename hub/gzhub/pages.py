@@ -280,7 +280,7 @@ ICONS = {
     "unlocked": "M5 11h14v10H5zM8 11V7a4 4 0 0 1 7.5-2",
     "kindle": "M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM11 18h2",
     "devices": "M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM11 18h2",
-    "play": "M7 4v16l13-8z", "plus": "M12 5v14M5 12h14", "back": "M15 18l-6-6 6-6", "chev": "M9 18l6-6-6-6", "check": "M20 6L9 17l-5-5",
+    "play": "M7 4v16l13-8z", "customization": "M12 3a9 9 0 1 0 0 18c1 0 1.5-.7 1.5-1.5 0-.4-.2-.8-.4-1.1-.3-.3-.4-.6-.4-1 0-.8.7-1.5 1.5-1.5H16a5 5 0 0 0 5-5c0-4.4-4-8-9-8zM7.5 11.5h.01M10.5 7.5h.01M15.5 8.5h.01", "plus": "M12 5v14M5 12h14", "back": "M15 18l-6-6 6-6", "chev": "M9 18l6-6-6-6", "check": "M20 6L9 17l-5-5",
     "refresh": "M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5",
     "account": "M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8",
     "books": "M4 19.5A2.5 2.5 0 0 1 6.5 17H20V2H6.5A2.5 2.5 0 0 0 4 4.5v15zM4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5",
@@ -331,15 +331,15 @@ def avatar(person, size=44):
 
 
 def page(config, title, body, user=None, csrf=None, tab=None, lock=False):
-    """`tab`: "users", "devices", "games", "play", "activity" or "stickers", the one that's on. `lock`: the padlock's place (the vault's script fills it)."""
+    """`tab`: "users", "devices", "games" (or "play"), "activity", or one of CUSTOMIZATION's, the one that's on. `lock`: the padlock's place (the vault's script fills it)."""
     top = ""
     if user is not None:
-        tabs = [("users", "Users", "/"), ("devices", "Devices", "/devices"), ("games", "Games", "/games"), ("play", "Play", "/play"), ("activity", "Activity", "/activity")]
+        # (Games: playing in the browser first, the rooms and scores a sub-tab beside it)
+        tabs = [("users", "Users", "/"), ("devices", "Devices", "/devices"), ("games", "Games", "/play"), ("activity", "Activity", "/activity")]
         if user["is_admin"]:
-            # (managers: the packs the hub's Kindles download for their notes: stickers and paper, one tab with a sub-tab each)
-            tabs.append(("notes", "Notes", "/stickers"))
-            tabs.append(("wallpapers", "Wallpapers", "/wallpapers"))  # (… and the wallpaper and ornament packs: a sub-tab each)
-        on = "notes" if tab in ("stickers", "papers") else "wallpapers" if tab == "ornaments" else tab
+            # (managers: the packs the hub's Kindles download: stickers, paper, wallpapers and ornaments, one tab with a sub-tab each)
+            tabs.append(("customization", "Customization", "/stickers"))
+        on = "customization" if tab in CUSTOMIZATION_KEYS else "games" if tab == "play" else tab
         for key, label, path in tabs:
             top += '<a class="tab%s" href="%s%s" title="%s">%s<span class="l">%s</span></a>' % (" on" if on == key else "", escape(config.prefix), path, label, icon(key), label)
         top += '<span class="bar"></span>'
@@ -1227,6 +1227,8 @@ def games_page(config, user, csrf, people, games, recent=None, household=None, n
             'Someone who turns off "Show me on the hub\'s leaderboard" on their Kindle isn\'t on it.</p>'
             % (flash, shelves, icon("activity", 20), ('<ul class="feed">%s</ul>' % feed) if feed else '<p class="note">Nothing yet.</p>',
                people_card, icon("trophy", 20), board or '<p class="note">No device has sent any yet.</p>', settings))
+    # (the Games tab's own tabs under its heading: Play, and these rooms and scores)
+    body = '<style>%s</style>' % NOTES_STYLE + body.replace('<h1>Games</h1></div>', '<h1>Games</h1></div>' + games_tabs(config, "games"), 1)
     return page(config, "Games", body, user, csrf, "games")
 
 
@@ -1339,22 +1341,27 @@ PICTURES_WORDS = {
 }
 
 
-def notes_tabs(config, on):
-    """The Notes tab's own tabs (managers): Stickers and Paper, the packs the hub's Kindles draw with."""
+def subtabs(config, on, label, items):
     out = []
-    for key, label, path in (("stickers", "Stickers", "/stickers"), ("papers", "Paper", "/papers")):
+    for key, name, path in items:
         out.append('<a class="subtab%s" href="%s%s"%s>%s%s</a>' % (" on" if key == on else "", escape(config.prefix), path,
-                                                                ' aria-current="page"' if key == on else "", icon(key, 18), label))
-    return '<nav class="subtabs" aria-label="Notes">%s</nav>' % "".join(out)
+                                                                ' aria-current="page"' if key == on else "", icon(key, 18), name))
+    return '<nav class="subtabs" aria-label="%s">%s</nav>' % (escape(label), "".join(out))
 
 
-def home_tabs(config, on):
-    """The Wallpapers tab's own tabs (managers): Wallpapers and Ornaments, what's behind and on Home's shelves."""
-    out = []
-    for key, label, path in (("wallpapers", "Wallpapers", "/wallpapers"), ("ornaments", "Ornaments", "/ornaments")):
-        out.append('<a class="subtab%s" href="%s%s"%s>%s%s</a>' % (" on" if key == on else "", escape(config.prefix), path,
-                                                                ' aria-current="page"' if key == on else "", icon(key, 18), label))
-    return '<nav class="subtabs" aria-label="Wallpapers">%s</nav>' % "".join(out)
+# The Customization tab's own tabs (managers): the packs the hub's Kindles draw and dress Home with.
+CUSTOMIZATION = (("stickers", "Stickers", "/stickers"), ("papers", "Paper", "/papers"), ("wallpapers", "Wallpapers", "/wallpapers"),
+                 ("ornaments", "Ornaments", "/ornaments"))
+CUSTOMIZATION_KEYS = tuple(k for k, _n, _p in CUSTOMIZATION)
+
+
+def custom_tabs(config, on):
+    return subtabs(config, on, "Customization", CUSTOMIZATION)
+
+
+def games_tabs(config, on):
+    """The Games tab's own tabs: Play (in the browser) and the hub's rooms and scores."""
+    return subtabs(config, on, "Games", (("play", "Play", "/play"), ("games", "Rooms and scores", "/games")))
 
 
 NOTES_STYLE = """
@@ -1369,11 +1376,7 @@ NOTES_STYLE = """
 def pictures_page(config, user, csrf, kind):
     """The Papers page (managers): packs of pages as the Stickers page shows packs of stickers. Its script (static/pictures.js) fills it in."""
     words = PICTURES_WORDS[kind]
-    if kind == "papers":
-        head = '<div class="userhead"><h1>Notes</h1></div>%s' % notes_tabs(config, kind)
-    else:
-        # (Wallpapers and Ornaments: the things on and behind Home, one tab with a sub-tab each)
-        head = '<div class="userhead"><h1>Wallpapers</h1></div>%s' % home_tabs(config, kind)
+    head = '<div class="userhead"><h1>Customization</h1></div>%s' % custom_tabs(config, kind)
     body = ('<style>%s%s%s</style>%s'
             '<p class="note">%s</p>'
             '<div id="pictures" class="stk pages" data-prefix="%s" data-csrf="%s" data-kind="%s" data-title="%s" data-noun="%s" data-nouns="%s" data-fit="%s" data-format="%s">'
@@ -1387,11 +1390,11 @@ def pictures_page(config, user, csrf, kind):
 
 def stickers_page(config, user, csrf):
     """The Stickers page (managers): the Kindle's own sticker window, to edit. Its script (static/stickers.js) fills it in."""
-    body = ('<style>%s%s</style><div class="userhead"><h1>Notes</h1></div>%s'
+    body = ('<style>%s%s</style><div class="userhead"><h1>Customization</h1></div>%s'
             '<p class="note">The sticker packs Kindles joined to this hub can download (their Stickers window, + Packs). A Kindle keeps the packs it downloaded as they are here, from its next check-in.</p>'
             '<div id="stickers" class="stk" data-prefix="%s" data-csrf="%s"><p class="note">This page needs JavaScript.</p></div>'
             '<script src="%s/static/inline.js"></script><script src="%s/static/subpacks.js"></script><script src="%s/static/packfile.js"></script><script src="%s/static/stickers.js"></script>'
-            % (STICKERS_STYLE, NOTES_STYLE, notes_tabs(config, "stickers"), escape(config.prefix), escape(csrf or ""), escape(config.prefix),
+            % (STICKERS_STYLE, NOTES_STYLE, custom_tabs(config, "stickers"), escape(config.prefix), escape(csrf or ""), escape(config.prefix),
                escape(config.prefix), escape(config.prefix), escape(config.prefix)))
     return page(config, "Stickers", body, user, csrf, "stickers")
 def game_page(config, user, csrf, game, events, names, may_change, notice=None, error=None):

@@ -72,7 +72,7 @@ If sign-in fails, the page gives the provider's reason. Usually the client secre
 
 ## The hub's page
 
-Five tabs at the top, **Users**, **Devices**, **Games**, **Play** and **Activity**, then the **padlock** (managers) and Sign out. The page is dressed like a reading nook, as the GZreader website is: your services are notes pinned on a cork board, everyone else is a library card, a person's page is a card file with a notepad, and the padlock is a brass one. It follows your computer's dark mode.
+Four tabs at the top, **Users**, **Devices**, **Games** and **Activity** (and **Customization** for managers), then the **padlock** (managers) and Sign out. The page is dressed like a reading nook, as the GZreader website is: your services are notes pinned on a cork board, everyone else is a library card, a person's page is a card file with a notepad, and the padlock is a brass one. It follows your computer's dark mode.
 
 - **Users** has a card for each person. Yours shows your Kindles (green dot: has its key; orange: waiting; grey: hasn't sent one) and a tile for each service: ✓ kept at the hub, + not set.
 - Tap a card or a tile for that person's page: **Kindles**, the services, **Daily paper** and **Account** down the side.
@@ -192,6 +192,8 @@ People on the same hub can play [Bingo, Mosaic, Mancala, Word Tiles, Hangman and
 
 ### The Games tab
 
+The Games tab has two sub-tabs: **Play** (playing in your browser: below) and **Rooms and scores**:
+
 - **Your games, by what they want:** **Your turn** first, then **Open rooms** anyone can join, games **Going on**, and those **Finished lately**. Each card shows its players, the scores the Kindles last sent (★ the winner), whose turn it is and when it last moved. A manager sees every game in the household.
 - **Activity:** what happened in your games, in words, in a card that scrolls on its own: "Ball 46 called.", "Maya played 3 tiles.", "Sam joined.", "Will passed."
 - **A game's page** (tap its card), for a game going on or finished:
@@ -216,7 +218,7 @@ People on the same hub can play [Bingo, Mosaic, Mancala, Word Tiles, Hangman and
 
 ### Play: the games in your browser
 
-The **Play** tab plays the games with people on the hub's own page, on a computer or a phone, signed in as yourself. They're the same games your Kindle plays: start one in the browser and anyone on the hub can join from their Kindle or their browser, and a game started on a Kindle shows here to go on with. Each move goes to the hub and every Kindle plays it again with its own rules, so a game can go back and forth between your Kindle and your phone.
+The **Games** tab opens on **Play** (its other sub-tab is **Rooms and scores**, described above). Play plays the games with people on the hub's own page, on a computer or a phone, signed in as yourself. They're the same games your Kindle plays: start one in the browser and anyone on the hub can join from their Kindle or their browser, and a game started on a Kindle shows here to go on with. Each move goes to the hub and every Kindle plays it again with its own rules, so a game can go back and forth between your Kindle and your phone.
 
 - **Start a game**: Mancala, Hangman, Battleship, Bingo, Mosaic or Word Tiles (the ones a manager has turned on). Word Tiles asks how many play (2, 3 or 4). It's open to anyone on the hub: whoever joins first plays you.
 - **Your games and open rooms**: yours going on (your turn in bold) and the rooms you can join.
@@ -240,7 +242,7 @@ A Kindle joined to the hub downloads GZreader's English dictionary (9 MB, Open E
 
 ## Stickers: the packs Kindles download
 
-Managers have a **Notes** tab at the top, with two sub-tabs: **Stickers** and **Paper**. **Stickers** shows the Kindle's own [Stickers window](Notes): a sheet with a tab for each sticker pack, to edit. A Kindle joined to the hub gets its sticker packs from here, not from GZreader's site: the Stickers window's **+ Packs** tab lists the hub's packs, and each Kindle downloads only the ones wanted there. A downloaded pack is then kept as the hub has it: after you change it here, the Kindle brings it up to date by itself at its next check-in (about every half hour with Wi‑Fi on), and a pack you remove here is taken off the Kindles that had it. A pack new here isn't downloaded by itself; it shows in + Packs.
+Managers have a **Customization** tab at the top, with four sub-tabs: **Stickers**, **Paper**, **Wallpapers** and **Ornaments**. **Stickers** shows the Kindle's own [Stickers window](Notes): a sheet with a tab for each sticker pack, to edit. A Kindle joined to the hub gets its sticker packs from here, not from GZreader's site: the Stickers window's **+ Packs** tab lists the hub's packs, and each Kindle downloads only the ones wanted there. A downloaded pack is then kept as the hub has it: after you change it here, the Kindle brings it up to date by itself at its next check-in (about every half hour with Wi‑Fi on), and a pack you remove here is taken off the Kindles that had it. A pack new here isn't downloaded by itself; it shows in + Packs.
 
 - **GZreader's own packs** (Whimsy, Neon dream, Planner) are put in when the hub first starts. After that they're packs like any other: change them or remove them. If you remove one, **Put GZreader's packs back** adds it again as it comes.
 - **+ New pack** makes a pack: type its name in the box that opens there and press Enter. **Rename pack** (or a double-click on the open pack's tab) and **Remove pack** are on its sheet. Names are always typed where they are: Enter or clicking away saves, Esc leaves it as it was. Removing asks on the page, with **Remove** or **Keep**.
@@ -273,7 +275,7 @@ What a file holds is only packs: nothing about people, Kindles or sign-ins. GZre
 
 ## Papers: paper packs and your own backgrounds
 
-**Notes → Paper** holds the paper packs Kindles joined to the hub can download: more pages to draw and write on. A Kindle joined to the hub gets its paper packs from here, not from GZreader's site: when drawing, the Paper window's **+ Packs** tab lists the hub's packs, and each Kindle downloads only the ones wanted there. A downloaded pack is then kept as the hub has it, from the Kindle's next check-in; a pack removed at the hub is taken off the Kindles that had it (pages already drawn on its paper keep it).
+**Customization → Paper** holds the paper packs Kindles joined to the hub can download: more pages to draw and write on. A Kindle joined to the hub gets its paper packs from here, not from GZreader's site: when drawing, the Paper window's **+ Packs** tab lists the hub's packs, and each Kindle downloads only the ones wanted there. A downloaded pack is then kept as the hub has it, from the Kindle's next check-in; a pack removed at the hub is taken off the Kindles that had it (pages already drawn on its paper keep it).
 
 - **GZreader's own papers** come first: **Paper**, **Planners**, **Health** and **Money**, the Paper window's own tabs, with their groups as sub-packs (Lines, Grids and dots, Layouts…; Day, Week, Month…). Each page is marked **GZ**: it comes with GZreader and the Kindle draws it (a dated planner page for this month or year), so there's nothing to upload or download. Here you arrange them:
   - rename a page or a pack;
@@ -293,11 +295,11 @@ What a file holds is only packs: nothing about people, Kindles or sign-ins. GZre
 
 ## Wallpapers: wallpaper packs and your own photos
 
-Managers have a **Wallpapers** tab (beside Notes), which works like Notes → Paper (sub-packs too, though the Kindle's wallpaper window lists a pack's wallpapers together). It holds the wallpaper packs the hub's Kindles can download (Settings → Sleep and wallpaper → Home background → Choose a wallpaper → + Packs). GZreader's two packs are put in when the hub first starts. For your own photos, make a pack and **Upload wallpapers…**: each is made to fit a screen in the browser (1072 × 1448, a JPEG in colour; **Pale** fades it so Home stays easy to read). A wallpaper can be 1000 kB at most, 40 a pack.
+**Customization → Wallpapers** works like Customization → Paper (sub-packs too, though the Kindle's wallpaper window lists a pack's wallpapers together). It holds the wallpaper packs the hub's Kindles can download (Settings → Sleep and wallpaper → Home background → Choose a wallpaper → + Packs). GZreader's two packs are put in when the hub first starts. For your own photos, make a pack and **Upload wallpapers…**: each is made to fit a screen in the browser (1072 × 1448, a JPEG in colour; **Pale** fades it so Home stays easy to read). A wallpaper can be 1000 kB at most, 40 a pack.
 
 ## Ornaments
 
-The **Wallpapers** tab has a second sub-tab, **Ornaments**: the packs of things standing on the bookshelves that the hub's Kindles can download (Bookshelf theme → **Ornament packs…**). It works like **Stickers**:
+**Customization → Ornaments**: the packs of things standing on the bookshelves that the hub's Kindles can download (Bookshelf theme → **Ornament packs…**). It works like **Stickers**:
 
 - **GZreader's own packs** come first: Plants, Clocks and lights, Vases and jugs, Curios (with the sub-packs Figures and Seaside) and Seasonal. Rename, reorder, sort into sub-packs, move to other packs or remove; **Put GZreader's packs back** adds a removed one again. The pumpkin and the Christmas tree keep their seasons wherever you move them.
 - **Your own**: make a pack with **+ New pack**, then **Upload ornaments…**. A photo of one thing on a clear background (a PNG with transparency) works best. The page cuts away the clear edges, makes it 400 pixels at most, in greys, and keeps its colour picture for colour Kindles. Its bottom edge stands on the shelf.
