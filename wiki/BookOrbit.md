@@ -74,7 +74,7 @@ It needs the API key with **Read and write** access and the **Library Dock** per
 
 ## Read-along books
 
-Some EPUBs come with narration. When you download one, choose **With narration** or **Book only**. Opening it asks: **Read**, **Read with narration** (the sentence highlighted as it's read) or **Listen as audiobook**. Narrated books are also on the audiobook player's Shelf (the cassette walkman opens it).
+Some EPUBs come with narration. On a Kindle without audio playback, GZreader downloads **Book only** automatically and skips audiobook choices. On a Kindle with audio playback, including Bluetooth, choose **With narration** or **Book only**. Opening it asks: **Read**, **Read with narration** (the sentence highlighted as it's read) or **Listen as audiobook**. Narrated books are also on the audiobook player's Shelf (the cassette walkman opens it).
 
 **Big narrated books.** The reader reads a whole book file every time it opens, so a book with hundreds of megabytes of narration inside is slow to open (a minute or more on a Kindle 3). When a book has 20 MB or more of narration inside, opening it offers **Move it**: the narration is moved beside the book, once, in the background (a few minutes on an old Kindle; it needs free space for one more copy of the audio while it runs). A book you download is moved without asking. Afterwards the book is a small text-only file that opens in seconds, and its narration is its audiobook in Audiobooks; reading with narration, the walkman and progress sync work as before. Deleting the book removes its narration too; the narration can't be deleted on its own. If you copy the book file somewhere else afterwards, the copy has no narration.
 
