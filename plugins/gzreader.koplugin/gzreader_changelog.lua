@@ -58,6 +58,7 @@ return {
             { short = "Kindle Wi-Fi scans stop waiting when the service reports an error", text = "If the Kindle can’t start or check a Wi-Fi scan, GZreader can retry without waiting through the 20-second scan timeout. Networks now reports that the service is unavailable when a scan fails." },
             { short = "Device hub: with the hub's AI on, everyone's page shows their AI as connected through it", text = "While the hub's AI is on, each person's page on the device hub shows AI as connected: a green dot by AI, and at the top of its section the model their Kindles use through the hub and what they've spent this month against their limit (amber once a limit is reached). A key of their own can still be kept below it; a member sees the same on their own page." },
             { short = "Fewer battery checks during quick page turns", text = "Kindle status bars and menus share one battery icon reading for up to five seconds. The next redraw checks again after plugging in, unplugging or waking up. A percentage shown alone skips the icon checks." },
+            { short = "Large sticker packs open faster", text = "The Stickers window loads just the rows you can see. As you scroll, it frees the pictures that leave the window to keep memory use down." },
         },
     },
     {
