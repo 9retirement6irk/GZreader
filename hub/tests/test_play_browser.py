@@ -58,7 +58,7 @@ def main():
         problems = []
 
         def person(client, width, height):
-            context = browser.new_context(viewport={"width": width, "height": height})
+            context = browser.new_context(has_touch=width < 600, is_mobile=width < 600, viewport={"width": width, "height": height})
             context.add_cookies([{"name": "gzhub_session", "value": client.cookie, "url": base}])
             page = context.new_page()
             page.on("console", lambda msg: problems.append(msg.text) if msg.type == "error" else None)
@@ -105,6 +105,12 @@ def main():
 
         m.goto(base + "/play")
         m.wait_for_selector(".gbcard")
+        for width in (320, 390):
+            m.set_viewport_size({"width": width, "height": 844})
+            check(m.locator(".gbcard").evaluate_all("cards => cards[0].offsetTop === cards[2].offsetTop && cards[3].offsetTop > cards[2].offsetTop")
+                  and m.locator("html").evaluate("e => e.scrollWidth") <= width, "three game cards across at %d" % width)
+        if SHOTS:
+            m.screenshot(path=os.path.join(SHOTS, "play-words-phone.png"))
         check(m.locator(".gbfriends").inner_text().find("1 open game you can join") >= 0, "Maya's Friends tile: an open game")
         m.click(".gbtab[data-tab=tables]")
         check(m.locator(".gbcard[data-card=mancala] .gbbadge").inner_text() == "Open game", "the Mancala card says so")
@@ -258,6 +264,8 @@ def main():
             w.screenshot(path=os.path.join(SHOTS, "play-wordtiles-desktop.png"), full_page=True)
             m.screenshot(path=os.path.join(SHOTS, "play-wordtiles-phone.png"), full_page=True)
         width = m.locator("html").evaluate("e => e.scrollWidth")
+        check(m.locator(".playboard").evaluate("e => e.scrollWidth <= e.clientWidth"), "no sideways scrolling inside Word Tiles")
+        check(m.locator(".wtrack").evaluate("e => e.offsetHeight < 60"), "all seven tiles fit on one row")
         check(width <= 391, "Word Tiles fits a phone: %d" % width)
         # The board's own puzzles (gzhub/puzzles.py, gzhub/tilegames.py): each started from its card's sheet, played by
         # tapping, typing and drawing; Will on a desktop, Maya on her phone
@@ -283,6 +291,8 @@ def main():
 
         def fits(page, what):
             width = page.locator("html").evaluate("e => e.scrollWidth")
+            if page.locator(".playboard").count():
+                check(page.locator(".playboard").evaluate("e => e.scrollWidth <= e.clientWidth"), "no sideways scrolling inside " + what)
             check(width <= 391, "%s fits a phone: %d" % (what, width))
 
         def shot(page, name):
@@ -415,6 +425,8 @@ def main():
             w.click(".mjt[data-tile='%d']" % a)
             w.wait_for_selector(".mjt.picked")
             sent(w, lambda: w.click(".mjt[data-tile='%d']" % b2))
+            # The HTTP response can arrive before the page has removed the pair.
+            w.wait_for_selector(".mjt[data-tile='%d']" % b2, state="detached")
         check(w.locator(".mjt").count() == len(mjg["tiles"]) - 6, "three pairs taken off")
         check(kept(will_id)["mahjong"]["game"]["moves"] == mjg["plan"][:3], "the pairs in Will's record")
         shot(w, "play-mahjong-desktop")
@@ -459,6 +471,25 @@ def main():
         step_is("Five Letters and Groups")
         # On your own: Five Letters and Groups of Four, in the record Will's Kindles share
         solo.change(hub.db, will_id, lambda games: (None, games.update(wordguess={"played": 1, "game": {"answer": "CRANE", "guesses": ["SLATE"]}}) or True))
+        solo.change(hub.db, maya_id, lambda games: (None, games.update(wordguess={"played": 1, "game": {"answer": "CRANE", "guesses": []}}) or True))
+        m.goto(base + "/play/solo/wordguess")
+        m.wait_for_selector("button.flkey")
+        check(not m.locator(".wordform input").evaluate("e => e === document.activeElement"), "the system keyboard stays closed on touch")
+        m.set_viewport_size({"width": 320, "height": 640})
+        check(m.locator(".playboard").evaluate("e => e.scrollWidth <= e.clientWidth && e.getBoundingClientRect().bottom <= innerHeight"),
+              "grid, entry and keyboard fit a short phone")
+        for letter in "CRANX":
+            m.get_by_role("button", name=letter, exact=True).tap()
+        m.locator(".erase").tap()
+        m.get_by_role("button", name="E", exact=True).tap()
+        check(m.input_value(".wordform input") == "CRANE", "type and correct a guess by tapping the keys")
+        m.set_viewport_size({"width": 390, "height": 844})
+        shot(m, "play-fiveletters-phone")
+        m.locator(".wordform button").tap()
+        m.wait_for_selector("text=You got it: CRANE!")
+        m.locator(".userhead a").tap()
+        m.wait_for_selector(".gbcard")
+        check(m.locator("header.top").is_visible(), "back from a game restores the hub navigation")
         w.goto(base + "/play#wordguess")
         w.wait_for_selector(".gbsheet .gbcontinue")  # (a game going: Continue)
         w.click(".gbsheet .gbcontinue")
