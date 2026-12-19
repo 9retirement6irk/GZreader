@@ -227,6 +227,9 @@ require("gzreader_log").buffered = false
 
 local plugin = Grimmory:new{ ui = { menu = { registerToMainMenu = function() end } } }
 
+check(not package.loaded.gzreader_emojikeyboard and not package.loaded.gzreader_hwkeyboard and not package.loaded.gzreader_peninput,
+    "Kindle 3 startup skips the on-screen keyboard extensions and stylus input")
+
 print("Pairing via QR (the phone page)")
 check(not plugin.api:isPaired(), "starts unpaired")
 local screen
@@ -10052,6 +10055,8 @@ do
     reader_opened = was_opened
 end
 rplugin:onReaderReady()
+check(not package.loaded.gzreader_peneraser and rplugin.tts and type(readerui.menu.onKeyPressShowMenu) == "function",
+    "Kindle 3 book opens with read aloud and Menu, without loading the stylus eraser")
 check(rplugin.sync ~= nil, "sync attached to Grimmory book")
 check(rplugin.store.downloads["3"].file_id == 1003, "file id looked up for a download that lacked it")
 for f in pairs(UI.scheduled) do f() end; UI.scheduled = {}   -- initial pull (nothing on server)
@@ -10213,6 +10218,7 @@ NET.connected = false
 reader.pos = 5900
 rplugin.sync.session.start = os.time() - 300
 rplugin:onCloseDocument()
+check(not package.loaded.gzreader_peneraser, "closing the book also leaves the stylus eraser unloaded")
 check(rplugin.store.pending.progress["3"] ~= nil and #rplugin.store.pending.sessions == 1, "offline: progress and session queued")
 local before = json.decode(ctl("/state")).progress["3"].progressPercent
 NET.connected = true

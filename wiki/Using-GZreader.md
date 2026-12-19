@@ -47,6 +47,8 @@ On the Kindle 2, 3 and DX, every entry has a letter next to it: press it to pick
 | Sym | the symbols menu, in a text box |
 | Volume buttons | the volume |
 
+On keyboard Kindles, starting GZreader and opening a book skip the touchscreen keyboard extensions and pen tools to save memory. The **Sym** menu and **Shift + Sym** shortcut work as usual.
+
 ## Kindle 4
 
 Use the 5-way: move with the arrows, **Press** to choose. Go down from the bottom of Home to reach the tabs. **Menu** opens the quick panel, or the options in Notes and Calendar. The page keys turn pages.
