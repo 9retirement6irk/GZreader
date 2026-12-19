@@ -138,6 +138,70 @@ print("== a pen Kindle (Scribe): only the pen draws")
     check(#out.taps == 1 and out.taps[1].pen, "the pen taps the toolbar")
 end)()
 
+print("== smooth pen strokes")
+;(function()
+    local function start(tool, enabled)
+        local sk = Sketch.new{ canvas = CANVAS, per_unit = 2, pen_slot = PEN_SLOT }
+        sk.smooth_pen, sk.writing, sk.width = enabled, tool, 5
+        return sk
+    end
+    local function arc(sk, sample)
+        for _, x in ipairs{ 120, 140 } do sk:frame({ sample(x, 200) }, 1) end
+        local out = sk:frame({ sample(156, 212) }, 1.01)
+        local tip = out.segments[#out.segments]
+        sk:frame({ lift(PEN_SLOT, PEN), lift(0) }, 1.02)
+        return sk:live()[1].points, tip
+    end
+    local sk = start("pen", true)
+    local pts, tip = arc(sk, pen)
+    check(#pts == 4 and pts[2][1] == 140 and pts[3][1] > 148 and pts[3][2] < 106
+        and pts[4][1] == 156 and pts[4][2] == 112, "one extra point bows the chord and keeps every sample")
+    check(tip[3] == 156 and tip[4] == 212, "the newest tip is shown in the same frame")
+    check(sk:undo() and #sk:live() == 0 and sk:redo() and #sk:live() == 1, "one undo and redo for the curved line")
+    local saved = Sketch.fromScene(Drawing.decode(Drawing.encode(sk:scene())), { canvas = CANVAS, per_unit = 2 })
+    local pts2 = saved:live()[1].points
+    check(#pts2 == 4 and pts2[3][1] - pts2[2][1] > 8, "the curved ink stays editable after saving and reopening")
+    local hw = start("pen", true)
+    hw.hw = true
+    check(#arc(start("pen", false), pen) == 3 and #arc(start("pen", true), function(x,y) return finger(0,x,y) end) == 3
+        and #arc(hw, pen) == 3 and #arc(start("highlighter", true), pen) == 3 and #arc(start("shader", true), pen) == 3,
+        "off, finger, recognition, highlighter and shader keep their input points")
+    local plain = start("pen", true)
+    run(plain, { { pen(100, 210) }, { pen(135, 210) }, { pen(170, 210) }, { pen(170, 245) },
+        { pen(170, 240) }, { pen(172, 237) }, { pen(340, 175) }, { hover(340, 175) } }, 1)
+    check(#plain:live()[1].points == 7, "straight lines, corners, reversals, dense points and jumps stay exact")
+    local edge = start("marker", true)
+    edge.pageRect = function(s)
+        local pad = s:radius(s.width)
+        return { x = 0, y = 100 - pad, w = 300, h = 200 }
+    end
+    run(edge, { { pen(100, 212) }, { pen(116, 200) }, { pen(136, 200) }, { hover(136, 200) } }, 1)
+    check(#edge:live()[1].points == 3, "a curve at the top edge stays on the paper")
+    local function pressed(x, pressure, tilt)
+        local p = pen(x, 300)
+        p.pressure, p.tilt_x = pressure, tilt
+        return {p}
+    end
+    local fountain = start("fountain", true)
+    fountain:frame(pressed(100, 205), 1)
+    local out = fountain:frame(pressed(140, 4095), 1.01)
+    local n = #out.segments
+    check(n > 1 and n <= 4 and out.segments[1][5] < out.segments[n][5] and out.segments[n][3] == 140,
+        "a rapid pressure change tapers with at most three extra points")
+    local pencil = start("pencil", true)
+    pencil:frame(pressed(100, 300, 0), 1)
+    local bits = pencil:frame(pressed(140, 3800, 60), 1.01).segments
+    pencil:frame({ hover(140, 300) }, 1.02)
+    local points = pencil:live()[1].points
+    local same = #bits > 1
+    for i, b in ipairs(bits) do
+        local p, q = points[i], points[i + 1]
+        local grain = Sketch.grainDensity("pencil", (p[3] + q[3]) / 2, (p[4] + q[4]) / 2)
+        if b[8] ~= grain or p[3] >= q[3] or p[4] >= q[4] then same = false end
+    end
+    check(same, "pressure and tilt change gradually with the same pencil grain live and on repaint")
+end)()
+
 print("== palm rejection")
 ;(function()
     local sk = Sketch.new{ canvas = CANVAS, pen_only = true, pen_slot = PEN_SLOT, per_unit = 2 }

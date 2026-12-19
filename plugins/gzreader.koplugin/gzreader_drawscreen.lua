@@ -303,6 +303,7 @@ function DrawScreen:init()
     end
     -- a Kindle with a pen: its pressure and tilt make the line heavier (a choice in the pen's panel)
     self.pressure_on = DrawScreen.pressureOn()
+    self.smooth_pen = self.has_pen and G_reader_settings ~= nil and G_reader_settings:isTrue("gzreader_smooth_pen")
     -- draw and hold: a rough shape becomes a clean one (on unless turned off in the Shapes panel)
     self.snap_shapes = not (G_reader_settings and G_reader_settings:isFalse("gzreader_drawing_snap"))
     -- the text tool's Write: what's written with it turns into text (gzreader_handwriting.lua)
@@ -681,6 +682,7 @@ function DrawScreen:syncTool()
     sk.eraser_width = self.eraser_width
     sk.erase_parts = self.erase_parts
     sk.pressure_on = self.pressure_on
+    sk.smooth_pen = self.smooth_pen
     sk.snap_shapes = self.snap_shapes and not hw
     -- the lasso: how near a corner of the frame counts as its handle; another tool lets go of what's chosen
     sk.lasso_handle, sk.lasso_pad = S(26), S(10)
@@ -712,6 +714,7 @@ function DrawScreen:flyoutRows(which)
                 rows[#rows + 1] = { id = "live-colour", row = true, switch = self.live_enabled, label = _("Live colour") }
             end
             rows[#rows + 1] = { id = "pressure", row = true, switch = self.pressure_on, label = _("Pressure and tilt") }
+            rows[#rows + 1] = { id = "smooth-pen", row = true, switch = self.smooth_pen, label = _("Smooth pen strokes") }
         end
     elseif which == "highlighter" then
         for k, w in ipairs(Sketch.WIDTHS) do
@@ -3489,6 +3492,11 @@ function DrawScreen:use(t)
         else self:setTool("sticker"); self:setFlyout(nil) end
     elseif t.id == "tag" then self:setFlyout(self.flyout ~= "tags" and "tags" or nil)
     elseif t.id == "title" then self:setFlyout(nil); self:rename()
+    elseif t.id == "smooth-pen" then
+        self.smooth_pen = not self.smooth_pen
+        keep("gzreader_smooth_pen", self.smooth_pen)
+        self:syncTool()
+        self:setFlyout("pen")
     elseif t.id == "snap" then
         self.snap_shapes = not self.snap_shapes
         keep("gzreader_drawing_snap", self.snap_shapes)

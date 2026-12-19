@@ -46,6 +46,7 @@ return {
             { short = "Colorsoft can check pages for small areas of colour", text = "Under Colour refresh, try Detect colour on pages for coloured text and small illustrations that stay grey. It can take longer to turn a page. Pictures and highlights remains the default." },
             { short = "Erase just part of a line in a drawing", text = "Tap the eraser again and turn on Erase parts of strokes. Rub through a line to leave two editable pieces. Undo restores the whole pass. Turn it off to erase whole strokes again." },
             { short = "Scribe Colorsoft can show colour as you draw", text = "Live colour in the pen menu sends colour while you write or erase and skips the second pass when it succeeds. Turn it off to refresh colours at a pause." },
+            { short = "Smooth pen strokes on the Scribe", text = "Tap the selected pen again and turn on Smooth pen strokes to round fast curves and taper changes in width. It works with the pen, pencil, marker and fountain pen. The pencil also keeps the same shading when you reopen a drawing." },
         },
     },
     {

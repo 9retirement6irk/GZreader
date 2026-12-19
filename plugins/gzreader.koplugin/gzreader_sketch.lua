@@ -751,22 +751,74 @@ function Sketch.edgePoint(r, a, b)
     return a[1] + dx * t, a[2] + dy * t
 end
 
---- A point (canvas pixels) onto the contact's stroke, and its ink segment.
-local function appendPoint(self, contact, cx, cy, out)
+--- Use the same pressure and tilt for live width and pencil grain as
+--- strokeSegments uses to repaint the saved points.
+local function putPoint(self, st, x, y, w, t, out)
+    local pts = st.points
+    local a = pts[#pts] or { x, y }
+    pts[#pts + 1] = { x, y, w, t }
+    if w and a[3] then w = (a[3] + w) / 2 end
+    if t and a[4] then t = (a[4] + t) / 2 end
+    local r = Sketch.toolRadius(st.kind, self:radius(st.width), w, t)
+    local c = self.canvas
+    out.segments[#out.segments + 1] = { a[1] + c.x, a[2] + c.y, x + c.x, y + c.y, r,
+        st.color, Sketch.toolStyle(st.kind).gray, Sketch.grainDensity(st.kind, w, t), st }
+end
+
+--- Signed height of the circular arc over the newest chord, estimated
+--- from three pen samples. A sharp turn or uneven spacing is unreliable.
+--- A short quadratic through this midpoint stays within three pixels.
+local function arcHeight(prev, a, dx, dy, len2)
+    if not prev then return 0 end
+    local u, v = a[1] - prev[1], a[2] - prev[2]
+    local old2 = u * u + v * v
+    if old2 < len2 / 4 or old2 > len2 * 4 then return 0 end
+    local dot = dx * u + dy * v
+    if dot <= 0 or 4 * dot * dot <= old2 * len2 then return 0 end -- 60 degrees or more
+    local sin_half = (u * dy - v * dx) / math.sqrt(old2 * (old2 + len2 + 2 * dot))
+    local h = math.sqrt(len2) * sin_half / (2 * (1 + math.sqrt(1 - sin_half * sin_half)))
+    if math.abs(h) < 0.6 then return 0 end
+    return math.max(-3, math.min(3, h))
+end
+
+--- Fill a sparse gap in this frame. Never hold back a tip or replace
+--- already visible ink. Store the same points that erasing and zoom use.
+local function between(self, contact, a, cx, cy, out, page)
+    local dx, dy = cx - a[1], cy - a[2]
+    local len2 = dx * dx + dy * dy
+    if len2 < 64 or len2 > 120 * 120 then return end
+    local h = arcHeight(contact.previous_sample, a, dx, dy, len2)
+    local st, w, t = contact.stroke, contact.weight, contact.tilt
+    local n = math.ceil(math.sqrt(math.abs(h) / 0.5))
+    if (w and a[3] and w ~= a[3]) or (t and a[4] and t ~= a[4]) then
+        local base = self:radius(st.width)
+        local change = Sketch.toolRadius(st.kind, base, w, t) - Sketch.toolRadius(st.kind, base, a[3], a[4])
+        n = math.max(n, math.abs(change))
+    end
+    if n < 2 then return end
+    local len = math.sqrt(len2)
+    n = math.min(n, 4, math.floor(len / 4))
+    for i = 1, n - 1 do
+        local f = i / n
+        local offset = 4 * f * (1 - f) * h / len
+        local x, y = a[1] + dx * f + dy * offset, a[2] + dy * f - dx * offset
+        if x >= 0 and y >= 0 and x < self.canvas.w and y < self.canvas.h and (not page or inRect(page, x, y)) then
+            local weight = w and a[3] and a[3] + f * (w - a[3]) or w
+            local tilt = t and a[4] and a[4] + f * (t - a[4]) or t
+            putPoint(self, st, x, y, weight, tilt, out)
+        end
+    end
+end
+
+local function appendPoint(self, contact, cx, cy, out, page)
     local pts = contact.stroke.points
     local last = pts[#pts]
     if last and math.abs(cx - last[1]) < Sketch.MIN_STEP and math.abs(cy - last[2]) < Sketch.MIN_STEP then return end
-    -- (a pen that tells how hard it's pressed: each point's weight, and the line as wide)
-    local w = contact.weight
-    -- (and how far it's laid over, for a tool that does something with that)
-    local t = contact.tilt
-    pts[#pts + 1] = { cx, cy, w, t }
-    local kind = contact.stroke.kind
-    local tm = t and (last and last[4] and (last[4] + t) / 2 or t) or nil
-    local r = Sketch.toolRadius(kind, self:radius(contact.stroke.width), w and (last and last[3] and (last[3] + w) / 2 or w) or nil, tm)
-    local from = last or { cx, cy }
-    out.segments[#out.segments + 1] = { from[1] + self.canvas.x, from[2] + self.canvas.y, cx + self.canvas.x, cy + self.canvas.y, r,
-        contact.stroke.color, Sketch.toolStyle(kind).gray, Sketch.grainDensity(kind, w, tm), contact.stroke }
+    if contact.smooth then
+        if last then between(self, contact, last, cx, cy, out, page) end
+        contact.previous_sample = last -- also resets when re-entering the paper
+    end
+    putPoint(self, contact.stroke, cx, cy, contact.weight, contact.tilt, out)
 end
 
 --- A drawing contact at screen (x, y). On paper, the stroke stays on it: it
@@ -783,7 +835,7 @@ local function addPoint(self, contact, x, y, out)
             if prev and prev[3] and contact.stroke then
                 -- leaving the paper: up to its edge, and that piece is done
                 local ex, ey = Sketch.edgePoint(page, prev, { cx, cy })
-                appendPoint(self, contact, ex, ey, out)
+                appendPoint(self, contact, ex, ey, out, page)
                 contact.pieces[#contact.pieces + 1] = contact.stroke
                 self.strokes[#self.strokes + 1] = contact.stroke
                 contact.stroke = nil
@@ -798,11 +850,11 @@ local function addPoint(self, contact, x, y, out)
             if prev and not prev[3] then
                 -- back on the paper: from its edge
                 local ex, ey = Sketch.edgePoint(page, { cx, cy }, prev)
-                appendPoint(self, contact, ex, ey, out)
+                appendPoint(self, contact, ex, ey, out, page)
             end
         end
     end
-    appendPoint(self, contact, cx, cy, out)
+    appendPoint(self, contact, cx, cy, out, page)
 end
 
 local function distToSegment(px, py, ax, ay, bx, by)
@@ -1076,6 +1128,7 @@ local function startContact(self, s, now, out)
         local writing = (pen and self.side_button) and Sketch.shortcutTool(self) or self.writing
         local kind = writing ~= "pen" and Sketch.TOOL_STYLE[writing] and writing or nil
         local style = Sketch.toolStyle(kind)
+        c.smooth = self.smooth_pen and pen and not self.hw and (not kind or kind == "pencil" or kind == "fountain" or kind == "marker")
         c.writing = kind
         c.color = (kind == "highlighter" and self.hl_color) or (kind ~= "highlighter" and self.color) or nil
         c.stroke = { points = {}, width = self.width, color = c.color, kind = kind }
