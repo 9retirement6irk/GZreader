@@ -140,12 +140,15 @@ A picture behind Home and the tabs: **Settings → Sleep and wallpaper → Home 
 
 Tap one and choose **Done**. They're in colour on colour screens and grey elsewhere. If the page is harder to read over a dark one, lower **Opacity** in the same menu. On a Kindle joined to a [device hub](Device-Hub) the packs are the hub's, which can include packs of your own photos.
 
+With a device hub, the wallpaper and the sleep screen are the same on all your Kindles, and the hub's **Customization → Sleep and wallpaper** page sets them too: [Sleep and wallpaper](Device-Hub#sleep-and-wallpaper-the-same-on-all-your-kindles).
+
 ## Sleep screen
 
 While a book is open the sleep screen shows its cover. Elsewhere it shows one of your pictures. Choose in **Settings → Sleep and wallpaper → Wallpaper**:
 
 - a picture from the `screensavers` folder (send them from the setup page's **Sleep screen** tab);
 - a picture from Immich (below);
+- with a [device hub](Device-Hub#sleep-and-wallpaper-the-same-on-all-your-kindles), a picture from one of its wallpaper packs, chosen on the hub;
 - **Today's calendar** or **This week's calendar** ([Calendar](Calendar#on-the-sleep-screen));
 - the last book's cover, your reading progress, and more.
 

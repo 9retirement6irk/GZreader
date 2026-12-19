@@ -288,8 +288,9 @@ end
 
 --- Fetches file `id`.`kind` unless it's here: kept only when it's a picture of
 --- its type and its SHA-256 starts with its id. Returns true, or false, err.
-function Packs:fetchOne(fetch, id, kind, max)
-    local path = self:dir() .. "/files/" .. id .. "." .. kind
+--- (`into`: another folder to keep it in: the hub's sleep pictures, gzreader_wallsync.lua.)
+function Packs:fetchOne(fetch, id, kind, max, into)
+    local path = (into or (self:dir() .. "/files")) .. "/" .. id .. "." .. kind
     if lfs.attributes(path, "mode") == "file" then return true end
     local code, data, over = fetch("files/" .. id .. "." .. kind, max)
     if over then return false, "too_big" end

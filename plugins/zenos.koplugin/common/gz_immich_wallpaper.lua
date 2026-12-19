@@ -190,6 +190,27 @@ function M.setPicture(path)
     return true
 end
 
+--- How the wallpaper is drawn: its opacity (0-100) and whether dark mode inverts it with everything else.
+function M.look()
+    local b = bg(false)
+    local opacity = type(b) == "table" and tonumber(b.opacity) or 100
+    return math.max(0, math.min(100, math.floor(opacity + 0.5))), type(b) ~= "table" or b.invert_with_dark_mode ~= false
+end
+
+--- The wallpaper's opacity and dark-mode inverting set (the hub's Sleep and wallpaper page: gzreader_wallsync.lua).
+--- Saved and drawn again only when one of them changed.
+function M.setLook(opacity, invert)
+    local was_o, was_i = M.look()
+    opacity = math.max(0, math.min(100, math.floor((tonumber(opacity) or was_o) + 0.5)))
+    if invert == nil then invert = was_i end
+    if opacity == was_o and invert == was_i then return false end
+    local b = bg(true)
+    if not b then return false end
+    b.opacity, b.invert_with_dark_mode = opacity, invert and true or false
+    save()
+    return true
+end
+
 --- An image chosen by hand (Wallpaper → Image): not Immich's any more.
 function M.chosenByHand(b)
     if type(b) == "table" and b.gz_immich then b.gz_immich, b.gz_before, b.gz_source = nil, nil, nil end

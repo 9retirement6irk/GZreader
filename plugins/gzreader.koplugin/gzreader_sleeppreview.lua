@@ -8,6 +8,9 @@ small preview of what it shows, instead of a list of radio buttons.
   * A picture from the screensavers folder (a different one each time);
   * With an Immich album chosen (gzreader_immich.lua): the book's cover while
     reading and an Immich picture elsewhere, or an Immich picture always;
+  * With a wallpaper pack of the device hub's chosen for it (the hub's Sleep
+    and wallpaper page; gzreader_wallsync.lua keeps its pictures): the same
+    with one of the pack's pictures;
   * Reading progress (needs reading statistics), Book status;
   * Leave the screen as it is: what the screen showed when Wallpaper opened.
 
@@ -59,6 +62,8 @@ function P.choices()
     local u = ui()
     local immich = G_reader_settings:readSetting("gzreader_immich_album") ~= nil
         or require("gzsleepmode").source(G_reader_settings) == "immich"
+    -- (a pack of the hub's chosen on its Sleep and wallpaper page: gzreader_wallsync.lua)
+    local hub = require("gzsleepmode").source(G_reader_settings) == "hub" or P.hubPicture() ~= nil
     local calendar = P.calendarPlugin() ~= nil
     local list = {
         { id = "auto", label = _("Book cover while reading, a picture elsewhere"), enabled = true },
@@ -67,6 +72,8 @@ function P.choices()
         -- (with an Immich album: Settings → Accounts and services → Photos)
         immich and { id = "immich_auto", label = _("Book cover while reading, an Immich picture elsewhere"), enabled = true } or false,
         immich and { id = "immich", label = _("A picture from your Immich album"), enabled = true } or false,
+        hub and { id = "hub_auto", label = _("Book cover while reading, a picture from your hub elsewhere"), enabled = true } or false,
+        hub and { id = "hub", label = _("A picture from your hub"), enabled = true } or false,
         { id = "readingprogress", label = _("Reading progress"), enabled = u ~= nil and u.statistics ~= nil },
         { id = "bookstatus", label = _("Book status (while reading)"), enabled = true },
         -- (with a calendar: Settings → Accounts and services → Calendar; gzreader_sleepcalendar.lua)
@@ -99,6 +106,21 @@ end
 function P.choose(id)
     require("gzsleepmode").use(G_reader_settings, id)
 end
+
+--- The first picture (by name) in folder `dir`, or nil.
+function P.dirPicture(dir)
+    if lfs.attributes(dir, "mode") ~= "directory" then return nil end
+    local DocumentRegistry = require("document/documentregistry")
+    local names = {}
+    for name in lfs.dir(dir) do
+        if name:sub(1, 1) ~= "." and DocumentRegistry:isImageFile(name) then names[#names + 1] = name end
+    end
+    table.sort(names)
+    return names[1] and (dir .. "/" .. names[1]) or nil
+end
+
+--- The first picture of the hub's pack kept for the sleep screen, or nil.
+function P.hubPicture() return P.dirPicture(require("gzsleepmode").hubDir()) end
 
 --- The first of the Immich album's pictures on the Kindle, or nil.
 function P.immichPicture()
@@ -182,14 +204,14 @@ function P.preview(id, w, h, snapshot)
     elseif id == "random_image" then
         local f = P.firstPicture()
         return { { widget = picture(f and { file = f } or { icon = zen_icons .. "grid.svg" }, w, h) } }
-    elseif id == "immich" then
-        local f = P.immichPicture()
+    elseif id == "immich" or id == "hub" then
+        local f = id == "hub" and P.hubPicture() or P.immichPicture()
         return { { widget = picture(f and { file = f } or { icon = zen_icons .. "grid.svg" }, w, h) } }
-    elseif id == "auto" or id == "immich_auto" then
+    elseif id == "auto" or id == "immich_auto" or id == "hub_auto" then
         local half = math.floor(w / 2)
         local bb = coverBB(book)
         local f
-        if id == "immich_auto" then f = P.immichPicture() else f = P.firstPicture() end
+        if id == "immich_auto" then f = P.immichPicture() elseif id == "hub_auto" then f = P.hubPicture() else f = P.firstPicture() end
         return {
             { widget = picture(bb and { image = bb } or { icon = zen_icons .. "book_closed.svg" }, half, h), left = true },
             { widget = picture(f and { file = f } or { icon = zen_icons .. "grid.svg" }, w - half, h), right = true },

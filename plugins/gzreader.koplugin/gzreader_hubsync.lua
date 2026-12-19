@@ -1,8 +1,10 @@
 --[[--
 What a person's devices keep the same between them, through their hub
 (gzreader_hub.lua's check-in; "state" in hub/README.md): the game board
-(the games going on, the history, the totals, the achievements) and the
-daily paper's settings (how it looks and what it's made with).
+(the games going on, the history, the totals, the achievements), the
+daily paper's settings (how it looks and what it's made with), and the
+wallpaper and sleep screen (gzreader_wallsync.lua; the hub's Sleep and
+wallpaper page sets them too).
 
 Each is one document. A check-in carries a document when it changed here
 since the last one (or this device never had the hub's), with the number of
@@ -24,7 +26,7 @@ store.hub.sync = { [key] = { rev (the hub's version this device has), seen
 local Log = require("gzreader_log")
 
 local Sync = {
-    ORDER = { "paper_settings", "games" },
+    ORDER = { "paper_settings", "games", "wallpaper" },
     SECTIONS = {},
     DEPTH = 40,
 }
@@ -214,6 +216,22 @@ Sync.SECTIONS.games = {
     end,
 }
 
+---------------------------------------------------------------- the wallpaper and sleep screen
+
+Sync.SECTIONS.wallpaper = {
+    name = "the wallpaper and sleep screen",
+    get = function(plugin) return require("gzreader_wallsync").get(plugin) end,
+    apply = function(plugin, value) return require("gzreader_wallsync").apply(plugin, value) end,
+    -- a device new to the hub takes the hub's (chosen on another of the person's Kindles, or on the hub's page); after
+    -- that, a change made here stands
+    merge = function(_plugin, mine, theirs, never)
+        if never then return theirs, true end
+        return mine, false
+    end,
+    -- (each check-in: a picture of the hub's waited for, the sleep screen's pictures)
+    tick = function(plugin) require("gzreader_wallsync").tick(plugin) end,
+}
+
 ---------------------------------------------------------------- the check-in's part
 
 --- What a check-in says: { [key] = { rev, value? } }, or nil when there's
@@ -275,6 +293,9 @@ function Sync.apply(plugin, st, answer)
                 end
             end
         end
+    end
+    for _i, key in ipairs(Sync.ORDER) do
+        if Sync.SECTIONS[key].tick and sent[key] then pcall(Sync.SECTIONS[key].tick, plugin) end
     end
     return changed
 end
