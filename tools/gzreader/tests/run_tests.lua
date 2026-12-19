@@ -1269,14 +1269,24 @@ print("House tab in the Bookshelf view: the rooms as a wall (where things go, th
             and fitems[6].checked_func() == true and fitems[1].checked_func() == false,
             "Edit → Featured room: Follow me, its sensor, the away room, the wait, Always the same room, The first room with a light or speaker")
         tab2.house.here, tab2.featuredRoom = nil, nil
-        check(View.faderKnob(100, 200, 0, 20) == 100 and View.faderKnob(100, 200, 1, 20) == 280 and View.faderKnob(100, 200, 0.5, 20) == 190
-            and View.faderKnob(100, 200, 7, 20) == 280,
-            "the control desk: a fader's knob runs the length of its slot (off at the left, full at the right)")
-        local dsrc = io.open(PLUGIN .. "/gzreader_houseview.lua", "rb"):read("*a")
-        check(dsrc:find("local function deskCard(bb, x, y, w, h, fill, r, rgb)", 1, true) and dsrc:find("local function paintRocker(", 1, true)
-            and dsrc:find("local function paintFader(", 1, true) and dsrc:find("local function paintKey(", 1, true)
-            and dsrc:find("paintRocker(bb, tx + math.floor((tw - rw) / 2)", 1, true) and dsrc:find('_("You\'re here")', 1, true),
-            "the control desk: cards with a hard shadow, rocker switches for the rooms, faders for dimmers, raised keys for scenes and + −")
+        check(View.brightnessSteps(-1) == 0 and View.brightnessSteps(0) == 0
+            and View.brightnessSteps(80) == 4 and View.brightnessSteps(120) == 5,
+            "House brightness: four of five segments at 80%, off and full at the limits")
+        local calls = {}
+        local page = View.bentoLayout(m0, 526, 540, one).pages[1]
+        local z = View.zones(page.cards, { level = function(_, _, prop, value)
+            if prop == "brightness" then calls[#calls + 1] = value end
+        end }, house, one)
+        local climate, room
+        for _, card in ipairs(page.cards) do
+            if card.kind == "featured_room" then
+                room = card
+                for n = 1, 5 do z.by_card[card]["bri" .. n].entry.callback() end
+            elseif card.kind == "climate_hero" then climate = card end
+        end
+        check(table.concat(calls, ",") == "20,40,60,80,100", "House: every brightness step sends its own percentage")
+        check(climate and room and climate.h > room.h and room.y >= climate.y + climate.h + 20
+            and z.by_card[climate].dial.w <= 96, "House: compact dial, larger climate band and space before rooms")
     end)()
     Screen.scaleBySize = was_scale
     Shop.Hot, View.Page.new, UI.setDirty = saved.Hot, saved.Page_new, saved.dirty
