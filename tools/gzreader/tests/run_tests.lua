@@ -6133,20 +6133,23 @@ ctl("/set?dl_stall=false")
     captured.info, captured.confirm = nil, nil
 end)()
 
-print("The Kindle 2/3/DX's screen: four pixels packed at a time, the same bytes")
+print("The Kindle 2/3/DX's screen: eight pixels packed at a time, the same bytes")
 ;(function()
     local ffi = require("ffi")
-    local okb, BB = pcall(require, "ffi/blitbuffer")
+    local saved = package.loaded["ffi/blitbuffer"]
+    local BB = { TYPE_BB4 = 0, TYPE_BB8 = 1 }
+    package.loaded["ffi/blitbuffer"] = BB
     local okf, ShadowFB = pcall(dofile, PLUGIN .. "/../../frontend/device/kindle/shadowfb.lua")
-    check(okb and okf, "shadowfb.lua loads " .. tostring(not okf and ShadowFB or ""))
-    if not (okb and okf) then return end
+    package.loaded["ffi/blitbuffer"] = saved
+    check(okf, "shadowfb.lua loads " .. tostring(not okf and ShadowFB or ""))
+    if not okf then return end
     local function buffers(w, h)
         local sh = { w = w, h = h, stride = w, data = ffi.new("uint8_t[?]", w * h + 16) }
         local fb = { w = w, h = h, stride = w / 2, data = ffi.new("uint8_t[?]", w * h / 2 + 16), getType = function() return BB.TYPE_BB4 end }
         return sh, fb
     end
     local seed = 12345
-    local function rnd(m) seed = (seed * 1103515245 + 12345) % 2147483648; return seed % m end
+    local function rnd(m) seed = (seed * 48271) % 2147483647; return seed % m end
     local mismatches, cases = 0, 0
     for _i, size in ipairs({ { 600, 40 }, { 824, 30 }, { 602, 20 } }) do
         local w, h = size[1], size[2]
@@ -6167,7 +6170,30 @@ print("The Kindle 2/3/DX's screen: four pixels packed at a time, the same bytes"
             cases = cases + 1
         end
     end
-    check(mismatches == 0 and cases == 180, "four at a time: byte for byte what two at a time gives (" .. cases .. " rectangles, both grey levels, " .. mismatches .. " different)")
+    check(mismatches == 0 and cases == 180, "eight at a time: byte for byte what two at a time gives (" .. cases .. " rectangles, both grey levels, " .. mismatches .. " different)")
+    -- Each possible packed byte, plus one pixel against a padded right edge.
+    local sh, fb = buffers(520, 2)
+    sh.w, fb.w = 513, 513
+    sh.setRotation, fb.getRotation = function() end, function() return 0 end
+    BB.new = function() return sh end
+    for inv = 0, 1 do
+        fb.getInverse = function() return inv end
+        for k = 0, 519 do fb.data[k] = k % 256 end
+        ffi.fill(sh.data, 1040, 0x57)
+        local original = ffi.string(fb.data, 520)
+        local scr = { bb = fb }
+        local same = ShadowFB.install(scr)
+        for y = 0, 1 do
+            for x = 0, 519 do
+                local byte = fb.data[y * 260 + math.floor(x / 2)]
+                local grey = x % 2 == 0 and math.floor(byte / 16) or byte % 16
+                local expected = x < 513 and (inv == 1 and 15 - grey or grey) * 17 or 0x57
+                same = same and sh.data[y * 520 + x] == expected
+            end
+        end
+        ShadowFB.pack(sh, fb, 0, 0, 513, 2, inv == 1)
+        check(same and original == ffi.string(fb.data, 520), "all grey pairs unpack and repack, padding untouched, inverse " .. inv)
+    end
     ShadowFB.wide = true
 end)()
 
