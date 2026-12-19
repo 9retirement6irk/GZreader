@@ -32,6 +32,11 @@ own, the AI editor's, mixed, newest first or by section), stories to lead with (
 household's own feeds) or leave out, how old a story may be, and what the hub's AI is asked (notes for the editor;
 the summaries' length, style and notes). An edition carries `house` for the Kindle's Daily.arrange (house_view).
 
+The AI editor can also pick the stories (Paper.add_pick): from up to twice each feed's number, one report of a story
+several outlets carry (the one it finds most factual, complete and even-handed; the story names the others, `also`),
+as many from each feed and section as the day deserves within the household's numbers, and which pages aren't worth
+fetching. One request a paper, kept for the same stories; without an answer to use, the paper is made as without it.
+
 The feeds are read and the stories cut out as gzreader_feeds.lua and gzreader_article.lua do on a Kindle (the same
 patterns, in Python), so a paper looks the same made either way. Standard library only.
 """
@@ -129,6 +134,79 @@ ORDER_SYSTEM_PLAIN = ("You are the editor of a small daily newspaper read on an 
                       "and put what matters or interests most early. Every story once. "
                       "Reply with JSON only: {\"order\":[numbers]}.")
 PICTURE_FIRST = (" Stories marked (picture) have a photograph: the paper opens with one of them.")
+
+
+# The AI editor picks the stories (owner, 2026-12-19: "can the AI editor also be used to make these settings dynamic.
+# Like if multiple outlets have the same story it could choose the best most unbiased one"): it reads more of each
+# feed than the paper prints and chooses what goes in, one report of a story several outlets carry, as many from each
+# feed and section as the day deserves (the household's numbers its limits), and which pages are worth fetching.
+POOL_TIMES = 2          # each feed's newest stories it reads: twice the household's number…
+POOL_PER_FEED = 12      # … at most this many from a feed
+MAX_POOL = 120          # … and in all
+POOL_TEXT = 200         # bytes of how a story begins, with its headline
+PICK_KEEP = 12 * 3600   # a pick kept for the same stories (any of the household's papers with them)
+MAX_ALSO = 4            # other outlets named under a story
+PICK_SYSTEM = ("You are the editor of a small daily newspaper read on an e-reader. "
+               "You are given today's candidate stories from the reader's news feeds, numbered, each with its section, its outlet, "
+               "its headline and how it begins. Choose the stories the paper prints. "
+               "When several outlets report the same event, print one report of it: the one that is most factual, complete and even-handed, "
+               "with the least loaded, sensational or one-sided language (judge how each is written, not which outlet wrote it), "
+               "and list the others under \"same\" with the one you printed. "
+               "Leave out trivial, promotional and near-empty items. "
+               "Print as many as the day's news deserves, at most {per_feed} from any one outlet and {per_section} in any one section: "
+               "with those limits the paper would print {usual} today; print fewer on a quiet day, but at least {least}. "
+               "Under \"feed_only\", list the printed stories whose own web page isn't worth fetching: not an article (a video, podcast, "
+               "live updates, gallery, listing or advert), or already whole in the feed. "
+               "Reply with JSON only: {{\"pick\":[numbers, most important first],\"same\":{{\"printed number\":[numbers]}},\"feed_only\":[numbers]}}.")
+NOTES_FOR_PICK = "\n\nThe household's notes for the editor (follow them for what to print; the reply is still JSON only):\n"
+
+
+def pick_system(per_feed=PER_FEED, per_section=PER_SECTION, usual="N", least="a third of N", notes=""):
+    """What the AI editor is told when it picks the stories."""
+    return PICK_SYSTEM.format(per_feed=per_feed, per_section=per_section, usual=usual, least=least) + (NOTES_FOR_PICK + notes if notes else "")
+
+
+def least_of(usual):
+    """The fewest stories the AI editor may print: a third of the usual paper, 5 at least (or all when fewer)."""
+    return max(min(usual, 5), usual // 3)
+
+
+def pick_from(reply, count):
+    """The AI editor's pick, read from its answer, for `count` candidates: { pick: [n, …] (each once, most important
+    first), same: { n: [m, …] } (set aside for a printed one), feed_only: {n, …} (printed, no page fetched) }, or None."""
+    m = re.search(r"\{.*\}", reply or "", re.S)
+    try:
+        data = json.loads(m.group(0)) if m else None
+    except ValueError:
+        data = None
+    if not isinstance(data, dict) or not isinstance(data.get("pick"), list):
+        return None
+
+    def num(v):
+        n = v if isinstance(v, int) and not isinstance(v, bool) else (int(v) if isinstance(v, str) and v.strip().isdigit() else None)
+        return n if n is not None and 1 <= n <= count else None
+    pick = []
+    for v in data["pick"]:
+        n = num(v)
+        if n and n not in pick:
+            pick.append(n)
+    if not pick:
+        return None
+    printed, used, same = set(pick), set(pick), {}
+    groups = data.get("same") if isinstance(data.get("same"), dict) else {}
+    for k, vs in groups.items():
+        n = num(k)
+        if n in printed and isinstance(vs, list):
+            others = []
+            for x in (num(v) for v in vs):
+                if x and x not in used:
+                    used.add(x)
+                    others.append(x)
+            if others:
+                same[n] = others
+    marks = data.get("feed_only") if isinstance(data.get("feed_only"), list) else []
+    feed_only = {n for n in (num(v) for v in marks) if n in printed}
+    return {"pick": pick, "same": same, "feed_only": feed_only}
 
 
 def order_system(good=True, pictures=False, notes=""):
@@ -739,17 +817,44 @@ def clean_settings(raw):
             "order": pick("order", ORDERS, "kindle"), "lead_words": words(raw.get("lead_words")),
             "lead_household": raw.get("lead_household") is True, "leave_out": words(raw.get("leave_out")),
             "fresh_hours": pick("fresh_hours", FRESH_CHOICES, FRESH // 3600),
-            # (what the hub's AI is asked)
+            # (what the hub's AI is asked; the AI editor picking the stories, off unless chosen)
+            "ai_pick": raw.get("ai_pick") is True,
             "ai_good": raw.get("ai_good") is not False, "editor_notes": notes_text(raw.get("editor_notes"), MAX_NOTES),
             "summary_length": pick("summary_length", tuple(LENGTHS), "usual"), "summary_style": pick("summary_style", tuple(STYLES), "neutral"),
             "summary_notes": notes_text(raw.get("summary_notes"), MAX_SUMMARY_NOTES)}
+
+
+def plain_sections(by_topic, order, per_feed, per_section):
+    """The paper without the AI editor picking: in each section, its feeds' newest stories taking turns (`per_feed`
+    from each at most, `per_section` in all), each story once (by its headline or address) across the paper."""
+    sections, seen = [], set()
+    for topic in order:
+        items, rnd = [], 0
+        while len(items) < per_section and rnd < per_feed:
+            anything = False
+            for lst in by_topic[topic]:
+                if rnd < len(lst):
+                    anything = True
+                    it = lst[rnd]
+                    k = _key(it)
+                    if k not in seen and not (it.get("link") and it["link"] in seen) and len(items) < per_section:
+                        seen.add(k)
+                        if it.get("link"):
+                            seen.add(it["link"])
+                        items.append(it)
+            if not anything:
+                break
+            rnd += 1
+        if items:
+            sections.append({"topic": topic, "items": items})
+    return sections
 
 
 def house_of(s):
     """What of the household's settings goes into making an edition (an ask's `house`)."""
     return {"order": s["order"], "lead_words": s["lead_words"], "lead_household": s["lead_household"],
             "household": [f["url"] for f in s["feeds"]], "leave_out": s["leave_out"], "fresh": s["fresh_hours"] * 3600,
-            "ai_good": s["ai_good"], "editor_notes": s["editor_notes"],
+            "pick": s["ai_pick"], "ai_good": s["ai_good"], "editor_notes": s["editor_notes"],
             "summary": [s["summary_length"], s["summary_style"], s["summary_notes"]]}
 
 
@@ -874,6 +979,7 @@ class Paper:
         self.lock = threading.Lock()
         self.generation = 0  # invalidates private paper work when disabled
         self.feeds, self.pages, self.orders = {}, {}, {}     # url → (at, parsed, why); link → (at, text, lead); key → order
+        self.picks = {}                                      # the stories' key → (at, the AI editor's pick)
         self.pics = {}                                       # url → (at, id, kind) or (at, None, why)
         self.jobs = {}                                       # device id → { done, edition, started, ask }
         self.previews = {}                                   # what's previewed ("person:3", "household") → the same
@@ -907,6 +1013,7 @@ class Paper:
         self.jobs.clear()
         self.previews.clear()
         self.feeds.clear()
+        self.picks.clear()
         folder = os.path.join(self.dir, "feeds")
         for name in os.listdir(folder):
             if re.fullmatch(r"\d+\.json(?:\.tmp)?", name):
@@ -1057,6 +1164,8 @@ class Paper:
                 self.jobs.pop(k, None)
             if len(self.orders) > 200:
                 self.orders.clear()
+            for k in [k for k, v in self.picks.items() if now - v[0] > PICK_KEEP]:
+                self.picks.pop(k, None)
 
     # ------------------------------------------------------------ an edition
     def build(self, feeds, ask, day, now=None, who=None, generation=None):
@@ -1073,12 +1182,17 @@ class Paper:
         lead_words = house.get("lead_words") or []
         home = set(house.get("household") or []) if house.get("lead_household") else set()
         per_feed = ask.get("per_feed") or PER_FEED
+        per_section = ask.get("per_section") or PER_SECTION
+        ai_on = self.ai is not None and self.ai.ready() and self.ai.paper(None)["on"]
+        # (the AI editor picking the stories: it reads more of each feed than the paper prints)
+        picking = bool(house.get("pick")) and ai_on
+        considered = min(POOL_PER_FEED, max(per_feed, per_feed * POOL_TIMES)) if picking else per_feed
         with concurrent.futures.ThreadPoolExecutor(8) as pool:
             parsed = list(pool.map(lambda f: self.feed(f["url"], generation), feeds))
         with self.lock:
             if generation is not None and generation != self.generation:
                 return None, "off"
-        by_topic, order, failed, seen = {t: [] for t in TOPICS}, list(TOPICS), [], set()
+        by_topic, order, failed = {t: [] for t in TOPICS}, list(TOPICS), []
         got_any, left_out, leading = False, 0, set()
         for f, (p, _why) in zip(feeds, parsed):
             if not p:
@@ -1094,42 +1208,32 @@ class Paper:
                 fresh = older[:1]
             if leave:
                 # (left out: the stories that mention what the household doesn't want; counted among those it'd have had)
-                left_out += sum(1 for it in fresh[:per_feed] if mentions(it, leave))
+                left_out += sum(1 for it in fresh[:considered] if mentions(it, leave))
                 fresh = [it for it in fresh if not mentions(it, leave)]
-            for it in fresh[:per_feed]:
+            for it in fresh[:considered]:
                 if f["url"] in home or mentions(it, lead_words):
                     leading.add(id(it))
             topic = f["topic"] or OWN_TOPIC
             if topic not in by_topic:
                 by_topic[topic] = []
                 order.append(topic)
-            by_topic[topic].append(fresh[:per_feed])
+            by_topic[topic].append(fresh[:considered])
         if not got_any:
             return None, "unreachable" if failed else "no feeds"
-        sections = []
-        for topic in order:
-            items, rnd = [], 0
-            per_section = ask.get("per_section") or PER_SECTION
-            while len(items) < per_section:
-                anything = False
-                for lst in by_topic[topic]:
-                    if rnd < len(lst):
-                        anything = True
-                        it = lst[rnd]
-                        k = _key(it)
-                        if k not in seen and not (it.get("link") and it["link"] in seen) and len(items) < per_section:
-                            seen.add(k)
-                            if it.get("link"):
-                                seen.add(it["link"])
-                            items.append(it)
-                if not anything:
-                    break
-                rnd += 1
-            if items:
-                sections.append({"topic": topic, "items": items})
+        sections = plain_sections(by_topic, order, per_feed, per_section)
         if not sections:
             return None, "empty"
         edition = {"day": day, "at": int(now), "sections": sections, "failed": failed, "made_by": "hub"}
+        feed_only = set()
+        if picking:
+            # (the AI editor's pick, when it gave one: else the newest from each feed, as without it)
+            got = self.add_pick(by_topic, order, per_feed, per_section, sum(len(s["items"]) for s in sections),
+                                house.get("editor_notes") or "", who)
+            if got:
+                edition["sections"], edition["picked"], feed_only = got
+                sections = edition["sections"]
+            else:
+                edition["picked"] = {"by": None}
         if left_out:
             edition["left_out"] = left_out
         view = house_view(house, [{"s": s + 1, "i": i + 1} for s, sec in enumerate(sections) for i, it in enumerate(sec["items"])
@@ -1138,13 +1242,13 @@ class Paper:
             edition["house"] = view
         front = self.front(edition)
         if ask.get("full", True):
-            edition["full"], edition["pages"] = self.add_full_text(front)
+            edition["full"], edition["pages"] = self.add_full_text(front, feed_only)
         width = (ask.get("screen") or {}).get("w") if isinstance(ask.get("screen"), dict) else None
         if ask.get("pictures", True):
             edition["pictures"] = self.add_pictures(front, width if isinstance(width, int) else None)
         for it in (x for s in sections for x in s["items"]):
             it.pop("pictures", None)
-        if self.ai is not None and self.ai.ready() and self.ai.paper(None)["on"]:
+        if ai_on:
             mode = house.get("order") or "kindle"
             summary = house.get("summary") or ["usual", "neutral", ""]
             if who:
@@ -1168,8 +1272,91 @@ class Paper:
         secs = edition["sections"]
         return [secs[s - 1]["items"][i - 1] for s, i in reading_order(edition)]
 
-    def add_full_text(self, front):
-        wanted = [it for it in front if it.get("link") and len(it.get("text", "").encode("utf-8")) < FULL_ENOUGH][:MAX_FULL]
+    def add_pick(self, by_topic, order, per_feed, per_section, usual, notes, who):
+        """The AI editor picks the stories from the candidates (each feed's newest, more than the paper prints): the
+        sections it gives ([ {topic, items} ], each section's in the AI's order, most important first; each feed and
+        section within the household's numbers), `picked` ({ by: "ai", from, kept, same }), and the stories whose
+        page isn't fetched (ids). A story it chose over others' reports of the same event names their outlets
+        (`also`). Asked once for the same stories and notes (`who`: under whom; None, a preview: only a pick already
+        made). None when there's no pick to use."""
+        cands, also_exact, seen = [], {}, {}
+        rnd = 0
+        while len(cands) < MAX_POOL:
+            anything = False
+            for t, topic in enumerate(order):
+                for lst in by_topic[topic]:
+                    if rnd < len(lst) and len(cands) < MAX_POOL:
+                        anything = True
+                        it = lst[rnd]
+                        k = _key(it)
+                        first = seen.get(k) or (seen.get(it["link"]) if it.get("link") else None)
+                        if first is not None:
+                            # (the same headline or address from another feed: one candidate, the other outlet named)
+                            also_exact.setdefault(id(first), []).append(it.get("source"))
+                            continue
+                        seen[k] = it
+                        if it.get("link"):
+                            seen[it["link"]] = it
+                        cands.append((t, len(cands), topic, id(lst), it))
+            if not anything:
+                break
+            rnd += 1
+        cands.sort(key=lambda c: (c[0], c[1]))
+        if len(cands) < 2:
+            return None
+        least = least_of(usual)
+        key = _id(json.dumps([[c[2], c[4].get("source"), _key(c[4]), c[4].get("link")] for c in cands] + [per_feed, per_section, least, notes]))
+        with self.lock:
+            kept = self.picks.get(key)
+        result = kept[1] if kept and self.clock() - kept[0] < PICK_KEEP else None
+        if result is None and who:
+            lines = []
+            for n, (_t, _seq, topic, _f, it) in enumerate(cands, 1):
+                opening = cut(re.sub(r"\s+", " ", it.get("text", "")).strip(), POOL_TEXT)
+                lines.append("%d. [%s] %s: %s%s" % (n, topic, it.get("source") or "?", it["title"], (" \u2014 " + opening) if opening else ""))
+            reply, _status = self._ask_ai(who, {"system": pick_system(per_feed, per_section, usual, least, notes), "max_tokens": 1200,
+                                                "text": "The stories:\n" + "\n".join(lines)})
+            result = pick_from(reply, len(cands))
+            if result:
+                with self.lock:
+                    self.picks[key] = (self.clock(), result)
+        if not result:
+            return None
+        per_f, per_s, chosen = {}, {}, []
+        for n in result["pick"]:
+            _t, _seq, topic, feed, it = cands[n - 1]
+            if per_f.get(feed, 0) >= per_feed or per_s.get(topic, 0) >= per_section:
+                continue
+            per_f[feed], per_s[topic] = per_f.get(feed, 0) + 1, per_s.get(topic, 0) + 1
+            chosen.append(n)
+        if len(chosen) < min(3, usual):
+            return None
+        sections, set_aside = [], 0
+        for topic in order:
+            items = []
+            for n in chosen:
+                it = cands[n - 1][4]
+                if cands[n - 1][2] != topic:
+                    continue
+                others = [cands[m - 1][4].get("source") for m in result["same"].get(n, [])] + also_exact.get(id(it), [])
+                set_aside += len(others)
+                names = []
+                for name in others:
+                    if name and name != it.get("source") and name not in names:
+                        names.append(name)
+                if names:
+                    it["also"] = names[:MAX_ALSO]
+                items.append(it)
+            if items:
+                sections.append({"topic": topic, "items": items})
+        feed_only = {id(cands[n - 1][4]) for n in chosen if n in result["feed_only"]}
+        return sections, {"by": "ai", "from": len(cands), "kept": len(chosen), "same": set_aside}, feed_only
+
+    def add_full_text(self, front, skip=()):
+        """Whole stories: the page of each story the feed only begins (`skip`: ids of those the AI editor said aren't
+        worth it), in the front page's order, MAX_FULL at most, until FULL_SECONDS have gone."""
+        wanted = [it for it in front if it.get("link") and len(it.get("text", "").encode("utf-8")) < FULL_ENOUGH
+                  and id(it) not in skip][:MAX_FULL]
         started = self.clock()
 
         def one(it):

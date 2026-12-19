@@ -706,6 +706,11 @@ check(Paper.pulledDown({ direction = "south", pos = { x = 10, y = 5 } }) and not
     "a swipe down from the top (on the paper or a story): the quick panel; lower down, or another way: not")
 check(Paper.articleText({ title = "T", text = "short", link = "https://x.example.com/1", source = "S" }):find("only a summary", 1, true),
     "a short text says it's the feed's summary")
+-- the hub's AI editor chose this report over other outlets' (gzhub/dailypaper.py's add_pick): it names them, four at most
+local chosen = Paper.articleText({ title = "T", text = "The story.", source = "World Desk", also = { "City Wire", 7, "Metro Daily", "A", "B", "C" } })
+check(chosen == "World Desk\n\nAlso reported by City Wire, Metro Daily, A, B. The AI editor chose this report.\n\nThe story.",
+    "a story the AI editor chose over others' reports names those outlets, after its byline")
+check(not Paper.articleText({ title = "T", text = "x", also = "City Wire" }):find("Also reported", 1, true), "…and nothing when there are none")
 Daily.edition, Daily.loaded = nil, true
 check(Paper.statusText(plugin) == "comes when Wi-Fi is on", "… and Home says when it comes")
 
