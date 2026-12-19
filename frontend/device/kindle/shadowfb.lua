@@ -24,9 +24,9 @@ local ffi = require("ffi")
 local BB = require("ffi/blitbuffer")
 local logger = require("logger")
 
-local band, bor, rshift, lshift = bit.band, bit.bor, bit.rshift, bit.lshift
+local band, bor, rshift = bit.band, bit.bor, bit.rshift
 
-local ShadowFB = { wide = true } -- (wide: four pixels at a time, see pack)
+local ShadowFB = { wide = true } -- (wide: eight pixels at a time, see pack)
 
 --- Copy the physical rectangle (x, y, w, h) of `shadow` (8 bit) into an
 --- 8-bit `fb`, grey levels flipped when `invert`.
@@ -69,16 +69,15 @@ function ShadowFB.pack(shadow, fb, x, y, w, h, invert)
     local pairs_n = rshift(w, 1)
     local last_odd = band(w, 1) == 1 -- (only at an odd-width right edge)
     local flip = invert and 0xFF or 0x00
-    -- GZreader: four pixels at a time where the rows allow it (one 32-bit
-    -- read, one 16-bit write; 35–43 % less time than two at a time). Only
+    -- GZreader: eight pixels per loop (two 32-bit reads, two 16-bit writes). Only
     -- aligned (the Nook's ARM faults on unaligned words, and so may others):
     -- the shadow's rows on 4 bytes, the framebuffer's on 2; a pair first
     -- when x is 2 past a multiple of 4.
-    local lead, quads = 0, 0
+    local lead, groups = 0, 0
     if ShadowFB.wide and ffi.abi("le") and band(sstride, 3) == 0 and band(dstride, 1) == 0
             and band(tonumber(ffi.cast("uintptr_t", sp)), 3) == 0 and band(tonumber(ffi.cast("uintptr_t", dp)), 1) == 0 then
         lead = band(x, 3) == 2 and 1 or 0
-        if pairs_n > lead then quads = rshift(pairs_n - lead, 1) end
+        if pairs_n > lead then groups = rshift(pairs_n - lead, 2) end
     end
     local flip32 = invert and 0xFFFFFFFF or 0
     for row = y, y + h - 1 do
@@ -90,16 +89,20 @@ function ShadowFB.pack(shadow, fb, x, y, w, h, invert)
             d[i] = bor(band(a, 0xF0), rshift(b, 4))
         end
         local done = lead
-        if quads > 0 then
+        if groups > 0 then
             local s32 = ffi.cast("uint32_t *", s + 2 * lead)
             local d16 = ffi.cast("uint16_t *", d + lead)
-            for q = 0, quads - 1 do
+            -- Make the two packed bytes in bits 0..7 and 16..23, then
+            -- slide the upper byte down. The 16-bit store drops its old copy.
+            for q = 0, 2 * groups - 1, 2 do
                 local v = bit.bxor(s32[q], flip32)
-                local lo = bor(band(v, 0xF0), band(rshift(v, 12), 0x0F))
-                local hi = bor(band(rshift(v, 16), 0xF0), band(rshift(v, 28), 0x0F))
-                d16[q] = bor(lo, lshift(hi, 8))
+                local p = bor(band(v, 0x00F000F0), band(rshift(v, 12), 0x000F000F))
+                d16[q] = bor(p, rshift(p, 8))
+                v = bit.bxor(s32[q + 1], flip32)
+                p = bor(band(v, 0x00F000F0), band(rshift(v, 12), 0x000F000F))
+                d16[q + 1] = bor(p, rshift(p, 8))
             end
-            done = lead + 2 * quads
+            done = lead + 4 * groups
         end
         for i = done, pairs_n - 1 do
             local a = bit.bxor(s[2 * i], flip)
@@ -129,10 +132,14 @@ local function unpackScreen(fb, shadow, invert)
     for row = 0, fb.h - 1 do
         local s = sp + row * sstride
         local d = dp + row * dstride
-        for col = 0, fb.w - 1 do
-            local byte = d[rshift(col, 1)]
-            local nib = band(col, 1) == 0 and rshift(byte, 4) or band(byte, 0x0F)
-            s[col] = bit.bxor(bor(nib * 16, nib), flip)
+        -- Each byte holds two grey levels. Expand 0..15 to 0..255.
+        for i = 0, rshift(fb.w, 1) - 1 do
+            local byte = bit.bxor(d[i], flip)
+            s[2 * i] = rshift(byte, 4) * 17
+            s[2 * i + 1] = band(byte, 0x0F) * 17
+        end
+        if band(fb.w, 1) == 1 then
+            s[fb.w - 1] = rshift(bit.bxor(d[rshift(fb.w, 1)], flip), 4) * 17
         end
     end
 end
