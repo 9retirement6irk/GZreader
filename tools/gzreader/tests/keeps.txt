@@ -95,6 +95,7 @@
 3 plugins/zenos.koplugin/modules/filebrowser/patches/incompatible_plugins_check.lua
 4 plugins/zenos.koplugin/modules/filebrowser/patches/metadata_editor.lua
 20 plugins/zenos.koplugin/modules/filebrowser/patches/navbar.lua
+2 plugins/zenos.koplugin/modules/filebrowser/patches/standalone_page.lua
 21 plugins/zenos.koplugin/modules/filebrowser/patches/status_bar.lua
 1 plugins/zenos.koplugin/modules/filebrowser/patches/zen_renderer.lua
 1 plugins/zenos.koplugin/modules/global/global.lua
