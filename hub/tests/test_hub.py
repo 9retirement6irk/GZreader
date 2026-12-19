@@ -4125,14 +4125,20 @@ class Papers(HubCase):
         self.assertEqual(self.fetch("/papers/file/" + name)[0], 303)  # (signed out: to the sign-in page)
         # the old address of a person's daily paper still goes where it went
         self.assertEqual(self.web.get("/paper")[0], 303)
-        # someone who isn't a manager: no page, no tab, no data, no changes
+        # someone who isn't a manager: the page of their own packs (none yet), not the household's (PersonalPacks has more)
         self.web.post("/people/add", {"csrf": self.web.csrf(), "username": "maya", "display_name": "Maya", "password": "another long one", "password2": "another long one"})
         maya = Client(self.port)
         maya.post("/login", {"username": "maya", "password": "another long one"})
-        self.assertEqual(maya.get("/papers")[0], 404)
-        self.assertNotIn('href="/papers"', maya.get("/games")[1])
-        self.assertEqual(maya.get("/papers/data")[0], 404)
-        self.assertEqual(self.call("/papers/pack/add", {"name": "Mine"}, client=maya)[0], 404)
+        status, text, _h = maya.get("/papers")
+        self.assertEqual(status, 200)
+        self.assertIn('data-manager=""', text)
+        self.assertIn("Your own paper packs", text)
+        self.assertNotIn('href="/dailypaper"', text)
+        self.assertIn('class="tab" href="/stickers" title="Customization"', maya.get("/games")[1])
+        mine = maya.get("/papers/data")[1]
+        self.assertEqual((json.loads(mine)["packs"], json.loads(mine)["missing"]), ([], []))
+        self.assertEqual(self.call("/papers/pack/rename", {"pack": state["packs"][0]["id"], "name": "Mine"}, client=maya)[0], 400)
+        self.assertEqual(self.call("/papers/restore", {}, client=maya)[0], 404)
         # a change needs the page's token
         self.assertEqual(self.call("/papers/pack/add", {"name": "Mine"}, csrf="wrong")[0], 403)
 
@@ -4328,8 +4334,8 @@ class Wallpapers(Papers):
         self.web.post("/people/add", {"csrf": self.web.csrf(), "username": "maya", "display_name": "Maya", "password": "another long one", "password2": "another long one"})
         maya = Client(self.port)
         maya.post("/login", {"username": "maya", "password": "another long one"})
-        self.assertEqual(maya.get("/wallpapers")[0], 404)
-        self.assertEqual(maya.get("/wallpapers/data")[0], 404)
+        self.assertIn("Your own wallpaper packs", maya.get("/wallpapers")[1])  # (a member's: their own packs only)
+        self.assertEqual(json.loads(maya.get("/wallpapers/data")[1])["packs"], [])
 
     def test_a_pack_of_your_own_backgrounds(self):
         pack = self.call("/wallpapers/pack/add", {"name": "Holidays"})[1]["made"]
@@ -4688,14 +4694,20 @@ class Stickers(HubCase):
         self.assertIn("default-src 'none'", headers["Content-Security-Policy"])
         self.assertNotIn("script-src", headers["Content-Security-Policy"])
         self.assertEqual(self.fetch("/stickers/file/" + name)[0], 303)  # (signed out: to the sign-in page)
-        # someone who isn't a manager: no page, no tab, no data, no changes
+        # someone who isn't a manager: the page of their own packs (none yet), not the household's (PersonalPacks has more)
         self.web.post("/people/add", {"csrf": self.web.csrf(), "username": "maya", "display_name": "Maya", "password": "another long one", "password2": "another long one"})
         maya = Client(self.port)
         maya.post("/login", {"username": "maya", "password": "another long one"})
-        self.assertEqual(maya.get("/stickers")[0], 404)
-        self.assertNotIn('href="/stickers"', maya.get("/games")[1])
-        self.assertEqual(maya.get("/stickers/data")[0], 404)
-        self.assertEqual(self.call("/stickers/pack/add", {"name": "Mine"}, client=maya)[0], 404)
+        status, text, _h = maya.get("/stickers")
+        self.assertEqual(status, 200)
+        self.assertIn('data-manager=""', text)
+        self.assertIn("Your own sticker packs", text)
+        self.assertIn('class="tab" href="/stickers" title="Customization"', maya.get("/games")[1])
+        mine = json.loads(maya.get("/stickers/data")[1])
+        self.assertEqual((mine["packs"], mine["missing"], "people" in mine), ([], [], False))
+        self.assertEqual(self.call("/stickers/pack/remove", {"pack": state["packs"][0]["id"]}, client=maya)[0], 400)
+        self.assertEqual(self.call("/stickers/restore", {}, client=maya)[0], 404)
+        self.assertEqual(len(self.call("/stickers/data")[1]["packs"]), 3)
         # a change needs the page's token
         self.assertEqual(self.call("/stickers/pack/add", {"name": "X"}, csrf="wrong")[0], 403)
         self.assertEqual(self.call("/stickers/upload?pack=1&file=a.svg", raw=self.SVG, csrf="wrong", ctype="application/octet-stream")[0], 403)
@@ -4853,6 +4865,146 @@ class Stickers(HubCase):
             self.assertEqual(a.read(), b.read())
         self.assertEqual(sorted(os.listdir(os.path.join(mine, "files"))), sorted(os.listdir(os.path.join(site, "files"))))
         self.assertEqual(os.path.realpath(stickers.default_dir()), os.path.realpath(mine))
+
+
+class PersonalPacks(HubCase):
+    """A person's own packs (gzhub/stickers.py `scope`, `set_owner`): a member's Customization pages show and change only
+    theirs, only their Kindles get them; a manager sees every pack, makes one a person's own and the household's again."""
+
+    SVG = Stickers.SVG
+    JPEG = Wallpapers.JPEG
+
+    def setUp(self):
+        super().setUp()
+        self.make_admin()
+        self.will = self.hub.db.user_by_name("will")["id"]
+        self.web.post("/people/add", {"csrf": self.web.csrf(), "username": "maya", "display_name": "Maya", "password": "another long one", "password2": "another long one"})
+        self.maya = self.hub.db.user_by_name("maya")["id"]
+        self.maya_web = Client(self.port)
+        self.maya_web.post("/login", {"username": "maya", "password": "another long one"})
+        self.mine = self.enrol(name="Will's Kindle")[1]["token"]
+        _s, text, _h = self.maya_web.post("/devices/add", {"csrf": self.maya_web.csrf()})
+        self.hers = self.enrol(re.search(r'class="code">([A-Z0-9-]+)<', text).group(1), name="Maya's Kindle")[1]["token"]
+
+    call = Stickers.call
+
+    def device(self, path, token):
+        status, data, _h = Stickers.fetch(self, path, headers={"Authorization": "Bearer " + token})
+        return status, (json.loads(data) if data[:1] == b"{" else data)
+
+    def slugs(self, kind, token):
+        return [pack["slug"] for pack in self.device("/api/v1/%s/index.json" % kind, token)[1]["packs"]]
+
+    def test_a_members_own_sticker_packs(self):
+        household = [pack["slug"] for pack in self.call("/stickers/data")[1]["packs"]]
+        made = self.call("/stickers/pack/add", {"name": "Maya's doodles"}, client=self.maya_web)[1]
+        self.assertEqual([(pack["name"], pack["owner"]) for pack in made["packs"]], [("Maya's doodles", self.maya)])
+        self.assertEqual(made["me"], {"id": self.maya, "manager": False})
+        self.assertNotIn("people", made)
+        pack = made["made"]
+        status, state = self.call("/stickers/upload?pack=%d&file=leaf.svg" % pack, raw=self.SVG, client=self.maya_web, ctype="application/octet-stream")
+        self.assertEqual((status, state["packs"][0]["items"][0]["name"]), (200, "Leaf"))
+        file = state["packs"][0]["items"][0]["file"]
+        # her Kindle: the household's packs and hers; everyone else's: the household's only, and not her stickers' files
+        self.assertEqual(self.slugs("stickers", self.hers), household + ["maya-s-doodles"])
+        self.assertEqual(self.slugs("stickers", self.mine), household)
+        self.assertEqual(self.device("/api/v1/stickers/files/" + file, self.hers)[0], 200)
+        self.assertEqual(self.device("/api/v1/stickers/files/" + file, self.mine)[0], 404)
+        # a manager's page: every pack, hers marked as hers, and who can be given one
+        state = self.call("/stickers/data")[1]
+        self.assertEqual([(p["slug"], p["owner"]) for p in state["packs"]][-1], ("maya-s-doodles", self.maya))
+        self.assertEqual([one["name"] for one in state["people"]], ["will", "Maya"])
+        self.assertEqual(state["me"], {"id": self.will, "manager": True})
+        # the household's packs aren't hers to change, nor anything in them; hers are
+        whimsy = state["packs"][0]
+        sticker = whimsy["items"][0]["id"]
+        group = self.call("/stickers/group/add", {"pack": whimsy["id"], "name": "Kept"})[1]["made_group"]
+        for path, body in (("/stickers/pack/rename", {"pack": whimsy["id"], "name": "Mine"}), ("/stickers/pack/remove", {"pack": whimsy["id"]}),
+                           ("/stickers/rename", {"sticker": sticker, "name": "Mine"}), ("/stickers/remove", {"sticker": sticker}),
+                           ("/stickers/move", {"sticker": sticker, "pack": pack}), ("/stickers/order", {"pack": whimsy["id"], "stickers": [sticker]}),
+                           ("/stickers/group/add", {"pack": whimsy["id"], "name": "Mine"}), ("/stickers/group/rename", {"group": group, "name": "Mine"}),
+                           ("/stickers/group/remove", {"group": group}), ("/stickers/pack/owner", {"pack": pack, "owner": None})):
+            self.assertEqual(self.call(path, body, client=self.maya_web)[0], 400, path)
+        self.assertEqual(self.call("/stickers/upload?pack=%d&file=x.svg" % whimsy["id"], raw=self.SVG, client=self.maya_web, ctype="application/octet-stream")[0], 400)
+        self.assertEqual(self.call("/stickers/data")[1]["packs"][0]["items"][0]["name"], whimsy["items"][0]["name"])
+        self.assertEqual(self.call("/stickers/group/rename", {"group": group, "name": "Still kept"})[0], 200)
+        # her packs, in her order; the household's keep their places
+        second = self.call("/stickers/pack/add", {"name": "Second"}, client=self.maya_web)[1]["made"]
+        self.assertEqual(self.call("/stickers/pack/order", {"packs": [second, pack]}, client=self.maya_web)[0], 200)
+        self.assertEqual(self.call("/stickers/pack/order", {"packs": [whimsy["id"], second, pack]}, client=self.maya_web)[0], 400)
+        self.assertEqual(self.slugs("stickers", self.hers), household + ["second", "maya-s-doodles"])
+        self.assertEqual(self.call("/stickers/group/add", {"pack": pack, "name": "Leaves"}, client=self.maya_web)[0], 200)
+        self.assertEqual(self.call("/stickers/move", {"sticker": state["packs"][-1]["items"][0]["id"], "pack": second}, client=self.maya_web)[0], 200)
+        # a manager's own work on her pack, and her file served to her page but not another member's
+        self.assertEqual(self.call("/stickers/pack/rename", {"pack": pack, "name": "Doodles"})[0], 200)
+        self.assertEqual(Stickers.fetch(self, "/stickers/file/" + file, cookie=self.maya_web.cookie)[0], 200)
+
+    def test_a_manager_makes_a_pack_a_persons_own_and_back(self):
+        household = self.call("/stickers/data")[1]["packs"]
+        planner = household[2]
+        status, state = self.call("/stickers/pack/owner", {"pack": planner["id"], "owner": self.maya})
+        self.assertEqual((status, state["packs"][2]["owner"]), (200, self.maya))
+        self.assertIn("stickers: a pack was made a person's own", self.log)
+        self.assertEqual(self.slugs("stickers", self.mine), [household[0]["slug"], household[1]["slug"]])
+        self.assertEqual(self.slugs("stickers", self.hers)[-1], planner["slug"])
+        self.assertEqual([p["name"] for p in self.call("/stickers/data", client=self.maya_web)[1]["packs"]], ["Planner"])
+        # every change tells the Kindles to look again (one number for every Kindle: a Kindle drops what it may no longer have)
+        rev = self.hub.stickers.rev()
+        self.assertEqual(self.call("/stickers/pack/owner", {"pack": planner["id"], "owner": None})[0], 200)
+        self.assertGreater(self.hub.stickers.rev(), rev)
+        self.assertEqual(self.slugs("stickers", self.mine), [p["slug"] for p in household])
+        self.assertEqual(self.call("/stickers/data", client=self.maya_web)[1]["packs"], [])
+        # the manager's own; no one who isn't a person of the household
+        self.assertEqual(self.call("/stickers/pack/owner", {"pack": planner["id"], "owner": self.will})[0], 200)
+        self.assertEqual(self.slugs("stickers", self.mine), [p["slug"] for p in household])
+        self.assertEqual(self.slugs("stickers", self.hers), [household[0]["slug"], household[1]["slug"]])
+        for nobody in (9999, "2", True):
+            self.assertEqual(self.call("/stickers/pack/owner", {"pack": planner["id"], "owner": nobody})[0], 400)
+        # a pack made a member's own on a paper, wallpaper or ornament page, the same way
+        wall = self.call("/wallpapers/data")[1]["packs"][0]
+        self.assertEqual(self.call("/wallpapers/pack/owner", {"pack": wall["id"], "owner": self.maya})[0], 200)
+        self.assertEqual(self.slugs("wallpapers", self.mine), [p["slug"] for p in self.call("/wallpapers/data")[1]["packs"][1:]])
+        self.assertEqual(self.slugs("wallpapers", self.hers), [p["slug"] for p in self.call("/wallpapers/data")[1]["packs"]])  # (in its place)
+        self.assertEqual(self.device("/api/v1/wallpapers/files/%s.jpg" % self.hub.wallpapers.items(wall["id"])[0]["file"], self.mine)[0], 404)
+        self.assertEqual(self.device("/api/v1/wallpapers/files/%s.jpg" % self.hub.wallpapers.items(wall["id"])[0]["file"], self.hers)[0], 200)
+
+    def test_a_members_own_wallpapers_and_limits(self):
+        made = self.call("/wallpapers/pack/add", {"name": "Holidays"}, client=self.maya_web)[1]["made"]
+        status, state = self.call("/wallpapers/upload?pack=%d&file=lake.jpg" % made, raw=self.JPEG, client=self.maya_web, ctype="application/octet-stream")
+        self.assertEqual((status, [p["name"] for p in state["packs"]]), (200, ["Holidays"]))
+        self.assertEqual(self.slugs("wallpapers", self.hers)[-1], "holidays")
+        self.assertNotIn("holidays", self.slugs("wallpapers", self.mine))
+        # her page doesn't put GZreader's packs back, nor take or give packs as a file
+        self.assertEqual(self.call("/wallpapers/restore", {}, client=self.maya_web)[0], 404)
+        self.assertEqual(self.maya_web.get("/packs/export")[0], 404)
+        # as many packs of her own as a person keeps; a person's own pictures, a share of the hub's
+        from gzhub import stickers
+        was = (stickers.MAX_OWN_PACKS, stickers.MAX_OWN_TOTAL)
+        try:
+            stickers.MAX_OWN_PACKS, stickers.MAX_OWN_TOTAL = 2, len(self.SVG) + 10
+            one = self.call("/stickers/pack/add", {"name": "One"}, client=self.maya_web)[1]["made"]
+            self.call("/stickers/pack/add", {"name": "Two"}, client=self.maya_web)
+            status, refused = self.call("/stickers/pack/add", {"name": "Three"}, client=self.maya_web)
+            self.assertEqual((status, refused["why"]), (400, "That's as many packs of their own as a person keeps (2)."))
+            self.assertEqual(self.call("/stickers/pack/owner", {"pack": self.call("/stickers/data")[1]["packs"][0]["id"], "owner": self.maya})[1]["why"],
+                             "They have as many packs of their own as a person keeps (2).")
+            self.assertEqual(self.call("/stickers/upload?pack=%d&file=a.svg" % one, raw=self.SVG, client=self.maya_web, ctype="application/octet-stream")[0], 200)
+            status, refused = self.call("/stickers/upload?pack=%d&file=b.svg" % one, raw=self.SVG.replace(b"123456", b"654321"), client=self.maya_web,
+                                        ctype="application/octet-stream")
+            self.assertEqual((status, refused["why"]), (400, "A person's own stickers can be 0 MB together at most. Remove some first."))
+        finally:
+            stickers.MAX_OWN_PACKS, stickers.MAX_OWN_TOTAL = was
+        # a manager's packs are the household's (as before), and the household's limit is the household's packs alone
+        self.assertEqual(self.call("/stickers/pack/add", {"name": "Ours"})[1]["packs"][-1]["owner"], None)
+
+    def test_a_persons_packs_go_with_them(self):
+        made = self.call("/stickers/pack/add", {"name": "Hers"}, client=self.maya_web)[1]["made"]
+        self.call("/stickers/upload?pack=%d&file=leaf.svg" % made, raw=self.SVG, client=self.maya_web, ctype="application/octet-stream")
+        wall = self.call("/wallpapers/pack/add", {"name": "Hers"}, client=self.maya_web)[1]["made"]
+        self.hub.db.remove_user(self.maya)
+        self.assertIsNone(self.hub.stickers.pack(made))
+        self.assertIsNone(self.hub.wallpapers.pack(wall))
+        self.assertEqual(self.hub.db.one("SELECT COUNT(*) AS n FROM stickers WHERE pack_id = ?", (made,))["n"], 0)
 
 
 class PackFiles(HubCase):

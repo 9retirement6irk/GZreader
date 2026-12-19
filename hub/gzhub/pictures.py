@@ -24,6 +24,10 @@ keeps a file only when that matches. `tile` is the id of a small PNG among
 the files (what the Kindle's window shows for the picture), when it has one.
 `rev` goes up with every change and each check-in's answer carries it.
 
+A pack is the household's or one person's own, as the stickers' are
+(gzhub/stickers.py: `scope`, `set_owner`): a person's own reach only their
+Kindles, and a member's page shows only theirs.
+
 What's uploaded is checked before it's kept: a PNG or (wallpapers) a JPEG by
 its header, its size and its sides. The page makes a photo fit in the browser
 first (a page's size and few greys; a screen's size for a wallpaper): the hub
@@ -34,7 +38,7 @@ import os
 import re
 import struct
 
-from .stickers import PALETTE, PNG, Refused, clean, file_id, name_from_file, png_size, slugify  # noqa: F401
+from .stickers import MAX_OWN_PACKS, PALETTE, PNG, Refused, clean, file_id, name_from_file, png_size, scope_where, slugify  # noqa: F401
 
 # what each kind of library holds
 KINDS = {
@@ -73,6 +77,7 @@ def extras(item):
         out["key"] = item["key"]
     return out
 TYPES = {"png": "image/png", "jpg": "image/jpeg"}
+OWN_SHARE = 4  # one person's own pictures of a kind can be a quarter of what the hub keeps of it
 JPEG = b"\xff\xd8\xff"
 MAX_TILE = 200 * 1024
 TILE_SIDE = 400
@@ -210,19 +215,35 @@ class Library:
     def bump(self):
         self.set_meta("rev", self.rev() + 1)
 
-    def pack(self, pack_id):
+    def pack(self, pack_id, scope=None):
+        """Pack `pack_id` of this kind when `scope` sees it (stickers.scope_where), or None."""
         if not isinstance(pack_id, int) or isinstance(pack_id, bool):
             return None
-        return self.db.one("SELECT * FROM picture_packs WHERE id = ? AND kind = ?", (pack_id, self.kind))
+        where, args = scope_where(scope)
+        return self.db.one("SELECT * FROM picture_packs WHERE id = ? AND kind = ? AND " + where, (pack_id, self.kind) + args)
 
-    def picture(self, picture_id):
+    def picture(self, picture_id, scope=None):
         if not isinstance(picture_id, int) or isinstance(picture_id, bool):
             return None
+        where, args = scope_where(scope, "k.owner")
         return self.db.one("SELECT p.id, p.pack_id, p.pos, p.name, p.type, p.w, p.h, p.file, p.tile_file FROM pictures p JOIN picture_packs k ON k.id = p.pack_id "
-                           "WHERE p.id = ? AND k.kind = ?", (picture_id, self.kind))
+                           "WHERE p.id = ? AND k.kind = ? AND " + where, (picture_id, self.kind) + args)
 
-    def packs(self):
-        return self.db.all("SELECT * FROM picture_packs WHERE kind = ? ORDER BY pos, id", (self.kind,))
+    def packs(self, scope=None):
+        where, args = scope_where(scope)
+        return self.db.all("SELECT * FROM picture_packs WHERE kind = ? AND %s ORDER BY pos, id" % where, (self.kind,) + args)
+
+    def owners_packs(self, owner):
+        """How many packs of this kind `owner` has (None: the household)."""
+        if owner is None:
+            return self.db.one("SELECT COUNT(*) AS n FROM picture_packs WHERE kind = ? AND owner IS NULL", (self.kind,))["n"]
+        return self.db.one("SELECT COUNT(*) AS n FROM picture_packs WHERE kind = ? AND owner = ?", (self.kind, owner))["n"]
+
+    def check_group(self, group_id, scope):
+        """Raises Refused unless sub-pack `group_id` is in a pack `scope` may change."""
+        group = self.groups.get(group_id)
+        if not group or not self.pack(group["pack_id"], scope):
+            raise Refused("That sub-pack is gone.")
 
     def items(self, pack_id):
         return self.db.all("SELECT id, name, type, w, h, file, tile_file, grp, meta, CASE WHEN type = 'builtin' THEN data END AS ref "
@@ -238,8 +259,8 @@ class Library:
         return extras(got) if isinstance(got, dict) else {}
 
     # ------------------------------------------------------------ reading
-    def index(self):
-        """The library as devices read it."""
+    def index(self, scope=None):
+        """The library as devices read it (a device: the household's packs and its person's own)."""
         def entry(item, group):
             out = {"id": item["file"], "name": item["name"], "type": item["type"], "w": item["w"], "h": item["h"]}
             if item["type"] == "builtin":
@@ -261,35 +282,37 @@ class Library:
                 out["groups"] = order
             return out
         with self.db.lock:
-            return {"version": 1, "rev": self.rev(), "packs": [one(pack) for pack in self.packs()]}
+            return {"version": 1, "rev": self.rev(), "packs": [one(pack) for pack in self.packs(scope)]}
 
-    def state(self):
-        """The library as the portal's page shows it."""
+    def state(self, scope=None):
+        """The library as the portal's page shows it: a manager's every pack (scope None), a member's own."""
         with self.db.lock:
             have = {pack["slug"] for pack in self.packs()}
             left_out = self.left_out()
             return {"rev": self.rev(), "packs": [
                 {"id": pack["id"], "slug": pack["slug"], "name": pack["name"], "tint": pack["tint"], "edge": pack["edge"], "own": pack["origin"] in ("gzreader", "gzreader-builtin"),
-                 "groups": self.groups.for_page(pack["id"]),
+                 "owner": pack["owner"], "groups": self.groups.for_page(pack["id"]),
                  "items": [{"id": item["id"], "file": "%s.%s" % (item["tile_file"] or item["file"], "png" if item["tile_file"] else item["type"]),
                             "name": item["name"], "group": item["grp"], "builtin": item["type"] == "builtin",
                             "book": item["type"] == "builtin" and bytes(item["ref"]).startswith(b"planner:")} for item in self.items(pack["id"])],
                  "left_out": [{"ref": one["ref"], "name": one["name"], "group": one["group"], "book": one["ref"].startswith("planner:")}
                               for one in left_out.get(pack["slug"], [])]}
-                for pack in self.packs()],
-                "missing": [pack["name"] for pack in self.all_defaults() if pack["slug"] not in have],
-                "limits": {"packs": self.what["max_packs"], "items": self.what["max_items"], "bytes": self.what["max_bytes"], "side": self.what["max_side"]}}
+                for pack in self.packs(scope)],
+                "missing": [pack["name"] for pack in self.all_defaults() if pack["slug"] not in have] if scope is None else [],
+                "limits": {"packs": self.what["max_packs"] if scope is None else MAX_OWN_PACKS, "items": self.what["max_items"], "bytes": self.what["max_bytes"],
+                           "side": self.what["max_side"]}}
 
-    def file(self, name):
-        """A picture (or a tile) by its file name (<id>.<type>): (bytes, content type), or None."""
+    def file(self, name, scope=None):
+        """A picture (or a tile) by its file name (<id>.<type>), when it's in a pack `scope` sees: (bytes, content type), or None."""
         match = FILE.fullmatch(name or "")
         if not match or (match.group(2) not in self.what["types"] and match.group(2) != "png"):
             return None
-        row = self.db.one("SELECT p.data FROM pictures p JOIN picture_packs k ON k.id = p.pack_id WHERE p.file = ? AND p.type = ? AND k.kind = ? LIMIT 1",
-                          (match.group(1), match.group(2), self.kind))
+        where, args = scope_where(scope, "k.owner")
+        row = self.db.one("SELECT p.data FROM pictures p JOIN picture_packs k ON k.id = p.pack_id WHERE p.file = ? AND p.type = ? AND k.kind = ? AND %s LIMIT 1"
+                          % where, (match.group(1), match.group(2), self.kind) + args)
         if not row and match.group(2) == "png":
-            row = self.db.one("SELECT p.tile AS data FROM pictures p JOIN picture_packs k ON k.id = p.pack_id WHERE p.tile_file = ? AND k.kind = ? LIMIT 1",
-                              (match.group(1), self.kind))
+            row = self.db.one("SELECT p.tile AS data FROM pictures p JOIN picture_packs k ON k.id = p.pack_id WHERE p.tile_file = ? AND k.kind = ? AND %s LIMIT 1"
+                              % where, (match.group(1), self.kind) + args)
         return (bytes(row["data"]), TYPES[match.group(2)]) if row else None
 
     # ------------------------------------------------------------ changing
@@ -317,14 +340,17 @@ class Library:
         row = self.db.one("SELECT COALESCE(MAX(pos), 0) + 1 AS pos FROM %s %s" % (table, where), args)
         return row["pos"]
 
-    def add_pack(self, name, slug=None, tint=None, edge=None, origin=""):
+    def add_pack(self, name, slug=None, tint=None, edge=None, origin="", owner=None):
+        """A new pack: the household's, or person `owner`'s own."""
         name = clean(name)
         if not name:
             raise Refused("Give the pack a name.")
         with self.db.lock:
             count = len(self.packs())
-            if count >= self.what["max_packs"]:
+            if owner is None and self.owners_packs(None) >= self.what["max_packs"]:
                 raise Refused("That's as many packs as a hub keeps (%d)." % self.what["max_packs"])
+            if owner is not None and self.owners_packs(owner) >= MAX_OWN_PACKS:
+                raise Refused("That's as many packs of their own as a person keeps (%d)." % MAX_OWN_PACKS)
             taken = {pack["slug"] for pack in self.packs()}
             base = slug or slugify(name)
             slug, n = base, 1
@@ -333,42 +359,69 @@ class Library:
                 slug = "%s-%d" % (base, n)
             if not (tint and edge):
                 tint, edge = PALETTE[count % len(PALETTE)]
-            pack_id = self.db.run("INSERT INTO picture_packs (kind, slug, name, tint, edge, pos, origin) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                                  (self.kind, slug, name, tint, edge, self.next_pos("picture_packs", "WHERE kind = ?", (self.kind,)), origin)).lastrowid
+            pack_id = self.db.run("INSERT INTO picture_packs (kind, slug, name, tint, edge, pos, origin, owner) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                                  (self.kind, slug, name, tint, edge, self.next_pos("picture_packs", "WHERE kind = ?", (self.kind,)), origin, owner)).lastrowid
             self.bump()
             return pack_id
 
-    def rename_pack(self, pack_id, name):
+    def set_owner(self, pack_id, owner):
+        """Pack `pack_id` made person `owner`'s own, or the household's again (None). (A manager's: the person is checked
+        by the caller.)"""
+        with self.db.lock:
+            pack = self.pack(pack_id)
+            if not pack:
+                raise Refused("That pack is gone.")
+            if pack["owner"] == owner:
+                return
+            if owner is None and self.owners_packs(None) >= self.what["max_packs"]:
+                raise Refused("That's as many packs as a hub keeps (%d)." % self.what["max_packs"])
+            if owner is not None and self.owners_packs(owner) >= MAX_OWN_PACKS:
+                raise Refused("They have as many packs of their own as a person keeps (%d)." % MAX_OWN_PACKS)
+            self.db.run("UPDATE picture_packs SET owner = ? WHERE id = ?", (owner, pack_id))
+            self.bump()
+
+    def rename_pack(self, pack_id, name, scope=None):
         name = clean(name)
-        if not name or not self.pack(pack_id):
+        if not name or not self.pack(pack_id, scope):
             raise Refused("Give the pack a name.")
         self.db.run("UPDATE picture_packs SET name = ? WHERE id = ?", (name, pack_id))
         self.bump()
 
-    def remove_pack(self, pack_id):
-        if not self.pack(pack_id):
+    def remove_pack(self, pack_id, scope=None):
+        if not self.pack(pack_id, scope):
             raise Refused("That pack is gone already.")
         self.db.run("DELETE FROM picture_packs WHERE id = ?", (pack_id,))
         self.bump()
 
-    def order_packs(self, ids):
+    def order_packs(self, ids, scope=None):
+        """The packs `scope` sees, put in the order of `ids` (all of them). Others keep their places: the ones seen take
+        each other's."""
         with self.db.lock:
-            if not isinstance(ids, list) or sorted(ids, key=str) != sorted((pack["id"] for pack in self.packs()), key=str):
+            seen = self.packs(scope)
+            if not isinstance(ids, list) or sorted(ids, key=str) != sorted((pack["id"] for pack in seen), key=str):
                 raise Refused("The packs changed meanwhile. Look again.")
-            for pos, pack_id in enumerate(ids, 1):
+            places = list(range(1, len(ids) + 1)) if scope is None else sorted(pack["pos"] for pack in seen)
+            for pos, pack_id in zip(places, ids):
                 self.db.run("UPDATE picture_packs SET pos = ? WHERE id = ?", (pos, pack_id))
             self.bump()
 
-    def add_picture(self, pack_id, name, data, tile=None, meta=None):
+    def add_picture(self, pack_id, name, data, tile=None, meta=None, scope=None):
         kind, width, height = self.inspect(data)
         with self.db.lock:
-            if not self.pack(pack_id):
+            pack = self.pack(pack_id, scope)
+            if not pack:
                 raise Refused("That pack is gone.")
             if len(self.items(pack_id)) >= self.what["max_items"]:
                 raise Refused("That's as many %s as a pack holds (%d)." % (self.what["nouns"], self.what["max_items"]))
             total = self.db.one("SELECT COALESCE(SUM(LENGTH(data)), 0) AS n FROM pictures")["n"]
             if total + len(data) > self.what["max_total"]:
                 raise Refused("The hub's %s are full. Remove some first." % self.what["nouns"])
+            if pack["owner"] is not None:
+                theirs = self.db.one("SELECT COALESCE(SUM(LENGTH(p.data)), 0) AS n FROM pictures p JOIN picture_packs k ON k.id = p.pack_id "
+                                     "WHERE k.kind = ? AND k.owner = ?", (self.kind, pack["owner"]))["n"]
+                if theirs + len(data) > self.what["max_total"] // OWN_SHARE:
+                    raise Refused("A person's own %s can be %d MB together at most. Remove some first."
+                                  % (self.what["nouns"], self.what["max_total"] // OWN_SHARE // (1024 * 1024)))
             picture_id = self.db.run("INSERT INTO pictures (pack_id, pos, name, type, w, h, file, data) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                                      (pack_id, self.next_pos("pictures", "WHERE pack_id = ?", (pack_id,)), clean(name) or self.what["noun"].capitalize(),
                                       kind, width, height, file_id(bytes(data)), bytes(data))).lastrowid
@@ -379,44 +432,44 @@ class Library:
             self.bump()
             return picture_id
 
-    def set_tile(self, picture_id, data, bump=True):
+    def set_tile(self, picture_id, data, bump=True, scope=None):
         """The small picture the Kindle's window shows for picture `picture_id` (a PNG, at most TILE_SIDE a side)."""
         if not isinstance(data, (bytes, bytearray)) or bytes(data[:8]) != PNG or len(data) > MAX_TILE:
             raise Refused("That tile can't be used.")
         size = png_size(bytes(data))
-        if not size or max(size) > TILE_SIDE or not self.picture(picture_id):
+        if not size or max(size) > TILE_SIDE or not self.picture(picture_id, scope):
             raise Refused("That tile can't be used.")
         self.db.run("UPDATE pictures SET tile_file = ?, tile = ? WHERE id = ?", (file_id(bytes(data)), bytes(data), picture_id))
         if bump:
             self.bump()
 
-    def rename_picture(self, picture_id, name):
+    def rename_picture(self, picture_id, name, scope=None):
         name = clean(name)
-        if not name or not self.picture(picture_id):
+        if not name or not self.picture(picture_id, scope):
             raise Refused("Give the %s a name." % self.what["noun"])
         self.db.run("UPDATE pictures SET name = ? WHERE id = ?", (name, picture_id))
         self.bump()
 
-    def remove_picture(self, picture_id):
-        if not self.picture(picture_id):
+    def remove_picture(self, picture_id, scope=None):
+        if not self.picture(picture_id, scope):
             raise Refused("That %s is gone already." % self.what["noun"])
         self.db.run("DELETE FROM pictures WHERE id = ?", (picture_id,))
         self.bump()
 
-    def order_pictures(self, pack_id, ids):
+    def order_pictures(self, pack_id, ids, scope=None):
         with self.db.lock:
-            if not self.pack(pack_id) or not isinstance(ids, list) or sorted(ids, key=str) != sorted((item["id"] for item in self.items(pack_id)), key=str):
+            if not self.pack(pack_id, scope) or not isinstance(ids, list) or sorted(ids, key=str) != sorted((item["id"] for item in self.items(pack_id)), key=str):
                 raise Refused("The pack changed meanwhile. Look again.")
             for pos, picture_id in enumerate(ids, 1):
                 self.db.run("UPDATE pictures SET pos = ? WHERE id = ?", (pos, picture_id))
             self.bump()
 
-    def move_picture(self, picture_id, pack_id, group_id=None, before=None):
+    def move_picture(self, picture_id, pack_id, group_id=None, before=None, scope=None):
         """Picture `picture_id` put in pack `pack_id`, in its sub-pack `group_id` (None: none), before picture `before` (None: at
         the end of that sub-pack)."""
         with self.db.lock:
-            picture = self.picture(picture_id)
-            if not picture or not self.pack(pack_id):
+            picture = self.picture(picture_id, scope)
+            if not picture or not self.pack(pack_id, scope):
                 raise Refused("That %s or pack is gone." % self.what["noun"])
             self.groups.check_target(pack_id, group_id)
             if picture["pack_id"] != pack_id:
@@ -448,11 +501,11 @@ class Library:
                     out[pack["slug"]] = gone
         return out
 
-    def put_back(self, pack_id, ref):
+    def put_back(self, pack_id, ref, scope=None):
         """GZreader's page `ref`, left out of pack `pack_id` (one of GZreader's), put back as it comes: into its sub-pack (made
         again when it's gone), at the end. Returns the new picture's id."""
         with self.db.lock:
-            pack = self.pack(pack_id)
+            pack = self.pack(pack_id, scope)
             item = next((one for one in self.left_out().get(pack["slug"] if pack else "", []) if one["ref"] == ref), None)
             if not item:
                 raise Refused("That page is in a pack already.")
@@ -511,7 +564,7 @@ class Library:
         with self.db.lock:
             have = {pack["slug"] for pack in self.packs()}
             for pack in (builtin_defaults() if builtin_only else self.all_defaults()):
-                if pack["slug"] in have or len(have) + added >= self.what["max_packs"]:
+                if pack["slug"] in have or self.owners_packs(None) >= self.what["max_packs"]:
                     continue
                 pack_id = self.add_pack(pack["name"], pack["slug"], pack["tint"], pack["edge"], "gzreader-builtin" if pack.get("builtin") else "gzreader")
                 group_ids = {}
