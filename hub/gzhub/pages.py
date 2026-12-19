@@ -1681,40 +1681,6 @@ def paper_preview_page(config, user, csrf, title, back, back_label, edition, mak
     return page(config, title, body, user, csrf, tab=tab)
 
 
-def dailypaper_page(config, user, csrf, s, ai_paper, readers, notice=None, error=None):
-    """Customization → Daily paper (managers): the paper the hub makes for every Kindle, for the whole household."""
-    flash = ('<p class="flash ok" role="status">%s</p>' % escape(notice) if notice else "") + ('<p class="flash err" role="alert">%s</p>' % escape(error) if error else "")
-    pre = escape(config.prefix)
-    hours = "".join('<option value="%d"%s>%02d:00</option>' % (h, " selected" if h == s["hour"] else "", h) for h in range(24))
-    feeds = "".join('<div class="feedrow"><input type="text" name="f_name_%d" value="%s" placeholder="Name" aria-label="Name">'
-                    '<input type="text" name="f_topic_%d" value="%s" placeholder="Section" aria-label="Section">'
-                    '<input type="text" name="f_url_%d" value="%s" placeholder="https://… (the feed\'s address)" aria-label="Address"></div>'
-                    % (i, escape(f.get("name") or ""), i, escape(f.get("topic") or ""), i, escape(f["url"]))
-                    for i, f in enumerate(s["feeds"] + [{"url": "", "name": "", "topic": ""}] * 2))
-    ai = ("On: the hub writes the AI edition's summaries and puts papers in order (%s)." % escape(ai_paper["model"])) if ai_paper and ai_paper["on"] else \
-        ("Off: nothing below is asked of it until it's on." if ai_paper else "The hub's AI isn't set up: each Kindle asks its own AI key, without these settings.")
-    body = ('%s<h1 style="margin-bottom:6px">Daily paper</h1><p class="note">The paper each Kindle reads is made on the hub from that person\'s feeds, '
-            'with the household\'s below. Each feed, story and picture is fetched once for everyone.</p>'
-            '<div class="card dp"><form method="post" action="%s/dailypaper/settings">%s'
-            '<p><label class="switch"><input type="checkbox" name="on" value="1"%s> <b>Make the paper on the hub</b></label><br>'
-            '<span class="note">Off: each Kindle makes its own. The hub deletes readable copies of personal feed lists; encrypted sync keeps working.</span></p>'
-            '<p><label class="switch"><input type="checkbox" name="ahead" value="1"%s> <b>Make it ahead each morning</b></label> from '
-            '<select name="hour" aria-label="Hour">%s</select> <span class="note">(each reader\'s own time; for those who read one in the last week: %d now)</span></p>'
-            '<p><label class="switch"><input type="checkbox" name="full" value="1"%s> <b>Whole stories</b></label> '
-            '<span class="note">a story the feed only begins: its own page fetched</span></p>'
-            '<p class="nums"><span><input type="text" inputmode="numeric" name="per_feed" value="%d" size="3" aria-label="Stories from each feed"> stories from each feed</span>'
-            '<span><input type="text" inputmode="numeric" name="per_section" value="%d" size="3" aria-label="Stories in each section"> stories in each section</span></p>'
-            '%s%s'
-            '<h3 style="margin-top:18px">The household\'s own feeds</h3><p class="note">Added to everyone\'s paper (local news, say), under their section. '
-            'Empty a row to take it out.</p>%s'
-            '<p><button>%sSave</button> <a class="button plain" href="%s/dailypaper/preview">Preview the household\'s paper</a></p></form></div>'
-            % (flash, pre, hidden(csrf), " checked" if s["on"] else "", " checked" if s["ahead"] else "", hours, readers, " checked" if s["full"] else "",
-               s["per_feed"], s["per_section"], paper_order_part(s), paper_ai_part(config, s, ai), feeds, icon("check", 18, 2.2), pre))
-    style = ".nums { display: flex; flex-wrap: wrap; gap: 10px 28px; } .nums input { width: 4em; text-align: center; } .feedrow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 2.4fr); gap: 8px; margin: 0 0 8px; } .feedrow input { width: 100%; }" \
-            " @media (max-width: 640px) { .feedrow { grid-template-columns: 1fr; padding-bottom: 8px; border-bottom: 1px dashed var(--edge); } }" + DAILYPAPER_STYLE
-    return page(config, "Daily paper", "<style>%s%s</style>" % (NOTES_STYLE, style) + custom_tabs(config, "dailypaper") + body, user, csrf, tab="dailypaper")
-
-
 PAPER_ORDERS = (("kindle", "Each Kindle's own (Settings → Daily paper → Story order)"), ("ai", "The AI editor's, for everyone"),
                 ("mixed_good", "Mixed, good news first"), ("mixed", "Mixed"), ("newest", "Newest first"), ("sections", "Section by section"))
 PAPER_FRESH = ((12, "12 hours"), (24, "a day"), (36, "36 hours"), (48, "2 days"), (72, "3 days"))
@@ -1771,6 +1737,40 @@ def paper_ai_part(config, s, ai_line):
             % (escape(ai_line), escape(config.prefix), " checked" if s["ai_good"] else "", MAX_NOTES, escape(s["editor_notes"]),
                _options(PAPER_LENGTHS, s["summary_length"]), _options(PAPER_STYLES, s["summary_style"]), MAX_SUMMARY_NOTES, escape(s["summary_notes"]),
                escape(order_system(s["ai_good"], True, s["editor_notes"])), escape(summary_system(s["summary_length"], s["summary_style"], s["summary_notes"]))))
+
+
+def dailypaper_page(config, user, csrf, s, ai_paper, readers, notice=None, error=None):
+    """Customization → Daily paper (managers): the paper the hub makes for every Kindle, for the whole household."""
+    flash = ('<p class="flash ok" role="status">%s</p>' % escape(notice) if notice else "") + ('<p class="flash err" role="alert">%s</p>' % escape(error) if error else "")
+    pre = escape(config.prefix)
+    hours = "".join('<option value="%d"%s>%02d:00</option>' % (h, " selected" if h == s["hour"] else "", h) for h in range(24))
+    feeds = "".join('<div class="feedrow"><input type="text" name="f_name_%d" value="%s" placeholder="Name" aria-label="Name">'
+                    '<input type="text" name="f_topic_%d" value="%s" placeholder="Section" aria-label="Section">'
+                    '<input type="text" name="f_url_%d" value="%s" placeholder="https://… (the feed\'s address)" aria-label="Address"></div>'
+                    % (i, escape(f.get("name") or ""), i, escape(f.get("topic") or ""), i, escape(f["url"]))
+                    for i, f in enumerate(s["feeds"] + [{"url": "", "name": "", "topic": ""}] * 2))
+    ai = ("On: the hub writes the AI edition's summaries and puts papers in order (%s)." % escape(ai_paper["model"])) if ai_paper and ai_paper["on"] else \
+        ("Off: nothing below is asked of it until it's on." if ai_paper else "The hub's AI isn't set up: each Kindle asks its own AI key, without these settings.")
+    body = ('%s<h1 style="margin-bottom:6px">Daily paper</h1><p class="note">The paper each Kindle reads is made on the hub from that person\'s feeds, '
+            'with the household\'s below. Each feed, story and picture is fetched once for everyone.</p>'
+            '<div class="card dp"><form method="post" action="%s/dailypaper/settings">%s'
+            '<p><label class="switch"><input type="checkbox" name="on" value="1"%s> <b>Make the paper on the hub</b></label><br>'
+            '<span class="note">Off: each Kindle makes its own. The hub deletes readable copies of personal feed lists; encrypted sync keeps working.</span></p>'
+            '<p><label class="switch"><input type="checkbox" name="ahead" value="1"%s> <b>Make it ahead each morning</b></label> from '
+            '<select name="hour" aria-label="Hour">%s</select> <span class="note">(each reader\'s own time; for those who read one in the last week: %d now)</span></p>'
+            '<p><label class="switch"><input type="checkbox" name="full" value="1"%s> <b>Whole stories</b></label> '
+            '<span class="note">a story the feed only begins: its own page fetched</span></p>'
+            '<p class="nums"><span><input type="text" inputmode="numeric" name="per_feed" value="%d" size="3" aria-label="Stories from each feed"> stories from each feed</span>'
+            '<span><input type="text" inputmode="numeric" name="per_section" value="%d" size="3" aria-label="Stories in each section"> stories in each section</span></p>'
+            '%s%s'
+            '<h3 style="margin-top:18px">The household\'s own feeds</h3><p class="note">Added to everyone\'s paper (local news, say), under their section. '
+            'Empty a row to take it out.</p>%s'
+            '<p><button>%sSave</button> <a class="button plain" href="%s/dailypaper/preview">Preview the household\'s paper</a></p></form></div>'
+            % (flash, pre, hidden(csrf), " checked" if s["on"] else "", " checked" if s["ahead"] else "", hours, readers, " checked" if s["full"] else "",
+               s["per_feed"], s["per_section"], paper_order_part(s), paper_ai_part(config, s, ai), feeds, icon("check", 18, 2.2), pre))
+    style = ".nums { display: flex; flex-wrap: wrap; gap: 10px 28px; } .nums input { width: 4em; text-align: center; } .feedrow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 2.4fr); gap: 8px; margin: 0 0 8px; } .feedrow input { width: 100%; }" \
+            " @media (max-width: 640px) { .feedrow { grid-template-columns: 1fr; padding-bottom: 8px; border-bottom: 1px dashed var(--edge); } }" + DAILYPAPER_STYLE
+    return page(config, "Daily paper", "<style>%s%s</style>" % (NOTES_STYLE, style) + custom_tabs(config, "dailypaper") + body, user, csrf, tab="dailypaper")
 
 
 def custom_tabs(config, on):
