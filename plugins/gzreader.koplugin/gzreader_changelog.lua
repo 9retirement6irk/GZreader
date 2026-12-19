@@ -63,6 +63,7 @@ return {
             { short = "House gets a compact thermostat, round scene buttons, room switches and five brightness steps", text = "The House board uses larger labels on tall screens. Tap a room name to open it or its switch to control the lights. Each brightness segment sets another 20%. Follow me and both Scents tabs are still available." },
             { short = "Faster screen drawing on Kindle 2, DX, DX Graphite and Kindle 3", text = "GZreader does less work to prepare each page, menu and small screen update on the 4-bit Kindles. Your flash settings, shades of grey and night mode stay the same." },
             { short = "Hub games on a phone look more like the Kindle board", text = "Games opens with three cards across on a phone. Open a game for a wider board and tap the cross beside its title to go back. Five Letters has tappable keys and a delete key." },
+            { short = "Lighter startup and book opening on keyboard Kindles", text = "The Kindle 2, DX, DX Graphite and Kindle 3 skip loading touchscreen keyboard and pen tools when GZreader starts and when you open a book. Physical keys and read aloud work as before." },
         },
     },
     {

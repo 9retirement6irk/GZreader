@@ -56,10 +56,13 @@ pcall(function() require("gzreader_nightguard").install() end)
 pcall(function() require("gzreader_eink").install() end)
 -- (the quick panel from every full-screen page: gzreader_panelgate.lua)
 pcall(function() require("gzreader_panelgate").install() end)
--- The on-screen keyboard's ☺ key: an emoji picker (touch Kindles).
-pcall(function() require("gzreader_emojikeyboard").install() end)
--- Pen Kindles (the Scribe): the pen and the touch screen kept apart (a palm drew).
-pcall(function() require("gzreader_peninput").install(require("device").input) end)
+-- The DX uses KOReader's Kindle2 profile. Keep touch and pen code out of
+-- startup and the first book on these low-memory keyboard models.
+local keyboard_kindle = Device.model == "Kindle2" or Device.model == "KindleDXG" or Device.model == "Kindle3"
+if not keyboard_kindle then
+    pcall(function() require("gzreader_emojikeyboard").install() end)
+    pcall(function() require("gzreader_peninput").install(require("device").input) end)
+end
 -- The display stopping to finish its updates: logged, and started again (gzreader_einkwatch.lua).
 pcall(function() require("gzreader_einkwatch").install() end)
 
@@ -212,7 +215,9 @@ function Grimmory:init()
     self.store.pending.ratings = self.store.pending.ratings or {}
     Log.enabled = self.store.logging_disabled ~= true
     self.api = Api:new(self.store, function() self:save() end)
-    pcall(function() require("gzreader_hwkeyboard").install() end) -- (the keyboard's ✍ key: a writing pad)
+    if not keyboard_kindle then
+        pcall(function() require("gzreader_hwkeyboard").install() end) -- (the keyboard's ✍ key: a writing pad)
+    end
     if self.store.backend == "bookorbit" then self:useBackend("bookorbit") end
     -- no Wi-Fi (Kindle 2, DX): Grimmory through a computer, the library
     -- from the copy the sync page left (gzreader_usbsync.lua)
@@ -2254,7 +2259,9 @@ end
 
 function Grimmory:setupReader()
     -- the pen's eraser removes highlights (a Kindle or Kobo with a pen: gzreader_peneraser.lua)
-    pcall(function() require("gzreader_peneraser").install(self.ui) end)
+    if not keyboard_kindle then
+        pcall(function() require("gzreader_peneraser").install(self.ui) end)
+    end
     -- Read aloud (any reflowable book) and the keyboard Reading menu.
     if Mod.Touch.tts() then self.tts = Mod.TTS.Reader:new(self.ui) end
     -- (Flashcards (AI) in the selection menu: gzreader_flashcards.lua)
@@ -2529,7 +2536,9 @@ function Grimmory:onCloseDocument()
     -- (the bars a picture book hid shown again, for the next book)
     pcall(function() require("gzreader_picturebook").restoreBars(self.ui) end)
     nookChange()
-    pcall(function() require("gzreader_peneraser").uninstall() end)
+    if not keyboard_kindle then
+        pcall(function() require("gzreader_peneraser").uninstall() end)
+    end
     if self.tts then self.tts:stop(); self.tts = nil end
     self.bookmarks = nil
     pcall(function() require("gzreader_darktext").onClosed() end) -- (the screen's own temperature again)
