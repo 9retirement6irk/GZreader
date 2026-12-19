@@ -45,8 +45,14 @@
         b.setAttribute("data-kind", k.kind);
         b.addEventListener("click", function () {
           if (busy) return;
+          var body = { kind: k.kind };
+          if (k.seat_choices) {
+            var n = parseInt(window.prompt("How many players? (" + k.seat_choices.join(", ") + ")", String(k.seat_choices[0])) || "", 10);
+            if (k.seat_choices.indexOf(n) < 0) return;
+            body.seats = n;
+          }
           busy = true;
-          ask("POST", "/play/api/start", { kind: k.kind }).then(function (s) {
+          ask("POST", "/play/api/start", body).then(function (s) {
             busy = false;
             if (s.ok) location.href = prefix + "/play/" + s.data.id;
             else flash(s.data.why || "That didn't work.");
@@ -422,6 +428,176 @@
     }
     board.appendChild(el("p", "note", s.every ? "The hub calls a ball every " + s.every + " seconds. Tap a number on your card once it's called; five in a line is BINGO." :
       "Tap a number on your card once it's called; five in a line is BINGO."));
+  };
+
+  // Word Tiles: the board; your rack below. Tap a tile on your rack, then a square (a blank asks for its letter);
+  // tap a tile you laid to take it back. Play sends the turn; the hub and every Kindle check it.
+  var wt = { laid: [], pick: null, swap: null, key: "" };
+  var LABEL = { TW: "3W", DW: "2W", TL: "3L", DL: "2L" };
+  BOARDS.wordtiles = function (s, board) {
+    // (what you laid stays while the board and your rack are the same: news that changes neither, such as someone's
+    // first draw, doesn't take it away)
+    var key = s.board + "|" + s.rack + "|" + s.my_turn;
+    if (wt.key !== key) { wt = { laid: [], pick: null, swap: null, key: key }; }
+    var held = s.rack.split("");
+    wt.laid.forEach(function (t) { var k = held.indexOf(t.blank ? "?" : t.l); if (k >= 0) held.splice(k, 1); });
+    var scores = el("ul", "wtscores");
+    s.scores.forEach(function (p) {
+      scores.appendChild(el("li", (p.turn ? "turn" : "") + (p.out ? " out" : ""), p.name + " · " + p.score));
+    });
+    board.appendChild(scores);
+    var grid = el("div", "wtboard");
+    var laidAt = {};
+    wt.laid.forEach(function (t) { laidAt[t.i] = t; });
+    var last = {};
+    (s.last || []).forEach(function (i) { last[i] = true; });
+    for (var i = 1; i <= 225; i++) {
+      var ch = s.board.charAt(i - 1), mine = laidAt[i], bonus = s.bonus[String(i)];
+      var cls = "sq" + (bonus ? " b" + bonus : "") + (i === 113 ? " star" : "") + (last[i] ? " last" : "");
+      var cell;
+      if (ch !== ".") {
+        cell = el("span", cls + " wtile" + (ch === ch.toLowerCase() ? " blank" : ""), ch.toUpperCase());
+        cell.appendChild(el("sub", null, ch === ch.toLowerCase() ? "" : s.values[ch] || ""));
+      } else if (mine) {
+        cell = el("button", cls + " wtile new" + (mine.blank ? " blank" : ""), mine.l);
+        cell.setAttribute("aria-label", "Take back " + mine.l);
+        (function (at) { cell.addEventListener("click", function () { wt.laid = wt.laid.filter(function (t) { return t.i !== at; }); draw(); }); })(i);
+      } else if (s.my_turn && wt.pick !== null && !wt.swap) {
+        cell = el("button", cls, bonus ? LABEL[bonus] : (i === 113 ? "★" : ""));
+        (function (at) {
+          cell.addEventListener("click", function () {
+            var l = held[wt.pick], blank = l === "?";
+            if (blank) {
+              l = (window.prompt("Which letter is the blank?") || "").trim().toUpperCase();
+              if (!/^[A-Z]$/.test(l)) return;
+            }
+            wt.laid.push({ i: at, l: l, blank: blank });
+            wt.pick = null;
+            draw();
+          });
+        })(i);
+      } else {
+        cell = el("span", cls, bonus ? LABEL[bonus] : (i === 113 ? "★" : ""));
+      }
+      cell.setAttribute("data-i", i);
+      grid.appendChild(cell);
+    }
+    board.appendChild(grid);
+    var rack = el("div", "wtrack");
+    rack.setAttribute("aria-label", "Your rack");
+    held.forEach(function (l, k) {
+      var picked = wt.swap ? wt.swap[k] : wt.pick === k;
+      var b = el("button", "wtile" + (picked ? " picked" : "") + (l === "?" ? " blank" : ""), l === "?" ? " " : l);
+      if (l !== "?") b.appendChild(el("sub", null, s.values[l]));
+      b.setAttribute("aria-label", (l === "?" ? "blank" : l) + (picked ? ", chosen" : ""));
+      b.setAttribute("data-l", l);
+      b.disabled = !s.my_turn;
+      b.addEventListener("click", function () {
+        if (wt.swap) wt.swap[k] = !wt.swap[k]; else wt.pick = wt.pick === k ? null : k;
+        draw();
+      });
+      rack.appendChild(b);
+    });
+    board.appendChild(rack);
+    if (s.my_turn) {
+      var tools = el("div", "tools");
+      var button = function (label, cls, fn) { var b = el("button", cls, label); b.addEventListener("click", fn); tools.appendChild(b); return b; };
+      if (wt.swap) {
+        button("Swap these", null, function () {
+          var letters = held.filter(function (_l, k) { return wt.swap[k]; });
+          if (letters.length) send("/swap", { letters: letters });
+        });
+        button("Cancel", "plain", function () { wt.swap = null; draw(); });
+      } else {
+        var go = button("Play", null, function () { send("/play", { tiles: wt.laid }); });
+        go.disabled = !wt.laid.length;
+        if (wt.laid.length) button("Take back", "plain", function () { wt.laid = []; draw(); });
+        if (s.can_swap && !wt.laid.length) button("Swap…", "plain", function () { wt.swap = {}; draw(); });
+        if (!wt.laid.length) button("Pass", "plain", function () { if (window.confirm("Pass this turn?")) send("/pass", {}); });
+      }
+      board.appendChild(tools);
+      if (wt.swap) board.appendChild(el("p", "note", "Tap the tiles to put back in the bag, then Swap these."));
+    }
+    board.appendChild(el("p", "note", s.left + " tiles in the bag."));
+  };
+
+  // Mosaic: the trays and the middle; your board (rows on the left, the wall on the right, the floor below) and theirs.
+  // Tap tiles of one kind on a tray or in the middle, then one of your rows or the floor.
+  var mo = { pick: null, key: "" };
+  function moColumn(kind, row) { return (kind - 1 + row - 1) % 5 + 1; }
+  function moTile(kind, cls) {
+    var t = el("span", "motile k" + kind + (cls ? " " + cls : ""));
+    t.setAttribute("aria-hidden", "true");
+    return t;
+  }
+  function moBoard(s, b, mine, title) {
+    var box = el("div", "mob" + (mine ? " mine" : ""));
+    box.appendChild(el("h3", null, title + " · " + b.score));
+    var body = el("div", "mobody");
+    var rows = el("div", "morows");
+    for (var r = 1; r <= 5; r++) {
+      var kind = b.rows[r - 1][0], count = b.rows[r - 1][1];
+      var fits = mine && s.my_turn && mo.pick && count < r && (count === 0 || kind === mo.pick.kind) && b.wall.charAt((r - 1) * 5 + moColumn(mo.pick.kind, r) - 1) !== "1";
+      var row = el(fits ? "button" : "div", "morow" + (fits ? " can" : ""));
+      row.setAttribute("data-row", r);
+      row.setAttribute("aria-label", "Row " + r + ": " + count + " of " + r + (count ? " " + s.kinds[kind - 1] : ""));
+      for (var k = r; k >= 1; k--) row.appendChild(k <= count ? moTile(kind) : el("span", "moslot"));
+      if (fits) (function (rr) { row.addEventListener("click", function () { send("/move", { from: mo.pick.from, kind: mo.pick.kind, row: rr }); }); })(r);
+      rows.appendChild(row);
+    }
+    body.appendChild(rows);
+    var wall = el("div", "mowall");
+    for (var wr = 1; wr <= 5; wr++) {
+      for (var wc = 1; wc <= 5; wc++) {
+        var wk = (wc - wr + 10) % 5 + 1;
+        wall.appendChild(moTile(wk, b.wall.charAt((wr - 1) * 5 + wc - 1) === "1" ? "on" : "ghost"));
+      }
+    }
+    body.appendChild(wall);
+    box.appendChild(body);
+    var canFloor = mine && s.my_turn && mo.pick;
+    var floor = el(canFloor ? "button" : "div", "mofloor" + (canFloor ? " can" : ""));
+    floor.setAttribute("data-row", 0);
+    floor.setAttribute("aria-label", "The floor: " + b.floor.length);
+    [-1, -1, -2, -2, -2, -3, -3].forEach(function (cost, i) {
+      var k = b.floor[i];
+      var slot = k === undefined ? el("span", "moslot", cost) : k === 0 ? el("span", "motile marker", "1") : moTile(k);
+      floor.appendChild(slot);
+    });
+    if (canFloor) floor.addEventListener("click", function () { send("/move", { from: mo.pick.from, kind: mo.pick.kind, row: 0 }); });
+    box.appendChild(floor);
+    return box;
+  }
+  BOARDS.mosaic = function (s, board) {
+    var key = s.seq + "|" + s.my_turn;
+    if (mo.key !== key) mo = { pick: null, key: key };
+    var table = el("div", "motable");
+    function source(from, tiles, label) {
+      var src = el("div", from === 0 ? "momiddle" : "motray");
+      src.setAttribute("aria-label", label);
+      tiles.forEach(function (kind) {
+        var picked = mo.pick && mo.pick.from === from && mo.pick.kind === kind;
+        var t = el(s.my_turn ? "button" : "span", "motile k" + kind + (picked ? " picked" : ""));
+        t.setAttribute("data-from", from);
+        t.setAttribute("data-kind", kind);
+        t.setAttribute("aria-label", s.kinds[kind - 1]);
+        if (s.my_turn) t.addEventListener("click", function () { mo.pick = picked ? null : { from: from, kind: kind }; draw(); });
+        src.appendChild(t);
+      });
+      return src;
+    }
+    s.trays.forEach(function (tray, i) { if (tray.length) table.appendChild(source(i + 1, tray, "Tray " + (i + 1))); });
+    var middle = [];
+    s.middle.forEach(function (n, k) { for (var j = 0; j < n; j++) middle.push(k + 1); });
+    var mid = source(0, middle, "The middle");
+    if (s.marker) mid.insertBefore(el("span", "motile marker", "1"), mid.firstChild);
+    table.appendChild(mid);
+    board.appendChild(el("p", "note", "Round " + s.round + (mo.pick ? ": now tap one of your rows, or the floor." : "")));
+    board.appendChild(table);
+    var boards = el("div", "moboards");
+    boards.appendChild(moBoard(s, s.boards[0], !!s.seat, s.seat ? "You" : s.names[0]));
+    boards.appendChild(moBoard(s, s.boards[1], false, s.names[1]));
+    board.appendChild(boards);
   };
 
   if (gameId) load(); else showList();
