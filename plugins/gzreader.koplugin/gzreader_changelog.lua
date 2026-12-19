@@ -7,6 +7,12 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "Quick panel: a Calculator tile you can add, opening in a window over the book as Quick note does", text = "Settings → Home and tabs → Quick panel → Your tiles → Add a GZreader page → Calculator puts a Calculator tile on the quick panel. It opens a calculator in a window over the book or Home, as Quick note does: a tap outside it, ✕ or Back closes it, and it's as you left it when you open it again. × and ÷ come before + and −, the line above the number shows the sum so far, = again repeats the last step, and it has %, ±, ⌫ and C. On a Kindle with a keyboard each key shows its letter (Q to P are 1 to 0, A +, S −, X ×, D ÷; Enter or Space is =); the Kindle 4 moves around the keys with the 5-way." },
+        },
+    },
+    {
         version = "2026.12.16",
         changes = {
             { short = "View: Widget board now brings the Library with it; Bookshelf, the lists and Tiles keep Downloads and the Catalog", text = "The quick panel's View offers Bookshelf, Widget board, List with details, Simple list and Tiles on every tab. Widget board is Home as cards with Downloads and the Catalog together as the Library; there is no separate Unified view. The board has covers on Continue reading and Also reading, and Discover's title opens a Discover page." },
