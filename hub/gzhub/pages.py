@@ -264,6 +264,34 @@ table { border-collapse: collapse; width: 100%; } td { padding: 8px 6px; border-
 @media (max-width: 560px) { header.top { padding: 12px 12px 24px; gap: 6px; flex-wrap: nowrap; } header.top .brand { flex: 1 1 auto; } header.top .brand span.t, header.top span.who { display: none; }
   header.top a.tab { padding: 0 11px; } header.top a.tab span.l { display: none; } .lockbtn { padding: 0 12px 0 6px; } .lockbtn .l { display: none; } .pop { right: 8px; top: 64px; }
   main { padding: 18px 12px 32px; } nav.side a span.l { display: none; } .tiles { padding: 18px 14px; border-width: 10px; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; } h1 { font-size: 24px; } }
+@media (max-width: 460px) { header.top { flex-wrap: wrap; row-gap: 8px; } header.top a.tab { padding: 0 9px; } }
+.wide { overflow-x: auto; }
+.ai { display: flex; flex-direction: column; gap: 22px; } .ai h1 { margin: 0; } .ai h2 { margin: 0; font-size: 21px; } .ai .grow { flex: 1 1 auto; min-width: 0; } .ai .soft { color: var(--soft); font-size: 14px; } .ai .note.bad, .ai .err { color: var(--bad); }
+.ai-head { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; } .ai-pill { display: inline-flex; align-items: center; gap: 8px; border-radius: 999px; padding: 6px 14px; font-weight: 600; font-size: 15px; background: var(--line); }
+.ai-pill .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--off); } .ai-pill.on { background: #e3efe0; color: #1f5c36; } .ai-pill.on .dot { background: var(--good); }
+.segs { display: flex; flex-wrap: wrap; background: var(--paper); border: 1px solid var(--edge); border-radius: 999px; padding: 3px; } .segs a.seg { padding: 7px 14px; border-radius: 999px; color: var(--ink); text-decoration: none; font-size: 14px; } .segs a.seg.on { background: var(--ink); color: var(--paper); }
+.ai-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 18px; } .ai-card, .ai-panel, .ai-person { background: var(--card); border: 1px solid var(--edge); border-radius: 14px; padding: 20px 22px; display: flex; flex-direction: column; gap: 10px; }
+.ai-card .k, .ai-prices .k { font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: var(--soft); } .ai-card .big { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px; } .ai-card .big b { font-size: 42px; line-height: 1.1; } .ai-card .big span { color: var(--soft); }
+.ai .terra { color: var(--terra); } .ai .good { color: var(--good); } .ai .wait { color: var(--wait); }
+.meter { height: 12px; background: var(--line); border-radius: 999px; overflow: hidden; } .meter.thin { height: 8px; } .meter i { display: block; height: 100%; background: var(--terra); border-radius: 999px; }
+.spark { display: flex; align-items: flex-end; gap: 3px; height: 40px; } .spark i { flex: 1 1 0; background: var(--cork); border-radius: 2px; min-width: 3px; }
+.ai .row { display: flex; flex-direction: row; align-items: center; gap: 14px; } #ai-settings { display: flex; flex-direction: column; gap: 22px; margin: 0; } .ai .row.wrap { flex-wrap: wrap; } .ai-panel > .row { flex-wrap: wrap; } .key { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; } .key i { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+.ai-bars { display: flex; align-items: stretch; gap: 6px; height: 200px; } .ai-bars .col { flex: 1 1 0; display: flex; flex-direction: column; gap: 6px; min-width: 14px; } .ai-bars .stack { flex: 1 1 auto; display: flex; flex-direction: column; justify-content: flex-end; border-bottom: 1.5px solid var(--edge); }
+.ai-bars .stack i { display: block; } .ai-bars .stack i:first-child { border-radius: 3px 3px 0 0; } .ai-bars .col > span { font-size: 12px; color: var(--soft); text-align: center; }
+.ai-split { display: flex; flex-wrap: wrap; gap: 22px; align-items: flex-start; } .ai-people { flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 14px; } .ai-uses { flex: 1 1 320px; min-width: 0; }
+.ai-person .who { display: flex; align-items: center; gap: 12px; } .ai-person .right { text-align: right; } .ai-person .sum { font-size: 22px; } .kin { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 2fr) 76px 64px; gap: 12px; align-items: center; } .kin b, .kin .soft { text-align: right; }
+.ai .hand { font-family: var(--hand); font-size: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .use { display: flex; flex-direction: column; gap: 5px; } .use .line { display: flex; gap: 10px; align-items: baseline; } .use .line b { min-width: 54px; text-align: right; } .use .line .soft { white-space: nowrap; }
+.req { display: grid; grid-template-columns: 12px 100px minmax(0, 1.2fr) minmax(0, 1.2fr) 150px 70px; gap: 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); } .req .who { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .req .tok, .req > b { text-align: right; }
+.req .st { width: 12px; height: 12px; border-radius: 50%; } .req .st.ok { background: var(--good); } .req .st.bad { background: var(--bad); } .ai .chip { background: var(--line); border-radius: 999px; padding: 3px 10px; font-size: 14px; } .req .err { font-size: 13px; }
+.svcs { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; } .svc { display: flex; flex-direction: column; gap: 2px; border: 1px solid var(--edge); border-radius: 12px; padding: 12px 14px; cursor: pointer; text-transform: none; letter-spacing: 0; font-size: 16px; color: var(--ink); margin: 0; }
+.svc input { position: absolute; opacity: 0; } .svc:has(input:checked) { border: 2px solid var(--terra); background: var(--room); } .svc:has(input:focus-visible) { outline: 2px solid var(--pen); } .ai-url { display: none; flex-direction: column; } .ai-set:has(#svc-openai:checked) .ai-url { display: flex; }
+.ai-set .sub { margin: 6px 0 0; } .ai-set select, .ai-set input[type=text], .ai-set input[type=password] { width: 100%; box-sizing: border-box; } .ai-key { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; border: 1px solid var(--edge); border-radius: 10px; padding: 10px 12px; background: var(--room); } .ai-key svg { color: var(--good); }
+.ai .lead { font-size: 18px; } .toggle { position: relative; flex: none; width: 60px; height: 34px; margin: 0; } .toggle input { position: absolute; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; } .toggle span { position: absolute; inset: 0; border-radius: 999px; background: var(--off); pointer-events: none; }
+.toggle span::after { content: ""; position: absolute; top: 3px; left: 3px; width: 28px; height: 28px; border-radius: 50%; background: var(--paper); } .toggle input:checked + span { background: var(--good); } .toggle input:checked + span::after { left: 29px; } .toggle input:focus-visible + span { outline: 2px solid var(--pen); outline-offset: 2px; }
+.ai-limits { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr) 120px; gap: 14px 16px; align-items: center; } .ai-limits .money { display: flex; align-items: center; gap: 4px; margin: 0; text-transform: none; letter-spacing: 0; font-size: 16px; color: var(--ink); } .ai-limits .money input { width: 90px; min-width: 0; }
+.ai-prices { display: grid; grid-template-columns: minmax(0, 1fr) 100px 100px; min-width: 360px; } .ai-prices > * { padding: 8px 0; border-top: 1px solid var(--line); } .ai-prices > :nth-child(3n+2), .ai-prices > :nth-child(3n) { text-align: right; } .ai-prices .k { border-top: 0; }
+.ai details summary { cursor: pointer; color: var(--terra); padding: 8px 0; } .ai button.ghost { background: transparent; color: var(--terra); border: 1.5px solid var(--terra); } .iconbtn.round { width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--edge); display: inline-flex; align-items: center; justify-content: center; background: var(--paper); color: var(--ink); }
+@media (max-width: 640px) { .req { grid-template-columns: 12px minmax(0, 1fr) 64px; } .req > .soft:nth-child(2), .req .tok { display: none; } .req > span:nth-child(4) { grid-column: 2 / 4; } .kin { grid-template-columns: minmax(0, 1fr) 64px; } .kin .meter, .kin .soft { display: none; } .ai-limits { grid-template-columns: minmax(0, 1fr) 110px; } .ai-limits .meter { display: none; } .ai-card .big b { font-size: 36px; } }
 """
 
 SERVICES = {
@@ -280,7 +308,7 @@ ICONS = {
     "unlocked": "M5 11h14v10H5zM8 11V7a4 4 0 0 1 7.5-2",
     "kindle": "M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM11 18h2",
     "devices": "M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM11 18h2",
-    "plus": "M12 5v14M5 12h14", "back": "M15 18l-6-6 6-6", "chev": "M9 18l6-6-6-6", "check": "M20 6L9 17l-5-5",
+    "play": "M7 4v16l13-8z", "customization": "M12 3a9 9 0 1 0 0 18c1 0 1.5-.7 1.5-1.5 0-.4-.2-.8-.4-1.1-.3-.3-.4-.6-.4-1 0-.8.7-1.5 1.5-1.5H16a5 5 0 0 0 5-5c0-4.4-4-8-9-8zM7.5 11.5h.01M10.5 7.5h.01M15.5 8.5h.01", "plus": "M12 5v14M5 12h14", "back": "M15 18l-6-6 6-6", "chev": "M9 18l6-6-6-6", "check": "M20 6L9 17l-5-5",
     "refresh": "M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5",
     "account": "M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8",
     "books": "M4 19.5A2.5 2.5 0 0 1 6.5 17H20V2H6.5A2.5 2.5 0 0 0 4 4.5v15zM4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5",
@@ -291,6 +319,7 @@ ICONS = {
     "calendar": "M3 4h18v18H3zM16 2v4M8 2v4M3 10h18",
     "music": "M9 18V5l12-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z",
     "podcasts": "M12 2a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3zM19 10v1a7 7 0 0 1-14 0v-1M12 18v4M8 22h8",
+    "dailypaper": "M4 4h13v16H6a2 2 0 0 1-2-2zM17 8h3v10a2 2 0 0 1-2 2M8 8h5M8 12h5M8 16h5",
     "ai": "M12 3l1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2z",
     "paper": "M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-4 0v-9h4M18 14h-8M15 18h-5M10 6h8v4h-8z",
     "papers": "M7 3h8l4 4v14H7zM15 3v4h4M10 12h6M10 15.5h6M10 19h4",
@@ -300,6 +329,7 @@ ICONS = {
     "notes": "M6 3h11a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6zM6 3v18M9.5 8h6M9.5 12h6M9.5 16h3M4 7h4M4 12h4M4 17h4",
     "trophy": "M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0zM17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3",
     "activity": "M22 12h-4l-3 9L9 3l-3 9H2",
+    "ai": "M12 3l1.9 4.6L18.5 9l-4.6 1.9L12 15.5l-1.9-4.6L5.5 9l4.6-1.4zM19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z",
 }
 
 # A person's page: what's down its side. Sign-ins (`services`, the vault's) only for managers.
@@ -331,15 +361,16 @@ def avatar(person, size=44):
 
 
 def page(config, title, body, user=None, csrf=None, tab=None, lock=False):
-    """`tab`: "users", "devices", "games", "activity" or "stickers", the one that's on. `lock`: the padlock's place (the vault's script fills it)."""
+    """`tab`: "users", "devices", "games" (or "play"), "ai", "activity", or one of CUSTOMIZATION's, the one that's on. `lock`: the padlock's place (the vault's script fills it)."""
     top = ""
     if user is not None:
-        tabs = [("users", "Users", "/"), ("devices", "Devices", "/devices"), ("games", "Games", "/games"), ("activity", "Activity", "/activity")]
+        # (Games: playing in the browser first, the rooms and scores a sub-tab beside it)
+        tabs = [("users", "Users", "/"), ("devices", "Devices", "/devices"), ("games", "Games", "/play"), ("ai", "AI", "/ai"),
+                ("activity", "Activity", "/activity")]
         if user["is_admin"]:
-            # (managers: the packs the hub's Kindles download for their notes: stickers and paper, one tab with a sub-tab each)
-            tabs.append(("notes", "Notes", "/stickers"))
-            tabs.append(("wallpapers", "Wallpapers", "/wallpapers"))  # (… and the wallpaper and ornament packs: a sub-tab each)
-        on = "notes" if tab in ("stickers", "papers") else "wallpapers" if tab == "ornaments" else tab
+            # (managers: the packs the hub's Kindles download: stickers, paper, wallpapers and ornaments, one tab with a sub-tab each)
+            tabs.append(("customization", "Customization", "/stickers"))
+        on = "customization" if tab in CUSTOMIZATION_KEYS else "games" if tab == "play" else tab
         for key, label, path in tabs:
             top += '<a class="tab%s" href="%s%s" title="%s">%s<span class="l">%s</span></a>' % (" on" if on == key else "", escape(config.prefix), path, label, icon(key), label)
         top += '<span class="bar"></span>'
@@ -359,6 +390,215 @@ def page(config, title, body, user=None, csrf=None, tab=None, lock=False):
 
 def hidden(csrf):
     return '<input type="hidden" name="csrf" value="%s">' % escape(csrf or "")
+
+
+def money(usd):
+    """$0.0042 → "$0.004", $12.3 → "$12.30": a few tenths of a cent still show."""
+    usd = usd or 0
+    if usd == 0:
+        return "$0"
+    if usd < 0.01:
+        return "$%.4f" % usd
+    if usd < 1:
+        return "$%.3f" % usd
+    return "$%.2f" % usd
+
+
+def tokens(n):
+    n = int(n or 0)
+    return "%.1fM" % (n / 1e6) if n >= 1_000_000 else "%.1fk" % (n / 1e3) if n >= 10_000 else "{:,}".format(n)
+
+
+def ai_page(config, user, csrf, s, v, period, failed, ready, model, my_limit=None, notice=None, error=None):
+    """The AI tab (gzhub/aigateway.py): a manager sees the household's use, a member their own. Never a question or an
+    answer: the hub doesn't keep them."""
+    pre = escape(config.prefix)
+    admin = bool(user["is_admin"])
+    flash = ('<p class="flash ok" role="status">%s</p>' % escape(notice) if notice else "") + ('<p class="flash err" role="alert">%s</p>' % escape(error) if error else "")
+    t = v["total"]
+    # the title row: on or off, the period, Settings
+    pill = ('<span class="ai-pill on"><span class="dot"></span>On · %s through the hub</span>' % escape(_model_name(model))) if ready \
+        else '<span class="ai-pill"><span class="dot"></span>Off: each Kindle uses its own key</span>'
+    q = "&failed=1" if failed else ""
+    periods = "".join('<a class="seg%s" href="%s/ai?period=%s%s"%s>%s</a>' % (" on" if period == k else "", pre, k, q, ' aria-current="true"' if period == k else "", label)
+                      for k, label in (("month", "This month"), ("30", "Last 30 days"), ("all", "All kept")))
+    head = ('<div class="ai-head"><h1>%s</h1>%s<span class="grow"></span><nav class="segs" aria-label="Period">%s</nav>%s</div>'
+            % ("AI" if admin else "Your AI use", pill if admin else "", periods,
+               ('<a class="button" href="%s/ai/settings">%sSettings</a>' % (pre, icon("customization", 18))) if admin else ""))
+    # the three cards
+    cap = s["limit"] if admin else my_limit
+    spent_label = ("Spent in %s" % v["month_name"]) if period == "month" else "Spent" if period == "all" else "Spent, last 30 days"
+    if period == "month":
+        meter = ""
+        if cap:
+            pct = min(100, round(v["month_spent"] / cap * 100))
+            meter = '<div class="meter" role="img" aria-label="%d%% of the limit"><i style="width:%d%%%s"></i></div>' % (pct, pct, ";background:var(--wait)" if pct >= 80 else "")
+        pace = ""
+        if v["month_spent"] and v["day"] < v["days_in"]:
+            pace = "At this pace, about %s by %d %s." % (money(v["projected"]), v["days_in"], v["month_name"])
+            if cap and v["projected"] > cap and v["month_spent"] < cap:
+                at = v["day"] + int((cap - v["month_spent"]) / max(v["month_spent"] / v["day"], 1e-9))
+                pace += " The limit would be reached around the %s." % _nth(min(at, v["days_in"]))
+        card1 = ('<section class="ai-card"><span class="k">%s</span><div class="big"><b class="terra">%s</b><span>%s</span></div>%s<span class="note">%s</span></section>'
+                 % (escape(spent_label), money(v["month_spent"]), ("of %s %s" % (money(cap), "for the household" if admin else "")) if cap else "no limit set",
+                    meter, escape(pace)))
+    else:
+        card1 = ('<section class="ai-card"><span class="k">%s</span><div class="big"><b class="terra">%s</b></div><span class="note">This month so far: %s%s.</span></section>'
+                 % (escape(spent_label), money(t["cost"]), money(v["month_spent"]), (" of %s" % money(cap)) if cap else ""))
+    top = max([b["total"] for b in v["bars"]] + [0]) or 1
+    spark = "".join('<i style="height:%d%%%s"></i>' % (max(6, round(b["total"] / top * 100)), ";background:var(--terra)" if n == len(v["bars"]) - 1 else "")
+                    for n, b in enumerate(v["bars"][-31:]))
+    card2 = ('<section class="ai-card"><span class="k">Requests</span><div class="big"><b>%s</b><span>%s in · %s out</span></div><div class="spark" aria-hidden="true">%s</div></section>'
+             % ("{:,}".format(t["n_req"] or 0), tokens(t["tin"]), tokens(t["tout"]), spark))
+    if v["worked"] is None:
+        card3 = '<section class="ai-card"><span class="k">How it went</span><div class="big"><b>–</b></div><span class="note">Nothing asked yet.</span></section>'
+    else:
+        fails = ", ".join("%d %s" % (f["n"], f["why"]) for f in v["fails"][:3])
+        card3 = ('<section class="ai-card"><span class="k">How it went</span><div class="big"><b class="%s">%s</b><span>answered</span></div><span>%s</span>%s</section>'
+                 % ("good" if v["worked"] >= 0.95 else "wait", ("%.1f%%" % (v["worked"] * 100)).replace(".0%", "%"),
+                    escape(("%d didn't: %s." % (t["failed"], fails)) if t["failed"] else "Every request was answered."),
+                    ('<span class="note">Usually answers in %.1f s.</span>' % (v["median_ms"] / 1000)) if v["median_ms"] else ""))
+    cards = '<div class="ai-cards">%s%s%s</div>' % (card1, card2, card3)
+    # spending by day (by month, for everything kept)
+    legend = "".join('<span class="key"><i style="background:%s"></i>%s</span>' % (p["colour"], escape(p["name"])) for p in v["people"]) if admin else ""
+    cols = "".join('<div class="col" title="%s"><div class="stack">%s</div><span>%s</span></div>' % (
+        escape("%s: %s" % (b["long"], ", ".join("%s %s" % (x["name"], money(x["cost"])) for x in b["parts"]) or "nothing")),
+        "".join('<i style="height:%.1f%%;background:%s"></i>' % (x["cost"] / top * 100, x["colour"]) for x in reversed(b["parts"])), escape(b["label"]))
+        for b in v["bars"])
+    busiest = ('<span class="note">Busiest: %s, %s</span>' % (escape(v["busiest"]["long"]), money(v["busiest"]["total"]))) if v["busiest"] and v["busiest"]["total"] else ""
+    chart = ('<section class="ai-panel"><div class="row"><h2>Spending by %s</h2>%s<span class="grow"></span>%s</div>'
+             '<div class="wide"><div class="ai-bars" style="min-width:%dpx">%s</div></div></section>'
+             % ("month" if period == "all" else "day", legend, busiest, max(320, len(v["bars"]) * 22), cols))
+    # people and their Kindles
+    people = ""
+    if admin:
+        for p in v["people"]:
+            cap_p = p["limit"]
+            pct = min(100, round(p["month"] / cap_p * 100)) if cap_p else None
+            most = max([d["cost"] or 0 for d in p["devices"]] + [0]) or 1
+            kin = "".join('<div class="kin"><span class="hand">%s</span><div class="meter thin"><i style="width:%d%%;background:%s"></i></div><span class="soft">%s</span><b>%s</b></div>'
+                          % (escape(d["name"]), round((d["cost"] or 0) / most * 100), p["colour"], "{:,} asks".format(d["n_req"] or 0), money(d["cost"])) for d in p["devices"])
+            people += ('<article class="ai-person"><div class="who"><span class="avatar" style="width:44px;height:44px;font-size:18px;background:%s;color:#fffaf0">%s</span>'
+                       '<div class="grow"><b>%s</b><div class="soft">%s requests · %d Kindle%s</div></div><div class="right"><b class="sum">%s</b><div class="soft">%s</div></div></div>%s%s</article>'
+                       % (p["colour"], escape((p["name"] or "?")[:1].upper()), escape(p["name"]), "{:,}".format(p["n_req"] or 0), len(p["devices"]),
+                          "" if len(p["devices"]) == 1 else "s", money(p["cost"]),
+                          ("this month %s of %s" % (money(p["month"]), money(cap_p))) if cap_p else "no limit of their own",
+                          ('<div class="meter" role="img" aria-label="%d%% of their limit"><i style="width:%d%%;background:%s"></i></div>' % (pct, pct, "var(--wait)" if pct >= 80 else p["colour"])) if pct is not None else "",
+                          kin))
+        people = '<section class="ai-people"><h2>People and their Kindles</h2>%s</section>' % (people or '<p class="note">Nothing yet.</p>')
+    most = max([u["cost"] or 0 for u in v["uses"]] + [0]) or 1
+    uses = "".join('<div class="use"><div class="line"><span class="grow">%s</span><span class="soft">%s</span><b>%s</b></div><div class="meter thin"><i style="width:%d%%"></i></div></div>'
+                   % (escape(u["name"]), "{:,} asks".format(u["n_req"] or 0), money(u["cost"]), round((u["cost"] or 0) / most * 100)) for u in v["uses"])
+    uses = ('<section class="ai-panel ai-uses"><h2>What it was for</h2>%s<p class="note">%s</p></section>'
+            % (uses or '<p class="note">Nothing yet.</p>',
+               ("No price is set for %s, so it counts as $0: add one in Settings." % escape(", ".join(v["unpriced"]))) if v["unpriced"] and admin
+               else "From the prices in Settings."))
+    # the latest requests
+    lines = "".join('<div class="req"><span class="st %s" role="img" aria-label="%s"></span><span class="soft">%s</span><span class="who"><b>%s</b> · %s</span>'
+                    '<span><span class="chip">%s</span>%s</span><span class="soft tok">%s in · %s out</span><b>%s</b></div>' % (
+                        "ok" if r["status"] == "ok" else "bad", "worked" if r["status"] == "ok" else "didn't work", escape(ago(r["at"])),
+                        escape(r["person"]), escape(r["device"]), escape(_use(r["what"])),
+                        "" if r["status"] == "ok" else ' <span class="err">%s</span>' % escape(_failure(r["status"])),
+                        tokens(r["tokens_in"]), tokens(r["tokens_out"]), money(r["cost"])) for r in v["latest"])
+    toggle = ('<a class="seg%s" href="%s/ai?period=%s%s">Only those that didn\'t work</a>' % (" on" if failed else "", pre, period, "" if failed else "&failed=1"))
+    latest = ('<section class="ai-panel" id="ai-latest"><div class="row"><h2>Latest requests</h2><span class="grow"></span><nav class="segs">%s</nav></div>%s'
+              '<p class="note">What was asked and answered isn\'t kept: only who, when, what for and how much.</p></section>'
+              % (toggle, lines or '<p class="note">%s</p>' % ("No failures in this period." if failed else "None yet.")))
+    body = ('<div class="ai">%s%s%s%s<div class="ai-split">%s%s</div>%s</div>'
+            % (flash, head, cards, chart, people, uses, latest))
+    return page(config, "AI", body, user, csrf, tab="ai")
+
+
+def ai_settings_page(config, user, csrf, s, people, ready, key_set, key_env, model, spent_all, notice=None, error=None):
+    """The hub's AI, set up (managers): on or off, the service, the model, the key, the limits, the prices."""
+    pre = escape(config.prefix)
+    flash = ('<p class="flash ok" role="status">%s</p>' % escape(notice) if notice else "") + ('<p class="flash err" role="alert">%s</p>' % escape(error) if error else "")
+    services = "".join('<label class="svc"><input type="radio" name="service" value="%s" id="svc-%s"%s><b>%s</b><span class="soft">%s</span></label>' % (
+        k, k, " checked" if s["service"] == k else "", name, note) for k, name, note in (("claude", "Claude", "Anthropic"), ("openai", "OpenAI-style", "OpenAI, or a model you run")))
+    known = sorted(s["prices"].items())
+    current = s["model"] or (model if s["service"] == "claude" else "")
+    in_list = any(m == current for m, _p in known)
+    options = "".join('<option value="%s"%s>%s · $%.2f in, $%.2f out a million tokens</option>' % (escape(m), " selected" if m == current else "", escape(m), p[0], p[1])
+                      for m, p in known)
+    if key_env:
+        key = '<div class="ai-key">%s<span class="grow">Set in the hub\'s environment (HUB_AI_KEY): change it there.</span></div>' % icon("locked", 18)
+    elif key_set:
+        key = ('<div class="ai-key">%s<span class="grow">Kept on the hub%s</span>'
+               '<label class="tick"><input type="checkbox" name="forget_key" value="1"> Forget it</label></div>'
+               '<label for="ai-key" class="sub">Replace it</label><input type="password" id="ai-key" name="key" autocomplete="new-password" placeholder="paste a new key">'
+               % (icon("locked", 18), escape(" · set by %s on %s" % (s["key_by"], time.strftime("%-d %b %Y", time.gmtime(s["key_at"])))) if s["key_by"] and s["key_at"] else ""))
+    else:
+        key = '<input type="password" id="ai-key" name="key" autocomplete="new-password" placeholder="the service\'s API key">'
+    checked = s["checked"]
+    check_line = ('<p class="note %s">Last tried %s: %s.</p>' % ("" if checked["ok"] else "bad", escape(ago(checked["at"])), escape(checked["why"]))) if checked else ""
+    def bar(spent, cap):
+        pct = min(100, round(spent / cap * 100)) if cap else 0
+        return '<div class="meter" role="img" aria-label="%s"><i style="width:%d%%%s"></i></div>' % (
+            ("%d%% used" % pct) if cap else "no limit", pct, ";background:var(--wait)" if pct >= 80 else "")
+    limits = ('<span><b>Household</b><br><span class="soft">%s this month</span></span>%s<label class="money">$<input type="text" inputmode="decimal" name="limit" value="%s" aria-label="Household limit in dollars" placeholder="none"></label>'
+              % (money(spent_all), bar(spent_all, s["limit"]), ("%.2f" % s["limit"]).rstrip("0").rstrip(".") if s["limit"] else ""))
+    for p in people:
+        limits += ('<span>%s<br><span class="soft">%s this month</span></span>%s<label class="money">$<input type="text" inputmode="decimal" name="limit_%d" value="%s" aria-label="%s\'s limit in dollars" placeholder="none"></label>'
+                   % (escape(p["name"]), money(p["spent"]), bar(p["spent"], p["limit"]), p["id"], ("%.2f" % p["limit"]).rstrip("0").rstrip(".") if p["limit"] else "", escape(p["name"])))
+    prices = "".join('<span class="hand">%s</span><span>%s</span><span>%s</span>' % (escape(m), "$%.2f" % p[0], "$%.2f" % p[1]) for m, p in known)
+    body = ('<div class="ai ai-set">%s<div class="ai-head"><a class="iconbtn round" href="%s/ai" aria-label="Back to the overview">%s</a><h1>The hub\'s AI</h1></div>'
+            '<form method="post" action="%s/ai/settings" id="ai-settings" autocomplete="off">%s'
+            '<section class="ai-panel"><div class="row"><div class="grow"><b class="lead">Kindles ask through the hub</b><div class="soft">One key for the household. It never leaves the hub. Off: each Kindle uses its own key again.</div></div>'
+            '<label class="toggle"><input type="checkbox" name="on" value="1"%s aria-label="Kindles ask through the hub"><span></span></label></div></section>'
+            '<section class="ai-panel"><h2>Service and key</h2><div class="svcs" role="radiogroup" aria-label="Service">%s</div>'
+            '<div class="ai-url"><label for="ai-url" class="sub">Its address</label><input type="text" id="ai-url" name="url" value="%s" placeholder="https://api.example.com/v1"></div>'
+            '<label for="ai-model" class="sub">Model</label><select id="ai-model" name="model">%s<option value=""%s>Another model…</option></select>'
+            '<input type="text" name="model_other" value="%s" placeholder="or type another model\'s name" aria-label="Another model\'s name">'
+            '<span class="sub">Key</span>%s%s</section>'
+            '<section class="ai-panel"><h2>Monthly limits</h2><p class="soft">Past a limit, the Kindles it covers say so until the month (UTC) changes. Empty: no limit.</p>'
+            '<div class="ai-limits">%s</div><label class="tick"><input type="checkbox" name="alert" value="1"%s> Note it in Activity when someone, or the household, reaches 80%% of their limit</label></section>'
+            '%s<section class="ai-panel"><h2>Prices</h2><p class="soft">What a million tokens cost, to work out each request\'s cost. Claude\'s are Anthropic\'s list prices from December 2026: check them against your bill.</p>'
+            '<div class="wide"><div class="ai-prices"><span class="k">Model</span><span class="k">In</span><span class="k">Out</span>%s</div></div>'
+            '<details><summary>+ Add or change a model\'s price</summary><div class="row wrap"><input type="text" name="price_model" placeholder="model">'
+            '<input type="text" inputmode="decimal" name="price_in" placeholder="in" size="6"><input type="text" inputmode="decimal" name="price_out" placeholder="out" size="6"></div></details></section>'
+            '<div class="row"><button>Save</button><span class="soft">Kindles take it at their next check-in.</span></div></form>'
+            '<form method="post" action="%s/ai/test" class="ai-panel row wrap">%s<div class="grow"><b class="lead">Try it</b><div class="soft">Asks the service for one word with the key and model saved, and counts it as a request (a fraction of a cent).</div>%s</div><button class="ghost">Try it</button></form></div>'
+            % (flash, pre, icon("back", 20), pre, hidden(csrf), " checked" if s["on"] else "", services, escape(s["url"]), options,
+               "" if in_list or not current else " selected", "" if in_list else escape(current), key,
+               '<p class="note">No key yet.</p>' if not key_set and not key_env else "", limits, " checked" if s["alert"] else "",
+               paper_ai_panel(config, s), prices, pre, hidden(csrf), check_line))
+    return page(config, "AI settings", body, user, csrf, tab="ai")
+
+
+def paper_ai_panel(config, s):
+    """The AI settings' Daily paper part: the paper's summaries and order written on the hub (once a story for the
+    household: gzhub/dailypaper.py), and a model of their own."""
+    return ('<section class="ai-panel" id="ai-paper"><div class="row"><div class="grow"><b class="lead">Daily paper summaries</b>'
+            '<div class="soft">For the AI edition, the hub writes each story\'s summary once for the household (kept four days) and puts each paper in order, '
+            'opening with a story with a picture. Off: no summaries for the paper through the hub\'s AI (a Kindle with its own key still can).</div></div>'
+            '<label class="toggle"><input type="checkbox" name="paper_on" value="1"%s aria-label="Daily paper summaries on the hub"><span></span></label></div>'
+            '<label for="ai-paper-model" class="sub">Model for the paper</label>'
+            '<input type="text" id="ai-paper-model" name="paper_model" value="%s" placeholder="empty: the model above">'
+            '<p class="soft">A cheaper model is usually enough for summaries (claude-haiku-5-5, say). '
+            'Their cost is on the AI tab under "Daily paper". The order, notes for the editor, the summaries\' length and style, and the paper\'s other settings: '
+            '<a href="%s/dailypaper#dp-order">Customization → Daily paper</a>.</p></section>'
+            % (" checked" if s.get("paper_on", True) else "", escape(s.get("paper_model") or ""), escape(config.prefix)))
+
+
+def _nth(n):
+    return "%d%s" % (n, "th" if 10 <= n % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th"))
+
+
+def _model_name(model):
+    """claude-haiku-5-5 → Claude Haiku 5.5; other names as they are."""
+    import re as _re
+    m = _re.fullmatch(r"claude-([a-z]+)-(\d+)-(\d+)(?:-\d{8})?", model or "")
+    return ("Claude %s %s.%s" % (m.group(1).capitalize(), m.group(2), m.group(3))) if m else (model or "")
+
+
+def _failure(status):
+    from .aigateway import Gateway
+    return Gateway.failure_name(status)
+
+
+def _use(what):
+    from .aigateway import use_name
+    return use_name(what)
 
 
 def ago(then, now=None):
@@ -809,8 +1049,11 @@ def paper_form(config, csrf, entry, manager):
     count = ("%d of their own feed%s, sealed." % (own, "" if own == 1 else "s")) if own else "None of their own feeds here."
     own_part = ('<p class="note">%s</p><div data-vault="paper" data-person="%d">%s</div>' % (count, person["id"], locked_html("their own feeds")) if manager
                 else '<p class="note">%s Add or change them on your Kindle.</p>'
-                % ("%d of your own feed%s, kept sealed." % (own, "" if own == 1 else "s") if own else "None of your own feeds here."))
-    return ('<form method="post" action="%s/paper/%d/save" id="paper-%d">%s'
+                % ("%d of your own feed%s, kept sealed for your other Kindles (also sent in readable form when your Kindle asks the hub to make an edition)." % (own, "" if own == 1 else "s")
+                   if own else "None of your own feeds here."))
+    return ('<p><a class="button plain" href="%s/paper/%d/preview">%sPreview %s paper</a> <span class="note">as the hub would make it today</span></p>'
+            % (escape(config.prefix), person["id"], icon("paper", 18), "your" if not manager else escape(person_name(person)) + "'s")) + (
+            '<form method="post" action="%s/paper/%d/save" id="paper-%d">%s'
             '<p><label class="switch"><input type="checkbox" name="enabled" value="1"%s> <b>Daily paper on</b></label></p>'
             '<div class="ticks">%s</div><p><button>%sSave</button></p></form>'
             '<h3 style="margin-top:22px">%sOwn feeds%s</h3>%s'
@@ -1217,6 +1460,8 @@ def games_page(config, user, csrf, people, games, recent=None, household=None, n
             'Someone who turns off "Show me on the hub\'s leaderboard" on their Kindle isn\'t on it.</p>'
             % (flash, shelves, icon("activity", 20), ('<ul class="feed">%s</ul>' % feed) if feed else '<p class="note">Nothing yet.</p>',
                people_card, icon("trophy", 20), board or '<p class="note">No device has sent any yet.</p>', settings))
+    # (the Games tab's own tabs under its heading: Play, and these rooms and scores)
+    body = '<style>%s</style>' % NOTES_STYLE + body.replace('<h1>Games</h1></div>', '<h1>Games</h1></div>' + games_tabs(config, "games"), 1)
     return page(config, "Games", body, user, csrf, "games")
 
 
@@ -1329,22 +1574,212 @@ PICTURES_WORDS = {
 }
 
 
-def notes_tabs(config, on):
-    """The Notes tab's own tabs (managers): Stickers and Paper, the packs the hub's Kindles draw with."""
+def subtabs(config, on, label, items):
     out = []
-    for key, label, path in (("stickers", "Stickers", "/stickers"), ("papers", "Paper", "/papers")):
+    for key, name, path in items:
         out.append('<a class="subtab%s" href="%s%s"%s>%s%s</a>' % (" on" if key == on else "", escape(config.prefix), path,
-                                                                ' aria-current="page"' if key == on else "", icon(key, 18), label))
-    return '<nav class="subtabs" aria-label="Notes">%s</nav>' % "".join(out)
+                                                                ' aria-current="page"' if key == on else "", icon(key, 18), name))
+    return '<nav class="subtabs" aria-label="%s">%s</nav>' % (escape(label), "".join(out))
 
 
-def home_tabs(config, on):
-    """The Wallpapers tab's own tabs (managers): Wallpapers and Ornaments, what's behind and on Home's shelves."""
-    out = []
-    for key, label, path in (("wallpapers", "Wallpapers", "/wallpapers"), ("ornaments", "Ornaments", "/ornaments")):
-        out.append('<a class="subtab%s" href="%s%s"%s>%s%s</a>' % (" on" if key == on else "", escape(config.prefix), path,
-                                                                ' aria-current="page"' if key == on else "", icon(key, 18), label))
-    return '<nav class="subtabs" aria-label="Wallpapers">%s</nav>' % "".join(out)
+# The Customization tab's own tabs (managers): the packs the hub's Kindles draw and dress Home with, and the daily paper.
+CUSTOMIZATION = (("stickers", "Stickers", "/stickers"), ("papers", "Paper", "/papers"), ("wallpapers", "Wallpapers", "/wallpapers"),
+                 ("ornaments", "Ornaments", "/ornaments"), ("dailypaper", "Daily paper", "/dailypaper"))
+CUSTOMIZATION_KEYS = tuple(k for k, _n, _p in CUSTOMIZATION)
+
+
+# ---------------------------------------------------------------- the daily paper made on the hub (gzhub/dailypaper.py)
+
+PREVIEW_STYLE = """
+.np { background: var(--paper); color: var(--ink); border-radius: 6px; box-shadow: 0 6px 18px rgba(60,35,20,.18); padding: 26px 30px 34px; }
+.np .mast { text-align: center; border-bottom: 3px double var(--ink); padding-bottom: 10px; margin-bottom: 18px; }
+.np .mast h1 { font-size: 46px; letter-spacing: .02em; margin: 0; } .np .mast .dateline { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  border-top: 1px solid var(--ink); margin-top: 8px; padding-top: 6px; font-size: 14px; color: var(--soft); }
+.np .lead { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 22px; border-bottom: 1px solid var(--line); padding-bottom: 18px; margin-bottom: 18px; }
+.np .lead h2 { font-size: 30px; line-height: 1.15; margin: 4px 0 8px; } .np img { width: 100%; height: auto; display: block; border-radius: 3px; background: var(--line); }
+.np .cols { column-width: 300px; column-gap: 28px; column-rule: 1px solid var(--line); }
+.np article.story { break-inside: avoid; margin: 0 0 18px; } .np article.story h3 { font-size: 19px; line-height: 1.2; margin: 4px 0 6px; }
+.np .kicker { font-size: 12px; letter-spacing: .1em; text-transform: uppercase; color: var(--terra); font-weight: 700; }
+.np .by { font-size: 13px; color: var(--soft); } .np p.sum { margin: 6px 0; } .np p.sum.ai::before { content: "AI · "; color: var(--pen); font-weight: 700; font-size: 12px; }
+.np a.src { font-size: 13px; } .np .foot { border-top: 1px solid var(--ink); margin-top: 10px; padding-top: 8px; font-size: 13px; color: var(--soft); }
+.prevhead { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 0 0 16px; } .prevhead h1 { flex: 1 1 auto; margin: 0; }
+@media (max-width: 640px) { .np { padding: 16px; } .np .lead { grid-template-columns: 1fr; } .np .mast h1 { font-size: 32px; } }
+"""
+
+
+def _story_text(item):
+    """What the preview shows of a story: its summary (the AI's), else the start of its text."""
+    if item.get("summary"):
+        return item["summary"], True
+    text = (item.get("text") or "").split("\n\n")[0]
+    return (text[:420].rsplit(" ", 1)[0] + "\u2026") if len(text) > 420 else text, False
+
+
+def paper_preview(config, edition, making, why, picture_base):
+    """A paper as the hub would make it, laid out as a newspaper page: the lead story with its picture, then the rest
+    in columns, in the order the Kindle would show them (the AI's when it chose, else each section's first, then
+    their seconds…)."""
+    if making and not edition:
+        return ('<div class="np"><p class="note">Making it: fetching the feeds, the stories and their pictures (the first time takes a minute; '
+                'after that it\'s kept). <a href="">Look again</a> in a few seconds.</p></div>')
+    if not edition:
+        return '<div class="np"><p class="flash err">It couldn\'t be made (%s).</p></div>' % escape({"no feeds": "no feeds ticked", "unreachable": "no feed could be reached",
+                                                                                              "empty": "the feeds had no stories"}.get(why, why or "an error"))
+    from .dailypaper import Paper
+    stories, topics = [], {}
+    for s_i, sec in enumerate(edition["sections"], 1):
+        for i_i, it in enumerate(sec["items"], 1):
+            topics[id(it)] = sec["topic"]
+    for it in Paper.front(edition):
+        stories.append(it)
+
+    def block(it, big=False):
+        text, ai = _story_text(it)
+        pic = ('<img src="%s/%s" alt="" loading="lazy">' % (escape(picture_base), escape(it["pic"]["id"]))) if it.get("pic") else ""
+        link = ('<a class="src" href="%s" rel="noreferrer noopener" target="_blank">Read it at %s</a>' % (escape(it["link"]), escape(it.get("source") or "the source"))) if it.get("link") else ""
+        head = '<span class="kicker">%s</span><%s>%s</%s><div class="by">%s%s</div>' % (
+            escape(topics.get(id(it), "")), "h2" if big else "h3", escape(it["title"]), "h2" if big else "h3", escape(it.get("source") or ""),
+            " · whole story" if it.get("full") else "")
+        body = '<p class="sum%s">%s</p>%s' % (" ai" if ai else "", escape(text), link)
+        if big:
+            return '<section class="lead"><div>%s%s</div><div>%s</div></section>' % (head, body, pic)
+        return '<article class="story">%s%s%s</article>' % (pic, head, body)
+    lead = next((it for it in stories if it.get("pic")), stories[0] if stories else None)
+    rest = [it for it in stories if it is not lead]
+    day = edition.get("day") or ""
+    try:
+        when = time.strftime("%A, %-d %B %Y", time.strptime(day, "%Y-%m-%d"))
+    except ValueError:
+        when = day
+    count = sum(len(sec["items"]) for sec in edition["sections"])
+    foot = "%d stories from %s." % (count, ", ".join(sorted({it.get("source") or "?" for it in stories})))
+    if edition.get("failed"):
+        foot += " Couldn't be reached: %s." % ", ".join(edition["failed"])
+    if edition.get("left_out"):
+        foot += " %d left out for what they mention." % edition["left_out"]
+    house = edition.get("house") or {}
+    if house.get("style"):
+        foot += " In the household's order: %s%s." % (
+            "the AI editor's (a preview doesn't ask it: mixed meanwhile)" if house.get("ai") and not edition.get("ai_order") else
+            "the AI editor's" if house.get("ai") else dict(PAPER_ORDERS).get(house["style"], house["style"]).lower(),
+            ", the stories it leads with first" if house.get("lead") else "")
+    elif house.get("lead"):
+        foot += " The stories the household leads with first."
+    if edition.get("summaries"):
+        foot += " %d with a summary the hub's AI wrote (a preview asks for none)." % edition["summaries"]
+    return ('<div class="np"><div class="mast"><h1>The Daily Paper</h1><div class="dateline"><span>%s</span><span>Made on the hub</span><span>%s</span></div></div>'
+            '%s<div class="cols">%s</div><p class="foot">%s</p></div>'
+            % (escape(when), escape(", ".join(sec["topic"] for sec in edition["sections"])), block(lead, True) if lead else "",
+               "".join(block(it) for it in rest), escape(foot)))
+
+
+def paper_preview_page(config, user, csrf, title, back, back_label, edition, making, why, tab, again):
+    body = ('<style>%s</style><div class="prevhead"><a class="iconbtn" href="%s" aria-label="%s">%s</a><h1>%s</h1>'
+            '<a class="button plain" href="%s">%sMake it again</a></div>%s'
+            % (PREVIEW_STYLE, escape(back), escape(back_label), icon("back", 20, 2), escape(title), escape(again), icon("refresh", 18),
+               paper_preview(config, edition, making, why, config.prefix + "/paper/pictures")))
+    return page(config, title, body, user, csrf, tab=tab)
+
+
+PAPER_ORDERS = (("kindle", "Each Kindle's own (Settings → Daily paper → Story order)"), ("ai", "The AI editor's, for everyone"),
+                ("mixed_good", "Mixed, good news first"), ("mixed", "Mixed"), ("newest", "Newest first"), ("sections", "Section by section"))
+PAPER_FRESH = ((12, "12 hours"), (24, "a day"), (36, "36 hours"), (48, "2 days"), (72, "3 days"))
+PAPER_LENGTHS = (("short", "Short: 1 or 2 sentences"), ("usual", "Usual: 2 to 4 sentences"), ("long", "Longer: 4 to 6 sentences"))
+PAPER_STYLES = (("neutral", "Neutral"), ("plain", "Plain words"), ("young", "For young readers"))
+DAILYPAPER_STYLE = """
+.dp label.f { display: block; font-weight: 600; margin: 14px 0 4px; } .dp .wide { width: 100%; box-sizing: border-box; } .dp select { max-width: 100%; }
+.dp textarea { font-family: inherit; font-size: 15px; color: var(--ink); box-sizing: border-box; }
+.dp .pair { display: flex; flex-wrap: wrap; gap: 10px 22px; } .dp .pair > span { display: flex; flex-direction: column; gap: 4px; min-width: 200px; }
+.dp details { margin: 12px 0 0; } .dp details summary { cursor: pointer; color: var(--terra); }
+.dp pre { white-space: pre-wrap; font-size: 13px; line-height: 1.45; background: var(--room); border: 1px solid var(--edge); border-radius: 8px; padding: 10px 12px; }
+"""
+
+
+def _options(choices, chosen):
+    return "".join('<option value="%s"%s>%s</option>' % (escape(str(k)), " selected" if k == chosen else "", escape(label)) for k, label in choices)
+
+
+def paper_order_part(s):
+    """Customization → Daily paper: the order of everyone's paper and the choice of stories (gzhub/dailypaper.py)."""
+    return ('<h3 style="margin-top:22px">Order and choice of stories</h3>'
+            '<label class="f" for="dp-order">Story order</label><select id="dp-order" name="order">%s</select>'
+            '<p class="note">Anything but the first is used for everyone\'s paper in place of their Kindle\'s Story order. The AI editor\'s: '
+            'one short request a paper a day, through the hub\'s AI (mixed, when it can\'t be asked).</p>'
+            '<label class="f" for="dp-lead">Put first stories that mention</label>'
+            '<input type="text" class="wide" id="dp-lead" name="lead_words" value="%s" maxlength="900" placeholder="Richmond, Henrico">'
+            '<p class="note">Words or names, commas between: found in a story\'s headline or how it begins. Those stories open the paper, in its order.</p>'
+            '<p><label class="switch"><input type="checkbox" name="lead_household" value="1"%s> <b>The household\'s own feeds first</b></label></p>'
+            '<label class="f" for="dp-leave">Leave out stories that mention</label>'
+            '<input type="text" class="wide" id="dp-leave" name="leave_out" value="%s" maxlength="900" placeholder="horoscope, celebrity">'
+            '<label class="f" for="dp-fresh">Stories no older than</label><select id="dp-fresh" name="fresh_hours">%s</select>'
+            '<p class="note">A feed with nothing that new still gives its newest story.</p>'
+            % (_options(PAPER_ORDERS, s["order"]), escape(", ".join(s["lead_words"])), " checked" if s["lead_household"] else "",
+               escape(", ".join(s["leave_out"])), _options(PAPER_FRESH, s["fresh_hours"])))
+
+
+def paper_ai_part(config, s, ai_line):
+    """Customization → Daily paper: what the hub's AI is asked for the paper, with the instructions shown as sent."""
+    from .dailypaper import order_system, summary_system, MAX_NOTES, MAX_SUMMARY_NOTES
+    return ('<h3 style="margin-top:22px">The AI editor</h3><p class="note">%s <a href="%s/ai/settings#ai-paper">AI settings</a></p>'
+            '<p><label class="switch"><input type="checkbox" name="ai_good" value="1"%s> <b>Good news near the front</b></label> '
+            '<span class="note">when the AI editor orders everyone\'s paper (with each Kindle\'s own order, its Story order decides)</span></p>'
+            '<label class="f" for="dp-notes">Notes for the editor</label>'
+            '<textarea id="dp-notes" name="editor_notes" rows="3" maxlength="%d" class="wide" placeholder="Lead with Richmond news. Keep sports near the end.">%s</textarea>'
+            '<p class="note">Added to what it\'s asked whenever it puts a paper in order. It still prints every story once: to drop some, use Leave out above.</p>'
+            '<div class="pair"><span><label class="f" for="dp-len">Summaries</label><select id="dp-len" name="summary_length">%s</select></span>'
+            '<span><label class="f" for="dp-style">Written in</label><select id="dp-style" name="summary_style">%s</select></span></div>'
+            '<label class="f" for="dp-snotes">Notes for the summaries</label>'
+            '<textarea id="dp-snotes" name="summary_notes" rows="2" maxlength="%d" class="wide" placeholder="Explain any jargon. Spell out abbreviations.">%s</textarea>'
+            '<p class="note">For the AI edition. A story\'s summary is written once for the household, the same way for everyone, and kept four days; '
+            'after a change here, new ones are written.</p>'
+            '<details><summary>What the AI is asked</summary><p class="note">To put a paper in order (with each story\'s section, headline and how it begins):</p>'
+            '<pre>%s</pre><p class="note">For each summary (with the story\'s headline and text):</p><pre>%s</pre></details>'
+            % (escape(ai_line), escape(config.prefix), " checked" if s["ai_good"] else "", MAX_NOTES, escape(s["editor_notes"]),
+               _options(PAPER_LENGTHS, s["summary_length"]), _options(PAPER_STYLES, s["summary_style"]), MAX_SUMMARY_NOTES, escape(s["summary_notes"]),
+               escape(order_system(s["ai_good"], True, s["editor_notes"])), escape(summary_system(s["summary_length"], s["summary_style"], s["summary_notes"]))))
+
+
+def dailypaper_page(config, user, csrf, s, ai_paper, readers, notice=None, error=None):
+    """Customization → Daily paper (managers): the paper the hub makes for every Kindle, for the whole household."""
+    flash = ('<p class="flash ok" role="status">%s</p>' % escape(notice) if notice else "") + ('<p class="flash err" role="alert">%s</p>' % escape(error) if error else "")
+    pre = escape(config.prefix)
+    hours = "".join('<option value="%d"%s>%02d:00</option>' % (h, " selected" if h == s["hour"] else "", h) for h in range(24))
+    feeds = "".join('<div class="feedrow"><input type="text" name="f_name_%d" value="%s" placeholder="Name" aria-label="Name">'
+                    '<input type="text" name="f_topic_%d" value="%s" placeholder="Section" aria-label="Section">'
+                    '<input type="text" name="f_url_%d" value="%s" placeholder="https://… (the feed\'s address)" aria-label="Address"></div>'
+                    % (i, escape(f.get("name") or ""), i, escape(f.get("topic") or ""), i, escape(f["url"]))
+                    for i, f in enumerate(s["feeds"] + [{"url": "", "name": "", "topic": ""}] * 2))
+    ai = ("On: the hub writes the AI edition's summaries and puts papers in order (%s)." % escape(ai_paper["model"])) if ai_paper and ai_paper["on"] else \
+        ("Off: nothing below is asked of it until it's on." if ai_paper else "The hub's AI isn't set up: each Kindle asks its own AI key, without these settings.")
+    body = ('%s<h1 style="margin-bottom:6px">Daily paper</h1><p class="note">The paper each Kindle reads is made on the hub from that person\'s feeds, '
+            'with the household\'s below. Each feed, story and picture is fetched once for everyone.</p>'
+            '<div class="card dp"><form method="post" action="%s/dailypaper/settings">%s'
+            '<p><label class="switch"><input type="checkbox" name="on" value="1"%s> <b>Make the paper on the hub</b></label><br>'
+            '<span class="note">Off: each Kindle makes its own. The hub deletes readable copies of personal feed lists; encrypted sync keeps working.</span></p>'
+            '<p><label class="switch"><input type="checkbox" name="ahead" value="1"%s> <b>Make it ahead each morning</b></label> from '
+            '<select name="hour" aria-label="Hour">%s</select> <span class="note">(each reader\'s own time; for those who read one in the last week: %d now)</span></p>'
+            '<p><label class="switch"><input type="checkbox" name="full" value="1"%s> <b>Whole stories</b></label> '
+            '<span class="note">a story the feed only begins: its own page fetched</span></p>'
+            '<p class="nums"><span><input type="text" inputmode="numeric" name="per_feed" value="%d" size="3" aria-label="Stories from each feed"> stories from each feed</span>'
+            '<span><input type="text" inputmode="numeric" name="per_section" value="%d" size="3" aria-label="Stories in each section"> stories in each section</span></p>'
+            '%s%s'
+            '<h3 style="margin-top:18px">The household\'s own feeds</h3><p class="note">Added to everyone\'s paper (local news, say), under their section. '
+            'Empty a row to take it out.</p>%s'
+            '<p><button>%sSave</button> <a class="button plain" href="%s/dailypaper/preview">Preview the household\'s paper</a></p></form></div>'
+            % (flash, pre, hidden(csrf), " checked" if s["on"] else "", " checked" if s["ahead"] else "", hours, readers, " checked" if s["full"] else "",
+               s["per_feed"], s["per_section"], paper_order_part(s), paper_ai_part(config, s, ai), feeds, icon("check", 18, 2.2), pre))
+    style = ".nums { display: flex; flex-wrap: wrap; gap: 10px 28px; } .nums input { width: 4em; text-align: center; } .feedrow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 2.4fr); gap: 8px; margin: 0 0 8px; } .feedrow input { width: 100%; }" \
+            " @media (max-width: 640px) { .feedrow { grid-template-columns: 1fr; padding-bottom: 8px; border-bottom: 1px dashed var(--edge); } }" + DAILYPAPER_STYLE
+    return page(config, "Daily paper", "<style>%s%s</style>" % (NOTES_STYLE, style) + custom_tabs(config, "dailypaper") + body, user, csrf, tab="dailypaper")
+
+
+def custom_tabs(config, on):
+    return subtabs(config, on, "Customization", CUSTOMIZATION)
+
+
+def games_tabs(config, on):
+    """The Games tab's own tabs: Play (in the browser) and the hub's rooms and scores."""
+    return subtabs(config, on, "Games", (("play", "Play", "/play"), ("games", "Rooms and scores", "/games")))
 
 
 NOTES_STYLE = """
@@ -1359,11 +1794,7 @@ NOTES_STYLE = """
 def pictures_page(config, user, csrf, kind):
     """The Papers page (managers): packs of pages as the Stickers page shows packs of stickers. Its script (static/pictures.js) fills it in."""
     words = PICTURES_WORDS[kind]
-    if kind == "papers":
-        head = '<div class="userhead"><h1>Notes</h1></div>%s' % notes_tabs(config, kind)
-    else:
-        # (Wallpapers and Ornaments: the things on and behind Home, one tab with a sub-tab each)
-        head = '<div class="userhead"><h1>Wallpapers</h1></div>%s' % home_tabs(config, kind)
+    head = '<div class="userhead"><h1>Customization</h1></div>%s' % custom_tabs(config, kind)
     body = ('<style>%s%s%s</style>%s'
             '<p class="note">%s</p>'
             '<div id="pictures" class="stk pages" data-prefix="%s" data-csrf="%s" data-kind="%s" data-title="%s" data-noun="%s" data-nouns="%s" data-fit="%s" data-format="%s">'
@@ -1377,11 +1808,11 @@ def pictures_page(config, user, csrf, kind):
 
 def stickers_page(config, user, csrf):
     """The Stickers page (managers): the Kindle's own sticker window, to edit. Its script (static/stickers.js) fills it in."""
-    body = ('<style>%s%s</style><div class="userhead"><h1>Notes</h1></div>%s'
+    body = ('<style>%s%s</style><div class="userhead"><h1>Customization</h1></div>%s'
             '<p class="note">The sticker packs Kindles joined to this hub can download (their Stickers window, + Packs). A Kindle keeps the packs it downloaded as they are here, from its next check-in.</p>'
             '<div id="stickers" class="stk" data-prefix="%s" data-csrf="%s"><p class="note">This page needs JavaScript.</p></div>'
             '<script src="%s/static/inline.js"></script><script src="%s/static/subpacks.js"></script><script src="%s/static/packfile.js"></script><script src="%s/static/stickers.js"></script>'
-            % (STICKERS_STYLE, NOTES_STYLE, notes_tabs(config, "stickers"), escape(config.prefix), escape(csrf or ""), escape(config.prefix),
+            % (STICKERS_STYLE, NOTES_STYLE, custom_tabs(config, "stickers"), escape(config.prefix), escape(csrf or ""), escape(config.prefix),
                escape(config.prefix), escape(config.prefix), escape(config.prefix)))
     return page(config, "Stickers", body, user, csrf, "stickers")
 def game_page(config, user, csrf, game, events, names, may_change, notice=None, error=None):

@@ -26,7 +26,7 @@ The paper also has:
 - **Weather**: today and the next two days, from your Home Assistant or Open‑Meteo.
 - **Today's events** from your [calendar](Calendar).
 
-**Story order**: mixed with good news first (the usual), mixed, by section, or chosen by the AI.
+**Story order**: mixed with good news first (the usual), mixed, newest first, by section, or chosen by the AI. With a [Device hub](#made-on-the-hub), the household can set one order for everyone; Story order then says **set on the hub**.
 
 ## The AI edition
 
@@ -43,6 +43,30 @@ The paper's words are a theme on the [game board](Game-Board): start a crossword
 ## When it's fetched
 
 Once a day, the first time you see Home after 5 in the morning. With Wi‑Fi on **Auto**, GZreader turns it on for this and off again. On **Off**, press refresh yourself. If the feeds can't be reached, yesterday's paper stays. Fetching it can take a few minutes on an older Kindle; your notes, books and everything else go on loading meanwhile.
+
+## Made on the hub
+
+With a [Device hub](Device-Hub), the hub makes the paper and the Kindle downloads it, ready to read. Update both the hub and the Kindle to use it.
+
+- **Faster**: the hub fetches the feeds, the whole stories and their pictures. Each is fetched once for everyone at home and kept a while, so a second Kindle's paper takes seconds. Between 4 and 5 in the morning (your time) the hub gets it ready ahead.
+- **Pictures for your screen**: when a feed offers a picture in several sizes, the hub picks the one that fits your Kindle.
+- **AI edition, cheaper**: with the [hub's AI](Device-Hub#ai-one-key-for-the-household) on, the hub writes the summaries and the order. A story's summary is written once, whoever's paper it's in, and kept four days. With pictures on, the AI opens the paper with a story that has a photo. With the hub's AI off, your Kindle writes the summaries with its own key as before.
+- **Your choice of feeds**: the Kindle sends readable feed URLs (including personal ones) when it asks an enabled hub for an edition, not during routine check-in.
+
+If the hub can't be reached or can't make it, the Kindle makes the paper itself, as below.
+
+**Preview it on the hub**: on your page (Users, then your name) → **Daily paper** → **Preview your paper**: today's paper as the hub makes it, laid out as a newspaper page with its pictures. A manager can preview anyone's. **Make it again** fetches anew. A preview never asks the AI: it shows the summaries already written. Until the Kindle requests a Hub edition, or while Hub generation is off, previews use only built-in and household feeds.
+
+**For the whole household** (managers): **Customization → Daily paper**:
+- **Make the paper on the hub** (off: each Kindle makes its own, the hub deletes its readable personal feed lists, and encrypted feed sync keeps working);
+- **Make it ahead each morning** and from which hour (each reader's own time);
+- **Whole stories**, and how many stories from each feed and in each section;
+- **The household's own feeds**: added to everyone's paper (local news, say), under the section you give them;
+- **Order and choice of stories**: one **Story order** for everyone's paper in place of each Kindle's own: the AI editor's, mixed with or without good news first, newest first, or section by section. **Put first stories that mention** (words or names, commas between, found in a headline or how a story begins) and **The household's own feeds first** open the paper with those stories. **Leave out stories that mention** drops stories, and **Stories no older than** (12 hours to 3 days) sets how fresh they must be;
+- **The AI editor**: **Notes for the editor** are added to what the AI is asked when it puts a paper in order ("Lead with local news. Keep sports near the end.", say), with **Good news near the front** on or off. For the AI edition, the summaries' length (1–2, 2–4 or 4–6 sentences), how they're written (neutral, plain words, or for young readers) and **Notes for the summaries**. A summary written another way is a new one. **What the AI is asked** shows the instructions as they're sent. The AI never drops a story: use Leave out for that;
+- **Preview the household's paper**: GZreader's own feeds and the household's.
+
+The AI's part is under **AI → Settings → Daily paper summaries**: on or off, and a model of its own (a cheaper one is usually enough).
 
 ## Without Wi‑Fi
 
@@ -61,3 +85,5 @@ With a [Device hub](Device-Hub), your feeds and paper settings are the same on a
 ## Privacy
 
 The paper is fetched straight from the feeds' sites. Nothing about what you read is sent anywhere.
+
+With a hub, your Kindles send it the feeds your paper is made from, your own included, addresses and all, and the hub fetches them instead of your Kindle. It keeps them in a file of its own (not in its database or its nightly copies) and never writes an address to its log.
