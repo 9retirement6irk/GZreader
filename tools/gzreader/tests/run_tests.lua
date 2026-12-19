@@ -27947,6 +27947,53 @@ print("The device hub: joining with a code, checking in, the name and the update
         Hub.sendSignIns(plugin, { "ai_claude" }, { replace = { ai_claude = true } }, function(o, _w, r) got, sres = o, r end)
         opened = Vault.openItem(vault_key, me.id, atHubNow().ai_claude)
         check(got == true and sres.sent[1] == "AI (Claude)" and opened and opened.key == "CLAUDE-OWN-KEY", "…sent: the hub keeps this device's Claude key, sealed")
+        -- the hub changed from one AI service to another: the device uses the new one (it went on asking Claude)
+        ;(function()
+            check(Hub.aiInUse({ { service = "ai_claude", rev = 3 }, { service = "ai_openai", rev = 7 }, { service = "memos", rev = 9 } }, { ai_claude = 3, ai_openai = 7 }) == "openai"
+                and Hub.aiInUse({ { service = "ai_claude", rev = 8 }, { service = "ai_openai", rev = 7 } }, { ai_claude = 8, ai_openai = 7 }) == "claude"
+                and Hub.aiInUse({ { service = "ai_claude", rev = 3 }, { service = "ai_openai", rev = 7 } }, { ai_claude = 3, ai_openai = 6 }) == "claude"
+                and Hub.aiInUse({ { service = "memos", rev = 1 } }, {}) == nil and Hub.aiInUse(nil, nil) == nil,
+                "AI from the hub: the one in use is the AI sign-in changed there most recently, of those this device took")
+            local keep_provider = plugin.store.ai and plugin.store.ai.provider
+            manager("/credentials/item/remove", { person = me.id, service = "ai_openai" })
+            manager("/credentials/item", { person = me.id, service = "ai_claude", label = "Claude",
+                sealed = Vault.sealItem(vault_key, me.id, { v = 1, service = "ai_claude", key = "CLAUDE-HUB-KEY-2", model = "" }) })
+            checkIn()
+            check(ai.claude.key == "CLAUDE-HUB-KEY-2" and AI.provider(plugin) == "claude", "a Claude key from the hub: Claude in use")
+            -- changed at the hub to an OpenAI-style service; the Claude key is still on the device (and still at the hub)
+            manager("/credentials/item", { person = me.id, service = "ai_openai", label = "ai.example.com",
+                sealed = Vault.sealItem(vault_key, me.id, { v = 1, service = "ai_openai", server = "https://ai.example.com/v1", key = "OPENAI-HUB-KEY-2", model = "small" }) })
+            checkIn()
+            check(ai.openai.key == "OPENAI-HUB-KEY-2" and ai.claude.key == "CLAUDE-HUB-KEY-2" and AI.provider(plugin) == "openai" and AI.snapshot(plugin).provider == "openai",
+                "…the hub changed to an OpenAI-style service: the device asks it from the next check-in (it went on asking Claude until the keys were cleared by hand)")
+            checkIn()
+            check(AI.provider(plugin) == "openai", "…and a check-in with nothing new leaves it so")
+            -- chosen by hand on the device afterwards: a check-in with nothing changed at the hub doesn't undo it
+            AI.setProvider(plugin, "claude")
+            checkIn()
+            check(AI.provider(plugin) == "claude", "…Claude chosen again on the device: kept, while nothing changes at the hub")
+            -- the OpenAI-style key removed at the hub: Claude (still kept there) is in use
+            AI.setProvider(plugin, "openai")
+            manager("/credentials/item/remove", { person = me.id, service = "ai_openai" })
+            checkIn()
+            check(AI.provider(plugin) == "claude", "…the OpenAI-style key removed at the hub: back to Claude, the one the hub still keeps")
+            -- Claude's key changed at the hub: Claude (it was already)
+            manager("/credentials/item", { person = me.id, service = "ai_openai", label = "ai.example.com",
+                sealed = Vault.sealItem(vault_key, me.id, { v = 1, service = "ai_openai", server = "https://ai.example.com/v1", key = "OPENAI-HUB-KEY-2", model = "small" }) })
+            checkIn()
+            manager("/credentials/item", { person = me.id, service = "ai_claude", label = "Claude",
+                sealed = Vault.sealItem(vault_key, me.id, { v = 1, service = "ai_claude", key = "CLAUDE-HUB-KEY-3", model = "" }) })
+            checkIn()
+            check(AI.provider(plugin) == "claude" and ai.claude.key == "CLAUDE-HUB-KEY-3", "…back to Claude at the hub: Claude in use again")
+            -- (as it was for the checks after: the hub keeps this device's Claude key, and its OpenAI-style one)
+            manager("/credentials/item", { person = me.id, service = "ai_claude", label = "Claude",
+                sealed = Vault.sealItem(vault_key, me.id, { v = 1, service = "ai_claude", key = "CLAUDE-OWN-KEY", model = "" }) })
+            manager("/credentials/item", { person = me.id, service = "ai_openai", label = "ai.example.com",
+                sealed = Vault.sealItem(vault_key, me.id, { v = 1, service = "ai_openai", server = "https://ai.example.com/v1", key = "OPENAI-HUB-KEY", model = "small" }) })
+            checkIn()
+            AI.settings(plugin)
+            plugin.store.ai.provider = keep_provider
+        end)()
         ai.claude.key, ai.claude.model, ai.openai.url, ai.openai.key, ai.openai.model = keep_ai.ck, keep_ai.cm, keep_ai.ou, keep_ai.ok, keep_ai.om
 
         -- calendar links (a calendar's secret address): sent from a device, taken by the person's others
