@@ -2419,7 +2419,7 @@ function DrawScreen:apply(out)
         self:touched()
         local screen_bb = Screen.bb
         local x0, y0, x1, y1
-        local grey = false
+        local grey, coloured = false, false
         -- (ink again before what was left for a pause was done: it waits for the next pause)
         if self._settle_timer then UIManager:unschedule(self._settle_timer); self._settle_timer = nil end
         local c0 = self.canvas
@@ -2443,6 +2443,7 @@ function DrawScreen:apply(out)
             -- they'll be: no refresh after, which flashed the page at every stroke; the owner, 2026-11-17)
             -- (and a colour on a colour screen: its points are drawn black while the pen moves)
             if seg[7] and (not seg[8] or (seg[6] and self.has_color)) then grey = true end
+            if seg[6] and self.has_color and self.pen_fast then coloured = true end
             local r = seg[5]
             x0 = math.min(x0 or math.huge, seg[1] - r, seg[3] - r)
             y0 = math.min(y0 or math.huge, seg[2] - r, seg[4] - r)
@@ -2464,6 +2465,7 @@ function DrawScreen:apply(out)
             else
                 self._stroke_area = { x0 = x0, y0 = y0, x1 = x1, y1 = y1 }
             end
+            if coloured then self._stroke_area.colour = true end
         end
     end
     -- the lasso
@@ -2529,6 +2531,9 @@ function DrawScreen:apply(out)
             -- the end of a stroke either), all of it at once.
             local w = self._settle or {}
             self._settle = w
+            if d and d.colour and self:colourCleanup() then
+                w.colour, clean = true, true
+            end
             if clean then
                 if w.x0 then
                     w.x0, w.y0, w.x1, w.y1 = math.min(w.x0, d.x0), math.min(w.y0, d.y0), math.max(w.x1, d.x1), math.max(w.y1, d.y1)
@@ -2596,6 +2601,14 @@ function DrawScreen:tintedUnder(d)
     return ok and found == true
 end
 
+-- Only the colour Kindle wrapper interprets the picture hint as a colour request.
+-- UIManager drops that hint with hardware dithering disabled.
+function DrawScreen:colourCleanup()
+    if not self.has_color or Screen._gz_colour_refresh ~= true or Screen.night_mode then return false end
+    local mode = require("device/kindle/gzcolourrefresh").mode()
+    return mode == "every" or (Screen.hw_dithering and mode ~= "off" and mode ~= "nodither")
+end
+
 --- A finished stroke's area shown properly: a grey tool's (the highlighter:
 --- the page painted again, so its real grey replaces the black points), or
 --- ink on a paper (shown with a refresh that keeps the paper's greys).
@@ -2614,7 +2627,11 @@ function DrawScreen:cleanStroke(d, grey, redrive)
         mode = "flashpartial"
         self._tint_redrawn = (self._tint_redrawn or 0) + 1
     end
-    if grey then
+    -- The colour REAGL path already drives the whole region. [partial] avoids
+    -- counting strokes as page turns and promoting them to flashing updates.
+    if redrive and (d.colour or (d.erased and mode == "flashpartial")) and self:colourCleanup() then
+        UIManager:setDirty(self, function() return "[partial]", area, true end)
+    elseif grey then
         UIManager:setDirty(self, function() return mode, area end)
     else
         UIManager:setDirty(nil, mode, area)
