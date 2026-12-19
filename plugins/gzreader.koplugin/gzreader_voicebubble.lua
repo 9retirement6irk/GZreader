@@ -2,7 +2,7 @@
 The voice note's bubble: a small pill at the top right of the screen that says a
 recording is going on (its clock and level), then that Memos is transcribing
 it. The note under it stays in use: write, type or draw on. A tap on the
-bubble asks what to do (gzreader_voicenote.lua's Voice.tapped).
+bubble stops and keeps a recording. A hold offers more choices (gzreader_voicenote.lua's Voice.tapped).
 
 It is the top window, which would get every touch and key; it keeps taps on
 itself and hands everything else down as the screen itself would (the window
@@ -94,7 +94,8 @@ local INPUT = { onGesture = true, onKeyPress = true, onKeyRepeat = true, onKeyRe
 function Bubble:handleEvent(event)
     if type(event) == "table" and INPUT[event.handler] then
         if event.handler == "onGesture" and type(event.args) == "table" and Bubble.owns(event.args[1], self.dimen) then
-            if event.args[1].ges == "tap" then self:tapped() end
+            local ges = event.args[1].ges
+            if ges == "tap" or ges == "hold" then self:tapped(ges == "hold") end
             return true
         end
         Bubble.handDown(UIManager._window_stack, self, event)
@@ -103,8 +104,8 @@ function Bubble:handleEvent(event)
     return InputContainer.handleEvent(self, event)
 end
 
-function Bubble:tapped()
-    if self.on_tap then self.on_tap() end
+function Bubble:tapped(held)
+    if self.on_tap then self.on_tap(held) end
     return true
 end
 
@@ -112,11 +113,30 @@ end
 function Bubble:set(text)
     if text == self.text then return end
     self.text = text
-    UIManager:setDirty(self, "ui", self.dimen)
+    -- Even a fast ordinary refresh exits Scribe pen mode and makes the
+    -- following stroke wait. While inking, send just the changed text as
+    -- small pen updates. Never paint directly over a dialog or lock screen.
+    local pen = package.loaded.gzreader_penmode
+    local stack, lock = UIManager._window_stack, UIManager._gz_lock
+    if pen and pen.on and not pen.queued and not pen.failed and not (lock and lock.prompt)
+            and stack[#stack] and stack[#stack].widget == self and self.words_box then
+        self:paintTo(Device.screen.bb)
+        if pen.ink(Device.screen, { self.changed_box }) then return end
+    end
+    self:repaint()
+end
+
+function Bubble:repaint()
+    -- Invisible to getTopmostVisibleWidget so the drawing keeps the pen.
+    -- setDirty skips such widgets but still queues a hardware refresh. Mark
+    -- only this overlay for painting first, never the drawing underneath.
+    UIManager._dirty[self] = true
+    UIManager:setDirty(nil, "ui", self.dimen)
 end
 
 function Bubble:onShow()
     Bubble.shown = self
+    self:repaint()
     -- (the drawing screen: no ink starts under the bubble, and a tap there is the bubble's)
     local ok, Sketch = pcall(require, "gzreader_sketch")
     if ok and type(Sketch) == "table" then Sketch.extra_hole = self.dimen end
@@ -133,6 +153,11 @@ function Bubble:paintTo(bb)
     bb:paintBorder(x, y, d.w, d.h, math.max(2, S(2)), black, r)
     local words = TextWidget:new{ text = tostring(self.text or ""), face = Font:getFace("smallinfofontbold", 13), fgcolor = black, max_width = d.w - S(24) }
     local ws = words:getSize()
+    -- The centered text can shrink when the digits or the level change.
+    local old = self.words_box or ws
+    local w, h = math.max(old.w, ws.w), math.max(old.h, ws.h)
+    self.changed_box = { x = x + math.floor((d.w - w) / 2), y = y + math.floor((d.h - h) / 2), w = w, h = h }
+    self.words_box = { w = ws.w, h = ws.h }
     words:paintTo(bb, x + math.floor((d.w - ws.w) / 2), y + math.floor((d.h - ws.h) / 2))
     words:free()
 end

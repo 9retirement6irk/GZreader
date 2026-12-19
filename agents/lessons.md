@@ -17,6 +17,7 @@ Still true. Add to this, under the heading a lesson belongs to; don't re-learn i
 
 **Widgets and the screen**
 - A `HorizontalGroup`/`VerticalGroup` asked its size before it's whole keeps the wrong one: track widths by hand or `resetLayout()`.
+- For an overlay that lets the drawing keep the pen, `invisible` also makes `UIManager:setDirty` skip painting that widget even though it queues a refresh. See `gzreader_voicebubble.lua`. On a Scribe even an ordinary fast refresh leaves pen mode. Use `PenMode.ink` for small monochrome changes while pen mode is on and the overlay is unobscured.
 - `TextBoxWidget` paints its own background and has no alpha; pass `bgcolor` on anything not white, or draw text as ink.
 - A full-screen page sets `covers_fullscreen = true`.
 - On touch Kindles (Paperwhite, Scribe) a region redrawn with `"fast"` can leave pieces of what was there: use `Touch.liveRefresh()` (`"fast"` with keys, `"ui"` on touch). The emulator can't show this.
