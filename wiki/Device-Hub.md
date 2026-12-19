@@ -289,16 +289,6 @@ Everyone has a **Customization** tab at the top, with the sub-tabs **Stickers**,
 
 A hub keeps up to 40 packs of up to 1,000 stickers each (512 MB of stickers in all). On a Kindle the packs show in colour on colour screens; SVGs are drawn by KOReader's SVG reader, which knows shapes, paths and gradients but not text or filters, so a fancy SVG may look different there (a PNG always looks the same).
 
-### Your own packs
-
-A pack of stickers, paper, wallpapers or ornaments is everyone's (every Kindle of the hub can download it) or one person's own: then only that person's Kindles can download it.
-
-- **A member's pages** under Customization show only their own packs. **+ New pack** makes one of their own; they upload, rename, sort and remove there as described above. The household's packs and Kid Pix aren't on their pages, and neither are Put GZreader's packs back and the packs file row.
-- **A manager's pages** show every pack. A person's own has their name on its tab (“Maya's”, or “Yours”). **Whose pack**, beside Rename pack, makes the pack shown someone's own (yours too) or **Everyone's** again. A pack a manager makes with + New pack is everyone's until you choose otherwise.
-- A Kindle that had downloaded a pack it may no longer have takes it off at its next check-in. A Kindle that may now have one finds it in + Packs, as with any new pack.
-- A person can have up to 10 packs of their own of each kind. Their own stickers can be 64 MB together, and their own papers, wallpapers or ornaments a quarter of what the hub keeps of each kind. Everyone's packs count towards the hub's 40 a kind; a person's own don't.
-- When a person is removed from the hub, their own packs go too. A packs file doesn't say whose a pack is: imported packs are everyone's, except that one put in the place of a person's own pack stays theirs.
-
 ### Packs as a file: export and import
 
 Under the sheet on the Stickers, Paper, Wallpapers and Ornaments pages there's a row **Export as a file** and a button **Import a file…**.
@@ -342,6 +332,16 @@ What a file holds is only packs: nothing about people, Kindles or sign-ins. GZre
 - **GZreader's own packs** come first: Plants, Clocks and lights, Vases and jugs, Curios (with the sub-packs Figures and Seaside) and Seasonal. Rename, reorder, sort into sub-packs, move to other packs or remove; **Put GZreader's packs back** adds a removed one again. The pumpkin and the Christmas tree keep their seasons wherever you move them.
 - **Your own**: make a pack with **+ New pack**, then **Upload ornaments…**. A photo of one thing on a clear background (a PNG with transparency) works best. The page cuts away the clear edges, makes it 400 pixels at most, in greys, and keeps its colour picture for colour Kindles. Its bottom edge stands on the shelf.
 - A Kindle keeps the packs it downloaded as they are here, from its next check-in.
+
+## Your own packs
+
+A pack of stickers, paper, wallpapers or ornaments is everyone's (every Kindle of the hub can download it) or one person's own: then only that person's Kindles can download it.
+
+- **A member's pages** under Customization show only their own packs. **+ New pack** makes one of their own; they upload, rename, sort and remove there as described above. The household's packs and Kid Pix aren't on their pages, and neither are Put GZreader's packs back and the packs file row.
+- **A manager's pages** show every pack. A person's own has their name on its tab (“Maya's”, or “Yours”). **Whose pack**, beside Rename pack, makes the pack shown someone's own (yours too) or **Everyone's** again. A pack a manager makes with + New pack is everyone's until you choose otherwise.
+- A Kindle that had downloaded a pack it may no longer have takes it off at its next check-in. A Kindle that may now have one finds it in + Packs, as with any new pack.
+- A person can have up to 10 packs of their own of each kind. Their own stickers can be 64 MB together, and their own papers, wallpapers or ornaments a quarter of what the hub keeps of each kind. Everyone's packs count towards the hub's 40 a kind; a person's own don't.
+- When a person is removed from the hub, their own packs go too. A packs file doesn't say whose a pack is: imported packs are everyone's, except that one put in the place of a person's own pack stays theirs.
 
 ## What the hub keeps
 
