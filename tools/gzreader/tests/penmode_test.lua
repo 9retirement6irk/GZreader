@@ -41,6 +41,21 @@ print("== the updates a run of ink is sent as")
     for _i, r in ipairs(s3) do total = total + r.w * r.h; big = math.max(big, r.w * r.h) end
     check(#s3 >= 3 and total == 400 * 40 and big < PenMode.MAX_AREA and s3[1].x == 10 and s3[#s3].x + s3[#s3].w == 410,
         "a piece over the limit on its own: cut into strips that cover it exactly (" .. areas(s3) .. ")")
+    for _, w in ipairs({ 119, 100 }) do
+        local h = 219 - w
+        local cursor, bounded = 0, true
+        for _, r in ipairs(PenMode.split({ { x = 0, y = 0, w = w, h = h } })) do
+            bounded = bounded and r.w * r.h < PenMode.MAX_AREA and r.w > 0 and r.h > 0
+            if w > h then
+                bounded = bounded and r.x == cursor and r.y == 0 and r.h == h
+                cursor = cursor + r.w
+            else
+                bounded = bounded and r.y == cursor and r.x == 0 and r.w == w
+                cursor = cursor + r.h
+            end
+        end
+        check(bounded and cursor == 119, w .. " by " .. h .. ": no gaps or strips of exactly 6000 pixels")
+    end
     check(#PenMode.split({}) == 0 and #PenMode.split({ { x = 1, y = 1, w = 0, h = 5 } }) == 0, "nothing to show: no update")
 end)()
 
