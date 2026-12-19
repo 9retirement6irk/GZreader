@@ -958,7 +958,12 @@ class RequestHandler(BaseHTTPRequestHandler):
                 else:
                     bad += 1
             P.save({"on": data.get("on") == "1", "ahead": data.get("ahead") == "1", "hour": num("hour"), "full": data.get("full") == "1",
-                    "per_feed": num("per_feed"), "per_section": num("per_section"), "feeds": feeds})
+                    "per_feed": num("per_feed"), "per_section": num("per_section"), "feeds": feeds,
+                    # (the order and choice of stories, and what the hub's AI is asked: dailypaper.clean_settings keeps them to known shapes)
+                    "order": data.get("order"), "lead_words": data.get("lead_words") or "", "lead_household": data.get("lead_household") == "1",
+                    "leave_out": data.get("leave_out") or "", "fresh_hours": num("fresh_hours"), "ai_good": data.get("ai_good") == "1",
+                    "editor_notes": data.get("editor_notes") or "", "summary_length": data.get("summary_length"),
+                    "summary_style": data.get("summary_style"), "summary_notes": data.get("summary_notes") or ""})
             s = P.settings()
             self.note("paper_hub", "%s changed the household's daily paper (made on the hub %s, %d feed%s of its own)."
                       % (self.who(user), "on" if s["on"] else "off", len(s["feeds"]), "" if len(s["feeds"]) == 1 else "s"), user["id"])
