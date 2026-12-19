@@ -275,9 +275,10 @@ def main():
         # nothing readable at the hub
         hub.db.run("PRAGMA wal_checkpoint(FULL)")
         stored = b""
-        for name in os.listdir(tmp.name):
-            with open(os.path.join(tmp.name, name), "rb") as handle:
-                stored += handle.read()
+        for folder, _dirs, names in os.walk(tmp.name):
+            for name in names:
+                with open(os.path.join(folder, name), "rb") as handle:
+                    stored += handle.read()
         check(SECRET.encode() not in stored and PASSPHRASE.encode() not in stored and b"https://photos.example.com" not in stored,
               "the hub's database has neither the key, the passphrase nor the full address")
         check(SECRET not in "\n".join(log) and PASSPHRASE not in "\n".join(log), "…and neither has its log")

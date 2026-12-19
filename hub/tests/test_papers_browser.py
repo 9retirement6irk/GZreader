@@ -189,13 +189,13 @@ def main():
         page.click('#pictures .tabx >> text="Music"')
         page.wait_for_function("() => document.querySelectorAll('#pictures .cell').length === 7")
         check(names()[:2] == ["Music", "Guitar tab"] and page.locator("#pictures .cell .gz").count() == 1, "Music: GZreader's own music page first (GZ), then its six pictures")
-        check(page.locator("header .tab.on").inner_text().strip() == "Notes" and page.locator('header a.tab[href="/papers"]').count() == 0
+        check(page.locator("header .tab.on").inner_text().strip() == "Customization" and page.locator('header a.tab[href="/papers"]').count() == 0
               and page.locator(".subtab.on").inner_text().strip() == "Paper",
-              "Paper is a sub-tab of Notes at the top (beside Stickers), not a tab of its own")
+              "Paper is a sub-tab of Customization (beside Stickers), not a tab of its own")
         page.click(".subtab >> text=Stickers")
         page.wait_for_selector("#stickers .tabx")
-        check(page.locator(".subtab.on").inner_text().strip() == "Stickers" and page.locator("header .tab.on").inner_text().strip() == "Notes",
-              "…its Stickers sub-tab opens the stickers, still under Notes")
+        check(page.locator(".subtab.on").inner_text().strip() == "Stickers" and page.locator("header .tab.on").inner_text().strip() == "Customization",
+              "…its Stickers sub-tab opens the stickers, still under Customization")
         page.go_back()
         page.wait_for_selector("#pictures .tabx")
         shot("1-papers")
@@ -373,7 +373,7 @@ def main():
               and picture[:3] == b"\xff\xd8\xff" and hashlib.sha256(picture).hexdigest()[:16] == mine["items"][0]["id"] and "tile" in mine["items"][0],
               "a photo uploaded there: a device is served a JPEG the size of a screen (1072 x 1448, %d kB), with a tile" % (len(picture) // 1024))
         shot("4-wallpapers")
-        # the Ornaments page (Wallpapers' second sub-tab): GZreader's five packs; a coloured thing on a clear ground uploaded
+        # the Ornaments page (Customization's last sub-tab): GZreader's five packs; a coloured thing on a clear ground uploaded
         page.click('.subtab >> text="Ornaments"')
         page.wait_for_selector("#pictures .cell")
         check(tabs() == ["Plants", "Clocks and lights", "Vases and jugs", "Curios", "Seasonal", "+ New pack"] and names()[0] == "Potted plant"

@@ -706,6 +706,11 @@ check(Paper.pulledDown({ direction = "south", pos = { x = 10, y = 5 } }) and not
     "a swipe down from the top (on the paper or a story): the quick panel; lower down, or another way: not")
 check(Paper.articleText({ title = "T", text = "short", link = "https://x.example.com/1", source = "S" }):find("only a summary", 1, true),
     "a short text says it's the feed's summary")
+-- the hub's AI editor chose this report over other outlets' (gzhub/dailypaper.py's add_pick): it names them, four at most
+local chosen = Paper.articleText({ title = "T", text = "The story.", source = "World Desk", also = { "City Wire", 7, "Metro Daily", "A", "B", "C" } })
+check(chosen == "World Desk\n\nAlso reported by City Wire, Metro Daily, A, B. The AI editor chose this report.\n\nThe story.",
+    "a story the AI editor chose over others' reports names those outlets, after its byline")
+check(not Paper.articleText({ title = "T", text = "x", also = "City Wire" }):find("Also reported", 1, true), "…and nothing when there are none")
 Daily.edition, Daily.loaded = nil, true
 check(Paper.statusText(plugin) == "comes when Wi-Fi is on", "… and Home says when it comes")
 
@@ -1992,7 +1997,7 @@ check(not q.text:find("example.com", 1, true) and not q.system:find("example.com
     check(okn == false and whyn and oe.order == mixed and not oe.ordered_by_ai, "…no order in its answer: the paper keeps its mix")
     check(Dz.orderFrom('{"order":[1]}', Dz.ordered(oe)) == nil, "…an order naming too few stories isn't trusted")
     local dsrc2 = io.open(PLUGIN .. "/gzreader_daily.lua"):read("*a")
-    check(dsrc2:find('local ordered, owhy = Daily.aiOrder(edition, function(q) return AI.complete(ai, q) end, how.style == "mixed_good")', 1, true)
+    check(dsrc2:find('local ordered, owhy = Daily.aiOrder(edition, function(q) return AI.complete(ai, q) end, eff.style == "mixed_good")', 1, true)
         and dsrc2:find("edition.summaries, edition.summaries_asked, why = Daily.addSummaries", 1, true)
         and dsrc2:find("Daily.aiOrder(edition", 1, true) < dsrc2:find("edition.summaries, edition.summaries_asked", 1, true),
         "…asked before the summaries (they go to the paper's first stories)")
@@ -2050,11 +2055,11 @@ end)()
     for _i, r in ipairs(rows) do if r.text == "Story order" then orow = r end end
     check(orow and orow.text_func() == "Story order: Mixed, good news first" and orow.sub_item_table_func, "Settings → Daily paper → Story order, showing the choice")
     local sub = orow.sub_item_table_func()
-    check(#sub == 4 and sub[1].text == "Mixed, good news first" and sub[2].text == "Mixed" and sub[3].text == "By section"
-        and sub[1].radio and sub[1].checked_func() and not sub[3].checked_func() and sub[4].text == "The AI chooses the order"
-        and sub[4].enabled_func() == false, "…three orders to choose from, and the AI's (greyed without the AI edition)")
-    sub[3].callback()
-    check(sp.store.daily.order == "sections" and saved == 1 and sub[3].checked_func() and orow.text_func() == "Story order: By section",
+    check(#sub == 5 and sub[1].text == "Mixed, good news first" and sub[2].text == "Mixed" and sub[3].text == "Newest first" and sub[4].text == "By section"
+        and sub[1].radio and sub[1].checked_func() and not sub[4].checked_func() and sub[5].text == "The AI chooses the order"
+        and sub[5].enabled_func() == false, "…four orders to choose from, and the AI's (greyed without the AI edition)")
+    sub[4].callback()
+    check(sp.store.daily.order == "sections" and saved == 1 and sub[4].checked_func() and orow.text_func() == "Story order: By section",
         "By section chosen: kept")
     Dz.loaded, Dz.edition = false, nil
     check(titles(Dz.load()) == "w1 w2 w3 s1 s2 g1 g2", "…today's kept paper is in the new order at once")
@@ -2063,10 +2068,10 @@ end)()
     local aiOk = Dz.aiOn
     Dz.aiOn = function() return true end
     sp.store.daily.ai = true
-    check(sub[4].enabled_func() and sub[4].checked_func() and orow.text_func() == "Story order: the AI's", "the AI edition: the AI chooses, as it comes")
-    sub[4].callback()
-    check(sp.store.daily.ai_order == false and not sub[4].checked_func() and Dz.how(sp).ai == false, "…unticked: the order above")
-    sub[4].callback()
+    check(sub[5].enabled_func() and sub[5].checked_func() and orow.text_func() == "Story order: the AI's", "the AI edition: the AI chooses, as it comes")
+    sub[5].callback()
+    check(sp.store.daily.ai_order == false and not sub[5].checked_func() and Dz.how(sp).ai == false, "…unticked: the order above")
+    sub[5].callback()
     check(sp.store.daily.ai_order == nil and Dz.how(sp).ai == true, "…ticked again")
     Dz.aiOn = aiOk
     net.usb = true
@@ -2077,10 +2082,98 @@ end)()
     net.usb = false
     local dsrc3 = io.open(PLUGIN .. "/gzreader_daily.lua"):read("*a")
     check(dsrc3:find("Daily.arrange(edition, Daily.how(plugin))\n        Daily.keep(edition)", 1, true)
-        and dsrc3:find("if not edition then return nil, err end\n        Daily.arrange(edition, how)", 1, true),
+        and dsrc3:find("if not edition then return nil, err end\n        local from_hub = edition.made_by == \"hub\"\n        Daily.arrange(edition, how)", 1, true),
         "a paper fetched, or brought by the sync page, is put in the chosen order")
+    -- Newest first: whatever the section, by the time the feed gives; those without one after (gzhub's dailypaper.newest)
+    local nw = mk()
+    nw.sections[1].items[2].at, nw.sections[2].items[1].at, nw.sections[3].items[2].at = 300, 500, 400
+    nw.sections[1].items[1].at = 100
+    Dz.arrange(nw, { style = "newest" })
+    check(titles(nw) == "s1 g2 w2 w1 g1 s2 w3", "Newest first: the newest stories first, the undated after (each section's first, then their seconds)")
+    pl.store.daily.order = "newest"
+    check(Dz.orderStyle(pl) == "newest", "…kept as a Story order")
+    pl.store.daily.order = nil
+    -- the same mix as the hub's preview shows (gzhub/dailypaper.py's mix, its tests pin the same orders)
+    local function mixed(day, good) local m = mk(); m.day = day; Dz.arrange(m, { style = good and "mixed_good" or "mixed" }); return titles(m) end
+    check(mixed("2026-12-03", true) == "g1 w1 g2 w2 s1 w3 s2" and mixed("2026-12-18", true) == "g1 w1 g2 s1 w2 s2 w3"
+        and mixed("2026-12-03", false) == "w1 s1 w2 g1 w3 s2 g2" and mixed("2026-12-18", false) == "s1 g1 s2 w1 g2 w2 w3",
+        "the mix is the hub's: its preview shows the order the Kindle reads")
+    -- the household's order, set on its hub (Customization → Daily paper): over this Kindle's own
+    local hh = mk(); hh.house = { style = "sections", ai = false }
+    hh.ai_order = { { s = 3, i = 1 }, { s = 1, i = 1 } }
+    Dz.arrange(hh, { style = "mixed_good", ai = true })
+    check(titles(hh) == "w1 w2 w3 s1 s2 g1 g2" and not hh.ordered_by_ai, "the household's order for everyone: By section, never the AI's, whatever this Kindle chose")
+    hh = mk(); hh.house = { style = "mixed_good", ai = true }; hh.ai_order = { { s = 3, i = 2 }, { s = 2, i = 1 } }
+    Dz.arrange(hh, { style = "sections", ai = false })
+    check(titles(hh) == "g2 s1 w1 w2 w3 s2 g1" and hh.ordered_by_ai, "…the AI editor's, for everyone: its order, even with this Kindle's AI order off")
+    hh.ai_order = nil
+    Dz.arrange(hh, { style = "sections", ai = false })
+    check(Dz.ordered(hh)[1].topic == "Good news" and not hh.ordered_by_ai, "…and when the AI gave none: mixed, good news first")
+    hh = mk(); hh.house = { lead = { { s = 2, i = 2 }, { s = 1, i = 3 } } }
+    Dz.arrange(hh, { style = "sections" })
+    check(titles(hh) == "w3 s2 w1 w2 s1 g1 g2", "the stories the household leads with first, in the paper's order, then the rest as they were")
+    hh = mk(); hh.house = { lead = { { s = 3, i = 1 } } }; hh.ai_order = { { s = 1, i = 2 }, { s = 3, i = 1 }, { s = 2, i = 1 } }
+    Dz.arrange(hh, { style = "mixed", ai = true })
+    check(titles(hh) == "g1 w2 s1 w1 w3 s2 g2" and hh.ordered_by_ai and #hh.ai_order == 3, "…also over the AI's order (the AI's own kept as it was)")
+    check(Dz.houseHow({ house = { style = "whatever", ai = "yes" } }, { style = "mixed", ai = true }).style == "mixed"
+        and Dz.houseHow({ house = { style = "whatever", ai = "yes" } }, { style = "mixed", ai = true }).ai == true,
+        "…an order the Kindle doesn't know: its own")
+    local hk = mk(); hk.house = { style = "newest", ai = false }; Dz.keep(hk)
+    check(orow.text_func() == "Story order: set on the hub", "Settings → Daily paper → Story order says when the household set it on the hub")
+    check(dsrc3:find("local eff = Daily.houseHow(edition, how)\n            if how.ai and eff.ai then", 1, true)
+        and dsrc3:find("if ordered then Daily.arrange(edition, how) end", 1, true),
+        "this Kindle's own AI asked for the order only when the household's hub leaves it the order, and the lead put first after")
     if old_ed then Dz.keep(old_ed) else Dz.loaded, Dz.edition = false, nil; os.remove(Dz.cachePath()) end
 end)()
+-- made on the hub (gzhub/dailypaper.py): asked for, waited for, its pictures from the hub; anything wrong and it's made here
+;(function()
+    local ask = Dz.hubAsk({ { url = "https://feeds.example.com/a.xml?key=K", name = "A", topic = "World" } }, os.time(),
+        { full = true, pictures = false, ai = true, how = { style = "mixed", ai = true } })
+    check(ask.day == Dz.day() and ask.feeds[1].url:find("key=K", 1, true) and ask.full == true and ask.pictures == false and ask.ai == true
+        and ask.ai_order == true and ask.good == false and type(ask.tz) == "number" and type(ask.screen) == "table",
+        "the hub is asked with the day, the time zone, the feeds (addresses and all) and how this Kindle wants its paper")
+    local calls, slept = {}, {}
+    local answers = {
+        { 202, { wait = 5 } },
+        { 200, { made_by = "hub", ai = "hub", day = "1999-01-01", sections = { { topic = "World", items = {
+            { title = "Bridge opens", text = "x", pic = { id = "0123456789abcdef", kind = "jpg" } },
+            { title = "Rain", text = "y", pic = { id = "../../etc" } } } } } } },
+    }
+    -- (the hub's paper switch, asked before each ask: on)
+    local function on(method, path) if method == "GET" and path == Dz.HUB_STATUS_PATH then return 200, { on = true } end end
+    local function request(method, path, body)
+        calls[#calls + 1] = { method, path, body }
+        if on(method, path) then return on(method, path) end
+        local a = table.remove(answers, 1)
+        return a[1], a[2]
+    end
+    local ed, why = Dz.fromHub(ask, request, function(s) slept[#slept + 1] = s end)
+    check(ed and #calls == 4 and slept[1] == 5 and calls[1][1] == "GET" and calls[1][3] == nil and calls[2][1] == "POST"
+        and calls[2][2] == "/api/v1/paper/edition" and calls[2][3] == ask and calls[3][1] == "GET",
+        "the hub's switch checked (no feeds sent) before each ask; still making it: asked again after its wait, then the edition (" .. tostring(why) .. ")")
+    local items = ed and ed.sections[1].items or {}
+    check(ed and ed.day == ask.day and ed.made_by == "hub" and items[1].image == "hub:0123456789abcdef" and items[1].pic == nil
+        and items[2].image == nil and type(ed.failed) == "table",
+        "a story's picture becomes one to fetch from the hub (nothing but an id), the day this Kindle's")
+    local fetchPic = Dz.hubPictures(function(method, path) calls[#calls + 1] = { method, path }; return 200, {}, "\255\216\255 a picture" end)
+    check(fetchPic("hub:0123456789abcdef") == "\255\216\255 a picture" and calls[#calls][1] == "GET" and calls[#calls][2] == "/api/v1/paper/pictures/0123456789abcdef",
+        "its picture is fetched from the hub")
+    ed, why = Dz.fromHub(ask, function(m, p) if on(m, p) then return on(m, p) end return 502, { error = "unreachable" } end, function() end)
+    check(ed == nil and why == "the hub answered 502: unreachable", "an edition the hub couldn't make: none, and why (" .. tostring(why) .. ")")
+    ed, why = Dz.fromHub(ask, function() return nil, "unreachable" end, function() end)
+    check(ed == nil and why == "hub paper not enabled", "the hub out of reach: none, and no feeds sent")
+    local n = 0
+    ed, why = Dz.fromHub(ask, function(m, p) if on(m, p) then return on(m, p) end n = n + 1; return 202, { wait = 1 } end, function() end)
+    check(ed == nil and n == Dz.HUB_TRIES and why == "the hub took too long", "never ready: given up after " .. Dz.HUB_TRIES .. " tries")
+    check(Dz.hubCfg({ store = { hub = { server = "https://hub.example.com", id = 3 } } }) == nil
+        and Dz.hubCfg({ store = { hub = { server = "https://hub.example.com", id = 3, token = "t" } } }).id == 3,
+        "asked of the hub when this Kindle is joined to one (whether it makes the paper is asked each time)")
+    local rsrc = read(PLUGIN .. "/gzreader_daily.lua")
+    check(rsrc:find("if not edition then edition, err = Daily.build(feeds, now, Daily.fetch) end", 1, true)
+        and rsrc:find("if full and not from_hub then", 1, true) and rsrc:find('if ai and not (from_hub and edition.ai == "hub") then', 1, true),
+        "the paper is made here when the hub's isn't there; the pages and summaries the hub gave aren't fetched or asked for again")
+end)()
+
 -- the summaries
 local e = edition()
 local asked = {}

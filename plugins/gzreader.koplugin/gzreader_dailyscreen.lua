@@ -1454,6 +1454,12 @@ function Paper.articleText(item)
     local by = item.source or ""
     if item.at then by = by .. (by ~= "" and " · " or "") .. Paper.dateText(item.at) .. ", " .. Paper.timeText(item.at) end
     if by ~= "" then parts[#parts + 1] = by end
+    -- (the hub's AI editor chose this report over other outlets' of the same story: it names them)
+    local also = {}
+    for _i, name in ipairs(type(item.also) == "table" and item.also or {}) do
+        if type(name) == "string" and name ~= "" and #also < 4 then also[#also + 1] = name end
+    end
+    if #also > 0 then parts[#parts + 1] = T(_("Also reported by %1. The AI editor chose this report."), table.concat(also, ", ")) end
     -- (the AI edition's summary, said to be one, before the story itself)
     if type(item.summary) == "string" and item.summary ~= "" then parts[#parts + 1] = T(_("In brief (AI summary): %1"), item.summary) end
     if item.text and item.text ~= "" then parts[#parts + 1] = item.text end
@@ -2159,6 +2165,7 @@ function Paper.orderItems(plugin)
     local names = {
         mixed_good = { _("Mixed, good news first"), _("The sections' stories mixed through the paper, never the same section twice running, with good news leading and more of it in the first half. The same order all day.") },
         mixed = { _("Mixed"), _("The sections' stories mixed through the paper, never the same section twice running; good news comes up as often as any other section.") },
+        newest = { _("Newest first"), _("The newest stories first, whatever their section, by the time their feed gives them (stories without one come after).") },
         sections = { _("By section"), _("Each section's stories together, the sections in the order of the feeds list (Settings → Daily paper → Feeds), as a printed paper has them.") },
     }
     local items = {}
@@ -2193,8 +2200,11 @@ end
 --- Story order's row: its choice in the menu.
 function Paper.orderText(plugin)
     local D = Daily()
-    local label = ({ mixed_good = _("Mixed, good news first"), mixed = _("Mixed"), sections = _("By section") })[D.orderStyle(plugin)]
+    local label = ({ mixed_good = _("Mixed, good news first"), mixed = _("Mixed"), newest = _("Newest first"), sections = _("By section") })[D.orderStyle(plugin)]
     if D.aiOn(plugin) and D.aiOrders(plugin) then label = _("the AI's") end
+    -- (the household set an order for everyone's paper on its hub: today's paper has it)
+    local ok, edition = pcall(D.load)
+    if ok and type(edition) == "table" and type(edition.house) == "table" and edition.house.style then label = _("set on the hub") end
     return T(_("Story order: %1"), label)
 end
 
