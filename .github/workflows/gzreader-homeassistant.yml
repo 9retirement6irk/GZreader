@@ -1,0 +1,32 @@
+# GZreader's Home Assistant integration (custom_components/gzreader): its tests, in Home Assistant's own test kit
+# (pytest-homeassistant-custom-component), against a real hub (hub/gzhub) started by the tests.
+name: GZreader Home Assistant
+
+on:
+  push:
+    branches: [main]
+    paths: ["custom_components/**", "hub/gzhub/**", "hub/tests/ha/**", ".github/workflows/gzreader-homeassistant.yml"]
+  pull_request:
+    paths: ["custom_components/**", "hub/gzhub/**", "hub/tests/ha/**", ".github/workflows/gzreader-homeassistant.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gzreader-homeassistant-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Home Assistant's test kit
+        run: pip install -q pytest-homeassistant-custom-component
+      - name: Tests
+        run: pytest -q -p no:cacheprovider -c hub/tests/ha/pytest.ini hub/tests/ha

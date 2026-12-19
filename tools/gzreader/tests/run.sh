@@ -273,6 +273,17 @@ sec "Reading Wrapped from the book server (every device's year, merged with this
 (cd "$T" && luajit wrapped_server_test.lua "$REPO/plugins/zenos.koplugin" "$REPO/plugins/gzreader.koplugin") 2>&1 | grep -E "FAIL|passed"
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail
 
+sec "device hub: Home Assistant's way in (tokens, the Kindles read, notifications given at check-in)"
+python3 -I "$REPO/hub/tests/test_integrations.py" 2>&1 | tail -3
+[ "${PIPESTATUS[0]}" -eq 0 ] || fail
+
+sec "Home Assistant: the GZreader integration (custom_components/gzreader) against the hub"
+if python3 -c "import pytest_homeassistant_custom_component" 2>/dev/null; then
+    (cd "$REPO" && python3 -m pytest -q -p no:cacheprovider -c hub/tests/ha/pytest.ini hub/tests/ha 2>&1 | tail -5; exit "${PIPESTATUS[0]}") || fail
+else
+    echo "skipped: Home Assistant's test kit isn't installed here (pip install pytest-homeassistant-custom-component); its own CI check runs it"
+fi
+
 sec "the shelves' look"
 (cd "$T" && luajit shelf_look_test.lua "$REPO" "$KOBASE") 2>&1 | grep -E "FAIL|passed"
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail

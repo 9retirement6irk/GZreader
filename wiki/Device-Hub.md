@@ -104,6 +104,10 @@ Under each Kindle's card, **Ask it to**: **Install update**, **Restart GZreader*
 - The card lists the last few actions: waiting for its next check-in (with **Take back**), sent to it, done (with what the Kindle said, "already up to date (2026.11.30)", say), or didn't work. Each is in the Activity log too.
 - Pressing a button twice asks once.
 
+## Home Assistant
+
+Managers can let [Home Assistant](Home-Assistant-Integration) in. Make a token in the **Home Assistant** card at the bottom of **Devices**; the hub shows it once, and lists each token with when it was last used and a **Remove** button. With a token, Home Assistant reads every Kindle's battery, storage and check-ins and each person's games. It can also send notifications, which each Kindle shows at its next check-in (listed on its card as **Notification**), and press the same buttons as **Ask it to**.
+
 ## Backups of each Kindle
 
 A Kindle can back itself up to the hub: **GZreader's settings and game progress, KOReader's settings, your reading statistics and the vocabulary builder**. Not your notes, drawings or highlights (Memos, the drawing service and BookOrbit or Grimmory keep those), and not the Kindle's sign-ins or its place on the hub.
