@@ -439,9 +439,65 @@ end
 ---------------------------------------------------------------- the paper's order
 
 --- How the stories are ordered (Settings → Daily paper → Story order): "mixed_good"
---- (mixed, good news first: the usual), "mixed", "sections" (each section's stories
---- together, in the feeds list's order).
-Daily.ORDER_STYLES = { "mixed_good", "mixed", "sections" }
+--- (mixed, good news first: the usual), "mixed", "newest" (the newest first, whatever
+--- their section), "sections" (each section's stories together, in the feeds list's order).
+Daily.ORDER_STYLES = { "mixed_good", "mixed", "newest", "sections" }
+
+local function knownStyle(v)
+    for _i, k in ipairs(Daily.ORDER_STYLES) do if v == k then return v end end
+    return nil
+end
+
+--- The newest stories first ({ { s, i } }), by the time their feed gives; those without
+--- one after; at the same time, each section's first, then their seconds… (gzhub's
+--- dailypaper.newest, the same order). Pure.
+function Daily.newest(edition)
+    local list = {}
+    for s, sec in ipairs(type(edition) == "table" and edition.sections or {}) do
+        for i, item in ipairs(sec.items or {}) do list[#list + 1] = { s = s, i = i, at = tonumber(item.at) } end
+    end
+    table.sort(list, function(a, b)
+        if (a.at ~= nil) ~= (b.at ~= nil) then return a.at ~= nil end
+        if a.at and a.at ~= b.at then return a.at > b.at end
+        if a.i ~= b.i then return a.i < b.i end
+        return a.s < b.s
+    end)
+    local out = {}
+    for _k, o in ipairs(list) do out[#out + 1] = { s = o.s, i = o.i } end
+    return out
+end
+
+--- What the household set on its hub for everyone's paper (Customization → Daily paper:
+--- the edition's `house`, gzhub/dailypaper.py's house_view) laid over this Kindle's own
+--- `how`: its `style` in place of the Story order, its `ai` (true: the AI editor's order;
+--- false: never the AI's). Pure.
+function Daily.houseHow(edition, how)
+    how = type(how) == "table" and how or {}
+    local house = type(edition) == "table" and type(edition.house) == "table" and edition.house or nil
+    if not house then return how end
+    local out = { style = knownStyle(house.style) or how.style, ai = how.ai }
+    if house.ai == true or house.ai == false then out.ai = house.ai end
+    return out
+end
+
+--- The order with the stories the household leads with first (edition.house.lead:
+--- { { s, i } }), the rest after, each in the order it had. Pure.
+function Daily.leadFirst(edition)
+    local house = type(edition) == "table" and type(edition.house) == "table" and edition.house or nil
+    if not (house and type(house.lead) == "table" and #house.lead > 0) then return edition.order end
+    local want = {}
+    for _k, o in ipairs(house.lead) do
+        if type(o) == "table" then want[tostring(tonumber(o.s)) .. ":" .. tostring(tonumber(o.i))] = true end
+    end
+    local first, rest = {}, {}
+    for _k, st in ipairs(Daily.ordered(edition)) do
+        local list = want[st.s .. ":" .. st.i] and first or rest
+        list[#list + 1] = { s = st.s, i = st.i }
+    end
+    if #first == 0 then return edition.order end
+    for _k, o in ipairs(rest) do first[#first + 1] = o end
+    return first
+end
 
 function Daily.orderStyle(plugin)
     local v = Daily.store(plugin).order
@@ -460,23 +516,27 @@ function Daily.how(plugin)
     return { style = Daily.orderStyle(plugin), ai = Daily.aiWanted(plugin) and Daily.aiOrders(plugin) }
 end
 
---- Put `edition` in the order `how` asks for ({ style, ai }): the AI's order when
---- `how.ai` and the AI gave one (edition.ai_order), else the style's: a mix with
---- or without good news first, or none (the sections one after another). The same
---- mix all day. Returns the edition. Pure.
+--- Put `edition` in the order `how` asks for ({ style, ai }), or the household's when
+--- its hub set one (Daily.houseHow): the AI's order when `how.ai` and the AI gave one
+--- (edition.ai_order), else the style's: a mix with or without good news first, the
+--- newest first, or none (the sections one after another). The same mix all day. Then
+--- the stories the household leads with first (Daily.leadFirst). Returns the edition. Pure.
 function Daily.arrange(edition, how)
     if type(edition) ~= "table" or type(edition.sections) ~= "table" then return edition end
-    how = type(how) == "table" and how or {}
+    how = Daily.houseHow(edition, how)
     if how.ai ~= false and type(edition.ai_order) == "table" and #edition.ai_order > 0 then
         edition.order, edition.ordered_by_ai = edition.ai_order, true
-        return edition
-    end
-    edition.ordered_by_ai = nil
-    if how.style == "sections" then
-        edition.order = nil
     else
-        edition.order = Daily.mix(edition, edition.day, how.style ~= "mixed")
+        edition.ordered_by_ai = nil
+        if how.style == "sections" then
+            edition.order = nil
+        elseif how.style == "newest" then
+            edition.order = Daily.newest(edition)
+        else
+            edition.order = Daily.mix(edition, edition.day, how.style ~= "mixed")
+        end
     end
+    edition.order = Daily.leadFirst(edition)
     return edition
 end
 
@@ -1070,10 +1130,13 @@ function Daily.refresh(plugin, on_done)
         if ai and not (from_hub and edition.ai == "hub") then
             local AI = require("gzreader_ai")
             local why
-            -- (first the order the AI chooses: the summaries then go to the paper's first stories)
-            if how.ai then
-                local ordered, owhy = Daily.aiOrder(edition, function(q) return AI.complete(ai, q) end, how.style == "mixed_good")
+            -- (first the order the AI chooses: the summaries then go to the paper's first stories. Not when the
+            -- household's hub set an order of its own for everyone; its lead stays first.)
+            local eff = Daily.houseHow(edition, how)
+            if how.ai and eff.ai then
+                local ordered, owhy = Daily.aiOrder(edition, function(q) return AI.complete(ai, q) end, eff.style == "mixed_good")
                 if not ordered then Log.warn("daily paper: the AI's order wasn't used:", tostring(owhy)) end
+                if ordered then Daily.arrange(edition, how) end
             end
             edition.summaries, edition.summaries_asked, why = Daily.addSummaries(edition, function(q) return AI.complete(ai, q) end)
             edition.ai = ai.provider
