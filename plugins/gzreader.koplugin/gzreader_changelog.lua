@@ -60,6 +60,7 @@ return {
             { short = "Fewer battery checks during quick page turns", text = "Kindle status bars and menus share one battery icon reading for up to five seconds. The next redraw checks again after plugging in, unplugging or waking up. A percentage shown alone skips the icon checks." },
             { short = "Large sticker packs open faster", text = "The Stickers window loads just the rows you can see. As you scroll, it frees the pictures that leave the window to keep memory use down." },
             { short = "Less work when erasing or undoing over long lines", text = "When a small area needs redrawing, the eraser and Undo skip distant parts of long strokes. Pressure, tilt, shading and the order of overlapping colours stay the same." },
+            { short = "House gets a compact thermostat, round scene buttons, room switches and five brightness steps", text = "The House board uses larger labels on tall screens. Tap a room name to open it or its switch to control the lights. Each brightness segment sets another 20%. Follow me and both Scents tabs are still available." },
         },
     },
     {
