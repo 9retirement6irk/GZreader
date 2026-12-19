@@ -1009,7 +1009,7 @@ function View.bentoLayout(model, w, h, s)
             end
             hero_h = band_h
         end
-        y = y + hero_h + band_gap
+        y = y + hero_h + ((has_rooms or has_scents) and band_gap or gap)
     end
 
     -- 2. Middle band: Featured room + Other rooms
@@ -1031,7 +1031,7 @@ function View.bentoLayout(model, w, h, s)
         else
             put({ kind = "rooms_card", x = pad, y = y, w = inner_w, h = mid_h, rooms = first_batch })
         end
-        y = y + mid_h + band_gap
+        y = y + mid_h + (has_scents and band_gap or gap)
 
         -- Spill remaining rooms onto page 2+ cleanly
         local pos = 1
