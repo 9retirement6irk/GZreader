@@ -15,6 +15,10 @@ Music and Audiobook tiles appear while something plays; on a Kindle with keys, D
 
 With the **Cards** menu style (Settings → Display and light → Menu style), the quick panel in a book has a card above its tiles: the book's name, a bar of how far through it you are with the page, and the chapter with the pages left in it. Tap the card for the table of contents.
 
+### Battery icon
+
+On Kindle, the status bars and menus reuse the battery icon for up to five seconds during fast page turns and redraws. Plugging in, unplugging or waking the Kindle clears it so the next redraw checks again.
+
 ### Choosing the tiles
 
 **Settings → Home and tabs → Quick panel** lets you:
