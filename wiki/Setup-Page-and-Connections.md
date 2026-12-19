@@ -63,6 +63,8 @@ That page only passes the sign-in to your device on your home network; it's usel
 
 **Try it** checks the key. A key sends nothing by itself; each feature that uses it says so.
 
+If a direct AI connection fails with a TLS record error before GZreader sends the question, GZreader reconnects once. Once the question starts sending, GZreader leaves it to you to decide whether to ask again.
+
 What it's used for:
 
 - **Explain**: select text in a book and tap **?**. Ask more, make it simpler, summarize or translate, and save the answer as a note.
