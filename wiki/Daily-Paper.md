@@ -55,6 +55,17 @@ With a [Device hub](Device-Hub), the hub makes the paper and the Kindle download
 
 If the hub can't be reached or can't make it, the Kindle makes the paper itself, as below.
 
+**Preview it on the hub**: on your page (Users, then your name) → **Daily paper** → **Preview your paper**: today's paper as the hub makes it, laid out as a newspaper page with its pictures. A manager can preview anyone's. **Make it again** fetches anew. A preview never asks the AI: it shows the summaries already written.
+
+**For the whole household** (managers): **Customization → Daily paper**:
+- **Make the paper on the hub** (off: each Kindle makes its own);
+- **Make it ahead each morning** and from which hour (each reader's own time);
+- **Whole stories**, and how many stories from each feed and in each section;
+- **The household's own feeds**: added to everyone's paper (local news, say), under the section you give them;
+- **Preview the household's paper**: GZreader's own feeds and the household's.
+
+The AI's part is under **AI → Settings → Daily paper summaries**: on or off, and a model of its own (a cheaper one is usually enough).
+
 ## Without Wi‑Fi
 
 The Kindle 2 and DX get the paper each time they [sync with a computer](Sync-with-a-Computer). Some news sites don't let a web page read their feeds; the sync page names those. There are no pictures or weather this way.

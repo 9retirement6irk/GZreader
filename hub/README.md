@@ -168,6 +168,9 @@ A member's own page lists, for each category, what their Kindles say they're con
 - **Laid out for the Kindle**: of the sizes a feed offers a picture in (`media:content` widths, `srcset`), the smallest at least two thirds of the screen's width; with pictures on, the AI is asked to open with a story with a picture.
 - **Made ahead**: every 10 minutes the hub looks for people whose local time (their Kindle's `tz`) is between 4 and 5 and who read a paper made here in the last 7 days, and makes theirs once that day, so feeds, pages, pictures and summaries are waiting. Its AI use is counted under the person, with no Kindle ("The hub" on the AI tab).
 - Feeds and pages are read as `gzreader_feeds.lua` and `gzreader_article.lua` read them, in Python.
+- **The household's settings** (Customization → Daily paper, `/dailypaper`; `hub_settings` key `paper_hub`): made on the hub or not (off: `409 off`, and the check-in's `paper.edition` is false, so Kindles make their own), made ahead and its hour, whole stories, stories from each feed and in each section, and up to 12 feeds of the household's own, added to everyone's.
+- **Previews**: `/paper/<person>/preview` (managers; a member their own) and `/dailypaper/preview` (GZreader's own feeds, `DEFAULT_URLS`, and the household's), laid out as a newspaper page; pictures from `/paper/pictures/<id>`. Made in the background (the page says so and is asked again); a preview asks the AI for nothing.
+- **The AI's part** (AI → Settings → Daily paper summaries; the gateway's `paper_on`, `paper_model`): off, the gateway refuses `what: "paper"` (`403 paper_off`) and the hub writes none; `paper_model` is the model asked for the paper.
 
 ## The vault
 

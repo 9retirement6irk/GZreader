@@ -64,6 +64,19 @@ AI_GIVE_UP = 3
 TOPICS = ["World", "Technology", "Science", "Books", "Curiosities", "Good news"]
 OWN_TOPIC = "Your feeds"
 MAX_LIST = 48          # feeds in a person's list (GZreader's own and theirs)
+MAX_HOUSEHOLD = 12     # the household's own feeds (Customization → Daily paper), added to everyone's
+
+# GZreader's own feeds' addresses (gzreader_daily.lua's DEFAULT_FEEDS; a test keeps them the same), for a preview of a
+# paper whose Kindle hasn't sent its list yet, and the household's preview.
+DEFAULT_URLS = {
+    "bbc-world": "https://feeds.bbci.co.uk/news/world/rss.xml", "npr-news": "https://feeds.npr.org/1001/rss.xml",
+    "ars": "https://feeds.arstechnica.com/arstechnica/index", "bbc-tech": "https://feeds.bbci.co.uk/news/technology/rss.xml",
+    "hn": "https://hnrss.org/frontpage", "nasa": "https://www.nasa.gov/news-release/feed/",
+    "bbc-science": "https://feeds.bbci.co.uk/news/science_and_environment/rss.xml", "npr-science": "https://feeds.npr.org/1007/rss.xml",
+    "lithub": "https://lithub.com/feed/", "atlas": "https://www.atlasobscura.com/feeds/latest", "npr-strange": "https://feeds.npr.org/1146/rss.xml",
+    "gnn": "https://www.goodnewsnetwork.org/feed/", "positive-news": "https://www.positive.news/feed/",
+    "reasons-cheerful": "https://reasonstobecheerful.world/feed/",
+}
 
 FEED_KEEP = 75 * 60
 PAGE_KEEP = 2 * 86400
@@ -626,6 +639,24 @@ def digest(feeds):
     return hashlib.sha256(json.dumps(clean_feeds(feeds), sort_keys=True).encode("utf-8")).hexdigest()[:32]
 
 
+def clean_settings(raw):
+    """The household's settings for the paper made on the hub (Customization → Daily paper)."""
+    raw = raw if isinstance(raw, dict) else {}
+
+    def num(key, lo, hi, default):
+        v = raw.get(key)
+        return v if isinstance(v, int) and not isinstance(v, bool) and lo <= v <= hi else default
+    feeds = []
+    for f in raw.get("feeds") if isinstance(raw.get("feeds"), list) else []:
+        c = clean_feeds([f])
+        if c:
+            c[0]["topic"] = c[0]["topic"] or "Around here"
+            feeds.append(c[0])
+    return {"on": raw.get("on") is not False, "ahead": raw.get("ahead") is not False, "hour": num("hour", 0, 23, WARM_FROM),
+            "per_feed": num("per_feed", 1, 10, PER_FEED), "per_section": num("per_section", 3, 16, PER_SECTION),
+            "full": raw.get("full") is not False, "feeds": feeds[:MAX_HOUSEHOLD]}
+
+
 class Paper:
     def __init__(self, db, config, ai=None, log=None):
         self.db, self.config, self.ai = db, config, ai
@@ -636,11 +667,36 @@ class Paper:
         self.feeds, self.pages, self.orders = {}, {}, {}     # url → (at, parsed, why); link → (at, text, lead); key → order
         self.pics = {}                                       # url → (at, id, kind) or (at, None, why)
         self.jobs = {}                                       # device id → { done, edition, started, ask }
+        self.previews = {}                                   # what's previewed ("person:3", "household") → the same
         self.busy = {}                                       # url → Event (one fetch at a time of each)
         self.dir = os.path.join(config.data_dir, "paper")
         for d in (self.dir, os.path.join(self.dir, "feeds"), os.path.join(self.dir, "pictures")):
             os.makedirs(d, mode=0o700, exist_ok=True)
         self.db.run("CREATE TABLE IF NOT EXISTS paper_summaries (key TEXT PRIMARY KEY, summary TEXT NOT NULL, at INTEGER NOT NULL)")
+
+    # ------------------------------------------------------------ the household's settings
+    def settings(self):
+        row = self.db.one("SELECT value FROM hub_settings WHERE key = 'paper_hub'")
+        try:
+            return clean_settings(json.loads(row["value"]) if row else {})
+        except ValueError:
+            return clean_settings({})
+
+    def save(self, s):
+        self.db.run("INSERT INTO hub_settings (key, value) VALUES ('paper_hub', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                    (json.dumps(clean_settings(s)),))
+
+    def with_household(self, feeds, s=None):
+        """A person's feeds and the household's own (each address once)."""
+        s = s or self.settings()
+        have = {f["url"] for f in feeds}
+        return feeds + [f for f in s["feeds"] if f["url"] not in have]
+
+    def defaults_of(self, state):
+        """GZreader's own feeds a person's paper has ticked (the hub's Daily paper page's state), as a list of feeds."""
+        from . import paper as plain
+        return [{"url": DEFAULT_URLS[fid], "name": name, "topic": topic} for fid, topic, name, _site, off in plain.DEFAULT_FEEDS
+                if fid in DEFAULT_URLS and plain.default_on(state, fid, off)]
 
     # ------------------------------------------------------------ a person's feeds
     def _path(self, user_id):
@@ -798,20 +854,21 @@ class Paper:
             if topic not in by_topic:
                 by_topic[topic] = []
                 order.append(topic)
-            by_topic[topic].append(fresh[:PER_FEED])
+            by_topic[topic].append(fresh[:ask.get("per_feed") or PER_FEED])
         if not got_any:
             return None, "unreachable" if failed else "no feeds"
         sections = []
         for topic in order:
             items, rnd = [], 0
-            while len(items) < PER_SECTION:
+            per_section = ask.get("per_section") or PER_SECTION
+            while len(items) < per_section:
                 anything = False
                 for lst in by_topic[topic]:
                     if rnd < len(lst):
                         anything = True
                         it = lst[rnd]
                         k = _key(it)
-                        if k not in seen and not (it.get("link") and it["link"] in seen) and len(items) < PER_SECTION:
+                        if k not in seen and not (it.get("link") and it["link"] in seen) and len(items) < per_section:
                             seen.add(k)
                             if it.get("link"):
                                 seen.add(it["link"])
@@ -832,11 +889,15 @@ class Paper:
             edition["pictures"] = self.add_pictures(front, width if isinstance(width, int) else None)
         for it in (x for s in sections for x in s["items"]):
             it.pop("pictures", None)
-        if ask.get("ai") and self.ai is not None and who and self.ai.ready():
-            if ask.get("ai_order", True):
-                self.add_order(edition, ask.get("good", True), bool(ask.get("pictures", True)), who)
-            edition["summaries"], edition["summaries_asked"] = self.add_summaries(self.front(edition), who)
-            edition["ai"] = "hub"
+        if ask.get("ai") and self.ai is not None and self.ai.ready() and self.ai.paper(None)["on"]:
+            if who:
+                if ask.get("ai_order", True):
+                    self.add_order(edition, ask.get("good", True), bool(ask.get("pictures", True)), who)
+                edition["summaries"], edition["summaries_asked"] = self.add_summaries(self.front(edition), who)
+                edition["ai"] = "hub"
+            else:
+                # (a preview: the summaries already written, nothing asked for)
+                edition["summaries"], edition["summaries_asked"] = self.add_summaries(self.front(edition), None), 0
         return edition
 
     @staticmethod
@@ -913,6 +974,8 @@ class Paper:
         return bool(order)
 
     def add_summaries(self, front, who):
+        """Each story's summary: one already written (any paper's), else asked for through the hub's AI, under `who`
+        (None: only those already written; returns how many)."""
         wanted = [it for it in front if len(it.get("text", "").encode("utf-8")) >= AI_MIN][:AI_MAX]
         done, asked, misses, started = 0, 0, [0], self.clock()
         todo = []
@@ -923,6 +986,8 @@ class Paper:
                 done += 1
             else:
                 todo.append(it)
+        if who is None:
+            return done
 
         def one(it):
             if misses[0] >= AI_GIVE_UP or self.clock() - started >= AI_SECONDS:
@@ -946,6 +1011,9 @@ class Paper:
     def request(self, dev, data):
         """POST /api/v1/paper/edition: (status, answer). Starts the edition (or finds the one being made) and waits
         WAIT seconds for it."""
+        s = self.settings()
+        if not s["on"]:
+            return 409, {"error": "off"}
         feeds = clean_feeds(data.get("feeds"))
         day = data.get("day") if isinstance(data.get("day"), str) and re.fullmatch(r"\d{4}-\d\d-\d\d", data.get("day") or "") else None
         if not feeds or not day:
@@ -954,6 +1022,8 @@ class Paper:
         ask = {k: data.get(k) is not False for k in ("full", "pictures", "ai_order", "good")}
         ask["ai"] = data.get("ai") is True
         ask["screen"] = {"w": screen.get("w") if isinstance(screen.get("w"), int) else None}
+        ask["full"] = ask["full"] and s["full"]
+        ask.update(per_feed=s["per_feed"], per_section=s["per_section"])
         tz = data.get("tz") if isinstance(data.get("tz"), int) and abs(data.get("tz")) <= 14 * 3600 else 0
         sig = _id(json.dumps([feeds, day, ask], sort_keys=True))
         with self.lock:
@@ -972,7 +1042,7 @@ class Paper:
 
             def run():
                 try:
-                    got = self.build(feeds, ask, day, who={"user_id": dev["user_id"], "device_id": dev["id"]})
+                    got = self.build(self.with_household(feeds, s), ask, day, who={"user_id": dev["user_id"], "device_id": dev["id"]})
                     if isinstance(got, tuple):
                         job["why"] = got[1]
                     else:
@@ -989,12 +1059,48 @@ class Paper:
             return 502, {"error": job["why"] or "error"}
         return 200, job["edition"]
 
+    # ------------------------------------------------------------ a preview (the hub's pages)
+    def preview(self, key, feeds, ask, restart=False):
+        """A paper to look at on the hub's pages (`key`: "person:<id>" or "household"): (edition or None, why or None,
+        making). Made in the background (a page asks again); nothing asked of the AI (summaries already written only)."""
+        s = self.settings()
+        feeds = self.with_household(clean_feeds(feeds), s)
+        ask = dict(ask, per_feed=s["per_feed"], per_section=s["per_section"], full=ask.get("full", True) and s["full"],
+                   screen={"w": 1200})
+        sig = _id(json.dumps([feeds, ask], sort_keys=True))
+        with self.lock:
+            job = self.previews.get(key)
+            fresh = job and job["sig"] == sig and (not job["done"].is_set() or self.clock() - job["started"] < FEED_KEEP) and not restart
+            if not fresh:
+                job = self.previews[key] = {"sig": sig, "done": threading.Event(), "edition": None, "why": None, "started": self.clock()}
+                day = time.strftime("%Y-%m-%d", time.gmtime(self.clock()))
+
+                def run():
+                    try:
+                        got = self.build(feeds, ask, day)
+                        if isinstance(got, tuple):
+                            job["why"] = got[1]
+                        else:
+                            job["edition"] = got
+                    except Exception as e:  # (said on the page; the hub goes on)
+                        job["why"] = "error"
+                        self.log("paper: a preview failed: %s" % type(e).__name__)
+                    finally:
+                        job["done"].set()
+                threading.Thread(target=run, daemon=True).start()
+        job["done"].wait(WAIT)
+        return job["edition"], job["why"], not job["done"].is_set()
+
     # ------------------------------------------------------------ made ahead
     def warm(self, now=None):
         """Between WARM_FROM and WARM_TO in each reader's own time: their feeds, pages, pictures and summaries fetched
         ahead, once a day. Returns how many papers were warmed."""
         now = now if now is not None else self.clock()
         warmed = 0
+        s = self.settings()
+        if not (s["on"] and s["ahead"]):
+            self.tidy_up()
+            return 0
         for name in sorted(os.listdir(os.path.join(self.dir, "feeds"))):
             if not re.fullmatch(r"\d+\.json", name):
                 continue
@@ -1004,9 +1110,10 @@ class Paper:
                 continue
             local = time.gmtime(now + (kept.get("tz") or 0))
             day = time.strftime("%Y-%m-%d", local)
-            if not (WARM_FROM <= local.tm_hour < WARM_TO) or kept.get("warmed") == day:
+            if local.tm_hour != s["hour"] or kept.get("warmed") == day:
                 continue
-            got = self.build(kept["feeds"], kept["ask"], day, now, who={"user_id": uid, "device_id": None})
+            ask = dict(kept["ask"], per_feed=s["per_feed"], per_section=s["per_section"], full=kept["ask"].get("full", True) and s["full"])
+            got = self.build(self.with_household(kept["feeds"], s), ask, day, now, who={"user_id": uid, "device_id": None})
             with self.lock:
                 kept = self.kept(uid)
                 kept["warmed"] = day

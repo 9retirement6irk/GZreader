@@ -321,6 +321,7 @@ ICONS = {
     "calendar": "M3 4h18v18H3zM16 2v4M8 2v4M3 10h18",
     "music": "M9 18V5l12-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z",
     "podcasts": "M12 2a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3zM19 10v1a7 7 0 0 1-14 0v-1M12 18v4M8 22h8",
+    "dailypaper": "M4 4h13v16H6a2 2 0 0 1-2-2zM17 8h3v10a2 2 0 0 1-2 2M8 8h5M8 12h5M8 16h5",
     "ai": "M12 3l1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2z",
     "paper": "M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-4 0v-9h4M18 14h-8M15 18h-5M10 6h8v4h-8z",
     "papers": "M7 3h8l4 4v14H7zM15 3v4h4M10 12h6M10 15.5h6M10 19h4",
@@ -599,7 +600,7 @@ def ai_settings_page(config, user, csrf, s, people, ready, key_set, key_env, mod
             '<span class="sub">Key</span>%s%s</section>'
             '<section class="ai-panel"><h2>Monthly limits</h2><p class="soft">Past a limit, the Kindles it covers say so until the month (UTC) changes. Empty: no limit.</p>'
             '<div class="ai-limits">%s</div><label class="tick"><input type="checkbox" name="alert" value="1"%s> Note it in Activity when someone, or the household, reaches 80%% of their limit</label></section>'
-            '<section class="ai-panel"><h2>Prices</h2><p class="soft">What a million tokens cost, to work out each request\'s cost. Claude\'s are Anthropic\'s list prices from December 2026: check them against your bill.</p>'
+            '%s<section class="ai-panel"><h2>Prices</h2><p class="soft">What a million tokens cost, to work out each request\'s cost. Claude\'s are Anthropic\'s list prices from December 2026: check them against your bill.</p>'
             '<div class="wide"><div class="ai-prices"><span class="k">Model</span><span class="k">In</span><span class="k">Out</span>%s</div></div>'
             '<details><summary>+ Add or change a model\'s price</summary><div class="row wrap"><input type="text" name="price_model" placeholder="model">'
             '<input type="text" inputmode="decimal" name="price_in" placeholder="in" size="6"><input type="text" inputmode="decimal" name="price_out" placeholder="out" size="6"></div></details></section>'
@@ -607,8 +608,23 @@ def ai_settings_page(config, user, csrf, s, people, ready, key_set, key_env, mod
             '<form method="post" action="%s/ai/test" class="ai-panel row wrap">%s<div class="grow"><b class="lead">Try it</b><div class="soft">Asks the service for one word with the key and model saved, and counts it as a request (a fraction of a cent).</div>%s</div><button class="ghost">Try it</button></form></div>'
             % (flash, pre, icon("back", 20), pre, hidden(csrf), " checked" if s["on"] else "", services, escape(s["url"]), options,
                "" if in_list or not current else " selected", "" if in_list else escape(current), key,
-               '<p class="note">No key yet.</p>' if not key_set and not key_env else "", limits, " checked" if s["alert"] else "", prices, pre, hidden(csrf), check_line))
+               '<p class="note">No key yet.</p>' if not key_set and not key_env else "", limits, " checked" if s["alert"] else "",
+               paper_ai_panel(config, s), prices, pre, hidden(csrf), check_line))
     return page(config, "AI settings", body, user, csrf, tab="ai")
+
+
+def paper_ai_panel(config, s):
+    """The AI settings' Daily paper part: the paper's summaries and order written on the hub (once a story for the
+    household: gzhub/dailypaper.py), and a model of their own."""
+    return ('<section class="ai-panel" id="ai-paper"><div class="row"><div class="grow"><b class="lead">Daily paper summaries</b>'
+            '<div class="soft">For the AI edition, the hub writes each story\'s summary once for the household (kept four days) and puts each paper in order, '
+            'opening with a story with a picture. Off: no summaries for the paper through the hub\'s AI (a Kindle with its own key still can).</div></div>'
+            '<label class="toggle"><input type="checkbox" name="paper_on" value="1"%s aria-label="Daily paper summaries on the hub"><span></span></label></div>'
+            '<label for="ai-paper-model" class="sub">Model for the paper</label>'
+            '<input type="text" id="ai-paper-model" name="paper_model" value="%s" placeholder="empty: the model above">'
+            '<p class="soft">A cheaper model is usually enough for summaries (claude-haiku-5-5, say). '
+            'Their cost is on the AI tab under "Daily paper". The paper\'s other settings: <a href="%s/dailypaper">Customization → Daily paper</a>.</p></section>'
+            % (" checked" if s.get("paper_on", True) else "", escape(s.get("paper_model") or ""), escape(config.prefix)))
 
 
 def _nth(n):
@@ -1126,8 +1142,11 @@ def paper_form(config, csrf, entry, manager):
     count = ("%d of their own feed%s, sealed." % (own, "" if own == 1 else "s")) if own else "None of their own feeds here."
     own_part = ('<p class="note">%s</p><div data-vault="paper" data-person="%d">%s</div>' % (count, person["id"], locked_html("their own feeds")) if manager
                 else '<p class="note">%s Add or change them on your Kindle.</p>'
-                % ("%d of your own feed%s, kept sealed." % (own, "" if own == 1 else "s") if own else "None of your own feeds here."))
-    return ('<form method="post" action="%s/paper/%d/save" id="paper-%d">%s'
+                % ("%d of your own feed%s, kept sealed for your other Kindles (your Kindles also give the hub them to make your paper)." % (own, "" if own == 1 else "s")
+                   if own else "None of your own feeds here."))
+    return ('<p><a class="button plain" href="%s/paper/%d/preview">%sPreview %s paper</a> <span class="note">as the hub would make it today</span></p>'
+            % (escape(config.prefix), person["id"], icon("paper", 18), "your" if not manager else escape(person_name(person)) + "'s")) + (
+            '<form method="post" action="%s/paper/%d/save" id="paper-%d">%s'
             '<p><label class="switch"><input type="checkbox" name="enabled" value="1"%s> <b>Daily paper on</b></label></p>'
             '<div class="ticks">%s</div><p><button>%sSave</button></p></form>'
             '<h3 style="margin-top:22px">%sOwn feeds%s</h3>%s'
@@ -1674,10 +1693,127 @@ def subtabs(config, on, label, items):
     return '<nav class="subtabs" aria-label="%s">%s</nav>' % (escape(label), "".join(out))
 
 
-# The Customization tab's own tabs (managers): the packs the hub's Kindles draw and dress Home with.
+# The Customization tab's own tabs (managers): the packs the hub's Kindles draw and dress Home with, and the daily paper.
 CUSTOMIZATION = (("stickers", "Stickers", "/stickers"), ("papers", "Paper", "/papers"), ("wallpapers", "Wallpapers", "/wallpapers"),
-                 ("ornaments", "Ornaments", "/ornaments"))
+                 ("ornaments", "Ornaments", "/ornaments"), ("dailypaper", "Daily paper", "/dailypaper"))
 CUSTOMIZATION_KEYS = tuple(k for k, _n, _p in CUSTOMIZATION)
+
+
+# ---------------------------------------------------------------- the daily paper made on the hub (gzhub/dailypaper.py)
+
+PREVIEW_STYLE = """
+.np { background: var(--paper); color: var(--ink); border-radius: 6px; box-shadow: 0 6px 18px rgba(60,35,20,.18); padding: 26px 30px 34px; }
+.np .mast { text-align: center; border-bottom: 3px double var(--ink); padding-bottom: 10px; margin-bottom: 18px; }
+.np .mast h1 { font-size: 46px; letter-spacing: .02em; margin: 0; } .np .mast .dateline { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  border-top: 1px solid var(--ink); margin-top: 8px; padding-top: 6px; font-size: 14px; color: var(--soft); }
+.np .lead { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 22px; border-bottom: 1px solid var(--line); padding-bottom: 18px; margin-bottom: 18px; }
+.np .lead h2 { font-size: 30px; line-height: 1.15; margin: 4px 0 8px; } .np img { width: 100%; height: auto; display: block; border-radius: 3px; background: var(--line); }
+.np .cols { column-width: 300px; column-gap: 28px; column-rule: 1px solid var(--line); }
+.np article.story { break-inside: avoid; margin: 0 0 18px; } .np article.story h3 { font-size: 19px; line-height: 1.2; margin: 4px 0 6px; }
+.np .kicker { font-size: 12px; letter-spacing: .1em; text-transform: uppercase; color: var(--terra); font-weight: 700; }
+.np .by { font-size: 13px; color: var(--soft); } .np p.sum { margin: 6px 0; } .np p.sum.ai::before { content: "AI · "; color: var(--pen); font-weight: 700; font-size: 12px; }
+.np a.src { font-size: 13px; } .np .foot { border-top: 1px solid var(--ink); margin-top: 10px; padding-top: 8px; font-size: 13px; color: var(--soft); }
+.prevhead { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 0 0 16px; } .prevhead h1 { flex: 1 1 auto; margin: 0; }
+@media (max-width: 640px) { .np { padding: 16px; } .np .lead { grid-template-columns: 1fr; } .np .mast h1 { font-size: 32px; } }
+"""
+
+
+def _story_text(item):
+    """What the preview shows of a story: its summary (the AI's), else the start of its text."""
+    if item.get("summary"):
+        return item["summary"], True
+    text = (item.get("text") or "").split("\n\n")[0]
+    return (text[:420].rsplit(" ", 1)[0] + "\u2026") if len(text) > 420 else text, False
+
+
+def paper_preview(config, edition, making, why, picture_base):
+    """A paper as the hub would make it, laid out as a newspaper page: the lead story with its picture, then the rest
+    in columns, in the order the Kindle would show them (the AI's when it chose, else each section's first, then
+    their seconds…)."""
+    if making and not edition:
+        return ('<div class="np"><p class="note">Making it: fetching the feeds, the stories and their pictures (the first time takes a minute; '
+                'after that it\'s kept). <a href="">Look again</a> in a few seconds.</p></div>')
+    if not edition:
+        return '<div class="np"><p class="flash err">It couldn\'t be made (%s).</p></div>' % escape({"no feeds": "no feeds ticked", "unreachable": "no feed could be reached",
+                                                                                              "empty": "the feeds had no stories"}.get(why, why or "an error"))
+    from .dailypaper import Paper
+    stories, topics = [], {}
+    for s_i, sec in enumerate(edition["sections"], 1):
+        for i_i, it in enumerate(sec["items"], 1):
+            topics[id(it)] = sec["topic"]
+    for it in Paper.front(edition):
+        stories.append(it)
+
+    def block(it, big=False):
+        text, ai = _story_text(it)
+        pic = ('<img src="%s/%s" alt="" loading="lazy">' % (escape(picture_base), escape(it["pic"]["id"]))) if it.get("pic") else ""
+        link = ('<a class="src" href="%s" rel="noreferrer noopener" target="_blank">Read it at %s</a>' % (escape(it["link"]), escape(it.get("source") or "the source"))) if it.get("link") else ""
+        head = '<span class="kicker">%s</span><%s>%s</%s><div class="by">%s%s</div>' % (
+            escape(topics.get(id(it), "")), "h2" if big else "h3", escape(it["title"]), "h2" if big else "h3", escape(it.get("source") or ""),
+            " · whole story" if it.get("full") else "")
+        body = '<p class="sum%s">%s</p>%s' % (" ai" if ai else "", escape(text), link)
+        if big:
+            return '<section class="lead"><div>%s%s</div><div>%s</div></section>' % (head, body, pic)
+        return '<article class="story">%s%s%s</article>' % (pic, head, body)
+    lead = next((it for it in stories if it.get("pic")), stories[0] if stories else None)
+    rest = [it for it in stories if it is not lead]
+    day = edition.get("day") or ""
+    try:
+        when = time.strftime("%A, %-d %B %Y", time.strptime(day, "%Y-%m-%d"))
+    except ValueError:
+        when = day
+    count = sum(len(sec["items"]) for sec in edition["sections"])
+    foot = "%d stories from %s." % (count, ", ".join(sorted({it.get("source") or "?" for it in stories})))
+    if edition.get("failed"):
+        foot += " Couldn't be reached: %s." % ", ".join(edition["failed"])
+    if edition.get("summaries"):
+        foot += " %d with a summary the hub's AI wrote (a preview asks for none)." % edition["summaries"]
+    return ('<div class="np"><div class="mast"><h1>The Daily Paper</h1><div class="dateline"><span>%s</span><span>Made on the hub</span><span>%s</span></div></div>'
+            '%s<div class="cols">%s</div><p class="foot">%s</p></div>'
+            % (escape(when), escape(", ".join(sec["topic"] for sec in edition["sections"])), block(lead, True) if lead else "",
+               "".join(block(it) for it in rest), escape(foot)))
+
+
+def paper_preview_page(config, user, csrf, title, back, back_label, edition, making, why, tab, again):
+    body = ('<style>%s</style><div class="prevhead"><a class="iconbtn" href="%s" aria-label="%s">%s</a><h1>%s</h1>'
+            '<a class="button plain" href="%s">%sMake it again</a></div>%s'
+            % (PREVIEW_STYLE, escape(back), escape(back_label), icon("back", 20, 2), escape(title), escape(again), icon("refresh", 18),
+               paper_preview(config, edition, making, why, config.prefix + "/paper/pictures")))
+    return page(config, title, body, user, csrf, tab=tab)
+
+
+def dailypaper_page(config, user, csrf, s, ai_paper, readers, notice=None, error=None):
+    """Customization → Daily paper (managers): the paper the hub makes for every Kindle, for the whole household."""
+    flash = ('<p class="flash ok" role="status">%s</p>' % escape(notice) if notice else "") + ('<p class="flash err" role="alert">%s</p>' % escape(error) if error else "")
+    pre = escape(config.prefix)
+    hours = "".join('<option value="%d"%s>%02d:00</option>' % (h, " selected" if h == s["hour"] else "", h) for h in range(24))
+    feeds = "".join('<div class="feedrow"><input type="text" name="f_name_%d" value="%s" placeholder="Name" aria-label="Name">'
+                    '<input type="text" name="f_topic_%d" value="%s" placeholder="Section" aria-label="Section">'
+                    '<input type="text" name="f_url_%d" value="%s" placeholder="https://… (the feed\'s address)" aria-label="Address"></div>'
+                    % (i, escape(f.get("name") or ""), i, escape(f.get("topic") or ""), i, escape(f["url"]))
+                    for i, f in enumerate(s["feeds"] + [{"url": "", "name": "", "topic": ""}] * 2))
+    ai = ("On: the hub writes the AI edition's summaries (%s)." % escape(ai_paper["model"])) if ai_paper and ai_paper["on"] else \
+        ("Off." if ai_paper else "The hub's AI isn't set up: each Kindle writes them with its own key.")
+    body = ('%s<h1 style="margin-bottom:6px">Daily paper</h1><p class="note">The paper each Kindle reads is made on the hub from that person\'s feeds, '
+            'with the household\'s below. Each feed, story and picture is fetched once for everyone.</p>'
+            '<div class="card"><form method="post" action="%s/dailypaper/settings">%s'
+            '<p><label class="switch"><input type="checkbox" name="on" value="1"%s> <b>Make the paper on the hub</b></label><br>'
+            '<span class="note">Off: each Kindle fetches and makes its own, as before the hub did it.</span></p>'
+            '<p><label class="switch"><input type="checkbox" name="ahead" value="1"%s> <b>Make it ahead each morning</b></label> from '
+            '<select name="hour" aria-label="Hour">%s</select> <span class="note">(each reader\'s own time; for those who read one in the last week: %d now)</span></p>'
+            '<p><label class="switch"><input type="checkbox" name="full" value="1"%s> <b>Whole stories</b></label> '
+            '<span class="note">a story the feed only begins: its own page fetched</span></p>'
+            '<p class="nums"><span><input type="text" inputmode="numeric" name="per_feed" value="%d" size="3" aria-label="Stories from each feed"> stories from each feed</span>'
+            '<span><input type="text" inputmode="numeric" name="per_section" value="%d" size="3" aria-label="Stories in each section"> stories in each section</span></p>'
+            '<h3 style="margin-top:18px">The household\'s own feeds</h3><p class="note">Added to everyone\'s paper (local news, say), under their section. '
+            'Empty a row to take it out.</p>%s'
+            '<p class="note">AI summaries: %s <a href="%s/ai/settings#ai-paper">Change in AI settings</a>.</p>'
+            '<p><button>%sSave</button> <a class="button plain" href="%s/dailypaper/preview">Preview the household\'s paper</a></p></form></div>'
+            % (flash, pre, hidden(csrf), " checked" if s["on"] else "", " checked" if s["ahead"] else "", hours, readers, " checked" if s["full"] else "",
+               s["per_feed"], s["per_section"], feeds, ai, pre, icon("check", 18, 2.2), pre))
+    style = ".nums { display: flex; flex-wrap: wrap; gap: 10px 28px; } .nums input { width: 4em; text-align: center; } .feedrow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 2.4fr); gap: 8px; margin: 0 0 8px; } .feedrow input { width: 100%; }" \
+            " @media (max-width: 640px) { .feedrow { grid-template-columns: 1fr; padding-bottom: 8px; border-bottom: 1px dashed var(--edge); } }"
+    return page(config, "Daily paper", "<style>%s%s</style>" % (NOTES_STYLE, style) + custom_tabs(config, "dailypaper") + body, user, csrf, tab="dailypaper")
 
 
 def custom_tabs(config, on):
