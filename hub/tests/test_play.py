@@ -21,7 +21,7 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from test_hub import Client, HubCase  # noqa: E402
-from gzhub import play  # noqa: E402
+from gzhub import play, solo  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PLUGIN = os.path.join(HERE, "..", "..", "plugins", "gzreader.koplugin")
@@ -610,6 +610,168 @@ class GameWords(PlayCase):
                                     file=play.WORDS_FILE, folder="game-words", what="game words")
         self.hub.play_words = {"src": bad, "words": None}
         self.assertIsNone(play.game_words(self.hub))
+
+
+LIB = os.path.join(HERE, "..", "..", "tools", "gzreader", "tests", "lib")
+
+
+def solo_side(mode, value):
+    """GZreader's own record code (solo_side.lua, luajit) on `value`: its output. None without luajit."""
+    if not shutil.which("luajit"):
+        return None
+    with tempfile.NamedTemporaryFile("w", suffix=".lua", delete=False) as f:
+        f.write("return " + lua(value))
+        name = f.name
+    try:
+        out = subprocess.run(["luajit", os.path.join(HERE, "solo_side.lua"), PLUGIN, LIB, mode, name], capture_output=True, text=True, timeout=60)
+    finally:
+        os.unlink(name)
+    if out.returncode != 0:
+        raise AssertionError("solo_side.lua: " + out.stderr[-800:])
+    return out.stdout
+
+
+def seen(text):
+    return dict(line.split("=", 1) for line in text.splitlines() if "=" in line)
+
+
+class Solo(PlayCase):
+    """The puzzles on your own: the record a person's Kindles share through the hub, played on the page."""
+    BOARD = {"enabled": True, "history": [{"t": 1797000000, "k": "maze", "s": "a maze", "src": "paper"}], "stats": {"total": 4, "counts": {"maze": 4}},
+             "unlocked": {}, "play": {"maze": {"title": "Animals", "done": {"maze": True}}},
+             "wordguess": {"played": 3, "wins": 2, "run": 1, "best_run": 2, "game": {"answer": "CRANE", "guesses": ["SLATE"]}}}
+
+    def enrolled(self):
+        _s, joined = self.enrol()
+        return joined["token"]
+
+    def checkin(self, token, **body):
+        return Client(self.port, self.hub.config.prefix).api("/api/v1/checkin", body, token)[1]
+
+    def test_the_shape_is_the_kindles(self):
+        sent = solo_side("pack", self.BOARD)
+        if sent is None:
+            self.skipTest("no luajit")
+        doc = json.loads(sent)
+        self.assertEqual(doc["data"], solo.pack(self.BOARD))  # (packed here exactly as the Kindle packs it)
+        self.assertEqual(solo.unpack(doc["data"]), self.BOARD)
+
+    def test_five_letters_from_the_kindle_to_the_page_and_back(self):
+        token = self.enrolled()
+        sent = solo_side("pack", self.BOARD)
+        if sent is None:
+            sent = json.dumps({"v": 1, "data": solo.pack(self.BOARD)})
+        answer = self.checkin(token, state={"games": {"rev": 0, "value": json.loads(sent)}})
+        self.assertEqual(answer["state"]["games"], {"rev": 1})
+        # the page has the game the Kindle has going
+        status, state = self.will.ask("/play/api/solo/wordguess")
+        self.assertEqual(status, 200)
+        self.assertEqual([g["word"] for g in state["game"]["guesses"]], ["SLATE"])
+        self.assertEqual((state["game"]["guesses"][0]["marks"], state["game"]["answer"], state["played"]), ("..g.g", None, 3))
+        rooms = self.will.ask("/play/api/solo")[1]
+        self.assertEqual([(p["kind"], p["going"]) for p in rooms["groups"][0]["puzzles"]][0], ("wordguess", True))
+        # a guess that isn't five letters; one that wins
+        self.assertEqual(self.will.ask("/play/api/solo/wordguess/guess", {"word": "abc"})[1]["error"], "short")
+        status, state = self.will.ask("/play/api/solo/wordguess/guess", {"word": "crane"})
+        self.assertEqual(status, 200, state)
+        self.assertEqual((state["game"]["over"], state["game"]["won"], state["game"]["answer"], state["wins"], state["run"]), (True, True, "CRANE", 3, 2))
+        self.assertEqual(self.will.ask("/play/api/solo/wordguess/guess", {"word": "slate"})[1]["error"], "over")
+        # the Kindle checks in with nothing changed there: it's given the hub's record, and its own code takes it
+        answer = self.checkin(token, state={"games": {"rev": 1}})
+        self.assertEqual(answer["state"]["games"]["rev"], 2)
+        took = solo_side("take", {"doc": answer["state"]["games"]["value"], "games": self.BOARD})
+        if took is None:
+            self.skipTest("no luajit")
+        took = seen(took)
+        self.assertEqual((took["wordguess.over"], took["wordguess.won"], took["wordguess.guesses"], took["wordguess.wins"]), ("true", "true", "SLATE,CRANE", "3"))
+        self.assertEqual(took["wordguess.marks"], "ggggg")
+        self.assertEqual((took["total"], took["history1"], took["history2"]), ("5", "wordguess|CRANE, in 2|paper", "maze|a maze|paper"))
+        self.assertEqual((took["first"], took["enabled"]), ("true", "true"))  # (an achievement won from the totals taken)
+        # a new one, dealt from Five Letters' own words
+        state = self.will.ask("/play/api/solo/wordguess/new", {})[1]
+        self.assertEqual((state["game"]["guesses"], state["game"]["over"], state["played"]), ([], False, 4))
+        games, _rev = solo.read(self.hub.db, self.will_id)
+        self.assertIn(games["wordguess"]["game"]["answer"], solo.data()["five_letters"])
+
+    def test_a_kindle_that_changed_it_too_puts_the_two_together(self):
+        token = self.enrolled()
+        self.checkin(token, state={"games": {"rev": 0, "value": {"v": 1, "data": solo.pack(self.BOARD)}}})
+        self.will.ask("/play/api/solo/wordguess/guess", {"word": "crane"})
+        mine = dict(self.BOARD, stats={"total": 5, "counts": {"maze": 5}})
+        answer = self.checkin(token, state={"games": {"rev": 1, "value": {"v": 1, "data": solo.pack(mine)}}})
+        self.assertTrue(answer["state"]["games"]["conflict"])  # (the Kindle puts the two together: Sync.mergeGames)
+
+    def test_groups_of_four(self):
+        game = {"words": ["A%d" % i for i in range(16)], "groups": [{"title": "T%d" % g, "words": ["A%d" % (g * 4 + i) for i in range(4)]} for g in range(4)],
+                "found": [], "mistakes": 0}
+        solo.change(self.hub.db, self.will_id, lambda games: (None, games.update(groups={"played": 1, "game": game}) or True))
+        state = self.will.ask("/play/api/solo/groups")[1]
+        self.assertEqual((len(state["game"]["left"]), state["game"]["allowed"]), (16, 4))
+        self.assertEqual(self.will.ask("/play/api/solo/groups/submit", {"words": ["A0", "A1", "A2"]})[1]["error"], "four")
+        status, state = self.will.ask("/play/api/solo/groups/submit", {"words": ["A0", "A1", "A2", "A4"]})
+        self.assertEqual((status, state["result"], state["game"]["mistakes"]), (200, {"wrong": True, "close": True}, 1))
+        self.assertEqual(self.will.ask("/play/api/solo/groups/submit", {"words": ["A4", "A1", "A2", "A0"]})[1]["error"], "again")
+        for g in range(4):
+            state = self.will.ask("/play/api/solo/groups/submit", {"words": ["A%d" % (g * 4 + i) for i in range(4)]})[1]
+        self.assertEqual((state["game"]["over"], state["game"]["won"], state["wins"]), (True, True, 1))
+        games, _rev = solo.read(self.hub.db, self.will_id)
+        self.assertEqual(games["history"][0]["s"], "1 mistake")
+        # a new one: four themes, four words each
+        state = self.will.ask("/play/api/solo/groups/new", {})[1]
+        self.assertEqual(len(state["game"]["left"]), 16)
+        games, _rev = solo.read(self.hub.db, self.will_id)
+        titles = {t["title"]: {w for w, _c in t["words"]} for t in solo.data()["themes"]}
+        for group in games["groups"]["game"]["groups"]:
+            self.assertTrue(set(group["words"]) <= titles[group["title"]])
+
+    def test_spelling_hive_and_letter_square(self):
+        self.hub.play_words = {"words": frozenset(["cat", "tea", "ate", "ear", "rat"]), "src": None, "easy": [], "hard": []}
+        hive = {"letters": "aeglnrt", "words": ["angle", "large", "triangle", "great", "grant"], "found": [], "score": 0, "total": 48}
+        square = {"sides": ["cat", "ore", "nsl", "pid"], "words": [], "answer": ["x", "y"]}
+        solo.change(self.hub.db, self.will_id, lambda games: (None, games.update(hive={"played": 1, "game": hive}, square={"played": 1, "game": square}) or True))
+        self.assertEqual(self.will.ask("/play/api/solo/hive/word", {"word": "tree"})[1]["error"], "hive_centre")
+        self.assertEqual(self.will.ask("/play/api/solo/hive/word", {"word": "angels"})[1]["error"], "hive_letters")
+        status, state = self.will.ask("/play/api/solo/hive/word", {"word": "triangle"})
+        self.assertEqual(state["error"], "hive_letters")  # (an I: not in this hive)
+        status, state = self.will.ask("/play/api/solo/hive/word", {"word": "angle"})
+        self.assertEqual((status, state["game"]["score"], state["result"]["points"]), (200, 5, 5))
+        self.assertEqual(self.will.ask("/play/api/solo/hive/word", {"word": "angle"})[1]["error"], "hive_found")
+        # Letter Square: CAT then TEA isn't allowed (two letters from a side in a row), ...
+        self.assertEqual(self.will.ask("/play/api/solo/square/word", {"word": "cat"})[1]["error"], "square_side")
+        self.assertEqual(self.will.ask("/play/api/solo/square/word", {"word": "xyz"})[1]["error"], "square_letters")
+        status, state = self.will.ask("/play/api/solo/square/new", {})
+        self.assertEqual(state["error"], "lists")  # (no everyday words to make one from)
+
+    def test_new_hives_and_squares_from_the_word_lists(self):
+        words = ["ankle", "bank", "blanket", "jackpot", "lake", "tank", "thinly"]
+        self.hub.play_words = {"words": frozenset(words), "text": "\n".join(words) + "\n", "src": None,
+                               "easy": [("BLANKET", "a cover"), ("JACKPOT", "a big win"), ("THINLY", "not thickly")], "hard": [("BLANKET", "a cover")]}
+        status, state = self.will.ask("/play/api/solo/hive/new", {})
+        self.assertEqual(status, 200, state)
+        self.assertEqual(sorted(state["game"]["letters"]), sorted("abeklnt"))
+        self.assertEqual(state["game"]["count"], len([w for w in words if set(w) <= set("abeklnt") and len(w) >= 4 and state["game"]["letters"][0] in w]))
+        status, state = self.will.ask("/play/api/solo/hive/word", {"word": "blanket"})
+        self.assertEqual((state["result"]["pangram"], state["result"]["points"]), (True, 14))
+        # (Brilliant: the hive's finished for the board)
+        self.assertTrue(state["game"]["over"] or state["game"]["score"] < state["game"]["goal"])
+        status, state = self.will.ask("/play/api/solo/square/new", {})
+        self.assertEqual(status, 200, state)
+        self.assertEqual(sorted("".join(state["game"]["sides"])), sorted(set("jackpotthinly")))
+        state = self.will.ask("/play/api/solo/square/word", {"word": "jackpot"})[1]
+        self.assertEqual(state["game"]["start"], "t")
+        self.assertEqual(self.will.ask("/play/api/solo/square/word", {"word": "lake"})[1]["error"], "square_start")
+        state = self.will.ask("/play/api/solo/square/word", {"word": "thinly"})[1]
+        self.assertEqual((state["game"]["over"], state["game"]["won"], state["result"]), (True, True, {"left": 0, "won": True}))
+        games, _rev = solo.read(self.hub.db, self.will_id)
+        self.assertEqual((games["history"][0]["s"], games["stats"]["square_two"]), ("in 2 words", 1))
+
+    def test_the_lists_are_gzreaders(self):
+        """play_data.json is what tools/gzreader/make_hub_play_data.py reads from the plugin now."""
+        if not shutil.which("luajit"):
+            self.skipTest("no luajit")
+        sys.path.insert(0, os.path.join(HERE, "..", "..", "tools", "gzreader"))
+        import make_hub_play_data
+        self.assertEqual(make_hub_play_data.dump(), solo.data(), "run tools/gzreader/make_hub_play_data.py")
 
 
 if __name__ == "__main__":

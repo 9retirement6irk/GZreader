@@ -5,7 +5,7 @@
   var root = document.getElementById("play");
   if (!root) return;
   var prefix = root.getAttribute("data-prefix") || "", csrf = root.getAttribute("data-csrf") || "";
-  var gameId = root.getAttribute("data-game");
+  var gameId = root.getAttribute("data-game"), soloKind = root.getAttribute("data-solo");
   var state = null, busy = false, polling = 0, note = "";
 
   function el(tag, cls, text) {
@@ -68,6 +68,27 @@
       var done = r.data.rooms.filter(function (g) { return g.state === "over" && g.mine; });
       root.appendChild(roomList("Your games and open rooms", going, "Nothing going on. Start a game above."));
       if (done.length) root.appendChild(roomList("Finished lately", done, ""));
+      ask("GET", "/play/api/solo").then(function (so) {
+        if (!so.ok) return;
+        so.data.groups.forEach(function (g) {
+          var card = el("div", "card pad");
+          card.appendChild(el("h2", null, g.title));
+          card.appendChild(el("p", "note", so.data.synced ? "On your own, the same puzzles as on your Kindle: play here or there and pick up where you left off." :
+            "On your own. Your Kindle takes what you play here at its next check-in (Game board on, joined to this hub)."));
+          var list = el("ul", "rooms solo");
+          g.puzzles.forEach(function (p) {
+            var li = el("li", p.going ? "yours" : "");
+            var a = el("a", null, p.title);
+            a.href = prefix + "/play/solo/" + p.kind;
+            a.setAttribute("data-solo", p.kind);
+            li.appendChild(a);
+            li.appendChild(el("span", "note", " · " + (p.going ? "going on" : p.what) + (p.played ? " · " + p.wins + " of " + p.played + " won" : "")));
+            list.appendChild(li);
+          });
+          card.appendChild(list);
+          root.appendChild(card);
+        });
+      });
     });
   }
 
@@ -600,5 +621,181 @@
     board.appendChild(boards);
   };
 
-  if (gameId) load(); else showList();
+  // ------------------------------------------------------------ puzzles on your own (gzhub/solo.py)
+  var solo = null, soloNote = "", soloBusy = false;
+  function soloLoad() {
+    ask("GET", "/play/api/solo/" + soloKind).then(function (r) {
+      if (!r.ok) { clear(root); root.appendChild(el("p", "flash err", "Couldn't load the puzzle.")); return; }
+      solo = r.data;
+      soloDraw();
+    });
+  }
+  function soloSend(act, body, then) {
+    if (soloBusy) return;
+    soloBusy = true;
+    ask("POST", "/play/api/solo/" + soloKind + "/" + act, body || {}).then(function (r) {
+      soloBusy = false;
+      if (r.ok) { solo = r.data; soloNote = ""; if (then) then(r.data.result || {}); }
+      else soloNote = (r.data && r.data.why) || "That didn't work.";
+      soloDraw();
+    });
+  }
+  function soloDraw() {
+    clear(root);
+    var head = el("div", "userhead");
+    var back = el("a", "iconbtn", "‹");
+    back.href = prefix + "/play";
+    back.setAttribute("aria-label", "Back to the games");
+    head.appendChild(back);
+    head.appendChild(el("h1", null, solo.title));
+    root.appendChild(head);
+    if (soloNote) { var n = el("p", "flash err", soloNote); n.setAttribute("role", "alert"); root.appendChild(n); }
+    var card = el("div", "card pad playcard");
+    var board = el("div", "playboard");
+    board.setAttribute("data-board", solo.kind);
+    if (!solo.game) {
+      card.appendChild(el("p", "status", solo.what));
+      if (solo.lists === false) card.appendChild(el("p", "note", "This puzzle needs GZreader's word lists, which the hub downloads from GZreader's site."));
+    } else {
+      SOLO[solo.kind](solo, board, card);
+    }
+    card.appendChild(board);
+    var tools = el("div", "tools");
+    var fresh = el("button", solo.game && !solo.game.over ? "plain" : null, solo.game ? "New puzzle" : "Start");
+    fresh.addEventListener("click", function () {
+      if (solo.game && !solo.game.over && !window.confirm("Start a new one? This one is left unfinished.")) return;
+      soloSend("new");
+    });
+    tools.appendChild(fresh);
+    card.appendChild(tools);
+    root.appendChild(card);
+    if (solo.played) root.appendChild(el("p", "note", solo.wins + " won of " + solo.played + " played" + (solo.run ? " · " + solo.run + " in a row" : "")));
+  }
+  function wordForm(label, act, after) {
+    var form = el("form", "wordform");
+    var input = el("input");
+    input.type = "text";
+    input.autocomplete = "off";
+    input.spellcheck = false;
+    input.setAttribute("aria-label", label);
+    input.placeholder = label;
+    form.appendChild(input);
+    var go = el("button", null, "Enter");
+    go.type = "submit";
+    form.appendChild(go);
+    form.addEventListener("submit", function (ev) {
+      ev.preventDefault();
+      var word = input.value;
+      soloSend(act, { word: word }, after);
+    });
+    setTimeout(function () { try { input.focus(); } catch (e) { /* (not shown) */ } }, 0);
+    return form;
+  }
+  var SOLO = {};
+  SOLO.wordguess = function (s, board, card) {
+    var g = s.game;
+    card.appendChild(el("p", "status" + (g.over ? "" : " go"), g.over ? (g.won ? "You got it: " + g.answer + "!" : "The word was " + g.answer + ".") : "Guess the five-letter word: " + (g.tries - g.guesses.length) + " tries left."));
+    var grid = el("div", "fl");
+    for (var i = 0; i < g.tries; i++) {
+      var row = el("div", "flrow"), guess = g.guesses[i];
+      for (var j = 0; j < 5; j++) {
+        var m = guess ? guess.marks.charAt(j) : "";
+        row.appendChild(el("span", "flsq" + (m === "g" ? " g" : m === "y" ? " y" : guess ? " n" : ""), guess ? guess.word.charAt(j) : ""));
+      }
+      grid.appendChild(row);
+    }
+    board.appendChild(grid);
+    if (!g.over) board.appendChild(wordForm("Your guess", "guess"));
+    var keys = el("div", "flkeys");
+    "QWERTYUIOPASDFGHJKLZXCVBNM".split("").forEach(function (l) {
+      var m = g.letters[l];
+      keys.appendChild(el("span", "flkey" + (m === "g" ? " g" : m === "y" ? " y" : m === "." ? " n" : ""), l));
+    });
+    board.appendChild(keys);
+  };
+  var groupsPick = {};
+  SOLO.groups = function (s, board, card) {
+    var g = s.game;
+    card.appendChild(el("p", "status" + (g.over ? "" : " go"), g.over ? (g.won ? "All four groups found!" : "Out of tries: here are the groups.") :
+      "Find four groups of four. Mistakes: " + g.mistakes + " of " + g.allowed + "."));
+    g.found.forEach(function (f) {
+      var row = el("div", "gfound" + (f.found ? "" : " missed"));
+      row.appendChild(el("b", null, f.title));
+      row.appendChild(el("span", null, f.words.join(", ")));
+      board.appendChild(row);
+    });
+    if (!g.over) {
+      var grid = el("div", "gwords");
+      g.left.forEach(function (w) {
+        var b = el("button", "gword" + (groupsPick[w] ? " on" : ""), w);
+        b.setAttribute("aria-pressed", groupsPick[w] ? "true" : "false");
+        b.addEventListener("click", function () {
+          if (groupsPick[w]) delete groupsPick[w]; else if (Object.keys(groupsPick).length < 4) groupsPick[w] = true;
+          soloDraw();
+        });
+        grid.appendChild(b);
+      });
+      board.appendChild(grid);
+      var tools = el("div", "tools");
+      var go = el("button", null, "Submit");
+      go.disabled = Object.keys(groupsPick).length !== 4;
+      go.addEventListener("click", function () {
+        soloSend("submit", { words: Object.keys(groupsPick) }, function (res) {
+          groupsPick = {};
+          if (res.wrong) soloNote = res.close ? "One away!" : "Not a group.";
+        });
+      });
+      tools.appendChild(go);
+      var sh = el("button", "plain", "Shuffle");
+      sh.addEventListener("click", function () { soloSend("shuffle"); });
+      tools.appendChild(sh);
+      board.appendChild(tools);
+    }
+  };
+  SOLO.hive = function (s, board, card) {
+    var g = s.game;
+    card.appendChild(el("p", "status go", g.rank + " · " + g.score + " points" + (g.next ? " · " + (g.next - g.score) + " to the next" : "") + (g.over ? " · finished" : "")));
+    var hive = el("div", "hive");
+    var order = [1, 2, 3, 0, 4, 5, 6];
+    order.forEach(function (i) {
+      var c = el("button", "cell" + (i === 0 ? " mid" : ""), g.letters.charAt(i).toUpperCase());
+      c.addEventListener("click", function () { var inp = root.querySelector(".wordform input"); if (inp) { inp.value += g.letters.charAt(i); inp.focus(); } });
+      hive.appendChild(c);
+    });
+    board.appendChild(hive);
+    board.appendChild(wordForm("A word with the middle letter", "word", function (res) {
+      soloNote = "";
+      if (res.pangram) soloNote = "Every letter! +" + res.points;
+    }));
+    var sh = el("button", "plain", "Shuffle");
+    sh.addEventListener("click", function () { soloSend("shuffle"); });
+    var tools = el("div", "tools");
+    tools.appendChild(sh);
+    board.appendChild(tools);
+    board.appendChild(el("p", "note", "Found " + g.found.length + " of " + g.count + ": " + (g.found.slice().sort().join(", ") || "none yet")));
+  };
+  SOLO.square = function (s, board, card) {
+    var g = s.game;
+    card.appendChild(el("p", "status" + (g.over ? "" : " go"), g.over ? (g.won ? "Solved in " + g.words.length + (g.words.length === 1 ? " word!" : " words!") : "It could be done with " + g.answer.join(" and ") + ".") :
+      (12 - g.used.length) + " letters still to use" + (g.start ? "; the next word starts with " + g.start.toUpperCase() : "") + "."));
+    var sq = el("div", "lsq");
+    ["top", "right", "bottom", "left"].forEach(function (side, i) {
+      var row = el("div", "lside " + side);
+      g.sides[i].split("").forEach(function (ch) { row.appendChild(el("span", "lch" + (g.used.indexOf(ch) >= 0 ? " used" : ""), ch.toUpperCase())); });
+      sq.appendChild(row);
+    });
+    board.appendChild(sq);
+    board.appendChild(el("p", "note", "Words: " + (g.words.join(" → ") || "none yet")));
+    if (!g.over) {
+      board.appendChild(wordForm("A word from the square", "word"));
+      var tools = el("div", "tools");
+      if (g.words.length) { var u = el("button", "plain", "Take back the last word"); u.addEventListener("click", function () { soloSend("undo"); }); tools.appendChild(u); }
+      var sol = el("button", "plain", "Solution");
+      sol.addEventListener("click", function () { if (window.confirm("Show the solution? This square ends unsolved.")) soloSend("solution"); });
+      tools.appendChild(sol);
+      board.appendChild(tools);
+    }
+  };
+
+  if (soloKind) soloLoad(); else if (gameId) load(); else showList();
 })();
