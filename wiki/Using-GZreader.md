@@ -21,9 +21,18 @@ With the **Cards** menu style (Settings → Display and light → Menu style), t
 
 - tick and untick tiles, or **Show every tile**;
 - **Arrange tiles** in your own order;
-- add, take off or arrange **Your tiles**: one of **GZreader's pages** (Catalog, Notes, Quick note, Calendar, Recipes, House, Music, Audiobooks, the daily paper, the game board or reading stats), a plugin's screen, or one of KOReader's menus. A tile you take off stays off. **Arrange your tiles** puts them in your order.
+- add, take off or arrange **Your tiles**: one of **GZreader's pages** (Catalog, Notes, Quick note, Calendar, Recipes, House, Music, Audiobooks, the daily paper, the game board, reading stats or the [Calculator](#calculator)), a plugin's screen, or one of KOReader's menus. A tile you take off stays off. **Arrange your tiles** puts them in your order.
 
 On touch Kindles you can also choose whether a tap at the top, a swipe down, or both open the panel.
+
+### Calculator
+
+Add **Calculator** to Your tiles (Settings → Home and tabs → Quick panel → Your tiles → **Add a GZreader page** → **Calculator**). Its tile opens a calculator in a window over the book or Home, as Quick note's window does. Tap outside it, tap ✕ or press **Back** to close it. When you open it again it's as you left it.
+
+- **×** and **÷** come before **+** and **−**: 2 + 3 × 4 = 14. The line above the number shows the sum so far, and **=** again repeats the last step.
+- **%** takes a hundredth, or after + or − that share of the number before it: 200 + 10 % = 220. **±** changes the sign, **⌫** takes back the last digit and **C** clears.
+- On a Kindle with a keyboard each key shows its letter. **Q** to **P** type 1 to 0 (so do Alt + Q to P and a number row), **A** is +, **S** −, **X** ×, **D** ÷, **H** %, **N** ±, **C** clears, **Del** takes back, and **Enter** or **Space** gives =.
+- Without a touch screen the 5-way moves around the keys and **Press** presses the one ringed. The ring starts on =.
 
 ### Turning the screen
 
