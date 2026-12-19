@@ -1,4 +1,986 @@
 {
+ "levels": {
+  "wordguess": {
+   "easy": {
+    "tries": 8
+   },
+   "normal": {
+    "tries": 6
+   },
+   "hard": {
+    "tries": 4
+   }
+  },
+  "groups": {
+   "easy": {
+    "mistakes": 6
+   },
+   "normal": {
+    "mistakes": 4
+   },
+   "hard": {
+    "mistakes": 2
+   }
+  },
+  "hangman": {
+   "easy": {
+    "misses": 8
+   },
+   "normal": {
+    "misses": 6
+   },
+   "hard": {
+    "misses": 4
+   }
+  },
+  "sudoku": {
+   "easy": {
+    "given": 44
+   },
+   "normal": {
+    "given": 34
+   },
+   "hard": {
+    "given": 26
+   }
+  },
+  "cross": {
+   "easy": {
+    "first": true,
+    "size": 11,
+    "count": 6
+   },
+   "normal": {
+    "size": 11,
+    "count": 9
+   },
+   "hard": {
+    "size": 13,
+    "count": 13
+   }
+  },
+  "maze": {
+   "easy": {
+    "cell": 1.5
+   },
+   "normal": {
+    "cell": 1
+   },
+   "hard": {
+    "cell": 0.72
+   }
+  },
+  "words": {
+   "easy": {
+    "dirs": 2,
+    "size": 8,
+    "count": 6
+   },
+   "normal": {
+    "dirs": 6,
+    "size": 10,
+    "count": 8
+   },
+   "hard": {
+    "dirs": 8,
+    "size": 12,
+    "count": 12
+   }
+  },
+  "scramble": {
+   "easy": {
+    "max": 6,
+    "first": true,
+    "min": 4
+   },
+   "normal": {
+    "max": 9,
+    "min": 4
+   },
+   "hard": {
+    "max": 9,
+    "long": true,
+    "min": 6
+   }
+  }
+ },
+ "triangles": [
+  {
+   "tris": [
+    [
+     6,
+     1,
+     1,
+     9,
+     6,
+     9,
+     "cream"
+    ],
+    [
+     6,
+     1,
+     6,
+     9,
+     11,
+     9,
+     "red"
+    ],
+    [
+     1,
+     9,
+     3,
+     11,
+     6,
+     9,
+     "brown"
+    ],
+    [
+     3,
+     11,
+     9,
+     11,
+     6,
+     9,
+     "dark"
+    ],
+    [
+     9,
+     11,
+     11,
+     9,
+     6,
+     9,
+     "brown"
+    ]
+   ],
+   "id": "boat",
+   "title": "Sailboat"
+  },
+  {
+   "tris": [
+    [
+     6,
+     1,
+     2,
+     5,
+     10,
+     5,
+     "red"
+    ],
+    [
+     2,
+     5,
+     10,
+     5,
+     6,
+     8,
+     "cream"
+    ],
+    [
+     10,
+     5,
+     10,
+     11,
+     6,
+     8,
+     "gold"
+    ],
+    [
+     10,
+     11,
+     2,
+     11,
+     6,
+     8,
+     "orange"
+    ],
+    [
+     2,
+     11,
+     2,
+     5,
+     6,
+     8,
+     "gold"
+    ]
+   ],
+   "id": "house",
+   "title": "House"
+  },
+  {
+   "tris": [
+    [
+     3,
+     1,
+     0,
+     4,
+     6,
+     3,
+     "rose"
+    ],
+    [
+     6,
+     3,
+     9,
+     1,
+     12,
+     4,
+     "rose"
+    ],
+    [
+     0,
+     4,
+     6,
+     3,
+     6,
+     6,
+     "red"
+    ],
+    [
+     6,
+     3,
+     12,
+     4,
+     6,
+     6,
+     "red"
+    ],
+    [
+     0,
+     4,
+     6,
+     6,
+     6,
+     11,
+     "purple"
+    ],
+    [
+     6,
+     6,
+     12,
+     4,
+     6,
+     11,
+     "red"
+    ]
+   ],
+   "id": "heart",
+   "title": "Heart"
+  },
+  {
+   "tris": [
+    [
+     4,
+     3,
+     0,
+     10,
+     7,
+     10,
+     "blue"
+    ],
+    [
+     9,
+     1,
+     7,
+     10,
+     12,
+     10,
+     "purple"
+    ],
+    [
+     0,
+     10,
+     7,
+     10,
+     0,
+     12,
+     "green"
+    ],
+    [
+     7,
+     10,
+     12,
+     12,
+     0,
+     12,
+     "pine"
+    ],
+    [
+     7,
+     10,
+     12,
+     10,
+     12,
+     12,
+     "green"
+    ]
+   ],
+   "id": "mountains",
+   "title": "Mountains"
+  },
+  {
+   "tris": [
+    [
+     2,
+     6,
+     6,
+     3,
+     9,
+     6,
+     "orange"
+    ],
+    [
+     2,
+     6,
+     6,
+     9,
+     9,
+     6,
+     "gold"
+    ],
+    [
+     9,
+     6,
+     12,
+     3,
+     11,
+     6,
+     "red"
+    ],
+    [
+     9,
+     6,
+     11,
+     6,
+     12,
+     9,
+     "red"
+    ],
+    [
+     6,
+     3,
+     5,
+     1,
+     8,
+     3,
+     "red"
+    ]
+   ],
+   "id": "fish",
+   "title": "Fish"
+  },
+  {
+   "tris": [
+    [
+     6,
+     1,
+     3,
+     5,
+     9,
+     5,
+     "green"
+    ],
+    [
+     3,
+     5,
+     1,
+     9,
+     5,
+     9,
+     "pine"
+    ],
+    [
+     3,
+     5,
+     5,
+     9,
+     9,
+     5,
+     "green"
+    ],
+    [
+     5,
+     9,
+     7,
+     9,
+     9,
+     5,
+     "pine"
+    ],
+    [
+     7,
+     9,
+     11,
+     9,
+     9,
+     5,
+     "green"
+    ],
+    [
+     5,
+     9,
+     7,
+     9,
+     7,
+     12,
+     "brown"
+    ],
+    [
+     5,
+     9,
+     7,
+     12,
+     5,
+     12,
+     "dark"
+    ]
+   ],
+   "id": "tree",
+   "title": "Pine tree"
+  },
+  {
+   "tris": [
+    [
+     3,
+     2,
+     1,
+     5,
+     4,
+     5,
+     "sky"
+    ],
+    [
+     3,
+     2,
+     4,
+     5,
+     6,
+     2,
+     "blue"
+    ],
+    [
+     6,
+     2,
+     4,
+     5,
+     8,
+     5,
+     "sky"
+    ],
+    [
+     6,
+     2,
+     8,
+     5,
+     9,
+     2,
+     "blue"
+    ],
+    [
+     9,
+     2,
+     8,
+     5,
+     11,
+     5,
+     "sky"
+    ],
+    [
+     1,
+     5,
+     4,
+     5,
+     6,
+     11,
+     "blue"
+    ],
+    [
+     4,
+     5,
+     8,
+     5,
+     6,
+     11,
+     "purple"
+    ],
+    [
+     8,
+     5,
+     11,
+     5,
+     6,
+     11,
+     "blue"
+    ]
+   ],
+   "id": "gem",
+   "title": "Gem"
+  },
+  {
+   "tris": [
+    [
+     6,
+     0,
+     4,
+     3,
+     8,
+     3,
+     "red"
+    ],
+    [
+     4,
+     3,
+     8,
+     3,
+     6,
+     9,
+     "cream"
+    ],
+    [
+     4,
+     3,
+     6,
+     9,
+     4,
+     9,
+     "sky"
+    ],
+    [
+     8,
+     3,
+     8,
+     9,
+     6,
+     9,
+     "sky"
+    ],
+    [
+     4,
+     9,
+     2,
+     9,
+     2,
+     12,
+     "red"
+    ],
+    [
+     8,
+     9,
+     10,
+     9,
+     10,
+     12,
+     "red"
+    ],
+    [
+     4,
+     9,
+     6,
+     9,
+     5,
+     12,
+     "gold"
+    ],
+    [
+     6,
+     9,
+     8,
+     9,
+     7,
+     12,
+     "orange"
+    ]
+   ],
+   "id": "rocket",
+   "title": "Rocket"
+  },
+  {
+   "tris": [
+    [
+     1,
+     1,
+     1,
+     5,
+     4,
+     3,
+     "orange"
+    ],
+    [
+     11,
+     1,
+     11,
+     5,
+     8,
+     3,
+     "orange"
+    ],
+    [
+     1,
+     5,
+     4,
+     3,
+     6,
+     5,
+     "gold"
+    ],
+    [
+     4,
+     3,
+     8,
+     3,
+     6,
+     5,
+     "orange"
+    ],
+    [
+     8,
+     3,
+     11,
+     5,
+     6,
+     5,
+     "gold"
+    ],
+    [
+     1,
+     5,
+     6,
+     5,
+     3,
+     9,
+     "orange"
+    ],
+    [
+     11,
+     5,
+     6,
+     5,
+     9,
+     9,
+     "orange"
+    ],
+    [
+     6,
+     5,
+     3,
+     9,
+     6,
+     11,
+     "cream"
+    ],
+    [
+     6,
+     5,
+     9,
+     9,
+     6,
+     11,
+     "white"
+    ]
+   ],
+   "id": "fox",
+   "title": "Fox"
+  }
+ ],
+ "triangle_colours": {
+  "sky": [
+   "#a5d8ff",
+   0.2
+  ],
+  "gold": [
+   "#f5c211",
+   0.3
+  ],
+  "orange": [
+   "#f08c00",
+   0.4
+  ],
+  "rose": [
+   "#e64980",
+   0.45
+  ],
+  "red": [
+   "#c92a2a",
+   0.65
+  ],
+  "green": [
+   "#37b24d",
+   0.5
+  ],
+  "cream": [
+   "#fff3bf",
+   0.08
+  ],
+  "blue": [
+   "#1c7ed6",
+   0.6
+  ],
+  "dark": [
+   "#343a40",
+   0.9
+  ],
+  "white": [
+   "#ffffff",
+   0
+  ],
+  "brown": [
+   "#9c6644",
+   0.75
+  ],
+  "purple": [
+   "#7048e8",
+   0.7
+  ],
+  "pine": [
+   "#2b6e3f",
+   0.8
+  ]
+ },
+ "mahjong_layouts": [
+  {
+   "id": "pyramid",
+   "layers": [
+    [
+     ".######.",
+     "########",
+     "########",
+     "########",
+     "########",
+     "########",
+     ".######."
+    ],
+    [
+     "........",
+     ".######.",
+     ".######.",
+     ".######.",
+     ".######.",
+     ".######.",
+     "........"
+    ],
+    [
+     "........",
+     "........",
+     "..####..",
+     "..####..",
+     "..####..",
+     "........",
+     "........"
+    ],
+    [
+     "........",
+     "........",
+     "........",
+     "...##...",
+     "........",
+     "........",
+     "........"
+    ]
+   ]
+  },
+  {
+   "id": "towers",
+   "layers": [
+    [
+     "########",
+     "########",
+     "########",
+     "###..###",
+     "###..###",
+     "########",
+     "########"
+    ],
+    [
+     "##....##",
+     "##....##",
+     "........",
+     "........",
+     "........",
+     "##....##",
+     "##....##"
+    ],
+    [
+     "##....##",
+     "........",
+     "........",
+     "........",
+     "........",
+     "........",
+     "##....##"
+    ],
+    [
+     "#......#",
+     "........",
+     "........",
+     "........",
+     "........",
+     "........",
+     "#......#"
+    ]
+   ]
+  }
+ ],
+ "clues": {
+  "SHADOW": "It follows you on a sunny day",
+  "SIGNAL": "Sign to stop or go",
+  "SILVER": "Metal of second place",
+  "SKETCH": "Quick drawing",
+  "SPARROW": "Small brown garden bird",
+  "SPONGE": "It soaks up water",
+  "SQUARE": "Shape with four equal sides",
+  "STABLE": "Where horses are kept",
+  "FERRY": "Boat that carries cars across",
+  "SUMMER": "Warmest season",
+  "TEAPOT": "It pours a brew",
+  "THIMBLE": "Cap that protects a sewing finger",
+  "TIMBER": "Wood for building",
+  "TRACTOR": "Farm vehicle",
+  "TUNNEL": "Passage under a hill",
+  "VALLEY": "Low land between hills",
+  "VELVET": "Soft cloth with a pile",
+  "WALNUT": "Nut with a wrinkled kernel",
+  "WHISTLE": "A referee blows it",
+  "WILLOW": "Tree that weeps by the water",
+  "WINDOW": "Glass you look out through",
+  "WINTER": "Coldest season",
+  "DAISY": "White flower with a yellow middle",
+  "OTTER": "Playful river mammal",
+  "TULIP": "Spring flower from a bulb",
+  "RABBIT": "Long-eared burrower",
+  "WAGON": "Four-wheeled cart",
+  "DOLPHIN": "Clever sea mammal that leaps",
+  "HONEY": "Sweet food made by bees",
+  "IVORY": "What a tusk is made of",
+  "PARROT": "Bird that can copy speech",
+  "GUITAR": "Six strings and a neck",
+  "VIOLIN": "Instrument played with a bow",
+  "MITTEN": "Glove without fingers",
+  "LEMON": "Sour yellow fruit",
+  "MAPLE": "Tree that gives syrup",
+  "BLANKET": "Warm cover for a bed",
+  "TICKET": "It lets you board the train",
+  "PEPPER": "Salt's partner",
+  "COMPASS": "Its needle points north",
+  "VOYAGE": "Long journey by sea",
+  "NOVEL": "Long story in a book",
+  "OCEAN": "Vast body of salt water",
+  "GINGER": "Spicy root",
+  "OLIVE": "Small fruit pressed for oil",
+  "PLANET": "Mars or Venus",
+  "COMET": "Icy visitor with a tail",
+  "CHIMNEY": "Smoke leaves a house by it",
+  "HARVEST": "Gathering in of crops",
+  "RIBBON": "Strip of cloth for tying a gift",
+  "ORCHARD": "Field of fruit trees",
+  "PIANO": "Instrument with black and white keys",
+  "UMBRELLA": "Shelter from the rain you carry",
+  "TURTLE": "Reptile with a shell",
+  "THUNDER": "Sound that follows lightning",
+  "SUNSET": "End of the day in the west",
+  "STREAM": "Small river",
+  "SPIDER": "Eight-legged spinner of webs",
+  "ROCKET": "It carries astronauts up",
+  "APPLE": "Fruit that keeps the doctor away",
+  "CAMERA": "It takes photographs",
+  "ELBOW": "Joint in the middle of an arm",
+  "ANCHOR": "It holds a ship where it is",
+  "MEADOW": "Field of grass and wild flowers",
+  "EAGLE": "Large bird of prey",
+  "PUDDLE": "Small pool after rain",
+  "PUMPKIN": "Large orange squash",
+  "LIZARD": "Small reptile that basks in the sun",
+  "BALLOON": "It rises when filled with hot air",
+  "QUILT": "Padded bed cover of patches",
+  "BEACON": "Light that warns or guides",
+  "FABLE": "Short tale with a moral",
+  "CELLAR": "Room under a house",
+  "DRAWER": "It slides out of a desk",
+  "ENGINE": "It makes a car go",
+  "LIBRARY": "Place that lends books",
+  "RIVER": "It flows to the sea",
+  "FALCON": "Fast hunting bird",
+  "CLOUD": "It drifts across the sky and may bring rain",
+  "CANDLE": "Wax light with a wick",
+  "FOREST": "Many trees together",
+  "ATLAS": "Book of maps",
+  "AUTUMN": "Season of falling leaves",
+  "BAKERY": "Where bread is made and sold",
+  "OYSTER": "Shellfish that may hold a pearl",
+  "BASKET": "Woven carrier for a picnic",
+  "SCARF": "Worn round the neck in winter",
+  "BICYCLE": "Two wheels and pedals",
+  "BOTTLE": "Glass container with a neck",
+  "BRANCH": "Arm of a tree",
+  "BRIDGE": "It carries a road over a river",
+  "BUTTON": "It fastens a shirt",
+  "CACTUS": "Prickly desert plant",
+  "CANOE": "Narrow boat moved with a paddle",
+  "CANYON": "Deep valley with steep sides",
+  "CARPET": "Floor covering",
+  "CASTLE": "Fortress with towers and a moat",
+  "LANTERN": "Lamp you can carry",
+  "CHERRY": "Small red fruit with a stone",
+  "CIRCLE": "Round shape",
+  "CLOVER": "Lucky with four leaves",
+  "COFFEE": "Morning drink made from roasted beans",
+  "COPPER": "Reddish metal of old coins",
+  "CORNER": "Where two walls meet",
+  "COTTON": "Soft fibre for shirts",
+  "CRAYON": "Coloured wax stick for drawing",
+  "CUSHION": "Soft pad on a sofa",
+  "DESERT": "Dry land of sand",
+  "DINNER": "Evening meal",
+  "DRAGON": "Fire-breathing beast of stories",
+  "SAILOR": "One who works on a ship",
+  "ECHO": "A sound that comes back",
+  "ISLAND": "Land with water all round",
+  "PICNIC": "Meal eaten outdoors",
+  "FEATHER": "A bird is covered in them",
+  "FIDDLE": "Another name for a violin",
+  "FLOWER": "Bloom",
+  "SANDAL": "Open summer shoe",
+  "FOSSIL": "Ancient remains in stone",
+  "CABIN": "Small house of logs",
+  "GARDEN": "Where flowers and vegetables grow",
+  "GLACIER": "Slow river of ice",
+  "GOBLET": "Drinking cup with a stem",
+  "GRAVEL": "Small stones on a path",
+  "HAMMER": "Tool for nails",
+  "HARBOR": "Shelter for ships",
+  "HAZEL": "Tree with small round nuts",
+  "HELMET": "It protects the head",
+  "HERON": "Long-legged wading bird",
+  "HORIZON": "Where the sky meets the land",
+  "JACKET": "Short coat",
+  "JIGSAW": "Puzzle of many pieces",
+  "JUNGLE": "Thick tropical forest",
+  "KETTLE": "It boils water for tea",
+  "KITCHEN": "Room for cooking",
+  "LADDER": "You climb it rung by rung",
+  "LAGOON": "Shallow water behind a reef",
+  "LETTER": "It comes in an envelope",
+  "MONSOON": "Season of heavy rain",
+  "MAGNET": "It attracts iron",
+  "MARBLE": "Small glass ball, or a stone for statues",
+  "MARKET": "Place of stalls",
+  "MIRROR": "It shows your reflection",
+  "MORNING": "Start of the day",
+  "MUSEUM": "Building of exhibits",
+  "NEEDLE": "It pulls the thread",
+  "ORANGE": "Fruit and colour",
+  "PADDLE": "It moves a canoe",
+  "PEBBLE": "Small smooth stone",
+  "PENCIL": "It writes in graphite",
+  "PIGEON": "Bird of city squares",
+  "PILLOW": "Rest for a sleeping head",
+  "POCKET": "Pouch sewn into trousers",
+  "POTTERY": "Things made of fired clay",
+  "PUZZLE": "What you are doing now",
+  "QUARTZ": "Crystal in many watches",
+  "RAVEN": "Large black bird",
+  "SADDLE": "Seat on a horse",
+  "SALMON": "Fish that swims upstream"
+ },
  "five_letters": [
   "ABOUT",
   "ABOVE",
@@ -438,11 +1420,851 @@
   "YOUTH",
   "ZEBRA"
  ],
+ "puzzle_words": [
+  "ANCHOR",
+  "APPLE",
+  "ATLAS",
+  "AUTUMN",
+  "BAKERY",
+  "BALLOON",
+  "BASKET",
+  "BEACON",
+  "BICYCLE",
+  "BLANKET",
+  "BOTTLE",
+  "BRANCH",
+  "BRIDGE",
+  "BUTTON",
+  "CABIN",
+  "CACTUS",
+  "CAMERA",
+  "CANDLE",
+  "CANOE",
+  "CANYON",
+  "CARPET",
+  "CASTLE",
+  "CELLAR",
+  "CHERRY",
+  "CHIMNEY",
+  "CIRCLE",
+  "CLOUD",
+  "CLOVER",
+  "COFFEE",
+  "COMET",
+  "COMPASS",
+  "COPPER",
+  "CORNER",
+  "COTTON",
+  "CRAYON",
+  "CUSHION",
+  "DAISY",
+  "DESERT",
+  "DINNER",
+  "DOLPHIN",
+  "DRAGON",
+  "DRAWER",
+  "EAGLE",
+  "ECHO",
+  "ELBOW",
+  "ENGINE",
+  "FABLE",
+  "FALCON",
+  "FEATHER",
+  "FERRY",
+  "FIDDLE",
+  "FLOWER",
+  "FOREST",
+  "FOSSIL",
+  "FOX",
+  "GARDEN",
+  "GINGER",
+  "GLACIER",
+  "GOBLET",
+  "GRAVEL",
+  "GUITAR",
+  "HAMMER",
+  "HARBOR",
+  "HARVEST",
+  "HAZEL",
+  "HELMET",
+  "HERON",
+  "HONEY",
+  "HORIZON",
+  "ISLAND",
+  "IVORY",
+  "JACKET",
+  "JIGSAW",
+  "JUNGLE",
+  "KETTLE",
+  "KITCHEN",
+  "LADDER",
+  "LAGOON",
+  "LANTERN",
+  "LEMON",
+  "LETTER",
+  "LIBRARY",
+  "LIZARD",
+  "MAGNET",
+  "MAPLE",
+  "MARBLE",
+  "MARKET",
+  "MEADOW",
+  "MIRROR",
+  "MITTEN",
+  "MONSOON",
+  "MORNING",
+  "MUSEUM",
+  "NEEDLE",
+  "NOVEL",
+  "OCEAN",
+  "OLIVE",
+  "ORANGE",
+  "ORCHARD",
+  "OTTER",
+  "OYSTER",
+  "PADDLE",
+  "PARROT",
+  "PEBBLE",
+  "PENCIL",
+  "PEPPER",
+  "PIANO",
+  "PICNIC",
+  "PIGEON",
+  "PILLOW",
+  "PLANET",
+  "POCKET",
+  "POTTERY",
+  "PUDDLE",
+  "PUMPKIN",
+  "PUZZLE",
+  "QUARTZ",
+  "QUILT",
+  "RABBIT",
+  "RAVEN",
+  "RIBBON",
+  "RIVER",
+  "ROCKET",
+  "SADDLE",
+  "SAILOR",
+  "SALMON",
+  "SANDAL",
+  "SCARF",
+  "SHADOW",
+  "SIGNAL",
+  "SILVER",
+  "SKETCH",
+  "SPARROW",
+  "SPIDER",
+  "SPONGE",
+  "SQUARE",
+  "STABLE",
+  "STREAM",
+  "SUMMER",
+  "SUNSET",
+  "TEAPOT",
+  "THIMBLE",
+  "THUNDER",
+  "TICKET",
+  "TIMBER",
+  "TRACTOR",
+  "TULIP",
+  "TUNNEL",
+  "TURTLE",
+  "UMBRELLA",
+  "VALLEY",
+  "VELVET",
+  "VIOLIN",
+  "VOYAGE",
+  "WAGON",
+  "WALNUT",
+  "WHISTLE",
+  "WILLOW",
+  "WINDOW",
+  "WINTER"
+ ],
+ "trophies": [
+  {
+   "title": "First puzzle",
+   "id": "first",
+   "group": "puzzles",
+   "text": "Finish a puzzle.",
+   "rule": {
+    "sum": [
+     "total"
+    ],
+    "at": 1
+   }
+  },
+  {
+   "need": 10,
+   "have": "total",
+   "title": "Ten down",
+   "id": "ten",
+   "group": "puzzles",
+   "text": "Finish ten puzzles.",
+   "rule": {
+    "sum": [
+     "total"
+    ],
+    "at": 10
+   }
+  },
+  {
+   "need": 50,
+   "have": "total",
+   "title": "Fifty down",
+   "id": "fifty",
+   "group": "puzzles",
+   "text": "Finish fifty puzzles.",
+   "rule": {
+    "sum": [
+     "total"
+    ],
+    "at": 50
+   }
+  },
+  {
+   "need": 100,
+   "have": "total",
+   "title": "A hundred down",
+   "id": "hundred",
+   "group": "puzzles",
+   "text": "Finish a hundred puzzles.",
+   "rule": {
+    "sum": [
+     "total"
+    ],
+    "at": 100
+   }
+  },
+  {
+   "title": "Word hunter",
+   "id": "words",
+   "group": "words",
+   "text": "Find every word in a word search.",
+   "rule": {
+    "sum": [
+     "counts.words"
+    ],
+    "at": 1
+   }
+  },
+  {
+   "title": "Crossworder",
+   "id": "cross",
+   "group": "words",
+   "text": "Fill in a crossword.",
+   "rule": {
+    "sum": [
+     "counts.cross"
+    ],
+    "at": 1
+   }
+  },
+  {
+   "title": "Nine by nine",
+   "id": "sudoku",
+   "group": "puzzles",
+   "text": "Finish a sudoku.",
+   "rule": {
+    "sum": [
+     "counts.sudoku"
+    ],
+    "at": 1
+   }
+  },
+  {
+   "title": "By the numbers",
+   "id": "sudoku5",
+   "group": "puzzles",
+   "text": "Finish five sudokus.",
+   "rule": {
+    "sum": [
+     "counts.sudoku"
+    ],
+    "at": 5
+   }
+  },
+  {
+   "title": "Way out",
+   "id": "maze",
+   "group": "puzzles",
+   "text": "Find your way through a maze.",
+   "rule": {
+    "sum": [
+     "counts.maze"
+    ],
+    "at": 1
+   }
+  },
+  {
+   "title": "Unscrambled",
+   "id": "scramble",
+   "group": "words",
+   "text": "Put every word of a scramble right.",
+   "rule": {
+    "sum": [
+     "counts.scramble"
+    ],
+    "at": 1
+   }
+  },
+  {
+   "title": "Bingo!",
+   "id": "bingo",
+   "group": "boards",
+   "text": "Win a game of bingo.",
+   "rule": {
+    "sum": [
+     "counts.bingo"
+    ],
+    "at": 1
+   }
+  },
+  {
+   "title": "Quick caller",
+   "id": "bingo_quick",
+   "group": "boards",
+   "text": "Win at bingo within 30 calls.",
+   "rule": {
+    "sum": [
+     "bingo_quick"
+    ],
+    "at": 1
+   }
+  },
+  {
+   "title": "Tile layer",
+   "id": "mosaic",
+   "group": "boards",
+   "text": "Win a game of Mosaic.",
+   "rule": {
+    "sum": [
+     "counts.mosaic"
+    ],
+    "at": 1
+   }
+  },
+  {
+   "title": "Master tiler",
+   "id": "mosaic_high",
+   "group": "boards",
+   "text": "Win at Mosaic with 70 points or more.",
+   "rule": {
+    "sum": [
+     "mosaic_high"
+    ],
+    "at": 1
+   }
+  },
+  {
+   "title": "Sower",
+   "id": "mancala",
+   "group": "boards",
+   "text": "Win a game of Mancala.",
+   "rule": {
+    "sum": [
+     "counts.mancala"
+    ],
+    "at": 1
+   }
+  },
+  {
+   "title": "Full store",
+   "id": "mancala_big",
+   "group": "boards",
+   "text": "Win at Mancala with 30 stones or more in your store.",
+   "rule": {
+    "sum": [
+     "mancala_big"
+    ],
+    "at": 1
+   }
+  },
+  {
+   "title": "Admiral",
+   "id": "battleship",
+   "group": "boards",
+   "text": "Win a game of Battleship.",
+   "rule": {
+    "sum": [
+     "counts.battleship"
+    ],
+    "at": 1
+   }
+  },
+  {
+   "title": "Not a scratch",
+   "id": "battleship_clean",
+   "group": "boards",
+   "text": "Win at Battleship against the computer without losing a ship.",
+   "rule": {
+    "sum": [
+     "battleship_clean"
+    ],
+    "at": 1
+   }
+  },
+  {
+   "title": "Clear table",
+   "id": "mahjong",
+   "group": "boards",
+   "text": "Clear a Mahjong table.",
+   "rule": {
+    "sum": [
+     "counts.mahjong"
+    ],
+    "at": 1
+   }
+  },
+  {
+   "title": "Steady hand",
+   "id": "mahjong_clean",
+   "group": "boards",
+   "text": "Clear a Mahjong table without a hint, a shuffle or an undo.",
+   "rule": {
+    "sum": [
+     "mahjong_clean"
+    ],
+    "at": 1
+   }
+  },
+  {
+   "need": 2,
+   "have": "mahjong_layouts",
+   "title": "Both tables",
+   "id": "mahjong_both",
+   "group": "boards",
+   "text": "Clear the Pyramid and the Towers at Mahjong.",
+   "rule": {
+    "sum": [
+     "mahjong_layouts"
+    ],
+    "at": 2
+   }
+  },
+  {
+   "title": "Wordsmith",
+   "id": "wordtiles",
+   "group": "words",
+   "text": "Win a game of Word Tiles.",
+   "rule": {
+    "sum": [
+     "counts.wordtiles"
+    ],
+    "at": 1
+   }
+  },
+  {
+   "title": "All seven",
+   "id": "wordtiles_all",
+   "group": "words",
+   "text": "Lay all seven of your tiles in one turn of Word Tiles.",
+   "rule": {
+    "sum": [
+     "wordtiles_all"
+    ],
+    "at": 1
+   }
+  },
+  {
+   "title": "Off the hook",
+   "id": "hangman",
+   "group": "words",
+   "text": "Win a game of Hangman.",
+   "rule": {
+    "sum": [
+     "counts.hangman"
+    ],
+    "at": 1
+   }
+  },
+  {
+   "title": "Not one wrong",
+   "id": "hangman_clean",
+   "group": "words",
+   "text": "Win at Hangman on your own without a wrong letter.",
+   "rule": {
+    "sum": [
+     "hangman_clean"
+    ],
+    "at": 1
+   }
+  },
+  {
+   "title": "Got it",
+   "id": "wordguess",
+   "group": "words",
+   "text": "Guess the word at Five Letters.",
+   "rule": {
+    "sum": [
+     "counts.wordguess"
+    ],
+    "at": 1
+   }
+  },
+  {
+   "title": "In three",
+   "id": "wordguess_quick",
+   "group": "words",
+   "text": "Guess the word at Five Letters within three tries.",
+   "rule": {
+    "sum": [
+     "wordguess_quick"
+    ],
+    "at": 1
+   }
+  },
+  {
+   "title": "Sorted",
+   "id": "groups",
+   "group": "words",
+   "text": "Find all four groups at Groups of Four.",
+   "rule": {
+    "sum": [
+     "counts.groups"
+    ],
+    "at": 1
+   }
+  },
+  {
+   "title": "Sure of it",
+   "id": "groups_clean",
+   "group": "words",
+   "text": "Win at Groups of Four without a mistake.",
+   "rule": {
+    "sum": [
+     "groups_clean"
+    ],
+    "at": 1
+   }
+  },
+  {
+   "title": "Busy bee",
+   "id": "hive",
+   "group": "words",
+   "text": "Reach Brilliant at Spelling Hive.",
+   "rule": {
+    "sum": [
+     "counts.hive"
+    ],
+    "at": 1
+   }
+  },
+  {
+   "title": "All seven",
+   "id": "hive_pangram",
+   "group": "words",
+   "text": "Find a word with all seven letters at Spelling Hive.",
+   "rule": {
+    "sum": [
+     "hive_pangrams"
+    ],
+    "at": 1
+   }
+  },
+  {
+   "title": "Squared away",
+   "id": "square",
+   "group": "words",
+   "text": "Solve a Letter Square.",
+   "rule": {
+    "sum": [
+     "counts.square"
+    ],
+    "at": 1
+   }
+  },
+  {
+   "title": "Two is plenty",
+   "id": "square_two",
+   "group": "words",
+   "text": "Solve a Letter Square in two words.",
+   "rule": {
+    "sum": [
+     "square_two"
+    ],
+    "at": 1
+   }
+  },
+  {
+   "title": "Clean tray",
+   "id": "pattern",
+   "group": "boards",
+   "text": "Clear a tray at Pattern Tiles.",
+   "rule": {
+    "sum": [
+     "counts.pattern"
+    ],
+    "at": 1
+   }
+  },
+  {
+   "title": "Unbroken",
+   "id": "pattern_unbroken",
+   "group": "boards",
+   "text": "Clear a tray at Pattern Tiles in one run.",
+   "rule": {
+    "sum": [
+     "pattern_unbroken"
+    ],
+    "at": 1
+   }
+  },
+  {
+   "title": "Dot to dot",
+   "id": "triangles",
+   "group": "boards",
+   "text": "Finish a picture at Triangles.",
+   "rule": {
+    "sum": [
+     "counts.triangles"
+    ],
+    "at": 1
+   }
+  },
+  {
+   "title": "Sure hand",
+   "id": "triangles_clean",
+   "group": "boards",
+   "text": "Finish a picture at Triangles without a miss or a hint.",
+   "rule": {
+    "sum": [
+     "triangles_clean"
+    ],
+    "at": 1
+   }
+  },
+  {
+   "title": "The whole paper",
+   "id": "paper",
+   "group": "puzzles",
+   "text": "Finish a crossword, a word search and a scramble of the same day's paper.",
+   "rule": {
+    "sum": [
+     "paper"
+    ],
+    "at": 1
+   }
+  },
+  {
+   "title": "No help needed",
+   "id": "unaided",
+   "group": "words",
+   "text": "Fill in a crossword without Check.",
+   "rule": {
+    "sum": [
+     "unaided"
+    ],
+    "at": 1
+   }
+  },
+  {
+   "title": "Quick thinker",
+   "id": "quick",
+   "group": "puzzles",
+   "text": "Finish a puzzle within three minutes of starting it.",
+   "rule": {
+    "sum": [
+     "quick"
+    ],
+    "at": 1
+   }
+  },
+  {
+   "title": "Bookworm",
+   "id": "book",
+   "group": "reading",
+   "text": "Finish a puzzle made from one of your books.",
+   "rule": {
+    "sum": [
+     "count:books"
+    ],
+    "at": 1
+   }
+  },
+  {
+   "need": 5,
+   "have": "books",
+   "title": "Library card",
+   "id": "library",
+   "group": "reading",
+   "text": "Finish puzzles from five different books.",
+   "rule": {
+    "sum": [
+     "count:books"
+    ],
+    "at": 5
+   }
+  },
+  {
+   "need": 4,
+   "have": "seasons",
+   "title": "All seasons",
+   "id": "seasons",
+   "group": "reading",
+   "text": "Finish puzzles of four different seasons.",
+   "rule": {
+    "sum": [
+     "count:seasons"
+    ],
+    "at": 4
+   }
+  },
+  {
+   "need": 5,
+   "have": "categories",
+   "title": "Explorer",
+   "id": "explorer",
+   "group": "reading",
+   "text": "Finish puzzles of five different categories.",
+   "rule": {
+    "sum": [
+     "count:categories"
+    ],
+    "at": 5
+   }
+  },
+  {
+   "title": "Theme spotter",
+   "id": "ai",
+   "group": "reading",
+   "text": "Finish a puzzle of a theme the AI found in your books.",
+   "rule": {
+    "sum": [
+     "ai"
+    ],
+    "at": 1
+   }
+  },
+  {
+   "need": 3,
+   "have": "streak",
+   "title": "Three days running",
+   "id": "streak3",
+   "group": "habits",
+   "text": "Finish a puzzle three days in a row.",
+   "rule": {
+    "sum": [
+     "streak"
+    ],
+    "at": 3
+   }
+  },
+  {
+   "need": 7,
+   "have": "streak",
+   "title": "A week running",
+   "id": "streak7",
+   "group": "habits",
+   "text": "Finish a puzzle seven days in a row.",
+   "rule": {
+    "sum": [
+     "streak"
+    ],
+    "at": 7
+   }
+  },
+  {
+   "need": 30,
+   "have": "streak",
+   "title": "A month running",
+   "id": "streak30",
+   "group": "habits",
+   "text": "Finish a puzzle thirty days in a row.",
+   "rule": {
+    "sum": [
+     "streak"
+    ],
+    "at": 30
+   }
+  },
+  {
+   "title": "Night owl",
+   "id": "night",
+   "group": "habits",
+   "text": "Finish a puzzle between midnight and 5 in the morning.",
+   "rule": {
+    "sum": [
+     "night"
+    ],
+    "at": 1
+   }
+  },
+  {
+   "title": "Early bird",
+   "id": "early",
+   "group": "habits",
+   "text": "Finish a puzzle between 5 and 7 in the morning.",
+   "rule": {
+    "sum": [
+     "early"
+    ],
+    "at": 1
+   }
+  },
+  {
+   "title": "First invite",
+   "id": "invite",
+   "group": "friends",
+   "text": "Send a friend a game invite, or play one sent to you.",
+   "rule": {
+    "sum": [
+     "invites_sent",
+     "invites_played"
+    ],
+    "at": 1
+   }
+  },
+  {
+   "need": 5,
+   "have": "online_most",
+   "title": "Five on the go",
+   "id": "five_going",
+   "group": "friends",
+   "text": "Have five online games going at once.",
+   "rule": {
+    "sum": [
+     "online_most"
+    ],
+    "at": 5
+   }
+  },
+  {
+   "need": 10,
+   "have": "together_most",
+   "title": "Rivals",
+   "id": "rivals",
+   "group": "friends",
+   "text": "Finish ten games with one friend.",
+   "rule": {
+    "sum": [
+     "together_most"
+    ],
+    "at": 10
+   }
+  },
+  {
+   "title": "Full table",
+   "id": "full_table",
+   "group": "friends",
+   "text": "Win a game of Word Tiles with four players.",
+   "rule": {
+    "sum": [
+     "wordtiles_full_wins"
+    ],
+    "at": 1
+   }
+  }
+ ],
  "themes": [
   {
-   "id": "winter",
-   "title": "Winter",
    "season": true,
+   "months": [
+    1,
+    2
+   ],
+   "id": "winter",
    "words": [
     [
      "SNOWMAN",
@@ -556,12 +2378,17 @@
      "TOBOGGAN",
      "A long flat sled"
     ]
-   ]
+   ],
+   "title": "Winter"
   },
   {
-   "id": "spring",
-   "title": "Spring",
    "season": true,
+   "months": [
+    3,
+    4,
+    5
+   ],
+   "id": "spring",
    "words": [
     [
      "BLOSSOM",
@@ -675,12 +2502,17 @@
      "MAYPOLE",
      "Danced around with ribbons"
     ]
-   ]
+   ],
+   "title": "Spring"
   },
   {
-   "id": "summer",
-   "title": "Summer",
    "season": true,
+   "months": [
+    6,
+    7,
+    8
+   ],
+   "id": "summer",
    "words": [
     [
      "BEACH",
@@ -794,12 +2626,15 @@
      "WATERMELON",
      "A big green fruit, red and juicy inside"
     ]
-   ]
+   ],
+   "title": "Summer"
   },
   {
-   "id": "autumn",
-   "title": "Autumn",
    "season": true,
+   "months": [
+    9
+   ],
+   "id": "autumn",
    "words": [
     [
      "ACORN",
@@ -913,12 +2748,15 @@
      "MISTY",
      "How the valley looks at dawn"
     ]
-   ]
+   ],
+   "title": "Autumn"
   },
   {
-   "id": "halloween",
-   "title": "Halloween",
    "season": true,
+   "months": [
+    10
+   ],
+   "id": "halloween",
    "words": [
     [
      "PUMPKIN",
@@ -1032,12 +2870,15 @@
      "CREEPY",
      "Giving you the shivers"
     ]
-   ]
+   ],
+   "title": "Halloween"
   },
   {
-   "id": "harvest",
-   "title": "Harvest and Thanksgiving",
    "season": true,
+   "months": [
+    11
+   ],
+   "id": "harvest",
    "words": [
     [
      "TURKEY",
@@ -1151,12 +2992,15 @@
      "CORNBREAD",
      "A golden loaf made from maize meal"
     ]
-   ]
+   ],
+   "title": "Harvest and Thanksgiving"
   },
   {
-   "id": "holidays",
-   "title": "Winter holidays",
    "season": true,
+   "months": [
+    12
+   ],
+   "id": "holidays",
    "words": [
     [
      "SNOWFLAKE",
@@ -1270,12 +3114,12 @@
      "PUDDING",
      "Brought to the table in flames"
     ]
-   ]
+   ],
+   "title": "Winter holidays"
   },
   {
-   "id": "animals",
-   "title": "Animals",
    "season": false,
+   "id": "animals",
    "words": [
     [
      "GIRAFFE",
@@ -1389,12 +3233,12 @@
      "FLAMINGO",
      "A pink bird that stands on one leg"
     ]
-   ]
+   ],
+   "title": "Animals"
   },
   {
-   "id": "food",
-   "title": "Food and cooking",
    "season": false,
+   "id": "food",
    "words": [
     [
      "PANCAKE",
@@ -1508,12 +3352,12 @@
      "CINNAMON",
      "A brown spice from tree bark"
     ]
-   ]
+   ],
+   "title": "Food and cooking"
   },
   {
-   "id": "space",
-   "title": "Space",
    "season": false,
+   "id": "space",
    "words": [
     [
      "PLANET",
@@ -1627,12 +3471,12 @@
      "UNIVERSE",
      "Everything there is"
     ]
-   ]
+   ],
+   "title": "Space"
   },
   {
-   "id": "ocean",
-   "title": "The ocean",
    "season": false,
+   "id": "ocean",
    "words": [
     [
      "DOLPHIN",
@@ -1746,12 +3590,12 @@
      "REEF",
      "A ridge of coral or rock near the surface"
     ]
-   ]
+   ],
+   "title": "The ocean"
   },
   {
-   "id": "weather",
-   "title": "Weather",
    "season": false,
+   "id": "weather",
    "words": [
     [
      "THUNDER",
@@ -1865,12 +3709,12 @@
      "BAROMETER",
      "It measures the air's pressure"
     ]
-   ]
+   ],
+   "title": "Weather"
   },
   {
-   "id": "garden",
-   "title": "The garden",
    "season": false,
+   "id": "garden",
    "words": [
     [
      "TROWEL",
@@ -1984,12 +3828,12 @@
      "GNOME",
      "A small bearded figure by the pond"
     ]
-   ]
+   ],
+   "title": "The garden"
   },
   {
-   "id": "music",
-   "title": "Music",
    "season": false,
+   "id": "music",
    "words": [
     [
      "PIANO",
@@ -2103,12 +3947,12 @@
      "ENCORE",
      "One more, called for at the end"
     ]
-   ]
+   ],
+   "title": "Music"
   },
   {
-   "id": "sports",
-   "title": "Sports and games",
    "season": false,
+   "id": "sports",
    "words": [
     [
      "TENNIS",
@@ -2222,12 +4066,12 @@
      "DOMINOES",
      "Tiles with spots, laid end to end"
     ]
-   ]
+   ],
+   "title": "Sports and games"
   },
   {
-   "id": "travel",
-   "title": "Travel",
    "season": false,
+   "id": "travel",
    "words": [
     [
      "PASSPORT",
@@ -2341,12 +4185,12 @@
      "EXPLORE",
      "To go and see what's there"
     ]
-   ]
+   ],
+   "title": "Travel"
   },
   {
-   "id": "words",
-   "title": "Books and reading",
    "season": false,
+   "id": "words",
    "words": [
     [
      "NOVEL",
@@ -2460,7 +4304,8 @@
      "ENDING",
      "Happy, one hopes"
     ]
-   ]
+   ],
+   "title": "Books and reading"
   }
  ]
 }

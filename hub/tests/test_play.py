@@ -21,7 +21,7 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from test_hub import Client, HubCase  # noqa: E402
-from gzhub import play, solo  # noqa: E402
+from gzhub import gameboard, play, puzzles, solo, tilegames  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PLUGIN = os.path.join(HERE, "..", "..", "plugins", "gzreader.koplugin")
@@ -587,6 +587,356 @@ class WordTiles(PlayCase):
         self.hub.play_words = {"words": None, "src": None}
         state = self.maya.ask("/play/api/%d" % gid)[1]
         self.assertEqual(self.maya.ask("/play/api/%d/play" % gid, {"after": state["seq"], "tiles": [{"i": 113, "l": "A"}, {"i": 114, "l": "T"}]})[1]["error"], "tiles_nolist")
+
+
+def puzzles_side(cases):
+    """The Kindle's own puzzle code (puzzles_side.lua, luajit) on these cases: its answers. None without luajit."""
+    if not shutil.which("luajit"):
+        return None
+    with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
+        json.dump(cases, f)
+        name = f.name
+    try:
+        out = subprocess.run(["luajit", os.path.join(HERE, "puzzles_side.lua"), PLUGIN, os.path.join(HERE, "..", "..", "tools", "gzreader", "tests", "lib"), name],
+                             capture_output=True, text=True, timeout=120)
+    finally:
+        os.unlink(name)
+    if out.returncode != 0:
+        raise AssertionError("puzzles_side.lua: " + out.stderr[-800:])
+    return json.loads(out.stdout)
+
+
+class BoardGames(PlayCase):
+    """The game board on the Play tab (gzhub/gameboard.py) and the games it adds: the crossword, the word search, the
+    scramble, the maze and the sudoku (gzhub/puzzles.py), Mahjong, Pattern Tiles and Triangles (gzhub/tilegames.py)."""
+
+    def board(self):
+        status, b = self.will.ask("/play/api/board")
+        self.assertEqual(status, 200, b)
+        return b, {c["kind"]: c for c in b["games"]}
+
+    def games(self):
+        return solo.read(self.hub.db, self.will_id)[0]
+
+    def kindle(self):
+        """What a Kindle's own code makes of Will's record, as the hub would send it."""
+        out = puzzles_side([{"what": "kindle", "doc": solo.pack(self.games())}])
+        return out and out[0]
+
+    def test_the_same_puzzles_as_a_kindle(self):
+        ents = puzzles.entries_of(puzzles.theme("space"))
+        own = [{"word": w, "clue": puzzles.clues()[w]} for w in puzzles.word_list() if puzzles.clues().get(w)][:40]
+        cases = [{"what": "rng", "seed": "set:season:winter:1794985500", "n": 97},
+                 {"what": "sudoku", "seed": "x:y:5", "wanted": 26},
+                 {"what": "words", "seed": "q", "size": 12, "count": 12, "first": [e["word"] for e in ents], "only": False, "dirs": 8},
+                 {"what": "cross", "seed": "s", "entries": own, "size": 13, "count": 13},
+                 {"what": "maze", "seed": "m:1:2", "cols": 14, "rows": 18},
+                 {"what": "jumble", "word": "PLANET", "seed": "d", "first": True},
+                 {"what": "trace", "seed": "m:1:2", "cols": 6, "rows": 6, "at": 1, "cells": [1, 2, 3, 4, 7, 8, 9, 13, 19]},
+                 {"what": "mahjong", "seed": "mj", "layout": "towers"},
+                 {"what": "pattern", "seed": "pattern:1794985500:3"}]
+        for n, (theme, level) in enumerate((("space", None), ("winter", "easy"), ("food", "hard"))):
+            t = puzzles.theme(theme)
+            cases.append({"what": "set", "src": {"kind": "season" if t.get("season") else "category", "id": theme}, "title": t["title"],
+                          "entries": puzzles.entries_of(t), "now": 1794985500 + n, "level": level, "cols": 12, "rows": 15})
+        lua_says = puzzles_side(cases)
+        if lua_says is None:
+            self.skipTest("no luajit")
+
+        def words(ws):
+            return [[w["word"], w["x"], w["y"], w["dx"], w["dy"]] for w in ws["words"]]
+
+        def cross(cw):
+            return {"cols": cw["cols"], "rows": cw["rows"], "words": [[w["word"], w["x"], w["y"], w["d"], w["n"]] for w in cw["words"]]}
+        for c, want in zip(cases, lua_says):
+            w = c["what"]
+            if w == "rng":
+                R = puzzles.Rng(c["seed"])
+                got = [R.pick(c["n"]) for _i in range(6)]
+            elif w == "sudoku":
+                got = puzzles.sudoku(c["seed"], c["wanted"])
+            elif w == "words":
+                ws = puzzles.word_search(c["seed"], c["size"], c["count"], c["first"], c["only"], c["dirs"])
+                got = {"size": ws["size"], "grid": ws["grid"], "words": words(ws)}
+            elif w == "cross":
+                got = cross(puzzles.crossword(c["seed"], c["entries"], c["size"], c["count"]))
+            elif w == "maze":
+                got = puzzles.maze(c["seed"], c["cols"], c["rows"])["cells"]
+            elif w == "jumble":
+                got = puzzles.jumble(c["word"], c["seed"], c["first"])
+            elif w == "trace":
+                got = puzzles.maze_trace(puzzles.maze(c["seed"], c["cols"], c["rows"]), c["at"], c["cells"])
+            elif w == "mahjong":
+                R = puzzles.Rng(c["seed"])
+                g = tilegames.new_mahjong(c["layout"], R.pick)
+                got = {"tiles": [[t["x"], t["y"], t["z"], t["s"], t["n"] if t.get("n") is not None else False] for t in g["tiles"]], "plan": g["plan"],
+                       "hint": tilegames.hint(g["tiles"], R.pick, g["plan"])}
+            elif w == "pattern":
+                got = tilegames.pattern_make(puzzles.Rng(c["seed"]))["cells"]
+            else:
+                st = puzzles.make_set(c["src"], c["title"], c["entries"], c["now"])
+                if c["level"]:
+                    st["level"] = c["level"]
+                cw, fill = puzzles.set_cross(st)
+                ws, _found = puzzles.set_words(st)
+                sc = puzzles.set_scramble(st)
+                st["maze_size"] = {"cols": 12, "rows": 15}
+                got = {"day": st["day"], "entries": [[e["word"], e.get("clue") or False] for e in st["entries"]], "cross": cross(cw), "fill": fill,
+                       "words": words(ws), "grid": ws["grid"], "scramble": [[e["w"], e["cur"], e.get("c") or False] for e in sc["words"]],
+                       "sudoku": puzzles.set_sudoku(st)["given"], "maze": puzzles.set_maze(st)[0]["cells"]}
+            self.assertEqual(got, want, "%s: the hub's isn't the Kindle's" % w)
+
+    def test_trophies_as_a_kindle_gives_them(self):
+        rnd = random.Random(7)
+        names = sorted({t for a in solo.data()["trophies"] if a.get("rule") for t in a["rule"]["sum"]})
+        now = int(time.mktime((2026, 12, 18, 12, 0, 0, 0, 0, -1)))
+        cases = []
+        for _i in range(40):
+            stats = {"counts": {}, "days": {}}
+            for term in names:
+                n = rnd.choice([0, 0, 1, 2, 4, 5, 9, 10, 11, 49, 50, 120])
+                if term.startswith("counts."):
+                    stats["counts"][term[7:]] = n
+                elif term.startswith("count:"):
+                    stats[term[6:]] = {"k%d" % k: True for k in range(n)}
+                elif term != "streak":
+                    stats[term] = n
+            for back in range(rnd.choice([0, 1, 3, 6, 8, 31])):
+                stats["days"][time.strftime("%Y-%m-%d", time.localtime(now - 86400 * back))] = 1
+            cases.append({"what": "trophies", "stats": stats, "today": time.strftime("%Y-%m-%d", time.localtime(now))})
+        lua_says = puzzles_side(cases)
+        if lua_says is None:
+            self.skipTest("no luajit")
+        for c, want in zip(cases, lua_says):
+            got = [a["id"] for a in solo.data()["trophies"] if gameboard.reached(a, c["stats"], now)]
+            self.assertEqual(got, want)
+        self.assertTrue(all(a.get("rule") for a in solo.data()["trophies"]), "a trophy whose test the hub can't read")
+
+    def test_the_board(self):
+        b, cards = self.board()
+        self.assertEqual([c["kind"] for c in b["games"]], gameboard.GAMES)
+        self.assertEqual([(t["id"], t["count"]) for t in b["tabs"]], [("words", 9), ("puzzles", 6), ("tables", 3)])
+        self.assertEqual((cards["cross"]["how"], cards["cross"]["note"], cards["maze"]["note"], cards["mancala"]["note"]), ("none", "Choose a theme", None, None))
+        self.assertEqual((b["going"], b["trophies"]["won"], b["trophies"]["of"], b["trophies"]["next"]["title"]), ([], 0, 54, "Ten down"))
+        self.assertEqual((len(b["week"]["days"]), b["week"]["run"], b["friends"]), (7, 0, {"waiting": 0, "invites": 0, "open": 0, "names": []}))
+        self.assertTrue(all(cards[k]["solo"] for k in ("cross", "words", "scramble", "maze", "sudoku", "mahjong", "pattern", "triangles", "wordguess", "groups", "hive", "square")))
+        self.assertTrue(all(cards[k]["room"] for k in ("bingo", "mosaic", "mancala", "wordtiles", "hangman", "battleship")))
+        self.assertEqual(cards["wordtiles"]["seat_choices"], [2, 3, 4])
+        # a crossword chosen (a theme), then begun: Keep playing
+        state = self.will.ask("/play/api/solo/cross/new", {"theme": "space", "level": "easy"})[1]
+        self.assertEqual((state["how"], state["theme"], state["set_level"]), ("chosen", "Space", "easy"))
+        _b, cards = self.board()
+        self.assertEqual((cards["cross"]["how"], cards["cross"]["note"], cards["cross"]["level"]), ("chosen", "Space", "easy"))
+        cell = [c for c in state["game"]["squares"] if state["game"]["fill"][c - 1] == "."][0]
+        self.will.ask("/play/api/solo/cross/set", {"cell": cell, "letter": "q"})
+        b, cards = self.board()
+        self.assertEqual((cards["cross"]["how"], cards["cross"]["note"], b["going"]), ("started", "Space · started", ["cross"]))
+        # Maya opens a game of Mancala, and asks Will to Hangman
+        self.hub.games.create(self.maya_id, "mancala", None, play.KIND_RULES["mancala"].setup(), self.maya_id, True)
+        self.hub.games.create(self.maya_id, "hangman", None, play.KIND_RULES["hangman"].setup(), self.maya_id, False, invite=[self.will_id])
+        b, cards = self.board()
+        self.assertEqual((cards["mancala"]["badge"], cards["mancala"]["rooms"][0]["can_join"], cards["mancala"]["how"]), ("Open game", True, "none"))
+        self.assertEqual((cards["hangman"]["badge"], cards["hangman"]["rooms"][0]["by"]), ("Invite", "Maya"))
+        self.assertEqual(b["friends"], {"waiting": 0, "invites": 1, "open": 1, "names": ["Hangman"]})
+        # the page: the board is what the script draws (no list of rooms in the page itself)
+        _s, text, _h = self.will.get("/play")
+        self.assertIn('id="play"', text)
+        self.assertNotIn('data-game=', text)
+
+    def test_the_word_games_to_the_end_and_a_kindle_follows(self):
+        for kind in ("cross", "words", "scramble"):
+            status, state = self.will.ask("/play/api/solo/%s/new" % kind, {"theme": "space"})
+            self.assertEqual((status, state["how"], state["theme"]), (200, "chosen", "Space"), state)
+        self.assertEqual(self.will.ask("/play/api/solo/cross/new", {"theme": "nowhere"})[1]["error"], "theme")
+        s = self.games()["play"]["cross"]
+        cw, _fill = puzzles.set_cross(s)
+        cells = puzzles.cross_cells(cw)
+        # the crossword: a letter where there's no square; every letter; a check after
+        empty = [i for i in range(1, cw["cols"] * cw["rows"] + 1) if i not in cells]
+        if empty:
+            self.assertEqual(self.will.ask("/play/api/solo/cross/set", {"cell": empty[0], "letter": "A"})[1]["error"], "cell")
+        self.assertEqual(self.will.ask("/play/api/solo/cross/set", {"cell": min(cells), "letter": "ab"})[1]["error"], "letter")
+        for cell in sorted(cells):
+            status, state = self.will.ask("/play/api/solo/cross/set", {"cell": cell, "letter": cells[cell]["letter"].lower()})
+            self.assertEqual(status, 200, state)
+        self.assertEqual((state["game"]["done"], state["result"].get("done"), state["how"]), (True, True, "done"))
+        # the word search: a line that isn't a word, then every word
+        ws, _found = puzzles.set_words(self.games()["play"]["words"])
+        self.assertEqual(self.will.ask("/play/api/solo/words/find", {"x1": 1, "y1": 1, "x2": 1, "y2": 1})[1]["error"], "line")
+        for w in ws["words"]:
+            end = (w["x"] + w["dx"] * (len(w["word"]) - 1), w["y"] + w["dy"] * (len(w["word"]) - 1))
+            state = self.will.ask("/play/api/solo/words/find", {"x1": end[0], "y1": end[1], "x2": w["x"], "y2": w["y"]})[1]  # (backwards: either way)
+            self.assertEqual(state["result"]["word"], w["word"])
+        self.assertTrue(state["game"]["done"])
+        # the scramble: hints until it's done (the hints put it right a letter at a time)
+        for _i in range(80):
+            state = self.will.ask("/play/api/solo/scramble/hint", {})[1]
+            if state["game"]["done"]:
+                break
+        self.assertTrue(state["game"]["done"], state)
+        games = self.games()
+        self.assertEqual([h["k"] for h in games["history"][:3]], ["scramble", "words", "cross"])
+        self.assertEqual((games["stats"]["total"], games["stats"]["categories"], games["stats"]["unaided"]), (3, {"space": True}, 1))
+        self.assertEqual(games["history"][0].get("h"), True)  # (the scramble was helped: its hints)
+        # a Kindle takes the record: the same puzzles, done, and its trophies won from the totals
+        seen_ = self.kindle()
+        if seen_ is None:
+            self.skipTest("no luajit")
+        self.assertEqual({k: seen_["progress"][k] for k in ("cross", "words", "scramble")}, {"cross": "done", "words": "done", "scramble": "done"})
+        self.assertEqual((seen_["total"], seen_["words_found"], seen_["scramble_done"]), (3, len(ws["words"]), True))
+        self.assertEqual([h[0] for h in seen_["history"]], ["scramble", "words", "cross"])
+        self.assertIn("first", seen_["unlocked"])
+        self.assertEqual(self.board()[0]["trophies"]["won"], len(seen_["unlocked"]))  # (the board counts the ones the Kindle gives)
+        # New game, the same theme: other words in another order
+        state = self.will.ask("/play/api/solo/cross/new", {"theme": "again"})[1]
+        self.assertEqual((state["how"], state["theme"]), ("chosen", "Space"))
+        self.assertNotEqual(self.games()["play"]["cross"]["day"], s["day"])
+
+    def test_maze_and_sudoku(self):
+        state = self.will.ask("/play/api/solo/maze/new", {"level": "easy"})[1]
+        g = state["game"]
+        self.assertEqual((g["cols"], g["rows"], g["at"], state["set_level"]), (10, 13, 1, "easy"))
+        self.assertEqual(self.games()["play"]["maze"]["maze_size"], {"cols": 10, "rows": 13})
+        mz = {"cols": g["cols"], "rows": g["rows"], "cells": g["cells"]}
+        # a wall: no move; a line drawn along the way out
+        wall = [side for side in "nesw" if not puzzles.maze_open(mz, 1, side)][0]
+        self.assertEqual(self.will.ask("/play/api/solo/maze/walk", {"side": wall})[1]["error"], "side")
+        last = g["cols"] * g["rows"]
+        prev, todo = {1: 0}, [1]
+        while todo:
+            at = todo.pop(0)
+            for side in "nesw":
+                if puzzles.maze_open(mz, at, side):
+                    n = at + puzzles.SIDES[side][2] * g["cols"] + puzzles.SIDES[side][1]
+                    if n not in prev:
+                        prev[n] = at
+                        todo.append(n)
+        route, at = [], last
+        while at:
+            route.insert(0, at)
+            at = prev[at]
+        state = self.will.ask("/play/api/solo/maze/trace", {"cells": route[:len(route) // 2]})[1]
+        self.assertEqual(state["game"]["at"], route[len(route) // 2 - 1])
+        state = self.will.ask("/play/api/solo/maze/trace", {"cells": route[len(route) // 2 - 1:]})[1]
+        self.assertEqual((state["game"]["at"], state["game"]["done"], state["result"].get("done")), (last, True, True))
+        # the sudoku: a printed number stays; every number written
+        state = self.will.ask("/play/api/solo/sudoku/new", {"level": "hard"})[1]
+        su = self.games()["play"]["sudoku"]["sudoku"]
+        self.assertEqual(state["set_level"], "hard")
+        self.assertTrue(26 <= 81 - su["given"].count("0") <= 32, su["given"])  # (Hard: 26 printed, or a few more where one answer needs them)
+        printed = su["given"].index("1") + 1 if "1" in su["given"] else [i for i in range(81) if su["given"][i] != "0"][0] + 1
+        self.assertEqual(self.will.ask("/play/api/solo/sudoku/set", {"i": printed, "v": 5})[1]["error"], "given")
+        blanks = [i + 1 for i in range(81) if su["given"][i] == "0"]
+        wrong = str(int(su["answer"][blanks[0] - 1]) % 9 + 1)
+        self.will.ask("/play/api/solo/sudoku/set", {"i": blanks[0], "v": int(wrong)})
+        self.assertEqual(self.will.ask("/play/api/solo/sudoku/check", {})[1]["result"]["wrong"], [blanks[0]])
+        for i in blanks:
+            state = self.will.ask("/play/api/solo/sudoku/set", {"i": i, "v": int(su["answer"][i - 1])})[1]
+        self.assertTrue(state["game"]["done"])
+        games = self.games()
+        self.assertEqual(([h["k"] for h in games["history"]], games["history"][0].get("h")), (["sudoku", "maze"], True))
+        seen_ = self.kindle()
+        if seen_ is None:
+            self.skipTest("no luajit")
+        self.assertEqual((seen_["progress"]["maze"], seen_["progress"]["sudoku"], seen_["maze_at"], seen_["maze_size"]), ("done", "done", 130, [10, 13]))
+        self.assertEqual(seen_["sudoku_fill"], su["answer"])
+
+    def test_a_maze_begun_on_a_kindle_keeps_its_size(self):
+        s = puzzles.make_set({"kind": "maze"}, "Maze", [], 1794985500)
+        mz = puzzles.maze(s["day"], 9, 11)
+        step = [side for side in "es" if puzzles.maze_open(mz, 1, side)][0]
+        at = 2 if step == "e" else 10
+        s["maze"] = {"cols": 9, "rows": 11, "at": at, "seen": "1,%d" % at}
+        s["began"] = {"maze": 1794985500}
+        solo.change(self.hub.db, self.will_id, lambda games: (None, games.update(play={"maze": s}) or True))
+        state = self.will.ask("/play/api/solo/maze")[1]
+        self.assertEqual((state["how"], state["game"]["cols"], state["game"]["rows"], state["game"]["at"]), ("started", 9, 11, at))
+
+    def test_mahjong(self):
+        state = self.will.ask("/play/api/solo/mahjong/new", {"layout": "towers"})[1]
+        g = state["game"]
+        self.assertEqual((g["layout"], g["left"], g["over"], [l["id"] for l in state["layouts"]]), ("towers", len(g["tiles"]), False, ["pyramid", "towers"]))
+        kept = self.games()["mahjong"]["game"]
+        tiles = kept["tiles"]
+        # a tile that isn't free, two that don't match, one twice
+        blocked = [i + 1 for i, t in enumerate(g["tiles"]) if not t["free"]][0]
+        free = [i + 1 for i, t in enumerate(g["tiles"]) if t["free"]]
+        self.assertEqual(self.will.ask("/play/api/solo/mahjong/take", {"a": blocked, "b": free[0]})[1]["error"], "blocked")
+        self.assertEqual(self.will.ask("/play/api/solo/mahjong/take", {"a": free[0], "b": free[0]})[1]["error"], "same")
+        odd = [(a, b) for a in free for b in free if a < b and not tilegames.match(tiles[a - 1], tiles[b - 1])][0]
+        self.assertEqual(self.will.ask("/play/api/solo/mahjong/take", {"a": odd[0], "b": odd[1]})[1]["error"], "different")
+        # a pair, taken back; then the deal's own plan to the end
+        a, b = kept["plan"][0]
+        self.assertEqual(self.will.ask("/play/api/solo/mahjong/take", {"a": a, "b": b})[1]["game"]["left"], len(tiles) - 2)
+        self.assertEqual(self.will.ask("/play/api/solo/mahjong/undo", {})[1]["game"]["left"], len(tiles))
+        hint = self.will.ask("/play/api/solo/mahjong/hint", {})[1]["result"]["pair"]
+        self.assertEqual(hint, [a, b])
+        for a, b in kept["plan"]:
+            status, state = self.will.ask("/play/api/solo/mahjong/take", {"a": a, "b": b})
+            self.assertEqual(status, 200, state)
+        self.assertEqual((state["game"]["over"], state["wins"], state["clean"]), (True, 1, 0))  # (not clean: an undo, a hint)
+        games = self.games()
+        self.assertEqual((games["history"][0]["k"], games["history"][0]["s"], games["stats"]["mahjong_layouts"]), ("mahjong", "Towers", 1))
+        self.assertEqual(self.will.ask("/play/api/solo/mahjong/take", {"a": a, "b": b})[1]["error"], "over")
+        # the next game: the next layout; a shuffle keeps every tile and the faces in pairs
+        state = self.will.ask("/play/api/solo/mahjong/new", {})[1]
+        self.assertEqual(state["game"]["layout"], "pyramid")
+        before = sorted((t["s"], t.get("n")) for t in self.games()["mahjong"]["game"]["tiles"])
+        state = self.will.ask("/play/api/solo/mahjong/shuffle", {})[1]
+        self.assertEqual(sorted((t["s"], t.get("n")) for t in self.games()["mahjong"]["game"]["tiles"]), before)
+        self.assertEqual(state["game"]["shuffles"], 1)
+        seen_ = self.kindle()
+        if seen_ is None:
+            self.skipTest("no luajit")
+        self.assertEqual((seen_["mahjong"]["left"], seen_["mahjong"]["over"], seen_["mahjong"]["wins"]), (len(before), False, 1))
+        self.assertGreater(seen_["mahjong"]["pairs"], 0)
+
+    def test_pattern_tiles_and_triangles(self):
+        state = self.will.ask("/play/api/solo/pattern/new", {})[1]
+        self.assertEqual((len(state["game"]["cells"]), state["game"]["left"]), (30, 90))
+        self.assertEqual(self.will.ask("/play/api/solo/pattern/choose", {"i": 99})[1]["error"], "bare")
+        for _i in range(400):
+            k = self.games()["pattern"]["game"]
+            if k.get("over"):
+                break
+            i = tilegames.pattern_hint(k)
+            if not i:
+                # (nothing to match from here: a tile that has a partner)
+                i = [a + 1 for a, c in enumerate(k["cells"]) for b, d in enumerate(k["cells"])
+                     if a != b and a + 1 != k["at"] and tilegames.shared(c, d)][0]
+            state = self.will.ask("/play/api/solo/pattern/choose", {"i": i})[1]
+        self.assertTrue(state["game"]["over"], state)
+        self.assertEqual((state["game"]["left"], state["wins"]), (0, 1))
+        self.assertTrue(self.games()["history"][0]["s"] in ("unbroken",) or self.games()["history"][0]["s"].startswith("a run of "))
+        # Triangles: a miss, then every line
+        state = self.will.ask("/play/api/solo/triangles/new", {})[1]
+        g = state["game"]
+        pic = tilegames.picture(g["pic"])
+        lines = tilegames.build(pic)["lines"]
+        joined = {tuple(sorted((l["a"], l["b"]))) for l in lines}
+        miss = [(a, b) for a in range(1, len(g["dots"]) + 1) for b in range(a + 1, len(g["dots"]) + 1) if (a, b) not in joined][0]
+        self.assertEqual(self.will.ask("/play/api/solo/triangles/join", {"a": miss[0], "b": miss[1]})[1]["result"], {"miss": True})
+        self.assertEqual(self.will.ask("/play/api/solo/triangles/join", {"a": 1, "b": 1})[1]["error"], "same")
+        for l in lines[:-1]:
+            state = self.will.ask("/play/api/solo/triangles/join", {"a": l["b"], "b": l["a"]})[1]
+        self.assertEqual(self.will.ask("/play/api/solo/triangles/join", {"a": lines[0]["a"], "b": lines[0]["b"]})[1]["error"], "there")
+        state = self.will.ask("/play/api/solo/triangles/hint", {})[1]
+        self.assertEqual((state["game"]["over"], state["game"]["title"], state["result"]["title"]), (True, pic["title"], pic["title"]))
+        self.assertEqual(len(state["game"]["filled"]), len(pic["tris"]))
+        games = self.games()
+        self.assertEqual((games["stats"]["triangles_seen"], games["stats"].get("triangles_clean")), ({pic["id"]: True}, None))
+        seen_ = self.kindle()
+        if seen_ is None:
+            self.skipTest("no luajit")
+        self.assertEqual((seen_["pattern"]["over"], seen_["triangles"]["over"], seen_["triangles"]["filled"]), (True, True, len(pic["tris"])))
+        self.assertEqual([h[0] for h in seen_["history"]], ["triangles", "pattern"])
+
+    def test_five_letters_and_groups_at_a_level(self):
+        state = self.will.ask("/play/api/solo/wordguess/new", {"level": "hard"})[1]
+        self.assertEqual((state["game"]["tries"], state["levels"]), (4, True))
+        state = self.will.ask("/play/api/solo/groups/new", {"level": "easy"})[1]
+        self.assertEqual(state["game"]["allowed"], 6)
+        self.assertFalse(self.will.ask("/play/api/solo/hive")[1]["levels"])
 
 
 class GameWords(PlayCase):
