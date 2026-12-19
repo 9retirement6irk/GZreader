@@ -7283,11 +7283,11 @@ do
     -- in reader controls: Fit pictures in Layout; the keys on a Kindle with a keyboard
     local rcsrc = io.open(PLUGIN .. "/../zenos.koplugin/modules/menu/patches/reader_controls.lua"):read("*a")
     check(rcsrc:find('rows[#rows + 1] = { text = _("Fit pictures"), name = "gz_fit_pictures",', 1, true)
-        and rcsrc:find('presets = { values = { 1, 2, 3 }, toggle = { _("Off"), _("On"), _("Fill") } },', 1, true)
+        and rcsrc:find('presets = { values = { 1, 2, 3, 4 }, toggle = { _("Off"), _("On"), _("Fill"), _("Crop & Fill") } },', 1, true)
         and rcsrc:find('selected = PB.choice(ui),', 1, true) and rcsrc:find('PB.choose(ui, choice)', 1, true)
         and rcsrc:find('hold = function() if PB.isOn(ui) then PB.showOptions(ui) end end }', 1, true)
         and rcsrc:find('option("embedded_fonts")', 1, true) < rcsrc:find('_("Fit pictures")', 1, true),
-        "reader controls → Layout: Fit pictures, Off, On or Fill (its options on a hold)")
+        "reader controls → Layout: Fit pictures, Off, On, Fill or Crop & Fill (its options on a hold)")
     check(rcsrc:find("if Device:hasKeyboard() and not Device:isTouchDevice() then", 1, true)
         and rcsrc:find("local t = key and refs.gz_tab_keys and refs.gz_tab_keys[tonumber(key.key) or 0]", 1, true)
         and rcsrc:find("if key and key.key == sec.letter and refs.select_section then refs.select_section(sec.section); return true end", 1, true),
@@ -21945,6 +21945,23 @@ print("Fit pictures: Fill (pages stretched to the whole screen), per book, with 
     kept.gzreader_pb_fill_screen = true
     PB.onOpen(ui)
     check(PB.isFilled(ui) and T.reopened == T.before + 3, "…a book that chose Fill for itself has it whatever the default")
+    check(PB.choose(ui, 4) and PB.choice(ui) == 4 and PB.isFilled(ui) and kept.gzreader_pb_crop,
+        "Crop & Fill keeps Fill and the crop choice with the book")
+    PB.onOpen(ui)
+    check(type(ui.document._gz_crop_page) == "function" and not PB.choose(ui, 4), "crop restored when the reader opens")
+    PB.choose(ui, 3)
+    PB.onOpen(ui)
+    check(PB.choice(ui) == 3 and not kept.gzreader_pb_crop and not ui.document._gz_crop_page, "Fill restores the original paper")
+    ;(function()
+        local crop = require("gzreader_pagecrop")
+        local x, y, w, h = crop.bounds(100, 150, function(a, b)
+            return a >= 5 and a < 92 and b >= 8 and b < 140 or a == 0 and b == 100
+        end)
+        check(x == 0 and y == 6 and w == 94 and h == 136, "trim paper with padding and keep an isolated mark on the left edge")
+        check(not crop.bounds(100, 150, function() return false end), "no boundary on a blank page")
+        check(not crop.bounds(100, 150, function() return true end), "edge-to-edge artwork left alone")
+        check(not crop.bounds(100, 150, function(a, b) return a == 50 and b == 75 end), "no aggressive zoom on sparse pages")
+    end)()
     -- a book whose pages are all far from the screen's shape: Fill chosen, nothing stretched, and no fitting at every opening
     kept.gzreader_pb_shape, kept.gzreader_pb_shapes = 1.5, PB.SHAPES
     PB.set(ui, true)

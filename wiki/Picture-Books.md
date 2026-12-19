@@ -2,11 +2,12 @@ Books whose pages are pictures (scanned pages, comics as EPUB) are fitted to the
 
 ## Fit pictures and its options
 
-GZreader recognizes picture books when you open or download them and fits them by itself. To change it, in a book: reader controls → **Layout** → **Fit pictures** (swipe up from the bottom, or the quick panel's Reader tools). It has three choices, kept with the book:
+GZreader recognizes picture books when you open or download them and fits them by itself. To change it, in a book: reader controls → **Layout** → **Fit pictures** (swipe up from the bottom, or the quick panel's Reader tools). It has four choices, kept with the book:
 
 - **Off**: the book as it is.
 - **On**: each page as large as the screen allows, in its own shape.
 - **Fill**: each page stretched to the whole screen ([Fill the screen](#fill-the-screen) below).
+- **Crop & Fill**: trim pale borders inside each page image and stretch the remaining picture to the available space.
 
 Hold Fit pictures for its options:
 
@@ -26,6 +27,12 @@ A page that isn't the screen's shape leaves white at its sides or under it. **Fi
 - **For every book you haven't chosen for**: **Settings → Reader → Appearance → Picture books fill the screen**. Off to begin with. A book you set to On or Fill yourself keeps what you chose.
 
 A page far from the screen's shape (more than a quarter wider or narrower, such as a magazine's double page on an upright screen) keeps its shape even with Fill.
+
+## Crop & Fill
+
+Use this for scans that still have paper around the artwork with Fill selected. It works one page at a time in single-page mode. The reader looks for printed marks within the outer tenth of each edge, leaves a little padding, and keeps an edge when it finds no clear boundary. Pages with several pictures and wide spreads that leave large gaps are skipped.
+
+The original EPUB stays unchanged. Very pale artwork can look like paper. Choose Fill to see the whole scan again.
 
 ## Good to know
 

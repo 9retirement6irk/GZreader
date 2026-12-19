@@ -12,6 +12,7 @@ return {
             { short = "Fit pictures uses the whole screen again when both bars are hidden", text = "Hiding both bars in a fitted picture book now gives the title bar’s space back to the page. This removes the white strip at the top." },
             { short = "ZenOS 4.4.2 brings improved sorting and optional vivid colours", text = "Sort by author first or last name, book count or progress. On supported colour screens try Settings → Display and light → Color → Vivid colors. This update also fixes reader status bar and font picker issues." },
             { short = "BookOrbit can find your magazine library automatically", text = "With a BookOrbit API key, a library refresh picks up a single library marked Files are magazine issues. Your manual choice stays in place until you choose Automatic under Books → Magazines." },
+            { short = "Crop & Fill trims the paper around scanned pages", text = "In Layout → Fit pictures, choose Crop & Fill to enlarge a scan by trimming pale margins. The choice stays with the book. Select Fill to show the whole picture again." },
         },
     },
     {
