@@ -78,3 +78,10 @@ fork's journal uses the same ones), redrawn with a black stroke at 24 × 24,
 the ISC licence: permission to use, copy, modify and distribute with or
 without fee, provided the copyright notice and permission notice appear in
 all copies. See https://lucide.dev/license.
+
+## Mahjong tile font
+
+`fonts/Mahjong.otf` is a renamed subset of Noto Sans CJK SC Regular from
+KOReader v2026.07.1. It contains the 16 characters used on the Mahjong tiles.
+Copyright © 2014, 2015 Adobe Systems Incorporated. Distributed under the
+SIL Open Font License 1.1 in `fonts/Mahjong-OFL.txt`.

@@ -148,7 +148,7 @@ function S.items(plugin)
         items[#items + 1] = { text = _("Connect by typing"), keep_menu_open = true,
             callback = function(tm) S.typeConnect(plugin, function() if tm and tm.updateItems then tm:updateItems() end end) end }
         items[#items + 1] = { text = _("About Immich"), keep_menu_open = true, callback = function()
-            info(_("Pictures from one of your Immich albums for the sleep screen and the Home wallpaper. You need your Immich address and an API key: in Immich, Account Settings → API Keys → New API key (with album.read, asset.read and asset.view, or all permissions)."))
+            info(_("Pictures from one of your Immich albums for the sleep screen and the Home wallpaper. You need your Immich address and an API key: in Immich, Account Settings → API Keys → New API key (with album.read, asset.read and asset.view). Add user.read only to show your name."))
         end }
         return items
     else

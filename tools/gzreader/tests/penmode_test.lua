@@ -52,7 +52,7 @@ print("== pen mode on for ink, off before anything else")
     PenMode.sleep = function(s) log[#log + 1] = string.format("sleep %.2f", s); clock = clock + s end
     PenMode.wait = function() log[#log + 1] = "wait" end
     PenMode.send = function(_screen, mode) log[#log + 1] = mode == 1 and "on" or "off"; return 0 end
-    local screen = { fd = 3, marker = 41, dont_wait_for_marker = 7 }
+    local screen = { fd = 3, marker = 41 }
     for _i, name in ipairs({ "refreshUIImp", "refreshPartialImp", "refreshFullImp", "refreshA2Imp" }) do
         screen[name] = function() log[#log + 1] = name end
     end

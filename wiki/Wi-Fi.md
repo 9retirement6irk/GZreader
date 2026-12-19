@@ -15,5 +15,6 @@ To change it, tap the quick panel's **Wi‑Fi** tile (it goes on → off → aut
 ## Good to know
 
 - If the first scan finds nothing, GZreader scans a few more times before giving up.
+- While waiting for Wi-Fi, GZreader checks every five seconds whether the Kindle joined on its own. After 25 seconds it tries a saved network again if the radio is on.
 - Downloads turn off the Wi‑Fi chip's power saving so they go faster, and turn it back on afterwards.
 - The Kindle 2 and DX have no Wi‑Fi: they [sync with a computer](Sync-with-a-Computer).

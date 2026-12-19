@@ -109,6 +109,14 @@ function HG.raw(server, token, method, path, body, timeout, guest)
     return code, type(data) == "table" and data or {}
 end
 
+-- Only remember terminal answers for this connection. A long poll may
+-- finish while a move is waiting for Wi-Fi or before on_news posts an end.
+local finished = setmetatable({}, { __mode = "k" })
+local function markOver(st, id)
+    finished[st] = finished[st] or {}
+    finished[st][tostring(id)] = true
+end
+
 --- One request to the hub in the background: cb(code, data) (code nil: unreachable).
 function HG.request(plugin, method, path, body, cb)
     cb = cb or function() end
@@ -116,7 +124,14 @@ function HG.request(plugin, method, path, body, cb)
     if not Hub().connected(plugin) then return cb(nil, "not_connected") end
     local server, token, guest = st.server, st.token, HG.guest(plugin)
     require("gzreader_net").run(function()
+        local id, action = path:match("^/api/v1/games/(%d+)/(%a+)")
+        if method == "POST" and (action == "events" or action == "draw") and finished[st] and finished[st][id] then
+            return cb(409, { error = "over" })
+        end
         Async().run({ hub = true }, function() return HG.raw(server, token, method, path, body, nil, guest) end, function(code, data)
+            if id and type(data) == "table" and ((code == 409 and data.error == "over") or (code == 200 and data.state == "over")) then
+                markOver(st, id)
+            end
             if code == 401 then Log.info("hub games: the hub doesn't know this device any more") end
             cb(code, data)
         end, "hub game")
@@ -174,10 +189,17 @@ local function say(text)
 end
 
 --- Open the room `id` of game module `Room` (joining it first if `join`): on_open(room) once it's ready.
-function HG.open(plugin, Room, id, join, on_open)
+function HG.open(plugin, Room, id, join, on_open, on_missing)
+    local function missing()
+        say(HG.whyText("not_found"))
+        if on_missing then return on_missing() end
+        if Room.choose then Room.choose(plugin, on_open) end
+    end
     local function load(me)
         HG.request(plugin, "GET", "/api/v1/games/" .. id, nil, function(code, data)
-            if code ~= 200 or type(data.game) ~= "table" then return say(HG.whyText(code == 404 and "not_found" or nil)) end
+            if code == 404 then return missing() end
+            if code ~= 200 or type(data.game) ~= "table" then return say(HG.whyText(nil)) end
+            if data.game.state == "over" then markOver(plugin.store.hub, id) end
             local kept = Room.kept(plugin)
             local room, why = Room.new(data.game, tonumber(data.me) or me, type(kept) == "table" and tonumber(kept.id) == id and kept or nil)
             if not room then return say(HG.whyText(why)) end
@@ -189,6 +211,7 @@ function HG.open(plugin, Room, id, join, on_open)
     HG.people(plugin, function(_names, me)
         if not join then return load(me) end
         HG.request(plugin, "POST", "/api/v1/games/" .. id .. "/join", { join = true }, function(code, data)
+            if code == 404 then return missing() end
             if code ~= 200 then return say(HG.whyText(type(data) == "table" and data.error or nil)) end
             load(me)
         end)
@@ -286,6 +309,7 @@ function Watcher:tick(wait)
             if tonumber(data.seq) then self.after = math.max(self.after, tonumber(data.seq)) end
             local events = type(data.events) == "table" and data.events or {}
             if #events > 0 then Log.info("hub games: game", self.id, "news:", #events, "event(s)") end
+            if data.state == "over" then markOver(self.connection, self.id) end
             local ok, err = pcall(self.on_news, data)
             if not ok then Log.warn("hub games: a game's news failed:", tostring(err)) end
             if data.state == "over" then return self:stop() end
@@ -351,7 +375,7 @@ end
 --- Watch game `id` from event `after` on: on_news(data) with each answer.
 function HG.watch(plugin, id, after, on_news)
     local st = plugin.store.hub
-    local w = setmetatable({ id = id, after = after or 0, on_news = on_news, server = st and st.server, token = st and st.token,
+    local w = setmetatable({ connection = st, id = id, after = after or 0, on_news = on_news, server = st and st.server, token = st and st.token,
         guest = HG.guest(plugin) }, Watcher)
     if not Hub().connected(plugin) then w.stopped = true; return w end
     -- (Wi-Fi on Auto stays on while a game with people is open)
