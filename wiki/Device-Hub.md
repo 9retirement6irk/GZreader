@@ -82,7 +82,7 @@ Four tabs at the top, **Users**, **Devices**, **Games** and **Activity** (and **
 
 The **Devices** tab lists every Kindle that's joined the hub, one card each. A manager sees everyone's (with whose it is); a member sees their own.
 
-- **When it was last seen.** A green dot and **On now** if it checked in within the last 10 minutes; otherwise "Seen 5 hours ago", **Not seen for 9 days** (three days or more), or **Never checked in** for one that joined and hasn't come back. A Kindle checks in when its Wi-Fi comes up and while it's in use, so one that's asleep or has Wi-Fi off isn't "on".
+- **When it was last seen.** A green dot and **On now** if it checked in within the last 10 minutes; otherwise "Seen 5 hours ago", **Not seen for 9 days** (three days or more), or **Never checked in** for one that joined and hasn't come back. A Kindle checks in when its Wi-Fi comes up, every half hour while it's awake with Wi-Fi on, and when it starts or wakes (turning Wi-Fi on for it after 6 hours without one), so one that's asleep or switched off isn't "on".
 - **Battery and storage** as bars (red when low), its **model**, **GZreader version** and **firmware**.
 - **Behind** marks a Kindle whose GZreader is older than the newest one among the hub's Kindles. Test builds count as the version they're built on.
 - Whether updates are automatic, its last backup, whether it has its key, and anything it's been asked to do that hasn't happened yet.
@@ -153,7 +153,7 @@ On **Users** a manager adds the household (the last card):
 2. On the device: **Settings → Accounts and services → Device hub** → **Connect by typing** (or **Connect with QR code** to use your phone). The setup guide offers it too.
 3. Enter the hub's address and the code.
 
-The device checks in when Wi‑Fi comes on, at most every 30 minutes. **Check in now** does it at once. You can rename it on the device or in the hub.
+The device checks in at most every 30 minutes: when Wi‑Fi comes on, every 30 minutes while it's awake with Wi‑Fi on, and when it starts or wakes up. At start or on waking, if its last check-in is over 6 hours old, it turns Wi‑Fi on for one by itself (quietly, and not when Wi‑Fi is set to Off). A Kindle that's asleep, switched off or out of battery doesn't check in. **Check in now** does it at once. You can rename it on the device or in the hub.
 
 ## Credentials: sign-ins kept for each person's devices
 
