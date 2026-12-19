@@ -27520,9 +27520,19 @@ print("The device hub: joining with a code, checking in, the name and the update
             and rep.paper.state.defaults.ars == false and rep.paper.state.defaults["bbc-world"] == true and rep.paper.state.defaults.hn == false
             and rep.paper.state.feeds == nil and rep.paper.feeds == nil and rep.paper.key == false,
             "the paper changed here: the next check-in carries on/off and the ticks, marked as changed")
-        check(not wire:find("FEED-KEY-1", 1, true) and not wire:find("news.example.com", 1, true) and not wire:find("Town Crier", 1, true),
-            "…and nothing of the person's own feeds: not an address, a site or a name (this device hasn't been handed their key)")
+        local listed = {}
+        for _i, f in ipairs(rep.paper.list or {}) do listed[f.url] = f.name end
+        check(listed[FEED] == "Town Crier" and listed["https://feeds.bbci.co.uk/news/world/rss.xml"] and not listed["https://feeds.arstechnica.com/arstechnica/index"]
+            and rep.paper.feeds == nil,
+            "…and the feeds the paper is made from, the person's own too, for the paper the hub makes (owner, 2026-12-18); none sealed (no key here)")
         checkIn()
+        do
+            local f = io.popen("cat '" .. WORK .. "/hub-data/paper/feeds/'*.json 2>/dev/null")
+            local kept = f and f:read("*a") or ""
+            if f then f:close() end
+            check(kept:find("FEED-KEY-1", 1, true) and hs.list_seen ~= nil and hs.paper_edition == true and Hub.report(plugin).paper.list == nil,
+                "the hub keeps them (in a file of its own), says it makes the paper, and they aren't sent again until they change")
+        end
         pp = paperPage()
         check(hs.paper_rev == 2 and hs.feeds_rev == nil and pp:find('name="enabled" value="1" checked', 1, true) and pp:find('name="d_ars" value="1">', 1, true)
             and pp:find('name="d_bbc-world" value="1" checked', 1, true) and pp:find("None of their own feeds here.", 1, true)
@@ -27902,8 +27912,9 @@ print("The device hub: joining with a code, checking in, the name and the update
             local rep = Hub.report(plugin)
             local wire = json.encode(rep)
             check(type(rep.paper.feeds) == "string" and rep.paper.feeds:match("^%x+$") and rep.paper.count == 1 and rep.paper.key == true
-                and has(rep.changed, "paper_feeds") and not wire:find("FEED-KEY-2", 1, true) and not wire:find("news.example.com", 1, true)
-                and not wire:find("Town Crier", 1, true), "its own feeds go in the check-in sealed: no address, site or name can be read in what's sent")
+                and has(rep.changed, "paper_feeds") and not rep.paper.feeds:find("FEED-KEY-2", 1, true) and not rep.paper.feeds:find("Town Crier", 1, true)
+                and wire:find("FEED-KEY-2", 1, true) and type(rep.paper.list) == "table",
+                "its own feeds go sealed for the other Kindles (no address, site or name readable in that part), and readable in the list the hub makes the paper from")
             checkIn()
             local blob, list = keptAtHub()
             check(hs.feeds_rev == f0 + 1 and blob and not blob:find("FEED", 1, true) and list and #list == 1 and list[1].url == FEED and list[1].name == "Town Crier"

@@ -11,6 +11,7 @@ As of 2026-12-16. Take a line out in the PR that finishes it; add one when you l
 - **Challenges for the board's own games:** a Kindle with an older GZreader asked to one says only that it can't be played. Spelling Hive and Letter Square have been dealt the same on two Kindles only in tests with a stand-in list, not with the real word list.
 - **Stickers:** the Stickers window draws every sticker of a pack when its tab opens; a pack of several hundred will be slow. Not measured.
 - **Hub AI gateway:** the setup page's AI tab doesn't offer Your hub's AI (only the Kindle's menu does); no streaming (the Kindle waits for the whole answer, as before); costs are from the prices on the hub's AI page, not the provider's bill.
+- **Daily paper on the hub:** the hub can't make pictures smaller itself (standard library only): it picks among the sizes a feed or page offers. No hub page shows the paper; the sync page (Kindles without Wi-Fi) still fetches the feeds itself.
 - **Journal:** the Kindle's settings don't edit causes (read-only from the Memos fork).
 - **Story guide:** merge and split fixes aren't applied; a long book re-reads its text each time the guide opens.
 - **Narrated books:** a moved book copied elsewhere has no narration; the move needs space for one more copy of the audio.
@@ -29,6 +30,7 @@ Built from the other project's source or documentation and tested against a stan
 - BookOrbit: Library Dock upload, the story guide file, Reading Wrapped's numbers, Browse → Magazines, related books on a book's page.
 - Voice notes: recording was untested on hardware when first built (#669); check the later voice PRs' descriptions for what the owner has since reported.
 - CalDAV event creation (#701): Radicale only.
+- The daily paper made on the hub: stand-in feeds, pages and pictures only; never real news sites, nor through a reverse proxy's timeouts.
 - The hub's AI gateway: a stand-in Claude and OpenAI-style service only (the usage numbers come from their `usage` blocks as documented).
 
 ## Unresolved

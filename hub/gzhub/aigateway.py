@@ -466,7 +466,7 @@ class Gateway:
                 "LEFT JOIN users u ON u.id = a.user_id LEFT JOIN devices d ON d.id = a.device_id "
                 "WHERE a.at >= ?%s GROUP BY %s ORDER BY cost DESC, n_req DESC" % (group, label, mine, group), (since,))]
         people = rows("a.user_id", "COALESCE(NULLIF(u.display_name, ''), u.username, 'Someone gone')")
-        devices = rows("a.device_id", "CASE WHEN a.device_id IS NULL THEN 'The hub (Try it)' ELSE COALESCE(d.name, 'A Kindle that left') END")
+        devices = rows("a.device_id", "CASE WHEN a.device_id IS NULL THEN 'The hub' ELSE COALESCE(d.name, 'A Kindle that left') END")
         for d in devices:
             owner = self.db.one("SELECT COALESCE(NULLIF(u.display_name, ''), u.username) AS n FROM ai_usage a JOIN users u ON u.id = a.user_id "
                                 "WHERE a.device_id = ? ORDER BY a.at DESC LIMIT 1", (d["k"],))
@@ -479,7 +479,7 @@ class Gateway:
                 u[f] += r[f] or 0
         latest = [dict(r) for r in self.db.all(
             "SELECT a.*, COALESCE(NULLIF(u.display_name, ''), u.username, 'Someone gone') AS person, "
-            "CASE WHEN a.device_id IS NULL THEN 'The hub (Try it)' ELSE COALESCE(d.name, 'A Kindle that left') END AS device "
+            "CASE WHEN a.device_id IS NULL THEN 'The hub' ELSE COALESCE(d.name, 'A Kindle that left') END AS device "
             "FROM ai_usage a LEFT JOIN users u ON u.id = a.user_id LEFT JOIN devices d ON d.id = a.device_id WHERE a.at >= ?%s%s ORDER BY a.at DESC, a.id DESC LIMIT 30"
             % (mine, " AND a.status != 'ok'" if failed else ""), (since,))]
         total = self.db.one("SELECT COUNT(*) AS n_req, COALESCE(SUM(tokens_in), 0) AS tin, COALESCE(SUM(tokens_out), 0) AS tout, "
