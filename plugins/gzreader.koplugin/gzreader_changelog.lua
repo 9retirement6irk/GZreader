@@ -7,6 +7,13 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "Less work when erasing or undoing over long lines", text = "When a small area needs redrawing, the eraser and Undo skip distant parts of long strokes. Pressure, tilt, shading and the order of overlapping colours stay the same." },
+            { short = "Keep shading and nearby colours intact when erasing", text = "Erasing or undoing a line restores the shading underneath it. Redrawing a small area no longer paints over other colours farther along a crossing line." },
+        },
+    },
+    {
         version = "2026.12.16",
         changes = {
             { short = "View: Widget board now brings the Library with it; Bookshelf, the lists and Tiles keep Downloads and the Catalog", text = "The quick panel's View offers Bookshelf, Widget board, List with details, Simple list and Tiles on every tab. Widget board is Home as cards with Downloads and the Catalog together as the Library; there is no separate Unified view. The board has covers on Continue reading and Also reading, and Discover's title opens a Discover page." },

@@ -1254,7 +1254,8 @@ end
 --- Ink for one segment (screen coordinates; seg[6]: its colour, nil for memos'
 --- ink) into the page, and into `screen_bb` too when given. A colour shows
 --- on a colour screen (black on the others) and always goes into the PNG.
-function DrawScreen:ink(seg, screen_bb)
+--- A partial repaint supplies clip in page pixels (right and bottom excluded).
+function DrawScreen:ink(seg, screen_bb, clip)
     local c = self.sketch.canvas
     local r = seg[5]
     local rows = self:disc(r)
@@ -1266,21 +1267,32 @@ function DrawScreen:ink(seg, screen_bb)
     end
     local tint = self.tint_bb and DrawScreen.rgb32(hex or Drawing.INK)
     local shown = hex and self.has_color and DrawScreen.rgb32(hex)
-    if seg[7] then return self:inkGray(seg, screen_bb, rows, tint) end
+    if seg[7] then return self:inkGray(seg, screen_bb, rows, tint, clip) end
     for _i, p in ipairs(Sketch.stamps(seg[1], seg[2], seg[3], seg[4], r)) do
         -- (ink that runs under the toolbar is on the page, not painted over the toolbar)
         local under = screen_bb and self:underControls(p[1], p[2], r)
-        for dy = -r, r do
+        local lo, hi = -r, r
+        if clip then
+            local y = p[2] - c.y
+            lo, hi = math.max(lo, clip.y0 - y), math.min(hi, clip.y1 - 1 - y)
+        end
+        for dy = lo, hi do
             local dx = rows[dy]
             local px, py, pw = p[1] - dx - c.x, p[2] + dy - c.y, 2 * dx + 1
-            self.ink_bb:paintRect(px, py, pw, 1, Blitbuffer.COLOR_BLACK)
-            if tint then self.tint_bb:paintRectRGB32(px, py, pw, 1, tint) end
-            if shown then
-                self.canvas_bb:paintRectRGB32(px, py, pw, 1, shown)
-                if screen_bb and not under then screen_bb:paintRectRGB32(p[1] - dx + self.ox, p[2] + dy + self.oy, pw, 1, shown) end
-            else
-                self.canvas_bb:paintRect(px, py, pw, 1, Blitbuffer.COLOR_BLACK)
-                if screen_bb and not under then screen_bb:paintRect(p[1] - dx + self.ox, p[2] + dy + self.oy, pw, 1, Blitbuffer.COLOR_BLACK) end
+            if clip then
+                local left = math.max(px, clip.x0)
+                px, pw = left, math.min(px + pw, clip.x1) - left
+            end
+            if pw > 0 then
+                self.ink_bb:paintRect(px, py, pw, 1, Blitbuffer.COLOR_BLACK)
+                if tint then self.tint_bb:paintRectRGB32(px, py, pw, 1, tint) end
+                if shown then
+                    self.canvas_bb:paintRectRGB32(px, py, pw, 1, shown)
+                    if screen_bb and not under then screen_bb:paintRectRGB32(px + c.x + self.ox, py + c.y + self.oy, pw, 1, shown) end
+                else
+                    self.canvas_bb:paintRect(px, py, pw, 1, Blitbuffer.COLOR_BLACK)
+                    if screen_bb and not under then screen_bb:paintRect(px + c.x + self.ox, py + c.y + self.oy, pw, 1, Blitbuffer.COLOR_BLACK) end
+                end
             end
         end
     end
@@ -1360,7 +1372,7 @@ function DrawScreen.grey32(p, i, o)
     return v
 end
 
-function DrawScreen:inkGray(seg, screen_bb, rows, tint)
+function DrawScreen:inkGray(seg, screen_bb, rows, tint, clip)
     local c = self.sketch.canvas
     local r, gray = seg[5], seg[7]
     -- The pencil: graphite on the paper's tooth (Sketch.grain): only some of the
@@ -1452,7 +1464,12 @@ function DrawScreen:inkGray(seg, screen_bb, rows, tint)
         -- (the first disc of this piece: only when the piece starts where the last one ended)
         local q = prev
         if q and ((n == 1 and (q.x ~= p[1] or q.y ~= p[2])) or q.under ~= under) then q = nil end
-        for dy = -r, r do
+        local lo, hi = -r, r
+        if clip then
+            local y = p[2] - c.y
+            lo, hi = math.max(lo, clip.y0 - y), math.min(hi, clip.y1 - 1 - y)
+        end
+        for dy = lo, hi do
             local dx = rows[dy]
             local px, py = p[1] - dx - c.x, p[2] + dy - c.y
             -- (this row of the disc, less what the disc before covered of it: a piece to its left, a piece to its right)
@@ -1466,6 +1483,12 @@ function DrawScreen:inkGray(seg, screen_bb, rows, tint)
                         b1, a2, b2 = math.min(b1, kl - 1), math.max(a1, kr + 1), 2 * dx
                     end
                 end
+            end
+            -- Keep the original disc centre for grain and overlapping stamps.
+            if clip then
+                local left, right = clip.x0 - px, clip.x1 - 1 - px
+                a1, b1 = math.max(a1, left), math.min(b1, right)
+                a2, b2 = math.max(a2, left), math.min(b2, right)
             end
             visited = visited + math.max(0, b1 - a1 + 1) + math.max(0, b2 - a2 + 1)
             for part = 1, 2 do
@@ -1560,12 +1583,13 @@ end
 --- Stroke `st`'s segments to ink (screen coordinates), a list; or, with
 --- `each`, each given to it in turn in one table used again (the whole page
 --- drawn again, at every step of a pinch or a pan, made one for every point).
-local function strokeSegments(sk, st, each)
-    local c, r, out = sk.canvas, sk:radius(st.width), {}
+local function strokeSegments(sk, st, each, first, last)
+    local c, r, out = sk.canvas, sk:radius(st.width), not each and {}
     local pts = st.points
     local gray = Sketch.toolStyle(st.kind).gray
     local seg = each and {}
-    for i = 1, #pts do
+    -- A range names the endpoints. Its first segment still starts at the preceding point.
+    for i = first or 1, last or #pts do
         local a, b = pts[math.max(1, i - 1)], pts[i]
         -- (a stroke with a pen's pressure: as wide as it was pressed, as its tool draws it)
         local w = b[3] and (a[3] and (a[3] + b[3]) / 2 or b[3]) or nil
@@ -1807,6 +1831,7 @@ end
 
 --- The page drawn again from the strokes (after an undo, a rub-out, Clear).
 function DrawScreen:repaintCanvas()
+    self._shade_stroke = nil -- a cleared page needs a fresh shader pass, even for the same stroke
     local t0 = Log.enabled and DrawScreen.clock() or nil -- (for the log)
     self.canvas_bb:fill(Blitbuffer.COLOR_WHITE)
     self.ink_bb:fill(Blitbuffer.COLOR_WHITE)
@@ -2052,8 +2077,17 @@ function DrawScreen:repaintArea(area, quiet)
             if self.color_bb then DrawScreen.blitPicture(self.color_bb, part.bb, dx0, dy0, dx0 - p.x, dy0 - p.y, dx1 - dx0, dy1 - dy0) end
         end
     end
-    -- …and the bits of line that cross it (highlighters under the rest, as on the whole page;
-    -- a bit reaching outside paints what's there already again: the same pixels)
+    -- Never paint a crossing stroke past the cleared area. It might
+    -- shade the outside twice or paint over a different coloured line.
+    local clip = { x0 = x0, y0 = y0, x1 = x1, y1 = y1 }
+    local function ink(seg)
+        local r = seg[5] + 2
+        if crosses(math.min(seg[1], seg[3]) - c.x - r, math.min(seg[2], seg[4]) - c.y - r,
+            math.max(seg[1], seg[3]) - c.x + r, math.max(seg[2], seg[4]) - c.y + r) then
+            self:ink(seg, nil, clip)
+        end
+    end
+    self._shade_stroke = nil
     local list = sk:live()
     local cur = sk:current()
     if cur then list[#list + 1] = cur end
@@ -2063,17 +2097,23 @@ function DrawScreen:repaintArea(area, quiet)
                 local b = sk:strokeBox(st)
                 if b and crosses(b.x0, b.y0, b.x1, b.y1) then
                     self._gray_prev = nil -- (the area was cleared: nothing of this stroke is on it yet)
-                    for _j, seg in ipairs(strokeSegments(sk, st)) do
-                        local r = seg[5] + 2
-                        if crosses(math.min(seg[1], seg[3]) - c.x - r, math.min(seg[2], seg[4]) - c.y - r,
-                            math.max(seg[1], seg[3]) - c.x + r, math.max(seg[2], seg[4]) - c.y + r) then
-                            self:ink(seg)
+                    if #st.points <= Sketch.HIT_CHUNK then
+                        strokeSegments(sk, st, ink)
+                    else
+                        -- The eraser's boxes include the segment joining two runs.
+                        -- Allow full pressure and tilt here, then test the actual width in ink().
+                        local r = Sketch.toolRadius(st.kind, sk:radius(st.width), 1, 1) + 2
+                        for _j, chunk in ipairs(Sketch.hitIndex(st).chunks) do
+                            if crosses(chunk[3] - r, chunk[4] - r, chunk[5] + r, chunk[6] + r) then
+                                strokeSegments(sk, st, ink, chunk[1], chunk[2])
+                            end
                         end
                     end
                 end
             end
         end
     end
+    self._gray_prev = nil -- the last disc was clipped
     if quiet then return true, x0, y0, w, h end
     local shown = Geom:new{ x = x0 + c.x + self.ox, y = y0 + c.y + self.oy, w = w, h = h }
     UIManager:setDirty(self, function() return "ui", shown end)
