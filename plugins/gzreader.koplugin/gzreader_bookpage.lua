@@ -172,9 +172,14 @@ end
 --- A book that has an audiobook too (`audio`): narrated book (when its EPUB has narration),
 --- ebook only, audiobook only, with their sizes (gzreader_narratedopen.lua); an audiobook
 --- with no ebook: none (it's the audiobook); a narrated book alone: with narration or
---- book only; another: none. Pure.
+--- book only; another: none.
 function BookPage.choices(narr, audio, audio_bytes, has_ebook, start)
     local Open = require("gzreader_narratedopen")
+    -- An ebook needs no format picker without playback. An audiobook opened
+    -- on its own isn't an ebook unless the server confirms a companion file.
+    if not Open.sound() and (start ~= "audio" or has_ebook == true) then
+        return {}, narr and narr.has and "audioless_epub" or nil
+    end
     local list = {}
     if audio then
         if has_ebook ~= true then return {}, "audio" end
