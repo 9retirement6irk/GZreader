@@ -21461,6 +21461,7 @@ print("A pen pal on a drawing's page (gzreader_drawask.lua): ✦ and the AI writ
     package.loaded["ui/widget/infomessage"] = { new = function(_, o) said = o.text; return o end }
     local real_ask, real_png = AI.ask, Hw.png
     local asked, pending = {}, {}
+    local ssrc_ask = io.open(PLUGIN .. "/gzreader_sketch.lua"):read("*a")
     Hw.png = function(flat) return flat and #flat > 0 and ("PNG" .. #flat) or nil, "nothing written" end
     AI.ask = function(_p, q, done) asked[#asked + 1] = q; pending[#pending + 1] = done end
     local n0 = Ask.tap(screen)
@@ -21520,6 +21521,124 @@ print("A pen pal on a drawing's page (gzreader_drawask.lua): ✦ and the AI writ
     check(r0 == 0 and rr == 1 and w2.text == "About 1,939." and Ask.info(w2).state == "answer",
         "pen pal: a page opened with Wi-Fi on asks what's waiting (never turning Wi-Fi on for it)")
     check(Ask.busy[w2] == nil and Ask.info(w2).asking == nil, "pen pal: that it's asking isn't kept in the drawing")
+    -- what's been asked is known by the strokes themselves (each carries its answer's id), not by where it was
+    ;(function()
+        function sk:removeText(el) self.text_gone[el] = true end
+        local id1, id3 = Ask.info(a1).id, Ask.info(a3).id
+        check(type(id1) == "string" and id1 ~= id3 and id3 ~= Ask.info(a2).id and all[1].ask == id1 and Ask.info(w2).id == q2[1].ask,
+            "pen pal: every answer has an id, and its question's strokes carry it")
+        local n_before = #asked
+        Ask.tap(screen)
+        check(#asked == n_before, "pen pal: ✦ with everything on the page asked about asks nothing")
+        -- the question erased, its answer left; a new question written in the same place
+        local old = Ask.marked(sk.strokes, id3)
+        for _i, st in ipairs(old) do st.gone = true end
+        local q3 = { stroke(100, 180, 300, 220), stroke(310, 180, 420, 220) }
+        for _i, st in ipairs(q3) do sk.strokes[#sk.strokes + 1] = st end
+        local keep_live = sk.live
+        function sk:live() local o = {}; for _i, st in ipairs(self.strokes) do if not st.gone then o[#o + 1] = st end end; return o end
+        Ask.tap(screen)
+        local w3 = sk.texts[#sk.texts]
+        check(#old > 0 and #asked == n_before + 1 and asked[#asked].text:find("numbered 1 to 1", 1, true) and Ask.info(w3).state == "waiting"
+            and q3[1].ask == Ask.info(w3).id and q3[1].ask ~= id3,
+            "pen pal: a question erased and a new one written where it was: the new one is asked (it said \"Write a question\" before)")
+        -- what was asked is erased before the answer comes: the box goes, nothing is put on the page
+        for _i, st in ipairs(q3) do st.gone = true end
+        local texts_before = #sk:liveTexts()
+        pending[#pending]('{"replies":[{"boxes":[1],"reply":"Too late"}]}')
+        check(sk.text_gone[w3] == true and #sk:liveTexts() == texts_before - 1 and Ask.busy[w3] == nil,
+            "pen pal: the question erased while the answer was on its way: the answer is dropped and its box taken off")
+        -- a box left waiting whose question is gone: taken off at ✦ instead of sitting there for good
+        local q4 = { stroke(100, 900, 300, 940) }
+        sk.strokes[#sk.strokes + 1] = q4[1]
+        Ask.tap(screen)
+        local w4 = sk.texts[#sk.texts]
+        pending[#pending](nil, "no Wi-Fi")
+        check(Ask.info(w4).state == "waiting" and w4.text:find("No answer yet (no Wi-Fi)", 1, true) ~= nil, "pen pal: no Wi-Fi: the box says so and waits")
+        q4[1].gone = true
+        local n4 = #asked
+        said = nil
+        package.loaded["ui/widget/infomessage"] = { new = function(_, o) said = o.text; return o end }
+        Ask.tap(screen)
+        package.loaded["ui/widget/infomessage"] = real_info
+        check(sk.text_gone[w4] == true and #asked == n4 and tostring(said):find("then tap ✦", 1, true) ~= nil,
+            "pen pal: a waiting box whose question was erased is taken off at ✦")
+        -- an ask that never comes back isn't \"asking\" for ever
+        local q5 = { stroke(100, 1000, 300, 1040) }
+        sk.strokes[#sk.strokes + 1] = q5[1]
+        Ask.tap(screen)
+        local w5 = sk.texts[#sk.texts]
+        local n5 = #asked
+        Ask.tap(screen)
+        check(#asked == n5 and Ask.asking(w5) == true and Ask.asking(w5, os.time() + Ask.BUSY_SECONDS - 1) == true, "pen pal: asking: ✦ again waits")
+        check(Ask.asking(w5, os.time() + Ask.BUSY_SECONDS) == false and Ask.busy[w5] == nil, "…but not for ever: after " .. Ask.BUSY_SECONDS .. " s it can be asked again")
+        Ask.tap(screen)
+        check(#asked == n5 + 1, "…and ✦ then asks it again")
+        pending[#pending]('{"replies":[{"boxes":[1],"reply":"Five"}]}')
+        -- an answer from before the ids still counts by its question's area; what's written elsewhere is new
+        local legacy = { text = "old", x = 0, y = 0, width = 10, height = 10, customData = { gzAsk = { state = "answer", q = { 0, 0, 50, 50 } } } }
+        local inside_old, outside = stroke(10, 10, 30, 30), stroke(600, 600, 700, 640)
+        local un = Ask.unasked({ inside_old, outside, all[1] }, { { 0, 0, 100, 100 } }, function(st) return st.box end, { [id1] = true })
+        check(#un == 1 and un[1] == outside and Ask.info(legacy).id == nil, "pen pal: an answer made before the ids covers its area, as it did")
+        local un2 = Ask.unasked({ all[1] }, {}, function(st) return st.box end, {})
+        check(#un2 == 1, "pen pal: an answer erased: its question can be asked again")
+        -- a stroke from the drawing keeps the id in the drawing (customData.gzAsked), and gets it back when opened
+        local from_file = { box = { x0 = 0, y0 = 0, x1 = 1, y1 = 1 }, el = { type = "freedraw" } }
+        Ask.mark({ from_file }, "abc")
+        check(from_file.ask == "abc" and from_file.el.customData.gzAsked == "abc" and Ask.left({ from_file, { gone = true } }) == 1,
+            "pen pal: the id is kept with the stroke in the drawing")
+        check(ssrc_ask:find('local ask = type(el.customData) == "table" and el.customData.gzAsked or nil', 1, true) ~= nil
+            and ssrc_ask:find("el.customData.gzAsked = st.ask", 1, true) ~= nil,
+            "…read when a drawing is opened, written when it's saved")
+        sk.live = keep_live
+    end)()
+    -- AI.ask always answers once: it waits its turn behind other background work, and says when Wi-Fi never came
+    ;(function()
+        local UIMq = require("ui/uimanager")
+        local Netq, Asyncq = require("gzreader_net"), require("gzreader_async")
+        local keep_run, keep_bg, keep_in, keep_post, keep_usb = Netq.run, Asyncq.background, UIMq.scheduleIn, AI.post, Netq.usb
+        local later, bg = {}, {}
+        UIMq.scheduleIn = function(_s, secs, fn) later[#later + 1] = { secs = secs, fn = fn } end
+        Asyncq.background = function(_fn, done) bg[#bg + 1] = done end
+        Netq.usb = nil
+        Netq.run = function(fn) fn() end
+        local got = {}
+        real_ask(plugin, { text = "q", what = "test" }, function(text, why) got[#got + 1] = { text, why } end)
+        bg[1](nil, "busy")
+        check(#got == 0 and #later == 1 and later[1].secs == AI.BUSY_WAIT, "AI.ask: other background work running (a drawing being saved): it waits, it doesn't give up")
+        later[1].fn()
+        check(#bg == 2, "…and asks again a moment later")
+        bg[2](200, '{"content":[{"type":"text","text":"Hello"}]}')
+        check(#got == 1 and got[1][1] == "Hello", "…and the answer comes (" .. tostring(got[1] and got[1][2]) .. ")")
+        later, bg, got = {}, {}, {}
+        real_ask(plugin, { text = "q", what = "test" }, function(text, why) got[#got + 1] = { text, why } end)
+        for _i = 1, AI.BUSY_TRIES do bg[#bg](nil, "busy"); later[#later].fn() end
+        bg[#bg](nil, "busy")
+        check(#got == 1 and got[1][1] == nil and got[1][2] == "no answer (busy)" and #bg == AI.BUSY_TRIES + 1, "…busy for too long: told so, once")
+        -- Wi-Fi never comes: gzreader_net drops the request silently; the one who asked is told
+        later, bg, got = {}, {}, {}
+        local held
+        Netq.run = function(fn) held = fn end
+        real_ask(plugin, { text = "q", what = "test" }, function(text, why) got[#got + 1] = { text, why } end)
+        check(#got == 0 and #later == 1 and later[1].secs == AI.WIFI_WAIT and AI.WIFI_WAIT > 90, "AI.ask: no Wi-Fi yet: it waits for it")
+        later[1].fn()
+        check(#got == 1 and got[1][2] == "no Wi-Fi", "…Wi-Fi never came: told \"no Wi-Fi\" (it waited for ever before)")
+        held()
+        check(#bg == 0 and #got == 1, "…and Wi-Fi coming after that asks nothing")
+        -- Wi-Fi comes in time: the wait does nothing
+        later, bg, got = {}, {}, {}
+        real_ask(plugin, { text = "q", what = "test" }, function(text, why) got[#got + 1] = { text, why } end)
+        held()
+        later[1].fn()
+        check(#got == 0 and #bg == 1, "…Wi-Fi came in time: asked, and no \"no Wi-Fi\"")
+        -- a Kindle that syncs through a computer: told at once
+        later, bg, got = {}, {}, {}
+        Netq.usb = true
+        Netq.run = function() end
+        real_ask(plugin, { text = "q", what = "test" }, function(text, why) got[#got + 1] = { text, why } end)
+        check(#later == 1 and later[1].secs == 0, "…no Wi-Fi on this Kindle: told at once")
+        Netq.run, Asyncq.background, UIMq.scheduleIn, AI.post, Netq.usb = keep_run, keep_bg, keep_in, keep_post, keep_usb
+    end)()
     -- the fonts: Caveat for answers, Patrick Hand for boxes in it from memos, else the usual
     check(Ask.face({ fontFamily = "system-ui, sans-serif" }, 20) == nil and Ask.face(a1, 20) ~= nil and Ask.face({ fontFamily = "'Caveat', cursive" }, 20) ~= nil
         and Ask.face({ fontFamily = "'Patrick Hand', cursive" }, 20) ~= nil and io.open(PLUGIN .. "/fonts/Caveat-Regular.ttf") ~= nil

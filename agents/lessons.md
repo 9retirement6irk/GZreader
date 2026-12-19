@@ -51,6 +51,8 @@ Still true. Add to this, under the heading a lesson belongs to; don't re-learn i
 
 **Found in December 2026** *(some of these describe work in pull requests #725 to #733, open when this was written)*
 - Fit pictures reopens the book: anything scheduled for the next tick from a reader menu row must check that the reader still has its document.
+- `Net.run(fn)` never calls `fn` when Wi-Fi doesn't come, and says nothing: a caller that keeps a "busy" flag must time out by itself (`AI.ask` does; `gzreader_async.background` answers `nil, "busy"` when another background job is running, which is a reason to wait, not to fail).
+- Know what has been handled by marking the thing itself (the pen pal marks strokes with their answer's id), not by where it was on the page: what's erased and rewritten in the same place is new.
 - INFO log lines are buffered for up to 5 seconds. Around a step that can stop KOReader natively, write with `Log.infoNow(false, …)`.
 - A handle from `PdfMarkup.open` must not be used after `close`: MuPDF is called with empty pointers and KOReader stops; `pcall` doesn't help.
 - New tests at the very end of `run_tests.lua` keep a PR out of the test build (every PR adds there). Put them beside the tests of the same feature.

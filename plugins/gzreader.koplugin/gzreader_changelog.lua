@@ -15,6 +15,8 @@ return {
             { short = "Crop & Fill trims the paper around scanned pages", text = "In Layout → Fit pictures, choose Crop & Fill to enlarge a scan by trimming pale margins. The choice stays with the book. Select Fill to show the whole picture again." },
             { short = "Scribe pen recovery, drawing sync and Wi-Fi retries", text = "After a display timeout, ink can resume after the full refresh. Offline drawing edits use the attachment on the correct note. The Kindle checks for a connection even when Wi-Fi comes back quietly." },
             { short = "Closed games, Mahjong tiles and photo setup", text = "The games list refreshes when a room disappears. Updates keep the font used by Mahjong. Immich setup explains the optional permission to show your name." },
+            { short = "The AI pen pal (✦ in a drawing) answers a new question written where an erased one was", text = "✦ said \"Write a question\" when you erased a question, left its answer, and wrote a new question in the same place: it went by where questions had been. It now goes by the writing itself, so the new question is asked, and erasing an answer lets its question be asked again. A box left waiting for a question that has been erased is taken off." },
+            { short = "The AI pen pal no longer gives up while a drawing is being saved, or hangs when Wi-Fi doesn't come", text = "An AI question asked while the Kindle was saving the drawing in the background came back as \"no answer (busy)\"; it now waits its turn. When Wi-Fi never connected the question stayed \"asking\" for good and ✦ did nothing; it now says there's no Wi-Fi so you can try again. The same goes for the other AI features (Explain, Translate, handwriting to text)." },
         },
     },
     {
