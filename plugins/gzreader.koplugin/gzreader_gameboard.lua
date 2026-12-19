@@ -390,7 +390,8 @@ end
 function Board.flashcardDecks(o)
     o = o or {}
     local out = {}
-    local notes = o.notes
+    local lock = package.loaded.gzreader_lock
+    local notes = lock and lock.private() and {} or o.notes
     if not notes then
         local ok, cache = pcall(function() return require("gzreader_memos").loadCache() end)
         notes = ok and cache and cache.notes or {}
