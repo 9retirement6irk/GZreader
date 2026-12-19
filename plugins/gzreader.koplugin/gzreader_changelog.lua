@@ -43,6 +43,7 @@ return {
             { short = "Pen pal and other direct AI requests reconnect once after an early TLS record error", text = "If the secure connection reports a bad record MAC before the question starts sending, GZreader tries a fresh connection once. It avoids repeating a question that may already have reached the service." },
             { short = "Scribe keeps wide pen and eraser updates small", text = "When a broad stroke or an eraser pass needs several screen updates, each strip now stays under the same size limit as a small pen stroke." },
             { short = "Scribe Colorsoft refreshes coloured ink when you pause", text = "Coloured strokes get one colour refresh together when you pause. Erasing over shaded paper restores the tint in the erased area." },
+            { short = "Colorsoft can check pages for small areas of colour", text = "Under Colour refresh, try Detect colour on pages for coloured text and small illustrations that stay grey. It can take longer to turn a page. Pictures and highlights remains the default." },
         },
     },
     {

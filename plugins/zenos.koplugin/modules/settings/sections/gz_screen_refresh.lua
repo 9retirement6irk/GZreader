@@ -70,6 +70,7 @@ function M.build(ctx)
             help_text = _("How this Kindle's screen is refreshed so that pictures, covers, wallpapers and the sleep screen show their colours."),
             sub_item_table = {
                 choice("colour", _("Pictures and highlights"), _("Pages with pictures, colour highlights, covers, wallpapers and the sleep screen are refreshed for colour; pages of text keep the usual page turn.")),
+                choice("detect", _("Detect colour on pages"), _("Also check page pixels for small areas of colour that might otherwise stay grey. This can slow down page turns.")),
                 choice("every", _("Every page"), _("Every page is refreshed for colour, pages of text too. Try this if something that should be in colour stays grey.")),
                 choice("nodither", _("Usual refreshes, colour kept"), _("The usual refreshes, without the screen's own grey dithering (which removes colour). Colours can look paler.")),
                 choice("off", _("Off"), _("The usual refreshes: pictures in greys, except under menus.")),
