@@ -842,7 +842,13 @@ function M.open(on_connected, settings_subpage, plugin)
             end
             if scanned == false then
                 logger.warn("adapter scan failed:", tostring(result))
-                if legacy then legacy_notice() else show_status(_("Scanning for Wi-Fi networks timed out.")) end
+                if legacy then
+                    legacy_notice()
+                elseif result == "scan unavailable" then
+                    show_status(_("Unable to communicate with the Wi-Fi backend"))
+                else
+                    show_status(_("Scanning for Wi-Fi networks timed out."))
+                end
                 return
             end
             local scanned_networks, scan_error
