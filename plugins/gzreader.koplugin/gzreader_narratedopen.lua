@@ -869,6 +869,7 @@ end
 --- The question for a narrated BookOrbit book being downloaded: `info` =
 --- { narrated = bytes, text = bytes or nil }; go("original" | "audioless_epub").
 function Open.askDownload(title, info, go)
+    if not Open.sound() then return go("audioless_epub") end
     local ButtonDialog = require("ui/widget/buttondialog")
     local d
     local function pick(v) return function() UIManager():close(d); go(v) end end
@@ -938,6 +939,7 @@ end
 --- Whether a book's hold menu offers Download with narration: a BookOrbit
 --- EPUB on the Kindle whose copy has no narration (BookOrbit is asked when tapped).
 function Open.canAddNarration(p, path)
+    if not Open.sound() then return false end
     if not (p and type(path) == "string" and path:lower():match("%.epub$")) then return false end
     local okb, backend = pcall(function() return p:backend() end)
     if not okb or backend ~= "bookorbit" then return false end
