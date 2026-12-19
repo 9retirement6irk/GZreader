@@ -288,10 +288,23 @@ end
 
 --- New ink in `rects` (screen pixels), shown now in pen mode. False when
 --- pen mode can't be used just now (the caller shows it the ordinary way).
-function PenMode.ink(screen, rects)
+function PenMode.ink(screen, rects, live)
     if not PenMode.enter(screen) then return false end
     local list = PenMode.split(rects)
     PenMode.sending = true
+    if live and not PenMode.colour_failed then
+        local ok, sent = pcall(live.send, screen, list)
+        if ok and sent then
+            PenMode.sending = false
+            PenMode.last_ink = PenMode.now()
+            count("updates", #list)
+            count("colour", #list)
+            count("runs")
+            return true, true
+        end
+        -- Retry this run via KOReader. Keep all subsequent runs on the old path.
+        PenMode.colour_failed = true
+    end
     for _i, r in ipairs(list) do
         local ok, err = pcall(screen.refreshFast, screen, r.x, r.y, r.w, r.h)
         -- A watchdog reset inside refreshFast has switched the driver off.

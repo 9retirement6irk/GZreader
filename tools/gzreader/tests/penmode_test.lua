@@ -215,5 +215,51 @@ print("== its waits, for the log: counted by length, the long ones written as th
     PenMode.failed = nil
 end)()
 
+print("== Scribe Colorsoft live ink")
+;(function()
+    if not arg[2] then return end
+    package.path = arg[2] .. "/?.lua;" .. package.path
+    local ffi = require("ffi")
+    require("ffi/mxcfb_kindle_h")
+    local Live = require("gzreader_liveink")
+    local screen = { device = { model = "KindleScribeColorSoft" }, waveform_fast = 1, refresh_pixel_size = 1,
+        fd = 99, marker = 31, _gz_colour_refresh = true, update_data = ffi.new("struct mxcfb_update_data_mtk"),
+        isColorEnabled = function() return true end,
+        calculateRealCoordinates = function(_, x, y, w, h) return x + 2, y + 7, w, h end,
+        _get_next_marker = function(s) s.marker = s.marker + 1; return s.marker end,
+        bb = { getBoundedRect = function(_, x, y, w, h) return x, y, w, h end,
+            getPhysicalRect = function(_, x, y, w, h) return 800 - y - h, x, h, w end } }
+    screen.update_data.flags = 2
+    check(Live.supported(screen), "matching Scribe Colorsoft and MTK layout")
+    screen.device.model = "KindleScribe"
+    check(not Live.supported(screen), "no live colour on an ordinary Scribe")
+    screen.device.model = "KindleScribeColorSoft"
+    local rects = { { x = 10, y = 15, w = 20, h = 25 }, { x = 30, y = 15, w = 1, h = 25 } }
+    local calls = 0
+    local function capture(_, data)
+        calls = calls + 1
+        local r = data.update_region
+        check(r.left == 753 and r.top == (calls == 1 and 12 or 31) and r.width == 25 and r.height == (calls == 1 and 20 or 2),
+            "apply viewport and rotation, include the final one-pixel strip")
+        check(data.flags == 0 and data.waveform_mode == 1 and data.update_mode == 0 and data.temp == 4096
+            and data.hist_bw_waveform_mode == 1 and data.hist_gray_waveform_mode == 2 and data.update_marker == 31 + calls,
+            "partial DU without forced monochrome or dithering, using the next marker")
+        return 0
+    end
+    check(Live.send(screen, rects, capture) and calls == 2 and screen.update_data.flags == 2, "ordinary refresh data untouched")
+    check(not Live.send(screen, rects, function() return -1 end) and screen.marker == 33, "failed submission restores the last valid marker")
+    screen.night_mode = true
+    check(not Live.send(screen, rects, capture) and calls == 2, "night mode stays on the original path")
+    local tries, ordinary = 0, 0
+    local sender = { send = function() tries = tries + 1; return false end }
+    screen.refreshFast = function() ordinary = ordinary + 1 end
+    local on, last = PenMode.on, PenMode.last_ink
+    PenMode.on = true
+    local sent, live = PenMode.ink(screen, rects, sender)
+    local again = PenMode.ink(screen, rects, sender)
+    check(sent and not live and again and tries == 1 and ordinary == 2, "unavailable live ink retries normally and stays on the fallback")
+    PenMode.on, PenMode.last_ink, PenMode.colour_failed = on, last, nil
+end)()
+
 print(string.format("pen mode: %d passed, %d failed", pass, fail))
 os.exit(fail == 0 and 0 or 1)
