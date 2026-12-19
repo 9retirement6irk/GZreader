@@ -368,7 +368,7 @@ def page(config, title, body, user=None, csrf=None, tab=None, lock=False):
         tabs = [("users", "Users", "/"), ("devices", "Devices", "/devices"), ("games", "Games", "/play"), ("ai", "AI", "/ai"),
                 ("activity", "Activity", "/activity")]
         # (the packs Kindles download: stickers, paper, wallpapers and ornaments, a sub-tab each; a member's own, a manager's every one)
-        tabs.append(("customization", "Customization", "/stickers"))
+        tabs.append(("customization", "Customization", "/sleep-and-wallpaper"))
         on = "customization" if tab in CUSTOMIZATION_KEYS else "games" if tab == "play" else tab
         for key, label, path in tabs:
             top += '<a class="tab%s" href="%s%s" title="%s">%s<span class="l">%s</span></a>' % (" on" if on == key else "", escape(config.prefix), path, label, icon(key), label)
@@ -1598,9 +1598,10 @@ def subtabs(config, on, label, items):
     return '<nav class="subtabs" aria-label="%s">%s</nav>' % (escape(label), "".join(out))
 
 
-# The Customization tab's own tabs (managers): the packs the hub's Kindles draw and dress Home with, and the daily paper.
-CUSTOMIZATION = (("stickers", "Stickers", "/stickers"), ("papers", "Paper", "/papers"), ("wallpapers", "Wallpapers", "/wallpapers"),
-                 ("ornaments", "Ornaments", "/ornaments"), ("dailypaper", "Daily paper", "/dailypaper"))
+# The Customization tab's own tabs: each person's sleep and wallpaper settings, the packs the hub's Kindles draw and dress Home with,
+# and (managers) the daily paper.
+CUSTOMIZATION = (("sleep", "Sleep and wallpaper", "/sleep-and-wallpaper"), ("stickers", "Stickers", "/stickers"), ("papers", "Paper", "/papers"),
+                 ("wallpapers", "Wallpapers", "/wallpapers"), ("ornaments", "Ornaments", "/ornaments"), ("dailypaper", "Daily paper", "/dailypaper"))
 CUSTOMIZATION_KEYS = tuple(k for k, _n, _p in CUSTOMIZATION)
 
 
@@ -1734,6 +1735,70 @@ def games_tabs(config, on):
     return subtabs(config, on, "Games", (("play", "Play", "/play"), ("games", "Rooms and scores", "/games")))
 
 
+# ---------------------------------------------------------------- sleep and wallpaper (gzhub/sleepwall.py, static/sleepwall.js)
+ICONS["sleep"] = "M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"
+ACTIVITY_MARKS_MORE = {"wallpaper": ("Wallpaper", "")}  # (put with ACTIVITY_MARKS below)
+
+SLEEPWALL_STYLE = """
+.sw { max-width: 920px; }
+.sw .card { padding: 18px 22px 22px; margin: 0 0 18px; }
+.sw h2 { margin: 0 0 4px; }
+.sw .lead { color: var(--soft); margin: 0 0 14px; }
+.sw .homegrid { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 22px; align-items: start; }
+.sw .frame { width: 180px; aspect-ratio: 1072 / 1448; border: 2px solid var(--ink); border-radius: 12px; background: #fff; position: relative; overflow: hidden;
+  box-shadow: 5px 6px 0 rgba(0,0,0,.18); }
+.sw .frame img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.sw .frame .shelf { position: absolute; left: 12px; right: 12px; height: 7px; background: rgba(60,40,20,.55); border-radius: 3px; }
+.sw .frame .word { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 14px; color: #777; font-size: 14px; }
+.sw .choices { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 0 0 12px; }
+.sw .choices label, .sw .row label { display: inline-flex; gap: 7px; align-items: center; cursor: pointer; margin: 0; font-size: 16px; letter-spacing: 0;
+  text-transform: none; color: var(--ink); }
+.sw .choices input, .sw .row input[type=checkbox] { width: 18px; height: 18px; margin: 0; accent-color: var(--terra); }
+.sw .packname { font-weight: 700; margin: 12px 0 6px; display: flex; gap: 10px; align-items: baseline; }
+.sw .packname small { font-weight: 400; color: var(--soft); }
+.sw .pics { display: grid; grid-template-columns: repeat(auto-fill, minmax(86px, 1fr)); gap: 10px; }
+.sw .pic { appearance: none; border: 2px solid var(--rule); border-radius: 10px; background: #fff; padding: 0; cursor: pointer; overflow: hidden;
+  aspect-ratio: 1 / 1; position: relative; min-height: 0; box-shadow: none; }
+.sw .pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.sw .pic.on { border-color: var(--terra); box-shadow: 0 0 0 3px var(--terra); }
+.sw .pic.add { display: grid; place-items: center; color: var(--soft); font-size: 13px; border-style: dashed; padding: 6px; text-align: center; }
+.sw .row { display: flex; flex-wrap: wrap; gap: 10px 22px; align-items: center; margin: 14px 0 0; }
+.sw .row input[type=range] { width: 200px; }
+.sw .modes { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; }
+.sw .mode { appearance: none; text-align: left; border: 2px solid var(--rule); border-radius: 12px; background: var(--paper, #fff); color: var(--ink);
+  padding: 10px 12px; cursor: pointer; font: 600 15px var(--serif); min-height: 0; box-shadow: none; display: flex; flex-direction: column;
+  align-items: flex-start; justify-content: center; gap: 3px; }
+.sw .mode small { color: var(--soft); font-size: 12.5px; font-weight: 400; }
+.sw .mode.on { border-color: var(--terra); box-shadow: 0 0 0 3px var(--terra); }
+.sw .say { min-height: 1.4em; color: var(--soft); }
+.sw .say.bad { color: #9b2c1f; }
+@media (max-width: 640px) { .sw .homegrid { grid-template-columns: 1fr; } .sw .frame { width: 150px; } }
+"""
+
+
+def sleepwall_page(config, user, csrf, person, people):
+    """Customization → Sleep and wallpaper: `person`'s Home background and sleep screen, the same on all their Kindles
+    (gzhub/sleepwall.py). A manager can choose whose (`people`). Its script (static/sleepwall.js) fills it in."""
+    pre = escape(config.prefix)
+    whose = ""
+    if user["is_admin"] and len(people) > 1:
+        options = "".join('<option value="%d"%s>%s</option>' % (one["id"], " selected" if one["id"] == person["id"] else "",
+                                                                 escape("You" if one["id"] == user["id"] else person_name(one)))
+                          for one in people)
+        whose = ('<form method="get" action="%s/sleep-and-wallpaper" class="tools"><label>Whose <select name="person" aria-label="Whose">%s</select></label>'
+                 '<button class="plain">Show</button></form>' % (pre, options))
+    mine = person["id"] == user["id"]
+    note = ("How %s Kindles look between books: the picture behind Home and the tabs, and the sleep screen. Set here, they're the same on every Kindle "
+            "of %s, from each one's next check-in; a change made on a Kindle shows here after its check-in."
+            % (("your", "yours") if mine else (escape(person_name(person)) + "'s", escape(person_name(person)) + "'s")))
+    body = ('<style>%s%s</style><div class="userhead"><h1>Customization</h1></div>%s%s<p class="note">%s</p>'
+            '<div id="sleepwall" class="sw" data-prefix="%s" data-csrf="%s" data-person="%d" data-mine="%s" data-name="%s">'
+            '<p class="note">This page needs JavaScript.</p></div><script src="%s/static/sleepwall.js"></script>'
+            % (NOTES_STYLE, SLEEPWALL_STYLE, custom_tabs(config, "sleep", user), whose, note, pre, escape(csrf or ""), person["id"], "1" if mine else "",
+               escape(person_name(person)), pre))
+    return page(config, "Sleep and wallpaper", body, user, csrf, "sleep")
+
+
 NOTES_STYLE = """
 .subtabs { display: flex; gap: 8px; margin: -6px 0 14px; flex-wrap: wrap; }
 .subtab { display: inline-flex; align-items: center; gap: 7px; padding: 7px 16px; border-radius: 999px; border: 1.5px solid var(--rule); color: var(--soft);
@@ -1849,7 +1914,7 @@ def activity_page(config, user, csrf, rows, more, names, person, manager):
                   % (escape(config.prefix), options))
     lines = []
     for row in rows:
-        mark, cls = ACTIVITY_MARKS.get(row["kind"], ("Hub", ""))
+        mark, cls = ACTIVITY_MARKS.get(row["kind"]) or ACTIVITY_MARKS_MORE.get(row["kind"], ("Hub", ""))
         lines.append('<tr data-kind="%s"><td class="when"><time datetime="%s" title="%s">%s</time></td><td><span class="mark %s">%s</span></td><td>%s</td>%s</tr>'
                      % (escape(row["kind"]), time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(row["at"])), escape(stamp(row["at"])), escape(ago(row["at"])),
                         cls, escape(mark), escape(row["text"]), ('<td class="note">%s</td>' % escape(row["origin"])) if manager else ""))

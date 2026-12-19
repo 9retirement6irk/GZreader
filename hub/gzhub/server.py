@@ -415,6 +415,8 @@ class RequestHandler(BaseHTTPRequestHandler):
             return self.pictures_portal("wallpapers", path, get, user, session)
         if path == "/ornaments" or path.startswith("/ornaments/"):
             return self.pictures_portal("ornaments", path, get, user, session)
+        if path == "/sleep-and-wallpaper" or path.startswith("/sleep-and-wallpaper/") or path == "/static/sleepwall.js":
+            return self.sleepwall_portal(path, get, user, session)
         if path == "/dailypaper" or path.startswith("/dailypaper/") or (get and re.fullmatch(r"/paper/(\d+/preview|pictures/[0-9a-f]{16})", path)):
             return self.dailypaper_portal(path, get, user, session)
         if path == "/play" or path.startswith("/play/") or path == "/static/play.js":
@@ -1518,6 +1520,69 @@ class RequestHandler(BaseHTTPRequestHandler):
         except pictures.Refused as err:
             return self.json(400, {"error": "refused", "why": str(err.args[0]) if err.args else "That can't be done."})
         return self.json(200, self.pack_state(library, user))
+
+    # ------------------------------------------------------------ sleep and wallpaper (each person's own; a manager's for anyone)
+    def sleepwall_portal(self, path, get, user, session):
+        """Customization → Sleep and wallpaper (gzhub/sleepwall.py): the page, its data (`?person=`: whose, a manager's
+        choice), a change (`POST /save {person, rev, home, sleep}`) and the person's own pack for uploads (`POST /pack
+        {person}`: its id; the pictures go there through the Wallpapers page's /wallpapers/upload)."""
+        from . import sleepwall
+        config, db = self.hub.config, self.hub.db
+        if get and path == "/static/sleepwall.js":
+            with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", "sleepwall.js"), "rb") as handle:
+                return self.reply(200, handle.read(), "text/javascript; charset=utf-8")
+        data = {} if get else self.body_json()
+        if data is None:
+            return self.json(400, {"error": "bad_request"})
+        asked = self.query.get("person") if get else data.get("person")
+        number = int(asked) if isinstance(asked, str) and asked.isdigit() else asked if type(asked) is int else None
+        person = user if asked in (None, "") or number == user["id"] else (db.user(number) if user["is_admin"] and number is not None else None)
+        if not person or db.is_guest(person["id"]):
+            return self.reply(404, pages.message(config, "Not found", "There's no such person.", user, session["csrf"])) if get and path == "/sleep-and-wallpaper" \
+                else self.json(404, {"error": "not_found"})
+
+        def view():
+            return dict(sleepwall.view(self.hub, person), person={"id": person["id"], "name": pages.person_name(person), "mine": person["id"] == user["id"]})
+
+        if get:
+            if path == "/sleep-and-wallpaper":
+                people = db.people() if user["is_admin"] else [user]
+                return self.reply(200, pages.sleepwall_page(config, user, session["csrf"], person, people), scripted=True, pictures=True)
+            if path == "/sleep-and-wallpaper/data":
+                return self.json(200, view())
+            return self.json(404, {"error": "not_found"})
+        if not secrets.compare_digest(self.headers.get("X-CSRF-Token") or "", session["csrf"]):
+            return self.json(403, {"error": "out_of_date"})
+        if path == "/sleep-and-wallpaper/pack":
+            try:
+                made = sleepwall.own_pack(self.hub.wallpapers, person["id"], make=True)
+            except pictures.Refused as err:
+                return self.json(400, {"error": "refused", "why": str(err.args[0])})
+            return self.json(200, dict(view(), pack=made))
+        if path != "/sleep-and-wallpaper/save":
+            return self.json(404, {"error": "not_found"})
+        home, sleep = sleepwall.clean_home(data.get("home")), sleepwall.clean_sleep(data.get("sleep"))
+        # (only what this person's Kindles can have: a picture of a wallpaper pack of theirs or the household's; a Kindle's own
+        # picture, or one chosen on it, only kept as it was)
+        packs = {one["slug"]: one for one in self.hub.wallpapers.packs((person["id"], True))}
+        before = sleepwall.shown(sleepwall.read(db, person["id"])[0])["home"]
+        if home["pic"] == "pack" and not (home["pack"] in packs and any(item["file"] == home["id"] for item in self.hub.wallpapers.items(packs[home["pack"]]["id"]))):
+            return self.json(400, {"error": "refused", "why": "That picture isn't on the hub any more. Choose another."})
+        if home["pic"] in ("file", "other") and (home["pic"], home.get("name")) != (before["pic"], before.get("name")):
+            return self.json(400, {"error": "refused", "why": "That picture is a Kindle's own: choose it on the Kindle."})
+        if sleep["source"] == "hub" and sleep["pack"] not in packs:
+            return self.json(400, {"error": "refused", "why": "That pack isn't on the hub any more. Choose another."})
+        rev = data.get("rev") if type(data.get("rev")) is int else -1
+        try:
+            sleepwall.save(db, person["id"], rev, home, sleep)
+        except sleepwall.Stale:
+            return self.json(409, dict(view(), error="changed", why="These changed on a Kindle meanwhile: here they are now. Choose again."))
+        except ValueError:
+            return self.json(400, {"error": "refused", "why": "That can't be kept."})
+        self.hub.log("wallpaper: a person's sleep and wallpaper settings were changed at the hub")
+        self.note("wallpaper", "%s changed %s sleep and wallpaper settings." % (self.who(user), "their" if person["id"] == user["id"] else self.who(person) + "'s"),
+                  user["id"], person["id"])
+        return self.json(200, view())
 
     def api_pictures(self, kind, path, dev):
         """A device reads the hub's packs of `kind`, shaped as GZreader's site serves its own (gzhub/pictures.py): the

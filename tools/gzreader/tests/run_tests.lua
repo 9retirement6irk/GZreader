@@ -32170,6 +32170,132 @@ print("Stickers in drawings (gzreader_stickers.lua): the Memos fork's Kid Pix st
         Wall.OWN_DIR = nil
         package.loaded["common/gz_immich_wallpaper"], package.loaded["common/ui/background"] = kept_bg, kept_ui
     end)()
+    -- the wallpaper and the sleep screen, the same on a person's Kindles through their hub, and set on its page (gzreader_wallsync.lua)
+    ;(function()
+        local Wall = require("gzreader_wallpapers")
+        local WS = require("gzreader_wallsync")
+        local Sync = require("gzreader_hubsync")
+        local SleepMode = require("gzsleepmode")
+        local Packs = require("gzreader_packs")
+        local Async = require("gzreader_async")
+        local Update = require("gzreader_update")
+        local Bg = dofile(PLUGIN .. "/../zenos.koplugin/common/gz_immich_wallpaper.lua")
+        local kept_bg, kept_ui = package.loaded["common/gz_immich_wallpaper"], package.loaded["common/ui/background"]
+        package.loaded["common/gz_immich_wallpaper"] = Bg
+        package.loaded["common/ui/background"] = { validateImage = function() return true end, clearCache = function() end }
+        Bg.plugin = { config = {}, saveConfig = function() end }
+        Bg.FILE = WORK .. "/immich-wallpaper-3.png"
+        local keep = { run = Async.run, idle = Update.idlePlace, fromHub = Packs.fromHub, sleep = {} }
+        for _i, k in ipairs({ "gzreader_sleep_auto", "screensaver_type", "gzreader_sleep_source", "gzreader_sleep_hub_pack" }) do keep.sleep[k] = gsettings[k]; gsettings[k] = nil end
+        local store = Wall.store
+        Wall.OWN_DIR = WORK .. "/own-wallpapers-2"
+        SleepMode.HUB_DIR = WORK .. "/hub-sleep"
+        os.execute("rm -rf '" .. store:dir() .. "' '" .. Wall.OWN_DIR .. "' '" .. SleepMode.HUB_DIR .. "'")
+        store:forget()
+        local fetched = 0
+        local function fromDisk(rel, max)
+            fetched = fetched + 1
+            local fh = io.open(REPO .. "/docs/wallpapers/" .. rel, "rb")
+            if not fh then return 404, "", false end
+            local bytes = fh:read("*a")
+            fh:close()
+            return 200, bytes, #bytes > max
+        end
+        local later = {}
+        Async.run = function(api, fn, done) done(fn(api)) end
+        Packs.fromHub = function() return true end
+        store.hubFetcher = function() return fromDisk end
+        local place = "home"
+        Update.idlePlace = function() return place end
+        local plugin = { store = { hub = { token = "t" } }, saveSoon = function() end }
+        local list = store:fetchList(fromDisk)
+        local oak, linen = list.packs[1].items[1], list.packs[2].items[2]
+
+        local now = WS.get(plugin)
+        check(now.home.pic == "none" and now.home.opacity == 100 and now.home.invert == true and now.sleep.mode == "auto" and now.sleep.source == "folder",
+            "wallpaper sync: nothing chosen: no wallpaper, opacity 100, inverted with dark mode; GZreader's own sleep screen, from the folder")
+        check(Sync.ORDER[3] == "wallpaper" and Sync.SECTIONS.wallpaper.get(plugin).home.pic == "none" and Sync.SECTIONS.wallpaper.merge(plugin, now, { x = 1 }, true).x == 1,
+            "…one of the check-in's documents, after the game board; a Kindle new to the hub takes the hub's")
+        -- the hub's: a picture of a pack this Kindle hasn't, faded, not inverted; Book cover. Taken on Home, the pack downloaded first
+        local doc = { v = 1, home = { pic = "pack", pack = "desk", id = oak.id, opacity = 70, invert = false }, sleep = { mode = "cover", source = "folder" } }
+        place = nil
+        check(WS.apply(plugin, doc) == false and Bg.picture() == nil, "the hub's isn't taken while a book (or anything over Home) is open: the next check-in brings it again")
+        place = "home"
+        check(WS.apply(plugin, doc) == true, "…taken on Home")
+        local path = select(3, WS.installed("desk", oak.id))
+        local opacity, invert = Bg.look()
+        check(path ~= nil and Bg.picture() == path and opacity == 70 and invert == false and SleepMode.current(G_reader_settings) == "cover"
+            and plugin.store.hub.wallpaper.waiting == nil and #Wall.groups() == 1,
+            "…its pack downloaded, its picture the wallpaper at 70% opacity, not inverted with dark mode; the sleep screen Book cover")
+        check(Sync.digest(WS.get(plugin)) == Sync.digest(doc), "…what this Kindle says back is the hub's own document")
+        -- Immich, with no album here: this Kindle keeps its wallpaper, and doesn't send that back as a change
+        local immich = { v = 1, home = { pic = "immich", opacity = 70, invert = false }, sleep = doc.sleep }
+        check(WS.apply(plugin, immich) == true and Bg.picture() == path and not Bg.isOn() and Sync.digest(WS.get(plugin)) == Sync.digest(immich),
+            "the hub's says Immich: a Kindle without an album keeps its wallpaper, and says the hub's back (no change sent)")
+        -- changed here by hand: what it has is what it says
+        Wall.use(Wall.NONE)
+        local mine = WS.get(plugin)
+        check(mine.home.pic == "none" and mine.home.opacity == 70 and Sync.digest(mine) ~= Sync.digest(immich), "…changed on the Kindle: it says what it has now (sent at its next check-in)")
+        -- a picture waited for: used once its pack is here and Home is idle; one changed here meanwhile stands
+        Async.run = function(api, fn, done) later[#later + 1] = function() done(fn(api)) end end
+        local wait = { v = 1, home = { pic = "pack", pack = "paper-cloth", id = linen.id, opacity = 100, invert = true }, sleep = doc.sleep }
+        check(WS.apply(plugin, wait) == true and plugin.store.hub.wallpaper.waiting.id == linen.id and Bg.picture() == nil and #later == 1,
+            "the hub's picture of a pack this Kindle hasn't: its pack is downloaded in the background")
+        place = nil
+        later[1]()
+        check(Bg.picture() == nil and plugin.store.hub.wallpaper.waiting ~= nil and select(3, WS.installed("paper-cloth", linen.id)) ~= nil,
+            "…downloaded while a book is open: used later, not drawn over the book")
+        place = "home"
+        WS.tick(plugin)
+        check(Bg.picture() == select(3, WS.installed("paper-cloth", linen.id)) and plugin.store.hub.wallpaper.waiting == nil
+            and Sync.digest(WS.get(plugin)) == Sync.digest(wait), "…the next check-in on Home: it's the wallpaper, and what the Kindle says is the hub's")
+        later = {}
+        local wait2 = { v = 1, home = { pic = "pack", pack = "nope", id = oak.id, opacity = 100, invert = true }, sleep = doc.sleep }
+        WS.apply(plugin, wait2)
+        Wall.use(Wall.NONE)
+        WS.tick(plugin)
+        check(plugin.store.hub.wallpaper.waiting == nil and Bg.picture() == nil, "…a wallpaper chosen here while one was waited for: that stands")
+        for _i, job in ipairs(later) do job() end
+        Async.run = function(api, fn, done) done(fn(api)) end
+        -- a picture of the Kindle's own, by its name; one chosen on another Kindle: kept as it is here
+        lfs.mkdir(Wall.OWN_DIR)
+        local of = io.open(Wall.OWN_DIR .. "/Lake.jpg", "wb"); of:write("x"); of:close()
+        check(WS.apply(plugin, { v = 1, home = { pic = "file", name = "Lake.jpg", opacity = 100, invert = true }, sleep = doc.sleep })
+            and Bg.picture() == Wall.OWN_DIR .. "/Lake.jpg" and WS.actual(plugin).home.name == "Lake.jpg", "a picture of the Kindle's own, by its name")
+        check(WS.apply(plugin, { v = 1, home = { pic = "other", opacity = 100, invert = true }, sleep = doc.sleep })
+            and Bg.picture() == Wall.OWN_DIR .. "/Lake.jpg", "one chosen on another Kindle: this one keeps its own")
+        -- the sleep screen's pictures from a pack of the hub's
+        local sl = { v = 1, home = { pic = "none", opacity = 100, invert = true }, sleep = { mode = "random_image", source = "hub", pack = "paper-cloth" } }
+        check(WS.apply(plugin, sl) == true and SleepMode.current(G_reader_settings) == "hub" and gsettings.gzreader_sleep_hub_pack == "paper-cloth"
+            and SleepMode.pictureDirs(G_reader_settings, "", false)[1] == SleepMode.HUB_DIR, "the sleep screen: a picture of the hub's pack each time")
+        local n = 0
+        for name in lfs.dir(SleepMode.HUB_DIR) do if name:match("%.jpg$") then n = n + 1 elseif name ~= "." and name ~= ".." then n = n + 100 end end
+        check(n == 5 and plugin.store.hub.sleep_pics == "paper-cloth", "…its five pictures kept for it, and nothing else (no tiles): " .. n)
+        local seen = fetched
+        WS.tick(plugin)
+        check(fetched == seen and WS.sleepNow().pack == "paper-cloth" and Sync.digest(WS.get(plugin)) == Sync.digest(sl),
+            "…not fetched again at each check-in; and what the Kindle says")
+        check(WS.apply(plugin, { v = 1, home = sl.home, sleep = { mode = "auto", source = "hub", pack = "paper-cloth" } }) and SleepMode.current(G_reader_settings) == "hub_auto",
+            "…GZreader's own with the hub's pictures")
+        WS.apply(plugin, { v = 1, home = sl.home, sleep = { mode = "auto", source = "folder" } })
+        local left = 0
+        for name in lfs.dir(SleepMode.HUB_DIR) do if name ~= "." and name ~= ".." then left = left + 1 end end
+        check(SleepMode.current(G_reader_settings) == "auto" and left == 0 and gsettings.gzreader_sleep_hub_pack == nil and gsettings.gzreader_sleep_source == nil,
+            "…back to the folder: the hub's pictures go")
+        check(WS.sleepId({ mode = "random_image", source = "hub" }) == "random_image" and WS.sleepId({ mode = "rm -rf", source = "x" }) == "auto",
+            "a sleep screen the hub's document can't mean: from the folder, or GZreader's own")
+        local lf = io.open(WORK .. "/gzreader.log", "rb")
+        local lt = lf and lf:read("*a") or ""
+        if lf then lf:close() end
+        check(not lt:find("Lake", 1, true), "the names of a Kindle's own pictures aren't logged")
+        os.execute("rm -rf '" .. store:dir() .. "' '" .. Wall.OWN_DIR .. "' '" .. SleepMode.HUB_DIR .. "'")
+        store:forget()
+        store.hubFetcher = nil
+        Wall.OWN_DIR, SleepMode.HUB_DIR = nil, nil
+        Async.run, Update.idlePlace, Packs.fromHub = keep.run, keep.idle, keep.fromHub
+        for k, v in pairs(keep.sleep) do gsettings[k] = v end
+        package.loaded["common/gz_immich_wallpaper"], package.loaded["common/ui/background"] = kept_bg, kept_ui
+    end)()
     local gsrc = io.open(PLUGIN .. "/gzreader_stickergrid.lua"):read("*a")
     check(gsrc:find("local win = Pages.popupRect(full_w, full_h)", 1, true) ~= nil
         and gsrc:find('function Grid:paintTo(bb, x, y) return require("gzreader_drawpages").PaperList.paintTo(self, bb, x, y) end', 1, true) ~= nil

@@ -270,7 +270,7 @@ A Kindle joined to the hub downloads GZreader's English dictionary (9 MB, Open E
 
 ## Stickers: the packs Kindles download
 
-Everyone has a **Customization** tab at the top, with the sub-tabs **Stickers**, **Paper**, **Wallpapers** and **Ornaments** (and **Daily paper** for managers). A member's show only their own packs (see [Your own packs](#your-own-packs) below); a manager's show every pack. **Stickers** shows the Kindle's own [Stickers window](Notes): a sheet with a tab for each sticker pack, to edit. A Kindle joined to the hub gets its sticker packs from here, not from GZreader's site: the Stickers window's **+ Packs** tab lists the hub's packs, and each Kindle downloads only the ones wanted there. A downloaded pack is then kept as the hub has it: after you change it here, the Kindle brings it up to date by itself at its next check-in (about every half hour with Wi‑Fi on), and a pack you remove here is taken off the Kindles that had it. A pack new here isn't downloaded by itself; it shows in + Packs.
+Everyone has a **Customization** tab at the top, with the sub-tabs **Sleep and wallpaper** (below), **Stickers**, **Paper**, **Wallpapers** and **Ornaments** (and **Daily paper** for managers). A member's show only their own packs (see [Your own packs](#your-own-packs) below); a manager's show every pack. **Stickers** shows the Kindle's own [Stickers window](Notes): a sheet with a tab for each sticker pack, to edit. A Kindle joined to the hub gets its sticker packs from here, not from GZreader's site: the Stickers window's **+ Packs** tab lists the hub's packs, and each Kindle downloads only the ones wanted there. A downloaded pack is then kept as the hub has it: after you change it here, the Kindle brings it up to date by itself at its next check-in (about every half hour with Wi‑Fi on), and a pack you remove here is taken off the Kindles that had it. A pack new here isn't downloaded by itself; it shows in + Packs.
 
 - **GZreader's own packs** (Whimsy, Neon dream, Planner) are put in when the hub first starts. After that they're packs like any other: change them or remove them. If you remove one, **Put GZreader's packs back** adds it again as it comes.
 - **+ New pack** makes a pack: type its name in the box that opens there and press Enter. **Rename pack** (or a double-click on the open pack's tab) and **Remove pack** are on its sheet. Names are always typed where they are: Enter or clicking away saves, Esc leaves it as it was. Removing asks on the page, with **Remove** or **Keep**.
@@ -342,6 +342,20 @@ A pack of stickers, paper, wallpapers or ornaments is everyone's (every Kindle o
 - A Kindle that had downloaded a pack it may no longer have takes it off at its next check-in. A Kindle that may now have one finds it in + Packs, as with any new pack.
 - A person can have up to 10 packs of their own of each kind. Their own stickers can be 64 MB together, and their own papers, wallpapers or ornaments a quarter of what the hub keeps of each kind. Everyone's packs count towards the hub's 40 a kind; a person's own don't.
 - When a person is removed from the hub, their own packs go too. A packs file doesn't say whose a pack is: imported packs are everyone's, except that one put in the place of a person's own pack stays theirs.
+
+## Sleep and wallpaper: the same on all your Kindles
+
+**Customization → Sleep and wallpaper** (the tab opens on it) sets how your Kindles look between books: the picture behind Home and the tabs, and the sleep screen. They're the same on every Kindle of yours. Each Kindle takes them at its next check-in, and a change made on a Kindle (Settings → Sleep and wallpaper) shows here after that Kindle's check-in, then goes to your other Kindles.
+
+- **Home background**: **No wallpaper**, **A picture from your Immich album**, or a picture: one of yours, or one of the hub's wallpaper packs. The frame on the left shows it behind Home's shelves. **Opacity** fades it; **Invert with dark mode** is the Kindle's setting of that name. A Kindle without an Immich album keeps its own wallpaper.
+- **+ Upload pictures…** takes photos and pictures. Each is made to fill a screen in the browser (1072 × 1448, a JPEG, its edges cropped) and kept in your own wallpaper pack **Your pictures**, made the first time (see [Your own packs](#your-own-packs)). The last one uploaded becomes your wallpaper.
+- **Sleep screen**: the choices on the Kindle (Settings → Sleep and wallpaper → Wallpaper): the book's cover while reading and a picture elsewhere (GZreader's own), Book cover, A picture, Reading progress, Book status, Today's or This week's calendar (on Kindles with a calendar), and Leave the screen as it is.
+- **Pictures from**, for the two picture ones: the Kindle's screensavers folder, your Immich album, or one of the hub's wallpaper packs. Each Kindle downloads that pack's pictures for its sleep screen, and keeps them up to date when the pack changes. On the Kindle this is "A picture from your hub" in Settings → Sleep and wallpaper → Wallpaper.
+- Every choice is saved at once. If one of your Kindles changed them meanwhile, the page says so and shows what the Kindle has, to choose again.
+- A Kindle takes them only on Home with nothing open over it, so nothing is drawn again over a book. A picture of a pack it hasn't downloaded is downloaded first. A picture only one Kindle has (one of its own, or one chosen there by hand) shows here as that Kindle's; your other Kindles keep theirs.
+- Managers have **Whose** at the top, to set someone else's. A member sees only their own.
+
+The first of your Kindles to check in with this version sends what it has to the hub, and your other Kindles take that, so they all match from then on.
 
 ## What the hub keeps
 

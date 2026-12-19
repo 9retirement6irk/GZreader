@@ -4783,6 +4783,138 @@ class PersonalPacks(HubCase):
         self.assertEqual(self.hub.db.one("SELECT COUNT(*) AS n FROM stickers WHERE pack_id = ?", (made,))["n"], 0)
 
 
+class SleepAndWallpaper(HubCase):
+    """Customization → Sleep and wallpaper (gzhub/sleepwall.py): a person's Home background and sleep screen, kept in the
+    "wallpaper" document their Kindles share at check-in, read and changed on the page."""
+
+    JPEG = Wallpapers.JPEG
+
+    def setUp(self):
+        super().setUp()
+        self.make_admin()
+        self.will = self.hub.db.user_by_name("will")["id"]
+        self.web.post("/people/add", {"csrf": self.web.csrf(), "username": "maya", "display_name": "Maya", "password": "another long one", "password2": "another long one"})
+        self.maya = self.hub.db.user_by_name("maya")["id"]
+        self.maya_web = Client(self.port)
+        self.maya_web.post("/login", {"username": "maya", "password": "another long one"})
+        self.mine = self.enrol(name="Will's Kindle")[1]["token"]
+        _s, text, _h = self.maya_web.post("/devices/add", {"csrf": self.maya_web.csrf()})
+        self.hers = self.enrol(re.search(r'class="code">([A-Z0-9-]+)<', text).group(1), name="Maya's Kindle")[1]["token"]
+
+    call = Stickers.call
+
+    def sync(self, token, **docs):
+        return Client(self.port).api("/api/v1/checkin", {"state": docs}, token)[1].get("state")
+
+    @staticmethod
+    def packed(doc):
+        from gzhub import solo
+        return {"v": 1, "data": solo.pack(doc)}
+
+    @staticmethod
+    def unpacked(value):
+        from gzhub import solo
+        return solo.unpack(value["data"])
+
+    def test_the_page_and_its_first_settings(self):
+        status, text, headers = self.web.get("/sleep-and-wallpaper")
+        self.assertEqual(status, 200)
+        self.assertIn('<script src="/static/sleepwall.js">', text)
+        self.assertIn('<a class="tab on" href="/sleep-and-wallpaper" title="Customization">', text)
+        self.assertRegex(text, r'<a class="subtab on" href="/sleep-and-wallpaper" aria-current="page">.*Sleep and wallpaper</a>')
+        self.assertIn('<option value="%d">Maya</option>' % self.maya, text)  # (a manager chooses whose)
+        self.assertIn("img-src 'self'", headers["Content-Security-Policy"])
+        status, text, headers = self.web.get("/static/sleepwall.js")
+        self.assertEqual((status, headers["Content-Type"]), (200, "text/javascript; charset=utf-8"))
+        self.assertNotIn("innerHTML", text)
+        got = self.call("/sleep-and-wallpaper/data")[1]
+        self.assertEqual((got["rev"], got["known"], got["upload"]), (0, False, None))
+        self.assertEqual(got["settings"], {"home": {"pic": "none", "opacity": 100, "invert": True}, "sleep": {"mode": "auto", "source": "folder"}})
+        self.assertEqual([(p["slug"], p["own"], len(p["items"])) for p in got["packs"]], [("desk", False, 5), ("paper-cloth", False, 5)])
+        self.assertEqual(sorted(got["packs"][0]["items"][0]), ["id", "name", "tile", "type"])
+        self.assertEqual(got["person"], {"id": self.will, "name": "will", "mine": True})
+        # a member: their own page, nobody else's
+        status, text, _h = self.maya_web.get("/sleep-and-wallpaper")
+        self.assertEqual(status, 200)
+        self.assertNotIn('name="person"', text)
+        self.assertNotIn('href="/dailypaper"', text)
+        self.assertEqual(self.maya_web.get("/sleep-and-wallpaper?person=%d" % self.will)[0], 404)
+        self.assertEqual(self.call("/sleep-and-wallpaper/data?person=%d" % self.will, client=self.maya_web)[0], 404)
+        self.assertEqual(self.call("/sleep-and-wallpaper/save", {"person": self.will, "rev": 0, "home": {"pic": "none"}, "sleep": {}}, client=self.maya_web)[0], 404)
+        self.assertEqual(self.call("/sleep-and-wallpaper/save", {"rev": 0, "home": {"pic": "none"}, "sleep": {}}, csrf="wrong")[0], 403)
+
+    def test_chosen_here_taken_by_the_kindles_and_back(self):
+        desk = self.call("/sleep-and-wallpaper/data")[1]["packs"][0]
+        oak = desk["items"][0]["id"]
+        status, got = self.call("/sleep-and-wallpaper/save", {"rev": 0, "home": {"pic": "pack", "pack": "desk", "id": oak, "opacity": 70, "invert": False},
+                                                              "sleep": {"mode": "random_image", "source": "hub", "pack": "paper-cloth"}})
+        self.assertEqual((status, got["rev"], got["known"]), (200, 1, True))
+        self.assertEqual(got["settings"]["home"], {"pic": "pack", "pack": "desk", "id": oak, "opacity": 70, "invert": False})
+        self.assertIn("wallpaper: a person's sleep and wallpaper settings were changed at the hub", self.log)
+        self.assertIn("will changed their sleep and wallpaper settings.", [row["text"] for row in self.hub.db.activity()])
+        # his Kindle, which never had the hub's, sends its own and gets the hub's back to take; then they're level
+        here = {"v": 1, "home": {"pic": "none", "opacity": 100, "invert": True}, "sleep": {"mode": "auto", "source": "folder"}}
+        answer = self.sync(self.mine, wallpaper={"rev": 0, "value": self.packed(here)})["wallpaper"]
+        self.assertEqual((answer["rev"], answer["conflict"]), (1, True))
+        taken = self.unpacked(answer["value"])
+        self.assertEqual((taken["home"]["pic"], taken["home"]["id"], taken["home"]["opacity"], taken["sleep"]["pack"]), ("pack", oak, 70, "paper-cloth"))
+        self.assertEqual(self.sync(self.mine, wallpaper={"rev": 1}), {"wallpaper": {"rev": 1}})
+        # changed on the Kindle (a picture of its own, kept as it is): the page shows it, and keeps what it doesn't know
+        own = dict(taken, home={"pic": "file", "name": "Lake at dawn.jpg", "opacity": 70, "invert": False, "later": "kept"})
+        self.assertEqual(self.sync(self.mine, wallpaper={"rev": 1, "value": self.packed(own)}), {"wallpaper": {"rev": 2}})
+        got = self.call("/sleep-and-wallpaper/data")[1]
+        self.assertEqual((got["rev"], got["settings"]["home"]), (2, {"pic": "file", "name": "Lake at dawn.jpg", "opacity": 70, "invert": False}))
+        # a page still showing version 1: told to look again, and given what's there now
+        status, stale = self.call("/sleep-and-wallpaper/save", {"rev": 1, "home": {"pic": "none"}, "sleep": {}})
+        self.assertEqual((status, stale["error"], stale["rev"], stale["settings"]["home"]["pic"]), (409, "changed", 2, "file"))
+        # the Kindle's own picture can be kept (its opacity changed), not chosen anew; a change keeps what the page doesn't know
+        self.assertEqual(self.call("/sleep-and-wallpaper/save", {"rev": 2, "home": {"pic": "file", "name": "Another.jpg"}, "sleep": {}})[0], 400)
+        status, got = self.call("/sleep-and-wallpaper/save", {"rev": 2, "home": dict(got["settings"]["home"], opacity=40), "sleep": got["settings"]["sleep"]})
+        self.assertEqual((status, got["rev"]), (200, 3))
+        kept = self.unpacked(json.loads(self.hub.db.state(self.will, "wallpaper")[0]))
+        self.assertEqual((kept["home"]["later"], kept["home"]["opacity"], kept["home"]["name"]), ("kept", 40, "Lake at dawn.jpg"))
+        # only what his Kindles can have
+        for home, sleep in (({"pic": "pack", "pack": "desk", "id": "0" * 16}, {}), ({"pic": "pack", "pack": "nope", "id": oak}, {}),
+                            ({"pic": "none"}, {"mode": "auto", "source": "hub", "pack": "nope"})):
+            self.assertEqual(self.call("/sleep-and-wallpaper/save", {"rev": 3, "home": home, "sleep": sleep})[0], 400, (home, sleep))
+        # her Kindle: none of his
+        self.assertEqual(self.sync(self.hers, wallpaper={"rev": 0}), {"wallpaper": {"rev": 0}})
+
+    def test_her_own_pictures_and_a_manager_for_her(self):
+        status, made = self.call("/sleep-and-wallpaper/pack", {}, client=self.maya_web)
+        self.assertEqual(status, 200)
+        pack = made["pack"]
+        self.assertEqual(self.call("/sleep-and-wallpaper/pack", {}, client=self.maya_web)[1]["pack"], pack)  # (one, made once)
+        status, up = self.call("/wallpapers/upload?pack=%d&file=lake.jpg" % pack, raw=self.JPEG, client=self.maya_web, ctype="application/octet-stream")
+        self.assertEqual(status, 200)
+        got = self.call("/sleep-and-wallpaper/data", client=self.maya_web)[1]
+        self.assertEqual([(p["name"], p["own"], len(p["items"])) for p in got["packs"]], [("Your pictures", True, 1), ("Desk", False, 5), ("Paper and cloth", False, 5)])
+        self.assertEqual(got["upload"], pack)
+        lake = got["packs"][0]["items"][0]["id"]
+        status, got = self.call("/sleep-and-wallpaper/save", {"rev": 0, "home": {"pic": "pack", "pack": "your-pictures", "id": lake}, "sleep": {"mode": "auto"}},
+                                client=self.maya_web)
+        self.assertEqual((status, got["settings"]["home"]["id"]), (200, lake))
+        # her Kindle can download it; his can't, nor choose it
+        index = json.loads(Client(self.port).request("GET", "/api/v1/wallpapers/index.json", headers={"Authorization": "Bearer " + self.hers})[1])
+        self.assertIn("your-pictures", [p["slug"] for p in index["packs"]])
+        index = json.loads(Client(self.port).request("GET", "/api/v1/wallpapers/index.json", headers={"Authorization": "Bearer " + self.mine})[1])
+        self.assertNotIn("your-pictures", [p["slug"] for p in index["packs"]])
+        self.assertEqual(self.call("/sleep-and-wallpaper/save", {"rev": 0, "home": {"pic": "pack", "pack": "your-pictures", "id": lake}, "sleep": {}})[0], 400)
+        # a manager: her page, her pictures, and a change for her (in the activity log as such)
+        status, text, _h = self.web.get("/sleep-and-wallpaper?person=%d" % self.maya)
+        self.assertEqual(status, 200)
+        self.assertIn('data-person="%d" data-mine=""' % self.maya, text)
+        self.assertIn('<option value="%d" selected>Maya</option>' % self.maya, text)
+        got = self.call("/sleep-and-wallpaper/data?person=%d" % self.maya)[1]
+        self.assertEqual((got["person"]["mine"], got["upload"], got["settings"]["home"]["id"]), (False, pack, lake))
+        status, got = self.call("/sleep-and-wallpaper/save", {"person": self.maya, "rev": 1, "home": dict(got["settings"]["home"], opacity=55),
+                                                              "sleep": {"mode": "cover"}})
+        self.assertEqual((status, got["settings"]["home"]["opacity"], got["settings"]["sleep"]["mode"]), (200, 55, "cover"))
+        self.assertIn("will changed Maya's sleep and wallpaper settings.", [row["text"] for row in self.hub.db.activity()])
+        self.assertEqual(self.unpacked(self.sync(self.hers, wallpaper={"rev": 0})["wallpaper"]["value"])["sleep"]["mode"], "cover")
+        self.assertEqual(self.call("/sleep-and-wallpaper/data?person=9999")[0], 404)
+
+
 class PackFiles(HubCase):
     """Packs as a file (gzhub/packfile.py): one pack, a kind's packs or everything written out, and read back in."""
 

@@ -162,6 +162,15 @@ Documents are kept readable in the database and never logged. `checkin` also tak
 - **Previews**: `/paper/<person>/preview` (managers; a member their own) and `/dailypaper/preview` (GZreader's own feeds, `DEFAULT_URLS`, and the household's), laid out as a newspaper page; pictures from `/paper/pictures/<id>`. Made in the background (the page says so and is asked again); a preview asks the AI for nothing.
 - **The AI's part** (AI → Settings → Daily paper summaries; the gateway's `paper_on`, `paper_model`): off, the gateway refuses `what: "paper"` (`403 paper_off`) and the hub writes none; `paper_model` is the model asked for the paper.
 
+## Sleep and wallpaper
+
+`gzhub/sleepwall.py`, the Customization tab's first page (`/sleep-and-wallpaper`, `static/sleepwall.js`): a person's Home background and sleep screen, kept in their shared-state document `wallpaper` (above; on the Kindle, `gzreader_wallsync.lua`), so every Kindle of theirs has the same ones and a change made on one goes to the others.
+
+- The document: `home = {pic: none|pack|file|immich|other, pack, id (pic pack: a wallpaper pack's slug and a picture's id), name (pic file: a Kindle's own picture), opacity (0–100), invert}` and `sleep = {mode (gzsleepmode.lua's: auto, cover, random_image, readingprogress, bookstatus, gz_calendar, gz_calendar_week, disable…), source: folder|immich|hub, pack (source hub)}`.
+- `GET /sleep-and-wallpaper/data[?person=<id>]` → `{rev, known, settings: {home, sleep}, packs: [{id, slug, name, own, items: [{id, name, type, tile}]}], upload, limits, person}`: the wallpaper packs the person's Kindles can download (theirs first). `?person=` is a manager's; a member asking for someone else gets 404.
+- `POST /sleep-and-wallpaper/save {person?, rev, home, sleep}` writes a new version of the document, as the Play tab does `games` (under the database's lock), only on top of `rev`: otherwise `409 {error: "changed", …the data as it is now}`. A picture must be one of the person's packs' (household or own); a Kindle's own picture (`file`, `other`) can only be kept as it is. Logged without names; the activity log notes who changed whose.
+- `POST /sleep-and-wallpaper/pack {person?}` → `{pack}`: the person's own wallpaper pack "Your pictures" (origin `pictures`), made the first time; the page uploads into it through `/wallpapers/upload` and `/wallpapers/tile`.
+
 ## The vault
 
 The vault's script on a manager's Users page (`gzhub/static/vault.js`) does all the encryption in the manager's browser; the hub stores what it's given.
