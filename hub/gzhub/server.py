@@ -34,6 +34,8 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 from . import auth, backups, dbbackup, dictionary, games, packfile, pages, paper, pictures, stickers
 from .config import Config
+from . import aigateway
+from . import dailypaper
 from .db import Database
 
 VERSION = "0.1.0"
@@ -157,6 +159,7 @@ class Hub:
         self.codes = auth.Attempts(limit=10, wait=60)
         self.games = games.Games(self.db)
         self.stickers = stickers.Library(self.db)
+        self.ai = aigateway.Gateway(self.db, config)  # (the household's AI gateway: gzhub/aigateway.py)
         self.papers = pictures.Library(self.db, "papers")
         self.wallpapers = pictures.Library(self.db, "wallpapers")
         self.ornaments = pictures.Library(self.db, "ornaments")
@@ -166,6 +169,8 @@ class Hub:
         paper.scrub(self.db)
         self.log = lambda line: print(line, file=sys.stderr, flush=True)
         self.noisy, self.noisy_lock = [], threading.Lock()
+        # (the daily paper made on the hub: gzhub/dailypaper.py)
+        self.paper = dailypaper.Paper(self.db, config, self.ai, lambda line: self.log(line))
 
     NOISY = ("signin_failed", "signin_held", "enrol_failed")  # (kinds a stranger can cause: at most NOISY_MAX in NOISY_SECONDS)
     NOISY_MAX, NOISY_SECONDS = 30, 600
@@ -410,6 +415,11 @@ class RequestHandler(BaseHTTPRequestHandler):
             return self.pictures_portal("wallpapers", path, get, user, session)
         if path == "/ornaments" or path.startswith("/ornaments/"):
             return self.pictures_portal("ornaments", path, get, user, session)
+        if path == "/dailypaper" or path.startswith("/dailypaper/") or (get and re.fullmatch(r"/paper/(\d+/preview|pictures/[0-9a-f]{16})", path)):
+            return self.dailypaper_portal(path, get, user, session)
+        if path == "/play" or path.startswith("/play/") or path == "/static/play.js":
+            from . import play  # (playing the games on these pages: gzhub/play.py)
+            return play.handle(self, path, get, user, session)
         match = re.fullmatch(r"/hub/backups/([A-Za-z0-9._-]+)", path)
         if match and get and user["is_admin"]:
             return self.hub_backup_download(user, match.group(1))
@@ -417,6 +427,10 @@ class RequestHandler(BaseHTTPRequestHandler):
             return self.devices_page(user, session)
         if path == "/activity" and get:
             return self.activity_page(user, session)
+        if path == "/ai" and get:
+            return self.ai_page(user, session)
+        if path == "/ai/settings" and get and user["is_admin"]:
+            return self.ai_settings_page(user, session)
         if path == "/games" and get:
             return self.games_page(user, session)
         match = re.fullmatch(r"/games/(\d+)", path)
@@ -431,6 +445,10 @@ class RequestHandler(BaseHTTPRequestHandler):
                 return self.reply(403, pages.message(self.hub.config, "Not done", "The form was out of date. Go back and try again.", user, session["csrf"]))
             if path == "/games/settings" and user["is_admin"]:
                 return self.games_settings(user, session, data)
+            if path == "/ai/settings" and user["is_admin"]:
+                return self.ai_settings(user, session, data)
+            if path == "/ai/test" and user["is_admin"]:
+                return self.ai_test(user, session)
             match = re.fullmatch(r"/games/(\d+)/(open|shut|settings|close)", path)
             if match:
                 return self.game_action(user, session, int(match.group(1)), match.group(2), data)
@@ -735,6 +753,67 @@ class RequestHandler(BaseHTTPRequestHandler):
         self.note("games_settings", "%s changed the household's game settings." % self.who(user), user["id"])
         return self.games_page(user, session, notice="Saved. New games follow them; games going on keep theirs.")
 
+    def ai_page(self, user, session, notice=None, error=None):
+        """The AI tab: what the household (a manager) or this person (a member) used through the hub's AI."""
+        g = self.hub.ai
+        period = self.query.get("period") if self.query.get("period") in ("month", "30", "all") else "month"
+        failed = self.query.get("failed") == "1"
+        s = g.settings()
+        view = g.overview(period, None if user["is_admin"] else user["id"], failed=failed)
+        return self.reply(200, pages.ai_page(self.hub.config, user, session["csrf"], s, view, period, failed, ready=g.ready(s), model=g.model(s),
+                                             my_limit=g.limit_of(user["id"], s), notice=notice, error=error))
+
+    def ai_settings_page(self, user, session, notice=None, error=None):
+        g = self.hub.ai
+        s = g.settings()
+        people = [{"id": p["id"], "name": pages.person_name(p), "limit": g.limit_of(p["id"], s), "spent": g.spent(p["id"])} for p in self.hub.db.people()]
+        return self.reply(200, pages.ai_settings_page(self.hub.config, user, session["csrf"], s, people, ready=g.ready(s), key_set=bool(g.key()),
+                                                      key_env=g.key_from_env(), model=g.model(s), spent_all=g.spent_all(), notice=notice, error=error))
+
+    def ai_settings(self, user, session, data):
+        g = self.hub.ai
+        s = g.settings()
+
+        def money(key):
+            value = (data.get(key) or "").strip().lstrip("$")
+            try:
+                return round(float(value), 2) if value and float(value) > 0 else None
+            except ValueError:
+                return None
+        service = data.get("service") if data.get("service") in ("claude", "openai") else s["service"]
+        url = (data.get("url") or "").strip()
+        if service == "openai" and url and not (url.startswith("https://") or url.startswith("http://")):
+            return self.ai_settings_page(user, session, error="The service's address has to start with https:// (or http:// on your own network).")
+        model = (data.get("model_other") or "").strip() or (data.get("model") or "").strip()
+        s.update(on=data.get("on") == "1", service=service, url=url if service == "openai" else "", model=model[:80], limit=money("limit"),
+                 alert=data.get("alert") == "1", paper_on=data.get("paper_on") == "1", paper_model=(data.get("paper_model") or "").strip()[:80])
+        for p in self.hub.db.people():
+            v = (data.get("limit_%d" % p["id"]) or "").strip()
+            if v == "" or not money("limit_%d" % p["id"]):
+                s["limits"].pop(str(p["id"]), None)
+            else:
+                s["limits"][str(p["id"])] = money("limit_%d" % p["id"])
+        name, pin, pout = (data.get("price_model") or "").strip()[:80], money("price_in"), money("price_out")
+        if name and pin is not None and pout is not None:
+            s["prices"][name] = [pin, pout]
+        g.save(s)
+        if data.get("forget_key") == "1" and not g.key_from_env():
+            g.set_key("")
+            self.note("ai_key", "%s took the hub's AI key away." % self.who(user), user["id"])
+        elif (data.get("key") or "").strip() and not g.key_from_env():
+            g.set_key(data["key"].strip(), by=self.who(user))
+            self.note("ai_key", "%s set the hub's AI key." % self.who(user), user["id"])
+        self.note("ai_settings", "%s changed the hub's AI (%s, %s)." % (self.who(user), "on" if s["on"] else "off", g.name(s)), user["id"])
+        if s["on"] and not g.ready():
+            return self.ai_settings_page(user, session, error="Saved, but the hub's AI isn't working yet: it needs a key, a model, and for an online service its address.")
+        return self.ai_settings_page(user, session, notice="Saved. Kindles take it at their next check-in.")
+
+    def ai_test(self, user, session):
+        ok, why = self.hub.ai.test(user["id"])
+        if ok:
+            return self.ai_settings_page(user, session, notice="It works: %s." % why)
+        return self.ai_settings_page(user, session, error="It didn't work: %s." % why)
+
     def hub_backup_download(self, user, name):
         """A copy of the hub's database, to keep somewhere else (managers only)."""
         where = self.hub.dbbackups.path(name)
@@ -813,6 +892,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             self.note("person_removed", "%s removed %s, with their Kindles." % (self.who(user), self.who(person)), user["id"], person_id)
             db.remove_user(person_id)
             self.hub.backups.forget_person(person_id)
+            self.hub.paper.forget(person_id)
             self.hub.log("people: a person was removed, with their devices")
             return self.redirect("/")
         return self.redirect("/users/%d?s=account" % person_id)
@@ -826,6 +906,76 @@ class RequestHandler(BaseHTTPRequestHandler):
         except ValueError:
             state = None
         return state or paper.empty(), rev
+
+    def dailypaper_portal(self, path, get, user, session):
+        """The paper made on the hub, on the hub's pages: Customization → Daily paper (managers), and previews: the
+        household's (managers), a person's (managers; a member their own)."""
+        config, P = self.hub.config, self.hub.paper
+        if path.startswith("/paper/pictures/"):
+            data, kind = P.picture_file(path.rsplit("/", 1)[1])
+            if not data:
+                return self.reply(404, b"", "text/plain")
+            return self.reply(200, data, "image/" + ("jpeg" if kind == "jpg" else kind), cache="private, max-age=86400")
+        match = re.fullmatch(r"/paper/(\d+)/preview", path)
+        if match:
+            person = self.hub.db.user(int(match.group(1)))
+            if not person or not (user["is_admin"] or person["id"] == user["id"]):
+                return self.reply(404, pages.message(config, "Not found", "There's no such person.", user, session["csrf"]))
+            feeds = P.defaults_of(self.paper_of(person["id"])[0])
+            edition, why, making = P.preview("person:%d" % person["id"], feeds, {"ai": True},
+                                             restart=self.query.get("again") == "1", user_id=person["id"])
+            mine = person["id"] == user["id"]
+            title = "Your paper" if mine else "%s's paper" % pages.person_name(person)
+            return self.reply(200, pages.paper_preview_page(config, user, session["csrf"], title, "%s/users/%d?s=paper" % (config.prefix, person["id"]),
+                                                            "Back to the daily paper's settings", edition, making, why, "users",
+                                                            "%s/paper/%d/preview?again=1" % (config.prefix, person["id"])), pictures=True)
+        if not user["is_admin"]:
+            return self.reply(404, pages.message(config, "Not found", "There's nothing at this address.", user, session["csrf"]))
+        if path == "/dailypaper/preview" and get:
+            feeds = P.defaults_of(None)
+            edition, why, making = P.preview("household", feeds, {"ai": True}, restart=self.query.get("again") == "1")
+            return self.reply(200, pages.paper_preview_page(config, user, session["csrf"], "The household's paper", config.prefix + "/dailypaper",
+                                                            "Back to Daily paper", edition, making, why, "dailypaper",
+                                                            config.prefix + "/dailypaper/preview?again=1"), pictures=True)
+        if path == "/dailypaper/settings" and not get:
+            data = self.form()
+            if data is None or not secrets.compare_digest(data.get("csrf", ""), session["csrf"]):
+                return self.reply(403, pages.message(config, "Not done", "The form was out of date. Go back and try again.", user, session["csrf"]))
+
+            def num(key):
+                v = (data.get(key) or "").strip()
+                return int(v) if v.isdigit() else None
+            feeds, bad = [], 0
+            for i in range(30):
+                url = (data.get("f_url_%d" % i) or "").strip()
+                if not url:
+                    continue
+                url = url if re.match(r"^https?://", url) else "https://" + url
+                one = dailypaper.clean_feeds([{"url": url, "name": (data.get("f_name_%d" % i) or "").strip() or None,
+                                               "topic": (data.get("f_topic_%d" % i) or "").strip() or None}])
+                if one:
+                    feeds += one
+                else:
+                    bad += 1
+            P.save({"on": data.get("on") == "1", "ahead": data.get("ahead") == "1", "hour": num("hour"), "full": data.get("full") == "1",
+                    "per_feed": num("per_feed"), "per_section": num("per_section"), "feeds": feeds})
+            s = P.settings()
+            self.note("paper_hub", "%s changed the household's daily paper (made on the hub %s, %d feed%s of its own)."
+                      % (self.who(user), "on" if s["on"] else "off", len(s["feeds"]), "" if len(s["feeds"]) == 1 else "s"), user["id"])
+            return self.dailypaper_page(user, session, notice="Saved. Kindles take it with their next paper.",
+                                        error="%d address%s wasn't one: left out." % (bad, "" if bad == 1 else "es") if bad else None)
+        if path == "/dailypaper" and get:
+            return self.dailypaper_page(user, session)
+        return self.reply(404, pages.message(config, "Not found", "There's nothing at this address.", user, session["csrf"]))
+
+    def dailypaper_page(self, user, session, notice=None, error=None):
+        P, now = self.hub.paper, time.time()
+        readers = 0
+        for name in os.listdir(os.path.join(P.dir, "feeds")):
+            if re.fullmatch(r"\d+\.json", name) and now - P.kept(int(name[:-5])).get("read", 0) <= dailypaper.WARM_READERS:
+                readers += 1
+        ai = self.hub.ai.paper() if self.hub.ai.ready() else None
+        return self.reply(200, pages.dailypaper_page(self.hub.config, user, session["csrf"], P.settings(), ai, readers, notice, error))
 
     def paper_action(self, user, session, person_id, action, data):
         db = self.hub.db
@@ -917,6 +1067,8 @@ class RequestHandler(BaseHTTPRequestHandler):
             elif has_key and sent.get("key") is True and feeds_rev and sent.get("feeds_rev") != feeds_rev:
                 answer["feeds"] = sealed
             answer["feeds_rev"] = feeds_rev
+            # Ignore readable lists in older Kindles' check-ins; sealed sync above still works.
+            answer["edition"] = self.hub.paper.settings()["on"]
             return answer
 
     def backup_delete(self, user, session, backup_id):
@@ -1055,12 +1207,38 @@ class RequestHandler(BaseHTTPRequestHandler):
             return self.json(200, {})
         return self.json(404, {"error": "not_found"})
 
-    # ------------------------------------------------------------ stickers (managers, from the Stickers page's script)
+    # ------------------------------------------------------------ whose packs (the Customization tab's pages)
+    @staticmethod
+    def pack_scope(user):
+        """Whose packs `user`'s Customization pages show and change (stickers.scope_where): a manager's every pack, a
+        member's own."""
+        return None if user["is_admin"] else (user["id"], False)
+
+    def pack_state(self, library, user, **more):
+        """A library as `user`'s page shows it; a manager's with the people a pack can be made the own of."""
+        out = library.state(self.pack_scope(user))
+        out["me"] = {"id": user["id"], "manager": bool(user["is_admin"])}
+        if user["is_admin"]:
+            out["people"] = [{"id": one["id"], "name": pages.person_name(one)} for one in self.hub.db.people()]
+        out.update(more)
+        return out
+
+    def pack_owner(self, user, value):
+        """Whom a manager makes a pack the own of: a person of the household's id, or None (the household's). Raises Refused."""
+        if not user["is_admin"]:
+            raise stickers.Refused("Only a manager can say whose a pack is.")
+        if value is None:
+            return None
+        person = self.hub.db.user(value) if type(value) is int else None
+        if not person or self.hub.db.is_guest(person["id"]):
+            raise stickers.Refused("There's no such person.")
+        return person["id"]
+
+    # ------------------------------------------------------------ stickers (from the Stickers page's script: a manager's every pack, a member's own)
     def stickers_portal(self, path, get, user, session):
         """The Stickers page and what its script asks for (gzhub/stickers.py). Every change answers with the library as it is now."""
         config, library = self.hub.config, self.hub.stickers
-        if not user["is_admin"]:
-            return self.reply(404, pages.message(config, "Not found", "There's nothing at this address.", user, session["csrf"]))
+        scope = self.pack_scope(user)
         if get:
             if path == "/stickers":
                 return self.reply(200, pages.stickers_page(config, user, session["csrf"]), scripted=True, pictures=True)
@@ -1068,9 +1246,10 @@ class RequestHandler(BaseHTTPRequestHandler):
                 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", path.rsplit("/", 1)[1]), "rb") as handle:
                     return self.reply(200, handle.read(), "text/javascript; charset=utf-8")
             if path == "/stickers/data":
-                return self.json(200, library.state())
+                return self.json(200, self.pack_state(library, user))
             match = re.fullmatch(r"/stickers/file/([0-9a-f]{16}\.(?:svg|png))", path)
-            found = library.file(match.group(1)) if match else None
+            # (a member: their own, and the household's their Kindles have anyway)
+            found = library.file(match.group(1), None if scope is None else (user["id"], True)) if match else None
             if found:
                 # (named by what's in it: it never changes. The reply's policy lets nothing inside an SVG run or load.)
                 return self.reply(200, found[0], found[1], cache="private, max-age=31536000, immutable")
@@ -1102,49 +1281,61 @@ class RequestHandler(BaseHTTPRequestHandler):
         def number(value):
             return value if isinstance(value, int) and not isinstance(value, bool) else (int(value) if isinstance(value, str) and value.isdigit() else None)
 
+        def theirs(pack_id):
+            # (a pack this page may change, for what's done to its sub-packs)
+            if not library.pack(pack_id, scope):
+                raise stickers.Refused("That pack is gone.")
+            return pack_id
+
         try:
             if upload:
                 name = stickers.clean(self.query.get("name")) or stickers.name_from_file(self.query.get("file"))
-                library.add_sticker(number(self.query.get("pack")), name, data)
+                library.add_sticker(number(self.query.get("pack")), name, data, scope)
                 self.hub.log("stickers: a sticker was added")
             elif path == "/stickers/pack/add":
-                made = library.add_pack(data.get("name"))
-                self.hub.log("stickers: a pack was made")
-                return self.json(200, dict(library.state(), made=made))
+                made = library.add_pack(data.get("name"), owner=None if scope is None else user["id"])
+                self.hub.log("stickers: a pack was made" + ("" if scope is None else " (a person's own)"))
+                return self.json(200, self.pack_state(library, user, made=made))
             elif path == "/stickers/pack/rename":
-                library.rename_pack(number(data.get("pack")), data.get("name"))
+                library.rename_pack(number(data.get("pack")), data.get("name"), scope)
             elif path == "/stickers/pack/remove":
-                library.remove_pack(number(data.get("pack")))
+                library.remove_pack(number(data.get("pack")), scope)
                 self.hub.log("stickers: a pack was removed")
+            elif path == "/stickers/pack/owner":
+                library.set_owner(number(data.get("pack")), self.pack_owner(user, data.get("owner")))
+                self.hub.log("stickers: a pack was made %s" % ("the household's" if data.get("owner") is None else "a person's own"))
             elif path == "/stickers/pack/order":
-                library.order_packs(data.get("packs"))
+                library.order_packs(data.get("packs"), scope)
             elif path == "/stickers/order":
-                library.order_stickers(number(data.get("pack")), data.get("stickers"))
+                library.order_stickers(number(data.get("pack")), data.get("stickers"), scope)
             elif path == "/stickers/rename":
-                library.rename_sticker(number(data.get("sticker")), data.get("name"))
+                library.rename_sticker(number(data.get("sticker")), data.get("name"), scope)
             elif path == "/stickers/remove":
-                library.remove_sticker(number(data.get("sticker")))
+                library.remove_sticker(number(data.get("sticker")), scope)
                 self.hub.log("stickers: a sticker was removed")
             elif path == "/stickers/move":
-                library.move_sticker(number(data.get("sticker")), number(data.get("pack")), number(data.get("group")), number(data.get("before")))
+                library.move_sticker(number(data.get("sticker")), number(data.get("pack")), number(data.get("group")), number(data.get("before")), scope)
             elif path == "/stickers/group/add":
-                made = library.groups.add(number(data.get("pack")), data.get("name"), number(data.get("parent")))
-                return self.json(200, dict(library.state(), made_group=made))
+                made = library.groups.add(theirs(number(data.get("pack"))), data.get("name"), number(data.get("parent")))
+                return self.json(200, self.pack_state(library, user, made_group=made))
             elif path == "/stickers/group/rename":
+                library.check_group(number(data.get("group")), scope)
                 library.groups.rename(number(data.get("group")), data.get("name"))
             elif path == "/stickers/group/remove":
+                library.check_group(number(data.get("group")), scope)
                 library.groups.remove(number(data.get("group")))
             elif path == "/stickers/group/order":
-                library.groups.order(number(data.get("pack")), data.get("groups"))
+                library.groups.order(theirs(number(data.get("pack"))), data.get("groups"))
             elif path == "/stickers/group/move":
+                library.check_group(number(data.get("group")), scope)
                 library.groups.move(number(data.get("group")), number(data.get("parent")), number(data.get("before")))
-            elif path == "/stickers/restore":
+            elif path == "/stickers/restore" and scope is None:
                 self.hub.log("stickers: GZreader's packs put back (%d)" % library.restore())
             else:
                 return self.json(404, {"error": "not_found"})
         except stickers.Refused as err:
             return self.json(400, {"error": "refused", "why": str(err.args[0]) if err.args else "That can't be done."})
-        return self.json(200, library.state())
+        return self.json(200, self.pack_state(library, user))
 
     # ------------------------------------------------------------ paper packs (managers, from the Papers page's script)
     # ------------------------------------------------------------ packs as a file (managers)
@@ -1226,8 +1417,7 @@ class RequestHandler(BaseHTTPRequestHandler):
         """The Papers page and what its script asks for (gzhub/pictures.py). Every change answers with the library as it is now."""
         config, library = self.hub.config, getattr(self.hub, kind)
         base = "/" + kind
-        if not user["is_admin"]:
-            return self.reply(404, pages.message(config, "Not found", "There's nothing at this address.", user, session["csrf"]))
+        scope = self.pack_scope(user)
         if get:
             if path == base:
                 return self.reply(200, pages.pictures_page(config, user, session["csrf"], kind), scripted=True, pictures=True)
@@ -1235,9 +1425,10 @@ class RequestHandler(BaseHTTPRequestHandler):
                 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", "pictures.js"), "rb") as handle:
                     return self.reply(200, handle.read(), "text/javascript; charset=utf-8")
             if path == base + "/data":
-                return self.json(200, library.state())
+                return self.json(200, self.pack_state(library, user))
             match = re.fullmatch(re.escape(base) + r"/file/([0-9a-f]{16}\.(?:png|jpg))", path)
-            found = library.file(match.group(1)) if match else None
+            # (a member: their own, and the household's their Kindles have anyway)
+            found = library.file(match.group(1), None if scope is None else (user["id"], True)) if match else None
             if found:
                 return self.reply(200, found[0], found[1], cache="private, max-age=31536000, immutable")
             return self.json(404, {"error": "not_found"})
@@ -1267,62 +1458,75 @@ class RequestHandler(BaseHTTPRequestHandler):
         def number(value):
             return value if isinstance(value, int) and not isinstance(value, bool) else (int(value) if isinstance(value, str) and value.isdigit() else None)
 
+        def theirs(pack_id):
+            # (a pack this page may change, for what's done to its sub-packs)
+            if not library.pack(pack_id, scope):
+                raise pictures.Refused("That pack is gone.")
+            return pack_id
+
         try:
             if path == base + "/upload":
                 name = pictures.clean(self.query.get("name")) or pictures.name_from_file(self.query.get("file"))
-                made = library.add_picture(number(self.query.get("pack")), name, data)
+                made = library.add_picture(number(self.query.get("pack")), name, data, scope=scope)
                 self.hub.log("%s: a picture was added" % kind)
-                return self.json(200, dict(library.state(), made=made))
+                return self.json(200, self.pack_state(library, user, made=made))
             elif path == base + "/tile":
-                library.set_tile(number(self.query.get("picture")), data)
+                library.set_tile(number(self.query.get("picture")), data, scope=scope)
             elif path == base + "/pack/add":
-                made = library.add_pack(data.get("name"))
-                self.hub.log("%s: a pack was made" % kind)
-                return self.json(200, dict(library.state(), made=made))
+                made = library.add_pack(data.get("name"), owner=None if scope is None else user["id"])
+                self.hub.log("%s: a pack was made%s" % (kind, "" if scope is None else " (a person's own)"))
+                return self.json(200, self.pack_state(library, user, made=made))
             elif path == base + "/pack/rename":
-                library.rename_pack(number(data.get("pack")), data.get("name"))
+                library.rename_pack(number(data.get("pack")), data.get("name"), scope)
             elif path == base + "/pack/remove":
-                library.remove_pack(number(data.get("pack")))
+                library.remove_pack(number(data.get("pack")), scope)
                 self.hub.log("%s: a pack was removed" % kind)
+            elif path == base + "/pack/owner":
+                library.set_owner(number(data.get("pack")), self.pack_owner(user, data.get("owner")))
+                self.hub.log("%s: a pack was made %s" % (kind, "the household's" if data.get("owner") is None else "a person's own"))
             elif path == base + "/pack/order":
-                library.order_packs(data.get("packs"))
+                library.order_packs(data.get("packs"), scope)
             elif path == base + "/order":
-                library.order_pictures(number(data.get("pack")), data.get("pictures"))
+                library.order_pictures(number(data.get("pack")), data.get("pictures"), scope)
             elif path == base + "/rename":
-                library.rename_picture(number(data.get("picture")), data.get("name"))
+                library.rename_picture(number(data.get("picture")), data.get("name"), scope)
             elif path == base + "/remove":
-                library.remove_picture(number(data.get("picture")))
+                library.remove_picture(number(data.get("picture")), scope)
                 self.hub.log("%s: a picture was removed" % kind)
             elif path == base + "/move":
-                library.move_picture(number(data.get("picture")), number(data.get("pack")), number(data.get("group")), number(data.get("before")))
+                library.move_picture(number(data.get("picture")), number(data.get("pack")), number(data.get("group")), number(data.get("before")), scope)
             elif path == base + "/group/add":
-                made = library.groups.add(number(data.get("pack")), data.get("name"), number(data.get("parent")))
-                return self.json(200, dict(library.state(), made_group=made))
+                made = library.groups.add(theirs(number(data.get("pack"))), data.get("name"), number(data.get("parent")))
+                return self.json(200, self.pack_state(library, user, made_group=made))
             elif path == base + "/group/rename":
+                library.check_group(number(data.get("group")), scope)
                 library.groups.rename(number(data.get("group")), data.get("name"))
             elif path == base + "/group/remove":
+                library.check_group(number(data.get("group")), scope)
                 library.groups.remove(number(data.get("group")))
             elif path == base + "/group/order":
-                library.groups.order(number(data.get("pack")), data.get("groups"))
+                library.groups.order(theirs(number(data.get("pack"))), data.get("groups"))
             elif path == base + "/group/move":
+                library.check_group(number(data.get("group")), scope)
                 library.groups.move(number(data.get("group")), number(data.get("parent")), number(data.get("before")))
             elif path == base + "/put-back":
-                library.put_back(number(data.get("pack")), data.get("ref"))
-            elif path == base + "/restore":
+                library.put_back(number(data.get("pack")), data.get("ref"), scope)
+            elif path == base + "/restore" and scope is None:
                 self.hub.log("%s: GZreader's packs put back (%d)" % (kind, library.restore()))
             else:
                 return self.json(404, {"error": "not_found"})
         except pictures.Refused as err:
             return self.json(400, {"error": "refused", "why": str(err.args[0]) if err.args else "That can't be done."})
-        return self.json(200, library.state())
+        return self.json(200, self.pack_state(library, user))
 
-    def api_pictures(self, kind, path):
-        """A device reads the hub's packs of `kind`, shaped as GZreader's site serves its own (gzhub/pictures.py)."""
-        library = getattr(self.hub, kind)
+    def api_pictures(self, kind, path, dev):
+        """A device reads the hub's packs of `kind`, shaped as GZreader's site serves its own (gzhub/pictures.py): the
+        household's and its person's own."""
+        library, scope = getattr(self.hub, kind), (dev["user_id"], True)
         if path == "/api/v1/%s/index.json" % kind:
-            return self.json(200, library.index())
+            return self.json(200, library.index(scope))
         match = re.fullmatch(r"/api/v1/%s/files/([0-9a-f]{16}\.(?:png|jpg))" % kind, path)
-        found = library.file(match.group(1)) if match else None
+        found = library.file(match.group(1), scope) if match else None
         if not found:
             return self.json(404, {"error": "not_found"})
         return self.reply(200, found[0], found[1])
@@ -1339,13 +1543,14 @@ class RequestHandler(BaseHTTPRequestHandler):
             return self.reply(200, body, "application/zip")
         return self.json(404, {"error": "not_found"})
 
-    def api_stickers(self, path):
-        """A device reads the hub's sticker packs, shaped as GZreader's site serves its own (gzhub/stickers.py)."""
-        library = self.hub.stickers
+    def api_stickers(self, path, dev):
+        """A device reads the hub's sticker packs, shaped as GZreader's site serves its own (gzhub/stickers.py): the
+        household's and its person's own."""
+        library, scope = self.hub.stickers, (dev["user_id"], True)
         if path == "/api/v1/stickers/index.json":
-            return self.json(200, library.index())
+            return self.json(200, library.index(scope))
         match = re.fullmatch(r"/api/v1/stickers/files/([0-9a-f]{16}\.(?:svg|png))", path)
-        found = library.file(match.group(1)) if match else None
+        found = library.file(match.group(1), scope) if match else None
         if not found:
             return self.json(404, {"error": "not_found"})
         return self.reply(200, found[0], found[1])
@@ -1415,15 +1620,22 @@ class RequestHandler(BaseHTTPRequestHandler):
             if not dev:
                 return self.json(401, {"error": "unknown_device"})
             if path.startswith("/api/v1/stickers/"):
-                return self.api_stickers(path)
+                return self.api_stickers(path, dev)
             if path.startswith("/api/v1/papers/"):
-                return self.api_pictures("papers", path)
+                return self.api_pictures("papers", path, dev)
             if path.startswith("/api/v1/wallpapers/"):
-                return self.api_pictures("wallpapers", path)
+                return self.api_pictures("wallpapers", path, dev)
             if path.startswith("/api/v1/ornaments/"):
-                return self.api_pictures("ornaments", path)
+                return self.api_pictures("ornaments", path, dev)
             if path.startswith("/api/v1/dictionary/"):
                 return self.api_dictionary(path)
+            if path == "/api/v1/paper/status":
+                return self.json(200, {"on": self.hub.paper.settings()["on"]})
+            if path.startswith("/api/v1/paper/pictures/"):
+                data, kind = self.hub.paper.picture_file(path.rsplit("/", 1)[1])
+                if not data:
+                    return self.json(404, {"error": "not_found"})
+                return self.reply(200, data, "image/" + ("jpeg" if kind == "jpg" else kind))
             if path.startswith("/api/v1/backups"):
                 return self.api_backups(dev, path, True, {})
             return self.api_games(dev, path, True, {})
@@ -1440,6 +1652,17 @@ class RequestHandler(BaseHTTPRequestHandler):
             return self.json(401, {"error": "unknown_device"})
         if path == "/api/v1/checkin":
             return self.api_checkin(dev, data)
+        if path == "/api/v1/ai/ask":
+            # (the hub as the household's AI gateway: gzhub/aigateway.py; nothing of it logged)
+            status, answer = self.hub.ai.ask(dev, data)
+            if status == 200:
+                for line in self.hub.ai.alerts(dev["user_id"], self.who(dev["user_id"])):
+                    self.note("ai_limit", line, None, dev["user_id"], dev["id"])
+            return self.json(status, answer)
+        if path == "/api/v1/paper/edition":
+            # (the daily paper made on the hub: gzhub/dailypaper.py; the feeds' addresses never logged)
+            status, answer = self.hub.paper.request(dev, data)
+            return self.json(status, answer)
         if path == "/api/v1/vault/item":
             return self.api_vault_item(dev, data)
         if path.startswith("/api/v1/backups"):
@@ -1726,6 +1949,8 @@ class RequestHandler(BaseHTTPRequestHandler):
         answer["papers"] = {"rev": self.hub.papers.rev()}
         answer["wallpapers"] = {"rev": self.hub.wallpapers.rev()}
         answer["ornaments"] = {"rev": self.hub.ornaments.rev()}
+        # (the hub's AI, when a manager has set one up: the Kindle asks through the hub, the key stays here)
+        answer["ai"] = self.hub.ai.for_device() or {"on": False}
         shared = self.state_checkin(dev, data)
         if shared is not None:
             answer["state"] = shared
@@ -1743,6 +1968,7 @@ def main():
         return 2
     hub = Hub(config)
     server = hub.serve()
+    hub.paper.start()
     hub.dbbackups.start(lambda name: hub.activity("hub_backup", "A copy of the hub's database was made, as each night (%s)." % name))
     print("gzhub %s%s listening on %s:%d%s" % (VERSION, (" (" + config.build + ")") if config.build else "", config.host, config.port,
                                               (", at " + config.base_url) if config.base_url else ""), file=sys.stderr, flush=True)

@@ -190,14 +190,14 @@ def add_pack(library, kind, pack, reader, replace, result):
     limit = (max(stickers.MAX_SVG, stickers.MAX_PNG) if kind == "stickers" else library.what["max_bytes"])
     with db.lock:
         old = next((row for row in library.packs() if row["slug"] == slug), None)
-        pos = None
+        pos = owner = None
         if old and replace:
-            pos = old["pos"]
+            pos, owner = old["pos"], old["owner"]  # (a person's own pack stays theirs; a file says nothing of whose a pack is)
             library.remove_pack(old["id"])
             result["replaced"] += 1
         try:
             pack_id = library.add_pack(name, slug, tint if tint and edge else None, edge if tint and edge else None,
-                                       own_origin(library, kind, slug) if pack.get("own") is True and not (old and not replace) else "")
+                                       own_origin(library, kind, slug) if pack.get("own") is True and not (old and not replace) else "", owner=owner)
         except Refused as err:
             result["left_packs"] += 1
             result["why"] = result["why"] or str(err.args[0])

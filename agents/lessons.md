@@ -63,5 +63,6 @@ Still true. Add to this, under the heading a lesson belongs to; don't re-learn i
 - Game word lists and the colour emoji font are downloaded on first need (`gzreader_assets.lua`). If they change, run `tools/gzreader/make_site_assets.py`.
 - Through ZenOS merges keep `common/ui/scale.lua` as GZreader's, keep GZreader's font sizes in clashing hunks, and keep `kindle_hid.lua`'s `GZ_ROOT_READ_ONLY`.
 - A new heading in the hub's `pages.CATEGORIES` needs its icon in `pages.ICONS`, or every hub page fails.
+- Every AI request on the Kindle goes through `gzreader_ai.lua` (`AI.request` to build, `AI.send` to send). A new use passes `what` (a short word for what it's for): the hub's AI page groups costs by it (`hub/gzhub/aigateway.py` `USES`).
 - KOReader newer than October 2026 has the colour Kindles' refresh fix built in; `frontend/device/kindle/gzcolourrefresh.lua` can go after that upstream merge.
 - A Kindle 3 reads storage at about 3 MB/s and KOReader reads a whole book file at every open: keep big audio out of the EPUB.

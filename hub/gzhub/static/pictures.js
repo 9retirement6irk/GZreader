@@ -21,6 +21,7 @@
   if (!root) { return; }
   var PREFIX = root.dataset.prefix || "";
   var CSRF = root.dataset.csrf || "";
+  var MANAGER = root.dataset.manager === "1";  // (a manager's page: every pack, whose each is; a member's: their own)
   var BASE = "/" + (root.dataset.kind || "papers");
   var TITLE = root.dataset.title || "Papers";
   var NOUN = root.dataset.noun || "page";
@@ -309,6 +310,42 @@
     return box;
   }
 
+  /* Whose pack `p` is, in words: "" for the household's. */
+  function whose(p) {
+    if (p.owner === null || p.owner === undefined) { return ""; }
+    if (state.me && p.owner === state.me.id) { return "Yours"; }
+    for (var i = 0; state.people && i < state.people.length; i += 1) {
+      if (state.people[i].id === p.owner) { return state.people[i].name + "'s"; }
+    }
+    return "Someone's";
+  }
+
+  /* A manager's choice of whose pack `p` is: everyone's, or one person's own (only their Kindles get it). */
+  function whoseBox(p) {
+    var box = el("label", "whosebox", "Whose pack ");
+    var pick = el("select");
+    pick.id = "whose";
+    var all = el("option", "", "Everyone's");
+    all.value = "";
+    pick.appendChild(all);
+    (state.people || []).forEach(function (one) {
+      var o = el("option", "", state.me && one.id === state.me.id ? "Your own" : one.name + "'s own");
+      o.value = String(one.id);
+      pick.appendChild(o);
+    });
+    pick.value = p.owner === null || p.owner === undefined ? "" : String(p.owner);
+    pick.addEventListener("change", async function () {
+      var owner = pick.value === "" ? null : Number(pick.value);
+      var data = await post(BASE + "/pack/owner", { pack: p.id, owner: owner });
+      if (!data) { draw(); return; }
+      var mine = state.me && owner === state.me.id;
+      take(data, owner === null ? "“" + p.name + "” is everyone's: every Kindle of the hub can download it."
+        : "“" + p.name + "” is " + (mine ? "your own now: only your Kindles" : whose({ owner: owner }) + " own now: only their Kindles") + " can download it.");
+    });
+    box.appendChild(pick);
+    return box;
+  }
+
   // ------------------------------------------------------------ drawing the page
   function hasFiles(event) {
     var types = event.dataTransfer && event.dataTransfer.types;
@@ -320,6 +357,7 @@
     tab.dataset.pack = String(p.id);
     tab.style.setProperty("--tint", p.tint);
     tab.style.setProperty("--edge", p.edge);
+    if (MANAGER && whose(p)) { tab.appendChild(el("span", "whose", whose(p))); }
     tab.title = "Drag to change the packs' order; drop a " + NOUN + " here to move it into this pack; double-click the open one to rename it";
     tab.draggable = true;
     tab.addEventListener("click", function () { if (current !== p.id) { current = p.id; say(""); draw(); } });
@@ -431,7 +469,8 @@
     var sheet = el("div", "sheet");
     sheet.appendChild(el("h1", "", TITLE));
     if (!p) {
-      sheet.appendChild(el("p", "empty", "No packs. Make one with “+ New pack”" + (state.missing.length ? ", or put GZreader's own packs back (below)." : ".")));
+      sheet.appendChild(el("p", "empty", MANAGER ? "No packs. Make one with “+ New pack”" + (state.missing.length ? ", or put GZreader's own packs back (below)." : ".")
+        : "No " + NOUN + " packs of your own yet. Make one with “+ New pack”, then upload " + NOUNS + " into it."));
     } else {
       sheet.appendChild(el("p", "hint", p.items.length + " " + (p.items.length === 1 ? NOUN : NOUNS) + " · drag one to change the order, into a sub-pack, or onto another tab to move it · click a name to rename it"));
       var bar = el("div", "bar");
@@ -456,6 +495,7 @@
       bar.appendChild(input);
       bar.appendChild(window.GZSubpacks.button(subOptions(p)));
       bar.appendChild(el("span", "gap"));
+      if (MANAGER) { bar.appendChild(whoseBox(p)); }
       bar.appendChild(rename);
       bar.appendChild(remove);
       sheet.appendChild(bar);
@@ -503,7 +543,7 @@
     root.appendChild(sheet);
     root.appendChild(el("p", "say" + (said.bad ? " bad" : ""), said.text));
 
-    if (state.missing.length) {
+    if (MANAGER && state.missing.length) {
       var foot = el("div", "foot");
       var back = el("button", "b", "Put GZreader's packs back");
       back.type = "button";
@@ -513,7 +553,7 @@
       root.appendChild(foot);
     }
     // packs as a file: export this pack, these packs or everything; import one (static/packfile.js)
-    if (window.gzPackFile) {
+    if (MANAGER && window.gzPackFile) {
       var shown = pack(current);
       root.appendChild(window.gzPackFile({ prefix: PREFIX, csrf: CSRF, kind: BASE.slice(1), nouns: (BASE === "/papers" ? "paper" : NOUN) + " packs", pack: shown ? { id: shown.id, name: shown.name } : null,
         say: say, reload: function (words, bad) {

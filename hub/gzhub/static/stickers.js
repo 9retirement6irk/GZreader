@@ -16,6 +16,7 @@
   if (!root) { return; }
   var PREFIX = root.dataset.prefix || "";
   var CSRF = root.dataset.csrf || "";
+  var MANAGER = root.dataset.manager === "1";  // (a manager's page: every pack, whose each is; a member's: their own)
   var KIDPIX = "kidpix";
   var state = null;      // the library, as the hub last sent it
   var current = null;    // the pack shown (its id), or KIDPIX
@@ -159,6 +160,42 @@
       noun: "sticker", nouns: "stickers", empty: "No stickers in this pack yet. Upload SVG or PNG files, or drop them here." };
   }
 
+  /* Whose pack `p` is, in words: "" for the household's. */
+  function whose(p) {
+    if (p.owner === null || p.owner === undefined) { return ""; }
+    if (state.me && p.owner === state.me.id) { return "Yours"; }
+    for (var i = 0; state.people && i < state.people.length; i += 1) {
+      if (state.people[i].id === p.owner) { return state.people[i].name + "'s"; }
+    }
+    return "Someone's";
+  }
+
+  /* A manager's choice of whose pack `p` is: everyone's, or one person's own (only their Kindles get it). */
+  function whoseBox(p) {
+    var box = el("label", "whosebox", "Whose pack ");
+    var pick = el("select");
+    pick.id = "whose";
+    var all = el("option", "", "Everyone's");
+    all.value = "";
+    pick.appendChild(all);
+    (state.people || []).forEach(function (one) {
+      var o = el("option", "", state.me && one.id === state.me.id ? "Your own" : one.name + "'s own");
+      o.value = String(one.id);
+      pick.appendChild(o);
+    });
+    pick.value = p.owner === null || p.owner === undefined ? "" : String(p.owner);
+    pick.addEventListener("change", async function () {
+      var owner = pick.value === "" ? null : Number(pick.value);
+      var data = await post("/stickers/pack/owner", { pack: p.id, owner: owner });
+      if (!data) { draw(); return; }
+      var mine = state.me && owner === state.me.id;
+      take(data, owner === null ? "“" + p.name + "” is everyone's: every Kindle of the hub can download it."
+        : "“" + p.name + "” is " + (mine ? "your own now: only your Kindles" : whose({ owner: owner }) + " own now: only their Kindles") + " can download it.");
+    });
+    box.appendChild(pick);
+    return box;
+  }
+
   // ------------------------------------------------------------ drawing the page
   function hasFiles(event) {
     var types = event.dataTransfer && event.dataTransfer.types;
@@ -170,6 +207,7 @@
     tab.dataset.pack = String(p.id);
     tab.style.setProperty("--tint", p.tint);
     tab.style.setProperty("--edge", p.edge);
+    if (MANAGER && whose(p)) { tab.appendChild(el("span", "whose", whose(p))); }
     tab.title = "Drag to change the packs' order; drop a sticker here to move it into this pack; double-click the open one to rename it";
     tab.draggable = true;
     tab.addEventListener("click", function () { if (current !== p.id) { current = p.id; say(""); draw(); } });
@@ -266,13 +304,16 @@
 
     var tabs = el("div", "tabs");
     state.packs.forEach(function (one) { tabs.appendChild(tabFor(one)); });
-    var kid = el("div", "tabx locked" + (current === KIDPIX ? " on" : ""), "Kid Pix");
-    kid.dataset.pack = KIDPIX;
-    kid.style.setProperty("--tint", "#E3F1FF");
-    kid.style.setProperty("--edge", "#2F80ED");
-    kid.title = "Kid Pix stickers come from Memos and can't be changed here";
-    kid.addEventListener("click", function () { current = KIDPIX; say(""); draw(); });
-    tabs.appendChild(kid);
+    if (MANAGER) {
+      // (Kid Pix: what the household's Kindles get from their Memos; not on a member's page of their own packs)
+      var kid = el("div", "tabx locked" + (current === KIDPIX ? " on" : ""), "Kid Pix");
+      kid.dataset.pack = KIDPIX;
+      kid.style.setProperty("--tint", "#E3F1FF");
+      kid.style.setProperty("--edge", "#2F80ED");
+      kid.title = "Kid Pix stickers come from Memos and can't be changed here";
+      kid.addEventListener("click", function () { current = KIDPIX; say(""); draw(); });
+      tabs.appendChild(kid);
+    }
     var plus = el("div", "tabx new", "+ New pack");
     plus.addEventListener("click", function () { newPack(plus); });
     tabs.appendChild(plus);
@@ -284,7 +325,8 @@
       sheet.appendChild(el("p", "hint", "Kid Pix stickers"));
       sheet.appendChild(el("p", "empty", "Kid Pix stickers reach a Kindle straight from its Memos server, when that Memos has them (the Memos fork does; upstream Memos doesn't). They aren't kept on the hub, so they can't be changed here."));
     } else if (!p) {
-      sheet.appendChild(el("p", "empty", "No packs. Make one with “+ New pack”" + (state.missing.length ? ", or put GZreader's own packs back (below)." : ".")));
+      sheet.appendChild(el("p", "empty", MANAGER ? "No packs. Make one with “+ New pack”" + (state.missing.length ? ", or put GZreader's own packs back (below)." : ".")
+        : "No sticker packs of your own yet. Make one with “+ New pack”, then upload SVG or PNG stickers into it."));
     } else {
       sheet.appendChild(el("p", "hint", p.items.length + (p.items.length === 1 ? " sticker" : " stickers") + " · drag one to change the order, into a sub-pack, or onto another tab to move it · click a name to rename it"));
       var bar = el("div", "bar");
@@ -309,6 +351,7 @@
       bar.appendChild(input);
       bar.appendChild(window.GZSubpacks.button(subOptions(p)));
       bar.appendChild(el("span", "gap"));
+      if (MANAGER) { bar.appendChild(whoseBox(p)); }
       bar.appendChild(rename);
       bar.appendChild(remove);
       sheet.appendChild(bar);
@@ -326,7 +369,7 @@
     root.appendChild(sheet);
     root.appendChild(el("p", "say" + (said.bad ? " bad" : ""), said.text));
 
-    if (state.missing.length) {
+    if (MANAGER && state.missing.length) {
       var foot = el("div", "foot");
       var back = el("button", "b", "Put GZreader's packs back");
       back.type = "button";
@@ -336,7 +379,7 @@
       root.appendChild(foot);
     }
     // packs as a file: export this pack, these packs or everything; import one (static/packfile.js)
-    if (window.gzPackFile) {
+    if (MANAGER && window.gzPackFile) {
       root.appendChild(window.gzPackFile({ prefix: PREFIX, csrf: CSRF, kind: "stickers", nouns: "sticker packs", pack: p ? { id: p.id, name: p.name } : null,
         say: say, reload: function (words, bad) {
           ask("/stickers/data", { credentials: "same-origin" }).then(function (data) {
