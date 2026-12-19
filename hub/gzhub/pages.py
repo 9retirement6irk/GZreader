@@ -1637,9 +1637,9 @@ def paper_preview(config, edition, making, why, picture_base):
         text, ai = _story_text(it)
         pic = ('<img src="%s/%s" alt="" loading="lazy">' % (escape(picture_base), escape(it["pic"]["id"]))) if it.get("pic") else ""
         link = ('<a class="src" href="%s" rel="noreferrer noopener" target="_blank">Read it at %s</a>' % (escape(it["link"]), escape(it.get("source") or "the source"))) if it.get("link") else ""
-        head = '<span class="kicker">%s</span><%s>%s</%s><div class="by">%s%s</div>' % (
+        head = '<span class="kicker">%s</span><%s>%s</%s><div class="by">%s%s%s</div>' % (
             escape(topics.get(id(it), "")), "h2" if big else "h3", escape(it["title"]), "h2" if big else "h3", escape(it.get("source") or ""),
-            " · whole story" if it.get("full") else "")
+            " · whole story" if it.get("full") else "", (" · also reported by " + escape(", ".join(it["also"]))) if it.get("also") else "")
         body = '<p class="sum%s">%s</p>%s' % (" ai" if ai else "", escape(text), link)
         if big:
             return '<section class="lead"><div>%s%s</div><div>%s</div></section>' % (head, body, pic)
@@ -1657,6 +1657,12 @@ def paper_preview(config, edition, making, why, picture_base):
         foot += " Couldn't be reached: %s." % ", ".join(edition["failed"])
     if edition.get("left_out"):
         foot += " %d left out for what they mention." % edition["left_out"]
+    picked = edition.get("picked") or {}
+    if picked.get("by") == "ai":
+        foot += " The AI editor picked %d of %d stories%s." % (picked.get("kept", 0), picked.get("from", 0),
+                                                            (", %d of them other outlets' reports of a story it printed" % picked["same"]) if picked.get("same") else "")
+    elif picked:
+        foot += " The newest from each feed: the AI editor picks the stories for a Kindle's paper (a preview doesn't ask it)."
     house = edition.get("house") or {}
     if house.get("style"):
         foot += " In the household's order: %s%s." % (
@@ -1702,6 +1708,12 @@ def _options(choices, chosen):
 def paper_order_part(s):
     """Customization → Daily paper: the order of everyone's paper and the choice of stories (gzhub/dailypaper.py)."""
     return ('<h3 style="margin-top:22px">Order and choice of stories</h3>'
+            '<p><label class="switch"><input type="checkbox" name="ai_pick" value="1"%s> <b>The AI editor picks the stories</b></label></p>'
+            '<p class="note">It reads up to twice as many of each feed\'s newest stories and chooses what goes in. Of a story several outlets carry it '
+            'keeps one report, the one that reads most factual, complete and even-handed (judged from its headline and how it begins, not by the outlet), '
+            'and names the others under it. It takes as many from each feed and in each section as the day\'s news deserves, up to the numbers above, '
+            'and doesn\'t fetch whole the pages that aren\'t articles (videos, live pages, listings). One request a paper through the hub\'s AI; '
+            'without it, the newest from each feed as usual.</p>'
             '<label class="f" for="dp-order">Story order</label><select id="dp-order" name="order">%s</select>'
             '<p class="note">Anything but the first is used for everyone\'s paper in place of their Kindle\'s Story order. The AI editor\'s: '
             'one short request a paper a day, through the hub\'s AI (mixed, when it can\'t be asked).</p>'
@@ -1713,29 +1725,33 @@ def paper_order_part(s):
             '<input type="text" class="wide" id="dp-leave" name="leave_out" value="%s" maxlength="900" placeholder="horoscope, celebrity">'
             '<label class="f" for="dp-fresh">Stories no older than</label><select id="dp-fresh" name="fresh_hours">%s</select>'
             '<p class="note">A feed with nothing that new still gives its newest story.</p>'
-            % (_options(PAPER_ORDERS, s["order"]), escape(", ".join(s["lead_words"])), " checked" if s["lead_household"] else "",
+            % (" checked" if s["ai_pick"] else "", _options(PAPER_ORDERS, s["order"]), escape(", ".join(s["lead_words"])), " checked" if s["lead_household"] else "",
                escape(", ".join(s["leave_out"])), _options(PAPER_FRESH, s["fresh_hours"])))
 
 
 def paper_ai_part(config, s, ai_line):
     """Customization → Daily paper: what the hub's AI is asked for the paper, with the instructions shown as sent."""
-    from .dailypaper import order_system, summary_system, MAX_NOTES, MAX_SUMMARY_NOTES
+    from .dailypaper import order_system, pick_system, summary_system, MAX_NOTES, MAX_SUMMARY_NOTES
     return ('<h3 style="margin-top:22px">The AI editor</h3><p class="note">%s <a href="%s/ai/settings#ai-paper">AI settings</a></p>'
             '<p><label class="switch"><input type="checkbox" name="ai_good" value="1"%s> <b>Good news near the front</b></label> '
             '<span class="note">when the AI editor orders everyone\'s paper (with each Kindle\'s own order, its Story order decides)</span></p>'
             '<label class="f" for="dp-notes">Notes for the editor</label>'
             '<textarea id="dp-notes" name="editor_notes" rows="3" maxlength="%d" class="wide" placeholder="Lead with Richmond news. Keep sports near the end.">%s</textarea>'
-            '<p class="note">Added to what it\'s asked whenever it puts a paper in order. It still prints every story once: to drop some, use Leave out above.</p>'
+            '<p class="note">Added to what it\'s asked when it picks the stories and when it puts a paper in order. Putting it in order keeps every story: '
+            'to drop some, let it pick the stories ("nothing about celebrities") or use Leave out above.</p>'
             '<div class="pair"><span><label class="f" for="dp-len">Summaries</label><select id="dp-len" name="summary_length">%s</select></span>'
             '<span><label class="f" for="dp-style">Written in</label><select id="dp-style" name="summary_style">%s</select></span></div>'
             '<label class="f" for="dp-snotes">Notes for the summaries</label>'
             '<textarea id="dp-snotes" name="summary_notes" rows="2" maxlength="%d" class="wide" placeholder="Explain any jargon. Spell out abbreviations.">%s</textarea>'
             '<p class="note">For the AI edition. A story\'s summary is written once for the household, the same way for everyone, and kept four days; '
             'after a change here, new ones are written.</p>'
-            '<details><summary>What the AI is asked</summary><p class="note">To put a paper in order (with each story\'s section, headline and how it begins):</p>'
+            '<details><summary>What the AI is asked</summary>'
+            '<p class="note">To pick the stories (with each one\'s section, outlet, headline and how it begins; N: what the numbers above give that day):</p><pre>%s</pre>'
+            '<p class="note">To put a paper in order (with each story\'s section, headline and how it begins):</p>'
             '<pre>%s</pre><p class="note">For each summary (with the story\'s headline and text):</p><pre>%s</pre></details>'
             % (escape(ai_line), escape(config.prefix), " checked" if s["ai_good"] else "", MAX_NOTES, escape(s["editor_notes"]),
                _options(PAPER_LENGTHS, s["summary_length"]), _options(PAPER_STYLES, s["summary_style"]), MAX_SUMMARY_NOTES, escape(s["summary_notes"]),
+               escape(pick_system(s["per_feed"], s["per_section"], "N", "a third of N (5 at least)", s["editor_notes"])),
                escape(order_system(s["ai_good"], True, s["editor_notes"])), escape(summary_system(s["summary_length"], s["summary_style"], s["summary_notes"]))))
 
 

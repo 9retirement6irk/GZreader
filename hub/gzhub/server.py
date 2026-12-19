@@ -962,6 +962,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                     # (the order and choice of stories, and what the hub's AI is asked: dailypaper.clean_settings keeps them to known shapes)
                     "order": data.get("order"), "lead_words": data.get("lead_words") or "", "lead_household": data.get("lead_household") == "1",
                     "leave_out": data.get("leave_out") or "", "fresh_hours": num("fresh_hours"), "ai_good": data.get("ai_good") == "1",
+                    "ai_pick": data.get("ai_pick") == "1",
                     "editor_notes": data.get("editor_notes") or "", "summary_length": data.get("summary_length"),
                     "summary_style": data.get("summary_style"), "summary_notes": data.get("summary_notes") or ""})
             s = P.settings()
